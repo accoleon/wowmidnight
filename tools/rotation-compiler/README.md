@@ -17,6 +17,37 @@ conditions are expressed by the hand-authored `bot_rotation_condition` layer wit
 TrinityCore's own spell/aura/resource APIs. See
 `local_sql_fixes/characters/2026_09_25_00_characters_bot_rotation.sql`.
 
+It also emits a **class baseline rotation** for the pre-specialization levels
+(see below) under synthetic spec ids `100000 + class` (e.g. `100001` =
+warrior). `BotRotationMgr` selects it while the bot is below level 10.
+
+## Baseline rotation (levels 1-9)
+
+A character cannot choose a specialization before level 10, and the SBA lists
+only contain a spec's abilities (the warrior Fury list, for example, is all
+level 10+ except Slam). The class abilities a real character learns
+**automatically** before level 10 (Charge, Shield Slam, Hamstring, Victory
+Rush, ...) are therefore missing from every spec rotation.
+
+`build_baseline_rotations` assembles one rotation per class from two sources:
+
+* **`BASELINE_ROTATIONS`** in this tool: a curated, priority-ordered list of the
+auto-learned abilities that need to be added (e.g. warrior `Charge`);
+* **the SBA lists themselves**: every spell of the class's specializations
+whose `min_level` is below `SPEC_UNLOCK_LEVEL` (10), in SBA priority order
+(e.g. warrior `Shield Slam`, `Slam`).
+
+The result is stored in `bot_rotation` under `spec_id = 100000 + class`, and
+`BotRotationMgr` uses it for every bot below level 10 (see the `baseline`
+handling in `GetRotationSpec`). `min_level` is the real
+`SkillLineAbility`/`SpellLevels` unlock level, so the bot only gains each
+ability when a real character would.
+
+Utility (taunts, interrupts, defensives, heals) and pet summons are deliberately
+kept out of the baseline; the hand-authored conditions in
+`local_sql_fixes/characters/2026_09_25_01_characters_bot_rotation_baseline.sql`
+gate the self-buffs (apply once, out of combat) and the charge opener.
+
 ## Level gating
 
 Each emitted row carries a `min_level`. Bots must not receive an ability before a
@@ -38,7 +69,9 @@ level 10. Finer talent gating would need talent-tree simulation.
 
 `BotRotationMgr` therefore only teaches (and only considers) steps whose
 `min_level <= bot level`. A level-1 warrior thus has just Slam; the full Fury kit
-appears at 10.
+appears at 10. The baseline rotation (above) is what the bot uses at levels 1-9
+instead of the spec rotation, so it also gets Charge, Shield Slam and the other
+auto-learned class abilities as soon as they unlock.
 
 ## Usage
 

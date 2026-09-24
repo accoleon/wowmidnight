@@ -38,8 +38,9 @@ local_sql_fixes/cpp/
     ├── 0009-Bots-...patch    # questing controller (M1 route) + bot object visibility fix
     ├── 0010-Bots-...patch    # DB-driven Zygor quest routes (M2) + BotGuideMgr
     ├── 0011-Bots-...patch    # corpse looting + simulated auto-sell (BotLootMgr)
-    └── 0012-Bots-...patch    # harmful ground-effect avoidance (BotQuestMgr::AvoidHazards)
-    └── 0013-Bots-...patch    # class ability rotations (M4, Fury first) + `.bots rotation`
+    ├── 0012-Bots-...patch    # harmful ground-effect avoidance (BotQuestMgr::AvoidHazards)
+    ├── 0013-Bots-...patch    # class ability rotations (M4, Fury first) + `.bots rotation`
+    └── 0014-Bots-...patch    # pre-specialization class baseline rotation (levels 1-9)
 ```
 
 Patches are applied in lexical order.

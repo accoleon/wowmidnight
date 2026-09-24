@@ -6,6 +6,11 @@ server on this machine using Docker Compose, per
 
 Last updated: **2026-09-25 16:40 PDT**
 
+> **Build host:** this machine is an **AMD Ryzen 9 9950X3D with 192 GB DDR5**. Builds
+> are fast (the bot patch series rebuilds in a couple of minutes, not tens of minutes);
+> don't avoid `./build-trinitycore.sh` out of build-time concerns. The persistent
+> BuildKit `ccache` mount means only changed translation units compile.
+
 > **Dual-stack note:** This stack now runs **simultaneously** with a separate AzerothCore
 > (WotLK 3.3.5a, ChromieCraft HD client) stack at `/home/accoleon/WoWWrath/azerothcore-wotlk`
 > (`ac-*` containers + `ollama`). To avoid port clashes the Midnight ports were remapped —
@@ -96,12 +101,15 @@ existing Midnight stack; the base server instructions above are unaffected unles
 > `Bot.AutoRepair.Enabled=1`. The shipped defaults in `worldserver.conf.dist` are quieter
 > (`Logger` untouched, `Bot.Rotation.Debug=0`).
 >
-> **Open question / next step:** a level-4 Fury warrior only has **Slam** (the Fury SBA
-> list is all level-10+ except Slam). Baseline class abilities that really unlock at 1–9
-> (Charge 2, Shield Slam 3, Hamstring 4, Victory Rush 5, …) are **not** in the SBA list,
-> so they are not used. Decide whether to add a pre-spec/class-baseline rotation
-> (compile or hand-author the class auto-learned abilities) — this was flagged to the
-> user but not yet answered.
+> **Done (2026-09-25, patch 0014):** the pre-spec/class-baseline rotation is implemented.
+> Below level 10 `BotRotationMgr` now runs the *class baseline* rotation
+> (`bot_rotation` rows under synthetic spec ids `100000 + class`) instead of the
+> class-default spec rotation, so a low-level warrior uses **Charge**, **Shield Slam**
+> and **Slam** (its real auto-learned kit) as soon as they unlock. The list is compiled
+> by `tools/rotation-compiler/compile_rotations.py` from the class's auto-learned abilities
+> merged with any sub-10 spells its initial specialization ships. Hamstring/Taunt/Pummel/
+> Victory Rush are deliberately left out of the priority list (utility) — see the
+> *Class ability rotations* section.
 >
 > **Other follow-ups:** Arms/Protection condition rows (the spell lists are already
 > compiled for all 40 specs); interrupts/defensives/racials (M4 later); and the
@@ -149,6 +157,7 @@ existing Midnight stack; the base server instructions above are unaffected unles
 | **Class ability rotation (M4)** (`BotRotationMgr` + `bot_rotation*`, SBA data, Fury first) | ✅ **implemented + verified live (2026-09-25, patch 0013)** |
 | `.bots rotation` command + `state rotation` chat reply (RBAC 1006) | ✅ **implemented (2026-09-25, patch 0013)** |
 | Level-gated rotation (`bot_rotation.min_level`) | ✅ **implemented + verified live (2026-09-25)** |
+| **Pre-spec baseline rotation** (`bot_rotation` spec ids `100000 + class`, patch 0014) | ✅ **implemented + verified live (2026-09-25)** |
 | General corpse recovery (`BotAI`, `Bot.CorpseRecovery.Enabled`) | ✅ **implemented + verified live (2026-09-25)** |
 | Simulated free auto-repair (`BotLootMgr::RepairEquipment`, `Bot.AutoRepair.Enabled`) | ✅ **implemented + verified live (2026-09-25)** |
 | Ground-effect avoidance stall fix (`HazardAvoidCount`) | ✅ **implemented + verified live (2026-09-25)** |
@@ -695,13 +704,14 @@ Packaging files (outside `trinitycore/`, tracked normally):
 
 | File | Purpose |
 |---|---|
-| `local_sql_fixes/cpp/patches/000{1,2,3,4,5,6,7,8}-*.patch` | The framework + `.bots` commands + logout fix + invite support + per-bot accounts + follow AI + bot goals + goal persistence as a `git format-patch` series (source of truth), applied in lexical order. Patch 0010 adds the DB-driven Zygor routes, patch 0011 adds looting + the simulated vendor sale, patch 0012 adds harmful ground-effect avoidance and patch 0013 adds the class ability rotation engine (M4, Fury first). |
+| `local_sql_fixes/cpp/patches/000{1,2,3,4,5,6,7,8}-*.patch` | The framework + `.bots` commands + logout fix + invite support + per-bot accounts + follow AI + bot goals + goal persistence as a `git format-patch` series (source of truth), applied in lexical order. Patch 0010 adds the DB-driven Zygor routes, patch 0011 adds looting + the simulated vendor sale, patch 0012 adds harmful ground-effect avoidance, patch 0013 adds the class ability rotation engine (M4, Fury first) and patch 0014 adds the pre-spec class baseline rotation. |
 | `local_sql_fixes/cpp/apply-patches.sh` | `--check` / `--apply` / `--revert` / `--list` helper for the series. |
 | `local_sql_fixes/cpp/README.md` | Packaging strategy + rebase/authoring workflow. |
 | `docker/Dockerfile.trinitycore` | Copies `patches/` and `git apply`s it in the builder (`APPLY_LOCAL_PATCHES` build arg, default `1`). |
-| `tools/rotation-compiler/compile_rotations.py` | Reads the `AssistedCombat*` DB2 files and emits the per-spec spell priority list into `characters.bot_rotation` (local data, not committed). |
+| `tools/rotation-compiler/compile_rotations.py` | Reads the `AssistedCombat*` DB2 files and emits the per-spec spell priority list into `characters.bot_rotation` (local data, not committed); also builds the per-class pre-spec baseline rotation under spec ids `100000 + class`. |
 | `tools/rotation-compiler/import-rotations.sh` | Applies the rotation schema and imports the compiled data into the live `characters` DB. |
 | `local_sql_fixes/characters/2026_09_25_00_characters_bot_rotation.sql` | Rotation schema + hand-authored Fury conditions + class default spec map. |
+| `local_sql_fixes/characters/2026_09_25_01_characters_bot_rotation_baseline.sql` | Hand-authored conditions for the pre-spec class baseline rotation (patch 0014). |
 | `build-trinitycore.sh` | Adds `--no-patches` and preflights the series before compiling. |
 | `update-trinitycore.sh` | Fast-forward guard + `origin/master` patch preflight; `--no-patches` passthrough. |
 
@@ -1111,9 +1121,10 @@ nothing" or look auto-attack-only. All are fixed in patch 0013:
 **Level-appropriate abilities.** The rotation's first version taught the whole Fury kit
 at level 1. `bot_rotation` now has a `min_level` (compiled from `SkillLineAbility` +
 `SpellLevels`, with a level-10 floor for spec/talent abilities) and `BotRotationMgr` only
-teaches/casts steps at or below the bot's level. A level-1 warrior therefore only has
-Slam (its real baseline ability) and gets the full Fury kit at 10 — verified live
-(`Levelbot`: empty `character_spell` at 1, the Fury spells at 10). See
+teaches/casts steps at or below the bot's level. A level-1 warrior therefore gets no
+Fury spec abilities and, below level 10, runs the class baseline rotation instead (see
+below); the full Fury kit appears at 10 — verified live (`Levelbot`: empty
+`character_spell` at 1, the Fury spells at 10). See
 `tools/rotation-compiler/README.md` (*Level gating*).
 
 Verified live after the fixes: Botwarrior (level 5) recovers from death, repairs broken
@@ -1121,6 +1132,51 @@ gear (`Bot 'Botwarrior' repaired broken equipment`), fights and logs
 `Bot 'Botwarrior' rotation cast spell 1464 on 'Blackrock Invader'`; remaining failures
 are only `SPELL_FAILED_NO_POWER` (rage not yet available), and `BotRotationMgr` now faces
 the victim before each cast to avoid `SPELL_FAILED_UNIT_NOT_INFRONT`. `RestartCount = 0`.
+
+### Pre-specialization baseline rotation (2026-09-25, patch 0014)
+
+A specialization cannot be chosen before level 10, and the SBA lists only describe a
+*spec*: the warrior Fury list is all level 10+ except Slam. The class abilities a real
+character learns **automatically** before level 10 (Charge 2, Shield Slam 3, Hamstring
+4, Victory Rush 5, ...) are in no SBA list, so a low-level bot used to cast only Slam.
+
+Patch 0014 makes `BotRotationMgr` run a **class baseline rotation** while the bot is
+below level 10 (`BASELINE_MAX_LEVEL`):
+
+* The baseline lists live in `characters.bot_rotation` under synthetic spec ids
+  `100000 + class` (`BotRotationMgr::BASELINE_SPEC_BASE`, e.g. `100001` = warrior;
+  real `ChrSpecialization` ids are in the low thousands, so the range cannot collide).
+* `tools/rotation-compiler/compile_rotations.py` builds them from a curated per-class
+  list (`BASELINE_ROTATIONS`, the abilities the SBA data lacks, e.g. warrior Charge)
+  merged with every sub-level-10 spell the class's specializations ship (e.g. warrior
+  Shield Slam, Slam), each with its real `SkillLineAbility`/`SpellLevels` unlock level.
+* `GetRotationSpec` returns the baseline id below level 10, before the persisted
+  override / real spec / class-default (`bot_rotation_spec`) lookup; `GetSpecName`
+  reports it as `baseline`, so `.bots list`, `.bots rotation <bot>` and the
+  `state rotation` chat reply all show `baseline` for a low-level bot.
+* `EnsureSpellsKnown` learns the baseline spells (gated by `min_level`), so the bot
+  actually has Charge/Shield Slam/Slam as soon as a real character would.
+* Utility (taunts, interrupts, defensives, heals) and pet summons are deliberately left
+  out of the baseline priority list; the hand-authored conditions in
+  `local_sql_fixes/characters/2026_09_25_01_characters_bot_rotation_baseline.sql` gate
+  the baseline self-buffs (apply once, out of combat) and force Charge's enemy target.
+
+Verified live (`Botwarrior`, level 5), `RestartCount = 0`:
+
+```
+Bot rotation manager loaded 52 spec(s), 469 step(s), 13 condition(s), 1 class default(s)
+Bot 'Botwarrior' rotation cast spell 100 on 'Blackrock Invader'    (Charge)
+Bot 'Botwarrior' rotation cast spell 23922 on 'Blackrock Invader'  (Shield Slam)
+Bot 'Botwarrior' rotation cast spell 1464 on 'Blackrock Invader'   (Slam)
+TC> bots list
+| Botwarrior | Player-1-00000005 | 2#1 | questing | baseline | in world |
+TC> bots rotation Botwarrior
+Bot 'Botwarrior' rotation: baseline.
+```
+
+`apply-patches.sh --check` reports the 14-patch series applies cleanly, and the image
+was rebuilt through the normal Docker patch path (`worldserver --version` =
+`09cb31a5e330+ ... (master branch)`).
 
 ### Build / run / verify
 
@@ -1173,7 +1229,10 @@ The framework is a **patch series**, not a branch, so upstream can be tracked cl
   `0013-Bots-class-ability-rotations-M4-Fury-first.patch` (the `BotRotationMgr` engine +
   `bot_rotation`/`bot_rotation_condition`/`bot_rotation_spec`/`character_bot_rotation`
   tables, the SBA compiler hooks, `.bots rotation` + RBAC 1006 and the `state rotation`
-  chat reply).
+  chat reply), and
+  `0014-Bots-pre-specialization-class-baseline-ability-rotat.patch` (the
+  `BotRotationMgr::BASELINE_SPEC_BASE` baseline-spec selection below level 10 and the
+  `baseline` display name).
   Patches are applied in lexical order.
 - `docker/Dockerfile.trinitycore` copies the patch directory into the builder stage and
   `git apply`s each `*.patch` before cmake runs, so the host tree is never modified and a
@@ -1242,9 +1301,13 @@ The framework is a **patch series**, not a branch, so upstream can be tracked cl
       client-side).~~ **Done (2026-09-25, patch 0013):** the `AssistedCombat*` spell
       priority lists are compiled into `characters.bot_rotation` and replayed by
       `BotRotationMgr` with a hand-authored condition layer; **Fury** was verified live
-      on a fresh level-1 warrior that quested and fought with abilities. **Next:** add
-      the condition rows for Arms/Protection and the other classes, then M4's combat
-      refinements (interrupts, defensives, racials, stance handling). (M4)
+      on a fresh level-1 warrior that quested and fought with abilities. **Baseline
+      (2026-09-25, patch 0014):** below level 10 the bot now runs its **class baseline**
+      rotation (auto-learned abilities compiled into `bot_rotation` under
+      `100000 + class`), so a low-level warrior uses Charge/Shield Slam/Slam instead of
+      casting Slam only. **Next:** add the condition rows for Arms/Protection and the
+      other classes, then M4's combat refinements (interrupts, defensives, racials,
+      stance handling). (M4)
 5. Persist bot accounts/characters metadata and support pools of bots (mirroring
    `RandomPlayerbotMgr`), plus relogin-on-disconnect.
 6. ~~Decide the long-term packaging.~~ **Resolved (2026-09-23):** the framework is an
@@ -1717,6 +1780,7 @@ Full details in `local_sql_fixes/README.md`.
 | `2026_09_21_00_world_ring_of_valor_removed.sql` | Removes stale **The Ring of Valor** data from TDB that the 12.x client no longer ships: `battleground_template` ID 11 and `battleground_scripts` map 618 (`arena_ring_of_valor`). Silences the startup errors *"Battleground ID 11 could not be found in BattlemasterList.dbc"* and *"LoadBattlegroundScriptTemplate: bad mapid 618"*. (The C++ `RegisterBattlegroundMapScript(..., 618)` still logs *"Invalid BattlegroundMapScript for 618"* — that one is upstream and not DB-fixable.) |
 | `2026_09_18_04_world_pit_scene_trigger_revert.sql` | Reverts the temporary `SmartQuest` trigger for 55639 after investigation. **Scene 2380 is the client scene package "NPE 9 - Hrun's Tomb Escape - (STM)"**, an escape sequence whose client script blocks on `WaitForTrigger("...")` / calls `scene:TriggerServerEvent("Teleport")`. TrinityCore only implements `SMSG_PLAY_SCENE`/`SMSG_CANCEL_SCENE` (no server→client scene trigger), so that scene can never finish — it is what produced the original stuck cinematic. Clears `quest_template_addon.ScriptName` and the `smart_scripts` row. |
 | `2026_09_25_00_characters_bot_rotation.sql` | Schema + hand-authored data for the M4 class ability rotation: `bot_rotation` (compiled SBA spell priority list), `bot_rotation_condition` (hand-authored gates, Fury first), `bot_rotation_spec` (class default = warrior → Fury 72) and `character_bot_rotation` (per-bot override). The spell list itself is imported locally by `tools/rotation-compiler/import-rotations.sh` and is not committed. |
+| `2026_09_25_01_characters_bot_rotation_baseline.sql` | Hand-authored condition layer for the pre-specialization class baseline rotation (patch 0014): gates the baseline self-buffs so they are applied once, out of combat (`Power Word: Fortitude`, `Lightning Shield`, `Arcane Intellect`, `Mark of the Wild`), and forces `Charge`'s enemy target. Baseline spell lists live in `bot_rotation` under spec ids `100000 + class`. |
 
 **Note on the pit scene:** the `2026_09_18_02/00` fixes delete the `spell_area` row for spell `312605` (area 10527). That area aura was the root cause of the login-stuck scene, because `SPELL_AURA_PLAY_SCENE` re-fires on every aura apply. Investigation (2026-09-18) showed the aura was playing scene `2380`, the **Hrun's Tomb Escape** scene, which is client-scripted with `WaitForTrigger` and cannot complete under TrinityCore. Do **not** re-add the aura or a `SMART_ACTION_SCENE_PLAY(2380)` trigger. If the escape visual is wanted later it needs a dedicated TC `SceneScript` plus a new server→client scene-trigger packet, or a non-scene DB implementation (teleport + objective credit).
 
@@ -1960,4 +2024,23 @@ bot stability: 2026-09-25: patch 0013 follow-ups fix three reasons low-level bot
              `rotation cast spell 1464 on 'Blackrock Invader'`; `RestartCount = 0`.
              `Logger.bots=2` and `Bot.Rotation.Debug=1` are intentionally left on in the
              live dev config.
+bot baseline:2026-09-25: patch 0014 adds the pre-specialization class baseline rotation.
+             Below level 10 `BotRotationMgr::GetRotationSpec` now returns the class
+             baseline spec (`BotRotationMgr::BASELINE_SPEC_BASE + class` = 100000 + class)
+             instead of the class-default spec rotation, whose steps are all level-gated.
+             The baseline list is compiled by
+             `tools/rotation-compiler/compile_rotations.py` into `characters.bot_rotation`
+             from a curated per-class list (auto-learned abilities missing from SBA, e.g.
+             warrior Charge) merged with every sub-level-10 spell the class's
+             specializations ship (warrior Shield Slam, Slam), each with its real unlock
+             level. `GetSpecName` reports it as `baseline`; the hand-authored conditions
+             in `local_sql_fixes/characters/2026_09_25_01_characters_bot_rotation_baseline.sql`
+             gate the baseline self-buffs (once, out of combat) and force Charge's enemy
+             target. Utility (Taunt/Pummel/Shield Block/Hamstring) is intentionally
+             excluded from the priority list. Verified live on `Botwarrior` (level 5):
+             `rotation cast spell 100` (Charge), `23922` (Shield Slam) and `1464` (Slam);
+             `.bots list` / `.bots rotation Botwarrior` report `baseline`;
+             `RestartCount = 0`. Series is now 14 patches; `apply-patches.sh --check` OK;
+             image rebuilt via the Docker patch path (`worldserver --version` =
+             `09cb31a5e330+ ... (master branch)`).
 ```
