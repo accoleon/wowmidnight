@@ -1,0 +1,413 @@
+From b809a1988f11dda41227ca08fc1d5f19ad4b9712 Mon Sep 17 00:00:00 2001
+From: Bot Dev <bot@dev.local>
+Date: Thu, 24 Sep 2026 13:54:01 -0700
+Subject: [PATCH] Bots: loot corpses and auto-sell junk when the inventory is
+ full
+
+A bot has no client, so it cannot open a corpse and click the loot slots.
+Add a BotLootMgr that drives the ordinary loot path server-side:
+Player::SendLoot opens the loot view (its packets are dropped by the bot
+session), HandleLootMoneyOpcode takes the money and StoreLootItem stores
+every item, so quest credit and criteria stay in core code.
+
+BotQuestMgr::DoKill loots the corpse of the creature it just killed before
+picking a new target. When an item does not fit, BotLootMgr::SellJunk
+simulates a vendor sale: non-quest items of quality <= Bot.AutoSell.MaxQuality
+with a vendor sell price are destroyed and their price is credited to the
+bot, so a questing bot never has to run back to a vendor. Bot.Loot.* /
+Bot.AutoSell.* gate the behaviour.
+---
+ src/server/game/Bots/BotLootMgr.cpp          | 216 +++++++++++++++++++
+ src/server/game/Bots/BotLootMgr.h            |  77 +++++++
+ src/server/game/Bots/BotQuestMgr.cpp         |  15 ++
+ src/server/worldserver/worldserver.conf.dist |  37 ++++
+ 4 files changed, 345 insertions(+)
+ create mode 100644 src/server/game/Bots/BotLootMgr.cpp
+ create mode 100644 src/server/game/Bots/BotLootMgr.h
+
+diff --git a/src/server/game/Bots/BotLootMgr.cpp b/src/server/game/Bots/BotLootMgr.cpp
+new file mode 100644
+index 0000000000..e79e0d8931
+--- /dev/null
++++ b/src/server/game/Bots/BotLootMgr.cpp
+@@ -0,0 +1,216 @@
++/*
++ * This file is part of the TrinityCore Project. See AUTHORS file for Copyright information
++ *
++ * This program is free software; you can redistribute it and/or modify it
++ * under the terms of the GNU General Public License as published by the
++ * Free Software Foundation; either version 2 of the License, or (at your
++ * option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful, but WITHOUT
++ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
++ * FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for
++ * more details.
++ *
++ * You should have received a copy of the GNU General Public License along
++ * with this program. If not, see <http://www.gnu.org/licenses/>.
++ */
++
++#include "BotLootMgr.h"
++#include "Config.h"
++#include "Creature.h"
++#include "Item.h"
++#include "ItemTemplate.h"
++#include "Log.h"
++#include "Loot.h"
++#include "LootPackets.h"
++#include "Player.h"
++#include "WorldPacket.h"
++#include "WorldSession.h"
++#include <algorithm>
++#include <vector>
++
++namespace
++{
++    // Same range the client's loot handler uses (AELootCreatureCheck).
++    constexpr float BOT_LOOT_RANGE = 30.0f;
++}
++
++BotLootMgr* BotLootMgr::instance()
++{
++    static BotLootMgr instance;
++    return &instance;
++}
++
++bool BotLootMgr::LootCreature(Player* bot, Creature* creature)
++{
++    if (!bot || !creature || !bot->IsInWorld() || !bot->IsAlive())
++        return false;
++
++    if (!sConfigMgr->GetBoolDefault("Bot.Loot.Enabled", true))
++        return false;
++
++    // Reuse the exact checks a client's CMSG_LOOT goes through.
++    if (creature->IsAlive())
++        return false;
++
++    if (!bot->IsWithinDist(creature, BOT_LOOT_RANGE))
++        return false;
++
++    if (!bot->isAllowedToLoot(creature))
++        return false;
++
++    Loot* loot = creature->GetLootForPlayer(bot);
++    if (!loot || loot->isLooted())
++        return false;
++
++    // Opens the loot view: registers it in the bot's AELootView and sets the
++    // looting state. The outgoing packet is dropped by the bot session.
++    bot->SendLoot(*loot);
++
++    bool lootedAnything = false;
++
++    // Money first - it never needs inventory space. Going through the normal
++    // handler keeps group money sharing and criteria intact.
++    if (sConfigMgr->GetBoolDefault("Bot.Loot.Money", true) && loot->gold)
++    {
++        WorldPackets::Loot::LootMoney packet((WorldPacket(CMSG_LOOT_MONEY)));
++        bot->GetSession()->HandleLootMoneyOpcode(packet);
++        lootedAnything = true;
++    }
++
++    uint32 const itemCount = uint32(loot->items.size());
++    for (uint32 slot = 0; slot < itemCount; ++slot)
++    {
++        LootItem const* lootItem = loot->GetItemInSlot(slot);
++        if (!lootItem || lootItem->is_looted)
++            continue;
++
++        if (!lootItem->HasAllowedLooter(bot->GetGUID()))
++            continue;
++
++        // Items under a group roll / master loot are not ours to take.
++        if (lootItem->is_blocked)
++            continue;
++
++        // Make room for a normal item by vendoring junk, then skip it if the
++        // bags are still full (it stays on the corpse for a real player).
++        if (lootItem->type == LootItemType::Item)
++        {
++            ItemPosCountVec dest;
++            InventoryResult msg = bot->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, lootItem->itemid, lootItem->count);
++            if (msg != EQUIP_ERR_OK && sConfigMgr->GetBoolDefault("Bot.AutoSell.Enabled", true))
++            {
++                uint32 const sold = SellJunk(bot);
++                if (sold)
++                {
++                    dest.clear();
++                    msg = bot->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, lootItem->itemid, lootItem->count);
++                }
++            }
++
++            if (msg != EQUIP_ERR_OK)
++            {
++                TC_LOG_DEBUG("bots", "Bot '{}' has no room for loot item {} ({}x), leaving it on the corpse",
++                    bot->GetName(), lootItem->itemid, lootItem->count);
++                continue;
++            }
++        }
++
++        bot->StoreLootItem(loot->GetGUID(), uint8(slot), loot);
++        lootedAnything = true;
++    }
++
++    bot->GetSession()->DoLootRelease(loot);
++    return lootedAnything;
++}
++
++uint32 BotLootMgr::SellJunk(Player* bot)
++{
++    if (!bot || !bot->IsInWorld())
++        return 0;
++
++    if (!sConfigMgr->GetBoolDefault("Bot.AutoSell.Enabled", true))
++        return 0;
++
++    uint32 const maxQuality = sConfigMgr->GetIntDefault("Bot.AutoSell.MaxQuality", 1);
++
++    // Collect first: DestroyItem mutates the inventory, so it cannot run while
++    // ForEachItem walks it.
++    std::vector<Item*> candidates;
++    bot->ForEachItem(ItemSearchLocation::Inventory, [&](Item* item) -> ItemSearchCallbackResult
++    {
++        if (!item)
++            return ItemSearchCallbackResult::Continue;
++
++        ItemTemplate const* proto = item->GetTemplate();
++        if (!proto)
++            return ItemSearchCallbackResult::Continue;
++
++        // Only "junk": low quality, vendorable, and never a quest/key item or
++        // a protected item. Bags are skipped so nothing inside them is lost by
++        // accident (ForEachItem already recurses into them).
++        if (proto->GetQuality() > maxQuality)
++            return ItemSearchCallbackResult::Continue;
++        if (proto->GetClass() == ITEM_CLASS_QUEST || proto->GetClass() == ITEM_CLASS_KEY)
++            return ItemSearchCallbackResult::Continue;
++        if (proto->HasFlag(ITEM_FLAG_NO_USER_DESTROY))
++            return ItemSearchCallbackResult::Continue;
++        if (item->IsBag() || item->IsNotEmptyBag())
++            return ItemSearchCallbackResult::Continue;
++        if (item->GetSellPrice(bot, true) == 0)
++            return ItemSearchCallbackResult::Continue;
++
++        candidates.push_back(item);
++        return ItemSearchCallbackResult::Continue;
++    });
++
++    if (candidates.empty())
++        return 0;
++
++    // Sell the least valuable junk first so the bot keeps the best of it.
++    std::sort(candidates.begin(), candidates.end(), [bot](Item const* a, Item const* b)
++    {
++        return a->GetSellPrice(bot, true) < b->GetSellPrice(bot, true);
++    });
++
++    uint32 sold = 0;
++    uint64 money = 0;
++    for (Item* item : candidates)
++    {
++        // Re-validate: an earlier sale in this loop cannot remove another item,
++        // but stay defensive.
++        if (!item || item->GetOwnerGUID() != bot->GetGUID())
++            continue;
++
++        ItemTemplate const* proto = item->GetTemplate();
++        if (!proto)
++            continue;
++
++        uint32 const price = item->GetSellPrice(bot, true);
++        uint32 const count = item->GetCount();
++        if (!price || !count)
++            continue;
++
++        uint64 const earned = uint64(price) * count;
++        money += earned;
++        ++sold;
++
++        TC_LOG_DEBUG("bots", "Bot '{}' auto-sold junk item {} ({}x) for {} copper",
++            bot->GetName(), proto->GetId(), count, earned);
++
++        bot->DestroyItem(item->GetBagSlot(), item->GetSlot(), true);
++    }
++
++    if (money)
++    {
++        bot->ModifyMoney(int64(money));
++        bot->UpdateCriteria(CriteriaType::MoneyEarnedFromSales, money);
++        if (sold)
++            bot->UpdateCriteria(CriteriaType::SellItemsToVendors, sold);
++
++        TC_LOG_INFO("bots", "Bot '{}' auto-sold {} junk item(s) for {} copper (inventory full)",
++            bot->GetName(), sold, money);
++    }
++
++    return sold;
++}
+diff --git a/src/server/game/Bots/BotLootMgr.h b/src/server/game/Bots/BotLootMgr.h
+new file mode 100644
+index 0000000000..ae5806b676
+--- /dev/null
++++ b/src/server/game/Bots/BotLootMgr.h
+@@ -0,0 +1,77 @@
++/*
++ * This file is part of the TrinityCore Project. See AUTHORS file for Copyright information
++ *
++ * This program is free software; you can redistribute it and/or modify it
++ * under the terms of the GNU General Public License as published by the
++ * Free Software Foundation; either version 2 of the License, or (at your
++ * option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful, but WITHOUT
++ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
++ * FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for
++ * more details.
++ *
++ * You should have received a copy of the GNU General Public License along
++ * with this program. If not, see <http://www.gnu.org/licenses/>.
++ */
++
++#ifndef TRINITYCORE_BOT_LOOT_MGR_H
++#define TRINITYCORE_BOT_LOOT_MGR_H
++
++#include "Define.h"
++
++class Creature;
++class Player;
++
++/// Looting controller for server-side bots.
++///
++/// A bot has no client to open a corpse and click the loot slots, so this
++/// manager drives the ordinary loot path server-side: `Player::SendLoot` opens
++/// the loot view (the outgoing packets are silently dropped by the bot
++/// session) and `Player::StoreLootItem` stores every item, exactly like
++/// `HandleAutostoreLootItemOpcode` does for a real client. Money is taken
++/// through `HandleLootMoneyOpcode`, so quest credit, criteria and group money
++/// sharing all stay in the normal core code.
++///
++/// Because a bot cannot run to a vendor, the inventory is kept from filling up
++/// by simulating a vendor sale: when a loot item cannot be stored, low-quality
++/// ("junk") items already in the bot's bags are destroyed and their vendor sell
++/// price is credited to the bot (`SellJunk`). See `Bot.AutoSell.*` /
++/// `Bot.Loot.*` for the knobs.
++class TC_GAME_API BotLootMgr
++{
++public:
++    static BotLootMgr* instance();
++
++    BotLootMgr(BotLootMgr const&) = delete;
++    BotLootMgr(BotLootMgr&&) = delete;
++    BotLootMgr& operator=(BotLootMgr const&) = delete;
++    BotLootMgr& operator=(BotLootMgr&&) = delete;
++
++    /// Loot a dead creature the bot is allowed to loot: money, items and quest
++    /// credit. The bot must be alive and within loot range; the creature must
++    /// be dead and not fully looted.
++    ///
++    /// If the inventory is full for an item, the junk items in the bot's bags
++    /// are sold (see SellJunk) and the item is retried. Items that still do not
++    /// fit are left on the corpse for a real player.
++    ///
++    /// @return true if at least one thing (money or item) was looted.
++    bool LootCreature(Player* bot, Creature* creature);
++
++    /// Simulate selling the bot's junk items to a vendor without travelling to
++    /// one: every non-quest item of quality <= `Bot.AutoSell.MaxQuality` with a
++    /// vendor sell price is removed from the bot's bags and its sell price is
++    /// added to the bot's money.
++    ///
++    /// @return the number of items sold.
++    uint32 SellJunk(Player* bot);
++
++private:
++    BotLootMgr() = default;
++    ~BotLootMgr() = default;
++};
++
++#define sBotLootMgr BotLootMgr::instance()
++
++#endif // TRINITYCORE_BOT_LOOT_MGR_H
+diff --git a/src/server/game/Bots/BotQuestMgr.cpp b/src/server/game/Bots/BotQuestMgr.cpp
+index 53df1b7dcd..482fc66429 100644
+--- a/src/server/game/Bots/BotQuestMgr.cpp
++++ b/src/server/game/Bots/BotQuestMgr.cpp
+@@ -17,6 +17,7 @@
+ 
+ #include "BotQuestMgr.h"
+ #include "BotGuideMgr.h"
++#include "BotLootMgr.h"
+ #include "Config.h"
+ #include "Creature.h"
+ #include "Log.h"
+@@ -406,6 +407,20 @@ void BotQuestMgr::DoTurnIn(Player* bot, State& state, BotGuideStep const& step)
+ 
+ void BotQuestMgr::DoKill(Player* bot, State& state, BotGuideStep const& step)
+ {
++    // Loot the corpse of whatever we were just fighting before picking a new
++    // target. This is what completes item-collection objectives; the loot
++    // manager also vendors junk when the bags are full (Bot.AutoSell.*).
++    if (!state.AttackTarget.IsEmpty())
++    {
++        Creature* killed = ObjectAccessor::GetCreature(*bot, state.AttackTarget);
++        if (killed && !killed->IsAlive())
++        {
++            if (sBotLootMgr->LootCreature(bot, killed))
++                TC_LOG_INFO("bots", "Bot '{}' looted '{}' (entry {})", bot->GetName(), killed->GetName(), killed->GetEntry());
++            state.AttackTarget.Clear();
++        }
++    }
++
+     uint32 const questId = step.QuestId ? step.QuestId : state.CurrentQuest;
+ 
+     if (questId)
+diff --git a/src/server/worldserver/worldserver.conf.dist b/src/server/worldserver/worldserver.conf.dist
+index 8d731f8026..ae96f0c43f 100644
+--- a/src/server/worldserver/worldserver.conf.dist
++++ b/src/server/worldserver/worldserver.conf.dist
+@@ -4515,3 +4515,40 @@ Bot.Follow.Distance = 2.0
+ 
+ Bot.Questing.Enabled = 1
+ 
++#
++#    Bot.Loot.Enabled
++#        Description: Enable corpse looting for a questing bot (money, items
++#                     and quest credit). 0 disables looting entirely.
++#        Default:     1 - (Enabled)
++
++Bot.Loot.Enabled = 1
++
++#
++#    Bot.Loot.Money
++#        Description: Also loot the money on a corpse, not just the items.
++#        Default:     1 - (Enabled)
++
++Bot.Loot.Money = 1
++
++#
++#    Bot.AutoSell.Enabled
++#        Description: When a bot's inventory is full but it still has loot to
++#                     pick up, simulate a vendor sale: low-quality ("junk")
++#                     items in its bags are removed and their vendor sell price
++#                     is credited to the bot. 0 disables the simulation, so the
++#                     bot leaves loot it cannot carry on the corpse instead.
++#        Default:     1 - (Enabled)
++
++Bot.AutoSell.Enabled = 1
++
++#
++#    Bot.AutoSell.MaxQuality
++#        Description: Highest item quality that may be auto-sold. 0 = Poor
++#                     (grey), 1 = Common (white), 2 = Uncommon (green), 3 = Rare
++#                     (blue), 4 = Epic (purple). Quest, key and protected items
++#                     are never sold, and items without a vendor sell price are
++#                     ignored.
++#        Default:     1 - (Common)
++
++Bot.AutoSell.MaxQuality = 1
++
+-- 
+2.55.0
+

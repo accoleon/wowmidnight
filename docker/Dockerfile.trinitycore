@@ -1,0 +1,112 @@
+# syntax=docker/dockerfile:1
+#
+# Build a TrinityCore server image entirely from the local source tree in
+# ./trinitycore. This mirrors the two things CircleCI does when it publishes
+# trinitycore/trinitycore:<branch> to Docker Hub:
+#
+#   1. the "pch" job in .circleci/config.yml (cmake + make + make install)
+#   2. the packaging step that copies contrib/Docker/* and sql into the install
+#      prefix and builds contrib/Docker/Dockerfile
+#
+# Build from the repository root:
+#   docker build -f docker/Dockerfile.trinitycore -t trinitycore/trinitycore:local .
+#
+# or simply:
+#   ./build-trinitycore.sh
+#
+# The build context is the repo root; .dockerignore keeps it down to ./trinitycore.
+
+# ---------------------------------------------------------------------------
+# Stage 1: compile
+# Base image is the same one CircleCI's pch job runs in.
+# ---------------------------------------------------------------------------
+FROM trinitycore/circle-ci:debian-13-builder AS builder
+
+# Release matches the CircleCI configuration used for published images.
+ARG BUILD_TYPE=Release
+# 0 => use all cores available to the build container.
+ARG BUILD_JOBS=0
+ARG BUILD_TESTING=0
+ARG USE_CCACHE=1
+ARG CCACHE_SIZE=5G
+
+WORKDIR /home/circleci/project
+
+# TrinityCore sources. .git is intentionally included so cmake/genrev.cmake can
+# stamp the real commit hash/date/branch into revision_data.h (as CircleCI does).
+COPY --chown=circleci:circleci trinitycore/ ./
+
+# Local out-of-tree C++ patches (bot framework, etc.). The series lives in
+# local_sql_fixes/cpp/patches, deliberately OUTSIDE trinitycore/, so the host
+# checkout can stay clean and fast-forwardable; the patch is applied here in the
+# builder so that ./build-trinitycore.sh and `docker compose build` agree and a
+# killed build can never dirty the host tree. Set APPLY_LOCAL_PATCHES=0 (or use
+# ./build-trinitycore.sh --no-patches) for a vanilla upstream image.
+ARG APPLY_LOCAL_PATCHES=1
+COPY --chown=circleci:circleci local_sql_fixes/cpp/patches/ /tmp/local-patches/
+RUN set -eux; \
+    if [ "${APPLY_LOCAL_PATCHES}" = "1" ]; then \
+        git update-index --refresh >/dev/null 2>&1 || true; \
+        applied=0; \
+        for patch in /tmp/local-patches/*.patch; do \
+            [ -f "$patch" ] || continue; \
+            echo "Applying local patch: $(basename "$patch")"; \
+            git apply --whitespace=nowarn "$patch"; \
+            applied=$((applied + 1)); \
+        done; \
+        echo "Applied ${applied} local patch(es)"; \
+    else \
+        echo "Skipping local patches (APPLY_LOCAL_PATCHES=0)"; \
+    fi; \
+    rm -rf /tmp/local-patches
+
+RUN --mount=type=cache,target=/home/circleci/.cache/ccache,uid=1001,gid=1002,sharing=locked \
+    set -eux; \
+    jobs="${BUILD_JOBS}"; \
+    case "$jobs" in ''|0) jobs="$(nproc)" ;; esac; \
+    launcher=""; \
+    if [ "${USE_CCACHE}" = 1 ]; then \
+        ccache --max-size="${CCACHE_SIZE}" >/dev/null 2>&1 || true; \
+        launcher="-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache"; \
+    fi; \
+    git update-index --refresh >/dev/null 2>&1 || true; \
+    cmake -S . -B ./bin \
+        -DWITH_WARNINGS=1 \
+        -DWITH_WARNINGS_AS_ERRORS=1 \
+        -DWITH_COREDEBUG=0 \
+        -DUSE_COREPCH=1 \
+        -DUSE_SCRIPTPCH=1 \
+        -DTOOLS=1 \
+        -DSCRIPTS=static \
+        -DSERVERS=1 \
+        -DNOJEM=0 \
+        -DBUILD_TESTING="${BUILD_TESTING}" \
+        -DCMAKE_BUILD_TYPE="${BUILD_TYPE}" \
+        ${launcher} \
+        -DCMAKE_INSTALL_PREFIX=bin/check_install \
+        -DCMAKE_INSTALL_RPATH='$ORIGIN/../lib'; \
+    cmake --build ./bin -- -j"${jobs}" -k; \
+    cmake --install ./bin; \
+    [ "${USE_CCACHE}" = 1 ] && ccache --show-stats || true
+
+# Reproduce CircleCI's packaging layout (run from bin/check_install there):
+#   cp -r contrib/Docker/* .
+#   cp -r sql ./sql
+RUN set -eux; \
+    cp -a contrib/Docker/. ./bin/check_install/; \
+    cp -a sql ./bin/check_install/sql
+
+# ---------------------------------------------------------------------------
+# Stage 2: runtime
+# Equivalent to contrib/Docker/Dockerfile on top of the runner base image.
+# ---------------------------------------------------------------------------
+FROM trinitycore/circle-ci:debian-13-runner
+
+WORKDIR /home/circleci
+
+COPY --from=builder /home/circleci/project/bin/check_install/README.md /README.md
+COPY --from=builder /home/circleci/project/bin/check_install/sql /home/circleci/project/sql
+COPY --from=builder /home/circleci/project/bin/check_install/bin/ /usr/local/bin/
+COPY --from=builder /home/circleci/project/bin/check_install/lib/ /usr/local/lib/
+
+ENTRYPOINT [ "echo",  "Check the README.md file for instructions"]

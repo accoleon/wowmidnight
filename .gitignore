@@ -1,0 +1,35 @@
+# ---------------------------------------------------------------------------
+# Local build/scratch output -- never commit.
+# build/guide-routes/ in particular is derived from licensed addon content
+# (Zygor / RestedXP) and must stay local; see docs/bot-questing-strategy.md.
+# ---------------------------------------------------------------------------
+build/
+
+__pycache__/
+*.pyc
+
+# ---------------------------------------------------------------------------
+# Large generated / third-party / runtime data (not source)
+# ---------------------------------------------------------------------------
+# Upstream TrinityCore checkout (its own git repo; carried by the patch series
+# in local_sql_fixes/cpp/patches instead).
+/trinitycore/
+
+# Writable btrfs reflink copy of the retail game client (~126 GB)
+/client/
+
+# Extracted server data: dbc, maps, vmaps, cameras, gt, mmaps (~30 GB)
+/data/
+
+# MySQL data directory (~1.2 GB)
+/mysql/
+/mysql.bak.*/
+
+# TDB release SQL dumps (~1.1 GB)
+/tdb/
+
+# Runtime logs
+/logs/
+
+# Compose backup written by update-tdb.sh
+/docker-compose.yml.bak

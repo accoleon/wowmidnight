@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+#
+# import-routes.sh -- load the guide-compiler output into the characters DB.
+#
+# The compiled route data is derived from the licensed Zygor / RestedXP guide
+# addons and must never be committed. This script imports it into the live
+# `characters` database (and can recompile it first). The schema
+# (bot_guide_step) is the only committed part; see
+# local_sql_fixes/characters/2026_09_24_01_characters_bot_guide_step.sql.
+#
+# Usage:
+#   tools/guide-compiler/import-routes.sh              # import existing build
+#   tools/guide-compiler/import-routes.sh --compile    # recompile, then import
+#   tools/guide-compiler/import-routes.sh --check      # just report row counts
+#
+# Env overrides: DB_CONTAINER, DB_NAME, DB_USER, DB_PASS, GUIDE_OUT
+set -euo pipefail
+
+repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+out="${GUIDE_OUT:-$repo/build/guide-routes}"
+container="${DB_CONTAINER:-wowmidnight-db}"
+db="${DB_NAME:-characters}"
+user="${DB_USER:-root}"
+pass="${DB_PASS:-trinitycore}"
+routes="$out/routes.sql"
+
+do_compile=0
+do_check=0
+for arg in "$@"; do
+    case "$arg" in
+        --compile) do_compile=1 ;;
+        --check)   do_check=1 ;;
+        -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+        *) echo "unknown option: $arg" >&2; exit 2 ;;
+    esac
+done
+
+if ! docker inspect -f '{{.State.Running}}' "$container" >/dev/null 2>&1; then
+    echo "error: container '$container' is not running" >&2
+    exit 1
+fi
+
+mdb() { docker exec -i "$container" mysql -u"$user" -p"$pass" "$@"; }
+
+count_rows() {
+    mdb -N -e "SELECT COUNT(*) FROM \`$db\`.\`bot_guide_step\`;" 2>/dev/null || echo 0
+}
+
+if [ "$do_check" = 1 ]; then
+    echo "bot_guide_step rows: $(count_rows)"
+    exit 0
+fi
+
+# 1. Apply the guide schemas (idempotent; also applied by the worldserver updater).
+for guideSchema in "$repo"/local_sql_fixes/characters/*characters_bot_guide*.sql; do
+    echo "applying schema $(basename "$guideSchema")..."
+    mdb "$db" < "$guideSchema"
+done
+
+# 2. (Re)compile if requested.
+if [ "$do_compile" = 1 ]; then
+    echo "compiling guides..."
+    "$repo/tools/guide-compiler/compile_guides.py" \
+        --client "$repo/client/_retail_" \
+        --out "$out" --coverage --sql
+fi
+
+if [ ! -s "$routes" ]; then
+    echo "error: '$routes' not found or empty; run with --compile" >&2
+    exit 1
+fi
+
+# 3. Import. autocommit=0 + unique_checks=0 makes the 300k single-row INSERTs
+#    fast; routes.sql itself starts with TRUNCATE so a re-import is clean.
+echo "importing $(basename "$routes") ($(du -h "$routes" | cut -f1))..."
+{
+    echo "SET autocommit=0; SET unique_checks=0; SET foreign_key_checks=0;"
+    cat "$routes"
+    echo "COMMIT;"
+} | mdb "$db"
+
+echo "done. bot_guide_step rows: $(count_rows)"

@@ -1,0 +1,152 @@
+#!/usr/bin/env bash
+#
+# Build the TrinityCore Docker image locally from the ./trinitycore source tree
+# instead of pulling trinitycore/trinitycore:master from Docker Hub.
+#
+# The image is produced by docker/Dockerfile.trinitycore, which mirrors the
+# CircleCI pch job and the contrib/Docker packaging step used upstream.
+#
+# Usage:
+#   ./build-trinitycore.sh [options]
+#
+# Options:
+#   -t, --tag NAME       Image tag to build (default: trinitycore/trinitycore:local)
+#   -j, --jobs N         Parallel compile jobs (default: all cores)
+#   -b, --build-type T   CMake build type: Release|RelWithDebInfo|Debug (default: Release)
+#       --testing        Also build the unit test suite (slower)
+#       --no-patches     Do not apply local_sql_fixes/cpp/patches (vanilla build)
+#       --no-cache       Do not use Docker's build cache
+#       --no-ccache      Disable the persistent ccache build cache
+#       --plain          Disable fancy BuildKit progress output
+#   -h, --help           Show this help
+#
+# Environment overrides:
+#   IMAGE=trinitycore/trinitycore:local
+#
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SRC="$ROOT/trinitycore"
+DOCKERFILE="$ROOT/docker/Dockerfile.trinitycore"
+IMAGE="${IMAGE:-trinitycore/trinitycore:local}"
+JOBS=0
+BUILD_TYPE="Release"
+BUILD_TESTING=0
+NO_CACHE=0
+USE_CCACHE=1
+APPLY_PATCHES=1
+PROGRESS="auto"
+
+log() { printf '\n=== %s ===\n' "$*"; }
+
+usage() {
+    cat <<'EOF'
+Build the TrinityCore Docker image locally from ./trinitycore.
+
+Usage: ./build-trinitycore.sh [options]
+
+Options:
+  -t, --tag NAME       Image tag to build (default: trinitycore/trinitycore:local)
+  -j, --jobs N         Parallel compile jobs (default: all cores)
+  -b, --build-type T   CMake build type: Release|RelWithDebInfo|Debug (default: Release)
+      --testing        Also build the unit test suite (slower)
+      --no-patches     Do not apply local_sql_fixes/cpp/patches (vanilla build)
+      --no-cache       Do not use Docker's build cache
+      --no-ccache      Disable the persistent ccache build cache
+      --plain          Disable fancy BuildKit progress output
+  -h, --help           Show this help
+
+Environment overrides:
+  IMAGE=trinitycore/trinitycore:local
+EOF
+}
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -t|--tag)        IMAGE="$2"; shift 2 ;;
+        -j|--jobs)       JOBS="$2"; shift 2 ;;
+        -b|--build-type) BUILD_TYPE="$2"; shift 2 ;;
+        --testing)       BUILD_TESTING=1; shift ;;
+        --no-patches)    APPLY_PATCHES=0; shift ;;
+        --no-cache)      NO_CACHE=1; shift ;;
+        --no-ccache)     USE_CCACHE=0; shift ;;
+        --plain)         PROGRESS="plain"; shift ;;
+        -h|--help)       usage; exit 0 ;;
+        *) echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
+    esac
+done
+
+[ -d "$SRC/.git" ] || { echo "No source clone at $SRC" >&2; exit 1; }
+[ -f "$DOCKERFILE" ] || { echo "Missing $DOCKERFILE" >&2; exit 1; }
+
+HEAD_REV="$(git -C "$SRC" rev-parse --short=12 HEAD)"
+BRANCH="$(git -C "$SRC" symbolic-ref -q --short HEAD || echo detached)"
+
+log "Source"
+printf 'path   : %s\nbranch : %s\ncommit : %s\n' "$SRC" "$BRANCH" "$HEAD_REV"
+
+if [ -n "$(git -C "$SRC" status --porcelain)" ]; then
+    printf '\nWARNING: trinitycore/ has uncommitted changes; the image revision will be marked dirty.\n'
+    git -C "$SRC" status -s
+fi
+
+# Preflight the out-of-tree C++ patch series before starting a (potentially
+# long) compile. Docker applies the series later; this only checks it against
+# the current HEAD in a throwaway worktree, leaving the checkout untouched.
+if [ "$APPLY_PATCHES" = 1 ]; then
+    PATCH_HELPER="$ROOT/local_sql_fixes/cpp/apply-patches.sh"
+    if [ -x "$PATCH_HELPER" ]; then
+        log "Verifying local C++ patch series"
+        if ! "$PATCH_HELPER" --check --ref HEAD; then
+            echo "ERROR: local patch series does not apply to $HEAD_REV." >&2
+            echo "       Rebase local_sql_fixes/cpp/patches/ first, or pass --no-patches." >&2
+            exit 1
+        fi
+    else
+        echo "WARNING: $PATCH_HELPER not found; skipping patch preflight" >&2
+    fi
+else
+    log "Local C++ patches disabled (--no-patches)"
+fi
+
+image_repo="${IMAGE%%:*}"
+image_tag="${IMAGE#*:}"
+[ "$image_tag" = "$IMAGE" ] && image_tag="latest"
+
+log "Building image $IMAGE (build-type=$BUILD_TYPE, jobs=$JOBS, ccache=$USE_CCACHE)"
+build_args=(
+    --file "$DOCKERFILE"
+    --tag "$IMAGE"
+    --tag "$image_repo:$HEAD_REV"
+    --build-arg "BUILD_TYPE=$BUILD_TYPE"
+    --build-arg "BUILD_JOBS=$JOBS"
+    --build-arg "BUILD_TESTING=$BUILD_TESTING"
+    --build-arg "USE_CCACHE=$USE_CCACHE"
+    --build-arg "APPLY_LOCAL_PATCHES=$APPLY_PATCHES"
+)
+[ "$NO_CACHE" = 1 ] && build_args+=(--no-cache)
+
+if docker buildx version >/dev/null 2>&1; then
+    DOCKER_BUILDKIT=1 docker buildx build \
+        --load \
+        --progress "$PROGRESS" \
+        "${build_args[@]}" \
+        "$ROOT"
+else
+    echo "docker buildx not available; falling back to plain docker build" >&2
+    DOCKER_BUILDKIT=0 docker build "${build_args[@]}" "$ROOT"
+fi
+
+log "Built image"
+docker image inspect "$IMAGE" \
+    --format 'id       : {{.Id}}
+created  : {{.Created}}
+size     : {{.Size}}'
+size="$(docker image inspect "$IMAGE" --format '{{.Size}}' 2>/dev/null || echo 0)"
+[ "$size" -gt 0 ] && printf 'size     : %s\n' "$(numfmt --to=iec "$size")"
+
+log "Sanity check (worldserver --version)"
+docker run --rm --entrypoint worldserver "$IMAGE" --version 2>/dev/null | head -3 || true
+
+printf '\nLocal image ready: %s\n' "$IMAGE"
+printf 'Restart the stack with: docker compose up -d --force-recreate worldserver bnetserver\n'

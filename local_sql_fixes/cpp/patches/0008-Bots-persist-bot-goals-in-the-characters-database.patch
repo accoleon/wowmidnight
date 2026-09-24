@@ -1,0 +1,365 @@
+From 796fad5fd943938818f4337e5c5b1515b2bb1b21 Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Thu, 24 Sep 2026 10:54:53 -0700
+Subject: [PATCH] Bots: persist bot goals in the characters database
+
+Bot goals were derived at runtime only, so an explicitly selected goal was lost
+on logout/restart. Persist it per character:
+
+- New characters table 'character_bot_goal' (guid, goal), created by
+  sql/updates/characters/master/2026_09_24_00_characters.sql.
+- New prepared statements CHAR_SEL_CHARACTER_BOT_GOAL / CHAR_REP_CHARACTER_BOT_GOAL.
+- BotMgr caches the persisted goal per bot (_botGoals), loads it on LoginBot
+  (deriving and storing the default for pre-existing bots) and drops it on logout.
+- BotMgr::GetBotGoal returns the persisted goal; if none is stored it falls back
+  to the level-derived default (Leveling below max level, else None), and reports
+  Leveling as None once the bot reaches max level.
+- BotMgr::SetBotGoalByName writes the goal to the DB and updates the cache, so a
+  logged-in bot answers 'state goal' with the new value immediately.
+- New '.bots goal <botname> <goal>' command (RBAC 1005, role 192, GM 3) with the
+  aliases level/raid/dungeon/pvp/none, plus ParseBotGoal().
+- sql/updates/auth/master/2026_09_24_00_auth.sql installs RBAC 1005.
+
+Verified live: '.bots goal Botwarrior raiding' -> .bots list shows raiding, DB row
+goal=2, and a worldserver restart reloads raiding from the DB.
+---
+ .../auth/master/2026_09_24_00_auth.sql        |  14 +++
+ .../master/2026_09_24_00_characters.sql       |  17 +++
+ .../Implementation/CharacterDatabase.cpp      |   4 +
+ .../Implementation/CharacterDatabase.h        |   4 +
+ src/server/game/Accounts/RBAC.h               |   1 +
+ src/server/game/Bots/BotMgr.cpp               | 106 +++++++++++++++++-
+ src/server/game/Bots/BotMgr.h                 |  28 ++++-
+ src/server/scripts/Commands/cs_bots.cpp       |  23 ++++
+ 8 files changed, 187 insertions(+), 10 deletions(-)
+ create mode 100644 sql/updates/auth/master/2026_09_24_00_auth.sql
+ create mode 100644 sql/updates/characters/master/2026_09_24_00_characters.sql
+
+diff --git a/sql/updates/auth/master/2026_09_24_00_auth.sql b/sql/updates/auth/master/2026_09_24_00_auth.sql
+new file mode 100644
+index 0000000000..ffc2a50b22
+--- /dev/null
++++ b/sql/updates/auth/master/2026_09_24_00_auth.sql
+@@ -0,0 +1,14 @@
++--
++-- RBAC permission for the `.bots goal` command.
++-- Local (out-of-tree) permission in the reserved 1000+ range, linked to the
++-- administrator role (192) = security level 3 (SEC_ADMINISTRATOR), matching
++-- the other .bots commands.
++--
++
++DELETE FROM `rbac_permissions` WHERE `id` = 1005;
++INSERT INTO `rbac_permissions` (`id`, `name`) VALUES
++(1005, 'Command: bots goal');
++
++DELETE FROM `rbac_linked_permissions` WHERE `id` = 192 AND `linkedId` = 1005;
++INSERT INTO `rbac_linked_permissions` (`id`, `linkedId`) VALUES
++(192, 1005);
+diff --git a/sql/updates/characters/master/2026_09_24_00_characters.sql b/sql/updates/characters/master/2026_09_24_00_characters.sql
+new file mode 100644
+index 0000000000..c7fd11319a
+--- /dev/null
++++ b/sql/updates/characters/master/2026_09_24_00_characters.sql
+@@ -0,0 +1,17 @@
++--
++-- Player bots (local/out-of-tree): persisted per-character goal.
++--
++-- Read and written by BotMgr (loaded on bot login, updated by `.bots goal`).
++-- Goal values match `enum class BotGoal` in src/server/game/Bots/BotMgr.h:
++--   0 = none, 1 = leveling, 2 = raiding, 3 = dungeoning, 4 = pvping
++--
++-- Not part of upstream TrinityCore; the file is carried by the local C++ patch
++-- series (local_sql_fixes/cpp/patches/).
++--
++
++CREATE TABLE IF NOT EXISTS `character_bot_goal`
++(
++    `guid` BIGINT UNSIGNED NOT NULL,
++    `goal` TINYINT UNSIGNED NOT NULL DEFAULT 0,
++    PRIMARY KEY (`guid`)
++) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+diff --git a/src/server/database/Database/Implementation/CharacterDatabase.cpp b/src/server/database/Database/Implementation/CharacterDatabase.cpp
+index e27c254c2d..21bcb077de 100644
+--- a/src/server/database/Database/Implementation/CharacterDatabase.cpp
++++ b/src/server/database/Database/Implementation/CharacterDatabase.cpp
+@@ -843,6 +843,10 @@ void CharacterDatabaseConnection::DoPrepareStatements()
+     PrepareStatement(CHAR_SEL_CHARACTER_BANK_TAB_SETTINGS, "SELECT tabId, name, icon, description, depositFlags FROM character_bank_tab_settings WHERE characterGuid = ?", CONNECTION_ASYNC);
+     PrepareStatement(CHAR_DEL_CHARACTER_BANK_TAB_SETTINGS, "DELETE FROM character_bank_tab_settings WHERE characterGuid = ?", CONNECTION_ASYNC);
+     PrepareStatement(CHAR_INS_CHARACTER_BANK_TAB_SETTINGS, "INSERT INTO character_bank_tab_settings (characterGuid, tabId, name, icon, description, depositFlags) VALUES (?, ?, ?, ?, ?, ?)", CONNECTION_ASYNC);
++
++    // Bots (local): persisted per-character goal
++    PrepareStatement(CHAR_SEL_CHARACTER_BOT_GOAL, "SELECT goal FROM character_bot_goal WHERE guid = ?", CONNECTION_SYNCH);
++    PrepareStatement(CHAR_REP_CHARACTER_BOT_GOAL, "REPLACE INTO character_bot_goal (guid, goal) VALUES (?, ?)", CONNECTION_ASYNC);
+ }
+ 
+ CharacterDatabaseConnection::CharacterDatabaseConnection(MySQLConnectionInfo& connInfo, ConnectionFlags connectionFlags) : MySQLConnection(connInfo, connectionFlags)
+diff --git a/src/server/database/Database/Implementation/CharacterDatabase.h b/src/server/database/Database/Implementation/CharacterDatabase.h
+index 31a25e9921..c84daaaf21 100644
+--- a/src/server/database/Database/Implementation/CharacterDatabase.h
++++ b/src/server/database/Database/Implementation/CharacterDatabase.h
+@@ -673,6 +673,10 @@ enum CharacterDatabaseStatements : uint32
+     CHAR_DEL_CHARACTER_BANK_TAB_SETTINGS,
+     CHAR_INS_CHARACTER_BANK_TAB_SETTINGS,
+ 
++    // Bots (local): persisted per-character goal
++    CHAR_SEL_CHARACTER_BOT_GOAL,
++    CHAR_REP_CHARACTER_BOT_GOAL,
++
+     MAX_CHARACTERDATABASE_STATEMENTS
+ };
+ 
+diff --git a/src/server/game/Accounts/RBAC.h b/src/server/game/Accounts/RBAC.h
+index a06a1473e7..8bfb3563fe 100644
+--- a/src/server/game/Accounts/RBAC.h
++++ b/src/server/game/Accounts/RBAC.h
+@@ -762,6 +762,7 @@ enum RBACPermissions
+     RBAC_PERM_COMMAND_BOTS_INVITE                            = 1002,
+     RBAC_PERM_COMMAND_BOTS_CREATE                            = 1003,
+     RBAC_PERM_COMMAND_BOTS_LIST                              = 1004,
++    RBAC_PERM_COMMAND_BOTS_GOAL                              = 1005,
+     RBAC_PERM_MAX
+ };
+ 
+diff --git a/src/server/game/Bots/BotMgr.cpp b/src/server/game/Bots/BotMgr.cpp
+index e24c9490d1..8165454376 100644
+--- a/src/server/game/Bots/BotMgr.cpp
++++ b/src/server/game/Bots/BotMgr.cpp
+@@ -75,6 +75,24 @@ char const* GetBotGoalName(BotGoal goal)
+     }
+ }
+ 
++Optional<BotGoal> ParseBotGoal(std::string_view text)
++{
++    std::string const goal = TrimAndLower(text);
++    if (goal.empty())
++        return {};
++    if (goal == "none")
++        return BotGoal::None;
++    if (goal == "leveling" || goal == "level")
++        return BotGoal::Leveling;
++    if (goal == "raiding" || goal == "raid")
++        return BotGoal::Raiding;
++    if (goal == "dungeoning" || goal == "dungeon" || goal == "dungeons")
++        return BotGoal::Dungeoning;
++    if (goal == "pvping" || goal == "pvp")
++        return BotGoal::PvPing;
++    return {};
++}
++
+ BotMgr* BotMgr::instance()
+ {
+     static BotMgr instance;
+@@ -394,6 +412,10 @@ bool BotMgr::LoginBot(uint32 gameAccountId, uint32 bnetAccountId, std::string co
+         return false;
+     }
+ 
++    // Restore (or initialize and persist) the bot's goal before it enters the
++    // world, so its BotAI and `state goal` replies use the stored value.
++    LoadBotGoal(guid);
++
+     WorldSession* session = new WorldSession(gameAccountId, std::string(gameAccountName), bnetAccountId, std::string(bnetEmail),
+         nullptr, SEC_PLAYER, uint8(sWorld->getIntConfig(CONFIG_EXPANSION)), time_t(0), "", Minutes(0),
+         0, ClientBuild::VariantId{}, sWorld->GetDefaultDbcLocale(), 0, false);
+@@ -418,6 +440,7 @@ void BotMgr::LogoutBot(ObjectGuid guid)
+ 
+     WorldSession* session = itr->second;
+     _botSessions.erase(itr);
++    _botGoals.erase(guid);
+ 
+     if (session->GetPlayer())
+         session->LogoutPlayer(true);
+@@ -589,13 +612,84 @@ BotGoal BotMgr::GetBotGoal(Player* bot) const
+     if (!bot || !bot->IsInWorld())
+         return BotGoal::None;
+ 
+-    // The first implemented goal: a bot that has not reached the expansion's
+-    // maximum level always works towards it. Future milestones will let an
+-    // explicit goal (raiding/dungeoning/pvping) override the derived one.
+-    if (bot->GetLevel() < sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL))
+-        return BotGoal::Leveling;
++    bool const atMaxLevel = bot->GetLevel() >= sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL);
++
++    BotGoal goal;
++    auto itr = _botGoals.find(bot->GetGUID());
++    if (itr != _botGoals.end())
++        goal = itr->second;
++    else
++        goal = atMaxLevel ? BotGoal::None : BotGoal::Leveling;
++
++    // A leveling goal only makes sense below max level; once the bot reaches
++    // max level it is reported as having no goal until another one is selected.
++    if (goal == BotGoal::Leveling && atMaxLevel)
++        return BotGoal::None;
++
++    return goal;
++}
+ 
+-    return BotGoal::None;
++bool BotMgr::SetBotGoalByName(std::string const& name, BotGoal goal, std::string& error)
++{
++    std::string normalizedName = name;
++    if (!normalizePlayerName(normalizedName))
++    {
++        error = Trinity::StringFormat("'{}' is not a valid character name.", name);
++        return false;
++    }
++
++    CharacterCacheEntry const* entry = sCharacterCache->GetCharacterCacheByName(normalizedName);
++    if (!entry)
++    {
++        error = Trinity::StringFormat("No character named '{}' exists.", name);
++        return false;
++    }
++
++    _botGoals[entry->Guid] = goal;
++    SaveBotGoal(entry->Guid, goal);
++
++    TC_LOG_INFO("bots", "Bot '{}' goal set to '{}'", entry->Name, GetBotGoalName(goal));
++    return true;
++}
++
++void BotMgr::LoadBotGoal(ObjectGuid guid)
++{
++    CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_CHARACTER_BOT_GOAL);
++    stmt->setUInt64(0, guid.GetCounter());
++
++    if (PreparedQueryResult result = CharacterDatabase.Query(stmt))
++    {
++        uint8 const raw = (*result)[0].GetUInt8();
++        if (raw <= uint8(BotGoal::PvPing))
++        {
++            _botGoals[guid] = BotGoal(raw);
++            return;
++        }
++
++        TC_LOG_ERROR("bots", "Bot {} has an invalid persisted goal {}; re-deriving the default",
++            guid.ToString(), raw);
++    }
++
++    // No persisted goal yet (e.g. a pre-existing bot character): derive the
++    // default and store it, so `state goal` is consistent and the value
++    // survives restarts.
++    BotGoal goal = BotGoal::None;
++    if (CharacterCacheEntry const* entry = sCharacterCache->GetCharacterCacheByGuid(guid))
++    {
++        if (entry->Level < sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL))
++            goal = BotGoal::Leveling;
++    }
++
++    _botGoals[guid] = goal;
++    SaveBotGoal(guid, goal);
++}
++
++void BotMgr::SaveBotGoal(ObjectGuid guid, BotGoal goal)
++{
++    CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_REP_CHARACTER_BOT_GOAL);
++    stmt->setUInt64(0, guid.GetCounter());
++    stmt->setUInt8(1, uint8(goal));
++    CharacterDatabase.Execute(stmt);
+ }
+ 
+ void BotMgr::HandleGroupChat(Player* sender, Group* group, std::string const& msg)
+diff --git a/src/server/game/Bots/BotMgr.h b/src/server/game/Bots/BotMgr.h
+index b25db8a30d..0ffd9bc53e 100644
+--- a/src/server/game/Bots/BotMgr.h
++++ b/src/server/game/Bots/BotMgr.h
+@@ -23,6 +23,7 @@
+ #include "Optional.h"
+ #include <map>
+ #include <string>
++#include <string_view>
+ #include <vector>
+ 
+ class Group;
+@@ -46,6 +47,11 @@ enum class BotGoal : uint8
+ /// `state goal` chat reply and the `.bots list` output.
+ TC_GAME_API char const* GetBotGoalName(BotGoal goal);
+ 
++/// Parse a goal name/alias ("leveling", "raiding", "dungeoning", "pvping",
++/// "none"; "level", "raid", "dungeon", "pvp" also work), case-insensitively.
++/// @return the matching goal, or no value for an unknown name.
++TC_GAME_API Optional<BotGoal> ParseBotGoal(std::string_view text);
++
+ struct BotInfo
+ {
+     ObjectGuid Guid;
+@@ -146,12 +152,18 @@ public:
+     /// @return true if the bot ended up grouped with \a inviter.
+     bool InviteBotToGroup(Player* inviter, std::string const& name, std::string& error);
+ 
+-    /// The goal the bot is currently pursuing. A bot below the expansion's
+-    /// maximum level is always `Leveling`; at max level there is no goal yet
+-    /// (`None`). Future milestones persist explicitly selected goals
+-    /// (raiding/dungeoning/pvping).
++    /// The goal the bot is currently pursuing. The goal is persisted per
++    /// character and loaded on login: an explicitly selected goal (see
++    /// SetBotGoalByName) is returned, otherwise the default is `Leveling` for a
++    /// bot below the expansion's maximum level and `None` at max level. A
++    /// `Leveling` goal is also reported as `None` once the bot reaches max level.
+     BotGoal GetBotGoal(Player* bot) const;
+ 
++    /// Persist a new goal for the named bot (works offline too). Also updates
++    /// the in-memory cache so a logged-in bot answers `state goal` immediately.
++    /// @return true on success; on failure \a error receives a user-facing reason.
++    bool SetBotGoalByName(std::string const& name, BotGoal goal, std::string& error);
++
+     /// Called from the party/raid chat handler for every group message. Bots in
+     /// the group answer the `state goal` command with their current goal.
+     void HandleGroupChat(Player* sender, Group* group, std::string const& msg);
+@@ -168,7 +180,15 @@ private:
+     /// Spawn the test bot described by the Bot.Test.* config options.
+     void SpawnTestBot();
+ 
++    /// Load a bot's persisted goal into the cache; if it has no row yet,
++    /// derive the default and persist it. Called from LoginBot.
++    void LoadBotGoal(ObjectGuid guid);
++    /// Write the goal to `character_bot_goal`.
++    void SaveBotGoal(ObjectGuid guid, BotGoal goal);
++
+     std::map<ObjectGuid, WorldSession*> _botSessions;
++    /// Persisted goal per bot, mirroring `character_bot_goal`.
++    std::map<ObjectGuid, BotGoal> _botGoals;
+ };
+ 
+ #define sBotMgr BotMgr::instance()
+diff --git a/src/server/scripts/Commands/cs_bots.cpp b/src/server/scripts/Commands/cs_bots.cpp
+index e3460db7ae..502d6e2508 100644
+--- a/src/server/scripts/Commands/cs_bots.cpp
++++ b/src/server/scripts/Commands/cs_bots.cpp
+@@ -48,6 +48,7 @@ public:
+             { "logout", HandleBotsLogoutCommand, rbac::RBAC_PERM_COMMAND_BOTS_LOGOUT, Console::Yes },
+             { "invite", HandleBotsInviteCommand, rbac::RBAC_PERM_COMMAND_BOTS_INVITE, Console::No  },
+             { "list",   HandleBotsListCommand,   rbac::RBAC_PERM_COMMAND_BOTS_LIST,   Console::Yes },
++            { "goal",   HandleBotsGoalCommand,   rbac::RBAC_PERM_COMMAND_BOTS_GOAL,   Console::Yes },
+         };
+ 
+         static ChatCommandTable commandTable =
+@@ -150,6 +151,28 @@ public:
+         handler->SendSysMessage(Trinity::StringFormat("Bot '{}' has been invited and joined your group.", botName));
+         return true;
+     }
++
++    static bool HandleBotsGoalCommand(ChatHandler* handler, std::string_view botName, std::string_view goalName)
++    {
++        Optional<BotGoal> goal = ParseBotGoal(std::string(goalName));
++        if (!goal)
++        {
++            handler->SendSysMessage("Unknown goal. Valid goals: none, leveling, raiding, dungeoning, pvping.");
++            handler->SetSentErrorMessage(true);
++            return false;
++        }
++
++        std::string error;
++        if (!sBotMgr->SetBotGoalByName(std::string(botName), *goal, error))
++        {
++            handler->SendSysMessage(error);
++            handler->SetSentErrorMessage(true);
++            return false;
++        }
++
++        handler->SendSysMessage(Trinity::StringFormat("Bot '{}' goal set to '{}'.", botName, GetBotGoalName(*goal)));
++        return true;
++    }
+ };
+ 
+ void AddSC_bots_commandscript()

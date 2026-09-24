@@ -1,0 +1,27 @@
+# Build context for docker/Dockerfile.trinitycore: ./trinitycore plus the
+# out-of-tree C++ patch series in ./local_sql_fixes/cpp/patches. Everything else
+# is kept out so Docker doesn't ship the game client / DB / extracted data to the
+# daemon on every build.
+
+# Runtime state (huge)
+/mysql
+/mysql.bak.*
+/data
+/client
+/logs
+/tdb
+
+# Stack configuration / helpers (not needed to compile)
+/configs
+/local_sql_fixes/world
+/local_sql_fixes/characters
+/initdb
+/SQL Fixe.sql
+/docker-compose.yml
+/docker-compose.yml.bak
+
+# Dotfiles / docs
+/.git
+/.gitignore
+/.dockerignore
+/AGENTS.md

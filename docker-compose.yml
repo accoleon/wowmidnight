@@ -1,0 +1,113 @@
+name: wowmidnight
+
+# The TrinityCore server image is built locally from ./trinitycore via
+# docker/Dockerfile.trinitycore (mirrors the upstream CircleCI build).
+# Canonical build:  ./build-trinitycore.sh
+# Compose fallback: docker compose build   (builds the image if it is missing)
+#
+# The build stanza lives only on worldserver so `docker compose build` compiles
+# once; bnetserver reuses the same image.
+x-trinitycore-image: &trinitycore-image
+  image: trinitycore/trinitycore:local
+
+x-trinitycore-build: &trinitycore-build
+  context: .
+  dockerfile: docker/Dockerfile.trinitycore
+  args:
+    BUILD_TYPE: Release
+    BUILD_JOBS: "0"
+
+services:
+  db:
+    image: mysql:8.0
+    container_name: wowmidnight-db
+    restart: unless-stopped
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --max_allowed_packet=64M
+      - --innodb-buffer-pool-size=4G
+      - --innodb-flush-log-at-trx-commit=2
+      - --innodb-log-file-size=1G
+      - --max-connections=300
+      - --skip-name-resolve
+      - --performance-schema=OFF
+    environment:
+      MYSQL_ROOT_PASSWORD: trinitycore
+      MYSQL_DATABASE: auth
+      MYSQL_USER: trinity
+      MYSQL_PASSWORD: trinity
+    ports:
+      - "3307:3306"
+    volumes:
+      - ./mysql:/var/lib/mysql
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+    networks:
+      - trinitycore
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-ptrinitycore"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  worldserver:
+    <<: *trinitycore-image
+    build: *trinitycore-build
+    container_name: wowmidnight-worldserver
+    restart: unless-stopped
+    entrypoint: worldserver
+    command: ["-c", "/configs/worldserver.conf"]
+    working_dir: /home/circleci
+    stdin_open: true
+    tty: true
+    volumes:
+      - ./configs:/configs:ro
+      - ./data:/trinity/data
+      - ./local_sql_fixes/world:/home/circleci/project/sql/custom/world:ro
+      - ./local_sql_fixes/characters:/home/circleci/project/sql/custom/characters:ro
+      - ./tdb/TDB_full_world_1210.26091_2026_09_09.sql:/home/circleci/TDB_full_world_1210.26091_2026_09_09.sql:ro
+      - ./tdb/TDB_full_hotfixes_1210.26091_2026_09_09.sql:/home/circleci/TDB_full_hotfixes_1210.26091_2026_09_09.sql:ro
+      - ./logs/worldserver:/logs
+    ports:
+      - "8185:8185"
+      - "8086:8086"
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - trinitycore
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  bnetserver:
+    <<: *trinitycore-image
+    pull_policy: never
+    container_name: wowmidnight-bnetserver
+    restart: unless-stopped
+    entrypoint: bnetserver
+    command: ["-c", "/configs/bnetserver.conf"]
+    working_dir: /home/circleci
+    volumes:
+      - ./configs:/configs:ro
+      - ./logs/bnetserver:/logs
+    ports:
+      - "1119:1119"
+      - "8181:8181"
+    depends_on:
+      db:
+        condition: service_healthy
+      worldserver:
+        condition: service_started
+    networks:
+      - trinitycore
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+networks:
+  trinitycore:
+    driver: bridge

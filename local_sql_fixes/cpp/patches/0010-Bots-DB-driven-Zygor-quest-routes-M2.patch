@@ -1,0 +1,1298 @@
+From 5084c67db1ec22fb88a6c9c3b712cf05b17e910d Mon Sep 17 00:00:00 2001
+From: Bots <bots@local>
+Date: Thu, 24 Sep 2026 13:02:05 -0700
+Subject: [PATCH] Bots: DB-driven Zygor quest routes (M2)
+
+Replace the hard-coded M1 Northshire route with routes selected from the
+compiled Zygor guide data:
+
+* BotGuideMgr loads characters.bot_guide_map (race/class/level band ->
+  source+guide) and the referenced rows from characters.bot_guide_step, and
+  resolves Zygor zone coordinates to world positions (Zone2MapCoordinates +
+  terrain height). It also exposes the quest starter/ender creature lookups.
+
+* BotQuestMgr walks the selected route and executes goto/accept/turnin/kill/
+  mob/collect/objective/talk steps through the ordinary server APIs (synthetic
+  quest-giver packets, MotionMaster, Player::Attack). Because the compiler
+  flattens the guide's class/race conditionals, it skips every variant the bot
+  cannot take (CanTakeQuest / quest not on log) and a per-step watchdog
+  abandons steps the server cannot execute.
+
+* Interaction objectives (a monster objective on a friendly NPC, e.g. the
+  Injured Stormwind Infantry) are credited instead of attacked, and a dead
+  questing bot is resurrected after a short delay so an unattended route
+  continues (full corpse recovery is M4). BotAI now ticks the quest controller
+  even while the bot is dead so the revive can happen.
+
+* bot_guide_map schema + racial starter-route seed lives in
+  local_sql_fixes/characters; bot_guide_step is imported locally by
+  tools/guide-compiler/import-routes.sh. Only Zygor guides are consumed.
+
+New: BotGuideMgr.{h,cpp}; prepared statements CHAR_SEL_BOT_GUIDE_MAP and
+CHAR_SEL_BOT_GUIDE_STEPS.
+---
+ .../Implementation/CharacterDatabase.cpp      |   5 +
+ .../Implementation/CharacterDatabase.h        |   4 +
+ src/server/game/Bots/BotAI.cpp                |  11 +-
+ src/server/game/Bots/BotGuideMgr.cpp          | 235 +++++++++
+ src/server/game/Bots/BotGuideMgr.h            | 141 ++++++
+ src/server/game/Bots/BotMgr.cpp               |   5 +
+ src/server/game/Bots/BotQuestMgr.cpp          | 468 +++++++++++++-----
+ src/server/game/Bots/BotQuestMgr.h            |  87 ++--
+ 8 files changed, 779 insertions(+), 177 deletions(-)
+ create mode 100644 src/server/game/Bots/BotGuideMgr.cpp
+ create mode 100644 src/server/game/Bots/BotGuideMgr.h
+
+diff --git a/src/server/database/Database/Implementation/CharacterDatabase.cpp b/src/server/database/Database/Implementation/CharacterDatabase.cpp
+index 21bcb077de..e17d084d24 100644
+--- a/src/server/database/Database/Implementation/CharacterDatabase.cpp
++++ b/src/server/database/Database/Implementation/CharacterDatabase.cpp
+@@ -847,6 +847,11 @@ void CharacterDatabaseConnection::DoPrepareStatements()
+     // Bots (local): persisted per-character goal
+     PrepareStatement(CHAR_SEL_CHARACTER_BOT_GOAL, "SELECT goal FROM character_bot_goal WHERE guid = ?", CONNECTION_SYNCH);
+     PrepareStatement(CHAR_REP_CHARACTER_BOT_GOAL, "REPLACE INTO character_bot_goal (guid, goal) VALUES (?, ?)", CONNECTION_ASYNC);
++
++    // Bots (local): compiled guide routes (M2). One map row selects a guide per
++    // race/class/level band; the step query loads that guide's steps.
++    PrepareStatement(CHAR_SEL_BOT_GUIDE_MAP, "SELECT race, `class`, min_level, max_level, source, guide FROM bot_guide_map WHERE enabled = 1 ORDER BY priority DESC, id ASC", CONNECTION_SYNCH);
++    PrepareStatement(CHAR_SEL_BOT_GUIDE_STEPS, "SELECT step_order, action, quest_id, objective_index, npc_id, npc_name, coord_frame, coord_map, x, y FROM bot_guide_step WHERE source = ? AND guide = ? ORDER BY step_order, id", CONNECTION_SYNCH);
+ }
+ 
+ CharacterDatabaseConnection::CharacterDatabaseConnection(MySQLConnectionInfo& connInfo, ConnectionFlags connectionFlags) : MySQLConnection(connInfo, connectionFlags)
+diff --git a/src/server/database/Database/Implementation/CharacterDatabase.h b/src/server/database/Database/Implementation/CharacterDatabase.h
+index c84daaaf21..70abdf0ac2 100644
+--- a/src/server/database/Database/Implementation/CharacterDatabase.h
++++ b/src/server/database/Database/Implementation/CharacterDatabase.h
+@@ -677,6 +677,10 @@ enum CharacterDatabaseStatements : uint32
+     CHAR_SEL_CHARACTER_BOT_GOAL,
+     CHAR_REP_CHARACTER_BOT_GOAL,
+ 
++    // Bots (local): compiled guide routes (M2)
++    CHAR_SEL_BOT_GUIDE_MAP,
++    CHAR_SEL_BOT_GUIDE_STEPS,
++
+     MAX_CHARACTERDATABASE_STATEMENTS
+ };
+ 
+diff --git a/src/server/game/Bots/BotAI.cpp b/src/server/game/Bots/BotAI.cpp
+index 083ffbb2e2..39c238755e 100644
+--- a/src/server/game/Bots/BotAI.cpp
++++ b/src/server/game/Bots/BotAI.cpp
+@@ -38,14 +38,15 @@ BotAI::BotAI(Player* player) : PlayerAI(player)
+ 
+ void BotAI::UpdateAI(uint32 diff)
+ {
+-    if (!me->IsInWorld() || !me->IsAlive())
++    if (!me->IsInWorld())
+     {
+         StopFollow();
+         return;
+     }
+ 
+     // The bot's overarching goal dictates what it does:
+-    //   * Questing  -> BotQuestMgr walks a quest route;
++    //   * Questing  -> BotQuestMgr walks a quest route. This must run even
++    //                  while the bot is dead so the controller can revive it;
+     //   * Leveling  -> follow the group leader (below);
+     //   * None / no controller yet (raiding/dungeoning/pvping) -> idle.
+     BotGoal const goal = sBotMgr->GetBotGoal(me);
+@@ -56,6 +57,12 @@ void BotAI::UpdateAI(uint32 diff)
+         return;
+     }
+ 
++    if (!me->IsAlive())
++    {
++        StopFollow();
++        return;
++    }
++
+     if (!sConfigMgr->GetBoolDefault("Bot.Follow.Enabled", true))
+     {
+         StopFollow();
+diff --git a/src/server/game/Bots/BotGuideMgr.cpp b/src/server/game/Bots/BotGuideMgr.cpp
+new file mode 100644
+index 0000000000..c02d4af3c8
+--- /dev/null
++++ b/src/server/game/Bots/BotGuideMgr.cpp
+@@ -0,0 +1,235 @@
++/*
++ * This file is part of the TrinityCore Project. See AUTHORS file for Copyright information
++ *
++ * This program is free software; you can redistribute it and/or modify it
++ * under the terms of the GNU General Public License as published by the
++ * Free Software Foundation; either version 2 of the License, or (at your
++ * option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful, but WITHOUT
++ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
++ * FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for
++ * more details.
++ *
++ * You should have received a copy of the GNU General Public License along
++ * with this program. If not, see <http://www.gnu.org/licenses/>.
++ */
++
++#include "BotGuideMgr.h"
++#include "CharacterDatabase.h"
++#include "DB2Stores.h"
++#include "GridDefines.h"
++#include "Log.h"
++#include "Map.h"
++#include "ObjectMgr.h"
++#include "Player.h"
++#include "Util.h"
++#include <cmath>
++#include <cstdlib>
++
++namespace
++{
++BotGuideAction ParseAction(std::string const& action)
++{
++    if (action == "goto")      return BotGuideAction::Goto;
++    if (action == "accept")    return BotGuideAction::Accept;
++    if (action == "turnin")    return BotGuideAction::TurnIn;
++    if (action == "kill")      return BotGuideAction::Kill;
++    if (action == "mob")       return BotGuideAction::Mob;
++    if (action == "collect")   return BotGuideAction::Collect;
++    if (action == "complete")  return BotGuideAction::Complete;
++    if (action == "objective") return BotGuideAction::Objective;
++    if (action == "target")    return BotGuideAction::Target;
++    if (action == "talk")      return BotGuideAction::Talk;
++    if (action == "use")       return BotGuideAction::Use;
++    if (action == "cast")      return BotGuideAction::Cast;
++    if (action == "zone")      return BotGuideAction::Zone;
++    return BotGuideAction::Other;
++}
++}
++
++BotGuideMgr* BotGuideMgr::instance()
++{
++    static BotGuideMgr instance;
++    return &instance;
++}
++
++void BotGuideMgr::Load()
++{
++    if (_loaded)
++        return;
++    _loaded = true;
++
++    // creature_queststarter is loaded into ObjectMgr as entry -> quest. Build
++    // the reverse (quest -> entry) once so accept steps without an explicit NPC
++    // id can find their giver.
++    if (QuestRelations* relations = sObjectMgr->GetCreatureQuestRelationMapHACK())
++        for (auto const& pair : *relations)
++            _questStarters.emplace(pair.second, pair.first);
++
++    CharacterDatabasePreparedStatement* mapStmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_BOT_GUIDE_MAP);
++    if (PreparedQueryResult mapResult = CharacterDatabase.Query(mapStmt))
++    {
++        do
++        {
++            Field* mapFields = mapResult->Fetch();
++
++            BotGuideRoute route;
++            route.Race     = mapFields[0].GetUInt8();
++            route.Class    = mapFields[1].GetUInt8();
++            route.MinLevel = mapFields[2].GetUInt16();
++            route.MaxLevel = mapFields[3].GetUInt16();
++            route.Source   = mapFields[4].GetString();
++            route.Key      = mapFields[5].GetString();
++
++            CharacterDatabasePreparedStatement* stepStmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_BOT_GUIDE_STEPS);
++            stepStmt->setString(0, route.Source);
++            stepStmt->setString(1, route.Key);
++
++            if (PreparedQueryResult stepResult = CharacterDatabase.Query(stepStmt))
++            {
++                do
++                {
++                    Field* f = stepResult->Fetch();
++
++                    BotGuideStep step;
++                    step.Order          = f[0].GetUInt32();
++                    step.Action         = ParseAction(f[1].GetString());
++                    step.QuestId        = f[2].IsNull() ? 0u : f[2].GetUInt32();
++                    step.ObjectiveIndex = f[3].IsNull() ? -1 : f[3].GetInt32();
++                    step.NpcId          = f[4].IsNull() ? 0u : f[4].GetUInt32();
++                    step.NpcName        = f[5].IsNull() ? std::string() : f[5].GetString();
++                    std::string frame   = f[6].IsNull() ? std::string() : f[6].GetString();
++                    std::string coord   = f[7].IsNull() ? std::string() : f[7].GetString();
++                    step.X              = f[8].IsNull() ? 0.0f : f[8].GetFloat();
++                    step.Y              = f[9].IsNull() ? 0.0f : f[9].GetFloat();
++
++                    if (StringEqualI(frame, "zone"))
++                    {
++                        step.CoordFrame = BotGuideCoordFrame::Zone;
++                        step.ZoneName = coord;
++                    }
++                    else if (StringEqualI(frame, "uimap"))
++                    {
++                        step.CoordFrame = BotGuideCoordFrame::UiMap;
++                        step.UiMapId = uint32(strtoul(coord.c_str(), nullptr, 10));
++                    }
++
++                    route.Steps.push_back(std::move(step));
++                } while (stepResult->NextRow());
++            }
++            else
++            {
++                TC_LOG_WARN("bots", "Bot guide '{}' ({}) has no steps in bot_guide_step",
++                    route.Key, route.Source);
++            }
++
++            TC_LOG_INFO("bots", "Bot guide route '{}' ({}): {} step(s)", route.Key, route.Source,
++                uint32(route.Steps.size()));
++            _routes.push_back(std::move(route));
++        } while (mapResult->NextRow());
++    }
++
++    TC_LOG_INFO("bots", "Bot guide manager loaded {} route(s), {} quest starter(s)",
++        uint32(_routes.size()), uint32(_questStarters.size()));
++}
++
++BotGuideRoute const* BotGuideMgr::SelectRoute(Player* bot) const
++{
++    if (!bot)
++        return nullptr;
++
++    uint8 const race = bot->GetRace();
++    uint8 const botClass = bot->GetClass();
++    uint16 const level = bot->GetLevel();
++
++    for (BotGuideRoute const& route : _routes)
++    {
++        if (route.Race && route.Race != race)
++            continue;
++        if (route.Class && route.Class != botClass)
++            continue;
++        if (route.MinLevel && level < route.MinLevel)
++            continue;
++        if (route.MaxLevel && level > route.MaxLevel)
++            continue;
++        return &route;
++    }
++    return nullptr;
++}
++
++uint32 BotGuideMgr::FindAreaIdByName(std::string const& zone) const
++{
++    if (zone.empty())
++        return 0;
++
++    for (AreaTableEntry const* area : sAreaTableStore)
++    {
++        if (!area)
++            continue;
++        if (area->ZoneName && *area->ZoneName && StringEqualI(area->ZoneName, zone))
++            return area->ID;
++        char const* name = area->AreaName[LOCALE_enUS];
++        if (name && *name && StringEqualI(name, zone))
++            return area->ID;
++    }
++    return 0;
++}
++
++bool BotGuideMgr::ResolveCoordinate(Player* bot, BotGuideStep const& step, float& x, float& y, float& z) const
++{
++    if (!bot || !bot->GetMap() || !step.HasCoordinate())
++        return false;
++
++    if (step.CoordFrame == BotGuideCoordFrame::Zone)
++    {
++        uint32 areaId = FindAreaIdByName(step.ZoneName);
++        if (!areaId)
++        {
++            TC_LOG_DEBUG("bots", "Bot guide: unknown zone '{}'", step.ZoneName);
++            return false;
++        }
++
++        // Zone2MapCoordinates expects 0..1 percentages and mutates its args.
++        float zoneX = step.X / 100.0f;
++        float zoneY = step.Y / 100.0f;
++        if (!sDB2Manager.Zone2MapCoordinates(areaId, zoneX, zoneY))
++        {
++            // Zygor zone names can be subzones; retry against the parent zone.
++            AreaTableEntry const* area = sAreaTableStore.LookupEntry(areaId);
++            if (!area || !area->ParentAreaID)
++                return false;
++            zoneX = step.X / 100.0f;
++            zoneY = step.Y / 100.0f;
++            if (!sDB2Manager.Zone2MapCoordinates(area->ParentAreaID, zoneX, zoneY))
++                return false;
++        }
++        x = zoneX;
++        y = zoneY;
++    }
++    else
++    {
++        // RestedXP UiMap coordinates are intentionally unsupported: the bots
++        // follow Zygor routes, which use zone coordinates.
++        return false;
++    }
++
++    float ground = bot->GetMap()->GetHeight(bot->GetPhaseShift(), x, y, MAX_HEIGHT);
++    if (!std::isfinite(ground) || ground < -10000.0f)
++        ground = bot->GetPositionZ();
++    z = ground;
++    return true;
++}
++
++uint32 BotGuideMgr::GetQuestStarter(uint32 questId) const
++{
++    auto itr = _questStarters.find(questId);
++    return itr == _questStarters.end() ? 0 : itr->second;
++}
++
++uint32 BotGuideMgr::GetQuestEnder(uint32 questId) const
++{
++    for (auto const& entry : sObjectMgr->GetCreatureQuestInvolvedRelationReverseBounds(questId))
++        return entry.second;
++    return 0;
++}
+diff --git a/src/server/game/Bots/BotGuideMgr.h b/src/server/game/Bots/BotGuideMgr.h
+new file mode 100644
+index 0000000000..f8e0fcc48e
+--- /dev/null
++++ b/src/server/game/Bots/BotGuideMgr.h
+@@ -0,0 +1,141 @@
++/*
++ * This file is part of the TrinityCore Project. See AUTHORS file for Copyright information
++ *
++ * This program is free software; you can redistribute it and/or modify it
++ * under the terms of the GNU General Public License as published by the
++ * Free Software Foundation; either version 2 of the License, or (at your
++ * option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful, but WITHOUT
++ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
++ * FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for
++ * more details.
++ *
++ * You should have received a copy of the GNU General Public License along
++ * with this program. If not, see <http://www.gnu.org/licenses/>.
++ */
++
++#ifndef TRINITYCORE_BOT_GUIDE_MGR_H
++#define TRINITYCORE_BOT_GUIDE_MGR_H
++
++#include "Define.h"
++#include <map>
++#include <string>
++#include <vector>
++
++class Player;
++
++/// Server-meaningful subset of the Zygor guide step vocabulary. Steps the game
++/// server cannot model (client UI, scenes, ...) map to `Other` and are skipped
++/// by the runtime.
++enum class BotGuideAction : uint8
++{
++    None = 0,
++    Goto,
++    Accept,
++    TurnIn,
++    Kill,       // Zygor `kill`
++    Mob,        // RestedXP `mob` (kept for completeness)
++    Collect,
++    Complete,
++    Objective,
++    Target,
++    Talk,
++    Use,
++    Cast,
++    Zone,
++    Other
++};
++
++enum class BotGuideCoordFrame : uint8
++{
++    None = 0,
++    UiMap,      // RestedXP: UiMap id + 0..100 percentages (not used; Zygor only)
++    Zone        // Zygor: zone name + 0..100 percentages
++};
++
++/// One row of `characters.bot_guide_step`, normalized in memory.
++struct BotGuideStep
++{
++    uint32 Order = 0;                                   // guide step_order (the "step" group)
++    BotGuideAction Action = BotGuideAction::None;
++    uint32 QuestId = 0;                                 // 0 = none
++    int32 ObjectiveIndex = -1;                          // guide `|q q/n` / `.complete q,n`
++    uint32 NpcId = 0;                                   // creature entry (Zygor)
++    std::string NpcName;
++    BotGuideCoordFrame CoordFrame = BotGuideCoordFrame::None;
++    uint32 UiMapId = 0;
++    std::string ZoneName;
++    float X = 0.0f;
++    float Y = 0.0f;
++
++    bool HasCoordinate() const { return CoordFrame != BotGuideCoordFrame::None; }
++};
++
++/// A route selected from `characters.bot_guide_map` plus the steps of the
++/// referenced `bot_guide_step` guide.
++struct BotGuideRoute
++{
++    std::string Source;      // "zygor"
++    std::string Key;         // guide key, e.g. "Leveling Guides\\Starter Guides\\Human Starter"
++    uint8 Race = 0;          // 0 = any
++    uint8 Class = 0;         // 0 = any
++    uint16 MinLevel = 0;     // 0 = any
++    uint16 MaxLevel = 0;     // 0 = any
++    std::vector<BotGuideStep> Steps;
++};
++
++/// Loads the compiled guide routes (M2) and resolves their data against the
++/// live server: which guide a bot should follow, where its zone coordinates are
++/// in the world, and which creature gives/ends a quest.
++///
++/// Only Zygor guide data is consumed. The compiled steps live in
++/// `characters.bot_guide_step` (imported locally by
++/// `tools/guide-compiler/import-routes.sh`); the committed, hand-maintained
++/// race -> guide mapping lives in `characters.bot_guide_map`.
++class TC_GAME_API BotGuideMgr
++{
++public:
++    static BotGuideMgr* instance();
++
++    BotGuideMgr(BotGuideMgr const&) = delete;
++    BotGuideMgr(BotGuideMgr&&) = delete;
++    BotGuideMgr& operator=(BotGuideMgr const&) = delete;
++    BotGuideMgr& operator=(BotGuideMgr&&) = delete;
++
++    /// Load `bot_guide_map` + the step rows of each referenced guide. Called
++    /// once from BotMgr::Initialize (before any bot logs in). Idempotent.
++    void Load();
++
++    /// Pick the highest-priority route whose race/class/level band matches the
++    /// bot. Returns nullptr if no route is configured for it.
++    BotGuideRoute const* SelectRoute(Player* bot) const;
++
++    /// Resolve a guide coordinate to a world position on the bot's current map.
++    /// Zygor stores zone names + 0..100 percentages; the height is sampled from
++    /// the terrain. Returns false when the coordinate cannot be resolved.
++    bool ResolveCoordinate(Player* bot, BotGuideStep const& step, float& x, float& y, float& z) const;
++
++    /// Creature entry that starts / ends the quest (from ObjectMgr's loaded
++    /// `creature_queststarter` / `creature_questender` relations).
++    uint32 GetQuestStarter(uint32 questId) const;
++    uint32 GetQuestEnder(uint32 questId) const;
++
++    bool IsLoaded() const { return _loaded; }
++    uint32 GetRouteCount() const { return uint32(_routes.size()); }
++
++private:
++    BotGuideMgr() = default;
++    ~BotGuideMgr() = default;
++
++    uint32 FindAreaIdByName(std::string const& zone) const;
++
++    std::vector<BotGuideRoute> _routes;
++    /// quest id -> starter creature entry (reverse of creature_queststarter).
++    std::map<uint32, uint32> _questStarters;
++    bool _loaded = false;
++};
++
++#define sBotGuideMgr BotGuideMgr::instance()
++
++#endif // TRINITYCORE_BOT_GUIDE_MGR_H
+diff --git a/src/server/game/Bots/BotMgr.cpp b/src/server/game/Bots/BotMgr.cpp
+index 3e4b57a7f2..3988ea90e9 100644
+--- a/src/server/game/Bots/BotMgr.cpp
++++ b/src/server/game/Bots/BotMgr.cpp
+@@ -17,6 +17,7 @@
+ 
+ #include "BotMgr.h"
+ #include "BotAI.h"
++#include "BotGuideMgr.h"
+ #include "BotQuestMgr.h"
+ #include "AccountMgr.h"
+ #include "BattlenetAccountMgr.h"
+@@ -114,6 +115,10 @@ BotMgr::~BotMgr()
+ 
+ void BotMgr::Initialize()
+ {
++    // Load the compiled guide routes regardless of Bot.Enabled: `.bots login`
++    // can put a Questing bot in the world even when auto-spawn is off.
++    sBotGuideMgr->Load();
++
+     if (!sConfigMgr->GetBoolDefault("Bot.Enabled", false))
+     {
+         TC_LOG_INFO("bots", "Bot framework disabled (Bot.Enabled = 0)");
+diff --git a/src/server/game/Bots/BotQuestMgr.cpp b/src/server/game/Bots/BotQuestMgr.cpp
+index a9e1cd9cce..53df1b7dcd 100644
+--- a/src/server/game/Bots/BotQuestMgr.cpp
++++ b/src/server/game/Bots/BotQuestMgr.cpp
+@@ -16,6 +16,7 @@
+  */
+ 
+ #include "BotQuestMgr.h"
++#include "BotGuideMgr.h"
+ #include "Config.h"
+ #include "Creature.h"
+ #include "Log.h"
+@@ -31,6 +32,7 @@
+ #include "Timer.h"
+ #include "WorldPacket.h"
+ #include "WorldSession.h"
++#include <cmath>
+ 
+ namespace
+ {
+@@ -43,20 +45,40 @@ namespace
+     constexpr float BOT_INTERACT_RANGE = 4.0f;
+ 
+     // Stop this close to a kill target before it counts as "in melee range".
+-    // Player + creature combat reach is roughly 3 yards, so stay below that.
+     constexpr float BOT_KILL_RANGE = 3.0f;
+ 
+-    // How far to look for the next creature of a kill objective.
+-    constexpr float BOT_SEARCH_RANGE = 150.0f;
+-
+-    // Quest ids of the M1 human-warrior Northshire chain and their giver.
+-    //  28766 "Beating Them Back!" - kill 6 Blackrock Worg (49871)
+-    //  28774 "Lions for Lambs"    - kill 8 Blackrock Spy (49874)
+-    constexpr uint32 QUEST_BEATING_THEM_BACK = 28766;
+-    constexpr uint32 QUEST_LIONS_FOR_LAMBS   = 28774;
+-    constexpr uint32 NPC_MARSHAL_MCBRIDE     = 197;
+-    constexpr uint32 NPC_BLACKROCK_WORG      = 49871;
+-    constexpr uint32 NPC_BLACKROCK_SPY       = 49874;
++    // How far to look for a quest NPC / objective creature before walking to
++    // the guide's fallback coordinate.
++    constexpr float BOT_NPC_SEARCH_RANGE = 200.0f;
++    constexpr float BOT_CREATURE_SEARCH_RANGE = 120.0f;
++
++    // Consider a movement step complete this close to its destination.
++    constexpr float BOT_ARRIVE_RANGE = 3.0f;
++
++    // Per-step watchdog: abandon a step that has not advanced in this long.
++    constexpr uint32 STEP_TIMEOUT_MS = 30000;
++    constexpr uint32 KILL_STEP_TIMEOUT_MS = 240000;
++
++    char const* ActionName(BotGuideAction action)
++    {
++        switch (action)
++        {
++            case BotGuideAction::Goto:      return "goto";
++            case BotGuideAction::Accept:    return "accept";
++            case BotGuideAction::TurnIn:    return "turnin";
++            case BotGuideAction::Kill:      return "kill";
++            case BotGuideAction::Mob:       return "mob";
++            case BotGuideAction::Collect:   return "collect";
++            case BotGuideAction::Complete:  return "complete";
++            case BotGuideAction::Objective: return "objective";
++            case BotGuideAction::Target:    return "target";
++            case BotGuideAction::Talk:      return "talk";
++            case BotGuideAction::Use:       return "use";
++            case BotGuideAction::Cast:      return "cast";
++            case BotGuideAction::Zone:      return "zone";
++            default:                        return "other";
++        }
++    }
+ }
+ 
+ BotQuestMgr* BotQuestMgr::instance()
+@@ -65,40 +87,9 @@ BotQuestMgr* BotQuestMgr::instance()
+     return &instance;
+ }
+ 
+-BotQuestMgr::BotQuestMgr()
+-{
+-    // M1: one hard-coded route. Coordinates are world coordinates on map 0
+-    // (Eastern Kingdoms); the kill steps' X/Y/Z are the centre of the creature
+-    // cluster to walk to when no individual target is in range.
+-    Route route;
+-    route.Name = "human-warrior-northshire";
+-    route.Race = RACE_HUMAN;
+-    route.Class = CLASS_WARRIOR;
+-    route.Steps = {
+-        { StepType::AcceptQuest,  QUEST_BEATING_THEM_BACK, NPC_MARSHAL_MCBRIDE, 0,                   -8913.4f, -137.5f, 80.9f },
+-        { StepType::KillCreature, QUEST_BEATING_THEM_BACK, 0,                   NPC_BLACKROCK_WORG,   -8856.0f, -127.2f, 81.1f },
+-        { StepType::TurnInQuest,  QUEST_BEATING_THEM_BACK, NPC_MARSHAL_MCBRIDE, 0,                   -8913.4f, -137.5f, 80.9f },
+-        { StepType::AcceptQuest,  QUEST_LIONS_FOR_LAMBS,   NPC_MARSHAL_MCBRIDE, 0,                   -8913.4f, -137.5f, 80.9f },
+-        { StepType::KillCreature, QUEST_LIONS_FOR_LAMBS,   0,                   NPC_BLACKROCK_SPY,    -8878.4f,  -92.2f, 83.9f },
+-        { StepType::TurnInQuest,  QUEST_LIONS_FOR_LAMBS,   NPC_MARSHAL_MCBRIDE, 0,                   -8913.4f, -137.5f, 80.9f },
+-    };
+-    _routes.push_back(std::move(route));
+-}
+-
+-BotQuestMgr::Route const* BotQuestMgr::SelectRoute(Player* bot) const
+-{
+-    for (Route const& route : _routes)
+-    {
+-        if ((!route.Race || route.Race == bot->GetRace())
+-            && (!route.Class || route.Class == bot->GetClass()))
+-            return &route;
+-    }
+-    return nullptr;
+-}
+-
+ void BotQuestMgr::UpdateBot(Player* bot, uint32 /*diff*/)
+ {
+-    if (!bot || !bot->IsInWorld() || !bot->IsAlive())
++    if (!bot || !bot->IsInWorld())
+         return;
+ 
+     if (!sConfigMgr->GetBoolDefault("Bot.Questing.Enabled", true))
+@@ -107,46 +98,92 @@ void BotQuestMgr::UpdateBot(Player* bot, uint32 /*diff*/)
+     uint32 const now = getMSTime();
+     State& state = _states[bot->GetGUID()];
+ 
++    if (!bot->IsAlive())
++    {
++        // Minimal corpse recovery so an unattended route keeps going. Proper
++        // spirit-healer / ghost-walk recovery is milestone M4.
++        if (!state.DeathMs)
++            state.DeathMs = now;
++        else if (now - state.DeathMs > 5000)
++        {
++            StopCombat(bot, state);
++            bot->ResurrectPlayer(0.5f);
++            bot->SpawnCorpseBones();
++            state.DeathMs = 0;
++            state.StepEnteredMs = now;   // give the current step a fresh budget
++            TC_LOG_INFO("bots", "Bot '{}' resurrected after death", bot->GetName());
++        }
++        return;
++    }
++    state.DeathMs = 0;
++
+     if (!state.Started)
+     {
+-        Route const* route = SelectRoute(bot);
+         state.Started = true;
+-        if (!route)
++        state.StepEnteredMs = now;
++        state.Route = sBotGuideMgr->SelectRoute(bot);
++        if (!state.Route)
+         {
+             state.Finished = true;
+-            TC_LOG_INFO("bots", "Bot '{}' has no quest route for race {} class {}",
+-                bot->GetName(), uint32(bot->GetRace()), uint32(bot->GetClass()));
++            TC_LOG_INFO("bots", "Bot '{}' has no guide route for race {} class {} level {}",
++                bot->GetName(), uint32(bot->GetRace()), uint32(bot->GetClass()), bot->GetLevel());
+             return;
+         }
+ 
+-        state.Route = uint32(route - _routes.data());
+-        state.Step = 0;
+-        state.Finished = false;
+-        TC_LOG_INFO("bots", "Bot '{}' starting quest route '{}'", bot->GetName(), route->Name);
++        TC_LOG_INFO("bots", "Bot '{}' starting guide route '{}' ({} steps)",
++            bot->GetName(), state.Route->Key, uint32(state.Route->Steps.size()));
+     }
+ 
+-    if (state.Finished || state.Route >= _routes.size())
++    if (state.Finished || !state.Route)
+         return;
+ 
+     if (state.LastRunMs && now - state.LastRunMs < ACTION_INTERVAL_MS)
+         return;
+     state.LastRunMs = now;
+ 
+-    Route const& route = _routes[state.Route];
+-    if (state.Step >= route.Steps.size())
++    if (state.Step >= state.Route->Steps.size())
+     {
+         state.Finished = true;
+         StopCombat(bot, state);
+-        TC_LOG_INFO("bots", "Bot '{}' finished quest route '{}'", bot->GetName(), route.Name);
++        TC_LOG_INFO("bots", "Bot '{}' finished guide route '{}'", bot->GetName(), state.Route->Key);
+         return;
+     }
+ 
+-    Step const& step = route.Steps[state.Step];
+-    switch (step.Type)
++    BotGuideStep const& step = state.Route->Steps[state.Step];
++
++    // Watchdog: a step that cannot be executed (unsupported objective, missing
++    // NPC, client scene, ...) must not stall the whole route.
++    bool const combatStep = step.Action == BotGuideAction::Kill
++        || step.Action == BotGuideAction::Mob
++        || step.Action == BotGuideAction::Collect;
++    uint32 const timeout = combatStep ? KILL_STEP_TIMEOUT_MS : STEP_TIMEOUT_MS;
++    if (state.StepEnteredMs && now - state.StepEnteredMs > timeout)
++    {
++        TC_LOG_INFO("bots", "Bot '{}' step {} ({}) timed out after {} ms, skipping",
++            bot->GetName(), state.Step, ActionName(step.Action), timeout);
++        Advance(bot, state);
++        return;
++    }
++
++    switch (step.Action)
+     {
+-        case StepType::AcceptQuest:  DoAcceptQuest(bot, state, step); break;
+-        case StepType::KillCreature: DoKillCreature(bot, state, step); break;
+-        case StepType::TurnInQuest:  DoTurnInQuest(bot, state, step); break;
++        case BotGuideAction::Goto:                                 DoGoto(bot, state, step); break;
++        case BotGuideAction::Accept:                               DoAccept(bot, state, step); break;
++        case BotGuideAction::TurnIn:                               DoTurnIn(bot, state, step); break;
++        case BotGuideAction::Kill:
++        case BotGuideAction::Mob:                                  DoKill(bot, state, step); break;
++        case BotGuideAction::Collect:
++        case BotGuideAction::Objective:
++        case BotGuideAction::Complete:                             DoHint(bot, state, step); break;
++        case BotGuideAction::Target:
++        case BotGuideAction::Talk:
++            if (step.NpcId)
++                state.LastInteractNpcId = step.NpcId;
++            Advance(bot, state);
++            break;
++        default:
++            Advance(bot, state);
++            break;
+     }
+ }
+ 
+@@ -155,21 +192,23 @@ void BotQuestMgr::StopBot(ObjectGuid guid)
+     _states.erase(guid);
+ }
+ 
+-char const* BotQuestMgr::GetRouteName(Player* bot) const
++std::string BotQuestMgr::GetRouteName(Player* bot) const
+ {
+     if (!bot)
+-        return "";
++        return {};
+ 
+     auto itr = _states.find(bot->GetGUID());
+-    if (itr == _states.end() || itr->second.Route >= _routes.size())
+-        return "";
+-    return _routes[itr->second.Route].Name;
++    if (itr == _states.end() || !itr->second.Route)
++        return {};
++    return itr->second.Route->Key;
+ }
+ 
+ void BotQuestMgr::Advance(Player* bot, State& state)
+ {
+     ++state.Step;
++    state.StepEnteredMs = getMSTime();
+     state.AttackTarget.Clear();
++    state.HasMoveTarget = false;
+ 
+     if (bot->GetVictim())
+         bot->AttackStop();
+@@ -178,110 +217,131 @@ void BotQuestMgr::Advance(Player* bot, State& state)
+         bot->GetMotionMaster()->Remove(CHASE_MOTION_TYPE);
+ }
+ 
+-void BotQuestMgr::MoveTo(Player* bot, float x, float y, float z)
++void BotQuestMgr::MoveTo(Player* bot, State& state, float x, float y, float z)
+ {
+-    if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType(MOTION_SLOT_ACTIVE) == POINT_MOTION_TYPE)
++    if (bot->GetDistance(x, y, z) <= BOT_ARRIVE_RANGE)
+         return;
+ 
+-    TC_LOG_DEBUG("bots", "Bot '{}' moving to ({}, {}, {})", bot->GetName(), x, y, z);
++    // Don't reset an in-flight path to the same destination every tick.
++    if (state.HasMoveTarget
++        && std::fabs(state.MoveX - x) < 0.5f
++        && std::fabs(state.MoveY - y) < 0.5f
++        && bot->GetMotionMaster()->GetCurrentMovementGeneratorType(MOTION_SLOT_ACTIVE) == POINT_MOTION_TYPE)
++        return;
++
++    state.HasMoveTarget = true;
++    state.MoveX = x;
++    state.MoveY = y;
++    state.MoveZ = z;
+     bot->GetMotionMaster()->MovePoint(0, x, y, z);
+ }
+ 
+-void BotQuestMgr::DoAcceptQuest(Player* bot, State& state, Step const& step)
++void BotQuestMgr::MoveToResolved(Player* bot, State& state, BotGuideStep const& step)
+ {
+-    QuestStatus const status = bot->GetQuestStatus(step.QuestId);
+-    if (status != QUEST_STATUS_NONE)
++    float x = 0.0f;
++    float y = 0.0f;
++    float z = 0.0f;
++    if (sBotGuideMgr->ResolveCoordinate(bot, step, x, y, z))
++        MoveTo(bot, state, x, y, z);
++    else
++        Advance(bot, state);
++}
++
++void BotQuestMgr::DoGoto(Player* bot, State& state, BotGuideStep const& step)
++{
++    float x = 0.0f;
++    float y = 0.0f;
++    float z = 0.0f;
++    if (!sBotGuideMgr->ResolveCoordinate(bot, step, x, y, z))
+     {
+         Advance(bot, state);
+         return;
+     }
+ 
+-    Creature* npc = bot->FindNearestCreature(step.NpcId, 40.0f);
+-    if (!npc)
++    if (bot->GetDistance(x, y, z) <= BOT_ARRIVE_RANGE)
+     {
+-        MoveTo(bot, step.X, step.Y, step.Z);
++        Advance(bot, state);
+         return;
+     }
+ 
+-    if (bot->GetDistance(npc) > BOT_INTERACT_RANGE)
++    MoveTo(bot, state, x, y, z);
++}
++
++void BotQuestMgr::DoAccept(Player* bot, State& state, BotGuideStep const& step)
++{
++    if (!step.QuestId)
+     {
+-        MoveTo(bot, npc->GetPositionX(), npc->GetPositionY(), npc->GetPositionZ());
++        Advance(bot, state);
+         return;
+     }
+ 
+-    // Drive the ordinary quest-giver handler with a synthetic packet, exactly
+-    // like the party-invite path does. This keeps every core check (quest
+-    // starter relation, phasing, CanTakeQuest, AddQuestAndCheckCompletion,
+-    // accept scripts) in play.
+-    WorldPackets::Quest::QuestGiverAcceptQuest packet((WorldPacket(CMSG_QUEST_GIVER_ACCEPT_QUEST)));
+-    packet.QuestGiverGUID = npc->GetGUID();
+-    packet.QuestID = int32(step.QuestId);
+-    bot->GetSession()->HandleQuestgiverAcceptQuestOpcode(packet);
+-
+     if (bot->GetQuestStatus(step.QuestId) != QUEST_STATUS_NONE)
+     {
+-        TC_LOG_INFO("bots", "Bot '{}' accepted quest {}", bot->GetName(), step.QuestId);
+         Advance(bot, state);
++        return;
+     }
+-}
+ 
+-void BotQuestMgr::DoKillCreature(Player* bot, State& state, Step const& step)
+-{
+-    QuestStatus const status = bot->GetQuestStatus(step.QuestId);
+-    if (status == QUEST_STATUS_COMPLETE || status == QUEST_STATUS_REWARDED)
++    Quest const* quest = sObjectMgr->GetQuestTemplate(step.QuestId);
++    if (!quest)
+     {
+-        StopCombat(bot, state);
+-        TC_LOG_INFO("bots", "Bot '{}' completed objectives for quest {}", bot->GetName(), step.QuestId);
+         Advance(bot, state);
+         return;
+     }
+ 
+-    if (status == QUEST_STATUS_NONE)
++    // The compiler flattens the guide's class/race conditionals: a step group
++    // contains one accept per variant. Skip every variant this bot cannot take.
++    if (!bot->CanTakeQuest(quest, false))
+     {
+-        // Quest not accepted (yet); go back to the giver step logic by not
+-        // advancing. The route's preceding AcceptQuest step should have taken
+-        // care of this, but handle a failed accept defensively.
++        Advance(bot, state);
+         return;
+     }
+ 
+-    Creature* target = nullptr;
+-    if (!state.AttackTarget.IsEmpty())
+-        target = ObjectAccessor::GetCreature(*bot, state.AttackTarget);
+-
+-    if (!target || !target->IsAlive())
++    uint32 npcId = step.NpcId;
++    if (!npcId)
++        npcId = state.LastInteractNpcId;
++    if (!npcId)
++        npcId = sBotGuideMgr->GetQuestStarter(step.QuestId);
++    if (!npcId)
+     {
+-        target = bot->FindNearestCreature(step.CreatureId, BOT_SEARCH_RANGE, true);
+-        state.AttackTarget = target ? target->GetGUID() : ObjectGuid::Empty;
++        Advance(bot, state);
++        return;
+     }
+ 
+-    if (!target)
++    Creature* npc = bot->FindNearestCreature(npcId, BOT_NPC_SEARCH_RANGE);
++    if (!npc)
+     {
+-        // No creature in range: walk to the hunt area and look again next tick.
+-        MoveTo(bot, step.X, step.Y, step.Z);
++        MoveToResolved(bot, state, step);
+         return;
+     }
+ 
+-    if (bot->GetVictim() != target)
++    if (bot->GetDistance(npc) > BOT_INTERACT_RANGE)
+     {
+-        TC_LOG_INFO("bots", "Bot '{}' attacking '{}' (entry {})", bot->GetName(), target->GetName(), step.CreatureId);
+-        bot->Attack(target, true);
+-        bot->GetMotionMaster()->MoveChase(target);
++        MoveTo(bot, state, npc->GetPositionX(), npc->GetPositionY(), npc->GetPositionZ());
++        return;
+     }
+ 
+-    // Keep the bot facing the target. Auto-attack (Unit::DoMeleeAttackIfReady)
+-    // only swings when the victim is inside a 120-degree frontal arc, and
+-    // MoveChase only turns the bot while it is actually moving.
+-    bot->SetInFront(target);
++    // Drive the ordinary quest-giver handler with a synthetic packet (same
++    // trick as the party-invite code) so every core check stays in play.
++    WorldPackets::Quest::QuestGiverAcceptQuest packet((WorldPacket(CMSG_QUEST_GIVER_ACCEPT_QUEST)));
++    packet.QuestGiverGUID = npc->GetGUID();
++    packet.QuestID = int32(step.QuestId);
++    bot->GetSession()->HandleQuestgiverAcceptQuestOpcode(packet);
+ 
+-    if (bot->GetDistance(target) > BOT_KILL_RANGE
+-        && bot->GetMotionMaster()->GetCurrentMovementGeneratorType(MOTION_SLOT_ACTIVE) != CHASE_MOTION_TYPE)
++    if (bot->GetQuestStatus(step.QuestId) != QUEST_STATUS_NONE)
+     {
+-        bot->GetMotionMaster()->MoveChase(target);
++        TC_LOG_INFO("bots", "Bot '{}' accepted quest {}", bot->GetName(), step.QuestId);
++        Advance(bot, state);
+     }
+ }
+ 
+-void BotQuestMgr::DoTurnInQuest(Player* bot, State& state, Step const& step)
++void BotQuestMgr::DoTurnIn(Player* bot, State& state, BotGuideStep const& step)
+ {
++    if (!step.QuestId)
++    {
++        Advance(bot, state);
++        return;
++    }
++
+     QuestStatus const status = bot->GetQuestStatus(step.QuestId);
+     if (status == QUEST_STATUS_NONE || status == QUEST_STATUS_REWARDED || status == QUEST_STATUS_FAILED)
+     {
+@@ -290,18 +350,33 @@ void BotQuestMgr::DoTurnInQuest(Player* bot, State& state, Step const& step)
+     }
+ 
+     if (status == QUEST_STATUS_INCOMPLETE)
+-        return; // objectives still pending; the kill step will finish them
++    {
++        // Objectives still pending: either the preceding kill step is about to
++        // finish them, or the step times out and is skipped.
++        return;
++    }
+ 
+-    Creature* npc = bot->FindNearestCreature(step.NpcId, 40.0f);
++    uint32 npcId = step.NpcId;
++    if (!npcId)
++        npcId = state.LastInteractNpcId;
++    if (!npcId)
++        npcId = sBotGuideMgr->GetQuestEnder(step.QuestId);
++    if (!npcId)
++    {
++        Advance(bot, state);
++        return;
++    }
++
++    Creature* npc = bot->FindNearestCreature(npcId, BOT_NPC_SEARCH_RANGE);
+     if (!npc)
+     {
+-        MoveTo(bot, step.X, step.Y, step.Z);
++        MoveToResolved(bot, state, step);
+         return;
+     }
+ 
+     if (bot->GetDistance(npc) > BOT_INTERACT_RANGE)
+     {
+-        MoveTo(bot, npc->GetPositionX(), npc->GetPositionY(), npc->GetPositionZ());
++        MoveTo(bot, state, npc->GetPositionX(), npc->GetPositionY(), npc->GetPositionZ());
+         return;
+     }
+ 
+@@ -309,8 +384,7 @@ void BotQuestMgr::DoTurnInQuest(Player* bot, State& state, Step const& step)
+     packet.QuestGiverGUID = npc->GetGUID();
+     packet.QuestID = int32(step.QuestId);
+ 
+-    // If the quest offers a choice of reward, pick the first one (packets are
+-    // dropped for bots, so we cannot wait for a client selection).
++    // Without a client we cannot wait for a reward pick; choose the first one.
+     if (Quest const* quest = sObjectMgr->GetQuestTemplate(step.QuestId))
+     {
+         if (quest->GetRewChoiceItemsCount() > 0 && quest->RewardChoiceItemId[0])
+@@ -325,10 +399,152 @@ void BotQuestMgr::DoTurnInQuest(Player* bot, State& state, Step const& step)
+     if (bot->GetQuestStatus(step.QuestId) == QUEST_STATUS_REWARDED)
+     {
+         TC_LOG_INFO("bots", "Bot '{}' turned in quest {}", bot->GetName(), step.QuestId);
++        state.CurrentQuest = 0;
+         Advance(bot, state);
+     }
+ }
+ 
++void BotQuestMgr::DoKill(Player* bot, State& state, BotGuideStep const& step)
++{
++    uint32 const questId = step.QuestId ? step.QuestId : state.CurrentQuest;
++
++    if (questId)
++    {
++        QuestStatus const status = bot->GetQuestStatus(questId);
++        if (status == QUEST_STATUS_NONE || status == QUEST_STATUS_REWARDED || status == QUEST_STATUS_FAILED)
++        {
++            // Conditional variant that is not on this bot's quest log.
++            Advance(bot, state);
++            return;
++        }
++
++        if (status == QUEST_STATUS_COMPLETE)
++        {
++            StopCombat(bot, state);
++            TC_LOG_INFO("bots", "Bot '{}' completed objectives for quest {}", bot->GetName(), questId);
++            Advance(bot, state);
++            return;
++        }
++    }
++
++    if (!step.NpcId)
++    {
++        // No explicit creature id and no quest context: nothing to do.
++        Advance(bot, state);
++        return;
++    }
++
++    Creature* target = nullptr;
++    if (!state.AttackTarget.IsEmpty())
++        target = ObjectAccessor::GetCreature(*bot, state.AttackTarget);
++
++    if (!target || !target->IsAlive())
++    {
++        target = bot->FindNearestCreature(step.NpcId, BOT_CREATURE_SEARCH_RANGE, true);
++        state.AttackTarget = target ? target->GetGUID() : ObjectGuid::Empty;
++    }
++
++    if (!target)
++    {
++        // No creature in range: walk to the guide's hunting area and retry.
++        MoveToResolved(bot, state, step);
++        return;
++    }
++
++    // Some Zygor `kill` targets are friendly, interaction-only creatures (an
++    // objective on a rescue NPC). Credit those instead of attacking.
++    if (!bot->IsValidAttackTarget(target))
++    {
++        TC_LOG_INFO("bots", "Bot '{}' interacting with '{}' (entry {})", bot->GetName(), target->GetName(), step.NpcId);
++        bot->KilledMonsterCredit(step.NpcId, target->GetGUID());
++        if (questId && bot->GetQuestStatus(questId) == QUEST_STATUS_COMPLETE)
++        {
++            StopCombat(bot, state);
++            Advance(bot, state);
++        }
++        return;
++    }
++
++    if (bot->GetVictim() != target)
++    {
++        TC_LOG_INFO("bots", "Bot '{}' attacking '{}' (entry {})", bot->GetName(), target->GetName(), step.NpcId);
++        bot->Attack(target, true);
++        bot->GetMotionMaster()->MoveChase(target);
++    }
++
++    // Auto-attack only swings inside a 120-degree frontal arc, and MoveChase
++    // only turns the bot while it is moving, so keep facing the target.
++    bot->SetInFront(target);
++
++    if (bot->GetDistance(target) > BOT_KILL_RANGE
++        && bot->GetMotionMaster()->GetCurrentMovementGeneratorType(MOTION_SLOT_ACTIVE) != CHASE_MOTION_TYPE)
++    {
++        bot->GetMotionMaster()->MoveChase(target);
++    }
++}
++
++void BotQuestMgr::DoHint(Player* bot, State& state, BotGuideStep const& step)
++{
++    if (step.QuestId)
++    {
++        state.CurrentQuest = step.QuestId;
++
++        QuestStatus const status = bot->GetQuestStatus(step.QuestId);
++        if (status == QUEST_STATUS_NONE || status == QUEST_STATUS_COMPLETE || status == QUEST_STATUS_REWARDED)
++        {
++            Advance(bot, state);
++            return;
++        }
++    }
++
++    // The objective location is only a hint; the following kill step does the
++    // actual work. Some objectives are interaction-based (Zygor emits
++    // `objective q,n` right after a `talk`), so credit a matching friendly NPC.
++    if (step.QuestId && state.LastInteractNpcId)
++    {
++        if (Quest const* quest = sObjectMgr->GetQuestTemplate(step.QuestId))
++        {
++            bool needsInteraction = false;
++            for (QuestObjective const& objective : quest->GetObjectives())
++            {
++                if (objective.Type != QUEST_OBJECTIVE_MONSTER || uint32(objective.ObjectID) != state.LastInteractNpcId)
++                    continue;
++                if (bot->GetQuestObjectiveData(step.QuestId, objective.ID) < objective.Amount)
++                    needsInteraction = true;
++            }
++
++            if (needsInteraction)
++            {
++                Creature* npc = bot->FindNearestCreature(state.LastInteractNpcId, BOT_NPC_SEARCH_RANGE);
++                if (npc)
++                {
++                    if (bot->GetDistance(npc) > BOT_INTERACT_RANGE)
++                    {
++                        MoveTo(bot, state, npc->GetPositionX(), npc->GetPositionY(), npc->GetPositionZ());
++                        return;
++                    }
++                    bot->KilledMonsterCredit(state.LastInteractNpcId, npc->GetGUID());
++                    return;
++                }
++            }
++        }
++    }
++
++    if (step.HasCoordinate())
++    {
++        float x = 0.0f;
++        float y = 0.0f;
++        float z = 0.0f;
++        if (sBotGuideMgr->ResolveCoordinate(bot, step, x, y, z) && bot->GetDistance(x, y, z) > BOT_ARRIVE_RANGE)
++        {
++            MoveTo(bot, state, x, y, z);
++            return;
++        }
++    }
++
++    Advance(bot, state);
++}
++
+ void BotQuestMgr::StopCombat(Player* bot, State& state)
+ {
+     if (bot->GetVictim())
+diff --git a/src/server/game/Bots/BotQuestMgr.h b/src/server/game/Bots/BotQuestMgr.h
+index 9476cfc258..c35a747a3a 100644
+--- a/src/server/game/Bots/BotQuestMgr.h
++++ b/src/server/game/Bots/BotQuestMgr.h
+@@ -18,25 +18,30 @@
+ #ifndef TRINITYCORE_BOT_QUEST_MGR_H
+ #define TRINITYCORE_BOT_QUEST_MGR_H
+ 
++#include "BotGuideMgr.h"
+ #include "Define.h"
+ #include "ObjectGuid.h"
+ #include <map>
++#include <string>
+ #include <vector>
+ 
+ class Player;
+ 
+-/// Milestone 1 questing controller for server-side bots.
++/// Questing controller (M2) for server-side bots.
+ ///
+-/// A bot with `BotGoal::Questing` walks a hard-coded, server-side quest route:
+-/// accept a quest from an NPC, kill the required creatures, turn the quest in,
+-/// then move on to the next step. The route is deliberately a plain C++ table
+-/// so M1 can prove the whole loop (movement -> interaction -> combat ->
+-/// objective credit -> reward) before the guide compiler (M2) feeds real
+-/// routes in.
++/// A bot with `BotGoal::Questing` walks a route selected from the compiled
++/// Zygor guide data (`BotGuideMgr` / `characters.bot_guide_step`). Each step is
++/// executed with the ordinary server APIs: move with the MotionMaster, accept /
++/// turn in through the real quest-giver handlers (synthetic packets, like the
++/// party-invite path), and kill objective creatures with `Player::Attack`.
+ ///
+-/// The controller is ticked from `BotAI::UpdateAI` (i.e. from the normal
+-/// `Player::Update()` -> `Unit::AIUpdateTick()` path), the same way the
+-/// follow-the-leader stub is.
++/// The Zygor compiler flattens the guide's conditional branches, so a step
++/// group can contain one variant per class/race. The controller skips variants
++/// it cannot use (`CanTakeQuest`, quest not on log) and a per-step watchdog
++/// abandons steps the server cannot execute (client scenes, item use, ...).
++///
++/// Ticked from `BotAI::UpdateAI` (the normal `Player::Update()` ->
++/// `Unit::AIUpdateTick()` path).
+ class TC_GAME_API BotQuestMgr
+ {
+ public:
+@@ -47,66 +52,50 @@ public:
+     BotQuestMgr& operator=(BotQuestMgr const&) = delete;
+     BotQuestMgr& operator=(BotQuestMgr&&) = delete;
+ 
+-    /// Advance the bot's hard-coded route by one tick. No-op for bots that are
+-    /// dead, off-world or have no route for their race/class.
++    /// Advance the bot's guide route by one tick. No-op for bots that are dead,
++    /// off-world or have no route for their race/class/level.
+     void UpdateBot(Player* bot, uint32 diff);
+ 
+     /// Drop the per-bot state (called from BotMgr::LogoutBot).
+     void StopBot(ObjectGuid guid);
+ 
+-    /// A human-readable snapshot of the state, for `.bots list` / debugging.
+-    char const* GetRouteName(Player* bot) const;
++    /// The route key the bot is currently following (empty if none). Used for
++    /// diagnostics / `.bots list`.
++    std::string GetRouteName(Player* bot) const;
+ 
+ private:
+-    BotQuestMgr();
++    BotQuestMgr() = default;
+     ~BotQuestMgr() = default;
+ 
+-    enum class StepType : uint8
+-    {
+-        AcceptQuest,
+-        KillCreature,
+-        TurnInQuest,
+-    };
+-
+-    struct Step
+-    {
+-        StepType Type = StepType::AcceptQuest;
+-        uint32 QuestId = 0;
+-        uint32 NpcId = 0;       // giver/ender for accept/turn-in steps, else 0
+-        uint32 CreatureId = 0;  // kill target for KillCreature steps, else 0
+-        float X = 0.0f;         // fallback navigation target
+-        float Y = 0.0f;
+-        float Z = 0.0f;
+-    };
+-
+-    struct Route
+-    {
+-        char const* Name = "";
+-        uint8 Race = 0;   // 0 = any
+-        uint8 Class = 0;  // 0 = any
+-        std::vector<Step> Steps;
+-    };
+-
+     struct State
+     {
+-        uint32 Route = 0;
++        BotGuideRoute const* Route = nullptr;
+         uint32 Step = 0;
+         uint32 LastRunMs = 0;
++        uint32 StepEnteredMs = 0;
++        uint32 CurrentQuest = 0;        // set by complete/objective/collect hints
++        uint32 LastInteractNpcId = 0;   // most recent talk/target NPC
+         ObjectGuid AttackTarget;
++        bool HasMoveTarget = false;
++        float MoveX = 0.0f;
++        float MoveY = 0.0f;
++        float MoveZ = 0.0f;
++        uint32 DeathMs = 0;
+         bool Started = false;
+         bool Finished = false;
+     };
+ 
+-    Route const* SelectRoute(Player* bot) const;
+     void Advance(Player* bot, State& state);
+-    void MoveTo(Player* bot, float x, float y, float z);
+-
+-    void DoAcceptQuest(Player* bot, State& state, Step const& step);
+-    void DoKillCreature(Player* bot, State& state, Step const& step);
+-    void DoTurnInQuest(Player* bot, State& state, Step const& step);
++    void MoveTo(Player* bot, State& state, float x, float y, float z);
++    void MoveToResolved(Player* bot, State& state, BotGuideStep const& step);
++
++    void DoGoto(Player* bot, State& state, BotGuideStep const& step);
++    void DoAccept(Player* bot, State& state, BotGuideStep const& step);
++    void DoTurnIn(Player* bot, State& state, BotGuideStep const& step);
++    void DoKill(Player* bot, State& state, BotGuideStep const& step);
++    void DoHint(Player* bot, State& state, BotGuideStep const& step);
+     void StopCombat(Player* bot, State& state);
+ 
+-    std::vector<Route> _routes;
+     std::map<ObjectGuid, State> _states;
+ };
+ 
