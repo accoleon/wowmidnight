@@ -1,0 +1,1515 @@
+From 6cfcf3d1b29c269557bf1d6deb7e0e52ccd4cac4 Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Thu, 24 Sep 2026 15:57:43 -0700
+Subject: [PATCH] Bots: rotations (M4) + recovery/repair/stall fixes
+
+---
+ .../auth/master/2026_09_25_00_auth.sql        |  14 +
+ .../Implementation/CharacterDatabase.cpp      |   6 +
+ .../Implementation/CharacterDatabase.h        |   7 +
+ src/server/game/Accounts/RBAC.h               |   1 +
+ src/server/game/Bots/BotAI.cpp                |  76 ++-
+ src/server/game/Bots/BotAI.h                  |   8 +
+ src/server/game/Bots/BotLootMgr.cpp           |  36 ++
+ src/server/game/Bots/BotLootMgr.h             |   8 +
+ src/server/game/Bots/BotMgr.cpp               |  70 ++-
+ src/server/game/Bots/BotMgr.h                 |  11 +-
+ src/server/game/Bots/BotQuestMgr.cpp          |  62 +-
+ src/server/game/Bots/BotQuestMgr.h            |   9 +-
+ src/server/game/Bots/BotRotationMgr.cpp       | 541 ++++++++++++++++++
+ src/server/game/Bots/BotRotationMgr.h         | 183 ++++++
+ src/server/scripts/Commands/cs_bots.cpp       |  61 +-
+ src/server/worldserver/worldserver.conf.dist  |  51 ++
+ 16 files changed, 1108 insertions(+), 36 deletions(-)
+ create mode 100644 sql/updates/auth/master/2026_09_25_00_auth.sql
+ create mode 100644 src/server/game/Bots/BotRotationMgr.cpp
+ create mode 100644 src/server/game/Bots/BotRotationMgr.h
+
+diff --git a/sql/updates/auth/master/2026_09_25_00_auth.sql b/sql/updates/auth/master/2026_09_25_00_auth.sql
+new file mode 100644
+index 0000000000..2c3fb319b6
+--- /dev/null
++++ b/sql/updates/auth/master/2026_09_25_00_auth.sql
+@@ -0,0 +1,14 @@
++--
++-- RBAC permission for the `.bots rotation` command.
++-- Local (out-of-tree) permission in the reserved 1000+ range, linked to the
++-- administrator role (192) = security level 3 (SEC_ADMINISTRATOR), matching
++-- the other .bots commands.
++--
++
++DELETE FROM `rbac_permissions` WHERE `id` = 1006;
++INSERT INTO `rbac_permissions` (`id`, `name`) VALUES
++(1006, 'Command: bots rotation');
++
++DELETE FROM `rbac_linked_permissions` WHERE `id` = 192 AND `linkedId` = 1006;
++INSERT INTO `rbac_linked_permissions` (`id`, `linkedId`) VALUES
++(192, 1006);
+diff --git a/src/server/database/Database/Implementation/CharacterDatabase.cpp b/src/server/database/Database/Implementation/CharacterDatabase.cpp
+index e17d084d24..3c9c4d4e1e 100644
+--- a/src/server/database/Database/Implementation/CharacterDatabase.cpp
++++ b/src/server/database/Database/Implementation/CharacterDatabase.cpp
+@@ -852,6 +852,12 @@ void CharacterDatabaseConnection::DoPrepareStatements()
+     // race/class/level band; the step query loads that guide's steps.
+     PrepareStatement(CHAR_SEL_BOT_GUIDE_MAP, "SELECT race, `class`, min_level, max_level, source, guide FROM bot_guide_map WHERE enabled = 1 ORDER BY priority DESC, id ASC", CONNECTION_SYNCH);
+     PrepareStatement(CHAR_SEL_BOT_GUIDE_STEPS, "SELECT step_order, action, quest_id, objective_index, npc_id, npc_name, coord_frame, coord_map, x, y FROM bot_guide_step WHERE source = ? AND guide = ? ORDER BY step_order, id", CONNECTION_SYNCH);
++
++    PrepareStatement(CHAR_SEL_BOT_ROTATION, "SELECT spec_id, step_index, spell_id, min_level FROM bot_rotation ORDER BY spec_id, step_index", CONNECTION_SYNCH);
++    PrepareStatement(CHAR_SEL_BOT_ROTATION_CONDITIONS, "SELECT spec_id, spell_id, target_type, min_targets, max_targets, self_aura, self_aura_missing, target_aura, target_aura_missing, target_hp_max, target_hp_min, self_hp_max, self_hp_min, min_power, max_power, in_combat FROM bot_rotation_condition WHERE enabled = 1", CONNECTION_SYNCH);
++    PrepareStatement(CHAR_SEL_BOT_ROTATION_SPEC, "SELECT `class`, spec_id FROM bot_rotation_spec", CONNECTION_SYNCH);
++    PrepareStatement(CHAR_SEL_CHARACTER_BOT_ROTATION, "SELECT spec_id FROM character_bot_rotation WHERE guid = ?", CONNECTION_SYNCH);
++    PrepareStatement(CHAR_REP_CHARACTER_BOT_ROTATION, "REPLACE INTO character_bot_rotation (guid, spec_id) VALUES (?, ?)", CONNECTION_ASYNC);
+ }
+ 
+ CharacterDatabaseConnection::CharacterDatabaseConnection(MySQLConnectionInfo& connInfo, ConnectionFlags connectionFlags) : MySQLConnection(connInfo, connectionFlags)
+diff --git a/src/server/database/Database/Implementation/CharacterDatabase.h b/src/server/database/Database/Implementation/CharacterDatabase.h
+index 70abdf0ac2..29656a9d9a 100644
+--- a/src/server/database/Database/Implementation/CharacterDatabase.h
++++ b/src/server/database/Database/Implementation/CharacterDatabase.h
+@@ -681,6 +681,13 @@ enum CharacterDatabaseStatements : uint32
+     CHAR_SEL_BOT_GUIDE_MAP,
+     CHAR_SEL_BOT_GUIDE_STEPS,
+ 
++    // Bots (local): ability rotations (M4)
++    CHAR_SEL_BOT_ROTATION,
++    CHAR_SEL_BOT_ROTATION_CONDITIONS,
++    CHAR_SEL_BOT_ROTATION_SPEC,
++    CHAR_SEL_CHARACTER_BOT_ROTATION,
++    CHAR_REP_CHARACTER_BOT_ROTATION,
++
+     MAX_CHARACTERDATABASE_STATEMENTS
+ };
+ 
+diff --git a/src/server/game/Accounts/RBAC.h b/src/server/game/Accounts/RBAC.h
+index 8bfb3563fe..c1526a9cec 100644
+--- a/src/server/game/Accounts/RBAC.h
++++ b/src/server/game/Accounts/RBAC.h
+@@ -763,6 +763,7 @@ enum RBACPermissions
+     RBAC_PERM_COMMAND_BOTS_CREATE                            = 1003,
+     RBAC_PERM_COMMAND_BOTS_LIST                              = 1004,
+     RBAC_PERM_COMMAND_BOTS_GOAL                              = 1005,
++    RBAC_PERM_COMMAND_BOTS_ROTATION                          = 1006,
+     RBAC_PERM_MAX
+ };
+ 
+diff --git a/src/server/game/Bots/BotAI.cpp b/src/server/game/Bots/BotAI.cpp
+index 39c238755e..72fc39ec4b 100644
+--- a/src/server/game/Bots/BotAI.cpp
++++ b/src/server/game/Bots/BotAI.cpp
+@@ -16,8 +16,10 @@
+  */
+ 
+ #include "BotAI.h"
++#include "BotLootMgr.h"
+ #include "BotMgr.h"
+ #include "BotQuestMgr.h"
++#include "BotRotationMgr.h"
+ #include "Config.h"
+ #include "Group.h"
+ #include "Log.h"
+@@ -25,11 +27,16 @@
+ #include "MovementDefines.h"
+ #include "ObjectAccessor.h"
+ #include "Player.h"
++#include "Timer.h"
+ 
+ namespace
+ {
+     // Follow directly behind the leader, like a pet/summon does.
+     constexpr float BOT_FOLLOW_ANGLE = float(M_PI);
++
++    // How long a bot stays dead before it is resurrected. Short, because a bot
++    // has nobody to run back to its corpse; it simply comes back and resumes.
++    constexpr uint32 BOT_CORPSE_RECOVERY_DELAY_MS = 4000;
+ }
+ 
+ BotAI::BotAI(Player* player) : PlayerAI(player)
+@@ -44,9 +51,34 @@ void BotAI::UpdateAI(uint32 diff)
+         return;
+     }
+ 
++    // Corpse recovery is goal-independent: a dead/ghost bot must come back
++    // before any other behaviour can run. Without this a bot that dies while
++    // idling (e.g. under the leveling goal with no leader) would stay a ghost
++    // forever.
++    if (HandleCorpseRecovery(diff))
++    {
++        StopFollow();
++        return;
++    }
++
++    // Keep the bot's equipment repaired. Bots have no vendor to visit, so this
++    // is a simulated free repair; without it a weapon eventually breaks and the
++    // bot silently stops being able to use weapon abilities (Slam returns
++    // SPELL_FAILED_EQUIPPED_ITEM_CLASS for a broken weapon).
++    uint32 const now = getMSTime();
++    if (now >= _nextRepairCheckMs)
++    {
++        _nextRepairCheckMs = now + 15000;
++        sBotLootMgr->RepairEquipment(me);
++    }
++
++    // The ability rotation is a general combat layer: whatever the bot's goal,
++    // it fights with its class abilities whenever it is in combat (and keeps
++    // its self buffs up out of combat).
++    sBotRotationMgr->UpdateBot(me, diff);
++
+     // The bot's overarching goal dictates what it does:
+-    //   * Questing  -> BotQuestMgr walks a quest route. This must run even
+-    //                  while the bot is dead so the controller can revive it;
++    //   * Questing  -> BotQuestMgr walks a quest route;
+     //   * Leveling  -> follow the group leader (below);
+     //   * None / no controller yet (raiding/dungeoning/pvping) -> idle.
+     BotGoal const goal = sBotMgr->GetBotGoal(me);
+@@ -124,3 +156,43 @@ void BotAI::StopFollow()
+         me->StopMoving();
+     }
+ }
++
++bool BotAI::HandleCorpseRecovery(uint32 /*diff*/)
++{
++    if (me->IsAlive() && !me->HasPlayerFlag(PLAYER_FLAGS_GHOST))
++    {
++        _corpseRecoveryStartMs = 0;
++        return false;
++    }
++
++    if (!sConfigMgr->GetBoolDefault("Bot.CorpseRecovery.Enabled", true))
++        return true;
++
++    uint32 const now = getMSTime();
++    if (!_corpseRecoveryStartMs)
++    {
++        _corpseRecoveryStartMs = now;
++        TC_LOG_INFO("bots", "Bot '{}' is dead or a ghost; recovering in {} ms",
++            me->GetName(), BOT_CORPSE_RECOVERY_DELAY_MS);
++    }
++
++    if (now - _corpseRecoveryStartMs < BOT_CORPSE_RECOVERY_DELAY_MS)
++        return true;
++
++    // Come back at full health, clear the corpse and the ghost flag, drop
++    // combat and reset movement so the next behaviour tick starts clean.
++    me->CombatStop(true);
++    me->ResurrectPlayer(1.0f);
++    me->SpawnCorpseBones();
++    me->RemovePlayerFlag(PLAYER_FLAGS_GHOST);
++    me->SetStandState(UNIT_STAND_STATE_STAND);
++    me->GetMotionMaster()->Clear();
++
++    TC_LOG_INFO("bots", "Bot '{}' resurrected at full health (map {} at {:.1f}, {:.1f}, {:.1f})",
++        me->GetName(), me->GetMapId(), me->GetPositionX(), me->GetPositionY(), me->GetPositionZ());
++
++    _corpseRecoveryStartMs = 0;
++    sBotLootMgr->RepairEquipment(me);
++    sBotQuestMgr->OnBotResurrected(me);
++    return false;
++}
+diff --git a/src/server/game/Bots/BotAI.h b/src/server/game/Bots/BotAI.h
+index 20807512bd..3be3b48b01 100644
+--- a/src/server/game/Bots/BotAI.h
++++ b/src/server/game/Bots/BotAI.h
+@@ -49,8 +49,16 @@ private:
+     void StartFollow(Unit* target);
+     void StopFollow();
+ 
++    /// General, goal-independent corpse recovery. Returns true while the bot is
++    /// dead/a ghost (the caller must skip everything else); false once alive.
++    bool HandleCorpseRecovery(uint32 diff);
++
+     ObjectGuid _followTarget;
+     bool _following = false;
++    /// Start of the current death/ghost recovery, 0 when alive.
++    uint32 _corpseRecoveryStartMs = 0;
++    /// Next scheduled equipment repair check.
++    uint32 _nextRepairCheckMs = 0;
+ };
+ 
+ #endif // TRINITYCORE_BOT_AI_H
+diff --git a/src/server/game/Bots/BotLootMgr.cpp b/src/server/game/Bots/BotLootMgr.cpp
+index e79e0d8931..2fd1849135 100644
+--- a/src/server/game/Bots/BotLootMgr.cpp
++++ b/src/server/game/Bots/BotLootMgr.cpp
+@@ -214,3 +214,39 @@ uint32 BotLootMgr::SellJunk(Player* bot)
+ 
+     return sold;
+ }
++
++void BotLootMgr::RepairEquipment(Player* bot)
++{
++    if (!bot || !bot->IsInWorld() || !bot->IsAlive())
++        return;
++
++    if (!sConfigMgr->GetBoolDefault("Bot.AutoRepair.Enabled", true))
++        return;
++
++    // Remember whether anything critical was broken so the event can be logged;
++    // DurabilityRepairAll(false, ...) itself is a no-op when nothing is damaged.
++    bool damaged = false;
++    bool wasBroken = false;
++    for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
++    {
++        Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
++        if (!item)
++            continue;
++
++        if (item->IsBroken())
++            wasBroken = true;
++        if (item->CalculateDurabilityRepairCost(1.0f) > 0)
++            damaged = true;
++    }
++
++    if (!damaged)
++        return;
++
++    // Simulated free repair: the bot has no vendor to visit (see SellJunk).
++    bot->DurabilityRepairAll(false, 1.0f, false);
++
++    if (wasBroken)
++        TC_LOG_INFO("bots", "Bot '{}' repaired broken equipment", bot->GetName());
++    else
++        TC_LOG_DEBUG("bots", "Bot '{}' repaired damaged equipment", bot->GetName());
++}
+diff --git a/src/server/game/Bots/BotLootMgr.h b/src/server/game/Bots/BotLootMgr.h
+index ae5806b676..aed64ac9dd 100644
+--- a/src/server/game/Bots/BotLootMgr.h
++++ b/src/server/game/Bots/BotLootMgr.h
+@@ -67,6 +67,14 @@ public:
+     /// @return the number of items sold.
+     uint32 SellJunk(Player* bot);
+ 
++    /// Keep the bot's equipment repaired. Bots have no vendor to visit, so the
++    /// repair is simulated and free (like SellJunk's simulated vendor sale):
++    /// every damaged item the bot has equipped or carries is restored to full
++    /// durability. Without this, weapons eventually break and the bot silently
++    /// stops being able to use weapon abilities. Gated by
++    /// `Bot.AutoRepair.Enabled`; a no-op when nothing is damaged.
++    void RepairEquipment(Player* bot);
++
+ private:
+     BotLootMgr() = default;
+     ~BotLootMgr() = default;
+diff --git a/src/server/game/Bots/BotMgr.cpp b/src/server/game/Bots/BotMgr.cpp
+index 3988ea90e9..1f15d8963a 100644
+--- a/src/server/game/Bots/BotMgr.cpp
++++ b/src/server/game/Bots/BotMgr.cpp
+@@ -19,6 +19,7 @@
+ #include "BotAI.h"
+ #include "BotGuideMgr.h"
+ #include "BotQuestMgr.h"
++#include "BotRotationMgr.h"
+ #include "AccountMgr.h"
+ #include "BattlenetAccountMgr.h"
+ #include "CharacterCache.h"
+@@ -26,6 +27,7 @@
+ #include "ChatPackets.h"
+ #include "Config.h"
+ #include "DatabaseEnv.h"
++#include "DB2Stores.h"
+ #include "Group.h"
+ #include "Log.h"
+ #include "MotionMaster.h"
+@@ -119,6 +121,9 @@ void BotMgr::Initialize()
+     // can put a Questing bot in the world even when auto-spawn is off.
+     sBotGuideMgr->Load();
+ 
++    // Load the compiled ability rotations (M4) for the same reason.
++    sBotRotationMgr->Load();
++
+     if (!sConfigMgr->GetBoolDefault("Bot.Enabled", false))
+     {
+         TC_LOG_INFO("bots", "Bot framework disabled (Bot.Enabled = 0)");
+@@ -301,6 +306,7 @@ std::vector<BotInfo> BotMgr::GetBotInfos() const
+             info.Name = player->GetName();
+             info.InWorld = true;
+             info.Goal = GetBotGoal(player);
++            info.RotationSpec = sBotRotationMgr->GetRotationSpec(player);
+         }
+         else if (CharacterCacheEntry const* cached = sCharacterCache->GetCharacterCacheByGuid(entry.first))
+             info.Name = cached->Name;
+@@ -425,6 +431,9 @@ bool BotMgr::LoginBot(uint32 gameAccountId, uint32 bnetAccountId, std::string co
+     // world, so its BotAI and `state goal` replies use the stored value.
+     LoadBotGoal(guid);
+ 
++    // Restore its rotation override too.
++    sBotRotationMgr->LoadBotRotation(guid);
++
+     WorldSession* session = new WorldSession(gameAccountId, std::string(gameAccountName), bnetAccountId, std::string(bnetEmail),
+         nullptr, SEC_PLAYER, uint8(sWorld->getIntConfig(CONFIG_EXPANSION)), time_t(0), "", Minutes(0),
+         0, ClientBuild::VariantId{}, sWorld->GetDefaultDbcLocale(), 0, false);
+@@ -451,6 +460,7 @@ void BotMgr::LogoutBot(ObjectGuid guid)
+     _botSessions.erase(itr);
+     _botGoals.erase(guid);
+     sBotQuestMgr->StopBot(guid);
++    sBotRotationMgr->StopBot(guid);
+ 
+     if (session->GetPlayer())
+         session->LogoutPlayer(true);
+@@ -662,6 +672,42 @@ bool BotMgr::SetBotGoalByName(std::string const& name, BotGoal goal, std::string
+     return true;
+ }
+ 
++uint32 BotMgr::GetBotRotationSpec(Player* bot) const
++{
++    return sBotRotationMgr->GetRotationSpec(bot);
++}
++
++bool BotMgr::SetBotRotationByName(std::string const& name, uint32 specId, std::string& error)
++{
++    // Resolve the class so the spec can be validated against the bot's class.
++    std::string normalizedName = name;
++    if (!normalizePlayerName(normalizedName))
++    {
++        error = Trinity::StringFormat("'{}' is not a valid character name.", name);
++        return false;
++    }
++
++    CharacterCacheEntry const* entry = sCharacterCache->GetCharacterCacheByName(normalizedName);
++    if (!entry)
++    {
++        error = Trinity::StringFormat("No character named '{}' exists.", name);
++        return false;
++    }
++
++    if (specId)
++    {
++        ChrSpecializationEntry const* spec = sChrSpecializationStore.LookupEntry(specId);
++        if (!spec || spec->ClassID != entry->Class)
++        {
++            error = Trinity::StringFormat("Spec {} is not valid for '{}' (class {}).",
++                specId, name, uint32(entry->Class));
++            return false;
++        }
++    }
++
++    return sBotRotationMgr->SetBotRotationByName(name, specId, error);
++}
++
+ void BotMgr::LoadBotGoal(ObjectGuid guid)
+ {
+     CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_CHARACTER_BOT_GOAL);
+@@ -707,8 +753,11 @@ void BotMgr::HandleGroupChat(Player* sender, Group* group, std::string const& ms
+     if (!sender || !group)
+         return;
+ 
+-    // Bots only react to the exact `state goal` command.
+-    if (TrimAndLower(msg) != "state goal")
++    // Bots only react to the exact `state goal` / `state rotation` commands.
++    std::string const command = TrimAndLower(msg);
++    bool const wantGoal = command == "state goal";
++    bool const wantRotation = command == "state rotation";
++    if (!wantGoal && !wantRotation)
+         return;
+ 
+     for (GroupReference const& reference : group->GetMembers())
+@@ -721,10 +770,19 @@ void BotMgr::HandleGroupChat(Player* sender, Group* group, std::string const& ms
+         if (!session || !session->IsBotSession() || !IsBotLoggedIn(member->GetGUID()))
+             continue;
+ 
+-        BotGoal const goal = GetBotGoal(member);
+-        std::string const reply = Trinity::StringFormat("My current goal is {}.", GetBotGoalName(goal));
+-
+-        TC_LOG_INFO("bots", "Bot '{}' answered 'state goal' in group chat with '{}'", member->GetName(), GetBotGoalName(goal));
++        std::string reply;
++        if (wantGoal)
++        {
++            BotGoal const goal = GetBotGoal(member);
++            reply = Trinity::StringFormat("My current goal is {}.", GetBotGoalName(goal));
++            TC_LOG_INFO("bots", "Bot '{}' answered 'state goal' in group chat with '{}'", member->GetName(), GetBotGoalName(goal));
++        }
++        else
++        {
++            std::string const rotation = sBotRotationMgr->GetRotationName(member);
++            reply = Trinity::StringFormat("My current rotation is {}.", rotation);
++            TC_LOG_INFO("bots", "Bot '{}' answered 'state rotation' in group chat with '{}'", member->GetName(), rotation);
++        }
+ 
+         // Speak in the same channel the command arrived on, as the bot.
+         WorldPackets::Chat::Chat packet;
+diff --git a/src/server/game/Bots/BotMgr.h b/src/server/game/Bots/BotMgr.h
+index 0746aacd4e..c96696ed73 100644
+--- a/src/server/game/Bots/BotMgr.h
++++ b/src/server/game/Bots/BotMgr.h
+@@ -63,6 +63,7 @@ struct BotInfo
+     uint32 GameAccountId = 0;
+     bool InWorld = false;
+     BotGoal Goal = BotGoal::None;
++    uint32 RotationSpec = 0;
+ };
+ 
+ struct BotCreationResult
+@@ -168,9 +169,17 @@ public:
+     bool SetBotGoalByName(std::string const& name, BotGoal goal, std::string& error);
+ 
+     /// Called from the party/raid chat handler for every group message. Bots in
+-    /// the group answer the `state goal` command with their current goal.
++    /// the group answer the `state goal` / `state rotation` commands.
+     void HandleGroupChat(Player* sender, Group* group, std::string const& msg);
+ 
++    /// The rotation spec the bot actually uses (persisted override, real spec,
++    /// or class default). 0 = no rotation configured.
++    uint32 GetBotRotationSpec(Player* bot) const;
++
++    /// Persist a rotation spec override for the named bot (0 = auto).
++    /// @return true on success; on failure \a error receives a user-facing reason.
++    bool SetBotRotationByName(std::string const& name, uint32 specId, std::string& error);
++
+     WorldSession* GetBotSession(ObjectGuid guid) const;
+     bool IsBotLoggedIn(ObjectGuid guid) const;
+ 
+diff --git a/src/server/game/Bots/BotQuestMgr.cpp b/src/server/game/Bots/BotQuestMgr.cpp
+index c4a755f3fc..115a8ae47e 100644
+--- a/src/server/game/Bots/BotQuestMgr.cpp
++++ b/src/server/game/Bots/BotQuestMgr.cpp
+@@ -200,23 +200,7 @@ void BotQuestMgr::UpdateBot(Player* bot, uint32 /*diff*/)
+     State& state = _states[bot->GetGUID()];
+ 
+     if (!bot->IsAlive())
+-    {
+-        // Minimal corpse recovery so an unattended route keeps going. Proper
+-        // spirit-healer / ghost-walk recovery is milestone M4.
+-        if (!state.DeathMs)
+-            state.DeathMs = now;
+-        else if (now - state.DeathMs > 5000)
+-        {
+-            StopCombat(bot, state);
+-            bot->ResurrectPlayer(0.5f);
+-            bot->SpawnCorpseBones();
+-            state.DeathMs = 0;
+-            state.StepEnteredMs = now;   // give the current step a fresh budget
+-            TC_LOG_INFO("bots", "Bot '{}' resurrected after death", bot->GetName());
+-        }
+         return;
+-    }
+-    state.DeathMs = 0;
+ 
+     if (!state.Started)
+     {
+@@ -250,15 +234,13 @@ void BotQuestMgr::UpdateBot(Player* bot, uint32 /*diff*/)
+         return;
+     }
+ 
+-    // Ground hazards (standing fires, etc.) take precedence over the current
+-    // step: walk out of the effect before trying to do anything else.
+-    if (AvoidHazards(bot, state, now))
+-        return;
+-
+     BotGuideStep const& step = state.Route->Steps[state.Step];
+ 
+     // Watchdog: a step that cannot be executed (unsupported objective, missing
+-    // NPC, client scene, ...) must not stall the whole route.
++    // NPC, client scene, ...) must not stall the whole route. This is checked
++    // *before* hazard avoidance: resting the step budget on every hazard would
++    // otherwise let a bot that re-enters an effect reset its own watchdog and
++    // never advance (the Northshire Vineyards fire is exactly such a trap).
+     bool const combatStep = step.Action == BotGuideAction::Kill
+         || step.Action == BotGuideAction::Mob
+         || step.Action == BotGuideAction::Collect;
+@@ -271,6 +253,21 @@ void BotQuestMgr::UpdateBot(Player* bot, uint32 /*diff*/)
+         return;
+     }
+ 
++    // A step that repeatedly drives the bot into a ground hazard is not going
++    // to complete; skip it rather than oscillating forever.
++    if (state.HazardAvoidCount >= 5)
++    {
++        TC_LOG_INFO("bots", "Bot '{}' step {} ({}) kept entering a ground hazard, skipping",
++            bot->GetName(), state.Step, ActionName(step.Action));
++        Advance(bot, state);
++        return;
++    }
++
++    // Ground hazards (standing fires, etc.) take precedence over the current
++    // step: walk out of the effect before trying to do anything else.
++    if (AvoidHazards(bot, state))
++        return;
++
+     switch (step.Action)
+     {
+         case BotGuideAction::Goto:                                 DoGoto(bot, state, step); break;
+@@ -298,6 +295,22 @@ void BotQuestMgr::StopBot(ObjectGuid guid)
+     _states.erase(guid);
+ }
+ 
++void BotQuestMgr::OnBotResurrected(Player* bot)
++{
++    if (!bot)
++        return;
++
++    auto itr = _states.find(bot->GetGUID());
++    if (itr == _states.end())
++        return;
++
++    itr->second.DeathMs = 0;
++    itr->second.StepEnteredMs = getMSTime();   // fresh watchdog budget
++    itr->second.HazardAvoidActive = false;
++    itr->second.HazardSource.Clear();
++    itr->second.HazardAvoidCount = 0;
++}
++
+ std::string BotQuestMgr::GetRouteName(Player* bot) const
+ {
+     if (!bot)
+@@ -315,6 +328,7 @@ void BotQuestMgr::Advance(Player* bot, State& state)
+     state.StepEnteredMs = getMSTime();
+     state.AttackTarget.Clear();
+     state.HasMoveTarget = false;
++    state.HazardAvoidCount = 0;
+ 
+     if (bot->GetVictim())
+         bot->AttackStop();
+@@ -676,7 +690,7 @@ void BotQuestMgr::StopCombat(Player* bot, State& state)
+     state.AttackTarget.Clear();
+ }
+ 
+-bool BotQuestMgr::AvoidHazards(Player* bot, State& state, uint32 now)
++bool BotQuestMgr::AvoidHazards(Player* bot, State& state)
+ {
+     if (!sConfigMgr->GetBoolDefault("Bot.Avoid.Hazards", true))
+         return false;
+@@ -760,7 +774,6 @@ bool BotQuestMgr::AvoidHazards(Player* bot, State& state, uint32 now)
+         {
+             state.HazardAvoidActive = false;
+             state.HazardSource.Clear();
+-            state.StepEnteredMs = now; // the interrupted step gets a fresh budget
+             TC_LOG_INFO("bots", "Bot '{}' is clear of ground hazards", bot->GetName());
+         }
+         return false;
+@@ -789,6 +802,7 @@ bool BotQuestMgr::AvoidHazards(Player* bot, State& state, uint32 now)
+     {
+         state.HazardAvoidActive = true;
+         state.HazardSource = threat->GetGUID();
++        ++state.HazardAvoidCount;
+         TC_LOG_INFO("bots", "Bot '{}' avoiding ground hazard '{}' (radius {:.1f})",
+             bot->GetName(), threat->GetName(), threatRadius);
+ 
+diff --git a/src/server/game/Bots/BotQuestMgr.h b/src/server/game/Bots/BotQuestMgr.h
+index a2008d2bf4..af20597170 100644
+--- a/src/server/game/Bots/BotQuestMgr.h
++++ b/src/server/game/Bots/BotQuestMgr.h
+@@ -59,6 +59,10 @@ public:
+     /// Drop the per-bot state (called from BotMgr::LogoutBot).
+     void StopBot(ObjectGuid guid);
+ 
++    /// Called from the general BotAI corpse-recovery layer after a bot is
++    /// resurrected, so the interrupted guide step gets a fresh watchdog budget.
++    void OnBotResurrected(Player* bot);
++
+     /// The route key the bot is currently following (empty if none). Used for
+     /// diagnostics / `.bots list`.
+     std::string GetRouteName(Player* bot) const;
+@@ -89,6 +93,9 @@ private:
+         // creature's periodic-trigger fire).
+         bool HazardAvoidActive = false;
+         ObjectGuid HazardSource;
++        // How many times the current step has been interrupted by a hazard. A
++        // step that keeps sending the bot back into an effect is skipped.
++        uint32 HazardAvoidCount = 0;
+     };
+ 
+     void Advance(Player* bot, State& state);
+@@ -106,7 +113,7 @@ private:
+     /// persistent area aura (dynamic object) or a creature carrying a damaging
+     /// periodic-trigger aura. Returns true while the bot is busy avoiding (the
+     /// caller must skip the current guide step); false once it is clear.
+-    bool AvoidHazards(Player* bot, State& state, uint32 now);
++    bool AvoidHazards(Player* bot, State& state);
+ 
+     std::map<ObjectGuid, State> _states;
+ };
+diff --git a/src/server/game/Bots/BotRotationMgr.cpp b/src/server/game/Bots/BotRotationMgr.cpp
+new file mode 100644
+index 0000000000..2e1eae8857
+--- /dev/null
++++ b/src/server/game/Bots/BotRotationMgr.cpp
+@@ -0,0 +1,541 @@
++/*
++ * This file is part of the TrinityCore Project. See AUTHORS file for Copyright information
++ *
++ * This program is free software; you can redistribute it and/or modify it
++ * under the terms of the GNU General Public License as published by the
++ * Free Software Foundation; either version 2 of the License, or (at your
++ * option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful, but WITHOUT
++ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
++ * FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for
++ * more details.
++ *
++ * You should have received a copy of the GNU General Public License along
++ * with this program. If not, see <http://www.gnu.org/licenses/>.
++ */
++
++#include "BotRotationMgr.h"
++#include "CellImpl.h"
++#include "CharacterCache.h"
++#include "CharacterDatabase.h"
++#include "Config.h"
++#include "DB2Stores.h"
++#include "GridNotifiers.h"
++#include "GridNotifiersImpl.h"
++#include "Log.h"
++#include "MotionMaster.h"
++#include "ObjectGuid.h"
++#include "Player.h"
++#include "SharedDefines.h"
++#include "SpellHistory.h"
++#include "SpellInfo.h"
++#include "SpellMgr.h"
++#include "StringFormat.h"
++#include "Timer.h"
++#include "Util.h"
++#include <algorithm>
++#include <cctype>
++#include <cstdlib>
++
++namespace
++{
++    // How often the rotation is allowed to run per bot (Player::Update ticks far
++    // more often). Fast enough to cast on every global cooldown, slow enough to
++    // keep the grid scans cheap.
++    constexpr uint32 ROTATION_INTERVAL_MS = 200;
++
++    // Radius around the target used to count nearby enemies for the AoE gates.
++    constexpr float AOE_COUNT_RANGE = 10.0f;
++
++    std::string ToLower(std::string text)
++    {
++        std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return char(std::tolower(c)); });
++        return text;
++    }
++
++    void TrimLowerInPlace(std::string& text)
++    {
++        std::string::size_type begin = text.find_first_not_of(" \t\r\n");
++        if (begin == std::string::npos)
++        {
++            text.clear();
++            return;
++        }
++
++        std::string::size_type end = text.find_last_not_of(" \t\r\n");
++        text = ToLower(text.substr(begin, end - begin + 1));
++    }
++
++}
++
++BotRotationMgr* BotRotationMgr::instance()
++{
++    static BotRotationMgr instance;
++    return &instance;
++}
++
++void BotRotationMgr::Load()
++{
++    if (_loaded)
++        return;
++    _loaded = true;
++
++    CharacterDatabasePreparedStatement* specStmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_BOT_ROTATION_SPEC);
++    if (PreparedQueryResult specResult = CharacterDatabase.Query(specStmt))
++    {
++        do
++        {
++            Field* f = specResult->Fetch();
++            _classDefaultSpec[f[0].GetUInt8()] = f[1].GetUInt32();
++        } while (specResult->NextRow());
++    }
++
++    CharacterDatabasePreparedStatement* stepStmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_BOT_ROTATION);
++    if (PreparedQueryResult stepResult = CharacterDatabase.Query(stepStmt))
++    {
++        do
++        {
++            Field* f = stepResult->Fetch();
++            BotRotationStep step;
++            step.SpellId  = f[2].GetUInt32();
++            step.Order    = f[1].GetUInt32();
++            step.MinLevel = f[3].GetUInt32();
++            _stepsBySpec[f[0].GetUInt32()].push_back(step);
++        } while (stepResult->NextRow());
++    }
++
++    CharacterDatabasePreparedStatement* condStmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_BOT_ROTATION_CONDITIONS);
++    if (PreparedQueryResult condResult = CharacterDatabase.Query(condStmt))
++    {
++        do
++        {
++            Field* f = condResult->Fetch();
++            uint32 const specId = f[0].GetUInt32();
++            uint32 const spellId = f[1].GetUInt32();
++
++            BotRotationCondition cond;
++            cond.Target            = BotRotationTarget(f[2].GetUInt8());
++            cond.MinTargets        = f[3].GetUInt8();
++            cond.MaxTargets        = f[4].GetUInt8();
++            cond.SelfAura          = f[5].GetUInt32();
++            cond.SelfAuraMissing   = f[6].GetUInt32();
++            cond.TargetAura        = f[7].GetUInt32();
++            cond.TargetAuraMissing = f[8].GetUInt32();
++            cond.TargetHpMax       = f[9].GetUInt8();
++            cond.TargetHpMin       = f[10].GetUInt8();
++            cond.SelfHpMax         = f[11].GetUInt8();
++            cond.SelfHpMin         = f[12].GetUInt8();
++            cond.MinPower          = f[13].GetUInt16();
++            cond.MaxPower          = f[14].GetUInt16();
++            cond.Combat            = BotRotationCombat(f[15].GetUInt8());
++
++            _conditions[(uint64(specId) << 32) | spellId] = cond;
++        } while (condResult->NextRow());
++    }
++
++    // Attach the hand-authored conditions to their steps.
++    for (auto& specEntry : _stepsBySpec)
++    {
++        for (BotRotationStep& step : specEntry.second)
++        {
++            auto itr = _conditions.find((uint64(specEntry.first) << 32) | step.SpellId);
++            if (itr != _conditions.end())
++            {
++                step.HasCondition = true;
++                step.Condition = itr->second;
++            }
++        }
++
++        std::sort(specEntry.second.begin(), specEntry.second.end(),
++            [](BotRotationStep const& a, BotRotationStep const& b) { return a.Order < b.Order; });
++    }
++
++    uint32 stepCount = 0;
++    for (auto const& specEntry : _stepsBySpec)
++        stepCount += uint32(specEntry.second.size());
++
++    TC_LOG_INFO("bots", "Bot rotation manager loaded {} spec(s), {} step(s), {} condition(s), {} class default(s)",
++        uint32(_stepsBySpec.size()), stepCount, uint32(_conditions.size()), uint32(_classDefaultSpec.size()));
++}
++
++void BotRotationMgr::StopBot(ObjectGuid guid)
++{
++    _nextActionMs.erase(guid);
++}
++
++void BotRotationMgr::ClearBotRotation(ObjectGuid guid)
++{
++    _storedRotation.erase(guid);
++}
++
++uint32 BotRotationMgr::GetRotationSpec(Player* bot) const
++{
++    if (!bot)
++        return 0;
++
++    auto stored = _storedRotation.find(bot->GetGUID());
++    if (stored != _storedRotation.end() && stored->second)
++        return stored->second;
++
++    uint32 const primary = uint32(bot->GetPrimarySpecialization());
++    if (_stepsBySpec.find(primary) != _stepsBySpec.end())
++        return primary;
++
++    auto def = _classDefaultSpec.find(bot->GetClass());
++    if (def != _classDefaultSpec.end() && _stepsBySpec.find(def->second) != _stepsBySpec.end())
++        return def->second;
++
++    return 0;
++}
++
++std::string BotRotationMgr::GetRotationName(Player* bot) const
++{
++    uint32 const spec = GetRotationSpec(bot);
++    return GetSpecName(spec);
++}
++
++std::string BotRotationMgr::GetSpecName(uint32 specId)
++{
++    if (!specId)
++        return "none";
++
++    if (ChrSpecializationEntry const* spec = sChrSpecializationStore.LookupEntry(specId))
++    {
++        char const* name = spec->Name[LOCALE_enUS];
++        if (name && *name)
++            return ToLower(name);
++    }
++
++    return Trinity::StringFormat("spec-{}", specId);
++}
++
++uint32 BotRotationMgr::GetStoredBotRotation(ObjectGuid guid) const
++{
++    auto itr = _storedRotation.find(guid);
++    return itr == _storedRotation.end() ? 0 : itr->second;
++}
++
++uint32 BotRotationMgr::GetRotationSpecForClass(ObjectGuid guid, uint8 charClass) const
++{
++    uint32 const stored = GetStoredBotRotation(guid);
++    if (stored && _stepsBySpec.find(stored) != _stepsBySpec.end())
++        return stored;
++
++    auto def = _classDefaultSpec.find(charClass);
++    if (def != _classDefaultSpec.end() && _stepsBySpec.find(def->second) != _stepsBySpec.end())
++        return def->second;
++
++    return 0;
++}
++
++Optional<uint32> BotRotationMgr::ParseRotationSpec(std::string_view text, Player const* bot, std::string& error) const
++{
++    std::string value(text);
++    TrimLowerInPlace(value);
++
++    if (value.empty() || value == "auto" || value == "default" || value == "none")
++        return 0u;
++
++    if (std::all_of(value.begin(), value.end(), [](unsigned char c) { return std::isdigit(c); }))
++        return uint32(strtoul(value.c_str(), nullptr, 10));
++
++    if (value == "prot")
++        value = "protection";
++    else if (value == "bdk")
++        value = "blood";
++
++    for (ChrSpecializationEntry const* spec : sChrSpecializationStore)
++    {
++        if (!spec || spec->IsPetSpecialization())
++            continue;
++        if (bot && spec->ClassID != bot->GetClass())
++            continue;
++
++        char const* name = spec->Name[LOCALE_enUS];
++        if (name && *name && ToLower(name) == value)
++            return spec->ID;
++    }
++
++    error = Trinity::StringFormat("Unknown rotation spec '{}'. Use a spec name (e.g. fury/arms/protection) or an id.", text);
++    return {};
++}
++
++bool BotRotationMgr::SetBotRotationByName(std::string const& name, uint32 specId, std::string& error)
++{
++    std::string normalizedName = name;
++    if (!normalizePlayerName(normalizedName))
++    {
++        error = Trinity::StringFormat("'{}' is not a valid character name.", name);
++        return false;
++    }
++
++    CharacterCacheEntry const* entry = sCharacterCache->GetCharacterCacheByName(normalizedName);
++    if (!entry)
++    {
++        error = Trinity::StringFormat("No character named '{}' exists.", name);
++        return false;
++    }
++
++    _storedRotation[entry->Guid] = specId;
++    SaveBotRotation(entry->Guid, specId);
++
++    TC_LOG_INFO("bots", "Bot '{}' rotation set to '{}'", entry->Name, GetSpecName(specId));
++    return true;
++}
++
++void BotRotationMgr::LoadBotRotation(ObjectGuid guid)
++{
++    CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_CHARACTER_BOT_ROTATION);
++    stmt->setUInt64(0, guid.GetCounter());
++
++    if (PreparedQueryResult result = CharacterDatabase.Query(stmt))
++    {
++        _storedRotation[guid] = (*result)[0].GetUInt32();
++        return;
++    }
++
++    _storedRotation[guid] = 0;
++}
++
++void BotRotationMgr::SaveBotRotation(ObjectGuid guid, uint32 specId)
++{
++    CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_REP_CHARACTER_BOT_ROTATION);
++    stmt->setUInt64(0, guid.GetCounter());
++    stmt->setUInt32(1, specId);
++    CharacterDatabase.Execute(stmt);
++}
++
++void BotRotationMgr::EnsureSpellsKnown(Player* bot, std::vector<BotRotationStep> const& steps)
++{
++    for (BotRotationStep const& step : steps)
++    {
++        if (!step.SpellId || bot->HasSpell(step.SpellId))
++            continue;
++
++        // Do not grant an ability before the character would normally have it.
++        // Baseline class abilities carry their real unlock level; spec/talent
++        // abilities are floored at the specialization unlock level (10).
++        if (bot->GetLevel() < step.MinLevel)
++            continue;
++
++        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(step.SpellId, DIFFICULTY_NONE);
++        if (!spellInfo || spellInfo->IsPassive())
++            continue;
++
++        // Bots never go through the talent/specialization UI, so without this
++        // they would know no abilities at all. Learn the rotation's spells
++        // directly (persisted like any other learned spell).
++        bot->LearnSpell(step.SpellId, false, 0, true);
++        TC_LOG_DEBUG("bots", "Bot '{}' learned rotation spell {}", bot->GetName(), step.SpellId);
++    }
++}
++
++namespace
++{
++    struct EnemyCountCheck
++    {
++        WorldObject const* Center;
++        Unit const* Bot;
++        float Range;
++
++        bool operator()(Unit* unit) const
++        {
++            if (!unit || !unit->IsAlive())
++                return false;
++            if (!Center->IsWithinDist(unit, Range))
++                return false;
++            return !Bot->IsFriendlyTo(unit);
++        }
++    };
++
++    uint32 CountNearbyEnemies(Player* bot, WorldObject* center, float range)
++    {
++        std::vector<Unit*> units;
++        EnemyCountCheck check{ center, bot, range };
++        Trinity::UnitListSearcher searcher(center, units, check);
++        Cell::VisitGridObjects(center, searcher, range);
++
++        uint32 count = 0;
++        for (Unit* unit : units)
++            if (bot->IsValidAttackTarget(unit))
++                ++count;
++
++        return count;
++    }
++
++    Unit* FindNearbyAttacker(Player* bot)
++    {
++        Unit* best = nullptr;
++        float bestDistance = 0.0f;
++
++        for (Unit* attacker : bot->getAttackers())
++        {
++            if (!attacker || !attacker->IsAlive())
++                continue;
++            if (!bot->IsValidAttackTarget(attacker))
++                continue;
++
++            float const distance = bot->GetDistance(attacker);
++            if (!best || distance < bestDistance)
++            {
++                best = attacker;
++                bestDistance = distance;
++            }
++        }
++
++        return best;
++    }
++}
++
++void BotRotationMgr::UpdateBot(Player* bot, uint32 /*diff*/)
++{
++    if (!_loaded || !bot || !bot->IsInWorld() || !bot->IsAlive())
++        return;
++
++    if (!sConfigMgr->GetBoolDefault("Bot.Rotation.Enabled", true))
++        return;
++
++    uint32 const spec = GetRotationSpec(bot);
++    if (!spec)
++        return;
++
++    auto specItr = _stepsBySpec.find(spec);
++    if (specItr == _stepsBySpec.end() || specItr->second.empty())
++        return;
++
++    uint32 const now = getMSTime();
++    uint32& nextAction = _nextActionMs[bot->GetGUID()];
++    if (now < nextAction)
++        return;
++    nextAction = now + ROTATION_INTERVAL_MS;
++
++    std::vector<BotRotationStep> const& steps = specItr->second;
++
++    if (sConfigMgr->GetBoolDefault("Bot.Rotation.LearnSpells", true))
++        EnsureSpellsKnown(bot, steps);
++
++    bool const inCombat = bot->IsInCombat();
++
++    // Make sure the bot has something to fight if it is already in combat (a
++    // grouped/following bot defending itself never gets a victim assigned by
++    // the quest controller).
++    Unit* victim = bot->GetVictim();
++    if (inCombat && (!victim || !victim->IsAlive()))
++    {
++        victim = FindNearbyAttacker(bot);
++        if (victim)
++        {
++            bot->Attack(victim, true);
++            bot->GetMotionMaster()->MoveChase(victim);
++        }
++    }
++
++    bool const debug = sConfigMgr->GetBoolDefault("Bot.Rotation.Debug", false);
++
++    for (BotRotationStep const& step : steps)
++    {
++        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(step.SpellId, DIFFICULTY_NONE);
++        if (!spellInfo || spellInfo->IsPassive())
++            continue;
++        if (!bot->HasSpell(step.SpellId))
++            continue;
++        if (bot->GetLevel() < step.MinLevel)
++            continue;
++
++        BotRotationTarget const targetType = step.HasCondition
++            ? step.Condition.Target
++            : (spellInfo->IsPositive() ? BotRotationTarget::Self : BotRotationTarget::Enemy);
++
++        BotRotationCombat const combat = step.HasCondition
++            ? step.Condition.Combat
++            : BotRotationCombat::InCombat;
++
++        if (combat == BotRotationCombat::InCombat && !inCombat)
++            continue;
++        if (combat == BotRotationCombat::OutOfCombat && inCombat)
++            continue;
++
++        if (targetType == BotRotationTarget::Enemy)
++        {
++            if (!victim || !victim->IsAlive())
++                continue;
++        }
++
++        if (step.HasCondition)
++        {
++            BotRotationCondition const& cond = step.Condition;
++
++            if (cond.SelfAura && !bot->HasAura(cond.SelfAura))
++                continue;
++            if (cond.SelfAuraMissing && bot->HasAura(cond.SelfAuraMissing))
++                continue;
++            if (cond.SelfHpMax < 100 && bot->GetHealthPct() > float(cond.SelfHpMax))
++                continue;
++            if (cond.SelfHpMin && bot->GetHealthPct() < float(cond.SelfHpMin))
++                continue;
++
++            if (cond.MinPower || cond.MaxPower)
++            {
++                int32 const power = bot->GetPower(bot->GetPowerType());
++                if (cond.MinPower && power < int32(cond.MinPower))
++                    continue;
++                if (cond.MaxPower && power > int32(cond.MaxPower))
++                    continue;
++            }
++
++            if ((cond.MinTargets || cond.MaxTargets < 255) && (victim || targetType == BotRotationTarget::Enemy))
++            {
++                WorldObject* center = victim ? static_cast<WorldObject*>(victim) : static_cast<WorldObject*>(bot);
++                uint32 const enemies = CountNearbyEnemies(bot, center, AOE_COUNT_RANGE);
++                if (enemies < cond.MinTargets || enemies > cond.MaxTargets)
++                    continue;
++            }
++
++            if (victim)
++            {
++                if (cond.TargetAura && !victim->HasAura(cond.TargetAura))
++                    continue;
++                if (cond.TargetAuraMissing && victim->HasAura(cond.TargetAuraMissing))
++                    continue;
++                if (cond.TargetHpMax < 100 && victim->GetHealthPct() > float(cond.TargetHpMax))
++                    continue;
++                if (cond.TargetHpMin && victim->GetHealthPct() < float(cond.TargetHpMin))
++                    continue;
++            }
++        }
++
++        if (!bot->GetSpellHistory()->IsReady(spellInfo))
++            continue;
++        if (bot->GetSpellHistory()->HasGlobalCooldown(spellInfo))
++            continue;
++
++        Unit* target = nullptr;
++        switch (targetType)
++        {
++            case BotRotationTarget::Enemy: target = victim; break;
++            case BotRotationTarget::Self:
++            case BotRotationTarget::None:
++            default:                       target = bot; break;
++        }
++
++        // Many abilities (including the low-level Slam) require the target to
++        // be in front. Movement only turns the bot while it is moving, so face
++        // the victim before casting.
++        if (target && target != bot)
++            bot->SetInFront(target);
++
++        SpellCastResult const result = bot->CastSpell(static_cast<WorldObject*>(target), step.SpellId);
++        if (result == SPELL_CAST_OK)
++        {
++            if (debug)
++                TC_LOG_INFO("bots", "Bot '{}' rotation cast spell {} on '{}'",
++                    bot->GetName(), step.SpellId, target ? target->GetName() : "self");
++            return;
++        }
++
++        if (debug)
++            TC_LOG_DEBUG("bots", "Bot '{}' rotation spell {} failed with result {}",
++                bot->GetName(), step.SpellId, uint32(result));
++    }
++}
+diff --git a/src/server/game/Bots/BotRotationMgr.h b/src/server/game/Bots/BotRotationMgr.h
+new file mode 100644
+index 0000000000..f53bc5581c
+--- /dev/null
++++ b/src/server/game/Bots/BotRotationMgr.h
+@@ -0,0 +1,183 @@
++/*
++ * This file is part of the TrinityCore Project. See AUTHORS file for Copyright information
++ *
++ * This program is free software; you can redistribute it and/or modify it
++ * under the terms of the GNU General Public License as published by the
++ * Free Software Foundation; either version 2 of the License, or (at your
++ * option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful, but WITHOUT
++ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
++ * FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for
++ * more details.
++ *
++ * You should have received a copy of the GNU General Public License along
++ * with this program. If not, see <http://www.gnu.org/licenses/>.
++ */
++
++#ifndef TRINITYCORE_BOT_ROTATION_MGR_H
++#define TRINITYCORE_BOT_ROTATION_MGR_H
++
++#include "Define.h"
++#include "ObjectGuid.h"
++#include "Optional.h"
++#include <map>
++#include <string>
++#include <string_view>
++#include <vector>
++
++class Player;
++
++/// Where a rotation step wants its spell cast.
++enum class BotRotationTarget : uint8
++{
++    None = 0,   // no explicit target (self-centred effect)
++    Enemy = 1,  // the bot's current victim
++    Self = 2    // the bot itself (self buffs, defensives)
++};
++
++/// When a rotation step may be used relative to combat.
++enum class BotRotationCombat : uint8
++{
++    Any = 0,
++    InCombat = 1,
++    OutOfCombat = 2
++};
++
++/// Hand-authored gate for one spell of a spec. The ordered spell list itself
++/// comes from the compiled Single Button Assistant data (`characters.bot_rotation`);
++/// this is the small condition layer that turns the priority list into a
++/// working rotation (resource, cooldown, target count, auras, HP thresholds).
++///
++/// When a spell has no row here the engine derives a sensible default: positive
++/// spells target the bot, everything else targets the current victim, usable at
++/// any time.
++struct BotRotationCondition
++{
++    BotRotationTarget Target = BotRotationTarget::Enemy;
++    uint8 MinTargets = 0;                   // >= this many hostile units nearby (0 = ignore)
++    uint8 MaxTargets = 255;                 // <= this many hostile units nearby
++    uint32 SelfAura = 0;                    // require the bot to have this aura
++    uint32 SelfAuraMissing = 0;             // require the bot to NOT have this aura
++    uint32 TargetAura = 0;                  // require the victim to have this aura
++    uint32 TargetAuraMissing = 0;           // require the victim to NOT have this aura
++    uint8 TargetHpMax = 100;                // victim health percent must be <= this
++    uint8 TargetHpMin = 0;                  // victim health percent must be >= this
++    uint8 SelfHpMax = 100;                  // bot health percent must be <= this
++    uint8 SelfHpMin = 0;                    // bot health percent must be >= this
++    uint16 MinPower = 0;                    // require at least this much primary power
++    uint16 MaxPower = 0;                    // 0 = no upper bound
++    BotRotationCombat Combat = BotRotationCombat::InCombat;
++};
++
++/// One spell in a spec's priority list.
++struct BotRotationStep
++{
++    uint32 SpellId = 0;
++    uint32 Order = 0;
++    /// Character level at which the spell becomes available. Baseline class
++    /// abilities use their real `SkillLineAbility`/`SpellLevels` level; spec and
++    /// talent abilities are floored at the specialization unlock level (10).
++    uint32 MinLevel = 1;
++    bool HasCondition = false;
++    BotRotationCondition Condition;
++};
++
++/// Server-side ability rotation for bots (M4).
++///
++/// Blizzard's Single Button Assistant is a client feature: the client reads the
++/// `AssistedCombat*` DB2 files (an ordered, condition-gated spell priority list
++/// per specialization) and casts whatever the client-side rule engine selects.
++/// Bots have no client, so the same priority lists are compiled offline into
++/// `characters.bot_rotation` (see tools/rotation-compiler) and replayed here
++/// with TrinityCore's own spell APIs. Because the rotation runs server-side
++/// there is no SBA throttling and no client round-trip.
++///
++/// The engine is ticked from `BotAI::UpdateAI` (the normal
++/// `Player::Update()` -> `Unit::AIUpdateTick()` path) for every bot, whatever
++/// its goal, so any bot that ends up in combat fights with its abilities.
++class TC_GAME_API BotRotationMgr
++{
++public:
++    static BotRotationMgr* instance();
++
++    BotRotationMgr(BotRotationMgr const&) = delete;
++    BotRotationMgr(BotRotationMgr&&) = delete;
++    BotRotationMgr& operator=(BotRotationMgr const&) = delete;
++    BotRotationMgr& operator=(BotRotationMgr&&) = delete;
++
++    /// Load `bot_rotation`, `bot_rotation_condition` and `bot_rotation_spec`.
++    /// Called once from BotMgr::Initialize (idempotent).
++    void Load();
++
++    /// Advance the bot's rotation by one tick. No-op when the bot is dead,
++    /// off-world, or has no rotation for its class/spec.
++    void UpdateBot(Player* bot, uint32 diff);
++
++    /// Drop per-bot state (called from BotMgr::LogoutBot).
++    void StopBot(ObjectGuid guid);
++
++    /// Load (or derive) the persisted rotation override for a bot. Called from
++    /// BotMgr::LoginBot before the bot enters the world.
++    void LoadBotRotation(ObjectGuid guid);
++
++    /// Delete the persisted per-bot rotation override (used by tests/cleanup).
++    void ClearBotRotation(ObjectGuid guid);
++
++    /// Resolve the rotation spec the bot should use: the persisted override,
++    /// else its real specialization when the compiled data covers it, else the
++    /// class default from `bot_rotation_spec`. Returns 0 when no rotation is
++    /// configured for the bot.
++    uint32 GetRotationSpec(Player* bot) const;
++
++    /// Human-readable rotation description for `state rotation` / `.bots list`
++    /// (e.g. "fury"), or "none".
++    std::string GetRotationName(Player* bot) const;
++
++    /// Change/reset a bot's persisted rotation spec by character name.
++    /// @param specId 0 = auto (clear the override).
++    /// @return true on success; on failure \a error receives a user-facing reason.
++    bool SetBotRotationByName(std::string const& name, uint32 specId, std::string& error);
++
++    /// The persisted override spec for a bot (0 when none).
++    uint32 GetStoredBotRotation(ObjectGuid guid) const;
++
++    /// Resolve the rotation spec without a live Player (persisted override, else
++    /// class default). Used by the `.bots rotation` read path for offline bots.
++    uint32 GetRotationSpecForClass(ObjectGuid guid, uint8 charClass) const;
++
++    /// Parse a rotation spec argument: a class spec name ("fury", "arms",
++    /// "protection", ...), a numeric ChrSpecialization id, or "auto"/"default"/
++    /// "none" for 0. Validates that the spec is usable by \a bot's class when
++    /// \a bot is given.
++    Optional<uint32> ParseRotationSpec(std::string_view text, Player const* bot, std::string& error) const;
++
++    /// Display name of a ChrSpecialization id ("fury", "arms", ...) or "none".
++    static std::string GetSpecName(uint32 specId);
++
++    bool IsLoaded() const { return _loaded; }
++
++private:
++    BotRotationMgr() = default;
++    ~BotRotationMgr() = default;
++
++    /// Persist a bot's rotation override.
++    void SaveBotRotation(ObjectGuid guid, uint32 specId);
++
++    /// Teach the bot the spells of its rotation (bots have no talent UI, so
++    /// they never learn a real spec kit). Gated by `Bot.Rotation.LearnSpells`.
++    void EnsureSpellsKnown(Player* bot, std::vector<BotRotationStep> const& steps);
++
++    std::map<uint32, std::vector<BotRotationStep>> _stepsBySpec;
++    /// (specId << 32) | spellId -> hand-authored condition.
++    std::map<uint64, BotRotationCondition> _conditions;
++    std::map<uint8, uint32> _classDefaultSpec;
++    std::map<ObjectGuid, uint32> _storedRotation;
++    /// Throttle state: earliest next action time per bot.
++    std::map<ObjectGuid, uint32> _nextActionMs;
++    bool _loaded = false;
++};
++
++#define sBotRotationMgr BotRotationMgr::instance()
++
++#endif // TRINITYCORE_BOT_ROTATION_MGR_H
+diff --git a/src/server/scripts/Commands/cs_bots.cpp b/src/server/scripts/Commands/cs_bots.cpp
+index 5eed709cdd..b980c6259c 100644
+--- a/src/server/scripts/Commands/cs_bots.cpp
++++ b/src/server/scripts/Commands/cs_bots.cpp
+@@ -24,6 +24,8 @@ EndScriptData */
+ 
+ #include "ScriptMgr.h"
+ #include "BotMgr.h"
++#include "BotRotationMgr.h"
++#include "CharacterCache.h"
+ #include "Chat.h"
+ #include "ChatCommand.h"
+ #include "Config.h"
+@@ -31,6 +33,8 @@ EndScriptData */
+ #include "RBAC.h"
+ #include "RaceMask.h"
+ #include "StringFormat.h"
++#include "Util.h"
++#include "WorldSession.h"
+ 
+ using namespace Trinity::ChatCommands;
+ 
+@@ -49,6 +53,7 @@ public:
+             { "invite", HandleBotsInviteCommand, rbac::RBAC_PERM_COMMAND_BOTS_INVITE, Console::No  },
+             { "list",   HandleBotsListCommand,   rbac::RBAC_PERM_COMMAND_BOTS_LIST,   Console::Yes },
+             { "goal",   HandleBotsGoalCommand,   rbac::RBAC_PERM_COMMAND_BOTS_GOAL,   Console::Yes },
++            { "rotation", HandleBotsRotationCommand, rbac::RBAC_PERM_COMMAND_BOTS_ROTATION, Console::Yes },
+         };
+ 
+         static ChatCommandTable commandTable =
+@@ -110,9 +115,10 @@ public:
+ 
+         handler->PSendSysMessage("Logged-in bots (%u):", uint32(bots.size()));
+         for (BotInfo const& bot : bots)
+-            handler->PSendSysMessage("| %-14.14s | %-24.24s | %-12.12s | %-10.10s | %s |",
++            handler->PSendSysMessage("| %-14.14s | %-24.24s | %-12.12s | %-10.10s | %-12.12s | %s |",
+                 bot.Name.c_str(), bot.Guid.ToString().c_str(), bot.GameAccountName.c_str(),
+-                GetBotGoalName(bot.Goal), bot.InWorld ? "in world" : "loading");
++                GetBotGoalName(bot.Goal), BotRotationMgr::GetSpecName(bot.RotationSpec).c_str(),
++                bot.InWorld ? "in world" : "loading");
+         return true;
+     }
+ 
+@@ -173,6 +179,57 @@ public:
+         handler->SendSysMessage(Trinity::StringFormat("Bot '{}' goal set to '{}'.", botName, GetBotGoalName(*goal)));
+         return true;
+     }
++
++    static bool HandleBotsRotationCommand(ChatHandler* handler, std::string_view botName, Optional<std::string_view> const& specArg)
++    {
++        std::string normalized(botName);
++        if (!normalizePlayerName(normalized))
++        {
++            handler->SendSysMessage("Invalid character name.");
++            handler->SetSentErrorMessage(true);
++            return false;
++        }
++
++        CharacterCacheEntry const* entry = sCharacterCache->GetCharacterCacheByName(normalized);
++        if (!entry)
++        {
++            handler->SendSysMessage(Trinity::StringFormat("No character named '{}' exists.", botName));
++            handler->SetSentErrorMessage(true);
++            return false;
++        }
++
++        Player* bot = nullptr;
++        if (WorldSession* session = sBotMgr->GetBotSession(entry->Guid))
++            bot = session->GetPlayer();
++
++        if (!specArg)
++        {
++            uint32 const spec = bot ? sBotRotationMgr->GetRotationSpec(bot)
++                                    : sBotRotationMgr->GetRotationSpecForClass(entry->Guid, entry->Class);
++            handler->PSendSysMessage("Bot '%s' rotation: %s.", normalized.c_str(), BotRotationMgr::GetSpecName(spec).c_str());
++            return true;
++        }
++
++        std::string error;
++        Optional<uint32> spec = sBotRotationMgr->ParseRotationSpec(*specArg, bot, error);
++        if (!spec)
++        {
++            handler->SendSysMessage(error);
++            handler->SetSentErrorMessage(true);
++            return false;
++        }
++
++        if (sBotMgr->SetBotRotationByName(normalized, *spec, error))
++        {
++            handler->SendSysMessage(Trinity::StringFormat("Bot '{}' rotation set to '{}'.",
++                botName, *spec ? BotRotationMgr::GetSpecName(*spec) : "auto"));
++            return true;
++        }
++
++        handler->SendSysMessage(error);
++        handler->SetSentErrorMessage(true);
++        return false;
++    }
+ };
+ 
+ void AddSC_bots_commandscript()
+diff --git a/src/server/worldserver/worldserver.conf.dist b/src/server/worldserver/worldserver.conf.dist
+index 1436954e9e..a9cd671728 100644
+--- a/src/server/worldserver/worldserver.conf.dist
++++ b/src/server/worldserver/worldserver.conf.dist
+@@ -4562,3 +4562,54 @@ Bot.AutoSell.MaxQuality = 1
+ 
+ Bot.Avoid.Hazards = 1
+ 
++#
++#    Bot.Rotation.Enabled
++#        Description: Execute the bot's class ability rotation in combat. The
++#                     ordered spell list comes from Blizzard's Single Button
++#                     Assistant data, compiled into `characters.bot_rotation`
++#                     (see tools/rotation-compiler). 0 disables the rotation,
++#                     leaving bots on auto-attack only.
++#        Default:     1 - (Enabled)
++
++Bot.Rotation.Enabled = 1
++
++#
++#    Bot.Rotation.LearnSpells
++#        Description: Teach a bot the spells of its selected rotation. Bots never
++#                     go through the talent/specialization UI, so without this
++#                     they would know no abilities at all. 0 leaves them with
++#                     whatever their normal spec grants (usually nothing at low
++#                     level).
++#        Default:     1 - (Enabled)
++
++Bot.Rotation.LearnSpells = 1
++
++#
++#    Bot.Rotation.Debug
++#        Description: Log every successful rotation cast (and failed attempts at
++#                     debug level). Useful when tuning `bot_rotation_condition`.
++#        Default:     0 - (Disabled)
++
++Bot.Rotation.Debug = 0
++
++#
++#    Bot.CorpseRecovery.Enabled
++#        Description: Bring a dead/ghost bot back to life after a short delay,
++#                     at full health, clearing its corpse and the ghost flag.
++#                     Runs for every bot whatever its goal. 0 leaves a dead bot
++#                     as a ghost (the old, easily-stuck behaviour).
++#        Default:     1 - (Enabled)
++
++Bot.CorpseRecovery.Enabled = 1
++
++#
++#    Bot.AutoRepair.Enabled
++#        Description: Keep a bot's equipment repaired. Bots have no vendor to
++#                     visit, so the repair is simulated and free: damaged items
++#                     are restored to full durability. Without it a weapon
++#                     eventually breaks and the bot silently loses its weapon
++#                     abilities (and auto-attack damage). 0 disables it.
++#        Default:     1 - (Enabled)
++
++Bot.AutoRepair.Enabled = 1
++

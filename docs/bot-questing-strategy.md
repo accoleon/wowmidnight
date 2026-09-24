@@ -468,7 +468,16 @@ behaviour). There is therefore **nothing server-side to remove**.
 Because bots have no client, we must execute the rotation ourselves. The DB2 data is
 already extracted (`data/dbc/enUS/AssistedCombat.db2` 754 B,
 `AssistedCombatRule.db2` 48 KB, `AssistedCombatStep.db2` 11 KB) and describes the
-per-spec rotations, so defining DB2 stores for those three files is the cleanest way to
-drive a server-side rotation for bots. Because bots bypass the client entirely, no SBA
-throttle applies to them — the "remove the 25 % penalty for bots" part is automatic once
-the rotation runs server-side (it is what M4 should implement).
+per-spec rotations.
+
+**M4 implemented (2026-09-25, patch 0013):** the SBA **spell priority lists** are
+compiled locally by [`tools/rotation-compiler/`](../tools/rotation-compiler/) into
+`characters.bot_rotation` (same local-data pattern as the Zygor guide tables), and a
+server-side `BotRotationMgr` replays them with TrinityCore's own spell APIs. The
+client's condition/rule engine is **not** ported; instead a small hand-authored
+`bot_rotation_condition` layer expresses the gates (target, resource, target count,
+aura/HP thresholds) using core APIs. Warrior **Fury** is the first spec; the class
+default in `bot_rotation_spec` maps a warrior to Fury, and `.bots rotation <bot>
+<spec>` overrides it per bot. Because bots bypass the client entirely, no SBA
+throttle applies. See `PROGRESS.md` (*Class ability rotations*) for the verified
+result.

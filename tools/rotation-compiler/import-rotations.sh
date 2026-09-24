@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+#
+# import-rotations.sh -- compile the Single Button Assistant data and load the
+# per-specialization spell priority lists into `characters.bot_rotation`.
+#
+# The compiled data is derived from Blizzard's game client (the AssistedCombat*
+# DB2 files) and must never be committed. Only the schema and the hand-authored
+# condition layer live in local_sql_fixes/characters/. See
+# tools/rotation-compiler/compile_rotations.py and
+# local_sql_fixes/characters/2026_09_25_00_characters_bot_rotation.sql.
+#
+# Usage:
+#   tools/rotation-compiler/import-rotations.sh            # compile + import
+#   tools/rotation-compiler/import-rotations.sh --check    # report row counts
+#
+# Env overrides: DB_CONTAINER, DB_NAME, DB_USER, DB_PASS, ROTATION_OUT, DBC_DIR
+set -euo pipefail
+
+repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+out="${ROTATION_OUT:-$repo/build/rotation}"
+dbc="${DBC_DIR:-$repo/data/dbc/enUS}"
+container="${DB_CONTAINER:-wowmidnight-db}"
+db="${DB_NAME:-characters}"
+user="${DB_USER:-root}"
+pass="${DB_PASS:-trinitycore}"
+sql="$out/rotations.sql"
+
+do_check=0
+for arg in "$@"; do
+    case "$arg" in
+        --check) do_check=1 ;;
+        -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
+        *) echo "unknown option: $arg" >&2; exit 2 ;;
+    esac
+done
+
+if ! docker inspect -f '{{.State.Running}}' "$container" >/dev/null 2>&1; then
+    echo "error: container '$container' is not running" >&2
+    exit 1
+fi
+
+mdb() { docker exec -i "$container" mysql -u"$user" -p"$pass" "$@"; }
+
+if [ "$do_check" = 1 ]; then
+    mdb -N -e "SELECT CONCAT('bot_rotation rows: ', COUNT(*)) FROM \`$db\`.\`bot_rotation\`;" 2>/dev/null || echo "bot_rotation rows: 0"
+    mdb -N -e "SELECT CONCAT('bot_rotation_condition rows: ', COUNT(*)) FROM \`$db\`.\`bot_rotation_condition\`;" 2>/dev/null || echo "bot_rotation_condition rows: 0"
+    exit 0
+fi
+
+# 1. Apply the rotation schemas + hand-authored conditions (idempotent; also
+#    applied by the worldserver auto-updater).
+for rotationSchema in "$repo"/local_sql_fixes/characters/*characters_bot_rotation*.sql; do
+    echo "applying schema $(basename "$rotationSchema")..."
+    mdb "$db" < "$rotationSchema"
+done
+
+# 2. Compile the SBA spell lists from the extracted DB2 files.
+echo "compiling Single Button Assistant data from $dbc..."
+"$repo/tools/rotation-compiler/compile_rotations.py" --dbc "$dbc" --out "$out" --sql
+
+if [ ! -s "$sql" ]; then
+    echo "error: '$sql' not found or empty" >&2
+    exit 1
+fi
+
+# 3. Import. autocommit=0 makes the batch fast; rotations.sql starts with
+#    TRUNCATE so a re-import is clean.
+echo "importing $(basename "$sql")..."
+{
+    echo "SET autocommit=0;"
+    cat "$sql"
+    echo "COMMIT;"
+} | mdb "$db"
+
+mdb -N -e "SELECT CONCAT('imported ', COUNT(*), ' bot_rotation row(s)') FROM \`$db\`.\`bot_rotation\`;"

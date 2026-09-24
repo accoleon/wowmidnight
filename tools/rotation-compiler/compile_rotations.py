@@ -1,0 +1,330 @@
+#!/usr/bin/env python3
+"""Compile Blizzard's Single Button Assistant data into bot rotation SQL.
+
+The client ships three DB2 files describing the per-specialization priority
+list behind the Single Button Assistant:
+
+  AssistedCombat.db2       specialization id -> root rotation node id
+  AssistedCombatStep.db2   root node id -> (spell id, position)
+  AssistedCombatRule.db2   condition trees attached to a step (not consumed
+                           here; the hand-authored condition layer in
+                           `bot_rotation_condition` replaces it)
+
+This tool reads the first two and emits an ordered, de-duplicated spell list per
+specialization into `bot_rotation`:
+
+  (spec_id, step_index, spell_id)
+
+The output is *local* data derived from the game client and must not be
+committed (see local_sql_fixes/characters/2026_09_25_00_characters_bot_rotation.sql).
+Only the compiler itself is part of the repository.
+
+Usage:
+    compile_rotations.py [--dbc DIR] [--out DIR] [--sql] [--json]
+
+Defaults: --dbc <repo>/data/dbc/enUS, --out <repo>/build/rotation
+"""
+
+import argparse
+import json
+import os
+import struct
+import sys
+
+# --- Minimal WDC5 (DB2) reader ------------------------------------------------
+# Mirrors TrinityCore's src/common/DataStores/DB2FileLoader.cpp.
+
+NONE, IMMEDIATE, COMMONDATA, PALLET, PALLETARRAY, SIGNED_IMMEDIATE = range(6)
+
+HEADER = struct.Struct("<II128s" + "I" * 9 + "Hh" + "I" * 7)
+SECTION = struct.Struct("<QIIIIIIII")
+FIELD = struct.Struct("<hH")
+COLMETA = struct.Struct("<HHII")  # + 12-byte union
+
+
+class Column:
+    __slots__ = ("bit_offset", "bit_size", "additional_size", "compression",
+                 "immediate", "common", "pallet")
+
+    def __init__(self, bit_offset, bit_size, additional_size, compression, union):
+        self.bit_offset = bit_offset
+        self.bit_size = bit_size
+        self.additional_size = additional_size
+        self.compression = compression
+        a, b, c = struct.unpack("<III", union)
+        self.immediate = (a, b, c)
+        self.common = a
+        self.pallet = (a, b, c)
+
+
+def _read_column_meta(f):
+    bit_offset, bit_size, additional_size, compression = COLMETA.unpack(f.read(12))
+    return Column(bit_offset, bit_size, additional_size, compression, f.read(12))
+
+
+class DB2:
+    def __init__(self, path):
+        self.path = path
+        self.f = open(path, "rb")
+        f = self.f
+        h = HEADER.unpack(f.read(HEADER.size))
+        (self.signature, self.version, self.schema, self.record_count, self.field_count,
+         self.record_size, self.string_table_size, self.table_hash, self.layout_hash,
+         self.min_id, self.max_id, self.locale, self.flags, self.index_field,
+         self.total_field_count, self.packed_data_offset, self.parent_lookup_count,
+         self.column_meta_size, self.common_data_size, self.pallet_data_size,
+         self.section_count) = h
+
+        if self.signature != 0x35434457:
+            raise ValueError("%s: not a WDC5 file" % path)
+        if self.version != 5:
+            raise ValueError("%s: unsupported DB2 version %d" % (path, self.version))
+
+        self.sections = [SECTION.unpack(f.read(SECTION.size)) for _ in range(self.section_count)]
+        self.fields = [FIELD.unpack(f.read(4)) for _ in range(self.field_count)]
+
+        self.columns = None
+        self.pallets = {}
+        self.pallet_arrays = {}
+        self.common = {}
+        if self.column_meta_size:
+            self.columns = [_read_column_meta(f) for _ in range(self.total_field_count)]
+            for i in range(self.total_field_count):
+                if self.columns[i].compression == PALLET:
+                    n = self.columns[i].additional_size // 4
+                    self.pallets[i] = list(struct.unpack("<%dI" % n, f.read(n * 4)))
+            for i in range(self.total_field_count):
+                if self.columns[i].compression == PALLETARRAY:
+                    n = self.columns[i].additional_size // 4
+                    self.pallet_arrays[i] = list(struct.unpack("<%dI" % n, f.read(n * 4)))
+            for i in range(self.total_field_count):
+                if self.columns[i].compression == COMMONDATA and self.columns[i].additional_size:
+                    n = self.columns[i].additional_size // 8
+                    vals = struct.unpack("<%dI" % (n * 2), f.read(n * 8))
+                    self.common[i] = {vals[2 * k]: vals[2 * k + 1] for k in range(n)}
+
+        self.id_table = []
+        self.parents = {}  # record index -> parent id
+        flat = []
+        index = 0
+        for si, section in enumerate(self.sections):
+            (_tact, file_offset, record_count, string_table_size, _catalog_offset,
+             id_table_size, _parent_lookup_size, _catalog_count, copy_table_count) = section
+            f.seek(file_offset)
+            records = f.read(self.record_size * record_count)
+            f.read(string_table_size)
+            if id_table_size:
+                n = id_table_size // 4
+                self.id_table.extend(struct.unpack("<%dI" % n, f.read(n * 4)))
+            if copy_table_count:
+                f.read(copy_table_count * 8)
+            for _ in range(self.parent_lookup_count):
+                num_entries, _min_id, _max_id = struct.unpack("<III", f.read(12))
+                if num_entries:
+                    entries = struct.unpack("<%dI" % (num_entries * 2), f.read(num_entries * 8))
+                    for k in range(num_entries):
+                        self.parents[index + entries[2 * k + 1]] = entries[2 * k]
+            for r in range(record_count):
+                flat.append(records[r * self.record_size:(r + 1) * self.record_size])
+            index += record_count
+        self.records = flat
+
+    def _packed(self, record, bit_offset, bit_width):
+        byte_offset = bit_offset // 8
+        chunk = struct.unpack("<Q", record[byte_offset:byte_offset + 8].ljust(8, b"\0"))[0]
+        bits_to_read = bit_offset & 7
+        return ((chunk << (64 - bits_to_read - bit_width)) & 0xFFFFFFFFFFFFFFFF) >> (64 - bit_width)
+
+    def field(self, record, field, array_index=0):
+        col = self.columns[field] if self.columns else None
+        if col is None or col.compression == NONE:
+            offset = col.bit_offset // 8 if col else self.fields[field][1]
+            return struct.unpack("<I", record[offset:offset + 4])[0]
+        ct = col.compression
+        if ct in (IMMEDIATE, SIGNED_IMMEDIATE):
+            value = self._packed(record, col.immediate[0] + self.packed_data_offset * 8, col.immediate[1])
+            if ct == SIGNED_IMMEDIATE:
+                mask = 1 << (col.immediate[1] - 1)
+                value = (value ^ mask) - mask
+            return value
+        if ct == COMMONDATA:
+            return self.common[field].get(self.record_id(record), col.common)
+        if ct == PALLET:
+            idx = self._packed(record, col.pallet[0] + self.packed_data_offset * 8, col.pallet[1])
+            return self.pallets[field][idx]
+        if ct == PALLETARRAY:
+            idx = self._packed(record, col.pallet[0] + self.packed_data_offset * 8, col.pallet[1])
+            return self.pallet_arrays[field][idx * col.pallet[2] + array_index]
+        raise ValueError("unsupported compression %d in %s" % (ct, self.path))
+
+    def record_id(self, record):
+        if self.index_field is None or self.index_field < 0:
+            return None
+        return self.field(record, self.index_field)
+
+
+# --- SBA -> rotation steps ---------------------------------------------------
+
+# A specialization cannot be chosen before level 10, so any spell that is not a
+# baseline class ability is floored at this level. (Talent-tree abilities are
+# additionally gated by talent points, which the compiler cannot model; see the
+# README.)
+SPEC_UNLOCK_LEVEL = 10
+
+
+def _spell_levels(dbc_dir):
+    """spell_id -> max(BaseLevel, SpellLevel) from SpellLevels.db2."""
+    levels = {}
+    db2 = DB2(os.path.join(dbc_dir, "SpellLevels.db2"))
+    for index in range(len(db2.records)):
+        spell = db2.parents.get(index)
+        if spell is None:
+            continue
+        record = db2.records[index]
+        levels[spell] = max(db2.field(record, 3), db2.field(record, 4))
+    return levels
+
+
+def _auto_class_spells(dbc_dir):
+    """class mask -> set of spells the class learns automatically (SkillLineAbility
+    AcquireMethod AutomaticSkillRank / AutomaticCharLevel / LearnedOrAutomatic)."""
+    auto = {}
+    db2 = DB2(os.path.join(dbc_dir, "SkillLineAbility.db2"))
+    for record in db2.records:
+        class_mask = db2.field(record, 6)
+        acquire = db2.field(record, 8)
+        if not class_mask or acquire not in (1, 2, 4):
+            continue
+        auto.setdefault(class_mask, set()).add(db2.field(record, 4))
+    return auto
+
+
+def _spec_classes(dbc_dir):
+    """spec id -> class id from ChrSpecialization.db2."""
+    classes = {}
+    db2 = DB2(os.path.join(dbc_dir, "ChrSpecialization.db2"))
+    for record in db2.records:
+        classes[db2.record_id(record)] = db2.field(record, 4)
+    return classes
+
+
+def compute_min_levels(dbc_dir, rotations):
+    """(spec_id, spell_id) -> character level at which the spell unlocks."""
+    levels = _spell_levels(dbc_dir)
+    auto = _auto_class_spells(dbc_dir)
+    spec_class = _spec_classes(dbc_dir)
+
+    result = {}
+    for spec, spells in rotations.items():
+        class_id = spec_class.get(spec, 0)
+        class_bit = (1 << (class_id - 1)) if class_id else 0
+        for spell in spells:
+            base = levels.get(spell, 0)
+            if class_bit and spell in auto.get(class_bit, set()):
+                minimum = base
+            else:
+                minimum = max(base, SPEC_UNLOCK_LEVEL)
+            result[(spec, spell)] = max(1, minimum)
+    return result
+
+
+def build_rotations(dbc_dir):
+    """Return {spec_id: [spell_id, ...]} in SBA priority order (deduplicated)."""
+    assisted = DB2(os.path.join(dbc_dir, "AssistedCombat.db2"))
+    steps = DB2(os.path.join(dbc_dir, "AssistedCombatStep.db2"))
+
+    # root node id -> spec id
+    root_to_spec = {}
+    for record in assisted.records:
+        root_to_spec[assisted.record_id(record)] = assisted.field(record, 1)
+
+    # root node id -> [(order, spell_id)]
+    root_steps = {}
+    for record in steps.records:
+        root = steps.field(record, 2)
+        root_steps.setdefault(root, []).append((steps.field(record, 3), steps.field(record, 1)))
+
+    rotations = {}
+    for root, spec in root_to_spec.items():
+        entries = sorted(root_steps.get(root, []))
+        ordered = []
+        seen = set()
+        for _order, spell in entries:
+            if spell in seen:
+                continue
+            seen.add(spell)
+            ordered.append(spell)
+        if ordered:
+            rotations[spec] = ordered
+    return rotations
+
+
+def emit_sql(rotations, min_levels, out_path):
+    lines = [
+        "-- Generated by tools/rotation-compiler/compile_rotations.py.",
+        "-- Derived from Blizzard's Single Button Assistant DB2 data; do not commit.",
+        "SET NAMES utf8mb4;",
+        "TRUNCATE TABLE `bot_rotation`;",
+    ]
+    values = []
+    for spec in sorted(rotations):
+        for index, spell in enumerate(rotations[spec]):
+            minimum = min_levels.get((spec, spell), 1)
+            values.append("(%d, %d, %d, %d)" % (spec, index, spell, minimum))
+    if values:
+        lines.append("INSERT INTO `bot_rotation` (`spec_id`, `step_index`, `spell_id`, `min_level`) VALUES")
+        lines.append(",\n".join(values) + ";")
+    with open(out_path, "w") as f:
+        f.write("\n".join(lines) + "\n")
+
+
+def emit_json(rotations, out_path):
+    with open(out_path, "w") as f:
+        json.dump({str(k): v for k, v in sorted(rotations.items())}, f, indent=2)
+        f.write("\n")
+
+
+def main():
+    repo = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--dbc", default=os.path.join(repo, "data", "dbc", "enUS"),
+                        help="directory containing AssistedCombat*.db2 (default: data/dbc/enUS)")
+    parser.add_argument("--out", default=os.path.join(repo, "build", "rotation"),
+                        help="output directory (default: build/rotation)")
+    parser.add_argument("--sql", action="store_true", help="write rotations.sql")
+    parser.add_argument("--json", action="store_true", help="write rotations.json")
+    args = parser.parse_args()
+
+    if not os.path.isdir(args.dbc):
+        print("error: DB2 directory not found: %s" % args.dbc, file=sys.stderr)
+        return 1
+
+    rotations = build_rotations(args.dbc)
+    min_levels = compute_min_levels(args.dbc, rotations)
+    os.makedirs(args.out, exist_ok=True)
+
+    total = sum(len(v) for v in rotations.values())
+    print("compiled %d specialization(s), %d unique spell step(s)" % (len(rotations), total))
+
+    warrior = rotations.get(72, [])
+    if warrior:
+        print("fury (72) unlock levels:")
+        for spell in warrior:
+            print("  %6d @ level %d" % (spell, min_levels.get((72, spell), 1)))
+
+    # Always write the SQL so import-rotations.sh can rely on it.
+    sql_path = os.path.join(args.out, "rotations.sql")
+    emit_sql(rotations, min_levels, sql_path)
+    print("wrote %s" % sql_path)
+
+    if args.json:
+        json_path = os.path.join(args.out, "rotations.json")
+        emit_json(rotations, json_path)
+        print("wrote %s" % json_path)
+
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

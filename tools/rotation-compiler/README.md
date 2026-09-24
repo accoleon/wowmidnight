@@ -1,0 +1,76 @@
+# Rotation compiler (M4)
+
+Compiles Blizzard's **Single Button Assistant** data into the bot rotation table.
+
+## Why
+
+The Single Button Assistant (SBA) is a client feature: the client reads
+`AssistedCombat.db2`, `AssistedCombatRule.db2` and `AssistedCombatStep.db2` and
+casts whatever its rule engine picks from an ordered, condition-gated spell list
+per specialization. Bots have no client, so the server has to run the rotation
+itself (`BotRotationMgr`, patch 0013).
+
+This tool reads the `AssistedCombat` / `AssistedCombatStep` files and emits the
+ordered spell list per specialization into `characters.bot_rotation`
+(`spec_id`, `step_index`, `spell_id`). The rule engine is **not** ported; the
+conditions are expressed by the hand-authored `bot_rotation_condition` layer with
+TrinityCore's own spell/aura/resource APIs. See
+`local_sql_fixes/characters/2026_09_25_00_characters_bot_rotation.sql`.
+
+## Level gating
+
+Each emitted row carries a `min_level`. Bots must not receive an ability before a
+real character of the same class/level would have it (patch 0013's first version
+learned the whole Fury kit at level 1, which was wrong). The compiler derives it
+from the game data:
+
+* a **baseline class ability** (a `SkillLineAbility` row for the class with
+  `AcquireMethod` 1/2/4) uses `max(SpellLevel, BaseLevel)` from `SpellLevels` —
+  e.g. Slam unlocks at 1, Charge at 2, Shield Slam at 3, Hamstring at 4,
+  Battle Shout/Execute/Heroic Throw at 10;
+* everything else (specialization and talent abilities, which the data does not
+  give a per-level unlock) is floored at `SPEC_UNLOCK_LEVEL` (10), because
+  specializations cannot be chosen before level 10 and talent points start there.
+
+Talent abilities are additionally gated in-game by talent points/tree rows; the
+compiler cannot model that, so a bot's rotation jumps to the full spec kit at
+level 10. Finer talent gating would need talent-tree simulation.
+
+`BotRotationMgr` therefore only teaches (and only considers) steps whose
+`min_level <= bot level`. A level-1 warrior thus has just Slam; the full Fury kit
+appears at 10.
+
+## Usage
+
+```bash
+# compile + import into the live characters DB (requires wowmidnight-db)
+tools/rotation-compiler/import-rotations.sh
+
+# just report what is loaded
+tools/rotation-compiler/import-rotations.sh --check
+
+# compile only (writes build/rotation/rotations.sql)
+tools/rotation-compiler/compile_rotations.py --dbc data/dbc/enUS --out build/rotation --sql --json
+```
+
+The DB2 files are produced by `./extract-client-data.sh` (stage 1) into
+`data/dbc/enUS`. If they are missing, re-run the extraction.
+
+## Data licensing
+
+The compiled spell ids are derived from the game client and are **not**
+committed. `build/` is git-ignored; only the compiler, the schema and the
+hand-authored condition layer live in the repository.
+
+## Adding a spec
+
+1. `tools/rotation-compiler/import-rotations.sh` populates `bot_rotation` for
+   every specialization the client ships.
+2. Add hand-authored rows to `bot_rotation_condition` for the spec (target type,
+   resource, target count, aura/HP gates). Without them the engine falls back to
+   "positive -> self, otherwise -> current victim, in combat".
+3. If a class's leveling spec (the new "initial" specialization, e.g. 1446 for
+   warriors) should default to a real spec, add a row to `bot_rotation_spec`
+   (warrior -> Fury 72 is the default shipped here).
+4. Use `.bots rotation <bot> <spec>` to override per bot, and
+   `state rotation` in party/raid chat to inspect it.

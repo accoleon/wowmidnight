@@ -1,0 +1,113 @@
+--
+-- Player bots (local): class ability rotation tables (M4).
+--
+-- The *spell list* (`bot_rotation`) is derived from Blizzard's Single Button
+-- Assistant data (`AssistedCombat*.db2`) and is compiled locally by
+-- tools/rotation-compiler/compile_rotations.py into build/rotation/rotations.sql,
+-- then imported by tools/rotation-compiler/import-rotations.sh. That data is
+-- NOT committed to the repository; only this schema is, plus the hand-authored
+-- condition layer (`bot_rotation_condition`) and class defaults
+-- (`bot_rotation_spec`).
+--
+--   bot_rotation            ordered spell priority list per specialization
+--   bot_rotation_condition  hand-authored gates for individual spells
+--   bot_rotation_spec       default rotation spec per class
+--   character_bot_rotation  per-character persisted override
+--
+-- Idempotent: safe for the worldserver auto-updater to re-apply.
+
+CREATE TABLE IF NOT EXISTS `bot_rotation` (
+  `id`         INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `spec_id`    INT UNSIGNED NOT NULL,
+  `step_index` INT UNSIGNED NOT NULL,
+  `spell_id`   INT UNSIGNED NOT NULL,
+  -- Character level at which the spell becomes available. Baseline class
+  -- abilities use their real SkillLineAbility/SpellLevels level; spec/talent
+  -- abilities are floored at the specialization unlock level (10).
+  `min_level`  TINYINT UNSIGNED NOT NULL DEFAULT 1,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_bot_rotation_step` (`spec_id`, `step_index`),
+  KEY `idx_bot_rotation_spell` (`spell_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Upgrade an existing bot_rotation table created before level gating (MySQL has
+-- no ADD COLUMN IF NOT EXISTS).
+SET @bot_rotation_min_level := (
+  SELECT COUNT(*) FROM information_schema.columns
+  WHERE table_schema = DATABASE() AND table_name = 'bot_rotation' AND column_name = 'min_level');
+SET @bot_rotation_alter := IF(@bot_rotation_min_level = 0,
+  'ALTER TABLE `bot_rotation` ADD COLUMN `min_level` TINYINT UNSIGNED NOT NULL DEFAULT 1 AFTER `spell_id`',
+  'SELECT 1');
+PREPARE bot_rotation_stmt FROM @bot_rotation_alter;
+EXECUTE bot_rotation_stmt;
+DEALLOCATE PREPARE bot_rotation_stmt;
+
+CREATE TABLE IF NOT EXISTS `bot_rotation_condition` (
+  `spec_id`             INT UNSIGNED     NOT NULL,
+  `spell_id`            INT UNSIGNED     NOT NULL,
+  -- 0 = none, 1 = current victim, 2 = self
+  `target_type`         TINYINT UNSIGNED NOT NULL DEFAULT 1,
+  -- Hostile units within 10y of the target (0 / 255 = no gate)
+  `min_targets`         TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  `max_targets`         TINYINT UNSIGNED NOT NULL DEFAULT 255,
+  -- Aura requirements (0 = no requirement)
+  `self_aura`           INT UNSIGNED     NOT NULL DEFAULT 0,
+  `self_aura_missing`   INT UNSIGNED     NOT NULL DEFAULT 0,
+  `target_aura`         INT UNSIGNED     NOT NULL DEFAULT 0,
+  `target_aura_missing` INT UNSIGNED     NOT NULL DEFAULT 0,
+  -- Health-percent windows (100 / 0 = no gate)
+  `target_hp_max`       TINYINT UNSIGNED NOT NULL DEFAULT 100,
+  `target_hp_min`       TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  `self_hp_max`         TINYINT UNSIGNED NOT NULL DEFAULT 100,
+  `self_hp_min`         TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  -- Primary power (rage/energy/...) threshold (0 = no gate)
+  `min_power`           SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+  `max_power`           SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+  -- 0 = any time, 1 = in combat only, 2 = out of combat only
+  `in_combat`           TINYINT UNSIGNED NOT NULL DEFAULT 1,
+  `enabled`             TINYINT UNSIGNED NOT NULL DEFAULT 1,
+  PRIMARY KEY (`spec_id`, `spell_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `bot_rotation_spec` (
+  `class`   TINYINT UNSIGNED NOT NULL,
+  `spec_id` INT UNSIGNED     NOT NULL,
+  `comment` VARCHAR(64)      NOT NULL DEFAULT '',
+  PRIMARY KEY (`class`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `character_bot_rotation` (
+  `guid`    BIGINT UNSIGNED NOT NULL,
+  `spec_id` INT UNSIGNED    NOT NULL DEFAULT 0,
+  PRIMARY KEY (`guid`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Default rotation spec per class, used when the bot's real specialization has
+-- no compiled rotation (e.g. the new low-level "initial" spec, id 1446 for a
+-- warrior). These are our own choices, not Blizzard data.
+DELETE FROM `bot_rotation_spec`;
+INSERT INTO `bot_rotation_spec` (`class`, `spec_id`, `comment`) VALUES
+( 1, 72, 'warrior -> Fury');
+
+-- Hand-authored condition layer. The spell list itself is imported separately;
+-- these rows only gate the Fury abilities. Spells without a row fall back to
+-- "positive -> self / otherwise -> current victim, in combat".
+DELETE FROM `bot_rotation_condition` WHERE `spec_id` = 72;
+INSERT INTO `bot_rotation_condition`
+  (`spec_id`, `spell_id`, `target_type`, `min_targets`, `max_targets`, `self_aura`, `self_aura_missing`,
+   `target_aura`, `target_aura_missing`, `target_hp_max`, `target_hp_min`, `self_hp_max`, `self_hp_min`,
+   `min_power`, `max_power`, `in_combat`) VALUES
+  -- Battle Shout: keep up at all times, self buff.
+  (72,   6673, 2,   0, 255, 0,   6673, 0, 0, 100, 0, 100, 0,   0, 0, 0),
+  -- Thunder Clap / Whirlwind: cleave only (2+ enemies).
+  (72,   6343, 1,   2, 255, 0,      0, 0, 0, 100, 0, 100, 0,   0, 0, 1),
+  (72, 190411, 1,   2, 255, 0,      0, 0, 0, 100, 0, 100, 0,   0, 0, 1),
+  -- Recklessness / Avatar: offensive cooldowns, one application each.
+  (72,   1719, 2,   0, 255, 0,   1719, 0, 0, 100, 0, 100, 0,   0, 0, 1),
+  (72, 107574, 2,   0, 255, 0, 107574, 0, 0, 100, 0, 100, 0,   0, 0, 1),
+  -- Rampage: spend rage at 80+.
+  (72, 184367, 1,   0, 255, 0,      0, 0, 0, 100, 0, 100, 0,  80, 0, 1),
+  -- Bladestorm: cleave cooldown.
+  (72, 227847, 1,   2, 255, 0,      0, 0, 0, 100, 0, 100, 0,   0, 0, 1),
+  -- Execute: only under the Fury execute threshold.
+  (72,   5308, 1,   0, 255, 0,      0, 0, 0,  35, 0, 100, 0,   0, 0, 1);

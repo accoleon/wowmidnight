@@ -4,7 +4,7 @@ Project to stand up a TrinityCore **master** (12.x / Midnight, client build **69
 server on this machine using Docker Compose, per
 <https://trinitycore.info/install/Core-Installation/Docker>.
 
-Last updated: **2026-09-24 14:45 PDT**
+Last updated: **2026-09-25 16:40 PDT**
 
 > **Dual-stack note:** This stack now runs **simultaneously** with a separate AzerothCore
 > (WotLK 3.3.5a, ChromieCraft HD client) stack at `/home/accoleon/WoWWrath/azerothcore-wotlk`
@@ -66,6 +66,58 @@ existing Midnight stack; the base server instructions above are unaffected unles
 > `origin/master` and `./update-trinitycore.sh` can keep fast-forwarding. See
 > *C++ / script fixes* and `local_sql_fixes/cpp/README.md`.
 
+> ### ⏯ RESUME HERE (context-cleared handoff, 2026-09-25)
+>
+> **State:** patch series is `0001`–`0013`; `trinitycore/` is clean on vanilla `master`;
+> the 13-patch series applies (`local_sql_fixes/cpp/apply-patches.sh --check` OK); the
+> local image was rebuilt and deployed (`docker compose up -d --force-recreate
+> worldserver bnetserver`), `RestartCount = 0`; `Botwarrior` is online, **level 5**,
+> alive, repaired, questing and casting Slam.
+>
+> **Done this session (all inside patch 0013 + local files):**
+> 1. **M4 class ability rotations** — `BotRotationMgr` replays Blizzard's SBA spell
+>    priority lists (compiled by `tools/rotation-compiler/` into
+>    `characters.bot_rotation`), gated by a hand-authored `bot_rotation_condition`
+>    layer. Fury is the first spec; `.bots rotation` (RBAC 1006) and `state rotation`
+>    added. See *Class ability rotations* below.
+> 2. **Level gating** — `bot_rotation.min_level` (from `SkillLineAbility` + SpellLevels;
+>    level-10 floor for spec/talent abilities), plus documented unlock levels. See the
+>    *Level gating* section in `tools/rotation-compiler/README.md`.
+> 3. **General corpse recovery** — moved from `BotQuestMgr` (Questing-only) into a
+>    goal-independent `BotAI` layer (`Bot.CorpseRecovery.Enabled`).
+> 4. **Simulated free auto-repair** — `BotLootMgr::RepairEquipment`
+>    (`Bot.AutoRepair.Enabled`); broken weapons were making all weapon abilities fail
+>    with `SPELL_FAILED_EQUIPPED_ITEM_CLASS`.
+> 5. **Ground-effect stall fix** — watchdog checked before avoidance, not reset on clear,
+>    per-step `HazardAvoidCount` skip. See *Bot stability & level-appropriate abilities*.
+>
+> **Dev flags left ON intentionally** in `configs/worldserver.conf`:
+> `Logger.bots=2,Console Server`, `Bot.Rotation.Debug=1`, `Bot.CorpseRecovery.Enabled=1`,
+> `Bot.AutoRepair.Enabled=1`. The shipped defaults in `worldserver.conf.dist` are quieter
+> (`Logger` untouched, `Bot.Rotation.Debug=0`).
+>
+> **Open question / next step:** a level-4 Fury warrior only has **Slam** (the Fury SBA
+> list is all level-10+ except Slam). Baseline class abilities that really unlock at 1–9
+> (Charge 2, Shield Slam 3, Hamstring 4, Victory Rush 5, …) are **not** in the SBA list,
+> so they are not used. Decide whether to add a pre-spec/class-baseline rotation
+> (compile or hand-author the class auto-learned abilities) — this was flagged to the
+> user but not yet answered.
+>
+> **Other follow-ups:** Arms/Protection condition rows (the spell lists are already
+> compiled for all 40 specs); interrupts/defensives/racials (M4 later); and the
+> pre-existing async-`REPLACE` race when setting a goal/rotation and immediately logging
+> the bot in with the same piped console session (set the value, then log in separately).
+>
+> **Resume commands:**
+> ```bash
+> local_sql_fixes/cpp/apply-patches.sh --check        # series still applies
+> ./build-trinitycore.sh                             # rebuild local image (ccache is fast)
+> docker compose up -d --force-recreate worldserver bnetserver
+> tools/rotation-compiler/import-rotations.sh        # if bot_rotation data changed
+> docker logs wowmidnight-worldserver 2>&1 | grep -i bot
+> tail -f logs/worldserver/Server.log | grep -iE 'rotation|resurrected|repaired|hazard'
+> ```
+
 ### Status
 
 | Component | Status |
@@ -94,6 +146,12 @@ existing Midnight stack; the base server instructions above are unaffected unles
 | **M2: DB-driven guide routes** (`BotGuideMgr` + `bot_guide_map`, patch 0010) | ✅ **implemented + verified live (2026-09-24)** |
 | **Looting + simulated auto-sell** (`BotLootMgr`, patch 0011) | ✅ **implemented + verified live (2026-09-24)** |
 | **Ground-effect avoidance** (`BotQuestMgr::AvoidHazards`, patch 0012) | ✅ **implemented + verified live (2026-09-24)** |
+| **Class ability rotation (M4)** (`BotRotationMgr` + `bot_rotation*`, SBA data, Fury first) | ✅ **implemented + verified live (2026-09-25, patch 0013)** |
+| `.bots rotation` command + `state rotation` chat reply (RBAC 1006) | ✅ **implemented (2026-09-25, patch 0013)** |
+| Level-gated rotation (`bot_rotation.min_level`) | ✅ **implemented + verified live (2026-09-25)** |
+| General corpse recovery (`BotAI`, `Bot.CorpseRecovery.Enabled`) | ✅ **implemented + verified live (2026-09-25)** |
+| Simulated free auto-repair (`BotLootMgr::RepairEquipment`, `Bot.AutoRepair.Enabled`) | ✅ **implemented + verified live (2026-09-25)** |
+| Ground-effect avoidance stall fix (`HazardAvoidCount`) | ✅ **implemented + verified live (2026-09-25)** |
 
 ### Verified result (2026-09-23)
 
@@ -614,14 +672,36 @@ Modified (by patch 0012 — ground-effect avoidance; no new files):
 | `src/server/game/Bots/BotQuestMgr.cpp` | `IsHarmfulGroundSpell`, `GetCreatureHazardRadius` and `AvoidHazards`; called before each guide step. Scans dynamic objects and creatures with harmful periodic-trigger auras, moves out of the effect. |
 | `src/server/worldserver/worldserver.conf.dist` | Documents `Bot.Avoid.Hazards`. |
 
+Added (by patch 0013 — class ability rotations, M4):
+
+| File | Purpose |
+|---|---|
+| `src/server/game/Bots/BotRotationMgr.h` | `BotRotationMgr` singleton (`sBotRotationMgr`): target/combat/condition structs, spec resolution, `.bots rotation`/`state rotation` helpers. |
+| `src/server/game/Bots/BotRotationMgr.cpp` | Loads `bot_rotation`/`bot_rotation_condition`/`bot_rotation_spec`, teaches the bot its spec kit, evaluates the condition layer and casts the first usable spell. |
+| `sql/updates/auth/master/2026_09_25_00_auth.sql` | RBAC permission `1006` (`.bots rotation`), linked to role `192`. |
+
+Modified (by patch 0013):
+
+| File | Change |
+|---|---|
+| `src/server/game/Bots/BotAI.cpp` | Calls `sBotRotationMgr->UpdateBot(me, diff)` for every bot (general combat layer, all goals). |
+| `src/server/game/Bots/BotMgr.{h,cpp}` | Loads the rotation override on login, stops the manager on logout, adds the rotation column to `.bots list`, handles the `state rotation` chat reply and delegates `GetBotRotationSpec`/`SetBotRotationByName`. |
+| `src/server/database/Database/Implementation/CharacterDatabase.{h,cpp}` | `CHAR_SEL_BOT_ROTATION`, `CHAR_SEL_BOT_ROTATION_CONDITIONS`, `CHAR_SEL_BOT_ROTATION_SPEC`, `CHAR_SEL_CHARACTER_BOT_ROTATION`, `CHAR_REP_CHARACTER_BOT_ROTATION`. |
+| `src/server/game/Accounts/RBAC.h` | `RBAC_PERM_COMMAND_BOTS_ROTATION = 1006`. |
+| `src/server/scripts/Commands/cs_bots.cpp` | Adds `.bots rotation <botname> [spec]` and the rotation column in `.bots list`. |
+| `src/server/worldserver/worldserver.conf.dist` | Documents `Bot.Rotation.Enabled` / `Bot.Rotation.LearnSpells` / `Bot.Rotation.Debug`. |
+
 Packaging files (outside `trinitycore/`, tracked normally):
 
 | File | Purpose |
 |---|---|
-| `local_sql_fixes/cpp/patches/000{1,2,3,4,5,6,7,8}-*.patch` | The framework + `.bots` commands + logout fix + invite support + per-bot accounts + follow AI + bot goals + goal persistence as a `git format-patch` series (source of truth), applied in lexical order. Patch 0010 adds the DB-driven Zygor routes, patch 0011 adds looting + the simulated vendor sale and patch 0012 adds harmful ground-effect avoidance. |
+| `local_sql_fixes/cpp/patches/000{1,2,3,4,5,6,7,8}-*.patch` | The framework + `.bots` commands + logout fix + invite support + per-bot accounts + follow AI + bot goals + goal persistence as a `git format-patch` series (source of truth), applied in lexical order. Patch 0010 adds the DB-driven Zygor routes, patch 0011 adds looting + the simulated vendor sale, patch 0012 adds harmful ground-effect avoidance and patch 0013 adds the class ability rotation engine (M4, Fury first). |
 | `local_sql_fixes/cpp/apply-patches.sh` | `--check` / `--apply` / `--revert` / `--list` helper for the series. |
 | `local_sql_fixes/cpp/README.md` | Packaging strategy + rebase/authoring workflow. |
 | `docker/Dockerfile.trinitycore` | Copies `patches/` and `git apply`s it in the builder (`APPLY_LOCAL_PATCHES` build arg, default `1`). |
+| `tools/rotation-compiler/compile_rotations.py` | Reads the `AssistedCombat*` DB2 files and emits the per-spec spell priority list into `characters.bot_rotation` (local data, not committed). |
+| `tools/rotation-compiler/import-rotations.sh` | Applies the rotation schema and imports the compiled data into the live `characters` DB. |
+| `local_sql_fixes/characters/2026_09_25_00_characters_bot_rotation.sql` | Rotation schema + hand-authored Fury conditions + class default spec map. |
 | `build-trinitycore.sh` | Adds `--no-patches` and preflights the series before compiling. |
 | `update-trinitycore.sh` | Fast-forward guard + `origin/master` patch preflight; `--no-patches` passthrough. |
 
@@ -649,6 +729,10 @@ Packaging files (outside `trinitycore/`, tracked normally):
    path: the bot's goal dictates the behaviour. Under the leveling goal a grouped bot
    follows its group leader (see *Per-bot AI loop* / *Bot goals* below); a bot with no goal
    (e.g. max level) idles.
+7. Every `BotAI::UpdateAI()` tick also calls `sBotRotationMgr->UpdateBot()` (patch 0013),
+   the general combat layer: it keeps self buffs up out of combat and, in combat, casts
+   the first usable spell from the selected spec's `bot_rotation` list whose
+   `bot_rotation_condition` gates pass.
 
 ### Configuration (`Bot.*`)
 
@@ -670,6 +754,11 @@ Packaging files (outside `trinitycore/`, tracked normally):
 | `Bot.AutoSell.Enabled` | `1` | When a loot item does not fit, simulate a vendor sale by destroying low-quality junk and crediting its vendor sell price. `0` leaves the loot on the corpse. |
 | `Bot.AutoSell.MaxQuality` | `1` | Highest item quality that may be auto-sold (`0` = Poor, `1` = Common, `2` = Uncommon, ...). Quest/key/protected items are never sold. |
 | `Bot.Avoid.Hazards` | `1` | Walk the questing bot out of harmful ground effects (persistent area auras and creatures with damaging periodic-trigger auras). Positive ground effects are ignored. |
+| `Bot.Rotation.Enabled` | `1` | Execute the bot's class ability rotation (patch 0013). The ordered spell list is compiled from Blizzard's Single Button Assistant data into `characters.bot_rotation`. `0` leaves bots on auto-attack only. |
+| `Bot.Rotation.LearnSpells` | `1` | Teach a bot the spells of its selected rotation. Bots never use the talent/spec UI, so without this they know no abilities at all. |
+| `Bot.Rotation.Debug` | `0` | Log every successful rotation cast (failed attempts at debug level). Used when tuning `bot_rotation_condition`. |
+| `Bot.CorpseRecovery.Enabled` | `1` | Bring a dead/ghost bot back to life at full health after a short delay, clearing its corpse/ghost flag. Runs for every bot, whatever its goal. |
+| `Bot.AutoRepair.Enabled` | `1` | Simulated free repair of a bot's equipment. Bots have no vendor to visit, so damaged items are restored to full durability; without it a weapon breaks and the bot silently loses its weapon abilities. |
 
 The bot's account is **not** a GM account and has no password special-casing: it is a
 normal Battle.net/game account created exactly like `.bnetaccount create` would.
@@ -686,7 +775,8 @@ runtime without editing `Bot.Enabled`:
 .bots logout <botname>                        # log the bot out (saves, frees its session)
 .bots invite <botname>                        # invite the bot to your group (in-game only)
 .bots goal   <botname> <goal>                 # set + persist the bot's goal (none|leveling|raiding|dungeoning|pvping)
-.bots list                                    # list active bot sessions + accounts + goal
+.bots rotation <botname> [spec]               # show / set + persist the bot's rotation (auto|fury|arms|protection|...)
+.bots list                                    # list active bot sessions + accounts + goal + rotation
 ```
 
 The name is resolved through the character cache and is **case-insensitive**
@@ -708,13 +798,15 @@ Access is gated by five new RBAC permissions in the reserved **custom 1000+ rang
 | `RBAC_PERM_COMMAND_BOTS_CREATE` | 1003 | `.bots create` |
 | `RBAC_PERM_COMMAND_BOTS_LIST` | 1004 | `.bots list` |
 | `RBAC_PERM_COMMAND_BOTS_GOAL` | 1005 | `.bots goal` |
+| `RBAC_PERM_COMMAND_BOTS_ROTATION` | 1006 | `.bots rotation` |
 
-All six are linked to role **192** (`administrator`), which
+All seven are linked to role **192** (`administrator`), which
 `rbac_default_permissions` maps to security level **3** (`SEC_ADMINISTRATOR`) only. The
 rows are installed by `sql/updates/auth/master/2026_09_23_01_auth.sql` (login/logout),
-`.../2026_09_23_02_auth.sql` (invite), `.../2026_09_23_03_auth.sql` (create/list) and
-`.../2026_09_24_00_auth.sql` (goal), applied by the worldserver auto-updater, so a GM
-level 3 account gets the commands while lower GM levels do not.
+`.../2026_09_23_02_auth.sql` (invite), `.../2026_09_23_03_auth.sql` (create/list),
+`.../2026_09_24_00_auth.sql` (goal) and `.../2026_09_25_00_auth.sql` (rotation), applied
+by the worldserver auto-updater, so a GM level 3 account gets the commands while lower
+GM levels do not.
 
 ### Per-bot game accounts (patch 0005)
 
@@ -934,6 +1026,102 @@ interrupted step with a fresh watchdog budget. Positive ground effects are ignor
 Gated by `Bot.Avoid.Hazards` (default `1`). Grid scans are throttled to the controller's
 normal 250 ms action interval.
 
+### Class ability rotations (`BotRotationMgr`, patch 0013, 2026-09-25)
+
+The `leveling`/`questing` bot used to be auto-attack-only. Patch 0013 adds a real
+server-side ability rotation (M4), built on Blizzard's **Single Button Assistant** data.
+
+**Data path.** The client ships the SBA as three DB2 files (`AssistedCombat`,
+`AssistedCombatRule`, `AssistedCombatStep`) describing an ordered, condition-gated spell
+priority list per specialization. TrinityCore has no server-side SBA. The
+`tools/rotation-compiler/compile_rotations.py` tool reads `AssistedCombat` (spec ->
+root) and `AssistedCombatStep` (root -> spell + order), de-duplicates the list and emits
+`characters.bot_rotation` (`spec_id`, `step_index`, `spell_id`); the output is local data
+and is not committed. The client's rule engine is deliberately not ported: a small
+hand-authored `bot_rotation_condition` layer expresses the gates with core APIs (target
+type, min/max nearby targets, self/target aura present-or-missing, HP percent windows,
+primary-power threshold, in/out of combat). `bot_rotation_spec` maps a class to its
+default rotation (warrior -> Fury 72, because the new low-level "initial" specialization
+1446 has no SBA list), and `character_bot_rotation` stores a per-bot override.
+
+**Engine.** `BotRotationMgr` (ticked from `BotAI::UpdateAI`, so it is a general combat
+layer for every goal) picks the spec list, keeps self buffs up out of combat, and in
+combat walks the list in order and casts the first spell whose conditions pass and whose
+`SpellHistory` says it is ready (no GCD). Because bots have no talent/spec UI and
+therefore no abilities, `Bot.Rotation.LearnSpells` (default 1) teaches the selected
+spec's spells. Shell: `.bots rotation <bot> [spec]` (RBAC 1006) and the `state rotation`
+party/raid chat reply.
+
+**Verified live.** `Furybot` (a fresh level-1 human warrior with the class default Fury
+rotation) ran the Human Starter guide route and fought Blackrock Worgs entirely with
+abilities:
+
+```
+Bot 'Furybot' rotation cast spell 6673 on 'Furybot'         (Battle Shout, out of combat)
+Bot 'Furybot' starting guide route '...Human Starter' (185 steps)
+Bot 'Furybot' accepted quest 28766
+Bot 'Furybot' attacking 'Blackrock Worg' (entry 49871)
+Bot 'Furybot' rotation cast spell 6343 on 'Blackrock Worg'   (Thunder Clap, 2+ targets)
+Bot 'Furybot' rotation cast spell 1719 on 'Furybot'          (Recklessness)
+Bot 'Furybot' rotation cast spell 107574 on 'Furybot'        (Avatar)
+Bot 'Furybot' rotation cast spell 190411 on 'Blackrock Worg' (Whirlwind)
+Bot 'Furybot' rotation cast spell 385059 on 'Blackrock Worg'
+Bot 'Furybot' rotation cast spell 23881 on 'Blackrock Worg'  (Bloodthirst)
+Bot 'Furybot' rotation cast spell 1464 on 'Blackrock Worg'   (Slam)
+Bot 'Furybot' rotation cast spell 5308 on 'Blackrock Worg'   (Execute, <35%)
+Bot 'Furybot' completed objectives for quest 28766
+```
+
+`RestartCount = 0` for worldserver/bnetserver/db, and the rotation manager loaded
+`40 spec(s), 436 step(s), 8 condition(s), 1 class default(s)`. `.bots rotation`
+get/set/auto was exercised against the live server. `Bot.Rotation.Debug` was set to 1
+for the test and restored to 0 afterwards; the test character `Furybot` was logged out
+(its character/account remain, like `Trailbot`).
+
+**Known rough edge (pre-existing):** the goal/rotation `REPLACE` writes are async, so
+setting a value and immediately logging the bot in can race and lose the change
+(observed once with `.bots goal`). Set the value and log in with separate console
+commands.
+
+### Bot stability & level-appropriate abilities (2026-09-25, patch 0013 follow-ups)
+
+Live testing of the rotation exposed three reasons a low-level bot would "silently do
+nothing" or look auto-attack-only. All are fixed in patch 0013:
+
+1. **Bots never recovered from death.** The original corpse recovery lived in
+   `BotQuestMgr` and only ran for the `Questing` goal, so a bot that died on `Leveling`
+   (or any other goal) stayed a ghost forever (`playerFlags` GHOST, health 1). Recovery
+   now runs as a general `BotAI` layer, before any goal logic: after ~4 s a dead/ghost
+   bot is resurrected at full health, its corpse/ghost flag cleared, combat dropped and
+   movement reset; `BotQuestMgr::OnBotResurrected` gives the interrupted guide step a
+   fresh watchdog budget. `Bot.CorpseRecovery.Enabled` gates it.
+2. **Bots never repaired.** Repeated combat broke the starter weapon; `Spell::CheckCast`
+   then returns `SPELL_FAILED_EQUIPPED_ITEM_CLASS` for every weapon ability, so the bot
+   fell back to (reduced) auto-attack with no visible reason. `BotLootMgr::RepairEquipment`
+   now simulates a free vendor repair (`Player::DurabilityRepairAll(false, ...)`) on a
+   15 s throttle and on resurrection, gated by `Bot.AutoRepair.Enabled`.
+3. **The ground-effect avoidance could stall forever.** `AvoidHazards` reset the current
+   step's watchdog every time the bot got clear, so a step whose destination sits inside
+   the Northshire Vineyards fire (`objective` step 173) made the bot oscillate
+   avoid -> clear -> walk back in indefinitely. The step watchdog is now checked *before*
+   avoidance and is no longer reset on clear, and a per-step `HazardAvoidCount` skips a
+   step after 5 avoidance interruptions. `Botwarrior` went from stuck as a level-4 ghost
+   to level 5 and progressing.
+
+**Level-appropriate abilities.** The rotation's first version taught the whole Fury kit
+at level 1. `bot_rotation` now has a `min_level` (compiled from `SkillLineAbility` +
+`SpellLevels`, with a level-10 floor for spec/talent abilities) and `BotRotationMgr` only
+teaches/casts steps at or below the bot's level. A level-1 warrior therefore only has
+Slam (its real baseline ability) and gets the full Fury kit at 10 — verified live
+(`Levelbot`: empty `character_spell` at 1, the Fury spells at 10). See
+`tools/rotation-compiler/README.md` (*Level gating*).
+
+Verified live after the fixes: Botwarrior (level 5) recovers from death, repairs broken
+gear (`Bot 'Botwarrior' repaired broken equipment`), fights and logs
+`Bot 'Botwarrior' rotation cast spell 1464 on 'Blackrock Invader'`; remaining failures
+are only `SPELL_FAILED_NO_POWER` (rage not yet available), and `BotRotationMgr` now faces
+the victim before each cast to avoid `SPELL_FAILED_UNIT_NOT_INFRONT`. `RestartCount = 0`.
+
 ### Build / run / verify
 
 ```bash
@@ -957,6 +1145,9 @@ docker exec wowmidnight-db mysql -uroot -ptrinitycore -e \
   "SELECT id, username, bnet_account_id FROM auth.account;"
 docker exec wowmidnight-db mysql -uroot -ptrinitycore characters -e \
   "SELECT guid, account, name, race, class, level, online, createMode FROM characters;"
+
+# rotation data (M4)
+tools/rotation-compiler/import-rotations.sh --check
 ```
 
 ### Packaging: out-of-tree C++ patches (2026-09-23)
@@ -978,7 +1169,11 @@ The framework is a **patch series**, not a branch, so upstream can be tracked cl
   `character_bot_goal` table, `BotMgr::LoadBotGoal`/`SetBotGoalByName`, `ParseBotGoal` and
   `.bots goal` + RBAC 1005), and
   `0010-Bots-DB-driven-Zygor-quest-routes-M2.patch` (the `BotGuideMgr` route loader +
-  rewritten `BotQuestMgr` + `CHAR_SEL_BOT_GUIDE_MAP`/`CHAR_SEL_BOT_GUIDE_STEPS`).
+  rewritten `BotQuestMgr` + `CHAR_SEL_BOT_GUIDE_MAP`/`CHAR_SEL_BOT_GUIDE_STEPS`), and
+  `0013-Bots-class-ability-rotations-M4-Fury-first.patch` (the `BotRotationMgr` engine +
+  `bot_rotation`/`bot_rotation_condition`/`bot_rotation_spec`/`character_bot_rotation`
+  tables, the SBA compiler hooks, `.bots rotation` + RBAC 1006 and the `state rotation`
+  chat reply).
   Patches are applied in lexical order.
 - `docker/Dockerfile.trinitycore` copies the patch directory into the builder stage and
   `git apply`s each `*.patch` before cmake runs, so the host tree is never modified and a
@@ -1041,12 +1236,15 @@ The framework is a **patch series**, not a branch, so upstream can be tracked cl
       persistent area auras (dynamic objects) and creature periodic-trigger fires (the
       Northshire Vineyard fire trigger); the bot never flees the mob it is fighting.
       Verified live. See *Ground-effect avoidance*.
-   3. **Class abilities / rotation** — the bot is auto-attack-only, so it loses to
+   3. ~~**Class abilities / rotation** — the bot is auto-attack-only, so it loses to
       same-level mobs. TrinityCore has **no server-side Single Button Assistant** (only
       unused `AssistedCombat*` DB2 metadata; the feature and its 25 % cast throttle are
-      client-side). The `AssistedCombat*` DB2 files are extracted, so we can add DB2 stores
-      and drive a server-side rotation for bots; bots bypass the client, so no throttle
-      applies to them. (M4)
+      client-side).~~ **Done (2026-09-25, patch 0013):** the `AssistedCombat*` spell
+      priority lists are compiled into `characters.bot_rotation` and replayed by
+      `BotRotationMgr` with a hand-authored condition layer; **Fury** was verified live
+      on a fresh level-1 warrior that quested and fought with abilities. **Next:** add
+      the condition rows for Arms/Protection and the other classes, then M4's combat
+      refinements (interrupts, defensives, racials, stance handling). (M4)
 5. Persist bot accounts/characters metadata and support pools of bots (mirroring
    `RandomPlayerbotMgr`), plus relogin-on-disconnect.
 6. ~~Decide the long-term packaging.~~ **Resolved (2026-09-23):** the framework is an
@@ -1091,6 +1289,7 @@ wowmidnight/
 ├── mysql/                       # MySQL data directory (persistent)
 ├── tdb/                         # TDB_full_{world,hotfixes}_1210.26091_*.sql
 ├── local_sql_fixes/             # local DB fixes (world/characters) + cpp/patches C++ series
+├── tools/                       # guide-compiler + rotation-compiler (local data import)
 ├── client/                      # btrfs reflink (CoW) copy of the 12.x client
 ├── logs/                        # extraction logs + worldserver/, bnetserver/ appender logs
 ├── extract-client-data.sh       # 4-stage extraction pipeline
@@ -1517,6 +1716,7 @@ Full details in `local_sql_fixes/README.md`.
 | `2026_09_18_00_characters_pit_ambience_scene.sql` | Companion fix: removes the already-applied `312605` play-scene aura from `character_aura` so offline characters are not stuck on their next login. Verified working in game. |
 | `2026_09_21_00_world_ring_of_valor_removed.sql` | Removes stale **The Ring of Valor** data from TDB that the 12.x client no longer ships: `battleground_template` ID 11 and `battleground_scripts` map 618 (`arena_ring_of_valor`). Silences the startup errors *"Battleground ID 11 could not be found in BattlemasterList.dbc"* and *"LoadBattlegroundScriptTemplate: bad mapid 618"*. (The C++ `RegisterBattlegroundMapScript(..., 618)` still logs *"Invalid BattlegroundMapScript for 618"* — that one is upstream and not DB-fixable.) |
 | `2026_09_18_04_world_pit_scene_trigger_revert.sql` | Reverts the temporary `SmartQuest` trigger for 55639 after investigation. **Scene 2380 is the client scene package "NPE 9 - Hrun's Tomb Escape - (STM)"**, an escape sequence whose client script blocks on `WaitForTrigger("...")` / calls `scene:TriggerServerEvent("Teleport")`. TrinityCore only implements `SMSG_PLAY_SCENE`/`SMSG_CANCEL_SCENE` (no server→client scene trigger), so that scene can never finish — it is what produced the original stuck cinematic. Clears `quest_template_addon.ScriptName` and the `smart_scripts` row. |
+| `2026_09_25_00_characters_bot_rotation.sql` | Schema + hand-authored data for the M4 class ability rotation: `bot_rotation` (compiled SBA spell priority list), `bot_rotation_condition` (hand-authored gates, Fury first), `bot_rotation_spec` (class default = warrior → Fury 72) and `character_bot_rotation` (per-bot override). The spell list itself is imported locally by `tools/rotation-compiler/import-rotations.sh` and is not committed. |
 
 **Note on the pit scene:** the `2026_09_18_02/00` fixes delete the `spell_area` row for spell `312605` (area 10527). That area aura was the root cause of the login-stuck scene, because `SPELL_AURA_PLAY_SCENE` re-fires on every aura apply. Investigation (2026-09-18) showed the aura was playing scene `2380`, the **Hrun's Tomb Escape** scene, which is client-scripted with `WaitForTrigger` and cannot complete under TrinityCore. Do **not** re-add the aura or a `SMART_ACTION_SCENE_PLAY(2380)` trigger. If the escape visual is wanted later it needs a dedicated TC `SceneScript` plus a new server→client scene-trigger packet, or a non-scene DB implementation (teleport + objective credit).
 
@@ -1725,4 +1925,39 @@ bot hazard: 2026-09-24: patch 0012 adds `BotQuestMgr::AvoidHazards` and `Bot.Avo
              the 3 y effect. Final image built through the normal Docker patch path
              ("Applied 12 local patch(es)"), `worldserver --version` = `09cb31a5e330+ ...
              (master branch)`; the shipped image re-confirmed the avoidance log; `restarts=0`.
+bot rotate: 2026-09-25: patch 0013 adds server-side class ability rotations (M4, Fury
+             first) built on Blizzard's Single Button Assistant data. `BotRotationMgr`
+             loads the compiled per-spec spell list (`bot_rotation`, produced locally by
+             `tools/rotation-compiler/` from `AssistedCombat`/`AssistedCombatStep`) plus a
+             hand-authored condition layer (`bot_rotation_condition`) and casts the first
+             usable spell in priority order with `Unit::CastSpell`. It is a general
+             `BotAI` combat layer, so any bot fights with abilities; `Bot.Rotation.LearnSpells`
+             grants the spec kit because bots never use the talent UI. `.bots rotation` +
+             RBAC 1006 and the `state rotation` chat reply were added. Verified live on a
+             fresh level-1 warrior (`Furybot`, class default Fury 72): it ran the Human
+             Starter route and logged 6673/6343/1719/107574/190411/385059/23881/1464/5308
+             casts on Blackrock Worgs and completed quest 28766, `RestartCount = 0`;
+             rotation manager loaded 40 spec(s), 436 step(s), 8 condition(s). Image built
+             through the normal Docker patch path ("Applied 13 local patch(es)"),
+             `worldserver --version` = `09cb31a5e330+ ... (master branch)`. `Bot.Rotation.Debug`
+             restored to 0 and `Furybot` logged out afterwards.
+bot stability: 2026-09-25: patch 0013 follow-ups fix three reasons low-level bots looked
+             auto-attack-only. (1) Corpse recovery moved out of `BotQuestMgr` (which only
+             ran for the Questing goal) into a general `BotAI` layer, so a dead/ghost bot
+             on any goal is resurrected at full health after ~4 s
+             (`Bot.CorpseRecovery.Enabled`). (2) `BotLootMgr::RepairEquipment` simulates a
+             free vendor repair on a 15 s throttle and on resurrection
+             (`Bot.AutoRepair.Enabled`), because broken weapons make `Spell::CheckCast`
+             return `SPELL_FAILED_EQUIPPED_ITEM_CLASS` and silently disable weapon
+             abilities. (3) The ground-effect watchdog is now checked before avoidance and
+             no longer reset on clear, and a per-step `HazardAvoidCount` skips a step
+             after 5 avoidance interruptions, ending the Northshire Vineyards fire
+             oscillation. `bot_rotation.min_level` (compiled from `SkillLineAbility` /
+             `SpellLevels`, floor 10 for spec/talent abilities) makes the rotation
+             level-appropriate: a level-1 warrior has only Slam (empty `character_spell`)
+             and gets the Fury kit at 10. Verified live: Botwarrior went from a stuck
+             level-4 ghost to level 5, repaired its gear and logged
+             `rotation cast spell 1464 on 'Blackrock Invader'`; `RestartCount = 0`.
+             `Logger.bots=2` and `Bot.Rotation.Debug=1` are intentionally left on in the
+             live dev config.
 ```
