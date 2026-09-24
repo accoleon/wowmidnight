@@ -4,7 +4,7 @@ Project to stand up a TrinityCore **master** (12.x / Midnight, client build **69
 server on this machine using Docker Compose, per
 <https://trinitycore.info/install/Core-Installation/Docker>.
 
-Last updated: **2026-09-24 14:10 PDT**
+Last updated: **2026-09-24 14:45 PDT**
 
 > **Dual-stack note:** This stack now runs **simultaneously** with a separate AzerothCore
 > (WotLK 3.3.5a, ChromieCraft HD client) stack at `/home/accoleon/WoWWrath/azerothcore-wotlk`
@@ -93,6 +93,7 @@ existing Midnight stack; the base server instructions above are unaffected unles
 | **Guide compiler output imported** (`characters.bot_guide_step`, Zygor-only: 147,862 rows / 841 guides) | ✅ **run + imported + verified (2026-09-24)** |
 | **M2: DB-driven guide routes** (`BotGuideMgr` + `bot_guide_map`, patch 0010) | ✅ **implemented + verified live (2026-09-24)** |
 | **Looting + simulated auto-sell** (`BotLootMgr`, patch 0011) | ✅ **implemented + verified live (2026-09-24)** |
+| **Ground-effect avoidance** (`BotQuestMgr::AvoidHazards`, patch 0012) | ✅ **implemented + verified live (2026-09-24)** |
 
 ### Verified result (2026-09-23)
 
@@ -605,11 +606,19 @@ Modified (by patch 0011):
 | `src/server/game/Bots/BotQuestMgr.cpp` | `DoKill` loots the corpse of the creature it just killed before selecting a new target. |
 | `src/server/worldserver/worldserver.conf.dist` | Documents `Bot.Loot.Enabled`, `Bot.Loot.Money`, `Bot.AutoSell.Enabled`, `Bot.AutoSell.MaxQuality`. |
 
+Modified (by patch 0012 — ground-effect avoidance; no new files):
+
+| File | Change |
+|---|---|
+| `src/server/game/Bots/BotQuestMgr.h` | `State::HazardAvoidActive`/`HazardSource`; `AvoidHazards` declaration. |
+| `src/server/game/Bots/BotQuestMgr.cpp` | `IsHarmfulGroundSpell`, `GetCreatureHazardRadius` and `AvoidHazards`; called before each guide step. Scans dynamic objects and creatures with harmful periodic-trigger auras, moves out of the effect. |
+| `src/server/worldserver/worldserver.conf.dist` | Documents `Bot.Avoid.Hazards`. |
+
 Packaging files (outside `trinitycore/`, tracked normally):
 
 | File | Purpose |
 |---|---|
-| `local_sql_fixes/cpp/patches/000{1,2,3,4,5,6,7,8}-*.patch` | The framework + `.bots` commands + logout fix + invite support + per-bot accounts + follow AI + bot goals + goal persistence as a `git format-patch` series (source of truth), applied in lexical order. Patch 0010 adds the DB-driven Zygor routes and patch 0011 adds looting + the simulated vendor sale. |
+| `local_sql_fixes/cpp/patches/000{1,2,3,4,5,6,7,8}-*.patch` | The framework + `.bots` commands + logout fix + invite support + per-bot accounts + follow AI + bot goals + goal persistence as a `git format-patch` series (source of truth), applied in lexical order. Patch 0010 adds the DB-driven Zygor routes, patch 0011 adds looting + the simulated vendor sale and patch 0012 adds harmful ground-effect avoidance. |
 | `local_sql_fixes/cpp/apply-patches.sh` | `--check` / `--apply` / `--revert` / `--list` helper for the series. |
 | `local_sql_fixes/cpp/README.md` | Packaging strategy + rebase/authoring workflow. |
 | `docker/Dockerfile.trinitycore` | Copies `patches/` and `git apply`s it in the builder (`APPLY_LOCAL_PATCHES` build arg, default `1`). |
@@ -660,6 +669,7 @@ Packaging files (outside `trinitycore/`, tracked normally):
 | `Bot.Loot.Money` | `1` | Also take the money on a corpse, not just the items. |
 | `Bot.AutoSell.Enabled` | `1` | When a loot item does not fit, simulate a vendor sale by destroying low-quality junk and crediting its vendor sell price. `0` leaves the loot on the corpse. |
 | `Bot.AutoSell.MaxQuality` | `1` | Highest item quality that may be auto-sold (`0` = Poor, `1` = Common, `2` = Uncommon, ...). Quest/key/protected items are never sold. |
+| `Bot.Avoid.Hazards` | `1` | Walk the questing bot out of harmful ground effects (persistent area auras and creatures with damaging periodic-trigger auras). Positive ground effects are ignored. |
 
 The bot's account is **not** a GM account and has no password special-casing: it is a
 normal Battle.net/game account created exactly like `.bnetaccount create` would.
@@ -900,6 +910,30 @@ are skipped, and anything that still does not fit is left on the corpse for a re
 the bot keeps the most valuable of it. The loot item is then retried; if the bags are still
 full it is left for a real player.
 
+### Ground-effect avoidance (`BotQuestMgr::AvoidHazards`, patch 0012, 2026-09-24)
+
+A questing bot used to stand in the Northshire Vineyard fires and die. `BotQuestMgr`
+now runs `AvoidHazards` at the top of every action tick (before the current guide step).
+It builds a list of harmful ground effects the bot is inside or too close to:
+
+- **Dynamic objects** (persistent area auras created by `SPELL_EFFECT_PERSISTENT_AREA_AURA`:
+  Flamestrike, Blizzard, Consecration, ...). A dynamic object is a hazard when its spell
+  is not positive, or when it has a direct/periodic damage effect (`IsHarmfulGroundSpell`).
+- **Creatures carrying a periodic-trigger aura** that fires a harmful spell. The Vineyard
+  fire is exactly this: the trigger creature (`42940`) carries aura `80175`
+  (`SPELL_AURA_PERIODIC_TRIGGER_SPELL`) which every 3 s casts `80187` (direct fire damage,
+  radius 3) at nearby enemies. `GetCreatureHazardRadius` resolves the triggered spell,
+  treats the creature as a hazard when that spell is harmful, and uses the aura effect's
+  radius. The bot's current victim is never treated as a hazard.
+- **A dynamic-object periodic damage aura already applied to the bot**, as a fallback.
+
+The bot picks the effect it is most deeply inside of (smallest `distance - radius`), stops
+attacking/`MoveChase`ing and runs directly away from the centre to a point past
+`radius + margin + buffer` (`MoveTo`, so it paths around obstacles), then resumes the
+interrupted step with a fresh watchdog budget. Positive ground effects are ignored.
+Gated by `Bot.Avoid.Hazards` (default `1`). Grid scans are throttled to the controller's
+normal 250 ms action interval.
+
 ### Build / run / verify
 
 ```bash
@@ -1001,8 +1035,12 @@ The framework is a **patch series**, not a branch, so upstream can be tracked cl
       (`Player::StoreLootItem`, which credits quest objectives); when a loot item does not
       fit it simulates a vendor sale by destroying low-quality junk and crediting the
       vendor price. Verified live; see *Looting + simulated auto-sell*.
-   2. **Ground-effect avoidance** — the bot stands in the Blackrock camp fires and dies
-      repeatedly; detect and avoid harmful dynamic objects / area auras.
+   2. ~~**Ground-effect avoidance** — the bot stands in the Blackrock camp fires and dies
+      repeatedly; detect and avoid harmful dynamic objects / area auras.~~ **Done
+      (2026-09-24, patch 0012):** `BotQuestMgr::AvoidHazards` walks the bot out of harmful
+      persistent area auras (dynamic objects) and creature periodic-trigger fires (the
+      Northshire Vineyard fire trigger); the bot never flees the mob it is fighting.
+      Verified live. See *Ground-effect avoidance*.
    3. **Class abilities / rotation** — the bot is auto-attack-only, so it loses to
       same-level mobs. TrinityCore has **no server-side Single Button Assistant** (only
       unused `AssistedCombat*` DB2 metadata; the feature and its 25 % cast throttle are
@@ -1674,4 +1712,17 @@ bot loot:   2026-09-24: patch 0011 adds `BotLootMgr` (loot a corpse + simulated 
              and still stored the loot item (`looted=1`, money +182000). Final image built
              clean through the normal Docker patch path ("Applied 11 local patch(es)"),
              `worldserver --version` = `09cb31a5e330+ ... (master branch)`; `restarts=0`.
+bot hazard: 2026-09-24: patch 0012 adds `BotQuestMgr::AvoidHazards` and `Bot.Avoid.Hazards`.
+             Investigated the actual Northshire Vineyard fire: creature `42940` (fire trigger)
+             spawns with aura `80175` (`SPELL_AURA_PERIODIC_TRIGGER_SPELL`, radius 3) which
+             triggers `80187` (direct fire damage; `positive=0`, `onlyDamage=1`) every 3 s.
+             It is neither a dynamic object nor an aura on the bot, so the detector also
+             classifies creatures whose periodic-trigger aura fires a harmful spell. Verified
+             live with temporary console helpers (removed before the final build): with the
+             bot 2-7 y from a fire trigger it logged
+             "Bot 'Botwarrior' avoiding ground hazard 'Northshire Vineyards Fire Trigger'
+             (radius 3.0)" and "Bot 'Botwarrior' is clear of ground hazards", moving out of
+             the 3 y effect. Final image built through the normal Docker patch path
+             ("Applied 12 local patch(es)"), `worldserver --version` = `09cb31a5e330+ ...
+             (master branch)`; the shipped image re-confirmed the avoidance log; `restarts=0`.
 ```
