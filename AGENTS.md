@@ -175,6 +175,7 @@ existing Midnight stack; the base server instructions above are unaffected unles
 |**Target-side default gate** (`DefaultGatesPass`: a periodic damage/leech aura is only re-applied within 3 s of expiry, so a DoT is not recast every tick; patch 0037)|✅ **implemented + verified live (2026-09-25)** — 48 → 1 cast per aura lifetime|
 |**Utility layer** (interrupt + defensive per class; `bot_rotation_condition.target_casting` + `CLASS_UTILITY` in the rotation compiler; patch 0038)|✅ **implemented + verified live (2026-09-25)** — `6552` on a casting caster, `184364` at the 35 % health gate|
 |**`.bots problems` command** (list open/fixed quest defects + per-reason summary, `fix <questId> <reason>`; RBAC 1007, patch 0039)|✅ **implemented + verified live (2026-09-25)**|
+|**Item id in the compiled route** (`bot_guide_step.item_id` from the guide's `use …##<id>`, preferred over the inventory scan; patch 0040)|✅ **implemented + verified live (2026-09-25)**|
 |**ClassCodex condition drafts** (`tools/rotation-compiler/compile_classcodex.py` → reviewable `rotations_utility`-style SQL draft + report; roadmap item 2)|✅ **tool shipped + first reviewed row live (2026-09-25)** — shadow `SW:D` execute gate at <20 %; per-spec proc/aura rows stay review-only|
 |**Gear advisor data** (Zygor stat weights → `bot_gear*`, `tools/gear-compiler/`)|✅ **compiled + imported + verified (2026-09-25); runtime `BotGearMgr` not written (M-autogear G1+)**|
 | General corpse recovery (`BotAI`, `Bot.CorpseRecovery.Enabled`) | ✅ **implemented + verified live (2026-09-25)** |
@@ -1614,7 +1615,8 @@ hand the replaced item to the bags or `BotLootMgr::SellJunk`.
 
 A questing bot could not finish interaction objectives that require using a quest item:
 Zygor's `use the Milly's Fire Extinguisher##58362` step compiled to a bare `use` action
-(the compiler drops the item id; `bot_guide_step` has no `item_id` column), and the
+(patch 0015 inferred the item from the bags; patch 0040 now carries the id in
+`bot_guide_step.item_id`, see *The item id in the route* below), and the
 following `objective 26391` step only walked to the guide coordinate. Worse, the guide
 coordinate sits inside the vineyard fire, so `AvoidHazards` kept walking the bot back out
 and the step was skipped; the trailing `turnin 26391` then timed out with the objectives
@@ -1650,10 +1652,26 @@ watched it extinguish the fires and return to the giver. `RestartCount = 0`. The
 is now 15 patches; `apply-patches.sh --check` is OK and the image was rebuilt through the
 normal Docker patch path (`worldserver --version` = `09cb31a5e330+ ... (master branch)`).
 
-The known limitation: the item is inferred from the inventory (class + on-use spell)
-because the compiled route does not carry an `item_id`; if the bot carried several usable
-quest items it could pick the wrong one. Adding an `item_id` column to
-`bot_guide_step` + the guide compiler is the follow-up (see the roadmap).
+The item the guide names used to be *inferred* from the inventory (class + on-use spell),
+so a bot carrying several usable quest items could pick the wrong one. That is fixed by
+patch 0040 — see *The item id in the route* below.
+
+### The item id in the route (2026-09-25, patch 0040)
+
+Roadmap item 8. Zygor's `use <item>##<id>` steps name the item they want
+(`use the Milly's Fire Extinguisher##58362`), but the compiled route threw that id away, so
+`BotQuestMgr::DoUse` picked *any* usable quest item out of the bags. The chain is now
+explicit end to end:
+
+|layer|change|
+|---|---|
+|schema|`bot_guide_step.item_id` (`INT UNSIGNED NULL`, plus the idempotent `ALTER`), set only for `use` steps — a `cast` step's `##` is a *spell* id and stays unmapped|
+|compiler|`tools/guide-compiler/compile_guides.py` maps the `use` verb's `##<id>` to `item_id` and emits the column (RestedXP's `use` syntax already set it)|
+|loader|`CHAR_SEL_BOT_GUIDE_STEPS` selects it, `BotGuideStep::ItemId` carries it|
+|runtime|`FindUsableQuestItem(bot, preferredItemId)` tries the guide's entry first and falls back to the inventory scan; the existing `used quest item ...` log line gains a `[guide]` marker when the item came from the step|
+
+Re-import: `bot_guide_step` now has **3 747 of 4 638** `use` steps carrying an id (the rest
+name no item), e.g. `Leveling Guides\Starter Guides\Human Starter` step 13 → item `58362`.
 
 ### Random bot names + five-bot leveling test (2026-09-25, patch 0016)
 
@@ -3538,4 +3556,27 @@ bot classcodex:2026-09-25: roadmap item 2's draft compiler —
              temporarily moved to index 0). The first committed row is the
              talent-independent one (shadow `32379`, `target_hp_max = 20`); its live
              verification is still open.
+bot itemid: 2026-09-25: patch 0040 (roadmap item 8) carries the guide's item id end to end.
+             Schema: `bot_guide_step.item_id` + idempotent `ALTER`; compiler: the Zygor
+             `use` verb's `##<id>` (`use the Milly's Fire Extinguisher##58362`) becomes
+             `item_id` and is emitted (a `cast` step's `##` is a spell id and stays
+             unmapped); loader: `CHAR_SEL_BOT_GUIDE_STEPS`/`BotGuideStep::ItemId`; runtime:
+             `FindUsableQuestItem(bot, preferredItemId)` prefers it and the inventory scan
+             stays as the fallback.
+             Re-import: 3 747 of 4 638 `use` steps carry an id, e.g. `Human Starter` step
+             order 13 -> `58362`.
+             Verified live end to end with a **freshly created** human bot (`Varien`,
+             `.bots create random 1 1 0`, goal `questing`), which ran the whole starter chain
+             on the new code: step 171 `accepted quest 26391`, step 172 `(use)`, and then
+             68 `used quest item 58362 (spell 80199 -> 80208) on 'Northshire Vineyards Fire
+             Trigger' (entry 42940) for quest 26391 [guide]` lines — i.e. the *named* item is
+             what the bot uses, on the right target, with the guide marker showing the
+             preference fired rather than the inventory fallback. (The first version logged
+             a second, redundant line per use; the marker was folded into patch 0015's
+             existing line instead. That merge is compile-checked and its condition is the
+             one exercised 68 times above, but the *merged* wording was not re-observed —
+             the Human Starter guide has exactly one `use` step, and that bot had already
+             consumed it.)
+             This also re-proved the patch-0015 machinery on a clean bot: quest 26391 was
+             accepted, the fires were sprayed, and the route advanced to its objective step.
 ```

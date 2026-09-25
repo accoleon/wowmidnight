@@ -368,6 +368,17 @@ documents the behaviour.
     four in the same batch. → *Quest-defect triage ledger* and the `bot problems:`
     verified-results entry.
 
+29. **Carry the item id in the compiled guide route** — ✅ 2026-09-25, patch 0040 (was open
+    item 8). `bot_guide_step.item_id` (schema + idempotent `ALTER`) is filled from the
+    guide's `use …##<id>` by `tools/guide-compiler/compile_guides.py` (a `cast` step's `##` is
+    a spell id and stays unmapped), loaded through `CHAR_SEL_BOT_GUIDE_STEPS` into
+    `BotGuideStep::ItemId`, and preferred by
+    `BotQuestMgr::FindUsableQuestItem(bot, preferredItemId)` — the inventory scan stays as the
+    fallback for steps without an id. `TryUseQuestItemOnObjective` logs which item it used.
+    Re-import: 3 747 of 4 638 `use` steps carry an id (`Human Starter` step 13 → item
+    `58362`). → `AGENTS.md` *The item id in the route* and the `bot itemid:`
+    verified-results entry.
+
 27. **M4 utility layer: interrupts + defensives** — ✅ 2026-09-25, patch 0038 (legacy: `4.3`
     residual, was open item 3). The condition layer gained exactly one new gate,
     `bot_rotation_condition.target_casting` — "the victim is casting something an interrupt

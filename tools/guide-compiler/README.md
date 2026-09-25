@@ -45,7 +45,10 @@ Outputs:
 * `summary.json` — guide/step counts by source and action.
 * `coverage.txt` — (with `--coverage`) how much of the route exists in this DB.
 * `routes.sql` — (with `--sql`) import for the `bot_guide_step` schema. It starts
-  with `TRUNCATE TABLE bot_guide_step;` so it is safe to re-import.
+  with `TRUNCATE TABLE bot_guide_step;` so it is safe to re-import. A `use` step's
+  `##<id>` (Zygor: `use the Milly's Fire Extinguisher##58362`) is emitted as
+  `item_id`, which the runtime prefers over scanning the bot's bags; a `cast`
+  step's `##` is a *spell* id and is deliberately not mapped (roadmap item 8).
 
 Step record fields:
 

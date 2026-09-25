@@ -20,6 +20,10 @@ CREATE TABLE IF NOT EXISTS `bot_guide_step` (
   `action`          VARCHAR(32)      NOT NULL,
   `quest_id`        INT              NULL,
   `objective_index` INT              NULL,
+  -- The item a `use` step names (`use the Milly's Fire Extinguisher##58362`); the
+  -- runtime prefers it over scanning the bags. A `cast` step's `##` is a *spell*
+  -- id and is deliberately not mapped here.
+  `item_id`         INT UNSIGNED     NULL,
   `npc_id`          INT UNSIGNED     NULL,
   `npc_name`        VARCHAR(255)     NULL,
   `coord_frame`     VARCHAR(16)      NULL,
@@ -33,3 +37,15 @@ CREATE TABLE IF NOT EXISTS `bot_guide_step` (
   KEY `idx_bot_guide_step_action`(`action`),
   KEY `idx_bot_guide_step_level` (`level_min`, `level_max`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Upgrade a table created before the item id was carried (MySQL has no
+-- ADD COLUMN IF NOT EXISTS).
+SET @bot_guide_step_item_id := (
+  SELECT COUNT(*) FROM information_schema.columns
+  WHERE table_schema = DATABASE() AND table_name = 'bot_guide_step' AND column_name = 'item_id');
+SET @bot_guide_step_alter := IF(@bot_guide_step_item_id = 0,
+  'ALTER TABLE `bot_guide_step` ADD COLUMN `item_id` INT UNSIGNED NULL AFTER `objective_index`',
+  'SELECT 1');
+PREPARE bot_guide_step_stmt FROM @bot_guide_step_alter;
+EXECUTE bot_guide_step_stmt;
+DEALLOCATE PREPARE bot_guide_step_stmt;

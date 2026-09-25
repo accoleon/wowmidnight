@@ -350,7 +350,9 @@ def parse_zygor_steps(guide, body):
         if verb in ("talk", "speak", "clicknpc", "kill", "defeat", "slay"):
             rec["npc_id"] = hash_id
             rec["npc_name"] = rest.split("##")[0].strip() or None
-        elif verb in ("collect", "loot", "buy"):
+        elif verb in ("collect", "loot", "buy", "use"):
+            # `use <item>##<id>` names the item to use; `cast <spell>##<id>` names a
+            # spell, which is a different column (not modelled here).
             rec["item_id"] = hash_id
         elif verb in ("accept", "turnin", "turn-in"):
             rec["npc_name"] = rest.split("##")[0].strip() or None
@@ -520,14 +522,15 @@ def finish(args, records, guide_count):
                 coords = r.get("coords") or {}
                 f.write(
                     "INSERT INTO bot_guide_step (id,source,guide,faction,level_min,level_max,"
-                    "step_order,action,quest_id,objective_index,npc_id,npc_name,coord_frame,"
-                    "coord_map,x,y) VALUES (%d,%s,%s,%s,%s,%s,%d,%s,%s,%s,%s,%s,%s,%s,%s,%s);\n"
+                    "step_order,action,quest_id,objective_index,item_id,npc_id,npc_name,coord_frame,"
+                    "coord_map,x,y) VALUES (%d,%s,%s,%s,%s,%s,%d,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s);\n"
                     % (
                         i,
                         sqlq(r["source"]), sqlq(r["guide"]), sqlq(r.get("faction")),
                         sqlq(r.get("level_min")), sqlq(r.get("level_max")),
                         r["order"], sqlq(r["action"]),
                         sqlq(r.get("quest_id")), sqlq(r.get("objective_index")),
+                        sqlq(r.get("item_id")),
                         sqlq(r.get("npc_id")), sqlq(r.get("npc_name")),
                         sqlq(coords.get("frame")), sqlq(coords.get("map") or coords.get("zone")),
                         sqlq(coords.get("x")), sqlq(coords.get("y")),
