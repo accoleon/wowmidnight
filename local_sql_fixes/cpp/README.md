@@ -41,7 +41,8 @@ local_sql_fixes/cpp/
     ├── 0012-Bots-...patch    # harmful ground-effect avoidance (BotQuestMgr::AvoidHazards)
     ├── 0013-Bots-...patch    # class ability rotations (M4, Fury first) + `.bots rotation`
     ├── 0014-Bots-...patch    # pre-specialization class baseline rotation (levels 1-9)
-    └── 0015-Bots-...patch    # use quest items on objectives + retry unfinished turn-ins
+    ├── 0015-Bots-...patch    # use quest items on objectives + retry unfinished turn-ins
+    └── 0016-Bots-...patch    # random NameGen.db2 names for `.bots create`
 ```
 
 Patches are applied in lexical order.

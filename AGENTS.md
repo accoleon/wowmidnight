@@ -4,7 +4,7 @@ Project to stand up a TrinityCore **master** (12.x / Midnight, client build **69
 server on this machine using Docker Compose, per
 <https://trinitycore.info/install/Core-Installation/Docker>.
 
-Last updated: **2026-09-25 17:05 PDT**
+Last updated: **2026-09-25 18:00 PDT**
 
 > **Build host:** this machine is an **AMD Ryzen 9 9950X3D with 192 GB DDR5**. Builds
 > are fast (the bot patch series rebuilds in a couple of minutes, not tens of minutes);
@@ -163,6 +163,8 @@ existing Midnight stack; the base server instructions above are unaffected unles
 | Ground-effect avoidance stall fix (`HazardAvoidCount`) | ✅ **implemented + verified live (2026-09-25)** |
 | **Quest-item use on objectives** (`BotQuestMgr::TryUseQuestItemOnObjective` / `DoUse`, patch 0015) | ✅ **implemented + verified live (2026-09-25)** |
 | **Turn-in retry** (`RewindToQuestObjectives` / `RewindToUnfinishedQuest`, patch 0015) | ✅ **implemented + verified live (2026-09-25)** |
+| **Random bot names** (`.bots create random` via `sDB2Manager.GetNameGenEntry`, patch 0016) | ✅ **implemented + verified live (2026-09-25)** |
+| **Five bots leveling at once** (human warrior/mage/paladin/monk/priest) | ✅ **verified live (2026-09-25)** |
 
 ### Verified result (2026-09-23)
 
@@ -782,7 +784,7 @@ Patch 0002 adds `src/server/scripts/Commands/cs_bots.cpp`, a regular TrinityCore
 runtime without editing `Bot.Enabled`:
 
 ```
-.bots create <name> [race] [class] [gender]   # create a bot (own game account) offline
+.bots create <name|random> [race] [class] [gender]  # create a bot (own game account) offline
 .bots login  <botname>                        # log an existing character in as a bot
 .bots logout <botname>                        # log the bot out (saves, frees its session)
 .bots invite <botname>                        # invite the bot to your group (in-game only)
@@ -1225,6 +1227,62 @@ because the compiled route does not carry an `item_id`; if the bot carried sever
 quest items it could pick the wrong one. Adding an `item_id` column to
 `bot_guide_step` + the guide compiler is the follow-up (see the roadmap).
 
+### Random bot names + five-bot leveling test (2026-09-25, patch 0016)
+
+`.bots create` required a hand-picked name, which made standing up a bot group tedious.
+Patch 0016 lets the name be the literal `random` (also `-` / `?`): the command calls
+`BotMgr::GenerateBotName`, which draws from the client's **`NameGen.db2`** via
+`sDB2Manager.GetNameGenEntry(race, gender)` — the same data behind the character-creation
+screen's randomize button. It retries until the name passes `ObjectMgr::CheckPlayerName`
+and is absent from `sCharacterCache`, so a run of `.bots create random 1 <class> 0` in a
+row yields distinct valid names. (Names are a single token; the client's randomize button
+can combine first/last, but a single token is valid and simpler.)
+
+**Five-bot leveling verification (2026-09-25).** Four new human bots were created with
+random names and `Botwarrior` was erased and recreated at level 1:
+
+| Bot | Class | Game account |
+|---|---|---|
+| `Everard` | Mage (8) | 2#5 |
+| `Hadrian` | Paladin (2) | 2#6 |
+| `Nolen` | Monk (10) | 2#7 |
+| `Morlune` | Priest (5) | 2#8 |
+| `Botwarrior` | Warrior (1) | 2#1 |
+
+All five were set to the `questing` goal (`.bots goal <name> questing`), then logged in
+one by one. `.bots list` shows all five `in world` with `questing` / `baseline`:
+
+```
+TC> bots list
+Logged-in bots (5):
+| Everard        | Player-1-0000000A | 2#5 | questing | baseline | in world |
+| Hadrian        | Player-1-0000000B | 2#6 | questing | baseline | in world |
+| Nolen          | Player-1-0000000C | 2#7 | questing | baseline | in world |
+| Morlune        | Player-1-0000000D | 2#8 | questing | baseline | in world |
+| Botwarrior     | Player-1-0000000E | 2#1 | questing | baseline | in world |
+```
+
+Within ~5 minutes of logging in they had all independently run the `Human Starter` guide,
+fought Blackrock Worgs with their class rotations and looted them:
+
+```
+Bot 'Everard' rotation cast spell 116 on 'Blackrock Worg'      (Frostbolt)
+Bot 'Hadrian' rotation cast spell 35395 on 'Blackrock Worg'    (Crusader Strike)
+Bot 'Nolen' rotation cast spell 100780 on 'Blackrock Worg'     (Tiger Palm)
+Bot 'Morlune' rotation cast spell 585 on 'Blackrock Worg'      (Smite)
+```
+
+Levels after the test: `Botwarrior` 4, `Hadrian` 4, `Morlune` 4, `Everard` 4,
+`Nolen` 4, each with several quests rewarded. `RestartCount = 0` for worldserver,
+bnetserver and db. This confirms `BotMgr::Update()` can attach and tick five independent
+`BotAI`/`BotQuestMgr` controllers in the same map.
+
+**Known rough edge:** the movement code intermittently logs
+`MoveSplineInitArgs::Validate: expression '_checkPathLengths()' failed for Player-1-0000000E`
+when a guide `goto`/objective point is far or awkward; the point move is dropped for that
+tick and retried, and the bots still progress, but it is worth tightening
+(`BotQuestMgr::MoveTo` distance clamping / path checks) later.
+
 ### Build / run / verify
 
 ```bash
@@ -1284,7 +1342,9 @@ The framework is a **patch series**, not a branch, so upstream can be tracked cl
   `BotQuestMgr::DoUse`/`TryUseQuestItemOnObjective` quest-item use, the quest-item
   hazard-avoidance exemption, the `TURNIN_STEP_TIMEOUT_MS` rewrite and the
   `RewindToQuestObjectives`/`RewindToUnfinishedQuest` retry paths, plus the
-  `BotRotationMgr` cast/channel guard and `BOT_QUEST_ITEM_RANGE`).
+  `BotRotationMgr` cast/channel guard and `BOT_QUEST_ITEM_RANGE`), and
+  `0016-Bots-random-NameGen.db2-names-for-.bots-create.patch` (the
+  `BotMgr::GenerateBotName` NameGen draw + the `.bots create random` option).
   Patches are applied in lexical order.
 - `docker/Dockerfile.trinitycore` copies the patch directory into the builder stage and
   `git apply`s each `*.patch` before cmake runs, so the host tree is never modified and a
@@ -1384,6 +1444,16 @@ The framework is a **patch series**, not a branch, so upstream can be tracked cl
       column to the schema, emit it from `tools/guide-compiler/compile_guides.py`,
       load it through `CHAR_SEL_BOT_GUIDE_STEPS`, and prefer it in `DoUse` so a bot
       carrying several usable quest items always uses the one the guide names.
+   6. **Auto-login pool with a min/max bot count (roadmap).** Add
+      `Bot.AutoLogin.Min` / `Bot.AutoLogin.Max` (defaults `0`/`0`) and bring up a
+      pool of bot characters at startup: ensure at least `Min` bot characters
+      exist (creating human characters with random `NameGen.db2` names via
+      `sDB2Manager.GetNameGenEntry(race, gender)` when the pool is short), log them
+      in up to `Max`, and park the rest. **Target: `Bot.AutoLogin.Min = 5`** so a
+      normal startup brings up a five-bot leveling group with no manual `.bots`
+      commands. Prefer characters already owned by the shared `Bot.Test.Email`
+      Battle.net account; combine with random appearance creation and
+      relogin-on-disconnect (item 5).
 5. Persist bot accounts/characters metadata and support pools of bots (mirroring
    `RandomPlayerbotMgr`), plus relogin-on-disconnect.
 6. ~~Decide the long-term packaging.~~ **Resolved (2026-09-23):** the framework is an
@@ -2140,4 +2210,25 @@ bot questitem: 2026-09-25: patch 0015 makes a questing bot use quest items on
              `RestartCount = 0`. Series is now 15 patches; `apply-patches.sh --check` OK;
              image rebuilt via the Docker patch path (`worldserver --version` =
              `09cb31a5e330+ ... (master branch)`).
+bot names:  2026-09-25: patch 0016 adds random bot names. `.bots create random` (also
+             `-`/`?`) calls `BotMgr::GenerateBotName`, which draws from the client's
+             `NameGen.db2` via `sDB2Manager.GetNameGenEntry(race, gender)` (the same
+             data as the character-creation randomize button) and retries until the
+             name passes `ObjectMgr::CheckPlayerName` and is not in `sCharacterCache`.
+             Verified live: `.bots create random 1 8 0` -> `Created bot 'Everard'` and
+             consecutive creates produced `Hadrian`, `Nolen`, `Morlune` (Mage, Paladin,
+             Monk, Priest). Series is now 16 patches; `apply-patches.sh --check` OK;
+             image rebuilt via the Docker patch path (`worldserver --version` =
+             `09cb31a5e330+ ... (master branch)`).
+bot 5xlevel:2026-09-25: five human bots leveling at once. `Everard` (mage), `Hadrian`
+             (paladin), `Nolen` (monk) and `Morlune` (priest) were created with random
+             names, `Botwarrior` (warrior) was erased and recreated level 1, and all five
+             were set to the `questing` goal and logged in. `.bots list` showed all five
+             `in world` / `questing` / `baseline`; within ~5 minutes each had
+             independently run the `Human Starter` guide, fought and looted Blackrock
+             Worgs with its class rotation (`116` Frostbolt, `35395` Crusader Strike,
+             `100780` Tiger Palm, `585` Smite) and reached level 4. `RestartCount = 0`
+             for worldserver/bnetserver/db. Known rough edge: intermittent
+             `MoveSplineInitArgs::Validate: _checkPathLengths() failed` for a recreated
+             bot's point moves (dropped for the tick, retried; progress continues).
 ```
