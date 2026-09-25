@@ -18,7 +18,8 @@ item shows its **legacy number**, so references written under the old two-level 
 
 Ranks **2–5** follow the payoff order recorded in the handoff block (rotation conditions →
 gear → travel); **6, 8, 9** are independent follow-ups the block never ranked, so reorder
-those freely. (Items 1, 3, 4, 7 and 11 — the target-side rotation gate, the M4 utility layer,
+those freely. **12 (Chromie Time)** is ranked after 5 and 6: it is the structural prerequisite
+for scaled levelling and the `Dungeoning` goal rather than a questing blocker. (Items 1, 3, 4, 7 and 11 — the target-side rotation gate, the M4 utility layer,
 the autogear runtime, the quest-defect triage ledger and the NokrebCore repack analysis — are
 done; see items 26, 27, 28 and 25. What item 3 left behind is *per-spec* condition rows,
 which is item 2's job.)
@@ -227,6 +228,75 @@ point (patch 0031). Next: a game-object objective handler (spawn search by
 and the same triage the ITEM path got. The `bot_problematic_quests` ledger (item 7 → 25)
 already records the steps that fail for this reason as `objective_unhandled` rows, with the
 objective type and id in `detail`, so the work list fills up as the bots hit them.
+
+### 12. Chromie Time (Timewalking Campaigns) server support — port from the StefalWoW fork (new 2026-09-25)
+
+**Why it matters for the bots.** The Zygor/RXP routes are written assuming Chromie Time is
+active: each guide is a *band* of scaled expansion content, and our bots are running
+`Leveling Guides\Classic (1-70)\…Elwynn Forest (1-70)` today. Without CT a bot that out-levels
+the band sees grey quests (XP collapses) while the guide keeps pointing at them, the guides'
+dungeon legs and the `Dungeoning` goal have no expansion-scoped LFG pool to use, and the
+CT conditional/terrain flags are the same phasing dimension item 10's phase-aware target search
+would otherwise trip over silently. It is the structural prerequisite for scaled levelling, not
+a nicety.
+
+**What upstream already gives us** (so the port is smaller than it looks): the update fields
+`UF::ActivePlayerData::UiChromieTimeExpansionID` (`UpdateFields.h:1454`) and
+`UF::CTROptions::ChromieTimeExpansionMask` (`:542`), the gossip option id
+`GossipOptionNpc::ChromieTimeNpc = 40 /*NYI*/` (`GossipDef.h:79`), the `DBCEnums.h` Chromie Time
+constants, the `UIChromieTimeExpansionInfo` DB2 store + metadata, and the ModifierTree 300/301/304
+cases in `CriteriaHandler.cpp`. **Missing**: the packet + handler, `CONDITION_CHROMIE_TIME`, the
+gossip-40 implementation, `Player::SetChromieTime` + its level gates, the persistence column and
+its save/load, the LFG mask parameter, the hotfix loader, the `.chromietime` command and the data.
+
+**What the fork provides** (`stefalwow/`, HEAD `b5d94105`; found 2026-09-25, replacing the
+"NokrebCore's ChromieTime needs their C++" verdict with readable sources):
+
+| Layer | Fork reference |
+|---|---|
+| Packet + handler | `WorldSession::HandleChromieTimeSelectExpansion` (`MiscHandler.cpp:1382`) with `ChromieTimeSelectExpansion`/`…Success` packets; validates the `PlayerInteractionType::ChromieTime` interaction, the level band, and that the value is a `UIChromieTimeExpansionInfo.ID` (DB2 record id, **not** an `Expansions` enum); id `0` = deselect |
+| Player state | `Player::SetChromieTime(int32)` + `SetChromieTimeConditionalFlags(bool)` (`Player.cpp:33601`), writing `UiChromieTimeExpansionID` + `ChromieTimeExpansionMask` (`Player.cpp:18825-18838`) |
+| Level gates | min `10`, entry max `70`, force-cleared at `81` (`Player.h:2520-2522`, `Player.cpp:2320`), citing the 12.0.1 patch note |
+| Persistence | `characters.chromieTimeExpansionId` (+ `timerunningSeasonId`), saved/loaded at `Player.cpp:21337/21490`, re-applied at login |
+| Gossip + command | `GossipOptionNpc::ChromieTimeNpc` handled (`Player.cpp:14661`), the NPC script in `scripts/World/npcs_special.cpp`, `.chromietime` in `cs_misc.cpp` (their RBAC is **1000** — collides with our `.bots` range) |
+| Condition | `CONDITION_CHROMIE_TIME = 61` (`ConditionMgr.h:123`), `ConditionValue1` = a `UIChromieTimeExpansionInfo` id validated against the DB2 store (`0` = any), evaluated at `ConditionMgr.cpp:710/946` |
+| LFG | `GetRandomAndSeasonalDungeons(…, uint32 chromieTimeExpansionMask = 0)` + the filter `!(mask & (1u << dungeon.expansion))` (`LFGMgr.cpp:1766-1772`, `:2233`), caller passing `CtrOptions->ChromieTimeExpansionMask` (`LFGHandler.cpp:148`) |
+| Data | `sql/custom/characters/ChromieTime_characters.sql` (the columns), `sql/custom/hotfixes/ChromieTime_hotfixes.sql` (`ui_chromie_time_expansion_info` as a hotfix table + the loader at `HotfixDatabase.cpp:2219`), `sql/custom/world/Systems/ChromieTime_world.sql` (145 lines of `conditions` rows with type 61 gating world content per CT, e.g. *"Blasted Lands WoD terrain: not active in TBC CT"*) |
+
+**Bot-relevant shortcut:** bots never receive packets or open gossip, so the bot-facing core is
+only *state + conditions + LFG filter* — settable server-side (`SetChromieTime(id)` on login, or a
+`.bots chromietime <botname> <expansion|off>` command with RBAC `1009`). The packet and gossip-40
+paths are the human-facing shell and can land in a second patch.
+
+**Port plan (in order, each step with its acceptance check):**
+1. **Data first.** Read our client's `ui_chromie_time_expansion_info` records from build **69875**
+   and record the mapping (CT id ↔ `Expansions` enum ↔ the guide bands). Decide client-data-only
+   vs the fork's hotfix-table route (the hotfix path buys shippable custom entries + the loader).
+2. **Persistence + state.** The `characters` column, the SEL/REP statements, `SetChromieTime` and
+   the login re-apply, the level gates. *Accept:* set the state, relog, the field and the
+   `character` row still match; a level-81 character has it cleared.
+3. **Condition type 61.** Add, validate and evaluate `CONDITION_CHROMIE_TIME`. *Accept:* a
+   `conditions` row with type 61 flips a canary (a creature/GO condition) when the state changes.
+4. **LFG filter.** Add the mask parameter + the filter and pass it from the handler. *Accept:* the
+   random-dungeon pool for a bot in CT-`Cata` contains no Classic/Wrath dungeons.
+5. **Bot command.** `.bots chromietime <botname> <expansion|off>` (RBAC `1009`) so the state can be
+   driven without a client.
+6. **Packet + gossip-40 + `.chromietime`** for human players (the fork's shell), RBAC renumbered.
+7. **Data rows**: review the fork's world conditions file per row (terrain swaps), and add the CT
+   NPC spawn/gossip rows only if the live NPC is wanted.
+8. **End-to-end verify:** a bot with CT set earns XP on a quest the same bot would find grey
+   without it; the state survives a restart; the LFG pool is expansion-scoped; a terrain row
+   flips; nothing changes for a character past the deactivation level.
+
+**Risks / gotchas:** their client is 68887 (repack) vs our **69875** — take the expansion records
+from our DB2, never their hotfix rows; `lfg_dungeon_data.expansion` must actually be populated
+before the filter does anything; RBAC `1000` collides with `.bots` (`1000-1008`) — use `1009`;
+the CHROMIE_TIME condition is server-side, so bots need no client support; `CTROptions`
+conditional flags interact with item 10's phase-aware search.
+
+**Packaging:** our own patch(es) in the series (the travel estimator takes `0043`, so this starts
+at `0044`), authored on the `bots` branch and published with `work.sh publish` like everything
+else. → `AGENTS.md` (a *Chromie Time* section once it lands).
 
 ### 7. `bot_problematic_quests`: a live triage list of quest defects (legacy `4.15`) — done
 
