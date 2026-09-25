@@ -33,3 +33,4 @@ __pycache__/
 
 # Compose backup written by update-tdb.sh
 /docker-compose.yml.bak
+/stefalwow/

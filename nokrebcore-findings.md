@@ -365,6 +365,49 @@ persistence column), the FSB/NPCBots/NpcLLM/NPCVilian/NPCHero runtime, the `play
 (RBAC id 1000 collision with `.bots`). The four bot-hire config *groups* are inert here — ignore
 them as settings.
 
+## 8. Post-audit: the fork's own sources are public
+
+The repack is a **public fork**: `https://github.com/stevebone/StefalWoW` (master). Cloned as
+a reference into `stefalwow/` (git-ignored, `--depth 1`, HEAD `b5d94105 Scripts/Mardum: added
+script for legion devastator + more db data`). This removes §4.5's binary-archaeology caveat for
+everything *present in the public tree*; the repack's exact state does **not** reproduce, because
+the binary's banner was `fcfc239b8929+` — a *dirty local* build whose commit is not in the
+public repository (`git fetch origin fcfc239b8929` → not found). Treat the clone as "the same
+fork, one local-dirty revision apart".
+
+**What the clone adds over the repack's `patch/` subset** (the repack shipped only part of the
+fork's data):
+
+| Tree | Size / count | What it is | Relevance |
+|---|---|---|---|
+| `src/server/scripts/Custom/Class/{DeathKnight,DemonHunter,Druid,Evoker,Hunter,Mage,Monk,Paladin,Shaman,Warrior,Warlock}/` | 524 KB | per-class spell fixes: `Custom_Warrior_Spell_Fixes.cpp` registers 19 scripts (Berserker Rage, Dreadnaught, Cleave/Whirlwind damage, Wrecking & Shattering Throw, Shield Wall, Rend, Defensive Stance, Second Wind + 2PC/6PC procs, Indomitable, Fervor of Battle, Ravager, Honed Reflexes, Powerful Enrage) | the closest reference for our rotation/proc work (items 1/2/9) — **no** Victory Rush/32216 fix in it |
+| `src/server/scripts/Custom/EasternKingdoms/{ElwynnForest,Stormwind,Westfall,RedridgeMountains,Duskwood,Deadmines,TirisfalGlades}/` | 740 KB | zone NPC scripts; `ElwynnForest/Custom_ElwynnForest_NPCs.cpp` is 32 KB | our bots' zone; worth reading alongside the zone SQL |
+| `src/server/scripts/Custom/FollowshipBots/` | 1.5 MB | the FSB/hired-follower runtime (`Followship_bots_db.cpp` from §4.5) | design reference only |
+| `src/server/scripts/Custom/Nokreb/NPCBots/` | 348 KB | the NPCBots work | design reference only |
+| `src/server/scripts/Custom/{DoomcoreCustom,Pandaria,World,Spells,Player,Contrib,Zandalar}/` | 188/224/56/36/20/20/8 KB | server-specific + zone modules (`Class/`, `EasternKingdoms/` are the big ones) | selective |
+| `sql/custom/{world,characters,hotfixes,auth}/` + `sql/stefal/` | `world/World/**` alone is **117** zone files | *their own* SQL tree, organized by expansion/zone (EasternKingdoms, BrokenIsles, DragonIsles, Draenor, BFA/Zandalar, Pandaria + per-zone files like `EasternKingdoms/ElwyinForest/{Northshire,Goldshire,Eastvale}.sql`) | **bigger than the repack's `patch/` tree** — the follow-up audit target for portable data (zone spawns, quest relations, gameobject spawns) |
+
+**Checks run against the clone** (source-level confirmation of §5/§7):
+
+* **No gameobject quest-giver/ender handling** anywhere in `src/server/scripts/Custom/` (nor in
+  their `Handlers/`): `grep -rl "GAMEOBJECT_TYPE_QUESTGIVER|gameobject_queststarter|SendQuestGiverQuestList"`
+  → no matches. Our `no_starter`/`no_ender` root cause is untouched by the fork too.
+* **No Victory Rush / Victorious State (34428 / 32215 / 32216) work**: same grep over
+  `src/server/scripts/Custom/` → no matches.
+* **No quest-relation write for a single one of our ledger quests** across *their own* SQL tree
+  (`sql/custom/**`, not just the repack's `patch/`): searching
+  `(creature|gameobject)_quest(starter|ender)` rows mentioning ids 37, 45, 46, 47, 60, 62, 71,
+  123, 147, 5545, 26150, 26152, 55173/74/84/86/93, 55879, 55965, 56034, 59254, 72709 → no
+  matches. §5's "expect no ledger closures" holds against the *whole* fork, which makes it a
+  statement about their content coverage rather than about the repack subset.
+
+**Revised recommendation:** unchanged for *files to port* (§6/§7 - standard-table data, through
+`local_sql_fixes/`, never a replay). What changed is the *reference* set: the per-class spell-fix
+modules (`Custom/Class/**`, read before authoring rotation conditions or class fixes) and the
+zone SQL under `sql/custom/world/World/**` (their conventions for quest relations, spawns and
+gameobject data) are now readable source rather than strings, so any future cherry-pick can be
+read and validated instead of guessed. The repack's own tree still must not be replayed.
+
 ## 7. Recommendation
 
 **Does the repack contain fixes we should adopt?** In SQL terms: yes — but only standard-table

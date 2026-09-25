@@ -262,19 +262,35 @@ items always uses the one the guide names.
 
 ### 9. Victory Rush in the baseline warrior rotation (legacy `4.4`)
 
-`Victory Rush` (34428) is an auto-learned warrior ability that is only usable within 20 s
-after the bot lands a killing blow that yields experience/honor, and it "strikes the
-target, causing (47.2 % of Attack Power) damage and healing you for **10 % of your maximum
-health**" (Wowhead; the extracted `SpellEffect.db2` entry for 34428 carries the matching
-`0.1` heal coefficient). It is deliberately left out of the current class baseline priority
-list (`BASELINE_ROTATIONS` / the compiled `bot_rotation` rows under spec `100001`) because
-the condition layer cannot yet express "usable after a kill". Add it as a **low-priority**
-baseline step gated by: the bot knows the spell and it is off cooldown, the recent-kill
-proc (`Victory Rush!`-style aura) is present, **and** `self_hp_max = 90` so it is only cast
-when current health is under 90 % of maximum and the 10 % heal is not wasted. Verify the
-effect against `SpellEffect.db2` (spell 34428) before wiring the condition rows; the
-hand-authored conditions live in
-`local_sql_fixes/characters/2026_09_25_01_characters_bot_rotation_baseline.sql`. (M4)
+`Victory Rush` (34428) is a warrior ability that is only usable within 20 s after the bot
+lands a killing blow that yields experience/honor, and it "strikes the target, causing
+(47.2 % of Attack Power) damage and healing you for **10 % of your maximum health**"
+(Wowhead; the extracted `SpellEffect.db2` entry carries the matching `0.1` heal
+coefficient). **Partly done (2026-09-25):**
+
+* *Data* (shipped): 34428 is step 0 of the warrior baseline list (spec `100001`) with
+  `min_level = 5`, and
+  `local_sql_fixes/characters/2026_09_25_01_characters_bot_rotation_baseline.sql` gates it
+  with `target = victim` + `self_hp_max = 90` (the 10 % heal is only worth a GCD below 90 %
+  health).
+* *The learn path was the open question, and it is answered.* The core implements the
+  chain - `spell_warr_victorious_state` (passive `32215`, `SPELL_AURA_PROC_TRIGGER_SPELL`)
+  procs the Victorious aura `32216`, and `spell_warr_victory_rush` (34428) heals and
+  removes it - but bots knew **neither** spell: `EnsureSpellsKnown` learned only the
+  rotation's own steps and *skipped passives* (so the proc provider could never be
+  granted), and it skipped silently. `BotRotationMgr::EnsureSpellsKnown` now learns
+  passive steps too (marked `passive, proc provider` in the debug log) and logs the
+  *reason* it skipped a step (`level N < M`, `unknown spell`). Live evidence from the
+  instrumentation: `Bot 'Trailbot' does not know rotation spell 34428 yet (level 1 < 5)` -
+  i.e. the guard that had hid Victory Rush from every bot was the level floor, not the
+  data, and from level 5 the spell is taught. This change is on the local `bots` branch
+  (commit after the paused `BotGearMgr` WIP) and must be folded **into patch 0022** at the
+  next `work.sh publish`, not shipped as a patch of its own.
+* *Still open:* the "killing blow that yields experience" gate. `bot_rotation_condition`
+  cannot express it, so until a condition column (e.g. `recent_kill_with_yield`) or a
+  bot-side grant exists, the step is gated only by the Victorious aura the core's own
+  passive provides - correct data, but it cannot fire until the proc exists. Verify by
+  watching a warrior bot's `character_aura` for `32216` after a kill. (M4)
 
 ---
 
