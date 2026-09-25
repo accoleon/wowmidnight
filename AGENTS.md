@@ -4,7 +4,17 @@ Project to stand up a TrinityCore **master** (12.x / Midnight, client build **69
 server on this machine using Docker Compose, per
 <https://trinitycore.info/install/Core-Installation/Docker>.
 
-Last updated: **2026-09-25** (patch 0043: the **bot travel time estimates** — `BotTravelMgr`
+Last updated: **2026-09-25** (patch 0048: the **quest-objective credit paths** — the
+**gameobject loot sources** for item objectives (patch 0046: a chest / node / clickable object
+is clicked with the core's own `GameObject::Use`, and the drop-source hunt is creature-first,
+gameobject second, so the `no_drop_source` loops of quests 5545/26508 are gone), the
+**GAMEOBJECT + TALKTO objective credit** (patch 0047: `KillCreditGO` after a goober's own
+`Use`, `TalkedToCreature` for a talk objective), and the **refused-credit guard** (patch 0048:
+`State::ObjectiveCreditStalled`, so an objective the core refuses is not re-attempted four
+times a second); patches 0044/0045: two stall fixes — the **rotation skip log** is throttled
+to one line per bot + spell (9 405 of 9 913 log lines before) and a bot with **no chosen goal
+now quests** instead of idling forever; patch 0043: the **bot travel time estimates** —
+`BotTravelMgr`
 prices a guide travel target in seconds for **walk / mount / hearthstone** and logs the
 estimate next to the step, estimation only, so the modes can be compared with reality before
 any executor exists; patch 0041: the **bot autogear runtime** — `BotGearMgr` scores a
@@ -192,6 +202,11 @@ existing Midnight stack; the base server instructions above are unaffected unles
 |**Bot autogear runtime** (`BotGearMgr` + `Bot.AutoGear.*`, patch 0041; roadmap item 4)|✅ **implemented + verified live (2026-09-25)** — scores/validates/equips from the bags, the swap keeps the replaced item in the bags, `.bots gear` reports the verdicts|
 |**Rotation learns passive proc providers** (patch 0042; roadmap item 9)|✅ **implemented + verified live (2026-09-25)** — the guard that hid Victory Rush was the level floor, not missing data (`does not know rotation spell 34428 yet (level 1 < 5)`)|
 |**Travel time estimates** (`BotTravelMgr` + `Bot.Travel.Estimates`, patch 0043; roadmap item 5, slice 1)|✅ **implemented + verified live (2026-09-25)** — walk/mount priced from the mmaps path (great-circle fallback marked), hearth gated on the hearthstone item, its cooldown and the homebind gain; `walk 16 s, mount 12 s (x1.6, +2 s mount-up), hearth n/a (not closer to the homebind (bot 109 yd, bind 1282 yd))`. The executor and the taxi/portal/transit modes stay open|
+|**Rotation skip log throttled** (one line per bot + spell, reset on level change/logout; patch 0044)|✅ **implemented + verified live (2026-09-25)** — 9 405 of 9 913 log lines → 7 skip lines in the first minute|
+|**A bot with no chosen goal quests** (the derived default is `Questing`, not the leader-following `Leveling`; patch 0045)|✅ **implemented + verified live (2026-09-25)** — every auto-login pool bot used to stand still forever|
+|**Gameobject item loot** (`BotLootMgr::LootGameObject` + `StoreLootView`; the drop-source hunt is creature-first, gameobject second; patch 0046)|✅ **implemented + verified live (2026-09-25)** — `looted gameobject 'Bundle of Wood' (entry 176793) for item 13872 of quest 5545` ×10 then `turned in quest 5545`; `no_drop_source` stops climbing|
+|**GAMEOBJECT + TALKTO objectives** (`CreditGameObjectObjective` / `CreditTalkToObjective`, patch 0047)|✅ **implemented + verified live (2026-09-25)** — a goober credited quest 877's objective inside `GameObject::Use` (quest left COMPLETE), `talked to 'Sanitron 500'` → `turned in quest 27635`|
+|**Objective credit is not re-attempted once refused** (`State::ObjectiveCreditStalled`, patch 0048)|✅ **implemented + verified live (2026-09-25)** — one `used gameobject` + one `gave up on ... for this step` line against a 4/s loop|
 | General corpse recovery (`BotAI`, `Bot.CorpseRecovery.Enabled`) | ✅ **implemented + verified live (2026-09-25)** |
 | Simulated free auto-repair (`BotLootMgr::RepairEquipment`, `Bot.AutoRepair.Enabled`) | ✅ **implemented + verified live (2026-09-25)** |
 | Ground-effect avoidance stall fix (`HazardAvoidCount`) | ✅ **implemented + verified live (2026-09-25)** |
@@ -1737,6 +1752,107 @@ Not covered: a hearth that is actually `Ready` (needs a bot far from and the bin
 destination), the mount path for a bot that really owns a mount, and any *execution* — see
 roadmap item 5's remaining work.
 
+### Two stall fixes (2026-09-25, patches 0044/0045)
+
+Two defects found while watching the five-bot pool, both now shipped.
+
+**The rotation skip log flooded the file (patch 0044).** Patch 0042's skip diagnostics logged
+one line *per rotation tick* for every gated step: 9 405 of the last 9 913 lines in
+`Server.log`, ~150 lines/second across five bots, which buried every other diagnostic. The
+throttle is now one line per `(bot, spell)`, and it resets when the bot's level changes (a
+level-up ungates steps) or it logs out. Measured after the change: 7 skip lines in the first
+minute, 1 275 log lines total against 9 405/9 913 before.
+
+**A bot with no chosen goal idled forever (patch 0045).** The derived goal default was
+`Leveling`, documented as follow-the-group-leader — so every bot the auto-login pool creates
+(no leader, no group) stood still forever: `Trailbot`, `Halian` and every future pool bot sat
+at level 1 with zero quest events while `.bots list` showed them `in world`. Below max level the
+default now derives `Questing`, so a bot without a stored goal runs the guide routes;
+`Leveling` stays available via `.bots goal` for grouped play. Verified live: the idle pool bots
+started questing (the Elwynn chain cascades from there).
+
+### GameObject loot sources for item objectives (2026-09-25, patch 0046)
+
+An ITEM objective whose item comes out of a chest, a gathering node or a clickable quest object
+was a dead end: the hunt of patch 0027 only resolved *creatures*
+(`creature_loot_template` → `creature_template_difficulty.LootID`), so the step recorded
+`no_drop_source` and bounced between the objective and its turn-in forever — quest 5545's item
+13872 (51 + 27 + 10 `no_drop_source` rows) and quest 26508's item 10958 (16 rows) in the triage
+ledger.
+
+* **`BotLootMgr::LootGameObject`** sits next to `LootCreature`: it drives the client's own
+  click (`GameObject::Use`, the body of `CMSG_GAMEOBJ_USE`, which is what generates the loot of
+  a chest / fishing hole / gathering node from `chestLoot` / `chestPersonalLoot` /
+  `chestPushLoot`, runs the gameobject's script and credits whatever the core credits on use)
+  and then empties the loot view `Use` opened. The money+item storing loop both paths share is
+  now one `StoreLootView(bot, loot)`; the creature path keeps owning its own
+  `SendLoot`/`DoLootRelease`, the gameobject path those of `Use`.
+* **The drop-source hunt is creature-first, gameobject second.** Gameobject entries are
+  resolved from `gameobject_loot_template` (item → loot id, cached) and the loot id →
+  gameobject entries indexed once from the loaded templates through `GameObjectTemplate`'s own
+  loot-id accessors (so a chest's personal/push loot id counts too); the bot walks to the
+  nearest spawned, phase-compatible one whose loot it has not emptied yet.
+  `Player::StoreLootItem` credits the ITEM objective exactly like the creature hunt's corpse
+  loot.
+* `no_drop_source` is now recorded only when *neither* source exists, and its detail separates
+  the remaining data gaps (an item only listed in `gameobject_questitem` with no loot table of
+  its own, an orphaned `gameobject_loot_template` row).
+
+Verified live on the shipped bots: `Bot 'Everard' looted gameobject 'Bundle of Wood' (entry
+176793) for item 13872 of quest 5545` (ten times, then `turned in quest 5545`) and
+`Bot 'Hadrian' looted gameobject 'Glinting Mud' (entry 154357) for item 10958 of quest 26508`.
+The ledger's `last_seen` for both defects stops at 16:18:32 while `no_starter` /
+`prereq_missing` / `not_takeable` / `no_ender` were still being written at 16:50:52 — i.e. the
+ledger stayed live and the drop-source rows stopped climbing. The four rows were then closed
+with `.bots problems fix 5545 no_drop_source` / `fix 26508 no_drop_source`.
+
+### GAMEOBJECT and TALKTO objectives (2026-09-25, patches 0047/0048)
+
+Two objective types with core credit helpers were still unhandled, so the step walked to its
+hint coordinate and burned its budget: GAMEOBJECT (3 078 guide steps / 816 quests) and TALKTO
+(630 / 185).
+
+* **`BotQuestMgr::CreditGameObjectObjective`** finds the incomplete GAMEOBJECT objective's
+  entry (its `ObjectID`), sits the nearest spawn of that entry — the grid search filters on
+  phase, so only gameobjects the bot can see are picked — walks into interaction range, and
+  then takes the faithful path first (patch 0031's precedent): a goober credits its own
+  objective inside `GameObject::Use`, which is what a client's click triggers, and a scripted
+  gameobject gets to credit it too. Only when the objective is still pending afterwards is it
+  credited directly with `Player::KillCreditGO`, the helper the goober path itself calls.
+* **`BotQuestMgr::CreditTalkToObjective`** finds the incomplete TALKTO objective's creature
+  entry, walks into interaction range and credits `Player::TalkedToCreature` — what a quest
+  script's TALK event calls. It is called from a `talk`/`target` step (the leg that carries the
+  interaction, when it has an npc id) and from the objective steps, so either step credits it.
+* `DescribeUnhandledObjectives` no longer classifies GAMEOBJECT as unhandled (it is handled now,
+  with or without a quest item); TALKTO was already outside the list and is now genuinely
+  credited instead of falling through to `objective_no_credit`.
+* `State::GameObjectTarget` remembers the gameobject a step is working on, as `AttackTarget`
+  does for a creature, so neither path re-runs a grid search every action tick.
+
+**One refused credit used to repeat forever (patch 0048).** Both paths re-ran the interaction on
+every action tick whether or not the core credited anything. Quest 69899's `Explorer's Crate`
+sits behind six monster kills and is flagged `SEQUENCED`, so
+`Player::IsQuestObjectiveCompletable` refuses it while they are incomplete: live, one crate was
+used plus a credit attempt **four times a second** for the whole step budget, with none of the
+step's own diagnostics visible. `State::ObjectiveCreditStalled` is now set when an attempt moves
+no objective total, checked at the top of both credit helpers and cleared by `Advance`; the
+helper logs one `gave up on <gameobject|talk> objective ... for this step` line with the reason,
+and the step finishes (a quest the objective still blocks is rewound from its turn-in as
+before).
+
+Verified live end to end, on a bot parked at each objective's own gameobject/creature:
+
+| objective | evidence |
+|---|---|
+| GAMEOBJECT | `Bot 'Varien' used gameobject 'Bubbling Fissure' (entry 3737) for quest 877`, no fallback line — the goober credited it inside `Use` — then the step advanced; `character_queststatus` left quest 877 **`status = 1` (COMPLETE)** with objective data `1` |
+| TALKTO | `Bot 'Varien' talked to 'Sanitron 500' (entry 46185) for quest 27635`, the step advanced, and the bot walked to the giver and ran `turned in quest 27635` |
+| refused credit (patch 0048) | `used gameobject 'Explorer's Crate'` **1×**, `credited gameobject objective ... (the gameobject's use did not credit it)` **1×**, `gave up on gameobject objective of quest 69899 ... for this step` **1×** — against a minute of repeating pairs before |
+
+The test state (the injected quest rows, position and route cursor) was removed again and the
+parked test bot `Varien` restored to its Elwynn frontier; `RestartCount = 0` for
+worldserver/bnetserver/db throughout, and the live config's `Bot.AutoLogin.Min = Max = 5` was
+restored after the pool had been parked for the controlled logins.
+
 ### Quest-item objectives + turn-in retry (2026-09-25, patch 0015)
 
 A questing bot could not finish interaction objectives that require using a quest item:
@@ -2356,7 +2472,26 @@ and is what the Dockerfile applies.
   mount-up) and hearth (cast time + Zygor's 55 s + the walk from the homebind, gated on item
   6948, the 8690 cooldown, the maps and a 100 yd gain), the per-mode state/price/reason
   structs, `Bot.Travel.Estimates` and the single throttled step-entry hook
-  `BotQuestMgr::LogTravelEstimate`).
+  `BotQuestMgr::LogTravelEstimate`), and
+  `0044-Bots-log-a-rotation-skip-once-per-spell-instead-of-e.patch` (the rotation's
+  skip diagnostics log one line per `(bot, spell)` instead of one per tick, reset on a
+  level change and on logout), and
+  `0045-Bots-a-bot-with-no-chosen-goal-quests-instead-of-idl.patch` (the derived goal
+  default below max level is `Questing`, so a pool bot with no leader quests instead of
+  standing still), and
+  `0046-Bots-hunt-gameobject-loot-sources-for-item-objective.patch` (the gameobject
+  half of the ITEM-objective hunt: `BotLootMgr::LootGameObject` clicking the core's own
+  `GameObject::Use`, the shared `StoreLootView`, the `gameobject_loot_template` /
+  `GameObjectTemplate` loot-id resolution and the creature-first ordering), and
+  `0047-Bots-credit-GAMEOBJECT-and-TALKTO-objectives.patch`
+  (`BotQuestMgr::CreditGameObjectObjective` — walk to the objective's gameobject, the
+  goober/script path first, `Player::KillCreditGO` as the fallback — and
+  `CreditTalkToObjective` with `Player::TalkedToCreature`, called from the
+  `talk`/`target` step and from the objective steps; GAMEOBJECT leaves
+  `DescribeUnhandledObjectives`), and
+  `0048-Bots-stop-re-using-a-gameobject-the-core-refused-to-.patch`
+  (`State::ObjectiveCreditStalled`, so a refused GAMEOBJECT/TALKTO credit is attempted
+  once per step and logged once, instead of every action tick).
   Patches are applied in lexical order.
 - **Development happens on a local `bots` branch** in `trinitycore/`, managed by
   `local_sql_fixes/cpp/work.sh` (`start` seeds the branch from the series with one commit
@@ -3735,4 +3870,48 @@ bot itemid: 2026-09-25: patch 0040 (roadmap item 8) carries the guide's item id 
              consumed it.)
              This also re-proved the patch-0015 machinery on a clean bot: quest 26391 was
              accepted, the fires were sprayed, and the route advanced to its objective step.
+bot objgoal:2026-09-25: patches 0046/0047/0048 (roadmap item 6's GAMEOBJECT + TALKTO half).
+             The ITEM-objective hunt now also clicks gameobjects (patch 0046), GAMEOBJECT
+             objectives are credited by reaching their gameobject (goober
+             `GameObject::Use` first, `Player::KillCreditGO` as the fallback) and TALKTO
+             objectives by `Player::TalkedToCreature` (patch 0047), and a refused credit is
+             attempted once per step instead of every tick (patch 0048, `State::
+             ObjectiveCreditStalled`).
+             Verified live on the shipped-example bots and on a parked test bot:
+             * gameobject *loot* (006): `Bot 'Everard' looted gameobject 'Bundle of Wood'
+               (entry 176793) for item 13872 of quest 5545` x10 and then `turned in quest
+               5545`; `Bot 'Hadrian' looted gameobject 'Glinting Mud' (entry 154357) for item
+               10958 of quest 26508`. The ledger's `no_drop_source` rows stopped at
+               16:18:32 while `no_starter`/`prereq_missing`/`not_takeable`/`no_ender` were
+               still being written at 16:50:52 (ledger live, defect gone); all four rows were
+               then closed with `.bots problems fix 5545|26508 no_drop_source`.
+             * GAMEOBJECT objective (007): with quest 877 (single objective, gameobject
+               `Bubbling Fissure` 3737, Northern Barrens guide step 177) injected on the
+               parked `Varien`, one `used gameobject 'Bubbling Fissure' (entry 3737) for
+               quest 877` — and **no** "the gameobject's use did not credit it" fallback
+               line, i.e. the goober credited it inside `Use` — after which the step
+               advanced and `character_queststatus` held quest 877 `status = 1` (COMPLETE)
+               with `character_queststatus_objectives` data `1`.
+             * TALKTO objective (007): quest 27635 (`Sanitron 500`, Gnome Starter step 18)
+               gave `talked to 'Sanitron 500' (entry 46185) for quest 27635`, the step
+               advanced past its objective steps, and the bot walked to the giver and ran
+               `turned in quest 27635`.
+             * refused credit (008): quest 69899's `Explorer's Crate` (SEQUENCED behind six
+               incomplete monster objectives, so `IsQuestObjectiveCompletable` refuses it)
+               produced exactly one `used gameobject 'Explorer's Crate'`, one `credited
+               gameobject objective ... (the gameobject's use did not credit it)` and one
+               `gave up on gameobject objective of quest 69899 (entry 378891) for this step`
+               — against a minute of repeating pairs before the change.
+             Test state removed again (injected quest rows, position and route cursor) and
+             `Varien` restored to the Elwynn frontier with `Bot.AutoLogin.Min = Max = 5`;
+             `RestartCount = 0` for worldserver/bnetserver/db.
+bot stallfix:2026-09-25: patches 0044/0045 (the two stalls found watching the five-bot pool).
+             0044: the rotation skip diagnostics logged per tick — 9 405 of the last
+             9 913 `Server.log` lines — and now log once per `(bot, spell)`, reset on a level
+             change and on logout; measured 7 skip lines in the first minute after the fix.
+             0045: the derived goal default was the leader-following `Leveling`, so every bot
+             the auto-login pool creates (no leader, no group) stood still forever at level 1
+             with zero quest events; below max level it now derives `Questing` and the pool
+             bots run the guide routes. Series is 45 patches at that point;
+             `apply-patches.sh --check` OK.
 ```

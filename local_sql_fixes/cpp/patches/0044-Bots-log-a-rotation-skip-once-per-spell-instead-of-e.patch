@@ -1,0 +1,95 @@
+From fbc5ca68d09f1e6a503ce69b12573ab2f2012258 Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Fri, 25 Sep 2026 09:20:28 -0700
+Subject: [PATCH] Bots: log a rotation skip once per spell instead of every
+ tick
+
+Patch 0042's skip diagnostics logged one line per rotation tick for every gated
+step, which is ~150 lines/second across five bots - 9 405 of the last 9 913 log
+lines - and buried every other diagnostic. One line per (bot, spell) now, and the
+throttle resets when the bot's level changes (a level-up ungates steps) or it logs
+out. Measured after the change: 7 skip lines in the first minute, 1 275 log lines
+total, against 9 405/9 913 before.
+---
+ src/server/game/Bots/BotRotationMgr.cpp | 21 +++++++++++++++++----
+ src/server/game/Bots/BotRotationMgr.h   |  8 ++++++++
+ 2 files changed, 25 insertions(+), 4 deletions(-)
+
+diff --git a/src/server/game/Bots/BotRotationMgr.cpp b/src/server/game/Bots/BotRotationMgr.cpp
+index ea2137050b..952ad26743 100644
+--- a/src/server/game/Bots/BotRotationMgr.cpp
++++ b/src/server/game/Bots/BotRotationMgr.cpp
+@@ -254,6 +254,8 @@ void BotRotationMgr::Load()
+ void BotRotationMgr::StopBot(ObjectGuid guid)
+ {
+     _nextActionMs.erase(guid);
++    _skipLogLevel.erase(guid);
++    _skipLogged.erase(guid);
+ }
+ 
+ void BotRotationMgr::ClearBotRotation(ObjectGuid guid)
+@@ -424,6 +426,15 @@ void BotRotationMgr::SaveBotRotation(ObjectGuid guid, uint32 specId)
+ 
+ void BotRotationMgr::EnsureSpellsKnown(Player* bot, std::vector<BotRotationStep> const& steps)
+ {
++    ObjectGuid const guid = bot->GetGUID();
++
++    // A level-up changes which steps are still gated, so the throttle resets.
++    if (_skipLogLevel[guid] != bot->GetLevel())
++    {
++        _skipLogLevel[guid] = bot->GetLevel();
++        _skipLogged[guid].clear();
++    }
++
+     for (BotRotationStep const& step : steps)
+     {
+         if (!step.SpellId || bot->HasSpell(step.SpellId))
+@@ -434,16 +445,18 @@ void BotRotationMgr::EnsureSpellsKnown(Player* bot, std::vector<BotRotationStep>
+         // abilities are floored at the specialization unlock level (10).
+         if (bot->GetLevel() < step.MinLevel)
+         {
+-            TC_LOG_DEBUG("bots", "Bot '{}' does not know rotation spell {} yet (level {} < {})",
+-                bot->GetName(), step.SpellId, bot->GetLevel(), step.MinLevel);
++            if (_skipLogged[guid].insert(step.SpellId).second)
++                TC_LOG_DEBUG("bots", "Bot '{}' does not know rotation spell {} yet (level {} < {})",
++                    bot->GetName(), step.SpellId, bot->GetLevel(), step.MinLevel);
+             continue;
+         }
+ 
+         SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(step.SpellId, DIFFICULTY_NONE);
+         if (!spellInfo)
+         {
+-            TC_LOG_DEBUG("bots", "Bot '{}' cannot learn rotation spell {}: unknown spell",
+-                bot->GetName(), step.SpellId);
++            if (_skipLogged[guid].insert(step.SpellId).second)
++                TC_LOG_DEBUG("bots", "Bot '{}' cannot learn rotation spell {}: unknown spell",
++                    bot->GetName(), step.SpellId);
+             continue;
+         }
+ 
+diff --git a/src/server/game/Bots/BotRotationMgr.h b/src/server/game/Bots/BotRotationMgr.h
+index 056addc13a..c45004f8e2 100644
+--- a/src/server/game/Bots/BotRotationMgr.h
++++ b/src/server/game/Bots/BotRotationMgr.h
+@@ -22,6 +22,7 @@
+ #include "ObjectGuid.h"
+ #include "Optional.h"
+ #include <map>
++#include <set>
+ #include <string>
+ #include <string_view>
+ #include <vector>
+@@ -194,6 +195,13 @@ private:
+     std::map<ObjectGuid, uint32> _storedRotation;
+     /// Throttle state: earliest next action time per bot.
+     std::map<ObjectGuid, uint32> _nextActionMs;
++
++    // Skip-reason log throttle: patch 0042 logged one line per rotation tick for
++    // every gated step (thousands of lines a minute for a handful of bots), which
++    // buried every other diagnostic. One line per (bot, spell); the set is cleared
++    // when the bot's level changes (a level-up ungates steps) or it logs out.
++    std::map<ObjectGuid, uint8> _skipLogLevel;
++    std::map<ObjectGuid, std::set<uint32>> _skipLogged;
+     bool _loaded = false;
+ };
+ 

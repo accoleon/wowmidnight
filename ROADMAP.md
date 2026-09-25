@@ -208,26 +208,27 @@ also what would make the mount estimate executable), and measuring taxi hops ins
 estimating them (`LibTaxi`-style learned cache). Until the executor exists, long cross-zone
 `goto` steps stay watchdog-bounded.
 
-### 6. Objective types with no handler (legacy `4.10` residual) — ⏸ PAUSED 2026-09-25 (not started)
+### 6. Objective types with no handler (legacy `4.10` residual) — 🔶 GAMEOBJECT + TALKTO done 2026-09-25 (patches 0046-0048); CRITERIA_TREE + PROGRESS_BAR open
 
-The ITEM objective path is done (item 18), but the other objective types are still
-unhandled — for those the guide step only walks to its hint coordinate and times out:
+The ITEM objective path was done first (item 18); the gameobject and talk halves followed on
+2026-09-25 (see item 31). What is left of the table:
 
-|objective type|guide steps|quests|
-|---|---|---|
-|`GAMEOBJECT`|3 078|816|
-|`CRITERIA_TREE`|1 059|428|
-|`PROGRESS_BAR`|668|242|
-|`TALKTO`|630|185|
+|objective type|guide steps|quests|state|
+|---|---|---|---|
+|`GAMEOBJECT`|3 078|816|✅ handled (patch 0047) — the objective's gameobject is walked to and used; a refused credit is attempted once per step (0048)|
+|`TALKTO`|630|185|✅ handled (patch 0047) — `Player::TalkedToCreature` from the talk/objective step|
+|`CRITERIA_TREE`|1 059|428|❌ open — credited only through `Player::KillCreditCriteriaTreeObjective`, which needs the tree's *criteria* to be evaluated; no bot-side path|
+|`PROGRESS_BAR`|668|242|❌ open — the objective is a progress-bar aggregate over other objectives; partial credit exists, the completion condition does not|
 
 `AREA_TRIGGER_ENTER`/`EXIT` (19/20) are credited by *area trigger entities*
 (`AreaTrigger.cpp` → `UpdateQuestObjectiveProgress`), which is server-side and needs no
 client packet — untested here. `AREATRIGGER` exploration quests are credited at the guide
-point (patch 0031). Next: a game-object objective handler (spawn search by
-`gameobject_questitem` / the objective's `ObjectID`, walk into interaction range, credit)
-and the same triage the ITEM path got. The `bot_problematic_quests` ledger (item 7 → 25)
-already records the steps that fail for this reason as `objective_unhandled` rows, with the
-objective type and id in `detail`, so the work list fills up as the bots hit them.
+point (patch 0031). Next: a CRITERIA_TREE handler (the objective's `ObjectID` is a
+`criteria_tree` id; the criteria behind it are the real work) and the PROGRESS_BAR
+completion check, with the same triage the ITEM path got. The `bot_problematic_quests`
+ledger (item 7 → 25) records the steps that still fail for this reason as
+`objective_unhandled` rows, with the objective type and id in `detail`, so the work list
+fills up as the bots hit them.
 
 ### 12. Chromie Time (Timewalking Campaigns) server support — port from the StefalWoW fork (new 2026-09-25)
 
@@ -369,6 +370,28 @@ coefficient). **Partly done (2026-09-25):**
 
 One line per finished item: what shipped, the patch, and the `AGENTS.md` section that
 documents the behaviour.
+
+31. **Gameobject loot sources + GAMEOBJECT/TALKTO objectives** — ✅ 2026-09-25, patches
+    0046/0047/0048 (item 6's gameobject/talk half). The ITEM-objective hunt gained a
+    gameobject path (`BotLootMgr::LootGameObject` driving the core's own `GameObject::Use`,
+    one shared `StoreLootView`, the `gameobject_loot_template` → `GameObjectTemplate`
+    loot-id resolution, creature-first ordering), so a chest/node/clickable-object item is
+    collected instead of looping on `no_drop_source` (quest 5545 item 13872 ×10 looted and
+    turned in; quest 26508 item 10958 looted). GAMEOBJECT objectives are credited by
+    reaching their gameobject (goober `Use` first, `Player::KillCreditGO` as the fallback)
+    and TALKTO objectives by `Player::TalkedToCreature`; a refused credit is attempted once
+    per step (`State::ObjectiveCreditStalled`, patch 0048) instead of four times a second.
+    Verified live on the shipped image: quest 877 left COMPLETE, quest 27635 credited and
+    turned in, and the refused-credit scenario logged exactly one use + one give-up line.
+    → `AGENTS.md` *GameObject loot sources* / *GAMEOBJECT and TALKTO objectives*.
+
+32. **Two stalls: the rotation skip log and the idle pool bots** — ✅ 2026-09-25, patches
+    0044/0045. Patch 0042's skip diagnostics logged per rotation tick (9 405 of the last
+    9 913 `Server.log` lines); the throttle is now one line per `(bot, spell)`, reset on a
+    level change and on logout (7 skip lines in the first minute after). The derived goal
+    default was the leader-following `Leveling`, so every bot the auto-login pool created
+    stood still forever at level 1 with zero quest events; below max level it now derives
+    `Questing` and the pool bots run the guide routes. → `AGENTS.md` *Two stall fixes*.
 
 
 30. **Mine the NokrebCore repack for portable fixes and features** - [OK] 2026-09-25 (requested;

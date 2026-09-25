@@ -1,0 +1,40 @@
+From fe0aa016fb9e3febd0b4716eda7b9fb91670dbf2 Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Fri, 25 Sep 2026 09:20:28 -0700
+Subject: [PATCH] Bots: a bot with no chosen goal quests instead of idling
+
+The derived goal default was Leveling, documented as follow-the-group-leader, so
+every bot the auto-login pool creates - no leader, no group - stood still forever
+(Trailbot, Halian and every future pool bot, at level 1 with zero quest events).
+The default now derives Questing, so a below-max bot without a stored goal runs the
+guide routes; Leveling stays available via .bots goal for grouped play.
+---
+ src/server/game/Bots/BotMgr.cpp | 7 +++++--
+ 1 file changed, 5 insertions(+), 2 deletions(-)
+
+diff --git a/src/server/game/Bots/BotMgr.cpp b/src/server/game/Bots/BotMgr.cpp
+index bf848a428b..827327173c 100644
+--- a/src/server/game/Bots/BotMgr.cpp
++++ b/src/server/game/Bots/BotMgr.cpp
+@@ -739,7 +739,7 @@ BotGoal BotMgr::GetBotGoal(Player* bot) const
+     if (itr != _botGoals.end())
+         goal = itr->second;
+     else
+-        goal = atMaxLevel ? BotGoal::None : BotGoal::Leveling;
++        goal = atMaxLevel ? BotGoal::None : BotGoal::Questing;
+ 
+     // A leveling goal only makes sense below max level; once the bot reaches
+     // max level it is reported as having no goal until another one is selected.
+@@ -832,8 +832,11 @@ void BotMgr::LoadBotGoal(ObjectGuid guid)
+     BotGoal goal = BotGoal::None;
+     if (CharacterCacheEntry const* entry = sCharacterCache->GetCharacterCacheByGuid(guid))
+     {
++        // Below max level a bot that has never had a goal chosen for it quests -
++        // the old default (`Leveling` = follow the group leader) left every bot
++        // the auto-login pool creates standing still, since it has no leader.
+         if (entry->Level < sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL))
+-            goal = BotGoal::Leveling;
++            goal = BotGoal::Questing;
+     }
+ 
+     _botGoals[guid] = goal;
