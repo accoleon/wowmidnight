@@ -1,0 +1,421 @@
+#!/usr/bin/env bash
+#
+# Fast C++ iteration loop for the bot framework (and any other C++ change).
+#
+# The canonical path (./build-trinitycore.sh + `docker compose up
+# --force-recreate`) rebuilds a *fresh* source tree in the builder stage, so make
+# recompiles every translation unit (~1665 of them, ~36 s) and the image has to
+# be re-exported and the containers recreated. That is the right thing for a
+# release image, and too slow for "change one line and look at it".
+#
+# This script keeps a long-lived builder container with a persistent cmake build
+# directory and ccache, so a changed file costs one translation unit plus the
+# link, and deploys only the *artifacts* (worldserver is a single 47 MB binary,
+# /usr/local/lib is 96 KB) into the running container before restarting it. The
+# image, the 4.2 GB sql layer and the compose containers are left alone.
+#
+# Usage:
+#   ./dev-loop.sh                 build the working tree, deploy, restart
+#   ./dev-loop.sh --watch         ... and repeat whenever a source file changes
+#   ./dev-loop.sh --configure     force a cmake (re)configure first (implies --force)
+#   ./dev-loop.sh --build-only    stop after the build (no deploy, no restart)
+#   ./dev-loop.sh --no-restart    deploy but do not restart the container
+#   ./dev-loop.sh --status        show the builder state
+#   ./dev-loop.sh --reset         drop the builder container + build/ccache volumes
+#
+# Environment:
+#   JOBS=16               parallel compile jobs (default: all cores)
+#   SRC=trinitycore       source tree to build (read-only mount)
+#
+# Notes:
+# * The source tree is mounted **read-only**, so this can never dirty
+#   trinitycore/ (the canonical build owns that invariant). Because of that the
+#   revision stamp in `worldserver --version` may lose its `+` dirty marker.
+# * Binaries come from the build tree (no `cmake --install`), so the configure
+#   adds `-DCMAKE_BUILD_RPATH=$ORIGIN/../lib`: the image resolves
+#   libopenssl_ed25519.so out of /usr/local/lib through $ORIGIN/../lib, and a
+#   binary without it exits 127 in a restart loop. Every deploy is checked with
+#   `ldd` inside the container before the restart and rolled back if anything is
+#   unresolvable, so a bad build cannot take the stack down.
+# * The build directory is `/build` inside a named volume, so the first run pays
+#   a cmake configure (~15 s) and a full build; every later run is incremental.
+# * SQL/config changes do not need any of this: `.reload config` picks up
+#   configs/worldserver.conf, and a `sql/updates` change can be copied into the
+#   container and applied by restarting it (`--sql`).
+#
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SRC="${SRC:-$ROOT/trinitycore}"
+BUILDER="${BUILDER:-wowmidnight-builder}"
+BUILDER_IMAGE="${BUILDER_IMAGE:-trinitycore/circle-ci:debian-13-builder}"
+BUILD_VOLUME="${BUILD_VOLUME:-wowmidnight-builder-build}"
+CCACHE_VOLUME="${CCACHE_VOLUME:-wowmidnight-builder-ccache}"
+WORLD_CONTAINER="${WORLD_CONTAINER:-wowmidnight-worldserver}"
+BNET_CONTAINER="${BNET_CONTAINER:-wowmidnight-bnetserver}"
+DEPLOY_DIR="${DEPLOY_DIR:-$ROOT/build/deploy}"
+JOBS="${JOBS:-$(nproc)}"
+STAMP="$ROOT/build/.dev-loop-stamp"
+
+WATCH=0
+CONFIGURE=0
+FORCE=0
+DEPLOY=1
+RESTART=1
+SQL_ONLY=0
+
+log() { printf '\n=== %s ===\n' "$*"; }
+die() { printf 'error: %s\n' "$*" >&2; exit 1; }
+
+usage() { sed -n '2,/^set -euo/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' | sed '$d'; }
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --watch) WATCH=1 ;;
+        --configure) CONFIGURE=1; FORCE=1 ;;
+        --force) FORCE=1 ;;
+        --build-only) DEPLOY=0; RESTART=0 ;;
+        --no-restart) RESTART=0 ;;
+        --sql) SQL_ONLY=1 ;;
+        --status) STATUS=1 ;;
+        --reset) RESET=1 ;;
+        -h|--help) usage; exit 0 ;;
+        *) die "unknown option '$1' (try --help)" ;;
+    esac
+    shift
+done
+
+require_docker() {
+    docker info >/dev/null 2>&1 || die "cannot talk to the Docker daemon"
+}
+
+# --- builder container ------------------------------------------------------
+
+ensure_builder() {
+    if docker inspect "$BUILDER" >/dev/null 2>&1; then
+        [ "$(docker inspect -f '{{.State.Running}}' "$BUILDER")" = "true" ] || docker start "$BUILDER" >/dev/null
+        return 0
+    fi
+
+    docker image inspect "$BUILDER_IMAGE" >/dev/null 2>&1 \
+        || die "builder image $BUILDER_IMAGE is missing (run ./build-trinitycore.sh once)"
+
+    log "Creating builder container $BUILDER"
+    printf 'source   : %s (read-only)\nbuild    : volume %s -> /build\nccache   : volume %s -> /ccache\n' \
+        "$SRC" "$BUILD_VOLUME" "$CCACHE_VOLUME"
+    docker run -d --name "$BUILDER" \
+        --entrypoint sleep \
+        -v "$SRC":/src:ro \
+        -v "$BUILD_VOLUME":/build \
+        -v "$CCACHE_VOLUME":/ccache \
+        -e CCACHE_DIR=/ccache \
+        -e CCACHE_SLOPPINESS=pch_defines,time_macros \
+        "$BUILDER_IMAGE" infinity >/dev/null
+}
+
+# The build/ccache volumes are root-owned, so exec as root: the builders only
+# ever touch /build and /ccache, never the (read-only) source mount.
+bexec() { docker exec -u 0 -w / "$BUILDER" "$@"; }
+
+# Where cmake puts each binary in the build tree (RUNTIME_OUTPUT_DIRECTORY is
+# <build>/bin/<config>/bin, so resolve the config directory instead of assuming
+# Release). The dev loop intentionally does not run `cmake --install` (that would
+# require every target to be built); the build-tree binaries are the same objects
+# the install would copy, and their RPATH pointing into the build tree is
+# harmless because the container resolves /usr/local/lib through ld.so's cache.
+artifact_path() {
+    local dir
+    dir="$(bexec sh -c 'ls -1d /build/bin/*/bin 2>/dev/null | head -1')"
+    [ -n "$dir" ] || die "no build output directory under /build/bin - run with --configure"
+    printf '%s/%s' "$dir" "$1"
+}
+
+configure_if_needed() {
+    # The source tree is bind-mounted from the host (uid != container root), which
+    # makes git refuse to read it ("detected dubious ownership"): without this the
+    # revision stamp silently falls back to "unknown (Archived)".
+    if ! bexec git config --global --get-all safe.directory 2>/dev/null | grep -qx '/src'; then
+        bexec git config --global --add safe.directory /src
+    fi
+
+    if [ "$CONFIGURE" != 1 ] && bexec test -f /build/CMakeCache.txt; then
+        return 0
+    fi
+
+    log "cmake configure (one-off, ~15 s; re-run adds changed flags, use --reset to wipe)"
+    bexec cmake -S /src -B /build \
+        -DWITH_WARNINGS=1 \
+        -DWITH_WARNINGS_AS_ERRORS=1 \
+        -DWITH_COREDEBUG=0 \
+        -DUSE_COREPCH=1 \
+        -DUSE_SCRIPTPCH=1 \
+        -DTOOLS=1 \
+        -DSCRIPTS=static \
+        -DSERVERS=1 \
+        -DNOJEM=0 \
+        -DBUILD_TESTING=0 \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+        -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+        -DCMAKE_INSTALL_PREFIX=bin/check_install \
+        -DCMAKE_INSTALL_RPATH='$ORIGIN/../lib' \
+        -DCMAKE_BUILD_RPATH='$ORIGIN/../lib' >/dev/null
+}
+
+# --- build ------------------------------------------------------------------
+
+build() {
+    local started ended
+    started=$(date +%s)
+
+    log "Building (incremental, -j$JOBS)"
+    bexec cmake --build /build --target worldserver bnetserver -j"$JOBS" -- -k
+
+    ended=$(date +%s)
+    printf 'build: %ss\n' "$((ended - started))"
+}
+
+# --- deploy -----------------------------------------------------------------
+
+# The container each artifact belongs to (both are the same image, but each
+# runs one process, so a binary is only useful in its own container).
+target_container() {
+    case "$1" in
+        worldserver) printf '%s' "$WORLD_CONTAINER" ;;
+        bnetserver)  printf '%s' "$BNET_CONTAINER" ;;
+        *) die "unknown artifact '$1'" ;;
+    esac
+}
+
+deployed_hash() {
+    docker exec "$(target_container "$1")" md5sum "/usr/local/bin/$1" 2>/dev/null | awk '{ print $1 }'
+}
+
+built_hash() {
+    bexec md5sum "$(artifact_path "$1")" | awk '{ print $1 }'
+}
+
+# What this script last put into the container. A dev build never matches the
+# image's binary byte-for-byte (different build directory, RUNPATH and revision
+# stamp), so comparing against the container alone would redeploy - and restart -
+# bnetserver on every single cycle even when none of its inputs changed.
+last_deployed_hash() {
+    local file="$DEPLOY_DIR/.last-$1.md5"
+    [ -f "$file" ] && cat "$file" || true
+}
+
+record_deployed_hash() {
+    mkdir -p "$DEPLOY_DIR"
+    printf '%s\n' "$2" > "$DEPLOY_DIR/.last-$1.md5"
+}
+
+# A build-tree binary carries a build-tree RUNPATH; if that (or anything else)
+# leaves a library unresolvable in the runtime image the process dies with
+# status 127 in a restart loop, which is exactly what must never happen
+# unnoticed. Check it before the container is restarted.
+verify_binary() {
+    local container="$1" bin="$2" out
+    if ! out=$(docker exec "$container" ldd "/usr/local/bin/$bin" 2>&1); then
+        printf 'warning: could not run ldd on %s; skipping the check\n' "$bin" >&2
+        return 0
+    fi
+
+    if printf '%s\n' "$out" | grep -q 'not found'; then
+        printf '%s\n' "$out" | grep 'not found' >&2
+        return 1
+    fi
+
+    return 0
+}
+
+# Startup marker per container: worldserver logs "World initialized ..." once the
+# maps are up, bnetserver's is its realm banner.
+container_marker() {
+    case "$1" in
+        *bnetserver*) printf 'Added realm' ;;
+        *) printf 'World initialized' ;;
+    esac
+}
+
+# Wait until the container has logged a *new* startup marker, so the previous
+# run's log lines cannot make the wait return immediately.
+restart_container() {
+    local container="$1" before now started marker
+    marker="$(container_marker "$container")"
+    started=$(date +%s)
+    before=$(docker logs "$container" 2>&1 | grep -c "$marker" || true)
+
+    log "Restarting $container"
+    docker restart "$container" >/dev/null
+
+    for _ in $(seq 1 180); do
+        now=$(docker logs "$container" 2>&1 | grep -c "$marker" || true)
+        if [ "$now" -gt "$before" ]; then
+            printf '%s ready again after %ss\n' "$container" "$(( $(date +%s) - started ))"
+            return 0
+        fi
+        sleep 1
+    done
+
+    printf 'warning: %s did not report a new startup within 180s (check docker logs)\n' "$container" >&2
+}
+
+deploy() {
+    local changed=() bin target hash_built hash_running
+    mkdir -p "$DEPLOY_DIR"
+
+    for bin in worldserver bnetserver; do
+        target="$(target_container "$bin")"
+        hash_built="$(built_hash "$bin")"
+
+        if [ "$hash_built" = "$(last_deployed_hash "$bin")" ] && [ "$hash_built" = "$(deployed_hash "$bin")" ]; then
+            printf '%s: unchanged\n' "$bin"
+            continue
+        fi
+
+        # Keep the current binary next to the new one, so a bad deploy can be
+        # rolled back without rebuilding or touching the image.
+        docker cp "$target:/usr/local/bin/$bin" "$DEPLOY_DIR/$bin.prev" >/dev/null 2>&1 || true
+        docker cp "$BUILDER:$(artifact_path "$bin")" "$DEPLOY_DIR/$bin" >/dev/null
+        docker cp "$DEPLOY_DIR/$bin" "$target:/usr/local/bin/$bin"
+
+        if ! verify_binary "$target" "$bin"; then
+            printf '%s: the container cannot resolve its libraries; rolling back\n' "$bin" >&2
+            if [ -f "$DEPLOY_DIR/$bin.prev" ]; then
+                docker cp "$DEPLOY_DIR/$bin.prev" "$target:/usr/local/bin/$bin" >/dev/null
+                die "$bin rolled back; a cmake flag probably changed - re-run with --configure (see the RUNPATH with: docker exec $target ldd /usr/local/bin/$bin)"
+            fi
+            die "$bin is broken and there is no previous binary to restore; fix the RUNPATH and rebuild"
+        fi
+
+        changed+=("$bin")
+        record_deployed_hash "$bin" "$hash_built"
+        printf '%s: deployed to %s (%s)\n' "$bin" "$target" "$(numfmt --to=iec "$(stat -c%s "$DEPLOY_DIR/$bin")")"
+    done
+
+    # Refresh the runtime libraries too when the build tree has them (96 KB).
+    if bexec test -d /build/bin/check_install/lib; then
+        docker cp "$BUILDER:/build/bin/check_install/lib/." "$WORLD_CONTAINER:/usr/local/lib/" >/dev/null 2>&1 || true
+    fi
+
+    [ "${#changed[@]}" -gt 0 ] || { printf 'nothing to deploy\n'; return 0; }
+
+    if [ "$RESTART" != 1 ]; then
+        printf 'restart skipped (--no-restart); the new binaries are in place\n'
+        return 0
+    fi
+
+    for bin in "${changed[@]}"; do
+        restart_container "$(target_container "$bin")"
+    done
+}
+
+deploy_sql() {
+    log "Deploying sql/ changes into $WORLD_CONTAINER"
+    local sql_root="$SRC/sql"
+    [ -d "$sql_root" ] || die "no sql tree at $sql_root"
+    docker cp "$sql_root/updates/." "$WORLD_CONTAINER:/home/circleci/project/sql/updates/"
+    printf 'sql/updates copied; the auto-updater applies new/changed files on the next start\n'
+    if [ "$RESTART" = 1 ]; then
+        restart_container "$WORLD_CONTAINER"
+    fi
+}
+
+# --- watch ------------------------------------------------------------------
+
+changed_since_stamp() {
+    [ -f "$STAMP" ] || return 0
+    [ -n "$(find "$SRC/src" "$SRC/sql" -newer "$STAMP" -print -quit 2>/dev/null)" ]
+}
+
+touch_stamp() { mkdir -p "$(dirname "$STAMP")"; touch "$STAMP"; }
+
+signature() {
+    # Cheap change fingerprint: newest modification time under the source tree.
+    find "$SRC/src" "$SRC/sql" -type f -printf '%T@\n' 2>/dev/null | sort -rn | head -1
+}
+
+cycle() {
+    local -a changed=()
+    local entry only_sql=0
+
+    if [ -f "$STAMP" ]; then
+        mapfile -t changed < <(find "$SRC/src" "$SRC/sql" -newer "$STAMP" 2>/dev/null)
+    fi
+
+    # A cycle that only touched sql/updates can skip the compiler entirely: the
+    # file is copied into the container and applied by the auto-updater. No
+    # changed file at all (or an explicit --force) means "build".
+    if [ "$FORCE" != 1 ] && [ "${#changed[@]}" -gt 0 ]; then
+        only_sql=1
+        for entry in "${changed[@]}"; do
+            case "$entry" in
+                "$SRC/sql/"*) ;;
+                *) only_sql=0; break ;;
+            esac
+        done
+    fi
+
+    if [ "$only_sql" = 1 ]; then
+        deploy_sql
+    else
+        build
+        [ "$DEPLOY" = 1 ] && deploy
+    fi
+
+    touch_stamp
+}
+
+# --- status -----------------------------------------------------------------
+
+if [ "${STATUS:-0}" = 1 ]; then
+    [ -d "$SRC/.git" ] || die "no source clone at $SRC"
+    printf 'source   : %s (%s)\n' "$SRC" "$(git -C "$SRC" rev-parse --short=12 HEAD)"
+    if docker inspect "$BUILDER" >/dev/null 2>&1; then
+        printf 'builder  : %s (%s)\n' "$BUILDER" "$(docker inspect -f '{{.State.Status}}' "$BUILDER")"
+        printf 'cmake    : %s\n' "$(bexec sh -c 'test -f /build/CMakeCache.txt && echo configured || echo "not configured"')"
+        bexec sh -c 'BIN=$(ls -1d /build/bin/*/bin 2>/dev/null | head -1); test -n "$BIN" && test -f "$BIN/worldserver" && { printf "artifact : %s/worldserver (%s)\n" "$BIN" "$(stat -c%s "$BIN/worldserver")"; stat -c "built    : %y" "$BIN/worldserver"; } || echo "artifact : none"'
+    else
+        printf 'builder  : not created yet\n'
+    fi
+    exit 0
+fi
+
+if [ "${RESET:-0}" = 1 ]; then
+    log "Resetting the dev loop"
+    docker rm -f "$BUILDER" >/dev/null 2>&1 || true
+    docker volume rm "$BUILD_VOLUME" "$CCACHE_VOLUME" >/dev/null 2>&1 || true
+    rm -rf "$DEPLOY_DIR" "$STAMP"
+    printf 'builder container, build/ccache volumes and deploy dir removed\n'
+    exit 0
+fi
+
+require_docker
+[ -d "$SRC/src" ] || die "no source tree at $SRC"
+
+if [ "$SQL_ONLY" = 1 ]; then
+    deploy_sql
+    exit 0
+fi
+
+ensure_builder
+configure_if_needed
+
+if [ "$WATCH" = 1 ]; then
+    log "Watching $SRC (Ctrl-C to stop; the first cycle runs now)"
+    cycle
+    while true; do
+        if changed_since_stamp; then
+            cycle
+        else
+            sleep 1
+        fi
+    done
+fi
+
+if [ "$FORCE" != 1 ] && [ -f "$STAMP" ] && ! changed_since_stamp; then
+    printf 'no source change since the last cycle (use --watch to wait for one, --force to rebuild anyway)\n'
+    exit 0
+fi
+
+cycle

@@ -44,7 +44,10 @@ SRC="${SRC:-$ROOT/trinitycore}"
 PATCH_DIR="${PATCH_DIR:-$SCRIPT_DIR/patches}"
 
 MODE=""
-REF="HEAD"
+# The series applies to upstream master. HEAD is a trap when the checkout is on
+# the local dev branch (the framework is committed there, so every patch reports
+# "does not apply"), so the default is origin/master when it exists.
+REF=""
 FORCE=0
 QUIET=0
 
@@ -63,7 +66,7 @@ Options:
   -a, --apply     Apply the series to the SRC working tree.
   -r, --revert    Reverse-apply the series from the SRC working tree.
   -l, --list      List the patch files in application order.
-      --ref REF   Revision used by --check (default: HEAD).
+      --ref REF   Revision used by --check (default: origin/master, else HEAD).
       --force     Allow --apply/--revert on a dirty working tree.
   -q, --quiet     Only print on error (for --check).
   -h, --help      Show this help.
@@ -91,6 +94,14 @@ done
 [ -n "$MODE" ] || { usage >&2; exit 2; }
 [ -d "$SRC/.git" ] || { echo "No git checkout at $SRC" >&2; exit 1; }
 [ -d "$PATCH_DIR" ] || { echo "No patch directory at $PATCH_DIR" >&2; exit 1; }
+
+if [ -z "$REF" ]; then
+    if git -C "$SRC" rev-parse --verify -q origin/master >/dev/null; then
+        REF="origin/master"
+    else
+        REF="HEAD"
+    fi
+fi
 
 # Collect the patch series in lexical (application) order. Bash nullglob so an
 # empty directory yields an empty array instead of the literal glob.
@@ -132,17 +143,31 @@ run_series() {
 
 case "$MODE" in
     check)
+        # A ref that already carries the framework (the local dev branch) would
+        # make every patch fail to apply; say why instead of printing 35 git
+        # errors that look like a broken series.
+        if git -C "$SRC" cat-file -e "$REF:src/server/game/Bots/BotMgr.cpp" 2>/dev/null; then
+            echo "Refusing to check against '$REF': it already contains the local framework sources." >&2
+            echo "That is what the dev branch is; check against the upstream base instead:" >&2
+            echo "  $0 --check --ref origin/master" >&2
+            echo "or publish/sync the branch first: ./work.sh publish" >&2
+            exit 1
+        fi
+
         tmp="$(mktemp -d "${TMPDIR:-/tmp}/tc-patch-check.XXXXXX")"
         cleanup() { git -C "$SRC" worktree remove --force "$tmp" >/dev/null 2>&1 || rm -rf "$tmp"; }
         trap cleanup EXIT
         git -C "$SRC" worktree add --detach --quiet "$tmp" "$REF"
         # `git apply` on a fresh worktree prints its own diagnostics; keep them
         # unless --quiet, but always report the summary line.
-        if [ "$QUIET" = 0 ]; then
+        if [ "$QUIET" = 1 ]; then
+            # Keep stderr (git apply's diagnostics) visible; drop the progress.
+            run_series "$tmp" "" 0 >/dev/null
+        else
             echo "Checking ${#PATCHES[@]} patch(es) against $REF:"
+            run_series "$tmp" "" 0
+            echo "OK: series applies cleanly to $REF"
         fi
-        run_series "$tmp" "" 0
-        [ "$QUIET" = 1 ] || echo "OK: series applies cleanly to $REF"
         ;;
 
     apply|revert)

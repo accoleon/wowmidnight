@@ -60,6 +60,15 @@ RUN set -eux; \
     fi; \
     rm -rf /tmp/local-patches
 
+# ccache refuses to cache a compile that uses a precompiled header unless the
+# sloppiness settings below are set (see ccache(1), "Precompiled headers"), and
+# TrinityCore compiles essentially every translation unit through the game /
+# scripts PCH (-DUSE_COREPCH=1 -DUSE_SCRIPTPCH=1). Without this, ccache reports
+# the PCH compiles as "Uncacheable" and every image build recompiles the whole
+# game/scripts/database tree from scratch. With it, an unchanged translation
+# unit is served from the cache even though the build directory was recreated.
+ENV CCACHE_SLOPPINESS=pch_defines,time_macros
+
 RUN --mount=type=cache,target=/home/circleci/.cache/ccache,uid=1001,gid=1002,sharing=locked \
     set -eux; \
     jobs="${BUILD_JOBS}"; \
