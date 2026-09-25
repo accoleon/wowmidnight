@@ -1703,10 +1703,10 @@ prices shrink as the bot walks, which is not news, while a mode becoming (un)ava
 re-logs. Nothing is executed: no `ActivateTaxiPathTo`, no `CastSpell(8690)`, no mount, no
 movement of any kind.
 
-Verified live (2026-09-25, `Bot.Travel.Estimates = 1`, `Bot.Questing.Debug = 1`, five bots
-questing the Human Starter route) — `Bot.Questing.Debug` stays required only because the
-step-entry diagnostic that hosts the hook is gated on it. Three bots, both path kinds and
-every gate, verbatim from `logs/worldserver/Server.log`:
+Verified live (2026-09-25, `Bot.Travel.Estimates = 1`, five bots questing the Human Starter
+route; `Bot.Questing.Debug = 1` was on, but the estimate does *not* depend on it — the call
+sits next to `DiagEnterStep`, not inside it). Three bots, both path kinds and every gate,
+verbatim from `logs/worldserver/Server.log`:
 
 ```
 Bot 'Everard' step 123 travel estimate to (-9469, -1289) map 0: walk 16 s, mount 12 s (x1.6, +2 s mount-up), hearth n/a (not closer to the homebind (bot 109 yd, bind 1282 yd))
