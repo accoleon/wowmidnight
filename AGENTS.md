@@ -936,6 +936,12 @@ account under that Battle.net account:
 `LoginBot` and `EnsureCharacter` now resolve the real account name via `AccountMgr::GetName`
 instead of assuming `#1`. Verified with two bots online at once on `2#1` and `2#2`.
 
+> **Test bots left in the roster.** Parking bots for a verification can trip the pool's
+> `Bot.AutoLogin.Min` rule, which *creates* bots while fewer than `Min` are enabled. The
+> item-8 verification did exactly that, so the roster now also holds `Varien` (guid 15,
+> created by hand for the route test) and `Halian` (guid 16, created by the pool) — both
+> parked (`enabled = 0`), so the documented five-bot pool is unchanged.
+
 ### Bot roster + auto-login pool (`BotPoolMgr`, patch 0035)
 
 Roadmap items 21 (persist the bots' account/character metadata, support a pool of bots,
