@@ -132,5 +132,5 @@ Use {206930} as your filler to consume runes.
 
 That is the reference for filling `bot_rotation_condition`: the prose maps onto our
 gate columns (`self_aura`, `target_aura_missing`, `min_targets`, `self_hp_max`,
-`min_power`, `in_combat`, ...). Compiling it automatically is roadmap item 11; until
+`min_power`, `in_combat`, ...). Compiling it automatically is roadmap item 2; until
 then treat it as documentation when hand-authoring a spec.

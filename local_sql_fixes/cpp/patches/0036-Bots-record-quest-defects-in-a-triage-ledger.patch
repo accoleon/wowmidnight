@@ -1,0 +1,791 @@
+From fda3076aecf560f4fff5730aa3f011f79be3e710 Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Thu, 24 Sep 2026 21:51:17 -0700
+Subject: [PATCH] Bots: record quest defects in a triage ledger
+
+---
+ .../master/2026_09_25_03_characters.sql       |  71 ++++
+ .../Implementation/CharacterDatabase.cpp      |   8 +
+ .../Implementation/CharacterDatabase.h        |   6 +
+ src/server/game/Bots/BotMgr.cpp               |  70 ++++
+ src/server/game/Bots/BotMgr.h                 |  30 ++
+ src/server/game/Bots/BotQuestMgr.cpp          | 345 +++++++++++++++++-
+ src/server/game/Bots/BotQuestMgr.h            |  25 ++
+ src/server/worldserver/worldserver.conf.dist  |  17 +
+ 8 files changed, 555 insertions(+), 17 deletions(-)
+ create mode 100644 sql/updates/characters/master/2026_09_25_03_characters.sql
+
+diff --git a/sql/updates/characters/master/2026_09_25_03_characters.sql b/sql/updates/characters/master/2026_09_25_03_characters.sql
+new file mode 100644
+index 0000000000..6318b80617
+--- /dev/null
++++ b/sql/updates/characters/master/2026_09_25_03_characters.sql
+@@ -0,0 +1,71 @@
++--
++-- Player bots (local/out-of-tree): triage ledger of structural quest defects.
++--
++-- A questing bot that hits a *content* defect - a quest the guide names but the
++-- server cannot run - either spins until a step watchdog fires or silently skips
++-- the step. BotQuestMgr records those defects here, one row per distinct defect
++-- (not per occurrence), so the table doubles as the work list for questing
++-- fixes.
++--
++--   quest_id, reason       : the defect. `reason` is a stable machine key, see
++--                            the PROBLEM_* constants in BotQuestMgr.cpp:
++--                            quest_missing (the guide names a quest with no
++--                            quest_template row), no_starter / no_ender (no
++--                            creature_queststarter / _questender row; the detail
++--                            says when the quest has no starter at all versus
++--                            only a gameobject one, which the controller cannot
++--                            click), prereq_missing (a PrevQuestID / breadcrumb
++--                            target the bot cannot take), not_takeable (another
++--                            CanTakeQuest gate), no_drop_source (an ITEM
++--                            objective whose item no creature loots; the detail
++--                            says when it is obtainable from a gameobject
++--                            instead, which the hunt cannot loot),
++--                            objective_unhandled (a GAMEOBJECT/CRITERIA_TREE/
++--                            PROGRESS_BAR objective the controller cannot
++--                            credit), objective_no_credit (a handleable
++--                            objective that earned no credit within its step
++--                            budget), quest_item_missing (a `use`/`cast` step
++--                            with no resolvable quest item), areatrigger_stale
++--                            (an AREATRIGGER objective whose
++--                            areatrigger_involvedrelation rows are unusable).
++--   race, class            : 0 = any; the compiler flattens the guide's
++--                            class/race conditionals into one step group, so
++--                            many defects only occur for one variant. The
++--                            observing bot's race/class is recorded; *correct*
++--                            variant skips are never recorded.
++--   detail                 : the human-readable context the step diagnostics
++--                            already build (the failing CanTakeQuest gates, the
++--                            objective types, the stale trigger rows, ...).
++--   guide_key, step_index  : where the defect was hit (latest sighting).
++--   occurrences            : how many times a bot hit it (once per step entry,
++--                            not once per tick).
++--   first_seen / last_seen : when the defect was first and last seen.
++--   fixed                  : triage bookkeeping (a fixed row stays as history);
++--                            the writer never changes it, so a row that comes
++--                            back after being fixed is visible by its last_seen.
++--
++-- Loaded into memory once by BotMgr::LoadBotProblems (CHAR_SEL_BOT_PROBLEMS) and
++-- written by BotMgr::RecordQuestProblem (CHAR_UPS_BOT_PROBLEM): the first
++-- sighting of a defect inserts the row and logs an error, a known one only
++-- counts up. `Bot.Questing.LogProblems = 0` keeps the error lines but turns the
++-- persistence off. Not part of upstream TrinityCore; the file is carried by the
++-- local C++ patch series in local_sql_fixes/cpp/patches/.
++--
++
++CREATE TABLE IF NOT EXISTS `bot_problematic_quests`
++(
++    `quest_id` INT UNSIGNED NOT NULL,
++    `reason` VARCHAR(64) NOT NULL,
++    `race` TINYINT UNSIGNED NOT NULL DEFAULT 0,
++    `class` TINYINT UNSIGNED NOT NULL DEFAULT 0,
++    `detail` TEXT NOT NULL,
++    `guide_key` VARCHAR(255) NOT NULL DEFAULT '',
++    `step_index` INT UNSIGNED NOT NULL DEFAULT 0,
++    `occurrences` INT UNSIGNED NOT NULL DEFAULT 1,
++    `first_seen` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
++    `last_seen` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
++    `fixed` TINYINT UNSIGNED NOT NULL DEFAULT 0,
++    PRIMARY KEY (`quest_id`, `reason`, `race`, `class`),
++    KEY `idx_last_seen` (`last_seen`),
++    KEY `idx_fixed` (`fixed`)
++) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+diff --git a/src/server/database/Database/Implementation/CharacterDatabase.cpp b/src/server/database/Database/Implementation/CharacterDatabase.cpp
+index 4ac1f16658..7a809127e0 100644
+--- a/src/server/database/Database/Implementation/CharacterDatabase.cpp
++++ b/src/server/database/Database/Implementation/CharacterDatabase.cpp
+@@ -852,6 +852,14 @@ void CharacterDatabaseConnection::DoPrepareStatements()
+     PrepareStatement(CHAR_SEL_CHARACTER_BOT_ROUTE, "SELECT guide_key, step, goal FROM character_bot_route WHERE guid = ?", CONNECTION_SYNCH);
+     PrepareStatement(CHAR_REP_CHARACTER_BOT_ROUTE, "REPLACE INTO character_bot_route (guid, guide_key, step, goal) VALUES (?, ?, ?, ?)", CONNECTION_ASYNC);
+ 
++    // Bots (local): the quest-defect triage ledger. The select loads the known
++    // (quest, reason, race, class) defects once at startup, so the "have I seen
++    // this?" decision never round-trips to the DB; the upsert inserts a new
++    // defect with occurrences = 1 and counts a known one up. `fixed` is left
++    // alone (a fixed row stays as history).
++    PrepareStatement(CHAR_SEL_BOT_PROBLEMS, "SELECT quest_id, reason, race, `class` FROM bot_problematic_quests", CONNECTION_SYNCH);
++    PrepareStatement(CHAR_UPS_BOT_PROBLEM, "INSERT INTO bot_problematic_quests (quest_id, reason, race, `class`, detail, guide_key, step_index, occurrences, first_seen, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?, 1, NOW(), NOW()) ON DUPLICATE KEY UPDATE occurrences = occurrences + 1, last_seen = NOW(), detail = VALUES(detail), guide_key = VALUES(guide_key), step_index = VALUES(step_index)", CONNECTION_ASYNC);
++
+     // Bots (local): the persisted roster. `enabled` is the pool's desired state
+     // for the bot (1 = keep it online, 0 = parked), which keeps an explicit
+     // `.bots logout` from being undone by the auto-login reconcile.
+diff --git a/src/server/database/Database/Implementation/CharacterDatabase.h b/src/server/database/Database/Implementation/CharacterDatabase.h
+index 5b661f8c2d..08388e504f 100644
+--- a/src/server/database/Database/Implementation/CharacterDatabase.h
++++ b/src/server/database/Database/Implementation/CharacterDatabase.h
+@@ -681,6 +681,12 @@ enum CharacterDatabaseStatements : uint32
+     CHAR_SEL_CHARACTER_BOT_ROUTE,
+     CHAR_REP_CHARACTER_BOT_ROUTE,
+ 
++    // Bots (local): triage ledger of structural quest defects
++    // (bot_problematic_quests). The select loads the known defects; the upsert
++    // both inserts a new one and counts a known one up.
++    CHAR_SEL_BOT_PROBLEMS,
++    CHAR_UPS_BOT_PROBLEM,
++
+     // Bots (local): persisted bot roster (the auto-login pool's list of bots)
+     CHAR_SEL_BOT_ROSTER,
+     CHAR_UPS_BOT_ROSTER,
+diff --git a/src/server/game/Bots/BotMgr.cpp b/src/server/game/Bots/BotMgr.cpp
+index d28036febd..75025a3e47 100644
+--- a/src/server/game/Bots/BotMgr.cpp
++++ b/src/server/game/Bots/BotMgr.cpp
+@@ -132,6 +132,12 @@ void BotMgr::Initialize()
+     // loaded either way, so `.bots list` can report it.
+     sBotPoolMgr->Initialize();
+ 
++    // Load the known quest defects of the triage ledger (bot_problematic_quests).
++    // The writer needs the known set to tell a first sighting (which is logged at
++    // error level and inserted) from a repeat (which only counts up), so it is
++    // loaded regardless of Bot.Enabled, like the guide routes and rotations.
++    LoadBotProblems();
++
+     if (!sConfigMgr->GetBoolDefault("Bot.Enabled", false))
+     {
+         TC_LOG_INFO("bots", "Bot framework disabled (Bot.Enabled = 0)");
+@@ -895,6 +901,70 @@ void BotMgr::SaveBotRoute(ObjectGuid guid, std::string const& guideKey, uint32 s
+     CharacterDatabase.Execute(stmt);
+ }
+ 
++std::string BotMgr::MakeProblemKey(uint32 questId, std::string const& reason, uint8 race, uint8 botClass)
++{
++    // Same tuple as the table's primary key (quest_id, reason, race, class), so
++    // the in-memory set and the ledger cannot disagree about "already seen".
++    return std::to_string(questId) + ':' + reason + ':' + std::to_string(uint32(race)) + ':'
++        + std::to_string(uint32(botClass));
++}
++
++void BotMgr::LoadBotProblems()
++{
++    _botProblems.clear();
++
++    CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_BOT_PROBLEMS);
++    if (PreparedQueryResult result = CharacterDatabase.Query(stmt))
++    {
++        do
++        {
++            Field* fields = result->Fetch();
++            _botProblems.insert(MakeProblemKey(fields[0].GetUInt32(), fields[1].GetString(),
++                fields[2].GetUInt8(), fields[3].GetUInt8()));
++        } while (result->NextRow());
++    }
++
++    TC_LOG_INFO("bots", "Bot problem ledger loaded {} known quest defect(s)", uint32(_botProblems.size()));
++}
++
++void BotMgr::RecordQuestProblem(uint32 questId, std::string const& reason, std::string const& detail,
++    uint8 race, uint8 botClass, std::string const& guideKey, uint32 stepIndex)
++{
++    if (reason.empty())
++        return;
++
++    bool const firstSighting = _botProblems.insert(MakeProblemKey(questId, reason, race, botClass)).second;
++
++    if (!sConfigMgr->GetBoolDefault("Bot.Questing.LogProblems", true))
++    {
++        // Persistence off (a noisy investigation): the defect is still visible in
++        // the log, only the ledger rows are suppressed.
++        if (firstSighting)
++            TC_LOG_ERROR("bots", "Quest defect (quest {}, reason {}, race {}, class {}, guide '{}' step {}): {}",
++                questId, reason, uint32(race), uint32(botClass), guideKey, stepIndex, detail);
++        return;
++    }
++
++    // One statement for both cases: the insert creates the row (occurrences = 1),
++    // a duplicate counts the known defect up and refreshes its context.
++    CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_UPS_BOT_PROBLEM);
++    stmt->setUInt32(0, questId);
++    stmt->setString(1, reason);
++    stmt->setUInt8(2, race);
++    stmt->setUInt8(3, botClass);
++    stmt->setString(4, detail);
++    stmt->setString(5, guideKey);
++    stmt->setUInt32(6, stepIndex);
++    CharacterDatabase.Execute(stmt);
++
++    if (firstSighting)
++        TC_LOG_ERROR("bots", "Quest defect (quest {}, reason {}, race {}, class {}, guide '{}' step {}): {}",
++            questId, reason, uint32(race), uint32(botClass), guideKey, stepIndex, detail);
++    else
++        TC_LOG_DEBUG("bots", "Known quest defect hit again (quest {}, reason {}, race {}, class {}): {}",
++            questId, reason, uint32(race), uint32(botClass), detail);
++}
++
+ void BotMgr::HandleGroupChat(Player* sender, Group* group, std::string const& msg)
+ {
+     if (!sender || !group)
+diff --git a/src/server/game/Bots/BotMgr.h b/src/server/game/Bots/BotMgr.h
+index 32b4c0373a..61ffd3e221 100644
+--- a/src/server/game/Bots/BotMgr.h
++++ b/src/server/game/Bots/BotMgr.h
+@@ -22,6 +22,7 @@
+ #include "ObjectGuid.h"
+ #include "Optional.h"
+ #include <map>
++#include <set>
+ #include <string>
+ #include <string_view>
+ #include <vector>
+@@ -216,6 +217,24 @@ public:
+     /// on logout.
+     void SaveBotRoute(ObjectGuid guid, std::string const& guideKey, uint32 step);
+ 
++    /// Record a structural quest defect in the triage ledger
++    /// (`characters.bot_problematic_quests`), one row per distinct defect.
++    ///
++    /// The first sighting of a (quest, reason, race, class) defect inserts the
++    /// row and logs an error; a known one only counts `occurrences` up and is
++    /// logged at debug level. Known defects are held in memory (loaded once by
++    /// LoadBotProblems), so the decision never round-trips to the database.
++    /// `Bot.Questing.LogProblems = 0` keeps the error line but turns the
++    /// persistence off, for a noisy investigation.
++    ///
++    /// \a reason is a stable machine key (the PROBLEM_* constants in
++    /// BotQuestMgr.cpp), \a detail the human-readable context, \a race /
++    /// \a botClass the observing bot (0 = any; the guide's class/race variants
++    /// are flattened, so many defects only occur for one). Called from
++    /// BotQuestMgr at the exits that would otherwise be silent.
++    void RecordQuestProblem(uint32 questId, std::string const& reason, std::string const& detail,
++        uint8 race, uint8 botClass, std::string const& guideKey, uint32 stepIndex);
++
+     uint32 GetBotCount() const { return uint32(_botSessions.size()); }
+ 
+ private:
+@@ -235,11 +254,22 @@ private:
+     /// LoginBot, before the bot enters the world.
+     void LoadBotRoute(ObjectGuid guid);
+ 
++    /// Load the known quest defects of `bot_problematic_quests` into
++    /// `_botProblems` (once, from Initialize).
++    void LoadBotProblems();
++
++    /// Composed in-memory key of a ledger row: "quest:reason:race:class". The
++    /// database primary key is the same tuple, so the set mirrors the table.
++    static std::string MakeProblemKey(uint32 questId, std::string const& reason, uint8 race, uint8 botClass);
++
+     std::map<ObjectGuid, WorldSession*> _botSessions;
+     /// Persisted goal per bot, mirroring `character_bot_goal`.
+     std::map<ObjectGuid, BotGoal> _botGoals;
+     /// Persisted guide-route cursor per bot, mirroring `character_bot_route`.
+     std::map<ObjectGuid, BotRouteCursor> _botRoutes;
++    /// Known quest defects of `bot_problematic_quests`, as MakeProblemKey
++    /// strings. Loaded once at Initialize; a miss means "first sighting".
++    std::set<std::string> _botProblems;
+ };
+ 
+ #define sBotMgr BotMgr::instance()
+diff --git a/src/server/game/Bots/BotQuestMgr.cpp b/src/server/game/Bots/BotQuestMgr.cpp
+index 936f385a55..ebfcb4004e 100644
+--- a/src/server/game/Bots/BotQuestMgr.cpp
++++ b/src/server/game/Bots/BotQuestMgr.cpp
+@@ -545,6 +545,221 @@ namespace
+         return result;
+     }
+ 
++    // --- Quest-defect ledger (bot_problematic_quests, Bot.Questing.LogProblems) --
++    // The `reason` of a bot_problematic_quests row: stable machine keys, one per
++    // structural defect the controller can detect. Every *correct* skip - a
++    // class/race variant of a flattened guide step group, content that is already
++    // on the log or rewarded, a step that is merely travelling - is deliberately
++    // absent: recording those would bury the real defects, and the table is meant
++    // to stay a work list.
++    char const* const PROBLEM_QUEST_MISSING = "quest_missing";
++    char const* const PROBLEM_NO_STARTER = "no_starter";
++    char const* const PROBLEM_PREREQ_MISSING = "prereq_missing";
++    char const* const PROBLEM_NOT_TAKEABLE = "not_takeable";
++    char const* const PROBLEM_NO_ENDER = "no_ender";
++    char const* const PROBLEM_NO_DROP_SOURCE = "no_drop_source";
++    char const* const PROBLEM_OBJECTIVE_UNHANDLED = "objective_unhandled";
++    char const* const PROBLEM_OBJECTIVE_NO_CREDIT = "objective_no_credit";
++    char const* const PROBLEM_QUEST_ITEM_MISSING = "quest_item_missing";
++    char const* const PROBLEM_AREATRIGGER_STALE = "areatrigger_stale";
++
++    /// Why `Player::CanTakeQuest(quest, false)` rejected \a quest for \a bot,
++    /// reduced to what the ledger cares about. The compiler flattens the guide's
++    /// conditionals, so one step group holds one `accept` per class/race variant:
++    /// a variant this bot is not meant to take is a *correct* skip, while a
++    /// missing prerequisite is the head of a chain that silently cascades into
++    /// every step behind it (the defect that wedged the Goldshire chain).
++    /// Mirrors the gates DescribeTakeQuestGates lists, in the same precedence - a
++    /// variant skip wins, because it says nothing about the quest's data.
++    enum class TakeQuestFailure
++    {
++        Variant,        // correct skip: not this bot's class, race or level band
++        Prerequisite,   // a PrevQuestID / breadcrumb target the bot cannot take
++        Other           // reputation, skill, condition, disables, ... - a defect
++    };
++
++    TakeQuestFailure ClassifyTakeQuestFailure(Player* bot, Quest const* quest)
++    {
++        uint32 const reqClass = quest->GetAllowableClasses();
++        if (reqClass && !(reqClass & bot->GetClassMask()))
++            return TakeQuestFailure::Variant;
++
++        if (!quest->GetAllowableRaces().HasRace(bot->GetRace()))
++            return TakeQuestFailure::Variant;
++
++        if (bot->GetLevel() < bot->GetQuestMinLevel(quest))
++            return TakeQuestFailure::Variant;
++        if (quest->GetMaxLevel() && bot->GetLevel() > quest->GetMaxLevel())
++            return TakeQuestFailure::Variant;
++
++        if (int32 const prev = quest->GetPrevQuestId())
++        {
++            uint32 const prevId = uint32(prev < 0 ? -prev : prev);
++            bool const satisfied = prev > 0 ? bot->IsQuestRewarded(prevId)
++                                            : bot->GetQuestStatus(prevId) == QUEST_STATUS_INCOMPLETE;
++            if (!satisfied)
++                return TakeQuestFailure::Prerequisite;
++        }
++
++        if (int32 const breadcrumb = quest->GetBreadcrumbForQuestId())
++        {
++            uint32 const targetId = uint32(breadcrumb < 0 ? -breadcrumb : breadcrumb);
++            Quest const* target = sObjectMgr->GetQuestTemplate(targetId);
++            if (!target || !bot->CanTakeQuest(target, false))
++                return TakeQuestFailure::Prerequisite;
++        }
++
++        return TakeQuestFailure::Other;
++    }
++
++    /// True when \a questId is still on the log and has an incomplete objective a
++    /// quest item could be used on (a MONSTER or GAMEOBJECT objective). Whether
++    /// the bot actually carries such an item is a separate question - see
++    /// BotQuestMgr::HasIncompleteQuestItemObjective.
++    bool HasIncompleteInteractionObjective(Player* bot, uint32 questId)
++    {
++        if (!bot || !questId || bot->GetQuestStatus(questId) != QUEST_STATUS_INCOMPLETE)
++            return false;
++
++        Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
++        if (!quest)
++            return false;
++
++        for (QuestObjective const& objective : quest->GetObjectives())
++        {
++            if (objective.Type != QUEST_OBJECTIVE_MONSTER && objective.Type != QUEST_OBJECTIVE_GAMEOBJECT)
++                continue;
++            if (bot->GetQuestObjectiveData(objective) < objective.Amount)
++                return true;
++        }
++
++        return false;
++    }
++
++    /// The incomplete objectives of \a questId whose *type* the controller cannot
++    /// credit at all, as human-readable text. Empty when every remaining
++    /// objective is of a type it does handle (MONSTER, ITEM, AREATRIGGER, ...),
++    /// i.e. when a step that burned its budget did so for another reason.
++    /// A GAMEOBJECT objective counts as unhandled unless the bot carries a quest
++    /// item to use on it, which is the only way the controller credits that type.
++    std::string DescribeUnhandledObjectives(Player* bot, uint32 questId)
++    {
++        Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
++        if (!quest || bot->GetQuestStatus(questId) != QUEST_STATUS_INCOMPLETE)
++            return std::string();
++
++        bool const hasQuestItem = FindUsableQuestItem(bot) != nullptr;
++
++        std::string result;
++        for (QuestObjective const& objective : quest->GetObjectives())
++        {
++            if (bot->GetQuestObjectiveData(objective) >= objective.Amount)
++                continue;
++
++            char const* type = nullptr;
++            switch (objective.Type)
++            {
++                case QUEST_OBJECTIVE_GAMEOBJECT:
++                    if (hasQuestItem)
++                        continue;
++                    type = "GAMEOBJECT";
++                    break;
++                case QUEST_OBJECTIVE_CRITERIA_TREE:
++                    type = "CRITERIA_TREE";
++                    break;
++                case QUEST_OBJECTIVE_PROGRESS_BAR:
++                    type = "PROGRESS_BAR";
++                    break;
++                default:
++                    continue;
++            }
++
++            if (!result.empty())
++                result += "; ";
++            result += std::string(type) + " objective " + std::to_string(objective.ID)
++                + " (OBJECTID " + std::to_string(objective.ObjectID) + ") has no handler";
++        }
++
++        return result;
++    }
++
++    /// True when the world database binds \a questId to a gameobject in
++    /// \a table ("gameobject_queststarter" / "gameobject_questender"). Cached
++    /// for the lifetime of the process. A quest can be perfectly startable in
++    /// game - by clicking a wanted poster - while having no *creature* starter,
++    /// which is all the controller understands; the ledger detail has to say
++    /// which of the two it is, because only one of them is a data defect.
++    bool HasGameObjectQuestRelation(char const* table, uint32 questId)
++    {
++        static std::unordered_map<std::string, bool> cache;
++
++        std::string const key = std::string(table) + ':' + std::to_string(questId);
++        auto itr = cache.find(key);
++        if (itr != cache.end())
++            return itr->second;
++
++        bool found = false;
++        std::string const sql = "SELECT 1 FROM " + std::string(table) + " WHERE quest = "
++            + std::to_string(questId) + " LIMIT 1";
++        if (QueryResult result = WorldDatabase.Query(sql.c_str()))
++            found = true;
++
++        cache[key] = found;
++        return found;
++    }
++
++    /// The `no_starter` detail: whether the quest has no starter at all (a
++    /// content defect) or only a gameobject one, which the controller cannot
++    /// click (a gap in the bot framework, not in the data).
++    std::string DescribeMissingStarter(uint32 questId)
++    {
++        if (HasGameObjectQuestRelation("gameobject_queststarter", questId))
++            return "only a gameobject_queststarter row (the controller accepts from creatures only)";
++        return "no creature_queststarter row and no gameobject_queststarter row";
++    }
++
++    /// The `no_ender` detail, as DescribeMissingStarter for the turn-in side.
++    std::string DescribeMissingEnder(uint32 questId)
++    {
++        if (HasGameObjectQuestRelation("gameobject_questender", questId))
++            return "only a gameobject_questender row (the controller turns in to creatures only)";
++        return "no creature_questender row and no gameobject_questender row";
++    }
++
++    /// True when the world database lets a gameobject yield \a itemId
++    /// (gameobject_loot_template). The item-objective hunt only kills creatures,
++    /// so an item whose sole source is a crate or a chest is a dead end for the
++    /// controller - unlike an item no loot table mentions at all, which is
++    /// missing data. Cached for the lifetime of the process.
++    bool HasGameObjectLootSource(uint32 itemId)
++    {
++        static std::unordered_map<uint32, bool> cache;
++
++        auto itr = cache.find(itemId);
++        if (itr != cache.end())
++            return itr->second;
++
++        bool found = false;
++        std::string const sql = "SELECT 1 FROM gameobject_loot_template WHERE ItemType = 0 AND Item = "
++            + std::to_string(itemId) + " LIMIT 1";
++        if (QueryResult result = WorldDatabase.Query(sql.c_str()))
++            found = true;
++
++        cache[itemId] = found;
++        return found;
++    }
++
++    /// The `no_drop_source` detail: whether the item is absent from every loot
++    /// table the hunt looks at (a data gap) or only obtainable from a gameobject
++    /// (a gap in the hunt, which only kills creatures).
++    std::string DescribeMissingDropSource(uint32 itemId)
++    {
++        if (HasGameObjectLootSource(itemId))
++            return "item " + std::to_string(itemId)
++                + " is only obtainable from a gameobject (the hunt kills creatures only)";
++        return "item " + std::to_string(itemId) + " has no drop source in creature_loot_template";
++    }
++
+     /// The first ITEM objective of \a questId that the bot has not collected
+     /// yet, as its item id. Item objectives are only credited by *having* the
+     /// item, so an uncollected one means the bot still has to loot the drop.
+@@ -931,6 +1146,24 @@ void BotQuestMgr::UpdateBot(Player* bot, uint32 /*diff*/)
+             }
+         }
+ 
++        // The ledger: an objective step that burned its whole budget without
++        // crediting its quest is a content defect worth a triage row - either its
++        // objective type has no handler at all (GAMEOBJECT without a quest item,
++        // CRITERIA_TREE, PROGRESS_BAR) or credit never arrived for one that does.
++        if (step.QuestId
++            && (step.Action == BotGuideAction::Objective || step.Action == BotGuideAction::Complete
++                || step.Action == BotGuideAction::Collect)
++            && bot->GetQuestStatus(step.QuestId) == QUEST_STATUS_INCOMPLETE)
++        {
++            std::string const unhandled = DescribeUnhandledObjectives(bot, step.QuestId);
++            if (!unhandled.empty())
++                RecordProblem(bot, state, step.QuestId, PROBLEM_OBJECTIVE_UNHANDLED, unhandled);
++            else
++                RecordProblem(bot, state, step.QuestId, PROBLEM_OBJECTIVE_NO_CREDIT,
++                    "objective total " + std::to_string(GetQuestObjectiveTotal(bot, step.QuestId))
++                    + " after " + std::to_string(timeout) + " ms");
++        }
++
+         TC_LOG_INFO("bots", "Bot '{}' step {} ({}) timed out after {} ms, skipping",
+             bot->GetName(), state.Step, ActionName(step.Action), timeout);
+         Advance(bot, state);
+@@ -1317,6 +1550,30 @@ void BotQuestMgr::DiagStep(Player* bot, State& state, std::string const& reason,
+         detail.empty() ? "" : (" (" + detail + ")"));
+ }
+ 
++void BotQuestMgr::RecordProblem(Player* bot, State& state, uint32 questId, char const* reason,
++    std::string const& detail)
++{
++    if (!bot || !reason || !*reason)
++        return;
++
++    // The controller retries the current step every ACTION_INTERVAL_MS, so a
++    // defect that is re-detected on every tick must count once per step entry,
++    // not four times a second. Keyed by reason, because one step can hit several
++    // distinct defects (an item objective with no drop source that then also
++    // earns no credit within its budget).
++    if (state.ProblemStep != state.Step)
++    {
++        state.ProblemStep = state.Step;
++        state.ProblemKeys.clear();
++    }
++
++    if (!state.ProblemKeys.insert(reason).second)
++        return;
++
++    sBotMgr->RecordQuestProblem(questId, reason, detail, uint8(bot->GetRace()), uint8(bot->GetClass()),
++        state.Route ? state.Route->Key : std::string(), state.Step);
++}
++
+ void BotQuestMgr::DoGoto(Player* bot, State& state, BotGuideStep const& step)
+ {
+     float x = 0.0f;
+@@ -1363,6 +1620,8 @@ void BotQuestMgr::DoAccept(Player* bot, State& state, BotGuideStep const& step)
+     {
+         DiagStep(bot, state,
+             "no quest template loaded for this id (missing from quest_template or rejected at load)");
++        RecordProblem(bot, state, step.QuestId, PROBLEM_QUEST_MISSING,
++            "the guide names this quest but the server has no quest_template row for it");
+         Advance(bot, state);
+         return;
+     }
+@@ -1385,6 +1644,23 @@ void BotQuestMgr::DoAccept(Player* bot, State& state, BotGuideStep const& step)
+             bot->CanTakeQuest(quest, true);
+         }
+ 
++        // A class/race/level variant of the flattened guide group is a *correct*
++        // skip and must not reach the ledger; anything else is a quest the
++        // server cannot give this bot. The gate breakdown is the row's detail.
++        switch (ClassifyTakeQuestFailure(bot, quest))
++        {
++            case TakeQuestFailure::Variant:
++                break;
++            case TakeQuestFailure::Prerequisite:
++                RecordProblem(bot, state, step.QuestId, PROBLEM_PREREQ_MISSING,
++                    DescribeTakeQuestGates(bot, quest));
++                break;
++            default:
++                RecordProblem(bot, state, step.QuestId, PROBLEM_NOT_TAKEABLE,
++                    DescribeTakeQuestGates(bot, quest));
++                break;
++        }
++
+         Advance(bot, state);
+         return;
+     }
+@@ -1397,6 +1673,8 @@ void BotQuestMgr::DoAccept(Player* bot, State& state, BotGuideStep const& step)
+     if (!npcId)
+     {
+         DiagStep(bot, state, "no quest giver id (guide named none, world DB has no starter)");
++        RecordProblem(bot, state, step.QuestId, PROBLEM_NO_STARTER,
++            DescribeMissingStarter(step.QuestId) + "; " + DescribeTravelTarget(bot, step));
+         Advance(bot, state);
+         return;
+     }
+@@ -1467,6 +1745,8 @@ void BotQuestMgr::DoTurnIn(Player* bot, State& state, BotGuideStep const& step)
+     if (!npcId)
+     {
+         DiagStep(bot, state, "no quest ender id (guide named none, world DB has no ender)");
++        RecordProblem(bot, state, step.QuestId, PROBLEM_NO_ENDER,
++            DescribeMissingEnder(step.QuestId) + "; " + DescribeTravelTarget(bot, step));
+         Advance(bot, state);
+         return;
+     }
+@@ -1779,25 +2059,14 @@ bool BotQuestMgr::AnnounceQuestAreaTrigger(Player* bot, State& state, uint32 que
+ 
+ bool BotQuestMgr::HasIncompleteQuestItemObjective(Player* bot, uint32 questId) const
+ {
+-    if (!bot || !questId)
+-        return false;
+-
+-    if (!FindUsableQuestItem(bot))
+-        return false;
+-
+-    Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
+-    if (!quest)
++    // Both halves are needed: an item to use, and an objective to use it on. The
++    // interaction-objective test also requires the quest to still be INCOMPLETE,
++    // so a FAILED quest no longer keeps the step waiting for an item it can no
++    // longer use (TryUseQuestItemOnObjective already refuses that state).
++    if (!bot || !questId || !FindUsableQuestItem(bot))
+         return false;
+ 
+-    for (QuestObjective const& objective : quest->GetObjectives())
+-    {
+-        if (objective.Type != QUEST_OBJECTIVE_MONSTER && objective.Type != QUEST_OBJECTIVE_GAMEOBJECT)
+-            continue;
+-        if (bot->GetQuestObjectiveData(objective) < objective.Amount)
+-            return true;
+-    }
+-
+-    return false;
++    return HasIncompleteInteractionObjective(bot, questId);
+ }
+ 
+ void BotQuestMgr::DoHint(Player* bot, State& state, BotGuideStep const& step)
+@@ -1880,6 +2149,20 @@ void BotQuestMgr::DoHint(Player* bot, State& state, BotGuideStep const& step)
+         return;
+     }
+ 
++    // A quest whose ITEM objective has no drop source in the world database can
++    // never be credited by killing anything, so no amount of hunting will
++    // complete it: record it in the triage ledger. Detected here, before the hunt
++    // below, and recorded *without* changing the controller's behaviour - the
++    // step still falls through to the hint handling, because the item may be
++    // obtainable in a way the runtime does not model (gameobject loot, a quest
++    // reward).
++    if (step.QuestId)
++    {
++        uint32 itemId = 0;
++        if (FindIncompleteItemObjective(bot, step.QuestId, itemId) && GetItemSourceCreatures(itemId).empty())
++            RecordProblem(bot, state, step.QuestId, PROBLEM_NO_DROP_SOURCE, DescribeMissingDropSource(itemId));
++    }
++
+     // An item objective (e.g. 8x Large Candle for Kobold Candles) is only
+     // credited by *looting* the drop, and the compiled `collect` step carries no
+     // creature id: Zygor names the mob on a sibling `kill` step, and several
+@@ -1999,6 +2282,11 @@ void BotQuestMgr::DoHint(Player* bot, State& state, BotGuideStep const& step)
+             detail += (detail.empty() ? "" : "; ") + DescribeAreaTrigger(sAreaTriggerStore.LookupEntry(triggerId));
+         if (!detail.empty())
+         {
++            // Bound rows exist, but none of them could be walked to or announced
++            // (quest 62's sit at (x, 0, 0) under the world): a data defect, not a
++            // missing feature - the objective is credited at the guide point
++            // above, which is why the step can still finish.
++            RecordProblem(bot, state, step.QuestId, PROBLEM_AREATRIGGER_STALE, detail);
+             DiagStep(bot, state, "credited the exploration at the guide point instead of its bound trigger(s)", detail);
+             return;
+         }
+@@ -2022,6 +2310,20 @@ void BotQuestMgr::DoHint(Player* bot, State& state, BotGuideStep const& step)
+     else
+         DiagStep(bot, state, "objective step without a coordinate, no usable quest item and no matching NPC");
+ 
++    // The controller has nothing left to try at this step. If the quest still has
++    // an incomplete objective whose *type* it cannot credit at all (a GAMEOBJECT
++    // without a usable quest item, CRITERIA_TREE, PROGRESS_BAR), that is a
++    // structural defect - and this is exactly where such a step used to vanish
++    // silently, because the controller just advances. A quest whose remaining
++    // objectives are of handleable types (MONSTER, ITEM, AREATRIGGER, ...) is not
++    // recorded: "hint reached, nothing left to credit" is normal for those.
++    if (step.QuestId)
++    {
++        std::string const unhandled = DescribeUnhandledObjectives(bot, step.QuestId);
++        if (!unhandled.empty())
++            RecordProblem(bot, state, step.QuestId, PROBLEM_OBJECTIVE_UNHANDLED, unhandled);
++    }
++
+     Advance(bot, state);
+ }
+ 
+@@ -2035,6 +2337,15 @@ void BotQuestMgr::DoUse(Player* bot, State& state, BotGuideStep const& step)
+     if (questId && TryUseQuestItemOnObjective(bot, state, questId))
+         return;
+ 
++    // The guide named an item to use (the compiler drops its id) and the quest
++    // still has an incomplete interaction objective, yet no usable quest item
++    // could be resolved: this step can never be executed. Either the item is not
++    // in the bot's bags or the objective's item is unknown to us - a content
++    // defect either way.
++    if (questId && HasIncompleteInteractionObjective(bot, questId))
++        RecordProblem(bot, state, questId, PROBLEM_QUEST_ITEM_MISSING,
++            "no usable ITEM_CLASS_QUEST on-use item for the quest's incomplete monster/gameobject objective");
++
+     DiagStep(bot, state, questId ? "no usable quest item for this objective"
+                                  : "use step without a quest to use the item on");
+     Advance(bot, state);
+diff --git a/src/server/game/Bots/BotQuestMgr.h b/src/server/game/Bots/BotQuestMgr.h
+index db879f89ce..63062fb44f 100644
+--- a/src/server/game/Bots/BotQuestMgr.h
++++ b/src/server/game/Bots/BotQuestMgr.h
+@@ -22,6 +22,7 @@
+ #include "Define.h"
+ #include "ObjectGuid.h"
+ #include <map>
++#include <set>
+ #include <string>
+ #include <vector>
+ 
+@@ -142,6 +143,14 @@ private:
+         std::string DiagReason;
+         uint32 DiagEnteredStep = UINT32_MAX;
+ 
++        // Quest-defect ledger (bot_problematic_quests): the step the ledger
++        // writes are throttled to, and the reasons already handed to it for that
++        // step. The controller retries a step every ACTION_INTERVAL_MS, so a
++        // defect that is re-detected on every retry counts once per step entry
++        // instead of four times a second.
++        uint32 ProblemStep = UINT32_MAX;
++        std::set<std::string> ProblemKeys;
++
+         // Persisted route cursor (patch 0034): the cursor is written to
+         // `character_bot_route` as it moves, throttled to one write per
+         // ROUTE_CURSOR_SAVE_MS so the route pre-filter's bulk advances (up to
+@@ -180,6 +189,22 @@ private:
+     /// step that neither fails nor times out leaves no trace otherwise.
+     void DiagEnterStep(Player* bot, State& state, BotGuideStep const& step);
+ 
++    /// Hand a *structural* quest defect to the triage ledger
++    /// (`characters.bot_problematic_quests`; see BotMgr::RecordQuestProblem).
++    ///
++    /// Only structural defects belong here - a quest the server cannot run, an
++    /// objective type the controller cannot credit, a guide step naming an item
++    /// that cannot be resolved. Correct skips (a class/race variant of a
++    /// flattened guide step, content that is already rewarded, a step that is
++    /// merely travelling) must never be recorded: that distinction is what makes
++    /// the ledger a work list instead of noise, and it is enforced by
++    /// ClassifyTakeQuestFailure and by the call sites.
++    ///
++    /// \a reason is one of the PROBLEM_* keys (BotQuestMgr.cpp). Throttled to one
++    /// record per (step, reason), because a step is retried every tick.
++    void RecordProblem(Player* bot, State& state, uint32 questId, char const* reason,
++        std::string const& detail = std::string());
++
+     void DoGoto(Player* bot, State& state, BotGuideStep const& step);
+     void DoAccept(Player* bot, State& state, BotGuideStep const& step);
+     void DoTurnIn(Player* bot, State& state, BotGuideStep const& step);
+diff --git a/src/server/worldserver/worldserver.conf.dist b/src/server/worldserver/worldserver.conf.dist
+index 6049d6e808..434f3d49cd 100644
+--- a/src/server/worldserver/worldserver.conf.dist
++++ b/src/server/worldserver/worldserver.conf.dist
+@@ -4591,6 +4591,23 @@ Bot.Questing.TurnInRetry = 10
+ 
+ Bot.Questing.Debug = 0
+ 
++#
++#    Bot.Questing.LogProblems
++#        Description: Record the structural quest defects a bot hits in the
++#                     `characters.bot_problematic_quests` triage ledger - one row
++#                     per distinct defect (quest, reason, race/class, guide step,
++#                     occurrences, first/last seen) instead of one per occurrence,
++#                     so the table doubles as the work list for questing fixes.
++#                     The first sighting of a defect is logged to the error log,
++#                     a repeat only counts up. Correct skips (a class/race variant
++#                     of a flattened guide step, content that is already rewarded)
++#                     are never recorded, which is what keeps the list useful.
++#                     0 keeps the first-sighting error lines but turns the
++#                     persistence off, for a noisy investigation.
++#        Default:     1 - (Enabled)
++
++Bot.Questing.LogProblems = 1
++
+ #
+ #    Bot.Loot.Enabled
+ #        Description: Enable corpse looting for a questing bot (money, items

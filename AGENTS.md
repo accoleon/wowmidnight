@@ -4,7 +4,16 @@ Project to stand up a TrinityCore **master** (12.x / Midnight, client build **69
 server on this machine using Docker Compose, per
 <https://trinitycore.info/install/Core-Installation/Docker>.
 
-Last updated: **2026-09-25** (patch 0035: the bot framework has a persisted roster
+Last updated: **2026-09-25** (patch 0037: the rotation's default gate now has its
+**target side** — a damage-over-time spell without a hand-authored condition row is no
+longer re-applied on every tick while its debuff is already on the victim; measured live
+48 × `34914` on one dummy before, one cast per aura lifetime after — see *Class-default
+rotations*; patch 0036: the questing controller keeps a **quest-defect
+triage ledger** — `characters.bot_problematic_quests`, one row per distinct structural quest
+defect a bot hits, written from the exits that used to be silent, so the table doubles as the
+work list for questing fixes; the rows the live bots collected point at the **gameobject
+quest giver/ender gap** as the root cause of the Elwynn/Exile's Reach chains — see
+*Quest-defect triage ledger*. Patch 0035: the bot framework has a persisted roster
 (`characters.character_bot_roster`) and an auto-login pool (`Bot.AutoLogin.Min`/`Max`) that
 brings the bots up at startup and logs a lost one back in; the planning material moved out
 of this file into [`ROADMAP.md`](ROADMAP.md); new `./dev-loop.sh` gives a ~24 s C++ edit
@@ -80,9 +89,10 @@ existing Midnight stack; the base server instructions above are unaffected unles
 > *C++ / script fixes* and `local_sql_fixes/cpp/README.md`.
 
 > **Open work has moved to [`ROADMAP.md`](ROADMAP.md).** The context-cleared resume
-> handoff and the prioritised roadmap (stable item numbers, designs, statuses) live in
-> that file. This file keeps the current status, the architecture/feature sections, the
-> configuration and the build/verify commands. Handoff summary as of 2026-09-25: the
+> handoff and the flat, priority-ordered roadmap (designs, statuses; the pre-restructure
+> item numbers are mapped in that file) live in that file. This file keeps the current
+> status, the architecture/feature sections, the configuration and the build/verify
+> commands. Handoff summary as of 2026-09-25: the
 > series is 34 patches, five human bots level and quest the Zygor routes on the local
 > image, and each bot's route frontier is persisted in `characters.character_bot_route`.
 
@@ -148,6 +158,7 @@ existing Midnight stack; the base server instructions above are unaffected unles
 |**Pre-spec baseline rotation** (`bot_rotation` spec ids `100000 + class`, patch 0014)|✅ **implemented + verified live (2026-09-25)**|
 |**Class-default rotation for every class** (`bot_rotation_spec`; bots stay on the pre-spec "initial" specialization, so without a row per class every non-warrior bot went auto-attack-only at level 10)|✅ **implemented + verified live (2026-09-25)**|
 |**Default gates** for rotation steps without a `bot_rotation_condition` row (`DefaultGatesPass`: no recast while the spell's aura is up, heals only below 90 % HP; patch 0022)|✅ **implemented + verified live (2026-09-25)**|
+|**Target-side default gate** (`DefaultGatesPass`: a periodic damage/leech aura is only re-applied within 3 s of expiry, so a DoT is not recast every tick; patch 0037)|✅ **implemented + verified live (2026-09-25)** — 48 → 1 cast per aura lifetime|
 |**Gear advisor data** (Zygor stat weights → `bot_gear*`, `tools/gear-compiler/`)|✅ **compiled + imported + verified (2026-09-25); runtime `BotGearMgr` not written (M-autogear G1+)**|
 | General corpse recovery (`BotAI`, `Bot.CorpseRecovery.Enabled`) | ✅ **implemented + verified live (2026-09-25)** |
 | Simulated free auto-repair (`BotLootMgr::RepairEquipment`, `Bot.AutoRepair.Enabled`) | ✅ **implemented + verified live (2026-09-25)** |
@@ -160,9 +171,9 @@ existing Midnight stack; the base server instructions above are unaffected unles
 | Multi-target objective step no longer abandoned halfway (`HasIncompleteQuestItemObjective`, patch 0020) | ✅ **implemented + verified live (2026-09-25)** |
 | Quest step timeouts configurable (`Bot.Questing.*`, patch 0019) | ✅ **implemented (2026-09-25)** |
 |**Zygor next-guide chaining** (`bot_guide_next` + `BotGuideMgr::GetNextRoute`, patch 0021)|✅ **implemented + verified live (2026-09-25)**|
-|**Auto-login every bot at server start** (`Bot.AutoLogin.Min`/`Max`) | ✅ **implemented + verified live (2026-09-25, patch 0035)** — 5 bots up at startup, `Max` enforced, see *Bot roster + auto-login pool*. Roadmap item 6 |
-|**Bot travel optimizer** (walk / mount / taxi / hearthstone / portal, Zygor `LibRover` model) | ❌ **not implemented** — guide travel steps compile to a plain `goto`. Roadmap item 7, investigated 2026-09-25 |
-|**Rotation priority lists authored from ClassCodex** (client addon's per class/spec priority prose → `bot_rotation_condition` SQL drafts) | ❌ **not implemented** — reference located and format examined 2026-09-25. Roadmap item 11 |
+|**Auto-login every bot at server start** (`Bot.AutoLogin.Min`/`Max`) | ✅ **implemented + verified live (2026-09-25, patch 0035)** — 5 bots up at startup, `Max` enforced, see *Bot roster + auto-login pool*. Roadmap item 22 |
+|**Bot travel optimizer** (walk / mount / taxi / hearthstone / portal, Zygor `LibRover` model) | ❌ **not implemented** — guide travel steps compile to a plain `goto`. Roadmap item 5, investigated 2026-09-25 |
+|**Rotation priority lists authored from ClassCodex** (client addon's per class/spec priority prose → `bot_rotation_condition` SQL drafts) | ❌ **not implemented** — reference located and format examined 2026-09-25. Roadmap item 2 |
 |**Step diagnostics** (`Bot.Questing.Debug`: step cursor + why a step cannot proceed; patches 0023/0025/0026) | ✅ **implemented + verified live (2026-09-25)** |
 |**Distant accept travels to its giver** (accept gets the travel watchdog, NPC search 400 yd; patch 0024) | ✅ **implemented + verified live (2026-09-25)** — quest 37112 accepted + turned in |
 |**Every skipped quest step explains itself** (accept gate breakdown incl. `CanTakeQuest`'s checks, turn-in/objective/kill/use guards, unresolved `goto`, `talk`, unknown actions; patch 0027) | ✅ **implemented + verified live (2026-09-24)** — the "silent skips" it exposed are correct class/race-variant and already-rewarded skips |
@@ -175,8 +186,9 @@ existing Midnight stack; the base server instructions above are unaffected unles
 |**Persisted route cursor** (`character_bot_route`: guide key + step + goal, written as the cursor moves and on logout, resumed on login when the goal is unchanged; patch 0034) | ✅ **implemented + verified live (2026-09-24)** — see *Persisted guide cursor* |
 |**Fast C++ iteration** (`dev-loop.sh`: long-lived builder container + incremental make + artifact-only deploy; 2026-09-25) | ✅ **verified live (2026-09-25)** — 3 s build + 21 s worldserver restart for a one-file change vs ~50 s image build + recreate; see *1c. Fast C++ iteration* and [`docs/build-tooling.md`](docs/build-tooling.md) |
 |**Item objectives complete and turn in** (the hunt's end-to-end result) | ✅ **verified live (2026-09-24)** — quests 47 (10× Gold Dust) and 60 (8× Large Candle) reach `status = 1` and log `turned in quest 47` / `turned in quest 60` for several bots |
-|**Persisted bot roster** (`characters.character_bot_roster`: guid ↔ game account ↔ enabled, `last_login`/`last_logout`; the existing bots are adopted at startup; patch 0035) | ✅ **implemented + verified live (2026-09-25)** — roadmap item 5, see *Bot roster + auto-login pool* and the `bot pool:` entry under *Verified results* |
-|**Auto-login pool + relogin on disconnect** (`BotPoolMgr`: create up to `Bot.AutoLogin.Min`, keep up to `Max` online, relog a lost bot, park a disabled one, retry a failed login with a backoff; patch 0035) | ✅ **implemented + verified live (2026-09-25)** — roadmap items 5/6; park/unpark/relogin/hard-cap all exercised live against the running server |
+|**Persisted bot roster** (`characters.character_bot_roster`: guid ↔ game account ↔ enabled, `last_login`/`last_logout`; the existing bots are adopted at startup; patch 0035) | ✅ **implemented + verified live (2026-09-25)** — roadmap item 21, see *Bot roster + auto-login pool* and the `bot pool:` entry under *Verified results* |
+|**Auto-login pool + relogin on disconnect** (`BotPoolMgr`: create up to `Bot.AutoLogin.Min`, keep up to `Max` online, relog a lost bot, park a disabled one, retry a failed login with a backoff; patch 0035) | ✅ **implemented + verified live (2026-09-25)** — roadmap items 21/22; park/unpark/relogin/hard-cap all exercised live against the running server |
+|**Quest-defect triage ledger** (`characters.bot_problematic_quests`: one row per distinct structural quest defect, first sighting logged at error level, repeats only counted at debug level, `Bot.Questing.LogProblems`; patch 0036) | ✅ **implemented + verified live (2026-09-25)** — roadmap item 7 → 25; the live rows expose the gameobject starter/ender gap as the root cause of the Elwynn/Exile's Reach chains, see *Quest-defect triage ledger* and the `bot problems:` entry under *Verified results* |
 
 ### Verified result (2026-09-23)
 
@@ -733,11 +745,26 @@ Modified (by patch 0035):
 | `src/server/scripts/Commands/cs_bots.cpp` | `.bots list` prints the pool state; `.bots login`/`logout` report roster membership/parking. |
 | `src/server/worldserver/worldserver.conf.dist` | Documents `Bot.AutoLogin.Min` / `Bot.AutoLogin.Max`. |
 
+Added (by patch 0036 — quest-defect triage ledger):
+
+| File | Purpose |
+|---|---|
+| `sql/updates/characters/master/2026_09_25_03_characters.sql` | `bot_problematic_quests`: one row per distinct structural quest defect (`quest_id`, `reason`, `race`, `class` = PK, plus `detail`, `guide_key`, `step_index`, `occurrences`, `first_seen`, `last_seen`, `fixed`). |
+
+Modified (by patch 0036):
+
+| File | Change |
+|---|---|
+| `src/server/game/Bots/BotMgr.{h,cpp}` | `LoadBotProblems` (called from `Initialize`) fills the in-memory known-defect set from the table; `RecordQuestProblem` is the single write path — first sighting inserts + `TC_LOG_ERROR`, a known defect only counts `occurrences`/`last_seen` up (one `INSERT … ON DUPLICATE KEY UPDATE`) and logs at debug level; `Bot.Questing.LogProblems = 0` keeps the error lines and skips the persistence. |
+| `src/server/game/Bots/BotQuestMgr.{h,cpp}` | The ten `PROBLEM_*` reason keys, `ClassifyTakeQuestFailure` (class/race/level variants are correct skips, prerequisites and every other gate are defects), the helper details (`DescribeMissingStarter`/`DescribeMissingEnder` separate "no starter at all" from "only a gameobject one"; `DescribeMissingDropSource` does the same for `gameobject_loot_template`; `DescribeUnhandledObjectives` names the objective types the controller cannot credit), `RecordProblem` (throttled to one record per step + reason) and its call sites at the `DoAccept`/`DoTurnIn`/`DoHint`/`DoUse` exits plus the `UpdateBot` step watchdog. |
+| `src/server/database/Database/Implementation/CharacterDatabase.{h,cpp}` | `CHAR_SEL_BOT_PROBLEMS` (load the known defects), `CHAR_UPS_BOT_PROBLEM` (insert-or-count-up). |
+| `src/server/worldserver/worldserver.conf.dist` | Documents `Bot.Questing.LogProblems`. |
+
 Packaging files (outside `trinitycore/`, tracked normally):
 
 | File | Purpose |
 |---|---|
-| `local_sql_fixes/cpp/patches/000{1,2,3,4,5,6,7,8}-*.patch` | The framework + `.bots` commands + logout fix + invite support + per-bot accounts + follow AI + bot goals + goal persistence as a `git format-patch` series (source of truth), applied in lexical order. Patch 0010 adds the DB-driven Zygor routes, patch 0011 adds looting + the simulated vendor sale, patch 0012 adds harmful ground-effect avoidance, patch 0013 adds the class ability rotation engine (M4, Fury first) and patch 0014 adds the pre-spec class baseline rotation. |
+| `local_sql_fixes/cpp/patches/000{1,2,3,4,5,6,7,8}-*.patch` | The framework + `.bots` commands + logout fix + invite support + per-bot accounts + follow AI + bot goals + goal persistence as a `git format-patch` series (source of truth), applied in lexical order. Patch 0010 adds the DB-driven Zygor routes, patch 0011 adds looting + the simulated vendor sale, patch 0012 adds harmful ground-effect avoidance, patch 0013 adds the class ability rotation engine (M4, Fury first), patch 0014 adds the pre-spec class baseline rotation and patch 0036 adds the quest-defect triage ledger (the full list is in *Packaging: dev branch + out-of-tree C++ patch series*). |
 | `local_sql_fixes/cpp/apply-patches.sh` | `--check` / `--apply` / `--revert` / `--list` helper for the series. |
 | `local_sql_fixes/cpp/README.md` | Packaging strategy + rebase/authoring workflow. |
 | `docker/Dockerfile.trinitycore` | Copies `patches/` and `git apply`s it in the builder (`APPLY_LOCAL_PATCHES` build arg, default `1`). |
@@ -814,6 +841,7 @@ Packaging files (outside `trinitycore/`, tracked normally):
 | `Bot.AutoSell.MaxQuality` | `1` | Highest item quality that may be auto-sold (`0` = Poor, `1` = Common, `2` = Uncommon, ...). Quest/key/protected items are never sold. |
 | `Bot.Avoid.Hazards` | `1` | Walk the questing bot out of harmful ground effects (persistent area auras and creatures with damaging periodic-trigger auras). Positive ground effects are ignored. |
 | `Bot.Questing.Debug` | `0` | Explain why a guide step cannot proceed — which accept check failed (`ExplainAcceptFailure`), a kill target that is not a quest objective, the quest's objective total while killing, turn-in/objective fallbacks — once per step and reason. Diagnostic only. **(patch 0023)** |
+| `Bot.Questing.LogProblems` | `1` | Record the structural quest defects a bot hits in `characters.bot_problematic_quests` (one row per distinct defect, `occurrences` counted up; the first sighting also logs an error, repeats only at debug level). Correct skips (class/race variants, already-rewarded content) are never recorded. `0` keeps the error lines but turns the persistence off. **(patch 0036)** |
 | `Bot.Rotation.Enabled` | `1` | Execute the bot's class ability rotation (patch 0013). The ordered spell list is compiled from Blizzard's Single Button Assistant data into `characters.bot_rotation`. `0` leaves bots on auto-attack only. |
 | `Bot.Rotation.LearnSpells` | `1` | Teach a bot the spells of its selected rotation. Bots never use the talent/spec UI, so without this they know no abilities at all. |
 | `Bot.Rotation.Debug` | `0` | Log every successful rotation cast (failed attempts at debug level). Used when tuning `bot_rotation_condition`. |
@@ -889,8 +917,8 @@ instead of assuming `#1`. Verified with two bots online at once on `2#1` and `2#
 
 ### Bot roster + auto-login pool (`BotPoolMgr`, patch 0035)
 
-Roadmap item 5 (persist the bots' account/character metadata, support a pool of bots,
-relogin on disconnect) and item 6 (auto-login every bot at startup). The framework used to
+Roadmap items 21 (persist the bots' account/character metadata, support a pool of bots,
+relogin on disconnect) and 22 (auto-login every bot at startup). The framework used to
 know a bot only as "a character on a game account of `Bot.Test.Email`": nothing was
 persisted, so every other bot needed a manual `.bots login` after each worldserver start,
 and a bot whose session was lost stayed offline.
@@ -1187,7 +1215,7 @@ spec → an in-memory ordered vector (`_stepsBySpec`) → "fire off the first ac
 gates pass". For authoring the gates the client also ships **ClassCodex**
 (`Interface/AddOns/ClassCodex/Data/db_icyveins.lua`: per class → spec → hero-talent
 variant → level band, an ordered list of priority steps written for humans, e.g. *"Cast
-{43265} if you have a {81136} proc"*) — see roadmap item 11. Because bots have no
+{43265} if you have a {81136} proc"*) — see roadmap item 2. Because bots have no
 talent/spec UI and therefore no abilities, `Bot.Rotation.LearnSpells` (default 1) teaches
 the selected spec's spells. Shell: `.bots rotation <bot> [spec]` (RBAC 1006) and the `state rotation`
 party/raid chat reply.
@@ -1359,11 +1387,37 @@ cast below `DEFAULT_HEAL_HP_PCT` (90). Measured live after the rebuild:
 Fortitude) once per login, and the bot still casts its offensive spells
 (`205021`, `84714`) — steps with an explicit condition row are untouched.
 
-**Still open (same defect class, target side):** a *negative* spell with no row is
-re-cast on a target that already has its debuff (live: `Morlune` re-applied
-Vampiric Touch `34914` eleven times in a row, then Shadow Word: Pain `589`).
-Either add `target_aura_missing` rows per spec or extend `DefaultGatesPass` with
-the symmetric gate — deliberately not folded into patch 0022.
+**Target-side gap (found here, fixed in patch 0037).** The same defect class on
+the *target* side: a *negative* spell with no row was re-cast on a victim that
+already carried its debuff (live: `Morlune` re-applied Vampiric Touch `34914`
+eleven times in a row, then Shadow Word: Pain `589`). Patch 0037 gives
+`DefaultGatesPass` the symmetric gate: a spell that keeps a **periodic damage /
+leech aura** on its target is only re-applied when that aura is within
+`DOT_REFRESH_WINDOW_MS` (3 s, capped at a quarter of the aura's own duration) of
+falling off. Measured live on the shipped image (Morlune, shadow priest 11,
+fighting Elwynn murlocs): one `34914` per aura lifetime and no per-tick re-cast,
+against 48 casts of `34914` on one training dummy before the fix.
+
+Two wrong turns are worth recording, because the obvious test does not work:
+
+* *"the spell has no direct damage effect"* is **wrong on this branch** — the
+  first cut of the gate used it, and it exempted exactly the spells that needed
+  it. A temporary `DefaultGatesPass` diagnostic (spell effect signature per
+  attempted step, since removed) showed the real data:
+  `34914` = `[APPLY_AURA, APPLY_AURA, 30, SCHOOL_DAMAGE]`,
+  `589` = `[SCHOOL_DAMAGE, APPLY_AURA, 30, APPLY_AURA]`,
+  `335467` = `[HEALTH_LEECH, APPLY_AURA, APPLY_AURA]` — modern retail DoTs carry
+  an initial hit as well, so "has a direct hit" does **not** mean "cast for the
+  hit".
+* classifying by the *periodic* aura keeps real damage abilities out of the gate:
+  Thunder Clap's/Whirlwind's slow is not periodic, so they keep firing (verified
+  live: monk `Nolen` still spams Tiger Palm `100780` / Blackout Kick `100784` on
+  the same murloc, and the shadow priest still cycles `8092`/`15407`/`263165`).
+  A step with a hand-authored `bot_rotation_condition` row is not gated at all.
+
+The `bot_rotation_condition.target_aura_missing` column remains the surgical
+alternative for a spell whose cadence needs something other than "refresh near
+expiry" — the default gate is the class-wide floor, not a replacement.
 
 **Race note (re-confirmed):** `.character level <bot> <n>` is an **async** DB
 write, so issuing it in the same console batch as `.bots login <bot>` loses the
@@ -1739,6 +1793,55 @@ SELECT c.name, r.guide_key, r.step, r.goal
   FROM characters c JOIN character_bot_route r ON r.guid = c.guid;
 ```
 
+### Quest-defect triage ledger (`bot_problematic_quests`, patch 0036)
+
+A bot that hits a *content* defect - a quest the guide names but the server cannot run -
+used to either spin until a step watchdog fired or skip the step silently, with only a
+`Bot.Questing.Debug` line (which scrolls away) as a trace. `characters.bot_problematic_quests`
+records those defects, **one row per distinct defect rather than per occurrence**, so the
+table doubles as the work list for questing fixes.
+
+|Column|Meaning|
+|---|---|
+|`quest_id`, `reason`|the defect; `reason` is a stable machine key (below)|
+|`race`, `class`|the observing bot (0 = any). The compiler flattens the guide's class/race conditionals into one step group, so many defects only occur for one variant - and *correct* variant skips are never recorded, which is what keeps the list useful|
+|`detail`|the human-readable context the step diagnostics already build (the failing `CanTakeQuest` gates, the objective types, the stale trigger rows, …)|
+|`guide_key`, `step_index`|where it was hit (latest sighting)|
+|`occurrences`|how many times a bot hit it - once per step entry, not per tick|
+|`first_seen`, `last_seen`|sighting window|
+|`fixed`|triage bookkeeping; the writer never changes it, so a defect that comes back after being fixed shows up by its `last_seen`|
+
+**Write path.** `BotQuestMgr::RecordProblem` (called next to the existing `DiagStep` exits)
+throttles to one record per (step, reason) - a step is retried every
+`ACTION_INTERVAL_MS`, so a per-tick defect would otherwise count four times a second - and
+hands the defect to `BotMgr::RecordQuestProblem`. That keeps the known defects in an
+in-memory `std::set` loaded once from the table (`BotMgr::LoadBotProblems`, called from
+`Initialize`), so "have I seen this?" never round-trips to the database: a **first**
+sighting inserts the row and logs at **error** level, a **known** one only counts
+`occurrences`/`last_seen` up (one `INSERT … ON DUPLICATE KEY UPDATE` for both) and logs at
+debug level. `Bot.Questing.LogProblems = 0` keeps the first-sighting error lines but turns
+the persistence off, for a noisy investigation.
+
+**Reason keys** (`PROBLEM_*` in `BotQuestMgr.cpp`), i.e. the structural failures only -
+every correct skip (a class/race variant of a flattened step group, already-rewarded
+content, a step that is merely travelling) is deliberately absent:
+
+|Key|Detected at|Meaning|
+|---|---|---|
+|`quest_missing`|`DoAccept`|the guide names a quest with no `quest_template` row|
+|`no_starter`|`DoAccept`|no *creature* starter; the detail separates "no starter at all" (data defect) from "only a `gameobject_queststarter` row" (the controller cannot click a wanted poster)|
+|`no_ender`|`DoTurnIn`|the turn-in side of the same, incl. the `gameobject_questender` case|
+|`prereq_missing`|`DoAccept`|a `PrevQuestID` / breadcrumb target the bot cannot take - the head of a chain that otherwise cascades into silent skips for every quest behind it|
+|`not_takeable`|`DoAccept`|any other `CanTakeQuest` gate (reputation, skill, conditions, disables, expansion); the row's `detail` is the full gate breakdown. Class/race/level variants are classified as *correct* skips by `ClassifyTakeQuestFailure` and never recorded|
+|`no_drop_source`|`DoHint`|an ITEM objective whose item no creature loots; the detail says when it comes from a `gameobject_loot_template` instead (the hunt only kills creatures)|
+|`objective_unhandled`|`DoHint` (the step has nothing left to try and advances) and the `UpdateBot` watchdog|an objective step whose quest still has an incomplete objective of a type the controller cannot credit: GAMEOBJECT without a usable quest item, CRITERIA_TREE, PROGRESS_BAR|
+|`objective_no_credit`|`UpdateBot` watchdog|a *handleable* objective that earned no credit within its step budget|
+|`quest_item_missing`|`DoUse`|a `use`/`cast` step whose quest has an incomplete interaction objective but no resolvable quest item|
+|`areatrigger_stale`|`DoHint`|an exploration quest whose bound `areatrigger_involvedrelation` rows are unusable (the objective is credited at the guide point instead, patch 0031)|
+
+Recording is **diagnostic only**: each call sits next to the exit that already decided
+what to do, and never changes the controller's behaviour.
+
 ### Build / run / verify
 
 ```bash
@@ -1798,6 +1901,18 @@ docker exec wowmidnight-db mysql -uroot -ptrinitycore characters -e \
 # autogearing data (Zygor gear advisor -> bot_gear*)
 tools/gear-compiler/import-gear.sh --check
 tools/gear-compiler/compile_gear.py --check --coverage
+
+# quest-defect triage ledger (patch 0036) - the work list of quests the server
+# cannot run for a bot; most recent/hottest defects first
+docker exec wowmidnight-db mysql -uroot -ptrinitycore characters -e \
+  "SELECT quest_id, reason, race, class, occurrences, last_seen, fixed
+     FROM bot_problematic_quests ORDER BY fixed, occurrences DESC, last_seen DESC;"
+docker exec wowmidnight-db mysql -uroot -ptrinitycore characters -e \
+  "SELECT reason, COUNT(*) defects, SUM(occurrences) hits
+     FROM bot_problematic_quests WHERE fixed = 0 GROUP BY reason;"
+# the error line of a first sighting is in Server.log (Appender.Server is the
+# debug-level appender; Appender.Console stops at info)
+grep -E "Quest defect|Known quest defect" logs/worldserver/Server.log
 ```
 
 ### Packaging: dev branch + out-of-tree C++ patch series (2026-09-24)
@@ -1906,7 +2021,18 @@ and is what the Dockerfile applies.
   startup, `Bot.AutoLogin.Min`/`Max` sizing and logins at startup, and the
   reconcile that relogs a lost bot, parks a disabled/online one and retries a
   login that never produced a player with a backoff; `.bots login`/`logout`
-  enable/park the roster entry and `.bots list` prints the pool state).
+  enable/park the roster entry and `.bots list` prints the pool state), and
+  `0036-Bots-record-quest-defects-in-a-triage-ledger.patch` (the
+  `bot_problematic_quests` ledger: `BotMgr::LoadBotProblems`/`RecordQuestProblem`
+  with the in-memory known set, the `PROBLEM_*` reason keys and the
+  `ClassifyTakeQuestFailure` variant filter in `BotQuestMgr`, the
+  `CHAR_SEL_BOT_PROBLEMS`/`CHAR_UPS_BOT_PROBLEM` statements and
+  `Bot.Questing.LogProblems`), and
+  `0037-Bots-don-t-re-apply-a-running-damage-over-time-aura-.patch` (the target-side
+  half of `BotRotationMgr::DefaultGatesPass`: a step without a condition row whose
+  spell keeps a periodic damage/leech aura is only re-applied within
+  `DOT_REFRESH_WINDOW_MS` of that aura's expiry, so a DoT is not recast on every
+  tick; `IsPeriodicDamageSpell` + `ShouldRefreshDot`).
   Patches are applied in lexical order.
 - **Development happens on a local `bots` branch** in `trinitycore/`, managed by
   `local_sql_fixes/cpp/work.sh` (`start` seeds the branch from the series with one commit
@@ -1940,8 +2066,10 @@ and is what the Dockerfile applies.
 
 ### Roadmap / next steps
 
-Open work is tracked in [`ROADMAP.md`](ROADMAP.md) — the planned items, their designs and
-their statuses, with stable numbering (`roadmap item 6/7/11/13` all resolve there). The
+Open work is tracked in [`ROADMAP.md`](ROADMAP.md) — a single flat, priority-ordered list:
+open items first with their full design, then the finished items with their patch
+(`roadmap item 5/20/21/22` all resolve there; the pre-restructure numbering is mapped in
+that file). The
 *Status* table above and the feature sections in this file describe what is implemented.
 
 ### Notes / risks
@@ -1977,7 +2105,7 @@ wowmidnight/
 ├── dev-loop.sh                  # fast C++ loop: incremental build + artifact deploy (docs/build-tooling.md)
 ├── PROGRESS.md                  # this file
 ├── AGENTS.md                    # project context (status / architecture / config / commands)
-├── ROADMAP.md                   # context-cleared handoff + the prioritised roadmap
+├── ROADMAP.md                   # flat prioritised roadmap + context-cleared handoff
 ├── configs/                     # bnetserver.conf, worldserver.conf
 ├── data/                        # extracted dbc, maps, vmaps, cameras, gt, mmaps
 ├── initdb/01-create-databases.sh# mysql first-boot init (DBs + trinity user)
@@ -2836,7 +2964,7 @@ bot default:2026-09-25: every class now has a `bot_rotation_spec` default. Bots 
              `Everard` cast `319836`/`1449` before the change and Frost spells after.
              New evidence for the condition layer: an unguarded positive self-spell falls
              back to "cast on self, in combat", so `Everard` recast 1459 (Arcane Intellect)
-             fourteen times in a row — see roadmap item 9 (generic self-aura gate). Also
+             fourteen times in a row — see roadmap item 17 (generic self-aura gate). Also
              re-confirmed the async race: `.character level <bot> 10` in the same console
              batch as `.bots login` loses the level (same as the goal/rotation `REPLACE`).
 bot gear:   2026-09-25: the ZygorGuidesViewer gear advisor is compiled into
@@ -3052,4 +3180,104 @@ dev loop:   2026-09-25: new `./dev-loop.sh` (see docs/build-tooling.md). Measure
              by marking `/src` a `safe.directory`; the deployed binary then reports
              `TrinityCore rev. 9481f13676e2 ... (bots branch)`). No container restart-looped
              afterwards, `RestartCount = 0` for worldserver/bnetserver/db.
+bot problems: 2026-09-25: patch 0036 adds the quest-defect triage ledger. New
+             `characters.bot_problematic_quests` (schema shipped as
+             `sql/updates/characters/master/2026_09_25_03_characters.sql`, one row per
+             distinct `(quest_id, reason, race, class)`), `BotMgr::LoadBotProblems` +
+             `RecordQuestProblem` (in-memory known set loaded once at startup; first
+             sighting inserts + logs at error level, a repeat only counts `occurrences`
+             up through one `INSERT ... ON DUPLICATE KEY UPDATE` and logs at debug
+             level), the ten `PROBLEM_*` reason keys and their call sites in
+             `BotQuestMgr` (`DoAccept`/`DoTurnIn`/`DoHint`/`DoUse` + the `UpdateBot`
+             step watchdog), `ClassifyTakeQuestFailure` and `Bot.Questing.LogProblems`.
+             Verified live against the running bots (`Logger.bots=2`, `Bot.Questing.Debug=1`):
+             * `Bot problem ledger loaded N known quest defect(s)` at startup; a defect
+               already in the table is counted up on the next sighting (occurrences 1 -> 2,
+               `last_seen`/`detail` refreshed) with **no** second error line, and its
+               repeat shows up as `Known quest defect hit again (quest 26152, reason
+               no_starter, race 1, class 1): ...` in `logs/worldserver/Server.log`
+               (`Appender.Server` is the debug-level appender; `Appender.Console` stops
+               at info).
+             * Real defects found by the bots - 32 distinct rows across five reason keys when
+               this was written - e.g. `no_starter` for quests 46, 123 and 26152 (the
+               *wanted-poster* quests, whose only starter is a `gameobject_queststarter`
+               row, so the detail says so) and for quest 72709 (no starter relation of any
+               kind), `no_ender` for quest 37 (gameobject turn-in), `no_drop_source` for
+               quest 5545's item 13872 (looted from a gameobject), and the `prereq_missing`
+               cascade (45, 71, 147, 55173, 55174, 55879, 55965, 56034, 59254 ...) that those
+               blockers cause - i.e. one controller gap (gameobject quest givers) is the root
+               of most of the list. `not_takeable` caught the Exile's Reach condition-gated
+               quests (54952, 55173, 55184, 55186, 55193).
+             * The class/race filter: the run logged three variant skips (`class mask 4/512/2
+               excludes this class`, e.g. quest 59342 for a warrior) and the table holds
+               **0** rows whose `detail` names a variant gate - correct skips never reach
+               the ledger.
+             * `Bot.Questing.LogProblems` exercised in both directions (a freshly parked bot
+               with its route cursor `<guide>, step 94` verified *before* the login, so no
+               logout/replace race): with `0` the first sighting of `(quest 46, no_starter,
+               race 1, class 8)` logged its error line but wrote **no** row, and with `1`
+               the next unseen defect (`quest 26152, class 8`) logged the error line *and*
+               wrote the row.
+             * `objective_unhandled` verified with a controlled objective. The bots' own
+               level-band guides expose only MONSTER/ITEM/AREATRIGGER objectives (the Elwynn
+               (1-70) guide has no GAMEOBJECT/CRITERIA_TREE/PROGRESS_BAR objective at all;
+               Exile's Reach and the Dragonflight intro do, but their quests have no
+               `creature_queststarter` row in this TDB, which the ledger itself recorded as
+               `no_starter`), so the key was exercised by inserting **one** `CRITERIA_TREE`
+               objective for quest 5545 - which Everard had INCOMPLETE - restarting the
+               worldserver and pointing its route cursor at that quest's `collect` step. The
+               row came out as `CRITERIA_TREE objective 9900001 (OBJECTID 139844) has no
+               handler` with the matching first-sighting error line (and a debug line when
+               the turn-in rewind re-entered the step: `occurrences = 2`). The injected
+               objective and that synthetic ledger row were then deleted and the worldserver
+               restarted, so neither the world DB nor the ledger carries test data.
+               `objective_no_credit`, `quest_item_missing` and `areatrigger_stale` were not
+               observed live in this run (they need a *stalled* objective step, a `use` step
+               with no resolvable quest item, and an exploration quest with unusable
+               `areatrigger_involvedrelation` rows respectively).
+             * Throttle: a step is retried every tick, but a defect counts once per step
+               entry (quest 5545's mage row reached `occurrences = 4` over the session,
+               spread over minutes - not hundreds).
+             * Shipped state: `apply-patches.sh --check` reports the 36-patch series applies
+               cleanly; the image was rebuilt from vanilla `master` + the series
+               (`worldserver --version` = `a352b1fa9017+ ... (master branch)`) and the
+               recreate let the auto-updater apply the schema itself
+               (`>> Applying update "2026_09_25_03_characters.sql" '5FA8B0A'...`), after
+               which the ledger loaded its 28 known defects; `RestartCount = 0` for
+               worldserver/bnetserver/db.
+bot dotgate:2026-09-25: patch 0037 adds the target-side half of `DefaultGatesPass`. A
+             damage-over-time step without a `bot_rotation_condition` row was re-applied
+             on every rotation tick. A/B against the same setup (a bot parked on a
+             passive, high-HP training dummy so the victim is stable; the one-off
+             `bots testfight` console helper used for it was removed again before the
+             shipped rebuild, as in earlier milestones):
+             * before (pre-0037 binary, 34914 = Vampiric Touch): **48** `34914` casts and
+               a failed-cast line between each pair - one cast per 200 ms tick;
+             * after: **2-3** `34914` and 3-4 `589` casts over a comparable window
+               (one per aura lifetime), with `8092`/`15407`/`263165` still cycling and
+               the self buffs cast once.
+             The first cut of the rule ("skip the spell if it has no direct damage
+             effect") did **not** work, and a temporary `DefaultGatesPass` diagnostic
+             (printing each attempted step's effect signature) showed why: modern retail
+             DoTs carry an initial hit - `34914` = `[APPLY_AURA, APPLY_AURA, 30,
+             SCHOOL_DAMAGE]`, `589` = `[SCHOOL_DAMAGE, APPLY_AURA, 30, APPLY_AURA]`,
+             `335467` = `[HEALTH_LEECH, APPLY_AURA, APPLY_AURA]` - so that test exempted
+             exactly the spells that needed the gate. The shipped rule classifies by the
+             **periodic damage/leech aura** instead, and only re-applies it within
+             `DOT_REFRESH_WINDOW_MS` (3 s, capped at a quarter of the aura's own
+             duration) of expiry. Non-periodic debuff abilities are untouched: monk
+             `Nolen` still spams Tiger Palm `100780`/Blackout Kick `100784` on one
+             murloc, and warrior `6343`/`1464` and the shadow `8092` keep firing.
+             Diagnostics removed, `Bot.AutoLogin.Max` restored to 5 and the
+             `bots testfight` helper deleted before the release build.
+             * Shipped image re-confirmation (`a352b1fa9017+ ... (master branch)`, the
+               37-patch series): shadow priest `Morlune` (level 11, goal `none`, parked on
+               the Elwynn murloc spawn `-9454.9, -370.4, 57.4`) fought the murlocs that
+               aggroed it for ~100 s - 8 × `34914`, 4 × `589`, 4 × `8092`, 1 × `335467`
+               plus its two self buffs - i.e. about one `34914` per mob killed, not a
+               per-tick loop; no two casts of the same spell on the same victim back to
+               back. It also died to the murlocs once and the general corpse recovery +
+               auto-repair brought it back mid-run (`recovering in 4000 ms`,
+               `resurrected at full health`, `repaired damaged equipment`).
+               `RestartCount = 0` for worldserver/bnetserver/db.
 ```
