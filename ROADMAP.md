@@ -306,7 +306,7 @@ Implemented 2026-09-25 as patch 0036 - see **item 25** below, and the AGENTS.md 
 reason keys and the live evidence. The optional `.bots problems [--fixed]` command (RBAC, like `.bots rotation`) to list and
 close rows without SQL is **done** — see item 28 (patch 0039).
 
-### 10. Phase-aware target search (found during item 27 verification)
+### 10. Phase-aware target search — 🔶 investigation done + ledger recording shipped 2026-09-25 (patch 0050); phasing the bot in is open
 
 Observed while setting up the item-27 live test: Westfall's `Defias Pillager` spawns carry
 `creature.PhaseId = 226` in the world DB, so a bot that is not in that phase cannot see them
@@ -322,6 +322,29 @@ never names. Next: check whether any `bot_guide_step`-referenced creature has a 
 a non-default phase (join the guide's npc ids against `creature.PhaseId`), and if so, either
 phase the bot in (`Player::SetPhaseMask`/`PhasingHandler` for the step's target) or record the
 defect in the ledger so it shows up as a work item instead of a silent stall.
+
+**The investigation is answered, and it is not a corner case.** Joining the guide-referenced
+entries against the spawn phases: of **6 583** creature entries a `bot_guide_step` names,
+**1 130** have *no* default-phase spawn at all (517 kill/collect/objective steps), and **27 of
+the 257** GAMEOBJECT-objective entries are the same. None of them are in the Classic starter
+guides the pool bots run (the affected steps are expansion content: Northrend's phase 169/170,
+Cataclysm's 238, …), which is why no live ledger row ever named the cause.
+
+**Done (patch 0050): the defect is no longer silent.** `DescribePhasedSpawns` (world DB,
+cached per entry, per table) asks for a target's spawn phases and explains only the
+pathological case — an entry with at least one default-phase spawn is never reported, so a
+target that merely has not been reached yet cannot produce a false row. The failed searches
+raise the new `target_phased` ledger key with the phase ids: the kill step, the item hunt
+(creature *and* gameobject droppers), the TALKTO credit and the GAMEOBJECT objective. Verified
+live: `entry 41762 only spawns in phase(s) 169 (creature.PhaseId); the bot is not phased there
+and cannot see it` for quest 25979's Dun Morogh kill step.
+
+**Still open: phasing the bot in.** `PhasingHandler::AddPhase(bot, phaseId, true)` for the
+duration of a step would make those targets reachable instead of just reported. It is a real
+extension (the phase set is normally client-driven; adding/removing phases around a step
+changes what the bot sees globally, and the phase ids in `creature.PhaseId` need checking
+against the `Phase`/`PhaseXPhaseGroup` stores) and needs its own verification, so it stays
+here as the follow-up.
 
 ### 8. Carry the item id in the compiled guide route (legacy `4.5`)
 
@@ -401,6 +424,18 @@ documents the behaviour.
     the other three resumed unchanged. Known limit: the chain walk takes the *first* on-map
     guide (the imported bands are wide, e.g. `Elwynn Forest (1-70)`); item 5's executor is
     the real fix. → `AGENTS.md` *Map-aware route selection*.
+
+34. **Phase-blocked targets name themselves (roadmap item 10's investigation)** — ✅
+    2026-09-25, patch 0050. The question ("do guide targets exist only in non-default
+    phases?") is answered yes and quantified: 1 130 of the 6 583 guide-referenced creature
+    entries have no default-phase spawn at all (517 steps), 27 of 257 GAMEOBJECT-objective
+    entries likewise, concentrated in expansion content. `DescribePhasedSpawns` (cached world
+    DB lookup, reported only when *every* spawn is phased) and the new `target_phased` ledger
+    key turn those silent stalls into a work list entry with the phase ids; wired into the
+    kill step, the item hunt, TALKTO and the GAMEOBJECT objective. Verified live on the
+    Dun Morogh quest 25979 kill step (phase 169). Phasing the bot into the target's phase
+    stays open (item 10). → `AGENTS.md` *Quest-defect triage ledger* and the `bot phased:`
+    verified-results entry.
 
 32. **Two stalls: the rotation skip log and the idle pool bots** — ✅ 2026-09-25, patches
     0044/0045. Patch 0042's skip diagnostics logged per rotation tick (9 405 of the last

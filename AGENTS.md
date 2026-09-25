@@ -4,7 +4,11 @@ Project to stand up a TrinityCore **master** (12.x / Midnight, client build **69
 server on this machine using Docker Compose, per
 <https://trinitycore.info/install/Core-Installation/Docker>.
 
-Last updated: **2026-09-25** (patch 0049: **map-aware route selection** — a guide's
+Last updated: **2026-09-25** (patch 0050: a **phase-blocked target names itself** — the
+triage ledger's new `target_phased` key records a kill/loot/talk target whose spawns are all
+in a non-default phase (`creature.PhaseId`), which the phase-filtered searches can never see
+(1 130 of 6 583 guide-referenced creature entries; roadmap item 10); patch 0049: **map-aware
+route selection** — a guide's
 content map is derived from its zone coordinates and a bot is kept on the map it is standing
 on (select, resume *and* the Zygor `next` chain), so a bot whose persisted cursor pointed at
 another continent re-routes onto its own instead of wandering after coordinates it can never
@@ -212,6 +216,7 @@ existing Midnight stack; the base server instructions above are unaffected unles
 |**GAMEOBJECT + TALKTO objectives** (`CreditGameObjectObjective` / `CreditTalkToObjective`, patch 0047)|✅ **implemented + verified live (2026-09-25)** — a goober credited quest 877's objective inside `GameObject::Use` (quest left COMPLETE), `talked to 'Sanitron 500'` → `turned in quest 27635`|
 |**Objective credit is not re-attempted once refused** (`State::ObjectiveCreditStalled`, patch 0048)|✅ **implemented + verified live (2026-09-25)** — one `used gameobject` + one `gave up on ... for this step` line against a 4/s loop|
 |**Map-aware route selection** (`BotGuideRoute::MapId` + `_guideMaps` + the chain-aware `SelectRoute`/resume/chain guards, patch 0049)|✅ **implemented + verified live (2026-09-25)** — two bots whose cursor pointed at the Dragonflight guide while standing on map 0 re-routed onto their own continent (`Elwynn Forest (1-70)` / `Human Starter`)|
+|**Phase-blocked targets are named** (`target_phased` ledger key from the spawn phases of a creature/gameobject, patches 0050)|✅ **implemented + verified live (2026-09-25)** — 1 130 of 6 583 guide-referenced creature entries have no default-phase spawn at all; the live check recorded `entry 41762 only spawns in phase(s) 169`|
 | General corpse recovery (`BotAI`, `Bot.CorpseRecovery.Enabled`) | ✅ **implemented + verified live (2026-09-25)** |
 | Simulated free auto-repair (`BotLootMgr::RepairEquipment`, `Bot.AutoRepair.Enabled`) | ✅ **implemented + verified live (2026-09-25)** |
 | Ground-effect avoidance stall fix (`HazardAvoidCount`) | ✅ **implemented + verified live (2026-09-25)** |
@@ -2297,6 +2302,7 @@ content, a step that is merely travelling) is deliberately absent:
 |`objective_no_credit`|`UpdateBot` watchdog|a *handleable* objective that earned no credit within its step budget|
 |`quest_item_missing`|`DoUse`|a `use`/`cast` step whose quest has an incomplete interaction objective but no resolvable quest item|
 |`areatrigger_stale`|`DoHint`|an exploration quest whose bound `areatrigger_involvedrelation` rows are unusable (the objective is credited at the guide point instead, patch 0031)|
+|`target_phased`|the failed target search of a kill / loot / talk step (`DoKill`, the item hunt, `CreditTalkToObjective`, `CreditGameObjectObjective`) and the objective watchdog|every spawn of the target entry is in a non-default phase (`creature.PhaseId` / `gameobject.PhaseId`), which the phase-filtered grid searches can never see (patch 0050)|
 
 **`.bots problems` (patch 0039)** is the ledger without a MySQL client:
 
@@ -2552,7 +2558,11 @@ and is what the Dockerfile applies.
   content is on - `BotGuideRoute::MapId` from `AreaTable.ContinentID`, plus `_guideMaps`
   and `CHAR_SEL_BOT_GUIDE_MAPS` for every imported guide - and the map-aware
   `SelectRoute` chain walk, `ResumeRouteCursor` rejection and `GetNextRoute` cross-map
-  guard).
+  guard), and
+  `0050-Bots-name-a-target-whose-spawns-are-all-in-another-.patch` (the `target_phased`
+  ledger key: `DescribePhasedSpawns` asks the world DB for a target's spawn phases and
+  the kill / item-hunt / talk / gameobject exits record the ones no default-phase search
+  can ever reach, roadmap item 10's investigation).
   Patches are applied in lexical order.
 - **Development happens on a local `bots` branch** in `trinitycore/`, managed by
   `local_sql_fixes/cpp/work.sh` (`start` seeds the branch from the series with one commit
@@ -3966,6 +3976,27 @@ bot objgoal:2026-09-25: patches 0046/0047/0048 (roadmap item 6's GAMEOBJECT + TA
              Test state removed again (injected quest rows, position and route cursor) and
              `Varien` restored to the Elwynn frontier with `Bot.AutoLogin.Min = Max = 5`;
              `RestartCount = 0` for worldserver/bnetserver/db.
+bot phased: 2026-09-25: patch 0050, roadmap item 10's investigation. Answer: guide targets
+             whose spawns are *all* in a non-default phase are common, not a corner case -
+             1 130 of the 6 583 creature entries a `bot_guide_step` names have no
+             default-phase spawn at all (517 kill/collect/objective steps), and 27 of the
+             257 GAMEOBJECT-objective entries are the same; the bot's grid searches filter
+             on phase, so such a target is invisible and its step walked to the hint
+             coordinate and timed out silently. `DescribePhasedSpawns` (cached per entry,
+             world DB) now explains the pathological case only - an entry with a
+             default-phase spawn is never reported, so a target that merely has not been
+             reached is not recorded - and the failed searches raise `target_phased` with
+             the phase ids (kill step, item hunt for both creature and gameobject droppers,
+             TALKTO, GAMEOBJECT objective). Verified live on the pool bot `Trailbot`: with
+             quest 25979 injected and its cursor on the Dun Morogh `kill` step for entry
+             41762 (all spawns phase 169) the log showed `step 129 (kill) quest 25979: no
+             creature 41762 within 120 yd for quest 25979; walking to the guide point` and
+             the ledger row `25979 | target_phased | entry 41762 only spawns in phase(s)
+             169 (creature.PhaseId); the bot is not phased there and cannot see it`. The
+             injected quest, the synthetic ledger row and the cursor were removed again
+             (the bot resumed Elwynn step 120) and the five-bot pool is intact; phasing the
+             bot into the target's phase stays open - this is the roadmap's "record the
+             defect" alternative.
 bot strandfix:2026-09-25: patch 0049, map-aware route selection. Two pool bots had a
              persisted cursor on the Dragonflight intro guide (`Intro & The Waking Shores`,
              map 2444) while standing on map 0, so every travel target was unreachable
