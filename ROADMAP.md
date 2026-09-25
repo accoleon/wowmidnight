@@ -385,6 +385,23 @@ documents the behaviour.
     turned in, and the refused-credit scenario logged exactly one use + one give-up line.
     → `AGENTS.md` *GameObject loot sources* / *GAMEOBJECT and TALKTO objectives*.
 
+33. **Map-aware route selection (the stranded bots)** — ✅ 2026-09-25, patch 0049. A bot can
+    only walk content on its own map until travelling between maps exists (item 5), and two
+    pool bots held a persisted cursor on the Dragonflight intro guide (map 2444) while
+    standing on map 0: every move was dropped (`_checkPathLengths()`) and one wandered to
+    Undercity after a 6 210 yd "guide point". `BotGuideRoute::MapId` (the majority
+    `AreaTable.ContinentID` of a guide's zone coordinates) plus `_guideMaps`
+    (`CHAR_SEL_BOT_GUIDE_MAPS`, 533 guides / 426 zones in one query) make selection
+    map-aware: `SelectRoute` prefers the bot's map and walks a candidate's Zygor `next` chain
+    for the on-map guide (needed because `bot_guide_map` seeds only one starter guide per
+    race), `ResumeRouteCursor` drops an off-map cursor when an on-map route exists, and
+    `GetNextRoute` refuses a cross-map chain link. Verified live: both stranded bots
+    re-routed onto map 0 (`Elwynn Forest (1-70)` via the chain for the level-13 bot, `Human
+    Starter` for the level-8 one) and their travel targets became Elwynn coordinates again;
+    the other three resumed unchanged. Known limit: the chain walk takes the *first* on-map
+    guide (the imported bands are wide, e.g. `Elwynn Forest (1-70)`); item 5's executor is
+    the real fix. → `AGENTS.md` *Map-aware route selection*.
+
 32. **Two stalls: the rotation skip log and the idle pool bots** — ✅ 2026-09-25, patches
     0044/0045. Patch 0042's skip diagnostics logged per rotation tick (9 405 of the last
     9 913 `Server.log` lines); the throttle is now one line per `(bot, spell)`, reset on a

@@ -4,7 +4,11 @@ Project to stand up a TrinityCore **master** (12.x / Midnight, client build **69
 server on this machine using Docker Compose, per
 <https://trinitycore.info/install/Core-Installation/Docker>.
 
-Last updated: **2026-09-25** (patch 0048: the **quest-objective credit paths** — the
+Last updated: **2026-09-25** (patch 0049: **map-aware route selection** — a guide's
+content map is derived from its zone coordinates and a bot is kept on the map it is standing
+on (select, resume *and* the Zygor `next` chain), so a bot whose persisted cursor pointed at
+another continent re-routes onto its own instead of wandering after coordinates it can never
+reach; patch 0048: the **quest-objective credit paths** — the
 **gameobject loot sources** for item objectives (patch 0046: a chest / node / clickable object
 is clicked with the core's own `GameObject::Use`, and the drop-source hunt is creature-first,
 gameobject second, so the `no_drop_source` loops of quests 5545/26508 are gone), the
@@ -207,6 +211,7 @@ existing Midnight stack; the base server instructions above are unaffected unles
 |**Gameobject item loot** (`BotLootMgr::LootGameObject` + `StoreLootView`; the drop-source hunt is creature-first, gameobject second; patch 0046)|✅ **implemented + verified live (2026-09-25)** — `looted gameobject 'Bundle of Wood' (entry 176793) for item 13872 of quest 5545` ×10 then `turned in quest 5545`; `no_drop_source` stops climbing|
 |**GAMEOBJECT + TALKTO objectives** (`CreditGameObjectObjective` / `CreditTalkToObjective`, patch 0047)|✅ **implemented + verified live (2026-09-25)** — a goober credited quest 877's objective inside `GameObject::Use` (quest left COMPLETE), `talked to 'Sanitron 500'` → `turned in quest 27635`|
 |**Objective credit is not re-attempted once refused** (`State::ObjectiveCreditStalled`, patch 0048)|✅ **implemented + verified live (2026-09-25)** — one `used gameobject` + one `gave up on ... for this step` line against a 4/s loop|
+|**Map-aware route selection** (`BotGuideRoute::MapId` + `_guideMaps` + the chain-aware `SelectRoute`/resume/chain guards, patch 0049)|✅ **implemented + verified live (2026-09-25)** — two bots whose cursor pointed at the Dragonflight guide while standing on map 0 re-routed onto their own continent (`Elwynn Forest (1-70)` / `Human Starter`)|
 | General corpse recovery (`BotAI`, `Bot.CorpseRecovery.Enabled`) | ✅ **implemented + verified live (2026-09-25)** |
 | Simulated free auto-repair (`BotLootMgr::RepairEquipment`, `Bot.AutoRepair.Enabled`) | ✅ **implemented + verified live (2026-09-25)** |
 | Ground-effect avoidance stall fix (`HazardAvoidCount`) | ✅ **implemented + verified live (2026-09-25)** |
@@ -2196,6 +2201,57 @@ SELECT c.name, r.guide_key, r.step, r.goal
   FROM characters c JOIN character_bot_route r ON r.guid = c.guid;
 ```
 
+### Map-aware route selection (2026-09-25, patch 0049)
+
+A bot can only walk to content on **its own map**: the travel executor that would take it
+to another continent is roadmap item 5, so a guide from another map is unusable, and a bot
+holding one burns every step against coordinates it can never reach. That is what happened
+live to two pool bots: their persisted cursor pointed at the Dragonflight intro guide
+(`Intro & The Waking Shores`, map 2444) while the character stood on map 0, so
+`MoveSplineInit` dropped every move (`_checkPathLengths()`) and the bot wandered — one was
+found next to Undercity, having walked the length of Lordaeron after a "guide point" 6 210 yd
+away.
+
+* **`BotGuideRoute::MapId`** — the map a guide's content is on: the majority map of its zone
+  coordinates (`AreaTable.ContinentID`, the field `DB2Manager::Zone2MapCoordinates` matches
+  an area's `UiMapAssignment` rows against, with the parent-area fallback for subzones like
+  `Northshire`). Derived while a guide's steps load and logged with the route
+  (`Bot guide route '...' (zygor): 155 step(s), map 0`).
+* **`_guideMaps` + `CHAR_SEL_BOT_GUIDE_MAPS`** — the map of *every* imported guide in one
+  aggregated `bot_guide_step` query (`Bot guide maps: 533 guide(s) resolved from 426 zone(s)`
+  at startup). Needed because the guides that follow a `bot_guide_map` seed are reachable
+  only through Zygor's `next` chain and are not loaded at selection time.
+* **`SelectRoute`** prefers a loaded route on the bot's map (a route whose map could not be
+  resolved is still accepted); when nothing loaded matches, it walks each race/class
+  compatible candidate's chain (`MAX_CHAIN_WALK = 32` hops, using `_guideMaps` — no step
+  loads) and takes the first guide on the bot's map. That is what a bot which outgrew its
+  starter band needs: `bot_guide_map` seeds **one starter guide per race** (level 1-10), so a
+  level-13 human has no in-band candidate at all — its chain (`Human Starter` → `Elwynn
+  Forest (1-70)`) is where the on-map guide is. The pre-existing fallback (first matching
+  guide) still covers a map no guide touches (an instance, a scenario map), so nothing
+  regresses.
+* **`ResumeRouteCursor`** drops a persisted guide from another map **when the bot's own map
+  has one**, clearing the route pointer so the caller really re-selects;
+  **`GetNextRoute`** refuses a `next` link that crosses maps and follows an on-map route
+  instead.
+
+Verified live: both stranded bots re-routed onto map 0 —
+`persisted guide '...Intro & The Waking Shores (Full Zone)' is on map 2444 but the bot is on
+map 0; selecting a route there instead`, then `starting guide route '...Elwynn Forest (1-70)'
+(155 steps)` for the level-13 `Levelbot` (via the chain) and `'...Human Starter'` for the
+level-8 `Furybot` (in band). Their travel targets are Elwynn coordinates again
+(`travel estimate to (-8827, -158) map 0: walk 486 s`), and the three unstranded bots resumed
+their Elwynn/Redridge guides unchanged; the next restart logged no rejection for any of the
+five.
+
+Known limitation: the chain walk takes the **first** on-map guide, and the imported bands are
+wide (`Elwynn Forest (1-70)`, `Redridge Mountains (7-70)`), so a high-level bot stranded with
+an off-map cursor resumes the earliest on-map guide of its race's chain rather than the one
+matching its level. Item 5's travel executor is the real fix; this only stops the wander.
+Note also that the map is the *zone's* map: the Dragonflight intro runs on its own scenario
+map (2785) while the guide's zone resolves to 2444, which is exactly why the preference is a
+preference — a bot on a map with no guide keeps the route it has.
+
 ### Quest-defect triage ledger (`bot_problematic_quests`, patch 0036)
 
 A bot that hits a *content* defect - a quest the guide names but the server cannot run -
@@ -2491,7 +2547,12 @@ and is what the Dockerfile applies.
   `DescribeUnhandledObjectives`), and
   `0048-Bots-stop-re-using-a-gameobject-the-core-refused-to-.patch`
   (`State::ObjectiveCreditStalled`, so a refused GAMEOBJECT/TALKTO credit is attempted
-  once per step and logged once, instead of every action tick).
+  once per step and logged once, instead of every action tick), and
+  `0049-Bots-keep-a-route-on-the-map-the-bot-is-standing-on.patch` (the map a guide's
+  content is on - `BotGuideRoute::MapId` from `AreaTable.ContinentID`, plus `_guideMaps`
+  and `CHAR_SEL_BOT_GUIDE_MAPS` for every imported guide - and the map-aware
+  `SelectRoute` chain walk, `ResumeRouteCursor` rejection and `GetNextRoute` cross-map
+  guard).
   Patches are applied in lexical order.
 - **Development happens on a local `bots` branch** in `trinitycore/`, managed by
   `local_sql_fixes/cpp/work.sh` (`start` seeds the branch from the series with one commit
@@ -3905,6 +3966,29 @@ bot objgoal:2026-09-25: patches 0046/0047/0048 (roadmap item 6's GAMEOBJECT + TA
              Test state removed again (injected quest rows, position and route cursor) and
              `Varien` restored to the Elwynn frontier with `Bot.AutoLogin.Min = Max = 5`;
              `RestartCount = 0` for worldserver/bnetserver/db.
+bot strandfix:2026-09-25: patch 0049, map-aware route selection. Two pool bots had a
+             persisted cursor on the Dragonflight intro guide (`Intro & The Waking Shores`,
+             map 2444) while standing on map 0, so every travel target was unreachable
+             (`_checkPathLengths()` dropped the moves) and one walked the length of
+             Lordaeron to end up beside Undercity. `BotGuideRoute::MapId` (majority
+             `AreaTable.ContinentID` of a guide's zone coordinates) plus `_guideMaps`
+             (`CHAR_SEL_BOT_GUIDE_MAPS`: 533 guides / 426 zones, logged as `Bot guide maps: 533
+             guide(s) resolved from 426 zone(s)`) let `SelectRoute` prefer the bot's map -
+             walking each race/class-compatible candidate's `next` chain, because
+             `bot_guide_map` seeds only one starter guide per race and a level-13 human has no
+             in-band candidate - while `ResumeRouteCursor` drops an off-map cursor when an
+             on-map route exists and `GetNextRoute` refuses a cross-map chain link.
+             Verified live: `Bot 'Levelbot' persisted guide '...Intro & The Waking Shores (Full
+             Zone)' is on map 2444 but the bot is on map 0; selecting a route there instead`
+             then `starting guide route '...Elwynn Forest (1-70)' (155 steps)`, `Furybot`
+             (level 8, in band) onto `Human Starter`, with Elwynn travel targets again
+             (`travel estimate to (-8827, -158) map 0: walk 486 s`) instead of cross-map
+             phantoms; Trailbot/Everard/Hadrian resumed their Elwynn/Redridge guides unchanged
+             and the next restart logged no rejection for any of the five. The first live run
+             exposed two bugs in the change itself, both fixed before publishing: `COUNT(*)`
+             read with `Field::GetUInt32()` left `_guideMaps` empty (BIGINT), and the resume
+             rejection returned `false` while leaving the route pointer on the stored off-map
+             guide, so the caller used it anyway.
 bot stallfix:2026-09-25: patches 0044/0045 (the two stalls found watching the five-bot pool).
              0044: the rotation skip diagnostics logged per tick — 9 405 of the last
              9 913 `Server.log` lines — and now log once per `(bot, spell)`, reset on a level
