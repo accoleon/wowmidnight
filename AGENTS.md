@@ -4,7 +4,13 @@ Project to stand up a TrinityCore **master** (12.x / Midnight, client build **69
 server on this machine using Docker Compose, per
 <https://trinitycore.info/install/Core-Installation/Docker>.
 
-Last updated: **2026-09-25** (patch 0037: the rotation's default gate now has its
+Last updated: **2026-09-25** (patch 0038: the rotation condition layer gained
+`target_casting` ("the victim is casting something interruptible") and the rotation compiler
+now ships a **utility layer** — one interrupt + one defensive per class, placed at the top of
+every specialization's priority list (`tools/rotation-compiler/CLASS_UTILITY` → generated
+`rotations_utility.sql`); verified live, `Pummel` fired on a casting `Defias Pillager` and
+`Enraged Regeneration` on the 35 % health gate — see *Utility layer: interrupts +
+defensives*. Patch 0037: the rotation's default gate now has its
 **target side** — a damage-over-time spell without a hand-authored condition row is no
 longer re-applied on every tick while its debuff is already on the victim; measured live
 48 × `34914` on one dummy before, one cast per aura lifetime after — see *Class-default
@@ -159,6 +165,7 @@ existing Midnight stack; the base server instructions above are unaffected unles
 |**Class-default rotation for every class** (`bot_rotation_spec`; bots stay on the pre-spec "initial" specialization, so without a row per class every non-warrior bot went auto-attack-only at level 10)|✅ **implemented + verified live (2026-09-25)**|
 |**Default gates** for rotation steps without a `bot_rotation_condition` row (`DefaultGatesPass`: no recast while the spell's aura is up, heals only below 90 % HP; patch 0022)|✅ **implemented + verified live (2026-09-25)**|
 |**Target-side default gate** (`DefaultGatesPass`: a periodic damage/leech aura is only re-applied within 3 s of expiry, so a DoT is not recast every tick; patch 0037)|✅ **implemented + verified live (2026-09-25)** — 48 → 1 cast per aura lifetime|
+|**Utility layer** (interrupt + defensive per class; `bot_rotation_condition.target_casting` + `CLASS_UTILITY` in the rotation compiler; patch 0038)|✅ **implemented + verified live (2026-09-25)** — `6552` on a casting caster, `184364` at the 35 % health gate|
 |**Gear advisor data** (Zygor stat weights → `bot_gear*`, `tools/gear-compiler/`)|✅ **compiled + imported + verified (2026-09-25); runtime `BotGearMgr` not written (M-autogear G1+)**|
 | General corpse recovery (`BotAI`, `Bot.CorpseRecovery.Enabled`) | ✅ **implemented + verified live (2026-09-25)** |
 | Simulated free auto-repair (`BotLootMgr::RepairEquipment`, `Bot.AutoRepair.Enabled`) | ✅ **implemented + verified live (2026-09-25)** |
@@ -1425,6 +1432,71 @@ level (Morlune came up at level 6 and had to be re-levelled with the bot offline
 and the UPDATE committed first). Same class of bug as the documented
 goal/rotation `REPLACE` race.
 
+### Utility layer: interrupts + defensives (2026-09-25, patch 0038)
+
+The Single Button Assistant is a *damage* priority list, so a bot could not
+interrupt or defend itself. Patch 0038 adds the one gate that was genuinely
+missing and the tooling adds the steps that use it.
+
+**The gate.** `bot_rotation_condition` gains `target_casting` (idempotent
+`ALTER` shipped in `local_sql_fixes/characters/2026_09_25_00_characters_bot_rotation.sql`,
+plus the column in the `CREATE TABLE` for a fresh DB) and
+`BotRotationCondition::TargetCasting` reads it. When set, the step is skipped
+unless the victim is *in the middle of something an interrupt can stop*:
+`BotRotationMgr::IsCastingInterruptible` walks the victim's non-melee spells and
+applies the exact test `Spell::EffectInterruptCast` uses (state `CHANNELING`, or
+`PREPARING` with a cast time, and `SpellInfo::CanBeInterrupted`). No other new
+column was needed: a defensive is an `self_hp_max` window (already in the layer),
+and a stance/aura swap is `self_aura_missing` + `in_combat`.
+
+**The steps.** `tools/rotation-compiler/compile_rotations.py` carries
+`CLASS_UTILITY` — one interrupt and one defensive per class (Pummel / Enraged
+Regeneration, Rebuke / Divine Protection, Counter Shot / Exhilaration, Kick /
+Evasion, Silence / Desperate Prayer, Mind Freeze / Icebound Fortitude, Wind Shear
+/ Astral Shift, Counterspell / Ice Block, (pet) / Unending Resolve, Spear Hand
+Strike / Fortifying Brew, Skull Bash / Barkskin, Disrupt / Blur, Quell / Obsidian
+Scales). They are injected into **every specialization of the class**, never into
+the pre-spec baseline (its spells are clamped to level 9, so a level-9 bot would
+otherwise be handed an ability that unlocks much later), and their condition rows
+are generated into `build/rotation/rotations_utility.sql` and imported by
+`import-rotations.sh` in the same transaction.
+
+**Placement is the whole trick.** `BotRotationMgr::UpdateBot` casts the *first*
+step whose gates pass, so the interrupt goes at index 0 (a `target_casting` gate
+is closed almost all of the time, so it costs nothing when the victim is not
+casting) and the defensive at index 1 (`self_hp_max` makes it a no-op above the
+threshold). A defensive parked at the *bottom* of the list — as the roadmap first
+suggested — would be reached only when every filler above it was uncastable, so
+it would effectively never fire.
+
+**Evidence.**
+* Ids verified against this build from the server console: `lookup spell id
+  <id>` for all 24 (names match, e.g. `6552 - Pummel, rank 1`, `106839 - Skull
+  Bash, rank 1`), with unlock levels from `SpellLevels.db2`
+  (`tools/rotation-compiler`). Warlock has no bot interrupt — Spell Lock
+  (19647) / Axe Toss (89766) belong to the pet. Talent-granted abilities have no
+  `SkillLineAbility` row, so class membership could not be cross-checked there;
+  that is the same "talent gating is not modelled" caveat as the SBA data.
+* Import: `Bot rotation manager loaded 52 spec(s), 546 step(s), 90 condition(s)`
+  (was 469 / 13).
+* Live (warrior `Levelbot`, parked in a temporary Westfall camp): `6552` (Pummel)
+  as the **first** cast of three separate fights, on a `Defias Pillager` only
+  while it was casting (never spammed between its 15 s cooldowns), with the DPS
+  steps resuming on the same mob afterwards (`6343`, `190411`, `23881`);
+  `184364` (Enraged Regeneration) cast on itself exactly when its health crossed
+  the 35 % gate, having been blocked at 54.3 %, 43.1 % and 41.2 % with a
+  temporary `GATE-HP` diagnostic (removed again).
+* The test needed controlled attackers: Westfall's Defias spawns turned out to be
+  in **phase 226** (`creature.PhaseId`), i.e. invisible to a bot that is not in
+  that phase, and the Riverpaw Brute has no mana (`unit_class 1`) so an injected
+  Fireball could not fire. Three phase-0 `Defias Pillager` spawns were inserted
+  next to the bot plus one SmartAI `cast 20793` row per entry, the attackers'
+  `HealthModifier`/`DamageModifier` were scaled so the fight lasted long enough
+  to reach the health gate, and **all of it was removed again** afterwards
+  (spawn rows, the two `smart_scripts` rows, the difficulty modifiers, the moved
+  brute spawn and the bot's level). Being in another phase is a plausible
+  independent reason a bot cannot reach a guide's kill target.
+
 ### Bot autogearing — Zygor gear advisor compiled (2026-09-25)
 
 Full design: [`docs/bot-autogearing.md`](docs/bot-autogearing.md). A levelling bot
@@ -2032,7 +2104,11 @@ and is what the Dockerfile applies.
   half of `BotRotationMgr::DefaultGatesPass`: a step without a condition row whose
   spell keeps a periodic damage/leech aura is only re-applied within
   `DOT_REFRESH_WINDOW_MS` of that aura's expiry, so a DoT is not recast on every
-  tick; `IsPeriodicDamageSpell` + `ShouldRefreshDot`).
+  tick; `IsPeriodicDamageSpell` + `ShouldRefreshDot`), and
+  `0038-Bots-let-a-rotation-step-require-the-victim-to-be-ca.patch`
+  (`bot_rotation_condition.target_casting` + `BotRotationCondition::TargetCasting`,
+  the `BotRotationMgr::IsCastingInterruptible` test that mirrors
+  `Spell::EffectInterruptCast`, and the widened condition `SELECT`).
   Patches are applied in lexical order.
 - **Development happens on a local `bots` branch** in `trinitycore/`, managed by
   `local_sql_fixes/cpp/work.sh` (`start` seeds the branch from the series with one commit
@@ -3279,5 +3355,52 @@ bot dotgate:2026-09-25: patch 0037 adds the target-side half of `DefaultGatesPas
                back. It also died to the murlocs once and the general corpse recovery +
                auto-repair brought it back mid-run (`recovering in 4000 ms`,
                `resurrected at full health`, `repaired damaged equipment`).
+               `RestartCount = 0` for worldserver/bnetserver/db.
+bot utility:2026-09-25: patch 0038 + the rotation compiler's utility layer. The
+             condition layer gained `bot_rotation_condition.target_casting`
+             (idempotent ALTER + the column in `CREATE TABLE`), read into
+             `BotRotationCondition::TargetCasting` and enforced by
+             `BotRotationMgr::IsCastingInterruptible` (the same test
+             `Spell::EffectInterruptCast` performs). The compiler's new
+             `CLASS_UTILITY` injects one interrupt + one defensive into every
+             specialization of each of the 13 classes and generates their
+             condition rows into `build/rotation/rotations_utility.sql`; the
+             import script applies both files in one transaction.
+             * Data: 24 ids verified by *name* from the server console
+               (`6552 - Pummel, rank 1`, `96231 - Rebuke, rank 1`, ...), unlock
+               levels from `SpellLevels.db2` (Pummel 7, Counter Shot 18, Rebuke
+               27, ...), and after the import
+               `bot_rotation_condition utility rows: 77` with the manager logging
+               `52 spec(s), 546 step(s), 90 condition(s), 13 class default(s)`
+               (was 469 / 13).
+             * Interrupt, live: warrior `Levelbot` in a temporary Westfall camp
+               cast `6552` on a `Defias Pillager` as the **first** cast of three
+               separate fights, only while the victim was casting (Pummel's 15 s
+               cooldown is never burned otherwise), and the DPS list resumed on
+               the same mob right after (`6343`, `190411`, `23881`).
+             * Defensive, live: a temporary `GATE-HP` diagnostic showed the gate
+               blocking at 54.3 %, 43.1 % and 41.2 % health and then
+               `rotation cast spell 184364 on 'Levelbot'` the moment health
+               crossed `self_hp_max = 35`; the diagnostic was removed before the
+               shipped rebuild.
+             * Shipped image re-confirmation (`a352b1fa9017+ ... (master branch)`,
+               the 38-patch series): the same scenario produced `6552` in three
+               fights (plus one more after a resurrection) and one `184364` at the
+               health gate, with the manager loading the same 546 steps / 90
+               conditions.
+             * The test needed controlled attackers, and both attempts taught
+               something: Westfall's `Defias Pillager` spawns carry
+               `creature.PhaseId = 226`, so a bot in the default phase cannot see
+               them at all (no aggro, no fight), and the nearby `Riverpaw Brute`
+               has `unit_class = 1` (no mana), so an injected `Fireball` silently
+               never fired. The verification therefore inserted three phase-0
+               pillager spawns next to the bot plus one `smart_scripts` cast row
+               per entry and scaled `creature_template_difficulty`
+               (`HealthModifier` / `DamageModifier`) so the fight lasted long
+               enough to reach the health gate.
+             * Cleanup: all of it removed again - the 6 inserted spawns, both
+               `smart_scripts` rows, the difficulty modifiers (back to 1/1), the
+               moved `Riverpaw Brute` spawn and the bot's level (back to 13, goal
+               `questing`, `Levelbot` online in the normal 5-bot pool).
                `RestartCount = 0` for worldserver/bnetserver/db.
 ```

@@ -24,6 +24,7 @@ db="${DB_NAME:-characters}"
 user="${DB_USER:-root}"
 pass="${DB_PASS:-trinitycore}"
 sql="$out/rotations.sql"
+utility_sql="$out/rotations_utility.sql"
 
 do_check=0
 for arg in "$@"; do
@@ -44,6 +45,7 @@ mdb() { docker exec -i "$container" mysql -u"$user" -p"$pass" "$@"; }
 if [ "$do_check" = 1 ]; then
     mdb -N -e "SELECT CONCAT('bot_rotation rows: ', COUNT(*)) FROM \`$db\`.\`bot_rotation\`;" 2>/dev/null || echo "bot_rotation rows: 0"
     mdb -N -e "SELECT CONCAT('bot_rotation_condition rows: ', COUNT(*)) FROM \`$db\`.\`bot_rotation_condition\`;" 2>/dev/null || echo "bot_rotation_condition rows: 0"
+    mdb -N -e "SELECT CONCAT('bot_rotation_condition utility rows: ', COUNT(*)) FROM \`$db\`.\`bot_rotation_condition\` WHERE target_casting = 1 OR spell_id IN (184364, 498, 109304, 5277, 19236, 48792, 108271, 45438, 104773, 115203, 22812, 198589, 363916);" 2>/dev/null || echo "bot_rotation_condition utility rows: 0"
     exit 0
 fi
 
@@ -62,13 +64,20 @@ if [ ! -s "$sql" ]; then
     echo "error: '$sql' not found or empty" >&2
     exit 1
 fi
+if [ ! -s "$utility_sql" ]; then
+    echo "error: '$utility_sql' not found or empty" >&2
+    exit 1
+fi
 
 # 3. Import. autocommit=0 makes the batch fast; rotations.sql starts with
-#    TRUNCATE so a re-import is clean.
-echo "importing $(basename "$sql")..."
+#    TRUNCATE so a re-import is clean. rotations_utility.sql carries the
+#    generated condition rows for the injected interrupt/defensive steps (it
+#    deletes only its own spells, so the hand-authored layer is untouched).
+echo "importing $(basename "$sql") + $(basename "$utility_sql")..."
 {
     echo "SET autocommit=0;"
     cat "$sql"
+    cat "$utility_sql"
     echo "COMMIT;"
 } | mdb "$db"
 

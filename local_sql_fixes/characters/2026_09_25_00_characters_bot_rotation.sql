@@ -63,11 +63,25 @@ CREATE TABLE IF NOT EXISTS `bot_rotation_condition` (
   -- Primary power (rage/energy/...) threshold (0 = no gate)
   `min_power`           SMALLINT UNSIGNED NOT NULL DEFAULT 0,
   `max_power`           SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+  -- 1 = the victim must be casting an interruptible spell right now (interrupts)
+  `target_casting`      TINYINT UNSIGNED NOT NULL DEFAULT 0,
   -- 0 = any time, 1 = in combat only, 2 = out of combat only
   `in_combat`           TINYINT UNSIGNED NOT NULL DEFAULT 1,
   `enabled`             TINYINT UNSIGNED NOT NULL DEFAULT 1,
   PRIMARY KEY (`spec_id`, `spell_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Upgrade an existing bot_rotation_condition table created before the interrupt
+-- gate.
+SET @bot_rotation_target_casting := (
+  SELECT COUNT(*) FROM information_schema.columns
+  WHERE table_schema = DATABASE() AND table_name = 'bot_rotation_condition' AND column_name = 'target_casting');
+SET @bot_rotation_condition_alter := IF(@bot_rotation_target_casting = 0,
+  'ALTER TABLE `bot_rotation_condition` ADD COLUMN `target_casting` TINYINT UNSIGNED NOT NULL DEFAULT 0 AFTER `max_power`',
+  'SELECT 1');
+PREPARE bot_rotation_condition_stmt FROM @bot_rotation_condition_alter;
+EXECUTE bot_rotation_condition_stmt;
+DEALLOCATE PREPARE bot_rotation_condition_stmt;
 
 CREATE TABLE IF NOT EXISTS `bot_rotation_spec` (
   `class`   TINYINT UNSIGNED NOT NULL,

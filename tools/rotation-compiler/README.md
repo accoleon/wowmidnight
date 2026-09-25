@@ -73,6 +73,47 @@ appears at 10. The baseline rotation (above) is what the bot uses at levels 1-9
 instead of the spec rotation, so it also gets Charge, Shield Slam and the other
 auto-learned class abilities as soon as they unlock.
 
+## Utility layer (interrupts + defensives)
+
+The Single Button Assistant is a *damage* priority list, so it ships no utility.
+`CLASS_UTILITY` in `compile_rotations.py` adds two abilities per class to **every
+specialization** of that class:
+
+|slot|placement|gate the compiler emits|
+|---|---|---|
+|interrupt|step 0|`target_casting = 1` — "the victim is casting something an interrupt can stop"|
+|defensive|step 1|`self_hp_max = <defensive_hp>` (25-45 %, per class)|
+
+Placement is what makes them work: `BotRotationMgr::UpdateBot` casts the **first**
+step whose gates pass, so a defensive parked at the bottom of the list would never
+be reached while any filler above it was castable, and a `target_casting` gate is
+closed almost all of the time, so an interrupt at the top costs nothing when the
+victim is not casting.
+
+The steps are compiled into `build/rotation/rotations.sql` (like the SBA data);
+their condition rows are generated into `build/rotation/rotations_utility.sql`
+and imported by `import-rotations.sh` in the same transaction. That file deletes
+only the utility spells it owns, so the hand-authored layer in
+`local_sql_fixes/characters/` is untouched.
+
+The pre-spec baseline (levels 1-9) deliberately gets **no** utility: its spells are
+clamped to level 9, and handing a level-9 warrior an ability that unlocks much
+later would be wrong. Spec/talent restrictions are not modelled either (a Fury
+ability may land on an Arms warrior) — the same limitation the SBA data itself
+has.
+
+Spell ids were verified against this build with `lookup spell id <id>` on the
+worldserver console (name) and cross-checked against `SkillLineAbility.db2`
+(class) and `SpellLevels.db2` (unlock level). Warlock has no bot interrupt: Spell
+Lock (19647) and Axe Toss (89766) belong to the pet, and bots do not manage pets.
+
+To add a class to the table: add the entry, then
+
+```bash
+tools/rotation-compiler/import-rotations.sh          # recompile + import
+tools/rotation-compiler/import-rotations.sh --check  # row counts
+```
+
 ## Usage
 
 ```bash
@@ -105,7 +146,10 @@ hand-authored condition layer live in the repository.
    its own aura is up, a positive heal is only cast below 90 % health, and a
    negative spell is aimed at the current victim — all in combat only. Rows are
    only needed for anything smarter than that (buffs applied out of combat,
-   cooldowns, cleave/AoE gates, rage/power thresholds, execute windows).
+   cooldowns, cleave/AoE gates, rage/power thresholds, execute windows,
+   `target_casting` for an interrupt). A damage-over-time spell is refreshed
+   automatically: while its periodic aura is up the default gate skips it until
+   the aura is about to expire.
 3. A default row already exists for **every** class in `bot_rotation_spec`
    (warrior → Fury 72, mage → Frost 64, ...): bots never open the specialization
    UI, so their primary specialization stays at the class's pre-spec "initial"
