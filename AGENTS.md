@@ -260,7 +260,7 @@ existing Midnight stack; the base server instructions above are unaffected unles
 |**Autogear weapon slots + off-hand + reward picks** (`GetCandidateSlots`/`GetTargetSlot`/`EnsureOffHandAbility`/`PickBestQuestRewardIndex`, patch 0054)|✅ **implemented + verified live (2026-09-25)** — the core's `FindEquipSlot` owns the slots (ranged → main hand), the off hand needed the flags a bot never learns (`equipped TH_SWORD (item 2204) in slot 16` = Titan's Grip), and a turn-in logs `picks reward 1 of 2 for quest 46: item 4476` (spec-aware, not positional)|
 |**CRITERIA_TREE / PROGRESS_BAR are core-credited** (ledger wording, patch 0055)|✅ **explained + verified live (2026-09-25)** — item 6's "no handler" was wrong: `QuestObjectiveCriteriaMgr` credits a criteria tree when its criteria complete and the core aggregates a progress bar itself, so the ledger now names what did not complete instead of implying a missing handler (both wordings observed in one injected test); no bot-side credit path, by design|
 |**Rotation priority overrides** (place a tightly-gated step early; roadmap item 2's placement half)|✅ **implemented + verified live (2026-09-25)** — `compile_rotations.py`'s `PRIORITY_OVERRIDES` moved the shadow execute (`32379`, gated at `target_hp_max = 20`) from index 13 to behind only the interrupt and the defensive, and the shadow priest then cast it in a fight (`rotation cast spell 32379 on 'Riverpaw Mongrel'`); a *correct* gate placed too late used to look exactly like a row that never fires|
-|**Travel executor — the taxi** (`BotTravelMgr::BoardTaxi` + `BotQuestMgr::UpdateTravelPlan` + `Bot.Travel.Taxi`, patch 0057)|✅ **implemented + verified live (2026-09-25)** — `travelling by taxi: 34 s vs walk 137 s (node 2 -> 582, 1 hop(s), 32 s in the air, fare 0 copper, walk 5 yd to the master + 0 yd from the landing)` → `boarded the taxi` → `landed from the taxi (node 582)`, and the cursor moved on from Goldshire; a destination lying between its own node and another losses the price and is walked, and a hop with no node near it records `no_travel_mode`|
+|**Travel executor — the taxi** (`BotTravelMgr::BoardTaxi` + `BotQuestMgr::UpdateTravelPlan` + `Bot.Travel.Taxi`, patches 0057/0058)|✅ **implemented + verified live (2026-09-25)** — `travelling by taxi: 34 s vs walk 137 s (node 2 -> 582, 1 hop(s), 32 s in the air, fare 0 copper, walk 5 yd to the master + 0 yd from the landing)` → `boarded the taxi` → `landed from the taxi (node 582)`, and the cursor moved on from Goldshire; a destination lying between its own node and another loses the price and is walked, and a hop with no node near it records `no_travel_mode`|
 |**Travel executor — the mount** (`BotTravelMgr::EnsureMountAbility`/`TryStartMount`, patch 0057)|✅ **implemented + verified live (2026-09-25)** — the client's own data already gives a level-10 bot the riding skill and its mount spells (a fresh level-12 bot had `SKILL_RIDING` 150 and knew spell 458 before any bot code ran), so the bot-side path fills gaps (level-tier riding, a mount the core says it can summon) and casts the summon when riding beats walking; the estimate prints the real speed (`already mounted, 14.0 yd/s`) and prices an already-mounted bot at the speed it has|
 |**Far (cross-map) bot teleport** (`BotMgr::AcknowledgeTeleport`, patch 0057)|✅ **implemented + verified live (2026-09-25)** — a socket-less session never sends the suspend-token/world-port responses, so a far teleport parked the bot between maps forever; `WorldSession::HandleMoveWorldportAck()` (the core's public server-side entry point) completes it — `teleported from (-9285.0, 855.9) map 0 to (1600.0, -4400.0, 5.0) map 1`, and `.bots position` then reported it in world on map 1|
 |**Phase-blocked targets are now reachable** (`BotQuestMgr::PhaseBotInto`, patch 0056)|✅ **implemented + verified live (2026-09-25)** — the step applies the target's phases (`PhasingHandler::AddPhase`) and `Advance` removes them, at the kill step, the item hunt, TALKTO, the GAMEOBJECT objective and the giver/ender searches; verified on quest 25979's phase-169 `Helm's Bed Surger`, which patch 0050 could only record as unreachable (`phased into phase(s) of creature entry 41762` → the bot fought it)|
@@ -1056,7 +1056,10 @@ instead of assuming `#1`. Verified with two bots online at once on `2#1` and `2#
 > created by hand for the route test) and `Halian` (guid 16, created by the pool) — both
 > parked (`enabled = 0`), so the documented five-bot pool is unchanged. The autogear
 > verification (patch 0054) added `Dallin` (guid 17, a level-10 rogue created to observe the
-> off hand; the pool's hard cap logged it out again and it is parked too).
+> off hand; the pool's hard cap logged it out again and it is parked too). The travel-executor
+> verification (patch 0057) added `Bruce` (guid 18, level 12 — the cross-map `.bots teleport`) and
+> `Harold` (guid 19, level 12 — the riding/mount check); both are parked, and the verification's
+> test state (the Elwynn hop's route cursor and a quest status on `Varien`) was restored.
 
 ### Bot roster + auto-login pool (`BotPoolMgr`, patch 0035)
 
@@ -1963,10 +1966,16 @@ destination is walkable and riding is faster.
   step's own action walks whatever remains from the landing node;
 * a refused flight replies to the client (`SendActivateTaxiReply`), which a bot never sees, so
   `BoardTaxi` reports the state the core's own preconditions read (taxi mount display, money,
-  combat, root/stun, pending path) in its log line. The plan is dropped on a refusal and re-armed
-  by the next estimate, which is how a transient refusal (observed once, immediately after a
-  login) retries itself;
-* `Bot.Travel.Taxi` gates the executor; the pricing stays in the estimate either way.
+  combat, root/stun, pending path) in its log line. One refusal was observed live and is *not* a
+  defect: the bot had been logged out mid-flight, `Player::LoadFromDB` restored
+  `characters.taxi_path`, the flight resumed at login - so the core was right to refuse a second
+  one. The plan therefore **waits out a flight already in progress** (a restored path, or one
+  started for an earlier step) and re-prices after the landing, and a pending path with no flight
+  motion behind it is cleared with the core's own `CleanupAfterTaxiFlight()`;
+* `Bot.Travel.Taxi` gates the executor; the pricing stays in the estimate either way. A plan
+  belongs to the step that chose it: `Advance`, both quest rewinds and the guide transition clear
+  it through one helper (`BotQuestMgr::ClearTravelPlan`, patch 0058), so a rewind cannot leave the
+  bot walking or flying to a node the new step no longer wants.
 
 **The far teleport.** `Player::TeleportTo` does not apply a *far* (cross-map) teleport itself: it
 hands the client the suspend token and waits, and nothing on the server completes it on its own -
@@ -1995,18 +2004,20 @@ Verified live (2026-09-25):
 ```
 Bot 'Varien' resumed guide route 'Leveling Guides\Classic (1-70)\Eastern Kingdoms\Elwynn Forest (1-70)' at step 25/155
 Bot 'Varien' step 25/155 (objective) quest 0 npc 0: guide point (-8835, 490) is 9 yd away          (the Stormwind flight master)
-Bot 'Varien' step 25 travel estimate to (-9434, 84) map 0: walk 137 s (approx: great-circle distance, no mmaps path, the guide marks this hop as not walkable), mount n/a (needs level 10, Apprentice Riding), hearth n/a (not closer to the homebind (bot 600 yd, bind 564 yd)), taxi 65 s (node 2 -> 582, 1 hop(s), 32 s in the air, fare 0 copper, walk 142 yd to the master + 0 yd from the landing, approx path)
-Bot 'Varien' step 25 travelling by taxi: 65 s vs walk 137 s (node 2 -> 582, 1 hop(s), 32 s in the air, fare 0 copper, walk 142 yd to the master + 0 yd from the landing, approx path)
-Bot 'Varien' step 26 boarded the taxi (1 hop(s), node 2 -> 582)
-... (the same hop on the same build) ...
+Bot 'Varien' step 25 travel estimate to (-9434, 84) map 0: walk 4 s (the guide marks this hop as not walkable), mount n/a (needs level 10, Apprentice Riding), hearth n/a (not closer to the homebind (bot 592 yd, bind 564 yd)), taxi 33 s (node 2 -> 582, 1 hop(s), 32 s in the air, fare 0 copper, walk 5 yd to the master + 0 yd from the landing)
+Bot 'Varien' step 25 travelling by taxi: 33 s vs walk 4 s (node 2 -> 582, 1 hop(s), 32 s in the air, fare 0 copper, walk 5 yd to the master + 0 yd from the landing)
+Bot 'Varien' step 25 boarded the taxi (1 hop(s), node 2 -> 582)
+Bot 'Varien' step 25 landed from the taxi (node 582)
 Bot 'Varien' step 28 travel estimate to (-9456, 87) map 0: walk 6 s, mount n/a (...), taxi n/a (the bot is already at the node nearest the destination (node 582))
 Bot 'Varien' step 25 (objective) quest 0: no usable travel mode for a hop that must not be walked (travel estimate to (-9434, 84) map 0: walk 90 s (... the guide marks this hop as not walkable ...), taxi n/a (no flight master node within 400 yd))
 ```
 
-* the hop is the Elwynn guide's `Fly to Goldshire, Elwynn`, its `|noway` line, run on a bot parked
-  at the Stormwind flight master with the quest the step serves on its log: node **2** (Stormwind,
-  Elwynn) → node **582** (Goldshire, Elwynn), one hop, `boarded`, `landed from the taxi (node
-  582)`, and the route continued from Goldshire (`step 28`, `-9456, 87` beside the landing node);
+* the hop is the Elwynn guide's `Fly to Goldshire, Elwynn` (`|noway`), run on a bot parked at the
+  Stormwind flight master with the quest the step serves on its log. Its travel target is the next
+  step's coordinate, `(-9434, 84)` = Goldshire, and the flight is node **2** (Stormwind, Elwynn) →
+  node **582** (Goldshire, Elwynn), one hop: `boarded`, `landed from the taxi (node 582)`. The
+  route continued from Goldshire (`step 28`, `-9456, 87` beside the landing node), and a later step
+  priced `taxi n/a (the bot is already at the node nearest the destination (node 582))`;
 * *negative* controls on the same build: a destination lying between the bot's own node and another
   prices `taxi 77 s (node 615 -> 5, ... walk 178 yd to the master + 280 yd from the landing)`
   against `walk 30 s`, so the taxi loses and the bot walks; a bot 626 yd from any node prices
@@ -3009,7 +3020,12 @@ and is what the Dockerfile applies.
   `BotQuestMgr::UpdateTravelPlan`), `BotTravelMgr::PickTravelMode` + the `no_travel_mode`
   ledger key, the mount (`EnsureMountAbility`'s level-tier riding and core-verified mount
   pick, `TryStartMount`), and the far-teleport completion in `BotMgr::AcknowledgeTeleport`
-  via `WorldSession::HandleMoveWorldportAck`).
+  via `WorldSession::HandleMoveWorldportAck`), and
+  `0058-Bots-clear-a-travel-plan-wherever-the-cursor-moves.patch` (a travel plan belongs to the
+  step that chose it, and three paths move the cursor without going through the step's own action
+  - `Advance`, the two quest rewinds and the guide transition - so the reset became one helper
+  `BotQuestMgr::ClearTravelPlan` called from all four; before this, a rewind could leave the bot
+  walking or flying towards a node the new step no longer wanted).
   Patches are applied in lexical order.
 - **Development happens on a local `bots` branch** in `trinitycore/`, managed by
   `local_sql_fixes/cpp/work.sh` (`start` seeds the branch from the series with one commit

@@ -29,7 +29,7 @@ unattended — and its tie-breaker is the live `characters.bot_problematic_quest
 | 4 | **9** residual — Victory Rush's "kill that yields XP" gate | S | S–M | ✅ **done 2026-09-25, no code needed** — the engine's `CasterAuraState` check *is* the gate (47 live casts of `34428` prove the chain runs) |
 | 5 | **6** residual — `CRITERIA_TREE`, then `PROGRESS_BAR` | M–L | M (deferred) | ✅ **explained 2026-09-25 (patch 0055)** — both are **core-credited** (`QuestObjectiveCriteriaMgr` / `IsQuestObjectiveProgressBarComplete`), so the "handler" the item asked for must not be written (it would fake progress); the ledger now names the unmet criterion instead. 1 727 guide steps, 0 live ledger rows |
 | 6 | **2** — ClassCodex per-spec condition rows | M–L | M–L | 🔶 the **placement** half is done 2026-09-25 (`PRIORITY_OVERRIDES`, verified: the shadow execute fires); what remains is reviewing more per-spec rows from the draft, which is row-by-row work |
-| 7 | **5** residual — taxi / flight master, then mount-for-real | M | **L** | ✅ **done 2026-09-25 (patch 0057)** — the taxi flies the guide's hops over the core's own graph (`node 2 -> 582 … boarded the taxi … landed from the taxi`) and the mount is real (`already mounted, 14.0 yd/s`); what is left is the portal/boat/transit edge data and the cross-map taxi boundary handshake |
+| 7 | **5** residual — taxi / flight master, then mount-for-real | M | **L** | ✅ **done 2026-09-25 (patches 0057/0058)** — the taxi flies the guide's hops over the core's own graph (`node 2 -> 582 … boarded the taxi … landed from the taxi`) and the mount is real (`already mounted, 14.0 yd/s`); what is left is the portal/boat/transit edge data and the cross-map taxi boundary handshake |
 | 8 | **10** residual — phase the bot into its target's phase | M–L | S (today) | ✅ **done 2026-09-25 (patch 0056)** — the bot steps into the target's phase for the step and `Advance` removes it; verified on the phase-169 Dun Morogh target that patch 0050 could only report |
 | 9 | **12** Chromie Time port | **L** | L (structural) | prerequisite for scaled levelling and the `Dungeoning` goal, not a current blocker |
 | 10 | **42** ask the server where a character is (new) | S | M (leverage) | request 2026-09-25: `.gps` is `Console::No` and link-based, so tests keep guessing coordinates (the taxi test hand-picked `-8835, 490, 110` and then found the hop unpriceable) |
@@ -419,7 +419,7 @@ must hold its own movement while a cast is in flight (the step's action cancelle
 tick). Verified live: `hearth 225 s beats walk 743 s` → homebind, one charge spent, then
 `recharging`. Details in AGENTS.md, *Travel time estimates* (slice 2).
 
-**Slice 3 + 4 shipped (patch 0057, 2026-09-25): the taxi and the mount execute.** See
+**Slice 3 + 4 shipped (patches 0057/0058, 2026-09-25): the taxi and the mount execute.** See
 `AGENTS.md`, *Travel executor: the taxi, the mount and the `|noway` hop*. In short: the compiler
 carries Zygor's `|noway` marker (`bot_guide_step.no_walk`, 683 steps) and such a hop must not be
 walked at all - its travel target is the *next* step's coordinate; `BotTravelMgr::PickTravelMode`
