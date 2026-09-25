@@ -199,9 +199,37 @@ compiled Zygor routes have **no** bare `goto` rows (the coordinate rides on the 
 so in practice the guide point of `MoveToResolved` is what fires. Design, constants and the
 live evidence are in AGENTS.md, *Travel time estimates*.
 
+**Flight masters — are they part of the estimator/executor at all?** (requested 2026-09-25.)
+Today they are **not**: no mode in `BotTravelMgr` touches a flight master, and the executor
+slice only casts the hearthstone, so a bot that should take a taxi still walks (the guide's
+`fly <name>` step compiles to a plain `goto`). The addon has the logic — check it before
+designing the mode, because it is the reference for *how* a taxi is priced and chosen:
+
+* **`Libs/LibRover-1.0`** — `taxi` is one of its modes with an edge cost in seconds, so a taxi
+  node is a graph node like any waypoint; the per-zone speed table (`Lib.maxspeedinzone`) and
+  `COST_MOUNTUP`/`COST_FORCED` show how a mode's cost is assembled.
+* **`Libs/LibTaxi-1.0`** — the part worth having: it *measures* every hop's wall-clock duration
+  (`traveltime_dep` → arrival, cached per node pair in `Data-Retail/LibRoverCache_*.lua`)
+  instead of estimating it, and falls back to estimates for unmeasured pairs.
+* **`data_transit.lua`** (ships/trams/zeppelins) is the same kind of edge data for the
+  non-taxi transit modes.
+
+What the server side needs, and what to check first: **flight masters and taxi paths are
+already in the core** — `TaxiPathNode*` chains in DB2 (no addon compile), `Player::
+ActivateTaxiPathTo`, `TaxiNodes`/`TaxiPath` DB2 stores, and the bot's own unlocked nodes
+(`Player::m_taxi`) — so the open questions are (a) does a bot *have* the flight points a guide
+assumes (a fresh character knows only its racial ones until it visits them, which is exactly
+what a real player does), (b) how to price a multi-hop trip (the `TaxiPathNode` chain length /
+the core's taxi speed, or the measured per-hop cache like `LibTaxi`), and (c) how a taxi's
+*landing* point then feeds the walk to the guide point. Deliverable: the answered
+investigation (which addon files matter, what the core already gives us, what a bot is missing
+— e.g. whether it must first visit a flight master to learn the node), then the mode and its
+executor step.
+
 **Still open (the rest of this item).** The **executor** (pick the cheapest mode and actually
 do it: `MovePoint`, mount summon/`CastSpell(8690)`, `ActivateTaxiPathTo`), the **taxi** mode
-(`TaxiPathNode` chain / taxi speed, already in DB2 — no addon compile needed), **portal /
+(`TaxiPathNode` chain / taxi speed, already in DB2 — no addon compile needed) and the
+flight-master check above, **portal /
 teleport / transit** (the addon-side `data_transit.lua` + `data_inns.lua` edge lists), the
 **Zygor per-step `nohearth`** switch, mounting for real (riding skill / carried mount, which is
 also what would make the mount estimate executable), and measuring taxi hops instead of
