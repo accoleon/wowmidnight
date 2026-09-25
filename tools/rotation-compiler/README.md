@@ -176,6 +176,56 @@ a Y proc") can *silence* an ability for a bot that never gets the proc. Review t
 hand before committing them; the rows committed so far (spec 258, Shadow Word: Death execute)
 are the talent-independent ones.
 
+### What the reader gets wrong if you do not fix it
+
+Three failure modes were found by reviewing the first drafts against the codex by hand
+(2026-09-25). All three are fixed in the tool, because each one *silently* produced either
+no data or wrong data:
+
+| Failure | What it looked like | Fix |
+|---|---|---|
+| a step that is **just a spell id** (`{47568}`, `{49020}`, …) | the whole Frost death knight / Devastation evoker / Beast Mastery / Assassination / Windwalker lists were reported "not an instruction" and never read (`0 draft rows`, and a *false* "the codex has nothing for this spec") | `INSTRUCTION` also matches a leading `{id}` |
+| **every** `{id}` in the step counted as a cast the step names | `"Cast {391528}. Always line up with {106951} and {5217}"` drafted three rows (Convoke *and* Berserk *and* Tiger's Fury, the latter two gated on Rip) — gates for spells the step only *mentions* | the step's **leading** id is the button (`CAST_TARGET`); the rest is prose |
+| a passive id in a `Cast` line (`"Cast {228264}"` = Voidform) | drafted a condition row for a spell that is not a button; the manager skips passives when casting, so the row would be dead data | `KNOWN_PASSIVE`, verified per id with `lookup spell id <id>` on this build |
+
+Two more traps that are *data*, not tool bugs, and cost a review round each:
+
+* **the same spell under a second id.** Affliction's `"Cast {232670} as a filler"` is the
+  modern id of the Shadow Bolt the compiled list already carries as `686` (`lookup spell id`
+  names both "Shadow Bolt"). A "missing step" is not missing until the *name* is compared.
+* **hero-talent-only specs.** The Assassination rogue and Beast Mastery hunter codex entries
+  mark **every** step `heroRequired`, so a bot (which has no hero talents) gets nothing from
+  them — the two specs with the least data are the two whose codex entry is entirely
+  hero-gated. The reader reports `0 draft row(s)` for them, which is correct, not a bug.
+
+### What the codex actually improved (2026-09-25)
+
+Reviewing the drafts against the run-time engine produced exactly one class of *safe,
+automatic* improvement, and it is a big one: **the SBA list is not situation-aware.** It
+orders one list for everything, so several specs list an AoE spell ahead of their
+single-target fillers — the engine's "cast the first step whose gates pass" walk then used it
+on one mob (frost mage Blizzard before Ice Lance/Frostbolt, frost death knight Frostscythe,
+feral Swipe/Primal Wrath, devastation Pyre, assassination Crimson Tempest). The codex ships
+a **separate list per situation**, so "AoE list names it, single-target list does not" is a
+cleave gate we can derive: those six rows are in
+`local_sql_fixes/characters/2026_09_25_04_characters_bot_rotation_codex.sql`
+(threshold: the prose's own number, e.g. Pyre at 3; else 2).
+
+What is deliberately **not** carried, and why (so the next pass does not redo the review):
+
+| codex step | why it stays out |
+|---|---|
+| `199786` Glacial Spike, `431044` Frostfire Bolt (frost mage), `198590` Drain Soul (affliction), `433082` Slicing Winds (windwalker), `470057` Voltaic Blaze (elemental) | the codex names them but its own gate is an **aura stack count** ("5 Icicles", "12 or more stacks"), a **timer** ("Flame Shock has 6 s left") or nothing at all. Appended behind an always-ready filler they are dead data; put in front they *replace* a working filler with a talent the bot does not have. They need a `self_aura_stacks` column (and, for the proc-gated ones, the proc provider learned) before they are worth carrying |
+| `210152` Death Sweep, `201427` Annihilation (havoc demon hunter) | carried — they are the same button as Blade Dance / Chaos Strike in demon form, so `CLASSDEX_EXTRA_STEPS` inserts them in front of those and the condition row gates them on the **transform aura 162264** (`spell_dh.cpp`'s `SPELL_DH_METAMORPHOSIS_TRANSFORM`, *not* the cast spell's own 191427) plus their Fury cost. Live: `rotation cast spell 210152 on 'Murloc'` in a Meta window, and never outside it |
+| `383327` Final Verdict / `406647` Templar Slash (retribution), `210152`-style hero alternates | hero-talent steps; a bot has no hero talents |
+| passives in a `Cast` line (`228264` Voidform, `1240401` Void Volley, `1247777` Comet Storm, `1250566`, `1260264`, `1272694`, `325201`, `384376`, `406646`) | not buttons (`KNOWN_PASSIVE`) |
+
+The remaining gap the drafts exposed is a **layer** gap, not a data gap: `bot_rotation_condition`
+can express "has this aura", not "has N stacks of it", and a proc gate is only meaningful for a
+bot that actually has the proc *passive* in its spellbook (patch 0042 learns the passives that
+appear as rotation steps — that is how Victory Rush got its chain). Both are the next concrete
+work for roadmap item 2.
+
 ## Priority overrides (placement, not gates)
 
 The runtime casts the **first** step whose gates pass, so the SBA order is the priority: a

@@ -19,7 +19,9 @@ item shows its **legacy number**, so references written under the old two-level 
 **Work list, ranked by payoff ÷ effort (2026-09-25).** This supersedes the earlier narrative
 payoff order. The ranking is against the goal — a bot that finishes its Zygor route
 unattended — and its tie-breaker is the live `characters.bot_problematic_quests` ledger
-(185 rows, 177 open, measured 2026-09-25):
+(261 rows, 241 open, measured 2026-09-25; the largest bucket is `prereq_missing` at
+161 defects / 608 hits, so item 37's gameobject fix did *not* end that cascade — see the
+handoff note at the end of this file):
 
 | # | item | ease | payoff | live evidence |
 |---|---|---|---|---|
@@ -28,11 +30,10 @@ unattended — and its tie-breaker is the live `characters.bot_problematic_quest
 | 3 | **4** residual — autogear weapon slots + quest-reward picks | S–M | M | ✅ **done 2026-09-25 (patch 0054)** — and it found that bots never learn the Dual Wield / Titan's Grip flags, so the whole off-hand slot was unusable |
 | 4 | **9** residual — Victory Rush's "kill that yields XP" gate | S | S–M | ✅ **done 2026-09-25, no code needed** — the engine's `CasterAuraState` check *is* the gate (47 live casts of `34428` prove the chain runs) |
 | 5 | **6** residual — `CRITERIA_TREE`, then `PROGRESS_BAR` | M–L | M (deferred) | ✅ **explained 2026-09-25 (patch 0055)** — both are **core-credited** (`QuestObjectiveCriteriaMgr` / `IsQuestObjectiveProgressBarComplete`), so the "handler" the item asked for must not be written (it would fake progress); the ledger now names the unmet criterion instead. 1 727 guide steps, 0 live ledger rows |
-| 6 | **2** — ClassCodex per-spec condition rows | M–L | M–L | 🔶 the **placement** half is done 2026-09-25 (`PRIORITY_OVERRIDES`, verified: the shadow execute fires); what remains is reviewing more per-spec rows from the draft, which is row-by-row work |
+| 6 | **2** — ClassCodex per-spec condition rows | M–L | M–L | 🔶 the **placement** half (2026-09-25, `PRIORITY_OVERRIDES`) and the **situation** half (the same day: the codex's per-situation lists turned six AoE-on-a-single-target steps into `min_targets` gates, plus havoc's demon-form steps) are done and verified live; what remains is the *stack/proc* gates, which need a `self_aura_stacks` column and the spec's proc passives learned |
 | 7 | **5** residual — taxi / flight master, then mount-for-real | M | **L** | ✅ **done 2026-09-25 (patches 0057/0058)** — the taxi flies the guide's hops over the core's own graph (`node 2 -> 582 … boarded the taxi … landed from the taxi`) and the mount is real (`already mounted, 14.0 yd/s`); what is left is the portal/boat/transit edge data and the cross-map taxi boundary handshake |
 | 8 | **10** residual — phase the bot into its target's phase | M–L | S (today) | ✅ **done 2026-09-25 (patch 0056)** — the bot steps into the target's phase for the step and `Advance` removes it; verified on the phase-169 Dun Morogh target that patch 0050 could only report |
 | 9 | **12** Chromie Time port | **L** | L (structural) | prerequisite for scaled levelling and the `Dungeoning` goal, not a current blocker |
-| 10 | **42** ask the server where a character is (new) | S | M (leverage) | request 2026-09-25: `.gps` is `Console::No` and link-based, so tests keep guessing coordinates (the taxi test hand-picked `-8835, 490, 110` and then found the hop unpriceable) |
 
 Item `4b` below is the *design* of the already-delivered item 4 — kept for the rationale only.
 Items 1, 3, 4, 7 and 11 are done (see items 26, 27, 28 and 25); what item 3 left behind is
@@ -102,60 +103,6 @@ live, so the absence is the fix, not a stalled bot. Both directions and the walk
 Remaining: the GOOBER/CHEST/GENERIC sources (77 of the 840 GO-only starters, 4 ender
 relations) stay on the triage list, since the core's interaction rule refuses them for a human
 too.
-
-
-
-### 42. Ask the server where a character is, instead of guessing (new 2026-09-25, user request)
-
-**Why.** Verifications keep *guessing* coordinates: the taxi slice's live test parked a bot at
-the Stormwind flight master by hand-picking `-8835, 490, 110` (the bot's own row is a snapshot,
-so the read that would have answered "where is it now" was not trusted), and a `|noway` hop
-then failed to price a flight because the bot had drifted 626 yd from the node - a fact one
-`.gps`-style line would have stated. Every scenario test pays this: the transport helper
-(patch 0053) made *moving* a bot one command, but **asking where it actually is** still means
-the snapshot caveat (AGENTS.md, *Verification practice*) or a guessed coordinate.
-
-**Investigated (2026-09-25): the GM reference is misleading, and the code says the tool does
-not exist.**
-
-* `docs/reference/gm-commands.md` (line 457, vendored from `TrinityCore/tc-wiki` @ `9bc42dab`)
-  documents `.gps [$name/$shift-link]` - "Display the position information for a selected
-  character or creature. If player name `$name` provided then for named player".
-* The code disagrees on both counts (`src/server/scripts/Commands/cs_misc.cpp:85`, `:175`):
-  the command is registered **`Console::No`** (so a worldserver-console attach cannot run it at
-  all), and its argument is *not* a name: `handler->extractLowGuidFromLink((char*)args,
-  guidHigh)` (`:181`) parses a **shift-link** (`|Hplayer:…|h`), else it falls back to the
-  *selected* unit (`:224`). A bare `gps Botwarrior` parses as a link, fails, and returns
-  `false` - and with no selection the console reports `LANG_SELECT_CHAR_OR_CREATURE`.
-* So the only console-capable, name-based answer today is our own **`.bots position <botname>`**
-  (patch 0053): live coordinates + map + orientation for an online *bot*, the saved row
-  (labelled) for a parked one. It does not answer for a non-bot character, and it does not
-  report the things the estimates care about (run speed, phase, mount, the nearest taxi node).
-
-**What to build (pick after the investigation above, cheapest first):**
-
-1. **A console/name-based position query for any character.** Either widen `.bots position`
-   into a `.character position <name>`-style read (`ObjectAccessor::FindConnectedPlayer` for an
-   online character, the saved row labelled otherwise - the same two-path shape patch 0053
-   uses), or add the missing name form to `.gps` (`.gps <name>` resolving through
-   `sCharacterCache` + `FindConnectedPlayer`) and drop the misleading reference wording. Report
-   what the tests actually need: map, x/y/z, orientation, area/zone, run speed, `IsMounted()`
-   and the nearest taxi node id + distance.
-2. **Exact *placement* from data, not guessed numbers.** `.lookup taxinode <name>` +
-   `.go taxinode <id>` (reference lines 453, and both take a node id) give a flight master's
-   exact position; `.go zonexy <x> <y> [zone]` converts a guide's client coordinates; `.list
-   creature <id> #max` prints spawn guids **and coordinates** (line 168). A `.bots teleport
-   taxi <node|name>` destination form (the node lookup `BotTravelMgr::GetTaxiNodePosition`
-   already has) would make "park this bot at the Sentinel Hill flight master" one line instead
-   of a `game_tele` guess.
-3. **Teach the docs the distinction**: the vendored reference stays verbatim (provenance
-   header), so the correction belongs in AGENTS.md's *Verification practice* section (the
-   `characters` row is a snapshot; ask the world object) plus the local checklist of what the
-   console can and cannot do.
-
-**Acceptance:** a console line that answers "where is `X` right now" for an online character
-(bot or human), and a `.bots teleport` form that puts a bot exactly on a taxi node; both used
-by the next scenario test instead of a hand-picked coordinate.
 
 ### 2. Rotation priority lists authored from ClassCodex (legacy `4.11`)
 
@@ -228,9 +175,44 @@ is injected afterwards, an overridden spell ends up behind only the interrupt (i
 defensive (index 1), both of which are closed almost all of the time. Verified live: SW:D moved
 13 → 2 and the shadow priest then logged `rotation cast spell 32379 on 'Riverpaw Mongrel'` in an
 ordinary fight. The table is for placement only; whether a step may fire stays the condition
-layer's job. What remains of this item is the *review* of further per-spec rows out of the
-ClassCodex draft (the `--safe-only` subset is the honest starting point) — row-by-row work with
-no further code.
+layer's job.
+
+**The situation half is done too (2026-09-25)**, and it was the *biggest* thing the codex had
+to give — but not the one the plan expected. Reviewing drafts against the engine found three
+reader bugs first (a bare-spell step `{47568}` was not read as an instruction, so five specs'
+lists looked empty; *every* `{id}` in a step counted as a spell the step names, so
+`"Cast {391528}. Always line up with {106951} and {5217}"` drafted three rows; a passive id in a
+`Cast` line was drafted). With those fixed the real finding is: **the SBA list is not
+situation-aware.** Blizzard ships one order for every situation, so six AoE steps sat ahead of
+their spec's single-target fillers and the engine - which casts the first step whose gates pass -
+used them on one mob (frost mage `190356` Blizzard before Ice Lance/Frostbolt, frost DK `207230`
+Frostscythe, feral `285381`/`213764`, devastation `357211` Pyre, assassination `1247227` Crimson
+Tempest). ClassCodex's **per-situation** lists make "AoE list names it, single-target list does
+not" a derivable gate, so those six now carry `min_targets` (Pyre 3 - the prose's own number -
+the rest 2) in `local_sql_fixes/characters/2026_09_25_04_characters_bot_rotation_codex.sql`.
+Verified live on a parked frost mage: no `190356` against one `Bandit`, `190356` ×4 in a five-mob
+murloc camp. Two steps were carried as *steps* rather than gates (`CLASSDEX_EXTRA_STEPS` in the
+compiler): havoc's `210152` Death Sweep / `201427` Annihilation, gated on the demon-form
+transform aura **162264** (not the cast spell's own `191427`, which never fires) and on
+`min_power`, verified with `rotation cast spell 210152 on 'Murloc'`.
+
+**What is left is a layer gap, not a data gap.** Every remaining codex step needs a gate
+`bot_rotation_condition` cannot express: an **aura stack count** (Glacial Spike at 5 Icicles,
+Ice Lance at 2 Fingers of Frost), a **timer** (Voltaic Blaze when Flame Shock has ≤6 s), or a
+**proc provider** the bot has not learned (Slicing Winds, Drain Soul, Frostfire Bolt). The next
+concrete step is therefore a `self_aura_stacks` column plus learning a spec's proc passives (the
+patch-0042 trick that made Victory Rush work) - then those rows can be carried too. Two data
+findings from the same pass: `232670` "Shadow Bolt" is the list's own `686` under a second id (a
+duplicate, not a gap), and **neither the SBA list nor the codex Havoc entry names Demon's Bite**,
+so a havoc bot is Fury-starved by data. The full review table is in
+`tools/rotation-compiler/README.md`.
+
+**A prerequisite bug found while verifying any of this (patch 0059).** A mounted player cannot
+cast anything (`SPELL_FAILED_NOT_MOUNTED`, 88) and the travel mount executor never dismounted, so
+the rotation, the quest-item use and the hearthstone were all refused for a mounted bot - 13 786
+failed-cast lines and five pool bots killing by auto-attack. Three `Unit::Dismount()` calls took
+the pool from ~0 to 31 casts in the first minute. Nothing in this item's data work could have
+been observed before that.
 
 ### 4. Bot autogearing runtime (`BotGearMgr`) (legacy `4.8`) — ✅ done 2026-09-25 (patch 0041)
 
@@ -1260,3 +1242,39 @@ superseded by *Open work* above (the series is **37 patches** now, with
 follow-up is **done** (item 26, patch 0037), `4.3`'s utility residual is **done** (item 27,
 patch 0038 — what is left of it is per-spec rows, item 2), and the bare numbers
 `(6)`, `(7)`, `(11)` resolve through *Legacy reference map* to items 22, 5 and 2.
+
+---
+
+## Handoff update (2026-09-25, session 3)
+
+**Series: 59 patches** (`0059-Bots-dismount-before-a-cast-a-mounted-player-casts-n.patch`);
+`trinitycore/` is back on `master` (the `bots` dev branch carries the commits);
+`apply-patches.sh --check` OK; `import-rotations.sh --check` → `bot_rotation rows: 549`,
+`bot_rotation_condition rows: 100` (77 of them the generated utility layer). The five-bot pool
+is up (`Trailbot`, `Furybot`, `Levelbot`, `Everard`, `Hadrian`), `RestartCount = 0`.
+
+* **Item 42 was removed** from this roadmap on the user's instruction (2026-09-25); its
+  investigation (`.gps` is `Console::No` and shift-link based, `.bots position` is the
+  name-based answer for a bot) is in this file's history and in `AGENTS.md`'s *Verification
+  practice*.
+* **Item 2's situation half landed** — see the item: the codex's per-situation lists turned six
+  "AoE step cast on one target" defects into `min_targets` gates (verified A/B on a frost mage)
+  and carried havoc's demon-form steps (verified in a Meta window). Both are in
+  `local_sql_fixes/characters/2026_09_25_04_characters_bot_rotation_codex.sql` +
+  `CLASSDEX_EXTRA_STEPS`; the reader bugs and the review table are in
+  `tools/rotation-compiler/README.md`. **Next for the item:** `self_aura_stacks` (an aura stack
+  count) + learning a spec's proc passives, which is what the remaining codex steps need.
+* **Patch 0059 came out of that verification: a mounted bot casts nothing.** The rotation, the
+  quest-item use and the hearthstone were all refused with `SPELL_FAILED_NOT_MOUNTED` while the
+  bot rode (13 786 failed-cast lines live) — it had been masking every rotation observation.
+  Three `Unit::Dismount()` calls; the pool went from ~0 to 31 casts in the first minute.
+* **The ledger re-read (2026-09-25, the ranking's tie-breaker) is not the improvement item 37
+  predicted**: 261 rows / 241 open, and the largest bucket is still `prereq_missing`
+  (**161 defects / 608 hits**, 0 fixed) while `no_starter` fell to 55 / 91 and `no_ender` to
+  3 / 23. The gameobject fix landed and the *chain head* is still blocked somewhere else, so the
+  next triage step is to rank those 161 rows by the prerequisite quest they name and check the
+  head's starter kind (the residual 37 case: a `GOOBER`/`CHEST`/`GENERIC` source the core
+  refuses to a player, 77 of the 840 GO-only starters) rather than to keep fixing quests one by
+  one. `no_drop_source` (5 / 315, 4 fixed) and `not_takeable` (21 / 264) are the next two.
+* **Test state left behind:** the havoc test bot `Havoctest` (guid 20, level 20) is parked;
+  `Bot.AutoLogin.Max` is back to 5. See `AGENTS.md`'s *Test bots left in the roster*.

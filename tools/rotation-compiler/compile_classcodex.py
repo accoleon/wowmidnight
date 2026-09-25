@@ -64,8 +64,30 @@ DOT_UPKEEP = re.compile(r"\b(?:Keep|Maintain|Keep up|Refresh)\b[^.]*?\{(\d+)\}",
 # Only an *instruction* can become a gate: the corpus also contains notes ("12+
 # targets: threshold for manually DoTing targets, typically not worth going over"),
 # which must never be read as a cast condition.
-INSTRUCTION = re.compile(r"^\s*(?:Cast|Use|Apply|Refresh|Keep|Maintain|Place|Pre-?cast|Send|"
-                         r"Spend|Pool|Hold|Wait|Spread)\b", re.I)
+#
+# A step may also be nothing but a spell id ("Cast" implicit) — several specs
+# (Frost death knight, Devastation evoker, Beast Mastery hunter, Assassination
+# rogue, Windwalker monk) write their whole list that way, and without this branch
+# their entries were all reported as "not an instruction" and never read.
+INSTRUCTION = re.compile(r"^\s*(?:\{(\d+)\}|(?:Cast|Use|Apply|Refresh|Keep|Maintain|Place|Pre-?cast|Send|"
+                         r"Spend|Pool|Hold|Wait|Spread)\b)", re.I)
+
+# The *leading* spell id of a step is the button the player presses; every other
+# id in the prose is a requirement, an alternate or a buff. Drafting a row per
+# mentioned id produced gates for spells the step merely names ("Cast {391528}.
+# Always line up with {106951} and {5217}" is one Convoke row, not three).
+CAST_TARGET = re.compile(r"^\s*[^\{\}]*\{(\d+)\}")
+
+# Spell ids the client/served data reports as *passive* on build 69875
+# (`lookup spell id <id>` on the worldserver console prints `[passive]`), so a
+# codex line like "Cast {228264}" (Voidform) is not a button at all. The rotation
+# manager skips passive steps when casting (`BotRotationMgr::UpdateBot`) and
+# learns them as proc providers, so a condition row for one would be dead data.
+# Verified 2026-09-25: 112965 Fingers of Frost, 228264 Voidform, 1240401 Void
+# Volley, 1247729 Thermal Void, 1250566 Rushing Wind Kick, 1260264 Shard
+# Instability, 1272694 Zenith Stomp, 325201 Dance of Chi-Ji, 384376 Avenging
+# Wrath, 406646 Templar Strikes.
+KNOWN_PASSIVE = {112965, 228264, 1240401, 1247729, 1250566, 1260264, 1272694, 325201, 384376, 406646}
 
 UNSUPPORTED = re.compile(
     r"\b(?:stack|stacks|pandemic|countdown|talent|tier|set bonus|legendary|trinket|"
@@ -329,7 +351,7 @@ def main():
     print("class default specs: %d, compiled specs: %d" % (len(default_specs), len(compiled)))
 
     drafts, report = {}, []
-    mapped = unmapped = hero_skipped = not_in_list = dot_upkeep = self_defeating = aura_gated = 0
+    mapped = unmapped = hero_skipped = not_in_list = dot_upkeep = self_defeating = aura_gated = passive_step = 0
 
     for class_id in sorted(default_specs):
         spec_id, spec_name = default_specs[class_id]
@@ -366,7 +388,17 @@ def main():
                     report.append("  [not an instruction] %s" % text)
                 continue
 
-            spell_ids = [int(s) for s in re.findall(r"\{(\d+)\}", text)]
+            # A passive id is not a button ("Cast {228264}" is Voidform, a passive
+            # proc), so classify it before the gate mapping: the rotation manager
+            # skips passives when casting and learns them as proc providers, which
+            # makes a condition row for one dead data.
+            target = CAST_TARGET.search(text)
+            if target and int(target.group(1)) in KNOWN_PASSIVE:
+                passive_step += 1
+                if args.show_steps:
+                    report.append("  [passive, not a button] %s" % text)
+                continue
+
             fields, rules, notes = map_step(text)
             if not fields:
                 if DOT_UPKEEP.search(text):
@@ -379,9 +411,16 @@ def main():
                     report.append("  [unmapped] %s%s" % (text, " (%s)" % "; ".join(notes) if notes else ""))
                 continue
 
+            # Only the step's leading spell id is a button (see CAST_TARGET).
+            if not target:
+                unmapped += 1
+                if args.show_steps:
+                    report.append("  [no spell id in the instruction] %s" % text)
+                continue
+            spell_id = int(target.group(1))
+
             # The gate is only useful for a spell the spec actually casts.
-            usable = [s for s in spell_ids if s in spec_rotations]
-            if not usable:
+            if spell_id not in spec_rotations:
                 not_in_list += 1
                 if args.show_steps:
                     report.append("  [not in compiled rotation] %s" % text)
@@ -397,31 +436,30 @@ def main():
                     report.append("  [aura/proc gate, review only] %s" % text)
                 continue
 
-            for spell_id in usable:
-                entry_fields = dict(fields)
+            entry_fields = dict(fields)
 
-                # A row that gates the spell on the very aura it applies can never
-                # fire ("Rip requires Rip active on the target" maps to
-                # target_aura == 1079 for spell 1079). Report, never draft.
-                if spell_id in (entry_fields.get("self_aura"), entry_fields.get("target_aura")) \
-                        or spell_id == entry_fields.get("self_aura_missing") \
-                        or spell_id == entry_fields.get("target_aura_missing"):
-                    self_defeating += 1
-                    if args.show_steps:
-                        report.append("  [self-defeating gate, dropped] %s" % text)
-                    continue
-                # "Keep {X} active" is about a debuff on the victim; a self buff is
-                # recognised by the rule name.
-                if "self_aura" in entry_fields or "self_aura_missing" in entry_fields:
-                    entry_fields["target_type"] = SELF
-                spec_drafts.append({
-                    "spell_id": spell_id,
-                    "fields": entry_fields,
-                    "source": text,
-                    "rules": rules,
-                    "spec_name": "%s %s" % (class_name, spec_name),
-                })
-                mapped += 1
+            # A row that gates the spell on the very aura it applies can never
+            # fire ("Rip requires Rip active on the target" maps to
+            # target_aura == 1079 for spell 1079). Report, never draft.
+            if spell_id in (entry_fields.get("self_aura"), entry_fields.get("target_aura")) \
+                    or spell_id == entry_fields.get("self_aura_missing") \
+                    or spell_id == entry_fields.get("target_aura_missing"):
+                self_defeating += 1
+                if args.show_steps:
+                    report.append("  [self-defeating gate, dropped] %s" % text)
+                continue
+            # "Keep {X} active" is about a debuff on the victim; a self buff is
+            # recognised by the rule name.
+            if "self_aura" in entry_fields or "self_aura_missing" in entry_fields:
+                entry_fields["target_type"] = SELF
+            spec_drafts.append({
+                "spell_id": spell_id,
+                "fields": entry_fields,
+                "source": text,
+                "rules": rules,
+                "spec_name": "%s %s" % (class_name, spec_name),
+            })
+            mapped += 1
 
         # One row per spell: the first prose step that mentions it is the
         # highest-priority one, and `bot_rotation_condition` is keyed on
@@ -433,7 +471,7 @@ def main():
                 continue
             seen.add(key)
             unique.append(draft)
-            report.append("    row: spell %d <= %s" % (draft["spell_id"], draft["source"]))
+            report.append("    row: spell %d %s <= %s" % (draft["spell_id"], draft["fields"], draft["source"]))
 
         if unique:
             drafts[spec_id] = unique
@@ -449,9 +487,9 @@ def main():
         f.write("\n".join(report) + "\n")
 
     print("draft rows: %d (hero-talent steps skipped: %d, DoT-upkeep steps left to the default gate: %d, "
-          "self-defeating gates dropped: %d, aura/proc gates left for review: %d, unmapped: %d, "
-          "spell not in compiled list: %d)"
-          % (mapped, hero_skipped, dot_upkeep, self_defeating, aura_gated, unmapped, not_in_list))
+          "self-defeating gates dropped: %d, aura/proc gates left for review: %d, passive lines: %d, "
+          "unmapped: %d, spell not in compiled list: %d)"
+          % (mapped, hero_skipped, dot_upkeep, self_defeating, aura_gated, passive_step, unmapped, not_in_list))
     print("wrote %s" % draft_path)
     print("wrote %s" % report_path)
     for line in report:

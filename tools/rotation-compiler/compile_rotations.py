@@ -330,6 +330,41 @@ PRIORITY_OVERRIDES = {
     258: [32379],  # shadow priest: Shadow Word: Death (execute below 20%)
 }
 
+# Steps ClassCodex's priority lists name that the Single Button Assistant list
+# does not ship, reviewed one by one and inserted where the codex puts them:
+# `(spell, anchor)` inserts the spell immediately *before* `anchor` in that spec's
+# compiled list (an anchor the spec does not have appends it instead).
+#
+# Kept deliberately tiny, because the failure mode of a wrong entry is worse than
+# a missing one. A step that depends on a talent or a proc the bot cannot have
+# either *silences* an ability (a `self_aura` gate the bot never satisfies) or
+# wastes every GCD (a talent spell pressed without its talent). What survives that
+# review is the pair below, and only because the engine itself refuses them
+# outside the state they belong to *and* the codex lists them as the same button
+# the spec already has:
+#
+#   havoc demon hunter: "Cast {210152} / {188499}"      (Death Sweep / Blade Dance)
+#                       "Cast {201427} / {344862}"      (Annihilation / Chaos Strike)
+# The client swaps the button while the demon is in Metamorphosis, so the base
+# forms stay in the list behind them. Their condition rows (a gate on the
+# Metamorphosis aura) live in
+# local_sql_fixes/characters/2026_09_25_04_characters_bot_rotation_codex.sql.
+#
+# Reviewed and *not* carried (stated here so the next reviewer does not redo it):
+#   * frost mage Glacial Spike (199786) / Frostfire Bolt (431044), windwalker
+#     Slicing Winds (433082), elemental Voltaic Blaze (470057), affliction Drain
+#     Soul (198590): the codex names them, but its own gate for each is a stack
+#     count ("5 Icicles", "12 or more stacks"), a timer ("Flame Shock has 6 s
+#     left") or nothing at all. Appending one makes it dead data behind an
+#     always-ready filler, and putting it first replaces a working filler with a
+#     talent the bot does not have.
+#   * "Cast {232670}" (affliction): 232670 is the modern id of the Shadow Bolt the
+#     list already carries as 686 (`lookup spell id` names both "Shadow Bolt").
+CLASSDEX_EXTRA_STEPS = {
+    577: [(210152, 188499),   # Death Sweep  -> in front of Blade Dance
+          (201427, 162794)],  # Annihilation -> in front of Chaos Strike
+}
+
 
 def build_rotations(dbc_dir):
     """Return {spec_id: [spell_id, ...]} in SBA priority order (deduplicated)."""
@@ -371,6 +406,21 @@ def build_rotations(dbc_dir):
         promoted = [spell for spell in front if spell in ordered]
         if promoted:
             rotations[spec] = promoted + [spell for spell in ordered if spell not in promoted]
+
+    # Codex steps the SBA list does not ship, placed in front of the button they
+    # are an upgrade of (see CLASSDEX_EXTRA_STEPS).
+    for spec, extras in CLASSDEX_EXTRA_STEPS.items():
+        ordered = rotations.get(spec)
+        if not ordered:
+            continue
+
+        for spell, anchor in extras:
+            if spell in ordered:
+                continue
+            if anchor in ordered:
+                ordered.insert(ordered.index(anchor), spell)
+            else:
+                ordered.append(spell)
 
     return rotations
 

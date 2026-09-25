@@ -4,7 +4,19 @@ Project to stand up a TrinityCore **master** (12.x / Midnight, client build **69
 server on this machine using Docker Compose, per
 <https://trinitycore.info/install/Core-Installation/Docker>.
 
-Last updated: **2026-09-25** (patch 0056: **the bot steps into a target's phase** — the
+Last updated: **2026-09-25** (patch 0059: **a mounted bot casts nothing** — `Spell::CheckCast`
+refuses every non-mount spell with `SPELL_FAILED_NOT_MOUNTED` while `IsMounted()`, and the mount
+executor mounts a bot when riding beats walking and never dismounted, so the rotation (and the
+quest-item use and the hearthstone) was dead for a mounted bot: 13 786 `rotation spell N failed
+with result 88` lines live, five pool bots killing by auto-attack only; the three cast sites now
+step off the mount first — the pool went from ~0 to 31 rotation casts in the first minute — and
+`UpdateBot` says *why* it is idle (no spec / no steps / casting / out of combat). The same pass
+adds the **ClassCodex-derived cleave gates**: the compiled SBA list is not situation-aware, so
+six AoE steps that the client's own per-situation lists mark AoE-only (frost mage Blizzard,
+frost death knight Frostscythe, feral Swipe / Primal Wrath, devastation Pyre, assassination
+Crimson Tempest) were being cast on a single target and now carry `min_targets`
+(`local_sql_fixes/characters/2026_09_25_04_characters_bot_rotation_codex.sql`), plus the
+reviewed havoc demon hunter Metamorphosis-form steps; patch 0056: **the bot steps into a target's phase** — the
 grid searches filter on phase, so a target whose every spawn is phased (1 130 of the 6 583
 guide-referenced creature entries) was invisible; `BotQuestMgr::PhaseBotInto` now applies the
 target's phases for the step (and `Advance` removes them), wired into the kill step, the item
@@ -260,6 +272,8 @@ existing Midnight stack; the base server instructions above are unaffected unles
 |**Autogear weapon slots + off-hand + reward picks** (`GetCandidateSlots`/`GetTargetSlot`/`EnsureOffHandAbility`/`PickBestQuestRewardIndex`, patch 0054)|✅ **implemented + verified live (2026-09-25)** — the core's `FindEquipSlot` owns the slots (ranged → main hand), the off hand needed the flags a bot never learns (`equipped TH_SWORD (item 2204) in slot 16` = Titan's Grip), and a turn-in logs `picks reward 1 of 2 for quest 46: item 4476` (spec-aware, not positional)|
 |**CRITERIA_TREE / PROGRESS_BAR are core-credited** (ledger wording, patch 0055)|✅ **explained + verified live (2026-09-25)** — item 6's "no handler" was wrong: `QuestObjectiveCriteriaMgr` credits a criteria tree when its criteria complete and the core aggregates a progress bar itself, so the ledger now names what did not complete instead of implying a missing handler (both wordings observed in one injected test); no bot-side credit path, by design|
 |**Rotation priority overrides** (place a tightly-gated step early; roadmap item 2's placement half)|✅ **implemented + verified live (2026-09-25)** — `compile_rotations.py`'s `PRIORITY_OVERRIDES` moved the shadow execute (`32379`, gated at `target_hp_max = 20`) from index 13 to behind only the interrupt and the defensive, and the shadow priest then cast it in a fight (`rotation cast spell 32379 on 'Riverpaw Mongrel'`); a *correct* gate placed too late used to look exactly like a row that never fires|
+|**A mounted bot casts nothing** (`Unit::Dismount()` at the three cast sites; patch 0059)|✅ **implemented + verified live (2026-09-25)** — `Spell::CheckCast` refuses every non-mount spell with `SPELL_FAILED_NOT_MOUNTED` while `IsMounted()`, and the mount executor never dismounted, so the whole rotation (plus quest items and the hearthstone) was dead for a mounted bot: 13 786 `failed with result 88` lines and five bots auto-attacking; after the fix 31 casts in the first minute; see *A mounted bot cannot cast*|
+|**ClassCodex-derived cleave gates** (`min_targets` for the steps the client's per-situation lists mark AoE-only; roadmap item 2, `2026_09_25_04_characters_bot_rotation_codex.sql`)|✅ **implemented + verified live (2026-09-25)** — the SBA list is not situation-aware, so six AoE steps were cast on a single target (frost mage Blizzard, frost DK Frostscythe, feral Swipe/Primal Wrath, devastation Pyre, assassination Crimson Tempest); A/B on a parked frost mage: no `190356` against one mob, `190356` ×4 in a 5-mob murloc camp; plus the reviewed havoc Metamorphosis-form steps (`210152` landed in demon form, gated off outside it); see *ClassCodex → the compiled rotation*|
 |**Travel executor — the taxi** (`BotTravelMgr::BoardTaxi` + `BotQuestMgr::UpdateTravelPlan` + `Bot.Travel.Taxi`, patches 0057/0058)|✅ **implemented + verified live (2026-09-25)** — `travelling by taxi: 34 s vs walk 137 s (node 2 -> 582, 1 hop(s), 32 s in the air, fare 0 copper, walk 5 yd to the master + 0 yd from the landing)` → `boarded the taxi` → `landed from the taxi (node 582)`, and the cursor moved on from Goldshire; a destination lying between its own node and another loses the price and is walked, and a hop with no node near it records `no_travel_mode`|
 |**Travel executor — the mount** (`BotTravelMgr::EnsureMountAbility`/`TryStartMount`, patch 0057)|✅ **implemented + verified live (2026-09-25)** — the client's own data already gives a level-10 bot the riding skill and its mount spells (a fresh level-12 bot had `SKILL_RIDING` 150 and knew spell 458 before any bot code ran), so the bot-side path fills gaps (level-tier riding, a mount the core says it can summon) and casts the summon when riding beats walking; the estimate prints the real speed (`already mounted, 14.0 yd/s`) and prices an already-mounted bot at the speed it has|
 |**Far (cross-map) bot teleport** (`BotMgr::AcknowledgeTeleport`, patch 0057)|✅ **implemented + verified live (2026-09-25)** — a socket-less session never sends the suspend-token/world-port responses, so a far teleport parked the bot between maps forever; `WorldSession::HandleMoveWorldportAck()` (the core's public server-side entry point) completes it — `teleported from (-9285.0, 855.9) map 0 to (1600.0, -4400.0, 5.0) map 1`, and `.bots position` then reported it in world on map 1|
@@ -951,7 +965,7 @@ Packaging files (outside `trinitycore/`, tracked normally):
 | `Bot.Questing.LogProblems` | `1` | Record the structural quest defects a bot hits in `characters.bot_problematic_quests` (one row per distinct defect, `occurrences` counted up; the first sighting also logs an error, repeats only at debug level). Correct skips (class/race variants, already-rewarded content) are never recorded. `0` keeps the error lines but turns the persistence off. **(patch 0036)** |
 | `Bot.Rotation.Enabled` | `1` | Execute the bot's class ability rotation (patch 0013). The ordered spell list is compiled from Blizzard's Single Button Assistant data into `characters.bot_rotation`. `0` leaves bots on auto-attack only. |
 | `Bot.Rotation.LearnSpells` | `1` | Teach a bot the spells of its selected rotation. Bots never use the talent/spec UI, so without this they know no abilities at all. |
-| `Bot.Rotation.Debug` | `0` | Log every successful rotation cast (failed attempts at debug level). Used when tuning `bot_rotation_condition`. |
+| `Bot.Rotation.Debug` | `0` | Log every successful rotation cast, the first failed attempt per `(bot, spell)` (both at debug level) and why the rotation is idle for a bot — `no rotation spec`, `spec has no steps`, `casting/channeling`, `out of combat (every step requires it)` — once per bot + reason per level. Used when tuning `bot_rotation_condition` and when a bot "just stands there". |
 | `Bot.CorpseRecovery.Enabled` | `1` | Bring a dead/ghost bot back to life at full health after a short delay, clearing its corpse/ghost flag. Runs for every bot, whatever its goal. |
 | `Bot.AutoRepair.Enabled` | `1` | Simulated free repair of a bot's equipment. Bots have no vendor to visit, so damaged items are restored to full durability; without it a weapon breaks and the bot silently loses its weapon abilities. |
 | `Bot.AutoGear.Enabled` | `1` | Run the autogear advisor: score the items a bot carries against its rotation spec's compiled Zygor weights and equip the best candidate per slot (patch 0041). `0` leaves the equipment untouched. |
@@ -1060,6 +1074,11 @@ instead of assuming `#1`. Verified with two bots online at once on `2#1` and `2#
 > verification (patch 0057) added `Bruce` (guid 18, level 12 — the cross-map `.bots teleport`) and
 > `Harold` (guid 19, level 12 — the riding/mount check); both are parked, and the verification's
 > test state (the Elwynn hop's route cursor and a quest status on `Varien`) was restored.
+> The ClassCodex cleave-gate / demon-form verification (2026-09-25) added `Havoctest`
+> (guid 20, a blood-elf havoc demon hunter created at level 8, levelled to 20 by hand to reach
+> Metamorphosis) — parked (`enabled = 0`) and its level left at 20, so the documented five-bot
+> pool is unchanged. `Bot.AutoLogin.Max` was raised to 8 for that test (a bot beyond the desired
+> set is never logged in) and is back to `5`.
 
 ### Bot roster + auto-login pool (`BotPoolMgr`, patch 0035)
 
@@ -1693,6 +1712,104 @@ the hand-authored layer is Shadow Word: Death's execute gate for the shadow prie
 Run it with `tools/rotation-compiler/compile_classcodex.py [--safe-only] [--situation aoe]
 [--spec 258] [--show-steps]`; the tool is documented in
 [`tools/rotation-compiler/README.md`](tools/rotation-compiler/README.md).
+
+### ClassCodex → the compiled rotation (2026-09-25, roadmap item 2's second half)
+
+The draft is the review input; this is what the review *did*. Two things were wrong with the
+reader (both fixed in `compile_classcodex.py`, see the tool README's *What the reader gets wrong*
+table): a step that is nothing but a spell id (`{47568}`, `{49020}`, …) was not read as an
+instruction — the whole Frost DK / Devastation / Beast Mastery / Assassination / Windwalker
+lists were invisible — and *every* `{id}` in a step was treated as a spell the step names, so
+`"Cast {391528}. Always line up with {106951} and {5217}"` drafted three rows, two of them for
+spells the step merely requires. With those fixed the draft is 16 rows / 0 false positives
+(was 21 rows including the bogus ones), and a passive id in a `Cast` line (`{228264}` Voidform)
+is classified instead of drafted.
+
+**The one automatic, safe improvement: the SBA list is not situation-aware.** Blizzard's list
+is one order for every situation, so several specs list an AoE spell ahead of their
+single-target fillers, and the engine's "cast the first step whose gates pass" walk then used
+it on one mob. ClassCodex ships a **separate list per situation**, so "the AoE list names it,
+the single-target list does not" is a derivable cleave gate:
+
+| spec | step | gate |
+|---|---|---|
+| 64 frost mage | `190356` Blizzard | `min_targets 2` |
+| 251 frost death knight | `207230` Frostscythe | `min_targets 2` |
+| 103 feral druid | `285381` Primal Wrath, `213764` Swipe | `min_targets 2` |
+| 262 assassination rogue | `1247227` Crimson Tempest | `min_targets 2` |
+| 1467 devastation evoker | `357211` Pyre | `min_targets 3` ("on everything 3 targets or above, switch to `356995` at 2") |
+
+They live in `local_sql_fixes/characters/2026_09_25_04_characters_bot_rotation_codex.sql`
+(scoped `DELETE`s, idempotent, re-applied by the worldserver updater and by
+`import-rotations.sh`). Verified live with a controlled A/B on the frost mage: parked on a
+single `Bandit`, `205021 Ray of Frost` and the self buffs only, **no** `190356`; teleported into
+a murloc camp with five spawns inside 12 yd, `190356` **×4** on the pack (plus `116` Frostbolt
+×8, `84714` Frozen Orb, `45438` Ice Block).
+
+**Two codex steps were carried as steps, not gates.** `CLASSDEX_EXTRA_STEPS` in
+`compile_rotations.py` inserts a spell immediately *before* the button it upgrades;
+`local_sql_fixes/characters/2026_09_25_04_...` gates it. The only entry is havoc's
+`210152` Death Sweep and `201427` Annihilation — the codex's *"Cast {210152} / {188499}"* and
+*"Cast {201427} / {344862}"*, i.e. the same buttons the client swaps to in demon form. Three
+live rounds were needed and each one corrected a wrong assumption:
+
+* gating on the cast spell's own id (`191427`) never fired: the demon form is the **transform
+  aura 162264** (`spell_dh.cpp`: `SPELL_DH_METAMORPHOSIS_TRANSFORM`, applied by the 191427
+  dummy). With `162264` both steps are reached, and `rotation cast spell 210152 on 'Murloc'`
+  landed in a Meta window;
+* the steps were also **power-gated** (`min_power` 35/40) after both were attempted and refused
+  with `SPELL_FAILED_NO_POWER` (108): a demon form holding less Fury than the button costs can
+  only fail the cast, while a clean skip lets the engine fall through to the base form in the
+  same tick;
+* the test also exposed a **data** gap for the spec: a level-20 havoc DH's only Fury builders
+  are Immolation Aura and Felblade, because *neither* the SBA list nor the codex entry names
+  **Demon's Bite** — a havoc bot is Fury-starved by the data, not by the engine.
+
+**Deliberately not carried** (reviewed, with the reason recorded in `compile_rotations.py` so
+the next pass does not redo it): the codex's remaining steps all need a gate the layer cannot
+express yet — an **aura stack count** (`199786` Glacial Spike needs 5 Icicles, `30455` Ice Lance
+2 Fingers of Frost), a **timer** (`470057` Voltaic Blaze when Flame Shock has ≤6 s), or a
+**proc provider** the bot may not have learned (`433082` Slicing Winds, `198590` Drain Soul,
+`431044` Frostfire Bolt). Appended behind an always-ready filler they are dead data; put in
+front they *replace* a working filler with a talent the bot does not have. `232670` "Shadow
+Bolt" is the same spell the list already ships as `686` (a duplicate, not a gap), and the
+retribution/windwalker hero-talent steps (`383327` Final Verdict, `406647` Templar Slash) are
+unusable by a bot with no hero talents. The next concrete step for item 2 is therefore a
+`self_aura_stacks` column (plus learning a spec's proc passives, the patch-0042 trick), not more
+drafts.
+
+### A mounted bot cannot cast (patch 0059, 2026-09-25)
+
+Found while verifying the cleave gates, and it was the reason the rotation looked dead for
+half the pool. `Spell::CheckCast` (`Spell.cpp:6068-6074`) refuses **every** non-passive,
+non-`ALLOW_WHILE_MOUNTED` spell of a mounted player with `SPELL_FAILED_NOT_MOUNTED` (88), and
+patch 0057's mount executor mounts a bot when riding beats walking *and never dismounted* — its
+own estimate line says so (`already mounted, 14.0 yd/s` for every pool bot). So every rotation
+step, every quest-item use and the hearthstone cast were refused while the bot rode:
+
+```
+6 950 'Hadrian' failed 88      (paladin)
+5 583 'Levelbot' failed 88     (warrior)
+1 253 'Trailbot' failed 88     (warrior)
+```
+
+13 786 lines, while the same bots killed mobs by auto-attack. The fix is one
+`Unit::Dismount()` at each of the three cast sites (the rotation step, the quest-item use, the
+hearthstone) — `Dismount()` clears the mount display and removes `SPELL_AURA_MOUNTED`
+synchronously, so the same tick casts, and the mount executor only mounts out of combat, so
+travelling re-mounts on its own. Verified live: **31 rotation casts in the first minute** after
+the deploy (was ~0), `88` gone from the log, and the remaining failures are the real ones
+(`SPELL_FAILED_OUT_OF_RANGE`, `NO_POWER`).
+
+Two diagnostics came out of the same investigation and stayed, because the two hardest cases
+look identical from the outside ("the bot just stands there"):
+
+* the failed-cast line now uses the same per-`(bot, spell)` level-reset throttle as the skip log
+  (13 786 retries of one spell buried the log);
+* `BotRotationMgr::UpdateBot` says *why* it is idle — `no rotation spec`, `spec has no steps`,
+  `casting/channeling`, `out of combat (every step requires it)` — once per bot + reason per
+  level. It is how the mage's silence was settled as "walking 2 247 yd to its quest mob", not a
+  rotation defect.
 
 ### Bot autogearing — Zygor gear advisor compiled (2026-09-25)
 
@@ -4549,4 +4666,55 @@ bot stallfix:2026-09-25: patches 0044/0045 (the two stalls found watching the fi
              with zero quest events; below max level it now derives `Questing` and the pool
              bots run the guide routes. Series is 45 patches at that point;
              `apply-patches.sh --check` OK.
+bot mount:  2026-09-25: patch 0059 — **a mounted bot casts nothing**, and every pool bot was
+             mounted. `Spell::CheckCast` refuses every non-passive, non-`ALLOW_WHILE_MOUNTED`
+             spell of a mounted player with `SPELL_FAILED_NOT_MOUNTED` (88)
+             (`Spell.cpp:6068-6074`), while the mount executor of patch 0057 mounts a bot when
+             riding beats walking and never dismounted — `BotTravelMgr`'s own estimate line
+             reported `already mounted, 14.0 yd/s` for each of the five. Live: 13 786
+             `rotation spell N failed with result 88` lines (Hadrian 6 950, Levelbot 5 583,
+             Trailbot 1 253) and the bots killing mobs by auto-attack, with the quest-item use
+             and the hearthstone refusing for the same reason. Fix: `Unit::Dismount()` at the
+             three cast sites (rotation step, quest-item use, hearthstone); the mount executor
+             only mounts out of combat, so travelling re-mounts by itself. Verified live after
+             the deploy: **31 rotation casts in the first minute** (was ~0), zero `result 88`,
+             the remaining failures real (`OUT_OF_RANGE`, `NO_POWER`), and the mage's silence
+             settled by the new idle diagnostic as *walking 2 247 yd to its quest mob*
+             (`rotation idle: out of combat (every step requires it)`), not a rotation defect.
+             The failed-cast line now shares the skip log's per-`(bot, spell)` throttle.
+             `RestartCount = 0` for worldserver/bnetserver/db.
+bot codex:  2026-09-25: roadmap item 2's second half — the ClassCodex data now *changes* the
+             rotation instead of only being drafted, and the review found three reader bugs
+             before it found any gates (all fixed in `compile_classcodex.py`):
+             a **bare-spell step** (`{47568}`, `{49020}`) was not an instruction, so the Frost
+             DK / Devastation / Beast Mastery / Assassination / Windwalker lists were read as
+             empty; **every** `{id}` in a step counted as a spell the step names, so
+             `"Cast {391528}. Always line up with {106951} and {5217}"` drafted three rows
+             (two of them for spells the step only requires); and a **passive** id in a `Cast`
+             line (`{228264}` Voidform) was drafted instead of classified. Result: 16 draft
+             rows / 0 false positives.
+             What the review carried: the **cleave gates** the codex's per-situation lists
+             prove (`min_targets 2` for frost mage `190356` Blizzard, frost DK `207230`
+             Frostscythe, feral `285381` Primal Wrath + `213764` Swipe, assassination `1247227`
+             Crimson Tempest; `min_targets 3` for devastation `357211` Pyre) in
+             `local_sql_fixes/characters/2026_09_25_04_characters_bot_rotation_codex.sql`, and
+             havoc's demon-form steps `210152`/`201427` (`CLASSDEX_EXTRA_STEPS` in
+             `compile_rotations.py`, gated on the transform aura **162264** — the first
+             version gated on the cast spell's own 191427 and never fired — plus `min_power`
+             35/40 after both were refused with `SPELL_FAILED_NO_POWER`).
+             Verified live: the frost mage parked on a lone `Bandit` casts `205021`/self buffs
+             with **no** `190356`, and in a five-mob murloc camp casts `190356` ×4 (plus
+             Frostbolt ×8, Frozen Orb, Ice Block); the havoc test bot (`Havoctest`, level 20)
+             logged `rotation cast spell 210152 on 'Murloc'` in a Meta window and is refused
+             nothing outside it. Not carried (with the reason in the compiler): every remaining
+             codex step needs a gate the layer cannot express — an aura **stack count**
+             (Glacial Spike 5 Icicles, Ice Lance 2 Fingers of Frost), a **timer** (Voltaic
+             Blaze) or a **proc provider** the bot has not learned — and `232670` "Shadow Bolt"
+             is the list's own `686` under a second id.
+             Also found: a warlock's/havoc's *builder* is missing from both sources — neither
+             the SBA list nor the codex Havoc entry names **Demon's Bite**, so a havoc bot is
+             Fury-starved by data (`SPELL_FAILED_NO_POWER` on Blade Dance/Chaos Strike).
+             `tools/rotation-compiler/import-rotations.sh --check` →
+             `bot_rotation rows: 549`, `bot_rotation_condition rows: 100`.
+             `RestartCount = 0` for worldserver/bnetserver/db; the test DH is parked.
 ```
