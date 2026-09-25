@@ -1,0 +1,309 @@
+From d1d59d5046b52324c06610d90bd21c0874e236e4 Mon Sep 17 00:00:00 2001
+From: Local Patches <local@patches>
+Date: Thu, 24 Sep 2026 17:51:38 -0700
+Subject: [PATCH] Bots: follow Zygor next-guide chain when a route finishes
+
+---
+ .../Implementation/CharacterDatabase.cpp      |   1 +
+ .../Implementation/CharacterDatabase.h        |   1 +
+ src/server/game/Bots/BotGuideMgr.cpp          | 139 ++++++++++++------
+ src/server/game/Bots/BotGuideMgr.h            |  21 ++-
+ src/server/game/Bots/BotQuestMgr.cpp          |  29 ++++
+ src/server/game/Bots/BotQuestMgr.h            |   2 +
+ 6 files changed, 150 insertions(+), 43 deletions(-)
+
+diff --git a/src/server/database/Database/Implementation/CharacterDatabase.cpp b/src/server/database/Database/Implementation/CharacterDatabase.cpp
+index 3c9c4d4e1e..30bd688354 100644
+--- a/src/server/database/Database/Implementation/CharacterDatabase.cpp
++++ b/src/server/database/Database/Implementation/CharacterDatabase.cpp
+@@ -852,6 +852,7 @@ void CharacterDatabaseConnection::DoPrepareStatements()
+     // race/class/level band; the step query loads that guide's steps.
+     PrepareStatement(CHAR_SEL_BOT_GUIDE_MAP, "SELECT race, `class`, min_level, max_level, source, guide FROM bot_guide_map WHERE enabled = 1 ORDER BY priority DESC, id ASC", CONNECTION_SYNCH);
+     PrepareStatement(CHAR_SEL_BOT_GUIDE_STEPS, "SELECT step_order, action, quest_id, objective_index, npc_id, npc_name, coord_frame, coord_map, x, y FROM bot_guide_step WHERE source = ? AND guide = ? ORDER BY step_order, id", CONNECTION_SYNCH);
++    PrepareStatement(CHAR_SEL_BOT_GUIDE_NEXT, "SELECT source, guide, next_guide FROM bot_guide_next WHERE next_guide <> ''", CONNECTION_SYNCH);
+ 
+     PrepareStatement(CHAR_SEL_BOT_ROTATION, "SELECT spec_id, step_index, spell_id, min_level FROM bot_rotation ORDER BY spec_id, step_index", CONNECTION_SYNCH);
+     PrepareStatement(CHAR_SEL_BOT_ROTATION_CONDITIONS, "SELECT spec_id, spell_id, target_type, min_targets, max_targets, self_aura, self_aura_missing, target_aura, target_aura_missing, target_hp_max, target_hp_min, self_hp_max, self_hp_min, min_power, max_power, in_combat FROM bot_rotation_condition WHERE enabled = 1", CONNECTION_SYNCH);
+diff --git a/src/server/database/Database/Implementation/CharacterDatabase.h b/src/server/database/Database/Implementation/CharacterDatabase.h
+index 29656a9d9a..39ad5bd5b9 100644
+--- a/src/server/database/Database/Implementation/CharacterDatabase.h
++++ b/src/server/database/Database/Implementation/CharacterDatabase.h
+@@ -680,6 +680,7 @@ enum CharacterDatabaseStatements : uint32
+     // Bots (local): compiled guide routes (M2)
+     CHAR_SEL_BOT_GUIDE_MAP,
+     CHAR_SEL_BOT_GUIDE_STEPS,
++    CHAR_SEL_BOT_GUIDE_NEXT,
+ 
+     // Bots (local): ability rotations (M4)
+     CHAR_SEL_BOT_ROTATION,
+diff --git a/src/server/game/Bots/BotGuideMgr.cpp b/src/server/game/Bots/BotGuideMgr.cpp
+index c02d4af3c8..d0b2b280ac 100644
+--- a/src/server/game/Bots/BotGuideMgr.cpp
++++ b/src/server/game/Bots/BotGuideMgr.cpp
+@@ -67,6 +67,21 @@ void BotGuideMgr::Load()
+         for (auto const& pair : *relations)
+             _questStarters.emplace(pair.second, pair.first);
+ 
++    // Zygor's guide chain (`next` in the RegisterGuide metadata). Loaded so a
++    // finished route can advance to the next guide instead of idling.
++    CharacterDatabasePreparedStatement* nextStmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_BOT_GUIDE_NEXT);
++    if (PreparedQueryResult nextResult = CharacterDatabase.Query(nextStmt))
++    {
++        do
++        {
++            Field* f = nextResult->Fetch();
++            std::string const guide = f[1].GetString();
++            std::string const next = f[2].GetString();
++            if (!guide.empty() && !next.empty())
++                _nextGuide[guide] = next;
++        } while (nextResult->NextRow());
++    }
++
+     CharacterDatabasePreparedStatement* mapStmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_BOT_GUIDE_MAP);
+     if (PreparedQueryResult mapResult = CharacterDatabase.Query(mapStmt))
+     {
+@@ -82,56 +97,96 @@ void BotGuideMgr::Load()
+             route.Source   = mapFields[4].GetString();
+             route.Key      = mapFields[5].GetString();
+ 
+-            CharacterDatabasePreparedStatement* stepStmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_BOT_GUIDE_STEPS);
+-            stepStmt->setString(0, route.Source);
+-            stepStmt->setString(1, route.Key);
++            LoadRouteSteps(route);
++
++            TC_LOG_INFO("bots", "Bot guide route '{}' ({}): {} step(s)", route.Key, route.Source,
++                uint32(route.Steps.size()));
++            _routeIndex.emplace(route.Key, _routes.size());
++            _routes.push_back(std::move(route));
++        } while (mapResult->NextRow());
++    }
++
++    TC_LOG_INFO("bots", "Bot guide manager loaded {} route(s), {} quest starter(s), {} guide chain link(s)",
++        uint32(_routes.size()), uint32(_questStarters.size()), uint32(_nextGuide.size()));
++}
++
++void BotGuideMgr::LoadRouteSteps(BotGuideRoute& route)
++{
++    CharacterDatabasePreparedStatement* stepStmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_BOT_GUIDE_STEPS);
++    stepStmt->setString(0, route.Source);
++    stepStmt->setString(1, route.Key);
++
++    if (PreparedQueryResult stepResult = CharacterDatabase.Query(stepStmt))
++    {
++        do
++        {
++            Field* f = stepResult->Fetch();
++
++            BotGuideStep step;
++            step.Order          = f[0].GetUInt32();
++            step.Action         = ParseAction(f[1].GetString());
++            step.QuestId        = f[2].IsNull() ? 0u : f[2].GetUInt32();
++            step.ObjectiveIndex = f[3].IsNull() ? -1 : f[3].GetInt32();
++            step.NpcId          = f[4].IsNull() ? 0u : f[4].GetUInt32();
++            step.NpcName        = f[5].IsNull() ? std::string() : f[5].GetString();
++            std::string frame   = f[6].IsNull() ? std::string() : f[6].GetString();
++            std::string coord   = f[7].IsNull() ? std::string() : f[7].GetString();
++            step.X              = f[8].IsNull() ? 0.0f : f[8].GetFloat();
++            step.Y              = f[9].IsNull() ? 0.0f : f[9].GetFloat();
+ 
+-            if (PreparedQueryResult stepResult = CharacterDatabase.Query(stepStmt))
++            if (StringEqualI(frame, "zone"))
+             {
+-                do
+-                {
+-                    Field* f = stepResult->Fetch();
+-
+-                    BotGuideStep step;
+-                    step.Order          = f[0].GetUInt32();
+-                    step.Action         = ParseAction(f[1].GetString());
+-                    step.QuestId        = f[2].IsNull() ? 0u : f[2].GetUInt32();
+-                    step.ObjectiveIndex = f[3].IsNull() ? -1 : f[3].GetInt32();
+-                    step.NpcId          = f[4].IsNull() ? 0u : f[4].GetUInt32();
+-                    step.NpcName        = f[5].IsNull() ? std::string() : f[5].GetString();
+-                    std::string frame   = f[6].IsNull() ? std::string() : f[6].GetString();
+-                    std::string coord   = f[7].IsNull() ? std::string() : f[7].GetString();
+-                    step.X              = f[8].IsNull() ? 0.0f : f[8].GetFloat();
+-                    step.Y              = f[9].IsNull() ? 0.0f : f[9].GetFloat();
+-
+-                    if (StringEqualI(frame, "zone"))
+-                    {
+-                        step.CoordFrame = BotGuideCoordFrame::Zone;
+-                        step.ZoneName = coord;
+-                    }
+-                    else if (StringEqualI(frame, "uimap"))
+-                    {
+-                        step.CoordFrame = BotGuideCoordFrame::UiMap;
+-                        step.UiMapId = uint32(strtoul(coord.c_str(), nullptr, 10));
+-                    }
+-
+-                    route.Steps.push_back(std::move(step));
+-                } while (stepResult->NextRow());
++                step.CoordFrame = BotGuideCoordFrame::Zone;
++                step.ZoneName = coord;
+             }
+-            else
++            else if (StringEqualI(frame, "uimap"))
+             {
+-                TC_LOG_WARN("bots", "Bot guide '{}' ({}) has no steps in bot_guide_step",
+-                    route.Key, route.Source);
++                step.CoordFrame = BotGuideCoordFrame::UiMap;
++                step.UiMapId = uint32(strtoul(coord.c_str(), nullptr, 10));
+             }
+ 
+-            TC_LOG_INFO("bots", "Bot guide route '{}' ({}): {} step(s)", route.Key, route.Source,
+-                uint32(route.Steps.size()));
+-            _routes.push_back(std::move(route));
+-        } while (mapResult->NextRow());
++            route.Steps.push_back(std::move(step));
++        } while (stepResult->NextRow());
++    }
++    else
++    {
++        TC_LOG_WARN("bots", "Bot guide '{}' ({}) has no steps in bot_guide_step",
++            route.Key, route.Source);
+     }
++}
++
++BotGuideRoute const* BotGuideMgr::LoadRoute(std::string const& source, std::string const& key)
++{
++    if (key.empty())
++        return nullptr;
++
++    auto itr = _routeIndex.find(key);
++    if (itr != _routeIndex.end())
++        return &_routes[itr->second];
++
++    BotGuideRoute route;
++    route.Source = source;
++    route.Key = key;
++
++    LoadRouteSteps(route);
++    if (route.Steps.empty())
++        return nullptr;
+ 
+-    TC_LOG_INFO("bots", "Bot guide manager loaded {} route(s), {} quest starter(s)",
+-        uint32(_routes.size()), uint32(_questStarters.size()));
++    std::size_t const index = _routes.size();
++    _routeIndex.emplace(key, index);
++    _routes.push_back(std::move(route));
++
++    TC_LOG_INFO("bots", "Bot guide chain loaded '{}' ({}): {} step(s)",
++        key, source, uint32(_routes[index].Steps.size()));
++    return &_routes[index];
++}
++
++BotGuideRoute const* BotGuideMgr::GetNextRoute(Player* /*bot*/, std::string const& currentKey)
++{
++    auto itr = _nextGuide.find(currentKey);
++    if (itr == _nextGuide.end() || itr->second.empty())
++        return nullptr;
++    return LoadRoute("zygor", itr->second);
+ }
+ 
+ BotGuideRoute const* BotGuideMgr::SelectRoute(Player* bot) const
+diff --git a/src/server/game/Bots/BotGuideMgr.h b/src/server/game/Bots/BotGuideMgr.h
+index f8e0fcc48e..005dde1bcb 100644
+--- a/src/server/game/Bots/BotGuideMgr.h
++++ b/src/server/game/Bots/BotGuideMgr.h
+@@ -19,6 +19,7 @@
+ #define TRINITYCORE_BOT_GUIDE_MGR_H
+ 
+ #include "Define.h"
++#include <deque>
+ #include <map>
+ #include <string>
+ #include <vector>
+@@ -121,6 +122,12 @@ public:
+     uint32 GetQuestStarter(uint32 questId) const;
+     uint32 GetQuestEnder(uint32 questId) const;
+ 
++    /// The guide that Zygor's `next` field chains to after \a currentKey, loaded
++    /// on demand from `bot_guide_next` + `bot_guide_step`. Returns nullptr when
++    /// the guide has no successor (or its steps are not imported). The returned
++    /// pointer is stable for the lifetime of the manager.
++    BotGuideRoute const* GetNextRoute(Player* bot, std::string const& currentKey);
++
+     bool IsLoaded() const { return _loaded; }
+     uint32 GetRouteCount() const { return uint32(_routes.size()); }
+ 
+@@ -130,7 +137,19 @@ private:
+ 
+     uint32 FindAreaIdByName(std::string const& zone) const;
+ 
+-    std::vector<BotGuideRoute> _routes;
++    /// Fill \a route with the rows of `bot_guide_step` for its source/key.
++    void LoadRouteSteps(BotGuideRoute& route);
++
++    /// Load (or return the already-loaded) route for \a key.
++    BotGuideRoute const* LoadRoute(std::string const& source, std::string const& key);
++
++    // std::deque so pointers handed to BotQuestMgr stay valid when a chained
++    // guide is appended at runtime.
++    std::deque<BotGuideRoute> _routes;
++    /// guide key -> index into _routes.
++    std::map<std::string, std::size_t> _routeIndex;
++    /// guide key -> Zygor `next` guide key.
++    std::map<std::string, std::string> _nextGuide;
+     /// quest id -> starter creature entry (reverse of creature_queststarter).
+     std::map<uint32, uint32> _questStarters;
+     bool _loaded = false;
+diff --git a/src/server/game/Bots/BotQuestMgr.cpp b/src/server/game/Bots/BotQuestMgr.cpp
+index 5b868dcf9a..3c422dabca 100644
+--- a/src/server/game/Bots/BotQuestMgr.cpp
++++ b/src/server/game/Bots/BotQuestMgr.cpp
+@@ -78,6 +78,9 @@ namespace
+     constexpr uint32 MAX_QUEST_RETRIES = 30;
+     // Same idea for rewinding the finished route to unresolved quests.
+     constexpr uint32 MAX_ROUTE_REWINDS = 8;
++    // Upper bound on Zygor `next` guide transitions, so a malformed chain
++    // cannot loop forever.
++    constexpr uint32 MAX_ROUTE_TRANSITIONS = 50;
+ 
+     // How far to look for a quest NPC / objective creature before walking to
+     // the guide's fallback coordinate.
+@@ -386,6 +389,32 @@ void BotQuestMgr::UpdateBot(Player* bot, uint32 /*diff*/)
+         if (RewindToUnfinishedQuest(bot, state))
+             return;
+ 
++        // The guide ran to its end. Follow Zygor's `next` chain to the next
++        // guide instead of idling, then keep questing.
++        if (state.RouteTransitions < MAX_ROUTE_TRANSITIONS)
++        {
++            if (BotGuideRoute const* next = sBotGuideMgr->GetNextRoute(bot, state.Route->Key))
++            {
++                ++state.RouteTransitions;
++                state.Route = next;
++                state.Step = 0;
++                state.StepEnteredMs = now;
++                state.Finished = false;
++                state.CurrentQuest = 0;
++                state.RetryQuestId = 0;
++                state.RetryCount = 0;
++                state.HazardAvoidCount = 0;
++                state.ProgressQuestId = 0;
++                state.ProgressData = -1;
++                state.AttackTarget.Clear();
++                state.HasMoveTarget = false;
++                StopCombat(bot, state);
++                TC_LOG_INFO("bots", "Bot '{}' advancing to next guide '{}' ({} steps)",
++                    bot->GetName(), next->Key, uint32(next->Steps.size()));
++                return;
++            }
++        }
++
+         state.Finished = true;
+         StopCombat(bot, state);
+         TC_LOG_INFO("bots", "Bot '{}' finished guide route '{}'", bot->GetName(), state.Route->Key);
+diff --git a/src/server/game/Bots/BotQuestMgr.h b/src/server/game/Bots/BotQuestMgr.h
+index ade61f1c40..f766754686 100644
+--- a/src/server/game/Bots/BotQuestMgr.h
++++ b/src/server/game/Bots/BotQuestMgr.h
+@@ -109,6 +109,8 @@ private:
+         // How many times the whole route has been rewound to pick up quests
+         // left unfinished when the route ended.
+         uint32 RouteRewinds = 0;
++        // How many guides the bot has chained through (Zygor `next`).
++        uint32 RouteTransitions = 0;
+ 
+         // Objective progress tracking (patch 0020): the total quest-objective
+         // value last seen for ProgressQuestId. An objective step that keeps

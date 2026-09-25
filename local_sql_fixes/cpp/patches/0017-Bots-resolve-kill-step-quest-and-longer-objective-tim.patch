@@ -1,0 +1,105 @@
+From a38f3d414c6643e35c05c1c73340ca3eb791b1d1 Mon Sep 17 00:00:00 2001
+From: Local Patches <local@patches>
+Date: Thu, 24 Sep 2026 17:26:20 -0700
+Subject: [PATCH] Bots: resolve kill-step quest from its Order group + longer
+ objective timeout
+
+---
+ src/server/game/Bots/BotQuestMgr.cpp | 44 ++++++++++++++++++++++++++--
+ src/server/game/Bots/BotQuestMgr.h   |  7 +++++
+ 2 files changed, 49 insertions(+), 2 deletions(-)
+
+diff --git a/src/server/game/Bots/BotQuestMgr.cpp b/src/server/game/Bots/BotQuestMgr.cpp
+index b32f41edd7..778e3cdcd6 100644
+--- a/src/server/game/Bots/BotQuestMgr.cpp
++++ b/src/server/game/Bots/BotQuestMgr.cpp
+@@ -85,6 +85,9 @@ namespace
+     // Per-step watchdog: abandon a step that has not advanced in this long.
+     constexpr uint32 STEP_TIMEOUT_MS = 30000;
+     constexpr uint32 KILL_STEP_TIMEOUT_MS = 240000;
++    // A multi-target objective (e.g. extinguishing 8 vineyard fires) needs to
++    // travel between its targets, so 30 s is far too short.
++    constexpr uint32 OBJECTIVE_STEP_TIMEOUT_MS = 180000;
+     // A turn-in normally requires walking back to the quest giver, which can be
+     // much longer than 30 s on a starter route; give it room before deciding it
+     // is stuck.
+@@ -380,7 +383,9 @@ void BotQuestMgr::UpdateBot(Player* bot, uint32 /*diff*/)
+         || step.Action == BotGuideAction::Mob
+         || step.Action == BotGuideAction::Collect;
+     uint32 const timeout = combatStep ? KILL_STEP_TIMEOUT_MS
+-        : (step.Action == BotGuideAction::TurnIn ? TURNIN_STEP_TIMEOUT_MS : STEP_TIMEOUT_MS);
++        : (step.Action == BotGuideAction::TurnIn ? TURNIN_STEP_TIMEOUT_MS
++        : ((step.Action == BotGuideAction::Objective || step.Action == BotGuideAction::Complete)
++            ? OBJECTIVE_STEP_TIMEOUT_MS : STEP_TIMEOUT_MS));
+     if (state.StepEnteredMs && now - state.StepEnteredMs > timeout)
+     {
+         // A turn-in must not be dropped forever. If the objectives are still
+@@ -692,6 +697,41 @@ void BotQuestMgr::DoTurnIn(Player* bot, State& state, BotGuideStep const& step)
+     }
+ }
+ 
++uint32 BotQuestMgr::ResolveStepQuest(State& state, BotGuideStep const& step) const
++{
++    if (step.QuestId)
++        return step.QuestId;
++
++    if (!state.Route)
++        return state.CurrentQuest;
++
++    // Zygor puts the quest id on the `collect`/`objective` line, not on the
++    // `kill` that feeds it. Prefer a quest-bearing step in the same `Order`
++    // group (forward first, then back) over the last objective seen, so a kill
++    // is gated by its own quest (e.g. Blackrock Invasion, not the fire quest
++    // that ran just before it).
++    uint32 const forwardLimit = std::min<uint32>(state.Step + 8, uint32(state.Route->Steps.size()));
++    for (uint32 i = state.Step + 1; i < forwardLimit; ++i)
++    {
++        BotGuideStep const& candidate = state.Route->Steps[i];
++        if (candidate.Order != step.Order)
++            break;
++        if (candidate.QuestId)
++            return candidate.QuestId;
++    }
++
++    for (uint32 i = state.Step; i > 0; --i)
++    {
++        BotGuideStep const& candidate = state.Route->Steps[i - 1];
++        if (candidate.Order != step.Order)
++            break;
++        if (candidate.QuestId)
++            return candidate.QuestId;
++    }
++
++    return state.CurrentQuest;
++}
++
+ void BotQuestMgr::DoKill(Player* bot, State& state, BotGuideStep const& step)
+ {
+     // Loot the corpse of whatever we were just fighting before picking a new
+@@ -708,7 +748,7 @@ void BotQuestMgr::DoKill(Player* bot, State& state, BotGuideStep const& step)
+         }
+     }
+ 
+-    uint32 const questId = step.QuestId ? step.QuestId : state.CurrentQuest;
++    uint32 const questId = ResolveStepQuest(state, step);
+ 
+     if (questId)
+     {
+diff --git a/src/server/game/Bots/BotQuestMgr.h b/src/server/game/Bots/BotQuestMgr.h
+index eb6838eee3..da6073afc1 100644
+--- a/src/server/game/Bots/BotQuestMgr.h
++++ b/src/server/game/Bots/BotQuestMgr.h
+@@ -123,6 +123,13 @@ private:
+     void DoUse(Player* bot, State& state, BotGuideStep const& step);
+     void StopCombat(Player* bot, State& state);
+ 
++    /// Quest the current step belongs to. Zygor emits `kill <creature>` with no
++    /// quest id immediately before the `collect ... |q <quest>/<objective>` step
++    /// it serves, so a kill step without an explicit quest falls back to the
++    /// first quest-bearing step in the same `Order` group before the last-seen
++    /// `state.CurrentQuest`.
++    uint32 ResolveStepQuest(State& state, BotGuideStep const& step) const;
++
+     /// Use an on-use quest item (e.g. Milly's Fire Extinguisher) on an
+     /// incomplete monster/gameobject objective of \a questId. Returns true if
+     /// the bot cast the item or moved into range (so the caller must not

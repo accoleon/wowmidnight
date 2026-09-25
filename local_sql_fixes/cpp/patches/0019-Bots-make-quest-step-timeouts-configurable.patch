@@ -1,0 +1,99 @@
+From 6de2d1c677ccc29af4ff942a3bae3e67b29d8359 Mon Sep 17 00:00:00 2001
+From: Local Patches <local@patches>
+Date: Thu, 24 Sep 2026 17:32:36 -0700
+Subject: [PATCH] Bots: make quest step timeouts configurable (Bot.Questing.*)
+
+---
+ src/server/game/Bots/BotQuestMgr.cpp         | 20 +++++++--
+ src/server/worldserver/worldserver.conf.dist | 45 ++++++++++++++++++++
+ 2 files changed, 62 insertions(+), 3 deletions(-)
+
+diff --git a/src/server/game/Bots/BotQuestMgr.cpp b/src/server/game/Bots/BotQuestMgr.cpp
+index 34555197e5..b760456266 100644
+--- a/src/server/game/Bots/BotQuestMgr.cpp
++++ b/src/server/game/Bots/BotQuestMgr.cpp
+@@ -390,11 +390,25 @@ void BotQuestMgr::UpdateBot(Player* bot, uint32 /*diff*/)
+     // immediately; only a genuinely ready turn-in gets the long travel budget.
+     bool const turnInPending = step.Action == BotGuideAction::TurnIn && step.QuestId
+         && bot->GetQuestStatus(step.QuestId) == QUEST_STATUS_INCOMPLETE;
+-    uint32 const timeout = combatStep ? KILL_STEP_TIMEOUT_MS
++
++    // All step budgets are tunable at runtime (`.reload config`) so a stuck-route
++    // tune-up does not need a rebuild. Values are in seconds in the config.
++    auto secondsToMs = [](char const* option, uint32 defaultSeconds) -> uint32
++    {
++        int32 const value = sConfigMgr->GetIntDefault(option, int32(defaultSeconds));
++        return uint32(value > 0 ? value : 0) * 1000u;
++    };
++    uint32 const stepTimeout = secondsToMs("Bot.Questing.StepTimeout", STEP_TIMEOUT_MS / 1000);
++    uint32 const killTimeout = secondsToMs("Bot.Questing.KillTimeout", KILL_STEP_TIMEOUT_MS / 1000);
++    uint32 const objectiveTimeout = secondsToMs("Bot.Questing.ObjectiveTimeout", OBJECTIVE_STEP_TIMEOUT_MS / 1000);
++    uint32 const turnInTimeout = secondsToMs("Bot.Questing.TurnInTimeout", TURNIN_STEP_TIMEOUT_MS / 1000);
++    uint32 const turnInRetry = secondsToMs("Bot.Questing.TurnInRetry", TURNIN_INCOMPLETE_RETRY_MS / 1000);
++
++    uint32 const timeout = combatStep ? killTimeout
+         : (step.Action == BotGuideAction::TurnIn
+-            ? (turnInPending ? TURNIN_INCOMPLETE_RETRY_MS : TURNIN_STEP_TIMEOUT_MS)
++            ? (turnInPending ? turnInRetry : turnInTimeout)
+             : ((step.Action == BotGuideAction::Objective || step.Action == BotGuideAction::Complete)
+-                ? OBJECTIVE_STEP_TIMEOUT_MS : STEP_TIMEOUT_MS));
++                ? objectiveTimeout : stepTimeout));
+     if (state.StepEnteredMs && now - state.StepEnteredMs > timeout)
+     {
+         // A turn-in must not be dropped forever. If the objectives are still
+diff --git a/src/server/worldserver/worldserver.conf.dist b/src/server/worldserver/worldserver.conf.dist
+index a9cd671728..05f3062af7 100644
+--- a/src/server/worldserver/worldserver.conf.dist
++++ b/src/server/worldserver/worldserver.conf.dist
+@@ -4515,6 +4515,51 @@ Bot.Follow.Distance = 2.0
+ 
+ Bot.Questing.Enabled = 1
+ 
++#
++#    Bot.Questing.StepTimeout
++#        Description: Per-step watchdog (in seconds) for a generic step (goto,
++#                     accept, talk, ...). A step that has not advanced in this
++#                     long is skipped so one bad step cannot stall the route.
++#        Default:     30
++
++Bot.Questing.StepTimeout = 30
++
++#
++#    Bot.Questing.KillTimeout
++#        Description: Watchdog (in seconds) for kill/mob/collect steps, which
++#                     need to travel to and fight several creatures.
++#        Default:     240
++
++Bot.Questing.KillTimeout = 240
++
++#
++#    Bot.Questing.ObjectiveTimeout
++#        Description: Watchdog (in seconds) for multi-target `objective`/`complete`
++#                     steps (e.g. extinguishing 8 vineyard fires), which need to
++#                     travel between targets.
++#        Default:     180
++
++Bot.Questing.ObjectiveTimeout = 180
++
++#
++#    Bot.Questing.TurnInTimeout
++#        Description: Watchdog (in seconds) for a ready turn-in, i.e. how long
++#                     the bot may spend walking back to the quest giver before
++#                     the step is considered stuck.
++#        Default:     180
++
++Bot.Questing.TurnInTimeout = 180
++
++#
++#    Bot.Questing.TurnInRetry
++#        Description: Watchdog (in seconds) for a turn-in whose objectives are
++#                     still pending. There is nothing to do at the giver, so the
++#                     bot rewinds to the quest's objective step after this long
++#                     and tries again, instead of idling for TurnInTimeout.
++#        Default:     10
++
++Bot.Questing.TurnInRetry = 10
++
+ #
+ #    Bot.Loot.Enabled
+ #        Description: Enable corpse looting for a questing bot (money, items

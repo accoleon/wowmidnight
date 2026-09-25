@@ -1,0 +1,44 @@
+From c8c9c505114794e705629640d1ed8239f9de816c Mon Sep 17 00:00:00 2001
+From: Local Patches <local@patches>
+Date: Thu, 24 Sep 2026 17:28:39 -0700
+Subject: [PATCH] Bots: retry an incomplete turn-in after 10s instead of the
+ travel timeout
+
+---
+ src/server/game/Bots/BotQuestMgr.cpp | 15 ++++++++++++---
+ 1 file changed, 12 insertions(+), 3 deletions(-)
+
+diff --git a/src/server/game/Bots/BotQuestMgr.cpp b/src/server/game/Bots/BotQuestMgr.cpp
+index 778e3cdcd6..34555197e5 100644
+--- a/src/server/game/Bots/BotQuestMgr.cpp
++++ b/src/server/game/Bots/BotQuestMgr.cpp
+@@ -92,6 +92,10 @@ namespace
+     // much longer than 30 s on a starter route; give it room before deciding it
+     // is stuck.
+     constexpr uint32 TURNIN_STEP_TIMEOUT_MS = 180000;
++    // But a turn-in whose objectives are still pending has nothing to do: rewind
++    // to the objective step quickly instead of idling at the giver for the full
++    // travel timeout.
++    constexpr uint32 TURNIN_INCOMPLETE_RETRY_MS = 10000;
+ 
+     // --- Ground-effect avoidance (patch 0012) -----------------------------
+     // How far around the bot to look for harmful persistent area auras.
+@@ -382,10 +386,15 @@ void BotQuestMgr::UpdateBot(Player* bot, uint32 /*diff*/)
+     bool const combatStep = step.Action == BotGuideAction::Kill
+         || step.Action == BotGuideAction::Mob
+         || step.Action == BotGuideAction::Collect;
++    // A turn-in of a quest whose objectives are still pending is retried almost
++    // immediately; only a genuinely ready turn-in gets the long travel budget.
++    bool const turnInPending = step.Action == BotGuideAction::TurnIn && step.QuestId
++        && bot->GetQuestStatus(step.QuestId) == QUEST_STATUS_INCOMPLETE;
+     uint32 const timeout = combatStep ? KILL_STEP_TIMEOUT_MS
+-        : (step.Action == BotGuideAction::TurnIn ? TURNIN_STEP_TIMEOUT_MS
+-        : ((step.Action == BotGuideAction::Objective || step.Action == BotGuideAction::Complete)
+-            ? OBJECTIVE_STEP_TIMEOUT_MS : STEP_TIMEOUT_MS));
++        : (step.Action == BotGuideAction::TurnIn
++            ? (turnInPending ? TURNIN_INCOMPLETE_RETRY_MS : TURNIN_STEP_TIMEOUT_MS)
++            : ((step.Action == BotGuideAction::Objective || step.Action == BotGuideAction::Complete)
++                ? OBJECTIVE_STEP_TIMEOUT_MS : STEP_TIMEOUT_MS));
+     if (state.StepEnteredMs && now - state.StepEnteredMs > timeout)
+     {
+         // A turn-in must not be dropped forever. If the objectives are still

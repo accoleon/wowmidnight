@@ -42,7 +42,12 @@ local_sql_fixes/cpp/
     ├── 0013-Bots-...patch    # class ability rotations (M4, Fury first) + `.bots rotation`
     ├── 0014-Bots-...patch    # pre-specialization class baseline rotation (levels 1-9)
     ├── 0015-Bots-...patch    # use quest items on objectives + retry unfinished turn-ins
-    └── 0016-Bots-...patch    # random NameGen.db2 names for `.bots create`
+    ├── 0016-Bots-...patch    # random NameGen.db2 names for `.bots create`
+    ├── 0017-Bots-...patch    # resolve kill-step quest from its Order group + objective timeout
+    ├── 0018-Bots-...patch    # retry an incomplete turn-in after 10s
+    ├── 0019-Bots-...patch    # make quest step timeouts configurable (Bot.Questing.*)
+    ├── 0020-Bots-...patch    # finish multi-target quest-item objectives in one pass
+    └── 0021-Bots-...patch    # follow the Zygor `next` guide chain
 ```
 
 Patches are applied in lexical order.

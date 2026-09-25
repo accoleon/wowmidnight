@@ -165,6 +165,10 @@ existing Midnight stack; the base server instructions above are unaffected unles
 | **Turn-in retry** (`RewindToQuestObjectives` / `RewindToUnfinishedQuest`, patch 0015) | ✅ **implemented + verified live (2026-09-25)** |
 | **Random bot names** (`.bots create random` via `sDB2Manager.GetNameGenEntry`, patch 0016) | ✅ **implemented + verified live (2026-09-25)** |
 | **Five bots leveling at once** (human warrior/mage/paladin/monk/priest) | ✅ **verified live (2026-09-25)** |
+| **Kill-step quest resolution** (patch 0017; kill gated by its own quest, not the last `objective`) | ✅ **implemented + verified live (2026-09-25)** |
+| Multi-target objective step no longer abandoned halfway (`HasIncompleteQuestItemObjective`, patch 0020) | ✅ **implemented + verified live (2026-09-25)** |
+| Quest step timeouts configurable (`Bot.Questing.*`, patch 0019) | ✅ **implemented (2026-09-25)** |
+| **Zygor next-guide chaining** (`bot_guide_next` + `BotGuideMgr::GetNextRoute`, patch 0021) | ✅ **implemented + verified live (2026-09-25)** |
 
 ### Verified result (2026-09-23)
 
@@ -1283,6 +1287,53 @@ when a guide `goto`/objective point is far or awkward; the point move is dropped
 tick and retried, and the bots still progress, but it is worth tightening
 (`BotQuestMgr::MoveTo` distance clamping / path checks) later.
 
+### Guide chaining + quest-step tuning (2026-09-25, patches 0017-0021)
+
+Standing up five bots exposed several questing-controller bugs, and finishing the
+starter guide exposed the missing **next-guide transition**.
+
+* **Kill steps inherited the wrong quest (patch 0017).** Zygor puts ``kill <creature>``
+  (no quest id) immediately before the ``collect ... |q <quest>/<objective>`` it feeds.
+  `DoKill` used the last `state.CurrentQuest`, which the preceding fire objective set to
+  26391, so the Blackrock Invader kills were gated by the fire quest and never ended.
+  `BotQuestMgr::ResolveStepQuest` now prefers a quest-bearing step in the same `Order`
+  group (e.g. 26389 Blackrock Invasion). The objective watchdog for `objective`/`complete`
+  steps was also raised (`OBJECTIVE_STEP_TIMEOUT_MS`).
+* **Fast retry for pending turn-ins (patches 0018/0019).** A turn-in whose objectives are
+  still pending had nothing to do but waited the full 180 s travel timeout before
+  rewinding. It now rewinds after `Bot.Questing.TurnInRetry` (10 s). All step budgets are
+  runtime-configurable (`Bot.Questing.StepTimeout`/`KillTimeout`/`ObjectiveTimeout`/
+  `TurnInTimeout`/`TurnInRetry`, all in **seconds**), so tuning does not need a rebuild;
+  edit `configs/worldserver.conf` and `.reload config`.
+* **Multi-target objectives finish in one pass (patch 0020).** The fire objective used to
+  advance as soon as the bot reached the hint coordinate, flipping to the turn-in after
+  one fire. `HasIncompleteQuestItemObjective` keeps the bot on the step while an
+  incomplete monster/gameobject objective still has a usable quest item; the quest-item
+  search radius was widened to 250 yd so every fire is reachable from the one guide
+  coordinate; and `BotQuestMgr` resets the step watchdog + quest retry budget whenever the
+  stored objective total grows. `MAX_QUEST_RETRIES` was raised to 30.
+* **Next-guide chaining (patch 0021).** The compiler hardcoded `"next": None`; it now
+  reads Zygor's `next="..."` from the `RegisterGuide` metadata block and emits a new
+  `bot_guide_next` table (`source`, `guide`, `next_guide`; `tools/guide-compiler/`).
+  `BotGuideMgr::Load` loads the 107 links and `GetNextRoute` lazily loads the successor's
+  steps on demand; `_routes` is a `std::deque` so the returned pointers survive later
+  insertions. When a route ends, `BotQuestMgr` advances to the next guide (bounded by
+  `MAX_ROUTE_TRANSITIONS`) instead of setting `Finished`. The new schema is
+  `local_sql_fixes/characters/2026_09_25_02_characters_bot_guide_next.sql`; the guide data
+  is (re)imported by `tools/guide-compiler/import-routes.sh --compile`.
+
+**Verified live (2026-09-25):** the five human bots ran the `Human Starter` route to the
+end and all advanced to `Leveling Guides\Classic (1-70)\Eastern Kingdoms\Elwynn Forest
+(1-70)` (155 steps), then kept leveling. Sample:
+
+```
+Bot 'Botwarrior' advancing to next guide 'Leveling Guides\Classic (1-70)\Eastern Kingdoms\Elwynn Forest (1-70)' (155 steps)
+Bot guide manager loaded 15 route(s), 12072 quest starter(s), 107 guide chain link(s)
+```
+
+`RestartCount = 0`. The chain is real data: `Human Starter`'s `next` is
+`Elwynn Forest (1-70)`, exactly what the client suggests.
+
 ### Build / run / verify
 
 ```bash
@@ -1344,7 +1395,19 @@ The framework is a **patch series**, not a branch, so upstream can be tracked cl
   `RewindToQuestObjectives`/`RewindToUnfinishedQuest` retry paths, plus the
   `BotRotationMgr` cast/channel guard and `BOT_QUEST_ITEM_RANGE`), and
   `0016-Bots-random-NameGen.db2-names-for-.bots-create.patch` (the
-  `BotMgr::GenerateBotName` NameGen draw + the `.bots create random` option).
+  `BotMgr::GenerateBotName` NameGen draw + the `.bots create random` option), and
+  `0017-Bots-resolve-kill-step-quest-and-longer-objective-tim.patch` (kill/collect steps
+  resolve their quest from the same `Order` group, plus a longer multi-target objective
+  watchdog), and
+  `0018-Bots-retry-incomplete-turn-in-after-10s.patch` (a pending turn-in rewinds after
+  10 s instead of the full travel timeout), and
+  `0019-Bots-make-quest-step-timeouts-configurable.patch` (`Bot.Questing.StepTimeout`,
+  `KillTimeout`, `ObjectiveTimeout`, `TurnInTimeout`, `TurnInRetry`), and
+  `0020-Bots-finish-multi-target-quest-item-objectives.patch`
+  (`HasIncompleteQuestItemObjective`, a 250 yd quest-item search range and progress-based
+  watchdog/retry resets, so 8 fires finish in one pass), and
+  `0021-Bots-follow-Zygor-next-guide-chain.patch` (the `bot_guide_next` chain +
+  `BotGuideMgr::GetNextRoute` + the `BotQuestMgr` route transition).
   Patches are applied in lexical order.
 - `docker/Dockerfile.trinitycore` copies the patch directory into the builder stage and
   `git apply`s each `*.patch` before cmake runs, so the host tree is never modified and a
@@ -1927,6 +1990,7 @@ Full details in `local_sql_fixes/README.md`.
 | `2026_09_18_04_world_pit_scene_trigger_revert.sql` | Reverts the temporary `SmartQuest` trigger for 55639 after investigation. **Scene 2380 is the client scene package "NPE 9 - Hrun's Tomb Escape - (STM)"**, an escape sequence whose client script blocks on `WaitForTrigger("...")` / calls `scene:TriggerServerEvent("Teleport")`. TrinityCore only implements `SMSG_PLAY_SCENE`/`SMSG_CANCEL_SCENE` (no server→client scene trigger), so that scene can never finish — it is what produced the original stuck cinematic. Clears `quest_template_addon.ScriptName` and the `smart_scripts` row. |
 | `2026_09_25_00_characters_bot_rotation.sql` | Schema + hand-authored data for the M4 class ability rotation: `bot_rotation` (compiled SBA spell priority list), `bot_rotation_condition` (hand-authored gates, Fury first), `bot_rotation_spec` (class default = warrior → Fury 72) and `character_bot_rotation` (per-bot override). The spell list itself is imported locally by `tools/rotation-compiler/import-rotations.sh` and is not committed. |
 | `2026_09_25_01_characters_bot_rotation_baseline.sql` | Hand-authored condition layer for the pre-specialization class baseline rotation (patch 0014): gates the baseline self-buffs so they are applied once, out of combat (`Power Word: Fortitude`, `Lightning Shield`, `Arcane Intellect`, `Mark of the Wild`), and forces `Charge`'s enemy target. Baseline spell lists live in `bot_rotation` under spec ids `100000 + class`. |
+| `2026_09_25_02_characters_bot_guide_next.sql` | Schema for the Zygor guide chain (patch 0021): `bot_guide_next (source, guide, next_guide)`. The 107 links are compiled locally from the `RegisterGuide` `next=` metadata and imported by `tools/guide-compiler/import-routes.sh --compile`; this schema is the only committed part. |
 
 **Note on the pit scene:** the `2026_09_18_02/00` fixes delete the `spell_area` row for spell `312605` (area 10527). That area aura was the root cause of the login-stuck scene, because `SPELL_AURA_PLAY_SCENE` re-fires on every aura apply. Investigation (2026-09-18) showed the aura was playing scene `2380`, the **Hrun's Tomb Escape** scene, which is client-scripted with `WaitForTrigger` and cannot complete under TrinityCore. Do **not** re-add the aura or a `SMART_ACTION_SCENE_PLAY(2380)` trigger. If the escape visual is wanted later it needs a dedicated TC `SceneScript` plus a new server→client scene-trigger packet, or a non-scene DB implementation (teleport + objective credit).
 
@@ -2231,4 +2295,30 @@ bot 5xlevel:2026-09-25: five human bots leveling at once. `Everard` (mage), `Had
              for worldserver/bnetserver/db. Known rough edge: intermittent
              `MoveSplineInitArgs::Validate: _checkPathLengths() failed` for a recreated
              bot's point moves (dropped for the tick, retried; progress continues).
+bot fix17:  2026-09-25: patches 0017-0020 fix the questing controller for multi-bot
+             runs. (0017) `ResolveStepQuest` gates a bare `kill` by a quest-bearing
+             step in the same `Order` group, so Blackrock Invader kills end with
+             `Blackrock Invasion` instead of being tied to the fire quest (bots no
+             longer stand still killing invaders forever); the objective watchdog was
+             raised for multi-target objectives. (0018/0019) a pending turn-in retries
+             after `Bot.Questing.TurnInRetry` (10 s) instead of the 180 s travel
+             timeout, and all quest step budgets are now runtime config
+             (`Bot.Questing.StepTimeout/KillTimeout/ObjectiveTimeout/TurnInTimeout/
+             TurnInRetry`, seconds; edit `configs/worldserver.conf` + `.reload config`).
+             (0020) `HasIncompleteQuestItemObjective` keeps the bot on a quest-item
+             objective, the quest-item search reaches 250 yd, and the watchdog/retry
+             budget resets on objective progress, so all 8 vineyard fires finish in one
+             pass. Verified live with the five bots; `RestartCount = 0`.
+bot chain:  2026-09-25: patch 0021 follows Zygor's `next` guide chain. The compiler now
+             parses `next="..."` from the `RegisterGuide` metadata and emits
+             `bot_guide_next` (107 links); `BotGuideMgr::Load` loads them and
+             `GetNextRoute` lazily loads the successor's steps on demand (`_routes` is a
+             `std::deque` so pointers stay valid). When a route ends, `BotQuestMgr`
+             advances to the next guide instead of idling. Verified live: all five human
+             bots finished `Human Starter` and advanced to
+             `Leveling Guides\Classic (1-70)\Eastern Kingdoms\Elwynn Forest (1-70)` (155
+             steps), then kept leveling. New schema
+             `local_sql_fixes/characters/2026_09_25_02_characters_bot_guide_next.sql`;
+             data re-imported with `tools/guide-compiler/import-routes.sh --compile`.
+             `RestartCount = 0`. Series is now 21 patches; `apply-patches.sh --check` OK.
 ```
