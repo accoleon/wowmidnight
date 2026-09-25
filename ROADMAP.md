@@ -214,17 +214,34 @@ designing the mode, because it is the reference for *how* a taxi is priced and c
 * **`data_transit.lua`** (ships/trams/zeppelins) is the same kind of edge data for the
   non-taxi transit modes.
 
-What the server side needs, and what to check first: **flight masters and taxi paths are
-already in the core** — `TaxiPathNode*` chains in DB2 (no addon compile), `Player::
-ActivateTaxiPathTo`, `TaxiNodes`/`TaxiPath` DB2 stores, and the bot's own unlocked nodes
-(`Player::m_taxi`) — so the open questions are (a) does a bot *have* the flight points a guide
-assumes (a fresh character knows only its racial ones until it visits them, which is exactly
-what a real player does), (b) how to price a multi-hop trip (the `TaxiPathNode` chain length /
-the core's taxi speed, or the measured per-hop cache like `LibTaxi`), and (c) how a taxi's
-*landing* point then feeds the walk to the guide point. Deliverable: the answered
-investigation (which addon files matter, what the core already gives us, what a bot is missing
-— e.g. whether it must first visit a flight master to learn the node), then the mode and its
-executor step.
+**Answered (2026-09-25): everything the mode needs is server-side, and a bot keeps what it
+learns.** Checked in the source and the live DB:
+
+* **The graph is in DB2** — `sTaxiNodesStore` (node → map + position + name),
+  `sTaxiPathStore` (path → from/to node) and `sTaxiPathNodeStore` (`PathID`, `NodeIndex`,
+  map + position, and a per-node `Delay` plus `ArrivalEventID`/`DepartureEventID`). No addon
+  compile: the same edges `LibRover` uses are already loaded, *including* the taxi's own delay
+  data, so a price can be the summed segment lengths over the taxi speed plus Σ `Delay` - and
+  `LibTaxi`'s measured per-hop cache is only a refinement on top.
+* **The player side exists too** — `Player::m_taxi` (`PlayerTaxi`): `InitTaxiNodesForLevel(race,
+  class, level)` is called at login (`Player.h:1293`) and seeds the racial defaults,
+  `SetTaximaskNode(node)` learns a node (that is what the flight-master handler does,
+  `TaxiHandler.cpp:137/155`), `SetPath(nodes, ...)` validates a multi-hop list and
+  `Player::ActivateTaxiPathTo(nodes | pathId, npc, spellId, mountDisplay, speed, ...)` flies it.
+* **Known nodes persist** — the mask is a `characters.taximask` column (840 chars live,
+  `Player.cpp:18588` loads it at login *before* `InitTaxiNodesForLevel`), so a bot that learns a
+  flight point keeps it across logins; only a *brand new* bot starts with its racial nodes.
+  `characters.taxi_path` (the last path) is 0 for every bot today: no bot has ever flown.
+* **What a bot still needs** — (a) walking to the flight master at the source node (the guide's
+  `fly <name>` step names a node, whose world position comes from `sTaxiNodesStore`; the guide's
+  `fly` currently compiles to a plain `goto`, so the compiler must carry the flag/mode), (b)
+  learning the destination node without a client gossip (`m_taxi.SetTaximaskNode` directly,
+  the same trick the framework uses for quest accept and loot), and (c) feeding the landing
+  node into the collector's walk to the guide point. Then the mode and its executor step.
+
+So the mode is a *compiler + estimator + executor* slice, not a research item; the addon files
+to keep reading are `Libs/LibRover-1.0` (edge costs, `maxspeedinzone`) and `Libs/LibTaxi-1.0`
+(measured hops).
 
 **Slice 2 shipped (patch 0051, 2026-09-25): the executor, for the mode that needs an action.**
 `BotTravelMgr::TryStartTravel` + `Bot.Travel.Enabled` cast the hearthstone when it beats the
