@@ -83,11 +83,34 @@ CREATE TABLE IF NOT EXISTS `character_bot_rotation` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- Default rotation spec per class, used when the bot's real specialization has
--- no compiled rotation (e.g. the new low-level "initial" spec, id 1446 for a
--- warrior). These are our own choices, not Blizzard data.
+-- no compiled rotation.
+--
+-- This is the *normal* case for every bot: bots never open the specialization
+-- UI, so `characters.primarySpecialization` stays at the class's pre-spec
+-- "initial" specialization (1444-1465; warrior 1446, mage 1449, ...). Those
+-- initial specs ship no Single Button Assistant list, so without a row here
+-- `BotRotationMgr::GetRotationSpec` returns 0, `UpdateBot` bails out, no spells
+-- are taught and the bot is auto-attack-only from level 10 (BASELINE_MAX_LEVEL)
+-- upwards. Every playable class therefore needs a row.
+--
+-- The pick is a single-target/leveling-friendly DPS spec per class; talent
+-- gating is not modelled (see tools/rotation-compiler/README.md). These are our
+-- own choices, not Blizzard data.
 DELETE FROM `bot_rotation_spec`;
 INSERT INTO `bot_rotation_spec` (`class`, `spec_id`, `comment`) VALUES
-( 1, 72, 'warrior -> Fury');
+( 1,   72, 'warrior -> Fury'),
+( 2,   70, 'paladin -> Retribution'),
+( 3,  253, 'hunter -> Beast Mastery'),
+( 4,  259, 'rogue -> Assassination'),
+( 5,  258, 'priest -> Shadow'),
+( 6,  251, 'death knight -> Frost'),
+( 7,  262, 'shaman -> Elemental'),
+( 8,   64, 'mage -> Frost'),
+( 9,  265, 'warlock -> Affliction'),
+(10,  269, 'monk -> Windwalker'),
+(11,  103, 'druid -> Feral'),
+(12,  577, 'demon hunter -> Havoc'),
+(13, 1467, 'evoker -> Devastation');
 
 -- Hand-authored condition layer. The spell list itself is imported separately;
 -- these rows only gate the Fury abilities. Spells without a row fall back to

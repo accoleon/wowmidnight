@@ -1,0 +1,61 @@
+From d9465d44254efbe1efe900a44af23827c0925517 Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Thu, 24 Sep 2026 18:21:52 -0700
+Subject: [PATCH] Bots: default gates for rotation steps without a condition
+ row
+
+A rotation step with no bot_rotation_condition row falls back to
+"positive -> cast on self, in combat", so an unguarded self-buff was
+re-cast on every rotation tick (observed live: a level-10 Frost mage
+casting Arcane Intellect 14 times in a row) and a heal would be cast at
+full health. Gate those two cases in DefaultGatesPass(): skip the spell
+while its own aura is up, and only cast a heal below DEFAULT_HEAL_HP_PCT.
+Steps with an explicit condition row are unaffected.
+---
+ src/server/game/Bots/BotRotationMgr.cpp | 26 +++++++++++++++++++++++++
+ 1 file changed, 26 insertions(+)
+
+diff --git a/src/server/game/Bots/BotRotationMgr.cpp b/src/server/game/Bots/BotRotationMgr.cpp
+index 172438ce1f..7f7a775977 100644
+--- a/src/server/game/Bots/BotRotationMgr.cpp
++++ b/src/server/game/Bots/BotRotationMgr.cpp
+@@ -48,6 +48,30 @@ namespace
+     // Radius around the target used to count nearby enemies for the AoE gates.
+     constexpr float AOE_COUNT_RANGE = 10.0f;
+ 
++    // Health below which a rotation step with no condition row that is a heal is
++    // considered worth casting (spells without a row have no HP gate of their own).
++    constexpr float DEFAULT_HEAL_HP_PCT = 90.0f;
++
++    // Default gates for a rotation step that has no `bot_rotation_condition` row.
++    // Such a positive spell falls back to "cast on self, in combat", which would
++    // re-cast a buff every tick (and burn a heal at full health). Keep the two
++    // obvious gates here instead of requiring a hand-authored row per spec.
++    bool DefaultGatesPass(Player* bot, SpellInfo const* spellInfo)
++    {
++        if (!spellInfo->IsPositive())
++            return true;
++
++        // Buff / heal-over-time already running (its aura carries the spell id).
++        if (bot->HasAura(spellInfo->Id))
++            return false;
++
++        if (spellInfo->HasEffect(SPELL_EFFECT_HEAL) || spellInfo->HasEffect(SPELL_EFFECT_HEAL_PCT)
++            || spellInfo->HasEffect(SPELL_EFFECT_HEAL_MECHANICAL) || spellInfo->HasEffect(SPELL_EFFECT_HEAL_MAX_HEALTH))
++            return bot->GetHealthPct() < DEFAULT_HEAL_HP_PCT;
++
++        return true;
++    }
++
+     std::string ToLower(std::string text)
+     {
+         std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+@@ -534,6 +558,8 @@ void BotRotationMgr::UpdateBot(Player* bot, uint32 /*diff*/)
+                     continue;
+             }
+         }
++        else if (!DefaultGatesPass(bot, spellInfo))
++            continue;
+ 
+         if (!bot->GetSpellHistory()->IsReady(spellInfo))
+             continue;

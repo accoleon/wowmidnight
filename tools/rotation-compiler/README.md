@@ -100,10 +100,37 @@ hand-authored condition layer live in the repository.
 1. `tools/rotation-compiler/import-rotations.sh` populates `bot_rotation` for
    every specialization the client ships.
 2. Add hand-authored rows to `bot_rotation_condition` for the spec (target type,
-   resource, target count, aura/HP gates). Without them the engine falls back to
-   "positive -> self, otherwise -> current victim, in combat".
-3. If a class's leveling spec (the new "initial" specialization, e.g. 1446 for
-   warriors) should default to a real spec, add a row to `bot_rotation_spec`
-   (warrior -> Fury 72 is the default shipped here).
+   resource, target count, aura/HP gates). Without a row the engine uses the
+   default gates: a positive spell is aimed at the bot itself but skipped while
+   its own aura is up, a positive heal is only cast below 90 % health, and a
+   negative spell is aimed at the current victim — all in combat only. Rows are
+   only needed for anything smarter than that (buffs applied out of combat,
+   cooldowns, cleave/AoE gates, rage/power thresholds, execute windows).
+3. A default row already exists for **every** class in `bot_rotation_spec`
+   (warrior → Fury 72, mage → Frost 64, ...): bots never open the specialization
+   UI, so their primary specialization stays at the class's pre-spec "initial"
+   spec, which ships no SBA list — the class default is what makes a bot cast
+   abilities from level 10 on. Change a row if a different leveling spec is
+   wanted.
 4. Use `.bots rotation <bot> <spec>` to override per bot, and
    `state rotation` in party/raid chat to inspect it.
+
+## Where to get the gates from
+
+Blizzard's SBA lists are deliberately simple: no interrupts, defensives, racials,
+pets or hero talents. The client ships **ClassCodex**
+(`Interface/AddOns/ClassCodex/Data/db_icyveins.lua`) which holds, per class → spec
+→ hero-talent variant → level band, an **ordered priority list written for human
+players** with `{spellId}` placeholders and prose conditions, e.g.
+
+```
+Cast {43265} if you have a {81136} proc and {434157} is not currently active.
+Cast {50842} in AoE (5 or more targets) to keep its charges rolling.
+Cast {49028} on cooldown.
+Use {206930} as your filler to consume runes.
+```
+
+That is the reference for filling `bot_rotation_condition`: the prose maps onto our
+gate columns (`self_aura`, `target_aura_missing`, `min_targets`, `self_hp_max`,
+`min_power`, `in_combat`, ...). Compiling it automatically is roadmap item 11; until
+then treat it as documentation when hand-authoring a spec.

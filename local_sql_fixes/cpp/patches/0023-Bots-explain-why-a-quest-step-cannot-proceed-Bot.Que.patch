@@ -1,0 +1,280 @@
+From a258a3a58589e569aa3739e13735cf56f16d6c0c Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Thu, 24 Sep 2026 18:32:50 -0700
+Subject: [PATCH] Bots: explain why a quest step cannot proceed
+ (Bot.Questing.Debug)
+
+A step that cannot be executed was silent until its watchdog skipped it,
+which says nothing about the cause. With Bot.Questing.Debug=1 the
+controller now logs, once per step and reason:
+
+* accept: which WorldSession accept check failed (giver does not start
+  the quest, cannot interact, CanTakeQuest, CanAddQuest), or that no
+  giver id / no giver in range was found;
+* kill: no creature in range, the creature is not one of the quest's
+  kill objectives, or the quest's objective total (so it is obvious
+  whether kills credit anything);
+* turn-in: ender not found, or choose-reward rejected (CanRewardQuest);
+* objective: coordinate unresolved, hint reached with nothing to credit,
+  or no coordinate at all.
+
+Diagnostic only; the flag defaults to 0.
+---
+ src/server/game/Bots/BotQuestMgr.cpp         | 104 ++++++++++++++++++-
+ src/server/game/Bots/BotQuestMgr.h           |  10 ++
+ src/server/worldserver/worldserver.conf.dist |  11 ++
+ 3 files changed, 124 insertions(+), 1 deletion(-)
+
+diff --git a/src/server/game/Bots/BotQuestMgr.cpp b/src/server/game/Bots/BotQuestMgr.cpp
+index 3c422dabca..06936c1121 100644
+--- a/src/server/game/Bots/BotQuestMgr.cpp
++++ b/src/server/game/Bots/BotQuestMgr.cpp
+@@ -335,6 +335,49 @@ namespace
+             total += bot->GetQuestObjectiveData(objective);
+         return total;
+     }
++
++    // --- Step diagnostics (patch 0023) ------------------------------------
++    // A step that cannot proceed is otherwise silent until the watchdog skips
++    // it, which says nothing about *why*. Bot.Questing.Debug=1 makes the
++    // controller explain itself; see DiagStep() for the throttling.
++
++    /// Is \a entry one of the kill objectives of \a questId, regardless of how
++    /// far the objective has progressed? Killing anything else earns no credit,
++    /// which is otherwise invisible in the log.
++    bool IsQuestObjectiveCreature(uint32 questId, uint32 entry)
++    {
++        if (!questId || !entry)
++            return false;
++
++        Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
++        if (!quest)
++            return false;
++
++        for (QuestObjective const& objective : quest->GetObjectives())
++        {
++            if (objective.Type == QUEST_OBJECTIVE_MONSTER && uint32(objective.ObjectID) == entry)
++                return true;
++        }
++        return false;
++    }
++
++    /// Why WorldSession::HandleQuestgiverAcceptQuestOpcode rejected the accept.
++    /// Mirrors the handler's early returns in the same order so the logged
++    /// reason names the check that actually failed.
++    std::string ExplainAcceptFailure(Player* bot, WorldObject* giver, Quest const* quest)
++    {
++        if (!giver)
++            return "no quest giver object";
++        if (!giver->hasQuest(quest->GetQuestId()))
++            return "giver does not start this quest (no creature_queststarter row)";
++        if (!bot->CanInteractWithQuestGiver(giver))
++            return "cannot interact with giver (distance, npc flag or state)";
++        if (!bot->CanTakeQuest(quest, false))
++            return "CanTakeQuest false (prerequisite, level or condition)";
++        if (!bot->CanAddQuest(quest, false))
++            return "CanAddQuest false (quest log full or missing item)";
++        return "accept handler rejected";
++    }
+ }
+ 
+ BotQuestMgr* BotQuestMgr::instance()
+@@ -597,6 +640,8 @@ void BotQuestMgr::Advance(Player* bot, State& state)
+     state.AttackTarget.Clear();
+     state.HasMoveTarget = false;
+     state.HazardAvoidCount = 0;
++    state.DiagStepIndex = UINT32_MAX;
++    state.DiagReason.clear();
+ 
+     if (bot->GetVictim())
+         bot->AttackStop();
+@@ -635,6 +680,25 @@ void BotQuestMgr::MoveToResolved(Player* bot, State& state, BotGuideStep const&
+         Advance(bot, state);
+ }
+ 
++void BotQuestMgr::DiagStep(Player* bot, State& state, std::string const& reason)
++{
++    if (!sConfigMgr->GetBoolDefault("Bot.Questing.Debug", false))
++        return;
++
++    // The controller retries the current step every ACTION_INTERVAL_MS, so log
++    // each distinct reason once per step.
++    if (state.DiagStepIndex == state.Step && state.DiagReason == reason)
++        return;
++    state.DiagStepIndex = state.Step;
++    state.DiagReason = reason;
++
++    BotGuideStep const* step = (state.Route && state.Step < state.Route->Steps.size())
++        ? &state.Route->Steps[state.Step] : nullptr;
++
++    TC_LOG_INFO("bots", "Bot '{}' step {} ({}) quest {}: {}", bot->GetName(), state.Step,
++        step ? ActionName(step->Action) : "?", step ? step->QuestId : 0, reason);
++}
++
+ void BotQuestMgr::DoGoto(Player* bot, State& state, BotGuideStep const& step)
+ {
+     float x = 0.0f;
+@@ -691,6 +755,7 @@ void BotQuestMgr::DoAccept(Player* bot, State& state, BotGuideStep const& step)
+         npcId = sBotGuideMgr->GetQuestStarter(step.QuestId);
+     if (!npcId)
+     {
++        DiagStep(bot, state, "no quest giver id (guide named none, world DB has no starter)");
+         Advance(bot, state);
+         return;
+     }
+@@ -698,6 +763,8 @@ void BotQuestMgr::DoAccept(Player* bot, State& state, BotGuideStep const& step)
+     Creature* npc = bot->FindNearestCreature(npcId, BOT_NPC_SEARCH_RANGE);
+     if (!npc)
+     {
++        DiagStep(bot, state, "giver " + std::to_string(npcId) + " not found within "
++            + std::to_string(uint32(BOT_NPC_SEARCH_RANGE)) + " yd; walking to the guide point");
+         MoveToResolved(bot, state, step);
+         return;
+     }
+@@ -720,6 +787,8 @@ void BotQuestMgr::DoAccept(Player* bot, State& state, BotGuideStep const& step)
+         TC_LOG_INFO("bots", "Bot '{}' accepted quest {}", bot->GetName(), step.QuestId);
+         Advance(bot, state);
+     }
++    else
++        DiagStep(bot, state, ExplainAcceptFailure(bot, npc, quest));
+ }
+ 
+ void BotQuestMgr::DoTurnIn(Player* bot, State& state, BotGuideStep const& step)
+@@ -751,6 +820,7 @@ void BotQuestMgr::DoTurnIn(Player* bot, State& state, BotGuideStep const& step)
+         npcId = sBotGuideMgr->GetQuestEnder(step.QuestId);
+     if (!npcId)
+     {
++        DiagStep(bot, state, "no quest ender id (guide named none, world DB has no ender)");
+         Advance(bot, state);
+         return;
+     }
+@@ -758,6 +828,8 @@ void BotQuestMgr::DoTurnIn(Player* bot, State& state, BotGuideStep const& step)
+     Creature* npc = bot->FindNearestCreature(npcId, BOT_NPC_SEARCH_RANGE);
+     if (!npc)
+     {
++        DiagStep(bot, state, "ender " + std::to_string(npcId) + " not found within "
++            + std::to_string(uint32(BOT_NPC_SEARCH_RANGE)) + " yd; walking to the guide point");
+         MoveToResolved(bot, state, step);
+         return;
+     }
+@@ -792,6 +864,12 @@ void BotQuestMgr::DoTurnIn(Player* bot, State& state, BotGuideStep const& step)
+         state.RetryCount = 0;
+         Advance(bot, state);
+     }
++    else
++    {
++        Quest const* quest = sObjectMgr->GetQuestTemplate(step.QuestId);
++        DiagStep(bot, state, std::string("choose-reward rejected, CanRewardQuest=")
++            + ((quest && bot->CanRewardQuest(quest, false)) ? "true" : "false"));
++    }
+ }
+ 
+ uint32 BotQuestMgr::ResolveStepQuest(State& state, BotGuideStep const& step) const
+@@ -869,6 +947,7 @@ void BotQuestMgr::DoKill(Player* bot, State& state, BotGuideStep const& step)
+     if (!step.NpcId)
+     {
+         // No explicit creature id and no quest context: nothing to do.
++        DiagStep(bot, state, "kill step without a creature id");
+         Advance(bot, state);
+         return;
+     }
+@@ -886,6 +965,10 @@ void BotQuestMgr::DoKill(Player* bot, State& state, BotGuideStep const& step)
+     if (!target)
+     {
+         // No creature in range: walk to the guide's hunting area and retry.
++        DiagStep(bot, state, "no creature " + std::to_string(step.NpcId) + " within "
++            + std::to_string(uint32(BOT_CREATURE_SEARCH_RANGE)) + " yd"
++            + (questId ? (" for quest " + std::to_string(questId)) : std::string())
++            + "; walking to the guide point");
+         MoveToResolved(bot, state, step);
+         return;
+     }
+@@ -911,6 +994,19 @@ void BotQuestMgr::DoKill(Player* bot, State& state, BotGuideStep const& step)
+         bot->GetMotionMaster()->MoveChase(target);
+     }
+ 
++    // Killing a creature that is not one of the quest's kill objectives earns no
++    // credit; that used to be invisible in the log.
++    if (questId && !IsQuestObjectiveCreature(questId, target->GetEntry()))
++        DiagStep(bot, state, "'" + target->GetName() + "' (entry " + std::to_string(target->GetEntry())
++            + ") is not a kill objective of quest " + std::to_string(questId));
++
++    // Log the quest's objective total whenever it changes, so it is obvious
++    // whether the kills are actually crediting anything.
++    else if (questId)
++        DiagStep(bot, state, "objective progress " + std::to_string(GetQuestObjectiveTotal(bot, questId))
++            + " for quest " + std::to_string(questId) + " (killing entry "
++            + std::to_string(target->GetEntry()) + ")");
++
+     // Auto-attack only swings inside a 120-degree frontal arc, and MoveChase
+     // only turns the bot while it is moving, so keep facing the target.
+     bot->SetInFront(target);
+@@ -1022,12 +1118,18 @@ void BotQuestMgr::DoHint(Player* bot, State& state, BotGuideStep const& step)
+         float x = 0.0f;
+         float y = 0.0f;
+         float z = 0.0f;
+-        if (sBotGuideMgr->ResolveCoordinate(bot, step, x, y, z) && bot->GetDistance(x, y, z) > BOT_ARRIVE_RANGE)
++        if (!sBotGuideMgr->ResolveCoordinate(bot, step, x, y, z))
++            DiagStep(bot, state, "objective coordinate could not be resolved");
++        else if (bot->GetDistance(x, y, z) > BOT_ARRIVE_RANGE)
+         {
+             MoveTo(bot, state, x, y, z);
+             return;
+         }
++        else
++            DiagStep(bot, state, "objective hint reached, nothing left to credit");
+     }
++    else
++        DiagStep(bot, state, "objective step without a coordinate, no usable quest item and no matching NPC");
+ 
+     Advance(bot, state);
+ }
+diff --git a/src/server/game/Bots/BotQuestMgr.h b/src/server/game/Bots/BotQuestMgr.h
+index f766754686..eb16c5c74b 100644
+--- a/src/server/game/Bots/BotQuestMgr.h
++++ b/src/server/game/Bots/BotQuestMgr.h
+@@ -118,12 +118,22 @@ private:
+         // multi-target objective is not abandoned halfway through.
+         uint32 ProgressQuestId = 0;
+         int32 ProgressData = -1;
++
++        // Step diagnostics (patch 0023, Bot.Questing.Debug): the step index and
++        // reason last logged, so a step that retries every tick explains itself
++        // once instead of flooding.
++        uint32 DiagStepIndex = UINT32_MAX;
++        std::string DiagReason;
+     };
+ 
+     void Advance(Player* bot, State& state);
+     void MoveTo(Player* bot, State& state, float x, float y, float z);
+     void MoveToResolved(Player* bot, State& state, BotGuideStep const& step);
+ 
++    /// Log why the current step cannot proceed (Bot.Questing.Debug, once per
++    /// step + reason). Purely diagnostic; never changes behaviour.
++    void DiagStep(Player* bot, State& state, std::string const& reason);
++
+     void DoGoto(Player* bot, State& state, BotGuideStep const& step);
+     void DoAccept(Player* bot, State& state, BotGuideStep const& step);
+     void DoTurnIn(Player* bot, State& state, BotGuideStep const& step);
+diff --git a/src/server/worldserver/worldserver.conf.dist b/src/server/worldserver/worldserver.conf.dist
+index 05f3062af7..5095af863d 100644
+--- a/src/server/worldserver/worldserver.conf.dist
++++ b/src/server/worldserver/worldserver.conf.dist
+@@ -4560,6 +4560,17 @@ Bot.Questing.TurnInTimeout = 180
+ 
+ Bot.Questing.TurnInRetry = 10
+ 
++#
++#    Bot.Questing.Debug
++#        Description: Explain, once per step and reason, why a guide step cannot
++#                     proceed (which quest-giver check failed, whether a kill
++#                     target is one of the quest's objectives, how far an
++#                     objective has progressed, ...). A stuck step is otherwise
++#                     silent until the watchdog skips it. Diagnostic only.
++#        Default:     0 - (Disabled)
++
++Bot.Questing.Debug = 0
++
+ #
+ #    Bot.Loot.Enabled
+ #        Description: Enable corpse looting for a questing bot (money, items

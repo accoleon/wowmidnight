@@ -4,7 +4,7 @@ Project to stand up a TrinityCore **master** (12.x / Midnight, client build **69
 server on this machine using Docker Compose, per
 <https://trinitycore.info/install/Core-Installation/Docker>.
 
-Last updated: **2026-09-25 18:00 PDT**
+Last updated: **2026-09-25 19:05 PDT**
 
 > **Build host:** this machine is an **AMD Ryzen 9 9950X3D with 192 GB DDR5**. Builds
 > are fast (the bot patch series rebuilds in a couple of minutes, not tens of minutes);
@@ -97,9 +97,10 @@ existing Midnight stack; the base server instructions above are unaffected unles
 >    per-step `HazardAvoidCount` skip. See *Bot stability & level-appropriate abilities*.
 >
 > **Dev flags left ON intentionally** in `configs/worldserver.conf`:
-> `Logger.bots=2,Console Server`, `Bot.Rotation.Debug=1`, `Bot.CorpseRecovery.Enabled=1`,
+> `Logger.bots=2,Console Server`, `Bot.Rotation.Debug=1`, `Bot.Questing.Debug=1`,
+> `Bot.CorpseRecovery.Enabled=1`,
 > `Bot.AutoRepair.Enabled=1`. The shipped defaults in `worldserver.conf.dist` are quieter
-> (`Logger` untouched, `Bot.Rotation.Debug=0`).
+> (`Logger` untouched, `Bot.Rotation.Debug=0`, `Bot.Questing.Debug=0`).
 >
 > **Done (2026-09-25, patch 0014):** the pre-spec/class-baseline rotation is implemented.
 > Below level 10 `BotRotationMgr` now runs the *class baseline* rotation
@@ -111,10 +112,70 @@ existing Midnight stack; the base server instructions above are unaffected unles
 > Victory Rush are deliberately left out of the priority list (utility) — see the
 > *Class ability rotations* section.
 >
-> **Other follow-ups:** Arms/Protection condition rows (the spell lists are already
-> compiled for all 40 specs); interrupts/defensives/racials (M4 later); and the
-> pre-existing async-`REPLACE` race when setting a goal/rotation and immediately logging
-> the bot in with the same piped console session (set the value, then log in separately).
+> **Done (2026-09-25, local SQL): class defaults for every class.** Bots keep the
+> client's pre-spec "initial" specialization (1446 warrior, 1449 mage, ...), which ships
+> no SBA list, so `GetRotationSpec` returned 0 from level 10 up for every class except
+> warrior and the bot silently went auto-attack-only (live case: `Kath`, evoker, 10).
+> `bot_rotation_spec` now seeds all 13 classes. Verified live: `Kath` → `devastation`,
+> `Everard` (mage 10) → `frost`, `Morlune` (priest 10) → `shadow`, `Hadrian`/
+> `Botwarrior` (6) → `baseline`. **Whenever you add a class/spec, keep this table in
+> sync** — a missing row is silent.
+>
+> **Done (2026-09-25): Zygor gear advisor compiled.** `tools/gear-compiler/` +
+> `local_sql_fixes/characters/2026_09_25_03_characters_bot_gear.sql` give
+> `characters.bot_gear*` (53 rulesets / 565 stat weights / 411 item-type weights, keyed
+> by the same spec ids as `bot_rotation`), with the Zygor key → `ItemClass`/`ItemSubClass`
+> /`ITEM_MOD_*` mappings in committed SQL. The runtime `BotGearMgr` is **not** written
+> yet; design is in `docs/bot-autogearing.md`.
+>
+> **Done (2026-09-25, session 2): rotation defaults, quest-step diagnostics.**
+> * `bot_rotation_spec` now seeds **all 13 classes** (was warrior only). Bots keep
+>   the client's pre-spec "initial" specialization, which ships no SBA list, so
+>   every non-warrior bot silently went auto-attack-only at level 10 (verified:
+>   `Kath` evoker 10 was `none`, now `devastation`; `Everard` → `frost`,
+>   `Morlune` → `shadow`). Keep this table complete when adding a class.
+> * Patch 0022: `BotRotationMgr::DefaultGatesPass` — a step without a
+>   `bot_rotation_condition` row no longer recasts a buff every tick (`1459` went
+>   from 14× in a row to 1×) and only heals below 90 % health.
+> * Patches 0023/0025/0026: `Bot.Questing.Debug` step diagnostics — **every early
+>   exit is supposed to name itself** (accept-check failures, no giver id, no
+>   creature in range, a kill target that is not an objective, objective totals,
+>   turn-in/objective fallbacks) plus the **step cursor** on entry. This is now the
+>   primary debugging tool for questing; turn it on with
+>   `Bot.Questing.Debug = 1` + `.reload config`.
+> * Patch 0024: an `accept` gets the 180 s travel watchdog (it is a walk-to-an-NPC
+>   step; the 30 s `StepTimeout` skipped distant givers) and the NPC search is
+>   400 yd. Verified: `Botwarrior`/`Morlune` `accepted quest 37112`, `Botwarrior`
+>   `turned in quest 37112` — the first quest events of the session.
+>
+> **Next (do this first): patch 0027 — instrument the *remaining* silent exits.**
+> Live evidence: the Elwynn (1-70) guide has 38 accept quests, Everard has 3
+> rewarded and 35 untracked, yet the cursor races past them (step 17→24,
+> 182→184→0→2) with **zero** quest events and **zero** logged reasons. Only
+> `DoAccept`'s `!CanTakeQuest` / `!quest` / status guards (and the `DoTurnIn` /
+> `DoHint` status guards) can still exit without a diagnostic; the prime suspect is
+> the head of a prerequisite chain whose successors then cascade into silent skips.
+> Instrument those (~15 lines), rebuild, and the first real blocker will name
+> itself; then fix that step.
+>
+> **Other follow-ups:** the target-side variant of the rotation gate (a negative
+> spell without a condition row is re-cast on a target that already has its debuff —
+> `Morlune` re-applied `34914` eleven times; one line in `DefaultGatesPass` or
+> `target_aura_missing` rows per spec); hand-authored conditions for the class
+> defaults and for utility (Arms/Protection, interrupts, defensives, racials — M4);
+> the pre-existing async race when setting a goal/rotation/**level** and logging the
+> bot in with the same piped console session (set the value, wait, then log in);
+> and the roadmap items added on request 2026-09-25 — (6) auto-login every bot at
+> server start, (7) the `LibRover`-style travel optimizer, (11) rotation priority
+> lists authored from ClassCodex, (12) skipping already-satisfied guide steps up
+> front instead of walking to them.
+>
+> **Live stack state at handoff:** 3 bots online questing (`Botwarrior` 7,
+> `Everard` 10, `Morlune` 10), `RestartCount = 0` for worldserver/bnetserver/db,
+> series is **26 patches** and `apply-patches.sh --check` is OK, `trinitycore/` is
+> clean on `master` (`09cb31a5e3`), image `trinitycore/trinitycore:local`
+> (`09cb31a5e330+`). `Bot.Questing.Debug=1` and `Bot.Rotation.Debug=1` are left ON
+> in the dev `configs/worldserver.conf`.
 >
 > **Resume commands:**
 > ```bash
@@ -122,6 +183,8 @@ existing Midnight stack; the base server instructions above are unaffected unles
 > ./build-trinitycore.sh                             # rebuild local image (ccache is fast)
 > docker compose up -d --force-recreate worldserver bnetserver
 > tools/rotation-compiler/import-rotations.sh        # if bot_rotation data changed
+> tools/gear-compiler/import-gear.sh                 # compile + import bot_gear* data
+> tools/gear-compiler/import-gear.sh --check         # row counts only
 > docker logs wowmidnight-worldserver 2>&1 | grep -i bot
 > tail -f logs/worldserver/Server.log | grep -iE 'rotation|resurrected|repaired|hazard'
 > ```
@@ -157,7 +220,10 @@ existing Midnight stack; the base server instructions above are unaffected unles
 | **Class ability rotation (M4)** (`BotRotationMgr` + `bot_rotation*`, SBA data, Fury first) | ✅ **implemented + verified live (2026-09-25, patch 0013)** |
 | `.bots rotation` command + `state rotation` chat reply (RBAC 1006) | ✅ **implemented (2026-09-25, patch 0013)** |
 | Level-gated rotation (`bot_rotation.min_level`) | ✅ **implemented + verified live (2026-09-25)** |
-| **Pre-spec baseline rotation** (`bot_rotation` spec ids `100000 + class`, patch 0014) | ✅ **implemented + verified live (2026-09-25)** |
+|**Pre-spec baseline rotation** (`bot_rotation` spec ids `100000 + class`, patch 0014)|✅ **implemented + verified live (2026-09-25)**|
+|**Class-default rotation for every class** (`bot_rotation_spec`; bots stay on the pre-spec "initial" specialization, so without a row per class every non-warrior bot went auto-attack-only at level 10)|✅ **implemented + verified live (2026-09-25)**|
+|**Default gates** for rotation steps without a `bot_rotation_condition` row (`DefaultGatesPass`: no recast while the spell's aura is up, heals only below 90 % HP; patch 0022)|✅ **implemented + verified live (2026-09-25)**|
+|**Gear advisor data** (Zygor stat weights → `bot_gear*`, `tools/gear-compiler/`)|✅ **compiled + imported + verified (2026-09-25); runtime `BotGearMgr` not written (M-autogear G1+)**|
 | General corpse recovery (`BotAI`, `Bot.CorpseRecovery.Enabled`) | ✅ **implemented + verified live (2026-09-25)** |
 | Simulated free auto-repair (`BotLootMgr::RepairEquipment`, `Bot.AutoRepair.Enabled`) | ✅ **implemented + verified live (2026-09-25)** |
 | Ground-effect avoidance stall fix (`HazardAvoidCount`) | ✅ **implemented + verified live (2026-09-25)** |
@@ -168,7 +234,12 @@ existing Midnight stack; the base server instructions above are unaffected unles
 | **Kill-step quest resolution** (patch 0017; kill gated by its own quest, not the last `objective`) | ✅ **implemented + verified live (2026-09-25)** |
 | Multi-target objective step no longer abandoned halfway (`HasIncompleteQuestItemObjective`, patch 0020) | ✅ **implemented + verified live (2026-09-25)** |
 | Quest step timeouts configurable (`Bot.Questing.*`, patch 0019) | ✅ **implemented (2026-09-25)** |
-| **Zygor next-guide chaining** (`bot_guide_next` + `BotGuideMgr::GetNextRoute`, patch 0021) | ✅ **implemented + verified live (2026-09-25)** |
+|**Zygor next-guide chaining** (`bot_guide_next` + `BotGuideMgr::GetNextRoute`, patch 0021)|✅ **implemented + verified live (2026-09-25)**|
+|**Auto-login every bot at server start** (`Bot.AutoLogin.Min`/`Max`) | ❌ **not implemented** — today only `Bot.Test.CharacterName` (`Botwarrior`) logs in on startup; the rest need a manual `.bots login`. Roadmap item 6, requested 2026-09-25 |
+|**Bot travel optimizer** (walk / mount / taxi / hearthstone / portal, Zygor `LibRover` model) | ❌ **not implemented** — guide travel steps compile to a plain `goto`. Roadmap item 7, investigated 2026-09-25 |
+|**Rotation priority lists authored from ClassCodex** (client addon's per class/spec priority prose → `bot_rotation_condition` SQL drafts) | ❌ **not implemented** — reference located and format examined 2026-09-25. Roadmap item 11 |
+|**Step diagnostics** (`Bot.Questing.Debug`: step cursor + why a step cannot proceed; patches 0023/0025/0026) | ✅ **implemented + verified live (2026-09-25)** |
+|**Distant accept travels to its giver** (accept gets the travel watchdog, NPC search 400 yd; patch 0024) | ✅ **implemented + verified live (2026-09-25)** — quest 37112 accepted + turned in |
 
 ### Verified result (2026-09-23)
 
@@ -719,8 +790,12 @@ Packaging files (outside `trinitycore/`, tracked normally):
 | `tools/rotation-compiler/compile_rotations.py` | Reads the `AssistedCombat*` DB2 files and emits the per-spec spell priority list into `characters.bot_rotation` (local data, not committed); also builds the per-class pre-spec baseline rotation under spec ids `100000 + class`. |
 | `tools/rotation-compiler/import-rotations.sh` | Applies the rotation schema and imports the compiled data into the live `characters` DB. |
 | `local_sql_fixes/characters/2026_09_25_00_characters_bot_rotation.sql` | Rotation schema + hand-authored Fury conditions + class default spec map. |
-| `local_sql_fixes/characters/2026_09_25_01_characters_bot_rotation_baseline.sql` | Hand-authored conditions for the pre-spec class baseline rotation (patch 0014). |
-| `build-trinitycore.sh` | Adds `--no-patches` and preflights the series before compiling. |
+|`local_sql_fixes/characters/2026_09_25_01_characters_bot_rotation_baseline.sql`|Hand-authored conditions for the pre-spec class baseline rotation (patch 0014).|
+|`local_sql_fixes/characters/2026_09_25_03_characters_bot_gear.sql`|Schema + Zygor-key→core-data maps for autogearing (`bot_gear_ruleset`, `bot_gear_stat_weight`, `bot_gear_itemtype_weight`, `bot_gear_stat_map`, `bot_gear_itemtype_map`). The stat weights themselves are compiled locally and never committed.|
+|`tools/gear-compiler/compile_gear.py`|Parses Zygor's `Item-Statweights.lua` into `bot_gear*` rows (reuses the rotation compiler's WDC5 reader); `--check` / `--coverage` report ruleset counts and how many client items each mapped item type matches.|
+|`tools/gear-compiler/import-gear.sh`|Applies the gear schema, compiles the stat weights and imports them (idempotent).|
+|`docs/bot-autogearing.md`|Autogearing design: the addon's scoring/validity/equip rules, what the server replaces, the `BotGearMgr` runtime plan and the verification plan.|
+|`build-trinitycore.sh`|Adds `--no-patches` and preflights the series before compiling.|
 | `update-trinitycore.sh` | Fast-forward guard + `origin/master` patch preflight; `--no-patches` passthrough. |
 
 ### Flow (what the framework does)
@@ -772,6 +847,7 @@ Packaging files (outside `trinitycore/`, tracked normally):
 | `Bot.AutoSell.Enabled` | `1` | When a loot item does not fit, simulate a vendor sale by destroying low-quality junk and crediting its vendor sell price. `0` leaves the loot on the corpse. |
 | `Bot.AutoSell.MaxQuality` | `1` | Highest item quality that may be auto-sold (`0` = Poor, `1` = Common, `2` = Uncommon, ...). Quest/key/protected items are never sold. |
 | `Bot.Avoid.Hazards` | `1` | Walk the questing bot out of harmful ground effects (persistent area auras and creatures with damaging periodic-trigger auras). Positive ground effects are ignored. |
+| `Bot.Questing.Debug` | `0` | Explain why a guide step cannot proceed — which accept check failed (`ExplainAcceptFailure`), a kill target that is not a quest objective, the quest's objective total while killing, turn-in/objective fallbacks — once per step and reason. Diagnostic only. **(patch 0023)** |
 | `Bot.Rotation.Enabled` | `1` | Execute the bot's class ability rotation (patch 0013). The ordered spell list is compiled from Blizzard's Single Button Assistant data into `characters.bot_rotation`. `0` leaves bots on auto-attack only. |
 | `Bot.Rotation.LearnSpells` | `1` | Teach a bot the spells of its selected rotation. Bots never use the talent/spec UI, so without this they know no abilities at all. |
 | `Bot.Rotation.Debug` | `0` | Log every successful rotation cast (failed attempts at debug level). Used when tuning `bot_rotation_condition`. |
@@ -1059,15 +1135,22 @@ and is not committed. The client's rule engine is deliberately not ported: a sma
 hand-authored `bot_rotation_condition` layer expresses the gates with core APIs (target
 type, min/max nearby targets, self/target aura present-or-missing, HP percent windows,
 primary-power threshold, in/out of combat). `bot_rotation_spec` maps a class to its
-default rotation (warrior -> Fury 72, because the new low-level "initial" specialization
-1446 has no SBA list), and `character_bot_rotation` stores a per-bot override.
+default rotation (all 13 classes; warrior → Fury 72), needed because bots keep the
+client's pre-spec "initial" specialization (1446 for a warrior), which ships no SBA
+list — see *Class-default rotations* below. `character_bot_rotation` stores a per-bot
+override.
 
 **Engine.** `BotRotationMgr` (ticked from `BotAI::UpdateAI`, so it is a general combat
 layer for every goal) picks the spec list, keeps self buffs up out of combat, and in
 combat walks the list in order and casts the first spell whose conditions pass and whose
-`SpellHistory` says it is ready (no GCD). Because bots have no talent/spec UI and
-therefore no abilities, `Bot.Rotation.LearnSpells` (default 1) teaches the selected
-spec's spells. Shell: `.bots rotation <bot> [spec]` (RBAC 1006) and the `state rotation`
+`SpellHistory` says it is ready (no GCD). The list *is* the priority queue: SQL rows per
+spec → an in-memory ordered vector (`_stepsBySpec`) → "fire off the first action whose
+gates pass". For authoring the gates the client also ships **ClassCodex**
+(`Interface/AddOns/ClassCodex/Data/db_icyveins.lua`: per class → spec → hero-talent
+variant → level band, an ordered list of priority steps written for humans, e.g. *"Cast
+{43265} if you have a {81136} proc"*) — see roadmap item 11. Because bots have no
+talent/spec UI and therefore no abilities, `Bot.Rotation.LearnSpells` (default 1) teaches
+the selected spec's spells. Shell: `.bots rotation <bot> [spec]` (RBAC 1006) and the `state rotation`
 party/raid chat reply.
 
 **Verified live.** `Furybot` (a fresh level-1 human warrior with the class default Fury
@@ -1185,6 +1268,111 @@ Bot 'Botwarrior' rotation: baseline.
 `apply-patches.sh --check` reports the 14-patch series applies cleanly, and the image
 was rebuilt through the normal Docker patch path (`worldserver --version` =
 `09cb31a5e330+ ... (master branch)`).
+
+### Class-default rotations (2026-09-25, local SQL)
+
+**Every playable class needs a `bot_rotation_spec` row.** Bots never open the
+specialization UI, so `characters.primarySpecialization` stays at the class's
+pre-spec *initial* specialization (client `ChrSpecialization.OrderIndex = 4`:
+warrior 1446, mage 1449, paladin 1451, monk 1450, priest 1452, DK 1455, rogue
+1453, hunter 1448, shaman 1444, warlock 1454, druid 1447, DH 1456, evoker 1465).
+Those ids ship **no Single Button Assistant list**, so `GetRotationSpec` fell
+through to the class default — and only warrior had a row. Result: from level 10
+(`BASELINE_MAX_LEVEL`) upwards every non-warrior bot returned spec `0`,
+`BotRotationMgr::UpdateBot` bailed out immediately, `EnsureSpellsKnown` taught
+nothing and the bot silently reverted to auto-attack (`.bots list` showed `none`).
+
+Observed before the fix (live, 2026-09-25): `Levelbot` (warrior, 11) worked
+because of the warrior row; `Kath` (evoker, 10, primary spec 1465) reported
+`none`. The five-bot levelling group sat at level 6, i.e. one level below the
+cliff.
+
+`local_sql_fixes/characters/2026_09_25_00_characters_bot_rotation.sql` now seeds
+all 13 classes with a levelling-friendly DPS spec (Fury, Retribution, Beast
+Mastery, Assassination, Shadow, Frost DK, Elemental, Frost mage, Affliction,
+Windwalker, Feral, Havoc, Devastation) — the table can never be "one row short"
+again.
+
+Verified live after `docker compose restart worldserver` (the auto-updater
+re-applied the file: `Reapplying update "2026_09_25_00_characters_bot_rotation.sql"
+'C495CF5' -> '2F0BCDF'`, `rotation manager loaded 52 spec(s), 469 step(s), 13
+condition(s), 13 class default(s)`):
+
+```
+TC> bots rotation Kath          -> Bot 'Kath' rotation: devastation.      (was: none)
+TC> bots rotation Everard       -> Bot 'Everard' rotation: frost.         (mage, level 10)
+TC> bots rotation Morlune       -> Bot 'Morlune' rotation: shadow.        (priest, level 10)
+TC> bots rotation Hadrian       -> Bot 'Hadrian' rotation: baseline.      (paladin, level 6)
+TC> bots list
+| Everard  | Player-1-0000000A | 2#5 | questing | frost    | in world |
+| Morlune  | Player-1-0000000D | 2#8 | questing | shadow   | in world |
+| Botwarrior | Player-1-0000000E | 2#1 | questing | baseline | in world |
+```
+
+**Condition-layer gap found here, fixed in patch 0022.** With the class defaults
+in place, an unguarded *positive self* spell fell back to "cast on self, in
+combat", so `Everard` recast its first step (1459, Arcane Intellect) every
+rotation tick — fourteen consecutive casts in seconds. Patch 0022 adds
+`DefaultGatesPass` in `BotRotationMgr.cpp` (file-local, no header change): a
+positive spell is skipped while its own aura is up, and a positive heal is only
+cast below `DEFAULT_HEAL_HP_PCT` (90). Measured live after the rebuild:
+`cast spell 1459` **1×** instead of 14× in a row, `21562` (Power Word:
+Fortitude) once per login, and the bot still casts its offensive spells
+(`205021`, `84714`) — steps with an explicit condition row are untouched.
+
+**Still open (same defect class, target side):** a *negative* spell with no row is
+re-cast on a target that already has its debuff (live: `Morlune` re-applied
+Vampiric Touch `34914` eleven times in a row, then Shadow Word: Pain `589`).
+Either add `target_aura_missing` rows per spec or extend `DefaultGatesPass` with
+the symmetric gate — deliberately not folded into patch 0022.
+
+**Race note (re-confirmed):** `.character level <bot> <n>` is an **async** DB
+write, so issuing it in the same console batch as `.bots login <bot>` loses the
+level (Morlune came up at level 6 and had to be re-levelled with the bot offline
+and the UPDATE committed first). Same class of bug as the documented
+goal/rotation `REPLACE` race.
+
+### Bot autogearing — Zygor gear advisor compiled (2026-09-25)
+
+Full design: [`docs/bot-autogearing.md`](docs/bot-autogearing.md). A levelling bot
+loots and auto-sells but never *wears* anything, so it fights to 60 in starter
+rags. The Zygor addon already solves "is this drop an upgrade for my class/spec"
+with two data files that ship inside the client we extract:
+
+| File | What it holds |
+|---|---|
+| `Data-Retail/Item-Statweights.lua` | 53 rulesets (40 specs + one "before choosing spec" per class): `stats` weights, `itemtypes` usability **and armour-type level limits**, `primary` stat |
+| `Item-ItemScore.lua` | scoring (`Σ stat×weight`, armour/DPS at `whiteScoreWeight`, armour-level multipliers), `IsValidItem` |
+| `Item-Upgrades.lua` | the equip decision (slots, 2H/dual-wield, uniqueness, quest-item protection) |
+| `Code-Retail/Item-ItemScore.lua` | `InventoryType`→slot map, `CanPlayerDualWield`/Titan's Grip |
+
+`tools/gear-compiler/compile_gear.py` parses the statweights file (reusing the
+rotation compiler's WDC5 reader) and emits three tables; the Zygor
+key→TrinityCore mapping lives in committed SQL, so no addon key is hardcoded in
+C++:
+
+| Table | Content |
+|---|---|
+| `bot_gear_ruleset` | `spec_id` (same ids as `bot_rotation`, `100000 + class` = pre-spec), class, Zygor index, name, primary stat, `white_score_weight` |
+| `bot_gear_stat_weight` | `spec_id`, `stat_key`, `weight` |
+| `bot_gear_itemtype_weight` | `spec_id`, `item_key`, `weight` (>0 = min level, <0 = "acceptable until level -weight") |
+| `bot_gear_stat_map` | `stat_key` → `ITEM_MOD_*` / armour / DPS / socket source |
+| `bot_gear_itemtype_map` | `item_key` → `ItemClass`/`ItemSubClass`/`InventoryType` |
+
+Verified (2026-09-25): `classes: 13, rulesets: 53, stat rows: 565, item-type rows:
+411`, imported by `tools/gear-compiler/import-gear.sh`; spot checks
+`72 Fury → primary STRENGTH, STRENGTH 2.28, DPS 8.79, CLOTH/LEATHER/MAIL -27`,
+`64 Frost → primary INTELLECT`, `1480 Devourer` present; and every one of the 21
+item keys matches real client items (`PLATE 2098 … WARGLAIVE 63`, from
+`Item.db2` — item data is DB2-only on this branch, the world DB has no
+`item_template`).
+
+The runtime (`BotGearMgr`, `Bot.AutoGear.*`, patch 0023) is specified in the doc
+and **not written yet**: score a bag item for the bot's rotation spec, validate
+it (type limits, `AllowableClass`, `RequiredLevel`, `CanUseItem`), compare with
+the equipped item(s) using the addon's rules (2H/1H mismatch, dual-wield /
+Titan's Grip, unique-equipped, strictly-better), then `Player::EquipItem` and
+hand the replaced item to the bags or `BotLootMgr::SellJunk`.
 
 ### Quest-item objectives + turn-in retry (2026-09-25, patch 0015)
 
@@ -1360,6 +1548,10 @@ docker exec wowmidnight-db mysql -uroot -ptrinitycore characters -e \
 
 # rotation data (M4)
 tools/rotation-compiler/import-rotations.sh --check
+
+# autogearing data (Zygor gear advisor -> bot_gear*)
+tools/gear-compiler/import-gear.sh --check
+tools/gear-compiler/compile_gear.py --check --coverage
 ```
 
 ### Packaging: out-of-tree C++ patches (2026-09-23)
@@ -1407,7 +1599,25 @@ The framework is a **patch series**, not a branch, so upstream can be tracked cl
   (`HasIncompleteQuestItemObjective`, a 250 yd quest-item search range and progress-based
   watchdog/retry resets, so 8 fires finish in one pass), and
   `0021-Bots-follow-Zygor-next-guide-chain.patch` (the `bot_guide_next` chain +
-  `BotGuideMgr::GetNextRoute` + the `BotQuestMgr` route transition).
+  `BotGuideMgr::GetNextRoute` + the `BotQuestMgr` route transition), and
+  `0022-Bots-default-gates-for-rotation-steps-without-a-cond.patch` (the
+  `BotRotationMgr::DefaultGatesPass` gates for steps that have no
+  `bot_rotation_condition` row: no re-cast while the spell's own aura is up, and
+  heals only below `DEFAULT_HEAL_HP_PCT`), and
+  `0023-Bots-explain-why-a-quest-step-cannot-proceed-Bot.Que.patch`
+  (`BotQuestMgr::DiagStep` + `Bot.Questing.Debug`: names the failing accept
+  check, a kill target that is not a quest objective, the quest's objective
+  total while killing, and turn-in/objective fallbacks), and
+  `0024-Bots-let-a-distant-accept-travel-to-its-quest-giver.patch` (an `accept`
+  gets the travel watchdog instead of `StepTimeout`, quest-NPC search range
+  200 → 400 yd, and `MoveToResolved`/giver diagnostics that say what there is to
+  walk to), and
+  `0025-Bots-keep-the-step-diagnostic-throttle-key-stable.patch` (the diagnostic
+  throttle key is now the stable reason; the changing travel distance is only a
+  detail, so a travelling step logs once), and
+  `0026-Bots-log-the-guide-step-cursor-Bot.Questing.Debug.patch` (logs every step
+  entry — index/total, action, quest, npc, travel target — because a step that
+  neither fails nor times out left no trace).
   Patches are applied in lexical order.
 - `docker/Dockerfile.trinitycore` copies the patch directory into the builder stage and
   `git apply`s each `*.patch` before cmake runs, so the host tree is never modified and a
@@ -1507,28 +1717,169 @@ The framework is a **patch series**, not a branch, so upstream can be tracked cl
       column to the schema, emit it from `tools/guide-compiler/compile_guides.py`,
       load it through `CHAR_SEL_BOT_GUIDE_STEPS`, and prefer it in `DoUse` so a bot
       carrying several usable quest items always uses the one the guide names.
-   6. **Auto-login pool with a min/max bot count (roadmap).** Add
-      `Bot.AutoLogin.Min` / `Bot.AutoLogin.Max` (defaults `0`/`0`) and bring up a
-      pool of bot characters at startup: ensure at least `Min` bot characters
-      exist (creating human characters with random `NameGen.db2` names via
-      `sDB2Manager.GetNameGenEntry(race, gender)` when the pool is short), log them
-      in up to `Max`, and park the rest. **Target: `Bot.AutoLogin.Min = 5`** so a
-      normal startup brings up a five-bot leveling group with no manual `.bots`
-      commands. Prefer characters already owned by the shared `Bot.Test.Email`
-      Battle.net account; combine with random appearance creation and
-      relogin-on-disconnect (item 5).
-   7. **Flight-master / transport steps (roadmap).** Zygor routes include steps
-      that tell the player to buy a flight (e.g. quest **26394 *Continue to
-      Stormwind***, a taxi from Goldshire/Elwynn to Stormwind). The compiled
-      route reduces these to a plain `goto`, so a bot tries to *run* to the far
-      destination instead of taking the flight — it may path for a very long time
-      (or out of its own zone/level range). Add a transport step type: have the
-      compiler recognise the guide's flight/transport directives (and the taxi
-      NPC + destination), and have `BotQuestMgr` walk to the flight master,
-      discover/activate the taxi node (`CMSG_TAXIQUERYAVAILABLENODES` /
-      `CMSG_ACTIVATETAXI` path) and wait for the flight to arrive before resuming.
-      Until then, long `goto` steps that cross zones should be bounded/skipped by
-      the watchdog rather than run.
+   6. **Auto-login every bot at server start (roadmap; explicitly requested
+      2026-09-25).** Today `Bot.Enabled = 1` spawns **only**
+      `Bot.Test.CharacterName` (`Botwarrior`); every other bot needs a manual
+      console/`.bots login <botname>` after each worldserver start, which is both
+      tedious and the reason each verification round in this session needed
+      three console commands plus a wait. Desired behaviour: with `Bot.Enabled`
+      on, the framework brings the whole pool up by itself. Add
+      `Bot.AutoLogin.Min` / `Bot.AutoLogin.Max` (defaults `0`/`0`; **target
+      `Min = 5`**) and at startup: select the bot characters (game accounts under
+      the shared `Bot.Test.Email` Battle.net account, in a stable order), create
+      new human characters with random `NameGen.db2` names
+      (`sDB2Manager.GetNameGenEntry(race, gender)`) when the pool is short of
+      `Min`, log them all in up to `Max`, and park the rest. Keep the count topped
+      up afterwards (relogin on disconnect / logout, item 5) so a crashed bot does
+      not silently shrink the group. `Bot.Test.CharacterName` stays as the
+      single-bot compatibility path when `Min`/`Max` are 0.
+   7. **Travel optimizer: flight master vs walking vs mount vs hearthstone
+      (roadmap; investigated 2026-09-25).** Zygor does *not* hardcode a mode:
+      guide steps only say **where** to go (`fly <name>`, `goto <name>`, and a
+      per-step `nohearth` switch), and the addon's **`LibRover`** router decides
+      **how** to get there. Our compiler currently flattens all of that into a
+      plain `goto`, so a bot tries to *run* across zones (e.g. Elwynn's
+      *Continue to Stormwind*, quest 26394) instead of taking the flight.
+
+      What `Libs/LibRover-1.0` actually does (examined in the client addon):
+      * a **Dijkstra over a travel graph** (`NodeSetHeap`, `Node.lua`) whose
+        nodes are waypoints, zone borders, taxi nodes, ships/zeppelins/trams
+        (`data_transit.lua`), portals, inns (`data_inns.lua`, 1 095 lines),
+        dungeon entrances and floor crossings — each *edge* has a cost in
+        seconds;
+      * **modes**: `walk`, `fly` (own mount/dragonriding), `taxi`,
+        `hearth`/`ghearth`/`dhearth`, `portal`, `teleport` (mage),
+        `astralrecall`, `useitem` (whistle/teleport items), `tram`, ship/transit;
+      * **speed model** in yd/sec (source comment): run 7, ground mount 11.2,
+        fast ground 14, fly 17.5, fast fly 28.7 — resolved **per zone**
+        (`Lib.maxspeedinzone[map]`), so no-fly/indoor zones penalise `fly`;
+      * **fixed costs/penalties**: mount-up `COST_MOUNTUP = 2`, portal 10, mage
+        teleport 20, item 30, ship 240, tram 300, cross-continent 20,
+        `COST_FORCED`/`COST_FAILURE = 100000`; a **hearthstone is deliberately
+        priced** (`hearthlink.cost = 55`, tuned so it does not beat a short taxi)
+        and every instant mode adds its **remaining cooldown** to the cost, so a
+        hearth on cooldown is simply not chosen;
+      * **taxi times are measured, not estimated**: `Libs/LibTaxi-1.0` records
+        the real wall-clock duration of each taxi hop (`traveltime_dep` →
+        arrival) and caches it per node pair (`Data-Retail/LibRoverCache_*.lua`),
+        falling back to estimates otherwise;
+      * options feeding the decision: `travelprefertaxi` ("Prefer flight
+        paths"), `travelusehs`, `traveluseitems`, `pathfinding_speed`.
+
+      Plan for the bots: add a `BotTravelMgr` with the same shape — enumerate
+      the candidate modes for (bot, destination), price each in seconds
+      (walk: **mmaps path length / `Player::GetSpeed`**; mount: same after
+      summoning, if known and allowed; taxi: `TaxiPathNode` chain length / taxi
+      speed — TrinityCore already ships the taxi graph in DB2, no compile
+      needed; hearthstone: only if the item is off cooldown
+      (`Player::HasSpellCooldown(8690)`) and the target is near the bound inn,
+      then cost = cast + the walk from the inn), pick the cheapest and execute it
+      (`ActivateTaxiPathTo` for the taxi path, mount spell, `CastSpell(8690)`,
+      or `MovePoint`). Compile from the addon only what the server lacks:
+      **transit edges** (ships/zeppelins/trams/portals with endpoints and
+      durations) and the **inn list** (hearthstone targets); `data_transit.lua`,
+      `data_inns.lua` and the learned cache are all plain tables, so the
+      existing `tools/*-compiler` pattern applies.
+      **First slice:** a `BotTravelMgr::EstimateTravelTime(bot, dest)` with just
+      `walk` + `mount` + `hearth`, logged next to the guide's `goto` steps, so
+      the estimates can be compared with reality before any mode is *executed*.
+      Until the executor exists, long cross-zone `goto` steps stay
+      watchdog-bounded (see the previous behaviour note).
+   8. **Bot autogearing (partly done).** The Zygor gear advisor is compiled:
+      `bot_gear_ruleset` / `bot_gear_stat_weight` / `bot_gear_itemtype_weight` +
+      the key→core-data map tables, built by `tools/gear-compiler/` and verified
+      (53 rulesets / 565 stat weights / 411 item-type rows, all 21 item keys
+      matching real `Item.db2` entries). **Next:** the runtime `BotGearMgr`
+      (scoring, `IsUsable`, `IsUpgrade`, equip-from-bags) with
+      `Bot.AutoGear.Enabled` / `MinQuality` / `SellReplaced`, hooked after
+      `BotLootMgr::LootCreature`, on login and on level-up; then weapon-slot
+      rules (dual-wield / Titan's Grip / rogue off-hand), quest-reward picks and
+      an item protection list. Design + the addon's exact rules (armour-type
+      level limits, 2H/1H mismatch, uniqueness, quest-item protection, heirloom
+      protection) are in [`docs/bot-autogearing.md`](docs/bot-autogearing.md).
+   9. ~~**Rotation condition layer for the class defaults.**~~ **Done
+      (2026-09-25, patch 0022):** `BotRotationMgr::DefaultGatesPass` gates steps
+      that have no `bot_rotation_condition` row — a positive spell is skipped
+      while its own aura is up and a positive heal only fires below 90 % health
+      (verified: `1459` 14× in a row before, 1× after). Hand-authored rows are
+      now only needed for smarter behaviour (out-of-combat buffs, cooldowns,
+      cleave/AoE, power thresholds, execute windows). **New follow-up:** the
+      symmetric *target* case — a negative spell without a row is re-cast on a
+      target that already has its debuff (`Morlune` re-applied `34914` eleven
+      times then `589`); fix with `target_aura_missing` rows per spec or by
+      extending `DefaultGatesPass` with the same one-line gate.
+   10. **M3: collect/loot objectives can stall (observed).** `Everard` burned its
+      whole retry budget on `quest 60` (`step 31, collect`, attempts 1→30)
+      without progressing, i.e. the "collect" path needs the same
+      objective-progress handling that kill steps got in patch 0017 — the guide
+      `collect` steps carry no `npc_id` (8,077 of 8,077) so the runtime has to
+      resolve the objective from `quest_objectives` and loot the right creature.
+   11. **Rotation priority lists + ClassCodex as the authoring reference
+      (requested 2026-09-25).** The rotation system already *is* a priority
+      list: `bot_rotation` rows are an ordered list per spec (`step_index`,
+      `spell_id`, `min_level`), loaded from SQL into an in-memory vector per spec
+      (`BotRotationMgr::_stepsBySpec`), and `UpdateBot` walks it in order and
+      fires the **first** spell whose gates pass — i.e. "take the next action in
+      the priority list". Baseline rows (`100000 + class`) and spec rows use the
+      same structure, and `character_bot_rotation` overrides per bot. Two things
+      are thin: the source list is Blizzard's Single Button Assistant, which
+      deliberately omits utility (interrupts, defensives, racials, pets, hero
+      talents), and only Fury + the four baseline self-buffs have hand-authored
+      `bot_rotation_condition` rows (everything else relies on
+      `DefaultGatesPass`).
+
+      Reference for authoring: the client ships **ClassCodex**
+      (`Interface/AddOns/ClassCodex/Data/db_icyveins.lua`, 13 001 lines, plus
+      `Sections/Rotation.lua` + `Shared/RotationFormat.lua`). It holds, per class
+      → spec → **hero-talent variant** (`heroRequired`/`heroExcluded`) → level
+      band, an **ordered `steps` list of human-readable priority entries** with
+      `{spellId}` placeholders, e.g. *"Cast {43265} if you have a {81136} proc
+      and {434157} is not currently active"*, *"in AoE (5 or more targets)"*,
+      *"Cast {49028} on cooldown"*, *"Use {206930} as a filler"*. It is prose for
+      human players, so it cannot be executed directly — but it is exactly the
+      knowledge our condition layer lacks (and it covers utility the SBA list
+      never had).
+
+      Plan: (a) a `tools/rotation-compiler` pass that pattern-matches the prose
+      and emits a **reviewable SQL draft** of `bot_rotation_condition` rows
+      (`if you have a {X} proc` → `self_aura = X`; `N or more targets` →
+      `min_targets = N`; `on cooldown` → `in_combat = 1`; `below N %`/`about to
+      die` → `self_hp_max`; `filler` → lowest priority), never auto-applied, with
+      the matched source text kept as a comment so a human can audit it;
+      (b) use it to fill Arms/Protection and the other class defaults, plus
+      utility steps (interrupt/defensive) as explicitly gated low-priority
+      entries; (c) treat hero-talent variants as a later refinement (bots have no
+      hero talents selected, so the current default variant is fine).
+      **Explicitly keep the runtime as the "first passing step" walker** — no
+      new queue machinery is needed; that framing is already the design.
+   12. **Skip already-satisfied guide steps up front (requested 2026-09-25).**
+      Zygor filters each step natively (its steps carry `isOnQuest` /
+      `isQuestComplete` guards and the `#completewith`/`requires` graph), so the
+      addon jumps straight to the live frontier. Our controller instead
+      *discovers* satisfaction by running the step and then advancing
+      (`DoAccept`/`DoTurnIn`/`DoHint`/`DoKill` all do
+      `GetQuestStatus != NONE → Advance`), which costs one 250 ms tick per step
+      plus, for steps with no quest link (`Goto`, bare `talk`), an actual
+      walk/interaction before the cursor moves on. Live evidence: three bots had
+      only **4** tracked quests each (3 rewarded + 1 complete) yet raced the
+      155-step Elwynn cursor from step 17→24 and 182→184→0→2 while producing
+      **zero** quest events.
+
+      Plan: a **route pre-filter** at route selection/transition
+      (`BotGuideMgr::SelectRoute` + `BotQuestMgr`):
+      (a) classify every step once per (bot, guide) — a step is *satisfied* when
+      its quest id is already rewarded (`QUEST_STATUS_REWARDED`), when its
+      objective counters are already met, or when it is a `talk`/`goto` anchor of
+      a satisfied quest (needs the step→quest linkage the compiler already has
+      for kill/collect/reward steps, plus the guide's `Order` grouping);
+      (b) seek the cursor directly to the first non-satisfied step instead of
+      walking there, and bulk-advance runs of satisfied steps inside one tick
+      (bounded) so a mostly-done route costs one pass, not 100 ticks;
+      (c) recompute lazily when the bot's quest status changes (accept/turn-in)
+      and on route transitions, and keep the per-step diagnostics
+      (`Bot.Questing.Debug`) reporting how many steps the filter skipped.
+      This also shortens the "route exhausted → idle" window after a restart and
+      keeps the bots near the real frontier of their guide.
 5. Persist bot accounts/characters metadata and support pools of bots (mirroring
    `RandomPlayerbotMgr`), plus relogin-on-disconnect.
 6. ~~Decide the long-term packaging.~~ **Resolved (2026-09-23):** the framework is an
@@ -1573,7 +1924,7 @@ wowmidnight/
 ├── mysql/                       # MySQL data directory (persistent)
 ├── tdb/                         # TDB_full_{world,hotfixes}_1210.26091_*.sql
 ├── local_sql_fixes/             # local DB fixes (world/characters) + cpp/patches C++ series
-├── tools/                       # guide-compiler + rotation-compiler (local data import)
+├── tools/                       # guide-compiler + rotation-compiler + gear-compiler (local data import)
 ├── client/                      # btrfs reflink (CoW) copy of the 12.x client
 ├── logs/                        # extraction logs + worldserver/, bnetserver/ appender logs
 ├── extract-client-data.sh       # 4-stage extraction pipeline
@@ -2000,9 +2351,10 @@ Full details in `local_sql_fixes/README.md`.
 | `2026_09_18_00_characters_pit_ambience_scene.sql` | Companion fix: removes the already-applied `312605` play-scene aura from `character_aura` so offline characters are not stuck on their next login. Verified working in game. |
 | `2026_09_21_00_world_ring_of_valor_removed.sql` | Removes stale **The Ring of Valor** data from TDB that the 12.x client no longer ships: `battleground_template` ID 11 and `battleground_scripts` map 618 (`arena_ring_of_valor`). Silences the startup errors *"Battleground ID 11 could not be found in BattlemasterList.dbc"* and *"LoadBattlegroundScriptTemplate: bad mapid 618"*. (The C++ `RegisterBattlegroundMapScript(..., 618)` still logs *"Invalid BattlegroundMapScript for 618"* — that one is upstream and not DB-fixable.) |
 | `2026_09_18_04_world_pit_scene_trigger_revert.sql` | Reverts the temporary `SmartQuest` trigger for 55639 after investigation. **Scene 2380 is the client scene package "NPE 9 - Hrun's Tomb Escape - (STM)"**, an escape sequence whose client script blocks on `WaitForTrigger("...")` / calls `scene:TriggerServerEvent("Teleport")`. TrinityCore only implements `SMSG_PLAY_SCENE`/`SMSG_CANCEL_SCENE` (no server→client scene trigger), so that scene can never finish — it is what produced the original stuck cinematic. Clears `quest_template_addon.ScriptName` and the `smart_scripts` row. |
-| `2026_09_25_00_characters_bot_rotation.sql` | Schema + hand-authored data for the M4 class ability rotation: `bot_rotation` (compiled SBA spell priority list), `bot_rotation_condition` (hand-authored gates, Fury first), `bot_rotation_spec` (class default = warrior → Fury 72) and `character_bot_rotation` (per-bot override). The spell list itself is imported locally by `tools/rotation-compiler/import-rotations.sh` and is not committed. |
+| `2026_09_25_00_characters_bot_rotation.sql` | Schema + hand-authored data for the M4 class ability rotation: `bot_rotation` (compiled SBA spell priority list), `bot_rotation_condition` (hand-authored gates, Fury first), `bot_rotation_spec` (class default per class: warrior → Fury 72, mage → Frost 64, ...) and `character_bot_rotation` (per-bot override). The spell list itself is imported locally by `tools/rotation-compiler/import-rotations.sh` and is not committed. |
 | `2026_09_25_01_characters_bot_rotation_baseline.sql` | Hand-authored condition layer for the pre-specialization class baseline rotation (patch 0014): gates the baseline self-buffs so they are applied once, out of combat (`Power Word: Fortitude`, `Lightning Shield`, `Arcane Intellect`, `Mark of the Wild`), and forces `Charge`'s enemy target. Baseline spell lists live in `bot_rotation` under spec ids `100000 + class`. |
-| `2026_09_25_02_characters_bot_guide_next.sql` | Schema for the Zygor guide chain (patch 0021): `bot_guide_next (source, guide, next_guide)`. The 107 links are compiled locally from the `RegisterGuide` `next=` metadata and imported by `tools/guide-compiler/import-routes.sh --compile`; this schema is the only committed part. |
+|`2026_09_25_02_characters_bot_guide_next.sql`|Schema for the Zygor guide chain (patch 0021): `bot_guide_next (source, guide, next_guide)`. The 107 links are compiled locally from the `RegisterGuide` `next=` metadata and imported by `tools/guide-compiler/import-routes.sh --compile`; this schema is the only committed part.|
+|`2026_09_25_03_characters_bot_gear.sql`|Autogearing schema + the two hand-authored mapping tables: `bot_gear_ruleset` / `bot_gear_stat_weight` / `bot_gear_itemtype_weight` (compiled locally by `tools/gear-compiler/import-gear.sh`), `bot_gear_stat_map` (Zygor stat key → `ITEM_MOD_*` / armour / DPS / socket) and `bot_gear_itemtype_map` (Zygor item key → `ItemClass`/`ItemSubClass`/`InventoryType`).|
 
 **Note on the pit scene:** the `2026_09_18_02/00` fixes delete the `spell_area` row for spell `312605` (area 10527). That area aura was the root cause of the login-stuck scene, because `SPELL_AURA_PLAY_SCENE` re-fires on every aura apply. Investigation (2026-09-18) showed the aura was playing scene `2380`, the **Hrun's Tomb Escape** scene, which is client-scripted with `WaitForTrigger` and cannot complete under TrinityCore. Do **not** re-add the aura or a `SMART_ACTION_SCENE_PLAY(2380)` trigger. If the escape visual is wanted later it needs a dedicated TC `SceneScript` plus a new server→client scene-trigger packet, or a non-scene DB implementation (teleport + objective credit).
 
@@ -2333,4 +2685,87 @@ bot chain:  2026-09-25: patch 0021 follows Zygor's `next` guide chain. The compi
              `local_sql_fixes/characters/2026_09_25_02_characters_bot_guide_next.sql`;
              data re-imported with `tools/guide-compiler/import-routes.sh --compile`.
              `RestartCount = 0`. Series is now 21 patches; `apply-patches.sh --check` OK.
+bot default:2026-09-25: every class now has a `bot_rotation_spec` default. Bots keep the
+             client's pre-spec "initial" specialization (1446/1449/1451/1450/1452/...), which
+             has no SBA list, so `GetRotationSpec` used to return 0 at level 10+ for every
+             class except warrior (its default existed): `UpdateBot` bailed out and the bot
+             was silently auto-attack-only with no spells learned (`.bots list` = `none`;
+             live case `Kath`, evoker, level 10). The committed rotation schema now seeds
+             all 13 classes (Fury/Retribution/Beast Mastery/Assassination/Shadow/Frost DK/
+             Elemental/Frost/Affliction/Windwalker/Feral/Havoc/Devastation). After
+             `docker compose restart worldserver` the updater re-applied the file
+             (`Reapplying update "2026_09_25_00_characters_bot_rotation.sql"
+             'C495CF5' -> '2F0BCDF'`) and the manager logged `52 spec(s), 469 step(s),
+             13 condition(s), 13 class default(s)` (was 1). Verified live: `bots rotation
+             Kath` -> `devastation` (was `none`), `Everard` (mage 10) -> `frost`, `Morlune`
+             (priest 10) -> `shadow`, `Hadrian`/`Botwarrior` (6) stay `baseline`;
+             `Everard` cast `319836`/`1449` before the change and Frost spells after.
+             New evidence for the condition layer: an unguarded positive self-spell falls
+             back to "cast on self, in combat", so `Everard` recast 1459 (Arcane Intellect)
+             fourteen times in a row — see roadmap item 9 (generic self-aura gate). Also
+             re-confirmed the async race: `.character level <bot> 10` in the same console
+             batch as `.bots login` loses the level (same as the goal/rotation `REPLACE`).
+bot gear:   2026-09-25: the ZygorGuidesViewer gear advisor is compiled into
+             `characters.bot_gear*` by the new `tools/gear-compiler/` (reusing the rotation
+             compiler's WDC5 reader): `Data-Retail/Item-Statweights.lua` -> 13 classes /
+             53 rulesets (40 specs + one pre-spec ruleset per class) / 565 stat weights /
+             411 item-type weights, keyed by the same spec ids as `bot_rotation`
+             (`100000 + class` = pre-spec, so below level 10 the bot is scored by the
+             class's "before choosing spec" ruleset). Verified: `import-gear.sh` imported
+             53 rulesets; spot checks `72 Fury -> primary STRENGTH, STRENGTH 2.28,
+             DPS 8.79, CLOTH/LEATHER/MAIL -27`, `64 Frost -> primary INTELLECT`, `1480
+             Devourer` present; all 21 mapped item keys match real client items in
+             `Item.db2` (`PLATE 2098 ... WARGLAIVE 63`) — item data is DB2-only on this
+             branch, there is no `world.item_template`. The scoring/validity/equip rules
+             (armour-type level limits with a 10-level grace, 2H/1H mismatch, dual-wield /
+             Titan's Grip, unique-equipped, quest-item and heirloom protection) and the
+             `BotGearMgr` runtime plan are documented in `docs/bot-autogearing.md`; the
+             runtime itself is not written yet.
+bot gates:  2026-09-25: patch 0022 adds `BotRotationMgr::DefaultGatesPass` (file-local
+             helper, no header change) for rotation steps that have no
+             `bot_rotation_condition` row: a positive spell is skipped while its own
+             aura is up, and a positive heal (`SPELL_EFFECT_HEAL`/`HEAL_PCT`/
+             `HEAL_MECHANICAL`/`HEAL_MAX_HEALTH`) is only cast below
+             `DEFAULT_HEAL_HP_PCT` (90). Motivated by live evidence: with the new
+             class defaults in place, `Everard` (Frost mage, 10) recast `1459` (Arcane
+             Intellect) 14 times in a row because an unguarded positive spell falls back
+             to "cast on self, in combat". Series is now 22 patches
+             (`apply-patches.sh --check` OK, `0022-Bots-default-gates-for-rotation-steps-without-a-cond.patch`);
+             image rebuilt through the normal Docker patch path (`worldserver --version`
+             = `09cb31a5e330+`), `docker compose up -d --force-recreate worldserver
+             bnetserver`. Verified live after the rebuild: `cast spell 1459` **1×**
+             (was 14 consecutive), `21562` once per login, `Everard` still casts its
+             offensive Frost spells (`205021`, `84714`), `.bots list` = `Everard
+             questing/frost`, `Morlune questing/shadow`, `Botwarrior questing/baseline`
+             online; `RestartCount = 0` for worldserver/bnetserver/db. New observation in
+             the same defect class (not fixed here): a negative spell without a row is
+             re-cast on a target that already has its debuff (`Morlune` re-applied
+             `34914` eleven times).
+bot diag:   2026-09-25: patches 0023-0026 make a stuck quest step explain itself
+             (`Bot.Questing.Debug`, once per step + reason; step cursor logged on
+             entry). Findings from the live run:
+             * the guide point for `accept 37112` resolves **exactly onto the giver's
+               spawn** (`-9073, -40` = Falkhaan Isenstrider), but the bots sat 271-439 yd
+               away while `DoAccept` searches 200 yd and gave the step the 30 s
+               `StepTimeout`: the step was skipped mid-run, the quest was never taken and
+               every later step of that quest silently did nothing. Patch 0024 gives an
+               `accept` the 180 s travel budget (`Bot.Questing.TurnInTimeout`) and a
+               400 yd NPC search; verified live: `Bot 'Botwarrior' accepted quest 37112`
+               then `turned in quest 37112`, `Bot 'Morlune' accepted quest 37112` — the
+               first quest events of the session.
+             * the distance in the diagnostic key defeated the once-per-step throttle
+               (patch 0025 splits the stable key from the appended detail): 4 lines
+               instead of hundreds.
+             * the step cursor (patch 0026) shows the real remaining problem: the Elwynn
+               (1-70) guide has **38** distinct accept quests, Everard has only **3**
+               rewarded, **35** are untracked — yet the cursor races through them
+               (step 17→24, 182→184→0→2) with **zero** quest events and **zero** logged
+               reasons. So the remaining silent exits in `DoAccept`/`DoTurnIn`/`DoHint`
+               (`!CanTakeQuest`, `!quest`, status guards) are the instrumentation gap: the
+               first real blocker is a step that exits without a diagnostic, most likely
+               the head of a prerequisite chain (a quest whose `PrevQuestID` was never
+               taken cascades into silent skips for every successor). **Next:** instrument
+               those guards (patch 0027) and then fix the step that actually fails.
+               `RestartCount = 0` for worldserver/bnetserver/db; series is 26 patches,
+               `apply-patches.sh --check` OK.
 ```

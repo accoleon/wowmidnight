@@ -47,7 +47,12 @@ local_sql_fixes/cpp/
     ├── 0018-Bots-...patch    # retry an incomplete turn-in after 10s
     ├── 0019-Bots-...patch    # make quest step timeouts configurable (Bot.Questing.*)
     ├── 0020-Bots-...patch    # finish multi-target quest-item objectives in one pass
-    └── 0021-Bots-...patch    # follow the Zygor `next` guide chain
+    ├── 0021-Bots-...patch    # follow the Zygor `next` guide chain
+    ├── 0022-Bots-...patch    # default gates for rotation steps without a condition row
+    ├── 0023-Bots-...patch    # explain why a quest step cannot proceed (Bot.Questing.Debug)
+    ├── 0024-Bots-...patch    # let a distant accept travel to its quest giver
+    ├── 0025-Bots-...patch    # keep the step diagnostic throttle key stable
+    └── 0026-Bots-...patch    # log the guide step cursor (Bot.Questing.Debug)
 ```
 
 Patches are applied in lexical order.
