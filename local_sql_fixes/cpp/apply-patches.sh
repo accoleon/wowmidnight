@@ -2,14 +2,18 @@
 #
 # Manage the out-of-tree C++ patch series for this stack.
 #
-# The patches in ./patches are the single source of truth for local TrinityCore
+# The patches in ./patches are the shipped form of the local TrinityCore
 # changes (currently the player-bot framework). They are kept OUTSIDE the
 # trinitycore/ git checkout so it can always be fast-forwarded to origin/master.
 #
+# Development happens on a local `bots` branch instead; see ./work.sh - it seeds
+# that branch from this series, rebases it onto origin/master and (re-)exports
+# the series with `publish`. Hand-editing patch files is not part of that loop.
+#
 # Docker builds apply the series inside the builder stage (see
 # docker/Dockerfile.trinitycore), so by default the checkout on this machine is
-# never modified. Use --apply/--revert only when you want to edit/compile the
-# patches by hand.
+# never modified. Use --apply/--revert for the quick iteration loop (edit in the
+# working tree, build, revert) or to inspect a patch by hand.
 #
 # Usage:
 #   ./apply-patches.sh --check              # verify the series applies to --ref
@@ -149,9 +153,21 @@ case "$MODE" in
             git -C "$SRC" status -s >&2
             exit 1
         fi
+        if [ "$MODE" = apply ] && [ "$FORCE" = 0 ] && [ -f "$SRC/src/server/game/Bots/BotMgr.cpp" ]; then
+            echo "Refusing to apply: the local C++ changes are already in $SRC." >&2
+            echo "  * committed: you are on the local dev branch (see work.sh status);" >&2
+            echo "  * or the series is applied to the working tree already." >&2
+            echo "Pass --force to apply on top anyway." >&2
+            exit 1
+        fi
         if [ "$MODE" = apply ]; then
             run_series "$SRC" "" 0
             echo "Applied ${#PATCHES[@]} patch(es) to $SRC (uncommitted)."
+        elif [ "$FORCE" = 0 ] && [ -z "$(git -C "$SRC" status --porcelain)" ] && [ -f "$SRC/src/server/game/Bots/BotMgr.cpp" ]; then
+            echo "Refusing to revert: $SRC is clean but already contains the framework sources," >&2
+            echo "so the series is committed here (a work.sh dev branch), not applied as a stack." >&2
+            echo "Use './work.sh finish' to return to master. Pass --force to reverse-apply anyway." >&2
+            exit 1
         else
             run_series "$SRC" "-R" 1
             echo "Reverted ${#PATCHES[@]} patch(es) from $SRC."

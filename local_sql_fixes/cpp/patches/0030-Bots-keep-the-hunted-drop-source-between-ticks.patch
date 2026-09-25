@@ -1,0 +1,66 @@
+From c2b4dfe93cc51b7d007c095a2cbd72d943ccd035 Mon Sep 17 00:00:00 2001
+From: bots <bots@local>
+Date: Thu, 24 Sep 2026 19:28:19 -0700
+Subject: [PATCH] Bots: keep the hunted drop source between ticks
+
+The item hunt re-ran its search on every action tick: FindItemSourceCreature
+walks the grids within 250 yd for each creature that can drop the item, so
+every bot in an item-objective step scanned a dozen grids four times a
+second. A kill step already caches its target in State::AttackTarget;
+the hunt now does the same, reusing the remembered creature while it is
+alive and still a valid drop source (and dropping it once it is dead, so
+the corpse is looted and a new target is picked).
+---
+ src/server/game/Bots/BotQuestMgr.cpp | 30 +++++++++++++++++++++++++---
+ 1 file changed, 27 insertions(+), 3 deletions(-)
+
+diff --git a/src/server/game/Bots/BotQuestMgr.cpp b/src/server/game/Bots/BotQuestMgr.cpp
+index 9923a931b8..ee7a949ef6 100644
+--- a/src/server/game/Bots/BotQuestMgr.cpp
++++ b/src/server/game/Bots/BotQuestMgr.cpp
+@@ -582,6 +582,16 @@ namespace
+         return entries;
+     }
+ 
++    /// True when \a entry is one of the creatures that can drop \a itemId.
++    /// Lets the hunt keep a dropper it already picked without re-running the
++    /// 250 yd search every action tick (which would make every bot scan the
++    /// grids around it four times a second).
++    bool IsItemSourceCreature(uint32 itemId, uint32 entry)
++    {
++        std::vector<uint32> const& entries = GetItemSourceCreatures(itemId);
++        return std::find(entries.begin(), entries.end(), entry) != entries.end();
++    }
++
+     /// The nearest live, attackable creature that can drop \a itemId. Used to
+     /// hunt the drop source of an item objective.
+     Creature* FindItemSourceCreature(Player* bot, uint32 itemId, float range)
+@@ -1621,11 +1631,25 @@ void BotQuestMgr::DoHint(Player* bot, State& state, BotGuideStep const& step)
+         if (FindIncompleteItemObjective(bot, step.QuestId, itemId) && !GetItemSourceCreatures(itemId).empty())
+         {
+             // Look for the dropper from wherever the bot stands, before walking
+-            // to the guide's point: once the approach is in progress the bot is
++            // to the guide's point: once the approach is under way the bot is
+             // moving *away* from that point, so insisting on it would make the
+-            // two movements fight each other every tick.
+-            if (Creature* source = FindItemSourceCreature(bot, itemId, BOT_QUEST_ITEM_SEARCH_RANGE))
++            // two movements fight each other every tick. A dropper already in
++            // hand is kept (the search is a wide grid scan; a kill step caches
++            // its target the same way).
++            Creature* source = nullptr;
++            if (!state.AttackTarget.IsEmpty())
++            {
++                source = ObjectAccessor::GetCreature(*bot, state.AttackTarget);
++                if (source && (!source->IsAlive() || !IsItemSourceCreature(itemId, source->GetEntry())))
++                    source = nullptr;
++            }
++
++            if (!source)
++                source = FindItemSourceCreature(bot, itemId, BOT_QUEST_ITEM_SEARCH_RANGE);
++
++            if (source)
+             {
++                state.AttackTarget = source->GetGUID();
+                 EngageObjectiveCreature(bot, state, source, step.QuestId, itemId, false);
+                 return;
+             }

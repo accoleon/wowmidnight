@@ -1,4 +1,4 @@
-From 153d29e68a1cc7b31e09076651dacb543105867d Mon Sep 17 00:00:00 2001
+From e5ade94c61c3db3f6d11e0e68a2ddf42eab7e4c9 Mon Sep 17 00:00:00 2001
 From: accoleon <accoleon@gmail.com>
 Date: Wed, 23 Sep 2026 21:19:14 -0700
 Subject: [PATCH] Bots: accept party/raid invites (Bot.AcceptInvites)
@@ -266,10 +266,10 @@ index e8f78e2197..ebe2be5b70 100644
  
  void AddSC_bots_commandscript()
 diff --git a/src/server/worldserver/worldserver.conf.dist b/src/server/worldserver/worldserver.conf.dist
-index ebb9213f43..a3de3d7143 100644
+index a8312f5a48..57128ef419 100644
 --- a/src/server/worldserver/worldserver.conf.dist
 +++ b/src/server/worldserver/worldserver.conf.dist
-@@ -4468,3 +4468,12 @@ Bot.Test.Gender = 0
+@@ -4460,3 +4460,12 @@ Bot.Test.Gender = 0
  
  Bot.Test.UseNPE = 0
  

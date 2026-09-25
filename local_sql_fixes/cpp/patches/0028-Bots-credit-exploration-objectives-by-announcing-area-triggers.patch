@@ -1,0 +1,277 @@
+From 2e3d52633ded9c0a0b41e29aa2e9e55aff35584b Mon Sep 17 00:00:00 2001
+From: bots <bots@local>
+Date: Thu, 24 Sep 2026 19:17:38 -0700
+Subject: [PATCH] Bots: credit exploration objectives by announcing area
+ triggers
+
+An AREATRIGGER objective (quest 62, "explore the Fargodeep Mine") is only
+credited when the client reports entering the trigger the quest is bound
+to; WorldSession::HandleAreaTriggerOpcode turns that packet into the
+objective credit. A socket-less bot never sends it, so the objective
+stayed at zero: the step logged "objective hint reached, nothing left to
+credit", advanced, and its turn-in then looped between rewind and retry
+forever, wedging the whole Goldshire chain behind it.
+
+BotQuestMgr now resolves the quest's triggers from
+areatrigger_involvedrelation, walks to the trigger's own position (the
+guide's hint coordinate is not necessarily on it) and, once the server
+agrees the bot is inside, sends the same CMSG_AREA_TRIGGER the client
+would, so conditions, scripts and criteria still run in core code. A
+trigger whose position is nowhere near the bot's plane, or one the bot is
+standing on without being considered inside it, is skipped: a stale
+involvedrelation row must not send the bot through the world chasing a
+point it can never reach. When no trigger is usable the step reports the
+quest's bound triggers plus the nearest triggers on the map (scanned
+once per step) and falls through to the old hint handling, so a stale row
+is visible in the log instead of silently stalling the route.
+---
+ src/server/game/Bots/BotQuestMgr.cpp | 178 +++++++++++++++++++++++++++
+ src/server/game/Bots/BotQuestMgr.h   |  11 ++
+ 2 files changed, 189 insertions(+)
+
+diff --git a/src/server/game/Bots/BotQuestMgr.cpp b/src/server/game/Bots/BotQuestMgr.cpp
+index 6c04fd871b..3302b9d6a4 100644
+--- a/src/server/game/Bots/BotQuestMgr.cpp
++++ b/src/server/game/Bots/BotQuestMgr.cpp
+@@ -16,6 +16,7 @@
+  */
+ 
+ #include "BotQuestMgr.h"
++#include "AreaTriggerPackets.h"
+ #include "BotGuideMgr.h"
+ #include "BotLootMgr.h"
+ #include "CellImpl.h"
+@@ -23,6 +24,7 @@
+ #include "Config.h"
+ #include "Creature.h"
+ #include "DatabaseEnv.h"
++#include "DB2Stores.h"
+ #include "DisableMgr.h"
+ #include "DynamicObject.h"
+ #include "GameObject.h"
+@@ -595,6 +597,106 @@ namespace
+ 
+         return nearest;
+     }
++
++    /// How far above/below a trigger a bot may be for it to still be worth
++    /// walking to. A stale areatrigger_involvedrelation row can point at a
++    /// trigger whose position is not on the character's plane at all (Y/Z 0);
++    /// walking there would send the bot through the world for nothing.
++    constexpr float BOT_TRIGGER_MAX_Z_DELTA = 100.0f;
++
++    /// The area triggers the world database binds to \a questId
++    /// (areatrigger_involvedrelation), cached for the lifetime of the process.
++    ///
++    /// An AREATRIGGER objective has no usable ObjectID (the client stores -1 and
++    /// resolves the trigger from that table), and it is only credited when the
++    /// *client* reports entering the trigger; see AnnounceQuestAreaTrigger.
++    std::vector<uint32> const& GetQuestAreaTriggers(uint32 questId)
++    {
++        static std::unordered_map<uint32, std::vector<uint32>> cache;
++
++        auto itr = cache.find(questId);
++        if (itr != cache.end())
++            return itr->second;
++
++        std::vector<uint32>& triggers = cache[questId];
++        std::string const sql = "SELECT id FROM areatrigger_involvedrelation WHERE quest = " + std::to_string(questId);
++        if (QueryResult result = WorldDatabase.Query(sql.c_str()))
++        {
++            do
++            {
++                triggers.push_back(result->Fetch()[0].GetUInt32());
++            } while (result->NextRow());
++        }
++
++        return triggers;
++    }
++
++    /// True when \a questId still has an AREATRIGGER objective ("explore the
++    /// Fargodeep Mine") that the bot has not credited.
++    bool HasIncompleteAreaTriggerObjective(Player* bot, uint32 questId)
++    {
++        Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
++        if (!quest || bot->FindQuestSlot(questId) >= MAX_QUEST_LOG_SIZE)
++            return false;
++
++        for (QuestObjective const& objective : quest->GetObjectives())
++        {
++            if (objective.Type != QUEST_OBJECTIVE_AREATRIGGER)
++                continue;
++            if (bot->GetQuestObjectiveData(objective) == 0)   // credited sets it to 1
++                return true;
++        }
++
++        return false;
++    }
++
++    /// \a at as "id (map M, x, y, z, radius R)", for the step diagnostics.
++    std::string DescribeAreaTrigger(AreaTriggerEntry const* at)
++    {
++        if (!at)
++            return "missing from AreaTrigger.db2";
++
++        return "id " + std::to_string(at->ID) + " (map " + std::to_string(uint32(at->ContinentID))
++            + ", " + std::to_string(int32(at->Pos.X)) + ", " + std::to_string(int32(at->Pos.Y))
++            + ", " + std::to_string(int32(at->Pos.Z)) + ", radius " + std::to_string(uint32(at->Radius))
++            + ", shape " + std::to_string(int32(at->ShapeType)) + ")";
++    }
++
++    /// The nearest area triggers on the bot's map, so a quest whose
++    /// areatrigger_involvedrelation rows are stale says what to bind instead.
++    /// Scans the DB2 store, so the caller has to gate it to once per step.
++    std::string DescribeNearestAreaTriggers(Player* bot)
++    {
++        std::vector<std::pair<float, AreaTriggerEntry const*>> nearest;
++
++        for (uint32 id = 0; id < sAreaTriggerStore.GetNumRows(); ++id)
++        {
++            AreaTriggerEntry const* at = sAreaTriggerStore.LookupEntry(id);
++            if (!at || uint32(at->ContinentID) != bot->GetMapId())
++                continue;
++
++            float const distance = bot->GetDistance(at->Pos.X, at->Pos.Y, at->Pos.Z);
++            if (nearest.size() < 3)
++                nearest.emplace_back(distance, at);
++            else
++            {
++                auto farthest = std::max_element(nearest.begin(), nearest.end(),
++                    [](auto const& a, auto const& b) { return a.first < b.first; });
++                if (distance < farthest->first)
++                    *farthest = { distance, at };
++            }
++        }
++
++        std::string result;
++        for (auto const& pair : nearest)
++        {
++            if (!result.empty())
++                result += "; ";
++            result += DescribeAreaTrigger(pair.second) + " " + std::to_string(uint32(pair.first)) + " yd away";
++        }
++
++        return result.empty() ? std::string("no area trigger on this map") : ("nearest: " + result);
++    }
+ }
+ 
+ BotQuestMgr* BotQuestMgr::instance()
+@@ -1335,6 +1437,53 @@ void BotQuestMgr::DoKill(Player* bot, State& state, BotGuideStep const& step)
+     EngageObjectiveCreature(bot, state, target, questId, 0, true);
+ }
+ 
++bool BotQuestMgr::AnnounceQuestAreaTrigger(Player* bot, State& state, uint32 questId)
++{
++    std::vector<uint32> const& triggers = GetQuestAreaTriggers(questId);
++    if (triggers.empty())
++        return false;
++
++    for (uint32 triggerId : triggers)
++    {
++        AreaTriggerEntry const* at = sAreaTriggerStore.LookupEntry(triggerId);
++        if (!at || uint32(at->ContinentID) != bot->GetMapId())
++            continue;
++
++        // A stale involvedrelation row can point at a trigger whose position is
++        // nowhere near the character's plane; walking there would send the bot
++        // through the world after a point it can never reach.
++        if (std::fabs(at->Pos.Z - bot->GetPositionZ()) > BOT_TRIGGER_MAX_Z_DELTA)
++            continue;
++
++        if (!bot->IsInAreaTrigger(at))
++        {
++            // Standing on the trigger's own position without being considered
++            // inside it means its geometry is unusable; try the next trigger
++            // rather than walking in circles.
++            if (bot->GetDistance(at->Pos.X, at->Pos.Y, at->Pos.Z) <= BOT_ARRIVE_RANGE + at->Radius)
++                continue;
++
++            MoveTo(bot, state, at->Pos.X, at->Pos.Y, at->Pos.Z);
++            return true;
++        }
++
++        // Inside the trigger: send the packet the client sends. The handler
++        // credits the quest's AREATRIGGER objective and runs its conditions,
++        // scripts and criteria as usual. Bots have no client, so nothing else
++        // would ever deliver this.
++        WorldPackets::AreaTrigger::AreaTrigger packet((WorldPacket(CMSG_AREA_TRIGGER)));
++        packet.AreaTriggerID = int32(triggerId);
++        packet.Entered = true;
++        bot->GetSession()->HandleAreaTriggerOpcode(packet);
++
++        TC_LOG_INFO("bots", "Bot '{}' announced entering area trigger {} for quest {}",
++            bot->GetName(), triggerId, questId);
++        return true;
++    }
++
++    return false;
++}
++
+ bool BotQuestMgr::HasIncompleteQuestItemObjective(Player* bot, uint32 questId) const
+ {
+     if (!bot || !questId)
+@@ -1474,6 +1623,35 @@ void BotQuestMgr::DoHint(Player* bot, State& state, BotGuideStep const& step)
+         }
+     }
+ 
++    // An AREATRIGGER objective ("explore the Fargodeep Mine") is credited only
++    // when the *client* reports entering the trigger the quest is bound to
++    // (WorldSession::HandleAreaTriggerOpcode). A socket-less bot never sends
++    // that packet, so the objective stayed uncredited, its turn-in looped and
++    // the whole route stalled behind it. Walk to the trigger and announce
++    // entering it, exactly like a client would, so every core check (conditions,
++    // scripts, criteria) stays in play.
++    if (step.QuestId && HasIncompleteAreaTriggerObjective(bot, step.QuestId))
++    {
++        if (AnnounceQuestAreaTrigger(bot, state, step.QuestId))
++            return;
++
++        std::string detail;
++        for (uint32 triggerId : GetQuestAreaTriggers(step.QuestId))
++            detail += (detail.empty() ? "" : "; ") + DescribeAreaTrigger(sAreaTriggerStore.LookupEntry(triggerId));
++
++        if (state.DiagTriggerScanStep != state.Step)
++        {
++            state.DiagTriggerScanStep = state.Step;
++            detail += (detail.empty() ? "" : "; ") + DescribeNearestAreaTriggers(bot);
++        }
++
++        DiagStep(bot, state, "no usable area trigger for this quest's exploration objective", detail);
++
++        // Fall through to the generic hint handling: it walks the guide point
++        // and lets the step time out, so a quest with an uncreditable trigger
++        // still cannot wedge the route behind it.
++    }
++
+     if (step.HasCoordinate())
+     {
+         float x = 0.0f;
+diff --git a/src/server/game/Bots/BotQuestMgr.h b/src/server/game/Bots/BotQuestMgr.h
+index a6b3f6c95a..ee397fd5a7 100644
+--- a/src/server/game/Bots/BotQuestMgr.h
++++ b/src/server/game/Bots/BotQuestMgr.h
+@@ -125,6 +125,10 @@ private:
+         uint32 DiagStepIndex = UINT32_MAX;
+         std::string DiagReason;
+         uint32 DiagEnteredStep = UINT32_MAX;
++        // Step whose "no usable area trigger" report already listed the nearest
++        // triggers. That list scans the whole AreaTrigger store, so it runs once
++        // per step instead of once per retry.
++        uint32 DiagTriggerScanStep = UINT32_MAX;
+     };
+ 
+     void Advance(Player* bot, State& state);
+@@ -182,6 +186,13 @@ private:
+     /// must stay put and keep trying instead of falling through to Advance.
+     bool HasIncompleteQuestItemObjective(Player* bot, uint32 questId) const;
+ 
++    /// Walk to (or, when already inside, announce entering) the area trigger the
++    /// world database binds to \a questId, which is how an AREATRIGGER objective
++    /// ("explore the Fargodeep Mine") gets credited. Returns true while the step
++    /// is being handled; false when the quest has no usable trigger, so the
++    /// caller can report that and move on.
++    bool AnnounceQuestAreaTrigger(Player* bot, State& state, uint32 questId);
++
+     /// Rewind to the objective step of \a questId after its turn-in timed out
+     /// with the objectives still pending, so the bot retries instead of losing
+     /// the quest. Bounded by MAX_QUEST_RETRIES.

@@ -4,7 +4,11 @@ Project to stand up a TrinityCore **master** (12.x / Midnight, client build **69
 server on this machine using Docker Compose, per
 <https://trinitycore.info/install/Core-Installation/Docker>.
 
-Last updated: **2026-09-25 19:05 PDT**
+Last updated: **2026-09-24 21:40 PDT** (patch 0034: the questing frontier is persisted in
+`characters.character_bot_route` and resumed on login; **hybrid C++ workflow** — develop on
+a local `bots` branch, publish to the patch series, see *Packaging* and
+`local_sql_fixes/cpp/README.md`; the GM/console command list is vendored at
+[`docs/reference/gm-commands.md`](docs/reference/gm-commands.md))
 
 > **Build host:** this machine is an **AMD Ryzen 9 9950X3D with 192 GB DDR5**. Builds
 > are fast (the bot patch series rebuilds in a couple of minutes, not tens of minutes);
@@ -22,8 +26,8 @@ Last updated: **2026-09-25 19:05 PDT**
 
 | Component | Status |
 |---|---|
-| TrinityCore master source (`trinitycore/`) | ✅ HEAD `6155a12ae8f4` (2026-09-23) |
-| Docker image | ✅ **built locally from source** `trinitycore/trinitycore:local` (`6155a12ae8f4`) |
+| TrinityCore master source (`trinitycore/`) | ✅ HEAD `a352b1fa90` (2026-09-25, == `origin/master`) |
+| Docker image | ✅ **built locally from source** `trinitycore/trinitycore:local` (`a352b1fa9017+` = upstream + the local patch series) |
 | MySQL 8.0 (`wowmidnight-db`) | ✅ running, healthy |
 | worldserver (`wowmidnight-worldserver`) | ✅ running, `worldserver-daemon` **ready** |
 | bnetserver (`wowmidnight-bnetserver`) | ✅ running, realm "Trinity" registered |
@@ -148,15 +152,46 @@ existing Midnight stack; the base server instructions above are unaffected unles
 >   400 yd. Verified: `Botwarrior`/`Morlune` `accepted quest 37112`, `Botwarrior`
 >   `turned in quest 37112` — the first quest events of the session.
 >
-> **Next (do this first): patch 0027 — instrument the *remaining* silent exits.**
-> Live evidence: the Elwynn (1-70) guide has 38 accept quests, Everard has 3
-> rewarded and 35 untracked, yet the cursor races past them (step 17→24,
-> 182→184→0→2) with **zero** quest events and **zero** logged reasons. Only
-> `DoAccept`'s `!CanTakeQuest` / `!quest` / status guards (and the `DoTurnIn` /
-> `DoHint` status guards) can still exit without a diagnostic; the prime suspect is
-> the head of a prerequisite chain whose successors then cascade into silent skips.
-> Instrument those (~15 lines), rebuild, and the first real blocker will name
-> itself; then fix that step.
+> **Done (2026-09-24, P0 of the prioritised roadmap: patch 0027–0031).** The
+> roadmap's P0 (unblock questing) is implemented. Three root causes were found by
+> the instrumentation and fixed; see the *Quest-step diagnostics, item and
+> exploration objectives* section.
+> * **0027 — every skipped quest step explains itself.** The four `DoAccept`
+>   exits now report (including a full breakdown of `Player::CanTakeQuest`'s
+>   gates: level/race/class/skill/reputation/prerequisite/breadcrumb/conditions/
+>   expansion), plus `DoTurnIn`, `DoHint`, `DoKill`, `DoUse`, an unresolved
+>   `goto`, a `talk` step that only records its NPC, and any action with no
+>   handler.
+> * **0027 — item objectives are hunted, not skipped.** A `collect` step whose
+>   quest has an uncollected ITEM objective resolves the drop source from the
+>   world DB (`creature_loot_template` → `creature_template_difficulty.LootID`)
+>   and kills + loots it; the corpse looting moved to a shared
+>   `LootKilledTarget` that runs for every step. Covers 8,401 guide steps /
+>   3,953 quests.
+> * **0029 — distant targets are walked to, not chased.** `MoveChase` for a
+>   150 yd dropper produced `MoveSplineInitArgs::Validate: _checkPathLengths()
+>   failed`, the chase generator never retried, and the bot stood still while its
+>   rotation failed every cast on an out-of-range target. Beyond 30 yd the bot
+>   now uses a point move.
+> * **0031 — AREATRIGGER ("explore") objectives are credited at the guide
+>   point.** The client-only `CMSG_AREA_TRIGGER` never arrives from a bot; the
+>   bound `areatrigger_involvedrelation` rows for quest 62 point at triggers
+>   under the world, and a bot walking to them died. The credit now mirrors
+>   `HandleAreaTriggerOpcode` at the guide's own coordinate, announcing a trigger
+>   only when the bot is already inside one.
+> * **0030 — the hunt keeps its target** instead of re-scanning 250 yd of grids
+>   four times a second.
+> * Also verified: the "silent accept skips" the roadmap suspected are mostly
+>   **correct** skips of the compiler-flattened class/race variants
+>   (`class mask 128 excludes this class`) and of already-rewarded content — the
+>   real blocker was the unfinished 47/60/62 Goldshire chain.
+>
+> **Next:** the remaining prioritised items are (in payoff order) the target-side
+> rotation gate (a negative spell without a condition row is re-cast on a target that
+> already has its debuff), the auto-login bot pool, ClassCodex-authored rotation
+> conditions, `BotGearMgr`, and the travel optimizer. Questing itself now progresses
+> (item objectives are hunted, exploration objectives are credited, and the route
+> cursor skips what the bot has already done).
 >
 > **Other follow-ups:** the target-side variant of the rotation gate (a negative
 > spell without a condition row is re-cast on a target that already has its debuff —
@@ -165,21 +200,45 @@ existing Midnight stack; the base server instructions above are unaffected unles
 > defaults and for utility (Arms/Protection, interrupts, defensives, racials — M4);
 > the pre-existing async race when setting a goal/rotation/**level** and logging the
 > bot in with the same piped console session (set the value, wait, then log in);
-> and the roadmap items added on request 2026-09-25 — (6) auto-login every bot at
-> server start, (7) the `LibRover`-style travel optimizer, (11) rotation priority
-> lists authored from ClassCodex, (12) skipping already-satisfied guide steps up
-> front instead of walking to them.
+> and the roadmap items requested earlier — (6) auto-login every bot at server start,
+> (7) the `LibRover`-style travel optimizer, (11) rotation priority lists authored
+> from ClassCodex. (12) *skipping already-satisfied guide steps up front* is **done**,
+> patch 0033; (13) *persisting each bot's guide + step so a login resumes at the
+> frontier* is **done**, patch 0034 (`characters.character_bot_route`; verified live —
+> `Bot 'Botwarrior' resumed guide route '...' at step 81/155` across a worldserver
+> recreate, plus the four fallback paths). (14) *splitting the roadmap out to
+> `ROADMAP.md`* is requested but not done — `AGENTS.md` is ~3 200 lines and loads on
+> every task; see the roadmap entry for the requirements (content-preserving move,
+> stable item numbers, `AGENTS.md` keeps only status/architecture/config/commands).
 >
-> **Live stack state at handoff:** 3 bots online questing (`Botwarrior` 7,
-> `Everard` 10, `Morlune` 10), `RestartCount = 0` for worldserver/bnetserver/db,
-> series is **26 patches** and `apply-patches.sh --check` is OK, `trinitycore/` is
-> clean on `master` (`09cb31a5e3`), image `trinitycore/trinitycore:local`
-> (`09cb31a5e330+`). `Bot.Questing.Debug=1` and `Bot.Rotation.Debug=1` are left ON
-> in the dev `configs/worldserver.conf`.
+> **Live stack state at handoff:** `Botwarrior` (guid 14, level 9, questing
+> `Elwynn Forest (1-70)` at step 104/155) online; `RestartCount = 0` for
+> worldserver/bnetserver/db; series is **34 patches** and `apply-patches.sh --check` is OK;
+> `trinitycore/` is clean on `master` (`a352b1fa90`, == `origin/master`) and also carries a
+> local **`bots` branch** (34 commits ahead, the hybrid dev branch — see *Packaging* and
+> `local_sql_fixes/cpp/README.md`); image `trinitycore/trinitycore:local` (`a352b1fa9017+`).
+> `Bot.Questing.Debug=1` and `Bot.Rotation.Debug=1` are left ON in the dev
+> `configs/worldserver.conf`.
+
+> **Verified live in the P0 run (2026-09-24):** `skipped 21 already-satisfied step(s),
+> now at 29/155` (the pre-filter jumps to the frontier in one tick);
+> `attacking 'Kobold Miner' (entry 40) for item 773 of quest 47` and
+> `looted 'Kobold Miner' (entry 40)` (the item hunt, five bots at once);
+> `completed objectives for quest 47`; `turned in quest 47`, `turned in quest 60`,
+> `turned in quest 62`; `credited the exploration at the guide point instead of its
+> bound trigger(s) (id 88 (map 0, -9843, 127, 5, radius 10, ...))`; quests 47/60/62 all
+> reach `status = 1`. The previously stuck prerequisite chain then cascades exactly as
+> the old handoff hypothesised: `turned in quest 26150` (its `PrevQuestID` is 60) and
+> then `accepted quest 106`, `accepted quest 85`, `accepted quest 88`,
+> `accepted quest 76` — quests no bot could ever take before, because their chain head
+> never completed. Rewarded quests per bot: 18/18/19/19/15.
 >
 > **Resume commands:**
 > ```bash
+> local_sql_fixes/cpp/work.sh status                  # branch / series / upstream state FIRST
+> local_sql_fixes/cpp/work.sh publish                 # if you worked on the bots branch
 > local_sql_fixes/cpp/apply-patches.sh --check        # series still applies
+> ./build-trinitycore.sh --print-plan                 # which build mode (series vs tree)
 > ./build-trinitycore.sh                             # rebuild local image (ccache is fast)
 > docker compose up -d --force-recreate worldserver bnetserver
 > tools/rotation-compiler/import-rotations.sh        # if bot_rotation data changed
@@ -240,6 +299,15 @@ existing Midnight stack; the base server instructions above are unaffected unles
 |**Rotation priority lists authored from ClassCodex** (client addon's per class/spec priority prose → `bot_rotation_condition` SQL drafts) | ❌ **not implemented** — reference located and format examined 2026-09-25. Roadmap item 11 |
 |**Step diagnostics** (`Bot.Questing.Debug`: step cursor + why a step cannot proceed; patches 0023/0025/0026) | ✅ **implemented + verified live (2026-09-25)** |
 |**Distant accept travels to its giver** (accept gets the travel watchdog, NPC search 400 yd; patch 0024) | ✅ **implemented + verified live (2026-09-25)** — quest 37112 accepted + turned in |
+|**Every skipped quest step explains itself** (accept gate breakdown incl. `CanTakeQuest`'s checks, turn-in/objective/kill/use guards, unresolved `goto`, `talk`, unknown actions; patch 0027) | ✅ **implemented + verified live (2026-09-24)** — the "silent skips" it exposed are correct class/race-variant and already-rewarded skips |
+|**Item objectives are hunted** (`collect` steps resolve their drop source via `creature_loot_template` → `creature_template_difficulty.LootID` and kill+loot it; shared `LootKilledTarget`; patch 0027) | ✅ **implemented + verified live (2026-09-24)** — `attacking 'Kobold Miner' (entry 40) for item 773 of quest 47` |
+|**Distant objective creatures are walked to, not chased** (point move beyond 30 yd; `MoveChase` silently stalls on a rejected long spline; patch 0029) | ✅ **implemented + verified live (2026-09-24)** — root cause of the 150 yd stand-still found in the log (25 rejected player splines) |
+|**Hunt keeps its target** (no per-tick 250 yd grid re-scan; patch 0030) | ✅ **implemented (2026-09-24)** |
+|**AREATRIGGER ("explore") objectives are credited** (guide's own exploration point via the core's own credit calls, incl. `AreaExploredOrEventHappens` for `QUEST_FLAGS_COMPLETION_AREA_TRIGGER`; faithful trigger announce kept when a bound trigger is at that point; patch 0031) | ✅ **implemented + verified live (2026-09-24)** — quest 62 credited for all five bots and turned in (`turned in quest 62`); the bound rows are stale (server-side: trigger 88 at `-9843, 127, z 5`, 197 at `-9796, 157, z 25`, i.e. deep underground vs. the kobold camp at z 62-71) |
+|**Rejected approach splines are retried** (a dropped spline leaves the point generator installed but motionless; retry when the target does not get closer; patch 0032) | ✅ **implemented (2026-09-24)** — 32 `_checkPathLengths` rejections seen live |
+|**Route pre-filter** (`SkipSatisfiedSteps`: the cursor seeks past steps the bot has already satisfied instead of re-walking them after every restart; patch 0033) | ✅ **implemented + verified live (2026-09-24)** — `skipped 21 already-satisfied step(s), now at 29/155` in one tick (was a ~12-minute walk); motivated by 340/160/96/60 already-done steps logged in one run |
+|**Persisted route cursor** (`character_bot_route`: guide key + step + goal, written as the cursor moves and on logout, resumed on login when the goal is unchanged; patch 0034) | ✅ **implemented + verified live (2026-09-24)** — see *Persisted guide cursor* |
+|**Item objectives complete and turn in** (the hunt's end-to-end result) | ✅ **verified live (2026-09-24)** — quests 47 (10× Gold Dust) and 60 (8× Large Candle) reach `status = 1` and log `turned in quest 47` / `turned in quest 60` for several bots |
 
 ### Verified result (2026-09-23)
 
@@ -795,8 +863,9 @@ Packaging files (outside `trinitycore/`, tracked normally):
 |`tools/gear-compiler/compile_gear.py`|Parses Zygor's `Item-Statweights.lua` into `bot_gear*` rows (reuses the rotation compiler's WDC5 reader); `--check` / `--coverage` report ruleset counts and how many client items each mapped item type matches.|
 |`tools/gear-compiler/import-gear.sh`|Applies the gear schema, compiles the stat weights and imports them (idempotent).|
 |`docs/bot-autogearing.md`|Autogearing design: the addon's scoring/validity/equip rules, what the server replaces, the `BotGearMgr` runtime plan and the verification plan.|
-|`build-trinitycore.sh`|Adds `--no-patches` and preflights the series before compiling.|
-| `update-trinitycore.sh` | Fast-forward guard + `origin/master` patch preflight; `--no-patches` passthrough. |
+|`build-trinitycore.sh`|Adds `--no-patches` and `--print-plan`; preflights the series before compiling and detects a working tree that already carries the framework (no double `git apply`); warns when local `master` is not `origin/master`.|
+| `update-trinitycore.sh` | Fast-forward guard + `origin/master` patch preflight; `--no-patches` passthrough; reports/rebase (`--rebase-bots`) the local `bots` dev branch. |
+|`local_sql_fixes/cpp/work.sh`|Hybrid workflow: `start` (branch seeded one commit per patch), `status`, `rebase` (fetch + rebase onto `origin/master`), `publish` (re-export `patches/` with stable names/numbers, verify against `master`), `finish` (back to `master`), `log`.|
 
 ### Flow (what the framework does)
 
@@ -879,8 +948,9 @@ derived automatically. `create` allocates a **dedicated game account** for the b
 shared `Bot.Test.Email` Battle.net account (see below) and reports it; `login` reuses the
 same `BotMgr::LoginBot` path as the startup test bot; `logout` marks the session for
 removal by `World::UpdateSessions()` (patch 0003); `invite` runs the normal party-invite
-path (patch 0004). `list` prints each session's name, guid, game account, goal and world
-state. `goal` persists the goal to `character_bot_goal` (patch 0008; see *Bot goals*).
+path (patch 0004). `list` prints each session's name, guid, game account, goal, rotation
+and route frontier (`Human Starter@29/155`, patch 0034) plus its world state. `goal`
+persists the goal to `character_bot_goal` (patch 0008; see *Bot goals*).
 
 Access is gated by five new RBAC permissions in the reserved **custom 1000+ range**:
 
@@ -1522,6 +1592,184 @@ Bot guide manager loaded 15 route(s), 12072 quest starter(s), 107 guide chain li
 `RestartCount = 0`. The chain is real data: `Human Starter`'s `next` is
 `Elwynn Forest (1-70)`, exactly what the client suggests.
 
+### Quest-step diagnostics, item and exploration objectives (2026-09-24, patches 0027-0031)
+
+The prioritised roadmap's P0 ("unblock questing") is patches 0027-0031. Everything
+below was found by the instrumentation itself; the section exists because three
+*different* root causes were hiding behind one symptom ("bots sit at Elwynn step ~30
+and nothing happens").
+
+**Patch 0027 — every skipped quest step names itself.** The four `DoAccept` exits that
+were still silent now report, and the fourth (`!CanTakeQuest`) prints a full gate
+breakdown built from `Player::CanTakeQuest`'s checks — level (against
+`GetQuestMinLevel`, i.e. the client's `ContentTuning`), race mask, class mask, skill,
+min/max reputation, prerequisite quest (with the state of that quest), breadcrumb
+target, `CONDITION_SOURCE_TYPE_QUEST_AVAILABLE` conditions, the `disables` table and
+the expansion gate — plus the same treatment for `DoTurnIn`, `DoHint`, `DoKill`, a
+`goto` with no resolvable coordinate, a `talk` step that only records its NPC, and any
+action with no handler. A rejected accept also runs the core's own failure path
+(`CanTakeQuest(quest, true)`), so `Logger.misc` can name the exact core reason.
+
+Live result: the "silent skips" the previous handoff suspected are **not** a blocker.
+The overwhelming majority are correct skips of the compiler-flattened **class/race
+variants** of a guide step group (`class mask 128 excludes this class` — the human
+mage's variant of a warrior step) and of already-rewarded content
+(`quest is already in the log, nothing to accept (rewarded)`). The real blocker was a
+different thing entirely: an unfinished quest chain the route kept re-entering.
+
+**Patch 0027 — item objectives are hunted, not skipped.** A `collect` step carries no
+creature id (8,077/8,077 of them in the imported guides), so an *item* objective
+("8x Large Candle", "10x Gold Dust") could never be progressed: the step advanced and
+its turn-in looped forever. `BotQuestMgr` now resolves the drop source from the world
+DB — `creature_loot_template` → `creature_template_difficulty.LootID` (that is where a
+creature's loot id lives on this branch; `creature_template` has no `lootid`), with one
+level of `reference_loot_template` — and kills + loots it exactly like a `kill` step.
+Corpse looting moved out of `DoKill` into a shared `LootKilledTarget` that runs once
+per action tick for *every* step, because a `collect` step can land the killing blow
+too. Coverage: **8,401 of the imported guide steps (3,953 quests)** have an ITEM
+objective. Verified live: `Bot 'Botwarrior' attacking 'Kobold Miner' (entry 40) for
+item 773 of quest 47`.
+
+**Patch 0029 — a distant objective creature is walked to, not chased.** The first item
+hunt stalled: five bots stood still 150 yd from the nearest Kobold Miner, losing
+health, with every rotation cast failing (`failed with result 118`/`13`) on an
+out-of-range target. The log held the cause — **25 rejected player moves**:
+
+```
+MoveSplineInitArgs::Validate: expression '_checkPathLengths()' failed for Player-1-0000000C
+```
+
+`MoveChase` calculates a path whose length does not match the straight line, the spline
+is dropped, `ChaseMovementGenerator` never retries, and `EngageObjectiveCreature`'s
+"already chasing" guard then keeps the bot there forever. Beyond 30 yd the bot now uses
+a **point move** — the mechanism every guide step already travels hundreds of yards
+with — and only attacks and faces the target inside that range. The hunt also looks for
+its drop source *before* walking to the guide's hint coordinate: once the approach is
+under way the bot is moving away from that point, so insisting on it made the two
+movements fight each other every tick.
+
+**Patch 0031 — AREATRIGGER ("explore") objectives are credited at the guide's point.**
+Quest 62 *The Fargodeep Mine* is "Scout through the Fargodeep Mine (1)" (wowhead), it
+carries `QUEST_FLAGS_COMPLETION_AREA_TRIGGER` (`Flags = 12`), it has no `ScriptName`,
+and its objective is `QUEST_OBJECTIVE_AREATRIGGER` (type 10, `ObjectID = -1`). In
+TrinityCore that objective is credited **only** when the client announces entering the
+trigger the quest is bound to (`WorldSession::HandleAreaTriggerOpcode`); there is no
+server-side auto-credit and the objective has no usable id of its own. A socket-less
+bot never sends that packet, so the objective stayed at 0 and the turn-in looped —
+which is what wedged the whole Goldshire chain (47/60/62) behind it.
+
+Patch 0028 first tried the faithful route (walk to the bound trigger and send the
+packet), and the live run rejected it: three bots walked 600 yd to trigger 88, ended at
+`(-9830.3, 123.3, 4.6)` — under the world, inside the mine — and died. The
+`areatrigger_involvedrelation` rows for quest 62 (triggers 88 and 197) sit at
+`(x, 0, 0)`; the mine's tunnel (38 `Kobold Tunneler` spawns, z 3-54) runs from
+(-9907…-9733, y 82…238), so the sphere is in solid rock. **The relation data is stale,
+this is not missing core functionality** — so the bot now walks the guide's *own*
+exploration point (on the surface, where Zygor says to scout) and credits the objective
+with the core's own sequence, the same one the handler performs after a client
+announcement: `Player::SetQuestObjectiveData(objective, 1)` +
+`SendQuestUpdateAddCreditSimple(objective)`, then `AreaExploredOrEventHappens` for a
+`QUEST_FLAGS_COMPLETION_AREA_TRIGGER` quest, then `CompleteQuest` when
+`CanCompleteQuest` allows — exactly the sequence `HandleAreaTriggerOpcode` performs
+after the client announces its presence. The explored flag is the part that matters:
+`CanCompleteQuest` refuses such a quest while `QuestStatusData::Explored` is false, so
+crediting the objective alone left quest 62 INCOMPLETE with its turn-in looping. The
+handling is driven by "is this an incomplete exploration quest" (AREATRIGGER objective
+or the completion-area-trigger flag), not by "is the objective uncredited", so a bot
+whose objective an earlier run already credited still gets its quest finished; every
+call on that path is idempotent.
+
+The faithful path stays **first** and is picked up automatically if the data is ever
+fixed: a trigger the bot already stands inside is announced, and one within 40 yd of the
+guide's point is walked to and announced; only the "600 yd away, under the world" rows
+are refused.
+
+**Patch 0030 — the hunt keeps its target** instead of re-scanning the grids within
+250 yd four times a second (a kill step already cached its target in
+`State::AttackTarget`; the hunt does now too).
+
+**Patch 0032 — a rejected approach spline is retried.** When a rejected spline
+(`_checkPathLengths()`) leaves the point generator installed but motionless, `MoveTo`'s
+own de-duplication would skip every retry and the bot would stand still for the rest of
+the step. `EngageObjectiveCreature` now re-issues the move when the distance to its
+target has not shrunk, throttled to one retry every two seconds. 32 rejections were
+logged in ten minutes of live play.
+
+**Patch 0033 — the route cursor seeks past what the bot has already done.** Every
+restart re-selects a bot's guide from step 0, so it walked hundreds of yards to accepts,
+turn-ins, objectives and travel hints whose quests it had already finished, and only
+learned that on arrival — that is what made every verification round look like a stall.
+`SkipSatisfiedSteps` now advances the cursor past steps that can never do anything again
+(quest rewarded or not on the log, objective already complete, `accept` already taken),
+up to 64 steps per tick, logging one summary line per run. Quest-less steps — the
+expensive travel hints and `talk` legs — follow the quest their guide step group names,
+else the last quest the guide mentioned, else (for a step that opens the route) the first
+quest-bearing step ahead, which is how the controller resolves them at runtime anyway.
+Deliberately conservative: an `accept` the step may still take, a
+`collect`/`kill` whose objective is unfinished, and an INCOMPLETE turn-in (which is what
+rewinds to its objective) are *not* satisfied, so the cursor stops at the live frontier.
+
+Measured before/after (one ten-minute window, five bots): 340
+`quest is not in the log, nothing to turn in`, 160 `kill step's quest is not in the log`,
+96 `quest is already in the log, nothing to accept (rewarded)`, 60
+`objective step's quest is not active` — i.e. the majority of the route was a re-walk
+that the pre-filter now skips.
+
+Objective-type coverage of the imported guides, for the follow-up work: MONSTER 17,431
+steps / 6,457 quests, ITEM 8,401 / 3,953, GAMEOBJECT 3,078 / 816, CRITERIA_TREE 1,059 /
+428, AREA_TRIGGER_ENTER 684 / 213, PROGRESS_BAR 668 / 242, TALKTO 630 / 185, AREATRIGGER
+65 / 47. AREA_TRIGGER_ENTER/EXIT (19/20) are credited by *area trigger entities*
+(`AreaTrigger.cpp` → `UpdateQuestObjectiveProgress`), which are server-side, so those
+need no client packet — untested here.
+
+### Persisted guide cursor (2026-09-24, patch 0034)
+
+`BotQuestMgr`'s route cursor used to live in memory only, so every worldserver
+start re-selected a guide from step 0 and relied on the patch-0033 pre-filter to
+walk the route back to the frontier. Patch 0034 persists the frontier itself.
+
+**Storage.** `characters.character_bot_route` (`guid` PK, `guide_key`, `step`,
+`goal`) — schema shipped by the patch
+(`sql/updates/characters/master/2026_09_25_01_characters.sql`, applied by the
+worldserver auto-updater like `character_bot_goal`). `BotMgr` owns the access
+(`LoadBotRoute` on login, `SaveBotRoute`, `BotRouteCursor` cache) exactly as it
+owns the goal; `BotQuestMgr` decides when to write.
+
+**Writing.** `BotQuestMgr::Advance` marks the cursor dirty and
+`MaybeSaveRouteCursor` (run once per controller tick) flushes it at most once
+per `ROUTE_CURSOR_SAVE_MS` (2 s). A guide transition is written **immediately**
+(`SaveRouteCursor` in the `next`-guide branch): the stored key and step must
+never be persisted apart, or a resume would execute a step of the wrong guide.
+Logout flushes unconditionally — `BotMgr::LogoutBot` calls
+`BotQuestMgr::FlushRouteCursor` *before* it drops the cursor cache, so whatever
+the bot was doing when it stopped is what the next login resumes. The two rewind
+paths (`RewindToQuestObjectives`, `RewindToUnfinishedQuest`) mark the cursor
+dirty too, since they move it backwards.
+
+**Resuming.** `BotQuestMgr::ResumeRouteCursor` runs once, in the `!state.Started`
+branch, before the normal `BotGuideMgr::SelectRoute` fallback:
+
+* no row, or the recorded `goal` is not the bot's current goal → the normal
+  selection (a goal change reselects the route from scratch);
+* a guide key that is not loaded / not importable (`BotGuideMgr::GetRouteByKey`
+  returning null) → the normal selection, never a guessed guide;
+* `step > Steps.size()` (stale after a re-import) → step 0 of the stored guide;
+* otherwise → that guide + step. `step == Steps.size()` is the legitimate
+  "route finished" cursor: the route-end handling (unfinished-quest rewind,
+  Zygor `next` chaining) runs right away instead of a full re-walk.
+
+The pre-filter stays as the correctness net, so a stale-but-valid cursor
+self-corrects on the first pass. `.bots list` shows the live frontier as a
+column (`Human Starter@29/155`; `BotQuestMgr::GetFrontier`, which replaced the
+never-called `GetRouteName`), and the resume logs
+`Bot 'X' resumed guide route '...' at step N/M`. The same information is visible
+directly in the DB:
+
+```sql
+SELECT c.name, r.guide_key, r.step, r.goal
+  FROM characters c JOIN character_bot_route r ON r.guid = c.guid;
+```
+
 ### Build / run / verify
 
 ```bash
@@ -1529,6 +1777,9 @@ cd /home/accoleon/wowmidnight
 
 # verify the out-of-tree patch series still applies to the current checkout
 local_sql_fixes/cpp/apply-patches.sh --check
+
+# which branch the checkout is on, and branch/series/upstream drift
+local_sql_fixes/cpp/work.sh status
 
 # rebuild the local image with the framework (PCH change => effectively a full game build)
 ./build-trinitycore.sh
@@ -1549,14 +1800,24 @@ docker exec wowmidnight-db mysql -uroot -ptrinitycore characters -e \
 # rotation data (M4)
 tools/rotation-compiler/import-rotations.sh --check
 
+# persisted guide frontier of every bot (patch 0034)
+docker exec wowmidnight-db mysql -uroot -ptrinitycore characters -e \
+  "SELECT c.name, r.guide_key, r.step, r.goal FROM characters c
+     JOIN character_bot_route r ON r.guid = c.guid;"
+
 # autogearing data (Zygor gear advisor -> bot_gear*)
 tools/gear-compiler/import-gear.sh --check
 tools/gear-compiler/compile_gear.py --check --coverage
 ```
 
-### Packaging: out-of-tree C++ patches (2026-09-23)
+### Packaging: dev branch + out-of-tree C++ patch series (2026-09-24)
 
-The framework is a **patch series**, not a branch, so upstream can be tracked cleanly.
+The framework is carried by a **patch series** that is *developed on a local
+`bots` branch* and *published* into `patches/`. The shipped artifact is still the
+series, because `trinitycore/` is a nested clone this repo ignores
+(`.gitignore: /trinitycore/`) whose only remote is upstream — a branch there
+cannot be pushed or backed up, while the series lives in *this* repo's history
+and is what the Dockerfile applies.
 
 - `trinitycore/` stays on `master` and clean; the framework is carried by the series
   `0001-Bots-server-side-player-bot-framework-initial-login-.patch` (the old `bots`
@@ -1617,20 +1878,68 @@ The framework is a **patch series**, not a branch, so upstream can be tracked cl
   detail, so a travelling step logs once), and
   `0026-Bots-log-the-guide-step-cursor-Bot.Questing.Debug.patch` (logs every step
   entry — index/total, action, quest, npc, travel target — because a step that
-  neither fails nor times out left no trace).
+  neither fails nor times out left no trace), and
+  `0027-Bots-explain-skipped-quest-steps-and-hunt-item-objective.patch` (every
+  remaining silent `DoAccept`/`DoTurnIn`/`DoHint`/`DoKill`/`DoUse` exit names itself,
+  including a full `Player::CanTakeQuest` gate breakdown; a `collect` step with an
+  uncollected ITEM objective resolves its drop source from
+  `creature_loot_template` → `creature_template_difficulty.LootID` and hunts it, with
+  corpse looting shared as `LootKilledTarget`), and
+  `0028-Bots-credit-exploration-objectives-by-announcing-area-triggers.patch`
+  (first cut of the AREATRIGGER handling: walk to the bound trigger and send the
+  packet the client sends), and
+  `0029-Bots-walk-to-a-distant-objective-creature-instead-of-chasing.patch` (beyond
+  30 yd a target is approached with a point move, because `MoveChase`'s spline is
+  dropped for long paths and the chase generator then never retries), and
+  `0030-Bots-keep-the-hunted-drop-source-between-ticks.patch` (the hunt caches
+  `State::AttackTarget` instead of re-scanning 250 yd of grids every tick), and
+  `0031-Bots-credit-exploration-objectives-at-the-guide-point.patch` (replaces 0028's
+  trigger walk — the bound rows are stale — with the core's own objective-credit
+  sequence at the guide's exploration point, including
+  `AreaExploredOrEventHappens` for a `QUEST_FLAGS_COMPLETION_AREA_TRIGGER` quest,
+  keeping the announce path for a trigger at that point), and
+  `0032-Bots-retry-an-approach-whose-spline-was-rejected.patch` (a rejected spline
+  leaves the point generator installed but motionless, so the approach is re-issued
+  when the target does not get closer), and
+  `0033-Bots-seek-the-route-cursor-past-steps-the-bot-has-already-done.patch`
+  (`SkipSatisfiedSteps` seeks the cursor past steps that can never do anything again,
+  so a restart does not re-walk a finished route), and
+  `0034-Bots-persist-the-guide-route-cursor-and-resume-it-on.patch` (the
+  `character_bot_route` cursor — guide key + step + the goal it was recorded
+  under — written by `BotMgr::SaveBotRoute` as the route advances (throttled, and
+  immediately on a guide transition) and on logout via
+  `BotQuestMgr::FlushRouteCursor`; `BotQuestMgr::ResumeRouteCursor` resumes it on
+  login when the goal still matches, `BotGuideMgr::GetRouteByKey` resolves the
+  stored key, and `.bots list` shows the frontier).
   Patches are applied in lexical order.
+- **Development happens on a local `bots` branch** in `trinitycore/`, managed by
+  `local_sql_fixes/cpp/work.sh` (`start` seeds the branch from the series with one commit
+  per patch, `status`, `rebase` for upstream, `publish` to re-export `patches/`, `finish`
+  to return to `master`). `publish` preserves each number's file name and ignores the
+  cosmetic `From <sha>` mail line, so a publish is a no-op unless code changed and the
+  `patch 00NN` numbering used throughout these notes stays valid. The branch is disposable:
+  everything published is reproducible from the series alone. Full workflow in
+  `local_sql_fixes/cpp/README.md`.
 - `docker/Dockerfile.trinitycore` copies the patch directory into the builder stage and
   `git apply`s each `*.patch` before cmake runs, so the host tree is never modified and a
   killed build cannot dirty it. `APPLY_LOCAL_PATCHES=0` (or `--no-patches`) builds vanilla
-  upstream for comparison. The resulting `worldserver --version` is
-  `6155a12ae8f4+ ... (master branch)`: upstream base plus the dirty `+` marking the series.
+  upstream for comparison, and the Dockerfile's own application step is skipped
+  automatically when the copied tree already carries the framework (the applied working
+  tree, or the `bots` branch): `./build-trinitycore.sh --print-plan` reports which mode a
+  build takes. The resulting `worldserver --version` is `<upstream-sha>+ ... (master
+  branch)` from the series (the `+` marks the dirty tree) or `<branch-sha> ... (bots
+  branch)` from the branch.
 - `./build-trinitycore.sh` preflights the series (`apply-patches.sh --check`) before the
   long compile; `update-trinitycore.sh` does the same against `origin/master` **before**
   fast-forwarding, so an upstream conflict aborts with a rebase hint and leaves the current
-  build intact.
+  build intact. `update-trinitycore.sh` also reports how far the local `bots` branch is
+  behind (`--rebase-bots` rebases it).
 - For hands-on work: `apply-patches.sh --apply` puts the series in `trinitycore/` for
-  editing, `--revert` removes it, `--check` verifies in a throwaway `git worktree`. Adding a
-  patch, rebasing a conflict and regenerating the series are documented in
+  editing, `--revert` removes it, `--check` verifies in a throwaway `git worktree`.
+  `--apply` refuses when the framework sources are already present (committed branch or
+  applied series) and `--revert` refuses to reverse-apply a committed branch, so the two
+  workflows cannot silently double up. Adding a patch, rebasing a conflict and
+  regenerating the series are documented in
   `local_sql_fixes/cpp/README.md`.
 
 ### Roadmap / next steps
@@ -1808,12 +2117,15 @@ The framework is a **patch series**, not a branch, so upstream can be tracked cl
       target that already has its debuff (`Morlune` re-applied `34914` eleven
       times then `589`); fix with `target_aura_missing` rows per spec or by
       extending `DefaultGatesPass` with the same one-line gate.
-   10. **M3: collect/loot objectives can stall (observed).** `Everard` burned its
-      whole retry budget on `quest 60` (`step 31, collect`, attempts 1→30)
-      without progressing, i.e. the "collect" path needs the same
-      objective-progress handling that kill steps got in patch 0017 — the guide
-      `collect` steps carry no `npc_id` (8,077 of 8,077) so the runtime has to
-      resolve the objective from `quest_objectives` and loot the right creature.
+   10. ~~**M3: collect/loot objectives can stall (observed).**~~ **Done (2026-09-24,
+      patches 0027/0029/0030):** `BotQuestMgr` resolves a `collect` step's ITEM
+      objective drop source from the world DB (`creature_loot_template` →
+      `creature_template_difficulty.LootID`) and hunts it like a kill step, walks to
+      distant targets with a point move (`MoveChase` stalls on a rejected long
+      spline), and caches the hunted creature. Verified live:
+      `attacking 'Kobold Miner' (entry 40) for item 773 of quest 47`. GAMEOBJECT
+      objectives (3,078 steps) are still unhandled — the hint-coordinate walk is
+      all there is.
    11. **Rotation priority lists + ClassCodex as the authoring reference
       (requested 2026-09-25).** The rotation system already *is* a priority
       list: `bot_rotation` rows are an ordered list per spec (`step_index`,
@@ -1880,12 +2192,88 @@ The framework is a **patch series**, not a branch, so upstream can be tracked cl
       (`Bot.Questing.Debug`) reporting how many steps the filter skipped.
       This also shortens the "route exhausted → idle" window after a restart and
       keeps the bots near the real frontier of their guide.
+      **Done (2026-09-24, patch 0033):** `IsStepSatisfied` + `SkipSatisfiedSteps`
+      (up to `MAX_STEP_SKIP` = 64 steps per tick, one summary log line per run).
+      Quest-less steps follow their guide step group, else the last quest
+      mentioned, else the first quest-bearing step ahead. Steps that could still
+      do something (an `accept` the step itself may take, an unfinished
+      `collect`/`kill`, an INCOMPLETE turn-in) are deliberately not skipped.
+      Verified live: the five bots jumped `7/155 → 29/155` in one tick
+      (`skipped 21 already-satisfied step(s)`), reaching the live frontier within
+      a minute of login instead of re-walking the route for twelve.
+   13. **Persist the bot's current guide and step; resume on login (requested
+      2026-09-24; type: questing optimization).** Today `BotQuestMgr` keeps the
+      cursor in memory only, so every worldserver start re-selects a guide from
+      step 0 and relies on the patch-0033 pre-filter to walk the route back to
+      the frontier. Persist `(guid, guide_key, step)` per bot (e.g.
+      `character_bot_route`, written on `Advance` and on route transitions) and,
+      for the `questing`/`leveling` goal, resume at that guide+step on login.
+      Conditions and fallbacks:
+      * the stored cursor is only used while the bot's **goal is unchanged**
+        (`character_bot_goal`); a goal change reselects the route from scratch;
+      * if the stored guide key is not among the loaded `bot_guide_step` guides,
+        or the step index is out of range for it, fall back to **step 0 of that
+        guide** and let the pre-filter (patch 0033) skip whatever is already done
+        — never fail the login or guess a different guide;
+      * the pre-filter stays as the correctness net, so a stale-but-valid cursor
+        self-corrects on the first pass instead of trusting the DB blindly;
+      * guidance to self-check (the requests above): if the retrieved guide/step
+        is "incorrect" for the loaded routes, start at step 0 of that guide and
+        re-derive the frontier from quest completions.
+      Payoff: one guide load + a cursor jump instead of a full route walk after
+      every restart; it also makes the live frontier observable in the DB.
+      **Done (2026-09-24, patch 0034):** `characters.character_bot_route`
+      (`guid`, `guide_key`, `step`, `goal`; schema shipped by the patch,
+      `sql/updates/characters/master/2026_09_25_01_characters.sql`) is written by
+      `BotMgr::SaveBotRoute` as the cursor moves — throttled to one write per 2 s
+      (`ROUTE_CURSOR_SAVE_MS`), immediately when the guide changes (a guide key
+      and a step must never be persisted apart) and unconditionally on logout
+      (`BotQuestMgr::FlushRouteCursor`, called from `BotMgr::LogoutBot`).
+      `BotQuestMgr::ResumeRouteCursor` (run once, when the controller first ticks
+      a bot) applies the conditions above: the row is ignored when its recorded
+      `goal` is not the bot's current goal, an unknown/not-imported guide key
+      falls back to `BotGuideMgr::SelectRoute` (never a guessed guide), and a step
+      past the end of the guide restarts that guide at step 0 — the patch-0033
+      pre-filter then re-derives the frontier. `step == Steps.size()` is kept as
+      the legitimate "route finished" cursor, so the route-end handling
+      (unfinished-quest rewind, Zygor `next` chaining) runs instead of a re-walk.
+      `BotGuideMgr::GetRouteByKey` resolves the stored key, loading the guide on
+      demand. `.bots list` gained a frontier column
+      (`Human Starter@29/155`, `BotQuestMgr::GetFrontier`); `GetRouteName` (which
+      had no callers) was replaced by it.
+   14. **Split the roadmap out of `AGENTS.md` (requested 2026-09-24).** The
+      documentation in `AGENTS.md` has grown to ~3 000 lines: the *RESUME HERE*
+      handoff block, the per-feature sections and the *Roadmap / next steps*
+      list all live in one file that is loaded into context on every task, so
+      the roadmap is buried in history and every agent turn pays for ~90 KB it
+      does not need. Move the planning material to a sibling **`ROADMAP.md`**
+      (the resume/handoff block + the prioritised item list with their plans
+      and statuses; the *Verified results* log stays) and leave a short
+      pointer in `AGENTS.md` — the current-status table, the *RESUME HERE*
+      summary line and a link such as
+      *"Open work: see [`ROADMAP.md`](ROADMAP.md)"*. Requirements: no content
+      loss (the git history is the only backup, so the move must be a
+      `git mv`-style relocation, not a rewrite), the roadmap keeps its stable
+      item numbers so existing references (`roadmap item 6/7/11/13`) still
+      resolve, and `AGENTS.md` shrinks to the parts a task actually needs
+      (status, architecture, config, build/verify commands). Split in the same
+      pass if the *Status* table is also too long: move per-patch *Verified
+      results* rows to a `CHANGELOG.md` section of `ROADMAP.md` and keep only
+      the current-state rows in `AGENTS.md`.
 5. Persist bot accounts/characters metadata and support pools of bots (mirroring
    `RandomPlayerbotMgr`), plus relogin-on-disconnect.
 6. ~~Decide the long-term packaging.~~ **Resolved (2026-09-23):** the framework is an
    out-of-tree patch series in `local_sql_fixes/cpp/patches/`, applied by the Docker build.
    `trinitycore/` stays on vanilla `master` and `update-trinitycore.sh` fast-forwards it.
    The in-repo `bots` branch was retired.
+   **Extended (2026-09-24, hybrid workflow):** development moved back onto a local `bots`
+   branch *inside* `trinitycore/` (managed by `local_sql_fixes/cpp/work.sh`), with the patch
+   series kept as the shipped artifact — `work.sh publish` re-exports it with stable names
+   and numbers, and the build handles either state (`build-trinitycore.sh --print-plan`).
+   Rationale: `trinitycore/` is gitignored by this repo and its only remote is upstream, so
+   a branch there is neither pushable nor backed up, while the series is committed history
+   here; and the branch makes upstream integration one `git rebase` instead of a `git am`
+   over 34 patches. See `local_sql_fixes/cpp/README.md`.
 
 ### Notes / risks
 
@@ -1923,8 +2311,10 @@ wowmidnight/
 ├── initdb/01-create-databases.sh# mysql first-boot init (DBs + trinity user)
 ├── mysql/                       # MySQL data directory (persistent)
 ├── tdb/                         # TDB_full_{world,hotfixes}_1210.26091_*.sql
-├── local_sql_fixes/             # local DB fixes (world/characters) + cpp/patches C++ series
+├── local_sql_fixes/             # local DB fixes (world/characters) + cpp/ (patch series + work.sh branch workflow)
 ├── tools/                       # guide-compiler + rotation-compiler + gear-compiler (local data import)
+├── docs/                        # designs (bot-questing-strategy, bot-autogearing)
+│   └── reference/               # vendored upstream reference material (gm-commands.md)
 ├── client/                      # btrfs reflink (CoW) copy of the 12.x client
 ├── logs/                        # extraction logs + worldserver/, bnetserver/ appender logs
 ├── extract-client-data.sh       # 4-stage extraction pipeline
@@ -2198,6 +2588,36 @@ docker compose up -d
 ```
 
 ---
+
+### GM / console command reference
+
+- Upstream list: <https://trinitycore.info/how-to/gm-commands> ·
+  source: <https://github.com/TrinityCore/tc-wiki/blob/main/how-to/gm-commands.md>
+- **Local copy:** [`docs/reference/gm-commands.md`](docs/reference/gm-commands.md)
+  (fetched 2026-09-24 from `TrinityCore/tc-wiki` @ `9bc42dab`; the file carries the
+  provenance header and an unmodified table below it).
+
+Why it matters here: verification on this stack is done **without a game client**, so
+every check that a console-capable command can perform is cheaper than logging the
+Burralis client in. The wiki list does not say who may call a command — the
+`Console::Yes`/`Console::No` flag in `trinitycore/src/server/scripts/Commands/*.cpp`
+(plus the caller's RBAC permission) does. Console-capable commands run from this host
+with:
+
+```bash
+printf 'server info\n' | timeout 5 script -qec "docker attach wowmidnight-worldserver" /dev/null
+```
+
+`script -qec` supplies the pty the TrinityCore console needs; without it the attach
+consumes stdin and the command is never read (and the per-command `timeout` matters:
+the attach does not detach on EOF, it just blocks). Commands that need a *selected*
+target/player or a live client session (`.gm on`, `.tele` on self, target-based
+`.character` subcommands) cannot be driven this way; `.character <name> ...` forms that
+name their target can. This stack's `.bots login|logout|create|list|goal|rotation` are
+console-capable, `.bots invite` is not (needs an invoking player in a group). For
+anything the console cannot express on a **bot**, use the bot's synthetic-packet path
+(`BotMgr`/`BotQuestMgr` already drive quest accept/turn-in and loot that way) — bots
+never receive packets, so a GM command cannot act *as* a bot.
 
 ## Self-updating
 
@@ -2768,4 +3188,95 @@ bot diag:   2026-09-25: patches 0023-0026 make a stuck quest step explain itself
                those guards (patch 0027) and then fix the step that actually fails.
                `RestartCount = 0` for worldserver/bnetserver/db; series is 26 patches,
                `apply-patches.sh --check` OK.
+bot route:  2026-09-24: patch 0034 persists the questing frontier. New
+             `characters.character_bot_route` (guid, guide_key, step, goal;
+             `sql/updates/characters/master/2026_09_25_01_characters.sql`, applied by the
+             auto-updater: `Applying update "2026_09_25_01_characters.sql" 'BF08D07'`),
+             written by `BotMgr::SaveBotRoute` as the cursor moves (throttled to
+             `ROUTE_CURSOR_SAVE_MS` = 2 s, immediately on a guide transition) and flushed
+             on logout from `BotMgr::LogoutBot`; resumed on login by
+             `BotQuestMgr::ResumeRouteCursor`, with `BotGuideMgr::GetRouteByKey`
+             resolving the stored guide. `.bots list` shows the frontier
+             (`Elwynn Forest (1-70)@81/155`). Verified live (image
+             `09cb31a5e330+`, `RestartCount = 0`):
+             * writes: a bot running the Elwynn (1-70) guide wrote step 60, then 81, then
+               82 as it quested (matching `character_bot_route` at each check), and the
+               row survived a container recreate;
+             * **resume across a worldserver restart**: `docker compose up -d
+               --force-recreate worldserver` -> `Bot 'Botwarrior' resumed guide route
+               'Leveling Guides\Classic (1-70)\Eastern Kingdoms\Elwynn Forest (1-70)' at
+               step 81/155` (no `starting guide route` line), i.e. the bot continued at
+               the frontier instead of step 0;
+             * exact step honoured: row edited to step 30 while the bot was offline ->
+               `resumed guide route '...' at step 30/155`, then the pre-filter skipped
+               30 -> 34 -> 40 -> 79 as it re-derived the frontier;
+             * step past the end: row set to 99999 -> `persisted step 99999 is past the
+               end of guide '...' (155 steps), restarting it` + `resumed ... at step
+               0/155`;
+             * goal mismatch: row's goal set to `raiding` -> `ignoring persisted guide
+               '...' step 79 (recorded for goal 'raiding', now 'questing')` + a fresh
+               `starting guide route`;
+             * unknown guide: row's key set to `Nonexistent\Guide` -> `persisted guide
+               'Nonexistent\Guide' is not loaded, selecting a route from scratch` +
+               `starting guide route 'Human Starter' (185 steps)`.
+             (Method note: the injected values must be written while the bot is *offline*
+             - a logged-in bot re-writes the row under its own live cursor, goal
+             included, so an update made in the same batch as the login is overwritten
+             before the resume reads it.) Series is now 34 patches;
+             `apply-patches.sh --check` OK.
+workflow:   2026-09-24: hybrid packaging — develop on a local `bots` branch in
+             `trinitycore/`, publish to the shipped patch series. New
+             `local_sql_fixes/cpp/work.sh` (`start` seeds the branch from the series with
+             one `git am` commit per patch, `status`, `rebase` = fetch + rebase onto
+             `origin/master`, `publish` = re-export `patches/` + verify, `finish` = back to
+             `master`, `log`); `apply-patches.sh`, `build-trinitycore.sh` (mode detection +
+             `--print-plan` + local-master warning) and `update-trinitycore.sh` (bots-branch
+             behind/ahead report, `--rebase-bots`) were extended; README rewritten around
+             the loop. Verified:
+             * `work.sh start` -> local `bots` branch, **34 commits**, order preserved
+               (`git log origin/master..bots`);
+             * `publish` twice in a row = "Series already up to date (34 patch(es))" with
+               identical checksums; a test commit published as `0035-Bots-...`, and after
+               resetting the branch the next publish reported
+               `Only in current: 0035-...` and removed it (`--check` OK afterwards);
+             * **fidelity**: after the branch had been re-seeded from the series, 24 of the
+               26 previously committed patches came back byte-identical (the other two
+               differ only by their legacy `-- / 2.55.0` signature trailer), and the
+               decisive check — commit the published series onto `origin/master`, then
+               `git diff` that tree against the `bots` tip — is **empty** (identical trees),
+               i.e. series ≡ branch;
+             * **real upstream move**: the fetch inside `work.sh rebase` pulled 2 new
+               upstream commits (`a352b1fa90` Disruptive Rounds, `b5422527b8` Dracthyr
+               starting level) and `git rebase origin/master` replayed all 34 framework
+               commits cleanly in one command (the case the old `git am`-over-34-patches
+               flow handled worst); the re-exported series applies to the new base and the
+               trees still match;
+             * build detection (`--print-plan`): clean `master` -> `APPLY_LOCAL_PATCHES=1`;
+               on `bots` -> `0`; series applied to the tree -> `0`; a real build from the
+               `bots` branch produced a working image whose
+               `worldserver --version` reads `... (bots branch)` (no `+`), i.e. the
+               Dockerfile no longer re-applies the series onto a tree that has it (the old
+               README recipe would have failed at `git apply` here);
+             * `apply-patches.sh --apply` refuses on the branch / on an applied tree and
+               `--revert` refuses a committed branch, so the two workflows cannot double up.
+             Incident found and fixed during verification: `git reset --hard` while a
+             previous `publish` had left the checkout on `master` moved **master** onto a
+             framework commit; restored with `git -C trinitycore branch -f master
+             origin/master`. `publish` now leaves the checkout where it found it, `status`
+             reports ahead/behind/diverged for local `master`, and `build-trinitycore.sh`
+             warns about it.
+             Follow-up the same day: `./update-trinitycore.sh --restart` fast-forwarded
+             `master` to the new upstream head `a352b1fa90`, preflighted the series, rebuilt
+             `trinitycore/trinitycore:local` (`worldserver --version` = `a352b1fa9017+ ...
+             (master branch)`, "image includes the local C++ patch series") and recreated the
+             servers; the auto-updater applied upstream's `2026_09_24_00_world.sql`,
+             `RestartCount = 0`, and the bot resumed on the new image:
+             `Bot 'Botwarrior' resumed guide route '...Elwynn Forest (1-70)' at step
+             102/155` (minutes later: `.bots list` = `Elwynn Forest (1-70)@104/155`,
+             DB row step 104 / goal 5) - i.e. the series still applies to a moved upstream
+             base with no rework. The re-export after that rebase differs from the
+             pre-rebase series only in hunk-header offsets (upstream moved line numbers in
+             `World.cpp` etc.) plus the `From`/`index` provenance lines: `git diff` on the
+             patch files shows **no changed content line**, and the decisive check above
+             (series applied to `origin/master` vs the `bots` tip) is still empty.
 ```

@@ -15,6 +15,7 @@
 #   -b, --build-type T   CMake build type: Release|RelWithDebInfo|Debug (default: Release)
 #       --testing        Also build the unit test suite (slower)
 #       --no-patches     Do not apply local_sql_fixes/cpp/patches (vanilla build)
+#       --print-plan     Report what would be built (patches applied or not) and exit
 #       --no-cache       Do not use Docker's build cache
 #       --no-ccache      Disable the persistent ccache build cache
 #       --plain          Disable fancy BuildKit progress output
@@ -36,6 +37,7 @@ NO_CACHE=0
 USE_CCACHE=1
 APPLY_PATCHES=1
 PROGRESS="auto"
+PRINT_PLAN=0
 
 log() { printf '\n=== %s ===\n' "$*"; }
 
@@ -51,6 +53,7 @@ Options:
   -b, --build-type T   CMake build type: Release|RelWithDebInfo|Debug (default: Release)
       --testing        Also build the unit test suite (slower)
       --no-patches     Do not apply local_sql_fixes/cpp/patches (vanilla build)
+      --print-plan     Report what would be built (patches applied or not) and exit
       --no-cache       Do not use Docker's build cache
       --no-ccache      Disable the persistent ccache build cache
       --plain          Disable fancy BuildKit progress output
@@ -68,6 +71,7 @@ while [ $# -gt 0 ]; do
         -b|--build-type) BUILD_TYPE="$2"; shift 2 ;;
         --testing)       BUILD_TESTING=1; shift ;;
         --no-patches)    APPLY_PATCHES=0; shift ;;
+        --print-plan)    PRINT_PLAN=1; shift ;;
         --no-cache)      NO_CACHE=1; shift ;;
         --no-ccache)     USE_CCACHE=0; shift ;;
         --plain)         PROGRESS="plain"; shift ;;
@@ -85,15 +89,44 @@ BRANCH="$(git -C "$SRC" symbolic-ref -q --short HEAD || echo detached)"
 log "Source"
 printf 'path   : %s\nbranch : %s\ncommit : %s\n' "$SRC" "$BRANCH" "$HEAD_REV"
 
+# The framework belongs on a local branch or in the patch series, never on a
+# moved `master`; a local master is the state nobody can reason about later.
+if [ "$BRANCH" = "master" ] && git -C "$SRC" rev-parse --verify -q origin/master >/dev/null; then
+    if [ "$(git -C "$SRC" rev-parse master)" != "$(git -C "$SRC" rev-parse origin/master)" ]; then
+        printf '\nWARNING: local master is not origin/master (%s commit(s) ahead/behind).\n' \
+            "$(git -C "$SRC" rev-list --count origin/master..master)"
+        printf '         restore it with: git -C %s branch -f master origin/master\n' "$SRC"
+    fi
+fi
+
 if [ -n "$(git -C "$SRC" status --porcelain)" ]; then
     printf '\nWARNING: trinitycore/ has uncommitted changes; the image revision will be marked dirty.\n'
     git -C "$SRC" status -s
 fi
 
-# Preflight the out-of-tree C++ patch series before starting a (potentially
-# long) compile. Docker applies the series later; this only checks it against
-# the current HEAD in a throwaway worktree, leaving the checkout untouched.
-if [ "$APPLY_PATCHES" = 1 ]; then
+# The Dockerfile applies the out-of-tree series itself, which only works when
+# the copied tree does *not* already contain it. Two supported ways of having
+# it there already:
+#   * the working tree is the series applied by hand (apply-patches.sh --apply,
+#     the quick iteration loop), or
+#   * HEAD is a local branch that has the framework committed (work.sh start).
+# Detecting it from the tree instead of from the branch means a half-applied or
+# reverted series cannot quietly produce an image of the wrong thing: if the
+# framework sources are present, the series is not applied again.
+FRAMEWORK_MARKER="$SRC/src/server/game/Bots/BotMgr.cpp"
+SERIES_PRESENT=0
+[ -f "$FRAMEWORK_MARKER" ] && SERIES_PRESENT=1
+
+if [ "$APPLY_PATCHES" = 1 ] && [ "$SERIES_PRESENT" = 1 ]; then
+    log "Local C++ changes already present in the working tree"
+    printf 'branch : %s\n' "$BRANCH"
+    printf 'marker : src/server/game/Bots/BotMgr.cpp\n'
+    printf 'action : not applying the patch series on top (APPLY_LOCAL_PATCHES=0)\n'
+    APPLY_PATCHES=0
+elif [ "$APPLY_PATCHES" = 1 ]; then
+    # Preflight the out-of-tree C++ patch series before starting a (potentially
+    # long) compile. Docker applies the series later; this only checks it against
+    # the current HEAD in a throwaway worktree, leaving the checkout untouched.
     PATCH_HELPER="$ROOT/local_sql_fixes/cpp/apply-patches.sh"
     if [ -x "$PATCH_HELPER" ]; then
         log "Verifying local C++ patch series"
@@ -107,6 +140,12 @@ if [ "$APPLY_PATCHES" = 1 ]; then
     fi
 else
     log "Local C++ patches disabled (--no-patches)"
+fi
+
+if [ "$PRINT_PLAN" = 1 ]; then
+    printf 'plan   : APPLY_LOCAL_PATCHES=%s BUILD_TYPE=%s JOBS=%s IMAGE=%s\n' \
+        "$APPLY_PATCHES" "$BUILD_TYPE" "$JOBS" "$IMAGE"
+    exit 0
 fi
 
 image_repo="${IMAGE%%:*}"

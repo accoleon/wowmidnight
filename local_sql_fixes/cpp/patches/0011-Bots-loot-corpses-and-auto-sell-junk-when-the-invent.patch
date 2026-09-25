@@ -1,4 +1,4 @@
-From b809a1988f11dda41227ca08fc1d5f19ad4b9712 Mon Sep 17 00:00:00 2001
+From 95e8f429cdb2e62a4fd5ee98794ccf4fc7f0bd25 Mon Sep 17 00:00:00 2001
 From: Bot Dev <bot@dev.local>
 Date: Thu, 24 Sep 2026 13:54:01 -0700
 Subject: [PATCH] Bots: loot corpses and auto-sell junk when the inventory is
@@ -364,10 +364,10 @@ index 53df1b7dcd..482fc66429 100644
  
      if (questId)
 diff --git a/src/server/worldserver/worldserver.conf.dist b/src/server/worldserver/worldserver.conf.dist
-index 8d731f8026..ae96f0c43f 100644
+index 26f0598fa8..6df58173c6 100644
 --- a/src/server/worldserver/worldserver.conf.dist
 +++ b/src/server/worldserver/worldserver.conf.dist
-@@ -4515,3 +4515,40 @@ Bot.Follow.Distance = 2.0
+@@ -4507,3 +4507,40 @@ Bot.Follow.Distance = 2.0
  
  Bot.Questing.Enabled = 1
  
@@ -408,6 +408,3 @@ index 8d731f8026..ae96f0c43f 100644
 +
 +Bot.AutoSell.MaxQuality = 1
 +
--- 
-2.55.0
-

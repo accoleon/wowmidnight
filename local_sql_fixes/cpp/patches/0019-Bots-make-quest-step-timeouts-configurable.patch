@@ -1,4 +1,4 @@
-From 6de2d1c677ccc29af4ff942a3bae3e67b29d8359 Mon Sep 17 00:00:00 2001
+From 0ba9b081534cb810dac701231c6529af19753baf Mon Sep 17 00:00:00 2001
 From: Local Patches <local@patches>
 Date: Thu, 24 Sep 2026 17:32:36 -0700
 Subject: [PATCH] Bots: make quest step timeouts configurable (Bot.Questing.*)
@@ -42,10 +42,10 @@ index 34555197e5..b760456266 100644
      {
          // A turn-in must not be dropped forever. If the objectives are still
 diff --git a/src/server/worldserver/worldserver.conf.dist b/src/server/worldserver/worldserver.conf.dist
-index a9cd671728..05f3062af7 100644
+index e2a4d84d3e..d2c0ddb4f9 100644
 --- a/src/server/worldserver/worldserver.conf.dist
 +++ b/src/server/worldserver/worldserver.conf.dist
-@@ -4515,6 +4515,51 @@ Bot.Follow.Distance = 2.0
+@@ -4507,6 +4507,51 @@ Bot.Follow.Distance = 2.0
  
  Bot.Questing.Enabled = 1
  

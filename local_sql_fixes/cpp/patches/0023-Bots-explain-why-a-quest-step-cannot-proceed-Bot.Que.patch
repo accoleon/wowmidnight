@@ -1,4 +1,4 @@
-From a258a3a58589e569aa3739e13735cf56f16d6c0c Mon Sep 17 00:00:00 2001
+From ff13b2c18bd8e0d23fc20647e7e72c523a17b449 Mon Sep 17 00:00:00 2001
 From: accoleon <accoleon@gmail.com>
 Date: Thu, 24 Sep 2026 18:32:50 -0700
 Subject: [PATCH] Bots: explain why a quest step cannot proceed
@@ -257,10 +257,10 @@ index f766754686..eb16c5c74b 100644
      void DoAccept(Player* bot, State& state, BotGuideStep const& step);
      void DoTurnIn(Player* bot, State& state, BotGuideStep const& step);
 diff --git a/src/server/worldserver/worldserver.conf.dist b/src/server/worldserver/worldserver.conf.dist
-index 05f3062af7..5095af863d 100644
+index d2c0ddb4f9..4a8d7d6c2c 100644
 --- a/src/server/worldserver/worldserver.conf.dist
 +++ b/src/server/worldserver/worldserver.conf.dist
-@@ -4560,6 +4560,17 @@ Bot.Questing.TurnInTimeout = 180
+@@ -4552,6 +4552,17 @@ Bot.Questing.TurnInTimeout = 180
  
  Bot.Questing.TurnInRetry = 10
  

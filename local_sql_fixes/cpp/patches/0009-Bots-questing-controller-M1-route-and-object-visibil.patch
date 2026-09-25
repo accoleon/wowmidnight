@@ -1,4 +1,4 @@
-From 8da877f9c501f9d20fc498307f41cbbeaa90ba71 Mon Sep 17 00:00:00 2001
+From e0f1068af628091de5fa809b4f16c0872ab628b3 Mon Sep 17 00:00:00 2001
 From: Bots <bots@local>
 Date: Thu, 24 Sep 2026 12:29:57 -0700
 Subject: [PATCH] Bots: questing controller (M1 route) + bot object visibility
@@ -650,10 +650,10 @@ index 502d6e2508..5eed709cdd 100644
              return false;
          }
 diff --git a/src/server/worldserver/worldserver.conf.dist b/src/server/worldserver/worldserver.conf.dist
-index 0fc9c54928..8d731f8026 100644
+index d39ade0b5f..26f0598fa8 100644
 --- a/src/server/worldserver/worldserver.conf.dist
 +++ b/src/server/worldserver/worldserver.conf.dist
-@@ -4503,3 +4503,15 @@ Bot.Follow.Enabled = 1
+@@ -4495,3 +4495,15 @@ Bot.Follow.Enabled = 1
  
  Bot.Follow.Distance = 2.0
  

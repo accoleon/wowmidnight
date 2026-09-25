@@ -1,0 +1,92 @@
+From 0a47e36d4ebf1bf3449061b6347a8f323d3a126e Mon Sep 17 00:00:00 2001
+From: bots <bots@local>
+Date: Thu, 24 Sep 2026 19:56:49 -0700
+Subject: [PATCH] Bots: retry an approach whose spline was rejected
+
+Live evidence: 32 "MoveSplineInitArgs::Validate: expression
+_checkPathLengths() failed" warnings in ten minutes. When that happens the
+point generator is installed without any motion, and MoveTo()'s own
+de-duplication then skips every retry, so the bot stands still for the
+rest of the step - which for an objective creature means the quest never
+progresses (the watchdog skips the step and the turn-in rewinds to it).
+
+EngageObjectiveCreature now re-issues the point move when the distance to
+its target has not shrunk since the previous attempt, throttled to one
+retry every two seconds so a target that can never be reached does not
+flood the movement log.
+---
+ src/server/game/Bots/BotQuestMgr.cpp | 26 ++++++++++++++++++++++++++
+ src/server/game/Bots/BotQuestMgr.h   |  9 +++++++++
+ 2 files changed, 35 insertions(+)
+
+diff --git a/src/server/game/Bots/BotQuestMgr.cpp b/src/server/game/Bots/BotQuestMgr.cpp
+index 57168f3c66..83bdca7784 100644
+--- a/src/server/game/Bots/BotQuestMgr.cpp
++++ b/src/server/game/Bots/BotQuestMgr.cpp
+@@ -76,6 +76,11 @@ namespace
+     // Point moves are what the guide steps use over hundreds of yards.
+     constexpr float BOT_APPROACH_RANGE = 30.0f;
+ 
++    // How often the approach to a distant objective creature may be re-issued
++    // while the bot is not closing in. A rejected spline logs a movement warning
++    // each time, so the retry is throttled instead of running every tick.
++    constexpr uint32 BOT_APPROACH_RETRY_MS = 2000;
++
+     // How close to the guide's own exploration point a bound area trigger has to
+     // be before the bot walks to it and announces entering it, instead of
+     // crediting the objective at that point. Quest 62's involvedrelation rows
+@@ -1322,6 +1327,25 @@ void BotQuestMgr::EngageObjectiveCreature(Player* bot, State& state, Creature* t
+     // The chase generator is only reliable over a short distance.
+     if (distance > BOT_APPROACH_RANGE)
+     {
++        uint32 const now = getMSTime();
++
++        // A rejected spline (a path much longer than the straight line) installs
++        // the point generator without starting it, and MoveTo's de-duplication
++        // would then skip every retry: the bot stands still while its target
++        // stays 150 yd away. Re-issue the move when the distance has not shrunk
++        // since the previous attempt, throttled so a permanently unreachable
++        // target cannot flood the movement log.
++        if (state.ApproachTarget == target->GetGUID()
++            && distance >= state.ApproachDistance - 1.0f
++            && now - state.ApproachRetryMs >= BOT_APPROACH_RETRY_MS)
++        {
++            state.HasMoveTarget = false;
++            state.ApproachRetryMs = now;
++        }
++
++        state.ApproachTarget = target->GetGUID();
++        state.ApproachDistance = distance;
++
+         DiagStep(bot, state, std::string("walking to '") + target->GetName() + "' (entry "
+             + std::to_string(target->GetEntry()) + ")"
+             + (isKillObjective ? std::string() : (" to loot item " + std::to_string(itemId)))
+@@ -1330,6 +1354,8 @@ void BotQuestMgr::EngageObjectiveCreature(Player* bot, State& state, Creature* t
+         return;
+     }
+ 
++    state.ApproachTarget.Clear();
++
+     if (bot->GetVictim() != target)
+     {
+         if (isKillObjective)
+diff --git a/src/server/game/Bots/BotQuestMgr.h b/src/server/game/Bots/BotQuestMgr.h
+index 1592b89935..fc4c5bd9d5 100644
+--- a/src/server/game/Bots/BotQuestMgr.h
++++ b/src/server/game/Bots/BotQuestMgr.h
+@@ -97,6 +97,15 @@ private:
+         // step that keeps sending the bot back into an effect is skipped.
+         uint32 HazardAvoidCount = 0;
+ 
++        // Approach bookkeeping for the objective creature (patch 0032): the guid
++        // last walked to, the distance seen on that attempt, and when the last
++        // retry was issued. A rejected spline leaves the point generator installed
++        // but motionless, so the move has to be re-issued or the bot stands there
++        // forever.
++        ObjectGuid ApproachTarget;
++        float ApproachDistance = 0.0f;
++        uint32 ApproachRetryMs = 0;
++
+         // Quest-item use (patch 0015): throttle repeated attempts so a failed
+         // cast (line of sight, cooldown, ...) does not spam every tick.
+         uint32 LastItemUseMs = 0;

@@ -1,4 +1,4 @@
-From e0f652dcc65e865712346d9e2260f1308bf81342 Mon Sep 17 00:00:00 2001
+From a4b8aa1e84f31831515a2828f60fd18c60a02f9c Mon Sep 17 00:00:00 2001
 From: accoleon <accoleon@gmail.com>
 Date: Wed, 23 Sep 2026 22:04:13 -0700
 Subject: [PATCH] Bots: per-bot game accounts, .bots create and .bots list
@@ -455,10 +455,10 @@ index ebe2be5b70..cdae4a4261 100644
      {
          std::string error;
 diff --git a/src/server/worldserver/worldserver.conf.dist b/src/server/worldserver/worldserver.conf.dist
-index a3de3d7143..0259c20dfe 100644
+index 57128ef419..4f052fc606 100644
 --- a/src/server/worldserver/worldserver.conf.dist
 +++ b/src/server/worldserver/worldserver.conf.dist
-@@ -4430,21 +4430,28 @@ Bot.Enabled = 0
+@@ -4422,21 +4422,28 @@ Bot.Enabled = 0
  
  #
  #    Bot.Test.Email

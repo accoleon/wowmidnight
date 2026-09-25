@@ -1,4 +1,4 @@
-From ec9aa9211616e35ffc174a58f113f265d76cb793 Mon Sep 17 00:00:00 2001
+From 89315dbe9f251f522c0e68ae382547dcc6466823 Mon Sep 17 00:00:00 2001
 From: accoleon <accoleon@gmail.com>
 Date: Thu, 24 Sep 2026 18:40:00 -0700
 Subject: [PATCH] Bots: let a distant accept travel to its quest giver
@@ -139,10 +139,10 @@ index 06936c1121..71213c85a3 100644
          return;
      }
 diff --git a/src/server/worldserver/worldserver.conf.dist b/src/server/worldserver/worldserver.conf.dist
-index 5095af863d..479f557f7b 100644
+index 4a8d7d6c2c..5a763893c4 100644
 --- a/src/server/worldserver/worldserver.conf.dist
 +++ b/src/server/worldserver/worldserver.conf.dist
-@@ -4543,9 +4543,10 @@ Bot.Questing.ObjectiveTimeout = 180
+@@ -4535,9 +4535,10 @@ Bot.Questing.ObjectiveTimeout = 180
  
  #
  #    Bot.Questing.TurnInTimeout

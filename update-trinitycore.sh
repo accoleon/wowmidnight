@@ -16,6 +16,7 @@
 #   ./update-trinitycore.sh --restart    # ... then `docker compose up -d`
 #   ./update-trinitycore.sh --skip-build # only fetch source, don't rebuild
 #   ./update-trinitycore.sh --no-patches # ignore the local patch series
+#   ./update-trinitycore.sh --rebase-bots # also rebase the local dev branch
 #
 # Env overrides:
 #   IMAGE=trinitycore/trinitycore:local
@@ -31,6 +32,7 @@ PATCH_HELPER="$ROOT/local_sql_fixes/cpp/apply-patches.sh"
 RESTART=0
 SKIP_BUILD=0
 APPLY_PATCHES=1
+REBASE_BOTS=0
 
 shopt -s nullglob
 LOCAL_PATCHES=("$ROOT"/local_sql_fixes/cpp/patches/*.patch)
@@ -40,6 +42,7 @@ for arg in "$@"; do
         --restart)    RESTART=1 ;;
         --skip-build) SKIP_BUILD=1 ;;
         --no-patches) APPLY_PATCHES=0 ;;
+        --rebase-bots) REBASE_BOTS=1 ;;
         *) echo "Unknown option: $arg" >&2; exit 2 ;;
     esac
 done
@@ -50,8 +53,10 @@ log() { printf '\n=== %s ===\n' "$*"; }
 current_branch="$(git -C "$SRC" symbolic-ref -q --short HEAD || true)"
 if [ "$current_branch" != "$BRANCH" ]; then
     echo "trinitycore/ is on '${current_branch:-detached HEAD}', expected '$BRANCH'." >&2
-    echo "Local changes now live as $PATCH_HELPER patches, not on a branch." >&2
-    echo "Switch with: git -C $SRC checkout $BRANCH" >&2
+    echo "This script only fast-forwards master; the local C++ work lives on its own" >&2
+    echo "branch (see local_sql_fixes/cpp/work.sh)." >&2
+    echo "Switch back with: git -C $SRC checkout $BRANCH" >&2
+    echo "or, if '${current_branch}' is the local dev branch: ./work.sh finish" >&2
     exit 1
 fi
 if [ -n "$(git -C "$SRC" status --porcelain)" ]; then
@@ -98,6 +103,32 @@ fi
 
 head_rev="$(git -C "$SRC" rev-parse --short=12 HEAD)"
 printf 'source HEAD   : %s\n' "$head_rev"
+
+# The local C++ work also lives on a `bots` branch (see local_sql_fixes/cpp/README.md
+# and work.sh). master just moved, so that branch is now behind it: report it here,
+# and optionally rebase it with --rebase-bots. The published patch series is
+# unaffected either way; this only keeps the development branch current.
+BOTS_BRANCH="${BOTS_BRANCH:-bots}"
+if git -C "$SRC" show-ref --verify --quiet "refs/heads/$BOTS_BRANCH"; then
+    behind="$(git -C "$SRC" rev-list --count "$BOTS_BRANCH..origin/$BRANCH")"
+    ahead="$(git -C "$SRC" rev-list --count "origin/$BRANCH..$BOTS_BRANCH")"
+    printf 'branch %-6s: %s commit(s) ahead, %s behind origin/%s\n' "$BOTS_BRANCH" "$ahead" "$behind" "$BRANCH"
+    if [ "$behind" != 0 ]; then
+        if [ "$REBASE_BOTS" = 1 ]; then
+            log "Rebasing $BOTS_BRANCH onto origin/$BRANCH"
+            current="$(git -C "$SRC" symbolic-ref -q --short HEAD || true)"
+            if [ "$current" = "$BOTS_BRANCH" ]; then
+                echo "(the checkout is the branch being rebased; do it from a clean tree instead: ./work.sh rebase)" >&2
+            else
+                git -C "$SRC" rebase --autostash "$BOTS_BRANCH" >/dev/null 2>&1 \
+                    && echo "rebased; run ./work.sh status (and ./work.sh publish if the series should follow)" \
+                    || echo "rebase of '$BOTS_BRANCH' needs attention: ./work.sh rebase"
+            fi
+        else
+            echo "  -> the development branch is behind: ./work.sh rebase (or --rebase-bots)"
+        fi
+    fi
+fi
 
 if [ "$SKIP_BUILD" = 0 ]; then
     log "Rebuilding local Docker image $IMAGE"

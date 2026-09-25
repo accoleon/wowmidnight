@@ -1,4 +1,4 @@
-From 6cfcf3d1b29c269557bf1d6deb7e0e52ccd4cac4 Mon Sep 17 00:00:00 2001
+From faaf64f0ae8af245ea229e501f776d45e82a3403 Mon Sep 17 00:00:00 2001
 From: accoleon <accoleon@gmail.com>
 Date: Thu, 24 Sep 2026 15:57:43 -0700
 Subject: [PATCH] Bots: rotations (M4) + recovery/repair/stall fixes
@@ -1455,10 +1455,10 @@ index 5eed709cdd..b980c6259c 100644
  
  void AddSC_bots_commandscript()
 diff --git a/src/server/worldserver/worldserver.conf.dist b/src/server/worldserver/worldserver.conf.dist
-index 1436954e9e..a9cd671728 100644
+index 2d3a43d866..e2a4d84d3e 100644
 --- a/src/server/worldserver/worldserver.conf.dist
 +++ b/src/server/worldserver/worldserver.conf.dist
-@@ -4562,3 +4562,54 @@ Bot.AutoSell.MaxQuality = 1
+@@ -4554,3 +4554,54 @@ Bot.AutoSell.MaxQuality = 1
  
  Bot.Avoid.Hazards = 1
  

@@ -1,4 +1,4 @@
-From 664e58f1f76888ce6a801b67dba8f7bc8a152ebe Mon Sep 17 00:00:00 2001
+From 1bac2b8f7aea5b813731e41d31549f2e14e23567 Mon Sep 17 00:00:00 2001
 From: Bot Dev <bot@dev.local>
 Date: Thu, 24 Sep 2026 14:32:06 -0700
 Subject: [PATCH] Bots: avoid harmful ground effects while questing
@@ -330,10 +330,10 @@ index c35a747a3a..a2008d2bf4 100644
  };
  
 diff --git a/src/server/worldserver/worldserver.conf.dist b/src/server/worldserver/worldserver.conf.dist
-index ae96f0c43f..1436954e9e 100644
+index 6df58173c6..2d3a43d866 100644
 --- a/src/server/worldserver/worldserver.conf.dist
 +++ b/src/server/worldserver/worldserver.conf.dist
-@@ -4552,3 +4552,13 @@ Bot.AutoSell.Enabled = 1
+@@ -4544,3 +4544,13 @@ Bot.AutoSell.Enabled = 1
  
  Bot.AutoSell.MaxQuality = 1
  
@@ -347,6 +347,3 @@ index ae96f0c43f..1436954e9e 100644
 +
 +Bot.Avoid.Hazards = 1
 +
--- 
-2.55.0
-

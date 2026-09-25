@@ -1,4 +1,4 @@
-From ef310a144b350660eafc5c56ab37b06b547709f1 Mon Sep 17 00:00:00 2001
+From da3516db9306d3e94bcda8273b65d50ac2a83bfc Mon Sep 17 00:00:00 2001
 From: accoleon <accoleon@gmail.com>
 Date: Wed, 23 Sep 2026 19:28:32 -0700
 Subject: [PATCH] Bots: server-side player bot framework (initial login
@@ -533,7 +533,7 @@ index 9968381592..2b640608f4 100644
          LocaleConstant m_sessionDbLocaleIndex;
          Minutes _timezoneOffset;
 diff --git a/src/server/game/World/World.cpp b/src/server/game/World/World.cpp
-index e6adcad805..ea6b425192 100644
+index 86f40daaab..7f8a371a05 100644
 --- a/src/server/game/World/World.cpp
 +++ b/src/server/game/World/World.cpp
 @@ -32,6 +32,7 @@
@@ -544,7 +544,7 @@ index e6adcad805..ea6b425192 100644
  #include "CalendarMgr.h"
  #include "ChannelMgr.h"
  #include "CharacterCache.h"
-@@ -2010,6 +2011,9 @@ bool World::SetInitialWorldSettings()
+@@ -2008,6 +2009,9 @@ bool World::SetInitialWorldSettings()
      TC_LOG_INFO("server.loading", "Initialize AuctionHouseBot...");
      sAuctionBot->Initialize();
  
@@ -554,7 +554,7 @@ index e6adcad805..ea6b425192 100644
      TC_LOG_INFO("server.loading", "Initializing chat channels...");
      ChannelMgr::LoadFromDB();
  
-@@ -2252,6 +2256,9 @@ void World::Update(uint32 diff)
+@@ -2250,6 +2254,9 @@ void World::Update(uint32 diff)
          m_timers[WUPDATE_AHBOT].Reset();
      }
  
@@ -565,10 +565,10 @@ index e6adcad805..ea6b425192 100644
      sScriptMgr->SyncScripts();
  
 diff --git a/src/server/worldserver/worldserver.conf.dist b/src/server/worldserver/worldserver.conf.dist
-index cfb2cc0611..ebb9213f43 100644
+index ad7a0a08f4..a8312f5a48 100644
 --- a/src/server/worldserver/worldserver.conf.dist
 +++ b/src/server/worldserver/worldserver.conf.dist
-@@ -4158,6 +4158,7 @@ Logger.scripts.hotswap=3,Console Server
+@@ -4150,6 +4150,7 @@ Logger.scripts.hotswap=3,Console Server
  Logger.sql.sql=5,Console DBErrors
  Logger.sql.updates=3,Console Server
  Logger.mmaps=3,Server
@@ -576,7 +576,7 @@ index cfb2cc0611..ebb9213f43 100644
  
  #Logger.addon=3,Console Server
  #Logger.ahbot=3,Console Server
-@@ -4411,3 +4412,59 @@ Load.Locales = 1
+@@ -4403,3 +4404,59 @@ Load.Locales = 1
  
  #
  ###################################################################################################

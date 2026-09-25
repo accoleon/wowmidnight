@@ -1,4 +1,4 @@
-From f6171c97b5bfee431cc60d4eba7142c5b9d33229 Mon Sep 17 00:00:00 2001
+From ed9a421346dae18f45986e9cbf91ca3fb9ee4753 Mon Sep 17 00:00:00 2001
 From: accoleon <accoleon@gmail.com>
 Date: Wed, 23 Sep 2026 23:01:11 -0700
 Subject: [PATCH] Bots: per-bot AI loop (follow group leader)
@@ -249,10 +249,10 @@ index ccd6e08a72..85dc110ba1 100644
  
          void AddToWorld() override;
 diff --git a/src/server/worldserver/worldserver.conf.dist b/src/server/worldserver/worldserver.conf.dist
-index 0259c20dfe..0fc9c54928 100644
+index 4f052fc606..d39ade0b5f 100644
 --- a/src/server/worldserver/worldserver.conf.dist
 +++ b/src/server/worldserver/worldserver.conf.dist
-@@ -4484,3 +4484,22 @@ Bot.Test.UseNPE = 0
+@@ -4476,3 +4476,22 @@ Bot.Test.UseNPE = 0
  
  Bot.AcceptInvites = 1
  
