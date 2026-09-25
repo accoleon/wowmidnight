@@ -415,6 +415,40 @@ coefficient). **Partly done (2026-09-25):**
   passive provides - correct data, but it cannot fire until the proc exists. Verify by
   watching a warrior bot's `character_aura` for `32216` after a kill. (M4)
 
+### 36. Bot transport helper: reuse the `.tele` / `.go xyz` mechanisms (requested 2026-09-25)
+
+**Why.** Every verification that needs a bot somewhere specific is expensive today: the
+strand, hearth and phase tests all parked a bot (`character_bot_roster.enabled = 0`), flipped
+`Bot.AutoLogin.Min/Max` so the pool would not fight the manual login, edited
+`characters.position_x/y/z/map` in SQL, pointed `character_bot_route` at a guide step, relogged
+and then restored all of it - ~5 minutes of setup and cleanup per scenario, and a walk of tens
+of minutes when the scenario needs the bot *far* from its destination (the hearth test).
+
+**Investigate** what TrinityCore's own commands use, and whether that mechanism can be called
+on a bot player (all of it is server-side, so a bot's missing client is irrelevant):
+
+| command | where | mechanism |
+|---|---|---|
+| `.tele <name>` / `.teleport` | `cs_tele.cpp` | `ObjectMgr::GetGameTele(name)` (the `game_tele` table) then `Player::TeleportTo(WorldLocation, TELE_TO_NOT_LEAVE_TRANSPORT)` - named, human-readable destinations ("goldshire") |
+| `.go xyz <x> <y> [z] [map]` | `cs_misc.cpp` | parses the coordinates and calls the same `Player::TeleportTo` |
+| `.go zonexy <x> <y> [zone]`, `.go quest <id>`, `.go creature <entry>` | `cs_misc.cpp` | the zone/quest/creature lookups the guide compiler already uses (`sUiMapAssignmentStore`/`Zone2MapCoordinates`, `quest_template`, `creature` spawns) - i.e. what a test wants to say is "wherever quest X's giver is" |
+| `.gm teleport` / `.recall` | `cs_misc.cpp` | `game_tele`/`character` recall columns |
+
+**Deliverable.** A bot-side command that reuses those mechanisms instead of SQL, e.g.
+`.bots teleport <botname> <x> <y> <z> [map]`, `.bots teleport <botname> <game_tele name>`
+(`.tele`), and optionally `.bots teleport <botname> quest <id>` / `creature <entry>`
+(`.go quest`/`creature`), with RBAC in the reserved `1009+` range. Notes to settle while doing
+it: a bot must be online for `TeleportTo` (otherwise write the position and let the login load
+it - which is what the SQL dance does today, so the helper should accept both: "teleport now"
+for an online bot, "set the position for the next login" for a parked one); `TeleportTo` puts
+the bot on the map *at* those coordinates, which is exactly what the tests need (no path, no
+walking, no guide step); and whether the `.go quest`/`creature` variants are worth it at all
+versus keeping a `game_tele` name in the command line.
+
+**Payoff.** Every future scenario test (travel executor modes, a hearth that is `Ready`, a
+stranded bot, a phase-blocked target, a far loot source) becomes one console line instead of a
+SQL/roster/relog dance, and the test can leave the pool alone.
+
 ---
 
 ## Done
