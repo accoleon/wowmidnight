@@ -2324,6 +2324,28 @@ detail + timestamps, and the open count dropping by exactly those 4 in the same 
 Recording is **diagnostic only**: each call sits next to the exit that already decided
 what to do, and never changes the controller's behaviour.
 
+### Verification practice: the `characters` row is a *snapshot* (2026-09-25)
+
+A DB read right after an in-game action can be **stale**: TrinityCore writes the character row at
+specific points only, so the table shows the last save, not the live state. Reading it during a
+test looks like "the change did nothing" and costs a debugging round (it did exactly that during
+the travel-executor work: after a successful hearthstone teleport the row still held the old
+position, and only the logout write showed the homebind).
+
+| what writes the character row | where |
+|---|---|
+| **periodic save** — every `PlayerSaveInterval` (`worldserver.conf.dist:393`, 90000 ms = 90 s; the *first* interval is randomized to `[45 s, 135 s]` at login, `Player.cpp:18558`) | `Player::Update` → `SaveToDB()` (`Player.cpp:1035`) |
+| **logout** — `WorldSession::LogoutPlayer(save)` → `_player->SaveToDB()` (`WorldSession.cpp:660`); a bot logout goes through it | the bot's `.bots logout` / a roster park |
+| **`.saveall`** (`cs_misc.cpp:865`, `Console::Yes`, so usable from the worldserver console) → `ObjectAccessor::SaveAllPlayers()` → every online player's `SaveToDB()` | a cheap flush before reading the DB |
+| **teleport — *not* immediate**: `Player::TeleportTo` only stores `m_teleport_dest` ("this will be used instead of the current location in `SaveToDB`", `Player.cpp:1321/1453`), so the *next* save writes the destination | a DB read right after a teleport shows the **old** position |
+| quest/objective/item progress | queued into the character transaction and written by the next save, unless the code path saves its own table at action time (e.g. the quest-defect ledger's `INSERT … ON DUPLICATE KEY UPDATE`, which is immediate) |
+
+So, when verifying a change: prefer **live evidence** over the DB — the `bots`-logger lines
+(`travelling by hearthstone`, `used quest item`, `credited gameobject objective`, the `DiagStep`
+distances), which are produced by the running process — and when the *persistent* state is what
+matters, force a save first (`printf 'saveall\n' | timeout 5 script -qec "docker attach
+wowmidnight-worldserver" /dev/null`, or log the bot out) and read the row after that.
+
 ### Build / run / verify
 
 ```bash

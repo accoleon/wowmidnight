@@ -449,6 +449,13 @@ versus keeping a `game_tele` name in the command line.
 stranded bot, a phase-blocked target, a far loot source) becomes one console line instead of a
 SQL/roster/relog dance, and the test can leave the pool alone.
 
+**Same helper should answer "where is it *now*".** The `characters` row is only a snapshot
+(periodic 90 s save, logout, or `.saveall`; a teleport is written by the next save — see
+AGENTS.md, *Verification practice*), so a test that moves a bot and immediately reads the DB can
+be misled. A `.bots position <botname>` (live coordinates + map from the in-memory player) and /
+or a `.bots save [<botname>]` (flush before reading) would make the check reliable instead of
+forcing a logout.
+
 ---
 
 ## Done
