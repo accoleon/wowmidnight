@@ -1517,6 +1517,18 @@ The framework is a **patch series**, not a branch, so upstream can be tracked cl
       commands. Prefer characters already owned by the shared `Bot.Test.Email`
       Battle.net account; combine with random appearance creation and
       relogin-on-disconnect (item 5).
+   7. **Flight-master / transport steps (roadmap).** Zygor routes include steps
+      that tell the player to buy a flight (e.g. quest **26394 *Continue to
+      Stormwind***, a taxi from Goldshire/Elwynn to Stormwind). The compiled
+      route reduces these to a plain `goto`, so a bot tries to *run* to the far
+      destination instead of taking the flight — it may path for a very long time
+      (or out of its own zone/level range). Add a transport step type: have the
+      compiler recognise the guide's flight/transport directives (and the taxi
+      NPC + destination), and have `BotQuestMgr` walk to the flight master,
+      discover/activate the taxi node (`CMSG_TAXIQUERYAVAILABLENODES` /
+      `CMSG_ACTIVATETAXI` path) and wait for the flight to arrive before resuming.
+      Until then, long `goto` steps that cross zones should be bounded/skipped by
+      the watchdog rather than run.
 5. Persist bot accounts/characters metadata and support pools of bots (mirroring
    `RandomPlayerbotMgr`), plus relogin-on-disconnect.
 6. ~~Decide the long-term packaging.~~ **Resolved (2026-09-23):** the framework is an
