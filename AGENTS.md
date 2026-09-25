@@ -4,7 +4,15 @@ Project to stand up a TrinityCore **master** (12.x / Midnight, client build **69
 server on this machine using Docker Compose, per
 <https://trinitycore.info/install/Core-Installation/Docker>.
 
-Last updated: **2026-09-25** (patch 0038: the rotation condition layer gained
+Last updated: **2026-09-25** (patch 0039: `.bots problems` reads and closes the quest-defect
+ledger from the console instead of SQL — open/fixed listing, per-reason summary, and
+`fix <questId> <reason>`, which also drops the row from the in-memory known set so a
+recurrence is reported as a first sighting again; and `tools/rotation-compiler/
+compile_classcodex.py` turns the client addon's human-readable priority prose into a
+**reviewable draft** of rotation condition rows (guarded: instructions only, self-vs-target
+kept apart, hero-talent steps skipped, self-defeating gates dropped, talent-independent
+selection with `--safe-only`) — see *ClassCodex condition drafts*. Patch 0038: the rotation
+condition layer gained
 `target_casting` ("the victim is casting something interruptible") and the rotation compiler
 now ships a **utility layer** — one interrupt + one defensive per class, placed at the top of
 every specialization's priority list (`tools/rotation-compiler/CLASS_UTILITY` → generated
@@ -166,6 +174,8 @@ existing Midnight stack; the base server instructions above are unaffected unles
 |**Default gates** for rotation steps without a `bot_rotation_condition` row (`DefaultGatesPass`: no recast while the spell's aura is up, heals only below 90 % HP; patch 0022)|✅ **implemented + verified live (2026-09-25)**|
 |**Target-side default gate** (`DefaultGatesPass`: a periodic damage/leech aura is only re-applied within 3 s of expiry, so a DoT is not recast every tick; patch 0037)|✅ **implemented + verified live (2026-09-25)** — 48 → 1 cast per aura lifetime|
 |**Utility layer** (interrupt + defensive per class; `bot_rotation_condition.target_casting` + `CLASS_UTILITY` in the rotation compiler; patch 0038)|✅ **implemented + verified live (2026-09-25)** — `6552` on a casting caster, `184364` at the 35 % health gate|
+|**`.bots problems` command** (list open/fixed quest defects + per-reason summary, `fix <questId> <reason>`; RBAC 1007, patch 0039)|✅ **implemented + verified live (2026-09-25)**|
+|**ClassCodex condition drafts** (`tools/rotation-compiler/compile_classcodex.py` → reviewable `rotations_utility`-style SQL draft + report; roadmap item 2)|✅ **tool shipped + first reviewed row live (2026-09-25)** — shadow `SW:D` execute gate at <20 %; per-spec proc/aura rows stay review-only|
 |**Gear advisor data** (Zygor stat weights → `bot_gear*`, `tools/gear-compiler/`)|✅ **compiled + imported + verified (2026-09-25); runtime `BotGearMgr` not written (M-autogear G1+)**|
 | General corpse recovery (`BotAI`, `Bot.CorpseRecovery.Enabled`) | ✅ **implemented + verified live (2026-09-25)** |
 | Simulated free auto-repair (`BotLootMgr::RepairEquipment`, `Bot.AutoRepair.Enabled`) | ✅ **implemented + verified live (2026-09-25)** |
@@ -881,13 +891,14 @@ shared `Bot.Test.Email` Battle.net account (see below) and reports it; `login` e
 bot in the persisted roster and reuses the same `BotMgr::LoginBot` path as the startup pool;
 `logout` **parks** the bot (`character_bot_roster.enabled = 0`) and marks the session for
 removal by `World::UpdateSessions()` (patch 0003), so the auto-login pool leaves it offline
-until `.bots login`; `invite` runs the normal party-invite path (patch 0004). `list` starts
+until `.bots login`; `invite` runs the normal party-invite path (patch 0004); `problems`
+reads and closes the quest-defect ledger (patch 0039, see *Quest-defect triage ledger*). `list` starts
 with the pool state (`active, 5 enabled of 9 rostered, 5 online`) and then prints each
 session's name, guid, game account, goal, rotation and route frontier
 (`Human Starter@29/155`, patch 0034) plus its world state. `goal` persists the goal to
 `character_bot_goal` (patch 0008; see *Bot goals*).
 
-Access is gated by five new RBAC permissions in the reserved **custom 1000+ range**:
+Access is gated by eight new RBAC permissions in the reserved **custom 1000+ range**:
 
 | Permission | Id | Command |
 |---|---|---|
@@ -898,12 +909,14 @@ Access is gated by five new RBAC permissions in the reserved **custom 1000+ rang
 | `RBAC_PERM_COMMAND_BOTS_LIST` | 1004 | `.bots list` |
 | `RBAC_PERM_COMMAND_BOTS_GOAL` | 1005 | `.bots goal` |
 | `RBAC_PERM_COMMAND_BOTS_ROTATION` | 1006 | `.bots rotation` |
+| `RBAC_PERM_COMMAND_BOTS_PROBLEMS` | 1007 | `.bots problems` |
 
-All seven are linked to role **192** (`administrator`), which
+All eight are linked to role **192** (`administrator`), which
 `rbac_default_permissions` maps to security level **3** (`SEC_ADMINISTRATOR`) only. The
 rows are installed by `sql/updates/auth/master/2026_09_23_01_auth.sql` (login/logout),
 `.../2026_09_23_02_auth.sql` (invite), `.../2026_09_23_03_auth.sql` (create/list),
-`.../2026_09_24_00_auth.sql` (goal) and `.../2026_09_25_00_auth.sql` (rotation), applied
+`.../2026_09_24_00_auth.sql` (goal), `.../2026_09_25_00_auth.sql` (rotation) and
+`.../2026_09_25_01_auth.sql` (problems), applied
 by the worldserver auto-updater, so a GM level 3 account gets the commands while lower
 GM levels do not.
 
@@ -1461,6 +1474,14 @@ otherwise be handed an ability that unlocks much later), and their condition row
 are generated into `build/rotation/rotations_utility.sql` and imported by
 `import-rotations.sh` in the same transaction.
 
+> **Ownership rule for the hand-authored files.** A `DELETE FROM
+> `bot_rotation_condition` WHERE `spec_id` = <spec>` wipes that spec's *generated* utility
+> rows too, and the worldserver updater never re-creates them (only `import-rotations.sh`
+> does). Found live: adding the shadow-priest block made the manager load **87 conditions
+> instead of 91** — Pummel, Silence, Desperate Prayer and Enraged Regeneration had silently
+> lost their gates. Every hand-authored DELETE is now scoped to the spell ids it owns
+> (`WHERE spec_id = X AND spell_id IN (...)`).
+
 **Placement is the whole trick.** `BotRotationMgr::UpdateBot` casts the *first*
 step whose gates pass, so the interrupt goes at index 0 (a `target_casting` gate
 is closed almost all of the time, so it costs nothing when the victim is not
@@ -1496,6 +1517,56 @@ it would effectively never fire.
   (spawn rows, the two `smart_scripts` rows, the difficulty modifiers, the moved
   brute spawn and the bot's level). Being in another phase is a plausible
   independent reason a bot cannot reach a guide's kill target.
+
+### ClassCodex condition drafts (2026-09-25, roadmap item 2)
+
+The Single Button Assistant data the rotation compiler consumes is a *damage* priority list
+with no gates and no utility, so the condition layer is filled by hand. The client also ships
+**ClassCodex** (`Interface/AddOns/ClassCodex/Data/db_icyveins.lua`), which holds, per class →
+spec → hero-talent variant → situation (`single-target`, `aoe`, `pvp`, openers), an ordered
+list of priority steps written for humans:
+
+```
+"Cast {184367} with more than 100 Rage or if {184361} is not active"
+"Keep {34914} and {589} active at all times."
+"Cast {32379} if any pet is active or the target is below 20% health."
+```
+
+`tools/rotation-compiler/compile_classcodex.py` (new tool, `lua`-based extraction) turns that
+prose into a **reviewable SQL draft** — `build/rotation/classcodex_conditions_draft.sql`, with
+every row carrying its source text, plus `classcodex_report.txt` (per spec: steps seen, rows
+drafted, and every step it refused to map with the reason). Nothing is auto-applied.
+
+The guards are what make the draft trustworthy; each one exists because the naive mapping
+produced a *silently broken* row:
+
+* only **instructions** are mapped (`Cast`/`Use`/`Keep`/... at the start) — the corpus also
+  holds notes like *"12+ targets: threshold for manually DoTing targets"*, which must not
+  become a cast condition;
+* a rule only fires when the prose says **whose** aura/health/power it is (self vs current
+  victim); the bare `{X} is not active` form is mapped to the self side and reported;
+* **hero-talent steps are skipped** (97 of 115 steps in the warrior Fury list carry
+  `heroRequired`; bots have no hero talents);
+* a gate on the spell's **own** aura is dropped as self-defeating (*"Rip requires Rip active on
+  the target"* would gate spell `1079` on aura `1079`, i.e. never fire);
+* a row is only emitted for a spell that is in that spec's compiled `bot_rotation` list;
+* **"Keep {X} active" is never drafted**: that is DoT upkeep, which the engine's default gate
+  already handles (patch 0037 refreshes a running DoT near expiry), and a
+  `target_aura_missing` row would be *worse* — it would wait for the aura to fall off
+  completely;
+* `--safe-only` keeps only the gates that hold for a **talent-less** bot (resource threshold,
+  execute range, cleave count).
+
+That last point is the hazard worth knowing about this data: the prose describes a *talented*
+character, so a proc/aura gate ("Cast X with a Y proc") can **silence** an ability for a bot
+that never gets the proc. Those rows stay review-only; the first reviewed result committed to
+the hand-authored layer is Shadow Word: Death's execute gate for the shadow priest
+(`target_hp_max = 20`, which both the single-target and AoE lists agree on), in
+`local_sql_fixes/characters/2026_09_25_00_characters_bot_rotation.sql`.
+
+Run it with `tools/rotation-compiler/compile_classcodex.py [--safe-only] [--situation aoe]
+[--spec 258] [--show-steps]`; the tool is documented in
+[`tools/rotation-compiler/README.md`](tools/rotation-compiler/README.md).
 
 ### Bot autogearing — Zygor gear advisor compiled (2026-09-25)
 
@@ -1911,6 +1982,23 @@ content, a step that is merely travelling) is deliberately absent:
 |`quest_item_missing`|`DoUse`|a `use`/`cast` step whose quest has an incomplete interaction objective but no resolvable quest item|
 |`areatrigger_stale`|`DoHint`|an exploration quest whose bound `areatrigger_involvedrelation` rows are unusable (the objective is credited at the guide point instead, patch 0031)|
 
+**`.bots problems` (patch 0039)** is the ledger without a MySQL client:
+
+```
+.bots problems [open|fixed] [<limit>]      # hottest-first rows + a per-reason summary
+.bots problems fix <questId> <reason>      # mark a defect fixed
+```
+
+`fix` updates every observed variant of that `(quest_id, reason)` at once (the race/class
+column is the observing bot, not a different defect) and also drops the row from
+`BotMgr::_botProblems`, so a defect that comes back after being fixed is logged as a **first
+sighting** again — the table stays a work list rather than a graveyard. The write is a
+blocking `DirectExecute` (the command reports the result, so the next read has to see it).
+RBAC permission 1007 → role 192 (GM level 3); the console bypasses RBAC entirely
+(`CliHandler::HasPermission` returns true). Verified live: 66 open rows with a per-reason
+summary, 4 rows moved to `fixed` by one `fix` command, the fixed listing showing their
+detail + timestamps, and the open count dropping by exactly those 4 in the same batch.
+
 Recording is **diagnostic only**: each call sits next to the exit that already decided
 what to do, and never changes the controller's behaviour.
 
@@ -2108,7 +2196,11 @@ and is what the Dockerfile applies.
   `0038-Bots-let-a-rotation-step-require-the-victim-to-be-ca.patch`
   (`bot_rotation_condition.target_casting` + `BotRotationCondition::TargetCasting`,
   the `BotRotationMgr::IsCastingInterruptible` test that mirrors
-  `Spell::EffectInterruptCast`, and the widened condition `SELECT`).
+  `Spell::EffectInterruptCast`, and the widened condition `SELECT`), and
+  `0039-Scripts-Commands-read-and-close-the-quest-defect-led.patch`
+  (`.bots problems [open|fixed] [<limit>]` / `fix <questId> <reason>`:
+  `BotMgr::GetQuestProblems`/`MarkQuestProblemFixed`, the three ledger prepared
+  statements, RBAC 1007 and its auth update).
   Patches are applied in lexical order.
 - **Development happens on a local `bots` branch** in `trinitycore/`, managed by
   `local_sql_fixes/cpp/work.sh` (`start` seeds the branch from the series with one commit
@@ -3403,4 +3495,47 @@ bot utility:2026-09-25: patch 0038 + the rotation compiler's utility layer. The
                moved `Riverpaw Brute` spawn and the bot's level (back to 13, goal
                `questing`, `Levelbot` online in the normal 5-bot pool).
                `RestartCount = 0` for worldserver/bnetserver/db.
+bot problems:2026-09-25: patch 0039 adds `.bots problems` (read and close the triage ledger
+             without SQL). `BotMgr::GetQuestProblems` reads the rows (open or fixed, hottest
+             first; `DATE_FORMAT` on the TIMESTAMP columns because `Field::GetString`
+             asserts on a raw TIMESTAMP — the first version crashed the worldserver, which
+             Docker restarted), and `MarkQuestProblemFixed` marks every observed variant of a
+             `(quest_id, reason)` at once with a *blocking* `DirectExecute` (with the async
+             `Execute` the command's own follow-up read still saw the row as open) while
+             dropping the key from the in-memory known set. RBAC 1007 -> role 192, installed
+             by `sql/updates/auth/master/2026_09_25_01_auth.sql` — the recreate applied it
+             (`>> Applying update "2026_09_25_01_auth.sql" '0F74E0C'`) and
+             `rbac_permissions`/`rbac_linked_permissions` then hold `1007` -> `192`.
+             Verified live on the *shipped* image: the open listing (68 rows, e.g.
+             `5545 | no_drop_source | 35 | item 13872 is only obtainable from a gameobject`)
+             with its per-reason summary, `fix 26152 no_starter` moving all four variants to
+             `fixed`, the fixed listing showing them with detail and timestamps, and the open
+             count dropping by exactly those four in the same batch. A recurrence is logged
+             as a *first* sighting again (the key left the known set) while the row keeps
+             `fixed = 1` and refreshes `last_seen` — the documented patch-0036 bookkeeping,
+             not a new row.
+             Also caught here (and fixed): the hand-authored
+             `DELETE ... WHERE spec_id = 258` wiped that spec's generated utility rows, so
+             the live DB had 87 conditions instead of 91; both hand-authored DELETE
+             statements are now spell-scoped — see the ownership rule under *Utility layer:
+             interrupts + defensives*.
+bot classcodex:2026-09-25: roadmap item 2's draft compiler —
+             `tools/rotation-compiler/compile_classcodex.py`, plus a `DB2.string()` helper
+             (the record's string-table offset, mirroring `DB2FileLoaderRegularImpl::
+             RecordGetString`) and Lua-based extraction of `db_icyveins.lua`. It emits
+             `build/rotation/classcodex_conditions_draft.sql` (each row carrying its source
+             prose) and `classcodex_report.txt`. Current data (situation `single-target`, the
+             13 class-default specs): 21 draft rows, 97 hero-talent steps skipped, 9 DoT
+             upkeep steps left to the default gate (patch 0037), 2 self-defeating gates
+             dropped (*"Rip requires Rip active on the target"*), 101 steps unmapped, 0 rows
+             for a spell outside its compiled list; `--safe-only` (talent-independent gates)
+             reduces it to 2 rows: Fury `184367` `min_power` and shadow `32379` execute at
+             `<20 %`. Two findings, both in ROADMAP item 2: proc/aura gates can *silence* an
+             ability for a talent-less bot (review-only), and **placement matters as much as
+             the gate** — the engine casts the *first* passing step and the shadow execute
+             sits at step 13 behind thirteen ready steps, so a correct gate there is nearly
+             unreachable (verified: `32379` never fired in a live murloc fight until it was
+             temporarily moved to index 0). The first committed row is the
+             talent-independent one (shadow `32379`, `target_hp_max = 20`); its live
+             verification is still open.
 ```

@@ -129,7 +129,12 @@ INSERT INTO `bot_rotation_spec` (`class`, `spec_id`, `comment`) VALUES
 -- Hand-authored condition layer. The spell list itself is imported separately;
 -- these rows only gate the Fury abilities. Spells without a row fall back to
 -- "positive -> self / otherwise -> current victim, in combat".
-DELETE FROM `bot_rotation_condition` WHERE `spec_id` = 72;
+-- Scoped to the spells this file owns: the generated rotations_utility.sql owns the
+-- interrupt/defensive rows for the same specs and must not be wiped by a re-apply
+-- (the worldserver updater re-applies this file on change, the generated one is
+-- imported by tools/rotation-compiler/import-rotations.sh).
+DELETE FROM `bot_rotation_condition`
+  WHERE `spec_id` = 72 AND `spell_id` IN (6673, 6343, 190411, 1719, 107574, 184367, 227847, 5308);
 INSERT INTO `bot_rotation_condition`
   (`spec_id`, `spell_id`, `target_type`, `min_targets`, `max_targets`, `self_aura`, `self_aura_missing`,
    `target_aura`, `target_aura_missing`, `target_hp_max`, `target_hp_min`, `self_hp_max`, `self_hp_min`,
@@ -148,3 +153,22 @@ INSERT INTO `bot_rotation_condition`
   (72, 227847, 1,   2, 255, 0,      0, 0, 0, 100, 0, 100, 0,   0, 0, 1),
   -- Execute: only under the Fury execute threshold.
   (72,   5308, 1,   0, 255, 0,      0, 0, 0,  35, 0, 100, 0,   0, 0, 1);
+
+-- Shadow priest (258): from the ClassCodex prose drafts
+-- (tools/rotation-compiler/compile_classcodex.py, roadmap item 2), reviewed and
+-- kept only where the gate does not depend on a talent the bot cannot have.
+--   "Cast {32379} if any pet is active or the target is below 20% health."
+--      -> Shadow Word: Death is an execute; without the gate the bot spends it at
+--         full health (and it hurts the caster).
+--   "Keep {34914} and {589} active" is *not* gated here: the engine's default DoT
+--      gate (patch 0037) already refreshes a running aura near its expiry, and a
+--      `target_aura_missing` row would be worse (it would wait for the aura to
+--      drop completely).
+-- The remaining drafts (proc/aura windows, hero-talent steps, charge capping) are
+-- review-only: a proc aura a talent-less bot never gets would disable the ability.
+DELETE FROM `bot_rotation_condition` WHERE `spec_id` = 258 AND `spell_id` IN (32379);
+INSERT INTO `bot_rotation_condition`
+  (`spec_id`, `spell_id`, `target_type`, `min_targets`, `max_targets`, `self_aura`, `self_aura_missing`,
+   `target_aura`, `target_aura_missing`, `target_hp_max`, `target_hp_min`, `self_hp_max`, `self_hp_min`,
+   `min_power`, `max_power`, `in_combat`) VALUES
+  (258, 32379, 1, 0, 255, 0, 0, 0, 0, 20, 0, 100, 0, 0, 0, 1);

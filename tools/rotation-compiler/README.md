@@ -130,6 +130,52 @@ tools/rotation-compiler/compile_rotations.py --dbc data/dbc/enUS --out build/rot
 The DB2 files are produced by `./extract-client-data.sh` (stage 1) into
 `data/dbc/enUS`. If they are missing, re-run the extraction.
 
+## ClassCodex condition drafts (roadmap item 2)
+
+`compile_classcodex.py` reads the ClassCodex addon data (per class -> spec -> hero-talent
+variant -> situation, an ordered list of priority steps written for humans, e.g. *"Cast
+{184367} with more than 100 Rage or if {184361} is not active"*) and emits
+
+* `build/rotation/classcodex_conditions_draft.sql` — a **reviewable draft** of
+  `bot_rotation_condition` rows, every row carrying its source text as a comment, and
+* `build/rotation/classcodex_report.txt` — per spec: steps seen, draft rows, and everything
+  it refused to map with the reason.
+
+Nothing is applied automatically (it is our tooling; the addon data is licensed and stays
+local). What makes the draft usable rather than noise:
+
+* only **instructions** are considered (`Cast`/`Use`/`Keep`/... at the start) — the corpus
+  also holds notes like *"12+ targets: threshold for manually DoTing targets"*, which must
+  never become a cast condition;
+* a rule fires only when the prose says **whose** aura/health/power it is (self vs the
+  current victim); a bare `{X} is not active` is mapped to the self side and reported;
+* **hero-talent steps are skipped** — bots have no hero talents;
+* a gate on the spell's **own** aura is dropped as self-defeating (*"Rip requires Rip active
+  on the target"* would gate spell 1079 on aura 1079, i.e. never fire);
+* a row is emitted only for a spell that is actually in that spec's compiled
+  `bot_rotation` list — otherwise the gate would be dead data;
+* **"Keep {X} active" is never drafted.** That is DoT upkeep, which the engine's default
+  gate already handles (patch 0037 refreshes a running DoT near its expiry). A
+  `target_aura_missing` row would be *worse*: it waits for the aura to fall off completely.
+
+```bash
+# drafts for the situation our rotations use, keeping only talent-independent gates
+tools/rotation-compiler/compile_classcodex.py --safe-only
+
+# every candidate (aura/proc gates included), with the per-step verdict
+tools/rotation-compiler/compile_classcodex.py --safe-only --show-steps
+
+# a different situation (AoE list) or a single spec
+tools/rotation-compiler/compile_classcodex.py --situation aoe --spec 258
+```
+
+`--safe-only` keeps just the gates that hold for a **talent-less** bot: a resource threshold,
+an execute range, a cleave count. That filter exists because of the one hazard worth knowing
+about this data: the prose describes a *talented* character, so a proc/aura gate ("Cast X with
+a Y proc") can *silence* an ability for a bot that never gets the proc. Review those rows by
+hand before committing them; the rows committed so far (spec 258, Shadow Word: Death execute)
+are the talent-independent ones.
+
 ## Data licensing
 
 The compiled spell ids are derived from the game client and are **not**

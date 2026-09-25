@@ -162,6 +162,26 @@ class DB2:
             return None
         return self.field(record, self.index_field)
 
+    def field_offset(self, field, array_index=0):
+        col = self.columns[field] if self.columns else None
+        offset = col.bit_offset // 8 if col else self.fields[field][1]
+        return offset + 4 * array_index
+
+    def string(self, record, field, array_index=0):
+        """Read a string field: the record holds a uint32 offset, relative to the
+        field itself, of a NUL-terminated string inside the record data
+        (mirrors DB2FileLoaderRegularImpl::RecordGetString)."""
+        offset = self.field_offset(field, array_index)
+        distance = struct.unpack("<I", record[offset:offset + 4])[0]
+        if not distance:
+            return None
+
+        start = offset + distance
+        end = record.find(b"\0", start)
+        if end < 0:
+            end = len(record)
+        return record[start:end].decode("utf-8", "replace")
+
 
 # --- SBA -> rotation steps ---------------------------------------------------
 
