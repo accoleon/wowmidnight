@@ -30,7 +30,7 @@ unattended — and its tie-breaker is the live `characters.bot_problematic_quest
 | 5 | **6** residual — `CRITERIA_TREE`, then `PROGRESS_BAR` | M–L | M (deferred) | ✅ **explained 2026-09-25 (patch 0055)** — both are **core-credited** (`QuestObjectiveCriteriaMgr` / `IsQuestObjectiveProgressBarComplete`), so the "handler" the item asked for must not be written (it would fake progress); the ledger now names the unmet criterion instead. 1 727 guide steps, 0 live ledger rows |
 | 6 | **2** — ClassCodex per-spec condition rows | M–L | M–L | 🔶 the **placement** half is done 2026-09-25 (`PRIORITY_OVERRIDES`, verified: the shadow execute fires); what remains is reviewing more per-spec rows from the draft, which is row-by-row work |
 | 7 | **5** residual — taxi / flight master, then mount-for-real | M | **L** | bots walk cross-zone today and item 33's wide-band limit is the same root; all data is server-side (DB2 taxi graph + `Player::m_taxi`) |
-| 8 | **10** residual — phase the bot into its target's phase | M–L | S (today) | 1 130 / 6 583 guide-referenced entries, all expansion content; 0 live rows |
+| 8 | **10** residual — phase the bot into its target's phase | M–L | S (today) | ✅ **done 2026-09-25 (patch 0056)** — the bot steps into the target's phase for the step and `Advance` removes it; verified on the phase-169 Dun Morogh target that patch 0050 could only report |
 | 9 | **12** Chromie Time port | **L** | L (structural) | prerequisite for scaled levelling and the `Dungeoning` goal, not a current blocker |
 
 Item `4b` below is the *design* of the already-delivered item 4 — kept for the rationale only.
@@ -518,12 +518,25 @@ raise the new `target_phased` ledger key with the phase ids: the kill step, the 
 live: `entry 41762 only spawns in phase(s) 169 (creature.PhaseId); the bot is not phased there
 and cannot see it` for quest 25979's Dun Morogh kill step.
 
-**Still open: phasing the bot in.** `PhasingHandler::AddPhase(bot, phaseId, true)` for the
-duration of a step would make those targets reachable instead of just reported. It is a real
-extension (the phase set is normally client-driven; adding/removing phases around a step
-changes what the bot sees globally, and the phase ids in `creature.PhaseId` need checking
-against the `Phase`/`PhaseXPhaseGroup` stores) and needs its own verification, so it stays
-here as the follow-up.
+**Shipped (patch 0056, 2026-09-25): the bot steps into the phase.** Every site that used to
+only *record* a phase-blocked target now calls `BotQuestMgr::PhaseBotInto(bot, state, table,
+entry)` first: the entry's phases come from the same cached lookup
+(`GetPhasedSpawnPhases`), `PhasingHandler::AddPhase` applies them, and `Advance` removes them
+again, so the change is bounded to the step that needed it (what a client does implicitly
+through the quest, area or scenario that grants the phase). The sites are the kill step, the
+item hunt (creature *and* gameobject droppers), the TALKTO credit, the GAMEOBJECT objective and
+the accept/turn-in giver/ender searches. `PhaseBotInto` returns true both when it just added the
+phases and when the step is already in every one of them - a search that still fails then is a
+*distance* problem, so the site walks on and does not record `target_phased` (found live: the
+first version returned false for the already-phased case, so every tick after the first wrote a
+misleading ledger row).
+
+Verified live with patch 0050's own scenario - quest 25979's Dun Morogh `kill` step for entry
+41762 (`Helm's Bed Surger`), whose only spawns are phase 169: `Bot 'Levelbot' phased into
+phase(s) of creature entry 41762 for its current step`, and the bot then fought the creature
+(`rotation cast spell 23881 on 'Helm's Bed Surger'`, …) - a target patch 0050 could only record
+as unreachable. The `target_phased` row's `last_seen` did not move during the re-run, i.e. the
+defect is no longer reported once the bot can reach it.
 
 ### 8. Carry the item id in the compiled guide route (legacy `4.5`)
 
@@ -659,6 +672,17 @@ exactly the teleport destination; RBAC 1009/1010/1011 → role 192 installed by 
 
 One line per finished item: what shipped, the patch, and the `AGENTS.md` section that
 documents the behaviour.
+
+41. **Step into a target's phase (item 10's phasing half)** — ✅ 2026-09-25, patch 0056.
+    `BotQuestMgr::PhaseBotInto` applies the target's spawn phases for the step
+    (`PhasingHandler::AddPhase`, removed by `Advance`) at every site that used to only report a
+    phase-blocked target — the kill step, the item hunt (creature and gameobject droppers),
+    TALKTO, the GAMEOBJECT objective, and the accept/turn-in giver/ender searches. An
+    already-phased step is treated as "not a phase defect" so it keeps walking (the first
+    version wrote a misleading `target_phased` row every tick after the first). Verified live on
+    quest 25979's phase-169 Dun Morogh `Helm's Bed Surger`, which patch 0050 could only record
+    as unreachable: `phased into phase(s) of creature entry 41762` and then the fight.
+    → `ROADMAP.md` item 10 / `AGENTS.md` *Quest-defect triage ledger*.
 
 40. **Rotation priority overrides (item 2's placement half)** — ✅ 2026-09-25, repo-side
     (`tools/rotation-compiler/compile_rotations.py` + its README; not a core patch): a

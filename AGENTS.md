@@ -4,7 +4,13 @@ Project to stand up a TrinityCore **master** (12.x / Midnight, client build **69
 server on this machine using Docker Compose, per
 <https://trinitycore.info/install/Core-Installation/Docker>.
 
-Last updated: **2026-09-25** (patch 0055: the **CRITERIA_TREE / PROGRESS_BAR objectives are
+Last updated: **2026-09-25** (patch 0056: **the bot steps into a target's phase** — the
+grid searches filter on phase, so a target whose every spawn is phased (1 130 of the 6 583
+guide-referenced creature entries) was invisible; `BotQuestMgr::PhaseBotInto` now applies the
+target's phases for the step (and `Advance` removes them), wired into the kill step, the item
+hunt, TALKTO, the GAMEOBJECT objective and the accept/turn-in giver and ender searches.
+Verified live on the phase-169 Dun Morogh `Helm's Bed Surger` that patch 0050 could only report
+as unreachable — the bot phased in and fought it; patch 0055: the **CRITERIA_TREE / PROGRESS_BAR objectives are
 core-credited** — the roadmap's "no handler" was wrong and the ledger now says what the core is
 actually waiting for (`CRITERIA_TREE ... is unmet: the core credits it from the tree, so a
 criterion of that tree did not complete` / `PROGRESS_BAR ... the core computes it from the
@@ -254,6 +260,7 @@ existing Midnight stack; the base server instructions above are unaffected unles
 |**Autogear weapon slots + off-hand + reward picks** (`GetCandidateSlots`/`GetTargetSlot`/`EnsureOffHandAbility`/`PickBestQuestRewardIndex`, patch 0054)|✅ **implemented + verified live (2026-09-25)** — the core's `FindEquipSlot` owns the slots (ranged → main hand), the off hand needed the flags a bot never learns (`equipped TH_SWORD (item 2204) in slot 16` = Titan's Grip), and a turn-in logs `picks reward 1 of 2 for quest 46: item 4476` (spec-aware, not positional)|
 |**CRITERIA_TREE / PROGRESS_BAR are core-credited** (ledger wording, patch 0055)|✅ **explained + verified live (2026-09-25)** — item 6's "no handler" was wrong: `QuestObjectiveCriteriaMgr` credits a criteria tree when its criteria complete and the core aggregates a progress bar itself, so the ledger now names what did not complete instead of implying a missing handler (both wordings observed in one injected test); no bot-side credit path, by design|
 |**Rotation priority overrides** (place a tightly-gated step early; roadmap item 2's placement half)|✅ **implemented + verified live (2026-09-25)** — `compile_rotations.py`'s `PRIORITY_OVERRIDES` moved the shadow execute (`32379`, gated at `target_hp_max = 20`) from index 13 to behind only the interrupt and the defensive, and the shadow priest then cast it in a fight (`rotation cast spell 32379 on 'Riverpaw Mongrel'`); a *correct* gate placed too late used to look exactly like a row that never fires|
+|**Phase-blocked targets are now reachable** (`BotQuestMgr::PhaseBotInto`, patch 0056)|✅ **implemented + verified live (2026-09-25)** — the step applies the target's phases (`PhasingHandler::AddPhase`) and `Advance` removes them, at the kill step, the item hunt, TALKTO, the GAMEOBJECT objective and the giver/ender searches; verified on quest 25979's phase-169 `Helm's Bed Surger`, which patch 0050 could only record as unreachable (`phased into phase(s) of creature entry 41762` → the bot fought it)|
 | General corpse recovery (`BotAI`, `Bot.CorpseRecovery.Enabled`) | ✅ **implemented + verified live (2026-09-25)** |
 | Simulated free auto-repair (`BotLootMgr::RepairEquipment`, `Bot.AutoRepair.Enabled`) | ✅ **implemented + verified live (2026-09-25)** |
 | Ground-effect avoidance stall fix (`HazardAvoidCount`) | ✅ **implemented + verified live (2026-09-25)** |
@@ -2497,7 +2504,7 @@ content, a step that is merely travelling) is deliberately absent:
 |`objective_no_credit`|`UpdateBot` watchdog|a *handleable* objective that earned no credit within its step budget|
 |`quest_item_missing`|`DoUse`|a `use`/`cast` step whose quest has an incomplete interaction objective but no resolvable quest item|
 |`areatrigger_stale`|`DoHint`|an exploration quest whose bound `areatrigger_involvedrelation` rows are unusable (the objective is credited at the guide point instead, patch 0031)|
-|`target_phased`|the failed target search of a kill / loot / talk step (`DoKill`, the item hunt, `CreditTalkToObjective`, `CreditGameObjectObjective`) and the objective watchdog|every spawn of the target entry is in a non-default phase (`creature.PhaseId` / `gameobject.PhaseId`), which the phase-filtered grid searches can never see (patch 0050)|
+|`target_phased`|the failed target search of a kill / loot / talk step (`DoKill`, the item hunt, `CreditTalkToObjective`, `CreditGameObjectObjective`), the accept/turn-in giver and ender search, and the objective watchdog|every spawn of the target entry is in a non-default phase (`creature.PhaseId` / `gameobject.PhaseId`), which the phase-filtered grid searches can never see (patch 0050). Since patch 0056 the step first *steps into* those phases (`BotQuestMgr::PhaseBotInto`, removed again by `Advance`), so the key is recorded only when that did not help (more phases than a guide step can mean) — the searched target then still has to be reached by distance|
 
 **`.bots problems` (patch 0039)** is the ledger without a MySQL client:
 
@@ -2876,7 +2883,12 @@ and is what the Dockerfile applies.
   `DescribeUnhandledObjectives` wording: a `CRITERIA_TREE` objective is credited by the core
   from its tree (`QuestObjectiveCriteriaMgr`) and a `PROGRESS_BAR` is the core's own aggregate,
   so the ledger names what did not complete rather than "no handler" — no bot-side credit path
-  by design).
+  by design), and
+  `0056-Bots-step-into-a-target-s-phase-instead-of-only-report.patch` (roadmap item 10's
+  phasing follow-up: `BotQuestMgr::PhaseBotInto` + `State::AddedPhases` + the shared
+  `GetPhasedSpawnInfo`, wired into the kill step, the item hunt, TALKTO, the GAMEOBJECT
+  objective and the giver/ender searches, with the already-phased case treated as "not a phase
+  defect" so the walk continues and no misleading `target_phased` row is written).
   Patches are applied in lexical order.
 - **Development happens on a local `bots` branch** in `trinitycore/`, managed by
   `local_sql_fixes/cpp/work.sh` (`start` seeds the branch from the series with one commit
