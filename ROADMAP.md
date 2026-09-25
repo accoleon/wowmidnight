@@ -18,29 +18,10 @@ item shows its **legacy number**, so references written under the old two-level 
 
 Ranks **2–5** follow the payoff order recorded in the handoff block (rotation conditions →
 gear → travel); **6, 8, 9** are independent follow-ups the block never ranked, so reorder
-those freely. (Items 1, 3 and 7 — the target-side rotation gate, the M4 utility layer and the
-quest-defect triage ledger — are done; see items 26, 27 and 25. What item 3 left behind is
-*per-spec* condition rows, which is item 2's job.)
-
-### 11. Mine the NokrebCore repack for portable fixes and features (requested 2026-09-25)
-
-`NokrebCore/` is a shipped **Windows repack** (no C++ sources): `worldserver.exe` (29 MB),
-its `worldserver.conf.dist`, an `install_patch.py` patch installer and a `patch/` tree of SQL
-patches (`auth`, `characters`, `world`, `hotfixes`, `high_prority`, `npcbot`, `FSB`), plus a
-192 KB `SQL Fixe.sql` in the repository root. It clearly contains work we do not have —
-`high_prority/Custom_DemonHunter_Spell_Fixes_patch.sql` (38 KB),
-`ArmorTalentHotfixes_patch.sql`, `characters/ChromieTime_characters.sql`,
-`characters/Warband/`, `characters/TradingPostClubFinder/`, `characters/Archeology_characters.sql`
-and a 700 KB `FSB/followship_database.sql`.
-
-**Deliverable:** `nokrebcore-findings.md` — a per-file catalogue (what each patch fixes, the
-target database, and whether it is portable data or depends on their custom C++), the config
-surface they have that we do not, the feature list the binary exposes (ChromieTime, NPCBots,
-FSB, Warband, …), and a ranked shortlist of what to port with the evidence for each claim.
-
-**Constraint:** their fixes target *their* build (a fork of an unknown TrinityCore revision),
-so nothing is applied blindly: every candidate is re-validated against our live world/
-characters DB before it goes into `local_sql_fixes/`.
+those freely. (Items 1, 3, 4, 7 and 11 — the target-side rotation gate, the M4 utility layer,
+the autogear runtime, the quest-defect triage ledger and the NokrebCore repack analysis — are
+done; see items 26, 27, 28 and 25. What item 3 left behind is *per-spec* condition rows,
+which is item 2's job.)
 
 ### 2. Rotation priority lists authored from ClassCodex (legacy `4.11`)
 
@@ -103,46 +84,35 @@ variants as a later refinement (bots have no hero talents selected, so the curre
 variant is fine). **Explicitly keep the runtime as the "first passing step" walker** — no
 new queue machinery is needed; that framing is already the design.
 
-### 4. Bot autogearing runtime (`BotGearMgr`) (legacy `4.8`) — ⏸ PAUSED 2026-09-25
+### 4. Bot autogearing runtime (`BotGearMgr`) (legacy `4.8`) — ✅ done 2026-09-25 (patch 0041)
 
-> **Paused by request.** The runtime exists and compiles, but it is **not published to the
-> patch series** — it lives on the local `bots` branch as commit `WIP (paused): BotGearMgr`
-> (branch 41 commits vs 40 published patches; `work.sh status` says so). `Bot.AutoGear.Enabled`
-> is `0` in `configs/worldserver.conf`, and the running containers are on the **last verified
-> image** (patches 0001-0040), so nothing about the paused work is live.
->
-> **Done:** `BotGearMgr.{h,cpp}` (Load / ScoreItem / Evaluate / TryEquipUpgrades / UpdateBot /
-> DescribeItem / GetGearSpec), the five `bot_gear*` statements, hooks at
-> `BotLootMgr::LootCreature`, `BotAI::UpdateAI` (5 s catch-all: also covers login and
-> level-up) and `BotMgr::LogoutBot`, `.bots gear <botname> [<limit>]` (RBAC 1008 +
-> `sql/updates/auth/master/2026_09_25_02_auth.sql`), `Bot.AutoGear.*` in the dist config.
-> Verified live: the manager loads (`53 ruleset(s), 565 stat weight(s), 21 item type(s),
-> 16 stat key(s)`) and `.bots gear` gives correct verdicts on real bags (Hearthstone, the
-> quest extinguisher and water "not equippable"; a shirt "not a mapped type").
->
-> **Resume here (in this order):**
-> 1. **Fix the equip loop found in the first live run.** A bot re-equipped the same item over
->    and over: `Bot 'Furybot' equipped CLOTH (item 11475) in slot 14: score 0.0 > 0.0` (five
->    times in one pass). Two bugs behind it: the swap does not free the item from the bags
->    (so the next scan sees it again) and the comparison logged `0.0 > 0.0` (either
->    `ItemTemplate::GetArmor(itemLevel)` returns 0 for a low-level scaled item, or the
->    "already equipped" detection is wrong). Re-check the `CanEquipItem`/`dest`/`EquipItem`
->    pattern against core usage (`cs_misc`'s `.additem`/`HandleEquipItemCommand` is the
->    reference) before anything else.
-> 2. Verify `docs/bot-autogearing.md` §6 end to end: an upgrade from a loot drop logged as
->    `equipped <TYPE> (item N) in slot S: score a > b` with `character_inventory` matching;
->    then the negative cases (cloth for a warrior, an agility weapon for a frost mage, a
->    level-20 item for a level-10 bot, the `CLOTH=-27` armour transition) and
->    `Bot.AutoGear.Enabled = 0` leaving equipment untouched.
-> 3. Only then `work.sh publish` (patch 0041), rebuild the image, recreate the containers
->    (which also applies the RBAC 1008 auth update) and un-pause the config.
->
-> **Known polish:** an item that is mapped to a type only for another inventory type (a
-> shirt) reports *"item class 4 subclass 0 is not a mapped type"* — right in effect, poor
-> wording. `itemKey` lookups for `MISCARM` need the inventory-type check that `GetTypeKey`
-> already does.
+The levelling bot looted and auto-sold but never *wore* anything, so it fought to 60 in starter
+rags. `BotGearMgr` closes that: it scores a carried item against the compiled Zygor weights for
+the bot's rotation spec, validates it (mapped type, the positive min-level limit and the
+negative armour-type tolerance, core `CanUseItem`, uniqueness, quest-item and heirloom
+protection) and equips the best candidate per slot — hooked immediately after
+`BotLootMgr::LootCreature`, on a 5 s `BotAI` catch-all (which also covers login and level-up)
+and on logout. `Bot.AutoGear.Enabled` / `MinQuality` / `SellReplaced` configure it, and
+`.bots gear <botname> [<limit>]` (RBAC 1008) prints the verdict for every carried item.
 
-### 4b. Bot autogearing runtime (`BotGearMgr`) — original design (legacy `4.8`)
+The one defect the first live run found is fixed: the equip sequence now mirrors
+`HandleAutoEquipItemOpcode` (`CanEquipItem` → `RemoveItem` the candidate out of its bag →
+`EquipItem` → `StoreItem` the replaced item into that bag slot). `EquipItem` alone only applies
+the mods/visuals and leaves the item in the bag, so the bot re-equipped the same item on every
+pass (`score 0.0 > 0.0`, five times). Verified live: `Bot 'Levelbot' equipped MACE (item 781)
+in slot 15: score 5.1 > 3.4` with `character_inventory` holding the mace in slot 15 and the
+replaced item back in the bags; a granted cloak fills the empty back slot once and stays there;
+the verdict path refuses real loot by type (`MAIL is not usable by this class/spec` for a frost
+mage, `TH_AXE`, `MISCARM` for a holy paladin) and refuses non-equipment (Hearthstone, a sack,
+water, a gem). The armour/stamina weights are small by design (0.01), so the log prints two
+decimals. → `AGENTS.md` *Bot autogearing*.
+
+**Still open (G3-G5+, sequencing rather than defects):** weapon-slot rules beyond the current
+main/off-hand heuristic (Titan's Grip, rogue off-hand, relic and ranged slots), quest-reward
+picking (the *scored best* reward instead of the first one) and a per-item/per-set protection
+list.
+
+### 4b. Bot autogearing runtime (`BotGearMgr`) — original design (legacy `4.8`; delivered in patch 0041)
 
 Data is done: the Zygor gear advisor is compiled by `tools/gear-compiler/` into
 `characters.bot_gear*` — `bot_gear_ruleset` / `bot_gear_stat_weight` /
@@ -284,8 +254,8 @@ coefficient). **Partly done (2026-09-25):**
   instrumentation: `Bot 'Trailbot' does not know rotation spell 34428 yet (level 1 < 5)` -
   i.e. the guard that had hid Victory Rush from every bot was the level floor, not the
   data, and from level 5 the spell is taught. This change is on the local `bots` branch
-  (commit after the paused `BotGearMgr` WIP) and must be folded **into patch 0022** at the
-  next `work.sh publish`, not shipped as a patch of its own.
+  on the `bots` branch and shipped as **patch 0042** - a follow-up to 0022 rather than a
+  rewrite of it, so the series' numbering stayed valid.
 * *Still open:* the "killing blow that yields experience" gate. `bot_rotation_condition`
   cannot express it, so until a condition column (e.g. `recent_kill_with_yield`) or a
   bot-side grant exists, the step is gated only by the Victorious aura the core's own
@@ -298,6 +268,20 @@ coefficient). **Partly done (2026-09-25):**
 
 One line per finished item: what shipped, the patch, and the `AGENTS.md` section that
 documents the behaviour.
+
+
+30. **Mine the NokrebCore repack for portable fixes and features** - [OK] 2026-09-25 (requested;
+    `nokrebcore-findings.md`). 88 patch SQL files + `SQL Fixe.sql` catalogued per target DB with a
+    portability verdict, the config/feature surface diffed (5 shipped custom config groups, plus
+    the live-only `NPCBots.*`/`NpcLLM.*`/`NPCVilian.*`/`NPCHero.*`/`PlayerBot.*`/`Season.*` keys),
+    and the binary mined with `strings` — revision `fcfc239b8929+` (dirty, Windows x64) and, via
+    the embedded author paths, the fork itself: it is public (`stevebone/StefalWoW`, cloned to
+    `stefalwow/`, git-ignored). Verdict: standard-table *data* is adoptable (LFG entrance anchors,
+    game-event windows, Haranir class unlocks, Midnight sniff quest relations, seasonal vendors)
+    but **nothing closes a ledger row** — their whole SQL tree holds no quest relation for any
+    blocked quest, no gameobject quest-giver/ender handling and no Victory Rush work. Read the
+    per-class spell fixes (`Custom/Class/**`) and the zone SQL (`sql/custom/world/World/**`, 117
+    files) as reference. -> `nokrebcore-findings.md` §§1-8.
 
 10. **Verify the initial goal end-to-end** — ✅ 2026-09-23 (legacy: top-level `1`). Account
     `bot@bot`/`bot`, level-1 human warrior, Elwynn start (`createMode = Normal`, not

@@ -4,7 +4,15 @@ Project to stand up a TrinityCore **master** (12.x / Midnight, client build **69
 server on this machine using Docker Compose, per
 <https://trinitycore.info/install/Core-Installation/Docker>.
 
-Last updated: **2026-09-25** (patch 0039: `.bots problems` reads and closes the quest-defect
+Last updated: **2026-09-25** (patch 0041: the **bot autogear runtime** — `BotGearMgr` scores a
+carried item against the compiled Zygor weights for the bot's rotation spec, validates it
+(mapped type, armour-type level limits, core `CanUseItem`, uniqueness, quest-item and heirloom
+protection) and equips the best candidate per slot with the core's own swap sequence
+(`CanEquipItem` → `RemoveItem` → `EquipItem` → `StoreItem`), hooked on loot, a 5 s catch-all
+(login and level-up included) and logout, with `.bots gear` to inspect the verdicts; patch
+0042: the rotation **learns passive steps as proc providers** and logs why a step was skipped,
+which is what had kept Victory Rush out of every bot's spellbook — see *Bot autogearing* and
+*Victory Rush*; patch 0039: `.bots problems` reads and closes the quest-defect
 ledger from the console instead of SQL — open/fixed listing, per-reason summary, and
 `fix <questId> <reason>`, which also drops the row from the in-memory known set so a
 recurrence is reported as a first sighting again; and `tools/rotation-compiler/
@@ -177,7 +185,9 @@ existing Midnight stack; the base server instructions above are unaffected unles
 |**`.bots problems` command** (list open/fixed quest defects + per-reason summary, `fix <questId> <reason>`; RBAC 1007, patch 0039)|✅ **implemented + verified live (2026-09-25)**|
 |**Item id in the compiled route** (`bot_guide_step.item_id` from the guide's `use …##<id>`, preferred over the inventory scan; patch 0040)|✅ **implemented + verified live (2026-09-25)**|
 |**ClassCodex condition drafts** (`tools/rotation-compiler/compile_classcodex.py` → reviewable `rotations_utility`-style SQL draft + report; roadmap item 2)|✅ **tool shipped + first reviewed row live (2026-09-25)** — shadow `SW:D` execute gate at <20 %; per-spec proc/aura rows stay review-only|
-|**Gear advisor data** (Zygor stat weights → `bot_gear*`, `tools/gear-compiler/`)|✅ **compiled + imported + verified (2026-09-25); runtime `BotGearMgr` not written (M-autogear G1+)**|
+|**Gear advisor data** (Zygor stat weights → `bot_gear*`, `tools/gear-compiler/`)|✅ **compiled + imported + verified (2026-09-25)**|
+|**Bot autogear runtime** (`BotGearMgr` + `Bot.AutoGear.*`, patch 0041; roadmap item 4)|✅ **implemented + verified live (2026-09-25)** — scores/validates/equips from the bags, the swap keeps the replaced item in the bags, `.bots gear` reports the verdicts|
+|**Rotation learns passive proc providers** (patch 0042; roadmap item 9)|✅ **implemented + verified live (2026-09-25)** — the guard that hid Victory Rush was the level floor, not missing data (`does not know rotation spell 34428 yet (level 1 < 5)`)|
 | General corpse recovery (`BotAI`, `Bot.CorpseRecovery.Enabled`) | ✅ **implemented + verified live (2026-09-25)** |
 | Simulated free auto-repair (`BotLootMgr::RepairEquipment`, `Bot.AutoRepair.Enabled`) | ✅ **implemented + verified live (2026-09-25)** |
 | Ground-effect avoidance stall fix (`HazardAvoidCount`) | ✅ **implemented + verified live (2026-09-25)** |
@@ -865,6 +875,9 @@ Packaging files (outside `trinitycore/`, tracked normally):
 | `Bot.Rotation.Debug` | `0` | Log every successful rotation cast (failed attempts at debug level). Used when tuning `bot_rotation_condition`. |
 | `Bot.CorpseRecovery.Enabled` | `1` | Bring a dead/ghost bot back to life at full health after a short delay, clearing its corpse/ghost flag. Runs for every bot, whatever its goal. |
 | `Bot.AutoRepair.Enabled` | `1` | Simulated free repair of a bot's equipment. Bots have no vendor to visit, so damaged items are restored to full durability; without it a weapon breaks and the bot silently loses its weapon abilities. |
+| `Bot.AutoGear.Enabled` | `1` | Run the autogear advisor: score the items a bot carries against its rotation spec's compiled Zygor weights and equip the best candidate per slot (patch 0041). `0` leaves the equipment untouched. |
+| `Bot.AutoGear.MinQuality` | `1` | Lowest item quality the advisor may equip (`0` = Poor, `1` = Common, `2` = Uncommon, ...). |
+| `Bot.AutoGear.SellReplaced` | `1` | Auto-sell the item a swap replaced (through the simulated vendor sale) instead of keeping it in the bags. |
 
 The bot's account is **not** a GM account and has no password special-casing: it is a
 normal Battle.net/game account created exactly like `.bnetaccount create` would.
@@ -936,13 +949,12 @@ account under that Battle.net account:
 `LoginBot` and `EnsureCharacter` now resolve the real account name via `AccountMgr::GetName`
 instead of assuming `#1`. Verified with two bots online at once on `2#1` and `2#2`.
 
-> **Paused work-in-progress (2026-09-25).** The autogearing runtime (`BotGearMgr`, roadmap
-> item 4) is written and compiles but is **not** in the patch series: it sits on the local
-> `bots` branch as `WIP (paused): BotGearMgr` (branch 41 commits vs 40 published patches) and
-> `Bot.AutoGear.Enabled = 0` in the live config, with the containers running the last verified
-> image (patches 0001-0040). Its first live run exposed a re-equip loop to fix before anything
-> else — see ROADMAP item 4 for the exact resume order and the observed log lines. Items 5 and
-> 6 of the roadmap are paused as well.
+> **Shipped (2026-09-25).** The autogearing runtime (`BotGearMgr`) is **patch 0041** and
+> `Bot.AutoGear.Enabled = 1` in the live config; `Bot.AutoGear.Enabled = 0` in the dist file if
+> the advisor should be off. The re-equip loop its first live run found is fixed (the equip
+> sequence now mirrors `HandleAutoEquipItemOpcode`) and the whole path is verified live — see
+> ROADMAP item 4. Roadmap items 5 (travel optimizer) and 6 (objective types with no handler)
+> are still paused.
 
 > **Test bots left in the roster.** Parking bots for a verification can trip the pool's
 > `Bot.AutoLogin.Min` rule, which *creates* bots while fewer than `Min` are enabled. The
@@ -1618,12 +1630,34 @@ item keys matches real client items (`PLATE 2098 … WARGLAIVE 63`, from
 `Item.db2` — item data is DB2-only on this branch, the world DB has no
 `item_template`).
 
-The runtime (`BotGearMgr`, `Bot.AutoGear.*`, patch 0023) is specified in the doc
-and **not written yet**: score a bag item for the bot's rotation spec, validate
-it (type limits, `AllowableClass`, `RequiredLevel`, `CanUseItem`), compare with
-the equipped item(s) using the addon's rules (2H/1H mismatch, dual-wield /
-Titan's Grip, unique-equipped, strictly-better), then `Player::EquipItem` and
-hand the replaced item to the bags or `BotLootMgr::SellJunk`.
+**The runtime shipped (patch 0041, roadmap item 4): `BotGearMgr`.** It loads the rulesets and
+the two Zygor-key maps (`53 ruleset(s), 565 stat weight(s), 21 item type(s), 16 stat key(s)`),
+scores a carried item for the bot's rotation spec (stats read from the item instance,
+armour/DPS at the ruleset's `ARMOR`/`DAMAGE_PER_SECOND` weight else `white_score_weight`,
+sockets, and the armour-type level grace), validates usability (mapped type, the positive
+min-level limit, the negative tolerance limit, core `CanUseItem`, uniqueness, heirloom and
+quest-item protection) and equips the best candidate per slot, best score first, at most one
+item per slot per pass.
+
+The move sequence is the core's own, from `HandleAutoEquipItemOpcode`: `CanEquipItem` (with
+`swap`, so a full bag refuses the change up front) → `RemoveItem` the candidate out of its bag
+→ `EquipItem` → `StoreItem` the replaced item into that bag slot. `EquipItem` alone only applies
+the mods and visuals and *leaves the item in the bag*, which is why the first live run equipped
+the same cloak on every pass (`score 0.0 > 0.0`, five times) - the manager now logs two decimals
+because the Zygor armour/stamina weights are intentionally tiny (`ARMOR 0.01`, `STAMINA 0.01`).
+
+Hooks: `BotLootMgr::LootCreature` (immediately after a loot), `BotAI::UpdateAI` (a 5 s
+catch-all, which also covers login and level-up), `BotMgr::Initialize` (`Load`) and
+`BotMgr::LogoutBot`. `Bot.AutoGear.Enabled` / `MinQuality` / `SellReplaced` gate it and
+`.bots gear <botname> [<limit>]` (RBAC 1008, `sql/updates/auth/master/2026_09_25_02_auth.sql`)
+prints the verdict for every carried item.
+
+Verified live (2026-09-25): `Bot 'Levelbot' equipped MACE (item 781) in slot 15: score 5.1 >
+3.4`, with `character_inventory` holding the mace in slot 15 and the replaced item back in a bag
+slot; a granted cloak (`11475`) filled the empty back slot *once* and stayed there;
+`.bots gear` refused real loot by type (a frost mage: `MAIL is not usable by this class/spec`,
+`TH_AXE ...`; a holy paladin: `MISCARM ...`) and refused non-equipment (`not equippable`:
+Hearthstone, a sack, water, a gem). `RestartCount = 0`.
 
 ### Quest-item objectives + turn-in retry (2026-09-25, patch 0015)
 
@@ -2233,6 +2267,11 @@ and is what the Dockerfile applies.
   (`.bots problems [open|fixed] [<limit>]` / `fix <questId> <reason>`:
   `BotMgr::GetQuestProblems`/`MarkQuestProblemFixed`, the three ledger prepared
   statements, RBAC 1007 and its auth update).
+  `0041-Bots-Zygor-driven-autogearing-runtime-BotGearMgr.patch` (the `BotGearMgr` runtime:
+  `bot_gear*` loading, scoring and validation, the core's equip/swap sequence, the loot / 5 s /
+  logout hooks, `.bots gear` + RBAC 1008), and
+  `0042-Bots-learn-passive-rotation-steps-and-log-why-a-step.patch` (the rotation learns passive
+  steps as proc providers and logs why a step was skipped - a follow-up to patch 0022).
   Patches are applied in lexical order.
 - **Development happens on a local `bots` branch** in `trinitycore/`, managed by
   `local_sql_fixes/cpp/work.sh` (`start` seeds the branch from the series with one commit
@@ -3182,7 +3221,25 @@ bot gear:   2026-09-25: the ZygorGuidesViewer gear advisor is compiled into
              (armour-type level limits with a 10-level grace, 2H/1H mismatch, dual-wield /
              Titan's Grip, unique-equipped, quest-item and heirloom protection) and the
              `BotGearMgr` runtime plan are documented in `docs/bot-autogearing.md`; the
-             runtime itself is not written yet.
+             runtime shipped as patch 0041 (see *bot gear run* below).
+bot gear run:2026-09-25: patch 0041 ships `BotGearMgr` (roadmap item 4 done). Verified live:
+             `Bot 'Levelbot' equipped MACE (item 781) in slot 15: score 5.1 > 3.4` with
+             `character_inventory` showing slot 15 = 781 and the replaced item back in a bag
+             slot; a granted cloak (11475) filled the empty back slot once and stayed (the
+             first live run re-equipped it five times because `EquipItem` alone leaves the item
+             in the bag - the fix mirrors `HandleAutoEquipItemOpcode`: `CanEquipItem` ->
+             `RemoveItem` -> `EquipItem` -> `StoreItem`); `.bots gear` verdicts refuse real loot
+             by type (`MAIL`/`TH_AXE` for a frost mage, `MISCARM` for a holy paladin) and
+             non-equipment (Hearthstone, sack, water, gem); `Bot.AutoGear.Enabled = 1` in the
+             live config; `RestartCount = 0` for worldserver/bnetserver/db.
+bot learn:  2026-09-25: patch 0042 closes the Victory Rush question (roadmap item 9). The guard
+             that kept `34428` out of every bot was the *level floor*, not missing data - the
+             added diagnostic logs `Bot 'Trailbot' does not know rotation spell 34428 yet (level
+             1 < 5)` - and `EnsureSpellsKnown` now also learns *passive* steps: a passive is a
+             proc provider (warrior `Victorious State` 32215 procs aura 32216 that makes
+             `Victory Rush` 34428 castable), it can never be cast itself, and skipping it was
+             why the chain had no way to fire. Skip reasons (level, unknown spell) are logged
+             at debug level.
 bot gates:  2026-09-25: patch 0022 adds `BotRotationMgr::DefaultGatesPass` (file-local
              helper, no header change) for rotation steps that have no
              `bot_rotation_condition` row: a positive spell is skipped while its own

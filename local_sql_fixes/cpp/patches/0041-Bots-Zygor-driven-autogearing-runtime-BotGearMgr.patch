@@ -1,0 +1,1119 @@
+From 8c9c8bfae2d4fc74bf66a53efe28bd9f26e16d8f Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Fri, 25 Sep 2026 08:40:29 -0700
+Subject: [PATCH] Bots: Zygor-driven autogearing runtime (BotGearMgr)
+
+The levelling bot looted and auto-sold but never wore anything, so it fought to
+60 in starter rags. The Zygor gear advisor is compiled into characters.bot_gear*
+(spec -> stat weights, item-type usability and armour-type level limits, keyed by
+the same spec ids as bot_rotation); this adds the runtime that uses it.
+
+- BotGearMgr.{h,cpp}: loads the rulesets and the two Zygor-key maps (53
+  ruleset(s), 565 stat weight(s), 21 item type(s), 16 stat key(s)), scores an
+  item for the bot's rotation spec (stats from the item instance, armour/DPS at
+  the ruleset weight else whiteScoreWeight, sockets, armour-type level grace),
+  validates usability (mapped type, positive min-level limit, negative
+  tolerance limit, core CanUseItem, uniqueness, heirloom/quest-item protection)
+  and equips the best candidate per slot.
+- The move sequence mirrors HandleAutoEquipItemOpcode: CanEquipItem ->
+  RemoveItem (the candidate out of its bag) -> EquipItem -> StoreItem (the
+  replaced item back into that bag slot). EquipItem alone only applies the
+  mods/visuals and leaves the item in the bag, which made the bot re-equip the
+  same item on every pass - the defect the first live run found.
+- hooks: BotLootMgr::LootCreature (immediate), BotAI::UpdateAI (5 s catch-all,
+  so it also covers login and level-up), BotMgr::Initialize (Load) and
+  BotMgr::LogoutBot.
+- .bots gear <botname> [<limit>] (RBAC 1008 + 2026_09_25_02_auth.sql) prints the
+  verdict for each carried item; Bot.AutoGear.Enabled/MinQuality/SellReplaced
+  configure the runtime.
+
+Verified live: "Bot 'Levelbot' equipped MACE (item 781) in slot 15: score
+5.1 > 3.4" with character_inventory holding the mace in slot 15 and the replaced
+item back in a bag slot; a granted cloak fills the empty back slot once and stays
+there (no repeat); the verdict path refuses real loot per type ("MAIL is not
+usable by this class/spec" for a frost mage, "TH_AXE ...", "MISCARM ..." for a
+holy paladin) and refuses non-equipment ("not equippable": Hearthstone, a sack,
+water, a gem). Armour/stamina scores are small by design (ARMOR 0.01,
+STAMINA 0.01); the log line now prints two decimals.
+---
+ .../auth/master/2026_09_25_02_auth.sql        |  14 +
+ .../Implementation/CharacterDatabase.cpp      |   6 +
+ .../Implementation/CharacterDatabase.h        |   5 +
+ src/server/game/Accounts/RBAC.h               |   1 +
+ src/server/game/Bots/BotAI.cpp                |   6 +
+ src/server/game/Bots/BotGearMgr.cpp           | 643 ++++++++++++++++++
+ src/server/game/Bots/BotGearMgr.h             | 155 +++++
+ src/server/game/Bots/BotLootMgr.cpp           |   8 +
+ src/server/game/Bots/BotMgr.cpp               |   3 +
+ src/server/scripts/Commands/cs_bots.cpp       |  53 ++
+ src/server/worldserver/worldserver.conf.dist  |  24 +
+ 11 files changed, 918 insertions(+)
+ create mode 100644 sql/updates/auth/master/2026_09_25_02_auth.sql
+ create mode 100644 src/server/game/Bots/BotGearMgr.cpp
+ create mode 100644 src/server/game/Bots/BotGearMgr.h
+
+diff --git a/sql/updates/auth/master/2026_09_25_02_auth.sql b/sql/updates/auth/master/2026_09_25_02_auth.sql
+new file mode 100644
+index 0000000000..5138eb5ff0
+--- /dev/null
++++ b/sql/updates/auth/master/2026_09_25_02_auth.sql
+@@ -0,0 +1,14 @@
++--
++-- RBAC permission for the `.bots gear` command.
++-- Local (out-of-tree) permission in the reserved 1000+ range, linked to the
++-- administrator role (192) = security level 3 (SEC_ADMINISTRATOR), matching
++-- the other .bots commands.
++--
++
++DELETE FROM `rbac_permissions` WHERE `id` = 1008;
++INSERT INTO `rbac_permissions` (`id`, `name`) VALUES
++(1008, 'Command: bots gear');
++
++DELETE FROM `rbac_linked_permissions` WHERE `id` = 192 AND `linkedId` = 1008;
++INSERT INTO `rbac_linked_permissions` (`id`, `linkedId`) VALUES
++(192, 1008);
+diff --git a/src/server/database/Database/Implementation/CharacterDatabase.cpp b/src/server/database/Database/Implementation/CharacterDatabase.cpp
+index 0671e57df9..badcb7330d 100644
+--- a/src/server/database/Database/Implementation/CharacterDatabase.cpp
++++ b/src/server/database/Database/Implementation/CharacterDatabase.cpp
+@@ -863,6 +863,12 @@ void CharacterDatabaseConnection::DoPrepareStatements()
+     // GetString asserts on a raw TIMESTAMP field).
+     PrepareStatement(CHAR_SEL_BOT_PROBLEM_LIST, "SELECT quest_id, reason, race, `class`, detail, guide_key, step_index, occurrences, DATE_FORMAT(first_seen, '%Y-%m-%d %H:%i:%s'), DATE_FORMAT(last_seen, '%Y-%m-%d %H:%i:%s') FROM bot_problematic_quests WHERE fixed = ? ORDER BY occurrences DESC, last_seen DESC LIMIT ?", CONNECTION_SYNCH);
+     PrepareStatement(CHAR_SEL_BOT_PROBLEM_EXISTS, "SELECT 1 FROM bot_problematic_quests WHERE quest_id = ? AND reason = ?", CONNECTION_SYNCH);
++    // Bots (local): the autogearing advisor data (compiled by tools/gear-compiler).
++    PrepareStatement(CHAR_SEL_BOT_GEAR_RULESETS, "SELECT spec_id, `class`, primary_stat, white_score_weight FROM bot_gear_ruleset WHERE enabled = 1", CONNECTION_SYNCH);
++    PrepareStatement(CHAR_SEL_BOT_GEAR_STAT_WEIGHTS, "SELECT spec_id, stat_key, weight FROM bot_gear_stat_weight", CONNECTION_SYNCH);
++    PrepareStatement(CHAR_SEL_BOT_GEAR_ITEMTYPE_WEIGHTS, "SELECT spec_id, item_key, weight FROM bot_gear_itemtype_weight", CONNECTION_SYNCH);
++    PrepareStatement(CHAR_SEL_BOT_GEAR_STAT_MAP, "SELECT stat_key, source, item_mod_type FROM bot_gear_stat_map", CONNECTION_SYNCH);
++    PrepareStatement(CHAR_SEL_BOT_GEAR_ITEMTYPE_MAP, "SELECT item_key, item_class, item_subclass, inventory_type FROM bot_gear_itemtype_map", CONNECTION_SYNCH);
+     PrepareStatement(CHAR_UPD_BOT_PROBLEM_FIXED, "UPDATE bot_problematic_quests SET fixed = 1 WHERE quest_id = ? AND reason = ?", CONNECTION_SYNCH);
+ 
+     // Bots (local): the persisted roster. `enabled` is the pool's desired state
+diff --git a/src/server/database/Database/Implementation/CharacterDatabase.h b/src/server/database/Database/Implementation/CharacterDatabase.h
+index e7b78f6217..02b0541390 100644
+--- a/src/server/database/Database/Implementation/CharacterDatabase.h
++++ b/src/server/database/Database/Implementation/CharacterDatabase.h
+@@ -686,6 +686,11 @@ enum CharacterDatabaseStatements : uint32
+     // both inserts a new one and counts a known one up.
+     CHAR_SEL_BOT_PROBLEMS,
+     CHAR_UPS_BOT_PROBLEM,
++    CHAR_SEL_BOT_GEAR_RULESETS,
++    CHAR_SEL_BOT_GEAR_STAT_WEIGHTS,
++    CHAR_SEL_BOT_GEAR_ITEMTYPE_WEIGHTS,
++    CHAR_SEL_BOT_GEAR_STAT_MAP,
++    CHAR_SEL_BOT_GEAR_ITEMTYPE_MAP,
+     CHAR_SEL_BOT_PROBLEM_LIST,
+     CHAR_SEL_BOT_PROBLEM_EXISTS,
+     CHAR_UPD_BOT_PROBLEM_FIXED,
+diff --git a/src/server/game/Accounts/RBAC.h b/src/server/game/Accounts/RBAC.h
+index 2bf20bf7a1..01fb978df3 100644
+--- a/src/server/game/Accounts/RBAC.h
++++ b/src/server/game/Accounts/RBAC.h
+@@ -765,6 +765,7 @@ enum RBACPermissions
+     RBAC_PERM_COMMAND_BOTS_GOAL                              = 1005,
+     RBAC_PERM_COMMAND_BOTS_ROTATION                          = 1006,
+     RBAC_PERM_COMMAND_BOTS_PROBLEMS                          = 1007,
++    RBAC_PERM_COMMAND_BOTS_GEAR                              = 1008,
+     RBAC_PERM_MAX
+ };
+ 
+diff --git a/src/server/game/Bots/BotAI.cpp b/src/server/game/Bots/BotAI.cpp
+index 72fc39ec4b..4df3a3851c 100644
+--- a/src/server/game/Bots/BotAI.cpp
++++ b/src/server/game/Bots/BotAI.cpp
+@@ -18,6 +18,7 @@
+ #include "BotAI.h"
+ #include "BotLootMgr.h"
+ #include "BotMgr.h"
++#include "BotGearMgr.h"
+ #include "BotQuestMgr.h"
+ #include "BotRotationMgr.h"
+ #include "Config.h"
+@@ -77,6 +78,11 @@ void BotAI::UpdateAI(uint32 diff)
+     // its self buffs up out of combat).
+     sBotRotationMgr->UpdateBot(me, diff);
+ 
++    // Autogearing is a general layer too: whatever the goal, wear looted
++    // upgrades (the throttled scan is the catch-all after login, level-up and
++    // a loot).
++    sBotGearMgr->UpdateBot(me, diff);
++
+     // The bot's overarching goal dictates what it does:
+     //   * Questing  -> BotQuestMgr walks a quest route;
+     //   * Leveling  -> follow the group leader (below);
+diff --git a/src/server/game/Bots/BotGearMgr.cpp b/src/server/game/Bots/BotGearMgr.cpp
+new file mode 100644
+index 0000000000..717ac19784
+--- /dev/null
++++ b/src/server/game/Bots/BotGearMgr.cpp
+@@ -0,0 +1,643 @@
++/*
++ * This file is part of the TrinityCore Project. See AUTHORS file for Copyright information
++ *
++ * This program is free software; you can redistribute it and/or modify it
++ * under the terms of the GNU General Public License as published by the
++ * Free Software Foundation; either version 2 of the License, or (at your
++ * option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful, but WITHOUT
++ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
++ * FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for
++ * more details.
++ *
++ * You should have received a copy of the GNU General Public License along with
++ * this program. If not, see <http://www.gnu.org/licenses/>.
++ */
++
++#include "BotGearMgr.h"
++#include "BotLootMgr.h"
++#include "BotRotationMgr.h"
++#include "CharacterDatabase.h"
++#include "Config.h"
++#include "Item.h"
++#include "ItemTemplate.h"
++#include "Log.h"
++#include "Player.h"
++#include "StringFormat.h"
++#include "Timer.h"
++#include "World.h"
++#include <algorithm>
++
++namespace
++{
++    // How often a bot looks through its bags (the loot / login / level hooks run
++    // immediately; this is the catch-all).
++    constexpr uint32 GEAR_SCAN_INTERVAL_MS = 5000;
++
++    // Equipment slots a candidate can fight for.
++    constexpr uint8 NO_SLOT = 0xFF;
++
++    // Armour-type grace: below the type's level limit the type is fully valid, up
++    // to +10 levels past it the score is scaled, past that it is scaled harder
++    // (mirrors the addon's `itemtypes[type] < 0` handling).
++    constexpr float TYPE_SCORE_GRACE = 0.9f;
++    constexpr float TYPE_SCORE_EXPIRED = 0.5f;
++    constexpr uint8 TYPE_GRACE_LEVELS = 10;
++
++    /// InventoryType -> the slot an upgrade would take (weapons handled separately).
++    uint8 SlotForInventoryType(InventoryType inventoryType)
++    {
++        switch (inventoryType)
++        {
++            case INVTYPE_HEAD:           return EQUIPMENT_SLOT_HEAD;
++            case INVTYPE_NECK:           return EQUIPMENT_SLOT_NECK;
++            case INVTYPE_SHOULDERS:      return EQUIPMENT_SLOT_SHOULDERS;
++            case INVTYPE_BODY:           return EQUIPMENT_SLOT_BODY;
++            case INVTYPE_CHEST:
++            case INVTYPE_ROBE:           return EQUIPMENT_SLOT_CHEST;
++            case INVTYPE_WAIST:          return EQUIPMENT_SLOT_WAIST;
++            case INVTYPE_LEGS:           return EQUIPMENT_SLOT_LEGS;
++            case INVTYPE_FEET:           return EQUIPMENT_SLOT_FEET;
++            case INVTYPE_WRISTS:         return EQUIPMENT_SLOT_WRISTS;
++            case INVTYPE_HANDS:          return EQUIPMENT_SLOT_HANDS;
++            case INVTYPE_FINGER:         return EQUIPMENT_SLOT_FINGER1;
++            case INVTYPE_TRINKET:        return EQUIPMENT_SLOT_TRINKET1;
++            case INVTYPE_CLOAK:          return EQUIPMENT_SLOT_BACK;
++            case INVTYPE_SHIELD:
++            case INVTYPE_HOLDABLE:       return EQUIPMENT_SLOT_OFFHAND;
++            case INVTYPE_RANGED:
++            case INVTYPE_THROWN:
++            case INVTYPE_RANGEDRIGHT:    return EQUIPMENT_SLOT_RANGED;
++            case INVTYPE_RELIC:          return EQUIPMENT_SLOT_RANGED;
++            case INVTYPE_WEAPON:
++            case INVTYPE_WEAPONMAINHAND: return EQUIPMENT_SLOT_MAINHAND;
++            case INVTYPE_WEAPONOFFHAND:  return EQUIPMENT_SLOT_OFFHAND;
++            case INVTYPE_2HWEAPON:       return EQUIPMENT_SLOT_MAINHAND;
++            default:                     return NO_SLOT;
++        }
++    }
++
++}
++
++BotGearMgr* BotGearMgr::instance()
++{
++    static BotGearMgr instance;
++    return &instance;
++}
++
++void BotGearMgr::Load()
++{
++    if (_loaded)
++        return;
++    _loaded = true;
++
++    if (PreparedQueryResult result = CharacterDatabase.Query(CharacterDatabase.GetPreparedStatement(CHAR_SEL_BOT_GEAR_RULESETS)))
++    {
++        do
++        {
++            Field* f = result->Fetch();
++
++            BotGearRuleset ruleset;
++            uint32 const specId = f[0].GetUInt32();
++            ruleset.Class            = f[1].GetUInt8();
++            ruleset.PrimaryStat      = f[2].GetUInt8();
++            ruleset.WhiteScoreWeight = f[3].GetFloat();
++            _rulesets[specId] = ruleset;
++        } while (result->NextRow());
++    }
++
++    if (PreparedQueryResult result = CharacterDatabase.Query(CharacterDatabase.GetPreparedStatement(CHAR_SEL_BOT_GEAR_STAT_WEIGHTS)))
++    {
++        do
++        {
++            Field* f = result->Fetch();
++            auto itr = _rulesets.find(f[0].GetUInt32());
++            if (itr != _rulesets.end())
++                itr->second.StatWeights[f[1].GetString()] = f[2].GetFloat();
++        } while (result->NextRow());
++    }
++
++    if (PreparedQueryResult result = CharacterDatabase.Query(CharacterDatabase.GetPreparedStatement(CHAR_SEL_BOT_GEAR_ITEMTYPE_WEIGHTS)))
++    {
++        do
++        {
++            Field* f = result->Fetch();
++            auto itr = _rulesets.find(f[0].GetUInt32());
++            if (itr != _rulesets.end())
++                itr->second.ItemTypeLimits[f[1].GetString()] = f[2].GetFloat();
++        } while (result->NextRow());
++    }
++
++    if (PreparedQueryResult result = CharacterDatabase.Query(CharacterDatabase.GetPreparedStatement(CHAR_SEL_BOT_GEAR_STAT_MAP)))
++    {
++        do
++        {
++            Field* f = result->Fetch();
++
++            BotGearStatSource source;
++            std::string const key = f[0].GetString();
++            source.Source      = f[1].GetString();
++            source.ItemModType = f[2].GetUInt16();
++
++            _statSources[key] = source;
++            if (source.Source == "item_mod" && source.ItemModType)
++                _statKeysByMod[source.ItemModType] = key;
++        } while (result->NextRow());
++    }
++
++    if (PreparedQueryResult result = CharacterDatabase.Query(CharacterDatabase.GetPreparedStatement(CHAR_SEL_BOT_GEAR_ITEMTYPE_MAP)))
++    {
++        do
++        {
++            Field* f = result->Fetch();
++
++            std::string const key = f[0].GetString();
++            BotGearItemType type;
++            type.Class         = f[1].GetUInt32();
++            type.SubClass      = f[2].GetUInt32();
++            type.InventoryType = f[3].GetUInt8();
++
++            _itemTypes[key] = type;
++            // A type entry with an inventory type (the off-hand holdable) is only
++            // matched on that inventory type, so the key stays unambiguous.
++            _typeKeyByClassSubclass[(type.Class << 16) | type.SubClass] = key;
++        } while (result->NextRow());
++    }
++
++    uint32 statRows = 0;
++    for (auto const& entry : _rulesets)
++        statRows += uint32(entry.second.StatWeights.size());
++
++    TC_LOG_INFO("bots", "Bot gear manager loaded {} ruleset(s), {} stat weight(s), {} item type(s), {} stat key(s)",
++        uint32(_rulesets.size()), statRows, uint32(_itemTypes.size()), uint32(_statSources.size()));
++}
++
++std::string BotGearMgr::GetTypeKey(ItemTemplate const* proto) const
++{
++    if (!proto)
++        return std::string();
++
++    uint32 const classSubclass = (proto->GetClass() << 16) | proto->GetSubClass();
++    auto itr = _typeKeyByClassSubclass.find(classSubclass);
++    if (itr == _typeKeyByClassSubclass.end())
++        return std::string();
++
++    // Ambiguous entries (an armour type and the misc off-hand share class 4/0)
++    // are told apart by the inventory type.
++    auto typeItr = _itemTypes.find(itr->second);
++    if (typeItr != _itemTypes.end() && typeItr->second.InventoryType
++        && uint8(proto->GetInventoryType()) != typeItr->second.InventoryType)
++        return std::string();
++
++    return itr->second;
++}
++
++float BotGearMgr::ScoreItem(Item* item, Player* bot, uint32 specId) const
++{
++    if (!item || !bot)
++        return 0.0f;
++
++    auto rulesetItr = _rulesets.find(specId);
++    if (rulesetItr == _rulesets.end())
++        return 0.0f;
++
++    ItemTemplate const* proto = item->GetTemplate();
++    BotGearRuleset const& ruleset = rulesetItr->second;
++
++    float score = 0.0f;
++
++    // Item stats: the template names the stat type, the item instance knows the
++    // (level-scaled) value.
++    for (uint32 i = 0; i < MAX_ITEM_PROTO_STATS; ++i)
++    {
++        int32 const statType = item->GetItemStatType(i);
++        if (statType <= 0)
++            continue;
++
++        auto keyItr = _statKeysByMod.find(uint16(statType));
++        if (keyItr == _statKeysByMod.end())
++            continue;
++
++        auto weightItr = ruleset.StatWeights.find(keyItr->second);
++        // A stat the ruleset does not weight is worth nothing, not "unweighted".
++        if (weightItr == ruleset.StatWeights.end())
++            continue;
++
++        score += item->GetItemStatValue(i, bot) * weightItr->second;
++    }
++
++    // Armour and weapon DPS: explicit weight, else the ruleset's white weight.
++    uint32 const itemLevel = item->GetItemLevel(bot);
++    if (proto->GetClass() == ITEM_CLASS_ARMOR)
++    {
++        auto armorWeight = ruleset.StatWeights.find("ARMOR");
++        float const weight = armorWeight != ruleset.StatWeights.end() ? armorWeight->second
++                                                                     : ruleset.WhiteScoreWeight;
++        score += float(proto->GetArmor(itemLevel)) * weight;
++    }
++
++    if (proto->GetClass() == ITEM_CLASS_WEAPON && proto->GetDelay())
++    {
++        auto dpsWeight = ruleset.StatWeights.find("DAMAGE_PER_SECOND");
++        float const weight = dpsWeight != ruleset.StatWeights.end() ? dpsWeight->second
++                                                                   : ruleset.WhiteScoreWeight;
++        score += proto->GetDPS(item->GetItemLevel(bot)) * weight;
++    }
++
++    // Sockets: count them and score each at the ruleset's socket weight (the
++    // addon scores real gems, which bots never loot).
++    if (auto socketWeight = ruleset.StatWeights.find("EMPTY_SOCKET_PRISMATIC"); socketWeight != ruleset.StatWeights.end())
++    {
++        uint32 sockets = 0;
++        for (uint32 i = 0; i < MAX_ITEM_PROTO_SOCKETS; ++i)
++            if (proto->GetSocketColor(i) != SocketColor(0))
++                ++sockets;
++
++        score += float(sockets) * socketWeight->second;
++    }
++
++    // Armour-type level grace: a type the ruleset tolerates only until a level is
++    // devalued (not removed) past it.
++    std::string const typeKey = GetTypeKey(proto);
++    auto limitItr = ruleset.ItemTypeLimits.find(typeKey);
++    if (limitItr != ruleset.ItemTypeLimits.end() && limitItr->second < 0)
++    {
++        int32 const toleranceLevel = int32(-limitItr->second);
++        int32 const botLevel = int32(bot->GetLevel());
++        if (botLevel >= toleranceLevel)
++            score *= botLevel >= toleranceLevel + TYPE_GRACE_LEVELS ? TYPE_SCORE_EXPIRED : TYPE_SCORE_GRACE;
++    }
++
++    return score;
++}
++
++bool BotGearMgr::CanDualWield(Player* bot, uint32 specId) const
++{
++    // Mirrors the addon's CanPlayerDualWield: the classes/specs that get a second
++    // one-hander, with the level the class unlocks it at (Titan's Grip is a Fury
++    // talent, handled by allowing two-handers in the main hand only).
++    uint8 const charClass = bot->GetClass();
++
++    switch (charClass)
++    {
++        case CLASS_ROGUE:
++        case CLASS_DEMON_HUNTER:
++            return true;
++        case CLASS_WARRIOR:
++            return false; // Fury gets Titan's Grip at 14; two-handers are single-slot here
++        case CLASS_SHAMAN:
++            return specId == 263; // enhancement
++        case CLASS_MONK:
++            return specId == 269; // windwalker
++        case CLASS_DEATH_KNIGHT:
++            return specId == 251; // frost
++        case CLASS_DRUID:
++            return specId == 103 || specId == 104; // feral / guardian
++        default:
++            return false;
++    }
++}
++
++uint8 BotGearMgr::GetTargetSlot(Item* item, Player* bot, uint32 specId) const
++{
++    if (!item)
++        return NO_SLOT;
++
++    ItemTemplate const* proto = item->GetTemplate();
++    InventoryType const inventoryType = proto->GetInventoryType();
++
++    uint8 slot = SlotForInventoryType(inventoryType);
++
++    // Two-handers need the off hand free (Titan's Grip is not modelled).
++    if (inventoryType == INVTYPE_2HWEAPON && bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND))
++        return NO_SLOT;
++
++    // A one-hander that is not explicitly main-hand only may go to the off hand
++    // when the class can dual-wield and the main hand is already taken.
++    if (inventoryType == INVTYPE_WEAPON)
++    {
++        Item* mainHand = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND);
++        Item* offHand = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND);
++
++        if (!mainHand)
++            return EQUIPMENT_SLOT_MAINHAND;
++
++        if (!CanDualWield(bot, specId))
++            return EQUIPMENT_SLOT_MAINHAND;
++
++        if (!offHand)
++            return EQUIPMENT_SLOT_OFFHAND;
++
++        // Both hands full: the candidate fights for the weaker of the two, unless
++        // the off hand holds something that is not a weapon (a shield, a held
++        // off-hand) - that slot is not ours to replace.
++        if (offHand->GetTemplate()->GetClass() != ITEM_CLASS_WEAPON)
++            return EQUIPMENT_SLOT_MAINHAND;
++
++        return ScoreItem(mainHand, bot, specId) <= ScoreItem(offHand, bot, specId)
++            ? EQUIPMENT_SLOT_MAINHAND : EQUIPMENT_SLOT_OFFHAND;
++    }
++
++    // Two slots: fight for the one holding the weaker item.
++    if (slot == EQUIPMENT_SLOT_FINGER1 || slot == EQUIPMENT_SLOT_TRINKET1)
++    {
++        uint8 const slot2 = uint8(slot + 1);
++        Item* first = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
++        Item* second = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot2);
++
++        if (!first && !second)
++            return slot;
++        if (!first)
++            return slot;
++        if (!second)
++            return slot2;
++
++        float const firstScore = ScoreItem(first, bot, specId);
++        float const secondScore = ScoreItem(second, bot, specId);
++        return firstScore <= secondScore ? slot : slot2;
++    }
++
++    return slot;
++}
++
++BotGearVerdict BotGearMgr::Evaluate(Item* item, Player* bot) const
++{
++    BotGearVerdict verdict;
++    if (!item || !bot)
++    {
++        verdict.Reason = "no item";
++        return verdict;
++    }
++
++    verdict.ScoreSpec = GetGearSpec(bot);
++    auto rulesetItr = _rulesets.find(verdict.ScoreSpec);
++    if (rulesetItr == _rulesets.end())
++    {
++        verdict.Reason = Trinity::StringFormat("no gear ruleset for spec {}", verdict.ScoreSpec);
++        return verdict;
++    }
++
++    ItemTemplate const* proto = item->GetTemplate();
++
++    // Only real equipment can be scored; a bag / quest key has no slot.
++    if (proto->GetInventoryType() == INVTYPE_NON_EQUIP || proto->GetInventoryType() == INVTYPE_BAG)
++    {
++        verdict.Reason = "not equippable";
++        return verdict;
++    }
++
++    if (proto->GetQuality() >= ITEM_QUALITY_HEIRLOOM)
++    {
++        verdict.Reason = "heirloom quality";
++        return verdict;
++    }
++
++    verdict.TypeKey = GetTypeKey(proto);
++    if (verdict.TypeKey.empty())
++    {
++        verdict.Reason = Trinity::StringFormat("item class {} subclass {} is not a mapped type",
++            proto->GetClass(), proto->GetSubClass());
++        return verdict;
++    }
++
++    auto limitItr = rulesetItr->second.ItemTypeLimits.find(verdict.TypeKey);
++    if (limitItr == rulesetItr->second.ItemTypeLimits.end())
++    {
++        verdict.Reason = Trinity::StringFormat("{} is not usable by this class/spec", verdict.TypeKey);
++        return verdict;
++    }
++
++    float const limit = limitItr->second;
++    if (limit > 0.0f && float(bot->GetLevel()) < limit)
++    {
++        verdict.Reason = Trinity::StringFormat("{} needs level {}", verdict.TypeKey, uint32(limit));
++        return verdict;
++    }
++    if (limit < 0.0f && float(bot->GetLevel()) >= -limit)
++    {
++        verdict.Reason = Trinity::StringFormat("{} armour type expired at level {}", verdict.TypeKey, uint32(-limit));
++        return verdict;
++    }
++
++    if (bot->CanUseItem(proto) != EQUIP_ERR_OK)
++    {
++        verdict.Reason = "core usability check failed (level / class / skill)";
++        return verdict;
++    }
++
++    // Unique items the bot already carries (in the bags or equipped).
++    if (proto->GetMaxCount() == 1 && bot->GetItemCount(proto->GetId(), true))
++    {
++        verdict.Reason = "already carried (unique)";
++        return verdict;
++    }
++
++    verdict.Usable = true;
++    verdict.Score = ScoreItem(item, bot, verdict.ScoreSpec);
++    verdict.BestSlot = GetTargetSlot(item, bot, verdict.ScoreSpec);
++    if (verdict.BestSlot == NO_SLOT)
++    {
++        verdict.Usable = false;
++        verdict.Reason = "no free/eligible equipment slot";
++        return verdict;
++    }
++
++    Item* equipped = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, verdict.BestSlot);
++    verdict.EquippedScore = equipped ? ScoreItem(equipped, bot, verdict.ScoreSpec) : 0.0f;
++
++    // Nothing there is always an upgrade; otherwise the candidate must be
++    // strictly better (a low-quality item with score 0 loses to any positive).
++    verdict.Upgrade = !equipped || verdict.Score > verdict.EquippedScore;
++    if (!verdict.Upgrade)
++        verdict.Reason = Trinity::StringFormat("not better than the equipped item ({:.1f} <= {:.1f})",
++            verdict.Score, verdict.EquippedScore);
++
++    return verdict;
++}
++
++uint32 BotGearMgr::TryEquipUpgrades(Player* bot)
++{
++    if (!bot || !_loaded)
++        return 0;
++
++    if (!sConfigMgr->GetBoolDefault("Bot.AutoGear.Enabled", true))
++        return 0;
++
++    uint8 const minQuality = uint8(sConfigMgr->GetIntDefault("Bot.AutoGear.MinQuality", 1));
++    uint32 equipped = 0;
++
++    // A slot can be filled at most once per pass, and the items list is walked
++    // while items move between bag and equipment slots, so collect the verdicts
++    // first.
++    struct Candidate
++    {
++        Item* Item;
++        uint8 Slot;
++        float Score;
++    };
++    std::vector<Candidate> candidates;
++
++    bot->ForEachItem(ItemSearchLocation::Inventory, [&](Item* item) -> ItemSearchCallbackResult
++    {
++        if (item && item->GetTemplate()->GetQuality() >= minQuality)
++        {
++            BotGearVerdict const verdict = Evaluate(item, bot);
++            if (verdict.Usable && verdict.Upgrade)
++                candidates.push_back({ item, verdict.BestSlot, verdict.Score });
++        }
++
++        return ItemSearchCallbackResult::Continue;
++    });
++
++    // Best score first: a weak upgrade must not block a strong one for the same slot.
++    std::sort(candidates.begin(), candidates.end(),
++        [](Candidate const& a, Candidate const& b) { return a.Score > b.Score; });
++
++    std::vector<uint8> filled;
++
++    for (Candidate const& candidate : candidates)
++    {
++        if (std::find(filled.begin(), filled.end(), candidate.Slot) != filled.end())
++            continue;
++
++        // Re-check: a previous swap may have changed what is in the slot.
++        BotGearVerdict const verdict = Evaluate(candidate.Item, bot);
++        if (!verdict.Usable || !verdict.Upgrade)
++            continue;
++
++        float const replacedScore = verdict.EquippedScore;
++
++        // Ask the core first: with `swap` it also requires room for the item
++        // being replaced, so a failed check leaves the bags untouched.
++        uint16 dest = 0;
++        InventoryResult const result = bot->CanEquipItem(candidate.Slot, dest, candidate.Item, true);
++        if (result != EQUIP_ERR_OK)
++        {
++            TC_LOG_DEBUG("bots", "Bot '{}' cannot equip item {} ({}): result {}",
++                bot->GetName(), candidate.Item->GetEntry(), verdict.TypeKey, uint32(result));
++            continue;
++        }
++
++        uint8 const srcBag = candidate.Item->GetBagSlot();
++        uint8 const srcSlot = candidate.Item->GetSlot();
++        if (candidate.Item->GetPos() == dest)
++            continue; // already there
++
++        Item* replaced = bot->GetItemByPos(dest);
++
++        // The move sequence mirrors the core's equip handler
++        // (HandleAutoEquipItemOpcode): the candidate has to be taken out of its bag
++        // *before* EquipItem, and the replaced item stored back afterwards.
++        // EquipItem alone only applies the mods/visuals - the item would stay in
++        // the bag while the slot still read empty, so the bot "equipped" the same
++        // item on every pass.
++        ItemPosCountVec replacedDest;
++        if (replaced)
++        {
++            if (bot->CanUnequipItem(dest, true) != EQUIP_ERR_OK)
++            {
++                TC_LOG_DEBUG("bots", "Bot '{}' cannot unequip slot {} for item {}: slot locked",
++                    bot->GetName(), uint32(candidate.Slot), candidate.Item->GetEntry());
++                continue;
++            }
++
++            // The replaced item goes into the bag slot the candidate came from.
++            InventoryResult storeResult = bot->CanStoreItem(srcBag, srcSlot, replacedDest, replaced, true);
++            if (storeResult != EQUIP_ERR_OK)
++                storeResult = bot->CanStoreItem(srcBag, NULL_SLOT, replacedDest, replaced, true);
++            if (storeResult != EQUIP_ERR_OK)
++                storeResult = bot->CanStoreItem(NULL_BAG, NULL_SLOT, replacedDest, replaced, true);
++
++            if (storeResult != EQUIP_ERR_OK)
++            {
++                TC_LOG_DEBUG("bots", "Bot '{}' keeps item {}: no room for the replaced item {}",
++                    bot->GetName(), candidate.Item->GetEntry(), replaced->GetEntry());
++                continue;
++            }
++
++            bot->RemoveItem(replaced->GetBagSlot(), replaced->GetSlot(), false);
++            bot->RemoveItem(srcBag, srcSlot, false);
++            bot->EquipItem(dest, candidate.Item, true);
++            bot->StoreItem(replacedDest, replaced, true);
++        }
++        else
++        {
++            bot->RemoveItem(srcBag, srcSlot, false);
++            bot->EquipItem(dest, candidate.Item, true);
++        }
++
++        bot->AutoUnequipOffhandIfNeed();
++
++        filled.push_back(candidate.Slot);
++        ++equipped;
++
++        TC_LOG_INFO("bots", "Bot '{}' equipped {} (item {}) in slot {}: score {:.2f} > {:.2f}",
++            bot->GetName(), verdict.TypeKey, candidate.Item->GetEntry(), uint32(candidate.Slot),
++            verdict.Score, replacedScore);
++
++        // The replaced item is in the bags now; the normal junk pass (or the next
++        // loot) decides whether it is worth keeping.
++        if (replaced && sConfigMgr->GetBoolDefault("Bot.AutoGear.SellReplaced", true))
++            sBotLootMgr->SellJunk(bot);
++    }
++
++    return equipped;
++}
++
++void BotGearMgr::UpdateBot(Player* bot, uint32 /*diff*/)
++{
++    if (!_loaded || !bot || !bot->IsInWorld() || !bot->IsAlive())
++        return;
++
++    if (!sConfigMgr->GetBoolDefault("Bot.AutoGear.Enabled", true))
++        return;
++
++    uint32 const now = getMSTime();
++    uint32& nextScan = _nextScanMs[bot->GetGUID()];
++    if (nextScan && now < nextScan)
++        return;
++
++    nextScan = now + GEAR_SCAN_INTERVAL_MS;
++    TryEquipUpgrades(bot);
++}
++
++void BotGearMgr::StopBot(ObjectGuid guid)
++{
++    _nextScanMs.erase(guid);
++}
++
++uint32 BotGearMgr::GetGearSpec(Player* bot) const
++{
++    if (!bot)
++        return 0;
++
++    // Gear and rotation share the spec id space, so the rotation's answer is the
++    // right one (baseline below level 10, class default above).
++    uint32 const spec = sBotRotationMgr->GetRotationSpec(bot);
++    if (spec && _rulesets.find(spec) != _rulesets.end())
++        return spec;
++
++    uint32 const baseline = BotRotationMgr::GetBaselineSpec(bot->GetClass());
++    if (_rulesets.find(baseline) != _rulesets.end())
++        return baseline;
++
++    return 0;
++}
++
++std::string BotGearMgr::DescribeItem(Item* item, Player* bot) const
++{
++    if (!item || !bot)
++        return "no item";
++
++    BotGearVerdict const verdict = Evaluate(item, bot);
++
++    std::string const name = item->GetTemplate()->GetName(sWorld->GetDefaultDbcLocale());
++    if (!verdict.Usable)
++        return Trinity::StringFormat("item {} ({}) spec {}: not usable - {}", item->GetEntry(), name,
++            verdict.ScoreSpec, verdict.Reason);
++
++    return Trinity::StringFormat("item {} ({}) type {} spec {}: score {:.2f}, slot {} (equipped {:.2f}), {}",
++        item->GetEntry(), name, verdict.TypeKey, verdict.ScoreSpec, verdict.Score, uint32(verdict.BestSlot),
++        verdict.EquippedScore, verdict.Upgrade ? "UPGRADE" : "not an upgrade");
++}
+diff --git a/src/server/game/Bots/BotGearMgr.h b/src/server/game/Bots/BotGearMgr.h
+new file mode 100644
+index 0000000000..27b1f39364
+--- /dev/null
++++ b/src/server/game/Bots/BotGearMgr.h
+@@ -0,0 +1,155 @@
++/*
++ * This file is part of the TrinityCore Project. See AUTHORS file for Copyright information
++ *
++ * This program is free software; you can redistribute it and/or modify it
++ * under the terms of the GNU General Public License as published by the
++ * Free Software Foundation; either version 2 of the License, or (at your
++ * option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful, but WITHOUT
++ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
++ * FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for
++ * more details.
++ *
++ * You should have received a copy of the GNU General Public License along with
++ * this program. If not, see <http://www.gnu.org/licenses/>.
++ */
++
++#ifndef TRINITYCORE_BOT_GEAR_MGR_H
++#define TRINITYCORE_BOT_GEAR_MGR_H
++
++#include "Define.h"
++#include "ObjectGuid.h"
++#include <map>
++#include <string>
++#include <vector>
++
++class Item;
++class ItemTemplate;
++class Player;
++
++/// One Zygor gear ruleset: the stat weights and the usable item types for a
++/// class/spec (same spec ids as `bot_rotation`, `100000 + class` = pre-spec).
++struct BotGearRuleset
++{
++    uint8 Class = 0;
++    /// 1 = strength, 2 = agility, 3 = intellect (0 = none declared).
++    uint8 PrimaryStat = 0;
++    /// Score of an unweighted white stat (armor / DPS when the ruleset has no
++    /// explicit weight for them).
++    float WhiteScoreWeight = 0.0f;
++    /// Zygor stat key -> weight (only the keys the ruleset weights).
++    std::map<std::string, float> StatWeights;
++    /// Zygor item-type key -> limit. > 0 = the type needs that character level;
++    /// < 0 = the type is tolerated until level -limit (and devalued after).
++    std::map<std::string, float> ItemTypeLimits;
++};
++
++/// One row of `bot_gear_stat_map`: where the runtime reads a Zygor stat key from.
++struct BotGearStatSource
++{
++    std::string Source;     // item_mod / armor / dps / dps_offhand / socket
++    uint16 ItemModType = 0; // ITEM_MOD_* for source = item_mod
++};
++
++/// One row of `bot_gear_itemtype_map`: Zygor item type key -> core item data.
++struct BotGearItemType
++{
++    uint32 Class = 0;
++    uint32 SubClass = 0;
++    uint8 InventoryType = 0; // non-zero only for the ambiguous entries
++};
++
++/// What the runtime decided about one item.
++struct BotGearVerdict
++{
++    bool Usable = false;
++    float Score = 0.0f;
++    uint32 ScoreSpec = 0;
++    std::string TypeKey;        // matched Zygor item-type key ("" = none)
++    std::string Reason;         // why it is not usable
++    uint8 BestSlot = 0xFF;      // best equipment slot, 0xFF = none
++    float EquippedScore = 0.0f; // score of what is in that slot now
++    bool Upgrade = false;
++};
++
++/// Bot autogearing (M-autogear): score, validate and equip looted upgrades.
++///
++/// The decision data comes from the ZygorGuidesViewer gear advisor, compiled by
++/// tools/gear-compiler into `bot_gear_ruleset` / `bot_gear_stat_weight` /
++/// `bot_gear_itemtype_weight` plus the Zygor-key -> core-data maps
++/// (`bot_gear_stat_map`, `bot_gear_itemtype_map`), so no addon key is hardcoded
++/// here. Scoring and the equip rules follow docs/bot-autogearing.md.
++class TC_GAME_API BotGearMgr
++{
++public:
++    static BotGearMgr* instance();
++
++    BotGearMgr(BotGearMgr const&) = delete;
++    BotGearMgr(BotGearMgr&&) = delete;
++    BotGearMgr& operator=(BotGearMgr const&) = delete;
++    BotGearMgr& operator=(BotGearMgr&&) = delete;
++
++    /// Load the `bot_gear*` tables (called once from BotMgr::Initialize).
++    void Load();
++
++    bool IsLoaded() const { return _loaded; }
++
++    /// Score \a item for \a specId at the bot's level: sum of stat values x
++    /// weights, armour/DPS at the ruleset's weight (else `whiteScoreWeight`),
++    /// socket count, all scaled by the armour-type level grace.
++    float ScoreItem(Item* item, Player* bot, uint32 specId) const;
++
++    /// Evaluate \a item for \a bot: usability, score and the slot it would fight
++    /// for. `ScoreSpec` reports which ruleset was actually used (the rotation
++    /// spec, else the class baseline).
++    BotGearVerdict Evaluate(Item* item, Player* bot) const;
++
++    /// Equip every upgrade currently in the bags (best candidate per slot).
++    /// @return the number of items equipped.
++    uint32 TryEquipUpgrades(Player* bot);
++
++    /// Throttled bag scan, ticked from BotAI next to the rotation (covers login
++    /// and level-ups as well as fresh loot).
++    void UpdateBot(Player* bot, uint32 diff);
++
++    /// Drop per-bot state (called from BotMgr::LogoutBot).
++    void StopBot(ObjectGuid guid);
++
++    /// One human-readable line about \a item, for `.bots gear`.
++    std::string DescribeItem(Item* item, Player* bot) const;
++
++    /// The gear ruleset spec for a bot: its rotation spec, else the class
++    /// baseline, else 0.
++    uint32 GetGearSpec(Player* bot) const;
++
++private:
++    BotGearMgr() = default;
++    ~BotGearMgr() = default;
++
++    /// The Zygor type key of \a proto ("" = the type is not mapped at all).
++    std::string GetTypeKey(ItemTemplate const* proto) const;
++
++    /// Equipment slot for \a proto as the bot would use it, or 0xFF. For rings
++    /// and trinkets this picks the weaker of the two slots.
++    uint8 GetTargetSlot(Item* item, Player* bot, uint32 specId) const;
++
++    /// Whether \a bot may put a second one-hander in the off hand.
++    bool CanDualWield(Player* bot, uint32 specId) const;
++
++    std::map<uint32, BotGearRuleset> _rulesets;
++    /// ITEM_MOD_* -> Zygor stat key (from bot_gear_stat_map).
++    std::map<uint16, std::string> _statKeysByMod;
++    /// Keys whose source is not an item stat (armor / dps / socket).
++    std::map<std::string, BotGearStatSource> _statSources;
++    std::map<std::string, BotGearItemType> _itemTypes;
++    /// (class << 16 | subclass) -> item type key.
++    std::map<uint32, std::string> _typeKeyByClassSubclass;
++    /// Throttle state per bot.
++    std::map<ObjectGuid, uint32> _nextScanMs;
++    bool _loaded = false;
++};
++
++#define sBotGearMgr BotGearMgr::instance()
++
++#endif // TRINITYCORE_BOT_GEAR_MGR_H
+diff --git a/src/server/game/Bots/BotLootMgr.cpp b/src/server/game/Bots/BotLootMgr.cpp
+index 2fd1849135..ff3bfd6cc0 100644
+--- a/src/server/game/Bots/BotLootMgr.cpp
++++ b/src/server/game/Bots/BotLootMgr.cpp
+@@ -16,6 +16,7 @@
+  */
+ 
+ #include "BotLootMgr.h"
++#include "BotGearMgr.h"
+ #include "Config.h"
+ #include "Creature.h"
+ #include "Item.h"
+@@ -121,6 +122,13 @@ bool BotLootMgr::LootCreature(Player* bot, Creature* creature)
+     }
+ 
+     bot->GetSession()->DoLootRelease(loot);
++
++    // Fresh loot may be an upgrade: the autogear pass runs right away instead of
++    // waiting for the next throttled scan (it is also what the level / login
++    // catch-all would do a few seconds later).
++    if (lootedAnything)
++        sBotGearMgr->TryEquipUpgrades(bot);
++
+     return lootedAnything;
+ }
+ 
+diff --git a/src/server/game/Bots/BotMgr.cpp b/src/server/game/Bots/BotMgr.cpp
+index 8cfe75a6f8..ff481b57c6 100644
+--- a/src/server/game/Bots/BotMgr.cpp
++++ b/src/server/game/Bots/BotMgr.cpp
+@@ -17,6 +17,7 @@
+ 
+ #include "BotMgr.h"
+ #include "BotAI.h"
++#include "BotGearMgr.h"
+ #include "BotGuideMgr.h"
+ #include "BotPoolMgr.h"
+ #include "BotQuestMgr.h"
+@@ -137,6 +138,7 @@ void BotMgr::Initialize()
+     // error level and inserted) from a repeat (which only counts up), so it is
+     // loaded regardless of Bot.Enabled, like the guide routes and rotations.
+     LoadBotProblems();
++    sBotGearMgr->Load();
+ 
+     if (!sConfigMgr->GetBoolDefault("Bot.Enabled", false))
+     {
+@@ -543,6 +545,7 @@ void BotMgr::LogoutBot(ObjectGuid guid)
+     _botRoutes.erase(guid);
+     sBotQuestMgr->StopBot(guid);
+     sBotRotationMgr->StopBot(guid);
++    sBotGearMgr->StopBot(guid);
+ 
+     if (session->GetPlayer())
+         session->LogoutPlayer(true);
+diff --git a/src/server/scripts/Commands/cs_bots.cpp b/src/server/scripts/Commands/cs_bots.cpp
+index a3b9d48a23..4559bb09e2 100644
+--- a/src/server/scripts/Commands/cs_bots.cpp
++++ b/src/server/scripts/Commands/cs_bots.cpp
+@@ -25,6 +25,7 @@ EndScriptData */
+ #include "ScriptMgr.h"
+ #include "BotMgr.h"
+ #include "BotPoolMgr.h"
++#include "BotGearMgr.h"
+ #include "BotRotationMgr.h"
+ #include "CharacterCache.h"
+ #include "Chat.h"
+@@ -59,6 +60,7 @@ public:
+             { "goal",   HandleBotsGoalCommand,   rbac::RBAC_PERM_COMMAND_BOTS_GOAL,   Console::Yes },
+             { "rotation", HandleBotsRotationCommand, rbac::RBAC_PERM_COMMAND_BOTS_ROTATION, Console::Yes },
+             { "problems", HandleBotsProblemsCommand, rbac::RBAC_PERM_COMMAND_BOTS_PROBLEMS, Console::Yes },
++            { "gear", HandleBotsGearCommand, rbac::RBAC_PERM_COMMAND_BOTS_GEAR, Console::Yes },
+         };
+ 
+         static ChatCommandTable commandTable =
+@@ -255,6 +257,57 @@ public:
+         return false;
+     }
+ 
++    /// `.bots gear <botname> [<limit>]` - what the autogear advisor thinks of the
++    /// items the bot is carrying (usability, score, the slot it would take and
++    /// whether it beats what is equipped there).
++    static bool HandleBotsGearCommand(ChatHandler* handler, std::string_view botName, Optional<uint32> limitArg)
++    {
++        Player* bot = ObjectAccessor::FindConnectedPlayerByName(std::string(botName));
++        if (!bot)
++        {
++            handler->SendSysMessage("No such bot is logged in.");
++            handler->SetSentErrorMessage(true);
++            return false;
++        }
++
++        if (!sBotGearMgr->IsLoaded())
++        {
++            handler->SendSysMessage("The gear advisor data is not loaded (bot_gear* tables empty?).");
++            handler->SetSentErrorMessage(true);
++            return false;
++        }
++
++        uint32 const limit = limitArg.value_or(12);
++        std::vector<std::string> lines;
++        uint32 usable = 0;
++        uint32 upgrades = 0;
++
++        bot->ForEachItem(ItemSearchLocation::Inventory, [&](Item* item) -> ItemSearchCallbackResult
++        {
++            if (!item)
++                return ItemSearchCallbackResult::Continue;
++
++            std::string const line = sBotGearMgr->DescribeItem(item, bot);
++            if (line.find("not usable") == std::string::npos)
++                ++usable;
++            if (line.find("UPGRADE") != std::string::npos)
++                ++upgrades;
++
++            if (lines.size() < limit)
++                lines.push_back(line);
++
++            return ItemSearchCallbackResult::Continue;
++        });
++
++        handler->PSendSysMessage("Bot '%s' gear (spec %u): %u item(s) in the bags, %u usable, %u upgrade(s)",
++            bot->GetName().c_str(), sBotGearMgr->GetGearSpec(bot), uint32(lines.size()), usable, upgrades);
++
++        for (std::string const& line : lines)
++            handler->SendSysMessage(line);
++
++        return true;
++    }
++
+     /// Read the limit argument of `.bots problems` ("20", "fixed 50", ...).
+     static Optional<uint32> ParseProblemLimit(std::string_view text)
+     {
+diff --git a/src/server/worldserver/worldserver.conf.dist b/src/server/worldserver/worldserver.conf.dist
+index 434f3d49cd..5436fe6f64 100644
+--- a/src/server/worldserver/worldserver.conf.dist
++++ b/src/server/worldserver/worldserver.conf.dist
+@@ -4704,5 +4704,29 @@ Bot.CorpseRecovery.Enabled = 1
+ #                     abilities (and auto-attack damage). 0 disables it.
+ #        Default:     1 - (Enabled)
+ 
++#
++#     Bot.AutoGear.Enabled
++#        Equip armour/weapon upgrades the bot loots or carries. The decision data
++#        comes from the ZygorGuidesViewer gear advisor, compiled by
++#        tools/gear-compiler into the `bot_gear*` tables (scoring, usability,
++#        armour-type level limits, dual-wield rules).
++#        Default: 1
++#
++#     Bot.AutoGear.MinQuality
++#        Ignore candidate items below this quality (0 = Poor, 1 = Common,
++#        2 = Uncommon, ...).
++#        Default: 1
++#
++#     Bot.AutoGear.SellReplaced
++#        When an item is replaced, let the normal junk pass sell it (instead of
++#        leaving it in the bags forever). Quest/key/protected items are never
++#        sold.
++#        Default: 1
++#
++Bot.AutoGear.Enabled = 1
++Bot.AutoGear.MinQuality = 1
++Bot.AutoGear.SellReplaced = 1
++
++
+ Bot.AutoRepair.Enabled = 1
+ 
