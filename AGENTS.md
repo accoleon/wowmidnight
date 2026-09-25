@@ -4,7 +4,10 @@ Project to stand up a TrinityCore **master** (12.x / Midnight, client build **69
 server on this machine using Docker Compose, per
 <https://trinitycore.info/install/Core-Installation/Docker>.
 
-Last updated: **2026-09-25** (patch 0041: the **bot autogear runtime** — `BotGearMgr` scores a
+Last updated: **2026-09-25** (patch 0043: the **bot travel time estimates** — `BotTravelMgr`
+prices a guide travel target in seconds for **walk / mount / hearthstone** and logs the
+estimate next to the step, estimation only, so the modes can be compared with reality before
+any executor exists; patch 0041: the **bot autogear runtime** — `BotGearMgr` scores a
 carried item against the compiled Zygor weights for the bot's rotation spec, validates it
 (mapped type, armour-type level limits, core `CanUseItem`, uniqueness, quest-item and heirloom
 protection) and equips the best candidate per slot with the core's own swap sequence
@@ -188,6 +191,7 @@ existing Midnight stack; the base server instructions above are unaffected unles
 |**Gear advisor data** (Zygor stat weights → `bot_gear*`, `tools/gear-compiler/`)|✅ **compiled + imported + verified (2026-09-25)**|
 |**Bot autogear runtime** (`BotGearMgr` + `Bot.AutoGear.*`, patch 0041; roadmap item 4)|✅ **implemented + verified live (2026-09-25)** — scores/validates/equips from the bags, the swap keeps the replaced item in the bags, `.bots gear` reports the verdicts|
 |**Rotation learns passive proc providers** (patch 0042; roadmap item 9)|✅ **implemented + verified live (2026-09-25)** — the guard that hid Victory Rush was the level floor, not missing data (`does not know rotation spell 34428 yet (level 1 < 5)`)|
+|**Travel time estimates** (`BotTravelMgr` + `Bot.Travel.Estimates`, patch 0043; roadmap item 5, slice 1)|✅ **implemented + verified live (2026-09-25)** — walk/mount priced from the mmaps path (great-circle fallback marked), hearth gated on the hearthstone item, its cooldown and the homebind gain; `walk 16 s, mount 12 s (x1.6, +2 s mount-up), hearth n/a (not closer to the homebind (bot 109 yd, bind 1282 yd))`. The executor and the taxi/portal/transit modes stay open|
 | General corpse recovery (`BotAI`, `Bot.CorpseRecovery.Enabled`) | ✅ **implemented + verified live (2026-09-25)** |
 | Simulated free auto-repair (`BotLootMgr::RepairEquipment`, `Bot.AutoRepair.Enabled`) | ✅ **implemented + verified live (2026-09-25)** |
 | Ground-effect avoidance stall fix (`HazardAvoidCount`) | ✅ **implemented + verified live (2026-09-25)** |
@@ -200,7 +204,7 @@ existing Midnight stack; the base server instructions above are unaffected unles
 | Quest step timeouts configurable (`Bot.Questing.*`, patch 0019) | ✅ **implemented (2026-09-25)** |
 |**Zygor next-guide chaining** (`bot_guide_next` + `BotGuideMgr::GetNextRoute`, patch 0021)|✅ **implemented + verified live (2026-09-25)**|
 |**Auto-login every bot at server start** (`Bot.AutoLogin.Min`/`Max`) | ✅ **implemented + verified live (2026-09-25, patch 0035)** — 5 bots up at startup, `Max` enforced, see *Bot roster + auto-login pool*. Roadmap item 22 |
-|**Bot travel optimizer** (walk / mount / taxi / hearthstone / portal, Zygor `LibRover` model) | ❌ **not implemented** — guide travel steps compile to a plain `goto`. Roadmap item 5, investigated 2026-09-25 |
+|**Bot travel optimizer** (walk / mount / taxi / hearthstone / portal, Zygor `LibRover` model) | 🔶 **slice 1 done** (`BotTravelMgr` walk/mount/hearth **estimates**, patch 0043, verified live 2026-09-25); the executor and the taxi/portal/transit modes are open. Roadmap item 5 |
 |**Rotation priority lists authored from ClassCodex** (client addon's per class/spec priority prose → `bot_rotation_condition` SQL drafts) | ❌ **not implemented** — reference located and format examined 2026-09-25. Roadmap item 2 |
 |**Step diagnostics** (`Bot.Questing.Debug`: step cursor + why a step cannot proceed; patches 0023/0025/0026) | ✅ **implemented + verified live (2026-09-25)** |
 |**Distant accept travels to its giver** (accept gets the travel watchdog, NPC search 400 yd; patch 0024) | ✅ **implemented + verified live (2026-09-25)** — quest 37112 accepted + turned in |
@@ -868,6 +872,7 @@ Packaging files (outside `trinitycore/`, tracked normally):
 | `Bot.AutoSell.Enabled` | `1` | When a loot item does not fit, simulate a vendor sale by destroying low-quality junk and crediting its vendor sell price. `0` leaves the loot on the corpse. |
 | `Bot.AutoSell.MaxQuality` | `1` | Highest item quality that may be auto-sold (`0` = Poor, `1` = Common, `2` = Uncommon, ...). Quest/key/protected items are never sold. |
 | `Bot.Avoid.Hazards` | `1` | Walk the questing bot out of harmful ground effects (persistent area auras and creatures with damaging periodic-trigger auras). Positive ground effects are ignored. |
+| `Bot.Travel.Estimates` | `1` | Price the candidate travel modes (walk / mount / hearthstone) in seconds for every guide travel target and log the estimate next to the step (debug level `bots`, `BotTravelMgr`, patch 0043). **Estimation only** — no mode is executed, so the prices can be compared with what the bot does. Walk/mount = the mmaps path over the bot's own run speed (mount = ×1.6 plus a 2 s mount-up), hearth = the spell's cast time plus Zygor's 55 s price plus the walk from the homebind. `0` disables the estimate and its line. |
 | `Bot.Questing.Debug` | `0` | Explain why a guide step cannot proceed — which accept check failed (`ExplainAcceptFailure`), a kill target that is not a quest objective, the quest's objective total while killing, turn-in/objective fallbacks — once per step and reason. Diagnostic only. **(patch 0023)** |
 | `Bot.Questing.LogProblems` | `1` | Record the structural quest defects a bot hits in `characters.bot_problematic_quests` (one row per distinct defect, `occurrences` counted up; the first sighting also logs an error, repeats only at debug level). Correct skips (class/race variants, already-rewarded content) are never recorded. `0` keeps the error lines but turns the persistence off. **(patch 0036)** |
 | `Bot.Rotation.Enabled` | `1` | Execute the bot's class ability rotation (patch 0013). The ordered spell list is compiled from Blizzard's Single Button Assistant data into `characters.bot_rotation`. `0` leaves bots on auto-attack only. |
@@ -953,8 +958,9 @@ instead of assuming `#1`. Verified with two bots online at once on `2#1` and `2#
 > `Bot.AutoGear.Enabled = 1` in the live config; `Bot.AutoGear.Enabled = 0` in the dist file if
 > the advisor should be off. The re-equip loop its first live run found is fixed (the equip
 > sequence now mirrors `HandleAutoEquipItemOpcode`) and the whole path is verified live — see
-> ROADMAP item 4. Roadmap items 5 (travel optimizer) and 6 (objective types with no handler)
-> are still paused.
+> ROADMAP item 4. Roadmap item 5 is **slice 1 done** (patch 0043: the walk/mount/hearth
+> *estimates*, verified live — the executor is still open) and item 6 (objective types with no
+> handler) is still paused.
 
 > **Test bots left in the roster.** Parking bots for a verification can trip the pool's
 > `Bot.AutoLogin.Min` rule, which *creates* bots while fewer than `Min` are enabled. The
@@ -1659,6 +1665,78 @@ slot; a granted cloak (`11475`) filled the empty back slot *once* and stayed the
 `TH_AXE ...`; a holy paladin: `MISCARM ...`) and refused non-equipment (`not equippable`:
 Hearthstone, a sack, water, a gem). `RestartCount = 0`.
 
+### Travel time estimates (`BotTravelMgr`, 2026-09-25, patch 0043)
+
+Roadmap item 5's first slice. A Zygor step only says *where* to go (`LibRover` decides *how*
+on the client side), so the framework now prices *how* to get there — in seconds, without
+executing anything. `BotTravelMgr` (`sBotTravelMgr`, loaded from `BotMgr::Initialize`, which
+logs the three modes and their parameters) answers
+`EstimateTravelTime(bot, dest)` with one `BotTravelModeEstimate` per candidate mode: a state
+(`Ready` / `LevelTooLow` / `OnCooldown` / `MissingItem` / `DifferentMap` / `DestinationFar`),
+a price in seconds and a short reason for the log line.
+
+| mode | price | basis |
+|---|---|---|
+| walk | path length ÷ `Player::GetSpeed(MOVE_RUN)` | the core's own `PathGenerator` — the same path the movement generators walk — or the great-circle distance when no navmesh path can be built (marked, see below) |
+| mount | the same distance at ×1.6 run speed, plus 2 s | +60 % ground mount (Apprentice Riding, gated on level 10, `MOUNT_MIN_LEVEL`); LibRover prices the same pair (run 7 yd/s, ground mount 11.2 yd/s) and the same `COST_MOUNTUP = 2` |
+| hearth | cast time + 55 s + the walk from the homebind | Zygor's deliberate `hearthlink.cost = 55` (tuned so a hearth does not beat a short taxi); the cast time is read from `SpellInfo::CalcCastTime` (10 s; the constant is the fallback when the spell data is missing), and the mode needs hearthstone **item 6948** with an off-cooldown spell **8690** *and* a destination at least 100 yd closer to the homebind than to the bot (`HEARTH_MIN_GAIN_YD`) |
+
+A mounted bot has its run speed divided back by 1.6 first, so the walk mode stays on foot and
+the mounted multiplier is applied exactly once. The modern mmaps manager loads tiles per 8×8
+tile grid, so a distant destination (a cross-zone guide point) has no loaded navmesh and is
+priced by great-circle — and *said* to be (`approx: great-circle distance, no mmaps path`,
+`PATHFIND_NOT_USING_PATH`); that is what the movement generator does with the same
+destination too, so the estimate stays comparable. `DestinationFar` / `OnCooldown` / etc. are
+modes that exist but are not worth (or able to) being used, which is exactly the choice the
+executor will have to make.
+
+The hook is **one** call at step entry — `BotQuestMgr::LogTravelEstimate`, next to
+`DiagEnterStep`, i.e. the same place that logs `step N/M (goto) ...` and
+`guide point (...) is N yd away` — so every travel target (`goto`, `talk`, `kill`,
+`objective`, `collect`, `turnin`) is priced. The compiled Zygor routes carry **no** bare
+`goto` action rows at all (the coordinate rides on the content step), so in practice the
+guide point of `MoveToResolved` is what fires. Throttling follows patch 0025: a step is
+recomputed at most once per `TRAVEL_ESTIMATE_INTERVAL_MS = 5000` (an estimate resolves the
+coordinate and runs one or two path queries, and the controller retries a step every 250 ms),
+and the log key is the step + destination + per-mode **availability**, never the prices — the
+prices shrink as the bot walks, which is not news, while a mode becoming (un)available
+re-logs. Nothing is executed: no `ActivateTaxiPathTo`, no `CastSpell(8690)`, no mount, no
+movement of any kind.
+
+Verified live (2026-09-25, `Bot.Travel.Estimates = 1`, `Bot.Questing.Debug = 1`, five bots
+questing the Human Starter route) — `Bot.Questing.Debug` stays required only because the
+step-entry diagnostic that hosts the hook is gated on it. Three bots, both path kinds and
+every gate, verbatim from `logs/worldserver/Server.log`:
+
+```
+Bot 'Everard' step 123 travel estimate to (-9469, -1289) map 0: walk 16 s, mount 12 s (x1.6, +2 s mount-up), hearth n/a (not closer to the homebind (bot 109 yd, bind 1282 yd))
+Bot 'Nolen' step 120 travel estimate to (-9363, -1272) map 0: walk 9 s, mount n/a (needs level 10, Apprentice Riding), hearth n/a (not closer to the homebind (bot 65 yd, bind 1223 yd))
+Bot 'Hadrian' step 51 travel estimate to (-9319, -2487) map 0: walk 28 s (approx: great-circle distance, no mmaps path), mount 19 s (x1.6, +2 s mount-up, approx path), hearth n/a (on cooldown 1700 s)
+```
+
+* **Real mmaps path**: Everard's 108 yd guide point priced at `walk 16 s` — no approximation
+  marker, so `PathGenerator` returned a polygon path (16 s × 7 yd/s ≈ 112 yd of path for a
+  109 yd straight line).
+* **Marked approximation**: Hadrian's destinations are ~100 yd away but in a neighbouring
+  grid, so the navmesh tile is not loaded; the walk price is the great-circle distance and the
+  note says so.
+* **`LevelTooLow`**: Nolen is level 9 (`mount n/a (needs level 10, Apprentice Riding)`) while
+  Everard (12) and Hadrian (10) are priced `mount 12 s (x1.6, +2 s mount-up)` — 16 / 1.6 + 2 =
+  12, i.e. the multiplier and the mount-up are applied as documented.
+* **`OnCooldown`**: the hearthstone branch was exercised by seeding a real
+  `character_spell_cooldown` row for spell 8690 on Hadrian and relogging it (the bots never
+  cast a hearthstone in this slice, so the cooldown cannot occur naturally yet): the same
+  steps then logged `hearth n/a (on cooldown 1700 s)`, and after the row was deleted and the
+  bot relogged the *same* steps re-logged as
+  `hearth n/a (not closer to the homebind (bot 100 yd, bind 2118 yd))` — the throttle key
+  re-logging on an availability change, as designed. `DestinationFar` is the natural verdict
+  for the human starter route, where the homebind (Northshire) is behind the bot most of the
+  time.
+
+Not covered: a hearth that is actually `Ready` (needs a bot far from and the bind near the
+destination), the mount path for a bot that really owns a mount, and any *execution* — see
+roadmap item 5's remaining work.
+
 ### Quest-item objectives + turn-in retry (2026-09-25, patch 0015)
 
 A questing bot could not finish interaction objectives that require using a quest item:
@@ -2271,7 +2349,14 @@ and is what the Dockerfile applies.
   `bot_gear*` loading, scoring and validation, the core's equip/swap sequence, the loot / 5 s /
   logout hooks, `.bots gear` + RBAC 1008), and
   `0042-Bots-learn-passive-rotation-steps-and-log-why-a-step.patch` (the rotation learns passive
-  steps as proc providers and logs why a step was skipped - a follow-up to patch 0022).
+  steps as proc providers and logs why a step was skipped - a follow-up to patch 0022), and
+  `0043-Bots-bot-travel-time-estimates-walk-mount-hearth.patch` (roadmap item 5's first slice:
+  `BotTravelMgr` / `sBotTravelMgr` with `EstimateTravelTime` pricing walk (mmaps path over
+  `Player::GetSpeed(MOVE_RUN)`, great-circle fallback marked), mount (x1.6 at level 10, +2 s
+  mount-up) and hearth (cast time + Zygor's 55 s + the walk from the homebind, gated on item
+  6948, the 8690 cooldown, the maps and a 100 yd gain), the per-mode state/price/reason
+  structs, `Bot.Travel.Estimates` and the single throttled step-entry hook
+  `BotQuestMgr::LogTravelEstimate`).
   Patches are applied in lexical order.
 - **Development happens on a local `bots` branch** in `trinitycore/`, managed by
   `local_sql_fixes/cpp/work.sh` (`start` seeds the branch from the series with one commit

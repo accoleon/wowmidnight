@@ -128,7 +128,7 @@ the addon's exact rules (armour-type level limits, 2H/1H mismatch, uniqueness, q
 protection, heirloom protection) are in
 [`docs/bot-autogearing.md`](docs/bot-autogearing.md).
 
-### 5. Travel optimizer: flight master vs walking vs mount vs hearthstone (legacy `4.7`) — ⏸ PAUSED 2026-09-25 (not started)
+### 5. Travel optimizer: flight master vs walking vs mount vs hearthstone (legacy `4.7`) — ⏸ PAUSED, slice 1 (estimates) ✅ done 2026-09-25 (patch 0043); executor open
 
 Investigated 2026-09-25. Zygor does *not* hardcode a mode: guide steps only say **where**
 to go (`fly <name>`, `goto <name>`, and a per-step `nohearth` switch), and the addon's
@@ -171,10 +171,41 @@ durations) and the **inn list** (hearthstone targets); `data_transit.lua`, `data
 and the learned cache are all plain tables, so the existing `tools/*-compiler` pattern
 applies.
 
-**First slice:** a `BotTravelMgr::EstimateTravelTime(bot, dest)` with just
-`walk` + `mount` + `hearth`, logged next to the guide's `goto` steps, so the estimates can
-be compared with reality before any mode is *executed*. Until the executor exists, long
-cross-zone `goto` steps stay watchdog-bounded.
+**Slice 1 shipped (patch 0043, 2026-09-25): `BotTravelMgr::EstimateTravelTime(bot, dest)` with
+`walk` + `mount` + `hearth`, logged next to the guide's travel targets, estimation only.** It
+returns one candidate mode per price — a state (`Ready` / `LevelTooLow` / `OnCooldown` /
+`MissingItem` / `DifferentMap` / `DestinationFar`), a cost in seconds and the reason — and
+executes nothing at all (no `ActivateTaxiPathTo`, no `CastSpell(8690)`, no mount, no move):
+
+* **walk** = the **core's own mmaps path** (`PathGenerator`, the path the movement generators
+  walk) over `Player::GetSpeed(MOVE_RUN)`; when no navmesh path can be built (the modern mmaps
+  manager loads tiles per 8×8 grid, so a distant destination has no loaded tile) it falls back
+  to the great-circle distance and *says* so in the reason and in the log — the same fallback
+  the movement generator itself takes for that destination;
+* **mount** = the same distance at ×1.6 run speed (Apprentice Riding's +60 %, the same pair
+  LibRover prices: run 7 / ground mount 11.2 yd/s) plus LibRover's `COST_MOUNTUP = 2`;
+  `MOUNT_MIN_LEVEL = 10` is the availability gate, since this slice summons nothing;
+* **hearth** = `SpellInfo::CalcCastTime` (10 s) + Zygor's deliberate `hearthlink.cost = 55`
+  (so a hearth does not beat a short taxi) + the walk from the homebind; the mode needs
+  hearthstone **item 6948**, an off-cooldown spell **8690** (`SpellHistory`) and a destination
+  at least 100 yd closer to the homebind than to the bot.
+
+One hook in `BotQuestMgr` (`LogTravelEstimate`, at step entry next to `DiagEnterStep`, i.e.
+where the `step N/M (goto) ...` and `guide point (...) is N yd away` lines are produced), gated
+by `Bot.Travel.Estimates`, throttled like patch 0025: recomputed at most every 5 s (one or two
+path queries) and logged once per step + destination + availability, never per price. The
+compiled Zygor routes have **no** bare `goto` rows (the coordinate rides on the content step),
+so in practice the guide point of `MoveToResolved` is what fires. Design, constants and the
+live evidence are in AGENTS.md, *Travel time estimates*.
+
+**Still open (the rest of this item).** The **executor** (pick the cheapest mode and actually
+do it: `MovePoint`, mount summon/`CastSpell(8690)`, `ActivateTaxiPathTo`), the **taxi** mode
+(`TaxiPathNode` chain / taxi speed, already in DB2 — no addon compile needed), **portal /
+teleport / transit** (the addon-side `data_transit.lua` + `data_inns.lua` edge lists), the
+**Zygor per-step `nohearth`** switch, mounting for real (riding skill / carried mount, which is
+also what would make the mount estimate executable), and measuring taxi hops instead of
+estimating them (`LibTaxi`-style learned cache). Until the executor exists, long cross-zone
+`goto` steps stay watchdog-bounded.
 
 ### 6. Objective types with no handler (legacy `4.10` residual) — ⏸ PAUSED 2026-09-25 (not started)
 
