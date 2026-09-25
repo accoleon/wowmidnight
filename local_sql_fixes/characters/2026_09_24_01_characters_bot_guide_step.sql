@@ -30,6 +30,10 @@ CREATE TABLE IF NOT EXISTS `bot_guide_step` (
   `coord_map`       VARCHAR(64)      NULL,
   `x`               FLOAT            NULL,
   `y`               FLOAT            NULL,
+  -- Zygor's `|noway` marker: the step must not be walked (the guide expects a
+  -- flight path, portal or boat to cover it). The controller refuses the walk
+  -- mode for such a step and demands an actionable one from `BotTravelMgr`.
+  `no_walk`         TINYINT(1)       NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
   KEY `idx_bot_guide_step_guide` (`source`, `guide`, `step_order`),
   KEY `idx_bot_guide_step_quest` (`quest_id`),
@@ -45,6 +49,17 @@ SET @bot_guide_step_item_id := (
   WHERE table_schema = DATABASE() AND table_name = 'bot_guide_step' AND column_name = 'item_id');
 SET @bot_guide_step_alter := IF(@bot_guide_step_item_id = 0,
   'ALTER TABLE `bot_guide_step` ADD COLUMN `item_id` INT UNSIGNED NULL AFTER `objective_index`',
+  'SELECT 1');
+PREPARE bot_guide_step_stmt FROM @bot_guide_step_alter;
+EXECUTE bot_guide_step_stmt;
+DEALLOCATE PREPARE bot_guide_step_stmt;
+
+-- Same for the `|noway` travel marker.
+SET @bot_guide_step_no_walk := (
+  SELECT COUNT(*) FROM information_schema.columns
+  WHERE table_schema = DATABASE() AND table_name = 'bot_guide_step' AND column_name = 'no_walk');
+SET @bot_guide_step_alter := IF(@bot_guide_step_no_walk = 0,
+  'ALTER TABLE `bot_guide_step` ADD COLUMN `no_walk` TINYINT(1) NOT NULL DEFAULT 0 AFTER `y`',
   'SELECT 1');
 PREPARE bot_guide_step_stmt FROM @bot_guide_step_alter;
 EXECUTE bot_guide_step_stmt;

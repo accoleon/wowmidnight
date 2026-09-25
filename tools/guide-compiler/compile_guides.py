@@ -344,6 +344,11 @@ def parse_zygor_steps(guide, body):
             "npc_name": None,
             "item_id": None,
             "coords": coords,
+            # Zygor's `|noway` marker: the step must not be *walked* - the guide
+            # expects a flight path / portal / boat to cover it. The runtime
+            # refuses the walk mode for such a step and needs an actionable one
+            # (`BotTravelMgr`), so the marker has to survive compilation.
+            "no_walk": 1 if "|noway" in s else 0,
         })
         # ##<id> means different things per verb: NPC for interaction verbs,
         # item for collect/buy, and quest for accept/turnin.
@@ -523,7 +528,7 @@ def finish(args, records, guide_count):
                 f.write(
                     "INSERT INTO bot_guide_step (id,source,guide,faction,level_min,level_max,"
                     "step_order,action,quest_id,objective_index,item_id,npc_id,npc_name,coord_frame,"
-                    "coord_map,x,y) VALUES (%d,%s,%s,%s,%s,%s,%d,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s);\n"
+                    "coord_map,x,y,no_walk) VALUES (%d,%s,%s,%s,%s,%s,%d,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%d);\n"
                     % (
                         i,
                         sqlq(r["source"]), sqlq(r["guide"]), sqlq(r.get("faction")),
@@ -534,6 +539,7 @@ def finish(args, records, guide_count):
                         sqlq(r.get("npc_id")), sqlq(r.get("npc_name")),
                         sqlq(coords.get("frame")), sqlq(coords.get("map") or coords.get("zone")),
                         sqlq(coords.get("x")), sqlq(coords.get("y")),
+                        1 if r.get("no_walk") else 0,
                     )
                 )
             # One guide -> next-guide row per guide (a guide name can be

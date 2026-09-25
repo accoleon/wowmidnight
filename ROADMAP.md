@@ -29,9 +29,10 @@ unattended — and its tie-breaker is the live `characters.bot_problematic_quest
 | 4 | **9** residual — Victory Rush's "kill that yields XP" gate | S | S–M | ✅ **done 2026-09-25, no code needed** — the engine's `CasterAuraState` check *is* the gate (47 live casts of `34428` prove the chain runs) |
 | 5 | **6** residual — `CRITERIA_TREE`, then `PROGRESS_BAR` | M–L | M (deferred) | ✅ **explained 2026-09-25 (patch 0055)** — both are **core-credited** (`QuestObjectiveCriteriaMgr` / `IsQuestObjectiveProgressBarComplete`), so the "handler" the item asked for must not be written (it would fake progress); the ledger now names the unmet criterion instead. 1 727 guide steps, 0 live ledger rows |
 | 6 | **2** — ClassCodex per-spec condition rows | M–L | M–L | 🔶 the **placement** half is done 2026-09-25 (`PRIORITY_OVERRIDES`, verified: the shadow execute fires); what remains is reviewing more per-spec rows from the draft, which is row-by-row work |
-| 7 | **5** residual — taxi / flight master, then mount-for-real | M | **L** | bots walk cross-zone today and item 33's wide-band limit is the same root; all data is server-side (DB2 taxi graph + `Player::m_taxi`) |
+| 7 | **5** residual — taxi / flight master, then mount-for-real | M | **L** | ✅ **done 2026-09-25 (patch 0057)** — the taxi flies the guide's hops over the core's own graph (`node 2 -> 582 … boarded the taxi … landed from the taxi`) and the mount is real (`already mounted, 14.0 yd/s`); what is left is the portal/boat/transit edge data and the cross-map taxi boundary handshake |
 | 8 | **10** residual — phase the bot into its target's phase | M–L | S (today) | ✅ **done 2026-09-25 (patch 0056)** — the bot steps into the target's phase for the step and `Advance` removes it; verified on the phase-169 Dun Morogh target that patch 0050 could only report |
 | 9 | **12** Chromie Time port | **L** | L (structural) | prerequisite for scaled levelling and the `Dungeoning` goal, not a current blocker |
+| 10 | **42** ask the server where a character is (new) | S | M (leverage) | request 2026-09-25: `.gps` is `Console::No` and link-based, so tests keep guessing coordinates (the taxi test hand-picked `-8835, 490, 110` and then found the hop unpriceable) |
 
 Item `4b` below is the *design* of the already-delivered item 4 — kept for the rationale only.
 Items 1, 3, 4, 7 and 11 are done (see items 26, 27, 28 and 25); what item 3 left behind is
@@ -103,6 +104,58 @@ relations) stay on the triage list, since the core's interaction rule refuses th
 too.
 
 
+
+### 42. Ask the server where a character is, instead of guessing (new 2026-09-25, user request)
+
+**Why.** Verifications keep *guessing* coordinates: the taxi slice's live test parked a bot at
+the Stormwind flight master by hand-picking `-8835, 490, 110` (the bot's own row is a snapshot,
+so the read that would have answered "where is it now" was not trusted), and a `|noway` hop
+then failed to price a flight because the bot had drifted 626 yd from the node - a fact one
+`.gps`-style line would have stated. Every scenario test pays this: the transport helper
+(patch 0053) made *moving* a bot one command, but **asking where it actually is** still means
+the snapshot caveat (AGENTS.md, *Verification practice*) or a guessed coordinate.
+
+**Investigated (2026-09-25): the GM reference is misleading, and the code says the tool does
+not exist.**
+
+* `docs/reference/gm-commands.md` (line 457, vendored from `TrinityCore/tc-wiki` @ `9bc42dab`)
+  documents `.gps [$name/$shift-link]` - "Display the position information for a selected
+  character or creature. If player name `$name` provided then for named player".
+* The code disagrees on both counts (`src/server/scripts/Commands/cs_misc.cpp:85`, `:175`):
+  the command is registered **`Console::No`** (so a worldserver-console attach cannot run it at
+  all), and its argument is *not* a name: `handler->extractLowGuidFromLink((char*)args,
+  guidHigh)` (`:181`) parses a **shift-link** (`|Hplayer:…|h`), else it falls back to the
+  *selected* unit (`:224`). A bare `gps Botwarrior` parses as a link, fails, and returns
+  `false` - and with no selection the console reports `LANG_SELECT_CHAR_OR_CREATURE`.
+* So the only console-capable, name-based answer today is our own **`.bots position <botname>`**
+  (patch 0053): live coordinates + map + orientation for an online *bot*, the saved row
+  (labelled) for a parked one. It does not answer for a non-bot character, and it does not
+  report the things the estimates care about (run speed, phase, mount, the nearest taxi node).
+
+**What to build (pick after the investigation above, cheapest first):**
+
+1. **A console/name-based position query for any character.** Either widen `.bots position`
+   into a `.character position <name>`-style read (`ObjectAccessor::FindConnectedPlayer` for an
+   online character, the saved row labelled otherwise - the same two-path shape patch 0053
+   uses), or add the missing name form to `.gps` (`.gps <name>` resolving through
+   `sCharacterCache` + `FindConnectedPlayer`) and drop the misleading reference wording. Report
+   what the tests actually need: map, x/y/z, orientation, area/zone, run speed, `IsMounted()`
+   and the nearest taxi node id + distance.
+2. **Exact *placement* from data, not guessed numbers.** `.lookup taxinode <name>` +
+   `.go taxinode <id>` (reference lines 453, and both take a node id) give a flight master's
+   exact position; `.go zonexy <x> <y> [zone]` converts a guide's client coordinates; `.list
+   creature <id> #max` prints spawn guids **and coordinates** (line 168). A `.bots teleport
+   taxi <node|name>` destination form (the node lookup `BotTravelMgr::GetTaxiNodePosition`
+   already has) would make "park this bot at the Sentinel Hill flight master" one line instead
+   of a `game_tele` guess.
+3. **Teach the docs the distinction**: the vendored reference stays verbatim (provenance
+   header), so the correction belongs in AGENTS.md's *Verification practice* section (the
+   `characters` row is a snapshot; ask the world object) plus the local checklist of what the
+   console can and cannot do.
+
+**Acceptance:** a console line that answers "where is `X` right now" for an online character
+(bot or human), and a `.bots teleport` form that puts a bot exactly on a taxi node; both used
+by the next scenario test instead of a hand-picked coordinate.
 
 ### 2. Rotation priority lists authored from ClassCodex (legacy `4.11`)
 
@@ -366,17 +419,32 @@ must hold its own movement while a cast is in flight (the step's action cancelle
 tick). Verified live: `hearth 225 s beats walk 743 s` → homebind, one charge spent, then
 `recharging`. Details in AGENTS.md, *Travel time estimates* (slice 2).
 
-**Still open (the rest of this item).** The other modes the estimator prices but nothing
-executes: **mounting for real** (riding skill / carried mount, which would also make the mount
-estimate a mode rather than an "if it were mounted" figure — and let it join the baseline the
-hearthstone has to beat), the **taxi** mode
-(`TaxiPathNode` chain / taxi speed, already in DB2 — no addon compile needed) and the
-flight-master check above, **portal /
-teleport / transit** (the addon-side `data_transit.lua` + `data_inns.lua` edge lists), the
-**Zygor per-step `nohearth`** switch, mounting for real (riding skill / carried mount, which is
-also what would make the mount estimate executable), and measuring taxi hops instead of
-estimating them (`LibTaxi`-style learned cache). Until the executor exists, long cross-zone
-`goto` steps stay watchdog-bounded.
+**Slice 3 + 4 shipped (patch 0057, 2026-09-25): the taxi and the mount execute.** See
+`AGENTS.md`, *Travel executor: the taxi, the mount and the `|noway` hop*. In short: the compiler
+carries Zygor's `|noway` marker (`bot_guide_step.no_walk`, 683 steps) and such a hop must not be
+walked at all - its travel target is the *next* step's coordinate; `BotTravelMgr::PickTravelMode`
+picks the cheapest ready actionable mode (taxi 30 s / hearth 60 s margins, or any ready mode for a
+`|noway` hop) and the controller drives the taxi as a **plan** (walk to the flight master →
+`BoardTaxi` learns the route's nodes and flies the core's own
+`Player::ActivateTaxiPathTo(nodes, nullptr, 0)` → hold while `m_taxi` is not empty → advance),
+priced over `TaxiPathGraph`'s Dijkstra at `PLAYER_FLIGHT_SPEED` (32 yd/s) plus the node `Delay`s
+and the fare; the mount is summoned by the bot itself (`TryStartMount`, with the riding tier and
+the mount *resolved by asking the core* what it can summon) and an already-mounted bot is priced
+at the speed it really has. The **far teleport** also had to be completed for this
+(`BotMgr::AcknowledgeTeleport` → `WorldSession::HandleMoveWorldportAck`), because a socket-less
+session parks in `WaitingForSuspendTokenResponse` forever. Verified live: `travelling by taxi: 65 s
+vs walk 137 s (node 2 -> 582 …)` → `boarded the taxi` → `landed from the taxi (node 582)`, and a
+bot 626 yd from any node records the new `no_travel_mode` ledger key instead.
+
+**Still open (the rest of this item).** **Portal / teleport-item / transit** (the addon-side
+`data_transit.lua` + `data_inns.lua` edge lists: ships, zeppelins, trams, portals), the **Zygor
+per-step `nohearth`** switch, measuring taxi hops instead of estimating them (`LibTaxi`-style
+learned cache - today the flight time is the path geometry over the flight generator's speed plus
+the scheduled delays), and the **cross-map taxi**: a flight whose path leaves the map needs the
+generator's own boundary handshake (`CMSG_MOVE_SPLINE_DONE`) in addition to the far acks patch
+0057 now synthesizes. Until those land, such a hop is what the ledger's `no_travel_mode` rows are
+for. The item 33 wide-band limit (a bot resumes the earliest on-map guide of its race's chain) is
+the same root and is also waiting for cross-map travel.
 
 **A cross-map mode has one prerequisite the near-teleport work exposed (patch 0053).** A *near*
 teleport needs the client's `CMSG_MOVE_TELEPORT_ACK`, which a bot never sends; patch 0053 fixes
