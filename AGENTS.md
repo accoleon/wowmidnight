@@ -4,7 +4,7 @@ Project to stand up a TrinityCore **master** (12.x / Midnight, client build **69
 server on this machine using Docker Compose, per
 <https://trinitycore.info/install/Core-Installation/Docker>.
 
-Last updated: **2026-09-25 16:40 PDT**
+Last updated: **2026-09-25 17:05 PDT**
 
 > **Build host:** this machine is an **AMD Ryzen 9 9950X3D with 192 GB DDR5**. Builds
 > are fast (the bot patch series rebuilds in a couple of minutes, not tens of minutes);
@@ -161,6 +161,8 @@ existing Midnight stack; the base server instructions above are unaffected unles
 | General corpse recovery (`BotAI`, `Bot.CorpseRecovery.Enabled`) | ✅ **implemented + verified live (2026-09-25)** |
 | Simulated free auto-repair (`BotLootMgr::RepairEquipment`, `Bot.AutoRepair.Enabled`) | ✅ **implemented + verified live (2026-09-25)** |
 | Ground-effect avoidance stall fix (`HazardAvoidCount`) | ✅ **implemented + verified live (2026-09-25)** |
+| **Quest-item use on objectives** (`BotQuestMgr::TryUseQuestItemOnObjective` / `DoUse`, patch 0015) | ✅ **implemented + verified live (2026-09-25)** |
+| **Turn-in retry** (`RewindToQuestObjectives` / `RewindToUnfinishedQuest`, patch 0015) | ✅ **implemented + verified live (2026-09-25)** |
 
 ### Verified result (2026-09-23)
 
@@ -1178,6 +1180,51 @@ Bot 'Botwarrior' rotation: baseline.
 was rebuilt through the normal Docker patch path (`worldserver --version` =
 `09cb31a5e330+ ... (master branch)`).
 
+### Quest-item objectives + turn-in retry (2026-09-25, patch 0015)
+
+A questing bot could not finish interaction objectives that require using a quest item:
+Zygor's `use the Milly's Fire Extinguisher##58362` step compiled to a bare `use` action
+(the compiler drops the item id; `bot_guide_step` has no `item_id` column), and the
+following `objective 26391` step only walked to the guide coordinate. Worse, the guide
+coordinate sits inside the vineyard fire, so `AvoidHazards` kept walking the bot back out
+and the step was skipped; the trailing `turnin 26391` then timed out with the objectives
+still pending and the route moved on, never retrying it.
+
+Patch 0015 fixes both:
+
+* **Quest-item use.** `BotQuestMgr::DoUse` handles the `use`/`cast` actions and
+  `DoHint` (objective/collect/complete) calls the same helper first.
+  `FindUsableQuestItem` scans the bot's bags for a `ITEM_CLASS_QUEST` item with an
+  `ITEM_SPELLTRIGGER_ON_USE` effect; for quest 26391 that is item **58362**
+  (Milly's Fire Extinguisher), whose on-use spell is **80199** (`Spray Water`, a 1 s
+  self aura that triggers **80208**, the `TARGET_UNIT_CONE_ENTRY` "spray water" hit the
+  fire trigger's SmartAI reacts to). `GetQuestItemCastSpell` unwraps that wrapper so the
+  triggered spell is aimed at the objective target directly.
+* **Stand next to the hazard.** The item's effect is a short-range spray, so the bot
+  closes to `BOT_QUEST_ITEM_RANGE` (4 yd, just outside the fire's own 3 yd damage
+  radius), stops, faces the target and casts. `AvoidHazards` now ignores a creature that
+  is the target of an incomplete objective while the bot carries a usable quest item, so
+  it is not chased back out of the fire it is supposed to extinguish.
+* **Turn-in retry.** `TURNIN_STEP_TIMEOUT_MS` (180 s) gives the bot time to walk back to
+  the giver. On timeout, `RewindToQuestObjectives` rewinds an `INCOMPLETE` quest to its
+  objective step (bounded by `MAX_QUEST_RETRIES`), and a `COMPLETE` quest simply retries
+  the turn-in instead of being skipped. If the route ends with quests still open,
+  `RewindToUnfinishedQuest` requeues the earliest unresolved quest step
+  (`MAX_ROUTE_REWINDS`). `BotRotationMgr::UpdateBot` also now bails while the bot is
+  casting/channeling, so the rotation cannot interrupt the extinguisher channel.
+
+**Verified live (2026-09-25).** `Botwarrior` re-ran the Human Starter route, used the
+quest item on the vineyard fires, `completed objectives for quest 26391`, walked back and
+`turned in quest 26391`, then `finished guide route`. The player character `Andra`
+watched it extinguish the fires and return to the giver. `RestartCount = 0`. The series
+is now 15 patches; `apply-patches.sh --check` is OK and the image was rebuilt through the
+normal Docker patch path (`worldserver --version` = `09cb31a5e330+ ... (master branch)`).
+
+The known limitation: the item is inferred from the inventory (class + on-use spell)
+because the compiled route does not carry an `item_id`; if the bot carried several usable
+quest items it could pick the wrong one. Adding an `item_id` column to
+`bot_guide_step` + the guide compiler is the follow-up (see the roadmap).
+
 ### Build / run / verify
 
 ```bash
@@ -1232,7 +1279,12 @@ The framework is a **patch series**, not a branch, so upstream can be tracked cl
   chat reply), and
   `0014-Bots-pre-specialization-class-baseline-ability-rotat.patch` (the
   `BotRotationMgr::BASELINE_SPEC_BASE` baseline-spec selection below level 10 and the
-  `baseline` display name).
+  `baseline` display name), and
+  `0015-Bots-use-quest-items-on-objectives-and-retry-unfinished-que.patch` (the
+  `BotQuestMgr::DoUse`/`TryUseQuestItemOnObjective` quest-item use, the quest-item
+  hazard-avoidance exemption, the `TURNIN_STEP_TIMEOUT_MS` rewrite and the
+  `RewindToQuestObjectives`/`RewindToUnfinishedQuest` retry paths, plus the
+  `BotRotationMgr` cast/channel guard and `BOT_QUEST_ITEM_RANGE`).
   Patches are applied in lexical order.
 - `docker/Dockerfile.trinitycore` copies the patch directory into the builder stage and
   `git apply`s each `*.patch` before cmake runs, so the host tree is never modified and a
@@ -1308,6 +1360,30 @@ The framework is a **patch series**, not a branch, so upstream can be tracked cl
       casting Slam only. **Next:** add the condition rows for Arms/Protection and the
       other classes, then M4's combat refinements (interrupts, defensives, racials,
       stance handling). (M4)
+   4. **Victory Rush in the baseline warrior rotation (roadmap).** `Victory Rush`
+      (34428) is an auto-learned warrior ability that is only usable within 20 s
+      after the bot lands a killing blow that yields experience/honor, and it
+      "strikes the target, causing (47.2 % of Attack Power) damage and healing
+      you for **10 % of your maximum health**" (Wowhead; the extracted
+      `SpellEffect.db2` entry for 34428 carries the matching `0.1` heal
+      coefficient). It is deliberately left out of the current class baseline
+      priority list (`BASELINE_ROTATIONS` / the compiled `bot_rotation` rows
+      under spec `100001`) because the condition layer cannot yet express
+      "usable after a kill". Add it as a **low-priority** baseline step gated by:
+      the bot knows the spell and it is off cooldown, the recent-kill proc
+      (`Victory Rush!`-style aura) is present, **and** `self_hp_max = 90` so it is
+      only cast when current health is under 90 % of maximum and the 10 % heal is
+      not wasted. Verify the effect against `SpellEffect.db2` (spell 34428)
+      before wiring the condition rows; the hand-authored conditions live in
+      `local_sql_fixes/characters/2026_09_25_01_characters_bot_rotation_baseline.sql`.
+      (M4)
+   5. **Carry the item id in the compiled guide route (patch 0015 follow-up).**
+      `bot_guide_step` has no `item_id` column, so the guide compiler drops the
+      `##<id>` on `use`/`cast` steps and the runtime infers the quest item from the
+      inventory (`ITEM_CLASS_QUEST` + `ITEM_SPELLTRIGGER_ON_USE`). Add an `item_id`
+      column to the schema, emit it from `tools/guide-compiler/compile_guides.py`,
+      load it through `CHAR_SEL_BOT_GUIDE_STEPS`, and prefer it in `DoUse` so a bot
+      carrying several usable quest items always uses the one the guide names.
 5. Persist bot accounts/characters metadata and support pools of bots (mirroring
    `RandomPlayerbotMgr`), plus relogin-on-disconnect.
 6. ~~Decide the long-term packaging.~~ **Resolved (2026-09-23):** the framework is an
@@ -2041,6 +2117,27 @@ bot baseline:2026-09-25: patch 0014 adds the pre-specialization class baseline r
              `rotation cast spell 100` (Charge), `23922` (Shield Slam) and `1464` (Slam);
              `.bots list` / `.bots rotation Botwarrior` report `baseline`;
              `RestartCount = 0`. Series is now 14 patches; `apply-patches.sh --check` OK;
+             image rebuilt via the Docker patch path (`worldserver --version` =
+             `09cb31a5e330+ ... (master branch)`).
+bot questitem: 2026-09-25: patch 0015 makes a questing bot use quest items on
+             interaction objectives and retries skipped turn-ins. `DoUse` handles the
+             guide's `use`/`cast` steps and `DoHint` (objective/collect/complete) tries
+             the same: `FindUsableQuestItem` finds a `ITEM_CLASS_QUEST` item with an
+             `ITEM_SPELLTRIGGER_ON_USE` effect (Milly's Fire Extinguisher, 58362) and
+             `GetQuestItemCastSpell` unwraps its self periodic-trigger aura
+             (80199 -> 80208) so the triggered hit is aimed at the objective. The bot
+             closes to `BOT_QUEST_ITEM_RANGE` (4 yd, just outside the fire's 3 yd damage
+             radius), stops, faces the target and casts; `AvoidHazards` no longer flees a
+             creature that is the target of an incomplete objective while the bot carries
+             the item. `TURNIN_STEP_TIMEOUT_MS` (180 s) covers the walk back; on timeout an
+             `INCOMPLETE` quest rewinds to its objective step via
+             `RewindToQuestObjectives`, a `COMPLETE` quest retries the turn-in, and
+             `RewindToUnfinishedQuest` requeues unresolved quests when the route ends
+             (`BotRotationMgr` also bails while casting/channeling). Verified live:
+             `Botwarrior` used 58362 on the Northshire Vineyard fires and logged
+             `completed objectives for quest 26391` then `turned in quest 26391`, then
+             `finished guide route`; the player `Andra` watched it in game;
+             `RestartCount = 0`. Series is now 15 patches; `apply-patches.sh --check` OK;
              image rebuilt via the Docker patch path (`worldserver --version` =
              `09cb31a5e330+ ... (master branch)`).
 ```
