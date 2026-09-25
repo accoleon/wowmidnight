@@ -203,7 +203,11 @@ BASELINE_SPEC_BASE = 100000
 # listed here. Utility (taunts, interrupts, defensives, heals) is deliberately
 # left out: the baseline should kill things, not spam cooldowns.
 BASELINE_ROTATIONS = {
-    1:  [100],                  # warrior: Charge (SBA adds Shield Slam, Slam)
+    # Victory Rush first: its gate (the Victorious aura from a killing blow) is
+    # closed almost all of the time, so an early slot costs nothing and the step
+    # is actually reached when the window opens - the same placement rule as the
+    # utility layer (the engine casts the first passing step).
+    1:  [34428, 100],           # warrior: Victory Rush, Charge (SBA adds Shield Slam, Slam)
     2:  [],                     # paladin: Crusader Strike, Shield of the Righteous (SBA)
     3:  [75],                   # hunter: Auto Shot (no auto-learned low-level shot)
     4:  [],                     # rogue: builder + Ambush (SBA)

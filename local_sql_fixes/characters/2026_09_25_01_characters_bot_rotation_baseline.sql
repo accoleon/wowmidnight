@@ -24,6 +24,13 @@ INSERT INTO `bot_rotation_condition`
    `min_power`, `max_power`, `in_combat`) VALUES
   -- Warrior: Charge is a gap closer aimed at the victim, not a self spell.
   (100001,    100, 1,   0, 255, 0,     0, 0, 0, 100, 0, 100, 0, 0, 0, 1),
+  -- Warrior: Victory Rush is only usable inside the 20 s window a killing blow
+  -- opens. The gate is `self_hp_max` (do not burn the 10 % heal at full health);
+  -- whether the window is open is enforced by the engine itself, which checks
+  -- the spell's own CasterAuraState (AURA_STATE_VICTORIOUS, granted by aura
+  -- 32216 "Victorious") before the cast - a failed attempt costs no cooldown,
+  -- so the rotation simply walks on.
+  (100001,  34428, 1,   0, 255, 0,     0, 0, 0, 100, 0,  90, 0, 0, 0, 1),
   -- Priest: Power Word: Fortitude, apply once out of combat.
   (100005,  21562, 2,   0, 255, 0, 21562, 0, 0, 100, 0, 100, 0, 0, 0, 0),
   -- Shaman: Lightning Shield, apply once out of combat.
