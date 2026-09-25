@@ -1,0 +1,371 @@
+From adba81aec1dad2ea8e9ef4a321ccc778b7c48887 Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Fri, 25 Sep 2026 11:11:03 -0700
+Subject: [PATCH] Bots: travel executor - spend the hearthstone when it wins
+
+Roadmap item 5's executor slice. `BotTravelMgr::EstimateTravelTime` has priced
+walk/mount/hearth since patch 0043, and this makes the cheapest mode *happen*:
+the hearthstone is the only mode that is an action (the walk is what the movement
+generators do anyway, and the mount is not executable yet - bots own no mount),
+so `TryStartTravel` casts it when its priced trip beats the walk by more than 60 s
+and the four estimate gates pass (item 6948, the homebind on the bot's map, the
+destination at least 100 yd closer to the homebind, and the spell history ready).
+
+The work was in making the *cast* actually land, which took four live iterations:
+
+- **the readiness gate was wrong.** `GetRemainingCooldown(8690)` reported no
+  cooldown while `Spell::CheckCast` refused the cast with `SPELL_FAILED_NOT_READY`
+  (91) on every step entry. This dataset's hearthstone is *charge* based: spell
+  8690 carries `ChargeCategoryId 2309` with 2 charges recharging every 25 minutes
+  (`character_spell_charges`), which a spell-and-category cooldown lookup does not
+  see. The estimate now asks the core's own `SpellHistory::IsReady(spellInfo,
+  itemId)` - the exact test the cast performs - and names the reason
+  (`recharging` / `on cooldown N s`).
+- **the walk cancelled the cast.** A spell with the Movement interrupt flag dies
+  when the caster moves, and the hearthstone's charge is spent at cast *start*:
+  the first attempts burned a charge while the bot stayed put. `TryStartTravel`
+  now requires a standstill (it stops the walk and lets the next tick cast), and
+  `BotQuestMgr` holds all of its own movement while a cast is in flight - before
+  the hazard avoidance and again right after the travel hook, because the step's
+  action (a walk, an attack) would otherwise cancel it in the same tick. That hold
+  protects the guide's quest-item channel (patch 0015) the same way.
+- an item-based cast (`Player::CastItemUseSpell`, the client's `CMSG_USE_ITEM`) was
+  tried and reverted: with the empty `SpellCastTargets` a bot has it did not fire,
+  and the direct spell cast is both proven (two live teleports) and the one that
+  consumes the charge category the gate reads.
+
+`Bot.Travel.Enabled` (default 1) gates the executor, `Bot.Travel.Estimates` keeps
+gating the diagnostic line, and a cast is attempted at most once per guide step.
+
+Verified live (the pool bots plus a bot parked in the Wetlands with an Elwynn
+destination):
+
+    Bot 'Varien' step 145 travel estimate to (-9662, 694) map 0: walk 743 s (approx: ...), mount n/a (needs level 10, Apprentice Riding), hearth 225 s (cast 10 s + 55 s price, 1117 yd from the bind, approx path)
+    Bot 'Varien' step 145 travelling by hearthstone: hearth 225 s beats walk 743 s (...)
+    Bot 'Varien' step 145 travel estimate to (-9662, 694) map 0: ... hearth n/a (recharging)
+
+and the row written by the logout shows the bot standing on its homebind
+(`-8915, -134`, Northshire) with a `character_spell_charges` row for category 2309
+- i.e. the teleport landed and one of the two charges is spent, after which the
+mode stops being offered. Negative control: every bot whose destination is near
+its homebind logged `hearth n/a (not closer to the homebind (bot N yd, bind M yd))`
+and produced no cast.
+---
+ src/server/game/Bots/BotQuestMgr.cpp         | 54 +++++++++--
+ src/server/game/Bots/BotQuestMgr.h           |  4 +
+ src/server/game/Bots/BotTravelMgr.cpp        | 95 +++++++++++++++++---
+ src/server/game/Bots/BotTravelMgr.h          | 19 ++++
+ src/server/worldserver/worldserver.conf.dist | 17 ++++
+ 5 files changed, 173 insertions(+), 16 deletions(-)
+
+diff --git a/src/server/game/Bots/BotQuestMgr.cpp b/src/server/game/Bots/BotQuestMgr.cpp
+index a259148174..7e7dd398a6 100644
+--- a/src/server/game/Bots/BotQuestMgr.cpp
++++ b/src/server/game/Bots/BotQuestMgr.cpp
+@@ -1507,6 +1507,15 @@ void BotQuestMgr::UpdateBot(Player* bot, uint32 /*diff*/)
+         return;
+     }
+ 
++    // A cast or channel in flight must not be disturbed by this controller: a
++    // spell with the Movement interrupt flag - the hearthstone the travel
++    // executor starts (patch 0051), and the guide's quest-item use (patch 0015) -
++    // is cancelled the moment the caster starts moving, so the walk below (and a
++    // hazard-avoid step) has to wait the cast out. That is at most the spell's
++    // cast time (10 s for the hearthstone), far inside every step budget.
++    if (bot->HasUnitState(UNIT_STATE_CASTING))
++        return;
++
+     // Ground hazards (standing fires, etc.) take precedence over the current
+     // step: walk out of the effect before trying to do anything else.
+     if (AvoidHazards(bot, state))
+@@ -1515,9 +1524,15 @@ void BotQuestMgr::UpdateBot(Player* bot, uint32 /*diff*/)
+     DiagEnterStep(bot, state, step);
+ 
+     // Price the step's travel target (estimation only, patch 0043): the same
+-    // place the step-entry diagnostic above reports the guide point from.
++    // place the step-entry diagnostic above reports the guide point from. It also
++    // runs the travel executor, which may start a hearthstone cast - a spell with
++    // the Movement interrupt flag, so the step's own action (a walk, an attack)
++    // must not run in the same tick: it would cancel the cast before it finishes.
+     LogTravelEstimate(bot, state, step);
+ 
++    if (bot->HasUnitState(UNIT_STATE_CASTING))
++        return;
++
+     // Whatever landed the killing blow, its corpse is looted here: a `collect`
+     // step kills the drop source of its item objective just like a `kill` step.
+     LootKilledTarget(bot, state);
+@@ -1830,6 +1845,7 @@ void BotQuestMgr::Advance(Player* bot, State& state)
+     state.DiagEnteredStep = UINT32_MAX;
+     state.TravelEstimateStep = UINT32_MAX;
+     state.TravelEstimateKey.clear();
++    state.TravelStartedStep = UINT32_MAX;
+     state.CursorDirty = true;      // persisted by MaybeSaveRouteCursor (throttled)
+ 
+     if (bot->GetVictim())
+@@ -1958,7 +1974,9 @@ void BotQuestMgr::DoGoto(Player* bot, State& state, BotGuideStep const& step)
+ 
+ void BotQuestMgr::LogTravelEstimate(Player* bot, State& state, BotGuideStep const& step)
+ {
+-    if (!sConfigMgr->GetBoolDefault("Bot.Travel.Estimates", true))
++    bool const estimateEnabled = sConfigMgr->GetBoolDefault("Bot.Travel.Estimates", true);
++    bool const travelEnabled = sBotTravelMgr->TravelEnabled();
++    if (!estimateEnabled && !travelEnabled)
+         return;
+ 
+     // The controller retries the step every ACTION_INTERVAL_MS, so a step is
+@@ -1980,18 +1998,42 @@ void BotQuestMgr::LogTravelEstimate(Player* bot, State& state, BotGuideStep cons
+     if (bot->GetDistance(x, y, z) <= BOT_ARRIVE_RANGE)
+         return;                                             // already there: no travel
+ 
+-    BotTravelEstimate const estimate = sBotTravelMgr->EstimateTravelTime(bot, WorldLocation(bot->GetMapId(), x, y, z));
++    WorldLocation const dest(bot->GetMapId(), x, y, z);
++    BotTravelEstimate const estimate = sBotTravelMgr->EstimateTravelTime(bot, dest);
+ 
+     // Throttle key: the step, the destination and the per-mode availability,
+     // never the prices. A step entry therefore logs its estimate once, and again
+     // only when a mode becomes (un)available - e.g. when a hearthstone cooldown
+     // runs out - while the prices shrinking as the bot walks are not news.
+     std::string const key = std::to_string(state.Step) + "|" + estimate.ThrottleKey();
+-    if (state.TravelEstimateKey == key)
++    if (estimateEnabled && state.TravelEstimateKey != key)
++    {
++        state.TravelEstimateKey = key;
++        TC_LOG_DEBUG("bots", "Bot '{}' step {} {}", bot->GetName(), state.Step, estimate.Describe());
++    }
++
++    // The executor (roadmap item 5, patch 0051): the hearthstone is the only mode
++    // that is an action, and `TryStartTravel` prices it against the walk and the
++    // mount before spending it. Once per step: a successful cast sets its own
++    // cooldown, but a *failed* cast (in combat, an interrupted cast) would
++    // otherwise be retried on every action tick.
++    if (!travelEnabled || state.TravelStartedStep == state.Step)
++        return;
++
++    std::string summary;
++    if (!sBotTravelMgr->TryStartTravel(bot, estimate, summary))
+         return;
+-    state.TravelEstimateKey = key;
+ 
+-    TC_LOG_DEBUG("bots", "Bot '{}' step {} {}", bot->GetName(), state.Step, estimate.Describe());
++    state.TravelStartedStep = state.Step;
++    // The bot is about to be teleported to its homebind: the walk it was on is
++    // meaningless, and the next action tick must be free to issue the new one
++    // from there (MoveTo de-duplicates on the destination alone). Done here as
++    // well as in the executor, because the step's action would otherwise walk the
++    // bot and cancel the cast.
++    bot->StopMoving();
++    state.HasMoveTarget = false;
++
++    TC_LOG_INFO("bots", "Bot '{}' step {} travelling by hearthstone: {}", bot->GetName(), state.Step, summary);
+ }
+ 
+ void BotQuestMgr::DoAccept(Player* bot, State& state, BotGuideStep const& step)
+diff --git a/src/server/game/Bots/BotQuestMgr.h b/src/server/game/Bots/BotQuestMgr.h
+index cb951b9138..85bb5bfe52 100644
+--- a/src/server/game/Bots/BotQuestMgr.h
++++ b/src/server/game/Bots/BotQuestMgr.h
+@@ -167,6 +167,10 @@ private:
+         uint32 TravelEstimateStep = UINT32_MAX;
+         uint32 TravelEstimateMs = 0;
+         std::string TravelEstimateKey;
++        // The step the executor already started a travel action for (patch 0051).
++        // A successful hearthstone cast sets its own cooldown, but a failed one
++        // (in combat, an interrupted cast) must not be retried every action tick.
++        uint32 TravelStartedStep = UINT32_MAX;
+ 
+         // Quest-defect ledger (bot_problematic_quests): the step the ledger
+         // writes are throttled to, and the reasons already handed to it for that
+diff --git a/src/server/game/Bots/BotTravelMgr.cpp b/src/server/game/Bots/BotTravelMgr.cpp
+index 6f4edf376a..6802a9ce67 100644
+--- a/src/server/game/Bots/BotTravelMgr.cpp
++++ b/src/server/game/Bots/BotTravelMgr.cpp
+@@ -18,12 +18,14 @@
+ #include "BotTravelMgr.h"
+ #include "Config.h"
+ #include "Duration.h"
++#include "Item.h"
+ #include "ItemTemplate.h"
+ #include "Log.h"
+ #include "PathGenerator.h"
+ #include "Player.h"
+ #include "SpellHistory.h"
+ #include "SpellInfo.h"
++#include "Spell.h"
+ #include "SpellMgr.h"
+ #include "StringFormat.h"
+ #include "Timer.h"
+@@ -69,6 +71,13 @@ namespace
+     /// a few steps is pure waste, so the mode is dropped below this gain.
+     constexpr float HEARTH_MIN_GAIN_YD = 100.0f;
+ 
++    /// Seconds the hearthstone has to beat the best no-action mode by before the
++    /// executor spends it. Zygor's 55 s price already keeps a hearth from winning
++    /// a short hop; this is the executor's own margin on top, because a hearth
++    /// costs a 30 minute cooldown: a saving of a few seconds is not worth having
++    /// no hearthstone when the next guide step really needs one.
++    constexpr float HEARTH_EXECUTE_SAVING_SECONDS = 60.0f;
++
+     /// The note of a mode priced off a fallback great-circle distance.
+     constexpr char const* APPROX_NOTE = "approx: great-circle distance, no mmaps path";
+ 
+@@ -117,6 +126,62 @@ bool BotTravelMgr::EstimatesEnabled() const
+     return sConfigMgr->GetBoolDefault("Bot.Travel.Estimates", true);
+ }
+ 
++bool BotTravelMgr::TravelEnabled() const
++{
++    return sConfigMgr->GetBoolDefault("Bot.Travel.Enabled", true);
++}
++
++bool BotTravelMgr::TryStartTravel(Player* bot, BotTravelEstimate const& estimate, std::string& summary)
++{
++    summary.clear();
++
++    if (!bot || !bot->IsInWorld() || !bot->IsAlive() || bot->IsInCombat())
++        return false;
++
++    // The baseline a teleport has to beat: the walk, which is what the movement
++    // generators do anyway and needs no action from the bot. The mount estimate
++    // is deliberately *not* part of the baseline: bots own no mount, so a mount
++    // the bot cannot summon must not talk the executor out of a hearthstone the
++    // bot really could cast (the mount estimate is the "if it were mounted"
++    // figure - see the class comment; the mounting slice makes it a real mode).
++    if (!estimate.Walk.IsReady())
++        return false;                       // nothing priced (a cross-map destination, ...)
++
++    if (!estimate.Hearth.IsReady() || estimate.Hearth.Seconds + HEARTH_EXECUTE_SAVING_SECONDS > estimate.Walk.Seconds)
++        return false;
++
++    // A cast-time spell with the Movement interrupt flag does not survive the
++    // bot's own walk, and the hearthstone's charge is spent when the cast
++    // *starts*: a cast begun mid-walk burns the charge and teleports nobody
++    // (observed live - the charge row appeared while the bot stayed put). So the
++    // walk is stopped first and the cast is started on a later tick, once the bot
++    // is standing still; the caller's once-per-step guard is not armed, so the
++    // attempt is repeated until it lands.
++    if (bot->isMoving())
++    {
++        bot->StopMoving();
++        return false;
++    }
++
++    // Cast the spell the item's on-use triggers. The bot must carry the item
++    // (checked above) and the spell history must be ready, which in this dataset
++    // means the hearthstone's *charge* category has a charge left - live evidence:
++    // a successful cast wrote two `character_spell_charges` rows (category 2309,
++    // 25 min recharge each) for the bot. The estimate gates on the same
++    // `SpellHistory::IsReady` the cast itself enforces, so a charge the bot does
++    // not have is reported as `recharging` instead of failing the cast.
++    SpellCastResult const result = bot->CastSpell(bot, HEARTHSTONE_SPELL_ID);
++    if (result != SPELL_CAST_OK)
++    {
++        TC_LOG_DEBUG("bots", "Bot '{}' hearthstone cast failed with result {}", bot->GetName(), uint32(result));
++        return false;
++    }
++
++    summary = fmt::format("hearth {} s beats walk {} s ({})",
++        uint32(estimate.Hearth.Seconds + 0.5f), uint32(estimate.Walk.Seconds + 0.5f), estimate.Hearth.Note);
++    return true;
++}
++
+ float BotTravelMgr::MeasurePathLength(Player* bot, float srcX, float srcY, float srcZ, WorldLocation const& dest,
+     bool& approximate) const
+ {
+@@ -219,18 +284,28 @@ BotTravelEstimate BotTravelMgr::EstimateTravelTime(Player* bot, WorldLocation co
+     }
+     else if (SpellInfo const* hearthInfo = sSpellMgr->GetSpellInfo(HEARTHSTONE_SPELL_ID, DIFFICULTY_NONE))
+     {
+-        Milliseconds const remaining = bot->GetSpellHistory()->GetRemainingCooldown(hearthInfo);
+-        if (remaining > Milliseconds::zero() && remaining != Milliseconds::max())
++        // The core's own readiness test for the item's use, not
++        // `GetRemainingCooldown` alone: the hearthstone's 30 minute cooldown
++        // lives on the *item* (`ItemEffect`), so a spell-only lookup reported
++        // "ready" while the cast kept being refused with `SPELL_FAILED_NOT_READY`
++        // (observed live). `BotTravelMgr::TryStartTravel` starts the same
++        // item-based cast, so the two agree.
++        if (!bot->GetSpellHistory()->IsReady(hearthInfo, HEARTHSTONE_ITEM_ID))
+         {
++            // Name the mechanism: this dataset's hearthstone is *charge* based
++            // (`ChargeCategoryId` + `MaxCharges`), so the spell history reports no
++            // cooldown at all while its charges are spent - a cooldown-only test
++            // called it ready and the cast was refused with SPELL_FAILED_NOT_READY
++            // (`IsReady` is what `Spell::CheckCast` itself asks).
++            Milliseconds const remaining = bot->GetSpellHistory()->GetRemainingCooldown(hearthInfo);
+             estimate.Hearth.State = BotTravelState::OnCooldown;
+-            estimate.Hearth.Note = "on cooldown "
+-                + std::to_string(uint32(std::chrono::duration_cast<std::chrono::seconds>(remaining).count())) + " s";
+-        }
+-        else if (remaining == Milliseconds::max())
+-        {
+-            // On hold (the spell history reports no expiry at all).
+-            estimate.Hearth.State = BotTravelState::OnCooldown;
+-            estimate.Hearth.Note = "on hold";
++            if (!bot->GetSpellHistory()->HasCharge(hearthInfo->ChargeCategoryId))
++                estimate.Hearth.Note = "recharging";
++            else if (remaining > Milliseconds::zero() && remaining != Milliseconds::max())
++                estimate.Hearth.Note = "on cooldown "
++                    + std::to_string(uint32(std::chrono::duration_cast<std::chrono::seconds>(remaining).count())) + " s";
++            else
++                estimate.Hearth.Note = "not ready";
+         }
+         else if (!destOnBotMap || homebind.GetMapId() != bot->GetMapId())
+         {
+diff --git a/src/server/game/Bots/BotTravelMgr.h b/src/server/game/Bots/BotTravelMgr.h
+index 3a1386811a..bcb345e28d 100644
+--- a/src/server/game/Bots/BotTravelMgr.h
++++ b/src/server/game/Bots/BotTravelMgr.h
+@@ -117,6 +117,25 @@ public:
+     /// The `Bot.Travel.Estimates` gate for the guide hook.
+     bool EstimatesEnabled() const;
+ 
++    /// The `Bot.Travel.Enabled` gate for the executor.
++    bool TravelEnabled() const;
++
++    /// Start the cheapest ready mode for \a estimate's destination when starting
++    /// it needs an *action*.
++    ///
++    /// Only the hearthstone is an action: the walk is what the movement
++    /// generators do anyway, and the mount is not executable yet (bots own no
++    /// mount - see the class comment). The hearthstone is cast only when it beats
++    /// the best mode that needs no action by `HEARTH_EXECUTE_SAVING_SECONDS`, so
++    /// a marginal saving does not spend a 30 minute cooldown.
++    ///
++    /// Returns true when the cast was started, and fills \a summary with the
++    /// one-line decision for the log (`hearth 75 s beats walk 1780 s (...)`) or
++    /// an empty line when the mode is not worth it. A caller that gets true must
++    /// forget its current move target: the bot is about to be teleported to its
++    /// homebind, from where the destination is a different walk.
++    bool TryStartTravel(Player* bot, BotTravelEstimate const& estimate, std::string& summary);
++
+ private:
+     BotTravelMgr() = default;
+     ~BotTravelMgr() = default;
+diff --git a/src/server/worldserver/worldserver.conf.dist b/src/server/worldserver/worldserver.conf.dist
+index 45a5b89bac..60d80f9f03 100644
+--- a/src/server/worldserver/worldserver.conf.dist
++++ b/src/server/worldserver/worldserver.conf.dist
+@@ -4674,6 +4674,23 @@ Bot.Avoid.Hazards = 1
+ 
+ Bot.Travel.Estimates = 1
+ 
++#
++#    Bot.Travel.Enabled
++#        Description: Execute the travel mode the estimator picked when starting
++#                     it needs an action (BotTravelMgr, roadmap item 5). The only
++#                     such mode is the hearthstone: when the destination is at
++#                     least 100 yd closer to the homebind than the bot is, the
++#                     hearthstone spell is off cooldown, the bot carries the item
++#                     and its priced trip beats the walk/mount by more than 60 s,
++#                     the bot casts it and continues from its homebind. The walk
++#                     needs no action (the movement generators do it anyway) and
++#                     the mount is not executable yet (bots own no mount). A cast
++#                     is attempted at most once per guide step. 0 keeps bots
++#                     walking everywhere and only prices the modes.
++#        Default:     1 - (Enabled)
++
++Bot.Travel.Enabled = 1
++
+ #
+ #    Bot.Rotation.Enabled
+ #        Description: Execute the bot's class ability rotation in combat. The

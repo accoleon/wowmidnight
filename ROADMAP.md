@@ -129,7 +129,7 @@ the addon's exact rules (armour-type level limits, 2H/1H mismatch, uniqueness, q
 protection, heirloom protection) are in
 [`docs/bot-autogearing.md`](docs/bot-autogearing.md).
 
-### 5. Travel optimizer: flight master vs walking vs mount vs hearthstone (legacy `4.7`) — ⏸ PAUSED, slice 1 (estimates) ✅ done 2026-09-25 (patch 0043); executor open
+### 5. Travel optimizer: flight master vs walking vs mount vs hearthstone (legacy `4.7`) — 🔶 slice 1 (estimates, patch 0043) and slice 2 (the hearthstone executor, patch 0051) ✅ done 2026-09-25; taxi/mount/portal + the flight-master check open
 
 Investigated 2026-09-25. Zygor does *not* hardcode a mode: guide steps only say **where**
 to go (`fly <name>`, `goto <name>`, and a per-step `nohearth` switch), and the addon's
@@ -226,8 +226,21 @@ investigation (which addon files matter, what the core already gives us, what a 
 — e.g. whether it must first visit a flight master to learn the node), then the mode and its
 executor step.
 
-**Still open (the rest of this item).** The **executor** (pick the cheapest mode and actually
-do it: `MovePoint`, mount summon/`CastSpell(8690)`, `ActivateTaxiPathTo`), the **taxi** mode
+**Slice 2 shipped (patch 0051, 2026-09-25): the executor, for the mode that needs an action.**
+`BotTravelMgr::TryStartTravel` + `Bot.Travel.Enabled` cast the hearthstone when it beats the
+walk by >60 s and every estimate gate passes, from the step-entry hook next to the estimator.
+Getting the cast to land took three live-found fixes — the readiness gate had to become the
+core's own charge-aware `SpellHistory::IsReady` (this client's hearthstone has 2 charges,
+`ChargeCategoryId 2309`, 25 min recharge each), the bot has to stand still before the cast (a
+Movement-interrupt cast begun mid-walk spends the charge and teleports nobody), and `BotQuestMgr`
+must hold its own movement while a cast is in flight (the step's action cancelled it in the same
+tick). Verified live: `hearth 225 s beats walk 743 s` → homebind, one charge spent, then
+`recharging`. Details in AGENTS.md, *Travel time estimates* (slice 2).
+
+**Still open (the rest of this item).** The other modes the estimator prices but nothing
+executes: **mounting for real** (riding skill / carried mount, which would also make the mount
+estimate a mode rather than an "if it were mounted" figure — and let it join the baseline the
+hearthstone has to beat), the **taxi** mode
 (`TaxiPathNode` chain / taxi speed, already in DB2 — no addon compile needed) and the
 flight-master check above, **portal /
 teleport / transit** (the addon-side `data_transit.lua` + `data_inns.lua` edge lists), the
@@ -493,6 +506,21 @@ documents the behaviour.
     the other three resumed unchanged. Known limit: the chain walk takes the *first* on-map
     guide (the imported bands are wide, e.g. `Elwynn Forest (1-70)`); item 5's executor is
     the real fix. → `AGENTS.md` *Map-aware route selection*.
+
+35. **Travel executor: spend the hearthstone** — ✅ 2026-09-25, patch 0051 (item 5's second
+    slice). `BotTravelMgr::TryStartTravel` + `Bot.Travel.Enabled` cast the hearthstone when its
+    priced trip beats the walk by more than 60 s and the estimate's gates pass, from the
+    step-entry hook next to the estimator; at most one attempt per step. Three live-found fixes
+    were needed to land the cast: the readiness gate must be the core's own charge-aware
+    `SpellHistory::IsReady` (this client's hearthstone has `ChargeCategoryId 2309`, 2 charges,
+    25 min recharge - a cooldown-only lookup called a spent hearthstone ready and the cast was
+    refused with `SPELL_FAILED_NOT_READY`), the bot must stand still before the cast (the charge
+    is spent at cast start, so a mid-walk cast burned it and teleported nobody), and `BotQuestMgr`
+    holds its own movement while a cast is in flight (the step's action cancelled it in the same
+    tick; the same hold protects the quest-item channel of patch 0015). Verified live:
+    `hearth 225 s beats walk 743 s` → the bot on its homebind (`-8915, -134` after the logout
+    write) with one charge spent, then `hearth n/a (recharging)`. → `AGENTS.md` *Travel time
+    estimates* (slice 2) and the `bot travelex:` verified-results entry.
 
 34. **Phase-blocked targets name themselves (roadmap item 10's investigation)** — ✅
     2026-09-25, patch 0050. The question ("do guide targets exist only in non-default

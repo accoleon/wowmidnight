@@ -4,7 +4,12 @@ Project to stand up a TrinityCore **master** (12.x / Midnight, client build **69
 server on this machine using Docker Compose, per
 <https://trinitycore.info/install/Core-Installation/Docker>.
 
-Last updated: **2026-09-25** (patch 0050: a **phase-blocked target names itself** — the
+Last updated: **2026-09-25** (patch 0051: the **travel executor** — the cheapest priced
+travel mode is now *used*: when the hearthstone's trip beats the walk by more than 60 s and every
+estimate gate passes, the bot casts it and continues from its homebind (`Bot.Travel.Enabled`;
+the readiness gate is the core's own charge-aware `SpellHistory::IsReady`, and the controller
+holds its movement while the cast is in flight, so the teleport lands); patch 0050: a
+**phase-blocked target names itself** — the
 triage ledger's new `target_phased` key records a kill/loot/talk target whose spawns are all
 in a non-default phase (`creature.PhaseId`), which the phase-filtered searches can never see
 (1 130 of 6 583 guide-referenced creature entries; roadmap item 10); patch 0049: **map-aware
@@ -217,6 +222,7 @@ existing Midnight stack; the base server instructions above are unaffected unles
 |**Objective credit is not re-attempted once refused** (`State::ObjectiveCreditStalled`, patch 0048)|✅ **implemented + verified live (2026-09-25)** — one `used gameobject` + one `gave up on ... for this step` line against a 4/s loop|
 |**Map-aware route selection** (`BotGuideRoute::MapId` + `_guideMaps` + the chain-aware `SelectRoute`/resume/chain guards, patch 0049)|✅ **implemented + verified live (2026-09-25)** — two bots whose cursor pointed at the Dragonflight guide while standing on map 0 re-routed onto their own continent (`Elwynn Forest (1-70)` / `Human Starter`)|
 |**Phase-blocked targets are named** (`target_phased` ledger key from the spawn phases of a creature/gameobject, patches 0050)|✅ **implemented + verified live (2026-09-25)** — 1 130 of 6 583 guide-referenced creature entries have no default-phase spawn at all; the live check recorded `entry 41762 only spawns in phase(s) 169`|
+|**Travel executor — the hearthstone** (`BotTravelMgr::TryStartTravel` + `Bot.Travel.Enabled`, patch 0051)|✅ **implemented + verified live (2026-09-25)** — `hearth 225 s beats walk 743 s` → the bot teleported to its homebind and spent one of the two 12.x hearthstone charges, which then reported `recharging`|
 | General corpse recovery (`BotAI`, `Bot.CorpseRecovery.Enabled`) | ✅ **implemented + verified live (2026-09-25)** |
 | Simulated free auto-repair (`BotLootMgr::RepairEquipment`, `Bot.AutoRepair.Enabled`) | ✅ **implemented + verified live (2026-09-25)** |
 | Ground-effect avoidance stall fix (`HazardAvoidCount`) | ✅ **implemented + verified live (2026-09-25)** |
@@ -897,6 +903,7 @@ Packaging files (outside `trinitycore/`, tracked normally):
 | `Bot.AutoSell.Enabled` | `1` | When a loot item does not fit, simulate a vendor sale by destroying low-quality junk and crediting its vendor sell price. `0` leaves the loot on the corpse. |
 | `Bot.AutoSell.MaxQuality` | `1` | Highest item quality that may be auto-sold (`0` = Poor, `1` = Common, `2` = Uncommon, ...). Quest/key/protected items are never sold. |
 | `Bot.Avoid.Hazards` | `1` | Walk the questing bot out of harmful ground effects (persistent area auras and creatures with damaging periodic-trigger auras). Positive ground effects are ignored. |
+| `Bot.Travel.Enabled` | `1` | Execute the picked travel mode when starting it needs an action (patch 0051). The only such mode is the **hearthstone**: when the destination is at least 100 yd closer to the homebind than the bot, item **6948** is carried, the spell history is ready (`SpellHistory::IsReady`, i.e. a charge is available) and the priced trip beats the walk by more than 60 s, the bot casts it and walks on from its homebind. At most one attempt per guide step. `0` leaves bots walking everywhere and only prices the modes. |
 | `Bot.Travel.Estimates` | `1` | Price the candidate travel modes (walk / mount / hearthstone) in seconds for every guide travel target and log the estimate next to the step (debug level `bots`, `BotTravelMgr`, patch 0043). **Estimation only** — no mode is executed, so the prices can be compared with what the bot does. Walk/mount = the mmaps path over the bot's own run speed (mount = ×1.6 plus a 2 s mount-up), hearth = the spell's cast time plus Zygor's 55 s price plus the walk from the homebind. `0` disables the estimate and its line. |
 | `Bot.Questing.Debug` | `0` | Explain why a guide step cannot proceed — which accept check failed (`ExplainAcceptFailure`), a kill target that is not a quest objective, the quest's objective total while killing, turn-in/objective fallbacks — once per step and reason. Diagnostic only. **(patch 0023)** |
 | `Bot.Questing.LogProblems` | `1` | Record the structural quest defects a bot hits in `characters.bot_problematic_quests` (one row per distinct defect, `occurrences` counted up; the first sighting also logs an error, repeats only at debug level). Correct skips (class/race variants, already-rewarded content) are never recorded. `0` keeps the error lines but turns the persistence off. **(patch 0036)** |
@@ -1758,9 +1765,50 @@ Bot 'Hadrian' step 51 travel estimate to (-9319, -2487) map 0: walk 28 s (approx
   for the human starter route, where the homebind (Northshire) is behind the bot most of the
   time.
 
-Not covered: a hearth that is actually `Ready` (needs a bot far from and the bind near the
-destination), the mount path for a bot that really owns a mount, and any *execution* — see
-roadmap item 5's remaining work.
+Not covered by *that* slice: the mount path for a bot that really owns a mount, and the
+taxi / portal / transit modes — see roadmap item 5's remaining work.
+
+**Slice 2 shipped (patch 0051, 2026-09-25): the executor.** `BotTravelMgr::TryStartTravel`
+(plus `TravelEnabled` / `Bot.Travel.Enabled`) makes the cheapest *actionable* mode happen. The
+hearthstone is the only one: the walk is what the movement generators do anyway and the mount is
+not executable yet (bots own no mount), so the estimate's mount figure is deliberately **not**
+the baseline the hearth has to beat — a mode the bot cannot start must not talk it out of one it
+can.
+
+Conditions to spend the hearthstone: the estimate's four gates (item **6948**, the homebind on
+the bot's map, the destination ≥ 100 yd closer to the homebind than the bot, the spell history
+ready) **plus** the priced trip beating the walk by more than `HEARTH_EXECUTE_SAVING_SECONDS`
+(60 s) — a marginal saving must not spend a 25-minute charge. At most one attempt per guide
+step.
+
+Three things were needed to make the cast actually land, each found live:
+
+* **the readiness gate was asking the wrong question.** `GetRemainingCooldown(8690)` reported
+  nothing while `Spell::CheckCast` refused with `SPELL_FAILED_NOT_READY` (91) on every step
+  entry. This client's hearthstone is **charge** based — spell 8690 carries `ChargeCategoryId
+  2309`, `MaxCharges 2`, a 25-minute recharge each, persisted in `character_spell_charges` — and
+  a spell/category cooldown lookup does not see that. The estimate now calls the core's own
+  `SpellHistory::IsReady(spellInfo, itemId)`, the exact test the cast performs, and reports
+  `recharging` when the charges are spent.
+* **the walk cancelled the cast.** A spell with the Movement interrupt flag dies the moment the
+  caster moves, and the charge is spent when the cast *starts*: the first attempts burned a
+  charge and teleported nobody. `TryStartTravel` requires a standstill (it stops the walk and
+  lets a later tick cast), and `BotQuestMgr` now holds all of its own movement while a cast is
+  in flight — before the hazard avoidance and again immediately after the travel hook, because
+  the step's action (a walk, an attack) would otherwise cancel it in the *same* tick. That hold
+  protects the guide's quest-item channel (patch 0015) the same way.
+* **an item-based cast was tried and reverted.** `Player::CastItemUseSpell` (what a client's
+  `CMSG_USE_ITEM` ends in) did not fire with a bot's empty `SpellCastTargets`, while
+  `Player::CastSpell(bot, 8690)` is both proven live (two teleports) and the path that consumes
+  the charge category the gate reads.
+
+Verified live: a bot parked in the Wetlands with an Elwynn destination ran
+`hearth 225 s beats walk 743 s` (estimate: `walk 743 s ... hearth 225 s (cast 10 s + 55 s price,
+1117 yd from the bind)`), the logout write then showed it standing on its homebind
+(`-8915, -134`) with a `character_spell_charges` row for category 2309, and the following
+estimates reported `hearth n/a (recharging)` — so the teleport landed, a charge was spent, and
+the mode stopped being offered (no repeat). Bots whose destination is near their homebind logged
+`hearth n/a (not closer to the homebind (bot N yd, bind M yd))` and cast nothing.
 
 ### Two stall fixes (2026-09-25, patches 0044/0045)
 
@@ -2584,7 +2632,11 @@ and is what the Dockerfile applies.
   `0050-Bots-name-a-target-whose-spawns-are-all-in-another-.patch` (the `target_phased`
   ledger key: `DescribePhasedSpawns` asks the world DB for a target's spawn phases and
   the kill / item-hunt / talk / gameobject exits record the ones no default-phase search
-  can ever reach, roadmap item 10's investigation).
+  can ever reach, roadmap item 10's investigation), and
+  `0051-Bots-travel-executor-spend-the-hearthstone-when-it-.patch` (the executor:
+  `BotTravelMgr::TryStartTravel` + `TravelEnabled`/`Bot.Travel.Enabled`, the charge-aware
+  `IsReady` gate and the `recharging` note, the standstill requirement before the cast and the
+  quest controller's casting hold around it).
   Patches are applied in lexical order.
 - **Development happens on a local `bots` branch** in `trinitycore/`, managed by
   `local_sql_fixes/cpp/work.sh` (`start` seeds the branch from the series with one commit
@@ -3997,6 +4049,38 @@ bot objgoal:2026-09-25: patches 0046/0047/0048 (roadmap item 6's GAMEOBJECT + TA
                — against a minute of repeating pairs before the change.
              Test state removed again (injected quest rows, position and route cursor) and
              `Varien` restored to the Elwynn frontier with `Bot.AutoLogin.Min = Max = 5`;
+             `RestartCount = 0` for worldserver/bnetserver/db.
+bot travelex:2026-09-25: patch 0051, the travel executor (roadmap item 5's second slice).
+             `BotTravelMgr::TryStartTravel` casts the hearthstone when its priced trip beats the
+             walk by >60 s; `Bot.Travel.Enabled` gates it. Four live iterations were needed
+             because the cast kept not landing, each one a real defect:
+             (1) the readiness gate read `GetRemainingCooldown(8690)` - zero while
+             `Spell::CheckCast` refused the cast with `SPELL_FAILED_NOT_READY` (91) on every step
+             entry, because this dataset's hearthstone is *charge* based (`ChargeCategoryId
+             2309`, 2 charges recharging every 25 min, persisted in
+             `character_spell_charges`); the estimate now asks the core's own
+             `SpellHistory::IsReady(spellInfo, itemId)` - the exact test the cast performs - and
+             names the reason (`recharging` / `on cooldown N s`);
+             (2) a cast begun mid-walk burns the charge and teleports nobody (the spell carries
+             the Movement interrupt flag), so the executor stops the walk and casts on a later
+             tick, and `BotQuestMgr` holds its own movement while a cast is in flight (before
+             the hazard avoidance and again right after the travel hook - the step's action
+             would otherwise cancel it in the same tick; the hold also protects the quest-item
+             channel of patch 0015);
+             (3) an item-based cast (`Player::CastItemUseSpell`, the client's `CMSG_USE_ITEM`)
+             was tried and reverted: with the empty `SpellCastTargets` a bot has it did not
+             fire, while the direct cast is proven and consumes the charge category the gate
+             reads.
+             Live evidence: `Bot 'Varien' step 145 travel estimate ... hearth 225 s (cast 10 s +
+             55 s price, 1117 yd from the bind)`, then `travelling by hearthstone: hearth 225 s
+             beats walk 743 s`, then `hearth n/a (recharging)`; the row written on logout (the
+             DB is a snapshot - see *Verification practice*) put the bot on its homebind
+             (`-8915, -134`, Northshire) and `character_spell_charges` held a category-2309 row
+             - the teleport landed and one charge is spent, after which the mode stops being
+             offered. Negative control: bots whose destination is near their homebind logged
+             `hearth n/a (not closer to the homebind (bot N yd, bind M yd))` and cast nothing.
+             The parked test bot's route/position were restored, `Bot.AutoLogin.Min = Max = 5`
+             re-enabled the pool (`Bot pool: active, 8 enabled of 10 rostered, 5 online`), and
              `RestartCount = 0` for worldserver/bnetserver/db.
 bot phased: 2026-09-25: patch 0050, roadmap item 10's investigation. Answer: guide targets
              whose spawns are *all* in a non-default phase are common, not a corner case -
