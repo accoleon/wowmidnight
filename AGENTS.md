@@ -1999,7 +1999,11 @@ drops the aura again). The estimate's note prints the **real** speed (`already m
 and an already-mounted bot is priced at the speed it has - this dataset's own grants are +100 %, not
 the Apprentice +60 % the not-yet-mounted price assumes.
 
-Verified live (2026-09-25):
+Verified live (2026-09-25) - the hop below on the dev-loop binary of this series (the same
+translation units the image is built from); the shipped image (`a352b1fa9017+ ... (master
+branch)`, 58 patches) was then verified by its load line (`4 travel modes ... taxi 3289
+node(s)`), live taxi pricing and the mount price (`already mounted, 14.0 yd/s`) with 5 bots
+online and `RestartCount = 0` for worldserver/bnetserver/db:
 
 ```
 Bot 'Varien' resumed guide route 'Leveling Guides\Classic (1-70)\Eastern Kingdoms\Elwynn Forest (1-70)' at step 25/155

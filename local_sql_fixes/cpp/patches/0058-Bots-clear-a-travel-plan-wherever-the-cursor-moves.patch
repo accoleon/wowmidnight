@@ -1,0 +1,88 @@
+From 4794d07d089a24d2e1b30d9dff855c2be95a98b0 Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Fri, 25 Sep 2026 16:05:08 -0700
+Subject: [PATCH] Bots: clear a travel plan wherever the cursor moves
+
+A travel plan belongs to the step that chose it, and three paths move the cursor
+without going through the step's own action: Advance, the two quest rewinds
+(RewindToQuestObjectives / RewindToUnfinishedQuest) and the guide transition. Only
+Advance cleared the plan, so a rewind could leave the bot walking (or flying)
+towards a node the new step no longer wants. The reset is now one helper
+(ClearTravelPlan) called from all four.
+---
+ src/server/game/Bots/BotQuestMgr.cpp | 16 ++++++++++++----
+ src/server/game/Bots/BotQuestMgr.h   |  6 ++++++
+ 2 files changed, 18 insertions(+), 4 deletions(-)
+
+diff --git a/src/server/game/Bots/BotQuestMgr.cpp b/src/server/game/Bots/BotQuestMgr.cpp
+index a2fbfcd090..b57e2cb161 100644
+--- a/src/server/game/Bots/BotQuestMgr.cpp
++++ b/src/server/game/Bots/BotQuestMgr.cpp
+@@ -1429,6 +1429,7 @@ void BotQuestMgr::UpdateBot(Player* bot, uint32 /*diff*/)
+                 state.Route = next;
+                 state.Step = 0;
+                 state.StepEnteredMs = now;
++                ClearTravelPlan(state);
+                 state.Finished = false;
+                 state.CurrentQuest = 0;
+                 state.RetryQuestId = 0;
+@@ -1939,10 +1940,7 @@ void BotQuestMgr::Advance(Player* bot, State& state)
+     state.TravelStartedStep = UINT32_MAX;
+     // A plan belongs to the step that chose it: a flight to the *next* step's
+     // coordinate must not be re-issued for the step after that.
+-    state.TravelPlan = 0;
+-    state.TaxiSourceNode = 0;
+-    state.TaxiDestNode = 0;
+-    state.TaxiBoarded = false;
++    ClearTravelPlan(state);
+     state.CursorDirty = true;      // persisted by MaybeSaveRouteCursor (throttled)
+ 
+     // Leave any phase this step stepped into (PhaseBotInto): the next step's
+@@ -2100,6 +2098,14 @@ bool BotQuestMgr::ResolveTravelTarget(Player* bot, State& state, BotGuideStep co
+     return sBotGuideMgr->ResolveCoordinate(bot, step, x, y, z);
+ }
+ 
++void BotQuestMgr::ClearTravelPlan(State& state)
++{
++    state.TravelPlan = 0;
++    state.TaxiSourceNode = 0;
++    state.TaxiDestNode = 0;
++    state.TaxiBoarded = false;
++}
++
+ bool BotQuestMgr::UpdateTravelPlan(Player* bot, State& state)
+ {
+     if (!state.TravelPlan)
+@@ -3687,6 +3693,7 @@ bool BotQuestMgr::RewindToQuestObjectives(Player* bot, State& state, uint32 ques
+         state.AttackTarget.Clear();
+         state.HasMoveTarget = false;
+         state.HazardAvoidCount = 0;
++        ClearTravelPlan(state);
+         state.CursorDirty = true;
+         ++state.RetryCount;
+ 
+@@ -3742,6 +3749,7 @@ bool BotQuestMgr::RewindToUnfinishedQuest(Player* bot, State& state)
+         state.AttackTarget.Clear();
+         state.HasMoveTarget = false;
+         state.HazardAvoidCount = 0;
++        ClearTravelPlan(state);
+         state.CursorDirty = true;
+         state.Finished = false;
+         ++state.RouteRewinds;
+diff --git a/src/server/game/Bots/BotQuestMgr.h b/src/server/game/Bots/BotQuestMgr.h
+index e24e16301d..4980701e83 100644
+--- a/src/server/game/Bots/BotQuestMgr.h
++++ b/src/server/game/Bots/BotQuestMgr.h
+@@ -241,6 +241,12 @@ private:
+     /// action this tick.
+     bool UpdateTravelPlan(Player* bot, State& state);
+ 
++    /// Drop the current travel plan. A plan belongs to one step, so everything
++    /// that moves the cursor without going through the step's own action -
++    /// `Advance`, a quest rewind, a guide transition - has to clear it, or the bot
++    /// keeps walking/flying towards a node the step no longer wants.
++    void ClearTravelPlan(State& state);
++
+     /// True when \a step can never do anything for \a bot again: the quest it
+     /// serves is rewarded, its objective is already complete, or the quest is not
+     /// on the log in a state the step could act on. Deliberately conservative - a
