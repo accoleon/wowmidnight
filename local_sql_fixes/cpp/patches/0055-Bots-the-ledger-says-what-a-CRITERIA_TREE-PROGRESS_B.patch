@@ -1,0 +1,101 @@
+From 1d8c35f81a0b716b6b98390fe9df44439a01e0c5 Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Fri, 25 Sep 2026 12:33:08 -0700
+Subject: [PATCH] Bots: the ledger says what a CRITERIA_TREE / PROGRESS_BAR
+ objective is waiting for
+
+Roadmap item 6's residual claimed both objective types had "no handler" and
+imagined a bot-side credit path for each. Reading the core says otherwise:
+neither is a bot-side gap.
+
+  * CRITERIA_TREE: the criteria behind the tree are evaluated by CriteriaHandler
+    as the bot plays (its own kills, loot, talk and exploration advance them) and
+    QuestObjectiveCriteriaMgr::CompletedObjective then credits the objective
+    through Player::KillCreditCriteriaTreeObjective
+    (QuestObjectiveCriteriaMgr.cpp:212 -> Player.cpp:16702).
+  * PROGRESS_BAR: the bar is the core's own aggregate over the objectives flagged
+    QUEST_OBJECTIVE_FLAG_PART_OF_PROGRESS_BAR
+    (Player::IsQuestObjectiveProgressBarComplete, consulted by both the credit
+    path and CanCompleteQuest).
+
+So calling Player::KillCreditCriteriaTreeObjective from the controller - the
+"handler" the roadmap asked for - would only fake progress past an individual
+criterion that genuinely did not complete. The useful change is the opposite:
+make the ledger row say what the core is waiting for, so the work list points at
+the criterion to investigate instead of at a handler nobody should write.
+
+Verified live with both objective types injected into quest 26209 (which
+Trailbot had INCOMPLETE with `objective` steps, the shape patch 0036's test used)
+and its cursor pointed at the first objective step; the watchdog recorded the
+full detail verbatim:
+
+  CRITERIA_TREE objective 9900003 (criteria tree 139844) is unmet: the core
+  credits it from the tree, so a criterion of that tree did not complete (no
+  bot-side credit path, by design); PROGRESS_BAR objective 9900004 (OBJECTID 0)
+  is unmet: the core computes it from the objectives flagged
+  PART_OF_PROGRESS_BAR, so one of those did not complete (no bot-side credit
+  path, by design)
+
+The two injected objectives were then deleted and quest_template reloaded, and
+the test row closed with `.bots problems fix 26209 objective_unhandled`.
+RestartCount = 0.
+---
+ src/server/game/Bots/BotQuestMgr.cpp | 42 ++++++++++++++++++----------
+ 1 file changed, 28 insertions(+), 14 deletions(-)
+
+diff --git a/src/server/game/Bots/BotQuestMgr.cpp b/src/server/game/Bots/BotQuestMgr.cpp
+index a44adc3dec..48e8dc7014 100644
+--- a/src/server/game/Bots/BotQuestMgr.cpp
++++ b/src/server/game/Bots/BotQuestMgr.cpp
+@@ -689,23 +689,37 @@ namespace
+             if (bot->GetQuestObjectiveData(objective) >= objective.Amount)
+                 continue;
+ 
+-            char const* type = nullptr;
+-            switch (objective.Type)
++            // Neither type below is a bot-side gap, so the detail states what the
++            // *core* is waiting for instead of claiming "no handler": both are
++            // credited by the core itself from the data underneath them, and the
++            // ledger's job is to name which of those did not complete.
++            if (objective.Type == QUEST_OBJECTIVE_CRITERIA_TREE)
+             {
+-                case QUEST_OBJECTIVE_CRITERIA_TREE:
+-                    type = "CRITERIA_TREE";
+-                    break;
+-                case QUEST_OBJECTIVE_PROGRESS_BAR:
+-                    type = "PROGRESS_BAR";
+-                    break;
+-                default:
+-                    continue;
++                // The tree's criteria are evaluated by CriteriaHandler (the bot's
++                // own kills/loot/talk/explore advance them) and
++                // QuestObjectiveCriteriaMgr::CompletedObjective then calls
++                // Player::KillCreditCriteriaTreeObjective. Which criterion of the
++                // tree is missing is what to look up in the client data.
++                if (!result.empty())
++                    result += "; ";
++                result += "CRITERIA_TREE objective " + std::to_string(objective.ID)
++                    + " (criteria tree " + std::to_string(objective.ObjectID)
++                    + ") is unmet: the core credits it from the tree, so a criterion of that tree did not complete (no bot-side credit path, by design)";
++                continue;
+             }
+ 
+-            if (!result.empty())
+-                result += "; ";
+-            result += std::string(type) + " objective " + std::to_string(objective.ID)
+-                + " (OBJECTID " + std::to_string(objective.ObjectID) + ") has no handler";
++            if (objective.Type == QUEST_OBJECTIVE_PROGRESS_BAR)
++            {
++                // The bar is the core's own aggregate over the objectives flagged
++                // QUEST_OBJECTIVE_FLAG_PART_OF_PROGRESS_BAR
++                // (Player::IsQuestObjectiveProgressBarComplete, consulted by both the
++                // credit path and CanCompleteQuest).
++                if (!result.empty())
++                    result += "; ";
++                result += "PROGRESS_BAR objective " + std::to_string(objective.ID)
++                    + " (OBJECTID " + std::to_string(objective.ObjectID)
++                    + ") is unmet: the core computes it from the objectives flagged PART_OF_PROGRESS_BAR, so one of those did not complete (no bot-side credit path, by design)";
++            }
+         }
+ 
+         return result;

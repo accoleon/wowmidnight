@@ -1,0 +1,594 @@
+From 3064c985e51fbf4ec5195af157cafbda6ff6925a Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Fri, 25 Sep 2026 11:29:42 -0700
+Subject: [PATCH] Bots: accept from and turn in to a gameobject quest source
+
+The quest controller only ever talked to creatures: DoAccept resolved
+creature_queststarter and DoTurnIn creature_questender, so a quest whose only
+relation is a gameobject_queststarter / gameobject_questender row - the Elwynn
+wanted posters, Rolf's corpse, the bounty board - was recorded as no_starter /
+no_ender and every quest behind it as prereq_missing. That bucket was the
+largest on the board: 50 no_starter rows / 83 hits, 3 no_ender / 23, and 102
+prereq_missing / 266. 840 quests in this world DB have no creature starter at
+all and 980 no creature ender.
+
+The core already treats a gameobject guid as a first-class quest source:
+HandleQuestgiverAcceptQuestOpcode / ...ChooseRewardOpcode / ...QueryQuest /
+...RequestReward resolve their source through TYPEMASK_UNIT | TYPEMASK_GAMEOBJECT
+and validate object->hasQuest / hasInvolvedQuest, and
+GameObject::hasQuest/hasInvolvedQuest read exactly those relation tables. Only
+the bot's resolution of it was missing.
+
+  * BotGuideMgr gains the reverse maps: GetQuestStarterGameObject (built from
+    ObjectMgr's _goQuestRelations, which is entry -> quest only - the ender table
+    has a reverse bounds accessor, the starter one does not) and
+    GetQuestEnderGameObject (GetGOQuestInvolvedRelationReverseBounds). 853
+    gameobject starters load, the distinct-quest count of the table.
+  * BotQuestMgr::UseGameObjectQuestSource: find the nearest spawned,
+    phase-compatible gameobject of the entry (the search the GAMEOBJECT-objective
+    path uses), walk into BOT_GAMEOBJECT_RANGE, run the core's own GameObject::Use
+    - what a client's right-click runs and what a scripted goober expects - and
+    then the same synthetic accept / choose-reward packet a creature giver uses,
+    with the gameobject's guid. A source it cannot reach walks on to the guide
+    point instead (a phased-only spawn records target_phased, as the other
+    searches do).
+  * DoAccept / DoTurnIn try the creature first and fall through to the gameobject
+    when the creature has no relation for the quest, so a guide naming an
+    approximate npc does not lose the step.
+  * The reward packet moved into one file-local SendQuestReward, shared by both
+    turn-in paths, so the reward-choice rule has one implementation.
+  * A source the core refuses - a player may only interact with a QUESTGIVER
+    gameobject (Player::CanInteractWithQuestGiver) - still reaches the ledger,
+    now with the entry and type in the detail instead of "the controller turns in
+    to creatures only".
+
+Verified live, on the bot that was parked on exactly this defect (Everard, guid
+10, cursor 109 = the quest-37 turn-in, no_ender x18):
+
+  Bot guide manager loaded ... 853 gameobject starter(s) ...
+  Bot 'Everard' turned in quest 37 at gameobject 'A half-eaten body' (entry 55)
+  Bot 'Everard' accepted quest 45 from gameobject 'A half-eaten body' (entry 55)
+  Bot 'Everard' step 113 (turnin) quest 45: walking to gameobject 'Rolf's corpse'
+      (entry 56) to turn in quest 45 (119 yd away)
+  Bot 'Everard' turned in quest 45 at gameobject 'Rolf's corpse' (entry 56)
+  Bot 'Everard' accepted quest 71 from gameobject 'Rolf's corpse' (entry 56)
+
+Quests 37, 45 and 71 are rewarded in character_queststatus_rewarded (before the
+fix 37 could never be turned in and 45 never accepted), the cursor moved 109 ->
+134, and the ledger's no_starter / no_ender rows stopped at 18:14-18:16 while
+prereq_missing kept being written minutes later - the defect is gone, the ledger
+is still live. RestartCount = 0.
+---
+ src/server/game/Bots/BotGuideMgr.cpp |  26 +-
+ src/server/game/Bots/BotGuideMgr.h   |  15 ++
+ src/server/game/Bots/BotQuestMgr.cpp | 352 +++++++++++++++++++--------
+ src/server/game/Bots/BotQuestMgr.h   |  19 ++
+ 4 files changed, 304 insertions(+), 108 deletions(-)
+
+diff --git a/src/server/game/Bots/BotGuideMgr.cpp b/src/server/game/Bots/BotGuideMgr.cpp
+index 0314a56348..431dda925e 100644
+--- a/src/server/game/Bots/BotGuideMgr.cpp
++++ b/src/server/game/Bots/BotGuideMgr.cpp
+@@ -88,6 +88,14 @@ void BotGuideMgr::Load()
+         for (auto const& pair : *relations)
+             _questStarters.emplace(pair.second, pair.first);
+ 
++    // The same reverse for gameobject_queststarter. ObjectMgr keeps only the
++    // entry -> quest direction for that table (the ender table has a reverse
++    // bounds accessor, the starter one does not), so it is built here like the
++    // creature map above.
++    if (QuestRelations* relations = sObjectMgr->GetGOQuestRelationMapHACK())
++        for (auto const& pair : *relations)
++            _questGoStarters.emplace(pair.second, pair.first);
++
+     // Zygor's guide chain (`next` in the RegisterGuide metadata). Loaded so a
+     // finished route can advance to the next guide instead of idling.
+     CharacterDatabasePreparedStatement* nextStmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_BOT_GUIDE_NEXT);
+@@ -173,8 +181,9 @@ void BotGuideMgr::Load()
+         } while (mapResult->NextRow());
+     }
+ 
+-    TC_LOG_INFO("bots", "Bot guide manager loaded {} route(s), {} quest starter(s), {} guide chain link(s)",
+-        uint32(_routes.size()), uint32(_questStarters.size()), uint32(_nextGuide.size()));
++    TC_LOG_INFO("bots", "Bot guide manager loaded {} route(s), {} quest starter(s), {} gameobject starter(s), {} guide chain link(s)",
++        uint32(_routes.size()), uint32(_questStarters.size()), uint32(_questGoStarters.size()),
++        uint32(_nextGuide.size()));
+ }
+ 
+ void BotGuideMgr::LoadRouteSteps(BotGuideRoute& route)
+@@ -493,3 +502,16 @@ uint32 BotGuideMgr::GetQuestEnder(uint32 questId) const
+         return entry.second;
+     return 0;
+ }
++
++uint32 BotGuideMgr::GetQuestStarterGameObject(uint32 questId) const
++{
++    auto itr = _questGoStarters.find(questId);
++    return itr == _questGoStarters.end() ? 0 : itr->second;
++}
++
++uint32 BotGuideMgr::GetQuestEnderGameObject(uint32 questId) const
++{
++    for (auto const& entry : sObjectMgr->GetGOQuestInvolvedRelationReverseBounds(questId))
++        return entry.second;
++    return 0;
++}
+diff --git a/src/server/game/Bots/BotGuideMgr.h b/src/server/game/Bots/BotGuideMgr.h
+index 9cdee446c6..247ec2d8e5 100644
+--- a/src/server/game/Bots/BotGuideMgr.h
++++ b/src/server/game/Bots/BotGuideMgr.h
+@@ -131,6 +131,19 @@ public:
+     uint32 GetQuestStarter(uint32 questId) const;
+     uint32 GetQuestEnder(uint32 questId) const;
+ 
++    /// Gameobject entry that starts / ends the quest (reverse of
++    /// `gameobject_queststarter` / `gameobject_questender`). A quest a creature
++    /// cannot give - a wanted poster, a corpse - has only one of these, and the
++    /// controller accepts from and turns in to it exactly as it does a creature:
++    /// a gameobject guid is a first-class quest source in the core
++    /// (`WorldSession::HandleQuestgiverAcceptQuestOpcode` resolves it through
++    /// `TYPEMASK_GAMEOBJECT` and `GameObject::hasQuest`). 840 quests in this
++    /// world DB have no creature starter at all and 980 no creature ender, so
++    /// without these a whole chain head is unstartable - and everything behind
++    /// it records `prereq_missing`.
++    uint32 GetQuestStarterGameObject(uint32 questId) const;
++    uint32 GetQuestEnderGameObject(uint32 questId) const;
++
+     /// The guide that Zygor's `next` field chains to after \a currentKey, loaded
+     /// on demand from `bot_guide_next` + `bot_guide_step`. Returns nullptr when
+     /// the guide has no successor (or its steps are not imported). The returned
+@@ -181,6 +194,8 @@ private:
+     std::map<std::string, uint32> _guideMaps;
+     /// quest id -> starter creature entry (reverse of creature_queststarter).
+     std::map<uint32, uint32> _questStarters;
++    /// quest id -> starter gameobject entry (reverse of gameobject_queststarter).
++    std::map<uint32, uint32> _questGoStarters;
+     bool _loaded = false;
+ };
+ 
+diff --git a/src/server/game/Bots/BotQuestMgr.cpp b/src/server/game/Bots/BotQuestMgr.cpp
+index 7e7dd398a6..5f8b474578 100644
+--- a/src/server/game/Bots/BotQuestMgr.cpp
++++ b/src/server/game/Bots/BotQuestMgr.cpp
+@@ -710,47 +710,69 @@ namespace
+         return result;
+     }
+ 
+-    /// True when the world database binds \a questId to a gameobject in
+-    /// \a table ("gameobject_queststarter" / "gameobject_questender"). Cached
+-    /// for the lifetime of the process. A quest can be perfectly startable in
+-    /// game - by clicking a wanted poster - while having no *creature* starter,
+-    /// which is all the controller understands; the ledger detail has to say
+-    /// which of the two it is, because only one of them is a data defect.
+-    bool HasGameObjectQuestRelation(char const* table, uint32 questId)
++    /// The `no_starter` detail: nothing at all starts this quest. A
++    /// gameobject-only starter (a wanted poster, a corpse) is handled by DoAccept
++    /// now (patch 0052); it only reaches the ledger when the core refuses the
++    /// interaction, and then DescribeGameObjectQuestSource names the reason.
++    std::string DescribeMissingStarter(uint32 questId)
+     {
+-        static std::unordered_map<std::string, bool> cache;
+-
+-        std::string const key = std::string(table) + ':' + std::to_string(questId);
+-        auto itr = cache.find(key);
+-        if (itr != cache.end())
+-            return itr->second;
+-
+-        bool found = false;
+-        std::string const sql = "SELECT 1 FROM " + std::string(table) + " WHERE quest = "
+-            + std::to_string(questId) + " LIMIT 1";
+-        if (QueryResult result = WorldDatabase.Query(sql.c_str()))
+-            found = true;
++        return "quest " + std::to_string(questId)
++            + ": no creature_queststarter row and no gameobject_queststarter row";
++    }
+ 
+-        cache[key] = found;
+-        return found;
++    /// The `no_ender` detail, as DescribeMissingStarter for the turn-in side.
++    std::string DescribeMissingEnder(uint32 questId)
++    {
++        return "quest " + std::to_string(questId)
++            + ": no creature_questender row and no gameobject_questender row";
+     }
+ 
+-    /// The `no_starter` detail: whether the quest has no starter at all (a
+-    /// content defect) or only a gameobject one, which the controller cannot
+-    /// click (a gap in the bot framework, not in the data).
+-    std::string DescribeMissingStarter(uint32 questId)
++    /// The `no_starter` / `no_ender` detail for a gameobject quest source the
++    /// core refused to use. A player can only interact with a QUESTGIVER
++    /// gameobject (`Player::CanInteractWithQuestGiver` ->
++    /// `GetGameObjectIfCanInteractWith(..., GAMEOBJECT_TYPE_QUESTGIVER)`), so the
++    /// type is the reason and belongs in the detail: such a row stays on the
++    /// triage list, because the core's own interaction rule is what blocks it
++    /// (a human hits the same wall).
++    std::string DescribeGameObjectQuestSource(char const* table, uint32 entry)
+     {
+-        if (HasGameObjectQuestRelation("gameobject_queststarter", questId))
+-            return "only a gameobject_queststarter row (the controller accepts from creatures only)";
+-        return "no creature_queststarter row and no gameobject_queststarter row";
++        uint32 type = 0;
++        if (GameObjectTemplate const* goTemplate = sObjectMgr->GetGameObjectTemplate(entry))
++            type = goTemplate->type;
++
++        std::string detail = std::string("only a ") + table + " row (gameobject entry "
++            + std::to_string(entry) + ", type " + std::to_string(type);
++        if (type != GAMEOBJECT_TYPE_QUESTGIVER)
++            detail += " - not QUESTGIVER, so the core refuses the interaction";
++        return detail + ")";
+     }
+ 
+-    /// The `no_ender` detail, as DescribeMissingStarter for the turn-in side.
+-    std::string DescribeMissingEnder(uint32 questId)
++    /// Send `CMSG_QUEST_GIVER_CHOOSE_REWARD` for \a questId to \a sourceGuid - a
++    /// creature or a gameobject, the core resolves either through
++    /// TYPEMASK_UNIT | TYPEMASK_GAMEOBJECT. Without a client there is nobody to
++    /// pick a reward, so the first choice is taken; a quest with no choice item
++    /// sends an empty choice, which the handler accepts.
++    ///
++    /// Shared by DoTurnIn and UseGameObjectQuestSource so the reward rule has one
++    /// implementation.
++    /// @return true when the core rewarded the quest.
++    bool SendQuestReward(Player* bot, ObjectGuid sourceGuid, uint32 questId)
+     {
+-        if (HasGameObjectQuestRelation("gameobject_questender", questId))
+-            return "only a gameobject_questender row (the controller turns in to creatures only)";
+-        return "no creature_questender row and no gameobject_questender row";
++        WorldPackets::Quest::QuestGiverChooseReward packet((WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)));
++        packet.QuestGiverGUID = sourceGuid;
++        packet.QuestID = int32(questId);
++
++        if (Quest const* quest = sObjectMgr->GetQuestTemplate(questId))
++        {
++            if (quest->GetRewChoiceItemsCount() > 0 && quest->RewardChoiceItemId[0])
++            {
++                packet.Choice.LootItemType = quest->RewardChoiceItemType[0];
++                packet.Choice.Item.ItemID = int32(quest->RewardChoiceItemId[0]);
++            }
++        }
++
++        bot->GetSession()->HandleQuestgiverChooseRewardOpcode(packet);
++        return bot->GetQuestStatus(questId) == QUEST_STATUS_REWARDED;
+     }
+ 
+     /// True when the world database has a gameobject loot table that yields
+@@ -2105,49 +2127,80 @@ void BotQuestMgr::DoAccept(Player* bot, State& state, BotGuideStep const& step)
+         return;
+     }
+ 
++    // Two kinds of source can give a quest: a creature and a gameobject (a wanted
++    // poster, a corpse, a bounty board). The guide's own npc id and the
++    // `creature_queststarter` relation are tried first; when the creature has no
++    // relation for this quest, the `gameobject_queststarter` one is used. 840
++    // quests in this world DB have no creature starter at all, and one quest no
++    // bot can accept blocks everything behind it - the ledger's prereq_missing
++    // cascade (quests 37 -> 45 -> 71 -> 59 in Elwynn).
+     uint32 npcId = step.NpcId;
+     if (!npcId)
+         npcId = state.LastInteractNpcId;
+     if (!npcId)
+         npcId = sBotGuideMgr->GetQuestStarter(step.QuestId);
+-    if (!npcId)
+-    {
+-        DiagStep(bot, state, "no quest giver id (guide named none, world DB has no starter)");
+-        RecordProblem(bot, state, step.QuestId, PROBLEM_NO_STARTER,
+-            DescribeMissingStarter(step.QuestId) + "; " + DescribeTravelTarget(bot, step));
+-        Advance(bot, state);
+-        return;
+-    }
+ 
+-    Creature* npc = bot->FindNearestCreature(npcId, BOT_NPC_SEARCH_RANGE);
+-    if (!npc)
++    uint32 const goEntry = sBotGuideMgr->GetQuestStarterGameObject(step.QuestId);
++
++    if (npcId)
+     {
+-        DiagStep(bot, state, "giver " + std::to_string(npcId) + " not in range",
+-            DescribeTravelTarget(bot, step));
+-        MoveToResolved(bot, state, step);
+-        return;
++        Creature* npc = bot->FindNearestCreature(npcId, BOT_NPC_SEARCH_RANGE);
++        if (!npc)
++        {
++            DiagStep(bot, state, "giver " + std::to_string(npcId) + " not in range",
++                DescribeTravelTarget(bot, step));
++            MoveToResolved(bot, state, step);
++            return;
++        }
++
++        if (bot->GetDistance(npc) > BOT_INTERACT_RANGE)
++        {
++            MoveTo(bot, state, npc->GetPositionX(), npc->GetPositionY(), npc->GetPositionZ());
++            return;
++        }
++
++        // Drive the ordinary quest-giver handler with a synthetic packet (same
++        // trick as the party-invite code) so every core check stays in play.
++        WorldPackets::Quest::QuestGiverAcceptQuest packet((WorldPacket(CMSG_QUEST_GIVER_ACCEPT_QUEST)));
++        packet.QuestGiverGUID = npc->GetGUID();
++        packet.QuestID = int32(step.QuestId);
++        bot->GetSession()->HandleQuestgiverAcceptQuestOpcode(packet);
++
++        if (bot->GetQuestStatus(step.QuestId) != QUEST_STATUS_NONE)
++        {
++            TC_LOG_INFO("bots", "Bot '{}' accepted quest {}", bot->GetName(), step.QuestId);
++            Advance(bot, state);
++            return;
++        }
++
++        // The creature has no relation for this quest (the guide named an
++        // approximate npc, or only a gameobject gives it): try the gameobject
++        // source instead of giving up on the step.
++        if (!goEntry)
++        {
++            DiagStep(bot, state, ExplainAcceptFailure(bot, npc, quest));
++            return;
++        }
+     }
+ 
+-    if (bot->GetDistance(npc) > BOT_INTERACT_RANGE)
++    if (goEntry)
+     {
+-        MoveTo(bot, state, npc->GetPositionX(), npc->GetPositionY(), npc->GetPositionZ());
++        if (!UseGameObjectQuestSource(bot, state, step, goEntry, false))
++        {
++            std::string const detail = DescribeGameObjectQuestSource("gameobject_queststarter", goEntry);
++            DiagStep(bot, state, "gameobject quest source refused: " + detail);
++            RecordProblem(bot, state, step.QuestId, PROBLEM_NO_STARTER,
++                detail + "; " + DescribeTravelTarget(bot, step));
++            Advance(bot, state);
++        }
++
+         return;
+     }
+ 
+-    // Drive the ordinary quest-giver handler with a synthetic packet (same
+-    // trick as the party-invite code) so every core check stays in play.
+-    WorldPackets::Quest::QuestGiverAcceptQuest packet((WorldPacket(CMSG_QUEST_GIVER_ACCEPT_QUEST)));
+-    packet.QuestGiverGUID = npc->GetGUID();
+-    packet.QuestID = int32(step.QuestId);
+-    bot->GetSession()->HandleQuestgiverAcceptQuestOpcode(packet);
+-
+-    if (bot->GetQuestStatus(step.QuestId) != QUEST_STATUS_NONE)
+-    {
+-        TC_LOG_INFO("bots", "Bot '{}' accepted quest {}", bot->GetName(), step.QuestId);
+-        Advance(bot, state);
+-    }
+-    else
+-        DiagStep(bot, state, ExplainAcceptFailure(bot, npc, quest));
++    DiagStep(bot, state, "no quest giver id (guide named none, world DB has no starter)");
++    RecordProblem(bot, state, step.QuestId, PROBLEM_NO_STARTER,
++        DescribeMissingStarter(step.QuestId) + "; " + DescribeTravelTarget(bot, step));
++    Advance(bot, state);
+ }
+ 
+ void BotQuestMgr::DoTurnIn(Player* bot, State& state, BotGuideStep const& step)
+@@ -2182,60 +2235,65 @@ void BotQuestMgr::DoTurnIn(Player* bot, State& state, BotGuideStep const& step)
+         npcId = state.LastInteractNpcId;
+     if (!npcId)
+         npcId = sBotGuideMgr->GetQuestEnder(step.QuestId);
+-    if (!npcId)
+-    {
+-        DiagStep(bot, state, "no quest ender id (guide named none, world DB has no ender)");
+-        RecordProblem(bot, state, step.QuestId, PROBLEM_NO_ENDER,
+-            DescribeMissingEnder(step.QuestId) + "; " + DescribeTravelTarget(bot, step));
+-        Advance(bot, state);
+-        return;
+-    }
+ 
+-    Creature* npc = bot->FindNearestCreature(npcId, BOT_NPC_SEARCH_RANGE);
+-    if (!npc)
+-    {
+-        DiagStep(bot, state, "ender " + std::to_string(npcId) + " not in range",
+-            DescribeTravelTarget(bot, step));
+-        MoveToResolved(bot, state, step);
+-        return;
+-    }
++    uint32 const goEntry = sBotGuideMgr->GetQuestEnderGameObject(step.QuestId);
+ 
+-    if (bot->GetDistance(npc) > BOT_INTERACT_RANGE)
++    if (npcId)
+     {
+-        MoveTo(bot, state, npc->GetPositionX(), npc->GetPositionY(), npc->GetPositionZ());
+-        return;
+-    }
+-
+-    WorldPackets::Quest::QuestGiverChooseReward packet((WorldPacket(CMSG_QUEST_GIVER_CHOOSE_REWARD)));
+-    packet.QuestGiverGUID = npc->GetGUID();
+-    packet.QuestID = int32(step.QuestId);
++        Creature* npc = bot->FindNearestCreature(npcId, BOT_NPC_SEARCH_RANGE);
++        if (!npc)
++        {
++            DiagStep(bot, state, "ender " + std::to_string(npcId) + " not in range",
++                DescribeTravelTarget(bot, step));
++            MoveToResolved(bot, state, step);
++            return;
++        }
+ 
+-    // Without a client we cannot wait for a reward pick; choose the first one.
+-    if (Quest const* quest = sObjectMgr->GetQuestTemplate(step.QuestId))
+-    {
+-        if (quest->GetRewChoiceItemsCount() > 0 && quest->RewardChoiceItemId[0])
++        if (bot->GetDistance(npc) > BOT_INTERACT_RANGE)
+         {
+-            packet.Choice.LootItemType = quest->RewardChoiceItemType[0];
+-            packet.Choice.Item.ItemID = int32(quest->RewardChoiceItemId[0]);
++            MoveTo(bot, state, npc->GetPositionX(), npc->GetPositionY(), npc->GetPositionZ());
++            return;
+         }
+-    }
+ 
+-    bot->GetSession()->HandleQuestgiverChooseRewardOpcode(packet);
++        if (SendQuestReward(bot, npc->GetGUID(), step.QuestId))
++        {
++            TC_LOG_INFO("bots", "Bot '{}' turned in quest {}", bot->GetName(), step.QuestId);
++            state.CurrentQuest = 0;
++            state.RetryQuestId = 0;
++            state.RetryCount = 0;
++            Advance(bot, state);
++            return;
++        }
+ 
+-    if (bot->GetQuestStatus(step.QuestId) == QUEST_STATUS_REWARDED)
+-    {
+-        TC_LOG_INFO("bots", "Bot '{}' turned in quest {}", bot->GetName(), step.QuestId);
+-        state.CurrentQuest = 0;
+-        state.RetryQuestId = 0;
+-        state.RetryCount = 0;
+-        Advance(bot, state);
++        // The creature has no relation for this quest (or the reward was
++        // refused): try the gameobject ender before treating the step as stuck.
++        if (!goEntry)
++        {
++            Quest const* quest = sObjectMgr->GetQuestTemplate(step.QuestId);
++            DiagStep(bot, state, std::string("choose-reward rejected, CanRewardQuest=")
++                + ((quest && bot->CanRewardQuest(quest, false)) ? "true" : "false"));
++            return;
++        }
+     }
+-    else
++
++    if (goEntry)
+     {
+-        Quest const* quest = sObjectMgr->GetQuestTemplate(step.QuestId);
+-        DiagStep(bot, state, std::string("choose-reward rejected, CanRewardQuest=")
+-            + ((quest && bot->CanRewardQuest(quest, false)) ? "true" : "false"));
++        if (!UseGameObjectQuestSource(bot, state, step, goEntry, true))
++        {
++            std::string const detail = DescribeGameObjectQuestSource("gameobject_questender", goEntry);
++            DiagStep(bot, state, "gameobject quest source refused: " + detail);
++            RecordProblem(bot, state, step.QuestId, PROBLEM_NO_ENDER,
++                detail + "; " + DescribeTravelTarget(bot, step));
++            Advance(bot, state);
++        }
++
++        return;
+     }
++
++    DiagStep(bot, state, "no quest ender id (guide named none, world DB has no ender)");
++    RecordProblem(bot, state, step.QuestId, PROBLEM_NO_ENDER,
++        DescribeMissingEnder(step.QuestId) + "; " + DescribeTravelTarget(bot, step));
++    Advance(bot, state);
+ }
+ 
+ uint32 BotQuestMgr::ResolveStepQuest(State& state, BotGuideStep const& step) const
+@@ -2325,6 +2383,88 @@ bool BotQuestMgr::LootQuestGameObject(Player* bot, State& state, GameObject* go,
+     return false;
+ }
+ 
++bool BotQuestMgr::UseGameObjectQuestSource(Player* bot, State& state, BotGuideStep const& step,
++    uint32 goEntry, bool turnIn)
++{
++    GameObject* go = nullptr;
++    if (!state.GameObjectTarget.IsEmpty())
++    {
++        go = ObjectAccessor::GetGameObject(*bot, state.GameObjectTarget);
++        if (go && go->GetEntry() != goEntry)
++            go = nullptr;
++    }
++
++    if (!go)
++        go = bot->FindNearestGameObject(goEntry, BOT_GAMEOBJECT_SEARCH_RANGE, true);
++
++    if (!go)
++    {
++        // Every spawn of it is in another phase, so the phase-filtered search can
++        // never reach it: name the reason before walking the hint coordinate.
++        if (std::string const phased = DescribePhasedGameObject(goEntry); !phased.empty())
++            RecordProblem(bot, state, step.QuestId, PROBLEM_TARGET_PHASED, phased);
++
++        DiagStep(bot, state, "no gameobject " + std::to_string(goEntry) + " within "
++            + std::to_string(uint32(BOT_GAMEOBJECT_SEARCH_RANGE)) + " yd to "
++            + (turnIn ? "turn in" : "accept") + " quest " + std::to_string(step.QuestId)
++            + " (gameobject quest source), walking to the guide point");
++        MoveToResolved(bot, state, step);
++        return true;
++    }
++
++    state.GameObjectTarget = go->GetGUID();
++
++    if (bot->GetDistance(go) > BOT_GAMEOBJECT_RANGE)
++    {
++        DiagStep(bot, state, std::string("walking to gameobject '") + go->GetName() + "' (entry "
++            + std::to_string(goEntry) + ") to " + (turnIn ? "turn in" : "accept") + " quest "
++            + std::to_string(step.QuestId),
++            std::to_string(uint32(bot->GetDistance(go))) + " yd away");
++        MoveTo(bot, state, go->GetPositionX(), go->GetPositionY(), go->GetPositionZ());
++        return true;
++    }
++
++    // In range. A gameobject gives or ends a quest through a right-click, so run
++    // the core's own Use first - what a client's click runs, what a scripted
++    // goober expects, and what prepares the gossip menu that would list the quest
++    // - and then drive the same handler a client's packet drives, with the
++    // gameobject's guid (the core resolves it through TYPEMASK_GAMEOBJECT and
++    // reads GameObject::hasQuest / hasInvolvedQuest, i.e. the
++    // gameobject_quest{starter,ender} relations).
++    go->Use(bot);
++
++    if (turnIn)
++    {
++        if (SendQuestReward(bot, go->GetGUID(), step.QuestId))
++        {
++            TC_LOG_INFO("bots", "Bot '{}' turned in quest {} at gameobject '{}' (entry {})",
++                bot->GetName(), step.QuestId, go->GetName(), goEntry);
++            state.CurrentQuest = 0;
++            state.RetryQuestId = 0;
++            state.RetryCount = 0;
++            Advance(bot, state);
++            return true;
++        }
++
++        return false;
++    }
++
++    WorldPackets::Quest::QuestGiverAcceptQuest packet((WorldPacket(CMSG_QUEST_GIVER_ACCEPT_QUEST)));
++    packet.QuestGiverGUID = go->GetGUID();
++    packet.QuestID = int32(step.QuestId);
++    bot->GetSession()->HandleQuestgiverAcceptQuestOpcode(packet);
++
++    if (bot->GetQuestStatus(step.QuestId) != QUEST_STATUS_NONE)
++    {
++        TC_LOG_INFO("bots", "Bot '{}' accepted quest {} from gameobject '{}' (entry {})",
++            bot->GetName(), step.QuestId, go->GetName(), goEntry);
++        Advance(bot, state);
++        return true;
++    }
++
++    return false;
++}
++
+ bool BotQuestMgr::CreditGameObjectObjective(Player* bot, State& state, uint32 questId)
+ {
+     if (!bot || !questId)
+diff --git a/src/server/game/Bots/BotQuestMgr.h b/src/server/game/Bots/BotQuestMgr.h
+index 85bb5bfe52..0dc6cf418a 100644
+--- a/src/server/game/Bots/BotQuestMgr.h
++++ b/src/server/game/Bots/BotQuestMgr.h
+@@ -288,6 +288,25 @@ private:
+     /// GAMEOBJECT objective, so the caller carries on with the step.
+     bool CreditGameObjectObjective(Player* bot, State& state, uint32 questId);
+ 
++    /// Accept or turn in \a step's quest at the gameobject \a goEntry: walk to it,
++    /// run the core's own `GameObject::Use` (what a client's right-click runs, and
++    /// what a scripted goober expects) and then the same synthetic
++    /// accept / choose-reward packet a creature giver uses, with the gameobject's
++    /// guid - the core resolves that guid through TYPEMASK_GAMEOBJECT and reads
++    /// `gameobject_queststarter` / `gameobject_questender` for it.
++    ///
++    /// A player can only interact with a QUESTGIVER gameobject
++    /// (`Player::CanInteractWithQuestGiver`), so a source of any other type is
++    /// refused by the core - exactly as it would refuse a human - and stays on the
++    /// triage list with its type in the detail.
++    ///
++    /// @return true when the step was handled (the bot is walking to the
++    /// gameobject, or the quest was accepted/turned in and the cursor advanced);
++    /// false when the core refused the interaction, so the caller records the
++    /// defect and moves on.
++    bool UseGameObjectQuestSource(Player* bot, State& state, BotGuideStep const& step,
++        uint32 goEntry, bool turnIn);
++
+     /// Credit an incomplete TALKTO objective of \a questId ("speak with
+     /// Wrathion"): find the creature the objective names, walk into interaction
+     /// range and credit it with `Player::TalkedToCreature` - the core's own

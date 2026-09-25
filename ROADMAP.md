@@ -16,13 +16,93 @@ item shows its **legacy number**, so references written under the old two-level 
 
 ## Open work
 
-Ranks **2–5** follow the payoff order recorded in the handoff block (rotation conditions →
-gear → travel); **6, 8, 9** are independent follow-ups the block never ranked, so reorder
-those freely. **12 (Chromie Time)** is ranked after 5 and 6: it is the structural prerequisite
-for scaled levelling and the `Dungeoning` goal rather than a questing blocker. (Items 1, 3, 4, 7 and 11 — the target-side rotation gate, the M4 utility layer,
-the autogear runtime, the quest-defect triage ledger and the NokrebCore repack analysis — are
-done; see items 26, 27, 28 and 25. What item 3 left behind is *per-spec* condition rows,
-which is item 2's job.)
+**Work list, ranked by payoff ÷ effort (2026-09-25).** This supersedes the earlier narrative
+payoff order. The ranking is against the goal — a bot that finishes its Zygor route
+unattended — and its tie-breaker is the live `characters.bot_problematic_quests` ledger
+(185 rows, 177 open, measured 2026-09-25):
+
+| # | item | ease | payoff | live evidence |
+|---|---|---|---|---|
+| 1 | **37** gameobject quest giver/ender (new) | S–M | **L** | ✅ **done 2026-09-25 (patch 0052)** — `no_starter` 50 defects / 83 hits (4 fixed), `no_ender` 3 / 23, and the head of the `prereq_missing` cascade (102 / 266 — the largest bucket) |
+| 2 | **36** `.bots teleport` / `position` / `save` | S | M–L (leverage) | ✅ **done 2026-09-25 (patch 0053)** — and it exposed a real bug: a bot teleport neither moved the bot nor cleared `WaitingForTeleportAck`, so every later one was refused |
+| 3 | **4** residual — autogear weapon slots + quest-reward picks | S–M | M | ✅ **done 2026-09-25 (patch 0054)** — and it found that bots never learn the Dual Wield / Titan's Grip flags, so the whole off-hand slot was unusable |
+| 4 | **9** residual — Victory Rush's "kill that yields XP" gate | S | S–M | ✅ **done 2026-09-25, no code needed** — the engine's `CasterAuraState` check *is* the gate (47 live casts of `34428` prove the chain runs) |
+| 5 | **6** residual — `CRITERIA_TREE`, then `PROGRESS_BAR` | M–L | M (deferred) | ✅ **explained 2026-09-25 (patch 0055)** — both are **core-credited** (`QuestObjectiveCriteriaMgr` / `IsQuestObjectiveProgressBarComplete`), so the "handler" the item asked for must not be written (it would fake progress); the ledger now names the unmet criterion instead. 1 727 guide steps, 0 live ledger rows |
+| 6 | **2** — ClassCodex per-spec condition rows | M–L | M–L | 🔶 the **placement** half is done 2026-09-25 (`PRIORITY_OVERRIDES`, verified: the shadow execute fires); what remains is reviewing more per-spec rows from the draft, which is row-by-row work |
+| 7 | **5** residual — taxi / flight master, then mount-for-real | M | **L** | bots walk cross-zone today and item 33's wide-band limit is the same root; all data is server-side (DB2 taxi graph + `Player::m_taxi`) |
+| 8 | **10** residual — phase the bot into its target's phase | M–L | S (today) | 1 130 / 6 583 guide-referenced entries, all expansion content; 0 live rows |
+| 9 | **12** Chromie Time port | **L** | L (structural) | prerequisite for scaled levelling and the `Dungeoning` goal, not a current blocker |
+
+Item `4b` below is the *design* of the already-delivered item 4 — kept for the rationale only.
+Items 1, 3, 4, 7 and 11 are done (see items 26, 27, 28 and 25); what item 3 left behind is
+*per-spec* condition rows, which is item 2's job.
+
+---
+
+### 37. GameObject quest starters/enders — accept and turn in through a gameobject (new 2026-09-25, rank 1) — ✅ done 2026-09-25 (patch 0052)
+
+The controller only ever accepts from and turns in to a **creature**: `DoAccept` resolves
+`creature_queststarter`, `DoTurnIn` `creature_questender`. A quest whose only relation is a
+`gameobject_queststarter`/`gameobject_questender` row — the Elwynn wanted posters (quests 184,
+46, 123, 26152), quest 37, and everything behind them — is recorded as `no_starter`/`no_ender`
+(with a detail that already says "only a gameobject_queststarter row"), and every successor in
+its chain is then recorded as `prereq_missing`. That is the single largest bucket on the
+board: **one controller gap is the head of 60 % of the ledger's hits** (`prereq_missing`
+102 defects / 266 hits, `no_starter` 50 / 83, `no_ender` 3 / 23), and AGENTS.md had already
+named it the root cause of the Elwynn/Exile's Reach chains.
+
+The **core side already supports it**: `WorldSession::HandleQuestgiverAcceptQuestOpcode`,
+`...ChooseRewardOpcode`, `...QueryQuest` and `...RequestReward` all resolve their source
+through `ObjectAccessor::GetObjectByTypeMask(..., TYPEMASK_UNIT | TYPEMASK_GAMEOBJECT |
+TYPEMASK_ITEM)` and validate `object->hasQuest` / `hasInvolvedQuest`
+(`QuestHandler.cpp:47/95/203/349/387/515`). A gameobject guid is a first-class quest source
+in the core; only the bot's *resolution* of it is missing.
+
+Plan:
+1. **Resolve.** Give the starter/ender lookup a gameobject branch: the quest's
+   `gameobject_queststarter` / `gameobject_questender` entries, then the nearest spawned,
+   phase-compatible gameobject of that entry — the spawn search + phase filter patch 0047
+   already uses for `CreditGameObjectObjective`.
+2. **Interact.** Walk into interaction range, face it, and take the *faithful* path first
+   (patch 0031's precedent): `GameObject::Use` (what a client's click runs, and what a
+   scripted goober expects), then the existing synthetic accept/turn-in path with the
+   **gameobject guid** — the same packet builder `DoAccept`/`DoTurnIn` already use for a
+   creature guid.
+3. **Stop reporting.** `DescribeMissingStarter`/`DescribeMissingEnder` no longer classify the
+   gameobject case as a defect; keep the "no relation at all" case.
+4. **Verify by the ledger.** Quests 37/45/59/71 and 184/46/123 must leave
+   `no_starter`/`no_ender`, and their chains stop producing `prereq_missing`. The ledger
+   reading is the acceptance test, not a log line (see *Verification practice* in AGENTS.md).
+
+**Shipped as patch 0052.** `BotGuideMgr::GetQuestStarterGameObject` builds the reverse map from
+`ObjectMgr`'s `_goQuestRelations` (entry → quest only; the ender side has
+`GetGOQuestInvolvedRelationReverseBounds`), loading **853** gameobject starters — the
+distinct-quest count of the table. `BotQuestMgr::UseGameObjectQuestSource` walks to the source,
+runs `GameObject::Use` and then the synthetic accept / choose-reward with the gameobject's guid;
+`DoAccept`/`DoTurnIn` try the creature first and fall through, and the reward packet became one
+shared file-local `SendQuestReward`. A source the core refuses (a non-`QUESTGIVER` gameobject —
+a player may only interact with that type) still reaches the ledger, now naming the entry and
+type.
+
+Verified live on the bot parked on exactly this defect (`Everard`, cursor 109 = the quest-37
+turn-in, `no_ender` ×18):
+
+```
+Bot 'Everard' turned in quest 37 at gameobject 'A half-eaten body' (entry 55)
+Bot 'Everard' accepted quest 45 from gameobject 'A half-eaten body' (entry 55)
+Bot 'Everard' step 113 (turnin) quest 45: walking to gameobject 'Rolf's corpse' (entry 56) to turn in quest 45 (119 yd away)
+Bot 'Everard' turned in quest 45 at gameobject 'Rolf's corpse' (entry 56)
+Bot 'Everard' accepted quest 71 from gameobject 'Rolf's corpse' (entry 56)
+```
+
+Quests 37/45/71 are rewarded, the cursor moved 109 → 134, and `no_starter`/`no_ender` stopped
+being written at 18:14–18:16 while `prereq_missing` kept arriving at 18:24 — the ledger stayed
+live, so the absence is the fix, not a stalled bot. Both directions and the walk branch fired.
+Remaining: the GOOBER/CHEST/GENERIC sources (77 of the 840 GO-only starters, 4 ender
+relations) stay on the triage list, since the core's interaction rule refuses them for a human
+too.
+
+
 
 ### 2. Rotation priority lists authored from ClassCodex (legacy `4.11`)
 
@@ -85,6 +165,20 @@ variants as a later refinement (bots have no hero talents selected, so the curre
 variant is fine). **Explicitly keep the runtime as the "first passing step" walker** — no
 new queue machinery is needed; that framing is already the design.
 
+**The placement half is done (2026-09-25).** The item's own finding was that a *correct* gate
+placed too late is indistinguishable from a row that does not fire (the shadow execute sat at
+index 13 behind thirteen always-ready steps and never fired until it was temporarily moved to
+index 0). `tools/rotation-compiler/compile_rotations.py` now carries a per-spec
+`PRIORITY_OVERRIDES` table that moves such steps to the front of the compiled list (everything
+else keeps its SBA order) — `258: [32379]` for the shadow priest — and since the utility layer
+is injected afterwards, an overridden spell ends up behind only the interrupt (index 0) and the
+defensive (index 1), both of which are closed almost all of the time. Verified live: SW:D moved
+13 → 2 and the shadow priest then logged `rotation cast spell 32379 on 'Riverpaw Mongrel'` in an
+ordinary fight. The table is for placement only; whether a step may fire stays the condition
+layer's job. What remains of this item is the *review* of further per-spec rows out of the
+ClassCodex draft (the `--safe-only` subset is the honest starting point) — row-by-row work with
+no further code.
+
 ### 4. Bot autogearing runtime (`BotGearMgr`) (legacy `4.8`) — ✅ done 2026-09-25 (patch 0041)
 
 The levelling bot looted and auto-sold but never *wore* anything, so it fought to 60 in starter
@@ -108,12 +202,30 @@ mage, `TH_AXE`, `MISCARM` for a holy paladin) and refuses non-equipment (Hearths
 water, a gem). The armour/stamina weights are small by design (0.01), so the log prints two
 decimals. → `AGENTS.md` *Bot autogearing*.
 
-**Still open (G3-G5+, sequencing rather than defects):** weapon-slot rules beyond the current
-main/off-hand heuristic (Titan's Grip, rogue off-hand, relic and ranged slots), quest-reward
-picking (the *scored best* reward instead of the first one) and a per-item/per-set protection
-list.
+**Residual (item 4) is now done too (patch 0054, 2026-09-25).** The hand-rolled weapon-slot
+heuristic is gone: `GetCandidateSlots` mirrors the addon's `get_slots_by_type` + `GetValidSlots`
+(ranged/relic in the **main** hand — the old mapping named the ranged slot this client no longer
+has, so a bow could never be equipped — thrown in the off hand, the rogue-subtlety /
+rogue-outlaw / enhancement-shaman off-hand weapons, `CanDualWield` mirroring
+`CanPlayerDualWield` including Fury's Titan's Grip from 14), and `GetTargetSlot` then asks
+`Player::FindEquipSlot` which candidate this bot may actually use, so the core owns dual wield,
+Titan's Grip, "another two-hander is in use" and the shield/holdable rules. The piece that made
+it work is `EnsureOffHandAbility`: the core gates the off hand on `CanDualWield` /
+`CanTitanGrip`, which the Dual Wield passive and the Titan's Grip talent set — and a bot never
+learns either, so `FindEquipSlot` refused the off hand outright. The advisor's own table now
+grants the flags (Titan's Grip without the talent's damage penalty). Quest **rewards are
+picked**: `PickBestQuestRewardIndex` scores every item choice with the equip path's own scorer
+(a temporary item in `ItemContext::Quest_Reward`) and the turn-in takes that index instead of
+always the first, logged as `picks reward N of M for quest Q: item I`. Verified live:
+`equipped TH_SWORD (item 2204) in slot 15` **and** `in slot 16` (Titan's Grip, twice), and
+`picks reward 1 of 2 for quest 46: item 4476` with the injected choice order reversed (the
+frost mage took the second choice; the old code always took the first).
 
-### 4b. Bot autogearing runtime (`BotGearMgr`) — original design (legacy `4.8`; delivered in patch 0041)
+**Still open (G5):** only a per-item/per-set protection list (nothing live has been observed to
+be wrongly replaced or sold — quest items, keys, `ITEM_FLAG_NO_USER_DESTROY` items and
+heirlooms are already protected).
+
+### 4b. Bot autogearing runtime (`BotGearMgr`) — original design (legacy `4.8`; delivered in patch 0041, design rationale only — the work item is 4)
 
 Data is done: the Zygor gear advisor is compiled by `tools/gear-compiler/` into
 `characters.bot_gear*` — `bot_gear_ruleset` / `bot_gear_stat_weight` /
@@ -266,6 +378,16 @@ also what would make the mount estimate executable), and measuring taxi hops ins
 estimating them (`LibTaxi`-style learned cache). Until the executor exists, long cross-zone
 `goto` steps stay watchdog-bounded.
 
+**A cross-map mode has one prerequisite the near-teleport work exposed (patch 0053).** A *near*
+teleport needs the client's `CMSG_MOVE_TELEPORT_ACK`, which a bot never sends; patch 0053 fixes
+that with a synthetic ack (`BotMgr::AcknowledgeTeleport`) and that is why `.bots teleport`
+within a map works. A **far** (cross-map) teleport runs through two more client responses -
+`TeleportState::WaitingForSuspendTokenResponse` → `WaitingForWorldPortAck` (`Player.cpp:1455`,
+`MovementHandler.cpp:181/407`) - so a taxi landing, a portal, a cross-continent hearthstone and
+a cross-map `.bots teleport` all need those two synthetic responses as well. Build them with the
+mode that first needs one (the taxi), and verify the bot really lands on the new map rather than
+only that the cast/log line happened.
+
 ### 6. Objective types with no handler (legacy `4.10` residual) — 🔶 GAMEOBJECT + TALKTO done 2026-09-25 (patches 0046-0048); CRITERIA_TREE + PROGRESS_BAR open
 
 The ITEM objective path was done first (item 18); the gameobject and talk halves followed on
@@ -275,15 +397,14 @@ The ITEM objective path was done first (item 18); the gameobject and talk halves
 |---|---|---|---|
 |`GAMEOBJECT`|3 078|816|✅ handled (patch 0047) — the objective's gameobject is walked to and used; a refused credit is attempted once per step (0048)|
 |`TALKTO`|630|185|✅ handled (patch 0047) — `Player::TalkedToCreature` from the talk/objective step|
-|`CRITERIA_TREE`|1 059|428|❌ open — credited only through `Player::KillCreditCriteriaTreeObjective`, which needs the tree's *criteria* to be evaluated; no bot-side path|
+|`CRITERIA_TREE`|1 059|428|🔶 no bot-side handler is needed — the **core credits it**: the criteria behind the tree are evaluated by `CriteriaHandler` (the bot's own kills/loot/talk/explore advance them) and `QuestObjectiveCriteriaMgr::CompletedObjective` then calls `Player::KillCreditCriteriaTreeObjective` (`QuestObjectiveCriteriaMgr.cpp:212` → `Player.cpp:16702`). What can still stall is an individual criterion, which is what the ledger row is for; a premature bot-side credit would fake progress and is deliberately absent (patch 0055 corrects the ledger wording, which claimed "no handler")|
 |`PROGRESS_BAR`|668|242|❌ open — the objective is a progress-bar aggregate over other objectives; partial credit exists, the completion condition does not|
 
 `AREA_TRIGGER_ENTER`/`EXIT` (19/20) are credited by *area trigger entities*
 (`AreaTrigger.cpp` → `UpdateQuestObjectiveProgress`), which is server-side and needs no
 client packet — untested here. `AREATRIGGER` exploration quests are credited at the guide
-point (patch 0031). Next: a CRITERIA_TREE handler (the objective's `ObjectID` is a
-`criteria_tree` id; the criteria behind it are the real work) and the PROGRESS_BAR
-completion check, with the same triage the ITEM path got. The `bot_problematic_quests`
+point (patch 0031). Next: the PROGRESS_BAR completion check, with the same triage the ITEM path
+got. The `bot_problematic_quests`
 ledger (item 7 → 25) records the steps that still fail for this reason as
 `objective_unhandled` rows, with the objective type and id in `detail`, so the work list
 fills up as the bots hit them.
@@ -413,7 +534,7 @@ emit it from `tools/guide-compiler/compile_guides.py`, load it through
 `CHAR_SEL_BOT_GUIDE_STEPS`, and prefer it in `DoUse` so a bot carrying several usable quest
 items always uses the one the guide names.
 
-### 9. Victory Rush in the baseline warrior rotation (legacy `4.4`)
+### 9. Victory Rush in the baseline warrior rotation (legacy `4.4`) — ✅ done 2026-09-25 (patch 0042 + verified; no further change needed)
 
 `Victory Rush` (34428) is a warrior ability that is only usable within 20 s after the bot
 lands a killing blow that yields experience/honor, and it "strikes the target, causing
@@ -439,13 +560,21 @@ coefficient). **Partly done (2026-09-25):**
   data, and from level 5 the spell is taught. This change is on the local `bots` branch
   on the `bots` branch and shipped as **patch 0042** - a follow-up to 0022 rather than a
   rewrite of it, so the series' numbering stayed valid.
-* *Still open:* the "killing blow that yields experience" gate. `bot_rotation_condition`
-  cannot express it, so until a condition column (e.g. `recent_kill_with_yield`) or a
-  bot-side grant exists, the step is gated only by the Victorious aura the core's own
-  passive provides - correct data, but it cannot fire until the proc exists. Verify by
-  watching a warrior bot's `character_aura` for `32216` after a kill. (M4)
+* *Closed 2026-09-25 (no code change).* The open question - "the killing-blow-that-yields-XP
+  gate cannot be expressed, so the step cannot fire until the proc exists" - is answered by
+  observation: **the chain is live**, the pool warriors having cast `34428` **47 times**
+  (`Bot 'Trailbot' rotation cast spell 34428 on 'Gruff Swiftbite'`, `... on 'Riverpaw
+  Outrunner'`, `... on 'Murloc Streamrunner'`). The gate the data file documents *is* the
+  engine's own: `Spell::CheckCast` refuses a spell whose `CasterAuraState` is set while the
+  caster lacks that state (`Spell.cpp:5875`), `34428`'s resolves to `AURA_STATE_VICTORIOUS`
+  (`SpellInfo.cpp:2751`, whose only source is aura **32216** "Victorious"), and only the proc of
+  the learned passive 32215 applies it on a kill. A cast therefore proves the whole chain ran
+  (proc → aura → engine allows → the cast consumes the aura), and a refused attempt costs no
+  cooldown, so the rotation simply walks on. A `recent_kill_with_yield` column would duplicate
+  the engine's check rather than express something new; the "yields experience" nuance is the
+  core's own proc data. → `AGENTS.md` *bot victory*.
 
-### 36. Bot transport helper: reuse the `.tele` / `.go xyz` mechanisms (requested 2026-09-25)
+### 36. Bot transport helper: reuse the `.tele` / `.go xyz` mechanisms (requested 2026-09-25) — ✅ done 2026-09-25 (patch 0053)
 
 **Why.** Every verification that needs a bot somewhere specific is expensive today: the
 strand, hearth and phase tests all parked a bot (`character_bot_roster.enabled = 0`), flipped
@@ -486,12 +615,104 @@ be misled. A `.bots position <botname>` (live coordinates + map from the in-memo
 or a `.bots save [<botname>]` (flush before reading) would make the check reliable instead of
 forcing a logout.
 
+**Shipped as patch 0053**, with `.bots teleport` in four destination forms:
+
+|form|mechanism|
+|---|---|
+|`.bots teleport <botname> <x> <y> [z] [map]`|`Player::TeleportTo` for an online bot; a written `characters` row for a parked one. `z` defaults to the terrain/water height, the map to the bot's own (`.go xyz`)|
+|`.bots teleport <botname> <game_tele name>`|`ObjectMgr::GetGameTeleExactName` - the `.tele` mechanism, 2 286 rows live|
+|`.bots teleport <botname> quest <id>`|the quest's point of interest (`.go quest`)|
+|`.bots teleport <botname> creature <entry>`|the nearest spawn of an entry, preferring the bot's map (`.go creature id` takes the world-first)|
+
+plus `.bots position <botname>` (live for an online bot, the saved row labelled otherwise) and
+`.bots save [<botname>]` (flush before reading). `BotMgr::GetBotLocation`/`TeleportBotTo`/
+`SaveBots` own it, with `CHAR_SEL_CHARACTER_POSITION` / `CHAR_UPD_BOT_CHARACTER_POSITION` and
+RBAC 1009-1011 → role 192.
+
+**It found a real bug, fixed in the same patch.** `Player::TeleportTo` does not apply a near
+teleport itself: it records the destination and waits for the client's
+`CMSG_MOVE_TELEPORT_ACK`, which is what moves the player and clears
+`TeleportState::WaitingForTeleportAck` (`MovementHandler.cpp:426`). A socket-less bot never
+sends it, so the bot stayed put *and* in a state that refuses every later teleport - live:
+`Bot 'Everard' teleported to (-9448.5, 68.2, 56.3)` logged while `.bots position` still showed
+the old coordinates, then `The core refused to teleport 'Everard' to (-8833.07, 622.778) on map
+0`. `BotMgr::Update` now calls `AcknowledgeTeleport` (a synthetic ack, the trick the
+quest-accept path uses) for any bot with a pending ack, and again just before a new teleport.
+Same defect class as patch 0009's login flag and patch 0051's charge gate: *the client never
+says X*.
+
+**Still open (recorded for item 5):** a **far** (cross-map) teleport runs through
+`WaitingForSuspendTokenResponse` → `WaitingForWorldPortAck` (`Player.cpp:1455`,
+`MovementHandler.cpp:181/407`) - two more client responses a bot cannot send. Nothing needs one
+yet; the taxi/portal/transit executor will, and `.bots teleport` across maps will need the same
+two synthetic responses.
+
+Verified live: all four forms landed (Goldshire tele, an explicit `100 -200 5 0`, quest 46's
+POI, creature entry 40 spawn 281514) with `.bots position` reporting the bot walking from each
+destination; a parked bot's row was written and read back; `.bots save` made the DB row hold
+exactly the teleport destination; RBAC 1009/1010/1011 → role 192 installed by the updater;
+`RestartCount = 0` and the test bot's position restored.
+
 ---
 
 ## Done
 
 One line per finished item: what shipped, the patch, and the `AGENTS.md` section that
 documents the behaviour.
+
+40. **Rotation priority overrides (item 2's placement half)** — ✅ 2026-09-25, repo-side
+    (`tools/rotation-compiler/compile_rotations.py` + its README; not a core patch): a
+    per-spec `PRIORITY_OVERRIDES` table moves a tightly-gated step to the front of the compiled
+    SBA list, because the engine casts the *first* passing step — the shadow execute `32379`
+    moved from index 13 to index 2 (behind only the injected interrupt and defensive) and the
+    shadow priest then cast it live. Left: review more ClassCodex rows (data, no code).
+    → `tools/rotation-compiler/README.md` *Priority overrides*.
+
+39. **Victory Rush's kill gate (item 9's last question)** — ✅ 2026-09-25, verified with **no
+    code change**: the gate is the engine's own `CasterAuraState` check (`Spell.cpp:5875`)
+    against `AURA_STATE_VICTORIOUS`, whose only source is aura 32216, applied by the learned
+    passive 32215's proc - and the pool warriors have cast `34428` **47 times** live, which
+    proves the whole chain. A `recent_kill_with_yield` column would duplicate the engine's
+    check. → `AGENTS.md` *bot victory*.
+
+38. **Autogear: weapon slots, off-hand abilities and quest-reward picks** — ✅ 2026-09-25,
+    patch 0054 (item 4's residual, rank 3 of the payoff ranking). The hand-rolled slot
+    heuristic is replaced by the addon's candidate list plus `Player::FindEquipSlot` as the
+    arbiter (ranged/relic → main hand, thrown → off hand, the rogue-subtlety /
+    rogue-outlaw / enhancement-shaman off-hand weapons, no one-hander beside a two-hander),
+    and `CanDualWield` now mirrors `CanPlayerDualWield` with Titan's Grip from level 14. The
+    off hand only became usable at all through `EnsureOffHandAbility`: the core gates it on
+    flags the Dual Wield passive and the Titan's Grip talent set, which a bot never learns -
+    live proof `equipped TH_SWORD (item 2204) in slot 16` (a two-hander in *each* hand).
+    Quest turn-ins now pick the reward their spec scores best
+    (`picks reward 1 of 2 for quest 46: item 4476` with the choices injected in reverse order,
+    where the old code always took the first). Remaining: only a per-item/per-set protection
+    list. → `AGENTS.md` *Bot autogearing*.
+
+36. **Bot transport helper (`.bots teleport` / `position` / `save`)** — ✅ 2026-09-25, patch
+    0053 (rank 2 of the payoff ranking). Put a bot where a test needs it in one console line
+    instead of the roster-park + `characters` UPDATE + route-cursor UPDATE + relog + restore
+    dance: coordinates, a `game_tele` name, a quest's point of interest or the nearest spawn of
+    a creature entry, for an online bot (`Player::TeleportTo`) or a parked one (the written
+    row). `.bots position` answers from the live world object and `.bots save` flushes the row,
+    so a DB read is trustworthy. It also **found and fixed a real bug**: a socket-less session
+    never sends `CMSG_MOVE_TELEPORT_ACK`, so a near teleport neither moved the bot nor cleared
+    `WaitingForTeleportAck` - and every later teleport was refused.
+    → `AGENTS.md` *The bot transport helper + the teleport ack*.
+
+37. **Gameobject quest givers/enders (the ledger's largest bucket)** — ✅ 2026-09-25, patch
+    0052 (rank 1 of the payoff ranking). The controller accepted from and turned in to
+    creatures only, so the 840 quests whose only `gameobject_queststarter` (or 980, ender)
+    relation is a gameobject - wanted posters, corpses, the bounty board - were unstartable
+    and everything behind them recorded `prereq_missing`. `BotGuideMgr` gained the reverse
+    gameobject maps (the starter side built from `_goQuestRelations`, 853 entries loaded),
+    `BotQuestMgr::UseGameObjectQuestSource` walks to the source, runs the core's own
+    `GameObject::Use` and then the synthetic accept / choose-reward with the gameobject's
+    guid, `DoAccept`/`DoTurnIn` try the creature first and fall through, and the reward packet
+    moved into one shared `SendQuestReward`. Verified live: Elwynn's `37 → 45 → 71` chain ran
+    through gameobjects 55/56 and all three are rewarded; the ledger's `no_starter`/`no_ender`
+    rows stopped while `prereq_missing` kept arriving. → `AGENTS.md` *GameObject quest givers
+    and enders*.
 
 31. **Gameobject loot sources + GAMEOBJECT/TALKTO objectives** — ✅ 2026-09-25, patches
     0046/0047/0048 (item 6's gameobject/talk half). The ITEM-objective hunt gained a

@@ -176,6 +176,32 @@ a Y proc") can *silence* an ability for a bot that never gets the proc. Review t
 hand before committing them; the rows committed so far (spec 258, Shadow Word: Death execute)
 are the talent-independent ones.
 
+## Priority overrides (placement, not gates)
+
+The runtime casts the **first** step whose gates pass, so the SBA order is the priority: a
+step the condition layer gates tightly (an execute window, a proc) is almost unreachable when
+the SBA list buries it behind fillers that are ready on every tick. ClassCodex's own lists put
+those steps first for the same reason, and `compile_rotations.py` carries a small per-spec
+`PRIORITY_OVERRIDES` table that moves them to the front of the compiled list (everything else
+keeps its SBA order):
+
+```python
+PRIORITY_OVERRIDES = {
+    258: [32379],  # shadow priest: Shadow Word: Death (execute below 20%)
+}
+```
+
+The utility layer is injected *after* this step, so an overridden spell ends up behind only the
+interrupt (index 0) and the defensive (index 1) — both closed almost all of the time, which is
+what makes the execute step effectively first when its window opens. Verified live on the shadow
+priest: `32379` sat behind thirteen ready steps and never fired; after the override it fires when
+the victim crosses the 20% gate.
+
+The table is for *placement* only. Whether a step may fire is still the condition layer's job
+(`bot_rotation_condition`, and the committed rows live in
+`local_sql_fixes/characters/2026_09_25_00_characters_bot_rotation.sql`); a row that exists but
+is placed too late looks exactly like a row that does not fire.
+
 ## Data licensing
 
 The compiled spell ids are derived from the game client and are **not**

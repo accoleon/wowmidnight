@@ -317,6 +317,20 @@ def compute_min_levels(dbc_dir, rotations):
     return result
 
 
+# Per-spec priority overrides, applied to the SBA order.
+#
+# The SBA list is a *damage* priority list, and the runtime casts the FIRST step
+# whose gates pass - so a step the hand-authored condition layer gates tightly (an
+# execute window, a proc) is nearly unreachable when the SBA list buries it behind
+# fillers that are ready almost every tick. ClassCodex's own lists put those steps
+# first for exactly the same reason. Verified live: shadow's Shadow Word: Death
+# (32379, gated at target_hp_max = 20 by the hand-authored layer) never fired while
+# it sat at index 13, and fired as soon as it was moved to index 0.
+PRIORITY_OVERRIDES = {
+    258: [32379],  # shadow priest: Shadow Word: Death (execute below 20%)
+}
+
+
 def build_rotations(dbc_dir):
     """Return {spec_id: [spell_id, ...]} in SBA priority order (deduplicated)."""
     assisted = DB2(os.path.join(dbc_dir, "AssistedCombat.db2"))
@@ -345,6 +359,19 @@ def build_rotations(dbc_dir):
             ordered.append(spell)
         if ordered:
             rotations[spec] = ordered
+
+    # Move the overridden steps to the front, keeping everything else in SBA
+    # order: the engine casts the first step whose gates pass, so this is the only
+    # way a tightly-gated step can ever be reached.
+    for spec, front in PRIORITY_OVERRIDES.items():
+        ordered = rotations.get(spec)
+        if not ordered:
+            continue
+
+        promoted = [spell for spell in front if spell in ordered]
+        if promoted:
+            rotations[spec] = promoted + [spell for spell in ordered if spell not in promoted]
+
     return rotations
 
 
