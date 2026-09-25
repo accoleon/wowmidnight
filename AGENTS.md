@@ -3994,9 +3994,14 @@ bot phased: 2026-09-25: patch 0050, roadmap item 10's investigation. Answer: gui
              the ledger row `25979 | target_phased | entry 41762 only spawns in phase(s)
              169 (creature.PhaseId); the bot is not phased there and cannot see it`. The
              injected quest, the synthetic ledger row and the cursor were removed again
-             (the bot resumed Elwynn step 120) and the five-bot pool is intact; phasing the
-             bot into the target's phase stays open - this is the roadmap's "record the
-             defect" alternative.
+             (the bot resumed Elwynn step 120) and the five-bot pool is intact. Negative
+             control, observed on the same shipped image minutes later: `Furybot` hunting
+             `Young Forest Bear` (entry 822, which *does* have default-phase spawns) logged
+             `no creature 822 within 120 yd for quest 52; walking to the guide point` and
+             produced **no** `target_phased` row - the helper reports only the entries a
+             phase-filtered search can never reach, not a target that simply is not nearby
+             yet. Phasing the bot into the target's phase stays open - this is the roadmap's
+             "record the defect" alternative.
 bot strandfix:2026-09-25: patch 0049, map-aware route selection. Two pool bots had a
              persisted cursor on the Dragonflight intro guide (`Intro & The Waking Shores`,
              map 2444) while standing on map 0, so every travel target was unreachable
