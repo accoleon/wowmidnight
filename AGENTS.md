@@ -936,6 +936,14 @@ account under that Battle.net account:
 `LoginBot` and `EnsureCharacter` now resolve the real account name via `AccountMgr::GetName`
 instead of assuming `#1`. Verified with two bots online at once on `2#1` and `2#2`.
 
+> **Paused work-in-progress (2026-09-25).** The autogearing runtime (`BotGearMgr`, roadmap
+> item 4) is written and compiles but is **not** in the patch series: it sits on the local
+> `bots` branch as `WIP (paused): BotGearMgr` (branch 41 commits vs 40 published patches) and
+> `Bot.AutoGear.Enabled = 0` in the live config, with the containers running the last verified
+> image (patches 0001-0040). Its first live run exposed a re-equip loop to fix before anything
+> else — see ROADMAP item 4 for the exact resume order and the observed log lines. Items 5 and
+> 6 of the roadmap are paused as well.
+
 > **Test bots left in the roster.** Parking bots for a verification can trip the pool's
 > `Bot.AutoLogin.Min` rule, which *creates* bots while fewer than `Min` are enabled. The
 > item-8 verification did exactly that, so the roster now also holds `Varien` (guid 15,
