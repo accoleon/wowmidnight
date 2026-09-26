@@ -68,6 +68,7 @@ written, not by number) or to [`ROADMAP-done.md`](ROADMAP-done.md) for shipped w
 | 63 | ✅ shipped (2026_09_26_03) | the Trader's Gilded Brutosaur: `creature_template 305.VehicleId 8702` + the two seated passengers, their npcflags and the seat exits; the in-game summon check is the user's |
 | 64 | open | a refused LFG teleport strands a member "in the dungeon" forever (found by LfgVerify) |
 | 65 | open, **low priority** | mount passengers drop off the vehicle but stay usable (mammoth, yak) - long-standing upstream |
+| 66 | open, low priority | a worldserver **shutdown** with bots in the world asserts in `Object.h:411 GetMap` (bot player, Eastern Kingdoms) |
 
 Shipped rows of this ranking — and every other shipped item, under the **same numbers** — live in
 [`ROADMAP-done.md`](ROADMAP-done.md) with their design, evidence and patch number.
@@ -1301,8 +1302,47 @@ difference found: the working mounts each carry `npc_spellclick_spells` for thei
 -> **61424** ("Mounts the target, limited to the outdoors, following normal vehicle rules") and `62809` ->
 `122729` - and **305 has none**, which the worldserver reports at load
 (`Table 'vehicle_template_accessory': creature template entry 305 has no data in npc_spellclick_spells`). The row
-is now in the file (spell 465235, the same "mount as a vehicle" kind of spell the working mounts name); if the
-passengers appear after it, the loader's warning was not cosmetic.
+is in the file (spell 465235, the same "mount as a vehicle" kind of spell the working mounts name).
+
+**Outcome (live, user, 2026-09-26):** with that row in, the two passengers **do spawn** - the loader's warning was
+not cosmetic and the row was the missing piece. Two follow-ups came out of the same test:
+
+* they appeared **on the ground** instead of riding the seats - the identical symptom the mammoth and the yak show,
+  so that half is item 65 (the upstream seat/attachment bug), not this data;
+* they did **not** despawn when the player dismounted, and that one *was* ours: the rows carried `minion = 0`
+  (copied from the foreign file) while **every** working passenger mount carries `minion = 1`, and the core's own
+  description of the column (`Vehicle::InstallAccessory`) is that a minion's fate is bound to the vehicle -
+  "will despawn when the vehicle despawns". Set to 1 and reloaded (live rows verified `minion 1`, seat 0/1,
+  summontype 6, summontimer 30000).
+
+The mount's data is now column-for-column the shape of the three working passenger mounts - and the remaining
+symptom is **not** data. Re-test (user, 2026-09-26, after `minion 1`): the passengers still spawn, still stand on
+the ground, and still **do not despawn** when the player dismounts, while the yak's and mammoth's do (after a short
+delay). Where the investigation landed, with the evidence:
+
+* **They are installed.** `Logger.entities.vehicle = 2` recorded `Vehicle (Player-1-00000002, Entry 305):
+  installing accessory (Entry: 231086) on seat: 0` and `231085` on seat 1 - the same form as the yak's and the
+  mammoth's lines, no error after them.
+* **The seats are equivalent.** `VehicleSeat` 24814/24815 (kit 8702) and 11333/11334 (the yak's kit) are identical
+  in `Flags` (-570392561), `FlagsB`, `FlagsC`, `PassengerAttachmentID` (-1) and the enter-arc fields; only the
+  attachment ids differ (13/14 vs 15/14).
+* **The rows are equivalent.** `minion 1` (was 0 - see above), `summontype 6`, `summontimer 30000`,
+  `RideSpellID NULL` - exactly `32640`/`32633`/`62809`.
+* **What is left is the seating, and it is a core/data-semantics gap.** `VehicleJoinEvent::Execute`
+  (`Vehicle.cpp`) refuses to finish a board unless the vehicle base carries a `SPELL_AURA_CONTROL_VEHICLE` aura
+  **cast by the passenger** - and that is what `npc_spellclick_spells.spell_id` is for. The working mounts point at
+  **61424** ("Mounts the target, limited to the outdoors, following normal vehicle rules") and **122729**; our row
+  points at **465235**, which is the mount's own `SPELL_AURA_MOUNTED` aura, not a ride aura. A passenger that never
+  enters a seat is never removed by the vehicle's uninstall, so its fate is not bound and `minion 1` has nothing to
+  act on - which is exactly the two observed symptoms: it stands where it was summoned, and it stays.
+
+Next step, pick one (the mount is otherwise complete for a *driver*):
+1. find this client's ride spell for creature 305 (a `SpellName.db2` name search; `hotfixes.spell_name` carries only
+   overrides and does not name any of 61424/122729/465235) and point the spellclick row at it;
+2. if no such spell exists in this client - plausible for a store mount whose passengers retail seats entirely
+   server-side - the seating needs a small **core** change (`Vehicle::InstallAccessory` gaining the control aura it
+   is missing, or seating directly), i.e. a patch, not data;
+3. accept it: the passengers spawn and are usable while mounted, and they persist after a dismount.
 
 **The clean fix** (the client's own data decides the ids; the working mammoth/yak rows are the template) - the
 plan as it stood before the file shipped; the shipped file follows it except step 1, because 305 *is* the
@@ -1375,7 +1415,39 @@ supplies the kit; see `SpellAuraEffects.cpp:2824`):
 | Grand Expedition Yak | 62809 | 2273 | 62821 seat 0, 62822 seat 1 | **122729** |
 | Trader's Gilded Brutosaur (item 63) | 305 | 8702 | 231086 seat 0, 231085 seat 1 | none at first - see item 63 |
 
+**Third observation (2026-09-26):** the *Trader's Gilded Brutosaur* shows the same drop-off - the user's
+passengers spawn on the ground rather than riding - which makes three mounts with the identical symptom and
+strengthens the case that it is one upstream seat/attachment path, not per-mount data.
+
+**Not the same column:** the *despawn* half is `vehicle_template_accessory.minion` (a minion's fate is bound to the
+vehicle). The Brutosaur's rows had 0 and its passengers persisted after a dismount; with 1 they are bound like the
+mammoth's and the yak's (item 63). The **drop-off** above is unaffected by that column - a minion seats exactly the
+same way, and all three mounts show it.
+
 **Scope:** the drop-off is the seat/attachment path (`Vehicle::AddPassenger` / `Unit::HandleSpellClick` / the
-client's `VehicleSeat` attachments), not the lookup above, and it has not been reproduced in isolation - so it is
-recorded, not chased, and **not to be fixed before the missing-passenger case** (item 63), which is a different
-symptom on a different mount.
+client's `VehicleSeat` attachments), not the lookup or the minion flag, and it has not been reproduced in
+isolation - so it is recorded, not chased, and it is **low priority** by the user's call.
+
+### 66. A worldserver shutdown with bots in the world asserts in `Object.h:411 GetMap` (pre-existing, low priority; live evidence 2026-09-26)
+
+**Observed live** (this stack, twice - once per restart, `docker logs wowmidnight-worldserver`), immediately after
+`Halting process...` and therefore on the way *down*, not while running:
+
+```
+/home/circleci/project/src/server/game/Entities/Object/Object.h:411 in GetMap ASSERTION FAILED:
+  m_currMap
+Map name: 'Eastern Kingdoms' MapID: 0 X: -10797.646 Y: 311.3688 Z: 71.91743 O: 5.870207
+Player-1-0000001F Entry 0
+```
+
+`Player-1-0000001F` is a **bot player** (`Entry 0` = no creature entry), and the same shape was reproduced by
+`LfgVerify` in its slice at 18:53:58 *before* its binary was deployed, so it is not any one patch. `live
+Server.log` has zero assertions; only stdout carries them (2 occurrences so far, both at shutdown). The process
+aborts (the assert kills it) and Docker then starts it cleanly - `World initialized in 0 minutes 8 seconds` - so
+the practical cost is that a shutdown is *aborted* rather than graceful, and anything the aborting shutdown had
+not yet flushed is saved on the next boot instead.
+
+**Not chased** (deliberately, low priority): the likely shape is a bot player still in a map while its session
+finalises - an ordering issue around `WorldSession::LogoutPlayer` / `World::UpdateSessions` teardown vs the bot
+framework's session cleanup - but the slice stack that reproduced it was torn down. If it is ever worth chasing,
+the first step is a core dump or `gdb` backtrace on a purposeful stop, not reading the log for a guess.

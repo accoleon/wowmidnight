@@ -56,10 +56,15 @@ UPDATE `creature_template` SET `VehicleId` = 8702 WHERE `entry` = 305;
 --    summontype 6, summontimer 30000)
 -- ===========================================================================
 DELETE FROM `vehicle_template_accessory` WHERE `entry` = 305;
+--    `minion = 1`, not 0: the core's own description of the column (`Vehicle::InstallAccessory`)
+--    is that a minion's fate is bound to the vehicle - "will despawn when the vehicle despawns".
+--    Live, 2026-09-26: with 0 the two passengers stayed in the world after the player dismounted
+--    (the foreign file used 0 too), while every working passenger mount carries 1
+--    (32640/32633/62809 all `minion 1`).
 INSERT INTO `vehicle_template_accessory`
 (`entry`, `accessory_entry`, `seat_id`, `minion`, `description`, `summontype`, `summontimer`, `RideSpellID`) VALUES
-(305, 231086, 0, 0, 'Trader''s Gilded Brutosaur - Mail Courier (Melanie Morten)', 6, 30000, NULL),
-(305, 231085, 1, 0, 'Trader''s Gilded Brutosaur - Auctioneer (Killia)', 6, 30000, NULL);
+(305, 231086, 0, 1, 'Trader''s Gilded Brutosaur - Mail Courier (Melanie Morten)', 6, 30000, NULL),
+(305, 231085, 1, 1, 'Trader''s Gilded Brutosaur - Auctioneer (Killia)', 6, 30000, NULL);
 
 -- ===========================================================================
 -- 3) a seated passenger must offer something to click
