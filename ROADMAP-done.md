@@ -405,6 +405,59 @@ objective's credit path is the next quest-side defect to look at.
 → `AGENTS.md` *Selling what the advisor does not wear*.
 
 
+### 44. Every compiled guide is a selectable route — ✅ done 2026-09-25 (patch 0064)
+
+Not a planned item but the answer to "how much of Zygor's guides is usable as bot routes?": the
+*data* was nearly complete and the *selection* was not.
+
+**Measured before.** 645 guides / 147 862 steps compiled, **17 950 of 17 951** referenced quests
+present in `quest_template` (only 39989 missing), 569 guides resolved to a world map from 426 zones,
+and all eight step actions handled — but only **57 of the 645** guides were reachable, because
+`bot_guide_map` held just the 13 hand-authored race starter guides and everything else had to come
+from Zygor's sparse `next=` metadata (107 links). A bot that outgrew its starter band fell back to a
+starter-zone guide.
+
+**What shipped.** The band data was already compiled and unused (`bot_guide_step.level_min` /
+`level_max` on 94 % of steps, `faction` on all of them, plus Zygor's own `(<min>-<max>)` label on 86
+guides' last key segment), so `local_sql_fixes/characters/2026_09_25_05_characters_bot_guide_map_bands.sql`
+derives one selection row per levelling guide (the starters stay hand-authored and race-specific) and
+is applied *after* a guide import by `tools/guide-compiler/import-routes.sh`:
+
+* `faction` from the guide's steps, *ignoring* shared `Both` steps when deciding — 15 guides are
+  `Both` + `Horde`, and reading them as "any" handed a Horde zone guide to an Alliance bot, which
+  then skipped every step of it as a faction variant;
+* `min_level` / `max_level` from the label when the last key segment has one, else the band its
+  steps carry;
+* `priority = min_level * 1000 + steps`, which makes the loader's existing
+  `ORDER BY priority DESC, id ASC` do the work: the band closest *below* the bot's level first, and
+  within it the **fullest** route — a zone guide has hundreds of steps, a side guide (a warfront
+  extra, a follower, a questline) tens, so a side guide cannot win a band by accident. The 15 starter
+  rows moved to their own tier (`100000`) so they still win levels 1–10.
+
+`BotGuideMgr::SelectRoute` walks the *candidates* now (the loaded routes start empty) in two passes —
+in band on the bot's map, then in band with *no* resolved map (a map-less guide is a guess and must
+not outrank one known to be here) — then the chain walk from a band-matching candidate, then the
+first band match anywhere. `Load` keeps the candidates light (key + band + faction) and `LoadRoute`
+loads only the winner, so 622 candidates do not pull 147 862 steps into memory at startup.
+
+**Evidence.** `Bot guide manager loaded 624 route candidate(s), 12 072 quest starter(s), 853
+gameobject starter(s), 107 guide chain link(s)`; selectable guides per level band (band + faction,
+before the on-map filter): **292** (Alliance 12), **313** (Alliance 20), **308** (Horde 45), **47**
+(level 75) — against 57 reachable before. Live: `Halian` (level 1, no cursor) → `Human Starter` (185
+steps); `Bruce` (level 12, map 0) → `The Cape of Stranglethorn (10-70)` (697); `Havoctest` (level 20,
+Horde, Kalimdor) → `Thousand Needles (15-70)` (823); all five pool bots resumed their persisted
+cursors unchanged (the cursor still wins over selection).
+
+**Recorded limitation.** Zygor's labels are wide — `Westfall (5-70)` and `The Cape of Stranglethorn
+(10-70)` differ by their *entry* level, not their content — so within one band the fullest route wins
+and a cursorless bot can be handed a zone above its own level. The sharper signal is not in this
+database: quest and creature levels are client `ContentTuning` DB2 data, `quest_template` has no
+level column, `RewardXPDifficulty` is a *player-level* tier that spans 0–7 in every zone, and
+`creature_template` / `creature_template_difficulty` carry no level either. A bot with a cursor —
+every pool bot — follows Zygor's `next=` chain as before and is unaffected.
+→ `AGENTS.md` *Guide selection: every compiled guide is a candidate*.
+
+
 ## Done
 
 One line per finished item: what shipped, the patch, and the `AGENTS.md` section that

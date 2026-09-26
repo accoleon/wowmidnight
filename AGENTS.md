@@ -4,7 +4,16 @@ Project to stand up a TrinityCore **master** (12.x / Midnight, client build **69
 server on this machine using Docker Compose, per
 <https://trinitycore.info/install/Core-Installation/Docker>.
 
-Last updated: **2026-09-25** (patch 0063: **the cross-map taxi, and a portal that lands a bot** —
+Last updated: **2026-09-25** (patch 0064: **every compiled guide is a selectable route** — a
+coverage check found the compiled data nearly complete (645 guides / 147 862 steps, 17 950 of
+17 951 referenced quests present, 569 map-resolved) but only **57 of 645** guides reachable, because
+`bot_guide_map` held just the 13 hand-authored race starter guides and everything else hung off
+Zygor's sparse `next=` chain (107 links). The band data was already compiled, so the selection rows
+are now derived from it (faction from the steps, band from Zygor's label or the steps',
+`priority = min_level * 1000 + steps`) and `BotGuideMgr` keeps those candidates light and loads only
+the winner — **292/313/308/47** guides selectable at level 12/20 Alliance, 45 Horde and 75, and the
+pool's cursors are unaffected; see *Guide selection: every compiled guide is a candidate*; patch
+0063: **the cross-map taxi, and a portal that lands a bot** —
 roadmap item 5's residual. The taxi mode refused any off-map destination and the route travel acted
 only on portal/transit, so a bot's only way across a continent was a boat; now the estimate prices
 an off-map hop (source node on the bot's map, destination node on the destination's map, a
@@ -318,6 +327,7 @@ existing Midnight stack; the base server instructions above are unaffected unles
 |**A mounted bot attacks nothing** (`Unit::Dismount()` before `Attack`, quest controller + rotation self-defence; patch 0061)|✅ **implemented + verified live (2026-09-25)** — `Unit::Attack` returns false while `IsMounted()`, so a mounted bot never entered combat: `Everard` logged `attacking 'Chasm Slime'` 2 196× for quest 26347 with `objective total 0`; after the fix the mage fought, killed, looted and finished quest 26347; see *A mounted bot cannot attack*|
 |**Sell what the gear advisor does not wear** (`BotLootMgr::SellSurplus` + the `Bot.AutoSell.Interval` sweep, patch 0062; roadmap item 43)|✅ **implemented + verified live (2026-09-25)** — the quality ceiling could not clear the silt (the sink is *uncommon* duplicate gear), so the advisor's verdict decides: an item is sold when it is not an upgrade and not a future upgrade (`BotGearVerdict::FutureUpgrade` — a type-level or required-level gate). First sweep: Trailbot 11 / Furybot 20 / Levelbot 15 / Hadrian 16 / Everard 2 items sold, carried items 12–16 → 1–4; quest items, containers, worn gear, heirlooms and zero-price items untouched; see *Selling what the advisor does not wear*|
 |**Travel executor — the cross-map taxi, and a portal that lands** (`BotMgr::ContinueTaxiAtMapBoundary` + the cross-map price + the route-travel taxi branch, patch 0063; roadmap item 5's residual)|✅ **implemented + verified live (2026-09-25)** — the taxi now prices an off-map destination (`taxi 1049 s (node 582 -> 26, 11 hop(s), 965 s in the air, fare 80182 copper)`; it refused any before) and the route travel acts on it; the *map change* a client triggers with `CMSG_MOVE_SPLINE_DONE` is done by `BotMgr` (`taxi flight reached the map boundary; continuing onto map 1 at node 7 of path 2301` → `arrived on map 1 for guide '...Darkshore (5-70)'`). The portal mode's landing is verified too (`took the portal (entry 620458) and landed on map 2444`); see *Travel executor: the portal lands a bot, and the cross-map taxi*|
+|**Guide selection: every compiled guide is a candidate** (`bot_guide_map` derived from the guides' own band/faction data + the light candidate index, patch 0064)|✅ **implemented + verified live (2026-09-25)** — the table held only the 13 starter guides, so 57 of the 645 compiled guides were reachable; it is now derived (faction from the steps, band from Zygor's label/the step band, `priority = min_level * 1000 + steps`) and `SelectRoute` loads only the winner: **292–313 guides selectable per level band** (57 before), `loaded 624 route candidate(s)` at startup, `Human Starter` still wins at level 1 and the pool's cursors are untouched; see *Guide selection: every compiled guide is a candidate*|
 |**ClassCodex-derived cleave gates** (`min_targets` for the steps the client's per-situation lists mark AoE-only; roadmap item 2, `2026_09_25_04_characters_bot_rotation_codex.sql`)|✅ **implemented + verified live (2026-09-25)** — the SBA list is not situation-aware, so six AoE steps were cast on a single target (frost mage Blizzard, frost DK Frostscythe, feral Swipe/Primal Wrath, devastation Pyre, assassination Crimson Tempest); A/B on a parked frost mage: no `190356` against one mob, `190356` ×4 in a 5-mob murloc camp; plus the reviewed havoc Metamorphosis-form steps (`210152` landed in demon form, gated off outside it); see *ClassCodex → the compiled rotation*|
 |**Travel executor — the taxi** (`BotTravelMgr::BoardTaxi` + `BotQuestMgr::UpdateTravelPlan` + `Bot.Travel.Taxi`, patches 0057/0058)|✅ **implemented + verified live (2026-09-25)** — `travelling by taxi: 34 s vs walk 137 s (node 2 -> 582, 1 hop(s), 32 s in the air, fare 0 copper, walk 5 yd to the master + 0 yd from the landing)` → `boarded the taxi` → `landed from the taxi (node 582)`, and the cursor moved on from Goldshire; a destination lying between its own node and another loses the price and is walked, and a hop with no node near it records `no_travel_mode`|
 |**Travel executor — the mount** (`BotTravelMgr::EnsureMountAbility`/`TryStartMount`, patch 0057)|✅ **implemented + verified live (2026-09-25)** — the client's own data already gives a level-10 bot the riding skill and its mount spells (a fresh level-12 bot had `SKILL_RIDING` 150 and knew spell 458 before any bot code ran), so the bot-side path fills gaps (level-tier riding, a mount the core says it can summon) and casts the summon when riding beats walking; the estimate prints the real speed (`already mounted, 14.0 yd/s`) and prices an already-mounted bot at the speed it has|
@@ -3106,6 +3116,64 @@ Note also that the map is the *zone's* map: the Dragonflight intro runs on its o
 map (2785) while the guide's zone resolves to 2444, which is exactly why the preference is a
 preference — a bot on a map with no guide keeps the route it has.
 
+### Guide selection: every compiled guide is a candidate (patch 0064, 2026-09-25)
+
+A coverage check of the compiled route data came out lopsided. The *data* was nearly complete —
+645 guides / 147 862 steps, **17 950 of the 17 951** referenced quests present in `quest_template`,
+569 guides resolved to a world map, all eight step actions handled — but **only 57 of the 645 guides
+were reachable as bot routes**: `bot_guide_map`, the selection table, held just the 13 hand-authored
+race starter guides, so every other guide had to be found through Zygor's sparse `next=` metadata
+(107 links). A level-16 bot that outgrew its starter band therefore fell back to a starter-zone
+guide or wandered.
+
+The band data was already compiled and unused: `bot_guide_step` carries `level_min`/`level_max`
+(94 % of steps, from the addon's `RegisterGuide` metadata) and `faction` (100 %), and 86 guides also
+carry Zygor's own `(<min>-<max>)` label on their last key segment.
+`local_sql_fixes/characters/2026_09_25_05_characters_bot_guide_map_bands.sql` now derives one
+selection row per compiled guide from them (the levelling family only; the starter guides stay
+hand-authored and race-specific) and is applied *after* a guide import by
+`tools/guide-compiler/import-routes.sh`:
+
+| column | source |
+|---|---|
+| `faction` | the guide's own steps, *ignoring* shared `Both` steps when deciding: a guide whose only real faction is Horde is Horde. (15 guides are `Both` + `Horde`; reading them as "any" handed a Horde zone guide to an Alliance bot, which then skipped every step as a faction variant.) |
+| `min_level` / `max_level` | the label on the guide's last key segment when it has one, else the band its steps carry |
+| `priority` | `min_level * 1000 + steps` — which is what makes the loader's existing `ORDER BY priority DESC, id ASC` do the work: the guide whose content *starts* closest below the bot's level first, and within that band the **fullest** route. A zone guide has hundreds of steps, a side guide (a warfront extra, a follower, a questline) tens, so a side guide cannot win a band by accident. The starter rows moved to their own tier (`100000`, hand-authored file) so they still win levels 1-10. |
+
+`BotGuideMgr::SelectRoute` was rewritten around that: it walks the **candidates** (the loaded routes
+now start empty) in two passes — in band and on the bot's map first, then in band with *no* resolved
+map (a map-less guide cannot be placed, so it is a guess and must not outrank a guide known to be
+here) — then the chain walk from a band-matching candidate (its `next=` successor may be on this
+map), then the first band match anywhere. `Load` no longer loads every selection row's steps: it
+keeps the candidates light (key + band + faction) and `LoadRoute` loads only the winner, so 622
+candidates do not pull 147 862 steps into memory at startup. The loader line is now
+`Bot guide manager loaded 624 route candidate(s), ...` and the pool's bots load their routes on
+demand (the persisted cursor path already did: `GetRouteByKey` → `LoadRoute`).
+
+Measured after the change — **guides selectable per level band** (band + faction, before the on-map
+filter; 57 were reachable before):
+
+| bot | selectable guides |
+|---|---|
+| Alliance level 12 | 292 |
+| Alliance level 20 | 313 |
+| Horde level 45 | 308 |
+| level 75 (any faction) | 47 |
+
+Verified live: a level-1 human with no cursor still starts `Human Starter`, a level-12 human on map 0
+is handed an EK zone guide of its band, a Horde elf on Kalimdor is handed a Horde/Kalimdor one, and
+all five pool bots resumed their persisted cursors unchanged (the cursor wins over selection, as
+before).
+
+**Known limitation.** Zygor's labels are *wide* — `Westfall (5-70)` and `The Cape of Stranglethorn
+(10-70)` differ by their entry level, not by their content — so within one band the fullest route
+wins and a cursorless bot can be handed a zone above its own level. The sharper signal (a zone's real
+level) is not in this database: quest and creature levels are client `ContentTuning` DB2 data,
+`quest_template` has no level column and `RewardXPDifficulty` is a *player-level* tier (0-7 across
+every zone, i.e. it separates nothing), and `creature_template`/`creature_template_difficulty` carry
+no level either. A bot with a cursor — every pool bot — follows Zygor's `next=` chain as before and
+is unaffected.
+
 ### Quest-defect triage ledger (`bot_problematic_quests`, patch 0036)
 
 A bot that hits a *content* defect - a quest the guide names but the server cannot run -
@@ -3584,7 +3652,13 @@ and is what the Dockerfile applies.
   `approx`), `BotQuestMgr::UpdateRouteTravel` acts on a picked taxi,
   `BotMgr::ContinueTaxiAtMapBoundary` performs the map-boundary step that only the client's
   `CMSG_MOVE_SPLINE_DONE` would trigger, the plan watchdog leaves a plan that is demonstrably under
-  way alone, and the route travel waits for the landing before it resumes).
+  way alone, and the route travel waits for the landing before it resumes), and
+  `0064-Bots-every-compiled-guide-is-a-selectable-route-band.patch` (the coverage check's follow-up:
+  `bot_guide_map` is derived from the guides' own data - one candidate per levelling guide, faction
+  from the steps, band from Zygor's label or the steps', `priority = min_level * 1000 + steps`, the
+  starter rows in their own tier - and `BotGuideMgr` keeps those candidates light (key/band/faction
+  only) and loads just the winner, so 622 candidates replace the 57 guides Zygor's `next=` chain used
+  to reach; `SelectRoute` walks candidates in two map passes, then the chain, then anywhere).
   Patches are applied in lexical order.
 - **Development happens on a local `bots` branch** in `trinitycore/`, managed by
   `local_sql_fixes/cpp/work.sh` (`start` seeds the branch from the series with one commit
@@ -5270,7 +5344,43 @@ bot taxi:   2026-09-25: patch 0063 — **the cross-map taxi**, and the portal mo
              and ends in a far teleport, which the plan's phase 2 waits out before verifying the
              landing). Trap recorded for the next travel verification: a bot logged out *mid-flight*
              comes back flying (`characters.taxi_path` is restored by `Player::LoadFromDB` and
-             `ContinueTaxiFlight` rebuilds the rest of the route) and the plan *waits* for that
+             ContinueTaxiFlight rebuilds the rest of the route) and the plan *waits* for that
              flight instead of boarding a new one, so clear `characters.taxi_path` first or you will
              watch someone else's flight for half an hour, as happened here.
+bot guide:  2026-09-25: patch 0064 — **every compiled guide is a selectable route** (the coverage
+             check's follow-up). The compiled data was nearly complete - 645 guides / 147 862 steps,
+             **17 950 of 17 951** referenced quests present in `quest_template` (only 39989 missing),
+             569 guides resolved to a world map from 426 zones, all eight step actions handled - but
+             only **57 of the 645** guides were reachable as bot routes: `bot_guide_map` held just
+             the 13 hand-authored race starter guides, and everything else had to come from Zygor's
+             sparse `next=` chain (107 links). The band data was already compiled
+             (`bot_guide_step.level_min`/`level_max` on 94 % of steps, `faction` on all of them, and
+             Zygor's own `(<min>-<max>)` label on 86 guides' last key segment), so
+             `local_sql_fixes/characters/2026_09_25_05_characters_bot_guide_map_bands.sql` derives one
+             selection row per levelling guide (starters stay hand-authored) with
+             `faction` from the steps - *ignoring* shared `Both` steps when deciding, because 15
+             `Both`+`Horde` guides read as "any" and an Alliance bot handed a Horde zone guide skips
+             every step of it as a faction variant - and `priority = min_level * 1000 + steps`, so
+             the loader's existing `ORDER BY priority DESC` yields the band closest below the bot's
+             level and then the *fullest* route (a side guide - a warfront extra, a follower, a
+             questline - has tens of steps and cannot win a band by accident); the starter rows moved
+             to their own tier `100000` so they still win levels 1-10. `BotGuideMgr::SelectRoute`
+             walks the *candidates* now (two passes: in band on the bot's map, then in band with no
+             resolved map - a map-less guide is a guess and must not outrank one known to be here -
+             then the chain walk, then the first band match anywhere), and `Load` keeps them light
+             (key + band + faction) with `LoadRoute` loading only the winner, so 622 candidates do
+             not pull 147 862 steps into memory at startup (`Bot guide manager loaded 624 route
+             candidate(s), ...`). Measured selectable guides per level band (band + faction, before
+             the on-map filter): **292** (Alliance 12), **313** (Alliance 20), **308** (Horde 45),
+             **47** (level 75) against the 57 that were reachable before. Verified live: `Halian`
+             (level 1, human, no cursor) → `Human Starter` (185 steps); `Bruce` (level 12, map 0) →
+             `The Cape of Stranglethorn (10-70)` (697 steps); `Havoctest` (level 20, blood elf,
+             Kalimdor) → `Thousand Needles (15-70)` (823 steps); and all five pool bots resumed their
+             persisted cursors unchanged (the cursor still wins over selection). Limitation recorded:
+             Zygor's labels are wide (`Westfall (5-70)` vs `The Cape of Stranglethorn (10-70)` differ
+             by *entry* level, not content), so within a band the fullest route wins and a cursorless
+             bot can be handed a zone above its level; the sharper signal is not in this database -
+             quest and creature levels are client `ContentTuning` DB2 data, `quest_template` has no
+             level column, `RewardXPDifficulty` is a player-level tier spanning 0-7 in *every* zone,
+             and `creature_template`/`creature_template_difficulty` carry no level either.
 ```

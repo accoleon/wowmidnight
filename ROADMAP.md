@@ -576,3 +576,31 @@ parked.
   on map 1 with the Darkshore cursor; its money was raised to 200 000 for the fare test and is back
   to 4 200) — both `enabled = 0`, so the documented five-bot pool is unchanged.
 
+
+
+## Handoff update (2026-09-25, session 7)
+
+**Series: 64 patches** (`0064-Bots-every-compiled-guide-is-a-selectable-route-band.patch`);
+`trinitycore/` is back on `master` and the series applies cleanly; the image was rebuilt from the
+series; the live config's test-only `Bot.AutoLogin.Max = 8` is back to `5`.
+
+* **The guide-coverage check answered "is nearly all of Zygor compiled and usable?" with *no /
+  nearly***: the *data* is nearly complete (645 guides / 147 862 steps, 17 950 of 17 951 referenced
+  quests present in `quest_template`, 569 guides map-resolved from 426 zones, all eight step actions
+  handled), while the *usable routes* were **57 of 645** — `bot_guide_map` held only the 13
+  hand-authored race starter guides and everything else had to be found through Zygor's sparse
+  `next=` metadata (107 links). Patch 0064 derives the selection rows from the guides' own
+  band/faction data (the band data was already compiled and unused) and keeps the candidates light,
+  so **292–313 guides are selectable per level band** — design, numbers and the recorded limitation
+  in `ROADMAP-done.md` item 44 and `AGENTS.md` *Guide selection: every compiled guide is a
+  candidate*.
+* **Nothing else in the guide layer changed**: the persisted cursor still wins over selection, the
+  `next=` chain still drives progression for a bot that has one, and the pool's five bots resumed
+  their cursors unchanged through the session.
+* **Test state**: `Bruce` (parked; moved to Goldshire on map 0 for the selection test), `Halian`
+  (parked, level 1) and `Havoctest` (parked on map 1, level 20) — all `enabled = 0`; their cursors
+  were cleared for the test and now carry whatever the test selected.
+* **Next**: the open items are unchanged (item 2's stack/proc gates, item 5's teleport items /
+  `nohearth` / measured hop times, item 6's `PROGRESS_BAR`, item 12's Chromie Time), plus the two
+  quest-side defects from the session-6 handoff (quest 26209's item-use objective and quest 26347's
+  rejected choose-reward).

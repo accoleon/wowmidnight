@@ -79,4 +79,15 @@ echo "importing $(basename "$routes") ($(du -h "$routes" | cut -f1))..."
     echo "COMMIT;"
 } | mdb "$db"
 
-echo "done. bot_guide_step rows: $(count_rows)"
+# 4. Derive the guide *selection* rows from the steps just imported: one row per
+#    compiled guide, with the band and faction its own steps carry. This is what
+#    makes every compiled guide a candidate (the hand-authored starter rows alone
+#    left 57 of 645 reachable). It has to run *after* the steps, and it is
+#    idempotent, so a re-import re-derives it.
+bands="$repo/local_sql_fixes/characters/2026_09_25_05_characters_bot_guide_map_bands.sql"
+if [ -s "$bands" ]; then
+    echo "deriving guide selection rows ($(basename "$bands"))..."
+    mdb "$db" < "$bands"
+fi
+
+echo "done. bot_guide_step rows: $(count_rows), bot_guide_map rows: $(mdb -N -e "SELECT COUNT(*) FROM \`$db\`.\`bot_guide_map\`;" 2>/dev/null || echo 0)"

@@ -1,0 +1,302 @@
+From c5f0f13198fc2fc655ac8de9614453035a82feb2 Mon Sep 17 00:00:00 2001
+From: wowmidnight <bots@local>
+Date: Fri, 25 Sep 2026 22:56:59 -0700
+Subject: [PATCH] Bots: every compiled guide is a selectable route (band-driven
+ bot_guide_map)
+
+A coverage check of the compiled route data found the data nearly complete (645
+guides / 147 862 steps, 17 950 of 17 951 referenced quests present in
+quest_template, 569 guides resolved to a world map, all eight step actions
+handled) but only 57 of the 645 guides reachable as bot routes: bot_guide_map held
+just the 13 hand-authored race starter guides, so everything else had to be found
+through Zygor's sparse next= metadata (107 links).
+
+The band data was already compiled and unused - bot_guide_step carries
+level_min/level_max (94 % of steps) and faction (100 %), and 86 guides carry
+Zygor's own (<min>-<max>) label on their last key segment - so the selection rows
+are now derived from it (see
+local_sql_fixes/characters/2026_09_25_05_characters_bot_guide_map_bands.sql, applied
+after a guide import by import-routes.sh):
+
+* faction 0/1/2 from the guide's steps, ignoring shared Both steps when deciding, so
+  a guide whose only real faction is Horde is Horde (15 guides are Both + Horde;
+  reading them as any handed a Horde zone guide to an Alliance bot, which then
+  skipped every step as a faction variant);
+* min_level/max_level from the label when the last key segment has one, else the
+  band its steps carry;
+* priority = min_level * 1000 + steps, so the loader's existing ORDER BY priority
+  DESC does the work: the guide whose content starts closest below the bot's level
+  first, and within that band the fullest route - a zone guide has hundreds of
+  steps, a side guide (a warfront extra, a follower, a questline) tens, so a side
+  guide cannot win a band by accident. The hand-authored starter rows moved to
+  their own tier (100000) so they still win levels 1-10.
+
+BotGuideMgr::SelectRoute walks the *candidates* now (the loaded routes start empty),
+in two passes - in band and on the bot's map, then in band with no resolved map (a
+map-less guide is a guess and must not outrank one known to be here) - then the
+chain walk from a band-matching candidate, then the first band match anywhere. Load
+keeps the candidates light (key + band + faction) and LoadRoute loads only the
+winner, so 622 candidates do not pull 147 862 steps into memory at startup.
+
+Measured: 292 (Alliance 12) / 313 (Alliance 20) / 308 (Horde 45) / 47 (level 75)
+guides selectable per level band, against 57 reachable before. Verified live: a
+level-1 human with no cursor still starts Human Starter, a level-12 human on map 0
+is handed an EK zone guide of its band (The Cape of Stranglethorn), a Horde elf on
+Kalimdor gets Thousand Needles, and all five pool bots resumed their cursors
+unchanged.
+
+Known limitation (documented): Zygor's labels are wide, so within one band the
+fullest route wins and a cursorless bot can be handed a zone above its own level;
+the sharper signal (a zone's real level) is not in this database - quest/creature
+levels are client ContentTuning DB2 data and RewardXPDifficulty is a player-level
+tier that spans 0-7 in every zone.
+---
+ .../Implementation/CharacterDatabase.cpp      |   2 +-
+ src/server/game/Bots/BotGuideMgr.cpp          | 139 ++++++++++--------
+ src/server/game/Bots/BotGuideMgr.h            |  24 +++
+ 3 files changed, 105 insertions(+), 60 deletions(-)
+
+diff --git a/src/server/database/Database/Implementation/CharacterDatabase.cpp b/src/server/database/Database/Implementation/CharacterDatabase.cpp
+index 0a66737ec7..a7e600601d 100644
+--- a/src/server/database/Database/Implementation/CharacterDatabase.cpp
++++ b/src/server/database/Database/Implementation/CharacterDatabase.cpp
+@@ -887,7 +887,7 @@ void CharacterDatabaseConnection::DoPrepareStatements()
+ 
+     // Bots (local): compiled guide routes (M2). One map row selects a guide per
+     // race/class/level band; the step query loads that guide's steps.
+-    PrepareStatement(CHAR_SEL_BOT_GUIDE_MAP, "SELECT race, `class`, min_level, max_level, source, guide FROM bot_guide_map WHERE enabled = 1 ORDER BY priority DESC, id ASC", CONNECTION_SYNCH);
++    PrepareStatement(CHAR_SEL_BOT_GUIDE_MAP, "SELECT race, `class`, min_level, max_level, faction, source, guide FROM bot_guide_map WHERE enabled = 1 ORDER BY priority DESC, id ASC", CONNECTION_SYNCH);
+     PrepareStatement(CHAR_SEL_BOT_GUIDE_STEPS, "SELECT step_order, action, quest_id, objective_index, npc_id, npc_name, coord_frame, coord_map, x, y, item_id, no_walk FROM bot_guide_step WHERE source = ? AND guide = ? ORDER BY step_order, id", CONNECTION_SYNCH);
+     PrepareStatement(CHAR_SEL_BOT_GUIDE_NEXT, "SELECT source, guide, next_guide FROM bot_guide_next WHERE next_guide <> ''", CONNECTION_SYNCH);
+     // The zone each guide uses, aggregated: the map a guide's content is on is
+diff --git a/src/server/game/Bots/BotGuideMgr.cpp b/src/server/game/Bots/BotGuideMgr.cpp
+index 6d5917cf6c..273d17ebee 100644
+--- a/src/server/game/Bots/BotGuideMgr.cpp
++++ b/src/server/game/Bots/BotGuideMgr.cpp
+@@ -61,15 +61,21 @@ namespace
+     // cyclic chain (a bad import) cannot spin.
+     constexpr uint32 MAX_CHAIN_WALK = 32;
+ 
+-    bool RouteMatchesBot(BotGuideRoute const& route, uint8 race, uint8 botClass, uint16 level)
++    bool CandidateMatchesBot(BotGuideCandidate const& candidate, uint8 race, uint8 botClass,
++        uint16 level, uint8 faction)
+     {
+-        if (route.Race && route.Race != race)
++        // 0 in any column means "any"; the faction (1 = Alliance, 2 = Horde) comes
++        // from the guide's own steps (`bot_guide_step.faction`), so a Horde bot is
++        // never handed an Alliance guide - it would skip every step as a variant.
++        if (candidate.Race && candidate.Race != race)
+             return false;
+-        if (route.Class && route.Class != botClass)
++        if (candidate.Class && candidate.Class != botClass)
+             return false;
+-        if (route.MinLevel && level < route.MinLevel)
++        if (candidate.Faction && candidate.Faction != faction)
+             return false;
+-        if (route.MaxLevel && level > route.MaxLevel)
++        if (candidate.MinLevel && level < candidate.MinLevel)
++            return false;
++        if (candidate.MaxLevel && level > candidate.MaxLevel)
+             return false;
+         return true;
+     }
+@@ -170,26 +176,24 @@ void BotGuideMgr::Load()
+         {
+             Field* mapFields = mapResult->Fetch();
+ 
+-            BotGuideRoute route;
+-            route.Race     = mapFields[0].GetUInt8();
+-            route.Class    = mapFields[1].GetUInt8();
+-            route.MinLevel = mapFields[2].GetUInt16();
+-            route.MaxLevel = mapFields[3].GetUInt16();
+-            route.Source   = mapFields[4].GetString();
+-            route.Key      = mapFields[5].GetString();
+-
+-            LoadRouteSteps(route);
+-
+-            TC_LOG_INFO("bots", "Bot guide route '{}' ({}): {} step(s), map {}", route.Key, route.Source,
+-                uint32(route.Steps.size()),
+-                route.MapId == BotGuideRoute::MAP_UNKNOWN ? "unknown" : std::to_string(route.MapId));
+-            _routeIndex.emplace(route.Key, _routes.size());
+-            _routes.push_back(std::move(route));
++            // The selection rows are kept *without* their steps: there is one per
++            // compiled guide now (hundreds), and loading all of their steps here
++            // would pull the whole compiled route data (147k steps) into memory at
++            // startup. `SelectRoute` loads the one candidate that wins.
++            BotGuideCandidate candidate;
++            candidate.Race     = mapFields[0].GetUInt8();
++            candidate.Class    = mapFields[1].GetUInt8();
++            candidate.MinLevel = mapFields[2].GetUInt16();
++            candidate.MaxLevel = mapFields[3].GetUInt16();
++            candidate.Faction  = mapFields[4].GetUInt8();
++            candidate.Source   = mapFields[5].GetString();
++            candidate.Key      = mapFields[6].GetString();
++            _guideCandidates.push_back(std::move(candidate));
+         } while (mapResult->NextRow());
+     }
+ 
+-    TC_LOG_INFO("bots", "Bot guide manager loaded {} route(s), {} quest starter(s), {} gameobject starter(s), {} guide chain link(s)",
+-        uint32(_routes.size()), uint32(_questStarters.size()), uint32(_questGoStarters.size()),
++    TC_LOG_INFO("bots", "Bot guide manager loaded {} route candidate(s), {} quest starter(s), {} gameobject starter(s), {} guide chain link(s)",
++        uint32(_guideCandidates.size()), uint32(_questStarters.size()), uint32(_questGoStarters.size()),
+         uint32(_nextGuide.size()));
+ }
+ 
+@@ -377,54 +381,71 @@ BotGuideRoute const* BotGuideMgr::SelectRoute(Player* bot)
+     uint8 const botClass = bot->GetClass();
+     uint16 const level = bot->GetLevel();
+     uint32 const mapId = bot->GetMapId();
+-
+-    // Prefer a guide whose content is on the map the bot is standing on. A guide
+-    // from another continent can only be walked to once the travel executor
+-    // exists (roadmap item 5); until then a bot handed one walks after a
+-    // destination it can never reach (observed live: bots whose route cursor
+-    // pointed at a Dragonflight guide wandering around Tirisfal).
+-    BotGuideRoute const* fallback = nullptr;
+-    for (BotGuideRoute const& route : _routes)
++    uint8 const faction = (bot->GetTeam() == ALLIANCE) ? 1 : 2;
++
++    // Prefer a candidate whose content is on the map the bot is standing on. A
++    // guide from another continent is a trip (the route travel: portal/boat/taxi),
++    // not a walk, so it stays a fallback here. The candidates come in the selection
++    // table's order (`priority DESC`): the most advanced band the guide's own steps
++    // declare first, with the hand-authored race starter guides ahead of all of
++    // them - so a level-5 human gets `Human Starter` and a level-40 one gets the
++    // latest zone it qualifies for, rather than the starter guide it outgrew.
++    // Two passes over the band-matching candidates, because a guide whose zone
++    // coordinates do not resolve to a map cannot be placed: a guide the bot is
++    // standing on is the answer, and a map-less one is only a guess - it must not
++    // outrank one that is *known* to be here.
++    BotGuideCandidate const* fallback = nullptr;
++    for (uint32 pass = 0; pass < 2; ++pass)
+     {
+-        if (!RouteMatchesBot(route, race, botClass, level))
+-            continue;
++        for (BotGuideCandidate const& candidate : _guideCandidates)
++        {
++            if (!CandidateMatchesBot(candidate, race, botClass, level, faction))
++                continue;
+ 
+-        if (route.MapId == BotGuideRoute::MAP_UNKNOWN || route.MapId == mapId)
+-            return &route;
++            if (!fallback)
++                fallback = &candidate;      // the last resort below: band-appropriate, anywhere
+ 
+-        if (!fallback)
+-            fallback = &route;
++            auto const mapItr = _guideMaps.find(candidate.Key);
++            uint32 const candidateMap = mapItr == _guideMaps.end() ? BotGuideRoute::MAP_UNKNOWN : mapItr->second;
++            bool const wanted = (pass == 0) ? candidateMap == mapId
++                                            : candidateMap == BotGuideRoute::MAP_UNKNOWN;
++            if (!wanted)
++                continue;
++
++            // Loading the winner costs one query. A guide whose registration is
++            // empty (no steps - `Shadowmoon Valley (TBC)` is one) is not a route, so
++            // the next candidate gets its turn.
++            if (BotGuideRoute const* route = LoadRoute(candidate.Source, candidate.Key))
++                return route;
++        }
+     }
+ 
+-    // Nothing loaded matches the bot's map - which is the normal case for a bot
+-    // whose level band has outgrown the guide `bot_guide_map` seeds it with (one
+-    // starter guide per race): the guides that follow are reachable only through
+-    // Zygor's `next` chain, and only their *key* is loaded, not their steps.
+-    // Walk the chain of each race/class-compatible candidate and take the first
+-    // guide on the bot's map, so a bot whose cursor points at another continent
+-    // is put back onto the route it should be on. The level band is deliberately
+-    // not applied to the chain entry: the successor's own band is not part of the
+-    // chain data, and a bot inside a band matched in the loop above already.
+-    //
+-    // Iterated by index over a size captured up front: FindChainedRouteOnMap
+-    // loads the successor, which appends to _routes (a std::deque, so references
+-    // to existing elements stay valid while its iterators do not).
+-    for (std::size_t i = 0, count = _routes.size(); i < count; ++i)
++    // Nothing in band is on this map: walk the guide chain from the band-matching
++    // candidates, whose successors may be on it (this is how a bot outgrew its
++    // starter guide before the band rows existed, and how a wide-band guide chains
++    // into the zone that follows). The walk loads routes, so it is bounded. The
++    // level band is deliberately not applied to the *successor*: its band is not
++    // part of the chain data.
++    constexpr uint32 MAX_CHAIN_CANDIDATES = 32;
++    uint32 walked = 0;
++    for (BotGuideCandidate const& candidate : _guideCandidates)
+     {
+-        BotGuideRoute const& route = _routes[i];
+-        if (route.Race && route.Race != race)
+-            continue;
+-        if (route.Class && route.Class != botClass)
++        if (!CandidateMatchesBot(candidate, race, botClass, level, faction))
+             continue;
++        if (++walked > MAX_CHAIN_CANDIDATES)
++            break;
+ 
+-        BotGuideRoute const* onMap = FindChainedRouteOnMap(route.Key, mapId);
+-        if (onMap)
++        if (BotGuideRoute const* onMap = FindChainedRouteOnMap(candidate.Key, mapId))
+             return onMap;
+     }
+ 
+-    // A bot on a map no guide covers (an instance, a scenario map) keeps the
+-    // pre-existing behaviour: the first matching guide.
+-    return fallback;
++    // A bot on a map no guide covers (an instance, a scenario map, a continent it
++    // has outgrown) keeps the pre-existing behaviour: the first matching guide,
++    // wherever it is.
++    if (fallback)
++        return LoadRoute(fallback->Source, fallback->Key);
++
++    return nullptr;
+ }
+ 
+ BotGuideRoute const* BotGuideMgr::FindChainedRouteOnMap(std::string const& key, uint32 mapId)
+diff --git a/src/server/game/Bots/BotGuideMgr.h b/src/server/game/Bots/BotGuideMgr.h
+index 0c4dc3b5be..e8d65c7d23 100644
+--- a/src/server/game/Bots/BotGuideMgr.h
++++ b/src/server/game/Bots/BotGuideMgr.h
+@@ -89,6 +89,10 @@ struct BotGuideRoute
+     std::string Key;         // guide key, e.g. "Leveling Guides\\Starter Guides\\Human Starter"
+     uint8 Race = 0;          // 0 = any
+     uint8 Class = 0;         // 0 = any
++    /// 0 = any, 1 = Alliance, 2 = Horde. The compiled guides carry the faction in
++    /// their steps (`bot_guide_step.faction`); the selection rows derived from them
++    /// use it instead of expanding the guide into one row per race.
++    uint8 Faction = 0;
+     uint16 MinLevel = 0;     // 0 = any
+     uint16 MaxLevel = 0;     // 0 = any
+     /// The map the guide's content lives on, derived from the zone coordinates
+@@ -103,6 +107,22 @@ struct BotGuideRoute
+     std::vector<BotGuideStep> Steps;
+ };
+ 
++/// A guide that can be *selected* but whose steps are not loaded yet: what a bot
++/// has to match (race/class/faction/level band) and the guide the selection row
++/// names. The steps cost a query and a few hundred bytes each, so loading them for
++/// every candidate (hundreds of guides, 147k steps) at startup is exactly what the
++/// selection table must not force; `BotGuideMgr::LoadRoute` loads the one that wins.
++struct BotGuideCandidate
++{
++    std::string Source;      // "zygor"
++    std::string Key;         // guide key, e.g. "Leveling Guides\\Classic (1-70)\\..."
++    uint8 Race = 0;          // 0 = any
++    uint8 Class = 0;         // 0 = any
++    uint8 Faction = 0;       // 0 = any, 1 = Alliance, 2 = Horde
++    uint16 MinLevel = 0;     // 0 = any
++    uint16 MaxLevel = 0;     // 0 = any
++};
++
+ /// Loads the compiled guide routes (M2) and resolves their data against the
+ /// live server: which guide a bot should follow, where its zone coordinates are
+ /// in the world, and which creature gives/ends a quest.
+@@ -204,6 +224,10 @@ private:
+     /// Load (or return the already-loaded) route for \a key.
+     BotGuideRoute const* LoadRoute(std::string const& source, std::string const& key);
+ 
++    /// In the loader's own order (`priority DESC, id ASC`): the most advanced band
++    /// first, the hand-authored race starter guides first of all.
++    std::vector<BotGuideCandidate> _guideCandidates;
++
+     // std::deque so pointers handed to BotQuestMgr stay valid when a chained
+     // guide is appended at runtime.
+     std::deque<BotGuideRoute> _routes;
