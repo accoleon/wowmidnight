@@ -1,0 +1,295 @@
+From 0d338dcc324a51598f3db4f3d1a5638fdab32cee Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Sat, 26 Sep 2026 16:31:01 -0700
+Subject: [PATCH] Bots: a route is loaded for the bot's own faction only
+ (prereq_missing triage)
+
+The compiled guides of one key often carry both factions' copies of the same
+zone (Zygor registers "Northern Stranglethorn (10-70)" in the Alliance and in
+the Horde levelling file), and the two copies share one step_order space.
+LoadRouteSteps selected by source+guide only, so an Alliance bot's route was the
+two copies interleaved by step_order: 617 steps for Northern Stranglethorn where
+the zone has 310, in an order that is neither copy's. The live consequence is a
+successor's accept landing before its prerequisite's turn-in - the bot at route
+step 200 hit "accept 188" while its head 187 was unobtainable, and step 204 was
+186's turn-in - which writes a prereq_missing ledger row the bot can never
+clear (the head's own accept step is behind its cursor). The route is now loaded
+per (key, faction) - 'Both' rows always apply - with the faction in the cache
+key, and every caller that has a bot passes it (FactionOf).
+
+Verified on the slice stack (own reflinked DB, HEAD binary + this patch): the
+guide loads 310 steps "(faction Alliance only)" instead of 617, the tiger chain
+is in the guide's own order (36 accept 186, 48 turnin 186, 49 accept 187,
+99 turnin 187, 100 accept 188), and a bot parked on it accepts 188, which it
+could not on the unpatched binary.
+
+(cherry picked from commit c418857caa2221e6e6db1efde054de9f7c3c7545)
+---
+ .../Implementation/CharacterDatabase.cpp      |  6 ++-
+ src/server/game/Bots/BotGuideMgr.cpp          | 52 ++++++++++++-------
+ src/server/game/Bots/BotGuideMgr.h            | 32 +++++++++---
+ src/server/game/Bots/BotQuestMgr.cpp          |  4 +-
+ 4 files changed, 65 insertions(+), 29 deletions(-)
+
+diff --git a/src/server/database/Database/Implementation/CharacterDatabase.cpp b/src/server/database/Database/Implementation/CharacterDatabase.cpp
+index 95f18c1b45..0464cb8534 100644
+--- a/src/server/database/Database/Implementation/CharacterDatabase.cpp
++++ b/src/server/database/Database/Implementation/CharacterDatabase.cpp
+@@ -900,7 +900,11 @@ void CharacterDatabaseConnection::DoPrepareStatements()
+     // Bots (local): compiled guide routes (M2). One map row selects a guide per
+     // race/class/level band; the step query loads that guide's steps.
+     PrepareStatement(CHAR_SEL_BOT_GUIDE_MAP, "SELECT race, `class`, min_level, max_level, faction, source, guide FROM bot_guide_map WHERE enabled = 1 ORDER BY priority DESC, id ASC", CONNECTION_SYNCH);
+-    PrepareStatement(CHAR_SEL_BOT_GUIDE_STEPS, "SELECT step_order, action, quest_id, objective_index, npc_id, npc_name, coord_frame, coord_map, x, y, item_id, no_walk FROM bot_guide_step WHERE source = ? AND guide = ? ORDER BY step_order, id", CONNECTION_SYNCH);
++    // `? = 0 OR` keeps the unfiltered load for callers without a bot; otherwise
++    // only the bot's own faction's copy of the guide is loaded ('Both' rows always
++    // apply). Both copies of one key share a `step_order` space, so an unfiltered
++    // load interleaves them and the route's order stops matching the guide's.
++    PrepareStatement(CHAR_SEL_BOT_GUIDE_STEPS, "SELECT step_order, action, quest_id, objective_index, npc_id, npc_name, coord_frame, coord_map, x, y, item_id, no_walk FROM bot_guide_step WHERE source = ? AND guide = ? AND (? = 0 OR faction = 'Both' OR faction = ?) ORDER BY step_order, id", CONNECTION_SYNCH);
+     PrepareStatement(CHAR_SEL_BOT_GUIDE_NEXT, "SELECT source, guide, next_guide FROM bot_guide_next WHERE next_guide <> ''", CONNECTION_SYNCH);
+     // The zone each guide uses, aggregated: the map a guide's content is on is
+     // the majority of these, and knowing it up front lets route selection keep a
+diff --git a/src/server/game/Bots/BotGuideMgr.cpp b/src/server/game/Bots/BotGuideMgr.cpp
+index f3b14abbe1..cad3bc3949 100644
+--- a/src/server/game/Bots/BotGuideMgr.cpp
++++ b/src/server/game/Bots/BotGuideMgr.cpp
+@@ -215,11 +215,14 @@ void BotGuideMgr::Load()
+         uint32(_questItemStarters.size()), uint32(_nextGuide.size()));
+ }
+ 
+-void BotGuideMgr::LoadRouteSteps(BotGuideRoute& route)
++void BotGuideMgr::LoadRouteSteps(BotGuideRoute& route, uint8 faction)
+ {
+     CharacterDatabasePreparedStatement* stepStmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_BOT_GUIDE_STEPS);
+     stepStmt->setString(0, route.Source);
+     stepStmt->setString(1, route.Key);
++    std::string const factionName = (faction == 2) ? "Horde" : "Alliance";
++    stepStmt->setUInt8(2, faction);
++    stepStmt->setString(3, factionName);
+ 
+     if (PreparedQueryResult stepResult = CharacterDatabase.Query(stepStmt))
+     {
+@@ -289,12 +292,16 @@ void BotGuideMgr::LoadRouteSteps(BotGuideRoute& route)
+     }
+ }
+ 
+-BotGuideRoute const* BotGuideMgr::LoadRoute(std::string const& source, std::string const& key)
++BotGuideRoute const* BotGuideMgr::LoadRoute(std::string const& source, std::string const& key, uint8 faction)
+ {
+     if (key.empty())
+         return nullptr;
+ 
+-    auto itr = _routeIndex.find(key);
++    // One route per (key, faction): both factions' copies of a zone can share a
++    // key, and each copy carries its own step order (see `FactionOf`).
++    std::string const cacheKey = Trinity::StringFormat("{}\x1f{}", key, faction);
++
++    auto itr = _routeIndex.find(cacheKey);
+     if (itr != _routeIndex.end())
+         return &_routes[itr->second];
+ 
+@@ -302,26 +309,27 @@ BotGuideRoute const* BotGuideMgr::LoadRoute(std::string const& source, std::stri
+     route.Source = source;
+     route.Key = key;
+ 
+-    LoadRouteSteps(route);
++    LoadRouteSteps(route, faction);
+     if (route.Steps.empty())
+         return nullptr;
+ 
+     std::size_t const index = _routes.size();
+-    _routeIndex.emplace(key, index);
++    _routeIndex.emplace(cacheKey, index);
+     _routes.push_back(std::move(route));
+ 
+-    TC_LOG_INFO("bots", "Bot guide chain loaded '{}' ({}): {} step(s)",
+-        key, source, uint32(_routes[index].Steps.size()));
++    TC_LOG_INFO("bots", "Bot guide chain loaded '{}' ({}): {} step(s){}",
++        key, source, uint32(_routes[index].Steps.size()),
++        faction == 0 ? "" : Trinity::StringFormat(" (faction {} only)", faction == 1 ? "Alliance" : "Horde"));
+     return &_routes[index];
+ }
+ 
+-BotGuideRoute const* BotGuideMgr::GetNextRouteRaw(std::string const& currentKey)
++BotGuideRoute const* BotGuideMgr::GetNextRouteRaw(std::string const& currentKey, uint8 faction)
+ {
+     auto itr = _nextGuide.find(currentKey);
+     if (itr == _nextGuide.end() || itr->second.empty())
+         return nullptr;
+ 
+-    return LoadRoute("zygor", itr->second);
++    return LoadRoute("zygor", itr->second, faction);
+ }
+ 
+ bool BotGuideMgr::ResolveRouteCoordinate(BotGuideStep const& step, float& x, float& y) const
+@@ -356,7 +364,7 @@ bool BotGuideMgr::ResolveRouteCoordinate(BotGuideStep const& step, float& x, flo
+ 
+ BotGuideRoute const* BotGuideMgr::GetNextRoute(Player* bot, std::string const& currentKey)
+ {
+-    BotGuideRoute const* next = GetNextRouteRaw(currentKey);
++    BotGuideRoute const* next = GetNextRouteRaw(currentKey, FactionOf(bot));
+     if (!next || !bot)
+         return next;
+ 
+@@ -385,9 +393,17 @@ BotGuideRoute const* BotGuideMgr::GetNextRoute(Player* bot, std::string const& c
+     return next;
+ }
+ 
+-BotGuideRoute const* BotGuideMgr::GetRouteByKey(std::string const& key)
++BotGuideRoute const* BotGuideMgr::GetRouteByKey(std::string const& key, uint8 faction)
++{
++    return LoadRoute("zygor", key, faction);
++}
++
++uint8 BotGuideMgr::FactionOf(Player const* bot)
+ {
+-    return LoadRoute("zygor", key);
++    if (!bot)
++        return 0;
++
++    return bot->GetTeam() == ALLIANCE ? 1 : 2;
+ }
+ 
+ BotGuideRoute const* BotGuideMgr::SelectRoute(Player* bot)
+@@ -399,7 +415,7 @@ BotGuideRoute const* BotGuideMgr::SelectRoute(Player* bot)
+     uint8 const botClass = bot->GetClass();
+     uint16 const level = bot->GetLevel();
+     uint32 const mapId = bot->GetMapId();
+-    uint8 const faction = (bot->GetTeam() == ALLIANCE) ? 1 : 2;
++    uint8 const faction = FactionOf(bot);
+ 
+     // Prefer a candidate whose content is on the map the bot is standing on. A
+     // guide from another continent is a trip (the route travel: portal/boat/taxi),
+@@ -433,7 +449,7 @@ BotGuideRoute const* BotGuideMgr::SelectRoute(Player* bot)
+             // Loading the winner costs one query. A guide whose registration is
+             // empty (no steps - `Shadowmoon Valley (TBC)` is one) is not a route, so
+             // the next candidate gets its turn.
+-            if (BotGuideRoute const* route = LoadRoute(candidate.Source, candidate.Key))
++            if (BotGuideRoute const* route = LoadRoute(candidate.Source, candidate.Key, faction))
+                 return route;
+         }
+     }
+@@ -453,7 +469,7 @@ BotGuideRoute const* BotGuideMgr::SelectRoute(Player* bot)
+         if (++walked > MAX_CHAIN_CANDIDATES)
+             break;
+ 
+-        if (BotGuideRoute const* onMap = FindChainedRouteOnMap(candidate.Key, mapId))
++        if (BotGuideRoute const* onMap = FindChainedRouteOnMap(candidate.Key, mapId, faction))
+             return onMap;
+     }
+ 
+@@ -461,12 +477,12 @@ BotGuideRoute const* BotGuideMgr::SelectRoute(Player* bot)
+     // has outgrown) keeps the pre-existing behaviour: the first matching guide,
+     // wherever it is.
+     if (fallback)
+-        return LoadRoute(fallback->Source, fallback->Key);
++        return LoadRoute(fallback->Source, fallback->Key, faction);
+ 
+     return nullptr;
+ }
+ 
+-BotGuideRoute const* BotGuideMgr::FindChainedRouteOnMap(std::string const& key, uint32 mapId)
++BotGuideRoute const* BotGuideMgr::FindChainedRouteOnMap(std::string const& key, uint32 mapId, uint8 faction)
+ {
+     std::string current = key;
+     for (uint32 hop = 0; hop < MAX_CHAIN_WALK; ++hop)
+@@ -482,7 +498,7 @@ BotGuideRoute const* BotGuideMgr::FindChainedRouteOnMap(std::string const& key,
+             return nullptr;      // the chain leaves the imported guides
+ 
+         if (mapItr->second == mapId)
+-            return LoadRoute("zygor", current);
++            return LoadRoute("zygor", current, faction);
+     }
+ 
+     return nullptr;
+diff --git a/src/server/game/Bots/BotGuideMgr.h b/src/server/game/Bots/BotGuideMgr.h
+index c806e99f71..1acff4874d 100644
+--- a/src/server/game/Bots/BotGuideMgr.h
++++ b/src/server/game/Bots/BotGuideMgr.h
+@@ -199,7 +199,19 @@ public:
+     /// names, because it travels to that guide's continent instead of being
+     /// re-routed onto the bot's own map. Returns nullptr when there is no
+     /// successor or its steps are not imported.
+-    BotGuideRoute const* GetNextRouteRaw(std::string const& currentKey);
++    BotGuideRoute const* GetNextRouteRaw(std::string const& currentKey, uint8 faction = 0);
++
++    /// 1 = Alliance, 2 = Horde, 0 = no bot (no faction filter). The compiled
++    /// guides of one key often carry *both* factions' copies of the same zone -
++    /// Zygor registers "Northern Stranglethorn (10-70)" in the Alliance and in
++    /// the Horde levelling file, and each copy has its own step order. Loading a
++    /// route is per faction on purpose: the two copies' rows share one
++    /// `step_order` space, so an unfiltered load interleaves them and a
++    /// successor's `accept` can land *before* its prerequisite's `turnin` (the
++    /// live route did: "accept 188" at route step 200, "turnin 186" at 204 - and
++    /// a bot that walks that order can never take 188, because the accept step
++    /// of 187 it needs is already behind its cursor).
++    static uint8 FactionOf(Player const* bot);
+ 
+     /// Resolve a step's zone coordinate to world XY **without** a map context, so
+     /// a guide whose content is on another map than the bot's can be located (the
+@@ -213,7 +225,7 @@ public:
+     /// the route it names. Returns nullptr when no guide with that key exists,
+     /// so the caller falls back to SelectRoute() instead of resuming into a
+     /// route that has no steps.
+-    BotGuideRoute const* GetRouteByKey(std::string const& key);
++    BotGuideRoute const* GetRouteByKey(std::string const& key, uint8 faction = 0);
+ 
+     bool IsLoaded() const { return _loaded; }
+     uint32 GetRouteCount() const { return uint32(_routes.size()); }
+@@ -226,17 +238,20 @@ private:
+ 
+     /// First guide along \a key's `next` chain whose content is on \a mapId, or
+     /// nullptr. Loads that guide's steps (bounded by MAX_CHAIN_WALK hops).
+-    BotGuideRoute const* FindChainedRouteOnMap(std::string const& key, uint32 mapId);
++    BotGuideRoute const* FindChainedRouteOnMap(std::string const& key, uint32 mapId, uint8 faction = 0);
+ 
+     /// Map id the zone's world coordinates are on (from the UiMapAssignment
+     /// rows, the same store ResolveCoordinate goes through). 0 = unknown.
+     uint32 FindZoneMapId(std::string const& zone) const;
+ 
+-    /// Fill \a route with the rows of `bot_guide_step` for its source/key.
+-    void LoadRouteSteps(BotGuideRoute& route);
++    /// Fill \a route with the rows of `bot_guide_step` for its source/key that
++    /// \a faction can walk ('Both' rows always; \a faction 0 loads every row).
++    void LoadRouteSteps(BotGuideRoute& route, uint8 faction);
+ 
+-    /// Load (or return the already-loaded) route for \a key.
+-    BotGuideRoute const* LoadRoute(std::string const& source, std::string const& key);
++    /// Load (or return the already-loaded) route for \a key and \a faction: the
++    /// cache is per (key, faction), because the same key can hold both factions'
++    /// copies of a zone (see `FactionOf`).
++    BotGuideRoute const* LoadRoute(std::string const& source, std::string const& key, uint8 faction = 0);
+ 
+     /// In the loader's own order (`priority DESC, id ASC`): the most advanced band
+     /// first, the hand-authored race starter guides first of all.
+@@ -245,7 +260,8 @@ private:
+     // std::deque so pointers handed to BotQuestMgr stay valid when a chained
+     // guide is appended at runtime.
+     std::deque<BotGuideRoute> _routes;
+-    /// guide key -> index into _routes.
++    /// guide key + faction -> index into _routes (one route per (key, faction):
++    /// the same key can carry both factions' copies of a zone).
+     std::map<std::string, std::size_t> _routeIndex;
+     /// guide key -> Zygor `next` guide key.
+     std::map<std::string, std::string> _nextGuide;
+diff --git a/src/server/game/Bots/BotQuestMgr.cpp b/src/server/game/Bots/BotQuestMgr.cpp
+index 92213eaca7..5c0d228757 100644
+--- a/src/server/game/Bots/BotQuestMgr.cpp
++++ b/src/server/game/Bots/BotQuestMgr.cpp
+@@ -2434,7 +2434,7 @@ void BotQuestMgr::UpdateBot(Player* bot, uint32 /*diff*/)
+             // playable - so that guide is what the chain means, and the trip is
+             // part of the transition. Only when no mode crosses is `GetNextRoute`'s
+             // on-map successor used, as before.
+-            if (BotGuideRoute const* offMap = sBotGuideMgr->GetNextRouteRaw(state.Route->Key))
++            if (BotGuideRoute const* offMap = sBotGuideMgr->GetNextRouteRaw(state.Route->Key, sBotGuideMgr->FactionOf(bot)))
+             {
+                 if (offMap->MapId != BotGuideRoute::MAP_UNKNOWN && offMap->MapId != bot->GetMapId()
+                     && sBotTravelMgr->CanTravelTo(bot, offMap->MapId))
+@@ -2918,7 +2918,7 @@ bool BotQuestMgr::ResumeRouteCursor(Player* bot, BotGuideRoute const*& route, ui
+     // The stored guide may not be imported (a re-imported guide set, a guide
+     // that is not in bot_guide_map): never guess a different guide, just start
+     // from the selection logic.
+-    BotGuideRoute const* stored = sBotGuideMgr->GetRouteByKey(cursor->GuideKey);
++    BotGuideRoute const* stored = sBotGuideMgr->GetRouteByKey(cursor->GuideKey, sBotGuideMgr->FactionOf(bot));
+     if (!stored)
+     {
+         TC_LOG_INFO("bots", "Bot '{}' persisted guide '{}' is not loaded, selecting a route from scratch",

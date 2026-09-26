@@ -79,7 +79,7 @@ written, not by number) or to [`ROADMAP-done.md`](ROADMAP-done.md) for shipped w
 | 66 | open, low priority | a worldserver **shutdown** with bots in the world asserts in `Object.h:411 GetMap` (bot player, Eastern Kingdoms) |
 | 72 | ✅ done (slice `slice-prereq`) | `prereq_missing` per chain head: a coordinate-less guide step had no walk target (`MoveToResolved` now falls back to the giver/ender's nearest spawn) and the successor cascade missed a race/class-variant prerequisite; the 5 missing quest-giver spawns are `local_sql_fixes/world/2026_09_26_07_world_northern_stranglethorn_quest_givers.sql` (the auto-updater applies it at the next restart) — item 72 in [`ROADMAP-done.md`](ROADMAP-done.md) |
 | 73 | ✅ fixed 2026-09-26 (0096) | the controller's ten function-static caches were unlocked while maps update on 4 threads (a `std::unordered_map` data race); each now has its own `std::mutex` |
-| 74 | open - feature, large | the client's Group Finder *list* (`CMSG_LFG_LIST_*`) is unimplemented (both opcodes `STATUS_UNHANDLED`); the **queue** works - drive LFG tests through it |
+| 74 | read half shipped (0104); listing half open |
 | 75 | ✅ done 2026-09-26 | a prerequisite may not narrow a quest's own declared availability (0092 + 0094, both gates); **verified live**: `Furybot` accepted *and* turned in quest 583 |
 
 Shipped rows of this ranking — and every other shipped item, under the **same numbers** — live in
@@ -2028,7 +2028,7 @@ changed. A data race cannot be *proven* fixed by a run - the slice's evidence is
 line shapes, and the bots went further than the unguarded binary) plus a two-map smoke test with `restarts=0` and
 no assertion, and it says exactly that.
 
-### 74. The client's Group Finder *list* is unimplemented (new 2026-09-26)
+### 74. The client's Group Finder *list*: the read half is implemented (new 2026-09-26; **read half shipped** as patch 0104, listing half open)
 
 The modern client's Group Finder has two halves: the **queue** (Random / Specific Dungeon, the `CMSG_LFG_*`
 opcodes) and the **premade list** (`CMSG_LFG_LIST_*`). This core implements the queue (`LFGMgr`) and nothing of the
@@ -2041,6 +2041,32 @@ Consequence for testing: the LFG work (items 49/52/57) has to be driven through 
 Implementing the list is a subsystem (listings, applicants, role slots, the search-result packets), not a data or bot
 change, and a bot group does not need it to queue and enter.
 
+**Read half shipped 2026-09-26 (patch 0104, the `LfgListRead` slice).** Three new files (`LFGListPackets.{h,cpp}`,
+`LFGListHandler.cpp`) plus the registrations: `CMSG_LFG_LIST_GET_STATUS`, `CMSG_LFG_LIST_SEARCH` and
+`CMSG_REQUEST_LFG_LIST_BLACKLIST` are now `STATUS_LOGGEDIN` with real handlers, and - the same lesson as patch 0085 -
+their three *response* opcodes were `STATUS_UNHANDLED`, which would have dropped the answers, so they are `NEVER` now.
+Verified through the real dispatch path (a temporary console probe driving the packets, since no client is available):
+A-side logs one `Received not handled opcode` per request and the server sends nothing; B-side sends the three
+responses with 4 / 41 / 8 payload bytes, no 'not handled' and no 'disabled opcode' line. The probe was deleted before
+the commit, its source kept under `stacks/slice-lfglist-logs-*/` for reproduction.
+
+**What is honest about it:** the response layouts are *inferred* from 7.3.5/8.3.7 shapes and every byte sent is zero, so
+the sizes were chosen to be tolerant of either reader (the status entry half is flagged `[INFERENCE]`, the search
+result counters written so a 16- and a 32-bit reader both find theirs, the blacklist entry layout unexercised because
+the list is always empty). No client was available, so 'the window responds' rests on the responses existing on the
+wire plus the client's own Lua naming which event each drives - **the user's client is the only real judge**, and the
+cheap check is opening the premade-list tab and seeing whether it errors or draws an empty list.
+
+**The listing half, named by the slice:** the remaining client opcodes (APPLY_TO_GROUP, CANCEL_APPLICATION,
+CONFIRM_CENSORED_ACTIVE_ENTRY, DECLINE_APPLICANT, INVITE_APPLICANT, INVITE_RESPONSE, JOIN, LEAVE, UPDATE_REQUEST) and
+the server packets they need; the 7.3.5/8.3.7 `GroupFinder/LFGList{,Mgr}` + `LfgListPackets` trio is a complete
+working shape to port (in-memory, keyed by the application group, no SQL), but every wire struct must be re-derived
+from a 12.x sniff first - `LFGListInfoDocumentation.lua` says what the 12.x structs carry and `PacketLogFile` on the
+live stack plus the user's client is the tool that gets the byte order. Two prerequisites it found: the core does not
+load the `GroupFinderActivity`/`GroupFinderCategory` DB2s (`GroupFinderActivityMeta` exists in `DB2Metadata.h` but
+there is no store in `DB2Stores.cpp`, though the client files are in `data/dbc/enUS`), and `CMSG_LFG_LIST_SEARCH`'s
+12.x payload is unread, so nothing currently measures how long a real search request is (`LogUnprocessedTail` logs at
+TRACE on `network.opcode`, compiled out of Release) - the listing slice needs that number before it can parse a query.
 ### 75. A prerequisite this player's race/class can never obtain still blocks (user correction, 2026-09-26)
 
 The user's fact, with wowhead as the source: quest **583 "Welcome to the Jungle"** is takeable by **both factions**;
