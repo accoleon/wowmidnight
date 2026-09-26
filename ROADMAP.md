@@ -2107,6 +2107,14 @@ then a long tail (`26503`, `26506`, `26777`, `26674`, `26739`, `26269`, `26727`,
 batch-level check is the ledger: those quests' `last_seen` must stop advancing after the promote while the rows
 stay as the A-side record.
 
+**Operational note on the ledger's shape (2026-09-26):** the triage's decisions took `undecided` from 148 rows / 871
+hits to **5 rows / 5 hits**, and all five are the Cape of Stranglethorn family again - `26817`/`26825`/`26826`, which
+this triage decided `route_artifact`, plus `26808`/`26809`, its next links. They are *new rows*, not missed ones:
+`bot_problematic_quests`' primary key is `(quest_id, reason, race, class)`, so a quest already decided reappears as a
+fresh `undecided` variant the moment a bot of another race/class hits it. A later pass can sweep whole quest ids
+(`UPDATE ... WHERE quest_id IN (...)`) instead of chasing variants one at a time. One of the five is interesting in
+its own right: `26808`'s detail says *"prerequisite quest 26819 not rewarded (it is complete)"* - the bot finished
+26819 but never handed it in, with patch 0086 live, so that chain deserves a look of its own.
 ### 79. A route was loaded for **both** factions' copies of a zone (new 2026-09-26, patch 0103)
 
 Found by the `prereq_missing` second-pass triage (`PrereqUndecided`), and the most structural defect of the day.
