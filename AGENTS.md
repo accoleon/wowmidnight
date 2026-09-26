@@ -5989,3 +5989,54 @@ in `ROADMAP.md` item 52 and `ROADMAP-done.md` item 52.
 * **Re-verifying** needs a finder client (or a re-added probe) for the pool itself; the DB2 half is
   pinned by `dev-tools/wowdb2` (`find LFGDungeons --where TypeID=6` → 67 rows, all `MapID=-1`) and its
   tests, and the queue half by the note above.
+
+### An item that starts a quest (2026-09-26, patch 0077)
+
+The controller resolved two kinds of quest source: a creature (`creature_queststarter`) and, since patch
+0052, a gameobject (`gameobject_queststarter`). It never resolved the third kind the core supports - an
+**item**, whose `Item::hasQuest` is `GetTemplate()->GetStartQuest() == questId`
+(`ItemTemplate::GetStartQuest()` = `ItemSparse.StartQuestID`) and which the accept handler resolves
+through `TYPEMASK_UNIT | TYPEMASK_GAMEOBJECT | TYPEMASK_ITEM` exactly like the other two. Quest 26353
+("Captain Sanders' Hidden Treasure") has no creature and no gameobject starter at all - item 1357 is the
+only thing that starts it - so the controller recorded `no_starter` for it (four race/class rows, 37
+hits) and the whole Captain Sanders chain behind it recorded `prereq_missing`. 20 of the 35 accept steps
+in the Eastern Kingdoms guides that have no creature and no gameobject starter are of that shape, and
+**1754 quests of this client build are item-started**.
+
+* **`BotGuideMgr::GetQuestStarterItem`** - the reverse map (`_questItemStarters`, quest -> item entry),
+  built in one pass over the loaded item templates' `StartQuestID` (this branch has no
+  `world.item_template`; the data is the client's `ItemSparse.db2`) and reported by the loader
+  (`... 1754 item starter(s)`). Lowest entry id wins when a quest has several starter items.
+* **`BotQuestMgr::UseItemQuestSource`** - bags first: `Player::GetItemByEntry` finds the carried item and
+  the same synthetic `QuestGiverAcceptQuest` packet the creature/gameobject sources drive is sent with the
+  **item's guid**, so every core check stays in play. Does not carry it? Then the item is a *hunt*, not a
+  defect: the `collect` step's own drop-source machinery (`creature_loot_template` -> creature entries ->
+  kill and loot; else a gameobject's loot table), restricted to the rows the core can roll for a player
+  who is **not** on the quest (`QuestRequired = 0`) - `LootItem::AllowedForPlayer` skips a
+  `QuestRequired = 1` row for such a player, and an accept step is by definition in that position.
+* **The item is consumed on accept** - `Player::AddQuestAndCheckCompletion`'s `TYPEID_ITEM` branch
+  destroys the item that started the quest unless it is one of the quest's ITEM objectives or equals
+  `SrcItemId`. Both are false for 26353, so a bot that accepts from a carried map loses it, exactly as a
+  client's right-click would. Observed live, not worked around.
+* **`DoAccept` falls through to it** - `itemEntry` is resolved next to `goEntry`, and a *guessed* giver
+  (the guide's approximate `npc_id`, or `state.LastInteractNpcId` left over from the last `talk` leg,
+  when the quest has no `creature_queststarter` relation) no longer ends the step: the gameobject/item
+  branch takes over instead of walking to a point where no creature of that entry exists. A quest with a
+  real creature relation keeps the old behaviour.
+* **The ledger says which source and why** - `DescribeMissingStarter` now reads "no
+  creature_queststarter row, no gameobject_queststarter row and no item whose StartQuestID is this
+  quest", and `DescribeItemQuestSource` names the item plus the reason it could not be used (carried but
+  the core refused / every loot row needs the quest / no drop source at all). The successor-skip test
+  that calls a prerequisite "unobtainable" now also asks `GetQuestStarterItem`.
+
+Verified live (2026-09-26, quest 26353, `bot_guide_step` route index 205): `Everard` carried item 1357 and
+`Bot 'Everard' accepted quest 26353 from item 'Captain Sanders' Treasure Map' (entry 1357, quest level
+25, bot level 25)`, turned it in at gameobject **35** (`Captain's Footlocker`), accepted **26354** there
+and carried on to 26355/26356; `Trailbot` did **not** carry it and first hunted the map (`hunting 'Murloc
+Tidehunter' (entry 127) for item 1357 of quest 26353`, then `looted 'Murloc Tidehunter' (entry 127)`,
+then the same accepted-from-item line). The ledger's four `no_starter` rows for 26353 (18/11/7/1 hits)
+did not grow while three bots ran that step. The negative control - quest **13661**, no source of any
+kind - still records `no_starter`, now with the three-table wording. The one case deliberately *not*
+hunted: item **58117** (quest 26296) has exactly one loot row and it is `QuestRequired = 1` (the item can
+only drop for a player already on the quest it starts), so its row now says that instead. Full evidence:
+*ROADMAP-done.md* -> "Shipped: item 54"; patch **0077**.

@@ -951,7 +951,7 @@ not exist in the patch. **Trust the patch, not the docs.**
   LFG handshake + silent-gate checklist (item 49), the pathing fixes (item 57) and the
   placement/`self_aura_stacks` conclusions (item 2). Full detail in `voidspark-findings.md`.
 
-### 54. Item-sourced quests: the controller cannot accept them (new 2026-09-26, needs a go/no-go)
+### 54. Item-sourced quests: the controller cannot accept them — ✅ **shipped 2026-09-26** (patch 0077)
 
 Found while root-causing quest **26353** (the head of 357 `prereq_missing` hits; item 52's neighbour).
 The core **already treats an item as a quest source**: `Item::hasQuest(questId)` is
@@ -972,6 +972,19 @@ through the existing drop-source hunt), then drive the same synthetic accept wit
 Scope: the `no_starter` bucket is 65 quests / 212 hits (42 of them guide-accepted) and 1053 of the
 `prereq_missing` hits sit behind just five such heads. **Needs the user's go/no-go** - it is a controller
 feature, not a data row.
+
+**Shipped 2026-09-26 (patch 0077).** `BotGuideMgr::GetQuestStarterItem` (quest -> item entry, one pass
+over the loaded item templates' `StartQuestID`: 1754 quests are item-started in this client build),
+`BotQuestMgr::UseItemQuestSource` (the synthetic accept with the item's guid; else the `collect` step's
+own drop-source hunt, restricted to `QuestRequired = 0` rows) and the `DoAccept` wiring, plus the
+fall-through that keeps a *guessed* giver (the last `talk` leg, or an approximate `npc_id`) from blocking
+a gameobject/item source the quest really has. Measured live on quest 26353: a parked bot accepted it
+from item 1357, turned it in at gameobject 35 and accepted 26354, and a second bot **hunted and looted**
+the map first (creature entry 127); the quest's four `no_starter` rows (18/11/7/1 hits) did **not** grow
+while three bots ran that step, and a quest with no source of any kind (13661) still recorded its row.
+Of the seven item-started quests in the measured-scope note below, six are now started by the hunt;
+26296 stays a row because its item's only loot row is `QuestRequired = 1` - and the row's detail now says
+exactly that. Full detail: *ROADMAP-done.md* -> "Shipped: item 54".
 
 **Measured scope (2026-09-26, from the slice-3 read-only pass; the slice is implementing it now).** Of
 the 42 quests that ever recorded

@@ -1664,3 +1664,101 @@ the container's. `docker logs --since` needs the `Z` (a naive timestamp is read 
   entries flooding here - a small, independent, DB-content follow-up.
 * `_checkPathLengths()` also sets `flags.UncompressedPath` in the same loop, so a shorter path can switch
   the packet to uncompressed; intended and unaffected by the dedupe.
+
+## Shipped: item 54 — an item that starts a quest is a quest source (2026-09-26)
+
+Patch **0077**. Quest 26353 ("Captain Sanders' Hidden Treasure") has neither a `creature_queststarter`
+nor a `gameobject_queststarter` row: the only thing that starts it is **item 1357** ("Captain Sanders'
+Treasure Map", `ItemSparse.StartQuestID = 26353`), which the core handles exactly like a creature or
+gameobject giver (`Item::hasQuest` is `GetTemplate()->GetStartQuest() == questId`, `Item.h:348`; the
+accept handler resolves an item guid through `TYPEMASK_UNIT | TYPEMASK_GAMEOBJECT | TYPEMASK_ITEM`,
+`QuestHandler.cpp:96` -> `Player::GetItemByGuid`; `Player::CanInteractWithQuestGiver` for an item is only
+`IsAlive()`). The controller never looked for one and recorded `no_starter` for it, four race/class rows,
+37 hits.
+
+**What landed.**
+
+* `BotGuideMgr::GetQuestStarterItem(questId)` and `_questItemStarters` — the third quest -> source map
+  (after creature and gameobject), built in one pass over the loaded item templates'
+  `StartQuestID` in `BotGuideMgr::Load` (this branch has no `world.item_template`; the data is
+  `ItemSparse.db2`). The load line now reports it: `1754 item starter(s)`.
+* `BotQuestMgr::UseItemQuestSource(bot, state, step, itemId)` — **bags first**: `Player::GetItemByEntry`
+  finds the carried item and the same synthetic `QuestGiverAcceptQuest` packet patch 0052 uses is driven
+  with the **item's guid**, so every core check (CanTakeQuest, CanAddQuest, and
+  `Player::AddQuestAndCheckCompletion`'s own `TYPEID_ITEM` branch) stays in play. **Else the item is a
+  hunt**: the `collect` step's drop-source machinery (`creature_loot_template` -> creature entries ->
+  kill and loot, `EngageObjectiveCreature`; else a gameobject's loot table via `LootQuestGameObject`),
+  restricted to rows the core can roll for a player who is *not* on the quest
+  (`QuestRequired = 0` — `GetItemSource{Creatures,GameObjects}(itemId, withoutQuest)`,
+  `IsItemSource*`/`FindItemSource*` gained the same defaulted parameter). `LootItem::AllowedForPlayer`
+  skips a `QuestRequired = 1` row for such a player, and an accept step is by definition in that
+  position.
+* `BotQuestMgr::DoAccept` resolves `itemEntry` alongside `goEntry` and **falls through** to it: a
+  creature the guide named approximately, or `state.LastInteractNpcId` left over from the last `talk`
+  leg, no longer ends the step when it has no relation to this quest (`npcIsGuess`) or refuses the
+  accept. The ledger wording follows: `DescribeMissingStarter` names all three source tables, and
+  `DescribeItemQuestSource` names the item and the reason it could not be used (carried but refused /
+  only `QuestRequired = 1` rows / no drop source at all). The successor-skip test that calls a
+  prerequisite "unobtainable" now also asks `GetQuestStarterItem`.
+* `Player::AddQuestAndCheckCompletion`'s item branch **destroys the item that started the quest** unless
+  it is an objective of the quest or equals `SrcItemId` (both false for 26353) — so a bot that accepts
+  from a carried map loses it, exactly as a client's right-click would. Observed, not worked around.
+
+**Acceptance, live (2026-09-26, HEAD before the change 496dafee79, after `dev-loop.sh`).**
+
+```
+Bot guide manager loaded 624 route candidate(s), 12099 quest starter(s), 854 gameobject starter(s), 1754 item starter(s), 107 guide chain link(s)
+Bot 'Everard' resumed guide route 'Leveling Guides\Classic (1-70)\Eastern Kingdoms\Westfall (5-70)' at step 205/229
+Bot 'Everard' step 205/229 (accept) quest 26353 npc 0: guide point (-11327, 1868) is 0 yd away
+Bot 'Everard' accepted quest 26353 from item 'Captain Sanders' Treasure Map' (entry 1357, quest level 25, bot level 25)
+Bot 'Everard' turned in quest 26353 at gameobject 'Captain's Footlocker' (entry 35, quest level 25, bot level 25, 1700 xp)
+Bot 'Everard' accepted quest 26354 from gameobject 'Captain's Footlocker' (entry 35, quest level 25, bot level 25)
+```
+```
+Bot 'Trailbot' step 205/229 (accept) quest 26353 npc 0: guide point (-11327, 1868) is 36 yd away
+Bot 'Trailbot' step 205 (accept) quest 26353: hunting 'Murloc Tidehunter' (entry 127) for item 1357 of quest 26353 (objective total 0)
+Bot 'Trailbot' looted 'Murloc Tidehunter' (entry 127)
+Bot 'Trailbot' accepted quest 26353 from item 'Captain Sanders' Treasure Map' (entry 1357, quest level 21, bot level 21)
+Bot 'Trailbot' turned in quest 26353 at gameobject 'Captain's Footlocker' (entry 35, ...)
+Bot 'Trailbot' accepted quest 26354 from gameobject 'Captain's Footlocker' (entry 35, ...)
+Bot 'Trailbot' turned in quest 26354 at gameobject 'Broken Barrel' (entry 36, ...)  [and 26355 at 'Old Jug' 34, 26356 accepted there]
+```
+Everard carried item 1357 (looted naturally earlier); Trailbot did not, so it hunted and looted entry 127
+(one of the 11 `creature_loot_template` rows, 12-84 yd from the guide point) first. Both bots then ran
+the whole Captain Sanders chain. `character_queststatus_rewarded` for guid 10 before: no 26353/26354 row;
+after `.bots save Everard`: `10 | 26353 | 1`. The ledger's `no_starter` rows for 26353 (race1/class1 18,
+class5 7, class8 11, class10 1, `last_seen` <= 13:08:33) were **unchanged** while three bots ran that
+step at 17:47-17:58 — they stopped growing.
+
+**Negative control.** Quest **13661** (Loch Modan, 15 of the EK accept steps that have no source of any
+kind), parked bot, one tick:
+```
+13661 | no_starter | 1 | 10 | 1 | quest 13661: no creature_queststarter row, no gameobject_queststarter row and no item whose StartQuestID is this quest; guide point (-5340, -3020) is 5910 yd away
+```
+**The one case deliberately left out: `QuestRequired = 1` starter items.** Quest **26296**'s item 58117
+("Red Bandana") has exactly one loot row and it is `QuestRequired = 1`, i.e. the core will only roll it
+for a player already on 26296 — a chicken-and-egg starter no hunt can fix. The code recognises that
+(`withoutQuest = true` yields no source) and *reports* it instead of hunting forever:
+```
+26296 | no_starter | 1 | 1 | 7 -> 8 | item 58117 'Red Bandana' is the only thing that starts this quest and the bot does not carry it: its loot can only be rolled for a player already on this quest (creature_loot_template / gameobject_loot_template QuestRequired = 1), so it can never drop before the quest is taken; guide point (-10974, 1564) is 1528 yd away
+```
+**Scope, measured.** Of the 42 quests that have ever recorded `no_starter`, **7 are item-started**
+(123 -> 1307, 184 -> 1972, 26252 -> 57935, 26296 -> 58117, 26353 -> 1357, 26519 -> 58898,
+65995 -> 193874) and **35 are not** — the negative-control family. Of the EK accept steps with no
+creature and no gameobject starter, 20 of 35 are item-started. During the test window the only new
+`no_starter` rows were 13661 (the control), 26296 class1/class8 (the case above) and one transient for
+26356 class8 (a `gameobject_queststarter` the core refused once at 3 yd — patch 0052's own behaviour;
+Trailbot accepted the same quest from the same gameobject minutes later). `RestartCount = 0`, 20 roster
+bots online before and after, `apply-patches.sh --check` OK with 77 patches.
+
+**Test state (changed and restored).** Three bots were parked and their `character_bot_route` cursor
+restored afterwards (guid 6 -> NSTV 492, 7 -> NSTV 369, 10 -> NSTV 493, 12 -> Duskwood 69; 12 was only
+used for the control run and is back on Duskwood 69); all four `character_bot_roster.enabled = 1` and
+online. `Bot.AutoLogin.*` untouched. Item 1357's 11 `creature_loot_template` rows were temporarily set
+to `Chance = 100` for the hunt half and restored to `Chance = 1` with `.reload creature_loot_template`
+(verified row by row afterwards). Item state: the two test bots carry **no** 1357 at the end (the core
+destroyed the starter item on accept, above); five other pool bots (9, 11, 12, 25, 29) carry one each
+from natural play before the test — not injected. The quest log is the one thing not unwound, and it is
+stated rather than hidden: both tested bots ended with 26353, 26354 and 26355 **rewarded** and 26356
+accepted-but-unfinished (their route cursors were restored mid-chain), and the control quest 13661 is in
+no bot's log (only in the ledger).
