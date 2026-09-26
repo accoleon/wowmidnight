@@ -77,7 +77,9 @@ written, not by number) or to [`ROADMAP-done.md`](ROADMAP-done.md) for shipped w
 | 70 | open - small tooling fix | `wowdb2`: `LFGDungeons.db2`'s `Name` column decodes one `record_size` off (names come out as suffixes); numerics are correct, `Map.db2` is fine |
 | 71 | open - **needs your call** | entering a Chromie Time campaign pushes no quests into the log (retail adds the campaign's intro quests); this core implements no such push |
 | 66 | open, low priority | a worldserver **shutdown** with bots in the world asserts in `Object.h:411 GetMap` (bot player, Eastern Kingdoms) |
-| 72 | ✅ done (slice `slice-prereq`) | `prereq_missing` per chain head: a coordinate-less guide step had no walk target (`MoveToResolved` now falls back to the giver/ender's nearest spawn) and the successor cascade missed a race/class-variant prerequisite; the 5 missing quest-giver spawns are staged in `local_sql_fixes/world-staging/` — item 72 in [`ROADMAP-done.md`](ROADMAP-done.md) |
+| 72 | ✅ done (slice `slice-prereq`) | `prereq_missing` per chain head: a coordinate-less guide step had no walk target (`MoveToResolved` now falls back to the giver/ender's nearest spawn) and the successor cascade missed a race/class-variant prerequisite; the 5 missing quest-giver spawns are `local_sql_fixes/world/2026_09_26_07_world_northern_stranglethorn_quest_givers.sql` (the auto-updater applies it at the next restart) — item 72 in [`ROADMAP-done.md`](ROADMAP-done.md) |
+| 73 | open - small hardening | the controller's ten function-static caches are unlocked while maps update on 4 threads (a `std::unordered_map` data race); a mutex per cache or a per-map cache |
+| 74 | open - feature, large | the client's Group Finder *list* (`CMSG_LFG_LIST_*`) is unimplemented (both opcodes `STATUS_UNHANDLED`); the **queue** works - drive LFG tests through it |
 
 Shipped rows of this ranking — and every other shipped item, under the **same numbers** — live in
 [`ROADMAP-done.md`](ROADMAP-done.md) with their design, evidence and patch number.
@@ -1728,3 +1730,27 @@ it from campaign/QuestLine data and the client's own tables), plus a server-side
 the CTR block) do not depend on the quest log; (b) wire the Dragon Isles campaign's intro quest manually in world
 SQL for each faction, if the guide/quest data supports it; (c) implement a generic per-campaign push from a small
 table.
+
+### 73. The controller's function-static caches are not thread-safe (new 2026-09-26)
+
+`BotQuestMgr.cpp` holds ten function-`static` `std::unordered_map` caches (the spawn check, the loot-source indexes, the
+phased-spawn cache, the guide/starter lookups, ...), each looked up and filled without a lock. They are per-*process*
+while `MapUpdate.Threads = 4` runs different maps on different threads, so two bots on two maps touching the same cache
+concurrently is a data race on `std::unordered_map` - a rehash during another thread's `find` is undefined behaviour.
+
+Pre-existing: the newest cache (`FindCreatureSpawn`, item 72) simply follows the pattern the other nine set. The cheapest
+real fix is one mutex per cache or a cache keyed by map - deliberately not taken with item 72, because a controller-wide
+caching change has a bigger blast radius than the bug it fixes. Recorded so it stays a choice rather than an oversight.
+
+### 74. The client's Group Finder *list* is unimplemented (new 2026-09-26)
+
+The modern client's Group Finder has two halves: the **queue** (Random / Specific Dungeon, the `CMSG_LFG_*`
+opcodes) and the **premade list** (`CMSG_LFG_LIST_*`). This core implements the queue (`LFGMgr`) and nothing of the
+list: `CMSG_REQUEST_LFG_LIST_BLACKLIST` and `CMSG_LFG_LIST_GET_STATUS` are registered `STATUS_UNHANDLED` with
+`Handle_NULL` (`Opcodes.cpp:656`, `:973`), so a live client opening that UI gets "Received not handled opcode" and an
+empty window (observed on the live server 2026-09-26). No `LFGList` source exists in this tree - the `LFG_LIST` hits
+are unrelated enums.
+
+Consequence for testing: the LFG work (items 49/52/57) has to be driven through the **queue**, not the premade list.
+Implementing the list is a subsystem (listings, applicants, role slots, the search-result packets), not a data or bot
+change, and a bot group does not need it to queue and enter.
