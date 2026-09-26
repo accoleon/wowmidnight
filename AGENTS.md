@@ -366,6 +366,7 @@ existing Midnight stack; the base server instructions above are unaffected unles
 |**Chromie Time (Timewalking Campaigns)** (`UIChromieTimeExpansionInfo` store + `Player::SetChromieTime` + `characters.chromieTimeExpansionId` + `CONDITION_CHROMIE_TIME` (61) + the LFG mask + effect 277 + the CMSG select shell + `.chromietime`/`.bots chromietime`; patch 0065)|✅ **implemented + verified live (2026-09-26)** — `.chromietime list` prints the 9 records the store holds (5 cata / 6 tbc / 7 wotlk / 8 mop / 9 wod / 10 legion / 14 sl / 15 bfa / 16 df); `.bots chromietime Levelbot cata` sets `field=5 mask=0x9 flags0=1` and flips the shipped terrain-swap conditions (swap 1190 `applies: yes` → `no`); the state round-trips through the character row across a logout/login; `.character level <bot> 81` clears it and returns the bot to Stormwind; since patch 0066 the pool enters the timeline for every bot that reaches level 10 (`Bot 'X' entered Chromie Time 16 (df) at level 10`). Not observable here: the LFG mask (the dataset has no loadable random dungeon) and the client drawing its own timeline list; the gossip option → client-UI ids are taken from this client's `GossipNPCOption.db2` (32282/31216); see *Chromie Time (Timewalking Campaigns)*|
 |**Not grinding on quests the server cannot run** (`State::GivenUpQuests` + `AdvancePastQuest` + `REWINDS_BEFORE_GIVING_UP` + `IsQuestItemForQuest` + `quest_declined` + the PROGRESS_BAR read fix; patch 0067)|✅ **implemented + verified live (2026-09-26)** — a quest whose objective progress does not move across 3 rewinds is given up on for the route and its steps are skipped as a unit (26209, 26569, 176 live), a structural decline is recorded once as `quest_declined` and skipped (26215) with its successors (26228+), the quest-item path only accepts *this quest's* item, and a PROGRESS_BAR objective is no longer read as trackable. The pool's log turned from one quest's rewind loop into real questing (`hunting 'Kobold Miner' for quest 47`); see *Not grinding on quests the server cannot run*|
 |**Rotation condition stack gates** (`self_aura_stacks` / `target_aura_stacks` + the frost mage Ice Lance row + the ClassCodex stack rule; patch 0069)|✅ **implemented + verified live (2026-09-26)** — the first reviewed ClassCodex stack gate ships (spec 64, spell 30455, **2 stacks of aura 44544**), placed at index 2 by `PRIORITY_OVERRIDES` so a proc consumer is actually reached; the manager loads 101 conditions and the row is live in the schema; a withholding gate logs why (`rotation spell 30455 waits for 2 stack(s) of its own aura 44544 (has N)`). The remaining codex steps need a timer column or a proc provider this tree's spell scripts do not produce (no Icicles/Freezing); see *ClassCodex → the compiled rotation*|
+|**Travel executor — the teleport spell** (`BotTravelMgr::LoadTeleports`/`PriceTeleport` + `BotQuestMgr::UpdateTeleportPlan` + `Bot.Travel.Teleport`; patch 0070; roadmap item 5's last crossing mode)|✅ **implemented + verified live (2026-09-26)** — 709 teleport spells indexed (portals that create an object for others excluded, instance-bound landings skipped); a bot's own teleports are its known spells plus the on-use spells of the items it carries, priced as cast + 10 s + the walk from the landing, and only when the landing is on the destination's map and ≥100 yd nearer to it than the bot is. Live: a parked mage 2 200 yd from Stormwind priced `teleport 19 s` against `walk 322 s`, cast 42710 and `landed on map 0 at (-8388, 263)`; a spell whose cast does not move the bot is retired for the session|
 |**ClassCodex-derived cleave gates** (`min_targets` for the steps the client's per-situation lists mark AoE-only; roadmap item 2, `2026_09_25_04_characters_bot_rotation_codex.sql`)|✅ **implemented + verified live (2026-09-25)** — the SBA list is not situation-aware, so six AoE steps were cast on a single target (frost mage Blizzard, frost DK Frostscythe, feral Swipe/Primal Wrath, devastation Pyre, assassination Crimson Tempest); A/B on a parked frost mage: no `190356` against one mob, `190356` ×4 in a 5-mob murloc camp; plus the reviewed havoc Metamorphosis-form steps (`210152` landed in demon form, gated off outside it); see *ClassCodex → the compiled rotation*|
 |**Travel executor — the taxi** (`BotTravelMgr::BoardTaxi` + `BotQuestMgr::UpdateTravelPlan` + `Bot.Travel.Taxi`, patches 0057/0058)|✅ **implemented + verified live (2026-09-25)** — `travelling by taxi: 34 s vs walk 137 s (node 2 -> 582, 1 hop(s), 32 s in the air, fare 0 copper, walk 5 yd to the master + 0 yd from the landing)` → `boarded the taxi` → `landed from the taxi (node 582)`, and the cursor moved on from Goldshire; a destination lying between its own node and another loses the price and is walked, and a hop with no node near it records `no_travel_mode`|
 |**Travel executor — the mount** (`BotTravelMgr::EnsureMountAbility`/`TryStartMount`, patch 0057)|✅ **implemented + verified live (2026-09-25)** — the client's own data already gives a level-10 bot the riding skill and its mount spells (a fresh level-12 bot had `SKILL_RIDING` 150 and knew spell 458 before any bot code ran), so the bot-side path fills gaps (level-tier riding, a mount the core says it can summon) and casts the summon when riding beats walking; the estimate prints the real speed (`already mounted, 14.0 yd/s`) and prices an already-mounted bot at the speed it has|
@@ -1912,6 +1913,52 @@ stacks of {id}", self side only; a target-side count is reported instead of gues
 Nothing else from the codex became expressible: this tree has **no Icicles/Freezing code at all**
 (the sibling `stefalwow` tree does), so a Glacial Spike (5 Icicles) or Freezing-stack row would be
 dead data; the timers and the unlearned proc providers stay open on item 2.
+
+### Travel executor: the teleport spell (2026-09-26, patch 0070)
+
+Roadmap item 5's last crossing mode: a *spell*, which is what the guides' `use the Dalaran
+Hearthstone##223988` / `use Curious Bronze Timepiece##104113` steps and a mage's own teleports are.
+
+* **The index** (`BotTravelMgr::LoadTeleports`) is built from `spell_target_position` ∩ the spell
+  data: the spell must carry a real `TELEPORT_UNITS` effect, land on a world map and **not create
+  anything** - a `Portal: <city>` has the same effect but teleports whoever walks into the object it
+  creates, and 903 of the 1 537 candidate rows are that. 709 spells survive on this data.
+* **The price is per bot** (`PriceTeleport`), because a spellbook and bags are personal: the spells
+  the bot knows (from its spell map) and the on-use spells of the items it carries, intersected with
+  the index. A candidate counts only when its landing is on the destination's map and at least 100 yd
+  *nearer* to the destination than the bot is - otherwise the bot would spend a cooldown to arrive
+  where it stands. Price = the spell's cast time + LibRover's 10 s portal price + the walk from the
+  landing, gated on `SpellHistory::IsReady`.
+* **The plan** (`BotQuestMgr::UpdateTeleportPlan`) dismounts, stands still, casts, waits while
+  `IsBeingTeleported()` (a far teleport is completed by the framework's own acknowledgement, patch
+  0057) and then accepts the landing - which is the *spell's own* coordinate, so a cast that finished
+  without moving the bot is not mistaken for a landing. That case clears the plan, names the
+  coordinates and **retires the spell for the session**: the effect data cannot tell a travel
+  teleport from a portal, so the mode learns from what actually happened instead of assuming.
+* `Bot.Travel.Teleport` (default 1) gates the executor; the margin over the walk is 20 s
+  (`TELEPORT_EXECUTE_SAVING_SECONDS`).
+
+Two diagnostics paid for themselves while building it and stayed: the load line names 12 indexed
+spells (a spell id the client has *retired* looks exactly like a non-teleporter everywhere else -
+`Teleport: Stormwind` **3561** does not exist in this build, the live one is `Dustwallow to Stormwind
+Teleport` **42710**), and a price that found no candidate says which of the bot's known spells has a
+`spell_target_position` row and why it was filtered (`e.g. its spell 42710: its effects do not
+teleport` - exactly how a too-strict first filter was found and dropped).
+
+Verified live (a test mage parked 2 200 yd from Stormwind with its route pointing at a Stormwind
+step):
+
+```
+Bot 'Derek' step 112 travel estimate to (-8382, 325) map 0: walk 322 s (approx: great-circle distance, no mmaps path), mount 204 s (...), teleport 19 s (teleport 'Dustwallow to Stormwind Teleport' (spell 42710), 62 yd from the landing)
+Bot 'Derek' step 112 travelling by teleport: 19 s vs walk 322 s (...)
+Bot 'Derek' step 112 casting the teleport spell 42710 from map 0 at (-10500, 1100)
+Bot 'Derek' step 112 took the teleport spell 42710 and landed on map 0 at (-8388, 263)
+```
+
+Not done, deliberately: a **cross-map** teleport (the mode prices a landing on the destination's map
+only; the portal and transit modes already cross and the route travel drives those), and Zygor's
+per-step `nohearth` switch - **no compiled guide uses it** (`nohearth` appears in the parser and in
+zero guide files), so wiring it would be untestable.
 
 ### A mounted bot cannot cast (patch 0059, 2026-09-25)
 

@@ -20,8 +20,7 @@ See the handoff note at the end of this file.
 | # | item | ease | payoff | live evidence |
 |---|---|---|---|---|
 | 1 | **2** — ClassCodex per-spec condition rows | M–L | M–L | 🔶 the **placement** half (2026-09-25, `PRIORITY_OVERRIDES`) and the **situation** half (the same day: six AoE-on-a-single-target steps turned into `min_targets` gates, plus havoc's demon-form steps) are done and verified live; what remains is the *stack/proc* gates, which need a `self_aura_stacks` column and the spec's proc passives learned |
-| 2 | **5** residual — teleport items / mage teleports, Zygor's `nohearth`, measured hop times | M | **L** | 🔶 slices 1–6 shipped and verified live (`0043`, `0051`, `0057`, `0058`, `0060`, **`0063`**): estimates, the hearthstone, the taxi, the mount, the portal + transit modes, cross-map route travel — and now **the portal lands a bot** (`took the portal (entry 620458) and landed on map 2444`) and **the cross-map taxi flies** (`Varien` Goldshire → Auberdine: 11 hops, 965 s of air, fare 80 182 copper, `taxi flight reached the map boundary; continuing onto map 1 at node 7 of path 2301`). What is left is the other crossing modes: an item or a `Teleport:` spell the bot could cast (`useitem`), Zygor's per-step `nohearth`, measured (rather than estimated) hop times, and scripted rides / vehicles |
-| 3 | **6** residual — `PROGRESS_BAR` objectives | M–L | M | ❌ open — 668 guide steps / 242 quests; partial credit exists, the completion condition does not (`GAMEOBJECT` + `TALKTO` shipped as `0046`–`0048`, `CRITERIA_TREE` is core-credited by design, patch 0055) |
+| 2 | **5** residual — measured hop times (teleport items/mage teleports **shipped** as `0070`; `nohearth` is dead data) | M | M | 🔶 the **teleport spell mode** is in and verified live (`0070`: `teleport 19 s vs walk 322 s` → `took the teleport spell 42710 and landed on map 0 at (-8388, 263)`), so the crossing modes are complete. What is left of the item is **measured** (rather than estimated) hop times: record each real taxi hop / transit ride into a new `characters` table and let `PriceTaxiRoute`/`RideSeconds` prefer it. Zygor's per-step `nohearth` is **not** portable work - the token appears in the client parser and in **zero** guide files, so it cannot be tested || 3 | **6** residual — `PROGRESS_BAR` objectives | M–L | M | ❌ open — 668 guide steps / 242 quests; partial credit exists, the completion condition does not (`GAMEOBJECT` + `TALKTO` shipped as `0046`–`0048`, `CRITERIA_TREE` is core-credited by design, patch 0055) |
 | 3 | **45** creature levels do not scale with a timeline (new 2026-09-26) | **L** (structural) | M–L | ❌ open — `Creature::ApplyLevelScaling` (`Creature.cpp:3122`) builds a spawn's level from the creature difficulty + map/area content tuning with **empty** flags, so a bot in Chromie Time meets spawn-level mobs while its quests scale (`level 5, bot level 16` in the log; quest 47 goes 30 → 60 at bot level 60). Retail scales creatures *per player*; this core has one level per spawn, so the fix is either a per-viewer level/stat path or a bot-side decision (e.g. only pick up content whose spawns are in band). Needs the user's call — see below |
 
 The shipped rows of this ranking (items 37, 36, 4, 9, 6's GAMEOBJECT/TALKTO half, 5's slices
@@ -669,7 +668,7 @@ The random pool is therefore empty for every level and every timeline, which mak
 map/difficulty data for the random categories (a `MapDifficulty` row per category, or a data-side
 copy of the categories' tuning), which is a data project of its own.
 
-## Handoff update (2026-09-26, session 9)
+## Handoff update (2026-09-26, session 9) — extended (patches 0067-0070 + data)
 
 **Series: 66 patches** (`0066-Bots-enter-Chromie-Time-automatically-and-log-th.patch` on top of the
 0065 port); the image is rebuilt from it. **The pool now runs `Bot.AutoLogin.Min = 20` /
@@ -697,3 +696,32 @@ and every bot enters the **Dragon Isles** timeline (16) automatically on reachin
 * **Parallel work**: the four read-only design investigations finished (item 2's stack/proc gates,
   item 5's travel residual, item 6's `PROGRESS_BAR` - now implemented, and the quest-defect triage);
   their findings are items 45-49 and the designs the next patches follow.
+
+### Session 9, second half: what the monitoring pass turned into
+
+**Series: 70 patches** (`0067` through `0070`); the world-data fixes are a local SQL file, and the
+rotation data/tooling is committed beside the series. The pool runs `Bot.AutoLogin.Min = 20` /
+`Max = 40` (21 online while a test bot was being used, 5-bot era is over) and every bot enters the
+**Dragon Isles timeline** on reaching level 10.
+
+| what | patch / file | live evidence |
+|---|---|---|
+| The controller stops grinding on quests the server cannot run | `0067` | `giving up on quest 26209 after 3 rewind(s) with no objective progress`; `declining quest 26215 (...)`; the log's dominant activity became `step 30 (collect) quest 47: hunting 'Kobold Miner'` and the Westfall cursor went step 14 → 141 |
+| A declined quest's successors are skipped too | `0068` | 40 × `skipping quest 26228 as well: its prerequisite 26215 was given up on for this route` |
+| Rotation condition stack gates (item 2) + the frost mage Ice Lance row | `0069` + `tools/rotation-compiler/*` + `local_sql_fixes/characters/2026_09_26_00_*` | `rotation spell 30455 waits for 2 stack(s) of its own aura 44544 (has 1)` then `rotation cast spell 30455`; the row is `spec 64, spell 30455, self_aura 44544, self_aura_stacks 2` and the spell moved from index 6 to 2 |
+| The teleport travel mode (item 5) | `0070` | `teleport 19 s vs walk 322 s (teleport 'Dustwallow to Stormwind Teleport' (spell 42710), 62 yd from the landing)` → `took the teleport spell 42710 and landed on map 0 at (-8388, 263)` |
+| World data: 27 quest starters, 1 gameobject starter, 1 drop source | `local_sql_fixes/world/2026_09_26_01_world_quest_relations.sql` | the file applied as RELEASED with no updater error; `creature_queststarter` for the sampled quests 65118/65120/65992/70124/72709 present, `gameobject_queststarter` for 66000 present, `creature_loot_template.Item = 58952` present (the fork's own row); every row carries its evidence and the file lists what it deliberately did **not** touch |
+
+**New roadmap items recorded this session** (all with the evidence in their section): **45** creature
+levels do not scale with a timeline (needs the user's call: per-player scaling vs a bot-side policy vs
+accept it), **46** quest 26209's objectives are spawn-less and its item has no effect (needs the
+user's call), **47** every created character carries weekly auto-push quest 55660 "Time Trials" as
+COMPLETE with no ender, **49** the LFG random pool is empty dataset-wide (67 random records, 0 with a
+map difficulty), **50** the declined-quest cascade (fixed by `0068`).
+
+**Next (in priority order, untouched):** item 2's remaining codex gates (a timer column and the
+proc-provider passives this tree's scripts do not produce - no Icicles/Freezing anywhere), item 5's
+measured hop times, item 6's `PROGRESS_BAR` (fixed as a *read* in `0067`; nothing else is missing),
+and item 45/46's decisions. The questing side now has a healthy feedback loop: the triage ledger is
+the work list, the controller retires what the server cannot run, and the world-data fixes in
+`local_sql_fixes/world/` are what make the quests *work* instead of merely being skipped.
