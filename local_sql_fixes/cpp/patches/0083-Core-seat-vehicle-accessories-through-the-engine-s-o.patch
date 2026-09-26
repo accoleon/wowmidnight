@@ -1,0 +1,45 @@
+From 47ed5d6475884e58d9bce6a21bfea3e406539230 Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Sat, 26 Sep 2026 13:22:41 -0700
+Subject: [PATCH] Core: seat vehicle accessories through the engine's own ride
+ path (roadmap item 65)
+
+Vehicle::InstallAccessory boarded an accessory with Unit::HandleSpellClick, which casts the *database's*
+npc_spellclick_spells spell. For a player mount that spell is a mount aura (the mammoth's 61424, the yak's
+122729) cast on the vehicle: it seats the accessory, but where the client draws a 'mounted' NPC - standing on
+the ground beside the mount. The Trader's Gilded Brutosaur shows the difference: its spellclick spell (465235)
+is not a ride aura at all, so that call fails ('not a valid vehicle enter aura' in DBErrors) and its passengers
+were placed correctly - the only mount with the right placement - by Unit::EnterVehicle, the engine's hardcoded
+ride aura with the named seat, driven from the accessory's AI (SMART_ACTION_ENTER_VEHICLE).
+
+So an accessory with a named seat is now also boarded through Unit::EnterVehicle. Re-seating is handled by
+Unit::_EnterVehicle (it exits the old ride first), and the spellclick call is kept for its conditions and its
+OnSpellClick hook, so scripted creatures keep their behaviour. Data is untouched: the mammoth and the yak stay
+exactly as TDB has them, and the Brutosaur keeps its verified rows.
+---
+ src/server/game/Entities/Vehicle/Vehicle.cpp | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/src/server/game/Entities/Vehicle/Vehicle.cpp b/src/server/game/Entities/Vehicle/Vehicle.cpp
+index 69d6d307cb..c543651702 100644
+--- a/src/server/game/Entities/Vehicle/Vehicle.cpp
++++ b/src/server/game/Entities/Vehicle/Vehicle.cpp
+@@ -421,6 +421,18 @@ void Vehicle::InstallAccessory(uint32 entry, int8 seatId, bool minion, uint8 typ
+     else
+         _me->HandleSpellClick(accessory, seatId);
+ 
++    // Seat the accessory through the engine's own ride path as well (`Unit::EnterVehicle`: the hardcoded ride
++    // aura with the named seat). The npc_spellclick_spells route above casts the *database's* spell, and for a
++    // player mount that spell is a mount aura cast on the vehicle: it does seat the accessory, but leaves it where
++    // the client draws a "mounted" NPC - standing on the ground beside the vehicle. Measured 2026-09-26 on the
++    // Traveler's Tundra Mammoth and the Grand Expedition Yak (spells 61424 / 122729), while the Trader's Gilded
++    // Brutosaur - whose spellclick spell (465235) is not a ride aura at all, so that call fails and logs "not a
++    // valid vehicle enter aura" - is placed correctly by exactly this path, driven from the accessory's own AI
++    // (`SMART_ACTION_ENTER_VEHICLE`). Re-seating an accessory that is already riding is handled: `Unit::_EnterVehicle`
++    // exits the old ride first, and the join it schedules is the same one, so a named seat is always honoured.
++    if (seatId >= 0)
++        accessory->EnterVehicle(_me, seatId);
++
+     /// If for some reason adding accessory to vehicle fails it will unsummon in
+     /// @VehicleJoinEvent::Abort
+ }
