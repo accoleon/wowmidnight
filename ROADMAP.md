@@ -1516,7 +1516,7 @@ creature the spell creates:
 already wired in our TDB (vehicles, passengers with npcflags, accessory pairings and the orient/say/despawn
 SmartAI) - the Brutosaur is the one passenger mount with no data at all.
 
-### 64. A dungeon teleport the core refuses strands the bot "in the dungeon" forever (found by LfgVerify, 2026-09-26)
+### 64. A dungeon teleport the core refuses strands the bot "in the dungeon" forever — ✅ **fixed 2026-09-26** (patches 0098 + 0099)
 
 `LFGMgr::TeleportPlayer` moves a member in with `Player::TeleportTo`; when that returns false the core sends
 `SMSG_LFG_TELEPORT_DENIED` (result `6` = `LFG_TELEPORT_RESULT_NO_RETURN_LOCATION`) but does **not** roll the member's
@@ -1543,6 +1543,27 @@ Verification for the LFG slice itself is complete: seven acceptance claims re-pr
 kept logs (`stacks/slice-lfgverify-logs-20260926-122636/`), including the role-check handshake - the only path that
 creates one is `LFGMgr::JoinLfg`'s **group** branch (`RoleChecksStore[gguid]` is built under `if (grp)`), which is
 why a solo join never produces a role check and why the manager reaches it only by re-queueing an existing group.
+
+**Fixed 2026-09-26 (`LfgDeniedStrand`).** The LFG state is set *before* the teleport it describes
+(`MakeNewGroup` puts the group in `LFG_STATE_DUNGEON`, `UpdateProposal` every member), and when
+`Player::TeleportTo` returned false the core sent `SMSG_LFG_TELEPORT_DENIED` (result 6) and left everything
+else as it was - so the member was counted as being in a dungeon it never entered, `BotLfgMgr::QueueParty`
+only picks up `LFG_STATE_NONE` members and skips anyone in a group, and nothing teleports twice. Measured
+before: 149/155 'already in LFG state dungeon (5)' / 'in a group' skip lines in two minutes, `characters.lfg_data`
+= `1 2356 5` for a party standing on map 0, and zero further teleport attempts. The refusal now names what it
+observed (map/position/teleport state/result - `TeleportTo`'s refusals are otherwise silent) and rolls a **bot**
+out of the group the way the core rolls a member out of a dungeon run (`Group::RemoveMember` ->
+`LFGGroupScript::OnRemoveMember` -> `LeaveLfg` -> `LFG_STATE_NONE`, `GROUP_REMOVEMETHOD_DEFAULT` and not `LEAVE`,
+which would cast the deserter debuff on the way out of the very state the re-queue needs to reach).
+`MakeNewGroup` re-looks its group up before `SendUpdate()` because the loop can now disband it.
+
+**Decision taken by the batch owner (the slice raised it in its gaps):** the removal is a **bot's** only. A
+human keeps the group - the client's `CMSG_LFG_TELEPORT` has no state precondition, so a transient refusal
+(jumping, falling, dead) is recoverable by pressing the dungeon-finder eye again, and losing the group would be
+worse than the strand this fixes. The diagnostic stays unconditional (patch 0099).
+
+**Not done here, and now their own slices:** a load-time validation of the teleport target (the slice could only
+make a refusal visible, not impossible) and the silent surplus-vs-ineligible skip at `BotLfgMgr.cpp:286`.
 
 ### 65. Mount passengers "drop off" the vehicle (mammoth, yak) - long-standing upstream, deliberately low priority (reported live 2026-09-26)
 
@@ -2015,3 +2036,20 @@ in `LFG_STATE_QUEUED` (or whose session is gone) is released with the same log l
 cancel/disconnect/relog cases explicitly. `BotDungeonMgr` (`src/server/game/Bots/`) owns this; the slice's own report
 marks the inner `LeaveLfg` branch as code-verified only, so the fix should verify it end to end on a stack that can hold
 a real session (the live stack can, with the user's client).
+
+### 77. `objective_no_credit`: a kill step with no creature of its own was skipped (new 2026-09-26, patch 0097)
+
+The largest live non-prerequisite bucket (55 rows / 490 hits) triaged per mechanism by the `ObjectiveNoCredit`
+slice. Its biggest single class is **ours**: the compiled route carries `kill` steps whose `npc_id` is NULL
+(`26779` kill 492 64 hits, `192` kill 296 40 hits, `26778`, `25235`), the controller's `DoKill` saw no creature
+and skipped the step outright, so the quest's MONSTER objectives were never hunted and every turn-in behind them
+failed - which is why the bucket's largest entries are *turn-in* rows naming a `kill` step as the cause. The fix
+resolves the quest's kill-objective creatures (`GetQuestKillTargets` / `GetKillCreditCreatures` /
+`CreatureCreditsKillObjective`) and credits the creature actually killed rather than `step.NpcId`.
+
+The slice's grouping of the whole bucket (hits / rows, live): `26347` collect 58204 71/3, `26209` objective 70/3,
+`26779` turnin (kill 492) 64/3, `26736` turnin (3 MONSTER) 57/3, `26720` turnin 49/1, `192` turnin (kill 296) 40/2,
+then a long tail (`26503`, `26506`, `26777`, `26674`, `26739`, `26269`, `26727`, `26781`, `26685`, `76`, `26778`,
+`176`, `26569`, `5545`, `208`, ...). Its own before/after is on its stack and on a live-HEAD reproduction; the
+batch-level check is the ledger: those quests' `last_seen` must stop advancing after the promote while the rows
+stay as the A-side record.
