@@ -21,7 +21,7 @@ the handoff note at the end of this file.
 | 2 | **5** residual — a portal that lands a bot, the cross-map taxi, teleport items | M | **L** | 🔶 slices 1–5 shipped and verified live (`0043`, `0051`, `0057`, `0058`, **`0060`**): estimates, the hearthstone, the taxi, the mount, **the portal + transit modes and the cross-map route travel** (a bot now travels to a guide on another continent — `Varien` rode the Menethil boat to Theramore on map 1, and a Blasted Lands cursor on map 1 priced portal 149 s vs boat 753 s). What is left: the portal's *landing* was not observed live (the 620xxx portal-room objects accept the cast and never move the bot, the Hellfire portal refuses with `PREVENTED_BY_MECHANIC` (172), phased portals are correctly excluded), plus teleport items / mage teleports, the cross-map taxi's `CMSG_MOVE_SPLINE_DONE`, measured (not estimated) hop times and Zygor's `nohearth` |
 | 3 | **6** residual — `PROGRESS_BAR` objectives | M–L | M | ❌ open — 668 guide steps / 242 quests; partial credit exists, the completion condition does not (`GAMEOBJECT` + `TALKTO` shipped as `0046`–`0048`, `CRITERIA_TREE` is core-credited by design, patch 0055) |
 | 4 | **12** Chromie Time port | **L** | L (structural) | ⛔ not started — the prerequisite for scaled levelling, the guides' dungeon legs and the `Dungeoning` goal; the StefalWoW fork supplies every layer by reference |
-| 5 | **43** — sell the gear the autogear pass does not wear | S–M | M | ❌ open (requested 2026-09-25) — the measured cause of the pool's stalled ITEM objectives: `Everard` and `Furybot` sit at **16/16 backpack slots with both bags full** (the only two bots carrying the ledger's `objective_no_credit` hits), so quest item 58204 could not be stored at all; `Bot.AutoSell.MaxQuality = 3` freed 26 items for 3 622 copper and the same step then looted its quest item |
+| 5 | **43** — sell the gear the autogear pass does not wear | S–M | M | ❌ open (requested 2026-09-25) — the measured cause of the pool's stalled ITEM objectives: `Everard` and `Furybot` sit at **16/16 backpack slots with both bags full** (the only two bots carrying the ledger's `objective_no_credit` hits), so quest item 58204 could not be stored at all; `Bot.AutoSell.MaxQuality = 3` freed 26 items for 3 622 copper and the same step then looted its quest item. The sink is duplicate gear: `Furybot` carries 9× Ghoulfang + 7× Brashclaw's Skewer (both uncommon 2H swords the advisor scores `not an upgrade`), plus 2 items of a type the Zygor map has no key for, which are therefore neither worn nor ever sold |
 
 The shipped rows of this ranking (items 37, 36, 4, 9, 6's GAMEOBJECT/TALKTO half, 5's slices
 1–4, 10, and the Victory Rush question) are kept in `ROADMAP-done.md` with their evidence, and
@@ -441,6 +441,27 @@ Measured live (2026-09-25, the Chasm Slime investigation):
   config produced `auto-sold 26 junk item(s) for 3622 copper (inventory full)` and the very next
   kill logged `looted 'Chasm Slime'` → `objective total 1`. A quality *ceiling* is still not the
   right rule: an epic the bot can never use would clog a slot for good.
+
+**What actually sits in the bags** (measured 2026-09-25 with a throwaway `.bots gear <bot> 999`
+dump that prints each item's quality/class/subclass/inventory type — the world DB has no item
+data, and `ItemSparse.db2` is the one DB2 table the repo's reader cannot decode):
+
+* `Furybot` carries **9× Ghoulfang (`1387`) and 7× Brashclaw's Skewer (`2204`)** — 16 of its 21
+  carried items are duplicates of one uncommon (quality 2) two-handed sword, which the advisor
+  scores `17.70` and `24.16` against the `24.16` it already wears, i.e. `not an upgrade` forever;
+* four more uncommons it can never wear: `2575` (Red Linen Shirt) and `12054` (Demon Band) are
+  `item class 4 subclass 0` — a type the Zygor item-type map has **no key for**, so the advisor
+  neither equips them **nor** flags them for sale, and they are kept until the end of time — plus
+  `2966` (mail legs) and `14090` (cloth legs), which lose to the equipped pair;
+* `Everard`'s 6 backpack slots hold only protected or unsellable things (Hearthstone, two
+  `Quest`-class maps, 8× Refreshing Spring Water and two common scrolls) — i.e. the two bots fail
+  on *different* items, and a quality ceiling would neither clear the 16 duplicates nor the
+  unmapped `class 4 subclass 0` pair.
+
+So the rule has to be the advisor's verdict (as above), and the mapped-type gap is a second,
+smaller fix inside it: an item whose type the map has no key for should not be *silently
+permanent*, so the sweep should fall back to the quality ceiling for a type the advisor cannot
+judge.
 
 **The rule to implement:** once the autogear pass has made its choices, an item the advisor would
 never equip (for the bot's rotation spec and slot) is vendor trash, whatever its quality. The
