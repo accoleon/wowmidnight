@@ -1458,6 +1458,24 @@ vehicle). The Brutosaur's rows had 0 and its passengers persisted after a dismou
 mammoth's and the yak's (item 63). The **drop-off** above is unaffected by that column - a minion seats exactly the
 same way, and all three mounts show it.
 
+**TRIED AND REVERTED (2026-09-26, same day) - do not re-apply the recipe below.** Applying the Brutosaur's recipe to
+all six mammoth/yak NPCs made things **worse**, and the user's live test says exactly why:
+
+* the **yak** kept spawning its passengers on the ground *and lost its despawn* - the automatic install had them
+  seated (which is what made `minion 1` work), and the AI's `EnterVehicle` every second unseated them, so the
+  vehicle's uninstall had nothing to remove;
+* on the **mammoth** only one passenger appeared at all (Gnimo; Hakmud never spawned) - `Vehicle::InstallAccessory`
+  **unsummons** an accessory whose seat it cannot take ("if for some reason adding accessory to vehicle fails it
+  will unsummon"), so the AI and the install were racing for the same seat.
+
+The difference from the Brutosaur is exactly that: **nothing else seats the Brutosaur's passengers** (its install
+cannot complete the join here), so the AI's board has no rival - while the mammoth and the yak are seated by the
+install, and any AI re-enter fights it. So this is **not** expressible as data; the placement belongs in
+`Vehicle::InstallAccessory`'s seating path, i.e. a core change. Reverted the same evening (the six `id = 10` rows
+deleted, the yak's `ainame` back to empty), which restored the known-good state: both mounts spawn their
+passengers on the ground again and despawn them on a dismount. Recorded for whoever picks this up - the recipe
+below is what *not* to do here, and why.
+
 **The fix is now known, from the Brutosaur (item 63, verified live 2026-09-26).** That mount's passengers
 mount *and* place correctly because their seat is driven by their own AI:
 
@@ -1475,7 +1493,7 @@ this is a **data** fix, not upstream core behaviour, and a small one:
 | Grand Expedition Yak | 62821 Mystic Birdhat / 62822 Cousin Slowhands (62809) | 0 / 1 | both parts - measured: `ainame` **empty** and **zero** `smart_scripts` rows, so the yak's passengers have no AI at all |
 
 One `UPDATE`-event `ENTER_VEHICLE` row per NPC (a free `smart_scripts.id`; the mammoth NPCs already carry rows, the
-yak's carry none), plus `ainame = 'SmartAI'` for the two yak passengers. **Not applied**: the user called this low priority, and it touches two
+yak's carry none), plus `ainame = 'SmartAI'` for the two yak passengers. **Do not ship this** - see the reverted attempt at the top of this item. **Not applied**: the user called this low priority, and it touches two
 mounts that currently despawn correctly - the recipe is recorded so it is a small change whenever it is wanted.
 
 ### 66. A worldserver shutdown with bots in the world asserts in `Object.h:411 GetMap` (pre-existing, low priority; live evidence 2026-09-26)
