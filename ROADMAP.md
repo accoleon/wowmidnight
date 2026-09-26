@@ -22,7 +22,6 @@ See the handoff note at the end of this file.
 | 1 | **2** — ClassCodex per-spec condition rows | M–L | M–L | 🔶 the **placement** half (2026-09-25, `PRIORITY_OVERRIDES`) and the **situation** half (the same day: six AoE-on-a-single-target steps turned into `min_targets` gates, plus havoc's demon-form steps) are done and verified live; what remains is the *stack/proc* gates, which need a `self_aura_stacks` column and the spec's proc passives learned |
 | 2 | **5** residual — teleport items / mage teleports, Zygor's `nohearth`, measured hop times | M | **L** | 🔶 slices 1–6 shipped and verified live (`0043`, `0051`, `0057`, `0058`, `0060`, **`0063`**): estimates, the hearthstone, the taxi, the mount, the portal + transit modes, cross-map route travel — and now **the portal lands a bot** (`took the portal (entry 620458) and landed on map 2444`) and **the cross-map taxi flies** (`Varien` Goldshire → Auberdine: 11 hops, 965 s of air, fare 80 182 copper, `taxi flight reached the map boundary; continuing onto map 1 at node 7 of path 2301`). What is left is the other crossing modes: an item or a `Teleport:` spell the bot could cast (`useitem`), Zygor's per-step `nohearth`, measured (rather than estimated) hop times, and scripted rides / vehicles |
 | 3 | **6** residual — `PROGRESS_BAR` objectives | M–L | M | ❌ open — 668 guide steps / 242 quests; partial credit exists, the completion condition does not (`GAMEOBJECT` + `TALKTO` shipped as `0046`–`0048`, `CRITERIA_TREE` is core-credited by design, patch 0055) |
-| 4 | **12** Chromie Time port | **L** | L (structural) | ⛔ not started — the prerequisite for scaled levelling, the guides' dungeon legs and the `Dungeoning` goal; the StefalWoW fork supplies every layer by reference |
 
 The shipped rows of this ranking (items 37, 36, 4, 9, 6's GAMEOBJECT/TALKTO half, 5's slices
 1–4, 10, the Victory Rush question, and item 43 — *sell what the autogear pass does not wear*)
@@ -364,75 +363,6 @@ ledger (item 7 → 25) records the steps that still fail for this reason as
 `objective_unhandled` rows, with the objective type and id in `detail`, so the work list
 fills up as the bots hit them.
 
-### 12. Chromie Time (Timewalking Campaigns) server support — port from the StefalWoW fork (new 2026-09-25)
-
-**Why it matters for the bots.** The Zygor/RXP routes are written assuming Chromie Time is
-active: each guide is a *band* of scaled expansion content, and our bots are running
-`Leveling Guides\Classic (1-70)\…Elwynn Forest (1-70)` today. Without CT a bot that out-levels
-the band sees grey quests (XP collapses) while the guide keeps pointing at them, the guides'
-dungeon legs and the `Dungeoning` goal have no expansion-scoped LFG pool to use, and the
-CT conditional/terrain flags are the same phasing dimension item 10's phase-aware target search
-would otherwise trip over silently. It is the structural prerequisite for scaled levelling, not
-a nicety.
-
-**What upstream already gives us** (so the port is smaller than it looks): the update fields
-`UF::ActivePlayerData::UiChromieTimeExpansionID` (`UpdateFields.h:1454`) and
-`UF::CTROptions::ChromieTimeExpansionMask` (`:542`), the gossip option id
-`GossipOptionNpc::ChromieTimeNpc = 40 /*NYI*/` (`GossipDef.h:79`), the `DBCEnums.h` Chromie Time
-constants, the `UIChromieTimeExpansionInfo` DB2 store + metadata, and the ModifierTree 300/301/304
-cases in `CriteriaHandler.cpp`. **Missing**: the packet + handler, `CONDITION_CHROMIE_TIME`, the
-gossip-40 implementation, `Player::SetChromieTime` + its level gates, the persistence column and
-its save/load, the LFG mask parameter, the hotfix loader, the `.chromietime` command and the data.
-
-**What the fork provides** (`stefalwow/`, HEAD `b5d94105`; found 2026-09-25, replacing the
-"NokrebCore's ChromieTime needs their C++" verdict with readable sources):
-
-| Layer | Fork reference |
-|---|---|
-| Packet + handler | `WorldSession::HandleChromieTimeSelectExpansion` (`MiscHandler.cpp:1382`) with `ChromieTimeSelectExpansion`/`…Success` packets; validates the `PlayerInteractionType::ChromieTime` interaction, the level band, and that the value is a `UIChromieTimeExpansionInfo.ID` (DB2 record id, **not** an `Expansions` enum); id `0` = deselect |
-| Player state | `Player::SetChromieTime(int32)` + `SetChromieTimeConditionalFlags(bool)` (`Player.cpp:33601`), writing `UiChromieTimeExpansionID` + `ChromieTimeExpansionMask` (`Player.cpp:18825-18838`) |
-| Level gates | min `10`, entry max `70`, force-cleared at `81` (`Player.h:2520-2522`, `Player.cpp:2320`), citing the 12.0.1 patch note |
-| Persistence | `characters.chromieTimeExpansionId` (+ `timerunningSeasonId`), saved/loaded at `Player.cpp:21337/21490`, re-applied at login |
-| Gossip + command | `GossipOptionNpc::ChromieTimeNpc` handled (`Player.cpp:14661`), the NPC script in `scripts/World/npcs_special.cpp`, `.chromietime` in `cs_misc.cpp` (their RBAC is **1000** — collides with our `.bots` range) |
-| Condition | `CONDITION_CHROMIE_TIME = 61` (`ConditionMgr.h:123`), `ConditionValue1` = a `UIChromieTimeExpansionInfo` id validated against the DB2 store (`0` = any), evaluated at `ConditionMgr.cpp:710/946` |
-| LFG | `GetRandomAndSeasonalDungeons(…, uint32 chromieTimeExpansionMask = 0)` + the filter `!(mask & (1u << dungeon.expansion))` (`LFGMgr.cpp:1766-1772`, `:2233`), caller passing `CtrOptions->ChromieTimeExpansionMask` (`LFGHandler.cpp:148`) |
-| Data | `sql/custom/characters/ChromieTime_characters.sql` (the columns), `sql/custom/hotfixes/ChromieTime_hotfixes.sql` (`ui_chromie_time_expansion_info` as a hotfix table + the loader at `HotfixDatabase.cpp:2219`), `sql/custom/world/Systems/ChromieTime_world.sql` (145 lines of `conditions` rows with type 61 gating world content per CT, e.g. *"Blasted Lands WoD terrain: not active in TBC CT"*) |
-
-**Bot-relevant shortcut:** bots never receive packets or open gossip, so the bot-facing core is
-only *state + conditions + LFG filter* — settable server-side (`SetChromieTime(id)` on login, or a
-`.bots chromietime <botname> <expansion|off>` command with RBAC `1009`). The packet and gossip-40
-paths are the human-facing shell and can land in a second patch.
-
-**Port plan (in order, each step with its acceptance check):**
-1. **Data first.** Read our client's `ui_chromie_time_expansion_info` records from build **69875**
-   and record the mapping (CT id ↔ `Expansions` enum ↔ the guide bands). Decide client-data-only
-   vs the fork's hotfix-table route (the hotfix path buys shippable custom entries + the loader).
-2. **Persistence + state.** The `characters` column, the SEL/REP statements, `SetChromieTime` and
-   the login re-apply, the level gates. *Accept:* set the state, relog, the field and the
-   `character` row still match; a level-81 character has it cleared.
-3. **Condition type 61.** Add, validate and evaluate `CONDITION_CHROMIE_TIME`. *Accept:* a
-   `conditions` row with type 61 flips a canary (a creature/GO condition) when the state changes.
-4. **LFG filter.** Add the mask parameter + the filter and pass it from the handler. *Accept:* the
-   random-dungeon pool for a bot in CT-`Cata` contains no Classic/Wrath dungeons.
-5. **Bot command.** `.bots chromietime <botname> <expansion|off>` (RBAC `1009`) so the state can be
-   driven without a client.
-6. **Packet + gossip-40 + `.chromietime`** for human players (the fork's shell), RBAC renumbered.
-7. **Data rows**: review the fork's world conditions file per row (terrain swaps), and add the CT
-   NPC spawn/gossip rows only if the live NPC is wanted.
-8. **End-to-end verify:** a bot with CT set earns XP on a quest the same bot would find grey
-   without it; the state survives a restart; the LFG pool is expansion-scoped; a terrain row
-   flips; nothing changes for a character past the deactivation level.
-
-**Risks / gotchas:** their client is 68887 (repack) vs our **69875** — take the expansion records
-from our DB2, never their hotfix rows; `lfg_dungeon_data.expansion` must actually be populated
-before the filter does anything; RBAC `1000` collides with `.bots` (`1000-1008`) — use `1009`;
-the CHROMIE_TIME condition is server-side, so bots need no client support; `CTROptions`
-conditional flags interact with item 10's phase-aware search.
-
-**Packaging:** our own patch(es) in the series (the travel estimator takes `0043`, so this starts
-at `0044`), authored on the `bots` branch and published with `work.sh publish` like everything
-else. → `AGENTS.md` (a *Chromie Time* section once it lands).
-
 ## Handoff update (2026-09-25, session 3)
 
 **Series: 59 patches** (`0059-Bots-dismount-before-a-cast-a-mounted-player-casts-n.patch`);
@@ -601,6 +531,41 @@ series; the live config's test-only `Bot.AutoLogin.Max = 8` is back to `5`.
   (parked, level 1) and `Havoctest` (parked on map 1, level 20) — all `enabled = 0`; their cursors
   were cleared for the test and now carry whatever the test selected.
 * **Next**: the open items are unchanged (item 2's stack/proc gates, item 5's teleport items /
-  `nohearth` / measured hop times, item 6's `PROGRESS_BAR`, item 12's Chromie Time), plus the two
-  quest-side defects from the session-6 handoff (quest 26209's item-use objective and quest 26347's
-  rejected choose-reward).
+  `nohearth` / measured hop times, item 6's `PROGRESS_BAR`), plus the two quest-side defects from the
+  session-6 handoff (quest 26209's item-use objective and quest 26347's rejected choose-reward).
+
+## Handoff update (2026-09-26, session 8)
+
+**Series: 65 patches** (`0065-Bots-Chromie-Time-Timewalking-Campaigns-server-suppo.patch`, applied by
+the image build; `apply-patches.sh --check` OK); `trinitycore/` is on the `bots` dev branch with the
+commit (`433fa05169`) published, and the local image is rebuilt from it (the C++ is in the image; the
+world data is bind-mounted and re-applied by the updater). The five-bot pool is up
+(`RestartCount = 0`) and item 12 — **Chromie Time** — **shipped**: the design, the evidence and the
+gaps are in `ROADMAP-done.md` item 12 and `AGENTS.md` *Chromie Time (Timewalking Campaigns)*.
+
+* **What landed**: the UIChromieTimeExpansionInfo DB2 store (client data + the two hotfix tables),
+  `Player::SetChromieTime` + the level band (entry 10..69, hard exit at 81 with the return to the
+  capital), `characters.chromieTimeExpansionId` with its save/load, `CONDITION_CHROMIE_TIME` (61),
+  the LFG timeline mask, `SPELL_EFFECT_SET_CHROMIE_TIME`, the CMSG select handler + gossip-40 shell +
+  the `npc_chromie_timewalking` deselect script, `.chromietime [list|off|<era|id>]` (RBAC 1012) and
+  **`.bots chromietime <botname> [<era|record id>|off]`** (RBAC 1013) — the path a bot uses, since
+  bots never receive packets.
+* **Verified live**: the state round-trips through the character row (`field=5 mask=0x9 flags0=1`
+  before and after a relog), the shipped world condition rows flip with it (terrain swap 1190
+  "applies: yes" → "no" in the Cataclysm timeline), and `.character level <bot> 81` clears it.
+* **Known gaps (both recorded in `ROADMAP-done.md` item 12)**: the LFG random pool is empty for
+  *everyone* in this dataset (67 `LFG_TYPE_RANDOM` records, 0 with a map difficulty, so
+  `LoadLFGDungeons` drops them all), so the mask filter is wired but unobservable; and the client's
+  own rendering (the timeline list opening, the CTR packet being accepted) can only be seen with a
+  game client — the option → client-UI ids themselves come from this client's `GossipNPCOption.db2`
+  (records 32282/31216 for options 51901/51902).
+* **Test state**: `Levelbot` was levelled to 80/81 and back to 16 and left with the timeline off;
+  `Hadrian` had a timeline set and cleared. Every bot's `chromieTimeExpansionId` is 0 and the 5-bot
+  pool is intact. **Chromie Time is a `Player` state, so players and bots share it** — a human picks
+  a timeline from Chromie's gossip menu (option 51901/51902 → the client's own timeline UI, then
+  CMSG_CHROMIE_TIME_SELECT_EXPANSION), a bot gets it from `.bots chromietime` (or its row); nothing
+  auto-selects one for either side, and both are bound by the same entry band 10..69 and the level-81
+  hard exit.
+* **Next**: unchanged open items (item 2's stack/proc gates, item 5's remaining crossing modes, item
+  6's `PROGRESS_BAR`), and — now that the state exists — a *bot policy* decision: whether the pool
+  should enter a timeline on its own (nothing sets one automatically today).

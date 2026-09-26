@@ -4,7 +4,28 @@ Project to stand up a TrinityCore **master** (12.x / Midnight, client build **69
 server on this machine using Docker Compose, per
 <https://trinitycore.info/install/Core-Installation/Docker>.
 
-Last updated: **2026-09-25** (patch 0064: **every compiled guide is a selectable route** — a
+Last updated: **2026-09-26** (patch 0065: **Chromie Time (Timewalking Campaigns)** — the port from
+the StefalWoW fork, and the last structural prerequisite for scaled levelling: the guide routes are
+*bands* of an expansion's content, so without a timeline a bot that out-levels its band sees grey
+quests while the guide keeps pointing at them. Upstream already had the two update fields
+(`ActivePlayerData::UiChromieTimeExpansionID`, `CTROptions::ChromieTimeExpansionMask` +
+`ConditionalFlags`), the DB2 metadata, the gossip option id 40 with its interaction type, both
+opcodes, `SPELL_EFFECT_SET_CHROMIE_TIME` and the ModifierTree cases that read the state; everything
+between them is new: the `UIChromieTimeExpansionInfo` **DB2 store** (+ the two hotfix tables, the
+records coming from the client file), `Player::SetChromieTime` with the **level band** (entry 10..69,
+hard exit at 81 returning the character to its capital) and the era helpers,
+`characters.chromieTimeExpansionId` with its save/load and login re-apply, **`CONDITION_CHROMIE_TIME`
+(61)**, the **LFG timeline mask**, effect 277, the CMSG select handler + the gossip-40 shell +
+`npc_chromie_timewalking`, `.chromietime [list|off|<era|id>]` (RBAC 1012) and — because bots never
+receive packets — **`.bots chromietime <botname> [<era|record id>|off]`** (RBAC 1013). Verified live:
+`field=5 mask=0x9 flags0=1` after `.bots chromietime Levelbot cata`, the shipped terrain-swap rows
+flip with it (swap 1190 `applies: yes` → `no`), the state survives a relog through the character row,
+and `.character level <bot> 81` clears it. Two gaps are recorded rather than papered over: this
+dataset has **no loadable random LFG dungeon at all** (67 `LFG_TYPE_RANDOM` records, 0 with a map
+difficulty), so the mask filter is wired but unobservable, and no check here can see the client draw
+its timeline list (the option → client-UI ids do come from this client's own `GossipNPCOption.db2`);
+see *Chromie Time (Timewalking Campaigns)*; patch 0064: **every compiled
+guide is a selectable route** — a
 coverage check found the compiled data nearly complete (645 guides / 147 862 steps, 17 950 of
 17 951 referenced quests present, 569 map-resolved) but only **57 of 645** guides reachable, because
 `bot_guide_map` held just the 13 hand-authored race starter guides and everything else hung off
@@ -235,9 +256,10 @@ existing Midnight stack; the base server instructions above are unaffected unles
 > [`ROADMAP-done.md`](ROADMAP-done.md)** (same item numbers, with their design, evidence and
 > patch). This file keeps the current
 > status, the architecture/feature sections, the configuration and the build/verify
-> commands. Handoff summary as of 2026-09-25: the
-> series is 34 patches, five human bots level and quest the Zygor routes on the local
-> image, and each bot's route frontier is persisted in `characters.character_bot_route`.
+> commands. Handoff summary as of 2026-09-26: the
+> series is 65 patches, five human bots level and quest the Zygor routes on the local
+> image, each bot's route frontier is persisted in `characters.character_bot_route`, and
+> Chromie Time (patch 0065) is settable per bot with `.bots chromietime`.
 
 > **Verified live in the P0 run (2026-09-24):** `skipped 21 already-satisfied step(s),
 > now at 29/155` (the pre-filter jumps to the frontier in one tick);
@@ -328,6 +350,7 @@ existing Midnight stack; the base server instructions above are unaffected unles
 |**Sell what the gear advisor does not wear** (`BotLootMgr::SellSurplus` + the `Bot.AutoSell.Interval` sweep, patch 0062; roadmap item 43)|✅ **implemented + verified live (2026-09-25)** — the quality ceiling could not clear the silt (the sink is *uncommon* duplicate gear), so the advisor's verdict decides: an item is sold when it is not an upgrade and not a future upgrade (`BotGearVerdict::FutureUpgrade` — a type-level or required-level gate). First sweep: Trailbot 11 / Furybot 20 / Levelbot 15 / Hadrian 16 / Everard 2 items sold, carried items 12–16 → 1–4; quest items, containers, worn gear, heirlooms and zero-price items untouched; see *Selling what the advisor does not wear*|
 |**Travel executor — the cross-map taxi, and a portal that lands** (`BotMgr::ContinueTaxiAtMapBoundary` + the cross-map price + the route-travel taxi branch, patch 0063; roadmap item 5's residual)|✅ **implemented + verified live (2026-09-25)** — the taxi now prices an off-map destination (`taxi 1049 s (node 582 -> 26, 11 hop(s), 965 s in the air, fare 80182 copper)`; it refused any before) and the route travel acts on it; the *map change* a client triggers with `CMSG_MOVE_SPLINE_DONE` is done by `BotMgr` (`taxi flight reached the map boundary; continuing onto map 1 at node 7 of path 2301` → `arrived on map 1 for guide '...Darkshore (5-70)'`). The portal mode's landing is verified too (`took the portal (entry 620458) and landed on map 2444`); see *Travel executor: the portal lands a bot, and the cross-map taxi*|
 |**Guide selection: every compiled guide is a candidate** (`bot_guide_map` derived from the guides' own band/faction data + the light candidate index, patch 0064)|✅ **implemented + verified live (2026-09-25)** — the table held only the 13 starter guides, so 57 of the 645 compiled guides were reachable; it is now derived (faction from the steps, band from Zygor's label/the step band, `priority = min_level * 1000 + steps`) and `SelectRoute` loads only the winner: **292–313 guides selectable per level band** (57 before), `loaded 624 route candidate(s)` at startup, `Human Starter` still wins at level 1 and the pool's cursors are untouched; see *Guide selection: every compiled guide is a candidate*|
+|**Chromie Time (Timewalking Campaigns)** (`UIChromieTimeExpansionInfo` store + `Player::SetChromieTime` + `characters.chromieTimeExpansionId` + `CONDITION_CHROMIE_TIME` (61) + the LFG mask + effect 277 + the CMSG select shell + `.chromietime`/`.bots chromietime`; patch 0065)|✅ **implemented + verified live (2026-09-26)** — `.chromietime list` prints the 9 records the store holds (5 cata / 6 tbc / 7 wotlk / 8 mop / 9 wod / 10 legion / 14 sl / 15 bfa / 16 df); `.bots chromietime Levelbot cata` sets `field=5 mask=0x9 flags0=1` and flips the shipped terrain-swap conditions (swap 1190 `applies: yes` → `no`); the state round-trips through the character row across a logout/login; `.character level <bot> 81` clears it and returns the bot to Stormwind. Not observable here: the LFG mask (the dataset has no loadable random dungeon) and the client drawing its own timeline list; the gossip option → client-UI ids are taken from this client's `GossipNPCOption.db2` (32282/31216); see *Chromie Time (Timewalking Campaigns)*|
 |**ClassCodex-derived cleave gates** (`min_targets` for the steps the client's per-situation lists mark AoE-only; roadmap item 2, `2026_09_25_04_characters_bot_rotation_codex.sql`)|✅ **implemented + verified live (2026-09-25)** — the SBA list is not situation-aware, so six AoE steps were cast on a single target (frost mage Blizzard, frost DK Frostscythe, feral Swipe/Primal Wrath, devastation Pyre, assassination Crimson Tempest); A/B on a parked frost mage: no `190356` against one mob, `190356` ×4 in a 5-mob murloc camp; plus the reviewed havoc Metamorphosis-form steps (`210152` landed in demon form, gated off outside it); see *ClassCodex → the compiled rotation*|
 |**Travel executor — the taxi** (`BotTravelMgr::BoardTaxi` + `BotQuestMgr::UpdateTravelPlan` + `Bot.Travel.Taxi`, patches 0057/0058)|✅ **implemented + verified live (2026-09-25)** — `travelling by taxi: 34 s vs walk 137 s (node 2 -> 582, 1 hop(s), 32 s in the air, fare 0 copper, walk 5 yd to the master + 0 yd from the landing)` → `boarded the taxi` → `landed from the taxi (node 582)`, and the cursor moved on from Goldshire; a destination lying between its own node and another loses the price and is walked, and a hop with no node near it records `no_travel_mode`|
 |**Travel executor — the mount** (`BotTravelMgr::EnsureMountAbility`/`TryStartMount`, patch 0057)|✅ **implemented + verified live (2026-09-25)** — the client's own data already gives a level-10 bot the riding skill and its mount spells (a fresh level-12 bot had `SKILL_RIDING` 150 and knew spell 458 before any bot code ran), so the bot-side path fills gaps (level-tier riding, a mount the core says it can summon) and casts the summon when riding beats walking; the estimate prints the real speed (`already mounted, 14.0 yd/s`) and prices an already-mounted bot at the speed it has|
@@ -1055,6 +1078,7 @@ runtime without editing `Bot.Enabled`:
 .bots teleport <botname> creature <entry>     # ... or at the nearest spawn of a creature entry
 .bots position <botname>                      # where the bot is NOW (live for an online bot)
 .bots save   [<botname>]                      # flush the character row, so a DB read is trustworthy
+.bots chromietime <botname> [<era|id>|off]    # the bot's Chromie Time timeline (online: applied live; parked: written)
 .bots list                                    # pool state + active bot sessions (account, goal, rotation, frontier)
 ```
 
@@ -1088,8 +1112,10 @@ Access is gated by eight new RBAC permissions in the reserved **custom 1000+ ran
 | `RBAC_PERM_COMMAND_BOTS_TELEPORT` | 1009 | `.bots teleport` |
 | `RBAC_PERM_COMMAND_BOTS_POSITION` | 1010 | `.bots position` |
 | `RBAC_PERM_COMMAND_BOTS_SAVE` | 1011 | `.bots save` |
+| `RBAC_PERM_COMMAND_CHROMIE_TIME` | 1012 | `.chromietime` |
+| `RBAC_PERM_COMMAND_BOTS_CHROMIE_TIME` | 1013 | `.bots chromietime` |
 
-All twelve are linked to role **192** (`administrator`), which
+All fourteen are linked to role **192** (`administrator`), which
 `rbac_default_permissions` maps to security level **3** (`SEC_ADMINISTRATOR`) only. The
 rows are installed by `sql/updates/auth/master/2026_09_23_01_auth.sql` (login/logout),
 `.../2026_09_23_02_auth.sql` (invite), `.../2026_09_23_03_auth.sql` (create/list),
@@ -3177,6 +3203,104 @@ every zone, i.e. it separates nothing), and `creature_template`/`creature_templa
 no level either. A bot with a cursor — every pool bot — follows Zygor's `next=` chain as before and
 is unaffected.
 
+### Chromie Time (Timewalking Campaigns) (2026-09-26, patch 0065)
+
+Chromie Time — retail's "Timewalking Campaigns" — is the player state that puts a levelling
+character into *one expansion's* timeline: the world and its content scale to the band, and the
+timeline's era mask scopes what the client offers (the random dungeon pool here). For the bots it is
+the structural prerequisite for scaled levelling: the Zygor/RXP routes are written *as* bands of an
+expansion's content, so without a timeline a bot that out-levels its band sees grey quests while its
+guide keeps pointing at them.
+
+Ported from the StefalWoW fork (`stefalwow/`, HEAD `b5d94105`, a readable 12.x fork), which carries
+every layer; the design table, per-layer references and the port plan were recorded in `ROADMAP.md`
+item 12 (now in `ROADMAP-done.md`).
+
+**What upstream already had** (so the port is smaller than it looks): the update fields
+`ActivePlayerData::UiChromieTimeExpansionID` and `CTROptions::{ChromieTimeExpansionMask,
+ConditionalFlags, FactionGroup}`, the DB2 metadata `UIChromieTimeExpansionInfoMeta`, the gossip
+option id `GossipOptionNpc::ChromieTimeNpc` (= 40) and its `PlayerInteractionType`, both opcodes
+(`CMSG_CHROMIE_TIME_SELECT_EXPANSION` / `SMSG_CHROMIE_TIME_SELECT_EXPANSION_SUCCESS`),
+`SPELL_EFFECT_SET_CHROMIE_TIME` (277 — dispatched to `EffectNULL`) and the ModifierTree cases
+`PlayerIsInChromieTime` (300) / `PlayerIsInAnyChromieTime` (301) /
+`PlayerInChromieTimeForScaling` (304) in `AchievementMgr::ModifierTreeSatisfied`, which read exactly
+the two fields this patch writes. That last point matters: **PlayerConditions already gated on a
+timeline start working** the moment the state is set, with no further core work.
+
+**What ships:**
+
+|Layer|Where|
+|---|---|
+|DB2 store|`UIChromieTimeExpansionInfoEntry` + `UIChromieTimeExpansionInfoLoadInfo` + `sUIChromieTimeExpansionInfoStore` (`LOAD_DB2`), the three hotfix statements and the two hotfix tables (`sql/updates/hotfixes/master/2026_09_26_00_hotfixes.sql`). The records are the **client's** (`Data/dbc/.../UIChromieTimeExpansionInfo.db2`); nothing is compiled from the addon|
+|Player state|`Player::SetChromieTime(int32)` — writes `UiChromieTimeExpansionID`, the record's `ExpansionMask` into `CTROptions::ChromieTimeExpansionMask`, the low `ConditionalFlags[0]` bit via `SetChromieTimeConditionalFlags`, refreshes `FactionGroup`, sends the `[previous, current]` CTR block and calls `PhasingHandler::OnConditionChange` (the flags feed content tuning and the phasing conditions)|
+|Level band|`Player::ChromieTimeMinLevel = 10`, `ChromieTimeMaxEntryLevel = 70`, `ChromieTimeDeactivationLevel = 81`; `GiveLevel` force-clears at 81 and teleports the character to its faction capital|
+|Era helpers|`Player::GetChromieTimeEraName(mask)` (the mask's **highest** bit is the timeline's own era — the Cataclysm record carries the Classic bit too) and `ResolveChromieTimeExpansion(text)` (era keyword or record id), so a command can say `cata` instead of `5`|
+|Persistence|`characters.chromieTimeExpansionId` (`smallint unsigned`, `sql/updates/characters/master/2026_09_26_00_characters.sql`), in the character SELECT/INSERT/UPDATE, re-applied on login **unless** the character is at or above the deactivation level (a stale row cannot resurrect a timeline). The login burst also sends the CTR block once (with an empty previous block) to every player, as retail does|
+|Condition|`CONDITION_CHROMIE_TIME = 61`: `Condition::Meets` (0 = any timeline, else the exact record id), the searcher-type mask (`GRID_MAP_TYPE_MASK_PLAYER`), `isConditionTypeValid` (the id must exist in the store) and the `StaticConditionTypeData` name entry|
+|LFG|`LFGMgr::GetRandomAndSeasonalDungeons(..., uint32 chromieTimeExpansionMask = 0)` filters the random/seasonal pool to the mask's eras (the bits are `Expansions` values), the lock-status path returns `LFG_LOCKSTATUS_HAS_RESTRICTION` outside it, and `SendLfgPlayerLockInfo` passes the player's mask|
+|Spell|`Spell::EffectSetChromieTime` for effect 277 (`MiscValue` = the record id, `0` clears, validated against the store)|
+|Client shell|`WorldSession::HandleChromieTimeSelectExpansion` (gossip vendor + the open `ChromieTime` interaction + band + record validated), the success packet, the opcode registration, `GossipOptionNpc::ChromieTimeNpc` now starting its interaction instead of being `NYI`, the `npc_chromie_timewalking` script (the "return to the present" gossip option → `SetChromieTime(0)`) and `.chromietime [list \| off \| <era\|record id>]` (RBAC 1012)|
+|Bot path|`.bots chromietime <botname> [<era\|record id>\|off]` (RBAC 1013, console-capable) through `BotMgr::Get/SetBotChromieTime`: applied **live** to an online bot, **written to the row** of a parked one — the same online/parked split as `.bots teleport`. Bots never receive packets, so this is the path that matters for the framework|
+|World data|`local_sql_fixes/world/2026_09_26_00_world_chromie_time.sql`: 19 `CONDITION_CHROMIE_TIME` terrain-swap rows ("this era's terrain is not shown in that timeline": Blasted Lands WoD 1190, Silithus Wound 1817, both MoP gunships 1066/1074, Dragonmaw Port 736, Mount Hyjal 719), Chromie's gossip menu **25426** options (the menu `creature_template_gossip` already binds her to, which had **no** options, so the timeline UI was unreachable) with their state conditions, and the deselect script binding|
+
+**Verified live** (dev-loop binary, 5-bot pool, `worldserver/bnetserver/db` `RestartCount = 0`):
+
+```
+TC> chromietime list
+|cffffd0005|r - cata (expansion mask 0x9, content tuning 1702)
+|cffffd0006|r - tbc (expansion mask 0x2, content tuning 1700)
+|cffffd0007|r - wotlk (expansion mask 0x4, content tuning 1701)
+|cffffd0008|r - mop (expansion mask 0x10, content tuning 1703)
+|cffffd0009|r - wod (expansion mask 0x20, content tuning 1704)
+|cffffd00010|r - legion (expansion mask 0x40, content tuning 1705)
+|cffffd00014|r - sl (expansion mask 0x100, content tuning 2570)
+|cffffd00015|r - bfa (expansion mask 0x80, content tuning 776)
+|cffffd00016|r - df (expansion mask 0x200, content tuning 2907)
+TC> bots chromietime Levelbot
+Bot 'Levelbot' is not in Chromie Time.
+TC> bots chromietime Levelbot cata
+Bot 'Levelbot' is now in Chromie Time 5 (cata).
+TC> bots chromietime Levelbot
+Bot 'Levelbot' is in Chromie Time 5 - cata (expansion mask 0x9, content tuning 1702).
+```
+
+* **the fields and the flags** (`bots testchromie`, a temporary helper removed before publishing):
+  `field=0 mask=0x0 flags0=0` → `field=5 mask=0x9 flags0=1`, and the shipped **terrain-swap
+  condition** for Blasted Lands (`1190`) went from `applies: yes` to `applies: no`, evaluated through
+  the core's own `IsObjectMeetingNotGroupedConditions(CONDITION_SOURCE_TYPE_TERRAIN_SWAP, ...)` — i.e.
+  the new condition type really gates data;
+* **persistence**: `.bots save` + `.bots logout` leave `chromieTimeExpansionId = 5` in the character
+  row, and the next `.bots login` restores `field=5 mask=0x9 flags0=1` (the login re-apply);
+* **the deactivation level**: `.character level Levelbot 81` cleared it (`.bots chromietime Levelbot`
+  → *is not in Chromie Time*), the saved row went to `0`, and the bot stood in Stormwind
+  (`(-9175.2, 848.1, 92.4) map 0`);
+* **the ids are the store's, not the .db2 reader's**: the first cut of the world data used ids taken
+  from `UIChromieTimeExpansionInfo.db2` with an ad-hoc WDC5 reader (the file carries no ID column, so
+  the reader invented 254/508/772/…) and all **19** rows were rejected at load —
+  `has non existing UiChromieTimeExpansionInfo id in value1 (508), skipped` in
+  `logs/worldserver/DBErrors.log`; the corrected file (ids 5..16) loads with zero rejections. Always
+  take these ids from the store (`.chromietime list`).
+
+**Known gaps (recorded, not papered over):**
+
+* **The LFG mask filter is wired but unobservable in this dataset.** 67 `LFG_TYPE_RANDOM` records
+  exist in `LFGDungeons.db2` and **0** of them have a map difficulty, so
+  `LFGMgr::LoadLFGDungeons` drops every one of them at load and `GetRandomAndSeasonalDungeons`
+  returns an empty pool for *any* mask and *any* level (measured at 10/20/30/40/50/60/70/80 with and
+  without a timeline). Re-verifying the filter needs a dataset whose random entries survive that gate.
+* **Only a real client can confirm the *rendering*.** The option → client-UI link is settled from
+  this client's own data (`GossipNPCOption.db2`: record 32282 = GossipNpcOption 40 + GossipOptionID
+  51901, record 31216 = the same option with 51902 — the ids the shipped world rows carry), and the
+  server half (the `ChromieTime` interaction the option opens, the CMSG handler, the deselect
+  script) is verified as far as a socket-less session allows. What no check here can cover is the
+  client actually drawing its timeline list and accepting the CTR block packet — that needs a game
+  client (the Burralis one), which this workflow does not have.
+* **Nothing enters a timeline automatically.** A bot keeps what the roster/row/command set; a policy
+  ("a questing bot picks the timeline of its guide's band") is a separate decision.
+* Left out on purpose: the fork's `timerunningSeasonId` column, their Dragonflight capital phases
+  16439/16440 (**absent** from this client's `Phase.db2`, so dead data) and their Orgrimmar Chromie
+  spawn (this TDB spawns her in Stormwind, guid 8000063, and binds menu 25426).
+
 ### Quest-defect triage ledger (`bot_problematic_quests`, patch 0036)
 
 A bot that hits a *content* defect - a quest the guide names but the server cannot run -
@@ -3375,6 +3499,15 @@ tools/rotation-compiler/import-rotations.sh --check
 docker exec wowmidnight-db mysql -uroot -ptrinitycore characters -e \
   "SELECT c.name, r.guide_key, r.step, r.goal FROM characters c
      JOIN character_bot_route r ON r.guid = c.guid;"
+
+# Chromie Time (patch 0065) - the records the client ships, a bot's timeline, its row
+printf 'chromietime list\n' | timeout 20 script -qec "docker attach wowmidnight-worldserver" /dev/null
+printf 'bots chromietime <botname>\n' | timeout 20 script -qec "docker attach wowmidnight-worldserver" /dev/null
+docker exec wowmidnight-db mysql -uroot -ptrinitycore characters -e \
+  "SELECT name, level, chromieTimeExpansionId FROM characters WHERE online = 1;"
+# a wrong timeline id is rejected at load with "has non existing UiChromieTimeExpansionInfo
+# id in value1" - the log to check when a world-data row does nothing
+grep -i 'UiChromieTimeExpansionInfo' logs/worldserver/DBErrors.log
 
 # bot roster + auto-login pool (patch 0035)
 docker exec wowmidnight-db mysql -uroot -ptrinitycore characters -e \
@@ -4259,6 +4392,7 @@ Full details in `local_sql_fixes/README.md`.
 | `2026_09_25_01_characters_bot_rotation_baseline.sql` | Hand-authored condition layer for the pre-specialization class baseline rotation (patch 0014): gates the baseline self-buffs so they are applied once, out of combat (`Power Word: Fortitude`, `Lightning Shield`, `Arcane Intellect`, `Mark of the Wild`), and forces `Charge`'s enemy target. Baseline spell lists live in `bot_rotation` under spec ids `100000 + class`. |
 |`2026_09_25_02_characters_bot_guide_next.sql`|Schema for the Zygor guide chain (patch 0021): `bot_guide_next (source, guide, next_guide)`. The 107 links are compiled locally from the `RegisterGuide` `next=` metadata and imported by `tools/guide-compiler/import-routes.sh --compile`; this schema is the only committed part.|
 |`2026_09_25_03_characters_bot_gear.sql`|Autogearing schema + the two hand-authored mapping tables: `bot_gear_ruleset` / `bot_gear_stat_weight` / `bot_gear_itemtype_weight` (compiled locally by `tools/gear-compiler/import-gear.sh`), `bot_gear_stat_map` (Zygor stat key → `ITEM_MOD_*` / armour / DPS / socket) and `bot_gear_itemtype_map` (Zygor item key → `ItemClass`/`ItemSubClass`/`InventoryType`).|
+|`2026_09_26_00_world_chromie_time.sql`|Chromie Time world data (patch 0065) reviewed per row: 19 `CONDITION_CHROMIE_TIME` (61) terrain-swap conditions (an era's terrain is hidden in the timelines that must not show it), Chromie's gossip menu 25426 options with their state conditions, and the `npc_chromie_timewalking` script binding on creature 167032.|
 
 **Note on the pit scene:** the `2026_09_18_02/00` fixes delete the `spell_area` row for spell `312605` (area 10527). That area aura was the root cause of the login-stuck scene, because `SPELL_AURA_PLAY_SCENE` re-fires on every aura apply. Investigation (2026-09-18) showed the aura was playing scene `2380`, the **Hrun's Tomb Escape** scene, which is client-scripted with `WaitForTrigger` and cannot complete under TrinityCore. Do **not** re-add the aura or a `SMART_ACTION_SCENE_PLAY(2380)` trigger. If the escape visual is wanted later it needs a dedicated TC `SceneScript` plus a new server→client scene-trigger packet, or a non-scene DB implementation (teleport + objective credit).
 
