@@ -355,10 +355,10 @@ too.
 
 
 
-**Follow-up (item 71, 2026-09-26).** The same shape one link later: a gameobject-started quest (26793 "The
+**Follow-up (item 72, 2026-09-26).** The same shape one link later: a gameobject-started quest (26793 "The
 Weathered Grave", gameobject 61) was accepted and completed, and its successor 26794 recorded `prereq_missing`
 with the prerequisite *complete*. Its `turnin` step has a coordinate and the ender (268) is spawned, so this one
-is not the coordinate-less family item 71 fixes - the cursor left the step with no turn-in line at all (skipped
+is not the coordinate-less family item 72 fixes - the cursor left the step with no turn-in line at all (skipped
 as already given up for the route) and the group is left `needs_recheck`.
 
 ### 43. Sell the gear the autogear pass does not wear — ✅ done 2026-09-25 (patch 0062)
@@ -2227,7 +2227,7 @@ are kept at `stacks/slice-dungeondata-logs-20260926-140822/worldserver/` (`Serve
 plus `Server-category-2350-run.log` and `Server-2356-already-inside.log`).
 
 
-### 71. `prereq_missing`, triaged per chain head: a coordinate-less guide step had no walk target, and the successor cascade missed a variant prerequisite (new 2026-09-26, slice `slice-prereq`)
+### 72. `prereq_missing`, triaged per chain head: a coordinate-less guide step had no walk target, and the successor cascade missed a variant prerequisite (new 2026-09-26, slice `slice-prereq`)
 
 **What it is.** The ledger's biggest reason (`prereq_missing`: 364 open rows / 4 516 hits) is the *successor*
 side of nine blocked chain heads. Walking each row's `detail` back to its head (and re-reading the live table by

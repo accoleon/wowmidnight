@@ -23,7 +23,7 @@ nobody closed the row, so the old hottest-first order put *resolved* defects fir
 reason (read 2026-09-26 21:09 UTC): `prereq_missing` 364 (4 516 hits), `objective_no_credit` 53,
 `no_starter` 23, `quest_declined` 19, `quest_item_missing` 8, `reward_rejected` 6, `not_takeable` 6,
 `areatrigger_stale` 5, `no_travel_mode` 1
-— triage is per *chain head*, not per row (**item 71**: of `prereq_missing`'s 364 open rows only **43 rows /
+— triage is per *chain head*, not per row (**item 72**: of `prereq_missing`'s 364 open rows only **43 rows /
 848 hits** were seen inside the running process, and every one hangs off nine heads — five of them a quest
 giver with no `world.creature` spawn, one a Horde-masked prerequisite of an Alliance-route quest, one a
 coordinate-less `turnin` step, and two another bucket's head). An earlier 0073–0077 pass produced item 54's
@@ -77,7 +77,7 @@ written, not by number) or to [`ROADMAP-done.md`](ROADMAP-done.md) for shipped w
 | 70 | open - small tooling fix | `wowdb2`: `LFGDungeons.db2`'s `Name` column decodes one `record_size` off (names come out as suffixes); numerics are correct, `Map.db2` is fine |
 | 71 | open - **needs your call** | entering a Chromie Time campaign pushes no quests into the log (retail adds the campaign's intro quests); this core implements no such push |
 | 66 | open, low priority | a worldserver **shutdown** with bots in the world asserts in `Object.h:411 GetMap` (bot player, Eastern Kingdoms) |
-| 71 | ✅ done (slice `slice-prereq`) | `prereq_missing` per chain head: a coordinate-less guide step had no walk target (`MoveToResolved` now falls back to the giver/ender's nearest spawn) and the successor cascade missed a race/class-variant prerequisite; the 5 missing quest-giver spawns are staged in `local_sql_fixes/world-staging/` — item 71 in [`ROADMAP-done.md`](ROADMAP-done.md) |
+| 72 | ✅ done (slice `slice-prereq`) | `prereq_missing` per chain head: a coordinate-less guide step had no walk target (`MoveToResolved` now falls back to the giver/ender's nearest spawn) and the successor cascade missed a race/class-variant prerequisite; the 5 missing quest-giver spawns are staged in `local_sql_fixes/world-staging/` — item 72 in [`ROADMAP-done.md`](ROADMAP-done.md) |
 
 Shipped rows of this ranking — and every other shipped item, under the **same numbers** — live in
 [`ROADMAP-done.md`](ROADMAP-done.md) with their design, evidence and patch number.
@@ -571,7 +571,7 @@ wished existed), (c) `compile_rotations.py` / `compile_gear.py` / `compile_class
 produce identical output through the shared reader, and (d) the `wow_db2` tool is callable in a
 session and prints the same rows.
 
-**Follow-up (item 71, 2026-09-26).** The cascade now covers a third dead end: a blocking prerequisite offered
+**Follow-up (item 72, 2026-09-26).** The cascade now covers a third dead end: a blocking prerequisite offered
 only to another race or class (583 "Welcome to the Jungle" behind the Horde-masked 26340 "The Hunt", while the
 Alliance family of the same merged guide accepts 583 from Barnil Stonepot) - the successor is skipped as a unit,
 one row. What the cascade deliberately does *not* do is suppress the `occurrences` count-up itself: a successor
@@ -1176,7 +1176,7 @@ SpellID 185907 → quest 38443). Related and *not* fixed here: `world.quest_temp
 for quest 26353 although the client data names the starter item — a world-data question for the
 quest-relations workstream, now answerable with `wowdb2 quest <id>`.
 
-**Used by item 71's triage (2026-09-26).** `wowdb2 quest <id>` answers the *client-data* side only (starter items,
+**Used by item 72's triage (2026-09-26).** `wowdb2 quest <id>` answers the *client-data* side only (starter items,
 `SPELL_EFFECT_QUEST_START`); it carries no chain relations, so the `prereq_missing` triage read those from
 `world.quest_template_addon` (`PrevQuestID` / `NextQuestID` / `ExclusiveGroup` / `BreadcrumbForQuestId`) and the
 quest's own giver position from `world.quest_poi`'s `ObjectiveIndex = -1` blob.
