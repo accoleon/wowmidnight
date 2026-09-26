@@ -291,7 +291,7 @@ existing Midnight stack; the base server instructions above are unaffected unles
 | **Goal persistence** (`character_bot_goal` DB table + `.bots goal` command) | ✅ **implemented + verified (patch 0008)** |
 | **Questing controller** (`BotGoal::Questing` + `BotQuestMgr`, M1 route) | ✅ **implemented + verified (patch 0009)** |
 | **Bot object visibility fix** (`PLAYER_LOCAL_FLAG_OVERRIDE_TRANSPORT_SERVER_TIME` for bot sessions) | ✅ **fixed + verified (patch 0009)** |
-| **Guide compiler output imported** (`characters.bot_guide_step`, Zygor-only: 147,862 rows / 841 guides) | ✅ **run + imported + verified (2026-09-24)** |
+| **Guide compiler output imported** (`characters.bot_guide_step`, Zygor-only: 147,862 rows / 645 guides — the first import produced 841 *keys* for the same steps, which a later re-import collapsed) | ✅ **run + imported + verified (2026-09-24)** |
 | **M2: DB-driven guide routes** (`BotGuideMgr` + `bot_guide_map`, patch 0010) | ✅ **implemented + verified live (2026-09-24)** |
 | **Looting + simulated auto-sell** (`BotLootMgr`, patch 0011) | ✅ **implemented + verified live (2026-09-24)** |
 | **Ground-effect avoidance** (`BotQuestMgr::AvoidHazards`, patch 0012) | ✅ **implemented + verified live (2026-09-24)** |
@@ -1347,7 +1347,10 @@ server-side route (M1). The full proposal and roadmap are in
   Blackrock Worg, then 28774 "Lions for Lambs" → kill 8 Blackrock Spy). `Bot.Questing.Enabled`
   gates it; `.bots goal <name> questing` selects it (alias `quest`).
 - **M2 done (2026-09-24, patch 0010):** the compiler output is imported (Zygor-only:
-  841 guides / 147,862 steps) into `characters.bot_guide_step`;
+  841 guides / 147,862 steps at the time; the same steps now come out as **645 guides** after a
+  later re-import collapsed the variant keys, and since patch 0064 *every* one of them is a
+  selectable route - see *Guide selection: every compiled guide is a candidate*) into
+  `characters.bot_guide_step`;
   `local_sql_fixes/characters/2026_09_24_01_..._bot_guide_step.sql` +
   `...02_..._bot_guide_map.sql` define the tables and the race/class/level → guide mapping.
   `BotGuideMgr` loads them and `BotQuestMgr` executes the route (accept/kill/turnin/talk/
