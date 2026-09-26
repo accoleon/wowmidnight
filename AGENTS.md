@@ -2550,3 +2550,33 @@ seats 24814/24815), the two `vehicle_template_accessory` rows in our working mou
 and takes nothing else from the foreign file - no `REPLACE INTO creature_template`, no `npc_spellclick_spells`
 row. The seated passengers are server-side observable; the auction and mail **frames** need a real client, so the
 summon-and-look check is the reporting user's. File inventory: *Current fixes* above.
+
+
+### Passenger mounts (vendor passengers): the recipe (verified live 2026-09-26)
+
+A mount that carries passengers (`vehicle_template_accessory`) needs all four of these - each was load-bearing on
+the Traveler's Tundra Mammoth, the Grand Expedition Yak and the Trader's Gilded Brutosaur:
+
+1. `creature_template.<vehicle>.VehicleId` = the kit the client's own mount aura names (read it with
+   `dev-tools/wowdb2 get Vehicle --id <kit>`; the spell's `EffectMiscValue1` is the creature the mount creates).
+2. a `npc_spellclick_spells` row for that vehicle **whose spell is *not* a ride aura** - the mount's own
+   `SPELL_AURA_MOUNTED` spell is the right choice. This is the crux and it is counter-intuitive:
+   `Vehicle::InstallAccessory` boards accessories itself with `Unit::HandleSpellClick`, which requires the row's
+   spell to carry a control-vehicle aura. When that call **succeeds**, the client draws the passenger as a mounted
+   NPC *standing on the ground* beside the vehicle. Pointing the row at a mount aura makes the call fail, leaving
+   the passengers' own AI as the only board - which is the placement that works. (It logs `Spell N specified in
+   npc_spellclick_spells is not a valid vehicle enter aura!` on every summon: that line is the intended state.)
+3. `creature_template.ainame = 'SmartAI'` on every passenger plus one row each:
+   `SMART_EVENT_UPDATE (60, 1s)` -> `SMART_ACTION_ENTER_VEHICLE (155, seat)` ->
+   `SMART_TARGET_OWNER_OR_SUMMONER (23)`, the seat taken from that NPC's own accessory row. Without `ainame` the
+   rows are skipped at load (`SmartAIMgr: Creature entry N is not using SmartAI, skipped loading`).
+4. the accessory rows themselves with `minion = 1` - the fate binding: the vehicle's uninstall removes the
+   passenger on a dismount.
+
+**Never add a second board** beside the installer's one: re-boarding an already-seated accessory drives
+`Unit::_EnterVehicle`'s "reenter in a new seat" path, and a join that does not complete is aborted by
+`VehicleJoinEvent::Abort`, which **unsummons** the accessory (that is how a passenger disappears mid-ride, and how
+the mammoth's Hakmud vanished in the first attempt).
+
+Shipped as `local_sql_fixes/world/2026_09_26_03_world_brutosaur_vehicle.sql` (vehicle 305) and
+`..._2026_09_26_05_world_mount_passenger_ai_seating.sql` (32633/32640/62809); roadmap items 63 and 65.

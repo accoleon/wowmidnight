@@ -67,7 +67,7 @@ written, not by number) or to [`ROADMAP-done.md`](ROADMAP-done.md) for shipped w
 | 62 | open | an objective whose quest item the bot cannot obtain (quests 26674, 26720) |
 | 63 | ✅ **done, verified live by the user** (2026_09_26_03) | the Trader's Gilded Brutosaur: kit 8702, the spellclick row, the two seated passengers (`minion 1`), their npcflags and the AI boarding (`ENTER_VEHICLE` + `ainame SmartAI`) - they mount to their seats and despawn on dismount |
 | 64 | open | a refused LFG teleport strands a member "in the dungeon" forever (found by LfgVerify) |
-| 65 | applied the Brutosaur's recipe (2026_09_26_05) - awaiting the user's mount test | mammoth/yak passengers stood on the ground: their spellclick rows pointed at *ride* spells so the installer boarded them itself; now they point at non-ride spells, the installer's board fails as it does on the Brutosaur, and their AI does the one board |
+| 65 | ✅ **done, verified live by the user** (2026_09_26_05) | mammoth/yak/brutosaur all seat their vendors, despawn on dismount and survive a logout/login while mounted - the recipe is in AGENTS.md |
 | 66 | open, low priority | a worldserver **shutdown** with bots in the world asserts in `Object.h:411 GetMap` (bot player, Eastern Kingdoms) |
 
 Shipped rows of this ranking — and every other shipped item, under the **same numbers** — live in
@@ -1479,7 +1479,12 @@ to 82 patches), which restored the known-good state: the Brutosaur correct (its 
 not a ride aura - so only its AI's board seats it), and the mammoth and the yak back to standing on the ground with
 a correct despawn on dismount.
 
-**DONE THE BRUTOSAUR'S WAY (2026-09-26, `2026_09_26_05_world_mount_passenger_ai_seating.sql`)** - and the answer
+**VERIFIED LIVE BY THE USER (2026-09-26): the mammoth, the yak and the Brutosaur all work 100%** - their vendors
+spawn mounted as passengers, despawn correctly on a dismount, **and appear mounted correctly when the player logs
+out while mounted and logs back in** (so the persisted-mount path is covered too, not just a fresh summon). Item
+closed; the recipe is in AGENTS.md so the next passenger mount is built the same way.
+
+**How it was fixed (2026-09-26, `2026_09_26_05_world_mount_passenger_ai_seating.sql`)** - and the answer
 to "why should those two differ from the Brutosaur" is that they need not, which the client data settles. The
 Brutosaur is the only correct vendor mount because the installer's board *fails* on it: `Vehicle::InstallAccessory`
 boards with `Unit::HandleSpellClick`, which casts the vehicle's `npc_spellclick_spells` spell **and requires a
