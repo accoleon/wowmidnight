@@ -20,8 +20,7 @@ See the handoff note at the end of this file.
 | # | item | ease | payoff | live evidence |
 |---|---|---|---|---|
 | 1 | **2** — ClassCodex per-spec condition rows | M–L | M–L | 🔶 the **placement** half (2026-09-25, `PRIORITY_OVERRIDES`) and the **situation** half (the same day: six AoE-on-a-single-target steps turned into `min_targets` gates, plus havoc's demon-form steps) are done and verified live; what remains is the *stack/proc* gates, which need a `self_aura_stacks` column and the spec's proc passives learned |
-| 2 | **5** residual — measured hop times (teleport items/mage teleports **shipped** as `0070`; `nohearth` is dead data) | M | M | 🔶 the **teleport spell mode** is in and verified live (`0070`: `teleport 19 s vs walk 322 s` → `took the teleport spell 42710 and landed on map 0 at (-8388, 263)`), so the crossing modes are complete. What is left of the item is **measured** (rather than estimated) hop times: record each real taxi hop / transit ride into a new `characters` table and let `PriceTaxiRoute`/`RideSeconds` prefer it. Zygor's per-step `nohearth` is **not** portable work - the token appears in the client parser and in **zero** guide files, so it cannot be tested || 3 | **6** residual — `PROGRESS_BAR` objectives | M–L | M | ❌ open — 668 guide steps / 242 quests; partial credit exists, the completion condition does not (`GAMEOBJECT` + `TALKTO` shipped as `0046`–`0048`, `CRITERIA_TREE` is core-credited by design, patch 0055) |
-| 3 | **45** creature levels do not scale with a timeline (new 2026-09-26) | **L** (structural) | M–L | ❌ open — `Creature::ApplyLevelScaling` (`Creature.cpp:3122`) builds a spawn's level from the creature difficulty + map/area content tuning with **empty** flags, so a bot in Chromie Time meets spawn-level mobs while its quests scale (`level 5, bot level 16` in the log; quest 47 goes 30 → 60 at bot level 60). Retail scales creatures *per player*; this core has one level per spawn, so the fix is either a per-viewer level/stat path or a bot-side decision (e.g. only pick up content whose spawns are in band). Needs the user's call — see below |
+| 2 | **5** residual — measured hop times (teleport items/mage teleports **shipped** as `0070`; `nohearth` is dead data) | M | M | 🔶 the **teleport spell mode** is in and verified live (`0070`: `teleport 19 s vs walk 322 s` → `took the teleport spell 42710 and landed on map 0 at (-8388, 263)`), so the crossing modes are complete. What is left of the item is **measured** (rather than estimated) hop times: record each real taxi hop / transit ride into a new `characters` table and let `PriceTaxiRoute`/`RideSeconds` prefer it. Zygor's per-step `nohearth` is **not** portable work - the token appears in the client parser and in **zero** guide files, so it cannot be tested || 3 | **45** creature levels do not scale with a timeline (new 2026-09-26) | **L** (structural) | M–L | ❌ open — `Creature::ApplyLevelScaling` (`Creature.cpp:3122`) builds a spawn's level from the creature difficulty + map/area content tuning with **empty** flags, so a bot in Chromie Time meets spawn-level mobs while its quests scale (`level 5, bot level 16` in the log; quest 47 goes 30 → 60 at bot level 60). Retail scales creatures *per player*; this core has one level per spawn, so the fix is either a per-viewer level/stat path or a bot-side decision (e.g. only pick up content whose spawns are in band). Needs the user's call — see below |
 
 The shipped rows of this ranking (items 37, 36, 4, 9, 6's GAMEOBJECT/TALKTO half, 5's slices
 1–4, 10, the Victory Rush question, and item 43 — *sell what the autogear pass does not wear*)
@@ -342,7 +341,7 @@ a cross-map `.bots teleport` all need those two synthetic responses as well. Bui
 mode that first needs one (the taxi), and verify the bot really lands on the new map rather than
 only that the cast/log line happened.
 
-### 6. Objective types with no handler — 🔶 GAMEOBJECT + TALKTO shipped (0046–0048), CRITERIA_TREE is core-credited by design (patch 0055); only `PROGRESS_BAR` is open
+### 6. Objective types with no handler — ✅ closed 2026-09-26 (GAMEOBJECT + TALKTO shipped as 0046–0048, CRITERIA_TREE is core-credited by design (0055), `PROGRESS_BAR` needed no bot-side work beyond a read, fixed in 0067)
 
 The ITEM objective path was done first (item 18); the gameobject and talk halves followed on
 2026-09-25 (see item 31). What is left of the table:
@@ -352,12 +351,15 @@ The ITEM objective path was done first (item 18); the gameobject and talk halves
 |`GAMEOBJECT`|3 078|816|✅ handled (patch 0047) — the objective's gameobject is walked to and used; a refused credit is attempted once per step (0048)|
 |`TALKTO`|630|185|✅ handled (patch 0047) — `Player::TalkedToCreature` from the talk/objective step|
 |`CRITERIA_TREE`|1 059|428|🔶 no bot-side handler is needed — the **core credits it**: the criteria behind the tree are evaluated by `CriteriaHandler` (the bot's own kills/loot/talk/explore advance them) and `QuestObjectiveCriteriaMgr::CompletedObjective` then calls `Player::KillCreditCriteriaTreeObjective` (`QuestObjectiveCriteriaMgr.cpp:212` → `Player.cpp:16702`). What can still stall is an individual criterion, which is what the ledger row is for; a premature bot-side credit would fake progress and is deliberately absent (patch 0055 corrects the ledger wording, which claimed "no handler")|
-|`PROGRESS_BAR`|668|242|❌ open — the objective is a progress-bar aggregate over other objectives; partial credit exists, the completion condition does not|
+|`PROGRESS_BAR`|668|242|✅ **no bot-side credit exists to write** — `Player::IsQuestObjectiveProgressBarComplete` (`Player.cpp:17288`) sums `GetQuestSlotObjectiveData(child) * child.ProgressBarWeight` over the objectives flagged `QUEST_OBJECTIVE_FLAG_PART_OF_PROGRESS_BAR` and `CanCompleteQuest` consults it, so the bar fills inside the ordinary child-credit transaction; `QuestDef.h` stores no slot data for the bar itself (`StorageIndex = -1`), so reading it through `GetQuestObjectiveData` returned 0 **and logged a core error**. Patch 0067 skips the bar in `GetQuestObjectiveTotal`/`DescribeUnhandledObjectives` and reports an incomplete one through the core's derived answer; a hand-written credit would fake progress (patch 0055's rule). No `PROGRESS_BAR` ledger rows have ever been recorded|
 
 `AREA_TRIGGER_ENTER`/`EXIT` (19/20) are credited by *area trigger entities*
 (`AreaTrigger.cpp` → `UpdateQuestObjectiveProgress`), which is server-side and needs no
 client packet — untested here. `AREATRIGGER` exploration quests are credited at the guide
-point (patch 0031). Next: the PROGRESS_BAR completion check, with the same triage the ITEM path
+point (patch 0031). The item is closed: the last open row was a *read*, not a credit (0067). Nothing
+in this section is still open; the ledger's remaining objective reasons are `objective_no_credit`
+(a creditable objective that earned nothing - a *data* defect, see items 45-46) and
+`target_phased`/`no_travel_mode` (handled). The ITEM path
 got. The `bot_problematic_quests`
 ledger (item 7 → 25) records the steps that still fail for this reason as
 `objective_unhandled` rows, with the objective type and id in `detail`, so the work list
