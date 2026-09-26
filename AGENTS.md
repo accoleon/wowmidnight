@@ -841,8 +841,8 @@ Added (by patch 0011 — looting + simulated auto-sell):
 
 | File | Purpose |
 |---|---|
-| `src/server/game/Bots/BotLootMgr.h` | `BotLootMgr` singleton (`sBotLootMgr`): `LootCreature` (money + items + quest credit) and `SellJunk` (simulated vendor sale). |
-| `src/server/game/Bots/BotLootMgr.cpp` | Drives `Player::SendLoot` / `HandleLootMoneyOpcode` / `StoreLootItem` / `DoLootRelease`; collects and destroys low-quality junk, crediting the vendor sell price. |
+| `src/server/game/Bots/BotLootMgr.h` | `BotLootMgr` singleton (`sBotLootMgr`): `LootCreature` (money + items + quest credit) and the simulated vendor sale (`SellJunk` as shipped; **`SellSurplus` since patch 0062** — what the gear advisor does not wear). |
+| `src/server/game/Bots/BotLootMgr.cpp` | Drives `Player::SendLoot` / `HandleLootMoneyOpcode` / `StoreLootItem` / `DoLootRelease`; sells carried surplus, crediting the vendor sell price. |
 
 Modified (by patch 0011):
 

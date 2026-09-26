@@ -140,7 +140,7 @@ IsUpgrade(bot, item, spec_id) → (slot, delta)
     target slot(s) from InventoryType; 2H/1H + dual-wield rules;
     unique-equipped check; compare against the equipped item(s)
 TryEquipUpgrades(bot)      throttled scan of the bags, equip the best candidate
-                           per slot, replaced item → free bag slot or SellJunk
+                           per slot, replaced item → free bag slot or SellSurplus
 ```
 
 Config (documented in `worldserver.conf.dist`):
@@ -157,11 +157,15 @@ level-up (`Player::GiveLevel` → `BotMgr`), plus the throttled `BotAI` scan as 
 catch-all. Equipping uses the core path (`Player::EquipItem`) so durability,
 enchant sockets, stats recalculation and the equipment update packet behave
 exactly as for a human; the previous item is moved to a bag slot and, if the
-bags are full, sold through the existing `BotLootMgr::SellJunk` path.
+bags are full, sold through the existing `BotLootMgr::SellSurplus` path.
 
-Quest items are never sold (the existing `SellJunk` filter already protects
-`ITEM_CLASS_QUEST` / `ITEM_FLAG_NO_USER_DESTROY`), and heirloom-quality items are
-ignored by scoring, which mirrors the addon's heirloom protection.
+Quest items are never sold (`SellSurplus` protects `ITEM_CLASS_QUEST` /
+`ITEM_CLASS_KEY` / `ITEM_FLAG_NO_USER_DESTROY` / heirloom quality / containers),
+and heirloom-quality items are ignored by scoring, which mirrors the addon's
+heirloom protection. Since patch 0062 the sale is the *advisor's* verdict rather
+than a quality ceiling: `SellSurplus` keeps anything `Evaluate` calls an upgrade
+or a `FutureUpgrade` (a type-level or required-level gate) and sells the rest, so
+the bags cannot silt up with duplicate or never-worn gear (roadmap item 43).
 
 ### Known approximations
 
