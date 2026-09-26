@@ -477,7 +477,7 @@ not need. Both halves are now live on the promoted stack: the world file applied
 19:33:29 (the four NPCs read `npcflag 1` + `SmartAI` with 20 `smart_scripts` rows) and the controller
 ships in patch 0081.
 
-### 47. Every created character carries weekly auto-push quest 55660 "Time Trials", completed, with no ender (new 2026-09-26)
+### 47. Every created character carries weekly auto-push quest 55660 "Time Trials", completed, with no ender — ✅ **closed 2026-09-26** (`local_sql_fixes/world/2026_09_26_09_...` + `local_sql_fixes/characters/2026_09_26_03_...`)
 
 Observed on characters created *today* (`Jayson`, `Jeremiah`, level 2, `createMode = 0`): each has
 quest 55660 in `character_queststatus` with `status = 1` (COMPLETE) and `endTime = 0`, and 30
@@ -503,6 +503,26 @@ same call. The Zygor data was checked again and does not mention the quest eithe
 "Mosshide Gloves" (an auction table) and NPC id 255660 "Zul'jan", i.e. false positives. What is
 left of this item is the *data* gap itself (a weekly the core hands out and completes on its own,
 with no ender in this world DB), which is still the user's call.
+
+**Resolved 2026-09-26 (the `PushQuest55660` slice) - the ender is the wrong fix, the *flag* is the bug.**
+55660 is weekly **ACCOUNT | AUTO_PUSH** content that is **Tournament Realm / MDI only**: `world.quest_template`
+carries `FlagsEx = 100663424` (ACCOUNT 0x80 | REMOVE_ON_WEEKLY_RESET 0x02000000 | AUTO_PUSH 0x04000000, the same row
+TDB ships), `ObjectMgr::LoadQuests` collects every `IsAutoPush()` row into `_questTemplatesAutoPush` and
+`Player::PushQuests` adds them at login - `QUEST_FLAGS_EX_AUTO_PUSH` has no other reader. The Trialmaster ender
+(152557/158111) has **0 spawns** here and no relation in TDB, so wiring an ender would invent world content and hand
+out MDI keystones; and its own class makes "no ender" normal (only 7 of the 67 auto-push quests have one - they are
+log/UI trackers the core completes, not turn-ins; patch 0074 already refuses to triage them, which is why the
+ledger had 0 rows for it and the symptom was always `character_queststatus`).
+
+**Why only 55660 reaches characters:** its `ContentTuningID 1279` is MinLevel 0 / MaxLevel 0 (no level band), while
+every other auto-push quest is pinned to its own band (48639 -> 45, 50605/72381 -> 50, 75511 -> 70, 82146 -> 70-80).
+Measured: 32 of 32 characters on the slice stack carried 55660 with `status = 1, endTime = 0` and none of the other
+66 appeared on any character.
+
+**The fix** clears *only* the AUTO_PUSH bit (`FlagsEx 100663424 -> 33554560`), leaving the client row otherwise intact,
+plus a companion characters cleanup for the rows already written (`DELETE ... WHERE quest = 55660 AND status = 1 AND
+endTime = 0`; the live DB has **31** of them, and the slice measured that an online character's logout save does not
+rewrite a deleted status row).
 
 ### 48. `quest_declined`: a structural decline is not a defect but was retried step by step (new 2026-09-26)
 
