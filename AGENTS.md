@@ -3264,3 +3264,13 @@ flagged `IsBotSession()` is deleted by `World::UpdateSessions` on its first pass
 `BotMgr::_botSessions`, so no `BotAI` ticks it: it behaves like a client that opened a dialog and never
 answered, which is exactly what the LFG fill's human side has to cope with. The character's level may need SQL
 first (dungeon 2356's content tuning band starts at 15).
+
+### A guide key's compiled rows can hold both factions' zone copies (2026-09-26)
+
+`bot_guide_step` is keyed by `(source, guide)` and the compiler tags each row with its `faction`, but Zygor
+registers a zone in the Alliance **and** the Horde levelling file and the two copies share one `step_order`
+space. So `ORDER BY step_order, id` interleaves them into an order that is neither copy's (Northern
+Stranglethorn: 617 rows where the zone has 310, and a successor's `accept` landing before its prerequisite's
+`turnin`). Any loader of that table must filter by the bot's faction (`Both` always) and cache per
+`(key, faction)` - `BotGuideMgr` does since patch 0103, and `_guideMaps` deliberately stays per key because
+both copies are the same zone by construction.

@@ -2107,6 +2107,46 @@ then a long tail (`26503`, `26506`, `26777`, `26674`, `26739`, `26269`, `26727`,
 batch-level check is the ledger: those quests' `last_seen` must stop advancing after the promote while the rows
 stay as the A-side record.
 
+### 79. A route was loaded for **both** factions' copies of a zone (new 2026-09-26, patch 0103)
+
+Found by the `prereq_missing` second-pass triage (`PrereqUndecided`), and the most structural defect of the day.
+`BotGuideMgr::LoadRouteSteps` selected `bot_guide_step` by `source` + `guide` only, but the compiled rows of one key
+can hold **both factions' copies of a zone**: Zygor registers `Northern Stranglethorn (10-70)` in the Alliance *and*
+the Horde levelling file, the compiler tags every row with its `faction`, and the two copies share one `step_order`
+space. `ORDER BY step_order, id` therefore interleaved them into an order that is neither copy's - **617 steps where
+the zone has 310** (310 Alliance + 307 Horde), 501 vs 251 for Redridge - and, the actual harm, the interleaved order
+reached a successor's `accept` *before* its prerequisite's `turnin`: route step 200 was `accept 188`, step 204 was
+`turnin 186`. The controller recorded `prereq_missing` for 188, advanced, and could never take it - **a row that counts
+up once per route pass forever**. It also explains the `cannot take the quest: race mask does not allow race 1` noise
+seen on Alliance bots in earlier logs: they were walking to Horde-only quests from a copy that was never theirs.
+
+The fix filters the steps by the bot's faction (`Both` always), makes the route cache per `(key, faction)`, and passes
+`FactionOf(bot)` at every caller. Live A/B, same bot, same hand-written park, no injected quest state:
+
+```
+before: Bot guide chain loaded '...Northern Stranglethorn (10-70)' (zygor): 617 step(s)
+        step 200 (accept) quest 188: cannot take the quest: prerequisite quest 187 not rewarded (it is none)
+after:  Bot guide chain loaded '...Northern Stranglethorn (10-70)' (zygor): 310 step(s) (faction Alliance only)
+        step 100/310 (accept) quest 188: no coordinate
+        Bot 'Trailbot' accepted quest 188 (quest level 21, bot level 21)
+```
+
+**The triage itself** (148 open `undecided` rows / 871 hits / 81 quests / 31 chain heads, grouped into 14):
+`route_artifact` 86 rows/583 hits (the Westfall 26209 super-chain, stale by construction since its head's world fix),
+`data_gap` 29/190 (chiefly Redridge/Blackrock, below), `needs_recheck` 27/58 (old 09-25 tails no bot on the slice was
+in-zone to re-observe), `bot_gap` 6/40. The decisions are replayed on the live ledger; the triage's own `fixed=1` step
+is **held** at its own request - it is an inference until a Westfall bot completes 26209 and a Redridge bot 26503 live.
+
+**Staged and placed world fix** (`local_sql_fixes/world/2026_09_26_10_world_redridge_blackrock_quest_givers.sql`,
+commit `f0b1a5e`): five spawn-less Redridge/Blackrock quest givers found the same way as item 72's five -
+43458/43508/43611/43733/43496 exist in `creature_template` (npcflag 2) with starter/ender relations but have **zero
+`creature` rows**, so their heads can never be accepted. Since the A/B: `giver 43611 not in range` before,
+`Bot 'Trailbot' accepted quest 26693` after. Two `creature_queststarter` rows go with them for the same defect one
+layer down (the relation names a spawn-less entry while the spawned, same-name NPC stands on the quest's own POI).
+
+**Left for the next pass** (the slice's gaps, verbatim intent): the 27 `needs_recheck` rows need one bot per zone
+(Dun Morogh, Gnome starter, Thousand Needles, the Dragon Isles intro); the `fixed=1` half needs its live observation;
+and the staged fix surfaced the next link - quest **26692**'s giver 43607 has no spawn either, the same one-line check.
 ### 78. A weapon imbue re-casts every GCD: its buff carries no unit aura of its own (new 2026-09-26)
 
 Found by the `RotationTimer` slice while placing the Voltaic Blaze row (item 2). 33757 Windfury Weapon and 318038
