@@ -91,3 +91,30 @@ INSERT INTO `vehicle_seat_addon`
 DELETE FROM `npc_spellclick_spells` WHERE `npc_entry` = 305;
 INSERT INTO `npc_spellclick_spells` (`npc_entry`, `spell_id`, `cast_flags`, `user_type`) VALUES
 (305, 465235, 1, 0);
+
+-- ===========================================================================
+-- 6) the passengers seat themselves - the piece `SQL Fixe.sql` had and we did not.
+--
+--    TC's `VehicleJoinEvent::Execute` will not finish a board unless the vehicle base carries a
+--    `SPELL_AURA_CONTROL_VEHICLE` cast by the passenger, which is what `npc_spellclick_spells.spell_id`
+--    is for; the working mounts point at a *ride* spell (61424 / 122729) while the Brutosaur's only
+--    mount spell is 465235 (a `SPELL_AURA_MOUNTED` aura). The foreign file solved exactly that with
+--    `SMART_ACTION_ENTER_VEHICLE (155, seat id)` on `SMART_EVENT_UPDATE (60, 1s, 1s)` targeting
+--    `SMART_TARGET_OWNER_OR_SUMMONER (23)` - i.e. "every second, enter my summoner's vehicle at seat
+--    N", verbatim below. That also explains the symptom: an accessory that never enters a seat is never
+--    removed by the vehicle's uninstall, so it stands where it was summoned and nothing despawns it.
+--
+--    Not copied from that file: its `SMART_EVENT_HAS_AURA (23, 465235) -> SMART_ACTION_FORCE_DESPAWN
+--    (41, 1000)` rows, which are its workaround for running `minion = 0`. We keep `minion = 1`, so once
+--    the passenger is really seated its fate is bound to the vehicle and the uninstall does the work.
+--    Its seats are also swapped relative to its own accessory rows; here the AI uses the same seats.
+-- ===========================================================================
+DELETE FROM `smart_scripts` WHERE `entryorguid` IN (231085, 231086) AND `source_type` = 0 AND `id` = 0;
+INSERT INTO `smart_scripts`
+(`entryorguid`, `source_type`, `id`, `link`, `Difficulties`, `event_type`, `event_phase_mask`, `event_chance`,
+ `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param_string`,
+ `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`,
+ `action_param7`, `action_param_string`, `target_type`, `target_param1`, `target_param2`, `target_param3`,
+ `target_param4`, `target_param_string`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
+(231085, 0, 0, 0, '', 60, 0, 100, 0, 1, 1, 0, 0, 0, '', 155, 1, 0, 0, 0, 0, 0, 0, NULL, 23, 0, 0, 0, 0, NULL, 0, 0, 0, 0, 'Killia - on update - enter the summoner''s vehicle, seat 1 (Trader''s Gilded Brutosaur)'),
+(231086, 0, 0, 0, '', 60, 0, 100, 0, 1, 1, 0, 0, 0, '', 155, 0, 0, 0, 0, 0, 0, 0, NULL, 23, 0, 0, 0, 0, NULL, 0, 0, 0, 0, 'Melanie Morten - on update - enter the summoner''s vehicle, seat 0 (Trader''s Gilded Brutosaur)');

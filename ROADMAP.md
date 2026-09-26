@@ -1336,7 +1336,22 @@ delay). Where the investigation landed, with the evidence:
   enters a seat is never removed by the vehicle's uninstall, so its fate is not bound and `minion 1` has nothing to
   act on - which is exactly the two observed symptoms: it stands where it was summoned, and it stays.
 
-Next step, pick one (the mount is otherwise complete for a *driver*):
+**Then the user pointed at the right place: `SQL Fixe.sql`'s Brutosaur rows, read field by field** (its own
+`VehicleId` is **8702** too - independent confirmation of the kit I derived - and its `npc_spellclick_spells` row is
+the same `(305, 465235, 1, 0)`). What it has and we did not is **`SMART_ACTION_ENTER_VEHICLE`**:
+
+| row | meaning |
+|---|---|
+| `231085`/`231086`, `SMART_EVENT_UPDATE (60)` 1 s, `SMART_ACTION_ENTER_VEHICLE (155)` seat 1 / 0, target `OWNER_OR_SUMMONER (23)` | "every second, enter my summoner's vehicle at seat N" - a server-side board that does not need the ride aura at all |
+| `231085`/`231086`, `SMART_EVENT_HAS_AURA (23)` 465235 -> `SMART_ACTION_FORCE_DESPAWN (41)` 1000 ms | its despawn workaround, needed only because its rows run `minion = 0` |
+
+Adopted: the two `ENTER_VEHICLE` rows (with the seats aligned to our own accessory rows - the file's AI and its
+accessory rows disagree on the seat mapping). Deliberately not adopted: the `FORCE_DESPAWN` pair (we keep
+`minion = 1`, so a genuinely seated passenger's fate is bound and the vehicle's uninstall does the work), its
+`npcflag |= 0x01000000` (SPELLCLICK) on 305 (that is for riding the *spawned* 305 as an NPC), and its
+`summontype 3 / 600000` (our rows mirror the three working mounts: `6 / 30000`).
+
+Original options, should the AI row not be enough:
 1. find this client's ride spell for creature 305 (a `SpellName.db2` name search; `hotfixes.spell_name` carries only
    overrides and does not name any of 61424/122729/465235) and point the spellclick row at it;
 2. if no such spell exists in this client - plausible for a store mount whose passengers retail seats entirely
