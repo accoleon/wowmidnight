@@ -279,11 +279,25 @@ class WDC5File(object):
     # -- records -----------------------------------------------------------
 
     def _read_tables(self):
-        """Regular layout: fixed-size records, id table, copy table, parent lookups."""
+        """Regular layout: fixed-size records, id table, copy table, parent lookups.
+
+        Records do not stay where the file puts them: the loader reads *every*
+        section's records into one buffer in record order and then *every*
+        section's string table (`DB2FileLoaderRegularImpl::LoadTableData`), and a
+        string field is a distance into that buffer measured from the field itself
+        (`DB2FileLoaderRegularImpl::RecordGetString`).  In the file that distance
+        does not hold: a section's id and copy tables sit between its records and
+        its strings, and the next section's records follow those.  `_string_regions`
+        maps the buffer's string area back onto the file, so this reader can keep
+        reading the strings where they are instead of copying the file around.
+        """
         header = self.header
         record_size = header["record_size"]
         self._record_offsets = []
-        self._record_windows = []          # (record_offset, window_end) for string lookups
+        self._record_windows = None        # the sparse layout's per-record window
+        self._string_regions = []          # (buffer offset, file offset or None, size)
+        self._string_area_start = record_size * header["record_count"]
+        buffer_offset = self._string_area_start
         self.ids = []
         self.id_by_record = {}
         self._in_data_ids = {}             # record index -> index-column value
@@ -291,17 +305,23 @@ class WDC5File(object):
         self.parents_by_record = {}
         record_index = 0
         for section in self.sections:
+            if section.string_table_size:
+                # the loader reads records then strings, so a known section's
+                # string table starts right behind its records; a skipped
+                # (encrypted) section's is somewhere else in the file
+                known = not (self.skip_encrypted and not section.known)
+                self._string_regions.append((
+                    buffer_offset,
+                    section.file_offset + record_size * section.record_count if known else None,
+                    section.string_table_size))
+                buffer_offset += section.string_table_size
             if self.skip_encrypted and not section.known:
                 self._record_offsets.extend([None] * section.record_count)
-                self._record_windows.extend([None] * section.record_count)
                 record_index += section.record_count
                 continue
             start = section.file_offset
             for row in range(section.record_count):
-                offset = start + row * record_size
-                self._record_offsets.append(offset)
-                self._record_windows.append((offset, start + record_size * section.record_count
-                                             + section.string_table_size))
+                self._record_offsets.append(start + row * record_size)
             position = start + record_size * section.record_count + section.string_table_size
             if section.id_table_size:
                 count = section.id_table_size // 4
@@ -336,9 +356,15 @@ class WDC5File(object):
             position += info[0] * 8
 
     def _read_catalog(self):
-        """Sparse layout: catalog of variable-length records + catalog ids."""
+        """Sparse layout: catalog of variable-length records + catalog ids.
+
+        Sparse records carry their strings inline, so the regular layout's string
+        regions (see `_read_tables`) do not exist here.
+        """
         self._record_offsets = []
         self._record_windows = []
+        self._string_regions = []
+        self._string_area_start = 0
         self.ids = []
         self.id_by_record = {}
         self._in_data_ids = {}
@@ -526,6 +552,36 @@ class WDC5File(object):
             return _sign_extend(value << entry.unused_bits & 0xFFFFFFFF, 32 - entry.unused_bits)
         return (value << entry.unused_bits & 0xFFFFFFFF) >> entry.unused_bits
 
+    def string_position(self, buffer_position):
+        """Where a position in the loader's record buffer lives in the file.
+
+        `DB2FileLoaderRegularImpl` loads **all** sections' records into one buffer
+        and then **all** sections' string tables (`LoadTableData`), so a string
+        field's distance is relative to that buffer -
+        `record_index * record_size + field_offset` (`RecordGetString`) - and *not*
+        to the record's own place in the file: a section's records are followed
+        there by an id table and a copy table, and only then by its strings.
+
+        Returns the file offsets to read between.  `(None, None)` means the distance
+        addresses nothing the loader could read: past the buffer, an encrypted
+        section the file cannot be read from, or - a broken file - the record area.
+        """
+
+        header = self.header
+        record_size = header["record_size"]
+        if buffer_position < self._string_area_start:
+            index, offset = divmod(buffer_position, record_size)
+            record = self._record_offsets[index] if index < len(self._record_offsets) else None
+            if record is None:
+                return None, None
+            return record + offset, record + record_size
+        for start, file_start, size in self._string_regions:
+            if start <= buffer_position < start + size:
+                if file_start is None:
+                    return None, None
+                return file_start + (buffer_position - start), file_start + size
+        return None, None
+
     def string(self, record_index, field, array_index=0):
         """A string field: a distance to a NUL-terminated string (regular layout) or
         an inline NUL-terminated string (sparse layout)."""
@@ -536,14 +592,14 @@ class WDC5File(object):
         distance = struct.unpack_from("<I", record, offset)[0]
         if not distance:
             return None
-        start = self._record_offsets[record_index] + offset + distance
-        window_end = self._record_windows[record_index][1]
-        if start >= window_end:
+        start, end = self.string_position(record_index * self.header["record_size"]
+                                          + offset + distance)
+        if start is None or start >= end:
             return None
-        end = self.data.find(b"\0", start, window_end)
-        if end < 0:
-            end = window_end
-        return self.data[start:end].decode("utf-8", "replace")
+        found = self.data.find(b"\0", start, end)
+        if found < 0:
+            found = end
+        return self.data[start:found].decode("utf-8", "replace")
 
 
 def open_file(path, table=None, layout=None, skip_encrypted=True):
