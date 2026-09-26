@@ -245,7 +245,8 @@ local `bots` branch, publish to the patch series, see *Packaging* and
 | bnetserver (`wowmidnight-bnetserver`) | ✅ running, realm "Trinity" registered |
 | Databases (auth/characters/world/hotfixes) | ✅ auto-updated; auth accepts build **69933** (and the older 69875/69814) |
 | Client (CoW copy at `client/`) | ✅ btrfs reflink copy of the live client, **12.1.0.69933** (`./update-client.sh --check` prints live vs copy) |
-| Client data (dbc/maps/vmaps/cameras/gt) | ⚠️ extracted from **69875** (`logs/extraction-69875.log`) — **one build behind** the live client: a known gap, refreshed with `./update-client.sh` + `./extract-client-data.sh` (≈45 min for the mmaps) if data mismatches appear |
+| Client data — geometry | ✅ `maps` / `vmaps` / `mmaps` extracted **2026-09-23** from the **69933** client (`data/maps`, `data/vmaps`, `data/mmaps`, `data/Buildings`) |
+| Client data — `dbc` / cameras / gt | ⚠️ extracted **2026-09-17 from client 69814** (`logs/extraction.log`) — **two builds behind**, and the worldserver loads its DB2 (spells, items, content tuning, gossip options) from here: a real skew. A `dbc`-only re-extract is fast (`mapextractor`, no mmaps), but it can move the ids the bot data depends on, so it wants its own validation pass (see *Notes / risks*) |
 | mmaps | ✅ regenerated — 17 GB, 27,856 tiles in 46m43s |
 | Pathfinding | ✅ enabled (`mmap.enablePathFinding = 1`) |
 | Live login / play test | ✅ Midnight client (Burralis) logs in **and enters world**; AzerothCore 3.3.5a (ChromieCraft HD) also OK |
