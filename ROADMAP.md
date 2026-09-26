@@ -70,6 +70,8 @@ written, not by number) or to [`ROADMAP-done.md`](ROADMAP-done.md) for shipped w
 | 65 | ✅ **done, verified live by the user** (2026_09_26_05) | mammoth/yak/brutosaur all seat their vendors, despawn on dismount and survive a logout/login while mounted - the recipe is in AGENTS.md |
 | 67 | open - **small, verified cause** | Chromie Time's confirmation packet is registered `STATUS_UNHANDLED`, so the client never receives `SMSG_CHROMIE_TIME_SELECT_EXPANSION_SUCCESS` (state + persistence are correct) |
 | 68 | open | a timeline'd character and the LFG random pool's era mask (patch 0075 restored the pool, so the mask is finally observable; `Amelia` is `df` yet queued `Random Classic Dungeon`) |
+| 69 | open - **content, needs your call** | the Dragon Isles instances are empty: `world.creature` has 0 spawns for maps 2519/2516/2520/2527, so a party can enter Neltharus and find nothing to fight |
+| 70 | open - small tooling fix | `wowdb2`: `LFGDungeons.db2`'s `Name` column decodes one `record_size` off (names come out as suffixes); numerics are correct, `Map.db2` is fine |
 | 66 | open, low priority | a worldserver **shutdown** with bots in the world asserts in `Object.h:411 GetMap` (bot player, Eastern Kingdoms) |
 
 Shipped rows of this ranking — and every other shipped item, under the **same numbers** — live in
@@ -1645,3 +1647,29 @@ campaign selection (her client may have offered the entry before Chromie's optio
 settling, and the answer constrains item 49's group-filling slice in one concrete way: it must not assemble a
 **cross-era** group. Note also that the pool bots default to `df` (`Bot.ChromieTime.Expansion`), so a bot filling a
 *Classic* queue is a deliberate exception, not an accident.
+
+### 69. The Dragon Isles instances are empty - no creature spawns in this world DB (new 2026-09-26)
+
+With the entrance rows in place (item 49/52, `local_sql_fixes/world/2026_09_26_06_...`), a party now teleports
+**into** Neltharus - and finds nothing to fight: `world.creature` has **0** rows for map 2519 (and 0 for 2516, 2520
+and 2527); only 2451 (Uldaman), 2515 (Azure Vault), 2521 (Ruby Life Pools) and 2526 (Algeth'ar) ship any spawns.
+`DungeonData` measured exactly that while verifying the entrances: after the teleport the party walked 350-1400 yd
+inside the instance over plausible ground (which proves both the landing and that the instance's navmesh is there)
+but had nothing to attack.
+
+This is **content, not bot code**: creature spawns are server-side world data (`creature` +
+`creature_template`), so it needs a content source - the fork's own instance SQL, another TDB release, or an
+extraction project of its own. It is also what keeps item 49's next step (`BotGoal::Dungeoning`, i.e. actually
+*clearing* an instance) untestable past "walk in and look around". Options: (a) accept entrances-without-mobs for
+now - the LFG travel path is proven - (b) source the eight instances' spawns from the fork's data if it has them,
+or (c) keep instanced content out of scope and the bots in the open world.
+
+### 70. `wowdb2`: `LFGDungeons.db2`'s `Name` column decodes one record off (new 2026-09-26)
+
+Found while deriving the dungeon entrances: `wowdb2` returns the *tail* of the name - `e Hollow` for
+`Brackenhide Hollow`, `alls of Infusion` for `Halls of Infusion` - i.e. the string offset resolves one
+`record_size` (36 bytes) past the real start. Every *numeric* field of that table is correct (the id -> map /
+difficulty pairing taken from it is what the entrance rows were built on, and it cross-checks against the core's
+own log), and `Map.db2` decodes correctly, so the workaround today is to take names from `Map.db2` or the core's
+log. Small, self-contained fix in `dev-tools/wowdb2` (item 51) - and worth a name assertion in its tests so a
+layout drift of this kind fails loudly.

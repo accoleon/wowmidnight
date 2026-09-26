@@ -2581,3 +2581,211 @@ the mammoth's Hakmud vanished in the first attempt).
 
 Shipped as `local_sql_fixes/world/2026_09_26_03_world_brutosaur_vehicle.sql` (vehicle 305) and
 `..._2026_09_26_05_world_mount_passenger_ai_seating.sql` (32633/32640/62809); roadmap items 63 and 65.
+
+### The Dragon Isles dungeon entrances — where an LFG teleport lands (`slice/slice-dungeondata`, 2026-09-26, roadmap items 49 + 52)
+
+`BotLfgMgr` (patch 0080) can fill a queue and take a five-bot party to LFG state `dungeon` with no client
+anywhere, but the **teleport target** was missing: with no `lfg_dungeon_template` row (and no usable
+`areatrigger_teleport`) for a Dragon Isles dungeon, the party landed at the map's origin — the kept
+`LfgVerify` logs show `Player Trailbot is being teleported in to map 2519 (x: 0, y: 0, z: 0) Result: 0`.
+The data gap is closed; the derivation and the recipe are below.
+
+**The code path (all of it is world data, no C++)**
+
+* `LFGMgr::LoadLFGDungeons` (`LFGMgr.cpp:218-269`) reads `lfg_dungeon_template` and copies the row's
+  `position_x/y/z/orientation` into `LFGDungeonData::x/y/z/o` — that table is the *only* source of the LFG
+  teleport target (`.name` is informational; the map comes from `LFGDungeons.db2`).
+* `LFGMgr::TeleportPlayer` (`LFGMgr.cpp:1437-1461`) teleports to exactly those values:
+  `player->TeleportTo({ .Location = WorldLocation(mapid, x, y, z, orientation), .LfGDungeonsId = dungeon->id })`
+  (`fromOpcode` = the bot's own server-side call, so no group member's position is borrowed).
+* A dungeon whose row is *absent* (or all-zero) falls back to `sObjectMgr->GetMapEntranceTrigger(dungeon.map)`
+  (`ObjectMgr.cpp:7295`), which scans `areatrigger_teleport`. This world DB has **zero** `areatrigger_teleport`
+  rows whose `PortLocID` is a `world_safe_locs` row on a Dragon Isles instance map, so the fallback logs
+  `Failed to load dungeon <name> (Id: <id>), cant find areatrigger for map <map>` and `continue`s — and that
+  `continue` **also skips the `CachedDungeonMapStore[...]` insert two lines below** (`LFGMgr.cpp:276-277`),
+  which is why a random *category* join (`JoinLfg(bot, roles, {2350})` → `GetDungeonsByRandom(2350)` →
+  `CachedDungeonMapStore[172]`) was refused with `Result: 34` / `LFG_JOIN_NO_SLOTS` and why the fixed rows fix
+  the category path too.
+
+**Deriving the rows from the client's own data** (49 rows, one per LFG id; the file is
+`local_sql_fixes/world-staging/2026_09_26_06_world_lfg_dragon_isles_entrances.sql`, evidence in its header)
+
+1. `LFGDungeons.db2` gives each id's `TypeID`/`MapID`/`DifficultyID`/`GroupID`/`RandomID` — the eight five-man
+   maps are 2451 Uldaman, 2515 Azure Vault, 2516 Nokhud Offensive, 2519 Neltharus, 2520 Brackenhide Hollow,
+   2521 Ruby Life Pools, 2526 Algeth'ar Academy, 2527 Halls of Infusion. `Map.db2` names them and confirms
+   `InstanceType = 1` / `ExpansionID = 9`; `MapDifficulty.db2` supplies the gate the core itself applies
+   (`if (TypeID != LFG_TYPE_RANDOM && !GetMapDifficultyData(MapID, DifficultyID)) continue;`), so only ids the
+   core actually loads are written.
+2. Each of those maps has **exactly one** `world_safe_locs` row *on that map* — the instance-entrance safe loc
+   the client's own entrance areatrigger resolves to (`Player::GetInstanceEntrance` reads the same table):
+   `100028` Neltharus (70.6448, -779.064, 72.6027), `100030` Ruby Life Pools, `100024` Brackenhide Hollow,
+   `100020` Halls of Infusion, `100026` Nokhud, `100018` Algeth'ar, `100022` Azure Vault, `100032` Uldaman.
+   `world_safe_locs` is this server's copy of the client's WorldSafeLocs data (TDB import; ids 1/2/100 are the
+   classic DBC ids), and it is corroborated twice: `game_tele` ships a `<X>Dungeon` row per dungeon at the
+   **same** coordinates (delta 0.0 on all 24 floats) whose `orientation` is `Facing * pi/180` to <5e-6 rad, and
+   the map-2444 open-world half of each pair sits adjacent in id order.
+3. Not derivable, so **not** written: `areatrigger_teleport` (the open-world AreaTrigger id → safe loc pair).
+   `AreaTrigger.db2` has no row on map 2444 within 80 yd of any of the eight portal positions, and the client's
+   modern entrance teleports live in `AreaTriggerCreateProperties` / `TieredEntrance` / `JournalInstanceQueueLoc`,
+   none of which this core loads (wowdb2 has no layout for them). It is also not needed: with a
+   coordinate-bearing row the fallback is never reached. Not covered either: the three raid maps (2522 Vault of
+   the Incarnates, 2549 Amirdrassil, 2569 Aberrus) and 2579 Dawn of the Infinite — no `world_safe_locs` entrance
+   row exists on 2522/2549/2579 at all, and 2569's single row is a raid entrance (outside item 49's ask).
+
+**A reader quirk found on the way (wowdb2, for the owner to fix).** `LFGDungeons.db2`'s `Name` column decodes
+**one `record_size` (36 bytes) past** the real string start, so names come out as suffixes (`e Hollow` for
+2356, `alls of Infusion` for 2360) — while every *numeric* field is correct. Cross-check: the core's own load
+errors print the right names and the right maps for exactly those ids (`Failed to load dungeon Neltharus
+(Id: 2357), cant find areatrigger for map 2519`, `Ruby Life Pools (Id: 2360) … 2521`, `Algeth'ar Academy (Id:
+3119) … 2526`), and the 49 ids the core lists there are **exactly** the 49 ids the file writes. `Map.db2`
+strings decode correctly, so names were taken from there. Any future LFG/client-data question should read
+`Name` from `Map.db2` or the core log, not from `wowdb2 … LFGDungeons`.
+
+**Verified end to end in `slice/slice-dungeondata`** (its own reflinked DB, patch-0080 binary
+`dd69faa7a798`, config `Bot.Dungeon.{Enabled,QueueWithoutPlayer}=1`, `DungeonId=2356`, `PartySize=5`,
+`Bot.AutoLogin.Min=Max=6`, `Logger.lfg=2,Console Server`; SQL applied by hand, worldserver restarted):
+`>> Loaded 84 lfg dungeon templates in 1 ms` (86 rows in the table: the 49 new ones all resolve, the 2
+pre-existing bad ids are the same 2 the live stack drops), **zero** `contains coordinates for wrong dungeon`
+lines, five bots with no human take LFG dungeon 2356, and all five teleports now read
+`Player <bot> is being teleported in to map 2519 (x: 70.6448, y: -779.064, z: 72.6027) Result: 0`.
+`.bots position` then reads the party **on map 2519 inside the instance** and they walk (`Trailbot`
+`(-470.1, -724.5, 71.3)` → `(-832.4, -687.9, 70.4)`; `Levelbot` `(-1030.9, -721.7, 67.5)` →
+`(-1394.6, -702.8, 65.8)`; the landing spot is `(70.6, -779.1)`). The `Could not load MMAP
+name:Neltharus, id:2519, x:31, y:32 … result: 2` lines are the tiles *outside* the extracted navmesh
+(`mmaps/2519_*.mmtile` exists for 31_33, 31_34, 32_32-34 and 33_33 only; the tiles the party walks in
+load), not a blocker. What still blocks past the landing: **fighting**.
+Map 2519 has **no creature spawns in this world DB** (`world.creature` count 0; 2516/2519/2520/2527 are all
+empty — only 2451, 2515, 2521 and 2526 ship creatures), and no bot code runs an instance yet
+(`BotGoal::Dungeoning` is still a placeholder, item 49's later step), so the party simply walks toward its
+quest-guide point. The entrance data is done; the instance population and the dungeon goal are not.
+
+**Two log-reading gotchas, and item 52's category blocker closes with the same rows.**
+
+* A `Result: 6` LFG teleport line does **not** mean the party failed to enter. `LFGMgr::TeleportPlayer`
+  takes the `else` branch — `error = LFG_TELEPORT_RESULT_NO_RETURN_LOCATION` (6) plus a
+  `SMSG_LFG_TELEPORT_DENIED reason: 6` — whenever the member is *already* on `dungeon->map`, and still logs
+  `Result: 6` for the teleport it correctly skipped. A re-run whose party was already inside Neltharus logged
+  exactly that for all five while they stood in the instance (kept as `Server-2356-already-inside.log`); only a
+  teleport from another map reads `Result: 0`.
+* With a coordinate-bearing row present, the `continue` that used to skip the
+  `CachedDungeonMapStore[group]` insert (`LFGMgr.cpp:276-277`) never fires, so the *random category* path is
+  restored too: `Bot.Dungeon.DungeonId = 2350` (Random Dungeon (Dragonflight)) now queues
+  (`SMSG_LFG_JOIN_RESULT … checkResult: 0`), forms the group and teleports the party to the concrete dungeon
+  the finder picked — `map 2527 (x: -0.370431, y: 228.269, z: 20.8162) Result: 0`, i.e. 2364 Halls of Infusion
+  (kept as `Server-category-2350-run.log`) — where item 52 recorded `LFG_JOIN_NO_SLOTS` for the same call.
+
+### `prereq_missing` triaged per chain head (2026-09-26, slice `slice-prereq`)
+
+The ledger's biggest bucket (`prereq_missing`, 364 open rows / 4 516 `occurrences`) is **not** one defect: it is
+the successor side of whatever blocks a chain head. Triage therefore walks each row's `detail` back to the head
+it hangs off and asks what the *head* actually is. Re-read the live table with recency, never with hits:
+
+```bash
+docker exec wowmidnight-db mysql -uroot -ptrinitycore characters -e \
+  "SELECT reason, COUNT(*) defects, SUM(occurrences) hits,
+          SUM(last_seen > NOW() - INTERVAL 3 HOUR) live FROM bot_problematic_quests
+     WHERE fixed=0 GROUP BY reason ORDER BY hits DESC;"
+# the rows the *running process* saw (its start time is in the banner: 2026-09-26 13:40:17 -0700):
+docker exec wowmidnight-db mysql -uroot -ptrinitycore characters -e \
+  "SELECT quest_id, LEFT(detail,90) detail, occurrences, decision, last_seen
+     FROM bot_problematic_quests WHERE reason='prereq_missing' AND fixed=0
+      AND last_seen > '2026-09-26 20:40:00' ORDER BY last_seen DESC;"
+```
+
+**Measured 2026-09-26 21:09 UTC**: 670 rows total, 485 open / 185 fixed; `prereq_missing` 364 open / 4 516 hits,
+of which **43 rows / 848 hits are inside the current process run** (the rest is a stale tail whose `last_seen`
+predates it, mostly Westfall). Every one of the 43 hangs off **nine** heads:
+
+| head | what blocks it | class | live rows / hits |
+|---|---|---|---|
+| 26729 `Water Elementals` (+26730) | giver **43885 has no `creature` spawn** | data | 6 / 120 |
+| 26742 `Bloodscalp Insight` | giver **43886 has no spawn** | data | 3 / 60 |
+| 26745 `Favored Skull` (+26746) | giver **42736 has no spawn** | data | 6 / 109 |
+| 26749 `Priestess Thaalia` (+26772-26776) | giver **43884 has no spawn** | data | 13 / 242 |
+| 26723 `The Fate of Morbent Fel` (+26722/26724/26725/26753/26754) | giver **43861 has no spawn** | data | 5 / 90 |
+| 26340 `The Hunt` (→ 583) | the prerequisite is Horde-masked, the Alliance route accepts 583 straight from Barnil Stonepot | ours → route artifact | 3 / 64 |
+| 195/196 `Raptor Prowess` (→ 197) | **the `turnin` step carries no coordinate**, so a COMPLETE quest is never handed in | ours → bot_gap | 1 / 39 |
+| 26720 `A Curse We Cannot Lift` (→ 26760) | item 62's own `quest_item_missing` (the head sits INCOMPLETE) | other bucket | 1 / 31 |
+| 26793 `The Weathered Grave` (→ 26794-26797) | head reported COMPLETE, `turnin` coordinate *and* ender fine, cursor left the step with no turn-in line | unverified → needs_recheck | 4 / 65 |
+
+The two `ours` findings are controller gaps, both fixed by that patch:
+
+* **A guide step with no coordinate had no walk target at all.** Zygor puts the coordinate on a sibling
+  `talk`/`kill` row, and the compiled routes keep that shape: **1 455 `accept` and 1 449 `turnin` rows** in
+  `characters.bot_guide_step` carry `coord_frame IS NULL` (2 of the 24 437/23 970 of those actions; the
+  Northern Stranglethorn "Tiger/Raptor" chain 186-197 is entirely made of them). `MoveToResolved` then logged
+  `no usable coordinate to travel to; skipping` and advanced, so the giver was never reached (the quest stays
+  NONE behind its `accept`) or the ender never reached (a COMPLETE quest stays COMPLETE and every successor
+  records `prereq_missing`). `MoveToResolved(bot, state, step, npcId)` now falls back to the nearest spawn of
+  the giver/ender the caller already resolved (`FindCreatureSpawn`, cached per entry, bot's map only). The
+  quest's own POI confirms the target: 187's `quest_poi -1` blob is `(-11636,-81,16)` and 717's spawn is
+  `(-11636.2,-80.8,16.3)`.
+* **The successor cascade did not cover a prerequisite this bot can never take.** 0068/0071 skip a successor
+  whose blocking quest was given up on or has no starter of any kind; 583 "Welcome to the Jungle" instead sits
+  behind 26340 "The Hunt", whose race mask (12261800583900083122) excludes every Alliance race while the
+  Alliance family of the same compiled guide accepts 583 from Barnil Stonepot (716). `DoAccept`'s cascade now
+  also skips when `BlockingPrerequisiteIsVariantForBot` (race/class mask; deliberately not level, which a bot
+  can outgrow) holds.
+
+**The residual is not the controller's to fix, and the numbers say so.** The Westfall super-chain
+(26209 → 26214 → 26215 → … → 26761, 96 open rows / 1 693 hits, `last_seen` ≤ 17:59) is downstream of quest
+26209's uncreditable objectives (item 46's fix, world SQL `2026_09_26_02` + patch 0081); every one of its rows
+is `route_artifact`. And a successor whose bot cursor is already *past* an unaccepted head (Trailbot at step
+236, `accept 26730`, with 26729 never taken) cannot be helped by any walk: the rewind only targets quests *on the
+log*, so the row is re-recorded **once per route pass** — measured: 26730 (race 1, class 1) went from 12 to 13
+`occurrences` in one pass (~6 min), not per tick, because `GivenUpQuests` skips the successor as a unit for the
+rest of the route (0068/0071). Changing that count-up (`occurrences`) would delete the only signal that says the
+route is still stuck there, so it was deliberately left alone.
+
+**Data fix staged**: `local_sql_fixes/world-staging/2026_09_26_01_world_northern_stranglethorn_quest_givers.sql`
+— five `creature` spawns (guids 397130-397134, a verified-free block) for 43885/43886/43884/42736 at their quest
+POIs (and 43861 at Sven Yorgen's) with the per-row evidence in the header. Applied by hand to the slice
+(clone DB) and verified there, not applied to the world DB.
+
+**Decisions written** (`.bots problems decide <quest> prereq_missing <decision>`, 32 rows, all confirmed with
+"is now '<decision>' (fixed is unchanged)"); the same effect as SQL for the live ledger:
+
+```sql
+UPDATE bot_problematic_quests SET decision='data_gap' WHERE reason='prereq_missing'
+  AND quest_id IN (26722,26724,26725,26730,26731,26743,26746,26747,26753,26754,26772,26773,26774,26775,26776);
+UPDATE bot_problematic_quests SET decision='bot_gap' WHERE reason='prereq_missing'
+  AND quest_id IN (187,188,192,195,196,197);
+UPDATE bot_problematic_quests SET decision='route_artifact' WHERE reason='prereq_missing'
+  AND quest_id IN (193,26737,26760,583);
+UPDATE bot_problematic_quests SET decision='needs_recheck' WHERE reason='prereq_missing'
+  AND quest_id IN (26733,26739,26765,26794,26795,26796,26797);
+```
+
+**Verified in `slice/slice-prereq`** (own reflinked DB, the `slice-prereq` binary, `Bot.AutoLogin.Min=Max=4`, the
+staging SQL applied by hand, worldserver restarted; two bots parked with `.bots logout`, their
+`character_bot_route` cursor and `characters` position written by hand — nothing injected into a quest state
+that the bot did not earn). Both `prereq_missing` mechanisms, verbatim:
+
+```
+# accept half: the giver is not spawned before the fix and is 660 yd away after it (bot at (-11850,183))
+Bot 'Furybot' step 224/617 (accept) quest 26745 npc 0: no coordinate
+Bot 'Furybot' step 224 (accept) quest 26745: giver 42736 not in range (the step has no coordinate, so there is nothing to walk to)
+Bot 'Furybot' accepted quest 26745 (quest level 20, bot level 20)
+
+# turn-in half: 195 COMPLETE on the log, cursor on its coordinate-less turn-in step, 1249 yd from the ender
+Bot 'Levelbot' step 283/617 (turnin) quest 195 npc 0: no coordinate
+Bot 'Levelbot' step 283 (turnin) quest 195: ender 715 not in range (the step has no coordinate, so there is nothing to walk to)
+Bot 'Levelbot' turned in quest 195 (quest level 26, bot level 26, 3600 xp)
+Bot 'Levelbot' skipped 5 already-satisfied step(s), now at 289/617     # …and 196's kill step ran: 197's chain is live again
+```
+
+`grep -c "no usable coordinate to travel to; skipping"` over that whole run: **0** (the live stack, on the
+pre-patch binary, printed it for every one of those steps: `Bot 'Jonah' step 224 (accept) quest 26745: giver
+42736 not in range …` / `… no usable coordinate to travel to; skipping`). One regression found *by* that run and
+fixed in the same patch: MoveToResolved's own `DiagStep` line alternated with the caller's, and `DiagStep`'s
+throttle is keyed by `(step, reason)`, so the pair logged both lines every tick of a long walk — the fallback is
+now deliberately silent.
+
+### LFG teleport diagnostics: `Result: 6` is a *skipped* teleport, not a failure
+
+`LFGMgr::TeleportPlayer` takes its `else` branch (`error = LFG_TELEPORT_RESULT_NO_RETURN_LOCATION` = 6, plus
+`SMSG_LFG_TELEPORT_DENIED reason: 6`) whenever the member is **already on the dungeon's map**, and it still logs
+`is being teleported in to map N (x: .., y: .., z: ..) Result: 6` for the teleport it skipped. So a party that is
+already inside reads `Result: 6` for every member; only a first teleport from another map reads `Result: 0`. Worth
+knowing before reading a log tail as "the party failed to enter" - `DungeonData` hit exactly this while verifying
+the Dragon Isles entrances (both cases are kept in `stacks/slice-dungeondata-logs-*/`).

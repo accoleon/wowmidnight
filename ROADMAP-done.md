@@ -2111,3 +2111,111 @@ choice row back to six zeros, the four test bots' route cursors back to their sn
 with its datadir (which held the one bag item hijacked for the `Evaluate` diagnosis of item 188820, by then
 sold by the autogear pass as a duplicate) was torn down.
 
+### 49 + 52. The Dragon Isles dungeon entrances - an LFG teleport now lands inside the instance — ✅ done 2026-09-26 (world SQL `2026_09_26_06`, `slice/slice-dungeondata`)
+
+The queue slice (0080) fills a group for dungeon 2356 and takes it to LFG state `dungeon` with no client
+anywhere, but the teleport put the party at the map's origin (`… is being teleported in to map 2519 (x: 0, y:
+0, z: 0) Result: 0`, the `LfgVerify` logs): this world DB had 37 `lfg_dungeon_template` rows and none for a
+Dragon Isles map, and `LFGMgr::LoadLFGDungeons`'s coordinate fallback (`sObjectMgr->GetMapEntranceTrigger(map)`
+→ `areatrigger_teleport`) has nothing either - **zero** `areatrigger_teleport` rows point at a
+`world_safe_locs` row on a Dragon Isles instance map, and the failed lookup `continue`s, which also left those
+dungeons out of `CachedDungeonMapStore[group]` (the reason a random *category* join was refused with
+`LFG_JOIN_NO_SLOTS` - item 52's recorded blocker).
+
+The 49 missing rows are one per LFG id of the eight five-man maps, derived from the client's own data and
+staged at `local_sql_fixes/world-staging/2026_09_26_06_world_lfg_dragon_isles_entrances.sql`; the derivation,
+the client rows it uses and the recipe are in `AGENTS.md` ("The Dragon Isles dungeon entrances - where an LFG
+teleport lands"). In one paragraph: `LFGDungeons.db2` gives each id its `MapID`/`DifficultyID` (2356→2519
+Neltharus, 2361→2521 Ruby Life Pools, 2362→2520 Brackenhide Hollow, 2364→2527 Halls of Infusion, 2366→2526
+Algeth'ar Academy, 2368→2516 The Nokhud Offensive, 2332→2515 The Azure Vault, 2352/2385→2451 Uldaman: Legacy
+of Tyr); `MapDifficulty.db2` supplies the gate the core itself applies (`GetMapDifficultyData`), so only ids
+the core actually loads are written; the coordinates are each map's **single `world_safe_locs` row on that
+map** - the instance-entrance safe loc (`Player::GetInstanceEntrance` reads the same table) - corroborated by
+`game_tele`'s `<X>Dungeon` rows (same 24 floats exactly; their `orientation` is the safe loc's `Facing *
+pi/180` to <5e-6 rad), and the orientation written is that `game_tele` value.
+
+**The id set is confirmed by the core itself.** The live server's `DBErrors.log` lists exactly those 49 ids as
+the ones it cannot place - `Failed to load dungeon Neltharus (Id: 2357), cant find areatrigger for map 2519`
+and 48 more - and `comm` on the two id lists is empty in both directions. Those lines also print the correct
+dungeon *names* for the ids (`Ruby Life Pools (Id: 2360) … 2521`, `Algeth'ar Academy (Id: 3119) … 2526`),
+which is what the id→map pairing was cross-checked against.
+
+**Applied to a slice and verified end to end** (`./stack.sh new slice-dungeondata --bots 6`, own reflinked DB,
+binary `dd69faa7a798` (bots branch), slice-local config `Bot.Dungeon.{Enabled,QueueWithoutPlayer}=1`,
+`DungeonId=2356`, `PartySize=5`, `Bot.AutoLogin.Min=Max=6`, `Logger.lfg=2,Console Server`; the SQL applied by
+hand and the worldserver restarted - no build was needed, the data is all of it):
+
+```
+>> Loaded 84 lfg dungeon templates in 0 ms                                     # 86 rows in the table; the 49 new ones all resolve
+Player-1-00000006 joined (player), Members: Trailbot. Dungeons (1): 2356
+Bot 'Trailbot' queued for dungeon 2356 as Tank (roles 0x03, state queued).     # ×5: Tank, Dps, Dps, Dps, Healer
+Guids: (Player-1-00000006 Tank|Player-1-00000007 Dps|Player-1-00000009 Dps|Player-1-0000000A Dps|Player-1-0000000B Healer) MATCH! Group formed
+Player-1-00000006, Proposal 2, Selection: true
+Bot 'Trailbot' accepted LFG proposal 2 (Proposal).                             # ×5, no human anywhere
+Player Trailbot is being teleported in to map 2519 (x: 70.6448, y: -779.064, z: 72.6027) Result: 0
+Player Furybot  is being teleported in to map 2519 (x: 70.6448, y: -779.064, z: 72.6027) Result: 0
+Player Levelbot is being teleported in to map 2519 (x: 70.6448, y: -779.064, z: 72.6027) Result: 0
+Player Everard  is being teleported in to map 2519 (x: 70.6448, y: -779.064, z: 72.6027) Result: 0
+Player Hadrian  is being teleported in to map 2519 (x: 70.6448, y: -779.064, z: 72.6027) Result: 0
+```
+
+and the party is **inside Neltharus and walking** (`.bots position`, twice, ~20 s apart; the landing spot is
+`(70.6, -779.1)`):
+
+```
+Bot 'Trailbot' is online at (-470.1, -724.5, 71.3) map 2519, orientation 3.04.
+Bot 'Trailbot' is online at (-832.4, -687.9, 70.4) map 2519, orientation 3.04.
+Bot 'Levelbot' is online at (-1030.9, -721.7, 67.5) map 2519, orientation 3.09.
+Bot 'Levelbot' is online at (-1394.6, -702.8, 65.8) map 2519, orientation 3.09.
+Bot dungeon queue: Bot.Dungeon.Enabled = 1, QueueWithoutPlayer = 1, DungeonId = 2356, PartySize = 5.
+Bots: 6 logged in, 5 in the LFG party (queued 0, role check 0, proposal 0, in dungeon 5).
+| Trailbot | Player-1-00000006 | dungeon | Tank, Leader   | 2356 | - | Tank   |
+| Furybot  | Player-1-00000007 | dungeon | Dps, Leader    | 2356 | - | Dps    |
+| Levelbot | Player-1-00000009 | dungeon | Dps, Leader    | 2356 | - | Dps    |
+| Everard  | Player-1-0000000A | dungeon | Dps, Leader    | 2356 | - | Dps    |
+| Hadrian  | Player-1-0000000B | dungeon | Healer, Leader | 2356 | - | Healer |
+```
+
+**Item 52's category blocker is closed by the same rows** - a *random* join now expands and teleports (kept at
+`stacks/slice-dungeondata-logs-*/worldserver/Server-category-2350-run.log`, config `DungeonId=2350`):
+
+```
+Player-1-0000000A joined (player), Members: Everard. Dungeons (1): 2350
+SMSG_LFG_JOIN_RESULT [Player: Hadrian Player-1-0000000B, Account: 8] checkResult: 0 checkValue: 0
+Bot 'Everard' queued for dungeon 2350 as Dps (roles 0x09, state queued).
+Guids: (… ) MATCH! Group formed
+Player Trailbot is being teleported in to map 2527 (x: -0.370431, y: 228.269, z: 20.8162) Result: 0   # ×5, Halls of Infusion
+```
+
+(the finder expanded 2350 through `CachedDungeonMapStore[172]`, now 7 dungeons, and the concrete dungeon it
+chose is 2364 = map 2527, whose entrance is the second map's row - so two different dungeons were landed on.)
+
+**Three things the runs settled beyond the acceptance:**
+
+* **`Result: 6` in the LFG teleport line does not mean the party failed to enter.** `LFGMgr::TeleportPlayer`
+  takes the `else` branch - `error = LFG_TELEPORT_RESULT_NO_RETURN_LOCATION` and a
+  `SMSG_LFG_TELEPORT_DENIED reason: 6` - whenever `player->GetMapId() == dungeon->map`, i.e. the member is
+  *already* inside, and then logs `Result: 6` for a teleport it correctly skipped. A re-run in which the party
+  was already on 2519 logged exactly that for all five (kept as
+  `…/Server-2356-already-inside.log`) while the party was standing in the instance; only a first teleport from
+  another map reads `Result: 0`. Reading the tail of the log without the earlier `Result: 0` batch invites the
+  wrong conclusion.
+* **Fighting is what still blocks, and it is content, not data.** `world.creature` has **0** rows for map 2519
+  (2516, 2519, 2520 and 2527 are all empty; only 2451, 2515, 2521 and 2526 ship creature spawns), and no bot
+  code runs an instance yet (`BotGoal::Dungeoning` is still a placeholder), so the party walks toward its
+  quest-guide point instead of fighting. The `Could not load MMAP name:Neltharus, id:2519, x:NN, y:NN …
+  result: 2` lines are the tiles **outside** the extracted navmesh (`mmaps/2519_*.mmtile` exists for 31_33,
+  31_34, 32_32-34 and 33_33 only) - the tiles the party walks in load, which is why it moves at all.
+* **`wowdb2`'s `LFGDungeons` `Name` decodes one `record_size` (36 bytes) too far** (names come out as suffixes -
+  `e Hollow` for 2356 - while every number is correct). The core's own log prints the right names, and `Map.db2`
+  decodes correctly, so names in the SQL come from `Map.db2`; recorded for the tool's owner.
+
+`RestartCount = 0` on all four containers and the live stack was never touched (`wowmidnight-worldserver`
+`StartedAt = 2026-09-26T20:41:27Z`, before this slice was created at 20:51:49Z; `wowmidnight-db`
+17:05:06Z). Nothing outside the slice's own reflinked datadir and its (discarded) configs was written: the
+bots' LFG group/`lfg_data` rows and their in-instance positions lived in that datadir only, and the staged SQL
+is the one new file in the outer repo. The stack was torn down (`slice/slice-dungeondata` had no commit of its
+own, so `stack.sh rm` deleted the branch - the deliverable is world SQL plus docs, not a core patch); its logs
+are kept at `stacks/slice-dungeondata-logs-20260926-140822/worldserver/` (`Server.log` = the acceptance run,
+plus `Server-category-2350-run.log` and `Server-2356-already-inside.log`).
+
