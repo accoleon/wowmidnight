@@ -786,7 +786,7 @@ completion as full-clear minus **event-summoned** bosses. Read that first; item 
 the two LFGMgr bugs it fixes (a fleet-wide `operator[]` leak and an unchecked `Group::AddMember` wedging
 the state).
 
-### 52. Mine `stefalwow/` for `LFG_TYPE_RANDOM` support and bot dungeon queueing (new 2026-09-26, answered: a two-hunk port, not applied)
+### 52. Mine `stefalwow/` for `LFG_TYPE_RANDOM` support and bot dungeon queueing (new 2026-09-26, ported 2026-09-26, patch 0075)
 
 Requested 2026-09-26 (item 49's first blocker). The sibling fork `stefalwow/` (HEAD `b5d94105`, the tree
 the Chromie Time port came from) had a first look today and it **differs exactly at item 49's blocker**:
@@ -858,6 +858,23 @@ with `JoinLfg(player, roles, {2350}, ...)` and assert `GetRandomAndSeasonalDunge
 returns `{2350}`, that 2350 is unlocked, that `JoinLfg` succeeds and that the proposal's concrete dungeon
 is one of `{2356, 2361, 2368}`; then compare the client's lock bitmap before/after for the non-random ids.
 Client rendering and the daily-reward payout stay unverifiable here (no game client).
+
+**Applied (2026-09-26, patch 0075).** Both hunks are in `LFGMgr.cpp` (the fork's `:204` exemption and
+its `if (dungeon->map != uint32(-1))` wrapper), verified live on the 20-bot pool — the finder path
+that aborted returns, the loaded set goes 331 → 398 with `store random 67`, a level-20
+Dragonflight-timeline viewer is offered `{2350}` (plus `3143`, seasonal and `NOT_IN_SEASON`), `2350` is
+unlocked, the 331 pre-existing ids keep their lock status unchanged, and a five-bot queue on `{2356}`
+produces `proposal … dungeonId 2356`. Full evidence in `ROADMAP-done.md` item 52.
+
+**Corrected blast radius - the next blocker is data, not code.** The "3 concrete dungeons placeable at
+level 20 (2356/2361/2368)" above was measured on `LfgDungeonStore`; the queue expands through
+`GetDungeonsByRandom(2350)` = `CachedDungeonMapStore[172]`, and that cache is empty because all 11
+group-172 records are dropped by the **areatrigger** step (`Failed to load dungeon Neltharus (Id:
+2356), cant find areatrigger for map 2519` and ten more in `DBErrors.log` — this world DB has no
+`areatrigger_teleport` row for maps 2451/2515/2516/2519/2520/2521/2522/2526/2527/2549/2569). A
+`JoinLfg(bot, roles, {2350})` is therefore refused with `Result: 34` (`LFG_JOIN_NO_SLOTS`), while a
+category whose group *has* cache members queues normally (`{258}` → `stateAfter Queued`, cache 31).
+Item 49's next step needs those 11 rows (data, out of scope for 52).
 
 ### 53. `Voidspark/` - a third-party playerbot system as a reference (new 2026-09-26, mined: a full GPLv2 LFG/dungeon bot system)
 
@@ -1072,6 +1089,41 @@ publish ports, so any number of them coexist with it.
   `./work.sh integrate` / `./work.sh promote`, and `docs/dev-stacks.md` for the workflow. The live
   stack stays the default and the only port-publishing one, and `work.sh promote --check` reports the
   drift between the image's binary and what the live stack is actually running.
+
+### 59. Quest reward selection: mirror Zygor's rule (upgrade, else the highest vendor price) and name the refusal (new 2026-09-26, from the user)
+
+**The class.** A turn-in whose *source* is right can still stall on the **choice**, and quests end up
+`COMPLETE` with the reward never taken: `character_queststatus.status = 1` for **26571 (19
+characters)**, **26728 (16)**, 194 (8), 26378 (8), 186 (6), 191 (4), 26645 (4) — every one of them with a
+guide `turnin` step, i.e. the bot reached the giver and did not finish. (55660's 31 are the auto-push
+weekly of item 47 — a different defect.) The ledger's own `reward_rejected` rows are few (quest 35: 2
+hits, 26780: 3) and `LedgerHonesty` traced those to the *source* NPC rather than the choice, so the
+choice half of this is **under-reported** — which is part of the item.
+
+**What Zygor does (user, 2026-09-26).** The addon auto-selects the reward *for a human player*: take an
+**upgrade** for the character's gear; if **no** choice is an upgrade, take the one that **sells for the
+most money** — the pick stays meaningful when nothing is wearable, because it converts to gold at the
+vendor. It is a human-facing feature (a human sees the list and clicks), and our compiler carries no hint
+of it.
+
+**What we ship today.** `BotGearMgr::PickBestQuestRewardIndex` (patch 0054) scores the choices with the
+gear advisor and **falls back to the first item choice** when nothing is scorable; there is no
+vendor-price tiebreak and no record of *why* a choice was made (the log line `picks reward N of M for
+quest Q: item I` names the pick, not the reason).
+
+**Change.** (a) extend the pick: keep the advisor's verdict first (`Upgrade`/`FutureUpgrade`, patch
+0062's rule), then choose the highest **vendor** value among the rest — `Item::GetSellPrice(bot, true) *
+count`, the same number `BotLootMgr::SellSurplus` credits, so a choice that cannot be worn is worth what
+it can be sold for; (b) read Zygor's own implementation before writing it — the addon ships the
+auto-select logic next to its item scoring (`Item-Upgrades.lua`, `Code-Retail/Item-ItemScore.lua`), and
+the comparison (including how it treats a currency or quest-package choice) should be mirrored, not
+re-invented; (c) make the decision legible: extend the existing pick log with the reason (upgrade /
+future upgrade / sells for N copper / nothing scorable) and add the choice gate to
+`LedgerHonesty`'s `reward_rejected` detail, so a choice that cannot be made appears in the ledger instead
+of as a silent `COMPLETE` — the quests above are exactly that silence.
+
+**Needs a go/no-go after the 0075–0077 chain lands** — it edits `BotGearMgr`/`BotQuestMgr`, which slice 3
+(`ItemQuestSource`) is inside right now.
 
 ## Handoff update (2026-09-26, session 9) — extended (patches 0067-0070 + data)
 

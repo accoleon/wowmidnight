@@ -1471,3 +1471,99 @@ or compose reads them as *named volumes* (`refers to undefined volume stacks/<na
 inherited bnetserver collides with the live stack's container name - now profile-gated per stack;
 (4) `work.sh`'s dispatch is a top-level `case`, so `local` is illegal there (the first
 `promote --check` proved it).
+
+### 52. `stefalwow/`'s `LFG_TYPE_RANDOM` exemption, and the lock-map guard it needs — ✅ done 2026-09-26 (patch 0075)
+
+**The design the fork had, ported as it stands.** `LFGMgr::LoadLFGDungeons` gated every record on
+`sDB2Manager.GetMapDifficultyData(dungeon->MapID, Difficulty(dungeon->DifficultyID))`, and all 67
+`LFG_TYPE_RANDOM` rows carry `MapID = -1` (the DB2 field is `int16`, so `LFGDungeonData::map` is
+`4294967295`) with no `MapDifficulty` row for that id — so the random pool was empty for every viewer,
+which is why Chromie Time's LFG timeline mask had nothing to filter. The fork's whole policy difference
+is that one line; it is now ours (patch 0075, two hunks, no data and no config):
+
+* `LFGMgr.cpp:203` — `if (dungeon->TypeID != LFG_TYPE_RANDOM && !sDB2Manager.GetMapDifficultyData(...)) continue;`
+* `LFGMgr.cpp:1756-1764` — the two `DisableMgr` checks **and** `sInstanceLockMgr.FindActiveInstanceLock`
+  inside `if (dungeon->map != uint32(-1)) { ... }`.
+
+**Why the second hunk is mandatory.** `LoadLFGDungeons` inserts *every* loaded record into
+`CachedDungeonMapStore[0]` (the `type != LFG_TYPE_RANDOM` guard only keeps random ids out of
+`[group]`), and `GetLockedDungeons` iterates `GetDungeonsByRandom(0)` = that set, calling
+`FindActiveInstanceLock(guid, { dungeon->map, Difficulty(dungeon->difficulty) })`; the brace-init
+constructs `MapDb2Entries`, whose `Map(sMapStore.AssertEntry(mapId))` (`InstanceLockMgr.cpp:74-76`)
+asserts in `DB2Store.h:82` (`ASSERT(record != nullptr, "LookupEntry(%u)", id)`), and `ASSERT` is live
+here (no `PERFORMANCE_PROFILING` in `docker/Dockerfile.trinitycore`). Hunk 1 alone therefore put 67
+records with `map = 4294967295` into that loop: **any session holding
+`RBAC_PERM_JOIN_DUNGEON_FINDER` opening the finder (`CMSG_DF_GET_SYSTEM_INFO` →
+`SendLfgPlayerLockInfo` → `GetLockedDungeons`) or joining aborts the worldserver**. The two
+`DisableMgr` lookups cannot assert (plain map lookups), but their `DISABLE_TYPE_MAP` branch dereferences
+`sMapStore.LookupEntry(entry)` without a null check, so `map = -1` is kept out of them too — the same
+single site the fork guards.
+
+**Every other `dungeon->map` use of the loaded set was audited and left alone, because a random record
+cannot reach it**: the areatrigger/coordinate block already exempts random (`LFGMgr.cpp:256`);
+`GetCompatibleDungeons`' own `MapDb2Entries` (`:844`) only sees the ids of the set `JoinLfg` passes,
+which expands a random category through `GetDungeonsByRandom` first (and no random row has
+`GroupID = 0`, so that lookup can never return the whole `[0]` set); `TeleportPlayer`,
+`GetDungeonMapId`, `FinishDungeon` and `inLfgDungeonMap` only see the concrete dungeon a finished
+proposal stored; `GetAccessRequirement(map, difficulty)` is a plain `_accessRequirementStore` lookup.
+
+**Live evidence** (20-bot pool, `trinitycore/` @ 0074 + this change; the console was
+`printf 'cmd\n' | timeout 25 script -qec "docker attach wowmidnight-worldserver" /dev/null`; the probe
+that printed these lines was a temporary read-only `.lfg probe|sysinfo|join|proposal|restore` command
+set, deleted before publishing — the published patch is LFGMgr.cpp only, and `git diff` after the
+deletion showed exactly the two hunks):
+
+* **The gate.** `db2 rows 1899 randomRows 67 randomRowsWithMapDifficulty 0 nonRandomDroppedByGate 230`,
+  and the loaded set `store all 331 store random 0` → **`store all 398 store random 67`**.
+* **No abort on the path that used to abort.** `SendLfgPlayerLockInfo(Trailbot)` — the body of
+  `CMSG_DF_GET_SYSTEM_INFO`'s `Player` branch — on a session with
+  `joinPerm yes` (the bot accounts are sec level 0, whose default RBAC permission `195` links
+  `6 Join Dungeon Finder`): `[lfgprobe] SendLfgPlayerLockInfo(Trailbot) begin` /
+  `[lfgprobe] SendLfgPlayerLockInfo(Trailbot) returned`; afterwards `RestartCount = 0` for
+  worldserver/db/bnetserver and `Bot pool: active, 20 enabled of 26 rostered, 20 online, 0 loading`.
+* **The pool is non-empty, and 2350 is unlocked.** For a level-20 Dragonflight-timeline bot
+  (`chromieMask 0x200`, `expansion 11`):
+  `pool chromieMask 0x200 count 2: 2350(entry 100665646 type 6 map 4294967295 group 172 exp 9 tuning 2155 seasonal no cache 0) 3143(entry 100666439 type 6 map 4294967295 group 44 exp 9 tuning 6052 seasonal yes cache 3)`.
+  `3143` is a *seasonal* category and `GetLockedDungeons` reports it `status 1031`
+  (`LFG_LOCKSTATUS_NOT_IN_SEASON`), so **2350 is the one joinable category**; for `2350` the lock map
+  says `random2350Entry 100665646 random2350Locked no` — absent, i.e. **unlocked, not
+  `HAS_RESTRICTION`**. With no timeline (`chromieMask 0x0`) the same viewer is offered **39**
+  categories (`258 … 3354`) instead of none.
+* **No regression for real ids.** The lock map grew 331 → 397 entries; comparing id → status for the
+  331 ids present before the change: **0 changed status, 0 disappeared**; the **66 additions are all
+  `type 6`** (64 `HAS_RESTRICTION`, 1 `TOO_LOW_LEVEL`, 1 `NOT_IN_SEASON`). Those 66 are exactly the
+  records that now take the guarded branch instead of `FindActiveInstanceLock(4294967295, …)`.
+* **Bot placement.** `JoinLfg(bot, roles | PLAYER_ROLE_LEADER, {2350})` is **refused**:
+  `Player-1-00000006 joining with 1 members. Result: 34, Dungeons:` (`34` = `LFG_JOIN_NO_SLOTS`) with
+  `stateAfter None` — see the gap below. A five-bot queue on the single concrete member does fill
+  (`Furybot` 3 = tank|leader, `Hadrian` 5 = healer|leader, `Alden`/`Trailbot`/`Morlune` 9 = damage|leader):
+  `join … stateAfter Queued selectedAfter: 2356(entry 2356 type 1 map 2519 group 172 exp 9 tuning 2937 …)`
+  ×5, then `proposal id 4 dungeonId 2356 rawId 2356 state 0 players 5` — `2356` is one of the three
+  ids this item predicted. A category join *does* expand when its group has cache members: with the
+  timeline cleared (`.bots chromietime Trailbot off`; the framework's auto-enter put ct 16 back by
+  itself), `JoinLfg(Trailbot, 3, {258})` → `stateAfter Queued selectedAfter: 258(entry 258 type 6 map
+  4294967295 group 1 exp 0 tuning 825 seasonal no cache 31)`. All five bots were restored
+  (`restore … stateAfter None selectedAfter 0`), and `characters.lfg_data` holds 0 rows.
+
+**Gap found here, recorded not fixed (it is data, and this item added none): the Dragonflight
+categories are offered but cannot be queued.** `GetDungeonsByRandom(2350)` is `cache 0`, because all
+11 concrete members of group 172 are dropped from `CachedDungeonMapStore` by the *areatrigger* step,
+not by this gate — `LoadLFGDungeons` logs one line per record and the world DB has no
+`areatrigger_teleport` row for their maps:
+
+```
+$ grep -E "Id: (2332|2350|2356|2361|2362|2364|2366|2368|2385|2390|2403|2502)\)" logs/worldserver/DBErrors.log
+Failed to load dungeon Vault of the Incarnates (Id: 2390), cant find areatrigger for map 2522
+Failed to load dungeon The Nokhud Offensive (Id: 2368), cant find areatrigger for map 2516
+Failed to load dungeon Neltharus (Id: 2356), cant find areatrigger for map 2519
+Failed to load dungeon Ruby Life Pools (Id: 2361), cant find areatrigger for map 2521
+… 11 lines for maps 2451/2515/2516/2519/2520/2521/2522/2526/2527/2549/2569
+```
+
+so this item's blast-radius estimate ("3 concrete dungeons placeable at level 20: 2356/2361/2368")
+was measured on `LfgDungeonStore`, and the cache is the stricter set. Item 49's next step therefore
+needs those 11 rows (an areatrigger or `lfg_dungeon_template` row per map), which is data work and out
+of scope here; the same step also still has to accept that the 10 seasonal/TW categories stay
+`NOT_IN_SEASON` (`IsSeasonActive` knows only holidays 285-288) and that 62 of the 67 categories have no
+reward row. What this patch *does* prove is that the absence is data, not code: a category whose group
+has cache members (258 → `cache 31`) queues normally.

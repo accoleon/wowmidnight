@@ -5855,3 +5855,52 @@ in `ROADMAP.md` item 56 (and `ROADMAP-done.md`).
   deliberately unchanged for now; extending the key and renaming (the table is no longer
   quest-only) is one later mechanical step together with `BotMgr::MakeProblemKey`
   (`sql/updates/characters/master/2026_09_26_01_characters.sql`).
+
+### The finder offers the random pool again, and `GetLockedDungeons` stops asserting (2026-09-26, patch 0075)
+
+`LFGMgr::LoadLFGDungeons` dropped all **67** `LFG_TYPE_RANDOM` records, so the dungeon finder had no
+random category for any viewer (and Chromie Time's LFG timeline mask had nothing to filter). Patch
+0075 ports the sibling fork's two-line policy difference; the measurements and the verbatim lines are
+in `ROADMAP.md` item 52 and `ROADMAP-done.md` item 52.
+
+* **The gate** (`LFGMgr.cpp:203`) - `if (dungeon->TypeID != LFG_TYPE_RANDOM && !sDB2Manager.GetMapDifficultyData(...)) continue;`.
+  Every random row carries `MapID = -1` (the DB2 field is `int16`, so `LFGDungeonData::map` is
+  `4294967295`) and `MapDifficulty.db2` has no row for it, which is why the whole category was
+  dropped. Live: the loaded set went `store all 331 store random 0` → `store all 398 store random 67`
+  (`db2 rows 1899 randomRows 67 randomRowsWithMapDifficulty 0`).
+* **The guard is mandatory, not cosmetic** (`LFGMgr.cpp:1756-1764`) - `LoadLFGDungeons` inserts every
+  loaded record into `CachedDungeonMapStore[0]`, and `GetLockedDungeons` walks
+  `GetDungeonsByRandom(0)` calling `sInstanceLockMgr.FindActiveInstanceLock(guid, {dungeon->map,
+  Difficulty(dungeon->difficulty)})`; that brace-init builds `MapDb2Entries`, whose
+  `Map(sMapStore.AssertEntry(mapId))` (`InstanceLockMgr.cpp:74-76`) asserts in `DB2Store.h:82` and
+  `ASSERT` is live here (no `PERFORMANCE_PROFILING`). So hunk 1 alone would abort the worldserver on
+  any `CMSG_DF_GET_SYSTEM_INFO`/join from a session with `RBAC_PERM_JOIN_DUNGEON_FINDER`. The two
+  `DisableMgr` lookups are wrapped with it (their `DISABLE_TYPE_MAP` branch dereferences
+  `sMapStore.LookupEntry(entry)` without a null check, so `-1` stays out of them too) - the same
+  single site the fork guards.
+* **Where a random record *cannot* reach a map dereference** (audited, left alone): the
+  areatrigger/coordinate block already exempts random (`:256`); `GetCompatibleDungeons`' own
+  `MapDb2Entries` (`:844`) only sees the set `JoinLfg` passes, which expands a random category through
+  `GetDungeonsByRandom` first, and no random row has `GroupID = 0`, so that lookup never returns the
+  whole `[0]` set; `TeleportPlayer`/`GetDungeonMapId`/`FinishDungeon`/`inLfgDungeonMap` only see the
+  concrete dungeon a finished proposal stored; `GetAccessRequirement(map, difficulty)` is a plain
+  `_accessRequirementStore` lookup.
+* **Verified live** on the 20-bot pool via a temporary read-only `.lfg probe|sysinfo|join|proposal|
+  restore` command set (deleted before publishing, so patch 0075 is `LFGMgr.cpp` only): the
+  `SendLfgPlayerLockInfo` path that used to abort returns (`… begin` / `… returned`) with
+  `RestartCount = 0` and 20 bots online afterwards; a level-20 Dragonflight-timeline viewer is offered
+  `{2350}` (plus `3143`, seasonal and `NOT_IN_SEASON`) and `2350` is **unlocked**; the lock map grew
+  331 → 397 with **all 66 additions `type 6`** and **0 status changes / 0 disappearances for the 331
+  ids present before**; a five-bot queue on `{2356}` yields `proposal id 4 dungeonId 2356 state 0
+  players 5`.
+* **The next blocker is data** (recorded, not fixed): `GetDungeonsByRandom(2350)` is empty because all
+  11 group-172 records are dropped by the *areatrigger* step, not by this gate - `DBErrors.log` holds
+  `Failed to load dungeon Neltharus (Id: 2356), cant find areatrigger for map 2519` and ten more,
+  because this world DB has no `areatrigger_teleport` row for maps
+  2451/2515/2516/2519/2520/2521/2522/2526/2527/2549/2569. `JoinLfg(bot, roles, {2350})` is therefore
+  refused with `Result: 34` (`LFG_JOIN_NO_SLOTS`), while a category whose group *has* cache members
+  queues normally (`{258}` → `stateAfter Queued`, `cache 31`). Roadmap item 49's next step needs those
+  11 rows.
+* **Re-verifying** needs a finder client (or a re-added probe) for the pool itself; the DB2 half is
+  pinned by `dev-tools/wowdb2` (`find LFGDungeons --where TypeID=6` → 67 rows, all `MapID=-1`) and its
+  tests, and the queue half by the note above.
