@@ -4,7 +4,17 @@ Project to stand up a TrinityCore **master** (12.x / Midnight, client build **69
 server on this machine using Docker Compose, per
 <https://trinitycore.info/install/Core-Installation/Docker>.
 
-Last updated: **2026-09-25** (patch 0061: **a mounted bot attacks nothing** — `Unit::Attack`
+Last updated: **2026-09-25** (patch 0062: **the bots sell what the gear advisor does not wear** —
+roadmap item 43: the bags silted up with duplicate and never-worn gear until a quest item no longer
+fitted (a quest item needs a slot), which stalled the whole ITEM-objective path — `Everard` and
+`Furybot` at 16/16 backpack slots with both bags full, and the ledger's `objective_no_credit` hits
+sitting on exactly those two bots. `BotLootMgr::SellSurplus` replaces the quality ceiling with the
+advisor's verdict (`BotGearMgr::Evaluate`): only what it would wear, or will be able to wear at a
+higher level (new `BotGearVerdict::FutureUpgrade`), is kept, and the rest is vendored by a
+`Bot.AutoSell.Interval` sweep — the pool's first sweep sold 64 items across five bots, carried
+items fell from 12–16 to 1–4, and quest items, containers, worn gear and zero-price items were
+untouched; see *Selling what the advisor does not wear*; patch 0061: **a mounted bot attacks
+nothing** — `Unit::Attack`
 returns false for a mounted player ("player cannot attack in mount state") and the mount executor
 keeps a questing bot mounted, so patch 0059's three cast-site dismounts were not enough: a mounted
 bot logged `attacking '<mob>'` on every action tick, never grew a victim, never entered combat and
@@ -294,6 +304,7 @@ existing Midnight stack; the base server instructions above are unaffected unles
 |**Rotation priority overrides** (place a tightly-gated step early; roadmap item 2's placement half)|✅ **implemented + verified live (2026-09-25)** — `compile_rotations.py`'s `PRIORITY_OVERRIDES` moved the shadow execute (`32379`, gated at `target_hp_max = 20`) from index 13 to behind only the interrupt and the defensive, and the shadow priest then cast it in a fight (`rotation cast spell 32379 on 'Riverpaw Mongrel'`); a *correct* gate placed too late used to look exactly like a row that never fires|
 |**A mounted bot casts nothing** (`Unit::Dismount()` at the three cast sites; patch 0059)|✅ **implemented + verified live (2026-09-25)** — `Spell::CheckCast` refuses every non-mount spell with `SPELL_FAILED_NOT_MOUNTED` while `IsMounted()`, and the mount executor never dismounted, so the whole rotation (plus quest items and the hearthstone) was dead for a mounted bot: 13 786 `failed with result 88` lines and five bots auto-attacking; after the fix 31 casts in the first minute; see *A mounted bot cannot cast*|
 |**A mounted bot attacks nothing** (`Unit::Dismount()` before `Attack`, quest controller + rotation self-defence; patch 0061)|✅ **implemented + verified live (2026-09-25)** — `Unit::Attack` returns false while `IsMounted()`, so a mounted bot never entered combat: `Everard` logged `attacking 'Chasm Slime'` 2 196× for quest 26347 with `objective total 0`; after the fix the mage fought, killed, looted and finished quest 26347; see *A mounted bot cannot attack*|
+|**Sell what the gear advisor does not wear** (`BotLootMgr::SellSurplus` + the `Bot.AutoSell.Interval` sweep, patch 0062; roadmap item 43)|✅ **implemented + verified live (2026-09-25)** — the quality ceiling could not clear the silt (the sink is *uncommon* duplicate gear), so the advisor's verdict decides: an item is sold when it is not an upgrade and not a future upgrade (`BotGearVerdict::FutureUpgrade` — a type-level or required-level gate). First sweep: Trailbot 11 / Furybot 20 / Levelbot 15 / Hadrian 16 / Everard 2 items sold, carried items 12–16 → 1–4; quest items, containers, worn gear, heirlooms and zero-price items untouched; see *Selling what the advisor does not wear*|
 |**ClassCodex-derived cleave gates** (`min_targets` for the steps the client's per-situation lists mark AoE-only; roadmap item 2, `2026_09_25_04_characters_bot_rotation_codex.sql`)|✅ **implemented + verified live (2026-09-25)** — the SBA list is not situation-aware, so six AoE steps were cast on a single target (frost mage Blizzard, frost DK Frostscythe, feral Swipe/Primal Wrath, devastation Pyre, assassination Crimson Tempest); A/B on a parked frost mage: no `190356` against one mob, `190356` ×4 in a 5-mob murloc camp; plus the reviewed havoc Metamorphosis-form steps (`210152` landed in demon form, gated off outside it); see *ClassCodex → the compiled rotation*|
 |**Travel executor — the taxi** (`BotTravelMgr::BoardTaxi` + `BotQuestMgr::UpdateTravelPlan` + `Bot.Travel.Taxi`, patches 0057/0058)|✅ **implemented + verified live (2026-09-25)** — `travelling by taxi: 34 s vs walk 137 s (node 2 -> 582, 1 hop(s), 32 s in the air, fare 0 copper, walk 5 yd to the master + 0 yd from the landing)` → `boarded the taxi` → `landed from the taxi (node 582)`, and the cursor moved on from Goldshire; a destination lying between its own node and another loses the price and is walked, and a hop with no node near it records `no_travel_mode`|
 |**Travel executor — the mount** (`BotTravelMgr::EnsureMountAbility`/`TryStartMount`, patch 0057)|✅ **implemented + verified live (2026-09-25)** — the client's own data already gives a level-10 bot the riding skill and its mount spells (a fresh level-12 bot had `SKILL_RIDING` 150 and knew spell 458 before any bot code ran), so the bot-side path fills gaps (level-tier riding, a mount the core says it can summon) and casts the summon when riding beats walking; the estimate prints the real speed (`already mounted, 14.0 yd/s`) and prices an already-mounted bot at the speed it has|
@@ -838,7 +849,7 @@ Modified (by patch 0011):
 | File | Change |
 |---|---|
 | `src/server/game/Bots/BotQuestMgr.cpp` | `DoKill` loots the corpse of the creature it just killed before selecting a new target. |
-| `src/server/worldserver/worldserver.conf.dist` | Documents `Bot.Loot.Enabled`, `Bot.Loot.Money`, `Bot.AutoSell.Enabled`, `Bot.AutoSell.MaxQuality`. |
+| `src/server/worldserver/worldserver.conf.dist` | Documents `Bot.Loot.Enabled`, `Bot.Loot.Money`, `Bot.AutoSell.Enabled`, `Bot.AutoSell.Interval`, `Bot.AutoSell.MaxQuality`. |
 
 Modified (by patch 0012 — ground-effect avoidance; no new files):
 
@@ -976,8 +987,9 @@ Packaging files (outside `trinitycore/`, tracked normally):
 | `Bot.Follow.Distance` | `2.0` | Distance in yards the bot tries to keep behind the leader while following. |
 | `Bot.Loot.Enabled` | `1` | Loot corpses the questing bot kills (money, items and quest credit). `0` disables looting. |
 | `Bot.Loot.Money` | `1` | Also take the money on a corpse, not just the items. |
-| `Bot.AutoSell.Enabled` | `1` | When a loot item does not fit, simulate a vendor sale by destroying low-quality junk and crediting its vendor sell price. `0` leaves the loot on the corpse. |
-| `Bot.AutoSell.MaxQuality` | `1` | Highest item quality that may be auto-sold (`0` = Poor, `1` = Common, `2` = Uncommon, ...). Quest/key/protected items are never sold. |
+| `Bot.AutoSell.Enabled` | `1` | Simulate a vendor sale for a bot with no vendor to visit (patch 0062): everything the bot carries that the gear advisor would not wear — not an upgrade for its slot, and not an upgrade it will be able to wear at a higher level — is destroyed and its vendor sell price credited. Quest/key/protected items, heirlooms and containers are never sold and worn equipment is never touched. `0` leaves loot the bot cannot carry on the corpse. |
+| `Bot.AutoSell.Interval` | `60` | Seconds between "sell what the advisor does not wear" sweeps (`BotAI`, patch 0062), run after the gear pass so anything the advisor wants is already worn. This is what keeps the money accumulating instead of waiting for a full bag. `0` keeps only the sale made when a loot needs the room. |
+| `Bot.AutoSell.MaxQuality` | `1` | **Fallback only**: the ceiling used when the gear advisor cannot judge the bot (`bot_gear*` not loaded, or no ruleset for its class/spec). With advisor data loaded the quality of an item plays no part — it is sold because the advisor would never wear it. `0` = Poor, `1` = Common, `2` = Uncommon, ... |
 | `Bot.Avoid.Hazards` | `1` | Walk the questing bot out of harmful ground effects (persistent area auras and creatures with damaging periodic-trigger auras). Positive ground effects are ignored. |
 | `Bot.Travel.Enabled` | `1` | Execute the picked travel mode when starting it needs an action (patch 0051). The only such mode is the **hearthstone**: when the destination is at least 100 yd closer to the homebind than the bot, item **6948** is carried, the spell history is ready (`SpellHistory::IsReady`, i.e. a charge is available) and the priced trip beats the walk by more than 60 s, the bot casts it and walks on from its homebind. At most one attempt per guide step. `0` leaves bots walking everywhere and only prices the modes. |
 | `Bot.Travel.Taxi` | `1` | Execute a flight (taxi) when it beats walking (patch 0057). The bot walks to the nearest flight-master node of its faction, learns the route's nodes on its taximask (what the flight master's gossip window would have taught it) and starts the core's own flight (`Player::ActivateTaxiPathTo` with no flight master - no known-node, level or distance check, only a route and the fare). Chosen when it beats the walk by more than 30 s; a guide step marked `|noway` must not be walked at all, so there any ready mode is taken and a hop with no mode left is recorded in the ledger as `no_travel_mode`. `0` prices the taxi but never flies it. |
@@ -1350,14 +1362,19 @@ loot range and the allowed-looter checks mirror the client's `CMSG_LOOT` handler
 are skipped, and anything that still does not fit is left on the corpse for a real player.
 
 **Simulated vendor sale.** A bot cannot run back to a vendor. When a loot item does not fit
-(`CanStoreNewItem` fails), `BotLootMgr::SellJunk` is invoked: it walks the bot's **inventory**
-(`Player::ForEachItem(ItemSearchLocation::Inventory)`), selects every item whose quality is
-`<= Bot.AutoSell.MaxQuality` that is **not** a quest/key item or protected
-(`ITEM_FLAG_NO_USER_DESTROY`) and has a vendor sell price, then destroys them and credits
-`Item::GetSellPrice(bot, true) * count` to the bot's money (plus the
-`MoneyEarnedFromSales` / `SellItemsToVendors` criteria). The cheapest junk is sold first so
-the bot keeps the most valuable of it. The loot item is then retried; if the bags are still
-full it is left for a real player.
+(`CanStoreNewItem` fails), `BotLootMgr::SellSurplus` is invoked: it walks the bot's
+**inventory** (`Player::ForEachItem(ItemSearchLocation::Inventory)`), keeps every item the
+gear advisor would wear — an upgrade for its slot, or one it will be able to wear once the
+bot has the level for it (`BotGearVerdict::Upgrade` / `FutureUpgrade`) — and destroys the
+rest, crediting `Item::GetSellPrice(bot, true) * count` to the bot's money (plus the
+`MoneyEarnedFromSales` / `SellItemsToVendors` criteria). Quest items, key items, protected
+items (`ITEM_FLAG_NO_USER_DESTROY`), heirlooms/tokens and containers are never sold, worn
+equipment is not scanned at all, and `Bot.AutoSell.Interval` sweeps the bags the same way
+once a minute so the money accumulates instead of waiting for a full bag. The quality
+ceiling `Bot.AutoSell.MaxQuality` is only the fallback for a bot the advisor cannot judge.
+The loot item is then retried; if the bags are still full it is left for a real player.
+**The advisor's verdict replaced the quality ceiling in patch 0062** — see *Selling what the
+advisor does not wear* below.
 
 ### Ground-effect avoidance (`BotQuestMgr::AvoidHazards`, patch 0012, 2026-09-24)
 
@@ -1882,8 +1899,9 @@ reason (`no free inventory slot`, `the item is not in the item store`, `the bot 
 many as it may`). That it really was space and not a missing template is settled by the server
 itself: `.lookup item id 58204` → `58204 - Chasm Ooze`.
 
-> Live config note: `Bot.AutoSell.MaxQuality = 3` is set in `configs/worldserver.conf` as the
-> stopgap until roadmap item 43 lands; the patched dist default stays `1`.
+> Live config note: the `Bot.AutoSell.MaxQuality = 3` stopgap this investigation used was reverted
+> to the default `1` when patch 0062 replaced the quality ceiling with the advisor's verdict
+> (roadmap item 43, *Selling what the advisor does not wear*).
 
 ### Bot autogearing — Zygor gear advisor compiled (2026-09-25)
 
@@ -1999,6 +2017,59 @@ The ranged/relic mapping is code-verified only: it is `Player::FindEquipSlot`'s 
 the pool has no hunter to observe a bow with. The verification's injected items (two loot
 tables, one quest's reward choices) were removed again and reloaded; the pool is back at 5/5 and
 the rogue created for the test is parked (`Dallin`, guid 17).
+
+### Selling what the advisor does not wear (patch 0062, 2026-09-25)
+
+Roadmap item 43. The bags used to silt up until a quest item no longer fitted — and a quest item
+needs a slot (`Player::CanStoreNewItem` has no quest-item exception), so the whole ITEM-objective
+path stalled: `Everard` and `Furybot` sat at **16/16 backpack slots with both bags full** of
+duplicate and never-worn gear, and the ledger's `objective_no_credit` hits sat exactly on those
+two bots (quest 26347: mage 37 / warrior 27; 26209: warrior 30; see *A mounted bot cannot attack*).
+The old rule — vendor everything of quality `<= Bot.AutoSell.MaxQuality` — could not clear it: the
+sink is *uncommon* gear (`Furybot` alone carried 9× Ghoulfang and 7× Brashclaw's Skewer, uncommons
+its advisor scores `not an upgrade`), and two more items (`2575`, `12054`) are
+`item class 4 subclass 0` — a type the Zygor map has no key for, so the advisor neither wears them
+nor flags them, and they were kept forever.
+
+**The rule is now the advisor's verdict** (`BotLootMgr::SellSurplus`, renamed from `SellJunk`): an
+item is kept when `BotGearMgr::Evaluate` says it is an upgrade for its slot, or when the only thing
+missing is the bot's level — the new `BotGearVerdict::FutureUpgrade`, set by the ruleset's
+type-level gate *and* by `CanUseItem`'s `EQUIP_ERR_CANT_EQUIP_LEVEL_I` (an item whose own required
+level is above the bot's is a future upgrade, not surplus — without that second case a looted
+upgrade would be vendored before the bot could grow into it). Everything else the bot carries is
+destroyed and its `Item::GetSellPrice(bot, true)` credited (the `MoneyEarnedFromSales` /
+`SellItemsToVendors` criteria as before). Never sold: quest and key items, `ITEM_FLAG_NO_USER_DESTROY`
+items, heirlooms and tokens, containers (their contents would go with them), and anything with no
+vendor price; worn equipment is not scanned at all. `Bot.AutoSell.MaxQuality` survives as the
+**fallback** for a bot the advisor cannot judge (no `bot_gear*` data, or no ruleset for its
+class/spec), because a bot must not vendor something it might be able to wear just because the
+weights are missing.
+
+The sale has two triggers: the loot path still sells the moment an item does not fit, and `BotAI`
+sweeps on `Bot.AutoSell.Interval` (default 60 s) *after* the gear pass — so whatever the advisor
+wants is already worn when the sweep looks, and the money accumulates instead of being discovered
+when a slot is needed (the old behaviour's whole failure mode).
+
+Verified live on the five-bot pool, first sweep:
+
+```
+Bot 'Trailbot' sold 11 surplus item(s) for 1776 copper
+Bot 'Furybot'  sold 20 surplus item(s) for 1315 copper
+Bot 'Levelbot' sold 15 surplus item(s) for 1699 copper
+Bot 'Hadrian'  sold 16 surplus item(s) for 585 copper
+Bot 'Everard'  sold  2 surplus item(s) for 74 copper      (its two scrolls)
+```
+
+Carried items fell from 12–16 per bot to 1–4; `Furybot`'s duplicate swords and both unmapped-type
+pieces are gone; and nothing protected was touched — worn equipment identical for both bots,
+`Everard` kept both `Quest`-class maps and both equipped bags, and the Hearthstone and its 8×
+Refreshing Spring Water stayed because their vendor price is 0 (the `955`/`1180` scrolls, which do
+have a price, went). The bots still stuck on their quest-objective step still carry the quest item
+they need (`58362`), i.e. no quest item was sold.
+
+Next quest-side defect this exposed (the ledger's item 7 triage): a bot on quest 26209 logs
+`waiting to use the quest item on the remaining objective (objective total 0)` *with* the item in
+its bags, so that objective's credit path is the next thing to look at.
 
 ### Travel time estimates (`BotTravelMgr`, 2026-09-25, patch 0043)
 
@@ -3421,7 +3492,14 @@ and is what the Dockerfile applies.
   for a `kill` step and the item hunt, and the rotation's self-defence attack - because
   `Unit::Attack` returns false while `IsMounted()` and the mount executor keeps a questing bot
   mounted, plus the loot-store failure line naming its `InventoryResult` instead of claiming
-  "no room" for every result).
+  "no room" for every result), and
+  `0062-Bots-sell-what-the-gear-advisor-does-not-wear-roadma.patch` (roadmap item 43: the sell
+  decision is the gear advisor's verdict instead of a quality ceiling - `BotLootMgr::SellSurplus`
+  keeps an item only when `BotGearMgr::Evaluate` calls it an upgrade or a `FutureUpgrade` (a
+  type-level or `EQUIP_ERR_CANT_EQUIP_LEVEL_I` gate), never sells quest/key/protected/heirloom
+  items, containers or zero-price items, does not scan worn equipment, and runs both under bag
+  pressure and on a `Bot.AutoSell.Interval` sweep from `BotAI`; `Bot.AutoSell.MaxQuality` becomes
+  the fallback for a bot the advisor cannot judge).
   Patches are applied in lexical order.
 - **Development happens on a local `bots` branch** in `trinitycore/`, managed by
   `local_sql_fixes/cpp/work.sh` (`start` seeds the branch from the series with one commit
@@ -5036,11 +5114,38 @@ bot attack:2026-09-25: patch 0061 — **a mounted bot attacks nothing** (patch 0
              `INVENTORY_SLOT_ITEM_START = 35` with `NumBackpackSlots = 16`, so the "10 free
              slots" a SQL count suggested were bank rows. Raising `Bot.AutoSell.MaxQuality` to
              `3` freed 26 items (`auto-sold 26 junk item(s) for 3622 copper (inventory full)`)
-             and the very next kill looted → `objective total 1`; that is the live stopgap, and
-             making the sell decision the *gear advisor's* verdict is **roadmap item 43**. The
+             and the very next kill looted → `objective total 1`; that was the stopgap until
+             patch 0062 replaced the quality ceiling with the advisor's verdict (roadmap item 43,
+             see `bot sell:` below). The
              failure line now names its `InventoryResult` (`no free inventory slot` / `the item
              is not in the item store` / `the bot already carries as many as it may`) instead of
              claiming "no room" for every result. Series is 61 patches; `apply-patches.sh
              --check` OK; `dev-loop.sh` deployed the fix (3 s build) and the local image was
              rebuilt from the series.
+bot sell:   2026-09-25: patch 0062 — **the bots sell what the gear advisor does not wear**
+             (roadmap item 43, the far end of the Chasm Slime investigation). The bags had silted
+             up to 16/16 backpack slots plus both bags on `Everard`/`Furybot` with gear the old
+             quality ceiling deliberately keeps: `Furybot` alone carried **9× Ghoulfang (1387)
+             and 7× Brashclaw's Skewer (2204)** - uncommon two-handed swords its advisor scores
+             17.70/24.16 against the 24.16 it already wears - plus `2575` (Red Linen Shirt) and
+             `12054` (Demon Band), which are `item class 4 subclass 0`, a type the Zygor map has
+             no key for, so the advisor neither wore them nor flagged them and they were kept
+             forever. `BotLootMgr::SellSurplus` (renamed from `SellJunk`) now keeps an item only
+             when `BotGearMgr::Evaluate` calls it an upgrade or a **`FutureUpgrade`** (the new
+             verdict flag, set by the ruleset's type-level gate *and* by `CanUseItem`'s
+             `EQUIP_ERR_CANT_EQUIP_LEVEL_I`, so a looted item the bot has not the level for yet
+             is not vendored), and sells the rest for its vendor price; quest/key items,
+             `ITEM_FLAG_NO_USER_DESTROY` items, heirlooms/tokens, containers and zero-price items
+             are never sold, worn equipment is not scanned, and `Bot.AutoSell.MaxQuality` is only
+             the fallback for a bot the advisor cannot judge. `BotAI` sweeps on the new
+             `Bot.AutoSell.Interval` (60 s) right after the gear pass; the loot path still sells
+             under bag pressure. Verified live, first sweep: `Trailbot 11 (1776 copper)`,
+             `Furybot 20 (1315)`, `Levelbot 15 (1699)`, `Hadrian 16 (585)`, `Everard 2 (74)` -
+             carried items 12-16 → 1-4, `Furybot`'s duplicates and both unmapped-type pieces
+             gone, worn equipment identical, both `Quest`-class maps and both bags kept by
+             `Everard`, and the Hearthstone plus 8× Refreshing Spring Water kept because their
+             vendor price is 0 (the `955`/`1180` scrolls, which have one, went). The bots stuck
+             on quest 26209 still carry the quest item they need (`58362`), i.e. nothing protected
+             was sold. Series is 62 patches; `apply-patches.sh --check` OK; the live config's
+             stopgap `Bot.AutoSell.MaxQuality = 3` was reverted to `1` (the advisor decides now).
 ```

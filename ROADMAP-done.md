@@ -22,6 +22,7 @@ the sections below.
 | 7 | **5** residual — taxi / flight master, then mount-for-real | M | **L** | ✅ **done 2026-09-25 (patches 0057/0058)** — the taxi flies the guide's hops over the core's own graph (`node 2 -> 582 … boarded the taxi … landed from the taxi`) and the mount is real (`already mounted, 14.0 yd/s`); what is left is the portal/boat/transit edge data and the cross-map taxi boundary handshake |
 | 8 | **10** residual — phase the bot into its target's phase | M–L | S (today) | ✅ **done 2026-09-25 (patch 0056)** — the bot steps into the target's phase for the step and `Advance` removes it; verified on the phase-169 Dun Morogh target that patch 0050 could only report |
 | 9 | **12** Chromie Time port | **L** | L (structural) | prerequisite for scaled levelling and the `Dungeoning` goal, not a current blocker |
+| 10 | **43** — sell what the autogear pass does not wear (added later, 2026-09-25) | S–M | M | ✅ **done 2026-09-25 (patch 0062)** — the advisor's verdict replaced the quality ceiling: the pool's first sweep sold 64 items across five bots (carried items 12–16 → 1–4), quest items/bags/worn gear/zero-price items untouched |
 
 
 ## Shipped items, in full
@@ -351,6 +352,57 @@ live, so the absence is the fix, not a stalled bot. Both directions and the walk
 Remaining: the GOOBER/CHEST/GENERIC sources (77 of the 840 GO-only starters, 4 ender
 relations) stay on the triage list, since the core's interaction rule refuses them for a human
 too.
+
+
+### 43. Sell the gear the autogear pass does not wear — ✅ done 2026-09-25 (patch 0062)
+
+Requested 2026-09-25, and it turned out to be the far end of the Chasm Slime investigation (item 41
+here): the bags silted up until a quest item no longer fitted, and a quest item needs a slot
+(`Player::CanStoreNewItem` has no quest-item exception), so the whole ITEM-objective path stalled —
+`Everard` and `Furybot` sat at **16/16 backpack slots with both bags full** and carried exactly the
+ledger's biggest `objective_no_credit` counts (quest 26347: mage 37 / warrior 27; 26209: warrior
+30).
+
+**Why the old rule could not fix it.** `SellJunk` vendored `Bot.AutoSell.MaxQuality` and below
+(live: 1 = Common) and only when a slot was needed, so the sink — *uncommon* gear — was never
+touched. Measured with a throwaway `.bots gear <bot> 999` diagnostic that printed
+quality/class/subclass/inventory type straight from `ItemTemplate` (the world DB has no item data,
+and `ItemSparse.db2` is the one DB2 table the repo's reader cannot decode): `Furybot` carried
+**9× Ghoulfang (`1387`) and 7× Brashclaw's Skewer (`2204`)** — duplicates of one uncommon
+two-handed sword its advisor scores `17.70`/`24.16` against the `24.16` it already wears — plus
+`2575` (Red Linen Shirt) and `12054` (Demon Band), which are `item class 4 subclass 0`, a type the
+Zygor map has no key for, so the advisor neither wore them nor flagged them and they were
+permanent. `Everard`'s slots held only protected or unsellable things (Hearthstone, two
+`Quest`-class maps, water, two scrolls), so the two bots failed on *different* items and a quality
+ceiling would clear neither.
+
+**What shipped.** `BotLootMgr::SellSurplus` (renamed from `SellJunk`) keeps an item only when
+`BotGearMgr::Evaluate` calls it an upgrade for its slot or a **`FutureUpgrade`** — the new
+`BotGearVerdict` flag, set by the ruleset's type-level gate *and* by `CanUseItem`'s
+`EQUIP_ERR_CANT_EQUIP_LEVEL_I`, so a looted item the bot has not the level for yet is not vendored
+before it can grow into it. Everything else the bot carries is destroyed for its vendor price
+(`MoneyEarnedFromSales` / `SellItemsToVendors` as before). Never sold: quest and key items,
+`ITEM_FLAG_NO_USER_DESTROY` items, heirlooms/tokens, containers and zero-price items; worn
+equipment is not scanned at all. The sale runs under bag pressure (the loot path) **and** on a
+`BotAI` sweep whose period is the new `Bot.AutoSell.Interval` (default 60 s), after the gear pass,
+so whatever the advisor wants is already worn when the sweep looks. `Bot.AutoSell.MaxQuality`
+survives only as the fallback for a bot the advisor cannot judge (no `bot_gear*` data, or no
+ruleset for its class/spec).
+
+**Evidence (live, first sweep on the five-bot pool).** `Trailbot` 11 items for 1776 copper,
+`Furybot` 20 for 1315, `Levelbot` 15 for 1699, `Hadrian` 16 for 585, `Everard` 2 for 74; carried
+items fell from 12–16 per bot to 1–4; `Furybot`'s duplicate swords and both unmapped-type pieces
+are gone; worn equipment is identical for both bots; `Everard` kept both `Quest`-class maps and
+both bags, and the Hearthstone and its 8× Refreshing Spring Water stayed because their vendor price
+is 0 (the `955`/`1180` scrolls, which do have a price, went). The bots stuck on quest 26209 still
+carry the quest item they need (`58362`) — nothing protected was sold. The config's stopgap
+(`Bot.AutoSell.MaxQuality = 3`) was reverted to `1`; live config and dist both carry the new
+`Bot.AutoSell.Interval = 60`.
+
+**Left open next to it** (the ledger's item 7 triage): a bot on quest 26209 logs `waiting to use
+the quest item on the remaining objective (objective total 0)` *with* the item in its bags, so that
+objective's credit path is the next quest-side defect to look at.
+→ `AGENTS.md` *Selling what the advisor does not wear*.
 
 
 ## Done

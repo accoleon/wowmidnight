@@ -1,0 +1,369 @@
+From 1da5e3f8154dc97aa077a0b70682dd8615ab5db7 Mon Sep 17 00:00:00 2001
+From: wowmidnight <bots@local>
+Date: Fri, 25 Sep 2026 21:09:36 -0700
+Subject: [PATCH] Bots: sell what the gear advisor does not wear (roadmap item
+ 43)
+
+The bags silted up until a quest item no longer fitted - and a quest item needs a
+slot (Player::CanStoreNewItem has no quest-item exception), so the whole ITEM
+objective path stalled: Everard and Furybot sat at 16/16 backpack slots with both
+bags full of duplicate and never-worn gear, and the ledger's objective_no_credit
+hits sat exactly on those two bots (26347: mage 37 / warrior 27; 26209: warrior
+30). The quality ceiling could not clear them: the sink is uncommon gear.
+
+BotLootMgr::SellSurplus replaces the ceiling with the advisor's verdict: an item
+is kept when Evaluate() says it is an upgrade for its slot, or when the only thing
+missing is the bot's level (new BotGearVerdict::FutureUpgrade, set by the
+ruleset's type-level gate and by CanUseItem's EQUIP_ERR_CANT_EQUIP_LEVEL_I).
+Everything else the bot carries is sold for its vendor sell price. Quest and key
+items, protected items, heirlooms/tokens and containers are never sold, worn
+equipment is not scanned at all, and Bot.AutoSell.MaxQuality survives only as the
+fallback for a bot the advisor cannot judge (no bot_gear* data, or no ruleset for
+its class/spec).
+
+BotAI sweeps on Bot.AutoSell.Interval (default 60 s) right after the gear pass, so
+the money accumulates instead of being discovered when a slot is needed; the loot
+path still sells at the moment a loot needs the room.
+
+Verified live on the five-bot pool: the first sweep sold Trailbot 11, Furybot 20,
+Levelbot 15, Hadrian 16 and Everard 2 items (Furybot's 9x Ghoulfang + 7x
+Brashclaw's Skewer and both unmapped-type pieces among them), money up, bags down
+from 12-16 to 1-4 carried items, and nothing protected was touched - worn
+equipment unchanged, both Quest-class maps, the Hearthstone and the water kept
+(the last two have no vendor price).
+---
+ src/server/game/Bots/BotAI.cpp               | 13 ++++++
+ src/server/game/Bots/BotAI.h                 |  2 +
+ src/server/game/Bots/BotGearMgr.cpp          | 16 +++++--
+ src/server/game/Bots/BotGearMgr.h            |  4 ++
+ src/server/game/Bots/BotLootMgr.cpp          | 46 +++++++++++++++-----
+ src/server/game/Bots/BotLootMgr.h            | 33 +++++++++-----
+ src/server/worldserver/worldserver.conf.dist | 37 +++++++++++-----
+ 7 files changed, 115 insertions(+), 36 deletions(-)
+
+diff --git a/src/server/game/Bots/BotAI.cpp b/src/server/game/Bots/BotAI.cpp
+index 02e8518564..10e301840e 100644
+--- a/src/server/game/Bots/BotAI.cpp
++++ b/src/server/game/Bots/BotAI.cpp
+@@ -84,6 +84,19 @@ void BotAI::UpdateAI(uint32 diff)
+     // a loot).
+     sBotGearMgr->UpdateBot(me, diff);
+ 
++    // Selling what the advisor does not wear (roadmap item 43). Without this the
++    // bags silt up with duplicate and never-worn gear until a quest item no longer
++    // fits - which blocks the whole ITEM-objective path (`CanStoreNewItem` has no
++    // quest-item exception). The loot path sells under bag pressure; this is the
++    // steady drip in between, and it runs *after* the gear pass so anything the
++    // advisor wants is already worn.
++    uint32 const sweepSeconds = uint32(sConfigMgr->GetIntDefault("Bot.AutoSell.Interval", 60));
++    if (sweepSeconds && now >= _nextSurplusSweepMs)
++    {
++        _nextSurplusSweepMs = now + sweepSeconds * 1000;
++        sBotLootMgr->SellSurplus(me);
++    }
++
+     // And so is riding: a level-10 character's client teaches Apprentice Riding
+     // and every account owns a ground mount, but a bot has neither a trainer nor
+     // a mount journal (roadmap item 5's mount slice). Idempotent and cheap, and
+diff --git a/src/server/game/Bots/BotAI.h b/src/server/game/Bots/BotAI.h
+index 3be3b48b01..d51dce0fd6 100644
+--- a/src/server/game/Bots/BotAI.h
++++ b/src/server/game/Bots/BotAI.h
+@@ -59,6 +59,8 @@ private:
+     uint32 _corpseRecoveryStartMs = 0;
+     /// Next scheduled equipment repair check.
+     uint32 _nextRepairCheckMs = 0;
++    /// Next scheduled "sell what we do not wear" sweep (`Bot.AutoSell.Interval`).
++    uint32 _nextSurplusSweepMs = 0;
+ };
+ 
+ #endif // TRINITYCORE_BOT_AI_H
+diff --git a/src/server/game/Bots/BotGearMgr.cpp b/src/server/game/Bots/BotGearMgr.cpp
+index 1b60d18530..c829504bed 100644
+--- a/src/server/game/Bots/BotGearMgr.cpp
++++ b/src/server/game/Bots/BotGearMgr.cpp
+@@ -562,6 +562,9 @@ BotGearVerdict BotGearMgr::Evaluate(Item* item, Player* bot) const
+     float const limit = limitItr->second;
+     if (limit > 0.0f && float(bot->GetLevel()) < limit)
+     {
++        // The item is right for this class/spec, it is only too high level for the
++        // bot *now*: the sell path keeps it (it is a future upgrade, not surplus).
++        verdict.FutureUpgrade = true;
+         verdict.Reason = Trinity::StringFormat("{} needs level {}", verdict.TypeKey, uint32(limit));
+         return verdict;
+     }
+@@ -571,8 +574,13 @@ BotGearVerdict BotGearMgr::Evaluate(Item* item, Player* bot) const
+         return verdict;
+     }
+ 
+-    if (bot->CanUseItem(proto) != EQUIP_ERR_OK)
++    InventoryResult const coreResult = bot->CanUseItem(proto);
++    if (coreResult != EQUIP_ERR_OK)
+     {
++        // A required level the bot has not reached is the one failure that goes
++        // away by itself, so the sell path must keep the item - the same reason the
++        // ruleset's level gate above sets FutureUpgrade.
++        verdict.FutureUpgrade = coreResult == EQUIP_ERR_CANT_EQUIP_LEVEL_I;
+         verdict.Reason = "core usability check failed (level / class / skill)";
+         return verdict;
+     }
+@@ -731,10 +739,10 @@ uint32 BotGearMgr::TryEquipUpgrades(Player* bot)
+             bot->GetName(), verdict.TypeKey, candidate.Item->GetEntry(), uint32(candidate.Slot),
+             verdict.Score, replacedScore);
+ 
+-        // The replaced item is in the bags now; the normal junk pass (or the next
+-        // loot) decides whether it is worth keeping.
++        // The replaced item is in the bags now; the surplus pass (the next loot or
++        // the periodic sweep) decides whether it is worth keeping.
+         if (replaced && sConfigMgr->GetBoolDefault("Bot.AutoGear.SellReplaced", true))
+-            sBotLootMgr->SellJunk(bot);
++            sBotLootMgr->SellSurplus(bot);
+     }
+ 
+     return equipped;
+diff --git a/src/server/game/Bots/BotGearMgr.h b/src/server/game/Bots/BotGearMgr.h
+index 7c56155c77..e32de9642e 100644
+--- a/src/server/game/Bots/BotGearMgr.h
++++ b/src/server/game/Bots/BotGearMgr.h
+@@ -72,6 +72,10 @@ struct BotGearVerdict
+     uint8 BestSlot = 0xFF;      // best equipment slot, 0xFF = none
+     float EquippedScore = 0.0f; // score of what is in that slot now
+     bool Upgrade = false;
++    /// The item is not usable *yet* but the only thing missing is the bot's
++    /// level (the ruleset's minimum level for its type). The sell path must keep
++    /// it: it is an upgrade the bot will be able to wear, not surplus.
++    bool FutureUpgrade = false;
+ };
+ 
+ /// Bot autogearing (M-autogear): score, validate and equip looted upgrades.
+diff --git a/src/server/game/Bots/BotLootMgr.cpp b/src/server/game/Bots/BotLootMgr.cpp
+index d77d1abfbc..75926e82a0 100644
+--- a/src/server/game/Bots/BotLootMgr.cpp
++++ b/src/server/game/Bots/BotLootMgr.cpp
+@@ -144,7 +144,7 @@ bool BotLootMgr::StoreLootView(Player* bot, Loot& loot)
+         if (lootItem->is_blocked)
+             continue;
+ 
+-        // Make room for a normal item by vendoring junk, then skip it if the
++        // Make room for a normal item by selling surplus, then skip it if the
+         // bags are still full (it stays in the container for a real player).
+         if (lootItem->type == LootItemType::Item)
+         {
+@@ -152,7 +152,7 @@ bool BotLootMgr::StoreLootView(Player* bot, Loot& loot)
+             InventoryResult msg = bot->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, lootItem->itemid, lootItem->count);
+             if (msg != EQUIP_ERR_OK && sConfigMgr->GetBoolDefault("Bot.AutoSell.Enabled", true))
+             {
+-                uint32 const sold = SellJunk(bot);
++                uint32 const sold = SellSurplus(bot);
+                 if (sold)
+                 {
+                     dest.clear();
+@@ -188,7 +188,7 @@ bool BotLootMgr::StoreLootView(Player* bot, Loot& loot)
+     return lootedAnything;
+ }
+ 
+-uint32 BotLootMgr::SellJunk(Player* bot)
++uint32 BotLootMgr::SellSurplus(Player* bot)
+ {
+     if (!bot || !bot->IsInWorld())
+         return 0;
+@@ -196,6 +196,11 @@ uint32 BotLootMgr::SellJunk(Player* bot)
+     if (!sConfigMgr->GetBoolDefault("Bot.AutoSell.Enabled", true))
+         return 0;
+ 
++    // The gear advisor owns the "keep it" decision. The quality ceiling is only
++    // the fallback for a bot the advisor cannot judge (no `bot_gear*` data, or no
++    // ruleset for its class/spec): a bot must not vendor something it might be
++    // able to wear just because the weights are missing.
++    bool const advisor = sBotGearMgr->IsLoaded() && sBotGearMgr->GetGearSpec(bot) != 0;
+     uint32 const maxQuality = sConfigMgr->GetIntDefault("Bot.AutoSell.MaxQuality", 1);
+ 
+     // Collect first: DestroyItem mutates the inventory, so it cannot run while
+@@ -210,20 +215,36 @@ uint32 BotLootMgr::SellJunk(Player* bot)
+         if (!proto)
+             return ItemSearchCallbackResult::Continue;
+ 
+-        // Only "junk": low quality, vendorable, and never a quest/key item or
+-        // a protected item. Bags are skipped so nothing inside them is lost by
+-        // accident (ForEachItem already recurses into them).
+-        if (proto->GetQuality() > maxQuality)
+-            return ItemSearchCallbackResult::Continue;
++        // Never sell a quest or key item - they are what the bags are *for* - nor a
++        // protected item, an heirloom/token, or a container (its contents would go
++        // with it). Worn equipment is not in this search location at all, and the
++        // `IsBag` guard keeps an equipped bag from being destroyed behind its
++        // contents.
+         if (proto->GetClass() == ITEM_CLASS_QUEST || proto->GetClass() == ITEM_CLASS_KEY)
+             return ItemSearchCallbackResult::Continue;
+         if (proto->HasFlag(ITEM_FLAG_NO_USER_DESTROY))
+             return ItemSearchCallbackResult::Continue;
++        if (proto->GetQuality() >= ITEM_QUALITY_HEIRLOOM)
++            return ItemSearchCallbackResult::Continue;
+         if (item->IsBag() || item->IsNotEmptyBag())
+             return ItemSearchCallbackResult::Continue;
+         if (item->GetSellPrice(bot, true) == 0)
+             return ItemSearchCallbackResult::Continue;
+ 
++        if (advisor)
++        {
++            // Keep what the advisor would wear, and what it will be able to wear
++            // once the bot has the level for it. Everything else the bot carries is
++            // surplus - including an item whose *type* the advisor has no Zygor key
++            // for (a `class 4 subclass 0` ring, say): it will never be worn, so it
++            // is money in the bags instead of a slot the next quest item needs.
++            BotGearVerdict const verdict = sBotGearMgr->Evaluate(item, bot);
++            if (verdict.Upgrade || verdict.FutureUpgrade)
++                return ItemSearchCallbackResult::Continue;
++        }
++        else if (proto->GetQuality() > maxQuality)
++            return ItemSearchCallbackResult::Continue;
++
+         candidates.push_back(item);
+         return ItemSearchCallbackResult::Continue;
+     });
+@@ -231,7 +252,8 @@ uint32 BotLootMgr::SellJunk(Player* bot)
+     if (candidates.empty())
+         return 0;
+ 
+-    // Sell the least valuable junk first so the bot keeps the best of it.
++    // Sell the least valuable first: everything the advisor rejected goes anyway,
++    // but an interrupted pass should have sold the cheapest items.
+     std::sort(candidates.begin(), candidates.end(), [bot](Item const* a, Item const* b)
+     {
+         return a->GetSellPrice(bot, true) < b->GetSellPrice(bot, true);
+@@ -259,7 +281,7 @@ uint32 BotLootMgr::SellJunk(Player* bot)
+         money += earned;
+         ++sold;
+ 
+-        TC_LOG_DEBUG("bots", "Bot '{}' auto-sold junk item {} ({}x) for {} copper",
++        TC_LOG_DEBUG("bots", "Bot '{}' sold surplus item {} ({}x) for {} copper",
+             bot->GetName(), proto->GetId(), count, earned);
+ 
+         bot->DestroyItem(item->GetBagSlot(), item->GetSlot(), true);
+@@ -272,7 +294,7 @@ uint32 BotLootMgr::SellJunk(Player* bot)
+         if (sold)
+             bot->UpdateCriteria(CriteriaType::SellItemsToVendors, sold);
+ 
+-        TC_LOG_INFO("bots", "Bot '{}' auto-sold {} junk item(s) for {} copper (inventory full)",
++        TC_LOG_INFO("bots", "Bot '{}' sold {} surplus item(s) for {} copper",
+             bot->GetName(), sold, money);
+     }
+ 
+@@ -306,7 +328,7 @@ void BotLootMgr::RepairEquipment(Player* bot)
+     if (!damaged)
+         return;
+ 
+-    // Simulated free repair: the bot has no vendor to visit (see SellJunk).
++    // Simulated free repair: the bot has no vendor to visit (see SellSurplus).
+     bot->DurabilityRepairAll(false, 1.0f, false);
+ 
+     if (wasBroken)
+diff --git a/src/server/game/Bots/BotLootMgr.h b/src/server/game/Bots/BotLootMgr.h
+index 55f9abf4f3..acf0bbc6a5 100644
+--- a/src/server/game/Bots/BotLootMgr.h
++++ b/src/server/game/Bots/BotLootMgr.h
+@@ -40,10 +40,11 @@ struct Loot;
+ /// in how their loot view is generated and opened.
+ ///
+ /// Because a bot cannot run to a vendor, the inventory is kept from filling up
+-/// by simulating a vendor sale: when a loot item cannot be stored, low-quality
+-/// ("junk") items already in the bot's bags are destroyed and their vendor sell
+-/// price is credited to the bot (`SellJunk`). See `Bot.AutoSell.*` /
+-/// `Bot.Loot.*` for the knobs.
++/// by simulating a vendor sale (`SellSurplus`): everything the gear advisor
++/// would not wear - not an upgrade for its slot, and not an upgrade it will be
++/// able to wear at a higher level - is destroyed and its vendor sell price is
++/// credited to the bot. Quest items, keys, protected items, heirlooms and
++/// containers are never sold. See `Bot.AutoSell.*` / `Bot.Loot.*` for the knobs.
+ class TC_GAME_API BotLootMgr
+ {
+ public:
+@@ -81,16 +82,28 @@ public:
+     /// @return true if at least one thing (money or item) was looted.
+     bool LootGameObject(Player* bot, GameObject* go);
+ 
+-    /// Simulate selling the bot's junk items to a vendor without travelling to
+-    /// one: every non-quest item of quality <= `Bot.AutoSell.MaxQuality` with a
+-    /// vendor sell price is removed from the bot's bags and its sell price is
+-    /// added to the bot's money.
++    /// Simulate selling the bot's surplus to a vendor without travelling to one.
++    ///
++    /// "Surplus" is the gear advisor's verdict, not a quality ceiling: an item the
++    /// advisor would wear (a better item for its slot, or one for a slot nothing
++    /// fills yet) is kept, and so is an item it will be able to wear at a higher
++    /// level (`BotGearVerdict::FutureUpgrade`) - everything else the bot carries
++    /// with a vendor sell price is destroyed and its sell price is added to the
++    /// bot's money. Quest items, keys, `ITEM_FLAG_NO_USER_DESTROY` items,
++    /// heirlooms and containers are never sold, and neither is anything the bot
++    /// has equipped (only the bags and their contents are scanned).
++    ///
++    /// Called when a loot needs the room (see LootCreature) and on a periodic
++    /// sweep from `BotAI` (`Bot.AutoSell.Interval`). Without advisor data
++    /// (`bot_gear*` not loaded, or no ruleset for the bot) the decision falls back
++    /// to `Bot.AutoSell.MaxQuality`, because a bot must not vendor something it
++    /// might be able to wear.
+     ///
+     /// @return the number of items sold.
+-    uint32 SellJunk(Player* bot);
++    uint32 SellSurplus(Player* bot);
+ 
+     /// Keep the bot's equipment repaired. Bots have no vendor to visit, so the
+-    /// repair is simulated and free (like SellJunk's simulated vendor sale):
++    /// repair is simulated and free (like SellSurplus's simulated vendor sale):
+     /// every damaged item the bot has equipped or carries is restored to full
+     /// durability. Without this, weapons eventually break and the bot silently
+     /// stops being able to use weapon abilities. Gated by
+diff --git a/src/server/worldserver/worldserver.conf.dist b/src/server/worldserver/worldserver.conf.dist
+index 4a657349fe..28d7c542c7 100644
+--- a/src/server/worldserver/worldserver.conf.dist
++++ b/src/server/worldserver/worldserver.conf.dist
+@@ -4625,22 +4625,39 @@ Bot.Loot.Money = 1
+ 
+ #
+ #    Bot.AutoSell.Enabled
+-#        Description: When a bot's inventory is full but it still has loot to
+-#                     pick up, simulate a vendor sale: low-quality ("junk")
+-#                     items in its bags are removed and their vendor sell price
+-#                     is credited to the bot. 0 disables the simulation, so the
+-#                     bot leaves loot it cannot carry on the corpse instead.
++#        Description: Simulate a vendor sale for a bot that has no vendor to
++#                     visit: everything it carries that the gear advisor would not
++#                     wear - not an upgrade for its slot, and not an upgrade it
++#                     will be able to wear at a higher level - is removed and its
++#                     vendor sell price is credited to the bot. Quest items, key
++#                     items, protected items, heirlooms and containers are never
++#                     sold, and worn equipment is never touched. 0 disables the
++#                     simulation, so the bot leaves loot it cannot carry on the
++#                     corpse instead.
+ #        Default:     1 - (Enabled)
+ 
+ Bot.AutoSell.Enabled = 1
+ 
++#
++#    Bot.AutoSell.Interval
++#        Description: How often (seconds) the bot sweeps its bags and sells what
++#                     the gear advisor does not wear, so the money accumulates
++#                     instead of waiting for a full bag. 0 turns the sweep off and
++#                     keeps only the sale made when a loot needs the room.
++#        Default:     60 - (one sweep a minute)
++
++Bot.AutoSell.Interval = 60
++
+ #
+ #    Bot.AutoSell.MaxQuality
+-#        Description: Highest item quality that may be auto-sold. 0 = Poor
+-#                     (grey), 1 = Common (white), 2 = Uncommon (green), 3 = Rare
+-#                     (blue), 4 = Epic (purple). Quest, key and protected items
+-#                     are never sold, and items without a vendor sell price are
+-#                     ignored.
++#        Description: Fallback ceiling for the auto-sale when the gear advisor
++#                     cannot judge the bot (the `bot_gear*` tables are not
++#                     loaded, or the class/spec has no ruleset): only items of at
++#                     most this quality may be sold then. 0 = Poor (grey),
++#                     1 = Common (white), 2 = Uncommon (green), 3 = Rare (blue),
++#                     4 = Epic (purple). With advisor data loaded this ceiling is
++#                     not used - an item is sold because the advisor would never
++#                     wear it, not because of its quality.
+ #        Default:     1 - (Common)
+ 
+ Bot.AutoSell.MaxQuality = 1

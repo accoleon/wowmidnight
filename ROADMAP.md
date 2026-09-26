@@ -21,11 +21,11 @@ the handoff note at the end of this file.
 | 2 | **5** residual — a portal that lands a bot, the cross-map taxi, teleport items | M | **L** | 🔶 slices 1–5 shipped and verified live (`0043`, `0051`, `0057`, `0058`, **`0060`**): estimates, the hearthstone, the taxi, the mount, **the portal + transit modes and the cross-map route travel** (a bot now travels to a guide on another continent — `Varien` rode the Menethil boat to Theramore on map 1, and a Blasted Lands cursor on map 1 priced portal 149 s vs boat 753 s). What is left: the portal's *landing* was not observed live (the 620xxx portal-room objects accept the cast and never move the bot, the Hellfire portal refuses with `PREVENTED_BY_MECHANIC` (172), phased portals are correctly excluded), plus teleport items / mage teleports, the cross-map taxi's `CMSG_MOVE_SPLINE_DONE`, measured (not estimated) hop times and Zygor's `nohearth` |
 | 3 | **6** residual — `PROGRESS_BAR` objectives | M–L | M | ❌ open — 668 guide steps / 242 quests; partial credit exists, the completion condition does not (`GAMEOBJECT` + `TALKTO` shipped as `0046`–`0048`, `CRITERIA_TREE` is core-credited by design, patch 0055) |
 | 4 | **12** Chromie Time port | **L** | L (structural) | ⛔ not started — the prerequisite for scaled levelling, the guides' dungeon legs and the `Dungeoning` goal; the StefalWoW fork supplies every layer by reference |
-| 5 | **43** — sell the gear the autogear pass does not wear | S–M | M | ❌ open (requested 2026-09-25) — the measured cause of the pool's stalled ITEM objectives: `Everard` and `Furybot` sit at **16/16 backpack slots with both bags full** (the only two bots carrying the ledger's `objective_no_credit` hits), so quest item 58204 could not be stored at all; `Bot.AutoSell.MaxQuality = 3` freed 26 items for 3 622 copper and the same step then looted its quest item. The sink is duplicate gear: `Furybot` carries 9× Ghoulfang + 7× Brashclaw's Skewer (both uncommon 2H swords the advisor scores `not an upgrade`), plus 2 items of a type the Zygor map has no key for, which are therefore neither worn nor ever sold |
 
 The shipped rows of this ranking (items 37, 36, 4, 9, 6's GAMEOBJECT/TALKTO half, 5's slices
-1–4, 10, and the Victory Rush question) are kept in `ROADMAP-done.md` with their evidence, and
-so is the ranking table as it stood with them.
+1–4, 10, the Victory Rush question, and item 43 — *sell what the autogear pass does not wear*)
+are kept in `ROADMAP-done.md` with their evidence, and so is the ranking table as it stood with
+them.
 
 
 ### 2. Rotation priority lists authored from ClassCodex
@@ -416,79 +416,6 @@ conditional flags interact with item 10's phase-aware search.
 at `0044`), authored on the `bots` branch and published with `work.sh publish` like everything
 else. → `AGENTS.md` (a *Chromie Time* section once it lands).
 
-### 43. Sell the gear the autogear pass does not wear (requested 2026-09-25)
-
-**Why this is not a nicety: the pool silts up and can then no longer loot quest items.**
-`BotGearMgr` (patches 0041/0054) equips the best item per slot and *keeps* every other candidate
-it carries — "might be an upgrade later" — while `BotLootMgr::SellJunk` only vendors
-`Bot.AutoSell.MaxQuality` (live: `1` = Common, and only when a slot is needed). Nothing ever
-sells the uncommon/rare leftovers, so the bags fill and stay full.
-
-Measured live (2026-09-25, the Chasm Slime investigation):
-
-* `Everard` and `Furybot` sit at **16/16 backpack slots with both equipped bags full** — every
-  other bot is at 12–15/16 with 1–2 of its 4 bag slots used — and they are exactly the two bots
-  that carry the ledger's biggest `objective_no_credit` counts (quest 26347: mage 37 hits /
-  warrior 27; 26209: warrior 29);
-* the mechanism: a quest item still needs a free slot (`Player::CanStoreNewItem` has no
-  quest-item exception, and `INVENTORY_DEFAULT_SIZE` gives the backpack 16 slots — items above
-  slot 35+15 are never used by any bot), so a full bot cannot loot *any* ITEM objective:
-  `Bot 'Everard' left loot item 58204 (1x) in the container: no free inventory slot`,
-  `objective total 0` for the whole step, then the timeout and `objective_no_credit`.
-  The 10 free backpack slots the bot appeared to have in SQL turned out to be *bank* rows — the
-  layout on this branch is `INVENTORY_SLOT_BAG_START = 30`, `INVENTORY_SLOT_ITEM_START = 35`;
-* the stopgap is measured, not guessed: raising `Bot.AutoSell.MaxQuality` to `3` in the live
-  config produced `auto-sold 26 junk item(s) for 3622 copper (inventory full)` and the very next
-  kill logged `looted 'Chasm Slime'` → `objective total 1`. A quality *ceiling* is still not the
-  right rule: an epic the bot can never use would clog a slot for good.
-
-**What actually sits in the bags** (measured 2026-09-25 with a throwaway `.bots gear <bot> 999`
-dump that prints each item's quality/class/subclass/inventory type — the world DB has no item
-data, and `ItemSparse.db2` is the one DB2 table the repo's reader cannot decode):
-
-* `Furybot` carries **9× Ghoulfang (`1387`) and 7× Brashclaw's Skewer (`2204`)** — 16 of its 21
-  carried items are duplicates of one uncommon (quality 2) two-handed sword, which the advisor
-  scores `17.70` and `24.16` against the `24.16` it already wears, i.e. `not an upgrade` forever;
-* four more uncommons it can never wear: `2575` (Red Linen Shirt) and `12054` (Demon Band) are
-  `item class 4 subclass 0` — a type the Zygor item-type map has **no key for**, so the advisor
-  neither equips them **nor** flags them for sale, and they are kept until the end of time — plus
-  `2966` (mail legs) and `14090` (cloth legs), which lose to the equipped pair;
-* `Everard`'s 6 backpack slots hold only protected or unsellable things (Hearthstone, two
-  `Quest`-class maps, 8× Refreshing Spring Water and two common scrolls) — i.e. the two bots fail
-  on *different* items, and a quality ceiling would neither clear the 16 duplicates nor the
-  unmapped `class 4 subclass 0` pair.
-
-So the rule has to be the advisor's verdict (as above), and the mapped-type gap is a second,
-smaller fix inside it: an item whose type the map has no key for should not be *silently
-permanent*, so the sweep should fall back to the quality ceiling for a type the advisor cannot
-judge.
-
-**The rule to implement:** once the autogear pass has made its choices, an item the advisor would
-never equip (for the bot's rotation spec and slot) is vendor trash, whatever its quality. The
-advisor already computes exactly that verdict — `.bots gear` prints `score X > Y` per item and
-slot — so this is a predicate plus a sweep, not new scoring:
-
-* `BotGearMgr` exposes the verdict it already computes (`WouldEquip(bot, Item*)` / a per-item
-  verdict accessor), reusing the existing scoring, validation and slot rules;
-* the sale itself is `BotLootMgr::SellJunk`'s existing path (`Item::GetSellPrice` →
-  `DestroyItem` → `ModifyMoney` + the `MoneyEarnedFromSales` / `SellItemsToVendors` criteria) with
-  the guards it already has (quest/key class, `ITEM_FLAG_NO_USER_DESTROY`, zero sell price, bags
-  and non-empty bags, heirlooms) plus *never an item the advisor would wear, and never the only
-  weapon for a slot*;
-* trigger it **both** under bag pressure (today's only trigger) and as a periodic sweep after
-  loot / level / the gear pass, so the money accumulates instead of being discovered the moment a
-  quest item needs the room;
-* optional amplifier: most bots use only 1–2 of their 4 bag slots and containers are loot — the
-  advisor could equip bags the same way it equips gear (more room, and the same "unused gear
-  becomes money" idea applied to containers).
-
-**Acceptance:** a bot that loots something it will not wear gets the copper and the slot back
-(`characters.money` rises, `character_inventory` stops growing without bound, `.bots gear` still
-reports the same equipment); no pool bot logs `no free inventory slot` while looting a quest
-item; quests 26347/26209 progress again; no quest/key/heirloom item is ever destroyed.
-→ `AGENTS.md` (*Bot autogearing*, once it lands).
-
-
 ## Handoff update (2026-09-25, session 3)
 
 **Series: 59 patches** (`0059-Bots-dismount-before-a-cast-a-mounted-player-casts-n.patch`);
@@ -560,6 +487,42 @@ the series.
   land, so both bots sit on that step forever. No ledger reason key covers a bot-side packet
   failure; it needs its own look.
 * **Test state:** `Bot.AutoSell.MaxQuality = 3` (live config only — the patched dist default stays
-  `1`); `Everard` is on quest 26347's turn-in step; `Bot.AutoLogin.Min/Max = 5/5`; the parked test
+  `1`; **superseded by session 5 below, which reverted it to `1` when item 43 landed**); `Everard`
+  is on quest 26347's turn-in step; `Bot.AutoLogin.Min/Max = 5/5`; the parked test
   bots are unchanged; `RestartCount = 0` for worldserver/bnetserver/db.
+
+
+## Handoff update (2026-09-25, session 5)
+
+**Series: 62 patches** (`0062-Bots-sell-what-the-gear-advisor-does-not-wear-roadma.patch`);
+`trinitycore/` is back on `master` and the series applies cleanly; the image was rebuilt from the
+series; the live config's stopgap `Bot.AutoSell.MaxQuality = 3` was reverted to `1` and the new
+`Bot.AutoSell.Interval = 60` is set (the dist file documents both).
+
+* **Item 43 shipped** — the sell decision is the gear advisor's verdict now, not a quality ceiling:
+  an item is kept when `BotGearMgr::Evaluate` calls it an upgrade or a **`FutureUpgrade`** (a new
+  `BotGearVerdict` flag, set by the ruleset's type-level gate *and* by `CanUseItem`'s
+  `EQUIP_ERR_CANT_EQUIP_LEVEL_I`, so a looted item the bot cannot wear *yet* is not vendored before
+  it can grow into it); everything else carried is sold for its vendor price, both under bag
+  pressure (the loot path) and on the `Bot.AutoSell.Interval` sweep after the gear pass.
+  Quest/key/protected/heirloom items, containers and zero-price items are never sold and worn
+  equipment is not scanned. Verified live: `Trailbot` 11 / `Furybot` 20 / `Levelbot` 15 / `Hadrian`
+  16 / `Everard` 2 items sold, carried items 12–16 → **1–4**, worn gear identical, both
+  `Quest`-class maps and both bags kept, Hearthstone and water kept (vendor price 0) while the two
+  scrolls went. Design + evidence: `ROADMAP-done.md` item 43, `AGENTS.md` *Selling what the advisor
+  does not wear*.
+* **The bag sink is gone**, so the ITEM-objective path can no longer stall on a full bag: quest
+  26347 (the Chasm Slime objective of patch 0061) completed with the earlier stopgap and the pool
+  now carries 1–4 items each.
+* **Next quest-side defect, found while verifying this**: a bot on quest 26209 logs `waiting to use
+  the quest item on the remaining objective (objective total 0)` **with** the quest item (`58362`)
+  in its bags — that objective's credit path is the next thing to look at, and its ledger row
+  (`objective_no_credit`, 33 hits, class 1) is the work-list entry.
+* **For the next investigator:** the throwaway `.bots gear <bot> 999` item dump was removed again,
+  so there is still no console way to print an item's quality/type — `.lookup item id <id>` gives
+  the *name* only, and `ItemSparse.db2` (where `ItemTemplate::Quality` comes from) is the one DB2
+  table the repo's reader cannot decode. Re-adding the dump is ~20 lines in `cs_bots.cpp`'s
+  `.bots gear` handler: print `proto->GetQuality()/GetClass()/GetSubClass()/GetInventoryType()` for
+  `ForEachItem(ItemSearchLocation::Inventory)` plus the equipment (`EQUIPMENT_SLOT_START..END`) and
+  container (`INVENTORY_SLOT_BAG_START..REAGENT_BAG_SLOT_END`) slots.
 
