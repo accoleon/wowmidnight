@@ -3165,3 +3165,51 @@ Furybot as Dps, Levelbot as Dps` -> group formed -> `being teleported in to map 
 y: -779.064, z: 72.6027)`, i.e. the entrance landing the Dragon Isles data provides. Its human detection
 (`session->IsBotSession()`) is code-verified only - a port-less slice stack holds no real client session,
 so the first real exercise is a live client test.
+
+### The way back out of Chromie Time, and the breadcrumbs of the eras you left (patches 0093/0095, 2026-09-26)
+
+Two client-test findings, both fixed at the top of `Player::CastChromieTimeSpell`, i.e. for *every* explicit
+timeline change (the CMSG handler, `.chromietime`, `.bots chromietime`, the "return to the present" gossip).
+
+**The deselect animates too.** No `UIChromieTimeExpansionInfo` record exists for the present and every misc-0
+selection spell has **no** `SpellXSpellVisual` row (verified in the client data), so the way back needed its own
+animation: spell **335595 "Selected the Present"**, which does carry one. It is a pure visual - the state is
+cleared by the misc-0 selection spell - so it is cast only so the client has something to play. The user's own
+session confirms it (`casting the 'return to the present' visual spell 335595 (player Amelia)`).
+
+**Only the chosen era's breadcrumb survives.** `RemoveStaleChromieIntroQuests` takes the others out of the log:
+an era's *incomplete* intro quest goes when another era is entered (and all of them go on the way back, which is
+what "return to the present" means), and a *retired* one (`Player::AddQuest` fails a breadcrumb whose target the
+character's level cannot reach - the row stays in the log and still blocks `SatisfyQuestDependentBreadcrumbQuests`
+for its own target) goes whichever era is chosen. A rewarded or completed one stays. This is also what makes the
+re-offer work: `Player::OfferChromieTimeIntroQuest` only hands a quest over while `GetQuestStatus` is `NONE`.
+Observed on the user's session: `off` produced `removing the incomplete 16 intro quest 65436 from the log`, and
+re-selecting Dragonflight produced `offering the era's intro quest 65436 'The Dragon Isles Await'` again.
+
+Battle for Azeroth is a level gate, not a gap: the offer is silently refused for a level-16 character
+(`CanTakeQuest` against a Battle-for-Azeroth intro), and per the wowhead guide that intro is picked up from the
+Hero's Call board anyway. Zero `53370`/`53372` offers appear in the log for that character.
+
+### A prerequisite may not narrow a quest's own declared availability (patches 0092/0094, 2026-09-26)
+
+Retail's 583 "Welcome to the Jungle" is gated on 26340 "The Hunt", which is Horde-only, and **both** factions
+take it: the other faction has no breadcrumb into it, and the *quest's own* `AllowableRaces` - what the client
+shows - decides. This core had no such rule, so a positive `PrevQuestID` demanded a rewarded quest the character
+could never be offered and everything behind such a prerequisite was unreachable. It took **two** gates, and the
+bot's own accept diagnostic named both in one line: `prerequisite quest 26340 not rewarded (it is none); dependent
+previous quests 26340 (none): the core wants at least one of them rewarded`. `Player::SatisfyQuestPreviousQuest`
+and `Player::SatisfyQuestDependentPreviousQuests` now treat such a prerequisite as satisfied (race and class only
+- a level band can be outgrown, a race cannot), and `BotQuestMgr::GetBlockingPrerequisite` mirrors the rule so the
+controller is never stricter than the core. `BlockingPrerequisiteIsVariantForBot`, which *skipped* such a
+successor - exactly the quests this fixes - is deleted with it.
+
+Blast radius on this world DB, measured: 137 quests are Alliance-blocked by a Horde-only prerequisite and 134 the
+other way, and every one of them declares itself open to both factions, so this gate was the only thing refusing
+what the client already offers. A narrower discriminator does not exist in the data: 26340 has no
+`quest_template_addon` row at all, so there is no breadcrumb-for flag to key on.
+
+Verified live, same bot and quest, no injected quest state: `Bot 'Furybot' accepted quest 583 (quest level 22,
+bot level 22)` then `turned in quest 583` - against 4 ledger rows / 73 occurrences of `prereq_missing` for 583
+before it (A-side). When repeating it, note that a hand-written route cursor cannot aim at one step: the compiled
+guide interleaves both factions' families and `SkipSatisfiedSteps` keeps an `accept` that may still be taken, so
+setting the cursor early and letting the pre-filter walk is what reaches the step (it skipped to index 17 alone).
