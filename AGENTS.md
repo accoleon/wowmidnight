@@ -1700,6 +1700,15 @@ in [`ROADMAP-done.md`](ROADMAP-done.md) under the **same item numbers**, so a re
 
 ### Notes / risks
 
+- **Client-data skew (2026-09-26):** `data/dbc` + `cameras` + `gt` were extracted on **2026-09-17 from
+  client 69814**, while `maps`/`vmaps`/`mmaps` are from **2026-09-23 (client 69933)** and the live
+  client is 69933. The worldserver loads its DB2 (spells, items, content tuning, gossip options) from
+  `data/dbc`, so those ids are two builds old. A `dbc`-only re-extract is fast (`mapextractor`, no
+  mmaps) but it can *move* the ids the bot data depends on (rotation spells, guide gossip options,
+  gear item types) — do it as its own task, re-run the compilers and diff before trusting it.
+- **Image vs dev-loop drift:** the live stack can silently run a `dev-loop.sh` binary instead of the
+  image. `./stack.sh live` and `./work.sh promote --check` print that drift (`…+` in the version
+  banner), and `./work.sh promote` rebuilds the image and re-stands the stack on the committed series.
 - **PCH blast radius:** `WorldSession.h` is in the game PCH (`gamePCH.h`), so changing it
   forces a near-full rebuild of `game` + scripts. That is expected for this milestone but
   makes each core-header tweak expensive.
