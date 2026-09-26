@@ -80,7 +80,7 @@ written, not by number) or to [`ROADMAP-done.md`](ROADMAP-done.md) for shipped w
 | 72 | ✅ done (slice `slice-prereq`) | `prereq_missing` per chain head: a coordinate-less guide step had no walk target (`MoveToResolved` now falls back to the giver/ender's nearest spawn) and the successor cascade missed a race/class-variant prerequisite; the 5 missing quest-giver spawns are `local_sql_fixes/world/2026_09_26_07_world_northern_stranglethorn_quest_givers.sql` (the auto-updater applies it at the next restart) — item 72 in [`ROADMAP-done.md`](ROADMAP-done.md) |
 | 73 | open - small hardening | the controller's ten function-static caches are unlocked while maps update on 4 threads (a `std::unordered_map` data race); a mutex per cache or a per-map cache |
 | 74 | open - feature, large | the client's Group Finder *list* (`CMSG_LFG_LIST_*`) is unimplemented (both opcodes `STATUS_UNHANDLED`); the **queue** works - drive LFG tests through it |
-| 75 | ✅ done 2026-09-26 | a prerequisite may not narrow a quest's own declared availability (0092 + 0094, both gates); verified live on 583 |
+| 75 | ✅ done 2026-09-26 | a prerequisite may not narrow a quest's own declared availability (0092 + 0094, both gates); **verified live**: `Furybot` accepted *and* turned in quest 583 |
 
 Shipped rows of this ranking — and every other shipped item, under the **same numbers** — live in
 [`ROADMAP-done.md`](ROADMAP-done.md) with their design, evidence and patch number.
@@ -1745,6 +1745,30 @@ client-visible half and has one. Casting only the first moved the timeline silen
 gossip window closing with no animation or sound. Both are cast now (verified from the client data with
 `dev-tools/wowdb2`: 452212/325537 have exactly one visual row each, 1153218/832117 none).
 **Fifth layer: the way back, and the breadcrumbs of the eras you left (2026-09-26, patch 0093, from two live client tests).**
+Verified live, on the user's own client session (the log line for a real client switch, not a bot's):
+
+```
+Chromie Time: casting the timeline's visual spell 420123 (record 15, player Amelia)
+Chromie Time: removing the incomplete 10 intro quest 60971 from the log (player Amelia)
+```
+and on the bot path: `casting the 'return to the present' visual spell 335595 (player Furybot)`.
+
+**Patch 0095 closed the gap the same client test found:** the hygiene only ran where the *offer* runs, so
+`return to the present` left every era's breadcrumb behind, and a *retired* one (`Player::AddQuest` fails a
+breadcrumb whose target the character's level cannot reach, and a FAILED row still sits in the log and still
+blocks `SatisfyQuestDependentBreadcrumbQuests` for its own target) survived even a switch. It now runs at the
+top of `Player::CastChromieTimeSpell` - every explicit timeline change: FAILED goes whichever era is chosen,
+INCOMPLETE goes unless it belongs to the era being entered, and the way back keeps none. Measured on the
+user's own session before the fix, in one run:
+
+```
+casting selection spell 832116 for record 10 (legion)          casting selection spell 1153218 for record 16 (df)
+casting the timeline's visual spell 325539                     casting the timeline's visual spell 452212
+offering the era's intro quest 60971                           offering the era's intro quest 65436
+casting selection spell 832116 for record 10 (back to legion)
+removing the incomplete 16 intro quest 65436 from the log (player Amelia)   <- the hygiene, on a switch
+offering the era's intro quest 60971
+```
 `Return to the present` played nothing: there is no `UIChromieTimeExpansionInfo` record for the present and every
 *misc-0* selection spell has **no** spell visual (verified in the client data), so the deselect needs its own animation -
 spell **335595 "Selected the Present"**, which does carry one (the user's own reference, confirmed in the data). It is a
@@ -1835,6 +1859,12 @@ the CTR block) do not depend on the quest log; (b) wire the Dragon Isles campaig
 SQL for each faction, if the guide/quest data supports it; (c) implement a generic per-campaign push from a small
 table.
 
+**Note on Battle for Azeroth (user's finding, 2026-09-26):** selecting that campaign offers nothing to the test
+character, and that is correct - `CanTakeQuest` refuses the BfA intro (53370/53372) for a level-16 character, and
+per the wowhead guide the BfA intro is expected to come from the Hero's Call board anyway. The pair exists in
+this world DB with the right faction masks, so it works for a character old enough; the log line proving the
+gate (zero `53370`/`53372` offers for that character) is in `logs/worldserver/Server.log`.
+
 **Shipped 2026-09-26 (patch 0089 + `local_sql_fixes/world/2026_09_26_08_world_chromie_intro_quests.sql`).**
 `Player::OfferChromieTimeIntroQuest` carries the per-era Alliance/Horde pair (record ids 5..16; both ids of
 every pair validated against this world DB - 65436/65435 Dragonflight, 60545/61874 Shadowlands, i.e. the
@@ -1869,6 +1899,21 @@ skipped exactly the quests this fixes - is deleted with it.
 `last_seen` 21:43:00, detail exactly as quoted), against the data `583 AllowableRaces = 18446744073709551615`
 (both factions) and `26340 AllowableRaces = 12261800583900083122` (Horde only).
 
+**B-side, live (the same bot, the same quest, no injected quest state):** `Furybot` (human warrior 22, on the
+Northern Stranglethorn guide) was parked, its cursor written to the guide's start and its position to the giver's
+spawn, then logged in:
+
+```
+Bot 'Furybot' step 17/617 (accept) quest 583 npc 0: guide point (-11621, -70) is 0 yd away
+Bot 'Furybot' accepted quest 583 (quest level 22, bot level 22)
+Bot 'Furybot' step 21/617 (turnin) quest 583 npc 0: guide point (-11644, -67) is 21 yd away
+Bot 'Furybot' turned in quest 583 (quest level 22, bot level 22, 380 xp)
+```
+
+A note for whoever repeats it: the compiled route interleaves both factions' families and the cursor is an index
+into that interleaved array, so a hand-written cursor cannot aim at one step - setting it early and letting the
+pre-filter walk is what works (it skipped to index 17 by itself, and `SkipSatisfiedSteps` keeps an accept that may
+still be taken, which is why it stopped there).
 **Blast radius, measured:** 137 quests are Alliance-blocked by a Horde-only prerequisite and 134 the other way, and
 every one of them declares itself open to both factions - i.e. the client already offered them and only this gate
 refused. A *narrower* discriminator was looked for and does not exist in this data: `26340` has no
