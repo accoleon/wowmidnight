@@ -19,6 +19,12 @@
 #                                 (--continue/--abort/--skip pass straight through)
 #   ./work.sh publish [--dry-run] re-export patches/ from the branch (leaves the
 #                                 checkout where it is), verify against origin/master
+#   ./work.sh integrate [branch...]   replay slice branches (default: every
+#                                 slice/*) onto `bots` in order, then publish -
+#                                 parallel implementation, serial integration
+#   ./work.sh promote [--check]   rebuild the local image and re-stand the LIVE
+#                                 stack (the only one publishing ports) so the
+#                                 game client runs the committed series
 #   ./work.sh finish              go back to master (branch kept)
 #   ./work.sh log [args...]       git log --oneline of the framework commits
 #   ./work.sh help
@@ -305,6 +311,84 @@ publish)
         info "handles either, see build-trinitycore.sh --print-plan)"
     fi
     info "next: ./build-trinitycore.sh"
+    ;;
+
+integrate)
+    require_repo
+    require_clean
+    gitc checkout -q "$BRANCH" 2>/dev/null || die "cannot check out '$BRANCH'"
+
+    order=()
+    if [ "$#" -gt 0 ]; then
+        order=("$@")
+    else
+        mapfile -t order < <(gitc for-each-ref --sort=creatordate --format='%(refname:short)' 'refs/heads/slice/*')
+    fi
+    [ "${#order[@]}" -gt 0 ] || die "no slice/* branches to integrate (or pass branch names)"
+
+    before="$(gitc rev-parse --short HEAD)"
+    for br in "${order[@]}"; do
+        gitc rev-parse --verify -q "refs/heads/$br" >/dev/null || die "no branch '$br'"
+        commits=()
+        mapfile -t commits < <(gitc rev-list --reverse "$BRANCH..$br")
+        if [ "${#commits[@]}" -eq 0 ]; then
+            info "$br: nothing to integrate (already contained in $BRANCH)"
+            continue
+        fi
+        info "$br: replaying ${#commits[@]} commit(s) onto $BRANCH"
+        if ! gitc cherry-pick "${commits[@]}" >/dev/null; then
+            printf '\nconflict while integrating %s - resolve it in %s, then:\n' "$br" "$SRC" >&2
+            printf '  git -C %s cherry-pick --continue && %s integrate\n' "$SRC" "$0" >&2
+            exit 1
+        fi
+    done
+    info "$BRANCH: $before -> $(gitc rev-parse --short HEAD)"
+
+    log "Publishing the series"
+    "$0" publish
+    info "next: ./work.sh promote   (rebuild the image + re-stand the live stack;"
+    info "      slice stacks keep running their own binaries and are unaffected)"
+    ;;
+
+promote)
+    check=0
+    [ "${1:-}" = "--check" ] && check=1
+    require_repo
+
+    log "Promotion state (the live stack is the only one that publishes ports)"
+    info "branch       : $(current_branch || echo detached) @ $(gitc rev-parse --short HEAD)"
+    if "$PATCH_HELPER" --check --ref "$UPSTREAM" >/dev/null 2>&1; then
+        info "patch series : $(ls -1 "$PATCH_DIR"/*.patch 2>/dev/null | wc -l) patch(es), applies cleanly to $UPSTREAM"
+    else
+        info "patch series : DRIFT - apply-patches.sh --check failed (fix before promoting)"
+    fi
+    img_bin=""; live_bin=""; ports=""; pool=""
+    img_bin="$(docker run --rm --entrypoint worldserver trinitycore/trinitycore:local --version 2>/dev/null | head -1 || echo 'image not built')"
+    live_bin="$(docker exec wowmidnight-worldserver /usr/local/bin/worldserver --version 2>/dev/null | head -1 || echo 'live stack not running')"
+    info "image binary : $img_bin"
+    info "live binary  : $live_bin"
+    [ "$img_bin" = "$live_bin" ] || info "drift        : the live stack is NOT running the image's binary (a dev-loop artifact) - promote replaces it"
+    ports="$(docker port wowmidnight-worldserver 2>/dev/null | tr '\n' ' ')$(docker port wowmidnight-bnetserver 2>/dev/null | tr '\n' ' ')"
+    info "live ports   : ${ports:-none published}"
+    pool="$(docker exec wowmidnight-db mysql -uroot -ptrinitycore -N -B characters -e 'SELECT COUNT(*) FROM characters WHERE online=1' 2>/dev/null || echo '?')"
+    info "live bots    : $pool online"
+    [ "$check" = 1 ] && { info "--check: nothing rebuilt"; exit 0; }
+
+    log "Rebuilding the local image from the current tree"
+    "$ROOT/build-trinitycore.sh"
+
+    log "Re-standing the live stack"
+    docker compose -f "$ROOT/docker-compose.yml" up -d --force-recreate worldserver bnetserver
+    printf '  waiting for the live worldserver'
+    started=$(date +%s)
+    until docker logs wowmidnight-worldserver 2>&1 | grep -q 'World initialized'; do
+        [ $(( $(date +%s) - started )) -gt 240 ] && { echo; die "live worldserver not ready after 240 s"; }
+        printf '.'; sleep 2
+    done
+    echo " ok"
+    info "binary now   : $(docker exec wowmidnight-worldserver /usr/local/bin/worldserver --version 2>/dev/null | head -1)"
+    info "ports now    : $(docker port wowmidnight-worldserver 2>/dev/null | tr '\n' ' ')$(docker port wowmidnight-bnetserver 2>/dev/null | tr '\n' ' ')"
+    info "live bots    : $(docker exec wowmidnight-db mysql -uroot -ptrinitycore -N -B characters -e 'SELECT COUNT(*) FROM characters WHERE online=1' 2>/dev/null) online"
     ;;
 
 finish)

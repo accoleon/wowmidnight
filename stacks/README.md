@@ -1,0 +1,54 @@
+# `stacks/` — per-slice stacks (roadmap item 58)
+
+This directory holds **one subdirectory per slice**, created by `./stack.sh new <name>` and ignored by
+git (only this README and `compose.slice.yml` are tracked). Everything a slice needs lives inside its
+own subdirectory, and the stack publishes **no ports** — the live stack (`docker-compose.yml`, project
+`wowmidnight`) is the only one a game client connects to.
+
+```
+stacks/
+  compose.slice.yml     the compose override every slice stack is started with (tracked)
+  db-template/          a btrfs reflink snapshot of the live DB datadir (./stack.sh template)
+  <slice>/
+    tree/               git worktree of trinitycore, branch slice/<slice>  (edit and build here)
+    mysql/              reflinked copy of db-template/mysql   (copy-on-write, ~1% new bytes)
+    configs/            worldserver.conf copy with Bot.AutoLogin.Min/Max + WorldServerPort = 0
+    logs/worldserver/   that stack's Server.log
+    deploy/             dev-loop artifacts + the previous binary for rollback
+    .env                the paths the compose override interpolates
+    .dev-loop-stamp     which artifacts are deployed into this stack
+```
+
+## Cheat sheet
+
+```bash
+./stack.sh template                     # refresh the DB template (stops the live stack ~20 s)
+./stack.sh new slice-<task> --bots 2    # create + start a slice stack
+./dev-loop.sh --stack slice-<task>      # build the worktree, deploy into the slice, restart it
+./stack.sh status slice-<task>          # branch/rev, containers, binary, bots online
+./stack.sh logs slice-<task>            # Server.log of that stack
+./stack.sh db slice-<task> "SELECT 1"   # its own MySQL
+./stack.sh bots slice-<task>            # online bots + route cursors
+./stack.sh rm slice-<task>              # containers + builder + datadir + worktree
+```
+
+Driving the console of a slice stack:
+
+```bash
+printf 'bots list\n' | timeout 20 script -qec "docker attach wow-slice-<task>-worldserver" /dev/null
+```
+
+## Rules of thumb
+
+* **Edit in `stacks/<slice>/tree`, never in `trinitycore/`.** The main tree belongs to whoever is
+  integrating; slice worktrees are independent checkouts on their own branches.
+* **`./work.sh integrate` is serial and belongs to one owner.** It replays every `slice/*` branch onto
+  `bots` and publishes the series once; `./work.sh promote` then rebuilds the image and re-stands the
+  **live** stack.
+* **A slice stack is disposable.** Inject whatever test state you need (parked bots, route cursors,
+  quest rows) — nothing here is shared. `./stack.sh rm <slice>` removes it all; the branch survives
+  until it is integrated, then `rm` deletes it.
+* **`mysql/` is owned by uid 999** (the container's mysql user) and its subdirectories are mode 700, so
+  the host user cannot read it: use `./stack.sh db`, `./stack.sh status` (which queries the container)
+  or a root helper container rather than `du`/`ls` on the host.
+* Full guide, including the subagent workflow and the pitfalls: [`docs/dev-stacks.md`](../docs/dev-stacks.md).

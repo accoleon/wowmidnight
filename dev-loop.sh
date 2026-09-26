@@ -17,6 +17,9 @@
 # Usage:
 #   ./dev-loop.sh                 build the working tree, deploy, restart
 #   ./dev-loop.sh --watch         ... and repeat whenever a source file changes
+#   ./dev-loop.sh --stack <name>  build/deploy/restart a slice stack instead of
+#                                 the live one (worktree + containers of
+#                                 stacks/<name>, see docs/dev-stacks.md)
 #   ./dev-loop.sh --configure     force a cmake (re)configure first (implies --force)
 #   ./dev-loop.sh --build-only    stop after the build (no deploy, no restart)
 #   ./dev-loop.sh --no-restart    deploy but do not restart the container
@@ -79,11 +82,29 @@ while [ $# -gt 0 ]; do
         --sql) SQL_ONLY=1 ;;
         --status) STATUS=1 ;;
         --reset) RESET=1 ;;
+        --stack) STACK="${2:?--stack needs a name (./stack.sh list)}"; shift ;;
         -h|--help) usage; exit 0 ;;
         *) die "unknown option '$1' (try --help)" ;;
     esac
     shift
 done
+
+# A slice stack (roadmap item 58) is a worktree + its own containers: point the
+# whole loop at it. The live stack is the default and the only one that
+# publishes ports (see docs/dev-stacks.md).
+if [ -n "${STACK:-}" ]; then
+    STACK_DIR="$ROOT/stacks/$STACK"
+    [ -f "$STACK_DIR/.env" ] || die "no slice stack '$STACK' (create it with: ./stack.sh new $STACK)"
+    SRC="$STACK_DIR/tree"
+    BUILDER="wow-$STACK-builder"
+    BUILD_VOLUME="wow-$STACK-builder-build"
+    WORLD_CONTAINER="wow-$STACK-worldserver"
+    BNET_CONTAINER="wow-$STACK-bnetserver"
+    DEPLOY_DIR="$STACK_DIR/deploy"
+    STAMP="$STACK_DIR/.dev-loop-stamp"
+    # CCACHE_VOLUME stays shared on purpose: ccache 4.x is safe under concurrent
+    # writers, so every slice's build shares the warm cache (~22 ms per cached TU).
+fi
 
 require_docker() {
     docker info >/dev/null 2>&1 || die "cannot talk to the Docker daemon"
@@ -92,9 +113,21 @@ require_docker() {
 # --- builder container ------------------------------------------------------
 
 ensure_builder() {
+    local common; common="$(git_extra_mount)"
+    local -a mounts=(-v "$SRC":/src:ro)
+    [ -n "$common" ] && mounts+=(-v "$common":"$common":ro)
+
     if docker inspect "$BUILDER" >/dev/null 2>&1; then
-        [ "$(docker inspect -f '{{.State.Running}}' "$BUILDER")" = "true" ] || docker start "$BUILDER" >/dev/null
-        return 0
+        # A builder created before this mount existed (or for another tree) keeps
+        # the wrong mounts and would stamp the revision "unknown (Archived)":
+        # recreate it when the worktree's git dir is not mounted.
+        if [ -n "$common" ] && ! docker inspect -f '{{range .Mounts}}{{.Source}} {{end}}' "$BUILDER" | grep -qF "$common"; then
+            log "Recreating builder $BUILDER (created before the worktree git mount)"
+            docker rm -f "$BUILDER" >/dev/null
+        else
+            [ "$(docker inspect -f '{{.State.Running}}' "$BUILDER")" = "true" ] || docker start "$BUILDER" >/dev/null
+            return 0
+        fi
     fi
 
     docker image inspect "$BUILDER_IMAGE" >/dev/null 2>&1 \
@@ -103,14 +136,32 @@ ensure_builder() {
     log "Creating builder container $BUILDER"
     printf 'source   : %s (read-only)\nbuild    : volume %s -> /build\nccache   : volume %s -> /ccache\n' \
         "$SRC" "$BUILD_VOLUME" "$CCACHE_VOLUME"
+    [ -n "$common" ] && printf 'git dir  : %s (worktree support, read-only)\n' "$common"
     docker run -d --name "$BUILDER" \
         --entrypoint sleep \
-        -v "$SRC":/src:ro \
+        "${mounts[@]}" \
         -v "$BUILD_VOLUME":/build \
         -v "$CCACHE_VOLUME":/ccache \
         -e CCACHE_DIR=/ccache \
         -e CCACHE_SLOPPINESS=pch_defines,time_macros \
+        -e GIT_OPTIONAL_LOCKS=0 \
         "$BUILDER_IMAGE" infinity >/dev/null
+}
+
+# A slice stack's source is a `git worktree`: its `.git` is a *file* pointing at
+# <main-repo>/.git/worktrees/<name>, which lives outside the mounted tree. Without
+# that directory mounted at the same absolute path, git inside the builder cannot
+# resolve the repository and cmake's genrev silently stamps the binary
+# "unknown 1970-01-01 (Archived)" - the identity guarantee the whole evidence
+# discipline rests on. Empty output when $SRC is a plain clone (the live case).
+# The mount is read-only, so the builder also needs GIT_OPTIONAL_LOCKS=0 (set on
+# the container below): without it git tries to refresh the worktree index and the
+# revision loses its "+" dirty marker.
+git_extra_mount() {
+    [ -f "$SRC/.git" ] || return 0
+    local gitdir; gitdir="$(sed -n 's/^gitdir: //p' "$SRC/.git")"
+    [ -n "$gitdir" ] || return 0
+    (cd "$(dirname "$(dirname "$gitdir")")" 2>/dev/null && pwd)
 }
 
 # The build/ccache volumes are root-owned, so exec as root: the builders only
@@ -133,10 +184,14 @@ artifact_path() {
 configure_if_needed() {
     # The source tree is bind-mounted from the host (uid != container root), which
     # makes git refuse to read it ("detected dubious ownership"): without this the
-    # revision stamp silently falls back to "unknown (Archived)".
-    if ! bexec git config --global --get-all safe.directory 2>/dev/null | grep -qx '/src'; then
-        bexec git config --global --add safe.directory /src
-    fi
+    # revision stamp silently falls back to "unknown (Archived)". A worktree also
+    # needs the main repository's .git registered, since that is where its
+    # commondir lives.
+    local d; for d in /src $(git_extra_mount); do
+        [ -n "$d" ] || continue
+        bexec git config --global --get-all safe.directory 2>/dev/null | grep -qx "$d" \
+            || bexec git config --global --add safe.directory "$d"
+    done
 
     if [ "$CONFIGURE" != 1 ] && bexec test -f /build/CMakeCache.txt; then
         return 0
@@ -266,6 +321,10 @@ deploy() {
 
     for bin in worldserver bnetserver; do
         target="$(target_container "$bin")"
+        if ! docker inspect "$target" >/dev/null 2>&1; then
+            printf '%s: no container %s (skipped)\n' "$bin" "$target"
+            continue
+        fi
         hash_built="$(built_hash "$bin")"
 
         if [ "$hash_built" = "$(last_deployed_hash "$bin")" ] && [ "$hash_built" = "$(deployed_hash "$bin")" ]; then

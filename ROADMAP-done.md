@@ -1407,3 +1407,67 @@ so the 67 random records exist, carry a difficulty, and are unloadable only beca
 `dev-tools/wowdb2/tests/test_answer_lfg_random_pool.py` (CLI row count, histogram, MapID) and by a
 store-discovery test in `test_layouts_drift.py`; the full suite is 20 tests, OK. The compilers were
 re-verified byte-identical after all of this.
+
+### 58. Per-slice stacks - parallel agents without shared-resource serialization (built 2026-09-26)
+
+**Design**: `ROADMAP.md` item 58 (the four shared resources that forced one-at-a-time work, the btrfs
+cost math, the topology). **Built**: this entry.
+
+| artefact | what it does |
+|---|---|
+| `stack.sh` | `template` / `new` / `list` / `live` / `status` / `logs` / `console` / `exec` / `db` / `bots` / `up` / `down` / `rm [--all]` - a slice's whole lifecycle |
+| `stacks/compose.slice.yml` | the compose override: distinct container names, **`ports: !reset []`**, per-stack bind mounts, `data/` + `local_sql_fixes/` + `tdb/` **read-only**, 512 MB DB pool, bnetserver behind a `bnetserver` profile |
+| `stacks/<slice>/` (gitignored) | the git worktree (`tree/`, branch `slice/<slice>`), reflinked `mysql/`, `configs/`, `logs/`, `deploy/`, `.env`, `README.md` |
+| `dev-loop.sh --stack <name>` | the incremental loop pointed at a slice's worktree + containers + deploy dir (own builder container, **shared** ccache); skips a target container that does not exist (a slice has no bnetserver) |
+| `work.sh integrate [branch...]` | replays `slice/*` branches onto `bots` in order and publishes the series once - **parallel implementation, serial integration** |
+| `work.sh promote [--check]` | rebuilds the image from the series tip and re-stands the **live** stack (the only one publishing ports), reporting drift before and after |
+| `docs/dev-stacks.md` | usage guide: topology, commands, the subagent workflow (stand up -> change/build/deploy -> monitor -> tear down), resource notes, caveats |
+
+**CoW, measured.** `stack.sh template` reflink-clones the live datadir; a slice's clone then cost
+**1 % of its size from the filesystem** (`mysql: .../mysql (1% of its 5 GiB came from the filesystem -
+the rest is shared with the template)`). `cp -a --reflink=always` cannot silently fall back, so its
+exit status is the primary proof and the `df` delta is the reading.
+
+**Verified end to end** (`slice-smoke`, 2026-09-26):
+
+```
+=== Creating stack 'slice-smoke' ... ===
+  worktree: stacks/slice-smoke/tree (slice/slice-smoke @ a50ae6262d)
+  mysql: stacks/slice-smoke/mysql (1% of its 5 GiB came from the filesystem - the rest is shared ...)
+  WorldServerPort = 0 / Bot.AutoLogin.Min = 2 / Bot.AutoLogin.Max = 4
+  waiting for wow-slice-smoke-db to be healthy ok
+  waiting for wow-slice-smoke-worldserver to initialize ok          (~15 s)
+  binary: TrinityCore rev. a50ae6262d95 ... (bots branch)   bots online: 4
+ports on the slice: []      # the live stack kept 8086/8185/1119/8181/3307
+```
+
+**The loop inside a slice, and the identity stamp** (`slice-smoke`, second cycle): `build: 5s` ->
+`worldserver: deployed to wow-slice-smoke-worldserver (48M)` -> `ready again after 23s`, i.e. **28 s** per
+changed translation unit against **99 s** for the first cold cycle in a fresh worktree (cmake configure
+plus a full compile through the shared ccache). The deployed binary reports
+`TrinityCore rev. a50ae6262d95+ ... (slice/slice-smoke branch)` - commit, dirty marker **and** the
+slice's own branch name, which is the identity guarantee every piece of evidence in this repo rests on.
+Two further defects had to be fixed for that: (5) a worktree's `.git` is a *file* pointing into the main
+repository's `.git/worktrees/<name>`, which the builder did not mount, so `genrev` stamped
+`unknown 1970-01-01 (Archived)` - the builder now mounts that git dir read-only and recreates itself when
+its mounts predate the fix; (6) with that mount read-only git tries to refresh the worktree index and the
+revision loses its `+`, so the builder runs with `GIT_OPTIONAL_LOCKS=0`. `stack.sh rm` also removes the
+slice's builder container and its build volume (the shared ccache volume deliberately stays). Teardown
+after the run left no containers, volumes, stack directory or `slice/*` branches, and the live stack was
+intact with its 20 bots throughout.
+
+`work.sh integrate` was verified in a throwaway clone (`stacks/_itest`, removed again): two fake slice
+branches replayed onto `bots` in order (`9df60ad537 -> a9b9a8c800 -> a50ae6262d`), the series
+re-published (74 -> 76 patches, each named after its slice commit), `apply-patches.sh --check` reported
+*OK: series applies cleanly to origin/master*, and the real `patches/` was untouched (74).
+
+**Four real bugs the build found, all fixed:** (1) the MySQL datadir is uid 999 with mode-700
+subdirectories, so the host user cannot read it - every datadir operation now runs as root inside a
+throwaway container over the same bind mount (`COPY_IMAGE` + `root_run`/`copy_reflink`/`root_rm`), and
+the earlier "`mysql/` is 1.5 GB" figure was that permission failure misreading `du`: it is **5.4 GB**;
+(2) a `set -e` exit inside `stack.sh template` left the source stack's db **and** worldserver stopped -
+an EXIT trap now always brings them back; (3) relative bind paths in the override need a leading `./`
+or compose reads them as *named volumes* (`refers to undefined volume stacks/<name>/configs`), and the
+inherited bnetserver collides with the live stack's container name - now profile-gated per stack;
+(4) `work.sh`'s dispatch is a top-level `case`, so `local` is illegal there (the first
+`promote --check` proved it).

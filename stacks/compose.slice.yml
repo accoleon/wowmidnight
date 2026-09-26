@@ -1,0 +1,75 @@
+# Per-slice stack override (roadmap item 58).
+#
+# Used *on top of* the main docker-compose.yml, always with a distinct project
+# name and a per-stack .env:
+#
+#   docker compose -p wow-<name> \
+#       --env-file stacks/<name>/.env \
+#       -f docker-compose.yml -f stacks/compose.slice.yml up -d
+#
+# `stack.sh` does exactly that; do not call compose by hand unless debugging.
+#
+# What it changes relative to the main stack:
+#   * distinct container names (the main file hardcodes wowmidnight-*)
+#   * NO published ports at all (`ports: !reset []`) - a slice stack is not
+#     reachable from outside the host, which is why several can coexist; agents
+#     drive it through `docker exec` and the pty console (see docs/dev-stacks.md)
+#   * per-stack bind mounts: mysql datadir (a btrfs reflink clone), logs,
+#     configs, and the dev-loop deploy dir
+#   * `data/`, `local_sql_fixes/` and `tdb/` are shared READ-ONLY (30 GB of
+#     mmaps/maps; nothing in them is written at runtime, so every stack reads
+#     the same copy instead of duplicating it)
+#   * a small bot pool and a small InnoDB buffer pool, because the point of a
+#     slice stack is slice verification, not fleet load
+#
+# INTERPOLATED FROM THE PER-STACK .env: STACK_NAME, STACK_DIR, LOGS_DIR,
+# CONFIGS_DIR, DEPLOY_DIR, DATA_DIR (default ./data), DB_BUFFER_POOL.
+
+services:
+  db:
+    container_name: wow-${STACK_NAME}-db
+    ports: !reset []
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --max_allowed_packet=64M
+      - --innodb-buffer-pool-size=${DB_BUFFER_POOL:-512M}
+      - --innodb-flush-log-at-trx-commit=2
+      - --innodb-log-file-size=256M
+      - --max-connections=100
+      - --skip-name-resolve
+      - --performance-schema=OFF
+    volumes: !override
+      - ${STACK_DIR}/mysql:/var/lib/mysql
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+    # A slice stack shares nothing with the others: its own project network,
+    # its own datadir (reflinked from stacks/db-template), its own port-less
+    # container. `db` is still the service DNS name inside the stack.
+
+  worldserver:
+    container_name: wow-${STACK_NAME}-worldserver
+    ports: !reset []
+    volumes: !override
+      - ${CONFIGS_DIR}:/configs:ro
+      - ${DATA_DIR:-./data}:/trinity/data:ro
+      - ./local_sql_fixes/world:/home/circleci/project/sql/custom/world:ro
+      - ./local_sql_fixes/characters:/home/circleci/project/sql/custom/characters:ro
+      - ./tdb/TDB_full_world_1210.26091_2026_09_09.sql:/home/circleci/TDB_full_world_1210.26091_2026_09_09.sql:ro
+      - ./tdb/TDB_full_hotfixes_1210.26091_2026_09_09.sql:/home/circleci/TDB_full_hotfixes_1210.26091_2026_09_09.sql:ro
+      - ${LOGS_DIR}/worldserver:/logs
+    # `docker exec -it wow-<name>-worldserver bash` for the binary, the pty
+    # console is `stack.sh console <name>`.
+
+  # A slice stack does not need bnetserver: bots log in server-side through
+  # BotMgr (no network handshake) and nothing else here is reachable from
+  # outside. It sits behind the `bnetserver` profile so `up` never creates it
+  # (the live stack owns the wowmidnight-bnetserver name); enable it per stack
+  # with `stack.sh new --with-bnetserver`, which writes COMPOSE_PROFILES into
+  # the stack's .env.
+  bnetserver:
+    profiles: [bnetserver]
+    container_name: wow-${STACK_NAME}-bnetserver
+    ports: !reset []
+    volumes: !override
+      - ${CONFIGS_DIR}:/configs:ro
+      - ${LOGS_DIR}/bnetserver:/logs

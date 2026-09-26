@@ -1011,6 +1011,68 @@ Two companion findings worth keeping:
 **Not applied** - recorded from the patch's own comment and hunks; it belongs in a small pathing patch of
 its own.
 
+### 58. Per-slice worktrees with their own stack — parallel agents without shared-resource serialization (new 2026-09-26, **MVP built**: `stack.sh`, `dev-loop.sh --stack`, `work.sh integrate|promote`, `docs/dev-stacks.md` — see `ROADMAP-done.md` item 58)
+
+Asked 2026-09-26, after a day in which three **independent** slices (0075 LFG random pool, 0076 path
+spline, 0077 item quest source) had to run **one at a time**. The serialization was never about the
+slices; it was about four shared resources - the single `trinitycore/` working tree, the single dev-loop
+builder container, the single `wowmidnight-worldserver` (with its 20-bot pool and its `characters` DB)
+and the single `work.sh publish` (branch + `patches/`). The single-writer protocol worked
+(`LedgerHonesty` waited ~10 min for 0073, then ran cleanly) but it is a queue over parallel work.
+
+**Was the dev loop worth it? Yes, measured - and it is not what to replace.** `dev-loop.sh` makes a
+one-file C++ change take **24 s** (3 s incremental build of the changed TU, ~1 s artifact deploy, 21 s
+worldserver restart) against **47.6 s** for the image path (which re-invokes **all 1665** translation
+units, because the builder copies a fresh tree) and **122 s** cold. The artifact-only deploy (copy
+`bin/`+`lib/` into the running container, `ldd`-checked, `build/deploy/<bin>.prev` rollback) is the right
+primitive and stays. What it cannot do is host two slices - it hardcodes the builder and target container
+names - and its binary deliberately diverges from the image (item 45's residual risk: the image had to be
+rebuilt, 162 s, before a container recreate could be trusted).
+
+**The proposal (user, 2026-09-26): a `git worktree` per slice, each with its own docker-compose stack on
+non-published ports.** The numbers here make it cheap: the expensive state is shareable or unnecessary -
+`data/` is **30 GB** (mmaps 17 GB) and mounts **read-only** per stack; `client/` (126 GB) is not needed;
+the state that must be per-stack is `mysql/` at **5.4 GB** (measured as root inside the container - the
+first "1.5 GB" reading was the host user being unable to read a uid-999, mode-700 datadir), and the
+filesystem is **btrfs**, where `cp -a --reflink=always` is already the house trick (the 126 GB client
+reflink reports 0 exclusive bytes) - measured for this: a slice's 5.4 GB datadir clone cost **1 %** of
+its size in filesystem bytes. A per-slice stack therefore costs a reflinked datadir and a few small
+processes - not a TDB import.
+
+**Topology (user, 2026-09-26): only the *live* stack publishes ports.** It is the one a game client
+connects to for play and verification, and it is rebuilt and re-stood up when the project's changes are
+committed to the outer repo's `main` (inner `bots` → series → `./work.sh promote`). Slice stacks never
+publish ports, so any number of them coexist with it.
+
+* **Tree**: `git -C trinitycore worktree add stacks/<slice>/tree -b slice/<slice> bots` (one `.git`, N
+  checkouts; `stack.sh new` does this). Integration stays **serial and explicit**: replay each slice
+  branch onto `bots` in order (`./work.sh integrate`), then publish once - the series is linear, so
+  *parallel implementation, serial integration* is the correct split.
+* **Stack**: `docker compose -p wow-<slice> -f docker-compose.yml -f compose.slice.yml`, with
+  **(a)** no `ports:` at all (agents drive everything through `docker exec` and the pty console),
+  **(b)** per-stack `container_name`s (today's file hardcodes `wowmidnight-*`), **(c)** per-stack
+  `mysql/`, `logs/`, `configs/`, **(d)** `data/`, `local_sql_fixes/` and `tdb/` shared **read-only**,
+  **(e)** a scaled-down DB tuning (the live one sets `innodb-buffer-pool-size=4G`) and a small pool
+  (`Bot.AutoLogin.Min/Max` ~2-5): the point is slice verification, not fleet load.
+* **DB**: a `mysql.template/` snapshot taken **with the db container stopped**, reflinked per worktree,
+  so schemas, applied updates, the roster and the characters exist in ~1 s from an identical state.
+* **dev loop**: `dev-loop.sh --stack wow-<slice>` (its own builder container, or one builder with
+  per-worktree build dirs and a **shared** ccache, which ccache supports across concurrent builds). Each
+  stack's `worldserver --version` banner stays the identity guarantee.
+* **Payoff**: test state stops being a shared hazard - every agent today parked bots, restored cursors,
+  raised `Bot.AutoLogin.Max` and cleaned injected rows because the pool and the `characters` DB were
+  shared; with a per-slice stack an agent injects freely, throws the stack away, and can verify while
+  another slice builds.
+* **Costs / pitfalls**: per-stack memory (DB pool, worldserver, mmaps) must be tuned down or four stacks
+  waste tens of GB; each stack needs its own `auth` + `bnetserver` (sharing auth risks cross-talk in
+  `realmlist` and the online lists); the compose file needs the parameterization above; and `work.sh`
+  needs two additions (publish from a worktree, plus an ordered rebase-and-export `integrate`).
+* **MVP (built 2026-09-26)**: `./stack.sh new <slice> [--bots N]` (worktree + branch + reflinked DB +
+  compose project with no published ports + a small pool), `./dev-loop.sh --stack <slice>`,
+  `./work.sh integrate` / `./work.sh promote`, and `docs/dev-stacks.md` for the workflow. The live
+  stack stays the default and the only port-publishing one, and `work.sh promote --check` reports the
+  drift between the image's binary and what the live stack is actually running.
+
 ## Handoff update (2026-09-26, session 9) — extended (patches 0067-0070 + data)
 
 **Series: 66 patches** (`0066-Bots-enter-Chromie-Time-automatically-and-log-th.patch` on top of the

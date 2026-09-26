@@ -4125,6 +4125,8 @@ wowmidnight/
 ├── .dockerignore               # keeps the build context to ./trinitycore
 ├── build-trinitycore.sh         # compile ./trinitycore into the local Docker image
 ├── dev-loop.sh                  # fast C++ loop: incremental build + artifact deploy (docs/build-tooling.md)
+├── stack.sh                     # per-slice stacks: worktree + reflinked DB + portless compose (docs/dev-stacks.md)
+├── stacks/                      # per-slice state (gitignored except compose.slice.yml): trees, DB clones, logs
 ├── PROGRESS.md                  # this file
 ├── AGENTS.md                    # project context (status / architecture / config / commands)
 ├── ROADMAP.md                   # flat prioritised roadmap: open work + the current handoff
@@ -4232,6 +4234,39 @@ Two rules the loop follows, because both failures happened once while building i
 
 The container may hold a dev binary after a cycle: `docker compose up -d --force-recreate
 worldserver bnetserver` puts the image's binaries back.
+
+### 1d. Per-slice stacks — `./stack.sh` (2026-09-26)
+
+`./dev-loop.sh` is a **single-writer** tool: one builder container, one worldserver, one `characters`
+DB. When two or more **independent** slices are in flight (three were on 2026-09-26), give each its own
+stack instead of queueing on the shared ones. Full guide:
+[`docs/dev-stacks.md`](docs/dev-stacks.md) — the commands below are the short version.
+
+```bash
+./stack.sh template                       # one-time (and on refresh): reflink-snapshot the live DB datadir
+./stack.sh new slice-<task> --bots 2      # worktree + branch slice/<task> + reflinked DB + portless stack
+./dev-loop.sh --stack slice-<task>        # build/deploy/restart THAT stack (~24 s per changed TU)
+./stack.sh logs slice-<task>              # stacks/<task>/logs/worldserver/Server.log
+printf 'bots list\n' | timeout 20 script -qec "docker attach wow-slice-<task>-worldserver" /dev/null
+./stack.sh db slice-<task> "SELECT ..."   # the slice's own DB (a copy-on-write clone of the template)
+./stack.sh bots slice-<task>              # online bots + route cursors
+./stack.sh rm slice-<task>                # containers, datadir, worktree (branch kept until integrated)
+./stack.sh live                           # the LIVE stack: ports, binary, drift vs the image
+./work.sh integrate && ./work.sh promote   # serial integration, then re-stand the live stack
+```
+
+**Topology rule: the live stack (compose project `wowmidnight`) is the only one that publishes
+ports.** It is what the game client connects to, and `./work.sh promote` rebuilds the image from the
+series tip and re-stands it on a commit to the outer repo's `main`. A slice stack publishes
+**nothing** — agents drive it through `docker exec` and the pty console — clones the live DB datadir
+with `cp -a --reflink=always` (measured: **1 %** of 5.4 GiB actually written), shares `data/`,
+`local_sql_fixes/` and `tdb/` **read-only**, and runs a small pool (`--bots 2`).
+
+Integration is serial **by construction**: `work.sh integrate` replays every `slice/*` branch onto
+`bots` in order (cherry-pick) and publishes the series once — parallel implementation, serial
+integration. `work.sh promote --check` prints the drift between the image's binary and what the live
+stack is actually running (a dev-loop artifact shows as `a50ae6262d95+`), which is the state that
+item 45's residual risk recorded.
 
 ### 2. Databases (TDB 1210.26091)
 
