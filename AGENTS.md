@@ -3213,3 +3213,39 @@ bot level 22)` then `turned in quest 583` - against 4 ledger rows / 73 occurrenc
 before it (A-side). When repeating it, note that a hand-written route cursor cannot aim at one step: the compiled
 guide interleaves both factions' families and `SkipSatisfiedSteps` keeps an `accept` that may still be taken, so
 setting the cursor early and letting the pre-filter walk is what reaches the step (it skipped to index 17 alone).
+
+### Aura timer gates (2026-09-26, roadmap item 2's remaining half)
+
+`bot_rotation_condition` now carries the aura **timer** window: `self_aura_remaining_max_ms` /
+`target_aura_remaining_max_ms` (0 = no constraint, so every pre-existing row is unchanged). The column
+refines the matching presence column (`self_aura` / `target_aura`) exactly like the stack columns do, so it
+can only hold a step *closed*, never open one. The remaining time is the aura's own countdown
+(`Aura::GetDuration()`, what the default DoT refresh gate reads too) - the manager keeps no clock. A
+withholding gate logs why once per bot + spell per level, with the milliseconds
+(`rotation spell 470057 withholds: aura 188389 on 'Bloodscalp Mystic' has 17609 ms left (wants <= 6000)`),
+and the absent-aura case says that too, because a timer gate that never opens is otherwise
+indistinguishable from an ability that never fires. The load line reports how many rows carry a window:
+`... 549 step(s), 103 condition(s), 1 timer gate(s), 13 class default(s)`.
+
+The first reviewed row is the ClassCodex pair *"Cast {470057} Voltaic Blaze when {188389} Flame Shock has 6
+seconds or less remaining"*, shipped for **spec 263 (enhancement)** - the only spec whose compiled SBA list
+contains 470057 - with `PRIORITY_OVERRIDES[263] = [470057, 470411]` and one companion row (470411, the Flame
+Shock button, cast while 188389 is missing), because in this build casting Voltaic Blaze does not apply Flame
+Shock and nothing else puts the DoT on a bot. Live A/B, one mob: the row withholds the instant the DoT lands
+(`has 17609 ms left (wants <= 6000)`) and casts 13 s later in the last 6 s, while the pre-change binary on the
+identical DB cast it **one second** after the DoT landed.
+
+Three data facts the review found, all from this build rather than the prose:
+
+* `470057`'s Flame Shock application is **dead**: the server prints `Spell `470057` Effect `Index: EFFECT_0,
+  Effect: SPELL_EFFECT_2` of script `spell_sha_voltaic_blaze` did not match dbc effect data - handler bound to
+  hook `OnEffectHitTarget` of SpellScript won't be executed`, because `spell_shaman.cpp`'s `ApplyFlameShock`
+  is bound to EFFECT_0 + school damage while the client's effect 0 is a DUMMY. Its damage (1259101) hangs off
+  the hero/talent-gated override aura 470058, so a talent-less bot's only gain from it is Maelstrom Weapon.
+* Blizzard's **elemental** SBA list does not ship `470057` at all, although the codex's elemental single-target
+  list is where the timer prose lives; carrying it there needs a `CLASSDEX_EXTRA_STEPS` entry (text in the
+  slice's report, `ROADMAP.md` item 2).
+* The Flame Shock button is **starved by the imbues**: 33757 Windfury Weapon and 318038 Flametongue Weapon
+  apply no unit aura carrying their own id, so the default "skip while its own aura is up" gate never holds and
+  the bot re-casts the imbue every GCD (~40 times a minute, measured). That is a *spec-wide* gap - it starves
+  every step behind the imbues - and it is roadmap item 78.

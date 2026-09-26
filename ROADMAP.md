@@ -37,7 +37,7 @@ docker exec wowmidnight-db mysql -uroot -ptrinitycore characters -e \
 
 | # | item | ease | payoff | live evidence |
 |---|---|---|---|---|
-| 1 | **2** — ClassCodex per-spec condition rows | M–L | M–L | the *placement* half (`PRIORITY_OVERRIDES`) and the *situation* half (six AoE-on-a-single-target steps turned into `min_targets` gates, plus havoc's demon-form steps) shipped and verified; the *stack* half shipped as **patch 0069** (`self_aura_stacks`; frost mage Ice Lance). What is left needs a stack **timer** column and proc passives this tree's spell scripts do not produce (there is no Icicles/Freezing code here at all) |
+| 1 | **2** - ClassCodex per-spec condition rows: *placement*, *situation* and *stack* halves shipped (0069), **timer half shipped** (0100: `*_aura_remaining_max_ms` + the Voltaic Blaze/Flame Shock row for spec 263), all verified live. What is left: proc passives this tree does not produce (no Icicles/Freezing code), the elemental Voltaic Blaze copy (Blizzard's elemental list omits 470057), 470057's dead Flame Shock application, and the imbue starvation (item 78) | M-L | M-L | the timer A/B: withheld at 17.6 s left, cast in the last 6 s |
 | 2 | **59** — quest reward selection: take an upgrade, else the choice that **sells for the most** (Zygor's own rule, and the addon auto-picks it for a human), and make the pick *and its reason* legible | S–M | M | ✅ **shipped 2026-09-26** (patch 0082): the pick mirrors Zygor's `GetQuestRewardIndex` and logs its reason; the seven `COMPLETE` quests it named have **no reward choice at all** — their stall is the turn-in step's missing coordinate (still open, adjacent to item 60) |
 | 3 | **46** — quest 26209 (its MONSTER objectives have no spawn; item 841 has no item effect) | S | M | ✅ **shipped 2026-09-26** (world SQL `2026_09_26_02` + patch 0081): the clue is the homeless NPCs' 2-copper gossip option, credited live in the `slice-clue46` stack and live again after the promote |
 | 4 | **49** — dungeon bots via LFG (bots fill a group when a real player queues) | L | L | ✅ **queue slice shipped 2026-09-26** (patch 0080, re-proved by `LfgVerify`) and the **fill half** (`slice/slice-groupfill`, this batch: a sweep of the non-bot sessions, the resolved-dungeon route, era-compatible candidates, `.bots dungeon status/plan/fill`); still open: `BotGoal::Dungeoning`, running the instance, the stuck watchdog. The `areatrigger_teleport`/`lfg_dungeon_template` clause below is **stale**: the slice's party teleported into Neltharus at `(70.6448, -779.064, 72.6027)` |
@@ -2053,3 +2053,19 @@ then a long tail (`26503`, `26506`, `26777`, `26674`, `26739`, `26269`, `26727`,
 `176`, `26569`, `5545`, `208`, ...). Its own before/after is on its stack and on a live-HEAD reproduction; the
 batch-level check is the ledger: those quests' `last_seen` must stop advancing after the promote while the rows
 stay as the A-side record.
+
+### 78. A weapon imbue re-casts every GCD: its buff carries no unit aura of its own (new 2026-09-26)
+
+Found by the `RotationTimer` slice while placing the Voltaic Blaze row (item 2). 33757 Windfury Weapon and 318038
+Flametongue Weapon apply a *weapon enchant*, not a unit aura whose id is their own, so
+`BotRotationMgr::DefaultGatesPass`'s "skip a positive spell while its own aura is up" rule never holds for them:
+a bot re-casts the imbue on every GCD (measured ~40 times a minute on a level-30 shaman), and because the imbue sits
+high in Blizzard's priority list, every step behind it is starved - which is how a spec can look like "the rotation
+does nothing" while it is in fact firing an imbue at the GCD cap.
+
+Fix shape: the gate needs the imbue's real observable, i.e. the weapon's temporary enchant -
+`Player::GetWeaponForAttack(...)` -> `Item::GetEnchantmentId(TEMP_ENCHANTMENT_SLOT)` compared against the spell's
+`SPELL_EFFECT_ENCHANT_ITEM_TEMPORARY` id (the same test a human uses to know a rogue poison is up), or an
+equivalent per-spell rule in the condition layer. Worth sweeping the whole class with it: any spell whose effect is
+an enchant rather than an aura (poisons, sharpening stones, imbues) has the same defect, and the other classes'
+rotations pay for it too.
