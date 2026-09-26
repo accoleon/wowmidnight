@@ -4,7 +4,16 @@ Project to stand up a TrinityCore **master** (12.x / Midnight, client build **69
 server on this machine using Docker Compose, per
 <https://trinitycore.info/install/Core-Installation/Docker>.
 
-Last updated: **2026-09-25** (patch 0060: **the portal and transit travel modes, and travel to a
+Last updated: **2026-09-25** (patch 0061: **a mounted bot attacks nothing** — `Unit::Attack`
+returns false for a mounted player ("player cannot attack in mount state") and the mount executor
+keeps a questing bot mounted, so patch 0059's three cast-site dismounts were not enough: a mounted
+bot logged `attacking '<mob>'` on every action tick, never grew a victim, never entered combat and
+never landed a killing blow (live: `Everard` 2 196 attempts on one `Chasm Slime`, `objective total
+0`, `rotation idle: out of combat`). `Unit::Dismount()` now precedes `Attack` in the quest
+controller and in the rotation's self-defence path; the same step's **second** blocker — bags 100 %
+full of items the sell policy keeps, so the quest item could not be stored (`no free inventory
+slot`) — is roadmap item 43, and the loot line now names its `InventoryResult`; see *A mounted bot
+cannot attack*; patch 0060: **the portal and transit travel modes, and travel to a
 cross-map guide** — `BotTravelMgr` builds a portal index (world-DB gameobjects whose spell really
 teleports) and a transit index (the ships/zeppelins/trams the core already knows, with the scheduled
 dock times out of its own transport paths), prices both, and the controller drives them as plans;
@@ -284,6 +293,7 @@ existing Midnight stack; the base server instructions above are unaffected unles
 |**CRITERIA_TREE / PROGRESS_BAR are core-credited** (ledger wording, patch 0055)|✅ **explained + verified live (2026-09-25)** — item 6's "no handler" was wrong: `QuestObjectiveCriteriaMgr` credits a criteria tree when its criteria complete and the core aggregates a progress bar itself, so the ledger now names what did not complete instead of implying a missing handler (both wordings observed in one injected test); no bot-side credit path, by design|
 |**Rotation priority overrides** (place a tightly-gated step early; roadmap item 2's placement half)|✅ **implemented + verified live (2026-09-25)** — `compile_rotations.py`'s `PRIORITY_OVERRIDES` moved the shadow execute (`32379`, gated at `target_hp_max = 20`) from index 13 to behind only the interrupt and the defensive, and the shadow priest then cast it in a fight (`rotation cast spell 32379 on 'Riverpaw Mongrel'`); a *correct* gate placed too late used to look exactly like a row that never fires|
 |**A mounted bot casts nothing** (`Unit::Dismount()` at the three cast sites; patch 0059)|✅ **implemented + verified live (2026-09-25)** — `Spell::CheckCast` refuses every non-mount spell with `SPELL_FAILED_NOT_MOUNTED` while `IsMounted()`, and the mount executor never dismounted, so the whole rotation (plus quest items and the hearthstone) was dead for a mounted bot: 13 786 `failed with result 88` lines and five bots auto-attacking; after the fix 31 casts in the first minute; see *A mounted bot cannot cast*|
+|**A mounted bot attacks nothing** (`Unit::Dismount()` before `Attack`, quest controller + rotation self-defence; patch 0061)|✅ **implemented + verified live (2026-09-25)** — `Unit::Attack` returns false while `IsMounted()`, so a mounted bot never entered combat: `Everard` logged `attacking 'Chasm Slime'` 2 196× for quest 26347 with `objective total 0`; after the fix the mage fought, killed, looted and finished quest 26347; see *A mounted bot cannot attack*|
 |**ClassCodex-derived cleave gates** (`min_targets` for the steps the client's per-situation lists mark AoE-only; roadmap item 2, `2026_09_25_04_characters_bot_rotation_codex.sql`)|✅ **implemented + verified live (2026-09-25)** — the SBA list is not situation-aware, so six AoE steps were cast on a single target (frost mage Blizzard, frost DK Frostscythe, feral Swipe/Primal Wrath, devastation Pyre, assassination Crimson Tempest); A/B on a parked frost mage: no `190356` against one mob, `190356` ×4 in a 5-mob murloc camp; plus the reviewed havoc Metamorphosis-form steps (`210152` landed in demon form, gated off outside it); see *ClassCodex → the compiled rotation*|
 |**Travel executor — the taxi** (`BotTravelMgr::BoardTaxi` + `BotQuestMgr::UpdateTravelPlan` + `Bot.Travel.Taxi`, patches 0057/0058)|✅ **implemented + verified live (2026-09-25)** — `travelling by taxi: 34 s vs walk 137 s (node 2 -> 582, 1 hop(s), 32 s in the air, fare 0 copper, walk 5 yd to the master + 0 yd from the landing)` → `boarded the taxi` → `landed from the taxi (node 582)`, and the cursor moved on from Goldshire; a destination lying between its own node and another loses the price and is walked, and a hop with no node near it records `no_travel_mode`|
 |**Travel executor — the mount** (`BotTravelMgr::EnsureMountAbility`/`TryStartMount`, patch 0057)|✅ **implemented + verified live (2026-09-25)** — the client's own data already gives a level-10 bot the riding skill and its mount spells (a fresh level-12 bot had `SKILL_RIDING` 150 and knew spell 458 before any bot code ran), so the bot-side path fills gaps (level-tier riding, a mount the core says it can summon) and casts the summon when riding beats walking; the estimate prints the real speed (`already mounted, 14.0 yd/s`) and prices an already-mounted bot at the speed it has|
@@ -1832,6 +1842,48 @@ look identical from the outside ("the bot just stands there"):
   level. It is how the mage's silence was settled as "walking 2 247 yd to its quest mob", not a
   rotation defect.
 
+### A mounted bot cannot attack (patch 0061, 2026-09-25)
+
+Patch 0059's twin. `Unit::Attack` (`Unit.cpp:5876-5880`) returns `false` for a mounted player
+("player cannot attack in mount state") before it ever looks at the victim, and patch 0057's mount
+executor keeps a questing bot mounted for travelling. 0059 dismounted only at the three *cast*
+sites, so a mounted bot could not start a fight either: it logged
+`attacking '<mob>' (entry N) for item I of quest Q` on every action tick, `bot->GetVictim()` never
+became the target, the bot never entered combat, the rotation reported
+`idle: out of combat (every step requires it)` and no killing blow ever landed.
+
+Found live on the pool while chasing "why is `Everard` attacking a `Chasm Slime` without
+progress" (quest 26347, 5x `Chasm Ooze`): **2 196** `attacking 'Chasm Slime'` lines, `objective
+total 0`, and not one `looted` line in the whole log — while the pool's *unmounted* paladin fought
+and cast normally in the same window. `Everard`'s own travel estimate said why: `mount 9 s (already
+mounted, 14.0 yd/s)`. Two things worth knowing: the mounted state survives a relog (it is a
+persisted aura — `character_aura` holds spell 458), so logging the bot out and in is *not* a way to
+clear it, and `BotTravelMgr::TryStartMount` only mounts out of combat, so dismounting for a fight
+costs nothing.
+
+The fix is `if (bot->IsMounted()) bot->Dismount();` immediately before `bot->Attack(...)` at both
+attack sites — `BotQuestMgr::EngageObjectiveCreature` (the `kill` step *and* the item hunt) and the
+rotation's self-defence attack in `BotRotationMgr`. Verified live on the same bot and the same
+step: it dismounted, entered combat, cast its rotation (`116`, `205021`, `84714`, `45438`), killed
+the slime and **finished quest 26347** (`objective total 1 → 3 → 4`, then `objective step's quest
+is not active (complete)` → step 220 turn-in).
+
+The same investigation found a **second, independent blocker on that step**: the quest item could
+not be *stored* once the slime died —
+`Bot 'Everard' left loot item 58204 (1x) in the container: no free inventory slot`. The bot's bags
+were 100 % full of items the auto-sell policy deliberately keeps (with two of its four bag slots
+unused, and `Everard`/`Furybot` — the two bots holding the ledger's `objective_no_credit` hits — at
+16/16 backpack slots plus both bags full), so nothing could be looted until
+`Bot.AutoSell.MaxQuality` was raised: `3` freed 26 items for 3 622 copper and the very next kill
+looted. Making the sell decision the *gear advisor's* rather than a quality ceiling is **roadmap
+item 43**. The old log line said "has no room" for *every* `InventoryResult`, which is what hid an
+item the server does not know or a carried count limit behind a "full bags" story; it now names the
+reason (`no free inventory slot`, `the item is not in the item store`, `the bot already carries as
+many as it may`).
+
+> Live config note: `Bot.AutoSell.MaxQuality = 3` is set in `configs/worldserver.conf` as the
+> stopgap until roadmap item 43 lands; the patched dist default stays `1`.
+
 ### Bot autogearing — Zygor gear advisor compiled (2026-09-25)
 
 Full design: [`docs/bot-autogearing.md`](docs/bot-autogearing.md). A levelling bot
@@ -3362,7 +3414,13 @@ and is what the Dockerfile applies.
   `MAX_ROUTE_TRAVEL_ATTEMPTS` give-up and its `no_travel_mode` ledger row), and the sentinel fix
   that let map 0 (the Eastern Kingdoms) stop reading as "unresolved"
   (`BotGuideRoute::MAP_UNKNOWN`, `BotGuideMgr::FindZoneMapId` resolving through
-  `DB2Manager::Zone2MapCoordinates`, 533 → 569 guides with a map)).
+  `DB2Manager::Zone2MapCoordinates`, 533 → 569 guides with a map)), and
+  `0061-Bots-dismount-before-an-attack-a-mounted-player-cann.patch` (a mounted bot cannot attack:
+  `Unit::Dismount()` before `Attack` at both attack sites - `BotQuestMgr::EngageObjectiveCreature`
+  for a `kill` step and the item hunt, and the rotation's self-defence attack - because
+  `Unit::Attack` returns false while `IsMounted()` and the mount executor keeps a questing bot
+  mounted, plus the loot-store failure line naming its `InventoryResult` instead of claiming
+  "no room" for every result).
   Patches are applied in lexical order.
 - **Development happens on a local `bots` branch** in `trinitycore/`, managed by
   `local_sql_fixes/cpp/work.sh` (`start` seeds the branch from the series with one commit
@@ -4934,4 +4992,42 @@ bot codex:  2026-09-25: roadmap item 2's second half — the ClassCodex data now
              `tools/rotation-compiler/import-rotations.sh --check` →
              `bot_rotation rows: 549`, `bot_rotation_condition rows: 100`.
              `RestartCount = 0` for worldserver/bnetserver/db; the test DH is parked.
+bot attack:2026-09-25: patch 0061 — **a mounted bot attacks nothing** (patch 0059's twin).
+             `Unit::Attack` refuses a mounted player before it looks at the victim ("player
+             cannot attack in mount state") and patch 0057's mount executor keeps a questing bot
+             mounted, so 0059's three cast-site dismounts left the *attack* dead: the bot logged
+             `attacking '<mob>'` on every action tick, `GetVictim()` never became the target, it
+             never entered combat and no killing blow ever landed.
+             Found live chasing `Everard`'s `Chasm Slime` stall (quest 26347, 5x `Chasm Ooze`):
+             **2 196** `attacking 'Chasm Slime'` lines, `objective total 0`, not one `looted`
+             line in the whole log, `rotation idle: out of combat (every step requires it)` -
+             while the pool's *unmounted* paladin fought and cast normally in the same window,
+             and `Everard`'s own estimate said `mount 9 s (already mounted, 14.0 yd/s)`. The
+             mounted state survives a relog (it is a persisted aura: `character_aura` holds spell
+             458), so a logout/login is not a way to clear it; `TryStartMount` only mounts out of
+             combat, so dismounting to fight costs nothing. Fix: `Unit::Dismount()` immediately
+             before `Attack` in both attack sites (`BotQuestMgr::EngageObjectiveCreature` - the
+             `kill` step and the item hunt - and the rotation's self-defence attack). Verified
+             live on the same bot and step: it dismounted, entered combat, cast
+             `116`/`205021`/`84714`/`45438`, killed the slime and **finished quest 26347**
+             (`objective total 1 → 3 → 4`, then `objective step's quest is not active (complete)`
+             → step 220 turn-in).
+             The same step had a **second, independent blocker** the fix exposed: the quest item
+             could not be *stored* - `Bot 'Everard' left loot item 58204 (1x) in the container:
+             no free inventory slot`. `Everard` and `Furybot` were 100 % full (16/16 backpack
+             slots *plus* both equipped bags) of items the auto-sell policy deliberately keeps
+             (`Bot.AutoSell.MaxQuality = 1` vendors only poor/common, and only under bag
+             pressure), and they are exactly the two bots holding the ledger's
+             `objective_no_credit` hits (26347: mage 37 / warrior 27; 26209: warrior 30). The
+             slot layout on this branch is `INVENTORY_SLOT_BAG_START = 30` /
+             `INVENTORY_SLOT_ITEM_START = 35` with `NumBackpackSlots = 16`, so the "10 free
+             slots" a SQL count suggested were bank rows. Raising `Bot.AutoSell.MaxQuality` to
+             `3` freed 26 items (`auto-sold 26 junk item(s) for 3622 copper (inventory full)`)
+             and the very next kill looted → `objective total 1`; that is the live stopgap, and
+             making the sell decision the *gear advisor's* verdict is **roadmap item 43**. The
+             failure line now names its `InventoryResult` (`no free inventory slot` / `the item
+             is not in the item store` / `the bot already carries as many as it may`) instead of
+             claiming "no room" for every result. Series is 61 patches; `apply-patches.sh
+             --check` OK; `dev-loop.sh` deployed the fix (3 s build) and the local image was
+             rebuilt from the series.
 ```

@@ -1,0 +1,101 @@
+From 47d3f7eb7704432adf80219797432b647fe6fbd6 Mon Sep 17 00:00:00 2001
+From: wowmidnight <bots@local>
+Date: Fri, 25 Sep 2026 18:51:55 -0700
+Subject: [PATCH] Bots: dismount before an attack (a mounted player cannot
+ attack)
+
+Unit::Attack returns false for a mounted player ("player cannot attack in mount
+state"), and the travel layer keeps a questing bot mounted - the mount aura is even
+persisted (character_aura -> spell 458), so a bot that logged out mounted logs back in
+mounted. Patch 0059 dismounted at the three cast sites only, so a mounted bot could not
+start any attack: it logged "attacking '<mob>'" on every action tick, never grew a
+victim, never entered combat and never landed a killing blow.
+
+Live: Everard (frost mage, mounted) 2 196 attempts on one Chasm Slime for quest 26347's
+item 58204, no killing blow, no loot, objective total 0, rotation "idle: out of combat";
+its unmounted pool mate fought normally in the same window.
+
+Dismount immediately before Attack in the quest controller's EngageObjectiveCreature
+(kill steps and the item hunt) and in the rotation's self-defence attack, the same way
+patch 0059 does for a cast. Verified live: the same bot dismounted, entered combat, cast
+its rotation (116/205021/84714/45438) and killed the slime.
+
+The loot-store failure line also names its reason now: it said "has no room" for every
+InventoryResult, and the same investigation found the second, independent cause of that
+step's stall - the bags were 100% full of items the auto-sell policy keeps, so the quest
+item could not be stored at all (see ROADMAP item 43).
+---
+ src/server/game/Bots/BotLootMgr.cpp     | 17 +++++++++++++++--
+ src/server/game/Bots/BotQuestMgr.cpp    | 13 +++++++++++++
+ src/server/game/Bots/BotRotationMgr.cpp |  6 ++++++
+ 3 files changed, 34 insertions(+), 2 deletions(-)
+
+diff --git a/src/server/game/Bots/BotLootMgr.cpp b/src/server/game/Bots/BotLootMgr.cpp
+index a638dca617..d77d1abfbc 100644
+--- a/src/server/game/Bots/BotLootMgr.cpp
++++ b/src/server/game/Bots/BotLootMgr.cpp
+@@ -162,8 +162,21 @@ bool BotLootMgr::StoreLootView(Player* bot, Loot& loot)
+ 
+             if (msg != EQUIP_ERR_OK)
+             {
+-                TC_LOG_DEBUG("bots", "Bot '{}' has no room for loot item {} ({}x), leaving it in the container",
+-                    bot->GetName(), lootItem->itemid, lootItem->count);
++                // The line has to name the actual reason: it used to say "no room"
++                // for every result, so a count limit - or an item the server does
++                // not know - looked exactly like full bags (live: quest 26347
++                // stalled with `has no room for loot item 58204`).
++                char const* reason = "the core refused the item";
++                if (msg == EQUIP_ERR_INV_FULL)
++                    reason = "no free inventory slot";
++                else if (msg == EQUIP_ERR_ITEM_NOT_FOUND)
++                    reason = "the item is not in the item store";
++                else if (msg == EQUIP_ERR_ITEM_MAX_COUNT
++                    || msg == EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_COUNT_EXCEEDED_IS)
++                    reason = "the bot already carries as many as it may";
++
++                TC_LOG_DEBUG("bots", "Bot '{}' left loot item {} ({}x) in the container: {} (inventory result {})",
++                    bot->GetName(), lootItem->itemid, lootItem->count, reason, uint32(msg));
+                 continue;
+             }
+         }
+diff --git a/src/server/game/Bots/BotQuestMgr.cpp b/src/server/game/Bots/BotQuestMgr.cpp
+index 4bc9babcfb..fa6c22d6f7 100644
+--- a/src/server/game/Bots/BotQuestMgr.cpp
++++ b/src/server/game/Bots/BotQuestMgr.cpp
+@@ -3495,6 +3495,19 @@ void BotQuestMgr::EngageObjectiveCreature(Player* bot, State& state, Creature* t
+             TC_LOG_INFO("bots", "Bot '{}' attacking '{}' (entry {}) for item {} of quest {}",
+                 bot->GetName(), target->GetName(), target->GetEntry(), itemId, questId);
+ 
++        // A mounted player cannot start an attack at all: `Unit::Attack` returns
++        // false while `IsMounted()` ("player cannot attack in mount state"), and
++        // the travel layer keeps a questing bot mounted - the mount aura is even
++        // persisted (`character_aura` -> spell 458), so a bot that logged out
++        // mounted logs back in mounted. Without this, a mounted bot logged
++        // `attacking '<mob>'` on every action tick, never grew a victim, never
++        // entered combat and never landed a killing blow - live: `Everard` 2 196
++        // attempts on one `Chasm Slime`, zero loot, `objective total 0`, rotation
++        // `idle: out of combat`. The client dismounts when the player attacks, for
++        // the same reason patch 0059 dismounts before a cast.
++        if (bot->IsMounted())
++            bot->Dismount();
++
+         bot->Attack(target, true);
+         bot->GetMotionMaster()->MoveChase(target);
+     }
+diff --git a/src/server/game/Bots/BotRotationMgr.cpp b/src/server/game/Bots/BotRotationMgr.cpp
+index 7b6e604caf..f5f12cc9a3 100644
+--- a/src/server/game/Bots/BotRotationMgr.cpp
++++ b/src/server/game/Bots/BotRotationMgr.cpp
+@@ -599,6 +599,12 @@ void BotRotationMgr::UpdateBot(Player* bot, uint32 /*diff*/)
+         victim = FindNearbyAttacker(bot);
+         if (victim)
+         {
++            // The same mount gate as the quest controller's attack: `Unit::Attack`
++            // refuses a mounted player, so a bot attacked while riding could never
++            // retaliate (the travel layer keeps a questing bot mounted).
++            if (bot->IsMounted())
++                bot->Dismount();
++
+             bot->Attack(victim, true);
+             bot->GetMotionMaster()->MoveChase(victim);
+         }

@@ -21,6 +21,7 @@ the handoff note at the end of this file.
 | 2 | **5** residual — a portal that lands a bot, the cross-map taxi, teleport items | M | **L** | 🔶 slices 1–5 shipped and verified live (`0043`, `0051`, `0057`, `0058`, **`0060`**): estimates, the hearthstone, the taxi, the mount, **the portal + transit modes and the cross-map route travel** (a bot now travels to a guide on another continent — `Varien` rode the Menethil boat to Theramore on map 1, and a Blasted Lands cursor on map 1 priced portal 149 s vs boat 753 s). What is left: the portal's *landing* was not observed live (the 620xxx portal-room objects accept the cast and never move the bot, the Hellfire portal refuses with `PREVENTED_BY_MECHANIC` (172), phased portals are correctly excluded), plus teleport items / mage teleports, the cross-map taxi's `CMSG_MOVE_SPLINE_DONE`, measured (not estimated) hop times and Zygor's `nohearth` |
 | 3 | **6** residual — `PROGRESS_BAR` objectives | M–L | M | ❌ open — 668 guide steps / 242 quests; partial credit exists, the completion condition does not (`GAMEOBJECT` + `TALKTO` shipped as `0046`–`0048`, `CRITERIA_TREE` is core-credited by design, patch 0055) |
 | 4 | **12** Chromie Time port | **L** | L (structural) | ⛔ not started — the prerequisite for scaled levelling, the guides' dungeon legs and the `Dungeoning` goal; the StefalWoW fork supplies every layer by reference |
+| 5 | **43** — sell the gear the autogear pass does not wear | S–M | M | ❌ open (requested 2026-09-25) — the measured cause of the pool's stalled ITEM objectives: `Everard` and `Furybot` sit at **16/16 backpack slots with both bags full** (the only two bots carrying the ledger's `objective_no_credit` hits), so quest item 58204 could not be stored at all; `Bot.AutoSell.MaxQuality = 3` freed 26 items for 3 622 copper and the same step then looted its quest item |
 
 The shipped rows of this ranking (items 37, 36, 4, 9, 6's GAMEOBJECT/TALKTO half, 5's slices
 1–4, 10, and the Victory Rush question) are kept in `ROADMAP-done.md` with their evidence, and
@@ -415,6 +416,57 @@ conditional flags interact with item 10's phase-aware search.
 at `0044`), authored on the `bots` branch and published with `work.sh publish` like everything
 else. → `AGENTS.md` (a *Chromie Time* section once it lands).
 
+### 43. Sell the gear the autogear pass does not wear (requested 2026-09-25)
+
+**Why this is not a nicety: the pool silts up and can then no longer loot quest items.**
+`BotGearMgr` (patches 0041/0054) equips the best item per slot and *keeps* every other candidate
+it carries — "might be an upgrade later" — while `BotLootMgr::SellJunk` only vendors
+`Bot.AutoSell.MaxQuality` (live: `1` = Common, and only when a slot is needed). Nothing ever
+sells the uncommon/rare leftovers, so the bags fill and stay full.
+
+Measured live (2026-09-25, the Chasm Slime investigation):
+
+* `Everard` and `Furybot` sit at **16/16 backpack slots with both equipped bags full** — every
+  other bot is at 12–15/16 with 1–2 of its 4 bag slots used — and they are exactly the two bots
+  that carry the ledger's biggest `objective_no_credit` counts (quest 26347: mage 37 hits /
+  warrior 27; 26209: warrior 29);
+* the mechanism: a quest item still needs a free slot (`Player::CanStoreNewItem` has no
+  quest-item exception, and `INVENTORY_DEFAULT_SIZE` gives the backpack 16 slots — items above
+  slot 35+15 are never used by any bot), so a full bot cannot loot *any* ITEM objective:
+  `Bot 'Everard' left loot item 58204 (1x) in the container: no free inventory slot`,
+  `objective total 0` for the whole step, then the timeout and `objective_no_credit`.
+  The 10 free backpack slots the bot appeared to have in SQL turned out to be *bank* rows — the
+  layout on this branch is `INVENTORY_SLOT_BAG_START = 30`, `INVENTORY_SLOT_ITEM_START = 35`;
+* the stopgap is measured, not guessed: raising `Bot.AutoSell.MaxQuality` to `3` in the live
+  config produced `auto-sold 26 junk item(s) for 3622 copper (inventory full)` and the very next
+  kill logged `looted 'Chasm Slime'` → `objective total 1`. A quality *ceiling* is still not the
+  right rule: an epic the bot can never use would clog a slot for good.
+
+**The rule to implement:** once the autogear pass has made its choices, an item the advisor would
+never equip (for the bot's rotation spec and slot) is vendor trash, whatever its quality. The
+advisor already computes exactly that verdict — `.bots gear` prints `score X > Y` per item and
+slot — so this is a predicate plus a sweep, not new scoring:
+
+* `BotGearMgr` exposes the verdict it already computes (`WouldEquip(bot, Item*)` / a per-item
+  verdict accessor), reusing the existing scoring, validation and slot rules;
+* the sale itself is `BotLootMgr::SellJunk`'s existing path (`Item::GetSellPrice` →
+  `DestroyItem` → `ModifyMoney` + the `MoneyEarnedFromSales` / `SellItemsToVendors` criteria) with
+  the guards it already has (quest/key class, `ITEM_FLAG_NO_USER_DESTROY`, zero sell price, bags
+  and non-empty bags, heirlooms) plus *never an item the advisor would wear, and never the only
+  weapon for a slot*;
+* trigger it **both** under bag pressure (today's only trigger) and as a periodic sweep after
+  loot / level / the gear pass, so the money accumulates instead of being discovered the moment a
+  quest item needs the room;
+* optional amplifier: most bots use only 1–2 of their 4 bag slots and containers are loot — the
+  advisor could equip bags the same way it equips gear (more room, and the same "unused gear
+  becomes money" idea applied to containers).
+
+**Acceptance:** a bot that loots something it will not wear gets the copper and the slot back
+(`characters.money` rises, `character_inventory` stops growing without bound, `.bots gear` still
+reports the same equipment); no pool bot logs `no free inventory slot` while looting a quest
+item; quests 26347/26209 progress again; no quest/key/heirloom item is ever destroyed.
+→ `AGENTS.md` (*Bot autogearing*, once it lands).
+
 
 ## Handoff update (2026-09-25, session 3)
 
@@ -449,4 +501,42 @@ is up (`Trailbot`, `Furybot`, `Levelbot`, `Everard`, `Hadrian`), `RestartCount =
   one. `no_drop_source` (5 / 315, 4 fixed) and `not_takeable` (21 / 264) are the next two.
 * **Test state left behind:** the havoc test bot `Havoctest` (guid 20, level 20) is parked;
   `Bot.AutoLogin.Max` is back to 5. See `AGENTS.md`'s *Test bots left in the roster*.
+
+
+## Handoff update (2026-09-25, session 4)
+
+**Series: 61 patches** (`0061-Bots-dismount-before-an-attack-a-mounted-player-cann.patch`);
+`trinitycore/` is back on `master`; `apply-patches.sh --check` OK; the local image was rebuilt from
+the series.
+
+* **A mounted bot attacks nothing (patch 0061)** — the other half of patch 0059. `Unit::Attack`
+  refuses a mounted player before it looks at the victim, so a mounted bot never entered combat:
+  `Everard` logged `attacking 'Chasm Slime'` **2 196** times for quest 26347 with `objective total
+  0` and the rotation reported `idle: out of combat (every step requires it)`. `Unit::Dismount()`
+  now precedes `Attack` in `BotQuestMgr::EngageObjectiveCreature` (the `kill` step *and* the item
+  hunt) and in the rotation's self-defence attack. Verified live: the mage dismounted, fought,
+  killed, looted and **finished quest 26347** (`objective total 1 → 3 → 4` → step 220 turn-in).
+  Worth recording: the mount **survives a relog** (it is a persisted aura — `character_aura` holds
+  spell 458), which is what made a "log it out and back in" experiment look like a dismount when it
+  was not; the mount-executor reference for this work is also mod-playerbots' `CheckMountStateAction`
+  (dismount by distance to the target, mount only out of combat), which is the same shape.
+* **The same step had a second, independent blocker: a full bag.** `Everard`'s and `Furybot`'s bags
+  were 100 % full (16/16 backpack slots *plus* both equipped bags) of items the sell policy keeps
+  (`Bot.AutoSell.MaxQuality = 1`, and only under bag pressure), and they are exactly the two bots
+  holding the ledger's `objective_no_credit` hits (26347: mage 37 / warrior 27; 26209: warrior 30).
+  A quest item still needs a free slot, so those bots could not loot *any* ITEM objective:
+  `left loot item 58204 (1x) in the container: no free inventory slot`. Measured stopgap:
+  `Bot.AutoSell.MaxQuality = 3` in the live config freed 26 items for 3 622 copper and the very next
+  kill looted → `objective total 1`; the live config keeps `3` until **item 43** lands (the sell
+  decision should be the gear advisor's verdict, not a quality ceiling). The loot-failure line now
+  names its `InventoryResult` instead of claiming "no room" for every result.
+* **Also observed, not investigated: a turn-in of that quest is rejected with
+  `choose-reward rejected, CanRewardQuest=true`** (`Trailbot` and `Furybot` at step 220 of quest
+  26347 on the shipped image): the quest is complete and rewardable, yet the synthetic
+  `CMSG_QUEST_GIVER_CHOOSE_REWARD` path (patch 0054's `SendQuestReward` / reward pick) does not
+  land, so both bots sit on that step forever. No ledger reason key covers a bot-side packet
+  failure; it needs its own look.
+* **Test state:** `Bot.AutoSell.MaxQuality = 3` (live config only — the patched dist default stays
+  `1`); `Everard` is on quest 26347's turn-in step; `Bot.AutoLogin.Min/Max = 5/5`; the parked test
+  bots are unchanged; `RestartCount = 0` for worldserver/bnetserver/db.
 
