@@ -75,7 +75,7 @@ written, not by number) or to [`ROADMAP-done.md`](ROADMAP-done.md) for shipped w
 | 68 | open | a timeline'd character and the LFG random pool's era mask (patch 0075 restored the pool, so the mask is finally observable; `Amelia` is `df` yet queued `Random Classic Dungeon`) |
 | 69 | open - **content, needs your call** | the Dragon Isles instances are empty: `world.creature` has 0 spawns for maps 2519/2516/2520/2527, so a party can enter Neltharus and find nothing to fight |
 | 70 | open - small tooling fix | `wowdb2`: `LFGDungeons.db2`'s `Name` column decodes one `record_size` off (names come out as suffixes); numerics are correct, `Map.db2` is fine |
-| 71 | open - **needs your call** | entering a Chromie Time campaign pushes no quests into the log (retail adds the campaign's intro quests); this core implements no such push |
+| 71 | ✅ done 2026-09-26 | the era's intro quest is handed over on a selection (0089) + the Chromie starter rows; verified live on `Nolen` |
 | 66 | open, low priority | a worldserver **shutdown** with bots in the world asserts in `Object.h:411 GetMap` (bot player, Eastern Kingdoms) |
 | 72 | ✅ done (slice `slice-prereq`) | `prereq_missing` per chain head: a coordinate-less guide step had no walk target (`MoveToResolved` now falls back to the giver/ender's nearest spawn) and the successor cascade missed a race/class-variant prerequisite; the 5 missing quest-giver spawns are `local_sql_fixes/world/2026_09_26_07_world_northern_stranglethorn_quest_givers.sql` (the auto-updater applies it at the next restart) — item 72 in [`ROADMAP-done.md`](ROADMAP-done.md) |
 | 73 | open - small hardening | the controller's ten function-static caches are unlocked while maps update on 4 threads (a `std::unordered_map` data race); a mutex per cache or a per-map cache |
@@ -1738,6 +1738,12 @@ per timeline whose only effect is `SPELL_EFFECT_SET_CHROMIE_TIME` with the recor
 only writes the update fields, so nothing ever played. `Player::CastChromieTimeSpell` (patch 0087) indexes the spells from
 `sSpellEffectStore` once and casts the one for the record, with the field write as the fallback - used by the CMSG handler,
 `.chromietime`, `.bots chromietime` and the "return to the present" gossip option.
+**Fourth layer, and the one that animates (2026-09-26, patch 0090):** the data splits a selection into *two*
+spells and only one has a visual. The effect-277 spell (1153218 df, 832117 cata, ...) changes the server state
+and has **no** `SpellXSpellVisual` row; the record's own `SpellID` (452212 df, 325537 cata, ...) is the
+client-visible half and has one. Casting only the first moved the timeline silently - a live test showed the
+gossip window closing with no animation or sound. Both are cast now (verified from the client data with
+`dev-tools/wowdb2`: 452212/325537 have exactly one visual row each, 1153218/832117 none).
 ### 68. A timeline'd character and the LFG random pool's era mask (now observable) (new 2026-09-26)
 
 Patch 0075 restored the random-dungeon pool (the `map != -1` guard), which makes the **era mask** wired by patch
@@ -1821,6 +1827,23 @@ the CTR block) do not depend on the quest log; (b) wire the Dragon Isles campaig
 SQL for each faction, if the guide/quest data supports it; (c) implement a generic per-campaign push from a small
 table.
 
+**Shipped 2026-09-26 (patch 0089 + `local_sql_fixes/world/2026_09_26_08_world_chromie_intro_quests.sql`).**
+`Player::OfferChromieTimeIntroQuest` carries the per-era Alliance/Horde pair (record ids 5..16; both ids of
+every pair validated against this world DB - 65436/65435 Dragonflight, 60545/61874 Shadowlands, i.e. the
+complete nine eras, and 85026 "Where Legends are Made" exists both-faction for the kill-credit). A selection
+also grants `KilledMonsterCredit(167032)`. Called from the CMSG handler, `.chromietime` and `.bots chromietime`,
+never from a login restore. Verified live:
+
+```
+Chromie Time: casting selection spell 832117 for record 5 (player Nolen)
+Chromie Time: offering the era's intro quest 60891 'Cataclysm: Onward to Adventure in the Eastern Kingdoms' (player Nolen)
+--> Nolen | 17 | quest 60891 | status 3
+```
+
+and the world file's 18 `creature_queststarter` rows applied (`SELECT COUNT(*) ... WHERE id IN (58195,167032)`
+= 18), so both Chromies are the quests' ordinary givers too. Open question for the client: the log row recorded
+`status 3` (= `QUEST_STATUS_FAILED` in this enum) rather than INCOMPLETE, so the quest log may show it struck
+through; the user's client test settles whether the offer should instead be a *quest offer* the player accepts.
 ### 73. The controller's function-static caches are not thread-safe (new 2026-09-26)
 
 `BotQuestMgr.cpp` holds ten function-`static` `std::unordered_map` caches (the spawn check, the loot-source indexes, the
