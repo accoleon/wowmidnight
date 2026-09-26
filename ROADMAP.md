@@ -67,7 +67,7 @@ written, not by number) or to [`ROADMAP-done.md`](ROADMAP-done.md) for shipped w
 | 62 | open | an objective whose quest item the bot cannot obtain (quests 26674, 26720) |
 | 63 | ✅ **done, verified live by the user** (2026_09_26_03) | the Trader's Gilded Brutosaur: kit 8702, the spellclick row, the two seated passengers (`minion 1`), their npcflags and the AI boarding (`ENTER_VEHICLE` + `ainame SmartAI`) - they mount to their seats and despawn on dismount |
 | 64 | open | a refused LFG teleport strands a member "in the dungeon" forever (found by LfgVerify) |
-| 65 | open, **low priority** | mount passengers drop off the vehicle but stay usable (mammoth, yak) - long-standing upstream |
+| 65 | ✅ fixed in the core (0083) - awaiting the user's mount test | mammoth/yak passengers stood on the ground: `Vehicle::InstallAccessory` now boards them via `Unit::EnterVehicle` (the Brutosaur's proven path) |
 | 66 | open, low priority | a worldserver **shutdown** with bots in the world asserts in `Object.h:411 GetMap` (bot player, Eastern Kingdoms) |
 
 Shipped rows of this ranking — and every other shipped item, under the **same numbers** — live in
@@ -1458,7 +1458,22 @@ vehicle). The Brutosaur's rows had 0 and its passengers persisted after a dismou
 mammoth's and the yak's (item 63). The **drop-off** above is unaffected by that column - a minion seats exactly the
 same way, and all three mounts show it.
 
-**TRIED AND REVERTED (2026-09-26, same day) - do not re-apply the recipe below.** Applying the Brutosaur's recipe to
+**FIXED PROPERLY, in the core (2026-09-26, patch 0083): `Vehicle::InstallAccessory` now seats an accessory with a
+named seat through the engine's own ride path as well.** The cause was measured, not guessed:
+
+* the installer boarded via `Unit::HandleSpellClick`, which casts the **database's** `npc_spellclick_spells` spell.
+  For a player mount that spell is a *mount* aura cast on the vehicle (mammoth `61424`, yak `122729`): it seats the
+  accessory, but where the client draws a "mounted" NPC - standing on the ground beside the mount;
+* the Brutosaur was the only mount with the right placement **because its call failed** - its spellclick spell
+  `465235` is not a ride aura at all (`DBErrors.log`: `Spell 465235 specified in npc_spellclick_spells is not a
+  valid vehicle enter aura!`, twice, once per boot) - so its passengers were seated by `Unit::EnterVehicle`, the
+  hardcoded ride aura with the named seat, driven from their own AI;
+* so the fix is one call: for a named seat, `accessory->EnterVehicle(_me, seatId)`. Re-seating is handled
+  (`Unit::_EnterVehicle` exits the old ride first), and the spellclick call is kept for its conditions and its
+  `OnSpellClick` hook so scripted creatures keep their behaviour. **Data untouched**: the mammoth and the yak stay
+  exactly as TDB has them, the Brutosaur keeps its verified rows.
+
+**TRIED AND REVERTED the data-side variant the same day - do not re-apply the recipe below.** Applying the Brutosaur's recipe to
 all six mammoth/yak NPCs made things **worse**, and the user's live test says exactly why:
 
 * the **yak** kept spawning its passengers on the ground *and lost its despawn* - the automatic install had them
