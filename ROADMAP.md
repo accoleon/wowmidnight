@@ -65,7 +65,7 @@ written, not by number) or to [`ROADMAP-done.md`](ROADMAP-done.md) for shipped w
 | 60 | ✅ shipped (0079) | `reward_rejected`: the reward goes to the quest's own ender, never a stale `LastInteractNpcId` (quests 26780, 26728, 35 - five characters were parked on 35) |
 | 61 | ✅ shipped (0078) | the ledger's triage state: `Decision` column + `.bots problems decide`; `needs_recheck` re-verification and the recency view remain |
 | 62 | open | an objective whose quest item the bot cannot obtain (quests 26674, 26720) |
-| 63 | ✅ shipped (2026_09_26_03) | the Trader's Gilded Brutosaur: `creature_template 305.VehicleId 8702` + the two seated passengers, their npcflags and the seat exits; the in-game summon check is the user's |
+| 63 | ✅ **done, verified live by the user** (2026_09_26_03) | the Trader's Gilded Brutosaur: kit 8702, the spellclick row, the two seated passengers (`minion 1`), their npcflags and the AI boarding (`ENTER_VEHICLE` + `ainame SmartAI`) - they mount to their seats and despawn on dismount |
 | 64 | open | a refused LFG teleport strands a member "in the dungeon" forever (found by LfgVerify) |
 | 65 | open, **low priority** | mount passengers drop off the vehicle but stay usable (mammoth, yak) - long-standing upstream |
 | 66 | open, low priority | a worldserver **shutdown** with bots in the world asserts in `Object.h:411 GetMap` (bot player, Eastern Kingdoms) |
@@ -1362,6 +1362,14 @@ SmartAIMgr::LoadSmartAIFromDB: Creature entry (231086) is not using SmartAI, ski
 - so `SMART_ACTION_ENTER_VEHICLE` never executed and the passengers never boarded. `ainame = 'SmartAI'` is now set
 for both (the file's rows carry it for the same reason); this boot logs no such line for either entry.
 
+**Verified working live (user, 2026-09-26):** the passengers now spawn, **mount to their seats correctly**, and
+**despawn after a dismount** - consistently. So the recipe is settled and all three parts are load-bearing:
+`creature_template 305.VehicleId = 8702` (the kit), `npc_spellclick_spells (305, 465235, 1, 0)` (so the accessory
+is installed at all), the two `vehicle_template_accessory` rows with `minion 1` (the fate binding), and the
+passengers' own **`SMART_ACTION_ENTER_VEHICLE` + `ainame = 'SmartAI'`** (the boarding that the install cannot
+complete here). Notably the AI-driven board also places them *correctly*, which the automatic one does not - see
+item 65, where that is now the lead for the mammoth and the yak.
+
 Original options, should the AI row not be enough:
 1. find this client's ride spell for creature 305 (a `SpellName.db2` name search; `hotfixes.spell_name` carries only
    overrides and does not name any of 61424/122729/465235) and point the spellclick row at it;
@@ -1450,9 +1458,25 @@ vehicle). The Brutosaur's rows had 0 and its passengers persisted after a dismou
 mammoth's and the yak's (item 63). The **drop-off** above is unaffected by that column - a minion seats exactly the
 same way, and all three mounts show it.
 
-**Scope:** the drop-off is the seat/attachment path (`Vehicle::AddPassenger` / `Unit::HandleSpellClick` / the
-client's `VehicleSeat` attachments), not the lookup or the minion flag, and it has not been reproduced in
-isolation - so it is recorded, not chased, and it is **low priority** by the user's call.
+**The fix is now known, from the Brutosaur (item 63, verified live 2026-09-26).** That mount's passengers
+mount *and* place correctly because their seat is driven by their own AI:
+
+```
+SMART_EVENT_UPDATE (60, every 1 s)  ->  SMART_ACTION_ENTER_VEHICLE (155, seat id)  ->  SMART_TARGET_OWNER_OR_SUMMONER (23)
+```
+with `ainame = 'SmartAI'` on the passenger (or the rows load nowhere). The mammoth and the yak rely on the
+*automatic* accessory install instead (`Unit::HandleSpellClick` from `Vehicle::InstallAccessory`), which seats them
+server-side - that is why they despawn correctly - but places them wrong, which is the "on the ground" half. So
+this is a **data** fix, not upstream core behaviour, and a small one:
+
+| mount | passenger NPCs | seats | what is missing |
+|---|---|---|---|
+| Traveler's Tundra Mammoth | 32638 Hakmud of Argus / 32639 Gnimo (vehicle 32633); 32641 Drix Blackwrench / 32642 Mojodishu (32640) | 1 / 2 | only the `ENTER_VEHICLE` update row - all four already run `SmartAI` (measured: `ainame SmartAI`, one `source_type 0` trigger row each) |
+| Grand Expedition Yak | 62821 Mystic Birdhat / 62822 Cousin Slowhands (62809) | 0 / 1 | both parts - measured: `ainame` **empty** and **zero** `smart_scripts` rows, so the yak's passengers have no AI at all |
+
+One `UPDATE`-event `ENTER_VEHICLE` row per NPC (a free `smart_scripts.id`; the mammoth NPCs already carry rows, the
+yak's carry none), plus `ainame = 'SmartAI'` for the two yak passengers. **Not applied**: the user called this low priority, and it touches two
+mounts that currently despawn correctly - the recipe is recorded so it is a small change whenever it is wanted.
 
 ### 66. A worldserver shutdown with bots in the world asserts in `Object.h:411 GetMap` (pre-existing, low priority; live evidence 2026-09-26)
 
