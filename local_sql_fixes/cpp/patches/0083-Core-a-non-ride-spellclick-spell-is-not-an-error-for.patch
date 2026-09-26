@@ -1,0 +1,36 @@
+From dd69faa7a798f938f24d2d1baa1a1f1a13c6779a Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Sat, 26 Sep 2026 13:40:17 -0700
+Subject: [PATCH] Core: a non-ride spellclick spell is not an error for a
+ vehicle accessory
+
+Vehicle::InstallAccessory boards accessories through Unit::HandleSpellClick, and a passenger mount is
+deliberately configured with a npc_spellclick_spells spell that carries no control-vehicle aura: that makes the
+board a no-op and leaves the single board to the passenger's own AI (SMART_ACTION_ENTER_VEHICLE), which is the
+placement that works - see AGENTS.md, *Passenger mounts (vendor passengers)*. The call therefore fails on every
+summon of a working passenger mount, so the message is debug-level information rather than an error. The
+RideSpellID case (a genuine misconfiguration) stays an error.
+---
+ src/server/game/Entities/Unit/Unit.cpp | 9 ++++++++-
+ 1 file changed, 8 insertions(+), 1 deletion(-)
+
+diff --git a/src/server/game/Entities/Unit/Unit.cpp b/src/server/game/Entities/Unit/Unit.cpp
+index 993321d19f..c8502dc439 100644
+--- a/src/server/game/Entities/Unit/Unit.cpp
++++ b/src/server/game/Entities/Unit/Unit.cpp
+@@ -12775,7 +12775,14 @@ bool Unit::HandleSpellClick(Unit* clicker, int8 seatId, uint32 spellId, TriggerC
+             if (!spellClickInfo)
+                 TC_LOG_ERROR("sql.sql", "RideSpell {} specified in vehicle_accessory or vehicle_template_accessory is not a valid vehicle enter aura!", spellId);
+             else
+-                TC_LOG_ERROR("sql.sql", "Spell {} specified in npc_spellclick_spells is not a valid vehicle enter aura!", spellId);
++                // Not an error for npc_spellclick_spells: a *passenger* mount is configured exactly that way on
++                // purpose. `Vehicle::InstallAccessory` boards accessories through this call, and when the row's
++                // spell carries a control-vehicle aura the client draws the passenger as a mounted NPC standing on
++                // the ground beside the vehicle; pointing the row at a spell without one makes this call a no-op
++                // and leaves the boarding to the passenger's own AI (`SMART_ACTION_ENTER_VEHICLE`), which places it
++                // correctly. The call therefore fails on every summon of a working passenger mount, so this is
++                // debug-level information, not a defect - see AGENTS.md, *Passenger mounts (vendor passengers)*.
++                TC_LOG_DEBUG("sql.sql", "Spell {} specified in npc_spellclick_spells is not a valid vehicle enter aura (fine for a vehicle accessory - the passenger boards through its own AI)!", spellId);
+             return false;
+         }
+ 

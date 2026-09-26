@@ -2564,8 +2564,9 @@ the Traveler's Tundra Mammoth, the Grand Expedition Yak and the Trader's Gilded 
    `Vehicle::InstallAccessory` boards accessories itself with `Unit::HandleSpellClick`, which requires the row's
    spell to carry a control-vehicle aura. When that call **succeeds**, the client draws the passenger as a mounted
    NPC *standing on the ground* beside the vehicle. Pointing the row at a mount aura makes the call fail, leaving
-   the passengers' own AI as the only board - which is the placement that works. (It logs `Spell N specified in
-   npc_spellclick_spells is not a valid vehicle enter aura!` on every summon: that line is the intended state.)
+   the passengers' own AI as the only board - which is the placement that works. (That call then fails on every summon, which is the intended state; before patch 0083 it wrote the
+   error-level line `Spell N specified in npc_spellclick_spells is not a valid vehicle enter aura!`, and the patch
+   downgraded it to debug - a non-ride spell here is a legitimate configuration, not a defect.)
 3. `creature_template.ainame = 'SmartAI'` on every passenger plus one row each:
    `SMART_EVENT_UPDATE (60, 1s)` -> `SMART_ACTION_ENTER_VEHICLE (155, seat)` ->
    `SMART_TARGET_OWNER_OR_SUMMONER (23)`, the seat taken from that NPC's own accessory row. Without `ainame` the

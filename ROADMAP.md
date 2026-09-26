@@ -1503,9 +1503,10 @@ mounted NPC standing on the ground. So the file:
 plus the six passengers' AI board rows (the Brutosaur's `SMART_EVENT_UPDATE (60, 1s)` ->
 `SMART_ACTION_ENTER_VEHICLE (155, seat)` -> `SMART_TARGET_OWNER_OR_SUMMONER (23)`, `id = 10`, seats from each NPC's
 own accessory row) and `ainame = 'SmartAI'` for the two yak passengers. All four mounts are now in the same state:
-the installer's board fails (each will log `Spell N specified in npc_spellclick_spells is not a valid vehicle enter
-aura!` on a summon - informative noise, not a defect, and the same line the Brutosaur has always logged), and
-exactly one board happens, the AI's. `minion = 1` on the accessory rows is untouched, so the despawn is the
+the installer's board fails, and exactly one board happens - the AI's. The line that failure logged
+(`Spell N specified in npc_spellclick_spells is not a valid vehicle enter aura!`, once per summon, error level)
+was noise representing a *legitimate* configuration, so **patch 0083 downgraded it to debug**: `Unit::HandleSpellClick`
+keeps it as an error only for the `RideSpellID` case, which is a real misconfiguration. `minion = 1` on the accessory rows is untouched, so the despawn is the
 vehicle-uninstall binding the Brutosaur already proves.
 
 The vehicles are never spawned in this world, so pointing their spellclick rows elsewhere has no other effect.
