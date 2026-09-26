@@ -63,7 +63,7 @@ written, not by number) or to [`ROADMAP-done.md`](ROADMAP-done.md) for shipped w
 | 58 | ✅ MVP built | per-slice stacks (`stack.sh`, `dev-loop --stack`, `work.sh integrate\|promote`) |
 | 59 | ✅ shipped (0082) | quest reward selection: an upgrade, else the highest **vendor** price (Zygor's rule), with the pick's reason logged |
 | 60 | ✅ shipped (0079) | `reward_rejected`: the reward goes to the quest's own ender, never a stale `LastInteractNpcId` (quests 26780, 26728, 35 - five characters were parked on 35) |
-| 61 | ✅ shipped (0078) | the ledger's triage state: `Decision` column + `.bots problems decide`; `needs_recheck` re-verification and the recency view remain |
+| 61 | ✅ shipped (0078), **exercised in game by the user** | `Decision` column + `.bots problems decide`; `needs_recheck` re-verification and the recency view remain |
 | 62 | open | an objective whose quest item the bot cannot obtain (quests 26674, 26720) |
 | 63 | ✅ **done, verified live by the user** (2026_09_26_03) | the Trader's Gilded Brutosaur: kit 8702, the spellclick row, the two seated passengers (`minion 1`), their npcflags and the AI boarding (`ENTER_VEHICLE` + `ainame SmartAI`) - they mount to their seats and despawn on dismount |
 | 64 | open | a refused LFG teleport strands a member "in the dungeon" forever (found by LfgVerify) |
@@ -725,11 +725,18 @@ Three of this item's unknowns are now answered, so the plan below shrinks:
   (`GetActiveProposalIdForPlayer` → deferred, staggered `UpdateProposal`), never by hooking
   `AddProposal`/`Update`.
 * **Still open from this item:** filling a *real* player's group (the `QueueWithoutPlayer = 0` half — the
-  flag is read but nothing queues bots for a human yet), `BotGoal::Dungeoning` + running the instance, the
-  30-minute stuck watchdog and the `dungeon`-type ledger rows, and the **data gap that decides where the
-  group lands**: this world DB has no `areatrigger_teleport`/`lfg_dungeon_template` row for the Dragon Isles
-  dungeons, so the teleport puts the party at the dungeon map's `(0,0,0)` (the coordinates do exist in
-  `game_tele`). `CMSG_LFG_LIST_*` stays out of scope as recorded above.
+  flag is read but nothing queues bots for a human yet), `BotGoal::Dungeoning` + running the instance, and
+  the 30-minute stuck watchdog and the `dungeon`-type ledger rows. `CMSG_LFG_LIST_*` stays out of scope as
+  recorded above.
+* **The "where does the group land" data gap is closed (2026-09-26, `slice/slice-dungeondata`).** This world
+  DB had no `lfg_dungeon_template` row (and no usable `areatrigger_teleport`) for any Dragon Isles dungeon, so
+  a queue that filled still put the party at the map's `(0,0,0)`. The 49 missing rows — one per LFG id of the
+  eight five-man maps, derived from the client's own `LFGDungeons`/`Map`/`MapDifficulty` records plus each
+  map's instance-entrance `world_safe_locs` row — are staged at
+  `local_sql_fixes/world-staging/2026_09_26_06_world_lfg_dragon_isles_entrances.sql`. With them applied a
+  five-bot party that queues 2356 with no human anywhere lands **inside Neltharus** (`map 2519 (x: 70.6448,
+  y: -779.064, z: 72.6027) Result: 0`) and walks there; the raid maps and the 2579 mega-dungeon stay open for
+  want of entrance data. Full evidence in [`ROADMAP-done.md`](ROADMAP-done.md) item 49.
 
 ### 52. Mine `stefalwow/` for `LFG_TYPE_RANDOM` support and bot dungeon queueing (new 2026-09-26, ported 2026-09-26, patch 0075)
 
@@ -820,6 +827,16 @@ group-172 records are dropped by the **areatrigger** step (`Failed to load dunge
 `JoinLfg(bot, roles, {2350})` is therefore refused with `Result: 34` (`LFG_JOIN_NO_SLOTS`), while a
 category whose group *has* cache members queues normally (`{258}` → `stateAfter Queued`, cache 31).
 Item 49's next step needs those 11 rows (data, out of scope for 52).
+
+**Closed 2026-09-26 by `slice/slice-dungeondata` (item 49's landing data).** The eight five-man maps in that
+list now have their `lfg_dungeon_template` rows (49 ids; staged at
+`local_sql_fixes/world-staging/2026_09_26_06_world_lfg_dragon_isles_entrances.sql`), so the `continue` on the
+failed areatrigger lookup no longer fires for them: `CachedDungeonMapStore[172]/[171]` are populated again — the
+cache a `JoinLfg(bot, roles, {2350})` expands through — and the LFG teleport lands inside the instance instead of
+at `(0,0,0)`. Not done, and why: the three raid maps (2522 Vault of the Incarnates, 2549 Amirdrassil, 2569
+Aberrus) and the 5-man mega-dungeon 2579 Dawn of the Infinite have no entrance row to derive from (no
+`world_safe_locs` entry on 2522/2549/2579 at all; 2569 has exactly one, a raid entrance, which is outside item
+49's ask).
 
 ### 53. `Voidspark/` - a third-party playerbot system as a reference (new 2026-09-26, mined: a full GPLv2 LFG/dungeon bot system)
 
@@ -1481,7 +1498,11 @@ to 82 patches), which restored the known-good state: the Brutosaur correct (its 
 not a ride aura - so only its AI's board seats it), and the mammoth and the yak back to standing on the ground with
 a correct despawn on dismount.
 
-**VERIFIED LIVE BY THE USER (2026-09-26): the mammoth, the yak and the Brutosaur all work 100%** - their vendors
+**VERIFIED LIVE BY THE USER (2026-09-26): the mammoth, the yak and the Brutosaur all work 100%** (re-confirmed the
+same night after patch 0083 - all three mounted again with their vendors seated, and `DBErrors.log` carries **no**
+`not a valid vehicle enter aura` line: the debug-level message is filtered entirely by the live config's
+`Logger.sql.sql=5,DBErrors`, so the mount path logs nothing at all. Worth knowing when verifying a mount: enable
+`Logger.entities.vehicle` for the install lines, or judge it in the client) - their vendors
 spawn mounted as passengers, despawn correctly on a dismount, **and appear mounted correctly when the player logs
 out while mounted and logs back in** (so the persisted-mount path is covered too, not just a fresh summon). Item
 closed; the recipe is in AGENTS.md so the next passenger mount is built the same way.
