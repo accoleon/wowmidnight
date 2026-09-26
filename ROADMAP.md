@@ -11,9 +11,11 @@ Goal: a bot that finishes its Zygor route unattended.
 ## Open work
 
 Ranked by payoff ÷ effort. Its tie-breaker is the live `characters.bot_problematic_quests`
-ledger (261 rows / 241 open, measured 2026-09-25) — the largest bucket is **`prereq_missing`**
-(161 defects / 608 hits, 0 fixed), so item 37's gameobject fix did *not* end that cascade; see
-the handoff note at the end of this file.
+ledger (**282 rows / 261 open**, measured 2026-09-26 by the ledger's own clock) — the largest
+bucket is still **`prereq_missing`** (175 defects / 1145 hits, 0 fixed), so item 37's gameobject
+fix did *not* end that cascade; next are `no_drop_source` (5 defects / 533 hits, 4 fixed),
+`not_takeable` (23 / 501), `objective_no_credit` (10 / 113) and `no_starter` (56 / 95, 45 open).
+See the handoff note at the end of this file.
 
 | # | item | ease | payoff | live evidence |
 |---|---|---|---|---|
