@@ -2248,3 +2248,52 @@ waiting group's roles.
 **Still unverified from that same run:** the user stopped at the proposal, so the *teleport into the dungeon* and the
 dungeon's contents remain unobserved for a real client - the next live attempt (accepting the proposal, role
 cosmetics aside) closes it.
+
+### 81. The group fill dissolves the party it just completed (new 2026-09-26, from the user's live client run)
+
+The user queued as healer, the fill produced 1 tank + 3 damage, the proposal formed, the bots accepted, and all five
+entered The Wailing Caverns - and then the party fell apart server-side while the client kept a stale party frame.
+Verbatim from the live log:
+
+```
+Bot 'Everard' accepted LFG proposal 2 (Proposal).      [and the other three bots likewise]
+Bot 'Trailbot' left the dungeon 1 queue: the wait of 'Amelia' it filled is over.
+Bot 'Furybot'  left the dungeon 1 queue: ...           [and Levelbot, Everard]
+The dungeon 1 wait of 'Amelia' is over (now proposal, was none); its fill is released.
+[A second round followed: the bots accept proposal 3, then
+ 'The dungeon 1 wait of 'Amelia' is over (now dungeon, was dungeon); its fill is released.']
+```
+
+**Mechanism** (`BotLfgMgr.cpp`'s `ReleaseResolvedFills`, the per-bot `LeaveLfg` branch): its condition is
+`state == LFG_STATE_QUEUED && !botPlayer->GetGroup()`, and a bot that has **just accepted a proposal** satisfies both
+halves - accepting does not create the group, the group appears when the proposal resolves. So the release reads the
+bots as 'leftovers still waiting on their own' and calls `LFGMgr::LeaveLfg`, which removes them from the LFG group they
+were joining; four leaves take the group of five down to one member and it disbands. The consequence the user saw: the
+bots have no group, so `BotAI` finds no leader (`StopFollow`) and stands them at the instance entrance, while the client
+still draws the old party frame. The group-fill slice had flagged this exact branch as *code-verified only* - 'In run C
+the wait resolved by forming a group, so the inner LeaveLfg branch ... was not exercised'. The live client exercised it.
+
+**Fix in flight** (`LfgGroupKeep`): the release must tell 'a bot it successfully placed, now part of the resolving
+proposal/group' (leave it alone) from 'a genuine leftover still QUEUED on its own' (the case `LeaveLfg` exists for),
+and a release firing while the wait is already `DUNGEON` must not touch the formed group. Acceptance includes a
+negative case so fills cannot leak.
+
+### 82. A bot inside an instance runs its open-world route (new 2026-09-26, from the same run)
+
+While the party stood in The Wailing Caverns (map 43), the controller kept advancing each bot's **open-world** route and
+moving it toward guide coordinates on that map's other side of the world: `Bot 'Levelbot' step 76/310 (turnin) quest
+26736 npc 0: guide point (-11298, -207) is 10371 yd away` and `step 131/310 (collect) quest 26746: guide point
+(-11780, 105) is 10841 yd away` - Northern Stranglethorn coordinates on map 0. The movement generator aims there, the
+core clamps the target to something reachable, and the bot walks to the instance's edge ('through the ground to the
+dungeon exit') and parks there. It also *damaged* the route: it gave up on 26736 for the route, skipped its successor
+26737, and moved `Levelbot`'s cursor from ~69/310 to ~131/310 while inside (the give-up set is in-memory per route, so
+a restart clears it; the skipped steps were satisfied ones).
+
+**Fix in flight** (`DungeonFollow`): a bot inside an instance must not run - or advance - its world route, and should
+follow its group leader instead (the `BotAI` follow path exists but is gated on the `Leveling` goal, while the pool runs
+`Questing`). Verified workaround in the meantime, straight from `BotAI.cpp:149`: `.bots goal <bot> leveling` makes a
+grouped bot follow the leader - it was the user's setup for this run and the goals did take effect (goal 1 on map 43),
+which is how the disband above became the visible cause.
+
+**Both defects' client verification is deferred** until the user is back at the keyboard; the slices' own stack-side
+A/Bs stand on their own until then.
