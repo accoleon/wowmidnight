@@ -1,0 +1,189 @@
+From 496dafee7980640181d3b8ea2d376b722060af12 Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Sat, 26 Sep 2026 10:40:25 -0700
+Subject: [PATCH] Bots: drop a collapsed or near-coincident path point instead
+ of the whole spline (roadmap item 57)
+
+MoveSplineInitArgs::_checkPathLengths() rejects the ENTIRE spline when any segment
+between the points 1..n-1 is shorter than 0.1 yd (squared < 0.01), and
+MoveSplineInit::Launch() answers that with `return 0` before it sends the packet: the
+unit does not move, the movement generator cannot see the failure, and the point
+generator is left installed but motionless - the symptom patches 0032 (retry the
+approach) and 0072 (BOT_APPROACH_RANGE) exist to work around.
+
+Live, in the first 6 minutes after the worldserver restart that loaded the previous
+build: 755 such rejections from 80 distinct units (734 creature + 19 bot, plus the two
+this patch's temporary replay issued), dominated by whole spawns repeating
+(Creature-0-1-0-0-688-0000000144 45x, 43923-000000001B 42x, 45614-0000001311 41x).
+All eight entries that dominate the flood have movementType = 0 (IDLE_MOTION_TYPE) for
+every one of their 163 spawns, so those splines are not DB waypoint paths - they come
+from the combat generators, i.e. from PathGenerator.
+
+Two producers, both here:
+
+* ShortenPathUntilDist() moves the path end onto `dist` from the target. When the
+  "too far" vertex [i-1] sits within 0.1 yd of that boundary the move amount is almost
+  the whole final segment, so the moved endpoint lands on top of its predecessor and the
+  spline's last segment is sub-0.1 yd. Every chase (ChaseMovementGenerator.cpp:208,
+  maxTarget) and every charge (Spell.cpp:6319, the target's combat reach) shortens a
+  path this way. Live: 714 collapses in one 6 minute window, e.g.
+  Creature-0-1-0-0-45614-0000000019 chasing a target 3.65 yd away, tail 0.0811 yd,
+  which the same build then rejected with `size=4 offender=2 kind=tail seg2=0.006570`.
+* The smooth-path walker can append two points within rounding distance of each other
+  (the off-mesh link's entry point right after the step that reached it, PathGenerator.cpp
+  :929 then :943, or two points NormalizePath() snaps to one height). A sub-0.1 yd
+  INTERIOR segment is just as fatal - 40 live rejections of that shape in the same
+  window, e.g. `size=8 offender=1 kind=interior seg2=0.001856` at (-11515.2, -121.3,
+  36.3).
+
+Fix: the collapsed endpoint is dropped and its predecessor becomes the path end
+(`i >= 2`, so a 2-point path - which _checkPathLengths() never inspects - is untouched),
+and RemoveNearCoincidentPathPoints() compacts sub-0.1 yd consecutive points in place
+(no allocation: every pathfind in the pool takes this path) at the end of
+BuildPointPath(), the only site that builds a path with more than two points, so the
+complete path and the PATHFIND_INCOMPLETE partial corridor are deduped alike. The first
+and last points are always preserved, so the walk's start and destination never move;
+the only cost is that a collapsed chase stops at its predecessor, at most 0.1 yd short
+of `dist`.
+
+Deliberately not done: raising MAX_PATH_LENGTH/MAX_POINT_PATH_LENGTH (item 57: the
+Voidspark patch raised the pair to 256, routing improved and the world thread froze past
+the 60 s FreezeDetector) and the separate INCOMPLETE-with-net-progress acceptance. The
+cap comment now records the do-not-raise finding.
+
+Repro, same input before and after (temp diagnostic, deleted before publishing - the
+command and the full lines are in ROADMAP-done.md item 57): pre-shortening path
+(11,0,0) (10,0,0) (6,0,0) with target (0,0,0) and dist 9.95. |p1-target| = 10.0000 yd
+(too far), |p2-target| = 6.0000 yd, so the endpoint is moved 0.9500 yd to (9.9500,0,0),
+i.e. 0.0500 yd (squared 0.002500) in front of p1 -> Validate() false.
+  before: 3 points, final segment 0.0500 yd -> "spline=REJECTED"
+  after:  2 points, the endpoint stays at (10,0,0) -> "spline=ACCEPTED"
+A frozen live path (the 8-point interior case above) and an interior twin of the same
+shape flip REJECTED -> ACCEPTED the same way.
+
+Measured after, in the same 6 minute window of a fresh restart: 0 rejections (from 755)
+while the boundary case itself still occurs at the same rate (COLLAPSE detections 714 ->
+~250, now dropped instead of shipped), 20-21 bots online, RestartCount 0, the pool
+questing (`Bot 'Trailbot' looted 'Lashtail Raptor'`, step counters advancing).
+---
+ src/server/game/Movement/PathGenerator.cpp | 56 ++++++++++++++++++++++
+ src/server/game/Movement/PathGenerator.h   | 18 +++++--
+ 2 files changed, 71 insertions(+), 3 deletions(-)
+
+diff --git a/src/server/game/Movement/PathGenerator.cpp b/src/server/game/Movement/PathGenerator.cpp
+index 04c4505f10..f6538cd92d 100644
+--- a/src/server/game/Movement/PathGenerator.cpp
++++ b/src/server/game/Movement/PathGenerator.cpp
+@@ -531,6 +531,44 @@ void PathGenerator::BuildPolyPath(G3D::Vector3 const& startPos, G3D::Vector3 con
+     BuildPointPath(startPoint, endPoint);
+ }
+ 
++// Drop near-coincident consecutive points (< 0.1y). The smooth-path walker and the chase
++// shortening below can emit two points within rounding distance of each other (typically at an
++// off-mesh entry, or where the shortened endpoint lands on its predecessor); a sub-0.1y INTERIOR
++// segment makes MoveSplineInitArgs::_checkPathLengths() reject the ENTIRE spline, so
++// MoveSplineInit::Launch() silently returns 0 and the unit never moves -- the root cause of units
++// (bots, creatures and vehicles) left motionless on the path they were handed (roadmap item 57;
++// patches 0032 and 0072 work around the symptom). The endpoints are always preserved, so the true
++// start and destination are never dropped, and a 2-point path is never collapsed
++// (_checkPathLengths only inspects paths with more than two points).
++void PathGenerator::RemoveNearCoincidentPathPoints()
++{
++    if (_pathPoints.size() <= 2)
++        return;
++
++    // In-place compaction: no allocation, this is a per-path, fleet-hot code path. Keep point 0,
++    // skip interior points coincident with the last kept point, always keep the final point.
++    size_t w = 1;
++    for (size_t r = 1; r < _pathPoints.size(); ++r)
++    {
++        bool const isLast = (r + 1 == _pathPoints.size());
++        if (!isLast && (_pathPoints[r] - _pathPoints[w - 1]).squaredLength() < 0.01f)
++            continue;
++
++        _pathPoints[w++] = _pathPoints[r];
++    }
++
++    // If the kept endpoint collapsed onto its predecessor, drop the predecessor instead
++    // (preserve the true destination).
++    if (w >= 3 && (_pathPoints[w - 1] - _pathPoints[w - 2]).squaredLength() < 0.01f)
++    {
++        _pathPoints[w - 2] = _pathPoints[w - 1];
++        --w;
++    }
++
++    if (w >= 2 && w < _pathPoints.size())
++        _pathPoints.resize(w);
++}
++
+ void PathGenerator::BuildPointPath(const float *startPoint, const float *endPoint)
+ {
+     float pathPoints[MAX_POINT_PATH_LENGTH*VERTEX_SIZE];
+@@ -622,6 +660,15 @@ void PathGenerator::BuildPointPath(const float *startPoint, const float *endPoin
+         _type = PathType(PATHFIND_NORMAL | PATHFIND_NOT_USING_PATH);
+     }
+ 
++    // Drop near-coincident consecutive points so MoveSplineInitArgs::_checkPathLengths() accepts
++    // the spline (see RemoveNearCoincidentPathPoints). This is the only site that builds a path
++    // with more than two points, so the dedupe covers the complete path and the INCOMPLETE
++    // (partial-corridor) one alike, and it sits after the forced-destination override above so
++    // that override cannot reintroduce a sub-0.1y tail either. The endpoint itself is never
++    // dropped, so the walked destination is unchanged (roadmap item 57).
++    RemoveNearCoincidentPathPoints();
++    pointCount = uint32(_pathPoints.size());
++
+     TC_LOG_DEBUG("maps.mmaps", "++ PathGenerator::BuildPointPath path type {} size {} poly-size {}", _type, pointCount, _polyLength);
+ }
+ 
+@@ -1032,6 +1079,15 @@ void PathGenerator::ShortenPathUntilDist(G3D::Vector3 const& target, float dist)
+     //   ... settle for a guesstimate since i'm not confident in doing trig on every chase motion tick...
+     // (@todo review this)
+     _pathPoints[i] += (_pathPoints[i - 1] - _pathPoints[i]).direction() * (dist - (_pathPoints[i] - target).length());
++    // The shortened endpoint can land within <0.1y of its predecessor when the "too far" vertex
++    // [i-1] sits right at the `dist` boundary (the move amount is then ~= the whole last
++    // segment). A sub-0.1y final segment makes MoveSplineInitArgs::_checkPathLengths() reject the
++    // WHOLE spline, so the unit never moves -- the root cause of units wedged mid-chase and
++    // during an approach (roadmap item 57, the reason patches 0032 and 0072 exist). Drop the
++    // collapsed endpoint and keep its predecessor as the path end (still >= 2 points; a 2-point
++    // path is never affected, _checkPathLengths only inspects longer ones).
++    if (i >= 2 && (_pathPoints[i] - _pathPoints[i - 1]).squaredLength() < 0.01f)
++        --i;
+     _pathPoints.resize(i+1);
+ }
+ 
+diff --git a/src/server/game/Movement/PathGenerator.h b/src/server/game/Movement/PathGenerator.h
+index c212e826f7..43baf5ff7b 100644
+--- a/src/server/game/Movement/PathGenerator.h
++++ b/src/server/game/Movement/PathGenerator.h
+@@ -26,9 +26,14 @@
+ 
+ class WorldObject;
+ 
+-// 74*4.0f=296y number_of_points*interval = max_path_len
+-// this is way more than actual evade range
+-// I think we can safely cut those down even more
++// number_of_points * interval = max_path_len: 74 points * SMOOTH_PATH_STEP_SIZE (4y) = 296y, which
++// is way more than the actual evade range.
++// DO NOT RAISE THIS. Roadmap item 57 (2026-09-26): the Voidspark patch raised this pair to 256 for
++// distant flight masters -- routing improved (route_ok ~18% -> ~52%) and the world thread then
++// froze past the 60 s FreezeDetector, because the travel-graph snapshot build runs a per-node
++// Detour path probe and a 256-poly probe costs ~3.5x the A*. A long path belongs behind a
++// net-progress gate (accept PATHFIND_INCOMPLETE when the truncated end is meaningfully closer and
++// re-path from there), not behind a bigger global cap.
+ #define MAX_PATH_LENGTH         74
+ #define MAX_POINT_PATH_LENGTH   74
+ 
+@@ -133,6 +138,13 @@ class TC_GAME_API PathGenerator
+         void BuildPointPath(float const* startPoint, float const* endPoint);
+         void BuildShortcut();
+ 
++        // Drop near-coincident consecutive path points (< 0.1y) before they reach a MoveSplineInit.
++        // A sub-0.1y segment makes MoveSplineInitArgs::_checkPathLengths() reject the ENTIRE
++        // spline (the unit never moves), so the complete path and the INCOMPLETE (partial
++        // corridor) one are deduped alike -- BuildPolyPath sets the INCOMPLETE flag before it
++        // calls BuildPointPath, so there is only one place to do it (roadmap item 57).
++        void RemoveNearCoincidentPathPoints();
++
+         NavTerrainFlag GetNavTerrain(float x, float y, float z) const;
+         void CreateFilter();
+         void UpdateFilter();

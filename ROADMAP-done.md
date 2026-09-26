@@ -1567,3 +1567,100 @@ of scope here; the same step also still has to accept that the 10 seasonal/TW ca
 `NOT_IN_SEASON` (`IsSeasonActive` knows only holidays 285-288) and that 62 of the 67 categories have no
 reward row. What this patch *does* prove is that the absence is data, not code: a category whose group
 has cache members (258 → `cache 31`) queues normally.
+
+### 57. `_checkPathLengths() failed` - the collapsed path end and the near-coincident interior points — ✅ done 2026-09-26 (patch 0076)
+
+**Why it matters.** `MoveSplineInitArgs::_checkPathLengths()` (`MoveSpline.cpp:287`) rejects the
+**entire** spline when any segment inside it is shorter than 0.1 yd
+(`(path[i + 1] - path[i]).squaredLength() < 0.01f`, for `i` in `1 .. n - 2` - the *final* segment is
+checked, the first one is not, which is why a 2-point path is always safe), and
+`MoveSplineInit::Launch()` (`MoveSplineInit.cpp:158`) answers that with `return 0` **before sending
+anything**: the unit does not move that tick, the movement generator cannot see the failure, and the
+point generator is left installed but motionless. Patches 0032 (retry the approach) and 0072
+(`BOT_APPROACH_RANGE`) exist to work around exactly this symptom.
+
+**What was wrong, measured.** First 6 minutes after a restart of the previous build:
+
+```
+$ docker logs --since 2026-09-26T17:24:03Z --until 2026-09-26T17:30:03Z wowmidnight-worldserver \
+    2>&1 | grep -c _checkPathLengths
+755                      # 734 creature + 19 bot + 2 of the diagnostic's own replays
+```
+
+from **80 distinct units**, dominated by whole spawns repeating (`Creature-0-1-0-0-688-0000000144` 45x,
+`43923-000000001B` 42x, `45614-0000001311` 41x, `43923-0000001C6E` 38x, `1150-0000000431` 38x), with the
+per-minute profile `17:10 37 · 17:11 49 · 17:12 261 · 17:13 322 · 17:14 221 · 17:15 45` (the line is
+bursty - it follows the pool's aggro phase - so only matched windows compare).
+
+**It is not a DB waypoint defect**: all eight entries that dominate the flood (588 Bloodscalp Scout,
+595 Bloodscalp Hunter, 687 Jungle Stalker, 937 Kurzen Jungle Fighter, 942 Kurzen Witch Doctor, 1150
+River Crocolisk, 43923 Forlorn Spirit, 45614 Anguished Spirit) have `movementType = 0`
+(`IDLE_MOTION_TYPE`) for every one of their **163** spawns, so their splines cannot come from
+`WaypointMovementGenerator` node lists - they come from the combat generators, i.e. `PathGenerator`.
+
+**Two producers, both in `PathGenerator`, both reproduced live** (a temporary diagnostic dumped every
+rejected spline and every collapsed shortening; deleted before publishing):
+
+| # | producer | count in the window | example |
+|---|---|---|---|
+| 1 | `ShortenPathUntilDist` moves the path end onto its predecessor when the too-far vertex sits at the `dist` boundary | 714 collapses (`kind=tail`) | `Creature-0-1-0-0-45614-0000000019` chasing a target 3.65 yd away: final segment **0.0811 yd**, and the same build then rejected it (`size=4 offender=2 kind=tail seg2=0.006570`) |
+| 2 | the smooth-path walker appends two points within rounding distance (off-mesh entry at `PathGenerator.cpp:929` then `:943`, or `NormalizePath()` snapping two heights) | 40 live (`kind=interior`) | `size=8 offender=1 kind=interior seg2=0.001856` at `(-11515.1973 -121.3451 36.2733)` ... - that segment 0.0431 yd |
+
+**The repro is deterministic and falsifiable** (same input, same tree, only the fix differing):
+pre-shortening path `(11,0,0) (10,0,0) (6,0,0)`, target `(0,0,0)`, `dist = 9.95`; `|p1-target| = 10.0000`
+(too far), `|p2-target| = 6.0000`, so the endpoint is moved 0.9500 yd to `(9.9500,0,0)` - **0.0500 yd
+(squared 0.002500)** in front of `p1`. Replayed through the real `ShortenPathUntilDist` and judged by the
+real `MoveSplineInitArgs::Validate()`:
+
+```
+# before the fix
+[pathfix_repro] case=terminal ... dist=9.9500 out=(11.0000 0.0000 0.0000) (10.0000 0.0000 0.0000) (9.9500 0.0000 0.0000) size=3 min_seg2=0.002500 spline=REJECTED
+[pathfix_repro] case=interior-analytic ... out=(0.0000 0.0000 0.0000) (10.0000 0.0000 0.0000) (10.0500 0.0000 0.0000) (20.0000 0.0000 0.0000) size=4 min_seg2=0.002500 spline=REJECTED
+# after the fix
+[pathfix_repro] case=terminal ... out=(11.0000 0.0000 0.0000) (10.0000 0.0000 0.0000) size=2 min_seg2=1.000000 spline=ACCEPTED
+[pathfix_repro] case=interior-analytic ... out=(0.0000 0.0000 0.0000) (10.0000 0.0000 0.0000) (20.0000 0.0000 0.0000) size=3 min_seg2=99.000000 spline=ACCEPTED
+[pathfix_repro] case=interior-live  ... out=(-11515.1973 -121.3451 36.2733) (-11511.9258 -121.9752 39.4150) (-11514.7822 -124.7753 35.9431) (-11517.6387 -127.5753 34.4558) (-11518.7041 -128.6198 34.2066) size=5 min_seg2=2.288210 spline=ACCEPTED
+```
+
+(`interior-live` is the 8-point path frozen verbatim from the live capture above: 8 → 5 points, the
+near-coincident cluster at its start removed; `min_seg2=99.0` in the second line is the diagnostic's own
+initial value - every remaining segment there is 1.0 yd or longer.)
+
+**What shipped** (`0076-Bots-drop-a-collapsed-or-near-coincident-path-point-.patch`, branch `bots`
+`496dafee79`): the collapsed endpoint is dropped and its predecessor becomes the path end
+(`if (i >= 2 && (_pathPoints[i] - _pathPoints[i-1]).squaredLength() < 0.01f) --i;`), and
+`RemoveNearCoincidentPathPoints()` compacts sub-0.1 yd consecutive points in place (no allocation; first
+and last point always preserved) at the end of `BuildPointPath()` - the only site that builds a path with
+more than two points, so the complete path and the `PATHFIND_INCOMPLETE` partial corridor are deduped
+alike (this tree sets the INCOMPLETE flag in `BuildPolyPath` before calling there, so there is no
+separate branch to patch), placed after the `_forceDestination` override so that override cannot
+reintroduce a collapsed tail either.
+
+**After** - the same 6 minute window of a fresh restart of the fixed build (`docker logs --since
+2026-09-26T17:31:53Z --until 2026-09-26T17:37:53Z ... | grep -c _checkPathLengths`): **0** (from 755)
+while the boundary case itself still occurs at the same rate (COLLAPSE detections 714 → 358 across 49
+distinct owners) - it is now dropped instead of shipped. On the final build without the diagnostics,
+`... --since 2026-09-26T17:39:17Z --until 17:45:17Z | grep -c _checkPathLengths` = **0** as well, 21 bots
+online, `RestartCount = 0`, the pool questing (`Bot 'Trailbot' looted 'Lashtail Raptor' (entry 686)`,
+step counters advancing). `apply-patches.sh --check`: OK (76 patches).
+
+**How to check it again.** `docker logs --since <restart>Z --until <restart+6m>Z wowmidnight-worldserver
+2>&1 | grep -c _checkPathLengths`, with the restart at the same point in the lifecycle for both builds.
+Use `docker logs`, not `logs/worldserver/Server.log`: `Appender.Server` is configured with mode `w`
+(`configs/worldserver.conf:4125`), so the file is rewritten whenever it is reopened and its window is not
+the container's. `docker logs --since` needs the `Z` (a naive timestamp is read as local time).
+
+**Gotchas, recorded not bundled.**
+
+* The **74-poly cap stays**. `MAX_PATH_LENGTH`/`MAX_POINT_PATH_LENGTH` are unchanged and the comment above
+  them now records why: Voidspark raised the pair to 256 for distant flight masters, routing improved
+  (route_ok ~18 % → ~52 %) and the world thread froze past the 60 s `FreezeDetector` (the travel-graph
+  snapshot build runs a per-node Detour probe and a 256-poly probe costs ~3.5x the A*). The
+  INCOMPLETE-with-net-progress acceptance is a separate item and was not bundled either.
+* `world.waypoint_path_node` carries its own near-coincident pairs: **1445** consecutive node pairs closer
+  than 0.1 yd (of 163 583 nodes; **681** of 9271 paths), and **16** of those paths are flagged
+  `ExactSplinePath` (`WaypointDefines.h:41`), which splines the raw DB nodes with pathfinding disabled, so
+  nothing between the DB and the spline dedupes them. None of the spawns on those paths belongs to the
+  entries flooding here - a small, independent, DB-content follow-up.
+* `_checkPathLengths()` also sets `flags.UncompressedPath` in the same loop, so a shorter path can switch
+  the packet to uncompressed; intended and unaffected by the dedupe.

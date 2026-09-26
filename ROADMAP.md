@@ -973,6 +973,18 @@ Scope: the `no_starter` bucket is 65 quests / 212 hits (42 of them guide-accepte
 `prereq_missing` hits sit behind just five such heads. **Needs the user's go/no-go** - it is a controller
 feature, not a data row.
 
+**Measured scope (2026-09-26, from the slice-3 read-only pass; the slice is implementing it now).** Of
+the 42 quests that ever recorded
+`no_starter`, **7 are item-started in client data** - 123→1307, 184→1972, 26252→57935, 26296→58117,
+26353→1357, 26519→58898, 65995→193874 - and **35 have no source of any kind** (the negative-control
+family; 15 of those are reachable in the EK guides, so `no_starter` must keep firing for them). 26353 is
+confirmed: no creature/gameobject starter, `gameobject_questender` **35** (`Captain's Footlocker`), and
+item 1357 has **11 `QuestRequired = 0` loot rows** (creature entries
+126/127/171/391/456/458/513/515/517/519/520) 12-84 yd from the guide point `(-11327, 1868)`; the guide's
+route index 205 matches the ledger's own `step_index`. **26296 is not huntable**: item 58117's only loot
+row is `QuestRequired = 1` (the quest would have to be held to loot the item that starts it), so the fix
+must *report* that case rather than hunt it.
+
 ### 55. `stefalwow`'s `FollowshipBots` - a rival bot design (new 2026-09-26, reference)
 
 Found by item 52's investigation: the fork ships a **whole second bot framework** our tree has nothing of
@@ -996,7 +1008,7 @@ serve item 49's "bots fill a real player's group" visibility) and the config sur
 useful: it has **no LFG queue integration at all** (0 `sLFGMgr`/`LFGMgr`/`lfg::` references in 131 files)
 and its own chatter cache *discards* `TypeID 6` (random) categories.
 
-### 57. `_checkPathLengths() failed` - root cause and the fix (new 2026-09-26, from item 53's mine)
+### 57. `_checkPathLengths() failed` - root cause and the fix (new 2026-09-26, from item 53's mine) — ✅ fixed 2026-09-26 (patch 0076)
 
 Our logs carry `MoveSplineInitArgs::Validate: expression '_checkPathLengths()' failed for ...`
 continuously (94 in one session window; the item-45 report noted it again), and every one is a **dropped
@@ -1025,8 +1037,15 @@ Two companion findings worth keeping:
   cycle → `getNode` spun → 60 s hang) with three concurrent callers; the fix is a striped per-map mutex
   around `findPath`/`moveAlongSurface`. Relevant to any future move of bot AI off the world thread.
 
-**Not applied** - recorded from the patch's own comment and hunks; it belongs in a small pathing patch of
-its own.
+**Shipped** as patch 0076 (the two-part fix this item asked for: `ShortenPathUntilDist` drops the
+collapsed endpoint and `RemoveNearCoincidentPathPoints()` is called at the end of `BuildPointPath`, so
+the complete and the `PATHFIND_INCOMPLETE` path are deduped alike). Design, the deterministic
+before/after repro and the live before/after numbers: `ROADMAP-done.md` item 57; behaviour: `AGENTS.md`
+*A rejected spline is a motionless unit*. Three things the fix deliberately does **not** touch, all
+recorded there: the 74-poly cap stays (raising it is what froze Voidspark's world thread), the
+`dtNavMeshQuery` thread-safety finding (our pathfinds still run on the world thread), and
+`world.waypoint_path_node`'s own near-coincident pairs (1445 of them, 16 on `ExactSplinePath` paths that
+spline the raw DB nodes with pathfinding disabled) — a separate, DB-content follow-up.
 
 ### 58. Per-slice worktrees with their own stack — parallel agents without shared-resource serialization (new 2026-09-26, **MVP built**: `stack.sh`, `dev-loop.sh --stack`, `work.sh integrate|promote`, `docs/dev-stacks.md` — see `ROADMAP-done.md` item 58)
 

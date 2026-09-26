@@ -115,6 +115,11 @@ printf 'bots list\n' | timeout 20 script -qec "docker attach wow-slice-foo-world
   mounted read-only, so the binary it deploys is stamped with the slice's branch and dirty state; the
   ccache volume is shared on purpose, so a new slice's first build starts warm. `./stack.sh rm` removes
   the container and its build volume (the shared ccache survives).
+* **Chaining costs wall-clock and budget.** A slice chained behind another agent's build waited ~40 min
+  for its predecessor's patch to publish before it could edit (2026-09-26: slices 2 and 3 behind slice
+  1). It is safe but slow, and an agent's budget is finite; use a slice stack whenever two or more
+  slices can genuinely run in parallel, and keep the chain only for *integration*, which is serial by
+  construction anyway.
 * **`integrate` requires the main worktree to be clean** and to be on `bots`; it cherry-picks slice
   commits in order, so a conflict stops it with instructions rather than half-integrating.
 * **The live stack's binary can drift from the image** if someone ran `./dev-loop.sh` (no `--stack`)

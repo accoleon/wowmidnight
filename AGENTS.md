@@ -4,7 +4,14 @@ Project to stand up a TrinityCore **master** (12.x / Midnight, client build **69
 server on this machine using Docker Compose, per
 <https://trinitycore.info/install/Core-Installation/Docker>.
 
-Last updated: **2026-09-26** (patch 0067: **the controller stops grinding on quests the server cannot
+Last updated: **2026-09-26** (patch 0076: **a rejected spline was a motionless unit** — `ShortenPathUntilDist`
+could leave its shortened endpoint 0.05 yd from its predecessor, and the smooth-path walker could emit
+near-coincident points, either of which made `MoveSplineInitArgs::_checkPathLengths()` reject the **whole**
+spline (`MoveSplineInit::Launch()` then `return 0` without sending anything, so the unit stood still while
+its generator re-pathed at it — the reason patches 0032/0072 exist): the collapsed endpoint is now dropped
+and `RemoveNearCoincidentPathPoints()` dedupes sub-0.1 yd points at the end of `BuildPointPath`. Measured:
+755 such rejections from 80 units in the first 6 minutes after a restart → **0** in the same window, with
+the boundary case itself unchanged; see *A rejected spline is a motionless unit*; patch 0067: **the controller stops grinding on quests the server cannot
 run** — a monitoring pass on the 20-bot pool found three bots looping on quest 26209 for hours (its
 objectives are MONSTER rows whose entries have no spawn in this world DB, and the item the quest is
 named after has no item-effect row) and the ledger's biggest buckets were quests that could never
@@ -1979,6 +1986,84 @@ BotTravelMgr: measured hop kind 1 (596 -> 5, stops 0/0) took 43 s; its average i
 BotTravelMgr: 4 measured travel hop(s) loaded (the estimator prefers them over its own formula)
 Bot 'X' step N travel estimate to (...): ..., taxi 90 s (node 583 -> 584, 2 hop(s), 53 s in the air (measured), fare 10 copper, ...)
 ```
+
+### A rejected spline is a motionless unit: the collapsed path end (2026-09-26, patch 0076, roadmap item 57)
+
+**What was wrong.** `MoveSplineInitArgs::_checkPathLengths()` refuses the **whole** spline when any
+segment inside it is shorter than 0.1 yd (`(path[i + 1] - path[i]).squaredLength() < 0.01f`, checked for
+`i` in `1 .. n-2` — so the *final* segment counts and the first one does not — `MoveSpline.cpp:287`) and
+`MoveSplineInit::Launch()` answers that refusal with `return 0` **before it sends anything**
+(`MoveSplineInit.cpp:158`): no packet, no motion, and no error the movement generator can see. The unit
+stays where it was while its generator keeps re-pathing at it, which is why the log carried a torrent of
+
+```
+MoveSplineInitArgs::Validate: expression '_checkPathLengths()' failed for Creature-0-1-0-0-688-0000000144
+```
+
+— **755 in the first 6 minutes** after a restart, from **80 distinct units** (734 creature + 19 bot +
+2 from this patch's own replay), the burst profile per minute `17:10 37 · 17:11 49 · 17:12 261 ·
+17:13 322 · 17:14 221 · 17:15 45`. Patches 0032 (retry the approach) and 0072 (`BOT_APPROACH_RANGE`)
+exist to work around exactly this.
+
+**The two producers, both in `PathGenerator`.**
+
+* `ShortenPathUntilDist()` (called by every chase — `ChaseMovementGenerator.cpp:208` with `maxTarget` —
+  every charge — `Spell.cpp:6319` with the target's combat reach — and by point moves with a
+  `closeEnoughDistance`) walks the path end back to `dist` from the target along the line between the
+  last too-close and the first too-far point. When the too-far vertex sits **at** the boundary the move
+  amount is almost the whole final segment, so the endpoint lands on its predecessor: 714 collapses
+  were detected in that 6 minute window, e.g. `Creature-0-1-0-0-45614-0000000019` chasing something
+  3.65 yd away with a final segment of **0.0811 yd**, which the same build then rejected as
+  `size=4 offender=2 kind=tail seg2=0.006570`.
+* The smooth-path walker can append two points within rounding distance of each other (the off-mesh
+  link's entry point right after the step that reached it, `PathGenerator.cpp:929` then `:943`, or two
+  points `NormalizePath()` snaps to one height): **40** of the rejections in that window were that
+  shape (`size=8 offender=1 kind=interior seg2=0.001856` at `(-11515.2, -121.3, 36.3)`), and a sub-0.1 yd
+  interior segment is just as fatal to the whole spline.
+
+**Not a DB waypoint defect.** All eight entries that dominate the flood (588, 595, 687, 937, 942, 1150,
+43923, 45614) have `movementType = 0` (`IDLE_MOTION_TYPE`) for **every one of their 163 spawns**, so
+those splines cannot come from `WaypointMovementGenerator` node lists — they are the combat generators,
+i.e. `PathGenerator`.
+
+**The fix.** The collapsed endpoint is dropped and its predecessor becomes the path end
+(`if (i >= 2 && (_pathPoints[i] - _pathPoints[i-1]).squaredLength() < 0.01f) --i;`; a 2-point path is
+never inspected by `_checkPathLengths`, and a collapsed chase then stops at most 0.1 yd short of `dist`),
+and `RemoveNearCoincidentPathPoints()` compacts sub-0.1 yd consecutive points **in place** (no
+allocation — every pathfind in the pool takes this code path; first and last point always preserved),
+called at the end of `BuildPointPath()`. That is the only site that builds a path with more than two
+points, so the complete path and the `PATHFIND_INCOMPLETE` partial corridor are deduped alike (in this
+tree `BuildPolyPath` sets the INCOMPLETE flag *before* calling `BuildPointPath`, so there is no separate
+branch to patch), and it sits after the `_forceDestination` override so that cannot reintroduce a
+collapsed tail either. Measured after, same 6 minute window of a fresh restart: **0 rejections** (from
+755), while the boundary case itself still occurs (COLLAPSE detections 714 → 358) — it is now dropped
+instead of shipped.
+
+**How to check it again.** `docker logs --since <restart>Z --until <restart+6m>Z wowmidnight-worldserver
+2>&1 | grep -c _checkPathLengths` — use `docker logs`, **not** `logs/worldserver/Server.log`:
+`Appender.Server` is configured with mode `w` (`configs/worldserver.conf:4125`), so the file is rewritten
+whenever it is reopened and its window is not the container's; `docker logs --since` needs the `Z` (a
+naive timestamp is read as local time). The line is **bursty** (it follows the pool's aggro phase), so
+only matched windows are comparable — the same position in the lifecycle (first 6 minutes after the
+restart that loaded the build) is what the numbers above compare.
+
+**Gotchas for the next change here.**
+
+* Do **not** raise `MAX_PATH_LENGTH`/`MAX_POINT_PATH_LENGTH` to make a long path work (item 57: the
+  Voidspark patch raised the pair to 256, routing improved, and the world thread froze past the 60 s
+  `FreezeDetector` because the travel-graph snapshot build's per-node Detour probe got ~3.5x more
+  expensive). The cap comment now says so.
+* A near-coincident pair in **`waypoint_path_node`** is a second, independent source of the same log
+  line: this world DB has **1445** consecutive node pairs closer than 0.1 yd (of 163 583 nodes; 681 of
+  9271 paths), and the **16** flagged `ExactSplinePath` (0x02) spline the raw nodes with pathfinding
+  disabled, so nothing between the DB and the spline dedupes them. `RemoveNearCoincidentPathPoints()`
+  never sees those (they do not come from `PathGenerator`); none of the spawns on those paths belongs to
+  the entries flooding here.
+* `_checkPathLengths()` also sets `flags.UncompressedPath` in the same loop, so a path that gets shorter
+  can switch the packet to uncompressed; that is intended and unaffected by the dedupe.
+* The deterministic repro (same input before/after: `spline=REJECTED` → `spline=ACCEPTED`) was a
+  temporary diagnostic, deleted before publishing; its command and both lines are in `ROADMAP-done.md`
+  item 57.
 
 ### A mounted bot cannot cast (patch 0059, 2026-09-25)
 
