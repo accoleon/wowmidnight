@@ -108,7 +108,8 @@ quest giver/ender gap** as the root cause of the Elwynn/Exile's Reach chains —
 *Quest-defect triage ledger*. Patch 0035: the bot framework has a persisted roster
 (`characters.character_bot_roster`) and an auto-login pool (`Bot.AutoLogin.Min`/`Max`) that
 brings the bots up at startup and logs a lost one back in; the planning material moved out
-of this file into [`ROADMAP.md`](ROADMAP.md); new `./dev-loop.sh` gives a ~24 s C++ edit
+of this file into [`ROADMAP.md`](ROADMAP.md) (open work) and, later, the shipped items into
+[`ROADMAP-done.md`](ROADMAP-done.md); new `./dev-loop.sh` gives a ~24 s C++ edit
 cycle instead of a ~50-120 s image rebuild — see *1c. Fast C++ iteration* and
 [`docs/build-tooling.md`](docs/build-tooling.md); **hybrid C++ workflow** — develop on a
 local `bots` branch, publish to the patch series, see *Packaging* and
@@ -180,9 +181,10 @@ existing Midnight stack; the base server instructions above are unaffected unles
 > `origin/master` and `./update-trinitycore.sh` can keep fast-forwarding. See
 > *C++ / script fixes* and `local_sql_fixes/cpp/README.md`.
 
-> **Open work has moved to [`ROADMAP.md`](ROADMAP.md).** The context-cleared resume
-> handoff and the flat, priority-ordered roadmap (designs, statuses; the pre-restructure
-> item numbers are mapped in that file) live in that file. This file keeps the current
+> **Open work lives in [`ROADMAP.md`](ROADMAP.md)** (the flat, priority-ordered list of what is
+> still open, with full designs) and **the shipped items in
+> [`ROADMAP-done.md`](ROADMAP-done.md)** (same item numbers, with their design, evidence and
+> patch). This file keeps the current
 > status, the architecture/feature sections, the configuration and the build/verify
 > commands. Handoff summary as of 2026-09-25: the
 > series is 34 patches, five human bots level and quest the Zygor routes on the local
@@ -1060,9 +1062,9 @@ instead of assuming `#1`. Verified with two bots online at once on `2#1` and `2#
 > `Bot.AutoGear.Enabled = 1` in the live config; `Bot.AutoGear.Enabled = 0` in the dist file if
 > the advisor should be off. The re-equip loop its first live run found is fixed (the equip
 > sequence now mirrors `HandleAutoEquipItemOpcode`) and the whole path is verified live — see
-> ROADMAP item 4. Roadmap item 5 is **slice 1 done** (patch 0043: the walk/mount/hearth
-> *estimates*, verified live — the executor is still open) and item 6 (objective types with no
-> handler) is still paused.
+> `ROADMAP-done.md` item 4. Item 5's slices 1–4 (estimates, the hearthstone, the taxi, the
+> mount) have since shipped too (`ROADMAP.md` item 5 holds what is left: portal/transit and the
+> cross-map taxi), and item 6 is down to `PROGRESS_BAR`.
 
 > **Test bots left in the roster.** Parking bots for a verification can trip the pool's
 > `Bot.AutoLogin.Min` rule, which *creates* bots while fewer than `Min` are enabled. The
@@ -3180,10 +3182,10 @@ and is what the Dockerfile applies.
 
 ### Roadmap / next steps
 
-Open work is tracked in [`ROADMAP.md`](ROADMAP.md) — a single flat, priority-ordered list:
-open items first with their full design, then the finished items with their patch
-(`roadmap item 5/20/21/22` all resolve there; the pre-restructure numbering is mapped in
-that file). The
+Open work is tracked in [`ROADMAP.md`](ROADMAP.md) — a flat, priority-ordered list of the
+**open** items with their full design. Every shipped item (its design, evidence and patch) is
+in [`ROADMAP-done.md`](ROADMAP-done.md) under the **same item numbers**, so a reference such as
+`roadmap item 5` resolves by number in one of the two files. The
 *Status* table above and the feature sections in this file describe what is implemented.
 
 ### Notes / risks
@@ -3219,7 +3221,8 @@ wowmidnight/
 ├── dev-loop.sh                  # fast C++ loop: incremental build + artifact deploy (docs/build-tooling.md)
 ├── PROGRESS.md                  # this file
 ├── AGENTS.md                    # project context (status / architecture / config / commands)
-├── ROADMAP.md                   # flat prioritised roadmap + context-cleared handoff
+├── ROADMAP.md                   # flat prioritised roadmap: open work + the current handoff
+├── ROADMAP-done.md              # the shipped items (same numbers) with design + evidence
 ├── configs/                     # bnetserver.conf, worldserver.conf
 ├── data/                        # extracted dbc, maps, vmaps, cameras, gt, mmaps
 ├── initdb/01-create-databases.sh# mysql first-boot init (DBs + trinity user)
