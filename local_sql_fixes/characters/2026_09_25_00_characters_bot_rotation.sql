@@ -54,9 +54,17 @@ CREATE TABLE IF NOT EXISTS `bot_rotation_condition` (
   -- stack count of that aura (0 = only require the aura to be present).
   `self_aura`           INT UNSIGNED     NOT NULL DEFAULT 0,
   `self_aura_stacks`    TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  -- Aura *timer* windows (roadmap item 2's remaining half): 0 = no constraint,
+  -- otherwise the aura named above must have at most this many milliseconds left
+  -- (read from the aura's own countdown, `Aura::GetDuration()`), so a row can
+  -- express "Cast {470057} when {188389} has 6 seconds or less remaining". The
+  -- window refines the presence column: an absent aura holds the step closed,
+  -- exactly like the stack columns.
+  `self_aura_remaining_max_ms`   INT UNSIGNED NOT NULL DEFAULT 0,
   `self_aura_missing`   INT UNSIGNED     NOT NULL DEFAULT 0,
   `target_aura`         INT UNSIGNED     NOT NULL DEFAULT 0,
   `target_aura_stacks`  TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  `target_aura_remaining_max_ms` INT UNSIGNED NOT NULL DEFAULT 0,
   `target_aura_missing` INT UNSIGNED     NOT NULL DEFAULT 0,
   -- Health-percent windows (100 / 0 = no gate)
   `target_hp_max`       TINYINT UNSIGNED NOT NULL DEFAULT 100,
@@ -107,6 +115,29 @@ SET @bot_rotation_condition_target_stack_alter := IF(@bot_rotation_target_aura_s
 PREPARE bot_rotation_condition_target_stack_stmt FROM @bot_rotation_condition_target_stack_alter;
 EXECUTE bot_rotation_condition_target_stack_stmt;
 DEALLOCATE PREPARE bot_rotation_condition_target_stack_stmt;
+
+-- Upgrade an existing bot_rotation_condition table created before the aura timer
+-- gates (ClassCodex window rows: "Cast {470057} when {188389} has 6 seconds or
+-- less remaining").
+SET @bot_rotation_self_aura_remaining := (
+  SELECT COUNT(*) FROM information_schema.columns
+  WHERE table_schema = DATABASE() AND table_name = 'bot_rotation_condition' AND column_name = 'self_aura_remaining_max_ms');
+SET @bot_rotation_condition_self_timer_alter := IF(@bot_rotation_self_aura_remaining = 0,
+  'ALTER TABLE `bot_rotation_condition` ADD COLUMN `self_aura_remaining_max_ms` INT UNSIGNED NOT NULL DEFAULT 0 AFTER `self_aura_stacks`',
+  'SELECT 1');
+PREPARE bot_rotation_condition_self_timer_stmt FROM @bot_rotation_condition_self_timer_alter;
+EXECUTE bot_rotation_condition_self_timer_stmt;
+DEALLOCATE PREPARE bot_rotation_condition_self_timer_stmt;
+
+SET @bot_rotation_target_aura_remaining := (
+  SELECT COUNT(*) FROM information_schema.columns
+  WHERE table_schema = DATABASE() AND table_name = 'bot_rotation_condition' AND column_name = 'target_aura_remaining_max_ms');
+SET @bot_rotation_condition_target_timer_alter := IF(@bot_rotation_target_aura_remaining = 0,
+  'ALTER TABLE `bot_rotation_condition` ADD COLUMN `target_aura_remaining_max_ms` INT UNSIGNED NOT NULL DEFAULT 0 AFTER `target_aura_stacks`',
+  'SELECT 1');
+PREPARE bot_rotation_condition_target_timer_stmt FROM @bot_rotation_condition_target_timer_alter;
+EXECUTE bot_rotation_condition_target_timer_stmt;
+DEALLOCATE PREPARE bot_rotation_condition_target_timer_stmt;
 
 CREATE TABLE IF NOT EXISTS `bot_rotation_spec` (
   `class`   TINYINT UNSIGNED NOT NULL,
