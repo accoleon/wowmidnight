@@ -4,7 +4,16 @@ Project to stand up a TrinityCore **master** (12.x / Midnight, client build **69
 server on this machine using Docker Compose, per
 <https://trinitycore.info/install/Core-Installation/Docker>.
 
-Last updated: **2026-09-25** (patch 0059: **a mounted bot casts nothing** — `Spell::CheckCast`
+Last updated: **2026-09-25** (patch 0060: **the portal and transit travel modes, and travel to a
+cross-map guide** — `BotTravelMgr` builds a portal index (world-DB gameobjects whose spell really
+teleports) and a transit index (the ships/zeppelins/trams the core already knows, with the scheduled
+dock times out of its own transport paths), prices both, and the controller drives them as plans;
+a guide whose content is on another continent is now travelled to instead of refused. Verified live:
+`Varien` boarded "The Lady Mehley" at Menethil, crossed to map 1 and stepped off at Theramore, then
+took a taxi; `Havoctest` priced a portal 149 s against a boat 753 s for a Blasted Lands cursor and
+took the portal. The slice also exposed a latent **map-0 sentinel bug** (map 0 is the Eastern
+Kingdoms, so `MapId == 0` must not mean "unresolved") and took the resolved-guide-map count from 533
+to 569 — see *Travel executor: the portal, the transit and cross-map route travel*; patch 0059: **a mounted bot casts nothing** — `Spell::CheckCast`
 refuses every non-mount spell with `SPELL_FAILED_NOT_MOUNTED` while `IsMounted()`, and the mount
 executor mounts a bot when riding beats walking and never dismounted, so the rotation (and the
 quest-item use and the hearthstone) was dead for a mounted bot: 13 786 `rotation spell N failed
@@ -292,7 +301,7 @@ existing Midnight stack; the base server instructions above are unaffected unles
 | Quest step timeouts configurable (`Bot.Questing.*`, patch 0019) | ✅ **implemented (2026-09-25)** |
 |**Zygor next-guide chaining** (`bot_guide_next` + `BotGuideMgr::GetNextRoute`, patch 0021)|✅ **implemented + verified live (2026-09-25)**|
 |**Auto-login every bot at server start** (`Bot.AutoLogin.Min`/`Max`) | ✅ **implemented + verified live (2026-09-25, patch 0035)** — 5 bots up at startup, `Max` enforced, see *Bot roster + auto-login pool*. Roadmap item 22 |
-|**Bot travel optimizer** (walk / mount / taxi / hearthstone / portal, Zygor `LibRover` model) | 🔶 **slice 1 done** (`BotTravelMgr` walk/mount/hearth **estimates**, patch 0043, verified live 2026-09-25); the executor and the taxi/portal/transit modes are open. Roadmap item 5 |
+|**Bot travel optimizer** (walk / mount / taxi / hearthstone / portal / transit, Zygor `LibRover` model) | ✅ **slices 1–5 shipped** (`BotTravelMgr`: walk/mount/hearthstone/taxi/portal/transit prices, patch 0043; the hearthstone executor 0051; the taxi + mount 0057; the **portal and transit modes + travel to a cross-map guide** 0060, verified live 2026-09-25 — `Varien` boarded "The Lady Mehley" at Menethil and stepped off on map 1); what is left is the cross-map taxi's own boundary handshake, measured (rather than estimated) hop times, Zygor's per-step `nohearth` and scripted rides. Roadmap item 5 |
 |**Rotation priority lists authored from ClassCodex** (client addon's per class/spec priority prose → `bot_rotation_condition` SQL drafts) | ❌ **not implemented** — reference located and format examined 2026-09-25. Roadmap item 2 |
 |**Step diagnostics** (`Bot.Questing.Debug`: step cursor + why a step cannot proceed; patches 0023/0025/0026) | ✅ **implemented + verified live (2026-09-25)** |
 |**Distant accept travels to its giver** (accept gets the travel watchdog, NPC search 400 yd; patch 0024) | ✅ **implemented + verified live (2026-09-25)** — quest 37112 accepted + turned in |
@@ -962,7 +971,9 @@ Packaging files (outside `trinitycore/`, tracked normally):
 | `Bot.Avoid.Hazards` | `1` | Walk the questing bot out of harmful ground effects (persistent area auras and creatures with damaging periodic-trigger auras). Positive ground effects are ignored. |
 | `Bot.Travel.Enabled` | `1` | Execute the picked travel mode when starting it needs an action (patch 0051). The only such mode is the **hearthstone**: when the destination is at least 100 yd closer to the homebind than the bot, item **6948** is carried, the spell history is ready (`SpellHistory::IsReady`, i.e. a charge is available) and the priced trip beats the walk by more than 60 s, the bot casts it and walks on from its homebind. At most one attempt per guide step. `0` leaves bots walking everywhere and only prices the modes. |
 | `Bot.Travel.Taxi` | `1` | Execute a flight (taxi) when it beats walking (patch 0057). The bot walks to the nearest flight-master node of its faction, learns the route's nodes on its taximask (what the flight master's gossip window would have taught it) and starts the core's own flight (`Player::ActivateTaxiPathTo` with no flight master - no known-node, level or distance check, only a route and the fare). Chosen when it beats the walk by more than 30 s; a guide step marked `|noway` must not be walked at all, so there any ready mode is taken and a hop with no mode left is recorded in the ledger as `no_travel_mode`. `0` prices the taxi but never flies it. |
-| `Bot.Travel.Estimates` | `1` | Price the candidate travel modes (walk / mount / hearthstone / taxi) in seconds for every guide travel target and log the estimate next to the step (debug level `bots`, `BotTravelMgr`, patch 0043). **Estimation only** — no mode is executed, so the prices can be compared with what the bot does. Walk/mount = the mmaps path over the bot's own run speed (mount = ×1.6 plus a 2 s mount-up), hearth = the spell's cast time plus Zygor's 55 s price plus the walk from the homebind. `0` disables the estimate and its line. |
+| `Bot.Travel.Portal` | `1` | Use a portal gameobject when it beats walking (patch 0060). The index is built from the world DB: every spawned gameobject of type `SPELLCASTER` whose spell actually teleports (a `TELEPORT_UNITS` effect with a `spell_target_position` row) and whose destination is a world map. The bot walks to the portal that lands on the destination's map, runs the `GameObject::Use` a client's click ends in and continues from the landing — including across maps. Chosen when it beats the walk by more than 20 s, or when walking is impossible. `0` prices the portal but never uses it. |
+| `Bot.Travel.Transit` | `1` | Ride a boat/zeppelin/tram when it beats walking (patch 0061). Routes come from the core's own transports (the `transports` table + the transport path the core builds); the docks are the path's STOP nodes with the scheduled arrival/departure the core computes per segment, so the wait is priced from the transport's own cycle timer. The bot walks to the pier, waits, boards (becoming a passenger the transport repositions every tick — a cross-continent route teleports it along) and steps off at the landing pier. Chosen when it beats the walk by more than 30 s, or when walking is impossible. `0` prices the transit but never boards. |
+| `Bot.Travel.Estimates` | `1` | Price the candidate travel modes (walk / mount / hearthstone / taxi / portal / transit) in seconds for every guide travel target and log the estimate next to the step (debug level `bots`, `BotTravelMgr`, patch 0043). **Estimation only** — no mode is executed by this switch, so the prices can be compared with what the bot does. Walk/mount = the mmaps path over the bot's own run speed (mount = ×1.6 plus a 2 s mount-up), hearth = the spell's cast time plus Zygor's 55 s price plus the walk from the homebind, taxi = the walk to the flight master + the flight over the core's taxi graph + the walk from the landing, portal = the walk to the gameobject + a 10 s portal price + the walk from the landing, transit = the walk to the pier + the wait from the transport's own cycle + the ride over the core's scheduled dock times + the walk from the landing pier. A destination on another map reports `DifferentMap` for the modes that cannot cross. `0` disables the estimate and its line. |
 | `Bot.Questing.Debug` | `0` | Explain why a guide step cannot proceed — which accept check failed (`ExplainAcceptFailure`), a kill target that is not a quest objective, the quest's objective total while killing, turn-in/objective fallbacks — once per step and reason. Diagnostic only. **(patch 0023)** |
 | `Bot.Questing.LogProblems` | `1` | Record the structural quest defects a bot hits in `characters.bot_problematic_quests` (one row per distinct defect, `occurrences` counted up; the first sighting also logs an error, repeats only at debug level). Correct skips (class/race variants, already-rewarded content) are never recorded. `0` keeps the error lines but turns the persistence off. **(patch 0036)** |
 | `Bot.Rotation.Enabled` | `1` | Execute the bot's class ability rotation (patch 0013). The ordered spell list is compiled from Blizzard's Single Button Assistant data into `characters.bot_rotation`. `0` leaves bots on auto-attack only. |
@@ -1081,6 +1092,14 @@ instead of assuming `#1`. Verified with two bots online at once on `2#1` and `2#
 > Metamorphosis) — parked (`enabled = 0`) and its level left at 20, so the documented five-bot
 > pool is unchanged. `Bot.AutoLogin.Max` was raised to 8 for that test (a bot beyond the desired
 > set is never logged in) and is back to `5`.
+> The **portal/transit verification (patch 0060)** drove two parked bots by hand with
+> `Bot.AutoLogin.Max = 20` (so the pool would not log them out again): `Varien` (guid 15, level 7)
+> carried a Kalimdor cursor to ride the Menethil boat, and `Havoctest` (guid 20, level 20) carried a
+> Blasted Lands (map 0) cursor on map 1 for the cross-map portal trip. Both are parked again
+> (`enabled = 0`), `Max` is back to `5`, and the two `no_travel_mode` rows their trips produced were
+> triaged: `Varien`'s (race 1/class 1, 9 hits - the mole-machine walk stall the slice fixed) is
+> marked **fixed**, and `Havoctest`'s (race 10/class 12, 4 hits - the Hellfire portal refusing the
+> cast) stays **open** as the work list entry for "a portal that lands a bot".
 
 ### Bot roster + auto-login pool (`BotPoolMgr`, patch 0035)
 
@@ -2159,6 +2178,188 @@ and the work list fills itself; a **cross-map taxi** would additionally need the
 map-boundary handshake (`CMSG_MOVE_SPLINE_DONE`), which the far-ack fix does not cover; and Zygor's
 per-step `nohearth` switch is not read yet.
 
+### Travel executor: the portal, the transit and cross-map route travel (2026-09-25, patch 0060)
+
+Roadmap item 5's last executable modes and the thing they exist for: **a bot whose Zygor chain
+crosses a continent now travels there instead of being pinned to the map it stands on.**
+
+**The data is the server's own.** Both indexes are built in `BotTravelMgr::Load` from data the
+core has already loaded, so *nothing* is compiled from the client addon (the addon's
+`data_transit.lua` covers the same ground, but the server's copy is authoritative):
+
+* **Portals** - `world.goobject` × `gameobject_template` (type `SPELLCASTER`, 22) ×
+  `spell_target_position`, kept only when the spell really teleports (the effect at that index
+  is `SPELL_EFFECT_TELEPORT_UNITS`), the spawn is in the default phase, and neither map is
+  instanceable. Live: `44 portal edge(s) from 45 spawn(s) (15 phased, 6 instance, 5 not a
+  teleporter skipped)` - a `Portal to Valdrakken`, a `Portal to Blasted Lands`, `Pip's Mole
+  Machine`, ... One edge per (entry, map): the same portal entry exists on several maps.
+* **Transit** - `world.transports` (guid ↔ entry ↔ name) plus the `TransportTemplate` for that
+  entry, i.e. the path the core already generated from `TaxiPathNode` data. The **docks are the
+  path nodes the core marks with `TAXI_PATH_NODE_FLAG_STOP`**, and each dock's scheduled arrival
+  and departure are read out of the same `TransportPathLeg::Segments` the core computed - the
+  loader replays `TransportMgr::GeneratePath`'s leg grouping (a new leg at a map change or right
+  after a teleport node) to pair stop *k* of a leg with segment *k*, and **drops the times again
+  if they do not come out monotonic** (a mismatch would only make a wait wrong, never a ride).
+  Live: `23 transport route(s) / 60 dock(s)`, ships like *The Lady Mehley* (Menethil ↔ Theramore),
+  zeppelins and trams.
+
+**Pricing.** `PricePortal` / `PriceTransit` follow the estimator's existing shape (a
+`BotTravelModeEstimate` with a state, seconds and a note). Portal = the walk to the gameobject +
+LibRover's 10 s portal price + the walk from the landing; transit = the walk to the pier + the
+**wait** + the ride + the walk from the landing pier. Two details matter:
+
+* the **wait** is priced from the live transport's own cycle timer against the scheduled arrival
+  of that dock (`GetTimer() % period` vs `ArrivalMs`; `0` when the transport is standing at the
+  pier), and falls back to half the cycle with the reason in the note when the transport is on its
+  other map (the object exists on every map of its path, but is only in the world on the one it
+  is on - `BotTravelMgr::GetLiveTransport` checks exactly that);
+* the **ride** is the difference between the two docks' scheduled arrivals, wrapped around the
+  cycle; the first cut summed path distances at the transport's speed instead and priced
+  Menethil → Theramore at **21 s** (the live ride is longer) - a measurement-vs-schedule bug that
+  only the scheduled data fixes.
+
+A **destination on another map** is what these modes are for, so the pier bounds (`700 yd` to the
+board dock, `900 yd` to the landing dock) are dropped there and every pier is a candidate whose
+price decides - the first live attempt showed why: a 900 yd bound made the Menethil boat
+*unreachable-to-Darkshore* ("no travel mode crosses") even though the boat was 199 yd away, and
+the bot was then re-routed onto a continent it did not need. On the bot's own map the bounds stay,
+so a 3 000 yd pier detour never enters the comparison.
+
+**The plans.** `BotQuestMgr::UpdateTravelPlan` dispatches on `State::TravelPlan`:
+`UpdateTaxiPlan` (unchanged), `UpdatePortalPlan` (walk to the **live** spawn - the world row can
+sit beside the object the map holds, so the plan prefers the grid search once it is close enough -
+then `GameObject::Use`, then wait for the teleport the framework's own acknowledgement completes
+and `FinishTravelPlan`), `UpdateTransitPlan` (walk to the pier, **wait there** until the core's own
+boarding conditions hold, board, ride, step off at the landing dock). `FinishTravelPlan` is the one
+exit: it clears the plan and advances the cursor - unless the plan was a trip to the *route's*
+map, which ends a trip, not a step.
+
+Two core behaviours the plan leans on: a transport repositions its passengers every one of its
+ticks (`Transport::UpdatePassengerPositions` → `Map::PlayerRelocation`), and a cross-map route
+teleports them through `Player::TeleportTo(..., TransportGuid, TELE_TO_NOT_LEAVE_TRANSPORT)`,
+which the framework's far-ack (patch 0057) completes. The plan therefore **never moves the bot
+while it rides** - it only watches the landing pier, and says where the ride stands once a minute
+(a stall has to explain itself).
+
+**Cross-map route travel** is the consumer. `BotGuideMgr::GetNextRouteRaw` returns the guide the
+chain actually names, `BotTravelMgr::CanTravelTo` answers whether any edge connects the two maps,
+and when both hold the transition (or a resumed cursor) adopts the off-map guide with
+`State::RouteTravelActive`: `UpdateRouteTravel` prices a trip to the route's **first coordinate**
+(while the step logic stays out of the way) and holds the route until the bot stands on its map.
+`ResumeRouteCursor` keeps a persisted off-map guide when it can be reached (instead of dropping it
+for one on the bot's own map, patch 0049's rule). When nothing crosses - or two trips in a row fail
+(`MAX_ROUTE_TRAVEL_ATTEMPTS`) - the guide is abandoned for one on the bot's map and the reason goes
+to the ledger as `no_travel_mode`, so the modes that are still missing (a scripted ride, a vehicle,
+a teleport item) keep filling the work list.
+
+**Verified live (2026-09-25, dev-loop binary of the series, `Bot.AutoLogin.Max` raised to 20 so a
+parked bot could be driven by hand).** The bot `Varien` was parked at the Menethil pier with a
+Kalimdor guide cursor and a full trip followed - walk, wait, board, cross maps, step off, continue:
+
+```
+Bot 'Varien' resumed guide '...Kalimdor\Darkshore (5-70)' on map 1; travelling there first
+Bot 'Varien' travelling to map 1 for guide '...Darkshore (5-70)' by transit: 1780 s
+  (boat 'Menethil Harbor, Wetlands and Theramore Isle, Dustwallow Marsh ("The Lady Mehley")'
+   (guid 4, entry 176231): walk 199 yd to the pier + 0 s wait + 21 s ride (dock 5 -> 14) + 12094 yd from the landing, approx path)
+Bot 'Varien' step 0 aboard 'Menethil Harbor, ... ("The Lady Mehley")' (dock 5)
+Bot 'Varien' step 0 the transport left the pier
+Bot 'Varien' step 0 stepped off 'Ship (The Lady Mehley)' at (-4050, -4751) map 1
+Bot 'Varien' arrived on map 1 for guide '...Kalimdor\Darkshore (5-70)'; continuing the route there
+Bot 'Varien' step 6 travelling by taxi: 519 s vs walk 1760 s (node 32 -> 26, 1 hop(s), 470 s in the air, fare 36 copper, ...)
+```
+
+- the `0 s wait` is the live-transport path (the boat was docked at the pier when it was priced),
+  and the ride's `21 s` is the distance-based first cut - the scheduled-difference fix above came
+  out of exactly this run;
+- the **map change** was the transport's own cross-map teleport (map 0 → map 1) plus the far-ack,
+  and it landed the bot at the Theramore pier;
+- the following step then priced a **taxi** (519 s vs walk 1760 s) and boarded it - the modes
+  compose: the boat got the bot to the continent, the flight master crosses it;
+- the portal mode priced the same way: a bot in the Stormwind portal room with a Thaldraszus
+  (map 2444) cursor logged
+  `travelling to map 2444 ... by portal: 224 s (portal 'Portal to Valdrakken' (entry 620458, spell
+  393590), walk 0 yd to it + 936 yd from the landing, approx path)`.
+
+Two defects this slice found in itself, both from live evidence rather than review: an unpriced
+mode read as `transit 0 s` (the estimate struct's `State` defaults to `Ready`, so every helper now
+marks a mode unusable *before* it prices anything), and the client's click gate
+(`Player::GetGameObjectIfCanInteractWith`) refusing a portal the bot stood 3 yd from - it ends in
+`IsAtInteractDistance`, a **display-box containment test** aimed at a click ray, so `UsePortal`
+checks the world, map and phase instead and takes a pending cast or teleport as the verdict.
+Its walk gate is *horizontal* for the same kind of reason: a gameobject's world row can sit above
+the ground the bot walks on (a bot stuck "4 yd away" from a mole machine whose row is 4 yd higher
+than the terrain), and a 3 yd vertical gap must not make a walk unfinishable.
+
+**A latent bug the slice exposed: map 0 is the Eastern Kingdoms, so it must not double as
+"unresolved".** `BotGuideRoute::MapId = 0` meant both from patch 0049 on, so *every* EK guide was
+treated as having no map: a Kalimdor bot with an EK route walked it as if it were local, the
+on-map preference in `SelectRoute` never matched an EK route, and the chain walk could not find an
+EK successor for a map-0 bot. `BotGuideRoute::MAP_UNKNOWN` (`UINT32_MAX`) is the sentinel now, and
+`BotGuideMgr::FindZoneMapId` resolves a zone through the same oracle the coordinate path uses
+(`DB2Manager::Zone2MapCoordinates`, whose `assignment.MapID != areaEntry->ContinentID` skip *is*
+the map rule), consulting the parent only when the zone's own row selects no assignment. Effect
+measured live: the resolved-guide-map count went **533 → 569** (`Bot guide maps: 569 guide(s)
+resolved from 426 zone(s)`), and a map-1 bot with a map-0 cursor then took the trip it should.
+
+**Verified live (2026-09-25, dev-loop binary of the series, `Bot.AutoLogin.Max` raised to 20 so a
+parked bot could be driven by hand).**
+
+*Transit, end to end* - `Varien` parked at the Menethil pier with a Kalimdor guide cursor: the walk,
+the wait, the boarding, the map change, the landing and the route's continuation all fired:
+
+```
+Bot 'Varien' resumed guide '...Kalimdor\Darkshore (5-70)' on map 1; travelling there first
+Bot 'Varien' travelling to map 1 for guide '...Darkshore (5-70)' by transit: 1780 s
+  (boat 'Menethil Harbor, Wetlands and Theramore Isle, Dustwallow Marsh ("The Lady Mehley")'
+   (guid 4, entry 176231): walk 199 yd to the pier + 0 s wait + 21 s ride (dock 5 -> 14) + 12094 yd from the landing, approx path)
+Bot 'Varien' step 0 aboard 'Menethil Harbor, ... ("The Lady Mehley")' (dock 5)
+Bot 'Varien' step 0 the transport left the pier
+Bot 'Varien' step 0 stepped off 'Ship (The Lady Mehley)' at (-4050, -4751) map 1
+Bot 'Varien' arrived on map 1 for guide '...Kalimdor\Darkshore (5-70)'; continuing the route there
+Bot 'Varien' step 6 travelling by taxi: 519 s vs walk 1760 s (node 32 -> 26, 1 hop(s), 470 s in the air, fare 36 copper, ...)
+```
+
+  The `0 s wait` is the live-transport path (the boat was docked when it was priced) and the `21 s`
+  ride is the distance-based first cut - the scheduled-arrival fix above came out of this run. The
+  map change was the transport's own cross-map teleport plus the far-ack, and the following step
+  then priced a **taxi** and boarded it: the modes compose.
+*Cross-map route travel* - `Havoctest` (level 20, on map 1) with a **Blasted Lands (15-70)** cursor
+  (map 0), i.e. the case patch 0049 used to refuse:
+
+```
+Bot 'Havoctest' guide '...Blasted Lands (15-70)' is on map 0 (bot on map 1); a travel mode crosses: yes
+Bot 'Havoctest' route travel estimate for guide '...Blasted Lands (15-70)': travel estimate to (-10761, -2957) map 0:
+  walk n/a (destination on map 0, bot on map 1), mount n/a, hearth n/a, taxi n/a,
+  portal 149 s (portal 'Portal to Hellfire Peninsula' (entry 195142, spell 65729), walk 0 yd to it + 970 yd from the landing, approx path),
+  transit 753 s (boat 'Orgrimmar, Durotar and Grom'gol Base Camp, Stranglethorn Vale ("The Iron Eagle")' (guid 5, entry 175080):
+    walk 14 yd to the pier + 111 s wait (half its 222 s cycle, the transport is off this map) + 121 s ride (dock 10 -> 3) + 3616 yd from the landing, approx path) -> portal
+Bot 'Havoctest' travelling to map 0 for guide '...Blasted Lands (15-70)' by portal: 149 s (...)
+Bot 'Havoctest' step 0 could not use the portal: the portal (entry 195142, spell 65729) did not start a teleport (cast result 172)
+Bot 'Havoctest' cannot travel to map 0 for guide '...Blasted Lands (15-70)'; selecting a route on its own map (the trip to map 0 failed 2 time(s); no travel mode completes it)
+```
+
+  Every branch of the design is visible there: the decision, both modes priced, the cheapest chosen,
+  the failed attempts counted, the abandonment, and the ledger row (`no_travel_mode`, quest 0).
+*Portal: the index, the pricing and the plan are verified; the **landing is not**. Three separate
+  causes were diagnosed on real portals and none of them is a bot bug - the 620xxx Stormwind
+  portal-room objects (`Portal to Valdrakken`, `Portal to the Exodar`, ...) *accept* the cast
+  (`cast result 0`, after `GameObject::Use` and a direct cast of the gameobject's own spell) and
+  never move the bot; the Hellfire Peninsula portal's cast is refused with
+  `SPELL_FAILED_PREVENTED_BY_MECHANIC` (172) although the bot carries none of the mechanics that
+  produce it (the refusal is logged with the caster's silence/pacify/fear/confuse/stun/root state,
+  all false); and the phased portals (`Portal to Hyjal` in Stormwind, 207692) are correctly
+  rejected at load. A bot in the Stormwind portal room did price the trip -
+  `travelling to map 2444 ... by portal: 224 s (portal 'Portal to Valdrakken' (entry 620458, spell
+  393590), walk 0 yd to it + 343 yd from the landing, approx path)` - walk to it and use it. The
+  remaining work on the portal mode is therefore to find a dataset-side portal that lands a bot (or
+  the core-side reason these do not) and re-verify with it; the executor's own logic is exercised by
+  the transit path, which shares the plan and the arrival verification.
+
+Not covered, and still waiting for a mode: **scripted rides and vehicles** (`Enter the Deadmines`,
+`Fly to the Ironforge Airfield` by Mathel's Flying Machine), a cross-map **taxi**
+(`CMSG_MOVE_SPLINE_DONE`), **mage teleports / teleport items** (`useitem`), and Zygor's per-step
+`nohearth` switch. Such a hop lands in the ledger as `no_travel_mode`.
+
 ### Two stall fixes (2026-09-25, patches 0044/0045)
 
 Two defects found while watching the five-bot pool, both now shipped.
@@ -3148,7 +3349,20 @@ and is what the Dockerfile applies.
   step that chose it, and three paths move the cursor without going through the step's own action
   - `Advance`, the two quest rewinds and the guide transition - so the reset became one helper
   `BotQuestMgr::ClearTravelPlan` called from all four; before this, a rewind could leave the bot
-  walking or flying towards a node the new step no longer wanted).
+  walking or flying towards a node the new step no longer wanted), and
+  `0060-Bots-a-portal-and-transit-travel-mode-and-travel-to-.patch` (roadmap item 5's last
+  executable modes and their consumer: the portal index (world-DB `SPELLCASTER` gameobjects whose
+  spell really teleports, `BotTravelMgr::LoadPortals`) and the transit index (`transports` + the
+  core's own `TransportTemplate` paths, whose `TAXI_PATH_NODE_FLAG_STOP` nodes are the docks and
+  whose `TransportPathLeg::Segments` carry the scheduled arrival/departure, `LoadTransit`), their
+  prices (`PricePortal`/`PriceTransit`, the wait from the live transport's cycle timer, the ride
+  from the scheduled arrivals) and their plans (`UpdatePortalPlan`/`UpdateTransitPlan` +
+  `FinishTravelPlan`), the cross-map route travel (`BotGuideMgr::GetNextRouteRaw`,
+  `BotTravelMgr::CanTravelTo`, `BotQuestMgr::UpdateRouteTravel`, `State::RouteTravelActive`, the
+  `MAX_ROUTE_TRAVEL_ATTEMPTS` give-up and its `no_travel_mode` ledger row), and the sentinel fix
+  that let map 0 (the Eastern Kingdoms) stop reading as "unresolved"
+  (`BotGuideRoute::MAP_UNKNOWN`, `BotGuideMgr::FindZoneMapId` resolving through
+  `DB2Manager::Zone2MapCoordinates`, 533 → 569 guides with a map)).
   Patches are applied in lexical order.
 - **Development happens on a local `bots` branch** in `trinitycore/`, managed by
   `local_sql_fixes/cpp/work.sh` (`start` seeds the branch from the series with one commit

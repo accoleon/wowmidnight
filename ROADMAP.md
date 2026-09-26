@@ -18,7 +18,7 @@ the handoff note at the end of this file.
 | # | item | ease | payoff | live evidence |
 |---|---|---|---|---|
 | 1 | **2** — ClassCodex per-spec condition rows | M–L | M–L | 🔶 the **placement** half (2026-09-25, `PRIORITY_OVERRIDES`) and the **situation** half (the same day: six AoE-on-a-single-target steps turned into `min_targets` gates, plus havoc's demon-form steps) are done and verified live; what remains is the *stack/proc* gates, which need a `self_aura_stacks` column and the spec's proc passives learned |
-| 2 | **5** residual — portal / transit modes and the cross-map taxi | M | **L** | 🔶 slices 1–4 shipped and verified (`0043`, `0051`, `0057`, `0058`): estimates, the hearthstone, the taxi, the mount; what is left is the portal / teleport-item / ship-zeppelin-tram edge data, Zygor's per-step `nohearth`, measured taxi hops, and the cross-map taxi's own `CMSG_MOVE_SPLINE_DONE` handshake |
+| 2 | **5** residual — a portal that lands a bot, the cross-map taxi, teleport items | M | **L** | 🔶 slices 1–5 shipped and verified live (`0043`, `0051`, `0057`, `0058`, **`0060`**): estimates, the hearthstone, the taxi, the mount, **the portal + transit modes and the cross-map route travel** (a bot now travels to a guide on another continent — `Varien` rode the Menethil boat to Theramore on map 1, and a Blasted Lands cursor on map 1 priced portal 149 s vs boat 753 s). What is left: the portal's *landing* was not observed live (the 620xxx portal-room objects accept the cast and never move the bot, the Hellfire portal refuses with `PREVENTED_BY_MECHANIC` (172), phased portals are correctly excluded), plus teleport items / mage teleports, the cross-map taxi's `CMSG_MOVE_SPLINE_DONE`, measured (not estimated) hop times and Zygor's `nohearth` |
 | 3 | **6** residual — `PROGRESS_BAR` objectives | M–L | M | ❌ open — 668 guide steps / 242 quests; partial credit exists, the completion condition does not (`GAMEOBJECT` + `TALKTO` shipped as `0046`–`0048`, `CRITERIA_TREE` is core-credited by design, patch 0055) |
 | 4 | **12** Chromie Time port | **L** | L (structural) | ⛔ not started — the prerequisite for scaled levelling, the guides' dungeon legs and the `Dungeoning` goal; the StefalWoW fork supplies every layer by reference |
 
@@ -138,7 +138,7 @@ the pool from ~0 to 31 casts in the first minute. Nothing in this item's data wo
 been observed before that.
 
 
-### 5. Travel optimizer: flight master vs walking vs mount vs hearthstone — 🔶 slices 1–4 shipped (patches 0043, 0051, 0057, 0058); the portal / transit modes and the cross-map taxi are open
+### 5. Travel optimizer: flight master vs walking vs mount vs hearthstone vs portal vs boat — 🔶 slices 1–5 shipped (patches 0043, 0051, 0057, 0058, 0060); a portal that lands a bot, the cross-map taxi and teleport items are open
 
 Investigated 2026-09-25. Zygor does *not* hardcode a mode: guide steps only say **where**
 to go (`fly <name>`, `goto <name>`, and a per-step `nohearth` switch), and the addon's
@@ -280,15 +280,40 @@ session parks in `WaitingForSuspendTokenResponse` forever. Verified live: `trave
 vs walk 137 s (node 2 -> 582 …)` → `boarded the taxi` → `landed from the taxi (node 582)`, and a
 bot 626 yd from any node records the new `no_travel_mode` ledger key instead.
 
-**Still open (the rest of this item).** **Portal / teleport-item / transit** (the addon-side
-`data_transit.lua` + `data_inns.lua` edge lists: ships, zeppelins, trams, portals), the **Zygor
-per-step `nohearth`** switch, measuring taxi hops instead of estimating them (`LibTaxi`-style
-learned cache - today the flight time is the path geometry over the flight generator's speed plus
-the scheduled delays), and the **cross-map taxi**: a flight whose path leaves the map needs the
-generator's own boundary handshake (`CMSG_MOVE_SPLINE_DONE`) in addition to the far acks patch
-0057 now synthesizes. Until those land, such a hop is what the ledger's `no_travel_mode` rows are
-for. The item 33 wide-band limit (a bot resumes the earliest on-map guide of its race's chain) is
-the same root and is also waiting for cross-map travel.
+**Slice 5 shipped (patch 0060, 2026-09-25): the portal and transit modes, and travel to a guide on
+another continent.** Design, code and evidence are in AGENTS.md, *Travel executor: the portal, the
+transit and cross-map route travel*; the short version:
+
+* **the data is the server's**: portals from `gameobject` x `gameobject_template` (type 22) x
+  `spell_target_position`, kept only where the spell really teleports and neither map is
+  instanceable (44 edges live); transit from `transports` plus the core's own `TransportTemplate`
+  - the `TAXI_PATH_NODE_FLAG_STOP` nodes are the docks, and their scheduled arrival/departure comes
+  out of the `TransportPathLeg::Segments` the core computed (23 routes / 60 docks live). Nothing is
+  compiled from the addon, so `data_transit.lua` was not needed;
+* **the prices**: portal = walk to it + 10 s + walk from the landing; transit = walk to the pier +
+  the wait (the live transport's own cycle timer against that dock's scheduled arrival) + the ride
+  (the scheduled arrival difference) + the walk from the landing pier, and a destination on another
+  map drops the pier bounds and prices its walk horizontally;
+* **the plans**: `UpdatePortalPlan` (walk to the live spawn, use it, wait out the cast and the
+  framework-acknowledged teleport, verify the *destination*) and `UpdateTransitPlan` (walk to the
+  pier, wait, board, ride, step off), both ending in one `FinishTravelPlan`;
+* **cross-map route travel**: `GetNextRouteRaw` + `CanTravelTo` + `State::RouteTravelActive` let a
+  bot adopt the guide the chain actually names and travel to its first coordinate - on resume too -
+  and give up (with a `no_travel_mode` ledger row) when two trips in a row do not land. This is
+  item 33's root: the wide-band limit is what made a bot resume the earliest *on-map* guide;
+* **a latent bug fixed on the way**: `MapId == 0` used to mean both "the Eastern Kingdoms" and
+  "unresolved", so every EK guide was unreachable. `BotGuideRoute::MAP_UNKNOWN` is the sentinel now
+  and the resolved-guide-map count went 533 → 569.
+
+**Still open (the rest of this item).** A **portal that lands a bot**: every portal this dataset
+offered either refused the use (`SPELL_FAILED_PREVENTED_BY_MECHANIC` on the Hellfire Peninsula
+portal), accepted the cast and did nothing (the 620xxx Stormwind portal-room objects), or is phased
+(correctly excluded at load, e.g. the Stormwind Hyjal portal) - the index, the pricing and the plan
+are verified, the landing is not. Also open: **teleport items / mage teleports** (`useitem`), the
+**Zygor per-step `nohearth`** switch, measuring hop times instead of estimating them, and the
+**cross-map taxi**: a flight whose path leaves the map needs the generator's own boundary handshake
+(`CMSG_MOVE_SPLINE_DONE`) in addition to the far acks patch 0057 now synthesizes. Until those land,
+such a hop is what the ledger's `no_travel_mode` rows are for.
 
 **A cross-map mode has one prerequisite the near-teleport work exposed (patch 0053).** A *near*
 teleport needs the client's `CMSG_MOVE_TELEPORT_ACK`, which a bot never sends; patch 0053 fixes
