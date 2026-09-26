@@ -1,0 +1,140 @@
+From d16f9ff1ffe344db49de5d65e5c1b95dd6ffdad8 Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Sat, 26 Sep 2026 15:49:01 -0700
+Subject: [PATCH] Core: an LFG teleport target is validated against the map at
+ load (roadmap item 64 follow-up)
+
+`LFGMgr::LoadLFGDungeons` adopted every `lfg_dungeon_template` row's
+`position_x/y/z/orientation` as the dungeon's teleport target without checking it.
+`LFGMgr::TeleportPlayer` feeds that target straight to `Player::TeleportTo`, which
+refuses a map that is not in `Map.db2` and coordinates outside the core's own
+`+-MAP_HALFSIZE` bound - and a refusal costs the member its dungeon run (item 64:
+the member is left outside the instance in LFG state `dungeon`), with the *cause*
+never named at load time. Measured on the live stack before the change: with
+`position_x = 99999` on Neltharus (2356) the boot logs `>> Loaded 84 lfg dungeon
+templates` and the only complaints are the pre-existing wrong-dungeon ids, while a
+five-bot party's teleports all come back `Result: 6` with `Player::TeleportTo:
+Invalid map (MapID: 2519 X: 99999 ...)`.
+
+The row is now validated where it can still be named:
+
+* the dungeon's map (`LFGDungeons.db2.MapID` - the only map the row's id has) must
+  exist in `Map.db2` (`sMapStore.LookupEntry`). A random category carries
+  `MapID == uint32(-1)`, the "no map of its own" case `LFGMgr.cpp:1889` already
+  guards, and is not checked;
+* the target must satisfy `Trinity::IsValidMapCoord(x, y, z, o)` - finite and
+  inside `+-MAP_HALFSIZE`, the same test `Player::TeleportTo` applies.
+
+A row that fails is logged (ERROR on `sql.sql`, with the id, name, map and the
+offending values), its **target is dropped** (the coordinates stay at the table's
+own `(0, 0, 0)` "no coordinates" sentinel, so the dungeon keeps the areatrigger
+fallback below, which `ObjectMgr` has already validated) and a roll-up line names
+how many rows that was. `requiredItemLevel` is still taken from the row: it gates
+the join, not the target. The roll-up is an ERROR because the shipped
+`Logger.sql.sql=5,DBErrors` config treats the level as a minimum - a WARN on that
+channel is invisible (measured).
+
+What this does not do: a *specific-id* join of a rejected, areatrigger-less dungeon
+still queues and lands at the `(0, 0, 0)` sentinel (measured), and refusing that
+join needs `LfgDungeonStore` to drop the entry - a different change.
+
+No-op on the dataset as it stands: 86 rows, 84 of them naming a loaded dungeon, and
+0 of them are complained about (the loaded count and the areatrigger-fallback set
+are identical to the unpatched boots); the only `lfg_dungeon_template` errors on a
+pristine boot stay the pre-existing ids 18 and 165, whose `LFGDungeons.db2` records
+no longer exist.
+
+(cherry picked from commit 94728cb1418c3f894d1e7f26894c7f4de01b60ac)
+---
+ src/server/game/DungeonFinding/LFGMgr.cpp | 47 +++++++++++++++++++++--
+ src/server/game/DungeonFinding/LFGMgr.h   |  4 +-
+ 2 files changed, 46 insertions(+), 5 deletions(-)
+
+diff --git a/src/server/game/DungeonFinding/LFGMgr.cpp b/src/server/game/DungeonFinding/LFGMgr.cpp
+index b21a01a31a..b294d302a7 100644
+--- a/src/server/game/DungeonFinding/LFGMgr.cpp
++++ b/src/server/game/DungeonFinding/LFGMgr.cpp
+@@ -223,6 +223,7 @@ void LFGMgr::LoadLFGDungeons()
+     }
+ 
+     uint32 count = 0;
++    uint32 rejected = 0;
+ 
+     do
+     {
+@@ -236,18 +237,56 @@ void LFGMgr::LoadLFGDungeons()
+         }
+ 
+         LFGDungeonData& data    = dungeonItr->second;
+-        data.x                  = fields[1].GetFloat();
+-        data.y                  = fields[2].GetFloat();
+-        data.z                  = fields[3].GetFloat();
+-        data.o                  = fields[4].GetFloat();
++
++        // requiredItemLevel is not part of the teleport target - it gates the join - so it is taken
++        // from the row even when the target below is rejected.
+         data.requiredItemLevel  = fields[5].GetUInt16();
+ 
++        float x = fields[1].GetFloat();
++        float y = fields[2].GetFloat();
++        float z = fields[3].GetFloat();
++        float o = fields[4].GetFloat();
++
++        // `LFGMgr::TeleportPlayer` hands this target to `Player::TeleportTo`, which refuses a map
++        // that is not in Map.db2 and coordinates outside the core's own `+-MAP_HALFSIZE` bound
++        // (`Trinity::IsValidMapCoord`); a refused teleport costs the member its dungeon run
++        // (roadmap item 64). Both are properties of *this row*, so name them here, at load, and drop
++        // the target: the dungeon keeps the areatrigger fallback below instead of a target that
++        // would refuse every teleport. An all-zero row is not an error - that is this table's own
++        // "no coordinates" sentinel, and the fallback is written on it.
++        if (data.map != uint32(-1) && !sMapStore.LookupEntry(data.map))
++        {
++            TC_LOG_ERROR("sql.sql", "table `lfg_dungeon_template`: dungeon {} ({}) is on map {}, which is not in Map.db2; "
++                "its teleport target ({}, {}, {}, {}) is ignored.", dungeonId, data.name, data.map, x, y, z, o);
++            ++rejected;
++            continue;
++        }
++
++        if (!Trinity::IsValidMapCoord(x, y, z, o))
++        {
++            TC_LOG_ERROR("sql.sql", "table `lfg_dungeon_template`: dungeon {} ({}) has a teleport target outside the map "
++                "bounds on map {} ({}, {}, {}, {} is not within +/-{}); the target is ignored.",
++                dungeonId, data.name, data.map, x, y, z, o, MAP_HALFSIZE - 0.5f);
++            ++rejected;
++            continue;
++        }
++
++        data.x                  = x;
++        data.y                  = y;
++        data.z                  = z;
++        data.o                  = o;
++
+         ++count;
+     }
+     while (result->NextRow());
+ 
+     TC_LOG_INFO("server.loading", ">> Loaded {} lfg dungeon templates in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
+ 
++    if (rejected)
++        TC_LOG_ERROR("sql.sql", "table `lfg_dungeon_template`: {} of the {} row(s) naming a loaded dungeon had an unusable "
++            "teleport target and were ignored; those dungeons fall back to their areatrigger, and one without an "
++            "areatrigger is missing from the finder's pool.", rejected, count + rejected);
++
+     CachedDungeonMapStore.clear();
+ 
+     // Fill all other teleport coords from areatriggers
+diff --git a/src/server/game/DungeonFinding/LFGMgr.h b/src/server/game/DungeonFinding/LFGMgr.h
+index 333e5f81e1..10d91ed0f0 100644
+--- a/src/server/game/DungeonFinding/LFGMgr.h
++++ b/src/server/game/DungeonFinding/LFGMgr.h
+@@ -339,7 +339,9 @@ class TC_GAME_API LFGMgr
+         void FinishDungeon(ObjectGuid gguid, uint32 dungeonId, Map const* currMap);
+         /// Loads rewards for random dungeons
+         void LoadRewards();
+-        /// Loads dungeons from dbc and adds teleport coords
++        /// Loads dungeons from dbc and adds teleport coords (a row whose target is not on a real
++        /// map, or is outside the map bounds, is logged and ignored - the dungeon falls back to its
++        /// areatrigger instead)
+         void LoadLFGDungeons();
+ 
+         // Multiple files
