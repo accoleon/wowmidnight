@@ -1,0 +1,27 @@
+From 71704fe8f178a434f77bc7b57a1d3b6212dcf884 Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Sat, 26 Sep 2026 13:56:53 -0700
+Subject: [PATCH] Core: send Chromie Time's confirmation to the client
+
+SMSG_CHROMIE_TIME_SELECT_EXPANSION_SUCCESS was registered STATUS_UNHANDLED, and WorldSession::SendPacket refuses
+to send any opcode with that status - so the packet was dropped for every client ('Prevented sending disabled
+opcode ... to [Player: Amelia ...]' in the live log) and a client could never show or confirm the campaign the
+server had actually put it in. The state and its persistence were already correct (patch 0065); this only lets the
+confirmation through. Roadmap item 67.
+---
+ src/server/game/Server/Protocol/Opcodes.cpp | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/server/game/Server/Protocol/Opcodes.cpp b/src/server/game/Server/Protocol/Opcodes.cpp
+index 3237cacf24..fecf84ec7d 100644
+--- a/src/server/game/Server/Protocol/Opcodes.cpp
++++ b/src/server/game/Server/Protocol/Opcodes.cpp
+@@ -1429,7 +1429,7 @@ void OpcodeTable::InitializeServerOpcodes()
+     DEFINE_SERVER_OPCODE_HANDLER(SMSG_CHECK_ABANDON_NPE,                                            STATUS_UNHANDLED,   CONNECTION_TYPE_REALM);
+     DEFINE_SERVER_OPCODE_HANDLER(SMSG_CHECK_CHARACTER_NAME_AVAILABILITY_RESULT,                     STATUS_NEVER,       CONNECTION_TYPE_REALM);
+     DEFINE_SERVER_OPCODE_HANDLER(SMSG_CHECK_WARGAME_ENTRY,                                          STATUS_UNHANDLED,   CONNECTION_TYPE_REALM);
+-    DEFINE_SERVER_OPCODE_HANDLER(SMSG_CHROMIE_TIME_SELECT_EXPANSION_SUCCESS,                        STATUS_UNHANDLED,   CONNECTION_TYPE_REALM);
++    DEFINE_SERVER_OPCODE_HANDLER(SMSG_CHROMIE_TIME_SELECT_EXPANSION_SUCCESS,                        STATUS_LOGGEDIN,    CONNECTION_TYPE_REALM);
+     DEFINE_SERVER_OPCODE_HANDLER(SMSG_CLAIM_RAF_REWARD_RESPONSE,                                    STATUS_UNHANDLED,   CONNECTION_TYPE_REALM);
+     DEFINE_SERVER_OPCODE_HANDLER(SMSG_CLEAR_ALL_SPELL_CHARGES,                                      STATUS_NEVER,       CONNECTION_TYPE_INSTANCE);
+     DEFINE_SERVER_OPCODE_HANDLER(SMSG_CLEAR_BOSS_EMOTES,                                            STATUS_NEVER,       CONNECTION_TYPE_REALM);

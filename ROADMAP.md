@@ -68,6 +68,8 @@ written, not by number) or to [`ROADMAP-done.md`](ROADMAP-done.md) for shipped w
 | 63 | ✅ **done, verified live by the user** (2026_09_26_03) | the Trader's Gilded Brutosaur: kit 8702, the spellclick row, the two seated passengers (`minion 1`), their npcflags and the AI boarding (`ENTER_VEHICLE` + `ainame SmartAI`) - they mount to their seats and despawn on dismount |
 | 64 | open | a refused LFG teleport strands a member "in the dungeon" forever (found by LfgVerify) |
 | 65 | ✅ **done, verified live by the user** (2026_09_26_05) | mammoth/yak/brutosaur all seat their vendors, despawn on dismount and survive a logout/login while mounted - the recipe is in AGENTS.md |
+| 67 | open - **small, verified cause** | Chromie Time's confirmation packet is registered `STATUS_UNHANDLED`, so the client never receives `SMSG_CHROMIE_TIME_SELECT_EXPANSION_SUCCESS` (state + persistence are correct) |
+| 68 | open | a timeline'd character and the LFG random pool's era mask (patch 0075 restored the pool, so the mask is finally observable; `Amelia` is `df` yet queued `Random Classic Dungeon`) |
 | 66 | open, low priority | a worldserver **shutdown** with bots in the world asserts in `Object.h:411 GetMap` (bot player, Eastern Kingdoms) |
 
 Shipped rows of this ranking — and every other shipped item, under the **same numbers** — live in
@@ -1586,3 +1588,39 @@ not yet flushed is saved on the next boot instead.
 finalises - an ordering issue around `WorldSession::LogoutPlayer` / `World::UpdateSessions` teardown vs the bot
 framework's session cleanup - but the slice stack that reproduced it was torn down. If it is ever worth chasing,
 the first step is a core dump or `gdb` backtrace on a purposeful stop, not reading the log for a guess.
+
+### 67. Chromie Time's confirmation packet never reaches the client (registered `STATUS_UNHANDLED`) (new 2026-09-26)
+
+**The state half is verified on the user's own character:** `Amelia` (level 16) selected the `df` campaign through
+Chromie's gossip in Stormwind, and `characters.chromieTimeExpansionId` reads **16** - the record `.chromietime list`
+prints as `16 - df` - with her level inside the entry band (10..69). So the selection applied and persisted.
+
+**The client half is broken, and the live log says exactly why:**
+
+```
+Prevented sending disabled opcode [SMSG_CHROMIE_TIME_SELECT_EXPANSION_SUCCESS 0x450305] to [Player: Amelia Player-1-00000002, Account: 1]
+```
+`Opcodes.cpp` registers the opcode as
+`DEFINE_SERVER_OPCODE_HANDLER(SMSG_CHROMIE_TIME_SELECT_EXPANSION_SUCCESS, STATUS_UNHANDLED, CONNECTION_TYPE_REALM)`,
+and `WorldSession::SendPacket` refuses to send any opcode whose status is `STATUS_UNHANDLED` - so the packet is
+dropped for **every** client, and the client can never show or confirm the campaign the server has actually put it
+in. The fix is the registration status (`STATUS_LOGGEDIN`, as the other logged-in server opcodes use) - a one-line
+change shipped with this pass as patch 0084.
+
+**Not yet verified from the client** (and it cannot be from here): what the client does once that packet arrives -
+whether the campaign UI marks the active timeline and whether the CTR block applies cleanly, versus the server-side
+fields `UiChromieTimeExpansionID` / `CTROptions` that patch 0065 verified. That check belongs to the reporting user
+after the fix is promoted, and is the remaining "only a real client can confirm" gap this item exists for.
+
+### 68. A timeline'd character and the LFG random pool's era mask (now observable) (new 2026-09-26)
+
+Patch 0075 restored the random-dungeon pool (the `map != -1` guard), which makes the **era mask** wired by patch
+0065 finally observable: `LFGMgr::GetRandomAndSeasonalDungeons(..., chromieTimeExpansionMask)` filters the random
+pool to the player's timeline, and a dungeon outside it reports `LFG_LOCKSTATUS_HAS_RESTRICTION`.
+
+The live observation to start from: `Amelia` is in the **`df`** timeline (`chromieTimeExpansionId = 16`) and is
+queued for **`Random Classic Dungeon`**. Either the mask is not biting (a defect) or the queue predates the
+campaign selection (her client may have offered the entry before Chromie's option was taken). Both are worth
+settling, and the answer constrains item 49's group-filling slice in one concrete way: it must not assemble a
+**cross-era** group. Note also that the pool bots default to `df` (`Bot.ChromieTime.Expansion`), so a bot filling a
+*Classic* queue is a deliberate exception, not an accident.
