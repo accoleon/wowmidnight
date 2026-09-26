@@ -80,6 +80,7 @@ written, not by number) or to [`ROADMAP-done.md`](ROADMAP-done.md) for shipped w
 | 72 | ✅ done (slice `slice-prereq`) | `prereq_missing` per chain head: a coordinate-less guide step had no walk target (`MoveToResolved` now falls back to the giver/ender's nearest spawn) and the successor cascade missed a race/class-variant prerequisite; the 5 missing quest-giver spawns are `local_sql_fixes/world/2026_09_26_07_world_northern_stranglethorn_quest_givers.sql` (the auto-updater applies it at the next restart) — item 72 in [`ROADMAP-done.md`](ROADMAP-done.md) |
 | 73 | open - small hardening | the controller's ten function-static caches are unlocked while maps update on 4 threads (a `std::unordered_map` data race); a mutex per cache or a per-map cache |
 | 74 | open - feature, large | the client's Group Finder *list* (`CMSG_LFG_LIST_*`) is unimplemented (both opcodes `STATUS_UNHANDLED`); the **queue** works - drive LFG tests through it |
+| 75 | open - core + bot | `SatisfyQuestPreviousQuest` refuses a quest whose prerequisite this race/class can never obtain (583 behind the Horde-only 26340); fix the core rule and mirror it in the bot's gate |
 
 Shipped rows of this ranking — and every other shipped item, under the **same numbers** — live in
 [`ROADMAP-done.md`](ROADMAP-done.md) with their design, evidence and patch number.
@@ -1677,6 +1678,14 @@ whether the campaign UI marks the active timeline and whether the CTR block appl
 fields `UiChromieTimeExpansionID` / `CTROptions` that patch 0065 verified. That check belongs to the reporting user
 after the fix is promoted, and is the remaining "only a real client can confirm" gap this item exists for.
 
+**Third layer, found by the user's second test (2026-09-26):** even with both packets sent, entering a campaign played no
+animation. The reason is that a selection is not a packet at all - it is a **spell cast**. The client data ships one spell
+per timeline whose only effect is `SPELL_EFFECT_SET_CHROMIE_TIME` with the record id in its first misc value
+(`12.1.0.69875`: 832117 cata, 832121 tbc, 832122 wotlk, 832120 mop, 832118 wod, 832116 legion, 1040302 sl, 1093521 bfa,
+1153218 df; plus nine misc-0 spells that leave), and the client's animation is that cast's visual. `Player::SetChromieTime`
+only writes the update fields, so nothing ever played. `Player::CastChromieTimeSpell` (patch 0087) indexes the spells from
+`sSpellEffectStore` once and casts the one for the record, with the field write as the fallback - used by the CMSG handler,
+`.chromietime`, `.bots chromietime` and the "return to the present" gossip option.
 ### 68. A timeline'd character and the LFG random pool's era mask (now observable) (new 2026-09-26)
 
 Patch 0075 restored the random-dungeon pool (the `map != -1` guard), which makes the **era mask** wired by patch
@@ -1707,6 +1716,8 @@ now - the LFG travel path is proven - (b) source the eight instances' spawns fro
 or (c) keep instanced content out of scope and the bots in the open world.
 
 ### 70. `wowdb2`: `LFGDungeons.db2`'s `Name` column decodes one record off (new 2026-09-26)
+
+Also confirmed 2026-09-26 on `SpellName`: reading it through the package returns suffixes of other strings ("fe", "Ridge", "Despawn Kleia"), i.e. the same localized-string offset is `record_size` bytes off. The numeric columns are unaffected - the effect-277 sweep that found the timeline selection spells (18 rows, `EffectMiscValue[0]` = the record id) read correctly.
 
 Found while deriving the dungeon entrances: `wowdb2` returns the *tail* of the name - `e Hollow` for
 `Brackenhide Hollow`, `alls of Infusion` for `Halls of Infusion` - i.e. the string offset resolves one
@@ -1754,3 +1765,24 @@ are unrelated enums.
 Consequence for testing: the LFG work (items 49/52/57) has to be driven through the **queue**, not the premade list.
 Implementing the list is a subsystem (listings, applicants, role slots, the search-result packets), not a data or bot
 change, and a bot group does not need it to queue and enter.
+
+### 75. A prerequisite this player's race/class can never obtain still blocks (user correction, 2026-09-26)
+
+The user's fact, with wowhead as the source: quest **583 "Welcome to the Jungle"** is takeable by **both factions**;
+`PrevQuestID 26340 "The Hunt"` is the **Horde** breadcrumb and is correct as data - Alliance simply has no breadcrumb.
+So the item-72 successor skip for a "race/class-variant prerequisite" is wrong for 583 (it skips a quest that is
+obtainable), and the real gap is in the core:
+
+`Player::SatisfyQuestPreviousQuest` has no race/class awareness at all - a *positive* `PrevQuestID` demands the
+predecessor **rewarded**, a *negative* one demands it **in the log** - so an Alliance player is refused either way on a
+Horde-only predecessor, and every quest behind such a quest is unreachable. Fix shape (not yet implemented):
+
+* **core**: skip a prerequisite whose own `AllowableRaces`/`AllowableClasses` excludes this player (race and class only
+  - a level band can be outgrown), mirroring retail's breadcrumb semantics; and
+* **bot**: `BotQuestMgr::GetBlockingPrerequisite` must apply the same rule, and `BlockingPrerequisiteIsVariantForBot`
+  (which currently *skips* the successor) must go, so the controller falls through to the core's own `CanTakeQuest`
+  rather than being stricter than it.
+
+Verification planned: park an Alliance bot of sufficient level at Barnil Stonepot (716, spawned) on 583's accept step
+and watch it accept (the live ledger's 4 rows / 64 hits for 583 are the A-side). Data checked: `583.PrevQuestID = 26340`,
+`quest_template.AllowableRaces` / `quest_template_addon.AllowableClasses` are where the masks live in this schema.
