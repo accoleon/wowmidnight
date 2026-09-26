@@ -367,6 +367,7 @@ existing Midnight stack; the base server instructions above are unaffected unles
 |**Not grinding on quests the server cannot run** (`State::GivenUpQuests` + `AdvancePastQuest` + `REWINDS_BEFORE_GIVING_UP` + `IsQuestItemForQuest` + `quest_declined` + the PROGRESS_BAR read fix; patch 0067)|✅ **implemented + verified live (2026-09-26)** — a quest whose objective progress does not move across 3 rewinds is given up on for the route and its steps are skipped as a unit (26209, 26569, 176 live), a structural decline is recorded once as `quest_declined` and skipped (26215) with its successors (26228+), the quest-item path only accepts *this quest's* item, and a PROGRESS_BAR objective is no longer read as trackable. The pool's log turned from one quest's rewind loop into real questing (`hunting 'Kobold Miner' for quest 47`); see *Not grinding on quests the server cannot run*|
 |**Rotation condition stack gates** (`self_aura_stacks` / `target_aura_stacks` + the frost mage Ice Lance row + the ClassCodex stack rule; patch 0069)|✅ **implemented + verified live (2026-09-26)** — the first reviewed ClassCodex stack gate ships (spec 64, spell 30455, **2 stacks of aura 44544**), placed at index 2 by `PRIORITY_OVERRIDES` so a proc consumer is actually reached; the manager loads 101 conditions and the row is live in the schema; a withholding gate logs why (`rotation spell 30455 waits for 2 stack(s) of its own aura 44544 (has N)`). The remaining codex steps need a timer column or a proc provider this tree's spell scripts do not produce (no Icicles/Freezing); see *ClassCodex → the compiled rotation*|
 |**Travel executor — the teleport spell** (`BotTravelMgr::LoadTeleports`/`PriceTeleport` + `BotQuestMgr::UpdateTeleportPlan` + `Bot.Travel.Teleport`; patch 0070; roadmap item 5's last crossing mode)|✅ **implemented + verified live (2026-09-26)** — 709 teleport spells indexed (portals that create an object for others excluded, instance-bound landings skipped); a bot's own teleports are its known spells plus the on-use spells of the items it carries, priced as cast + 10 s + the walk from the landing, and only when the landing is on the destination's map and ≥100 yd nearer to it than the bot is. Live: a parked mage 2 200 yd from Stormwind priced `teleport 19 s` against `walk 322 s`, cast 42710 and `landed on map 0 at (-8388, 263)`; a spell whose cast does not move the bot is retired for the session|
+|**Measured hop times** (`characters.bot_travel_hop` + `LoadTravelHops`/`MeasuredHop`/`RecordTravelHop` + the taxi/protransit plan hooks; patch 0072; roadmap item 5's last slice)|✅ **implemented + verified live (2026-09-26)** — every flight/ride a bot really takes is timed and averaged into `bot_travel_hop` (keyed by the hop); the estimator then prefers it for that exact hop and says so (`taxi 90 s (node 583 -> 584, 2 hop(s), 53 s in the air (measured)`); the loader reports `4 measured travel hop(s) loaded` after a few minutes of the pool taking taxis|
 |**ClassCodex-derived cleave gates** (`min_targets` for the steps the client's per-situation lists mark AoE-only; roadmap item 2, `2026_09_25_04_characters_bot_rotation_codex.sql`)|✅ **implemented + verified live (2026-09-25)** — the SBA list is not situation-aware, so six AoE steps were cast on a single target (frost mage Blizzard, frost DK Frostscythe, feral Swipe/Primal Wrath, devastation Pyre, assassination Crimson Tempest); A/B on a parked frost mage: no `190356` against one mob, `190356` ×4 in a 5-mob murloc camp; plus the reviewed havoc Metamorphosis-form steps (`210152` landed in demon form, gated off outside it); see *ClassCodex → the compiled rotation*|
 |**Travel executor — the taxi** (`BotTravelMgr::BoardTaxi` + `BotQuestMgr::UpdateTravelPlan` + `Bot.Travel.Taxi`, patches 0057/0058)|✅ **implemented + verified live (2026-09-25)** — `travelling by taxi: 34 s vs walk 137 s (node 2 -> 582, 1 hop(s), 32 s in the air, fare 0 copper, walk 5 yd to the master + 0 yd from the landing)` → `boarded the taxi` → `landed from the taxi (node 582)`, and the cursor moved on from Goldshire; a destination lying between its own node and another loses the price and is walked, and a hop with no node near it records `no_travel_mode`|
 |**Travel executor — the mount** (`BotTravelMgr::EnsureMountAbility`/`TryStartMount`, patch 0057)|✅ **implemented + verified live (2026-09-25)** — the client's own data already gives a level-10 bot the riding skill and its mount spells (a fresh level-12 bot had `SKILL_RIDING` 150 and knew spell 458 before any bot code ran), so the bot-side path fills gaps (level-tier riding, a mount the core says it can summon) and casts the summon when riding beats walking; the estimate prints the real speed (`already mounted, 14.0 yd/s`) and prices an already-mounted bot at the speed it has|
@@ -1959,6 +1960,24 @@ Not done, deliberately: a **cross-map** teleport (the mode prices a landing on t
 only; the portal and transit modes already cross and the route travel drives those), and Zygor's
 per-step `nohearth` switch - **no compiled guide uses it** (`nohearth` appears in the parser and in
 zero guide files), so wiring it would be untestable.
+
+### Measured hop times (2026-09-26, patch 0072)
+
+Roadmap item 5's last slice, and the end of the travel work: the estimator's own formula was good
+but a real hop is real. `characters.bot_travel_hop` (`kind`, `source`, `destination`, `stop_a`,
+`stop_b` -> `seconds`, `samples`) holds the wall-clock seconds of every flight and ride the bots
+have actually taken, averaged over the trips that produced them (a hop that took no time at all is
+not a measurement and is dropped). The taxi plan stamps `state.TaxiBoardedMs` when it boards and
+records on landing; the transit plan stamps on boarding and records when it steps off;
+`BotTravelMgr::MeasuredHop` then replaces the formula for that exact hop - the same node pair for a
+flight, the same (transport, boarding dock, landing dock) for a ride - and both notes say
+`measured`, so an estimate's provenance is readable.
+
+```
+BotTravelMgr: measured hop kind 1 (596 -> 5, stops 0/0) took 43 s; its average is now 43 s
+BotTravelMgr: 4 measured travel hop(s) loaded (the estimator prefers them over its own formula)
+Bot 'X' step N travel estimate to (...): ..., taxi 90 s (node 583 -> 584, 2 hop(s), 53 s in the air (measured), fare 10 copper, ...)
+```
 
 ### A mounted bot cannot cast (patch 0059, 2026-09-25)
 
