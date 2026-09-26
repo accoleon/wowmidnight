@@ -1351,6 +1351,17 @@ accessory rows disagree on the seat mapping). Deliberately not adopted: the `FOR
 `npcflag |= 0x01000000` (SPELLCLICK) on 305 (that is for riding the *spawned* 305 as an NPC), and its
 `summontype 3 / 600000` (our rows mirror the three working mounts: `6 / 30000`).
 
+**And the row was inert without its enabler** (third field taken from that file): our `creature_template` rows for
+231085/231086 carried `ainame = ''`, so the worldserver skipped them at every boot -
+
+```
+SmartAIMgr::LoadSmartAIFromDB: Creature entry (231085) is not using SmartAI, skipped loading.
+SmartAIMgr::LoadSmartAIFromDB: Creature entry (231086) is not using SmartAI, skipped loading.
+```
+
+- so `SMART_ACTION_ENTER_VEHICLE` never executed and the passengers never boarded. `ainame = 'SmartAI'` is now set
+for both (the file's rows carry it for the same reason); this boot logs no such line for either entry.
+
 Original options, should the AI row not be enough:
 1. find this client's ride spell for creature 305 (a `SpellName.db2` name search; `hotfixes.spell_name` carries only
    overrides and does not name any of 61424/122729/465235) and point the spellclick row at it;

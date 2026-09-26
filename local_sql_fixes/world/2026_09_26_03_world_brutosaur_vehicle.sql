@@ -72,6 +72,13 @@ INSERT INTO `vehicle_template_accessory`
 UPDATE `creature_template` SET `npcflag` = `npcflag` | 0x00200000 WHERE `entry` = 231085; -- AUCTIONEER
 UPDATE `creature_template` SET `npcflag` = `npcflag` | 0x04000000 WHERE `entry` = 231086; -- MAILBOX
 
+-- ...and they must actually run SmartAI, or their rows are inert: the worldserver said so at every boot -
+--   SmartAIMgr::LoadSmartAIFromDB: Creature entry (231085) is not using SmartAI, skipped loading.
+-- so the `SMART_ACTION_ENTER_VEHICLE` rows of section 6 never executed and the passengers never boarded.
+-- `SQL Fixe.sql`'s rows carry `AIName = 'SmartAI'` for exactly this reason (its other cosmetic fields,
+-- `IconName 'Buy'`/`'mail'`, are not needed).
+UPDATE `creature_template` SET `ainame` = 'SmartAI' WHERE `entry` IN (231085, 231086);
+
 -- ===========================================================================
 -- 4) where a passenger lands when it steps off - pure additions (we have no rows for these seats)
 -- ===========================================================================
