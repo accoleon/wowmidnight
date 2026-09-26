@@ -187,6 +187,10 @@ def compute_min_levels(dbc_dir, rotations):
 PRIORITY_OVERRIDES = {
     258: [32379],  # shadow priest: Shadow Word: Death (execute below 20%)
     64: [30455],   # frost mage: Ice Lance (the Fingers-of-Frost stack consumer -
+    263: [470057, 470411],  # enhancement: Voltaic Blaze (the Flame Shock remaining-time window)
+                              # and the Flame Shock button it refreshes. Neither is reachable where
+                              # Blizzard's list puts them (15 and 11, behind fillers/imbues), and a
+                              # timer gate is only *evaluated* while the steps above it fail.
                    # a proc consumer that sits behind the fillers in Blizzard's list
                    # is never reached; its stack gate is what makes it safe early)
 }
