@@ -535,7 +535,7 @@ Implemented 2026-09-25 as patch 0036 - see **item 25** below, and the AGENTS.md 
 reason keys and the live evidence. The optional `.bots problems [--fixed]` command (RBAC, like `.bots rotation`) to list and
 close rows without SQL is **done** — see item 28 (patch 0039).
 
-### 10. Phase-aware target search — 🔶 investigation done + ledger recording shipped 2026-09-25 (patch 0050); phasing the bot in is open
+### 10. Phase-aware target search — ✅ done 2026-09-25 (patch 0050 named the pathological case, patch 0056 steps the bot into the phase; see item 41)
 
 Observed while setting up the item-27 live test: Westfall's `Defias Pillager` spawns carry
 `creature.PhaseId = 226` in the world DB, so a bot that is not in that phase cannot see them
@@ -588,7 +588,7 @@ phase(s) of creature entry 41762 for its current step`, and the bot then fought 
 as unreachable. The `target_phased` row's `last_seen` did not move during the re-run, i.e. the
 defect is no longer reported once the bot can reach it.
 
-### 8. Carry the item id in the compiled guide route (legacy `4.5`)
+### 8. Carry the item id in the compiled guide route (legacy `4.5`) — ✅ done 2026-09-25 (patch 0040; see item 29)
 
 Patch 0015 follow-up. `bot_guide_step` has no `item_id` column, so the guide compiler drops
 the `##<id>` on `use`/`cast` steps and the runtime infers the quest item from the inventory
