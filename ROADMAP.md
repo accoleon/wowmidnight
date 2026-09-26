@@ -2059,7 +2059,7 @@ stay as the A-side record.
 Found by the `RotationTimer` slice while placing the Voltaic Blaze row (item 2). 33757 Windfury Weapon and 318038
 Flametongue Weapon apply a *weapon enchant*, not a unit aura whose id is their own, so
 `BotRotationMgr::DefaultGatesPass`'s "skip a positive spell while its own aura is up" rule never holds for them:
-a bot re-casts the imbue on every GCD (measured ~40 times a minute on a level-30 shaman), and because the imbue sits
+a bot re-casts the imbue whenever the GCD allows (measured on a level-30 shaman: 78 casts of 318038 in 235 s, 64 of 33757 in 209 s - ~20 and ~18 a minute), and because the imbue sits
 high in Blizzard's priority list, every step behind it is starved - which is how a spec can look like "the rotation
 does nothing" while it is in fact firing an imbue at the GCD cap.
 

@@ -3239,13 +3239,12 @@ Three data facts the review found, all from this build rather than the prose:
 
 * `470057`'s Flame Shock application is **dead**: the server prints `Spell `470057` Effect `Index: EFFECT_0,
   Effect: SPELL_EFFECT_2` of script `spell_sha_voltaic_blaze` did not match dbc effect data - handler bound to
-  hook `OnEffectHitTarget` of SpellScript won't be executed`, because `spell_shaman.cpp`'s `ApplyFlameShock`
-  is bound to EFFECT_0 + school damage while the client's effect 0 is a DUMMY. Its damage (1259101) hangs off
+  hook `OnEffectHitTarget` of SpellScript won't be executed`, because `spell_shaman.cpp`'s `spell_sha_voltaic_blaze` (the class at line 3233) registers `ApplyFlameShock` (line 3261) on EFFECT_0 + school damage while the client's effect 0 is a DUMMY. Its damage (1259101) hangs off
   the hero/talent-gated override aura 470058, so a talent-less bot's only gain from it is Maelstrom Weapon.
 * Blizzard's **elemental** SBA list does not ship `470057` at all, although the codex's elemental single-target
   list is where the timer prose lives; carrying it there needs a `CLASSDEX_EXTRA_STEPS` entry (text in the
   slice's report, `ROADMAP.md` item 2).
 * The Flame Shock button is **starved by the imbues**: 33757 Windfury Weapon and 318038 Flametongue Weapon
   apply no unit aura carrying their own id, so the default "skip while its own aura is up" gate never holds and
-  the bot re-casts the imbue every GCD (~40 times a minute, measured). That is a *spec-wide* gap - it starves
+  the bot re-casts the imbue every GCD (measured: 78 casts of 318038 in a 235 s elemental window and 64 of 33757 in 209 s, i.e. ~20 and ~18 a minute - whenever the GCD allows). That is a *spec-wide* gap - it starves
   every step behind the imbues - and it is roadmap item 78.
