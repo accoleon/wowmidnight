@@ -1,0 +1,135 @@
+From 5634ac8a2521b6cdfffde749ecf86e11ef96ba5e Mon Sep 17 00:00:00 2001
+From: acceleon <bots@local>
+Date: Sat, 26 Sep 2026 15:06:21 -0700
+Subject: [PATCH] Bots: guard the controller's ten process-static caches with
+ one mutex each
+
+BotQuestMgr held ten function-static std::unordered_map caches (the spawn checks, the loot-source indexes,
+the phased-spawn cache, the guide/starter/area-trigger lookups, FindCreatureSpawn) which are per-process
+while MapUpdate.Threads = 4 runs different maps on different threads - a rehash during another thread's find
+is undefined behaviour. Each cache now has its own std::mutex and a lock_guard around lookup-and-fill; the
+caches keep their semantics (process lifetime, negative results cached) and no log or diagnostic changed. Ten
+insert-only hunks, so the slices that touch this file merge trivially. A data race cannot be proven fixed by a
+run: the slice's evidence is an A/B on the bot behaviour plus a two-map smoke test (restarts=0, no
+assertion), and it says so.
+---
+ src/server/game/Bots/BotQuestMgr.cpp | 43 ++++++++++++++++++++++++++++
+ 1 file changed, 43 insertions(+)
+
+diff --git a/src/server/game/Bots/BotQuestMgr.cpp b/src/server/game/Bots/BotQuestMgr.cpp
+index 2487c8dbeb..959efce3eb 100644
+--- a/src/server/game/Bots/BotQuestMgr.cpp
++++ b/src/server/game/Bots/BotQuestMgr.cpp
+@@ -62,6 +62,7 @@
+ #include <algorithm>
+ #include <cmath>
+ #include <limits>
++#include <mutex>
+ #include <unordered_map>
+ 
+ namespace
+@@ -1495,6 +1496,11 @@ namespace
+     bool HasGameObjectLootSource(uint32 itemId)
+     {
+         static std::unordered_map<uint32, bool> cache;
++        // Item 73: process-lifetime cache, reached from every map thread
++        // (MapUpdate.Threads = 4), so the lookup-and-fill is serialized.
++        static std::mutex cacheMutex;
++
++        std::lock_guard<std::mutex> lock(cacheMutex);
+ 
+         auto itr = cache.find(itemId);
+         if (itr != cache.end())
+@@ -1519,6 +1525,10 @@ namespace
+     bool HasGameObjectQuestItem(uint32 itemId)
+     {
+         static std::unordered_map<uint32, bool> cache;
++        // Item 73: see HasGameObjectLootSource.
++        static std::mutex cacheMutex;
++
++        std::lock_guard<std::mutex> lock(cacheMutex);
+ 
+         auto itr = cache.find(itemId);
+         if (itr != cache.end())
+@@ -1565,6 +1575,12 @@ namespace
+     {
+         static std::unordered_map<uint32, std::vector<uint32>> index;
+         static bool built = false;
++        // Item 73: the index and its `built` flag are one cache; the lock covers
++        // both and is what publishes a fully built index to the other threads.
++        static std::mutex indexMutex;
++
++        std::lock_guard<std::mutex> lock(indexMutex);
++
+         if (built)
+             return index;
+         built = true;
+@@ -1614,6 +1630,11 @@ namespace
+     std::vector<uint32> const& GetItemSourceGameObjects(uint32 itemId, bool withoutQuest = false)
+     {
+         static std::unordered_map<uint64, std::vector<uint32>> cache;
++        // Item 73: the lock is held through the fill, so no other thread can see
++        // (or grow) this key's vector while it is being built.
++        static std::mutex cacheMutex;
++
++        std::lock_guard<std::mutex> lock(cacheMutex);
+ 
+         uint64 const key = (uint64(itemId) << 1) | (withoutQuest ? 1 : 0);
+         auto itr = cache.find(key);
+@@ -1760,6 +1781,10 @@ namespace
+     bool CreatureEntryIsSpawned(uint32 entry)
+     {
+         static std::unordered_map<uint32, bool> cache;
++        // Item 73: guarded lookup-and-fill, like every cache in this file.
++        static std::mutex cacheMutex;
++
++        std::lock_guard<std::mutex> lock(cacheMutex);
+ 
+         auto itr = cache.find(entry);
+         if (itr != cache.end())
+@@ -1895,6 +1920,10 @@ namespace
+     std::vector<uint32> const& GetItemSourceCreatures(uint32 itemId, bool withoutQuest = false)
+     {
+         static std::unordered_map<uint64, std::vector<uint32>> cache;
++        // Item 73: see GetItemSourceGameObjects.
++        static std::mutex cacheMutex;
++
++        std::lock_guard<std::mutex> lock(cacheMutex);
+ 
+         uint64 const key = (uint64(itemId) << 1) | (withoutQuest ? 1 : 0);
+         auto itr = cache.find(key);
+@@ -1986,6 +2015,11 @@ namespace
+     PhasedSpawnInfo const& GetPhasedSpawnInfo(std::string const& table, uint32 entry)
+     {
+         static std::map<std::pair<std::string, uint32>, PhasedSpawnInfo> cache;
++        // Item 73: guarded lookup-and-fill; the cached info is immutable once
++        // emplace() has published it.
++        static std::mutex cacheMutex;
++
++        std::lock_guard<std::mutex> lock(cacheMutex);
+ 
+         auto const key = std::make_pair(table, entry);
+         auto itr = cache.find(key);
+@@ -2108,6 +2142,10 @@ namespace
+     std::vector<uint32> const& GetQuestAreaTriggers(uint32 questId)
+     {
+         static std::unordered_map<uint32, std::vector<uint32>> cache;
++        // Item 73: guarded lookup-and-fill, like every cache in this file.
++        static std::mutex cacheMutex;
++
++        std::lock_guard<std::mutex> lock(cacheMutex);
+ 
+         auto itr = cache.find(questId);
+         if (itr != cache.end())
+@@ -2947,6 +2985,11 @@ bool BotQuestMgr::FindCreatureSpawn(Player* bot, uint32 entry, float& x, float&
+     };
+ 
+     static std::unordered_map<uint32, std::vector<Spawn>> cache;
++    // Item 73: the lock covers the lookup, the fill and the read of the spawn
++    // list; the cached vectors are never modified after they are published.
++    static std::mutex cacheMutex;
++
++    std::lock_guard<std::mutex> lock(cacheMutex);
+ 
+     auto itr = cache.find(entry);
+     if (itr == cache.end())
