@@ -701,7 +701,7 @@ and every bot enters the **Dragon Isles** timeline (16) automatically on reachin
 
 ### Session 9, second half: what the monitoring pass turned into
 
-**Series: 70 patches** (`0067` through `0070`); the world-data fixes are a local SQL file, and the
+**Series: 71 patches** (`0067` through `0071`); the world-data fixes are a local SQL file, and the
 rotation data/tooling is committed beside the series. The pool runs `Bot.AutoLogin.Min = 20` /
 `Max = 40` (21 online while a test bot was being used, 5-bot era is over) and every bot enters the
 **Dragon Isles timeline** on reaching level 10.
@@ -712,6 +712,7 @@ rotation data/tooling is committed beside the series. The pool runs `Bot.AutoLog
 | A declined quest's successors are skipped too | `0068` | 40 × `skipping quest 26228 as well: its prerequisite 26215 was given up on for this route` |
 | Rotation condition stack gates (item 2) + the frost mage Ice Lance row | `0069` + `tools/rotation-compiler/*` + `local_sql_fixes/characters/2026_09_26_00_*` | `rotation spell 30455 waits for 2 stack(s) of its own aura 44544 (has 1)` then `rotation cast spell 30455`; the row is `spec 64, spell 30455, self_aura 44544, self_aura_stacks 2` and the spell moved from index 6 to 2 |
 | The teleport travel mode (item 5) | `0070` | `teleport 19 s vs walk 322 s (teleport 'Dustwallow to Stormwind Teleport' (spell 42710), 62 yd from the landing)` → `took the teleport spell 42710 and landed on map 0 at (-8388, 263)` |
+| A prerequisite that can never be taken cascades to its successors | `0071` | `skipping quest 26257 as well: its prerequisite 26252 cannot be obtained (no starter of any kind)` |
 | World data: 27 quest starters, 1 gameobject starter, 1 drop source | `local_sql_fixes/world/2026_09_26_01_world_quest_relations.sql` | the file applied as RELEASED with no updater error; `creature_queststarter` for the sampled quests 65118/65120/65992/70124/72709 present, `gameobject_queststarter` for 66000 present, `creature_loot_template.Item = 58952` present (the fork's own row); every row carries its evidence and the file lists what it deliberately did **not** touch |
 
 **New roadmap items recorded this session** (all with the evidence in their section): **45** creature
@@ -720,6 +721,13 @@ accept it), **46** quest 26209's objectives are spawn-less and its item has no e
 user's call), **47** every created character carries weekly auto-push quest 55660 "Time Trials" as
 COMPLETE with no ender, **49** the LFG random pool is empty dataset-wide (67 random records, 0 with a
 map difficulty), **50** the declined-quest cascade (fixed by `0068`).
+
+**Shipped image verified (2026-09-26):** `worldserver --version` = the series tip
+(`47a045474623`, bots branch), `RestartCount = 0`, and on the *image* binary: `.chromietime list`
+returns the 9 records, `.bots chromietime Trailbot` → `is in Chromie Time 16 - df (expansion mask
+0x200, content tuning 2907)`, the manager loads `101 condition(s)` (the stack gate), the travel
+manager logs `7 travel modes ... 709 teleport spell(s) indexed`, and the pool is `20 enabled of 26
+rostered, 20 online`.
 
 **Next (in priority order, untouched):** item 2's remaining codex gates (a timer column and the
 proc-provider passives this tree's scripts do not produce - no Icicles/Freezing anywhere), item 5's
