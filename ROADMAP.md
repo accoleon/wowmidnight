@@ -67,7 +67,7 @@ written, not by number) or to [`ROADMAP-done.md`](ROADMAP-done.md) for shipped w
 | 62 | open | an objective whose quest item the bot cannot obtain (quests 26674, 26720) |
 | 63 | ✅ **done, verified live by the user** (2026_09_26_03) | the Trader's Gilded Brutosaur: kit 8702, the spellclick row, the two seated passengers (`minion 1`), their npcflags and the AI boarding (`ENTER_VEHICLE` + `ainame SmartAI`) - they mount to their seats and despawn on dismount |
 | 64 | open | a refused LFG teleport strands a member "in the dungeon" forever (found by LfgVerify) |
-| 65 | ✅ fixed in the core (0083) - awaiting the user's mount test | mammoth/yak passengers stood on the ground: `Vehicle::InstallAccessory` now boards them via `Unit::EnterVehicle` (the Brutosaur's proven path) |
+| 65 | open, **low priority** | mammoth/yak passengers stand on the ground (correct despawn); a core re-board was attempted and reverted - a second board aborts the join and unsummons the accessory, so the fix must board once, replacing the spellclick board |
 | 66 | open, low priority | a worldserver **shutdown** with bots in the world asserts in `Object.h:411 GetMap` (bot player, Eastern Kingdoms) |
 
 Shipped rows of this ranking — and every other shipped item, under the **same numbers** — live in
@@ -1458,8 +1458,34 @@ vehicle). The Brutosaur's rows had 0 and its passengers persisted after a dismou
 mammoth's and the yak's (item 63). The **drop-off** above is unaffected by that column - a minion seats exactly the
 same way, and all three mounts show it.
 
-**FIXED PROPERLY, in the core (2026-09-26, patch 0083): `Vehicle::InstallAccessory` now seats an accessory with a
-named seat through the engine's own ride path as well.** The cause was measured, not guessed:
+**ATTEMPTED IN THE CORE AND REVERTED (patch 0083, 2026-09-26) - a *second* board unsummons the accessory.**
+
+The attempt: `Vehicle::InstallAccessory` additionally called `accessory->EnterVehicle(_me, seatId)` (the engine's
+hardcoded ride aura with the named seat - the mechanism behind the Brutosaur's correct placement) *after* the
+existing `HandleSpellClick` board. It made everything worse, live:
+
+* the Brutosaur's passengers went back to standing on the ground;
+* the mammoth's and the yak's passengers stood on the ground and **despawned immediately, even while the player
+  stayed mounted**.
+
+Cause: re-boarding an accessory that is *already* seated drives `Unit::_EnterVehicle`'s "the unit will reenter in
+a new seat" path - it removes the old `SPELL_AURA_CONTROL_VEHICLE` and schedules a fresh `VehicleJoinEvent`, and
+when that join does not complete, `VehicleJoinEvent::Abort` **unsummons the accessory** (the same abort path that
+swallowed Hakmud when the AI bid for a seat the install had taken). So the rule this item now carries is: **board
+an accessory exactly once**, and never add a board beside the existing one.
+
+Reverted the same hour (the commit dropped from `bots`, the image rebuilt from the previous commit, the series back
+to 82 patches), which restored the known-good state: the Brutosaur correct (its spellclick call *fails* - 465235 is
+not a ride aura - so only its AI's board seats it), and the mammoth and the yak back to standing on the ground with
+a correct despawn on dismount.
+
+**For a future attempt** - the diagnosis below still holds, and the shape of a *safe* fix follows from it: board
+once, through the direct path, **replacing** the spellclick board rather than adding to it (i.e. when a named seat
+is requested, do not run `HandleSpellClick` for the board at all), and accept that its conditions and
+`OnSpellClick` hook then need another home. That is a real core change with a wide blast radius (every vehicle
+accessory), so it wants its own slice and its own test matrix, not a quick patch.
+
+**The measured cause of the misplacement, for the record:**
 
 * the installer boarded via `Unit::HandleSpellClick`, which casts the **database's** `npc_spellclick_spells` spell.
   For a player mount that spell is a *mount* aura cast on the vehicle (mammoth `61424`, yak `122729`): it seats the
