@@ -41,8 +41,8 @@ Compose, per <https://trinitycore.info/install/Core-Installation/Docker>.
 
 | Component | Status |
 |---|---|
-| TrinityCore source (`trinitycore/`) | ✅ `origin/master` = `a352b1fa90` (2026-09-25); the framework lives on the **`bots`** branch = `acfe74d712` — an **82-patch series** that applies cleanly to `origin/master` |
-| Docker image | ✅ `trinitycore/trinitycore:local` = `acfe74d71261` (series tip; `./build-trinitycore.sh`, re-stood on the live stack by `./work.sh promote` on **2026-09-26 19:33**) |
+| TrinityCore source (`trinitycore/`) | ✅ `origin/master` = `a352b1fa90` (2026-09-25); the framework lives on the **`bots`** branch = `8c3af7721485` — a **102-patch series** that applies cleanly to `origin/master` |
+| Docker image | ✅ `trinitycore/trinitycore:local` = `8c3af7721485` (`096d1bd2ad4a`) — the 102-patch series tip, re-stood on the live stack **2026-09-26 23:01 UTC** (the running worldserver prints `TrinityCore rev. 8c3af7721485 2026-09-26 16:00:26 -0700 (bots branch)`; the earlier promote was `acfe74d71261` at 19:33) |
 | Bot framework (patches 0078–0082) | ✅ live: the triage ledger's `Decision` column + `.bots problems decide` (0078), the reward to the quest's own ender (0079), the Dungeon Finder queue slice (`BotLfgMgr`, 0080), the homeless NPCs' paid gossip clue (0081), Zygor's reward-selection rule (0082) |
 | Per-slice stacks (parallel agents) | ✅ `./stack.sh` + `./dev-loop.sh --stack` + `./work.sh integrate\|promote` ([docs/dev-stacks.md](docs/dev-stacks.md)) — portless stacks on btrfs-reflinked DB clones |
 | Client-data queries | ✅ `dev-tools/wowdb2` (and the `wow_db2` oh-my-pi tool): 374 DB2 layouts, drift-checked |
@@ -88,7 +88,7 @@ existing Midnight stack; the base server instructions above are unaffected unles
 `Bot.Enabled` is on.
 
 > **Packaging (current: the 2026-09-24 hybrid workflow).** The framework is developed on a local
-> **`bots`** branch in `trinitycore/` (HEAD `acfe74d712`, **82 commits**, promoted to the live stack
+> **`bots`** branch in `trinitycore/` (HEAD `8c3af7721485`, **102 commits**, promoted to the live stack
 > 2026-09-26) and **published** as the
 > out-of-tree series `local_sql_fixes/cpp/patches/` by `local_sql_fixes/cpp/work.sh publish`
 > (`integrate` replays `slice/*` branches onto `bots` first; `promote` rebuilds the image and
@@ -137,8 +137,9 @@ existing Midnight stack; the base server instructions above are unaffected unles
 
 ### Status
 
-Current state — series tip **0082** (82 patches, `acfe74d712`, **promoted to the live stack 2026-09-26
-19:33**). The per-patch record with its evidence is in
+Current state — series tip **0102** (102 patches, `8c3af7721485`, **promoted to the live stack 2026-09-26
+23:01 UTC**: the running worldserver prints `TrinityCore rev. 8c3af7721485 2026-09-26 16:00:26 -0700 (bots
+branch)`). The per-patch record with its evidence is in
 [`ROADMAP-done.md`](ROADMAP-done.md); the older narrative is in
 [`docs/history/framework-log.md`](docs/history/framework-log.md).
 
@@ -1005,7 +1006,9 @@ stacks of {id}", self side only; a target-side count is reported instead of gues
 
 Nothing else from the codex became expressible: this tree has **no Icicles/Freezing code at all**
 (the sibling `stefalwow` tree does), so a Glacial Spike (5 Icicles) or Freezing-stack row would be
-dead data; the timers and the unlearned proc providers stay open on item 2.
+dead data; the unlearned proc providers stay open on item 2 (the **timer half** followed as patch 0100 -
+`self_aura_remaining_max_ms`/`target_aura_remaining_max_ms` plus the spec-263 Voltaic Blaze/Flame Shock
+row; see *Aura timer gates*).
 
 ### Bot autogearing — Zygor gear advisor compiled (2026-09-25)
 
@@ -1229,9 +1232,10 @@ Bot 'Everard' step 118 (accept) quest 26573: cannot take the quest: prerequisite
 With the bot at the ender (`ender 43221` = creature spawn `334814` at `-9212.2, -2215.4, 66.2` map 0), the same
 step completes and the quest leaves the class: `Bot 'Everard' turned in quest 26571 (quest level 25, bot level
 25, 3450 xp)` with `character_queststatus_rewarded (10, 26571)` afterwards. **Walking to the ender's own spawn
-when the turn-in step has no coordinate is still open** - it is adjacent to roadmap item 60 (which owns *which*
-source the reward is offered to, patch 0079), not a reward-selection question, so it was deliberately not
-folded into this slice.
+when the turn-in step has no coordinate** was deliberately not folded into this slice (it is adjacent to
+roadmap item 60, which owns *which* source the reward is offered to, patch 0079, not a reward-selection
+question) - it shipped separately as **patch 0086** (`MoveToResolved` falls back to the giver/ender's nearest
+spawn; verified live in `slice-prereq`: `Bot 'Levelbot' turned in quest 195`, `Bot 'Everard' turned in quest 186`).
 
 Hunks: `BotGearMgr.{h,cpp}` (the pick and its `BotRewardPick`), and `BotQuestMgr.cpp` **only** inside
 `SendQuestReward` (its doc comment and the pick/log block, lines ~1281-1316) - disjoint from patch 0079's
