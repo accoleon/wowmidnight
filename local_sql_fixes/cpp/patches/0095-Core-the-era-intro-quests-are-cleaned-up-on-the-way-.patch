@@ -1,0 +1,133 @@
+From 16caa2e730b013e2306905614d5707c9e09ac3f0 Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Sat, 26 Sep 2026 14:53:02 -0700
+Subject: [PATCH] Core: the era intro quests are cleaned up on the way back
+ too, and retired ones always
+
+A client test found the gap: the hygiene ran only where the offer runs, so "return to the present" left
+every era's breadcrumb in the log, and a *retired* one (AddQuest fails a breadcrumb whose target quest the
+character's level cannot reach) stayed even on a switch - where it still blocks
+SatisfyQuestDependentBreadcrumbQuests for its own target and blocks the re-offer, whose gate is
+GetQuestStatus == NONE.
+
+RemoveStaleChromieIntroQuests now runs at the top of Player::CastChromieTimeSpell, i.e. for every explicit
+timeline change: a FAILED breadcrumb goes whichever era is chosen, an INCOMPLETE one goes unless it belongs
+to the era being entered, and "return to the present" keeps none. The era table moved to file scope (above
+both users) so the helper and the offer share one copy.
+---
+ src/server/game/Entities/Player/Player.cpp | 82 ++++++++++++++--------
+ 1 file changed, 53 insertions(+), 29 deletions(-)
+
+diff --git a/src/server/game/Entities/Player/Player.cpp b/src/server/game/Entities/Player/Player.cpp
+index 9bc70280a6..b1fd61fc45 100644
+--- a/src/server/game/Entities/Player/Player.cpp
++++ b/src/server/game/Entities/Player/Player.cpp
+@@ -31898,6 +31898,51 @@ void Player::SetChromieTime(int32 expansionId)
+     PhasingHandler::OnConditionChange(this);
+ }
+ 
++namespace
++{
++    /// The era intro quests, per UIChromieTimeExpansionInfo record id. Both ids of every pair were
++    /// validated against this world DB: each exists and carries the faction mask its column implies
++    /// (65436 Alliance / 65435 Horde for Dragonflight, 60545/61874 Shadowlands, ...).
++    struct ChromieIntroQuest { int32 ExpansionId; uint32 AllianceQuest; uint32 HordeQuest; };
++    constexpr ChromieIntroQuest ChromieIntroQuests[] =
++    {
++        {  5, 60891, 60887 },  // Cataclysm              (A: Eastern Kingdoms / H: Kalimdor)
++        {  6, 60959, 60961 },  // Burning Crusade        (Outland)
++        {  7, 60962, 60963 },  // Wrath of the Lich King (Northrend)
++        {  8, 60125, 60126 },  // Mists of Pandaria      (To Pandaria!)
++        {  9, 60969, 60968 },  // Warlords of Draenor    (Draenor)
++        { 10, 60971, 60970 },  // Legion                 (Broken Isles)
++        { 14, 60545, 61874 },  // Shadowlands            (A Chilling Summons)
++        { 15, 53370, 53372 },  // Battle for Azeroth     (Hour of Reckoning)
++        { 16, 65436, 65435 },  // Dragonflight           (The Dragon Isles Await)
++    };
++
++    /// Take the intro quests a character should no longer carry out of the log, the way retail's
++    /// timeline switch does: every *other* era's incomplete breadcrumb goes, and - whichever era is
++    /// being selected - one this character's level already retired (`Player::AddQuest` fails a
++    /// breadcrumb whose target it cannot take, and a FAILED row still sits in the log and still blocks
++    /// `SatisfyQuestDependentBreadcrumbQuests` for its own target). A rewarded or completed one stays.
++    /// \a keepExpansionId is the era being selected, or 0 for "return to the present", which keeps
++    /// none of them.
++    void RemoveStaleChromieIntroQuests(Player* player, int32 keepExpansionId)
++    {
++        for (ChromieIntroQuest const& intro : ChromieIntroQuests)
++        {
++            uint32 const questId = (player->GetTeam() == ALLIANCE) ? intro.AllianceQuest : intro.HordeQuest;
++            QuestStatus const status = player->GetQuestStatus(questId);
++
++            bool const retired = status == QUEST_STATUS_FAILED;
++            bool const leftBehind = status == QUEST_STATUS_INCOMPLETE && intro.ExpansionId != keepExpansionId;
++            if (!retired && !leftBehind)
++                continue;
++
++            TC_LOG_INFO("bots", "Chromie Time: removing the {} {} intro quest {} from the log (player {})",
++                retired ? "retired" : "incomplete", intro.ExpansionId, questId, player->GetName());
++            player->RemoveActiveQuest(questId, false);
++        }
++    }
++}
++
+ void Player::OfferChromieTimeIntroQuest(int32 expansionId)
+ {
+     if (expansionId <= 0)
+@@ -31913,41 +31958,16 @@ void Player::OfferChromieTimeIntroQuest(int32 expansionId)
+     // (e.g. 65436 mask 6130900294268439629 = Alliance while 65435 is 12261800583900083122 = Horde;
+     // 85026 is both-faction). Retail's Chromie *tells* the character where to go, so the quest is
+     // handed over rather than offered by a starter relation - AddQuestAndCheckCompletion needs none.
+-    struct ChromieIntroQuest { int32 ExpansionId; uint32 AllianceQuest; uint32 HordeQuest; };
+-    static constexpr ChromieIntroQuest introQuests[] =
+-    {
+-        {  5, 60891, 60887 },  // Cataclysm              (A: Eastern Kingdoms / H: Kalimdor)
+-        {  6, 60959, 60961 },  // Burning Crusade        (Outland)
+-        {  7, 60962, 60963 },  // Wrath of the Lich King (Northrend)
+-        {  8, 60125, 60126 },  // Mists of Pandaria      (To Pandaria!)
+-        {  9, 60969, 60968 },  // Warlords of Draenor    (Draenor)
+-        { 10, 60971, 60970 },  // Legion                 (Broken Isles)
+-        { 14, 60545, 61874 },  // Shadowlands            (A Chilling Summons)
+-        { 15, 53370, 53372 },  // Battle for Azeroth     (Hour of Reckoning)
+-        { 16, 65436, 65435 },  // Dragonflight           (The Dragon Isles Await)
+-    };
+-
+-    for (ChromieIntroQuest const& intro : introQuests)
++    for (ChromieIntroQuest const& intro : ChromieIntroQuests)
+     {
+         if (intro.ExpansionId != expansionId)
+             continue;
+ 
+         uint32 const questId = (GetTeam() == ALLIANCE) ? intro.AllianceQuest : intro.HordeQuest;
+ 
+-        // Retail keeps only the chosen era's breadcrumb: switching timelines takes the other eras'
+-        // *incomplete* intro quests out of the log (a rewarded one stays), so re-entering that era
+-        // hands its own over again - which is exactly the GetQuestStatus(questId) == NONE case below.
+-        for (ChromieIntroQuest const& other : introQuests)
+-        {
+-            uint32 const otherQuestId = (GetTeam() == ALLIANCE) ? other.AllianceQuest : other.HordeQuest;
+-            if (otherQuestId != questId && GetQuestStatus(otherQuestId) == QUEST_STATUS_INCOMPLETE)
+-            {
+-                TC_LOG_INFO("bots", "Chromie Time: removing the incomplete {} intro quest {} from the log (player {})",
+-                    other.ExpansionId, otherQuestId, GetName());
+-                RemoveActiveQuest(otherQuestId, false);
+-            }
+-        }
+-
++        // The stale ones are already gone: CastChromieTimeSpell ran RemoveStaleChromieIntroQuests for the
++        // era being entered before this offer, which is also what makes the NONE check below reachable
++        // the second time a timeline is selected.
+         Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
+         if (!quest)
+             return;
+@@ -31973,6 +31993,10 @@ static constexpr uint32 CHROMIE_PRESENT_VISUAL_SPELL = 335595;
+ 
+ void Player::CastChromieTimeSpell(int32 expansionId)
+ {
++    // The breadcrumbs of the eras this character is not entering (and any its level already retired)
++    // leave the log first, so the offer below sees a clean one.
++    RemoveStaleChromieIntroQuests(this, expansionId);
++
+     // The client data maps a timeline (a UIChromieTimeExpansionInfo record id) to the spell that
+     // selects it: each such spell carries SPELL_EFFECT_SET_CHROMIE_TIME with the record id in the
+     // first misc value (12.1.0.69875: 832117 cata, 832121 tbc, 832122 wotlk, 832120 mop,
