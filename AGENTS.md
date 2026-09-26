@@ -1,8 +1,21 @@
-# WoW: Midnight — TrinityCore Docker Stack (PROGRESS)
+# WoW: Midnight — TrinityCore Docker stack + player-bot framework (project context)
 
-Project to stand up a TrinityCore **master** (12.x / Midnight, client build **69875**)
-server on this machine using Docker Compose, per
-<https://trinitycore.info/install/Core-Installation/Docker>.
+> **Where things are recorded.** This file = current state, architecture, configuration and
+> commands. [`ROADMAP.md`](ROADMAP.md) = open work and the decisions waiting on the user.
+> [`ROADMAP-done.md`](ROADMAP-done.md) = every shipped item with its design, evidence and patch
+> number (the **same item numbering**, so "item 5" resolves there). `docs/` = tool guides
+> ([`build-tooling.md`](docs/build-tooling.md), [`dev-stacks.md`](docs/dev-stacks.md),
+> [`bot-questing-strategy.md`](docs/bot-questing-strategy.md),
+> [`bot-autogearing.md`](docs/bot-autogearing.md)). `*-findings.md` at the root = reference mines
+> (proprietary repacks and third-party forks). `dev-tools/wowdb2` = client-data queries.
+> **Reading order for a new task:** the *TL;DR* table below, then the section for the subsystem you
+> touch, then the matching `ROADMAP-done.md` item — the rest of this file is an append-only log
+> ordered by patch date, and older sections are the *record of how a decision was reached*, not
+> necessarily the current behaviour.
+
+Project to stand up a TrinityCore **master** (12.x / Midnight, live client build **12.1.0.69933** —
+`auth.realmlist.gamebuild` = 69933 and `build_info` carries it) server on this machine using Docker
+Compose, per <https://trinitycore.info/install/Core-Installation/Docker>.
 
 Last updated: **2026-09-26** (patch 0076: **a rejected spline was a motionless unit** — `ShortenPathUntilDist`
 could leave its shortened endpoint 0.05 yd from its predecessor, and the smooth-path walker could emit
@@ -222,14 +235,17 @@ local `bots` branch, publish to the patch series, see *Packaging* and
 
 | Component | Status |
 |---|---|
-| TrinityCore master source (`trinitycore/`) | ✅ HEAD `a352b1fa90` (2026-09-25, == `origin/master`) |
-| Docker image | ✅ **built locally from source** `trinitycore/trinitycore:local` (`a352b1fa9017+` = upstream + the local patch series) |
+| TrinityCore source (`trinitycore/`) | ✅ `origin/master` = `a352b1fa90` (2026-09-25); the framework lives on the **`bots`** branch = `ae91169c5d` — a **77-patch series** that applies cleanly to `origin/master` |
+| Docker image | ✅ `trinitycore/trinitycore:local` = `ae91169c5dc9` (series tip; `./build-trinitycore.sh`, re-stood on the live stack by `./work.sh promote`) |
+| Bot framework (patches 0073–0077) | ✅ live: per-viewer creature scaling, honest triage ledger, LFG random pool, path-spline fix, item quest sources |
+| Per-slice stacks (parallel agents) | ✅ `./stack.sh` + `./dev-loop.sh --stack` + `./work.sh integrate\|promote` ([docs/dev-stacks.md](docs/dev-stacks.md)) — portless stacks on btrfs-reflinked DB clones |
+| Client-data queries | ✅ `dev-tools/wowdb2` (and the `wow_db2` oh-my-pi tool): 374 DB2 layouts, drift-checked |
 | MySQL 8.0 (`wowmidnight-db`) | ✅ running, healthy |
 | worldserver (`wowmidnight-worldserver`) | ✅ running, `worldserver-daemon` **ready** |
 | bnetserver (`wowmidnight-bnetserver`) | ✅ running, realm "Trinity" registered |
-| Databases (auth/characters/world/hotfixes) | ✅ auto-updated; auth allows build **69875** |
-| Client (CoW copy at `client/`) | ✅ reflinked to **12.1.0.69875** (`update-client.sh`) |
-| Client data (dbc/maps/vmaps/cameras/gt) | ✅ re-extracted from 69875 (`logs/extraction-69875.log`) |
+| Databases (auth/characters/world/hotfixes) | ✅ auto-updated; auth accepts build **69933** (and the older 69875/69814) |
+| Client (CoW copy at `client/`) | ✅ btrfs reflink copy of the live client, **12.1.0.69933** (`./update-client.sh --check` prints live vs copy) |
+| Client data (dbc/maps/vmaps/cameras/gt) | ⚠️ extracted from **69875** (`logs/extraction-69875.log`) — **one build behind** the live client: a known gap, refreshed with `./update-client.sh` + `./extract-client-data.sh` (≈45 min for the mmaps) if data mismatches appear |
 | mmaps | ✅ regenerated — 17 GB, 27,856 tiles in 46m43s |
 | Pathfinding | ✅ enabled (`mmap.enablePathFinding = 1`) |
 | Live login / play test | ✅ Midnight client (Burralis) logs in **and enters world**; AzerothCore 3.3.5a (ChromieCraft HD) also OK |
@@ -265,11 +281,14 @@ for TrinityCore master, shipped as an **out-of-tree C++ patch series** in
 existing Midnight stack; the base server instructions above are unaffected unless
 `Bot.Enabled` is on.
 
-> **Packaging (2026-09-23):** the framework is no longer kept on a `bots` branch. It is
-> `patches/0001-Bots-server-side-player-bot-framework-initial-login-.patch`, applied by
-> `docker/Dockerfile.trinitycore` at build time, so `trinitycore/` stays on vanilla
-> `origin/master` and `./update-trinitycore.sh` can keep fast-forwarding. See
-> *C++ / script fixes* and `local_sql_fixes/cpp/README.md`.
+> **Packaging (current: the 2026-09-24 hybrid workflow).** The framework is developed on a local
+> **`bots`** branch in `trinitycore/` (HEAD `ae91169c5d`, 77 commits) and **published** as the
+> out-of-tree series `local_sql_fixes/cpp/patches/` by `local_sql_fixes/cpp/work.sh publish`
+> (`integrate` replays `slice/*` branches onto `bots` first; `promote` rebuilds the image and
+> re-stands the live stack). `docker/Dockerfile.trinitycore` applies `patches/` at build time and
+> **skips** that step when the copied tree already carries the framework, so `trinitycore/` can
+> stay on `master` and `./update-trinitycore.sh` keeps fast-forwarding. See *C++ / script fixes*,
+> `local_sql_fixes/cpp/README.md` and [`docs/dev-stacks.md`](docs/dev-stacks.md).
 
 > **Open work lives in [`ROADMAP.md`](ROADMAP.md)** (the flat, priority-ordered list of what is
 > still open, with full designs) and **the shipped items in
@@ -4212,8 +4231,7 @@ wowmidnight/
 ├── dev-loop.sh                  # fast C++ loop: incremental build + artifact deploy (docs/build-tooling.md)
 ├── stack.sh                     # per-slice stacks: worktree + reflinked DB + portless compose (docs/dev-stacks.md)
 ├── stacks/                      # per-slice state (gitignored except compose.slice.yml): trees, DB clones, logs
-├── PROGRESS.md                  # this file
-├── AGENTS.md                    # project context (status / architecture / config / commands)
+├── AGENTS.md                    # this file: auto-loaded project context (current state, architecture, config, commands)
 ├── ROADMAP.md                   # flat prioritised roadmap: open work + the current handoff
 ├── ROADMAP-done.md              # the shipped items (same numbers) with design + evidence
 ├── configs/                     # bnetserver.conf, worldserver.conf
@@ -4223,8 +4241,14 @@ wowmidnight/
 ├── tdb/                         # TDB_full_{world,hotfixes}_1210.26091_*.sql
 ├── local_sql_fixes/             # local DB fixes (world/characters) + cpp/ (patch series + work.sh branch workflow)
 ├── tools/                       # guide-compiler + rotation-compiler + gear-compiler (local data import)
-├── docs/                        # designs (bot-questing-strategy, bot-autogearing, build-tooling)
+├── dev-tools/wowdb2/            # one maintained DB2/WDC5 reader + CLI (client-data queries; roadmap item 51)
+├── .omp/tools/wow_db2.ts        # the same reader exposed to oh-my-pi as a custom tool
+├── docs/                        # designs + guides (bot-questing-strategy, bot-autogearing, build-tooling, dev-stacks)
 │   └── reference/               # vendored upstream reference material (gm-commands.md)
+├── nokrebcore-findings.md       # reference mine: the NokrebCore Windows repack (portability verdicts)
+├── voidspark-findings.md        # reference mine: Voidspark / Playerbot V2 (LFG + dungeon design, GPLv2)
+├── stefalwow/                   # gitignored reference fork (source of the Chromie Time port)
+├── Voidspark/                   # gitignored reference tree (a Playerbot V2 port)
 ├── client/                      # btrfs reflink (CoW) copy of the 12.x client
 ├── logs/                        # extraction logs + worldserver/, bnetserver/ appender logs
 ├── extract-client-data.sh       # 4-stage extraction pipeline

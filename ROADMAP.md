@@ -10,22 +10,29 @@ Goal: a bot that finishes its Zygor route unattended.
 
 ## Open work
 
-Ranked by payoff ÷ effort. Its tie-breaker is the live `characters.bot_problematic_quests`
-ledger (**282 rows / 261 open**, measured 2026-09-26 by the ledger's own clock) — the largest
-bucket is still **`prereq_missing`** (175 defects / 1145 hits, 0 fixed), so item 37's gameobject
-fix did *not* end that cascade; next are `no_drop_source` (5 defects / 533 hits, 4 fixed),
-`not_takeable` (23 / 501), `objective_no_credit` (10 / 113) and `no_starter` (56 / 95, 45 open).
-See the handoff note at the end of this file.
+Ranked by payoff ÷ effort. Its tie-breaker is the live `characters.bot_problematic_quests` ledger —
+re-read at the end of the 0073–0077 batch (2026-09-26): **583 rows, 562 open**. The largest bucket is
+**`prereq_missing`** (414 defects / 4529 hits) and it **collapses to 52 chain heads**, five of them
+`no_starter` (1053 hits) — so triage is per *chain head*, not per row; that pass also produced item 54's
+item-sourced quests (shipped as 0077) and item 46 (quest 26209). Next buckets: `not_takeable` (28 / 852),
+`no_drop_source` (6 / 847, 4 fixed), `no_starter` (65 / 212), `objective_no_credit` (34 / 208).
+Re-read the live table before planning:
+
+```bash
+docker exec wowmidnight-db mysql -uroot -ptrinitycore characters -e \
+  "SELECT reason, COUNT(*) defects, SUM(occurrences) hits, SUM(fixed=1) fixed
+     FROM bot_problematic_quests GROUP BY reason ORDER BY hits DESC;"
+```
 
 | # | item | ease | payoff | live evidence |
 |---|---|---|---|---|
-| 1 | **2** — ClassCodex per-spec condition rows | M–L | M–L | 🔶 the **placement** half (2026-09-25, `PRIORITY_OVERRIDES`) and the **situation** half (the same day: six AoE-on-a-single-target steps turned into `min_targets` gates, plus havoc's demon-form steps) are done and verified live; what remains is the *stack/proc* gates, which need a `self_aura_stacks` column and the spec's proc passives learned |
-| 2 | **51** — one maintained client-data (DB2/WDC5) reader under `dev-tools/`, exposed to oh-my-pi as a **project-owned custom tool** | S–M | M | 🔶 three compilers carry three ad-hoc readers and the layouts drift (2026-09-26: `ItemEffect.db2` read as 9 fields where the core's `ItemEffectEntry` has 10, `ItemXItemEffect.db2` read as **1** field, `ItemSparse.db2` still undecodable) - one question (which item starts quest 26353) ended up answered from a comment instead of client data; see *51* below |
+| 1 | **2** — ClassCodex per-spec condition rows | M–L | M–L | the *placement* half (`PRIORITY_OVERRIDES`) and the *situation* half (six AoE-on-a-single-target steps turned into `min_targets` gates, plus havoc's demon-form steps) shipped and verified; the *stack* half shipped as **patch 0069** (`self_aura_stacks`; frost mage Ice Lance). What is left needs a stack **timer** column and proc passives this tree's spell scripts do not produce (there is no Icicles/Freezing code here at all) |
+| 2 | **59** — quest reward selection: take an upgrade, else the choice that **sells for the most** (Zygor's own rule, and the addon auto-picks it for a human), and make the pick *and its reason* legible | S–M | M | needs your **go/no-go** — quests sit `COMPLETE` un-rewarded: 26571 (19 chars), 26728 (16), 194, 26378, 186, 191, 26645 |
+| 3 | **46** — quest 26209 (its MONSTER objectives have no spawn; item 841 has no item effect) — the root of the largest `prereq_missing` family | S | M | needs your **call**: (a′) add the 4 spawn rows for the existing `42414-42417` entries, (c) hunt the lost item effect, (b) leave retired |
+| 4 | **49** — dungeon bots via LFG (bots fill a group when a real player queues) | L | L | direction set, and a reference implementation exists (item 53); **two blockers before code**: `areatrigger_teleport` data for the category join, and the two modern LFG opcodes the core does not answer |
 
-The shipped rows of this ranking (items 37, 36, 4, 9, 6's GAMEOBJECT/TALKTO half, 5's slices
-1–4, 10, the Victory Rush question, and item 43 — *sell what the autogear pass does not wear*)
-are kept in `ROADMAP-done.md` with their evidence, and so is the ranking table as it stood with
-them.
+Shipped rows of this ranking — and every other shipped item, under the **same numbers** — live in
+[`ROADMAP-done.md`](ROADMAP-done.md) with their design, evidence and patch number.
 
 
 ### 2. Rotation priority lists authored from ClassCodex

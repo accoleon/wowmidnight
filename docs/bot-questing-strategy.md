@@ -479,5 +479,5 @@ client's condition/rule engine is **not** ported; instead a small hand-authored
 aura/HP thresholds) using core APIs. Warrior **Fury** is the first spec; the class
 default in `bot_rotation_spec` maps a warrior to Fury, and `.bots rotation <bot>
 <spec>` overrides it per bot. Because bots bypass the client entirely, no SBA
-throttle applies. See `PROGRESS.md` (*Class ability rotations*) for the verified
+throttle applies. See `AGENTS.md` (*Class ability rotations*) for the verified
 result.
