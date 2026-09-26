@@ -2165,6 +2165,17 @@ after:  Bot guide chain loaded '...Northern Stranglethorn (10-70)' (zygor): 310 
         Bot 'Trailbot' accepted quest 188 (quest level 21, bot level 21)
 ```
 
+**Confirmed on the live stack (promote `a8740efe3066`):** every route load now names one faction and none loads without
+the suffix - `Northern Stranglethorn (10-70)`: **310 step(s) (faction Alliance only)** where the old binary logged 617;
+Duskwood 227, The Cape of Stranglethorn 364, Thousand Needles 430 (faction Horde only) - and the log has **zero**
+`race mask does not allow` lines since the restart, which was constant noise before. All 20 pool bots relogged and each
+resumed its persisted route, so the loader change broke no resume.
+
+**One consequence worth knowing:** a bot's persisted cursor was written against the *interleaved* route, so the same
+step number now names a different step of the faction route (Trailbot 242 of 310, where 242 of 617 meant something
+else). `SkipSatisfiedSteps` is the correctness net - it re-derives the frontier in one pass, as this boot shows - and
+a cursor past the new step count falls back to step 0 by the resume path's own rule. The rows the scramble already
+wrote stay in the ledger as the A-side record, which is what the decision UPDATEs were for.
 **The triage itself** (148 open `undecided` rows / 871 hits / 81 quests / 31 chain heads, grouped into 14):
 `route_artifact` 86 rows/583 hits (the Westfall 26209 super-chain, stale by construction since its head's world fix),
 `data_gap` 29/190 (chiefly Redridge/Blackrock, below), `needs_recheck` 27/58 (old 09-25 tails no bot on the slice was
@@ -2204,3 +2215,23 @@ downstream branches were shown in one boot - dungeon 205 (Utgarde Pinnacle) resc
 fallback, dungeon 2356 (Neltharus) named as missing from the finder's pool without one. A pristine dataset loads with
 **0** complaints and the same 84 templates as the unpatched baseline, so the check is a no-op on current data and
 simply cannot let the `(0,0,0)` class back in silently.
+
+### 80. The group fill gets the party right and the human's role wrong (new 2026-09-26, from the user's live test)
+
+The user (`Amelia`, level-16 paladin) queued in the Dungeon Finder **as healer**. Within seconds the fill queued four
+bots and the client showed a ready proposal - with the user set to enter as **DPS**. The fill's *composition* was
+correct: a healer human + 1 tank + 3 damage is a complete 5-man, and the log shows exactly that
+(`Bot 'Trailbot' queued ... as Tank (roles 0x03)`, `'Everard'/'Furybot'/'Levelbot' ... as Dps (roles 0x09)`, all `to
+fill the wait of 'Amelia'`). So the defect is that the human's own role did not survive into what the client was
+shown - and possibly into what the core recorded for her.
+
+Two candidate mechanisms, and the slice that owns this (`LfgRoleFill`) establishes which before fixing: the packet
+the client draws that from (`SMSG_LFG_ROLE_CHECK_UPDATE`, whose window shows a role *preselected*, versus
+`SMSG_LFG_PROPOSAL_UPDATE`, which carries per-member roles), and whether the fill's own joins touch the waiting
+group's or the player's LFG entry (`BotLfgMgr`'s `JoinLfg`/`QueueParty`/`ApplyFill` path). The rule the fix must
+satisfy: a waiting player who queued as healer is shown and recorded as healer, and the fill never modifies the
+waiting group's roles.
+
+**Still unverified from that same run:** the user stopped at the proposal, so the *teleport into the dungeon* and the
+dungeon's contents remain unobserved for a real client - the next live attempt (accepting the proposal, role
+cosmetics aside) closes it.
