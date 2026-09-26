@@ -67,7 +67,7 @@ written, not by number) or to [`ROADMAP-done.md`](ROADMAP-done.md) for shipped w
 | 62 | open | an objective whose quest item the bot cannot obtain (quests 26674, 26720) |
 | 63 | ✅ **done, verified live by the user** (2026_09_26_03) | the Trader's Gilded Brutosaur: kit 8702, the spellclick row, the two seated passengers (`minion 1`), their npcflags and the AI boarding (`ENTER_VEHICLE` + `ainame SmartAI`) - they mount to their seats and despawn on dismount |
 | 64 | open | a refused LFG teleport strands a member "in the dungeon" forever (found by LfgVerify) |
-| 65 | open, **low priority** | mammoth/yak passengers stand on the ground (correct despawn); a core re-board was attempted and reverted - a second board aborts the join and unsummons the accessory, so the fix must board once, replacing the spellclick board |
+| 65 | applied the Brutosaur's recipe (2026_09_26_05) - awaiting the user's mount test | mammoth/yak passengers stood on the ground: their spellclick rows pointed at *ride* spells so the installer boarded them itself; now they point at non-ride spells, the installer's board fails as it does on the Brutosaur, and their AI does the one board |
 | 66 | open, low priority | a worldserver **shutdown** with bots in the world asserts in `Object.h:411 GetMap` (bot player, Eastern Kingdoms) |
 
 Shipped rows of this ranking — and every other shipped item, under the **same numbers** — live in
@@ -1479,11 +1479,31 @@ to 82 patches), which restored the known-good state: the Brutosaur correct (its 
 not a ride aura - so only its AI's board seats it), and the mammoth and the yak back to standing on the ground with
 a correct despawn on dismount.
 
-**For a future attempt** - the diagnosis below still holds, and the shape of a *safe* fix follows from it: board
-once, through the direct path, **replacing** the spellclick board rather than adding to it (i.e. when a named seat
-is requested, do not run `HandleSpellClick` for the board at all), and accept that its conditions and
-`OnSpellClick` hook then need another home. That is a real core change with a wide blast radius (every vehicle
-accessory), so it wants its own slice and its own test matrix, not a quick patch.
+**DONE THE BRUTOSAUR'S WAY (2026-09-26, `2026_09_26_05_world_mount_passenger_ai_seating.sql`)** - and the answer
+to "why should those two differ from the Brutosaur" is that they need not, which the client data settles. The
+Brutosaur is the only correct vendor mount because the installer's board *fails* on it: `Vehicle::InstallAccessory`
+boards with `Unit::HandleSpellClick`, which casts the vehicle's `npc_spellclick_spells` spell **and requires a
+`SPELL_AURA_CONTROL_VEHICLE`** - and the Brutosaur's row points at `465235`, a *mount* aura, so that call returns
+false and the only board is the one the passengers' own AI performs. The mammoth and the yak pointed at *ride*
+spells (`61424` / `122729`), so the installer boarded them itself - and that state is what the client draws as a
+mounted NPC standing on the ground. So the file:
+
+| vehicle | spellclick spell before -> after | kind (client DB2) |
+|---|---|---|
+| 32633 Traveler's Tundra Mammoth (A) | 61424 -> **61425** | its mount aura (`MOUNT`, misc1 32633) |
+| 32640 Traveler's Tundra Mammoth (H) | 61424 -> **61447** | its mount aura (`MOUNT`, misc1 32640) |
+| 62809 Grand Expedition Yak | 122729 -> **84101** | the yak's own spell, no ride aura |
+| 305 Trader's Gilded Brutosaur | 465235 (unchanged) | its mount aura - the model |
+
+plus the six passengers' AI board rows (the Brutosaur's `SMART_EVENT_UPDATE (60, 1s)` ->
+`SMART_ACTION_ENTER_VEHICLE (155, seat)` -> `SMART_TARGET_OWNER_OR_SUMMONER (23)`, `id = 10`, seats from each NPC's
+own accessory row) and `ainame = 'SmartAI'` for the two yak passengers. All four mounts are now in the same state:
+the installer's board fails (each will log `Spell N specified in npc_spellclick_spells is not a valid vehicle enter
+aura!` on a summon - informative noise, not a defect, and the same line the Brutosaur has always logged), and
+exactly one board happens, the AI's. `minion = 1` on the accessory rows is untouched, so the despawn is the
+vehicle-uninstall binding the Brutosaur already proves.
+
+The vehicles are never spawned in this world, so pointing their spellclick rows elsewhere has no other effect.
 
 **The measured cause of the misplacement, for the record:**
 
