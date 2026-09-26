@@ -17,14 +17,17 @@ Goal: a bot that finishes its Zygor route unattended.
 > [`ROADMAP-done.md`](ROADMAP-done.md).
 
 Ranked by payoff ÷ effort. Its tie-breaker is the live `characters.bot_problematic_quests` ledger —
-re-read after the 2026-09-26 decision pass: **669 rows, 484 open / 185 fixed** (the pass itself left 482
-open; the two rows recorded since are live defects). The ranking signal is
+re-read after the 2026-09-26 `slice-prereq` triage: **670 rows, 485 open / 185 fixed**. The ranking signal is
 **recency** (`last_seen`), not cumulative `occurrences`: hits only accumulate and `fixed = 0` means
 nobody closed the row, so the old hottest-first order put *resolved* defects first. Open rows per
-reason (the decision pass's snapshot, summing to 482): `prereq_missing` 362, `objective_no_credit` 52, `no_starter` 23, `quest_declined` 19,
-`quest_item_missing` 8, `reward_rejected` 6, `not_takeable` 6, `areatrigger_stale` 5, `no_travel_mode` 1
-— triage is per *chain head*, not per row. An earlier 0073–0077 pass produced item 54's item-sourced
-quests (shipped as 0077) and item 46 (shipped as 0081). Re-read the live table before planning:
+reason (read 2026-09-26 21:09 UTC): `prereq_missing` 364 (4 516 hits), `objective_no_credit` 53,
+`no_starter` 23, `quest_declined` 19, `quest_item_missing` 8, `reward_rejected` 6, `not_takeable` 6,
+`areatrigger_stale` 5, `no_travel_mode` 1
+— triage is per *chain head*, not per row (**item 71**: of `prereq_missing`'s 364 open rows only **43 rows /
+848 hits** were seen inside the running process, and every one hangs off nine heads — five of them a quest
+giver with no `world.creature` spawn, one a Horde-masked prerequisite of an Alliance-route quest, one a
+coordinate-less `turnin` step, and two another bucket's head). An earlier 0073–0077 pass produced item 54's
+item-sourced quests (shipped as 0077) and item 46 (shipped as 0081). Re-read the live table before planning:
 
 ```bash
 docker exec wowmidnight-db mysql -uroot -ptrinitycore characters -e \
@@ -73,6 +76,7 @@ written, not by number) or to [`ROADMAP-done.md`](ROADMAP-done.md) for shipped w
 | 69 | open - **content, needs your call** | the Dragon Isles instances are empty: `world.creature` has 0 spawns for maps 2519/2516/2520/2527, so a party can enter Neltharus and find nothing to fight |
 | 70 | open - small tooling fix | `wowdb2`: `LFGDungeons.db2`'s `Name` column decodes one `record_size` off (names come out as suffixes); numerics are correct, `Map.db2` is fine |
 | 66 | open, low priority | a worldserver **shutdown** with bots in the world asserts in `Object.h:411 GetMap` (bot player, Eastern Kingdoms) |
+| 71 | ✅ done (slice `slice-prereq`) | `prereq_missing` per chain head: a coordinate-less guide step had no walk target (`MoveToResolved` now falls back to the giver/ender's nearest spawn) and the successor cascade missed a race/class-variant prerequisite; the 5 missing quest-giver spawns are staged in `local_sql_fixes/world-staging/` — item 71 in [`ROADMAP-done.md`](ROADMAP-done.md) |
 
 Shipped rows of this ranking — and every other shipped item, under the **same numbers** — live in
 [`ROADMAP-done.md`](ROADMAP-done.md) with their design, evidence and patch number.
@@ -565,6 +569,13 @@ started this), (b) an `ItemSparse` name/quality/class lookup for any item id (th
 wished existed), (c) `compile_rotations.py` / `compile_gear.py` / `compile_classcodex.py` still
 produce identical output through the shared reader, and (d) the `wow_db2` tool is callable in a
 session and prints the same rows.
+
+**Follow-up (item 71, 2026-09-26).** The cascade now covers a third dead end: a blocking prerequisite offered
+only to another race or class (583 "Welcome to the Jungle" behind the Horde-masked 26340 "The Hunt", while the
+Alliance family of the same merged guide accepts 583 from Barnil Stonepot) - the successor is skipped as a unit,
+one row. What the cascade deliberately does *not* do is suppress the `occurrences` count-up itself: a successor
+behind a bot whose cursor is already past an unaccepted head is re-recorded once per route *pass* (measured:
+26730 12 -> 13 in ~6 min, one pass), and that count is the only signal that the route is still stuck there.
 
 ### 49. Dungeon bots via LFG — direction, the plan, and the shipped queue slice (new 2026-09-26; direction set by the user; queue slice shipped as patch 0080, re-proved by `LfgVerify`)
 
@@ -1163,6 +1174,11 @@ source. The SPELL_EFFECT_QUEST_START path is proven on real rows (item 127003 �
 SpellID 185907 → quest 38443). Related and *not* fixed here: `world.quest_template.StartItem` is 0
 for quest 26353 although the client data names the starter item — a world-data question for the
 quest-relations workstream, now answerable with `wowdb2 quest <id>`.
+
+**Used by item 71's triage (2026-09-26).** `wowdb2 quest <id>` answers the *client-data* side only (starter items,
+`SPELL_EFFECT_QUEST_START`); it carries no chain relations, so the `prereq_missing` triage read those from
+`world.quest_template_addon` (`PrevQuestID` / `NextQuestID` / `ExclusiveGroup` / `BreadcrumbForQuestId`) and the
+quest's own giver position from `world.quest_poi`'s `ObjectiveIndex = -1` blob.
 
 ### 56. The triage ledger named the wrong gate, claimed rows it never wrote, and triaged an auto-push quest (decided 2026-09-26, fixed 2026-09-26, patch 0074)
 

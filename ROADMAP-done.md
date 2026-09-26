@@ -354,6 +354,13 @@ relations) stay on the triage list, since the core's interaction rule refuses th
 too.
 
 
+
+**Follow-up (item 71, 2026-09-26).** The same shape one link later: a gameobject-started quest (26793 "The
+Weathered Grave", gameobject 61) was accepted and completed, and its successor 26794 recorded `prereq_missing`
+with the prerequisite *complete*. Its `turnin` step has a coordinate and the ender (268) is spawned, so this one
+is not the coordinate-less family item 71 fixes - the cursor left the step with no turn-in line at all (skipped
+as already given up for the route) and the group is left `needs_recheck`.
+
 ### 43. Sell the gear the autogear pass does not wear — ✅ done 2026-09-25 (patch 0062)
 
 Requested 2026-09-25, and it turned out to be the far end of the Chasm Slime investigation (item 41
@@ -2219,3 +2226,57 @@ own, so `stack.sh rm` deleted the branch - the deliverable is world SQL plus doc
 are kept at `stacks/slice-dungeondata-logs-20260926-140822/worldserver/` (`Server.log` = the acceptance run,
 plus `Server-category-2350-run.log` and `Server-2356-already-inside.log`).
 
+
+### 71. `prereq_missing`, triaged per chain head: a coordinate-less guide step had no walk target, and the successor cascade missed a variant prerequisite (new 2026-09-26, slice `slice-prereq`)
+
+**What it is.** The ledger's biggest reason (`prereq_missing`: 364 open rows / 4 516 hits) is the *successor*
+side of nine blocked chain heads. Walking each row's `detail` back to its head (and re-reading the live table by
+**recency**, not by hits) shows four classes and only two that are ours:
+
+| head | blocks | class |
+|---|---|---|
+| 26729, 26742, 26745, 26749 (+26772-26776), 26723 (+26722/26724/26725/26753/26754) | givers **43885 / 43886 / 42736 / 43884 / 43861 have no `creature` spawn** (template, `npcflag` 2 and a `creature_queststarter` row all exist) | **data** — staged |
+| 26340 "The Hunt" → 583 | the prerequisite is Horde-masked (12261800583900083122) while the Alliance family of the merged guide accepts 583 straight from Barnil Stonepot (716) | **ours** → `route_artifact` |
+| 195/196 → 197 (and 187/188/191/192 across Northern Stranglethorn) | the `turnin` step carries **no coordinate**, so a COMPLETE quest is never handed in and its successor records `prereq_missing` | **ours** → `bot_gap` |
+| 26209 (the whole Westfall chain, 96 rows / 1 693 hits, stale), 26720 (item 62), 26793 (unverified) | another bucket's head: item 46's uncreditable 26209 objectives, item 62's quest item, and a head whose step was skipped as already given up | not this patch |
+
+**Design.** Two changes in `BotQuestMgr`, both in the shape of 0068/0071:
+
+1. `MoveToResolved(bot, state, step, npcId)` — when a step carries no coordinate of its own, fall back to the
+   nearest spawn of the giver/ender the caller already resolved (`FindCreatureSpawn`, one cached `world.creature`
+   query per entry, bot's own map only). The compiled routes are full of those steps — **1 455 `accept` and
+   1 449 `turnin` rows** have `coord_frame IS NULL` (Zygor keeps the coordinate on a sibling `talk`/`kill` row) —
+   and the old code logged `no usable coordinate to travel to; skipping` and advanced where the bot stood, so the
+   giver was never reached or the ender never reached. The quest's own `quest_poi -1` blob is the cross-check:
+   quest 187's is `(-11636,-81,16)`, ender 717's spawn is `(-11636.2,-80.8,16.3)`.
+2. `DoAccept`'s cascade (0068's "given up on", 0071's "no starter of any kind") now also skips a successor whose
+   blocking prerequisite is **offered only to another race or class** (`BlockingPrerequisiteIsVariantForBot` —
+   race/class masks only; a level band can be outgrown, so it is deliberately not part of it).
+
+**Deliberately not changed.** The count-up itself. A row behind a bot whose cursor is already *past* an
+unaccepted head (measured: 26730 went 12 → 13 `occurrences` in one ~6-minute route pass, not per tick) cannot be
+walked to; the successor *is* already skipped as a unit for the rest of the route, and dropping the count-up
+would delete the only signal that the route is still stuck there.
+
+**Evidence** (verbatim, `stacks/slice-prereq/logs/worldserver/Server.log`; the slice's own reflinked DB, the
+staged SQL applied by hand, two bots parked and their cursor/position written by hand — no quest state the bot
+did not earn):
+
+```
+Bot 'Furybot' step 224 (accept) quest 26745: giver 42736 not in range (the step has no coordinate, so there is nothing to walk to)
+Bot 'Furybot' accepted quest 26745 (quest level 20, bot level 20)
+Bot 'Levelbot' step 283 (turnin) quest 195: ender 715 not in range (the step has no coordinate, so there is nothing to walk to)
+Bot 'Levelbot' turned in quest 195 (quest level 26, bot level 26, 3600 xp)
+```
+
+`grep -c "no usable coordinate to travel to; skipping"` over the whole run: **0** — on the pre-patch live
+binary the same two steps printed it and the quests were never taken/handed in. One regression the run itself
+exposed and the patch fixes: the fallback's own `DiagStep` alternated with the caller's, and `DiagStep`'s
+throttle is keyed by `(step, reason)`, so a long walk logged both lines every tick — the fallback is now silent.
+
+**Staged data fix**: `local_sql_fixes/world-staging/2026_09_26_01_world_northern_stranglethorn_quest_givers.sql`
+— five `creature` rows (guids 397130-397134, a verified-free block) for 43885/43886/43884/42736/43861 at their
+quest POIs, per-row evidence in the header, idempotent.
+
+**Decisions** written in the slice and confirmed by `.bots problems decide …` (see `AGENTS.md` for the SQL the
+live ledger needs): `data_gap` ×15 successor quests, `bot_gap` ×6, `route_artifact` ×4, `needs_recheck` ×7.
