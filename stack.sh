@@ -198,6 +198,7 @@ cmd_new() {
     local dir; dir="$(stack_dir "$name")"
     log "Creating stack '$name' under $dir"
     mkdir -p "$dir/logs/worldserver" "$dir/deploy" "$dir/tree"
+    chmod -R 777 "$dir/logs" 2>/dev/null || true   # the container runs as uid 1001; Appender.Server must be able to create Server.log
 
     # 1. the code: a worktree on its own branch, so the slice can edit and
     #    build without touching the main tree the other slices use.
@@ -412,6 +413,13 @@ cmd_rm() {
     fi
 
     [ "$keep_db" = 1 ] || root_rm "/src/stacks/$name/mysql"
+    # Keep the logs: Appender.Server's Server.log is the debug-level evidence a
+    # verification needs *after* the stack is gone (this used to delete it, which
+    # cost us a slice's run evidence once).
+    if [ -d "$dir/logs" ]; then
+        local kept="./stacks/$name-logs-$(date +%Y%m%d-%H%M%S)"
+        mv "$dir/logs" "$kept" && info "logs kept: $kept"
+    fi
     rm -rf "$dir"
     [ -d "$dir" ] && printf '  note: %s still exists\n' "$dir"
     log "Stack '$name' removed"

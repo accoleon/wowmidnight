@@ -41,9 +41,9 @@ Compose, per <https://trinitycore.info/install/Core-Installation/Docker>.
 
 | Component | Status |
 |---|---|
-| TrinityCore source (`trinitycore/`) | ✅ `origin/master` = `a352b1fa90` (2026-09-25); the framework lives on the **`bots`** branch = `ae91169c5d` — a **77-patch series** that applies cleanly to `origin/master` |
-| Docker image | ✅ `trinitycore/trinitycore:local` = `ae91169c5dc9` (series tip; `./build-trinitycore.sh`, re-stood on the live stack by `./work.sh promote`) |
-| Bot framework (patches 0073–0077) | ✅ live: per-viewer creature scaling, honest triage ledger, LFG random pool, path-spline fix, item quest sources |
+| TrinityCore source (`trinitycore/`) | ✅ `origin/master` = `a352b1fa90` (2026-09-25); the framework lives on the **`bots`** branch = `acfe74d712` — an **82-patch series** that applies cleanly to `origin/master` |
+| Docker image | ✅ `trinitycore/trinitycore:local` = `acfe74d71261` (series tip; `./build-trinitycore.sh`, re-stood on the live stack by `./work.sh promote` on **2026-09-26 19:33**) |
+| Bot framework (patches 0078–0082) | ✅ live: the triage ledger's `Decision` column + `.bots problems decide` (0078), the reward to the quest's own ender (0079), the Dungeon Finder queue slice (`BotLfgMgr`, 0080), the homeless NPCs' paid gossip clue (0081), Zygor's reward-selection rule (0082) |
 | Per-slice stacks (parallel agents) | ✅ `./stack.sh` + `./dev-loop.sh --stack` + `./work.sh integrate\|promote` ([docs/dev-stacks.md](docs/dev-stacks.md)) — portless stacks on btrfs-reflinked DB clones |
 | Client-data queries | ✅ `dev-tools/wowdb2` (and the `wow_db2` oh-my-pi tool): 374 DB2 layouts, drift-checked |
 | MySQL 8.0 (`wowmidnight-db`) | ✅ running, healthy |
@@ -88,7 +88,8 @@ existing Midnight stack; the base server instructions above are unaffected unles
 `Bot.Enabled` is on.
 
 > **Packaging (current: the 2026-09-24 hybrid workflow).** The framework is developed on a local
-> **`bots`** branch in `trinitycore/` (HEAD `ae91169c5d`, 77 commits) and **published** as the
+> **`bots`** branch in `trinitycore/` (HEAD `acfe74d712`, **82 commits**, promoted to the live stack
+> 2026-09-26) and **published** as the
 > out-of-tree series `local_sql_fixes/cpp/patches/` by `local_sql_fixes/cpp/work.sh publish`
 > (`integrate` replays `slice/*` branches onto `bots` first; `promote` rebuilds the image and
 > re-stands the live stack). `docker/Dockerfile.trinitycore` applies `patches/` at build time and
@@ -136,9 +137,24 @@ existing Midnight stack; the base server instructions above are unaffected unles
 
 ### Status
 
-Current state — series tip **0073–0077** (2026-09-26). The per-patch record with its evidence is in
+Current state — series tip **0082** (82 patches, `acfe74d712`, **promoted to the live stack 2026-09-26
+19:33**). The per-patch record with its evidence is in
 [`ROADMAP-done.md`](ROADMAP-done.md); the older narrative is in
 [`docs/history/framework-log.md`](docs/history/framework-log.md).
+
+**The 0078–0082 promote, measured (2026-09-26).** The release image was rebuilt from `acfe74d712`
+(`acfe74d71261`), promoted and restarted once (~19:55, to pick up the config keys the missing-option
+lesson below is about). Both new world SQL files applied themselves at **19:33:29**
+(`2026_09_26_02_world_quest_26209.sql`, `2026_09_26_03_world_brutosaur_vehicle.sql`) - the Brutosaur rows
+are live (`creature_template 305.VehicleId = 8702`, `305` -> seat 0 `231086` / seat 1 `231085` in
+`vehicle_template_accessory`, the auctioneer/mail npcflags, `vehicle_seat_addon` 24814/24815) and so is
+item 46's data (42383/42384/42386/42391 are `npcflag 1` + `SmartAI` with 20 `smart_scripts` rows). Patch
+0078 was verified end to end on the live stack: `bots problems` prints the decision column and
+`.bots problems decide 26209 objective_no_credit bot_gap` answered *"is now 'bot_gap' (fixed is
+unchanged)"*, with the DB confirming all three observed variants of that `(quest, reason)` moved and the
+unrelated `objective_unhandled` row left `undecided`. `LfgVerify` re-proved the dungeon acceptance on the
+integrated tree (7 claims, logs kept at `stacks/slice-lfgverify-logs-20260926-122636/`) - see *Dungeon
+bots via the Dungeon Finder* below.
 
 | Area | What is there |
 |---|---|
@@ -147,8 +163,8 @@ Current state — series tip **0073–0077** (2026-09-26). The per-patch record 
 | Questing | accept/turn-in from **creature, gameobject and item** sources (12 099 / 854 / 1 754 entries); kill + collect hunting over `creature_loot_template` and `gameobject_loot_template`; GAMEOBJECT / TALKTO / AREATRIGGER credit; quest-item use; rewind + give-up for quests the server cannot run |
 | Combat & gear | compiled SBA rotations per spec + pre-spec class baselines, `bot_rotation_condition` gates (aura, aura **stacks**, hp, power, target count, victim casting) with default gates for un-gated steps; Zygor-weight autogearing and sell-surplus; corpse recovery; free auto-repair |
 | Movement & travel | walk / mount / taxi / portal / transit / **teleport spell** / hearthstone executors over the core's own graphs, priced with measured hop times (`bot_travel_hop`); ground-hazard avoidance; rejected-spline retry |
-| World integration | **per-viewer creature level scaling** (0073); Chromie Time per bot (`.bots chromietime`); LFG random pool restored (0075) |
-| Ledger & observability | `bot_problematic_quests` (`problem_type`, `reward_rejected`, full gate breakdown) + `.bots problems`; `.bots list / gear / rotation / position / teleport / save / scaling` |
+| World integration | **per-viewer creature level scaling** (0073); Chromie Time per bot (`.bots chromietime`); LFG random pool restored (0075); dungeon bots via the Dungeon Finder (`BotLfgMgr`, 0080, re-proved by `LfgVerify`); the Brutosaur's vehicle seats (world SQL `2026_09_26_03`) |
+| Ledger & observability | `bot_problematic_quests` (`problem_type`, `reward_rejected`, full gate breakdown) + `.bots problems` and its triage `Decision` column with `.bots problems decide` (0078); `.bots list / gear / rotation / position / teleport / save / scaling / dungeon` |
 | Tooling | `./dev-loop.sh` (24 s C++ cycles) and `./stack.sh` per-slice stacks (`docs/dev-stacks.md`); `dev-tools/wowdb2` for client-data queries; the guide/rotation/gear compilers |
 
 ### Gotchas discovered while getting the first login working
@@ -512,6 +528,16 @@ Packaging files (outside `trinitycore/`, tracked normally):
 | `Bot.AutoGear.SellReplaced` | `1` | Auto-sell the item a swap replaced (through the simulated vendor sale) instead of keeping it in the bags. |
 | `Bot.ChromieTime.Expansion` | `cata` (dist; live: `df`) | The Chromie Time (Timewalking Campaigns) timeline every bot without one is put into once it is old enough for one (patch 0066) — an era (`classic`, `tbc`, `wotlk`, `cata`, `mop`, `wod`, `legion`, `bfa`, `sl`, `df`), a `UIChromieTimeExpansionInfo` record id (`.chromietime list` prints this client's), or `0`/`off` to leave bots out. A bot that already carries a timeline (an explicit `.bots chromietime`, a restored row) is not touched, so the command stays authoritative for one bot while the policy covers the pool. Re-read every 30 s, so `.reload config` reaches it. The live config uses `df`: at level 60 the same Elwynn quests report quest level 60 / 8150 XP in it and level 30 / 410 XP without. |
 
+**A new `Bot.*` key must be added to *both* `worldserver.conf.dist` and the live `configs/worldserver.conf`.**
+The live config is hand-maintained and had drifted from the `.dist`; several managers read config on the
+hot path **by design** (they exist for `.reload config`), and `ConfigMgr::GetOption` logs
+`Missing name X in config file ...` **once per call**, not once per boot. Patch 0080 reads four
+`Bot.Dungeon.*` keys on the per-bot tick, so the live stack - whose file lacked them - wrote **125,016**
+such lines in five minutes (plus `ExtendedAccountNameLengthLimit`). Appending the four keys
+(`Bot.Dungeon.Enabled = 0`, `QueueWithoutPlayer = 0`, `DungeonId = 0`, `PartySize = 5`) and restarting
+cleared it: two live samples afterwards show **0** warnings. A missing key is never silent - treat the
+live config as part of the change, not an afterthought.
+
 The bot's account is **not** a GM account and has no password special-casing: it is a
 normal Battle.net/game account created exactly like `.bnetaccount create` would.
 
@@ -531,6 +557,7 @@ runtime without editing `Bot.Enabled`:
 .bots gear   <botname> [<limit>]              # what the autogear advisor thinks of the items it carries
 .bots problems [open|fixed] [<limit>]         # the quest-defect ledger (work list)
 .bots problems fix <questId> <reason>         # mark a defect fixed
+.bots problems decide <questId> <reason> <decision>  # set the defect's triage decision
 .bots teleport <botname> <x> <y> [z] [map]    # put a bot at a position (online: teleport; parked: write the row)
 .bots teleport <botname> <game_tele name>     # ... or at a `game_tele` target (`.tele` names)
 .bots teleport <botname> quest <id>           # ... or at a quest's point of interest
@@ -583,6 +610,50 @@ rows are installed by `sql/updates/auth/master/2026_09_23_01_auth.sql` (login/lo
 `.../2026_09_25_03_auth.sql` (teleport/position/save), applied
 by the worldserver auto-updater, so a GM level 3 account gets the commands while lower
 GM levels do not.
+
+### Quest-defect triage ledger (`bot_problematic_quests`, patch 0078)
+
+Patch 0078 adds the ledger's triage **`Decision`** column and the vocabulary for it:
+`VARCHAR(32) NOT NULL DEFAULT 'undecided'`, documented in
+`sql/updates/characters/master/2026_09_26_03_characters_bot_problem_decision.sql`. The vocabulary is
+owned by `BotMgr::IsKnownProblemDecision`: `undecided` (default), `not_a_defect`, `bot_gap`,
+`data_gap`, `route_artifact`, `needs_recheck`, `wont_fix`. `fixed` is unchanged in meaning and
+deliberately reserved for a defect a shipped fix actually removed; a decision never touches it.
+
+A decision is set with `.bots problems decide <questId> <reason> <decision>` (case-insensitive,
+stored canonically, applied to every observed variant of a defect); `.bots problems` prints the
+column and a `By decision:` summary next to its `By reason:` one.
+
+The 2026-09-26 pass over the live ledger took it from **646 open rows to 482 open / 185 fixed**, and
+over the open rows the distribution is `route_artifact` 204, `undecided` 205, `data_gap` 24,
+`not_a_defect` 23, `bot_gap` 20, `needs_recheck` 6. The rules of that pass:
+
+* `no_drop_source` 2 and `no_starter` 34 closed as fixed - the shipped world fix / the DB relation
+  now exists.
+* `not_takeable` / structural 22 closed - patch 0067 moved that classification to its own
+  `quest_declined` reason.
+* `prereq_missing` 106 closed - the prerequisite named in the detail is rewarded by at least one
+  character now.
+* `quest_declined` 19 plus four Exile's Reach condition-gated quests marked `not_a_defect`.
+* live `reward_rejected` and `quest_item_missing`, plus the `prereq_missing` whose prerequisite sits
+  COMPLETE, marked `bot_gap`.
+* live `prereq_missing` marked `route_artifact` (prerequisite incomplete, or none but obtainable).
+* no-starter relations marked `data_gap` (stale) or `needs_recheck` (live).
+* everything else deliberately left `undecided`.
+
+**Verified end to end on the live stack (2026-09-26, after the promote).** `bots problems` prints the
+decision column and its `By decision:` line — `bot_gap 9; data_gap 12; needs_recheck 3; not_a_defect 7;
+route_artifact 97; undecided 72` (a 200-row listing cap, by design, so the per-decision counts cover the
+first page only) — and `.bots problems decide 26209 objective_no_credit bot_gap` answered *"is now
+'bot_gap' (fixed is unchanged)"*, with the DB confirming all three observed variants of that
+`(quest, reason)` pair moved and the unrelated `objective_unhandled` row left `undecided`. The live
+table is now **669 rows / 484 open** (the two rows recorded since the pass); `fixed` stayed 185.
+
+Why the ledger's old "hottest first" ranking misled: `occurrences` is cumulative and `fixed = 0` only
+means nobody closed the row, so ranking by hits put *resolved* defects first - quest 26569's 743 hits
+stopped at 08:55 the day its world fix landed, and its newest rows show progress (4 of 5 items
+collected). Recency is the honest live signal: 186 of 645 open rows had been seen in the preceding 3
+hours.
 
 ### Party/raid invites (`Bot.AcceptInvites`)
 
@@ -1051,6 +1122,121 @@ the pool has no hunter to observe a bow with. The verification's injected items 
 tables, one quest's reward choices) were removed again and reloaded; the pool is back at 5/5 and
 the rogue created for the test is parked (`Dallin`, guid 17).
 
+### Quest reward selection: Zygor's rule, its reason, and what the ledger's stalled quests really hit (patch 0082, 2026-09-26, roadmap item 59)
+
+**What the addon actually does.** The reward auto-select is *not* in `Item-Upgrades.lua`: it is
+`QuestItem:GetQuestRewardIndex` in **`Item-Quest.lua:79-121`**, driven from `QuestAutoAccept.lua:239-262`
+(`QuestAuto:Complete`). Per choice it reads `sellPrice` from `GetItemInfo` and the stack count from
+`GetQuestItemInfo("choice", i)`, then:
+
+* **bails out entirely on a context token** — `if classID==5 and subclassID==2 then return nil,"Context token" end`
+  (class 5 = `ITEM_CLASS_REAGENT`, subclass 2 = `ITEM_SUBCLASS_CONTEXT_TOKEN`, `ItemTemplate.h:582-587`): the
+  addon refuses to guess a token's value, so for such a quest it highlights and selects *nothing*;
+* keeps the **upgrade with the biggest score change** — `ItemScore.Upgrades:IsUpgrade(link,{keeptype=true,rawvalues=true})`
+  (`Item-Upgrades.lua:323-417`); `rawvalues` is the raw delta against the worn item, not the absolute score,
+  and the `future` option is deliberately *not* passed on this path, so a level-locked choice is not "an upgrade";
+* else the biggest **`sellPrice * itemStackCount`**;
+* returns `(index, "upgrade"|"money")`, or `nil` + `"Error"` when neither exists — **there is no "take index 0"
+  fallback**, and with `autoselectitem` on a failed pick *aborts* the turn-in rather than guessing
+  (`QuestAutoAccept.lua:265-268`).
+
+The pick is shown as a glow (arrow icon for `upgrade`, coin for `money`, `ShowQuestRewardGlow`) and clicked
+for the human only when `autoselectitem` is enabled: `questitemselector` ("Highlight recommended quest
+rewards") defaults **true**, `autoselectitem` ("Auto-select quest rewards") defaults **false** and its tooltip
+says *"You'll still have to click 'Complete Quest'"* (`Options.lua:1275-1276`). So the *rule* runs for every
+choice quest; the *click* is opt-in.
+
+**What we ship.** `BotGearMgr::PickBestQuestReward` (patch 0054's `PickBestQuestRewardIndex` renamed) returns
+`BotRewardPick{Index, Reason}` and applies that comparison with the bot's own advisor: the
+`BotGearVerdict::Upgrade` choice with the biggest score change, else a `BotGearVerdict::FutureUpgrade`
+(patch 0062's rule - the sell path keeps those, so a choice the bot will be able to wear beats money; a
+deliberate divergence from the addon, which has no future upgrade on the reward screen), else the choice with
+the biggest `Item::GetSellPrice(bot, true) * RewardChoiceItemCount` (the number `BotLootMgr::SellSurplus`
+credits), else the first item choice. `SendQuestReward` logs the reason:
+
+```
+Bot 'X' picks reward N of M for quest Q: item I (upgrade | future upgrade | sells for N copper | nothing scorable)
+```
+
+A currency choice is skipped (no item to score or sell - the addon has nothing to compare for it either). The
+addon's context-token bail has **no instance in this data**: of the 636 quests with reward choices in this
+world DB, none names a `class 5 / subclass 2` item. A bot still has to hand the quest in, so unlike the addon
+we keep comparing what we can and fall back to the first item choice ("nothing scorable").
+`DescribeRewardRejection` and the `reward_rejected` gate list (patch 0074) needed no change and still name the
+refusing gate.
+
+**Verified in slice stack `slice/slice-reward59`** (branch `slice/slice-reward59`, binary `ae91169c5dc9+`,
+`RestartCount = 0`). Quest 26571's reward-choice row was injected per run and **restored** afterwards
+(`RewardChoiceItemID1..3 = 0`); the bot's cursor was parked on the guide's turn-in step and the bot placed at
+the ender with `.bots teleport <bot> creature 43221` (the log-in position trick), because 26571's own turn-in
+step carries no coordinate (see below).
+
+*All non-upgrade choices - the highest **money** wins, and it is the count that decides:*
+```
+Bot 'Trailbot' picks reward 2 of 3 for quest 26571: item 4306 (sells for 750 copper)
+Bot 'Trailbot' turned in quest 26571 (quest level 21, bot level 21, 2900 xp)
+Bot 'Trailbot' picks reward 2 of 3 for quest 26571: item 4338 (sells for 250 copper)
+```
+
+The first run's choices were Linen Cloth `2589` x20, Mageweave Cloth `4338` x2, Silk Cloth `4306` x5 -> the
+pick was Silk (`150 x 5 = 750`) even though Mageweave's *unit* price is higher (`250`): the comparison is the
+addon's `sellPrice * stackCount`. The second run used one of each (Linen x1, Silk x1, Mageweave x1) and the
+pick moved to Mageweave with the highest unit price. The logged prices are the runtime
+`Item::GetSellPrice(bot, true)` and match the client's own `ItemSparse.SellPrice` (`dev-tools/wowdb2 item`:
+2589 = 13, 4306 = 150, 4338 = 250).
+
+*An upgrade present - it wins even when a money choice is worth far more:*
+
+```
+Bot 'Trailbot' picks reward 0 of 3 for quest 26571: item 12549 (upgrade)
+Bot 'Trailbot' turned in quest 26571 (quest level 22, bot level 22, 3050 xp)
+Bot 'Furybot'  picks reward 1 of 2 for quest 26571: item 12549 (future upgrade)
+Bot 'Furybot'  turned in quest 26571 (quest level 20, bot level 20, 2750 xp)
+```
+
+`12549` is a mail head (`RequiredLevel 22`) and the money choice in both runs was Linen Cloth x2000
+(`26000 copper`); Trailbot (level 22) can wear it and the head slot was empty, so it is the upgrade;
+Furybot (level 20) is one level short, so it is the `FutureUpgrade` branch. The reward is real, not just
+logged: `character_inventory` slot 0 of Trailbot holds item `12549` after the turn-in (the autogear pass then
+equipped it, so the pick and the equip path agree).
+
+*Nothing scorable, and the refusal still names its gate:*
+
+```
+Bot 'Levelbot' picks reward 0 of 2 for quest 26571: item 6948 (nothing scorable)
+Bot 'Levelbot' step 117 (turnin) quest 26571: reward refused (the reward cannot be handed out (no room in the bags, or a unique-copy/currency limit))
+Quest defect (quest 26571, reason reward_rejected, kind quest, race 1, class 1, guide '...Redridge Mountains (7-70)' step 117): the reward cannot be handed ...
+```
+
+Both injected choices (Hearthstone `6948`, `5460`) have a zero vendor price, so the fallback picked the first
+item choice and said why; the core then refused it (the bot already carries the unique Hearthstone) and
+`DescribeRewardRejection` named that gate and wrote the ledger row - the legibility half of item 59 in one run.
+
+**The seven `COMPLETE` quests in the item's evidence are not a choice problem at all.** `26571`, `26728`,
+`194`, `26378`, `186`, `191` and `26645` have `RewardChoiceItemID1..6 = 0` *and* `RewardItem1 = 0` in
+`world.quest_template` - they reward money only, so the picker never runs for them. Their stall is the
+**turn-in step's missing coordinate** (the leveling guide's own step is `turnin Weapons of War##26571` with no
+`|goto`, while the Mounts guide's copy has one - so it is guide data, not the compiler):
+
+```
+Bot 'Everard' resumed guide route 'Leveling Guides\Classic (1-70)\Eastern Kingdoms\Redridge Mountains (7-70)' at step 117/251
+Bot 'Everard' step 117/251 (turnin) quest 26571 npc 0: no coordinate
+Bot 'Everard' step 117 (turnin) quest 26571: ender 43221 not in range (the step has no coordinate, so there is nothing to walk to)
+Bot 'Everard' step 117 (turnin) quest 26571: no usable coordinate to travel to; skipping
+Bot 'Everard' step 118 (accept) quest 26573: cannot take the quest: prerequisite quest 26571 not rewarded (it is complete); dependent previous quests 26571 (complete): the core wants at least one of them rewarded
+```
+
+With the bot at the ender (`ender 43221` = creature spawn `334814` at `-9212.2, -2215.4, 66.2` map 0), the same
+step completes and the quest leaves the class: `Bot 'Everard' turned in quest 26571 (quest level 25, bot level
+25, 3450 xp)` with `character_queststatus_rewarded (10, 26571)` afterwards. **Walking to the ender's own spawn
+when the turn-in step has no coordinate is still open** - it is adjacent to roadmap item 60 (which owns *which*
+source the reward is offered to, patch 0079), not a reward-selection question, so it was deliberately not
+folded into this slice.
+
+Hunks: `BotGearMgr.{h,cpp}` (the pick and its `BotRewardPick`), and `BotQuestMgr.cpp` **only** inside
+`SendQuestReward` (its doc comment and the pick/log block, lines ~1281-1316) - disjoint from patch 0079's
+`DoTurnIn` hunk.
+
 ### Two stall fixes (2026-09-25, patches 0044/0045)
 
 Two defects found while watching the five-bot pool, both now shipped.
@@ -1319,6 +1505,212 @@ wowmidnight-worldserver" /dev/null`, or log the bot out) and read the row after 
 Since patch 0053 both halves are one console line: `.bots save [<botname>]` flushes the row and
 `.bots position <botname>` reads the live coordinates (falling back to the saved row, labelled,
 for a parked bot) - see *The bot transport helper* above.
+
+### Dungeon bots via the Dungeon Finder — the queue slice (`BotLfgMgr`, patch 0080, 2026-09-26, roadmap item 49)
+
+A bot has no client, so it never sends `CMSG_DF_JOIN` and never answers `SMSG_LFG_PROPOSAL` /
+`SMSG_LFG_ROLE_CHECK_UPDATE`. `BotLfgMgr` (`src/server/game/Bots/BotLfgMgr.{h,cpp}`, a singleton like the
+other `Bot*Mgr`s, ticked from `BotAI::UpdateAI` before the goal dispatch) drives the same state machine
+**server-side**, through `LFGMgr`'s own entry points, and **never builds or sends a packet**:
+
+```
+Bot tick ─▶ QueueParty()          JoinLfg(bot, role | PLAYER_ROLE_LEADER, {dungeonId}) per bot, then re-read the state
+          ─▶ AnswerProposal()     GetActiveProposalIdForPlayer ▶ (deferred, staggered) ▶ UpdateProposal(id, bot, true)
+          ─▶ AnswerRoleCheck()    IsRoleCheckPending ▶ UpdateRoleCheck(group, bot, role)
+```
+
+**Roles come from the *class*, not the active spec - that decides the whole design.** `LFGMgr::JoinLfg`
+sanitizes what a joiner declares through `FilterClassRoles` (`LFGMgr.cpp:1943`), which builds the allowed
+mask from the class's specializations in `ChrSpecialization.db2` (`1 << (spec role + 1)` over
+`GetChrSpecializationByIndex`), **never from `Player::GetActiveTalentGroup`/the active spec**. So a
+warrior may declare tank while specced Fury, a shaman may declare healer while specced Elemental - and a
+pure-damage class (rogue, mage, hunter, warlock) cannot declare anything but damage, because the mask has
+no tank/healer bit for it and `JoinLfg` then returns silently ("At least 1 role must be selected").
+**No respec (`ActivateTalentGroup`) is needed**, and the party simply has to contain classes that carry
+the roles: `BotLfgMgr` mirrors `FilterClassRoles` (`AllowedLfgRoles`) and fills 1 tank + 1 healer + the
+rest damage, which is exactly what `LFGQueue::CheckGroupRoles` accepts for a 5-member dungeon group.
+
+What the manager does per attempt (`Bot.Dungeon.*` enabled + `QueueWithoutPlayer`):
+
+* **Pre-gate** every online bot: alive, not in a battleground/arena or its queue, no deserter aura
+  (`71041`) / random-dungeon cooldown (`71328`), and not in a refused-join backoff. The gates are the
+  ones `JoinLfg` would reject on, applied early so the refusal is logged as a *reason*.
+* **Queue each bot individually** for `Bot.Dungeon.DungeonId` with its role plus `PLAYER_ROLE_LEADER`
+  (`0x03` tank, `0x05` healer, `0x09` damage) - the finder merges those solo queue entries into one group
+  itself, which is why the manager never forms a party. A **specific** dungeon id is always used, never a
+  random category: a category expands through `CachedDungeonMapStore`, which is empty for the Dragon Isles
+  maps (no `areatrigger_teleport` row here), so a category join is refused with `LFG_JOIN_NO_SLOTS`.
+* **Re-read the state after every `JoinLfg`** and log the silent reject: `JoinLfg` returns without a
+  result whenever a gate matches, and the state is its only diagnostic. A refused bot frees its slot and
+  is not retried for 60 s, so the party seats a replacement instead of stalling on a locked member.
+* **Answer the proposal deferred and staggered.** The manager does not hook `LFGMgr::AddProposal` or
+  `Update` at all: the bot's own tick polls `GetActiveProposalIdForPlayer`, waits `guid % 800` ms
+  (deterministic per bot, so a party does not answer in one tick), re-checks the proposal is still active
+  and only then calls `UpdateProposal` - never from inside the queue/proposal iteration, and never on a
+  proposal that has already gone (where `UpdateProposal` would silently no-op).
+* **Answer a role check it owns** (`IsRoleCheckPending` → `UpdateRoleCheck` with the role it queued that
+  bot with). This slice's flow joins solo, so no role check arises (the logs show `state queued` →
+  `proposal` directly); the path exists for a group join, e.g. the leader-only re-queue of the next slice.
+* **Keep the party queued**: a member in an LFG state (queued / role check / proposal / in the dungeon)
+  is left alone, a member back at `LFG_STATE_NONE` is re-queued on the next attempt (5 s apart).
+
+Two small **read-only `LFGMgr` accessors** came with it (`GetActiveProposalIdForPlayer`,
+`IsRoleCheckPending`), plus a real fix: `GetState` / `GetOldState` / `IsVoteKickActive` used
+`Store[guid]`, and `operator[]` **default-constructs and inserts** - so polling one bot's state every tick
+leaked a junk `LfgPlayerData`/`LfgGroupData` entry for every bot that is not in LFG, bloating the stores
+and every later `LFGMgr::Update` pass (the Voidspark reference found the same bug). They use `find()` now
+and answer `LFG_STATE_NONE` for an absent guid, which is what the join path already assumed (`SetState` is
+what creates entries). `GetRoles`/`GetSelectedDungeons` still default-construct, so the new `.bots dungeon`
+command only reads them for a bot whose state is not `NONE`.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `Bot.Dungeon.Enabled` | `0` | Drive the Dungeon Finder for bots (queue + proposal/role-check handshakes). `0` disables the layer. |
+| `Bot.Dungeon.QueueWithoutPlayer` | `0` | Queue bots even when **no real player** is queued (the flag that lets an all-bot party exercise the path unattended). With `0` the manager only answers handshakes for a queue somebody else filled. |
+| `Bot.Dungeon.DungeonId` | `0` | The specific `LFGDungeons.db2` id to queue for. `0` logs an error and does nothing. |
+| `Bot.Dungeon.PartySize` | `5` | Members to keep queued (1 tank, 1 healer, rest damage). Only `5` can resolve for a dungeon - the finder's own constants are 1/1/3 - so any other value queues a party that cannot form a group (logged as a warning). |
+
+`.bots dungeon [status]` (new RBAC permission `RBAC_PERM_COMMAND_BOTS_DUNGEON = 1015`, the next free id in
+the reserved 1000+ range, linked to role **192** by `sql/updates/auth/master/2026_09_26_02_auth.sql`) is the
+observability the slice needed: the effective config, then per logged-in bot its LFG state, the roles the
+finder holds for it, the dungeon it queued for, the proposal it still owes an answer and the role this
+manager queued it with. Read-only - it never queues, leaves or answers anything.
+
+**Verified in a slice stack (`./stack.sh new slice-lfgq --bots 6`, `Bot.Dungeon.DungeonId = 2356` =
+Neltharus, map 2519), no client session anywhere in the loop** (`grep` on
+`stacks/slice-lfgq/logs/worldserver/Server.log`):
+
+```
+Player-1-00000006 joined (player), Members: Trailbot. Dungeons (1): 2356          # ×5: 6, 7, 9, 10, 11
+Bot 'Trailbot' queued for dungeon 2356 as Tank (roles 0x03, state queued).
+Guids: (Player-1-00000006 Tank|Player-1-00000007 Dps|Player-1-00000009 Dps|Player-1-0000000A Dps|Player-1-0000000B Healer) MATCH! Group formed
+SMSG_LFG_PROPOSAL_UPDATE [Player: Trailbot Player-1-00000006, Account: 4] state: 0
+Player-1-00000006, Proposal 2, Selection: true
+Bot 'Trailbot' accepted LFG proposal 2 (Proposal).                               # ×4, then the last:
+Bot 'Hadrian' accepted LFG proposal 2 (In dungeon).
+SMSG_LFG_PROPOSAL_UPDATE [Player: ...] state: 2                                  # success, ×5
+Bot 'Trailbot' is already in LFG state dungeon (5); not joining again.            # ×5: the party is in
+```
+
+and the group then **entered Neltharus**: the bots' questing travel estimates read `map 2519`, the core
+logs `Could not load MMAP name:Neltharus, id:2519, …` for that map, and `.bots position` reads four of the
+five party members on `map 2519` (the fifth, `Levelbot`, stayed on `map 0` - its own LFG teleport was
+refused, see below). The teleport target is the dungeon map's origin - the log line is
+`Player Trailbot is being teleported in to map 2519 (x: 0, y: 0, z: 0) Result: 0` - because this world DB
+has no `areatrigger_teleport`/`lfg_dungeon_template` row for the Dragon Isles dungeons (item 52's recorded
+gap; the coordinates do exist in `game_tele`). Three findings came out of the run, all outside this slice's
+code:
+
+* **The LFG teleport races the bot's own travel teleport**: two of the five (`Levelbot`, `Hadrian`) were
+  logged `SMSG_LFG_TELEPORT_DENIED reason: 6` / `Result: 6` (`Player::TeleportTo` returned false,
+  `LFGMgr.cpp:1468`), and `Levelbot` was still on `map 0` afterwards. The core does not name which early
+  return it was; `GetTeleportState() != NotTeleporting` (a bot already mid-teleport from the questing
+  travel layer) is the per-bot one. Item 49's dungeon step owns this.
+* **Stopping the worldserver with bots online trips an assertion at shutdown** -
+  `Object.h:411 in GetMap ASSERTION FAILED: m_currMap` - and it is **pre-existing**: it happened at
+  18:53:58 with a bot on Eastern Kingdoms, *before* this slice's binary was deployed, and again at
+  18:55:03 with the party in Neltharus. It only affects the shutdown path (the process was stopping
+  anyway).
+* **A slice stack's log directory is not writable by the worldserver** (`stack.sh new` leaves
+  `stacks/<name>/logs/{worldserver,bnetserver}` at `755` owned by the host user while the container runs as
+  uid 1001), so `Appender.Server` silently produces **no `Server.log`** and every `Logger.*` debug line is
+  lost - `./stack.sh logs <stack>` then prints an empty file. `chmod -R 777 stacks/<name>/logs` fixes it
+  for a running stack; `stack.sh` should do that itself (the live stack's dir is `777` for the same reason).
+
+**Re-proved by `LfgVerify` on the integrated tree (2026-09-26).** The whole acceptance was re-run against
+the shipped 0080 slice, with the logs kept at `stacks/slice-lfgverify-logs-20260926-122636/` (7 claims,
+every one *"proved"*): five bots queue dungeon 2356 with **no human anywhere** (1 tank + 1 healer +
+3 damage, `PLAYER_ROLE_LEADER` on each), the proposal is answered from the bot's own tick with **no
+packet built**, the core forms the group and all five reach LFG state `dungeon`, 4 of 5 land on **map
+2519**, and the **role-check handshake** - the previous slice's one untested path - is exercised: the only
+thing that creates a role check is `LFGMgr::JoinLfg`'s **group** branch (`RoleChecksStore[gguid]` is built
+under `if (grp)`), which is why the manager reaches it by re-queueing an existing group and never by a solo
+join. The same run found item 64 (a refused teleport strands a member "in the dungeon" forever).
+
+Explicitly **not** in this slice (roadmap item 49's later steps): filling a *real player's* group
+(`QueueWithoutPlayer = 0` is accepted but nothing queues bots for a human yet), `BotGoal::Dungeoning` /
+running the instance, the stuck watchdog and `dungeon` ledger rows, and completion semantics.
+
+### The homeless NPCs' paid gossip clue — quest 26209 (patch 0081, 2026-09-26, roadmap item 46)
+
+Quest 26209 "Murder Was The Case That They Gave Me" (Westfall) was not missing content: it is an
+**interaction**, and the ledger's `objective_no_credit` row for it was a *controller* gap, not a data
+gap. Its four objectives are `QUEST_OBJECTIVE_MONSTER` rows whose `ObjectID`s (42414-42417, "Furlbrow
+Murder Info 001-004") have **no spawn anywhere**, so `Player::KilledMonsterCredit` is the only thing
+that can credit them (credit is by *entry*: `UpdateQuestObjectiveProgress(QUEST_OBJECTIVE_MONSTER, entry,
+1, guid)`), and what delivers it in retail is the homeless NPCs around the Jansen Stead. They were
+already in this data, spawned, with the gossip menu - but unreachable:
+
+* `creature_template.npcflag = 0` on 42383 (Transient), 42384/42386 (Homeless Stormwind Citizen) and
+  42391 (West Plains Drifter), so `Player::GetNPCIfCanInteractWith(..., UNIT_NPC_FLAG_GOSSIP, ...)`
+  refused the window (both `HandleGossipHelloOpcode` and `HandleGossipSelectOptionOpcode` go through
+  it, `NPCHandler.cpp:158/207`); `ainame` was empty, so no script could run either;
+* `gossip_menu` 11635 and its two options already existed and were already bound to those four entries
+  through `creature_template_gossip`: `GossipOptionID 38009` (free, "Did you see who killed the
+  Furlbrows?") and **`38008`** ("Maybe a couple copper will loosen your tongue...", `BoxMoney = 2` -
+  copper, taken by the core itself: `Player::OnGossipSelect` ends with `ModifyMoney(-cost)`);
+* the guide the bots compile names exactly that option - `ZygorGuidesViewer/Guides-Retail/Leveling/
+  ZygorLevelingAllianceCATA.lua:1174-1175`: `'|clicknpc West Plains Drifter##42391, Transient##42383,
+  Homeless Stormwind Citizen##42384, Homeless Stormwind Citizen##42386` then `Select _"Maybe a couple
+  copper will loosen your tongue. Now tell me, did you see who killed the Furlbrows?"_ |gossip 38008`,
+  and `Obtain Clue #N |q 26209/N |goto Westfall/0 59.0,18.2` for N = 1..4.
+
+**Data** - `local_sql_fixes/world/2026_09_26_02_world_quest_26209.sql` (idempotent, evidence comments in
+the file): `npcflag |= 1` and `ainame = 'SmartAI'` on the four entries, plus SmartAI on the priced option
+(event 62, menu 11635 / OrderIndex 1):
+
+* one line rolls a random event phase 1..5 (`SMART_ACTION_RANDOM_PHASE_RANGE`);
+* four lines, gated by `event_phase_mask` 1/2/4/8, credit clue 42414..42417 with
+  `SMART_ACTION_CALL_KILLEDMONSTER` (target type 7 = the player who selected the option,
+  `SmartScript.cpp:2851`). `Player::KilledMonsterCredit` accepts the entry with no spawn (only a quest
+  flagged `QUEST_FLAGS_EX_NO_CREDIT_FOR_PROXY` would refuse an empty guid, and 26209 has `FlagsEx = 0`);
+* phase 5 matches no line, so **1 bribe in 5 buys nothing** and the player bribes again - the "chance per
+  attempt, a character may need to try an NPC more than once" the quest is about. One successful bribe
+  grants *one* clue, never several;
+* no spawn is added for 42414-42417 on purpose: the objective is credited by id, and a spawn would only
+  create four killable, meaningless NPCs (the option is what grants the clue).
+
+**Controller** (patch **0081**'s `BotQuestMgr::CreditGossipObjective`): an objective step whose quest has an
+incomplete MONSTER objective whose creature entry has **no spawn in `world.creature`** is a credit
+placeholder - there is nothing to hunt - so the bot walks to the step's own guide point and sends the two
+packets a client sends: `CMSG_TALK_TO_GOSSIP` (this client's gossip-open opcode; the handler reads the
+`NPC::Hello` form) and then `CMSG_GOSSIP_SELECT_OPTION` **for the menu's priced option**, read from the
+menu the bot was actually offered. The core takes the money, the NPC's SmartAI credits. A bribe that
+credits nothing is *retried* (throttled to one attempt a second, `BOT_PAID_GOSSIP_MAX_ATTEMPTS = 12` per
+step) - that is expected behaviour here, not a refused credit; the priced NPC is only accepted within
+`BOT_PAID_GOSSIP_RANGE = 60` yd of the guide point, which is what keeps a priced option in a town from
+being mistaken for the quest's (this dataset has 22 priced gossip options in total, and the four hobos
+stand 5 yd from the guide point `(-9824, 951)`).
+
+**Verified** in the `slice-clue46` stack (`logs/worldserver/Server.log`; the bot's cursor was pointed at
+the guide's Westfall block through `character_bot_route`):
+
+```
+Bot 'Levelbot' step 10 (objective) quest 26209: walking to 'Homeless Stormwind Citizen' (entry 42384) to pay for quest 26209
+Bot 'Levelbot' paid 'Homeless Stormwind Citizen' (entry 42384, 2 copper) for quest 26209: objective total 0 -> 1
+Bot 'Levelbot' paid 'West Plains Drifter' (entry 42391, 2 copper) for quest 26209: objective total 1 -> 2
+Bot 'Levelbot' paid 'West Plains Drifter' (entry 42391, 2 copper) for quest 26209: objective total 2 -> 3
+Bot 'Levelbot' paid 'Homeless Stormwind Citizen' (entry 42386, 2 copper) for quest 26209: objective total 3 -> 4
+Bot 'Levelbot' turned in quest 26209 (quest level 26, bot level 26, 3600 xp)
+```
+
+`characters.character_queststatus_rewarded` holds `(9, 26209)` afterwards, and the ledger's
+`objective_no_credit` row for 26209 (**occurrences = 66, last_seen = 2026-09-26 10:23:59**) did **not**
+grow across the run - the bot's route no longer stalls on the quest. A second run (`Trailbot`, parked at
+a hobo) caught the quest's *chance* in the act - a bribe that bought nothing, immediately followed by the
+retry that bought the clue:
+
+```
+Bot 'Trailbot' step 10 (objective) quest 26209: paid 'West Plains Drifter' (entry 42391, 2 copper) and quest 26209 credited nothing (attempt 3/12)
+Bot 'Trailbot' paid 'Homeless Stormwind Citizen' (entry 42386, 2 copper) for quest 26209: objective total 2 -> 3
+```
+
+The option's price is **2 copper**, not the 1 copper the request mentioned: `gossip_menu_option.BoxMoney`
+and Wowpedia's own box text ("Are you sure you want to give this hobo money? 2 copper") agree on 2, so the
+existing retail row was left alone - the bot's log line reports the menu's own `BoxMoney`, and the
+deduction is the core's (`Player::OnGossipSelect` -> `ModifyMoney(-cost)`; not measured on a bot's money
+separately). The free option 38009 credits nothing (retail's free branch is the one that mostly turns the
+hobo hostile); the priced one is what the guide instructs and what the quest is completable through.
 
 ### Build / run / verify
 
@@ -2083,6 +2475,8 @@ Full details in `local_sql_fixes/README.md`.
 |`2026_09_25_02_characters_bot_guide_next.sql`|Schema for the Zygor guide chain (patch 0021): `bot_guide_next (source, guide, next_guide)`. The 107 links are compiled locally from the `RegisterGuide` `next=` metadata and imported by `tools/guide-compiler/import-routes.sh --compile`; this schema is the only committed part.|
 |`2026_09_25_03_characters_bot_gear.sql`|Autogearing schema + the two hand-authored mapping tables: `bot_gear_ruleset` / `bot_gear_stat_weight` / `bot_gear_itemtype_weight` (compiled locally by `tools/gear-compiler/import-gear.sh`), `bot_gear_stat_map` (Zygor stat key → `ITEM_MOD_*` / armour / DPS / socket) and `bot_gear_itemtype_map` (Zygor item key → `ItemClass`/`ItemSubClass`/`InventoryType`).|
 |`2026_09_26_00_world_chromie_time.sql`|Chromie Time world data (patch 0065) reviewed per row: 19 `CONDITION_CHROMIE_TIME` (61) terrain-swap conditions (an era's terrain is hidden in the timelines that must not show it), Chromie's gossip menu 25426 options with their state conditions, and the `npc_chromie_timewalking` script binding on creature 167032.|
+|`2026_09_26_02_world_quest_26209.sql`|Item 46 / patch 0081: `npcflag \|= 1` + `ainame = 'SmartAI'` on the four homeless NPCs (42383/42384/42386/42391), and SmartAI on the priced **2-copper** gossip option 38008 (menu 11635, `OrderIndex 1`) — a random phase 1..5, four phase-gated `SMART_ACTION_CALL_KILLEDMONSTER` rows crediting 42414..42417 with target 7, so one bribe in five buys nothing and one successful bribe grants one clue. Live 19:33:29; 20 `smart_scripts` rows; idempotent (re-applying leaves the same state MD5).|
+|`2026_09_26_03_world_brutosaur_vehicle.sql`|Item 63: the Trader's Gilded Brutosaur (`465235`) — `creature_template 305.VehicleId = 8702`, the two `vehicle_template_accessory` rows (`231086` Melanie seat 0, `231085` Killia seat 1, `summontype 6, summontimer 30000`), the auctioneer (`2097152`) / mail (`67108864`) npcflags, and the `vehicle_seat_addon` exits for seats 24814/24815. It deliberately takes nothing else from `SQL Fixe.sql` (no `REPLACE INTO creature_template`, no spellclick row). Live 19:33:29; the seated passengers are server-side observable, the auction/mail **frames** need a real client, so the summon-and-look check is the reporting user's.|
 
 **Note on the pit scene:** the `2026_09_18_02/00` fixes delete the `spell_area` row for spell `312605` (area 10527). That area aura was the root cause of the login-stuck scene, because `SPELL_AURA_PLAY_SCENE` re-fires on every aura apply. Investigation (2026-09-18) showed the aura was playing scene `2380`, the **Hrun's Tomb Escape** scene, which is client-scripted with `WaitForTrigger` and cannot complete under TrinityCore. Do **not** re-add the aura or a `SMART_ACTION_SCENE_PLAY(2380)` trigger. If the escape visual is wanted later it needs a dedicated TC `SceneScript` plus a new server→client scene-trigger packet, or a non-scene DB implementation (teleport + objective credit).
 
@@ -2114,3 +2508,45 @@ packet, which TrinityCore currently lacks, so it is not a small change.**
 
 ---
 
+
+### `SQL Fixe.sql` — the mount fixes: the foreign file was not applied (item 63 shipped its own, 2026-09-26)
+
+`SQL Fixe.sql` (repo root, 590 lines, tracked) is foreign data from an older build: its own first line says
+*"The lines have not been updated on the new server"*, its `VerifiedBuild`s are 56110/64502 and ours are 69497.
+Its mount sections (lines 353-441) cover the Traveler's Tundra Mammoth (H `61447` / A `61425`), the Trader's
+Gilded Brutosaur (`465235`) and the Grand Expedition Yak (`84101`). **Verdict: not cleanly applicable - nothing
+from it was applied**, because every column it needs exists here (so it would apply *silently*) while our data is
+already newer:
+
+* **The mammoths are fully wired in our TDB**: `creature_template` 32640/32633 with `VehicleId` 313/312, the
+  passengers 32641 `Drix Blackwrench` / 32642 `Mojodishu` / 32638 `Hakmud of Argus` / 32639 `Gnimo` with their
+  npcflags, the `vehicle_template_accessory` pairings, and the SmartAI at the very same `entryorguid`s the file
+  writes (`source_type 0` triggers 32638/32639/32641/32642 and `source_type 9` bodies 3263800/3263900/3264100/
+  3264200). Its `REPLACE INTO` rows would replace current rows with older ones.
+* **The Brutosaur block is not applicable as written**: it repurposes entry **305 `White Stallion`** as the mount's
+  vehicle (`creature_template` REPLACE + `vehicle_template_accessory` -> 231085/231086 + `npc_spellclick_spells
+  (305, 465235, 1, 0)` + seat exits 24814/24815). Its *entry choice* turned out to be faithful - the mount aura's
+  `EffectMiscValue1` **is** 305 (see the shipped file below) - but the block rewrites 305 from an older build and
+  adds a spellclick row the mount does not need, which would make the one *spawned* 305 (map 1, `-8336 770`)
+  clickable to mount. Its author hacked around the same missing-template gap roadmap item 63 records.
+* **The Yak is wired too** (`62809` -> `62821 Mystic Birdhat` seat 0, `62822 Cousin Slowhands` seat 1). What we lack
+  is only flavour: `creature_text` for 62821/62822 is empty, and so is `vehicle_seat_addon` for seats
+  11333/11334 (yak; the brutosaur's own 24814/24815 exits shipped with item 63). That addition is safe (pure
+  addition, no overwrite) and is *not applied* either - it fixes nothing that is broken.
+* **Its "dungeon finder entrances" block (lines 40-334, 291 `lfg_dungeon_template` rows) does not cover the
+  Dragon Isles dungeons**: it carries legacy ids (204 ... 2290, 61609-era) and no `2356`/Neltharus/map 2519, so it
+  does **not** close the gap that leaves the LFG teleport target at `(0,0,0)` (roadmap items 49/52). Our DB has
+  37 `lfg_dungeon_template` rows and none for those dungeons.
+* Unassessed (per-row only, same "overwrite with an older build" pattern): Haranir races, NPC Morae 17434, a
+  `class_expansion_requirement` row, two self-labelled *temporary* spell fixes (Glacial Advance 194913, Frozen
+  Dominion 377226) and quest 78531 Urgent Recovery.
+
+**Item 63 shipped from this assessment (world SQL `2026_09_26_03_world_brutosaur_vehicle.sql`, live 2026-09-26
+19:33:29).** The client's own data decided the ids: `SpellEffect` for `465235` has `EffectMiscValue1 = 305`, i.e.
+**305 *is* the creature the mount aura creates** - compare the working passenger mounts (`61447` -> `32640`, whose
+`VehicleId 313` is what makes the mammoth work) - so the shipped file gives 305 `VehicleId = 8702` (the kit with
+seats 24814/24815), the two `vehicle_template_accessory` rows in our working mounts' `summontype 6, summontimer
+30000` shape (Melanie `231086` seat 0, Killia `231085` seat 1), the auctioneer/mail npcflags and the seat exits,
+and takes nothing else from the foreign file - no `REPLACE INTO creature_template`, no `npc_spellclick_spells`
+row. The seated passengers are server-side observable; the auction and mail **frames** need a real client, so the
+summon-and-look check is the reporting user's. File inventory: *Current fixes* above.
