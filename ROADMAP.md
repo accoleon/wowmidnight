@@ -2026,7 +2026,7 @@ Verification planned: park an Alliance bot of sufficient level at Barnil Stonepo
 and watch it accept (the live ledger's 4 rows / 64 hits for 583 are the A-side). Data checked: `583.PrevQuestID = 26340`,
 `quest_template.AllowableRaces` / `quest_template_addon.AllowableClasses` are where the masks live in this schema.
 
-### 76. The group fill leaves its bots queued when the waiting player's session leaves (new 2026-09-26)
+### 76. The group fill leaves its bots queued when the waiting player's session leaves — ✅ **fixed 2026-09-26** (patch 0102)
 
 Found by the live proof of item 49's fill (2026-09-26): the manager queued **4 bots** (tank + 3 damage) for a real
 player's wait, then reported `proposal 0` and `Waiting real players: none` while the four stayed queued. The release
@@ -2041,6 +2041,19 @@ cancel/disconnect/relog cases explicitly. `BotDungeonMgr` (`src/server/game/Bots
 marks the inner `LeaveLfg` branch as code-verified only, so the fix should verify it end to end on a stack that can hold
 a real session (the live stack can, with the user's client).
 
+**Fixed 2026-09-26 (the `StaleFill` slice).** `BotLfgMgr` now reconciles its fills against the *current* waits every
+sweep instead of waiting for a state transition: a fill whose waiting player is gone is released, one whose bots are
+still in the finder's handshake is kept (the core requeues them when it resolves, and the same sweep then releases
+all of them), and each release says one line. The slice reproduced the leak first with a **synthetic non-bot
+`WorldSession`** - the technique worth remembering: the LFG manager only reads a session's LFG state, so a session
+created without `SetBotSession(true)` and given a connected loopback socket pair (a socket-less non-bot session is
+deleted by `World::UpdateSessions` on its first pass) exercises every human-side path without a client. Its A-side
+log carries the *exact* signature seen live (`proposal 0`, `Waiting real players: none`, four fills stuck), and its
+disconnect case shows the handshake keep then the requeue-then-release (`Readding Player-1-00000006 to queue.` ->
+`Bot 'Trailbot' left the dungeon 2356 queue: the wait of 'Amelia' it filled is over.` -> `queued 0`). The second half
+of the slice splits the silent `party.size() >= partySize` skip into its own **surplus** diagnostic, so an
+ineligible bot and a surplus one no longer read alike. Its `.bots sim` harness was deliberately reverted before the
+commit - the shipped series carries no test scaffolding.
 ### 77. `objective_no_credit`: a kill step with no creature of its own was skipped (new 2026-09-26, patch 0097)
 
 The largest live non-prerequisite bucket (55 rows / 490 hits) triaged per mechanism by the `ObjectiveNoCredit`
