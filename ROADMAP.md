@@ -20,6 +20,7 @@ See the handoff note at the end of this file.
 | # | item | ease | payoff | live evidence |
 |---|---|---|---|---|
 | 1 | **2** — ClassCodex per-spec condition rows | M–L | M–L | 🔶 the **placement** half (2026-09-25, `PRIORITY_OVERRIDES`) and the **situation** half (the same day: six AoE-on-a-single-target steps turned into `min_targets` gates, plus havoc's demon-form steps) are done and verified live; what remains is the *stack/proc* gates, which need a `self_aura_stacks` column and the spec's proc passives learned |
+| 2 | **51** — one maintained client-data (DB2/WDC5) reader under `dev-tools/`, exposed to oh-my-pi as a **project-owned custom tool** | S–M | M | 🔶 three compilers carry three ad-hoc readers and the layouts drift (2026-09-26: `ItemEffect.db2` read as 9 fields where the core's `ItemEffectEntry` has 10, `ItemXItemEffect.db2` read as **1** field, `ItemSparse.db2` still undecodable) - one question (which item starts quest 26353) ended up answered from a comment instead of client data; see *51* below |
 
 The shipped rows of this ranking (items 37, 36, 4, 9, 6's GAMEOBJECT/TALKTO half, 5's slices
 1–4, 10, the Victory Rush question, and item 43 — *sell what the autogear pass does not wear*)
@@ -546,33 +547,12 @@ series; the live config's test-only `Bot.AutoLogin.Max = 8` is back to `5`.
   `nohearth` / measured hop times, item 6's `PROGRESS_BAR`), plus the two quest-side defects from the
   session-6 handoff (quest 26209's item-use objective and quest 26347's rejected choose-reward).
 
-### 45. Creature levels do not scale with a Chromie Time timeline (new 2026-09-26)
+### 45. Creature levels do not scale with a Chromie Time timeline — ✅ closed 2026-09-26 (patch 0073)
 
-Found while verifying item 12 (patch 0065/0066). The timeline scales **quests** (`Player::GetQuestLevel`
-evaluates the quest's content tuning with the player's `CtrOptions` flags, which is why quest 47
-reports level 60 / 8150 XP in the Dragon Isles timeline and level 30 / 410 XP without it at bot level
-60) and the world *conditions* (the shipped terrain swaps flip, and `PlayerConditions` gated on
-`ModifierTree 300/301/304` start matching) — but **creature levels are per spawn**:
-`Creature::ApplyLevelScaling()` picks the tuning from the creature difficulty, the map difficulty and
-the area table and calls `GetContentTuningData(contentTuningId, {})` with an *empty* flag list, so
-nothing about the player's timeline enters. A level-16 bot therefore fights level-5 kobolds while its
-own quests are level 16.
-
-Consequences and options:
-
-* a bot keeps *progressing* (quests scale, XP scales, rewards scale) — this is not a blocker for
-  questing, only for "the world feels level-appropriate";
-* **option A** — a per-player creature level: retail's model. Either a viewer-dependent level/stat
-  projection (large: every `GetLevel()`/stat read for a creature would need a viewer, and the update
-  fields are shared) or a per-player *phase* the spawn is mirrored into (a per-timeline copy of the
-  world's spawns is not in this TDB);
-* **option B** — a bot-side policy: keep a bot inside the spawns' own level band (i.e. pick guides
-  whose content is near the bot's level rather than trusting the timeline to make old content useful),
-  which the guide-band selection (patch 0064) already half does;
-* **option C** — accept it: the timeline is used for quest/XP scaling only.
-
-The evidence is in the log lines patch 0066 added (`attacking '<mob>' (entry E, level M, bot level B)`).
-**Needs the user's decision on A vs B vs C before implementation.**
+Implemented as option A (per-player scaling, retail semantics): the band is resolved per viewer with
+that viewer's `CtrOptions` flags and clamped into the viewer's level, and the level/band fields are
+per viewer in the values block. Design, the measured per-viewer table and the evidence:
+`ROADMAP-done.md` item 45; behaviour: `AGENTS.md` *Per-viewer creature scaling*.
 
 ## Handoff update (2026-09-26, session 8)
 
@@ -650,6 +630,17 @@ It is harmless noise today (no guide step references it, so no route rewinds int
 data gap and it obscures "a COMPLETE quest the bot never turned in" triage. Options: wire an ender
 (whichever NPC is right for 12.x - not unmined here), or filter auto-push quests out of that triage.
 
+**Filtered 2026-09-26 (patch 0074).** The ledger cannot triage it any more:
+`BotMgr::RecordQuestProblem` refuses to record any quest the core auto-pushes (`Quest::IsAutoPush()`
+- the exact predicate `ObjectMgr::LoadQuests` fills `_questTemplatesAutoPush` with, not
+"auto-accept"), so 55660 stays out of the work list whatever a guide does. Verified live: the
+guard's own line, 0 rows for quest 55660, and an ordinary quest defect still written through the
+same call. The Zygor data was checked again and does not mention the quest either - 0
+`bot_guide_step` rows for 55660, and the three `55660` hits in the raw guides are item id 55660
+"Mosshide Gloves" (an auction table) and NPC id 255660 "Zul'jan", i.e. false positives. What is
+left of this item is the *data* gap itself (a weekly the core hands out and completes on its own,
+with no ender in this world DB), which is still the user's call.
+
 ### 48. `quest_declined`: a structural decline is not a defect but was retried step by step (new 2026-09-26)
 
 `not_takeable` was the second-largest bucket (28 defects / 852 hits) and the scout's read of the log
@@ -670,15 +661,355 @@ prerequisite records the `prereq_missing` row and, when that prerequisite is a q
 already gave up on (declined or abandoned), adds the successor to `State::GivenUpQuests` and skips its
 steps as a unit. The set is route-scoped, so a fixed dataset is tried again on a fresh route.
 
-### 49. The LFG random-dungeon pool is empty dataset-wide (new 2026-09-26)
+### 51. One maintained client-data (DB2/WDC5) reader, exposed as an oh-my-pi tool (new 2026-09-26)
 
-Found while verifying Chromie Time's LFG mask (item 12): `LFGDungeons.db2` holds **67**
-`LFG_TYPE_RANDOM` records and **0** of them have a map difficulty, and `LFGMgr::LoadLFGDungeons` drops
-every record without one (`if (!sDB2Manager.GetMapDifficultyData(dungeon->MapID, Difficulty(dungeon->DifficultyID))) continue;`).
-The random pool is therefore empty for every level and every timeline, which makes the whole finder
-(the timeline mask, `GetRandomAndSeasonalDungeons`, the lock-status filter) inert. Fixing it needs
-map/difficulty data for the random categories (a `MapDifficulty` row per category, or a data-side
-copy of the categories' tuning), which is a data project of its own.
+Requested 2026-09-26. Client data on this branch is **DB2-only** (there is no `world.item_template`;
+`ItemSparse.db2`, `ItemEffect.db2`, `SpellEffect.db2` are the authority for items and their effects),
+and the repo answers DB2 questions with **three ad-hoc minimal readers**, one per compiler:
+`tools/rotation-compiler/compile_rotations.py` (the `DB2` class) reused by
+`tools/gear-compiler/compile_gear.py` and `tools/rotation-compiler/compile_classcodex.py`. They
+decode a header plus a field list, which is enough for the tables the compilers read and wrong for
+anything else - measured 2026-09-26 while triaging quest 26353's missing source:
+
+| table | what the ad-hoc reader returned | what the core's own metadata says |
+|---|---|---|
+| `ItemEffect.db2` | 9 fields, and no row whose field 0 is an item id | `ItemEffectEntry` has 10 members: the row is keyed by the **index** column, and the item link lives in `ItemXItemEffect` |
+| `ItemXItemEffect.db2` | **1** field (`[2]`, `[3]`, `[4]`, ...) | two fields (item id, effect id) |
+| `ItemSparse.db2` | undecodable (session-5 handoff) - there is no console or SQL way to read an item's quality/type | `ItemSparseEntry` |
+
+The cost is not the reader, it is the *answer*: "which item starts quest 26353" (the root of the
+ledger's largest cascade - `prereq_missing`, 414 defects / 4529 hits) could not be answered from
+client data at all; it was answered from a comment an earlier session left in
+`local_sql_fixes/world/2026_09_26_01_world_quest_relations.sql` (`loot + use Captain Sanders'
+Treasure Map##1357`). Item 45's per-viewer scaling had to be reasoned about from `DB2Metadata.h`
+instead of observed for the same reason.
+
+**Design.** One tool, maintained here and **owned by this project**, so the next question *extends*
+it instead of adding a fourth reader:
+
+1. `dev-tools/wowdb2/` - a Python package: `wdc5.py` (the format: header/sections, the field
+   compression modes including common/pallet/pallet-array, the string table, the index column),
+   `tables.py` (per-table layouts **transcribed from `DB2Metadata.h`**, so the C++ metadata stays the
+   single source of truth, with a test that fails when a file's field count stops matching the
+   declared layout), and a CLI (`wowdb2 fields ItemEffect`, `wowdb2 get ItemEffect --id N`,
+   `wowdb2 find SpellEffect --where Effect=150 --json`, `wowdb2 item <id>` for the `Item` +
+   `ItemSparse` join). Data path: `data/dbc/enUS` (already extracted), overridable by flag.
+2. `.omp/tools/wow_db2.ts` - the oh-my-pi **custom tool**: a `export default` factory with a
+   `pi.zod` schema that shells out to the CLI via `pi.exec` and returns schema-shaped `details`, so
+   the model can ask client-data questions directly instead of writing a throwaway reader.
+   Registration is the filesystem-discovery path (a `.ts` module under `.omp/tools`, see
+   `omp://custom-tools.md`); `loadMode: "essential"` keeps it top-level.
+3. **Ownership marker**: the package README and the tool description both name this repo as the owner,
+   and `AGENTS.md`'s repository layout gets the entry - so a future session repairs/extends *this*
+   tool rather than duplicating it.
+4. Re-point the three compilers at the package and delete their local readers (one implementation).
+
+**Acceptance.** With a test per answer: (a) `ItemEffect`'s rows for item 1357 and the resulting
+`SpellEffect` row with `Effect = 150` whose `EffectMiscValue` is quest 26353 (the question that
+started this), (b) an `ItemSparse` name/quality/class lookup for any item id (the dump session 5
+wished existed), (c) `compile_rotations.py` / `compile_gear.py` / `compile_classcodex.py` still
+produce identical output through the shared reader, and (d) the `wow_db2` tool is callable in a
+session and prints the same rows.
+
+### 49. Dungeon bots via LFG — direction, the first blocker and the plan (new 2026-09-26; direction set by the user)
+
+**Priority (user, 2026-09-26): below items 2/46/51 and the ledger work** — recorded so the design is not
+re-litigated later, not as an invitation to start it now.
+
+**The direction.** Bots queue for dungeons **when a real (non-bot) player queues through LFG**: the
+party-filler model (a human never waits long for a group), not a bot-only dungeon farm. Zygor ships
+**dungeon guides**, and they compile/import exactly like the levelling routes already do
+(`tools/guide-compiler/` → `bot_guide_step` / `bot_guide_map` — the parser already reads the Zygor
+format; what is missing is the dungeon family as a route kind). The difficulty is **verification**, not
+parsing: a dungeon is a long, multi-bot, instance-bound flow that no existing check exercises.
+
+**Verification (user's own mechanism).**
+* A **config flag that lets bots queue without a real player queued**, so a dungeon can be run by an
+  all-bot party — the only way to exercise the path unattended, and it doubles as the test harness.
+* A **stuck watchdog**: a bot inside an LFG dungeon is derivable from SQL (the dungeon/group state), so
+  "in the dungeon for more than N minutes" is too. Dungeons are well under ~30 min, so a bot over the
+  budget met a defect — written to the ledger (default e.g. `Bot.Dungeon.StuckMinutes = 30`).
+
+**Ledger generalization (user, 2026-09-26).** The triage table is quest-only today
+(`characters.bot_problematic_quests`). Generalize it to a problem table with a **type** column
+(`quest`, `dungeon`, `rotation`, ...), so a dungeon flow and a rotation defect have somewhere to land.
+Concretely and additively: a `problem_type` column (default `quest`) written by every row writer, and
+the readers unchanged; the table **name** stays until the dungeon writer lands (a rename is a
+mechanical follow-up across the prepared statements, `BotMgr::LoadBotProblems` and `.bots problems`).
+The in-flight ledger-honesty change (item ③) adds the column, so the dungeon half is a writer, not a
+migration.
+
+**The first blocker is data, not code.** `LFGDungeons.db2` holds **67** `LFG_TYPE_RANDOM` records and
+**0** of them have a map difficulty, and `LFGMgr::LoadLFGDungeons` drops every record without one
+(`if (!sDB2Manager.GetMapDifficultyData(dungeon->MapID, Difficulty(dungeon->DifficultyID))) continue;`)
+- the random pool is empty for every level and every timeline, which makes the whole finder (the
+timeline mask of patch 0065, `GetRandomAndSeasonalDungeons`, the lock-status filter) inert. **Before
+any queueing work**: measure how many *specific* (non-random) dungeon records survive
+`LoadLFGDungeons` — the random type may be the only casualty — and whether the level, timeline
+(`CtrOptions`) and lock gates then admit a bot. If the pool is empty for every dungeon type too,
+restoring it is a data project on its own (a `MapDifficulty` row per category, or a data-side copy of
+the categories' tuning).
+
+**Technical unknowns, in the order they must be solved.**
+1. **The proposal handshake is client-driven.** A join ends in `SMSG_LFG_PROPOSAL` +
+   `CMSG_LFG_PROPOSAL_RESPONSE` (accept) and then the group/teleport flow; a socket-less bot receives
+   nothing, so the bot must drive `LFGMgr`'s own entry points server-side (the trick the quest accept,
+   the loot and the party invite already use) *and* answer its own proposal. This is the same class of
+   gap as `CMSG_MOVE_TELEPORT_ACK` (patch 0053) and the hearthstone charge gate (patch 0051): a bot
+   never says X.
+2. **Group and role semantics.** LFG fills a *group*: a bot needs a role (tank/heal/dps) to be
+   selectable, and a bot-only party needs its own composition policy or it deadlocks as five DPS in
+   the queue.
+3. **`BotGoal::Dungeoning`** is a placeholder in `BotMgr.h`; it should select the dungeon route family
+   and the bot's role (and the goal/route cursor machinery is per-guide already, so a dungeon route is
+   a third family beside the starter and levelling guides).
+4. **Instance lifecycle.** A dungeon is a separate map with a save: the travel layer meets its first
+   instance hop (`Enter the Deadmines` is already a `no_travel_mode` ledger row), the corpse-recovery
+   and avoidance layers meet instance rules, and the loot/auto-sell rules meet a group that stays
+   together.
+
+**Plan when it is picked up.** (a) the LFG data + handshake investigation with **one** bot queued into
+**one specific** dungeon under the solo flag; (b) compile the Zygor dungeon guides and import them as a
+route family; (c) `BotGoal::Dungeoning` + role selection + the solo-queue flag; (d) the stuck watchdog
+and `dungeon` ledger rows through the generalized table; (e) the human-queue responder: a real player
+queues, the pool fills the group with bots.
+
+**A reference implementation exists (2026-09-26).** Item 53's mine found one: the `Voidspark/` patch
+ports a third-party Playerbot V2 whose LFG path does exactly this flow server-side with no packets -
+`HandleLfgJoinOpcode` → `OnPlayerJoinedLfg` → `sLFGMgr->JoinLfg(player, roles | PLAYER_ROLE_LEADER,
+{dungeonId})` (the `LEADER` bit is required or the call is rejected silently, a single dungeon id is
+always used, never a random category, and the state is re-read afterwards because the gates reject
+silently), the proposal answered from a **deferred** drain (hook on `AddProposal` - never inline, the
+table is mid-iteration - with a per-bot stagger, a 35 s expiry and a re-check of the active proposal id),
+a **30 s deficit top-up** per dungeon/role, leader-only re-queue, inline respec to reach 1T/1H, and
+completion as full-clear minus **event-summoned** bosses. Read that first; item 53 has the pointers and
+the two LFGMgr bugs it fixes (a fleet-wide `operator[]` leak and an unchecked `Group::AddMember` wedging
+the state).
+
+### 52. Mine `stefalwow/` for `LFG_TYPE_RANDOM` support and bot dungeon queueing (new 2026-09-26, answered: a two-hunk port, not applied)
+
+Requested 2026-09-26 (item 49's first blocker). The sibling fork `stefalwow/` (HEAD `b5d94105`, the tree
+the Chromie Time port came from) had a first look today and it **differs exactly at item 49's blocker**:
+
+| | our tree | `stefalwow/` |
+|---|---|---|
+| `LFGMgr::LoadLFGDungeons` gate | `if (!sDB2Manager.GetMapDifficultyData(dungeon->MapID, Difficulty(dungeon->DifficultyID))) continue;` - drops **all 67** `LFG_TYPE_RANDOM` records | `if (dungeon->TypeID != LFG_TYPE_RANDOM && !sDB2Manager.GetMapDifficultyData(...)) continue;` - **exempts random** (`DungeonFinding/LFGMgr.cpp:204`) |
+
+so the random pool is empty here and (apparently) not there, and the fork carries nine further
+`LFG_TYPE_RANDOM` branches (`LFGMgr.cpp:212, 260, 276, 495, 1017, 1510, 1721, 2189, 2225`) which our tree
+may or may not have - including what looks like world-DB coordinate handling for random entries
+(`x/y/z` at `:260`, a check random entries would fail if they carry no coordinates).
+
+**The expected npcbot functionality is NOT in `stefalwow/`'s sources**: `grep -ril npcbot` over its
+`src/`, `sql/` and configs returns nothing, and there is no bot subsystem among its game directories.
+*Finding it* - another fork copy, `NokrebCore/`'s patch set, the fork's docs/config, or nowhere - is part
+of the investigation; the recollection is that the fork has npcbot support that queues for dungeons.
+
+**Findings (2026-09-26, investigation complete; key claims re-verified here).** The fork's whole policy
+difference is **one line**, and porting it needs a **second line or the worldserver aborts**:
+
+| # | site | ours | `stefalwow/` |
+|---|---|---|---|
+| 1 | `LFGMgr.cpp:203` `LoadLFGDungeons` | `if (!GetMapDifficultyData(...)) continue;` - no exemption | `if (dungeon->TypeID != LFG_TYPE_RANDOM && !GetMapDifficultyData(...)) continue;` |
+| 2 | `LFGMgr.cpp:1758-1761` `GetLockedDungeons` | the two `DisableMgr` checks + `FindActiveInstanceLock` **unguarded** | all three inside `if (dungeon->map != uint32(-1))` (`stefalwow:1757-1764`) |
+
+* **Why the pool is empty:** the 67 `LFG_TYPE_RANDOM` rows of `LFGDungeons.db2` **all** carry
+  `MapID = -1` (the field is `int16`, so `LFGDungeonData::map` is `4294967295`), and `MapDifficulty.db2`
+  (1 908 rows) has no row for that id, so `GetMapDifficultyData` is always null and our tree drops all
+  67. Corroborated on a second path: the live `hotfixes.lfg_dungeons` mirror holds 4 random rows and
+  **all 4** are `MapID = -1`, and the client file carries the names (`Random Heroic (Dragonflight)`).
+  The fork's three extra tokens let the 67 categories into `LgfDungeonStore`.
+* **Why hunk 2 is mandatory, not cosmetic:** `LoadLFGDungeons` inserts every loaded entry into
+  `CachedDungeonMapStore[0]` (the `type != LFG_TYPE_RANDOM` guard only keeps random ids out of
+  `[group]`, never out of `[0]`), and `GetLockedDungeons` iterates that set, calling
+  `InstanceLockMgr::FindActiveInstanceLock(guid, {dungeon->map, difficulty})`. With `map = 4294967295`
+  that reaches `MapDb2Entries`'s `Map(sMapStore.AssertEntry(mapId))` (`InstanceLockMgr.cpp:74-76`), and
+  `ASSERT` is live here (`PERFORMANCE_PROFILING` is not set in `docker/Dockerfile.trinitycore`) → **abort**.
+  Trigger: any player with `RBAC_PERM_JOIN_DUNGEON_FINDER` sending `CMSG_DF_GET_SYSTEM_INFO` or joining.
+  Hunk 1 alone takes the server down.
+* **Everything else is already identical:** the other nine `LFG_TYPE_RANDOM` sites match byte for byte,
+  the DB model matches, and the fork's remaining LFG diffs are an unrelated SoloLFG debug mode plus two
+  `DungeonFinder.Ignore{Level,ItemLevel}Requirement` configs our tree lacks (not needed - they are what
+  stops the fork's `LFGMgr.cpp` compiling here).
+* **Blast radius, measured against the live data** (bots level 18-25, `chromieTimeExpansionId = 16`,
+  mask `1<<9`): exactly **one** joinable category appears - `2350 Random Heroic (Dragonflight)`
+  (ContentTuning 2155 → band 10..70, GroupID 172) → 3 concrete dungeons placeable at level 20
+  (2356/map 2519, 2361/2521, 2368/2516) and 4 at level 25; with no timeline a level-20 player gets 20
+  categories spanning Classic..BfA. Five categories (258/259/260/261/262) regain their daily reward and
+  67 ids enter the client's `LfgPlayerInfo.BlackList` bitmap.
+* **The data-only routes are impossible or worse** (recorded so nobody retries them): synthetic
+  `map_difficulty` rows for `MapID = 4294967295` are filtered by the core itself (`DB2Manager` builds
+  `_mapDifficulties` only for maps `MapStore` has, `DB2Stores.cpp:1386-1388` / `:2769`); overwriting the
+  67 `hotfixes.lfg_dungeons` rows with a concrete `MapID` re-authors 34 columns per row and *changes
+  semantics* - the category's own `map` then drives `DisableMgr`, the instance lock and the access
+  requirement, so a player locked to that one map loses the whole random category.
+* **Gaps that remain after the port** (report, do not fix here): the 10 seasonal random categories stay
+  permanently `NOT_IN_SEASON` (`IsSeasonActive` knows only holiday ids 285-288), so Timewalking randoms
+  remain unjoinable; 3 categories have zero loadable members; 62 of 67 have no reward row; and 174
+  concrete records keep dropping on the same gate (mostly group 38's timewalking variants) - every group
+  that matters (1, 171, 172, 182, 183, 188) is intact.
+* **No bot LFG integration exists in the fork** (verified: 0 `sLFGMgr`/`LFGMgr`/`lfg::` references across
+  its 131-file `FollowshipBots` subsystem) - item 49's queue-and-proposal design stays ours to write;
+  see item 55 for what that subsystem *is* worth.
+
+**Plan (not applied).** The two hunks as the next patch in the series (item 49 step (a)'s prerequisite),
+then the verification item 49 needs: drive a server-side join for one live bot (level 18-25, timeline 16)
+with `JoinLfg(player, roles, {2350}, ...)` and assert `GetRandomAndSeasonalDungeons(20, 11, ..., 512)`
+returns `{2350}`, that 2350 is unlocked, that `JoinLfg` succeeds and that the proposal's concrete dungeon
+is one of `{2356, 2361, 2368}`; then compare the client's lock bitmap before/after for the non-random ids.
+Client rendering and the daily-reward payout stay unverifiable here (no game client).
+
+### 53. `Voidspark/` - a third-party playerbot system as a reference (new 2026-09-26, mined: a full GPLv2 LFG/dungeon bot system)
+
+Requested 2026-09-26: <https://github.com/Nasris8583/Voidspark>, described by its author as a
+**playerbot system for TrinityCore 2.0.7**. To be pulled into a subdirectory of this repository the way
+`stefalwow/` is (gitignored, reference-only) and mined for insights into **bot behaviour, pathing and
+LFG dungeons** - the last being items 49 and 52's subject.
+
+First look (2026-09-26): the repository is reachable, HEAD `cb13b0d29096e67f333bb4cf7f7ff1c1a5012844`,
+and no `Voidspark/` copy exists here yet. Two questions come before any use:
+
+* **what "TrinityCore 2.0.7" means.** This project runs a TrinityCore **12.x** master (`trinitycore/`,
+  `110a8834f0` + the bot series), so a bot system written for an older core may carry only *design*
+  insights (decision loops, data structures, packet-level tricks) and no directly applicable code. The
+  investigation identifies the actual base version and says, per area, whether the insight is
+  version-independent.
+* **its licence.** A third-party tree is read through its own terms before anything is copied; the
+  findings file records the verdict, and nothing is copied until it is settled.
+
+The investigation writes `voidspark-findings.md` at the repository root (the convention
+`nokrebcore-findings.md` established) and reports: a survey of the bot subsystem, then per area - bot
+behaviour/AI, pathing/movement, LFG/dungeons - concrete file/function pointers, a short description, and
+a per-area verdict (portable insight / same as ours / not applicable) compared against our framework
+(`trinitycore/src/server/game/Bots/`). Findings are consolidated here when it reports.
+
+**Findings (2026-09-26, mining complete; the clone, licence and patch verified here).** Not a source tree
+and not the bot system's author: `Voidspark/` (HEAD `cb13b0d29096`, `--depth 50`, gitignored at line 37
+next to `/stefalwow/`) is a **packaging + patch repository** (config/, dist/, docs/, installer/, patches/,
+sql/ - no top-level `src/`) shipping an apply-ready **11.7 MB / 572-file patch**
+(`patches/0001-Port-Playerbot-V2-to-TrinityCore-12.1.0.69404.patch`) that ports a **third-party**
+`Playerbot V2` (upstream `agatho/TrinityCore` branch `playerbot-v2` @ `57655680`, a TrinityCore *fork*,
+not a module). Licence: **GPLv2** (`COPYING`, verified) - compatible with our fork with attribution; the
+investigation copied nothing. **"TrinityCore 2.0.7" is a mislabel of 12.0.7** (README says 12.0.7;
+"2.0.7" occurs nowhere), and the release targets 12.1.0 / client 69404 - the *same core generation as
+ours*, so its findings are code-level. Caution: `v2/*.md` (6 607 lines) is a "Pass A" **design spec**, not
+the shipped system - its `LfgMediator.cpp`/`DungeonRunner.cpp`/`RaidRunner.cpp`/`GroupRoleResolver.cpp` do
+not exist in the patch. **Trust the patch, not the docs.**
+
+* **LFG / dungeons - it answers item 49's "is there a reference?" with yes.** A working, server-side,
+  packet-free implementation of exactly that flow: a one-line hook in `HandleLfgJoinOpcode`
+  (`OnPlayerJoinedLfg`, fired only for a *real* player) → `BotQueueFiller::Fill` →
+  `sLFGMgr->JoinLfg(player, roles | PLAYER_ROLE_LEADER, {dungeonId})`, with the traps documented in code -
+  **the `LEADER` bit is required or the call is rejected silently**, the dungeon set is a **single
+  element** (never a random category), and the state is **re-read after the call** as the diagnostic for
+  the silent gates (deserter aura 71041, cooldown 71328, *any* battleground queue →
+  `LFG_JOIN_CANT_USE_DUNGEONS`, level/gear, already-active state). The **proposal handshake** is driven
+  directly: a hook from `LFGMgr::AddProposal` **queues** the answer (never inline - the proposal table is
+  mid-iteration) and a drain answers it with a deterministic per-bot stagger (`bot_id % 800`), a 35 s
+  expiry and a re-check of `GetActiveProposalIdForPlayer == proposal_id` (because `UpdateProposal`
+  silently no-ops otherwise); plus `UpdateRoleCheck`, a **30 s deficit top-up** per dungeon/role, a
+  **leader-only** re-queue with a 10 s throttle, **inline respec** to reach 1T/1H, JIT spawn/reuse of
+  offline pool characters, and completion as **full clear minus event-summoned bosses** (a clientless
+  squad can never fire a summon such as Skyriss or Baron Rivendare). Two **LFGMgr bugs to check in our
+  tree**: `GetState`/`GetOldState`/`IsVoteKickActive` used `operator[]` (leaking `LfgPlayerData`/
+  `LfgGroupData` for every non-LFG bot once a fleet-wide snapshot polls them) and an unchecked
+  `Group::AddMember` failure wedged the state at "In dungeon".
+* **Pathing - one hunk targets our live bug.** Their `PathGenerator` comment names our
+  `_checkPathLengths() failed` flood: a **sub-0.1 yd final segment** from `ShortenPathUntilDist` makes
+  `MoveSplineInitArgs::_checkPathLengths()` reject the **whole** spline (fix: drop the collapsed endpoint,
+  `RemoveNearCoincidentPathPoints()` on both the complete and the INCOMPLETE path) - item 57. Plus the
+  explicit **"do NOT re-raise the 74-poly cap"** warning (256 improved routing and froze the world thread
+  past the 60 s `FreezeDetector`), the working alternative (accept `PATHFIND_INCOMPLETE` only with net
+  progress), a **striped per-map mutex** for the non-thread-safe `dtNavMeshQuery`, and DB-authored
+  **`playerbot_nav_links`** rows for off-mesh gaps (mmaps stay byte-identical to stock).
+* **Behaviour / architecture.** A flat per-state **prioritized `IdleRule{name, priority, gate, fire}`**
+  list ("first passing rule wins", the same shape as our rotation one level up; bands include
+  `850 lfg_proposal_accept`, `720 dungeon_dispatch`, `836 dungeon_loop_requeue`) and a **snapshot →
+  intent** split through a ≤30-insertion-site `PlayerbotHooks` facade - which is why their AI can run on
+  worker threads. Their rotation audit **corroborates item 2's placement finding** (31 baseline rules
+  starving their own fillers because a rule was reachable but never ready) and shows `self_aura_stacks`
+  with concrete gates (Glacial Spike at 5 Icicles, Arcane Barrage at 4, Maelstrom Weapon 5, Demonic Core 2).
+* **Verdict: mine as a reference, do not port wholesale** - it is a fork-level integration
+  (`src/server/game/**` edits) while ours is a patch series on a shared fork; the portable parts are the
+  LFG handshake + silent-gate checklist (item 49), the pathing fixes (item 57) and the
+  placement/`self_aura_stacks` conclusions (item 2). Full detail in `voidspark-findings.md`.
+
+### 54. Item-sourced quests: the controller cannot accept them (new 2026-09-26, needs a go/no-go)
+
+Found while root-causing quest **26353** (the head of 357 `prereq_missing` hits; item 52's neighbour).
+The core **already treats an item as a quest source**: `Item::hasQuest(questId)` is
+`GetTemplate()->GetStartQuest() == questId` (`Item.h:348`), `ItemTemplate::GetStartQuest()` is
+`ExtendedData->StartQuestID` (`ItemTemplate.h:887`, loaded from `ItemSparse`), the accept handler
+resolves its source through `TYPEMASK_UNIT | TYPEMASK_GAMEOBJECT | TYPEMASK_ITEM`, and
+`Player.cpp:15889/15941` matches a carried item to the quest it starts.
+
+Quest 26353's client-data source is exactly that: item **1357** (`Captain Sanders' Treasure Map`,
+`ItemSparse.StartQuestID = 26353` - proven by `dev-tools/wowdb2`, item 51), and the item **is
+obtainable** (11 `creature_loot_template` rows). The **use** half already exists
+(`BotQuestMgr.cpp:448` compares `proto->GetStartQuest()` in the quest-item predicate); what is missing
+is only the **sourcing** half - `DoAccept` resolves `creature_queststarter`, then
+`gameobject_queststarter` (patch 0052), then records `no_starter`, and never looks for an item.
+
+The fix mirrors patch 0052: resolve the item with `GetStartQuest() == questId` (bags first, else loot it
+through the existing drop-source hunt), then drive the same synthetic accept with the **item's guid**.
+Scope: the `no_starter` bucket is 65 quests / 212 hits (42 of them guide-accepted) and 1053 of the
+`prereq_missing` hits sit behind just five such heads. **Needs the user's go/no-go** - it is a controller
+feature, not a data row.
+
+### 55. `stefalwow`'s `FollowshipBots` - a rival bot design (new 2026-09-26, reference)
+
+Found by item 52's investigation: the fork ships a **whole second bot framework** our tree has nothing of
+- `stefalwow/src/server/scripts/Custom/FollowshipBots/` (**131 files / 34 183 lines**: `AI/`, `GenAI/`,
+`Handlers/`, `Commands/`, `Config/`, `Utils/`), with its own `followship` database
+(`stefalwow/sql/base/followship_database.sql`) and 66 `Followship.*` config keys. The earlier
+`grep -ril npcbot stefalwow` missed it because the strings there are `npc_bot` / `Followship` / `bot`;
+`NokrebCore/`'s repack binary embeds `...\StefalWoW\src\...` paths, i.e. it is a build of this same fork,
+and its `NPCBots` / `npcbots_hero_poi` SQL is the same lineage.
+
+Structurally different from our socket-driven `Bot.*` pool: **creature-based hired bots** owned by a real
+player, existing to follow their owner - dungeons included (`FSB_ACTION_TELEPORT_DUNGEON`,
+`FSBSpawnPlayerBots` on map change, per-boss scripts such as Deadmines' Captain Cookie and FoeReaper5000,
+death-in-dungeon revive at the entrance) - plus a GenAI **chatter** layer
+(`GenAI_channel_prompts.cpp`: templates, an `LFGCache` of dungeon names, the `LFG [DUNGEON] PST` line) and
+LFG-**chat-channel** integration (`Channel(26)` + `Channel::JoinBot`).
+
+Worth mining (queued, no owner): the owner-follow dungeon handling and its per-boss scripts, the
+POI/travel graph (`NokrebCore`'s `npcbots_hero_poi` carries `type 4 = Dungeon`), the GenAI chatter (could
+serve item 49's "bots fill a real player's group" visibility) and the config surface. Explicitly **not**
+useful: it has **no LFG queue integration at all** (0 `sLFGMgr`/`LFGMgr`/`lfg::` references in 131 files)
+and its own chatter cache *discards* `TypeID 6` (random) categories.
+
+### 57. `_checkPathLengths() failed` - root cause and the fix (new 2026-09-26, from item 53's mine)
+
+Our logs carry `MoveSplineInitArgs::Validate: expression '_checkPathLengths()' failed for ...`
+continuously (94 in one session window; the item-45 report noted it again), and every one is a **dropped
+spline**: the unit does not move that tick and the point generator is left installed but motionless -
+which is what patch 0032's approach retry and patch 0072's `BOT_APPROACH_RANGE` exist to work around.
+
+Item 53's mine found the cause **with a fix**, in the `Voidspark/` patch:
+`PathGenerator::ShortenPathUntilDist` can land its shortened endpoint **within <0.1 yd of its
+predecessor** when the "too far" vertex sits right at the distance boundary, and a sub-0.1 yd final
+segment makes `MoveSplineInitArgs::_checkPathLengths()` reject the **whole** spline. Their comment names
+the symptom exactly (units wedged mid-chase and during boss approach on 12.0.7). The fix is local to
+`Movement/PathGenerator.{cpp,h}`: drop the collapsed endpoint
+(`if (i >= 2 && (_pathPoints[i] - _pathPoints[i-1]).squaredLength() < 0.01f) --i;`) and drop sub-0.1 yd
+**interior** points on both the complete and the INCOMPLETE path
+(`RemoveNearCoincidentPathPoints()`).
+
+Two companion findings worth keeping:
+
+* **Do not raise `MAX_PATH_LENGTH` (the 74-poly cap).** They raised it to 256 for distant flight masters:
+  routing improved (~18 % → ~52 %) and the **world thread froze** - the snapshot-build phase runs per-node
+  `findPath` probes and a 256-poly probe costs ~3.5x the A*, so one map's build exceeded the 60 s
+  `FreezeDetector`. The working alternative for a long path is to accept `PATHFIND_INCOMPLETE` behind a
+  **net-progress gate** (the truncated on-mesh end must be meaningfully closer than self) and re-path from
+  closer - principled, unlike raising the cap.
+* **`dtNavMeshQuery` is not thread-safe.** They hit the corruption it causes (a `dtNodePool::m_next`
+  cycle → `getNode` spun → 60 s hang) with three concurrent callers; the fix is a striped per-map mutex
+  around `findPath`/`moveAlongSurface`. Relevant to any future move of bot AI off the world thread.
+
+**Not applied** - recorded from the patch's own comment and hunks; it belongs in a small pathing patch of
+its own.
 
 ## Handoff update (2026-09-26, session 9) — extended (patches 0067-0070 + data)
 
@@ -753,3 +1084,80 @@ What is left of the *open* list is small and mostly not implementation work:
   projects, not bot work. The questing side now has a healthy feedback loop: the triage ledger is
 the work list, the controller retires what the server cannot run, and the world-data fixes in
 `local_sql_fixes/world/` are what make the quests *work* instead of merely being skipped.
+
+### 51. One maintained client-data (DB2/WDC5) reader, exposed as an oh-my-pi tool — ✅ **shipped 2026-09-26**
+
+`dev-tools/wowdb2/` (the reader, the generated layouts, the CLI, the tests) and `.omp/tools/wow_db2.ts`
+(the oh-my-pi tool) are in the tree, and `tools/rotation-compiler/compile_rotations.py` +
+`tools/gear-compiler/compile_gear.py` now read through the package with their local reader deleted
+(`compile_classcodex.py` never decoded DB2 itself). Full evidence, the byte-identical before/after
+compiler diff, the cross-checks against the server's own decode, and the decode problems solved:
+*ROADMAP-done.md* → "Shipped: item 51".
+
+Measured while shipping, and worth carrying forward: **the acceptance's literal chain for item 1357
+does not exist in this client build** — `ItemXItemEffect` has no row with `ItemID = 1357`, and no
+`SpellEffect` row has `Effect = 150` with `EffectMiscValue1 = 26353`. The item's quest link is
+`ItemSparse.StartQuestID = 26353`, which `wowdb2 quest 26353` now answers from client data
+(`item 1357 Captain Sanders' Treasure Map`), so
+`local_sql_fixes/world/2026_09_26_01_world_quest_relations.sql`'s comment is no longer the only
+source. The SPELL_EFFECT_QUEST_START path is proven on real rows (item 127003 → ItemEffect 25501 →
+SpellID 185907 → quest 38443). Related and *not* fixed here: `world.quest_template.StartItem` is 0
+for quest 26353 although the client data names the starter item — a world-data question for the
+quest-relations workstream, now answerable with `wowdb2 quest <id>`.
+
+### 56. The triage ledger named the wrong gate, claimed rows it never wrote, and triaged an auto-push quest (decided 2026-09-26, fixed 2026-09-26, patch 0074)
+
+Four ways `characters.bot_problematic_quests` was not honest, each measured live before the fix
+and verified after:
+
+* **A refused reward left no trace at all.** `BotQuestMgr`'s `SendQuestReward` can only see "the
+  quest is not rewarded", and `WorldSession::HandleQuestgiverChooseRewardOpcode`'s refusals are
+  silent `return`s: 22 `choose-reward rejected, CanRewardQuest=true` lines in one session (quest
+  35 x12, 26378 x7, 46 x2, 26780 x1) while quest 35 sat COMPLETE and un-rewarded on 5 characters
+  (10 others rewarded). The new key **`reward_rejected`** records the transfer failure, and its
+  `detail` names the gate: `DescribeRewardRejection` walks the handler's own gates in its order
+  and calls the same predicates (`Object::hasInvolvedQuest`, `Player::CanInteractWithQuestGiver`,
+  `Player::CanSeeStartQuest`, `Player::CanRewardQuest`, plus the packet's choice validity). Core
+  `QuestHandler.cpp` is untouched. The gate the natural failures hit is a **stale ender NPC**: the
+  turn-in step carries no `npc_id`, the controller falls back to the last NPC it talked to, and the
+  rewind/requeue jumps straight to the turn-in, past the `talk <real ender>` step (live: 26780's
+  reward attempted at 'Ghaliri'; quest 35's failures attempt it at Goldshire's NPC instead of guard
+  Thomas 261). Fixing that controller choice is a separate follow-up, not this item.
+* **A give-up claimed a ledger row it never wrote.** The rewind path
+  (`RewindToQuestObjectives`) is only reached from a turn-in step, where the step watchdog never
+  runs (it covers objective/collect/complete steps), so "the ledger has the defect" was false:
+  quests 26616, 26511, 26777, 26778, 26570, 26779 gave up that way with **zero** rows (26616 19
+  times, 19 characters holding it INCOMPLETE with `objective total 0`). Both give-up paths now
+  write the row first through one shared `RecordObjectiveDefect`, and the line names it - "the
+  ledger row is 'objective_no_credit'" - or says no row was written.
+* **`DescribeTakeQuestGates` did not replicate every gate.** It reproduced level/race/class/skill/
+  reputation/PrevQuestID/breadcrumb/conditions/disables/expansion but not
+  `SatisfyQuestExclusiveGroup`, the dependent previous/breadcrumb gates (including the
+  each-from-all branch), `SatisfyQuestTimed` or the day/week/month/seasonal cooldowns - which is
+  why 26215 recorded "no inspected gate failed (exclusive group, cooldown or dependent quest)" for
+  a day. Those gates are now asked of the core (`Player::SatisfyQuest*` are the predicates
+  `CanTakeQuest` itself calls), and the detail names them. A gate no data fix can satisfy still
+  counts as a correct skip (`TakeQuestFailure::Structural`), so the ledger stays a work list: 26215
+  keeps its `quest_declined` reason with an honest detail. The *root* is still 26209's missing data
+  (a separate decision).
+* **An auto-push quest could be triaged** - see item 47: `BotMgr::RecordQuestProblem` now refuses
+  any quest with `Quest::IsAutoPush()`, logging the refusal once per quest.
+
+Reviewed while doing this: `bot_problematic_quests` was the *quest*-defect ledger, and roadmap item
+49 will record a dungeon defect through the same table, so it now carries its kind
+(`bot_problematic_quests.problem_type`, default `'quest'`, written by the same writer). The primary
+key and the table name are deliberately unchanged for now - extending the key (and renaming, since
+the table is no longer quest-only) is one later mechanical step, together with
+`BotMgr::MakeProblemKey`; the readers keep their current SELECTs.
+
+Verified live 2026-09-26: `35 reward_rejected ... the reward source 'Deputy Rainer' ... does not
+have quest 35 involved` and `26780 reward_rejected ... 'Ghaliri' ...`; a *successful* turn-in of the
+same quest unaffected (`Bot 'Jayson' turned in quest 35 (quest level 16, bot level 16, 280 xp)`, no
+row); `26616 objective_no_credit "objective total 0 at the give-up after 3 rewind(s)"` with `Bot
+'Conjurus' giving up on quest 26616 after 3 rewind(s) ... the ledger row is 'objective_no_credit'`;
+`26215 ... dependent previous quests 26214 (none), 26213 (none); exclusive group -26213 is
+each-from-all, so the core demands every member rewarded: 26214 (none), 26213 (none)`; and for the
+auto-push guard `Not recording a quest defect for 55660 ('Time Trials')` with 0 rows for it while an
+ordinary quest defect was still written through the same call. The reward and give-up cases needed
+temporary state to drive them (a parked test bot's route cursor, and for quest 35's own turn-in step
+a wrong `npc_id` for the length of the test); every one of them was restored.

@@ -43,12 +43,12 @@ import os
 import re
 import sys
 
-# --- reuse the WDC5 (DB2) reader from the rotation compiler -------------------
+# --- the shared client-data reader (roadmap item 51) --------------------------
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _REPO = os.path.dirname(os.path.dirname(_HERE))
-sys.path.insert(0, os.path.join(_REPO, "tools", "rotation-compiler"))
-from compile_rotations import DB2  # noqa: E402
+sys.path.insert(0, os.path.join(_REPO, "dev-tools", "wowdb2"))
+from wowdb2 import open_table  # noqa: E402
 
 # --- constants mirrored by local_sql_fixes/characters/..._bot_gear.sql --------
 
@@ -148,12 +148,12 @@ def _section(spec_body, key):
 
 def spec_ids_by_class(dbc_dir):
     """{class_id: {ruleset_index: spec_id}} from ChrSpecialization.db2."""
-    db2 = DB2(os.path.join(dbc_dir, "ChrSpecialization.db2"))
+    db2 = open_table("ChrSpecialization", directory=dbc_dir)
     result = {}
     for record in db2.records:
-        spec_id = db2.record_id(record)
-        class_id = db2.field(record, 4)
-        order = db2.field(record, 5)
+        spec_id = record.id
+        class_id = record.get("ClassID")
+        order = record.get("OrderIndex")
         if not class_id:
             continue
         if order == 4:  # the pre-spec "initial" specialization
@@ -222,11 +222,11 @@ def item_coverage(dbc_dir, item_rows):
     `ItemTemplate` from Item.db2 + ItemSparse.db2, not from the world DB), and
     the record to id mapping is the file's index table.
     """
-    db2 = DB2(os.path.join(dbc_dir, "Item.db2"))
+    db2 = open_table("Item", directory=dbc_dir)
     counts = {}
-    for index, record in enumerate(db2.records):
-        key = (db2.field(record, 0), db2.field(record, 1))
-        inventory = db2.field(record, 3)
+    for record in db2.records:
+        key = (record.get("ClassID"), record.get("SubclassID"))
+        inventory = record.get("InventoryType")
         for item_key, (item_class, item_subclass, inventory_type) in ITEM_KEYS.items():
             if key != (item_class, item_subclass):
                 continue

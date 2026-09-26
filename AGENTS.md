@@ -981,12 +981,13 @@ Packaging files (outside `trinitycore/`, tracked normally):
 | `local_sql_fixes/cpp/apply-patches.sh` | `--check` / `--apply` / `--revert` / `--list` helper for the series. |
 | `local_sql_fixes/cpp/README.md` | Packaging strategy + rebase/authoring workflow. |
 | `docker/Dockerfile.trinitycore` | Copies `patches/` and `git apply`s it in the builder (`APPLY_LOCAL_PATCHES` build arg, default `1`). |
-| `tools/rotation-compiler/compile_rotations.py` | Reads the `AssistedCombat*` DB2 files and emits the per-spec spell priority list into `characters.bot_rotation` (local data, not committed); also builds the per-class pre-spec baseline rotation under spec ids `100000 + class`. |
+| `dev-tools/wowdb2/` | **The project's client-data (DB2/WDC5) reader** (roadmap item 51, owner: this repository). `wowdb2/wdc5.py` is the format (both physical layouts, all five compressions, strings, id/record-copy/parent-lookup tables), `wowdb2/tables.py` is **generated** from `DB2Metadata.h` + `DB2LoadInfo.h` by `gen_tables.py`, and every file is validated against its layout on open (the drift check `wowdb2 check` runs) so the C++ metadata stays the single source of truth. CLI: `dev-tools/wowdb2/bin/wowdb2 {tables,fields,get,find,item,quest,check}`; oh-my-pi tool: `.omp/tools/wow_db2.ts`. Extend *this* package instead of adding another DB2 reader. |
+| `tools/rotation-compiler/compile_rotations.py` | Reads the `AssistedCombat*` DB2 files (through `dev-tools/wowdb2`) and emits the per-spec spell priority list into `characters.bot_rotation` (local data, not committed); also builds the per-class pre-spec baseline rotation under spec ids `100000 + class`. |
 | `tools/rotation-compiler/import-rotations.sh` | Applies the rotation schema and imports the compiled data into the live `characters` DB. |
 | `local_sql_fixes/characters/2026_09_25_00_characters_bot_rotation.sql` | Rotation schema + hand-authored Fury conditions + class default spec map. |
 |`local_sql_fixes/characters/2026_09_25_01_characters_bot_rotation_baseline.sql`|Hand-authored conditions for the pre-spec class baseline rotation (patch 0014).|
 |`local_sql_fixes/characters/2026_09_25_03_characters_bot_gear.sql`|Schema + Zygor-key→core-data maps for autogearing (`bot_gear_ruleset`, `bot_gear_stat_weight`, `bot_gear_itemtype_weight`, `bot_gear_stat_map`, `bot_gear_itemtype_map`). The stat weights themselves are compiled locally and never committed.|
-|`tools/gear-compiler/compile_gear.py`|Parses Zygor's `Item-Statweights.lua` into `bot_gear*` rows (reuses the rotation compiler's WDC5 reader); `--check` / `--coverage` report ruleset counts and how many client items each mapped item type matches.|
+|`tools/gear-compiler/compile_gear.py`|Parses Zygor's `Item-Statweights.lua` into `bot_gear*` rows (reads `ChrSpecialization`/`Item` through `dev-tools/wowdb2`); `--check` / `--coverage` report ruleset counts and how many client items each mapped item type matches.|
 |`tools/gear-compiler/import-gear.sh`|Applies the gear schema, compiles the stat weights and imports them (idempotent).|
 |`docs/bot-autogearing.md`|Autogearing design: the addon's scoring/validity/equip rules, what the server replaces, the `BotGearMgr` runtime plan and the verification plan.|
 |`build-trinitycore.sh`|Adds `--no-patches` and `--print-plan`; preflights the series before compiling and detects a working tree that already carries the framework (no double `git apply`); warns when local `master` is not `origin/master`.|
@@ -3412,12 +3413,12 @@ identical either way.
 
 **Known gaps (recorded, not papered over):**
 
-* **Creature levels do not scale with a timeline** (roadmap item 45). `Creature::ApplyLevelScaling`
-  (`Creature.cpp:3122`) builds a spawn's level from the creature difficulty plus the map/area
-  content tuning and passes **empty** flags to `GetContentTuningData`, so a level-60 bot in the
-  Dragon Isles timeline meets the same spawn-level mobs as without it — the log line shows it
-  (`level 5, bot level 16` while the bot's own quests are level 16). Retail scales creatures *per
-  player*; this core keeps one level per spawn, so this is structural, not a bug in the port.
+* **Creature levels do not scale with a timeline** — **fixed in patch 0073** (roadmap item 45, and
+  before that the gap was: `Creature::ApplyLevelScaling` built a spawn's level from the creature
+  difficulty plus the map/area content tuning and passed **empty** flags to `GetContentTuningData`,
+  so a level-60 bot in the Dragon Isles timeline met the same spawn-level mobs as without it — the
+  log line showed it, `level 5, bot level 16`, while the bot's own quests were level 16). See
+  *Per-viewer creature scaling* below.
 
 * **The LFG mask filter is wired but unobservable in this dataset.** 67 `LFG_TYPE_RANDOM` records
   exist in `LFGDungeons.db2` and **0** of them have a map difficulty, so
@@ -3436,6 +3437,92 @@ identical either way.
 * Left out on purpose: the fork's `timerunningSeasonId` column, their Dragonflight capital phases
   16439/16440 (**absent** from this client's `Phase.db2`, so dead data) and their Orgrimmar Chromie
   spawn (this TDB spawns her in Stormwind, guid 8000063, and binds menu 25426).
+
+### Per-viewer creature scaling (2026-09-26, patch 0073, roadmap item 45)
+
+**What was wrong.** A creature's content tuning band was resolved **once, at spawn**, with an empty
+redirect list (`Creature::ApplyLevelScaling` → `sDB2Manager.GetContentTuningData(contentTuningId, {})`)
+and stored in `UF::UnitData::ScalingLevelMin/Max`. `Creature::GetLevelForTarget` already implemented
+retail's clamp (`clamp(targetLevel + ScalingPlayerLevelDelta, min, max) + ScalingLevelDelta`) and the
+whole combat/XP/reputation/aggro chain already consumed it — but with the *timeline-less* band, so a
+bot inside a Timewalking campaign fought mobs scaled as if it had no campaign: item 45's live symptom
+was `Bot 'X' attacking '<mob>' (entry E, level 5, bot level 16)`, i.e. a level-16 bot in a level-16
+quest zone fighting level-5 kobolds. The timeline scaled quests (`Player::GetQuestLevel` passes
+`CtrOptions->ConditionalFlags`) but not the world.
+
+**The fix.** `Creature::GetViewerScalingLevels(Player const*)` resolves the spawn's tuning with the
+**viewer's** flags (`sDB2Manager.GetRedirectedContentTuningId(contentTuningId,
+viewer->m_playerData->CtrOptions->ConditionalFlags)`) and caches `min/max` per *redirected* tuning id
+(one entry per distinct viewer timeline; `ApplyLevelScaling` clears the cache whenever the spawn is
+re-tuned). `Creature::GetLevelForTarget` clamps into that band. `GetScalingLevelMinFor/MaxFor` expose
+it. A viewer whose flags do not redirect the tuning resolves exactly the band the old code used, so
+nothing changes outside a campaign (measured: `hp x1.000, dmg x1.000, armor x1.000` for a level-40
+viewer without a timeline).
+
+The fields a client draws a scalable creature's level from are per viewer through the core's own
+mechanism: `UF::UnitData::Level`, `EffectiveLevel`, `ScalingLevelMin` and `ScalingLevelMax` are
+`ViewerDependentValue` tags with specializations in `ViewerDependentValues.h`, wired into the
+(checked-in, generated) `UpdateFields.cpp` create and update paths. `ScalingLevelDelta` stays the
+spawn's own random value and `MaxHealth` stays the one shared pool.
+
+**Measured** (entry 701 *Bloodscalp Mystic*, guid `Creature-0-1-0-0-701-00000002D4`, spawn level 30,
+content tuning 18; `.bots scaling <botA> <botB> 701`):
+
+| viewer | flags[0] | resolved tuning | band | level | hp/dmg/armor × | base kill XP |
+|---|---|---|---|---|---|---|
+| level 12, df timeline | 1 | 3011 | 10..90 | 11 | 0.110 / 0.129 / 0.613 | 61 |
+| level 60, df timeline | 1 | 3011 | 10..90 | 59 | 2.433 / 2.448 / 1.690 | 292 |
+| level 5, no timeline | 0 | 18 | 10..30 | 10 | 0.086 / 0.105 / 0.581 | 48 |
+| level 40, no timeline | 0 | 18 | 10..30 | 30 | 1.000 / 1.000 / 1.000 | 0 |
+
+and per viewer the update payload that client receives for those five fields (same creature guid,
+built with `Creature::WriteUnitDataUpdateForViewer`, the production serializer):
+
+```
+Dallin (12, df):  02 00 00 3b 01 0c 00 00 00 0c 00 00 00 0a 00 00 00 5a 00 00 00 00 00 00 00
+                  Level 12, EffectiveLevel 12, ScalingLevelMin 10, ScalingLevelMax 90, Delta 0
+Bruce  (60, df):  02 00 00 3b 01 3b 00 00 00 3b 00 00 00 0a 00 00 00 5a 00 00 00 00 00 00 00
+                  Level 59, EffectiveLevel 59, ScalingLevelMin 10, ScalingLevelMax 90, Delta 0
+Bruce  (40, off): 02 00 00 3b 01 1e 00 00 00 1e 00 00 00 0a 00 00 00 1e 00 00 00 00 00 00 00
+                  Level 30, EffectiveLevel 30, ScalingLevelMin 10, ScalingLevelMax 30, Delta 0
+```
+
+`02 00 00 3b 01` is the update-field mask: 1 byte blocks mask (block 1), then block 1's 32 bits,
+whose bit 0 is the "block present" marker and bits 8/9/11/12/13 are the five fields — the mask is the
+same for every viewer, the values are not.
+
+**How to check it again.** `.bots scaling <botA> <botB> <creature entry>` (RBAC 1014, console-capable)
+prints, for the nearest spawn of that entry to `botA`: the spawn's entry/guid/spawn level/tuning, and
+per viewer the timeline (`chromieTimeExpansionId`, era, expansion mask), `flags[0]`, whether it sees
+the spawn and is attacking it, the resolved tuning, the band, the projected level, the per-target
+health/damage/armor multipliers, the base kill XP (`Trinity::XP::BaseGain`) and the payload above.
+The questing controller also prints the projection in its own flow:
+`Bot 'Haiden' attacking 'Bloodscalp Mystic' (entry 701, guid Creature-0-1-0-0-701-00000002FC, level 30 (for this bot 11), bot level 12)`
+— the same guid attacked by `Furybot` (level 20) logs `(for this bot 20)`.
+
+**Gotchas for the next change here.**
+
+* `changesMask[0]`, `[32]`, `[64]`, … are **block-present markers**, not fields: a hand-built
+  `UF::UnitData::Mask` must set the marker of the block it sets fields in, or `WriteUpdate` writes
+  the mask bits and then nothing (the fields are gated on `if (changesMask[32]) { if (changesMask[40]) … }`).
+* `Trinity::XP::Gain(player, victim)` returns 0 outside the killing blow, because it multiplies by
+  `1 - 2 * victim->m_PlayerDamageReq / victim->GetMaxHealth()` and an undamaged creature carries
+  `m_PlayerDamageReq = GetHealth() / 2`. Use `Trinity::XP::BaseGain(playerLevel,
+  victim->GetLevelForTarget(player))` for the level-derived part.
+* `ScalingPlayerLevelDelta` (`Player::SetXP`) is −1 while a player below max level has under 50% XP,
+  so "projected level == viewer level ± 1" is normal, not a sign of a stale band.
+* The `UnitData::Level`/`EffectiveLevel`/`ScalingLevelMin`/`ScalingLevelMax` tags live in
+  generated files (`UpdateFields.h`/`.cpp`, marked "automatically generated"); the generator is out
+  of tree and has no viewer-dependent attribute for them, so the wiring is hand-written. A future
+  regeneration breaks the build (the specializations in the hand-written `ViewerDependentValues.h`
+  would name a missing tag) rather than silently dropping the behaviour.
+* The `ConditionalFlags` this keys on are **one bit** (`Player::SetChromieTimeConditionalFlags` sets
+  bit 0 for any timeline), so two *different* campaigns resolve the same band; only
+  "in a campaign vs not" (and the viewer's own level) is observable. Per-campaign bands would need
+  the timeline encoded in those flags — that is patch 0065's wiring, not this code.
+* A creature has **one health pool**: the per-viewer level is a projection, `MaxHealth`/`Health`
+  stay shared, and only the per-target multipliers make combat correct. Do not "fix" the health bar
+  by sending a per-viewer `MaxHealth`.
 
 ### Quest-defect triage ledger (`bot_problematic_quests`, patch 0036)
 
@@ -5694,3 +5781,42 @@ bot guide:  2026-09-25: patch 0064 — **every compiled guide is a selectable ro
              level column, `RewardXPDifficulty` is a player-level tier spanning 0-7 in *every* zone,
              and `creature_template`/`creature_template_difficulty` carry no level either.
 ```
+
+### The ledger names the gate, the row and the kind (2026-09-26, patch 0074)
+
+`characters.bot_problematic_quests` is the quest-defect work list, and four things about it were
+not honest. All four are fixed in patch 0074; the measurements and the verbatim log/SQL lines are
+in `ROADMAP.md` item 56 (and `ROADMAP-done.md`).
+
+* **`reward_rejected`** (new key) - a reward the core refused. `BotQuestMgr::SendQuestReward` now
+  reports the reward choice it put in the packet, and `DescribeRewardRejection` replays
+  `HandleQuestgiverChooseRewardOpcode`'s gates in its order with the core's own predicates
+  (`Object::hasInvolvedQuest`, `Player::CanInteractWithQuestGiver`, `Player::CanSeeStartQuest`,
+  `Player::CanRewardQuest`, plus the choice's validity), so the row's `detail` names the gate. The
+  handler stays untouched: its refusals are silent `return`s, which is why the gate had to be
+  reconstructed beside it. The gate real failures hit is a **stale ender**: the turn-in step carries
+  no `npc_id`, so the controller falls back to the last NPC it talked to, and the requeue path jumps
+  to the turn-in past the `talk <real ender>` step (fixing that controller choice is a follow-up).
+* **Give-up rows** - `RecordObjectiveDefect` is the single writer for "this quest's objectives
+  credited nothing" (`objective_unhandled` / `objective_no_credit`), shared by the step watchdog and
+  both give-up paths. The rewind give-up had no watchdog behind it (it is only reached from a
+  turn-in step), so it now writes the row itself; both give-up lines report the row they wrote
+  ("the ledger row is '...'") instead of claiming the ledger has it. `BotQuestMgr::RecordProblem`,
+  `BotMgr::RecordQuestProblem` (returns bool) and `BotMgr::HasQuestProblem` carry that answer,
+  including the throttled-repeat case and the two refusal reasons below.
+* **`DescribeTakeQuestGates`** now asks the core for the gates it used to hand-copy
+  (`SatisfyQuestExclusiveGroup`, `SatisfyQuestDependentPreviousQuests` with its each-from-all
+  branch, `SatisfyQuestDependentBreadcrumbQuests`, `SatisfyQuestTimed`, `SatisfyQuestDay/Week/
+  Month/Seasonal`), so quest 26215's refusal names 26213/26214 and group -26213. A failed gate no
+  data fix can satisfy still counts as a correct skip (`TakeQuestFailure::Structural`), so the
+  ledger stays a work list rather than filling with cooldowns.
+* **Auto-push guard** - `BotMgr::RecordQuestProblem` never records a quest with
+  `Quest::IsAutoPush()` (the exact predicate of `ObjectMgr::_questTemplatesAutoPush`, roadmap item
+  47), logging the refusal once per quest: those quests are handed out and completed by the core at
+  login, with no guide step and no ender to be turned in at. Quest 55660 "Time Trials" is the case.
+* **`problem_type`** - the new `bot_problematic_quests.problem_type` column (default `'quest'`) is
+  written by that same writer (`RecordQuestProblem(..., problemType)`), so roadmap item 49 can
+  record a dungeon defect through this table. The primary key, the table name and the readers are
+  deliberately unchanged for now; extending the key and renaming (the table is no longer
+  quest-only) is one later mechanical step together with `BotMgr::MakeProblemKey`
+  (`sql/updates/characters/master/2026_09_26_01_characters.sql`).

@@ -573,6 +573,149 @@ CT: field=5 mask=0x9 flags0=1 level=80
 → `AGENTS.md` *Chromie Time (Timewalking Campaigns)*.
 
 
+### 45. Creature levels scale per viewer (retail semantics) — ✅ done 2026-09-26 (patch 0073)
+
+**Why it matters.** The timeline scales *quests* (`Player::GetQuestLevel` evaluates the quest's
+content tuning with the player's `CtrOptions` flags) but not *creatures*: `Creature::ApplyLevelScaling`
+resolved the tuning **once at spawn** with an empty redirect list
+(`GetContentTuningData(contentTuningId, {})`) and stored that band in the update fields, so every
+viewer of a spawn was clamped into the timeline-less band. The timeline was half-applied — a bot's
+quests scaled, the world it fought did not — which is exactly what item 45's monitoring found
+(`Bot 'X' attacking '<mob>' (entry E, level 5, bot level 16)`).
+
+**What was wrong, measured** (entry **701** *Bloodscalp Mystic*, guid
+`Creature-0-1-0-0-701-00000002D4`, map 0, spawn level 30, content tuning **18**):
+
+| viewer | flags[0] | resolved tuning | band | projected level | hp/dmg/armor × | base kill XP |
+|---|---|---|---|---|---|---|
+| level 12, df timeline | 1 | **3011** | **10..90** | **11** | 0.110 / 0.129 / 0.613 | 61 |
+| level 60, df timeline | 1 | **3011** | **10..90** | **59** | 2.433 / 2.448 / 1.690 | 292 |
+| level 5, no timeline | 0 | 18 (= spawn) | 10..30 | 10 | 0.086 / 0.105 / 0.581 | 48 |
+| level 40, no timeline | 0 | 18 (= spawn) | 10..30 | 30 | 1.000 / 1.000 / 1.000 | 0 |
+
+Before the patch every viewer was resolved with the empty flag list, i.e. the `10..30` row, for
+every viewer: a level-60 bot fought a level-**30** mob (`clamp(60-1, 10, 30)`) while its own quests
+were level 60, and item 45's kobold case was `level 5` for a level-16 bot. `ScalingLevelDelta` is 0
+for this spawn; the difference between the level-12 viewer's 11 and its level comes from
+`ScalingPlayerLevelDelta` (−1 for a player below max level with under 50% XP — `Player::SetXP`),
+which `GetLevelForTarget` already honoured.
+
+**What shipped** (patch `0073-Bots-scale-creature-levels-per-viewer-roadmap-item-4.patch`):
+
+* `Creature::GetViewerScalingLevels(Player const*)` — resolves the spawn's tuning through
+  `sDB2Manager.GetRedirectedContentTuningId(contentTuningId, viewer->m_playerData->CtrOptions->ConditionalFlags)`
+  and caches `min/max` per **redirected** tuning id (one entry per distinct viewer timeline, dropped
+  in `ApplyLevelScaling`). `Creature::GetScalingLevelMinFor/MaxFor` expose it;
+  `Creature::GetLevelForTarget` clamps `viewerLevel + ScalingPlayerLevelDelta` into **that** band.
+  A viewer whose flags do not redirect the tuning resolves the spawn's own band, i.e. the previous
+  behaviour exactly (the `flags[0] = 0` rows above).
+* **Nothing else in the combat/XP chain needed a change** — it was already viewer-aware and only
+  starved of the viewer's band: `GetHealthMultiplierForTarget`/`GetDamageMultiplierForTarget`/
+  `GetArmorMultiplierForTarget` (`Unit.cpp:815/830/853`), `Trinity::XP::Gain`
+  (`Formulas.h`, `BaseGain(playerLevel, victim->GetLevelForTarget(player))`),
+  `KillRewarder::_InitGroupData`'s gray check, reputation gain, aggro radius and the melee/spell hit
+  tables all call `GetLevelForTarget`. The XP path the item named as the likely follow-up was
+  already correct, so it was left alone (verified by the per-viewer base XP above).
+* **Client-visible fields, per viewer** — `UF::UnitData::Level`, `EffectiveLevel`, `ScalingLevelMin`
+  and `ScalingLevelMax` are now `ViewerDependentValue` tags with specializations in the core's own
+  `ViewerDependentValues.h`, wired into the generated `UpdateFields.cpp` create and update paths.
+  Each viewer's block therefore carries that viewer's level and band; `ScalingLevelDelta` stays the
+  spawn's own random value and `MaxHealth` stays the shared pool (see gaps).
+* **Diagnostics** — the controller's attack line now prints the viewer's level next to the spawn
+  level and the spawn's guid (`level 30 (for this bot 11), bot level 12`), and `.bots scaling
+  <botA> <botB> <entry>` (RBAC 1014, `sql/updates/auth/master/2026_09_26_01_auth.sql`) prints, for
+  one creature guid: each viewer's timeline/record/mask, `flags[0]`, whether it sees and is attacking
+  the spawn, the resolved tuning, the band, the projected level, the per-target
+  health/damage/armor multipliers, the base kill XP and the exact bytes that viewer's client
+  receives for those five fields.
+
+**Evidence (live, dev-loop binary, pool at `Bot.AutoLogin.Min/Max = 20/40`, `RestartCount = 0`).**
+
+The natural questing flow, two bots on one spawn guid:
+
+```
+Bot 'Furybot' attacking 'Bloodscalp Mystic' (entry 701, guid Creature-0-1-0-0-701-00000002FC, level 30 (for this bot 20), bot level 20)
+Bot 'Haiden' attacking 'Bloodscalp Mystic' (entry 701, guid Creature-0-1-0-0-701-00000002FC, level 30 (for this bot 11), bot level 12)
+Bot 'Levelbot' attacking 'Stranglethorn Tiger' (entry 682, guid Creature-0-1-0-0-682-0000000334, level 30 (for this bot 24), bot level 25)
+Bot 'Botwarrior' attacking 'Stranglethorn Tiger' (entry 682, guid Creature-0-1-0-0-682-0000000334, level 30 (for this bot 19), bot level 19)
+```
+
+`.bots scaling Dallin Bruce 701` (level 12 and level 60, both in the df timeline, same spawn guid):
+
+```
+  'Dallin' level 12, Chromie Time df (record 16, mask 0x200), flags[0] 1, sees the spawn: yes, attacking it: no
+    spawn tuning 18 -> viewer tuning 3011, band [10..90] -> level 12, hp x0.140, dmg x0.158, armor x0.639, base kill XP 75
+  block for 'Dallin' (25 bytes): 02 00 00 3b 01 0c 00 00 00 0c 00 00 00 0a 00 00 00 5a 00 00 00 00 00 00 00
+    decoded: Level 12, EffectiveLevel 12, ScalingLevelMin 10, ScalingLevelMax 90, ScalingLevelDelta 0
+  'Bruce' level 60, Chromie Time df (record 16, mask 0x200), flags[0] 1, sees the spawn: yes, attacking it: no
+    spawn tuning 18 -> viewer tuning 3011, band [10..90] -> level 59, hp x2.433, dmg x2.448, armor x1.690, base kill XP 292
+  block for 'Bruce' (25 bytes): 02 00 00 3b 01 3b 00 00 00 3b 00 00 00 0a 00 00 00 5a 00 00 00 00 00 00 00
+    decoded: Level 59, EffectiveLevel 59, ScalingLevelMin 10, ScalingLevelMax 90, ScalingLevelDelta 0
+```
+
+`.bots scaling Bruce Dallin 701` with the level-40 viewer *outside* the campaign (the payload differs
+in the level **and** in the band, and outside a campaign every multiplier is exactly 1):
+
+```
+  'Bruce' level 40, Chromie Time off, flags[0] 0, sees the spawn: yes, attacking it: yes
+    spawn tuning 18 -> viewer tuning 18, band [10..30] -> level 30, hp x1.000, dmg x1.000, armor x1.000, base kill XP 0
+  block for 'Bruce' (25 bytes): 02 00 00 3b 01 1e 00 00 00 1e 00 00 00 0a 00 00 00 1e 00 00 00 00 00 00 00
+    decoded: Level 30, EffectiveLevel 30, ScalingLevelMin 10, ScalingLevelMax 30, ScalingLevelDelta 0
+  'Dallin' level 12, Chromie Time df (record 16, mask 0x200), flags[0] 1, sees the spawn: no, attacking it: no
+    spawn tuning 18 -> viewer tuning 3011, band [10..90] -> level 11, hp x0.110, dmg x0.129, armor x0.613, base kill XP 61
+```
+
+* **A/B**: same guid, two levels, two projections (12 and 59) with their bands; the per-target
+  damage multipliers (0.158 vs 2.448) and the XP formula's per-viewer base (75 vs 292) are the
+  numbers from two different-level bots.
+* **C**: the viewer's `CtrOptions->ConditionalFlags` is what moves the band — `flags[0] 1` →
+  tuning 3011 → `[10..90]`, `flags[0] 0` → tuning 18 → `[10..30]` — printed together with
+  `chromieTimeExpansionId` (16 vs 0).
+* **D**: the update payload a viewer's client receives (built through
+  `Creature::WriteUnitDataUpdateForViewer` → `UF::UnitData::WriteUpdate`, the same call and
+  per-viewer filtering the production block uses) is byte-different per viewer: the
+  `Level`/`EffectiveLevel` dwords `0c 00 00 00` vs `3b 00 00 00`, and the band words
+  `0a .. 5a` vs `0a .. 1e`.
+* **E**: `RestartCount` 0 for worldserver/bnetserver/db, 20 pool bots questing (~120
+  `attacking '<mob>'` lines in the session), `apply-patches.sh --check` OK, `work.sh status` clean on
+  `bots` with 73 published patches.
+
+**Gaps, recorded:**
+
+* **One health pool.** A spawn has a single `MaxHealth`/`Health`, so the per-viewer level exists
+  only as a projection: health percentages are shared, and the client of a low-level viewer sees a
+  high-level creature's health bar. `GetHealthMultiplierForTarget` (the per-attacker damage-taken
+  factor) is what makes combat correct; per-viewer health would need a per-viewer health model the
+  core does not have, and faking the field was explicitly out of scope.
+* **The ported `ConditionalFlags` are one bit, so two *different* campaigns resolve the same band.**
+  `Player::SetChromieTimeConditionalFlags` sets bit 0 for any timeline, and
+  `ConditionalContentTuning.RedirectEnum` only redirects on that bit, so a Cata-timeline player and a
+  DF-timeline player get the same redirect target (3011 for tuning 18) — the difference item 45
+  promises is per *level* (and timeline vs no timeline), not per campaign. Recorded rather than
+  papered over; making it per campaign means encoding the timeline in `ConditionalFlags`, which is a
+  change to the Chromie Time port (patch 0065), not to this item.
+* **A per-campaign (or rolled-back) band cannot be observed for `Delta`/`MaxHealth`**, and the
+  numbers above come from one spawn with `ScalingLevelDelta = 0`; a spawn with a non-zero delta
+  would add that constant to every viewer equally (it is per spawn by design, as in retail).
+* **The generated files are hand-edited.** `UpdateFields.h`/`UpdateFields.cpp` carry an "automatically
+  generated" header; the four new `ViewerDependentValue` tags and their call sites are hand-written,
+  because the generator (out of tree) has no "viewer dependent" attribute for these fields. A future
+  regeneration would drop the tags and fail to compile (the specializations in the hand-written
+  `ViewerDependentValues.h` would name a missing tag) rather than silently regress.
+* **B has no raw combat-log line.** The framework logs no per-hit damage and no per-kill XP, so B is
+  shown through the core's own per-target factors for both viewers (the functions the combat and XP
+  paths call) rather than through damage numbers scraped from a log.
+* `_checkPathLengths` spline warnings still appear for long bot paths (94 in the session log, mostly
+  from the test teleport into Stranglethorn and the pool's chase paths): pre-existing, unrelated to
+  this change (patch 0072's `BOT_APPROACH_RANGE` exists because of them).
+
+**Test state**: `Dallin` (level 10, map 0 at (-8871.6, -122, 81), `chromieTimeExpansionId = 0`) and
+`Bruce` (level 12, map 0 at (-9475.9, 64.1, 56), `chromieTimeExpansionId = 0`) are parked
+(`enabled = 0`) in their original state; `Bot.AutoLogin.Min/Max` are untouched (20/40).
+
+→ `AGENTS.md` *Per-viewer creature scaling*.
+
+
 ## Done
 
 One line per finished item: what shipped, the patch, and the `AGENTS.md` section that
@@ -1076,3 +1219,191 @@ patch 0038 — what is left of it is per-spec rows, item 2), and the bare number
 ---
 
 
+
+## Shipped: item 51 — one maintained client-data (DB2/WDC5) reader (2026-09-26)
+
+`dev-tools/wowdb2/` is the project's DB2 reader, plus the oh-my-pi tool `.omp/tools/wow_db2.ts`.
+Requested and designed in *51*; this is what landed and what it proves.
+
+**What it is.** `wowdb2/wdc5.py` mirrors `DB2FileLoader.cpp`: both physical layouts (regular
+fixed-size records *and* the sparse catalog layout `ItemSparse.db2`/`Spell.db2` use), all five
+column compressions (none, immediate, signed-immediate, common-data, pallet, pallet-array), the
+packed-data area, the string storage (a distance from the field in the regular layout, an inline
+NUL-terminated string in the sparse one), the id table (including the loader's broken-table
+`MinId + offset` repair), the record-copy table (keyed by **id**, bounded by `MaxId + 1` — the
+index-table size `DB2Store` passes in) and the parent lookup. `wowdb2/tables.py` is **generated** from
+`trinitycore/.../DB2Metadata.h` + `DB2LoadInfo.h` by `gen_tables.py`, so the core's metadata stays
+the single source of truth; every file is validated against its layout on open with the exact check
+`DB2FileLoader::LoadHeaders` performs (`TotalFieldCount + (1 when the parent id is not in the file)
+== FieldCount`, plus the layout hash and the file's own field count). CLI:
+`dev-tools/wowdb2/bin/wowdb2 {tables,fields,get,find,item,quest,check}`.
+
+**The answer that started it.** `wowdb2 quest 26353`:
+
+```
+quest 26353 client-data starters:
+  item 1357     Captain Sanders' Treasure Map            ItemSparse.StartQuestID
+```
+
+so the item link no longer has to come from the comment in
+`local_sql_fixes/world/2026_09_26_01_world_quest_relations.sql`. `wowdb2 item 1357` gives
+`Display "Captain Sanders' Treasure Map"`, `OverallQualityID 1`, `Item.ClassID 12` (Quest),
+`StartQuestID 26353` — cross-checked against the running server
+(`TC> 1357 - Captain Sanders' Treasure Map`).
+
+**The acceptance's literal chain does not exist in this client build** (measured, and pinned by a
+test so a future build says so): `ItemXItemEffect` has **no** row with `ItemID = 1357`, and no
+`SpellEffect` row anywhere in the file has `Effect = 150` (SPELL_EFFECT_QUEST_START) with
+`EffectMiscValue1 = 26353`. Item 1357's quest link is `ItemSparse.StartQuestID`; the
+SPELL_EFFECT_QUEST_START machinery the acceptance describes was proven on real rows instead:
+`ItemXItemEffect(ItemID=127003) → ItemEffectID 25501 → ItemEffect.SpellID 185907 → SpellEffect
+(Effect=150, EffectMiscValue1=38443)` = "Liadrin's Scouting Report" starts quest 38443
+(`wowdb2 quest 38443` reports it through both mechanisms, and reports that quest 1357's item starts
+it through `StartQuestID` only).
+
+**Independent validation (the reader vs the server's own decode).** SELECT-only cross-checks against
+the hotfix mirror the running worldserver built from the same files:
+
+| table | rows compared | result |
+|---|---|---|
+| `hotfixes.item_effect` | 13 (all cached rows, incl. 4 that only exist via record copies) | 13/13 equal on all 9 fields |
+| `hotfixes.item_x_item_effect` | 7 | 7/7 equal (id table, `ItemEffectID` column, `ItemID` parent lookup) |
+| `hotfixes.item_sparse` | 563 | 561 equal on name/quality/item level/StartQuestID; the 2 absent ids (208392, 242709) are not in `ItemSparse.db2` at all — hotfix-only rows |
+| `hotfixes.item` | 561 | 561/561 equal on class/subclass/inventory type/icon |
+
+**Compilers re-pointed, byte-identical.** `compile_rotations.py` and `compile_gear.py` now read
+through the package and their local reader is deleted (`compile_classcodex.py` never decoded DB2 —
+it consumes the compiled `rotations.sql`, so the "three ad-hoc readers" were one reader with two
+consumers). Re-running the pre-change compilers (from `git show HEAD:...`) and the new ones into the
+same output directory:
+
+```
+$ diff <before>/rotations.sql <after>/rotations.sql            # identical
+$ diff <before>/rotations_utility.sql <after>/...              # identical
+$ diff <before>/rotations.json <after>/rotations.json          # identical
+$ diff <before>/gear.sql <after>/gear.sql                      # identical
+$ diff <before>/gear.json <after>/gear.json                    # identical
+$ diff <before>/stdout.txt <after>/stdout.txt                  # identical (both compilers)
+$ compile_gear.py --check                                      # exit 0, "classes: 13, rulesets: 53,
+                                                               #  stat rows: 565, item-type rows: 411"
+$ compile_classcodex.py ...                                    # report + draft byte-identical
+```
+
+**Tests** — `python3 -m unittest discover -s dev-tools/wowdb2/tests` (15 tests, OK): the quest/starter
+answers, the item lookup (3 ids cross-checked against `.lookup item id` plus 4 against the hotfix
+mirror), the layout drift check for all 14 tables **plus a negative case** (a wrong field count or
+layout hash must raise) and `gen_tables.py --check`, and the compilers' client-data reads (recorded
+values from the pre-re-point reader) with all three compilers running end to end.
+
+**Decode problems solved along the way** (each with the DB2 feature that caused it): `ItemSparse`
+is a **sparse** file (`flags & 0x1`) — fixed-size record walking cannot read it, which is why it "did
+not decode at all"; `ItemEffect`/`Item`/`SpellEffect`/`ItemXItemEffect` have **no in-file id column**
+(`IndexField == -1`), so their row id comes from the id table (the ad-hoc reader keyed them by file
+column 0 and got the wrong number); `ItemXItemEffect`'s item id comes from the **parent lookup**;
+compressed values must be **narrowed to the declared type** (a pallet-compressed `Charges` reads
+`-1`, not `0xFFFF0000`) because `RecordGetVarInt<T>` memcpys only `sizeof(T)` bytes; rows inside
+**encrypted TACT sections** are absent, exactly as on the server (the ad-hoc reader counted them).
+
+**Not verified in-session:** the oh-my-pi tool `.omp/tools/wow_db2.ts` is discovered by omp's
+filesystem scan of `.omp/tools/*.ts`, which happens at session start — it could not be *called* in
+the session that wrote it. What was verified: the module's shape against `omp://custom-tools.md` (a
+`export default` factory, `pi.zod` schema, `pi.exec` to the CLI, deterministic `details`,
+`loadMode: "essential"`), that every command the tool can build is exercised by the CLI tests above,
+and that the CLI path it executes (`dev-tools/wowdb2/bin/wowdb2`) is the same one the compilers
+import.
+
+---
+
+## Session append 2026-09-26 (patch 0074): the ledger's reward path, give-up path, gate list and kind
+
+(Appended at the end of the file: the blocks above are other sessions' write-ups and this session
+appends rather than reorders them. The full write-up is `ROADMAP.md` item 56 and item 47.)
+
+### 47. Every created character carries weekly auto-push quest 55660 "Time Trials" — ✅ filtered 2026-09-26 (patch 0074)
+
+The bot framework no longer triages it: `BotMgr::RecordQuestProblem` refuses any quest the core
+auto-pushes (`Quest::IsAutoPush()`), logged once per quest, so 55660 cannot reach the work list
+whatever a guide does. The remaining half of the item is a *data* decision (a weekly the core hands
+out and completes by itself, with no ender in this world DB), still the user's call.
+
+```
+2026-09-26 16:36:12 startup, targeted test
+Not recording a quest defect for 55660 ('Time Trials'): the core auto-pushes it at login (FlagsEx AUTO_PUSH), so no guide runs it and it has nothing to be turned in at
+Quest defect (quest 999999, reason guard_test, kind quest, race 0, class 0, guide 'guard-test' step 0): auto-push guard test: an ordinary quest defect
+mysql> SELECT COUNT(*) FROM characters.bot_problematic_quests WHERE quest_id = 55660;
+0
+mysql> SELECT COUNT(*) FROM characters.bot_problematic_quests p JOIN world.quest_template q ON q.ID = p.quest_id WHERE q.FlagsEx & 0x04000000;
+0
+```
+
+### 56. The triage ledger's reward path, give-up path, gate list and document kind — ✅ done 2026-09-26 (patch 0074)
+
+* **`reward_rejected`** (new reason key): a reward the core refused. The detail names the gate.
+  ```
+  Bot 'Dyrius' step 91 (turnin) quest 35: reward refused (the reward source 'Deputy Rainer' (Creature-0-1-0-0-963-0000001474) does not have quest 35 involved (no creature_questender / gameobject_questender row for it))
+  Bot 'Morlune' step 614 (turnin) quest 26780: reward refused (the reward source 'Ghaliri' (Creature-0-1-0-0-44021-0000000885) does not have quest 26780 involved (no creature_questender / gameobject_questender row for it))
+  mysql> SELECT quest_id, reason, race, class, detail, occurrences FROM characters.bot_problematic_quests WHERE reason='reward_rejected';
+  35    reward_rejected 1 1 the reward source 'Deputy Rainer' (Creature-0-1-0-0-963-0000001474) does not have quest 35 involved (no creature_questender / gameobject_questender row for it); guide point (-9610, -1033) is 1723 yd away  2
+  26780 reward_rejected 1 5 the reward source 'Ghaliri' (Creature-0-1-0-0-44021-0000000885) does not have quest 26780 involved (no creature_questender / gameobject_questender row for it); guide point (-12839, -429) is 8 yd away  1
+  ```
+  A successful turn-in of the *same* quest is unaffected (both from the same code path, minutes
+  apart - the success has no row):
+  ```
+  Bot 'Jayson' turned in quest 35 (quest level 16, bot level 16, 280 xp)
+  ```
+* **Give-up rows**: `RecordObjectiveDefect` is the one writer for "this quest's objectives credited
+  nothing", used by the step watchdog and both give-up paths; the lines report the row.
+  ```
+  Bot 'Conjurus' giving up on quest 26616 after 3 rewind(s) with no objective progress (objective total 0): the ledger row is 'objective_no_credit'; moving past its steps
+  Bot 'Trailbot' giving up on quest 26779 after 3 rewind(s) with no objective progress (objective total 2): the ledger row is 'objective_no_credit'; moving past its steps
+  mysql> SELECT quest_id, reason, problem_type, race, class, detail, occurrences, first_seen FROM characters.bot_problematic_quests WHERE quest_id=26616;
+  26616 objective_no_credit quest 1 1 objective total 0 at the give-up after 3 rewind(s)  1  2026-09-26 16:45:03
+  ```
+* **Every gate named** (the 26215 test case):
+  ```
+  Bot 'Dallin' step 27 (accept) quest 26215: cannot take the quest: dependent previous quests 26214 (none), 26213 (none); exclusive group -26213 is each-from-all, so the core demands every member rewarded: 26214 (none), 26213 (none)
+  Bot 'Dallin' declining quest 26215 (dependent previous quests 26214 (none), 26213 (none); exclusive group -26213 is each-from-all, so the core demands every member rewarded: 26214 (none), 26213 (none)); skipping its steps
+  mysql> SELECT detail FROM characters.bot_problematic_quests WHERE quest_id=26215 AND reason='quest_declined' AND class=4;
+  dependent previous quests 26214 (none), 26213 (none); exclusive group -26213 is each-from-all, so the core demands every member rewarded: 26214 (none), 26213 (none)
+  ```
+* **`problem_type`** written by the same writer (`quest` on every row above): the ledger can carry
+  item 49's dungeon defects without a rename or a key change
+  (`sql/updates/characters/master/2026_09_26_01_characters.sql`).
+
+**Follow-up (same day): the generator's name mapping, and `LFGDungeons`.** Item 49's table was
+*not* queryable — `wowdb2 find LFGDungeons --where TypeID=6` answered `no layout for table`. Root
+cause: `gen_tables.py` inferred the metadata name from the DB2 **file name**
+(`<File>Meta`/`<File>LoadInfo`), but the file is `LFGDungeons.db2` while the core's metadata is
+`LfgDungeonsMeta` / `LfgDungeonsLoadInfo`; every such spelling difference was silently dropped. Fix
+(not a hand-add): the generator now *discovers* its tables from the store declarations in
+`DB2Stores.cpp` (`DB2Storage<Entry> sX("File.db2", &LoadInfo::Instance)`), which is the only place
+that ties a file to its metadata, and takes the metadata name from the `LoadInfo` body itself —
+**374 tables** now (`wowdb2 check`: 374/374 ok, exit 0; the check runs in ~11 s). Files the core does
+not load through a store are listed in `EXTRA_FILES` with a reason (`Spell`: metadata but no
+`DB2LoadInfo`; `AssistedCombat`/`AssistedCombatStep`: read by the rotation compiler). One more
+format fix fell out of it: a few extracted files declare their fields but ship **no column
+metadata** (`SpellItemEnchantmentCondition.db2`: 6 fields, 0 records, `ColumnMetaSize = 0`), which
+`DB2FileLoader` tolerates (`if (_header.ColumnMetaSize)`) — the reader now mirrors that guard, and
+the layout check runs before the physical parse so a bad file reports drift instead of a parse error.
+
+Item 49 / 52's fact, proven with the CLI:
+
+```
+$ dev-tools/wowdb2/bin/wowdb2 find LFGDungeons --where TypeID=6 | wc -l
+67
+$ dev-tools/wowdb2/bin/wowdb2 find LFGDungeons --where TypeID=6 | head -1
+258 Name=g Crusade Dungeon TypeID=6 Subtype=1 Faction=-1 ... MapID=-1 DifficultyID=1 ... Flags1=67 Flags2=528
+# every one of the 67: distinct MapID = {-1}; distinct DifficultyID = {0,1,2,11,12,17,24,38,39,40}
+$ dev-tools/wowdb2/bin/wowdb2 find LFGDungeons --json | (TypeID histogram)
+  TypeID 0      4
+  TypeID 1   1521
+  TypeID 2    155
+  TypeID 4     59
+  TypeID 6     67
+```
+
+so the 67 random records exist, carry a difficulty, and are unloadable only because `MapID` is -1
+(the `GetMapDifficultyData(-1, difficulty)` miss that empties the pool). Pinned by
+`dev-tools/wowdb2/tests/test_answer_lfg_random_pool.py` (CLI row count, histogram, MapID) and by a
+store-discovery test in `test_layouts_drift.py`; the full suite is 20 tests, OK. The compilers were
+re-verified byte-identical after all of this.

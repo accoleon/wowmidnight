@@ -28,160 +28,15 @@ Defaults: --dbc <repo>/data/dbc/enUS, --out <repo>/build/rotation
 import argparse
 import json
 import os
-import struct
 import sys
 
-# --- Minimal WDC5 (DB2) reader ------------------------------------------------
-# Mirrors TrinityCore's src/common/DataStores/DB2FileLoader.cpp.
+# The client-data reader lives in dev-tools/wowdb2 (roadmap item 51): one
+# implementation, whose layouts are generated from TrinityCore's own
+# DB2Metadata.h/DB2LoadInfo.h and validated against every file it opens.
+_REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+sys.path.insert(0, os.path.join(_REPO, "dev-tools", "wowdb2"))
 
-NONE, IMMEDIATE, COMMONDATA, PALLET, PALLETARRAY, SIGNED_IMMEDIATE = range(6)
-
-HEADER = struct.Struct("<II128s" + "I" * 9 + "Hh" + "I" * 7)
-SECTION = struct.Struct("<QIIIIIIII")
-FIELD = struct.Struct("<hH")
-COLMETA = struct.Struct("<HHII")  # + 12-byte union
-
-
-class Column:
-    __slots__ = ("bit_offset", "bit_size", "additional_size", "compression",
-                 "immediate", "common", "pallet")
-
-    def __init__(self, bit_offset, bit_size, additional_size, compression, union):
-        self.bit_offset = bit_offset
-        self.bit_size = bit_size
-        self.additional_size = additional_size
-        self.compression = compression
-        a, b, c = struct.unpack("<III", union)
-        self.immediate = (a, b, c)
-        self.common = a
-        self.pallet = (a, b, c)
-
-
-def _read_column_meta(f):
-    bit_offset, bit_size, additional_size, compression = COLMETA.unpack(f.read(12))
-    return Column(bit_offset, bit_size, additional_size, compression, f.read(12))
-
-
-class DB2:
-    def __init__(self, path):
-        self.path = path
-        self.f = open(path, "rb")
-        f = self.f
-        h = HEADER.unpack(f.read(HEADER.size))
-        (self.signature, self.version, self.schema, self.record_count, self.field_count,
-         self.record_size, self.string_table_size, self.table_hash, self.layout_hash,
-         self.min_id, self.max_id, self.locale, self.flags, self.index_field,
-         self.total_field_count, self.packed_data_offset, self.parent_lookup_count,
-         self.column_meta_size, self.common_data_size, self.pallet_data_size,
-         self.section_count) = h
-
-        if self.signature != 0x35434457:
-            raise ValueError("%s: not a WDC5 file" % path)
-        if self.version != 5:
-            raise ValueError("%s: unsupported DB2 version %d" % (path, self.version))
-
-        self.sections = [SECTION.unpack(f.read(SECTION.size)) for _ in range(self.section_count)]
-        self.fields = [FIELD.unpack(f.read(4)) for _ in range(self.field_count)]
-
-        self.columns = None
-        self.pallets = {}
-        self.pallet_arrays = {}
-        self.common = {}
-        if self.column_meta_size:
-            self.columns = [_read_column_meta(f) for _ in range(self.total_field_count)]
-            for i in range(self.total_field_count):
-                if self.columns[i].compression == PALLET:
-                    n = self.columns[i].additional_size // 4
-                    self.pallets[i] = list(struct.unpack("<%dI" % n, f.read(n * 4)))
-            for i in range(self.total_field_count):
-                if self.columns[i].compression == PALLETARRAY:
-                    n = self.columns[i].additional_size // 4
-                    self.pallet_arrays[i] = list(struct.unpack("<%dI" % n, f.read(n * 4)))
-            for i in range(self.total_field_count):
-                if self.columns[i].compression == COMMONDATA and self.columns[i].additional_size:
-                    n = self.columns[i].additional_size // 8
-                    vals = struct.unpack("<%dI" % (n * 2), f.read(n * 8))
-                    self.common[i] = {vals[2 * k]: vals[2 * k + 1] for k in range(n)}
-
-        self.id_table = []
-        self.parents = {}  # record index -> parent id
-        flat = []
-        index = 0
-        for si, section in enumerate(self.sections):
-            (_tact, file_offset, record_count, string_table_size, _catalog_offset,
-             id_table_size, _parent_lookup_size, _catalog_count, copy_table_count) = section
-            f.seek(file_offset)
-            records = f.read(self.record_size * record_count)
-            f.read(string_table_size)
-            if id_table_size:
-                n = id_table_size // 4
-                self.id_table.extend(struct.unpack("<%dI" % n, f.read(n * 4)))
-            if copy_table_count:
-                f.read(copy_table_count * 8)
-            for _ in range(self.parent_lookup_count):
-                num_entries, _min_id, _max_id = struct.unpack("<III", f.read(12))
-                if num_entries:
-                    entries = struct.unpack("<%dI" % (num_entries * 2), f.read(num_entries * 8))
-                    for k in range(num_entries):
-                        self.parents[index + entries[2 * k + 1]] = entries[2 * k]
-            for r in range(record_count):
-                flat.append(records[r * self.record_size:(r + 1) * self.record_size])
-            index += record_count
-        self.records = flat
-
-    def _packed(self, record, bit_offset, bit_width):
-        byte_offset = bit_offset // 8
-        chunk = struct.unpack("<Q", record[byte_offset:byte_offset + 8].ljust(8, b"\0"))[0]
-        bits_to_read = bit_offset & 7
-        return ((chunk << (64 - bits_to_read - bit_width)) & 0xFFFFFFFFFFFFFFFF) >> (64 - bit_width)
-
-    def field(self, record, field, array_index=0):
-        col = self.columns[field] if self.columns else None
-        if col is None or col.compression == NONE:
-            offset = col.bit_offset // 8 if col else self.fields[field][1]
-            return struct.unpack("<I", record[offset:offset + 4])[0]
-        ct = col.compression
-        if ct in (IMMEDIATE, SIGNED_IMMEDIATE):
-            value = self._packed(record, col.immediate[0] + self.packed_data_offset * 8, col.immediate[1])
-            if ct == SIGNED_IMMEDIATE:
-                mask = 1 << (col.immediate[1] - 1)
-                value = (value ^ mask) - mask
-            return value
-        if ct == COMMONDATA:
-            return self.common[field].get(self.record_id(record), col.common)
-        if ct == PALLET:
-            idx = self._packed(record, col.pallet[0] + self.packed_data_offset * 8, col.pallet[1])
-            return self.pallets[field][idx]
-        if ct == PALLETARRAY:
-            idx = self._packed(record, col.pallet[0] + self.packed_data_offset * 8, col.pallet[1])
-            return self.pallet_arrays[field][idx * col.pallet[2] + array_index]
-        raise ValueError("unsupported compression %d in %s" % (ct, self.path))
-
-    def record_id(self, record):
-        if self.index_field is None or self.index_field < 0:
-            return None
-        return self.field(record, self.index_field)
-
-    def field_offset(self, field, array_index=0):
-        col = self.columns[field] if self.columns else None
-        offset = col.bit_offset // 8 if col else self.fields[field][1]
-        return offset + 4 * array_index
-
-    def string(self, record, field, array_index=0):
-        """Read a string field: the record holds a uint32 offset, relative to the
-        field itself, of a NUL-terminated string inside the record data
-        (mirrors DB2FileLoaderRegularImpl::RecordGetString)."""
-        offset = self.field_offset(field, array_index)
-        distance = struct.unpack("<I", record[offset:offset + 4])[0]
-        if not distance:
-            return None
-
-        start = offset + distance
-        end = record.find(b"\0", start)
-        if end < 0:
-            end = len(record)
-        return record[start:end].decode("utf-8", "replace")
-
+from wowdb2 import open_table  # noqa: E402
 
 # --- SBA -> rotation steps ---------------------------------------------------
 
@@ -262,15 +117,18 @@ CLASS_UTILITY = {
 
 
 def _spell_levels(dbc_dir):
-    """spell_id -> max(BaseLevel, SpellLevel) from SpellLevels.db2."""
+    """spell_id -> max(BaseLevel, SpellLevel) from SpellLevels.db2.
+
+    Each SpellLevels row's parent lookup supplies the spell id (the file does
+    not store it); see `wowdb2 fields SpellLevels`.
+    """
     levels = {}
-    db2 = DB2(os.path.join(dbc_dir, "SpellLevels.db2"))
-    for index in range(len(db2.records)):
-        spell = db2.parents.get(index)
+    db2 = open_table("SpellLevels", directory=dbc_dir)
+    for record in db2.records:
+        spell = record.parent_id
         if spell is None:
             continue
-        record = db2.records[index]
-        levels[spell] = max(db2.field(record, 3), db2.field(record, 4))
+        levels[spell] = max(record.get("BaseLevel"), record.get("SpellLevel"))
     return levels
 
 
@@ -278,22 +136,22 @@ def _auto_class_spells(dbc_dir):
     """class mask -> set of spells the class learns automatically (SkillLineAbility
     AcquireMethod AutomaticSkillRank / AutomaticCharLevel / LearnedOrAutomatic)."""
     auto = {}
-    db2 = DB2(os.path.join(dbc_dir, "SkillLineAbility.db2"))
+    db2 = open_table("SkillLineAbility", directory=dbc_dir)
     for record in db2.records:
-        class_mask = db2.field(record, 6)
-        acquire = db2.field(record, 8)
+        class_mask = record.get("ClassMask")
+        acquire = record.get("AcquireMethod")
         if not class_mask or acquire not in (1, 2, 4):
             continue
-        auto.setdefault(class_mask, set()).add(db2.field(record, 4))
+        auto.setdefault(class_mask, set()).add(record.get("Spell"))
     return auto
 
 
 def _spec_classes(dbc_dir):
     """spec id -> class id from ChrSpecialization.db2."""
     classes = {}
-    db2 = DB2(os.path.join(dbc_dir, "ChrSpecialization.db2"))
+    db2 = open_table("ChrSpecialization", directory=dbc_dir)
     for record in db2.records:
-        classes[db2.record_id(record)] = db2.field(record, 4)
+        classes[record.id] = record.get("ClassID")
     return classes
 
 
@@ -371,19 +229,20 @@ CLASSDEX_EXTRA_STEPS = {
 
 def build_rotations(dbc_dir):
     """Return {spec_id: [spell_id, ...]} in SBA priority order (deduplicated)."""
-    assisted = DB2(os.path.join(dbc_dir, "AssistedCombat.db2"))
-    steps = DB2(os.path.join(dbc_dir, "AssistedCombatStep.db2"))
+    assisted = open_table("AssistedCombat", directory=dbc_dir)
+    steps = open_table("AssistedCombatStep", directory=dbc_dir)
 
-    # root node id -> spec id
+    # root node id -> spec id (this fork's DB2LoadInfo.h names neither column of
+    # these two tables - the core does not load them - so the access is positional)
     root_to_spec = {}
     for record in assisted.records:
-        root_to_spec[assisted.record_id(record)] = assisted.field(record, 1)
+        root_to_spec[record.id] = record.field(1)
 
     # root node id -> [(order, spell_id)]
     root_steps = {}
     for record in steps.records:
-        root = steps.field(record, 2)
-        root_steps.setdefault(root, []).append((steps.field(record, 3), steps.field(record, 1)))
+        root = record.field(2)
+        root_steps.setdefault(root, []).append((record.field(3), record.field(1)))
 
     rotations = {}
     for root, spec in root_to_spec.items():
