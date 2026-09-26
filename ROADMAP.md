@@ -1854,7 +1854,7 @@ extraction project of its own. It is also what keeps item 49's next step (`BotGo
 now - the LFG travel path is proven - (b) source the eight instances' spawns from the fork's data if it has them,
 or (c) keep instanced content out of scope and the bots in the open world.
 
-### 70. `wowdb2`: `LFGDungeons.db2`'s `Name` column decodes one record off (new 2026-09-26)
+### 70. `wowdb2`: `LFGDungeons.db2`'s `Name` column decodes one record off — ✅ **fixed 2026-09-26** (`dev-tools/wowdb2/wowdb2/wdc5.py` + `tests/test_answer_localized_names.py`, commit `8250d77`)
 
 Also confirmed 2026-09-26 on `SpellName`: reading it through the package returns suffixes of other strings ("fe", "Ridge", "Despawn Kleia"), i.e. the same localized-string offset is `record_size` bytes off. The numeric columns are unaffected - the effect-277 sweep that found the timeline selection spells (18 rows, `EffectMiscValue[0]` = the record id) read correctly.
 
@@ -1940,7 +1940,7 @@ still be taken, which is why it stopped there).
 every one of them declares itself open to both factions - i.e. the client already offered them and only this gate
 refused. A *narrower* discriminator was looked for and does not exist in this data: `26340` has no
 `quest_template_addon` row at all, so there is no breadcrumb-for flag to key on.
-### 73. The controller's function-static caches are not thread-safe (new 2026-09-26)
+### 73. The controller's function-static caches are not thread-safe — ✅ **fixed 2026-09-26** (patch 0096)
 
 `BotQuestMgr.cpp` holds ten function-`static` `std::unordered_map` caches (the spawn check, the loot-source indexes, the
 phased-spawn cache, the guide/starter lookups, ...), each looked up and filled without a lock. They are per-*process*
@@ -1950,6 +1950,22 @@ concurrently is a data race on `std::unordered_map` - a rehash during another th
 Pre-existing: the newest cache (`FindCreatureSpawn`, item 72) simply follows the pattern the other nine set. The cheapest
 real fix is one mutex per cache or a cache keyed by map - deliberately not taken with item 72, because a controller-wide
 caching change has a bigger blast radius than the bug it fixes. Recorded so it stays a choice rather than an oversight.
+
+**Item 70, verified by the batch owner:** the reader took a localized field's string distance from the wrong
+record; it now reads from the field's own offset (`string_position`/`string`). The new test fails 16 assertions
+against the pre-fix reader and the whole suite is green (`Ran 24 tests ... OK`); `gen_tables.py --check` still
+passes, so no layout drifted and `Map.db2`/`ItemSparse` are unchanged controls. Before/after, verbatim:
+`LFGDungeons 2356` = `e Hollow` -> **`Neltharus`**, `LFGDungeons 2332/2333/3148` = `dom Dungeon (Dragonflight)` ->
+**`The Azure Vault`**, `SpellName 325530` = `Ridge` -> **`Selected Pandaria`**, `SpellName 452212` = `NT]` ->
+**`Selected Dragonflight`**. That last family is an independent confirmation of the Chromie work: the timeline
+selection spells really are named `Selected <Era>`, and the user's own reference for the way back (335595)
+is `Selected the Present`.
+
+**Item 73, with its verification limit stated:** ten caches, one `std::mutex` each, ten insert-only hunks (so
+sibling slices touching the same file merge trivially); the caches keep their semantics and no log or diagnostic
+changed. A data race cannot be *proven* fixed by a run - the slice's evidence is an A/B on bot behaviour (the same
+line shapes, and the bots went further than the unguarded binary) plus a two-map smoke test with `restarts=0` and
+no assertion, and it says exactly that.
 
 ### 74. The client's Group Finder *list* is unimplemented (new 2026-09-26)
 
