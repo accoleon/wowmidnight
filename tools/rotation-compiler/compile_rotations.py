@@ -328,6 +328,9 @@ def compute_min_levels(dbc_dir, rotations):
 # it sat at index 13, and fired as soon as it was moved to index 0.
 PRIORITY_OVERRIDES = {
     258: [32379],  # shadow priest: Shadow Word: Death (execute below 20%)
+    64: [30455],   # frost mage: Ice Lance (the Fingers-of-Frost stack consumer -
+                   # a proc consumer that sits behind the fillers in Blizzard's list
+                   # is never reached; its stack gate is what makes it safe early)
 }
 
 # Steps ClassCodex's priority lists name that the Single Button Assistant list

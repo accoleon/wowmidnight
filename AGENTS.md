@@ -4,7 +4,20 @@ Project to stand up a TrinityCore **master** (12.x / Midnight, client build **69
 server on this machine using Docker Compose, per
 <https://trinitycore.info/install/Core-Installation/Docker>.
 
-Last updated: **2026-09-26** (patch 0065: **Chromie Time (Timewalking Campaigns)** — the port from
+Last updated: **2026-09-26** (patch 0067: **the controller stops grinding on quests the server cannot
+run** — a monitoring pass on the 20-bot pool found three bots looping on quest 26209 for hours (its
+objectives are MONSTER rows whose entries have no spawn in this world DB, and the item the quest is
+named after has no item-effect row) and the ledger's biggest buckets were quests that could never
+progress. A quest whose objective total does not move across three rewinds is now given up on for the
+route and its steps are skipped as a unit (`State::GivenUpQuests` + `AdvancePastQuest`), a *declined*
+quest gets its own ledger reason (`quest_declined`) and is skipped rather than re-attempted (that was
+852 of the `not_takeable` hits) with its successors cascading behind it, a quest item must be *this
+quest's* item (all vanilla quest items look alike, so an unrelated one used to send the controller down
+the item path and make it wait forever), and a `PROGRESS_BAR` objective is no longer read as if it were
+trackable (roadmap item 6's last slice). Live: `giving up on quest 26209 after 3 rewind(s) with no
+objective progress`, `declining quest 26215 (no inspected gate failed ...)`, and the log's dominant
+activity became `hunting 'Kobold Miner' for quest 47` — the fleet quests again; see *Not grinding on
+quests the server cannot run*; patch 0065: **Chromie Time (Timewalking Campaigns)** — the port from
 the StefalWoW fork, and the last structural prerequisite for scaled levelling: the guide routes are
 *bands* of an expansion's content, so without a timeline a bot that out-levels its band sees grey
 quests while the guide keeps pointing at them. Upstream already had the two update fields
@@ -350,7 +363,9 @@ existing Midnight stack; the base server instructions above are unaffected unles
 |**Sell what the gear advisor does not wear** (`BotLootMgr::SellSurplus` + the `Bot.AutoSell.Interval` sweep, patch 0062; roadmap item 43)|✅ **implemented + verified live (2026-09-25)** — the quality ceiling could not clear the silt (the sink is *uncommon* duplicate gear), so the advisor's verdict decides: an item is sold when it is not an upgrade and not a future upgrade (`BotGearVerdict::FutureUpgrade` — a type-level or required-level gate). First sweep: Trailbot 11 / Furybot 20 / Levelbot 15 / Hadrian 16 / Everard 2 items sold, carried items 12–16 → 1–4; quest items, containers, worn gear, heirlooms and zero-price items untouched; see *Selling what the advisor does not wear*|
 |**Travel executor — the cross-map taxi, and a portal that lands** (`BotMgr::ContinueTaxiAtMapBoundary` + the cross-map price + the route-travel taxi branch, patch 0063; roadmap item 5's residual)|✅ **implemented + verified live (2026-09-25)** — the taxi now prices an off-map destination (`taxi 1049 s (node 582 -> 26, 11 hop(s), 965 s in the air, fare 80182 copper)`; it refused any before) and the route travel acts on it; the *map change* a client triggers with `CMSG_MOVE_SPLINE_DONE` is done by `BotMgr` (`taxi flight reached the map boundary; continuing onto map 1 at node 7 of path 2301` → `arrived on map 1 for guide '...Darkshore (5-70)'`). The portal mode's landing is verified too (`took the portal (entry 620458) and landed on map 2444`); see *Travel executor: the portal lands a bot, and the cross-map taxi*|
 |**Guide selection: every compiled guide is a candidate** (`bot_guide_map` derived from the guides' own band/faction data + the light candidate index, patch 0064)|✅ **implemented + verified live (2026-09-25)** — the table held only the 13 starter guides, so 57 of the 645 compiled guides were reachable; it is now derived (faction from the steps, band from Zygor's label/the step band, `priority = min_level * 1000 + steps`) and `SelectRoute` loads only the winner: **292–313 guides selectable per level band** (57 before), `loaded 624 route candidate(s)` at startup, `Human Starter` still wins at level 1 and the pool's cursors are untouched; see *Guide selection: every compiled guide is a candidate*|
-|**Chromie Time (Timewalking Campaigns)** (`UIChromieTimeExpansionInfo` store + `Player::SetChromieTime` + `characters.chromieTimeExpansionId` + `CONDITION_CHROMIE_TIME` (61) + the LFG mask + effect 277 + the CMSG select shell + `.chromietime`/`.bots chromietime`; patch 0065)|✅ **implemented + verified live (2026-09-26)** — `.chromietime list` prints the 9 records the store holds (5 cata / 6 tbc / 7 wotlk / 8 mop / 9 wod / 10 legion / 14 sl / 15 bfa / 16 df); `.bots chromietime Levelbot cata` sets `field=5 mask=0x9 flags0=1` and flips the shipped terrain-swap conditions (swap 1190 `applies: yes` → `no`); the state round-trips through the character row across a logout/login; `.character level <bot> 81` clears it and returns the bot to Stormwind. Not observable here: the LFG mask (the dataset has no loadable random dungeon) and the client drawing its own timeline list; the gossip option → client-UI ids are taken from this client's `GossipNPCOption.db2` (32282/31216); see *Chromie Time (Timewalking Campaigns)*|
+|**Chromie Time (Timewalking Campaigns)** (`UIChromieTimeExpansionInfo` store + `Player::SetChromieTime` + `characters.chromieTimeExpansionId` + `CONDITION_CHROMIE_TIME` (61) + the LFG mask + effect 277 + the CMSG select shell + `.chromietime`/`.bots chromietime`; patch 0065)|✅ **implemented + verified live (2026-09-26)** — `.chromietime list` prints the 9 records the store holds (5 cata / 6 tbc / 7 wotlk / 8 mop / 9 wod / 10 legion / 14 sl / 15 bfa / 16 df); `.bots chromietime Levelbot cata` sets `field=5 mask=0x9 flags0=1` and flips the shipped terrain-swap conditions (swap 1190 `applies: yes` → `no`); the state round-trips through the character row across a logout/login; `.character level <bot> 81` clears it and returns the bot to Stormwind; since patch 0066 the pool enters the timeline for every bot that reaches level 10 (`Bot 'X' entered Chromie Time 16 (df) at level 10`). Not observable here: the LFG mask (the dataset has no loadable random dungeon) and the client drawing its own timeline list; the gossip option → client-UI ids are taken from this client's `GossipNPCOption.db2` (32282/31216); see *Chromie Time (Timewalking Campaigns)*|
+|**Not grinding on quests the server cannot run** (`State::GivenUpQuests` + `AdvancePastQuest` + `REWINDS_BEFORE_GIVING_UP` + `IsQuestItemForQuest` + `quest_declined` + the PROGRESS_BAR read fix; patch 0067)|✅ **implemented + verified live (2026-09-26)** — a quest whose objective progress does not move across 3 rewinds is given up on for the route and its steps are skipped as a unit (26209, 26569, 176 live), a structural decline is recorded once as `quest_declined` and skipped (26215) with its successors (26228+), the quest-item path only accepts *this quest's* item, and a PROGRESS_BAR objective is no longer read as trackable. The pool's log turned from one quest's rewind loop into real questing (`hunting 'Kobold Miner' for quest 47`); see *Not grinding on quests the server cannot run*|
+|**Rotation condition stack gates** (`self_aura_stacks` / `target_aura_stacks` + the frost mage Ice Lance row + the ClassCodex stack rule; patch 0069)|✅ **implemented + verified live (2026-09-26)** — the first reviewed ClassCodex stack gate ships (spec 64, spell 30455, **2 stacks of aura 44544**), placed at index 2 by `PRIORITY_OVERRIDES` so a proc consumer is actually reached; the manager loads 101 conditions and the row is live in the schema; a withholding gate logs why (`rotation spell 30455 waits for 2 stack(s) of its own aura 44544 (has N)`). The remaining codex steps need a timer column or a proc provider this tree's spell scripts do not produce (no Icicles/Freezing); see *ClassCodex → the compiled rotation*|
 |**ClassCodex-derived cleave gates** (`min_targets` for the steps the client's per-situation lists mark AoE-only; roadmap item 2, `2026_09_25_04_characters_bot_rotation_codex.sql`)|✅ **implemented + verified live (2026-09-25)** — the SBA list is not situation-aware, so six AoE steps were cast on a single target (frost mage Blizzard, frost DK Frostscythe, feral Swipe/Primal Wrath, devastation Pyre, assassination Crimson Tempest); A/B on a parked frost mage: no `190356` against one mob, `190356` ×4 in a 5-mob murloc camp; plus the reviewed havoc Metamorphosis-form steps (`210152` landed in demon form, gated off outside it); see *ClassCodex → the compiled rotation*|
 |**Travel executor — the taxi** (`BotTravelMgr::BoardTaxi` + `BotQuestMgr::UpdateTravelPlan` + `Bot.Travel.Taxi`, patches 0057/0058)|✅ **implemented + verified live (2026-09-25)** — `travelling by taxi: 34 s vs walk 137 s (node 2 -> 582, 1 hop(s), 32 s in the air, fare 0 copper, walk 5 yd to the master + 0 yd from the landing)` → `boarded the taxi` → `landed from the taxi (node 582)`, and the cursor moved on from Goldshire; a destination lying between its own node and another loses the price and is walked, and a hop with no node near it records `no_travel_mode`|
 |**Travel executor — the mount** (`BotTravelMgr::EnsureMountAbility`/`TryStartMount`, patch 0057)|✅ **implemented + verified live (2026-09-25)** — the client's own data already gives a level-10 bot the riding skill and its mount spells (a fresh level-12 bot had `SKILL_RIDING` 150 and knew spell 458 before any bot code ran), so the bot-side path fills gaps (level-tier riding, a mount the core says it can summon) and casts the summon when riding beats walking; the estimate prints the real speed (`already mounted, 14.0 yd/s`) and prices an already-mounted bot at the speed it has|
@@ -1019,8 +1034,8 @@ Packaging files (outside `trinitycore/`, tracked normally):
 | Option | Default | Meaning |
 |---|---|---|
 | `Bot.Enabled` | `0` | Start the bot framework on world startup. Starts the auto-login pool (see `Bot.AutoLogin.*`), or the single `Bot.Test.CharacterName` bot when the pool is inactive. The live `configs/worldserver.conf` sets `1`. |
-| `Bot.AutoLogin.Min` | `0` | Size of the auto-login pool (patch 0035): at startup the framework creates bots (random `NameGen.db2` names, `Bot.Test.Race/Class/Gender/UseNPE`) until the persisted roster holds `Min` enabled bots, then logs in up to `Max`. Live config: `5`. |
-| `Bot.AutoLogin.Max` | `0` | Most bots the pool keeps online. `0` = no cap (every enabled roster bot comes up). Both `0` leaves the pool inactive and keeps the single-bot `Bot.Test.CharacterName` path. Live config: `5`. |
+| `Bot.AutoLogin.Min` | `0` | Size of the auto-login pool (patch 0035): at startup the framework creates bots (random `NameGen.db2` names, `Bot.Test.Race/Class/Gender/UseNPE`) until the persisted roster holds `Min` enabled bots, then logs in up to `Max`. Live config: `20`. |
+| `Bot.AutoLogin.Max` | `0` | Most bots the pool keeps online. `0` = no cap (every enabled roster bot comes up). Both `0` leaves the pool inactive and keeps the single-bot `Bot.Test.CharacterName` path. Live config: `40` (the 20 enabled bots come up; the cap allows growth). |
 | `Bot.Test.Email` | `bot@bot` | Shared Battle.net account owning all bots (each bot gets its own game account under it). Its characters are adopted into the roster at startup. |
 | `Bot.Test.Password` | `bot` | Password of the shared Battle.net account and the per-bot game accounts. |
 | `Bot.Test.CharacterName` | `Botwarrior` | Auto-spawned test bot character. |
@@ -1052,6 +1067,7 @@ Packaging files (outside `trinitycore/`, tracked normally):
 | `Bot.AutoGear.Enabled` | `1` | Run the autogear advisor: score the items a bot carries against its rotation spec's compiled Zygor weights and equip the best candidate per slot (patch 0041). `0` leaves the equipment untouched. |
 | `Bot.AutoGear.MinQuality` | `1` | Lowest item quality the advisor may equip (`0` = Poor, `1` = Common, `2` = Uncommon, ...). |
 | `Bot.AutoGear.SellReplaced` | `1` | Auto-sell the item a swap replaced (through the simulated vendor sale) instead of keeping it in the bags. |
+| `Bot.ChromieTime.Expansion` | `cata` (dist; live: `df`) | The Chromie Time (Timewalking Campaigns) timeline every bot without one is put into once it is old enough for one (patch 0066) — an era (`classic`, `tbc`, `wotlk`, `cata`, `mop`, `wod`, `legion`, `bfa`, `sl`, `df`), a `UIChromieTimeExpansionInfo` record id (`.chromietime list` prints this client's), or `0`/`off` to leave bots out. A bot that already carries a timeline (an explicit `.bots chromietime`, a restored row) is not touched, so the command stays authoritative for one bot while the policy covers the pool. Re-read every 30 s, so `.reload config` reaches it. The live config uses `df`: at level 60 the same Elwynn quests report quest level 60 / 8150 XP in it and level 30 / 410 XP without. |
 
 The bot's account is **not** a GM account and has no password special-casing: it is a
 normal Battle.net/game account created exactly like `.bnetaccount create` would.
@@ -1874,9 +1890,28 @@ express yet — an **aura stack count** (`199786` Glacial Spike needs 5 Icicles,
 front they *replace* a working filler with a talent the bot does not have. `232670` "Shadow
 Bolt" is the same spell the list already ships as `686` (a duplicate, not a gap), and the
 retribution/windwalker hero-talent steps (`383327` Final Verdict, `406647` Templar Slash) are
-unusable by a bot with no hero talents. The next concrete step for item 2 is therefore a
+unusable by a bot with no hero talents. The next concrete step for item 2 was therefore a
 `self_aura_stacks` column (plus learning a spec's proc passives, the patch-0042 trick), not more
 drafts.
+
+**The stack half shipped (2026-09-26, patch 0069).** `bot_rotation_condition` has
+`self_aura_stacks` / `target_aura_stacks` (0 = the old presence-only behaviour, so every existing
+row is unchanged), the two aura gates compare `Aura::GetStackAmount()` against them, and a gate
+that *withholds* a cast says so once per bot + spell per level
+(`rotation spell 30455 waits for 2 stack(s) of its own aura 44544 (has 1)`) — a stack gate is
+otherwise indistinguishable from an ability that never fires. The first reviewed row is frost mage
+**Ice Lance** (`local_sql_fixes/characters/2026_09_26_00_characters_bot_rotation_stacks.sql`):
+spec 64, spell 30455, **2 stacks of aura 44544** (Fingers of Frost — the aura, not the `112965`
+passive the prose names, and a *stack* count and not a charge count because 44544's
+`SpellAuraOptions` is `CumulativeAura 2 / ProcCharges 0`). The placement half applies with it:
+`PRIORITY_OVERRIDES` moves 30455 from index 6 to index 2, i.e. behind only the interrupt and the
+defensive, because a proc consumer that sits behind the fillers is never reached — exactly the
+shadow `SW:D` lesson. `compile_classcodex.py` now drafts stack gates from the prose ("you have N
+stacks of {id}", self side only; a target-side count is reported instead of guessed).
+
+Nothing else from the codex became expressible: this tree has **no Icicles/Freezing code at all**
+(the sibling `stefalwow` tree does), so a Glacial Spike (5 Icicles) or Freezing-stack row would be
+dead data; the timers and the unlearned proc providers stay open on item 2.
 
 ### A mounted bot cannot cast (patch 0059, 2026-09-25)
 
@@ -3281,7 +3316,42 @@ Bot 'Levelbot' is in Chromie Time 5 - cata (expansion mask 0x9, content tuning 1
   `logs/worldserver/DBErrors.log`; the corrected file (ids 5..16) loads with zero rejections. Always
   take these ids from the store (`.chromietime list`).
 
+**The pool puts every bot into a timeline (patch 0066).** A bot has no client to pick one from
+Chromie's gossip menu, and a bot that out-levels its band sees grey quests while its guide keeps
+pointing at them, so `BotMgr::EnsureChromieTime` (from the per-bot AI tick, 10 s throttle) enters
+`Bot.ChromieTime.Expansion` (default `df` — the Dragon Isles campaign) as soon as a bot is old
+enough and has none; a bot that already carries one is left alone, and the setting is re-read
+every 30 s so `.reload config` works. The accept/turn-in/attack lines carry the scaling context,
+which is how the effect is visible at all:
+
+```
+Bot 'Trailbot' accepted quest 47 (quest level 11, bot level 11)
+Bot 'Havoctest' turned in quest 47 (quest level 60, bot level 60, 8150 xp)
+Bot 'Everard' attacking 'Chasm Slime' (entry 42463, level 5, bot level 16)
+```
+
+Measured on one bot and the same quests, with the timeline and without it (the Classic quests'
+non-timeline tuning caps at 30):
+
+|bot level|Chromie Time|quest 47 level|quest 47 XP|
+|---|---|---|---|
+|60|16 (`df`)|**60**|**8150**|
+|60|none|30|410|
+|11|16 (`df`)|11|1550|
+|11|none|11|1550|
+
+Two things to read out of it: the timeline multiplies old-zone quest XP ~20× at a level above the
+band's cap, and **below the cap it changes nothing** — which is why a low-level bot's log looks
+identical either way.
+
 **Known gaps (recorded, not papered over):**
+
+* **Creature levels do not scale with a timeline** (roadmap item 45). `Creature::ApplyLevelScaling`
+  (`Creature.cpp:3122`) builds a spawn's level from the creature difficulty plus the map/area
+  content tuning and passes **empty** flags to `GetContentTuningData`, so a level-60 bot in the
+  Dragon Isles timeline meets the same spawn-level mobs as without it — the log line shows it
+  (`level 5, bot level 16` while the bot's own quests are level 16). Retail scales creatures *per
+  player*; this core keeps one level per spawn, so this is structural, not a bug in the port.
 
 * **The LFG mask filter is wired but unobservable in this dataset.** 67 `LFG_TYPE_RANDOM` records
   exist in `LFGDungeons.db2` and **0** of them have a map difficulty, so
@@ -3341,6 +3411,7 @@ content, a step that is merely travelling) is deliberately absent:
 |`no_ender`|`DoTurnIn`|the turn-in side of the same (`creature_questender` / `gameobject_questender`)|
 |`prereq_missing`|`DoAccept`|a `PrevQuestID` / breadcrumb target the bot cannot take - the head of a chain that otherwise cascades into silent skips for every quest behind it|
 |`not_takeable`|`DoAccept`|any other `CanTakeQuest` gate (reputation, skill, conditions, disables, expansion); the row's `detail` is the full gate breakdown. Class/race/level variants are classified as *correct* skips by `ClassifyTakeQuestFailure` and never recorded|
+|`quest_declined`|`DoAccept` (patch 0067)|not a defect at all: every gate the controller can name passes and the core still refuses the quest (a mutually exclusive group whose other branch is already rewarded, a daily/weekly cooldown, a dependent quest). Recorded once so the triage sees it, and the quest's steps are skipped as a unit - it used to be re-attempted step by step (852 `not_takeable` hits in one session were mostly this) and it cascades: a successor whose prerequisite was declined this route is skipped as well|
 |`no_drop_source`|`DoHint`|an ITEM objective whose item no creature loots; the detail says when it comes from a `gameobject_loot_template` instead (the hunt only kills creatures)|
 |`objective_unhandled`|`DoHint` (the step has nothing left to try and advances) and the `UpdateBot` watchdog|an objective step whose quest still has an incomplete objective the controller cannot credit: GAMEOBJECT without a usable quest item, `PROGRESS_BAR`. A `CRITERIA_TREE` objective is **not** a bot-side gap and is worded as such (patch 0055): the core evaluates the tree's criteria itself and credits the objective through `QuestObjectiveCriteriaMgr::CompletedObjective` → `Player::KillCreditCriteriaTreeObjective` (`QuestObjectiveCriteriaMgr.cpp:212`, `Player.cpp:16702`), so the row says "the core credits it from the tree, so a criterion of that tree did not complete" - a premature bot-side credit would fake progress and is deliberately absent|
 |`objective_no_credit`|`UpdateBot` watchdog|a *handleable* objective that earned no credit within its step budget|
@@ -3368,6 +3439,41 @@ detail + timestamps, and the open count dropping by exactly those 4 in the same 
 
 Recording is **diagnostic only**: each call sits next to the exit that already decided
 what to do, and never changes the controller's behaviour.
+
+### Not grinding on quests the server cannot run (2026-09-26, patch 0067)
+
+A monitoring pass on the 20-bot pool (its levels, the log, the triage ledger) found the fleet stalled
+the way the ledger suggested: three bots had been looping on quest **26209** for hours, and the
+biggest buckets were quests that could never progress. Four fixes, one theme - *a bot cannot fix a
+data gap, and it must not pay hours for that fact*.
+
+|Defect|Fix|
+|---|---|
+|A quest nothing can credit (26209: its objectives are MONSTER rows whose entries have **no spawn** in this DB, and the item the quest is named after has no item-effect row - roadmap item 46). The controller's own loop: the objective watchdog fired, the turn-in rewound to the objective, the step timer reset, repeat - 144 ledger hits, hours of walking|A **rewind** that finds the objective total unchanged across `REWINDS_BEFORE_GIVING_UP` (3) round trips gives the quest up for the route: one log line, the quest is added to `State::GivenUpQuests`, and `AdvancePastQuest` moves the cursor past every step of the quest. The objective watchdog and the step dispatcher do the same, both rewinds refuse a quest in the set, and the set is cleared when the route changes (a fixed dataset is tried again). The ledger keeps the row, so the defect is not lost|
+|A quest item that is not *this quest's* item. All vanilla quest items look alike (`ITEM_CLASS_QUEST` + an on-use spell), so a bot carrying an unrelated one entered the "use the item on the objective" path for a quest that needs no item - and, with no target creature in the world, reported itself busy forever|`IsQuestItemForQuest`: the item path only accepts the guide's own `item_id` (patch 0040), an item that *starts* the quest, or one whose on-use spell credits/summons one of the quest's objectives. The working case this path exists for (Milly's Fire Extinguisher, 26391 - the guide names 58362) still wins|
+|`not_takeable` (28 defects / 852 hits) was mostly a quest the core refuses while every inspected gate passes - an exclusive group, a cooldown, a dependent quest|`ClassifyTakeQuestFailure` returns the new `TakeQuestFailure::Structural` for that case: one `quest_declined` row (the detail says why) and the quest's steps are skipped as a unit. Successors whose prerequisite was declined this route are skipped too (roadmap item 50)|
+|`PROGRESS_BAR` objectives were read as if trackable (`StorageIndex = -1`), so `GetQuestObjectiveData` returned 0 *and logged a core error*, and the ledger reported a full bar as unmet|The objective total and the unhandled-objective wording skip the bar and report an incomplete one through the core's derived answer (`CanCompleteQuest`); no credit call was added, because the bar is the core's own aggregate (roadmap item 6)|
+
+Two robustness fixes came out of reading the crash the first version caused: `SpellInfo::GetEffect`
+**asserts** when indexed past the effect slots a spell actually has, and both a new predicate and the
+portal index's `spell_target_position.EffectIndex` (which comes from the world DB) indexed by
+`MAX_SPELL_EFFECTS` - a world-DB row pointing past a spell's slots could take the server down at load.
+Both now walk the spell's own effect list or bound-check it.
+
+Verified live (20-bot pool, `RestartCount = 0`):
+
+```
+Bot 'Levelbot' giving up on quest 26209 after 3 rewind(s) with no objective progress (objective total 0): the ledger has the defect; moving past its steps
+Bot 'Trailbot' giving up on quest 26209 after 3 rewind(s) with no objective progress (objective total 0): ...
+Bot 'Nolen' giving up on quest 176 after 3 rewind(s) with no objective progress (objective total 0): ...
+Bot 'Everard' declining quest 26215 (no inspected gate failed (exclusive group, cooldown or dependent quest)); skipping its steps
+Bot 'Furybot' giving up on quest 26569 after 3 rewind(s) with no objective progress (objective total 0): ...
+Bot 'X' skipping quest 26228 as well: its prerequisite 26215 was given up on for this route
+```
+
+and the log's dominant activity turned into real questing - `step 30 (collect) quest 47: hunting
+'Kobold Miner'` / `walking to 'Kobold Miner' (entry 40) to loot item 773` (89 + 77 lines in the
+sample window) - where before it was one quest's rewind loop.
 
 ### The bot transport helper + the teleport ack (2026-09-25, patch 0053)
 

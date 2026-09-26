@@ -20,8 +20,11 @@ per-class default in `bot_rotation_spec`):
     the reason (so a human can either author it by hand or leave it to the engine's
     default gates);
   * it is honest about its limits: hero-talent-gated steps are skipped (bots have no
-    hero talents), stack-count/cooldown-window/"pandemic window" phrasing is not
-    modelled and is reported as unmapped;
+    hero talents); a stack count on the player's *own* aura ("you have 2 stacks of
+    {112965}") is drafted as `self_aura` + `self_aura_stacks`, but the other stack
+    phrasings (a count on the victim's aura, "at 2 {124081} stacks", a stack count
+    on a second aura the step already gates) and the cooldown-window/"pandemic
+    window" phrasing are not modelled and are reported as unmapped;
   * a row is only emitted for a spell that is actually in that spec's compiled
     priority list (`build/rotation/rotations.sql`), otherwise the gate would be dead
     data.
@@ -90,9 +93,16 @@ CAST_TARGET = re.compile(r"^\s*[^\{\}]*\{(\d+)\}")
 KNOWN_PASSIVE = {112965, 228264, 1240401, 1247729, 1250566, 1260264, 1272694, 325201, 384376, 406646}
 
 UNSUPPORTED = re.compile(
-    r"\b(?:stack|stacks|pandemic|countdown|talent|tier|set bonus|legendary|trinket|"
+    r"\b(?:pandemic|countdown|talent|tier|set bonus|legendary|trinket|"
     r"potion|flask|food|rune|augment|dispel|proc as often|hero|whenever|if possible|"
     r"about to|will end|will expire|soon)\b", re.I)
+
+# "stack"/"stacks" is no longer in UNSUPPORTED: one stack phrasing *is* modelled
+# now (the player's own aura, see SELF_AURA_STACKS below, -> `self_aura_stacks`),
+# and every other one still has to be reported. `STACKS_PHRASING` is what keeps
+# that honest: any step that mentions a stack count without the modelled phrasing
+# carries a note, so a future wording cannot slip through as a silent "mapped".
+STACKS_PHRASING = re.compile(r"\bstacks?\b", re.I)
 
 # Ordered prose -> gate rules. A rule only fires on phrasing that says exactly who
 # the aura/health/power belongs to; anything vaguer is reported instead of guessed
@@ -107,6 +117,18 @@ UNSUPPORTED = re.compile(
 # off completely.
 SELF = 2
 
+# "N stacks of {id}" where the aura is the player's own. The count goes into the
+# `self_aura_stacks` column, which the engine compares against the aura's stack
+# amount (`Aura::GetStackAmount()`, the same number the client draws on the buff).
+# The subject must be the bot ("you have|gain|get"); the reverse order ("at 2
+# {124081} stacks") and a count on the victim's aura are reported, never guessed.
+#
+# `_stacks_aura` is not a column: `map_step` resolves it into `self_aura` (and
+# drops the stack count when the step already gates a *different* self aura), so
+# the pair cannot overwrite a presence gate another rule matched.
+SELF_AURA_STACKS = re.compile(
+    r"\byou\s+(?:have|gain|get)\s+(\d+)\s*(?:\+|\s+or\s+more)?\s*stacks?\s+of\s+\{(\d+)\}", re.I)
+
 RULES = [
     # "if you have a {81136} proc[ from {383327}]" / "with a {X} proc"
     ("self-proc", re.compile(r"\ba\s+\{(\d+)\}\s+proc\b", re.I),
@@ -114,6 +136,12 @@ RULES = [
     # "if you have {190447}" / "when you gain {X}"
     ("self-aura", re.compile(r"\byou\s+(?:have|gain|get|are\s+affected\s+by)\s+\{(\d+)\}", re.I),
      lambda m: ({"self_aura": int(m.group(1)), "target_type": SELF}, "self-aura")),
+    # "if you have 2 stacks of {112965}" (frost mage Ice Lance behind the Fingers
+    # of Frost stacks). See SELF_AURA_STACKS: the count is a *minimum*, the aura is
+    # resolved in map_step.
+    ("self-aura-stacks", SELF_AURA_STACKS,
+     lambda m: ({"self_aura_stacks": int(m.group(1)), "_stacks_aura": int(m.group(2)),
+                 "target_type": SELF}, "self-aura-stacks")),
     # "if your {X} is not active" / "while {X} is not up" -- subject is the bot
     ("self-aura-missing", re.compile(r"(?:\byou\b|\byour\b)[^.]{0,60}?\{(\d+)\}\s+(?:is|are)\s+not\s+(?:active|up|running)", re.I),
      lambda m: ({"self_aura_missing": int(m.group(1)), "target_type": SELF}, "self-aura-missing")),
@@ -253,8 +281,29 @@ def map_step(text):
             fields.setdefault(key, value)
         matched.append(rule_name)
 
+    # Resolve the stack rule's aura. A step may gate two different self auras at
+    # once ("have {123} and 2 stacks of {456}"): the layer carries one stack count
+    # per aura, so the presence gate wins and the count is reported.
+    if "_stacks_aura" in fields:
+        stacks_aura = fields.pop("_stacks_aura")
+        if fields.get("self_aura", stacks_aura) == stacks_aura:
+            fields["self_aura"] = stacks_aura
+            # A passive id is not an applied aura (the codex names the proc's
+            # passive, e.g. 112965 Fingers of Frost, not the aura it casts), so
+            # the raw id is a review item even when the row is drafted.
+            if stacks_aura in KNOWN_PASSIVE:
+                notes.append("stack aura %d is a passive id; the aura it applies is the real gate"
+                             % stacks_aura)
+        else:
+            fields.pop("self_aura_stacks", None)
+            notes.append("stack count belongs to a second self aura; kept the presence gate only")
+
     if fields and UNSUPPORTED.search(text):
         notes.append("text also mentions something the layer cannot express")
+    # Any other stack wording ("at 2 {124081} stacks", a count on the victim) is
+    # still outside the layer and has to be visible in the report.
+    if STACKS_PHRASING.search(text) and "self-aura-stacks" not in matched:
+        notes.append("stack phrasing not modelled (only 'you have N stacks of {id}')")
     if not fields and UNSUPPORTED.search(text):
         notes.append("unsupported phrasing")
     return fields, matched, notes
@@ -269,10 +318,19 @@ def emit_sql(drafts, out_path, situation):
         "SET NAMES utf8mb4;",
         "",
     ]
-    columns = ("spec_id", "spell_id", "target_type", "min_targets", "max_targets",
-               "self_aura", "self_aura_missing", "target_aura", "target_aura_missing",
-               "target_hp_max", "target_hp_min", "self_hp_max", "self_hp_min",
-               "min_power", "max_power", "in_combat")
+    # Column order and defaults of the draft INSERT, mirroring the schema (the two
+    # stack columns were added to `bot_rotation_condition` on 2026-09-26 for the
+    # ClassCodex stack gates). Building the row from this dict keeps the column
+    # list and the values in the same order by construction.
+    defaults = (
+        ("target_type", 1), ("min_targets", 0), ("max_targets", 255),
+        ("self_aura", 0), ("self_aura_stacks", 0), ("self_aura_missing", 0),
+        ("target_aura", 0), ("target_aura_stacks", 0), ("target_aura_missing", 0),
+        ("target_hp_max", 100), ("target_hp_min", 0),
+        ("self_hp_max", 100), ("self_hp_min", 0),
+        ("min_power", 0), ("max_power", 0), ("in_combat", 1),
+    )
+    columns = ("spec_id", "spell_id") + tuple(name for name, _default in defaults)
 
     for spec_id in sorted(drafts):
         entries = drafts[spec_id]
@@ -285,16 +343,12 @@ def emit_sql(drafts, out_path, situation):
         rows = []
         for entry in entries:
             field = entry["fields"]
-            rows.append("  -- %s" % entry["source"].replace("*/", "* /"))
-            rows.append("  (%d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d)" % (
-                spec_id, entry["spell_id"], field.get("target_type", 1),
-                field.get("min_targets", 0), field.get("max_targets", 255),
-                field.get("self_aura", 0), field.get("self_aura_missing", 0),
-                field.get("target_aura", 0), field.get("target_aura_missing", 0),
-                field.get("target_hp_max", 100), field.get("target_hp_min", 0),
-                field.get("self_hp_max", 100), field.get("self_hp_min", 0),
-                field.get("min_power", 0), field.get("max_power", 0),
-                field.get("in_combat", 1)))
+            comment = entry["source"].replace("*/", "* /")
+            if entry.get("notes"):
+                comment += " [" + "; ".join(entry["notes"]) + "]"
+            rows.append("  -- %s" % comment)
+            values = [spec_id, entry["spell_id"]] + [field.get(name, default) for name, default in defaults]
+            rows.append("  (%s)" % ", ".join(str(value) for value in values))
         lines.append(",\n".join(rows) + ";")
         lines.append("")
 
@@ -323,8 +377,8 @@ def main():
     parser.add_argument("--show-steps", action="store_true", help="print every step with its verdict")
     parser.add_argument("--safe-only", action="store_true",
                         help="keep only gates that do not depend on talents/procs (resource, execute, "
-                             "cleave thresholds). A proc aura gate would disable the ability for a bot "
-                             "that has no talents, so those stay review-only.")
+                             "cleave thresholds; an aura or aura-stack gate stays review-only). A proc aura "
+                             "gate would disable the ability for a bot that has no talents.")
     args = parser.parse_args()
 
     if not os.path.isfile(args.addon):
@@ -457,6 +511,7 @@ def main():
                 "fields": entry_fields,
                 "source": text,
                 "rules": rules,
+                "notes": notes,
                 "spec_name": "%s %s" % (class_name, spec_name),
             })
             mapped += 1
@@ -471,7 +526,8 @@ def main():
                 continue
             seen.add(key)
             unique.append(draft)
-            report.append("    row: spell %d %s <= %s" % (draft["spell_id"], draft["fields"], draft["source"]))
+            report.append("    row: spell %d %s <= %s%s" % (draft["spell_id"], draft["fields"], draft["source"],
+                          " (%s)" % "; ".join(draft["notes"]) if draft.get("notes") else ""))
 
         if unique:
             drafts[spec_id] = unique

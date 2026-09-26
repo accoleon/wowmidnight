@@ -1,0 +1,342 @@
+From dff5bc4a87b59f80803f7bdcd4edc95c5117ccbd Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Sat, 26 Sep 2026 01:13:22 -0700
+Subject: [PATCH] Bots: enter Chromie Time automatically, and log the scaling
+
+Two things, both about the *bots actually levelling inside a timeline* rather than only
+having the state available.
+
+1. The pool puts every bot into a timeline. A bot has no client to pick one from Chromie's
+   gossip menu, and a bot out-levelling its guide's band sees grey quests while the guide
+   keeps pointing at them - the exact disadvantage the framework is supposed to take away -
+   so `BotMgr::EnsureChromieTime` (called from the per-bot AI tick, throttled to 10 s) puts a
+   bot into `Bot.ChromieTime.Expansion` as soon as it is old enough and has none. A bot that
+   already carries a timeline (an explicit `.bots chromietime`, a restored row) is left
+   alone, so an operator's decision is not fought over. The ceiling is the deactivation level
+   rather than the client-facing entry ceiling: a bot has no UI, and the timeline is what
+   scales the world to it, so a level 70..80 bot gets one too (GiveLevel clears the state at
+   81 either way). The setting is an era ("df" by default), a timeline record id, or 0/off,
+   re-read every 30 s so `.reload config` reaches it.
+
+2. The accept / turn-in / attack log lines now carry the scaling context, because the effect
+   of a timeline is otherwise invisible: a quest logs `quest level L, bot level B` (its
+   content tuning evaluated with the bot's CtrOptions flags) and the XP the turn-in grants, a
+   creature logs `entry E, level M, bot level B`. Nothing else about the lines changed, so the
+   existing greps keep working.
+
+Verified live (20-bot pool, `Bot pool: active, 20 enabled of 25 rostered, 20 online`):
+
+* startup logs `Bot Chromie Time: timeline 16 (df) for every bot from level 10 up`, and every
+  bot that crosses level 10 gets it - the eight bots the pool created to reach
+  `Bot.AutoLogin.Min = 20` were at level 2 and entered it on reaching 10;
+* the scaling itself, measured on one bot and the same quests, with the timeline and without
+  it (the Elwynn/Classic quests' non-timeline tuning caps at 30):
+
+    Bot level 60, Chromie Time 16 (mask 0x200)   ->  quest 47: quest level 60, 8150 xp
+    Bot level 60, Chromie Time 0  (mask 0x0)     ->  quest 47: quest level 30,  410 xp
+
+  (all nine probed quests behave the same way: 8150 vs 410 xp is a 20x difference, which is
+  exactly the "scaled levelling" the timeline is for). At level 11 both answers agree, which
+  is worth knowing when reading a log from a low-level bot: below the tuning's cap the
+  timeline changes nothing.
+
+Known gap this exposed (recorded in ROADMAP.md, not fixed here): creature levels do NOT
+scale with a player's timeline - `Creature::ApplyLevelScaling` builds the level from the
+creature difficulty plus the map/area content tuning with *empty* flags, so a level-60 bot in
+the Dragon Isles timeline meets the same spawn-level mobs as without it (the attack line now
+shows it: `level 5, bot level 16`). Retail scales creatures per player; this core has one
+level per spawn.
+---
+ src/server/game/Bots/BotAI.cpp               | 11 +++
+ src/server/game/Bots/BotAI.h                 |  2 +
+ src/server/game/Bots/BotMgr.cpp              | 70 ++++++++++++++++++++
+ src/server/game/Bots/BotMgr.h                | 17 +++++
+ src/server/game/Bots/BotQuestMgr.cpp         | 47 ++++++++++---
+ src/server/worldserver/worldserver.conf.dist | 20 ++++++
+ 6 files changed, 158 insertions(+), 9 deletions(-)
+
+diff --git a/src/server/game/Bots/BotAI.cpp b/src/server/game/Bots/BotAI.cpp
+index 10e301840e..284662e4ff 100644
+--- a/src/server/game/Bots/BotAI.cpp
++++ b/src/server/game/Bots/BotAI.cpp
+@@ -74,6 +74,17 @@ void BotAI::UpdateAI(uint32 diff)
+         sBotLootMgr->RepairEquipment(me);
+     }
+ 
++    // A bot levels *inside a timeline* (roadmap item 12): the pool enters one for a bot
++    // that is old enough for it, because a bot has no client to pick it from Chromie's
++    // gossip menu and the guide routes' zones are the timeline's content. A bot that
++    // already has a timeline keeps it, so an explicit `.bots chromietime` decision is not
++    // fought over.
++    if (now >= _nextChromieTimeCheckMs)
++    {
++        _nextChromieTimeCheckMs = now + 10000;
++        sBotMgr->EnsureChromieTime(me);
++    }
++
+     // The ability rotation is a general combat layer: whatever the bot's goal,
+     // it fights with its class abilities whenever it is in combat (and keeps
+     // its self buffs up out of combat).
+diff --git a/src/server/game/Bots/BotAI.h b/src/server/game/Bots/BotAI.h
+index d51dce0fd6..ae7418617d 100644
+--- a/src/server/game/Bots/BotAI.h
++++ b/src/server/game/Bots/BotAI.h
+@@ -61,6 +61,8 @@ private:
+     uint32 _nextRepairCheckMs = 0;
+     /// Next scheduled "sell what we do not wear" sweep (`Bot.AutoSell.Interval`).
+     uint32 _nextSurplusSweepMs = 0;
++    /// Next scheduled Chromie Time check (`Bot.ChromieTime.Expansion`).
++    uint32 _nextChromieTimeCheckMs = 0;
+ };
+ 
+ #endif // TRINITYCORE_BOT_AI_H
+diff --git a/src/server/game/Bots/BotMgr.cpp b/src/server/game/Bots/BotMgr.cpp
+index 5c3f4e96a2..09d0d08e54 100644
+--- a/src/server/game/Bots/BotMgr.cpp
++++ b/src/server/game/Bots/BotMgr.cpp
+@@ -149,6 +149,10 @@ void BotMgr::Initialize()
+     // logs what the modes are priced from.
+     sBotTravelMgr->Load();
+ 
++    // Resolve the Chromie Time policy (Bot.ChromieTime.Expansion): the timeline every bot
++    // without one is put into, so it levels with the world scaled to it.
++    ResolveChromieTimePolicy();
++
+     if (!sConfigMgr->GetBoolDefault("Bot.Enabled", false))
+     {
+         TC_LOG_INFO("bots", "Bot framework disabled (Bot.Enabled = 0)");
+@@ -166,6 +170,15 @@ void BotMgr::Update(uint32 diff)
+ {
+     sBotPoolMgr->Update(diff);
+ 
++    // Re-read the Chromie Time policy (a `.reload config` may change the timeline or turn it
++    // off) - the bots' own sweep below then follows it.
++    uint32 const now = getMSTime();
++    if (now >= _nextChromieTimePolicyMs)
++    {
++        _nextChromieTimePolicyMs = now + 30000;
++        ResolveChromieTimePolicy();
++    }
++
+     // Attach the per-bot AI to every bot that has entered the world. The AI is
+     // then ticked by the normal Player::Update() -> Unit::AIUpdateTick() path
+     // (see BotAI), while the sessions themselves are driven by
+@@ -1357,6 +1370,63 @@ uint32 BotMgr::SaveBots(std::string const& name, std::string& error)
+     return 1;
+ }
+ 
++void BotMgr::ResolveChromieTimePolicy()
++{
++    std::string const setting = sConfigMgr->GetStringDefault("Bot.ChromieTime.Expansion", "df");
++    int32 resolved = 0;
++    bool valid = true;
++
++    if (setting == "0" || setting == "off" || setting == "none")
++        resolved = 0;
++    else if (Optional<uint32> timeline = Player::ResolveChromieTimeExpansion(setting))
++        resolved = int32(*timeline);
++    else
++    {
++        valid = false;
++        resolved = 0;
++    }
++
++    if (valid && resolved == _chromieTimeExpansion && setting == _chromieTimeSetting)
++        return;
++
++    _chromieTimeExpansion = resolved;
++    _chromieTimeSetting = setting;
++
++    if (!valid)
++        TC_LOG_ERROR("bots", "Bot.ChromieTime.Expansion '{}' is not a timeline of this client; bots stay out of Chromie Time", setting);
++    else if (resolved)
++        TC_LOG_INFO("bots", "Bot Chromie Time: timeline {} ({}) for every bot from level {} up", resolved,
++            Player::GetChromieTimeEraName(uint32(sUIChromieTimeExpansionInfoStore.AssertEntry(uint32(resolved))->ExpansionMask)),
++            uint32(Player::ChromieTimeMinLevel));
++    else
++        TC_LOG_INFO("bots", "Bot Chromie Time: disabled (Bot.ChromieTime.Expansion = '{}')", setting);
++}
++
++void BotMgr::EnsureChromieTime(Player* bot)
++{
++    if (!_chromieTimeExpansion || !bot)
++        return;
++
++    // A bot that already carries a timeline keeps it: an explicit `.bots chromietime` (or a
++    // restored row) is a decision, not a gap to fill.
++    if (bot->m_activePlayerData->UiChromieTimeExpansionID != 0)
++        return;
++
++    // Below the entry level a bot is simply too young. The ceiling is the deactivation level
++    // rather than the client-facing entry ceiling (Player::ChromieTimeMaxEntryLevel): a bot has
++    // no UI to pick a timeline from, and the timeline is what scales the world to it, so a bot
++    // that reaches 70..80 without one still gets it - GiveLevel clears the state at the
++    // deactivation level either way.
++    uint8 const level = bot->GetLevel();
++    if (level < Player::ChromieTimeMinLevel || level >= Player::ChromieTimeDeactivationLevel)
++        return;
++
++    bot->SetChromieTime(_chromieTimeExpansion);
++
++    TC_LOG_INFO("bots", "Bot '{}' entered Chromie Time {} ({}) at level {}", bot->GetName(), _chromieTimeExpansion,
++        Player::GetChromieTimeEraName(uint32(sUIChromieTimeExpansionInfoStore.AssertEntry(uint32(_chromieTimeExpansion))->ExpansionMask)), uint32(level));
++}
++
+ bool BotMgr::GetBotChromieTime(std::string const& name, int32& expansionId, std::string& error)
+ {
+     std::string normalizedName = name;
+diff --git a/src/server/game/Bots/BotMgr.h b/src/server/game/Bots/BotMgr.h
+index 913fb8ae9d..5ce4124f42 100644
+--- a/src/server/game/Bots/BotMgr.h
++++ b/src/server/game/Bots/BotMgr.h
+@@ -310,8 +310,25 @@ public:
+     /// timeline this client ships.
+     bool SetBotChromieTime(std::string const& name, int32 expansionId, std::string& error);
+ 
++    /// Put a bot into the configured timeline (`Bot.ChromieTime.Expansion`) once it is old
++    /// enough for one and has none yet. Bots have no client to pick a timeline from Chromie's
++    /// gossip menu, so the pool does it for them; a bot that already carries a timeline (an
++    /// operator's `.bots chromietime`, a restored row) is left alone. Called from the per-bot
++    /// AI tick, throttled there.
++    void EnsureChromieTime(Player* bot);
++
+ private:
+     BotMgr() = default;
++
++    /// (Re-)resolve `Bot.ChromieTime.Expansion` (an era, a record id, or off).
++    void ResolveChromieTimePolicy();
++
++    /// The resolved timeline; 0 = do not touch a bot's timeline.
++    int32 _chromieTimeExpansion = 0;
++    /// The raw setting the resolved timeline came from (so a change is logged once).
++    std::string _chromieTimeSetting;
++    /// Next `Bot.ChromieTime.Expansion` re-read (`.reload config` reaches it).
++    uint32 _nextChromieTimePolicyMs = 0;
+     ~BotMgr();
+ 
+     /// Spawn the test bot described by the Bot.Test.* config options.
+diff --git a/src/server/game/Bots/BotQuestMgr.cpp b/src/server/game/Bots/BotQuestMgr.cpp
+index 4ffd65b945..f35c970b0a 100644
+--- a/src/server/game/Bots/BotQuestMgr.cpp
++++ b/src/server/game/Bots/BotQuestMgr.cpp
+@@ -68,6 +68,28 @@ namespace
+     // often; the search/DB work is throttled to this interval.
+     constexpr uint32 ACTION_INTERVAL_MS = 250;
+ 
++    /// The scaling context of a quest *for this bot*: the quest level its content tuning
++    /// resolves to with the bot's `CtrOptions` flags (i.e. its Chromie Time state) and the XP
++    /// its turn-in grants. Logged next to every accept/turn-in so the effect of a timeline is
++    /// visible in the log rather than implied.
++    struct QuestScaling
++    {
++        int32 Level = 0;
++        uint32 XP = 0;
++    };
++
++    QuestScaling GetQuestScaling(Player* bot, uint32 questId)
++    {
++        QuestScaling scaling;
++        if (Quest const* quest = sObjectMgr->GetQuestTemplate(questId))
++        {
++            scaling.Level = bot->GetQuestLevel(quest);
++            scaling.XP = bot->GetQuestXPReward(quest);
++        }
++
++        return scaling;
++    }
++
+     // Stop this close to an NPC before interacting. Must stay below
+     // INTERACTION_DISTANCE (5.0) so the core accepts the interaction.
+     constexpr float BOT_INTERACT_RANGE = 4.0f;
+@@ -2980,7 +3002,9 @@ void BotQuestMgr::DoAccept(Player* bot, State& state, BotGuideStep const& step)
+ 
+         if (bot->GetQuestStatus(step.QuestId) != QUEST_STATUS_NONE)
+         {
+-            TC_LOG_INFO("bots", "Bot '{}' accepted quest {}", bot->GetName(), step.QuestId);
++            QuestScaling const scaling = GetQuestScaling(bot, step.QuestId);
++            TC_LOG_INFO("bots", "Bot '{}' accepted quest {} (quest level {}, bot level {})",
++                bot->GetName(), step.QuestId, scaling.Level, uint32(bot->GetLevel()));
+             Advance(bot, state);
+             return;
+         }
+@@ -3075,7 +3099,9 @@ void BotQuestMgr::DoTurnIn(Player* bot, State& state, BotGuideStep const& step)
+ 
+         if (SendQuestReward(bot, npc->GetGUID(), step.QuestId))
+         {
+-            TC_LOG_INFO("bots", "Bot '{}' turned in quest {}", bot->GetName(), step.QuestId);
++            QuestScaling const scaling = GetQuestScaling(bot, step.QuestId);
++            TC_LOG_INFO("bots", "Bot '{}' turned in quest {} (quest level {}, bot level {}, {} xp)",
++                bot->GetName(), step.QuestId, scaling.Level, uint32(bot->GetLevel()), scaling.XP);
+             state.CurrentQuest = 0;
+             state.RetryQuestId = 0;
+             state.RetryCount = 0;
+@@ -3294,8 +3320,9 @@ bool BotQuestMgr::UseGameObjectQuestSource(Player* bot, State& state, BotGuideSt
+     {
+         if (SendQuestReward(bot, go->GetGUID(), step.QuestId))
+         {
+-            TC_LOG_INFO("bots", "Bot '{}' turned in quest {} at gameobject '{}' (entry {})",
+-                bot->GetName(), step.QuestId, go->GetName(), goEntry);
++            QuestScaling const scaling = GetQuestScaling(bot, step.QuestId);
++            TC_LOG_INFO("bots", "Bot '{}' turned in quest {} at gameobject '{}' (entry {}, quest level {}, bot level {}, {} xp)",
++                bot->GetName(), step.QuestId, go->GetName(), goEntry, scaling.Level, uint32(bot->GetLevel()), scaling.XP);
+             state.CurrentQuest = 0;
+             state.RetryQuestId = 0;
+             state.RetryCount = 0;
+@@ -3313,8 +3340,9 @@ bool BotQuestMgr::UseGameObjectQuestSource(Player* bot, State& state, BotGuideSt
+ 
+     if (bot->GetQuestStatus(step.QuestId) != QUEST_STATUS_NONE)
+     {
+-        TC_LOG_INFO("bots", "Bot '{}' accepted quest {} from gameobject '{}' (entry {})",
+-            bot->GetName(), step.QuestId, go->GetName(), goEntry);
++        QuestScaling const scaling = GetQuestScaling(bot, step.QuestId);
++        TC_LOG_INFO("bots", "Bot '{}' accepted quest {} from gameobject '{}' (entry {}, quest level {}, bot level {})",
++            bot->GetName(), step.QuestId, go->GetName(), goEntry, scaling.Level, uint32(bot->GetLevel()));
+         Advance(bot, state);
+         return true;
+     }
+@@ -3532,10 +3560,11 @@ void BotQuestMgr::EngageObjectiveCreature(Player* bot, State& state, Creature* t
+     if (bot->GetVictim() != target)
+     {
+         if (isKillObjective)
+-            TC_LOG_INFO("bots", "Bot '{}' attacking '{}' (entry {})", bot->GetName(), target->GetName(), target->GetEntry());
++            TC_LOG_INFO("bots", "Bot '{}' attacking '{}' (entry {}, level {}, bot level {})",
++                bot->GetName(), target->GetName(), target->GetEntry(), uint32(target->GetLevel()), uint32(bot->GetLevel()));
+         else
+-            TC_LOG_INFO("bots", "Bot '{}' attacking '{}' (entry {}) for item {} of quest {}",
+-                bot->GetName(), target->GetName(), target->GetEntry(), itemId, questId);
++            TC_LOG_INFO("bots", "Bot '{}' attacking '{}' (entry {}, level {}, bot level {}) for item {} of quest {}",
++                bot->GetName(), target->GetName(), target->GetEntry(), uint32(target->GetLevel()), uint32(bot->GetLevel()), itemId, questId);
+ 
+         // A mounted player cannot start an attack at all: `Unit::Attack` returns
+         // false while `IsMounted()` ("player cannot attack in mount state"), and
+diff --git a/src/server/worldserver/worldserver.conf.dist b/src/server/worldserver/worldserver.conf.dist
+index 28d7c542c7..330495f14a 100644
+--- a/src/server/worldserver/worldserver.conf.dist
++++ b/src/server/worldserver/worldserver.conf.dist
+@@ -4848,6 +4848,26 @@ Bot.AutoGear.Enabled = 1
+ Bot.AutoGear.MinQuality = 1
+ Bot.AutoGear.SellReplaced = 1
+ 
++#
++#     Bot.ChromieTime.Expansion
++#        The Chromie Time (Timewalking Campaigns) timeline a bot is put into once
++#        it is old enough for one, so it levels *inside* the timeline its guide
++#        route belongs to instead of out-levelling the band and seeing grey
++#        quests. A bot has no client to pick a timeline from Chromie's gossip
++#        menu, so the pool does it for it; a bot that already carries a timeline
++#        (an explicit `.bots chromietime`, a restored row) is left alone.
++#        The value is an era ("classic", "tbc", "wotlk", "cata", "mop", "wod",
++#        "legion", "bfa", "sl", "df"), a UIChromieTimeExpansionInfo record id
++#        (`.chromietime list` prints this client's), or 0/off to leave bots out
++#        of Chromie Time. A bot is put in from level 10 (and, unlike a client's
++#        own selection, up to the deactivation level, because a bot has no UI to
++#        pick from), and the state is force-cleared at 81 with the return to the
++#        faction capital - after which the bot levels in Midnight content.
++#        Default: df (the Dragon Isles campaign, which scales the old-world zones
++#        to the bot's level over that whole range)
++#
++Bot.ChromieTime.Expansion = "df"
++
+ 
+ Bot.AutoRepair.Enabled = 1
+ 

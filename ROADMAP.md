@@ -22,6 +22,7 @@ See the handoff note at the end of this file.
 | 1 | **2** — ClassCodex per-spec condition rows | M–L | M–L | 🔶 the **placement** half (2026-09-25, `PRIORITY_OVERRIDES`) and the **situation** half (the same day: six AoE-on-a-single-target steps turned into `min_targets` gates, plus havoc's demon-form steps) are done and verified live; what remains is the *stack/proc* gates, which need a `self_aura_stacks` column and the spec's proc passives learned |
 | 2 | **5** residual — teleport items / mage teleports, Zygor's `nohearth`, measured hop times | M | **L** | 🔶 slices 1–6 shipped and verified live (`0043`, `0051`, `0057`, `0058`, `0060`, **`0063`**): estimates, the hearthstone, the taxi, the mount, the portal + transit modes, cross-map route travel — and now **the portal lands a bot** (`took the portal (entry 620458) and landed on map 2444`) and **the cross-map taxi flies** (`Varien` Goldshire → Auberdine: 11 hops, 965 s of air, fare 80 182 copper, `taxi flight reached the map boundary; continuing onto map 1 at node 7 of path 2301`). What is left is the other crossing modes: an item or a `Teleport:` spell the bot could cast (`useitem`), Zygor's per-step `nohearth`, measured (rather than estimated) hop times, and scripted rides / vehicles |
 | 3 | **6** residual — `PROGRESS_BAR` objectives | M–L | M | ❌ open — 668 guide steps / 242 quests; partial credit exists, the completion condition does not (`GAMEOBJECT` + `TALKTO` shipped as `0046`–`0048`, `CRITERIA_TREE` is core-credited by design, patch 0055) |
+| 3 | **45** creature levels do not scale with a timeline (new 2026-09-26) | **L** (structural) | M–L | ❌ open — `Creature::ApplyLevelScaling` (`Creature.cpp:3122`) builds a spawn's level from the creature difficulty + map/area content tuning with **empty** flags, so a bot in Chromie Time meets spawn-level mobs while its quests scale (`level 5, bot level 16` in the log; quest 47 goes 30 → 60 at bot level 60). Retail scales creatures *per player*; this core has one level per spawn, so the fix is either a per-viewer level/stat path or a bot-side decision (e.g. only pick up content whose spawns are in band). Needs the user's call — see below |
 
 The shipped rows of this ranking (items 37, 36, 4, 9, 6's GAMEOBJECT/TALKTO half, 5's slices
 1–4, 10, the Victory Rush question, and item 43 — *sell what the autogear pass does not wear*)
@@ -534,6 +535,34 @@ series; the live config's test-only `Bot.AutoLogin.Max = 8` is back to `5`.
   `nohearth` / measured hop times, item 6's `PROGRESS_BAR`), plus the two quest-side defects from the
   session-6 handoff (quest 26209's item-use objective and quest 26347's rejected choose-reward).
 
+### 45. Creature levels do not scale with a Chromie Time timeline (new 2026-09-26)
+
+Found while verifying item 12 (patch 0065/0066). The timeline scales **quests** (`Player::GetQuestLevel`
+evaluates the quest's content tuning with the player's `CtrOptions` flags, which is why quest 47
+reports level 60 / 8150 XP in the Dragon Isles timeline and level 30 / 410 XP without it at bot level
+60) and the world *conditions* (the shipped terrain swaps flip, and `PlayerConditions` gated on
+`ModifierTree 300/301/304` start matching) — but **creature levels are per spawn**:
+`Creature::ApplyLevelScaling()` picks the tuning from the creature difficulty, the map difficulty and
+the area table and calls `GetContentTuningData(contentTuningId, {})` with an *empty* flag list, so
+nothing about the player's timeline enters. A level-16 bot therefore fights level-5 kobolds while its
+own quests are level 16.
+
+Consequences and options:
+
+* a bot keeps *progressing* (quests scale, XP scales, rewards scale) — this is not a blocker for
+  questing, only for "the world feels level-appropriate";
+* **option A** — a per-player creature level: retail's model. Either a viewer-dependent level/stat
+  projection (large: every `GetLevel()`/stat read for a creature would need a viewer, and the update
+  fields are shared) or a per-player *phase* the spawn is mirrored into (a per-timeline copy of the
+  world's spawns is not in this TDB);
+* **option B** — a bot-side policy: keep a bot inside the spawns' own level band (i.e. pick guides
+  whose content is near the bot's level rather than trusting the timeline to make old content useful),
+  which the guide-band selection (patch 0064) already half does;
+* **option C** — accept it: the timeline is used for quest/XP scaling only.
+
+The evidence is in the log lines patch 0066 added (`attacking '<mob>' (entry E, level M, bot level B)`).
+**Needs the user's decision on A vs B vs C before implementation.**
+
 ## Handoff update (2026-09-26, session 8)
 
 **Series: 65 patches** (`0065-Bots-Chromie-Time-Timewalking-Campaigns-server-suppo.patch`, applied by
@@ -569,3 +598,102 @@ gaps are in `ROADMAP-done.md` item 12 and `AGENTS.md` *Chromie Time (Timewalking
 * **Next**: unchanged open items (item 2's stack/proc gates, item 5's remaining crossing modes, item
   6's `PROGRESS_BAR`), and — now that the state exists — a *bot policy* decision: whether the pool
   should enter a timeline on its own (nothing sets one automatically today).
+
+### 46. Quest 26209 ("The Murder of Furlbrow") cannot be credited by anything in this data (new 2026-09-26)
+
+Found while triaging the fleet's stall (three bots looping on it for hours). Its four objectives are
+`QUEST_OBJECTIVE_MONSTER` rows whose `ObjectID`s are **info creatures that have no spawn at all**:
+
+```
+world.quest_objectives:  26209 type 0 -> 42414 "Furlbrow Murder Info 001" ... 42417 "... 004"
+world.creature:          SELECT ... WHERE id BETWEEN 42414 AND 42417  ->  0 rows
+item 841 "Furlbrow's Pocket Watch": class 12 (quest), maxcount 1, and **no item effect rows at all**
+```
+
+So there is nothing to kill (no spawn), no gameobject to click, and the item the quest is named after
+has no on-use spell - retail spawns the clue through that item's cast, and this dataset lost it. The
+controller's own answer today is the ledger (`objective_no_credit`) plus, since patch 0067, giving up
+on the quest for the route instead of grinding it.
+
+**Needs the user's call:**
+* **(a)** add the four clue spawns to `local_sql_fixes/world/` (the guide's own hint for all four is
+  one Westfall point, `(59, 18.2)` - the real clue positions are not in this data, so the coordinates
+  would be invented);
+* **(b)** leave it to the ledger (current behaviour: one row, the route moves on);
+* **(c)** look for the missing `ItemEffect` row for 841 in a client build / the fork's data (the fork
+  has neither).
+
+### 47. Every created character carries weekly auto-push quest 55660 "Time Trials", completed, with no ender (new 2026-09-26)
+
+Observed on characters created *today* (`Jayson`, `Jeremiah`, level 2, `createMode = 0`): each has
+quest 55660 in `character_queststatus` with `status = 1` (COMPLETE) and `endTime = 0`, and 30
+characters in total carry it. The quest's flags are `0x02088000` =
+`QUEST_FLAGS_WEEKLY | QUEST_FLAGS_AUTO_ACCEPT | QUEST_FLAGS_PLAYER_CAST_COMPLETE`, and
+`Player::ModifierTreeSatisfied`'s sibling path `ObjectMgr::_questTemplatesAutoPush` +
+`Player.cpp:18923` pushes every `QUEST_FLAGS_EX_AUTO_PUSH` quest to a player at login - so the core
+hands it out (by design) and the `PLAYER_CAST_COMPLETE` flag completes it as soon as the character
+casts anything. It has **no `creature_questender` and no `gameobject_questender`** in this world DB,
+so it can never be turned in and sits COMPLETE forever.
+
+It is harmless noise today (no guide step references it, so no route rewinds into it), but it is a
+data gap and it obscures "a COMPLETE quest the bot never turned in" triage. Options: wire an ender
+(whichever NPC is right for 12.x - not unmined here), or filter auto-push quests out of that triage.
+
+### 48. `quest_declined`: a structural decline is not a defect but was retried step by step (new 2026-09-26)
+
+`not_takeable` was the second-largest bucket (28 defects / 852 hits) and the scout's read of the log
+showed the majority of it is a quest the core refuses while *every inspected gate passes* -
+"no inspected gate failed (exclusive group, cooldown or dependent quest)". Those are correct declines
+(a mutually exclusive branch already rewarded, a weekly on cooldown, a dependent quest), not broken
+data, so patch 0067 classifies them as `TakeQuestFailure::Structural`: one ledger row under the new
+reason key `quest_declined`, one log line, and the quest is skipped as a unit (`AdvancePastQuest`)
+instead of being re-attempted step by step.
+
+### 50. A declined quest leaves its whole successor chain re-attempting (new 2026-09-26, fixed)
+
+Found by the monitoring pass right after item 48's classification landed: quest **26215** is declined
+(a mutually exclusive group), and behind it sat seven successors - 26228/26229/26230 <- 26215,
+26232 <- 26228, 26236 <- 26232, 26237/26241 <- 26236 - each re-attempting its accept step on every
+route pass (~52 ledger hits each, 8 quests). The cascade is now explicit: an accept that fails on a
+prerequisite records the `prereq_missing` row and, when that prerequisite is a quest this route
+already gave up on (declined or abandoned), adds the successor to `State::GivenUpQuests` and skips its
+steps as a unit. The set is route-scoped, so a fixed dataset is tried again on a fresh route.
+
+### 49. The LFG random-dungeon pool is empty dataset-wide (new 2026-09-26)
+
+Found while verifying Chromie Time's LFG mask (item 12): `LFGDungeons.db2` holds **67**
+`LFG_TYPE_RANDOM` records and **0** of them have a map difficulty, and `LFGMgr::LoadLFGDungeons` drops
+every record without one (`if (!sDB2Manager.GetMapDifficultyData(dungeon->MapID, Difficulty(dungeon->DifficultyID))) continue;`).
+The random pool is therefore empty for every level and every timeline, which makes the whole finder
+(the timeline mask, `GetRandomAndSeasonalDungeons`, the lock-status filter) inert. Fixing it needs
+map/difficulty data for the random categories (a `MapDifficulty` row per category, or a data-side
+copy of the categories' tuning), which is a data project of its own.
+
+## Handoff update (2026-09-26, session 9)
+
+**Series: 66 patches** (`0066-Bots-enter-Chromie-Time-automatically-and-log-th.patch` on top of the
+0065 port); the image is rebuilt from it. **The pool now runs `Bot.AutoLogin.Min = 20` /
+`Max = 40`** at the user's instruction (25 rostered, 20 enabled, 20 online at the time of writing),
+and every bot enters the **Dragon Isles** timeline (16) automatically on reaching level 10
+(`Bot.ChromieTime.Expansion = "df"`).
+
+* **Chromie Time is shipped and measured** (items 12 + 45): quests scale 30 → 60 and 410 → 8150 XP at
+  bot level 60 between no timeline and `df`; creatures do not scale (item 45, needs a decision).
+* **The pool is stalling on a known quest defect** (quest 26209's item-use objective — the `use` step
+  reports `objective total 0` and the turn-in rewind loops), which is the top workstream: fixing it is
+  what turns the fleet's leveling from "some bots progress" into "the route advances". The triage
+  ledger is the work list (`characters.bot_problematic_quests`).
+* **The controller stopped grinding on quests the server cannot run (patch 0067)** - the fleet had
+  three bots looping on quest 26209 for hours (its objectives are spawn-less, item 46): a rewind that
+  finds no objective progress across 3 round trips now gives the quest up for the route, the step
+  watchdog does the same, the step dispatcher refuses a quest in that set, and a *declined* quest
+  (new `quest_declined` reason, item 48) skips its steps instead of being re-attempted. The same
+  patch makes a quest item have to be *this quest's* item (all vanilla quest items look alike) and
+  stops reading a `PROGRESS_BAR` objective as if it were trackable (item 6's last slice). Live effect:
+  `Bot 'X' giving up on quest 26569 after 3 rewind(s) with no objective progress` /
+  `Bot 'X' declining quest 26215 (...)` / `Bot 'X' skipping quest 26228 as well: its prerequisite
+  26215 was given up on for this route`, and the log's dominant activity turned into
+  `step 30 (collect) quest 47: hunting 'Kobold Miner'` - the fleet quests again.
+* **Parallel work**: the four read-only design investigations finished (item 2's stack/proc gates,
+  item 5's travel residual, item 6's `PROGRESS_BAR` - now implemented, and the quest-defect triage);
+  their findings are items 45-49 and the designs the next patches follow.

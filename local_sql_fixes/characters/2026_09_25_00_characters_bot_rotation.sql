@@ -50,10 +50,13 @@ CREATE TABLE IF NOT EXISTS `bot_rotation_condition` (
   -- Hostile units within 10y of the target (0 / 255 = no gate)
   `min_targets`         TINYINT UNSIGNED NOT NULL DEFAULT 0,
   `max_targets`         TINYINT UNSIGNED NOT NULL DEFAULT 255,
-  -- Aura requirements (0 = no requirement)
+  -- Aura requirements (0 = no requirement). The stack columns are the minimum
+  -- stack count of that aura (0 = only require the aura to be present).
   `self_aura`           INT UNSIGNED     NOT NULL DEFAULT 0,
+  `self_aura_stacks`    TINYINT UNSIGNED NOT NULL DEFAULT 0,
   `self_aura_missing`   INT UNSIGNED     NOT NULL DEFAULT 0,
   `target_aura`         INT UNSIGNED     NOT NULL DEFAULT 0,
+  `target_aura_stacks`  TINYINT UNSIGNED NOT NULL DEFAULT 0,
   `target_aura_missing` INT UNSIGNED     NOT NULL DEFAULT 0,
   -- Health-percent windows (100 / 0 = no gate)
   `target_hp_max`       TINYINT UNSIGNED NOT NULL DEFAULT 100,
@@ -82,6 +85,28 @@ SET @bot_rotation_condition_alter := IF(@bot_rotation_target_casting = 0,
 PREPARE bot_rotation_condition_stmt FROM @bot_rotation_condition_alter;
 EXECUTE bot_rotation_condition_stmt;
 DEALLOCATE PREPARE bot_rotation_condition_stmt;
+
+-- Upgrade an existing bot_rotation_condition table created before the aura stack
+-- gates (ClassCodex stack rows: "Cast {30455} if you have 2 stacks of {112965}").
+SET @bot_rotation_self_aura_stacks := (
+  SELECT COUNT(*) FROM information_schema.columns
+  WHERE table_schema = DATABASE() AND table_name = 'bot_rotation_condition' AND column_name = 'self_aura_stacks');
+SET @bot_rotation_condition_stack_alter := IF(@bot_rotation_self_aura_stacks = 0,
+  'ALTER TABLE `bot_rotation_condition` ADD COLUMN `self_aura_stacks` TINYINT UNSIGNED NOT NULL DEFAULT 0 AFTER `self_aura`',
+  'SELECT 1');
+PREPARE bot_rotation_condition_stack_stmt FROM @bot_rotation_condition_stack_alter;
+EXECUTE bot_rotation_condition_stack_stmt;
+DEALLOCATE PREPARE bot_rotation_condition_stack_stmt;
+
+SET @bot_rotation_target_aura_stacks := (
+  SELECT COUNT(*) FROM information_schema.columns
+  WHERE table_schema = DATABASE() AND table_name = 'bot_rotation_condition' AND column_name = 'target_aura_stacks');
+SET @bot_rotation_condition_target_stack_alter := IF(@bot_rotation_target_aura_stacks = 0,
+  'ALTER TABLE `bot_rotation_condition` ADD COLUMN `target_aura_stacks` TINYINT UNSIGNED NOT NULL DEFAULT 0 AFTER `target_aura`',
+  'SELECT 1');
+PREPARE bot_rotation_condition_target_stack_stmt FROM @bot_rotation_condition_target_stack_alter;
+EXECUTE bot_rotation_condition_target_stack_stmt;
+DEALLOCATE PREPARE bot_rotation_condition_target_stack_stmt;
 
 CREATE TABLE IF NOT EXISTS `bot_rotation_spec` (
   `class`   TINYINT UNSIGNED NOT NULL,

@@ -1,0 +1,144 @@
+From 4160262e356f92afc3594600c7a107a3e794faf8 Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Sat, 26 Sep 2026 01:48:40 -0700
+Subject: [PATCH] Bots: rotation condition gates can require aura stacks
+
+ROADMAP item 2's last half: the ClassCodex prose gates procs by their stack count ("Cast
+{30455} if you have 2 stacks of {112965}"), and the condition layer could only say "has aura X",
+so every such step was either undraftable or drafted as a presence check that fires on the first
+stack.
+
+* `bot_rotation_condition` gains `self_aura_stacks` / `target_aura_stacks` (CREATE + an
+  idempotent information_schema-guarded ALTER per column, the `target_casting` pattern). 0 keeps
+  the old presence-only behaviour, so every existing row is unchanged.
+* `BotRotationCondition` carries them; `BotRotationMgr::Load` reads them from the tail of the
+  explicit SELECT (indices 17/18, matching the query's column order); the self- and target-aura
+  gates take the aura's `GetStackAmount()` into account and, when a gate withholds a cast, log
+  one line per bot + spell per level (`rotation spell 30455 waits for 2 stack(s) of its own aura
+  44544 (has 1)`) - a stack gate is otherwise indistinguishable from an ability that never fires.
+* The first reviewed row ships as
+  `local_sql_fixes/characters/2026_09_26_00_characters_bot_rotation_stacks.sql`: frost mage Ice
+  Lance (spec 64, spell 30455) gated on **2 stacks of aura 44544** (Fingers of Frost), the
+  ClassCodex prose's own number. The aura is 44544 and not the 112965 the prose names because
+  112965 is the passive that applies it (`spell_mage.cpp`'s Fingers of Frost script), and it is a
+  *stack* count and not a charge count because the spell's `SpellAuraOptions` for 44544 is
+  `CumulativeAura 2 / ProcCharges 0`. The comment in that file records all of it, plus why nothing
+  else from the codex is expressible here: the tree has no Icicles/Freezing code at all, so a
+  Glacial Spike (5 Icicles) or Freezing-stack row would be dead data.
+* `tools/rotation-compiler/compile_classcodex.py` drafts the new gates from the prose ("you have
+  N stacks of {id}", self side only; a target-side count is reported instead of guessed), drops
+  the count when the step already gates a different self aura, flags a `KNOWN_PASSIVE` id, and
+  surfaces every drafted row's notes in the report and the draft comment.
+
+Verified live: the manager loads 101 conditions (the new row included), the two columns exist in
+the live schema, and the row is `spec 64, spell 30455, self_aura 44544, self_aura_stacks 2,
+in_combat 1`.
+---
+ .../Implementation/CharacterDatabase.cpp      |  2 +-
+ src/server/game/Bots/BotRotationMgr.cpp       | 40 +++++++++++++++++--
+ src/server/game/Bots/BotRotationMgr.h         |  5 ++-
+ 3 files changed, 41 insertions(+), 6 deletions(-)
+
+diff --git a/src/server/database/Database/Implementation/CharacterDatabase.cpp b/src/server/database/Database/Implementation/CharacterDatabase.cpp
+index e3a3ba1ce4..e78f62adc4 100644
+--- a/src/server/database/Database/Implementation/CharacterDatabase.cpp
++++ b/src/server/database/Database/Implementation/CharacterDatabase.cpp
+@@ -898,7 +898,7 @@ void CharacterDatabaseConnection::DoPrepareStatements()
+     PrepareStatement(CHAR_SEL_BOT_GUIDE_MAPS, "SELECT guide, coord_map, COUNT(*) FROM bot_guide_step WHERE coord_frame = 'zone' AND coord_map IS NOT NULL AND coord_map <> '' GROUP BY guide, coord_map", CONNECTION_SYNCH);
+ 
+     PrepareStatement(CHAR_SEL_BOT_ROTATION, "SELECT spec_id, step_index, spell_id, min_level FROM bot_rotation ORDER BY spec_id, step_index", CONNECTION_SYNCH);
+-    PrepareStatement(CHAR_SEL_BOT_ROTATION_CONDITIONS, "SELECT spec_id, spell_id, target_type, min_targets, max_targets, self_aura, self_aura_missing, target_aura, target_aura_missing, target_hp_max, target_hp_min, self_hp_max, self_hp_min, min_power, max_power, in_combat, target_casting FROM bot_rotation_condition WHERE enabled = 1", CONNECTION_SYNCH);
++    PrepareStatement(CHAR_SEL_BOT_ROTATION_CONDITIONS, "SELECT spec_id, spell_id, target_type, min_targets, max_targets, self_aura, self_aura_missing, target_aura, target_aura_missing, target_hp_max, target_hp_min, self_hp_max, self_hp_min, min_power, max_power, in_combat, target_casting, self_aura_stacks, target_aura_stacks FROM bot_rotation_condition WHERE enabled = 1", CONNECTION_SYNCH);
+     PrepareStatement(CHAR_SEL_BOT_ROTATION_SPEC, "SELECT `class`, spec_id FROM bot_rotation_spec", CONNECTION_SYNCH);
+     PrepareStatement(CHAR_SEL_CHARACTER_BOT_ROTATION, "SELECT spec_id FROM character_bot_rotation WHERE guid = ?", CONNECTION_SYNCH);
+     PrepareStatement(CHAR_REP_CHARACTER_BOT_ROTATION, "REPLACE INTO character_bot_rotation (guid, spec_id) VALUES (?, ?)", CONNECTION_ASYNC);
+diff --git a/src/server/game/Bots/BotRotationMgr.cpp b/src/server/game/Bots/BotRotationMgr.cpp
+index f5f12cc9a3..40d11428f0 100644
+--- a/src/server/game/Bots/BotRotationMgr.cpp
++++ b/src/server/game/Bots/BotRotationMgr.cpp
+@@ -214,6 +214,8 @@ void BotRotationMgr::Load()
+             cond.TargetAura        = f[7].GetUInt32();
+             cond.TargetAuraMissing = f[8].GetUInt32();
+             cond.TargetCasting     = f[16].GetUInt8();
++            cond.SelfAuraStacks    = f[17].GetUInt8();
++            cond.TargetAuraStacks  = f[18].GetUInt8();
+             cond.TargetHpMax       = f[9].GetUInt8();
+             cond.TargetHpMin       = f[10].GetUInt8();
+             cond.SelfHpMax         = f[11].GetUInt8();
+@@ -645,8 +647,26 @@ void BotRotationMgr::UpdateBot(Player* bot, uint32 /*diff*/)
+         {
+             BotRotationCondition const& cond = step.Condition;
+ 
+-            if (cond.SelfAura && !bot->HasAura(cond.SelfAura))
+-                continue;
++            if (cond.SelfAura)
++            {
++                Aura* const selfAura = bot->GetAura(cond.SelfAura);
++                if (!selfAura)
++                    continue;
++                // The codex prose gates procs by their stack count ("Cast {30455}
++                // if you have 2 stacks of {112965}"); a present aura with too few
++                // stacks is not the proc the step waits for. The withheld casts are
++                // logged (one line per bot + spell per level, the skip log's throttle)
++                // because a stack gate is otherwise indistinguishable from an ability
++                // that never fires.
++                if (cond.SelfAuraStacks && uint8(selfAura->GetStackAmount()) < cond.SelfAuraStacks)
++                {
++                    if (_skipLogged[bot->GetGUID()].insert(step.SpellId).second)
++                        TC_LOG_DEBUG("bots", "Bot '{}' rotation spell {} waits for {} stack(s) of its own aura {} (has {})",
++                            bot->GetName(), step.SpellId, uint32(cond.SelfAuraStacks), cond.SelfAura,
++                            uint32(selfAura->GetStackAmount()));
++                    continue;
++                }
++            }
+             if (cond.SelfAuraMissing && bot->HasAura(cond.SelfAuraMissing))
+                 continue;
+             if (cond.SelfHpMax < 100 && bot->GetHealthPct() > float(cond.SelfHpMax))
+@@ -673,8 +693,20 @@ void BotRotationMgr::UpdateBot(Player* bot, uint32 /*diff*/)
+ 
+             if (victim)
+             {
+-                if (cond.TargetAura && !victim->HasAura(cond.TargetAura))
+-                    continue;
++                if (cond.TargetAura)
++                {
++                    Aura* const targetAura = victim->GetAura(cond.TargetAura);
++                    if (!targetAura)
++                        continue;
++                    if (cond.TargetAuraStacks && uint8(targetAura->GetStackAmount()) < cond.TargetAuraStacks)
++                    {
++                        if (_skipLogged[bot->GetGUID()].insert(step.SpellId).second)
++                            TC_LOG_DEBUG("bots", "Bot '{}' rotation spell {} waits for {} stack(s) of aura {} on '{}' (has {})",
++                                bot->GetName(), step.SpellId, uint32(cond.TargetAuraStacks), cond.TargetAura,
++                                victim->GetName(), uint32(targetAura->GetStackAmount()));
++                        continue;
++                    }
++                }
+                 if (cond.TargetAuraMissing && victim->HasAura(cond.TargetAuraMissing))
+                     continue;
+                 if (cond.TargetCasting && !IsCastingInterruptible(victim, bot))
+diff --git a/src/server/game/Bots/BotRotationMgr.h b/src/server/game/Bots/BotRotationMgr.h
+index c45004f8e2..5344cd077d 100644
+--- a/src/server/game/Bots/BotRotationMgr.h
++++ b/src/server/game/Bots/BotRotationMgr.h
+@@ -48,7 +48,8 @@ enum class BotRotationCombat : uint8
+ /// Hand-authored gate for one spell of a spec. The ordered spell list itself
+ /// comes from the compiled Single Button Assistant data (`characters.bot_rotation`);
+ /// this is the small condition layer that turns the priority list into a
+-/// working rotation (resource, cooldown, target count, auras, HP thresholds).
++/// working rotation (resource, cooldown, target count, aura presence and stack
++/// count, HP thresholds).
+ ///
+ /// When a spell has no row here the engine derives a sensible default: positive
+ /// spells target the bot, everything else targets the current victim, usable at
+@@ -59,8 +60,10 @@ struct BotRotationCondition
+     uint8 MinTargets = 0;                   // >= this many hostile units nearby (0 = ignore)
+     uint8 MaxTargets = 255;                 // <= this many hostile units nearby
+     uint32 SelfAura = 0;                    // require the bot to have this aura
++    uint8 SelfAuraStacks = 0;               // ... with at least this many stacks (0 = presence only)
+     uint32 SelfAuraMissing = 0;             // require the bot to NOT have this aura
+     uint32 TargetAura = 0;                  // require the victim to have this aura
++    uint8 TargetAuraStacks = 0;             // ... with at least this many stacks (0 = presence only)
+     uint32 TargetAuraMissing = 0;           // require the victim to NOT have this aura
+     uint8 TargetCasting = 0;                // require the victim to be casting an interruptible spell
+     uint8 TargetHpMax = 100;                // victim health percent must be <= this
