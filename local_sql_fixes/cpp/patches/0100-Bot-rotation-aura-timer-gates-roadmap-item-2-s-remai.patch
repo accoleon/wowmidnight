@@ -1,0 +1,168 @@
+From bf87373bc88cb8268e808fd025486490a398683e Mon Sep 17 00:00:00 2001
+From: ompslice <slice@local>
+Date: Sat, 26 Sep 2026 15:24:49 -0700
+Subject: [PATCH] Bot rotation: aura timer gates (roadmap item 2's remaining
+ half)
+
+`bot_rotation_condition` gains `self_aura_remaining_max_ms` /
+`target_aura_remaining_max_ms`: 0 = no constraint (every existing row is
+unchanged), otherwise the aura named by the matching presence column must have
+at most that many milliseconds left. The remaining time is the aura's own
+countdown (`Aura::GetDuration()`, the same value the DoT refresh gate reads),
+never a clock kept in this manager.
+
+A gate that holds a step closed logs why, once per (bot, spell) per level, with
+the remaining milliseconds - and if the aura is missing entirely it says that
+too, because a timer gate that never opens is otherwise indistinguishable from
+an ability that never fires.
+
+The load line now reports how many loaded rows carry a timer window.
+
+(cherry picked from commit ed5f333e88eea57c3408ea12a403893042e95db2)
+---
+ .../Implementation/CharacterDatabase.cpp      |  4 +-
+ src/server/game/Bots/BotRotationMgr.cpp       | 52 ++++++++++++++++++-
+ src/server/game/Bots/BotRotationMgr.h         | 12 ++++-
+ 3 files changed, 63 insertions(+), 5 deletions(-)
+
+diff --git a/src/server/database/Database/Implementation/CharacterDatabase.cpp b/src/server/database/Database/Implementation/CharacterDatabase.cpp
+index 71bd9885fb..95f18c1b45 100644
+--- a/src/server/database/Database/Implementation/CharacterDatabase.cpp
++++ b/src/server/database/Database/Implementation/CharacterDatabase.cpp
+@@ -908,7 +908,9 @@ void CharacterDatabaseConnection::DoPrepareStatements()
+     PrepareStatement(CHAR_SEL_BOT_GUIDE_MAPS, "SELECT guide, coord_map, COUNT(*) FROM bot_guide_step WHERE coord_frame = 'zone' AND coord_map IS NOT NULL AND coord_map <> '' GROUP BY guide, coord_map", CONNECTION_SYNCH);
+ 
+     PrepareStatement(CHAR_SEL_BOT_ROTATION, "SELECT spec_id, step_index, spell_id, min_level FROM bot_rotation ORDER BY spec_id, step_index", CONNECTION_SYNCH);
+-    PrepareStatement(CHAR_SEL_BOT_ROTATION_CONDITIONS, "SELECT spec_id, spell_id, target_type, min_targets, max_targets, self_aura, self_aura_missing, target_aura, target_aura_missing, target_hp_max, target_hp_min, self_hp_max, self_hp_min, min_power, max_power, in_combat, target_casting, self_aura_stacks, target_aura_stacks FROM bot_rotation_condition WHERE enabled = 1", CONNECTION_SYNCH);
++    // The two aura *timer* columns are appended (not inserted) so the existing
++    // field indices in BotRotationMgr::Load keep their meaning.
++    PrepareStatement(CHAR_SEL_BOT_ROTATION_CONDITIONS, "SELECT spec_id, spell_id, target_type, min_targets, max_targets, self_aura, self_aura_missing, target_aura, target_aura_missing, target_hp_max, target_hp_min, self_hp_max, self_hp_min, min_power, max_power, in_combat, target_casting, self_aura_stacks, target_aura_stacks, self_aura_remaining_max_ms, target_aura_remaining_max_ms FROM bot_rotation_condition WHERE enabled = 1", CONNECTION_SYNCH);
+     PrepareStatement(CHAR_SEL_BOT_ROTATION_SPEC, "SELECT `class`, spec_id FROM bot_rotation_spec", CONNECTION_SYNCH);
+     PrepareStatement(CHAR_SEL_CHARACTER_BOT_ROTATION, "SELECT spec_id FROM character_bot_rotation WHERE guid = ?", CONNECTION_SYNCH);
+     PrepareStatement(CHAR_REP_CHARACTER_BOT_ROTATION, "REPLACE INTO character_bot_rotation (guid, spec_id) VALUES (?, ?)", CONNECTION_ASYNC);
+diff --git a/src/server/game/Bots/BotRotationMgr.cpp b/src/server/game/Bots/BotRotationMgr.cpp
+index 40d11428f0..6d744eef74 100644
+--- a/src/server/game/Bots/BotRotationMgr.cpp
++++ b/src/server/game/Bots/BotRotationMgr.cpp
+@@ -197,6 +197,9 @@ void BotRotationMgr::Load()
+     }
+ 
+     CharacterDatabasePreparedStatement* condStmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_BOT_ROTATION_CONDITIONS);
++    // How many loaded rows carry an aura timer window, reported on the load line
++    // next to the condition count so the new columns are visible at startup.
++    uint32 timerGates = 0;
+     if (PreparedQueryResult condResult = CharacterDatabase.Query(condStmt))
+     {
+         do
+@@ -216,6 +219,13 @@ void BotRotationMgr::Load()
+             cond.TargetCasting     = f[16].GetUInt8();
+             cond.SelfAuraStacks    = f[17].GetUInt8();
+             cond.TargetAuraStacks  = f[18].GetUInt8();
++            // Aura timer windows (roadmap item 2's remaining half): the two
++            // columns are appended to the SELECT so the existing field indices
++            // do not move.
++            cond.SelfAuraRemainingMaxMs   = f[19].GetUInt32();
++            cond.TargetAuraRemainingMaxMs = f[20].GetUInt32();
++            if (cond.SelfAuraRemainingMaxMs || cond.TargetAuraRemainingMaxMs)
++                ++timerGates;
+             cond.TargetHpMax       = f[9].GetUInt8();
+             cond.TargetHpMin       = f[10].GetUInt8();
+             cond.SelfHpMax         = f[11].GetUInt8();
+@@ -249,8 +259,8 @@ void BotRotationMgr::Load()
+     for (auto const& specEntry : _stepsBySpec)
+         stepCount += uint32(specEntry.second.size());
+ 
+-    TC_LOG_INFO("bots", "Bot rotation manager loaded {} spec(s), {} step(s), {} condition(s), {} class default(s)",
+-        uint32(_stepsBySpec.size()), stepCount, uint32(_conditions.size()), uint32(_classDefaultSpec.size()));
++    TC_LOG_INFO("bots", "Bot rotation manager loaded {} spec(s), {} step(s), {} condition(s), {} timer gate(s), {} class default(s)",
++        uint32(_stepsBySpec.size()), stepCount, uint32(_conditions.size()), timerGates, uint32(_classDefaultSpec.size()));
+ }
+ 
+ void BotRotationMgr::StopBot(ObjectGuid guid)
+@@ -651,7 +661,28 @@ void BotRotationMgr::UpdateBot(Player* bot, uint32 /*diff*/)
+             {
+                 Aura* const selfAura = bot->GetAura(cond.SelfAura);
+                 if (!selfAura)
++                {
++                    // A timer-gated row whose aura is missing is otherwise
++                    // indistinguishable from an ability that never fires, so say
++                    // it once (the skip log's throttle), like the stack gate.
++                    if (cond.SelfAuraRemainingMaxMs && _skipLogged[bot->GetGUID()].insert(step.SpellId).second)
++                        TC_LOG_DEBUG("bots", "Bot '{}' rotation spell {} withholds: it has no own aura {} to time (wants <= {} ms left)",
++                            bot->GetName(), step.SpellId, cond.SelfAura, cond.SelfAuraRemainingMaxMs);
++                    continue;
++                }
++                // The codex prose gates a step on the aura's *remaining* time
++                // ("Cast {470057} when {188389} has 6 seconds or less remaining").
++                // The aura carries its own countdown (`Aura::m_duration`, what the
++                // default DoT refresh gate above reads too), so the remaining time
++                // comes from the aura - never from a clock kept here.
++                if (cond.SelfAuraRemainingMaxMs && selfAura->GetDuration() > int32(cond.SelfAuraRemainingMaxMs))
++                {
++                    if (_skipLogged[bot->GetGUID()].insert(step.SpellId).second)
++                        TC_LOG_DEBUG("bots", "Bot '{}' rotation spell {} withholds: its own aura {} has {} ms left (wants <= {})",
++                            bot->GetName(), step.SpellId, cond.SelfAura, std::max<int32>(0, selfAura->GetDuration()),
++                            cond.SelfAuraRemainingMaxMs);
+                     continue;
++                }
+                 // The codex prose gates procs by their stack count ("Cast {30455}
+                 // if you have 2 stacks of {112965}"); a present aura with too few
+                 // stacks is not the proc the step waits for. The withheld casts are
+@@ -697,7 +728,24 @@ void BotRotationMgr::UpdateBot(Player* bot, uint32 /*diff*/)
+                 {
+                     Aura* const targetAura = victim->GetAura(cond.TargetAura);
+                     if (!targetAura)
++                    {
++                        if (cond.TargetAuraRemainingMaxMs && _skipLogged[bot->GetGUID()].insert(step.SpellId).second)
++                            TC_LOG_DEBUG("bots", "Bot '{}' rotation spell {} withholds: '{}' has no aura {} to time (wants <= {} ms left)",
++                                bot->GetName(), step.SpellId, victim->GetName(), cond.TargetAura,
++                                cond.TargetAuraRemainingMaxMs);
++                        continue;
++                    }
++                    // Same timer window on the victim's side: "Refresh/Cast {X}
++                    // when {Y} has 6 seconds or less remaining" reads the victim's
++                    // aura countdown.
++                    if (cond.TargetAuraRemainingMaxMs && targetAura->GetDuration() > int32(cond.TargetAuraRemainingMaxMs))
++                    {
++                        if (_skipLogged[bot->GetGUID()].insert(step.SpellId).second)
++                            TC_LOG_DEBUG("bots", "Bot '{}' rotation spell {} withholds: aura {} on '{}' has {} ms left (wants <= {})",
++                                bot->GetName(), step.SpellId, cond.TargetAura, victim->GetName(),
++                                std::max<int32>(0, targetAura->GetDuration()), cond.TargetAuraRemainingMaxMs);
+                         continue;
++                    }
+                     if (cond.TargetAuraStacks && uint8(targetAura->GetStackAmount()) < cond.TargetAuraStacks)
+                     {
+                         if (_skipLogged[bot->GetGUID()].insert(step.SpellId).second)
+diff --git a/src/server/game/Bots/BotRotationMgr.h b/src/server/game/Bots/BotRotationMgr.h
+index 5344cd077d..69198f031b 100644
+--- a/src/server/game/Bots/BotRotationMgr.h
++++ b/src/server/game/Bots/BotRotationMgr.h
+@@ -48,8 +48,14 @@ enum class BotRotationCombat : uint8
+ /// Hand-authored gate for one spell of a spec. The ordered spell list itself
+ /// comes from the compiled Single Button Assistant data (`characters.bot_rotation`);
+ /// this is the small condition layer that turns the priority list into a
+-/// working rotation (resource, cooldown, target count, aura presence and stack
+-/// count, HP thresholds).
++/// working rotation (resource, cooldown, target count, aura presence, stack
++/// count and aura **remaining time**, HP thresholds).
++///
++/// The two `*RemainingMaxMs` columns are the aura *timer* window: they refine
++/// the matching presence column (`SelfAura` / `TargetAura`), exactly like the
++/// stack columns do, so they can only ever hold a step closed, never open one.
++/// "Cast Voltaic Blaze when Flame Shock has 6 seconds or less left" is
++/// `TargetAura = 188389` + `TargetAuraRemainingMaxMs = 6000`.
+ ///
+ /// When a spell has no row here the engine derives a sensible default: positive
+ /// spells target the bot, everything else targets the current victim, usable at
+@@ -61,9 +67,11 @@ struct BotRotationCondition
+     uint8 MaxTargets = 255;                 // <= this many hostile units nearby
+     uint32 SelfAura = 0;                    // require the bot to have this aura
+     uint8 SelfAuraStacks = 0;               // ... with at least this many stacks (0 = presence only)
++    uint32 SelfAuraRemainingMaxMs = 0;      // ... with at most this many ms left (0 = any remaining time)
+     uint32 SelfAuraMissing = 0;             // require the bot to NOT have this aura
+     uint32 TargetAura = 0;                  // require the victim to have this aura
+     uint8 TargetAuraStacks = 0;             // ... with at least this many stacks (0 = presence only)
++    uint32 TargetAuraRemainingMaxMs = 0;    // ... with at most this many ms left (0 = any remaining time)
+     uint32 TargetAuraMissing = 0;           // require the victim to NOT have this aura
+     uint8 TargetCasting = 0;                // require the victim to be casting an interruptible spell
+     uint8 TargetHpMax = 100;                // victim health percent must be <= this

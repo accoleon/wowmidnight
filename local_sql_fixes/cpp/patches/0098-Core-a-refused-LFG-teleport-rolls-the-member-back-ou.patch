@@ -1,0 +1,83 @@
+From 93374431b23bf2f3d645d5d4951a8d71500ef1af Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Sat, 26 Sep 2026 15:16:36 -0700
+Subject: [PATCH] Core: a refused LFG teleport rolls the member back out of the
+ dungeon run
+
+The LFG state is set *before* the teleport it describes: MakeNewGroup puts the group in LFG_STATE_DUNGEON
+and UpdateProposal does the same for every member, and TeleportPlayer then teleports them. When
+Player::TeleportTo returned false the core sent SMSG_LFG_TELEPORT_DENIED (result 6) and left everything as
+it was, so the member was counted as being in a dungeon it never entered: BotLfgMgr::QueueParty queues
+only LFG_STATE_NONE members and skips any member that is in a group, so it was never re-queued, and
+nothing else teleports a member twice. Measured in slice-lfgverify: 4 bots landed on map 2519, Levelbot
+stayed on map 0 in LFG state dungeon, and its kept log holds 125 "already in LFG state dungeon (5); not
+joining again" lines over two minutes.
+
+The refusal now names what it observed first (TeleportTo's own refusals are silent: a coordinate it
+rejects, a map the player cannot enter, a teleport already in flight), then rolls the member back the way
+the core rolls a member out of a dungeon run - Player::RemoveFromGroup(group, guid,
+GROUP_REMOVEMETHOD_DEFAULT) -> LFGGroupScript::OnRemoveMember: LeaveLfg -> LFG_STATE_NONE,
+SetGroup(Empty) and RemovePlayerFromGroup for the group's view of it, plus the group removal the normal
+join path needs to see the member again. DEFAULT and not LEAVE on purpose: LEAVE casts the deserter
+debuff on a member of a 3+ LFG group in a dungeon, which is exactly the state the re-queue has to reach.
+
+MakeNewGroup re-looks the group up before its SendUpdate(): the teleport loop can now disband the group
+(Group::RemoveMember disbands and deletes an LFG group that is left with one member), so the pointer
+taken before the loop would be dangling.
+
+No queue or proposal logic is touched; the member simply returns to where JoinLfg starts from.
+
+(cherry picked from commit a83ede9004c577d3759dec5fcd7481eb0323ab95)
+---
+ src/server/game/DungeonFinding/LFGMgr.cpp | 29 +++++++++++++++++++++--
+ 1 file changed, 27 insertions(+), 2 deletions(-)
+
+diff --git a/src/server/game/DungeonFinding/LFGMgr.cpp b/src/server/game/DungeonFinding/LFGMgr.cpp
+index 97a720c3a9..2ee5fbeab0 100644
+--- a/src/server/game/DungeonFinding/LFGMgr.cpp
++++ b/src/server/game/DungeonFinding/LFGMgr.cpp
+@@ -1031,8 +1031,12 @@ void LFGMgr::MakeNewGroup(LfgProposal const& proposal)
+         if (Player* player = ObjectAccessor::FindPlayer(*it))
+             TeleportPlayer(player, false);
+ 
+-    // Update group info
+-    grp->SendUpdate();
++    // Update group info. The teleport above drops a member whose teleport was refused
++    // (TeleportPlayer rolls it out of the group), and removing the member that leaves
++    // only one in an LFG group disbands and deletes the group - so look it up again
++    // instead of using the pointer taken before the loop.
++    if (Group* updatedGroup = sGroupMgr->GetGroupByGUID(gguid))
++        updatedGroup->SendUpdate();
+ }
+ 
+ uint32 LFGMgr::AddProposal(LfgProposal& proposal)
+@@ -1468,8 +1472,29 @@ void LFGMgr::TeleportPlayer(Player* player, bool out, bool fromOpcode /*= false*
+         error = LFG_TELEPORT_RESULT_NO_RETURN_LOCATION;
+ 
+     if (error != LFG_TELEPORT_RESULT_NONE)
++    {
+         player->GetSession()->SendLfgTeleportError(error);
+ 
++        // The state is set *before* this teleport: MakeNewGroup put the group in
++        // LFG_STATE_DUNGEON and UpdateProposal did the same for every member, so a
++        // member whose TeleportTo returned false is counted as being in a dungeon it
++        // never entered - nothing teleports it again, and the queue managers only
++        // pick up members in LFG_STATE_NONE. TeleportTo's refusals are silent (a
++        // coordinate it rejects, a map the player cannot enter, a teleport already
++        // in flight, a battleground map), so name what was observed first, then roll
++        // the member back the way the core rolls a member out of a dungeon run
++        // (LFGGroupScript::OnRemoveMember: LeaveLfg -> LFG_STATE_NONE and the group's
++        // own player list) and out of the group - the state the normal join path
++        // starts from, so it can be queued and teleported again.
++        TC_LOG_DEBUG("lfg.teleport", "Player {} was refused the teleport into dungeon {} (map {}): it is on map {} "
++            "at ({}, {}, {}), teleport state {}, in world {}. Result: {}. The member is rolled out of the group.",
++            player->GetName(), dungeon->id, dungeon->map, player->GetMapId(), player->GetPositionX(),
++            player->GetPositionY(), player->GetPositionZ(), uint32(player->GetTeleportState()),
++            player->IsInWorld(), error);
++
++        Player::RemoveFromGroup(group, player->GetGUID(), GROUP_REMOVEMETHOD_DEFAULT);
++    }
++
+     TC_LOG_DEBUG("lfg.teleport", "Player {} is being teleported in to map {} "
+         "(x: {}, y: {}, z: {}) Result: {}", player->GetName(), dungeon->map,
+         dungeon->x, dungeon->y, dungeon->z, error);

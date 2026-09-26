@@ -47,7 +47,7 @@ written, not by number) or to [`ROADMAP-done.md`](ROADMAP-done.md) for shipped w
 
 | item | state | what it is / what it needs |
 |---|---|---|
-| 2 | open | ClassCodex condition rows: needs a stack **timer** column + proc passives this tree's scripts do not produce |
+| 2 | open | ClassCodex condition rows: the stack (0069) and **timer** (0100) columns shipped; left are proc passives this tree's scripts do not produce, the elemental Voltaic Blaze copy, and the imbue starvation (item 78) |
 | 5 | ✅ complete | travel executors (walk/mount/hearth/taxi/portal/transit/teleport) + measured hop times |
 | 6 | ✅ closed | objective types: GAMEOBJECT/TALKTO shipped, `CRITERIA_TREE` core-credited, `PROGRESS_BAR` was a read bug |
 | 45 | ✅ closed (0073) | per-viewer creature level scaling |
