@@ -1562,8 +1562,12 @@ human keeps the group - the client's `CMSG_LFG_TELEPORT` has no state preconditi
 (jumping, falling, dead) is recoverable by pressing the dungeon-finder eye again, and losing the group would be
 worse than the strand this fixes. The diagnostic stays unconditional (patch 0099).
 
-**Not done here, and now their own slices:** a load-time validation of the teleport target (the slice could only
 make a refusal visible, not impossible) and the silent surplus-vs-ineligible skip at `BotLfgMgr.cpp:286`.
+
+**Verified live after the batch promote (2026-09-26 22:35 UTC):** no further sightings. The newest `last_seen` of the
+whole fixed class is **22:31:51** - one minute *before* the cut-over - and the check at **22:50**, nineteen minutes of
+fleet runtime later, found every one of `26347` (71 hits), `26779` (64), `192` (40), `26736` (59), `26720` (50),
+`26778` (4) and `25235` (1) unchanged. The rows stay as the A-side record.
 
 ### 65. Mount passengers "drop off" the vehicle (mammoth, yak) - long-standing upstream, deliberately low priority (reported live 2026-09-26)
 
@@ -2069,3 +2073,11 @@ Fix shape: the gate needs the imbue's real observable, i.e. the weapon's tempora
 equivalent per-spell rule in the condition layer. Worth sweeping the whole class with it: any spell whose effect is
 an enchant rather than an aura (poisons, sharpening stones, imbues) has the same defect, and the other classes'
 rotations pay for it too.
+
+**Load-time validation shipped (patch 0101, the `LfgTargetValidate` slice).** `LFGMgr::LoadLFGDungeons` now checks
+every `lfg_dungeon_template` row's map and teleport target against the real bounds (`Trinity::IsValidMapCoord`,
+`MAP_HALFSIZE - 0.5f`): a bad row is named with its dungeon, map and values, its target is ignored, and both
+downstream branches were shown in one boot - dungeon 205 (Utgarde Pinnacle) rescued by its `areatrigger_teleport`
+fallback, dungeon 2356 (Neltharus) named as missing from the finder's pool without one. A pristine dataset loads with
+**0** complaints and the same 84 templates as the unpatched baseline, so the check is a no-op on current data and
+simply cannot let the `(0,0,0)` class back in silently.
