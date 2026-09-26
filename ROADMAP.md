@@ -17,13 +17,13 @@ Goal: a bot that finishes its Zygor route unattended.
 > [`ROADMAP-done.md`](ROADMAP-done.md).
 
 Ranked by payoff ÷ effort. Its tie-breaker is the live `characters.bot_problematic_quests` ledger —
-re-read after the 2026-09-26 `slice-prereq` triage: **670 rows, 485 open / 185 fixed**. The ranking signal is
+re-read after the 2026-09-26 `slice-prereq` triage: **687 rows, 502 open / 185 fixed**. The ranking signal is
 **recency** (`last_seen`), not cumulative `occurrences`: hits only accumulate and `fixed = 0` means
 nobody closed the row, so the old hottest-first order put *resolved* defects first. Open rows per
-reason (read 2026-09-26 21:09 UTC): `prereq_missing` 364 (4 516 hits), `objective_no_credit` 53,
-`no_starter` 23, `quest_declined` 19, `quest_item_missing` 8, `reward_rejected` 6, `not_takeable` 6,
-`areatrigger_stale` 5, `no_travel_mode` 1
-— triage is per *chain head*, not per row (**item 72**: of `prereq_missing`'s 364 open rows only **43 rows /
+reason (read 2026-09-26 23:06 UTC): `prereq_missing` 368 (4 694 hits), `objective_no_credit` 57 (503),
+`no_starter` 23 (141), `quest_declined` 20 (114), `quest_item_missing` 8 (155), `reward_rejected` 7 (15),
+`no_drop_source` 7 (36), `not_takeable` 6 (26), `areatrigger_stale` 5 (31), `no_travel_mode` 1 (4)
+— triage is per *chain head*, not per row (**item 72**: of the triage's 364 open `prereq_missing` rows only **43 rows /
 848 hits** were seen inside the running process, and every one hangs off nine heads — five of them a quest
 giver with no `world.creature` spawn, one a Horde-masked prerequisite of an Alliance-route quest, one a
 coordinate-less `turnin` step, and two another bucket's head). An earlier 0073–0077 pass produced item 54's
@@ -38,7 +38,7 @@ docker exec wowmidnight-db mysql -uroot -ptrinitycore characters -e \
 | # | item | ease | payoff | live evidence |
 |---|---|---|---|---|
 | 1 | **2** - ClassCodex per-spec condition rows: *placement*, *situation* and *stack* halves shipped (0069), **timer half shipped** (0100: `*_aura_remaining_max_ms` + the Voltaic Blaze/Flame Shock row for spec 263), all verified live. What is left: proc passives this tree does not produce (no Icicles/Freezing code), the elemental Voltaic Blaze copy (Blizzard's elemental list omits 470057), 470057's dead Flame Shock application, and the imbue starvation (item 78) | M-L | M-L | the timer A/B: withheld at 17.6 s left, cast in the last 6 s |
-| 2 | **59** — quest reward selection: take an upgrade, else the choice that **sells for the most** (Zygor's own rule, and the addon auto-picks it for a human), and make the pick *and its reason* legible | S–M | M | ✅ **shipped 2026-09-26** (patch 0082): the pick mirrors Zygor's `GetQuestRewardIndex` and logs its reason; the seven `COMPLETE` quests it named have **no reward choice at all** — their stall is the turn-in step's missing coordinate (still open, adjacent to item 60) |
+| 2 | **59** — quest reward selection: take an upgrade, else the choice that **sells for the most** (Zygor's own rule, and the addon auto-picks it for a human), and make the pick *and its reason* legible | S–M | M | ✅ **shipped 2026-09-26** (patch 0082): the pick mirrors Zygor's `GetQuestRewardIndex` and logs its reason; the seven `COMPLETE` quests it named have **no reward choice at all** — their stall was the turn-in step's missing coordinate, fixed by **0086** (a coordinate-less `turnin` step now walks to its ender's nearest spawn; verified live in `slice-prereq`: `Bot 'Levelbot' turned in quest 195`, `Bot 'Everard' turned in quest 186`) |
 | 3 | **46** — quest 26209 (its MONSTER objectives have no spawn; item 841 has no item effect) | S | M | ✅ **shipped 2026-09-26** (world SQL `2026_09_26_02` + patch 0081): the clue is the homeless NPCs' 2-copper gossip option, credited live in the `slice-clue46` stack and live again after the promote |
 | 4 | **49** — dungeon bots via LFG (bots fill a group when a real player queues) | L | L | ✅ **queue slice shipped 2026-09-26** (patch 0080, re-proved by `LfgVerify`) and the **fill half** (`slice/slice-groupfill`, this batch: a sweep of the non-bot sessions, the resolved-dungeon route, era-compatible candidates, `.bots dungeon status/plan/fill`); still open: `BotGoal::Dungeoning`, running the instance, the stuck watchdog. The `areatrigger_teleport`/`lfg_dungeon_template` clause below is **stale**: the slice's party teleported into Neltharus at `(70.6448, -779.064, 72.6027)` |
 
@@ -52,9 +52,9 @@ written, not by number) or to [`ROADMAP-done.md`](ROADMAP-done.md) for shipped w
 | 6 | ✅ closed | objective types: GAMEOBJECT/TALKTO shipped, `CRITERIA_TREE` core-credited, `PROGRESS_BAR` was a read bug |
 | 45 | ✅ closed (0073) | per-viewer creature level scaling |
 | 46 | ✅ closed (2026_09_26_02 + 0081) | quest 26209 credited by the homeless NPCs' 2-copper gossip option; the controller pays it at the guide step and retries a refused bribe |
-| 47 | open (data) | the auto-push weekly 55660 has no ender; triage now filters auto-push quests |
+| 47 | ✅ closed 2026-09-26 | the auto-push weekly 55660: the **AUTO_PUSH flag** was the bug (MDI/Tournament-Realm data), not the missing ender — `2026_09_26_09` clears the flag and `2026_09_26_03` deletes the rows it had already written, on top of 0074's triage filter |
 | 48 | ✅ fixed (0067) | a structural decline is not a defect: `quest_declined` + skip as a unit |
-| 49 | ✅ queue slice shipped (0080, re-proved by `LfgVerify`) | dungeon bots via LFG: bots queue without a human, the proposal and the role check are answered server-side; filling a *human's* group, `BotGoal::Dungeoning`/running the instance, the stuck watchdog and the teleport-target data gap stay open |
+| 49 | ✅ queue slice (0080, re-proved by `LfgVerify`) + fill half (0091, `slice/slice-groupfill`) shipped | dungeon bots via LFG: bots queue without a human, the proposal and the role check are answered server-side, and a *real player's* waiting queue is filled (era-compatible candidates, the resolved-dungeon route); `BotGoal::Dungeoning`/running the instance, the stuck watchdog and the teleport-target data gap stay open |
 | 50 | ✅ fixed (0068) | a declined prerequisite no longer leaves its successors re-attempting |
 | 51 | ✅ shipped | `dev-tools/wowdb2` + the `wow_db2` oh-my-pi tool (two sections: design, then shipped evidence) |
 | 52 | ✅ ported (0075) | the LFG random pool + the `dungeon->map != -1` guard it needs |
@@ -69,16 +69,16 @@ written, not by number) or to [`ROADMAP-done.md`](ROADMAP-done.md) for shipped w
 | 61 | ✅ shipped (0078), **exercised in game by the user** | `Decision` column + `.bots problems decide`; `needs_recheck` re-verification and the recency view remain |
 | 62 | open | an objective whose quest item the bot cannot obtain (quests 26674, 26720) |
 | 63 | ✅ **done, verified live by the user** (2026_09_26_03) | the Trader's Gilded Brutosaur: kit 8702, the spellclick row, the two seated passengers (`minion 1`), their npcflags and the AI boarding (`ENTER_VEHICLE` + `ainame SmartAI`) - they mount to their seats and despawn on dismount |
-| 64 | open | a refused LFG teleport strands a member "in the dungeon" forever (found by LfgVerify) |
+| 64 | ✅ fixed 2026-09-26 (0098 + 0099) | a refused LFG teleport used to strand a member "in the dungeon" forever: the refusal now names what it observed and rolls a **bot** out of the group (a human keeps it) |
 | 65 | ✅ **done, verified live by the user** (2026_09_26_05) | mammoth/yak/brutosaur all seat their vendors, despawn on dismount and survive a logout/login while mounted - the recipe is in AGENTS.md |
-| 67 | open - **small, verified cause** | Chromie Time's confirmation packet is registered `STATUS_UNHANDLED`, so the client never receives `SMSG_CHROMIE_TIME_SELECT_EXPANSION_SUCCESS` (state + persistence are correct) |
+| 67 | ✅ fixed 2026-09-26 (0084 + 0085; the selection/return casts and the breadcrumb hygiene followed in 0087/0090/0093/0095) | Chromie Time's confirmation packets were registered `STATUS_UNHANDLED`, so the client never received `SMSG_CHROMIE_TIME_SELECT_EXPANSION_SUCCESS` (state + persistence were correct) |
 | 68 | open | a timeline'd character and the LFG random pool's era mask (patch 0075 restored the pool, so the mask is finally observable; `Amelia` is `df` yet queued `Random Classic Dungeon`) |
 | 69 | open - **content, needs your call** | the Dragon Isles instances are empty: `world.creature` has 0 spawns for maps 2519/2516/2520/2527, so a party can enter Neltharus and find nothing to fight |
-| 70 | open - small tooling fix | `wowdb2`: `LFGDungeons.db2`'s `Name` column decodes one `record_size` off (names come out as suffixes); numerics are correct, `Map.db2` is fine |
+| 70 | ✅ fixed 2026-09-26 (`dev-tools/wowdb2` commit `8250d77`) | `wowdb2` decoded localized strings from the wrong record offset (`LFGDungeons.Name`, `SpellName` came out as suffixes); the reader now uses the field's own offset, with a test that fails against the pre-fix reader |
 | 71 | ✅ done 2026-09-26 | the era's intro quest is handed over on a selection (0089) + the Chromie starter rows; verified live on `Nolen` |
 | 66 | open, low priority | a worldserver **shutdown** with bots in the world asserts in `Object.h:411 GetMap` (bot player, Eastern Kingdoms) |
 | 72 | ✅ done (slice `slice-prereq`) | `prereq_missing` per chain head: a coordinate-less guide step had no walk target (`MoveToResolved` now falls back to the giver/ender's nearest spawn) and the successor cascade missed a race/class-variant prerequisite; the 5 missing quest-giver spawns are `local_sql_fixes/world/2026_09_26_07_world_northern_stranglethorn_quest_givers.sql` (the auto-updater applies it at the next restart) — item 72 in [`ROADMAP-done.md`](ROADMAP-done.md) |
-| 73 | open - small hardening | the controller's ten function-static caches are unlocked while maps update on 4 threads (a `std::unordered_map` data race); a mutex per cache or a per-map cache |
+| 73 | ✅ fixed 2026-09-26 (0096) | the controller's ten function-static caches were unlocked while maps update on 4 threads (a `std::unordered_map` data race); each now has its own `std::mutex` |
 | 74 | open - feature, large | the client's Group Finder *list* (`CMSG_LFG_LIST_*`) is unimplemented (both opcodes `STATUS_UNHANDLED`); the **queue** works - drive LFG tests through it |
 | 75 | ✅ done 2026-09-26 | a prerequisite may not narrow a quest's own declared availability (0092 + 0094, both gates); **verified live**: `Furybot` accepted *and* turned in quest 583 |
 
@@ -179,11 +179,14 @@ transform aura **162264** (not the cast spell's own `191427`, which never fires)
 `min_power`, verified with `rotation cast spell 210152 on 'Murloc'`.
 
 **What is left is a layer gap, not a data gap.** Every remaining codex step needs a gate
-`bot_rotation_condition` cannot express: an **aura stack count** (Glacial Spike at 5 Icicles,
+`bot_rotation_condition` could not express: an **aura stack count** (Glacial Spike at 5 Icicles,
 Ice Lance at 2 Fingers of Frost), a **timer** (Voltaic Blaze when Flame Shock has ≤6 s), or a
-**proc provider** the bot has not learned (Slicing Winds, Drain Soul, Frostfire Bolt). The next
-concrete step is therefore a `self_aura_stacks` column plus learning a spec's proc passives (the
-patch-0042 trick that made Victory Rush work) - then those rows can be carried too. Two data
+**proc provider** the bot has not learned (Slicing Winds, Drain Soul, Frostfire Bolt). Both columns
+have since shipped - the **stack half** as patch 0069 (`self_aura_stacks`/`target_aura_stacks`) and
+the **timer half** as patch 0100 (`self_aura_remaining_max_ms`/`target_aura_remaining_max_ms`, the
+Voltaic Blaze/Flame Shock row for spec 263; *AGENTS.md* → *Aura timer gates*) - so the next concrete
+step is learning a spec's proc passives (the patch-0042 trick that made Victory Rush work); then
+those rows can be carried too. Two data
 findings from the same pass: `232670` "Shadow Bolt" is the list's own `686` under a second id (a
 duplicate, not a gap), and **neither the SBA list nor the codex Havoc entry names Demon's Bite**,
 so a havoc bot is Fury-starved by data. The full review table is in
@@ -1210,8 +1213,10 @@ range, and `DoTurnIn` then advances past the step (`step 117 (turnin) quest 2657
 range (the step has no coordinate, so there is nothing to walk to)` → `no usable coordinate to travel
 to; skipping`), after which every successor records `prereq_missing` with the prerequisite `(complete)`.
 Putting the bot at the ender makes the same turn-in complete (`turned in quest 26571`). **That gap is
-still open** (walking to the ender's own spawn when the turn-in step carries no coordinate); it is
-adjacent to item 60, which owns the *source* choice, not the travel. Verbatim log lines, the sell-price
+closed** - patch 0086 walks a coordinate-less `turnin` step to the ender's nearest spawn
+(`MoveToResolved`'s fallback, verified live in `slice-prereq`: `Bot 'Levelbot' turned in quest 195`,
+`Bot 'Everard' turned in quest 186`). It was adjacent to item 60, which owns the *source* choice, not
+the travel. Verbatim log lines, the sell-price
 arithmetic and the four reason strings: *ROADMAP-done.md* → "Shipped: item 59"; the addon reading and
 the design: *AGENTS.md* → *Quest reward selection*.
 
@@ -1731,7 +1736,7 @@ finalises - an ordering issue around `WorldSession::LogoutPlayer` / `World::Upda
 framework's session cleanup - but the slice stack that reproduced it was torn down. If it is ever worth chasing,
 the first step is a core dump or `gdb` backtrace on a purposeful stop, not reading the log for a guess.
 
-### 67. Chromie Time's confirmation packet never reaches the client (registered `STATUS_UNHANDLED`) (new 2026-09-26)
+### 67. Chromie Time's confirmation packet never reaches the client (registered `STATUS_UNHANDLED`) (new 2026-09-26) — ✅ **fixed** (0084 + 0085, client-side layers 0087/0090/0093/0095)
 
 **The state half is verified on the user's own character:** `Amelia` (level 16) selected the `df` campaign through
 Chromie's gossip in Stormwind, and `characters.chromieTimeExpansionId` reads **16** - the record `.chromietime list`
@@ -1863,7 +1868,7 @@ Consequences, now implemented and recorded:
   would rewrite a bot's questing era for the sake of a queue entry, the operator already has the knob, and the
   cross-era constraint is the finder's own policy.
 
-### 69. The Dragon Isles instances are empty - no creature spawns in this world DB (new 2026-09-26)
+### 69. Four of the eight Dragon Isles instances are empty - no spawn source exists in this repository (new 2026-09-26; **researched**, needs the user's call)
 
 With the entrance rows in place (item 49/52, `local_sql_fixes/world/2026_09_26_06_...`), a party now teleports
 **into** Neltharus - and finds nothing to fight: `world.creature` has **0** rows for map 2519 (and 0 for 2516, 2520
@@ -1879,6 +1884,37 @@ extraction project of its own. It is also what keeps item 49's next step (`BotGo
 now - the LFG travel path is proven - (b) source the eight instances' spawns from the fork's data if it has them,
 or (c) keep instanced content out of scope and the bots in the open world.
 
+**Research complete 2026-09-26 (the `EmptyInstances` scout): no spawn source exists in this repository, and the
+gap is four maps, not eight.** Measured per map (`world.creature` / `world.gameobject`, live):
+
+| map | dungeon | creatures | gameobjects |
+|---|---|---|---|
+| 2521 | Ruby Life Pools | 306 | 70 |
+| 2526 | Algeth'ar Academy | 231 | 29 |
+| 2451 | Uldaman: Legacy of Tyr | 227 | 41 |
+| 2515 | The Azure Vault | 225 | 19 |
+| **2516** | **The Nokhud Offensive** | **0** | **0** |
+| **2519** | **Neltharus** | **0** | **0** |
+| **2520** | **Brackenhide Hollow** | **0** | **0** |
+| **2527** | **Halls of Infusion** | **0** | **0** |
+
+(for scale: Deadmines 421/131, Ragefire Chasm 138/60.)
+
+The scout checked every input the DB is built from - the TDB dump (`tdb/TDB_full_world_1210.26091...`), the image's
+TC updates, `local_sql_fixes/world/` (only the Northern Stranglethorn fix inserts `creature` rows, five of them on map
+0), both sibling forks (stefalwow ships 145-367 B `spawnDifficulties` stubs for Neltharus/Ruby Life Pools and nothing
+else; Voidspark ships bot navigation routes and C++ boss advice, no databases), the client (no `Spawn*` DB2 in the
+extracted set and nothing spawn-positional among the reader's 374 tables) and the scripted-spawn sources (the whole
+DragonIsles script tree has one summon, Telash's vault runes, on the already-populated 2515). So a Dragon Isles run
+into Nokhud/Neltharus/Brackenhide/Halls of Infusion is a walk through an empty room **by data**, and no honest
+conversion step exists to fix it from what is here.
+
+**For the user's call, with real costs:** (a) accept it - the four dungeons are enterable and empty, and the *other*
+four DI dungeons plus every classic dungeon are complete; (b) hand-author a small *test fixture* on **Neltharus**
+(a handful of spawns, one world-SQL file in the established `local_sql_fixes/world/` shape) purely so the
+clear-the-instance work of item 49 is testable end to end - not content, a fixture, and clearly labelled as one; or
+(c) obtain a spawn source from outside the repository (an external Dragon Isles DB project, or wait for a TDB
+release), which is a content project rather than a bug fix.
 ### 70. `wowdb2`: `LFGDungeons.db2`'s `Name` column decodes one record off — ✅ **fixed 2026-09-26** (`dev-tools/wowdb2/wowdb2/wdc5.py` + `tests/test_answer_localized_names.py`, commit `8250d77`)
 
 Also confirmed 2026-09-26 on `SpellName`: reading it through the package returns suffixes of other strings ("fe", "Ridge", "Despawn Kleia"), i.e. the same localized-string offset is `record_size` bytes off. The numeric columns are unaffected - the effect-277 sweep that found the timeline selection spells (18 rows, `EffectMiscValue[0]` = the record id) read correctly.
@@ -1891,7 +1927,7 @@ own log), and `Map.db2` decodes correctly, so the workaround today is to take na
 log. Small, self-contained fix in `dev-tools/wowdb2` (item 51) - and worth a name assertion in its tests so a
 layout drift of this kind fails loudly.
 
-### 71. Entering a Chromie Time campaign pushes no quests (new 2026-09-26)
+### 71. Entering a Chromie Time campaign pushes no quests (new 2026-09-26) — ✅ **shipped** (0089: a selection hands over the era's intro quest, so the log is touched; `local_sql_fixes/world/2026_09_26_08` makes it startable the ordinary way too)
 
 Retail's campaign activation is *more* than the CTR block: the client is told the timeline (patches 0065/0084/0085)
 **and** the campaign's intro quests appear in the quest log. This core implements no quest push for a timeline
