@@ -529,7 +529,9 @@ the series.
   `Bot.AutoSell.MaxQuality = 3` in the live config freed 26 items for 3 622 copper and the very next
   kill looted → `objective total 1`; the live config keeps `3` until **item 43** lands (the sell
   decision should be the gear advisor's verdict, not a quality ceiling). The loot-failure line now
-  names its `InventoryResult` instead of claiming "no room" for every result.
+  names its `InventoryResult` instead of claiming "no room" for every result, and the server's own
+  oracle agrees the template exists (`.lookup item id 58204` → `58204 - Chasm Ooze`), so the
+  refusal was space, not a missing item.
 * **Also observed, not investigated: a turn-in of that quest is rejected with
   `choose-reward rejected, CanRewardQuest=true`** (`Trailbot` and `Furybot` at step 220 of quest
   26347 on the shipped image): the quest is complete and rewardable, yet the synthetic

@@ -1879,7 +1879,8 @@ looted. Making the sell decision the *gear advisor's* rather than a quality ceil
 item 43**. The old log line said "has no room" for *every* `InventoryResult`, which is what hid an
 item the server does not know or a carried count limit behind a "full bags" story; it now names the
 reason (`no free inventory slot`, `the item is not in the item store`, `the bot already carries as
-many as it may`).
+many as it may`). That it really was space and not a missing template is settled by the server
+itself: `.lookup item id 58204` → `58204 - Chasm Ooze`.
 
 > Live config note: `Bot.AutoSell.MaxQuality = 3` is set in `configs/worldserver.conf` as the
 > stopgap until roadmap item 43 lands; the patched dist default stays `1`.
@@ -3849,6 +3850,18 @@ console-capable, `.bots invite` is not (needs an invoking player in a group). Fo
 anything the console cannot express on a **bot**, use the bot's synthetic-packet path
 (`BotMgr`/`BotQuestMgr` already drive quest accept/turn-in and loot that way) — bots
 never receive packets, so a GM command cannot act *as* a bot.
+
+Two syntax traps the vendored table hides, both of which cost a round here:
+
+* **`.lookup item <text>` looks up by *name*, not by id** (`$itemname`, and a partial — even
+  multi-word — name matches: `.lookup item Chasm Ooze` → `58204 - Chasm Ooze`). Handed an id it
+  simply answers `No items found`, which reads exactly like "the item does not exist"; the id
+  form is **`.lookup item id <id>`** (`58204 - Chasm Ooze`). The wiki table lists the name form
+  and `.lookup spell id` but not the item one, although the code has it. Used correctly it is the
+  cheap oracle for "does the *server* know this item" — it is what settled quest 26347's blocked
+  loot as a full bag rather than a missing item template.
+* the per-command `timeout` is load-bearing and the attach does not detach on EOF, so several
+  commands in one pipe are fine but a command that waits for input will eat the rest.
 
 ## Self-updating
 
