@@ -6040,3 +6040,17 @@ kind - still records `no_starter`, now with the three-table wording. The one cas
 hunted: item **58117** (quest 26296) has exactly one loot row and it is `QuestRequired = 1` (the item can
 only drop for a player already on the quest it starts), so its row now says that instead. Full evidence:
 *ROADMAP-done.md* -> "Shipped: item 54"; patch **0077**.
+
+### Client-side confirmation of patch 0075 (2026-09-26)
+
+The random-category pool is now visible in a real client: on a level-90 character with no Chromie Time
+timeline the Dungeon Finder lists `Random Dungeon (Midnight)`, the three `Random Heroic (Midnight...)`
+entries and the three Timerunning (Legion) entries **enabled**, with `Random Dungeon (Dragonflight)` /
+`Random Heroic (Dragonflight)` greyed as *"Your level is too high"* (their band is 10..70) and other
+out-of-band expansions greyed too. Before patch 0075 the window showed no random entry at all, because
+`SendLfgPlayerLockInfo` builds `LfgPlayerInfo.Dungeon` only from `GetRandomAndSeasonalDungeons`, which was
+empty for every level and timeline. The same session shows no assert (the `dungeon->map != uint32(-1)`
+guard) and `RestartCount = 0`. Two modern LFG opcodes remain unanswered -
+`CMSG_LFG_LIST_GET_STATUS`, `CMSG_REQUEST_LFG_LIST_BLACKLIST` (the newer LFG list UI, Follower Dungeons
+included) - and `SMSG_SET_CTR_OPTIONS` is a disabled opcode in this client build, so the CTR block is not
+delivered. The two opcodes are item 49 scope.

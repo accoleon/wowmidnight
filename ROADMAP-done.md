@@ -1762,3 +1762,29 @@ from natural play before the test — not injected. The quest log is the one thi
 stated rather than hidden: both tested bots ended with 26353, 26354 and 26355 **rewarded** and 26356
 accepted-but-unfinished (their route cursors were restored mid-chain), and the control quest 13661 is in
 no bot's log (only in the ledger).
+
+## Client-side confirmation of item 52 (2026-09-26, from the user's game client)
+
+The patch-0075 slice listed "client-side rendering of the finder" as unverifiable here (no game client).
+Checked on `Andra` (level 90 paladin, `chromieTimeExpansionId = 0` - no timeline): the Dungeon Finder now
+**renders the random categories** - `Follower Dungeons`, `Specific Dungeons`, `Random Dungeon (Midnight)`,
+`Random Heroic (Midnight: Season 1)`, `Random Heroic (Midnight: Season 2)`, `Random Heroic (Midnight)`,
+`Random Timerunning Dungeon (Legion)`, `Random Heroic Timerunning Dungeon (Legion)`, `Random Timerunning
+Raid (Legion)` all enabled - while `Random Dungeon (Dragonflight)` and `Random Heroic (Dragonflight)` are
+present but greyed, tooltip **"Your level is too high"** / "You may not queue for this", and further
+out-of-band categories (Shadowlands, Legion, ...) are greyed too.
+
+Read against the data, the grey-outs are the **level/expansion gate**, not a missing category: the
+Dragonflight category's band is 10..70 (`ContentTuning 2155`) and this character is level 90 with no
+timeline, so "level is too high" is exactly right, while the Midnight categories are current content and
+level-appropriate, hence enabled. Before patch 0075 the same window showed **no** random entry at all
+(`SendLfgPlayerLockInfo` builds `LfgPlayerInfo.Dungeon` from `GetRandomAndSeasonalDungeons` alone, and that
+pool was empty for every level and timeline) - this is the fix working end to end in the client.
+
+Server side in the same session: **no assert/abort** since the promote (`RestartCount = 0`, 20 bots
+online), so the `dungeon->map != uint32(-1)` guard holds against a real client session. Two **modern LFG
+opcodes the core does not answer** appeared while the window was open - `CMSG_LFG_LIST_GET_STATUS` and
+`CMSG_REQUEST_LFG_LIST_BLACKLIST` ("Received not handled opcode") - and the server also logs
+`Prevented sending disabled opcode [SMSG_SET_CTR_OPTIONS]` (the Chromie-Time CTR block is not delivered to
+this client build). The first two belong to the newer LFG *list* UI (Follower Dungeons included), i.e.
+item 49 scope: today the window renders what the older `SMSG_LFG_PLAYER_INFO` path provides.

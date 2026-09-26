@@ -784,7 +784,25 @@ table is mid-iteration - with a per-bot stagger, a 35 s expiry and a re-check of
 a **30 s deficit top-up** per dungeon/role, leader-only re-queue, inline respec to reach 1T/1H, and
 completion as full-clear minus **event-summoned** bosses. Read that first; item 53 has the pointers and
 the two LFGMgr bugs it fixes (a fleet-wide `operator[]` leak and an unchecked `Group::AddMember` wedging
-the state).
+  the state).
+
+**Client-side confirmation (2026-09-26, user, `Andra` level 90 with no timeline).** The finder *renders*
+the random categories: the three `Random Heroic (Midnight...)` entries, `Random Dungeon (Midnight)` and
+the three Timerunning (Legion) entries are **enabled**, while `Random Dungeon (Dragonflight)` /
+`Random Heroic (Dragonflight)` are greyed as *"Your level is too high"* (their band is 10..70, and this
+character is 90 with `chromieTimeExpansionId = 0`) - i.e. the only defect patch 0075 fixed (an empty pool,
+so no random entry rendered at all) is gone, and the remaining grey-outs are the correct
+level/expansion gate. Same session: no assert (the `dungeon->map != uint32(-1)` guard), `RestartCount = 0`.
+Two **modern LFG opcodes the core does not answer** surfaced there and belong to this item:
+`CMSG_LFG_LIST_GET_STATUS` and `CMSG_REQUEST_LFG_LIST_BLACKLIST` (the newer LFG *list* UI, which is also
+where `Follower Dungeons` lives), plus `SMSG_SET_CTR_OPTIONS` is a disabled opcode in this client build so
+the Chromie-Time CTR block never reaches it.
+
+**Open question this leaves for item 49's target choice:** the were-atrigger gap below (group 172, the
+Dragonflight category) is a *Dragonflight* data gap. Whether the **Midnight** random categories expand to
+their concrete dungeons is unmeasured - a 10-second check with a real client (queue `Random Dungeon
+(Midnight)`, see whether the join is accepted or refused, then leave) settles which category a bot should
+queue into.
 
 ### 52. Mine `stefalwow/` for `LFG_TYPE_RANDOM` support and bot dungeon queueing (new 2026-09-26, ported 2026-09-26, patch 0075)
 
