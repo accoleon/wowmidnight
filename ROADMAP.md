@@ -138,7 +138,18 @@ the pool from ~0 to 31 casts in the first minute. Nothing in this item's data wo
 been observed before that.
 
 
-### 5. Travel optimizer: flight master vs walking vs mount vs hearthstone vs portal vs boat — 🔶 slices 1–6 shipped (patches 0043, 0051, 0057, 0058, 0060, **0063**): the portal lands a bot and the cross-map taxi flies; what is left is teleport items / mage teleports, Zygor's `nohearth` and measured hop times
+### 5. Travel optimizer — ✅ complete 2026-09-26 (slices 1–8: patches 0043, 0051, 0057, 0058, 0060, 0063, **0070**, **0072**)
+
+Every crossing mode the guides ask for is priced *and* executed, and the last two slices closed the
+item: the **teleport spell** mode (0070 - a known spell or a carried item's on-use spell, priced per
+bot, executed as a plan that accepts only a landing that really moved the bot) and **measured hop
+times** (0072 - every flight and ride a bot takes is timed and averaged into
+`characters.bot_travel_hop`, and the estimator prefers it for that exact hop: `53 s in the air
+(measured)`).
+
+The one thing that stayed unwired is Zygor's per-step `nohearth`: the token appears in the client
+parser (`Parser.lua:2518-2520`) and in **zero** guide files (`grep nohearth` over the compiled data
+and the addon's guide tree), so there is nothing to observe and it would be untestable code.
 
 Investigated 2026-09-25. Zygor does *not* hardcode a mode: guide steps only say **where**
 to go (`fly <name>`, `goto <name>`, and a per-step `nohearth` switch), and the addon's
