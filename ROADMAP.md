@@ -583,6 +583,8 @@ behind a bot whose cursor is already past an unaccepted head is re-recorded once
 
 ### 49. Dungeon bots via LFG — direction, the plan, and the shipped queue slice (new 2026-09-26; direction set by the user; queue slice shipped as patch 0080, re-proved by `LfgVerify`)
 
+**The human-side fill is verified live (2026-09-26):** `bots dungeon status` on the live stack reported `4 queued by this manager` - tank + 3 damage for a *real* player's wait, the exact 5-man composition minus the waiting human's own role - while `QueueWithoutPlayer = 0`, so nothing but a detected non-bot `LFG_STATE_QUEUED` session can produce them. That is the half the group-fill slice could only code-verify (a port-less slice stack holds no real client session).
+
 **Priority (user, 2026-09-26): below items 2/46/51 and the ledger work** — recorded so the design is not
 re-litigated later, not as an invitation to start it now.
 
@@ -1962,3 +1964,18 @@ Horde-only predecessor, and every quest behind such a quest is unreachable. Fix 
 Verification planned: park an Alliance bot of sufficient level at Barnil Stonepot (716, spawned) on 583's accept step
 and watch it accept (the live ledger's 4 rows / 64 hits for 583 are the A-side). Data checked: `583.PrevQuestID = 26340`,
 `quest_template.AllowableRaces` / `quest_template_addon.AllowableClasses` are where the masks live in this schema.
+
+### 76. The group fill leaves its bots queued when the waiting player's session leaves (new 2026-09-26)
+
+Found by the live proof of item 49's fill (2026-09-26): the manager queued **4 bots** (tank + 3 damage) for a real
+player's wait, then reported `proposal 0` and `Waiting real players: none` while the four stayed queued. The release
+path fires when the wait *changes state* ('The dungeon N wait of 'X' is over (old -> new); its fill is released'), so a
+wait whose session leaves the sweep without a state transition - a client that cancels, disconnects or relogs - leaves
+its fill queued indefinitely. Harmless in practice (a queued bot keeps questing, and the stale entries even help a
+next attempt pair faster) but wrong: it holds stale role entries and can mis-report `queued N`.
+
+Fix shape: reconcile the fill against the *current* waiting set every sweep - a fill whose waiting player is no longer
+in `LFG_STATE_QUEUED` (or whose session is gone) is released with the same log line - and cover the
+cancel/disconnect/relog cases explicitly. `BotDungeonMgr` (`src/server/game/Bots/`) owns this; the slice's own report
+marks the inner `LeaveLfg` branch as code-verified only, so the fix should verify it end to end on a stack that can hold
+a real session (the live stack can, with the user's client).
