@@ -1,0 +1,82 @@
+-- ---------------------------------------------------------------------------
+-- Quest 55660 "Time Trials": stop the weekly ACCOUNT auto-push.
+--
+-- Every character this server creates receives quest 55660 in
+-- `characters.character_queststatus` at login, COMPLETE (`status = 1`) and
+-- unrewarded (`endTime = 0`), and it can never be turned in: no
+-- `creature_questender` / `gameobject_questender` row exists for it in this
+-- world DB or in TDB 1210.26091, so the row sits on the character forever and
+-- is indistinguishable from "a COMPLETE quest the bot never turned in"
+-- (roadmap item 47).
+--
+-- It is not the guide's data, and it is not an unmined ender: 55660 is
+-- Tournament Realm / MDI content, not obtainable on a normal realm, and the
+-- flag that hands it out is a *client* flag TrinityCore honours on every realm.
+--
+-- Evidence, one line per claim (this DB unless marked otherwise):
+--
+--   [C] the client flag    world.quest_template 55660: Flags = 34111488
+--                          (WEEKLY | AUTO_ACCEPT | REMOVE_SURPLUS_ITEMS),
+--                          FlagsEx = 100663424 = ACCOUNT (0x80) |
+--                          REMOVE_ON_WEEKLY_RESET (0x02000000) | AUTO_PUSH
+--                          (0x04000000). TDB 1210.26091 ships the identical row.
+--   [S] the push           ObjectMgr::LoadQuests (ObjectMgr.cpp:4544) reads
+--                          `quest_template` from the *world* DB and fills
+--                          `_questTemplatesAutoPush` with every `IsAutoPush()`
+--                          row; Player::PushQuests (Player.cpp:18955) adds each
+--                          of them at login. `QUEST_FLAGS_EX_AUTO_PUSH` has no
+--                          other reader except that vector and BotMgr's triage
+--                          guard (checked: the only hits outside QuestDef.h).
+--   [S] why COMPLETE       55660 has no `quest_objectives` row (0), so
+--                          AddQuestAndCheckCompletion completes it the moment it
+--                          is added (status 1), and no reward was ever taken
+--                          (endTime 0; `character_queststatus_rewarded` 0 rows).
+--   [W] what the quest is  Warcraft Wiki "Time Trials": "The subject of this
+--                          article is available exclusively through the Mythic
+--                          Dungeon International"; Start and End: Trialmaster;
+--                          Level 90; Type "Weekly Account"; Category "Seasonal";
+--                          rewards 2x [Time Trial Keystone]; added in 8.2.0.
+--                          Wowhead quest=55660 says the same.
+--   [L] the ender is not   world.creature_template has Trialmaster (152557,
+--       on this realm      158111), but `SELECT COUNT(*) FROM creature c JOIN
+--                          creature_template t ON t.entry = c.id WHERE t.name
+--                          LIKE '%Trialmaster%'` -> 0 rows: the tournament-realm
+--                          NPC has no spawn anywhere, so an ender cannot be
+--                          wired without inventing world content - and it would
+--                          hand out MDI keystones on a normal realm.
+--   [L] no other source    `creature_queststarter` / `gameobject_queststarter`
+--                          for 55660: 0 rows here, 0 rows in TDB;
+--                          `wowdb2 quest 55660` -> "no ItemSparse.StartQuestID
+--                          and no SPELL_EFFECT_QUEST_START row". AUTO_PUSH is
+--                          the only thing that can put it in a log.
+--   [L] why this one       of the 67 `FlagsEx & AUTO_PUSH` quests, 55660 is the
+--                          only one any character holds: ContentTuningID 1279 is
+--                          MinLevel 0 / MaxLevel 0 / ExpansionID -3 (no level
+--                          gate at all), while every other auto-push quest is
+--                          pinned to a level band by its own ContentTuning
+--                          (48639 -> 45, 50605/72381 -> 50, 75511 -> 70,
+--                          82146 -> 70-80). Measured on the slice stack before
+--                          the fix: 32 of 32 characters carried 55660 with
+--                          `status = 1, endTime = 0`, and none of the other 66
+--                          appeared on any character.
+--   [L] the class          only 7 of the 67 auto-push quests have an ender at
+--                          all, so "no ender" is the normal shape of the class
+--                          (they are log/UI trackers the core completes, not
+--                          turn-ins). BotMgr::RecordQuestProblem already refuses
+--                          ledger rows for them (patch 0074), which is why
+--                          `bot_problematic_quests` has 0 rows for 55660: the
+--                          symptom that named the quest was
+--                          `character_queststatus`.
+--
+-- The fix clears AUTO_PUSH only; the rest of the client row (ACCOUNT,
+-- REMOVE_ON_WEEKLY_RESET, Flags, objectives, rewards, text) is left exactly as
+-- shipped, so a tournament realm that ever wants this quest still has it.
+--
+-- Idempotent: the UPDATE is a no-op once the bit is clear (its WHERE clause
+-- matches 0 rows). Verified on the slice stack - applied, then applied again:
+-- 0 rows changed the second time, FlagsEx 33554560 both times.
+-- ---------------------------------------------------------------------------
+
+UPDATE `quest_template`
+SET `FlagsEx` = `FlagsEx` & ~0x04000000
+WHERE `ID` = 55660 AND (`FlagsEx` & 0x04000000) <> 0;

@@ -1,0 +1,34 @@
+-- ---------------------------------------------------------------------------
+-- Companion to `2026_09_26_09_world_quest_55660_tournament_realm.sql`.
+--
+-- Clearing AUTO_PUSH stops *new* characters from being handed quest 55660, but
+-- every character created before that still carries the unrewarded COMPLETE row
+-- the push wrote at login - the state that makes 55660 read as "a COMPLETE quest
+-- the bot never turned in" (roadmap item 47).
+--
+--   [L] slice stack, before: `SELECT COUNT(*) FROM character_queststatus WHERE
+--       quest = 55660` -> 30 rows (32 of 32 characters, minus the two
+--       deliberately deleted in the A/B run), every one `status = 1,
+--       endTime = 0`. `character_queststatus_rewarded` / `_weekly` / `_monthly`
+--       / `_daily` / `_seasonal` for 55660: 0 rows each (measured), so this one
+--       table is the whole state.
+--   [L] slice stack, after: 0 rows, with the bots' own behaviour unchanged (a
+--       cleaned bot relogged, kept its normal route rows, and did not receive
+--       55660 again).
+--
+-- The `status = 1 AND endTime = 0` predicate is deliberate: it can only touch a
+-- completed-and-never-rewarded row, which for this quest is exactly the push's
+-- artefact; a rewarded 55660 (`endTime <> 0`) would be left alone.
+--
+-- Safe at promote: the worldserver's DB updater runs before any character is
+-- loaded, so nothing can re-save an in-memory copy over it. Deleting a row for a
+-- character that is *online* is not undone by its logout save either (measured:
+-- `DELETE ... WHERE guid = 6` then `.bots logout Trailbot` -> still 0 rows); a
+-- status row is only rewritten while the quest is dirty, i.e. during the login
+-- that pushed it.
+--
+-- Idempotent: re-applying the DELETE removes 0 rows.
+-- ---------------------------------------------------------------------------
+
+DELETE FROM `character_queststatus`
+WHERE `quest` = 55660 AND `status` = 1 AND `endTime` = 0;
