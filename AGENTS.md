@@ -4,8 +4,20 @@ Project to stand up a TrinityCore **master** (12.x / Midnight, client build **69
 server on this machine using Docker Compose, per
 <https://trinitycore.info/install/Core-Installation/Docker>.
 
-Last updated: **2026-09-25** (patch 0062: **the bots sell what the gear advisor does not wear** —
-roadmap item 43: the bags silted up with duplicate and never-worn gear until a quest item no longer
+Last updated: **2026-09-25** (patch 0063: **the cross-map taxi, and a portal that lands a bot** —
+roadmap item 5's residual. The taxi mode refused any off-map destination and the route travel acted
+only on portal/transit, so a bot's only way across a continent was a boat; now the estimate prices
+an off-map hop (source node on the bot's map, destination node on the destination's map, a
+map-changing leg priced with LibRover's cross-continent figure), `BotQuestMgr::UpdateRouteTravel`
+acts on a picked taxi, and `BotMgr::ContinueTaxiAtMapBoundary` performs the map-boundary step that
+only the client's `CMSG_MOVE_SPLINE_DONE` would trigger — `Varien` then flew Stormwind → Auberdine
+(11 hops, 965 s of air, fare 80182 copper) and came out on map 1 (`taxi flight reached the map
+boundary; continuing onto map 1 at node 7 of path 2301` → `arrived on map 1 for guide '...Darkshore
+(5-70)'`). The portal mode's *landing* is verified as well (`took the portal (entry 620458) and
+landed on map 2444`), which closes the first gap the item named; see *Travel executor: the portal
+lands a bot, and the cross-map taxi*; patch 0062: **the bots sell what the gear advisor does not
+wear** — roadmap item 43: the bags silted up with duplicate and never-worn gear until a quest item
+no longer
 fitted (a quest item needs a slot), which stalled the whole ITEM-objective path — `Everard` and
 `Furybot` at 16/16 backpack slots with both bags full, and the ledger's `objective_no_credit` hits
 sitting on exactly those two bots. `BotLootMgr::SellSurplus` replaces the quality ceiling with the
@@ -305,6 +317,7 @@ existing Midnight stack; the base server instructions above are unaffected unles
 |**A mounted bot casts nothing** (`Unit::Dismount()` at the three cast sites; patch 0059)|✅ **implemented + verified live (2026-09-25)** — `Spell::CheckCast` refuses every non-mount spell with `SPELL_FAILED_NOT_MOUNTED` while `IsMounted()`, and the mount executor never dismounted, so the whole rotation (plus quest items and the hearthstone) was dead for a mounted bot: 13 786 `failed with result 88` lines and five bots auto-attacking; after the fix 31 casts in the first minute; see *A mounted bot cannot cast*|
 |**A mounted bot attacks nothing** (`Unit::Dismount()` before `Attack`, quest controller + rotation self-defence; patch 0061)|✅ **implemented + verified live (2026-09-25)** — `Unit::Attack` returns false while `IsMounted()`, so a mounted bot never entered combat: `Everard` logged `attacking 'Chasm Slime'` 2 196× for quest 26347 with `objective total 0`; after the fix the mage fought, killed, looted and finished quest 26347; see *A mounted bot cannot attack*|
 |**Sell what the gear advisor does not wear** (`BotLootMgr::SellSurplus` + the `Bot.AutoSell.Interval` sweep, patch 0062; roadmap item 43)|✅ **implemented + verified live (2026-09-25)** — the quality ceiling could not clear the silt (the sink is *uncommon* duplicate gear), so the advisor's verdict decides: an item is sold when it is not an upgrade and not a future upgrade (`BotGearVerdict::FutureUpgrade` — a type-level or required-level gate). First sweep: Trailbot 11 / Furybot 20 / Levelbot 15 / Hadrian 16 / Everard 2 items sold, carried items 12–16 → 1–4; quest items, containers, worn gear, heirlooms and zero-price items untouched; see *Selling what the advisor does not wear*|
+|**Travel executor — the cross-map taxi, and a portal that lands** (`BotMgr::ContinueTaxiAtMapBoundary` + the cross-map price + the route-travel taxi branch, patch 0063; roadmap item 5's residual)|✅ **implemented + verified live (2026-09-25)** — the taxi now prices an off-map destination (`taxi 1049 s (node 582 -> 26, 11 hop(s), 965 s in the air, fare 80182 copper)`; it refused any before) and the route travel acts on it; the *map change* a client triggers with `CMSG_MOVE_SPLINE_DONE` is done by `BotMgr` (`taxi flight reached the map boundary; continuing onto map 1 at node 7 of path 2301` → `arrived on map 1 for guide '...Darkshore (5-70)'`). The portal mode's landing is verified too (`took the portal (entry 620458) and landed on map 2444`); see *Travel executor: the portal lands a bot, and the cross-map taxi*|
 |**ClassCodex-derived cleave gates** (`min_targets` for the steps the client's per-situation lists mark AoE-only; roadmap item 2, `2026_09_25_04_characters_bot_rotation_codex.sql`)|✅ **implemented + verified live (2026-09-25)** — the SBA list is not situation-aware, so six AoE steps were cast on a single target (frost mage Blizzard, frost DK Frostscythe, feral Swipe/Primal Wrath, devastation Pyre, assassination Crimson Tempest); A/B on a parked frost mage: no `190356` against one mob, `190356` ×4 in a 5-mob murloc camp; plus the reviewed havoc Metamorphosis-form steps (`210152` landed in demon form, gated off outside it); see *ClassCodex → the compiled rotation*|
 |**Travel executor — the taxi** (`BotTravelMgr::BoardTaxi` + `BotQuestMgr::UpdateTravelPlan` + `Bot.Travel.Taxi`, patches 0057/0058)|✅ **implemented + verified live (2026-09-25)** — `travelling by taxi: 34 s vs walk 137 s (node 2 -> 582, 1 hop(s), 32 s in the air, fare 0 copper, walk 5 yd to the master + 0 yd from the landing)` → `boarded the taxi` → `landed from the taxi (node 582)`, and the cursor moved on from Goldshire; a destination lying between its own node and another loses the price and is walked, and a hop with no node near it records `no_travel_mode`|
 |**Travel executor — the mount** (`BotTravelMgr::EnsureMountAbility`/`TryStartMount`, patch 0057)|✅ **implemented + verified live (2026-09-25)** — the client's own data already gives a level-10 bot the riding skill and its mount spells (a fresh level-12 bot had `SKILL_RIDING` 150 and knew spell 458 before any bot code ran), so the bot-side path fills gaps (level-tier riding, a mount the core says it can summon) and casts the summon when riding beats walking; the estimate prints the real speed (`already mounted, 14.0 yd/s`) and prices an already-mounted bot at the speed it has|
@@ -2484,6 +2497,71 @@ Not covered, and still waiting for a mode: **scripted rides and vehicles** (`Ent
 (`CMSG_MOVE_SPLINE_DONE`), **mage teleports / teleport items** (`useitem`), and Zygor's per-step
 `nohearth` switch. Such a hop lands in the ledger as `no_travel_mode`.
 
+### Travel executor: the portal lands a bot, and the cross-map taxi (patch 0063, 2026-09-25)
+
+Item 5's residual, both halves.
+
+**The portal mode lands.** Patch 0060 shipped the index, the price and the plan, but the *landing*
+was never observed, and the three portals that were tried looked like the mode was broken (the
+620xxx Stormwind portal-room objects "accepted the cast and never moved the bot", the Hellfire
+portal refused with `SPELL_FAILED_PREVENTED_BY_MECHANIC`). Driven by the plan instead of a manual
+cast probe it lands, and the earlier "nothing happened" was the probe: the portal's spell has a cast
+time and ends in a *far* teleport, which the plan's phase 2 waits out (casting → teleport pending →
+the framework's own acknowledgement) before it verifies the landing. Live, a bot parked in the
+Stormwind portal room with a Thaldraszus cursor:
+
+```
+Bot 'Bruce' travelling to map 2444 ... by portal: 1001 s (portal 'Portal to Valdrakken' (entry 620458, spell 393590), walk 0 yd to it + 8670 yd from the landing)
+Bot 'Bruce' step 0 stepped into portal 'Portal to Valdrakken' (entry 620458, spell 393590), the teleport is in flight
+Bot 'Bruce' step 0 took the portal (entry 620458) and landed on map 2444 at (248, -1065)
+Bot 'Bruce' arrived on map 2444 for guide '...Intro & The Waking Shores (Full Zone)'; continuing the route there
+```
+
+**The cross-map taxi.** The mode was not broken but *disabled*: the estimate refused any destination
+on another map (`taxi n/a (destination on map 1)`), and the route-travel path acted only on the two
+map-changing modes it knew (portal, transit), so a picked taxi fell through to "no travel mode
+crosses". Three pieces:
+
+* **the price**: a cross-map hop is priced like an on-map one — the source node has to be on the
+  bot's map (it walks to that flight master), the destination node on the destination's map, and the
+  core's own graph (`TaxiPathGraph::GetCompleteNodeRoute`) decides whether a route exists. The walk
+  from the landing node is the great-circle distance and the note says `approx path` (there is no
+  navmesh on the far map), and a route leg whose nodes change maps is priced with LibRover's own
+  cross-continent figure (`TAXI_MAP_CHANGE_SECONDS = 20`) instead of the meaningless distance
+  between two coordinate spaces (a leg that is *only* a map change used to fail as "no path data");
+* **the route travel**: `BotQuestMgr::UpdateRouteTravel` now acts on a picked taxi, starting the same
+  plan the step-level travel uses (`UpdateTaxiPlan`: walk to the master → board → wait for
+  `m_taxi` → land);
+* **the map change itself** (`BotMgr::ContinueTaxiAtMapBoundary`): a flight's spline ends at the map
+  end and the only thing that continues it is the client's `CMSG_MOVE_SPLINE_DONE` —
+  `HandleMoveSplineDoneOpcode` reads the boundary off the flight generator and teleports the player
+  onto the next map. A socket-less bot never sends that packet, so a cross-map flight stands at the
+  boundary forever. The helper makes the same decision (the flight's destination is on another map,
+  or the current node carries `TAXI_PATH_NODE_FLAG_TELEPORT`) and does the same work
+  (`SetCurrentNodeAfterTeleport` → `SkipCurrentNode` → `TeleportTo`); the far teleport it starts is
+  completed by the existing `AcknowledgeTeleport`, and the worldport handler's own "flight fast
+  teleport case" re-initializes the flight on the new map;
+* **the plan's watchdog**: a plan that is demonstrably *under way* is no longer dropped for age. The
+  15-minute budget was killing long flights (the Stormwind → Auberdine route is 11 hops and 965 s of
+  *air time*), and the budget exists to bound a plan that is *stuck* (a flight in the air, a cast in
+  flight and a ride are all progress).
+
+Live (Varien, human, Goldshire, Darkshore cursor):
+
+```
+Bot 'Varien' travelling to map 1 for guide '...Kalimdor\Darkshore (5-70)' by taxi: 1049 s (node 582 -> 26, 11 hop(s), 965 s in the air, fare 80182 copper, walk 22 yd to the master + 344 yd from the landing, approx path)
+```
+
+The fare is the core's own (`TaxiPath.Cost` per hop) and truthfully steep — a level-7 bot needs
+**80 182 copper** for that trip, so the cross-map taxi is a rich bot's mode: a poor bot's price for
+the same crossing is the boat, which is what the estimate then picks.
+
+**A trap this exposed**: a bot that logs out *mid-flight* comes back flying — `Player::LoadFromDB`
+restores `characters.taxi_path` and `ContinueTaxiFlight` rebuilds the remaining route — and the taxi
+plan *waits* for that flight to land instead of boarding a new one (correct: the core refuses a
+second flight). A verification must clear `characters.taxi_path` first, or it will spend half an
+hour watching someone else's flight (which is exactly what happened here).
+
 ### Two stall fixes (2026-09-25, patches 0044/0045)
 
 Two defects found while watching the five-bot pool, both now shipped.
@@ -3499,7 +3577,14 @@ and is what the Dockerfile applies.
   type-level or `EQUIP_ERR_CANT_EQUIP_LEVEL_I` gate), never sells quest/key/protected/heirloom
   items, containers or zero-price items, does not scan worn equipment, and runs both under bag
   pressure and on a `Bot.AutoSell.Interval` sweep from `BotAI`; `Bot.AutoSell.MaxQuality` becomes
-  the fallback for a bot the advisor cannot judge).
+  the fallback for a bot the advisor cannot judge), and
+  `0063-Bots-the-cross-map-taxi-the-map-change-a-client-trig.patch` (item 5's residual, the taxi
+  half: the estimate prices an off-map hop (source node on the bot's map, destination node on the
+  destination's map, a map-changing leg at `TAXI_MAP_CHANGE_SECONDS`, the landing walk marked
+  `approx`), `BotQuestMgr::UpdateRouteTravel` acts on a picked taxi,
+  `BotMgr::ContinueTaxiAtMapBoundary` performs the map-boundary step that only the client's
+  `CMSG_MOVE_SPLINE_DONE` would trigger, the plan watchdog leaves a plan that is demonstrably under
+  way alone, and the route travel waits for the landing before it resumes).
   Patches are applied in lexical order.
 - **Development happens on a local `bots` branch** in `trinitycore/`, managed by
   `local_sql_fixes/cpp/work.sh` (`start` seeds the branch from the series with one commit
@@ -5148,4 +5233,44 @@ bot sell:   2026-09-25: patch 0062 — **the bots sell what the gear advisor doe
              on quest 26209 still carry the quest item they need (`58362`), i.e. nothing protected
              was sold. Series is 62 patches; `apply-patches.sh --check` OK; the live config's
              stopgap `Bot.AutoSell.MaxQuality = 3` was reverted to `1` (the advisor decides now).
+bot taxi:   2026-09-25: patch 0063 — **the cross-map taxi**, and the portal mode's *landing*
+             (roadmap item 5's residual, both halves). The taxi was *disabled* across maps rather
+             than broken: the estimate refused any off-map destination
+             (`taxi n/a (destination on map 1)`) and `BotQuestMgr::UpdateRouteTravel` acted only on
+             portal/transit, so a picked taxi (`-> taxi` in the estimate line) fell through to
+             "no travel mode crosses" and a `no_travel_mode` ledger row. Five pieces:
+             (a) the estimate prices an off-map hop - source node on the bot's map, destination node
+             on the destination's map, the landing walk the great-circle distance marked `approx`
+             (there is no navmesh on the far map), and a map-changing leg priced with LibRover's own
+             cross-continent figure (`TAXI_MAP_CHANGE_SECONDS = 20`) instead of the meaningless
+             distance between two coordinate spaces (a leg that is *only* a map change used to fail
+             as "the taxi route has no path data"); (b) `UpdateRouteTravel` starts the same taxi plan
+             the step-level travel uses; (c) `BotMgr::ContinueTaxiAtMapBoundary` performs the *map
+             change*, because a flight's spline ends at the map end and only the client's
+             `CMSG_MOVE_SPLINE_DONE` continues it (`HandleMoveSplineDoneOpcode` reads the boundary
+             off the flight generator and does `SetCurrentNodeAfterTeleport` -> `SkipCurrentNode` ->
+             `TeleportTo`); the far teleport it starts is completed by `AcknowledgeTeleport` and the
+             worldport handler's "flight fast teleport case" re-initializes the flight on the new
+             map; (d) the plan watchdog no longer drops a plan that is demonstrably under way (a
+             flight in the air, a cast in flight, a ride) - the 15-minute budget was killing a 965 s
+             flight; (e) the route travel holds the route while the bot is still a passenger, so a
+             step cannot issue a point move that would replace the flight generator (it owns the
+             *active* movement slot).
+             Verified live (Varien, human level 7, parked at Goldshire, Darkshore cursor):
+             `Bot 'Varien' travelling to map 1 for guide '...Kalimdor\Darkshore (5-70)' by taxi: 1049 s (node 582 -> 26, 11 hop(s), 965 s in the air, fare 80182 copper, walk 22 yd to the master + 344 yd from the landing, approx path)`
+             -> `step 0 boarded the taxi (11 hop(s), node 582 -> 26)` -> `taxi flight reached the map
+             boundary; continuing onto map 1 at node 7 of path 2301 (the spline-done a client would
+             send)` -> `arrived on map 1 for guide '...Darkshore (5-70)'; continuing the route
+             there`. The fare is the core's own per-hop `TaxiPath.Cost` and truthfully steep
+             (80 182 copper), so a poor bot's price for the same crossing is the boat.
+             The *portal* landing is verified in the same session: a bot parked in the Stormwind
+             portal room with a Thaldraszus cursor took `Portal to Valdrakken` (entry 620458, spell
+             393590) and `landed on map 2444 at (248, -1065)` - the earlier "accepts the cast and
+             never moves the bot" was the *manual probe*, not the portal (the spell has a cast time
+             and ends in a far teleport, which the plan's phase 2 waits out before verifying the
+             landing). Trap recorded for the next travel verification: a bot logged out *mid-flight*
+             comes back flying (`characters.taxi_path` is restored by `Player::LoadFromDB` and
+             `ContinueTaxiFlight` rebuilds the rest of the route) and the plan *waits* for that
+             flight instead of boarding a new one, so clear `characters.taxi_path` first or you will
+             watch someone else's flight for half an hour, as happened here.
 ```

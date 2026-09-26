@@ -20,7 +20,7 @@ See the handoff note at the end of this file.
 | # | item | ease | payoff | live evidence |
 |---|---|---|---|---|
 | 1 | **2** — ClassCodex per-spec condition rows | M–L | M–L | 🔶 the **placement** half (2026-09-25, `PRIORITY_OVERRIDES`) and the **situation** half (the same day: six AoE-on-a-single-target steps turned into `min_targets` gates, plus havoc's demon-form steps) are done and verified live; what remains is the *stack/proc* gates, which need a `self_aura_stacks` column and the spec's proc passives learned |
-| 2 | **5** residual — a portal that lands a bot, the cross-map taxi, teleport items | M | **L** | 🔶 slices 1–5 shipped and verified live (`0043`, `0051`, `0057`, `0058`, **`0060`**): estimates, the hearthstone, the taxi, the mount, **the portal + transit modes and the cross-map route travel** (a bot now travels to a guide on another continent — `Varien` rode the Menethil boat to Theramore on map 1, and a Blasted Lands cursor on map 1 priced portal 149 s vs boat 753 s). What is left: the portal's *landing* was not observed live (the 620xxx portal-room objects accept the cast and never move the bot, the Hellfire portal refuses with `PREVENTED_BY_MECHANIC` (172), phased portals are correctly excluded), plus teleport items / mage teleports, the cross-map taxi's `CMSG_MOVE_SPLINE_DONE`, measured (not estimated) hop times and Zygor's `nohearth` |
+| 2 | **5** residual — teleport items / mage teleports, Zygor's `nohearth`, measured hop times | M | **L** | 🔶 slices 1–6 shipped and verified live (`0043`, `0051`, `0057`, `0058`, `0060`, **`0063`**): estimates, the hearthstone, the taxi, the mount, the portal + transit modes, cross-map route travel — and now **the portal lands a bot** (`took the portal (entry 620458) and landed on map 2444`) and **the cross-map taxi flies** (`Varien` Goldshire → Auberdine: 11 hops, 965 s of air, fare 80 182 copper, `taxi flight reached the map boundary; continuing onto map 1 at node 7 of path 2301`). What is left is the other crossing modes: an item or a `Teleport:` spell the bot could cast (`useitem`), Zygor's per-step `nohearth`, measured (rather than estimated) hop times, and scripted rides / vehicles |
 | 3 | **6** residual — `PROGRESS_BAR` objectives | M–L | M | ❌ open — 668 guide steps / 242 quests; partial credit exists, the completion condition does not (`GAMEOBJECT` + `TALKTO` shipped as `0046`–`0048`, `CRITERIA_TREE` is core-credited by design, patch 0055) |
 | 4 | **12** Chromie Time port | **L** | L (structural) | ⛔ not started — the prerequisite for scaled levelling, the guides' dungeon legs and the `Dungeoning` goal; the StefalWoW fork supplies every layer by reference |
 
@@ -141,7 +141,7 @@ the pool from ~0 to 31 casts in the first minute. Nothing in this item's data wo
 been observed before that.
 
 
-### 5. Travel optimizer: flight master vs walking vs mount vs hearthstone vs portal vs boat — 🔶 slices 1–5 shipped (patches 0043, 0051, 0057, 0058, 0060); a portal that lands a bot, the cross-map taxi and teleport items are open
+### 5. Travel optimizer: flight master vs walking vs mount vs hearthstone vs portal vs boat — 🔶 slices 1–6 shipped (patches 0043, 0051, 0057, 0058, 0060, **0063**): the portal lands a bot and the cross-map taxi flies; what is left is teleport items / mage teleports, Zygor's `nohearth` and measured hop times
 
 Investigated 2026-09-25. Zygor does *not* hardcode a mode: guide steps only say **where**
 to go (`fly <name>`, `goto <name>`, and a per-step `nohearth` switch), and the addon's
@@ -308,14 +308,29 @@ transit and cross-map route travel*; the short version:
   "unresolved", so every EK guide was unreachable. `BotGuideRoute::MAP_UNKNOWN` is the sentinel now
   and the resolved-guide-map count went 533 → 569.
 
-**Still open (the rest of this item).** A **portal that lands a bot**: every portal this dataset
-offered either refused the use (`SPELL_FAILED_PREVENTED_BY_MECHANIC` on the Hellfire Peninsula
-portal), accepted the cast and did nothing (the 620xxx Stormwind portal-room objects), or is phased
-(correctly excluded at load, e.g. the Stormwind Hyjal portal) - the index, the pricing and the plan
-are verified, the landing is not. Also open: **teleport items / mage teleports** (`useitem`), the
-**Zygor per-step `nohearth`** switch, measuring hop times instead of estimating them, and the
-**cross-map taxi**: a flight whose path leaves the map needs the generator's own boundary handshake
-(`CMSG_MOVE_SPLINE_DONE`) in addition to the far acks patch 0057 now synthesizes. Until those land,
+**Still open (the rest of this item).** The two gaps this item named are closed (patch 0063):
+
+* **a portal that lands a bot — done.** The earlier "accepts the cast and never moves the bot" was
+  the *probe*, not the portal: the portal's spell has a cast time and ends in a far teleport, and the
+  plan's phase 2 is what waits it out. Driven by the plan, `Bruce` (Stormwind portal room,
+  Thaldraszus cursor) walked 0 yd to `Portal to Valdrakken` (entry 620458, spell 393590), stepped in
+  and **landed on map 2444** (`took the portal ... and landed on map 2444 at (248, -1065)`), then
+  continued the route there. The Hellfire portal's `SPELL_FAILED_PREVENTED_BY_MECHANIC` (172) and the
+  correctly-excluded phased portals are dataset quirks, not mode defects.
+* **the cross-map taxi — done.** It was *disabled*, not broken: the estimate refused any off-map
+  destination and the route travel acted only on portal/transit. Now the price covers an off-map hop
+  (source node on the bot's map, destination node on the destination's map, a map-changing leg at
+  `TAXI_MAP_CHANGE_SECONDS`, the landing walk marked `approx`), the route travel acts on a picked
+  taxi, and `BotMgr::ContinueTaxiAtMapBoundary` performs the map-boundary step a client triggers with
+  `CMSG_MOVE_SPLINE_DONE`. `Varien` flew Goldshire → Auberdine: 11 hops, 965 s of air, fare 80 182
+  copper (the core's own per-hop cost — truthfully steep for a level-7 bot), and
+  `taxi flight reached the map boundary; continuing onto map 1 at node 7 of path 2301` →
+  `arrived on map 1 for guide '...Darkshore (5-70)'`.
+
+Also open: **teleport items / mage teleports** (`useitem`: an item or a known `Teleport:` spell the
+bot could cast), the **Zygor per-step `nohearth`** switch, **measuring hop times instead of
+estimating them** (LibTaxi's own approach: record each flight's wall-clock duration per node pair),
+and scripted rides / vehicles (`Enter the Deadmines`, Mathel's Flying Machine). Until those land,
 such a hop is what the ledger's `no_travel_mode` rows are for.
 
 **A cross-map mode has one prerequisite the near-teleport work exposed (patch 0053).** A *near*
@@ -527,4 +542,37 @@ series; the live config's stopgap `Bot.AutoSell.MaxQuality = 3` was reverted to 
   `.bots gear` handler: print `proto->GetQuality()/GetClass()/GetSubClass()/GetInventoryType()` for
   `ForEachItem(ItemSearchLocation::Inventory)` plus the equipment (`EQUIPMENT_SLOT_START..END`) and
   container (`INVENTORY_SLOT_BAG_START..REAGENT_BAG_SLOT_END`) slots.
+
+
+## Handoff update (2026-09-25, session 6)
+
+**Series: 63 patches** (`0063-Bots-the-cross-map-taxi-the-map-change-a-client-trig.patch`);
+`trinitycore/` is back on `master` and the series applies cleanly; the image was rebuilt from the
+series; the live config's test-only `Bot.AutoLogin.Max = 20` is back to `5` and the test bots are
+parked.
+
+* **Item 5's two named gaps are closed** (the item carries the detail):
+  * **the portal lands a bot** — the earlier "accepts the cast and never moves the bot" was the
+    *manual probe*, not the portal: the spell has a cast time and ends in a far teleport, which the
+    plan's phase 2 waits out. Driven by the plan, a bot in the Stormwind portal room took `Portal to
+    Valdrakken` (entry 620458, spell 393590) and **landed on map 2444 at (248, -1065)**, then
+    continued the route there.
+  * **the cross-map taxi flies** — the mode was *disabled*, not broken (the estimate refused off-map
+    destinations; the route travel acted only on portal/transit). Now: off-map pricing (a
+    map-changing leg at `TAXI_MAP_CHANGE_SECONDS`, the landing walk marked `approx`), the route-travel
+    taxi branch, and `BotMgr::ContinueTaxiAtMapBoundary` doing the map-boundary work of
+    `CMSG_MOVE_SPLINE_DONE`. Verified: `Varien` Goldshire → Auberdine (11 hops, 965 s of air, fare
+    80 182 copper) → `taxi flight reached the map boundary; continuing onto map 1 at node 7 of path
+    2301` → `arrived on map 1 for guide '...Darkshore (5-70)'`.
+* **Cost of a crossing, measured**: the fare is the core's own `TaxiPath.Cost` — 80 182 copper for
+  Stormwind → Auberdine — so a levelling bot takes the boat; the taxi is a rich bot's mode.
+* **Trap for the next travel verification**: a bot logged out *mid-flight* comes back flying
+  (`characters.taxi_path` restored, the rest of the route rebuilt) and the taxi plan *waits* for that
+  flight — clear `characters.taxi_path` first or the run watches someone else's flight (which cost
+  half an hour here before the reset).
+* **What is left in item 5**: teleport items / mage `Teleport:` spells, Zygor's per-step `nohearth`,
+  measured (LibTaxi-style) hop times, scripted rides / vehicles.
+* **Test state**: `Bruce` (parked, moved to the Stormwind portal room on map 0) and `Varien` (parked
+  on map 1 with the Darkshore cursor; its money was raised to 200 000 for the fare test and is back
+  to 4 200) — both `enabled = 0`, so the documented five-bot pool is unchanged.
 
