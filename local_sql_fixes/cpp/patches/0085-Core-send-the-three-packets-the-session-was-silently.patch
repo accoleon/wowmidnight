@@ -1,0 +1,50 @@
+From 8f203f1c6f24bb72fcac1176277e904e10a314c4 Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Sat, 26 Sep 2026 14:15:15 -0700
+Subject: [PATCH] Core: send the three packets the session was silently
+ refusing
+
+Sweeping every server packet the game code constructs (610) against the opcodes registered STATUS_UNHANDLED (693)
+found exactly three packets the core builds and WorldSession::SendPacket then refuses to send: SMSG_SET_CTR_OPTIONS,
+SMSG_ARTIFACT_RESPEC_PROMPT and SMSG_TALENTS_INVOLUNTARILY_RESET. STATUS_NEVER is the correct status for an opcode
+the server sends (DEFINE_SERVER_OPCODE_HANDLER only allows NEVER/UNHANDLED, and UNHANDLED is what drops it).
+
+SMSG_SET_CTR_OPTIONS was also marked CONNECTION_TYPE_INSTANCE; SendPacket indexes m_Socket[handler->ConnectionType]
+and a normal player has only a realm socket, so it would have been dropped a second way. It now matches its sibling
+SMSG_CHROMIE_TIME_SELECT_EXPANSION_SUCCESS. This is what made a Chromie Time campaign selection show nothing in the
+client (roadmap item 67): the confirmation packet (0084) and this block are both needed.
+---
+ src/server/game/Server/Protocol/Opcodes.cpp | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/src/server/game/Server/Protocol/Opcodes.cpp b/src/server/game/Server/Protocol/Opcodes.cpp
+index 1ba5fab896..57a44133ea 100644
+--- a/src/server/game/Server/Protocol/Opcodes.cpp
++++ b/src/server/game/Server/Protocol/Opcodes.cpp
+@@ -1242,7 +1242,7 @@ void OpcodeTable::InitializeServerOpcodes()
+     DEFINE_SERVER_OPCODE_HANDLER(SMSG_ARENA_PREP_OPPONENT_SPECIALIZATIONS,                          STATUS_UNHANDLED,   CONNECTION_TYPE_REALM);
+     DEFINE_SERVER_OPCODE_HANDLER(SMSG_ARTIFACT_ENDGAME_POWERS_REFUNDED,                             STATUS_UNHANDLED,   CONNECTION_TYPE_REALM);
+     DEFINE_SERVER_OPCODE_HANDLER(SMSG_ARTIFACT_FORGE_ERROR,                                         STATUS_UNHANDLED,   CONNECTION_TYPE_REALM);
+-    DEFINE_SERVER_OPCODE_HANDLER(SMSG_ARTIFACT_RESPEC_PROMPT,                                       STATUS_UNHANDLED,   CONNECTION_TYPE_REALM);
++    DEFINE_SERVER_OPCODE_HANDLER(SMSG_ARTIFACT_RESPEC_PROMPT,                                       STATUS_NEVER,   CONNECTION_TYPE_REALM);
+     DEFINE_SERVER_OPCODE_HANDLER(SMSG_ARTIFACT_XP_GAIN,                                             STATUS_NEVER,       CONNECTION_TYPE_REALM);
+     DEFINE_SERVER_OPCODE_HANDLER(SMSG_ATTACKER_STATE_UPDATE,                                        STATUS_NEVER,       CONNECTION_TYPE_INSTANCE);
+     DEFINE_SERVER_OPCODE_HANDLER(SMSG_ATTACK_START,                                                 STATUS_NEVER,       CONNECTION_TYPE_INSTANCE);
+@@ -2385,7 +2385,7 @@ void OpcodeTable::InitializeServerOpcodes()
+     DEFINE_SERVER_OPCODE_HANDLER(SMSG_SET_AI_ANIM_KIT,                                              STATUS_NEVER,       CONNECTION_TYPE_INSTANCE);
+     DEFINE_SERVER_OPCODE_HANDLER(SMSG_SET_ANIM_TIER,                                                STATUS_NEVER,       CONNECTION_TYPE_INSTANCE);
+     DEFINE_SERVER_OPCODE_HANDLER(SMSG_SET_CHR_UPGRADE_TIER,                                         STATUS_UNHANDLED,   CONNECTION_TYPE_REALM);
+-    DEFINE_SERVER_OPCODE_HANDLER(SMSG_SET_CTR_OPTIONS,                                              STATUS_UNHANDLED,   CONNECTION_TYPE_INSTANCE);
++    DEFINE_SERVER_OPCODE_HANDLER(SMSG_SET_CTR_OPTIONS,                                              STATUS_NEVER,   CONNECTION_TYPE_REALM);
+     DEFINE_SERVER_OPCODE_HANDLER(SMSG_SET_CURRENCY,                                                 STATUS_NEVER,       CONNECTION_TYPE_INSTANCE);
+     DEFINE_SERVER_OPCODE_HANDLER(SMSG_SET_DF_FAST_LAUNCH_RESULT,                                    STATUS_UNHANDLED,   CONNECTION_TYPE_REALM);
+     DEFINE_SERVER_OPCODE_HANDLER(SMSG_SET_DUNGEON_DIFFICULTY,                                       STATUS_NEVER,       CONNECTION_TYPE_REALM);
+@@ -2480,7 +2480,7 @@ void OpcodeTable::InitializeServerOpcodes()
+     DEFINE_SERVER_OPCODE_HANDLER(SMSG_SUSPEND_COMMS,                                                STATUS_UNHANDLED,   CONNECTION_TYPE_REALM);
+     DEFINE_SERVER_OPCODE_HANDLER(SMSG_SUSPEND_TOKEN,                                                STATUS_NEVER,       CONNECTION_TYPE_INSTANCE);
+     DEFINE_SERVER_OPCODE_HANDLER(SMSG_SYNC_WOW_ENTITLEMENTS,                                        STATUS_UNHANDLED,   CONNECTION_TYPE_REALM);
+-    DEFINE_SERVER_OPCODE_HANDLER(SMSG_TALENTS_INVOLUNTARILY_RESET,                                  STATUS_UNHANDLED,   CONNECTION_TYPE_REALM);
++    DEFINE_SERVER_OPCODE_HANDLER(SMSG_TALENTS_INVOLUNTARILY_RESET,                                  STATUS_NEVER,   CONNECTION_TYPE_REALM);
+     DEFINE_SERVER_OPCODE_HANDLER(SMSG_TAXI_NODE_STATUS,                                             STATUS_NEVER,       CONNECTION_TYPE_REALM);
+     DEFINE_SERVER_OPCODE_HANDLER(SMSG_TEXT_EMOTE,                                                   STATUS_NEVER,       CONNECTION_TYPE_INSTANCE);
+     DEFINE_SERVER_OPCODE_HANDLER(SMSG_THREAT_CLEAR,                                                 STATUS_NEVER,       CONNECTION_TYPE_REALM);

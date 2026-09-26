@@ -75,6 +75,7 @@ written, not by number) or to [`ROADMAP-done.md`](ROADMAP-done.md) for shipped w
 | 68 | open | a timeline'd character and the LFG random pool's era mask (patch 0075 restored the pool, so the mask is finally observable; `Amelia` is `df` yet queued `Random Classic Dungeon`) |
 | 69 | open - **content, needs your call** | the Dragon Isles instances are empty: `world.creature` has 0 spawns for maps 2519/2516/2520/2527, so a party can enter Neltharus and find nothing to fight |
 | 70 | open - small tooling fix | `wowdb2`: `LFGDungeons.db2`'s `Name` column decodes one `record_size` off (names come out as suffixes); numerics are correct, `Map.db2` is fine |
+| 71 | open - **needs your call** | entering a Chromie Time campaign pushes no quests into the log (retail adds the campaign's intro quests); this core implements no such push |
 | 66 | open, low priority | a worldserver **shutdown** with bots in the world asserts in `Object.h:411 GetMap` (bot player, Eastern Kingdoms) |
 | 71 | ✅ done (slice `slice-prereq`) | `prereq_missing` per chain head: a coordinate-less guide step had no walk target (`MoveToResolved` now falls back to the giver/ender's nearest spawn) and the successor cascade missed a race/class-variant prerequisite; the 5 missing quest-giver spawns are staged in `local_sql_fixes/world-staging/` — item 71 in [`ROADMAP-done.md`](ROADMAP-done.md) |
 
@@ -1646,7 +1647,30 @@ dropped for **every** client, and the client can never show or confirm the campa
 in. The fix is the registration status (`STATUS_LOGGEDIN`, as the other logged-in server opcodes use) - a one-line
 change shipped with this pass as patch 0084.
 
-**Not yet verified from the client** (and it cannot be from here): what the client does once that packet arrives -
+**Second half, found by the user's own test (2026-09-26):** with 0084 in, the *confirmation* arrives but the client
+still showed **nothing** - no sound, no hourglass animation, no campaign state - because the packet that carries the
+timeline block was dropped as well:
+
+```
+Prevented sending disabled opcode [SMSG_SET_CTR_OPTIONS 0x450373] to [Player: Amelia ...]
+```
+
+`SMSG_SET_CTR_OPTIONS` had the same `STATUS_UNHANDLED` registration, **and** it was marked
+`CONNECTION_TYPE_INSTANCE` while a normal player has only a realm socket (`WorldSession::SendPacket` indexes
+`m_Socket[handler->ConnectionType]`), so it would have been dropped a second way even at the right status. Both
+fixed in patch 0085, so the block now reaches the client.
+
+The same pass swept the whole class - every opcode the game code *constructs* (610 of them) intersected with those
+registered `STATUS_UNHANDLED` (693) - and found exactly **three** such packets, all fixed in 0085:
+`SMSG_SET_CTR_OPTIONS`, `SMSG_ARTIFACT_RESPEC_PROMPT`, `SMSG_TALENTS_INVOLUNTARILY_RESET`.
+
+**Still expected to be missing after 0085:** retail also pushes the campaign's intro quests into the quest log when
+a timeline is entered, and this core implements no such push - see item 71, so the quest-log additions are not a
+packet problem.
+
+**What a client can still confirm** -
+
+**Original note on the client-side check:** what the client does once that packet arrives -
 whether the campaign UI marks the active timeline and whether the CTR block applies cleanly, versus the server-side
 fields `UiChromieTimeExpansionID` / `CTROptions` that patch 0065 verified. That check belongs to the reporting user
 after the fix is promoted, and is the remaining "only a real client can confirm" gap this item exists for.
@@ -1689,3 +1713,18 @@ difficulty pairing taken from it is what the entrance rows were built on, and it
 own log), and `Map.db2` decodes correctly, so the workaround today is to take names from `Map.db2` or the core's
 log. Small, self-contained fix in `dev-tools/wowdb2` (item 51) - and worth a name assertion in its tests so a
 layout drift of this kind fails loudly.
+
+### 71. Entering a Chromie Time campaign pushes no quests (new 2026-09-26)
+
+Retail's campaign activation is *more* than the CTR block: the client is told the timeline (patches 0065/0084/0085)
+**and** the campaign's intro quests appear in the quest log. This core implements no quest push for a timeline
+change - `Player::SetChromieTime` writes the update fields, the CTR block, the conditional flags and the phasing,
+and nothing touches the quest log - so a character entering the Dragon Isles campaign gets the UI state and no
+quests. Reported by the user as part of "no indication at all", and recorded rather than dropped.
+
+Doing it properly needs data this world DB does not obviously carry: which quests a campaign pushes (retail drives
+it from campaign/QuestLine data and the client's own tables), plus a server-side push with the usual validity checks
+(`Player::AddQuest`). Options: (a) accept it - the timeline's *effects* (content tuning, scaling, the dungeon pool,
+the CTR block) do not depend on the quest log; (b) wire the Dragon Isles campaign's intro quest manually in world
+SQL for each faction, if the guide/quest data supports it; (c) implement a generic per-campaign push from a small
+table.
