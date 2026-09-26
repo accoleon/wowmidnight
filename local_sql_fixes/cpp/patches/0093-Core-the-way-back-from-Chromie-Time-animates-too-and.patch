@@ -1,0 +1,73 @@
+From c1ca7e285f7456d9fa5311efe8835d160c4b1a58 Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Sat, 26 Sep 2026 14:45:20 -0700
+Subject: [PATCH] Core: the way back from Chromie Time animates too, and only
+ the chosen era's breadcrumb lingers
+
+Two client-test findings. (1) "Return to the present" played nothing: no UIChromieTimeExpansionInfo
+record exists for the present, and every misc-0 selection spell has no spell visual at all (verified in
+the client data), so the deselect needs its own animation - spell 335595 "Selected the Present", which
+does carry one. It is a pure visual (the state is cleared by the misc-0 selection spell), cast only so
+the client has something to play. (2) Selecting a campaign now takes the *other* eras' incomplete intro
+quests out of the log (a rewarded one stays), matching retail and making the re-offer work the second
+time too: Player::OfferChromieTimeIntroQuest only hands a quest over while GetQuestStatus is NONE, so a
+lingering incomplete breadcrumb would otherwise block its own era's next offer.
+---
+ src/server/game/Entities/Player/Player.cpp | 30 ++++++++++++++++++++++
+ 1 file changed, 30 insertions(+)
+
+diff --git a/src/server/game/Entities/Player/Player.cpp b/src/server/game/Entities/Player/Player.cpp
+index b780be62d9..78385028a6 100644
+--- a/src/server/game/Entities/Player/Player.cpp
++++ b/src/server/game/Entities/Player/Player.cpp
+@@ -31915,6 +31915,21 @@ void Player::OfferChromieTimeIntroQuest(int32 expansionId)
+             continue;
+ 
+         uint32 const questId = (GetTeam() == ALLIANCE) ? intro.AllianceQuest : intro.HordeQuest;
++
++        // Retail keeps only the chosen era's breadcrumb: switching timelines takes the other eras'
++        // *incomplete* intro quests out of the log (a rewarded one stays), so re-entering that era
++        // hands its own over again - which is exactly the GetQuestStatus(questId) == NONE case below.
++        for (ChromieIntroQuest const& other : introQuests)
++        {
++            uint32 const otherQuestId = (GetTeam() == ALLIANCE) ? other.AllianceQuest : other.HordeQuest;
++            if (otherQuestId != questId && GetQuestStatus(otherQuestId) == QUEST_STATUS_INCOMPLETE)
++            {
++                TC_LOG_INFO("bots", "Chromie Time: removing the incomplete {} intro quest {} from the log (player {})",
++                    other.ExpansionId, otherQuestId, GetName());
++                RemoveActiveQuest(otherQuestId, false);
++            }
++        }
++
+         Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
+         if (!quest)
+             return;
+@@ -31931,6 +31946,13 @@ void Player::OfferChromieTimeIntroQuest(int32 expansionId)
+     }
+ }
+ 
++/// Leaving every timeline shares one animation and no UIChromieTimeExpansionInfo record carries it
++/// (there is no record for "the present"). Spell 335595 "Selected the Present" is that animation - a
++/// live client test and the user's own reference for it - and it has a spell visual while every
++/// misc-0 selection spell has none (verified in the client data). Pure visual: the state is cleared
++/// by the misc-0 selection spell, so this one is cast only so the client has something to play.
++static constexpr uint32 CHROMIE_PRESENT_VISUAL_SPELL = 335595;
++
+ void Player::CastChromieTimeSpell(int32 expansionId)
+ {
+     // The client data maps a timeline (a UIChromieTimeExpansionInfo record id) to the spell that
+@@ -31976,6 +31998,14 @@ void Player::CastChromieTimeSpell(int32 expansionId)
+             CastSpell(this, uint32(entry->SpellID), true);
+         }
+ 
++    // The way back has no record to read a spell from, so its animation is the one fixed id above.
++    if (expansionId <= 0 && sSpellMgr->GetSpellInfo(CHROMIE_PRESENT_VISUAL_SPELL, DIFFICULTY_NONE))
++    {
++        TC_LOG_INFO("bots", "Chromie Time: casting the 'return to the present' visual spell {} (player {})",
++            CHROMIE_PRESENT_VISUAL_SPELL, GetName());
++        CastSpell(this, CHROMIE_PRESENT_VISUAL_SPELL, true);
++    }
++
+     // The effect writes the state; if the cast was refused (a spell the client cannot use, a
+     // missing SpellInfo) the selection must not be silently half-applied.
+     if (m_activePlayerData->UiChromieTimeExpansionID != expansionId)
