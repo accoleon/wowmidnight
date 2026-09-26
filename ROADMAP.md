@@ -80,7 +80,7 @@ written, not by number) or to [`ROADMAP-done.md`](ROADMAP-done.md) for shipped w
 | 72 | ✅ done (slice `slice-prereq`) | `prereq_missing` per chain head: a coordinate-less guide step had no walk target (`MoveToResolved` now falls back to the giver/ender's nearest spawn) and the successor cascade missed a race/class-variant prerequisite; the 5 missing quest-giver spawns are `local_sql_fixes/world/2026_09_26_07_world_northern_stranglethorn_quest_givers.sql` (the auto-updater applies it at the next restart) — item 72 in [`ROADMAP-done.md`](ROADMAP-done.md) |
 | 73 | open - small hardening | the controller's ten function-static caches are unlocked while maps update on 4 threads (a `std::unordered_map` data race); a mutex per cache or a per-map cache |
 | 74 | open - feature, large | the client's Group Finder *list* (`CMSG_LFG_LIST_*`) is unimplemented (both opcodes `STATUS_UNHANDLED`); the **queue** works - drive LFG tests through it |
-| 75 | open - core + bot | `SatisfyQuestPreviousQuest` refuses a quest whose prerequisite this race/class can never obtain (583 behind the Horde-only 26340); fix the core rule and mirror it in the bot's gate |
+| 75 | ✅ done 2026-09-26 | a prerequisite may not narrow a quest's own declared availability (0092 + 0094, both gates); verified live on 583 |
 
 Shipped rows of this ranking — and every other shipped item, under the **same numbers** — live in
 [`ROADMAP-done.md`](ROADMAP-done.md) with their design, evidence and patch number.
@@ -1744,6 +1744,14 @@ and has **no** `SpellXSpellVisual` row; the record's own `SpellID` (452212 df, 3
 client-visible half and has one. Casting only the first moved the timeline silently - a live test showed the
 gossip window closing with no animation or sound. Both are cast now (verified from the client data with
 `dev-tools/wowdb2`: 452212/325537 have exactly one visual row each, 1153218/832117 none).
+**Fifth layer: the way back, and the breadcrumbs of the eras you left (2026-09-26, patch 0093, from two live client tests).**
+`Return to the present` played nothing: there is no `UIChromieTimeExpansionInfo` record for the present and every
+*misc-0* selection spell has **no** spell visual (verified in the client data), so the deselect needs its own animation -
+spell **335595 "Selected the Present"**, which does carry one (the user's own reference, confirmed in the data). It is a
+pure visual (the state is cleared by the misc-0 selection spell), cast only so the client has something to play. And
+selecting a campaign now takes the **other eras' incomplete intro quests** out of the log, matching retail: they are
+*removed*, not failed, because the offer's own gate is `GetQuestStatus == NONE` - a lingering incomplete breadcrumb
+would block its era's next offer.
 ### 68. A timeline'd character and the LFG random pool's era mask (now observable) (new 2026-09-26)
 
 Patch 0075 restored the random-dungeon pool (the `map != -1` guard), which makes the **era mask** wired by patch
@@ -1848,6 +1856,23 @@ and the world file's 18 `creature_queststarter` rows applied (`SELECT COUNT(*) .
 take, so a level-17 bot's Cataclysm breadcrumb (whose target quest starts far above it) is failed on arrival
 while a level-appropriate character keeps it. That is exactly when a breadcrumb is useful, so the offer needs no
 change; what the client draws for the retired row is still worth one look from a real client.
+**Implemented 2026-09-26 (patches 0092 + 0094).** It took two gates, and the bot's own ledger detail named both in
+one line: `prerequisite quest 26340 not rewarded (it is none); dependent previous quests 26340 (none): the core
+wants at least one of them rewarded`. `Player::SatisfyQuestPreviousQuest` **and**
+`Player::SatisfyQuestDependentPreviousQuests` now treat a prerequisite whose own race/class mask excludes the
+character as satisfied (race and class only - a level band can be outgrown, a race cannot); fixing only the first
+left the accept refused one gate later. `BotQuestMgr::GetBlockingPrerequisite` mirrors the rule so the controller is
+never stricter than the core, and `BlockingPrerequisiteIsVariantForBot` - which *skipped* such a successor, i.e.
+skipped exactly the quests this fixes - is deleted with it.
+
+**A-side, live:** four ledger rows / **73 occurrences** for 583 (`prereq_missing`, `race 1` classes 1/2/5/8, latest
+`last_seen` 21:43:00, detail exactly as quoted), against the data `583 AllowableRaces = 18446744073709551615`
+(both factions) and `26340 AllowableRaces = 12261800583900083122` (Horde only).
+
+**Blast radius, measured:** 137 quests are Alliance-blocked by a Horde-only prerequisite and 134 the other way, and
+every one of them declares itself open to both factions - i.e. the client already offered them and only this gate
+refused. A *narrower* discriminator was looked for and does not exist in this data: `26340` has no
+`quest_template_addon` row at all, so there is no breadcrumb-for flag to key on.
 ### 73. The controller's function-static caches are not thread-safe (new 2026-09-26)
 
 `BotQuestMgr.cpp` holds ten function-`static` `std::unordered_map` caches (the spawn check, the loot-source indexes, the
