@@ -2280,3 +2280,193 @@ quest POIs, per-row evidence in the header, idempotent.
 
 **Decisions** written in the slice and confirmed by `.bots problems decide …` (see `AGENTS.md` for the SQL the
 live ledger needs): `data_gap` ×15 successor quests, `bot_gap` ×6, `route_artifact` ×4, `needs_recheck` ×7.
+
+## Session append 2026-09-26 (slice-precheck, this slice's patch): the six live `reward_rejected` rows, triaged and closed
+
+**Item 60 × item 43.** The ledger's `reward_rejected` bucket was six rows over three days of work; five of
+them name a *reward source that is not the quest's ender* (26728 → 'Watcher Ladimore', 26780 → 'Ghaliri' ×3,
+35 → 'Deputy Rainer') and one names the *storage* gate (26356 "Captain Sanders' Hidden Treasure"). The five
+are the class patch **0079** fixed, and no live binary could have contained 0079 when they were written: the
+last of them is stamped `19:10:31` UTC and the first image built with 0079 (`acfe74d71261`, whose ancestry
+includes `6dc635a311`) was built at 12:32:40 PDT = 19:32:40 UTC — the rows were the ledger, not the
+controller. The mechanism itself is not a bad NPC in the guide: `BotQuestMgr::RewindToUnfinishedQuest` (run
+when the cursor passes a route's end) requeues onto the first still-open quest's `TurnIn` step and **skips
+the `talk <real ender>` leg in between**, so `state.LastInteractNpcId` still holds the last NPC that zone's
+route talked to - Watcher Ladimore (20 yd from 26728's turn-in point), Deputy Rainer (1723 yd from 35's),
+Ghaliri (8 yd from 26780's), exactly the distances the live `detail` strings print. Reproduced verbatim in
+the slice with `DoTurnIn`'s resolution reverted to its pre-0079 form (the ledger's live text byte for byte),
+and re-verified fixed at HEAD: the same park turns the quest in at its own ender (`ender 264` →
+`turned in quest 26728`), with no new row.
+
+**The sixth row was a different gate entirely, and it was ours.** `CanRewardQuest(quest,
+LootItemType::Item, choice)` refused because the backpack was *full*: reproduced in the slice by filling a
+bot's 16-slot backpack (35..50 - injecting past 50 gets mail back, `reason 9`) with the quest COMPLETE at the
+`Locked Chest` (gameobject 33) turn-in. The loot path and the periodic sweep both sell surplus
+(`BotLootMgr::SellSurplus`, patch 0062 / item 43) and the reward path did not, so the quest sat COMPLETE and
+every successor behind it stayed blocked. This slice's patch adds the missing half of item 43 to the reward
+path: on a storage refusal that *room* can fix (`EQUIP_ERR_INV_FULL`, limit category) it sells once and asks
+again - verified: `sold 3 surplus item(s) to make room for quest 26356's reward and asks again` →
+`turned in quest 26356 at gameobject 'Locked Chest'` - and never for the refusals a vendor sale cannot fix
+(a unique copy the bot already carries, an item the item store does not have), which the new detail now names
+instead of the old four-way guess (`no free inventory slot for reward item 2842 x1 (… returned 51)`,
+`already carries as many as it may for reward item 3343 x1 (… returned 17)`), the same "name the real reason"
+rule the loot path already follows.
+
+**No data gap.** All three reward items exist in the item store (`2842`, `3342`, `3343`), every relation the
+rows name exists, so nothing is staged in `local_sql_fixes/world-staging/`; the live ledger needs `fixed = 1`
+on the six rows (two statements in *AGENTS.md*).
+
+**Adjacent, handed over (not this slice's):** quest 26356's second `gameobject_questender` ender `307340` has
+no spawn anywhere in the world DB while `BotGuideMgr::GetQuestEnderGameObject` returns whichever loader row
+comes first (33 in practice) - the creature-side defect class 0079 closed, on the gameobject side, and it
+writes no ledger row; and the accept-path `no_starter` row for the same quest mislabels a *source-side*
+refusal (GO 34 is spawned and is a QUESTGIVER), reported to the accept-path owner.
+
+
+## Shipped: item 49 — the **fill slice**: bots fill a waiting real player's LFG queue (2026-09-26, `slice/slice-groupfill`)
+
+Item 49's second slice (the first, patch 0080, was the *bot* half: a party of bots queues with nobody waiting).
+This one is the half the item's direction actually asks for - "bots queue for dungeons when a real player
+queues through LFG: the party-filler model" - and it is the last thing between the framework and
+`BotGoal::Dungeoning` running the instance.
+
+**Delivered** (`src/server/game/Bots/BotLfgMgr.{h,cpp}`, `src/server/scripts/Commands/cs_bots.cpp`,
+`src/server/game/DungeonFinding/LFGQueue.{h,cpp}`, `LFGMgr.{h,cpp}`, `worldserver.conf.dist`):
+
+* a slow sweep (`BotLfgMgr::UpdateHumanQueues`, 2 s, from the bots' own tick but **not** per bot) over
+  `sWorld->GetAllSessions()` that takes every session which is not `IsBotSession()` and whose player is in
+  `LFG_STATE_QUEUED` (a role check, a proposal or a dungeon is already grouped and needs no filler), each wait
+  throttled to one attempt per 5 s so a sweep cannot spam `JoinLfg`;
+* `PlanFill` - the target dungeon (`Bot.Dungeon.DungeonId`, or with `0` the resolved dungeon the most
+  candidates can queue for, ties to the lowest id, sticky while a fill runs), the deficit (`1 tank + 1 healer +
+  3 damage` minus the wait's own queue entry and the bots a previous sweep queued for the same dungeon), and
+  the bots (online, alive, out of a battleground, no deserter/random-dungeon cooldown, not in a group, **not
+  already in any LFG state**, not in the refused backoff, lock-clear for the target), slots assigned
+  most-constrained-first. Every candidate skipped is a `passed:` line and a short fill says which roles are
+  missing - `LFGMgr::JoinLfg` refuses silently, so the reason is the only diagnostic there is;
+* `FillPlayer` / `ApplyFill` - one **individual** queue entry per chosen bot with
+  `role | PLAYER_ROLE_LEADER`, the LFG state re-read after each join (the silent-refusal check patch 0080
+  established), a per-bot refused backoff, and the proposal/role-check handshakes untouched (the bots are in
+  `_assignment`, so patch 0080's answering path already covers them);
+* `ReleaseResolvedFills` - when a wait is no longer `LFG_STATE_QUEUED` (group formed, human left, timed out or
+  disconnected) every bot of that fill that is *still waiting on its own* is `LeaveLfg`ed; one that made it
+  into the group is in the dungeon and is left alone. A wait that re-queues for another dungeon releases the
+  bots of the old target too;
+* `.bots dungeon [status | plan <name> | fill <name>]` - `status` keeps the bot table and adds the human side
+  (per waiting real player: state, roles, selected entry, the resolved dungeon set, the fill target and the
+  rule that chose it, what is still missing, the bots already queued for it, the ones it would queue now, a
+  `why:` line and one `passed:` line per candidate skipped). `plan` prints that computation for a named player
+  and changes nothing; `fill` does it and queues. Both accept a **bot** name on purpose (a port-less stack can
+  hold no client session, so a self-queued bot is the only stand-in a synthetic case can use);
+* `LFGQueue::FindQueueData` + `LFGMgr::GetQueuedDungeons` / `GetQueuedRoles` - the *resolved* dungeon set of a
+  queue entry, which no accessor exposed before (the player's own selected set holds the random category);
+* `LFGMgr::GetRoles` / `GetSelectedDungeons` are `find()`-safe now, the same fix patch 0080 applied to
+  `GetState`/`GetOldState`/`IsVoteKickActive` (a fleet-wide poll must not insert a junk `LfgPlayerData` per
+  guid; every caller was checked and none depends on the insert - 0 and the empty set are what the
+  default-constructed entry answered anyway).
+
+**The random-entry question, answered.** A random entry *is* resolved at join time:
+`LFGMgr::JoinLfg` expands it (`dungeons = GetDungeonsByRandom(rDungeonId)`), filters it against the joiner's
+own lock map (`GetCompatibleDungeons`) and hands the concrete ids to the queue, while the player's selected
+set keeps the category (which is why the join log prints `Dungeons (1): 258` for `Random Classic Dungeon`).
+The resolved set is what a filler needs, so the two read-only accessors above expose it. The *final* dungeon is
+only picked when a group matches - `LFGQueue::CheckCompatibility`:
+`proposal.dungeonId = SelectRandomContainerElement(proposalDungeons)`, the intersection of the members' dungeon
+sets - so an entry holding one dungeon forces it, which is why the fill targets one resolved dungeon rather
+than the category.
+
+**The era mask is not sidestepped by a specific id (the one thing this slice started from was wrong).** The
+route "queue the bots for the resolved specific dungeon" was expected to avoid Chromie Time entirely, because
+the mask is also read by `GetRandomAndSeasonalDungeons` - which only feeds the client's *offers*. It is not:
+`LFGMgr::GetLockedDungeons` (`LFGMgr.cpp:1866`) reads it for **every** join, the locked dungeon is then removed
+by `GetCompatibleDungeons` and the join is refused with `LFG_JOIN_NO_SLOTS`. Measured in this slice's own stack
+(pool in the default `df` timeline, `chromieTimeExpansionId = 16`):
+
+```
+Player-1-00000018 joining with 1 members. Result: 34, Dungeons:            # dungeon 14 (classic), specific id
+Bot 'Kuthbert' was rejected by the dungeon finder for dungeon 14 (roles 0x03, state none -> none): one of the join gates refused it. Its party slot is freed and it is not retried for 60 s.
+Player-1-0000000C joining with 1 members. Result: 34, Dungeons:            # dungeon 258 = Random Classic Dungeon
+SMSG_LFG_JOIN_RESULT [Player: Nolen Player-1-0000000C, Account: 9] checkResult: 34 checkValue: 0
+Bot 'Nolen' queued for dungeon 2356 as Tank (roles 0x03, state queued).    # Neltharus lies inside df: joins
+```
+
+(`Result: 34` is `LFG_JOIN_NO_SLOTS` = 0x22 - `lfg.join` prints the enum as a decimal number.) The fill
+therefore *selects* era-compatible bots using the finder's own lock map and reports the lock status as its
+reason; it never rewrites a bot's timeline. A Classic wait needs the pool era-matched to the human, which is
+item 68's answer (see there for the two traps: a saved timeline survives `Bot.ChromieTime.Expansion = off`,
+and `.bots chromietime <bot> off` is re-applied by the next policy sweep).
+
+**Verified in the slice's own stack** (`./stack.sh new slice-groupfill --bots 6`, its own reflinked DB,
+no client anywhere; `Bot.AutoLogin.Min = 0` and six explicit `.bots login`s pin the pool; `Logger.lfg = 2`,
+`Logger.bots = 2` -> the `Appender.Server` file `logs/worldserver/Server.log`):
+
+* **Run A - the self-queue half still works, on the very dungeon `LfgVerify` used** (`Enabled = 1`,
+  `QueueWithoutPlayer = 1`, `DungeonId = 2356` (Neltharus), `PartySize = 5`, the pool in its default `df`
+  timeline, no waiting human): five bots queued **individually** - one tank, one healer, three damage - the
+  finder matched them, all five accepted the proposal and all five teleported in. This is the "nothing
+  regresses" half of the acceptance, run on the built change.
+
+```
+Player-1-00000006 joined (player), Members: Trailbot. Dungeons (1): 2356
+Bot 'Trailbot' queued for dungeon 2356 as Tank (roles 0x03, state queued).
+Bot 'Hadrian' queued for dungeon 2356 as Healer (roles 0x05, state queued).
+Guids: (Player-1-00000006 Tank|Player-1-00000007 Dps|Player-1-00000009 Dps|Player-1-0000000A Dps|Player-1-0000000B Healer) MATCH! Group formed
+Player-1-00000006, Proposal 2, Selection: true
+Bot 'Trailbot' accepted LFG proposal 2 (Proposal).
+Bot 'Hadrian' accepted LFG proposal 2 (In dungeon).
+Player Trailbot is being teleported in to map 2519 (x: 70.6448, y: -779.064, z: 72.6027) Result: 0
+Bot 'Trailbot' is already in LFG state dungeon (5); not joining again.
+```
+
+* **Run B - the era gate, same pool, same binary** (`DungeonId = 14` (Gnomeregan, classic)): 22 refusals,
+  `Result: 34` (`LFG_JOIN_NO_SLOTS`, 0x22), not one bot queued - while run A queued 2356 without complaint.
+  Verbatim in `AGENTS.md` -> *The dungeon filler*.
+* **Run C - the composition math and the fill's join path, end to end** (`DungeonId = 2356`, `PartySize = 1`,
+  so exactly one bot - Trailbot, a warrior - waits in the queue as the **stand-in for a real player**, which is
+  the only way to exercise the human half in a stack that publishes no ports):
+
+```
+Dungeon fill for 'Trailbot' - a bot, so this is a synthetic stand-in for a waiting real player (after applying the fill):
+| Trailbot       | Player-1-00000006        | queued         | Tank, Lead | selected 2356 |
+    the wait resolved to 1 dungeon(s): 2356
+    fill target: dungeon 2356 (Bot.Dungeon.DungeonId)
+    still missing: 0 tank, 1 healer, 3 damage (a 5-man needs 1/1/3 minus the wait and the bots already queued for it)
+    would queue now: Hadrian as Healer, Everard as Dps, Furybot as Dps, Levelbot as Dps
+Bot 'Hadrian' queued for dungeon 2356 as Healer (roles 0x05, state queued) to fill the wait of 'Trailbot'.
+Bot 'Everard' queued for dungeon 2356 as Dps (roles 0x09, state queued) to fill the wait of 'Trailbot'.
+Guids: (Player-1-00000006 Tank|Player-1-00000007 Dps|Player-1-00000009 Dps|Player-1-0000000A Dps|Player-1-0000000B Healer) MATCH! Group formed
+Player Hadrian is being teleported in to map 2519 (x: 70.6448, y: -779.064, z: 72.6027) Result: 0
+The dungeon 2356 wait of 'Trailbot' is over (dungeon -> dungeon); its fill is released.
+```
+
+  The `still missing` line is the composition math (a wait that already covers the tank slot needs
+  `1 healer + 3 damage`; a healer wait needs `1 tank + 3 damage`), the `MATCH` line plus the two proposal
+  answers are the join path through patch 0080's handshakes, and the last line is the cleanup - the four bots
+  that went into the group keep their seats and only a fill bot still waiting on its own reads the inner
+  `left the dungeon N queue` line.
+
+**What could not be verified here, and what the live test settles.** A slice stack publishes no ports, so it
+cannot hold a non-bot session at all: the sweep's `IsBotSession` filter, its per-human retry gate and its
+apply step are covered by reading, `.bots dungeon plan/fill <name>` (the same `PlanFill`/`FillPlayer` the sweep
+calls) standing in for them; and the LFG *match with a real human* was not run (the queued player in run C was
+a bot). An era-matched **Classic** fill was planned as a further run and not executed - the era *gate* that
+motivates it is measured in run B. So the final acceptance is the user's, on the live stack after promotion:
+`Amelia` re-queues as a healer and four bots appear as a tank and three damage. Two prerequisites come out of
+the era finding: the live config needs `Bot.Dungeon.Enabled = 1` with `Bot.Dungeon.DungeonId = 0` (both are
+off/`0` today), and the wait must be in an era the pool can join - a `df`-pool bot cannot queue a Classic
+dungeon, so either the pool is era-matched (`Bot.ChromieTime.Expansion = off` **and** the bots' saved
+`characters.chromieTimeExpansionId` cleared) or the character queues the `df`-band
+`Random Dungeon (Dragonflight)`, which an untimelined low-level character can queue too. Item 68 in
+`ROADMAP.md` carries the detail.
+
+**Two operational notes this slice produced** (each cost a re-run):
+
+* **`Server.log` is truncated on every worldserver start *and* on every `.reload config`** in this stack
+  (`Appender.Server=2,2,0,/logs/Server.log,w`): copy or quote the log before either.
+* **A leftover LFG group survives a bot logout and a restart** - logout calls
+  `LeaveLfg(guid, disconnected = true)`, which deliberately leaves a `dungeon` state alone, and the group is
+  restored from `characters.groups`/`lfg_data` on login. To reset a slice: with the bots offline delete the
+  `group_member`/`groups`/`lfg_data` rows, restart, log them back in. (`.group disband` is `Console::No`.)
+
+**RestartCount 0** on both the slice's containers at teardown; the live stack was not touched; the slice's
+logs are kept in `stacks/slice-groupfill-logs-*`.

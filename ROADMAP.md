@@ -40,7 +40,7 @@ docker exec wowmidnight-db mysql -uroot -ptrinitycore characters -e \
 | 1 | **2** — ClassCodex per-spec condition rows | M–L | M–L | the *placement* half (`PRIORITY_OVERRIDES`) and the *situation* half (six AoE-on-a-single-target steps turned into `min_targets` gates, plus havoc's demon-form steps) shipped and verified; the *stack* half shipped as **patch 0069** (`self_aura_stacks`; frost mage Ice Lance). What is left needs a stack **timer** column and proc passives this tree's spell scripts do not produce (there is no Icicles/Freezing code here at all) |
 | 2 | **59** — quest reward selection: take an upgrade, else the choice that **sells for the most** (Zygor's own rule, and the addon auto-picks it for a human), and make the pick *and its reason* legible | S–M | M | ✅ **shipped 2026-09-26** (patch 0082): the pick mirrors Zygor's `GetQuestRewardIndex` and logs its reason; the seven `COMPLETE` quests it named have **no reward choice at all** — their stall is the turn-in step's missing coordinate (still open, adjacent to item 60) |
 | 3 | **46** — quest 26209 (its MONSTER objectives have no spawn; item 841 has no item effect) | S | M | ✅ **shipped 2026-09-26** (world SQL `2026_09_26_02` + patch 0081): the clue is the homeless NPCs' 2-copper gossip option, credited live in the `slice-clue46` stack and live again after the promote |
-| 4 | **49** — dungeon bots via LFG (bots fill a group when a real player queues) | L | L | ✅ **queue slice shipped 2026-09-26** (patch 0080, re-proved by `LfgVerify`); still open: filling a *human's* group, `BotGoal::Dungeoning`, running the instance, the stuck watchdog, and the `areatrigger_teleport`/`lfg_dungeon_template` gap that leaves the teleport at `(0,0,0)` |
+| 4 | **49** — dungeon bots via LFG (bots fill a group when a real player queues) | L | L | ✅ **queue slice shipped 2026-09-26** (patch 0080, re-proved by `LfgVerify`) and the **fill half** (`slice/slice-groupfill`, this batch: a sweep of the non-bot sessions, the resolved-dungeon route, era-compatible candidates, `.bots dungeon status/plan/fill`); still open: `BotGoal::Dungeoning`, running the instance, the stuck watchdog. The `areatrigger_teleport`/`lfg_dungeon_template` clause below is **stale**: the slice's party teleported into Neltharus at `(70.6448, -779.064, 72.6027)` |
 
 **Item index.** Every number resolves to a section below (items are ordered by when they were
 written, not by number) or to [`ROADMAP-done.md`](ROADMAP-done.md) for shipped work.
@@ -65,7 +65,7 @@ written, not by number) or to [`ROADMAP-done.md`](ROADMAP-done.md) for shipped w
 | 57 | ✅ shipped (0076) | the collapsed-spline fix (`_checkPathLengths() failed`) |
 | 58 | ✅ MVP built | per-slice stacks (`stack.sh`, `dev-loop --stack`, `work.sh integrate\|promote`) |
 | 59 | ✅ shipped (0082) | quest reward selection: an upgrade, else the highest **vendor** price (Zygor's rule), with the pick's reason logged |
-| 60 | ✅ shipped (0079) | `reward_rejected`: the reward goes to the quest's own ender, never a stale `LastInteractNpcId` (quests 26780, 26728, 35 - five characters were parked on 35) |
+| 60 | ✅ shipped (0079); triaged 2026-09-26 (`slice-precheck`) | `reward_rejected`: the reward goes to the quest's own ender, never a stale `LastInteractNpcId` (quests 26780, 26728, 35 - five characters were parked on 35). The triage of all six live rows: the five wrong-source ones were all written by binaries built before 0079 existed (the last is 19:10:31 UTC, 22 min before the first image that contains it) and the mechanism is reproduced + re-verified fixed in the slice; the sixth (26356) is the **storage** gate - the reward path now sells surplus and asks again, and names the item + the core's result when selling cannot help (this slice's patch) |
 | 61 | ✅ shipped (0078), **exercised in game by the user** | `Decision` column + `.bots problems decide`; `needs_recheck` re-verification and the recency view remain |
 | 62 | open | an objective whose quest item the bot cannot obtain (quests 26674, 26720) |
 | 63 | ✅ **done, verified live by the user** (2026_09_26_03) | the Trader's Gilded Brutosaur: kit 8702, the spellclick row, the two seated passengers (`minion 1`), their npcflags and the AI boarding (`ENTER_VEHICLE` + `ainame SmartAI`) - they mount to their seats and despawn on dismount |
@@ -755,6 +755,40 @@ Three of this item's unknowns are now answered, so the plan below shrinks:
   y: -779.064, z: 72.6027) Result: 0`) and walks there; the raid maps and the 2579 mega-dungeon stay open for
   want of entrance data. Full evidence in [`ROADMAP-done.md`](ROADMAP-done.md) item 49.
 
+**The fill half shipped 2026-09-26** (`slice/slice-groupfill`; the design and the operational notes are in
+`AGENTS.md` -> *The dungeon filler: a waiting real player's queue gets bots*, the evidence in
+[`ROADMAP-done.md`](ROADMAP-done.md) item 49). A slow sweep (2 s) over the online sessions takes every
+**non-bot** player in `LFG_STATE_QUEUED`, reads what their queue entry resolved to, and queues the composition
+the wait is missing - `1 tank + 1 healer + 3 damage` minus the wait's own coverage - as individually queued
+bots, the way an LFG fill works; the bots answer the proposal through the existing handshake path, and a wait
+that resolves (group formed, human left or timed out) is `LeaveLfg`ed. `.bots dungeon status` gained the human
+side (state, roles, selected entry, resolved set, target, what is still missing, the bots queued for it, and a
+`why:`/`passed:` line per candidate skipped), plus `plan <name>` (read-only) and `fill <name>`.
+
+Two of this item's unknowns are now answered, and one clause above is corrected:
+
+* **A random entry is resolved at join time, and the result is observable.** `LFGMgr::JoinLfg` expands the
+  category (`GetDungeonsByRandom`), filters it against the joiner's own locks (`GetCompatibleDungeons`) and
+  gives the *concrete* ids to the queue - while the player's own selected set keeps the category. That queue
+  set had no accessor at all; `LFGMgr::GetQueuedDungeons` / `GetQueuedRoles` (over a new
+  `LFGQueue::FindQueueData`) are it now, so the filler queues the bots for a dungeon the wait is actually on.
+  The *final* dungeon is chosen at match time from the intersection of the members' sets
+  (`SelectRandomContainerElement(proposalDungeons)`), which is why the fill targets one resolved dungeon.
+* **The era mask is read for a specific-id join too, so the resolved-dungeon route does not sidestep it** -
+  measured, see item 68. The filler therefore *selects* era-compatible bots (`LFGMgr::GetLockedDungeons`, the
+  finder's own gate, which covers era, level band, gear and instance locks at once) and reports the lock
+  status as its reason; a Classic wait needs an era-matched pool, exactly as item 68 said.
+* **The teleport clause in the table row above is stale**: this DB now resolves Neltharus's entrance, and the
+  slice's five-bot party teleported to `map 2519 (x: 70.6448, y: -779.064, z: 72.6027) Result: 0` (the
+  Dragon Isles data work that closed it is item 52's / `slice-dungeondata`'s).
+
+Also fixed on the way, the same leak patch 0080 closed in `GetState`: `LFGMgr::GetRoles` and
+`GetSelectedDungeons` still inserted a junk `LfgPlayerData` per unknown guid (`operator[]`), and the new
+filler polls them for every bot on every command.
+
+**Still open from this item:** `BotGoal::Dungeoning` + running the instance, the 30-minute stuck watchdog and
+the `dungeon`-type ledger rows, and the `CMSG_LFG_LIST_*` requests.
+
 ### 52. Mine `stefalwow/` for `LFG_TYPE_RANDOM` support and bot dungeon queueing (new 2026-09-26, ported 2026-09-26, patch 0075)
 
 Requested 2026-09-26 (item 49's first blocker). The sibling fork `stefalwow/` (HEAD `b5d94105`, the tree
@@ -1282,6 +1316,24 @@ moved all three observed variants of that `(quest, reason)` pair while leaving t
 The audit SQL was a **one-off** (`/tmp/ledger_triage.sql`, `/tmp/ledger_triage2.sql`) and must
 **not** become an `updates/` file — it would re-close rows that recur later.
 
+**Triage of the six live `reward_rejected` rows (2026-09-26, `slice-precheck`; the full evidence is in
+*AGENTS.md* → *`reward_rejected` triaged*).** What 0079 fixed is the *mechanism*, and the rows that named it
+were all written before any live binary could contain 0079 (the last one, quest 26728 at 19:10:31 UTC, is 22
+minutes older than the first image built with it, 12:32:40 PDT), so the ledger's "still appearing" was the
+ledger, not the controller. The mechanism itself is *not* the guide naming a bad NPC: the compiled route ends
+a zone with that zone's last side quests, and `RewindToUnfinishedQuest` (called when the cursor passes the
+route's end) requeues onto the first still-open quest's `TurnIn` step - **skipping the `talk <real ender>`
+leg in between**, so `state.LastInteractNpcId` is the last NPC the zone's route talked to (Watcher Ladimore
+for 26728's Duskwood turn-in, Deputy Rainer for 35's Elwynn one, Ghaliri for 26780's Northern Stranglethorn
+one), none of them an ender. The sixth row (26356 "Captain Sanders' Hidden Treasure", the `Locked Chest`
+gameobject turn-in) is a *different* gate: `CanRewardQuest(quest, LootItemType::Item, choice)` said no
+because the backpack was genuinely full - the reward path never made room (the loot path and the periodic
+sweep both sell surplus; it did not). Fixed in this slice's patch: the reward path sells surplus once and
+asks again when *room* is what is missing, and the detail names the reward item and the core's own
+`CanStoreNewItem` result for the refusals a vendor sale cannot fix. No world data was missing (all three
+reward items exist in the item store), so nothing is staged in `local_sql_fixes/world-staging/`; the live
+ledger needs `fixed = 1` on the six rows (see AGENTS.md for the two statements).
+
 ### 62. An objective whose quest item the bot cannot obtain (new 2026-09-26)
 
 Live quests **26674** (31 hits) and **26720** (47 hits) carry the detail *"no usable ITEM_CLASS_QUEST
@@ -1698,6 +1750,33 @@ campaign selection (her client may have offered the entry before Chromie's optio
 settling, and the answer constrains item 49's group-filling slice in one concrete way: it must not assemble a
 **cross-era** group. Note also that the pool bots default to `df` (`Bot.ChromieTime.Expansion`), so a bot filling a
 *Classic* queue is a deliberate exception, not an accident.
+
+**Settled 2026-09-26 by the fill slice (`slice/slice-groupfill`, docs in `AGENTS.md` -> *The dungeon filler*).**
+The mask is not a defect, and it is not limited to the random pool: `LFGMgr::GetLockedDungeons` reads it for
+**every** join (`LFGMgr.cpp:1866`), so a bot in the `df` timeline is refused a Classic dungeon whether it queues
+the category or one specific id - `Result: 34` in the `lfg.join` DEBUG line, i.e. `LFG_JOIN_NO_SLOTS` (0x22),
+`SMSG_LFG_JOIN_RESULT checkResult: 34` at the client ("You do not meet the requirements for the chosen dungeons").
+Measured in the slice's stack: dungeon 14 (Gnomeregan, era 0) refused for all six `df` bots, dungeon 2356
+(Neltharus, era 9) accepted by the same bots in the same run. Amelia's own Classic queue is explained the other
+way: she carries `chromieTimeExpansionId = 0` (no timeline), so no mask is read for her at all - the "her client
+offered the entry before Chromie's option was taken" reading is not the reason.
+
+Consequences, now implemented and recorded:
+
+* the filler **selects** era-compatible bots and prints the lock status as its reason (`a Chromie Time timeline
+  outside its era`), and a pool that is era-locked out of a whole random category says exactly that; it does
+  **not** rewrite a bot's timeline, so a Classic wait needs the pool era-matched to the human
+  (`Bot.ChromieTime.Expansion = off`, or the human queues a `df`-band category such as
+  `Random Dungeon (Dragonflight)`, which an untimelined low-level character can also queue);
+* two traps found while doing it: `EnsureChromieTime` returns early for a bot that already carries a timeline,
+  so `Bot.ChromieTime.Expansion = off` alone does **not** clear a bot's saved
+  `characters.chromieTimeExpansionId` ("Bot Chromie Time: disabled" is logged while the bots still queue as
+  `df`); and `.bots chromietime <bot> off` is undone again by the very next policy sweep while
+  `Bot.ChromieTime.Expansion` is set ("Bot 'Nolen' is now in Chromie Time 0 (none)" followed by
+  "Bot 'Nolen' entered Chromie Time 16 (df) at level 17");
+* the alternative item 68 contemplated - "make the bots' timeline follow the human's" - was **not** taken: it
+  would rewrite a bot's questing era for the sake of a queue entry, the operator already has the knob, and the
+  cross-era constraint is the finder's own policy.
 
 ### 69. The Dragon Isles instances are empty - no creature spawns in this world DB (new 2026-09-26)
 
