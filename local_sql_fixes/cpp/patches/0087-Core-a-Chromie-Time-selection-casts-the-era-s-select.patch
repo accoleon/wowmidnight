@@ -1,0 +1,165 @@
+From 68620e7e6733473c98d54b2680b7a08f49bda887 Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Sat, 26 Sep 2026 14:29:28 -0700
+Subject: [PATCH] Core: a Chromie Time selection casts the era's selection
+ spell
+
+Selecting a timeline is a spell cast, not a field write: the client data ships one spell per timeline
+whose only effect is SPELL_EFFECT_SET_CHROMIE_TIME carrying the UIChromieTimeExpansionInfo record id
+in its misc value (12.1.0.69875: 832117 cata, 832121 tbc, 832122 wotlk, 832120 mop, 832118 wod,
+832116 legion, 1040302 sl, 1093521 bfa, 1153218 df, plus nine misc-0 spells that leave). Writing the
+update fields alone left the client with nothing to play, which is why entering a campaign showed no
+animation while retail shows one.
+
+Player::CastChromieTimeSpell indexes those spells once from the effect store and casts the one for the
+record (falling back to the field write when the data has none, and re-applying the field if the cast
+did not reach the effect), so the state and the client's reaction can never disagree. Used by the
+CMSG_CHROMIE_TIME_SELECT_EXPANSION handler, .chromietime, .bots chromietime and the "return to the
+present" gossip option.
+---
+ src/server/game/Bots/BotMgr.cpp            |  2 +-
+ src/server/game/Entities/Player/Player.cpp | 38 ++++++++++++++++++++++
+ src/server/game/Entities/Player/Player.h   |  8 +++++
+ src/server/game/Handlers/MiscHandler.cpp   |  4 +--
+ src/server/scripts/Commands/cs_misc.cpp    |  4 +--
+ src/server/scripts/World/npcs_special.cpp  |  2 +-
+ 6 files changed, 52 insertions(+), 6 deletions(-)
+
+diff --git a/src/server/game/Bots/BotMgr.cpp b/src/server/game/Bots/BotMgr.cpp
+index a76702f2be..3754f42ac8 100644
+--- a/src/server/game/Bots/BotMgr.cpp
++++ b/src/server/game/Bots/BotMgr.cpp
+@@ -1619,7 +1619,7 @@ bool BotMgr::SetBotChromieTime(std::string const& name, int32 expansionId, std::
+     {
+         if (Player* bot = session->GetPlayer())
+         {
+-            bot->SetChromieTime(expansionId);
++            bot->CastChromieTimeSpell(expansionId);
+             TC_LOG_INFO("bots", "Bot '{}' is now in Chromie Time {} ({})", entry->Name, expansionId,
+                 Player::GetChromieTimeEraName(expansionId > 0 ? uint32(sUIChromieTimeExpansionInfoStore.AssertEntry(uint32(expansionId))->ExpansionMask) : 0));
+             return true;
+diff --git a/src/server/game/Entities/Player/Player.cpp b/src/server/game/Entities/Player/Player.cpp
+index 0f91c6f782..9403aeddc0 100644
+--- a/src/server/game/Entities/Player/Player.cpp
++++ b/src/server/game/Entities/Player/Player.cpp
+@@ -31864,6 +31864,44 @@ void Player::SetChromieTime(int32 expansionId)
+     PhasingHandler::OnConditionChange(this);
+ }
+ 
++void Player::CastChromieTimeSpell(int32 expansionId)
++{
++    // The client data maps a timeline (a UIChromieTimeExpansionInfo record id) to the spell that
++    // selects it: each such spell carries SPELL_EFFECT_SET_CHROMIE_TIME with the record id in the
++    // first misc value (12.1.0.69875: 832117 cata, 832121 tbc, 832122 wotlk, 832120 mop,
++    // 832118 wod, 832116 legion, 1040302 sl, 1093521 bfa, 1153218 df, plus nine misc-0 spells
++    // that leave every timeline). Built once from the effect store - 18 rows in this build - and
++    // cached for the process lifetime, the same way the bot caches index their data.
++    static std::unordered_map<int32, uint32> const selectionSpells = []
++    {
++        std::unordered_map<int32, uint32> spells;
++        for (uint32 i = 0; i < sSpellEffectStore.GetNumRows(); ++i)
++            if (SpellEffectEntry const* effect = sSpellEffectStore.LookupEntry(i))
++                if (effect->Effect == SPELL_EFFECT_SET_CHROMIE_TIME && !spells.count(effect->EffectMiscValue[0]))
++                    spells[effect->EffectMiscValue[0]] = effect->ID;
++        TC_LOG_INFO("misc", "Chromie Time: {} timeline selection spell(s) indexed from the client data", spells.size());
++        return spells;
++    }();
++
++    auto itr = selectionSpells.find(expansionId);
++    if (itr == selectionSpells.end())
++    {
++        // No spell for the record (a build that stopped shipping them): the field write is still
++        // correct, only the visual is lost.
++        SetChromieTime(expansionId);
++        return;
++    }
++
++    TC_LOG_INFO("misc", "Chromie Time: casting selection spell {} for record {} (player {})",
++        itr->second, expansionId, GetName());
++    CastSpell(this, itr->second, true);
++
++    // The effect writes the state; if the cast was refused (a spell the client cannot use, a
++    // missing SpellInfo) the selection must not be silently half-applied.
++    if (m_activePlayerData->UiChromieTimeExpansionID != expansionId)
++        SetChromieTime(expansionId);
++}
++
+ void Player::SetChromieTimeConditionalFlags(bool enabled)
+ {
+     // Read the current flags, modify, and write them back as a whole
+diff --git a/src/server/game/Entities/Player/Player.h b/src/server/game/Entities/Player/Player.h
+index c019736b3e..2c41b57f52 100644
+--- a/src/server/game/Entities/Player/Player.h
++++ b/src/server/game/Entities/Player/Player.h
+@@ -2438,6 +2438,14 @@ class TC_GAME_API Player final : public Unit, public GridObject<Player>
+         // expansionId is a UIChromieTimeExpansionInfo record id (NOT an Expansions enum value); 0 clears.
+         void SetChromieTime(int32 expansionId);
+         void SetChromieTimeConditionalFlags(bool enabled);
++
++        /// Select a timeline the way the client's own data describes it: cast the spell that
++        /// carries SPELL_EFFECT_SET_CHROMIE_TIME for \a expansionId (the record id it puts in its
++        /// misc value), instead of only writing the fields. A timeline selection IS a spell cast -
++        /// the client plays that cast's visuals, which is the animation retail shows on entering a
++        /// campaign - and the effect itself applies the state, so the two can never disagree.
++        /// Falls back to SetChromieTime when the client data has no spell for the record.
++        void CastChromieTimeSpell(int32 expansionId);
+         void SendCtrOptions(WorldPackets::Misc::CTROptionsBlock const* previous = nullptr) const;
+         // The era a timeline's ExpansionMask selects, taken from its highest bit (the Cataclysm
+         // timeline carries the Classic bit as well, so the mask alone is ambiguous at its low end).
+diff --git a/src/server/game/Handlers/MiscHandler.cpp b/src/server/game/Handlers/MiscHandler.cpp
+index cd1640086a..bcf51ed8fd 100644
+--- a/src/server/game/Handlers/MiscHandler.cpp
++++ b/src/server/game/Handlers/MiscHandler.cpp
+@@ -1263,7 +1263,7 @@ void WorldSession::HandleChromieTimeSelectExpansion(WorldPackets::Misc::ChromieT
+     // (still inside the 70..80 scaling band) can leave the timeline.
+     if (expansionId == 0)
+     {
+-        player->SetChromieTime(0);
++        player->CastChromieTimeSpell(0);
+         player->SendDirectMessage(WorldPackets::Misc::ChromieTimeSelectExpansionSuccess().Write());
+         return;
+     }
+@@ -1276,7 +1276,7 @@ void WorldSession::HandleChromieTimeSelectExpansion(WorldPackets::Misc::ChromieT
+     if (!entry)
+         return;
+ 
+-    player->SetChromieTime(expansionId);
++    player->CastChromieTimeSpell(expansionId);
+ 
+     player->SendDirectMessage(WorldPackets::Misc::ChromieTimeSelectExpansionSuccess().Write());
+ }
+diff --git a/src/server/scripts/Commands/cs_misc.cpp b/src/server/scripts/Commands/cs_misc.cpp
+index aed2c9cdb8..559ba679de 100644
+--- a/src/server/scripts/Commands/cs_misc.cpp
++++ b/src/server/scripts/Commands/cs_misc.cpp
+@@ -2577,7 +2577,7 @@ public:
+ 
+         if (*arg == "off" || *arg == "0")
+         {
+-            target->SetChromieTime(0);
++            target->CastChromieTimeSpell(0);
+             handler->PSendSysMessage("%s left Chromie Time.", target->GetName().c_str());
+             return true;
+         }
+@@ -2590,7 +2590,7 @@ public:
+             return false;
+         }
+ 
+-        target->SetChromieTime(int32(*expansionId));
++        target->CastChromieTimeSpell(int32(*expansionId));
+         handler->PSendSysMessage("%s is now in Chromie Time %u - %s.", target->GetName().c_str(), *expansionId,
+             Player::GetChromieTimeEraName(uint32(sUIChromieTimeExpansionInfoStore.AssertEntry(*expansionId)->ExpansionMask)));
+         return true;
+diff --git a/src/server/scripts/World/npcs_special.cpp b/src/server/scripts/World/npcs_special.cpp
+index d70731eaf7..1a85140c52 100644
+--- a/src/server/scripts/World/npcs_special.cpp
++++ b/src/server/scripts/World/npcs_special.cpp
+@@ -2129,7 +2129,7 @@ struct npc_chromie_timewalking : public ScriptedAI
+ 
+         // Leaving the timeline is the plain "return to the present" gossip option; the
+         // timeline *selection* arrives as CMSG_CHROMIE_TIME_SELECT_EXPANSION instead.
+-        player->SetChromieTime(0);
++        player->CastChromieTimeSpell(0);
+         CloseGossipMenuFor(player);
+         return true;
+     }
