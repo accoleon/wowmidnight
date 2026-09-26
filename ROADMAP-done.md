@@ -2470,3 +2470,17 @@ dungeon, so either the pool is era-matched (`Bot.ChromieTime.Expansion = off` **
 
 **RestartCount 0** on both the slice's containers at teardown; the live stack was not touched; the slice's
 logs are kept in `stacks/slice-groupfill-logs-*`.
+
+### 71. Entering a Chromie Time campaign hands over the era's intro quest (shipped 2026-09-26, patch 0089)
+
+Design, evidence and the client-side open question are in `ROADMAP.md` item 71; the short version: the
+per-era Alliance/Horde pair is validated against this world DB (nine complete eras, including the
+Shadowlands pair the reference deferred), handed over by `Player::OfferChromieTimeIntroQuest` on every
+explicit selection together with `KilledMonsterCredit(167032)`, and the world file
+`2026_09_26_08_world_chromie_intro_quests.sql` makes both Chromies the quests' ordinary givers as well.
+Verified live on `Nolen` (quest 60891 in the log, 18 starter rows applied).
+
+Also shipped with it and recorded in AGENTS.md: **patch 0090** - a selection casts the timeline's own
+visual spell as well as the effect-277 state spell, because only the former carries a `SpellXSpellVisual`
+row and the state half alone animates nothing - and **patch 0091**, the group-fill half of item 49
+(`BotDungeonMgr`, `.bots dungeon status`), whose own entry is item 49's in this file.

@@ -3123,3 +3123,45 @@ The dungeon 2356 wait of 'Trailbot' is over (dungeon -> dungeon); its fill is re
   restored from `characters.groups`/`lfg_data` on login. To reset a slice: with the bots offline delete the
   `group_member`/`groups`/`lfg_data` rows, restart, log them back in. (`.group disband` is `Console::No` and
   `.lfg clean` only clears the queue store.)
+
+### A Chromie Time selection is two spell casts, and only one animates (patch 0090, 2026-09-26)
+
+Entering a campaign looked like it worked (the gossip window closed, the timeline changed) but played
+nothing. The client data splits one selection into two spells and only the second has a visual:
+
+| role | Dragonflight | Cataclysm | `SpellXSpellVisual` |
+|---|---|---|---|
+| server state (`SPELL_EFFECT_SET_CHROMIE_TIME`, misc = the record id) | 1153218 | 832117 | **none** |
+| client visual (the `UIChromieTimeExpansionInfo` record's own `SpellID`) | 452212 | 325537 | **one** |
+
+`Player::CastChromieTimeSpell` casts both (patch 0090; the state half alone was 0087 - which is exactly
+why the window closed silently). The nine era pairs and the nine misc-0 "leave" spells are indexed once
+from `sSpellEffectStore` (18 rows in 12.1.0.69875 -> 10 distinct misc values, so the live log says
+`10 timeline selection spell(s) indexed from the client data`). Reading this data needed
+`dev-tools/wowdb2` (`SpellEffect Effect=277`, `SpellXSpellVisual`); its localized-string decode is off
+for `SpellName` too (see ROADMAP item 70), while the numeric columns it answered with are correct.
+
+The era's **intro quest** is handed over on the same path (patch 0089,
+`Player::OfferChromieTimeIntroQuest`): per record id, the Alliance/Horde pair (5: 60891/60887 cata,
+6: 60959/60961 tbc, 7: 60962/60963 wotlk, 8: 60125/60126 mop, 9: 60969/60968 wod, 10: 60971/60970 legion,
+14: 60545/61874 sl, 15: 53370/53372 bfa, 16: 65436/65435 df - **every id verified in this world DB
+against its faction mask**), plus `KilledMonsterCredit(167032)` for quest 85026 "Where Legends are Made".
+The quest is handed over rather than offered by a starter relation (retail's Chromie tells you where to
+go); the world data (`local_sql_fixes/world/2026_09_26_08_world_chromie_intro_quests.sql`) adds the 18
+`creature_queststarter` rows and gives 58195 the questgiver flag, so both Chromies are the ordinary
+givers too. Verified live: `Chromie Time: offering the era's intro quest 60891 'Cataclysm: Onward to
+Adventure in the Eastern Kingdoms' (player Nolen)` -> `Nolen | 17 | quest 60891 | status 3`.
+
+### The bots fill a waiting real player's LFG queue (patch 0091, 2026-09-26)
+
+`BotDungeonMgr` sweeps every 2 s for an online **non-bot** session in `LFG_STATE_QUEUED`, resolves the
+dungeon it waits on, composes 1 tank + 1 healer + 3 damage minus what the waiting group already covers,
+queues level/era-compatible bots individually with `PLAYER_ROLE_LEADER`, lets the untouched patch-0080
+handshake accept the proposal, and releases the fill when the wait resolves. `.bots dungeon status`
+reports the human side (state, roles, selected dungeon, still-missing roles, the bots it chose, or why it
+chose none). The slice's own run C proved the join path end to end on a synthetic stand-in -
+`still missing: 0 tank, 1 healer, 3 damage` -> `would queue now: Hadrian as Healer, Everard as Dps,
+Furybot as Dps, Levelbot as Dps` -> group formed -> `being teleported in to map 2519 (x: 70.6448,
+y: -779.064, z: 72.6027)`, i.e. the entrance landing the Dragon Isles data provides. Its human detection
+(`session->IsBotSession()`) is code-verified only - a port-less slice stack holds no real client session,
+so the first real exercise is a live client test.
