@@ -537,6 +537,19 @@ data, so patch 0067 classifies them as `TakeQuestFailure::Structural`: one ledge
 reason key `quest_declined`, one log line, and the quest is skipped as a unit (`AdvancePastQuest`)
 instead of being re-attempted step by step.
 
+**Verified by a real client (2026-09-26): a classic dungeon is complete end to end.** The user queued as healer, the fill
+produced a tank + 3 damage, the proposal formed, the bots accepted and all five teleported into **The Wailing Caverns**
+(map 43, every character's `characters.map` = 43, all four bots on the entrance landing). In-dungeon, from their client:
+the quest log's *Dungeon* category holds **`Disciples of Naralex`** with its four kill objectives (Lady Anacondra, Lord
+Pythas, Lord Cobrahn, Lord Serpentis), the entrance NPCs **Nalpak** (5767, `npcflag 2`, starts 26872/26873) and **Ebru**
+(5768, starts 26870) both offer quests, and a **`Deviate Ravager`** (entry 3636, 14 spawns in WC) stands a short way in.
+Checked against the data afterwards: the four bosses exist and each has exactly **1 spawn on map 43** (3669/3670/3671/3673),
+so the quest is completable; WC holds **148** creatures, i.e. the fully-populated classic side of item 69's contrast (the
+four *empty* instances are Dragon Isles ones).
+
+**One data oddity their walk turned up:** there are two `Muyoh` entries - **3678** (`npcflag 0`, no starters, an ender only -
+so the client shows no quest marker, which is what the user saw) and **38314** (`npcflag 3`, starts 24566/24570/24571), both
+spawned. A TDB duplicate rather than a defect: nothing is blocked, and the NPC the user met was the flag-less one.
 ### 50. A declined quest leaves its whole successor chain re-attempting (new 2026-09-26, fixed)
 
 Found by the monitoring pass right after item 48's classification landed: quest **26215** is declined
