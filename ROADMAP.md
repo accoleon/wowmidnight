@@ -1841,9 +1841,13 @@ Chromie Time: offering the era's intro quest 60891 'Cataclysm: Onward to Adventu
 ```
 
 and the world file's 18 `creature_queststarter` rows applied (`SELECT COUNT(*) ... WHERE id IN (58195,167032)`
-= 18), so both Chromies are the quests' ordinary givers too. Open question for the client: the log row recorded
-`status 3` (= `QUEST_STATUS_FAILED` in this enum) rather than INCOMPLETE, so the quest log may show it struck
-through; the user's client test settles whether the offer should instead be a *quest offer* the player accepts.
+= 18), so both Chromies are the quests' ordinary givers too.
+
+`status 3` on that row is `QUEST_STATUS_FAILED`, and it is TC's own breadcrumb housekeeping, not a defect:
+`Player::AddQuest` (`Player.cpp:15599-15606`) retires a breadcrumb whose **target quest** the character cannot
+take, so a level-17 bot's Cataclysm breadcrumb (whose target quest starts far above it) is failed on arrival
+while a level-appropriate character keeps it. That is exactly when a breadcrumb is useful, so the offer needs no
+change; what the client draws for the retired row is still worth one look from a real client.
 ### 73. The controller's function-static caches are not thread-safe (new 2026-09-26)
 
 `BotQuestMgr.cpp` holds ten function-`static` `std::unordered_map` caches (the spawn check, the loot-source indexes, the
