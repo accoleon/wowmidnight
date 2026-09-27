@@ -3096,3 +3096,31 @@ the accept step does not phase into, a creature relation with no spawn), classif
 climbing at 07:24, the moment its fix was deployed - while the *fresh* growth is a different shape: `step_kills_bot`
 (22 defects / 85 hits, on item 101) and a new chain `26690 step_kills_bot -> 26691 prereq_missing` whose successor the
 give-up persistence should now bound.
+
+**Item 101 shipped (`3245923aad`) - and it refuted its own premise, which is the point.** The guard works: a kill step whose
+target's resolved band is above the bot is refused *before* it engages, with a new ledger reason,
+`Bot 'Kuthbert' step 207 (kill) refused before engaging: target 'Darkbreak Guard' (entry 42974) is level 35 for this bot
+at level 15 (Bot.Questing.MaxTargetLevelDelta = 3); giving quest 26754 up for this route (the ledger row is
+'step_target_too_high')`. Controls passed: a step whose target resolves *within* the delta is fought exactly as before, and
+the *same* step at level 35 executes (so it is not a blanket skip).
+
+**But the live `step_kills_bot` rows are not a level gap at all**: the core resolves every live target to the bot's own
+level (the log's `level 30 (for this bot 19)` means an absolute 30 *scaled to 19 for it*), so no target-level guard can
+close them - and the slice says so plainly. Its own live observation matches the log: the pool dies to a *pack* of scaled
+content (one `Kurzen Jungle Fighter` at a time, repeatedly), so the lever is **threat/damage of what it fights, not its
+level**. The guard's remaining live domain is a bot *outside* Chromie Time, where nothing scales.
+
+### 106. The live `step_kills_bot` rows are a *pack-threat* problem, not a level problem
+
+Follow-on from item 101's refutation, and the item that actually closes those rows. The evidence to build on: a bot whose
+target is *correctly scaled* for it still dies three times at a step, in Duskwood / Northern Stranglethorn / The Cape,
+against single humanoid mobs (`Kurzen Jungle Fighter`). Investigate, in order of cheapness:
+1. **measure the fight** - the scaled health/damage of the specific entries the pool dies to, and whether it is one mob or
+   a *pull* of several (the assist makes the bots fight together now, so a pack fight is plausible);
+2. **what the reference does about packs** - `mod-playerbots` has `WaitForAttack` (do not open before the tank), threat
+   ceilings (shipped, item 96 rank 2) and the rank-4 item *combat movement* (AoE avoidance, role-appropriate flee
+   geometry); `Voidspark` may have a simpler retreat rule;
+3. **decide data vs behaviour**: a `creature_template_difficulty` modifier change would be a *data* lie for content that is
+   fine for a human player; a *retreat/regroup* behaviour (leave the fight when outnumbered or at low health, then
+   resume) is the honest fix and is item 96 rank 4's territory - the two should be decided together.
+The `step_kills_bot` reason stays the *last resort* it was designed to be; this item is about not needing it.
