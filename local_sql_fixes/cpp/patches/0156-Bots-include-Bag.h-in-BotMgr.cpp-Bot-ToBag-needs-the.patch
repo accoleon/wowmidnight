@@ -1,0 +1,22 @@
+From 44ad6f51f1bfd37d77a5639a59a7e202dc609479 Mon Sep 17 00:00:00 2001
+From: BotBags <botbags@local>
+Date: Sun, 27 Sep 2026 12:09:46 -0700
+Subject: [PATCH] Bots: include Bag.h in BotMgr.cpp (Bot::ToBag() needs the
+ complete Bag type)
+
+---
+ src/server/game/Bots/BotMgr.cpp | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/src/server/game/Bots/BotMgr.cpp b/src/server/game/Bots/BotMgr.cpp
+index 666e49783a..fce4d5d2d3 100644
+--- a/src/server/game/Bots/BotMgr.cpp
++++ b/src/server/game/Bots/BotMgr.cpp
+@@ -25,6 +25,7 @@
+ #include "BotRotationMgr.h"
+ #include "BotTravelMgr.h"
+ #include "AccountMgr.h"
++#include "Bag.h"
+ #include "BattlenetAccountMgr.h"
+ #include "CharacterCache.h"
+ #include "CharacterPackets.h"

@@ -1,0 +1,252 @@
+From 2aec735b1862e732fe5e0bbd2c0c7ac9aee41bbd Mon Sep 17 00:00:00 2001
+From: BotBags <botbags@local>
+Date: Sun, 27 Sep 2026 12:06:59 -0700
+Subject: [PATCH] Bots: every bot is given four 38-slot bags (roadmap item 137)
+
+A bot had only its 16-slot backpack (or a few tiny starter bags), so loot
+it takes for its class - and, after item 136, for its class's other roles -
+had nowhere to go: 'left loot item ... no free inventory slot'.
+
+BotMgr::EnsureBotBags puts the client's largest general-purpose container
+(240161 Sunfire Silk Backpack, 38 slots, no level/class/race/skill gate)
+into each INVENTORY_SLOT_BAG slot. It runs at character creation (so both
+.bots create and the pool's auto-created bots get them) and on the first
+world tick of every bot session, which backfills characters created before
+the bags existed - including a parked bot the moment it is logged in.
+
+It is idempotent: a slot already holding the configured bag is left alone,
+a smaller bag is only replaced when empty (and moved to the backpack, not
+destroyed), and a bot whose slots are already bigger or non-empty is only
+topped up in the remaining ones. New config: Bot.Bags.ItemId / Bot.Bags.Count.
+---
+ src/server/game/Bots/BotMgr.cpp              | 127 +++++++++++++++++++
+ src/server/game/Bots/BotMgr.h                |  23 ++++
+ src/server/worldserver/worldserver.conf.dist |  22 ++++
+ 3 files changed, 172 insertions(+)
+
+diff --git a/src/server/game/Bots/BotMgr.cpp b/src/server/game/Bots/BotMgr.cpp
+index c74e84a08e..666e49783a 100644
+--- a/src/server/game/Bots/BotMgr.cpp
++++ b/src/server/game/Bots/BotMgr.cpp
+@@ -47,6 +47,7 @@
+ #include "Util.h"
+ #include "World.h"
+ #include "WorldSession.h"
++#include <algorithm>
+ 
+ namespace
+ {
+@@ -218,6 +219,15 @@ void BotMgr::Update(uint32 diff)
+         if (player->GetAI())
+             continue;
+ 
++        // The bot is in the world: give it its inventory bags once per login
++        // (roadmap item 137). This is the backfill for a character created before
++        // the bags existed - a bot created by the pool while the roster was
++        // parked gets them here the first time the pool logs it in. It is
++        // idempotent, so a bot whose creation already awarded them (and every
++        // relog after that) is untouched.
++        if (player->IsInWorld())
++            EnsureBotBags(player);
++
+         player->SetPlayerAI(new BotAI(player));
+         TC_LOG_INFO("bots", "Attached BotAI to bot '{}'", player->GetName());
+     }
+@@ -577,6 +587,14 @@ ObjectGuid BotMgr::EnsureCharacter(uint32 gameAccountId, uint32 bnetAccountId, s
+         {
+             newChar->SetAtLoginFlag(AT_LOGIN_FIRST);
+ 
++            // Award the bot's large bags (roadmap item 137) before the save below,
++            // so they are part of the character's first persisted inventory. This
++            // is the one creation path both entry points share: `.bots create`
++            // (cs_bots -> BotMgr::CreateBot) and the pool's auto-created bots
++            // (BotPoolMgr::EnsureMinimumRoster -> CreateBot) both reach
++            // EnsureCharacter, so neither needs its own copy of this.
++            EnsureBotBags(newChar.get());
++
+             // Commit and wait: the bot login that follows immediately must see the
+             // character row, while SaveToDB()'s default async commit may not have
+             // flushed it yet (this runs at world startup). Wait on the same futures
+@@ -603,6 +621,115 @@ ObjectGuid BotMgr::EnsureCharacter(uint32 gameAccountId, uint32 bnetAccountId, s
+     return guid;
+ }
+ 
++uint32 BotMgr::EnsureBotBags(Player* bot)
++{
++    if (!bot)
++        return 0;
++
++    // Default: item 240161 "Sunfire Silk Backpack", the largest general-purpose
++    // (subclass CONTAINER) inventory bag this client ships - 38 slots, read from
++    // ItemSparse.db2 (ContainerSlots) of the mounted client data (see the report:
++    // `wowdb2 find ItemSparse`-equivalent scan; the next sizes down are 36 and
++    // 34). It has no gate a bot could fail: RequiredLevel 0, AllowableClass
++    // 0xFFFF (all), AllowableRace -1, no skill, no spell, no spec restriction,
++    // and no flags. An operator can point the key at another container.
++    uint32 const bagItemId = uint32(sConfigMgr->GetIntDefault("Bot.Bags.ItemId", 240161));
++    uint8 const maxBags = uint8(std::clamp<int32>(sConfigMgr->GetIntDefault("Bot.Bags.Count", 4), 0,
++        INVENTORY_SLOT_BAG_END - INVENTORY_SLOT_BAG_START));
++
++    if (!maxBags)
++        return 0;
++
++    ItemTemplate const* bagTemplate = sObjectMgr->GetItemTemplate(bagItemId);
++    if (!bagTemplate)
++    {
++        TC_LOG_ERROR("bots", "Bot.Bags.ItemId {} is not an item of this client; no bot gets bags", bagItemId);
++        return 0;
++    }
++
++    // The bag slots only take a real inventory bag; refuse anything else once,
++    // loudly, instead of failing silently once per bot.
++    if (bagTemplate->GetClass() != ITEM_CLASS_CONTAINER || bagTemplate->GetSubClass() != ITEM_SUBCLASS_CONTAINER)
++    {
++        TC_LOG_ERROR("bots", "Bot.Bags.ItemId {} is not an inventory bag (class {} subclass {}); no bot gets bags",
++            bagItemId, bagTemplate->GetClass(), bagTemplate->GetSubClass());
++        return 0;
++    }
++
++    uint8 const bagSize = uint8(bagTemplate->GetContainerSlots());
++    if (!bagSize)
++    {
++        TC_LOG_ERROR("bots", "Bot.Bags.ItemId {} holds 0 slots; no bot gets bags", bagItemId);
++        return 0;
++    }
++
++    uint32 const freeBefore = bot->GetFreeInventorySlotCount(ItemSearchLocation::Inventory);
++    uint32 added = 0;
++
++    // Fill an empty bag slot, or upgrade a *smaller, empty* bag there. An occupied
++    // slot is never given a second bag, and a bag with contents is never moved -
++    // the core refuses bag-in-bag and a move would lose the contents - which is
++    // what makes the pass idempotent: a second run (a relog) finds the configured
++    // bag in every slot it filled and adds nothing.
++    for (uint8 slot = INVENTORY_SLOT_BAG_START; slot < INVENTORY_SLOT_BAG_START + maxBags; ++slot)
++    {
++        uint16 const slotPos = uint16((INVENTORY_SLOT_BAG_0 << 8) | slot);
++        Item* current = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
++        if (current)
++        {
++            if (current->GetEntry() == bagItemId)
++                continue;                                   // already the configured bag
++            if (!current->IsBag() || !current->ToBag()->IsEmpty()
++                || current->GetTemplate()->GetContainerSlots() >= bagSize)
++                continue;                                   // keep it: not empty, or not smaller
++        }
++
++        if (!current)
++        {
++            // Empty slot: create the bag directly in it - the core's own "equip a
++            // new item" path, which Player::Create also uses for the starting bag.
++            // It needs no backpack room, so a bot with a full backpack still gets
++            // its bags.
++            uint16 dest = 0;
++            if (bot->CanEquipNewItem(NULL_SLOT, dest, bagItemId, false) != EQUIP_ERR_OK || dest != slotPos)
++                continue;                                   // this slot will not take it (or not this one)
++            if (!bot->EquipNewItem(dest, bagItemId, ItemContext::NONE, true))
++                continue;
++            ++added;
++            continue;
++        }
++
++        // Occupied by a smaller empty bag: create the new bag in the backpack, then
++        // swap the two with the core's own item move (CMSG_SWAP_INV_ITEM's path).
++        // The swap is what puts the displaced bag back into the backpack, so it is
++        // kept, not destroyed; if the backpack cannot take it the swap fails and
++        // the slot is left exactly as it was.
++        ItemPosCountVec dest;
++        if (bot->CanStoreItem(INVENTORY_SLOT_BAG_0, NULL_SLOT, dest, bagItemId, 1) != EQUIP_ERR_OK)
++            continue;
++        Item* bag = bot->StoreNewItem(dest, bagItemId, true);
++        if (!bag)
++            continue;
++
++        bot->SwapItem(bag->GetPos(), slotPos);
++        if (bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot) != bag)
++        {
++            // The swap was refused (e.g. the displaced bag could not be stored):
++            // drop the bag we just created rather than leave it in the backpack.
++            bot->DestroyItem(bag->GetBagSlot(), bag->GetSlot(), true);
++            continue;
++        }
++        ++added;
++    }
++
++    if (added)
++        TC_LOG_INFO("bots", "Bot '{}': gave {} bag(s) item {} ({} slots each); inventory free slots {} -> {}",
++            bot->GetName(), added, bagItemId, bagSize, freeBefore,
++            bot->GetFreeInventorySlotCount(ItemSearchLocation::Inventory));
++
++    return added;
++}
++
+ bool BotMgr::LoginBot(uint32 gameAccountId, uint32 bnetAccountId, std::string const& bnetEmail, ObjectGuid guid)
+ {
+     if (guid.IsEmpty())
+diff --git a/src/server/game/Bots/BotMgr.h b/src/server/game/Bots/BotMgr.h
+index 2a48d75011..a5523ebe46 100644
+--- a/src/server/game/Bots/BotMgr.h
++++ b/src/server/game/Bots/BotMgr.h
+@@ -190,6 +190,29 @@ public:
+     ObjectGuid EnsureCharacter(uint32 gameAccountId, uint32 bnetAccountId, std::string const& bnetEmail,
+         std::string const& name, uint8 race, uint8 charClass, uint8 gender, bool useNPE);
+ 
++    /// Give the bot its inventory bags (roadmap item 137): the client's largest
++    /// general-purpose container (`Bot.Bags.ItemId`, 38 slots by default - see
++    /// EnsureBotBags' implementation note for where that number was read) in the
++    /// `INVENTORY_SLOT_BAG_START`..`INVENTORY_SLOT_BAG_END` bag slots, up to
++    /// `Bot.Bags.Count`. Without them a bot has only its backpack, which is what
++    /// made "left loot item ... no free inventory slot" structurally inevitable.
++    ///
++    /// Called from two places, deliberately: the creation path
++    /// (`EnsureCharacter`, so both `.bots create` and the pool's auto-created
++    /// bots get bags with the character) and the first world tick of every bot
++    /// session (`BotMgr::Update`), which is the backfill for a character created
++    /// before the bags existed - including one the pool keeps parked, at the
++    /// moment it is logged in.
++    ///
++    /// Idempotent by construction: a slot that already holds the configured bag
++    /// is left alone (so a relog never stacks duplicates) and a smaller bag is
++    /// only replaced when it is *empty* (its contents are never destroyed, and
++    /// the displaced bag goes to the backpack). A bot whose slots hold larger or
++    /// non-empty bags is topped up in the remaining slots only.
++    ///
++    /// @return how many bags were added or upgraded.
++    uint32 EnsureBotBags(Player* bot);
++
+     /// Log the character into the world using a socket-less bot session.
+     bool LoginBot(uint32 gameAccountId, uint32 bnetAccountId, std::string const& bnetEmail, ObjectGuid guid);
+ 
+diff --git a/src/server/worldserver/worldserver.conf.dist b/src/server/worldserver/worldserver.conf.dist
+index 56418ddb37..37e7cd57ca 100644
+--- a/src/server/worldserver/worldserver.conf.dist
++++ b/src/server/worldserver/worldserver.conf.dist
+@@ -4498,6 +4498,28 @@ Bot.Test.UseNPE = 0
+ 
+ Bot.AcceptInvites = 1
+ 
++#
++#    Bot.Bags.ItemId / Bot.Bags.Count
++#        Description: The inventory bags every bot is given, in the
++#                     INVENTORY_SLOT_BAG slot range. A bot with only its 16-slot
++#                     backpack has nowhere to put the gear it loots for its class
++#                     (and its class's other roles), which is what produced
++#                     "left loot item ... no free inventory slot" (roadmap item
++#                     137). Bags are awarded on character creation and topped up
++#                     at login, so this also backfills characters created before
++#                     the option existed; an already-bagged bot is never given
++#                     duplicates.
++#                     ItemId must be an INVTYPE_BAG container of subclass
++#                     CONTAINER (a reagant bag goes to a different slot and is
++#                     refused). The default, 240161 "Sunfire Silk Backpack", is
++#                     the largest such bag this client ships (38 slots) and has
++#                     no level, class, race or skill requirement, so every bot
++#                     can use it.
++#        Default:     240161 / 4 - (four 38-slot bags)
++
++Bot.Bags.ItemId = 240161
++Bot.Bags.Count = 4
++
+ #
+ #    Bot.Follow.Enabled
+ #        Description: Enable the per-bot follow AI. A bot that is a member of a

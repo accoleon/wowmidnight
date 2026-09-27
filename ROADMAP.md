@@ -4891,3 +4891,22 @@ restarted): an ENTIRE ZONE was invisible, and the cause was a phase set on the a
   part**. The slice was told to take the vocabulary (not port 156 scripts) and to state which items it implemented, left, or
   cannot support with this data. **`mod-playerbots` is not vendored in this repo** (only referenced), so its report must not
   imply otherwise - `stefalwow/` is a full 12.x tree that can be grepped, plus the two findings digests.
+
+**Item 137 shipped (`c9739424063c`, 3 commits, patch 157) and verified live: every bot now carries four 38-slot bags.**
+
+- **The size was corrected by measurement**: the largest **general-purpose** container this client has is **`240161 'Sunfire
+  Silk Backpack'`, 38 slots** (`RequiredLevel 0`, `AllowableClass 65535`, no skill, no spec override, so `CanUseItem` cannot
+  refuse it) - the user's "probably 34" is a real bag, not the maximum, and the overall maximum (40) is a *reagent* container
+  (`subclass 11`, `InventoryType 18`) that `Player::FindEquipSlot` sends to the reagent slot, not an inventory bag.
+- **Where it happens**: inside `BotMgr::EnsureCharacter` **before** `SaveToDB`, so the bags are part of the character's *first*
+  persisted inventory - and both creation routes reach it (`.bots create` and `BotPoolMgr::EnsureMinimumRoster`), with a login
+  pass that backfills and tops up idempotently. The slice also added a **retry** because a bot can log in *dead*.
+- **Verified live**: `Bot 'Kuthbert': gave 4 bag(s) item 240161 (38 slots each); inventory free slots 11 -> 156`, and the
+  bots that already had one or two bags were **topped up rather than duplicated** (`Bot 'Alden': gave 2 ... 3 -> 79`,
+  `Bot 'Jonah': gave 3 ... 0 -> 114`). The worst case - a bot with **0 free slots** before - now has **114**. That is the end of
+  the structural space pressure behind the item-43 silt and the sell-everything rules, and it is what lets item 136's per-role
+  retention be generous.
+- **Config**: `Bot.Bags.ItemId` (240161) and `Bot.Bags.Count` (4), documented in the dist with sane defaults (the live config
+  lacks them, which only logs a benign `Missing name ...` warning because the code uses `GetIntDefault`). **My first read of
+  this was wrong** - I queried `character_inventory` and saw zero bags, because the row had not been written yet: the
+  periodic-save snapshot again. The log was the truth.
