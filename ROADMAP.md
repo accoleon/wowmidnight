@@ -3306,3 +3306,28 @@ travel and interaction together, so a step whose target is far (or whose path is
 uncreditable. Two candidate fixes to weigh: charge travel to the *travel* watchdog (which exists for `accept`) rather than
 the interaction budget, or start the interaction budget when the bot is in range. The honest acceptance: a bot that can
 walk to the object credits it and the ledger row stops being written, while a genuinely unreachable object still times out.
+
+**Item 110 shipped (`8a72067468` + `Bot.Questing.TravelTimeout = 240`): a step's walk is charged to a travel budget, its
+interaction to its own.** Two cumulative clocks per step: **TRAVEL** - `WalkToTarget` (20 call sites across 12 step-action
+helpers, site map verified by script) sets `State::Phase = Travel` and accumulates `State::TravelChargedMs` against the new
+budget; **INTERACTION** - `BeginInteractPhase` at the top of each tick's dispatch flips back and accumulates
+`State::InteractChargedMs` against the step's *own* watchdog. That split is what makes it safe: `RecordObjectiveDefect`,
+`State::GivenUpQuests`, `AdvancePastQuest`, `RewindToQuestObjectives` and the `step_kills_bot`/hazard counters all keep
+acting on the **interaction** budget exactly as before, and the travel check runs *after* the action so the tick that
+arrives is an interaction tick and is never skipped.
+Not travel-charged, deliberately: `AvoidHazards`, `RetreatFromFight`, `HoldOffPackedFight` and `EngageObjectiveCreature`'s
+fight approach. The split set is `{Objective, Complete, Click, Use, Cast, Talk, Target}`; `{Kill, Mob, Collect}` keep their
+single `KillTimeout`; `Goto`'s walk *is* the step; `Accept`/`TurnIn` already ran on the travel budget (patch 0024).
+
+**A new ledger reason says what actually happened**: `objective_unreachable` -
+`objective total N after <budget> ms of travel: the bot never came into range of what the step walks to; <guide point +
+distance>` - fires only when the **travel** clock expires on an *incomplete* quest, while `objective_no_credit` keeps its
+meaning for the interaction clock. A travel expiry still gives the quest up for the route and can never end a turn-in. The
+arrival is logged once per step (`arrived - the walk charged X ms to travel (budget B ms); its T ms interaction budget runs
+from here (Y ms of it spent)`), and the expiry is INFO so it is always visible.
+
+Its own A/B reproduces the live shape at 118 yd (`walking to gameobject 'Kurzen Cage' ... (118 yd away)` -> `giving up on
+quest 26736 ... 'objective_no_credit'`) and its binary pair is recorded by md5. Two notes it left that matter for future
+work: the live config **must gain `Bot.Questing.TravelTimeout` at promotion** or every tick logs `Missing name ...` (the
+240 s default still applies - proven by the arrival line's `budget 240000 ms`), and **a fresh slice stack runs the *image*
+binary, which lacks item 103's `click` path** - so a click-step test needs a `dev-loop` deploy first, not just a stack.
