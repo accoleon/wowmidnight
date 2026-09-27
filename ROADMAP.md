@@ -3663,3 +3663,17 @@ no-op interaction credit is refused.**
   hunt still finished inside the budget, so the defect is *latency*, not a ledger row - the brief's claim was only partly
   right), the (b) BEFORE wrote **no** ledger row for 26595, and a phased/single-spawn source table was not exercised.
 No config keys, no SQL.
+
+### 119. Close out the ledger's tail with proof (dispatched as `LedgerTail`)
+
+Continues items 112/113 on what they left behind: the **28 `needs_recheck` rows** (creditable objectives whose rows stopped
+reproducing hours ago - item 113's own stated gap was that they need *a bot on that route*, not more static evidence) plus
+the small buckets (`no_drop_source` 11, `areatrigger_stale` 7, `not_takeable` 6, `no_travel_mode` 1,
+`objective_unreachable` 1).
+
+Method is the one that worked twice: **age the rows against the real deploy moments** (`docker logs -t | grep 'TrinityCore
+rev'` - the roadmap's patch prose has been wrong before), then give each row a verdict - *stale* (the code that caused it is
+gone), *superseded* (its real cause now has its own reason key), *data* (no deliverer exists - name it and route it to
+`local_sql_fixes/world/` or the user), or *ours* (a bot-side gap worth fixing) - with a proving query or a log line, and
+close it `fixed = 1` with the proof in `detail`. Never delete rows. The negative control stays: a row that *is* creditable
+keeps its row and its bot still progresses.
