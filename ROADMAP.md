@@ -3241,3 +3241,68 @@ a resolved gameobject drop source) before engaging, in the same idiom as the ste
 knob or a sibling. Acceptance: A/B on quest 26599's shape - BEFORE = the bot engages the level-30 dropper and times out
 at 240 s with `objective total 0`; AFTER = it refuses before engaging, with the comparison logged, and the step moves on
 or picks a different dropper. Negative control: a dropper within the delta is still hunted normally.
+
+**Item 107 route 1 shipped (`6716e892a2`, live with its two config keys): approach an *isolated* spawn instead of the
+nearest, and do not open a fight the bot cannot finish.** In the quest controller only (3 files; `BotAI`/`BotRotationMgr`
+untouched):
+- **scoring** - a new `BotCreatureSpawnPoint` + `GetCreatureSpawnPoints(entry)` (the cached `creature` spawn table, now
+  *shared* with `FindCreatureSpawn`, which lost its private cache) and `CountNearbySpawns(...)`; `ChooseEngageTarget(...)`
+  picks the live in-range candidate whose neighbourhood holds the **fewest** spawns of the step's target entries (ties by
+  distance). Call sites: `DoKill` (was a per-entry `FindNearestCreature` loop) and both item hunts (the old
+  `FindItemSourceCreature` is deleted). **With the knob at 0 it is exactly the old nearest pick** - a clean A/B switch.
+- **the gate** - `HoldOffPackedFight(...)` before every `EngageObjectiveCreature`: over the limit it does not open, walks to
+  the least crowded spawn within 250 yd (logging the score), and on arrival logs `opens the fight it held off ...`; the
+  hold is capped at **20 s** and re-issues the walk if the spline stalls; when *every* candidate is packed it logs
+  `takes the pack fight ...` and engages - **the honest fallback, so nothing stalls**. New state fields (`EngageHold*`, and
+  `EngageHoldStep` so a step change/rewind invalidates a stale hold; `OnBotResurrected` ends it like the retreat).
+- **composition** - the controller runs only for `BotGoal::Questing`, so a non-questing bot never reaches the gate; the
+  retreat and the in-instance assist keep firing (verified fleet-wide after the deploy).
+
+**Its measurement is the part that makes it trustworthy**: the Kurzen camp really is dense (15 spawns of entry 937, 21 of
+940) **and isolated options exist** - a neighbour histogram at 40 yd shows **3 spawns with 0 neighbours**, 1 with 1, and the
+rest climbing to 12 with 5 - and the BEFORE window (same seed, unmodified binary) reads: `walking to 'Kurzen Jungle
+Fighter' (35 yd away)` -> `retreats ... 3 attacker(s) ... Kurzen War Panther ... Kurzen Wrangler` -> `10 attacker(s)` ->
+deaths, with `attacks 5, retreats 12, deaths 5, completed objectives 0`. Live config keys (added once, checked first):
+`Bot.Questing.MaxEngageTargets = 1`, `Bot.Questing.EngageDensityRadius = 40.0`.
+
+**Item 107's live verification (minutes after the deploy): the deaths stopped and the fallback is eloquent.** The only
+line the gate has produced so far is the honest fallback, and it is exactly the diagnostic an operator wants:
+`Bot 'Jonah' takes the pack fight at guide step 175 (kill): every spawn of the step's targets within 250 yd is in a pack
+(least crowded one has 2 spawn(s) within 40 yd, limit 1), so 'Maury "Club Foot" Wilkins' (entry 2535, 2 spawn(s) within
+40 yd) is engaged`. Measured effect: **`died 3 times at step` = 0 in the window since the deploy** (against 5 per 10
+minutes before it) with 33 retreats - the first window with no death-give-up at all. Rough edge worth a follow-up: that
+line re-emits per engagement attempt, so a camp where *every* spawn is packed logs it several times a tick-cycle; a
+per-step throttle (like the rotation's skip log) would keep it informative without burying other lines.
+
+**Item 108 shipped (`fe1661fb76` + `75c5667616`), and it closed item 109 as well.** Two mechanisms:
+- **The quest's own item is the deliverer** (`fe1661fb76`): when *nothing* in the world can deliver a MONSTER objective
+  (no spawn, no `KillCredit1/2`), the item the quest gives you is used on itself rather than the step being abandoned -
+  proven live: `Bot 'Trailbot' used quest item 59363 (spell 82029) on itself for quest 26674: its MONSTER objective is
+  not in this world (objective 253786 (creature 315) has no spawn anywhere ...), so the item's own use is the deliverer`.
+  The A/B isolated exactly the change by using `dev-loop`'s `worldserver.prev` (already carrying the item gate, not the
+  guard relaxation) with the md5s and the distinguishing string recorded.
+- **Item 109 is fixed**: `75c5667616` - *the level guard sees the hunt's drop source* - so a `collect` step no longer
+  walks into an over-levelled resolved dropper (the `Gorlash`/26599 case) and burns its whole watchdog budget.
+
+**The slice was blunt that the 108 fix is *necessary but not sufficient***: with the item used, objective 253786 still
+reads 0, because the item's `SPELL_EFFECT_SEND_EVENT` (82029 -> `event_scripts` 25759 = `SCRIPT_COMMAND_KILL_CREDIT`
+datalong 315) does not move it. It names the three un-diagnosed candidates rather than guessing - whether the core refused
+the silent `CastItemUseSpell`, whether `EffectSendEvent` ran, or whether `Player::KilledMonsterCredit(315)` fails to reach
+`UpdateQuestObjectiveProgress` for that objective - which is the next concrete step for that quest. Its negative control is
+started-but-unfinished (the fixture is prepared) and it says so.
+
+**Its F3 classification is the valuable part** (all 12 rows, with blocked-successor counts): only **26674** needs the new
+mechanism; **26736's remaining hits are an artefact** - four live bots *do* credit it (`credited the spawn-less objective of
+quest 26736 with gameobject Kurzen Cage: objective total 0 -> 3`) and every failure ends at
+`walking to gameobject Kurzen Cage ... (119 yd away)` with the 180 s Click budget already spent; and the rest are **data
+gaps** (26727/26739/26760/26773/26809), of which **26773 alone blocks 3 rows / 113 hits** - the cascade behind
+`prereq_missing`. 26773's guide step is `Begin the Mind Vision |invehicle`, a vehicle the bot has no driver for.
+
+### 110. A step's budget is spent travelling, so a reachable objective still times out
+
+From the same classification: for quest 26736 the bots *do* credit the objective, yet the ledger keeps rows because the
+**180 s Click budget is already spent by the time the bot walks the 119 yd to the `Kurzen Cage`** - the budget covers
+travel and interaction together, so a step whose target is far (or whose path is awkward) fails as if the objective were
+uncreditable. Two candidate fixes to weigh: charge travel to the *travel* watchdog (which exists for `accept`) rather than
+the interaction budget, or start the interaction budget when the bot is in range. The honest acceptance: a bot that can
+walk to the object credits it and the ledger row stops being written, while a genuinely unreachable object still times out.
