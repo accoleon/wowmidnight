@@ -2614,3 +2614,12 @@ guides the pool quests); it is now `cata`, and every roster bot's row was set to
 **Still open from this run:** item 87 (the bots follow but do not fight - `DungeonAssist`), item 88/92 (the fill's
 release, the missing popup and the client/server desync that disables `Leave Queue`), item 90 (the death loop),
 item 91 (fitting a human party's roles), and a restart to apply `cata` + the staged fill fix to the live pool.
+
+**Item 90 shipped (staged, `6b793e3183`).** A death at a guide step now counts: after **3** deaths at the same step
+the bot gives the quest up for the route, skips its steps, and records a **new ledger reason `step_kills_bot`**
+(`died 3 time(s) at this step`) - so the work list shows the content that kills a bot instead of a silent loop.
+Before: `48` deaths in 260 s at one Duskwood spot with **zero** step timeouts (each death refreshed the step's own
+budget, `KillTimeout = 60 s`), no cursor move, no ledger row. The threshold and the counter live in `BotQuestMgr`
+beside `HazardAvoidCount`, and a single death still resumes the step (the slice's control). This is the pool's
+Duskwood failure mode: the guide bands are wide (`Duskwood (10-70)`) while the content is 20-25, so a level-15 bot
+was handed a step it cannot survive - the *selection* side of that stays open (the roadmaps band note).
