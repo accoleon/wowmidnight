@@ -5306,3 +5306,29 @@ port from inside the container, and a timeout is a **warning** that names the co
 Verified: `bash -n`; slices bind no port on purpose (`stack.sh:245` writes `WorldServerPort = 0`), so `world_port`
 returns 0 there and the gate resolves on the boot line (`wow-transloc-worldserver` -> `ok (boot line)`); the
 missing-container path prints the explicit message; 240 s kept (measured boots are 11-29 s of world init).
+
+**141 - the Book of Translocation works (item closed; `local_sql_fixes/world/2026_09_27_09_world_azure_vault_
+translocation_book.sql`, tracked and applied live).** The Azure Vault's last unwired interaction, and the slice that
+did it corrected its own premise first: **the object is a creature, not a gameobject** - `broadcast_text` 228162 ->
+`npc_text` 590026 -> `gossip_menu` 28961 -> `creature_template_gossip` (194602 -> 28961) -> `creature_template` 194602
+"Book of Translocation", which is why the earlier sweep (which searched gameobjects) missed it. **Thirteen** are spawned
+on map 2515; **five gossip** (194602/194712/194713/194714/194715, each with its own menu) and four are cosmetic copies
+with no `gossip_menu` row. It was inert because `gossip_menu_option` for 28961 is one row whose every action column is
+empty (`GossipOptionID` 56056, OptionID 0, "Proceed onward.", `SpellID` NULL, `ActionMenuID` 0, `BoxMoney` 0), and the
+creature carried `AIName` '' / `ScriptName` '' - so the click had nowhere to go.
+
+**The fix is pure world data** (the data layer expresses it): `AIName = 'SmartAI'` on entry **194602 only**, plus one
+`smart_scripts` row - `event_type` 62 (`GOSSIP_SELECT`, `event_param1` = menu 28961, `event_param2` = 0, the DB
+`OptionID` the core passes as `OrderIndex`) -> `action_type` 62 (`SMART_ACTION_TELEPORT`, map 2515, the top ring at
+(-5303.22, 1075.58, 509.26)) -> `target_type` 16 (`SMART_TARGET_INVOKER_PARTY`, i.e. the clicking party). Mechanism
+citations from the slice: `SmartAI.cpp:760-765` (`OnGossipSelect`), `SmartScript.cpp:262-271`/`3176-3182` (dispatch; the
+holder must be `active`, which `OnInitialize`/`InitTimer` sets for `GOSSIP_SELECT`), `SmartScript.cpp:3579-3586`
+(`sender` == menu, `action` == `OrderIndex`), `SmartScript.cpp:1361-1371` (the teleport) and `2859-2877`
+(`INVOKER_PARTY`), `NPCHandler.cpp:193-272` (the real select handler) and `ObjectMgr.cpp:9556-9600` (`OptionID` ->
+`OrderIndex`).
+
+**Verified live, read-only:** `world.creature_template` now reports `194602 'Book of Translocation' SmartAI` while the
+sibling books stay untouched (`194712` and `194713` both still `AIName` ''), so the minimal blast radius is proven on the
+live DB and not just argued - no spawn moved and no gossip row changed. The slice's test harness was reverted (inner
+tree clean) and its stack (`transloc`) is torn down. What remains listed, not fixed: the four cosmetic book copies, the
+five `Archival Parchment` goobers, and `Sindragosa`'s three dead teleport options - all folded into item 145.
