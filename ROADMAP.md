@@ -5799,7 +5799,14 @@ untaken, so one pass reproduces both halves of the largest bucket: dying 3× at 
 `step_kills_bot` row, and the skip that follows makes the `accept 26743` at guide index 126 refuse with
 `prerequisite quest 26742 not rewarded ... this route already gave up on 26742` (`DoAccept`,
 `BotQuestMgr.cpp:5864/5938`) - a `prereq_missing` occurrence for 26743. The two deltas above are therefore the head and
-its echo *in the same window*.
+its echo *in the same window*. **That chain is already reproduced verbatim on the slice, in one pass** (arm A, 14:33):
+
+> `Known quest defect hit again (quest 26742, reason step_kills_bot, race 1, class 1): died 3 time(s) at this step`
+> `Bot 'Kuthbert' died 3 times at step 116 (kill of quest 26742), no progress: giving up on it for this route (the ledger row is 'step_kills_bot'); moving past its steps`
+> `Bot 'Kuthbert' step 126 (accept) quest 26743: cannot take the quest: prerequisite quest 26742 not rewarded (it is incomplete); dependent previous quests 26742 (incomplete): the core wants at least one of them rewarded`
+> `Known quest defect hit again (quest 26743, reason prereq_missing, race 1, class 1): prerequisite quest 26742 not rewarded (it is incomplete); ... this route already gave up on 26742 (ledger row 'step_kills_bot') for this pass, so no walk back can satisfy the prerequisite: the quest is skipped until a later pass can finish quest 26742`
+
+So the three-death give-up at the 26742 `kill` leg and the `prereq_missing` occurrence it causes on 26743's accept are **the same pass, four log lines apart** - the cascade is not an inference. (The same slice also re-showed the 26746/26747 pair by a different route, `26746` -> `objective_no_credit` -> `26747` `prereq_missing`, which is why the per-reason deltas in the table above matter and not just `step_kills_bot`'s.)
 
 **What this does *not* claim, and what is still unknown (blunt list).**
 
@@ -5875,3 +5882,42 @@ modifier* / bonus path), because that decides whether the fix is a row of data, 
 is explicitly told not to ship a partial rework: if the modern appearance protocol is large, the deliverable is the precise
 gap plus the smallest credible first step, scoped with evidence - the user has a real client, so a fix must be demonstrated
 in game (with what they should see stated) or not claimed at all.
+
+### 152 shipped (patch 0162, `bots` `718996f98d`) - the fight's posture is the party role's, verified on the user's own
+scenario
+
+The user's report was that the bots spread in an arc behind them, which is wrong for a tank: *"tanks need to be in melee
+range for their attacks and skills (like Thunder Clap) to be effective in gaining and maintaining threat."* The formation
+was role-blind by construction (`BotAI.cpp:41-58` = one behind-only arc; `:110-121` built each follower's slot from *its
+index among the online followers*, and `grep Role BotAI.cpp` had no hit at all).
+
+**Two changes.** (A) `BotAI::UpdateCombatPosture(target, anchor)` replaces the single `MoveChase(target)` every assisting
+member used: the tank and melee specializations close to the game's own melee range, a ranged damage dealer holds
+`Bot.Combat.RangedDistance` (25) x 0.8-1.0 from the *victim*, and the healer holds `0.8*Bot.Heal.Range .. Bot.Heal.Range`,
+each at its own arc bearing so they fan around the victim - with one log line per posture naming the posture, the measured
+distance, the melee reach or band, and the bot's threat. Role comes first via the existing `BotLfgMgr::IsPartyTank` /
+`BotRotationMgr::IsPartyHealer`; for damage specs a class + `ChrSpecialization` `OrderIndex` table decides melee vs ranged,
+because the client data has **no melee/ranged field** (`DB2Structure.h:922-945`) - the same approximation
+`mod-playerbots` makes - and a bot on the `Initial` pseudo-spec (every bot below level 10) keeps the pre-152 behaviour.
+
+**A threat bug fixed on the way**: `ResolveThreatReference`'s tank loop tested `IsPartyMate`, which **excludes `me`**, so the
+party tank's own read skipped itself and fell through to the top-threat member - the enemy's holder was never the one told
+to keep swinging. It now tests `IsPartyFighter` (`me` included), so `mineIsTheFight` is true for the tank.
+
+**Travel was deliberately left alone**, and the reasoning is recorded in the code: the behind-only arc exists so a follower
+cannot overtake the human in a corridor, and the assist never seeks an enemy of its own, so a tank marching ahead would
+have nothing to pull. The fight is where the role is observable.
+
+**Verified on the user's scenario** (slice stack, map 2515, `Leymor` entry 186644, 20 yd out, via a synthetic non-bot
+session as the AGENTS' "human path without a client" idiom):
+
+```
+Bot 'Furybot' is in melee range of 'Leymor' (entry 186644): 0.0 yd (its melee reach 21.3), threat 21410.3
+Furybot: 11 melee-posture lines, 0 ranged, 52 rotation casts, 16 holds; 6343 Thunder Clap x9, 190411 x8
+Botwarrior (melee control): 11 melee lines, threat 23044.4; 6343 x7, 1464 x8, 190411 x9
+Bot 'Morlune' (healer) fights 'Leymor' from range (24.0-30.0 yd): 11.7 yd, threat 0.0      <- negative control
+```
+
+That is the user's own example landing: `Thunder Clap` from a tank inside melee range, with the healer correctly staying
+back. Published as patch **0162** (`work.sh integrate slice/roleformation`, series applies cleanly to `origin/master`),
+image rebuilt with it.
