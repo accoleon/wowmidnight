@@ -104,6 +104,7 @@ written, not by number) or to [`ROADMAP-done.md`](ROADMAP-done.md) for shipped w
 | 73 | ✅ fixed 2026-09-26 (0096) | the controller's ten function-static caches were unlocked while maps update on 4 threads (a `std::unordered_map` data race); each now has its own `std::mutex` |
 | 74 | read half shipped (0104); listing half open |
 | 75 | ✅ done 2026-09-26 | a prerequisite may not narrow a quest's own declared availability (0092 + 0094, both gates); **verified live**: `Furybot` accepted *and* turned in quest 583 |
+| 171 | open, **user-reported 2026-09-27** | the `Polymorphic Rune` trap (item 153) is never consumed: 64 spawns on map 2515, each re-arming a ~3 s cast cycle forever, and its polymorph is **6 s** at the live dungeon's difficulty 1, so a character confused inside the circle can never walk off it. Grace is the cycle's own offset (0-3 s; no per-player floor). Needs a **one-shot, per-spawn** rune plus a **~1.5 s** grace - `Errant Pages` and `Cosmetic Barrier Stalker` stay untouched. **Do not work on this now** (user) |
 
 Shipped rows of this ranking — and every other shipped item, under the **same numbers** — live in
 [`ROADMAP-done.md`](ROADMAP-done.md) with their design, evidence and patch number.
@@ -4945,6 +4946,7 @@ patches**; every item below has its evidence in `ROADMAP-done.md`.
 | item | what it closed | where |
 |---|---|---|
 | 140/144/153 | the Azure Vault's passive trash (a hidden infinite-stun spawn aura), the area-trigger hazard scan, and the untargetable props (`Polymorphic Rune` is now a real trap - 20 s dispellable polymorph after a 3 s grace; `Errant Pages` is `NullCreatureAI`) | world SQL `2026_09_27_09_*`, `2026_09_27_13_*`; patch 0160 |
+| ↳ 153 follow-up | the trap's **one-shot and grace halves are open as item 171** (user-reported): nothing consumes the rune, the polymorph is 6 s at the live difficulty, and the cycle re-applies it, so the victim stays trapped | item 171 below |
 | 141/157 | the `Book of Translocation` props: the first (item 141) then the four remaining gossiping books, each teleporting the party to the ring its own gossip text names | world SQL `2026_09_27_09_*`, `2026_09_27_15_*` |
 | 142/143/145 | the Azure Vault audit (267-line inventory), the Ruby Life Pools audit, and the trash's missing casts (`SmartAI` + 17 rows, spell ids verified against the client's `SpellName.db2`) | `docs/reference/azure-vault-audit.md`, world SQL `2026_09_27_12_*` |
 | 147/148 | two tooling/stability fixes: the readiness gate that could not read its own boot line (a `grep -q` SIGPIPE + `pipefail` 141), and bots logging out *after* the maps unloaded (a core on every stop with bots online) | `stack.sh`; patch 0161 |
@@ -4956,6 +4958,15 @@ patches**; every item below has its evidence in `ROADMAP-done.md`.
 | 169/170 | config drift closed in both directions, then properly: every `Bot.*` the code reads is now documented, and no key is missing from either file | patch 0169/0170 |
 
 ## Open from that day's work
+
+- **171 - the `Polymorphic Rune` trap is permanent and its grace is not a grace (user-reported, 2026-09-27).** Item 153's
+  fix made `195638` a real trap, but nothing ever consumes it: the three `smart_scripts` rows re-arm a 3 s cast cycle out of
+  combat for ever, and the polymorph's duration is **6 s** at the live dungeon's difficulty (**1**; `SpellMisc` 747598 ->
+  `DurationIndex 32` = 6000 ms, while difficulty 0/2 get the guide's 20 s), so each expiry is followed by a fresh cast and
+  a character standing in the circle can never leave it. The grace is the cycle's own offset - the header's own `KNOWN
+  DEVIATION` says so (0-3 s, average ~1.5 s, no per-player floor), which is what the user reads as "non-existent". The ask:
+  the rune **disappears after one trigger**, and a character gets **~1.5 s** after stepping into range before the polymorph
+  lands. **Do not work on this now** - recorded only. Full evidence in item 171 below.
 
 - **A third untargetable-hostile prop needs a human's call: `Cosmetic Barrier Stalker` (196211).** The item-153 slice found
   it by correcting the audit with a *working* instrument (`Logger.entities.unit=2`, which logged `AttackerStateUpdate: ... for
@@ -4979,3 +4990,64 @@ patches**; every item below has its evidence in `ROADMAP-done.md`.
 - **143 - Ruby Life Pools' three boss AIs are unported** in this tree, in `stefalwow` and in upstream alike, so the
   encounters cannot complete (`bossStates` never leaves `[0,0,0]`); the Fire Wall spawns closed on Kokia's DONE. Listed,
   not faked.
+
+### 171. The `Polymorphic Rune` trap is permanent, and its grace is the cycle offset (user-reported 2026-09-27; **not to be worked on now**)
+
+**The report, in substance.** *"The `Polymorphic Rune` in Azure Vault was fixed to be a trap, but it should disappear after
+being triggered once - right now it remains, and it triggers infinitely, trapping party members permanently in a polymorphed
+state. Additionally, the grace period seems non-existent - it should have a grace period of about 1.5 seconds after a
+character/player steps in its range before actually triggering the polymorph spell, so players have a chance to move away."*
+Explicitly recorded, not started.
+
+**What is live today** (read from the live world DB and the client DB2s with `dev-tools/wowdb2`):
+
+| thing | measurement |
+|---|---|
+| `195638 Polymorphic Rune` | `AIName='SmartAI'`, `npcflag 0`, faction **16**, `unit_flags 33554432` (`UNIT_FLAG_UNINTERACTIBLE`); **64 `creature` rows, all on map 2515** (the item-153 table's "7 spawns" is a misread of its z-bands - the audit's own `64` column was right) |
+| its script (3 rows, `local_sql_fixes/world/2026_09_27_13_world_azure_vault_polymorphic_rune_trap.sql`) | id 0: `SMART_EVENT_RESPAWN` -> `SET_REACT_STATE` passive; id 1: `SMART_EVENT_UPDATE_OOC` every **1000 ms** -> `CALL_TIMED_ACTIONLIST 19563801` (`allowOverride` = 0); the list: wait **3000 ms** -> `CAST 386368` (`action_param2` 34 = triggered \| aura-not-present) on `TARGET_PLAYER_DISTANCE (18)`, param1 **4** yd |
+| `386368` (the polymorph) | `CastingTimeIndex 14` = 3000 ms, `RangeIndex 6` (0-100 yd), `DispelType 1` = magic, `Mechanic 17` = polymorph |
+| its **duration** | `SpellMisc` 645129 (difficulty 0) and 747597 (difficulty 2) -> `DurationIndex 1119` = **20000 ms**; **747598 (difficulty 1) -> `DurationIndex 32` = 6000 ms** - and the live Azure Vault is `DifficultyID 1` (`LFGDungeons` 2332, the row item 45's tuning fix keys on) |
+| `198445 Reverse Polymorphic Rune` | in `creature_template` (faction 0, all flags 0) with **0 spawns**; `393875 "Summon Reverse Polymorphic Rune [DNT]"` is its only trace (`SpellEffect`, `SUMMON (28)`, `MiscValue1 = 198445`), and no `smart_scripts` row references the reverse half |
+
+**Why the victim is trapped for ever** (`[INFERENCE]`, from the above - it is the shape the report describes). Nothing
+consumes the rune: the out-of-combat tick re-arms the action list for ever (`allowOverride` only stops a *running* cycle
+being restarted), so the rune casts roughly every 3-4 s (3 s list + up to 1 s tick granularity) for the life of the dungeon.
+`AURA_NOT_PRESENT` (0x20) does spare a target that already carries `386368` - but the aura is **6 s** at this difficulty, so
+it drops, the next cycle re-applies it, and the victim is under `SPELL_AURA_MOD_CONFUSE` the whole time. A confused
+character cannot walk, so the first cast that lands holds them on the rune indefinitely: the trap is not "one polymorph,
+6 s" but "polymorph, 6 s, polymorph, 6 s, …" with no window in which the player can act.
+
+**Why the grace reads as absent.** It was never a grace period - the shipped SQL's own header records it as a `KNOWN
+DEVIATION`: *"a player who steps in is polymorphed by the next cast, so their grace is 3 s minus their offset in the cycle
+(up to about 3 s, average ~1.5 s)"*. SmartAI has no per-player proximity event for creatures, so the only floor a player
+gets is the cycle's own phase: stepping in one tick before a cast means ~0 s. The user's ask (~1.5 s after entering range,
+per player) is therefore a **new capability**, not a tuning value - it needs a trigger that fires per entrant (an
+`areatrigger`, a land aura, or a deferred per-player cast) rather than a free-running cycle.
+
+**What a fix has to do** (two independent halves; both are in the report):
+
+1. **One shot, per spawn.** After the polymorph lands the rune must be spent - it stops casting and is gone (or visibly
+   inert). Per **spawn**, not per entry: `creature_template` is shared by all **64** spawns on map 2515, so a template-level
+   change either makes every rune one-shot for the whole instance (probably right, and the cheapest - state it) or needs
+   per-guid state SmartAI does not hold. Candidate shapes, none chosen: `SMART_ACTION_FORCE_DESPAWN` at the end of the list
+   (the spawn's respawn time is then the "gone" period), a gameobject-based trap (`gameobject_template` has a
+   used/consumed flag; the rune is a creature here), or an `InstanceScript`/`spell_script` binding for map 2515 - i.e. this
+   half may not be a pure world-data fix, which is the one thing to settle before dispatching it.
+2. **~1.5 s of grace, per player.** Options to check, in cost order: (a) cast the polymorph **non-triggered**, so the
+   client's own 3 s cast bar is the warning - the shipped header rejected this saying the target list locks at cast start,
+   which is worth re-verifying on this tree (`Spell::update` calls `CheckCast` again at completion, and `RangeIndex 6` is
+   0-100 yd, so the range check would have to be tightened to the circle for it to help); (b) an `areatrigger` for the
+   circle (`SPELL_EFFECT_CREATE_AREATRIGGER` = 179 - the header records that no spell in the 386000-388000 block is one for
+   this content, so it is world data plus a spell); (c) a per-player dummy aura (1.5 s, applied on entry) the cast waits on.
+
+**Acceptance** (for whoever is dispatched this):
+
+- *One shot:* two characters cross the same rune spawn in sequence - the first is polymorphed once, the second is not, and
+  the rune is visibly gone/inert afterwards; a rune whose cast caught nobody is **not** consumed (or is - but say which).
+- *Grace:* a character who steps into the circle and walks out within ~1.5 s is **never** polymorphed, repeatedly (not once
+  by luck); the **control** - standing still in the circle - is still polymorphed, so the trap still works.
+- *Unchanged:* no melee damage at any point (item 153's proof, `Logger.entities.unit=2`), the polymorph stays dispellable
+  (magic) and keeps the client's own duration; `Errant Pages` (196205, `NullCreatureAI`) and `Cosmetic Barrier Stalker`
+  (196211, still on the human-decision list) are not touched.
+- *Docs:* the shipped SQL's header documents the cycle/grace deviation as deliberate; the user has overruled it, so the
+  replacement file must say what replaced it and why (the item-140/145 header convention).
