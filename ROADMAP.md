@@ -2815,3 +2815,39 @@ theirs switches gear *per fill*. Recommendation adopted (dispatched as `RoleGear
    types and `RequiredLevel <= level`, scored by the existing `ScoreItem`, equipped through `TryEquipUpgrades`, never
    downgrading across quality, displaced items into the bags - and **`INVTYPE_2HWEAPON` excluded from the mainhand for
    a prot warrior/paladin** (or the generated tank gets a 2H plus an unusable shield and loses Shield Slam entirely).
+
+**Item 92 solved (`slice/stuckqueue` -> live `097bb42301`) - three answers, one of them a real bug now fixed.**
+- **The refusal was a MapDifficulty condition, not the missing teleport target**:
+  `LFGMgr::TeleportPlayer -> Player::TeleportTo -> Map::PlayerCannotEnter -> Player::Satisfy`,
+  `MapDifficultyXCondition 358 -> PlayerCondition 77526` whose `FailureDescription` **is** the client's yellow message
+  (`MinLevel 110`, the client rendering the tuned 45). A `(0,0,0)` target alone is *not* a refusal - it teleports to the
+  map origin (proved against the Dragon Isles slice, `Result: 0`).
+- **Why Wailing Caverns works and Eye of Azshara does not**: the **areatrigger fallback**. Map 43 has an
+  `areatrigger_teleport` entrance (`PortLocID 3605`), map 1456 has none, and the loader's `continue` left the dungeon in
+  `LfgDungeonStore`: `Failed to load dungeon Eye of Azshara (Id: 2858), cant find areatrigger for map 1456` (DBErrors).
+- **The Heroic was the client's own selection** (the join carried `Dungeons: 2` - 2637 The Rookery + **2858** = Eye of
+  Azshara *Heroic*); the server never upgrades Normal->Heroic. The real bug: **`LFGMgr::GetLockedDungeons` never applied
+  the MapDifficulty conditions**, so the finder accepted a queue for a dungeon the player could not enter and the
+  refusal landed *after* the group formed. Fixed by `097bb42301` - *the finder checks a dungeon's entry gate before it
+  forms the group* - which also removes the wedge that followed it.
+
+**Item 96's findings (full report at `agent://StrategyResearch`) - the behaviour model, and a ranked plan.**
+The reference's unit is a `Strategy` (a role type-mask plus default actions, triggers and multipliers); a `Trigger` is a
+*polled* named predicate (per-trigger interval) that pushes `NextAction(name, relevance)` pairs; each tick evaluates
+triggers, adds the strategies' default actions, and executes the first action that passes `isUseful()`/`isPossible()`,
+pushing its prerequisites/alternatives/continuers - so the priority list is a **relevance-ordered graph, not an array**;
+and a **`Multiplier` returning `0.0` suppresses an action**, which is how a per-instance mechanic overrides the generic
+layer without special-casing it. Strategies attach in exactly two places: from the **talent tab** at construction
+(`AiFactory::AddDefaultCombatStrategies`) and from **`PlayerbotAI::ApplyInstanceStrategies(mapId)`**. Ranked
+recommendation (each rank is a slice-sized change, not a subsystem):
+1. **a healer that heals the party, tank-first, its list authored in SQL** - the only missing behaviour that is *locally
+   correct in half-measures* (correctness is the monotone predicate 'this unit is missing health'), and it helps the live
+   scenario at once (the human is the tank with nobody healing her). **Dispatched as `HealerRole`**;
+2. **threat discipline for the assist** (do not rip aggro off the human; a ceiling, 80 % single / 50 % AoE in the
+   reference) - the cheapest change in the report, hinging on our first threat read. **Dispatched as `ThreatDiscipline`**;
+3. the **tank role as a set** (taunt off a party member + threat kit + 'tank face' positioning + co-tank guard) - only
+   correct as a whole, which is why it is not first;
+4. generic **combat movement** (AoE avoidance + role-appropriate flee geometry), contending for the movement slot with
+   the follow/assist;
+5. **per-instance/per-boss strategies** with mechanic suppression - the largest payoff in the reference and the last
+   thing to build (it needs 1-4 to mean anything), keyed by map id as the reference does.
