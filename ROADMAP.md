@@ -4268,3 +4268,41 @@ inert - it must not be *reached*, or its log must be hidden, or a later patch re
 re-opened as **item 128's second half**, with the instruction that item 126's claim is unproven until re-derived. Its
 other findings stand (the deaths are 90 % multi-attacker, 58 % of attacker slots are foreign, the elite check is refuted, and
 the living-camp gate did halve the escalation) - only the guard explanation is withdrawn.
+
+**Item 127 shipped (`718ed23ae299`, 6 files +244/-36, new key `Bot.Dungeon.StuckSeconds` = 60 in the dist only): the stale
+LFG state cleared, and the user's role bug solved from the client's own data.**
+
+**The stale `in dungeon` state, root-caused**: `LFGMgr::MakeNewGroup` writes `LFG_STATE_DUNGEON` for the group and every
+member, `_SaveToDB` persists it, and **only `Group::Disband` deletes the `lfg_data` row** - so a run that ended while the
+process was down is **resurrected at boot** (`GroupMgr::LoadGroups` JOINs `lfg_data` -> `Group::LoadGroupFromDB` ->
+`LFGMgr::_LoadFromDB` -> `SetState(DUNGEON)` -> `SetupGroupMember`), and nothing ever re-validated the claim for a member
+standing on the mainland. The watchdog (`BotLfgMgr::CheckStuckDungeonState`) asks the core's **own** question
+(`sLFGMgr->inLfgDungeonMap(guid, mapId, difficulty)`, the test `LFGPlayerScript::OnMapChanged` makes); after
+`Bot.Dungeon.StuckSeconds` (60) of contradiction an **all-bot** group is disbanded through the core's path and any other bot
+is only `LeaveLfg`'ed. **Verified live**: `in dungeon 10 -> 6 -> 4` as it worked through the remnant groups, with
+`Disbanding the stale LFG group (store id 2, 4 bot member(s)); they return to the fill pool`. Its live `lfg_data` snapshot
+was exact: rows `(1,1,5)`, `(2,1,5)`; groups with `groupType 12` (`GROUP_FLAG_LFG|LFG_RESTRICTED`);
+`group_member` = `1:{9,10}`, `2:{6,7,11,13}` = 6 of the 7 stuck bots.
+
+**The role display, solved from the client's own generated API docs** (not from memory or a forum):
+`Blizzard_APIDocumentationGenerated/LFGConstantsDocumentation.lua` defines **`LFGRole { Tank = 0, Healer = 1, Damage = 2 }`**
+(`LFG_ROLE_NO_ROLE = -1`, `LFG_ROLE_ANY = 3`), and the ready popup draws `GetLFGProposal()`'s role string via `_G[role]` with
+`'NONE' -> 'DAMAGER'` (`Blizzard_GroupFinder/Shared/LFGFrame.lua`, `LFGDungeonReadyPopup_Update`) - so **any value outside
+0..2 renders "Damage"**. `lfg::ClientRoleId` was returning a **1-based** 1/2/0, so a healer declaration (mask `0x05`) reached
+the popup as `2` = `LFGRole::Damage`: exactly the user's *"Your Role: Damage"*. Item 80's table had the wrong id space (it
+read `ROLE_DESCRIPTION1..3`, a *different* enum), which is why a later "live verification" reverted the conversion - the
+item's own comment now records the `LFG_ID_TO_ROLES` reading as the third wrong mapping tried.
+
+### 129. The LFG group lifecycle when a *human* leaves (dispatched as `LfgGroupLifecycle`)
+
+The user's spec, verbatim, is the requirement: *"if the bots are configured to dungeon without a player, they need to
+re-queue in the group finder to find their missing roles again, to ensure they have a full group. and alternative, if the bots
+are configured not to dungeon without a human player, is when a human player leaves the dungeon group, they should all leave
+too, except without the dungeon deserter debuffs (there are two: 71041 and 71328, both must be .unaura or find an
+alternative in the trinitycore code), so they are freed up to join more dungeons immediately."*
+
+A third case came from the live evidence: after leaving a run the user was **invisible to the fill** - `.bots dungeon status`
+reported `Waiting real players: none (no non-bot session is in LFG_STATE_QUEUED)` while they were queued as Healer+Leader,
+because their own `LFG_STATE_DUNGEON` was stale. Item 127's watchdog is **bot-only**, so the slice extends the same
+re-validation to a **human** whose claim the core's own `inLfgDungeonMap` test contradicts - no relog should be needed.
+Negative controls: a human still inside the dungeon is untouched, and a legitimately queued/full group is never disbanded.
