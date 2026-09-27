@@ -1,0 +1,50 @@
+# Roadmap item 120 - verbatim before/after evidence
+
+## BEFORE - live stack, TrinityCore rev b915c3ce16ef (bots branch, 2026-09-27 06:39:55) - the world fix NOT applied
+# a bot kills and loots Gan'zulah (1061), the creature the client lists item 58179 on:
+Bot 'Alden' looted 'Gan'zulah' (entry 1061)
+Bot 'Alden' looted 'Gan'zulah' (entry 1061)
+Bot 'Alden' looted 'Gan'zulah' (entry 1061)
+# ... and the item never appears in any log line (count of '58179' occurrences in 24 h of live log):
+0
+# the live ledger's own rows (reads only, characters.bot_problematic_quests):
+26630 | no_drop_source | occurrences=12 | last_seen=2026-09-27 12:21:57
+26747 | no_drop_source | occurrences=5 | last_seen=2026-09-27 13:44:35
+26747 | no_drop_source | occurrences=2 | last_seen=2026-09-27 09:05:33
+27368 | no_drop_source | occurrences=9 | last_seen=2026-09-27 13:57:15
+27368 | no_drop_source | occurrences=1 | last_seen=2026-09-27 13:55:59
+27372 | no_drop_source | occurrences=4 | last_seen=2026-09-27 14:20:51
+27384 | no_drop_source | occurrences=6 | last_seen=2026-09-27 14:28:08
+27384 | no_drop_source | occurrences=1 | last_seen=2026-09-27 14:19:54
+
+## AFTER - slice stack 'questitemloot', the same world fix applied by the worldserver's own updater
+# (revision of the observed server is stated with each block below)
+
+## the live-blocking quest 26747 (item 58179): the hunt now resolves the client's carrier
+Bot 'Everard' attacking 'Gan'zulah' (entry 1061, guid Vehicle-0-1-0-0-1061-0000000856, level 30 (for this bot 30), bot level 30) for item 58179 of quest 26747
+Bot 'Everard' step 190 (collect) quest 26747: hunting 'Gan'zulah' (entry 1061) for item 58179 of quest 26747 (objective total 0)
+Bot 'Everard' attacking 'Gan'zulah' (entry 1061, guid Vehicle-0-1-0-0-1061-0000000856, level 30 (for this bot 30), bot level 30) for item 58179 of quest 26747
+Bot 'Everard' attacking 'Gan'zulah' (entry 1061, guid Vehicle-0-1-0-0-1061-0000000856, level 30 (for this bot 30), bot level 30) for item 58179 of quest 26747
+
+## AFTER, re-run on the SAME revision as live - slice stack 'questitemloot' at TrinityCore rev
+## b915c3ce16ef 2026-09-27 06:39:55 -0700 (slice/questitemloot branch) = live's HEAD, deployed with ./dev-loop.sh --stack questitemloot
+Bot 'Levelbot' resumed guide route 'Leveling Guides\Classic (1-70)\Eastern Kingdoms\Northern Stranglethorn (10-70)' at step 190/316
+Bot 'Levelbot' step 190 (collect) quest 26747: objective step's quest is not active (complete)
+Bot 'Levelbot' resumed guide route 'Leveling Guides\Classic (1-70)\Eastern Kingdoms\Northern Stranglethorn (10-70)' at step 68/316
+Bot 'Levelbot' step 68/316 (collect) quest 26733 npc 0: guide point (-11604, -744) is 1412 yd away
+TC> Bot 'Levelbot' attacking 'Crystal Spine Basilisk' (entry 689, guid Creature-0-1-0-0-689-000000155D, level 30 (for this bot 30), bot level 30) for item 60213 of quest 26733
+Bot 'Levelbot' step 68 (collect) quest 26733: hunting 'Crystal Spine Basilisk' (entry 689) for item 60213 of quest 26733 (objective total 0)
+Bot 'Levelbot' looted 'Crystal Spine Basilisk' (entry 689)
+Bot 'Levelbot' attacking 'Crystal Spine Basilisk' (entry 689, guid Creature-0-1-0-0-689-000000155F, level 30 (for this bot 29), bot level 30) for item 60213 of quest 26733
+Bot 'Levelbot' attacking 'Crystal Spine Basilisk' (entry 689, guid Creature-0-1-0-0-689-000000155F, level 30 (for this bot 29), bot level 30) for item 60213 of quest 26733
+Bot 'Levelbot' looted 'Crystal Spine Basilisk' (entry 689)
+Bot 'Levelbot' attacking 'Crystal Spine Basilisk' (entry 689, guid Creature-0-1-0-0-689-0000001562, level 30 (for this bot 29), bot level 30) for item 60213 of quest 26733
+Bot 'Levelbot' step 68 (collect) quest 26733: hunting 'Crystal Spine Basilisk' (entry 689) for item 60213 of quest 26733 (objective total 2)
+Bot 'Levelbot' looted 'Crystal Spine Basilisk' (entry 689)
+Bot 'Levelbot' attacking 'Crystal Spine Basilisk' (entry 689, guid Creature-0-1-0-0-689-000000155E, level 30 (for this bot 29), bot level 30) for item 60213 of quest 26733
+Bot 'Levelbot' step 68 (collect) quest 26733: hunting 'Crystal Spine Basilisk' (entry 689) for item 60213 of quest 26733 (objective total 3)
+Bot 'Levelbot' looted 'Crystal Spine Basilisk' (entry 689)
+Bot 'Levelbot' attacking 'Crystal Spine Basilisk' (entry 689, guid Creature-0-1-0-0-689-000000155C, level 30 (for this bot 29), bot level 30) for item 60213 of quest 26733
+Bot 'Levelbot' step 68 (collect) quest 26733: hunting 'Crystal Spine Basilisk' (entry 689) for item 60213 of quest 26733 (objective total 4)
+Bot 'Levelbot' attacking 'Crystal Spine Basilisk' (entry 689, guid Creature-0-1-0-0-689-000000155C, level 30 (for this bot 29), bot level 30) for item 60213 of quest 26733
+Bot 'Levelbot' looted 'Crystal Spine Basilisk' (entry 689)
