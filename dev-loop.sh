@@ -315,9 +315,64 @@ restart_container() {
     printf 'warning: %s did not report a new startup within 180s (check docker logs)\n' "$container" >&2
 }
 
+# --- migration preflight ----------------------------------------------------
+# A branch migration can be lost in two ways, and both crash-loop the server when
+# the new binary prepares a statement that needs the column it adds (roadmap item
+# 123, found 2026-09-27: the worldserver restarted 13 times on
+# "Unknown column 'proof' in 'field list'"):
+#
+#   1. the container cannot see the *tree's* sql/ - it falls back to the copy
+#      baked into the image, so the updater reports "database is up-to-date" and
+#      silently skips every migration the image predates;
+#   2. the file's id is not newer than the newest applied row, so the updater
+#      treats it as archived and skips it (e.g. a second file reusing a day's
+#      number: ..._01_a.sql and ..._01_b.sql).
+#
+# Refuse to deploy on either. A blocked deploy costs seconds; a crash loop costs
+# a fleet.
+migration_preflight() {
+    local ws dbc db newest newest_id f id dups bad=0
+    ws="$(target_container worldserver)"
+    docker inspect "$ws" >/dev/null 2>&1 || return 0
+    dbc="${DB_CONTAINER:-wowmidnight-db}"
+    [ -n "${STACK:-}" ] && dbc="wow-$STACK-db"
+    docker inspect "$dbc" >/dev/null 2>&1 || return 0
+
+    # (1) does the container see the tree's sql/ at all?
+    if ! docker inspect -f '{{range .Mounts}}{{.Destination}}
+{{end}}' "$ws" 2>/dev/null | grep -qx '/home/circleci/project/sql'; then
+        printf 'error: %s has no mount at /home/circleci/project/sql, so its auto-updater reads the IMAGE'"'"'s sql/ and skips branch migrations (roadmap item 123). Add `./trinitycore/sql:/home/circleci/project/sql:ro` to that service.\n' "$ws" >&2
+        bad=1
+    fi
+
+    for db in auth characters world hotfixes; do
+        [ -d "$SRC/sql/updates/$db/master" ] || continue
+        newest="$(docker exec "$dbc" mysql -uroot -ptrinitycore "$db" -N -e 'SELECT name FROM updates ORDER BY name DESC LIMIT 1' 2>/dev/null)" || continue
+        [ -n "$newest" ] || continue
+        newest_id="${newest:0:13}"
+
+        for f in $(ls "$SRC/sql/updates/$db/master/"); do
+            id="${f:0:13}"
+            docker exec "$dbc" mysql -uroot -ptrinitycore "$db" -N -e "SELECT 1 FROM updates WHERE name = '$f'" 2>/dev/null | grep -q 1 && continue
+            # Not applied is normal (the updater applies it at startup) *unless*
+            # the updater will treat it as archived and never look at it.
+            if [ ! "$id" \> "$newest_id" ]; then
+                printf 'error: sql/updates/%s/master/%s is unapplied and its id (%s) is not newer than the newest applied row (%s), so the updater will skip it. Give it a free, newer id.\n' "$db" "$f" "$id" "$newest" >&2
+                bad=1
+            fi
+        done
+
+        dups="$(ls "$SRC/sql/updates/$db/master/" | sed -E 's/^([0-9]{4}_[0-9]{2}_[0-9]{2}_[0-9]{2})_.*/\1/' | sort | uniq -d | tr '\n' ' ')"
+        [ -n "$dups" ] && printf 'warning: sql/updates/%s/master/ reuses the id(s): %s\n' "$db" "$dups" >&2
+    done
+
+    [ "$bad" = 0 ] || die "the migration preflight failed (roadmap item 123) - fix the sql/updates id or the sql/ mount, then re-run"
+}
+
 deploy() {
     local changed=() bin target hash_built hash_running
     mkdir -p "$DEPLOY_DIR"
+    migration_preflight
 
     for bin in worldserver bnetserver; do
         target="$(target_container "$bin")"

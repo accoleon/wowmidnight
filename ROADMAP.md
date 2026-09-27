@@ -4011,3 +4011,26 @@ order that works is **recreate first, then deploy**: `docker compose up -d --for
 
 **Recovered state**: `9ce280ac04c3 (bots branch)`, `proof` column present, the update recorded, **23/23 bots online,
 `restarts=0`**. Both fixes are in the repo (compose mount + renamed migration), so the next migration applies on its own.
+
+**Item 123 prevention shipped (`dev-loop.sh`): a migration preflight that refuses to deploy when a migration would be
+silently lost.** `deploy()` now runs `migration_preflight()` first, which encodes both causes and fails closed:
+
+- **cause 2** - for each of the four databases it lists the tree's `sql/updates/<db>/master/*.sql`, skips the ones already
+  in that database's `updates` table, and for every *unapplied* file checks that its id (`YYYY_MM_DD_NN`) is **newer** than
+  the newest applied row. A file that is not newer is one the updater treats as archived and **will skip**, so the deploy is
+  refused with the exact file, id and blocker named; it also warns about ids reused inside the tree.
+- **cause 1** - it verifies the target container actually has a mount at `/home/circleci/project/sql` (without it the
+  updater reads the *image's* stale copy and skips every migration the image predates).
+
+Verified by exercising the real deploy path (a touched source file forces the rebuild/deploy step), with a synthetic
+migration reusing the applied `2026_09_27_01` id present:
+
+```
+error: sql/updates/characters/master/2026_09_27_01_characters_zz_preflight_test.sql is unapplied and its id (2026_09_27_01)
+       is not newer than the newest applied row (2026_09_27_02_characters_bot_problem_proof.sql), so the updater will skip it.
+error: the migration preflight failed (roadmap item 123) - fix the sql/updates id or the sql/ mount, then re-run
+restarts=0        <- the live server was never restarted: the refusal happens before any copy
+```
+
+A blocked deploy costs seconds; a crash loop costs a fleet. Both fixes plus this guard are committed, so the class is closed
+rather than merely understood.
