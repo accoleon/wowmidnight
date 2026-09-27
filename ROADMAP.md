@@ -8,6 +8,29 @@ architecture/feature sections, the configuration and the build/verify commands.
 
 Goal: a bot that finishes its Zygor route unattended.
 
+## Waiting on your call (as of 2026-09-27, session 12)
+
+Five things, each with its evidence recorded in the item below it - four are decisions, one is a run only you can do:
+
+1. **A dungeon run** (item 92/100/105): the finder, the role check, the earned role's specialization and gear, in-instance
+   follow/spread/assist/threat-discipline and a party healer are **code-verified and deployed**, but only a client can
+   exercise them. Form a party, queue a Classic dungeon, click the eye's *Enter*, and fight something.
+2. **The `LootID = 0` family (item 120)**: **2 218 (item, quest) pairs across 26 808 creatures** whose `creature_questitem`
+   rows name an item but whose difficulty carries **no loot table at all** - so a loot row keyed on them is never consulted.
+   Item 120 fixed the 287 rows that *were* fixable (and proved them); assigning `LootID` at that scale is a data-policy call.
+3. **Twilight Highlands is an unspawned giver chain (item 121)**: the guide's entry `28238` <- `27106` <- `27092` <- `27072`
+   has **zero spawns** for its givers (`creature_queststarter 27092 -> 50049 'Jack Bauden'`, `28238 -> 29611 King Varian
+   Wrynn`), **and** the compiled guide has **no accept step** for 27092/27106 at all - so that zone's whole
+   `prereq_missing` cascade is world data plus a guide gap, not a bot defect.
+4. **Items absent from the item data (item 121)**: quest 147's head **123** can never be taken because its
+   `StartItem = 2223` has **no `item_sparse` row** - not fixable from `local_sql_fixes/world/` (this branch reads items from
+   the hotfix/DB2 import), so it is a DB2 re-import or an accepted gap.
+5. **Dragon Isles instances are still empty (item 69)**: `world.creature` has 0 spawns for maps 2519/2516/2520/2527, so a
+   party can enter Neltharus and find nothing to fight.
+
+**Session 12 in one line**: 35 commits, 145 published patches; open ledger rows **612 -> 367**, and the largest live
+pressure (`step_kills_bot`, a step that kills the bot) fell from **18 to 3 writes per 20 minutes** after the death fixes.
+
 ## Open work
 
 > **Session handoffs moved out (2026-09-26).** The dated "Handoff update (session N)"
