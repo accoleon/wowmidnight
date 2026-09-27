@@ -6096,3 +6096,18 @@ vote mask keeps the base level deliberately, being decided before any winner exi
 throwaway worktree, moved `refs/heads/bots` with `update-ref`, refreshed exactly the five paths its commits touch, and
 verified the result equals the diff it measured - leaving the main worktree clean and no one's work lost. Series is 166
 patches and applies cleanly.
+
+**Live verification of the day's landed fixes (image `e9f09692b20b` = items 148/151/152/155/156 + the Azure Vault world
+data).** Stack healthy: `Bot pool brought 23 of 23 bot(s) online at startup`, world init 9 s, and **`RestartCount = 0` for
+worldserver/bnetserver/db** (item 148's shutdown fix holding).
+
+- **151's effect is visible**: the quest-log saturation is gone - **0 bots at the 35 cap and 3 at 30+ entries** (34, 32, 30,
+  then 18, 18, 17, 16, 7), against **2 bots at 35, 6 at 34 and 12 of ~24 at 30+** in the morning's reading. Caveat stated
+  plainly: the pool composition changed between the two reads (different bot names), so this is not a same-bot A/B - the
+  controlled comparison remains the slice's own arms (401 rows -> 35).
+- **152 is observable**: the role-posture lines fire live (8 in a five-minute window), which is the formation placing
+  members by role in a real party.
+- **153 is live**: `195638 Polymorphic Rune` -> `SmartAI` and `196205 Errant Pages` -> `NullCreatureAI`, with the script rows
+  present (`195638` respawn -> `REACT_PASSIVE`, an OOC tick -> action list `19563801` -> spell 386368). No polymorph has
+  fired yet (no bot has walked onto a rune - they are questing outside the instance), so the user remains the test.
+- **155 is in the binary**: the item-scaling symbols are present in the running worldserver.
