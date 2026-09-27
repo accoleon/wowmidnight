@@ -3160,3 +3160,35 @@ is a *quest-bound item*, which is why it looked impossible.**
 **Operational note it hit**: Docker's default address pools were exhausted (**31 networks**; the slice had to hand-create
 a subnet for its stack). The slice stacks are the cause - each `stack.sh new` leaves a network in use by its containers -
 so retiring finished stacks (or pruning when nothing is running) is part of the housekeeping, not an optimisation.
+
+**Item 106 shipped (`4cea1d449f`) with an honest verdict, and it is *live in the pool right now*.** The fight is
+**correctly scaled** - measured with the framework's own `.bots scaling` on a live spawn: entry 937 -> spawn level 30,
+tuning 18 -> viewer tuning 3011, band [10..90] -> **level 19** with hp x0.488 / dmg x0.479 - so it is *weaker* than an
+unscaled level-19 mob and **no data fix would be honest**. The bot loses because **2-5 mobs are on it at once** (the
+retreat log lists them: `2 attacker(s) ... Kurzen Medicine Man (940) + Jungle Fighter (937)`, later `5 attacker(s)`; the
+world DB holds 13 spawns of 937 + 18 of 940 inside 240x240 yd). The retreat works with real numbers
+(`health 27.0% (line 30%), 1 attacker(s) (outnumbered above 1) ... regrouping 40 yd away`, then
+`resumes ... (its budget is spent): health 53.0% ... the step's own target is re-resolved`), it cut the death rate, and it
+was firing for three pool bots within a minute of the deploy. Its controls passed: the knob off gives zero retreat lines;
+a fight it wins is fought to the end; the hook sits *after* the in-instance hold, so an instanced bot never retreats (the
+assist and `Bot.Assist.ThreatCeiling` own that fight).
+
+**Its gap is the interesting part**: it could not stop the deaths, because a fleeing bot cannot *break* the fight - and
+the same slice found why. **The core has no distance leash for open-world creatures**: outside `AI()->CheckInRoom()`
+(`Creature.cpp:861-868` -> `CreatureAI::CheckInRoom` -> `IsInBoundary`, which is *true* when no boundary is set) and the
+`NoPath` evade (`:918-925`), a mob follows its victim indefinitely. So retreating only trades damage for distance.
+
+### 107. An open-world fight cannot be broken - no creature leash, so the bot must not start the losing fight
+
+Follow-on from item 106, and the piece that would actually stop the deaths. Three routes, cheapest first:
+1. **do not engage a pack** - the bot already knows the density (`BotQuestMgr` can count nearby spawns of the step's
+   target entries the way the retreat counts attackers); a kill/collect step should *approach an isolated spawn* rather
+   than the nearest one, which is precisely the piece item 106 left undone;
+2. **pull awareness** - a `min_targets`-style inverse: refuse to open while more than N hostile spawns of the step's
+   entries are within aggro radius, and walk to the nearest edge of the group instead;
+3. **a creature leash/evade** - the *core* answer (retail gives open-world mobs a leash), and a genuine behaviour gap in
+   this core rather than a bot bug: a creature that has left its spawn area by more than X yd should evade home. This is a
+   large change (threat wipe, path back, regen, and every quest that *wants* a mob to follow) and needs the user's call,
+   so record it rather than doing it.
+Route 1 is the honest first step and it composes with the shipped retreat (which buys the time to disengage) and with the
+assist (which is what makes a 5-mob pack survivable when the party fights together).
