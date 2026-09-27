@@ -5531,6 +5531,31 @@ the successors record `prereq_missing` 60-76 times each **because the controller
 chain** - the upstream buckets are `step_kills_bot` (105/443) and `objective_no_credit` (55/176). **Shrinking those two
 is what shrinks the biggest bucket**, which is the opposite of fixing `prereq_missing` rows one at a time.
 
-It is not a dead end, either: `character_queststatus` for `26746`/`26730`/`26742` holds **12 rewarded and 3 complete**
-rows, so the chains *are* finishable and the give-up is explicitly *per pass*. The remaining genuinely-absent cases are
+It is not a dead end, either: `character_queststatus` for `26746`/`26730`/`26742` holds **12 `INCOMPLETE` (status 3) and
+3 `COMPLETE` (status 1)** rows - note `QUEST_STATUS_COMPLETE = 1`, `QUEST_STATUS_INCOMPLETE = 3` and
+`QUEST_STATUS_REWARDED = 6` which `QuestDef.h:149` marks *"Not used in DB"* (a rewarded quest's row is deleted), so
+**nothing here is rewarded yet**: three bots finished the objectives without turning in, and the rest are mid-quest.
+The give-up is explicitly *per pass*, so a later pass can still finish them - but the chain is not complete today. The remaining genuinely-absent cases are
 the small ones (`583 <- 26340`, `26746 <- 26745`, both `it is none`), where the prerequisite was never on the log at all.
+
+## The ledger, looped: bucket 1 is an echo, and two real buckets are now dispatched (items 150 and 151)
+
+**Bucket 1 - `prereq_missing` (308 / 1611): triaged, and it is mostly an *echo*.** See the section above: the successors
+log the reason because the controller *deliberately gave up on the head of the chain*. So the loop moved upstream.
+
+**Bucket 2 - `step_kills_bot` (105 / 443): dispatched as item 150.** This is the head of those chains. `detail` reads
+`died 3 time(s) at this step`; the hottest rows are `26743` (26), `26742` (25), `26754` (21), `26795` (20), and
+`26742`/`26743` are exactly the pair whose successors fill `prereq_missing` (62 and 76 hits). The live log names the
+mechanism verbatim - `Bot 'Everard' resurrected at guide step 134 (turnin) - death 1 of 3 there`, `Bot 'Morlune'
+resurrected at guide step 45 (accept) - death 2 of 3 there` - so a step tolerates **three deaths** and then gives up, and
+death recovery itself works. Item 150 must measure *why* they die (how many creatures, level-appropriateness, whether the
+bot flees/heals/consumes, whether hazard avoidance fired) and reduce it, with the knock-on measured on `prereq_missing`.
+
+**Bucket 3 - `quest_log_full` (19 / 32) + `accept_refused` (40 / 91): dispatched as item 151.** Measured on the live DB:
+**`Raiford` 35/35 and `Hadrian` 35/35** (the cap), eight more bots at 34, and **12 of ~24 online bots at 30+ entries**. The
+ledger's own text: `CanAddQuest false (quest log full or missing item); guide point (-10920, -3408) is 15 yd away` and
+`dropped while accepting 25377: the quest log was full (35/35) with quests this route still wants`. A full log means the
+bot walks to a giver, cannot accept, and its route stalls - which is itself a fresh `prereq_missing` source. The
+interesting part: the policy meant to prevent it is **already on** (`Bot.Questing.AbandonUnwantedQuests = 1`, one of the
+five keys that had drifted out of the live config and were restored today), so the policy either does not fire, fires too
+narrowly, or something fills the log faster than it drains - which is what 151 has to establish.
