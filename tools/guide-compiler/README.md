@@ -48,36 +48,68 @@ Outputs:
   with `TRUNCATE TABLE bot_guide_step;` so it is safe to re-import. A `use` step's
   `##<id>` (Zygor: `use the Milly's Fire Extinguisher##58362`) is emitted as
   `item_id`, which the runtime prefers over scanning the bot's bags; a `cast`
-  step's `##` is a *spell* id and is deliberately not mapped (roadmap item 8).
+  step's `##` is a *spell* id and is deliberately not mapped (roadmap item 8). A
+  `click` step's `##<id>` (`click Kurzen Cage##4154`) is emitted as
+  `gameobject_id` — see below.
 
 Step record fields:
 
 ```
 source, guide, guide_group, guide_subgroup, display_name, next,
 level_min, level_max, faction, file,
-order, action, quest_id, objective_index, npc_id, npc_name, item_id, coords
+order, action, quest_id, objective_index, npc_id, npc_name, item_id,
+gameobject_id, coords
 ```
 
-**`click <gameobject>##<id>` lines are dropped (known limitation, 2026-09-27).** The
-parser maps `talk|speak|clicknpc` to the `talk` action and everything else to
-`objective` (`compile_guides.py:301`), then discards an `objective` record that carries
-no quest, target or map (`compile_guides.py:364`, the "Drop pure-prose objective steps"
-rule) - and a Zygor gameobject click names its object on its *own* line, with the quest
-and the coordinate on the objective lines that follow it. So `click Kurzen Cage##4154` (quest 26736, roadmap
-item 99) disappears from the route entirely, and the object is never in `npc_id`,
-`item_id` or any other column. Measured over the 26 `ZygorLeveling*` guides: **3 702**
-`click <gameobject>##<id>` lines are dropped, naming 1 364 quests, **703** of which have
-a `QUEST_OBJECTIVE_MONSTER` objective and **660** of which have one whose creature entry
-has no spawn anywhere and no `KillCredit1`/`KillCredit2` - i.e. exactly the quests whose
-credit *is* the object click. 333 of the 2 073 distinct object ids those lines name no
-longer exist in `gameobject_template`, so the id is not a reliable key either.
+**`click <gameobject>##<id>` is carried as its own step (roadmap item 103).** The
+parser maps `click` to the `click` action (with `talk|speak|clicknpc` staying the
+creature form) and emits `gameobject_id`, the `bot_guide_step` column the runtime
+reads (`BotGuideStep::GameObjectId` → `BotQuestMgr::DoClick`). Two things make the
+step usable rather than a bare coordinate:
 
-The runtime works around it without a route change: a spawn-less MONSTER objective whose
-*objective step* names a point is credited by using the scripted gameobject standing on
-that point (`BotQuestMgr::CreditGameObjectDeliveredObjective`), which is what the dropped
-click line intended. A future compiler change would carry the object directly (`click` as
-an action plus a gameobject id column), which needs a `bot_guide_step` column, a
-`BotGuideAction`, and a full route re-import.
+* **the block context.** A Zygor block is one objective: `click Kurzen Cage##4154` /
+  `|tip Upstairs inside the building.` / `Rescue Berrin Burnquill |q 26736/1 |goto
+  Northern Stranglethorn/0 56.5,20.3`. The click line carries neither the quest nor
+  the point, so the step takes the block's first `|q <quest>/<n>` and its first
+  `|goto` — without which the compiled click would be a target with nowhere to go.
+* **resolving Zygor's own id.** It is not a reliable key: 333 of the 2 073 distinct ids
+  the levelling guides name exist in no `gameobject_template` row (672 of the click
+  *lines*), and `click Kurzen Cage##4154` means gameobject 204828 (4154 is a *creature*
+  template in this data). So the id is used when the world has it, and when it does not
+  the line's own *name* is used **if exactly one gameobject carries it** (a name several
+  entries share, like `Legion Portal`, stays unresolved). A stale id with no unique
+  name keeps the meaning the line had before — an `objective` step walking to its own
+  point. Click lines with *no* `##<id>` at all (`click Soulwell`, 7 548 of them) are
+  unchanged: they are Zygor's looser form, and turning them into steps is a wider
+  change than this one — 1 935 of those 7 548 name a gameobject uniquely and would
+  become click steps under a broader rule (measured by compiling with the no-id case
+  allowed, then reverted).
+
+Numbers, leveling set (31 `ZygorLeveling*` files, 841 guides), against the live
+world DB:
+
+| | before | after |
+|---|---|---|
+| steps emitted | 147 862 | 152 325 |
+| `click` steps | — (no such action) | 4 547 — 4 449 by id, 98 by name |
+| `objective` steps | 30 450 | 30 366 (84 click lines that used to compile as `objective`) |
+| click lines naming a stale id | 672 kept as `objective`/dropped | 672 same |
+| click lines with no id | 7 548 | 7 548 same |
+
+The 4 547 steps carry 2 439 distinct gameobjects: **1 101 of them are spawned**
+somewhere in `world.gameobject` (1101 → the runtime can reach them) and 1 338 are
+template-only (the controller walks to the guide point, finds no instance and says
+so instead of holding the step). 81 of the 2 439 have a `SmartGameObjectAI` or a
+`ScriptId`; **647 quests** behind these steps have a MONSTER objective no creature
+spawns, and 111 distinct spawned objects serve them — 18 scripted (credited by the
+object's own `Use`, item 99's shape) and 93 not (credited by the controller's
+by-entry fallback). 524 of those quests name only objects the world never spawns:
+they stay uncreditable until the *world data* grows a spawn or a script.
+
+Compile with `--db` set to a reachable `world` DB to get the id resolution and
+these counts (`gameobject index: N entries` in the output); without it the ids are
+carried as Zygor wrote them and the runtime's own `GetGameObjectTemplate` check is
+the only one (a stale id is then skipped there, with a reason).
 
 Run the compiler again after every client patch (`./update-client.sh`), because
 the guides ship and update with the client.

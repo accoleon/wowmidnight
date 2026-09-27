@@ -24,6 +24,12 @@ CREATE TABLE IF NOT EXISTS `bot_guide_step` (
   -- runtime prefers it over scanning the bags. A `cast` step's `##` is a *spell*
   -- id and is deliberately not mapped here.
   `item_id`         INT UNSIGNED     NULL,
+  -- The gameobject a `click` step clicks (`click Kurzen Cage##4154`, compiled into
+  -- gameobject 204828): the controller walks to it and uses it. Zygor's own id is
+  -- resolved against `gameobject_template` at compile time - it may be a Cata-era
+  -- id the world no longer has - and the controller checks the entry again before
+  -- it walks anywhere.
+  `gameobject_id`   INT UNSIGNED     NULL,
   `npc_id`          INT UNSIGNED     NULL,
   `npc_name`        VARCHAR(255)     NULL,
   `coord_frame`     VARCHAR(16)      NULL,
@@ -60,6 +66,17 @@ SET @bot_guide_step_no_walk := (
   WHERE table_schema = DATABASE() AND table_name = 'bot_guide_step' AND column_name = 'no_walk');
 SET @bot_guide_step_alter := IF(@bot_guide_step_no_walk = 0,
   'ALTER TABLE `bot_guide_step` ADD COLUMN `no_walk` TINYINT(1) NOT NULL DEFAULT 0 AFTER `y`',
+  'SELECT 1');
+PREPARE bot_guide_step_stmt FROM @bot_guide_step_alter;
+EXECUTE bot_guide_step_stmt;
+DEALLOCATE PREPARE bot_guide_step_stmt;
+
+-- Same for the gameobject a `click` step clicks (roadmap item 103).
+SET @bot_guide_step_gameobject_id := (
+  SELECT COUNT(*) FROM information_schema.columns
+  WHERE table_schema = DATABASE() AND table_name = 'bot_guide_step' AND column_name = 'gameobject_id');
+SET @bot_guide_step_alter := IF(@bot_guide_step_gameobject_id = 0,
+  'ALTER TABLE `bot_guide_step` ADD COLUMN `gameobject_id` INT UNSIGNED NULL AFTER `item_id`',
   'SELECT 1');
 PREPARE bot_guide_step_stmt FROM @bot_guide_step_alter;
 EXECUTE bot_guide_step_stmt;

@@ -4014,3 +4014,127 @@ Bot 'Levelbot' step 76/310 (turnin) quest 26736 npc 0: guide point (-11298, -207
 
 and after the bot's save, `characters.character_queststatus_rewarded` holds `(9, 26736)` - the quest was turned
 in, so the successor 26737's cascade no longer happens.
+
+### The Zygor `click <gameobject>##<id>` step (2026-09-27, roadmap item 103, compiler half)
+
+Item 99 fixed **one** object-delivered objective by hand (26736's Kurzen Cage: world data plus the controller's
+proximity path). This half makes Zygor's `click <gameobject>##<id>` line survive compilation, so the class behind
+that one quest - 703 quests with a MONSTER objective, 660 of them spawn-less - can be credited without a per-quest
+workaround.
+
+The *compiler half* (`tools/guide-compiler/compile_guides.py`): `click` is its own verb now, emitting the new
+`bot_guide_step.gameobject_id` column (mirroring patch 0040's `item_id`; the `use` action names an *item*, so
+overloading `ItemId` with a gameobject entry would make the controller guess which it holds). Two details make the
+step usable:
+
+* **the block context** - a Zygor block is one objective (`click Kurzen Cage##4154` / `|tip Upstairs ...` /
+  `Rescue Berrin Burnquill |q 26736/1 |goto Northern Stranglethorn/0 56.5,20.3`), and the click line carries
+  neither the quest nor the point, so the step takes the block's first `|q <quest>/<n>` and its first `|goto`;
+* **resolving Zygor's own id** - 333 of the ids the levelling guides name exist in no `gameobject_template` row,
+  and `click Kurzen Cage##4154` means gameobject 204828 (4154 is a *creature* template here), so the id is used
+  when the world has it and otherwise the line's own *name* when exactly one gameobject carries it (98 of the
+  4 547 steps came in that way). A stale id with no unique name keeps the meaning it had before - an `objective`
+  step walking to its own point - and the 672 of those are the compiler's own stale-id count. `click` lines with
+  no `##<id>` at all (`click Soulwell`, 6 324 of them) are deliberately unchanged: that is a wider change than
+  this one, which is about the `##<id>` lines.
+
+```
+$ tools/guide-compiler/compile_guides.py --client client/_retail_ --out /tmp/gr-new --coverage --sql
+gameobject index: 83006 entries
+parsed 841 guides / 152325 steps -> /tmp/gr-new/routes.jsonl
+top actions: talk=40913, objective=30366, accept=24437, turnin=23970, kill=15177, collect=8077, use=4638, click=4547, cast=200
+click lines: 4547 steps (by id 4449, by name 98, unchecked 0), 672 stale id(s) and 7548 line(s) without one (kept as objective steps, or dropped when they carried nothing else)
+```
+
+against the same run of the previous compiler: **147 862 steps** with `objective=30450` and no `click` action at
+all, i.e. +4 463 steps, of which 84 are click lines that used to compile as `objective` and 4 379 were dropped
+outright. The 4 547 steps carry 2 439 distinct gameobjects: 1 101 spawned somewhere in `world.gameobject`, 1 338
+template-only, 81 with an `AIName`/`ScriptName`. 647 quests behind them have a spawn-less MONSTER objective; 111
+distinct spawned objects serve those (18 scripted - item 99's shape - and 93 not).
+
+The *runtime half*: `BotGuideStep::GameObjectId` + `BotGuideAction::Click` (`BotGuideMgr`, the same
+`CHAR_SEL_BOT_GUIDE_STEPS` with one more column), and `BotQuestMgr::DoClick`: the bot walks to the object - the
+step's own point first, else the object's own spawn from `world.gameobject` (a new `FindGameObjectSpawn`, the
+twin of `FindCreatureSpawn`) - and uses it, through the two paths a spawn-less-objective step already takes,
+aimed at the entry the guide names: `CreditGameObjectObjective(questId, goEntryHint)` (the object's `Use`, then
+`Player::KillCreditGO` scoped to that entry) and `CreditGameObjectDeliveredObjective` (the exact object, no
+proximity guess, no "must be scripted" filter, and - when the object's use credits nothing - the core's own
+`Player::KilledMonsterCredit(entry, go guid)` per incomplete spawn-less MONSTER objective, which is where a
+`SMART_ACTION_CALL_KILLEDMONSTER` row ends and what the 93 unscripted objects need). A step whose entry is in no
+`gameobject_template` row is skipped with a reason (`the gameobject a `click` step names (entry N) does not exist
+in this world's data; skipping the click`), and an object the world never spawns logs
+`no gameobject N within 120 yd of the guide point ... ('click' step's object is not spawned here)` and falls back
+to the step's own hint handling: neither stalls a step. `Click` joins `objectiveLeg`, the objective step budget,
+the timeout give-up (`objective_no_credit`) and the three rewind scanners, so a click step that cannot credit is
+recorded exactly like the objective step it replaces.
+
+Verified in the `clicksteps` stack (worktree `slice/clicksteps`, bot `Levelbot` guid 9, human warrior 25; route
+"The Cape of Stranglethorn (10-70)" seeded by SQL, position on the Bloodsail deck, quest 26633 "Swabbing Duty"
+INCOMPLETE at 0 objectives; its objective 43511 "Deck Stain" has no spawn anywhere and its Mop 204422 is
+unscripted - a Kurzen-Cage-shaped quest where the *data* half already exists):
+
+```
+BEFORE = the old route (no click step): the step is index 252, an `objective`
+Bot 'Levelbot' step 252/364 (objective) quest 26633 npc 0: guide point (-14948, 354) is 38 yd away
+Bot 'Levelbot' step 252 (objective) quest 26633: no gossip NPC with a priced option within 60 yd of the objective point for quest 26633
+Bot 'Levelbot' step 252 (objective) quest 26633: no scripted gameobject within 60 yd of the objective point for quest 26633 (its MONSTER objective has no spawn, so the interaction the guide names is missing from this data)
+Bot 'Levelbot' step 252 (objective) quest 26633: objective hint reached, nothing left to credit
+Bot 'Levelbot' step 258 (turnin) quest 26633: objectives still pending (objective total 0)
+Bot 'Levelbot' retrying quest 26633 objectives (step 252, objective, attempt 3)
+Bot 'Levelbot' giving up on quest 26633 after 3 rewind(s) with no objective progress (objective total 0): the ledger row is 'objective_no_credit'; moving past its steps
+```
+with `characters.bot_problematic_quests` -> `(26633, objective_no_credit, step 258, occurrences 1, 2026-09-27 07:42:03)`.
+
+```
+AFTER = the re-imported route (click step index 260, carrying quest 26633 / objective 1 / 204422 / 44.46,92.43)
+Bot 'Levelbot' step 260/382 (click) quest 26633 npc 0: guide point (-14948, 354) is 31 yd away
+Bot 'Levelbot' step 260 (click) quest 26633: walking to gameobject 'Swabbie's Mop' (entry 204422) to click for quest 26633 (18 yd away)
+Bot 'Levelbot' used gameobject 'Swabbie's Mop' (entry 204422) for quest 26633 (its MONSTER objective has no spawn)
+Bot 'Levelbot' credited spawn-less objective 43511 of quest 26633 by using gameobject 'Swabbie's Mop' (entry 204422)
+Bot 'Levelbot' credited the spawn-less objective of quest 26633 with gameobject 'Swabbie's Mop' (entry 204422): objective total 0 -> 1
+Bot 'Levelbot' skipped 1 already-satisfied step(s), now at 261/382
+Bot 'Levelbot' step 268/382 (turnin) quest 26633 npc 0: guide point (-14926, 354) is 0 yd away
+Bot 'Levelbot' turned in quest 26633 (quest level 26, bot level 26, 3600 xp)
+```
+and `characters.character_queststatus` -> `(9, 26633, 1)` (COMPLETE) -> `character_queststatus_rewarded` -> `(9,
+26633)`, i.e. the objective credited and the quest was completed *and turned in* (the step the click replaced,
+index 262, was skipped as satisfied - 1 step, exactly the one the click just did). The next step of the same deck
+group is profitable evidence too: `step 269/382 (click) quest 26635` walked to `Bloodsail Cannonball` (204433)
+and logged `clicked gameobject 'Bloodsail Cannonball' (entry 204433) (no objective of quest 26635 credited by
+it)` - 26635's objective is an ITEM one, so nothing was credited and the step advanced - and the sibling `collect`
+step then looted the cannonball for item 59151 as it always did.
+
+**Negative controls.** The plain `objective` step the click step does *not* replace (the same quest/quest line at
+index 262) still walks to its coordinate and stalls byte for byte as before - the click step is additive, not a
+replacement of the objective handling:
+
+```
+Bot 'Levelbot' resumed guide route '...The Cape of Stranglethorn (10-70)' at step 262/382
+Bot 'Levelbot' step 262/382 (objective) quest 26633 npc 0: guide point (-14948, 354) is 156 yd away
+Bot 'Levelbot' step 262 (objective) quest 26633: no scripted gameobject within 60 yd of the objective point for quest 26633 (its MONSTER objective has no spawn, so the interaction the guide names is missing from this data)
+Bot 'Levelbot' step 262 (objective) quest 26633: objective hint reached, nothing left to credit
+Bot 'Levelbot' step 268 (turnin) quest 26633: objectives still pending (objective total 0)
+Bot 'Levelbot' retrying quest 26633 objectives (step 262, objective, attempt 1)
+```
+
+and an object the world cannot produce is *skipped with a reason*, never held: two `click` rows planted on the
+same deck (one naming an entry no `gameobject_template` has, one naming 204587 "Narkk's Handbombs", a template
+with zero spawns - the shape 2 653 of the 4 547 compiled click steps have):
+
+```
+Bot 'Levelbot' step 263/384 (click) quest 26633 npc 0: guide point (-14948, 354) is 156 yd away
+Bot 'Levelbot' step 263: the gameobject a `click` step names (entry 99999999) does not exist in this world's data; skipping the click
+Bot 'Levelbot' step 264/384 (click) quest 26633 npc 0: guide point (-14948, 354) is 0 yd away
+Bot 'Levelbot' step 264 (click) quest 26633: no gameobject 204587 within 120 yd of the guide point for quest 26633 (`click` step's object is not spawned here)
+Bot 'Levelbot' step 264 (click) quest 26633: objective hint reached, nothing left to credit
+Bot 'Levelbot' retrying quest 26633 objectives (step 264, click, attempt 3)
+Bot 'Levelbot' giving up on quest 26633 after 3 rewind(s) with no objective progress ... the ledger row is 'objective_no_credit'
+```
+
+(the rewind target there is the *click* step itself - `Click` is in `RewindToQuestObjectives`' set - and the
+quest's give-up row names the objective it could not deliver: `objective total 0 at the give-up after 3
+rewind(s); objective 254477 (creature 43511) has no spawn anywhere and no creature_template names 43511 in
+KillCredit1/KillCredit2, so nothing can credit it`). The slice's ledger held 45 `objective_no_credit` rows before
+these runs and 46 after: the one new row is 26633's, written only by the run that deliberately took the click
+step out of the path - with the click step in place the quest credits and is turned in, and no row is written.
+
