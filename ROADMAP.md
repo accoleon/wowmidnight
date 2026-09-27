@@ -4863,3 +4863,31 @@ restarted): an ENTIRE ZONE was invisible, and the cause was a phase set on the a
   DESC;` - read at 19:0x it shows **`quest_declined` now leading** (TH 7/7, EPL/WPL 6/6), which is the
   choice-hub/exclusive-group shape **by design** (item 48), plus EPL's own heads. That is a *flatter* board than the one this
   session started on, and it means the next hot item is unlikely to be another phase bug.
+
+**Items 133 and 135 verified; item 139 pointed at the reference vocabulary.**
+
+- **Item 135 verified live (`9daee1f320c7`, patch 154)**: `Furybot`, a Protection warrior that held no finder *seat*, was armed
+  by the new fallback - `Bot 'Furybot' equipped MACE (item 55386) in slot 15: score 41.13 > 0.00`, `equipped SHIELD (item
+  55430) in slot 16: score 35.32 > 0.00`, `role its own spec (spec protection, shield tank yes) set: 2 slot(s) provisioned
+  (2193 in the level band, 259 scored, 0 already carried), 2 item(s) conjured, 2 equipped, 0 dropped as surplus.` Its own
+  report's diagnosis was that the provisioning *trigger* never fired: `UpdateBot` gated the pass on the LFG seat, the spec from
+  item 94's respec is one-way, so spec 73 stayed while the seat vanished and the early return ran every tick forever (zero
+  provisioning lines in the whole log). The same slice implemented item 136's retention rule on the sell side (`KeepForRole`
+  skips a role whose spec shares the bot's current role, so *"a mage's three damage specs no longer add a second damage set, by
+  construction"*, and a slot holding something a role cannot use counts as empty, so a Fury warrior's one-hander is kept beside
+  the two-hander that out-scores it).
+- **Item 133 verified live with no code change at all** - it used the *live* stack's own log history, which happens to span
+  the deploy on the *same* stack with the *same* human-anchored party (18:04:53 pre-fix, 18:28:08 pre-fix, 18:33:55 the fix):
+  the old symptom is present verbatim **186 times** before it (`Bot 'Trailbot' holds its swing on 'Shrieking Whelp': its threat
+  3521.0 is 475% of 'Amelia's 742.0 (ceiling 80% ...); threat holder: 'Trailbot'`, earliest 17:48:55) and **0** human-referenced
+  holds after, with the invariant `holding bot == ceiling reference` at **0 of 32**. So the assist fix is confirmed against the
+  user's own party rather than a fixture.
+- **Item 139 (combat avoidance) was sent the user's reference directive** and the material it needs: `voidspark-findings.md:188`
+  documents PlayerbotV2's dungeon system - `DungeonScript.h` (`DungeonAdvice`, `DungeonScriptMgr`) plus **156 per-map script
+  files** - whose vocabulary maps onto the report almost one-for-one: **`dangerous_auras`** (ground hazards),
+  **`spread_on_self_auras`**, **`stack_on_cast_spells`**/**`soak_spells`** (the cone/soak family), **`kite_creature_entries`**,
+  `pull_separately_entries`, `mandatory_interrupt_spells`, `ignore_entries`, `tight_engage_below_z`; their own measure is that
+  *"generic logic clears ~80 % of dungeons with no script"* and the finding judges that **the *vocabulary* is the reusable
+  part**. The slice was told to take the vocabulary (not port 156 scripts) and to state which items it implemented, left, or
+  cannot support with this data. **`mod-playerbots` is not vendored in this repo** (only referenced), so its report must not
+  imply otherwise - `stefalwow/` is a full 12.x tree that can be grepped, plus the two findings digests.
