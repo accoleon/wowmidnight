@@ -2586,3 +2586,31 @@ been confirmed working stopped being present, and the new slot log was silent). 
 (which keeps the deployed binaries) or `./dev-loop.sh --force` to rebuild+deploy them again; only use
 `--force-recreate` deliberately, and re-deploy afterwards. Identity check that settles it in one line:
 `cat build/deploy/.last-worldserver.md5` vs `docker exec wowmidnight-worldserver md5sum /usr/local/bin/worldserver`.
+
+## Verified live end to end (2026-09-27): the whole Dungeon Finder chain, a human and four bots
+
+The human formed a **premade party of four bots** (one warrior as tank, rogue/mage/hunter as damage, herself as the
+healer) and queued **Wailing Caverns** as a *specific* dungeon. Every step now works, each verified on the live
+server:
+
+1. **The role check passes with fitted roles.** The console shows `Bot 'Garth' answered the LFG role check of group
+   Party-0-000000000005 with roles 0x0A (Tank, Dps)` and the three damage bots `0x08 (Dps)` - so a human's party is
+   answered now (`431fed236c`). Note the composition rule still needs the party to *fit* 1/1/3: four warriors cannot
+   (each declares tank), which is why the party was one warrior + three damage-only classes (item 91).
+2. **The proposal is accepted by the bots** (`Bot 'Garth'/'Sparky'/'Quiver'/'Shank' accepted LFG proposal 2`) and by
+   the human - **the client's eye `Enter` is the accept when the ready popup is suppressed**. All five then
+   **teleported into map 43** (Wailing Caverns).
+3. **The followers spread into a wedge behind her** - the live BEFORE/AFTER of `d9573c9d61`: on entry they are
+   stacked for a second or two, then take their own slots in an arc. The in-instance follow itself
+   (`06bff90ec6`) and the role encodings (`37a3816337`) were verified in the same run
+   (`client id 2/1/0` = healer/tank/damage).
+
+**Two things this run also settled.** A premade party gets **no ready popup** - it is offered only through the LFG
+eye, whose `Enter` is the accept; the suspect is `LFGHandler.cpp:462`'s `silent = !proposal.isNew && gguid ==
+proposal.group`, true for any premade party (item 92). And the party must be **selectable for the dungeon**: the
+pool's own `Bot.ChromieTime.Expansion` was `df`, which **locks the classic dungeons** (and mismatches the Classic
+guides the pool quests); it is now `cata`, and every roster bot's row was set to 5 to match.
+
+**Still open from this run:** item 87 (the bots follow but do not fight - `DungeonAssist`), item 88/92 (the fill's
+release, the missing popup and the client/server desync that disables `Leave Queue`), item 90 (the death loop),
+item 91 (fitting a human party's roles), and a restart to apply `cata` + the staged fill fix to the live pool.
