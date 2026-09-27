@@ -4405,7 +4405,10 @@ advertised band. **TDB already uses exactly this shape for the fourth DF dungeon
 `DifficultyEntry(2).FallbackDifficultyID = 1`, so the migration materializes that fallback as an explicit difficulty-2 row per
 entry (192 rows, `INSERT IGNORE` on the `(Entry, DifficultyID)` key) **before** the update: Heroic keeps exactly the values it
 resolved before (2156/2157/2555) and only Normal changes. No affected entry spawns on a second map or in the open world
-(checked: 0), the DIFFICULTY_NONE rows are unreachable for these spawn masks, the magic tunings (81/1279) are left alone, and
+(checked: 0), the DIFFICULTY_NONE rows are unreachable for these spawn masks, the other Normal-row tunings on these maps are left alone (checked and intended: 94 rows of critter `141587 Rat` on 2451 at
+tuning 81 = [1..1], which is the critter family - `Unit::IsCritter` = `type 8`, `Unit.h:1037`; friendly `11073 Annora` at 217 =
+[15..30]; non-attackable `198172 Ambient Sound Controller` at 2057; the mythic+ controller `171322` at 1279 = [1..max]; and
+friendly `196143 Green Dragonflight Alum` at 2552 = [40..70], 5 levels looser than Algeth'ar's 45-floor but no fight), and
 re-running the file is a no-op.
 
 **A/B, same binary on both sides** (rev `880d1ba7317f`; the slice stack runs the same worldserver image as live, so only the
@@ -4467,3 +4470,28 @@ carried max-level tuning, and that is why a low-level character saw `Level ??` a
    and what the client is drawn. `|N - B|` is a number the guard never touches. Re-measured over 402 live lines: the guard's
    input `|M - B|` is 0 x213 / 1 x202 / **never >= 2**, against `|N - B|` reaching 124. **Item 126's "inert by design"
    verdict therefore STANDS**, and the withdrawal I recorded earlier is itself withdrawn.
+
+**Item 128's tail, audited per entry: not the same defect, the CASE missed nothing.** The slice checked every leftover family
+against the defect class it had defined ("a **Normal** row whose band cannot contain a low-level viewer *and* belongs to a
+**combat** creature"):
+
+- `2451` / tuning 81 / 94 rows = **one entry, `141587 'Rat'`** - a **critter** (`creature_template.type = 8`,
+  `Unit::IsCritter()`), whose band is `[1..1]` for every viewer (level 1, no XP, never aggroes; `ApplyLevelScaling` even skips
+  the map fallback for critters, `Creature.cpp:3128`). Deliberate - and it cannot hit the user.
+- `2451` / 217 = `11073 'Annora'`, a **friendly quest NPC** (`faction 35`), band `[15..30]` with a timeline redirect -
+  contains a low-level viewer, correct.
+- `2451` / 2057 = `198172 'Ambient Sound Controller'`, non-attackable ambience, no combat.
+- `2515` / 1279 = **`171322 'Global Affix Stalker'`** - the mythic+ affix controller fixed earlier today; band `[1..max]`, so it
+  scales to any viewer. Nothing to do - a nice confirmation that today's two reports touched the same corner of the data.
+- `2526` / 2552 = `196143 'Green Dragonflight Alum'`, a **friendly** dragonkin, band `[40..70]` - not the `[max..max]` class and
+  it contains a level-40+ viewer. The only imprecision: Algeth'ar's own band is 45-70, so a level-40..44 viewer floors at 40
+  instead of 45 - **a 5-level looseness on a friendly, non-combat NPC**, left alone deliberately.
+
+**And the fix's expected effect for the live user, stated precisely** (their character is a `df` campaign character: live
+`Amelia level 16, chromieTimeExpansionId 16`): tuning **2939 redirects to 2587 = `[10..70]`**, so they should read
+**Level 15** (16 once past half-way to 17 - the core's own under-half-XP rule, `Player.cpp:2136-2141`) with
+`ScalingLevelMin 10 / ScalingLevelMax 70`, and `Conjured Lasher` hits for about **6.5 %** of what it did (`dmg x0.065`,
+`hp x0.067`). **Without an active timeline the same row gives 35** (`dmg x0.281`, the dungeon's own floor) - the redirect is
+what Chromie Time triggers, so the `df` campaign must be the *active* timeline for the low number to show. The oracle is
+read-only and needs both viewers on the creature's map, so it becomes available the moment the user re-enters with a bot
+party: `.bots scaling <botA> <botB> 196102` prints the spawn tuning, the band and the client block.
