@@ -3956,3 +3956,58 @@ All three found by item 121, all in the machinery that *writes* the ledger rathe
 Acceptance for each: an A/B (the variant row stops re-counting and logs a variant skip once; the 28597 case becomes visible
 with its proven cause; a proof survives a re-arm while `occurrences` still counts up), with negative controls that the
 classifications already correct are unchanged - variant skips stay silent, real defects still record.
+
+**Item 122 shipped (`e7a52e77b5`, 8 files +315/-27, plus the migration
+`sql/updates/characters/master/2026_09_27_01_characters_bot_problem_proof.sql`): the ledger's own write path.**
+
+- **Defect 1's *premise* was stale, and it proved that before changing anything**: item 75's core patch `fd6d3660fe` already
+  makes `Player::SatisfyQuestPreviousQuest` **exempt** a prerequisite the character can never be offered, so the accept now
+  *succeeds* - on the unmodified binary `6391` was `accepted` and then `turned in`, and the rows' `last_seen` had not moved
+  since 2026-09-25 19:49. The *residual* defect was reproduced by seeding a **second gate** (`6392.NextQuestID = 6391`): the
+  row then re-counted (2 -> 3 -> 4) exactly as the ticket described.
+- **The fix names the exempt principle and classifies the real gate**:
+  `prerequisite quest 6387 cannot be offered to this bot (its own race/class mask excludes it), so the core does not let it
+  block` -> `declining quest 6391 (...); skipping its steps`. The `prereq_missing` row then **froze** (occurrences 2,
+  `last_seen` 09-25) and a new `quest_declined` row carries the honest outcome - and the slice refused the ticket's own
+  wording where it would have been dishonest ("the wording *variant skip* cannot be honest here").
+- **Blast radius proven scoped**: only 4 rows / 75 hits change, all quest `583/1/*`, itself frozen by the same core patch.
+- **Defect 2's cause is proven and it was a real bug**: `28597`'s accept never walked because `DoAccept` returned on
+  `PhaseBotInto`'s `true` when the phases were **merely already entered** - live, `phased into the giver's phase, retrying`
+  then `step 18 (accept) timed out after 180000 ms, skipping`, with **no ledger row** (the silent failure). The natural
+  control is decisive: another bot 94 yd away `accepted quest 28597`, so the blocker was the swallowed walk, not data, a
+  prerequisite or phasing. After the fix the walk happens (one in-place retry, then a real travel plan).
+- **Defect 3**: the ledger gains a **`proof` column the writer never assigns**, with `detail` frozen once a proof is present
+  while `occurrences`/`last_seen` still count up - so a triage closure survives the next re-arm (item 121 found five rows
+  whose item-113 proof had already been destroyed that way).
+
+### 123. The live stack was blind to branch migrations (it crash-looped on item 122), and the recreate reverted the binary
+
+Found the hard way, on the live server, and worth its own item because **every future migration inherits both hazards**.
+
+**Symptom**: after deploying item 122 the worldserver **crash-looped** (`restarts=13`, fleet 0) with
+`Could not prepare statements of the Character database` / `In mysql_stmt_prepare() id: 610 ... Unknown column 'proof' in
+'field list'`.
+
+**Cause 1 - the live stack never saw the migration.** `docker-compose.yml` mounted only `local_sql_fixes/{world,characters}`,
+so the live auto-updater read the **image's** `sql/` - and the image predates the branch's newest migrations. The updater
+therefore reported `>> Character database is up-to-date!` and **silently skipped**
+`2026_09_27_01_characters_bot_problem_proof.sql`, leaving the freshly built statement referencing a column that did not
+exist. The fix (already present in `stacks/compose.slice.yml`, which is why *slices* applied branch migrations while the
+*live* stack did not - the irony is the point) is now in the main compose too:
+`- ./trinitycore/sql:/home/circleci/project/sql:ro`. Verified: the next boot logged
+`>> Applying update "2026_09_27_02_characters_bot_problem_proof.sql" '030C462'`.
+
+**Cause 2 - a colliding update id.** The first cut used `2026_09_27_01_...`, but `2026_09_27_01_characters_no_starter_triage.sql`
+already holds that id and is applied; a migration whose id is not newer than the newest applied one is skipped. Renamed to
+`2026_09_27_02_characters_bot_problem_proof.sql` (commit `9ce280ac04`, patch 147). **Rule for the future: a new
+`sql/updates` file must take a *free* id, and the id must be newer than the newest applied row in that database's `updates`
+table** - `SELECT name FROM updates ORDER BY name DESC LIMIT 1` answers it.
+
+**Cause 3 - the recreate reverted the deployed binary.** `docker compose up -d --force-recreate worldserver` (needed to pick
+up the new mount) restarts the container **from the image**, and the image's binary was built from `880d1ba7317f` while the
+live server had been running the branch HEAD deployed by `./dev-loop.sh`. The fleet briefly ran code eleven items old. The
+order that works is **recreate first, then deploy**: `docker compose up -d --force-recreate worldserver` followed by
+`./dev-loop.sh --force` - and `worldserver --version` must be checked after any recreate.
+
+**Recovered state**: `9ce280ac04c3 (bots branch)`, `proof` column present, the update recorded, **23/23 bots online,
+`restarts=0`**. Both fixes are in the repo (compose mount + renamed migration), so the next migration applies on its own.

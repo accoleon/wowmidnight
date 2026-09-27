@@ -66,6 +66,13 @@ services:
     volumes:
       - ./configs:/configs:ro
       - ./data:/trinity/data
+      # The *branch tree's* sql/ (updates + custom), so the live auto-updater applies the
+      # branch's sql/updates migrations and not only the ones baked into the image. Without
+      # this the image's stale sql/ is what the updater reads: item 122's
+      # `2026_09_27_02_characters_bot_problem_proof.sql` was silently skipped ("Character
+      # database is up-to-date"), the new CHAR_UPS_BOT_PROBLEM statement then referenced a
+      # column that did not exist, and the worldserver crash-looped (found 2026-09-27).
+      - ./trinitycore/sql:/home/circleci/project/sql:ro
       - ./local_sql_fixes/world:/home/circleci/project/sql/custom/world:ro
       - ./local_sql_fixes/characters:/home/circleci/project/sql/custom/characters:ro
       - ./tdb/TDB_full_world_1210.26091_2026_09_09.sql:/home/circleci/TDB_full_world_1210.26091_2026_09_09.sql:ro

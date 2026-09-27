@@ -2250,6 +2250,19 @@ in [`ROADMAP-done.md`](ROADMAP-done.md) under the **same item numbers**, so a re
 
 ### Notes / risks
 
+- **A `sql/updates` migration must take a FREE id, and an id newer than the newest applied row** (`SELECT name FROM
+  updates ORDER BY name DESC LIMIT 1` in that database). A file whose id is not newer is **skipped silently** - and if the
+  new binary prepares a statement that uses its column, the worldserver **crash-loops** with `Could not prepare statements
+  of the Character database` / `Unknown column ... in 'field list'`. Found 2026-09-27 (item 123): item 122's proof migration
+  first used `2026_09_27_01`, which `2026_09_27_01_characters_no_starter_triage.sql` already held.
+- **Both the live stack and a slice must mount the branch tree's `sql/`, or the auto-updater reads the *image's* stale copy
+  and skips branch migrations.** The live stack only gained this on 2026-09-27 (`docker-compose.yml`:
+  `./trinitycore/sql:/home/circleci/project/sql:ro`; the slice override had it earlier, which is why slices applied branch
+  migrations while the live stack did not).
+- **`docker compose up -d --force-recreate worldserver` restores the IMAGE's binaries**, silently reverting a
+  dev-loop-deployed branch build. Order that works: recreate (if a mount/config changed) **then** `./dev-loop.sh --force` -
+  and always confirm with `docker exec wowmidnight-worldserver /usr/local/bin/worldserver --version` afterwards.
+
 - **Client-data skew: resolved 2026-09-26.** `data/dbc` + `cameras` + `gt` had been extracted from
   client **69814** while the live client was **69933**; they were re-extracted from 69933 (the
   extractor announced `Detected client build 69933`) and validated before the worldserver restarted:
