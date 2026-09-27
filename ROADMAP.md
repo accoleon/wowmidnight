@@ -2976,3 +2976,33 @@ design* - a `no_credit_caster`-style key would say what is actually wrong.
   two-hander in the hands), which means a shield with a 2H *is* an `Upgrade` for the Protection seat and the widener was
   unnecessary. Layer 2's live A/B is the slice's own gap: it compiles and reaches its guards, but a full seated-bot
   provisioning run was not finished.
+
+**Item 96's rank 1 shipped (`2a2e060db1` + outer `4971e22`): the party healer - and the first authored heal list in the
+project.** A `BotRotationTarget::PartyMember` target kind with `BotRotationMgr::ResolvePartyHealTarget` (skips a dead
+member, another map, out of `Bot.Heal.Range`, anyone at or above the row's `target_hp_max`, anyone carrying the row's
+`target_aura_missing` aura, and anyone a party member - the human included - is already casting a heal at
+(`IsHealInFlightOn`, the reference's `IsTargetOfSpellCast`); among the rest the **tank wins** (`BotLfgMgr::IsPartyTank`),
+else the lowest health). The role gate is `IsPartyHealer` = the finder's healer role **or** the bot's primary spec being a
+healer, both behind `ClassCanFillHealer` (a warrior can never pass). The cast reuses the existing switch, so readiness,
+GCD, facing, `Dismount` and the failed-cast diagnostics all apply unchanged; the step itself is gated on
+`Instanceable() && IsPartyHealer`. Anti-overheal is *visible*: `Bot 'X' heals nothing: <reason> (rotation spell S, band B%)`.
+
+**The data half is the finding**: the compiled `bot_rotation` lists come from Blizzard's Single Button Assistant, which
+ships **no heal button at all** - `compile_rotations.py` reports `SBA carried -` for every heal step it now injects
+(`HEALER_STEPS`, specs 257/256/65/264/105, twelve spells verified against this build with `dev-tools/wowdb2` for a
+`SPELL_EFFECT_HEAL`/`SPELL_AURA_PERIODIC_HEAL` effect), plus **14 `target_type = 3` condition rows** in
+`local_sql_fixes/characters/2026_09_27_00_characters_bot_rotation_healer.sql` - and **no schema change**: both halves of
+the reference's anti-overheal gate ride on existing columns. The same gap will hit any *tank* list (SBA has no
+taunt/defensive priority either), so "a role" in this project means *authoring* its list, not selecting one.
+
+**Item 100 shipped (`92ffa5ed39`, clean pick): the bounded per-wait era match.** Bots seated for a wait are moved into
+the timeline whose mask covers the **target dungeon's** expansion immediately before their own `JoinLfg`, and put back
+only when they leave the finder. `cata` stays the home era (the only mask covering Classic), `Bot.ChromieTime.Expansion`
+keeps working, an operator's explicit timeline is never moved (a bot is movable only when its live timeline *equals* the
+policy's and carries no live swap of the manager's - the residual ambiguity is stated), and a bot with no timeline is
+never given one. It reads the same `expansion` value the gate reads (a new read-only `LFGMgr::GetLFGDungeonExpansion`,
+rather than rebuilding it from the DB2 table), re-checks `GetLockedDungeons` *after* the move, and restores the timeline
+if the dungeon is still locked - passing the bot over with the reason logged. `.bots dungeon plan` now prints
+`(timeline N first)` and the era column shows `6 (back to 5)`. Its BEFORE is clean proof of the mechanism: a home-era
+bot's TBC-dungeon join returns `Result: 34` (`LFG_JOIN_NO_SLOTS`) while the same bot on `tbc` queues fine, so the era was
+the only blocker.
