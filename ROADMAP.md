@@ -4099,3 +4099,21 @@ accept is refused (`accept_refused` / `CanAddQuest false`, 17 rows) and the bot 
 establishes the core's log limit and what the observed bots' logs actually hold, then makes the bot abandon what it has given
 up on (with a dependency check: never a quest the route still needs, nor one whose successors it will want), and if the log is
 *legitimately* full says so with a named policy instead of stalling silently.
+
+**Item 122's first fix verified live, and its `bot_gap` family closed with proof (the `proof` column's first real use).**
+
+- **The variant rows are frozen**: `6388` and `6391` (`prereq_missing`, race 1/class 1) were last written **2026-09-25
+  19:49:58/19:49:57** and `26203` at **16:47:38** - none has been re-armed since, which corroborates the slice's own finding
+  that the premise had already been fixed by item 75's core patch.
+- **The family is closed**: `UPDATE ... SET fixed = 1, proof = 'FIXED by 6346a6e5dc (roadmap item 122): the ledger write now
+  applies the same race/class exemption GetBlockingPrerequisite computes ... live re-confirmation is impossible while no bot
+  walks those guides (0 of 29 cursors)'` closed exactly **15 rows / 4 quests / 137 hits** - the `bot_gap` share of the
+  stratified view - and `prereq_missing`'s `bot_gap` count is now **zero open**. The closure is honest about its own limit:
+  no live bot walks a Dun Morogh cursor (0 of 29), which is also why the `quest_declined` row item 122 saw has not appeared
+  live.
+
+**And the bucket's growth is confirmed as *advance*, not leakage**: of the 292 open `prereq_missing` rows, **154 predate this
+session**, and the newest arrive from zones the pool had just entered - **Vashj'ir 17 rows**, **Western Plaguelands 14**,
+Twilight Highlands 9 (all first seen 16:11-16:32 today) - exactly the pattern item 121 predicted ("each refused head writes
+one row per (quest, race, class) plus its cascade, and the rate decays as the pass walks past the entry"). A growing ledger
+here means the fleet is *reaching new content*, which is the point.
