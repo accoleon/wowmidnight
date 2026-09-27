@@ -5971,3 +5971,29 @@ dropping them would lose the completed objectives for good.
 refused with `trinitycore/ has local changes` - a *peer* slice's in-flight edits to `Player.cpp` and the new
 `Transmog/TransmogMgr.{cpp,h}` (89 + 450 lines). The slice left them untouched rather than destroying another slice's work
 and escalated. So 151 sits committed on `bots` until item 156 lands; then one publish + build carries both.
+
+### 157. The other four `Book of Translocation` props are still dead (user-reported, finishing item 141)
+
+The user reports the **top-ring** book in the Crystal Chambers says it should teleport the party to the **middle ring**, but
+clicking `Proceed onward.` does nothing - and asks for the same fix item 141 applied to the one that reaches the top ring.
+
+That is accurate, and the gap was recorded when 141 shipped: its SQL is literally `SET AIName='SmartAI' WHERE entry =
+194602`, and its report listed the other four gossiping books as left alone. Rings by height on map 2515:
+
+| z | entry | spawns | menu | state |
+|---|---|---|---|---|
+| 511 | 194602 | 1 | 28961 | **SmartAI - the one item 141 fixed** |
+| 509 | **194712** | 3 | **29009** | `AIName=''` -> dead (the user's top-ring book) |
+| 508 | 194618 | 1 | none | cosmetic copy |
+| 426-427 | **194713** / 195432 / 195434 | 1 / 1 / 1 | 29011 (194713) | 194713 dead; the other two have no menu row |
+| 340-345 | **194714** / **194715** / 199545 | 1 / 3 / 1 | 29012 / 29013 | both dead; 199545 has none |
+
+**Five books gossip, one has an AI.** Dispatched as item 157, reusing item 141's exact shape (`AIName='SmartAI'` plus one
+`smart_scripts` row per book: `GOSSIP_SELECT` on that book's own menu -> `SMART_ACTION_TELEPORT` to map 2515 at the
+destination -> `SMART_TARGET_INVOKER_PARTY`), with the destination taken from **each book's own gossip text** - the chain
+141 already walked (`creature_template_gossip` -> `gossip_menu` -> `npc_text` -> `broadcast_text`), whose first book says
+*"...take you to the top ring within the Crystal Chambers"* - and cross-checked against the ring heights above so a text and
+a geometry that disagree are reported rather than averaged. The four cosmetic copies (194618, 195432, 195434, 199545, no
+`gossip_menu` row) must be left alone and said to be. The slice is also told to stay inside `local_sql_fixes/world/`, since
+a peer slice still holds `trinitycore/` with uncommitted `Player.cpp` and `Transmog/TransmogMgr.{cpp,h}` - the serial-
+integration rule that item 151's slice already had to respect.
