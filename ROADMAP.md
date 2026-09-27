@@ -5585,3 +5585,15 @@ plus an attack-capable AI), but whether the **core** should refuse `AggressorAI`
 separate question - a blanket guard would break *deliberate* triggers, of which this dataset has many (`World Trigger`
 22515 alone has 208 spawns across 21 maps, `Falling Boulder` 40708 has 269, `Headless Horseman - Fire (DND)` 23537 has
 248), so the slice must separate "meant to be inert" from "intended trigger" with a measured criterion.
+
+**The user's refinement, which sets the right target for the fix**: *"Those monsters might have scripted events that our
+core does not have scripts/AI for, but that also means they should not be using melee attacks against characters."* So the
+goal is **not** to delete or hide the props (a later retail-script port needs them present), **not** a blanket
+`UNINTERACTIBLE`-becomes-passive rule (that would break the deliberate triggers), and **not** inventing mechanics we do not
+know. It is: **they must not start a fight, so they cannot melee.** The deciding code fact is that `Creature::Update`
+calls `DoMeleeAttackIfReady()` for *every* creature (`Creature.cpp:873`), so melee follows from being **in combat**, and
+combat is started by the AI (`AggressorAI::UpdateAI` = `UpdateVictim()`). A flag that hides the creature from targeting
+therefore does nothing about the swinging - which is precisely the reported bug - while an AI that never engages (or a
+passive react state) removes the damage and leaves the entry in the world for a future script. Steered to the slice, which
+must also label the change in its SQL header as a data fix standing in for unimplemented content, the way the item-140 and
+item-145 headers do.
