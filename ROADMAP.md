@@ -3810,3 +3810,61 @@ and - half the deliverable - **explains the growth**: which heads are being writ
 It must respect item 119's systemic caution: **old rows are re-mapped by content (`quest_id` + `action`), never by
 `step_index`** - the guide was re-imported (the live Cape guide is 382 steps, the db-template clone 364), so an old index can
 point at a different step entirely.
+
+**Item 121 shipped (no code, no world SQL: 30 ledger rows closed in place, 4 deliberately kept open; artefacts
+`dev-tools/quest-ledger/item121-{before.tsv,closure.sql,evidence.log}`; slice `slice/item121` @ `b915c3ce16`, built and
+deployed to `wow-item121-worldserver`, then torn down).** `needs_recheck` is now **0 rows** for this reason key - the 34 plus
+the 5 rows that item 113 had already `fixed = 1` while leaving the stale triage state.
+
+- **The 34 are 20 distinct quests, and the reason key is never the defect.** Every one of them is the *cascade* of a head that
+  is (a) dead data, (b) race-gated away from the bot, or (c) a step the bot's own pass gave up on. Verdicts: **data_gap 3
+  rows** (147 x3, head 123), **bot_gap 3 rows** (6388, 6391, 26203), **not_a_defect 28 rows** (24 closed as stale/superseded,
+  **4 kept open**).
+- **The one hard data gap is a missing *item*, and no `local_sql_fixes/world/` file can fix it:** quest **123 'The
+  Collector'** - head of 147 'Manhunt' (Elwynn, both in the guide) - has no creature starter and no gameobject starter, and
+  its only declared source, `quest_template.StartItem = 2223`, **does not exist**: `hotfixes.item_sparse WHERE ID = 2223` ->
+  **0 rows**, no item anywhere starts quest 123 (`item_sparse WHERE StartQuestID = 123` -> 0), and 2223 has no loot/vendor/
+  `creature_questitem` row either. Nobody has ever rewarded 123. This branch reads items from the hotfix/DB2 import, so the
+  route is the **user** (or a DB2 re-import), not world SQL.
+- **The two `bot_gap` families are one code hole each, both provable from data:** `GetBlockingPrerequisite` applies the
+  core's own **race/class exemption** to a `PrevQuestID` (so it returns 0 for a prerequisite this bot can never be offered,
+  e.g. 27674 'To the Surface' for 26203, AllowableRaces 16448 = Gnome|race 15; 6387 'Honor Students' for 6391/6388,
+  AllowableRaces 2116 = Dwarf|Gnome|race 12) - but `ClassifyTakeQuestFailure` and the ledger write do **not**, so the
+  successor is recorded as `prereq_missing` with **blocking = 0**, which disables both `RewindToPrerequisite` **and** the
+  successor-skip: the accept is re-attempted and the row re-counted on every pass instead of being classified a Variant
+  skip. Fix = apply the same exemption in the classification/ledger path. (The row's own `detail` shows it: no "; this route
+  already gave up on ..." tail, because there is no blocker to name.)
+- **Growth, measured:** in the 80 minutes after the item-118 deploy (13:40) the bucket gained **33 rows over 17 quests in
+  exactly two guides - Twilight Highlands (20 rows / 10 quests) and Eastern Plaguelands (13 rows / 7 quests)** - i.e. **the
+  whole family is the pool entering two guides it has never walked**, one row per (quest, race, class), not a new shape. The
+  rate tracks the entry and then decays (13:40 bucket 18 rows, 14:00 11, 14:20 2, 14:40 2). Cape of Stranglethorn is the same
+  story from 09-26 22:46 (27 rows / 27 quests).
+- **The Twilight Highlands head is dead data, and it is a *two*-gap chain:** the guide's entry is 28238 'Twilight Shores'
+  <- 27106 'A Villain Unmasked' <- 27092 'Cataclysm in the Catacombs' <- 27072. **Neither 27092 nor 27106 appears in any
+  `bot_guide_step` row** (`COUNT(*) -> 0`), so no route ever accepts them, and **their givers are unspawned**:
+  `creature_queststarter 27092 -> 50049 'Jack Bauden'` with **0** `world.creature` rows, `28238 -> 29611 'King Varian
+  Wrynn'` with **0**. So even a bot that had the Stormwind chain would fail the next link. That is the rule for the next
+  item: **EPL/TH growth is data + the give-up cascade, not `prereq_missing`**.
+- **The EPL roots are the *other* two reason keys, not this one:** 27385/27392 are `quest_declined` (a Structural,
+  dependent-quests gate on StartItem-provided quests), and 27371/27372/27384 are `objective_no_credit` / `no_drop_source`
+  (27384 "Pamela's Doll" is a genuine `no_drop_source` - item 120's family). The `prereq_missing` rows behind them are
+  cascades and clear themselves when the head clears.
+- **The negative control held, and it is the reason the count is 34 -> 4 and not 34 -> 0:** quest **26733 'Control Sample'**
+  keeps its 4 open rows. Its head **26732 'Bad Medicine'** has content (`creature_queststarter 26732 -> 739 Brother Nimetz`
+  with 1 spawn; objective item 2633 with `creature_loot_template` 940/941/942) and **its bot still takes it** - three live
+  characters hold 26732 INCOMPLETE (`character_queststatus.quest = 26732, status = 3`: Hadrian, Jeremiah, Kuthbert). A seeded
+  re-run on the slice reproduced both halves: seeded at the guide's `collect 26732` step with the quest INCOMPLETE at 3/7, the
+  bot logged *"hunting 'Kurzen Medicine Man' (entry 940) for item 2633 of quest 26732 (objective total 3)"* -> *"looted 'Kurzen
+  Medicine Man' (entry 940)"*; seeded at the head's own accept step it logged *"step 1/310 (accept) quest 26732"* and walked
+  to giver 739. The **live cause** of those rows has its own key (26732/`step_kills_bot`, still open) - which is a
+  `superseded`, not a `prereq_missing` defect.
+- **The ledger writer will overwrite the classification, so the durable triage state is the `Decision` column.**
+  `CHAR_UPS_BOT_PROBLEM` (`CharacterDatabase.cpp:875`) upserts `detail = VALUES(detail)`, so any text appended to a row that
+  is re-armed is lost (this is why 26739/26765 still read `needs_recheck` after item 113 set `fixed = 1`). The verdicts here
+  therefore live in `Decision` (which the upsert does not touch) + `item121-closure.sql`, and the `detail` proof for the four
+  kept-open rows is knowingly transient.
+- **Item 119's index caution confirmed, and its rule sharpened:** `step_index` is `state.Step`, i.e. an index into the
+  *loaded route*, and the route is not the raw `bot_guide_step` list - the loader drops rows (NSTV Alliance: 316 rows, 310
+  route steps), so a recomputed `ROW_NUMBER()` drifts (drift 0 at index 41, -2 by index 46 in Northern Stranglethorn). Of the
+  34 rows, the two 26733 siblings written 09-26 13:43 carry `step_index` 56 and 112 for the same quest in the same guide -
+  the pre/post-re-import pair.

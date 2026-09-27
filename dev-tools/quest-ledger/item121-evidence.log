@@ -1,0 +1,106 @@
+== A) rewarded counts (characters.character_queststatus_rewarded)
+11	18
+26793	5
+26794	5
+26795	2
+26796	2
+26797	2
+
+== B) 26732 taken (character_queststatus, status 3 = incomplete)
+guid	name	status
+11	Hadrian	3
+31	Jeremiah	3
+24	Kuthbert	3
+p
+0
+== E) item 2223 absent
+0
+0
+== F) live routes (no Gnome Starter, no Dun Morogh)
+Leveling Guides\\Classic (1-70)\\Eastern Kingdoms\\Eastern Plaguelands (15-70)	7
+Leveling Guides\\Classic (1-70)\\Eastern Kingdoms\\Western Plaguelands (15-70)	4
+Leveling Guides\\Starter Guides\\Human Starter	4
+Leveling Guides\\Classic (1-70)\\Eastern Kingdoms\\Duskwood (10-70)	4
+Leveling Guides\\Cataclysm (10-70)\\Twilight Highlands (30-70)	2
+Leveling Guides\\Classic (1-70)\\Eastern Kingdoms\\Northern Stranglethorn (10-70)	2
+Leveling Guides\\Classic (1-70)\\Eastern Kingdoms\\Elwynn Forest (1-70)	2
+Leveling Guides\\Pandaria (10-70)\\Operation: Shieldwall	1
+Leveling Guides\\Classic (1-70)\\Kalimdor\\Darkshore (5-70)	1
+Leveling Guides\\Classic (1-70)\\Kalimdor\\Thousand Needles (15-70)	1
+Leveling Guides\\Starter Guides\\Chromie Time	1
+== G) prereq_missing rows created after the 13:40 (item 118) deploy, by guide
+guide_key	quests	rows_	hits	first	last
+Leveling Guides\\Cataclysm (10-70)\\Twilight Highlands (30-70)	10	20	20	13:40	14:08
+Leveling Guides\\Classic (1-70)\\Eastern Kingdoms\\Eastern Plaguelands (15-70)	7	13	31	13:47	14:43
+
+== H) creation rate: rows first seen per 20-minute bucket (open, all guides)
+bucket	rows_	quests	guides
+13:40	18	10	Eastern Plaguelands,Twilight Highlands
+14:00	11	6	Eastern Plaguelands,Twilight Highlands
+14:20	2	2	Eastern Plaguelands
+14:40	2	2	Eastern Plaguelands
+
+== I) negative control, slice item121 (slice/item121 @ b915c3ce16) seeded re-run
+Bot 'Furybot' accepted quest 26732 (quest level 20, bot level 20)
+Bot 'Furybot' holds off the pack at guide step 41 (collect): 'Kurzen Medicine Man' (entry 940) stands with 2 spawn(s) of the step's targets within 40 yd (limit 1), so the fight is not opened; walking to the least crowded spawn of the same targets (1 spawn(s) within 40 yd) 249 yd away, hold 1 of this step
+Bot 'Furybot' looted 'Kurzen Medicine Man' (entry 940)
+Bot 'Furybot' opens the fight it held off at guide step 41 (collect): 'Kurzen Medicine Man' (entry 940) stands with 1 spawn(s) of the step's targets within 40 yd (limit 1)
+Bot 'Furybot' resumed guide route 'Leveling Guides\Classic (1-70)\Eastern Kingdoms\Northern Stranglethorn (10-70)' at step 1/310
+Bot 'Furybot' resumed guide route 'Leveling Guides\Classic (1-70)\Eastern Kingdoms\Northern Stranglethorn (10-70)' at step 10/310
+Bot 'Furybot' resumed guide route 'Leveling Guides\Classic (1-70)\Eastern Kingdoms\Northern Stranglethorn (10-70)' at step 41/310
+Bot 'Furybot' resumed guide route 'Leveling Guides\Classic (1-70)\Eastern Kingdoms\Northern Stranglethorn (10-70)' at step 55/310
+Bot 'Furybot' resumes guide step 41 (collect) after the retreat (its budget is spent): health 60.7% (recover line 80%), 0 attacker(s), 20.1 s spent; the step's own target is re-resolved
+Bot 'Furybot' resumes guide step 41 (collect) after the retreat (its budget is spent): health 73.9% (recover line 80%), 3 attacker(s), 20.1 s spent; the step's own target is re-resolved
+Bot 'Furybot' retreats from the fight at guide step 41 (collect): health 73.9% (line 30%), 3 attacker(s) (outnumbered above 1) - Kurzen Jungle Fighter (entry 937, level 20, 29% hp), Kurzen Medicine Man (entry 940, level 20, 43% hp), Crystal Spine Basilisk (entry 689, level 20, 91% hp); regrouping 40 yd away at (-11398.2, -713.2, 79.7), retreat 2 of this step
+Bot 'Furybot' retreats from the fight at guide step 41 (collect): health 91.4% (line 30%), 2 attacker(s) (outnumbered above 1) - Kurzen Jungle Fighter (entry 937, level 20, 88% hp), Kurzen Medicine Man (entry 940, level 20, 97% hp); regrouping 40 yd away at (-11493.7, -669.6, 31.1), retreat 1 of this step
+-- the head's real accept (seeded at route step 1 = accept 26732):
+Bot 'Furybot' accepted quest 26732 (quest level 20, bot level 20)
+-- the head's objective credit (seeded at route step 41 = collect 26732, quest INCOMPLETE 3/7):
+Bot 'Furybot' looted 'Kurzen Medicine Man' (entry 940)
+Bot 'Furybot' step 41 (collect) quest 26732: hunting 'Kurzen Medicine Man' (entry 940) for item 2633 of quest 26732 (objective total 3)
+-- third seed (route step 55) resolved against the loaded route, not the raw table:
+Bot 'Furybot' resumed guide route 'Leveling Guides\Classic (1-70)\Eastern Kingdoms\Northern Stranglethorn (10-70)' at step 55/310
+Bot 'Furybot' step 46/310 (accept) quest 26738 npc 0: guide point (-11601, -621) is 249 yd away
+Bot 'Furybot' step 46/310 (accept) quest 26738 npc 0: guide point (-11601, -621) is 561 yd away
+Bot 'Furybot' step 55/310 (talk) quest 0 npc 1422: no coordinate
+
+NOTE: the slice logs referenced above were kept on teardown at stacks/item121-logs-20260927-075322/worldserver/Server.log (the stack itself is removed).
+
+== J) live ledger state after the closure (fresh read, 14:53:35Z)
+Decision	fixed	rows_	hits
+bot_gap	0	15	137
+data_gap	0	62	788
+not_a_defect	0	4	37
+route_artifact	0	43	347
+undecided	0	86	232
+bot_gap	1	23	182
+data_gap	1	210	3512
+not_a_defect	1	29	177
+route_artifact	1	4	65
+undecided	1	77	810
+needs_recheck_left
+0
+open_rows
+210
+item121_closed
+35
+== K) rows re-armed after the closure (detail overwritten by the writer = the bucket is still growing)
+== L) rows created since the closure read
+
+== M) AGE TABLE: the 34 open rows vs the deploy moments from 'docker logs -t wowmidnight-worldserver | grep TrinityCore rev'
+   deploy boundaries (UTC): 09:56:49(110) 10:37:23(111) 11:05:03(112) 12:11:10(115) 12:17:04(113/114) 12:58:56(117) 13:40:24(118) 14:34:21(relaunch 118)
+quest_id	race	class	occurrences	first_seen	last_seen	age
+26739	1	1	21	09-26 13:43	09-26 22:14	before the window (>=1 deploy older), 0 re-arms in the window
+26739	1	8	3	09-26 15:00	09-26 18:26	before the window (>=1 deploy older), 0 re-arms in the window
+26739	1	2	2	09-26 15:53	09-27 06:38	before the window (>=1 deploy older), 0 re-arms in the window
+26739	1	5	3	09-26 15:21	09-26 17:51	before the window (>=1 deploy older), 0 re-arms in the window
+26765	1	1	10	09-26 16:08	09-27 12:53	re-armed after 115 (12:11)
+
+   (the 30 closed rows + the 4 kept-open 26733 rows, grouped by last_seen)
+day	bucket	rows_
+09-25	<=09-27 09:56 (no in-window re-arm)	12
+09-26	<=09-27 09:56 (no in-window re-arm)	17
+09-27	<=09-27 09:56 (no in-window re-arm)	4
+09-27	after 110-112	1
+   CORRECTION on the block above: the first table row set is the two already-fixed rows (26739 x4 + 26765), NOT the 34.
+   The real age breakdown of the 34 (second table): 12 rows last armed 09-25, 17 on 09-26, 4 on 09-27 at 08:51/09:43 - i.e. 33 of 34 were last armed BEFORE the 09:56:49 restart and were never re-armed by any of the 7 in-window deploys; exactly 1 (26733/1/1, 11:34) was re-armed after a restart in the window (after 110-112, before 115).
