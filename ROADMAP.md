@@ -5597,3 +5597,23 @@ therefore does nothing about the swinging - which is precisely the reported bug 
 passive react state) removes the damage and leaves the entry in the world for a future script. Steered to the slice, which
 must also label the change in its SQL header as a data fix standing in for unimplemented content, the way the item-140 and
 item-145 headers do.
+
+**The retail mechanic, supplied by the user (icy-veins Azure Vault guide, quoted by them)**: *"You should also beware of
+the circles on the ground, as they will activate once you walk on top of them and polymorph you for 20 sec. You have a small
+grace period to get out of the circle before you get Polymorphed. The effect is also dispellable!"* Their spec of what
+that means: *"they shouldn't be meleeing players, they should have a SmartAI script that makes it act as a trap, then when
+a player steps on them, after a short grace period, polymorphs the player(s) still standing on it."*
+
+So **`Polymorphic Rune` is a ground trap, not a combat creature** - and the fix is upgraded from "stop it attacking" to
+"implement the trap": no melee, a grace period, then a ~20 s dispellable polymorph for whoever is still inside the circle.
+The implementation the user named (**SmartAI**) is exactly the pattern item 141 already used for the `Book of
+Translocation` (`AIName='SmartAI'` plus one `smart_scripts` row), so this is a known-good shape here rather than a new
+mechanism. The slice is instructed to: pick the SmartAI event that actually ticks for a passive, never-in-combat creature
+(an out-of-combat tick - an in-combat one would never fire); target players by range inside the circle; place the grace
+period before the polymorph; verify the spell id against the client's own `SpellName.db2` with `dev-tools/wowdb2` the way
+item 145 did; choose and justify a radius if the data does not state one; check `Errant Pages` (196205) against the same
+guides and either give it the same treatment or apply the minimal non-aggression fix and say the guides are silent; and
+label the SQL header as *implementing* the icy-veins mechanic with its source, not as a stand-in for unimplemented content
+- this one can be implemented faithfully, which is what lets the next person check it. Proof must show both halves: a
+player standing in the circle is polymorphed after the grace period (and can dispel it) **and** takes no melee damage at any
+point.
