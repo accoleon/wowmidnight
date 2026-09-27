@@ -2933,3 +2933,23 @@ in total). So this is a countable, data-shaped work list: author the missing gam
 `smart_scripts` row, or a spawn for the objective's creature) in batches, using item 99's fix as the pattern, and close the
 ledger rows the bots produce. The compiler side (carrying the click into `bot_guide_step` instead of dropping it) is worth
 its own slice, because until then the controller cannot tell a click-objective from a walk-to-coordinate objective.
+
+**Item 102 resolved by *classification*, not by invented data (`DropSourceBatch2`).** Quest 26746's item 60291 is **not**
+the loot shape: `creature_questitem` names no carrier for it (a real zero, with a control row proving the table is
+populated), and a 34-column `information_schema` sweep over every world column that can reference an item returns exactly
+one row - the objective's own `ObjectID`. The client creates it with a single spell, **82324** ('A Lashtail Hatchling:
+Create Fetish (A)', `SPELL_EFFECT_CREATE_ITEM`, target **`TARGET_UNIT_SUMMONER`**), and the chain is: the quest hands the
+bot item **58165** whose on-use spell **79648** summons NPC **42736 'Lashtail Hatchling'** - which exists in the DB **with
+no AI**, so nothing ever casts 82424's parent. The slice authored no loot row (that would have been fabricated data) and
+the ledger rows were closed with the classification in the detail. **Dispatched as `CreateItemQuest`** (item 104).
+
+### 104. Quest items created by a spell, not by loot: the summoned caster has no AI
+
+The class behind 26746: a quest item that exists only because a spell creates it (`SPELL_EFFECT_CREATE_ITEM`), usually cast
+by a summoned NPC or a triggered object. If the caster is unimplemented (an NPC with no `AIName`/script, as here), the
+objective can never be credited and the bot records `no_drop_source` - a *misleading* reason, because there is no loot
+gap at all. The slice has to (a) implement the missing cast in the data/scripting idiom (and say whether SmartAI can even
+express 'on being summoned' on this branch), and (b) **sweep the class** from the DB2 spell-effect data: every quest item
+created by such a spell, classified into implemented / unimplemented / reachable-another-way, with counts. Worth the
+earlier reason-name check too: `no_drop_source` should probably not be the key when the item has no loot source *by
+design* - a `no_credit_caster`-style key would say what is actually wrong.
