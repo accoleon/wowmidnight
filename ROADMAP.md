@@ -3082,3 +3082,17 @@ is the controller half of the 537-object work list. Rejected with reasons: overl
 `step.ItemId`/`DoUse`, so the controller would have to guess which id it holds) and the no-id click name case.
 Re-import discipline applied: the server was **stopped** for the import, so nothing contended for the guide tables (the
 lesson from the metadata-lock incident).
+
+### 105. The `no_starter` bucket still has 25 open rows after the gameobject-starter work
+
+Dispatched as `StarterGaps`. `no_starter` is live (25 open / 224 hits, last seen 07:42) even though the controller has
+accepted from a `gameobject_queststarter` source since patch 0052 (`BotGuideMgr::GetQuestStarterGameObject` +
+`BotQuestMgr::UseGameObjectQuestSource`) and this world DB has 853 gameobject starters over 840 quests. The slice triages
+the open rows by what their `detail` actually says (no relation of any kind vs a gameobject the core refuses because its
+type is not `QUESTGIVER`), fixes the reachable cases (a missing relation in `local_sql_fixes/world/`, a phased-only spawn
+the accept step does not phase into, a creature relation with no spawn), classifies the rest, and closes what it can.
+
+**Also worth noting from the same read**: item 98's fix is working - the hotspot chain (26775/26776/26774) stopped
+climbing at 07:24, the moment its fix was deployed - while the *fresh* growth is a different shape: `step_kills_bot`
+(22 defects / 85 hits, on item 101) and a new chain `26690 step_kills_bot -> 26691 prereq_missing` whose successor the
+give-up persistence should now bound.
