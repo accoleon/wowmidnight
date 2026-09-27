@@ -1,0 +1,460 @@
+From b9b9cd2623ae353423da5d0f57336d56f3badd3c Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Sun, 27 Sep 2026 00:12:02 -0700
+Subject: [PATCH] Bots: a queued role takes its specialization, and the kit
+ that comes with it
+
+Roadmap item 94. The user's report ("Garth, the warrior tank, seems to be still
+in a DPS spec") was a missing mechanism, not a rotation bug: a bot never picked a
+specialization, so it kept ChrSpecialization's pre-spec `Initial` entry (warrior
+1446) and ran the class default rotation from bot_rotation_spec (Fury) with the
+Fury kit - no Protection list, no Defensive Stance, no mastery, and the gear
+advisor scoring it as Fury.
+
+`BotRotationMgr::GetRoleSpec(charClass, lfgRole)` derives the role -> spec map
+from the same ChrSpecialization.db2 rows `BotLfgMgr::AllowedLfgRoles` builds the
+class-capability mask from (the role bit is `1 << (GetRole() + 1)`), so a class
+that cannot fill a role has no entry by construction; ties resolve to the class's
+`bot_rotation_spec` default and a spec with no compiled rotation is skipped.
+`BotRotationMgr::ApplyRoleSpec` applies it through the core's own spec-change path
+(`Player::ActivateTalentGroup` - there is no `Player::SetSpecialization` on this
+branch), which learns the spec's SpecializationSpells (its passives, stances and
+mastery) and the mastery spell, and then teaches the new spec's compiled rotation
+spells: spec + kit first, rotation selection second. It is idempotent, refuses a
+respec in combat (retried next tick), keeps a bot below BASELINE_MAX_LEVEL on the
+class baseline, and leaves a `character_bot_rotation`-pinned bot in its own spec
+(the override stays authoritative).
+
+`BotLfgMgr::UpdateBot` calls the new `ApplyQueuedRoleSpec` once per tick, for the
+role the finder holds (or the exact role this manager queued the bot with, so a
+human's premade-party role check is covered too). No role means no respec, which
+is why the open-world questing path is untouched.
+
+Verified on the slice stack (dungeon 2356, logs in stacks/rolespec/evidence/):
+- `as Tank` -> `took specialization 'protection'` (73/activeTalentGroup 2), `as
+  Healer` -> mistweaver 270, `as Dps` -> fury 72 / shadow 258, DH tank ->
+  vengeance 581; the same seat before the change reported the class default
+  `fury` at spec 1446.
+- The tank cast its own list inside Neltharus, all SPELL_CAST_OK: 23922 Shield
+  Slam, 20243 Devastate, 6572 Revenge, 228920 Ravager, 435222 Thunder Blast,
+  436358 Demolish, 107574 Avatar (the only failures are NO_POWER/BAD_TARGETS);
+  the persisted spell set swung from Fury's (5308/190411 removed) to Protection's.
+- Restart + relogin keep the spec with no role; the pinned bot (Alden, seated as
+  Tank with `.bots rotation Alden fury`) keeps `initial` + its Fury rotation.
+- Unseated bots and a level-7 warrior (baseline) are unchanged; the derived map
+  has no Tank/Healer entry for hunter/rogue/mage/warlock.
+
+Checked rather than assumed: the core has no cast-time spec gate (the only
+SPELL_FAILED_NO_SPEC is for the TALENT_SPEC_SELECT effect, Spell.cpp:6631), so the
+specialization is load-bearing through knowledge (LearnSpecializationSpells, one
+row for the Initial spec vs 16 for Protection 73) and through which rotation list
+gets taught; `BotGearMgr::GetGearSpec` already follows GetRotationSpec, so the
+gear ruleset follows the spec with no further change. Left out (documented in
+AGENTS.md): the talent/trait tree.
+---
+ src/server/game/Bots/BotLfgMgr.cpp      |  68 ++++++++++
+ src/server/game/Bots/BotLfgMgr.h        |  11 ++
+ src/server/game/Bots/BotRotationMgr.cpp | 168 +++++++++++++++++++++++-
+ src/server/game/Bots/BotRotationMgr.h   |  60 +++++++++
+ 4 files changed, 305 insertions(+), 2 deletions(-)
+
+diff --git a/src/server/game/Bots/BotLfgMgr.cpp b/src/server/game/Bots/BotLfgMgr.cpp
+index 422ce178b7..793489800b 100644
+--- a/src/server/game/Bots/BotLfgMgr.cpp
++++ b/src/server/game/Bots/BotLfgMgr.cpp
+@@ -17,6 +17,7 @@
+ 
+ #include "BotLfgMgr.h"
+ #include "BotMgr.h"
++#include "BotRotationMgr.h"
+ #include "Config.h"
+ #include "DB2Stores.h"
+ #include "Group.h"
+@@ -255,6 +256,24 @@ namespace
+         return uint8(AllowedLfgRoles(bot) & ~lfg::PLAYER_ROLE_LEADER);
+     }
+ 
++    /// One role bit out of an LFG role mask, most specific first - the same order
++    /// `CountDeclaredRole` counts in and the same preference the finder's own
++    /// composition rule narrows a hybrid to (`LFGMgr::CheckGroupRoles` removes
++    /// damage, then healer, then tank until the party fits 1/1/3). Used to read a
++    /// role out of a mask the finder holds, so a declaration of several roles
++    /// resolves the way the queue will resolve it.
++    uint8 PrimaryLfgRole(uint8 roles)
++    {
++        roles = uint8(roles & ~lfg::PLAYER_ROLE_LEADER);
++        if (roles & lfg::PLAYER_ROLE_TANK)
++            return lfg::PLAYER_ROLE_TANK;
++        if (roles & lfg::PLAYER_ROLE_HEALER)
++            return lfg::PLAYER_ROLE_HEALER;
++        if (roles & lfg::PLAYER_ROLE_DAMAGE)
++            return lfg::PLAYER_ROLE_DAMAGE;
++        return lfg::PLAYER_ROLE_NONE;
++    }
++
+     /// The one-line reason a group of roles still cannot be formed.
+     std::string MissingRolesText(uint32 tanks, uint32 healers, uint32 damage)
+     {
+@@ -303,6 +322,18 @@ void BotLfgMgr::UpdateBot(Player* bot, uint32 /*diff*/)
+     AnswerRoleCheck(bot);
+     AnswerProposal(bot);
+ 
++    // The specialization a queued role needs, applied server-side (roadmap item
++    // 94). A bot has no talent UI, so without this a warrior queued as tank keeps
++    // the pre-spec `Initial` specialization it logged in with, learns the class
++    // default's kit (Fury) and fights a tank's fight with a dps rotation - the
++    // specialization is what *creates* the role's kit. It sits after the
++    // handshakes (the role is settled by then) and before anything reads the
++    // rotation, and it is a no-op for a bot the finder holds no role for, so the
++    // open-world questing path is untouched. Not gated on
++    // `Bot.Dungeon.QueueWithoutPlayer` either: a human's premade party member
++    // answers a role check the same way.
++    ApplyQueuedRoleSpec(bot);
++
+     // The human half runs whichever way QueueWithoutPlayer is set: a real player
+     // waiting in the finder is the case this layer exists for, and the flag only
+     // adds the all-bot party on top.
+@@ -358,6 +389,43 @@ void BotLfgMgr::AnswerRoleCheck(Player* bot)
+         bot->GetName(), gguid.ToString(), roles, lfg::GetRolesString(roles));
+ }
+ 
++void BotLfgMgr::ApplyQueuedRoleSpec(Player* bot)
++{
++    ObjectGuid const guid = bot->GetGUID();
++
++    // The role this manager queued the bot with is exact: the composition (queue
++    // slice) or the fill decided it, one bit per member.
++    uint8 role = lfg::PLAYER_ROLE_NONE;
++    std::map<ObjectGuid, Assignment>::const_iterator assigned = _assignment.find(guid);
++    if (assigned != _assignment.end())
++        role = assigned->second.Role;
++    else
++    {
++        // A bot this manager did not queue - the member of a human's premade
++        // party that answered the role check, or one placed by a previous
++        // session. Only a *settled* state holds the finder's chosen role: while
++        // the check runs, the entry still holds what the member declared (a
++        // hybrid's mask), and `LFGMgr::UpdateRoleCheck` stores the narrowed
++        // role - the same tank > healer > damage preference - when it finishes.
++        switch (lfg::LfgState(sLFGMgr->GetState(guid)))
++        {
++            case lfg::LFG_STATE_QUEUED:
++            case lfg::LFG_STATE_PROPOSAL:
++            case lfg::LFG_STATE_DUNGEON:
++            case lfg::LFG_STATE_FINISHED_DUNGEON:
++                role = PrimaryLfgRole(sLFGMgr->GetRoles(guid));
++                break;
++            default:
++                break;
++        }
++    }
++
++    if (!role)
++        return;
++
++    sBotRotationMgr->ApplyRoleSpec(bot, role);
++}
++
+ void BotLfgMgr::AnswerProposal(Player* bot)
+ {
+     ObjectGuid const guid = bot->GetGUID();
+diff --git a/src/server/game/Bots/BotLfgMgr.h b/src/server/game/Bots/BotLfgMgr.h
+index 16e8402561..47a7340a89 100644
+--- a/src/server/game/Bots/BotLfgMgr.h
++++ b/src/server/game/Bots/BotLfgMgr.h
+@@ -191,6 +191,17 @@ private:
+     /// the check answers with the role the party's composition leaves for it
+     /// (`FitRoleCheckRole`), never with `PLAYER_ROLE_LEADER`.
+     void AnswerRoleCheck(Player* bot);
++    /// Take the specialization the bot's LFG role needs (roadmap item 94).
++    ///
++    /// The role comes from this manager's own assignment (one bit, exact) or,
++    /// for a bot it did not queue - a member of a human's premade party that
++    /// answered the role check - from the finder's own record once its state is
++    /// settled (`LFGMgr::UpdateRoleCheck` ends by storing the role
++    /// `CheckGroupRoles` narrowed the hybrid declarations to). No role, no spec:
++    /// a bot that is not using the finder is never respecced, so the open-world
++    /// questing path is untouched, and so is a bot below the specialization
++    /// unlock level (`BotRotationMgr::ApplyRoleSpec` gates both).
++    void ApplyQueuedRoleSpec(Player* bot);
+     /// Answer an outstanding join proposal for the bot, deferred and staggered.
+     void AnswerProposal(Player* bot);
+     /// Queue (or re-queue) the party's missing members for `Bot.Dungeon.DungeonId`.
+diff --git a/src/server/game/Bots/BotRotationMgr.cpp b/src/server/game/Bots/BotRotationMgr.cpp
+index c5a44a4146..37e9c143c9 100644
+--- a/src/server/game/Bots/BotRotationMgr.cpp
++++ b/src/server/game/Bots/BotRotationMgr.cpp
+@@ -24,6 +24,7 @@
+ #include "GridNotifiers.h"
+ #include "GridNotifiersImpl.h"
+ #include "Item.h"
++#include "LFG.h"
+ #include "Log.h"
+ #include "MotionMaster.h"
+ #include "ObjectGuid.h"
+@@ -420,6 +421,36 @@ void BotRotationMgr::Load()
+ 
+     TC_LOG_INFO("bots", "Bot rotation manager loaded {} spec(s), {} step(s), {} condition(s), {} timer gate(s), {} class default(s)",
+         uint32(_stepsBySpec.size()), stepCount, uint32(_conditions.size()), timerGates, uint32(_classDefaultSpec.size()));
++
++    // The role -> spec map is derived from `ChrSpecialization.db2` + the class
++    // defaults + the compiled rotations (roadmap item 94), so print it once: a
++    // role a class cannot fill has no entry by construction, and which spec a tie
++    // picked (priest healer, warrior damage) is otherwise only visible per bot,
++    // per assignment, at runtime.
++    std::string roleMap;
++    for (uint32 charClass = 1; charClass < MAX_CLASSES; ++charClass)
++    {
++        std::string perClass;
++        for (uint8 lfgRole : { uint8(lfg::PLAYER_ROLE_TANK), uint8(lfg::PLAYER_ROLE_HEALER), uint8(lfg::PLAYER_ROLE_DAMAGE) })
++        {
++            uint32 const specId = GetRoleSpec(uint8(charClass), lfgRole);
++            if (!specId)
++                continue;
++
++            if (!perClass.empty())
++                perClass.append("|");
++            perClass.append(Trinity::StringFormat("{}->{}", lfg::GetRolesString(lfgRole), GetSpecName(specId)));
++        }
++
++        if (perClass.empty())
++            continue;
++
++        if (!roleMap.empty())
++            roleMap.append(", ");
++        roleMap.append(Trinity::StringFormat("{}:{}", charClass, perClass));
++    }
++
++    TC_LOG_INFO("bots", "Bot role -> spec map (class: role->spec): {}", roleMap);
+ }
+ 
+ void BotRotationMgr::StopBot(ObjectGuid guid)
+@@ -518,6 +549,140 @@ uint32 BotRotationMgr::GetRotationSpecForClass(ObjectGuid guid, uint8 charClass,
+     return 0;
+ }
+ 
++uint32 BotRotationMgr::GetRoleSpec(uint8 charClass, uint8 lfgRole) const
++{
++    if (!lfgRole)
++        return 0;
++
++    uint32 defaultSpec = 0;
++    auto def = _classDefaultSpec.find(charClass);
++    if (def != _classDefaultSpec.end())
++        defaultSpec = def->second;
++
++    uint32 firstCandidate = 0;
++    // The *selectable* specializations only: `OrderIndex` 0..3. The `Initial`
++    // pseudo-spec sits at `INITIAL_SPECIALIZATION_INDEX` (4) - it is what a bot
++    // (and any character with no spec yet) already has, and it ships no
++    // Single Button Assistant list, so it is not a spec a role can map to.
++    for (uint32 i = 0; i < INITIAL_SPECIALIZATION_INDEX; ++i)
++    {
++        ChrSpecializationEntry const* spec = sDB2Manager.GetChrSpecializationByIndex(charClass, i);
++        if (!spec)
++            continue;
++
++        // The finder's role bit for a spec's role is `1 << (Role + 1)` - the
++        // exact expression `BotLfgMgr::AllowedLfgRoles` builds the class's
++        // capability mask from, so a role is filled here iff the class can
++        // declare it there.
++        if (!(lfgRole & (1 << (uint8(spec->GetRole()) + 1))))
++            continue;
++
++        // No compiled rotation for that spec: taking it would leave the bot with
++        // no priority list at all.
++        if (_stepsBySpec.find(spec->ID) == _stepsBySpec.end())
++            continue;
++
++        if (spec->ID == defaultSpec)
++            return spec->ID;
++
++        if (!firstCandidate)
++            firstCandidate = spec->ID;
++    }
++
++    return firstCandidate;
++}
++
++void BotRotationMgr::LearnRotationSpells(Player* bot, uint32 specId)
++{
++    if (!sConfigMgr->GetBoolDefault("Bot.Rotation.LearnSpells", true))
++        return;
++
++    auto itr = _stepsBySpec.find(specId);
++    if (itr != _stepsBySpec.end() && !itr->second.empty())
++        EnsureSpellsKnown(bot, itr->second);
++}
++
++uint32 BotRotationMgr::ApplyRoleSpec(Player* bot, uint8 lfgRole)
++{
++    if (!bot || !lfgRole)
++        return 0;
++
++    // Specializations do not exist before level 10, and the class baseline
++    // rotation is the pre-spec path: leave both alone (the core's own
++    // `InitTalentForLevel` resets the spec below `MIN_SPECIALIZATION_LEVEL`
++    // anyway).
++    if (bot->GetLevel() < BASELINE_MAX_LEVEL)
++        return 0;
++
++    uint32 const specId = GetRoleSpec(bot->GetClass(), lfgRole);
++    if (!specId)
++        return 0;
++
++    ChrSpecializationEntry const* spec = sChrSpecializationStore.LookupEntry(specId);
++    if (!spec)
++        return 0;
++
++    uint32 const current = uint32(bot->GetPrimarySpecialization());
++
++    // The per-bot override is an explicit operator decision and stays
++    // authoritative: the rotation already follows it (`GetRotationSpec` reads the
++    // override before the specialization), so the specialization is deliberately
++    // not moved out from under it. Specializing here would pair a spec with a
++    // rotation the operator did not ask for - and a Fury list on a
++    // Protection-specced warrior is a list of abilities its spec does not use.
++    if (uint32 const pinned = GetStoredBotRotation(bot->GetGUID()))
++    {
++        // One line per (bot, level), the throttle the rest of this file uses: the
++        // role assignment is re-checked every tick.
++        ObjectGuid const guid = bot->GetGUID();
++        if (_skipLogged[guid].insert(0xF0000010u).second)
++            TC_LOG_INFO("bots", "Bot '{}' keeps its pinned rotation '{}' (spec stays '{}'); the LFG role '{}' does not respec it.",
++                bot->GetName(), GetSpecName(pinned), GetSpecName(current), GetSpecName(specId));
++        return current == specId ? specId : 0;
++    }
++
++    // Idempotent, and the path a re-apply on a later role change takes: the spec
++    // is already the one the role needs, so only the rotation's spells are
++    // re-taught (a level-up un-gates steps, a new rotation list may have been
++    // loaded).
++    if (current == specId)
++    {
++        LearnRotationSpells(bot, specId);
++        return specId;
++    }
++
++    // A respec is not done mid-fight (the core refuses a talent change in combat
++    // for the same reason), and `ActivateTalentGroup` interrupts casts, drops
++    // pets and re-sends the action bars. The caller re-checks every tick, so a
++    // role picked during a fight is applied as soon as it ends.
++    if (bot->IsInCombat())
++    {
++        // One line per (bot, level): the assignment is retried every tick.
++        ObjectGuid const guid = bot->GetGUID();
++        if (_skipLogged[guid].insert(0xF0000011u).second)
++            TC_LOG_DEBUG("bots", "Bot '{}' defers its LFG role's specialization '{}' until it leaves combat.",
++                bot->GetName(), GetSpecName(specId));
++        return 0;
++    }
++
++    // The core's own spec-change path: sets the primary specialization and the
++    // talent group, then learns the spec's kit (`LearnSpecializationSpells()` -
++    // the spec's abilities, passives, stances and mastery). There is no
++    // `Player::SetSpecialization` on this branch; this is the call
++    // `SPELL_EFFECT_TALENT_ACTIVATE_SPEC` reaches.
++    bot->ActivateTalentGroup(spec);
++
++    // ... and its rotation's spells *before* the rotation for that spec is
++    // selected, so the list that gets picked is one the bot can cast. Passives
++    // among the steps are proc providers and are learned all the same.
++    LearnRotationSpells(bot, specId);
++
++    TC_LOG_INFO("bots", "Bot '{}' (level {}, class {}) took specialization '{}' for its LFG role; primary specialization {} -> {}.",
++        bot->GetName(), bot->GetLevel(), uint32(bot->GetClass()), GetSpecName(specId), GetSpecName(current), GetSpecName(specId));
++
++    return specId;
++}
++
+ Optional<uint32> BotRotationMgr::ParseRotationSpec(std::string_view text, Player const* bot, std::string& error) const
+ {
+     std::string value(text);
+@@ -754,8 +919,7 @@ void BotRotationMgr::UpdateBot(Player* bot, uint32 /*diff*/)
+ 
+     std::vector<BotRotationStep> const& steps = specItr->second;
+ 
+-    if (sConfigMgr->GetBoolDefault("Bot.Rotation.LearnSpells", true))
+-        EnsureSpellsKnown(bot, steps);
++    LearnRotationSpells(bot, spec);
+ 
+     bool const inCombat = bot->IsInCombat();
+     if (!inCombat)
+diff --git a/src/server/game/Bots/BotRotationMgr.h b/src/server/game/Bots/BotRotationMgr.h
+index 69198f031b..f00a8aae49 100644
+--- a/src/server/game/Bots/BotRotationMgr.h
++++ b/src/server/game/Bots/BotRotationMgr.h
+@@ -158,6 +158,60 @@ public:
+     /// The baseline rotation spec id for a class (`BASELINE_SPEC_BASE + class`).
+     static uint32 GetBaselineSpec(uint8 charClass) { return BASELINE_SPEC_BASE + charClass; }
+ 
++    /// The specialization that performs one Dungeon Finder role for a class
++    /// (roadmap item 94): tank -> the class's tank spec (warrior Protection),
++    /// healer -> its heal spec, damage -> its dps spec.
++    ///
++    /// The map is **derived**, never tabulated a second time. The same
++    /// `ChrSpecialization.db2` rows `BotLfgMgr::AllowedLfgRoles` reads for the
++    /// capability half carry each spec's role, so the spec that fills a role is
++    /// the class's spec whose role bit is the role asked for - literally the same
++    /// expression that built the capability mask. A class with no spec of that
++    /// role therefore has no answer here by construction, which is exactly the
++    /// class the finder already refuses (`LFGMgr::FilterClassRoles` masks the
++    /// declaration against that same capability table), and a value that could
++    /// drift from the capability table cannot exist.
++    ///
++    /// Ties (priest Discipline/Holy, warrior Arms/Fury, mage Arcane/Fire/Frost)
++    /// resolve to the class's `bot_rotation_spec` default when it is one of the
++    /// candidates - the existing "which dps spec does this class use" decision,
++    /// which is also what keeps the class default's rotation in place for a
++    /// damage bot - and to the first candidate in `OrderIndex` order otherwise.
++    /// A candidate with no compiled rotation in `bot_rotation` is skipped: taking
++    /// a spec whose rotation list is missing would trade a working rotation for a
++    /// bot that only auto-attacks.
++    ///
++    /// @param lfgRole one `lfg::PLAYER_ROLE_*` bit (tank/healer/damage).
++    /// @return the `ChrSpecialization` id, or 0 when the class cannot fill the
++    ///         role or nothing is compiled for the spec that would.
++    uint32 GetRoleSpec(uint8 charClass, uint8 lfgRole) const;
++
++    /// Take the specialization an LFG role needs, the way a real character takes
++    /// it (roadmap item 94).
++    ///
++    /// `Player::ActivateTalentGroup` is this branch's spec-change entry point -
++    /// the same call the `SPELL_EFFECT_TALENT_ACTIVATE_SPEC` effect reaches
++    /// (`SpellEffects.cpp`); there is no `Player::SetSpecialization`. It sets the
++    /// primary specialization *and* learns the spec kit
++    /// (`LearnSpecializationSpells()` -> the spec's abilities, passives, stances
++    /// and mastery), which is what makes the role load-bearing rather than
++    /// cosmetic. The new spec's compiled rotation spells are then taught before
++    /// the rotation is selected, so the list that gets picked is one the bot can
++    /// actually cast.
++    ///
++    /// Idempotent, and deliberately conservative:
++    ///   * a bot below `BASELINE_MAX_LEVEL` keeps the pre-spec class baseline;
++    ///   * a bot whose rotation is pinned by `character_bot_rotation`
++    ///     (`.bots rotation <bot> <spec>`) is left in its own spec - the override
++    ///     stays authoritative and the specialization is not moved out from under
++    ///     it;
++    ///   * an in-combat bot is not respecced (the next tick retries), the same
++    ///     gate `Player::LearnTalent` applies to a talent change.
++    ///
++    /// @return the spec the bot is in for that role, 0 when the role has no spec
++    ///         for its class, or when the bot is pinned/too low level.
++    uint32 ApplyRoleSpec(Player* bot, uint8 lfgRole);
++
+     /// Human-readable rotation description for `state rotation` / `.bots list`
+     /// (e.g. "fury"), or "none".
+     std::string GetRotationName(Player* bot) const;
+@@ -199,6 +253,12 @@ private:
+     /// they never learn a real spec kit). Gated by `Bot.Rotation.LearnSpells`.
+     void EnsureSpellsKnown(Player* bot, std::vector<BotRotationStep> const& steps);
+ 
++    /// Teach \a bot the compiled rotation of \a specId (no-op when no list is
++    /// compiled for it or `Bot.Rotation.LearnSpells` is off). The single place
++    /// that pairs a spec with its rotation's spells, so a spec change
++    /// (`ApplyRoleSpec`) and the per-tick upkeep (`UpdateBot`) cannot drift.
++    void LearnRotationSpells(Player* bot, uint32 specId);
++
+     std::map<uint32, std::vector<BotRotationStep>> _stepsBySpec;
+     /// (specId << 32) | spellId -> hand-authored condition.
+     std::map<uint64, BotRotationCondition> _conditions;

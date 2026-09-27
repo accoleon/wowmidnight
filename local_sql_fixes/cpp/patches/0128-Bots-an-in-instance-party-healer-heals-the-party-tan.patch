@@ -1,0 +1,572 @@
+From 1e02e4d90bcdef884ea232bda20c119f9bb1442b Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Sun, 27 Sep 2026 00:31:18 -0700
+Subject: [PATCH] Bots: an in-instance party healer heals the party, tank first
+ (roadmap item 96)
+
+The in-instance party tick follows the party's real player and the assist
+fights for it (roadmap item 87), but nobody heals: the live report is "they
+follow me but perform no other actions", and a human tanking with three bots
+behind her has nobody healing her. This is item 96's rank-1 recommendation -
+"a healer that heals the party, tank-first, with the heal list authored in SQL"
+- because it is the only missing behaviour that is *locally correct in
+half-measures*: its predicate ("this unit is missing health") is monotone, so a
+partial implementation cannot make things worse the way a half-built taunt can.
+
+**The friend-side target kind.** `BotRotationTarget::PartyMember` (3) is a new
+target kind for a rotation step: the party member that most needs the step's
+spell. `BotRotationMgr::ResolvePartyHealTarget` skips dead, other-map and
+out-of-`Bot.Heal.Range` members, anyone at or above the row's band
+(`target_hp_max`), anyone already carrying the row's `target_aura_missing` aura,
+and anyone a party member - the human included - is already casting a heal at,
+then takes the *tank* first (`BotLfgMgr::IsPartyTank`) and the lowest health
+after it. The bot itself is a member like any other, so a healer tops itself up
+too.
+
+**The list is SQL, the steps are compiled.** The client's Single Button
+Assistant data - what `bot_rotation` is compiled from - ships *no heal button at
+all*: a healer specialization's compiled list is its damage list, which is why
+no bot of any spec could heal before this. So the steps are injected by
+`tools/rotation-compiler/compile_rotations.py` (`HEALER_STEPS`, specs
+257/256/65/264/105: Renew / Prayer of Mending / Flash Heal, Power Word: Shield /
+Renew / Flash Heal, Flash of Light / Word of Glory, Riptide / Healing Surge,
+Rejuvenation / Lifebloom / Regrowth / Swiftmend) and the *gates* are committed
+`bot_rotation_condition` rows
+(`local_sql_fixes/characters/2026_09_27_00_characters_bot_rotation_healer.sql`):
+`target_type = 3`, `target_hp_max` = the band, `target_aura_missing` = the
+spell's own aura. Both halves of the reference's anti-overheal gate
+(`health < mediumHealth || !IsTargetOfSpellCast`) are therefore carried by
+columns that already existed - no schema change, no second engine.
+
+**The role gate** is `BotRotationMgr::IsPartyHealer`: the finder assigned the bot
+`lfg::PLAYER_ROLE_HEALER`, or the bot is specced into a healer specialization
+(`ChrSpecializationRole::Healer`), and either way its class can fill the role at
+all (`BotLfgMgr::ClassCanFillHealer`, the mirror of the finder's own
+`FilterClassRoles`) - a warrior is never the party's healer. OR, not AND: the
+finder's role is what the fill decided for *this* run, the spec is the ground
+truth for a bot nobody queued, and the list being per-spec means the two cannot
+disagree in effect.
+
+`BotLfgMgr` gains the two reads both gates need: `GetRole(guid)` (the finder's
+record for a member first, else the role this manager queued it with - it works
+for a human member too) and `IsPartyTank(member)`.
+
+The steps sit at the front of their spec's list, behind the class interrupt and
+self-defensive, so the engine's walk is literally urgent > heal > damage; a heal
+parked behind an always-ready damage button would never be evaluated while the
+bot had something to hit. `Bot.Heal.Enabled` (1) and `Bot.Heal.Range` (30.0) are
+the two knobs.
+---
+ src/server/game/Bots/BotLfgMgr.cpp           |  36 +++
+ src/server/game/Bots/BotLfgMgr.h             |  20 ++
+ src/server/game/Bots/BotRotationMgr.cpp      | 230 ++++++++++++++++++-
+ src/server/game/Bots/BotRotationMgr.h        |  65 +++++-
+ src/server/worldserver/worldserver.conf.dist |  26 +++
+ 5 files changed, 368 insertions(+), 9 deletions(-)
+
+diff --git a/src/server/game/Bots/BotLfgMgr.cpp b/src/server/game/Bots/BotLfgMgr.cpp
+index f26f70a80c..ec05ff31b8 100644
+--- a/src/server/game/Bots/BotLfgMgr.cpp
++++ b/src/server/game/Bots/BotLfgMgr.cpp
+@@ -1337,6 +1337,42 @@ void BotLfgMgr::StopBot(ObjectGuid guid)
+         it->second.Bots.erase(guid);
+ }
+ 
++uint8 BotLfgMgr::GetRole(ObjectGuid guid) const
++{
++    uint8 const finderRole = sLFGMgr->GetRoles(guid);
++    if (finderRole)
++        return finderRole;
++
++    std::map<ObjectGuid, Assignment>::const_iterator assigned = _assignment.find(guid);
++    return assigned == _assignment.end() ? 0 : assigned->second.Role;
++}
++
++bool BotLfgMgr::ClassCanFillHealer(Player const* bot)
++{
++    if (!bot)
++        return false;
++
++    return (AllowedLfgRoles(bot) & lfg::PLAYER_ROLE_HEALER) != 0;
++}
++
++bool BotLfgMgr::IsPartyTank(Player const* member) const
++{
++    if (!member)
++        return false;
++
++    if (GetRole(member->GetGUID()) & lfg::PLAYER_ROLE_TANK)
++        return true;
++
++    // The specialization's own role - the same `ChrSpecialization` column
++    // `AllowedLfgRoles` and the finder's seating read. A member with no
++    // specialization (a very low level character) is not a tank by spec.
++    uint32 const spec = uint32(member->GetPrimarySpecialization());
++    if (ChrSpecializationEntry const* entry = sChrSpecializationStore.LookupEntry(spec))
++        return entry->Role == uint8(ChrSpecializationRole::Tank);
++
++    return false;
++}
++
+ std::vector<BotLfgStatus> BotLfgMgr::GetStatus() const
+ {
+     std::vector<BotLfgStatus> statuses;
+diff --git a/src/server/game/Bots/BotLfgMgr.h b/src/server/game/Bots/BotLfgMgr.h
+index 89ba50c42f..b2f56f18de 100644
+--- a/src/server/game/Bots/BotLfgMgr.h
++++ b/src/server/game/Bots/BotLfgMgr.h
+@@ -192,6 +192,26 @@ public:
+     /// The gear manager reads this instead of keeping a copy of the assignment,
+     /// so there is one answer to "which seat is this bot in".
+     uint8 GetSettledRole(ObjectGuid guid) const;
++    /// The role held for a player by the finder or by this manager
++    /// (`lfg::LfgRoles`): the finder's own record first (it holds the role a real
++    /// client declared and the one a seated fill was given), else the role this
++    /// manager queued the bot with. 0 when neither knows one. Works for a human
++    /// party member too - the finder holds their role and this manager never
++    /// queued them.
++    uint8 GetRole(ObjectGuid guid) const;
++
++    /// Whether the class can fill the healer role at all: any of its
++    /// specializations is a healer one (`BotLfgMgr::AllowedLfgRoles`, the mirror
++    /// of the finder's own `FilterClassRoles`). A warrior, a warlock, a mage and
++    /// the rest have no heal specialization and can therefore never be taken for
++    /// the party's healer by roadmap item 96's role gate.
++    static bool ClassCanFillHealer(Player const* bot);
++
++    /// Whether a party member holds the tank role: the role the finder (or this
++    /// manager) holds for it says `PLAYER_ROLE_TANK`, or its specialization is a
++    /// tank one. The healer's target picker (roadmap item 96) heals the tank
++    /// first, and this is the one definition of who that is.
++    bool IsPartyTank(Player const* member) const;
+ 
+ private:
+     BotLfgMgr() = default;
+diff --git a/src/server/game/Bots/BotRotationMgr.cpp b/src/server/game/Bots/BotRotationMgr.cpp
+index 37e9c143c9..839b24e5d5 100644
+--- a/src/server/game/Bots/BotRotationMgr.cpp
++++ b/src/server/game/Bots/BotRotationMgr.cpp
+@@ -16,11 +16,13 @@
+  */
+ 
+ #include "BotRotationMgr.h"
++#include "BotLfgMgr.h"
+ #include "CellImpl.h"
+ #include "CharacterCache.h"
+ #include "CharacterDatabase.h"
+ #include "Config.h"
+ #include "DB2Stores.h"
++#include "Group.h"
+ #include "GridNotifiers.h"
+ #include "GridNotifiersImpl.h"
+ #include "Item.h"
+@@ -55,6 +57,13 @@ namespace
+     // considered worth casting (spells without a row have no HP gate of their own).
+     constexpr float DEFAULT_HEAL_HP_PCT = 90.0f;
+ 
++    // Roadmap item 96: how far from the healer a party member may stand and still
++    // be picked as a heal target. Conservative under every heal's own range
++    // (Renew and Power Word: Shield reach 40 yd), so it never refuses a cast the
++    // spell itself would allow - the cast re-checks the real range. A healer does
++    // not walk to a target that is out of range (it follows the party instead).
++    constexpr float BOT_HEAL_RANGE = 30.0f;
++
+     // How close to expiry a damage-over-time aura has to be before the rotation
+     // re-applies it, capped at a quarter of the aura's own duration so a short
+     // DoT (or a channel) cannot be refreshed on every tick.
+@@ -760,6 +769,143 @@ void BotRotationMgr::SaveBotRotation(ObjectGuid guid, uint32 specId)
+     CharacterDatabase.Execute(stmt);
+ }
+ 
++bool BotRotationMgr::IsPartyHealer(Player const* bot) const
++{
++    if (!bot || !_loaded)
++        return false;
++
++    // A class that cannot fill the healer role at all is never the party's
++    // healer: the finder will not seat one as a healer (`LFGMgr::FilterClassRoles`,
++    // which `BotLfgMgr::AllowedLfgRoles` mirrors), so neither does this gate -
++    // whatever a stale role record would say.
++    if (!sBotLfgMgr->ClassCanFillHealer(bot))
++        return false;
++
++    // The finder's role for *this* run comes first: it is what the fill decided,
++    // and the spec follows it (a separated roadmap item). The specialization is
++    // the ground truth for a bot nobody queued - an all-bot party, a solo run.
++    if (sBotLfgMgr->GetRole(bot->GetGUID()) & lfg::PLAYER_ROLE_HEALER)
++        return true;
++
++    uint32 const spec = uint32(bot->GetPrimarySpecialization());
++    ChrSpecializationEntry const* const entry = sChrSpecializationStore.LookupEntry(spec);
++    return entry && entry->Role == uint8(ChrSpecializationRole::Healer);
++}
++
++BotRotationMgr::HealPick BotRotationMgr::ResolvePartyHealTarget(Player* bot, BotRotationCondition const& cond) const
++{
++    HealPick pick;
++
++    Group* const group = bot->GetGroup();
++    if (!group)
++    {
++        pick.Reason = "it is not in a party";
++        return pick;
++    }
++
++    float const range = sConfigMgr->GetFloatDefault("Bot.Heal.Range", BOT_HEAL_RANGE);
++    // The row's band: 100 means the row asks for no band at all, which is how a
++    // "keep this up on everyone" row (a HoT whose aura gate is the real rule)
++    // says so.
++    float const band = float(cond.TargetHpMax);
++
++    bool healthy = false, covered = false, inFlight = false, outOfRange = false;
++    float bestPct = 101.0f;
++    bool bestIsTank = false;
++
++    for (GroupReference const& reference : group->GetMembers())
++    {
++        Player* const member = reference.GetSource();
++        if (!member || member->GetMap() != bot->GetMap() || !member->IsAlive())
++            continue;
++
++        if (member->GetHealthPct() >= band)
++        {
++            healthy = true;
++            continue;
++        }
++
++        // "A heal is already on them": the row's own aura where the spell leaves
++        // one (a HoT, a shield), else a heal some other party member - the human
++        // included - is already casting at them. Either way a second heal here
++        // lands as overheal, which is the one thing this gate exists to stop.
++        if (cond.TargetAuraMissing && member->HasAura(cond.TargetAuraMissing))
++        {
++            covered = true;
++            continue;
++        }
++        if (IsHealInFlightOn(bot, member))
++        {
++            inFlight = true;
++            continue;
++        }
++
++        if (!bot->IsWithinDistInMap(member, range) || !bot->IsWithinLOSInMap(member))
++        {
++            outOfRange = true;
++            continue;
++        }
++
++        ++pick.Candidates;
++
++        // Tank first, then the lowest health. The tank wins whenever it is below
++        // the band at all: it is the unit the pull is being held against, and the
++        // rest of the ladder reaches the next member on the following global
++        // cooldown.
++        bool const tank = sBotLfgMgr->IsPartyTank(member);
++        if (!pick.Target || (tank && !bestIsTank) || (tank == bestIsTank && member->GetHealthPct() < bestPct))
++        {
++            pick.Target = member;
++            pick.Why = tank ? "it is the party's tank" : "it is the lowest-health member";
++            bestIsTank = tank;
++            bestPct = member->GetHealthPct();
++        }
++    }
++
++    if (!pick.Target)
++        pick.Reason = healthy ? "nobody in the party is below its band"
++            : covered ? "every hurt member already carries this heal"
++            : inFlight ? "a heal is already in flight on every hurt member"
++            : outOfRange ? "every hurt member is out of range"
++            : "there is nobody else in the party on this map";
++
++    return pick;
++}
++
++bool BotRotationMgr::IsHealInFlightOn(Player* bot, Unit* target) const
++{
++    Group* const group = bot->GetGroup();
++    if (!group || !target)
++        return false;
++
++    for (GroupReference const& reference : group->GetMembers())
++    {
++        Player* const member = reference.GetSource();
++        if (!member || member == bot || member->GetMap() != bot->GetMap())
++            continue;
++        if (!member->IsNonMeleeSpellCast(false))
++            continue;
++
++        for (uint32 i = CURRENT_FIRST_NON_MELEE_SPELL; i < CURRENT_AUTOREPEAT_SPELL; ++i)
++        {
++            Spell* const spell = member->GetCurrentSpell(CurrentSpellTypes(i));
++            if (!spell || !spell->m_spellInfo)
++                continue;
++            if (spell->m_targets.GetUnitTargetGUID() != target->GetGUID())
++                continue;
++
++            // Same effect set the reference's `IsTargetOfHealingSpell` predicate
++            // tests: anything that puts health *back* counts as a heal in flight.
++            SpellInfo const* const info = spell->m_spellInfo;
++            if (info->HasEffect(SPELL_EFFECT_HEAL) || info->HasEffect(SPELL_EFFECT_HEAL_PCT)
++                || info->HasEffect(SPELL_EFFECT_HEAL_MAX_HEALTH) || info->HasEffect(SPELL_EFFECT_HEAL_MECHANICAL))
++                return true;
++        }
++    }
++
++    return false;
++}
++
+ void BotRotationMgr::EnsureSpellsKnown(Player* bot, std::vector<BotRotationStep> const& steps)
+ {
+     ObjectGuid const guid = bot->GetGUID();
+@@ -970,12 +1116,59 @@ void BotRotationMgr::UpdateBot(Player* bot, uint32 /*diff*/)
+         if (combat == BotRotationCombat::OutOfCombat && inCombat)
+             continue;
+ 
+-        if (targetType == BotRotationTarget::Enemy)
++        // Roadmap item 96: the friend-side target kind, and the role gate.
++        //
++        // A `PartyMember` step is the party's healer healing the party, so it is
++        // only reachable when both halves of that are true: the bot *is* the
++        // party's healer, and the party stands in an instance - the in-instance
++        // party behaviour this belongs to, so an open-world or levelling party is
++        // untouched. The gate is on the step itself, so no other path can reach
++        // the kind, and a `PartyMember` step only ever exists with a condition
++        // row (`target_type = 3`): it is the row that carries the band.
++        Unit* healTarget = nullptr;
++        std::string_view healWhy;      // why *this* member, for the cast line
++        uint32 healCandidates = 0;
++
++        if (targetType == BotRotationTarget::PartyMember)
++        {
++            if (!bot->GetMap() || !bot->GetMap()->Instanceable() || !IsPartyHealer(bot))
++                continue;
++
++            HealPick const pick = ResolvePartyHealTarget(bot, step.Condition);
++            if (!pick.Target)
++            {
++                // Logged on *change*, not once per tick - and at INFO, because
++                // this line is both halves of the anti-overheal gate made
++                // visible: "nobody is below the band" (the target is healthy) and
++                // "they already carry it / a heal is in flight" are the two cases
++                // a human watching the party frame cannot see any other way.
++                HealLogState& log = _healLog[bot->GetGUID()];
++                if (log.Reason != pick.Reason)
++                {
++                    log.SpellId = step.SpellId;
++                    log.Target.Clear();
++                    log.Reason = pick.Reason;
++                    TC_LOG_INFO("bots", "Bot '{}' heals nothing: {} (rotation spell {}, band {}%)",
++                        bot->GetName(), pick.Reason, step.SpellId, uint32(step.Condition.TargetHpMax));
++                }
++                continue;
++            }
++
++            healTarget = pick.Target;
++            healWhy = pick.Why;
++            healCandidates = pick.Candidates;
++        }
++        else if (targetType == BotRotationTarget::Enemy)
+         {
+             if (!victim || !victim->IsAlive())
+                 continue;
+         }
+ 
++        // The target a step's *target-side* gates read: the victim for a hostile
++        // step, the member the healer picked for a `PartyMember` one. (For
++        // `Self`/`None` this stays the victim, exactly as before item 96.)
++        Unit* const gateTarget = targetType == BotRotationTarget::PartyMember ? healTarget : victim;
++
+         if (step.HasCondition)
+         {
+             BotRotationCondition const& cond = step.Condition;
+@@ -1037,15 +1230,21 @@ void BotRotationMgr::UpdateBot(Player* bot, uint32 /*diff*/)
+                     continue;
+             }
+ 
+-            if ((cond.MinTargets || cond.MaxTargets < 255) && (victim || targetType == BotRotationTarget::Enemy))
++            if ((cond.MinTargets || cond.MaxTargets < 255) && (victim || gateTarget))
+             {
+-                WorldObject* center = victim ? static_cast<WorldObject*>(victim) : static_cast<WorldObject*>(bot);
++                WorldObject* center = victim ? static_cast<WorldObject*>(victim) : static_cast<WorldObject*>(gateTarget);
+                 uint32 const enemies = CountNearbyEnemies(bot, center, AOE_COUNT_RANGE);
+                 if (enemies < cond.MinTargets || enemies > cond.MaxTargets)
+                     continue;
+             }
+ 
+-            if (victim)
++            // The target-side gates read the step's own target: the victim for a
++            // hostile step, the member the healer picked for a `PartyMember` one
++            // (where the selector already enforced the band and the aura gate, so
++            // these pass by construction - the evaluator stays one evaluator).
++            // `self_aura*` above a `PartyMember` row is *not* the caster's aura
++            // reason to heal; it is checked against the bot, as everywhere else.
++            if (gateTarget)
+             {
+                 if (cond.TargetAura)
+                 {
+@@ -1115,10 +1314,11 @@ void BotRotationMgr::UpdateBot(Player* bot, uint32 /*diff*/)
+         Unit* target = nullptr;
+         switch (targetType)
+         {
+-            case BotRotationTarget::Enemy: target = victim; break;
++            case BotRotationTarget::Enemy:       target = victim; break;
++            case BotRotationTarget::PartyMember: target = healTarget; break;
+             case BotRotationTarget::Self:
+             case BotRotationTarget::None:
+-            default:                       target = bot; break;
++            default:                             target = bot; break;
+         }
+ 
+         // Many abilities (including the low-level Slam) require the target to
+@@ -1139,6 +1339,24 @@ void BotRotationMgr::UpdateBot(Player* bot, uint32 /*diff*/)
+         SpellCastResult const result = bot->CastSpell(static_cast<WorldObject*>(target), step.SpellId);
+         if (result == SPELL_CAST_OK)
+         {
++            // The party heal gets its own line, once per decision change: it is
++            // the thing a human in the dungeon is looking for in the log ("who
++            // healed whom, and why her"), and the rotation's generic cast line is
++            // behind `Bot.Rotation.Debug`.
++            if (targetType == BotRotationTarget::PartyMember && target)
++            {
++                HealLogState& log = _healLog[bot->GetGUID()];
++                if (log.SpellId != step.SpellId || log.Target != target->GetGUID() || !log.Reason.empty())
++                {
++                    log.SpellId = step.SpellId;
++                    log.Target = target->GetGUID();
++                    log.Reason = std::string_view();
++                    TC_LOG_INFO("bots", "Bot '{}' heals '{}' with rotation spell {} (band {}%; {}; {} member(s) below the band; '{}' at {:.0f}%)",
++                        bot->GetName(), target->GetName(), step.SpellId, uint32(step.Condition.TargetHpMax),
++                        healWhy, healCandidates, target->GetName(), target->GetHealthPct());
++                }
++            }
++
+             if (debug)
+                 TC_LOG_INFO("bots", "Bot '{}' rotation cast spell {} on '{}'",
+                     bot->GetName(), step.SpellId, target ? target->GetName() : "self");
+diff --git a/src/server/game/Bots/BotRotationMgr.h b/src/server/game/Bots/BotRotationMgr.h
+index f00a8aae49..97ec3b51fa 100644
+--- a/src/server/game/Bots/BotRotationMgr.h
++++ b/src/server/game/Bots/BotRotationMgr.h
+@@ -32,9 +32,18 @@ class Player;
+ /// Where a rotation step wants its spell cast.
+ enum class BotRotationTarget : uint8
+ {
+-    None = 0,   // no explicit target (self-centred effect)
+-    Enemy = 1,  // the bot's current victim
+-    Self = 2    // the bot itself (self buffs, defensives)
++    None = 0,        // no explicit target (self-centred effect)
++    Enemy = 1,       // the bot's current victim
++    Self = 2,        // the bot itself (self buffs, defensives)
++    /// Roadmap item 96: the party member that most needs the step's spell - the
++    /// tank when it needs it, else the member with the lowest health, skipping
++    /// anyone who is not actually hurt, who already carries the row's
++    /// `TargetAuraMissing` aura, or who is already the target of a heal in
++    /// flight. The healer's band ladder is authored in `bot_rotation_condition`
++    /// (`target_type = 3` + `target_hp_max` + `target_aura_missing`); the step
++    /// and its row are one unit. Only reachable when the bot *is* the party's
++    /// healer and the party stands in an instance.
++    PartyMember = 3
+ };
+ 
+ /// When a rotation step may be used relative to combat.
+@@ -224,6 +233,15 @@ public:
+     /// The persisted override spec for a bot (0 when none).
+     uint32 GetStoredBotRotation(ObjectGuid guid) const;
+ 
++    /// Whether the bot plays the party's healer (roadmap item 96): the finder
++    /// assigned it `lfg::PLAYER_ROLE_HEALER`, or it is specced into a healer
++    /// specialization (`ChrSpecializationRole::Healer`). Either way its class
++    /// must be able to fill the role at all (`BotLfgMgr::ClassCanFillHealer`, the
++    /// mirror of the finder's own `FilterClassRoles`), so a class with no heal
++    /// specialization is never the party's healer whatever a stale role record
++    /// says.
++    bool IsPartyHealer(Player const* bot) const;
++
+     /// Resolve the rotation spec without a live Player (persisted override, else
+     /// class default). When \a level is non-zero and below the specialization
+     /// unlock level, the class baseline is reported instead. Used by the
+@@ -258,6 +276,47 @@ private:
+     /// that pairs a spec with its rotation's spells, so a spec change
+     /// (`ApplyRoleSpec`) and the per-tick upkeep (`UpdateBot`) cannot drift.
+     void LearnRotationSpells(Player* bot, uint32 specId);
++    /// One `PartyMember` step's answer: the member to heal and the words for the
++    /// log - why it was that one, or, when there is none, why there was none.
++    /// Plain data: the per-tick path must not allocate.
++    struct HealPick
++    {
++        Unit* Target = nullptr;
++        std::string_view Why;      // "it is the party's tank" / "it is the lowest-health member"
++        std::string_view Reason;   // set when Target is null: what ruled everyone out
++        uint32 Candidates = 0;     // how many members passed every gate
++    };
++
++    /// The party member a `PartyMember`-targeted step should be cast on (roadmap
++    /// item 96). Skips dead and other-map members, anyone at or above the row's
++    /// band (`cond.TargetHpMax` - a heal on a unit that is not hurt is the
++    /// overheal the band exists to prevent), anyone already carrying the row's
++    /// `cond.TargetAuraMissing` aura or already the target of a heal in flight
++    /// (the reference's anti-overheal gate, carried by a column and this one
++    /// scan instead of by a second engine), and anyone out of `Bot.Heal.Range`.
++    /// Among what is left the party's *tank* wins (`BotLfgMgr::IsPartyTank`),
++    /// else the lowest health; the bot itself is a party member like any other.
++    HealPick ResolvePartyHealTarget(Player* bot, BotRotationCondition const& cond) const;
++
++    /// Whether someone else in the bot's party is already casting a heal at
++    ///  target: the "a heal is in flight on them" half of the anti-overheal
++    /// gate, for the heals that leave no aura to test (a direct heal). The same
++    /// test `mod-playerbots`' `IsTargetOfSpellCast` makes; a real player's cast
++    /// counts, so a bot healer does not double-heal what the human is healing.
++    bool IsHealInFlightOn(Player* bot, Unit* target) const;
++
++    /// What the last heal decision each bot logged was, so the decision is logged
++    /// when it *changes* (a new target, a new reason) rather than once per
++    /// rotation tick - and so both halves of the anti-overheal gate ("nobody is
++    /// below the band", "they already carry it / a heal is in flight") are
++    /// visible in the log without turning a debug switch on.
++    struct HealLogState
++    {
++        uint32 SpellId = 0;
++        ObjectGuid Target;
++        std::string_view Reason;    // empty while a cast was the last thing logged
++    };
++    std::map<ObjectGuid, HealLogState> _healLog;
+ 
+     std::map<uint32, std::vector<BotRotationStep>> _stepsBySpec;
+     /// (specId << 32) | spellId -> hand-authored condition.
+diff --git a/src/server/worldserver/worldserver.conf.dist b/src/server/worldserver/worldserver.conf.dist
+index 97a9c2afb8..95c5e94f30 100644
+--- a/src/server/worldserver/worldserver.conf.dist
++++ b/src/server/worldserver/worldserver.conf.dist
+@@ -4580,6 +4580,32 @@ Bot.Assist.ThreatCeilingAoe = 0.5
+ #        Default:     3000
+ 
+ Bot.Assist.WaitForAttack = 3000
++#    Bot.Heal.Enabled
++#        Description: Enable the in-instance party healer (roadmap item 96). A bot
++#                     that is the party's healer - the finder assigned it the
++#                     healer role, or it is specced into a healer specialization -
++#                     heals the party it stands in: the tank first, else the
++#                     member with the lowest health. Which heals it can cast and
++#                     how hurt a member has to be are the `bot_rotation_condition`
++#                     rows with `target_type = 3` (roadmap item 96's authored
++#                     lists, see
++#                     local_sql_fixes/characters/2026_09_27_00_characters_bot_rotation_healer.sql).
++#                     0 disables the behaviour; the rows become unreachable.
++#        Default:     1 - (Enabled)
++
++Bot.Heal.Enabled = 1
++
++#
++#    Bot.Heal.Range
++#        Description: How far (in yards) a party member may be from the healer and
++#                     still be picked as a heal target. Conservative under every
++#                     heal's own range (Renew and Power Word: Shield reach 40 yd),
++#                     so it never refuses a cast the spell itself would allow. A
++#                     healer does not walk to a target out of range; it follows
++#                     the party instead.
++#        Default:     30.0
++
++Bot.Heal.Range = 30.0
+ 
+ #
+ #    Bot.Questing.Enabled

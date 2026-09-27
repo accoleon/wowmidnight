@@ -2484,3 +2484,23 @@ Also shipped with it and recorded in AGENTS.md: **patch 0090** - a selection cas
 visual spell as well as the effect-277 state spell, because only the former carries a `SpellXSpellVisual`
 row and the state half alone animates nothing - and **patch 0091**, the group-fill half of item 49
 (`BotDungeonMgr`, `.bots dungeon status`), whose own entry is item 49's in this file.
+
+### 116. The patch series had drifted 31 commits behind the branch (found while auditing the docs)
+
+Auditing the docs against the tree (a brief of mine had cited patch numbers that do not resolve - the lesson from item
+113) turned up a real hazard rather than a typo: `work.sh status` reported **`bots` 141 commits ahead of `origin/master`
+but only 110 patches published**, i.e. **31 commits unpublished**. That is not cosmetic - `docker/Dockerfile.trinitycore`
+applies the *published series*, so a rebuild (`./build-trinitycore.sh`, or `update-trinitycore.sh --restart`) would have
+produced a binary **older than the one the live server is running**, silently dropping everything since patch 0110.
+It also explains the three doc citations of "patch 0111" that did not resolve on disk: they were correct in *anticipation*
+and simply unpublished.
+
+`local_sql_fixes/cpp/work.sh publish` re-exported the series: **141 patches**, it matches the branch commit count again, and
+`apply-patches.sh --check` still reports *OK: series applies cleanly to origin/master*. The stale handoff summary in
+`AGENTS.md` ("the series is 65 patches, five human bots level...", from the 2026-09-26 era) is corrected to 141 patches and
+the current 20-23-bot pool, and now records the rule for the drift: where a patch number and a roadmap item number
+disagree, the roadmap files are authoritative for the *item*, `patches/` for the *patch*.
+
+**Worth keeping in mind for the next session**: publishing is part of landing a slice, not an optional cleanup - the
+series is what the image builds from, so an unpublished branch means the deployed binary and the reproducible build no
+longer agree.

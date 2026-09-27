@@ -1,0 +1,139 @@
+From f46ee053b258ae842f82eafddf5e7bc06f562fe5 Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Sat, 26 Sep 2026 21:48:49 -0700
+Subject: [PATCH] Bots: the no_drop_source detail names the client's own
+ carrier creature
+
+The reason key's biggest group is not "nothing drops it": it is an item the
+client itself lists on a creature (world.creature_questitem, imported from the
+client's Creature.db2 QuestItem array) whose world.creature_loot_template row
+was never imported - and the creature is the one the guide's own `kill` step
+names. All 12 live no_drop_source rows of the 2026-09-27 read are one of two
+shapes:
+
+  * the client lists the item on the guide's kill target (5 items: 60270/60271/
+    60272 on 702 Bloodscalp Scavenger, 60274 on the five Murkgill murlocs,
+    58812 on 772 Stranglethorn Tigress, 58813 on 1713 Elder Shadowmaw Panther,
+    58901 on 1490 Zanzil Witch Doctor) - the hunt's own half is fine, the
+    creature_loot_template row is what is missing (fixed by the sibling world SQL
+    2026_09_27_00_world_stranglethorn_quest_item_sources.sql);
+  * no list anywhere mentions the item (60291, 59147, 59148), while the client
+    says a spell creates it (SpellName "A Lashtail Hatchling: Create Fetish
+    (A)" 82324, "Looks Like a Tauren Pirate to Me: Bossy's Sacrifice" 81311,
+    "...: Create Hat" 81315) - the caster's rows are what is missing.
+
+The detail said the same thing for both ("has no drop source in
+creature_loot_template or a gameobject loot table"), which is why the whole
+class sat unfixed. It now names the carriers for the first shape, the way the
+two gameobject_questitem branches already do, so the next read of the ledger
+says which work item the row is.
+
+Live A/B on the slice stack (slice/dropsource, one parked bot, route cursor
+133/310 = the guide's `collect 26743/1 60270` step, quest 26743 INCOMPLETE with
+all three objectives at 0, and the world row for 702/60270 deleted so the shape
+is reproduced):
+
+  before - the wording this tree printed before the hunk, and the wording the
+  live ledger still carries:
+    item 60270 has no drop source in creature_loot_template or a gameobject loot table
+
+  after - character.bot_problematic_quests, quest 26743 / no_drop_source /
+  race 1 / class 1:
+    item 60270 is listed in creature_questitem on Bloodscalp Scavenger (702)
+    (the client's own quest-item list) but no creature_loot_template row drops
+    it, and no gameobject loots it
+
+The first build of the hunk printed the carrier twice (creature_questitem is
+keyed by entry + difficulty + idx, and 702 carries the three idols on both
+DifficultyID 0 and 1); the DISTINCT in the helper's query is what the wording
+above was re-measured with.
+---
+ src/server/game/Bots/BotQuestMgr.cpp | 65 +++++++++++++++++++++++++---
+ 1 file changed, 60 insertions(+), 5 deletions(-)
+
+diff --git a/src/server/game/Bots/BotQuestMgr.cpp b/src/server/game/Bots/BotQuestMgr.cpp
+index ad5a7b55d6..117467a883 100644
+--- a/src/server/game/Bots/BotQuestMgr.cpp
++++ b/src/server/game/Bots/BotQuestMgr.cpp
+@@ -1552,14 +1552,64 @@ namespace
+         return found;
+     }
+ 
++    /// The creatures the client itself lists \a itemId on (`creature_questitem`,
++    /// imported from the client's `Creature.db2` `QuestItem` array), as
++    /// "Name (entry)" joined for the diagnostics - the shape the item-objective
++    /// hunt's *opposite* half needs. The reason key's biggest group is exactly
++    /// this: the client's own list names a creature, the guide sends the bot to
++    /// kill that creature, and only the `creature_loot_template` row is missing
++    /// (the classic row shape for such a pair is `QuestRequired = 1`,
++    /// `Chance = 100` - 6 020 of the 6 040 rows this DB has for a listed pair
++    /// carry `QuestRequired = 1`). Empty for an item the client lists nowhere,
++    /// which is the other two shapes. Cached for the lifetime of the process.
++    std::string GetCreatureQuestItemCarriers(uint32 itemId)
++    {
++        static std::unordered_map<uint32, std::string> cache;
++        // Item 73: guarded lookup-and-fill, like every cache in this file.
++        static std::mutex cacheMutex;
++
++        std::lock_guard<std::mutex> lock(cacheMutex);
++
++        auto itr = cache.find(itemId);
++        if (itr != cache.end())
++            return itr->second;
++
++        std::string carriers;
++        // DISTINCT: `creature_questitem` is keyed by (entry, difficulty, idx), so
++        // one creature carries the same item once per difficulty (702 carries the
++        // three idols on both DifficultyID 0 and 1).
++        std::string const sql = "SELECT DISTINCT cq.CreatureEntry, ct.Name FROM creature_questitem cq"
++            " LEFT JOIN creature_template ct ON ct.Entry = cq.CreatureEntry"
++            " WHERE cq.ItemId = " + std::to_string(itemId)
++            + " ORDER BY cq.CreatureEntry LIMIT 5";
++        if (QueryResult result = WorldDatabase.Query(sql.c_str()))
++        {
++            do
++            {
++                Field* fields = result->Fetch();
++                uint32 const entry = fields[0].GetUInt32();
++                std::string const name = fields[1].GetString();
++                if (!carriers.empty())
++                    carriers += ", ";
++                carriers += name.empty() ? std::to_string(entry) : name + " (" + std::to_string(entry) + ")";
++            } while (result->NextRow());
++        }
++
++        cache[itemId] = carriers;
++        return carriers;
++    }
++
+     /// The `no_drop_source` detail: neither loot table the hunt resolves - the
+     /// creature one and the gameobject one - can hand the item out. The cases
+     /// worth telling apart are the data gaps, because they are different work
+-    /// items: an item no loot table mentions at all (missing data), an item a
+-    /// gobject *lists* in `gameobject_questitem` without having a loot table of
+-    /// its own (the core has no path that hands those out - not even to a real
+-    /// client), and an item in `gameobject_loot_template` whose loot id no
+-    /// `gameobject_template` row references (the loot table is orphaned).
++    /// items: an item the *client* lists on a creature (`creature_questitem`)
++    /// whose loot row was never imported - the hunt's own half of the pair is
++    /// fine, the row is what is missing; an item no list anywhere mentions
++    /// (missing data); an item a gobject *lists* in `gameobject_questitem`
++    /// without having a loot table of its own (the core has no path that hands
++    /// those out - not even to a real client); and an item in
++    /// `gameobject_loot_template` whose loot id no `gameobject_template` row
++    /// references (the loot table is orphaned).
+     std::string DescribeMissingDropSource(uint32 itemId)
+     {
+         if (HasGameObjectQuestItem(itemId))
+@@ -1570,6 +1620,11 @@ namespace
+             return "item " + std::to_string(itemId)
+                 + " is in gameobject_loot_template but no gameobject_template row references that loot id,"
+                 " and no creature loots it";
++        if (std::string const carriers = GetCreatureQuestItemCarriers(itemId); !carriers.empty())
++            return "item " + std::to_string(itemId)
++                + " is listed in creature_questitem on " + carriers
++                + " (the client's own quest-item list) but no creature_loot_template row drops it,"
++                " and no gameobject loots it";
+         return "item " + std::to_string(itemId)
+             + " has no drop source in creature_loot_template or a gameobject loot table";
+     }

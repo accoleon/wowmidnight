@@ -1,0 +1,54 @@
+From 7b3f35a90be4de17a9c018a6c5bd6ce0dfedd6cf Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Sat, 26 Sep 2026 21:28:12 -0700
+Subject: [PATCH] Core: an intro quest's provided item leaves the log with the
+ quest
+
+A live client test found the Dragonflight breadcrumb's own provided item (Lost Dragonscale, quest_template.StartItem 205456/205458, quest_template_addon.ProvidedItemCount 1, on-use 410137/410148 "return back to your capital city") stays in the bags when the Chromie hygiene takes the quest out of the log. The hygiene called a bare Player::RemoveActiveQuest; the core's own abandon path pairs it with Player::TakeQuestSourceItem (WorldSession::HandleQuestLogRemoveQuest), and Player::GiveQuestSourceItem is what handed the item over at accept, so the take-back was the missing half.
+
+RemoveStaleChromieIntroQuests now takes the source item back for both arms it removes: an incomplete breadcrumb of another era, and a FAILED one. Only the Dragonflight pair provides an item today, and TakeQuestSourceItem is quest-scoped (and keeps a quest-starter item), so no other bag item is touched.
+
+Also corrects the helper comment: the retired arm never had the stated cause. QUEST_STATUS_FAILED (5) is written only by Player::FailQuest, and the status 3 read in the live ledger that motivated it was QUEST_STATUS_INCOMPLETE (3). The arm stays as the invariant - a FAILED row also holds its item and blocks SatisfyQuestDependentBreadcrumbQuests - but it is defensive, not reachable from the offer.
+---
+ src/server/game/Entities/Player/Player.cpp | 21 ++++++++++++++++++---
+ 1 file changed, 18 insertions(+), 3 deletions(-)
+
+diff --git a/src/server/game/Entities/Player/Player.cpp b/src/server/game/Entities/Player/Player.cpp
+index b1fd61fc45..4d0f26b820 100644
+--- a/src/server/game/Entities/Player/Player.cpp
++++ b/src/server/game/Entities/Player/Player.cpp
+@@ -31919,9 +31919,14 @@ namespace
+ 
+     /// Take the intro quests a character should no longer carry out of the log, the way retail's
+     /// timeline switch does: every *other* era's incomplete breadcrumb goes, and - whichever era is
+-    /// being selected - one this character's level already retired (`Player::AddQuest` fails a
+-    /// breadcrumb whose target it cannot take, and a FAILED row still sits in the log and still blocks
+-    /// `SatisfyQuestDependentBreadcrumbQuests` for its own target). A rewarded or completed one stays.
++    /// being selected - a FAILED one too. A rewarded or completed one stays.
++    ///
++    /// Only `Player::FailQuest` writes FAILED (a fail spell or smart script, a timed quest's timeout,
++    /// `QUEST_FLAGS_FAIL_ON_LOGOUT`); the offer never fails a quest - it pre-checks `CanTakeQuest` -
++    /// and none of these intro quests is timed or fail-on-logout, so that arm is defensive. It is kept
++    /// because a FAILED row behaves like an incomplete one where it matters: it still blocks
++    /// `SatisfyQuestDependentBreadcrumbQuests` for its own target and still holds its provided item.
++    ///
+     /// \a keepExpansionId is the era being selected, or 0 for "return to the present", which keeps
+     /// none of them.
+     void RemoveStaleChromieIntroQuests(Player* player, int32 keepExpansionId)
+@@ -31938,6 +31943,16 @@ namespace
+ 
+             TC_LOG_INFO("bots", "Chromie Time: removing the {} {} intro quest {} from the log (player {})",
+                 retired ? "retired" : "incomplete", intro.ExpansionId, questId, player->GetName());
++
++            // The core's own abandon path takes the quest's provided source item back with the row
++            // (`WorldSession::HandleQuestLogRemoveQuest` calls `TakeQuestSourceItem`); a bare
++            // `RemoveActiveQuest` does not, so the item used to stay in the bags with no quest left to
++            // turn it in - a live client test found exactly that with the Dragonflight pair, the only
++            // intro quests that provide one (StartItem 205456/205458 "Lost Dragonscale",
++            // `ProvidedItemCount` 1, on-use 410137/410148, the teleport back to the capital). The
++            // helper is quest-scoped and leaves a quest-starter item alone, so no other bag item is
++            // touched.
++            player->TakeQuestSourceItem(questId, false);
+             player->RemoveActiveQuest(questId, false);
+         }
+     }

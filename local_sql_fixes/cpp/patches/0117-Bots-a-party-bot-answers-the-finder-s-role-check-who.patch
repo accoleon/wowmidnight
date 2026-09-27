@@ -1,0 +1,63 @@
+From 431fed236c376e6a3a87f144ba22debd55e8cbea Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Sat, 26 Sep 2026 22:47:55 -0700
+Subject: [PATCH] Bots: a party bot answers the finder's role check, whoever
+ queued it
+
+Live (2026-09-27): a human formed a party of four bots and clicked the finder; the group join starts a
+role check, and AnswerRoleCheck bailed out for every bot it had not queued itself (_assignment), so
+nobody answered and the finder timed the check out ('someone didn't respond with a role'). A bot with
+no assignment now declares what its class can fill (AllowedLfgRoles, the same table LFGMgr's own
+FilterClassRoles mirrors), without PLAYER_ROLE_LEADER so the crown stays with the human who queued.
+---
+ src/server/game/Bots/BotLfgMgr.cpp | 28 ++++++++++++++++++++--------
+ 1 file changed, 20 insertions(+), 8 deletions(-)
+
+diff --git a/src/server/game/Bots/BotLfgMgr.cpp b/src/server/game/Bots/BotLfgMgr.cpp
+index 30c9d3b5c3..a08ceeaed2 100644
+--- a/src/server/game/Bots/BotLfgMgr.cpp
++++ b/src/server/game/Bots/BotLfgMgr.cpp
+@@ -203,12 +203,6 @@ void BotLfgMgr::UpdateBot(Player* bot, uint32 /*diff*/)
+ 
+ void BotLfgMgr::AnswerRoleCheck(Player* bot)
+ {
+-    // Only the bots this manager queued answer, with the role it queued them
+-    // with (a bot that is not in the party has no role to declare here).
+-    std::map<ObjectGuid, Assignment>::const_iterator assigned = _assignment.find(bot->GetGUID());
+-    if (assigned == _assignment.end())
+-        return;
+-
+     Group* group = bot->GetGroup();
+     if (!group)
+         return;
+@@ -217,10 +211,28 @@ void BotLfgMgr::AnswerRoleCheck(Player* bot)
+     if (!sLFGMgr->IsRoleCheckPending(gguid, bot->GetGUID()))
+         return;
+ 
+-    uint8 const roles = uint8(assigned->second.Role | lfg::PLAYER_ROLE_LEADER);
++    uint8 roles;
++    std::map<ObjectGuid, Assignment>::const_iterator assigned = _assignment.find(bot->GetGUID());
++    if (assigned != _assignment.end())
++        roles = uint8(assigned->second.Role | lfg::PLAYER_ROLE_LEADER);
++    else
++    {
++        // A role check the *group's own* queue started - a human formed a party of
++        // bots and clicked the finder, so nobody here assigned this bot. It declares
++        // what its class can actually fill (the same table the fill assigns from;
++        // `LFGMgr::FilterClassRoles` masks the declaration against it anyway), and
++        // deliberately NOT `PLAYER_ROLE_LEADER`, so leadership stays with the human
++        // who queued. Live 2026-09-27: without this the party's four bots never
++        // answered and the finder timed the role check out ("someone didn't respond
++        // with a role").
++        roles = uint8(AllowedLfgRoles(bot) & ~lfg::PLAYER_ROLE_LEADER);
++        if (roles == lfg::PLAYER_ROLE_NONE)
++            roles = lfg::PLAYER_ROLE_DAMAGE;
++    }
++
+     sLFGMgr->UpdateRoleCheck(gguid, bot->GetGUID(), roles);
+     TC_LOG_INFO("bots", "Bot '{}' answered the LFG role check of group {} with roles 0x{:02X} ({}).",
+-        bot->GetName(), gguid.ToString(), roles, lfg::GetRolesString(assigned->second.Role));
++        bot->GetName(), gguid.ToString(), roles, lfg::GetRolesString(roles));
+ }
+ 
+ void BotLfgMgr::AnswerProposal(Player* bot)

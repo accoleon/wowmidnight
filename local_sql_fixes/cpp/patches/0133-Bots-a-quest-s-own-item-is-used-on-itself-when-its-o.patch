@@ -1,0 +1,86 @@
+From 6a96c890ba026c7752c46f2f4b2ea2f509d976a4 Mon Sep 17 00:00:00 2001
+From: omp slice <slice@local>
+Date: Sun, 27 Sep 2026 01:00:44 -0700
+Subject: [PATCH] Bots: a quest's own item is used on itself when its objective
+ item has no source (roadmap item 104)
+
+Quest 26746 collects 8x Tkashi Fetish (60291), an item the client creates with
+exactly one spell - 82324, cast by the Lashtail Hatchling the quest's own egg
+fragment summons. The world DB had no caster for it (fixed in the outer repo's
+local_sql_fixes/world/2026_09_27_02_world_lashtail_hatchling_fetish.sql), and
+the bot never even used the egg fragment: TryUseQuestItemOnObjective only seeks a
+MONSTER/GAMEOBJECT objective to point a carried quest item at, and 26746's only
+objective is an ITEM one, so DoUse reported 'no usable quest item for this
+objective' and the step advanced.
+
+The new path: a `use` step that names the quest's own StartItem (the item the
+quest hands out at accept, quest_template_addon.ProvidedItemCount 1), on a quest
+whose remaining objective is an ITEM one *with no drop source at all* (the same
+predicate the no_drop_source ledger row is recorded on) and no incomplete
+monster/gameobject objective, casts the item's on-use spell on the bot itself -
+the item is then the quest's own action, which is what 'use the Lashtail Raptor
+Egg Fragment' means. The step keeps trying, throttled like the target path, so
+the eight fetishes cost eight uses and the objective completes.
+
+The no-drop-source gate is what keeps this off quests whose item *is* lootable
+(26730's provided Telling-Sphere summons Emerine but its 60274 drops from five
+creatures): without it the `use` step would sit on this branch forever.
+---
+ src/server/game/Bots/BotQuestMgr.cpp | 44 ++++++++++++++++++++++++++++
+ 1 file changed, 44 insertions(+)
+
+diff --git a/src/server/game/Bots/BotQuestMgr.cpp b/src/server/game/Bots/BotQuestMgr.cpp
+index d083c97292..b4c45ce11f 100644
+--- a/src/server/game/Bots/BotQuestMgr.cpp
++++ b/src/server/game/Bots/BotQuestMgr.cpp
+@@ -6989,6 +6989,50 @@ bool BotQuestMgr::TryUseQuestItemOnObjective(Player* bot, State& state, uint32 q
+         return true;
+     }
+ 
++    // The guide's own `use` step, on the item the quest *hands out*, with nothing left to point
++    // it at: the on-use spell is then the quest's own action and it acts on its caster. Quest
++    // 26746 "A Nose for This Sort of Thing" hands the bot 58165 "Lashtail Raptor Egg Fragment" at
++    // accept (quest_template.StartItem + quest_template_addon.ProvidedItemCount 1, so
++    // Player::GiveQuestSourceItem puts it in the bags) and using it summons the Lashtail Hatchling
++    // (spell 79648 -> creature 42736), whose dig is what creates the Tkashi Fetish (60291, spell
++    // 82324) the quest's ITEM objective collects eight of. The loop above found no
++    // monster/gameobject objective - the remaining objective is an ITEM one - so before this
++    // branch the step never used the item and the objective stayed at 0 forever.
++    //
++    // Three gates keep this to the case it is for:
++    //  * the objective item has *no* drop source at all (neither a creature nor a gameobject loot
++    //    table names it) - the same predicate the `no_drop_source` row is recorded on below in
++    //    this file. An item the world can drop must not be spelled into the bags, and a quest
++    //    whose item *is* lootable (26730 "You Can Take the Murloc Out of the Ocean...", whose
++    //    provided Telling-Sphere summons Emerine but whose 60274 is a real drop) keeps its
++    //    existing path: without this gate the `use` step would stay on this branch forever.
++    //  * there is an incomplete ITEM objective - the item the summon is for;
++    //  * no incomplete interaction objective - otherwise the item belongs on that target, which
++    //    the loop above already tried.
++    // The step stays on this path until the objective is credited, exactly like the extinguisher's
++    // "one use per fire" path (`HasIncompleteQuestItemObjective`).
++    if (guideItemId && item->GetEntry() == guideItemId && quest->GetSrcItemId() == item->GetEntry()
++        && !HasIncompleteInteractionObjective(bot, questId))
++    {
++        uint32 objectiveItemId = 0;
++        if (FindIncompleteItemObjective(bot, questId, objectiveItemId)
++            && GetItemSourceCreatures(objectiveItemId).empty()
++            && GetItemSourceGameObjects(objectiveItemId).empty())
++        {
++            state.LastItemUseMs = now;
++
++            // A mounted player cannot cast the item's on-use spell (see the note on the target
++            // path above), so step off the mount first.
++            if (bot->IsMounted())
++                bot->Dismount();
++
++            bot->CastItemUseSpell(item, spellId, SpellCastTargets(), ObjectGuid::Empty, {});
++            TC_LOG_INFO("bots", "Bot '{}' used quest item {} (spell {}) on itself for quest {} (objective item {} is not in the bags)",
++                bot->GetName(), item->GetEntry(), spellId, questId, objectiveItemId);
++            return true;
++        }
++    }
++
+     return false;
+ }
+ 

@@ -1,0 +1,406 @@
+From 58508eb6722201c0b2d4379592b708510ab6c3f9 Mon Sep 17 00:00:00 2001
+From: omp <omp@local>
+Date: Sun, 27 Sep 2026 00:54:40 -0700
+Subject: [PATCH] Bots: a step whose targets the core resolves above the bot is
+ refused before engaging (roadmap item 101)
+
+BotQuestMgr::UpdateBot refuses a kill/collect/objective step whose target
+creatures the core resolves above the bot by more than
+Bot.Questing.MaxTargetLevelDelta (default 3), before the walk-in and the
+first attack; step_kills_bot stays the last resort.
+
+The level compared is the one the core fights at for this bot
+(Creature::GetLevelForTarget): the target's ContentTuning band, redirected
+by the bot's own CtrOptions flags, clamped into the bot's level - resolved
+from a live spawn when one is at hand, else from the step's data
+(BotGuideMgr::ResolveTargetLevelFor, the item-97 reachable data). A band
+the bot sits inside resolves to the bot's own level and is fought as
+before; the spawn's own level (its band's max) is deliberately not used
+because it makes every creature of a 10..30 zone look level 30.
+
+An objective step of an incomplete quest is given up for the route pass
+(ledger step_target_too_high, steps skipped as a unit); any other step is
+skipped. The guard is inert for a bot in Chromie Time, whose redirect
+(tuning 18 -> 3011, band [10..90]) makes every open-world tuning contain
+the viewer - the reason the live step_kills_bot rows are not a level gap.
+---
+ src/server/game/Bots/BotGuideMgr.cpp         |  84 +++++++----
+ src/server/game/Bots/BotGuideMgr.h           |  21 +++
+ src/server/game/Bots/BotQuestMgr.cpp         | 138 +++++++++++++++++++
+ src/server/game/Bots/BotQuestMgr.h           |  18 +++
+ src/server/worldserver/worldserver.conf.dist |  22 +++
+ 5 files changed, 260 insertions(+), 23 deletions(-)
+
+diff --git a/src/server/game/Bots/BotGuideMgr.cpp b/src/server/game/Bots/BotGuideMgr.cpp
+index 6eeabf189a..f2977ba6b6 100644
+--- a/src/server/game/Bots/BotGuideMgr.cpp
++++ b/src/server/game/Bots/BotGuideMgr.cpp
+@@ -47,6 +47,31 @@ BotGuideAction ParseAction(std::string const& action)
+     if (action == "zone")      return BotGuideAction::Zone;
+     return BotGuideAction::Other;
+ }
++
++/// The content-tuning id a *world spawn* of \a creatureInfo resolves: the
++/// default difficulty first (the row `Creature::ApplyLevelScaling` reads), then
++/// the *lowest* non-default difficulty that carries a tuning - some templates
++/// ship their band on a non-default difficulty only (Kul Tiras' 138318 has
++/// tuning 0 on difficulty 0 and 188 on difficulty 1), and "no level" for such a
++/// creature would be wrong. Lowest difficulty wins so the answer does not depend
++/// on the store's iteration order.
++uint32 CreatureTuningId(CreatureTemplate const* creatureInfo)
++{
++    if (!creatureInfo)
++        return 0;
++
++    if (CreatureDifficulty const* difficulty = creatureInfo->GetDifficulty(DIFFICULTY_NONE))
++        if (difficulty->ContentTuningID)
++            return uint32(difficulty->ContentTuningID);
++
++    std::pair<uint32, uint32> best;   // (difficulty id, tuning id), 0 = none
++    for (auto const& [difficultyId, difficultyRow] : creatureInfo->difficultyStore)
++        if (difficultyRow.ContentTuningID > 0
++            && (!best.first || uint32(difficultyId) < best.first))
++            best = { uint32(difficultyId), uint32(difficultyRow.ContentTuningID) };
++
++    return best.second;
++}
+ }
+ 
+ BotGuideMgr* BotGuideMgr::instance()
+@@ -71,29 +96,9 @@ bool BotGuideMgr::ResolveStepContentLevels(uint32 questId, uint32 npcId, uint16&
+     }
+     else if (npcId)
+     {
+-        if (CreatureTemplate const* creatureInfo = sObjectMgr->GetCreatureTemplate(npcId))
+-        {
+-            // The default difficulty first (the row a world spawn resolves),
+-            // then the *lowest* non-default difficulty that carries a tuning:
+-            // some templates ship their band on a non-default difficulty only
+-            // (Kul Tiras' 138318 has tuning 0 on difficulty 0 and 188 on
+-            // difficulty 1), and "no level" for such a creature would be wrong.
+-            // Lowest difficulty wins so the answer does not depend on the
+-            // store's iteration order.
+-            if (CreatureDifficulty const* difficulty = creatureInfo->GetDifficulty(DIFFICULTY_NONE))
+-                tuningId = uint32(difficulty->ContentTuningID);
+-
+-            if (!tuningId)
+-            {
+-                std::pair<uint32, uint32> best;   // (difficulty id, tuning id), 0 = none
+-                for (auto const& [difficultyId, difficultyRow] : creatureInfo->difficultyStore)
+-                    if (difficultyRow.ContentTuningID > 0
+-                        && (!best.first || uint32(difficultyId) < best.first))
+-                        best = { uint32(difficultyId), uint32(difficultyRow.ContentTuningID) };
+-
+-                tuningId = best.second;
+-            }
+-        }
++        // A kill/collect step's target is the creature itself: the same tuning id
++        // a world spawn of it resolves.
++        tuningId = CreatureTuningId(sObjectMgr->GetCreatureTemplate(npcId));
+     }
+ 
+     if (!tuningId)
+@@ -116,6 +121,39 @@ bool BotGuideMgr::ResolveStepContentLevels(uint32 questId, uint32 npcId, uint16&
+     return true;
+ }
+ 
++uint16 BotGuideMgr::ResolveTargetLevelFor(Player* bot, uint32 creatureEntry)
++{
++    if (!bot || !creatureEntry)
++        return 0;
++
++    uint32 const tuningId = CreatureTuningId(sObjectMgr->GetCreatureTemplate(creatureEntry));
++    if (!tuningId)
++        return 0;
++
++    // The *viewer's* record, not the spawn's: `Creature::GetViewerScalingLevels`
++    // resolves a spawn's tuning through the viewer's own `CtrOptions` flags, so a
++    // Chronie Time viewer sees the record its client uses (tuning 18 is [10..30]
++    // unredirected and [10..90] for a leveling viewer). The band below is exactly
++    // the one `Creature::GetLevelForTarget` clamps the viewer's level into.
++    uint32 const viewerTuning = sDB2Manager.GetRedirectedContentTuningId(tuningId,
++        bot->m_playerData->CtrOptions->ConditionalFlags);
++
++    Optional<ContentTuningLevels> levels = sDB2Manager.GetContentTuningData(viewerTuning, {});
++    if (!levels || levels->MinLevel <= 0 || levels->MaxLevel < levels->MinLevel)
++        return 0;
++
++    // `RoundToInterval(targetLevel + targetLevelDelta, scalingLevelMin,
++    // scalingLevelMax)`: for a bot the level delta is 0 (a bot's client never set
++    // `MaxCreatureScalingLevel`) and the effective level is its own, so a band
++    // that *starts* above the bot resolves to its floor. A band the bot sits
++    // inside resolves to the bot's own level - the core scales such a spawn to
++    // the viewer, so it is not above the bot however far the band's max reaches.
++    int32 level = int32(bot->GetEffectiveLevel());
++    RoundToInterval<int32>(level, levels->MinLevel, levels->MaxLevel);
++    RoundToInterval<int32>(level, 1, MAX_LEVEL + 3);
++    return uint16(level);
++}
++
+ namespace
+ {
+     // How far the `next` chain is followed when looking for a guide on the bot's
+diff --git a/src/server/game/Bots/BotGuideMgr.h b/src/server/game/Bots/BotGuideMgr.h
+index eaf644dfee..4c93df5c2c 100644
+--- a/src/server/game/Bots/BotGuideMgr.h
++++ b/src/server/game/Bots/BotGuideMgr.h
+@@ -223,6 +223,27 @@ public:
+     /// `ContentTuning` row, or a row without a level band).
+     static bool ResolveStepContentLevels(uint32 questId, uint32 npcId, uint16& minLevel, uint16& maxLevel);
+ 
++    /// The level the core resolves a *target creature* to for \a bot - the
++    /// number the bot's combat, aggro and XP actually use, so the number a
++    /// "do not walk into this" guard has to compare against the bot's own level
++    /// (roadmap item 101's step guard).
++    ///
++    /// It is the creature's content band, **redirected by \a bot's own
++    /// `CtrOptions` flags** the way `Creature::GetViewerScalingLevels` redirects
++    /// a spawn's tuning, clamped into the bot's effective level
++    /// (`RoundToInterval`, the same clamp `Creature::GetLevelForTarget` applies
++    /// to a scalable spawn). A band that *starts* above the bot resolves to its
++    /// floor - that is the "content is above me" answer.
++    ///
++    /// Deliberately **not** the spawn's own level: `Creature::SelectLevel` sets
++    /// a scalable creature's level to its band's *max* (`ScalingLevelMax`), so
++    /// every creature of a 10..30 zone is created at level 30 and a 15-level bot
++    /// would read every target in the zone as "far above me" while the core
++    /// scales every one of them to level 15. 0 = not resolvable (no creature
++    /// template, no tuning id, or a level-less/absent `ContentTuning` row) - the
++    /// caller then behaves exactly as before the guard existed.
++    static uint16 ResolveTargetLevelFor(Player* bot, uint32 creatureEntry);
++
+     /// Resolve a guide coordinate to a world position on the bot's current map.
+     /// Zygor stores zone names + 0..100 percentages; the height is sampled from
+     /// the terrain. Returns false when the coordinate cannot be resolved.
+diff --git a/src/server/game/Bots/BotQuestMgr.cpp b/src/server/game/Bots/BotQuestMgr.cpp
+index ef3b019761..d083c97292 100644
+--- a/src/server/game/Bots/BotQuestMgr.cpp
++++ b/src/server/game/Bots/BotQuestMgr.cpp
+@@ -294,6 +294,20 @@ namespace
+     /// budget).
+     constexpr uint32 DEATH_WATCHDOG_REFRESH_MAX = 3;
+ 
++    // --- Target-level guard (roadmap item 101) ----------------------------
++    // How many levels above the bot a step's *target creatures* may resolve to
++    // and still be fought. The level compared is the one the core computes for
++    // this bot (`Creature::GetLevelForTarget`: the target's content band, per the
++    // bot's own Chromie Time flags, clamped into the bot's level), not the
++    // unredirected band's max a spawn is created at - so a 10..30 zone's level-30
++    // spawns resolve to a level-15 bot as level 15 and are *not* refused.
++    // Three levels is the usual "still doable" gap: above it a solo target's
++    // miss/crit/damage tables and its health/armour multipliers move against the
++    // bot faster than its own gear closes the gap. Tunable at runtime
++    // (`Bot.Questing.MaxTargetLevelDelta`); a negative value disables the guard
++    // and leaves only the death counter (`step_kills_bot`).
++    constexpr int32 MAX_TARGET_LEVEL_DELTA = 3;
++
+     // --- Ground-effect avoidance (patch 0012) -----------------------------
+     // How far around the bot to look for harmful persistent area auras.
+     constexpr float BOT_HAZARD_SEARCH_RANGE = 35.0f;
+@@ -1009,6 +1023,17 @@ namespace
+     /// above its band, an elite it cannot out-damage, a spawn point an AoE covers),
+     /// which a level/gear or spawn-side fix can address; the bot itself moves on.
+     char const* const PROBLEM_STEP_KILLS_BOT = "step_kills_bot";
++    /// A step whose *target creatures* the core resolves to a level above the bot
++    /// (roadmap item 101's step guard): the step is refused before the bot engages
++    /// it, so the death counter never has to give it up. It is the per-step half
++    /// of the route-content check (item 97), which can only see a *guide's* band -
++    /// a guide whose head is at the bot's level can still end in content above it,
++    /// because the guides are zone-wide (Duskwood's 10..30 band is one band for
++    /// the whole zone, and a Chronie Time viewer's own record widens it further).
++    /// The `detail` carries the bot level, the target level and the configured
++    /// delta. Unlike `step_kills_bot` this is not "the bot died here": it is the
++    /// guard firing, and a row for content the bot may well be able to do later.
++    char const* const PROBLEM_STEP_TARGET_TOO_HIGH = "step_target_too_high";
+ 
+     /// Why `Player::CanTakeQuest(quest, false)` rejected \a quest for \a bot,
+     /// reduced to what the ledger cares about. The compiler flattens the guide's
+@@ -3172,6 +3197,16 @@ void BotQuestMgr::UpdateBot(Player* bot, uint32 /*diff*/)
+         return;
+     }
+ 
++    // A step whose *targets* the core resolves above this bot is refused here,
++    // before the walk-in and the first attack (roadmap item 101): the death
++    // counter below stays the last resort for everything that actually reaches
++    // combat. Route-content selection (item 97) can only see a guide's band, and
++    // the guides are zone-wide (one 10..30 band for all of Duskwood), so a
++    // per-step answer is the only place the *fight* can be judged before it
++    // happens.
++    if (objectiveLeg && RefuseTargetAboveBot(bot, state, step))
++        return;
++
+     switch (step.Action)
+     {
+         case BotGuideAction::Goto:                                 DoGoto(bot, state, step); break;
+@@ -5147,6 +5182,109 @@ uint32 BotQuestMgr::ResolveStepQuest(State& state, BotGuideStep const& step) con
+     return state.CurrentQuest;
+ }
+ 
++uint16 BotQuestMgr::GetStepTargetLevel(Player* bot, State& state, BotGuideStep const& step, uint32& entry) const
++{
++    entry = 0;
++
++    std::vector<uint32> candidates;
++    if (step.NpcId)
++        candidates.push_back(step.NpcId);
++    else
++    {
++        // A step that names no creature of its own (`collect` with only an item
++        // id, Zygor's counted-kill form) hunts the quest's own kill objectives,
++        // exactly as `DoKill` does.
++        uint32 const questId = ResolveStepQuest(state, step);
++        if (!questId)
++            return 0;
++
++        candidates = GetQuestKillTargets(bot, questId);
++    }
++
++    // The entries a hunt would consider are ordered most-spawned first; the guard
++    // only needs the worst of them, and a bounded prefix keeps the search cheap
++    // on the step's own action tick.
++    constexpr std::size_t MAX_TARGET_ENTRIES = 8;
++    if (candidates.size() > MAX_TARGET_ENTRIES)
++        candidates.resize(MAX_TARGET_ENTRIES);
++
++    uint16 worst = 0;
++    for (uint32 candidate : candidates)
++    {
++        // A spawn the bot can see answers exactly what the core will use for it -
++        // `GetLevelForTarget` is the number damage, aggro and XP read. With no
++        // spawn in sight the same number is computed from the data.
++        uint16 level = 0;
++        if (Creature* spawn = bot->FindNearestCreature(candidate, BOT_CREATURE_SEARCH_RANGE, true))
++            level = uint16(spawn->GetLevelForTarget(bot));
++        else
++            level = sBotGuideMgr->ResolveTargetLevelFor(bot, candidate);
++
++        if (level > worst)
++        {
++            worst = level;
++            entry = candidate;
++        }
++    }
++
++    return worst;
++}
++
++bool BotQuestMgr::RefuseTargetAboveBot(Player* bot, State& state, BotGuideStep const& step)
++{
++    // Tunable at runtime like every other step budget (`.reload config`); a
++    // negative value turns the guard off, and the existing death counter
++    // (`step_kills_bot`) stays the last resort exactly as it was.
++    int32 const delta = sConfigMgr->GetIntDefault("Bot.Questing.MaxTargetLevelDelta", MAX_TARGET_LEVEL_DELTA);
++    if (delta < 0)
++        return false;
++
++    uint32 entry = 0;
++    uint16 const targetLevel = GetStepTargetLevel(bot, state, step, entry);
++    if (!targetLevel)
++        return false;       // no resolvable target: the step is executed as before
++
++    uint16 const botLevel = bot->GetLevel();
++    if (int32(targetLevel) <= int32(botLevel) + delta)
++        return false;       // the core scales it to this bot: fight it as today
++
++    uint32 const questId = ResolveStepQuest(state, step);
++    CreatureTemplate const* const targetInfo = entry ? sObjectMgr->GetCreatureTemplate(entry) : nullptr;
++    std::string const targetName = (targetInfo && !targetInfo->Name.empty()) ? targetInfo->Name : "?";
++    std::string const detail = "target '" + targetName
++        + "' (entry " + std::to_string(entry) + ") is level " + std::to_string(targetLevel)
++        + " for this bot at level " + std::to_string(botLevel)
++        + " (Bot.Questing.MaxTargetLevelDelta = " + std::to_string(delta) + ")";
++
++    if (questId && bot->GetQuestStatus(questId) == QUEST_STATUS_INCOMPLETE)
++    {
++        char const* const recorded = RecordProblem(bot, state, questId, PROBLEM_STEP_TARGET_TOO_HIGH, detail)
++            ? PROBLEM_STEP_TARGET_TOO_HIGH : nullptr;
++
++        if (state.GivenUpQuests.emplace(questId,
++                State::GiveUpNote{ questId, recorded ? recorded : "" }).second)
++        {
++            TC_LOG_INFO("bots", "Bot '{}' step {} ({}) refused before engaging: {}; giving quest {} up for this route ({}); moving past its steps",
++                bot->GetName(), state.Step, ActionName(step.Action), detail, questId, LedgerRowNote(recorded));
++
++            // The quest's own steps are skipped as a unit, the way a give-up
++            // after DEATH_GIVEUP_COUNT deaths does - the target is above the bot
++            // *now*, so the quest cannot be finished *now*, and a route rewind
++            // would only walk the bot back into the same fight.
++            if (step.QuestId == questId)
++                AdvancePastQuest(bot, state, questId);
++            else
++                Advance(bot, state);
++            return true;
++        }
++    }
++
++    TC_LOG_INFO("bots", "Bot '{}' step {} ({}) refused before engaging: {}; skipping it",
++        bot->GetName(), state.Step, ActionName(step.Action), detail);
++    Advance(bot, state);
++    return true;
++}
++
+ void BotQuestMgr::LootKilledTarget(Player* bot, State& state)
+ {
+     if (state.AttackTarget.IsEmpty())
+diff --git a/src/server/game/Bots/BotQuestMgr.h b/src/server/game/Bots/BotQuestMgr.h
+index 2856dae62b..d8d144b5a2 100644
+--- a/src/server/game/Bots/BotQuestMgr.h
++++ b/src/server/game/Bots/BotQuestMgr.h
+@@ -690,6 +690,24 @@ private:
+     /// `state.CurrentQuest`.
+     uint32 ResolveStepQuest(State& state, BotGuideStep const& step) const;
+ 
++    /// The highest level the core would fight a step's *target creatures* at for
++    /// \a bot (roadmap item 101's step guard), and the entry that produced it.
++    /// The live spawn's `GetLevelForTarget` when the bot can see one of the
++    /// entries, else `BotGuideMgr::ResolveTargetLevelFor`'s band clamp - both are
++    /// the level the bot's combat, aggro and XP use, not the unredirected band's
++    /// max a spawn is created at. The entries come from the step's `npc_id`, or -
++    /// for Zygor's counted-kill/`objective` steps, which name no creature - from
++    /// the quest's own kill objectives. 0 = no target, or none resolvable (the
++    /// step is then executed exactly as before).
++    uint16 GetStepTargetLevel(Player* bot, State& state, BotGuideStep const& step, uint32& entry) const;
++
++    /// Roadmap item 101: refuse a step whose target is content above the bot
++    /// *before* engaging it (`Bot.Questing.MaxTargetLevelDelta`), instead of
++    /// letting the bot walk in and die until the death counter gives it up.
++    /// Returns true when the step was refused and the cursor moved, i.e. the
++    /// caller must not execute it.
++    bool RefuseTargetAboveBot(Player* bot, State& state, BotGuideStep const& step);
++
+     /// Use an on-use quest item (e.g. Milly's Fire Extinguisher) on an
+     /// incomplete monster/gameobject objective of \a questId. Returns true if
+     /// the bot cast the item or moved into range (so the caller must not
+diff --git a/src/server/worldserver/worldserver.conf.dist b/src/server/worldserver/worldserver.conf.dist
+index 95c5e94f30..534f44f79c 100644
+--- a/src/server/worldserver/worldserver.conf.dist
++++ b/src/server/worldserver/worldserver.conf.dist
+@@ -4698,6 +4698,28 @@ Bot.Questing.Debug = 0
+ 
+ Bot.Questing.LogProblems = 1
+ 
++#
++#    Bot.Questing.MaxTargetLevelDelta
++#        Description: How many levels above the bot a kill/collect/objective
++#                     step's *target creatures* may resolve to and still be
++#                     fought. The level compared is the one the core will use for
++#                     this bot - `Creature::GetLevelForTarget`: the target's
++#                     content-tuning band (the client's `ContentTuning` DB2,
++#                     resolved through this bot's own Chromie Time flags) clamped
++#                     into the bot's level. A band the bot sits inside resolves to
++#                     its own level (the core scales that spawn to the viewer), so
++#                     a zone-wide 10..30 band does not make every one of its
++#                     level-30-created spawns "above" a level-15 bot; only a band
++#                     that *starts* above the bot does. A step whose target is
++#                     above the bot by more than this delta is refused before the
++#                     bot walks in: an objective step of an incomplete quest is
++#                     given up for this route pass (recorded in the ledger as
++#                     `step_target_too_high`), any other step is skipped, and the
++#                     existing `step_kills_bot` counter stays the last resort.
++#        Default:     3
++
++Bot.Questing.MaxTargetLevelDelta = 3
++
+ #
+ #    Bot.Loot.Enabled
+ #        Description: Enable corpse looting for a questing bot (money, items

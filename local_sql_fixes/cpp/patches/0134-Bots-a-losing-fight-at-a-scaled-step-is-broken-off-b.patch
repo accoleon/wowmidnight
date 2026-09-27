@@ -1,0 +1,471 @@
+From fb0a8921b12e75d281dab614ace3db49f9a21a12 Mon Sep 17 00:00:00 2001
+From: agent <agent@local>
+Date: Sun, 27 Sep 2026 01:30:38 -0700
+Subject: [PATCH] Bots: a losing fight at a scaled step is broken off before it
+ kills the bot (roadmap item 106)
+
+The live step_kills_bot rows are not a level gap (item 101 refuted that):
+every live target resolves to the bot's own level, and the measured shape is
+a *pack* - at the Kurzen camp a level-19 bot is attacked by 2-5 'Kurzen
+Medicine Man'/'Kurzen Jungle Fighter' (all level 19 for it, hp x0.488, dmg
+x0.479) and dies with the camp still standing.
+
+BotQuestMgr::RetreatFromFight (config-gated by Bot.Retreat.*): when the bot is
+being hit and either outnumbered or under the health line, it walks away from
+the attackers' centre on MOTION_SLOT_ACTIVE, holds out of combat until it is
+back to Bot.Retreat.RecoverPct, and then drops its victim so the step
+re-approaches. A nearly-dead victim is finished instead, so a winning fight is
+still fought to the end. Step/cursor state is never touched.
+---
+ src/server/game/Bots/BotQuestMgr.cpp         | 238 +++++++++++++++++++
+ src/server/game/Bots/BotQuestMgr.h           |  40 ++++
+ src/server/worldserver/worldserver.conf.dist |  76 ++++++
+ 3 files changed, 354 insertions(+)
+
+diff --git a/src/server/game/Bots/BotQuestMgr.cpp b/src/server/game/Bots/BotQuestMgr.cpp
+index b4c45ce11f..1830156c84 100644
+--- a/src/server/game/Bots/BotQuestMgr.cpp
++++ b/src/server/game/Bots/BotQuestMgr.cpp
+@@ -308,6 +308,40 @@ namespace
+     // and leaves only the death counter (`step_kills_bot`).
+     constexpr int32 MAX_TARGET_LEVEL_DELTA = 3;
+ 
++    // --- Pack retreat (roadmap item 106) ----------------------------------
++    // The live `step_kills_bot` rows are not a level gap - item 101 refuted that
++    // with the core's own numbers: every live target resolves to the bot's own
++    // level (`Kurzen Jungle Fighter`: `level 30 (for this bot 19)`, hp x0.488,
++    // dmg x0.479) - they are a bot losing a fight at *correctly scaled* content.
++    // The shape is a camp, not a mob: the target's neighbours join in (and the
++    // assist/rotation only ever answer what is already hitting the bot), so the
++    // bot trades blows with two or three scaled humanoids at once, or with one
++    // elite, and dies. Self-defence cannot win that; breaking contact can.
++    //
++    // The retreat is the honest lever (a `creature_template_difficulty` change
++    // would be a data lie for content that is fine for a human player at that
++    // level): when the fight is going badly - either it is outnumbered, or it is
++    // below the health line - the bot walks out of it, holds until it is out of
++    // combat and recovered, and the step re-approaches. `step_kills_bot` stays
++    // the last resort it was designed to be.
++    //
++    // A victim that is nearly dead is finished instead: retreating from a fight
++    // the bot is winning wastes the kill (and the loot/credit) for nothing.
++    constexpr float BOT_RETREAT_HEALTH_PCT = 30.0f;
++    constexpr uint32 BOT_RETREAT_MAX_ATTACKERS = 1;
++    constexpr float BOT_RETREAT_FINISH_PCT = 25.0f;
++    constexpr float BOT_RETREAT_DISTANCE = 40.0f;
++    constexpr float BOT_RETREAT_RECOVER_PCT = 80.0f;
++    constexpr uint32 BOT_RETREAT_MAX_MS = 20000;
++    // How often the regroup walk is re-aimed while the bot is still being
++    // chased: a blocked spline leaves the point generator installed but
++    // motionless, so the destination is extended along the same direction and
++    // re-issued, and the bot keeps opening the gap.
++    constexpr uint32 BOT_RETREAT_REAIM_MS = 3000;
++    // How often the hold is logged while the bot is out of the fight and
++    // regenerating (the interesting wait, and the A/B's evidence).
++    constexpr uint32 BOT_RETREAT_HOLD_LOG_MS = 2000;
++
+     // --- Ground-effect avoidance (patch 0012) -----------------------------
+     // How far around the bot to look for harmful persistent area auras.
+     constexpr float BOT_HAZARD_SEARCH_RANGE = 35.0f;
+@@ -2926,6 +2960,8 @@ void BotQuestMgr::UpdateBot(Player* bot, uint32 /*diff*/)
+                 state.RetryCount = 0;
+                 state.HazardAvoidCount = 0;
+                 state.DeathCount = 0;   // a new step starts with a clean death count
++                state.RetreatActive = false;    // the fight belonged to the old guide
++                state.RetreatCount = 0;
+                 state.ProgressQuestId = 0;
+                 state.ProgressData = -1;
+                 state.AttackTarget.Clear();
+@@ -3166,6 +3202,15 @@ void BotQuestMgr::UpdateBot(Player* bot, uint32 /*diff*/)
+     if (AvoidHazards(bot, state))
+         return;
+ 
++    // A fight that is going badly is broken off here, before any step action can
++    // re-engage it (roadmap item 106): the bot walks out of the pack it cannot
++    // beat, and comes back once it is out of the fight and back on its feet. A
++    // fire underfoot is the more immediate danger, so this runs after hazard
++    // avoidance - and before every step action, which is what keeps the step
++    // from walking the bot back into the mobs it is running from.
++    if (RetreatFromFight(bot, state))
++        return;
++
+     DiagEnterStep(bot, state, step);
+ 
+     // Price the step's travel target (estimation only, patch 0043): the same
+@@ -3395,6 +3440,9 @@ void BotQuestMgr::OnBotResurrected(Player* bot)
+     state.HazardAvoidActive = false;
+     state.HazardSource.Clear();
+     state.HazardAvoidCount = 0;
++    // A death ends any retreat: the bot comes back at full health somewhere
++    // else, and the fight it was running from is not the fight it will resume.
++    state.RetreatActive = false;
+ 
+     // The count is what the step's give-up acts on, and the work list is built
+     // from the log, so it is named where it is incremented.
+@@ -3604,6 +3652,8 @@ void BotQuestMgr::Advance(Player* bot, State& state)
+     state.HasMoveTarget = false;
+     state.HazardAvoidCount = 0;
+     state.DeathCount = 0;   // a new step starts with a clean death count
++    state.RetreatActive = false;    // a new step fights its own fight
++    state.RetreatCount = 0;
+     state.ObjectiveCreditStalled = false;
+     state.PaidGossipAttempts = 0;
+     state.LastPaidGossipMs = 0;
+@@ -7131,6 +7181,8 @@ bool BotQuestMgr::RewindToPrerequisite(Player* bot, State& state, uint32 prereqQ
+     state.HasMoveTarget = false;
+     state.HazardAvoidCount = 0;
+     state.DeathCount = 0;   // a new step starts with a clean death count
++    state.RetreatActive = false;
++    state.RetreatCount = 0;
+     ClearTravelPlan(state);
+     state.CursorDirty = true;
+ 
+@@ -7361,6 +7413,8 @@ bool BotQuestMgr::RewindToQuestObjectives(Player* bot, State& state, uint32 ques
+         state.HasMoveTarget = false;
+         state.HazardAvoidCount = 0;
+         state.DeathCount = 0;   // a new step starts with a clean death count
++        state.RetreatActive = false;
++        state.RetreatCount = 0;
+         ClearTravelPlan(state);
+         state.CursorDirty = true;
+         ++state.RetryCount;
+@@ -7419,6 +7473,8 @@ bool BotQuestMgr::RewindToUnfinishedQuest(Player* bot, State& state)
+         state.HasMoveTarget = false;
+         state.HazardAvoidCount = 0;
+         state.DeathCount = 0;   // a new step starts with a clean death count
++        state.RetreatActive = false;
++        state.RetreatCount = 0;
+         ClearTravelPlan(state);
+         state.CursorDirty = true;
+         state.Finished = false;
+@@ -7579,3 +7635,185 @@ bool BotQuestMgr::AvoidHazards(Player* bot, State& state)
+     MoveTo(bot, state, safeX, safeY, safeZ);
+     return true;
+ }
++
++bool BotQuestMgr::RetreatFromFight(Player* bot, State& state)
++{
++    if (!sConfigMgr->GetBoolDefault("Bot.Retreat.Enabled", true))
++    {
++        // A reload can turn the retreat off mid-flight; a stale one must not
++        // keep the step frozen.
++        state.RetreatActive = false;
++        return false;
++    }
++
++    uint32 const now = getMSTime();
++
++    // What the decision is made on: the live enemies on the bot (the same list
++    // the rotation defends itself from) and how hurt the bot is. The attacker
++    // centre is the direction the regroup walks away from.
++    uint32 attackers = 0;
++    float attackerX = 0.0f;
++    float attackerY = 0.0f;
++    std::string attackersText;
++
++    for (Unit* attacker : bot->getAttackers())
++    {
++        if (!attacker || !attacker->IsAlive())
++            continue;
++
++        ++attackers;
++        attackerX += attacker->GetPositionX();
++        attackerY += attacker->GetPositionY();
++
++        // Enough of the pack to name in the log, not the whole camp.
++        if (attackers <= 4)
++            attackersText += Trinity::StringFormat("{}{} (entry {}, level {}, {:.0f}% hp)",
++                attackersText.empty() ? "" : ", ", attacker->GetName(), attacker->GetEntry(),
++                uint32(attacker->GetLevelForTarget(bot)), attacker->GetHealthPct());
++    }
++
++    float const healthPct = bot->GetHealthPct();
++    char const* const action = (state.Route && state.Step < state.Route->Steps.size())
++        ? ActionName(state.Route->Steps[state.Step].Action) : "?";
++
++    // --- A retreat already in flight ---------------------------------------
++    if (state.RetreatActive)
++    {
++        uint32 const maxMs = uint32(std::max(0, sConfigMgr->GetIntDefault("Bot.Retreat.MaxMs", int32(BOT_RETREAT_MAX_MS))));
++        float const recoverPct = sConfigMgr->GetFloatDefault("Bot.Retreat.RecoverPct", BOT_RETREAT_RECOVER_PCT);
++
++        bool const clear = attackers == 0;
++        bool const recovered = healthPct >= recoverPct;
++        bool const expired = maxMs && now - state.RetreatStartMs >= maxMs;
++
++        // Over when the bot is out of the fight *and* back on its feet - or when
++        // the break-off has spent its whole budget, so a bot that is chased
++        // forever still gets its route back instead of standing in a corner.
++        if ((clear && recovered) || expired)
++        {
++            TC_LOG_INFO("bots", "Bot '{}' resumes guide step {} ({}) after the retreat ({}): health {:.1f}% (recover line {:.0f}%), {} attacker(s), {:.1f} s spent; the step's own target is re-resolved",
++                bot->GetName(), state.Step, action,
++                expired ? "its budget is spent" : "it is out of the fight and recovered",
++                healthPct, recoverPct, attackers, float(now - state.RetreatStartMs) / 1000.0f);
++
++            state.RetreatActive = false;
++            // Drop the enemy the bot was holding and the chase the step had
++            // installed, so the step re-approaches from a clean slate. This is
++            // the retreat's own decision to stop swinging, not a change to
++            // self-defence: the rotation re-acquires the moment anything hits
++            // the bot again.
++            StopCombat(bot, state);
++            return false;       // the step's own action runs on this tick
++        }
++
++        if (attackers)
++        {
++            // Still being chased: keep opening the gap. The walk is re-aimed on
++            // a timer because a blocked spline leaves the point generator
++            // installed but motionless - the destination is recomputed from the
++            // bot's *current* position along the same direction, so the retreat
++            // is monotone and never turns back into the pack.
++            if (now >= state.RetreatMoveMs)
++            {
++                state.RetreatMoveMs = now + BOT_RETREAT_REAIM_MS;
++
++                float const distance = sConfigMgr->GetFloatDefault("Bot.Retreat.Distance", BOT_RETREAT_DISTANCE);
++                float x = bot->GetPositionX() + state.RetreatDirX * distance;
++                float y = bot->GetPositionY() + state.RetreatDirY * distance;
++                float z = bot->GetPositionZ();
++                bot->UpdateAllowedPositionZ(x, y, z);
++
++                state.RetreatX = x;
++                state.RetreatY = y;
++                state.RetreatZ = z;
++
++                MoveTo(bot, state, x, y, z);
++            }
++        }
++        else if (now >= state.RetreatLogMs)
++        {
++            // Out of the fight but not recovered: the regroup proper. Logged on
++            // a timer because it is a wait, and the wait is the evidence.
++            state.RetreatLogMs = now + BOT_RETREAT_HOLD_LOG_MS;
++            TC_LOG_INFO("bots", "Bot '{}' regrouped at guide step {} ({}): clear of the fight, health {:.1f}% and recovering to {:.0f}% before the step re-approaches",
++                bot->GetName(), state.Step, action, healthPct,
++                sConfigMgr->GetFloatDefault("Bot.Retreat.RecoverPct", BOT_RETREAT_RECOVER_PCT));
++        }
++
++        // The step does not run while the bot is breaking off: that is what
++        // stops `DoKill` from walking it straight back into the mobs.
++        return true;
++    }
++
++    // --- Should a retreat start? -------------------------------------------
++    // Something has to be hitting the bot: the controller never pulls, so an
++    // attacker is the shape of "this step's fight is on".
++    if (!attackers)
++        return false;
++
++    uint32 const maxAttackers = uint32(std::max(0, sConfigMgr->GetIntDefault("Bot.Retreat.MaxAttackers", int32(BOT_RETREAT_MAX_ATTACKERS))));
++    bool const outnumbered = attackers > maxAttackers;
++
++    float const healthLine = sConfigMgr->GetFloatDefault("Bot.Retreat.HealthPct", BOT_RETREAT_HEALTH_PCT);
++    bool const lowHealth = healthLine > 0.0f && healthPct <= healthLine;
++
++    if (!outnumbered && !lowHealth)
++        return false;
++
++    // The fight is nearly won: finish it. Retreating from a kill that is one
++    // swing away throws away the loot and the credit for nothing - this is what
++    // keeps a fight the bot *can* win fought to the end.
++    if (Unit* const victim = bot->GetVictim())
++    {
++        float const finishPct = sConfigMgr->GetFloatDefault("Bot.Retreat.FinishPct", BOT_RETREAT_FINISH_PCT);
++        if (victim->IsAlive() && finishPct > 0.0f && victim->GetHealthPct() <= finishPct)
++            return false;
++    }
++
++    // Walk away from the centre of the pack, the way the reference's flee
++    // geometry does (a point at arm's length from everything that is hitting
++    // the bot). A bot standing on the centre has no direction to run in, so it
++    // keeps facing forward instead.
++    float const distance = sConfigMgr->GetFloatDefault("Bot.Retreat.Distance", BOT_RETREAT_DISTANCE);
++    float dirX = bot->GetPositionX() - attackerX / float(attackers);
++    float dirY = bot->GetPositionY() - attackerY / float(attackers);
++    float const length = std::sqrt(dirX * dirX + dirY * dirY);
++
++    if (length < 0.5f)
++    {
++        dirX = std::cos(bot->GetOrientation());
++        dirY = std::sin(bot->GetOrientation());
++    }
++    else
++    {
++        dirX /= length;
++        dirY /= length;
++    }
++
++    state.RetreatActive = true;
++    state.RetreatStartMs = now;
++    state.RetreatMoveMs = 0;        // re-aim on the next tick
++    state.RetreatLogMs = 0;
++    state.RetreatDirX = dirX;
++    state.RetreatDirY = dirY;
++    ++state.RetreatCount;
++
++    float x = bot->GetPositionX() + dirX * distance;
++    float y = bot->GetPositionY() + dirY * distance;
++    float z = bot->GetPositionZ();
++    bot->UpdateAllowedPositionZ(x, y, z);
++
++    state.RetreatX = x;
++    state.RetreatY = y;
++    state.RetreatZ = z;
++
++    // The same `MOTION_SLOT_ACTIVE` point walk the follow and the assist use, so
++    // the ownership of the movement generator stays in one place.
++    MoveTo(bot, state, x, y, z);
++
++    TC_LOG_INFO("bots", "Bot '{}' retreats from the fight at guide step {} ({}): health {:.1f}% (line {:.0f}%), {} attacker(s) (outnumbered above {}) - {}; regrouping {:.0f} yd away at ({:.1f}, {:.1f}, {:.1f}), retreat {} of this step",
++        bot->GetName(), state.Step, action, healthPct, healthLine, attackers, maxAttackers,
++        attackersText, distance, x, y, z, state.RetreatCount);
++
++    return true;
++}
+diff --git a/src/server/game/Bots/BotQuestMgr.h b/src/server/game/Bots/BotQuestMgr.h
+index d8d144b5a2..b651b06b2a 100644
+--- a/src/server/game/Bots/BotQuestMgr.h
++++ b/src/server/game/Bots/BotQuestMgr.h
+@@ -148,6 +148,29 @@ private:
+         // step that keeps sending the bot back into an effect is skipped.
+         uint32 HazardAvoidCount = 0;
+ 
++        // The pack retreat (roadmap item 106): set while a fight at a
++        // *correctly scaled* step is going badly and the bot is walking out of
++        // it instead of trading blows until it dies - which is what the live
++        // `step_kills_bot` rows are (`Kurzen Jungle Fighter`-class content the
++        // core scales to the bot's own level, with the camp around the target
++        // joining in). `RetreatX/Y/Z` is the regroup point (computed away from
++        // the attackers at `Bot.Retreat.Distance`), `RetreatDirX/Y` is the
++        // direction it was computed from, `RetreatStartMs` bounds the whole
++        // break-off, and `RetreatCount` is how many times the current step has
++        // been abandoned this way (the number the log and the A/B read). Reset
++        // by every step change and by a death: a retreat is about the fight
++        // that is happening, not about the step.
++        bool RetreatActive = false;
++        float RetreatX = 0.0f;
++        float RetreatY = 0.0f;
++        float RetreatZ = 0.0f;
++        float RetreatDirX = 0.0f;
++        float RetreatDirY = 0.0f;
++        uint32 RetreatStartMs = 0;
++        uint32 RetreatMoveMs = 0;
++        uint32 RetreatLogMs = 0;
++        uint32 RetreatCount = 0;
++
+         // How many times the current step has killed the bot (roadmap item 90).
+         // The corpse-recovery layer (`BotAI::HandleCorpseRecovery`) revives a dead
+         // or ghost bot at full health a few seconds later, so a step whose content
+@@ -795,6 +818,23 @@ private:
+     /// caller must skip the current guide step); false once it is clear.
+     bool AvoidHazards(Player* bot, State& state);
+ 
++    /// Roadmap item 106: the pack retreat. Returns true while the bot is busy
++    /// breaking off a fight it is losing (the caller must skip the current guide
++    /// step, which is what stops the step from walking the bot back into the
++    /// mobs); false when there is nothing to run from, or when the retreat just
++    /// ended and the step should proceed normally.
++    ///
++    /// The decision is made on two reads, either one enough: how many live
++    /// enemies are on the bot (> `Bot.Retreat.MaxAttackers` = outnumbered) and
++    /// how hurt it is (<= `Bot.Retreat.HealthPct`). A victim that is nearly dead
++    /// is finished instead (`Bot.Retreat.FinishPct`), so a fight the bot is
++    /// winning is never abandoned. While retreating the bot walks to a regroup
++    /// point `Bot.Retreat.Distance` yards away from the attackers' centre, holds
++    /// there until it is out of the fight and back to `Bot.Retreat.RecoverPct`,
++    /// and then clears its target so the step re-approaches on its own terms -
++    /// the step and the route cursor are never touched, so nothing is lost.
++    bool RetreatFromFight(Player* bot, State& state);
++
+     /// Write the bot's current guide + step to `character_bot_route` (patch
+     /// 0034). Called immediately when the guide changes (the stored key and step
+     /// belong together, so they must never be persisted apart) and throttled
+diff --git a/src/server/worldserver/worldserver.conf.dist b/src/server/worldserver/worldserver.conf.dist
+index 534f44f79c..6b03dc85a0 100644
+--- a/src/server/worldserver/worldserver.conf.dist
++++ b/src/server/worldserver/worldserver.conf.dist
+@@ -4720,6 +4720,82 @@ Bot.Questing.LogProblems = 1
+ 
+ Bot.Questing.MaxTargetLevelDelta = 3
+ 
++#
++#    Bot.Retreat.Enabled
++#        Description: Roadmap item 106. Enable the pack retreat: a questing bot
++#                     whose fight is going badly abandons it - it walks out of
++#                     the mobs, holds out of combat until it has recovered, and
++#                     the step re-approaches on its own. This is what keeps the
++#                     live `step_kills_bot` rows (a bot losing to *correctly
++#                     scaled* content: the core scales every target to the bot's
++#                     own level, so the level is not the problem - the camp
++#                     around the target is) from needing the death counter at
++#                     all. 0 disables the retreat and leaves the old behaviour
++#                     (trade blows until the bot dies or wins).
++#        Default:     1 - (Enabled)
++
++Bot.Retreat.Enabled = 1
++
++#
++#    Bot.Retreat.HealthPct
++#        Description: The bot's health (in percent) at or below which a fight it
++#                     is being hit in is abandoned. The bot has to be attacked
++#                     for this to apply, so it never fires on a walk. 0 disables
++#                     the health trigger and leaves only the outnumbered one.
++#        Default:     30
++
++Bot.Retreat.HealthPct = 30
++
++#
++#    Bot.Retreat.MaxAttackers
++#        Description: How many enemies may be attacking the bot before the fight
++#                     counts as outnumbered (the retreat fires above this
++#                     number: with the default 1, two or more attackers is a
++#                     retreat). The reference's `outnumbered` trigger, on the
++#                     number this framework already reads for self-defence.
++#        Default:     1
++
++Bot.Retreat.MaxAttackers = 1
++
++#
++#    Bot.Retreat.FinishPct
++#        Description: A victim at or below this health (in percent) is finished
++#                     instead of abandoned: a fight the bot is winning is not
++#                     walked away from, whatever the bot's own health is. 0
++#                     disables it (any bad fight is abandoned).
++#        Default:     25
++
++Bot.Retreat.FinishPct = 25
++
++#
++#    Bot.Retreat.Distance
++#        Description: How far (in yards) from the attackers' centre the bot walks
++#                     to break contact. The walk is re-aimed along the same
++#                     direction while the mobs keep chasing, so this is the gap
++#                     the bot keeps opening, not a destination it has to reach.
++#        Default:     40.0
++
++Bot.Retreat.Distance = 40.0
++
++#
++#    Bot.Retreat.RecoverPct
++#        Description: The health (in percent) the bot waits to be back at, out of
++#                     combat, before it returns to the step - the regroup. The
++#                     wait is bounded by Bot.Retreat.MaxMs.
++#        Default:     80
++
++Bot.Retreat.RecoverPct = 80
++
++#
++#    Bot.Retreat.MaxMs
++#        Description: How long (in milliseconds) one retreat may take, walk and
++#                     regroup together. When it is spent the step runs again
++#                     whatever the bot's health is, so the break-off can never
++#                     pin the bot out of its route. 0 removes the bound.
++#        Default:     20000
++
++Bot.Retreat.MaxMs = 20000
++
+ #
+ #    Bot.Loot.Enabled
+ #        Description: Enable corpse looting for a questing bot (money, items

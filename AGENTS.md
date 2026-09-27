@@ -113,10 +113,14 @@ existing Midnight stack; the base server instructions above are unaffected unles
 > [`ROADMAP-done.md`](ROADMAP-done.md)** (same item numbers, with their design, evidence and
 > patch). This file keeps the current
 > status, the architecture/feature sections, the configuration and the build/verify
-> commands. Handoff summary as of 2026-09-26: the
-> series is 65 patches, five human bots level and quest the Zygor routes on the local
-> image, each bot's route frontier is persisted in `characters.character_bot_route`, and
-> Chromie Time (patch 0065) is settable per bot with `.bots chromietime`.
+> commands. Handoff summary as of 2026-09-27: the series is **141 patches, published from
+> `bots` HEAD, so the series matches the branch again** (it had drifted to 110 while 31
+> commits sat unpublished, which meant a rebuild from the series would have produced a
+> binary *older* than the live one), 20-23 bots level and quest the Zygor routes on the
+> local image, each bot's route frontier is persisted in `characters.character_bot_route`,
+> and Chromie Time (patch 0065) is settable per bot with `.bots chromietime`. Where a patch
+> number and a roadmap item number disagree, `ROADMAP.md`/`ROADMAP-done.md` are
+> authoritative for the *item* and `local_sql_fixes/cpp/patches/` for the *patch*.
 
 > **Verified live in the P0 run (2026-09-24):** `skipped 21 already-satisfied step(s),
 > now at 29/155` (the pre-filter jumps to the frontier in one tick);
