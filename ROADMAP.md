@@ -3006,3 +3006,21 @@ if the dungeon is still locked - passing the bot over with the reason logged. `.
 `(timeline N first)` and the era column shows `6 (back to 5)`. Its BEFORE is clean proof of the mechanism: a home-era
 bot's TBC-dungeon join returns `Result: 34` (`LFG_JOIN_NO_SLOTS`) while the same bot on `tbc` queues fine, so the era was
 the only blocker.
+
+**Incident + lessons (2026-09-27, ~07:30): a stale `SELECT` on the live `characters` DB blocked the worldserver's whole
+startup.** A schema re-apply a slice had committed (an idempotent `ALTER TABLE bot_guide_step ADD COLUMN gameobject_id`,
+guarded by an `information_schema` check - well formed) never got its lock, so the log sat on
+`Reapplying update "2026_09_24_01_characters_bot_guide_step.sql"` for minutes, `Bot pool brought ...` never appeared and
+**the fleet read 0 online**. Diagnosis was one query - `information_schema.processlist`, ordered by `Time` - and it showed
+everything queueing on `Waiting for table metadata lock`: the worldserver's `ALTER` (552 s) and `CREATE TABLE IF NOT
+EXISTS` (307 s), a `import-routes.sh` row-numbered write (365 s) and another guide-step read (360 s). The **holder** was
+`select count(*) as quests_with_an_undeliverable_monster_objective ...` running **29 179 s (8 hours)** from a long-dead
+session. `KILL <id>` drained the queue instantly and the startup resumed its normal sequence.
+Rules that follow: **any DDL on `bot_guide_step` waits on a metadata lock held by the longest open read**, so (a) a slice
+must not leave a long triage `SELECT` connected to the live DB - use a stack's DB, or close the session; (b) never run
+`import-routes.sh` (which writes the live `characters` DB by design) while a worldserver is starting; (c) when a startup
+stalls on an update line, read `information_schema.processlist` for `Waiting for table metadata lock` and check what the
+holder is before assuming a bad migration - this one was a leaked read, not the slice's SQL.
+Two operational facts worth keeping: `dev-loop.sh` warns `did not report a new startup within 180s` when this happens
+(the deploy itself is fine - the *binary* was in place and md5-identical), and the pool is the last thing to come up, so
+an online count of 0 during a long update is expected, not a crash.
