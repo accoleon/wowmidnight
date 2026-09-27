@@ -2925,6 +2925,8 @@ levels: 571 guide(s) resolved from 30300 step row(s)`.
 `attacking 'Kurzen Jungle Fighter' (entry 937, level 30 (for this bot 19), bot level 19)` - **absolute** level-30 mobs,
 i.e. item 45's creature-scaling gap (`Creature::ApplyLevelScaling` passes empty flags to `GetContentTuningData`, so a
 spawn keeps its absolute level instead of scaling to its viewer). That is the user's call in the core, so it is worked
+
+NOTE (2026-09-27): the text below is about the **spawn-level** path only. Item 45 is **closed** (patch 0073): the viewer-aware path is `Creature::GetViewerScalingLevels` + `Creature::GetLevelForTarget`, which the update-block serializer samples per receiving player (`ViewerDependentValues.h:617-680`, `UpdateFields.cpp:1044-1048`). `ApplyLevelScaling`'s empty flags are what a spawn's *own* level still uses, which is correct. Re-verified 2026-09-27 on a slice stack: one `Stranglethorn Tiger` (entry 682, spawn level 30) seen by four viewers in the same phase and timeline at levels 60 / 24 / 25 / 12 with hp x4.024/0.768/0.814/0.140 and kill XP 315/123/140/75; swapping the arguments prints the same guid and levels and the update block differs only in the level dwords; three level-18 viewers are byte-identical; a viewer taken out of the timeline reverts to the spawn's own band (level 30, multipliers 1.000, XP 0) while the other stays scaled.
 around bot-side:
 
 ### 101. A step whose targets are far above the bot must not be walked into
@@ -5455,3 +5457,25 @@ leading hypothesis is a **data race on that map**: a bot thread clears it while 
 calling a virtual on a destroyed element (`#1 = 0x0`). It fires often now because the ledger holds **105
 `step_kills_bot` rows**, i.e. bots dying in guides, which is exactly what drives the leave path. Dispatched as item 148
 with the reproduction recipe, the cores and the before/after bar (the live stack managed 6-8 crashes in 3 minutes).
+
+**Item 45 re-verified (2026-09-27) - it was already shipped as patch 0073 and the dispatch premise was stale.** A slice was
+sent to implement per-viewer scaling and correctly reported it as already closed, then re-verified it independently on its
+own slice stack: `Creature::GetViewerScalingLevels` resolves the spawn's `ContentTuningID` through
+`GetRedirectedContentTuningId(tuning, viewer->m_playerData->CtrOptions->ConditionalFlags)` and `Creature::GetLevelForTarget`
+computes `clamp(viewerLevel + ScalingPlayerLevelDelta, viewerBand) + ScalingLevelDelta`, with the viewer's band *replacing*
+`m_unitData->ScalingLevelMin/Max`; the client side is `ViewerDependentValue` specializations for `Level`, `EffectiveLevel`,
+`ScalingLevelMin` and `ScalingLevelMax` fed into the update serializer, and per-viewer blocks were already the architecture
+(`Map::SendObjectUpdates` builds one `UpdateData` per receiving player). The **live proof is the user's own description of
+retail**: one `Stranglethorn Tiger` (entry 682, spawn level 30, tuning 18) on one map in one phase, all four viewers in
+Chromie record 16, seen at **level 60 / 24 / 25 / 12** with hp x4.024 / 0.768 / 0.814 / 0.140, armour x6.910 / 0.923 /
+0.935 / 0.639, damage x4.382 / 0.734 / 0.781 / 0.158 and base kill XP 315 / 123 / 140 / 75 - the 25-byte update block
+differs *only* in the two level dwords. Controls: three level-18 viewers on one spawn are byte-identical; taking a viewer
+out of the timeline reverts it to the spawn's own band (level 30, all multipliers exactly 1.000, XP 0) while the other
+viewer stays scaled; and the console-free form is in the bot log itself -
+`attacking 'Kurzen Jungle Fighter' (entry 937, ..., level 30 (for this bot 20), bot level 20)`.
+
+The boundary is recorded, not papered over: health is one shared pool per spawn (each attacker's damage is measured against
+their own multiplier, but a low-level viewer's client draws the high-level creature's bar), damage with no attacker is not
+re-scaled, NPC-vs-NPC uses the spawn's band (there is no viewer), `QUERY_CREATURE` carries no level (the client's level
+comes from the per-viewer update fields), and the 274 `Creature::GetLevel()` call sites stay per-unit by design against
+53 `GetLevelForTarget` ones.
