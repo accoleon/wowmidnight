@@ -4117,3 +4117,41 @@ session**, and the newest arrive from zones the pool had just entered - **Vashj'
 Twilight Highlands 9 (all first seen 16:11-16:32 today) - exactly the pattern item 121 predicted ("each refused head writes
 one row per (quest, race, class) plus its cascade, and the rate decays as the pass walks past the entry"). A growing ledger
 here means the fleet is *reaching new content*, which is the point.
+
+**Item 125 shipped (`f97cb1ed45`, 4 files +463, migration `2026_09_27_03_characters_quest_log_full.sql`): a full quest log no
+longer blocks the route - and the cause was not what the ticket said.**
+
+- **The facts first, and they moved the target**: `MAX_QUEST_LOG_SIZE = 35` and the gate is `Player::CanAddQuest ->
+  SatisfyQuestLog`, which runs *after* the giver was found and `CanTakeQuest` passed (which is why the live rows are
+  in-range refusals). Of the fleet's **558 log rows across 29 routed bots**, only **22 (3.9 %)** were quests the controller
+  had given up on - the ticket's premise, and the *small* half. **480 rows (86 %) were `no_step_at_all`**: quests **no step**
+  of the bot's own copy of its current guide names - accepted on a guide it has since **left**, never turned in, never
+  abandoned, and whose give-up set was **cleared when the route changed**, so nothing remembered them. Of a full log's 35
+  slots, **20-23 already carried an open ledger row for that bot's own race/class** (`step_kills_bot`, `objective_no_credit`,
+  `prereq_missing`, `no_drop_source`) - the bot's own triage verdicts sitting in its log.
+- **The fix** (`BotQuestMgr::FreeQuestLogSlot`, called from `DoAccept` right after `CanTakeQuest` passes and only when the log
+  is actually full): **tier 1** abandons every quest of `State::GivenUpQuests` that is on the log, through the core's own
+  handler (a synthetic `CMSG_QUEST_LOG_REMOVE_QUEST`, the same trick `DoAccept` uses for accepts) so
+  `TakeQuestSourceItem`/`RemoveTimedQuest`/the quest tracker/`OnQuestStatusChange` all still run; **tier 2** (only if still
+  full, gated by the new `Bot.Questing.AbandonUnwantedQuests`, default 1) drops quests the current route can **never** use,
+  fewest credited objectives first, lowest quest id on a tie.
+- **The guards are the part that makes it safe**: never a quest any *remaining* step of the route names; never the current
+  step's quest (`ResolveStepQuest`) or the one whose objectives the step has been crediting; never a wanted successor's
+  prerequisite (`PrevQuestID`/`DependentPreviousQuests`/`NextQuestID` membership); never one the core keeps
+  (`QUEST_FLAGS_EX_NO_ABANDON_ONCE_BEGUN` with a completed objective). One info line per decision names the quest and the
+  reason. If nothing is droppable the accept is skipped with a durable **`quest_log_full`** row instead of standing at the
+  giver - no silent stall.
+- **Verified live, and it closes the loop on the session's other work**: the slot count is reported, and the quests it
+  abandons are exactly the ones the ledger indicted -
+  `Bot 'Jonah' abandoned quest 27371 to free a quest-log slot: the route gave up on it for this pass [step_kills_bot]` (the
+  Eastern Plaguelands step-20 quest measured earlier), `Bot 'Jeremiah' abandoned quest 27368 / 27420 ...
+  [objective_no_credit]`, `... freed a quest-log slot for quest 27618 by abandoning what the route had given up on (33 of 35
+  slots now used)`. Tier 2's own ledger row is exemplary: *"dropped while accepting 25709: the quest log was full (35/35) with
+  quests this route still wants and quests it has no step for; the rule took the quest with the fewest credited objectives
+  (0) of 35 unusable ones, lowest quest id on a tie (Bot.Questing.AbandonUnwantedQuests)"*.
+- **Its method notes are worth keeping**: computing `wanted_now` needed the *exact* load ordering
+  (`ORDER BY step_order, id` with the faction filter), steps are deduped per quest (a guide names one at two indexes), and
+  `wanted_now` had to be `COALESCE`d - both were real overcounting bugs found while building the fact table.
+New key: `Bot.Questing.AbandonUnwantedQuests` (default 1; `worldserver.conf.dist:4758`, 39-line block; the live config is
+untouched). The migration took the **free, newer id `2026_09_27_03`** - and the preflight added after today's incident
+validated it on the way in (the deploy proceeded with no complaint, which is the pass case).
