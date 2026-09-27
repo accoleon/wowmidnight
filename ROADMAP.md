@@ -2737,3 +2737,27 @@ build that has no counterpart there.
 **Deliverable**: a comparison with file paths, then a recommendation for our tree ordered by payoff - with the *first*
 concrete step named (e.g. a healer that heals the party, or a tank that taunts off the human), and an explicit list of
 what *not* to take (anything that assumes their random-content model).
+
+### 97. Route selection must respect the content's real level (the `step_kills_bot` root cause)
+
+Dispatched as `RouteBand`. `step_kills_bot` (shipped today) filled within 18 minutes: **16 defects / 32 hits**, every one
+"died 3 time(s) at this step" - and their successors then cascade into `quest_declined` and `prereq_missing` | the live
+cursors show pool bots on `Duskwood (10-70)`-style guides and Cape of Stranglethorn quests for **level-15** bots whose
+content is ~16-30. Zygor's band labels (`Westfall (5-70)`) are too wide to separate that, and `bot_guide_step.level_min`
+is guide-level (the same for every step). The real level is the client's **`ContentTuning` DB2** - the slice has to find
+where a quest and a guide step's kill target carry their tuning id on this branch and make *selection* honour it, while
+leaving the give-up machinery (the correct last resort) alone.
+
+### 98. The hottest open rows: `prereq_missing` 26775 (132) / 26776 (125) are not skipped as a unit
+
+Dispatched as `PrereqCascade`. Patches 0067/0068/0071 record a successor whose prerequisite was given up on (or cannot be
+obtained) **once** and skip it as a unit - yet this pair re-attempts and its occurrence counts climb (both live, 06:35).
+The slice names the chain, the head's reason and the exact guard that misses it, and reports how many other
+`prereq_missing` rows the same fix should close.
+
+### 99. `objective_no_credit` 26736: a handleable objective that earns nothing
+
+Dispatched as `NoCredit26736`. Detail: `objective total 0 at the give-up after 3 rewind(s); objective 266964 (...)`. 85
+open defects / 669 hits share this shape, so the slice must classify it (a credit path we never try, a wrong source, or a
+data gap - earlier triage found objectives whose creature entries have no spawn anywhere and quest items with no effect
+row) and fix what is ours, with the proving query if it is data.
