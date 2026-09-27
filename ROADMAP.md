@@ -2540,3 +2540,18 @@ which is how the disband above became the visible cause.
 
 **Both defects' client verification is deferred** until the user is back at the keyboard; the slices' own stack-side
 A/Bs stand on their own until then.
+
+## Session 10 (2026-09-27) - the live client run: the role popup, the in-instance follow, the buckets
+
+Four slices landed off one live test run (Amelia, a healer, in the Dungeon Finder with four pool bots):
+
+| slice | branch / commit | outcome | state |
+|---|---|---|---|
+| `LfgGroupLeader` | `slice/partyanchor` `adc8dc2a80` -> **`bots` `06bff90ec6`** | an in-instance party follows its human, not a bot leader; A/B: all four bots (the leader bot included) stepped 13 yd to land 2 yd behind the human | **DEPLOYED live** (verified: `following 'Morlune' (the group leader)` + the new `with nobody to follow` line) |
+| `PrereqWalkResidual` | `slice/prereqwalk` `7efd3b4495` | the five surviving Cape `26810..26814` rows are all one root: the chain head **26809 has no creditable objective in this world DB** (no spawn for either objective, no KillCredit, no spell), so it is given up and the successors cascade; all three `RewindToPrerequisite` refusals + the given-up head's ledger reason now log | committed, not yet picked |
+| `IntroQuestItemLeak` | `slice/itemleak` `f05da10f` | leaving Chromie Time left the Dragonflight intro's **provided** item (Lost Dragonscale 205456/205458) in the bags forever - the hygiene called `RemoveActiveQuest` without `Player::TakeQuestSourceItem` | committed, not yet picked |
+| `DropSourceResidual` | `slice/dropsource` `7332146b40` -> **`bots` `f46ee053b2`** + outer `be124dc` | the `no_drop_source` bucket: 847 of 986 hits historical; of the 139 live, **105 hits / 8 rows are missing `creature_loot_template` rows** the client's own `creature_questitem` lists on the very creature the guide names (TDB lost the modern item when Cataclysm replaced the legacy quest) - 11 rows staged in `local_sql_fixes/world/2026_09_27_00_world_stranglethorn_quest_item_sources.sql` and **already applied live** | data half committed + live; framework half (the detail names the client's carrier) committed, needs the next restart |
+
+**The follow, exactly (diagnosed end to end).** `BotAI`'s follow was gated `if (goal != BotGoal::Leveling)`, and the pool runs `Questing`; and it targeted the *group leader*, which the fill crowns to a **bot**. Live proof of the mechanism before the fix: switching the four to `leveling` and moving the crowned bot 40 yd made three of them walk 14 yd after it. The fix replaces the gate with "one state overrides the goal: a bot inside an instance behaves as a party member, whatever its goal is" and follows the party's **real player**. Known cosmetics kept: the crown stays on the bot (harmless - the follow no longer uses it), and the client renders that bot as *"Unknown is now the leader"*.
+
+**The role popup is a value, not a field.** `lfg::ClientRoleId` (`LFG.cpp:75`) maps tank->2, healer->3, damage->1; the fix (send the id, not the mask) **is** deployed (the live binary is `880d1ba731`, which contains it), yet the proposal window still says *damage* while `.lfg player Amelia` says `Roles: Healer` and her **party frame draws the healer icon**. So the *value* is the suspect: `Logger.lfg=4` is now set (3 = info, which is why the diagnostic was silent), and the next queue prints `roles: finder 0x.. (Healer), client id N` - N is the one-character fix.
