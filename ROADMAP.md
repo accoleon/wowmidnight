@@ -4667,3 +4667,22 @@ The slice is asked to **prove which dependency is causal** rather than shotgun-a
 data, the inner repo for code), and to verify a live-shaped fight: the boss enters combat, fights back, keeps its damage,
 still runs the stasis ritual, and the trash that the encounter depends on behaves. Note for the record: **`voidspark` has no
 Leymor content at all** (the greps are empty) - `stefalwow` is the source here.
+
+### 135. A role-specced bot is left unarmed (`Furybot`: Protection, empty slots 15/16) - dispatched as `ArmTheTank`
+
+The user spotted it: *"Furybot, which is speced as a Protection warrior, has no weapon or shield."* Confirmed live and worse
+than it reads: `Furybot` is a level-31 warrior with `primarySpecialization = 73` (**Protection**, set by item 94's role -> spec
+when the finder seated it as a tank), **equipped slots 15 (main hand) and 16 (off hand) are empty**, and `bots gear Furybot`
+reports **"12 item(s) in the bags, 0 usable, 0 upgrade(s)"** - every carried item is a quest item, a Green Hills page, a sack
+or the Hearthstone. A Protection warrior without a one-hander and a shield cannot use Shield Slam at all.
+
+**This is exactly the defect item 95 (`GearResearch`) predicted as "a live defect with a proof"**: a Fury warrior's ruleset
+(72) has no SHIELD row while Protection's (73) does, so `SellSurplus` destroys the gear the tank role needs - and its second
+recommendation, role-aware provisioning, **shipped** (`BotGearMgr::ProvisionRoleSet`, `BotGearMgr.cpp:937`, called at `:847`,
+with `needsShield` at `:975` and `INVTYPE_SHIELD` handled at `:71`/`:411`). So the defect is not a missing feature but
+**provisioning that is not reaching the bot**: the slice must say why with the bot's own computed numbers (is it only called on
+a *seat*, does the pool contain a level-31 one-hander and shield, does it refuse to fill an empty slot or to replace an
+equipped two-hander), then arm it - a Protection warrior/paladin with a one-hander *and* a shield, a Fury/Arms warrior with its
+two-hander, and a bot specced by a *previous* run must not stay weaponless forever. Item 54's rules (the core's own
+`FindEquipSlot`, the off-hand flags) and item 95's 2H exclusion for a prot mainhand stay in force, with a negative control that
+an already-armed bot is not re-equipped on every tick.
