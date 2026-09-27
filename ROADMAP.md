@@ -2578,3 +2578,11 @@ her client shows a live queue and the log shows `SMSG_LFG_QUEUE_STATUS ... state
 going to her - and `.bots dungeon` prints `Waiting real players: none (no non-bot session is in LFG_STATE_QUEUED)`.
 The manager's predicate is `GetState(humanGuid) == LFG_STATE_QUEUED` (`BotLfgMgr.cpp:483`/`:516`). The `healers: 0`
 in her own status suggests the same entry is read in more than one place.
+
+**Trap: `docker compose up -d --force-recreate worldserver` discards every `dev-loop.sh` deploy.** The container is
+then recreated from the *image*, whose binaries are only as new as the last `./build-trinitycore.sh` run - so all the
+slices' staged/deployed code silently reverts (live symptom 2026-09-27: the role fix and the follow fix that had just
+been confirmed working stopped being present, and the new slot log was silent). Use `./dev-loop.sh`'s own restart
+(which keeps the deployed binaries) or `./dev-loop.sh --force` to rebuild+deploy them again; only use
+`--force-recreate` deliberately, and re-deploy afterwards. Identity check that settles it in one line:
+`cat build/deploy/.last-worldserver.md5` vs `docker exec wowmidnight-worldserver md5sum /usr/local/bin/worldserver`.
