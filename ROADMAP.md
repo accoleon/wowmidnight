@@ -4200,3 +4200,49 @@ as still open). The slice proves the fill end to end with **zero manual invites*
 pool counted before and after), confirms what `QueueWithoutPlayer = 0` / `DungeonId = 0` mean for a *human's* queue, and
 reports exactly what the user should see in-game - and if anything in the code still makes an invite necessary, that is the
 bug to fix rather than to document.
+
+**Item 126 shipped (`8d11e3691925`, `BotQuestMgr` +233/-57, key `Bot.Questing.MaxEngageCamp` = 2 in the dist only): the
+engagement gate now measures the *living* camp - and the slice's most valuable output is the two things it refused to claim.**
+
+**Q1 answered: the pack guard is inert by design, not dead code.** `RefuseTargetAboveBot` (`BotQuestMgr.cpp:6434`) is the only
+emitter of `refused before engaging`; the live log has **0** of them in 4 h 13 min against 5341 pack-fight / 1270 hold-off /
+3194 retreat decisions. Why: **every live bot runs Chromie Time** (`chromieTimeExpansionId = 5` on all 33 rows), so
+`ConditionalContentTuning` redirects the death steps' tunings (13/18/35) to **3011 = [10..cap]** and `GetLevelForTarget`
+returns the bot's own level. The clincher is empirical: over **2 258** live `attacking` lines (which print both levels),
+`|target - bot|` is **0 for 1314 and 1 for 944 and never >= 2**, so the guard's condition is unreachable. Patch 0132 says so
+in its own commit message; the effective guard for these deaths is patch 0136's pack gate.
+
+**Q2: the deaths are *bystanders*, and the elite hypothesis is dead.** In the 4.2 h window: 264 give-ups, **99 % with a
+retreat on the same step**; last-retreat attacker counts `1:78, 2:106, 3:45, 4:14, >=5:20` - so **90 % are multi-attacker**
+and only **27 (10 %) true 1v1 losses**. Attacker occurrences are **normal 2106, elite 60 (2.8 %), boss 5**: the elite check
+is **refuted**. And the attackers are mostly not the quest's: **1759 of 3017 attacker slots (58 %) are not the step's target**
+(Geologist, Snapjaw Crocolisk, Vale Howler, Skullsplitter Panther, Elder Stranglethorn Tiger...), **117 of 139 windows (84 %)**
+had at least one foreign attacker, and one named attacker's nearest spawn was **127 yd away** (a straggler). The retreat
+cycle makes it worse: **1537 of 2069 resumes (74 %) re-engaged while attackers were still on the bot**. Rate: 5809 deaths in
+4.21 h = **62.7 per bot-hour**, give-ups 2.85 per bot-hour - and the item-115/118 cut **reproduced** (2.8 row-writes per
+20 min against the 18 it started from).
+
+**The fix, chosen because the numbers rank it first**: a camp-size gate on the approach widened from the step's *spawn table*
+to the **living camp** (`CountNearbyHostiles` over attackable, non-critter living creatures; `Bot.Questing.MaxEngageCamp`,
+default 2, `0` = the pre-126 path - audited, not asserted), plus the log throttle that removes the 4780-line flood (which was
+**one bot on one step** re-deciding every tick; only 8 (bot, step) pairs produced all 5341 lines).
+
+**Its A/B, including the negative half**: same binary, same seed (NST step 218, `kill 687` for quest 26772, a camp of 3),
+only the key differing - BEFORE: attacks 8, retreats 11, deaths 3, **give-ups 1**, max attackers **11**; AFTER: attacks 6,
+retreats 6, deaths 3, **give-ups 0**, max attackers **6**, with **17 new refusals and 16 re-opens**. So it halves the
+escalation and removes the give-up, but **does not change the death count at that seed** - because those deaths are **1 v 1**
+losses, which a camp gate cannot fix ("that residual is the level/rotation/content question, not this one"). Controls: the
+**quest-required pack still engages** (EPL step 20, every spawn in a camp of >= 3: 11 attacks, the route does not stall) and
+the single-target control is reported as **partially observed** - the slice declines to claim a clean instance it did not get.
+
+**Two corrections, one of them to a previous finding**: (a) the earlier "the ledger's `step_index` is stale" is
+**withdrawn** - re-mapped against the computed runtime index it lands within 0-6 (the offset is a collect row versus the kill
+leg it feeds) and EPL's `20` *is* the kill-45444 step; (b) the seed bot's eviction was `.bots create` adding it to
+`character_bot_roster`, which `BotPoolMgr` then logs out past `Bot.AutoLogin.Max` - even at 11; the slice disables the pool
+for an A/B.
+
+**Follow-ups this opened**: the 20 s hold budget is marginal for long walks (the first AFTER hold walked 120 yd, overran
+`BOT_ENGAGE_HOLD_MAX_MS` and fell back - a distance-aware budget is worth doing); the 1 v 1 residual is a level/rotation
+/content question of its own; and **quest 26772's world objective is `Type = 1 (MONSTER)` with `ObjectID = 3863`, but 3863 is
+the *item* 'Jungle Stalker Feather'** (the guide's line is `collect 5 Jungle Stalker Feather##3863 |q 26772/1`), so the kill can
+never credit - a world-data fix, not a bot one.
