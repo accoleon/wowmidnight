@@ -4617,3 +4617,29 @@ made "standing still" invisible in the first place.
 **Still to observe live** (the slice's A/B is on its own stack): the assist rate in a party led by a *human* on the deployed
 build - the number to watch is assists per minute per member, which was 1-2 with the human as anchor and should now match the
 7-9 of the bot-anchored party.
+
+### 132. The live pressure is one zone (dispatched as `LiveZoneStall`)
+
+Measured 2026-09-27 ~18:35 (`last_seen > NOW() - INTERVAL 30 MINUTE`): `prereq_missing` 10, `quest_declined` 7,
+`objective_no_credit` 4, `objective_unreachable` 1, `step_kills_bot` 1 - **all but one in `Twilight Highlands (30-70)`**, and
+the top open rows read `prerequisite quest N not rewarded (it is incomplete)`, i.e. the prerequisite is *on the log* but
+unfinished (26747/26731/26743/26730, 57-76 hits each). Item 121 already recorded TH's roots as `28238 <- 27106 <- 27092 <-
+27072` with **zero spawns** for `creature_queststarter 27092 -> 50049 'Jack Bauden'` and `28238 -> 29611 King Varian Wrynn`
+and **no accept step** for 27092/27106 in the compiled guide.
+
+The slice quantifies the stall, splits it into ours / data / by-design / the user's call, does the first two (with an A/B or
+a verified turn-in), closes what it proves under the established closure convention (`fixed = 1` + the proof + a `Decision`,
+never deleting rows) and names what stays open. "This zone is an unspawned giver chain and only a content decision can fix
+it" is an acceptable outcome if said with the proving query.
+
+### 133. The assist fix, verified on a *human*-anchored party (dispatched as `AssistLiveVerify`)
+
+Item 131's own A/B ran on a slice stack; the live confirmation needs the exact shape that was broken - a party anchored to a
+**human** - and item 129 left the tool for it: a slicing harness that creates a **synthetic non-bot `WorldSession`** (loopback
+socket pair + a `WorldScript` answering the LFG proposal and the worldport, driven by `.bots sim ...`;
+`WorldSession::ResetTimeOutTime(false)` is mandatory or the session is deleted after 60 s). The slice measures assists per
+member per minute in that party (**the number to beat: 1-2/min with the human as the ceiling anchor, against 7-9/min for the
+same bots anchored to a bot leader**), checks that no bot holds its swing while being the enemy's own threat holder and that
+a held swing re-states itself within ~10 s, and confirms the corpse loop is gone (`64 casts on a dead 'Crystal Thrasher' in
+90 s` was the old evidence). A BEFORE needs the pre-fix binary, which is worth one extra build here because it is the only way
+to show the effect live.
