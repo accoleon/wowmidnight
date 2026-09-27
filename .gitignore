@@ -35,6 +35,7 @@ __pycache__/
 /docker-compose.yml.bak
 /stefalwow/
 /Voidspark/
+/mod-playerbots/
 
 # Per-slice stacks (stack.sh / docs/dev-stacks.md): worktrees, DB clones, logs.
 # stacks/compose.slice.yml and stacks/README.md stay tracked.

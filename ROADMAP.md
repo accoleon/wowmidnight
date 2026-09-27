@@ -4910,3 +4910,28 @@ restarted): an ENTIRE ZONE was invisible, and the cause was a phase set on the a
   lacks them, which only logs a benign `Missing name ...` warning because the code uses `GetIntDefault`). **My first read of
   this was wrong** - I queried `character_inventory` and saw zero bags, because the row had not been written yet: the
   periodic-save snapshot again. The log was the truth.
+
+**`mod-playerbots` cloned locally at the user's request (`mod-playerbots/`, shallow, 107 MB, git-ignored alongside
+`/stefalwow/` and `/Voidspark/`) - and it contains the exact design item 139 needs.**
+
+The user asked for the clone specifically for dungeon hazard avoidance, and its combat-movement layer answers the two questions
+the slice was given:
+
+- **`src/Ai/Base/Actions/MovementActions.h:105`** - `class AvoidAoeAction : public MovementAction`, registered as
+  **`"avoid aoe"`** (`ActionContext.h:101`). Their ground-hazard avoidance.
+- **`src/Ai/Base/Strategy/CombatStrategy.cpp:63`** - **`NextAction("avoid aoe", ACTION_EMERGENCY)`**: the avoidance is an
+  **emergency-relevance** action in the *base combat* strategy, which is the answer to the movement-slot question - it
+  pre-empts the ordinary combat/follow movement while triggered and then yields, rather than competing with it.
+- **`MovementActions.h:56-68`** - the role-aware flee geometry: `Flee(Unit*)`, **`BestPositionForMeleeToFlee`** and
+  **`BestPositionForRangedToFlee`** (melee and ranged get *different* positions - the "role-appropriate flee geometry" item 96
+  described, and what keeps avoidance from becoming kiting), `FleePosition(pos, radius, minInterval)`, `CheckLastFlee`, plus a
+  dedicated `FleeManager.h`.
+- **A per-dungeon example**: `src/Ai/Dungeon/AK/AKActions.h:33` `AvoidShadowCrashAction` (`"avoid shadow crash"`), one of ~156
+  dungeon directories - the code form of the `voidspark-findings.md:188` vocabulary (`dangerous_auras`,
+  `spread_on_self_auras`, `soak_spells`, `kite_creature_entries`, ...).
+
+**The user's live urgency, passed to the slice verbatim**: *"we just took down `Leymor` in the dungeon, and the bots are still
+not avoiding any cone/ground hazards, suffering huge damage"* - i.e. the live build has no avoidance in the combat path yet
+(this slice is it), and `Leymor` (fixed by item 134) is a live fixture to test the death count against. If the cone angle turns
+out to be underivable from this client's data, the instruction is to ship the ground half plus a "move beside or behind the
+caster" rule and state the measurement for each, rather than blocking on the cone.
