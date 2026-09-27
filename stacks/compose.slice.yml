@@ -52,6 +52,14 @@ services:
     volumes: !override
       - ${CONFIGS_DIR}:/configs:ro
       - ${DATA_DIR:-./data}:/trinity/data:ro
+      # The *branch tree's* sql/ (updates + custom), not the image's stale copy:
+      # a slice runs the branch binary (dev-loop), so it must also apply the
+      # branch's sql/updates migrations at startup. Without this a fresh slice
+      # crash-loops on a HEAD that needs a column the image's sql/ never adds
+      # (found by slice 'prereqheads'/'nocredit113' 2026-09-27: the
+      # character_bot_route.giveups ALTER in sql/updates/characters/master was
+      # invisible, so BotMgr's CHAR_SEL prepare failed).
+      - ./trinitycore/sql:/home/circleci/project/sql:ro
       - ./local_sql_fixes/world:/home/circleci/project/sql/custom/world:ro
       - ./local_sql_fixes/characters:/home/circleci/project/sql/custom/characters:ro
       - ./tdb/TDB_full_world_1210.26091_2026_09_09.sql:/home/circleci/TDB_full_world_1210.26091_2026_09_09.sql:ro

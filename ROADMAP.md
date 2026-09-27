@@ -3434,17 +3434,82 @@ Ledger effect: **`prereq_missing` 414 -> 207 open**, total open **612 -> 403**.
 ### 113. `objective_no_credit` (92 rows) - age it before believing it, because its meaning moved under it
 
 Dispatched as `ObjectiveNoCredit`. It is now the largest open bucket (~92 rows / ~760 hits) after item 112 halved
-`prereq_missing`, and it is the one bucket whose **meaning changed during this very session**: patch **0076** made the
-credit paths *verified* (a helper re-reads the objective total and refuses to claim success), **0077/0078** added the
-reasons that *split its causes out* (`objective_unreachable` for an unreachable interaction point,
-`quest_completed_unverified` for a completion the core refused), **110** (`2fecc6a9f8`) found the zero-credit loop's root
-cause (a `SEQUENCED` objective the core refuses until earlier objectives complete) and shipped the `interact` step type,
-and **108** (`fe1661fb76`) shipped the own-item path. So the slice's first job is **arithmetic, not diagnosis**: split the
-rows by `last_seen` against those deploy timestamps and say how many are still being written *now*; a row whose quest now
-carries a different reason is a **misclassification**, not a live defect.
+`prereq_missing`, and it is the one bucket whose **meaning changed during this very session** - which the *first* brief got
+wrong, so the correction is recorded here: there is **no `quest_completed_unverified`** in this tree, and patches
+0076/0077/0078 are unrelated (0076 is the collapsed-spline fix, item 57). The changes that actually moved this bucket are
+this session's own commits, best identified by their **deploy moments** -
+`docker logs -t wowmidnight-worldserver | grep 'TrinityCore rev'` gives them verbatim: `6a96c890ba` (104), `93d95d3e34`
+(105), `fb0a8921b1` (106), `43bbe49d88` (107), `75c566761691` (108, the own-item path), `8a72067468e6` (110, the
+travel/interact split and the new **`objective_unreachable`**), `64de2730e0f2` (111) and `014590e7856b` (112, the new
+**`objective_step_unactionable`**). So the slice's first job is **arithmetic, not diagnosis**: split the rows by `last_seen`
+against those deploy moments and say how many are still being written *now*; a row whose quest now carries a different
+reason is a **misclassification**, not a live defect.
 
 Only then classify the live rows (objective type + the world-data proof: is there a deliverer at all, does the quest
 provide its own item that the bot never used, is it a `SEQUENCED` gate, an interaction-radius/`GetDistance` mismatch, a
 phase, or a coordinate the objective's own DBC data contradicts), close what is stale with the proof in `detail`, re-open
 anything item 108's path can now reach (the negative control), and implement the fix only where a credit path exists but is
 not used. Data gaps are named as such, not faked.
+
+**Item 113 shipped (`slice/nocredit113`; outer files `dev-tools/quest-ledger/item113-closure.sql` +
+`item113-before.tsv`): the bucket was aged first, then closed from the live evidence.**
+
+*The deploy timestamps used* are the live container's own startup revisions (`docker logs -t
+wowmidnight-worldserver | grep 'TrinityCore rev'`), not the commit times — each is the moment the
+worldserver came back on that binary: item **108** (own item) `75c566761691` at **09:22:54**, item
+**110** (travel/interact + `objective_unreachable`) `8a72067468e6` at **09:56:49**, item **111**
+`64de2730e0f2` at **10:37:23**, item **112** (`objective_step_unactionable`) `014590e7856b` at
+**11:05:03**; earlier today 104 08:09:53, 106 08:31:38, 105 08:37:03, 107 09:11:48. Note that the
+dispatch text's "0076/0077/0078" and `quest_completed_unverified` do not exist in this tree
+(`grep -rn quest_completed_unverified src/` empty; patch 0076 is the spline fix): the changes that
+actually moved this bucket are the inner commits above, and the plan below is against those.
+
+*Age split of the 92 open rows / 691 hits (51 quests)*: **1 row** written in the last 30 min
+(26818, 10:55:26), **0** since item 112 went live, **5** since item 110, **11** since item 108, **52**
+today, **35** on 2026-09-26 and **5** on 2026-09-25 — i.e. ~43% of the bucket is more than half a day
+old and predates every deploy of the code that writes it.
+
+*Misclassification*: **51 rows** are superseded — the same quest carries a *newer* open row under an
+accurate key (`step_kills_bot` 30, `prereq_missing` 8, `objective_unreachable` 4, `step_kills_bot` at
+a neighbouring step, `not_takeable`, `areatrigger_stale`). 26736 is the clean one: its last
+`objective_no_credit` (09:47:21) is 47 min older than its `objective_unreachable` (10:34:18) — item
+110's split doing exactly what it was written for.
+
+*Provably dead* (7 rows closed `data_gap`): 26727 (MONSTER 43862 "Stitches"), 26760 (43969 "Cry For
+The Moon Credit"), 26739 (42742 "Lashtail Raptor Feeding Credit" x40 — the quest's own item 58165
+*is* used on itself and credits nothing), 26695 (ITEM 59524, whose only source is `gameobject_loot_template`
+30943 = chest 204587 "Narkk's Handbombs", **unspawned**), 26597 (ITEM 2797, only source creature 1514
+"Mokk the Savage", unspawned) — all: no `world.creature` row, no `creature_template.KillCredit1/2`
+naming it, no `smart_scripts`/`event_scripts`/`creature_summon_groups` delivery, no GO spawn, no own
+item. 26695 and 26597 are `local_sql_fixes/world/` work (spawn the chest / the mob), the rest is the
+user's call.
+
+*Negative control (passing)*: 26674, 26731 and 26809 (6 rows) stay **open and undecided** — item 108's
+own-item path reaches them and the live log shows the bot doing it: *"Bot 'Nolen' used quest item
+59363 (spell 82029) on itself for quest 26674"* (11:16:12), *"Bot 'Morlune' used quest item 58165
+(spell 79648) on itself for quest 26746"* (10:55:28), *"Bot 'Levelbot' used quest item 23680 (spell
+30015) on itself for quest 26731"* (11:11:29). Their rows have not been rewritten since that deploy.
+
+*Still ours — diagnosed from the live log, fix written but **NOT verified*** (`slice/nocredit113`
+commit `c61e2e4f54`, do not promote on this evidence): the stealthed dropper. `Elder Shadowmaw Panther`
+(1713) carries `creature_template_addon.auras = '7939 22766'` (Stealth), so `IsValidAttackTarget`
+(`WorldObject.cpp:2329`, through `CanSeeOrDetect` -> the stealth range) is false from more than a few
+yards. Two live consequences, one cause: the item hunt reports *"no creature dropping item 58813
+within 250 yd"* while **15 of 1713's 20 spawns stand within 250 yd** of quest 26818's own guide point
+(58812/58813 are 100 % `QuestRequired` drops), and `DoKill`'s interaction-only branch then spins:
+**897 ticks on 'Haiden' (10:55:27-10:59:26) and 1 521 on 'Jonah' (11:01:59-11:09:33)**, every 250 ms,
+each run ending exactly at the step's 240 s `KillTimeout`. The fix walks to the nearest spawn of a
+source entry instead of giving up, and only credits a target the bot can actually see. **The slice
+A/B did not reproduce the loop** (seeding a bot at quest 192's `kill 684` step had the controller skip
+it as already-satisfied, so both runs attacked the panther normally and logged 0 interact lines), so
+the change is committed to the slice branch only, labelled UNVERIFIED, and needs a grounded A/B before
+any promote.
+
+*Ledger effect*: **`objective_no_credit` 92 rows / 691 hits -> 34 rows / 255 hits**, 58 rows closed
+with a `CLASSIFIED (item 113)` tail (never deleted), 28 left open as `needs_recheck`, 6 kept as the
+negative control; total open rows unchanged by this slice's closures elsewhere (the table's other
+reasons are untouched).
+
+*Rows not classified*: the 28 `needs_recheck` rows are credible objectives with historic rows (the
+deliverer is named in each `detail`), and 26616 has no `quest_objectives` row at all (flags 4194314) —
+it needs a per-quest re-run, not more static evidence.
