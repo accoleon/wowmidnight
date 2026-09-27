@@ -3743,3 +3743,16 @@ closed with proof.**
    `Gan'zulah` 1061), `26630`'s 59148 (in **no** loot table at all), and a **new live row written during this task**,
    `27368` (item 60983, listed on `Crypt Stalker` 8555 / `Crypt Walker` 8556) - the same shape as the stranglethorn fix that
    already landed. That family is the next item.
+
+**Measured effect of items 115/118 (2026-09-27, ~14:0x, on the live pool): the deaths collapsed.** Ledger writes over a
+20-minute window: **`step_kills_bot` 3** (down from **18** in the same window earlier in the day, when the five trapped bots
+were still in NST/Cape/Duskwood) - an **83 % drop** in the largest live pressure, with `prereq_missing` 12, `quest_declined`
+13, `objective_no_credit` 5, `no_drop_source` 3. The bots that left are *progressing*, not merely surviving: `Trailbot`
+116 -> 119 rewarded quests, `Thibault` 81 -> 85, `Raiford` 103, `Jonah` 116, `Jeremiah` 111, all at level 18-25.
+
+**The mechanism's next iteration, observed:** Eastern Plaguelands - where all five went - has **its own** fatal step
+(`Trailbot`/`Jonah` *died 3 times at step 20 (kill of quest 27371)*, `Hadrian` at `27372`, `Everard` at 189). That is the
+design working as intended rather than failing: item 115 refuses a guide the **ledger** records as lethal, EPL is not
+recorded *yet*, and once it is the next leave will avoid it too. The give-up set is per route (cleared when the route
+changes), the lethal-guide list is ledger-driven, so the loop **converges** as long as some guide is not fatal - and it is
+worth watching whether a bot can ping-pong between two fatal zones before the ledger catches up with both.
