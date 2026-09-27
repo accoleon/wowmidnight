@@ -83,14 +83,44 @@ wait_healthy() { # wait_healthy <name> [timeout]
     echo " ok"
 }
 
+world_port() { # world_port <container> - the port its own config listens on; empty/0 when it binds none
+    # A slice stack deliberately runs `WorldServerPort = 0` (cmd_slice) so concurrent slices cannot
+    # clash, so the port probe in wait_world_ready simply does not apply there.
+    docker exec "$1" bash -c "grep -hoE '^WorldServerPort[[:space:]]*=[[:space:]]*[0-9]+' /configs/worldserver.conf 2>/dev/null | grep -oE '[0-9]+$'" 2>/dev/null \
+        | head -1 | tr -d '[:space:]'
+}
+
 wait_world_ready() { # wait_world_ready <name> [timeout]
-    local name="$1" t="${2:-240}" started; started=$(date +%s)
+    # Readiness = the boot line, or a connect to the world port for a stack that binds one.
+    # The 240 s timeout is generous on purpose (measured boots are 11-29 s of world init) and a
+    # timeout is a WARNING rather than a fatal error, because the expensive mistake here is a slice
+    # abandoning a working stack. Slice `RubyLifePoolsPrep` (2026-09-27) supplied the reason to be
+    # careful, and it was not a slow boot: within one `up` its worldserver booted, died abruptly
+    # mid-`LoadCreatureTemplates` with no error line at all, and `restart: unless-stopped` replaced
+    # it with a fresh boot that initialized in 11 s. A gate that only waits for the line therefore
+    # ends up waiting on a container that no longer exists, so the timeout report names the
+    # container's start time and RestartCount - the tell that it died rather than crawled.
+    local name="$1" t="${2:-240}" started port
+    started=$(date +%s); port=$(world_port "wow-$name-worldserver")
     printf '  waiting for wow-%s-worldserver to initialize' "$name"
-    until docker logs "wow-$name-worldserver" 2>&1 | grep -q 'World initialized'; do
-        [ $(( $(date +%s) - started )) -gt "$t" ] && { echo; die "worldserver not ready after ${t}s (./stack.sh logs $name)"; }
+    while :; do
+        if docker logs "wow-$name-worldserver" 2>&1 | grep -q 'World initialized'; then echo " ok (boot line)"; return 0; fi
+        if [ -n "$port" ] && [ "$port" != 0 ] \
+           && docker exec "wow-$name-worldserver" bash -c "exec 3<>/dev/tcp/127.0.0.1/$port" 2>/dev/null; then
+            echo " ok (port $port)"; return 0
+        fi
+        if [ $(( $(date +%s) - started )) -gt "$t" ]; then
+            local cstate; cstate=$(docker inspect -f 'started {{.State.StartedAt}}  restarts {{.RestartCount}}' "wow-$name-worldserver" 2>/dev/null)
+            echo
+            info "warning: wow-$name-worldserver did not report readiness in ${t}s - that is NOT proof it is broken."
+            info "warning:   ${cstate:-NO SUCH CONTAINER (never started, or removed) - so ./stack.sh logs $name will be empty too}"
+            info "warning:   a restart count above 0, or a start time later than this wait began, means it died and was"
+            info "warning:   replaced rather than being slow - look for a boot that never finished in its log."
+            info "warning:   Check before abandoning the stack:  ./stack.sh logs $name ; docker ps"
+            return 1
+        fi
         printf '.'; sleep 2
     done
-    echo " ok"
 }
 
 # ---------------------------------------------------------------------------
