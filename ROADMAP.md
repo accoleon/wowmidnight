@@ -5786,16 +5786,39 @@ arms; `occurrences` deltas are the ledger's own, not ticks).**
 
 | metric | arm A (base) | arm B (this change) |
 | --- | --- | --- |
-| `Bot 'X' DIED:` events | 12 | (re-run pending) |
-| engagements (`attacking '...'`) | 16 | (re-run pending) |
-| `step_kills_bot` occurrences delta | +1 | (re-run pending) |
-| retreat ends "out of the fight and recovered" | 0 | (re-run pending) |
-| retreat ends on budget, resumed <40 % health | 7 | (re-run pending) |
-| retreat ends on budget, attacker still on | 15 | (re-run pending) |
-| "resting before opening the fight" holds | 0 (base has no such rule) | (re-run pending) |
-| environmental damage ticks | 0 | (re-run pending) |
+| `Bot 'X' DIED:` events | 12 | 17 |
+| engagements (`attacking '...'`) | 16 | 12 |
+| `step_kills_bot` occurrences delta | 1 | n/a |
+| `prereq_missing` occurrences delta | n/a | n/a |
+| `objective_no_credit` occurrences delta | n/a | n/a |
+| retreat ends "out of the fight and recovered" | 0 | 0 |
+| retreat ends on budget, resumed <40 % health | 7 | 10 |
+| retreat ends on budget, attacker still on | 15 | 11 |
+| "resting before opening the fight" holds | 0 | 7 |
+| environmental damage ticks | {} | {} |
 
-**Arm B's first attempt is void and is recorded here as a harness lesson, not a result.** The orchestrator deployed
+****VERDICT (arm B complete, 15 min + ~4 min of pulses, 14:53:18 -> 15:12:35, same seed, same three bots, same
+window shape as arm A): the change did NOT reduce deaths.** 17 deaths in arm B against 12 in arm A, engagements 12
+against 16, and `step_kills_bot` occurrences **0 against 1** - so the ledger's own number moved the *wrong* way in the
+head's own window, and the raw death count rose. Both counts are small enough (12 vs 17 over ~18 min) that this is a
+"no measured reduction", not a proven regression - but it is certainly not a reduction, and it is not spun as one.
+**Every new mechanism did fire** (that is the part that is proven): 30 of arm B's 35 break-offs scored `that line adds
+0 creature(s)` (the scored escape line works), 7 `resting before opening the fight` holds fired, and the blocked-line
+re-pick fired too. The death shapes did not change: `Kuthbert` still died to `Panther` x4 and `Bloodscalp Shaman` x3,
+`Botwarrior` to `Young Stranglethorn Tiger` x3, `Bloodscalp Scavenger` x2, `Grom'gol Grunt` x2, `Murkgill Forager`,
+`Murkgill Warrior` - i.e. the camp plus its wandering neighbours, exactly as in the baseline.
+
+**Why it did not help, and what that means.** The retreat was made honest (it no longer adds attackers: 30/35 lines
+scored 0, and the 20 s budget no longer resumes the step into a live fight - `attacker still on` fell 15 -> 11) and the
+bot now rests before re-engaging (7 holds) - **but the bot is still a solo character with no healer, no consumable and
+no food, fighting 2-4 correctly-scaled creatures at a time, and nothing in this framework heals it.** Measured against
+that, a safer escape line and a health line only move *where* the damage is taken; they do not add a single point of
+healing. The residual deaths are therefore best read as **ordinary risky fights a solo, ungeared, unhealed bot loses**,
+and the two levers the data now points at are (1) **consumables** - level-appropriate food/drink plus a healing potion
+on a health line, provisioned through the autogear `conjure` path that already exists - and (2) **pull discipline** so
+the bot fights the camp one creature at a time instead of walking into it. `Bot.Retreat.MaxAttackers = 1` is the third:
+a bot that breaks off a two-mob fight at 91 % health cannot finish a camp step, so the step can only end in a timeout
+or in the death the ledger records. Item 149 (party/follower AI) is the structural answer and was out of scope.** The orchestrator deployed
 with `./dev-loop.sh --stack slice-deathcascade` and the loop answered *"no source change since the last cycle (use
 --watch to wait for one, --force to rebuild anyway)"* - the earlier `--build-only` runs of mine had already refreshed
 its stamp, so the deploy was **skipped** and arm B measured the *pre-fix* binary. That was caught only by grepping the
@@ -6149,3 +6172,41 @@ legitimately yield nothing**, stated in the header rather than padded to 100 %. 
 level - which landed live in the same session, so this table's 25 items (all ilvl 250, quality 3) now scale to the
 receiver. Only Leymor could be killed for the proof: Azureblade and Umbrelskul have no `ScriptName` (item 138) and Telash
 sits behind the Book of Translocation (item 141, being finished as item 157).
+
+### 150 - the death cascade measured, with an honest no-reduction (patches 0167/0168)
+
+**Verdict: no measured reduction, and the slice refuses to spin it as one.** Arm A (base binary, 18.5 min): **12 deaths**,
+16 engagements. Arm B (fixed binary, 15 min): **17 deaths**, 12 engagements - and the ledger's own `step_kills_bot`
+occurrences went 0 against 1 in the head's window. Both counts are small, so this is "no reduction", not a proven
+regression - but it is not a reduction. What *is* proven is that all three new mechanisms fire, and one measured number
+did improve: `attacker still on` at retreat start fell **15 -> 11**, i.e. the retreat is now honest about who is still
+chasing.
+
+**The structural conclusion the ticket allows**: the residual deaths are ordinary risky fights a *solo, unhealed,
+*unconsumed* bot loses - the camp plus its wandering neighbours, in both arms. None of the three levers adds healing, so the
+next real lever is party support rather than another retreat knob (see item 149's party-AI investigation).
+
+**The cascade is reproduced with quoted logs**, confirming the triage above: `Bot 'Kuthbert'` dies three times at step 116
+(the kill step of quest 26742), the tick after the third death writes `step_kills_bot` and gives the quest up for the route,
+`AdvancePastQuest` skips its block, and `DoAccept` then refuses successor 26743 with `prerequisite quest 26742 not rewarded
+(it is incomplete)` - which the ledger records as another `prereq_missing` hit. Mechanism cited: `DEATH_GIVEUP_COUNT = 3`
+(`BotQuestMgr.cpp:300`), `OnBotResurrected` (`:3786`) refreshing the watchdog only for the first
+`DEATH_WATCHDOG_REFRESH_MAX = 3`, and the third-death tick at `:3448`.
+
+**Two harness defects it found in its own numbers, worth keeping**: (1) the `budget re-break-offs` metric reads 0 in both
+arms because the analysis regex expects `breaking off again instead of resuming` while the code logs `breaking off again
+(N) instead of resuming` - the metric is dead, not the feature; (2) `lines adding new mobs` is one-sided because the phrase
+is new code, so only arm B's 30-of-35 `adds 0` means anything. And a method lesson with teeth: **`worldserver --version`
+shows a stale `revision_data.h` stamp**, so a `dev-loop` run that answered `no source change since the last cycle` silently
+measured the *pre-fix* binary - caught only by grepping a new string out of the deployed binary inside the container. Verify
+the deployed binary, not the version string.
+
+### Config drift, both directions, closed (patch 0169 + the live config)
+
+A live-vs-dist audit found the two files behind each other: the **dist** lacked `Bot.Retreat.MaxCycles`,
+`Bot.Retreat.SafeRadius`, `Bot.Retreat.ProgressYd` and `Bot.Questing.EngageHealthPct` (all read by `BotQuestMgr` with code
+defaults, so they worked but were undocumented and absent from any fresh config), while the **live config** lacked
+`Bot.Dungeon.MaxLevelDelta`, `Bot.Dungeon.StuckSeconds` and `Bot.Questing.RouteLeaveGiveUps`. The dist half belongs in the
+tree (it ships with the series) and the live half in this repo; both are now fixed and hold the **same 79 `Bot.*` keys**,
+with every documented default quoted from the constant the code passes to `GetFloat/IntDefault`. This is the same class as
+the five keys restored earlier today, in the opposite direction - worth checking whenever a `Bot.*` setting is added.
