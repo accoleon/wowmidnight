@@ -3,9 +3,10 @@
 Moved out of `AGENTS.md` / `ROADMAP.md` on 2026-09-26 (user-approved housekeeping) so the
 files an agent loads on every task stay current and short. **Nothing was edited**: the text is
 verbatim, in its original order, and is the record of *how* each decision was reached rather
-than the current behaviour. For the shipped-item record with designs, evidence and patch
-numbers, use [`../../ROADMAP-done.md`](../../ROADMAP-done.md); for the current state,
-[`../../AGENTS.md`](../../AGENTS.md); for open work, [`../../ROADMAP.md`](../../ROADMAP.md).
+than the current behaviour. For the delivered items - one line and the artifact each - use
+[`../../ROADMAP-done.md`](../../ROADMAP-done.md); for open work,
+[`../../ROADMAP.md`](../../ROADMAP.md); for the current state,
+[`../../AGENTS.md`](../../AGENTS.md).
 
 ---
 
