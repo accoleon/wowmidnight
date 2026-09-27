@@ -1,9 +1,13 @@
 # WoW: Midnight — TrinityCore Docker stack + player-bot framework (project context)
 
 > **Where things are recorded.** This file = current state, architecture, configuration and
-> commands. [`ROADMAP.md`](ROADMAP.md) = open work and the decisions waiting on the user.
-> [`ROADMAP-done.md`](ROADMAP-done.md) = every shipped item with its design, evidence and patch
-> number (the **same item numbering**, so "item 5" resolves there). `docs/` = tool guides
+> commands. [`ROADMAP.md`](ROADMAP.md) = **open work only** (status + what it needs + the
+> decisions waiting on the user) and [`ROADMAP-done.md`](ROADMAP-done.md) = **delivered items
+> only** (one line each + the artifact that carries it), both under the **same item numbering**,
+> so "item 5" resolves in one of them. They are status lists on purpose; the designs, the live
+> evidence and the traps are verbatim in
+> [`docs/history/`](docs/history/) — `roadmap-narrative.md` and `roadmap-done-narrative.md`
+> (moved out 2026-09-27), `framework-log.md`, `roadmap-handoffs.md`. `docs/` = tool guides
 > ([`build-tooling.md`](docs/build-tooling.md), [`dev-stacks.md`](docs/dev-stacks.md),
 > [`bot-questing-strategy.md`](docs/bot-questing-strategy.md),
 > [`bot-autogearing.md`](docs/bot-autogearing.md)). `*-findings.md` at the root = reference mines
@@ -14,11 +18,16 @@
 > [`docs/history/framework-log.md`](docs/history/framework-log.md) (verbatim) — read it only when you
 > need to know *how* a decision was reached.
 
-> **History moved out (2026-09-26).** The patch-by-patch narrative that used to live here -
-> the dated "Last updated" summary, every "Verified result" section and every section
-> naming a patch - is in [`docs/history/framework-log.md`](docs/history/framework-log.md),
-> verbatim, newest last. Read this file for the current state and `ROADMAP-done.md` for the
-> per-item design, evidence and patch number.
+> **History moved out (2026-09-26, extended 2026-09-27).** The patch-by-patch narrative that
+> used to live here - the dated "Last updated" summary, every "Verified result" section and
+> every section naming a patch - is in
+> [`docs/history/framework-log.md`](docs/history/framework-log.md), verbatim, newest last. The
+> two roadmap files' narrative followed on 2026-09-27, verbatim:
+> [`docs/history/roadmap-narrative.md`](docs/history/roadmap-narrative.md) (from `ROADMAP.md`)
+> and [`docs/history/roadmap-done-narrative.md`](docs/history/roadmap-done-narrative.md) (from
+> `ROADMAP-done.md`), which now hold **status only** — delivered or not, plus the artifact.
+> Read this file for current state, `ROADMAP.md` for open work, `ROADMAP-done.md` for what is
+> delivered, and the history only when you need to know *how* something was decided.
 
 Project to stand up a TrinityCore **master** (12.x / Midnight, live client build **12.1.0.69933** —
 `auth.realmlist.gamebuild` = 69933 and `build_info` carries it) server on this machine using Docker
@@ -39,22 +48,22 @@ Compose, per <https://trinitycore.info/install/Core-Installation/Docker>.
 
 ## TL;DR / Current status
 
-> **Session 11 (2026-09-27, patches 0086-0111):** the Dungeon Finder now works end to end with a human and four bots
-> (role check, proposal, entry-gate check, teleport), with in-instance follow/spread/assist/threat-discipline and a party
-> healer; a queued role picks its spec (`ActivateTalentGroup`) and the gear follows it; route selection honours the
-> content's real level (`ContentTuning`) and bots prefer isolated spawns and retreat from losing fights. New live config:
-> `Bot.Assist.ThreatCeiling`/`ThreatCeilingAoe`/`WaitForAttack`, `Bot.Heal.*`, `Bot.RoleSets.*`, `Bot.Retreat.*`,
-> `Bot.Questing.MaxTargetLevelDelta`/`MaxEngageTargets`/`EngageDensityRadius`/`TravelTimeout`. Four operational traps
-> (a duplicate config key is fatal; a long read blocks DDL; `dev-loop.sh --sql` for `sql/updates/`; `--force-recreate`
-> discards deploys) are recorded in the history log. The narrative is in
-> [`docs/history/framework-log.md`](docs/history/framework-log.md); the per-item record in `ROADMAP.md` 86-111.
+> **Status (2026-09-27).** The series is **170 patches** at `bots` `76d3fa5e4378`, every one
+> published **and committed** in this repository, and it still applies cleanly to
+> `origin/master` (`7fd1b8105496`; the local `master` is 17 behind — `./work.sh rebase`). The
+> live image is `trinitycore/trinitycore:local` (`57d4bbc4b5`, built 2026-09-27) and the running
+> worldserver prints `TrinityCore rev. 57d4bbc4b5d3 … (bots branch)`; the single commit between
+> that image and the branch tip touches only `worldserver.conf.dist`, so the binary is the tip.
+> 23 bots were online at the last read. Open work and the decisions waiting on you:
+> [`ROADMAP.md`](ROADMAP.md). Delivered items, one line and one artifact each:
+> [`ROADMAP-done.md`](ROADMAP-done.md).
 
 
 | Component | Status |
 |---|---|
-| TrinityCore source (`trinitycore/`) | ✅ `origin/master` = `a352b1fa90` (2026-09-25); the framework lives on the **`bots`** branch = `8c3af7721485` — a **102-patch series** that applies cleanly to `origin/master` |
-| Docker image | ✅ `trinitycore/trinitycore:local` = `8c3af7721485` (`096d1bd2ad4a`) — the 102-patch series tip, re-stood on the live stack **2026-09-26 23:01 UTC** (the running worldserver prints `TrinityCore rev. 8c3af7721485 2026-09-26 16:00:26 -0700 (bots branch)`; the earlier promote was `acfe74d71261` at 19:33) |
-| Bot framework (patches 0078–0082) | ✅ live: the triage ledger's `Decision` column + `.bots problems decide` (0078), the reward to the quest's own ender (0079), the Dungeon Finder queue slice (`BotLfgMgr`, 0080), the homeless NPCs' paid gossip clue (0081), Zygor's reward-selection rule (0082) |
+| TrinityCore source (`trinitycore/`) | ✅ `origin/master` = `7fd1b8105496`; the framework lives on the **`bots`** branch = `76d3fa5e4378` — a **170-patch series** that applies cleanly to `origin/master` (the local `master` is 17 behind — `./work.sh rebase`) |
+| Docker image | ✅ `trinitycore/trinitycore:local` = `57d4bbc4b5` (`a152e19957bc`) — the series through patch **0169**; the one commit above it touches only `worldserver.conf.dist`. The running worldserver prints `TrinityCore rev. 57d4bbc4b5d3 … (bots branch)` |
+| Bot framework (latest batch, patches 0141–0170) | ✅ live: `prereq_missing` heads closed with proof, the engagement gate + the retreat, role-aware fight posture, the quest-log sweeps, bags, per-role weapon slots and retention, loot scaling, the Azure Vault world data, and the config-drift close — one line each in [`ROADMAP-done.md`](ROADMAP-done.md) |
 | Per-slice stacks (parallel agents) | ✅ `./stack.sh` + `./dev-loop.sh --stack` + `./work.sh integrate\|promote` ([docs/dev-stacks.md](docs/dev-stacks.md)) — portless stacks on btrfs-reflinked DB clones |
 | Client-data queries | ✅ `dev-tools/wowdb2` (and the `wow_db2` oh-my-pi tool): 374 DB2 layouts, drift-checked |
 | MySQL 8.0 (`wowmidnight-db`) | ✅ running, healthy |
@@ -99,7 +108,7 @@ existing Midnight stack; the base server instructions above are unaffected unles
 `Bot.Enabled` is on.
 
 > **Packaging (current: the 2026-09-24 hybrid workflow).** The framework is developed on a local
-> **`bots`** branch in `trinitycore/` (HEAD `8c3af7721485`, **102 commits**, promoted to the live stack
+> **`bots`** branch in `trinitycore/` (HEAD `76d3fa5e4378`, **170 commits**, promoted to the live stack
 > 2026-09-26) and **published** as the
 > out-of-tree series `local_sql_fixes/cpp/patches/` by `local_sql_fixes/cpp/work.sh publish`
 > (`integrate` replays `slice/*` branches onto `bots` first; `promote` rebuilds the image and
@@ -108,17 +117,13 @@ existing Midnight stack; the base server instructions above are unaffected unles
 > stay on `master` and `./update-trinitycore.sh` keeps fast-forwarding. See *C++ / script fixes*,
 > `local_sql_fixes/cpp/README.md` and [`docs/dev-stacks.md`](docs/dev-stacks.md).
 
-> **Open work lives in [`ROADMAP.md`](ROADMAP.md)** (the flat, priority-ordered list of what is
-> still open, with full designs) and **the shipped items in
-> [`ROADMAP-done.md`](ROADMAP-done.md)** (same item numbers, with their design, evidence and
-> patch). This file keeps the current
+> **Open work lives in [`ROADMAP.md`](ROADMAP.md)** (status: what is still open and what it
+> needs, plus the decisions waiting on you) and **the delivered items in
+> [`ROADMAP-done.md`](ROADMAP-done.md)** (same item numbers, one line and one artifact each).
+> Both are status lists; the designs, the live evidence and the traps are in
+> [`docs/history/`](docs/history/). This file keeps the current
 > status, the architecture/feature sections, the configuration and the build/verify
-> commands. Handoff summary as of 2026-09-27: the series is **141 patches, published from
-> `bots` HEAD, so the series matches the branch again** (it had drifted to 110 while 31
-> commits sat unpublished, which meant a rebuild from the series would have produced a
-> binary *older* than the live one), 20-23 bots level and quest the Zygor routes on the
-> local image, each bot's route frontier is persisted in `characters.character_bot_route`,
-> and Chromie Time (patch 0065) is settable per bot with `.bots chromietime`. Where a patch
+> commands. Where a patch
 > number and a roadmap item number disagree, `ROADMAP.md`/`ROADMAP-done.md` are
 > authoritative for the *item* and `local_sql_fixes/cpp/patches/` for the *patch*.
 
@@ -152,25 +157,16 @@ existing Midnight stack; the base server instructions above are unaffected unles
 
 ### Status
 
-Current state — series tip **0102** (102 patches, `8c3af7721485`, **promoted to the live stack 2026-09-26
-23:01 UTC**: the running worldserver prints `TrinityCore rev. 8c3af7721485 2026-09-26 16:00:26 -0700 (bots
-branch)`). The per-patch record with its evidence is in
-[`ROADMAP-done.md`](ROADMAP-done.md); the older narrative is in
-[`docs/history/framework-log.md`](docs/history/framework-log.md).
+Current state — series tip **0170** (`bots` `76d3fa5e4378`, **170 patches**, all published and all
+committed in this repository). The live image is `57d4bbc4b5` (the series through patch 0169; the
+one commit above it touches only `worldserver.conf.dist`) and the running worldserver prints
+`TrinityCore rev. 57d4bbc4b5d3 … (bots branch)`. `origin/master` is `7fd1b8105496`, the local
+`master` is 17 behind (`./work.sh rebase`), and the series applies cleanly to `origin/master`.
 
-**The 0078–0082 promote, measured (2026-09-26).** The release image was rebuilt from `acfe74d712`
-(`acfe74d71261`), promoted and restarted once (~19:55, to pick up the config keys the missing-option
-lesson below is about). Both new world SQL files applied themselves at **19:33:29**
-(`2026_09_26_02_world_quest_26209.sql`, `2026_09_26_03_world_brutosaur_vehicle.sql`) - the Brutosaur rows
-are live (`creature_template 305.VehicleId = 8702`, `305` -> seat 0 `231086` / seat 1 `231085` in
-`vehicle_template_accessory`, the auctioneer/mail npcflags, `vehicle_seat_addon` 24814/24815) and so is
-item 46's data (42383/42384/42386/42391 are `npcflag 1` + `SmartAI` with 20 `smart_scripts` rows). Patch
-0078 was verified end to end on the live stack: `bots problems` prints the decision column and
-`.bots problems decide 26209 objective_no_credit bot_gap` answered *"is now 'bot_gap' (fixed is
-unchanged)"*, with the DB confirming all three observed variants of that `(quest, reason)` moved and the
-unrelated `objective_unhandled` row left `undecided`. `LfgVerify` re-proved the dungeon acceptance on the
-integrated tree (7 claims, logs kept at `stacks/slice-lfgverify-logs-20260926-122636/`) - see *Dungeon
-bots via the Dungeon Finder* below.
+**Delivered:** [`ROADMAP-done.md`](ROADMAP-done.md) — one line and one artifact per item.
+**Open:** [`ROADMAP.md`](ROADMAP.md) — what is left and what it needs, plus the decisions waiting
+on you. **Why:** the measurements, A/Bs and traps behind both are in
+[`docs/history/`](docs/history/).
 
 | Area | What is there |
 |---|---|
@@ -2256,10 +2252,13 @@ and is what the Dockerfile applies.
 
 ### Roadmap / next steps
 
-Open work is tracked in [`ROADMAP.md`](ROADMAP.md) — a flat, priority-ordered list of the
-**open** items with their full design. Every shipped item (its design, evidence and patch) is
-in [`ROADMAP-done.md`](ROADMAP-done.md) under the **same item numbers**, so a reference such as
-`roadmap item 5` resolves by number in one of the two files. The
+Open work is tracked in [`ROADMAP.md`](ROADMAP.md) — **status only**: what is still open, what it
+needs, and the decisions waiting on the user. Delivered items are in
+[`ROADMAP-done.md`](ROADMAP-done.md) under the **same item numbers**, one line and one artifact
+each, so a reference such as `roadmap item 5` resolves by number in one of the two files. The
+designs, measurements and traps behind both are verbatim in
+[`docs/history/`](docs/history/) (`roadmap-narrative.md`, `roadmap-done-narrative.md`,
+`framework-log.md`, `roadmap-handoffs.md`). The
 *Status* table above and the feature sections in this file describe what is implemented.
 
 ### Notes / risks
@@ -2322,8 +2321,8 @@ wowmidnight/
 ├── stack.sh                     # per-slice stacks: worktree + reflinked DB + portless compose (docs/dev-stacks.md)
 ├── stacks/                      # per-slice state (gitignored except compose.slice.yml): trees, DB clones, logs
 ├── AGENTS.md                    # this file: auto-loaded project context (current state, architecture, config, commands)
-├── ROADMAP.md                   # flat prioritised roadmap: open work + the current handoff
-├── ROADMAP-done.md              # the shipped items (same numbers) with design + evidence
+├── ROADMAP.md                   # open work only: status, what it needs, the calls waiting on you
+├── ROADMAP-done.md              # delivered items only: one line + the artifact per item number
 ├── configs/                     # bnetserver.conf, worldserver.conf
 ├── data/                        # extracted dbc, maps, vmaps, cameras, gt, mmaps
 ├── initdb/01-create-databases.sh# mysql first-boot init (DBs + trinity user)
