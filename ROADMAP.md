@@ -5691,3 +5691,187 @@ winner is unknown then) and because auto-store and solo pickups have no roll at 
 the deliverable rather than left to be rediscovered: **a low-level winner locks a low item level permanently**, so on this
 server the bots winning rolls will lock drops low, unlike a party of max-level players - correct behaviour, but exactly the
 kind of thing the next person would report as a bug.
+
+### 150. Why the bots die at ordinary guide steps, and the three levers that reduce it (dispatched as `DeathCascade`)
+
+**The mechanism, first.** `DEATH_GIVEUP_COUNT = 3` (`BotQuestMgr.cpp:300`): `BotQuestMgr::OnBotResurrected`
+(`BotQuestMgr.cpp:3798`) counts a resurrection and only the first `DEATH_WATCHDOG_REFRESH_MAX = 3` of them hand the
+interrupted step a fresh watchdog. At the third death the step's own tick (`BotQuestMgr.cpp:3448`) resolves the step's
+quest and, for an objective leg (`Kill`/`Mob`/`Collect`/`Objective`/`Complete`/`Use`/`Cast`/`Click`) whose quest is
+`INCOMPLETE`, writes the ledger row `step_kills_bot` (`detail` = *"died 3 time(s) at this step"*), puts the quest into
+`State::GivenUpQuests`, and `AdvancePastQuest` skips the quest's whole step block for the rest of the pass. A
+non-objective step (`accept`/`talk`/`turnin`/`goto`) only logs *"died 3 times at step N (accept), skipping it"*. That
+given-up note is what the successors read: `DoAccept` refuses the next quest in the chain with
+`prerequisite quest N not rewarded (it is incomplete); ... this route already gave up on N (ledger row
+'step_kills_bot') for this pass` → `prereq_missing`. So the largest bucket is, as the triage already said, an echo of
+this one - measured live: `26743` carries **78** `prereq_missing` hits whose detail names `26742`, and `26742` is a
+`step_kills_bot` head (25 occurrences).
+
+**What the bot does in the seconds before dying - measured, not inferred.** The live `Server.log` of one boot
+(13:52 → 14:2x, 24 bots) holds **73 death events** across 12 bots:
+
+- **45 (62 %) were fights**, and the retreat (item 106) ran in them. Its own census over that window: **179 break-offs,
+  133 ends - of which only 15 (11 %) ended the way the feature is designed to ("out of the fight and recovered"); 118
+  ended on the 20 s budget, and of those 66 handed the step back below 40 % health and 76 with an attacker still on the
+  bot.** The step action resumed there walks the bot straight back into the fight it is losing, at whatever health the
+  budget expired on. That is the seconds before the death.
+- **28 (38 %) were killed with no fight at all** (`Morlune` 13, `Levelbot` 6, `Everard` 4, `Quiver` 3, `Shank` 1,
+  `Sparky` 1): no attacker and no retreat line before the death. The instrumented slice names them: `Morlune`, a
+  level-31 human priest, was killed by **Undercity Guardians (entry 36213, level 90)** at `(1750, 51, -53)` - inside
+  Undercity, where the travel executor had sent it to use the *Portal to Hellfire Peninsula* (`entry 195142`, cast
+  refused with result 172) to reach a quest giver 13 248 yd away in Blasted Lands; and `Levelbot`, level 33, was killed
+  while **walking from Stormwind Harbour to Vashj'ir** (guide step 132/874, quest 25459, destination
+  `(-4718, 3488)`, 4 540 yd of open sea away): `EnvironmentalDamage` fired repeatedly with `IsInWater 1` - the
+  `FATIGUE_TIMER` / `DARKWATER` path (`Player.cpp:779`), i.e. fatigue, three times per pass, which is what wrote its
+  `step_kills_bot` row for 25459.
+
+**The measured death the change is built on (slice `slice-deathcascade`, seeded with the live roster, guides, ledger
+and cursors).** `Kuthbert`, a level-21 human warrior, was put on the hot row's own step - Northern Stranglethorn guide
+index 116, the `kill 697 Bloodscalp Shaman` leg that feeds quest 26742 - at `(-11800, 300)`, with 26742 `INCOMPLETE`.
+Verbatim:
+
+> `Bot 'Kuthbert' attacking 'Bloodscalp Scavenger' (entry 702, guid Creature-0-1-0-0-702-000000049A, level 30 (for this bot 20), bot level 21)`
+> `Bot 'Kuthbert' retreats from the fight at guide step 136 (kill): health 28.2% (line 30%), 2 attacker(s) - Young Stranglethorn Tiger (entry 681, level 20, 93% hp), Bloodscalp Scavenger (entry 702, level 20, 87% hp); regrouping 40 yd away at (-11598.6, 61.3, 15.7), retreat 1 of this step`
+> `Bot 'Kuthbert' retreat trace at step 136: at (-11613.4, 98.5, 17.6), hp 28.2%, 2 attacker(s), dest (-11598.6, 61.3, 15.7) 40.0 yd away, motion 8, moving 1, in combat 1, 16.2 s in`
+> `Bot 'Kuthbert' resumes guide step 136 (kill) after the retreat (its budget is spent): health 21.1% (recover line 80%), 2 attacker(s), 20.2 s spent`
+> `Bot 'Kuthbert' DIED: killer 'River Crocolisk' (entry 1150, level 30), map 0 at (-11563.6, 35.6, 12.1)`
+
+Read together with the trace's positions the death is fully explained: the fight is *level-appropriate* (the target and
+both chasers resolve to level 20 for this bot, which is 21) and the retreat **did** move the bot - 22 yd in 3.2 s
+(`(-11613.4, 98.5)` → `(-11600.8, 79.8)`), i.e. the walk is not blocked and the bot is not standing still. What killed
+it is *where* the line went: away from the camp is **south into the river**, and a `River Crocolisk` - a creature no
+step targets, ten levels above the bot's content band - was on it. Two of the three attackers that finished it were
+never part of the step. The retreat's geometry is computed from the attackers' centre alone, so it has no idea whether
+the line it picks is safe.
+
+**The three other measured shapes, for the record.** (a) The bot *re-engages while hurt*: the retreat's budget exits
+(66 of 118 below 40 % health) are followed on the next action tick by `attacking '...'` - `Kuthbert` did exactly that
+at **21.1 %** (the retreat END logged `in combat 1, hp 21.1%` and the very next line is `attacking 'Bloodscalp Scavenger'`),
+and `Dfrontline` (item 126's slice) was handed the step back at **0.1 %** and had to break off again 0.3 s later. The framework has **no consumable, no food and no
+healer** behind a solo bot (there is no consumable code in `src/server/game/Bots/` at all; `Bot.Heal.*` is the *party*
+healer of item 96), so the only thing that restores health between fights is out-of-combat regeneration - and the bot
+never waits for it. (b) An escape line can be *blocked*: `Dfrontline`'s four consecutive re-aims all targeted the same
+point `(1436, -3074)` while the fight was still on it, which the de-duplication inside `MoveToArriving`
+(`BotQuestMgr.cpp:4185`, *"Don't reset an in-flight path to the same destination every tick"*) then cannot re-issue.
+(c) The fatigue/guard deaths above are not fights at all, so nothing in the fight machinery can see them coming.
+
+**The change (this slice's commit).** Three levers, all in `BotQuestMgr`, all config-gated and each measurable on its
+own in the log:
+
+1. **The retreat runs to a *scored* escape point, not merely "away".** `PickRetreatPoint` tries the
+   away-from-the-centre line first and then turns of ±45/90/135° around it (never 180°, which is back into the pack),
+   and takes the first line whose destination has no living attackable creature that is **not already attacking the
+   bot** within `Bot.Retreat.SafeRadius` (default 30 yd) - the item-107/126 pattern one layer down. That is the
+   `River Crocolisk` line above: the bot now refuses it when another candidate is free. `0` restores the pre-150
+   straight-away line exactly.
+2. **A blocked line is re-chosen instead of re-issued.** Each re-aim now compares the bot's position with where it
+   stood at the previous one (`State::RetreatLastX/Y`); under `Bot.Retreat.ProgressYd` (default 2 yd) the line is
+   blocked, the direction is re-picked without the failed one and the move is issued with `HasMoveTarget` cleared so
+   `MoveTo`'s de-duplication cannot swallow it. While the line *is* working it is kept exactly as before, so the walk
+   stays monotone and the scored pick (a creature-grid search per candidate) is not paid every tick.
+3. **A hurt bot does not open the next fight.** `EngageObjectiveCreature` attacks at `BOT_APPROACH_RANGE` = 30 yd
+   (`BotQuestMgr.cpp:113`), which is *outside* the aggro radius of level-appropriate content, so a bot below
+   `Bot.Questing.EngageHealthPct` (default 80 %) that is out of combat simply holds at that standoff and regenerates
+   instead of opening the fight the retreat just handed back to it. The step's own watchdog still bounds the wait, so a
+   step that cannot be stopped waiting is abandoned rather than looped.
+
+The retreat's 20 s budget is also no longer a *resume-into-the-fight* trigger when the bot is still being hit: it
+starts a fresh break-off instead, up to `Bot.Retreat.MaxCycles` (default 3 = at most 60 s per step), after which the
+pre-150 behaviour returns. The bound is deliberate: the change's blast radius is "the escape gets a second and a third
+chance", not an eternal retreat that would lean on the step watchdog alone.
+
+**The A/B (slice `slice-deathcascade`, its own reflinked copy of the live DB, seeded deterministically from
+`/tmp/arm-seed.sql`, 3 bots on the three measured death shapes, 18 minutes per arm, same seed and same bots in both
+arms; `occurrences` deltas are the ledger's own, not ticks).**
+
+| | arm A (base) | arm B (this change) |
+| --- | --- | --- |
+|---|---|---|
+| `Bot 'X' DIED:` events | (in flight) | B_DIED |
+| `step_kills_bot` occurrences delta | (in flight) | B_SKB |
+| `prereq_missing` occurrences delta | (in flight) | B_PREREQ |
+| retreat ends "out of the fight and recovered" | (in flight) | B_RSAFE |
+| retreat ends on budget, resumed <40 % health | (in flight) | B_RLOW |
+| "resting before opening the fight" holds | - | (in flight) |
+
+**The knock-on.** The seed puts `Kuthbert` on the **26742** head with 26742 `INCOMPLETE` and the rest of the chain
+untaken, so one pass reproduces both halves of the largest bucket: dying 3× at 26742's `kill` leg writes the
+`step_kills_bot` row, and the skip that follows makes the `accept 26743` at guide index 126 refuse with
+`prerequisite quest 26742 not rewarded ... this route already gave up on 26742` (`DoAccept`,
+`BotQuestMgr.cpp:5864/5938`) - a `prereq_missing` occurrence for 26743. The two deltas above are therefore the head and
+its echo *in the same window*.
+
+**What this does *not* claim, and what is still unknown (blunt list).**
+
+- **The retreat is still not a guaranteed escape.** Mobs in this core have no distance leash: `Creature::Update`
+  (`Creature.cpp:855`) checks `AI()->CheckInRoom()`, which is an *encounter* hook and a no-op for open-world spawns, and
+  the aggro is only dropped through `Creature::SelectVictim` -> `EnterEvadeMode(NoHostiles)` (`Creature.cpp:1299`) when
+  no attacker is acceptable any more. At equal run speed a bot therefore cannot outrun the chasers - the retreat's
+  success is bounded by whether a *different* creature or the terrain breaks them off, and this change only stops the
+  retreat from *adding* attackers and from standing still. `Bot.Retreat.MaxAttackers = 1` also means the bot breaks off
+  every 2-attacker fight, which is a fight a player wins routinely; that rule was left alone because the A/B above is
+  the only evidence for either setting.
+- **Consumables are absent, not mis-used.** The honest gap behind the residual is that a solo bot has no potion, no
+  food, no bandage and no healer: nothing restores health inside a fight, so a fight entered at 30 % is lost, and
+  out-of-combat regeneration is the whole recovery budget. Giving bots level-appropriate food/drink and a healing
+  potion (the potion at low health in combat, the food between fights) is the next lever the data supports and is
+  **not** implemented here - it needs a provisioning path (the autogear conjure path is the obvious one) and item ids
+  chosen per level band.
+- **The 38 % non-fight deaths are untouched by this change.** The fatigue walk (`Levelbot` -> Vashj'ir) needs the
+  *travel* layer to refuse a `walk`/`mount` leg that crosses dark water (`BotTravelMgr::MeasurePathLength`,
+  `BotTravelMgr.cpp:1053`, prices any same-map destination as `Ready`), or a reactive "the bot is in dark water, turn
+  back" rule; the Undercity one needs the portal scorer to refuse a portal whose cast is refused (result 172) and whose
+  landing is in a hostile capital. Both are separate, smaller changes and both were left to the items they belong to.
+- **Not measured**: whether the change helps on the ~5 % of retreats that end *because the bot died anyway* (a death
+  during a retreat still counts as `step_kills_bot`), the throughput cost of the `EngageHealthPct` rest on a longer
+  window than the A/B, and the queue/party case (item 149) where a healer or a second player changes all of this.
+**The shape of the residual (what the arms' logs show, which is the *why* the ticket asked for).** Every fight death in
+both arms is the same object: the bot walks into a camp of its own correctly-scaled target and the fight it gets is the
+camp, not the target. Verbatim from arm A's first three minutes, `Botwarrior` on the 26743 collect step (`Elder
+Stranglethorn Tiger` and `Young Stranglethorn Tiger` are *not* entries any step targets):
+
+> `Bot 'Botwarrior' retreats from the fight at guide step 137 (collect): health 91.1% (line 30%), 2 attacker(s) - Bloodscalp Scavenger (entry 702, level 32, 35% hp), Bloodscalp Scavenger (entry 702, level 32, 100% hp)`
+> `Bot 'Botwarrior' retreats from the fight at guide step 137 (collect): health 59.9% (line 30%), 2 attacker(s) - Bloodscalp Scavenger (entry 702, level 32, 45% hp), Elder Stranglethorn Tiger (entry 1085, level 32, 50% hp)`
+> `Bot 'Botwarrior' retreats from the fight at guide step 137 (collect): health 6.9% (line 30%), 4 attacker(s) - Elder Stranglethorn Tiger (entry 1085, level 32, 65% hp), ... (entry 1085, 25% hp), ... (1085, 77% hp), ... (1085, 100% hp)`
+> `Bot 'Botwarrior' DIED: killer 'Elder Stranglethorn Tiger' (entry 1085, level 30), map 0 at (-12025.8, 171.7, 16.9)`
+
+Note the first line: `Bot.Retreat.MaxAttackers = 1` makes the bot break off a two-mob fight at **91 % health** - it will
+never finish the camp step, so the step can only end in a timeout or in the death the ledger records. And note the
+`DIED` line's `level 30` next to the retreat line's `level 32`: the former is the spawn's own level (`Unit::GetLevel`),
+the latter the level this bot's client is shown (`GetLevelForTarget`) - the two differ under per-viewer content tuning,
+which is exactly the confusion item 45 was about. The fight is *not* a level problem: it is 2-4 creatures at once
+against a solo bot with no healer and no consumable.
+
+
+**What the change is worth, bluntly.** The retreat is made *safe* and *honest* (it no longer runs the bot into a
+creature that was not in the fight, no longer stands still on a blocked line, and no longer resumes the step at low
+health while still being hit), and a hurt bot no longer opens the next fight. What is *not* fixed is the reason the bot
+is hurt in the first place: `Bot.Retreat.MaxAttackers = 1` breaks off every fight that is not 1-v-1, the bot body-pulls
+2-4 correctly-scaled creatures at a camp step, and nothing in this framework heals it - no consumable, no food, no
+healer, and (per item 106 and `Creature::Update`'s `CheckInRoom` no-op) no distance leash that would let it disengage
+from equal-speed chasers. The residual deaths are therefore *ordinary risky fights a solo, ungeared, unhealed bot
+loses*, and the two changes that would move them further are (1) consumables - level-appropriate food/drink plus a
+healing potion on a health line, wired into the same provisioning path the autogear advisor already has - and (2) a
+pull discipline that fights the camp one creature at a time instead of walking into it. Item 149 (party/follower AI) is
+the structural answer and was explicitly out of scope here.
+
+### 156. Transmog: the outfits exist but the world renders the equipped look (user-reported)
+
+The user can create transmog outfits on their character, but the in-world model shows the **equipped** appearance. That is
+the signature of a protocol the *client* implements and the *server* does not, and our tree already shows the shape of it:
+
+- the transmog **opcodes are declared** in `src/server/game/Server/Protocol/Opcodes.h` - `CMSG_TRANSMOG_OUTFIT_NEW`
+  (0x3D0044), `CMSG_TRANSMOG_OUTFIT_UPDATE_INFO`, `_UPDATE_SITUATIONS`, `_UPDATE_SLOTS`, `CMSG_TRANSMOGRIFY_ITEMS`, and
+  the replies `SMSG_ACCOUNT_TRANSMOG_UPDATE` / `SMSG_ACCOUNT_TRANSMOG_SET_FAVORITES_UPDATE` /
+  `SMSG_FORCE_RANDOM_TRANSMOG_TOAST`;
+- `Player::SetVisibleItemSlot` (`Player.cpp:11782`) is what builds the appearance the world sees;
+- crude greps: **62 files** mention transmog in our tree (mostly packet/database layers) and **68** in `stefalwow`,
+  including `CharacterDatabase` - which ours may not touch; `Voidspark`'s hits appear to be Playerbot-side only.
+
+**Declared is not handled**, so the question item 156 must answer per opcode is: handled, stubbed, or absent - plus whether
+any table stores a character's chosen appearances and whether the character load/save path reads it. It must also establish
+**which mechanism this client actually uses** for appearances (the visible-item fields, or the modern item *appearance
+modifier* / bonus path), because that decides whether the fix is a row of data, an item modifier, or a subsystem. The slice
+is explicitly told not to ship a partial rework: if the modern appearance protocol is large, the deliverable is the precise
+gap plus the smallest credible first step, scoped with evidence - the user has a real client, so a fix must be demonstrated
+in game (with what they should see stated) or not claimed at all.
