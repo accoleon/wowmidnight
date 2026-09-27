@@ -4986,3 +4986,33 @@ in its instance script (so it cannot carry the Azure Vault's `z = 0` trap), and 
 was the untouched control for item 128. Caveat found while checking: **no creature in RLP carries a `ScriptName` in the world DB
 either** (`SELECT ... WHERE c.map=2521 AND ct.ScriptName <> ''` is empty), so its bosses are probably unbound the same way - a
 small world-data pass would be needed to make it a fair test, and that is proposed rather than assumed.
+
+**Item 138 shipped (`cb7e8c80b575`, 2 files +21/-4, patch 158): Telash's binding, and an upstream-inherited wrong one.**
+
+- **The encounter's boss is `186737`**, and `199614` is a **second, pacified, unscripted scenery spawn**: `unit_flags 832` =
+  `UNIT_FLAG_UNK_6 | IMMUNE_TO_PC | IMMUNE_TO_NPC`, i.e. "attackable by nobody". The instance had booked
+  `DATA_TELASH_GREYWING` under **the scenery entry** - *"a latent wrong binding, inherited from TC's Leymor-only PR
+  `1baa2f4f39`"*, i.e. not our doing. Corroborated four ways: the script's own constants (`TelashJumpPosition` ~z340 matches
+  186737's arena, 37 yd from its spawn, while 199614 sits at z≈389 on the platform above and ~250 yd away); `stefalwow`'s SQL
+  binds `186737`; 186737's `creature_template_addon` carries aura `389454 'Ice Power'` while 199614 has none (only an emote);
+  and a live probe measured the binding change directly (`BEFORE 199614:Creature-...` -> `AFTER 186737:Creature-...`).
+- **The encounter works**: the probe's trace shows it engages, casts Frost Bomb (`386781`), builds power to 100 and then jumps
+  to the arena centre for the **Absolute Zero** phase (`388008`) with the vault-rune area trigger (`390209` on 197204), keeping
+  its damage throughout. One real, deterministic defect was found and fixed: Absolute Zero could strand the boss (the fix is in
+  the same commit).
+- **What remains unported, and is now doubly recorded**: `Azureblade` (186739) and `Umbrelskul` (186738) have no `ScriptName`
+  and no script file in this tree *or* in `stefalwow` - item 142's sweep will confirm and size them rather than fake a script.
+
+### 143. Prepare Ruby Life Pools as the user's next test dungeon (dispatched as `RubyLifePoolsPrep`)
+
+The user asked for a different dungeon to test, and map **2521** is the recommendation on data: the most content of the four
+Dragonflight dungeons that exist here (**306 spawns / 50 entries** against 2526's 231, 2451's 227 and 2515's 225;
+2516/2519/2520/2527 have zero), one of only two with a script directory in our tree (`DragonIsles/RubyLifePools/`), **no
+boundaries at all** in its instance script (so it cannot carry the Azure Vault `z = 0` trap), and **content tuning that was
+always correct** - it was item 128's untouched control. Its likely defect is the same under-wiring: `SELECT ... WHERE c.map =
+2521 AND ct.ScriptName <> ''` returns **nothing**, so its bosses are probably unbound.
+
+The slice maps the script's expectations to the DB (a **binding table** is half the deliverable), looks for the intended
+bindings in `stefalwow/sql` and in a diff of the two trees **before inventing any**, binds what is missing as world data with
+every row cited, verifies with a live-shaped fight that the instance script is bound and a boss engages, and hands back a
+**`user_test_list`** so the user knows what to try and what should happen. Unported bosses are listed, not faked.
