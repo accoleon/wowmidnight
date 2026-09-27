@@ -2297,6 +2297,36 @@ fallback, dungeon 2356 (Neltharus) named as missing from the finder's pool witho
 **0** complaints and the same 84 templates as the unpatched baseline, so the check is a no-op on current data and
 simply cannot let the `(0,0,0)` class back in silently.
 
+**The mechanism, confirmed line for line against the live log.** The release's condition is
+`state == LFG_STATE_QUEUED && !botPlayer->GetGroup()`, and a bot that has just **accepted a proposal** satisfies both
+halves: accepting does not create the group (the group appears when the proposal resolves), and `LFGMgr::RemoveProposal`
+had re-queued the bots in that window. So the sweep read the four bots it had just *placed* as leftovers and called
+`LeaveLfg` on each; four leaves took the group of five down to one member and it disbanded - which is why the bots had
+no leader to follow and the client kept a stale party frame.
+
+**A/B on its own stack** (a synthetic non-bot session queuing as healer, the same trick as before), reproducing the live
+log's shape exactly:
+
+```
+A (unpatched):  Bot 'Everard'/'Levelbot'/'Furybot'/'Trailbot' accepted LFG proposal 2 (Proposal).
+                The dungeon 2356 wait of 'Amelia' is over (now proposal, was none), but 4 bot(s) ... kept until they resolve.
+                Bot 'Trailbot'/'Furybot'/'Levelbot'/'Everard' left the dungeon 2356 queue: the wait ... is over.
+                The dungeon 2356 wait of 'Amelia' is over (now proposal, was none); its fill is released.
+B (fixed):      ... the four accepted, then each named once:
+                Bot 'Levelbot' stays in the dungeon 2356 queue: it is a bot this fill placed, and the wait of 'Amelia'
+                ended in the finder's handshake (proposal), so it is not the leftover this sweep releases.
+                -> no `left the dungeon ... queue` line anywhere, and the console still shows
+                   `Bots: 4 logged in, 4 queued by this manager` with `| Trailbot | ... | Tank, Leader | 2356 | ... |
+                   2356 (wait fill) |` for each.
+```
+
+**And the third case the slice checked:** when the wait comes back, the same bots are reused (the fill is not
+re-created), and the group that resolves is *not* touched - the `MATCH! Group formed` line and the group's member rows
+are intact afterwards.
+
+**What this closes for the user:** with this patch the party survives the dungeon entry, and together with patch 0107
+(the client-facing role id) and patch 0108 (a bot in an instance holds its route and follows the group), the whole
+user-facing set is live - the next client run is the test, and the promote carrying all three has gone out.
 ### 80. The group fill gets the party right and the human's role wrong — ✅ **fixed 2026-09-26** (patch 0107)
 
 The user (`Amelia`, level-16 paladin) queued in the Dungeon Finder **as healer**. Within seconds the fill queued four
@@ -2376,7 +2406,7 @@ the pre-existing `Leveling` follow already follows humans). The instance-guide e
 run (no demon hunter was levelled into 1493). Battleground/arena maps are instanceable and would also be held+following
 (untested; the framework has no BG path). Combat inside the instance still runs - only movement and the quest route
 freeze.
-### 81. The group fill dissolves the party it just completed (new 2026-09-26, from the user's live client run)
+### 81. The group fill dissolves the party it just completed — ✅ **fixed 2026-09-26** (patch 0109)
 
 The user queued as healer, the fill produced 1 tank + 3 damage, the proposal formed, the bots accepted, and all five
 entered The Wailing Caverns - and then the party fell apart server-side while the client kept a stale party frame.
