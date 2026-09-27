@@ -3192,3 +3192,26 @@ Follow-on from item 106, and the piece that would actually stop the deaths. Thre
    so record it rather than doing it.
 Route 1 is the honest first step and it composes with the shipped retreat (which buys the time to disengage) and with the
 assist (which is what makes a 5-mob pack survivable when the party fights together).
+
+**Item 105 solved (`33a8b342ae` + its SQL, now live): the `no_starter` bucket is closed, and 111 of its 224 hits were not
+defects at all.** The slice triaged the 25 open rows into five groups and verified its own work the rigorous way - it
+recomputed the compiled route index from `bot_guide_step` and matched the ledger's `step_index` for all six quests it
+worked, so each bot was parked on exactly the right step:
+- **A (2 rows / 6 hits)**: a `QUESTGIVER`-flagged NPC with **zero** `creature_queststarter` rows standing on the client's
+  own accept marker, which the guide's own talk step names (`1153` Torren Squarejaw for quest 13661, `1449` Witch Doctor
+  Unbagwa for 26598) -> **three missing world relations authored**, and a *code* fix: `BotQuestMgr` now prefers the quest's
+  own `creature_queststarter` over a **stale talk leg** (+47/-2);
+- **B (5 rows / 22 hits)**: the same shape via the item path - a start item with only `QuestRequired=1` loot rows and a
+  giver missing one row of his run (`42425` Captain Alpert, who starts 26295/26297/26319 and ends 26292/26595/26296/26297);
+- **C (1 row / 1 hit)**: a start item with no loot row anywhere, which the guide kills the dropper for (`43454` "Good-Boy"
+  Bruce, item 59143) -> **the loot row authored**;
+- **D (13 rows / 111 hits) - *not a defect*: the item IS obtainable** (a live loot row with `QuestRequired=0`); those were
+  recordings from *before* the item path existed, so they were closed as stale/superseded. **This is the honest headline:**
+  the largest part of the bucket was measurement debris, not broken content;
+- **E (4 rows / 7 hits) - not ours / blocked**: Dragonflight - 65995's dropper (186777) has no spawn in this DB,
+  72267/72268/72269 have no client-data source *and* no relation, and the guide's accept is an **unspawned** Scouting Map
+  (`GAMEOBJECT_TYPE_GENERIC`), while 72269's marker NPC starts only 72406. Classified, not fixed.
+Live result: the three relations and the loot row are in the world DB (`creature_queststarter 1153->13661, 1449->26598,
+42425->26296`, plus `creature_loot_template(43454, 59143, 100, QuestRequired=0)`), the triage SQL closed the bucket, and
+`no_starter` now reads **open 0 / fixed 70 (224 hits)**. A/B on its stack: BEFORE = `no quest giver id (guide named none,
+world DB has no source of any kind)` at the accept step; AFTER = `Bot 'Jonah' accepted quest 26598` with no new row.
