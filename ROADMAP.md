@@ -4174,3 +4174,29 @@ Only then a fix, and only one the numbers support - a camp-size gate on the appr
 interaction - with negative controls that a single target behaves exactly as before and that a **quest-required** pack is
 still engaged (otherwise the route would stall). If the honest conclusion is that the residuals are ordinary risky fights
 and the machinery is already right, that is the answer to prove with the rate.
+
+## User corrections, 2026-09-27 (three, and two of them close open items)
+
+1. **Chromie Time's client rendering: verified by the user ~12 h before this note.** Item 65/67 recorded that "only a real
+   client can confirm the rendering" - it now has. That gap is closed; no further client check is needed for the timeline.
+2. **The LFG era mask (item 68): closed by the user's observation.** As a **Dragonflight timewalking character** (`Amelia`),
+   the LFG offers **only** `Random Dungeon (Dragonflight)` - so the era mask *is* applied. The item's open note ("`Amelia` is
+   `df` yet queued `Random Classic Dungeon`") described the state *before* patch 0075 restored the random pool; with the pool
+   restored and the mask filtering, the observable matches the design. Item 68 is done - no bug.
+3. **The LFG flow itself: the user is right, and my instruction was wrong.** Their words: *"the dungeon run should NOT work
+   like this. i want to be able to use LFG and they join my group automatically. I should not need to invite bots manually to
+   do so. It was originally a workaround you suggested before the bots group-filling was fixed."* Telling them to `.bots
+   invite` / `/invite` was the pre-fill workaround, not the feature. The feature exists and is wired for exactly this:
+   `BotLfgMgr` runs a fill sweep on its own clock (its comment: *"How long one waiting human is left alone between two fill
+   attempts. The sweep runs on its own clock..."*) and the live config means "fill a waiting human's queue"
+   (`Bot.Dungeon.Enabled = 1`, `QueueWithoutPlayer = 0`, `DungeonId = 0`, `PartySize = 5`).
+
+### 127. The LFG must fill a human's group with no manual invites (dispatched as `LfgAutoFill`)
+
+The user's report is the spec: queue through the LFG as a human, and bots join the group **automatically**. The live
+`status` output already points at a concrete blocker - **7 bots sit in the LFG `in dungeon` state while questing on the
+mainland**, a stale state that removes them from the fill candidate pool (this is the **stuck watchdog** item 49's gap lists
+as still open). The slice proves the fill end to end with **zero manual invites**, fixes the stale state (with the candidate
+pool counted before and after), confirms what `QueueWithoutPlayer = 0` / `DungeonId = 0` mean for a *human's* queue, and
+reports exactly what the user should see in-game - and if anything in the code still makes an invite necessary, that is the
+bug to fix rather than to document.
