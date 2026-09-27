@@ -5418,91 +5418,33 @@ The lesson worth keeping: **the live config is hand-maintained and `worldserver.
 a `Bot.*` setting is complete in the series and still invisible on this server until someone adds the line here. Add the
 live-config line in the same pass as the dist entry, or the next rebuild will log it as missing.
 
-## 148 - the live worldserver was in a crash loop (`BotGuideMgr::ReloadLethalGuides`), stabilised with bots off
+## 148 - SOLVED: bots were logging out after the maps unloaded (shutdown crash, not a questing crash)
 
-Found while smoke-testing the rebuilt image, and it was **not** caused by the rebuild. `coredumpctl list` recorded
-**6-8 SIGSEGV cores in ~3 minutes**, every one the same frame:
+**Two of my conclusions in the first write-up were wrong, and the slice that reproduced it corrected both.**
 
-```
-Stack trace of thread 56:
-#0  0x000055ab4467e3d0  (/usr/local/bin/worldserver + 0x153d3d0)
-#1  0x0000000000000000  (n/a + 0x0)        <- a virtual call through a null/dead pointer
-```
+**1. The symbol was wrong.** I resolved `worldserver+0x153d3d0` against the *image* binary and got
+`BotGuideMgr::ReloadLethalGuides`. The slice found the 9 cores span **three different containers**, that only one is at
+that offset, and that it is the `wow-azurecast-worldserver` one - whose own binary (build-id `173e81a2...`,
+`stacks/azurecast/deploy/worldserver.prev`) has `0x153d3d0` inside `std::deque<BotGuideRoute>::emplace_back`, called from
+`BotGuideMgr::LoadRoute`. `addr2line` against a different build gives the **nearest symbol, not the fault**. Lesson:
+always resolve an offset against the exact binary that produced the core (or the build-id-matched one), never a sibling
+build - the layouts differ.
 
-`addr2line -e <the running binary> -f -C 0x153d3d0` (and four neighbouring offsets) resolves to
-**`BotGuideMgr::ReloadLethalGuides()`**, introduced by `b915c3ce16` (roadmap item 118) - i.e. **not** by patches
-0157-0160. The worldserver's own log immediately before a death reads:
+**2. There was no crash loop, and `Bot.Enabled = 0` fixed nothing.** Every `docker stop`/recreate **with bots online**
+crashes: `Object.h:411 in GetMap ASSERTION FAILED: m_currMap` (core = SIGSEGV, because `Crash()` is a deliberate null
+write), stack `World::~World() -> ~WorldSession -> LogoutPlayer -> OutdoorPvPMgr::HandlePlayerLeaveZone ->
+player->GetMap()`. So the six-to-eight cores in three minutes were **one core per container stop** during my rebuilds and
+recreates, and "bots off = stable" held only because that container was never stopped again. The `_SaveInventory` /
+`pure virtual method called` / `Caught signal 6` lines I read were **other threads in the same teardown storm**, not a
+questing failure. `Bot.Enabled` is back to `1`.
 
-```
-Player::_SaveInventory: Player 'Conjurus' (Player-1-00000017) has incorrect values (Bag: 255, Slot: 0) for the item
-  (Item-1-0-00000000000AC02E, State: 2). The player doesn't have an item at that position.
-pure virtual method called
-terminate called without an active exception
-Caught signal 6
-```
+**The cause**: commit `8a2ef9cf27` keeps socket-less bot sessions registered until `RequestBotLogout()`, so the shutdown's
+`KickAll()` + `UpdateSessions(1)` leave them in `World::m_sessions`; `MapManager::UnloadAll()` then runs `Map::~Map()`
+(`RemoveFromWorld`/`ResetMap` on every player still in a map) and `World::~World()` finally deletes those sessions - i.e.
+logging out a player whose map is already gone.
 
-The restarts were invisible until now because `docker-compose.yml`'s `restart: unless-stopped` replaces the container
-and both appenders open their files with mode `w`, so each boot destroys the previous boot's evidence - the same reason
-item 147's "died mid-load" story could never have been true.
-
-**Stabilised, not fixed.** `Bot.Enabled = 0` in `configs/worldserver.conf` + a recreate gives `Bot framework disabled
-(Bot.Enabled = 0)`, `World initialized in 0 minutes 9 seconds`, `RestartCount = 0` and **no new cores**, so the crash is
-in the bot framework's path. The live server is therefore **up with the bots offline** - a deliberate trade-off (a stable
-server beats twenty crash-looping bots) that must be reverted once the fix is proven.
-
-**The fault and its leading cause.** `ReloadLethalGuides` is called from two places: `BotGuideMgr::Load:330` (startup) and
-**`BotQuestMgr.cpp:4086`, a live bot's questing path** on a *leave*. It begins `_lethalGuides.clear()` and refills that
-member map from `CHAR_SEL_BOT_LETHAL_GUIDES`, while `SelectRoute` and the lethal-guide refusal read the same map - so the
-leading hypothesis is a **data race on that map**: a bot thread clears it while another reads, and a reader ends up
-calling a virtual on a destroyed element (`#1 = 0x0`). It fires often now because the ledger holds **105
-`step_kills_bot` rows**, i.e. bots dying in guides, which is exactly what drives the leave path. Dispatched as item 148
-with the reproduction recipe, the cores and the before/after bar (the live stack managed 6-8 crashes in 3 minutes).
-
-**Item 45 re-verified (2026-09-27) - it was already shipped as patch 0073 and the dispatch premise was stale.** A slice was
-sent to implement per-viewer scaling and correctly reported it as already closed, then re-verified it independently on its
-own slice stack: `Creature::GetViewerScalingLevels` resolves the spawn's `ContentTuningID` through
-`GetRedirectedContentTuningId(tuning, viewer->m_playerData->CtrOptions->ConditionalFlags)` and `Creature::GetLevelForTarget`
-computes `clamp(viewerLevel + ScalingPlayerLevelDelta, viewerBand) + ScalingLevelDelta`, with the viewer's band *replacing*
-`m_unitData->ScalingLevelMin/Max`; the client side is `ViewerDependentValue` specializations for `Level`, `EffectiveLevel`,
-`ScalingLevelMin` and `ScalingLevelMax` fed into the update serializer, and per-viewer blocks were already the architecture
-(`Map::SendObjectUpdates` builds one `UpdateData` per receiving player). The **live proof is the user's own description of
-retail**: one `Stranglethorn Tiger` (entry 682, spawn level 30, tuning 18) on one map in one phase, all four viewers in
-Chromie record 16, seen at **level 60 / 24 / 25 / 12** with hp x4.024 / 0.768 / 0.814 / 0.140, armour x6.910 / 0.923 /
-0.935 / 0.639, damage x4.382 / 0.734 / 0.781 / 0.158 and base kill XP 315 / 123 / 140 / 75 - the 25-byte update block
-differs *only* in the two level dwords. Controls: three level-18 viewers on one spawn are byte-identical; taking a viewer
-out of the timeline reverts it to the spawn's own band (level 30, all multipliers exactly 1.000, XP 0) while the other
-viewer stays scaled; and the console-free form is in the bot log itself -
-`attacking 'Kurzen Jungle Fighter' (entry 937, ..., level 30 (for this bot 20), bot level 20)`.
-
-The boundary is recorded, not papered over: health is one shared pool per spawn (each attacker's damage is measured against
-their own multiplier, but a low-level viewer's client draws the high-level creature's bar), damage with no attacker is not
-re-scaled, NPC-vs-NPC uses the spawn's band (there is no viewer), `QUERY_CREATURE` carries no level (the client's level
-comes from the per-viewer update fields), and the 274 `Creature::GetLevel()` call sites stay per-unit by design against
-53 `GetLevelForTarget` ones.
-
-**145 shipped (commit `f95907a`, `local_sql_fixes/world/2026_09_27_12_world_azure_vault_trash_casts.sql`, applied live).**
-The Azure Vault's post-Book trash now casts - and the slice that did it **refuted item 142's inference in both
-directions**, with a controlled experiment rather than a reading:
-
-* **`creature_template_spell` is neither what makes a creature cast nor the client's spell list.** Its only readers are
-  `CombatAI`/`CasterAI`/`TurretAI`, the charm/vehicle action bars, `PassiveAI` triggers, `ScriptedCreature::SelectSpell`
-  and `Creature::HasSpell`; nothing sends it to a client.
-* **The silence was an empty `AIName`.** `CreatureAISelector::SelectAI` (`CreatureAISelector.cpp:30-107`) tries the
-  ScriptName first, then the `AIName` factory, and an *empty* one falls through to the max-permit check, where a hostile
-  non-civilian gets `AggressorAI` - whose `UpdateAI` (`CombatAI.cpp:39-42`) is literally `UpdateVictim()`. No cast path
-  exists, so rows in that table would be read by nobody.
-* **The experiment that settled it** (fix reverted, one entry): `creature_template_spell` (186741,0,371306), (186741,1,
-  386546) added with `ainame=[]` -> **0 casts** in the probe window, while the same log carried 52 engagement lines and 17
-  casts by the unchanged scripted Arcane Tender (191164). With `SmartAI` plus the same rows the mob casts them **44x/3x**.
-
-**The fix is pure world data** (no inner-repo change): `AIName = 'SmartAI'` on the **10** trash entries plus **17**
-`smart_scripts` rows (25 rows in the file), with the spell ids taken from the user's own reference and **every one
-re-checked against the client's `SpellName.db2`** (21 ids; e.g. the guide's *"186740 Arcane Construct's 387067 Arcane
-Bash frontal"* is `SpellName 387067 = 'Arcane Bash'`). Blast radius measured: all 17 entries spawn **only** on map 2515,
-none carries a `ScriptName`, and the negative control `187242` is untouched in the live DB (`AIName` still empty). The
-core's own SmartAI validator accepted every row. Verified live after the updater reapplied the file: `AIName` = `SmartAI`
-for the 10 trash entries, 17 script rows present, and `World initialized in 0 minutes 9 seconds`.
-
-Still deferred (recorded, not faked): the three boss AIs (`Azureblade`/`Umbrelskul` unported in this tree, in `stefalwow`
-and upstream alike), `Sindragosa`'s three dead teleport options, the four cosmetic book copies and the five `Archival
-Parchment` goobers. Item 148 (the crash loop) is the only open item with the bots off.
+**The fix (patch 0161, `4a62116b69`, `World.cpp` +17)**: `BotMgr::Shutdown()` - written long ago and **never called** -
+is wired into `World::KickAll()`, so bots log out *before* the maps unload. Verified both ways by the slice: before, each
+stop asserted in `Object::GetMap` and left a core; after, two consecutive stops with bots online log
+`Halting process...` and exit with no assert and no core, **and the bots still quest**. Note for future slices: a
+throwaway stack on a tree without that patch will keep emitting these cores on every dev-loop restart.
