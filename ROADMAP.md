@@ -5071,3 +5071,26 @@ the build took 6 s.
 - **Operational note worth keeping**: `local_sql_fixes/world/` is bind-mounted **read-only into every slice stack**, so a file one
   slice writes is auto-applied to its siblings' stacks at their next worldserver restart. That is why the slice scoped its own
   file to map 2515's 187160/187139 rows only - a good default for any world-data slice while several run at once.
+
+**Item 140's blast radius proven, and the *real* missing content named.** The slice answered all three questions with
+measurements:
+
+- **Not a family**: `creature_addon.auras LIKE '%375407%'` matches **exactly 11 rows, all on map 2515** (the 9 `187160 Crystal
+  Fury` and 2 `187139 Crystal Thrasher` spawns) and **no other creature anywhere in the world DB** carries it.
+- **Per-spawn, with no collateral**: the aura is on `creature_addon` rows keyed by guid; `creature_template_addon` has **no row
+  at all** for 187160/187139/196116/196117; and **each of those four entries is spawned on map 2515 only** - so *"clearing it
+  cannot reach any other creature"*. The negative control is equally precise: map 2515 has **zero per-spawn `177645` rows** (the
+  `Conjured Lasher`'s Submerged aura is template-level on 196102), so a rooted-by-design creature is structurally untouchable by
+  the fix.
+- **The label is honest**: *"is a missing script supposed to clear it? Honest answer: unproven, and I will not claim
+  otherwise."* Measurable: no `AIName`/`ScriptName` for those entries, **zero `smart_scripts` rows for *any* creature on map
+  2515**, no `spell_script_names`/`spell_area` row for 375407, `stefalwow`'s AzureVault tree holding only the three bosses, and
+  the wowhead reference describing the mobs **purely as fighting casters** (Piercing Shards / Splintering Shards) with no
+  dormant/wake mechanic. So the change is labelled in its SQL header as **a data fix standing in for unimplemented content**,
+  not as a reproduction of a retail mechanic - which is the right call and the right wording.
+
+**The missing content it implies, now named**: the **awake twins `196116`/`196117` exist with identical model and tuning** to
+the dormant `187160`/`187139`, which is the shape of a **dormant-trash-that-wakes** mechanic: the dormant entry is placed, the
+awake one appears when something wakes it, and this branch has neither the script nor the trigger. Clearing the aura makes the
+placed mobs fight, which is what the user needs; *implementing the wake* (if the two entries really are a pair) is content work,
+and it is recorded as such rather than implied by the fix.
