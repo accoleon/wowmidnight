@@ -5094,3 +5094,33 @@ the dormant `187160`/`187139`, which is the shape of a **dormant-trash-that-wake
 awake one appears when something wakes it, and this branch has neither the script nor the trigger. Clearing the aura makes the
 placed mobs fight, which is what the user needs; *implementing the wake* (if the two entries really are a pair) is content work,
 and it is recorded as such rather than implied by the fix.
+
+**Item 142 shipped (outer `bd0e457` + `e784cec`; `docs/reference/azure-vault-audit.md`, 267 lines): the whole dungeon in one
+inventory, which is what the user asked for after three consecutive surprises.**
+
+The audit covers **all 44 spawned creature entries** (faction, `unit_flags`/2/3 with the bits the core strips, `flags_extra`,
+`StaticFlags1..8`, `AIName`, `ScriptName`, spawn `MovementType`, `RegenHealth`, spawn auras, **the AI this core actually
+selects**, whether a script exists in this tree / in `stefalwow` / nowhere, and a verdict each), **all 19 gameobjects**, the
+encounters, **every gossip menu and whether its action is wired**, and the doors/areatrigger/instance hooks. Its own header is
+the instruction to keep: *"Read this before adding Azure Vault content. It says what already works, so the next surprise is a
+line in this table rather than another round trip."*
+
+What it establishes, beyond the three fixes already landed:
+- **The `196116` defect was worse than "no faction"**: `ObjectMgr.cpp:1022-1027` rewrites an unset faction to the FRIENDLY
+  `35` (`FactionTemplate.db2` has no id 0), so six of the map's fifteen Crystal Fury spawns could neither attack nor be
+  attacked. Fixed to `14` (the Monster faction its sibling `187160` uses), with an A/B that used the updater's *own* log line
+  (`Creature (Entry: 196116) has non-existing faction template (0)`: present before, gone after, back on revert, gone again).
+- **Not everything the user saw was broken**: `196117`, `196102` (Conjured Lasher) and `187154` are faction 16 with no aura and
+  **aggro and melee correctly** - the audit measured a bot being fought by a Curator and a Thrasher pre-fix. Precision here is
+  what makes the rest trustworthy.
+- **The other ten post-Book trash entries** (`186740 186741 187155 187240 187242 187246 189555 190510 191739` +
+  `187159`/`188100`) are hostile, `AggressorAI`, aura-free and script-less: they aggro, chase and melee but **cast nothing**.
+  The audit attributed that to `creature_template_spell` being empty for all 44 entries - which is an *inference* about a table
+  that is the *client's* spell list, so **item 145 is dispatched to settle it with the code** and then give the mobs the
+  caster behaviour the reference describes (Piercing Shards / Splintering Shards).
+- **`Sindragosa` (197081) has a dead interaction too**: gossip `29759` carries **three teleport options with no handler**, she
+  is spawned from instance start while retail places her after Leymor, and the destinations are not in this DB at all
+  (`spell_target_position` has no map-2515 row). Folded into item 145.
+- **`StaticFlags1..8` are zero for every entry on every difficulty** (checked per row at 0/1/2/23, not just difficulty 0),
+  `creature_static_flags_override` is empty, and **`smart_scripts` has no row for any creature on the map** - with a
+  collision caught: entryorguid `190510`/source_type 1 belongs to the *gameobject* of that id, not the creature.
