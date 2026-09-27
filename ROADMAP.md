@@ -2458,6 +2458,33 @@ proposal/group' (leave it alone) from 'a genuine leftover still QUEUED on its ow
 and a release firing while the wait is already `DUNGEON` must not touch the formed group. Acceptance includes a
 negative case so fills cannot leak.
 
+### 83. A quest give-up burned the next quest's first step (new 2026-09-26, from the Cape chain lead) — ✅ **fixed** (patch 0110)
+
+**The lead's own hypothesis was the wrong one, and the slice disproved it before answering.** The question was whether a
+step group's rows run accept-before-turn-in. Measured on the live DB: `CHAR_SEL_BOT_GUIDE_STEPS` orders by
+`step_order, id`, **12 995** `(source, guide, faction, step_order)` groups hold both an accept and a turn-in, and of the
+**4 078** pairs where the accept's `PrevQuestID` is the turn-in's quest, **4 073 are turn-in-first** and only 5 are
+accept-first. The Cape's ids are turn-in-first, so the order was fine - and the five accept-first groups are why the fix
+still had to make that case self-heal.
+
+**The real defect:** `BotQuestMgr::RewindToQuestObjectives`' give-up called `AdvancePastQuest` (leaving the cursor on the
+first step *after* the quest's own block) **and then returned false**, so its only caller - the turn-in-timeout block -
+fell through to its own `Advance()` and **moved the cursor a second time, burning exactly the next quest's first step**.
+In the Cape that step is `turnin 26819`; the log shows `step 47 (turnin) timed out after 1000 ms, skipping`, and the
+step after it, `accept 26808`, then recorded `prerequisite quest 26819 not rewarded (it is complete)` - a quest the bot
+had finished and would have handed in one step later.
+
+**The fix, two halves:** (A) the give-up now *reports* that it moved the cursor (`return true`), so the caller cannot
+advance twice - that alone removes the skips; (B) `DoAccept`'s Prerequisite refusal now **walks back** to a prerequisite
+the route still owes and whose steps sit behind the cursor (`RewindToPrerequisite`: its turn-in if the quest is COMPLETE,
+its accept if NONE, its objective step if INCOMPLETE), once per prerequisite per route pass (`State::PrereqRewound`), and
+writes the ledger row only if that walk cannot fix it. (B) is what makes the five accept-first groups - and any cursor
+that resumes *inside* a group - self-heal instead of recording a defect.
+
+**A caveat the slice proved rather than assumed:** the live rows' `step_index` values are the **interleaved, pre-0103**
+route's numbering (the faction route numbers the same steps 10/11/15/26/46/48/52 where the stale rows say
+22/23/29/51/94/96/101), i.e. the binary that wrote them predated the faction fix. The mechanism reproduces 1:1 on the
+faction-filtered route, so 26808/26809 are not merely a 0103 artifact - the fix is needed on its own.
 ### 82. A bot inside an instance runs its open-world route — ✅ **fixed 2026-09-26** (patch 0108)
 
 While the party stood in The Wailing Caverns (map 43), the controller kept advancing each bot's **open-world** route and
