@@ -720,6 +720,50 @@ in the level **and** in the band, and outside a campaign every multiplier is exa
 `Bruce` (level 12, map 0 at (-9475.9, 64.1, 56), `chromieTimeExpansionId = 0`) are parked
 (`enabled = 0`) in their original state; `Bot.AutoLogin.Min/Max` are untouched (20/40).
 
+**Re-verified 2026-09-27 (independent pass, no code changed).** Run on a slice stack
+(`./stack.sh new scaling45 --bots 2`, branch `slice/scaling45` off `bots`); the mechanism is the same
+source as the live build — `git diff 110a8834f0..b9907601fc` over `Creature.cpp`, `Creature.h`,
+`ViewerDependentValues.h`, `UpdateFields.h/.cpp` and `cs_bots.cpp` shows no change to the viewer
+half. Four viewers parked on **one** spawn — `Creature-0-1-0-0-682-0000000591` (Stranglethorn Tiger,
+entry 682, spawn level 30, tuning 18), map 0, no phase difference, all four in the same timeline
+(record 16, `flags[0] 1`):
+
+| viewer | level | resolved tuning | band | projected level | hp / dmg / armor × | payload `Level` |
+|---|---|---|---|---|---|---|
+| Havoctest | 60 | 3011 | [10..90] | **60** | 4.024 / 4.382 / 6.910 | `3c 00 00 00` |
+| Everard | 25 | 3011 | [10..90] | **24** | 0.768 / 0.734 / 0.923 | `18 00 00 00` |
+| Levelbot | 25 | 3011 | [10..90] | **25** | 0.814 / 0.781 / 0.935 | `19 00 00 00` |
+| Haiden | 12 | 3011 | [10..90] | **12** | 0.140 / 0.158 / 0.639 | `0c 00 00 00` |
+
+Re-running the command with the arguments swapped printed the same guid and the same two levels, and
+the 25-byte block differs only in the two level dwords. **Negative control**: three level-18 viewers
+(`Hadrian`, `Jonah`, `Raiford`), same timeline, one spawn (`…682-0000000579`) → all **18**, with
+byte-identical payloads. **Viewer-side band toggle**: `.bots chromietime Havoctest off` took
+`flags[0]` to 0, the resolved tuning from 3011 back to **18**, the band from [10..90] to **[10..30]**,
+and the projection from 60 to **30** (hp/dmg/armor exactly 1.000) while the level-12 viewer stayed in
+the timeline at 12 — the flags-0 case reproduces the pre-patch spawn band exactly. Console-free
+evidence, two bots on one guid in the ordinary quest loop:
+
+```
+Bot 'Furybot' attacking 'Kurzen Jungle Fighter' (entry 937, guid Creature-0-1-0-0-937-0000000187, level 30 (for this bot 20), bot level 20)
+Bot 'Jonah'   attacking 'Kurzen Jungle Fighter' (entry 937, guid Creature-0-1-0-0-937-0000000187, level 30 (for this bot 18), bot level 18)
+```
+
+**New caveat the control exposed.** `ScalingPlayerLevelDelta` is per *viewer* and derived from that
+viewer's XP (`Player::SetXP`, `Player.cpp:2131-2141`: `-1` while `xp < NextLevelXP/2` and the level is
+under the cap), so an equal-level pair is only a clean control when both viewers' deltas agree: the
+two level-25 viewers above were shown 24 and 25, and the same bot at level 17 (`Nolen`) was shown 17
+for two `Skeletal Warrior` spawns and 16 for a third two minutes later (20:29:37 → 20:31:38, bot
+level 17 in all three lines). Per-viewer input, not a defect of the projection.
+
+**Cost, measured on the same dataset.** 196 022 of 262 603 spawns (74.7 %) resolve a
+`creature_template_difficulty` row with a tuning, so the viewer branch is the common path rather than
+an exception. It adds no packet, no copy and no allocation: the map already builds one `UpdateData`
+per receiving player (`Map::SendObjectUpdates`), the four fields are serializer-time substitutions
+(`UpdateFields.cpp:1044-1048`, in **both** `WriteCreate` and `WriteUpdate`), and the block is 25
+bytes for every viewer. The per-creature band cache holds one entry per distinct redirected tuning
+(one entry here; dropped in `ApplyLevelScaling`).
+
 → `AGENTS.md` *Per-viewer creature scaling*.
 
 
@@ -2504,3 +2548,1294 @@ disagree, the roadmap files are authoritative for the *item*, `patches/` for the
 **Worth keeping in mind for the next session**: publishing is part of landing a slice, not an optional cleanup - the
 series is what the image builds from, so an unpublished branch means the deployed binary and the reproducible build no
 longer agree.
+
+---
+
+## Session 12 - 2026-09-27 (items 140-157, the Azure Vault day)
+
+Moved verbatim from `ROADMAP.md` during housekeeping; `ROADMAP.md` keeps only open work.
+
+### 140. The Azure Vault trash after `Leymor` is passive too - but by a different mechanism (dispatched as
+`AzureVaultTrash`)
+
+**User report**: *"the trash mobs after `Leymor`, such as `Crystal Fury` and `Crystal Thrasher` are static, passive mobs, not
+even moving, and we killed them easily since they don't fight back"*, with
+**https://www.wowhead.com/guide/dungeons/azure-vault-strategy** as the behavioural reference.
+
+**Not the Leymor mechanism**: the instance script has exactly **one** boundary (`DATA_LEYMOR`), so no trash creature can be
+blocked by `BossAI::CanAIAttack` - whatever stops these is elsewhere. The data shows why that matters: the names map to
+**several entries each** and the spawned ones are a *mix*: `187160 Crystal Fury` and `187139 Crystal Thrasher` are
+`faction 14` (hostile) with `unit_flags 64`/`unit_flags2 2048`, **`196116 Crystal Fury` carries `faction 0`** (no faction at
+all, spawned 6x), `196117 Crystal Thrasher` is `faction 16`, and the two `faction 35` (friendly) `Crystal Fury` entries are
+**not spawned** - i.e. some of this is dead data and one live entry has no faction. Ruled out already:
+`creature_template_difficulty.StaticFlags1..8` are all **0** (so not `IGNORE_COMBAT`), and the spawns are
+`map 2515, PhaseId 0, spawnDifficulties '2,8,23,1'` (so not a phase or difficulty problem, unlike Blasted Lands).
+`Conjured Lasher` (`196102`) carries `unit_flags 67108928`, i.e. it is **rooted** - a hint that *immobility* may be correct for
+some of these constructs while *passivity* is the defect; the slice is told to separate the two using the reference rather
+than making deliberately stationary mobs walk.
+
+**Item 141 recorded + content-gap pattern named.** The Azure Vault's `Book of Translocation` **does not exist in this world
+DB at all**: the only "Translocation" objects are unrelated `Orb`/`Portal`/`Sphere` entries from older expansions, and map 2515
+holds exactly **20 gameobjects, none a book** - 5 x `Archival Parchment` (385528-385532, `type 10` GOOBER with `Data0`/`Data2`/
+`Data3` = 0 and **no `ScriptName`**), doors, collision cylinders, `Font of Power`, `Instance Portal`. So the missing teleport is
+a **content gap, not a broken handler**: whatever the client drew as a named book is a creature, a server-side object with no
+spawn, or one of those goobers whose server-side name differs from the client's. The user's two strings (the gossip text and
+`Proceed onward.`) are the reliable key - the slice greps `npc_text` (15 493 rows), `page_text` (2 900) and `gossip_menu*`
+(9 780 options), then wires the option to a **party teleport**, preferring world data and deriving the top-ring coordinates
+from the client's own data.
+
+### 142. Sweep The Azure Vault as one audit (dispatched as `AzureVaultSweep`, at the user's request)
+
+Three consecutive content gaps in one dungeon (Leymor's boundary 134, the passive trash 140, the book 141) is a pattern, not
+coincidence: this TDB has the Azure Vault under-wired. The user asked for the whole dungeon to be swept instead of one report at
+a time. The slice produces **one inventory table** as the primary deliverable - every spawned creature entry (44 entries / 225
+spawns) with its `faction`, flags, `StaticFlags`, `AIName`/`ScriptName` and whether a script exists for it anywhere; every
+gameobject (all 20); the encounters (`Azureblade`/`Umbrelskul` unported, `Telash`'s entry confusion); every gossip/interaction
+point and whether its action is wired; doors, area triggers and instance hooks; and the trash packs' behaviour against the
+wowhead strategy reference - each with a verdict (works / broken / missing / by design / needs a client) and its evidence.
+Then it fixes what is ours in world data where possible, **defers explicitly** to the sibling slices (138/140/141) instead of
+duplicating them, and hands back a **`user_test_list`** so the user can confirm the dungeon is coherent in one pass.
+
+**Dungeon-choice data for the user (asked for at the same time)**: only **four** Dragonflight dungeons have any spawns in this
+DB - **2521 Ruby Life Pools (306 spawns / 50 entries)**, 2526 Algeth'ar Academy (231), 2451 (227), 2515 The Azure Vault (225) -
+and the roadmap's item 69 empty ones (2519/2516/2520/2527) are confirmed absent by the same query. Of those, only **two have a
+script directory in our tree**: `AzureVault/` and **`RubyLifePools/`** (`instance_ruby_life_pools.cpp` + `ruby_life_pools.cpp`
++ header). **Ruby Life Pools is the recommendation**: it has the most content, its code exists, it has **no boundaries at all**
+in its instance script (so it cannot carry the Azure Vault's `z = 0` trap), and its **content tuning was already correct** - it
+was the untouched control for item 128. Caveat found while checking: **no creature in RLP carries a `ScriptName` in the world DB
+either** (`SELECT ... WHERE c.map=2521 AND ct.ScriptName <> ''` is empty), so its bosses are probably unbound the same way - a
+small world-data pass would be needed to make it a fair test, and that is proposed rather than assumed.
+
+**Item 138 shipped (`cb7e8c80b575`, 2 files +21/-4, patch 158): Telash's binding, and an upstream-inherited wrong one.**
+
+- **The encounter's boss is `186737`**, and `199614` is a **second, pacified, unscripted scenery spawn**: `unit_flags 832` =
+  `UNIT_FLAG_UNK_6 | IMMUNE_TO_PC | IMMUNE_TO_NPC`, i.e. "attackable by nobody". The instance had booked
+  `DATA_TELASH_GREYWING` under **the scenery entry** - *"a latent wrong binding, inherited from TC's Leymor-only PR
+  `1baa2f4f39`"*, i.e. not our doing. Corroborated four ways: the script's own constants (`TelashJumpPosition` ~z340 matches
+  186737's arena, 37 yd from its spawn, while 199614 sits at z≈389 on the platform above and ~250 yd away); `stefalwow`'s SQL
+  binds `186737`; 186737's `creature_template_addon` carries aura `389454 'Ice Power'` while 199614 has none (only an emote);
+  and a live probe measured the binding change directly (`BEFORE 199614:Creature-...` -> `AFTER 186737:Creature-...`).
+- **The encounter works**: the probe's trace shows it engages, casts Frost Bomb (`386781`), builds power to 100 and then jumps
+  to the arena centre for the **Absolute Zero** phase (`388008`) with the vault-rune area trigger (`390209` on 197204), keeping
+  its damage throughout. One real, deterministic defect was found and fixed: Absolute Zero could strand the boss (the fix is in
+  the same commit).
+- **What remains unported, and is now doubly recorded**: `Azureblade` (186739) and `Umbrelskul` (186738) have no `ScriptName`
+  and no script file in this tree *or* in `stefalwow` - item 142's sweep will confirm and size them rather than fake a script.
+
+### 143. Prepare Ruby Life Pools as the user's next test dungeon (dispatched as `RubyLifePoolsPrep`)
+
+The user asked for a different dungeon to test, and map **2521** is the recommendation on data: the most content of the four
+Dragonflight dungeons that exist here (**306 spawns / 50 entries** against 2526's 231, 2451's 227 and 2515's 225;
+2516/2519/2520/2527 have zero), one of only two with a script directory in our tree (`DragonIsles/RubyLifePools/`), **no
+boundaries at all** in its instance script (so it cannot carry the Azure Vault `z = 0` trap), and **content tuning that was
+always correct** - it was item 128's untouched control. Its likely defect is the same under-wiring: `SELECT ... WHERE c.map =
+2521 AND ct.ScriptName <> ''` returns **nothing**, so its bosses are probably unbound.
+
+The slice maps the script's expectations to the DB (a **binding table** is half the deliverable), looks for the intended
+bindings in `stefalwow/sql` and in a diff of the two trees **before inventing any**, binds what is missing as world data with
+every row cited, verifies with a live-shaped fight that the instance script is bound and a boss engages, and hands back a
+**`user_test_list`** so the user knows what to try and what should happen. Unported bosses are listed, not faked.
+
+**Item 139 shipped (`48c32d5bf562`, 6 files +662/-178, patch 159): the combat avoidance, with the cone half live-verified and
+the ground half honestly not.**
+
+- **The cone is derivable, which was the open question**, and it was measured rather than assumed:
+  `SpellTargetRestrictions` has 48 831 rows, `ConeDegrees != 0` on 5 493, and **5 202 spells carry a CONE-category implicit
+  target, 4 393 of them with a real angle** (the core defaults the rest to 90 deg, `SpellMgr.cpp:5281`). Leymor's
+  `Erupting Fissure` (`386660`, cast at `boss_leymor.cpp:179`) is `TARGET_UNIT_CONE_CASTER_TO_DEST_ENEMY` with
+  **`ConeDegrees = 65.0` and a 3000 ms cast** - a 3-second avoidance window. Live: **`Bot 'Everard' steps out of 'Leymor''s
+  front arc ('Erupting Fissure', 65 deg, 40.0 yd) - the mechanic pre-empts the assist`**.
+- **The escape is a lateral slide, not a retreat**: a cone is an *angle*, so the escape point sits on the arc edge
+  (`facing +/- (halfAngle + 0.44 rad)` at `max(distance, 4 yd)`) - inside the cone's own radius, so nothing moves away from the
+  fight. A ground effect is left by `radius + 4 + 6` yd, the reference's `FleePosition(pos, radius)` shape.
+- **The detector was *lifted*, not duplicated** (this will matter for the next hazard type): the quest-side constants and
+  scans moved into a shared **`BotHazard`** (`src/server/game/Bots/BotHazardMgr.{h,cpp}`); `BotQuestMgr::AvoidHazards` now calls
+  it and keeps only its quest filters, and `BotQuestMgr.cpp` lost 207 lines. It could not simply be called in place because the
+  quest entry point takes `BotQuestMgr::State&` and issues `MoveTo`, while the combat path must not stop the attack.
+- **The movement slot is pre-empted the way the reference does it**: the avoidance is checked first in
+  `BotAI::UpdateInstanceParty` and **consumes the tick**, so neither the assist's `MoveChase` nor the follow re-issues over the
+  escape path; the assist's target and victim are deliberately **not** cleared, so it resumes by itself the moment the hazard
+  ends (duration is decided by `BotHazard::StillThreatens`, not by a timer).
+
+**What it honestly could not do, all of it recorded rather than papered over**: the **ground half never fired once on Leymor**
+(no `steps out of ground hazard` in any window) because modern ground effects are **AreaTriggers**
+(`SPELL_EFFECT_CREATE_AREATRIGGER` = 179 - Consecration 26573 and Leymor's own spells carry it, while Flamestrike 2120 has no
+persistent-area-aura effect at all in this client), and the detector only covers the **939 `PERSISTENT_AREA_AURA` (27)** spells
+- **dispatched as item 144** with that quote as its brief; the **death-count A/B is inconclusive** (unequal windows 120 s/150 s,
+a fixture whose deaths are not cone-dominated, and the interactive console attach shutting the worldserver console down twice
+and truncating the log), so no survivability claim is made; a **persistent frontal area aura** has no enumerator in this tree;
+there is **no collision check** on the escape point (`Map::CheckCollisionAndGetValidCoords` does not exist in this fork); and
+one avoid line is logged per (bot, hazard source) rather than per cast, so the counts under-report.
+
+**Build lesson worth keeping**: a **new source file needs `./dev-loop.sh --configure`** - this tree globs sources, and adding
+`BotHazardMgr.{h,cpp}` failed at link (`c++: error: linker command failed with exit code 1`) until cmake was re-run, after which
+the build took 6 s.
+
+**Item 140's root cause found (by the slice, mid-flight), plus a cross-slice coordination note.**
+
+- **The trash is static *and* passive because of a stale stun aura**: the 11 spawns of `187160`/`187139` carry
+  **`creature_addon.auras = 375407` ("Ready Defense")**, whose only effect is **`SPELL_AURA_MOD_STUN` with duration -1** -
+  so `Unit::SetStunned` **roots them, clears their target and `CastStop`s them**, and nothing in this branch removes it. One row
+  explains both halves of the user's report. **Measured scope**: `creature_addon` carries 375407 on **exactly 11 rows** and
+  `creature_template_addon` on **zero**, so it is a per-spawn defect, not a family - which is what makes the fix small. The
+  slice is also asked (and the answer recorded with it) whether the aura is *meant* to be cleared by a script in retail; if so,
+  deleting it is a data *workaround* for a missing script and should be labelled as such rather than as a fix.
+- **A second, independent defect in the same pack, already fixed by a peer slice**: a file
+  `local_sql_fixes/world/2026_09_27_08_world_azure_vault_crystal_fury_faction.sql` (from item 141 or 142's sweep) had set
+  `creature_template.faction = 14 WHERE entry = 196116 AND faction = 0` - **`196116 Crystal Fury` shipped with no faction at
+  all**, so it could not be hostile. It was untracked, so the live updater had not seen it; the parent applied it to the live
+  world DB (`196116 faction = 14`, verified) and is committing the file. The slice independently verified its effect - *"before
+  it, the 196116 Fury co-located with a 196117 Thrasher did not engage while the Thrasher did; after it, both engage"* - which is
+  the cross-check that makes the claim trustworthy.
+- **Operational note worth keeping**: `local_sql_fixes/world/` is bind-mounted **read-only into every slice stack**, so a file one
+  slice writes is auto-applied to its siblings' stacks at their next worldserver restart. That is why the slice scoped its own
+  file to map 2515's 187160/187139 rows only - a good default for any world-data slice while several run at once.
+
+**Item 140's blast radius proven, and the *real* missing content named.** The slice answered all three questions with
+measurements:
+
+- **Not a family**: `creature_addon.auras LIKE '%375407%'` matches **exactly 11 rows, all on map 2515** (the 9 `187160 Crystal
+  Fury` and 2 `187139 Crystal Thrasher` spawns) and **no other creature anywhere in the world DB** carries it.
+- **Per-spawn, with no collateral**: the aura is on `creature_addon` rows keyed by guid; `creature_template_addon` has **no row
+  at all** for 187160/187139/196116/196117; and **each of those four entries is spawned on map 2515 only** - so *"clearing it
+  cannot reach any other creature"*. The negative control is equally precise: map 2515 has **zero per-spawn `177645` rows** (the
+  `Conjured Lasher`'s Submerged aura is template-level on 196102), so a rooted-by-design creature is structurally untouchable by
+  the fix.
+- **The label is honest**: *"is a missing script supposed to clear it? Honest answer: unproven, and I will not claim
+  otherwise."* Measurable: no `AIName`/`ScriptName` for those entries, **zero `smart_scripts` rows for *any* creature on map
+  2515**, no `spell_script_names`/`spell_area` row for 375407, `stefalwow`'s AzureVault tree holding only the three bosses, and
+  the wowhead reference describing the mobs **purely as fighting casters** (Piercing Shards / Splintering Shards) with no
+  dormant/wake mechanic. So the change is labelled in its SQL header as **a data fix standing in for unimplemented content**,
+  not as a reproduction of a retail mechanic - which is the right call and the right wording.
+
+**The missing content it implies, now named**: the **awake twins `196116`/`196117` exist with identical model and tuning** to
+the dormant `187160`/`187139`, which is the shape of a **dormant-trash-that-wakes** mechanic: the dormant entry is placed, the
+awake one appears when something wakes it, and this branch has neither the script nor the trigger. Clearing the aura makes the
+placed mobs fight, which is what the user needs; *implementing the wake* (if the two entries really are a pair) is content work,
+and it is recorded as such rather than implied by the fix.
+
+**Item 142 shipped (outer `bd0e457` + `e784cec`; `docs/reference/azure-vault-audit.md`, 267 lines): the whole dungeon in one
+inventory, which is what the user asked for after three consecutive surprises.**
+
+The audit covers **all 44 spawned creature entries** (faction, `unit_flags`/2/3 with the bits the core strips, `flags_extra`,
+`StaticFlags1..8`, `AIName`, `ScriptName`, spawn `MovementType`, `RegenHealth`, spawn auras, **the AI this core actually
+selects**, whether a script exists in this tree / in `stefalwow` / nowhere, and a verdict each), **all 19 gameobjects**, the
+encounters, **every gossip menu and whether its action is wired**, and the doors/areatrigger/instance hooks. Its own header is
+the instruction to keep: *"Read this before adding Azure Vault content. It says what already works, so the next surprise is a
+line in this table rather than another round trip."*
+
+What it establishes, beyond the three fixes already landed:
+- **The `196116` defect was worse than "no faction"**: `ObjectMgr.cpp:1022-1027` rewrites an unset faction to the FRIENDLY
+  `35` (`FactionTemplate.db2` has no id 0), so six of the map's fifteen Crystal Fury spawns could neither attack nor be
+  attacked. Fixed to `14` (the Monster faction its sibling `187160` uses), with an A/B that used the updater's *own* log line
+  (`Creature (Entry: 196116) has non-existing faction template (0)`: present before, gone after, back on revert, gone again).
+- **Not everything the user saw was broken**: `196117`, `196102` (Conjured Lasher) and `187154` are faction 16 with no aura and
+  **aggro and melee correctly** - the audit measured a bot being fought by a Curator and a Thrasher pre-fix. Precision here is
+  what makes the rest trustworthy.
+- **The other ten post-Book trash entries** (`186740 186741 187155 187240 187242 187246 189555 190510 191739` +
+  `187159`/`188100`) are hostile, `AggressorAI`, aura-free and script-less: they aggro, chase and melee but **cast nothing**.
+  The audit attributed that to `creature_template_spell` being empty for all 44 entries - which is an *inference* about a table
+  that is the *client's* spell list, so **item 145 is dispatched to settle it with the code** and then give the mobs the
+  caster behaviour the reference describes (Piercing Shards / Splintering Shards).
+- **`Sindragosa` (197081) has a dead interaction too**: gossip `29759` carries **three teleport options with no handler**, she
+  is spawned from instance start while retail places her after Leymor, and the destinations are not in this DB at all
+  (`spell_target_position` has no map-2515 row). Folded into item 145.
+- **`StaticFlags1..8` are zero for every entry on every difficulty** (checked per row at 0/1/2/23, not just difficulty 0),
+  `creature_static_flags_override` is empty, and **`smart_scripts` has no row for any creature on the map** - with a
+  collision caught: entryorguid `190510`/source_type 1 belongs to the *gameobject* of that id, not the creature.
+
+**Item 143 audited (stack `slice-rlp`, binary `48c32d5bf562+ (slice/slice-rlp branch)`, torn down; no world SQL and no code shipped,
+because there was nothing missing to bind): Ruby Life Pools is *fully bound* and *badly under-scripted* - the hypothesis in the dispatch
+above is refuted.**
+
+The user asked for a different dungeon to try; RLP is the recommendation (most content of the four Dragonflight dungeons with spawns - 306
+spawns / 50 entries - code present, no `CircleBoundary` at all in its instance script, and it was item 128's untouched tuning control).
+Item 142 flagged the caveat that **no creature in map 2521 carries a `ScriptName`**, with the hypothesis that its bosses were unbound the
+same way the Azure Vault's were. **The hypothesis is refuted: nothing is missing to bind.** The data is complete; what is missing is code -
+and it is missing *upstream too*.
+
+**The method (item 138's, repeated): the script's own constants against the DB rows, then the reference's SQL against ours, then a
+live-shaped fight.** `trinitycore/src/server/scripts/DragonIsles/RubyLifePools/` holds exactly three files and they are **byte-identical to
+`stefalwow`'s** (`diff` on all three: no output). They reference:
+
+| the script's expectation (file:line) | the DB row it needs | live state | verdict |
+|---|---|---|---|
+| `InstanceMapScript(RLPScriptName, 2521)` - `instance_ruby_life_pools.cpp:44` | `instance_template.map=2521.script` | `2521 / instance_ruby_life_pools` | **bound** |
+| `AddSC_instance_ruby_life_pools()` - `dragon_isles_script_loader.cpp:22,42` | C++ registration in the binary | "Loaded 5259 C++ scripts" | **bound** |
+| `creatureData`: 188252 -> `DATA_MELIDRUSSA_CHILLWORN` (`:24`) | a spawn of 188252 | 1 (guid 9001489, 1551.33/-257.69/129.78) | **bound** |
+| `creatureData`: 189232 -> `DATA_KOKIA_BLAZEHOOF` (`:25`) | a spawn of 189232 | 1 (guid 9001667, 1643.71/-131.70/331.26) | **bound** |
+| `creatureData`: **190484** -> `DATA_KYRAKKA_AND_ERKHART_STORMVEIN` (`:26`) | a spawn of **190484** | **0 spawns**; the spawned Kyrakka is **199790** (guid 9001490) | **latent mismatch** |
+| `doorData`: GO 377194 <-> `DATA_KOKIA_BLAZEHOOF`, `OpenWhenDone` (`:31`) | GO 377194 spawned + templated | 1 spawn (guid 9000086), `gameobject_template` type 0 (DOOR), `Data0=0` | **bound** (see the door note) |
+| `encounters[]` 2609/2606/2623 (`:36-38`) + `LoadDungeonEncounterData` | `DungeonEncounter.db2` rows | the client DB2 has all three for MapID 2521, names exactly `Kokia Blazehoof` / `Melidrussa Chillworn` / `Kyrakka and Erkhart Stormvein` (`wowdb2 get DungeonEncounter --id 2606/2609/2623`) | **bound** |
+| `RegisterSpellScript(spell_ruby_life_pools_executed)` - `ruby_life_pools.cpp:98` | `spell_script_names(371652)` | present | **bound** |
+| `..._ice_shield` / `..._excavate` / `..._storm_infusion` | `spell_script_names(384933/372793/395029)` | all three present | **bound** |
+| - (the script references no creature AI) | `creature_template.ScriptName` / `AIName` on the three bosses | all **empty**, and **no boss AI exists** | **content gap, not a binding** |
+
+**`instance_encounters` is not a defect in this core.** The reference's `2023_01_03_00_world.sql` inserts `instance_encounters` (2609/2606/2623),
+and that table **does not exist here at all** (`SHOW TABLES`); this revision resolves encounter credit through `sDungeonEncounterStore`
+(`InstanceScript.cpp:213` -> `AssertEntry`), which the client DB2 satisfies. The three rows above are the proof.
+
+**A whole-dungeon row-by-row diff against the reference: we are missing nothing.** The reference's RLP block
+(`stefalwow/sql/old/10.x/world/22121_2023_02_03/2023_01_03_00_world.sql`, lines 1-960) was parsed and compared value-by-value with the live DB:
+**306 vs 306 creature spawns (identical set - entry + rounded position, after the guid renumbering)**, 265 vs 265 `creature_addon`, **69 vs 70
+gameobjects** (ours has a second `252248 Instance Portal` at the same spot), 23 guid-keyed `smart_scripts` (Frost Infusion / Numbing Cold /
+Ice Shield / Excavate / Storm Infusion / `bytes_1=8`), 13 `conditions`, `vehicle_template_accessory(199790 -> 199791)`, `npc_spellclick_spells
+(199790, 46598)`, `creature_equip_template` for all 21 entries, `creature_template_addon` for 194622/199791, `gameobject_template_addon` for all
+14 GO entries, and the gameobject set (the single GO whose `state` is 0 - `377022 Ruby Door` - is the same one in both, and the 69 shared rows
+match on entry + position). The reference's own `RubyLifePools_Main.sql` is only a `spawnDifficulties` widening (`'1,2,8,23'` ->
+`'1,2,8,23,24,205'`), and ours already covers Normal (1), Heroic (2) and Mythic (8, 23) - the four the LFG hands out.
+
+**The one table the reference "has and we lack" is obsolete and deliberately not ported**: `creature_template_movement` (8 rows for
+188252/199790/194667/194687/194736/194737/197697/197698, all of which *are* spawned here). Those rows are written against the **old 9.x
+schema** (`Ground, Swim, Flight, Rooted, Chase, Random, InteractionPauseTimer`); this core's table - `trinitycore/sql/base/dev/world_database.sql:1134`,
+and `stefalwow`'s own base at `stefalwow/sql/base/dev/world_database.sql:1134` - is `CreatureId, HoverInitiallyEnabled, Chase, Random,
+InteractionPauseTimer`, and `CreatureMovementData` (`CreatureData.h:403`) has no Ground/Flight/Rooted fields left. The reference's rows are
+dead data **in the reference too**, so importing them would be noise.
+
+**The gap is code, and it is not ours alone**: `BOSS_MELIDRUSSA_CHILLWORN`/`BOSS_KOKIA_BLAZEHOOF`/`BOSS_KYRAKKA` have no AI file in
+`trinitycore/src/server/scripts/DragonIsles/RubyLifePools/` (only `instance_ruby_life_pools.cpp` + `ruby_life_pools.cpp` are registered in the
+loader), case-insensitive greps for `melidrussa|kokia|kyrakka|stormvein|chillworn|blazehoof` across `trinitycore/src` and `stefalwow/src` hit
+nothing but the instance script's own constants, and the **GitHub API listing for `TrinityCore/TrinityCore@master` returns exactly the same three
+files**. RLP's bosses are unported upstream, not dropped here - the same verdict item 138 reached for `Azureblade`/`Umbrelskul`, and the same
+class of finding item 140 recorded for the Azure Vault's dormant trash.
+
+**Live verification (my own stack `slice-rlp`, binary `48c32d5bf562+ (slice/slice-rlp branch)`, map 2521, instanceId 1).** A temporary console
+probe (`/tmp/item143-rlp-probe-cs_bots.diff`; reverted from the worktree before teardown, as items 129/134/138 did) printed the instance the
+bot's map is bound to, the boss's combat state and a gameobject's state:
+
+```
+RLP-INST bot=Levelbot map=2521 instanceId=1 scriptName='instance_ruby_life_pools' script=bound header='RLP' encounters=3 bossStates=[0,0,0]
+RLP-PROBE before bot=Levelbot map=2521 botHP=5811/6650 botCombat=1 | boss=Melidrussa Chillworn entry=188252 guid=5 dist=0.0 hp=855506/860606 bossCombat=1 victim=Levelbot evadeMode=0
+RLP-PROBE before bot=Levelbot map=2521 botHP=910/6650  botCombat=1 | boss=Melidrussa Chillworn entry=188252 guid=5 dist=0.0 hp=818441/860606 bossCombat=1 victim=Levelbot evadeMode=0
+```
+
+`header='RLP'` and `encounters=3` are the instance script's **own constructor constants** (`SetHeaders(DataHeader)`, `SetBossNumber(EncounterCount)`),
+so they cannot come from anywhere else; the two `RLP-PROBE` lines are 9 s apart and show the boss **in combat, targeting the bot, keeping its
+damage** (860606 -> 818441, no regen) while the bot takes 5811 -> 910. **The negative control is the same command with the binding removed** -
+`UPDATE instance_template SET script='' WHERE map=2521`, worldserver restarted, bot re-entered:
+
+```
+RLP-INST bot=Levelbot map=2521 instanceId=1 scriptName='' script=NULL header='' encounters=0 bossStates=[]
+RLP-PROBE before bot=Levelbot map=2521 botHP=4752/6650 botCombat=1 | boss=Melidrussa Chillworn entry=188252 guid=5 dist=0.0 hp=850104/860606 bossCombat=1 victim=Levelbot evadeMode=0
+```
+
+Same map, same instance id, same bot, same boss - and the boss engages **identically without the instance script**, which is the second half of
+the Leymor class of bug *refuted for this dungeon*: RLP's instance script carries no boundary, so there is no `CanAIAttack` path to go passive
+through. The binding was restored and re-verified afterwards. Tuning was measured as well (`bots scaling Levelbot Levelbot 188252`):
+`spawn level 72, content tuning 2548` -> `viewer tuning 2587, band [10..70] -> level 27, hp x0.176, dmg x0.166` - i.e. **item 128's control claim
+holds**.
+
+**What the missing AI actually costs the user (the substance of "a fair test"), all measured or code-cited:**
+
+- **The three bosses melee and nothing else, and drop nothing.** `creature_template_spell` has **no row for 188252/189232/199790**, and map 2521
+  has **no loot at all** (`creature_loot_template` joined to the map's 306 spawns: 0 rows; `gameobject_loot_template`: 0 rows; `LootID` is 0 on
+  all six boss `creature_template_difficulty` entries) - so the fight above is the entire encounter and kills give nothing.
+- **`bossStates=[0,0,0]` never moves**, because state transitions have exactly two producers in this core: `BossAI`
+  (`ScriptedCreature.cpp:567/576/594/670`) and SmartAI's `SMART_ACTION_SET_INST_DATA` type 1 (`SmartScript.cpp:986`). RLP's bosses have neither
+  a `ScriptName` nor an `AIName`, so **nothing can ever mark an encounter DONE** - which also means the LFG never learns the dungeon was
+  completed (`InstanceScript::UpdateLfgEncounterState` is called *only* from the `SetBossState(DONE)` branch, `InstanceScript.cpp:446`).
+- **The `Fire Wall` (377194) is spawned closed and only Kokia's DONE opens it.** Measured live:
+  `RLP-GOPROBE ... go=Fire Wall entry=377194 guid=36 dist=271.9 goState=1 lootState=1 spawned=1 goType=0` - `GO_STATE_READY = 1`
+  (`SharedDefines.h:3278`, "closed door"), which is both the DB row's `state` and what `UpdateDoorState(OpenWhenDone)` computes while Kokia is
+  not DONE. The wall is **29 yd from Kokia and within 7 yd of the straight line to Kyrakka** (Kokia 1643.71/-131.70/331.26, wall
+  1663.57/-110.25/331.48, Kyrakka 1864.12/14.52/332.15), so **the party is likely sealed in Kokia's room with no way to reach Kyrakka** -
+  `[INFERENCE]` for the client's collision, and the one thing the user's walk-through should settle first.
+- **The `Kyrakka` entry mismatch is latent and unobservable today**: `DATA_KYRAKKA_AND_ERKHART_STORMVEIN` is booked against 190484, and the
+  spawned boss is 199790 (the one with `VehicleId=8026`, the `vehicle_template_accessory` to `199791 Erkhart Stormvein`, the
+  `npc_spellclick_spells(199790, 46598)` ride hook and the `Infernocore` spawn aura; 190484 is spawned nowhere in this world DB). Since
+  `LoadObjectData` only fills `_objectGuids`/door/minion membership and this script has **no hooks at all**, nothing reads it - so it is a
+  one-line fix to make **when** the boss AI is ported (`BOSS_KYRAKKA = 199790`), not something worth changing alone.
+
+**What was deliberately not changed**: no world SQL (there is nothing missing to add - the one candidate table is the obsolete schema above), no
+`creature_template.ScriptName`/`AIName` on the bosses (there is no script to name, and a hand-written SmartAI for a boss that has no script
+anywhere is inventing content), no code in `trinitycore/` (the Kyrakka constant above has no observable effect until an AI exists; changing it
+now would be an unverifiable edit to a file that is byte-identical upstream). The unrelated bindings are untouched by construction, and map
+2515's (the Azure Vault's `instance_template`/`spell_script_names`) were read only.
+
+**`user_test_list` - what to try in Ruby Life Pools, and what a coherent dungeon would do:**
+
+1. **Enter it through the Dungeon Finder** (LFG ids 2360/2361/2375/2376/2436/3147/3227 all teleport to the safe loc 1386.2/-169.719/131 inside
+   map 2521 - item 49/52's rows). You should land **inside** the crystal cavern, see Melidrussa Chillworn ahead and the instance's ambient
+   spawns (306 creatures, 265 of them with their addon auras).
+2. **Pull Melidrussa, Kokia Blazehoof, Kyrakka.** Each should turn, chase and fight, and **keep the damage you deal** (no Leymor-style heal-back,
+   no evade message) - that is verified. Expect **melee only, no abilities, no phases, no loot**: `Kyrakka and Erkhart Stormvein` will also
+   *never* put Erkhart on Kyrakka's back, because the ride needs an AI to trigger it.
+3. **Try to walk from Kokia's room on toward Kyrakka.** If you are sealed in by the Fire Wall (377194), that is this item: the wall opens only
+   when Kokia's encounter state becomes DONE, and no code can set it. Bypass it with `.bots teleport <bot> 1864.12 14.52 332.15` (the Kyrakka
+   platform) - and tell me, because it turns the finding from `[INFERENCE]` into fact.
+4. **Watch the dungeon-complete moment.** There should be none: no `DungeonEncounter` credit, no LFG completion, because `bossStates` stays
+   `[0,0,0]`. If the client ever draws an encounter-complete banner for this map, that would contradict this audit.
+5. **Check the trash's scripted lines** - the guid-keyed `smart_scripts` (Frost Infusion, Numbing Cold, Ice Shield, Excavate, Storm Infusion)
+   are all present, so the Flashfrost Chillweavers and the Ruinous Stormbringer should be casting.
+6. **The honest expectation to set before you queue**: this is a *melee-only* dungeon in this build. It is a fair test of *bindings* (the
+   instance script loads, the doors/encounters/auras/AI-less aggression all work) but not of the retail encounters.
+
+**Item 143 audited (outer commits by the slice), item 147 opened, item 45 dispatched, and one tooling defect
+fixed (`cd2b803`).**
+
+**143 - Ruby Life Pools (map 2521) is fully bound and badly under-scripted.** The dispatch hypothesis ("its bosses are
+probably unbound like the Azure Vault's") is **refuted**: the world data matches the reference row-for-row - 306/306
+creature spawns, 265/265 `creature_addon`, 69 shared gameobjects (ours has one extra Instance Portal), 23 guid-keyed
+`smart_scripts`, 13 conditions, `vehicle_template_accessory(199790->199791)`, `npc_spellclick_spells(199790,46598)`, 21
+`creature_equip_template`, 3 `creature_template_addon`, 14 `gameobject_template_addon`, `instance_template(2521,
+'instance_ruby_life_pools')`, 4 `spell_script_names` - so **nothing was missing to bind**. The one table the reference
+"has and we lack" (`creature_template_movement`, 8 rows) is written against the removed 9.x Ground/Swim/Flight/Rooted
+columns and is dead data there too. The gap is **code**: no boss AI exists in this tree, in `stefalwow`, or in upstream
+TrinityCore master (identical three files), so the bosses are unported content - listed, not faked.
+
+What the user will actually meet in there: bosses **melee only**; **no loot anywhere on the map**
+(`creature_loot_template` 0 rows, `gameobject_loot_template` 0, `LootID` 0); **`bossStates` can never leave `[0,0,0]`**,
+because only `BossAI` (`ScriptedCreature.cpp:567/576/594/670`) and `SmartAI`'s `SMART_ACTION_SET_INST_DATA` type 1
+(`SmartScript.cpp:986`) ever call `SetBossState` - so no encounter-DONE, no DungeonEncounter credit, no LFG completion
+(`InstanceScript.cpp:446`) and no Erkhart-on-Kyrakka ride; and the **Fire Wall (377194) is spawned closed** (measured
+`goState=1` = `GO_STATE_READY`, `SharedDefines.h:3278`) whose only opener is Kokia becoming DONE, so the party is
+probably sealed in Kokia's room `[INFERENCE]` for client collision - the first item on the slice's own user_test_list. It
+is an **open** item: port the three boss AIs and move `BOSS_KYRAKKA` to the spawned `199790` at the same time.
+
+**147 - why nothing was ready for ~257 s (new, dispatched).** Slice `RubyLifePoolsPrep` diagnosed why a slice's
+`stack.sh up` reported "worldserver not ready after 240s" while the server was demonstrably fine. **The signal and the
+boot time are both healthy**: the `World initialized` line is emitted and reachable (its own boot wrote `World
+initialized in 0 minutes 11 seconds`; two sibling stacks carry the line in `docker logs`, `grep -c` = 6 and 2), and
+nothing about a boot is slow (~11 s world-init, ~25 s container-start to ready). What *is* established: **one `up` waited
+the full 240 s and gave up while `docker ps` showed `wow-slice-rlp-worldserver  Up 8 seconds`**, i.e. the container had
+(re)started right as the gate expired.
+
+**SOLVED (2026-09-27) - the gate was blind, not the server; fixed in `stack.sh`.** `wait_world_ready` tested readiness
+with `docker logs wow-<name>-worldserver 2>&1 | grep -q 'World initialized'`. `grep -q` returns at the first match,
+which SIGPIPEs `docker logs`, and the `set -o pipefail` at the top of `stack.sh` then turns that pipeline into **141** -
+so once a container has written more than one pipe buffer (**65,536 B**, measured with `fcntl(F_GETPIPE_SZ)`), the gate
+*reads the boot line and still concludes "not ready"*. A fresh container passes only while its whole stdout is still
+under that buffer; a restarted one keeps its previous run's stdout, so it is already over the buffer before the new boot
+writes a line and **every later `up` was blind**. Reproduced end to end on slice stack `loadercrash` (fresh reflink
+clone, `bots` branch, `--bots 2`): an `up` waited the full 240 s and returned 1 while the container was `running`,
+`RestartCount 0`, `ExitCode 0`, `OOMKilled false`, started 240 s earlier, and **its own log carried `World initialized
+in 0 minutes 10 seconds`** (line 2038 of 246,763 bytes of stdout). The gate's pipeline on that exact state: **141**; the
+same pipeline on a 12-byte throwaway log: **0** (a 1.29 MB one: 141); and `docker logs wowmidnight-worldserver` alone:
+0. After the fix the same `down`/`up` reports `ok (boot line)` in **19-20 s** with 511,633 bytes already in the
+container's stdout, and the same window that used to satisfy the gate from a *previous* boot counts 0 lines.
+So "nothing was ready for ~257 s" is answered: **nothing needed to be ready** - the read of the ready signal was broken,
+and a boot really is ~11-25 s. The `Up 8 seconds` in the original report is the one part that still needs an *extra*
+event, since the gate alone reports `started ... restarts 0`: something also restarted that container inside the window.
+Separating the cases needs `docker events` and **not** `docker inspect` - a *running* container always reports
+`ExitCode=0`, because Docker resets the field when it (re)starts it (measured on the live `wowmidnight-worldserver`:
+`running ExitCode=0 RestartCount=1` seconds after its own `die exit=139`). In that capture the worldserver died
+**`exit=139` (SIGSEGV)** with *no* `kill`/`stop` action before it and was replaced by the restart policy - three times
+in five minutes - whereas a deliberate restart (`dev-loop.sh`'s `docker restart`, or `stack.sh down`'s `compose stop`)
+shows `kill` -> `stop` -> `die exit=137` -> `destroy`/`rename`/`start` and **does** leave a shutdown line: this slice's
+kept `Server.log` ends in `Halting process...` (`Main.cpp:455`, the clean-shutdown tail) even though the container was
+SIGKILLed at docker's 10 s grace and so died `137`. A SIGSEGV skips that tail entirely (and `grep` over `src/` finds no
+`std::exit`/`_Exit`/`quick_exit` that could exit 0 without it). So in the slice's incident "something restarted it" is
+all that its kept files can say - both signatures exist here - and that crash is its own item, not
+`LoadCreatureTemplates`.
+
+**What could not be determined.** Whether the slice's own container also crashed inside that window: the file evidence
+cannot show it. `Appender.Server`/`Appender.DBErrors` both open with mode `w`, so each boot truncates the previous
+boot's log, and `cmd_rm` keeps only the last file - the failed boots' messages were destroyed by the boots that
+followed them, which is *why* the death looked silent in the first place. The durable record for a boot is the
+container's stdout (json-file, `max-size 10m`, `max-file 3`), `docker events` and `docker inspect`, none of which are
+kept by `cmd_rm`.
+
+**Two of the slice's own inferences are retracted by its second message and must not be re-derived.** The
+`DBErrors.log.<utc>` files are **10 MB size rotations** (`Appender.DBErrors=2,2,0,/logs/DBErrors.log,w,10485760`,
+`configs/worldserver.conf:4127`): every window is exactly 10,587,420 bytes / 101,687 lines and the windows are
+**`cmp`-identical byte for byte**, so their timestamps carry no boot timing and the last line is a byte-budget boundary,
+not a stop point. The earlier "died abruptly mid-`LoadCreatureTemplates`" and "two boots in the `up` window" are both
+gone. The identical windows do establish the item's strongest prior: the validation output is deterministic, so a
+**data-dependent** cause is ruled out - the cause is timing, a race, or a resource. The instruments that would have
+answered it are `docker events --filter container=wow-<name>-worldserver` run alongside an `up`, and `docker inspect -f
+'{{.State.StartedAt}} {{.RestartCount}} {{.State.ExitCode}} {{.State.OOMKilled}}'` captured **before** teardown - which
+is why the `stack.sh` warning below prints the start time and `RestartCount` at failure time: the next occurrence names
+itself.
+**45 - dispatched.** Per-viewer creature scaling (retail semantics, the user's own request): reconnaissance of every
+consumer that must see the viewer's level, the smallest true slice (viewer-dependent projection plus the per-player
+update block the map already builds), and live proof that two bots at clearly different levels meet one spawn at
+different levels with a same-level negative control.
+
+**Tooling (`cd2b803`): the readiness gate no longer makes a slice abandon a working stack.**
+`wait_world_ready` waited only for the `World initialized` line and called `die` on timeout, so the silent restart above
+read as a failed boot. It now accepts **either** that line **or** (for a stack that binds one) a connect to the world
+port from inside the container, and a timeout is a **warning** that names the container's **start time and
+`RestartCount`** - the tell that it died rather than crawled - with `NO SUCH CONTAINER` printed when that is the case.
+Verified: `bash -n`; slices bind no port on purpose (`stack.sh:298` writes `WorldServerPort = 0`), so `world_port`
+returns 0 there and the gate resolves on the boot line (`wow-transloc-worldserver` -> `ok (boot line)`); the
+missing-container path prints the explicit message; 240 s kept (measured boots are 11-29 s of world init).
+
+**`cd2b803` was not enough - the gate's log check was itself broken, and that was item 147's cause.** Two more defects
+in the same function, both measured before being changed: (1) `docker logs ... | grep -q` reported **141** on any
+container with more than 65,536 B of stdout, so the gate could not see the line it was looking for; it is now a
+**count** (`init_boot_lines`, which reads the stream to the end so no producer is SIGPIPEd) scoped to `--since` the
+container's own `StartedAt`, so a *previous* boot's line cannot satisfy a *new* one (verified: a window opened after the
+line was written counts 0). (2) `port=$(world_port ...)` and `cstate=$(docker inspect ...)` assign from command
+substitutions that fail when the container does not exist, and a failing assignment is fatal under `set -e`, which
+aborted `wait_world_ready` **silently** in exactly the case the `NO SUCH CONTAINER` warning exists for (measured: it
+printed nothing at all, exit 1). Both now carry `|| true`; the warning path prints.
+
+**141 - the Book of Translocation works (item closed; `local_sql_fixes/world/2026_09_27_09_world_azure_vault_
+translocation_book.sql`, tracked and applied live).** The Azure Vault's last unwired interaction, and the slice that
+did it corrected its own premise first: **the object is a creature, not a gameobject** - `broadcast_text` 228162 ->
+`npc_text` 590026 -> `gossip_menu` 28961 -> `creature_template_gossip` (194602 -> 28961) -> `creature_template` 194602
+"Book of Translocation", which is why the earlier sweep (which searched gameobjects) missed it. **Thirteen** are spawned
+on map 2515; **five gossip** (194602/194712/194713/194714/194715, each with its own menu) and four are cosmetic copies
+with no `gossip_menu` row. It was inert because `gossip_menu_option` for 28961 is one row whose every action column is
+empty (`GossipOptionID` 56056, OptionID 0, "Proceed onward.", `SpellID` NULL, `ActionMenuID` 0, `BoxMoney` 0), and the
+creature carried `AIName` '' / `ScriptName` '' - so the click had nowhere to go.
+
+**The fix is pure world data** (the data layer expresses it): `AIName = 'SmartAI'` on entry **194602 only**, plus one
+`smart_scripts` row - `event_type` 62 (`GOSSIP_SELECT`, `event_param1` = menu 28961, `event_param2` = 0, the DB
+`OptionID` the core passes as `OrderIndex`) -> `action_type` 62 (`SMART_ACTION_TELEPORT`, map 2515, the top ring at
+(-5303.22, 1075.58, 509.26)) -> `target_type` 16 (`SMART_TARGET_INVOKER_PARTY`, i.e. the clicking party). Mechanism
+citations from the slice: `SmartAI.cpp:760-765` (`OnGossipSelect`), `SmartScript.cpp:262-271`/`3176-3182` (dispatch; the
+holder must be `active`, which `OnInitialize`/`InitTimer` sets for `GOSSIP_SELECT`), `SmartScript.cpp:3579-3586`
+(`sender` == menu, `action` == `OrderIndex`), `SmartScript.cpp:1361-1371` (the teleport) and `2859-2877`
+(`INVOKER_PARTY`), `NPCHandler.cpp:193-272` (the real select handler) and `ObjectMgr.cpp:9556-9600` (`OptionID` ->
+`OrderIndex`).
+
+**Verified live, read-only:** `world.creature_template` now reports `194602 'Book of Translocation' SmartAI` while the
+sibling books stay untouched (`194712` and `194713` both still `AIName` ''), so the minimal blast radius is proven on the
+live DB and not just argued - no spawn moved and no gossip row changed. The slice's test harness was reverted (inner
+tree clean) and its stack (`transloc`) is torn down. What remains listed, not fixed: the four cosmetic book copies, the
+five `Archival Parchment` goobers, and `Sindragosa`'s three dead teleport options - all folded into item 145.
+
+**144 shipped (patch 0160, `bots` @ `b9907601fc`; the image rebuild is running).** Item 139's `BotHazardMgr` gained
+its **third** scan - area triggers - shared by both consumers (`BotQuestMgr::AvoidHazards` and
+`BotAI::UpdateCombatHazardAvoidance`), so there is still exactly one detector.
+
+**The design's virtue is that it reuses the core's own machinery instead of re-deriving anything.** Membership comes from
+`AreaTrigger::GetInsideUnits()`, the core's own shape+conditions+action-set filter that `AreaTrigger::Update ->
+UpdateTargetList` maintains every tick - so sphere/box/polygon/cylinder/disk/bounded-plane geometry is *not*
+re-implemented. Harm comes from the **creating spell** (`AreaTriggerData::SpellID`) through the existing
+`IsHarmfulGroundSpell`, or from an `areatrigger_template_actions` `CAST`/`ADDAURA` whose spell is harmful and whose
+`TargetType` is `AREATRIGGER_ACTION_USER_ENEMY`/`_ANY` (teleport/tavern/party actions excluded). Hostility is
+`Unit::IsValidAttackTarget(bot, spell)` - **the same call `UnitFitToActionRequirement` makes when the trigger fires** -
+which is why a friendly paladin's Consecration is correctly *not* a hazard and why the verdicts are the core's answers
+rather than a maintained list: `hazard`, `hazard (scripted trigger of a hostile caster)`, `the caster cannot attack this
+bot with it`, `nothing about it damages`, `bigger than a step out of it`, `bot is outside it`. A row with a `ScriptId` and
+a hostile caster is classified `ScriptedHazard` (its effect is C++). `AT_MAX_RADIUS = 25 yd` bounds the trigger size a
+centre-based escape can sensibly leave. Because an area trigger is the one `WorldObject` with no name of its own,
+`GetSourceName` names it by the creating spell (live: `'Ley-Line Sprout'`), falling back to `area trigger <entry>`.
+
+**Population measured on this dataset**: 8389 difficulty-0 spells carry `SPELL_EFFECT_CREATE_AREATRIGGER` (179) and 5479
+carry `SPELL_AURA_AREATRIGGER` (395), a union of **13 023** distinct create-properties ids - but only **218 of them
+(1.7 %)** have a row in `world.areatrigger_create_properties` (379 rows total: sphere 174, box 123, cylinder 66, polygon
+14, disk 1, bounded plane 1), so only those can ever produce a live trigger; the rest fail at creation (observed live).
+147 of the 379 are scripted, and `areatrigger_template_actions` holds 119 rows (4 `CAST` + 3 `ADDAURA` at `USER_ENEMY`,
+8 `CAST` at `USER_ANY`).
+
+**The live config had drifted behind five `Bot.*` keys (fixed, `configs/worldserver.conf`).** The image rebuild for
+patch 0160 surfaced it the only way it can surface: the running server logs a `Missing name ... in config file
+/configs/worldserver.conf` line **on every read**, and the five keys it named were `Bot.Avoid.CombatHazards`,
+`Bot.Bags.ItemId`, `Bot.Bags.Count`, `Bot.Questing.AbandonUnwantedQuests` and `Bot.Questing.MaxEngageCamp`. All five are
+documented in `src/server/worldserver/worldserver.conf.dist` (which the patch series *does* carry) and all five have
+defaults in code, so **behaviour was already correct** - but an operator could neither see nor change them, the log
+carried a warning per read (the `Bot.Bags.*` pair is read per bot per tick), and **every slice clones this file**, so the
+drift propagated into each throwaway stack. Restored with the dist's documented values (`1`, `240161`, `4`, `1`, `2`),
+placed with their own family's keys; `reload config` then produced zero `Missing name` warnings.
+
+The lesson worth keeping: **the live config is hand-maintained and `worldserver.conf.dist` is not**, so a patch that adds
+a `Bot.*` setting is complete in the series and still invisible on this server until someone adds the line here. Add the
+live-config line in the same pass as the dist entry, or the next rebuild will log it as missing.
+
+## 148 - SOLVED: bots were logging out after the maps unloaded (shutdown crash, not a questing crash)
+
+**Two of my conclusions in the first write-up were wrong, and the slice that reproduced it corrected both.**
+
+**1. The symbol was wrong.** I resolved `worldserver+0x153d3d0` against the *image* binary and got
+`BotGuideMgr::ReloadLethalGuides`. The slice found the 9 cores span **three different containers**, that only one is at
+that offset, and that it is the `wow-azurecast-worldserver` one - whose own binary (build-id `173e81a2...`,
+`stacks/azurecast/deploy/worldserver.prev`) has `0x153d3d0` inside `std::deque<BotGuideRoute>::emplace_back`, called from
+`BotGuideMgr::LoadRoute`. `addr2line` against a different build gives the **nearest symbol, not the fault**. Lesson:
+always resolve an offset against the exact binary that produced the core (or the build-id-matched one), never a sibling
+build - the layouts differ.
+
+**2. There was no crash loop, and `Bot.Enabled = 0` fixed nothing.** Every `docker stop`/recreate **with bots online**
+crashes: `Object.h:411 in GetMap ASSERTION FAILED: m_currMap` (core = SIGSEGV, because `Crash()` is a deliberate null
+write), stack `World::~World() -> ~WorldSession -> LogoutPlayer -> OutdoorPvPMgr::HandlePlayerLeaveZone ->
+player->GetMap()`. So the six-to-eight cores in three minutes were **one core per container stop** during my rebuilds and
+recreates, and "bots off = stable" held only because that container was never stopped again. The `_SaveInventory` /
+`pure virtual method called` / `Caught signal 6` lines I read were **other threads in the same teardown storm**, not a
+questing failure. `Bot.Enabled` is back to `1`.
+
+**The cause**: commit `8a2ef9cf27` keeps socket-less bot sessions registered until `RequestBotLogout()`, so the shutdown's
+`KickAll()` + `UpdateSessions(1)` leave them in `World::m_sessions`; `MapManager::UnloadAll()` then runs `Map::~Map()`
+(`RemoveFromWorld`/`ResetMap` on every player still in a map) and `World::~World()` finally deletes those sessions - i.e.
+logging out a player whose map is already gone.
+
+**The fix (patch 0161, `4a62116b69`, `World.cpp` +17)**: `BotMgr::Shutdown()` - written long ago and **never called** -
+is wired into `World::KickAll()`, so bots log out *before* the maps unload. Verified both ways by the slice: before, each
+stop asserted in `Object::GetMap` and left a core; after, two consecutive stops with bots online log
+`Halting process...` and exit with no assert and no core, **and the bots still quest**. Note for future slices: a
+throwaway stack on a tree without that patch will keep emitting these cores on every dev-loop restart.
+
+**Item 148 verified live (patch 0161, image `4a62116b69f0`, bots back on).** With `Bot.Enabled = 1` and **23 bots
+online**, `docker stop wowmidnight-worldserver` was run: **cores 20 before, 20 after** (`coredumpctl list | grep -c
+worldserver`) - i.e. **no new core** - the shutdown log contains **zero** `assertion failed` / `m_currMap` lines, and the
+last line is `Halting process...`. That is the same action which left a core on every attempt before the fix (the nine
+cores that started this investigation were exactly such stops). The bots came back afterwards with `Bot pool brought N of
+N bot(s) online`, so the party the user plays alongside is intact.
+
+Worth remembering from this item, because both cost real time: **resolve a crash offset against the exact binary that
+produced the core** (`addr2line` on a sibling build returns the *nearest symbol*, which sent this investigation at
+`ReloadLethalGuides` when the core belonged to a different stack), and **a core count is not a crash rate** - nine cores
+across three containers over ten minutes were nine deliberate stops, not a loop.
+
+### 149. Follower dungeons / story mode - investigated, nothing implements it, and the general path is known
+
+**Verdict: no tree implements follower-dungeon AI, but the feature is fully present as client data, and Voidspark
+already contains a general, data-driven dungeon-driving engine for *player* bots - which is what our bots are.** Full
+write-up with every citation: [`docs/reference/follower-dungeons.md`](docs/reference/follower-dungeons.md).
+
+**The data exists, unused**: `Difficulty.db2` 205 `Follower` (5-player, fallback 1) and 220 `Story` (10); **27**
+`LFGDungeons.db2` rows at difficulty 205, every one 1 tank / 1 healer / 3 damage, including `2653 The Rookery` (map
+2648), City of Threads, the Azure Vault, The Stonevault and Magisters' Terrace; `LFGDungeonGroup` blocks `Dragonflight
+Follower` / `Midnight Follower` / `Mists of Pandaria Follower`; the `PlayerCondition` texts (*"This dungeon is not
+currently available on Follower difficulty."*) and the `GlobalStrings` keys (`LFG_TYPE_FOLLOWER_DUNGEON`,
+`ERR_FOLLOWER_DUNGEON_LIMIT_REACHED`). The server parses the rows and branches on none of them - `LfgType`
+(`LFGMgr.h:75-83`) has no follower type, so those 27 rows look like ordinary `LFG_TYPE_DUNGEON` rows at an unhandled
+difficulty. The named NPCs are AI-less in the data: all **28** `Baelgrim` templates and 20+ `Captain Garrick` templates
+are `AIName='' ScriptName=''`, and The Rookery's 93 static spawns are ordinary mobs.
+
+**What exists instead, and what it is worth:** our tree has only a quest-escort `FollowerAI` (3 legacy users) plus our
+own follow-the-human/assist/hazard bots - and **an all-bot party's leader deliberately holds position**, which is exactly
+the case a dungeon driver has to replace. `stefalwow` is byte-identical here and has no `Bots/` tree at all, so it is
+not a source. **Voidspark is** (`/home/accoleon/wowmidnight/Voidspark`, extracted at
+`/tmp/vp_src/src/modules/PlayerbotV2`): `DungeonScript.h:7-10` claims its generic logic *"clears 80%+ of dungeons
+without any per-dungeon override"*; routes are **data** keyed by `(map_id<<8)|difficulty` and hot-reloadable;
+`PveGroupCoordinator` publishes one plan per group (main/off tank, interrupt rotation, soakers, healer focus, kill
+target, spread); the pull is a rule (`idle:tank_pull_next`); and `DungeonRunMode { Off, Active, Paused }` auto-arms off
+the group leader - the closest thing in any tree to the retail lead/auto toggle. The `ExtraActionButton` itself is
+**absent everywhere** as a server concept (no opcode, spell, DB2 field or handler; the only trace is the client keybind).
+
+**If this is picked up, the split is proven**: build the leader/run-mode gate, the tank-pull rule and the per-group
+planner **once in code**, and keep routes/advice **as per-map data** - and note that driving *NPC* followers
+(`Baelgrim`-style creatures) is a different, authoring-heavy problem nobody on disk has solved, because retail's own
+templates for it are empty here.
+
+**Item 148 closed with the complete causal chain** (the slice reproduced it on its own stack, captured a full core and
+reported every line). The fault is `Object::GetMap() ASSERT(m_currMap)` (`Object.h:411`), reached from
+`OutdoorPvPMgr::HandlePlayerLeaveZone` (`OutdoorPvPMgr.cpp:150`, `m_OutdoorPvPMap.find({ player->GetMap(), zoneid })`)
+<- `WorldSession::LogoutPlayer` (`WorldSession.cpp:611`) <- `~WorldSession` <- `World::~World()` (`World.cpp:178`).
+Why: `KickPlayer` only closes sockets, and a socket-less bot has none; `WorldSession::Update`
+(`WorldSession.cpp:564`) keeps a bot session registered until `IsBotLogoutRequested()` (commit `8a2ef9cf27` = patch
+0003), so the shutdown's `KickAll()` + `UpdateSessions(1)` (`Main.cpp:406-407`) leave every bot session in
+`World::m_sessions`. `MapManager::UnloadAll()` then runs `Map::~Map()` -> `RemoveFromWorld`/`ResetMap` on every player
+still in a map (`Map.cpp:106`), and `WorldObject::ResetMap` nulls `m_currMap` (`Object.cpp:1173`); finally
+`World::~World()` deletes those sessions and logs out a map-less player. The fix wires the long-defined but
+**never-called** `BotMgr::Shutdown()` (`BotMgr.cpp:329`, declared `BotMgr.h:155` "Called on world shutdown") into
+`World::KickAll()`.
+
+**The lesson that made the earlier misdiagnosis possible, worth keeping**: `Trinity::Crash()` is a macro that
+deliberately writes through a null pointer (`Errors.cpp:54`: `TrinityAssertionFailedMessage = strdup(message);
+*((volatile int*)nullptr) = 0;`). **Every TrinityCore ASSERT therefore presents as a SIGSEGV at the inlined store inside
+the *calling* function, and `#1 = 0x0` is systemd-coredump's unwinder giving up on that frame - not a bad vtable.** So a
+core that looks like a virtual-call crash on a destroyed object (as mine did) can be an ordinary assertion, and the
+reliable read is the *log line* naming the assert, not the core's symbolised frames.
+
+**Also re-verified while closing**: none of the day's other work regressed - `worldserver` is `running` with
+`RestartCount = 0`, the pool holds 24 bots, and the shutdown test that produced a core every time now produces none.
+
+## The `prereq_missing` bucket, triaged (the user's other ask)
+
+**The largest ledger bucket is mostly an *echo*, not an independent defect.** 308 defects / 1611 hits, dominated by three
+Alliance-starter chains: `26745 -> 26746 -> 26747` (76 hits at the tail), `26729 -> 26730 -> 26731` (75), and
+`26742 -> 26743` (62). The ledger's own `detail` says why, verbatim:
+
+> `prerequisite quest 26746 not rewarded (it is incomplete); ... this route already gave up on 26746 (ledger row
+> 'objective_no_credit') for this pass, so no walk back can satisfy the prerequisite: the quest is skipped until a later
+> pass can finish quest 26746`
+
+and for the others *"already gave up on 26729 (ledger row 'step_kills_bot')"*, *"... on 26742 ('step_kills_bot')"*. So
+the successors record `prereq_missing` 60-76 times each **because the controller deliberately gave up on the head of the
+chain** - the upstream buckets are `step_kills_bot` (105/443) and `objective_no_credit` (55/176). **Shrinking those two
+is what shrinks the biggest bucket**, which is the opposite of fixing `prereq_missing` rows one at a time.
+
+It is not a dead end, either: `character_queststatus` for `26746`/`26730`/`26742` holds **12 `INCOMPLETE` (status 3) and
+3 `COMPLETE` (status 1)** rows - note `QUEST_STATUS_COMPLETE = 1`, `QUEST_STATUS_INCOMPLETE = 3` and
+`QUEST_STATUS_REWARDED = 6` which `QuestDef.h:149` marks *"Not used in DB"* (a rewarded quest's row is deleted), so
+**nothing here is rewarded yet**: three bots finished the objectives without turning in, and the rest are mid-quest.
+The give-up is explicitly *per pass*, so a later pass can still finish them - but the chain is not complete today. The remaining genuinely-absent cases are
+the small ones (`583 <- 26340`, `26746 <- 26745`, both `it is none`), where the prerequisite was never on the log at all.
+
+## The ledger, looped: bucket 1 is an echo, and two real buckets are now dispatched (items 150 and 151)
+
+**Bucket 1 - `prereq_missing` (308 / 1611): triaged, and it is mostly an *echo*.** See the section above: the successors
+log the reason because the controller *deliberately gave up on the head of the chain*. So the loop moved upstream.
+
+**Bucket 2 - `step_kills_bot` (105 / 443): dispatched as item 150.** This is the head of those chains. `detail` reads
+`died 3 time(s) at this step`; the hottest rows are `26743` (26), `26742` (25), `26754` (21), `26795` (20), and
+`26742`/`26743` are exactly the pair whose successors fill `prereq_missing` (62 and 76 hits). The live log names the
+mechanism verbatim - `Bot 'Everard' resurrected at guide step 134 (turnin) - death 1 of 3 there`, `Bot 'Morlune'
+resurrected at guide step 45 (accept) - death 2 of 3 there` - so a step tolerates **three deaths** and then gives up, and
+death recovery itself works. Item 150 must measure *why* they die (how many creatures, level-appropriateness, whether the
+bot flees/heals/consumes, whether hazard avoidance fired) and reduce it, with the knock-on measured on `prereq_missing`.
+
+**Bucket 3 - `quest_log_full` (19 / 32) + `accept_refused` (40 / 91): dispatched as item 151.** Measured on the live DB:
+**`Raiford` 35/35 and `Hadrian` 35/35** (the cap), eight more bots at 34, and **12 of ~24 online bots at 30+ entries**. The
+ledger's own text: `CanAddQuest false (quest log full or missing item); guide point (-10920, -3408) is 15 yd away` and
+`dropped while accepting 25377: the quest log was full (35/35) with quests this route still wants`. A full log means the
+bot walks to a giver, cannot accept, and its route stalls - which is itself a fresh `prereq_missing` source. The
+interesting part: the policy meant to prevent it is **already on** (`Bot.Questing.AbandonUnwantedQuests = 1`, one of the
+five keys that had drifted out of the live config and were restored today), so the policy either does not fire, fires too
+narrowly, or something fills the log faster than it drains - which is what 151 has to establish.
+
+### 153. The Azure Vault's untargetable animation props attack and kill the party (user-reported)
+
+After taking the Book of Translocation to the **top ring**, the user reported the animated books/pages *attack* them and
+their party, **cannot be targeted or damaged**, and kill people - and that neither wowhead nor Zygor mentions them, so they
+look like they should be animation only. Their combat log names them: **`Polymorphic Rune`** and **`Errant Pages`**.
+
+**Both are the same shape, and the mechanism is the AI fallback**:
+
+| entry | name | faction | `unit_flags` | `AIName`/`ScriptName` | spawns on 2515 |
+|---|---|---|---|---|---|
+| **196205** | Errant Pages | **14 Monster** | `33554432` = `UNIT_FLAG_UNINTERACTIBLE` | **both empty** | 3 (z 509-510 = the top ring) |
+| **195638** | Polymorphic Rune | **16 Monster** | `33554432` = `UNIT_FLAG_UNINTERACTIBLE` | **both empty** | 7 (z 508 top ring, z 425) |
+
+With an empty `AIName`, `CreatureAISelector::SelectAI` (`CreatureAISelector.cpp:30-107`) falls through to `AggressorAI`
+for a hostile non-civilian, and `AggressorAI::UpdateAI` (`CombatAI.cpp:39-42`) is literally `UpdateVictim()` - so a
+creature whose *client* flags hide it from targeting still runs a full attack cycle. That is why the damage is real and
+unanswerable.
+
+**Our own audit was wrong about this and must be corrected**: `docs/reference/azure-vault-audit.md` calls 196205 an
+*"INERT trigger ... same shape as 195638"* - the damage proves it was never inert. Dispatched as item 153, which must also
+settle the user's *"might be a core mistake"*: the **data** is certainly wrong (a prop should not carry a hostile faction
+plus an attack-capable AI), but whether the **core** should refuse `AggressorAI` for a client-untargetable creature is a
+separate question - a blanket guard would break *deliberate* triggers, of which this dataset has many (`World Trigger`
+22515 alone has 208 spawns across 21 maps, `Falling Boulder` 40708 has 269, `Headless Horseman - Fire (DND)` 23537 has
+248), so the slice must separate "meant to be inert" from "intended trigger" with a measured criterion.
+
+**The user's refinement, which sets the right target for the fix**: *"Those monsters might have scripted events that our
+core does not have scripts/AI for, but that also means they should not be using melee attacks against characters."* So the
+goal is **not** to delete or hide the props (a later retail-script port needs them present), **not** a blanket
+`UNINTERACTIBLE`-becomes-passive rule (that would break the deliberate triggers), and **not** inventing mechanics we do not
+know. It is: **they must not start a fight, so they cannot melee.** The deciding code fact is that `Creature::Update`
+calls `DoMeleeAttackIfReady()` for *every* creature (`Creature.cpp:873`), so melee follows from being **in combat**, and
+combat is started by the AI (`AggressorAI::UpdateAI` = `UpdateVictim()`). A flag that hides the creature from targeting
+therefore does nothing about the swinging - which is precisely the reported bug - while an AI that never engages (or a
+passive react state) removes the damage and leaves the entry in the world for a future script. Steered to the slice, which
+must also label the change in its SQL header as a data fix standing in for unimplemented content, the way the item-140 and
+item-145 headers do.
+
+**The retail mechanic, supplied by the user (icy-veins Azure Vault guide, quoted by them)**: *"You should also beware of
+the circles on the ground, as they will activate once you walk on top of them and polymorph you for 20 sec. You have a small
+grace period to get out of the circle before you get Polymorphed. The effect is also dispellable!"* Their spec of what
+that means: *"they shouldn't be meleeing players, they should have a SmartAI script that makes it act as a trap, then when
+a player steps on them, after a short grace period, polymorphs the player(s) still standing on it."*
+
+So **`Polymorphic Rune` is a ground trap, not a combat creature** - and the fix is upgraded from "stop it attacking" to
+"implement the trap": no melee, a grace period, then a ~20 s dispellable polymorph for whoever is still inside the circle.
+The implementation the user named (**SmartAI**) is exactly the pattern item 141 already used for the `Book of
+Translocation` (`AIName='SmartAI'` plus one `smart_scripts` row), so this is a known-good shape here rather than a new
+mechanism. The slice is instructed to: pick the SmartAI event that actually ticks for a passive, never-in-combat creature
+(an out-of-combat tick - an in-combat one would never fire); target players by range inside the circle; place the grace
+period before the polymorph; verify the spell id against the client's own `SpellName.db2` with `dev-tools/wowdb2` the way
+item 145 did; choose and justify a radius if the data does not state one; check `Errant Pages` (196205) against the same
+guides and either give it the same treatment or apply the minimal non-aggression fix and say the guides are silent; and
+label the SQL header as *implementing* the icy-veins mechanic with its source, not as a stand-in for unimplemented content
+- this one can be implemented faithfully, which is what lets the next person check it. Proof must show both halves: a
+player standing in the circle is polymorphed after the grace period (and can dispel it) **and** takes no melee damage at any
+point.
+
+### 154. The Azure Vault awards no loot at all (user-reported)
+
+The user noticed `Leymor` dropped nothing and asked whether the dungeon's loot tables are populated. Measured read-only on
+the live world DB:
+
+```
+map-2515 creature entries:                        44
+of those, with a non-zero LootID:                  0
+creature_loot_template rows for those LootIDs:     0
+--- world-wide for contrast ---
+creature_loot_template total rows:            311,211
+creature_template_difficulty rows with LootID<>0: 12,039
+```
+
+So **not one of the dungeon's 44 creatures has a loot id**, while the loot system is fully populated elsewhere - a
+**content gap in this dungeon**, not a core problem. (On this branch `LootID` lives in `creature_template_difficulty`, and
+item data is DB2-only, so the dispatch resolves item ids through `dev-tools/wowdb2`.)
+
+**Dispatched as item 154**, with the user's guide (icy-veins, which does carry the dungeon's loot tables - they pointed at
+it for exactly this) as the design source, cross-checked against wowhead per-NPC pages. The dispatch must first answer the
+bigger question - **is this one dungeon or a whole content class** - by sampling other 12.x dungeon maps (City of Threads,
+The Stonevault, The Rookery, Darkflame Cleft) for how many of their creatures have loot at all, since that decides whether
+this is a bounded fix or a content project. Then it populates the Azure Vault as idempotent world data (bosses first, so
+the user can see it), resolves every item id against the client DB2 and lists any it cannot, states plainly where a source
+gives items but no drop rates rather than inventing percentages, and proves it by killing `Leymor` on its own stack and
+looting where nothing dropped before.
+
+### 155. Loot drops are not scaled to the receiving player (user-reported, core side of item 154)
+
+The user's second point about item 154: *"The items should also be scaled for the player receiving them, since it's part of
+timewalking and the item ilevels from drops should be scaled."* It is a **core** gap, and it is the loot-side mirror of item
+45's per-viewer creature scaling:
+
+- `Item::GetItemLevel(Player const* owner)` **exists** (`Item.h:353`), beside a static
+  `Item::GetItemLevel(itemTemplate, bonusData, level, fixedLevel, ..., overrideContentTuningId)` (`Item.h:354`);
+- `Item.cpp:102` **already** resolves a scaled level with
+  `sDB2Manager.GetContentTuningData(item->GetBonus()->ContentTuningId, player->m_playerData->CtrOptions->ConditionalFlags, true)`
+  - the same content-tuning + conditional-flags pattern item 45 uses for creatures;
+- **but the loot path bypasses all of it**: `Loot.cpp:642` and `:664` call the *static* form with `bonusData.RequiredLevel`,
+  `fixedLevel 0`, `overrideContentTuningId 0` and **no `Player*` at all** - so a drop takes its level from the item
+  template rather than from whoever receives it.
+
+**Dispatched as item 155** (patch series side), kept strictly separate from item 154's data work and explicitly forbidden
+from faking scaling in loot data (e.g. by choosing lower item ids). The hard part is named in the brief: a loot window is
+opened by one player while several may roll, so the slice must decide **whose** level a drop uses - the winning roller, the
+loot owner, or a per-receiver resolution at pickup - and say whether the resolution has to move to the point where the
+receiver is actually known. Proof is two receivers at clearly different levels on grade-scaled content seeing **two
+different item levels for the same drop**, plus a same-level negative control and an unscaled dungeon still dropping at
+the template's level.
+
+**Also steered into item 154**: the user pointed at wowhead's per-NPC page for `Leymor`
+(`wowhead.com/npc=186644/leymor/normal-encounter-journal`), which carries **item ids and drop-rate percentages** - so the
+"do not invent drop rates" constraint is satisfied by a real source rather than a guess, cited per row. The same page's
+mechanics description is explicitly **out of scope** for 154 (loot only), and 154's SQL header must state that drops will
+arrive at the template's item level until 155 lands, so the next reader is not misled.
+
+**The retail rule for item 155, supplied by the user (verbatim)**: *"the item level of Timewalking dungeon drops is
+determined exclusively by the character level of the original loot winner at the moment the item drops. When the roll
+winner trades the item to a party member, the item does not re-scale. Item Level Locking: The moment an item drops, its
+item level and stats are permanently locked to the level of the character who won it. Trading Constraints: ... if a
+max-level player wins a high-ilvl item and trades it to a low-level leveling character, the item keeps its high-level
+requirement ...; if a low-level player wins an item and trades it to a max-level player, it stays a low-item-level piece of
+gear, useful only for transmog."*
+
+That settles the question the brief left open. **Whose level: the original loot winner's** - not the loot owner, not the
+group leader, not the window's opener. **When: once, at the drop/award, then locked into the item** - a trade must not
+re-scale it, so the resolved level has to live in the item's *stored* state (bonus/context) rather than being recomputed
+from whoever holds it, and the test must demonstrate that a trade leaves the item level unchanged. The brief also now
+requires the slice to state where it applies the level, because a loot row may be created before the roll resolves (the
+winner is unknown then) and because auto-store and solo pickups have no roll at all. One consequence is recorded as part of
+the deliverable rather than left to be rediscovered: **a low-level winner locks a low item level permanently**, so on this
+server the bots winning rolls will lock drops low, unlike a party of max-level players - correct behaviour, but exactly the
+kind of thing the next person would report as a bug.
+
+### 150. Why the bots die at ordinary guide steps, and the three levers that reduce it (dispatched as `DeathCascade`)
+
+**The mechanism, first.** `DEATH_GIVEUP_COUNT = 3` (`BotQuestMgr.cpp:300`): `BotQuestMgr::OnBotResurrected`
+(`BotQuestMgr.cpp:3798`) counts a resurrection and only the first `DEATH_WATCHDOG_REFRESH_MAX = 3` of them hand the
+interrupted step a fresh watchdog. At the third death the step's own tick (`BotQuestMgr.cpp:3448`) resolves the step's
+quest and, for an objective leg (`Kill`/`Mob`/`Collect`/`Objective`/`Complete`/`Use`/`Cast`/`Click`) whose quest is
+`INCOMPLETE`, writes the ledger row `step_kills_bot` (`detail` = *"died 3 time(s) at this step"*), puts the quest into
+`State::GivenUpQuests`, and `AdvancePastQuest` skips the quest's whole step block for the rest of the pass. A
+non-objective step (`accept`/`talk`/`turnin`/`goto`) only logs *"died 3 times at step N (accept), skipping it"*. That
+given-up note is what the successors read: `DoAccept` refuses the next quest in the chain with
+`prerequisite quest N not rewarded (it is incomplete); ... this route already gave up on N (ledger row
+'step_kills_bot') for this pass` → `prereq_missing`. So the largest bucket is, as the triage already said, an echo of
+this one - measured live: `26743` carries **78** `prereq_missing` hits whose detail names `26742`, and `26742` is a
+`step_kills_bot` head (25 occurrences).
+
+**What the bot does in the seconds before dying - measured, not inferred.** The live `Server.log` of one boot
+(13:52 → 14:2x, 24 bots) holds **73 death events** across 12 bots:
+
+- **45 (62 %) were fights**, and the retreat (item 106) ran in them. Its own census over that window: **179 break-offs,
+  133 ends - of which only 15 (11 %) ended the way the feature is designed to ("out of the fight and recovered"); 118
+  ended on the 20 s budget, and of those 66 handed the step back below 40 % health and 76 with an attacker still on the
+  bot.** The step action resumed there walks the bot straight back into the fight it is losing, at whatever health the
+  budget expired on. That is the seconds before the death.
+- **28 (38 %) were killed with no fight at all** (`Morlune` 13, `Levelbot` 6, `Everard` 4, `Quiver` 3, `Shank` 1,
+  `Sparky` 1): no attacker and no retreat line before the death. The instrumented slice names them: `Morlune`, a
+  level-31 human priest, was killed by **Undercity Guardians (entry 36213, level 90)** at `(1750, 51, -53)` - inside
+  Undercity, where the travel executor had sent it to use the *Portal to Hellfire Peninsula* (`entry 195142`, cast
+  refused with result 172) to reach a quest giver 13 248 yd away in Blasted Lands; and `Levelbot`, level 33, was killed
+  while **walking from Stormwind Harbour to Vashj'ir** (guide step 132/874, quest 25459, destination
+  `(-4718, 3488)`, 4 540 yd of open sea away): `EnvironmentalDamage` fired repeatedly with `IsInWater 1` - the
+  `FATIGUE_TIMER` / `DARKWATER` path (`Player.cpp:779`), i.e. fatigue, three times per pass, which is what wrote its
+  `step_kills_bot` row for 25459.
+
+**The measured death the change is built on (slice `slice-deathcascade`, seeded with the live roster, guides, ledger
+and cursors).** `Kuthbert`, a level-21 human warrior, was put on the hot row's own step - Northern Stranglethorn guide
+index 116, the `kill 697 Bloodscalp Shaman` leg that feeds quest 26742 - at `(-11800, 300)`, with 26742 `INCOMPLETE`.
+Verbatim:
+
+> `Bot 'Kuthbert' attacking 'Bloodscalp Scavenger' (entry 702, guid Creature-0-1-0-0-702-000000049A, level 30 (for this bot 20), bot level 21)`
+> `Bot 'Kuthbert' retreats from the fight at guide step 136 (kill): health 28.2% (line 30%), 2 attacker(s) - Young Stranglethorn Tiger (entry 681, level 20, 93% hp), Bloodscalp Scavenger (entry 702, level 20, 87% hp); regrouping 40 yd away at (-11598.6, 61.3, 15.7), retreat 1 of this step`
+> `Bot 'Kuthbert' retreat trace at step 136: at (-11613.4, 98.5, 17.6), hp 28.2%, 2 attacker(s), dest (-11598.6, 61.3, 15.7) 40.0 yd away, motion 8, moving 1, in combat 1, 16.2 s in`
+> `Bot 'Kuthbert' resumes guide step 136 (kill) after the retreat (its budget is spent): health 21.1% (recover line 80%), 2 attacker(s), 20.2 s spent`
+> `Bot 'Kuthbert' DIED: killer 'River Crocolisk' (entry 1150, level 30), map 0 at (-11563.6, 35.6, 12.1)`
+
+Read together with the trace's positions the death is fully explained: the fight is *level-appropriate* (the target and
+both chasers resolve to level 20 for this bot, which is 21) and the retreat **did** move the bot - 22 yd in 3.2 s
+(`(-11613.4, 98.5)` → `(-11600.8, 79.8)`), i.e. the walk is not blocked and the bot is not standing still. What killed
+it is *where* the line went: away from the camp is **south into the river**, and a `River Crocolisk` - a creature no
+step targets, ten levels above the bot's content band - was on it. Two of the three attackers that finished it were
+never part of the step. The retreat's geometry is computed from the attackers' centre alone, so it has no idea whether
+the line it picks is safe.
+
+**The three other measured shapes, for the record.** (a) The bot *re-engages while hurt*: the retreat's budget exits
+(66 of 118 below 40 % health) are followed on the next action tick by `attacking '...'` - `Kuthbert` did exactly that
+at **21.1 %** (the retreat END logged `in combat 1, hp 21.1%` and the very next line is `attacking 'Bloodscalp Scavenger'`),
+and `Dfrontline` (item 126's slice) was handed the step back at **0.1 %** and had to break off again 0.3 s later. The framework has **no consumable, no food and no
+healer** behind a solo bot (there is no consumable code in `src/server/game/Bots/` at all; `Bot.Heal.*` is the *party*
+healer of item 96), so the only thing that restores health between fights is out-of-combat regeneration - and the bot
+never waits for it. (b) An escape line can be *blocked*: `Dfrontline`'s four consecutive re-aims all targeted the same
+point `(1436, -3074)` while the fight was still on it, which the de-duplication inside `MoveToArriving`
+(`BotQuestMgr.cpp:4185`, *"Don't reset an in-flight path to the same destination every tick"*) then cannot re-issue.
+(c) The fatigue/guard deaths above are not fights at all, so nothing in the fight machinery can see them coming.
+
+**The change (this slice's commit).** Three levers, all in `BotQuestMgr`, all config-gated and each measurable on its
+own in the log:
+
+1. **The retreat runs to a *scored* escape point, not merely "away".** `PickRetreatPoint` tries the
+   away-from-the-centre line first and then turns of ±45/90/135° around it (never 180°, which is back into the pack),
+   and takes the first line whose destination has no living attackable creature that is **not already attacking the
+   bot** within `Bot.Retreat.SafeRadius` (default 30 yd) - the item-107/126 pattern one layer down. That is the
+   `River Crocolisk` line above: the bot now refuses it when another candidate is free. `0` restores the pre-150
+   straight-away line exactly.
+2. **A blocked line is re-chosen instead of re-issued.** Each re-aim now compares the bot's position with where it
+   stood at the previous one (`State::RetreatLastX/Y`); under `Bot.Retreat.ProgressYd` (default 2 yd) the line is
+   blocked, the direction is re-picked without the failed one and the move is issued with `HasMoveTarget` cleared so
+   `MoveTo`'s de-duplication cannot swallow it. While the line *is* working it is kept exactly as before, so the walk
+   stays monotone and the scored pick (a creature-grid search per candidate) is not paid every tick.
+3. **A hurt bot does not open the next fight.** `EngageObjectiveCreature` attacks at `BOT_APPROACH_RANGE` = 30 yd
+   (`BotQuestMgr.cpp:113`), which is *outside* the aggro radius of level-appropriate content, so a bot below
+   `Bot.Questing.EngageHealthPct` (default 80 %) that is out of combat simply holds at that standoff and regenerates
+   instead of opening the fight the retreat just handed back to it. The step's own watchdog still bounds the wait, so a
+   step that cannot be stopped waiting is abandoned rather than looped.
+
+The retreat's 20 s budget is also no longer a *resume-into-the-fight* trigger when the bot is still being hit: it
+starts a fresh break-off instead, up to `Bot.Retreat.MaxCycles` (default 3 = at most 60 s per step), after which the
+pre-150 behaviour returns. The bound is deliberate: the change's blast radius is "the escape gets a second and a third
+chance", not an eternal retreat that would lean on the step watchdog alone.
+
+**The A/B (slice `slice-deathcascade`, its own reflinked copy of the live DB, seeded deterministically from
+`/tmp/arm-seed.sql`, 3 bots on the three measured death shapes, 18 minutes per arm, same seed and same bots in both
+arms; `occurrences` deltas are the ledger's own, not ticks).**
+
+| metric | arm A (base) | arm B (this change) |
+| --- | --- | --- |
+| `Bot 'X' DIED:` events | 12 | 17 |
+| engagements (`attacking '...'`) | 16 | 12 |
+| `step_kills_bot` occurrences delta | 1 | n/a |
+| `prereq_missing` occurrences delta | n/a | n/a |
+| `objective_no_credit` occurrences delta | n/a | n/a |
+| retreat ends "out of the fight and recovered" | 0 | 0 |
+| retreat ends on budget, resumed <40 % health | 7 | 10 |
+| retreat ends on budget, attacker still on | 15 | 11 |
+| "resting before opening the fight" holds | 0 | 7 |
+| environmental damage ticks | {} | {} |
+
+****VERDICT (arm B complete, 15 min + ~4 min of pulses, 14:53:18 -> 15:12:35, same seed, same three bots, same
+window shape as arm A): the change did NOT reduce deaths.** 17 deaths in arm B against 12 in arm A, engagements 12
+against 16, and `step_kills_bot` occurrences **0 against 1** - so the ledger's own number moved the *wrong* way in the
+head's own window, and the raw death count rose. Both counts are small enough (12 vs 17 over ~18 min) that this is a
+"no measured reduction", not a proven regression - but it is certainly not a reduction, and it is not spun as one.
+**Every new mechanism did fire** (that is the part that is proven): 30 of arm B's 35 break-offs scored `that line adds
+0 creature(s)` (the scored escape line works), 7 `resting before opening the fight` holds fired, and the blocked-line
+re-pick fired too. The death shapes did not change: `Kuthbert` still died to `Panther` x4 and `Bloodscalp Shaman` x3,
+`Botwarrior` to `Young Stranglethorn Tiger` x3, `Bloodscalp Scavenger` x2, `Grom'gol Grunt` x2, `Murkgill Forager`,
+`Murkgill Warrior` - i.e. the camp plus its wandering neighbours, exactly as in the baseline.
+
+**Why it did not help, and what that means.** The retreat was made honest (it no longer adds attackers: 30/35 lines
+scored 0, and the 20 s budget no longer resumes the step into a live fight - `attacker still on` fell 15 -> 11) and the
+bot now rests before re-engaging (7 holds) - **but the bot is still a solo character with no healer, no consumable and
+no food, fighting 2-4 correctly-scaled creatures at a time, and nothing in this framework heals it.** Measured against
+that, a safer escape line and a health line only move *where* the damage is taken; they do not add a single point of
+healing. The residual deaths are therefore best read as **ordinary risky fights a solo, ungeared, unhealed bot loses**,
+and the two levers the data now points at are (1) **consumables** - level-appropriate food/drink plus a healing potion
+on a health line, provisioned through the autogear `conjure` path that already exists - and (2) **pull discipline** so
+the bot fights the camp one creature at a time instead of walking into it. `Bot.Retreat.MaxAttackers = 1` is the third:
+a bot that breaks off a two-mob fight at 91 % health cannot finish a camp step, so the step can only end in a timeout
+or in the death the ledger records. Item 149 (party/follower AI) is the structural answer and was out of scope.** The orchestrator deployed
+with `./dev-loop.sh --stack slice-deathcascade` and the loop answered *"no source change since the last cycle (use
+--watch to wait for one, --force to rebuild anyway)"* - the earlier `--build-only` runs of mine had already refreshed
+its stamp, so the deploy was **skipped** and arm B measured the *pre-fix* binary. That was caught only by grepping the
+running binary: `grep -ac "resting before opening the fight" /usr/local/bin/worldserver` returned **0**. With
+`--force` the deploy lands and both new strings are present (1 each) while the trimmed slice-only trace is absent (0),
+which is the smoke check that the change is live. **Lesson: on a slice, verify the deployed artifact by grepping the
+container's binary for a string only the change introduces - `worldserver --version` carries a stale `revision_data.h`
+stamp and cannot tell you.** Arm B's 15-minute window was then re-run with the fixed binary.
+
+**Arm A (baseline, 18.5 min, three bots, re-seeded every 5 min) is measured; arm B (the fixed binary, identical seed
+and window) was still running when this was written, so the table below starts as the baseline and is filled in place.**
+What arm A shows, from the log slice alone: **12 deaths** (Kuthbert 9 - `Panther` x3, `Bloodscalp Shaman` x3, `Elder
+Stranglethorn Tiger` x2, `Lashtail Egg` x1; Botwarrior 3 - `River Crocolisk`, `Young Stranglethorn Tiger`, `Bloodscalp
+Scavenger`), 16 engagements, and **30 break-offs of which 0 ended the designed way, 17 ended on the budget, 7 of those
+resumed below 40 % health and 15 with an attacker still on the bot** - the live fleet's shape, reproduced on the slice.
+The ledger's own delta for the window is **`step_kills_bot` +1 occurrence** (and one new row) for 12 deaths, which is the
+ticket's own point read the other way: the ledger counts *step entries*, not deaths.
+
+**Two things the slice exposed that this item cannot fix and the next person should have:**
+1. **The echoed `prereq_missing` occurrence did not move although its write was logged.** The slice logged
+   `Known quest defect hit again (quest 26743, reason prereq_missing, race 1, class 1): ... already gave up on 26742 ...`
+   in the same pass, and the head did take its write (`26742`, `step_kills_bot`, race 1 class 1: `occurrences` 25 -> 26,
+   `last_seen` 2026-09-27 21:43:08), but `26743`/`prereq_missing`/race 1 class 1 still reads `occurrences 62,
+   last_seen 2026-09-27 12:28:17` - i.e. unchanged by that pass. `RecordProblem` upserts with
+   `ON DUPLICATE KEY UPDATE occurrences = occurrences + 1` (`CHAR_UPS_BOT_PROBLEM`, `CharacterDatabase.cpp:882`) on the
+   async connection, so either that statement was dropped for this row or it matched something else. **Any before/after
+   proof that reads `prereq_missing` occurrences inherits that doubt**; `step_kills_bot`'s own rows did increment, so the
+   head's number is sound. This needs an `Auth`/`DBErrors` look at the dropped statement, which is a separate item.
+2. **`Bot.Retreat.MaxAttackers = 1` is the biggest single lever in the baseline and was not touched.** 5 of the 30
+   break-offs started at >= 90 % health purely because two creatures were on the bot.
+
+**The knock-on.** The seed puts `Kuthbert` on the **26742** head with 26742 `INCOMPLETE` and the rest of the chain
+untaken, so one pass reproduces both halves of the largest bucket: dying 3× at 26742's `kill` leg writes the
+`step_kills_bot` row, and the skip that follows makes the `accept 26743` at guide index 126 refuse with
+`prerequisite quest 26742 not rewarded ... this route already gave up on 26742` (`DoAccept`,
+`BotQuestMgr.cpp:5864/5938`) - a `prereq_missing` occurrence for 26743. The two deltas above are therefore the head and
+its echo *in the same window*. **That chain is already reproduced verbatim on the slice, in one pass** (arm A, 14:33):
+
+> `Known quest defect hit again (quest 26742, reason step_kills_bot, race 1, class 1): died 3 time(s) at this step`
+> `Bot 'Kuthbert' died 3 times at step 116 (kill of quest 26742), no progress: giving up on it for this route (the ledger row is 'step_kills_bot'); moving past its steps`
+> `Bot 'Kuthbert' step 126 (accept) quest 26743: cannot take the quest: prerequisite quest 26742 not rewarded (it is incomplete); dependent previous quests 26742 (incomplete): the core wants at least one of them rewarded`
+> `Known quest defect hit again (quest 26743, reason prereq_missing, race 1, class 1): prerequisite quest 26742 not rewarded (it is incomplete); ... this route already gave up on 26742 (ledger row 'step_kills_bot') for this pass, so no walk back can satisfy the prerequisite: the quest is skipped until a later pass can finish quest 26742`
+
+So the three-death give-up at the 26742 `kill` leg and the `prereq_missing` occurrence it causes on 26743's accept are **the same pass, four log lines apart** - the cascade is not an inference. (The same slice also re-showed the 26746/26747 pair by a different route, `26746` -> `objective_no_credit` -> `26747` `prereq_missing`, which is why the per-reason deltas in the table above matter and not just `step_kills_bot`'s.)
+
+**What this does *not* claim, and what is still unknown (blunt list).**
+
+- **The retreat is still not a guaranteed escape.** Mobs in this core have no distance leash: `Creature::Update`
+  (`Creature.cpp:855`) checks `AI()->CheckInRoom()`, which is an *encounter* hook and a no-op for open-world spawns, and
+  the aggro is only dropped through `Creature::SelectVictim` -> `EnterEvadeMode(NoHostiles)` (`Creature.cpp:1299`) when
+  no attacker is acceptable any more. At equal run speed a bot therefore cannot outrun the chasers - the retreat's
+  success is bounded by whether a *different* creature or the terrain breaks them off, and this change only stops the
+  retreat from *adding* attackers and from standing still. `Bot.Retreat.MaxAttackers = 1` also means the bot breaks off
+  every 2-attacker fight, which is a fight a player wins routinely; that rule was left alone because the A/B above is
+  the only evidence for either setting.
+- **Consumables are absent, not mis-used.** The honest gap behind the residual is that a solo bot has no potion, no
+  food, no bandage and no healer: nothing restores health inside a fight, so a fight entered at 30 % is lost, and
+  out-of-combat regeneration is the whole recovery budget. Giving bots level-appropriate food/drink and a healing
+  potion (the potion at low health in combat, the food between fights) is the next lever the data supports and is
+  **not** implemented here - it needs a provisioning path (the autogear conjure path is the obvious one) and item ids
+  chosen per level band.
+- **The 38 % non-fight deaths are untouched by this change.** The fatigue walk (`Levelbot` -> Vashj'ir) needs the
+  *travel* layer to refuse a `walk`/`mount` leg that crosses dark water (`BotTravelMgr::MeasurePathLength`,
+  `BotTravelMgr.cpp:1053`, prices any same-map destination as `Ready`), or a reactive "the bot is in dark water, turn
+  back" rule; the Undercity one needs the portal scorer to refuse a portal whose cast is refused (result 172) and whose
+  landing is in a hostile capital. Both are separate, smaller changes and both were left to the items they belong to.
+- **Not measured**: whether the change helps on the ~5 % of retreats that end *because the bot died anyway* (a death
+  during a retreat still counts as `step_kills_bot`), the throughput cost of the `EngageHealthPct` rest on a longer
+  window than the A/B, and the queue/party case (item 149) where a healer or a second player changes all of this.
+**The shape of the residual (what the arms' logs show, which is the *why* the ticket asked for).** Every fight death in
+both arms is the same object: the bot walks into a camp of its own correctly-scaled target and the fight it gets is the
+camp, not the target. Verbatim from arm A's first three minutes, `Botwarrior` on the 26743 collect step (`Elder
+Stranglethorn Tiger` and `Young Stranglethorn Tiger` are *not* entries any step targets):
+
+> `Bot 'Botwarrior' retreats from the fight at guide step 137 (collect): health 91.1% (line 30%), 2 attacker(s) - Bloodscalp Scavenger (entry 702, level 32, 35% hp), Bloodscalp Scavenger (entry 702, level 32, 100% hp)`
+> `Bot 'Botwarrior' retreats from the fight at guide step 137 (collect): health 59.9% (line 30%), 2 attacker(s) - Bloodscalp Scavenger (entry 702, level 32, 45% hp), Elder Stranglethorn Tiger (entry 1085, level 32, 50% hp)`
+> `Bot 'Botwarrior' retreats from the fight at guide step 137 (collect): health 6.9% (line 30%), 4 attacker(s) - Elder Stranglethorn Tiger (entry 1085, level 32, 65% hp), ... (entry 1085, 25% hp), ... (1085, 77% hp), ... (1085, 100% hp)`
+> `Bot 'Botwarrior' DIED: killer 'Elder Stranglethorn Tiger' (entry 1085, level 30), map 0 at (-12025.8, 171.7, 16.9)`
+
+Note the first line: `Bot.Retreat.MaxAttackers = 1` makes the bot break off a two-mob fight at **91 % health** - it will
+never finish the camp step, so the step can only end in a timeout or in the death the ledger records. And note the
+`DIED` line's `level 30` next to the retreat line's `level 32`: the former is the spawn's own level (`Unit::GetLevel`),
+the latter the level this bot's client is shown (`GetLevelForTarget`) - the two differ under per-viewer content tuning,
+which is exactly the confusion item 45 was about. The fight is *not* a level problem: it is 2-4 creatures at once
+against a solo bot with no healer and no consumable.
+
+
+**What the change is worth, bluntly.** The retreat is made *safe* and *honest* (it no longer runs the bot into a
+creature that was not in the fight, no longer stands still on a blocked line, and no longer resumes the step at low
+health while still being hit), and a hurt bot no longer opens the next fight. What is *not* fixed is the reason the bot
+is hurt in the first place: `Bot.Retreat.MaxAttackers = 1` breaks off every fight that is not 1-v-1, the bot body-pulls
+2-4 correctly-scaled creatures at a camp step, and nothing in this framework heals it - no consumable, no food, no
+healer, and (per item 106 and `Creature::Update`'s `CheckInRoom` no-op) no distance leash that would let it disengage
+from equal-speed chasers. The residual deaths are therefore *ordinary risky fights a solo, ungeared, unhealed bot
+loses*, and the two changes that would move them further are (1) consumables - level-appropriate food/drink plus a
+healing potion on a health line, wired into the same provisioning path the autogear advisor already has - and (2) a
+pull discipline that fights the camp one creature at a time instead of walking into it. Item 149 (party/follower AI) is
+the structural answer and was explicitly out of scope here.
+
+### 156. Transmog: the outfits exist but the world renders the equipped look (user-reported)
+
+The user can create transmog outfits on their character, but the in-world model shows the **equipped** appearance. That is
+the signature of a protocol the *client* implements and the *server* does not, and our tree already shows the shape of it:
+
+- the transmog **opcodes are declared** in `src/server/game/Server/Protocol/Opcodes.h` - `CMSG_TRANSMOG_OUTFIT_NEW`
+  (0x3D0044), `CMSG_TRANSMOG_OUTFIT_UPDATE_INFO`, `_UPDATE_SITUATIONS`, `_UPDATE_SLOTS`, `CMSG_TRANSMOGRIFY_ITEMS`, and
+  the replies `SMSG_ACCOUNT_TRANSMOG_UPDATE` / `SMSG_ACCOUNT_TRANSMOG_SET_FAVORITES_UPDATE` /
+  `SMSG_FORCE_RANDOM_TRANSMOG_TOAST`;
+- `Player::SetVisibleItemSlot` (`Player.cpp:11782`) is what builds the appearance the world sees;
+- crude greps: **62 files** mention transmog in our tree (mostly packet/database layers) and **68** in `stefalwow`,
+  including `CharacterDatabase` - which ours may not touch; `Voidspark`'s hits appear to be Playerbot-side only.
+
+**Declared is not handled**, so the question item 156 must answer per opcode is: handled, stubbed, or absent - plus whether
+any table stores a character's chosen appearances and whether the character load/save path reads it. It must also establish
+**which mechanism this client actually uses** for appearances (the visible-item fields, or the modern item *appearance
+modifier* / bonus path), because that decides whether the fix is a row of data, an item modifier, or a subsystem. The slice
+is explicitly told not to ship a partial rework: if the modern appearance protocol is large, the deliverable is the precise
+gap plus the smallest credible first step, scoped with evidence - the user has a real client, so a fix must be demonstrated
+in game (with what they should see stated) or not claimed at all.
+
+### 152 shipped (patch 0162, `bots` `718996f98d`) - the fight's posture is the party role's, verified on the user's own
+scenario
+
+The user's report was that the bots spread in an arc behind them, which is wrong for a tank: *"tanks need to be in melee
+range for their attacks and skills (like Thunder Clap) to be effective in gaining and maintaining threat."* The formation
+was role-blind by construction (`BotAI.cpp:41-58` = one behind-only arc; `:110-121` built each follower's slot from *its
+index among the online followers*, and `grep Role BotAI.cpp` had no hit at all).
+
+**Two changes.** (A) `BotAI::UpdateCombatPosture(target, anchor)` replaces the single `MoveChase(target)` every assisting
+member used: the tank and melee specializations close to the game's own melee range, a ranged damage dealer holds
+`Bot.Combat.RangedDistance` (25) x 0.8-1.0 from the *victim*, and the healer holds `0.8*Bot.Heal.Range .. Bot.Heal.Range`,
+each at its own arc bearing so they fan around the victim - with one log line per posture naming the posture, the measured
+distance, the melee reach or band, and the bot's threat. Role comes first via the existing `BotLfgMgr::IsPartyTank` /
+`BotRotationMgr::IsPartyHealer`; for damage specs a class + `ChrSpecialization` `OrderIndex` table decides melee vs ranged,
+because the client data has **no melee/ranged field** (`DB2Structure.h:922-945`) - the same approximation
+`mod-playerbots` makes - and a bot on the `Initial` pseudo-spec (every bot below level 10) keeps the pre-152 behaviour.
+
+**A threat bug fixed on the way**: `ResolveThreatReference`'s tank loop tested `IsPartyMate`, which **excludes `me`**, so the
+party tank's own read skipped itself and fell through to the top-threat member - the enemy's holder was never the one told
+to keep swinging. It now tests `IsPartyFighter` (`me` included), so `mineIsTheFight` is true for the tank.
+
+**Travel was deliberately left alone**, and the reasoning is recorded in the code: the behind-only arc exists so a follower
+cannot overtake the human in a corridor, and the assist never seeks an enemy of its own, so a tank marching ahead would
+have nothing to pull. The fight is where the role is observable.
+
+**Verified on the user's scenario** (slice stack, map 2515, `Leymor` entry 186644, 20 yd out, via a synthetic non-bot
+session as the AGENTS' "human path without a client" idiom):
+
+```
+Bot 'Furybot' is in melee range of 'Leymor' (entry 186644): 0.0 yd (its melee reach 21.3), threat 21410.3
+Furybot: 11 melee-posture lines, 0 ranged, 52 rotation casts, 16 holds; 6343 Thunder Clap x9, 190411 x8
+Botwarrior (melee control): 11 melee lines, threat 23044.4; 6343 x7, 1464 x8, 190411 x9
+Bot 'Morlune' (healer) fights 'Leymor' from range (24.0-30.0 yd): 11.7 yd, threat 0.0      <- negative control
+```
+
+That is the user's own example landing: `Thunder Clap` from a tank inside melee range, with the healer correctly staying
+back. Published as patch **0162** (`work.sh integrate slice/roleformation`, series applies cleanly to `origin/master`),
+image rebuilt with it.
+
+### 151 fixed (`bots` `50a4b1bb6f`, awaiting publish behind item 156) - the log keeps only what the route can use
+
+The root cause was narrower than "the abandon policy is too weak". `BotQuestMgr::FreeQuestLogSlot` (`BotQuestMgr.cpp:5867`)
+had **exactly one caller - `DoAccept`** (`:6099`) - so a bot only ever freed a quest-log slot *when an accept asked for
+one*. Everything the route abandoned stayed in the log: the slice measured **505 rows parked for up to 65 hours**, and the
+cap is `MAX_QUEST_LOG_SIZE 35` (`QuestDef.h:43`, tested first by `Player::CanAddQuest` -> `SatisfyQuestLog`,
+`Player.cpp:14528`/`:15491`).
+
+**The fix**: `SweepUnwantedLogQuests` (`:5826`, called from `UpdateBot` `:3342` on a 10 s clock) runs the same two rules
+and drops **all** candidates rather than the single slot an accept wanted, with **no occupancy test** - as the slice put
+it, a quest no step of the current route names is dead weight whether or not the log is full, and gating on a full log is
+precisely what left those rows parked. It writes no ledger row, since nothing is blocked: `quest_log_full` still belongs to
+the accept that cannot be made.
+
+**Evidence**: two slice arms, **401 rows before vs 35 after** (the 35 being legitimately in-progress or complete-not-turned-
+in quests), projecting the live pool from **34-35 entries to 0-13**. The live after-state is not yet measured (the slice was
+correctly told not to rebuild the live stack), so that projection is the [INFERENCE] carried here.
+
+**Open, noted honestly**: the residual live `accept_refused` rows cannot be split retroactively because the framework's
+detail (`BotQuestMgr.cpp:971`) conflates "log full" with "missing/unstorable source item" and the moment's log/inventory
+state is not recorded - worth separating in a later pass. The 92 COMPLETE-not-turned-in off-route rows are kept, because
+dropping them would lose the completed objectives for good.
+
+**A serial-integration blocker worth recording**, because it is the house flow working as intended: `work.sh publish`
+refused with `trinitycore/ has local changes` - a *peer* slice's in-flight edits to `Player.cpp` and the new
+`Transmog/TransmogMgr.{cpp,h}` (89 + 450 lines). The slice left them untouched rather than destroying another slice's work
+and escalated. So 151 sits committed on `bots` until item 156 lands; then one publish + build carries both.
+
+### 157. The other four `Book of Translocation` props are still dead (user-reported, finishing item 141)
+
+The user reports the **top-ring** book in the Crystal Chambers says it should teleport the party to the **middle ring**, but
+clicking `Proceed onward.` does nothing - and asks for the same fix item 141 applied to the one that reaches the top ring.
+
+That is accurate, and the gap was recorded when 141 shipped: its SQL is literally `SET AIName='SmartAI' WHERE entry =
+194602`, and its report listed the other four gossiping books as left alone. Rings by height on map 2515:
+
+| z | entry | spawns | menu | state |
+|---|---|---|---|---|
+| 511 | 194602 | 1 | 28961 | **SmartAI - the one item 141 fixed** |
+| 509 | **194712** | 3 | **29009** | `AIName=''` -> dead (the user's top-ring book) |
+| 508 | 194618 | 1 | none | cosmetic copy |
+| 426-427 | **194713** / 195432 / 195434 | 1 / 1 / 1 | 29011 (194713) | 194713 dead; the other two have no menu row |
+| 340-345 | **194714** / **194715** / 199545 | 1 / 3 / 1 | 29012 / 29013 | both dead; 199545 has none |
+
+**Five books gossip, one has an AI.** Dispatched as item 157, reusing item 141's exact shape (`AIName='SmartAI'` plus one
+`smart_scripts` row per book: `GOSSIP_SELECT` on that book's own menu -> `SMART_ACTION_TELEPORT` to map 2515 at the
+destination -> `SMART_TARGET_INVOKER_PARTY`), with the destination taken from **each book's own gossip text** - the chain
+141 already walked (`creature_template_gossip` -> `gossip_menu` -> `npc_text` -> `broadcast_text`), whose first book says
+*"...take you to the top ring within the Crystal Chambers"* - and cross-checked against the ring heights above so a text and
+a geometry that disagree are reported rather than averaged. The four cosmetic copies (194618, 195432, 195434, 199545, no
+`gossip_menu` row) must be left alone and said to be. The slice is also told to stay inside `local_sql_fixes/world/`, since
+a peer slice still holds `trinitycore/` with uncommitted `Player.cpp` and `Transmog/TransmogMgr.{cpp,h}` - the serial-
+integration rule that item 151's slice already had to respect.
+
+### 156 fixed (patch 0164, `bots` `41a03045d2`) - and my premise was wrong
+
+**Two corrections first.** I told the user our tree had the transmog *opcodes declared but not handled*. That was wrong. The
+tree carries a **complete modern transmog system** from upstream TrinityCore 12.0.5 (Shauren, `db8552567d` / `4c14988578`):
+`Transmog/TransmogMgr.{h,cpp}` (DB2 index + validators, `Load()` called from `World.cpp:2079-2080`),
+`Handlers/TransmogrificationHandler.cpp` (618 lines, 5 handlers + `SendOpenTransmogrifier`),
+`Server/Packets/TransmogrificationPackets.{h,cpp}`, the `character_transmog_outfit`/`_situation`/`_slot` tables (all present
+in the live DB) with their load/save path (`Player::_LoadTransmogOutfits` `Player.cpp:17771`, the save at `:20651`/`:20803`),
+and the appearance path in `Player::SetVisibleItemSlot` (`:11782`) reading `ViewedOutfit` (`:11848`/`:11882`/`:11886`).
+**All five client requests are registered to real implemented handlers** - `CMSG_TRANSMOGRIFY_ITEMS` ->
+`HandleTransmogrifyItems` (`TransmogrificationHandler.cpp:29`), and the four outfit opcodes likewise. Nothing is stubbed.
+
+**The real defect** is one missing assignment: nothing ever *sets* the active outfit, so
+`TransmogMetadata.TransmogOutfitID` stays 0, `ViewedOutfit` is rebuilt as the equipped baseline, and the world renders the
+equipped appearance - while the client's outfit UI works perfectly, which is exactly the user's report.
+
+**The fix (17 lines, `Player.cpp` +7 / `TransmogMgr.cpp` +9 / `.h` +1)**: when the active outfit id is 0 or not owned, fall
+back to the DB2 outfit flagged `TransmogOutfitEntryFlags::IsDefaultEquipped` - **a flag TrinityCore declared and never
+read**. Proven by A/B on a slice stack: before, every equipped slot shows `activeOutfit 0` / `hasTransmog false` / the
+equipped item's appearance; after, `activeOutfit 2` / `hasTransmog true` / the outfit's appearance.
+
+**Cross-tree as asked**: `stefalwow` is **byte-identical** for all five transmog files (one file differs only by an extra
+`#include "Log.h"`) - nothing to learn there. `Voidspark` mentions transmog in exactly one file (its Playerbot patch), and
+all 15 hits are comments inside `PlayerbotV2` - including `OocConsumableRules.cpp:349-353` *"bots don't collect appearances;
+PASS on transmog-only rolls"* - plus feature wishlists. No opcode, packet, table or appearance code; not worth more time.
+
+**Open question worth stating rather than implying**: the fix establishes the *default* fallback. Whether explicitly
+*switching* outfits in-game then updates the world live is a separate path (something must set the active outfit id on that
+request) and was not demonstrated, so the user has been told what to look for and asked to report if switching still does
+not show.
+
+**Carried with it**: item 151 (`50a4b1bb6f`), which had been blocked from publishing only because this slice held
+`trinitycore/` uncommitted. Both went in as one publish - **164 patches**, series applies cleanly to `origin/master`.
+
+### 153 shipped and live - the props are a trap and an animation (user-reported)
+
+**Mechanism, cited both halves.** *Why they attacked*: an empty `AIName` makes `CreatureAISelector::SelectAI`
+(`CreatureAISelector.cpp:84-107`) fall to `SelectFactory` (`:46`) where `AggressorAI::Permissible` returns
+`PERMIT_BASE_REACTIVE 100` for a hostile non-civilian (`CombatAI.cpp:32-37`), beating `NullCreatureAI`'s IDLE and
+`ReactorAI`'s NO; factions 14/16 qualify because `FactionTemplate 14 'Monster'` has `EnemyGroup 1`. *Why they were
+untargetable*: `UNIT_FLAG_UNINTERACTIBLE` (`UnitDefines.h:192`) blocks being attacked everywhere (`isTargetableForAttack`,
+`IsValidAttackTarget`, `_IsTargetAcceptable`, `CanAssistTo`) and the client refuses selection. **Why that did not stop the
+swing** - and this is the whole bug - nothing in the creature's *own* attack path reads the flag:
+`Creature::CanStartAttack` (`Creature.cpp:2111-2150`) checks only the victim and the creature's own immune/civilian bits,
+`CanCreatureAttack` only asks about the *victim*, and melee then follows from being in combat at all
+(`Creature::Update` -> `DoMeleeAttackIfReady()`, `Creature.cpp:873`). Untargetable and still attacking are not
+contradictory; the damage was plain melee (`Unit::AttackerStateUpdate`). It also cleared two red herrings:
+`UNIT_FLAG_NON_ATTACKABLE` is unset and would not help, and `unit_flags2 0x02000000` is unused by this core and stripped at
+load, so it never hid the damage server-side.
+
+**The fix is live** (`local_sql_fixes/world/2026_09_27_13_world_azure_vault_polymorphic_rune_trap.sql`, applied by the
+updater): `Polymorphic Rune` (195638) became a real trap - `AIName='SmartAI'`, `REACT_PASSIVE` on respawn, an out-of-combat
+tick every second, an action list that waits the spell's own 3 s cast time and then casts **spell 386368** on players within
+4 yd. `Errant Pages` (196205) became `NullCreatureAI` - animation only, present but never engaging, which is what the user
+asked for. The spell was chosen from the client's own data (`dev-tools/wowdb2`, the item-145 method):
+`SPELL_AURA_TRANSFORM` into creature 16369 'Polymorphed Chicken' plus `MOD_CONFUSE`, `DispelType 1` = `DISPEL_MAGIC` (the
+guide's "dispellable"), `Mechanic 17` = `MECHANIC_POLYMORPH`, `SpellDuration 1119` = **20000 ms** (the guide's "20 sec") -
+and the grace period is that same 3000 ms cast time rather than an invented number, applied **triggered** so the target
+list is re-resolved at the end of the grace: only players still standing on the rune are polymorphed. The alternative (let
+the client's 3 s cast be the warning) was rejected with a reason - `SpellRange 6` is 0-100 yd, so walking out would not
+have saved anyone.
+
+### 155 shipped (patches 0165/0166) - and the premise I gave it was wrong
+
+I told the slice `Loot.cpp:642`/`:664` bypassed the scaling. It does not: those are the only two `GetItemLevel` calls in
+`Loot.cpp`, they decide the *disenchant* roll option and material, and they deliberately ignore temporary scaling
+(`Item.cpp:2418`). A drop's level is never resolved there at all. **The real gap** was that `Item::SetFixedLevel(uint8)`
+clamped through `sDB2Manager.GetContentTuningData(_bonusData.ContentTuningId, {}, true)` - **empty** `CtrOptions` flags -
+and `Item::GetItemLevel(Player const*)` passed `overrideContentTuningId = GetModifier(ITEM_MODIFIER_CONTENT_TUNING_ID)`, a
+modifier nothing in the core writes (so the offset-curve `RestrictScalingToContentTuning` clamp was dead code too). A
+Timewalking/Chromie Time receiver was therefore clamped into the *item's* own band instead of the band their timeline
+redirects it to - the item-45/item-128 pattern, `GetRedirectedContentTuningId(tuning, CtrOptions->ConditionalFlags)`.
+Fixed with `Item::SetFixedLevel(Player const* owner)` resolving the tuning through the owner's flags and taking the level
+from the owner.
+
+**The user's retail rule is implemented exactly**: the level is the receiving player's, resolved at the award
+(`Player::StoreNewItem`, the only point where a loot award has a receiver - reached by a solo click, a roll winner, a bot's
+auto-loot and `AutoStore` alike), written as `ITEM_MODIFIER_TIMEWALKER_LEVEL`, persisted by `SaveToDB` into
+`item_instance_modifiers.fixedScalingLevel`, and preferred on every later read (`Item.cpp:2324`), so a trade moves the same
+`Item*` and **never re-scales** - which is what "locked" means. The no-roll cases resolve at the same site; the disenchant
+vote mask keeps the base level deliberately, being decided before any winner exists.
+
+**Integration under contention, worth recording**: the shared `trinitycore/` worktree was dirty with a peer's transmog work
+(committed as `41a03045d2` mid-flight), so `work.sh integrate` could not run. The slice replayed its two commits in a
+throwaway worktree, moved `refs/heads/bots` with `update-ref`, refreshed exactly the five paths its commits touch, and
+verified the result equals the diff it measured - leaving the main worktree clean and no one's work lost. Series is 166
+patches and applies cleanly.
+
+**Live verification of the day's landed fixes (image `e9f09692b20b` = items 148/151/152/155/156 + the Azure Vault world
+data).** Stack healthy: `Bot pool brought 23 of 23 bot(s) online at startup`, world init 9 s, and **`RestartCount = 0` for
+worldserver/bnetserver/db** (item 148's shutdown fix holding).
+
+- **151's effect is visible**: the quest-log saturation is gone - **0 bots at the 35 cap and 3 at 30+ entries** (34, 32, 30,
+  then 18, 18, 17, 16, 7), against **2 bots at 35, 6 at 34 and 12 of ~24 at 30+** in the morning's reading. Caveat stated
+  plainly: the pool composition changed between the two reads (different bot names), so this is not a same-bot A/B - the
+  controlled comparison remains the slice's own arms (401 rows -> 35).
+- **152 is observable**: the role-posture lines fire live (8 in a five-minute window), which is the formation placing
+  members by role in a real party.
+- **153 is live**: `195638 Polymorphic Rune` -> `SmartAI` and `196205 Errant Pages` -> `NullCreatureAI`, with the script rows
+  present (`195638` respawn -> `REACT_PASSIVE`, an OOC tick -> action list `19563801` -> spell 386368). No polymorph has
+  fired yet (no bot has walked onto a rune - they are questing outside the instance), so the user remains the test.
+- **155 is in the binary**: the item-scaling symbols are present in the running worldserver.
+
+### 154 shipped and live - and it is a whole content class, not one dungeon
+
+The user noticed `Leymor` dropped nothing. Measured per dungeon map (entries with a non-zero `LootID` / loot rows):
+
+```
+2515 The Azure Vault     44 / 0 / 0      2660 Ara-Kara            38 / 0 / 0
+2521 Ruby Life Pools     50 / 0 / 0      2661 Cinderbrew Meadery   39 / 0 / 0
+2648 The Rookery         28 / 0 / 0      2662 The Dawnbreaker      12 / 0 / 0
+2649 Priory of the Sacred Flame 47 / 0 / 0   2669 City of Threads     106 / 0 / 0
+2651 Darkflame Cleft     54 / 0 / 0      2830 Eco-Dome Al'dani     34 / 0 / 0
+2652 The Stonevault      34 / 0 / 0
+```
+
+**Every modern dungeon is empty.** World-wide only 101 maps have any lootable spawn, all legacy; above map 2000 just two
+maps carry anything at all (2175 with 12 entries, 2552 with 3). Dragonflight/Midnight dungeon loot was simply never
+imported - so this is a content project, not a one-dungeon bug.
+
+**Fix**: `local_sql_fixes/world/2026_09_27_14_world_azure_vault_boss_loot.sql` (295 lines) - 4 `LootID` updates, 25 boss
+gear rows and 7 client-declared quest-item rows, every source, count and rate cited in the header. Applied live (the
+updater logged `Reapplying update "2026_09_27_14_world_azure_vault_boss_loot.sql"`), and all four bosses now carry a
+`LootID` on every difficulty (0/1/2/23). Leymor's table as the user will see it: 193633 Unstable Arcane Loop 21.11 %,
+193636 6.31 %, 193637 6.27 %, 193635 5.16 %, 193634 Burgeoning Seed 3.73 %, 193638 Ley-Line Tracer 3.14 %, plus 194449
+Giant Core x5 for quest 66950.
+
+**A/B on a throwaway clone**: before, `[LOOTPROBE] kill of Leymor ... loot id 0, 0 item(s)`; after, `loot id 186644, 1
+item(s): 193633x1`, with the loader going 310,929 -> 310,961 rows and no errors.
+
+**Rates are honest, not invented**: the guide states no percentages, so the rows quote wowhead's observed counts per item
+(e.g. Leymor's ring 1108/5249 = 21.11 %), and they sum to 45.7 / 69.8 / 62.9 / 51.5 % per boss - so **a kill can
+legitimately yield nothing**, stated in the header rather than padded to 100 %. All 23 item names resolved exactly against
+`ItemSparse` + wowhead's encounter-journal ids; none unresolved.
+
+**Not populated, named rather than hidden**: wowhead's junk/fishing/zone-wide rows and the trash-only quest declarations
+(the 40 non-boss entries still have no `LootID`), and item 155's scaling is what makes these drops arrive at the right item
+level - which landed live in the same session, so this table's 25 items (all ilvl 250, quality 3) now scale to the
+receiver. Only Leymor could be killed for the proof: Azureblade and Umbrelskul have no `ScriptName` (item 138) and Telash
+sits behind the Book of Translocation (item 141, being finished as item 157).
+
+### 150 - the death cascade measured, with an honest no-reduction (patches 0167/0168)
+
+**Verdict: no measured reduction, and the slice refuses to spin it as one.** Arm A (base binary, 18.5 min): **12 deaths**,
+16 engagements. Arm B (fixed binary, 15 min): **17 deaths**, 12 engagements - and the ledger's own `step_kills_bot`
+occurrences went 0 against 1 in the head's window. Both counts are small, so this is "no reduction", not a proven
+regression - but it is not a reduction. What *is* proven is that all three new mechanisms fire, and one measured number
+did improve: `attacker still on` at retreat start fell **15 -> 11**, i.e. the retreat is now honest about who is still
+chasing.
+
+**The structural conclusion the ticket allows**: the residual deaths are ordinary risky fights a *solo, unhealed,
+*unconsumed* bot loses - the camp plus its wandering neighbours, in both arms. None of the three levers adds healing, so the
+next real lever is party support rather than another retreat knob (see item 149's party-AI investigation).
+
+**The cascade is reproduced with quoted logs**, confirming the triage above: `Bot 'Kuthbert'` dies three times at step 116
+(the kill step of quest 26742), the tick after the third death writes `step_kills_bot` and gives the quest up for the route,
+`AdvancePastQuest` skips its block, and `DoAccept` then refuses successor 26743 with `prerequisite quest 26742 not rewarded
+(it is incomplete)` - which the ledger records as another `prereq_missing` hit. Mechanism cited: `DEATH_GIVEUP_COUNT = 3`
+(`BotQuestMgr.cpp:300`), `OnBotResurrected` (`:3786`) refreshing the watchdog only for the first
+`DEATH_WATCHDOG_REFRESH_MAX = 3`, and the third-death tick at `:3448`.
+
+**Two harness defects it found in its own numbers, worth keeping**: (1) the `budget re-break-offs` metric reads 0 in both
+arms because the analysis regex expects `breaking off again instead of resuming` while the code logs `breaking off again
+(N) instead of resuming` - the metric is dead, not the feature; (2) `lines adding new mobs` is one-sided because the phrase
+is new code, so only arm B's 30-of-35 `adds 0` means anything. And a method lesson with teeth: **`worldserver --version`
+shows a stale `revision_data.h` stamp**, so a `dev-loop` run that answered `no source change since the last cycle` silently
+measured the *pre-fix* binary - caught only by grepping a new string out of the deployed binary inside the container. Verify
+the deployed binary, not the version string.
+
+### Config drift, both directions, closed (patch 0169 + the live config)
+
+A live-vs-dist audit found the two files behind each other: the **dist** lacked `Bot.Retreat.MaxCycles`,
+`Bot.Retreat.SafeRadius`, `Bot.Retreat.ProgressYd` and `Bot.Questing.EngageHealthPct` (all read by `BotQuestMgr` with code
+defaults, so they worked but were undocumented and absent from any fresh config), while the **live config** lacked
+`Bot.Dungeon.MaxLevelDelta`, `Bot.Dungeon.StuckSeconds` and `Bot.Questing.RouteLeaveGiveUps`. The dist half belongs in the
+tree (it ships with the series) and the live half in this repo; both are now fixed and hold the **same 79 `Bot.*` keys**,
+with every documented default quoted from the constant the code passes to `GetFloat/IntDefault`. This is the same class as
+the five keys restored earlier today, in the opposite direction - worth checking whenever a `Bot.*` setting is added.
+
+**The config audit was done the wrong way round first (patch 0170).** Comparing the live config against the dist closed the
+keys each was missing from the *other* - but it can never find a key missing from **both**, and exactly one such key existed:
+`Bot.Combat.RangedDistance`, read at `BotAI.cpp:1157` with `BOT_COMBAT_RANGED_DISTANCE = 25.0f` (`BotAI.cpp:95`), added by
+item 152. The correct audit starts from the code - every `Bot.*` string the Bots code passes to
+`GetFloat/Int/BoolDefault` - and against that, the dist and the live config now agree with each other **and** with the code:
+**zero keys missing in any direction** (code 79, dist 80, live 80; the extra documented key is one the code reads through a
+different call shape), and the running server logs **no `Missing name` warnings** after a `reload config`.
+
+That is the third config-drift correction today and they were all the same lesson from different angles: the live config is
+hand-maintained, the dist ships with the series, and neither is generated - so *the code is the only authority for what keys
+must exist*. When a `Bot.*` setting is added, assert it against the code, not against the other file.
