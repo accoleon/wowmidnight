@@ -5492,3 +5492,45 @@ the group leader - the closest thing in any tree to the retail lead/auto toggle.
 planner **once in code**, and keep routes/advice **as per-map data** - and note that driving *NPC* followers
 (`Baelgrim`-style creatures) is a different, authoring-heavy problem nobody on disk has solved, because retail's own
 templates for it are empty here.
+
+**Item 148 closed with the complete causal chain** (the slice reproduced it on its own stack, captured a full core and
+reported every line). The fault is `Object::GetMap() ASSERT(m_currMap)` (`Object.h:411`), reached from
+`OutdoorPvPMgr::HandlePlayerLeaveZone` (`OutdoorPvPMgr.cpp:150`, `m_OutdoorPvPMap.find({ player->GetMap(), zoneid })`)
+<- `WorldSession::LogoutPlayer` (`WorldSession.cpp:611`) <- `~WorldSession` <- `World::~World()` (`World.cpp:178`).
+Why: `KickPlayer` only closes sockets, and a socket-less bot has none; `WorldSession::Update`
+(`WorldSession.cpp:564`) keeps a bot session registered until `IsBotLogoutRequested()` (commit `8a2ef9cf27` = patch
+0003), so the shutdown's `KickAll()` + `UpdateSessions(1)` (`Main.cpp:406-407`) leave every bot session in
+`World::m_sessions`. `MapManager::UnloadAll()` then runs `Map::~Map()` -> `RemoveFromWorld`/`ResetMap` on every player
+still in a map (`Map.cpp:106`), and `WorldObject::ResetMap` nulls `m_currMap` (`Object.cpp:1173`); finally
+`World::~World()` deletes those sessions and logs out a map-less player. The fix wires the long-defined but
+**never-called** `BotMgr::Shutdown()` (`BotMgr.cpp:329`, declared `BotMgr.h:155` "Called on world shutdown") into
+`World::KickAll()`.
+
+**The lesson that made the earlier misdiagnosis possible, worth keeping**: `Trinity::Crash()` is a macro that
+deliberately writes through a null pointer (`Errors.cpp:54`: `TrinityAssertionFailedMessage = strdup(message);
+*((volatile int*)nullptr) = 0;`). **Every TrinityCore ASSERT therefore presents as a SIGSEGV at the inlined store inside
+the *calling* function, and `#1 = 0x0` is systemd-coredump's unwinder giving up on that frame - not a bad vtable.** So a
+core that looks like a virtual-call crash on a destroyed object (as mine did) can be an ordinary assertion, and the
+reliable read is the *log line* naming the assert, not the core's symbolised frames.
+
+**Also re-verified while closing**: none of the day's other work regressed - `worldserver` is `running` with
+`RestartCount = 0`, the pool holds 24 bots, and the shutdown test that produced a core every time now produces none.
+
+## The `prereq_missing` bucket, triaged (the user's other ask)
+
+**The largest ledger bucket is mostly an *echo*, not an independent defect.** 308 defects / 1611 hits, dominated by three
+Alliance-starter chains: `26745 -> 26746 -> 26747` (76 hits at the tail), `26729 -> 26730 -> 26731` (75), and
+`26742 -> 26743` (62). The ledger's own `detail` says why, verbatim:
+
+> `prerequisite quest 26746 not rewarded (it is incomplete); ... this route already gave up on 26746 (ledger row
+> 'objective_no_credit') for this pass, so no walk back can satisfy the prerequisite: the quest is skipped until a later
+> pass can finish quest 26746`
+
+and for the others *"already gave up on 26729 (ledger row 'step_kills_bot')"*, *"... on 26742 ('step_kills_bot')"*. So
+the successors record `prereq_missing` 60-76 times each **because the controller deliberately gave up on the head of the
+chain** - the upstream buckets are `step_kills_bot` (105/443) and `objective_no_credit` (55/176). **Shrinking those two
+is what shrinks the biggest bucket**, which is the opposite of fixing `prereq_missing` rows one at a time.
+
+It is not a dead end, either: `character_queststatus` for `26746`/`26730`/`26742` holds **12 rewarded and 3 complete**
+rows, so the chains *are* finishable and the give-up is explicitly *per pass*. The remaining genuinely-absent cases are
+the small ones (`583 <- 26340`, `26746 <- 26745`, both `it is none`), where the prerequisite was never on the log at all.
