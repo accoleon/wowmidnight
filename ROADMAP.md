@@ -4306,3 +4306,30 @@ reported `Waiting real players: none (no non-bot session is in LFG_STATE_QUEUED)
 because their own `LFG_STATE_DUNGEON` was stale. Item 127's watchdog is **bot-only**, so the slice extends the same
 re-validation to a **human** whose claim the core's own `inLfgDungeonMap` test contradicts - no relog should be needed.
 Negative controls: a human still inside the dungeon is untouched, and a legitimately queued/full group is never disbanded.
+
+**User-reported, root-caused in one query: a bot is leading the fill's group, which is why the dungeon is `Level ??` and
+lethal to them.** Live, while the level-16 human was in The Azure Vaults:
+
+```
+groups.guid 1  leaderGuid 10 = 'Everard', a level-31 BOT
+  members: Levelbot 32, Everard 31, Furybot 30, Trailbot 26, Amelia 16   <- the human, who QUEUED AS LEADER
+```
+
+A dungeon scales to its leader, so the human's `??` and "huge damage on any attack" follow from the group's shape, not
+(only) from a per-viewer defect. The fill seated a **bot** as leader of a group formed to fill a *human's* queue. Two items now
+own the halves and both were sent this evidence: **129** (`LfgGroupLifecycle`, whose area the group formation is) must seat the
+**human** as leader and choose **level-appropriate** candidates (the party is 10-14 levels above the human, which LFG is
+supposed to match by), and **128** (`InstanceScaling`) must confirm whether the instance/creature scaling follows the leader
+and whether anything per-viewer is still needed for the user's requirement - *"the same creature/monster should be scaled to
+each individual character interacting with it, and that includes the damage that it is applying to characters, too"*.
+
+**A second, quantified live finding from the same session: in-instance assist fires for one party and barely for the other.**
+Assist lines per party in the same minute: the user's group **Everard 9, Levelbot 7, Furybot 6, Trailbot 3** assists of
+`Amelia`, against another LFG party's **Sparky 43, Shank 38, Botwarrior 36** assists of `Quiver` - a ~10x difference on the
+same binary. The strongest structural difference between the two parties is the one above (the user's is led by a bot whose
+own victim logic may gate everyone else's assist), which is a testable hypothesis rather than a coincidence: **item 131**
+(`AssistReliability`) is dispatched to state when assist fires from the code path, explain the 3-9 vs 36-43 gap from it, and
+make every member assist an attacked member without breaking the tank's threat discipline or the out-of-combat behaviour.
+
+Also noted from the same session's client log: it sends `CMSG_MYTHIC_PLUS_REQUEST_MAP_STATS` (unhandled), which is adjacent
+to the mythic+ affix NPC that was spawning in normal dungeons (fixed today).
