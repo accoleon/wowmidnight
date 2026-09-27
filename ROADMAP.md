@@ -5617,3 +5617,30 @@ label the SQL header as *implementing* the icy-veins mechanic with its source, n
 - this one can be implemented faithfully, which is what lets the next person check it. Proof must show both halves: a
 player standing in the circle is polymorphed after the grace period (and can dispel it) **and** takes no melee damage at any
 point.
+
+### 154. The Azure Vault awards no loot at all (user-reported)
+
+The user noticed `Leymor` dropped nothing and asked whether the dungeon's loot tables are populated. Measured read-only on
+the live world DB:
+
+```
+map-2515 creature entries:                        44
+of those, with a non-zero LootID:                  0
+creature_loot_template rows for those LootIDs:     0
+--- world-wide for contrast ---
+creature_loot_template total rows:            311,211
+creature_template_difficulty rows with LootID<>0: 12,039
+```
+
+So **not one of the dungeon's 44 creatures has a loot id**, while the loot system is fully populated elsewhere - a
+**content gap in this dungeon**, not a core problem. (On this branch `LootID` lives in `creature_template_difficulty`, and
+item data is DB2-only, so the dispatch resolves item ids through `dev-tools/wowdb2`.)
+
+**Dispatched as item 154**, with the user's guide (icy-veins, which does carry the dungeon's loot tables - they pointed at
+it for exactly this) as the design source, cross-checked against wowhead per-NPC pages. The dispatch must first answer the
+bigger question - **is this one dungeon or a whole content class** - by sampling other 12.x dungeon maps (City of Threads,
+The Stonevault, The Rookery, Darkflame Cleft) for how many of their creatures have loot at all, since that decides whether
+this is a bounded fix or a content project. Then it populates the Azure Vault as idempotent world data (bosses first, so
+the user can see it), resolves every item id against the client DB2 and lists any it cannot, states plainly where a source
+gives items but no drop rates rather than inventing percentages, and proves it by killing `Leymor` on its own stack and
+looting where nothing dropped before.
