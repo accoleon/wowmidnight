@@ -5124,3 +5124,185 @@ What it establishes, beyond the three fixes already landed:
 - **`StaticFlags1..8` are zero for every entry on every difficulty** (checked per row at 0/1/2/23, not just difficulty 0),
   `creature_static_flags_override` is empty, and **`smart_scripts` has no row for any creature on the map** - with a
   collision caught: entryorguid `190510`/source_type 1 belongs to the *gameobject* of that id, not the creature.
+
+**Item 143 audited (stack `slice-rlp`, binary `48c32d5bf562+ (slice/slice-rlp branch)`, torn down; no world SQL and no code shipped,
+because there was nothing missing to bind): Ruby Life Pools is *fully bound* and *badly under-scripted* - the hypothesis in the dispatch
+above is refuted.**
+
+The user asked for a different dungeon to try; RLP is the recommendation (most content of the four Dragonflight dungeons with spawns - 306
+spawns / 50 entries - code present, no `CircleBoundary` at all in its instance script, and it was item 128's untouched tuning control).
+Item 142 flagged the caveat that **no creature in map 2521 carries a `ScriptName`**, with the hypothesis that its bosses were unbound the
+same way the Azure Vault's were. **The hypothesis is refuted: nothing is missing to bind.** The data is complete; what is missing is code -
+and it is missing *upstream too*.
+
+**The method (item 138's, repeated): the script's own constants against the DB rows, then the reference's SQL against ours, then a
+live-shaped fight.** `trinitycore/src/server/scripts/DragonIsles/RubyLifePools/` holds exactly three files and they are **byte-identical to
+`stefalwow`'s** (`diff` on all three: no output). They reference:
+
+| the script's expectation (file:line) | the DB row it needs | live state | verdict |
+|---|---|---|---|
+| `InstanceMapScript(RLPScriptName, 2521)` - `instance_ruby_life_pools.cpp:44` | `instance_template.map=2521.script` | `2521 / instance_ruby_life_pools` | **bound** |
+| `AddSC_instance_ruby_life_pools()` - `dragon_isles_script_loader.cpp:22,42` | C++ registration in the binary | "Loaded 5259 C++ scripts" | **bound** |
+| `creatureData`: 188252 -> `DATA_MELIDRUSSA_CHILLWORN` (`:24`) | a spawn of 188252 | 1 (guid 9001489, 1551.33/-257.69/129.78) | **bound** |
+| `creatureData`: 189232 -> `DATA_KOKIA_BLAZEHOOF` (`:25`) | a spawn of 189232 | 1 (guid 9001667, 1643.71/-131.70/331.26) | **bound** |
+| `creatureData`: **190484** -> `DATA_KYRAKKA_AND_ERKHART_STORMVEIN` (`:26`) | a spawn of **190484** | **0 spawns**; the spawned Kyrakka is **199790** (guid 9001490) | **latent mismatch** |
+| `doorData`: GO 377194 <-> `DATA_KOKIA_BLAZEHOOF`, `OpenWhenDone` (`:31`) | GO 377194 spawned + templated | 1 spawn (guid 9000086), `gameobject_template` type 0 (DOOR), `Data0=0` | **bound** (see the door note) |
+| `encounters[]` 2609/2606/2623 (`:36-38`) + `LoadDungeonEncounterData` | `DungeonEncounter.db2` rows | the client DB2 has all three for MapID 2521, names exactly `Kokia Blazehoof` / `Melidrussa Chillworn` / `Kyrakka and Erkhart Stormvein` (`wowdb2 get DungeonEncounter --id 2606/2609/2623`) | **bound** |
+| `RegisterSpellScript(spell_ruby_life_pools_executed)` - `ruby_life_pools.cpp:98` | `spell_script_names(371652)` | present | **bound** |
+| `..._ice_shield` / `..._excavate` / `..._storm_infusion` | `spell_script_names(384933/372793/395029)` | all three present | **bound** |
+| - (the script references no creature AI) | `creature_template.ScriptName` / `AIName` on the three bosses | all **empty**, and **no boss AI exists** | **content gap, not a binding** |
+
+**`instance_encounters` is not a defect in this core.** The reference's `2023_01_03_00_world.sql` inserts `instance_encounters` (2609/2606/2623),
+and that table **does not exist here at all** (`SHOW TABLES`); this revision resolves encounter credit through `sDungeonEncounterStore`
+(`InstanceScript.cpp:213` -> `AssertEntry`), which the client DB2 satisfies. The three rows above are the proof.
+
+**A whole-dungeon row-by-row diff against the reference: we are missing nothing.** The reference's RLP block
+(`stefalwow/sql/old/10.x/world/22121_2023_02_03/2023_01_03_00_world.sql`, lines 1-960) was parsed and compared value-by-value with the live DB:
+**306 vs 306 creature spawns (identical set - entry + rounded position, after the guid renumbering)**, 265 vs 265 `creature_addon`, **69 vs 70
+gameobjects** (ours has a second `252248 Instance Portal` at the same spot), 23 guid-keyed `smart_scripts` (Frost Infusion / Numbing Cold /
+Ice Shield / Excavate / Storm Infusion / `bytes_1=8`), 13 `conditions`, `vehicle_template_accessory(199790 -> 199791)`, `npc_spellclick_spells
+(199790, 46598)`, `creature_equip_template` for all 21 entries, `creature_template_addon` for 194622/199791, `gameobject_template_addon` for all
+14 GO entries, and the gameobject set (the single GO whose `state` is 0 - `377022 Ruby Door` - is the same one in both, and the 69 shared rows
+match on entry + position). The reference's own `RubyLifePools_Main.sql` is only a `spawnDifficulties` widening (`'1,2,8,23'` ->
+`'1,2,8,23,24,205'`), and ours already covers Normal (1), Heroic (2) and Mythic (8, 23) - the four the LFG hands out.
+
+**The one table the reference "has and we lack" is obsolete and deliberately not ported**: `creature_template_movement` (8 rows for
+188252/199790/194667/194687/194736/194737/197697/197698, all of which *are* spawned here). Those rows are written against the **old 9.x
+schema** (`Ground, Swim, Flight, Rooted, Chase, Random, InteractionPauseTimer`); this core's table - `trinitycore/sql/base/dev/world_database.sql:1134`,
+and `stefalwow`'s own base at `stefalwow/sql/base/dev/world_database.sql:1134` - is `CreatureId, HoverInitiallyEnabled, Chase, Random,
+InteractionPauseTimer`, and `CreatureMovementData` (`CreatureData.h:403`) has no Ground/Flight/Rooted fields left. The reference's rows are
+dead data **in the reference too**, so importing them would be noise.
+
+**The gap is code, and it is not ours alone**: `BOSS_MELIDRUSSA_CHILLWORN`/`BOSS_KOKIA_BLAZEHOOF`/`BOSS_KYRAKKA` have no AI file in
+`trinitycore/src/server/scripts/DragonIsles/RubyLifePools/` (only `instance_ruby_life_pools.cpp` + `ruby_life_pools.cpp` are registered in the
+loader), case-insensitive greps for `melidrussa|kokia|kyrakka|stormvein|chillworn|blazehoof` across `trinitycore/src` and `stefalwow/src` hit
+nothing but the instance script's own constants, and the **GitHub API listing for `TrinityCore/TrinityCore@master` returns exactly the same three
+files**. RLP's bosses are unported upstream, not dropped here - the same verdict item 138 reached for `Azureblade`/`Umbrelskul`, and the same
+class of finding item 140 recorded for the Azure Vault's dormant trash.
+
+**Live verification (my own stack `slice-rlp`, binary `48c32d5bf562+ (slice/slice-rlp branch)`, map 2521, instanceId 1).** A temporary console
+probe (`/tmp/item143-rlp-probe-cs_bots.diff`; reverted from the worktree before teardown, as items 129/134/138 did) printed the instance the
+bot's map is bound to, the boss's combat state and a gameobject's state:
+
+```
+RLP-INST bot=Levelbot map=2521 instanceId=1 scriptName='instance_ruby_life_pools' script=bound header='RLP' encounters=3 bossStates=[0,0,0]
+RLP-PROBE before bot=Levelbot map=2521 botHP=5811/6650 botCombat=1 | boss=Melidrussa Chillworn entry=188252 guid=5 dist=0.0 hp=855506/860606 bossCombat=1 victim=Levelbot evadeMode=0
+RLP-PROBE before bot=Levelbot map=2521 botHP=910/6650  botCombat=1 | boss=Melidrussa Chillworn entry=188252 guid=5 dist=0.0 hp=818441/860606 bossCombat=1 victim=Levelbot evadeMode=0
+```
+
+`header='RLP'` and `encounters=3` are the instance script's **own constructor constants** (`SetHeaders(DataHeader)`, `SetBossNumber(EncounterCount)`),
+so they cannot come from anywhere else; the two `RLP-PROBE` lines are 9 s apart and show the boss **in combat, targeting the bot, keeping its
+damage** (860606 -> 818441, no regen) while the bot takes 5811 -> 910. **The negative control is the same command with the binding removed** -
+`UPDATE instance_template SET script='' WHERE map=2521`, worldserver restarted, bot re-entered:
+
+```
+RLP-INST bot=Levelbot map=2521 instanceId=1 scriptName='' script=NULL header='' encounters=0 bossStates=[]
+RLP-PROBE before bot=Levelbot map=2521 botHP=4752/6650 botCombat=1 | boss=Melidrussa Chillworn entry=188252 guid=5 dist=0.0 hp=850104/860606 bossCombat=1 victim=Levelbot evadeMode=0
+```
+
+Same map, same instance id, same bot, same boss - and the boss engages **identically without the instance script**, which is the second half of
+the Leymor class of bug *refuted for this dungeon*: RLP's instance script carries no boundary, so there is no `CanAIAttack` path to go passive
+through. The binding was restored and re-verified afterwards. Tuning was measured as well (`bots scaling Levelbot Levelbot 188252`):
+`spawn level 72, content tuning 2548` -> `viewer tuning 2587, band [10..70] -> level 27, hp x0.176, dmg x0.166` - i.e. **item 128's control claim
+holds**.
+
+**What the missing AI actually costs the user (the substance of "a fair test"), all measured or code-cited:**
+
+- **The three bosses melee and nothing else, and drop nothing.** `creature_template_spell` has **no row for 188252/189232/199790**, and map 2521
+  has **no loot at all** (`creature_loot_template` joined to the map's 306 spawns: 0 rows; `gameobject_loot_template`: 0 rows; `LootID` is 0 on
+  all six boss `creature_template_difficulty` entries) - so the fight above is the entire encounter and kills give nothing.
+- **`bossStates=[0,0,0]` never moves**, because state transitions have exactly two producers in this core: `BossAI`
+  (`ScriptedCreature.cpp:567/576/594/670`) and SmartAI's `SMART_ACTION_SET_INST_DATA` type 1 (`SmartScript.cpp:986`). RLP's bosses have neither
+  a `ScriptName` nor an `AIName`, so **nothing can ever mark an encounter DONE** - which also means the LFG never learns the dungeon was
+  completed (`InstanceScript::UpdateLfgEncounterState` is called *only* from the `SetBossState(DONE)` branch, `InstanceScript.cpp:446`).
+- **The `Fire Wall` (377194) is spawned closed and only Kokia's DONE opens it.** Measured live:
+  `RLP-GOPROBE ... go=Fire Wall entry=377194 guid=36 dist=271.9 goState=1 lootState=1 spawned=1 goType=0` - `GO_STATE_READY = 1`
+  (`SharedDefines.h:3278`, "closed door"), which is both the DB row's `state` and what `UpdateDoorState(OpenWhenDone)` computes while Kokia is
+  not DONE. The wall is **29 yd from Kokia and within 7 yd of the straight line to Kyrakka** (Kokia 1643.71/-131.70/331.26, wall
+  1663.57/-110.25/331.48, Kyrakka 1864.12/14.52/332.15), so **the party is likely sealed in Kokia's room with no way to reach Kyrakka** -
+  `[INFERENCE]` for the client's collision, and the one thing the user's walk-through should settle first.
+- **The `Kyrakka` entry mismatch is latent and unobservable today**: `DATA_KYRAKKA_AND_ERKHART_STORMVEIN` is booked against 190484, and the
+  spawned boss is 199790 (the one with `VehicleId=8026`, the `vehicle_template_accessory` to `199791 Erkhart Stormvein`, the
+  `npc_spellclick_spells(199790, 46598)` ride hook and the `Infernocore` spawn aura; 190484 is spawned nowhere in this world DB). Since
+  `LoadObjectData` only fills `_objectGuids`/door/minion membership and this script has **no hooks at all**, nothing reads it - so it is a
+  one-line fix to make **when** the boss AI is ported (`BOSS_KYRAKKA = 199790`), not something worth changing alone.
+
+**What was deliberately not changed**: no world SQL (there is nothing missing to add - the one candidate table is the obsolete schema above), no
+`creature_template.ScriptName`/`AIName` on the bosses (there is no script to name, and a hand-written SmartAI for a boss that has no script
+anywhere is inventing content), no code in `trinitycore/` (the Kyrakka constant above has no observable effect until an AI exists; changing it
+now would be an unverifiable edit to a file that is byte-identical upstream). The unrelated bindings are untouched by construction, and map
+2515's (the Azure Vault's `instance_template`/`spell_script_names`) were read only.
+
+**`user_test_list` - what to try in Ruby Life Pools, and what a coherent dungeon would do:**
+
+1. **Enter it through the Dungeon Finder** (LFG ids 2360/2361/2375/2376/2436/3147/3227 all teleport to the safe loc 1386.2/-169.719/131 inside
+   map 2521 - item 49/52's rows). You should land **inside** the crystal cavern, see Melidrussa Chillworn ahead and the instance's ambient
+   spawns (306 creatures, 265 of them with their addon auras).
+2. **Pull Melidrussa, Kokia Blazehoof, Kyrakka.** Each should turn, chase and fight, and **keep the damage you deal** (no Leymor-style heal-back,
+   no evade message) - that is verified. Expect **melee only, no abilities, no phases, no loot**: `Kyrakka and Erkhart Stormvein` will also
+   *never* put Erkhart on Kyrakka's back, because the ride needs an AI to trigger it.
+3. **Try to walk from Kokia's room on toward Kyrakka.** If you are sealed in by the Fire Wall (377194), that is this item: the wall opens only
+   when Kokia's encounter state becomes DONE, and no code can set it. Bypass it with `.bots teleport <bot> 1864.12 14.52 332.15` (the Kyrakka
+   platform) - and tell me, because it turns the finding from `[INFERENCE]` into fact.
+4. **Watch the dungeon-complete moment.** There should be none: no `DungeonEncounter` credit, no LFG completion, because `bossStates` stays
+   `[0,0,0]`. If the client ever draws an encounter-complete banner for this map, that would contradict this audit.
+5. **Check the trash's scripted lines** - the guid-keyed `smart_scripts` (Frost Infusion, Numbing Cold, Ice Shield, Excavate, Storm Infusion)
+   are all present, so the Flashfrost Chillweavers and the Ruinous Stormbringer should be casting.
+6. **The honest expectation to set before you queue**: this is a *melee-only* dungeon in this build. It is a fair test of *bindings* (the
+   instance script loads, the doors/encounters/auras/AI-less aggression all work) but not of the retail encounters.
+
+**Item 143 audited (outer commits by the slice), item 147 opened, item 45 dispatched, and one tooling defect
+fixed (`cd2b803`).**
+
+**143 - Ruby Life Pools (map 2521) is fully bound and badly under-scripted.** The dispatch hypothesis ("its bosses are
+probably unbound like the Azure Vault's") is **refuted**: the world data matches the reference row-for-row - 306/306
+creature spawns, 265/265 `creature_addon`, 69 shared gameobjects (ours has one extra Instance Portal), 23 guid-keyed
+`smart_scripts`, 13 conditions, `vehicle_template_accessory(199790->199791)`, `npc_spellclick_spells(199790,46598)`, 21
+`creature_equip_template`, 3 `creature_template_addon`, 14 `gameobject_template_addon`, `instance_template(2521,
+'instance_ruby_life_pools')`, 4 `spell_script_names` - so **nothing was missing to bind**. The one table the reference
+"has and we lack" (`creature_template_movement`, 8 rows) is written against the removed 9.x Ground/Swim/Flight/Rooted
+columns and is dead data there too. The gap is **code**: no boss AI exists in this tree, in `stefalwow`, or in upstream
+TrinityCore master (identical three files), so the bosses are unported content - listed, not faked.
+
+What the user will actually meet in there: bosses **melee only**; **no loot anywhere on the map**
+(`creature_loot_template` 0 rows, `gameobject_loot_template` 0, `LootID` 0); **`bossStates` can never leave `[0,0,0]`**,
+because only `BossAI` (`ScriptedCreature.cpp:567/576/594/670`) and `SmartAI`'s `SMART_ACTION_SET_INST_DATA` type 1
+(`SmartScript.cpp:986`) ever call `SetBossState` - so no encounter-DONE, no DungeonEncounter credit, no LFG completion
+(`InstanceScript.cpp:446`) and no Erkhart-on-Kyrakka ride; and the **Fire Wall (377194) is spawned closed** (measured
+`goState=1` = `GO_STATE_READY`, `SharedDefines.h:3278`) whose only opener is Kokia becoming DONE, so the party is
+probably sealed in Kokia's room `[INFERENCE]` for client collision - the first item on the slice's own user_test_list. It
+is an **open** item: port the three boss AIs and move `BOSS_KYRAKKA` to the spawned `199790` at the same time.
+
+**147 - why nothing was ready for ~257 s (new, dispatched).** Slice `RubyLifePoolsPrep` diagnosed why a slice's
+`stack.sh up` reported "worldserver not ready after 240s" while the server was demonstrably fine. **The signal and the
+boot time are both healthy**: the `World initialized` line is emitted and reachable (its own boot wrote `World
+initialized in 0 minutes 11 seconds`; two sibling stacks carry the line in `docker logs`, `grep -c` = 6 and 2), and
+nothing about a boot is slow (~11 s world-init, ~25 s container-start to ready). What *is* established: **one `up` waited
+the full 240 s and gave up while `docker ps` showed `wow-slice-rlp-worldserver  Up 8 seconds`**, i.e. the container had
+(re)started right as the gate expired - and **why nothing was ready for the preceding ~257 s is unknown**. That unknown
+is the item.
+
+**Two of the slice's own inferences are retracted by its second message and must not be re-derived.** The
+`DBErrors.log.<utc>` files are **10 MB size rotations** (`Appender.DBErrors=2,2,0,/logs/DBErrors.log,w,10485760`,
+`configs/worldserver.conf:4127`): every window is exactly 10,587,420 bytes / 101,687 lines and the windows are
+**`cmp`-identical byte for byte**, so their timestamps carry no boot timing and the last line is a byte-budget boundary,
+not a stop point. The earlier "died abruptly mid-`LoadCreatureTemplates`" and "two boots in the `up` window" are both
+gone. The identical windows do establish the item's strongest prior: the validation output is deterministic, so a
+**data-dependent** cause is ruled out - the cause is timing, a race, or a resource. The instruments that would have
+answered it are `docker events --filter container=wow-<name>-worldserver` run alongside an `up`, and `docker inspect -f
+'{{.State.StartedAt}} {{.RestartCount}} {{.State.ExitCode}} {{.State.OOMKilled}}'` captured **before** teardown - which
+is why the `stack.sh` warning below prints the start time and `RestartCount` at failure time: the next occurrence names
+itself.
+**45 - dispatched.** Per-viewer creature scaling (retail semantics, the user's own request): reconnaissance of every
+consumer that must see the viewer's level, the smallest true slice (viewer-dependent projection plus the per-player
+update block the map already builds), and live proof that two bots at clearly different levels meet one spawn at
+different levels with a same-level negative control.
+
+**Tooling (`cd2b803`): the readiness gate no longer makes a slice abandon a working stack.**
+`wait_world_ready` waited only for the `World initialized` line and called `die` on timeout, so the silent restart above
+read as a failed boot. It now accepts **either** that line **or** (for a stack that binds one) a connect to the world
+port from inside the container, and a timeout is a **warning** that names the container's **start time and
+`RestartCount`** - the tell that it died rather than crawled - with `NO SUCH CONTAINER` printed when that is the case.
+Verified: `bash -n`; slices bind no port on purpose (`stack.sh:245` writes `WorldServerPort = 0`), so `world_port`
+returns 0 there and the gate resolves on the boot line (`wow-transloc-worldserver` -> `ok (boot line)`); the
+missing-container path prints the explicit message; 240 s kept (measured boots are 11-29 s of world init).
