@@ -1,0 +1,142 @@
+From e9f09692b20b5f2f480e84da72ba8579614bc40e Mon Sep 17 00:00:00 2001
+From: slice <slice@local>
+Date: Sun, 27 Sep 2026 14:44:48 -0700
+Subject: [PATCH] Bots: a drop is scaled to the receiving player (roadmap item
+ 155)
+
+---
+ src/server/game/Bots/BotGearMgr.cpp        |  2 +-
+ src/server/game/Entities/Item/Item.cpp     | 32 ++++++++++++++++++----
+ src/server/game/Entities/Item/Item.h       |  8 +++++-
+ src/server/game/Entities/Player/Player.cpp |  2 +-
+ src/server/scripts/Commands/cs_bots.cpp    |  9 +++---
+ 5 files changed, 39 insertions(+), 14 deletions(-)
+
+diff --git a/src/server/game/Bots/BotGearMgr.cpp b/src/server/game/Bots/BotGearMgr.cpp
+index f2c126ba2b..c1097ed04e 100644
+--- a/src/server/game/Bots/BotGearMgr.cpp
++++ b/src/server/game/Bots/BotGearMgr.cpp
+@@ -1203,7 +1203,7 @@ uint32 BotGearMgr::ProvisionSpecSet(Player* bot, uint32 specId, uint8 lfgRole, s
+         if (!candidate)
+             continue;
+ 
+-        candidate->SetFixedLevel(level);
++        candidate->SetFixedLevel(bot);
+         float const score = ScoreItem(candidate, bot, specId);
+         delete candidate;
+ 
+diff --git a/src/server/game/Entities/Item/Item.cpp b/src/server/game/Entities/Item/Item.cpp
+index 804065d8b8..515bb457c2 100644
+--- a/src/server/game/Entities/Item/Item.cpp
++++ b/src/server/game/Entities/Item/Item.cpp
+@@ -1759,7 +1759,10 @@ Item* Item::CloneItem(uint32 count, Player const* player /*= nullptr*/) const
+     newItem->ReplaceAllItemFlags(ItemFieldFlags(*m_itemData->DynamicFlags) & ~(ITEM_FIELD_FLAG_REFUNDABLE | ITEM_FIELD_FLAG_BOP_TRADEABLE));
+     newItem->SetExpiration(m_itemData->Expiration);
+     newItem->SetBonuses(m_itemData->ItemBonusKey->BonusListIDs);
+-    newItem->SetFixedLevel(GetModifier(ITEM_MODIFIER_TIMEWALKER_LEVEL));
++    // A clone is a *copy*, so it keeps the level its source was locked to; resolving a fresh one
++    // from whoever is cloning would move an item that was locked when it dropped (roadmap item 155).
++    if (uint32 fixedLevel = GetModifier(ITEM_MODIFIER_TIMEWALKER_LEVEL))
++        newItem->SetModifier(ITEM_MODIFIER_TIMEWALKER_LEVEL, fixedLevel);
+     // player CAN be NULL in which case we must not update random properties because that accesses player's item update queue
+     if (player)
+         newItem->SetItemRandomBonusList(m_randomBonusListId);
+@@ -2290,8 +2293,18 @@ uint32 Item::GetItemLevel(Player const* owner) const
+     uint32 azeriteLevel = 0;
+     if (AzeriteItem const* azeriteItem = ToAzeriteItem())
+         azeriteLevel = azeriteItem->GetEffectiveLevel();
++
++    // Modifier 28 is the per-item tuning override; nothing writes it, so a dropped item resolves the
++    // tuning its own bonus data carries, through the *owner's* CtrOptions (roadmap item 155, the item
++    // side of item 45's `Creature::GetViewerScalingLevels`): a Timewalking viewer redirects that
++    // tuning to a level-up band, a viewer outside a timeline keeps the content's own band, and an
++    // item this owner already has locked at a level (`fixedLevel` below) ignores the band anyway.
++    uint32 overrideContentTuningId = GetModifier(ITEM_MODIFIER_CONTENT_TUNING_ID);
++    if (!overrideContentTuningId)
++        overrideContentTuningId = sDB2Manager.GetRedirectedContentTuningId(_bonusData.ContentTuningId, owner->m_playerData->CtrOptions->ConditionalFlags);
++
+     return Item::GetItemLevel(itemTemplate, _bonusData, owner->GetLevel(), GetModifier(ITEM_MODIFIER_TIMEWALKER_LEVEL),
+-        minItemLevel, minItemLevelCutoff, maxItemLevel, pvpBonus, azeriteLevel, GetModifier(ITEM_MODIFIER_CONTENT_TUNING_ID));
++        minItemLevel, minItemLevelCutoff, maxItemLevel, pvpBonus, azeriteLevel, overrideContentTuningId);
+ }
+ 
+ uint32 Item::GetItemLevel(ItemTemplate const* itemTemplate, BonusData const& bonusData, uint32 level, uint32 fixedLevel,
+@@ -2879,15 +2892,22 @@ void Item::GiveArtifactXp(uint64 amount, Item* sourceItem, uint32 artifactCatego
+     owner->UpdateCriteria(CriteriaType::EarnArtifactXP, amount);
+ }
+ 
+-void Item::SetFixedLevel(uint8 level)
++void Item::SetFixedLevel(Player const* owner)
+ {
+-    if (!_bonusData.HasFixedLevel || GetModifier(ITEM_MODIFIER_TIMEWALKER_LEVEL))
++    if (!_bonusData.HasFixedLevel || GetModifier(ITEM_MODIFIER_TIMEWALKER_LEVEL) || !owner)
+         return;
+ 
+     if (_bonusData.PlayerLevelToItemLevelCurveId)
+     {
+-        if (Optional<ContentTuningLevels> levels = sDB2Manager.GetContentTuningData(_bonusData.ContentTuningId, {}, true))
+-            level = std::min(std::max(int16(level), levels->MinLevel), levels->MaxLevel);
++        // The curve is evaluated at the owner's own level, clamped into the content tuning band the
++        // *owner* sees (roadmap item 155). Passing only `_bonusData.ContentTuningId` here - which is
++        // what this did - clamps a Timewalking viewer into the unredirected band, so a legacy item
++        // (tuning 819 is `[30..30]`, a Zul'Gurub item's 18 is `[10..30]`) locks every receiver to the
++        // band's cap whatever their own level is.
++        uint32 contentTuningId = sDB2Manager.GetRedirectedContentTuningId(_bonusData.ContentTuningId, owner->m_playerData->CtrOptions->ConditionalFlags);
++        uint8 level = owner->GetLevel();
++        if (Optional<ContentTuningLevels> levels = sDB2Manager.GetContentTuningData(contentTuningId, {}, true))
++            level = uint8(std::min(std::max(int16(level), levels->MinLevel), levels->MaxLevel));
+ 
+         SetModifier(ITEM_MODIFIER_TIMEWALKER_LEVEL, level);
+     }
+diff --git a/src/server/game/Entities/Item/Item.h b/src/server/game/Entities/Item/Item.h
+index eddeb0faf9..a191a369b7 100644
+--- a/src/server/game/Entities/Item/Item.h
++++ b/src/server/game/Entities/Item/Item.h
+@@ -366,7 +366,13 @@ class TC_GAME_API Item : public Object
+         Optional<uint32> GetDisenchantLootId() const;
+         Optional<uint16> GetDisenchantSkillRequired() const;
+         static ItemDisenchantLootEntry const* GetBaseDisenchantLoot(ItemTemplate const* itemTemplate, uint32 quality, uint32 itemLevel);
+-        void SetFixedLevel(uint8 level);
++        /// Lock this item's level to the level \a owner is given for it (roadmap item 155). Called
++        /// from `Player::StoreNewItem`, the one place where a loot award has a receiving player, for
++        /// every award path: a solo pickup, a bot's auto-loot, and a group roll's winner. The value
++        /// lands in `ITEM_MODIFIER_TIMEWALKER_LEVEL`, so it travels with the item - a trade or a
++        /// relog keeps it - and every later per-viewer reader (`Item::GetItemLevel(Player const*)`)
++        /// prefers it over a fresh computation.
++        void SetFixedLevel(Player const* owner);
+         std::span<ItemEffectEntry const* const> GetEffects() const { return { _bonusData.Effects.data(), _bonusData.EffectCount }; }
+         uint32 GetItemLimitCategory() const { return _bonusData.LimitCategory; }
+ 
+diff --git a/src/server/game/Entities/Player/Player.cpp b/src/server/game/Entities/Player/Player.cpp
+index d247a1d403..398812d511 100644
+--- a/src/server/game/Entities/Player/Player.cpp
++++ b/src/server/game/Entities/Player/Player.cpp
+@@ -11341,7 +11341,7 @@ Item* Player::StoreNewItem(ItemPosCountVec const& pos, uint32 itemId, bool updat
+         if (bonusListIDs)
+             item->SetBonuses(*bonusListIDs);
+ 
+-        item->SetFixedLevel(GetLevel());
++        item->SetFixedLevel(this);
+         item->SetItemRandomBonusList(randomBonusListId);
+         item->SetCreatePlayedTime(GetTotalPlayedTime());
+ 
+diff --git a/src/server/scripts/Commands/cs_bots.cpp b/src/server/scripts/Commands/cs_bots.cpp
+index e866a39503..6679dff758 100644
+--- a/src/server/scripts/Commands/cs_bots.cpp
++++ b/src/server/scripts/Commands/cs_bots.cpp
+@@ -435,11 +435,10 @@ namespace
+             item->GetBonusListIDs().size(), item->GetScalingContentTuningId(),
+             sDB2Manager.GetRedirectedContentTuningId(item->GetScalingContentTuningId(), conditionalFlags));
+ 
+-        // The same call `Player::StoreNewItem` makes in this build: the receiver's own level, handed
+-        // to the core's fixed-level lock. Whether that lock clamps through the receiver's content
+-        // tuning or the item's own band is exactly what roadmap item 155 changes, so the line is
+-        // the only thing this probe has to keep in step with it.
+-        item->SetFixedLevel(uint8(receiver->GetLevel()));
++        // The same call `Player::StoreNewItem` makes: the receiver's own level, handed to the core's
++        // fixed-level lock, which clamps it through the band *this* receiver's content tuning
++        // resolves to (roadmap item 155).
++        item->SetFixedLevel(receiver);
+         uint32 const lockedLevel = item->GetModifier(ITEM_MODIFIER_TIMEWALKER_LEVEL);
+         handler->PSendSysMessage("    a drop of it locks to level %u%s, so its item level for '%s' is %u",
+             lockedLevel, lockedLevel ? " (ITEM_MODIFIER_TIMEWALKER_LEVEL, stored on the item)" : " (this item carries no fixed-level bonus: its level is recomputed per holder)",

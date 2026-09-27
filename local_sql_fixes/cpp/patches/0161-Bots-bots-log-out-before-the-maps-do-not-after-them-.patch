@@ -1,0 +1,66 @@
+From 4a62116b69f067730f580bbb531b36d75e422930 Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Sun, 27 Sep 2026 13:52:34 -0700
+Subject: [PATCH] Bots: bots log out before the maps do, not after them
+ (roadmap item 148)
+
+With Bot.Enabled = 1 and bots online, every worldserver shutdown crashed:
+the log ended with an ASSERTION FAILED in Object::GetMap (m_currMap) for a
+bot Player, and each stop left a SIGSEGV core (SIGSEGV because Crash()
+writes through a null pointer on purpose).
+
+A socket-less bot session has no socket for WorldSession::KickPlayer() to
+close, and WorldSession::Update keeps such a session registered until it is
+asked to log out (`_botLogoutRequested`). The shutdown's KickAll() +
+UpdateSessions(1) thus left every bot session in World::m_sessions, so the
+delete happened in World::~World() - long after MapManager::UnloadAll(),
+whose Map::~Map() calls RemoveFromWorld() + ResetMap() on every player
+still in a map (m_currMap = nullptr, Object.cpp:1167). That made
+~WorldSession() -> LogoutPlayer() reach
+OutdoorPvPMgr::HandlePlayerLeaveZone() -> player->GetMap() with m_currMap
+already null, and the ASSERT at Object.h:411 fired.
+
+BotMgr::Shutdown() is documented "Called on world shutdown" and had no
+caller: it stops the pool and logs every bot out through the path
+`.bots logout` uses (route-cursor flush, per-bot manager stop,
+LogoutPlayer(true) while the map is still loaded, RequestBotLogout), so
+calling it from World::KickAll() - the step immediately before that
+UpdateSessions - takes the bot sessions in the same pass and leaves the
+maps to be unloaded empty.
+
+Verified on slice stack lethal148 (20 bots, MapUpdate.Threads = 4):
+before, each `docker stop` asserted in Object::GetMap and left a core;
+after, two consecutive stops with bots online log "Halting process..." and
+exit without an assert or a core, and the bots still quest.
+---
+ src/server/game/World/World.cpp | 17 +++++++++++++++++
+ 1 file changed, 17 insertions(+)
+
+diff --git a/src/server/game/World/World.cpp b/src/server/game/World/World.cpp
+index 7f8a371a05..656c22afa7 100644
+--- a/src/server/game/World/World.cpp
++++ b/src/server/game/World/World.cpp
+@@ -2618,6 +2618,23 @@ void World::KickAll()
+ {
+     m_QueuedPlayer.clear();                                 // prevent send queue update packet and login queued sessions
+ 
++    // The bot framework's own "save and kick all": a socket-less bot session has
++    // no socket for KickPlayer() to close, and WorldSession::Update keeps such a
++    // session registered until it is asked to log out (`_botLogoutRequested`), so
++    // kicking alone leaves every bot session in `m_sessions`. Nothing else would
++    // remove it before World::~World() - which is called long after
++    // MapManager::UnloadAll() has run, and `Map::~Map()` calls RemoveFromWorld()
++    // + ResetMap() on every player still in a map (Object.cpp:1167), so by then
++    // that session's `~WorldSession() -> LogoutPlayer()` reaches
++    // `OutdoorPvPMgr::HandlePlayerLeaveZone()` -> `player->GetMap()` with
++    // `m_currMap` already null and hits ASSERT(m_currMap) (Object.h:411) - a
++    // crash on every shutdown that has bots online. `BotMgr::Shutdown()` logs
++    // every bot out through the same path `.bots logout` uses, while its map is
++    // still loaded (it also stops the pool, so nothing logs a bot back in), and
++    // the `World::UpdateSessions()` in the same shutdown step then takes those
++    // sessions in this pass.
++    sBotMgr->Shutdown();
++
+     // session not removed at kick and will removed in next update tick
+     for (SessionMap::const_iterator itr = m_sessions.begin(); itr != m_sessions.end(); ++itr)
+         itr->second->KickPlayer("World::KickAll");

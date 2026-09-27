@@ -1,0 +1,30 @@
+From 76d3fa5e4378fe8b1a60db2b8168b4bfa355718c Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Sun, 27 Sep 2026 15:16:22 -0700
+Subject: [PATCH] worldserver.conf.dist: document Bot.Combat.RangedDistance
+ (the last key the code reads)
+
+A code-vs-config audit (every Bot.* string the Bots code passes to GetFloat/Int/BoolDefault, against the dist) found exactly one key missing from BOTH the dist and the live config: Bot.Combat.RangedDistance, the ranged damage dealer's maximum distance from its victim, read at BotAI.cpp:1157 with the constant BOT_COMBAT_RANGED_DISTANCE = 25.0f (BotAI.cpp:95). Comparing live against dist could never have caught it, since both lacked it - the audit has to start from the code. Documented with the 25.0 default and the note that healers use Bot.Heal.Range and melee closes in. After this no key the code reads is undocumented.
+---
+ src/server/worldserver/worldserver.conf.dist | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/src/server/worldserver/worldserver.conf.dist b/src/server/worldserver/worldserver.conf.dist
+index e52f6c4446..2e82fad2dc 100644
+--- a/src/server/worldserver/worldserver.conf.dist
++++ b/src/server/worldserver/worldserver.conf.dist
+@@ -5448,4 +5448,14 @@ Bot.Dungeon.MaxLevelDelta = 3
+ 
+ 
+ Bot.AutoRepair.Enabled = 1
++#
++#    Bot.Combat.RangedDistance
++#        Description: The furthest a ranged damage bot holds from its victim when
++#                     it fights (in yards; the band is this down to a fraction of
++#                     it, so the bot drifts inside rather than standing still).
++#                     Healers use Bot.Heal.Range instead, and a tank or melee
++#                     specialization ignores both and closes to melee.
++#        Default:     25.0
++
++Bot.Combat.RangedDistance = 25.0
+ 
