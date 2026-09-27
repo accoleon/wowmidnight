@@ -3044,3 +3044,17 @@ quest attemptable again), and a fresh route selection still starts clean (no sta
 login, and the route cursor is where route-scoped state belongs; a `State` field that is rebuilt per session will silently
 re-pay for the same work on every relog. A bot pool that logs bots in and out on reconcile is a machine for exercising
 exactly that mistake.
+
+**Tooling trap (2026-09-27): `dev-loop.sh` deploys *binaries*, not `sql/`.** A slice added a **new** schema file
+(`sql/updates/characters/master/2026_09_27_00_characters_bot_route_giveups.sql`, carried inside its patch). The binary
+deploy copied the new `worldserver`, whose new prepared statement selects `character_bot_route.giveups` - but the
+container's `/home/circleci/project/sql` tree still came from the **image**, so the updater never saw the file, the
+column never existed, and the server died at startup with
+`Could not prepare statements of the Character database, see log for details.` - then **crash-looped 11 times** while the
+pool stayed at 0. The fix is the documented flag: **`./dev-loop.sh --sql`** copies `sql/updates` into the container, and
+the auto-updater applies new/changed files on the next start (`Applying update
+"2026_09_27_00_characters_bot_route_giveups.sql"` followed by `Bot pool brought 23 of 23`).
+Rules: **a slice that adds or changes a file under `sql/updates/` must be integrated with `dev-loop.sh --sql`, not just a
+binary deploy** - and `Could not prepare statements of the <db> database` in the startup log means exactly that, not a
+corrupt DB. (Note the local `local_sql_fixes/*` trees are bind-mounted and *do* apply without this step, which is why the
+custom-dir files never needed it.)
