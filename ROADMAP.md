@@ -4246,3 +4246,25 @@ for an A/B.
 /content question of its own; and **quest 26772's world objective is `Type = 1 (MONSTER)` with `ObjectID = 3863`, but 3863 is
 the *item* 'Jungle Stalker Feather'** (the guide's line is `collect 5 Jungle Stalker Feather##3863 |q 26772/1`), so the kill can
 never credit - a world-data fix, not a bot one.
+
+**User-reported, fixed same-hour: the `Global Affix Stalker` (171322) in a normal Dragonflight dungeon**
+(`local_sql_fixes/world/2026_09_27_05_world_affix_stalker_mythic_only.sql`, applied live + a restart so the spawn mask is
+re-read). The user, a level-16 character in **The Azure Vaults** (map 2526) through the Dungeon Finder, reported it
+"constantly hitting me/party members... causing me to lose health and quickly die", and said it should (a) never attack and
+(b) exist only on mythic+ - both correct: in retail it is a mythic+ affix *controller*, not a combatant.
+
+The world data proves the intent and the defect at once: its three spawns carry `spawnDifficulties = '1,2,8,23'` (**every**
+difficulty; 1 = Normal, 2 = Heroic, 8 = Mythic, 23 = Mythic+), while the sibling spawn `197697` on the same map carries
+**`'8,23'`** - the mythic-only pattern TDB already uses. Its template is `faction 14` (hostile) with `unit_flags 33554432`
+(no `UNIT_FLAG_NON_ATTACKABLE`), which is why it aggroed and auto-attacked. The fix sets all three spawns to `'8,23'` and the
+template to `faction 35` (the friendly faction the world data already uses) `| UNIT_FLAG_NON_ATTACKABLE`. Verified after
+applying: three rows `8,23`, `faction 35`, `unit_flags & 2 = 2`, 23 bots back up, `restarts = 0`.
+
+**Correction to item 126 (its headline verdict does not survive a live datum).** I observed, minutes after shipping it:
+`Bot 'Everard' attacking 'Diamond-Blade Shredder' (entry 45185, level 35 (for this bot 30), bot level 30)` - a
+**viewer-visible delta of 5**. Item 126 concluded the guard is "inert by design" from a count of 2 258 lines in which the
+delta "was 0 or 1 and never >= 2"; that clincher is **refuted**, since a 5-level gap cannot trip a `> 3` guard only by being
+inert - it must not be *reached*, or its log must be hidden, or a later patch returns before it. The item is therefore
+re-opened as **item 128's second half**, with the instruction that item 126's claim is unproven until re-derived. Its
+other findings stand (the deaths are 90 % multi-attacker, 58 % of attacker slots are foreign, the elite check is refuted, and
+the living-camp gate did halve the escalation) - only the guard explanation is withdrawn.
