@@ -5332,3 +5332,28 @@ sibling books stay untouched (`194712` and `194713` both still `AIName` ''), so 
 live DB and not just argued - no spawn moved and no gossip row changed. The slice's test harness was reverted (inner
 tree clean) and its stack (`transloc`) is torn down. What remains listed, not fixed: the four cosmetic book copies, the
 five `Archival Parchment` goobers, and `Sindragosa`'s three dead teleport options - all folded into item 145.
+
+**144 shipped (patch 0160, `bots` @ `b9907601fc`; the image rebuild is running).** Item 139's `BotHazardMgr` gained
+its **third** scan - area triggers - shared by both consumers (`BotQuestMgr::AvoidHazards` and
+`BotAI::UpdateCombatHazardAvoidance`), so there is still exactly one detector.
+
+**The design's virtue is that it reuses the core's own machinery instead of re-deriving anything.** Membership comes from
+`AreaTrigger::GetInsideUnits()`, the core's own shape+conditions+action-set filter that `AreaTrigger::Update ->
+UpdateTargetList` maintains every tick - so sphere/box/polygon/cylinder/disk/bounded-plane geometry is *not*
+re-implemented. Harm comes from the **creating spell** (`AreaTriggerData::SpellID`) through the existing
+`IsHarmfulGroundSpell`, or from an `areatrigger_template_actions` `CAST`/`ADDAURA` whose spell is harmful and whose
+`TargetType` is `AREATRIGGER_ACTION_USER_ENEMY`/`_ANY` (teleport/tavern/party actions excluded). Hostility is
+`Unit::IsValidAttackTarget(bot, spell)` - **the same call `UnitFitToActionRequirement` makes when the trigger fires** -
+which is why a friendly paladin's Consecration is correctly *not* a hazard and why the verdicts are the core's answers
+rather than a maintained list: `hazard`, `hazard (scripted trigger of a hostile caster)`, `the caster cannot attack this
+bot with it`, `nothing about it damages`, `bigger than a step out of it`, `bot is outside it`. A row with a `ScriptId` and
+a hostile caster is classified `ScriptedHazard` (its effect is C++). `AT_MAX_RADIUS = 25 yd` bounds the trigger size a
+centre-based escape can sensibly leave. Because an area trigger is the one `WorldObject` with no name of its own,
+`GetSourceName` names it by the creating spell (live: `'Ley-Line Sprout'`), falling back to `area trigger <entry>`.
+
+**Population measured on this dataset**: 8389 difficulty-0 spells carry `SPELL_EFFECT_CREATE_AREATRIGGER` (179) and 5479
+carry `SPELL_AURA_AREATRIGGER` (395), a union of **13 023** distinct create-properties ids - but only **218 of them
+(1.7 %)** have a row in `world.areatrigger_create_properties` (379 rows total: sphere 174, box 123, cylinder 66, polygon
+14, disk 1, bounded plane 1), so only those can ever produce a live trigger; the rest fail at creation (observed live).
+147 of the 379 are scripted, and `areatrigger_template_actions` holds 119 rows (4 `CAST` + 3 `ADDAURA` at `USER_ENEMY`,
+8 `CAST` at `USER_ANY`).
