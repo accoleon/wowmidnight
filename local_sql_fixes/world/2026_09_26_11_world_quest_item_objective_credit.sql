@@ -1,0 +1,170 @@
+-- ---------------------------------------------------------------------------
+-- local_sql_fixes/world/2026_09_26_11_world_quest_item_objective_credit.sql
+-- Applied by the worldserver auto-updater at boot (filename + hash tracked);
+-- every statement is idempotent, so re-applying the file is safe.
+--
+-- Roadmap item 62, the world-data half. Three quests hand the player a quest
+-- item (quest_template.StartItem + quest_template_addon.ProvidedItemCount 1,
+-- so `Player::GiveQuestSourceItem` puts it in the bags at accept) whose on-use
+-- is supposed to credit a MONSTER objective - and nothing in this world DB can
+-- credit that objective. The family's *fourth* member works and shows the two
+-- shapes the missing rows take:
+--
+--   26391 "Extinguishing Hope": item 58362 Milly's Fire Extinguisher, on-use
+--   80199 -> triggered 80208, objective 42940 (12 spawns, the objective entry
+--   IS the spawned trigger) + smart_scripts 42940 `SPELLHIT 80208 ->
+--   CALL_KILLEDMONSTER 42940` (live: "used quest item 58362 (spell 80199 ->
+--   80208) on 'Northshire Vineyards Fire Trigger' (entry 42940)" -> 26391
+--   status 1, objective data 8).
+--
+--   [L] = measured on the live world DB 2026-09-26; [C] = client data through
+--   dev-tools/wowdb2; [S] = measured on the slice stack running the `bots`
+--   series tip 09e0c4adb5 (`slice/killcredit`, 2026-09-27).
+--
+-- ---------------------------------------------------------------------------
+-- 26674 "Mistmantle's Revenge" - 59363 Mistmantle Family Ring, objective
+-- 253786 (MONSTER 315 Stalvan Mistmantle x1)
+--
+-- [C] 59363's only effect is SpellID 82029 (TriggerType 0), and 82029's only
+--     effect is `Effect 61` (SPELL_EFFECT_SEND_EVENT) with `EffectMiscValue1`
+--     25759, `ImplicitTarget1` 0 - a self-cast event, no target.
+-- [L] `SELECT COUNT(*) FROM event_scripts WHERE id = 25759` -> 0 rows: the
+--     spell is dead content. `Spell::EffectSendEvent` ends in
+--     `GameEvents::Trigger(miscValue, m_caster, target)` ->
+--     `Map::ScriptsStart(sEventScripts, id, source, target)`, i.e. the whole
+--     effect of the ring is the `event_scripts` row that is missing.
+-- [L] The row shape is this DB's own idiom, not an invention. 13 of the 13
+--     items whose on-use spell is a SEND_EVENT have an `event_scripts` row for
+--     that event id, and every one of those rows carries `command 8`
+--     (SCRIPT_COMMAND_KILL_CREDIT, ObjectMgr.h: `target/source = Player,
+--     datalong = creature entry`):
+--       item effect -> spell -> event -> credit
+--       5914 -> 39094 -> 14394 -> 22395 | 6903 -> 45942 -> 16929 -> 25742
+--       6909 -> 46017 -> 17084 -> 25794 | 7208 -> 46547 -> 17364 -> 26105 ...
+--     (15363/16929/17084 pair the credit with `command 10`
+--     TEMP_SUMMON_CREATURE of the same entry - retail's shape for an item that
+--     makes the quest target appear: summon it *and* credit the objective.)
+-- [L] 315 is the ObjectID of exactly one objective in the whole DB (26674's
+--     253786), so a KILL_CREDIT for it cannot leak into another quest.
+-- [L] Before: live stack 2026-09-26, bot on 26674 at the route's `use` leg -
+--     "step 156 (use) quest 0: no usable quest item for this objective", and
+--     the kill leg never finds a target: "no creature 315 within 120 yd for
+--     quest 26674; walking to the guide point"; `objective total 0` -> ledger
+--     `objective_no_credit` (17 rows) + `data_gap`.
+-- [S] After the row (slice stack, same park, step 156, bot Morlune, 2026-09-27):
+--     "used quest item 59363 (spell 82029) on 'Stalvan Mistmantle' (entry 315)
+--      for quest 26674 [guide]" -> objective 253786 = 1, 26674 COMPLETE.
+--     The target creature is a *test fixture* spawn of 315 (the framework's
+--     item-use path - BotQuestMgr::TryUseQuestItemOnObjective - aims at the
+--     objective's own ObjectID and refuses to use the item when no such
+--     creature exists; see the footer). The delivered row is only the
+--     event_scripts one.
+--
+-- The credit is deliberately the *credit* and not `command 10` (summon 315):
+-- the objective is credited by the item's own use without placing a creature
+-- in the world, which is the smallest wiring that makes the objective
+-- creditable. What remains after it is a *bot-side* gap (footer), not data.
+--
+-- ---------------------------------------------------------------------------
+-- 26720 "A Curse We Cannot Lift" - 60206 Harris's Ampule, objective 266347
+-- (MONSTER 43860 'Lurking Worgen Kill Credit' x1, "Lurking Worgen captured")
+--
+-- [L] 43860 is a credit *placeholder*: 0 spawns, no `creature_template` names
+--     it in KillCredit1/2, no SAI, no ScriptName.
+-- [L] Its real creature exists and is spawned: 43814 Lurking Worgen, one spawn
+--     (guid 279596, map 0 at -11025.8, 251.4, 33.0). The guide's own step is
+--     `kill Lurking Worgen##43814` ("|tip Just get it to low health") - the
+--     bot route carries it at step 160 (bot_guide_step 20578).
+-- [L] The family convention that this TDB follows for exactly this shape
+--     (measured in the same zone, same guide, same table):
+--       quest 26778 "Ghoul slain" (44032 Raven Hill Ghoul Kill Credit x20)
+--         <- named by creature_template 3,210,570,604,948
+--       quest 26779 "Skullsplitter Troll" (43024 x16)
+--         <- named by 669,670,672,781,782,783,784,1059,42858
+--       43754 "Splinter Fist Ogre Proxy Kill Credit" <- 212,889,891,...
+--     i.e. the real, spawned creature names the placeholder in KillCredit1 and
+--     `Player::KilledMonster` credits it on the killing blow
+--     (`KilledMonsterCredit(cInfo->Entry)` then one per `cInfo->KillCredit[i]`).
+--     43860 has no namer at all - the row below is the one TDB lost.
+-- [L] 43814 also carries `unit_flags` 768 = UNIT_FLAG_IMMUNE_TO_PC (0x100) |
+--     IMMUNE_TO_NPC (0x200). With IMMUNE_TO_PC set, `WorldObject::
+--     IsValidAttackTarget` refuses a player attacker (Unit.h: `IsImmuneToPC()
+--     { return HasUnitFlag(UNIT_FLAG_IMMUNE_TO_PC); }`), so:
+--       [S] before (same park, bot Botwarrior at route step 160, IMMUNE flags
+--           unchanged): "step 160/227 (kill) quest 0 npc 43814: no coordinate"
+--           then, every tick, "interacting with 'Lurking Worgen' (entry 43814)
+--           for quest 26720" - BotQuestMgr::DoKill's friendly branch, which
+--           credits entry 43814 (no objective) and never advances the quest.
+--     The guide's compiled leg is a *kill* leg and its tip is "get it to low
+--     health", which a PC-immune creature cannot be: the flag pair is the
+--     other half of the missing content, so one bit is cleared (IMMUNE_TO_NPC
+--     is kept - it only stops *NPC* attackers, and a player/pet is
+--     PLAYER_CONTROLLED).
+-- [S] after (same park, 2026-09-27): the bot attacks 43814, kills it, and
+--     `Player::KilledMonster` credits 43860 through KillCredit1 ->
+--     objective 266347 = 1, 26720 COMPLETE.
+--
+-- Not wired here: the ampule's own path. [C] 60206's on-use is 82058, whose
+-- only effect is `Effect 3` (DUMMY) - it does nothing server-side, so the
+-- faithful hook would be an SAI row on the spawned creature it is used on
+-- (`43814: event 8 SPELLHIT 82058 -> action 33 CALL_KILLEDMONSTER 43860,
+-- target 7 action invoker`, the 42940 recipe). It is left out because no
+-- consumer in this project can exercise it: the bot's item-use path looks up
+-- the objective's ObjectID (43860, unspawned) as a creature and never casts
+-- the ampule at 43814, and the credit the *bot* needs - killing the worgen -
+-- is what the rows above deliver.
+--
+-- ---------------------------------------------------------------------------
+-- 26777 "The Cries of the Dead" - 60225 Holy Censer, objective 266610
+-- (MONSTER 43930 'Forlorn Spirit Kill Credit' x5, "Forlorn Spirit soothed")
+--
+-- [L] 43930: same placeholder shape - 0 spawns, no namer in KillCredit1/2,
+--     no SAI. Its real creature is 43923 Forlorn Spirit: 18 spawns, faction 7,
+--     SmartAI (combat spell 81193), i.e. the creature the bot's route walks
+--     into and fights whether or not it is on the quest.
+-- [Let] quest 26778/26779 above: the same "…Kill Credit" placeholder is named
+--     by the real creatures' KillCredit1 - 43930 is simply missing its namer.
+-- [S] before: same 0105 diagnostic the roadmap records, verbatim on the slice
+--     stack at the censer leg (port of the roadmap's own wording):
+--       "step 163 (use) quest 0: no objective target for the carried quest
+--        item of quest 26777: objective 266610 (creature 43930) has no spawn
+--        anywhere and no creature_template names 43930 in
+--        KillCredit1/KillCredit2, so nothing can credit it"
+-- [S] after: the bot standing on the objective point (-10945, 247 - a spirit
+--     spawn) kills Forlorn Spirits, and each killing blow credits 43930 ->
+--     objective 266610 reaches 5/5, 26777 COMPLETE.
+--
+-- [C] The censer's own flow is not wired and cannot be: 82194 is
+--     `Effect 28` (SUMMON) of 43925 Soothing Incense Cloud, a type-10 trigger
+--     with no SAI and no ScriptName, and the "soothe" spell/aura that would
+--     make the cloud credit the spirits is absent from the client data as well.
+--     Killing the real spirits is the credit path this DB's family convention
+--     supports (and the one the bot's route actually reaches).
+--
+-- ---------------------------------------------------------------------------
+-- All statements are idempotent: the DELETE removes exactly the row the INSERT
+-- adds (event_scripts), and the UPDATEs assign a fixed value / clear one bit,
+-- so re-applying the file is safe. No spawns, no NPCs and no template rows are
+-- created: the only rows added are one `event_scripts` row, and the only edits
+-- are two `creature_template` columns on creatures that already exist and are
+-- already spawned.
+-- ---------------------------------------------------------------------------
+
+-- 26674: the ring's on-use spell (82029, SEND_EVENT 25759) credits the entry
+-- its objective names (315) - the shape all 13 SEND_EVENT quest items in this
+-- DB use (command 8 = SCRIPT_COMMAND_KILL_CREDIT, datalong2 0 = personal credit).
+DELETE FROM `event_scripts` WHERE `id` = 25759;
+
+INSERT INTO `event_scripts` (`id`, `delay`, `command`, `datalong`, `datalong2`, `dataint`, `x`, `y`, `z`, `o`) VALUES
+(25759, 0, 8, 315, 0, 0, 0, 0, 0, 0);
+
+-- 26720: the spawned Lurking Worgen (43814) names the credit entry its quest's
+-- objective uses (43860), the same way 3/210/570/604/948 name 44032 for 26778...
+UPDATE `creature_template` SET `KillCredit1` = 43860 WHERE `entry` = 43814;
+
+-- ...and it must be attackable by a player for that death to happen at all
+-- (drops only UNIT_FLAG_IMMUNE_TO_PC; IMMUNE_TO_NPC stays).
+UPDATE `creature_template` SET `unit_flags` = `unit_flags` & ~256 WHERE `entry` = 43814;
+
+-- 26777: the spawned Forlorn Spirit (43923) names its quest's credit entry (43930).
+UPDATE `creature_template` SET `KillCredit1` = 43930 WHERE `entry` = 43923;
