@@ -4712,3 +4712,22 @@ three damage sets.
 This is the *sell* half of item 95's `GearResearch` recommendation 1, whose *proof* was that a Fury warrior's ruleset (72) has
 no SHIELD row while Protection's (73) does - so the two halves together are: an item the class's other roles can use must
 neither be sold (this item) nor be missing when the role is actually taken (item 135).
+
+### 137. Bots get no bags at all - give them large ones (dispatched as `BotBags`)
+
+**The finding that reframes the whole space problem**: a live bot has **no bags** - `Furybot`'s bag slots 19-22
+(`INVENTORY_SLOT_BAG_START`..`_END`) are **empty**, so every bot has only its **16-slot backpack**. The item-43 silt, the
+sell-everything rules and the retention tradeoff I flagged on item 136 are all consequences of that: a bot that loots gear for
+its class (and, after item 136, for its class's other roles) has nowhere to put it, which is exactly what produced
+`left loot item ... no free inventory slot` and the earlier quality-ceiling sell policy.
+
+**The user's spec, verbatim**: *"a simple fix for bots would be to award them all large bags as soon as they are created -
+probably multiple 34-slot bags, to ensure they have a large inventory. it's the simplest way forward to help bots not run out of
+inventory space, while its existing rules (auto sell junk, unusable items, keeping multiple roles' equipment) should not
+overfill such a large inventory space."*
+
+The slice finds this client's largest container item (naming the entry and its slot count rather than assuming 34), gives four
+of them through the **real creation path** so both `.bots create` and the pool's auto-created bots get them, **backfills the
+existing roster** (parked bots included, idempotently - a relog must not stack duplicates), and shows the free-slot count
+before and after. Item 136's slice was told to treat the space as available and to **implement per-role retention as generously
+as the rule states**, recording any weakening as a follow-up instead.
