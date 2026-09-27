@@ -1,0 +1,613 @@
+From c7e0381713ba588569b7183fa08d0c35e6e45147 Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Sat, 26 Sep 2026 17:23:17 -0700
+Subject: [PATCH] Bots: a bot inside an instance holds its route and follows
+ its group (roadmap item 49)
+
+The user's live fill test (2026-09-26) put a real party into The Wailing Caverns
+(map 43) and the four bots walked straight back out. Live evidence: all five
+characters were on map 43 while `BotQuestMgr` kept executing the bot's
+*open-world* route from inside the dungeon -
+
+    Bot 'Levelbot' step 76/310 (turnin) quest 26736 npc 0: guide point (-11298, -207) is 10371 yd away
+    Bot 'Levelbot' step 131/310 (collect) quest 26746 npc 0: guide point (-11780, 105) is 10841 yd away
+
+- Northern Stranglethorn coordinates on map 0. The movement generator aims at
+them, the core clamps the point to the instance's own terrain, so the bot walks
+to the entrance wall and stands there, out of the group's range. Worse, the
+route did not survive the instance: `skip`/watchdog/give-up ran as usual and the
+persisted cursor moved from ~69/310 to ~131/310, giving up on 26736
+(`objective total 0`) and skipping its successor 26737.
+
+**The test** is `BotQuestMgr::HoldsRouteInInstance`: the bot's map is
+instanceable (`Map::Instanceable()`, the map's own `Map.db2` `InstanceType` -
+dungeon, raid, scenario, battleground, arena) *and* the bot's own guide is not
+for that map. The second half is not dead weight: an instanceable map is
+legitimate questing ground when the bot's guide targets it, and the compiled
+Zygor data has those - Demon Hunter Starter runs in Vault of the Wardens
+(1493), the garrison follower guides in Proving Grounds (1148), the Emerald
+Dream campaign largely in the Emerald Nightmare (1520); 69 of the 841 compiled
+guides have an instanceable majority map (`AreaTable.ContinentID` of their zones
+against `Map.db2`). Phasing and Chromie Time are per-player state and change
+neither a map's `InstanceType` nor the bot's `MapId`, so a bot questing in a
+phased open-world zone is always on a `MAP_COMMON` map and can never be held.
+The finder's state is only *reported* (`LFG state 'dungeon'` / `'none'`), never
+tested: a plain `.bots teleport` into a dungeon has no finder state at all.
+
+While it holds, `UpdateBot` returns before `MaybeSaveRouteCursor`,
+`SkipSatisfiedSteps`, `Advance` and every move, and the tick before the teleport
+had its leftover spline cleared (`StopMoving` + `Clear` + `MoveIdle`) on the
+hold's first tick. So no step is skipped or given up, no cursor is written, the
+bot is moved nowhere, and the route resumes from the very same step on the way
+out. Both edges are logged once at INFO - the entry names the map, the finder
+state, the guide and the step:
+
+    Bot 'Levelbot' is inside instance map 43 (LFG state 'none'); holding guide route
+    '...Northern Stranglethorn (10-70)' at step 115/310 - no step skips, no cursor write, no moves
+    Bot 'Levelbot' is back on world map 0; resuming guide route '...' at step 115/310
+    (the instance left the cursor untouched)
+
+`BotAI` asks the same question (one predicate, so a bot can never be held by one
+side and questing by the other) and, inside an instance, behaves as a party
+member *whatever its goal* - the follow code was wired to `BotGoal::Leveling`
+only. The leader lookup moved into `BotAI::FollowGroupLeader`, shared by both
+paths, and the in-instance path logs its decision once per transition:
+
+    Bot 'Levelbot' is inside instance map 43; following the group leader 'Trailbot' (guide route held)
+    Bot 'Trailbot' is inside instance map 43 with nobody to follow (it leads the group itself);
+        holding position, its guide route stays frozen
+
+A bot with no leader to follow - it is the group's own leader (the LFG fill can
+leave a bot holding the party), the leader is on another map, or it is not
+grouped at all - holds where it stands rather than idling in the middle of the
+dungeon; that is the deliberate behaviour for a bot that ends up inside an
+instance alone, and the reason string in the log says which case it is.
+
+A/B on the slice stack (same fixture for both runs: the four bots in a
+`groups`/`group_member` group led by Trailbot, per-bot cursors written into
+`character_bot_route` and loaded by a worldserver restart, then the four
+teleported into map 43 at the Caverns landing and left alone):
+
+* unpatched (`a8740efe3066`, `bots`): the entry steps were 88/103/114/103, and
+  inside the instance the controller skipped a step and walked off the map -
+  `Bot 'Levelbot' step 114 (kill) quest 0: no usable coordinate to travel to;
+  skipping`, then `Bot 'Levelbot' step 115/310 (collect) quest 26729 npc 0:
+  guide point (-12118, 821) is 10830 yd away` (the user's live line was
+  `is 10841 yd away`). All four walked away from the landing - (-1313, 50) at
+  the teleport, (-1732, 38) 25 s later, (-2312, 52) 60 s later - and
+  `character_bot_route` read 94/103/115/103 afterwards, i.e. the route moved
+  inside the instance. (`bots goal Levelbot leveling` produced
+  `BotAI: 'Levelbot' starts following 'Trailbot' (distance 2)`, which also
+  proves the four were a live group in this build - the follow path simply was
+  not wired for the Questing goal they held.)
+* patched (`a8740efe3066+`, this branch): the entry steps were 103/103/115/105
+  and, 65 s later, `character_bot_route` still read 103/103/115/105 - the entry
+  steps - with no skip, give-up, guide-point or travel line for any of the four
+  in the whole episode. The three followers walked from the landing to
+  (-1316.4, 79.0) next to the leader at (-1317.0, 84.0), and stayed there.
+  Teleported back out to map 0: four `is back on world map 0; resuming guide
+  route ... at step N/310 (the instance left the cursor untouched)` lines with
+  the same N, after which the route continued on map 0 (Levelbot 115 -> 121 and
+  Everard 105 -> 107 within 45 s). A solo bot parked inside the instance with no
+  group logged the `it is not grouped` variant of the hold line and stood still.
+
+Not in this slice: the LFG group dissolving right after it forms
+(`BotLfgMgr::ReleaseResolvedFills` leaving the fill's own bots - a separate
+slice owns it), and the Dungeoning goal itself (running the instance). This is
+the containment half: a bot in a dungeon no longer destroys its route there.
+
+(cherry picked from commit 9b35b1349fc9a6c1657a729c72ad36a47eb7826b)
+---
+ src/server/game/Bots/BotAI.cpp       |  71 +++++++++-
+ src/server/game/Bots/BotAI.h         |  26 +++-
+ src/server/game/Bots/BotQuestMgr.cpp | 202 +++++++++++++++++++++------
+ src/server/game/Bots/BotQuestMgr.h   |  58 +++++++-
+ 4 files changed, 302 insertions(+), 55 deletions(-)
+
+diff --git a/src/server/game/Bots/BotAI.cpp b/src/server/game/Bots/BotAI.cpp
+index 258d9c671a..969457b6b2 100644
+--- a/src/server/game/Bots/BotAI.cpp
++++ b/src/server/game/Bots/BotAI.cpp
+@@ -126,11 +126,30 @@ void BotAI::UpdateAI(uint32 diff)
+     //   * Questing  -> BotQuestMgr walks a quest route;
+     //   * Leveling  -> follow the group leader (below);
+     //   * None / no controller yet (raiding/dungeoning/pvping) -> idle.
++    //
++    // One state overrides the goal: the bot stands inside an instance that its
++    // own guide route does not belong to (the Dungeon Finder put it there,
++    // roadmap item 49). The quest controller freezes the route and *says so* -
++    // this is the same predicate it guards its own step execution with, so a
++    // bot is never held by one side and questing by the other - and the bot
++    // behaves as a party member instead, whatever its goal is.
+     BotGoal const goal = sBotMgr->GetBotGoal(me);
+-    if (goal == BotGoal::Questing)
++    bool const inInstance = sBotQuestMgr->HoldsRouteInInstance(me);
++    if (!inInstance)
++        _instancePartyState = -1;
++
++    if (goal == BotGoal::Questing || inInstance)
+     {
+-        StopFollow();
+-        sBotQuestMgr->UpdateBot(me, diff);
++        if (goal == BotGoal::Questing)
++            // A no-op while the route is held (the manager returns before it can
++            // move the bot, skip a step or write the cursor).
++            sBotQuestMgr->UpdateBot(me, diff);
++
++        if (inInstance)
++            UpdateInstanceParty();
++        else
++            StopFollow();
++
+         return;
+     }
+ 
+@@ -140,16 +159,21 @@ void BotAI::UpdateAI(uint32 diff)
+         return;
+     }
+ 
+-    if (!sConfigMgr->GetBoolDefault("Bot.Follow.Enabled", true))
++    if (goal != BotGoal::Leveling)
+     {
+         StopFollow();
+         return;
+     }
+ 
+-    if (goal != BotGoal::Leveling)
++    FollowGroupLeader();
++}
++
++Player* BotAI::FollowGroupLeader()
++{
++    if (!sConfigMgr->GetBoolDefault("Bot.Follow.Enabled", true))
+     {
+         StopFollow();
+-        return;
++        return nullptr;
+     }
+ 
+     // Determine the desired follow target: the leader of our group, unless we
+@@ -165,12 +189,45 @@ void BotAI::UpdateAI(uint32 diff)
+     if (!leader || leader->GetMap() != me->GetMap())
+     {
+         StopFollow();
+-        return;
++        return nullptr;
+     }
+ 
+     bool const following = me->GetMotionMaster()->GetCurrentMovementGeneratorType(MOTION_SLOT_ACTIVE) == FOLLOW_MOTION_TYPE;
+     if (_followTarget != leader->GetGUID() || !following)
+         StartFollow(leader);
++
++    return leader;
++}
++
++void BotAI::UpdateInstanceParty()
++{
++    // Who the bot follows is exactly the `Leveling` path's rule, so it is the
++    // same call; only the *log* is specific, because a dungeon session has to be
++    // readable in the server log without a client to look at the party frame.
++    Player* const leader = FollowGroupLeader();
++    int8 const partyState = leader ? 1 : 0;
++
++    // The tri-state (nothing logged yet) is why this is not a plain bool: the
++    // *first* tick in an instance must log the state as it is, including "no
++    // leader to follow" - a bot leading the group it filled has no human to walk
++    // behind, and that is exactly the case a log has to name.
++    if (_instancePartyState != partyState)
++    {
++        _instancePartyState = partyState;
++
++        if (leader)
++            TC_LOG_INFO("bots", "Bot '{}' is inside instance map {}; following the group leader '{}' (guide route held)",
++                me->GetName(), me->GetMapId(), leader->GetName());
++        else
++        {
++            Group* group = me->GetGroup();
++            char const* why = !group ? "it is not grouped"
++                : (group->IsLeader(me->GetGUID()) ? "it leads the group itself"
++                                                  : "its group's leader is not on this map");
++            TC_LOG_INFO("bots", "Bot '{}' is inside instance map {} with nobody to follow ({}); holding position, its guide route stays frozen",
++                me->GetName(), me->GetMapId(), why);
++        }
++    }
+ }
+ 
+ void BotAI::StartFollow(Unit* target)
+diff --git a/src/server/game/Bots/BotAI.h b/src/server/game/Bots/BotAI.h
+index ae7418617d..155ab3ae85 100644
+--- a/src/server/game/Bots/BotAI.h
++++ b/src/server/game/Bots/BotAI.h
+@@ -33,7 +33,11 @@ class Player;
+ ///   * a bot that is a member of a group follows the group leader (normally
+ ///     the human player);
+ ///   * a bot that is not grouped, is dead, is off-world, or is the group
+-///     leader itself stays idle.
++///     leader itself stays idle;
++///   * a bot that stands inside an instance its own guide route does not belong
++///     to follows the group leader *whatever its goal* (see
++///     `BotQuestMgr::HoldsRouteInInstance`: the quest controller freezes the
++///     route there, so following the party is what is left to do).
+ ///
+ /// The follow target is re-evaluated every tick, so the bot reacts to being
+ /// invited/removed from a group, a leader change, the leader logging out, and
+@@ -49,12 +53,32 @@ private:
+     void StartFollow(Unit* target);
+     void StopFollow();
+ 
++    /// Follow the group's leader when there is one to follow (the leader is
++    /// another player, online, on the bot's own map). Shared by the `Leveling`
++    /// goal and by the in-instance party behaviour, so both paths keep one
++    /// definition of "who we follow"; stops following in every other case.
++    /// @return the leader it follows, or nullptr when there is none on this map.
++    Player* FollowGroupLeader();
++
++    /// Behaviour for a bot that stands inside an instance its guide route does
++    /// not belong to (roadmap item 49; `BotQuestMgr::HoldsRouteInInstance` froze
++    /// the route): be a party member. It follows the group leader whatever its
++    /// goal is, and when there is no leader to follow - no group at all, it is
++    /// the group's own leader, or the leader is on another map - it holds where
++    /// it stands. Both are logged once per transition, because "no leader" is
++    /// the interesting state when a party is supposed to be running a dungeon.
++    void UpdateInstanceParty();
++
+     /// General, goal-independent corpse recovery. Returns true while the bot is
+     /// dead/a ghost (the caller must skip everything else); false once alive.
+     bool HandleCorpseRecovery(uint32 diff);
+ 
+     ObjectGuid _followTarget;
+     bool _following = false;
++    /// What the last in-instance tick logged: -1 nothing yet, 0 no leader to
++    /// follow (holding position), 1 following the leader. Only the *transition*
++    /// is logged, so a dungeon session produces one line, not one per tick.
++    int8 _instancePartyState = -1;
+     /// Start of the current death/ghost recovery, 0 when alive.
+     uint32 _corpseRecoveryStartMs = 0;
+     /// Next scheduled equipment repair check.
+diff --git a/src/server/game/Bots/BotQuestMgr.cpp b/src/server/game/Bots/BotQuestMgr.cpp
+index 334544a13f..eb97ce082c 100644
+--- a/src/server/game/Bots/BotQuestMgr.cpp
++++ b/src/server/game/Bots/BotQuestMgr.cpp
+@@ -19,6 +19,7 @@
+ #include "AreaTriggerPackets.h"
+ #include "BotGearMgr.h"
+ #include "BotGuideMgr.h"
++#include "BotLfgMgr.h"
+ #include "BotLootMgr.h"
+ #include "BotMgr.h"
+ #include "BotTravelMgr.h"
+@@ -35,8 +36,10 @@
+ #include "GridNotifiers.h"
+ #include "GridNotifiersImpl.h"
+ #include "Item.h"
++#include "LFGMgr.h"
+ #include "Log.h"
+ #include "Loot.h"
++#include "Map.h"
+ #include "MotionMaster.h"
+ #include "MovementDefines.h"
+ #include "NPCPackets.h"
+@@ -170,6 +173,11 @@ namespace
+     // cannot loop forever.
+     constexpr uint32 MAX_ROUTE_TRANSITIONS = 50;
+ 
++    // How often a hold that is still going is repeated in the log. A bot inside
++    // an instance can hold for as long as the group is in there, so only the
++    // hold's beginning (and its end) is an INFO line; this is the DEBUG reminder.
++    constexpr uint32 INSTANCE_HOLD_LOG_INTERVAL_MS = 60000;
++
+     // How far to look for a quest NPC / objective creature before walking to
+     // the guide's fallback coordinate. A creature is only visible once its grid
+     // is loaded, so this matters once the bot is walking toward the NPC; the
+@@ -2493,72 +2501,165 @@ BotQuestMgr* BotQuestMgr::instance()
+     return &instance;
+ }
+ 
+-void BotQuestMgr::UpdateBot(Player* bot, uint32 /*diff*/)
++void BotQuestMgr::EnsureStarted(Player* bot, State& state, uint32 now)
+ {
+-    if (!bot || !bot->IsInWorld())
++    if (state.Started)
+         return;
+ 
+-    if (!sConfigMgr->GetBoolDefault("Bot.Questing.Enabled", true))
+-        return;
++    state.Started = true;
++    state.StepEnteredMs = now;
+ 
+-    uint32 const now = getMSTime();
+-    State& state = _states[bot->GetGUID()];
++    // Resume the frontier the bot stopped at (patch 0034) when the persisted
++    // cursor still applies; otherwise select the route it should be on and
++    // let the pre-filter below seek past what it has already done.
++    BotGuideRoute const* route = nullptr;
++    uint32 step = 0;
++    bool const resumed = ResumeRouteCursor(bot, route, step);
+ 
+-    if (!bot->IsAlive())
+-        return;
++    if (!route)
++        route = sBotGuideMgr->SelectRoute(bot);
+ 
+-    if (!state.Started)
++    if (!route)
+     {
+-        state.Started = true;
+-        state.StepEnteredMs = now;
++        state.Finished = true;
++        TC_LOG_INFO("bots", "Bot '{}' has no guide route for race {} class {} level {}",
++            bot->GetName(), uint32(bot->GetRace()), uint32(bot->GetClass()), bot->GetLevel());
++        return;
++    }
+ 
+-        // Resume the frontier the bot stopped at (patch 0034) when the persisted
+-        // cursor still applies; otherwise select the route it should be on and
+-        // let the pre-filter below seek past what it has already done.
+-        BotGuideRoute const* route = nullptr;
+-        uint32 step = 0;
+-        bool const resumed = ResumeRouteCursor(bot, route, step);
++    state.Route = route;
++    state.Step = step;
++    state.GivenUpQuests.clear();
+ 
+-        if (!route)
+-            route = sBotGuideMgr->SelectRoute(bot);
++    // A resumed route on another continent: the trip comes first (the route
++    // travel picks the mode, so the guide is executable when the bot lands).
++    // This decision is taken even inside an instance - the hold returns before
++    // the trip can start, so the flag is simply already set (and the mode is
++    // there) when the bot comes back out and lands on another map.
++    if (route->MapId != BotGuideRoute::MAP_UNKNOWN && route->MapId != bot->GetMapId())
++    {
++        TC_LOG_DEBUG("bots", "Bot '{}' guide '{}' is on map {} (bot on map {}); a travel mode crosses: {}",
++            bot->GetName(), route->Key, route->MapId, bot->GetMapId(),
++            sBotTravelMgr->CanTravelTo(bot, route->MapId) ? "yes" : "no");
+ 
+-        if (!route)
++        if (sBotTravelMgr->CanTravelTo(bot, route->MapId))
+         {
+-            state.Finished = true;
+-            TC_LOG_INFO("bots", "Bot '{}' has no guide route for race {} class {} level {}",
+-                bot->GetName(), uint32(bot->GetRace()), uint32(bot->GetClass()), bot->GetLevel());
+-            return;
++            state.RouteTravelActive = true;
++            state.RouteTravelLogMs = 0;
++            TC_LOG_INFO("bots", "Bot '{}' resumed guide '{}' on map {}; travelling there first",
++                bot->GetName(), route->Key, route->MapId);
+         }
++    }
+ 
+-        state.Route = route;
+-        state.Step = step;
+-        state.GivenUpQuests.clear();
++    if (resumed)
++        TC_LOG_INFO("bots", "Bot '{}' resumed guide route '{}' at step {}/{}",
++            bot->GetName(), route->Key, step, uint32(route->Steps.size()));
++    else
++        TC_LOG_INFO("bots", "Bot '{}' starting guide route '{}' ({} steps)",
++            bot->GetName(), route->Key, uint32(route->Steps.size()));
++}
+ 
+-        // A resumed route on another continent: the trip comes first (the route
+-        // travel picks the mode, so the guide is executable when the bot lands).
+-        if (route->MapId != BotGuideRoute::MAP_UNKNOWN && route->MapId != bot->GetMapId())
++bool BotQuestMgr::HoldsRouteInInstance(Player* bot)
++{
++    if (!bot)
++        return false;
++
++    auto itr = _states.find(bot->GetGUID());
++    State* const holding = (itr != _states.end() && itr->second.InstanceHoldMs) ? &itr->second : nullptr;
++
++    // A map that is not instanced at all - the open world, phased or not - is
++    // never a hold; if one was running, the bot has left the instance and the
++    // route picks up at the step the hold kept untouched.
++    if (!bot->IsInWorld() || !bot->GetMap() || !bot->GetMap()->Instanceable())
++    {
++        if (holding && bot->IsInWorld())
+         {
+-            TC_LOG_DEBUG("bots", "Bot '{}' guide '{}' is on map {} (bot on map {}); a travel mode crosses: {}",
+-                bot->GetName(), route->Key, route->MapId, bot->GetMapId(),
+-                sBotTravelMgr->CanTravelTo(bot, route->MapId) ? "yes" : "no");
++            holding->InstanceHoldMs = 0;
++            holding->InstanceHoldLogMs = 0;
++            TC_LOG_INFO("bots", "Bot '{}' is back on world map {}; resuming guide route '{}' at step {}/{} (the instance left the cursor untouched)",
++                bot->GetName(), bot->GetMapId(),
++                holding->Route ? holding->Route->Key : std::string("<none>"), holding->Step,
++                holding->Route ? uint32(holding->Route->Steps.size()) : 0);
++        }
+ 
+-            if (sBotTravelMgr->CanTravelTo(bot, route->MapId))
+-            {
+-                state.RouteTravelActive = true;
+-                state.RouteTravelLogMs = 0;
+-                TC_LOG_INFO("bots", "Bot '{}' resumed guide '{}' on map {}; travelling there first",
+-                    bot->GetName(), route->Key, route->MapId);
+-            }
++        return false;
++    }
++
++    uint32 const now = getMSTime();
++    State& state = _states[bot->GetGUID()];
++    EnsureStarted(bot, state, now);
++
++    // A guide whose own map *is* this instance is this bot's content here (the
++    // Demon Hunter starter runs in Vault of the Wardens, the follower guides in
++    // Proving Grounds): only a route that belongs to another map is held.
++    if (state.Route && state.Route->MapId == bot->GetMapId())
++    {
++        if (state.InstanceHoldMs)
++        {
++            state.InstanceHoldMs = 0;
++            state.InstanceHoldLogMs = 0;
++            TC_LOG_INFO("bots", "Bot '{}' is inside the instance map {} its own guide '{}' runs in; questing here (step {}/{})",
++                bot->GetName(), bot->GetMapId(), state.Route->Key, state.Step, uint32(state.Route->Steps.size()));
+         }
+ 
+-        if (resumed)
+-            TC_LOG_INFO("bots", "Bot '{}' resumed guide route '{}' at step {}/{}",
+-                bot->GetName(), route->Key, step, uint32(route->Steps.size()));
+-        else
+-            TC_LOG_INFO("bots", "Bot '{}' starting guide route '{}' ({} steps)",
+-                bot->GetName(), route->Key, uint32(route->Steps.size()));
++        return false;
++    }
++
++    if (!state.InstanceHoldMs)
++    {
++        state.InstanceHoldMs = now ? now : 1;
++        state.InstanceHoldLogMs = 0;
++
++        // Freeze the movement the tick before the teleport left behind: the last
++        // step's walk order was issued for the *world* map, and its spline
++        // survives the teleport as a point generator the bot would keep walking.
++        bot->StopMoving();
++        bot->GetMotionMaster()->Clear();
++        bot->GetMotionMaster()->MoveIdle();
+     }
+ 
++    // The map's own instance flags decide; the finder's state is reported so that
++    // an LFG teleport and an operator's `.bots teleport` are distinguishable in
++    // the log - not so that it can hold a bot `LFGMgr` has no record of (a plain
++    // teleport leaves the finder's state at 'none').
++    uint8 const lfgState = uint8(sLFGMgr->GetState(bot->GetGUID()));
++
++    if (!state.InstanceHoldLogMs)
++    {
++        state.InstanceHoldLogMs = now;
++        TC_LOG_INFO("bots", "Bot '{}' is inside instance map {} (LFG state '{}'); holding guide route '{}' at step {}/{} - no step skips, no cursor write, no moves",
++            bot->GetName(), bot->GetMapId(), BotLfgMgr::LfgStateName(lfgState),
++            state.Route ? state.Route->Key : std::string("<none>"), state.Step,
++            state.Route ? uint32(state.Route->Steps.size()) : 0);
++    }
++    else if (now - state.InstanceHoldLogMs > INSTANCE_HOLD_LOG_INTERVAL_MS)
++    {
++        state.InstanceHoldLogMs = now;
++        TC_LOG_DEBUG("bots", "Bot '{}' still holds guide route '{}' inside instance map {} at step {}/{} (LFG state '{}')",
++            bot->GetName(), state.Route ? state.Route->Key : std::string("<none>"), bot->GetMapId(),
++            state.Step, state.Route ? uint32(state.Route->Steps.size()) : 0,
++            BotLfgMgr::LfgStateName(lfgState));
++    }
++
++    return true;
++}
++
++void BotQuestMgr::UpdateBot(Player* bot, uint32 /*diff*/)
++{
++    if (!bot || !bot->IsInWorld())
++        return;
++
++    if (!sConfigMgr->GetBoolDefault("Bot.Questing.Enabled", true))
++        return;
++
++    uint32 const now = getMSTime();
++    State& state = _states[bot->GetGUID()];
++
++    if (!bot->IsAlive())
++        return;
++
++    EnsureStarted(bot, state, now);
++
+     if (state.Finished || !state.Route)
+         return;
+ 
+@@ -2566,6 +2667,15 @@ void BotQuestMgr::UpdateBot(Player* bot, uint32 /*diff*/)
+         return;
+     state.LastRunMs = now;
+ 
++    // Inside an instance that is not this guide's map the route is frozen (see
++    // `HoldsRouteInInstance`): the steps' guide points are world coordinates
++    // that cannot be reached from here, so executing them walks the bot into
++    // the instance wall while the watchdogs give the quests up, skip their
++    // successors and push the persisted cursor past steps that were never
++    // executed. The same call logs the hold's beginning and end.
++    if (HoldsRouteInInstance(bot))
++        return;
++
+     // Persist the cursor the previous ticks left behind (throttled; the guide
+     // advances far faster than this on the pre-filter's bulk skips).
+     MaybeSaveRouteCursor(bot, state, now);
+diff --git a/src/server/game/Bots/BotQuestMgr.h b/src/server/game/Bots/BotQuestMgr.h
+index c2975796d0..07424569fd 100644
+--- a/src/server/game/Bots/BotQuestMgr.h
++++ b/src/server/game/Bots/BotQuestMgr.h
+@@ -55,9 +55,46 @@ public:
+     BotQuestMgr& operator=(BotQuestMgr&&) = delete;
+ 
+     /// Advance the bot's guide route by one tick. No-op for bots that are dead,
+-    /// off-world or have no route for their race/class/level.
++    /// off-world, have no route for their race/class/level, or whose route is
++    /// held because the bot is standing inside an instance (see
++    /// `HoldsRouteInInstance`).
+     void UpdateBot(Player* bot, uint32 diff);
+ 
++    /// True while the bot must not run its guide route because it is inside an
++    /// instance that is not its guide's own map - the Dungeon Finder put it
++    /// there (roadmap item 49). The route's guide points are world coordinates:
++    /// executed from inside a dungeon the movement generator aims off-map, the
++    /// core clamps the point to the instance's own terrain, so the bot walks
++    /// into the entrance wall while the step watchdogs give quests up, skip
++    /// their successors and advance the persisted cursor over steps that were
++    /// never executed.
++    ///
++    /// While this holds, `UpdateBot` writes no cursor, moves the bot nowhere and
++    /// skips or abandons no step, so the route survives the instance untouched
++    /// and resumes at the very same step on the way out. `BotAI` asks the same
++    /// question and lets the bot behave as a party member (follow the group
++    /// leader) instead of questing.
++    ///
++    /// **The test** is: the bot's map is instanceable (`Map::Instanceable()`,
++    /// i.e. the map's own `Map.db2` `InstanceType` is dungeon, raid, scenario,
++    /// battleground or arena) *and* the bot's own guide is not for that map.
++    ///
++    ///   * Nothing else can be affected. Phasing (`PhasingHandler`) and Chromie
++    ///     Time are per-player state: neither changes a map's `InstanceType` nor
++    ///     the bot's `MapId`, so a bot questing in a phased open-world zone is
++    ///     always on a `MAP_COMMON` map and is never held.
++    ///   * The second half is not dead weight: an instanceable map *is*
++    ///     legitimate questing ground when the bot's guide targets it, and the
++    ///     compiled Zygor data has such guides (Demon Hunter Starter runs in
++    ///     Vault of the Wardens, the garrison follower guides in Proving
++    ///     Grounds, the Emerald Dream campaign partly in the Emerald Nightmare).
++    ///     A bot that resumed one of those inside its map keeps questing.
++    ///
++    /// Not const: answering it may load the bot's route once (`EnsureStarted`),
++    /// which is what makes both halves of that test exact rather than
++    /// "instanceable and no route loaded yet".
++    bool HoldsRouteInInstance(Player* bot);
++
+     /// Drop the per-bot state (called from BotMgr::LogoutBot).
+     void StopBot(ObjectGuid guid);
+ 
+@@ -275,12 +312,31 @@ private:
+         // MAX_STEP_SKIP steps in one tick) do not turn into a write per step.
+         bool CursorDirty = false;
+         uint32 LastCursorSaveMs = 0;
++
++        // Instance hold (roadmap item 49): when the bot entered the instance it
++        // is standing in, 0 while it is not held. Set and cleared by
++        // `HoldsRouteInInstance`, which logs both edges and freezes whatever
++        // movement the tick before the teleport left running. While it is set
++        // nothing below `UpdateBot`'s guard runs, so the cursor is neither
++        // advanced nor written.
++        uint32 InstanceHoldMs = 0;
++        /// Log throttle for a hold that is still going: a hold is a *wait*, and
++        /// only its beginning belongs in the log at INFO.
++        uint32 InstanceHoldLogMs = 0;
+     };
+ 
+     /// Move the cursor past every remaining step of \a questId (a quest whose steps cannot
+     /// credit anything is skipped as a unit - see State::GivenUpQuests).
+     void AdvancePastQuest(Player* bot, State& state, uint32 questId);
+ 
++    /// Select and resume the bot's route on the first tick of a session: the
++    /// persisted `character_bot_route` cursor when it still applies to this bot,
++    /// the route `SelectRoute` picks otherwise. Idempotent; the resume/start and
++    /// the cross-map travel decision are logged exactly once, which is why the
++    /// instance hold calls it too - a bot that logs in *inside* an instance still
++    /// says which route it is holding.
++    void EnsureStarted(Player* bot, State& state, uint32 now);
++
+     void Advance(Player* bot, State& state);
+     void MoveTo(Player* bot, State& state, float x, float y, float z);
+ 

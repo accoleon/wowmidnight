@@ -2346,6 +2346,36 @@ explain the symptom - recorded so nobody re-derives it.
 `dev-tools/wowdb2` (it wrote a throwaway reader to read `ROLE_DESCRIPTION1..3`), the same shape as item 74's
 `GroupFinderActivity` gap. The live client test that closes this item is the next dungeon run, which the user will do
 when back.
+**The predicate, and why it cannot misfire:** the bot's map is *instanceable* (`Map::Instanceable()`, i.e. the map's own
+`Map.db2` `InstanceType`) **and** the bot's own guide is not for that map. Phasing and Chromie Time are per-player state
+that change neither `MapId` nor a map's InstanceType, so a bot questing in a phased open-world zone is on a world map and
+is never held. The second half is not dead weight, and that was *measured*: **69 of 841 compiled guides have an
+instanceable majority map** - the demon-hunter starter runs in Vault of the Wardens (1493), the garrison follower
+guides in Proving Grounds (1148), the Emerald Dream campaign largely in the Emerald Nightmare (1520, 202+32 steps) - and
+those keep questing, with a log line saying so. No guide has map 43 as its majority, so inside Wailing Caverns every
+route is held.
+
+**While held:** `BotQuestMgr::UpdateBot` returns *before* `MaybeSaveRouteCursor` / `SkipSatisfiedSteps` /
+`UpdateRouteTravel` / `Advance` / `MoveTo` - so no step skips, no cursor writes and no world-coordinate moves (the
+*damage* the live run showed, not just the walking) - and the hold's first tick stops the spline the teleport left
+behind (`StopMoving`/`Clear`/`MoveIdle`). `BotAI` follows the group every tick. The finder state is only *reported*,
+never tested, which is why a plain `.bots teleport` into a dungeon (state `none`) is held too: the live failure was the
+map, not the queue.
+
+**Verified** on its stack - a party made by SQL, because `.bots invite` needs a client session, with the leader a bot,
+across three in-instance episodes:
+`Bot 'Levelbot' is inside instance map 43 (LFG state 'none'); holding guide route '...Northern Stranglethorn (10-70)' at
+step 115/310 - no step skips, no cursor write, no moves`, with the group intact afterwards (`groups` + 4 `group_member`
+rows), and the leader case logging `inside instance map 43 with nobody to follow (it leads the group itself); holding
+position`.
+
+**Dependencies and gaps, stated by the slice:** the live LFG path was *not* exercised because item 81's fix had not
+landed - an LFG-formed party is dissolved right after it forms, so a live reproduction shows the hold with the 'nobody
+to follow' branch until 81 is in. The follow of a *moving human client* is the missing half (the path is identical and
+the pre-existing `Leveling` follow already follows humans). The instance-guide exemption is code+data verified but not
+run (no demon hunter was levelled into 1493). Battleground/arena maps are instanceable and would also be held+following
+(untested; the framework has no BG path). Combat inside the instance still runs - only movement and the quest route
+freeze.
 ### 81. The group fill dissolves the party it just completed (new 2026-09-26, from the user's live client run)
 
 The user queued as healer, the fill produced 1 tank + 3 damage, the proposal formed, the bots accepted, and all five
@@ -2375,7 +2405,7 @@ proposal/group' (leave it alone) from 'a genuine leftover still QUEUED on its ow
 and a release firing while the wait is already `DUNGEON` must not touch the formed group. Acceptance includes a
 negative case so fills cannot leak.
 
-### 82. A bot inside an instance runs its open-world route (new 2026-09-26, from the same run)
+### 82. A bot inside an instance runs its open-world route — ✅ **fixed 2026-09-26** (patch 0108)
 
 While the party stood in The Wailing Caverns (map 43), the controller kept advancing each bot's **open-world** route and
 moving it toward guide coordinates on that map's other side of the world: `Bot 'Levelbot' step 76/310 (turnin) quest
