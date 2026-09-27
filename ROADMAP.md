@@ -4812,3 +4812,29 @@ boundary and the boss would have been **aggressive**.
 **`Azureblade` (186739) and `Umbrelskul` (186738) have no `ScriptName` and no script file in this tree *or* in `stefalwow`**
 (our AzureVault directory is byte-identical to theirs), i.e. unported content rather than a binding oversight - the slice's job
 is to prove that and size the work, not to fake a script.
+
+**Item 132 shipped (world SQL `local_sql_fixes/world/2026_09_27_07_world_blasted_lands_present_phase.sql`, applied live +
+restarted): an ENTIRE ZONE was invisible, and the cause was a phase set on the area with none on its spawns.**
+
+- **The slice overruled the ticket, correctly**: re-read at 18:35 the hottest bucket was **Blasted Lands** (10
+  `prereq_missing` rows / 44 hits), not the Twilight Highlands the dispatch named - so it followed the data. That is now the
+  recorded lesson: **the ledger's hottest bucket moves within the hour, so the measurement beats the ticket text**.
+- **The symptom that gave it away**: a bot stands **on** the giver and gives up -
+  `step 45 (accept) quest 25714: giver 5393 not in range (guide point (-11038, -3445) is 0 yd away)`, the same at 26166,
+  26170, 26173 and 26175. Not a rewind loop, not a pathing failure: a *visibility* failure.
+- **The root cause**: `world.phase_area` maps **AreaId 4 (Blasted Lands)** to the Warlords-of-Draenor present phases
+  (**2801**, **3146**, plus the cosmetic 3971/3972), which `ObjectMgr::LoadAreaPhases` (`ObjectMgr.cpp:10378`) applies to every
+  character standing in the area - while the zone's **2071 spawns are at `phaseid 0`** (unphased). `PhaseShift::CanSee`
+  (`PhaseShift.cpp:108`) is true only for two unphased objects or a non-empty intersection, so one side empty means **the whole
+  zone is invisible**: no NPCs, no quest givers, no combat. Corroborated realm-wide: `character_queststatus`/`_rewarded` for
+  25700-25730 = **0 rows**, and the log has **no** Blasted Lands combat lines at all - the zone has been dead since the TDB was
+  imported, not broken by anything recent.
+- **The fix** is four rows: `DELETE FROM phase_area WHERE AreaId = 4 AND PhaseId IN (2801, 3146, 3971, 3972)` (idempotent,
+  header citing the code, the phase names and the spawn histogram). Verified applied (`phase_area` for area 4 = **0 rows**) and
+  in the A/B: BEFORE `giver 16841 not in range ... 24 yd away` / `No creature 41158 within 100 yd`; AFTER
+  **`Bot 'Furybot' accepted quest 26173`**.
+- **Four other areas share the shape** - unnamed phase sets applied to a whole area: **10639 (15 rows), 13377 (13), 11013 (9),
+  12917 (3)**; the rest are cosmetic-named (`14788`, `16079`, `1519`, `7813`) and look intended. The slice is judging the four
+  with the same measurement (area spawn-phase histogram against its `phase_area` set) and fixing only what measures as the
+  defect - which also *re-opens* the Twilight Highlands verdict if the same shape turns up there (item 121 called that zone
+  "world data"; if its givers are phased the same way, it is a phase bug instead).
