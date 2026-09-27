@@ -2953,3 +2953,26 @@ express 'on being summoned' on this branch), and (b) **sweep the class** from th
 created by such a spell, classified into implemented / unimplemented / reachable-another-way, with counts. Worth the
 earlier reason-name check too: `no_drop_source` should probably not be the key when the item has no loot source *by
 design* - a `no_credit_caster`-style key would say what is actually wrong.
+
+**Item 95's implementation shipped (`8da9334e53`): role sets, in two bounded layers.**
+- **Layer 1 - the sell rule stops destroying another seat's gear.** `BotLootMgr::SellSurplus` now keeps an item that is
+  an `Upgrade || FutureUpgrade` for the **current spec or for any spec the bot's class can be seated in** (evaluated with
+  the role's spec). A/B in the slice's own stack, same fixture: the **unpatched** arm sold a shield (`SHIELD is not usable
+  by this class/spec` - a Fury warrior's ruleset has no shield row), the **patched** arm logged
+  `keeps item 9974 (Overlord's Shield): protection gear for its Tank set (score 23.30)` while still selling the control
+  wand - and the swept counts did not grow (2 sold before, 1 after).
+- **Layer 2 - a seated bot is given its set**: `BotGearMgr::ProvisionRoleSet(bot, role)` (candidate pool from
+  `sItemSparseStore` filtered by the spec's item types and `RequiredLevel <= level`, scored by the existing `ScoreItem`,
+  equipped through the existing swap, never downgrading a worn piece, displaced items into the bags, 2H excluded from a
+  prot mainhand) plus `BotGearMgr::KeepForRole`. Both are gated by the `Bot.RoleSets.*` config the slice added.
+- **The two slices converged, and that is the good news**: item 94 (`RoleSpec`) and this one *independently* built the
+  **same** role -> spec map - `uint32 BotRotationMgr::GetRoleSpec(uint8 charClass, uint8 lfgRole) const`, derived from
+  `ChrSpecialization.db2` + `bot_rotation_spec` + the compiled rotations, skipping the `Initial` pseudo-spec - with
+  identical signatures, so the integration kept one definition and the gear code calls it. **The merge conflict was the
+  proof they agreed.** A class that cannot fill a role has no entry (`rogue` holds no Tank/Healer: the provision logs
+  `class 4 has no spec for it` and returns 0), which is the negative control by construction.
+- Self-corrected during the work: a first draft's blanket 'widen what is kept' was removed after checking
+  `Player::FindEquipSlot` (`Player.cpp:9380-9386` - an explicit slot with `swap = true` returns `OFFHAND` regardless of a
+  two-hander in the hands), which means a shield with a 2H *is* an `Upgrade` for the Protection seat and the widener was
+  unnecessary. Layer 2's live A/B is the slice's own gap: it compiles and reaches its guards, but a full seated-bot
+  provisioning run was not finished.
