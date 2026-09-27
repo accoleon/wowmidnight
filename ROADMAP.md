@@ -3356,3 +3356,12 @@ slice). All 7 rows are now closed with that classification in their `detail`.
 The slice considered renaming it (`reward_refused` would read better, since 'rejected' sounds like the bot declined) and
 argued the churn across `.bots problems`, the ledger SQL, the docs and item 56's gate list is not worth it. That is the
 right kind of judgement to record: the key stays, its detail stays honest.
+
+**Post-deploy check (the growth is progress, not regression).** `step_kills_bot`'s defect count rose (23 -> 50) and
+`prereq_missing` kept climbing, so it was worth asking whether something regressed. It did not: the **rate** is stable to
+slightly better - **7 give-ups in 10 minutes (0.7/min)** against **54 in 60 (0.9/min)** - while the row *count* grows
+because the pool is **reaching new quests** in the same zones (the freshest rows are 26781, 26663, 26344, 26732, all
+Northern Stranglethorn / Cape). The pack gate made **258 decisions in ten minutes**, and item 110's new reason is already
+live where it should be: `26736 | objective_unreachable | ... Northern Stranglethorn (10-70)` - the `Kurzen Cage` shape
+recorded honestly as *travel* rather than as a credit failure. That is the loop working end to end: a reason added for a
+specific failure, firing on exactly that failure, with the old reason no longer carrying it.
