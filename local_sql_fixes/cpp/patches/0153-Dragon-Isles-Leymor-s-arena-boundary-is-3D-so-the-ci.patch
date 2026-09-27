@@ -1,0 +1,61 @@
+From 64eaf67e7843dd793c66f953e4736572dd115989 Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Sun, 27 Sep 2026 12:05:45 -0700
+Subject: [PATCH] Dragon Isles: Leymor's arena boundary is 3D, so the circle
+ needs the room's Z - a z=0 centre put every target 555 yd away and left the
+ boss permanently passive (roadmap item 134)
+
+CircleBoundary::IsWithinBoundaryArea compares Position::GetExactDistSq (3D)
+against the squared radius, but instance_azure_vault built Leymor's boundary
+centre as Position(-5129.39f, 1253.30f), i.e. z = 0, while the arena is at
+z ~= 555.6. The z offset alone (~555) squared dwarfed the 75 yd radius squared,
+so BossAI::CanAIAttack() returned false for every unit. ThreatReference::
+ShouldBeOffline() then marked the boss's threat references OFFLINE, and the
+consequences chain exactly into the report:
+
+  - CreatureAI::_isEngaged never became true, so boss_leymor::UpdateAI returned
+    at 'if (!UpdateVictim()) return;' forever: no victim, no events, no attacks.
+  - CreatureAI::UpdateVictim() bails before Creature::SelectVictim(), which is
+    the only place EnterEvadeMode is reached from, so no evade ever fired - the
+    'no evade message' part of the report.
+  - Creature::Update regenerates when '!IsEngaged()' (a third of max health per
+    CREATURE_REGEN_INTERVAL), which refilled the damage within seconds.
+
+Measured on a slice stack (probe in cs_bots.cpp, reverted before this commit):
+BEFORE the centre fix the boss stayed engaged=0 victim=none canAttack=0
+ref0(state=0) with its health pinned at 100.0% while being swung at; AFTER it is
+engaged=1 victim=Everard canAttack=1 ref0(state=2), loses health monotonically
+(100.0 -> 96.5%) and spawns its Ley-Line Sprouts. Controls: an Arcane Tender and
+an open-world Jungle Stalker both engage normally (canAttack=1).
+
+The world data needed no port: the 2026 TDB already carries every row the
+stefalwow 10.x patch adds (script names, instance_template 2515, the seven
+spell_script_names, the areatriggers and the conditions).
+---
+ .../DragonIsles/AzureVault/instance_azure_vault.cpp | 13 ++++++++++++-
+ 1 file changed, 12 insertions(+), 1 deletion(-)
+
+diff --git a/src/server/scripts/DragonIsles/AzureVault/instance_azure_vault.cpp b/src/server/scripts/DragonIsles/AzureVault/instance_azure_vault.cpp
+index c20bfc4f09..d1c47a9630 100644
+--- a/src/server/scripts/DragonIsles/AzureVault/instance_azure_vault.cpp
++++ b/src/server/scripts/DragonIsles/AzureVault/instance_azure_vault.cpp
+@@ -25,7 +25,18 @@
+ 
+ static BossBoundaryData const boundaries =
+ {
+-    { DATA_LEYMOR, new CircleBoundary(Position(-5129.39f, 1253.30f), 75.0f) }
++    // CircleBoundary is a *3D* check (CircleBoundary::IsWithinBoundaryArea
++    // compares Position::GetExactDistSq against the squared radius), so the
++    // centre must carry the room's Z. Leymor's arena sits at z ~= 555.6; with
++    // the centre left at z = 0 every possible target was ~555 yd away in Z
++    // alone - far outside a 75 yd circle. That made BossAI::CanAIAttack()
++    // false for everyone, so ThreatReference::ShouldBeOffline() marked the
++    // boss's threat references OFFLINE: it never selected a victim, never
++    // became engaged (CreatureAI::_isEngaged stayed false, so UpdateAI bailed
++    // before its events and Creature::Update regenerated it to full health
++    // every tick) and never reached Creature::SelectVictim, which is where the
++    // evade would have come from - the reported "completely passive Leymor".
++    { DATA_LEYMOR, new CircleBoundary(Position(-5129.39f, 1253.30f, 555.59f), 75.0f) }
+ };
+ 
+ static constexpr ObjectData creatureData[] =

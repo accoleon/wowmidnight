@@ -4632,6 +4632,56 @@ a verified turn-in), closes what it proves under the established closure convent
 never deleting rows) and names what stays open. "This zone is an unspawned giver chain and only a content decision can fix
 it" is an acceptable outcome if said with the proving query.
 
+**Outcome (2026-09-27): the live pressure moved to Blasted Lands, and its cause was world data - a viewer-side phase.**
+Re-read at 18:35 UTC, the hottest bucket was no longer Twilight Highlands but `prereq_missing` in
+`Blasted Lands (15-70)` (10 rows / 44 hits in 30 min), every row reading `prerequisite quest N not rewarded (it is
+none)` and naming a chain head: 25714, 25702, 26166, 26170, 26173, 26175. The bot does not rewind into them - it
+stands *on* the giver and gives up: `Bot 'Levelbot' step 45 (accept) quest 25714: giver 5393 not in range (guide
+point (-11038, -3445) is 0 yd away)`, then `step 45 (accept) timed out after 180000 ms, skipping`, and the successor
+writes the ledger row. **The zone was unreachable for everyone in it, not only for bots**: `.bots scaling Levelbot
+Furybot 41158` answered `No creature 41158 within 100 yd` for every entry probed (5393, 9540, 5385, 16841, 42298,
+42299, 5525, 8022) while the bot stood inside a nest of 70+ Nethergarde Defender spawns, `characters.
+character_queststatus`/_rewarded held **no row at all** for any quest in 25700-25730, and the live log has **zero**
+combat lines for the zone's mobs.
+
+Root cause, measured with a temporary probe on `slice-blstarter` (since reverted):
+`Bot 'Levelbot'` stands on the giver's own spawn point, the creature is **found** with
+`FindNearestCreatureWithOptions(..., .IgnorePhases = true)` and **not found** without it, and the probe printed
+`bot phases [2801 3971] | target phases [<none>]`. Phase 2801 is `phase_name`'s
+*"6.0 Invasion - Blasted Lands (A) Phase"*. `world.phase_area` maps area 4 to 2801/3146/3971/3972, and
+`ObjectMgr::LoadAreaPhases` (`ObjectMgr.cpp:10378`) applies them to **every character standing in the zone**;
+`PhaseShift::CanSee` (`PhaseShift.cpp:108`) needs both sides unphased or a non-empty *intersection*, so the zone's
+own spawns - **2 071 of 2 080 carry no phase** (`SELECT phaseid, COUNT(*) FROM creature WHERE map=0 AND
+position_x BETWEEN -12500 AND -10000 AND position_y BETWEEN -4600 AND -2400` -> `0:2071, 169:7, 2801:1, 3146:1,
+3971:1, 3972:1`) - are invisible inside the phases those rows impose.
+
+**Shipped as data** (`local_sql_fixes/world/2026_09_27_07_world_blasted_lands_present_phase.sql`): the four
+`phase_area` rows for area 4 are deleted (idempotent `DELETE`). The auto-updater applied it at the next boot on the
+slice stack (`SELECT COUNT(*) FROM phase_area WHERE AreaId=4` -> 0) and the **A/B** is:
+
+* before: `step 139 (accept) quest 26173: giver 16841 not in range (guide point (-11815, -3195) is 24 yd away)`,
+  `.bots scaling` finds nothing, no Blasted Lands quest has ever been taken on this realm;
+* after: `Bot 'Furybot' accepted quest 26173 (quest level 20, bot level 20)`, then
+  `step 140 (kill) quest 26173 npc 41165: no creature 41165 within 120 yd; walking to the guide point` ->
+  `'Shahandana' (entry 41165, 1 spawn(s), 13 living within 40 yd) is engaged`. The negative control is the same run:
+  Levelbot resumed its own line (step 63, `accept 26172`) and the route kept moving.
+
+**Kept open, `Decision = 'user_call'`** (`local_sql_fixes/characters/2026_09_27_07_characters_blasted_lands_triage.sql`
+closes the giver-chain rows and marks these): `25710`/`25711` need one of 28673/28857 rewarded - 28857 is accepted by
+exactly one step in the whole compiled guide set (`Un'Goro Crater (15-70)` index 129) and 28673 only by three Hero's
+Call boards no guide clicks; `25715` needs 27919, which has **no** accept step in any guide. Both givers stand on the
+map (11118 Innkeeper Vizzie, 17127 Anchorite Avuun), so this is a guide/content call, not phasing and not a spawn
+gap.
+
+**Not settled, and named:** (a) the same `phase_area` question for the other 656 rows - each needs the check that the
+phased area's spawns are phased too, and only area 4 has been proved; (b) a second, independent defect found while
+quantifying: `BotGuideMgr::_questStarters` keeps the **lowest** `creature_queststarter` entry for a quest, so for
+25714 (started by both 5393 Quartermaster Lungertz, 135 yd off, and 9540 Enohar Thunderbrew, standing on the guide's
+own point) the bot walks to the wrong giver - 137 guide accept steps target a quest with several starters, and
+preferring the starter nearest the guide's own coordinate is the shape of a fix (the phase fix alone already lets
+the wrong-but-real giver accept, so it is an optimisation, not a blocker); (c) `Bot.Questing.MaxEngageCamp` is
+reported missing from `configs/worldserver.conf` on every tick.
+
 ### 133. The assist fix, verified on a *human*-anchored party (dispatched as `AssistLiveVerify`)
 
 Item 131's own A/B ran on a slice stack; the live confirmation needs the exact shape that was broken - a party anchored to a
@@ -4731,3 +4781,34 @@ of them through the **real creation path** so both `.bots create` and the pool's
 existing roster** (parked bots included, idempotently - a relog must not stack duplicates), and shows the free-slot count
 before and after. Item 136's slice was told to treat the space as available and to **implement per-role retention as generously
 as the rule states**, recording any weakening as a follow-up instead.
+
+**Item 134 shipped (`64eaf67e7843`, 1 file +12/-1, patch 153, deployed): `Leymor`'s passivity was one wrong number in a
+boundary, and the chain is proven end to end.**
+
+`instance_azure_vault.cpp`'s `DATA_LEYMOR` boundary was built as `CircleBoundary(Position(-5129.39f, 1253.30f), 75.0f)` - and
+`Position(x, y)` **defaults `m_positionZ` to 0** while the arena sits at `z ~= 555.6`. `CircleBoundary::IsWithinBoundaryArea`
+compares `Position::GetExactDistSq` (a **3D** distance) against the squared radius, so `555.588^2 = 308 692 > 75^2 = 5 625` and
+the test was false for **every possible target**:
+
+- `BossAI::CanAIAttack` -> `ThreatReference::ShouldBeOffline` true -> every `ThreatReference` is constructed **OFFLINE** and
+  never leaves -> `ProcessAIUpdates` never calls `EngagementStart()` -> `CreatureAI::_isEngaged` stays false;
+- `CreatureAI::UpdateVictim` returns at `if (!IsEngaged()) return false;` before any event or cast - **so the boss never
+  fought**;
+- `Creature::Update`'s regen branch (`if (!IsEngaged() || IsPolymorphed()) RegenerateHealth()`) then refilled it after any
+  damage - **the user's "heals back to 100 %"**;
+- `Creature::SelectVictim()` is the only path to `EnterEvadeMode(NoHostiles)` and it bailed first - **the user's "no evade
+  message"**.
+
+One line, three symptoms. The fix carries the room's z (`555.59f`); the instance script has exactly **one** boundary, so this
+class is closed. `RegenHealth = 1` was **correct and deliberately left alone** - with the engagement fixed the boss is never in
+the `!IsEngaged()` state while fighting, proved by a monotonic `100.0 -> 96.5 %` health trace. Two of my own suspicions were
+**refuted** by measurement: `unit_flags2 = 2097152` is `UNIT_FLAG2_LARGE_AOI` (an AOI **performance hint**, consumed only in
+`Object.cpp:305-309`), and the missing-instance-script hypothesis was *backwards* - with no instance script there would be no
+boundary and the boss would have been **aggressive**.
+
+**The rest of the dungeon (item 138, dispatched)**: `Telash Greywing` is scripted *and* bound (`186737` carries
+`boss_telash_greywing`), but `azure_vault.h:44` names `BOSS_TELASH_GREYWING = 199614` and that row exists separately with no
+`ScriptName` and `unit_flags 832` - so which entry the encounter uses must be established before anything is called fixed.
+**`Azureblade` (186739) and `Umbrelskul` (186738) have no `ScriptName` and no script file in this tree *or* in `stefalwow`**
+(our AzureVault directory is byte-identical to theirs), i.e. unported content rather than a binding oversight - the slice's job
+is to prove that and size the work, not to fake a script.
