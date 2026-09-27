@@ -12,9 +12,14 @@
 --  Shards, which puts a circle around a target ..."; Tank tip: "Stop as
 --  many Piercing Shards frontals as you can from Crystal Fury ...")
 -- i.e. ORDINARY hostile dungeon trash: it holds its post until the pack is
--- pulled (every Crystal spawn is `MovementType` 0 / `wander_distance` 0, on
--- both the template and the spawn row - that part is correct data), and
--- then it fights, chases and hits back.
+-- pulled and then it fights, chases and hits back. The spawns' movement data
+-- says exactly that - the 11 spawns of 187160/187139 and one of the two
+-- 196117 spawns are `MovementType` 0 / `wander_distance` 0 (stand at the
+-- post), and the other 196117 spawn (`9001890`) is a `MovementType 2` patrol
+-- with a 12-node `waypoint_path` (`720151200`: ~76 yd down the corridor and
+-- back with a ~6 s pause at each end) - a patrol the permanent stun below
+-- was also freezing, which is another way of saying the immobility was a
+-- defect and not a deliberate hold-position.
 --
 -- The name maps to six entries; four are spawned on map 2515 and are two
 -- generations of the same two mobs (identical models and tuning):
@@ -68,8 +73,33 @@
 --     Crystal Thrasher DO engage the same bot the same way (`Bot 'Furybot'
 --     rotation cast spell 6343 on 'Crystal Thrasher'`), so "no lines" means
 --     the mob never entered combat.
---   * AFTER, the same spot and the same 45 s produce `Bot 'Furybot'
---     rotation cast spell 6343 on 'Crystal Fury'` etc.
+--   * AFTER (only the 11 aura rows cleared - the peer's faction file was
+--     already applied in both runs, so it is not a variable here), the
+--     SAME spot and the same 45 s produce 34 lines, among them `Bot
+--     'Furybot' rotation cast spell 6343 on 'Crystal Thrasher'`; the three
+--     187160 spawns of the z 593.5 cluster (-5092.96, 1063.46, 593.475,
+--     three Crystal Fury within 8 yd) produce 33 lines naming
+--     'Crystal Fury'. The five spawns of the first spot sit at 0, 11.4,
+--     12.9, 13.2 and 14.5 yd from the bot (SQL distance), i.e. well inside
+--     an aggressive creature's aggro radius.
+--   * Idempotency: re-applying the UPDATE changes 0 rows (ROW_COUNT() = 0)
+--     and `SELECT COUNT(*) FROM creature_addon WHERE auras LIKE '%375407%'`
+--     = 0.
+--   * Controls, same instrument: the untouched `Conjured Lasher` (196102 -
+--     its aura 177645 is template-level) still engages (`... on 'Conjured
+--     Lasher'`, 35 lines), and an unrelated `Arcane Construct` (186740)
+--     is unaffected (29 lines). `Leymor` (186644) could NOT be exercised
+--     this way and that is by design, not a regression: `boss_leymor::
+--     JustAppeared` sets `SetImmuneToAll(true)` and casts Stasis until the
+--     `leymor_arcane_tender` group is depleted and
+--     `ACTION_FINISH_LEYMOR_INTRO` clears them (boss_leymor.cpp:99-116,
+--     instance_azure_vault.cpp:89-97), and `Creature::CanStartAttack`
+--     refuses an immune-to-PC creature against a player-controlled target -
+--     so a bot teleported on to Leymor stays out of combat. Its rows are
+--     untouched (one spawn, no `creature_addon` row) and item 134's boundary
+--     fix is present in the binary that ran these tests
+--     (`CircleBoundary(Position(-5129.39f, 1253.30f, 555.59f), 75.0f)` +
+--     `LoadBossBoundaries`), but Leymor's fight was not re-measured here.
 --
 -- Idempotent: the UPDATE matches only spawns of map 2515 that still carry
 -- 375407 in their per-spawn aura list, so re-applying is a no-op.
