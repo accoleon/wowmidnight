@@ -5559,3 +5559,29 @@ bot walks to a giver, cannot accept, and its route stalls - which is itself a fr
 interesting part: the policy meant to prevent it is **already on** (`Bot.Questing.AbandonUnwantedQuests = 1`, one of the
 five keys that had drifted out of the live config and were restored today), so the policy either does not fire, fires too
 narrowly, or something fills the log faster than it drains - which is what 151 has to establish.
+
+### 153. The Azure Vault's untargetable animation props attack and kill the party (user-reported)
+
+After taking the Book of Translocation to the **top ring**, the user reported the animated books/pages *attack* them and
+their party, **cannot be targeted or damaged**, and kill people - and that neither wowhead nor Zygor mentions them, so they
+look like they should be animation only. Their combat log names them: **`Polymorphic Rune`** and **`Errant Pages`**.
+
+**Both are the same shape, and the mechanism is the AI fallback**:
+
+| entry | name | faction | `unit_flags` | `AIName`/`ScriptName` | spawns on 2515 |
+|---|---|---|---|---|---|
+| **196205** | Errant Pages | **14 Monster** | `33554432` = `UNIT_FLAG_UNINTERACTIBLE` | **both empty** | 3 (z 509-510 = the top ring) |
+| **195638** | Polymorphic Rune | **16 Monster** | `33554432` = `UNIT_FLAG_UNINTERACTIBLE` | **both empty** | 7 (z 508 top ring, z 425) |
+
+With an empty `AIName`, `CreatureAISelector::SelectAI` (`CreatureAISelector.cpp:30-107`) falls through to `AggressorAI`
+for a hostile non-civilian, and `AggressorAI::UpdateAI` (`CombatAI.cpp:39-42`) is literally `UpdateVictim()` - so a
+creature whose *client* flags hide it from targeting still runs a full attack cycle. That is why the damage is real and
+unanswerable.
+
+**Our own audit was wrong about this and must be corrected**: `docs/reference/azure-vault-audit.md` calls 196205 an
+*"INERT trigger ... same shape as 195638"* - the damage proves it was never inert. Dispatched as item 153, which must also
+settle the user's *"might be a core mistake"*: the **data** is certainly wrong (a prop should not carry a hostile faction
+plus an attack-capable AI), but whether the **core** should refuse `AggressorAI` for a client-untargetable creature is a
+separate question - a blanket guard would break *deliberate* triggers, of which this dataset has many (`World Trigger`
+22515 alone has 208 spawns across 21 maps, `Falling Boulder` 40708 has 269, `Headless Horseman - Fire (DND)` 23537 has
+248), so the slice must separate "meant to be inert" from "intended trigger" with a measured criterion.
