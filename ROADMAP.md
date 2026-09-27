@@ -2851,3 +2851,27 @@ recommendation (each rank is a slice-sized change, not a subsystem):
    the follow/assist;
 5. **per-instance/per-boss strategies** with mechanic suppression - the largest payoff in the reference and the last
    thing to build (it needs 1-4 to mean anything), keyed by map id as the reference does.
+
+**Item 100 answered (`TimewalkMatch`, full report at `agent://TimewalkMatch`) - and it is a *bounded* change, not a
+policy debate.**
+- **Keep `cata` as the pool's home era** (it is the only mask covering Classic, which is what both the guides and the
+  populated dungeon pool are) and add a **per-wait era match** in `BotLfgMgr`: before `JoinLfg`, switch the bots being
+  seated to the record covering the **target dungeon's expansion**; restore them when they leave LFG. **Dispatched as
+  `EraMatch`.**
+- **Do not pin the pool to `df`; do not build the bot-per-era option**: the arithmetic is **~315 bots** before the level
+  ladder, so the user's own hunch was right.
+- The gate is **per member and only at JOIN**: `LFGMgr.cpp:2001-2003` compares the member's
+  `CtrOptions->ChromieTimeExpansionMask` with the dungeon's expansion and returns `LFG_LOCKSTATUS_HAS_RESTRICTION` (15);
+  `GetCompatibleDungeons` then *erases* the dungeon, so the join comes back `LFG_JOIN_NO_SLOTS` and the fill reads it as
+  `state NONE after JoinLfg`. An already-queued bot is **never re-validated**, so the era must be right *before*
+  `JoinLfg` and a restore must only happen after leaving LFG.
+- **The human's random category is resolved once, at her own join, against her own mask** and is never re-resolved, so a
+  bot's era change neither needs nor can cause a re-resolution of the human's entry.
+- **The era is not what scales the world - the Chromie-Time on/off flag is**: all nine timelines scale the old world
+  identically; the specific record only changes the dungeon mask (plus 22 era-conditional world rows). That removes the
+  "the guides need cata" worry from the policy question entirely: the *only* reason to care which era a bot is in is
+  **which dungeons the finder will accept it for**.
+- Two operational notes it produced: **the live fleet has exactly 3 healer-capable bots** (the pool is created with
+  `Bot.Test.Class = 1`, and a warrior has no heal spec) - so the healer work needs a created healer; and
+  `BotLfgMgr.cpp:115`'s lock wording still says *"a Chronie Time timeline outside its era"* for `HAS_RESTRICTION`,
+  which commit `097bb42301` made wrong for two of its three causes (folded into `EraMatch`).
