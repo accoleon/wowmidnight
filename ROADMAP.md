@@ -3593,3 +3593,23 @@ The persisted cursor must still win, and a bot in band must keep its route.
   plainly rather than claiming it.
 No config keys, no SQL: the rule is data-driven from the ledger. Its docs commit (`83dd171`) adds
 `docs/bot-questing-strategy.md` section 3.7.
+
+### 117. The two follow-ups item 114 opened (dispatched as `InteractFixes`)
+
+Both live in `BotQuestMgr`'s interaction/credit paths and both were found by item 114's blast-radius arms rather than by the
+ledger.
+
+- **(a) The item-source hunt tries one spawn per source entry.** The item-114 fix made the hunt walk to the nearest spawn
+  of a source entry when nothing is *visible* (a stealthed dropper), and that works - but it resolves **one** spawn, so
+  after the kill there the bot waits out that spawn's respawn (~120 s observed) instead of trying the next one, and the step
+  can still burn into `objective_no_credit`. It should advance through the entry's spawns within the step, the way the
+  multi-target quest-item objectives already finish in one pass.
+- **(b) A friendly "credit" target spins (pre-existing).** A `kill` step whose npc is a friendly NPC that is **not** in the
+  quest's objectives still logs `interacting with '<npc>' ... for quest <q>` every 250 ms for the whole budget - observed on
+  quest **26595** / `Ephram "Midriff" Moonfall` (entry **43377**): **305 ticks over 40 s**, no `attacking` line. The core
+  states the diagnosis itself in the sibling case (`'Elder Shadowmaw Panther' (entry 1713) is not a kill objective of quest
+  26818`), so the branch can be bounded or refused with a clear line.
+
+Acceptance includes a **negative control for both**: a genuine multi-target objective still completes, and a genuine
+interaction-only objective still credits and advances - item 114 observed that the legitimate arm works (305 ticks on a
+visible NPC taking the credit branch), so the change must not break it.
