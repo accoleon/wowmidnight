@@ -4034,3 +4034,22 @@ restarts=0        <- the live server was never restarted: the refusal happens be
 
 A blocked deploy costs seconds; a crash loop costs a fleet. Both fixes plus this guard are committed, so the class is closed
 rather than merely understood.
+
+### 124. The route-leave is not durable anywhere (observability, not a defect)
+
+Item 118's leave is the session's most consequential behaviour change - a bot abandons a guide after its own pass accumulated
+`Bot.Questing.RouteLeaveGiveUps` death give-ups - and **nothing keeps a record of it**:
+
+- the line is logged at **INFO**, and `Appender.Server=2,2,0` means INFO never reaches `logs/worldserver/Server.log`;
+- the container's own stdout is capped (`max-size: 10m, max-file: 3`), so the five leaves observed at 13:40 today are
+  **already rotated away** - a fresh `docker logs | grep 'leaving guide'` returns nothing, and a future session cannot answer
+  "how often do bots abandon routes, and which ones?" at all;
+- the ledger cannot carry it either: `bot_problematic_quests` is keyed on a quest, and a leave is a property of a *route*.
+
+So the mechanism is proven working (five bots left NST/Cape/Duskwood and 16 cursors stayed) but **unmeasurable after the
+fact**. Options, cheapest first: (a) log it at ERROR level, which is what reaches `Server.log` - semantically wrong (a leave
+is not an error) and it would mix a behaviour signal into the error log; (b) write a ledger row with `quest_id = 0` and a new
+reason (`route_left`), which fits the existing write path but stretches the ledger's meaning; (c) add a `leaves` counter
+column to `character_bot_route`, which is where the cursor and the give-up set already live - the clean home, but it is a
+**migration**, and after today's incident (item 123) a migration is a deliberate act, not polish. Recorded for that decision
+rather than done now.
