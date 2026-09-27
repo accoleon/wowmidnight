@@ -5297,9 +5297,17 @@ container's stdout, and the same window that used to satisfy the gate from a *pr
 So "nothing was ready for ~257 s" is answered: **nothing needed to be ready** - the read of the ready signal was broken,
 and a boot really is ~11-25 s. The `Up 8 seconds` in the original report is the one part that still needs an *extra*
 event, since the gate alone reports `started ... restarts 0`: something also restarted that container inside the window.
-That a worldserver can restart like that is measurable here - `docker events` caught `wowmidnight-worldserver die
-exit=139` (SIGSEGV) followed by `start`, twice in five minutes - but that crash is a separate item, and the retracted
-`LoadCreatureTemplates` reading was never it.
+Separating the cases needs `docker events` and **not** `docker inspect` - a *running* container always reports
+`ExitCode=0`, because Docker resets the field when it (re)starts it (measured on the live `wowmidnight-worldserver`:
+`running ExitCode=0 RestartCount=1` seconds after its own `die exit=139`). In that capture the worldserver died
+**`exit=139` (SIGSEGV)** with *no* `kill`/`stop` action before it and was replaced by the restart policy - three times
+in five minutes - whereas a deliberate restart (`dev-loop.sh`'s `docker restart`, or `stack.sh down`'s `compose stop`)
+shows `kill` -> `stop` -> `die exit=137` -> `destroy`/`rename`/`start` and **does** leave a shutdown line: this slice's
+kept `Server.log` ends in `Halting process...` (`Main.cpp:455`, the clean-shutdown tail) even though the container was
+SIGKILLed at docker's 10 s grace and so died `137`. A SIGSEGV skips that tail entirely (and `grep` over `src/` finds no
+`std::exit`/`_Exit`/`quick_exit` that could exit 0 without it). So in the slice's incident "something restarted it" is
+all that its kept files can say - both signatures exist here - and that crash is its own item, not
+`LoadCreatureTemplates`.
 
 **What could not be determined.** Whether the slice's own container also crashed inside that window: the file evidence
 cannot show it. `Appender.Server`/`Appender.DBErrors` both open with mode `w`, so each boot truncates the previous
