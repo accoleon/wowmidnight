@@ -3024,3 +3024,23 @@ holder is before assuming a bad migration - this one was a leaked read, not the 
 Two operational facts worth keeping: `dev-loop.sh` warns `did not report a new startup within 180s` when this happens
 (the deploy itself is fine - the *binary* was in place and md5-identical), and the pool is the last thing to come up, so
 an online count of 0 during a long update is expected, not a crash.
+
+**Item 98 solved (`d83a5146d1`, clean pick): the cascade was right - the *set's lifetime* was the bug.**
+The pair **is** skipped as a unit within a pass (`giving up on quest 26773 after 3 rewind(s)` followed by
+`skipping quest 26774 as well` / `26775` / `26776`), so `DoAccept`'s cascade, `AdvancePastQuest`'s successor walk and
+`ClassifyTakeQuestFailure` were all doing their job. What missed is that `State::GivenUpQuests` is **cleared by
+`EnsureStarted` on every login** (`BotQuestMgr.cpp:2619-2620`) **and erased by `StopBot` at logout** (`:3156-3158`), so
+each relog starts the pass over: the head's rewinds re-run, every successor accept is re-entered and **every ledger row is
+re-recorded**. The live evidence is exactly that shape: 8 relogs of one bot in 57 minutes, with the counts climbing by one
+per relog (26775 `99 -> 105`, 26776 `92 -> 98`, 26774 `80 -> 86`, head 26773 `14 -> 19`) and no data change at all.
+
+**The fix preserves the set with the route cursor** - `character_bot_route.giveups`, its schema carried inside the patch
+(`sql/updates/characters/master/2026_09_27_00_characters_bot_route_giveups.sql`) - and restores it when that cursor is
+resumed, **keeping only entries whose head+reason the ledger still holds open** (`fixed = 0`). That keeps two properties
+the earlier slices established: `.bots problems fix <quest> <reason>` stays the *retry* channel (closing a row makes the
+quest attemptable again), and a fresh route selection still starts clean (no stale give-ups leak into a new guide).
+
+**The generalization worth carrying forward**: any set whose *semantics* are 'this route has given up on X' must outlive a
+login, and the route cursor is where route-scoped state belongs; a `State` field that is rebuilt per session will silently
+re-pay for the same work on every relog. A bot pool that logs bots in and out on reconcile is a machine for exercising
+exactly that mistake.
