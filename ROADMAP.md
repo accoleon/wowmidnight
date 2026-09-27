@@ -2761,3 +2761,57 @@ Dispatched as `NoCredit26736`. Detail: `objective total 0 at the give-up after 3
 open defects / 669 hits share this shape, so the slice must classify it (a credit path we never try, a wrong source, or a
 data gap - earlier triage found objectives whose creature entries have no spawn anywhere and quest items with no effect
 row) and fix what is ours, with the proving query if it is data.
+
+### 100. The pool's Chromie Time policy: match the human at fill time, or pin the pool to one era?
+
+**Asked by the user (2026-09-27), verbatim intent:** should every bot sit in **`cata`** (even though a human player may
+not be), so they can join her in the right phase - or should bots default to **`df`** as normal levelling and a
+mechanism **match** them to the player when they are selected to fill her group? After all there may be *more than one*
+human looking for a random dungeon. A third way would be enough bots of diverse classes/specs across *different*
+campaigns, which she notes would need *hundreds* of bots.
+
+**What the evidence already says.**
+- A **mixed-timeline group is refused**: the finder locks a dungeon for a member whose timeline does not cover its era
+  (`LFG_LOCKSTATUS_HAS_RESTRICTION`). We hit it live - a level-16 human in `cata` could not queue **Wailing Caverns**
+  while three of her bots were in `df`, and the tooltip named the bots. So *matching is mandatory* for a human to be
+  joinable, not a preference.
+- **Switching is cheap for a bot**: the timeline is a per-character field plus a condition re-evaluation
+  (`Player::SetChromieTime`, `.bots chromietime <bot> <era>`), and a bot has no client to re-render, so a fill-time
+  switch costs a field write - we did exactly this live for three bots.
+- **The timeline does two jobs at once**, which is the real tension: it decides *(a)* which dungeons the finder will
+  accept and *(b)* how the open world's content scales. The compiled guides are **Classic (1-70)** content, so a bot
+  questing inside `df` is scaled to Dragon Isles levels (we saw the pool do it) - while a `df` bot is locked out of
+  Classic dungeons. A bot can only be in one era at a time, so the interesting design keeps *both* jobs satisfied by
+  switching per purpose rather than pinning the pool.
+
+**Options to weigh (the slice's job, with the tradeoffs written out):**
+1. **pin the pool to `cata`** (today's state): the pool quests its routes correctly and can join a `cata` human, but is
+   invisible to a player in any other era;
+2. **match at fill time** (the likely answer): the fill/role-check moment sets the bots it seats to the *human's* era,
+   and the existing release path puts them back to the route's era when the wait ends - per-wait, so two humans in two
+   eras are served by *different* bots (needs a timeline-aware candidate pool, and the pool size then bounds how many
+   humans can be served at once);
+3. **a bot per era per role** (the user's own objection: hundreds of bots) - say plainly whether the arithmetic kills it
+   (9 eras x classes x roles) or whether a *small* version (one era's worth of extra bots) has merit.
+
+Also to settle: what a human with **no timeline** (Chromie Time off, level >= 81) matches against, whether the *random*
+dungeon category the human picks must be re-resolved when a bot changes era, and whether a bot should keep a human's era
+after the run (so the same human can re-queue quickly) or restore immediately.
+
+**Item 95 result (`GearResearch`, full report at `agent://GearResearch`).** What the reference actually does:
+`PlayerbotFactory::InitEquipment` grants **real** items from a random pool **within 10 levels of the bot**
+(`delta = min(level, 10)`), with a dice-lowered desired quality, a 25 % chance to skip a slot, and the best random
+property picked per item - and the *stat* weights behind the choice come from `StatsWeightCalculator`, which reads
+**`PlayerbotAI::IsHeal`/`IsTank`/`IsCaster`/`IsMelee`/`IsRanged`, i.e. the bot's *strategy* (= its spec)**. So their gear
+is role-aware, but the role is the bot's *own* (fixed at creation) - **never the finder's fill role**. Their
+strategy layer also assigns it (`AiFactory`: a Blood DK gets `blood`, `tank assist`, `pull`, `pull back`). Nothing of
+theirs switches gear *per fill*. Recommendation adopted (dispatched as `RoleGear`):
+1. **make patch 0062's sell rule role-aware** - keep an item that is an upgrade for the current spec **or for any spec
+   the bot's class can be assigned by the finder** (bounded by `AllowedLfgRoles`), so the silt fix (item 43) does not
+   reopen. This is a **live defect with a proof**: a Fury warrior's ruleset (72) has **no SHIELD row** while
+   Protection's (73) does, so `SellSurplus` destroys exactly the gear the tank role needs;
+2. **`BotGearMgr::ProvisionRoleSet(bot, role)`**, modelled on **Voidspark's deterministic generator** (not their dice):
+   role -> spec from our own data, an in-memory candidate pool from `sItemSparseStore` filtered by that spec's item
+   types and `RequiredLevel <= level`, scored by the existing `ScoreItem`, equipped through `TryEquipUpgrades`, never
+   downgrading across quality, displaced items into the bags - and **`INVTYPE_2HWEAPON` excluded from the mainhand for
+   a prot warrior/paladin** (or the generated tank gets a 2H plus an unusable shield and loses Shield Slam entirely).
