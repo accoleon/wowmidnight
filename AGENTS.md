@@ -39,6 +39,17 @@ Compose, per <https://trinitycore.info/install/Core-Installation/Docker>.
 
 ## TL;DR / Current status
 
+> **Session 11 (2026-09-27, patches 0086-0111):** the Dungeon Finder now works end to end with a human and four bots
+> (role check, proposal, entry-gate check, teleport), with in-instance follow/spread/assist/threat-discipline and a party
+> healer; a queued role picks its spec (`ActivateTalentGroup`) and the gear follows it; route selection honours the
+> content's real level (`ContentTuning`) and bots prefer isolated spawns and retreat from losing fights. New live config:
+> `Bot.Assist.ThreatCeiling`/`ThreatCeilingAoe`/`WaitForAttack`, `Bot.Heal.*`, `Bot.RoleSets.*`, `Bot.Retreat.*`,
+> `Bot.Questing.MaxTargetLevelDelta`/`MaxEngageTargets`/`EngageDensityRadius`/`TravelTimeout`. Four operational traps
+> (a duplicate config key is fatal; a long read blocks DDL; `dev-loop.sh --sql` for `sql/updates/`; `--force-recreate`
+> discards deploys) are recorded in the history log. The narrative is in
+> [`docs/history/framework-log.md`](docs/history/framework-log.md); the per-item record in `ROADMAP.md` 86-111.
+
+
 | Component | Status |
 |---|---|
 | TrinityCore source (`trinitycore/`) | ✅ `origin/master` = `a352b1fa90` (2026-09-25); the framework lives on the **`bots`** branch = `8c3af7721485` — a **102-patch series** that applies cleanly to `origin/master` |

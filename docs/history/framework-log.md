@@ -4188,3 +4188,53 @@ Consequences, measured:
   the two the ledger names - which no level threshold can catch and which the item-90 death counter already ends.
   A guard that *would* fire on them has to key on `Classification`/`DamageModifier`/`HealthModifier` (or on the
   pack the bot pulls), not on level: that is the trade to put to the user, together with item 45.
+
+## Session 11 - the finder/role/party campaign (2026-09-27, patches 0086-0111)
+
+One human test session became the largest sprint in this project: ~26 items, all landed, deployed and hash-verified on the
+live stack (23 bots). The per-item record with evidence is in `ROADMAP.md` (items 86-111); this is the narrative.
+
+**The finder works end to end with a human and four bots.** The group join's role check is answered for a human's party
+(`FitRoleCheckRole` seats the party the way `QueueParty` seats its own and validates the result against the finder's own
+`CheckGroupRoles` before answering), the bots accept the proposal, the **entry gate is now checked before the group forms**
+(`097bb42301`), and the party teleports in. Two role encodings must not be confused:
+`SMSG_LFG_UPDATE_STATUS.RequestedRoles` is a requested-roles **mask**;
+`SMSG_LFG_PROPOSAL_UPDATE.Players[].Roles` is a **0-based id** (`LFG_ID_TO_ROLES = {DAMAGER,TANK,HEALER}`). Sending the id
+where the mask belongs renders a healer's buttons as *tank* (`37a3816337`).
+
+**In-instance party behaviour**: followers follow the party's **real player** whatever their goal (`06bff90ec6`), each in
+its own slot of the rear arc (`d9573c9d61`; the chase *tolerance* was the culprit, not the angle), assisting exactly three
+things and nothing else (`a034a408d1`, so it cannot pull), holding under `Bot.Assist.ThreatCeiling`/`ThreatCeilingAoe` when
+the anchor is a real player, and healing the party tank-first (`BotRotationTarget::PartyMember`, `Bot.Heal.*`) - which
+required *authoring* the heal list, because the compiled SBA data ships **no heal button at all** (`HEALER_STEPS` +
+`local_sql_fixes/characters/2026_09_27_00_characters_bot_rotation_healer.sql`).
+
+**Roles drive specs and gear**: `BotRotationMgr::GetRoleSpec` derives the spec from `ChrSpecialization.db2` (matching with
+literally the expression `AllowedLfgRoles` builds its mask from), applies it with **`Player::ActivateTalentGroup`** - there
+is no `Player::SetSpecialization` on this branch - and teaches the spec's spells *before* selecting its rotation
+(`b9b9cd2623`). Gear follows: the sell rule keeps an item that is an upgrade for the current spec **or any spec the class
+can be seated in**, and `ProvisionRoleSet` gives a seated bot its set (`8da9334e53`).
+
+**Questing quality**: route selection honours the content's real level via `ContentTuning` (`a88aac8edb`; Zygor's labels
+lie - `Stormsong (10-70)` is 30-60); an over-levelled step target is refused before engaging
+(`Bot.Questing.MaxTargetLevelDelta`, `step_target_too_high`); a bot prefers an **isolated** spawn and holds off a packed
+fight (`Bot.Questing.MaxEngageTargets`/`EngageDensityRadius`); it retreats from a losing fight (`Bot.Retreat.*`); 3 deaths
+at a step give the quest up (`step_kills_bot`); and a step walks on a **travel** budget while interacting on its own
+(`Bot.Questing.TravelTimeout`, `objective_unreachable`, `8a72067468`). The given-up set is **route state** persisted with
+the cursor (`character_bot_route.giveups`) - a per-session set re-pays on every relog, which the pool's reconcile loop
+does constantly (`d83a5146d1`).
+
+**Data the controller now understands**: a gameobject quest giver/ender; a Zygor `click <gameobject>##<id>` step
+(`bot_guide_step.gameobject_id`, 4 547 live); a spawn-less MONSTER objective credited by the object the guide clicks
+(`3d129f798e`); a quest item created by a spell whose summoned caster had no AI (`92c643a2b6` + world SQL); and the
+subtlety that a **quest-bound item** is credited by `StoreNewItem` (which then returns `nullptr`), so the objective
+completes with **zero `item_instance` rows**.
+
+**Operational traps that cost real time (now rules)**: a **duplicate key in `configs/worldserver.conf` is a FATAL startup
+error** (check before appending; run the whole-file duplicate check; slices declare keys in the `.dist` only); a
+**long-running read on the live DB blocks DDL** (a stale 8-hour `SELECT` held a metadata lock on `bot_guide_step` and
+stalled a startup 9 minutes - read `information_schema.processlist` for `Waiting for table metadata lock`);
+**`dev-loop.sh` deploys binaries, not `sql/`** (a new `sql/updates/` file needs `--sql`, else
+`Could not prepare statements of the <db> database` crash-loops the server; `local_sql_fixes/*` are bind-mounted and
+exempt); **`docker compose up -d --force-recreate` discards dev-loop's deploys** (verify identity by md5); and a console
+helper piped into `docker attach` must not let `timeout`'s SIGTERM reach the server (shutdown asserts read like crashes).
