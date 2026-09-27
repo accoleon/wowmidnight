@@ -4495,3 +4495,22 @@ against the defect class it had defined ("a **Normal** row whose band cannot con
 what Chromie Time triggers, so the `df` campaign must be the *active* timeline for the low number to show. The oracle is
 read-only and needs both viewers on the creature's map, so it becomes available the moment the user re-enters with a bot
 party: `.bots scaling <botA> <botB> 196102` prints the spawn tuning, the band and the client block.
+
+**Item 128 verified by the user in-game (the confirmation the fix needed).** Their words: *"when i joined, we entered azure
+vault, the few creatures seem to be level 15 for me"* - exactly the prediction (Level 15 in the `[10..70]` redirect for a
+level-16 `df`-campaign character, with damage cut to ~6.5 %). So the `Level ??`/max-level-damage report is closed end to end:
+the world-data tuning fix, applied live, observed in a real client.
+
+**Two further LFG bugs from the same session, both in item 129's scope:**
+1. **The leader choice is still wrong most of the time.** Three runs with the human queuing as Healer+Leader: `leaderGuid` =
+   **Everard** (a level-31 bot), then **Amelia** (the human, correct), then **Quiver** (a level-16 bot). Note the scaling bug
+   is *independent* of this (item 128 disproved the leader link), so the impact is not the `??` - it is that a human's group
+   is led by a bot when they asked to lead, which the fill must make deterministic.
+2. **A stale LFG state on a human is a client-visible dead end**: *"i left, despite leaving the dungeon group it still shows
+   me queued, but the `leave queue` button is disabled for me. logging off and logging in again fixed that, but it's a bug."*
+   That is the same human-state case item 129 already has, now with the consequence made explicit - the client shows a queue
+   the player cannot leave. The slice's acceptance now includes it.
+
+**Still open from the same session**: a bot that *accepts* a proposal then leaves immediately (`Everard`), and a group stuck
+at 4/5 where the client's own refill prompt produces nothing even after the stranded bot's `wait fill` marker was cleared by
+hand - both reported to item 129 with the live state (three bots queued, none joining, one damage slot open).
