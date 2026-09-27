@@ -6042,3 +6042,57 @@ not show.
 
 **Carried with it**: item 151 (`50a4b1bb6f`), which had been blocked from publishing only because this slice held
 `trinitycore/` uncommitted. Both went in as one publish - **164 patches**, series applies cleanly to `origin/master`.
+
+### 153 shipped and live - the props are a trap and an animation (user-reported)
+
+**Mechanism, cited both halves.** *Why they attacked*: an empty `AIName` makes `CreatureAISelector::SelectAI`
+(`CreatureAISelector.cpp:84-107`) fall to `SelectFactory` (`:46`) where `AggressorAI::Permissible` returns
+`PERMIT_BASE_REACTIVE 100` for a hostile non-civilian (`CombatAI.cpp:32-37`), beating `NullCreatureAI`'s IDLE and
+`ReactorAI`'s NO; factions 14/16 qualify because `FactionTemplate 14 'Monster'` has `EnemyGroup 1`. *Why they were
+untargetable*: `UNIT_FLAG_UNINTERACTIBLE` (`UnitDefines.h:192`) blocks being attacked everywhere (`isTargetableForAttack`,
+`IsValidAttackTarget`, `_IsTargetAcceptable`, `CanAssistTo`) and the client refuses selection. **Why that did not stop the
+swing** - and this is the whole bug - nothing in the creature's *own* attack path reads the flag:
+`Creature::CanStartAttack` (`Creature.cpp:2111-2150`) checks only the victim and the creature's own immune/civilian bits,
+`CanCreatureAttack` only asks about the *victim*, and melee then follows from being in combat at all
+(`Creature::Update` -> `DoMeleeAttackIfReady()`, `Creature.cpp:873`). Untargetable and still attacking are not
+contradictory; the damage was plain melee (`Unit::AttackerStateUpdate`). It also cleared two red herrings:
+`UNIT_FLAG_NON_ATTACKABLE` is unset and would not help, and `unit_flags2 0x02000000` is unused by this core and stripped at
+load, so it never hid the damage server-side.
+
+**The fix is live** (`local_sql_fixes/world/2026_09_27_13_world_azure_vault_polymorphic_rune_trap.sql`, applied by the
+updater): `Polymorphic Rune` (195638) became a real trap - `AIName='SmartAI'`, `REACT_PASSIVE` on respawn, an out-of-combat
+tick every second, an action list that waits the spell's own 3 s cast time and then casts **spell 386368** on players within
+4 yd. `Errant Pages` (196205) became `NullCreatureAI` - animation only, present but never engaging, which is what the user
+asked for. The spell was chosen from the client's own data (`dev-tools/wowdb2`, the item-145 method):
+`SPELL_AURA_TRANSFORM` into creature 16369 'Polymorphed Chicken' plus `MOD_CONFUSE`, `DispelType 1` = `DISPEL_MAGIC` (the
+guide's "dispellable"), `Mechanic 17` = `MECHANIC_POLYMORPH`, `SpellDuration 1119` = **20000 ms** (the guide's "20 sec") -
+and the grace period is that same 3000 ms cast time rather than an invented number, applied **triggered** so the target
+list is re-resolved at the end of the grace: only players still standing on the rune are polymorphed. The alternative (let
+the client's 3 s cast be the warning) was rejected with a reason - `SpellRange 6` is 0-100 yd, so walking out would not
+have saved anyone.
+
+### 155 shipped (patches 0165/0166) - and the premise I gave it was wrong
+
+I told the slice `Loot.cpp:642`/`:664` bypassed the scaling. It does not: those are the only two `GetItemLevel` calls in
+`Loot.cpp`, they decide the *disenchant* roll option and material, and they deliberately ignore temporary scaling
+(`Item.cpp:2418`). A drop's level is never resolved there at all. **The real gap** was that `Item::SetFixedLevel(uint8)`
+clamped through `sDB2Manager.GetContentTuningData(_bonusData.ContentTuningId, {}, true)` - **empty** `CtrOptions` flags -
+and `Item::GetItemLevel(Player const*)` passed `overrideContentTuningId = GetModifier(ITEM_MODIFIER_CONTENT_TUNING_ID)`, a
+modifier nothing in the core writes (so the offset-curve `RestrictScalingToContentTuning` clamp was dead code too). A
+Timewalking/Chromie Time receiver was therefore clamped into the *item's* own band instead of the band their timeline
+redirects it to - the item-45/item-128 pattern, `GetRedirectedContentTuningId(tuning, CtrOptions->ConditionalFlags)`.
+Fixed with `Item::SetFixedLevel(Player const* owner)` resolving the tuning through the owner's flags and taking the level
+from the owner.
+
+**The user's retail rule is implemented exactly**: the level is the receiving player's, resolved at the award
+(`Player::StoreNewItem`, the only point where a loot award has a receiver - reached by a solo click, a roll winner, a bot's
+auto-loot and `AutoStore` alike), written as `ITEM_MODIFIER_TIMEWALKER_LEVEL`, persisted by `SaveToDB` into
+`item_instance_modifiers.fixedScalingLevel`, and preferred on every later read (`Item.cpp:2324`), so a trade moves the same
+`Item*` and **never re-scales** - which is what "locked" means. The no-roll cases resolve at the same site; the disenchant
+vote mask keeps the base level deliberately, being decided before any winner exists.
+
+**Integration under contention, worth recording**: the shared `trinitycore/` worktree was dirty with a peer's transmog work
+(committed as `41a03045d2` mid-flight), so `work.sh integrate` could not run. The slice replayed its two commits in a
+throwaway worktree, moved `refs/heads/bots` with `update-ref`, refreshed exactly the five paths its commits touch, and
+verified the result equals the diff it measured - leaving the main worktree clean and no one's work lost. Series is 166
+patches and applies cleanly.
