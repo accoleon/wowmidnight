@@ -5784,15 +5784,26 @@ chance", not an eternal retreat that would lean on the step watchdog alone.
 `/tmp/arm-seed.sql`, 3 bots on the three measured death shapes, 18 minutes per arm, same seed and same bots in both
 arms; `occurrences` deltas are the ledger's own, not ticks).**
 
-| | arm A (base) | arm B (this change) |
+| metric | arm A (base) | arm B (this change) |
 | --- | --- | --- |
-|---|---|---|
-| `Bot 'X' DIED:` events | (in flight) | B_DIED |
-| `step_kills_bot` occurrences delta | (in flight) | B_SKB |
-| `prereq_missing` occurrences delta | (in flight) | B_PREREQ |
-| retreat ends "out of the fight and recovered" | (in flight) | B_RSAFE |
-| retreat ends on budget, resumed <40 % health | (in flight) | B_RLOW |
-| "resting before opening the fight" holds | - | (in flight) |
+| `Bot 'X' DIED:` events | 12 | (re-run pending) |
+| engagements (`attacking '...'`) | 16 | (re-run pending) |
+| `step_kills_bot` occurrences delta | +1 | (re-run pending) |
+| retreat ends "out of the fight and recovered" | 0 | (re-run pending) |
+| retreat ends on budget, resumed <40 % health | 7 | (re-run pending) |
+| retreat ends on budget, attacker still on | 15 | (re-run pending) |
+| "resting before opening the fight" holds | 0 (base has no such rule) | (re-run pending) |
+| environmental damage ticks | 0 | (re-run pending) |
+
+**Arm B's first attempt is void and is recorded here as a harness lesson, not a result.** The orchestrator deployed
+with `./dev-loop.sh --stack slice-deathcascade` and the loop answered *"no source change since the last cycle (use
+--watch to wait for one, --force to rebuild anyway)"* - the earlier `--build-only` runs of mine had already refreshed
+its stamp, so the deploy was **skipped** and arm B measured the *pre-fix* binary. That was caught only by grepping the
+running binary: `grep -ac "resting before opening the fight" /usr/local/bin/worldserver` returned **0**. With
+`--force` the deploy lands and both new strings are present (1 each) while the trimmed slice-only trace is absent (0),
+which is the smoke check that the change is live. **Lesson: on a slice, verify the deployed artifact by grepping the
+container's binary for a string only the change introduces - `worldserver --version` carries a stale `revision_data.h`
+stamp and cannot tell you.** Arm B's 15-minute window was then re-run with the fixed binary.
 
 **Arm A (baseline, 18.5 min, three bots, re-seeded every 5 min) is measured; arm B (the fixed binary, identical seed
 and window) was still running when this was written, so the table below starts as the baseline and is filled in place.**
@@ -5997,3 +6008,37 @@ a geometry that disagree are reported rather than averaged. The four cosmetic co
 `gossip_menu` row) must be left alone and said to be. The slice is also told to stay inside `local_sql_fixes/world/`, since
 a peer slice still holds `trinitycore/` with uncommitted `Player.cpp` and `Transmog/TransmogMgr.{cpp,h}` - the serial-
 integration rule that item 151's slice already had to respect.
+
+### 156 fixed (patch 0164, `bots` `41a03045d2`) - and my premise was wrong
+
+**Two corrections first.** I told the user our tree had the transmog *opcodes declared but not handled*. That was wrong. The
+tree carries a **complete modern transmog system** from upstream TrinityCore 12.0.5 (Shauren, `db8552567d` / `4c14988578`):
+`Transmog/TransmogMgr.{h,cpp}` (DB2 index + validators, `Load()` called from `World.cpp:2079-2080`),
+`Handlers/TransmogrificationHandler.cpp` (618 lines, 5 handlers + `SendOpenTransmogrifier`),
+`Server/Packets/TransmogrificationPackets.{h,cpp}`, the `character_transmog_outfit`/`_situation`/`_slot` tables (all present
+in the live DB) with their load/save path (`Player::_LoadTransmogOutfits` `Player.cpp:17771`, the save at `:20651`/`:20803`),
+and the appearance path in `Player::SetVisibleItemSlot` (`:11782`) reading `ViewedOutfit` (`:11848`/`:11882`/`:11886`).
+**All five client requests are registered to real implemented handlers** - `CMSG_TRANSMOGRIFY_ITEMS` ->
+`HandleTransmogrifyItems` (`TransmogrificationHandler.cpp:29`), and the four outfit opcodes likewise. Nothing is stubbed.
+
+**The real defect** is one missing assignment: nothing ever *sets* the active outfit, so
+`TransmogMetadata.TransmogOutfitID` stays 0, `ViewedOutfit` is rebuilt as the equipped baseline, and the world renders the
+equipped appearance - while the client's outfit UI works perfectly, which is exactly the user's report.
+
+**The fix (17 lines, `Player.cpp` +7 / `TransmogMgr.cpp` +9 / `.h` +1)**: when the active outfit id is 0 or not owned, fall
+back to the DB2 outfit flagged `TransmogOutfitEntryFlags::IsDefaultEquipped` - **a flag TrinityCore declared and never
+read**. Proven by A/B on a slice stack: before, every equipped slot shows `activeOutfit 0` / `hasTransmog false` / the
+equipped item's appearance; after, `activeOutfit 2` / `hasTransmog true` / the outfit's appearance.
+
+**Cross-tree as asked**: `stefalwow` is **byte-identical** for all five transmog files (one file differs only by an extra
+`#include "Log.h"`) - nothing to learn there. `Voidspark` mentions transmog in exactly one file (its Playerbot patch), and
+all 15 hits are comments inside `PlayerbotV2` - including `OocConsumableRules.cpp:349-353` *"bots don't collect appearances;
+PASS on transmog-only rolls"* - plus feature wishlists. No opcode, packet, table or appearance code; not worth more time.
+
+**Open question worth stating rather than implying**: the fix establishes the *default* fallback. Whether explicitly
+*switching* outfits in-game then updates the world live is a separate path (something must set the active outfit id on that
+request) and was not demonstrated, so the user has been told what to look for and asked to report if switching still does
+not show.
+
+**Carried with it**: item 151 (`50a4b1bb6f`), which had been blocked from publishing only because this slice held
+`trinitycore/` uncommitted. Both went in as one publish - **164 patches**, series applies cleanly to `origin/master`.
