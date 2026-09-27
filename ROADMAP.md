@@ -3365,3 +3365,68 @@ Northern Stranglethorn / Cape). The pack gate made **258 decisions in ten minute
 live where it should be: `26736 | objective_unreachable | ... Northern Stranglethorn (10-70)` - the `Kurzen Cage` shape
 recorded honestly as *travel* rather than as a credit failure. That is the loop working end to end: a reason added for a
 specific failure, firing on exactly that failure, with the old reason no longer carrying it.
+
+### 112. `prereq_missing` is the cascade behind content-gap heads - enumerate, classify and close them honestly
+
+Dispatched as `PrereqHeads`. It is the largest open bucket (~414 rows / ~6 200 hits) and item 108's classification showed
+what it actually is: successors behind **chain heads whose content does not exist in this world DB** - `26773` (the guide's
+step is `Begin the Mind Vision |invehicle`, a **vehicle the bot has no driver for**), `26809`, `26727`, `26739`, `26760` -
+each a MONSTER objective whose entry has no spawn anywhere and no `KillCredit1/2`, `event_scripts`, `smart_scripts` or
+`creature_summon_groups` row. `26773` alone blocks 3 rows / 113 hits. The slice enumerates the heads, classifies each with
+a *proving query*, closes what is proven (with the proof in `detail`, never silently dropping rows), and reports the
+negative control - a head that *is* creditable must keep its rows and stay takeable. Item 108's *own-item* path
+(`fe1661fb76`) may already cover a head that provides an item, so that is checked before any head is written off.
+
+Its *ours* half is the vehicle gap: a `|invehicle` step is not an *objective* failure, so it wants either its own ledger
+reason or a skip that does not burn three rewinds first - recorded rather than papered over.
+
+**Item 112 shipped (`slice/prereqheads`, commit in the inner repo on branch `slice/prereqheads`; outer files
+`dev-tools/quest-ledger/item112-heads.tsv`, `dev-tools/quest-ledger/item112-closure.sql`, this file, `AGENTS.md`).**
+The bucket is enumerated as **187 heads** (one row each in `item112-heads.tsv`: own rows/hits + reasons, blocked
+rows/hits, root, dead objective, provided item, verdict), rooted through both the `prerequisite quest N` names and the
+`dependent previous quests` lists - which is what connects the Westfall super-chain's `quest_declined` walls at 26215 to
+its root **26209**. Two closures account for nearly all of it: **(a)** the **Westfall super-chain** (161 rows / 2 882
+hits) is *fixed* - `2026_09_26_02_world_quest_26209.sql` installed the gossip-select credit for its four spawn-less
+objectives at **19:33:29 on 2026-09-26** and the chain's newest row is **17:59:54**, i.e. before the fix, with nothing
+since; **(b)** the **proven-dead heads** (26773, 26775, 26297, 26713, 26646, 26760, 26727, 26739, 26809-26813, 26364,
+26633, 26085, 26208, 28504, 65436, 66577, 66589 - each with a MONSTER objective whose entry has no `world.creature`
+spawn, no `creature_template` KillCredit1/2, no scripted/event delivery and no `creature_summon_groups` entry) have
+their *cascade* rows closed with the proof in `detail` while the head's own give-up row stays open - that row is both
+the work item and the key `RestoreGivenUpQuests` checks, so closing a *successor* changes no behaviour and closing a
+*head* would. **The negative control held:** item 108's own-item path means a head whose `quest_template.StartItem` is
+set was not written off - 22 rows behind 26646/26085/26364/26809-26813 were re-opened with
+`NOT written off - head N provides its own quest item I` (26674/59363 is the canonical case and was never closed).
+**Ledger: open rows 617 -> 402, `prereq_missing` 414 / 5 117 -> 207 / 1 645**, 215 rows closed with a
+`CLASSIFIED (item 112)` tail and a `data_gap` decision, nothing deleted. **The `ours` half is a new key,
+`objective_step_unactionable`:** 26773's `Begin the Mind Vision |invehicle` line compiles to an `objective` step with
+no `|q`, so the step the bot lands on names the objective and nothing it can do (no coordinate, NPC, gameobject or
+item); `DoHint` used to advance past it and the turn-in burned three `TurnInTimeout` budgets (nine minutes) before
+recording an *objective* failure. `QuestHasActionableStep` now recognises that shape and gives the quest up at the
+step with the new reason, and `RewindToQuestObjectives` refuses to rewind into it. Existing keys keep their meaning;
+the durable fix for the *cause* (carrying the `|invehicle` marker onto the quest's own step, which needs a route
+re-import) is named in `AGENTS.md`, not done here. A/B on the slice stack with one seeded bot, same DB and fixture,
+only the binary differing: before = `giving up on quest 26773 after 3 rewind(s) ... 'objective_no_credit'` written at
+step 230; after = `giving up on quest 26773 without rewinding ... 'objective_step_unactionable'` written at step 228.
+
+**Item 112 shipped (`a15b3aeec2` + a closure SQL and a head table under `dev-tools/quest-ledger/`): the largest bucket was
+enumerated, classified with proof, and closed.**
+- **The head set is 187 quests** (any quest another row names as its prerequisite, plus every quest with an open give-up row
+  of its own), with verdicts: 65 `own_defect:prereq_missing`, 21 unclassified, 16+15 `objective_no_credit`, 12
+  `step_kills_bot`, 8 `quest_declined`, 5 `not_takeable`, 4 `no_starter`, **11 `item_path`** and **10 provably `dead_data`**.
+- **The biggest single root was already fixed and its rows are stale**: the Westfall super-chain's `dependent previous
+  quest` edges connect 26215 -> 26213/26214 -> the root **26209**, a group of **161 rows / 2 882 hits** - and the world SQL
+  that fixes 26209 was applied at **19:33** while every row's `last_seen` is **17:59 or earlier**. Nothing has been written
+  since; those rows are history, now closed as such.
+- **10 heads are provably dead** with one query (a MONSTER objective whose entry has no `creature` spawn and no
+  `KillCredit1/2`, `event_scripts`, `smart_scripts` or `creature_summon_groups` row): 26773, 26775, 26297, 26713, 26646,
+  26760, 26727, 26739, 26809 and the 26810-26813 chain, among others.
+- **The `|invehicle` head is ours, diagnosed precisely**: Zygor's `Begin the Mind Vision |invehicle |goto ... |q 26773` is
+  its own line, and the compiled steps are `objective q=NULL coord(53.45,66.75)` (that line) plus
+  `objective q=26773 obj_index=1 coord=NULL` (the 'Complete the Mind Vision' line) - **the bot acts on the second, which
+  carries nothing it can do**. The fix (`014590e785`, *a step the controller can never run is not an objective failure*)
+  makes a new key fire and the old one stop, same DB and fixture, only the binary differing.
+- **The closure is honest and reversible**: 259 `UPDATE`s (no deletes), **215 rows / 3 605 hits closed**, and **22 rows
+  re-opened** ('NOT written off') because their head provides its own quest item - item 108's own-item path is the
+  remaining route, and that is the negative control working. Idempotent by construction (every statement matches
+  `fixed=0` to close, `fixed=1` to re-open).
+Ledger effect: **`prereq_missing` 414 -> 207 open**, total open **612 -> 403**.

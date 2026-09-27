@@ -1,0 +1,188 @@
+head	starters	starter_spawns	own_rows	own_hits	own_reasons	blocked_rows	blocked_hits	root	root_state	dead_objectives	start_item	verdict
+0	0/0	0	1	4	no_travel_mode:4	0	0	0	stale		0	no_starter
+47	1/0	1	1	1	objective_no_credit:1	0	0	47	live		0	own_defect:objective_no_credit
+62	1/0	1	3	15	areatrigger_stale:15	0	0	62	live		0	own_defect:areatrigger_stale
+76	1/0	1	7	23	areatrigger_stale:18,objective_no_credit:5	0	0	76	stale		0	own_defect:areatrigger_stale,objective_no_credit
+123	0/0	0	0	0		3	30	123	stale		2223	no_starter
+147	1/0	1	3	30	prereq_missing:30	0	0	123	stale		0	own_defect:prereq_missing
+176	0/2	0	1	4	objective_no_credit:4	0	0	176	stale		0	own_defect:objective_no_credit
+187	2/0	29	1	1	step_kills_bot:1	0	0	187	live		0	own_defect:step_kills_bot
+188	1/0	1	2	9	step_kills_bot:7,objective_no_credit:2	0	0	188	live		0	own_defect:objective_no_credit,step_kills_bot
+192	2/0	14	2	40	objective_no_credit:40	0	0	192	stale		0	own_defect:objective_no_credit
+193	1/0	1	3	10	objective_no_credit:5,step_kills_bot:5	0	0	193	live		0	own_defect:objective_no_credit,step_kills_bot
+195	2/0	31	1	1	step_kills_bot:1	0	0	195	live		0	own_defect:step_kills_bot
+196	2/0	53	0	0		4	50	196	live		0	unclassified
+197	1/0	1	5	51	prereq_missing:50,step_kills_bot:1	0	0	196	live		0	own_defect:prereq_missing,step_kills_bot
+208	1/0	1	2	5	objective_no_credit:3,step_kills_bot:2	0	0	208	live		0	own_defect:objective_no_credit,step_kills_bot
+239	1/0	1	1	3	prereq_missing:3	0	0	11	stale		0	own_defect:prereq_missing
+583	1/0	1	4	75	prereq_missing:75	0	0	26340	stale		0	own_defect:prereq_missing
+5545	1/0	1	2	3	objective_no_credit:3	0	0	5545	stale		0	own_defect:objective_no_credit
+6387	1/0	1	0	0		1	2	6387	stale		16310	unclassified
+6388	1/0	1	1	2	prereq_missing:2	0	0	6387	stale		16311	own_defect:prereq_missing
+6391	1/0	1	1	2	prereq_missing:2	1	2	6387	stale		16310	own_defect:prereq_missing
+25235	1/0	1	1	1	objective_no_credit:1	0	0	25235	stale		0	own_defect:objective_no_credit
+25395	1/0	1	1	1	quest_declined:1	0	0	26137	stale		0	own_defect:quest_declined
+25487	1/0	1	0	0		1	1	25487	stale		0	unclassified
+25489	1/0	1	1	1	prereq_missing:1	1	1	25487	stale		0	own_defect:prereq_missing
+25505	1/0	1	1	1	prereq_missing:1	1	1	25487	stale		54644	own_defect:prereq_missing
+25516	1/0	1	1	1	prereq_missing:1	0	0	25487	stale		0	own_defect:prereq_missing
+25586	1/0	1	1	2	quest_declined:2	0	0	25543	live		0	own_defect:quest_declined
+25674	1/0	1	0	0		1	1	25674	stale		0	unclassified
+25676	1/0	1	1	1	prereq_missing:1	0	0	25674	stale		0	own_defect:prereq_missing
+25997	1/0	1	1	2	not_takeable:2	1	2	25997	stale		0	own_defect:not_takeable
+25998	1/0	1	1	2	prereq_missing:2	1	2	25997	stale		0	own_defect:prereq_missing
+26078	1/0	1	1	2	prereq_missing:2	1	2	25997	stale		56803	own_defect:prereq_missing
+26085	1/0	1	1	2	prereq_missing:2	1	2	25997	stale	266888->42089	56809	item_path
+26094	1/0	1	1	2	prereq_missing:2	1	2	25997	stale		56814	own_defect:prereq_missing
+26102	1/0	1	1	2	prereq_missing:2	1	2	25997	stale		0	own_defect:prereq_missing
+26112	1/0	1	1	2	prereq_missing:2	0	0	25997	stale		56823	own_defect:prereq_missing
+26203	1/0	1	1	2	prereq_missing:2	0	0	27674	stale		0	own_defect:prereq_missing
+26252	0/0	0	0	0		6	108	26252	stale		57935	no_starter
+26257	1/0	1	6	108	prereq_missing:108	0	0	26252	stale	256435->42601	57954	item_path
+26269	1/0	1	3	10	objective_no_credit:10	0	0	26269	live		0	own_defect:objective_no_credit
+26284	1/0	1	1	2	prereq_missing:2	0	0	26316	stale		0	own_defect:prereq_missing
+26285	1/0	1	1	2	prereq_missing:2	0	0	26316	stale		0	own_defect:prereq_missing
+26316	1/0	1	0	0		2	4	26316	stale		0	unclassified
+26318	1/0	1	0	0		1	2	26318	stale		0	unclassified
+26329	1/0	1	1	2	prereq_missing:2	2	4	26318	stale		58178	own_defect:prereq_missing
+26331	1/0	1	1	2	prereq_missing:2	0	0	26318	stale		0	own_defect:prereq_missing
+26333	1/0	1	1	2	prereq_missing:2	0	0	26318	stale		58200	own_defect:prereq_missing
+26339	1/0	1	0	0		1	2	26339	stale		0	unclassified
+26340	1/0	1	0	0		4	75	26340	stale		0	unclassified
+26342	1/0	1	1	2	prereq_missing:2	1	2	26339	stale		58203	own_defect:prereq_missing
+26344	1/0	1	3	4	objective_no_credit:3,step_kills_bot:1	0	0	26344	live		0	own_defect:objective_no_credit,step_kills_bot
+26347	1/0	1	3	71	objective_no_credit:71	0	0	26347	stale		0	own_defect:objective_no_credit
+26364	1/0	1	1	2	prereq_missing:2	1	2	26339	stale	265862->42860	58253	item_path
+26373	1/0	1	1	2	prereq_missing:2	0	0	26339	stale		0	own_defect:prereq_missing
+26391	1/0	1	4	14	not_takeable:11,objective_no_credit:3	0	0	26391	live		58362	own_defect:not_takeable,objective_no_credit
+26503	1/0	1	4	17	objective_no_credit:17	5	19	26503	stale		0	own_defect:objective_no_credit
+26505	1/0	1	5	19	prereq_missing:19	5	19	26503	stale		58890	own_defect:prereq_missing
+26506	1/0	1	4	17	objective_no_credit:17	0	0	26506	stale		0	own_defect:objective_no_credit
+26510	1/0	1	5	19	prereq_missing:19	5	42	26503	stale		0	own_defect:prereq_missing
+26512	1/0	1	5	42	prereq_missing:42	5	42	26503	stale		0	own_defect:prereq_missing
+26514	1/0	1	5	42	prereq_missing:42	5	42	26503	stale		0	own_defect:prereq_missing
+26519	0/0	0	0	0		5	42	26519	stale		0	no_starter
+26520	0/1	0	5	42	prereq_missing:42	0	0	26519	stale		58895	own_defect:prereq_missing
+26544	1/0	1	5	42	prereq_missing:42	5	42	26503	stale		0	own_defect:prereq_missing
+26545	2/0	2	5	42	prereq_missing:42	0	0	26503	stale		0	own_defect:prereq_missing
+26563	2/0	1	5	42	prereq_missing:42	0	0	26571	stale		0	own_defect:prereq_missing
+26569	1/0	1	2	4	objective_no_credit:4	0	0	26569	stale		0	own_defect:objective_no_credit
+26571	1/0	1	0	0		10	84	26571	stale		0	unclassified
+26573	1/0	1	5	42	prereq_missing:42	0	0	26571	stale		0	own_defect:prereq_missing
+26593	1/0	1	1	1	step_kills_bot:1	1	3	26593	live		0	own_defect:step_kills_bot
+26594	1/0	1	1	3	prereq_missing:3	1	1	26593	live		3922	own_defect:prereq_missing
+26595	1/0	1	2	3	step_kills_bot:2,prereq_missing:1	0	0	26593	live		0	own_defect:prereq_missing,step_kills_bot
+26597	1/0	1	1	8	objective_no_credit:8	0	0	26597	live		0	own_defect:objective_no_credit
+26599	1/0	1	2	13	objective_no_credit:9,step_kills_bot:4	1	4	26599	live		0	own_defect:objective_no_credit,step_kills_bot
+26600	1/0	1	1	4	prereq_missing:4	1	4	26599	live		0	own_defect:prereq_missing
+26601	1/0	1	1	3	prereq_missing:3	0	0	26599	live		0	own_defect:prereq_missing
+26602	1/0	1	1	4	prereq_missing:4	1	3	26599	live		59054	own_defect:prereq_missing
+26603	0/1	0	0	0		1	1	26603	live		0	unclassified
+26604	1/0	1	1	1	prereq_missing:1	1	1	26603	live		0	own_defect:prereq_missing
+26605	1/0	1	3	3	objective_no_credit:1,prereq_missing:1,step_kills_bot:1	1	3	26603	live		0	own_defect:objective_no_credit,prereq_missing,step_kills_bot
+26606	1/0	1	1	3	prereq_missing:3	0	0	26603	live		0	own_defect:prereq_missing
+26607	1/0	1	5	27	quest_declined:27	0	0	26607	stale		59061	own_defect:quest_declined
+26610	0/1	0	0	0		1	3	26610	live		0	unclassified
+26611	1/0	1	1	3	prereq_missing:3	1	3	26610	live		0	own_defect:prereq_missing
+26612	1/0	1	1	3	prereq_missing:3	1	3	26610	live		0	own_defect:prereq_missing
+26616	1/0	2	1	1	objective_no_credit:1	2	18	26616	stale		0	own_defect:objective_no_credit
+26618	1/0	1	5	19	quest_declined:19	0	0	26728	live		0	own_defect:quest_declined
+26624	1/0	1	1	3	prereq_missing:3	1	3	26610	live		0	own_defect:prereq_missing
+26629	1/0	1	1	3	prereq_missing:3	1	3	26610	live		0	own_defect:prereq_missing
+26630	1/0	1	2	8	no_drop_source:6,objective_no_credit:2	0	0	26630	live		0	own_defect:no_drop_source,objective_no_credit
+26631	1/0	1	1	3	prereq_missing:3	0	0	26610	live		59149	own_defect:prereq_missing
+26639	1/0	1	2	18	prereq_missing:18	5	40	26616	stale		0	own_defect:prereq_missing
+26640	1/0	1	5	40	prereq_missing:40	5	40	26616	stale		59157	own_defect:prereq_missing
+26646	1/0	1	5	40	prereq_missing:40	5	38	26616	stale	254340->43574	60384	item_path
+26647	1/0	1	0	0		1	3	26647	live		0	unclassified
+26649	1/0	1	1	3	prereq_missing:3	0	0	26647	live		0	own_defect:prereq_missing
+26651	3/0	3	5	38	prereq_missing:38	0	0	26616	stale		60385	own_defect:prereq_missing
+26663	0/1	0	2	3	quest_declined:2,step_kills_bot:1	0	0	26663	live	267452->43623;267453->43631;267454->43632	0	dead_data
+26664	0/1	0	1	3	quest_declined:3	0	0	26664	live		0	own_defect:quest_declined
+26665	0/1	0	1	3	quest_declined:3	1	3	26662	live		0	own_defect:quest_declined
+26674	1/0	1	2	26	objective_no_credit:26	0	0	26674	live		59363	own_defect:objective_no_credit
+26677	1/0	1	2	3	step_kills_bot:2,objective_no_credit:1	1	3	26677	live		0	own_defect:objective_no_credit,step_kills_bot
+26678	1/0	1	1	3	prereq_missing:3	1	2	26662	live		0	own_defect:prereq_missing
+26679	0/1	0	1	2	prereq_missing:2	0	0	26662	live		59523	own_defect:prereq_missing
+26680	1/0	1	1	1	objective_no_credit:1	0	0	26680	stale		0	own_defect:objective_no_credit
+26681	1/0	1	1	3	prereq_missing:3	0	0	26677	live		1637	own_defect:prereq_missing
+26684	1/0	1	2	5	step_kills_bot:4,objective_no_credit:1	1	2	26684	live		0	own_defect:objective_no_credit,step_kills_bot
+26685	1/0	1	4	7	objective_no_credit:5,prereq_missing:2	0	0	26684	live		0	own_defect:objective_no_credit,prereq_missing
+26686	1/0	1	1	3	step_kills_bot:3	0	0	26686	live		0	own_defect:step_kills_bot
+26690	1/0	1	1	1	step_kills_bot:1	1	1	26690	live		0	own_defect:step_kills_bot
+26691	1/0	1	1	1	prereq_missing:1	0	0	26690	live		2113	own_defect:prereq_missing
+26693	1/0	1	0	0		5	39	26693	stale		0	unclassified
+26694	2/0	2	5	39	prereq_missing:39	0	0	26693	stale		59522	own_defect:prereq_missing
+26695	1/0	1	1	3	objective_no_credit:3	0	0	26695	live		0	own_defect:objective_no_credit
+26697	1/0	1	1	3	quest_declined:3	0	0	26697	live	267664->43717;267665->43790	0	dead_data
+26699	1/0	1	1	3	quest_declined:3	0	0	26699	live	267294->43716	0	dead_data
+26700	1/0	1	1	3	step_kills_bot:3	0	0	26700	live	266761->43726	0	dead_data
+26703	1/0	1	1	3	quest_declined:3	0	0	26697	live	267424->43794	0	dead_data
+26707	1/0	1	1	4	step_kills_bot:4	0	0	26707	live		0	own_defect:step_kills_bot
+26719	1/0	1	0	0		1	2	26719	live		60205	unclassified
+26720	1/0	1	2	58	objective_no_credit:56,prereq_missing:2	0	0	26719	live		60206	own_defect:objective_no_credit,prereq_missing
+26721	1/0	1	1	5	step_kills_bot:5	1	1	26721	live		0	own_defect:step_kills_bot
+26722	0/1	0	5	26	prereq_missing:26	5	26	26723	live		0	own_defect:prereq_missing
+26723	1/0	1	2	2	objective_no_credit:1,step_kills_bot:1	5	22	26723	live		0	own_defect:objective_no_credit,step_kills_bot
+26724	1/0	1	5	22	prereq_missing:22	5	22	26723	live		0	own_defect:prereq_missing
+26725	1/0	1	5	22	prereq_missing:22	5	23	26723	live		0	own_defect:prereq_missing
+26727	1/0	1	1	18	objective_no_credit:18	0	0	26727	live	266417->43862	0	dead_data
+26729	1/0	1	2	11	step_kills_bot:10,objective_no_credit:1	4	76	26729	live		60273	own_defect:objective_no_credit,step_kills_bot
+26730	1/0	1	12	146	prereq_missing:76,no_drop_source:25,step_kills_bot:24,objective_no_credit:21	4	100	26729	live		60273	own_defect:no_drop_source,objective_no_credit,prereq_missing,step_kills_bot
+26731	1/0	1	7	125	prereq_missing:100,objective_no_credit:25	0	0	26729	live		23680	own_defect:objective_no_credit,prereq_missing
+26732	1/0	1	2	5	step_kills_bot:5	4	36	26732	live		0	own_defect:step_kills_bot
+26733	1/0	1	4	36	prereq_missing:36	0	0	26732	live		0	own_defect:prereq_missing
+26734	1/0	1	2	2	objective_no_credit:1,step_kills_bot:1	0	0	26734	live		0	own_defect:objective_no_credit,step_kills_bot
+26735	1/0	1	1	1	step_kills_bot:1	0	0	26735	live		0	own_defect:step_kills_bot
+26736	1/0	1	6	100	objective_no_credit:97,step_kills_bot:2,objective_unreachable:1	4	52	26736	live		0	own_defect:objective_no_credit,objective_unreachable,step_kills_bot
+26737	1/0	1	9	59	prereq_missing:52,objective_no_credit:4,step_kills_bot:3	0	0	26736	live		0	own_defect:objective_no_credit,prereq_missing,step_kills_bot
+26739	1/0	1	3	25	objective_no_credit:19,step_kills_bot:6	0	0	26739	live	266151->42742	58165	item_path
+26742	1/0	1	2	18	step_kills_bot:16,objective_no_credit:2	4	77	26742	live		0	own_defect:objective_no_credit,step_kills_bot
+26743	1/0	1	12	198	prereq_missing:77,no_drop_source:73,step_kills_bot:40,objective_no_credit:8	0	0	26742	live		0	own_defect:no_drop_source,objective_no_credit,prereq_missing,step_kills_bot
+26745	1/0	1	0	0		4	73	26745	live		58165	unclassified
+26746	1/0	1	9	108	prereq_missing:73,objective_no_credit:31,step_kills_bot:4	4	98	26745	live		58165	own_defect:objective_no_credit,prereq_missing,step_kills_bot
+26747	1/0	1	10	111	prereq_missing:98,step_kills_bot:7,no_drop_source:4,objective_no_credit:2	0	0	26745	live		58165	own_defect:no_drop_source,objective_no_credit,prereq_missing,step_kills_bot
+26751	1/0	1	1	1	step_kills_bot:1	0	0	26751	live		0	own_defect:step_kills_bot
+26753	0/1	0	5	23	prereq_missing:23	5	26	26723	live		0	own_defect:prereq_missing
+26754	0/1	0	6	36	prereq_missing:26,step_kills_bot:10	0	0	26723	live		60212	own_defect:prereq_missing,step_kills_bot
+26760	1/0	1	1	8	objective_no_credit:8	0	0	26760	live	254652->43969	0	dead_data
+26772	1/0	1	5	16	step_kills_bot:13,objective_no_credit:3	0	0	26772	live		0	own_defect:objective_no_credit,step_kills_bot
+26773	1/0	1	2	33	objective_no_credit:33	0	0	26773	live	265426->42840	0	dead_data
+26777	1/0	1	3	29	objective_no_credit:27,step_kills_bot:2	0	0	26777	live		60225	own_defect:objective_no_credit,step_kills_bot
+26778	1/0	1	3	10	step_kills_bot:6,objective_no_credit:4	0	0	26778	live		0	own_defect:objective_no_credit,step_kills_bot
+26779	1/0	1	3	64	objective_no_credit:64	0	0	26779	stale		0	own_defect:objective_no_credit
+26780	1/0	1	1	1	step_kills_bot:1	0	0	26780	live		0	own_defect:step_kills_bot
+26781	1/0	1	4	11	objective_no_credit:10,step_kills_bot:1	0	0	26781	live		0	own_defect:objective_no_credit,step_kills_bot
+26787	1/0	1	1	1	prereq_missing:1	0	0	26721	live		0	own_defect:prereq_missing
+26793	0/1	0	0	0		2	14	26793	live		0	unclassified
+26794	1/0	1	2	14	prereq_missing:14	3	30	26793	live		0	own_defect:prereq_missing
+26795	1/0	1	5	45	prereq_missing:30,step_kills_bot:15	5	39	26793	live		0	own_defect:prereq_missing,step_kills_bot
+26796	1/0	1	5	39	prereq_missing:39	5	38	26793	live		0	own_defect:prereq_missing
+26797	1/0	1	5	38	prereq_missing:38	0	0	26793	live		2162	own_defect:prereq_missing
+26808	1/0	1	1	1	prereq_missing:1	1	1	26819	live		60373	own_defect:prereq_missing
+26809	1/0	1	2	5	objective_no_credit:4,prereq_missing:1	1	4	26819	live	267301->43252;267302->43245	58963	item_path
+26810	1/0	1	1	4	prereq_missing:4	1	4	26819	live	265759->43245	60374	item_path
+26811	0/0	0	1	4	prereq_missing:4	1	4	26819	live	254283->43253	60374	item_path
+26812	1/0	0	1	4	prereq_missing:4	1	4	26819	live	267606->43257	60374	item_path
+26813	0/0	0	1	4	prereq_missing:4	1	4	26819	live	265261->43321	60374	item_path
+26814	1/0	0	1	4	prereq_missing:4	0	0	26819	live	267293->43323	60374	item_path
+26815	1/0	1	1	6	step_kills_bot:6	0	0	26815	live		0	own_defect:step_kills_bot
+26816	1/0	1	3	7	step_kills_bot:4,no_drop_source:2,objective_no_credit:1	0	0	26816	live		0	own_defect:no_drop_source,objective_no_credit,step_kills_bot
+26817	1/0	1	1	2	prereq_missing:2	0	0	28702	live		0	own_defect:prereq_missing
+26818	1/0	1	3	10	no_drop_source:5,objective_no_credit:4,step_kills_bot:1	0	0	26818	live		0	own_defect:no_drop_source,objective_no_credit,step_kills_bot
+26819	1/0	1	0	0		1	1	26819	live		0	unclassified
+26821	1/0	1	1	1	prereq_missing:1	0	0	26824	live		58490	own_defect:prereq_missing
+26823	1/0	1	1	2	quest_declined:2	1	2	28702	live		0	own_defect:quest_declined
+26824	1/0	1	0	0		1	1	26824	live		58490	unclassified
+26825	1/0	1	1	2	prereq_missing:2	0	0	28702	live		58490	own_defect:prereq_missing
+26826	1/0	1	1	2	prereq_missing:2	0	0	28702	live		58490	own_defect:prereq_missing
+26935	1/0	1	0	0		1	1	26935	stale		0	unclassified
+27000	1/0	1	1	1	prereq_missing:1	0	0	26935	stale	266699->44850	0	dead_data
+27674	1/0	1	0	0		1	2	27674	stale		0	unclassified
+28562	0/2	0	2	3	quest_declined:3	0	0	28562	stale		0	own_defect:quest_declined
+28702	0/2	0	0	0		2	4	28702	live		0	unclassified
+29548	1/0	1	1	1	quest_declined:1	0	0	29548	stale	405047->170714	0	dead_data
+55173	1/0	1	1	10	not_takeable:10	0	0	55173	stale		0	own_defect:not_takeable
+55184	1/0	1	1	1	not_takeable:1	0	0	55184	stale		0	own_defect:not_takeable
+55186	1/0	1	1	1	not_takeable:1	0	0	55186	stale		0	own_defect:not_takeable
+55193	1/0	1	1	1	not_takeable:1	0	0	55193	stale		0	own_defect:not_takeable
