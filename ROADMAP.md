@@ -5279,8 +5279,34 @@ boot time are both healthy**: the `World initialized` line is emitted and reacha
 initialized in 0 minutes 11 seconds`; two sibling stacks carry the line in `docker logs`, `grep -c` = 6 and 2), and
 nothing about a boot is slow (~11 s world-init, ~25 s container-start to ready). What *is* established: **one `up` waited
 the full 240 s and gave up while `docker ps` showed `wow-slice-rlp-worldserver  Up 8 seconds`**, i.e. the container had
-(re)started right as the gate expired - and **why nothing was ready for the preceding ~257 s is unknown**. That unknown
-is the item.
+(re)started right as the gate expired.
+
+**SOLVED (2026-09-27) - the gate was blind, not the server; fixed in `stack.sh`.** `wait_world_ready` tested readiness
+with `docker logs wow-<name>-worldserver 2>&1 | grep -q 'World initialized'`. `grep -q` returns at the first match,
+which SIGPIPEs `docker logs`, and the `set -o pipefail` at the top of `stack.sh` then turns that pipeline into **141** -
+so once a container has written more than one pipe buffer (**65,536 B**, measured with `fcntl(F_GETPIPE_SZ)`), the gate
+*reads the boot line and still concludes "not ready"*. A fresh container passes only while its whole stdout is still
+under that buffer; a restarted one keeps its previous run's stdout, so it is already over the buffer before the new boot
+writes a line and **every later `up` was blind**. Reproduced end to end on slice stack `loadercrash` (fresh reflink
+clone, `bots` branch, `--bots 2`): an `up` waited the full 240 s and returned 1 while the container was `running`,
+`RestartCount 0`, `ExitCode 0`, `OOMKilled false`, started 240 s earlier, and **its own log carried `World initialized
+in 0 minutes 10 seconds`** (line 2038 of 246,763 bytes of stdout). The gate's pipeline on that exact state: **141**; the
+same pipeline on a 12-byte throwaway log: **0** (a 1.29 MB one: 141); and `docker logs wowmidnight-worldserver` alone:
+0. After the fix the same `down`/`up` reports `ok (boot line)` in **19-20 s** with 511,633 bytes already in the
+container's stdout, and the same window that used to satisfy the gate from a *previous* boot counts 0 lines.
+So "nothing was ready for ~257 s" is answered: **nothing needed to be ready** - the read of the ready signal was broken,
+and a boot really is ~11-25 s. The `Up 8 seconds` in the original report is the one part that still needs an *extra*
+event, since the gate alone reports `started ... restarts 0`: something also restarted that container inside the window.
+That a worldserver can restart like that is measurable here - `docker events` caught `wowmidnight-worldserver die
+exit=139` (SIGSEGV) followed by `start`, twice in five minutes - but that crash is a separate item, and the retracted
+`LoadCreatureTemplates` reading was never it.
+
+**What could not be determined.** Whether the slice's own container also crashed inside that window: the file evidence
+cannot show it. `Appender.Server`/`Appender.DBErrors` both open with mode `w`, so each boot truncates the previous
+boot's log, and `cmd_rm` keeps only the last file - the failed boots' messages were destroyed by the boots that
+followed them, which is *why* the death looked silent in the first place. The durable record for a boot is the
+container's stdout (json-file, `max-size 10m`, `max-file 3`), `docker events` and `docker inspect`, none of which are
+kept by `cmd_rm`.
 
 **Two of the slice's own inferences are retracted by its second message and must not be re-derived.** The
 `DBErrors.log.<utc>` files are **10 MB size rotations** (`Appender.DBErrors=2,2,0,/logs/DBErrors.log,w,10485760`,
@@ -5303,7 +5329,7 @@ different levels with a same-level negative control.
 read as a failed boot. It now accepts **either** that line **or** (for a stack that binds one) a connect to the world
 port from inside the container, and a timeout is a **warning** that names the container's **start time and
 `RestartCount`** - the tell that it died rather than crawled - with `NO SUCH CONTAINER` printed when that is the case.
-Verified: `bash -n`; slices bind no port on purpose (`stack.sh:245` writes `WorldServerPort = 0`), so `world_port`
+Verified: `bash -n`; slices bind no port on purpose (`stack.sh:298` writes `WorldServerPort = 0`), so `world_port`
 returns 0 there and the gate resolves on the boot line (`wow-transloc-worldserver` -> `ok (boot line)`); the
 missing-container path prints the explicit message; 240 s kept (measured boots are 11-29 s of world init).
 
@@ -5357,3 +5383,17 @@ carry `SPELL_AURA_AREATRIGGER` (395), a union of **13 023** distinct create-prop
 14, disk 1, bounded plane 1), so only those can ever produce a live trigger; the rest fail at creation (observed live).
 147 of the 379 are scripted, and `areatrigger_template_actions` holds 119 rows (4 `CAST` + 3 `ADDAURA` at `USER_ENEMY`,
 8 `CAST` at `USER_ANY`).
+
+**The live config had drifted behind five `Bot.*` keys (fixed, `configs/worldserver.conf`).** The image rebuild for
+patch 0160 surfaced it the only way it can surface: the running server logs a `Missing name ... in config file
+/configs/worldserver.conf` line **on every read**, and the five keys it named were `Bot.Avoid.CombatHazards`,
+`Bot.Bags.ItemId`, `Bot.Bags.Count`, `Bot.Questing.AbandonUnwantedQuests` and `Bot.Questing.MaxEngageCamp`. All five are
+documented in `src/server/worldserver/worldserver.conf.dist` (which the patch series *does* carry) and all five have
+defaults in code, so **behaviour was already correct** - but an operator could neither see nor change them, the log
+carried a warning per read (the `Bot.Bags.*` pair is read per bot per tick), and **every slice clones this file**, so the
+drift propagated into each throwaway stack. Restored with the dist's documented values (`1`, `240161`, `4`, `1`, `2`),
+placed with their own family's keys; `reload config` then produced zero `Missing name` warnings.
+
+The lesson worth keeping: **the live config is hand-maintained and `worldserver.conf.dist` is not**, so a patch that adds
+a `Bot.*` setting is complete in the series and still invisible on this server until someone adds the line here. Add the
+live-config line in the same pass as the dist entry, or the next rebuild will log it as missing.
