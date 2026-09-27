@@ -2672,3 +2672,36 @@ learned** (`character_spell`/`Bot.Rotation.LearnSpells` evidence) **and a tank-r
 gear; **healer** and **damage** likewise; a class that cannot fill the role is never assigned it (the finder already
 refuses that); and a bot with an explicit `.bots rotation` override keeps it. Open-world questing behaviour is
 unchanged.
+
+### 95. How `mod-playerbots` gears its bots, and what of it we should take
+
+**Asked for by the user while testing (2026-09-27), verbatim intent:** investigate how `mod-playerbots` does bot
+gearing. Their bots are advanced in that they can kill and quest, but they have **no route planning** (no Zygor-like
+guides) so they take what is available; they *do* have hooks to keep bots **at a level bracket** (usually around the
+player's own level), and they use **`autogear`** - granting random armour of *appropriate item level* periodically as
+maintenance, or on a bot command. The user's point: *"a bot that spends its entire time questing is never going to get
+tank gear, and when it fills in as tank, it will not have tank gear at all to switch to."*
+
+**Our situation, which makes this matter.** Bots have Zygor routes (our advantage over that reference), but their gear
+comes **only from loot**: `BotLootMgr` stores what drops and `BotGearMgr` equips the best of it against the compiled
+Zygor weights - and after patch 0062 it also *sells* what the advisor would never wear. So a bot's wardrobe is
+whatever its route dropped: a lifelong quester owns questing gear and nothing else, while `bot_gear_ruleset` is
+**already per spec** - meaning the advisor would score a Protection set correctly if the bot *had* one. This is the
+gear half of item 94 (the spec/rotation half): a role a bot is asked to fill needs the *items* to fill it with, not
+just the rotation.
+
+**What to investigate (local reference: `/home/accoleon/WoWWrath/azerothcore-wotlk/modules/mod-playerbots`):**
+1. **`autogear`** - how their gear is *chosen* (item level vs stats vs spec), *when* it is granted (periodically, on
+   level-up, on a command, on login), and whether it is a *simulated* grant (our tree's established pattern: the free
+   repair, the virtual vendor) or a real item grant. Name the files and the data they read.
+2. **the level-bracket hooks** - what keeps their bots near the player's level, and whether the same idea helps our
+   own case: a *fill* party whose bots can be many levels apart from the human (we hit this live: a level-16 human with
+   level-15-30 bots).
+3. **the interaction with difficulty** - do they *equip per role* when filling as tank/healer, or does `autogear` just
+   keep a generic item-level-appropriate set?
+
+**Deliverable**: a written comparison (file paths + what each mechanism does), then a *recommendation* for us with the
+cheapest first step that makes a finder-assigned role usable - e.g. a role-aware gear maintenance pass on the level-up
+/ role-assignment hook, in the same simulated form as the free repair, scored by the existing per-spec
+`bot_gear_ruleset`. Say explicitly what not to take from the reference (we do not want their random-content model; we
+have routes).
