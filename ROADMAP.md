@@ -1374,7 +1374,7 @@ asks again when *room* is what is missing, and the detail names the reward item 
 reward items exist in the item store), so nothing is staged in `local_sql_fixes/world-staging/`; the live
 ledger needs `fixed = 1` on the six rows (see AGENTS.md for the two statements).
 
-### 62. An objective whose quest item the bot cannot obtain (new 2026-09-26)
+### 62. An objective whose quest item the bot cannot obtain — ✅ **controller half shipped 2026-09-26** (patch 0105); the world-data half is named below
 
 Live quests **26674** (31 hits) and **26720** (47 hits) carry the detail *"no usable ITEM_CLASS_QUEST
 on-use item for the quest's incomplete monster/gameobject objective"*: the bot is on the quest and
@@ -1382,6 +1382,43 @@ holds an incomplete objective that needs an item-use, but cannot get the item. P
 *accepting* a quest from an item; nothing covers obtaining the item an objective needs. Item 46
 (quest 26209's homeless-NPC clues) is the same family.
 
+**Verdict: the bucket was mislabelled, and the labelling was ours.** The `quest_item_missing` rows are `use` steps
+whose item **is in the bot's bags** - it is the quest's own *provided* source item (`quest_template.StartItem` +
+`quest_template_addon.ProvidedItemCount = 1`: `Player::GiveQuestSourceItem` hands it out at accept and
+`TakeQuestSourceItem` takes it back at turn-in, and nothing else drops, sells or creates it). What is missing is the
+**objective's target**, and `DoUse` reported that as an item defect because it resolved the item first, looked for a
+target second - and resolved the *quest* from `state.CurrentQuest`, which a guide that interleaves quests gets wrong.
+
+| quest | rows/hits (live 23:40Z) | the item | why nothing can credit it | verdict |
+|---|---|---|---|---|
+| **26674** Mistmantle's Revenge | 4 / 73 | 59363 Mistmantle Family Ring (`StartItem`) | objective 315 Stalvan Mistmantle: **0 spawns**; the ring's on-use 82029 is `SEND_EVENT` 25759 with 0 `event_scripts` rows | data_gap + ours (detail) |
+| **26720** A Curse We Cannot Lift | 3 / 82 | 60206 Harris's Ampule (`StartItem`) | objective 43860 Lurking Worgen Kill Credit: 0 spawns, no `KillCredit1/2`, no SAI, the ampule's 82058 is a bare DUMMY | data_gap + ours (the censer step charged here) |
+| **26391** Extinguishing Hope | 1 / 7 | 58362 Milly's Fire Extinguisher | objective 42940 has 12 spawns + SAI `SPELLHIT 80208 -> CALL_KILLEDMONSTER` | already fixed (0015/0046) |
+| **196** Raptor Prowess | 1 / 4 | `StartItem` is **0** - not an item row at all | objective 687 Jungle Stalker has 52 spawns and the bot is killing them; the row came from a `use` step charged to `state.CurrentQuest` | ours (attribution) |
+
+**The controller fix** (patch 0105): `ResolveUseStepQuest` resolves a `use` step's quest from the **item** it names
+(`GetQuestsHandingOutItem`, the reverse of `Quest::GetSrcItemId`), `guideItemId` comes from the step, and
+`quest_item_missing` is recorded only when the item *is* the blocker; the give-up detail gains
+`DescribeUndeliverableObjectives`. A/B on its own stack, route step 156: before, `step 156 (use) quest 0: no usable
+quest item for this objective` (row written against 26674 with 25 occurrences); after, `no objective target for the
+carried quest item of quest 26674: objective 253786 (creature 315) has no spawn anywhere and no creature_template names
+315 in KillCredit1/KillCredit2` - the right quest, the right reason, and the two steps the ledger blamed on 26720 now
+resolve to their own quests. The family's **working** member still credits through the same path (regression + proof):
+`used quest item 58362 (spell 80199 -> 80208) on 'Northshire Vineyards Fire Trigger' (entry 42940)` eight times ->
+`26391 status 1` with objective data 8.
+
+**The data half (not staged - it is missing TDB content) has a provable recipe**, taken from that working member:
+`smart_scripts` 42940 = `SPELLHIT 80208 -> CALL_KILLEDMONSTER 42940`, i.e. *the item's on-use spell credits the
+objective's entry*. The three broken quests lack exactly that: 26674 needs 315's spawn and/or `event_scripts` 25759
+(the ring's `SEND_EVENT`); 26720 needs the credit wiring on 43814 keyed on the ampule's 82058, or
+`creature_template.KillCredit1 = 43860`; 26777 needs the same from the censer's summoned 43925 Soothing Incense Cloud
+(its real spirit 43923 exists unlinked). A slice now owns staging and verifying it (`KillCreditWiring`).
+
+**Same family, no live row yet** (the item's own spell *creates* the objective, so no target can exist before the item
+is used, while the item path requires one): 22693 -> 8490 (`SUMMON` 16364 == the objective), 44889 -> 13545 (`SUMMON`
+33000), 44959 -> 13576 (`KILL_CREDIT2` 33165), 22955 -> 9294 (`KILL_CREDIT` 88791). None is in a band the pool runs;
+when one is reached the item path should use such an item at the bot's own position rather than look for a target that
+does not exist yet.
 ### 63. The Trader's Gilded Brutosaur summons with no vendors (reported live, new 2026-09-26) — ✅ shipped 2026-09-26 (world SQL `2026_09_26_03`, live)
 
 **Observation (user, live client):** summoning the *Trader's Gilded Brutosaur* (spell **465235**) mounts the
