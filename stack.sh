@@ -94,12 +94,16 @@ wait_world_ready() { # wait_world_ready <name> [timeout]
     # Readiness = the boot line, or a connect to the world port for a stack that binds one.
     # The 240 s timeout is generous on purpose (measured boots are 11-29 s of world init) and a
     # timeout is a WARNING rather than a fatal error, because the expensive mistake here is a slice
-    # abandoning a working stack. Slice `RubyLifePoolsPrep` (2026-09-27) supplied the reason to be
-    # careful, and it was not a slow boot: within one `up` its worldserver booted, died abruptly
-    # mid-`LoadCreatureTemplates` with no error line at all, and `restart: unless-stopped` replaced
-    # it with a fresh boot that initialized in 11 s. A gate that only waits for the line therefore
-    # ends up waiting on a container that no longer exists, so the timeout report names the
-    # container's start time and RestartCount - the tell that it died rather than crawled.
+    # abandoning a working stack. Slice `RubyLifePoolsPrep` (2026-09-27) supplied the reason: one
+    # `up` waited the full 240 s and gave up while `docker ps` showed the container `Up 8 seconds`,
+    # i.e. it had (re)started right as the gate expired. The log line and the boot time were both
+    # fine, so *why* nothing was ready for the preceding ~257 s is still unknown - which is why the
+    # timeout report prints the container's start time and RestartCount: that is the datum a
+    # teardown destroys and the only easy way to tell a restart from a slow boot.
+    # (Do not read the `DBErrors.log.<utc>` rotations as boot stamps: that appender rotates at
+    # 10 MB - `Appender.DBErrors=2,2,0,/logs/DBErrors.log,w,10485760` - so every window is exactly
+    # 10,587,420 bytes / 101,687 lines, the windows are byte-identical, and the last line is a
+    # byte-budget boundary rather than a stop point.)
     local name="$1" t="${2:-240}" started port
     started=$(date +%s); port=$(world_port "wow-$name-worldserver")
     printf '  waiting for wow-%s-worldserver to initialize' "$name"
