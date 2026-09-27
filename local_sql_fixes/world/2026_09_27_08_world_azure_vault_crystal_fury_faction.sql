@@ -1,0 +1,56 @@
+-- ---------------------------------------------------------------------------
+-- The Azure Vault (map 2515): `Crystal Fury` (196116) is spawned with `faction` = 0,
+-- which the core silently rewrites to the *friendly* faction 35 - so the creature is
+-- inert: it can neither attack nor be attacked. Six of the map's fifteen Crystal Fury
+-- spawns use this entry; the other nine (187160) use faction 14 and fight normally.
+--
+-- Reported by the user 2026-09-27 (roadmap item 140): "the trash mobs after `Leymor`,
+-- such as `Crystal Fury` and `Crystal Thrasher` are static, passive mobs, not even
+-- moving, and we killed them easily since they don't fight back", with
+-- https://www.wowhead.com/guide/dungeons/azure-vault-strategy as the behavioural
+-- reference. That guide lists Crystal Fury as ordinary hostile trash whose frontal
+-- `Piercing Shards` the tank must aim away from the group.
+--
+-- Why `faction` = 0 is not a valid value here:
+--   * `FactionTemplate.db2` (client 69933, `data/dbc/enUS`, read with dev-tools/wowdb2)
+--     holds ids 1..3671 - **there is no row 0** - so `sFactionTemplateStore.LookupEntry(0)`
+--     is null;
+--   * `ObjectMgr::CheckCreatureTemplate` (`trinitycore/src/server/game/Globals/ObjectMgr.cpp:1022-1027`)
+--     reacts to a null FactionTemplate by logging
+--     "Creature (Entry: N) has non-existing faction template (0). This can lead to crashes,
+--      set to faction 35." and assigning `faction = 35`;
+--   * faction template 35 is Faction 31 "Villian": FactionGroup 0, FriendGroup 1,
+--     EnemyGroup 0 - friendly to players, so `Unit::IsValidAttackTarget` refuses it and
+--     `Creature::CanStartAttack` is never true.
+--
+-- Both halves are observed in the worldserver's own log on a freshly started slice stack
+-- (`stacks/azurevaultsweep`, built from this branch's `bots` tip, 2026-09-27):
+--   logs/worldserver/DBErrors.log.2026-09-27_19-51-09:70202
+--     Creature (Entry: 196116) has non-existing faction template (0). This can lead to
+--     crashes, set to faction 35.
+-- (the same line is in `logs/worldserver/DBErrors.log.2026-09-18_16-29-52:70200`).
+--
+-- The intended value is 14, the "Monster" faction template the same mob already uses one
+-- entry over. All the map's other Crystal mobs carry a Monster faction:
+--   creature_template 187160 `Crystal Fury`     faction 14
+--   creature_template 187139 `Crystal Thrasher` faction 14
+--   creature_template 196117 `Crystal Thrasher` faction 16  (which *is* Faction 14 "Monster")
+-- and 196116's spawns stand in the same camps as 196117's - e.g. both have a spawn at
+-- exactly (-5386.2, 1093.0, 508.2), and 196116's other four are within 20 yd of the
+-- Thrashers at z 425.7/508.5 (`creature` map 2515).
+--
+-- Faction 14 and not 16: 196116 is the same creature as 187160 (`Crystal Fury`), which the
+-- world data already binds to 14; 16 exists for entries that must also be friendly to
+-- Faction 14 members, which is irrelevant for a single spawn group.
+--
+-- Idempotent: one absolute assignment.
+--
+-- Scope: this fixes only the six faction-0 spawns. The trash's *other* reported passivity
+-- (the fully hostile 187160/187139/196117 spawns, which do select AggressorAI and are not
+-- affected by this row) is roadmap item 140's own investigation and is untouched here.
+-- ---------------------------------------------------------------------------
+
+UPDATE `creature_template`
+   SET `faction` = 14
+ WHERE `entry` = 196116
+   AND `faction` = 0;

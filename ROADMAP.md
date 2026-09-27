@@ -5051,3 +5051,23 @@ one avoid line is logged per (bot, hazard source) rather than per cast, so the c
 **Build lesson worth keeping**: a **new source file needs `./dev-loop.sh --configure`** - this tree globs sources, and adding
 `BotHazardMgr.{h,cpp}` failed at link (`c++: error: linker command failed with exit code 1`) until cmake was re-run, after which
 the build took 6 s.
+
+**Item 140's root cause found (by the slice, mid-flight), plus a cross-slice coordination note.**
+
+- **The trash is static *and* passive because of a stale stun aura**: the 11 spawns of `187160`/`187139` carry
+  **`creature_addon.auras = 375407` ("Ready Defense")**, whose only effect is **`SPELL_AURA_MOD_STUN` with duration -1** -
+  so `Unit::SetStunned` **roots them, clears their target and `CastStop`s them**, and nothing in this branch removes it. One row
+  explains both halves of the user's report. **Measured scope**: `creature_addon` carries 375407 on **exactly 11 rows** and
+  `creature_template_addon` on **zero**, so it is a per-spawn defect, not a family - which is what makes the fix small. The
+  slice is also asked (and the answer recorded with it) whether the aura is *meant* to be cleared by a script in retail; if so,
+  deleting it is a data *workaround* for a missing script and should be labelled as such rather than as a fix.
+- **A second, independent defect in the same pack, already fixed by a peer slice**: a file
+  `local_sql_fixes/world/2026_09_27_08_world_azure_vault_crystal_fury_faction.sql` (from item 141 or 142's sweep) had set
+  `creature_template.faction = 14 WHERE entry = 196116 AND faction = 0` - **`196116 Crystal Fury` shipped with no faction at
+  all**, so it could not be hostile. It was untracked, so the live updater had not seen it; the parent applied it to the live
+  world DB (`196116 faction = 14`, verified) and is committing the file. The slice independently verified its effect - *"before
+  it, the 196116 Fury co-located with a 196117 Thrasher did not engage while the Thrasher did; after it, both engage"* - which is
+  the cross-check that makes the claim trustworthy.
+- **Operational note worth keeping**: `local_sql_fixes/world/` is bind-mounted **read-only into every slice stack**, so a file one
+  slice writes is auto-applied to its siblings' stacks at their next worldserver restart. That is why the slice scoped its own
+  file to map 2515's 187160/187139 rows only - a good default for any world-data slice while several run at once.
