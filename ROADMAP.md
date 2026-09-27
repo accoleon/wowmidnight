@@ -5794,6 +5794,28 @@ arms; `occurrences` deltas are the ledger's own, not ticks).**
 | retreat ends on budget, resumed <40 % health | (in flight) | B_RLOW |
 | "resting before opening the fight" holds | - | (in flight) |
 
+**Arm A (baseline, 18.5 min, three bots, re-seeded every 5 min) is measured; arm B (the fixed binary, identical seed
+and window) was still running when this was written, so the table below starts as the baseline and is filled in place.**
+What arm A shows, from the log slice alone: **12 deaths** (Kuthbert 9 - `Panther` x3, `Bloodscalp Shaman` x3, `Elder
+Stranglethorn Tiger` x2, `Lashtail Egg` x1; Botwarrior 3 - `River Crocolisk`, `Young Stranglethorn Tiger`, `Bloodscalp
+Scavenger`), 16 engagements, and **30 break-offs of which 0 ended the designed way, 17 ended on the budget, 7 of those
+resumed below 40 % health and 15 with an attacker still on the bot** - the live fleet's shape, reproduced on the slice.
+The ledger's own delta for the window is **`step_kills_bot` +1 occurrence** (and one new row) for 12 deaths, which is the
+ticket's own point read the other way: the ledger counts *step entries*, not deaths.
+
+**Two things the slice exposed that this item cannot fix and the next person should have:**
+1. **The echoed `prereq_missing` occurrence did not move although its write was logged.** The slice logged
+   `Known quest defect hit again (quest 26743, reason prereq_missing, race 1, class 1): ... already gave up on 26742 ...`
+   in the same pass, and the head did take its write (`26742`, `step_kills_bot`, race 1 class 1: `occurrences` 25 -> 26,
+   `last_seen` 2026-09-27 21:43:08), but `26743`/`prereq_missing`/race 1 class 1 still reads `occurrences 62,
+   last_seen 2026-09-27 12:28:17` - i.e. unchanged by that pass. `RecordProblem` upserts with
+   `ON DUPLICATE KEY UPDATE occurrences = occurrences + 1` (`CHAR_UPS_BOT_PROBLEM`, `CharacterDatabase.cpp:882`) on the
+   async connection, so either that statement was dropped for this row or it matched something else. **Any before/after
+   proof that reads `prereq_missing` occurrences inherits that doubt**; `step_kills_bot`'s own rows did increment, so the
+   head's number is sound. This needs an `Auth`/`DBErrors` look at the dropped statement, which is a separate item.
+2. **`Bot.Retreat.MaxAttackers = 1` is the biggest single lever in the baseline and was not touched.** 5 of the 30
+   break-offs started at >= 90 % health purely because two creatures were on the bot.
+
 **The knock-on.** The seed puts `Kuthbert` on the **26742** head with 26742 `INCOMPLETE` and the rest of the chain
 untaken, so one pass reproduces both halves of the largest bucket: dying 3× at 26742's `kill` leg writes the
 `step_kills_bot` row, and the skip that follows makes the `accept 26743` at guide index 126 refuse with
@@ -5921,3 +5943,31 @@ Bot 'Morlune' (healer) fights 'Leymor' from range (24.0-30.0 yd): 11.7 yd, threa
 That is the user's own example landing: `Thunder Clap` from a tank inside melee range, with the healer correctly staying
 back. Published as patch **0162** (`work.sh integrate slice/roleformation`, series applies cleanly to `origin/master`),
 image rebuilt with it.
+
+### 151 fixed (`bots` `50a4b1bb6f`, awaiting publish behind item 156) - the log keeps only what the route can use
+
+The root cause was narrower than "the abandon policy is too weak". `BotQuestMgr::FreeQuestLogSlot` (`BotQuestMgr.cpp:5867`)
+had **exactly one caller - `DoAccept`** (`:6099`) - so a bot only ever freed a quest-log slot *when an accept asked for
+one*. Everything the route abandoned stayed in the log: the slice measured **505 rows parked for up to 65 hours**, and the
+cap is `MAX_QUEST_LOG_SIZE 35` (`QuestDef.h:43`, tested first by `Player::CanAddQuest` -> `SatisfyQuestLog`,
+`Player.cpp:14528`/`:15491`).
+
+**The fix**: `SweepUnwantedLogQuests` (`:5826`, called from `UpdateBot` `:3342` on a 10 s clock) runs the same two rules
+and drops **all** candidates rather than the single slot an accept wanted, with **no occupancy test** - as the slice put
+it, a quest no step of the current route names is dead weight whether or not the log is full, and gating on a full log is
+precisely what left those rows parked. It writes no ledger row, since nothing is blocked: `quest_log_full` still belongs to
+the accept that cannot be made.
+
+**Evidence**: two slice arms, **401 rows before vs 35 after** (the 35 being legitimately in-progress or complete-not-turned-
+in quests), projecting the live pool from **34-35 entries to 0-13**. The live after-state is not yet measured (the slice was
+correctly told not to rebuild the live stack), so that projection is the [INFERENCE] carried here.
+
+**Open, noted honestly**: the residual live `accept_refused` rows cannot be split retroactively because the framework's
+detail (`BotQuestMgr.cpp:971`) conflates "log full" with "missing/unstorable source item" and the moment's log/inventory
+state is not recorded - worth separating in a later pass. The 92 COMPLETE-not-turned-in off-route rows are kept, because
+dropping them would lose the completed objectives for good.
+
+**A serial-integration blocker worth recording**, because it is the house flow working as intended: `work.sh publish`
+refused with `trinitycore/ has local changes` - a *peer* slice's in-flight edits to `Player.cpp` and the new
+`Transmog/TransmogMgr.{cpp,h}` (89 + 450 lines). The slice left them untouched rather than destroying another slice's work
+and escalated. So 151 sits committed on `bots` until item 156 lands; then one publish + build carries both.
