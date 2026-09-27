@@ -3215,3 +3215,29 @@ Live result: the three relations and the loot row are in the world DB (`creature
 42425->26296`, plus `creature_loot_template(43454, 59143, 100, QuestRequired=0)`), the triage SQL closed the bucket, and
 `no_starter` now reads **open 0 / fixed 70 (224 hits)**. A/B on its stack: BEFORE = `no quest giver id (guide named none,
 world DB has no source of any kind)` at the accept step; AFTER = `Bot 'Jonah' accepted quest 26598` with no new row.
+
+**Item 108 in flight (`NoCreditBatch`, incomplete with a good grouping).** The open `objective_no_credit` bucket (90 rows /
+736 hits, 30 seen today) groups into four `detail` shapes: **F1** 46 rows / 217 hits - the step watchdog's `killTimeout`
+budget on a *Collect* step, i.e. the item-drop hunt earned nothing; **F2** 24 / 244 - a turn-in rewind give-up with no
+objective named; **F3** 12 rows / **197 hits** - the writer *names* the objective, `objective <id> (creature <entry>) has
+no spawn anywhere and no creature_template names <entry> in KillCredit1/KillCredit2`, i.e. a MONSTER objective no kill can
+deliver - **this is the biggest fresh group (11 of its 12 rows, 187 hits, still growing)**; **F4** 8 / 78 - the
+Objective/Complete/Click budget. Inside F3 only **26736** and **26674** have any deliverer in this world DB
+(`smart_scripts`/`event_scripts`/`creature_summon_groups`), so the rest are content that does not exist here.
+**The link worth keeping**: F3's list includes `26773` and `26809` - the *chain heads* behind the `prereq_missing` cascade
+(their successors are F2/the 26774-26776 rows), so one honest F3 classification explains two buckets and tells the operator
+which content to author first. The slice is finishing its fix's verification and classifying F3.
+
+### 109. `RefuseTargetAboveBot` is blind to a `collect` step's resolved target (item 101's guard misses its own case)
+
+Found live by the same slice, and a *real* bug rather than a quest defect: on quest 26599 the hunt resolved `Gorlash`
+(entry 1492) as the item's dropper, the step engaged it - `attacking 'Gorlash' (entry 1492, level 30 (for this bot 17),
+bot level 17) for item 3932` - and burned its full 240 s before giving up with `objective total 0`, **because
+`Bot.Questing.MaxTargetLevelDelta` is only consulted for the *step's own* target and a `collect` step carries none** (the
+dropper is resolved at runtime by the hunt). So the guard added for exactly this situation never saw the case it was
+written for: a bot walks into an over-levelled dropper and pays the whole watchdog budget.
+The fix belongs where the dropper is resolved: apply the same target-level check to the hunt's resolved creature (and to
+a resolved gameobject drop source) before engaging, in the same idiom as the step-level guard, with the same config
+knob or a sibling. Acceptance: A/B on quest 26599's shape - BEFORE = the bot engages the level-30 dropper and times out
+at 240 s with `objective total 0`; AFTER = it refuses before engaging, with the comparison logged, and the step moves on
+or picks a different dropper. Negative control: a dropper within the delta is still hunted normally.
