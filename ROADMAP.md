@@ -3490,20 +3490,47 @@ own-item path reaches them and the live log shows the bot doing it: *"Bot 'Nolen
 (spell 79648) on itself for quest 26746"* (10:55:28), *"Bot 'Levelbot' used quest item 23680 (spell
 30015) on itself for quest 26731"* (11:11:29). Their rows have not been rewritten since that deploy.
 
-*Still ours — diagnosed from the live log, fix written but **NOT verified*** (`slice/nocredit113`
-commit `c61e2e4f54`, do not promote on this evidence): the stealthed dropper. `Elder Shadowmaw Panther`
-(1713) carries `creature_template_addon.auras = '7939 22766'` (Stealth), so `IsValidAttackTarget`
+***Verified and shipped*** (`59a0a59fff7b`, cherry-pick of the slice's `c61e2e4f54`; the verification is
+item 114): the stealthed dropper. `Elder Shadowmaw Panther` (1713) carries
+`creature_template_addon.auras = '7939 22766'` (Stealth), so `IsValidAttackTarget`
 (`WorldObject.cpp:2329`, through `CanSeeOrDetect` -> the stealth range) is false from more than a few
-yards. Two live consequences, one cause: the item hunt reports *"no creature dropping item 58813
-within 250 yd"* while **15 of 1713's 20 spawns stand within 250 yd** of quest 26818's own guide point
-(58812/58813 are 100 % `QuestRequired` drops), and `DoKill`'s interaction-only branch then spins:
-**897 ticks on 'Haiden' (10:55:27-10:59:26) and 1 521 on 'Jonah' (11:01:59-11:09:33)**, every 250 ms,
-each run ending exactly at the step's 240 s `KillTimeout`. The fix walks to the nearest spawn of a
-source entry instead of giving up, and only credits a target the bot can actually see. **The slice
-A/B did not reproduce the loop** (seeding a bot at quest 192's `kill 684` step had the controller skip
-it as already-satisfied, so both runs attacked the panther normally and logged 0 interact lines), so
-the change is committed to the slice branch only, labelled UNVERIFIED, and needs a grounded A/B before
-any promote.
+yards, and one cause produced two symptoms: the item hunt reported *"no creature dropping item 58813
+within 250 yd"* although 15 of 1713's 20 spawns stand within 250 yd of quest 26818's own guide point
+(58812/58813 are 100 % `QuestRequired` drops), and `DoKill`'s interaction-only branch then spun every
+250 ms to the step's 240 s `KillTimeout` (live: **897 ticks on 'Haiden'**, **1 521 on 'Jonah'**). The
+fix walks to the nearest spawn of a source entry when nothing is *visible*, and only credits a target
+the bot can actually see.
+
+The A/B the first slice could not get is now grounded, and the seed was the whole problem: seeding the
+cursor *at* a kill step has the pre-filter skip it, so the controller never entered the failing state.
+Seeded instead at the live shape - Cape of Stranglethorn (Alliance) **step 32** (`collect` 58812, quest
+26818 INCOMPLETE, 58812 4 / 58813 0, bot at the guide point `(-13003, 248)`, `Levelbot` level 25) - the
+unmodified HEAD reproduced **both symptoms verbatim**: *"no creature dropping item 58813 within 250 yd
+... (guide point (-13003, 248) is 2 yd away)"*, an `objective_no_credit` row of the live row's shape
+(`objective total 5 after 240000 ms`), then **1 509** `interacting with 'Elder Shadowmaw Panther' (entry
+1713) for quest 26818` ticks ending *"timed out after 240000 ms"*. On the same seed and DB the AFTER
+walks -> kills -> loots four times to a **complete objective** (`objective total 5 -> 6 -> 7`), logs
+**0** interact ticks, writes **no** new row, and the kill leg names the old bug itself: *"'Elder
+Shadowmaw Panther' (entry 1713) is not a kill objective of quest 26818"* - the old
+`KilledMonsterCredit` was a no-op there.
+
+Blast radius (five arms, all on the fixed binary): a **normal kill step is unchanged** (the new block
+sits behind `!IsValidAttackTarget`, so a visible hostile never reaches it); the **item hunt** fires and
+every firing ends in a real kill+loot; an **interaction-only friendly target is preserved** (a visible
+NPC still takes the credit branch and is never attacked); and a phased/always-invisible target cannot
+loop unboundedly because `MoveTo` de-duplicates its destination (`[INFERENCE]`, code-read only).
+
+*Behaviour change to know about*: on a **stealthed creature whose entry is the quest's own MONSTER
+objective** the old branch was not a no-op but a **free credit** - live, `Shadowmaw Panther` (684)
+credited quest **192**'s 5-kill objective without a single kill (1/5 -> 5/5 in one second). The fix
+replaces that with a real walk and kill, which is the intent, but it changes every stealth-objective
+quest's dynamics - re-read quest 192's rows with that in mind.
+
+*Two follow-ups this opened*: the `DoHint` walk tries **one spawn per source entry**, so with a slow
+respawn the step can still burn into `objective_no_credit` (it should try the next spawn after a kill);
+and there is a **pre-existing, unchanged** spin on a friendly "credit" target whose entry is not in the
+quest's objectives at all (quest 26595 / `Ephram "Midriff" Moonfall` 43377), which deserves its own
+look.
 
 *Ledger effect*: **`objective_no_credit` 92 rows / 691 hits -> 34 rows / 255 hits**, 58 rows closed
 with a `CLASSIFIED (item 113)` tail (never deleted), 28 left open as `needs_recheck`, 6 kept as the
