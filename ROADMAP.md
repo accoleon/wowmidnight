@@ -5479,3 +5479,30 @@ their own multiplier, but a low-level viewer's client draws the high-level creat
 re-scaled, NPC-vs-NPC uses the spawn's band (there is no viewer), `QUERY_CREATURE` carries no level (the client's level
 comes from the per-viewer update fields), and the 274 `Creature::GetLevel()` call sites stay per-unit by design against
 53 `GetLevelForTarget` ones.
+
+**145 shipped (commit `f95907a`, `local_sql_fixes/world/2026_09_27_12_world_azure_vault_trash_casts.sql`, applied live).**
+The Azure Vault's post-Book trash now casts - and the slice that did it **refuted item 142's inference in both
+directions**, with a controlled experiment rather than a reading:
+
+* **`creature_template_spell` is neither what makes a creature cast nor the client's spell list.** Its only readers are
+  `CombatAI`/`CasterAI`/`TurretAI`, the charm/vehicle action bars, `PassiveAI` triggers, `ScriptedCreature::SelectSpell`
+  and `Creature::HasSpell`; nothing sends it to a client.
+* **The silence was an empty `AIName`.** `CreatureAISelector::SelectAI` (`CreatureAISelector.cpp:30-107`) tries the
+  ScriptName first, then the `AIName` factory, and an *empty* one falls through to the max-permit check, where a hostile
+  non-civilian gets `AggressorAI` - whose `UpdateAI` (`CombatAI.cpp:39-42`) is literally `UpdateVictim()`. No cast path
+  exists, so rows in that table would be read by nobody.
+* **The experiment that settled it** (fix reverted, one entry): `creature_template_spell` (186741,0,371306), (186741,1,
+  386546) added with `ainame=[]` -> **0 casts** in the probe window, while the same log carried 52 engagement lines and 17
+  casts by the unchanged scripted Arcane Tender (191164). With `SmartAI` plus the same rows the mob casts them **44x/3x**.
+
+**The fix is pure world data** (no inner-repo change): `AIName = 'SmartAI'` on the **10** trash entries plus **17**
+`smart_scripts` rows (25 rows in the file), with the spell ids taken from the user's own reference and **every one
+re-checked against the client's `SpellName.db2`** (21 ids; e.g. the guide's *"186740 Arcane Construct's 387067 Arcane
+Bash frontal"* is `SpellName 387067 = 'Arcane Bash'`). Blast radius measured: all 17 entries spawn **only** on map 2515,
+none carries a `ScriptName`, and the negative control `187242` is untouched in the live DB (`AIName` still empty). The
+core's own SmartAI validator accepted every row. Verified live after the updater reapplied the file: `AIName` = `SmartAI`
+for the 10 trash entries, 17 script rows present, and `World initialized in 0 minutes 9 seconds`.
+
+Still deferred (recorded, not faked): the three boss AIs (`Azureblade`/`Umbrelskul` unported in this tree, in `stefalwow`
+and upstream alike), `Sindragosa`'s three dead teleport options, the four cosmetic book copies and the five `Archival
+Parchment` goobers. Item 148 (the crash loop) is the only open item with the bots off.
