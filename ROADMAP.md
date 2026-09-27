@@ -4155,3 +4155,22 @@ longer blocks the route - and the cause was not what the ticket said.**
 New key: `Bot.Questing.AbandonUnwantedQuests` (default 1; `worldserver.conf.dist:4758`, 39-line block; the live config is
 untouched). The migration took the **free, newer id `2026_09_27_03`** - and the preflight added after today's incident
 validated it on the way in (the deploy proceeded with no complaint, which is the pass case).
+
+### 126. The residual deaths (dispatched as `DeathFrontline`)
+
+`step_kills_bot` is the ledger's largest live bucket (85 rows / 408 hits). Items 115 and 118 cut the *rate* by 83 % (18 -> 3
+writes per 20 minutes) without eliminating the cause, and item 125 just freed the log slots those dead quests occupied - so
+what is left is the *residual*, and the evidence already frames two questions:
+
+1. **Why does item 101's pack guard never fire?** The live log has **0** `refused before engaging` lines while carrying
+   ~3 269 `takes the pack fight` decisions and ~746 `holds off the pack`. Is that guard **dead code** (a bug) or **superseded
+   by design** (patch 0136's rule is to engage a pack the quest requires)? A proven "by design", with the patch that made it
+   so, is a valid and useful answer.
+2. **What is the current frontline** - which guides/steps kill, with the target's spawn density, elite flag and level delta,
+   and whether the **retreat** (item 106) fires before the death. The measured case to include is Eastern Plaguelands
+   **step 20** (a `kill` for quest **27371**), which killed three bots 3x each today.
+
+Only then a fix, and only one the numbers support - a camp-size gate on the approach, an elite check, or a retreat/re-engage
+interaction - with negative controls that a single target behaves exactly as before and that a **quest-required** pack is
+still engaged (otherwise the route would stall). If the honest conclusion is that the residuals are ordinary risky fights
+and the machinery is already right, that is the answer to prove with the rate.
