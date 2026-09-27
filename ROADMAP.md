@@ -1414,6 +1414,29 @@ objective's entry*. The three broken quests lack exactly that: 26674 needs 315's
 `creature_template.KillCredit1 = 43860`; 26777 needs the same from the censer's summoned 43925 Soothing Incense Cloud
 (its real spirit 43923 exists unlinked). A slice now owns staging and verifying it (`KillCreditWiring`).
 
+**The world-data half shipped too (2026-09-26, `local_sql_fixes/world/2026_09_26_11_world_quest_item_objective_credit.sql`,
+commit `628c0f8`, the `KillCreditWiring` slice).** Scope, deliberately: **one `event_scripts` row and two
+`creature_template` columns** - no spawns, no NPCs, no new templates. The file's header carries the per-row evidence;
+in short:
+
+* **26674**: the ring's on-use 82029 is `SEND_EVENT` 25759 and `event_scripts` 25759 was missing, which killed the whole
+  effect - and it is *this DB's own idiom*, proven by all **13 of 13** items whose on-use spell is a `SEND_EVENT` having
+  such a row, every one carrying `command 8` (`SCRIPT_COMMAND_KILL_CREDIT`). The row now credits 315. Verified live on the
+  slice's stack (`used quest item 59363 (spell 82029) on 'Stalvan Mistmantle' (entry 315) for quest 26674 [guide]` ->
+  objective 1, COMPLETE) - with the caveat below.
+* **26720**: the *spawned* Lurking Worgen (43814) now names the credit placeholder its objective uses (`KillCredit1 =
+  43860`), the same way 26778/26779's real creatures name theirs - **and** it had `UNIT_FLAG_IMMUNE_TO_PC`, so
+  `IsValidAttackTarget` refused a player: the before-log is the bot *interacting* with it every tick (the friendly
+  branch, crediting nothing), which is why wiring the credit alone would not have helped. One bit cleared
+  (`IMMUNE_TO_NPC` kept - it only stops NPC attackers). After: the bot attacks, kills, and `turned in quest 26720`.
+* **26777**: the spawned Forlorn Spirit (43923) names its placeholder (43930); after the row the bot kills spirits at the
+  objective point and the objective reaches **5/5**, quest COMPLETE.
+
+**One nuance it left open, honestly:** 26674's credit fires only if the objective's creature *exists* - the delivered row
+is just the `event_scripts` credit, and the working rows of the family pair the credit with `command 10`
+(`TEMP_SUMMON_CREATURE` of the same entry, retail's shape for 'the item makes the quest target appear'). The slice chose
+the smallest wiring and demonstrated the credit with a test-fixture spawn; if 26674 should be completable on the live
+world, adding `command 10` for 315 to that row is the one-line follow-up.
 **Same family, no live row yet** (the item's own spell *creates* the objective, so no target can exist before the item
 is used, while the item path requires one): 22693 -> 8490 (`SUMMON` 16364 == the objective), 44889 -> 13545 (`SUMMON`
 33000), 44959 -> 13576 (`KILL_CREDIT2` 33165), 22955 -> 9294 (`KILL_CREDIT` 88791). None is in a band the pool runs;
