@@ -230,6 +230,43 @@ CLASSDEX_EXTRA_STEPS = {
           (201427, 162794)],  # Annihilation -> in front of Chaos Strike
 }
 
+# The healer's heal priority lists (roadmap item 96, the item's rank-1
+# recommendation: "a healer that heals the party, tank-first, its list authored
+# in SQL").
+#
+# They have to be injected here and not taken from the SBA data, because that
+# data **ships no heal button at all**: `AssistedCombat*` is Blizzard's *damage*
+# rotation, so a healer specialization's compiled list is its damage list (holy
+# priest 257 = Silence, Desperate Prayer, Fortitude, Shadow Word: Pain, Holy Nova,
+# Holy Word: Chastise, Smite) and no bot of any spec could heal a party member
+# before this. Every id below was reviewed against the client's own data
+# (`dev-tools/wowdb2`: the spell's name from SpellName and a SPELL_EFFECT_HEAL /
+# SPELL_AURA_PERIODIC_HEAL effect from SpellEffect) - the same bar the utility
+# steps above were held to.
+#
+# The order is the *priority*: instant and cheap first (Renew, Riptide, the HoTs),
+# the slow expensive button behind them. The band that makes each step mean
+# something is not here - it is the condition row in
+# local_sql_fixes/characters/2026_09_27_00_characters_bot_rotation_healer.sql
+# (`target_type = 3` + `target_hp_max` + `target_aura_missing`), which the world
+# server loads. The step and its row are one unit: a step without a row would be
+# cast on the bot itself (`target_type` defaults to self for a positive spell),
+# and a row without a step is dead data.
+#
+# They sit at the front of the list, ahead of the damage fillers: the runtime
+# casts the first step whose gates pass, so a heal parked behind an always-ready
+# damage button would never be evaluated while the bot had something to hit -
+# a healer that DPSes through a dying tank. They are inserted *before*
+# `apply_utility`, so the class interrupt and the self-defensive still outrank a
+# heal (the reference's own ordering: emergency > heal > damage).
+HEALER_STEPS = {
+    257: [139, 33076, 2061],           # holy priest: Renew, Prayer of Mending, Flash Heal
+    256: [17, 139, 2061],              # discipline priest: Power Word: Shield, Renew, Flash Heal
+    65:  [19750, 85673],               # holy paladin: Flash of Light, Word of Glory
+    264: [61295, 8004],                # restoration shaman: Riptide, Healing Surge
+    105: [774, 33763, 8936, 18562],    # restoration druid: Rejuvenation, Lifebloom, Regrowth, Swiftmend
+}
+
 
 def build_rotations(dbc_dir):
     """Return {spec_id: [spell_id, ...]} in SBA priority order (deduplicated)."""
@@ -360,6 +397,32 @@ def emit_sql(rotations, min_levels, baseline, baseline_levels, out_path):
         f.write("\n".join(lines) + "\n")
 
 
+def inject_heal_steps(rotations):
+    """Put each healer specialization's heal list at the front of its rotation.
+
+    Mutates `rotations` in place and returns {spec_id: (present, missing)}: which
+    of the authored heals the SBA list already carried and which this compiler had
+    to add. The *baseline* rotations are built from the SBA data before this runs,
+    so a level-1..9 bot cannot inherit a heal whose condition row is a band it has
+    no business holding.
+
+    A heal the SBA list does not carry is still put at the front (never appended):
+    the step is the only thing its condition row can gate, and behind an
+    always-ready damage filler it would never be evaluated.
+    """
+    injected = {}
+    for spec, heals in HEALER_STEPS.items():
+        ordered = rotations.get(spec)
+        if ordered is None:
+            continue
+
+        present = [spell for spell in heals if spell in ordered]
+        missing = [spell for spell in heals if spell not in ordered]
+        rotations[spec] = list(heals) + [spell for spell in ordered if spell not in heals]
+        injected[spec] = (present, missing)
+    return injected
+
+
 def apply_utility(rotations, spec_class):
     """Prepend the class interrupt and insert its defensive into every rotation.
 
@@ -453,6 +516,11 @@ def main():
     baseline = build_baseline_rotations(rotations, min_levels, args.dbc)
     baseline_levels = compute_baseline_levels(baseline, args.dbc)
 
+    # The healer's heal lists (roadmap item 96) go in before the utility, so the
+    # class interrupt and self-defensive still outrank a heal, and after the
+    # baseline, which must stay a *damage* list a level-1..9 bot can use.
+    heals = inject_heal_steps(rotations)
+
     # Utility (interrupt + defensive) is added to the specialization rotations
     # only, and after the baseline has been derived from the SBA data, so the
     # level-1..9 baseline cannot inherit an ability that unlocks much later.
@@ -463,6 +531,14 @@ def main():
 
     total = sum(len(v) for v in rotations.values())
     print("compiled %d specialization(s), %d unique spell step(s)" % (len(rotations), total))
+
+    heals_total = sum(len(v) for v in HEALER_STEPS.values())
+    print("injected %d heal step(s) into %d healer specialization(s)" % (heals_total, len(heals)))
+    for spec in sorted(heals):
+        present, missing = heals[spec]
+        print("  spec %5d: %s (SBA carried %s; added %s)"
+              % (spec, HEALER_STEPS[spec],
+                 present or "-", missing or "-"))
 
     utility_total = sum((1 if u["interrupt"] else 0) + (1 if u["defensive"] else 0) for u in utility.values())
     print("added %d utility step(s) to %d specialization(s)" % (utility_total, len(utility)))

@@ -45,7 +45,11 @@ DEALLOCATE PREPARE bot_rotation_stmt;
 CREATE TABLE IF NOT EXISTS `bot_rotation_condition` (
   `spec_id`             INT UNSIGNED     NOT NULL,
   `spell_id`            INT UNSIGNED     NOT NULL,
-  -- 0 = none, 1 = current victim, 2 = self
+  -- 0 = none, 1 = current victim, 2 = self, 3 = a party member that needs the
+  -- spell (roadmap item 96: the healer's target - the tank first, else the lowest
+  -- health; `BotRotationMgr::ResolvePartyHealTarget` applies the band in
+  -- `target_hp_max` and the "already healed" aura in `target_aura_missing`, and
+  -- only the party's healer inside an instance can reach the kind)
   `target_type`         TINYINT UNSIGNED NOT NULL DEFAULT 1,
   -- Hostile units within 10y of the target (0 / 255 = no gate)
   `min_targets`         TINYINT UNSIGNED NOT NULL DEFAULT 0,
