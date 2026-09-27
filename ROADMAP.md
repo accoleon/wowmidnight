@@ -2623,3 +2623,45 @@ budget, `KillTimeout = 60 s`), no cursor move, no ledger row. The threshold and 
 beside `HazardAvoidCount`, and a single death still resumes the step (the slice's control). This is the pool's
 Duskwood failure mode: the guide bands are wide (`Duskwood (10-70)`) while the content is 20-25, so a level-15 bot
 was handed a step it cannot survive - the *selection* side of that stays open (the roadmaps band note).
+
+### 94. A bot must take the specialization its queued role needs, and rotate for it
+
+**Reported by the user while testing the finder (2026-09-27):** *"Garth, the warrior tank, seems to be still in a
+DPS spec and not switched specializations to `Protection` despite queuing as tank. Bots queuing up as specific roles
+need to switch to those roles and use the appropriate rotations for those specs to perform those tasks."*
+
+**Why it happens.** A bot never picks a specialization: it keeps the client's **pre-spec "initial"** one for its class
+(live: `Garth` warrior `primarySpecialization = 1446`, `Sparky` mage 1449, `Shank` rogue 1453, `Quiver` hunter 1448 -
+against the human `Amelia` paladin `65`). Below level 10 `BotRotationMgr` falls back to the compiled **class baseline**
+(patch 0014) and above it to the **class default** spec via `bot_rotation_spec` (Fury for a warrior, patch 0025-era
+work) - so a bot queued as *tank* fights with a Fury priority list, no shield, no tanking kit, and the gear advisor
+scores it as Fury too.
+
+**What has to exist** (all four, or the role is cosmetic):
+1. **a role -> spec map per class** - the same class-capability table the finder already uses
+   (`BotLfgMgr::AllowedLfgRoles`, mirroring `LFGMgr::FilterClassRoles` from `ChrSpecialization.db2`) already knows which
+   roles a class can fill; it needs the spec that fills each one (tank -> Protection, healer -> the class's heal spec,
+   damage -> its dps spec). A rogue can only ever be damage - that is a property of the class, not a failure.
+2. **applying the spec server-side** - the bot has no talent UI, so the server must set the specialization and learn
+   the kit the way a real character would (`Bot.Rotation.LearnSpells` already teaches a spec's spells, patch 0013); the
+   open question is the *default talents* and the spec's passives, and whether `Player::SetSpecialization` is the right
+   entry point on this branch.
+3. **the rotation for that spec** - the compiled SBA lists are already per spec (`bot_rotation` holds every spec), so
+   the work is selecting the *role's* spec instead of the class default, and keeping `character_bot_rotation`'s
+   per-bot override authoritative when set.
+4. **the gear advisor follows the spec** - `bot_gear_ruleset` is per spec already, so once the spec changes the autogear
+   re-scores (a Protection ruleset wants stamina/armour, not strength/crit).
+
+**Reference implementations, all three present on this machine** (read them for the patterns, not for code to copy):
+- **`/home/accoleon/wowmidnight/Voidspark`** - a **12.x TrinityCore playerbot** (its `config/playerbot.conf` and the
+  `TrinityCore-12.0.7-PlayerbotV2-EasyPack` dist), i.e. the closest to this tree; check how it picks and applies specs
+  and how its rotations are keyed.
+- **`/home/accoleon/WoWWrath/azerothcore-wotlk/modules/mod-playerbots`** - the AzerothCore module, the mature
+  reference for role/spec/talent handling (its `RandomPlayerbotFactory` and spec/role tables).
+- **`/home/accoleon/wowmidnight/stefalwow`** - the sibling fork this repo already ported Chromie Time from; check
+  whether it has spec/talent handling worth taking the same way.
+
+**Acceptance**: a bot queued as **tank** enters the instance in a tank specialization with that spec's rotation and
+gear; **healer** and **damage** likewise; a class that cannot fill the role is never assigned it (the finder already
+refuses that); and a bot with an explicit `.bots rotation` override keeps it. Open-world questing behaviour is
+unchanged.
