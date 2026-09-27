@@ -2875,3 +2875,39 @@ policy debate.**
   `Bot.Test.Class = 1`, and a warrior has no heal spec) - so the healer work needs a created healer; and
   `BotLfgMgr.cpp:115`'s lock wording still says *"a Chronie Time timeline outside its era"* for `HAS_RESTRICTION`,
   which commit `097bb42301` made wrong for two of its three causes (folded into `EraMatch`).
+
+**Item 94 shipped and live (`b9b9cd2623`, deployed + verified): a queued role takes its specialization *and its kit*.**
+- The role -> spec map is **derived, not a table**: `BotRotationMgr::GetRoleSpec(class, role)` walks the class's
+  specializations below `INITIAL_SPECIALIZATION_INDEX` (bounding on `MAX_SPECIALIZATIONS` would make the `Initial`
+  pseudo-spec a *damage* candidate) and matches with **literally the expression `AllowedLfgRoles` builds its mask from**,
+  so the map cannot drift from the finder's own filter; a candidate with no compiled `bot_rotation` list is skipped
+  (taking one would trade a working rotation for auto-attack). Startup log, all 13 classes:
+  `Bot role -> spec map (class: role->spec): 1:Tank->protection|Dps->fury, 2:Tank->protection|Healer->holy|Dps->retribution, ...`
+- **Applied through the core's own path**: there is no `Player::SetSpecialization` on this branch - it is
+  `Player::ActivateTalentGroup(ChrSpecializationEntry const*)`, which sets the primary spec and talent group,
+  `RemoveSpecializationSpells()` then `LearnSpecializationSpells()` (abilities, passives, stances) and mastery; **then**
+  the new spec's compiled rotation spells are taught (`EnsureSpellsKnown`) **before** the rotation is selected - the
+  user's "load-bearing" point, satisfied. Idempotent, in-combat deferred, below level 10 untouched, `.bots rotation`
+  pin still wins. The A side reproduced the report: a warrior queued as *Tank* kept `primarySpecialization 1446` and the
+  Fury rotation, casting `23881 Bloodthirst`.
+
+**Item 97 shipped (`a88aac8edb`, deployed): route selection respects the content's *real* level - and its own result is
+that this was *not* the live killer.** `quest_template.ContentTuningID` / `creature_template_difficulty.ContentTuningID`
+resolved via `sDB2Manager.GetContentTuningData` give a guide's true band, and the labels lie badly (Stormsong `(10-70)`
+is really **30..60**, Twilight Highlands `(30-70)` is **30..35**); selection, the chain walk and the resume path now
+refuse a guide whose content starts above the bot, and a bot inside its band keeps its cursor. `Bot guide content
+levels: 571 guide(s) resolved from 30300 step row(s)`.
+**But the live `step_kills_bot` rows sit in guides whose band *contains* those bots' levels** (Duskwood/NST/Cape =
+10..30 for level-15 bots), so this fix does not prevent them. The log names the real cause:
+`attacking 'Kurzen Jungle Fighter' (entry 937, level 30 (for this bot 19), bot level 19)` - **absolute** level-30 mobs,
+i.e. item 45's creature-scaling gap (`Creature::ApplyLevelScaling` passes empty flags to `GetContentTuningData`, so a
+spawn keeps its absolute level instead of scaling to its viewer). That is the user's call in the core, so it is worked
+around bot-side:
+
+### 101. A step whose targets are far above the bot must not be walked into
+
+Dispatched as `StepLevelGuard`. The band check cannot see it (the band contains the bot's level), so the guard is on the
+step's *targets*: resolve their absolute level (the data item 97 proved reachable) and **defer or skip** the step when
+it exceeds the bot's by more than a configurable delta - *before* the first death, with the existing `step_kills_bot`
+counter left as the last resort. The slice must also report what the *core* fix (item 45's empty flags) would change,
+so the trade can be put to the user.
