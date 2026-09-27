@@ -4053,3 +4053,21 @@ reason (`route_left`), which fits the existing write path but stretches the ledg
 column to `character_bot_route`, which is where the cursor and the give-up set already live - the clean home, but it is a
 **migration**, and after today's incident (item 123) a migration is a deliberate act, not polish. Recorded for that decision
 rather than done now.
+
+**Item 122's third fix verified live (closing the arm its own slice left PARTIAL).** The slice proved the *BEFORE* half - a
+marker appended to `6391/prereq_missing`'s `detail` at 15:42:10 was **gone** after the unpatched writer touched the row - and
+confirmed the migration applies idempotently and the patched server runs, but its *clean same-row re-arm* was defeated by run
+collisions. That is the arm the live stack can supply, so it was run there:
+
+```
+BEFORE  27450/no_drop_source/1/1   occ=10  last=16:01:46  proof=NULL
+set     proof='CLASSIFIED (item 122 live check)'  (as a triage pass would)
+AFTER   27450/no_drop_source/1/1   occ=13  last=16:14:17  proof='CLASSIFIED (item 122 live ...'
+        verdict: detail FROZEN (proof kept)
+```
+
+**Three live re-arms in fifteen minutes** (10 -> 13), the proof intact, and `detail` **not** overwritten - the exact fixed
+behaviour, on the real fleet rather than a fixture. The test then cleaned up after itself: the synthetic `proof` was cleared
+and its marker stripped from `detail` (the freeze had preserved it, which is the fix working), leaving the row with its own
+text, `proof = NULL`, `occurrences = 13` and **nothing synthetic anywhere** (`SELECT COUNT(*) ... WHERE detail LIKE '%live
+check%' OR proof LIKE '%live check%'` -> 0).
