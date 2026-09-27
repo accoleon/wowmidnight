@@ -3331,3 +3331,28 @@ quest 26736 ... 'objective_no_credit'`) and its binary pair is recorded by md5. 
 work: the live config **must gain `Bot.Questing.TravelTimeout` at promotion** or every tick logs `Missing name ...` (the
 240 s default still applies - proven by the arrival line's `budget 240000 ms`), and **a fresh slice stack runs the *image*
 binary, which lacks item 103's `click` path** - so a click-step test needs a `dev-loop` deploy first, not just a stack.
+
+**Item 111 solved (`64de2730e0`): `reward_rejected` explained, all 7 rows classified and closed, and the key kept with a
+reason.** Two writers: the creature arm (`DoTurnIn`) and the **gameobject arm** (`UseGameObjectQuestSource(..., turnIn=true)`)
+- the latter wrote the 26753 row. `DescribeRewardRejection` replays `HandleQuestgiverChooseRewardOpcode`'s gates one by one,
+and the one that mattered is subtle: **for a gameobject the core measures no distance** - `IsAtInteractDistance` is a
+containment test against the **display box** (5.5555 yd for a `QUESTGIVER`) **unless `GetSpellForLock` returns a spell the
+*bot itself* knows whose `OPEN_LOCK` effect matches the object's lock**, in which case that spell's range replaces it (the
+arch's lock is `LOCKTYPE_OPEN_KNEELING`, so a bot with such a spell gets 5.0 yd). The controller, meanwhile, decided 'in
+range' with `bot->GetDistance(go) <= BOT_GAMEOBJECT_RANGE` - and `GetDistance` **subtracts the combat reach** (1.5 yd) - so
+it offered the reward at a raw 5.46 yd while *reporting* "3 yd away". That mismatch is the bug. Worst of all, on the
+gameobject arm a false return made `DoTurnIn` call `Advance`, so the quest **stayed COMPLETE forever** and its successors
+recorded `prereq_missing` (live: `prerequisite quest 26753 not rewarded (it is complete)`) - the cascade mechanism, named.
+The fix closes in before giving up and makes the detail name the gate **and** the condition inside it.
+
+**The reward *picker* is exonerated**: none of the 7 rows can involve `PickBestQuestReward`, because all five quests carry
+**zero** reward choices in the world DB (verified). Breakdown: **5 rows / 12 hits** were **stale enders** (a rewind's
+`LastInteractNpcId` winning over the quest's real ender - fixed by 0079/item 60), **1 row / 1 hit** the **storage gate**
+(the backpack was genuinely full - fixed by the item-60 precheck), **1 row / 3 hits** the **gameobject interact gate** (this
+slice). All 7 rows are now closed with that classification in their `detail`.
+
+**The key is kept, deliberately**: `reward_rejected` is the *only* trace of a refused reward transfer - the core's
+`HandleQuestgiverChooseRewardOpcode` gates are **silent returns** and nothing else logs them - and its name is not wrong.
+The slice considered renaming it (`reward_refused` would read better, since 'rejected' sounds like the bot declined) and
+argued the churn across `.bots problems`, the ledger SQL, the docs and item 56's gate list is not worth it. That is the
+right kind of judgement to record: the key stays, its detail stays honest.
