@@ -4957,6 +4957,13 @@ patches**; every item below has its evidence in `ROADMAP-done.md`.
 
 ## Open from that day's work
 
+- **A third untargetable-hostile prop needs a human's call: `Cosmetic Barrier Stalker` (196211).** The item-153 slice found
+  it by correcting the audit with a *working* instrument (`Logger.entities.unit=2`, which logged `AttackerStateUpdate: ... for
+  205 dmg` at `Unit.cpp:2338`): the audit's own "inert" probe had counted log lines *naming* the creature, and a prop a bot
+  cannot target emits none while it is being hit - hence 245 such lines for `Polymorphic Rune` and 64 for `Errant Pages` where
+  the audit read silence. 196211 is the same shape and is deliberately *not* changed: unlike the rune (a trap per the guide)
+  and the Pages (pure animation), nothing names what it should do. One decision, then it is a one-row fix like 153's.
+
 - **150 - the deaths are not yet reduced, and the honest next lever is known.** Arm A 12 deaths vs arm B 17 (small
   samples, so "no reduction", not a regression); what is proven is that the three retreat mechanisms fire and that
   `attacker still on` fell 15 -> 11. The structural conclusion: these are ordinary risky fights a **solo, unhealed,

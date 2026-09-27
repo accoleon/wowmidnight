@@ -12,6 +12,18 @@ anything they answer.
 **Read this before adding Azure Vault content.** It says what already works, so the next surprise is a line in this
 table rather than another round trip.
 
+> **Correction (2026-09-27, item 153):** this audit calls `Polymorphic Rune` (195638) and `Errant Pages` (196205)
+> **"INERT"** triggers. That is **wrong**: both ran `AggressorAI` and meleed players for 119-432 damage per swing, and the
+> audit's "measured inert" probe could not have seen it - it counted log lines *naming the creature*, and a bot that
+> cannot target the prop emits none while it is being hit. The instrument that works is `Logger.entities.unit=2`, which
+> logs `AttackerStateUpdate: Creature-0-1-2515-0-196205-... attacked Player-1-... for 205 dmg` (`Unit.cpp:2338`):
+> **245** such lines for 195638 and **64** for 196205 on a slice stack with a bot standing on each, and **0** lines in
+> which a bot targets either prop. Item 153 fixed both
+> (`2026_09_27_13_world_azure_vault_polymorphic_rune_trap.sql`): 195638 is now the SmartAI polymorph ground trap the
+> icy-veins guide describes ("circles on the ground ... polymorph you for 20 sec ... a small grace period to get out of
+> the circle ... also dispellable"), 196205 is `NullCreatureAI`. The two table rows and section 6 are corrected in place;
+> `Cosmetic Barrier Stalker` (196211) is the third entry of the same shape and is deliberately left for a human.
+
 Evidence sources: live world DB (`wowmidnight-db`, read-only), client DB2s via `dev-tools/wowdb2`
 (`data/dbc/enUS`), the live branch's source (`trinitycore/`, branch `bots`), a purpose-built slice stack
 (`azurevaultsweep`, logs archived under `stacks/azurevaultsweep-logs-20260927-130248/`), and the worldserver's own
@@ -74,13 +86,13 @@ Column notes for the creature table below. `uf1/uf2/uf3` are the *effective* `un
 | 194715 | Book of Translocation | 3 | 340.5..340.5 | 35 Villian (FRIENDLY) | IMMUNE_TO_PC + IMMUNE_TO_NPC | REGEN_POWER + UNTARGETABLE_BY_CLIENT | UNK0* + FORCE_HIDE_NAMEPLATE | 0 | AggressorAI | - | 0 | 1 | - | none anywhere | BROKEN - menu 29009/29011/29012/29013 "Proceed onward." with no handler. defer 141 |
 | 195432 | Book of Translocation | 1 | 426.7..426.7 | 35 Villian (FRIENDLY) | IMMUNE_TO_PC + IMMUNE_TO_NPC | REGEN_POWER + UNTARGETABLE_BY_CLIENT | UNK0* + FORCE_HIDE_NAMEPLATE | 0 | AggressorAI | - | 0 | 1 | - | none anywhere | BROKEN - npcflag=1 GOSSIP with NO creature_template_gossip row at all: right-click opens nothing. defer 141 |
 | 195434 | Book of Translocation | 1 | 426.3..426.3 | 35 Villian (FRIENDLY) | IMMUNE_TO_PC + IMMUNE_TO_NPC | REGEN_POWER + UNTARGETABLE_BY_CLIENT | UNK0* + FORCE_HIDE_NAMEPLATE | 0 | AggressorAI | - | 0 | 1 | - | none anywhere | BROKEN - npcflag=1 GOSSIP with NO creature_template_gossip row at all: right-click opens nothing. defer 141 |
-| 195638 | Polymorphic Rune | 64 | 342.5..508.1 | 16 Monster | UNINTERACTIBLE | NOCOMBATLOG_NPCS* | UNK0* + UNK23 + FORCE_HIDE_NAMEPLATE | 0 | AggressorAI | - | 0 | 1 | - | none anywhere | INERT trigger (measured: 30 s on its spawn, 0 log lines naming it) - hostile faction 16 + UNINTERACTIBLE + no script; the polymorph-trap mechanic is absent; needs a client to settle. x64 |
+| 195638 | Polymorphic Rune | 64 | 342.5..508.1 | 16 Monster | UNINTERACTIBLE | NOCOMBATLOG_NPCS* | UNK0* + UNK23 + FORCE_HIDE_NAMEPLATE | 0 | AggressorAI | - | 0 | 1 | - | none anywhere | **CORRECTED, and now FIXED (item 153): it is a polymorph ground trap that was fighting.** `UNIT_FLAG_UNINTERACTIBLE` stops *being attacked* (`Unit.cpp:8602`, `Object.cpp:2385`) but not *attacking* (`Creature.cpp:2111` checks only the victim), so the empty `AIName` + hostile faction 16 made it `AggressorAI` and it **meleed** - measured **245** hits of 119-432 dmg on a bot standing on it, 0 log lines with a bot targeting it. The icy-veins guide describes it exactly ("circles on the ground ... polymorph you for 20 sec ... a small grace period to get out of the circle ... also dispellable"); item 153 implements that: `AIName='SmartAI'`, `REACT_PASSIVE` on spawn, then a 3 s-grace cycle casting **386368** (chicken polymorph, `MECHANIC_POLYMORPH`, MAGIC-dispellable, `SpellDuration` 20 s on diff 0/2) on players still within 4 yd. After: 0 melee lines, cast verified |
 | 196102 | Conjured Lasher | 16 | 594.3..595.2 | 16 Monster | UNK_6 + SKINNABLE* | REGEN_POWER | 0 | 0 | AggressorAI | - | 0 | 1 | - | none anywhere | OK as a body - hostile, template aura 177645 "Submerged"; NO SPELLS: Mystic Vapors missing. NOTE unit_flags 67108928 is SKINNABLE / UNK_6, NOT rooted (and the core strips SKINNABLE) - item 140s "rooted" reading was wrong |
 | 196115 | Arcane Tender | 2 | 594.3..594.5 | 16 Monster | UNK_6 + SKINNABLE* | REGEN_POWER | 0 | 0 | AggressorAI | - | 0 | 1 | - | none anywhere | HALF-BROKEN - the second Arcane Tender generation has NO ScriptName (no reference row either) while 191164 has npc_arcane_tender |
 | 196116 | Crystal Fury | 6 | 425.2..508.5 | 14 Monster | 0 | 0 | 0 | 0 | AggressorAI | - | 0 | 1 | - | none anywhere | FIXED by this slice (2026_09_27_08): was faction 0 -> core forced 35 (friendly, inert); now 14 |
 | 196117 | Crystal Thrasher | 2 | 425.7..508.2 | 16 Monster | UNK_6 | REGEN_POWER | 0 | 0 | AggressorAI | - | 0,2 | 1 | - | none anywhere | OK - hostile Crystal Thrasher, no aura stun, fights normally (this is the one the bot already fought before any fix) |
-| 196205 | Errant Pages | 3 | 509.2..509.6 | 14 Monster | UNINTERACTIBLE | REGEN_POWER + NOCOMBATLOG_NPCS* | UNK0* + UNK23 + FORCE_HIDE_NAMEPLATE | 0 | AggressorAI | - | 0 | 1 | - | none anywhere | INERT trigger - hostile faction + UNINTERACTIBLE + aura 387789, no script; not probed individually (same shape as 195638) |
-| 196211 | Cosmetic Barrier Stalker | 2 | 334.3..416.6 | 14 Monster | UNINTERACTIBLE | REGEN_POWER + NOCOMBATLOG_NPCS* | UNK0* + UNK23 + FORCE_HIDE_NAMEPLATE | 0 | AggressorAI | - | 0 | 1 | 387834,387835 | none anywhere | INERT trigger - cosmetic barrier, spawn auras 387834/387835, no script; not probed individually |
+| 196205 | Errant Pages | 3 | 509.2..509.6 | 14 Monster | UNINTERACTIBLE | REGEN_POWER + NOCOMBATLOG_NPCS* | UNK0* + UNK23 + FORCE_HIDE_NAMEPLATE | 0 | AggressorAI | - | 0 | 1 | - | none anywhere | **CORRECTED, and now FIXED (item 153): it was fighting too.** Same shape as 195638 and the same bug: **64** measured melee hits (119-432 dmg) on a bot standing on it, 0 lines with a bot targeting it - 387789 is a cosmetic aura (`SPELL_EFFECT_SPAWN` 46 + `AURA_DUMMY`), so ALL of its damage was melee. Its wowhead page lists no abilities and no location and neither guide describes it, so there is nothing to implement faithfully: minimal non-aggression fix, `AIName='NullCreatureAI'` (REACT_PASSIVE + `SetCanMelee(false)`, `PassiveAI.cpp:32-36`). After: 0 melee lines |
+| 196211 | Cosmetic Barrier Stalker | 2 | 334.3..416.6 | 14 Monster | UNINTERACTIBLE | REGEN_POWER + NOCOMBATLOG_NPCS* | UNK0* + UNK23 + FORCE_HIDE_NAMEPLATE | 0 | AggressorAI | - | 0 | 1 | 387834,387835 | none anywhere | **THIRD entry of the same shape on this map (faction 14 + UNINTERACTIBLE + empty AIName + no script + `AggressorAI`), NOT touched by item 153** - the user reported two props and neither guide describes this barrier or its intent, so it is a human decision, not a silent change. Item 153's census (395 spawned entries are hostile + UNINTERACTIBLE + `AggressorAI`; 392 of them with no script/spells/summon) puts it in the same class as the two above, and it is the same kind of trap/barrier prop |
 | 196693 | Shimmering Geode | 3 | 157.8..157.8 | 14 Monster | IMMUNE_TO_PC + IMMUNE_TO_NPC | REGEN_POWER + UNTARGETABLE_BY_CLIENT | UNK0* + FORCE_HIDE_NAMEPLATE | 0 | AggressorAI | - | 0 | 1 | - | none anywhere | by design - IMMUNE_TO_PC + IMMUNE_TO_NPC crystal prop (Umbrelskul room), inert |
 | 197081 | Sindragosa | 1 | 594.5..594.5 | 35 Villian (FRIENDLY) | 0 | REGEN_POWER | 0 | 0 | AggressorAI | - | 0 | 1 | - | none anywhere | PARTIAL - gossip 29759 has 3 teleport options with no handler (agent 0 OptionNpc/GossipNpcOptionID/SpellID all empty) and she is spawned from the start rather than after Leymor; destinations absent (spell_target_position has no map-2515 row). see gaps G2 |
 | 197643 | Icy Crystal | 1 | 342.5..342.5 | 35 Villian (FRIENDLY) | IMMUNE_TO_PC + IMMUNE_TO_NPC + UNINTERACTIBLE | UNTARGETABLE_BY_CLIENT | UNK0* + FORCE_HIDE_NAMEPLATE | 0 | AggressorAI | - | 0 | 1 |  | none anywhere | by design - IMMUNE_TO_PC / IMMUNE_TO_NPC, creature_template_movement HoverInitiallyEnabled 1, no script |
@@ -212,8 +224,8 @@ The reference's trash families and what this world DB can do with them:
 | `Shrieking Whelp` | 187159 (3) / 188100 (3) | hostile, on waypoint patrols; no script, so the guide's `Shriek` (the cast that pulls the room) does not exist |
 | `Bubbling Sapling` | 191313 (12) | the only family that legitimately *wanders*: spawn `MovementType 1` (RANDOM) with `wander_distance 3` |
 | post-Book trash: `Arcane Construct`, `Astral Attendant`, `Vault Guard`, `Scalebane Lieutenant`, `Drakonid Breaker`, `Nullmagic Hornswog`, `Tarasek Looter`, `Unstable Curator`, `Rune Seal Keeper`, `Arcane Elemental` | 186740, 189555, 190510, 191739, 187240, 187246, 187242, 187154, 187155, 186741 | hostile, `AggressorAI`, no aura, no script: they **aggro, chase and melee correctly** (measured: a bot teleported into the post-Book area was attacked by an `Unstable Curator` and a `Crystal Thrasher` before any fix). They **cast nothing**: no `creature_template_spell` row exists for any of them, so no `Piercing Shards`, `Splintering Shards`, `Arcane Bolt`, `Waking Bane`, `Heavy Tome`, `Icy Bindings`, `Arcane Bash`, `Ice Cutter`, `Spellfrost Breath`, `Shoulder Slam`, `Bestial Roar` or `Null Stomp` - gap G1 |
-| `Polymorphic Rune` 195638 (64) | | mechanically **inert**, measured: a bot standing on its spawn (`-5279.4, 1043.9, 508.1`) for 30 s produced **zero** log lines naming it (nor its entry/guid anywhere in the log) while it fought a `Rune Seal Keeper` 10 m away. It carries `faction 16` (hostile) with `UNIT_FLAG_UNINTERACTIBLE` (so a player cannot attack it) and no script; its template aura `386362` is "Polymorphic Encyclopedia Cosmetic". The guide's polymorph trap mechanic does not exist. **Not touched** - a hostile flag on an inert decorative trigger has no demonstrated user-visible effect, and what the trap should do needs the client |
-| same shape: `Errant Pages` 196205 (3), `Cosmetic Barrier Stalker` 196211 (2) | | `UNIT_FLAG_UNINTERACTIBLE`, no script, spawn-level cosmetic auras (`387789`, `387834`/`387835`). Not probed individually |
+| `Polymorphic Rune` 195638 (64) | | **the audit's "inert" reading was wrong (item 153).** It is a polymorph ground trap and it was **fighting**: a bot standing on its spawn took **245** melee hits of 119-432 damage (`Logger.entities.unit=2` -> `AttackerStateUpdate: Creature-0-1-2515-0-195638-... attacked Player-1-...`, `Unit.cpp:2338`) while **0** log lines showed a bot targeting it, because `UNIT_FLAG_UNINTERACTIBLE` only stops *being* attacked (`Unit.cpp:8602`, `WorldObject::IsValidAttackTarget` `Object.cpp:2385`, `Creature::_IsTargetAcceptable` `Creature.cpp:2650`). The audit's own probe (30 s, counting lines *naming* the creature) could not see that - a bot that cannot target the prop emits no line while it is hit. Why it fought: empty `AIName` + faction 16 (hostile) -> `AggressorAI` (`CombatAI.cpp:32-37`), and `Creature::Update` melees from having a victim (`Creature.cpp:873`). **FIXED** by item 153 (`2026_09_27_13_...polymorphic_rune_trap.sql`), which implements the guide's trap (see the entry row above) |
+| same shape: `Errant Pages` 196205 (3), `Cosmetic Barrier Stalker` 196211 (2) | | `UNIT_FLAG_UNINTERACTIBLE`, hostile faction, empty `AIName`, no script, template cosmetic auras (`387789`, `387834`/`387835`). 196205 is **the same bug and was measured fighting** (64 melee hits); item 153 gives it `AIName='NullCreatureAI'` (the guides do not describe it, so nothing is invented). 196211 is the same shape and is **left alone for a human decision**. After the fix: 0 melee lines from either entry |
 | inert props (by design) | 190517 `Azure Vaults Crystal`, 197643 `Icy Crystal`, 196693 `Shimmering Geode`, 188714 `Small Arcane Rune`, 171322 `Global Affix Stalker` | `IMMUNE_TO_PC + IMMUNE_TO_NPC` or neutral-to-all, or (171322) item 130's friendly non-attackable controller |
 | `Sindragosa` 197081 | | a friendly gossip NPC, spawned from instance start |
 
@@ -248,7 +260,46 @@ Negative control: `187160 = 14`, `187139 = 14`, `196117 = 16`, `196102 = 16`, `1
 unchanged by the migration, and the updater's per-boot data-error pass for **every other entry on the map** is
 byte-for-byte the same before and after.
 
-## 8. Gaps (what this audit could not settle)
+## 8. Item 153's fix: the two untargetable props that were fighting
+
+`local_sql_fixes/world/2026_09_27_13_world_azure_vault_polymorphic_rune_trap.sql` (2 `UPDATE`s, 2 `DELETE`s, 3
+`INSERT`ed `smart_scripts` rows). Verified on slice stack `azureprops` (binary `4a62116b69f0`); the live stack already
+applied it through the updater at `2026-09-27 21:43:09` and the recorded hash matches the file.
+
+Protocol: one arm per worldserver boot (the `Server` log appender opens with mode `w`, so a boot truncates it), the same
+three bots and the same three `.bots teleport <bot> <x> <y> <z> 2515` positions in both arms - `-5343.2 1125.8 508.5` on
+a top-ring `Polymorphic Rune`, `-5293 1098.3 508.5` on a second one, `-5362 1091.9 509.5` on `Errant Pages` - with
+`Logger.entities.unit=2` for the melee half and `Logger.scripts.ai=2` for the trap half. The "BEFORE" arm is the shipped
+file reverted on the slice (`AIName` emptied, the three rows deleted) and re-applied for the "AFTER" arm; nothing else
+differs between the arms.
+
+| | BEFORE (`stacks/azureprops-logs-20260927-144534/worldserver/item153-A-before.log`) | AFTER (`.../item153-B-after.log`) |
+|---|---|---|
+| `AttackerStateUpdate: Creature-0-1-2515-0-195638-...` (Rune melee) | **180** hits, 0-441 dmg | **0** |
+| `AttackerStateUpdate: Creature-0-1-2515-0-196205-...` (Pages melee) | **63** hits, 0-721 dmg | **0** |
+| bot log lines *targeting* either prop (`.bots` rotation) | **0** | **0** |
+| `SMART_ACTION_CAST:: ... casts spell 386368 on target Player-1-...` | **0** | **23** (2 distinct rune guids onto 2 different players) |
+| `Spell 386368 not cast ... the target (Player-1-...) already has the aura` | 0 | **21** |
+| props still present in the world | `Spell: 387789 added to creature Creature-0-1-2515-0-196205-...` | same |
+| other map-2515 mobs still fight (control) | - | `186741` Arcane Elemental melees the bot at the same spot |
+
+The AFTER arm's "already has the aura" lines are the direct evidence that the polymorph is on the player the rune cast it
+on, and the bots' positions drift while polymorphed (they wander). The control line matters: the fix does not make the map
+passive - ordinary hostile trash there still fights.
+
+Both entries are still in the world after the fix - the trap only works because the rune is there, casting every ~3-4 s,
+and the Pages' cosmetic aura is still applied to them on spawn - so the fix is "it stopped fighting", not "it
+disappeared".
+
+**A limitation to know before reading guids in these logs:** the last field of a creature guid in the log
+(`Creature-0-1-2515-0-195638-0000000002`) is a small per-load index, **not** the `creature.guid` (the map's Rune spawns are
+9001812..9001898), and `characters.position_*` is only written on save. So a log line cannot be tied to a specific spawn or
+to a specific live position, and this section deliberately counts "the props" rather than individual spawns. One per-spawn
+observation stayed unexplained for exactly that reason and is not part of the result: with the fix applied, one 40 s window
+in which a bot whose `characters` row was on the sixth top-ring Rune produced neither a melee nor a cast, while the same
+position was caught by the trap in later windows.
+
+## 9. Gaps (what this audit could not settle)
 
 * **G1 - no creature abilities anywhere in modern content.** `creature_template_spell` has 9586 rows in total but
   **5** in 180000-200000, and **none** for this map's 44 entries, so every modern-dungeon trash mob - not just here -
@@ -265,6 +316,33 @@ byte-for-byte the same before and after.
   ("Once you take the Book of Translocation, you will face a few new non-boss-enemies") implies the Book opens the
   path; with the Book's option dead, whether the party can reach that section on foot is untested. The
   `Cosmetic Barrier Stalker` (196211) at z 416.6/334.3 is the barrier the Book probably removes.
-* **G5 - `Polymorphic Rune`/`Errant Pages`/`Cosmetic Barrier Stalker`:** measured inert (or unprobed), hostile-flagged,
-  `UNIT_FLAG_UNINTERACTIBLE`. Settling whether that is a defect needs a client.
+* **G5 - `Polymorphic Rune`/`Errant Pages`/`Cosmetic Barrier Stalker` - SETTLED for the first two (item 153), OPEN for the
+  third.** The audit's "inert" verdict was wrong: the probe counted log lines *naming* the creature, and a prop that cannot
+  be targeted produces none while it hits you. Measured properly (`Logger.entities.unit=2`), 195638 and 196205 meleed a bot
+  standing on them 245 and 64 times. Both are fixed (`2026_09_27_13_world_azure_vault_polymorphic_rune_trap.sql`): 195638 is
+  the guide's polymorph trap (SmartAI, never in combat, 3 s grace then spell 386368 on players still inside), 196205 is
+  `NullCreatureAI`. **Still open:** `Cosmetic Barrier Stalker` (196211) is byte-for-byte the same shape and is left for a
+  human, and the repo-wide class is larger than this map (item 153's census: 395 spawned entries are hostile +
+  `UNIT_FLAG_UNINTERACTIBLE` + `AggressorAI`, 392 with no script/spells/summon - see G7).
 * **G6 - encounter mechanics for Azureblade and Umbrelskul** are absent content, sized by item 138, not by this audit.
+* **G7 - the class `Errant Pages` belongs to, repo-wide (item 153).** Method: for every `creature_template` with
+  `unit_flags & 0x02000000` (`UNIT_FLAG_UNINTERACTIBLE`) that has at least one `creature` spawn, resolve the AI the way
+  `CreatureAISelector` does (script first, then `AIName`, then the permits of `PassiveAI.cpp:39-127`, `CombatAI.cpp:32-37`,
+  `ReactorAI.cpp:21-27`, `GuardAI.cpp:24-30`) and test the faction with the client's own `FactionTemplate` DB2
+  (`FactionTemplateEntry::IsNeutralToAll`/`IsHostileToPlayers`, `DB2Structure.h:1720-1754`). Result: **2992** such entries;
+  **1125** resolve to `AggressorAI`; **395** of those are hostile to players (so they will aggro and melee a player who
+  comes close); **392** of the 395 carry no `ScriptName`, no `smart_scripts` row, no `creature_template_spell` row and are
+  not in `creature_summon_groups` - i.e. no positive evidence of combat intent. This map's members are exactly **three**
+  (195638, 196205, 196211). The counter-examples that are *correctly* passive show what the difference is: a
+  `flags_extra & CREATURE_FLAG_EXTRA_TRIGGER` bit (`World Trigger` 22515, `Headless Horseman - Fire (DND)` 23537) selects
+  `NullCreatureAI` by permit, and a neutral faction (`Falling Boulder` 40708) selects `ReactorAI` - so 22515/23537/40708 are
+  NOT in the class. What the census cannot say is *intent*: `Quivering Egg Sac` (111193, 143 spawns) is a member of the
+  class and looks like a deliberate prop, so it needs a human, not a migration. The other members with the most spawns,
+  i.e. the human-decision list to look at first (`entry name spawns`): `36176 Alliance Sailor` 221, `43228 Stone Trogg
+  Berserker` 216, `111193 Quivering Egg Sac` 143, `48543 Falling Rubble Bunny` 129, `43234 Stone Trogg Geomancer` 125,
+  `218067 Cocoon` 118, `101072 Corrupted Dragon Egg` 111, `46147 Valiona` 82, `59209 Books` 71, `44208 Twilight Strafe
+  Bunny` 69, `113206 Drogbar` 69, `28891 Scarlet Miner` 66, `52608 Twisted Shadow` 65, `100533 Corrupted Egg` 65, and this
+  map's `195638 Polymorphic Rune` 64 (already fixed). The predicate, if it needs re-running:
+  `SELECT ct.entry, ct.name, ct.faction, ct.npcflag, ct.type, ct.flags_extra, ct.AIName, ct.ScriptName FROM
+  creature_template ct JOIN creature c ON c.id = ct.entry WHERE (ct.unit_flags & 0x02000000) <> 0 GROUP BY ct.entry;`
+  then resolve the AI as described and keep the rows whose faction template has `EnemyGroup & 1`.
