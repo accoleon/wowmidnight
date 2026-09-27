@@ -2911,3 +2911,25 @@ step's *targets*: resolve their absolute level (the data item 97 proved reachabl
 it exceeds the bot's by more than a configurable delta - *before* the first death, with the existing `step_kills_bot`
 counter left as the last resort. The slice must also report what the *core* fix (item 45's empty flags) would change,
 so the trade can be put to the user.
+
+**Item 99 solved and live (`3d129f798e` + outer `ead6c1c`): the objective was "handleable" only in appearance.**
+Quest 26736 *Spared from Madness* (Northern Stranglethorn) has three **MONSTER** objectives - `Rescue Berrin Burnquill`
+/ `Emerine Junis` / `Osborn Obnoticus`, `quest_objectives` ids 266964-266966, `ObjectID` 43921/43920/43919 - whose credit
+in retail comes from **clicking the `Kurzen Cage`** (gameobject 204828, one spawn at the guide's own coordinate). The
+slice proved the entire negative space (no `creature` spawn for any of the three, `KillCredit1/2 = 0`, no matching
+`smart_scripts` - its single hit was a *spell* id collision - no spell, no gameobject referencing them) and found the
+root of the data half: the cage's **`AIName` was empty, so `SmartAIMgr` refused every `smart_scripts` row for it**
+(`SmartScriptMgr.cpp` requires `SmartGameObjectAI`). Fixed both halves - the controller path (a spawn-less MONSTER
+objective is credited by the object the guide clicks) and the world SQL - and the quest now credits and turns in.
+
+### 103. The uncreditable-objective class behind item 99: Zygor's `click <gameobject>` lines are dropped by the compiler
+
+The same slice measured the class, and it is large: the guide compiler **drops Zygor's `click <gameobject>##<id>` lines**
+(`tools/guide-compiler/compile_guides.py:301`'s verb map plus the `:364` drop rule) - **3 702 dropped clicks** across the
+26 Zygor levelling guides, naming **2 073 distinct object ids** (1 740 exist in `gameobject_template`, 333 are stale) and
+**1 364 quests**. Of those, **703 have a MONSTER objective**; **660 have one with no spawn and no KillCredit**; **537 name
+an object that exists**, and only **14** name one that is already scripted (the world DB holds **73 scripted gameobjects**
+in total). So this is a countable, data-shaped work list: author the missing gameobject credit (the object's `AIName` + a
+`smart_scripts` row, or a spawn for the objective's creature) in batches, using item 99's fix as the pattern, and close the
+ledger rows the bots produce. The compiler side (carrying the click into `bot_guide_step` instead of dropping it) is worth
+its own slice, because until then the controller cannot tell a click-objective from a walk-to-coordinate objective.
