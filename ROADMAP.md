@@ -5448,3 +5448,15 @@ is wired into `World::KickAll()`, so bots log out *before* the maps unload. Veri
 stop asserted in `Object::GetMap` and left a core; after, two consecutive stops with bots online log
 `Halting process...` and exit with no assert and no core, **and the bots still quest**. Note for future slices: a
 throwaway stack on a tree without that patch will keep emitting these cores on every dev-loop restart.
+
+**Item 148 verified live (patch 0161, image `4a62116b69f0`, bots back on).** With `Bot.Enabled = 1` and **23 bots
+online**, `docker stop wowmidnight-worldserver` was run: **cores 20 before, 20 after** (`coredumpctl list | grep -c
+worldserver`) - i.e. **no new core** - the shutdown log contains **zero** `assertion failed` / `m_currMap` lines, and the
+last line is `Halting process...`. That is the same action which left a core on every attempt before the fix (the nine
+cores that started this investigation were exactly such stops). The bots came back afterwards with `Bot pool brought N of
+N bot(s) online`, so the party the user plays alongside is intact.
+
+Worth remembering from this item, because both cost real time: **resolve a crash offset against the exact binary that
+produced the core** (`addr2line` on a sibling build returns the *nearest symbol*, which sent this investigation at
+`ReloadLethalGuides` when the core belonged to a different stack), and **a core count is not a crash rate** - nine cores
+across three containers over ten minutes were nine deliberate stops, not a loop.
