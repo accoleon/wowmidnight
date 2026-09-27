@@ -4935,3 +4935,22 @@ not avoiding any cone/ground hazards, suffering huge damage"* - i.e. the live bu
 (this slice is it), and `Leymor` (fixed by item 134) is a live fixture to test the death count against. If the cone angle turns
 out to be underivable from this client's data, the instruction is to ship the ground half plus a "move beside or behind the
 caster" rule and state the measurement for each, rather than blocking on the cone.
+
+### 140. The Azure Vault trash after `Leymor` is passive too - but by a different mechanism (dispatched as
+`AzureVaultTrash`)
+
+**User report**: *"the trash mobs after `Leymor`, such as `Crystal Fury` and `Crystal Thrasher` are static, passive mobs, not
+even moving, and we killed them easily since they don't fight back"*, with
+**https://www.wowhead.com/guide/dungeons/azure-vault-strategy** as the behavioural reference.
+
+**Not the Leymor mechanism**: the instance script has exactly **one** boundary (`DATA_LEYMOR`), so no trash creature can be
+blocked by `BossAI::CanAIAttack` - whatever stops these is elsewhere. The data shows why that matters: the names map to
+**several entries each** and the spawned ones are a *mix*: `187160 Crystal Fury` and `187139 Crystal Thrasher` are
+`faction 14` (hostile) with `unit_flags 64`/`unit_flags2 2048`, **`196116 Crystal Fury` carries `faction 0`** (no faction at
+all, spawned 6x), `196117 Crystal Thrasher` is `faction 16`, and the two `faction 35` (friendly) `Crystal Fury` entries are
+**not spawned** - i.e. some of this is dead data and one live entry has no faction. Ruled out already:
+`creature_template_difficulty.StaticFlags1..8` are all **0** (so not `IGNORE_COMBAT`), and the spawns are
+`map 2515, PhaseId 0, spawnDifficulties '2,8,23,1'` (so not a phase or difficulty problem, unlike Blasted Lands).
+`Conjured Lasher` (`196102`) carries `unit_flags 67108928`, i.e. it is **rooted** - a hint that *immobility* may be correct for
+some of these constructs while *passivity* is the defect; the slice is told to separate the two using the reference rather
+than making deliberately stationary mobs walk.
