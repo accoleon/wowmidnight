@@ -5460,3 +5460,35 @@ Worth remembering from this item, because both cost real time: **resolve a crash
 produced the core** (`addr2line` on a sibling build returns the *nearest symbol*, which sent this investigation at
 `ReloadLethalGuides` when the core belonged to a different stack), and **a core count is not a crash rate** - nine cores
 across three containers over ten minutes were nine deliberate stops, not a loop.
+
+### 149. Follower dungeons / story mode - investigated, nothing implements it, and the general path is known
+
+**Verdict: no tree implements follower-dungeon AI, but the feature is fully present as client data, and Voidspark
+already contains a general, data-driven dungeon-driving engine for *player* bots - which is what our bots are.** Full
+write-up with every citation: [`docs/reference/follower-dungeons.md`](docs/reference/follower-dungeons.md).
+
+**The data exists, unused**: `Difficulty.db2` 205 `Follower` (5-player, fallback 1) and 220 `Story` (10); **27**
+`LFGDungeons.db2` rows at difficulty 205, every one 1 tank / 1 healer / 3 damage, including `2653 The Rookery` (map
+2648), City of Threads, the Azure Vault, The Stonevault and Magisters' Terrace; `LFGDungeonGroup` blocks `Dragonflight
+Follower` / `Midnight Follower` / `Mists of Pandaria Follower`; the `PlayerCondition` texts (*"This dungeon is not
+currently available on Follower difficulty."*) and the `GlobalStrings` keys (`LFG_TYPE_FOLLOWER_DUNGEON`,
+`ERR_FOLLOWER_DUNGEON_LIMIT_REACHED`). The server parses the rows and branches on none of them - `LfgType`
+(`LFGMgr.h:75-83`) has no follower type, so those 27 rows look like ordinary `LFG_TYPE_DUNGEON` rows at an unhandled
+difficulty. The named NPCs are AI-less in the data: all **28** `Baelgrim` templates and 20+ `Captain Garrick` templates
+are `AIName='' ScriptName=''`, and The Rookery's 93 static spawns are ordinary mobs.
+
+**What exists instead, and what it is worth:** our tree has only a quest-escort `FollowerAI` (3 legacy users) plus our
+own follow-the-human/assist/hazard bots - and **an all-bot party's leader deliberately holds position**, which is exactly
+the case a dungeon driver has to replace. `stefalwow` is byte-identical here and has no `Bots/` tree at all, so it is
+not a source. **Voidspark is** (`/home/accoleon/wowmidnight/Voidspark`, extracted at
+`/tmp/vp_src/src/modules/PlayerbotV2`): `DungeonScript.h:7-10` claims its generic logic *"clears 80%+ of dungeons
+without any per-dungeon override"*; routes are **data** keyed by `(map_id<<8)|difficulty` and hot-reloadable;
+`PveGroupCoordinator` publishes one plan per group (main/off tank, interrupt rotation, soakers, healer focus, kill
+target, spread); the pull is a rule (`idle:tank_pull_next`); and `DungeonRunMode { Off, Active, Paused }` auto-arms off
+the group leader - the closest thing in any tree to the retail lead/auto toggle. The `ExtraActionButton` itself is
+**absent everywhere** as a server concept (no opcode, spell, DB2 field or handler; the only trace is the client keybind).
+
+**If this is picked up, the split is proven**: build the leader/run-mode gate, the tank-pull rule and the per-group
+planner **once in code**, and keep routes/advice **as per-map data** - and note that driving *NPC* followers
+(`Baelgrim`-style creatures) is a different, authoring-heavy problem nobody on disk has solved, because retail's own
+templates for it are empty here.
