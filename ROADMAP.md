@@ -6210,3 +6210,15 @@ defaults, so they worked but were undocumented and absent from any fresh config)
 tree (it ships with the series) and the live half in this repo; both are now fixed and hold the **same 79 `Bot.*` keys**,
 with every documented default quoted from the constant the code passes to `GetFloat/IntDefault`. This is the same class as
 the five keys restored earlier today, in the opposite direction - worth checking whenever a `Bot.*` setting is added.
+
+**The config audit was done the wrong way round first (patch 0170).** Comparing the live config against the dist closed the
+keys each was missing from the *other* - but it can never find a key missing from **both**, and exactly one such key existed:
+`Bot.Combat.RangedDistance`, read at `BotAI.cpp:1157` with `BOT_COMBAT_RANGED_DISTANCE = 25.0f` (`BotAI.cpp:95`), added by
+item 152. The correct audit starts from the code - every `Bot.*` string the Bots code passes to
+`GetFloat/Int/BoolDefault` - and against that, the dist and the live config now agree with each other **and** with the code:
+**zero keys missing in any direction** (code 79, dist 80, live 80; the extra documented key is one the code reads through a
+different call shape), and the running server logs **no `Missing name` warnings** after a `reload config`.
+
+That is the third config-drift correction today and they were all the same lesson from different angles: the live config is
+hand-maintained, the dist ships with the series, and neither is generated - so *the code is the only authority for what keys
+must exist*. When a `Bot.*` setting is added, assert it against the code, not against the other file.
