@@ -3912,3 +3912,24 @@ Wrann` have **zero spawns** - an unspawned Stormwind giver chain), while **Easte
 3. **`step_index` is `state.Step` into the *loaded* route**, and the loader drops rows (NSTV Alliance: 316
    `bot_guide_step` rows -> 310 route steps), so a recomputed index drifts (0 at index 41, -2 by 46). Every verdict in this
    pass avoided it.
+
+### 122. Three defects in the ledger's own write path (dispatched as `LedgerWrites`)
+
+All three found by item 121, all in the machinery that *writes* the ledger rather than in questing itself:
+
+1. **A race/class variant is re-counted forever.** Rows `6388/1/1`, `6391/1/1`, `26203/1/1` - quests gated on a
+   race/class-restricted prerequisite (`6387 'Honor Students' AllowableRaces = 2116`, `27674 'To the Surface' = 16448`).
+   `GetBlockingPrerequisite` applies the core's own exemption and returns `blocking = 0`, so neither
+   `RewindToPrerequisite` nor the successor-skip fires and the accept is re-counted **every pass** instead of being a
+   *correct* variant skip. The fix is to make the ledger write and `ClassifyTakeQuestFailure` apply the same exemption the
+   prerequisite check already computes.
+2. **A silently failing accept writes no row.** Twilight Highlands' `28597` has **two givers that exist with spawns**, no
+   prerequisite, and no bot has ever accepted it - and there is **no ledger row at all**, so the failure is invisible. This
+   is the exact class of defect the ledger exists to expose, and the brief requires the cause to be *proven*, not guessed.
+3. **Closure proofs are transient by construction.** `CHAR_UPS_BOT_PROBLEM` overwrites `detail` on every re-arm, so a proof
+   a triage pass appends is destroyed the next time a live bot hits the row - item 121 found five rows whose item-113 proof
+   had already been lost that way. The durable state today is only the `Decision` marker plus the closure SQL.
+
+Acceptance for each: an A/B (the variant row stops re-counting and logs a variant skip once; the 28597 case becomes visible
+with its proven cause; a proof survives a re-arm while `occurrences` still counts up), with negative controls that the
+classifications already correct are unchanged - variant skips stay silent, real defects still record.
