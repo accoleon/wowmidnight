@@ -3513,3 +3513,29 @@ reasons are untouched).
 *Rows not classified*: the 28 `needs_recheck` rows are credible objectives with historic rows (the
 deliverer is named in each `detail`), and 26616 has no `quest_objectives` row at all (flags 4194314) —
 it needs a per-quest re-run, not more static evidence.
+
+### 114. Verify the stealthed-target fix before anyone promotes it (dispatched as `StealthFixVerify`)
+
+A slice (`nocredit113`) diagnosed and fixed a real defect, then **honestly refused to promote it** because its own A/B
+could not reproduce the failing state - so item 114 exists to settle it. The defect: `Elder Shadowmaw Panther` (entry
+**1713**) carries `creature_template_addon.auras = '7939 22766'` (**Stealth**), so `IsValidAttackTarget` (via
+`CanSeeOrDetect` -> stealth range, `Object.cpp:2329`) is false beyond a few yards. Two symptoms, one cause, both on quest
+**26818**: `no creature dropping item 58813 within 250 yd` although **15 of 1713's 20 spawns are within 250 yd and 58813 is
+a 100% drop**, and `interacting with Elder Shadowmaw Panther` every 250 ms for a whole step budget (**897 ticks**). The
+candidate fix (`c61e2e4f54`) has `DoKill` move to a target it cannot see instead of only crediting the interaction, and the
+item hunt walk to the nearest spawn of a source entry. The verification must reproduce the BEFORE (the earlier attempt
+failed because it seeded the cursor *at* the kill step, which the pre-filter skips as already-satisfied - the seed has to
+come from the accept step, quest 192's 48/49 for entry 684, or the live 26818 shape), produce the AFTER, check the blast
+radius (a normal kill step, the item hunt, an interaction-only target) and then say promote or reject.
+
+### 115. The bot is routed into content above its level (dispatched as `RouteBand`)
+
+The fastest-growing bucket is **`step_kills_bot`** (60 rows / 261 hits; 23 -> 50 -> 60 during today) and its named root is
+**routing**: bots at level 18-25 are sent into level-30 content in The Cape of Stranglethorn (quests 26269 `Vale Howler` and
+26344), because patch **0064**'s bands come from Zygor's *wide* labels (`The Cape of Stranglethorn (10-70)`) and within a
+band the *fullest* route wins. 0064 recorded the sharper signal as **unavailable** (no `quest_template` level column;
+`RewardXPDifficulty` is a player-level tier; creatures carry no level) - but roadmap item **45** (ContentTuning scaling)
+landed afterwards, so the slice must **re-check** whether `quest_template.ContentTuningID` -> `ContentTuning` DB2 /
+`Quest::GetQuestLevel` now yields a usable per-player content level. Honest alternatives if not: bound a guide's band by its
+*quests'* levels, or a *death-driven* re-route (a guide that already gave up on `step_kills_bot` steps is a bad candidate).
+The persisted cursor must still win, and a bot in band must keep its route.
