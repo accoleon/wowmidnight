@@ -1,0 +1,64 @@
+# item 128 evidence - instance creature scaling, rev 880d1ba7317f (same worldserver image live and in stack)
+# live BEFORE (read-only, live server, live DB):
+[?2004l[?2004hTC> Creature 'Conjured Lasher' (entry 196102, guid Creature-0-1-2515-0-196102-0000000008): spawn level 70, content tuning 2156 of the spawn, and per viewer:
+  'Quiver' level 16, Chromie Time df (record 16, mask 0x200), flags[0] 1, sees the spawn: yes, attacking it: no
+    spawn tuning 2156 -> viewer tuning 2156, band [70..70] -> level 70, hp x1.000, dmg x1.000, armor x1.000, base kill XP 114
+    decoded: Level 70, EffectiveLevel 70, ScalingLevelMin 70, ScalingLevelMax 70, ScalingLevelDelta 0
+  'Shank' level 15, Chromie Time df (record 16, mask 0x200), flags[0] 1, sees the spawn: yes, attacking it: no
+    spawn tuning 2156 -> viewer tuning 2156, band [70..70] -> level 70, hp x1.000, dmg x1.000, armor x1.000, base kill XP 108
+    decoded: Level 70, EffectiveLevel 70, ScalingLevelMin 70, ScalingLevelMax 70, ScalingLevelDelta 0
+TC> Creature 'Shrieking Whelp' (entry 187159, guid Creature-0-1-2515-0-187159-0000000002): spawn level 70, content tuning 2156 of the spawn, and per viewer:
+  'Botwarrior' level 30, Chromie Time df (record 16, mask 0x200), flags[0] 1, sees the spawn: yes, attacking it: no
+    spawn tuning 2156 -> viewer tuning 2156, band [70..70] -> level 70, hp x1.000, dmg x1.000, armor x1.000, base kill XP 198
+    decoded: Level 70, EffectiveLevel 70, ScalingLevelMin 70, ScalingLevelMax 70, ScalingLevelDelta 0
+  'Sparky' level 15, Chromie Time df (record 16, mask 0x200), flags[0] 1, sees the spawn: yes, attacking it: no
+    spawn tuning 2156 -> viewer tuning 2156, band [70..70] -> level 70, hp x1.000, dmg x1.000, armor x1.000, base kill XP 108
+    decoded: Level 70, EffectiveLevel 70, ScalingLevelMin 70, ScalingLevelMax 70, ScalingLevelDelta 0
+
+# stack BEFORE the migration (slice stack 'instscale', before 2026_09_27_06 applied):
+
+# stack AFTER the migration (applied by the updater at restart):
+[?2004l[?2004hTC> Creature 'Conjured Lasher' (entry 196102, guid Creature-0-1-2515-0-196102-0000000022): spawn level 70, content tuning 2939 of the spawn, and per viewer:
+  'Nolen' level 80, Chromie Time df (record 16, mask 0x200), flags[0] 1, sees the spawn: yes, attacking it: yes
+    spawn tuning 2939 -> viewer tuning 2587, band [10..70] -> level 70, hp x1.000, dmg x1.000, armor x1.000, base kill XP 0
+    decoded: Level 70, EffectiveLevel 70, ScalingLevelMin 10, ScalingLevelMax 70, ScalingLevelDelta 0
+  'Nolen' level 80, Chromie Time df (record 16, mask 0x200), flags[0] 1, sees the spawn: yes, attacking it: yes
+    spawn tuning 2939 -> viewer tuning 2587, band [10..70] -> level 70, hp x1.000, dmg x1.000, armor x1.000, base kill XP 0
+    decoded: Level 70, EffectiveLevel 70, ScalingLevelMin 10, ScalingLevelMax 70, ScalingLevelDelta 0
+TC> Creature 'Conjured Lasher' (entry 196102, guid Creature-0-1-2515-0-196102-0000000022): spawn level 70, content tuning 2939 of the spawn, and per viewer:
+  'Nolen' level 16, Chromie Time df (record 16, mask 0x200), flags[0] 1, sees the spawn: yes, attacking it: yes
+    spawn tuning 2939 -> viewer tuning 2587, band [10..70] -> level 15, hp x0.067, dmg x0.065, armor x0.332, base kill XP 80
+    decoded: Level 15, EffectiveLevel 15, ScalingLevelMin 10, ScalingLevelMax 70, ScalingLevelDelta 0
+  'Nolen' level 16, Chromie Time df (record 16, mask 0x200), flags[0] 1, sees the spawn: yes, attacking it: yes
+    spawn tuning 2939 -> viewer tuning 2587, band [10..70] -> level 15, hp x0.067, dmg x0.065, armor x0.332, base kill XP 80
+    decoded: Level 15, EffectiveLevel 15, ScalingLevelMin 10, ScalingLevelMax 70, ScalingLevelDelta 0
+TC> Creature 'Conjured Lasher' (entry 196102, guid Creature-0-1-2515-0-196102-0000000022): spawn level 70, content tuning 2939 of the spawn, and per viewer:
+  'Nolen' level 80, Chromie Time df (record 16, mask 0x200), flags[0] 1, sees the spawn: yes, attacking it: yes
+    spawn tuning 2939 -> viewer tuning 2587, band [10..70] -> level 70, hp x1.000, dmg x1.000, armor x1.000, base kill XP 0
+    decoded: Level 70, EffectiveLevel 70, ScalingLevelMin 10, ScalingLevelMax 70, ScalingLevelDelta 0
+  'Nolen' level 80, Chromie Time df (record 16, mask 0x200), flags[0] 1, sees the spawn: yes, attacking it: yes
+    spawn tuning 2939 -> viewer tuning 2587, band [10..70] -> level 70, hp x1.000, dmg x1.000, armor x1.000, base kill XP 0
+    decoded: Level 70, EffectiveLevel 70, ScalingLevelMin 10, ScalingLevelMax 70, ScalingLevelDelta 0
+TC> Creature 'Stranglethorn Tiger' (entry 682, guid Creature-0-1-0-0-682-0000000039): spawn level 30, content tuning 18 of the spawn, and per viewer:
+  'Hadrian' level 18, Chromie Time df (record 16, mask 0x200), flags[0] 1, sees the spawn: yes, attacking it: yes
+    spawn tuning 18 -> viewer tuning 3011, band [10..90] -> level 18, hp x0.427, dmg x0.425, armor x0.813, base kill XP 105
+    decoded: Level 18, EffectiveLevel 18, ScalingLevelMin 10, ScalingLevelMax 90, ScalingLevelDelta 0
+  'Trailbot' level 21, Chromie Time df (record 16, mask 0x200), flags[0] 1, sees the spawn: no, attacking it: no
+    spawn tuning 18 -> viewer tuning 3011, band [10..90] -> level 21, hp x0.609, dmg x0.588, armor x0.884, base kill XP 120
+    decoded: Level 21, EffectiveLevel 21, ScalingLevelMin 10, ScalingLevelMax 90, ScalingLevelDelta 0
+
+# stack AFTER, viewer with no timeline:
+TC> Creature 'Conjured Lasher' (entry 196102, guid Creature-0-1-2515-0-196102-0000000022): spawn level 70, content tuning 2939 of the spawn, and per viewer:
+  'Nolen' level 16, Chromie Time off, flags[0] 0, sees the spawn: yes, attacking it: no
+    spawn tuning 2939 -> viewer tuning 2939, band [35..70] -> level 35, hp x0.293, dmg x0.281, armor x0.488, base kill XP 114
+    decoded: Level 35, EffectiveLevel 35, ScalingLevelMin 35, ScalingLevelMax 70, ScalingLevelDelta 0
+  'Nolen' level 16, Chromie Time off, flags[0] 0, sees the spawn: yes, attacking it: no
+    spawn tuning 2939 -> viewer tuning 2939, band [35..70] -> level 35, hp x0.293, dmg x0.281, armor x0.488, base kill XP 114
+    decoded: Level 35, EffectiveLevel 35, ScalingLevelMin 35, ScalingLevelMax 70, ScalingLevelDelta 0
+TC> Creature 'Conjured Lasher' (entry 196102, guid Creature-0-1-2515-0-196102-0000000022): spawn level 70, content tuning 2939 of the spawn, and per viewer:
+  'Nolen' level 80, Chromie Time off, flags[0] 0, sees the spawn: yes, attacking it: no
+    spawn tuning 2939 -> viewer tuning 2939, band [35..70] -> level 70, hp x1.000, dmg x1.000, armor x1.000, base kill XP 0
+    decoded: Level 70, EffectiveLevel 70, ScalingLevelMin 35, ScalingLevelMax 70, ScalingLevelDelta 0
+  'Nolen' level 80, Chromie Time off, flags[0] 0, sees the spawn: yes, attacking it: no
+    spawn tuning 2939 -> viewer tuning 2939, band [35..70] -> level 70, hp x1.000, dmg x1.000, armor x1.000, base kill XP 0
+    decoded: Level 70, EffectiveLevel 70, ScalingLevelMin 35, ScalingLevelMax 70, ScalingLevelDelta 0

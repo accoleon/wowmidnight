@@ -4260,14 +4260,24 @@ difficulty; 1 = Normal, 2 = Heroic, 8 = Mythic, 23 = Mythic+), while the sibling
 template to `faction 35` (the friendly faction the world data already uses) `| UNIT_FLAG_NON_ATTACKABLE`. Verified after
 applying: three rows `8,23`, `faction 35`, `unit_flags & 2 = 2`, 23 bots back up, `restarts = 0`.
 
-**Correction to item 126 (its headline verdict does not survive a live datum).** I observed, minutes after shipping it:
-`Bot 'Everard' attacking 'Diamond-Blade Shredder' (entry 45185, level 35 (for this bot 30), bot level 30)` - a
-**viewer-visible delta of 5**. Item 126 concluded the guard is "inert by design" from a count of 2 258 lines in which the
-delta "was 0 or 1 and never >= 2"; that clincher is **refuted**, since a 5-level gap cannot trip a `> 3` guard only by being
-inert - it must not be *reached*, or its log must be hidden, or a later patch returns before it. The item is therefore
-re-opened as **item 128's second half**, with the instruction that item 126's claim is unproven until re-derived. Its
-other findings stand (the deaths are 90 % multi-attacker, 58 % of attacker slots are foreign, the elite check is refuted, and
-the living-camp gate did halve the escalation) - only the guard explanation is withdrawn.
+**The "correction to item 126" dispatched with item 128 is itself withdrawn: the datum is explained and item 126's verdict
+stands (re-derived on my own count, item 128).** The note read `Bot 'Everard' attacking 'Diamond-Blade Shredder' (entry 45185,
+level 35 (for this bot 30), bot level 30)` as a **viewer-visible delta of 5**; the line prints *three* numbers and the 5 is the
+wrong pair. `level N` is `Creature::GetLevel()` - the spawn's own level, here tuning 56's `MaxLevel` = 35, and 45185's 27
+spawns are all on **map 0**, so the datum is an open-world fight, not an instance one. `(for this bot M)` is
+`GetLevelForTarget(bot)`: exactly what the guard reads (`BotQuestMgr::GetStepTargetLevel`, `BotQuestMgr.cpp:6499`, then
+`RefuseTargetAboveBot`, `BotQuestMgr.cpp:6513` against `Bot.Questing.MaxTargetLevelDelta` = 3) and what the client is drawn.
+Measured myself over the live fleet (402 `attacking '...' (entry N, guid Creature-..., level N (for this bot M), bot level B)`
+lines in the current log rotation, rev `880d1ba7317f`): `|M - B|` = **0 x213, 1 x202, never >= 2** (the guard's condition is
+unreachable), while `|N - B|` = 0 x26, 1 x103, 3 x10, 4 x24, **5 x120**, 8 x9, **10 x60, 11 x44, 12 x6** - 59 % of the lines
+show a spawn >= 5 levels above the bot and 27 % >= 10, and **none of them is a refusal** (`refused before engaging`: 0 in the
+live container, 0 in the slice stack). The call site is reached (`objectiveLeg` = Kill|Mob|Collect|Objective|Complete|Use|Cast|
+Click, `BotQuestMgr.cpp:3499`; the call at :3665 runs on every objective tick that is not a hazard/retreat/travel/cast hold)
+and the refusal log is not hidden (both branches log at INFO under the same `bots` category as the `attacking` lines). **So the
+guard is live code the live fleet never trips, because per-viewer projection resolves a step's target to ~the bot's own level -
+not dead code**; it *would* fire where a band excludes the viewer (the unfixed DF-dungeon rows below make a level-16 bot's
+target resolve to 70, a delta of 55). Item 126's other findings stand unchanged (90 % multi-attacker deaths, 58 % foreign
+attacker slots, the elite check refuted, the living-camp gate halving escalation).
 
 **Item 127 shipped (`718ed23ae299`, 6 files +244/-36, new key `Bot.Dungeon.StuckSeconds` = 60 in the dist only): the stale
 LFG state cleared, and the user's role bug solved from the client's own data.**
@@ -4315,13 +4325,15 @@ groups.guid 1  leaderGuid 10 = 'Everard', a level-31 BOT
   members: Levelbot 32, Everard 31, Furybot 30, Trailbot 26, Amelia 16   <- the human, who QUEUED AS LEADER
 ```
 
-A dungeon scales to its leader, so the human's `??` and "huge damage on any attack" follow from the group's shape, not
-(only) from a per-viewer defect. The fill seated a **bot** as leader of a group formed to fill a *human's* queue. Two items now
-own the halves and both were sent this evidence: **129** (`LfgGroupLifecycle`, whose area the group formation is) must seat the
-**human** as leader and choose **level-appropriate** candidates (the party is 10-14 levels above the human, which LFG is
-supposed to match by), and **128** (`InstanceScaling`) must confirm whether the instance/creature scaling follows the leader
-and whether anything per-viewer is still needed for the user's requirement - *"the same creature/monster should be scaled to
-each individual character interacting with it, and that includes the damage that it is applying to characters, too"*.
+**A dungeon does *not* scale to its leader - item 128 refuted that reading three ways**: the spawn's content band ([70..70] for
+the unfixed rows) yields 70 to *any* viewer whatever the group's shape; a single teleported bot with **no group at all**
+reproduces it on the same binary; and no path in `Creature::ApplyLevelScaling`/`CreatureTemplate::GetDifficulty`/
+`Map::GetDifficultyID`/`Player::GetDifficultyID` reads a leader's level (`ScalingPlayerLevelDelta`/`MaxCreatureScalingLevel`
+are never written in this tree). The `??` and the "huge damage on any attack" were the instance's creature data, and **128**
+fixed them (world data: the dungeon's own band, projected per viewer, damage included). The fill seating a **bot** as leader of
+a group formed to fill a *human's* queue is still wrong on its own merits, so **129** keeps it: seat the **human** as leader
+and choose **level-appropriate** candidates (the party is 10-14 levels above the human, which LFG is supposed to match by).
+Neither item substitutes for the other: seating the human as leader cannot re-scale a spawn whose band excludes her.
 
 **A second, quantified live finding from the same session: in-instance assist fires for one party and barely for the other.**
 Assist lines per party in the same minute: the user's group **Everard 9, Levelbot 7, Furybot 6, Trailbot 3** assists of
@@ -4333,3 +4345,125 @@ make every member assist an attacked member without breaking the tank's threat d
 
 Also noted from the same session's client log: it sends `CMSG_MYTHIC_PLUS_REQUEST_MAP_STATS` (unhandled), which is adjacent
 to the mythic+ affix NPC that was spawning in normal dungeons (fixed today).
+
+### 128. What level a viewer sees: instance creatures, and the guard verdict re-derived (shipped as world data)
+
+The user's report is "every creature in The Azure Vaults reads `Level ??` to my level-16 character, and I take huge damage on
+any attack". **Both halves are one mechanism: the same per-viewer projection item 45 gave the open world, starved of a band
+that contains the viewer.** Verified live and read-only with the diagnostic item 45 already ships (`.bots scaling <viewer>
+<other> <entry>`, `cs_bots.cpp`), rev `880d1ba7317f`:
+
+```
+Creature 'Conjured Lasher' (entry 196102, guid Creature-0-1-2515-0-196102-0000000008): spawn level 70, content tuning 2156
+  'Quiver' level 16, Chromie Time df (record 16, mask 0x200), flags[0] 1, sees the spawn: yes
+    spawn tuning 2156 -> viewer tuning 2156, band [70..70] -> level 70, hp x1.000, dmg x1.000, armor x1.000
+    decoded: Level 70, EffectiveLevel 70, ScalingLevelMin 70, ScalingLevelMax 70, ScalingLevelDelta 0
+  'Shank' level 15 -> level 70   'Botwarrior' level 30 ('Shrieking Whelp' 187159) -> level 70
+```
+
+**Mechanism, with the file:line.** `world.creature_template_difficulty` row `(196102, DifficultyID 1)` carries
+`ContentTuningID = 2156`, and `ContentTuning 2156 = MinLevel 70, MaxLevel 70` with **no `ConditionalContentTuning` rows at
+all**. The map's difficulty is the LFG dungeon's own (`LFGDungeons` 2332 The Azure Vault `DifficultyID = 1`; `Map::
+GetDifficultyID() = i_spawnMode`), `CreatureTemplate::GetDifficulty` (`Creature.cpp:252`) picks that row,
+`Creature::ApplyLevelScaling` (`Creature.cpp:3122`) reads the creature's per-difficulty tuning **before** it ever considers
+`MapDifficulty` (the map fallback at :3127 runs only when that tuning is 0), `SelectLevel` (`Creature.cpp:1610`) sets the
+spawn's own level to the band's `MaxLevel` = 70, and `Creature::GetLevelForTarget` (`Creature.cpp:3230`) clamps each *viewer's*
+level into the same band. The projection **is** per-viewer - the number even moves with the viewer's own XP
+(`Player::SetXP`, `Player.cpp:2136-2141`: under 50 % to the next level a player sees scalable creatures one level lower) - but
+the band excludes every viewer below 70, so 16, 15 and 30 all resolve to 70 and the client draws `Level ??`. **The open world
+differs only in its data**: those creatures carry a band that contains (or Chromie-Time-redirects to) the viewer's level -
+`Diamond-Blade Shredder` (45185, tuning 56 = [30..35], all 27 spawns on map 0) reads `level 35 (for this bot 30), bot level
+30`, and `Stranglethorn Tiger` (682, tuning 18 -> 3011 = [10..90]) measured at one spawn with two viewers: `Hadrian 18 ->
+Level 18 (dmg x0.425)` and `Trailbot 21 -> Level 21 (dmg x0.588)`.
+
+**What a viewer reads after the fix** (the `Level`/`EffectiveLevel`/`ScalingLevelMin`/`ScalingLevelMax` the client is sent
+through `Creature::WriteUnitDataUpdateForViewer`, plus the multipliers the fight uses):
+
+| viewer | before (normal rows = 2156) | after (normal rows = 2939) |
+|---|---|---|
+| 16, Chromie Time df | Level 70, band [70..70], hp x1.000, dmg x1.000 | **Level 15, band [10..70], hp x0.067, dmg x0.065** |
+| 16, no timeline | Level 70, hp/dmg x1.000 | Level 35, band [35..70], hp x0.293, dmg x0.281 |
+| 80, Chromie Time df | Level 70, hp/dmg x1.000 | Level 70, hp/dmg x1.000 (**unchanged**) |
+| 80, no timeline | Level 70, hp/dmg x1.000 | Level 70, hp/dmg x1.000 (**unchanged**) |
+| open world, any level | per-viewer (18 / 21) | unchanged |
+
+The damage half is that same projection: `Unit::DealDamageMods` (`Unit.cpp:815`) scales the creature's outgoing damage by
+`attacker->GetDamageMultiplierForTarget(victim)`, `Unit::DealDamage` (`Unit.cpp:830`) divides the damage it takes by
+`victim->GetHealthMultiplierForTarget(attacker)`, and armour goes through `GetArmorMultiplierForTarget` (`Unit.cpp:1695`) -
+all `GetLevelForTarget`-derived, which is why "huge damage on any attack" and the `Level ??` were one bug (`dmg x1.000`).
+
+**The fix is world data, no core change** (`local_sql_fixes/world/2026_09_27_06_world_df_dungeon_creature_content_tuning.sql`,
+id `2026_09_27_06` = free and newer than the newest applied row; the worldserver's own updater applies it at the next
+restart): the Normal-difficulty rows of the three Dragonflight dungeons that have spawns take the **dungeon's own** tuning -
+the one its `LFGDungeons` row carries and the one the core's own join check reads (`LFGMgr.cpp:2005`): 2515 The Azure Vault ->
+`2939` [35..70], 2526 Algeth'ar Academy -> `2940` [45..70], 2451 Uldaman: Legacy of Tyr -> `2938` [25..70]. Each redirects
+under Chromie Time (flags[0] bit 0, set by `Player::SetChromieTimeConditionalFlags`) to a level-up band (2939 -> 2587
+[10..70] measured), so a Chromie Time viewer gets **their own level** while a player outside a timeline keeps the dungeon's
+advertised band. **TDB already uses exactly this shape for the fourth DF dungeon that has spawns - Ruby Life Pools, map 2521
+-> 2548 [10..70] -> 2912 - which is the untouched control, byte-identical before and after**; three of the four had lost it.
+580 rows changed (2515: 215x2156 + 3x2157; 2526: 186x2157; 2451: 176x2555). Heroic (difficulty 2) reaches a tuning through
+`DifficultyEntry(2).FallbackDifficultyID = 1`, so the migration materializes that fallback as an explicit difficulty-2 row per
+entry (192 rows, `INSERT IGNORE` on the `(Entry, DifficultyID)` key) **before** the update: Heroic keeps exactly the values it
+resolved before (2156/2157/2555) and only Normal changes. No affected entry spawns on a second map or in the open world
+(checked: 0), the DIFFICULTY_NONE rows are unreachable for these spawn masks, the magic tunings (81/1279) are left alone, and
+re-running the file is a no-op.
+
+**A/B, same binary on both sides** (rev `880d1ba7317f`; the slice stack runs the same worldserver image as live, so only the
+DB differs): BEFORE, a level-16 viewer on map 2515 read `spawn tuning 2156 -> viewer tuning 2156, band [70..70] -> level 70,
+hp x1.000, dmg x1.000`; AFTER the same viewer on the same spawn reads `spawn tuning 2939 -> viewer tuning 2587, band [10..70]
+-> level 15, hp x0.067, dmg x0.065`, with a level-80 viewer still `level 70, hp x1.000`. The updater logged `Applying update
+"2026_09_27_06_world_df_dungeon_creature_content_tuning.sql" 'FC3698A'...` and recorded it in `world.updates`. **Negative
+controls**: the open-world pair above is *measured*, not inferred (both viewers keep their own level, and the SQL's scope was
+checked to contain no map-0 entry); the max-level instance case is unchanged in both timeline states (the band's max is 70
+either way).
+
+**Not the leader** (item 129 carries the corrected dispatch): the band yields 70 for any viewer whatever the group's shape, a
+lone bot with no group at all reproduces it, and no code path in the scaling chain reads a leader. Seating the human as group
+leader is not sufficient for the user's requirement; the per-viewer projection is what carries the level *and* the damage.
+
+**Why a level-16 player was in a 35-70 dungeon at all (separate, still open)**: `GetRandomAndSeasonalDungeons`
+(`LFGMgr.cpp:2486`) filters the *random* wrapper (2350, band 2155 = [10..70]) - a level-16 player passes it - while the
+specific Azure Vault (2332) is banded [35..70] by its own LFG row. The core's per-dungeon join check *does* use that band
+(`LFGMgr.cpp:2005`: MinLevel 35 > 16 would return `LFG_LOCKSTATUS_TOO_LOW_LEVEL`), so **[INFERENCE]** the specific dungeon was
+rolled client-side and the fill path did not put the human's join through that check. Handed to the fill's owner rather than
+patched here: it is why a level-16 character was in a 35-70 dungeon, and with no timeline even a correctly-banded creature
+reads the band's floor (35), not 16.
+
+**Notes for other slices**: `CMSG_MYTHIC_PLUS_REQUEST_MAP_STATS` is registered `STATUS_UNHANDLED`/`Handle_NULL`
+(`Opcodes.cpp:811`) - a client stats request with no difficulty handling behind it, unrelated to the affix NPC fix (the
+stalker's tunings 1279/749 are outside this file's scope and its spawns are already mythic-only). The in-instance assist gap
+is item 131's.
+
+**Gaps, stated rather than fixed**: the drawn glyph (`Level ??` vs a number) is client-side, so I claim the numbers the server
+sends, not the pixel. The dungeons' bands come from their `LFGDungeons` rows (TDB's own convention, unverified against retail
+in-game). Maps 2516/2519/2520/2527 (Nokhud Offensive, Neltharus, Brackenhide Hollow, Halls of Infusion) have **no creature
+spawns at all** in this world DB, so their rows could not be checked. And outside a timeline a viewer below a dungeon's floor
+still reads the floor: per-viewer does not mean "no floor".
+
+**Item 128 shipped (world SQL `local_sql_fixes/world/2026_09_27_06_world_df_dungeon_creature_content_tuning.sql`,
+applied live + restarted; A/B capture in `dev-tools/instscale/item128-ab.log`): the Dragonflight dungeons' Normal rows
+carried max-level tuning, and that is why a low-level character saw `Level ??` and took max-level damage.**
+
+- **Mechanism, confirmed live and reproduced with a single group-less bot**: `Conjured Lasher` (196102) has
+  `creature_template_difficulty.ContentTuningID = 2156` at `DifficultyID 1` (Normal, = `Map::GetDifficultyID()` for the LFG
+  dungeon), and **2156 is `[70..70]` with ZERO `ConditionalContentTuning` rows** - no Chromie Time redirect, so every viewer
+  below 70 is clamped up to 70. The per-viewer projection is `Creature::GetLevelForTarget` (`Creature.cpp:3230`) fed by
+  `ViewerDependentValues.h:630-690`, which is what the client draws; `Unit::DealDamageMods` uses the same band, which is the
+  "huge damage". The open world differs only because its rows carry bands that contain the viewer (entry 45185 tuning 56 =
+  `[30..35]`; entry 682 tuning 18 -> 3011 = `[10..90]`).
+- **The fix**: the Normal rows of 2515/2526/2451 (218 + 186 + 176 rows) take the dungeons' own tunings (2939 / 2940 / 2938),
+  so they redirect under Chromie Time like the rest of the world. **Ruby Life Pools (2521 -> 2548) was the untouched control
+  and was already correct.** Applied live, verified: the three maps now resolve to 2938/2939/2940.
+- **A tail is still to be judged** (asked of the slice): a handful of **Normal**-difficulty rows on those same maps carry
+  other tunings - `81` x94 on 2451, `217`, `2057`, `1279` x2 on 2515, `2552` x2 on 2526. Either deliberate (a different
+  creature family), the same defect the CASE missed, or a deliberate exclusion - recorded rather than assumed.
+
+**Two corrections of my own claims, both caught by this slice - keep this pair in mind, they are the same mistake twice:**
+1. **The leader is NOT the mechanism**, and seating the user as leader would not have fixed the `??` (a group-less bot
+   reproduces it; `ApplyLevelScaling` reads the creature's own difficulty row and never a leader/average/party level).
+2. **My "delta of 5" correction of item 126 was a misread.** `attacking '<mob>' (… level N (for this bot M), bot level B)`
+   prints **three** numbers: `GetLevel()` = the spawn's *own* level (N = tuning 56's MaxLevel 35; entry 45185's 27 spawns are
+   all map 0, i.e. open world), while **`GetLevelForTarget(bot)` = M = 30 is what the guard reads** (`BotQuestMgr.cpp:6499`)
+   and what the client is drawn. `|N - B|` is a number the guard never touches. Re-measured over 402 live lines: the guard's
+   input `|M - B|` is 0 x213 / 1 x202 / **never >= 2**, against `|N - B|` reaching 124. **Item 126's "inert by design"
+   verdict therefore STANDS**, and the withdrawal I recorded earlier is itself withdrawn.
