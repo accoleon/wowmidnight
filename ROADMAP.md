@@ -3539,3 +3539,30 @@ landed afterwards, so the slice must **re-check** whether `quest_template.Conten
 `Quest::GetQuestLevel` now yields a usable per-player content level. Honest alternatives if not: bound a guide's band by its
 *quests'* levels, or a *death-driven* re-route (a guide that already gave up on `step_kills_bot` steps is a bad candidate).
 The persisted cursor must still win, and a bot in band must keep its route.
+
+**Item 115 shipped (`b7c9f11eb7`, `BotGuideMgr` +238/-25) - and it refuted the brief's premise, which is the useful part.**
+- **The named root was wrong.** Item 113's cross-reference blamed a level gap ("level 18-25 bots among level-30 mobs").
+  Counted properly, **0 of the 60 `step_kills_bot` quests sit above their observer's level**: every one is content
+  `[10..30]` (ContentTuning 13/18/24, each `MinLevel 10 / MaxLevel 30`) and the observers are level 17-30.
+- **The sharper per-zone signal is still unusable**, and not for the reason 0064 recorded: **Chromie Time redirects the
+  tuning** (`ConditionalContentTuning`: 18 -> 1796 with `MinLevel 10 / MaxLevel 1 / MaxLevelType 3`, i.e. `[10..81]` for
+  `Expansion=11`), so `Quest::GetQuestLevel` returns the bot's *own* level for all 60. No level-based routing rule can
+  separate these zones. The slice's first attempt (a ceiling from the *unredirected* band) was **reverted before build**.
+- **The real cause is the fights themselves**: `takes the pack fight` **3 269** times and `holds off the pack` 746 - the
+  targets resolve to the bot's own level and the fights are 2-3 mobs at once, so the deaths are pack fights, not a gap.
+- **The only usable per-zone signal is the ledger**, which is loadable byte-exactly: **7 (guide, race, class) groups over 3
+  guides** - Cape (1,1) 9 rows/24 hits, Duskwood (1,1) 4/32 and (1,10) 10/36, Northern Stranglethorn (1,1) 21/119, (1,2)
+  11/20, (1,5) 5/42, (1,8) 1/5. (Its first fixture copy double-escaped the `guide_key` backslashes and matched nothing; it
+  fixed the query and said so.)
+- **The fix is death-driven**: route selection refuses a guide the ledger records as killing bots for that race/class,
+  while the cursor still wins and a safety-net retry exists so a bot is never left without a route.
+- **A/B** (level-12 cursorless human, map 0): BEFORE the Cape of Stranglethorn (364 steps - the guide with 9 rows/24
+  `step_kills_bot` hits); AFTER **The Hinterlands (173 steps)**, with `5 candidate(s) skipped for content above the bot, 2
+  for recorded bot deaths`. **Negative controls**: a level-18 bot whose guide is *not* in the ledger selects Eastern
+  Plaguelands exactly as before (`0 skipped for content above, 0 for recorded deaths`); persisted cursors are never yanked
+  (Trailbot 215/310, Levelbot 61/310, Everard 40/310, Furybot 48/310 across boots); and the race/class scoping is right
+  (Nolen's (1,10) row is Duskwood's, so the Cape - a (1,1) row - is correctly *not* refused for him).
+- **Not observed**: the safety-net retry arm (it needs every other candidate disabled plus a restart); the slice says so
+  plainly rather than claiming it.
+No config keys, no SQL: the rule is data-driven from the ledger. Its docs commit (`83dd171`) adds
+`docs/bot-questing-strategy.md` section 3.7.

@@ -1,0 +1,458 @@
+From b7c9f11eb72b2873e24b69b1454f8773a26bb680 Mon Sep 17 00:00:00 2001
+From: omp <omp@local>
+Date: Sun, 27 Sep 2026 05:04:38 -0700
+Subject: [PATCH] Bots: a guide the ledger records as killing bots is not a
+ route (roadmap item 115)
+
+The fastest-growing triage bucket is step_kills_bot (60 rows / 261 hits, and
+still growing - 52 of them were last seen in the three hours before this slice),
+whose named root was routing: bots at level 18-25 sent into level-30 content in
+The Cape of Stranglethorn because 0064's bands come from Zygor's wide labels, so
+within a band the fullest route wins.
+
+The truth table says the routing is not the cause, and no level rule can be:
+every one of the 60 quests is content 10..30 (ContentTuning 13/18/24), the
+online bots were level 17-30, and the core resolves the targets to the bot's own
+level ("Snapjaw Crocolisk ... level 30 (for this bot 18), bot level 18"). The
+deaths are packs of 2-3 correctly-scaled mobs: item 107's own gate says so
+(3269 "takes the pack fight ... every spawn of the step's targets is in a pack"
+against 746 holds), and item 101's "refused before engaging" guard never fires.
+The zones cannot be separated by level either: Westfall's label is (5-70) and
+its content 5..30, the Cape's label (10-70) and content 10..30, and for a
+Chromie Time bot both tunings redirect to 10..81 (ConditionalContentTuning
+1796/1786/1806 through GetMaxLevelForExpansion).
+
+The one per-zone signal the data does carry is the ledger itself: a
+step_kills_bot row is written when a route gave up on a step after three deaths
+in that guide. SelectRoute now refuses such a guide - matched to the bot's
+race/class, the ledger's own granularity - while any other candidate fits, and
+takes one only when nothing else does, so a ledger that has recorded a death
+everywhere cannot leave a bot routeless. GetNextRoute's chain hand-off and the
+chain walk apply the same rule to the successor. The recorded deaths are read
+once at Load from the unfixed rows (CHAR_SEL_BOT_LETHAL_GUIDES), so closing a
+row makes its guide selectable again.
+
+A persisted cursor wins over all of it: ResumeRouteCursor is untouched, so a bot
+already in such a guide walks on and is never yanked mid-route.
+
+Measured in the slice's own stack (same bot, level and cursor before and after):
+a cursorless Human warrior at 12 was handed The Cape of Stranglethorn (10-70,
+priority 10735, 9 ledger rows / 24 hits) and is now handed a guide the ledger
+records no deaths in; the same bot at 18 keeps Eastern Plaguelands (15-70, not
+in the ledger); the pool's persisted cursors resume unchanged; and with every
+other guide disabled the retry hands the bot the lethal one rather than nothing.
+---
+ .../Implementation/CharacterDatabase.cpp      |   8 +
+ .../Implementation/CharacterDatabase.h        |   5 +
+ src/server/game/Bots/BotGuideMgr.cpp          | 177 ++++++++++++++++--
+ src/server/game/Bots/BotGuideMgr.h            |  73 +++++++-
+ 4 files changed, 238 insertions(+), 25 deletions(-)
+
+diff --git a/src/server/database/Database/Implementation/CharacterDatabase.cpp b/src/server/database/Database/Implementation/CharacterDatabase.cpp
+index 6a953520b2..b4eaabe848 100644
+--- a/src/server/database/Database/Implementation/CharacterDatabase.cpp
++++ b/src/server/database/Database/Implementation/CharacterDatabase.cpp
+@@ -877,6 +877,14 @@ void CharacterDatabaseConnection::DoPrepareStatements()
+     // GetString asserts on a raw TIMESTAMP field).
+     PrepareStatement(CHAR_SEL_BOT_PROBLEM_LIST, "SELECT quest_id, reason, race, `class`, detail, guide_key, step_index, occurrences, DATE_FORMAT(first_seen, '%Y-%m-%d %H:%i:%s'), DATE_FORMAT(last_seen, '%Y-%m-%d %H:%i:%s'), Decision FROM bot_problematic_quests WHERE fixed = ? ORDER BY occurrences DESC, last_seen DESC LIMIT ?", CONNECTION_SYNCH);
+     PrepareStatement(CHAR_SEL_BOT_PROBLEM_EXISTS, "SELECT 1 FROM bot_problematic_quests WHERE quest_id = ? AND reason = ?", CONNECTION_SYNCH);
++    // Which guides the ledger has already recorded as *killing* bots (reason
++    // `step_kills_bot`, written when a route gave up on a step after 3 deaths).
++    // Aggregated per guide and race/class because that is the ledger's own
++    // granularity, and only the unfixed rows count: closing a row (`fixed = 1`)
++    // makes its guide selectable again. Read by BotGuideMgr::Load for route
++    // selection, so this is not a second copy of CHAR_SEL_BOT_PROBLEMS - it is
++    // the same table projected onto the guide the deaths happened in.
++    PrepareStatement(CHAR_SEL_BOT_LETHAL_GUIDES, "SELECT guide_key, race, `class`, COUNT(*), SUM(occurrences), MIN(quest_id) FROM bot_problematic_quests WHERE reason = 'step_kills_bot' AND fixed = 0 AND guide_key <> '' GROUP BY guide_key, race, `class`", CONNECTION_SYNCH);
+     // Bots (local): the autogearing advisor data (compiled by tools/gear-compiler).
+     PrepareStatement(CHAR_SEL_BOT_GEAR_RULESETS, "SELECT spec_id, `class`, primary_stat, white_score_weight FROM bot_gear_ruleset WHERE enabled = 1", CONNECTION_SYNCH);
+     PrepareStatement(CHAR_SEL_BOT_GEAR_STAT_WEIGHTS, "SELECT spec_id, stat_key, weight FROM bot_gear_stat_weight", CONNECTION_SYNCH);
+diff --git a/src/server/database/Database/Implementation/CharacterDatabase.h b/src/server/database/Database/Implementation/CharacterDatabase.h
+index ad9b2b6833..e181e2c7b8 100644
+--- a/src/server/database/Database/Implementation/CharacterDatabase.h
++++ b/src/server/database/Database/Implementation/CharacterDatabase.h
+@@ -711,6 +711,11 @@ enum CharacterDatabaseStatements : uint32
+     CHAR_SEL_BOT_GEAR_ITEMTYPE_MAP,
+     CHAR_SEL_BOT_PROBLEM_LIST,
+     CHAR_SEL_BOT_PROBLEM_EXISTS,
++    // The guides the ledger already recorded as *killing* bots of a race/class
++    // (`reason = 'step_kills_bot'`), aggregated per guide, for route selection:
++    // a guide that has killed bots of this bot's race/class is not a route for it
++    // while no other one fits (see BotGuideMgr::SelectRoute).
++    CHAR_SEL_BOT_LETHAL_GUIDES,
+     CHAR_UPD_BOT_PROBLEM_FIXED,
+     // The triage state of an open row (`undecided` is the column default; see
+     // BotMgr's vocabulary). `fixed` is untouched by it.
+diff --git a/src/server/game/Bots/BotGuideMgr.cpp b/src/server/game/Bots/BotGuideMgr.cpp
+index f2977ba6b6..63d02c166a 100644
+--- a/src/server/game/Bots/BotGuideMgr.cpp
++++ b/src/server/game/Bots/BotGuideMgr.cpp
+@@ -327,6 +327,42 @@ void BotGuideMgr::Load()
+             _guideContentLevels.size(), rows);
+     }
+ 
++    // The guides the ledger has already recorded as *killing* bots of a
++    // race/class (reason `step_kills_bot`), one aggregate pass over the ledger.
++    // Route selection refuses these for a bot they match while any other candidate
++    // fits: the death count is the only per-zone level signal the data carries (the
++    // guide bands and the client's `ContentTuning` cannot separate the Classic
++    // zones, see `BotGuideDeathRecord`). Rows are unfixed only, so closing a ledger
++    // row (`fixed = 1`) makes its guide selectable again.
++    CharacterDatabasePreparedStatement* lethalStmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_BOT_LETHAL_GUIDES);
++    if (PreparedQueryResult lethalResult = CharacterDatabase.Query(lethalStmt))
++    {
++        uint32 guides = 0;
++        do
++        {
++            Field* f = lethalResult->Fetch();
++
++            std::string const guide = f[0].GetString();
++            if (guide.empty())
++                continue;
++
++            BotGuideDeathRecord record;
++            record.Race       = f[1].GetUInt8();
++            record.Class      = f[2].GetUInt8();
++            record.Quests     = f[3].GetUInt32();
++            record.Hits       = f[4].GetUInt32();
++            record.FirstQuest = f[5].IsNull() ? 0 : f[5].GetUInt32();
++
++            if (_lethalGuides.emplace(guide, std::vector<BotGuideDeathRecord>{}).second)
++                ++guides;
++
++            _lethalGuides[guide].push_back(record);
++        } while (lethalResult->NextRow());
++
++        TC_LOG_INFO("bots", "Bot guide deaths: {} guide(s) the ledger records as killing bots (unfixed step_kills_bot rows)",
++            guides);
++    }
++
+     CharacterDatabasePreparedStatement* mapStmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_BOT_GUIDE_MAP);
+     if (PreparedQueryResult mapResult = CharacterDatabase.Query(mapStmt))
+     {
+@@ -539,6 +575,24 @@ BotGuideRoute const* BotGuideMgr::GetNextRoute(Player* bot, std::string const& c
+     if (!next || !bot)
+         return next;
+ 
++    // A chain successor the ledger records as killing bots of this race/class is
++    // refused for the same reason a selection candidate is: it took three deaths
++    // at a step in it to be recorded, and the chain is Zygor's zone order, not an
++    // assessment of whether this bot survives it. The successor is left for later
++    // exactly like an above-content one.
++    BotGuideDeathRecord const* const death = GuideDeathRecord(next->Key, bot->GetRace(), bot->GetClass());
++    if (death)
++    {
++        TC_LOG_INFO("bots", "Bot '{}' chain successor '{}' is a guide the ledger records as killing bots ({} quest(s), {} death(s), first quest {}); leaving it for later",
++            bot->GetName(), next->Key, death->Quests, death->Hits, death->FirstQuest);
++
++        if (BotGuideRoute const* onMap = SelectRoute(bot))
++            if (onMap->Key != currentKey)
++                return onMap;
++
++        return nullptr;
++    }
++
+     // A chain successor whose content starts above the bot is not walked into:
+     // the chain is Zygor's zone order, and it assumes a level the bot has not
+     // reached. The successor is left for later and the bot takes the best route
+@@ -595,6 +649,41 @@ uint8 BotGuideMgr::FactionOf(Player const* bot)
+ }
+ 
+ BotGuideRoute const* BotGuideMgr::SelectRoute(Player* bot)
++{
++    if (!bot)
++        return nullptr;
++
++    // First pass: the ledger's bot-killers are not candidates. Second pass (only
++    // owed when the first refused something for that reason): they are allowed
++    // again, because a ledger that has recorded a death in every guide this bot
++    // matches is not a reason for the bot to stand still - it takes one of them
++    // rather than no route at all.
++    RouteRefusals refusals;
++    if (BotGuideRoute const* route = SelectRouteInternal(bot, /*allowLethal=*/false, refusals))
++        return route;
++
++    if (!refusals.LethalCount)
++    {
++        if (refusals.ContentAboveCount)
++            TC_LOG_INFO("bots", "Bot '{}' (level {}) has no guide whose content is open to it ({} candidate(s) start above it, first '{}' at content level {})",
++                bot->GetName(), bot->GetLevel(), refusals.ContentAboveCount,
++                refusals.FirstContentAbove ? refusals.FirstContentAbove->Key : "", refusals.FirstContentAboveMin);
++        else
++            TC_LOG_INFO("bots", "Bot '{}' (level {}) has no guide for race {} class {}",
++                bot->GetName(), bot->GetLevel(), uint32(bot->GetRace()), uint32(bot->GetClass()));
++        return nullptr;     // nothing was refused for that reason: no retry is owed
++    }
++
++    BotGuideDeathRecord const* const death = refusals.FirstLethalRecord;
++    TC_LOG_INFO("bots", "Bot '{}' (level {}, race {} class {}) matches only guides the ledger records as killing bots ({} candidate(s) refused, first '{}': {} quest(s), {} death(s), first quest {}); taking one of them rather than leaving the bot without a route",
++        bot->GetName(), bot->GetLevel(), uint32(bot->GetRace()), uint32(bot->GetClass()), refusals.LethalCount,
++        refusals.FirstLethal ? refusals.FirstLethal->Key : "", death ? death->Quests : 0, death ? death->Hits : 0,
++        death ? death->FirstQuest : 0);
++
++    return SelectRouteInternal(bot, /*allowLethal=*/true, refusals);
++}
++
++BotGuideRoute const* BotGuideMgr::SelectRouteInternal(Player* bot, bool allowLethal, RouteRefusals& refusals)
+ {
+     if (!bot)
+         return nullptr;
+@@ -617,13 +706,6 @@ BotGuideRoute const* BotGuideMgr::SelectRoute(Player* bot)
+     // standing on is the answer, and a map-less one is only a guess - it must not
+     // outrank one that is *known* to be here.
+     BotGuideCandidate const* fallback = nullptr;
+-    // Evidence for the log below: how many label-band-matching candidates were
+-    // rejected because their *content* has not opened for this bot, and the first
+-    // of them with its content level. Without this the gate is invisible in a run
+-    // that only ever prints the winner.
+-    BotGuideCandidate const* gatedByContent = nullptr;
+-    uint16 gatedContentMin = 0;
+-    uint32 gatedCount = 0;
+     for (uint32 pass = 0; pass < 2; ++pass)
+     {
+         for (BotGuideCandidate const& candidate : _guideCandidates)
+@@ -642,11 +724,11 @@ BotGuideRoute const* BotGuideMgr::SelectRoute(Player* bot)
+             uint16 const contentMin = GetGuideContentMinLevel(candidate.Key);
+             if (contentMin && level < contentMin)
+             {
+-                ++gatedCount;
+-                if (!gatedByContent)
++                ++refusals.ContentAboveCount;
++                if (!refusals.FirstContentAbove)
+                 {
+-                    gatedByContent = &candidate;
+-                    gatedContentMin = contentMin;
++                    refusals.FirstContentAbove = &candidate;
++                    refusals.FirstContentAboveMin = contentMin;
+                 }
+ 
+                 TC_LOG_DEBUG("bots", "Bot guide candidate '{}' skipped for a level-{} bot: its content starts at level {}",
+@@ -654,6 +736,30 @@ BotGuideRoute const* BotGuideMgr::SelectRoute(Player* bot)
+                 continue;
+             }
+ 
++            // The ledger's bot-killers: a guide that has already killed bots of
++            // this race/class (three deaths at one step is what records the row) is
++            // not the route to hand this one while any other candidate fits. The
++            // compiled bands cannot tell such a guide from a safe one of the same
++            // level - the recorded deaths are what can - and this is the *only*
++            // place the exclusion applies: a bot already inside the guide keeps its
++            // persisted cursor (`BotQuestMgr::ResumeRouteCursor`).
++            if (!allowLethal)
++            {
++                if (BotGuideDeathRecord const* death = GuideDeathRecord(candidate.Key, race, botClass))
++                {
++                    ++refusals.LethalCount;
++                    if (!refusals.FirstLethal)
++                    {
++                        refusals.FirstLethal = &candidate;
++                        refusals.FirstLethalRecord = death;
++                    }
++
++                    TC_LOG_DEBUG("bots", "Bot guide candidate '{}' skipped for a race {} class {} bot: the ledger records {} quest(s) / {} death(s) in it",
++                        candidate.Key, uint32(race), uint32(botClass), death->Quests, death->Hits);
++                    continue;
++                }
++            }
++
+             if (!fallback)
+                 fallback = &candidate;      // the last resort below: band-appropriate, anywhere
+ 
+@@ -669,10 +775,14 @@ BotGuideRoute const* BotGuideMgr::SelectRoute(Player* bot)
+             // the next candidate gets its turn.
+             if (BotGuideRoute const* route = LoadRoute(candidate.Source, candidate.Key, faction))
+             {
+-                TC_LOG_INFO("bots", "Bot '{}' (level {}) selects guide '{}' on map {} ({} steps): its content starts at level {}, the guide's own label band is {}-{}; {} candidate(s) skipped for content above the bot{}",
++                TC_LOG_INFO("bots", "Bot '{}' (level {}) selects guide '{}' on map {} ({} steps): its content starts at level {}, the guide's own label band is {}-{}; {} candidate(s) skipped for content above the bot, {} for recorded bot deaths{}",
+                     bot->GetName(), level, route->Key, route->MapId, uint32(route->Steps.size()),
+-                    contentMin, candidate.MinLevel, candidate.MaxLevel, gatedCount,
+-                    gatedByContent ? Trinity::StringFormat(", first '{}' (content level {})", gatedByContent->Key, gatedContentMin) : "");
++                    contentMin, candidate.MinLevel, candidate.MaxLevel, refusals.ContentAboveCount,
++                    refusals.LethalCount,
++                    refusals.FirstLethal ? Trinity::StringFormat(", first '{}' ({} quest(s), {} death(s), first quest {})",
++                        refusals.FirstLethal->Key, refusals.FirstLethalRecord ? refusals.FirstLethalRecord->Quests : 0,
++                        refusals.FirstLethalRecord ? refusals.FirstLethalRecord->Hits : 0,
++                        refusals.FirstLethalRecord ? refusals.FirstLethalRecord->FirstQuest : 0) : "");
+                 return route;
+             }
+         }
+@@ -693,7 +803,8 @@ BotGuideRoute const* BotGuideMgr::SelectRoute(Player* bot)
+         if (++walked > MAX_CHAIN_CANDIDATES)
+             break;
+ 
+-        if (BotGuideRoute const* onMap = FindChainedRouteOnMap(candidate.Key, mapId, faction, level))
++        if (BotGuideRoute const* onMap = FindChainedRouteOnMap(candidate.Key, mapId, faction, level, race,
++                botClass, allowLethal))
+             return onMap;
+     }
+ 
+@@ -705,19 +816,17 @@ BotGuideRoute const* BotGuideMgr::SelectRoute(Player* bot)
+     {
+         BotGuideRoute const* route = LoadRoute(fallback->Source, fallback->Key, faction);
+         if (route)
+-            TC_LOG_INFO("bots", "Bot '{}' (level {}) selects off-map guide '{}' on map {} ({} steps): its content starts at level {}; {} candidate(s) skipped for content above the bot",
++            TC_LOG_INFO("bots", "Bot '{}' (level {}) selects off-map guide '{}' on map {} ({} steps): its content starts at level {}; {} candidate(s) skipped for content above the bot, {} for recorded bot deaths",
+                 bot->GetName(), level, route->Key, route->MapId, uint32(route->Steps.size()),
+-                GetGuideContentMinLevel(fallback->Key), gatedCount);
++                GetGuideContentMinLevel(fallback->Key), refusals.ContentAboveCount, refusals.LethalCount);
+         return route;
+     }
+ 
+-    TC_LOG_INFO("bots", "Bot '{}' (level {}) has no guide whose content is open to it (every matching candidate starts its content above its level)",
+-        bot->GetName(), level);
+     return nullptr;
+ }
+ 
+ BotGuideRoute const* BotGuideMgr::FindChainedRouteOnMap(std::string const& key, uint32 mapId, uint8 faction,
+-    uint16 botLevel)
++    uint16 botLevel, uint8 race, uint8 botClass, bool allowLethal)
+ {
+     std::string current = key;
+     for (uint32 hop = 0; hop < MAX_CHAIN_WALK; ++hop)
+@@ -735,6 +844,19 @@ BotGuideRoute const* BotGuideMgr::FindChainedRouteOnMap(std::string const& key,
+         if (mapItr->second != mapId)
+             continue;
+ 
++        // A successor the ledger records as killing bots of this race/class is
++        // skipped like a candidate is (`allowLethal` is the retry that keeps the
++        // bot from being left without a route).
++        if (!allowLethal)
++        {
++            if (BotGuideDeathRecord const* death = GuideDeathRecord(current, race, botClass))
++            {
++                TC_LOG_DEBUG("bots", "Bot guide chain: '{}' skipped for a race {} class {} bot ({} quest(s) / {} death(s) recorded in it)",
++                    current, uint32(race), uint32(botClass), death->Quests, death->Hits);
++                continue;
++            }
++        }
++
+         // The successor's *content* must be open to the bot too: a chain is
+         // Zygor's own zone order, and the order assumes a level the bot may not
+         // have reached (which is exactly the "walked into content above its
+@@ -762,6 +884,21 @@ uint16 BotGuideMgr::GetGuideContentMinLevel(std::string const& key) const
+     return itr == _guideContentLevels.end() ? 0 : itr->second.first;
+ }
+ 
++BotGuideDeathRecord const* BotGuideMgr::GuideDeathRecord(std::string const& key, uint8 race, uint8 botClass) const
++{
++    auto itr = _lethalGuides.find(key);
++    if (itr == _lethalGuides.end())
++        return nullptr;
++
++    // A record's 0 means "any", like every other column of the ledger: a row the
++    // recorder left unscoped applies to every race/class.
++    for (BotGuideDeathRecord const& record : itr->second)
++        if ((!record.Race || record.Race == race) && (!record.Class || record.Class == botClass))
++            return &record;
++
++    return nullptr;
++}
++
+ uint32 BotGuideMgr::FindAreaIdByName(std::string const& zone) const
+ {
+     if (zone.empty())
+diff --git a/src/server/game/Bots/BotGuideMgr.h b/src/server/game/Bots/BotGuideMgr.h
+index 4c93df5c2c..6d3d25b1c1 100644
+--- a/src/server/game/Bots/BotGuideMgr.h
++++ b/src/server/game/Bots/BotGuideMgr.h
+@@ -177,6 +177,28 @@ struct BotGuideCandidate
+     uint16 MaxLevel = 0;     // 0 = any
+ };
+ 
++/// One guide the *ledger* recorded as killing bots: a `bot_problematic_quests`
++/// row with reason `step_kills_bot` is written when a route gave up on a step in
++/// this guide after it died there three times. The records are aggregated per
++/// guide and per race/class because that is the ledger's own granularity (`0` =
++/// any, as in its columns), and only its unfixed rows count - closing a row makes
++/// its guide selectable again.
++///
++/// This is the one per-zone *level* signal the data actually carries for a bot:
++/// the compiled guide bands and the client's `ContentTuning` cannot separate the
++/// Classic zones (`Westfall (5-70)` is content 5..30, `The Cape of Stranglethorn
++/// (10-70)` is 10..30, and for a Chromie Time bot both resolve to 5..80 / 10..80),
++/// so a bot at level 12 is "in band" in either - while the ledger says bots of its
++/// race/class died in one of them and not in the other.
++struct BotGuideDeathRecord
++{
++    uint8 Race = 0;         // 0 = the row was recorded for any race (the ledger's own "any")
++    uint8 Class = 0;        // 0 = any class
++    uint32 Quests = 0;      // distinct quests whose step killed bots in this guide
++    uint32 Hits = 0;        // sum(occurrences)
++    uint32 FirstQuest = 0;  // lowest quest id recorded, for the log
++};
++
+ /// Loads the compiled guide routes (M2) and resolves their data against the
+ /// live server: which guide a bot should follow, where its zone coordinates are
+ /// in the world, and which creature gives/ends a quest.
+@@ -210,6 +232,15 @@ public:
+     /// wide (`Stormsong Valley (10-70)` is content level 30..60), so selection
+     /// has to read the content's real level, not the guide's. A guide whose
+     /// content level cannot be resolved is treated exactly as before.
++    ///
++    /// A candidate the *ledger* already recorded as killing bots of the bot's
++    /// race/class (`bot_problematic_quests`, reason `step_kills_bot`) is refused
++    /// while any other candidate fits, and taken only when nothing else does: the
++    /// content bands cannot separate zones the bots die in from zones they do not
++    /// (that is what the recorded deaths add), and a route that killed a bot three
++    /// times at one step is not the route to hand the next bot of its kind. A
++    /// *persisted cursor* is untouched by this - a bot already in such a guide
++    /// walks on (see `BotQuestMgr::ResumeRouteCursor`).
+     BotGuideRoute const* SelectRoute(Player* bot);
+ 
+     /// The level the guide's content starts at, from the index built at Load
+@@ -329,11 +360,39 @@ private:
+ 
+     uint32 FindAreaIdByName(std::string const& zone) const;
+ 
+-    /// First guide along \a key's `next` chain whose content is on \a mapId and
+-    /// whose content is open to a \a botLevel bot, or nullptr. Loads that guide's
+-    /// steps (bounded by MAX_CHAIN_WALK hops).
+-    BotGuideRoute const* FindChainedRouteOnMap(std::string const& key, uint32 mapId, uint8 faction = 0,
+-        uint16 botLevel = 0);
++    /// First guide along \a key's `next` chain whose content is on \a mapId, is
++    /// open to a \a botLevel bot, and (unless \a allowLethal) has not killed bots
++    /// of \a race/\a botClass, or nullptr. Loads that guide's steps (bounded by
++    /// MAX_CHAIN_WALK hops).
++    BotGuideRoute const* FindChainedRouteOnMap(std::string const& key, uint32 mapId, uint8 faction,
++        uint16 botLevel, uint8 race, uint8 botClass, bool allowLethal);
++
++    /// What one `SelectRouteInternal` pass refused, for the log: without it a
++    /// refusal is invisible in a run that only ever prints the winner.
++    struct RouteRefusals
++    {
++        /// The first candidate refused because its content starts above the bot,
++        /// and its content floor.
++        BotGuideCandidate const* FirstContentAbove = nullptr;
++        uint16 FirstContentAboveMin = 0;
++        /// The first candidate refused because the ledger records bot deaths in
++        /// it, its record, and how many candidates were refused for that reason.
++        BotGuideCandidate const* FirstLethal = nullptr;
++        BotGuideDeathRecord const* FirstLethalRecord = nullptr;
++        uint32 ContentAboveCount = 0;
++        uint32 LethalCount = 0;
++    };
++
++    /// The selection itself: \a allowLethal = false keeps the ledger's
++    /// bot-killers out of the candidate set, which is what `SelectRoute` runs
++    /// first; `true` is the retry that keeps a bot from being left routeless when
++    /// every candidate it matches is one the ledger already recorded a death in.
++    BotGuideRoute const* SelectRouteInternal(Player* bot, bool allowLethal, RouteRefusals& refusals);
++
++    /// The ledger's `step_kills_bot` record for \a key matching \a race /
++    /// \a botClass (a record's `0` matches any), or nullptr when the guide has
++    /// killed no bot of that kind.
++    BotGuideDeathRecord const* GuideDeathRecord(std::string const& key, uint8 race, uint8 botClass) const;
+ 
+     /// Map id the zone's world coordinates are on (from the UiMapAssignment
+     /// rows, the same store ResolveCoordinate goes through). 0 = unknown.
+@@ -371,6 +430,10 @@ private:
+     /// real level without loading any candidate's steps. A guide absent here has
+     /// no resolvable content level and is selected exactly as before.
+     std::map<std::string, std::pair<uint16, uint16>> _guideContentLevels;
++    /// guide key -> the ledger's `step_kills_bot` records for it (`fixed = 0`), one
++    /// per race/class the deaths were observed for. Loaded by `Load`; a guide
++    /// absent here has killed no bot and is selected exactly as before.
++    std::map<std::string, std::vector<BotGuideDeathRecord>> _lethalGuides;
+     /// quest id -> starter creature entry (reverse of creature_queststarter).
+     std::map<uint32, uint32> _questStarters;
+     /// quest id -> starter gameobject entry (reverse of gameobject_queststarter).
