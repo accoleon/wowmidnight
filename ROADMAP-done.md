@@ -3839,3 +3839,33 @@ different call shape), and the running server logs **no `Missing name` warnings*
 That is the third config-drift correction today and they were all the same lesson from different angles: the live config is
 hand-maintained, the dist ships with the series, and neither is generated - so *the code is the only authority for what keys
 must exist*. When a `Bot.*` setting is added, assert it against the code, not against the other file.
+
+**157 completed (the four remaining books), live-verified.** The slice made no commit, created no branch and touched no
+`trinitycore/` file - the deliverable is the world-data file alone, which is why it respected the serial-integration note.
+Each destination is anchored to something the client itself places, and each book's own gossip text names it:
+
+| book (own ring) | its text (client broadcast_text) | destination | anchor |
+|---|---|---|---|
+| 194712 (top, 509) | "...to the middle ring within the Crystal Chambers." | (-5336.90, 1004.59, 425.67) |
+the position of the client's own book that stands on the middle ring (guid 9001906) |
+| 194713 (middle, 425) | "...to the Mausoleum of Legends Entrance." | (-5336.72, 952.38, 426.69) |
+the shaft-facing edge of the Mausoleum of Legends surface, where the client's own "Return from Mausoleum" book (195432) sits |
+| 194714 (bottom-ish, 344) | "...to the bottom ring within the Crystal Chambers." | (-5312.38, 1066.58, 340.53) |
+the client's own book on the bottom ring (guid 9002015) |
+| 194715 (bottom, 340) | "...to Sindragosa's Lament." | (-5318.85, 1097.99, 339.55) |
+the client's own AreaPOI.db2 label for that exact name (id 7115) |
+
+**Verified in the live DB**: all four rows present with `event_type` 62 (`GOSSIP_SELECT`) on each book's own menu,
+`action_type` 62 (`TELEPORT`) to map 2515 at those coordinates and `target_type` 16 (`INVOKER_PARTY`); all five books now
+`SmartAI`; the four cosmetic copies (194618, 195432, 195434, 199545) still have no `AIName` and no
+`creature_template_gossip` row, as instructed. The updater applied the file itself (`world.updates` hash `1CAF1008...`,
+state `RELEASED`).
+
+**Two destinations the slice could not pin exactly, flagged rather than smoothed over.** (1) `194713`'s "Entrance" has
+**no coordinate in any client data**: the client labels two places "Mausoleum of Legends" and neither is an entrance, so
+it used the wing's shaft-facing edge and marked the alternative (`AreaPOI 7114`, 162 yd away inside the same navmesh
+surface) as an `[INFERENCE]`. (2) `194715`'s "Sindragosa's Lament" sits at the **same ring height** as the book's own
+spawns (339.5 vs 340.5), 33 yd away on a neighbouring surface - a real move, but not a change of floor; LittleWigs labels
+that leg "Proceed to Crystal Chambers" while the gossip text names Sindragosa's Lament, and the slice followed the text
+and said so. It also notes the party half of `SMART_TARGET_INVOKER_PARTY` was exercised only solo (that target type is
+item 141's, user-confirmed in game), and that its measurement harness edits are throwaway and not in the file.
