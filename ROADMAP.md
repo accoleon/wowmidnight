@@ -3794,3 +3794,19 @@ worth watching whether a bot can ping-pong between two fatal zones before the le
 - **For the user's decision**: the **2 218 B pairs** (items whose carriers all have `ctd.LootID = 0`; **26 808 creatures**
   carry `creature_questitem` rows with no loot table) are a *different, much larger* data question - assigning `LootID` to
   thousands of creatures - and it is not settled whether that is a TDB import gap or intended.
+
+### 121. Finish item 112's job: the 34 `prereq_missing` rows left at `needs_recheck`, and why the bucket still grows
+
+Dispatched as `PrereqRecheck`. `prereq_missing` is the **largest open bucket (~221 rows)** and it is **still growing** (12
+rows in a 20-minute live window at 14:0x) as the pool reaches new quests, so the bucket's *shape* matters more than its size.
+Item 112 classified the 187 chain heads and closed 215 rows; item 119's own gap #6 records that **34 of those rows were left
+at `decision = needs_recheck`** - these are those.
+
+The slice ages them against the real deploy moments (never the roadmap's patch prose, which has been wrong before), gives each
+a verdict with a proving query (*stale* / *superseded* / *data* / *ours*), closes the proven ones with the proof in `detail`,
+and - half the deliverable - **explains the growth**: which heads are being written *now* and whether they are a new family
+(a zone, a chain shape, a starter kind). That answer decides whether the next item is world data or bot code.
+
+It must respect item 119's systemic caution: **old rows are re-mapped by content (`quest_id` + `action`), never by
+`step_index`** - the guide was re-imported (the live Cape guide is 382 steps, the db-template clone 364), so an old index can
+point at a different step entirely.
