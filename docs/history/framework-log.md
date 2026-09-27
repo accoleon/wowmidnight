@@ -4238,3 +4238,16 @@ stalled a startup 9 minutes - read `information_schema.processlist` for `Waiting
 `Could not prepare statements of the <db> database` crash-loops the server; `local_sql_fixes/*` are bind-mounted and
 exempt); **`docker compose up -d --force-recreate` discards dev-loop's deploys** (verify identity by md5); and a console
 helper piped into `docker attach` must not let `timeout`'s SIGTERM reach the server (shutdown asserts read like crashes).
+
+## Session 12 progress snapshot (2026-09-27) - what the pool actually did
+
+Measured on the live stack while 23 bots quested the Zygor routes in the `cata` timeline:
+
+- **23 bots online, average level 23.3, 1 864 quests rewarded** in total. The leaders: `Levelbot` 31/122,
+  `Everard` 30/128, `Morlune` 30/103, `Furybot` 29/116, `Botwarrior` 29/106, `Alden` 28/108, `Jonah` 25/114,
+  `Trailbot` 25/116. (`Havoctest` level 60 is the hand-levelled test demon hunter left in the pool.)
+- The ledger's **live** write rate over 20 minutes: `step_kills_bot` 18, `prereq_missing` 6,
+  `objective_no_credit` 4, `no_drop_source` 3, `quest_declined` 1 - i.e. the deaths are the remaining live pressure,
+  which is what item 118 targets.
+- Ledger totals at the same moment: 351 open rows, down from 612 at the previous hand-off (`prereq_missing` 414 -> 207,
+  `objective_no_credit` 92 -> 34 after items 112/113 classified and closed them).

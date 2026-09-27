@@ -3613,3 +3613,23 @@ ledger.
 Acceptance includes a **negative control for both**: a genuine multi-target objective still completes, and a genuine
 interaction-only objective still credits and advances - item 114 observed that the legitimate arm works (305 ticks on a
 visible NPC taking the credit branch), so the change must not break it.
+
+### 118. A route that is demonstrably killing the bot should be left, not just avoided at selection
+
+Item 115 refuses a guide the ledger records as killing bots **at selection time**, and deliberately keeps item 49's rule
+that a **persisted cursor wins** (so a bot mid-route is never yanked). The live rate shows the gap that leaves:
+**`step_kills_bot` wrote 18 rows in 20 minutes** (0.9/min, measured 2026-09-27 while the pool quested) - every bot already
+standing in a fatal zone keeps dying and giving up, because its cursor is never re-examined. The rule 115 shipped applies to
+a **cursorless** bot only, and the new bots the pool creates are exactly the ones that get routed correctly; the existing 20
+keep their zones.
+
+The honest fix is a *narrow* breach of cursor-wins, not a removal of it: when the bot's **own** route accumulates give-ups in
+the current session - the signal `BotQuestMgr::AdvancePastQuest` / `State::GivenUpQuests` already holds, keyed to the guide -
+the cursor should be re-selected the way a cursorless bot is, so the bot leaves a zone that is repeatedly killing it. The
+cursor must still win over an *unrelated* better guide (that is what item 49 protects), and a route that has merely had one
+bad step must not be abandoned.
+
+Evidence to build the threshold from: `bot_problematic_quests` groups `step_kills_bot` by guide+race+class (7 groups over 3
+guides at the time of item 115: Cape (1,1) 9 rows/24 hits; Duskwood (1,1) 4/32 and (1,10) 10/36; Northern Stranglethorn (1,1)
+21/119, (1,2) 11/20, (1,5) 5/42, (1,8) 1/5), and the live log carries the per-bot give-up line to count from. Sequence this
+**after item 117** lands: both edit `BotQuestMgr`.
