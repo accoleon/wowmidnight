@@ -4643,3 +4643,27 @@ same bots anchored to a bot leader**), checks that no bot holds its swing while 
 a held swing re-states itself within ~10 s, and confirms the corpse loop is gone (`64 casts on a dead 'Crystal Thrasher' in
 90 s` was the old evidence). A BEFORE needs the pre-fix binary, which is worth one extra build here because it is the only way
 to show the effect live.
+
+### 134. The Azure Vault's `Leymor` is passive because the encounter's *binding data* is missing (dispatched as
+`AzureVaultBoss`)
+
+**User report**: after killing the `Arcane Tender`s casting the stasis ritual, the scripted line fires (`Leymor awakens as the
+stasis ritual is interrupted`) but `Leymor` **never attacks**, takes damage down a few percent, then **heals to 100 %** with
+**no `evade` message** - "completely passive".
+
+**Diagnosis (mine, before dispatch)**: the boss *does* have `creature_template.ScriptName = 'boss_leymor'` and **our tree does
+carry `src/server/scripts/DragonIsles/AzureVault/boss_leymor.cpp`** (a registered `BossAI`), so this is not a missing script.
+What the reference fork ships is the **binding data** around it - `stefalwow`'s
+`sql/old/10.x/world/23021_2023_04_02/2023_03_02_03_world.sql` sets `ScriptName`s for **Leymor and three encounter trash
+creatures** (`191164 npc_arcane_tender` - the ritual casters the user killed, `196559 npc_volatile_sapling`, `190509
+`npc_ley_line_sprouts`), adds an **`instance_template` script for map 2515**, **`spell_script_names` for seven boss spells**
+(374364, 375652, 375732, 374567, 374720, 375591, 386660), area-trigger templates/actions and `conditions`. Our DB has the
+boss's `ScriptName`, **one** `creature_text` row and one area-trigger binding, but the rest is unverified - and our row carries
+**`unit_flags2 = 2097152`** with **`RegenHealth = 1`**, which is exactly the shape that reads as "passive, then heals" (a boss
+that never enters combat regenerates to full after any damage).
+
+The slice is asked to **prove which dependency is causal** rather than shotgun-apply the patch, to **diff our
+`boss_leymor.cpp` against `stefalwow`'s**, to port what the encounter needs in the right layer (`local_sql_fixes/world/` for
+data, the inner repo for code), and to verify a live-shaped fight: the boss enters combat, fights back, keeps its damage,
+still runs the stasis ritual, and the trash that the encounter depends on behaves. Note for the record: **`voidspark` has no
+Leymor content at all** (the greps are empty) - `stefalwow` is the source here.
