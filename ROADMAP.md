@@ -4838,3 +4838,28 @@ restarted): an ENTIRE ZONE was invisible, and the cause was a phase set on the a
   with the same measurement (area spawn-phase histogram against its `phase_area` set) and fixing only what measures as the
   defect - which also *re-opens* the Twilight Highlands verdict if the same shape turns up there (item 121 called that zone
   "world data"; if its givers are phased the same way, it is a phase bug instead).
+
+**Item 132's follow-up: the four phase candidates ruled out, and the rule *narrowed* (it was measured, not assumed).**
+
+- **The precise defect signature**: `PhaseShift::CanSee` breaks only for a target whose phase set is **empty** - a phased
+  viewer *sees* any target that carries at least one phase (the `Intersects` predicate inspects only the viewer's own range)
+  and *never* sees an unphased one. So the shape is narrow: **a large unphased population inside an area while `phase_area`
+  forces a non-empty set on its visitors** - Blasted Lands had 2071 unphased spawns against 4 phased ones.
+- **`12917 Sinfall`** - its own spawns are *in* its set: deliberate. **`10639 "The North Sea"`** - its spawns are in its set
+  plus one unmatched id (a second-order miss, not this shape); a spatial caveat remains `[INFERENCE]` because this world DB
+  has no area-bounds table, and it "cannot bite a bot either way (no guide routes to map 2261/2222)". **`13377`** (a duplicate
+  id of 10639) and **`11013 Vestibule of Eternity`** - **no creature anywhere carries that `areaId`**: inert. The
+  cosmetic-named rows (`1519`, `14788`, `16079`, `7813`) are **measured** safe - they sit on top of *phased* content, and
+  only unphased targets vanish. **No new area was fixed, correctly.**
+- **Twilight Highlands is *not* this defect, so item 121's verdict stands**: its two `phase_area` rows are cosmetic
+  ("Twilight Ascension"), its Cataclysm content lives at **phase 169** (Firebeard's Patrol Fire Bunny 46849 x129, Dragonmaw
+  Straggler 46851 x25, Subjugated Firestarter 46838 x15, Mullan Gryphon Rider 46813 x17), and - the sharp argument - *phased
+  targets are visible to a phased viewer, so the bots do fight there, or they could not have produced the `step_kills_bot`
+  rows*. Its only hidden set is the zone box's 93 spawns at `phaseid 0`, and every TH head checked is phased (46591, 46805,
+  48046, 45172 at 169 - 45172 also 285; 45192 phased). So TH's `objective_no_credit` is the *guide-target gap*, not phasing.
+- **The loop's own query, handed forward** (the next iteration should start from this rather than from any ticket text):
+  `SELECT SUBSTRING_INDEX(SUBSTRING_INDEX(guide_key,'\\\\',-1),' (',1) zone, reason, COUNT(*) rows60, SUM(occurrences) hits
+  FROM bot_problematic_quests WHERE fixed=0 AND last_seen > NOW() - INTERVAL 60 MINUTE GROUP BY zone, reason ORDER BY hits
+  DESC;` - read at 19:0x it shows **`quest_declined` now leading** (TH 7/7, EPL/WPL 6/6), which is the
+  choice-hub/exclusive-group shape **by design** (item 48), plus EPL's own heads. That is a *flatter* board than the one this
+  session started on, and it means the next hot item is unlikely to be another phase bug.
