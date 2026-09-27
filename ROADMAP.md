@@ -2642,8 +2642,13 @@ scores it as Fury too.
    (`BotLfgMgr::AllowedLfgRoles`, mirroring `LFGMgr::FilterClassRoles` from `ChrSpecialization.db2`) already knows which
    roles a class can fill; it needs the spec that fills each one (tank -> Protection, healer -> the class's heal spec,
    damage -> its dps spec). A rogue can only ever be damage - that is a property of the class, not a failure.
-2. **applying the spec server-side** - the bot has no talent UI, so the server must set the specialization and learn
-   the kit the way a real character would (`Bot.Rotation.LearnSpells` already teaches a spec's spells, patch 0013); the
+2. **applying the spec server-side, and it is load-bearing, not cosmetic** (the user clarified this: *"the bots don't
+   just run the rotations as a spec, they need to **choose** the spec, otherwise their rotations are effectively crippled
+   because they don't learn/get the spells/abilities their spec rotations require"*). The bot has no talent UI, so the
+   server must set the specialization **and learn that spec's kit** - `BotRotationMgr::EnsureSpellsKnown` already teaches
+   whichever rotation is selected (plus its passive proc steps, patch 0042), so today a tank learns the Fury kit and
+   nothing else, and a spec-gated ability cannot be cast by a character without the spec at all. The spec must therefore
+   exist **before** its rotation is selected, idempotently on a later role change (`Bot.Rotation.LearnSpells` already teaches a spec's spells, patch 0013); the
    open question is the *default talents* and the spec's passives, and whether `Player::SetSpecialization` is the right
    entry point on this branch.
 3. **the rotation for that spec** - the compiled SBA lists are already per spec (`bot_rotation` holds every spec), so
@@ -2661,7 +2666,9 @@ scores it as Fury too.
 - **`/home/accoleon/wowmidnight/stefalwow`** - the sibling fork this repo already ported Chromie Time from; check
   whether it has spec/talent handling worth taking the same way.
 
-**Acceptance**: a bot queued as **tank** enters the instance in a tank specialization with that spec's rotation and
+**Acceptance**: a bot queued as **tank** enters the instance in a tank specialization **with the speces kit actually
+learned** (`character_spell`/`Bot.Rotation.LearnSpells` evidence) **and a tank-rotation cast landing** - a
+`SPELL_FAILED_*` on that cast fails the test, the spec id alone does not pass it - plus that spec's rotation selection and
 gear; **healer** and **damage** likewise; a class that cannot fill the role is never assigned it (the finder already
 refuses that); and a bot with an explicit `.bots rotation` override keeps it. Open-world questing behaviour is
 unchanged.
