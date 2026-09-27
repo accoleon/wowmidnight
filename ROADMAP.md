@@ -3124,3 +3124,16 @@ against single humanoid mobs (`Kurzen Jungle Fighter`). Investigate, in order of
    fine for a human player; a *retreat/regroup* behaviour (leave the fight when outnumbered or at low health, then
    resume) is the honest fix and is item 96 rank 4's territory - the two should be decided together.
 The `step_kills_bot` reason stays the *last resort* it was designed to be; this item is about not needing it.
+
+**Trap (2026-09-27): a duplicate key in `configs/worldserver.conf` is a FATAL startup error, not a warning.** Integrating
+item 101 I appended `Bot.Questing.MaxTargetLevelDelta = 3` to the live config - but that slice had already added it, so the
+file held the key twice. TrinityCore refuses the file (`Error in config file: duplicate key name
+(/configs/worldserver.conf:4506)`, logged in a tight loop), the worldserver **crash-looped (11 restarts)** and the fleet read
+**0** - while the container also spent time in `restarting`, so `docker exec` (and therefore `ldd`/`--version`) could not
+even run to diagnose it. Removing the second line fixed it instantly (the file is bind-mounted, so the next restart reads
+it): `Bot pool brought 23 of 23` again.
+Rules: before appending to the live config, **check the key is absent** (`grep -c "^Key ="`), and after any batch of
+config edits run the whole-file duplicate check
+(`grep -oE '^[A-Za-z][A-Za-z0-9._]* =' configs/worldserver.conf | sort | uniq -d`) - it is one line and it caught nothing
+else, which is the point. A **slice must not edit the live config at all**: it belongs to the operator/parent, and two
+writers for one key is exactly how this happens.
