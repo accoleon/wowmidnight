@@ -4954,3 +4954,35 @@ all, spawned 6x), `196117 Crystal Thrasher` is `faction 16`, and the two `factio
 `Conjured Lasher` (`196102`) carries `unit_flags 67108928`, i.e. it is **rooted** - a hint that *immobility* may be correct for
 some of these constructs while *passivity* is the defect; the slice is told to separate the two using the reference rather
 than making deliberately stationary mobs walk.
+
+**Item 141 recorded + content-gap pattern named.** The Azure Vault's `Book of Translocation` **does not exist in this world
+DB at all**: the only "Translocation" objects are unrelated `Orb`/`Portal`/`Sphere` entries from older expansions, and map 2515
+holds exactly **20 gameobjects, none a book** - 5 x `Archival Parchment` (385528-385532, `type 10` GOOBER with `Data0`/`Data2`/
+`Data3` = 0 and **no `ScriptName`**), doors, collision cylinders, `Font of Power`, `Instance Portal`. So the missing teleport is
+a **content gap, not a broken handler**: whatever the client drew as a named book is a creature, a server-side object with no
+spawn, or one of those goobers whose server-side name differs from the client's. The user's two strings (the gossip text and
+`Proceed onward.`) are the reliable key - the slice greps `npc_text` (15 493 rows), `page_text` (2 900) and `gossip_menu*`
+(9 780 options), then wires the option to a **party teleport**, preferring world data and deriving the top-ring coordinates
+from the client's own data.
+
+### 142. Sweep The Azure Vault as one audit (dispatched as `AzureVaultSweep`, at the user's request)
+
+Three consecutive content gaps in one dungeon (Leymor's boundary 134, the passive trash 140, the book 141) is a pattern, not
+coincidence: this TDB has the Azure Vault under-wired. The user asked for the whole dungeon to be swept instead of one report at
+a time. The slice produces **one inventory table** as the primary deliverable - every spawned creature entry (44 entries / 225
+spawns) with its `faction`, flags, `StaticFlags`, `AIName`/`ScriptName` and whether a script exists for it anywhere; every
+gameobject (all 20); the encounters (`Azureblade`/`Umbrelskul` unported, `Telash`'s entry confusion); every gossip/interaction
+point and whether its action is wired; doors, area triggers and instance hooks; and the trash packs' behaviour against the
+wowhead strategy reference - each with a verdict (works / broken / missing / by design / needs a client) and its evidence.
+Then it fixes what is ours in world data where possible, **defers explicitly** to the sibling slices (138/140/141) instead of
+duplicating them, and hands back a **`user_test_list`** so the user can confirm the dungeon is coherent in one pass.
+
+**Dungeon-choice data for the user (asked for at the same time)**: only **four** Dragonflight dungeons have any spawns in this
+DB - **2521 Ruby Life Pools (306 spawns / 50 entries)**, 2526 Algeth'ar Academy (231), 2451 (227), 2515 The Azure Vault (225) -
+and the roadmap's item 69 empty ones (2519/2516/2520/2527) are confirmed absent by the same query. Of those, only **two have a
+script directory in our tree**: `AzureVault/` and **`RubyLifePools/`** (`instance_ruby_life_pools.cpp` + `ruby_life_pools.cpp`
++ header). **Ruby Life Pools is the recommendation**: it has the most content, its code exists, it has **no boundaries at all**
+in its instance script (so it cannot carry the Azure Vault's `z = 0` trap), and its **content tuning was already correct** - it
+was the untouched control for item 128. Caveat found while checking: **no creature in RLP carries a `ScriptName` in the world DB
+either** (`SELECT ... WHERE c.map=2521 AND ct.ScriptName <> ''` is empty), so its bosses are probably unbound the same way - a
+small world-data pass would be needed to make it a fair test, and that is proposed rather than assumed.
