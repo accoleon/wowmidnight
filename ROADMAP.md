@@ -3430,3 +3430,21 @@ enumerated, classified with proof, and closed.**
   remaining route, and that is the negative control working. Idempotent by construction (every statement matches
   `fixed=0` to close, `fixed=1` to re-open).
 Ledger effect: **`prereq_missing` 414 -> 207 open**, total open **612 -> 403**.
+
+### 113. `objective_no_credit` (92 rows) - age it before believing it, because its meaning moved under it
+
+Dispatched as `ObjectiveNoCredit`. It is now the largest open bucket (~92 rows / ~760 hits) after item 112 halved
+`prereq_missing`, and it is the one bucket whose **meaning changed during this very session**: patch **0076** made the
+credit paths *verified* (a helper re-reads the objective total and refuses to claim success), **0077/0078** added the
+reasons that *split its causes out* (`objective_unreachable` for an unreachable interaction point,
+`quest_completed_unverified` for a completion the core refused), **110** (`2fecc6a9f8`) found the zero-credit loop's root
+cause (a `SEQUENCED` objective the core refuses until earlier objectives complete) and shipped the `interact` step type,
+and **108** (`fe1661fb76`) shipped the own-item path. So the slice's first job is **arithmetic, not diagnosis**: split the
+rows by `last_seen` against those deploy timestamps and say how many are still being written *now*; a row whose quest now
+carries a different reason is a **misclassification**, not a live defect.
+
+Only then classify the live rows (objective type + the world-data proof: is there a deliverer at all, does the quest
+provide its own item that the bot never used, is it a `SEQUENCED` gate, an interaction-radius/`GetDistance` mismatch, a
+phase, or a coordinate the objective's own DBC data contradicts), close what is stale with the proof in `detail`, re-open
+anything item 108's path can now reach (the negative control), and implement the fix only where a credit path exists but is
+not used. Data gaps are named as such, not faked.
