@@ -4514,3 +4514,17 @@ the world-data tuning fix, applied live, observed in a real client.
 **Still open from the same session**: a bot that *accepts* a proposal then leaves immediately (`Everard`), and a group stuck
 at 4/5 where the client's own refill prompt produces nothing even after the stranded bot's `wait fill` marker was cleared by
 hand - both reported to item 129 with the live state (three bots queued, none joining, one damage slot open).
+
+**User-reported stand-still rotation, routed to item 131 with a hypothesis.** Their words: *"they tend to stand still in
+_non-combat_ mode, if their rotations do not allow a spell or ability to be cast. I notice the Furybot casting thunderclap,
+but once it's on cooldown, it just stands still and not auto-attack or use other abilities"*. The live log for that exact bot
+in their instance shows it **is** casting (41 rotation casts in 8 min) and **is** assisting (`assists 'Amelia': attacking
+'Conjured Lasher' - the leader's victim`), so the report is about a *state* rather than a permanently dead bot. Two mechanisms
+are visible and could each produce it: the **threat ceiling** pauses the attack and resumes it
+(`resumes attacking ... its threat 12873.0 is 72% of 'Amelia's 17866.2 (ceiling 80%)`) - a bot in a pause attacks nothing,
+which reads as standing still - and the rotation is a **"cast the first passing step, else nothing"** walk with no fallback to
+auto-attack when every step is gated or on cooldown. The sharpest hypothesis comes from their own phrasing: they may be
+quoting our diagnostic `out of combat (every step requires it)`, i.e. the bot is `attacking` a victim while **not
+`IsInCombat()`** - which would disable auto-attack *and* gate every `in_combat` step at once. Item 131's acceptance now
+includes: a bot with a live target must always be doing something (a cast, an auto-attack, or an explicit reason - a threat
+pause is legitimate but must say so), and never stand still silently while its group is being attacked.
