@@ -72,6 +72,7 @@ DELETE FROM characters.updates WHERE name = 'YYYY_MM_DD_NN_characters.sql';
 | `2026_09_25_02_characters_bot_guide_next.sql` | Schema for the Zygor guide chain: `bot_guide_next (source, guide, next_guide)`; the 107 links are compiled locally from the guide metadata. |
 | `2026_09_25_03_characters_bot_gear.sql` | Autogearing schema + the Zygor-key→core-data maps: `bot_gear_ruleset` / `bot_gear_stat_weight` / `bot_gear_itemtype_weight` (compiled locally from the Zygor gear advisor by `tools/gear-compiler/`) and `bot_gear_stat_map` / `bot_gear_itemtype_map` (stat key → `ITEM_MOD_*`/armour/DPS/socket, item key → `ItemClass`/`ItemSubClass`/`InventoryType`). |
 | `2026_09_21_00_world_ring_of_valor_removed.sql` | Removes stale **The Ring of Valor** data that the 12.x client no longer ships (`battleground_template` 11, `battleground_scripts` map 618). |
+| `2026_09_27_08_world_azure_vault_crystal_fury_faction.sql` | The Azure Vault (map 2515): `Crystal Fury` (196116, six spawns) shipped with `faction` = 0, which the core rewrites to the **friendly** faction 35 — it could neither attack nor be attacked. Set to 14, the Monster faction its sibling 187160 `Crystal Fury` uses. |
 
 ## C++ patches
 
