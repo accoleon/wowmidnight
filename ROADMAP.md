@@ -6111,3 +6111,41 @@ worldserver/bnetserver/db** (item 148's shutdown fix holding).
   present (`195638` respawn -> `REACT_PASSIVE`, an OOC tick -> action list `19563801` -> spell 386368). No polymorph has
   fired yet (no bot has walked onto a rune - they are questing outside the instance), so the user remains the test.
 - **155 is in the binary**: the item-scaling symbols are present in the running worldserver.
+
+### 154 shipped and live - and it is a whole content class, not one dungeon
+
+The user noticed `Leymor` dropped nothing. Measured per dungeon map (entries with a non-zero `LootID` / loot rows):
+
+```
+2515 The Azure Vault     44 / 0 / 0      2660 Ara-Kara            38 / 0 / 0
+2521 Ruby Life Pools     50 / 0 / 0      2661 Cinderbrew Meadery   39 / 0 / 0
+2648 The Rookery         28 / 0 / 0      2662 The Dawnbreaker      12 / 0 / 0
+2649 Priory of the Sacred Flame 47 / 0 / 0   2669 City of Threads     106 / 0 / 0
+2651 Darkflame Cleft     54 / 0 / 0      2830 Eco-Dome Al'dani     34 / 0 / 0
+2652 The Stonevault      34 / 0 / 0
+```
+
+**Every modern dungeon is empty.** World-wide only 101 maps have any lootable spawn, all legacy; above map 2000 just two
+maps carry anything at all (2175 with 12 entries, 2552 with 3). Dragonflight/Midnight dungeon loot was simply never
+imported - so this is a content project, not a one-dungeon bug.
+
+**Fix**: `local_sql_fixes/world/2026_09_27_14_world_azure_vault_boss_loot.sql` (295 lines) - 4 `LootID` updates, 25 boss
+gear rows and 7 client-declared quest-item rows, every source, count and rate cited in the header. Applied live (the
+updater logged `Reapplying update "2026_09_27_14_world_azure_vault_boss_loot.sql"`), and all four bosses now carry a
+`LootID` on every difficulty (0/1/2/23). Leymor's table as the user will see it: 193633 Unstable Arcane Loop 21.11 %,
+193636 6.31 %, 193637 6.27 %, 193635 5.16 %, 193634 Burgeoning Seed 3.73 %, 193638 Ley-Line Tracer 3.14 %, plus 194449
+Giant Core x5 for quest 66950.
+
+**A/B on a throwaway clone**: before, `[LOOTPROBE] kill of Leymor ... loot id 0, 0 item(s)`; after, `loot id 186644, 1
+item(s): 193633x1`, with the loader going 310,929 -> 310,961 rows and no errors.
+
+**Rates are honest, not invented**: the guide states no percentages, so the rows quote wowhead's observed counts per item
+(e.g. Leymor's ring 1108/5249 = 21.11 %), and they sum to 45.7 / 69.8 / 62.9 / 51.5 % per boss - so **a kill can
+legitimately yield nothing**, stated in the header rather than padded to 100 %. All 23 item names resolved exactly against
+`ItemSparse` + wowhead's encounter-journal ids; none unresolved.
+
+**Not populated, named rather than hidden**: wowhead's junk/fishing/zone-wide rows and the trash-only quest declarations
+(the 40 non-boss entries still have no `LootID`), and item 155's scaling is what makes these drops arrive at the right item
+level - which landed live in the same session, so this table's 25 items (all ilvl 250, quality 3) now scale to the
+receiver. Only Leymor could be killed for the proof: Azureblade and Umbrelskul have no `ScriptName` (item 138) and Telash
+sits behind the Book of Translocation (item 141, being finished as item 157).
