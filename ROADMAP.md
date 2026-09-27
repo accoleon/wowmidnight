@@ -3703,3 +3703,43 @@ claims above are **my own live observation** (the slice's transcript shows the s
 and its own gaps are recorded: no cross-map leave was exercised, `State::ProblemStep`/`ProblemKeys` are deliberately not
 cleared by the leave (the Zygor `next` hand-off does not either - a pre-existing wart), and `ReloadLethalGuides` runs one
 aggregate query per leave event (not measured under fleet load).
+
+**Item 119 shipped (outer artefacts `dev-tools/quest-ledger/item119-before.tsv`, `item119-verdicts.tsv`,
+`item119-closure.sql`; **no inner commit** - its one code change failed its own A/B and was reverted): the ledger's tail is
+closed with proof.**
+
+- **Effect: open rows 374 -> 333** (41 closures, each `fixed = 1` + a `Decision` + a `CLASSIFIED (item 119)` proof tail).
+  Per bucket: `objective_no_credit` needs_recheck **28 -> 8**, `no_drop_source` **11 -> 3**, `areatrigger_stale` **7 -> 0**,
+  `not_takeable` **6 -> 0**, `no_travel_mode` **1 -> 0**.
+- **The 28 `needs_recheck` rows were *re-run*, not argued about**: a bot seeded on each quest's own objective step (quest
+  INCOMPLETE + partial objective data + the bot at the target spawn, and `character_queststatus_rewarded` **cleared** so
+  `SkipSatisfiedSteps` cannot walk past it) - and **20 of them produced a real loot/credit/turn-in line** (e.g. `5545`
+  looted `Bundle of Wood` then *turned in*; `26347` objective total 2 -> looted `Chasm Slime` -> 3). They are closed as
+  stale.
+- **`areatrigger_stale` was never a defect**: the row is written *after* the exploration objective is credited at the guide
+  point (`BotQuestMgr.cpp:7743`), so it is blanket ledger noise for exploration quests - 21/18 characters have quests 62/76
+  *rewarded* on live. Closed `not_a_defect`.
+- **`no_drop_source`'s closures are backed by a shipped world fix**:
+  `local_sql_fixes/world/2026_09_27_00_world_stranglethorn_quest_item_sources.sql` adds the missing
+  `creature_loot_template` rows (60274 -> 4457..4461, 60270 -> 702, 58901 -> 1490, 58812 -> 772/1713), is applied live, and
+  the live bots then completed/turned those quests in (`completed objectives for quest 26730` 11:44:37, `turned in 26818`
+  12:31:42).
+- **Its code change was reverted on negative evidence**: a `CanCompleteQuest` gate in `DoTurnIn`'s INCOMPLETE branch never
+  fired for quest **26616**, which is a **proven data gap** (no `quest_objectives` row, `Flags` carries
+  `QUEST_FLAGS_COMPLETION_EVENT`, so `CanCompleteQuest` needs `Explored` that only a scripted event raises - and this world
+  has no wiring for it). No bot-side change can complete it.
+- **Negative control intact**: 26674 (x2), 26731 (x3), 26809, 26810 stay open with live proof they progress (`used quest
+  item 59363 ... on itself for quest 26674` 13:30:33); 9 more rows stayed open with their mechanism written into `detail`.
+
+*Three systemic findings worth acting on:*
+1. **Stale `step_index` is not resolvable for old rows.** The live `bot_guide_step` was re-imported after the 2026-09-25/26
+   rows were written (the live Cape guide is 382 Alliance steps, the db-template clone 364), so an old row's index can point
+   at a different step (**a first mapping put quest 176's row on step 147 = `accept quest 11`**). Rows written before a
+   re-import must be re-mapped **by content** (`quest_id`/`action`), never by `step_index`.
+2. **The slice DB template is older than live** (template ledger 648/605 vs live 861/358) - any measurement on a fresh
+   template must copy the live guide tables and ledger first, or it is measuring a different world.
+3. **A systemic data gap family: items listed only in `creature_questitem`.** The client's own quest-item list is never
+   shipped as loot, so a quest whose only source is that list can never be looted: `26747`'s item 58179 (only on
+   `Gan'zulah` 1061), `26630`'s 59148 (in **no** loot table at all), and a **new live row written during this task**,
+   `27368` (item 60983, listed on `Crypt Stalker` 8555 / `Crypt Walker` 8556) - the same shape as the stranglethorn fix that
+   already landed. That family is the next item.
