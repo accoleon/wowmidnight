@@ -1,0 +1,232 @@
+From 880d1ba7317f8b4154d4c223cce6e195f3030a52 Mon Sep 17 00:00:00 2001
+From: oc <oc@local>
+Date: Sat, 26 Sep 2026 17:23:01 -0700
+Subject: [PATCH] Bots: a give-up no longer burns the next quest's first step
+ (the Cape of Stranglethorn prereq_missing rows)
+
+RewindToQuestObjectives' give-up already moved the cursor past the quest's own
+steps (AdvancePastQuest) and then returned false, so the caller's fall-through
+Advance moved it a second time - burning the step after the given-up quest's
+block. In a guide's step group that step is very often the successor's turn-in
+(turnin 26818 / turnin 26819 / accept 26808 all share step_order 19), so
+turnin 26819 was skipped unseen (the log line it left, verbatim: "step 47
+(turnin) timed out after 1000 ms, skipping") and accept 26808, in the same
+group, was refused with "prerequisite quest 26819 not rewarded (it is
+complete)" - a ledger row the successor's GiveUpQuests entry then made
+permanent for the pass. The give-up now reports that it moved the cursor.
+
+DoAccept's Prerequisite refusal also retries instead of giving up when the
+blocking prerequisite is a quest this route's own steps still owe and those
+steps sit behind the cursor (a give-up that moved past them, a cursor resumed
+inside the group): it walks back to that quest's turn-in/accept/objective step
+once per prerequisite per route pass (State::PrereqRewound). The refusal's
+ledger row is written only when that walk cannot fix it.
+
+Live A/B on slice/steporder, a bot parked at the Cape chain (cursor + position
+by hand, no injected quest state beyond the bot's own log): before, the give-up
+left "step 47 (turnin) timed out after 1000 ms, skipping" and
+characters.bot_problematic_quests got 26808 prereq_missing at step_index 48
+exactly as the live rows (94/96/101 in the interleaved route); after, step 47's
+turn-in ran and landed and step 48's accept succeeded.
+
+(cherry picked from commit f123e7a18cfdc5355de72ee217106830f4f7578c)
+---
+ src/server/game/Bots/BotQuestMgr.cpp | 105 ++++++++++++++++++++++++++-
+ src/server/game/Bots/BotQuestMgr.h   |  23 +++++-
+ 2 files changed, 125 insertions(+), 3 deletions(-)
+
+diff --git a/src/server/game/Bots/BotQuestMgr.cpp b/src/server/game/Bots/BotQuestMgr.cpp
+index eb97ce082c..ad5a7b55d6 100644
+--- a/src/server/game/Bots/BotQuestMgr.cpp
++++ b/src/server/game/Bots/BotQuestMgr.cpp
+@@ -2728,6 +2728,7 @@ void BotQuestMgr::UpdateBot(Player* bot, uint32 /*diff*/)
+                 state.Step = 0;
+                 state.StepEnteredMs = now;
+                 state.GivenUpQuests.clear();
++                state.PrereqRewound.clear();
+                 ClearTravelPlan(state);
+                 state.RouteTravelActive = next->MapId != BotGuideRoute::MAP_UNKNOWN && next->MapId != bot->GetMapId();
+                 state.RouteTravelLogMs = 0;
+@@ -4056,6 +4057,7 @@ bool BotQuestMgr::UpdateRouteTravel(Player* bot, State& state, uint32 now)
+             state.CurrentQuest = 0;
+             state.CursorDirty = true;
+             state.GivenUpQuests.clear();
++            state.PrereqRewound.clear();
+         }
+ 
+         return false;
+@@ -4426,6 +4428,23 @@ void BotQuestMgr::DoAccept(Player* bot, State& state, BotGuideStep const& step)
+                 break;
+             case TakeQuestFailure::Prerequisite:
+             {
++                uint32 const blocking = GetBlockingPrerequisite(bot, quest);
++
++                // The prerequisite is one this route's *own* steps still owe: its turn-in sits
++                // behind the cursor (the same step group holds both, and the controller reached
++                // this accept after the turn-in's step was left behind - a give-up that moved past
++                // it, a cursor resumed inside the group, a route re-derived from a later frontier),
++                // or its own accept was run past earlier. Retrying the accept from here cannot
++                // succeed, and advancing past it records a row that the next pass repeats while the
++                // step behind the cursor never runs. Walk back and finish the prerequisite instead;
++                // the successor's accept is retried when the cursor comes forward again.
++                //
++                // Deliberately before the ledger write: a refusal the controller can undo itself is
++                // not a defect of the quest's data, and the row would bury the ones that are. The
++                // rewound step logs the refusal's gate detail when it, too, is refused.
++                if (blocking && RewindToPrerequisite(bot, state, blocking, step.QuestId))
++                    return;
++
+                 RecordProblem(bot, state, step.QuestId, PROBLEM_PREREQ_MISSING,
+                     DescribeTakeQuestGates(bot, quest));
+ 
+@@ -4433,7 +4452,6 @@ void BotQuestMgr::DoAccept(Player* bot, State& state, BotGuideStep const& step)
+                 // become available in this route either: skip it as a unit as well. One declined
+                 // quest (26215) otherwise left a chain of eight successors re-attempting their
+                 // accept step on every pass (~52 ledger hits each).
+-                uint32 const blocking = GetBlockingPrerequisite(bot, quest);
+                 if (blocking && state.GivenUpQuests.insert(step.QuestId).second)
+                 {
+                     // Two ways a successor is hopeless here: its prerequisite was given up on for
+@@ -6205,6 +6223,80 @@ bool BotQuestMgr::TryUseQuestItemOnObjective(Player* bot, State& state, uint32 q
+     return false;
+ }
+ 
++bool BotQuestMgr::RewindToPrerequisite(Player* bot, State& state, uint32 prereqQuestId, uint32 questId)
++{
++    if (!bot || !state.Route || !prereqQuestId)
++        return false;
++
++    // A prerequisite this route already gave up on is skipped as a unit by design, and one rewind
++    // per prerequisite per route pass bounds the whole mechanism.
++    if (state.GivenUpQuests.count(prereqQuestId) || !state.PrereqRewound.insert(prereqQuestId).second)
++        return false;
++
++    QuestStatus const status = bot->GetQuestStatus(prereqQuestId);
++
++    // A rewarded or failed quest is not something the bot can still act on - and a rewarded one
++    // would not have blocked the accept in the first place.
++    if (status == QUEST_STATUS_REWARDED || status == QUEST_STATUS_FAILED)
++        return false;
++
++    // The step of the prerequisite that can make progress: hand it in while it is COMPLETE, take
++    // it while it is not on the log, and re-enter its objectives while they are unfinished. Scanned
++    // backwards, so the last such step before the cursor wins (a variant `accept` of the same step
++    // group is reached first, and skips itself for a class/race it is not for).
++    uint32 target = UINT32_MAX;
++    for (uint32 i = state.Step; i > 0; --i)
++    {
++        BotGuideStep const& candidate = state.Route->Steps[i - 1];
++        if (candidate.QuestId != prereqQuestId)
++            continue;
++
++        bool usable = false;
++        switch (candidate.Action)
++        {
++            case BotGuideAction::TurnIn:
++                usable = status == QUEST_STATUS_COMPLETE;
++                break;
++            case BotGuideAction::Accept:
++                usable = status == QUEST_STATUS_NONE;
++                break;
++            case BotGuideAction::Collect:
++            case BotGuideAction::Objective:
++            case BotGuideAction::Complete:
++            case BotGuideAction::Kill:
++            case BotGuideAction::Mob:
++            case BotGuideAction::Use:
++            case BotGuideAction::Cast:
++                usable = status == QUEST_STATUS_INCOMPLETE;
++                break;
++            default:
++                break;
++        }
++
++        if (usable)
++        {
++            target = i - 1;
++            break;
++        }
++    }
++
++    if (target == UINT32_MAX)
++        return false;
++
++    state.Step = target;
++    state.StepEnteredMs = getMSTime();
++    state.AttackTarget.Clear();
++    state.HasMoveTarget = false;
++    state.HazardAvoidCount = 0;
++    ClearTravelPlan(state);
++    state.CursorDirty = true;
++
++    TC_LOG_INFO("bots", "Bot '{}' rewinding to step {} ({}) of quest {} ({}): quest {} cannot be accepted while this route's own step for its prerequisite has not run",
++        bot->GetName(), state.Step, ActionName(state.Route->Steps[state.Step].Action), prereqQuestId,
++        QuestStatusName(status), questId);
++    return true;
++}
++
+ bool BotQuestMgr::RewindToQuestObjectives(Player* bot, State& state, uint32 questId)
+ {
+     if (!bot || !state.Route || !questId)
+@@ -6241,8 +6333,17 @@ bool BotQuestMgr::RewindToQuestObjectives(Player* bot, State& state, uint32 ques
+ 
+         TC_LOG_INFO("bots", "Bot '{}' giving up on quest {} after {} rewind(s) with no objective progress (objective total {}): {}; moving past its steps",
+             bot->GetName(), questId, state.RetryCount, GetQuestObjectiveTotal(bot, questId), LedgerRowNote(recorded));
++
++        // True: the cursor *has* moved - `AdvancePastQuest` left it on the first step after the
++        // quest's own block - and the caller returns on a true result. It must, because its own
++        // fall-through advance would otherwise move the cursor a second time and burn a step that
++        // belongs to the *next* quest. That step is very often the successor's turn-in: a guide's
++        // step group holds both (4 078 same-`step_order` turn-in/successor-accept pairs in the
++        // imported guides), so the second advance landed on `turnin 26819` and skipped it, and the
++        // successor `accept 26808` in the same group was then refused with "prerequisite quest
++        // 26819 not rewarded (it is complete)" - the Cape of Stranglethorn rows (2026-09-26).
+         AdvancePastQuest(bot, state, questId);
+-        return false;
++        return true;
+     }
+ 
+     if (state.RetryCount >= MAX_QUEST_RETRIES)
+diff --git a/src/server/game/Bots/BotQuestMgr.h b/src/server/game/Bots/BotQuestMgr.h
+index 07424569fd..132895e572 100644
+--- a/src/server/game/Bots/BotQuestMgr.h
++++ b/src/server/game/Bots/BotQuestMgr.h
+@@ -189,6 +189,14 @@ private:
+ 
+         std::set<uint32> GivenUpQuests;
+ 
++        // Prerequisites an `accept` was refused on whose own route steps were behind the cursor,
++        // and that the controller therefore walked back to once (RewindToPrerequisite). One rewind
++        // per prerequisite per route pass: a prerequisite that still is not rewarded after its own
++        // step ran cannot be satisfied by walking back again, and the successor's next refusal
++        // must fall through to the ordinary give-up instead of ping-ponging between the two steps.
++        // Cleared with GivenUpQuests, when the route changes.
++        std::set<uint32> PrereqRewound;
++
+         // Quest-item use (patch 0015): throttle repeated attempts so a failed
+         // cast (line of sight, cooldown, ...) does not spam every tick.
+         uint32 LastItemUseMs = 0;
+@@ -627,9 +635,22 @@ private:
+ 
+     /// Rewind to the objective step of \a questId after its turn-in timed out
+     /// with the objectives still pending, so the bot retries instead of losing
+-    /// the quest. Bounded by MAX_QUEST_RETRIES.
++    /// the quest. Bounded by MAX_QUEST_RETRIES. True whenever the cursor moved -
++    /// including the give-up, which moves it *past* the quest's own steps - so
++    /// the caller must not advance again (a second advance burns the next
++    /// quest's first step, which a step group often shares with this one).
+     bool RewindToQuestObjectives(Player* bot, State& state, uint32 questId);
+ 
++    /// Walk the cursor back to the step of \a prereqQuestId that can still make
++    /// progress - its turn-in when it is COMPLETE, its accept when it is not on
++    /// the log, an objective step while it is INCOMPLETE - after the accept of
++    /// \a questId was refused because that prerequisite is not rewarded while
++    /// this route's own step for it sits *behind* the cursor (a give-up that
++    /// moved past it, a cursor resumed mid-group). Returns true when it moved
++    /// the cursor. Bounded to one rewind per prerequisite per route pass
++    /// (State::PrereqRewound).
++    bool RewindToPrerequisite(Player* bot, State& state, uint32 prereqQuestId, uint32 questId);
++
+     /// Rewind to the earliest route step of a quest that is not rewarded yet.
+     /// Called when the route ends with quests still open. Bounded by
+     /// MAX_ROUTE_REWINDS.
