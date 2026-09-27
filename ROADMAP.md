@@ -3058,3 +3058,27 @@ Rules: **a slice that adds or changes a file under `sql/updates/` must be integr
 binary deploy** - and `Could not prepare statements of the <db> database` in the startup log means exactly that, not a
 corrupt DB. (Note the local `local_sql_fixes/*` trees are bind-mounted and *do* apply without this step, which is why the
 custom-dir files never needed it.)
+
+**Item 103's compiler half shipped (`2ef1cc6f72`, outer `b133739`): a Zygor `click <gameobject>##<id>` is a step, and the
+controller walks to it and uses it.** The compiler now parses Zygor's `step` blocks (was a flat per-line loop) and gives a
+click line the *block's* quest and goto, since the click line itself carries neither; `click` is its own action. The object
+is resolved by the `##<id>` when `gameobject_template` has it (**4 449 steps**), else by the line's own *name* when exactly
+one gameobject carries it (**98**); **672 stale-id lines keep the `objective` meaning they had**, and the 7 548 no-id lines
+are deliberately unchanged (1935 of those name a unique object - measured by compiling with the case allowed, then
+reverted). Result: **147 862 steps -> 152 325**, with **4 547 click steps** (84 that used to compile as `objective` plus
+4 379 newly emitted), re-imported into the live DB (`bot_guide_step rows: 152325`).
+
+Schema + loader follow patch 0040's `item_id` pattern: `bot_guide_step.gameobject_id` (idempotent `ADD COLUMN`, so the
+bind-mounted `local_sql_fixes/characters/2026_09_24_01_...` re-applies cleanly), `CHAR_SEL_BOT_GUIDE_STEPS` selects it,
+`BotGuideAction::Click` + `BotGuideStep::GameObjectId`. The controller: `DoClick` validates the entry against
+`sObjectMgr->GetGameObjectTemplate` (skips with a reason when absent), walks to the step's own point else the object's
+spawn (`FindGameObjectSpawn`, the twin of `FindCreatureSpawn`), walks into `IsWithinDistInMap` and uses it through the two
+*existing* paths. Two credit refinements came with it: `CreditGameObjectObjective(questId, goEntryHint)` now prefers the
+**guide's own object** and falls back to `KillCreditGO` only when the quest's incomplete GAMEOBJECT objective names that
+entry (with a clearer `GameObjectIsScripted || goober || questgiver` test, because a `SmartGameObjectAI` object has no
+`ScriptId`); and `CreditGameObjectDeliveredObjective` credits each incomplete **spawn-less MONSTER** objective with
+`Player::KilledMonsterCredit(entry, go guid)` when the object's use credits nothing - **item 99's fix, generalized**, which
+is the controller half of the 537-object work list. Rejected with reasons: overloading `use` (it means 'use this ITEM' via
+`step.ItemId`/`DoUse`, so the controller would have to guess which id it holds) and the no-id click name case.
+Re-import discipline applied: the server was **stopped** for the import, so nothing contended for the guide tables (the
+lesson from the metadata-lock incident).
