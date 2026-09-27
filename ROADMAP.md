@@ -2705,3 +2705,35 @@ cheapest first step that makes a finder-assigned role usable - e.g. a role-aware
 / role-assignment hook, in the same simulated form as the free repair, scored by the existing per-spec
 `bot_gear_ruleset`. Say explicitly what not to take from the reference (we do not want their random-content model; we
 have routes).
+
+### 96. Adopt `mod-playerbots`' dungeon/raid *strategies* (and their per-action patterns); our questing stays route-driven
+
+**The user's framing (2026-09-27), verbatim intent:** the `mod-playerbots` bots *"definitely have strategies to act
+and behave in dungeons and raids"*, but in the open world they are *"more simplistic in terms of questing than our
+project"*; *"however in individual actions (pathfinding, killing monsters, specs, rotations) it might be better
+developed, and we can use their patterns."*
+
+**Why this is the natural next step.** Our in-instance behaviour is three commits old: the follow
+(`06bff90ec6`), the follower spread (`d9573c9d61`) and the assist (`a034a408d1`, which attacks exactly three things -
+the anchor's victim, anything attacking the anchor, anything attacking the bot - and nothing else). That is a *v1
+assist*, not a role: a tank holds no threat deliberately, a healer never heals the party, nobody positions for a boss
+ability, and nobody decides *where* to stand. The reference has spent years on exactly that layer - per-role and
+per-dungeon strategies with triggers and actions - so taking its *patterns* is cheaper than inventing ours.
+
+**Division of labour to respect (do not trade our strength away):**
+- **keep ours**: the Zygor/compiled routes (`bot_guide_step` etc.) drive questing; that is the thing the reference
+  deliberately does not have (it takes what content is available, closer to random);
+- **take theirs**: the strategy/behaviour model - per-role dungeon behaviour (tank pull/threat/positioning, healer
+  party healing and mana discipline, damage focusing the tank's target), *dungeon- and boss-specific* strategies and
+  triggers, and whatever per-action patterns (combat movement, kiting, target selection) the investigation shows are
+  more developed than ours.
+
+**Investigate (local reference: `/home/accoleon/WoWWrath/azerothcore-wotlk/modules/mod-playerbots`; also
+`/home/accoleon/wowmidnight/Voidspark`, a 12.x TrinityCore playerbot):** its strategy/trigger/action layer's shape
+(files, how a strategy is attached to a bot, how triggers fire, how a role changes the set), which of it maps onto our
+already-shipped pieces (`BotRotationMgr`'s per-spec lists, the assist, `BotLfgMgr`'s roles), and what we would have to
+build that has no counterpart there.
+
+**Deliverable**: a comparison with file paths, then a recommendation for our tree ordered by payoff - with the *first*
+concrete step named (e.g. a healer that heals the party, or a tank that taunts off the human), and an explicit list of
+what *not* to take (anything that assumes their random-content model).
