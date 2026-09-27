@@ -4528,3 +4528,22 @@ quoting our diagnostic `out of combat (every step requires it)`, i.e. the bot is
 `IsInCombat()`** - which would disable auto-attack *and* gate every `in_combat` step at once. Item 131's acceptance now
 includes: a bot with a live target must always be doing something (a cast, an auto-attack, or an explicit reason - a threat
 pause is legitimate but must say so), and never stand still silently while its group is being attacked.
+
+**User-confirmed: a bot attacks a *corpse* forever, and it is two composed faults.** Their words: *"Well, `Levelbot` is
+attacking a dead monster non-stop."* (and earlier: after killing a `Crystal Fury`, it "seems to be spamming a skill
+(whirlwind maybe?) repeatedly, somehow not leaving combat"). Live evidence: **64 casts of `190411` (Whirlwind) on the same
+`Crystal Thrasher` within 90 s, and *no* `attacking` line** - so it is the **rotation** casting, not an auto-attack - and the
+spell's gate is `min_targets = 2` (`bot_rotation_condition`, spec 72).
+
+So the composition is: **(a) a dead victim is not cleared** (combat never ends, and something re-pins the target), and
+**(b) the rotation's `min_targets` count includes dead creatures**, so the AoE step keeps passing - and Whirlwind does not
+itself require a living target, so nothing else stops the cast. Item 126's `CountNearbyHostiles` (living, attackable,
+non-critter) is the definition the rotation's gate should use too. Routed to item 131 with the acceptance: after the last mob
+of a pack dies, the bot leaves combat within a tick or two, stops casting, and the AoE step stops passing - with a negative
+control that a pack with living members still gets the filler. This likely also explains the user's earlier "not leaving
+combat" report and why bots can look idle or odd after a pack dies.
+
+**Note on process**: the Whirlwind report was first checked against the data and *looked* correct (the cleave gate is present,
+and one cast per cooldown on a living target is intended), so it was nearly filed as 'not a bug' - the user's direct
+observation of a *dead* target is what turned it into a real defect. Recording it because the same shape will recur: a
+gated ability can be right in the data and still fire forever when the *target* is wrong.
