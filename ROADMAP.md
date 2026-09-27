@@ -2191,6 +2191,37 @@ fresh `undecided` variant the moment a bot of another race/class hits it. A late
 (`UPDATE ... WHERE quest_id IN (...)`) instead of chasing variants one at a time. One of the five is interesting in
 its own right: `26808`'s detail says *"prerequisite quest 26819 not rewarded (it is complete)"* - the bot finished
 26819 but never handed it in, with patch 0086 live, so that chain deserves a look of its own.
+**The defect, measured live** (one level-30 orc shaman, 240 s windows, same camp and weapon; the binary identity proven
+with a `strings` check on the deployed binary and the version banner):
+
+| window | what the rotation did |
+|---|---|
+| Elemental, unpatched | **318038 Flametongue 111 of 148 casts (75 %)** - and the step behind it, 188443, fired **0** times, 12 deaths |
+| Enhancement, unpatched | 33757 Windfury **114**, and the spec's *second* imbue 318038 **0** - the first imbue monopolised the GCD |
+| Elemental, patched | 318038 **0**, 188443 **58** (plus 57994 13, 462854 10, 443454 4, 462757 1) |
+
+The observable is the weapon's own enchant, not a unit aura: after the fix item 2299's `TEMP` enchant slot read `5400 /
+3 376 077 ms` (applied once, ageing), while the unpatched binary read `5400 / 3 599 195 ms` at the end of its window -
+i.e. it had been refreshing the enchant every GCD. The skip line names it:
+`rotation spell 318038 withholds: its weapon enchant 5400 is already on the main-hand weapon`.
+
+**The fix** (patch 0106, `BotRotationMgr.cpp` only, +183/-8): the default gate reads
+`Player::GetWeaponForAttack(...)` -> `Item::GetEnchantmentId(TEMP_ENCHANTMENT_SLOT)` and compares it against the spell's
+enchant - with a bridge for the two **script-driven** imbues, because their own `SpellEffect` row is a single DUMMY with
+no trigger: 33757 -> 334302 -> enchant 5401, 318038 -> 334294 -> enchant 5400.
+
+**The class sweep** (364 rotation spells through `dev-tools/wowdb2`, effects 54 direct or via a <=4-deep
+`EffectTriggerSpell` chain, plus a tooltip sweep for 'imbue'): **0** carry the enchant effect and exactly those two steps
+are enchants. The other tooltip imbues (382021 Earthliving, 457481 water shield, 462757 Shield Imbue) and the rogue
+poisons (2823/3408/5761/8679/315584/381637/381664) are auras whose id is their own, so the pre-existing
+`HasAura(spellInfo->Id)` rule already held - checked rather than assumed, which is why no *third* rule was needed.
+
+**The ordinary case is untouched:** a positive self-aura step (462854) still casts only as its aura drops (12/13/12/10
+per window against the imbue's 95-114 before), and 192106 held at 0 casts in every window of both builds while its aura
+was up.
+
+**Left open by the slice's own gap:** the positive 'cast once while the aura is missing' half for 192106 could not be
+captured - the logout / aura-row-delete / login dance raced the asynchronous logout save.
 ### 79. A route was loaded for **both** factions' copies of a zone (new 2026-09-26, patch 0103)
 
 Found by the `prereq_missing` second-pass triage (`PrereqUndecided`), and the most structural defect of the day.
@@ -2242,7 +2273,7 @@ layer down (the relation names a spawn-less entry while the spawned, same-name N
 **Left for the next pass** (the slice's gaps, verbatim intent): the 27 `needs_recheck` rows need one bot per zone
 (Dun Morogh, Gnome starter, Thousand Needles, the Dragon Isles intro); the `fixed=1` half needs its live observation;
 and the staged fix surfaced the next link - quest **26692**'s giver 43607 has no spawn either, the same one-line check.
-### 78. A weapon imbue re-casts every GCD: its buff carries no unit aura of its own (new 2026-09-26)
+### 78. A weapon imbue re-casts every GCD: its buff carries no unit aura of its own — ✅ **fixed 2026-09-26** (patch 0106)
 
 Found by the `RotationTimer` slice while placing the Voltaic Blaze row (item 2). 33757 Windfury Weapon and 318038
 Flametongue Weapon apply a *weapon enchant*, not a unit aura whose id is their own, so
