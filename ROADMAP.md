@@ -5016,3 +5016,38 @@ The slice maps the script's expectations to the DB (a **binding table** is half 
 bindings in `stefalwow/sql` and in a diff of the two trees **before inventing any**, binds what is missing as world data with
 every row cited, verifies with a live-shaped fight that the instance script is bound and a boss engages, and hands back a
 **`user_test_list`** so the user knows what to try and what should happen. Unported bosses are listed, not faked.
+
+**Item 139 shipped (`48c32d5bf562`, 6 files +662/-178, patch 159): the combat avoidance, with the cone half live-verified and
+the ground half honestly not.**
+
+- **The cone is derivable, which was the open question**, and it was measured rather than assumed:
+  `SpellTargetRestrictions` has 48 831 rows, `ConeDegrees != 0` on 5 493, and **5 202 spells carry a CONE-category implicit
+  target, 4 393 of them with a real angle** (the core defaults the rest to 90 deg, `SpellMgr.cpp:5281`). Leymor's
+  `Erupting Fissure` (`386660`, cast at `boss_leymor.cpp:179`) is `TARGET_UNIT_CONE_CASTER_TO_DEST_ENEMY` with
+  **`ConeDegrees = 65.0` and a 3000 ms cast** - a 3-second avoidance window. Live: **`Bot 'Everard' steps out of 'Leymor''s
+  front arc ('Erupting Fissure', 65 deg, 40.0 yd) - the mechanic pre-empts the assist`**.
+- **The escape is a lateral slide, not a retreat**: a cone is an *angle*, so the escape point sits on the arc edge
+  (`facing +/- (halfAngle + 0.44 rad)` at `max(distance, 4 yd)`) - inside the cone's own radius, so nothing moves away from the
+  fight. A ground effect is left by `radius + 4 + 6` yd, the reference's `FleePosition(pos, radius)` shape.
+- **The detector was *lifted*, not duplicated** (this will matter for the next hazard type): the quest-side constants and
+  scans moved into a shared **`BotHazard`** (`src/server/game/Bots/BotHazardMgr.{h,cpp}`); `BotQuestMgr::AvoidHazards` now calls
+  it and keeps only its quest filters, and `BotQuestMgr.cpp` lost 207 lines. It could not simply be called in place because the
+  quest entry point takes `BotQuestMgr::State&` and issues `MoveTo`, while the combat path must not stop the attack.
+- **The movement slot is pre-empted the way the reference does it**: the avoidance is checked first in
+  `BotAI::UpdateInstanceParty` and **consumes the tick**, so neither the assist's `MoveChase` nor the follow re-issues over the
+  escape path; the assist's target and victim are deliberately **not** cleared, so it resumes by itself the moment the hazard
+  ends (duration is decided by `BotHazard::StillThreatens`, not by a timer).
+
+**What it honestly could not do, all of it recorded rather than papered over**: the **ground half never fired once on Leymor**
+(no `steps out of ground hazard` in any window) because modern ground effects are **AreaTriggers**
+(`SPELL_EFFECT_CREATE_AREATRIGGER` = 179 - Consecration 26573 and Leymor's own spells carry it, while Flamestrike 2120 has no
+persistent-area-aura effect at all in this client), and the detector only covers the **939 `PERSISTENT_AREA_AURA` (27)** spells
+- **dispatched as item 144** with that quote as its brief; the **death-count A/B is inconclusive** (unequal windows 120 s/150 s,
+a fixture whose deaths are not cone-dominated, and the interactive console attach shutting the worldserver console down twice
+and truncating the log), so no survivability claim is made; a **persistent frontal area aura** has no enumerator in this tree;
+there is **no collision check** on the escape point (`Map::CheckCollisionAndGetValidCoords` does not exist in this fork); and
+one avoid line is logged per (bot, hazard source) rather than per cast, so the counts under-report.
+
+**Build lesson worth keeping**: a **new source file needs `./dev-loop.sh --configure`** - this tree globs sources, and adding
+`BotHazardMgr.{h,cpp}` failed at link (`c++: error: linker command failed with exit code 1`) until cmake was re-run, after which
+the build took 6 s.
