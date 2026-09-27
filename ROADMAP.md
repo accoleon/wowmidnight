@@ -3677,3 +3677,29 @@ gone), *superseded* (its real cause now has its own reason key), *data* (no deli
 `local_sql_fixes/world/` or the user), or *ours* (a bot-side gap worth fixing) - with a proving query or a log line, and
 close it `fixed = 1` with the proof in `detail`. Never delete rows. The negative control stays: a row that *is* creditable
 keeps its row and its bot still progresses.
+
+**Item 118 shipped (`b915c3ce16`, `BotQuestMgr` +190/-29 + `BotGuideMgr` +43/-35 + `worldserver.conf.dist`), and verified on
+the live pool rather than only in a slice.** The rule is `BotQuestMgr::MaybeLeaveFatalRoute`: when the bot's **own** route
+pass has accumulated `Bot.Questing.RouteLeaveGiveUps` (default **2**) give-ups that the ledger recorded as
+`step_kills_bot`, the route is re-selected exactly as a cursorless bot's is - and the fatal guide is refused because the
+leave re-reads the ledger's death rows first (`ReloadLethalGuides`), which is the row this very pass just wrote.
+
+Live evidence (the deploy restart, first ~90 s):
+
+```
+Bot 'Jeremiah' leaving guide '...Northern Stranglethorn (10-70)' (316 steps): 10 of its quests each killed the bot 3 times and were given up for this route (Bot.Questing.RouteLeaveGiveUps = 2); taking '...Eastern Plaguelands (15-70)' (432 steps)
+Bot 'Raiford'  leaving guide '...Northern Stranglethorn (10-70)':  8 of its quests ... -> '...Eastern Plaguelands (15-70)'
+Bot 'Trailbot' leaving guide '...Northern Stranglethorn (10-70)':  6 of its quests ... -> '...Eastern Plaguelands (15-70)'
+Bot 'Jonah'    leaving guide '...The Cape of Stranglethorn (10-70)': 6 of its quests ... -> '...Eastern Plaguelands (15-70)'
+Bot 'Thibault' leaving guide '...Duskwood (10-70)' (237 steps):     2 of its quests ... -> '...Eastern Plaguelands (15-70)'
+```
+
+Exactly the trapped bots left - and the five are the ones the ledger's `step_kills_bot` rows named - while **16 other bots'
+persisted cursors resumed untouched** and the pool stayed at 23 with `restarts=0`. This is the *narrow* breach of item 49's
+cursor-wins rule working as intended: one bad step still keeps the cursor, a fatal pass does not.
+
+Two notes for honesty: the slice hit its request budget and its main A/B report was replaced by a supplement, so the
+claims above are **my own live observation** (the slice's transcript shows the same leave line at 13:32:07 on its stack);
+and its own gaps are recorded: no cross-map leave was exercised, `State::ProblemStep`/`ProblemKeys` are deliberately not
+cleared by the leave (the Zygor `next` hand-off does not either - a pre-existing wart), and `ReloadLethalGuides` runs one
+aggregate query per leave event (not measured under fleet load).
