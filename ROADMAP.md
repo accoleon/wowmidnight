@@ -4585,3 +4585,35 @@ testable in a port-less stack - a synthetic `WorldSession` over a loopback socke
 human's proposal and finishes their worldport - and `WorldSession::ResetTimeOutTime(false)` is **required**: a session that
 never received a packet reads as idle on its first `WorldSession::Update` and has its realm socket closed, which deletes it
 60 s later. The slice reverted its harness before committing and saved it at `/tmp/item129-harness-cs_bots.cpp`.
+
+**Item 131 shipped (`fbf0ef7445af`, 4 files +551/-216: `BotAI` +583, `BotRotMgr` +18, dist +67): the in-instance assist, and
+the cause was the threat ceiling's *reference*.**
+
+**Mechanism, and it explains the two-party difference exactly.** The assist was **anchor-keyed**: the anchor resolves to the
+leader if it is a real player, else the party's first real player, else the leader bot - so in the user's **bot-led** party
+every follower's anchor was **the human**, and `IsRealPlayer(anchor) = true` switched the **80 % threat ceiling on with that
+human as the reference**. The live line is the whole bug: `Bot 'Trailbot' holds its swing on 'Shrieking Whelp': its threat
+3521.0 is 475% of 'Amelia's 742.0 (ceiling 80%, ...); threat holder: 'Trailbot'` - **the enemy's own threat holder was told
+to stop swinging**. Same bots, only the anchor changed: anchored to the human 1-2 assists/min, anchored to a bot leader
+7-9/min. So a bot leader is not a *gate* - it is the **absence of a human** in the anchor resolution that turned the ceiling
+off, and the human anchor is what turned it on *against the wrong member*. (My earlier leader-vs-assist suspicion was
+directionally right and mechanically wrong; the slice's version is the one that survives the data.)
+
+**The fix**: `ResolvePartyAssistTarget` resolves over the **group** (the anchor's victim, then the party **tank's**, then any
+member's, else the nearest enemy attacking a member); `IsPartyFighting` keeps a target while *any* member is fighting it; the
+leash is measured from the **nearest party member** rather than the follow anchor; and `ResolveThreatReference` uses the
+party's **designated tank** when it is in the fight, else the member holding the **most** threat - with the follow anchor
+deliberately *not* a ceiling reference of its own (item 96's prevention happens while the human still holds the enemy, so
+holding whoever took it from her would only freeze the party). `UpdatePartyAssist` no longer needs an anchor at all: the gate
+is "in a group with somebody else on this map", so the group's own **leader bot** assists too, while a solitary bot still
+does not.
+
+**And the fourth symptom is fixed**: `BotRotationMgr` now drops a **dead victim** (`AttackStop`) instead of leaving it as
+`GetVictim()` when no living attacker happens to be present - the user's *"Levelbot is attacking a dead monster non-stop"*,
+which was the rotation casting at a corpse because the AoE gate accepted it. A **held** swing also re-states itself every 10 s
+(`BOT_ASSIST_HOLD_RELOG_MS`), so a pause is never silent - the rotation has no auto-attack fallback while held, which is what
+made "standing still" invisible in the first place.
+
+**Still to observe live** (the slice's A/B is on its own stack): the assist rate in a party led by a *human* on the deployed
+build - the number to watch is assists per minute per member, which was 1-2 with the human as anchor and should now match the
+7-9 of the bot-anchored party.
