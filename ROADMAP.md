@@ -2297,7 +2297,7 @@ fallback, dungeon 2356 (Neltharus) named as missing from the finder's pool witho
 **0** complaints and the same 84 templates as the unpatched baseline, so the check is a no-op on current data and
 simply cannot let the `(0,0,0)` class back in silently.
 
-### 80. The group fill gets the party right and the human's role wrong (new 2026-09-26, from the user's live test)
+### 80. The group fill gets the party right and the human's role wrong — ✅ **fixed 2026-09-26** (patch 0107)
 
 The user (`Amelia`, level-16 paladin) queued in the Dungeon Finder **as healer**. Within seconds the fill queued four
 bots and the client showed a ready proposal - with the user set to enter as **DPS**. The fill's *composition* was
@@ -2317,6 +2317,35 @@ waiting group's roles.
 dungeon's contents remain unobserved for a real client - the next live attempt (accepting the proposal, role
 cosmetics aside) closes it.
 
+**Root cause: a units bug, not a fill bug.** The client-facing role fields were handed the finder's **internal bitmask**
+while the client's own vocabulary for exactly those displays is an **id** (1 = damage, 2 = tank, 3 = healer, per
+`GlobalStrings.db2`'s `ROLE_DESCRIPTION1..3`):
+
+| field | before | what the client reads it as |
+|---|---|---|
+| `SMSG_LFG_PROPOSAL_UPDATE`, member role byte | `0x04` (the internal Healer mask) | an id -> `3` = healer |
+| `SMSG_LFG_UPDATE_STATUS`, roles byte | `0x09` (Dps|Leader mask) | an id -> `1` = damage |
+
+Given `4` the client found no string and drew its default label - the 'you will enter as DPS' the user saw while queued
+as healer.
+
+**The fill is innocent, and that was proved rather than assumed** (`BotLfgMgr` only reads the waiting player's and the
+group's roles; its bots join through their own `JoinLfg` -> `SetRoles(botGuid)`, and `LFGQueue::FindQueueData(guid)`
+resolves the *human's* entry). After the fill ran her finder roles and the group's record were unchanged (`0x04`), which
+*disproves* the hypothesis this item was opened with - the fill does not touch them.
+
+**Which packet it was, and why only the human was wrong:** `SMSG_LFG_PROPOSAL_UPDATE`, not a role check - a solo join
+cannot even create one (`LFGMgr::JoinLfg` builds `RoleChecksStore[gguid]` only `if (grp)`), and the proposal's member
+list stays hidden until the player responds, so only her own role was on screen.
+
+**Traced, not changed:** `LFGMgr::CheckGroupRoles` *can* strip a member who declared several roles, to fit 1/1/3 (a
+healer+damage declarer beside a healer bot ends as damage). No such member existed in the live run, so it does not
+explain the symptom - recorded so nobody re-derives it.
+
+**Tooling note the slice hit while proving it:** `GlobalStrings.db2` has no `DB2LoadInfo` in the core and no layout in
+`dev-tools/wowdb2` (it wrote a throwaway reader to read `ROLE_DESCRIPTION1..3`), the same shape as item 74's
+`GroupFinderActivity` gap. The live client test that closes this item is the next dungeon run, which the user will do
+when back.
 ### 81. The group fill dissolves the party it just completed (new 2026-09-26, from the user's live client run)
 
 The user queued as healer, the fill produced 1 tank + 3 damage, the proposal formed, the bots accepted, and all five
