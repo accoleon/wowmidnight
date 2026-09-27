@@ -4686,3 +4686,29 @@ equipped two-hander), then arm it - a Protection warrior/paladin with a one-hand
 two-hander, and a bot specced by a *previous* run must not stay weaponless forever. Item 54's rules (the core's own
 `FindEquipSlot`, the off-hand flags) and item 95's 2H exclusion for a prot mainhand stay in force, with a negative control that
 an already-armed bot is not re-equipped on every tick.
+
+### 136. Retention must be per **role**, not per spec (user refinement on item 135)
+
+The user refined the autogear retention policy, verbatim: *"classes that have multiple, distinct role possibilities (such as
+paladins: can be tank, healer, dps) should keep equipment that all their roles can use. Most of the items in-game have been
+itemized to have stats that fulfill multiple roles - e.g. plate armor with both strength and intellect. The code should be
+refined for autogearing/retaining equipment such that a fury warrior doesn't just keep 2 2-handed weapons (an arms spec can
+use a single 2h weapon, so fury keeping 2 will still equip an arms specialization when it switches), but also a 1h weapon and
+shield in its inventory that it doesn't sell, because the class/bots alternate specs can use it. this doesn't mean that the
+bot will keep everything (e.g. mages have 3 damage specs - a bot can choose to specialize in any of the three, that are all
+damage dealers - depending on the spec, the stat weights may be different, but these bots aren't max-level and aren't smart
+enough to worry about min-maxed items just yet)."*
+
+**The rule, as read and sent to item 135's slice for validation**: (1) keep an item when it is an upgrade or future-upgrade
+for the **current** spec **or** for **any spec of the class whose role differs** from the current spec's role (the class's
+spec -> role map already exists - item 94's `GetRoleSpec` - and `AllowedLfgRoles` bounds the roles the finder can hand out);
+(2) **same-role specs do not multiply retention** (a mage's three damage specs share a role, so one damage set, not three -
+their own reason: these bots are not min-maxing at these levels), while a paladin's tank/healer/dps roles **do** multiply;
+(3) **Fury keeps its two two-handers *and* a one-hander plus a shield** (the 2H pair because Arms uses one, the 1H+shield
+because Protection does) - the exact case they named, and the same case item 135 is fixing on the equip side; (4) bounded by
+the existing never-sell guards and non-thrashing across sweeps. **Negative control to demand**: a mage does *not* accumulate
+three damage sets.
+
+This is the *sell* half of item 95's `GearResearch` recommendation 1, whose *proof* was that a Fury warrior's ruleset (72) has
+no SHIELD row while Protection's (73) does - so the two halves together are: an item the class's other roles can use must
+neither be sold (this item) nor be missing when the role is actually taken (item 135).
