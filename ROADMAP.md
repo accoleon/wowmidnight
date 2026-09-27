@@ -3756,3 +3756,41 @@ design working as intended rather than failing: item 115 refuses a guide the **l
 recorded *yet*, and once it is the next leave will avoid it too. The give-up set is per route (cleared when the route
 changes), the lethal-guide list is ledger-driven, so the loop **converges** as long as some guide is not fatal - and it is
 worth watching whether a bot can ping-pong between two fatal zones before the ledger catches up with both.
+
+**Item 120 shipped (world SQL `local_sql_fixes/world/2026_09_27_04_world_creature_questitem_only_loot_rows.sql`, md5
+`888fbe6e51f8f8c0a2a0c57338165b9a`, applied to live by the updater as `'AF0597C'`; artefacts under
+`dev-tools/quest-ledger/item120-*`): the `creature_questitem`-only loot family, sized and fixed where it is fixable.**
+
+- **The family is far bigger than the three known quests: 2 476 (item, quest) pairs / 2 183 items / 2 060 quests** - every
+  item named in `creature_questitem` with **no row in any loot table** (`creature/gameobject/reference/spell/item/skinning/
+  prospecting/milling/pickpocketing/fishing/disenchant/mail/npc_vendor/gameobject_questitem`), joined to `quest_objectives`
+  Type 1. The enumeration query is `item120-enumerate.sql`.
+- **It split the family instead of blanket-fixing it**, which is the whole value: **A = 178 pairs fixable** (61 that a bot
+  guide actually farms + 117 for guides this pool never reaches) -> **287 `creature_loot_template` rows**; **B = 2 218 pairs**
+  where *every* carrier has `ctd.LootID = 0` (so the creature has no loot table at all and a row keyed on it would **never
+  be consulted**) - reported, not staged; **C = 67 pairs** where the **client itself says a spell creates the item**
+  (`SpellEffect.EffectItemType`, e.g. 59147/59148 come from spells 81311/81315) - creature loot is the *wrong* mechanism;
+  **D = 13 pairs** where `quest_template.StartItem` + `ProvidedItemCount > 0` hands the item over at accept.
+- **One shape was deliberately refused as an over-fix**: item **192493** is listed on **322 creatures, 12 of them
+  quest-givers/vendors** - that `creature_questitem` import is *not* a kill list, so adding 322 loot rows (some on friendly
+  NPCs) would break content. It is named in `item120-not-touched.tsv`.
+- **The SQL is safe by construction and proven so**: 818 lines (a scoped `DELETE` of its own 287 pairs + the `INSERT`),
+  `Chance 100 / QuestRequired 1 / LootMode 1` (the precedent's shape, so it is only rolled for a player who *needs* the
+  item); **blast radius 0** (no loot table it touches is shared with a creature that is not a client-named carrier); it
+  **deletes nothing pre-existing** (live had 0 of those 133 items); and it is **idempotent** (applied twice -> 287 both
+  times). Live now holds **298** rows with that comment shape - its 287 plus the 11 from the stranglethorn precedent.
+- **Verified end to end on live's own revision** (`b915c3ce16ef`), twice: quest **26733** -> `hunting 'Crystal Spine
+  Basilisk' (entry 689) for item 60213` -> `looted` -> `objective total 6` -> `objective step's quest is not active
+  (complete)` -> `turned in quest 26733 (quest level 30, bot level 30, 4100 xp)`. The bot's *own* source query was the
+  oracle throughout (`58179 -> 1061`, `60983 -> 8555..8558`, `60213 -> 689`, controls 0).
+- **It refused to close a single ledger row, and that is the right call**: the fix had not reached the live world DB when it
+  finished, so `fixed = 1` on the four open `no_drop_source` rows (26747 x2, 27368 x2) would have been a claim live could
+  not back. **Close them once a live bot actually turns 26747 / 27368 in** - the criterion is items 112/113/119's: the row's
+  own reason no longer applies.
+- **Two honest partials**: quest **26747** is proven as a *source* (the hunt now engages `Gan'zulah` 1061) but not as a
+  *completion* - `Gan'zulah` is a **named vehicle creature** (`VehicleId 921`) with `HealthModifier 2`, and the seeded
+  level-25/30 bots died to it; and **27368**'s carriers sit in ~level 45-50 content while the pool is level 25-32, so only
+  its static side is proven.
+- **For the user's decision**: the **2 218 B pairs** (items whose carriers all have `ctd.LootID = 0`; **26 808 creatures**
+  carry `creature_questitem` rows with no loot table) are a *different, much larger* data question - assigning `LootID` to
+  thousands of creatures - and it is not settled whether that is a TDB import gap or intended.
