@@ -5673,3 +5673,21 @@ the template's level.
 "do not invent drop rates" constraint is satisfied by a real source rather than a guess, cited per row. The same page's
 mechanics description is explicitly **out of scope** for 154 (loot only), and 154's SQL header must state that drops will
 arrive at the template's item level until 155 lands, so the next reader is not misled.
+
+**The retail rule for item 155, supplied by the user (verbatim)**: *"the item level of Timewalking dungeon drops is
+determined exclusively by the character level of the original loot winner at the moment the item drops. When the roll
+winner trades the item to a party member, the item does not re-scale. Item Level Locking: The moment an item drops, its
+item level and stats are permanently locked to the level of the character who won it. Trading Constraints: ... if a
+max-level player wins a high-ilvl item and trades it to a low-level leveling character, the item keeps its high-level
+requirement ...; if a low-level player wins an item and trades it to a max-level player, it stays a low-item-level piece of
+gear, useful only for transmog."*
+
+That settles the question the brief left open. **Whose level: the original loot winner's** - not the loot owner, not the
+group leader, not the window's opener. **When: once, at the drop/award, then locked into the item** - a trade must not
+re-scale it, so the resolved level has to live in the item's *stored* state (bonus/context) rather than being recomputed
+from whoever holds it, and the test must demonstrate that a trade leaves the item level unchanged. The brief also now
+requires the slice to state where it applies the level, because a loot row may be created before the roll resolves (the
+winner is unknown then) and because auto-store and solo pickups have no roll at all. One consequence is recorded as part of
+the deliverable rather than left to be rediscovered: **a low-level winner locks a low item level permanently**, so on this
+server the bots winning rolls will lock drops low, unlike a party of max-level players - correct behaviour, but exactly the
+kind of thing the next person would report as a bug.
