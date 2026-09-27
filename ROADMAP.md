@@ -5333,6 +5333,16 @@ Verified: `bash -n`; slices bind no port on purpose (`stack.sh:298` writes `Worl
 returns 0 there and the gate resolves on the boot line (`wow-transloc-worldserver` -> `ok (boot line)`); the
 missing-container path prints the explicit message; 240 s kept (measured boots are 11-29 s of world init).
 
+**`cd2b803` was not enough - the gate's log check was itself broken, and that was item 147's cause.** Two more defects
+in the same function, both measured before being changed: (1) `docker logs ... | grep -q` reported **141** on any
+container with more than 65,536 B of stdout, so the gate could not see the line it was looking for; it is now a
+**count** (`init_boot_lines`, which reads the stream to the end so no producer is SIGPIPEd) scoped to `--since` the
+container's own `StartedAt`, so a *previous* boot's line cannot satisfy a *new* one (verified: a window opened after the
+line was written counts 0). (2) `port=$(world_port ...)` and `cstate=$(docker inspect ...)` assign from command
+substitutions that fail when the container does not exist, and a failing assignment is fatal under `set -e`, which
+aborted `wait_world_ready` **silently** in exactly the case the `NO SUCH CONTAINER` warning exists for (measured: it
+printed nothing at all, exit 1). Both now carry `|| true`; the warning path prints.
+
 **141 - the Book of Translocation works (item closed; `local_sql_fixes/world/2026_09_27_09_world_azure_vault_
 translocation_book.sql`, tracked and applied live).** The Azure Vault's last unwired interaction, and the slice that
 did it corrected its own premise first: **the object is a creature, not a gameobject** - `broadcast_text` 228162 ->

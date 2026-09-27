@@ -90,31 +90,69 @@ world_port() { # world_port <container> - the port its own config listens on; em
         | head -1 | tr -d '[:space:]'
 }
 
+init_boot_lines() { # init_boot_lines <container> <since-epoch> - 'World initialized' lines in that window
+    # `grep -c` and not `grep -q`: -q returns at the first match, which SIGPIPEs `docker logs`, and
+    # the `pipefail` above then makes the pipeline report 141 even though the line was found (see
+    # wait_world_ready for the measurement). A count reads the whole stream, so nothing dies early.
+    local n
+    n=$(docker logs --since "$2" "$1" 2>&1 | grep -c 'World initialized' || true)
+    printf '%s' "${n:-0}"
+}
+
 wait_world_ready() { # wait_world_ready <name> [timeout]
     # Readiness = the boot line, or a connect to the world port for a stack that binds one.
     # The 240 s timeout is generous on purpose (measured boots are 11-29 s of world init) and a
     # timeout is a WARNING rather than a fatal error, because the expensive mistake here is a slice
     # abandoning a working stack. Slice `RubyLifePoolsPrep` (2026-09-27) supplied the reason: one
     # `up` waited the full 240 s and gave up while `docker ps` showed the container `Up 8 seconds`,
-    # i.e. it had (re)started right as the gate expired. The log line and the boot time were both
-    # fine, so *why* nothing was ready for the preceding ~257 s is still unknown - which is why the
-    # timeout report prints the container's start time and RestartCount: that is the datum a
-    # teardown destroys and the only easy way to tell a restart from a slow boot.
+    # i.e. it had (re)started right as the gate expired. Item 147 then found the fault in the gate
+    # itself: `docker logs ... | grep -q` returns as soon as it matches, `docker logs` is killed by
+    # SIGPIPE, and the `pipefail` at the top of this file turns that pipeline into 141 - so on any
+    # container that has written more than one pipe buffer (64 KiB) of stdout the gate *reads the
+    # boot line* and still concludes "not ready". Reproduced end to end (2026-09-27,
+    # wow-loadercrash-worldserver, 246,763 bytes of stdout with the line at line 2038): `stack.sh up`
+    # waited the full 240 s while the container was `running`, RestartCount 0, ExitCode 0, OOMKilled
+    # false and its own log carried `World initialized in 0 minutes 10 seconds`. The rule is the pipe
+    # buffer (`fcntl(F_GETPIPE_SZ)` = 65,536 B on this host): a *fresh* container passes only while
+    # its whole stdout is under it, because `docker logs` then writes everything and exits 0 before
+    # `grep` exits (throwaway containers: 12 bytes = status 0, 1.29 MB = 141) - and a *restarted*
+    # container keeps its previous run's stdout, so it is over the buffer before the new boot writes
+    # a line and the gate can never see that boot. That is the slice's case: an established stack
+    # (bots on the console appender push it over 64 KiB within seconds), whose every `up` was blind.
+    # Hence `init_boot_lines`: a count reads the whole stream, so no writer is ever killed early.
+    # `--since` the container's own start keeps the previous run's line from satisfying this one (a
+    # restarted container keeps its stdout, so a stale `World initialized` would otherwise pass a
+    # stack whose new boot has not finished yet).
+    # The timeout report prints the container's start time and RestartCount: that is the datum a
+    # teardown destroys and the only easy way to tell a restart from a slow boot. In the slice's case
+    # that `Up 8 seconds` was a real restart; the blindness above is what made it look like a boot
+    # that had failed, because a gate that cannot see the line cannot tell either case apart.
     # (Do not read the `DBErrors.log.<utc>` rotations as boot stamps: that appender rotates at
     # 10 MB - `Appender.DBErrors=2,2,0,/logs/DBErrors.log,w,10485760` - so every window is exactly
     # 10,587,420 bytes / 101,687 lines, the windows are byte-identical, and the last line is a
     # byte-budget boundary rather than a stop point.)
-    local name="$1" t="${2:-240}" started port
-    started=$(date +%s); port=$(world_port "wow-$name-worldserver")
-    printf '  waiting for wow-%s-worldserver to initialize' "$name"
+    local name="$1" t="${2:-240}" started port c since started_at
+    c="wow-$name-worldserver"
+    started=$(date +%s)
+    # `|| true`: world_port fails when the container does not exist, and a failing command
+    # substitution in an assignment is fatal under `set -e` - which would abort `up` before the
+    # NO SUCH CONTAINER warning below could explain what happened.
+    port=$(world_port "$c" || true)
+    started_at=$(docker inspect -f '{{.State.StartedAt}}' "$c" 2>/dev/null || true)
+    since=$(date -u -d "$started_at" +%s 2>/dev/null || true); since=${since:-0}
+    since=$(( since > 2 ? since - 2 : 0 ))   # tolerate daemon/container clock skew
+    printf '  waiting for %s to initialize' "$c"
     while :; do
-        if docker logs "wow-$name-worldserver" 2>&1 | grep -q 'World initialized'; then echo " ok (boot line)"; return 0; fi
+        if [ "$(init_boot_lines "$c" "$since")" -gt 0 ]; then echo " ok (boot line)"; return 0; fi
         if [ -n "$port" ] && [ "$port" != 0 ] \
-           && docker exec "wow-$name-worldserver" bash -c "exec 3<>/dev/tcp/127.0.0.1/$port" 2>/dev/null; then
+           && docker exec "$c" bash -c "exec 3<>/dev/tcp/127.0.0.1/$port" 2>/dev/null; then
             echo " ok (port $port)"; return 0
         fi
         if [ $(( $(date +%s) - started )) -gt "$t" ]; then
-            local cstate; cstate=$(docker inspect -f 'started {{.State.StartedAt}}  restarts {{.RestartCount}}' "wow-$name-worldserver" 2>/dev/null)
+            # `|| true` again: when the container does not exist, `docker inspect` fails, and the
+            # bare assignment aborts the function under `set -e` - which is the very case this
+            # warning exists for (measured 2026-09-27: it printed nothing at all).
+            local cstate; cstate=$(docker inspect -f 'started {{.State.StartedAt}}  restarts {{.RestartCount}}' "$c" 2>/dev/null || true)
             echo
             info "warning: wow-$name-worldserver did not report readiness in ${t}s - that is NOT proof it is broken."
             info "warning:   ${cstate:-NO SUCH CONTAINER (never started, or removed) - so ./stack.sh logs $name will be empty too}"
