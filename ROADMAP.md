@@ -617,6 +617,15 @@ one row. What the cascade deliberately does *not* do is suppress the `occurrence
 behind a bot whose cursor is already past an unaccepted head is re-recorded once per route *pass* (measured:
 26730 12 -> 13 in ~6 min, one pass), and that count is the only signal that the route is still stuck there.
 
+
+**Testing note (2026-09-27): the random-dungeon cooldown is an *aura*, not a spell cooldown.** `LFGMgr` applies
+`CastSpell(player, LFG_SPELL_DUNGEON_COOLDOWN, false)` (`LFGMgr.cpp:1056`) when a player queues for a **random** dungeon
+and refuses a later join while it is up (`:480` -> `LFG_JOIN_RANDOM_COOLDOWN_PLAYER`, the client's *"You recently
+queued for a Random Dungeon. You may queue for another in: N min"*). The spell is **71328 "Dungeon Cooldown"** (the
+server's own `lookup spell id`), it is **not** the deserter debuff (a different spell, and the one `.unaura` is usually
+used for), and `.cooldown` does *not* touch it because that command resets `SpellHistory` cooldowns while this is an
+aura with its own duration. To unblock a test: `.unaura 71328`. A queue for a *specific* dungeon never applies it -
+which is why the fill's own bots (queued for a resolved dungeon) are unaffected.
 ### 49. Dungeon bots via LFG — direction, the plan, and the shipped queue slice (new 2026-09-26; direction set by the user; queue slice shipped as patch 0080, re-proved by `LfgVerify`)
 
 **The human-side fill is verified live (2026-09-26):** `bots dungeon status` on the live stack reported `4 queued by this manager` - tank + 3 damage for a *real* player's wait, the exact 5-man composition minus the waiting human's own role - while `QueueWithoutPlayer = 0`, so nothing but a detected non-bot `LFG_STATE_QUEUED` session can produce them. That is the half the group-fill slice could only code-verify (a port-less slice stack holds no real client session).
@@ -2458,6 +2467,16 @@ proposal/group' (leave it alone) from 'a genuine leftover still QUEUED on its ow
 and a release firing while the wait is already `DUNGEON` must not touch the formed group. Acceptance includes a
 negative case so fills cannot leak.
 
+**Verified after the promote (2026-09-27 04:12 UTC, `880d1ba7317f`):** the fix's own signature is gone. Every new
+`prereq_missing` first sighting since the give-up fix says *"prerequisite quest … not rewarded (**it is none**)"* - the
+burn this item fixed produced *"it is **complete**"* statements (a quest the bot had finished one step earlier), and not
+one has recurred. The fleet is questing meanwhile (`Bot 'Jonah' turned in quest 26824`, `accepted 26821`, …).
+
+**What remains is a different, milder pattern** (new item 84): a chain of five fresh rows in the same Cape family
+(`26810`, `26811`, `26812`, `26813`, `26814`, one occurrence each, `first_seen` 03:59-04:07) - a successor's accept
+running while its predecessor is still *incomplete*, which is the case `RewindToPrerequisite` records only when its walk
+cannot fix it (blocker not in this route, itself given up on, or already rewound once). It needs a look of its own
+rather than being folded into this item's verdict.
 ### 83. A quest give-up burned the next quest's first step (new 2026-09-26, from the Cape chain lead) — ✅ **fixed** (patch 0110)
 
 **The lead's own hypothesis was the wrong one, and the slice disproved it before answering.** The question was whether a
