@@ -3633,3 +3633,33 @@ Evidence to build the threshold from: `bot_problematic_quests` groups `step_kill
 guides at the time of item 115: Cape (1,1) 9 rows/24 hits; Duskwood (1,1) 4/32 and (1,10) 10/36; Northern Stranglethorn (1,1)
 21/119, (1,2) 11/20, (1,5) 5/42, (1,8) 1/5), and the live log carries the per-bot give-up line to count from. Sequence this
 **after item 117** lands: both edit `BotQuestMgr`.
+
+**Item 117 shipped (`1bcdf6478e`, `BotQuestMgr` +204/-29): the item hunt advances through a source entry's spawns, and a
+no-op interaction credit is refused.**
+- **(a) The hunt now moves on.** `State` remembers the emptied spawns of a `(step, item)` (`HuntSpawnStep`/`HuntSpawnItemId`/
+  `HuntEmptiedSpawns`, with `FindCreatureSpawnNear` and `RememberEmptiedHuntSpawn`), a spawn the bot arrives at without a
+  dropper visible is marked, and `LootKilledTarget` marks the spawn a looted dropper stood on. A/B on the item-114 seed
+  (Cape step 32, `collect` 58813 from 4 spawns at 28/39/55/63 yd, 120 s respawn): **BEFORE 4 kills all at the single nearest
+  spawn, cadence 135/129/131 s, the step taking 6 min 49 s**; **AFTER 4 kills at 4 distinct spawns, cadence 14/27/18 s, 1 min
+  53 s** - with the new line `walking to the next spawn of a source entry, (... N spawn(s) tried here)`.
+- **(b) The no-op credit is refused.** A `kill` step whose friendly NPC is not an objective/starter/ender of the quest now
+  logs the reason and advances instead of spinning: **BEFORE 955 `interacting with 'Ephram "Midriff" Moonfall' (entry
+  43377)` ticks over the 240 s budget**, AFTER exactly **one** line
+  (`'Ephram "Midriff" Moonfall' (entry 43377) is not an objective, starter or ender of quest 26595, so the interaction
+  credits nothing; skipping the step`) in the same tick, **0** ticks.
+- **Negative controls both pass**: a genuine multi-target kill objective is untouched (quest 187 x5: real `attacking`
+  engagements, progress 0->1->2, no refusal - it did not reach 5/5 only because the bot died to a pack, item 115's pattern),
+  and a **friendly NPC that *is* the quest's only objective still credits** (quest 28264 / `Archdruid Navarax` 47842: one
+  credit, step advanced, `turned in quest 28264`).
+- **One necessary change beyond the brief**: the guide-point walk moved *after* the spawn walk, because the seeded guide
+  point is not navmesh-reachable - the bot hovered 3.4-5.2 yd short and re-issued that walk every tick, and since that
+  branch returned before the spawn walk, an intermediate build "walked 4 spawns in a row *without ever reaching them*"
+  (20 lines in 9 s). Trade-off recorded: for a source table with far spawns the bot now walks further than before.
+- **Disclosure, verified by the parent**: the slice first edited the **live tree** instead of its worktree, moved the diff to
+  its own tree and reverted within ~10 minutes. Checked here: `trinitycore/` is clean, the live binary contains **0** copies
+  of the WIP marker, the live revision was the expected `59a0a59fff7b`, and the live config was never written. The mistake
+  was real and fully contained - this is how it should be reported.
+- **Gaps it states plainly**: the BEFORE did **not** end in `objective_no_credit` on that seed (with 4 spawns the one-spawn
+  hunt still finished inside the budget, so the defect is *latency*, not a ledger row - the brief's claim was only partly
+  right), the (b) BEFORE wrote **no** ledger row for 26595, and a phased/single-spawn source table was not exercised.
+No config keys, no SQL.
