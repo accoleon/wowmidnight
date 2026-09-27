@@ -58,6 +58,27 @@ level_min, level_max, faction, file,
 order, action, quest_id, objective_index, npc_id, npc_name, item_id, coords
 ```
 
+**`click <gameobject>##<id>` lines are dropped (known limitation, 2026-09-27).** The
+parser maps `talk|speak|clicknpc` to the `talk` action and everything else to
+`objective` (`compile_guides.py:301`), then discards an `objective` record that carries
+no quest, target or map (`compile_guides.py:364`, the "Drop pure-prose objective steps"
+rule) - and a Zygor gameobject click names its object on its *own* line, with the quest
+and the coordinate on the objective lines that follow it. So `click Kurzen Cage##4154` (quest 26736, roadmap
+item 99) disappears from the route entirely, and the object is never in `npc_id`,
+`item_id` or any other column. Measured over the 26 `ZygorLeveling*` guides: **3 702**
+`click <gameobject>##<id>` lines are dropped, naming 1 364 quests, **703** of which have
+a `QUEST_OBJECTIVE_MONSTER` objective and **660** of which have one whose creature entry
+has no spawn anywhere and no `KillCredit1`/`KillCredit2` - i.e. exactly the quests whose
+credit *is* the object click. 333 of the 2 073 distinct object ids those lines name no
+longer exist in `gameobject_template`, so the id is not a reliable key either.
+
+The runtime works around it without a route change: a spawn-less MONSTER objective whose
+*objective step* names a point is credited by using the scripted gameobject standing on
+that point (`BotQuestMgr::CreditGameObjectDeliveredObjective`), which is what the dropped
+click line intended. A future compiler change would carry the object directly (`click` as
+an action plus a gameobject id column), which needs a `bot_guide_step` column, a
+`BotGuideAction`, and a full route re-import.
+
 Run the compiler again after every client patch (`./update-client.sh`), because
 the guides ship and update with the client.
 

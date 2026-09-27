@@ -2314,6 +2314,7 @@ content, a step that is merely travelling) is deliberately absent:
 |`areatrigger_stale`|`DoHint`|an exploration quest whose bound `areatrigger_involvedrelation` rows are unusable (the objective is credited at the guide point instead, patch 0031)|
 |`target_phased`|the failed target search of a kill / loot / talk step (`DoKill`, the item hunt, `CreditTalkToObjective`, `CreditGameObjectObjective`), the accept/turn-in giver and ender search, and the objective watchdog|every spawn of the target entry is in a non-default phase (`creature.PhaseId` / `gameobject.PhaseId`), which the phase-filtered grid searches can never see (patch 0050). Since patch 0056 the step first *steps into* those phases (`BotQuestMgr::PhaseBotInto`, removed again by `Advance`), so the key is recorded only when that did not help (more phases than a guide step can mean) — the searched target then still has to be reached by distance|
 |`no_travel_mode`|`LogTravelEstimate` (the mode picker), once per step|a guide step marked `|noway` - a hop the guide expects a flight, portal or boat to cover - for which no mode is ready: no flight master within reach, a hearthstone that is missing/recharging/not worth it and no mount. The detail is the full estimate line, and the row is the work list for the travel modes still missing (portals, boats/zeppelins/tram transit, scripted rides). Recording is diagnostic only: the step then falls through to its own action, which advances (patch 0056's rule for a hop the controller cannot cover)|
+|`step_kills_bot`|`UpdateBot` (the counter is incremented by `OnBotResurrected`)|a step whose content killed the bot three times (`DEATH_GIVEUP_COUNT`) with no objective progress in between. `BotAI::HandleCorpseRecovery` revives a dead or ghost bot at full health after ~4 s, and the resurrection used to hand the interrupted step a fresh watchdog budget every time - so a step the bot cannot survive refreshed the very timeout that was supposed to end it: die, revive, walk back, die, forever, with no advance and no row (four level-15/16 bots on Duskwood step 186, 2026-09-27). The `detail` carries the death count; the resurrection still refreshes the budget for the first three deaths, past that the step's own timeout governs again|
 
 **`.bots problems` (patch 0039)** is the ledger without a MySQL client:
 
@@ -3910,3 +3911,106 @@ guard) and `RestartCount = 0`. Two modern LFG opcodes remain unanswered -
 `CMSG_LFG_LIST_GET_STATUS`, `CMSG_REQUEST_LFG_LIST_BLACKLIST` (the newer LFG list UI, Follower Dungeons
 included) - and `SMSG_SET_CTR_OPTIONS` is a disabled opcode in this client build, so the CTR block is not
 delivered. The two opcodes are item 49 scope.
+
+### A queued role now takes its specialization (2026-09-27, roadmap item 94)
+
+The user's report ("Garth, the warrior tank, seems to be still in a DPS spec") was a *missing mechanism*, not
+a rotation bug: a bot never picked a specialization, so it kept `ChrSpecialization`'s pre-spec `Initial`
+entry (warrior 1446) and ran the class default rotation from `bot_rotation_spec` (Fury). The role -> spec
+map is now derived in `BotRotationMgr::GetRoleSpec` from the same `ChrSpecialization.db2` rows
+`BotLfgMgr::AllowedLfgRoles` builds the class-capability mask from (the role bit is literally
+`1 << (spec->GetRole() + 1)`), preferring the class default for a tie and skipping a spec with no compiled
+rotation - so a class that cannot fill a role has no entry by construction and no second table can drift from
+the capability table. `BotRotationMgr::ApplyRoleSpec` applies it through the core's own spec-change path
+(`Player::ActivateTalentGroup`; there is no `Player::SetSpecialization` on this branch), which learns the
+spec kit, then teaches the new spec's compiled rotation spells - **spec + kit first, rotation selection
+second**. `BotLfgMgr::UpdateBot` calls it once per tick for the role the finder holds (or the exact role the
+manager queued), which is why no role means no respec, and a bot below level 10 keeps the class baseline.
+
+Three things were **checked rather than assumed**, and all three changed the design:
+
+* **The core has no cast-time spec gate.** The only spec verdict in `Spell::CheckCast` is
+  `SPELL_FAILED_NO_SPEC` for the `SPELL_EFFECT_TALENT_SPEC_SELECT` effect itself (`Spell.cpp:6631`). The gate
+  is *knowledge* - `LearnSpecializationSpells` (`Player.cpp:30736`) learns only the active spec's
+  `SpecializationSpells` and `RemoveSpecializationSpells` (`Player.cpp:30754`) strips every other spec's - so
+  teaching the rotation's spells is what makes the role's kit exist. In this client build the warrior
+  `Initial` spec has **1** such row, Protection **16** (Defensive Stance 71, mastery 76857, Devastate 20243,
+  ...), none of which is in any SBA list. Two corollaries measured live: a level-7 warrior (no spec at all)
+  casts Shield Slam `23922` from the class baseline, and Shield Slam/Devastate/Revenge cast with **no shield
+  equipped** because `Player::HasItemFitToSpellRequirements` waives an armor/shield requirement for any
+  non-passive spell that carries an aura effect (`Player.cpp:26292-26296`).
+* **The gear advisor needed no change**: `BotGearMgr::GetGearSpec` already returns
+  `sBotRotationMgr->GetRotationSpec(bot)`, so the spec change moves a bot to `bot_gear_ruleset` spec 73
+  (`PROTECTION-TANK`, `bot_gear_itemtype_weight` spec 73: `PLATE`/`SHIELD` 1, `MAIL`/`LEATHER`/`CLOTH` -27)
+  by itself.
+* **A pinned bot must not be moved.** `.bots rotation <bot> <spec>` (`character_bot_rotation`) is read before
+  the primary specialization by `GetRotationSpec`, so `ApplyRoleSpec` leaves a pinned bot's specialization
+  alone (one INFO line) rather than pair a spec with a rotation the operator did not ask for.
+
+Verified on a slice stack (`slice/rolespec`, dungeon 2356): `as Tank` -> Protection 73 and
+`as Healer` -> Mistweaver 270 / `as Dps` -> Fury 72 / Shadow 258, the tank casting `23922`/`20243`/`6572`
+inside Neltharus; a restart + relogin keeps the specs with no role; the pin beats a tank seat; the unseated
+bots and a level-7 warrior are untouched; the mage's line in the derived map is `8:Dps->frost` only. The
+world DB has **no** spawn on map 2519, so one throwaway spawn was added to observe the in-instance cast
+(`stacks/rolespec/experiment-instance-mob.sql`). Full section: *AGENTS.md* -> "The specialization a queued
+role needs"; patch **0111**.
+
+
+### A spawn-less MONSTER objective credited by an object (2026-09-27, roadmap item 99)
+
+The second `objective_no_credit` mechanism implemented, after 26209's priced gossip: **quest 26736 "Spared from
+Madness"** credits three `QUEST_OBJECTIVE_MONSTER` rows (266964/266965/266966 -> the caged prisoners
+43921/43920/43919, none of which has a spawn anywhere) through a **gameobject click**, and both halves of that
+were missing.
+
+The *route* half explains why the shape is common: Zygor's own step is `click Kurzen Cage##4154` followed by the
+three `Rescue ... |q 26736/N |goto ...` lines, and `tools/guide-compiler/compile_guides.py` has no
+gameobject-click verb - the `##<id>` is captured nowhere, the line becomes an `objective` record with no
+quest/target/map and the drop rule (`:364`) throws it away, so the compiled step keeps only the coordinate.
+Across the 26 Zygor levelling guides that is **3 702** dropped lines naming 1 364 quests, 703 of them with a
+MONSTER objective and 660 with one whose entry has no spawn and no KillCredit mapping; only 14 of the 537
+objects that still exist are already scripted (the whole DB holds 73 scripted gameobjects), so the class is
+mostly missing *world data*, not missing code. The limitation and its numbers are in the compiler's README.
+
+The *controller* half is `BotQuestMgr::CreditGameObjectDeliveredObjective`, called from `DoHint` right after the
+gossip path (which keeps its precedence; no scripted gameobject stands within 60 yd of 26209's four homeless
+NPCs, checked on the live DB): a step whose quest has a spawn-less MONSTER objective, once the bot stands on the
+step's own guide point, uses the nearest scripted gameobject (`AIName == "SmartGameObjectAI"` or a `ScriptId`)
+within 60 yd of that point - `GameObject::Use`, the call `HandleGameObjectUseOpcode` makes for a client's click -
+and lets the object's own script credit. The in-range test is the core's own
+`GameObject::IsWithinDistInMap` (the display box expanded by the type's interaction distance), not a sphere
+around the object's origin: a fixed 4 yd radius had the bot oscillate 5-7 yd short of the cage and never click.
+Nothing is credited directly: a use that moves no objective sets `State::ObjectiveCreditStalled` and the step
+ends, so a quest whose object has no credit script still records the same honest `objective_no_credit` row, with
+the reason now named in the log (`no scripted gameobject within 60 yd of the objective point ... missing from this
+data`).
+
+The *data* half is `local_sql_fixes/world/2026_09_27_01_world_quest_26736_kurzen_cage.sql`: the cage
+(`gameobject_template` 204828 "Kurzen Cage", one spawn at the compound, exactly the guide's coordinate) had an
+empty `AIName`, so `SmartAIMgr` refused every row for it, and nothing credited the objectives. The file sets
+`AIName = 'SmartGameObjectAI'` and adds three `smart_scripts` rows - `SMART_EVENT_GOSSIP_HELLO` (64) filter 1 (the
+`GameObject::Use` path, not the spell-click `OnReportUse`), `SMART_ACTION_CALL_KILLEDMONSTER` (33) for
+43921/43920/43919 and `SMART_TARGET_ACTION_INVOKER` (7) - so the one click credits all three, which is what the
+quest's own notes describe. The prisoners keep their missing spawns on purpose: they are the *credit* targets and
+the controller gates this path on "no spawn anywhere", so spawning them would switch the bot to the kill path
+against a friendly NPC.
+
+Verified in the `nocredit26736` stack (bot `Levelbot`, guid 9, human warrior 25; route Northern Stranglethorn
+index 61 seeded by SQL, position at the cage, quest 26736 INCOMPLETE at 0 objectives): **before** - the ledger row
+with the three rewinds (`occurrences` 3 -> 4, `2026-09-27 07:01:36`, `objective total 0 at the give-up after 3
+rewind(s); objective 266964 (creature 43921) has no spawn anywhere ...`), the bot 0 yd from the guide point;
+**code only, no data** - the new path fires, logs `no scripted gameobject within 60 yd of the objective point for
+quest 26736 (its MONSTER objective has no spawn, so the interaction the guide names is missing from this data)`,
+and still gives up (row -> 7, quest INCOMPLETE - no credit was faked); **code + data** (`AIName` + three
+`smart_scripts` rows, applied by the worldserver's auto-updater - `world.updates` row
+`2026_09_27_01_world_quest_26736_kurzen_cage.sql`):
+
+```
+Bot 'Levelbot' step 61 (objective) quest 26736: no gossip NPC with a priced option within 60 yd of the objective point for quest 26736
+Bot 'Levelbot' used gameobject 'Kurzen Cage' (entry 204828) for quest 26736 (its MONSTER objective has no spawn)
+Bot 'Levelbot' credited the spawn-less objective of quest 26736 with gameobject 'Kurzen Cage' (entry 204828): objective total 0 -> 3
+Bot 'Levelbot' step 76/310 (turnin) quest 26736 npc 0: guide point (-11298, -207) is 456 yd away
+```
+
+and after the bot's save, `characters.character_queststatus_rewarded` holds `(9, 26736)` - the quest was turned
+in, so the successor 26737's cascade no longer happens.

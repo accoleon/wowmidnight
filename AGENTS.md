@@ -1635,6 +1635,145 @@ Explicitly **not** in this slice (roadmap item 49's later steps): filling a *rea
 (`QueueWithoutPlayer = 0` is accepted but nothing queues bots for a human yet), `BotGoal::Dungeoning` /
 running the instance, the stuck watchdog and `dungeon` ledger rows, and completion semantics.
 
+### The specialization a queued role needs (2026-09-27, roadmap item 94)
+
+Reported by the user while testing the finder: *"Garth, the warrior tank, seems to be still in a DPS spec
+and not switched specializations to `Protection` despite queuing as tank."* A bot never picked a
+specialization, so it kept `ChrSpecialization`'s pre-spec **`Initial`** entry (`OrderIndex = 4`: warrior
+1446, mage 1449, ...) and ran the **class default** rotation from `bot_rotation_spec` (Fury for a warrior).
+A warrior queued as *tank* therefore fought with a Fury priority list, no shield and the wrong gear weights,
+and the specialization is not cosmetic: it is what *creates* the kit. `bot_rotation`'s Protection list
+(spec 73) is a list the Fury-specced bot cannot use - `SpecializationSpells` for 73 carries 20243 Devastate,
+5301 Revenge, **71 Defensive Stance** and the mastery, none of which the bot has.
+
+**The role -> spec map is derived, not tabulated.** `BotRotationMgr::GetRoleSpec(charClass, lfgRole)` walks
+the *selectable* specializations (`GetChrSpecializationByIndex(cls, i)`, `i < INITIAL_SPECIALIZATION_INDEX`
+- a bound of `MAX_SPECIALIZATIONS` (5) would make the `Initial` pseudo-spec a damage candidate) and matches
+the role with literally the same expression `BotLfgMgr::AllowedLfgRoles` builds the class's capability mask
+from: `lfgRole & (1 << (uint8(spec->GetRole()) + 1))`. A tie (priest Discipline/Holy, warrior Arms/Fury)
+resolves to the class's `bot_rotation_spec` default when it is a candidate - the existing "which dps spec
+does this class use" decision - else the lowest `OrderIndex`, and a candidate with no compiled rotation is
+skipped (taking a spec with no list would trade a working rotation for auto-attack). A class that cannot
+fill a role has no spec of that role, so the map cannot disagree with the finder's own filter: the negative
+control is structural, not a second table that can drift. The derivation is logged once at startup
+(`Bot role -> spec map (class: role->spec): 1:Tank->protection|Dps->fury, 2:Tank->protection|Healer->holy|...`).
+
+**Applying it server-side.** There is no `Player::SetSpecialization` on this branch; the spec-change entry
+point is `Player::ActivateTalentGroup(ChrSpecializationEntry const*)` (`Player.cpp`, also reached by
+`SPELL_EFFECT_TALENT_ACTIVATE_SPEC` -> `Spell::EffectActivateSpec`). `BotRotationMgr::ApplyRoleSpec` calls
+it, which sets the primary specialization *and* learns the spec kit (`LearnSpecializationSpells()` -> the
+spec's abilities/passives/stances + the mastery spells; `RemoveSpecializationSpells()` drops the old spec's),
+then teaches the new spec's compiled rotation spells (`LearnRotationSpells` -> `EnsureSpellsKnown`, the same
+path the per-tick upkeep uses) so the rotation selected right after is one the bot can cast. Ordering is
+therefore explicit: **spec + kit first, rotation selection second.** It is idempotent (a bot already in the
+role's spec only re-teaches spells, so a later role change and a level-up both converge), skips a bot below
+`BASELINE_MAX_LEVEL` (10) - the pre-spec class baseline is untouched, and `Player::InitTalentForLevel` would
+reset a sub-10 bot anyway - and defers while in combat (the gate `Player::LearnTalent` applies), retrying on
+the next tick.
+
+**Where it is called.** `BotLfgMgr::UpdateBot` calls the new `BotLfgMgr::ApplyQueuedRoleSpec(bot)` after the
+role-check/proposal handshakes: the role comes from this manager's `_assignment` (one exact bit) or, for a
+bot it did not queue (a member of a human's premade party), from the finder once its state is settled -
+`LFGMgr::UpdateRoleCheck` stores the role `CheckGroupRoles` narrowed the hybrid declarations to, with the
+same tank > healer > damage preference `PrimaryLfgRole` reads. **No role, no spec**: a bot the finder holds
+no role for is never respecced, so the open-world questing path is untouched (a questing bot keeps the
+`Initial` spec and its class-default rotation).
+
+**The per-bot override stays authoritative.** `.bots rotation <bot> <spec>` (`character_bot_rotation`) is
+read *before* the primary specialization by `GetRotationSpec`, and `ApplyRoleSpec` deliberately does not
+move the specialization of a pinned bot: specializing it would pair a spec with a rotation the operator did
+not ask for (a Fury list on a Protection-specced warrior). One INFO line names the skip.
+
+**What is deliberately left out.** The **talent/trait tree** (retail's `TraitConfig`; Voidspark uses
+`TraitMgr::InitializeStarterBuildTraitConfig` + a `playerbot_v2_talent_build` table for that, and
+`InitTalentForLevel` removes all talents below level 15 anyway), and gear *re-scoring* - which needs no code:
+`BotGearMgr::GetGearSpec` already returns `sBotRotationMgr->GetRotationSpec(bot)`, so the spec change moves
+the bot to the Protection ruleset (`bot_gear_ruleset` spec 73 = `PROTECTION-TANK`, `bot_gear_itemtype_weight`
+spec 73 weights `PLATE`/`SHIELD` 1 and `MAIL`/`LEATHER`/`CLOTH` -27) on the next autogear pass. A tank still
+does not *tank*: nothing generates threat deliberately, no taunt is used (Voidspark has a `ClassTaunt` table:
+355 / 62124 / 56222 / 6795 / 115546 / 185245) and no defensive is gated on incoming damage. One dependency
+worth naming: the Single Button Assistant data `bot_rotation` is compiled from ships **no heal button at
+all**, so a bot that takes a heal spec still has no heal step until the heal rows are injected into the
+compiled list (item 96's `HEALER_STEPS` in `tools/rotation-compiler/compile_rotations.py`, specs
+257/256/65/264/105) - the spec change makes the heal kit exist, the heal *steps* are a data change.
+
+#### Reference implementations read for this (all three on this machine)
+
+* **`Voidspark/patches/0001-Port-Playerbot-V2-to-TrinityCore-12.1.0.69404.patch`** - the closest (12.x).
+  * `Bot/ClassTables.cpp`: `IsTankSpec`/`IsHealerSpec`/`TankSpecForClass`/`HealerSpecForClass` - a
+    **hardcoded** role->spec table (tanks 73/66/250/104/268/581, healers 65/257/105/264/270/1468). It agrees
+    with this branch's derived map except the priest healer tie (Voidspark canonicalises to Holy 257, this
+    slice takes the lowest `OrderIndex`, Discipline 256). Taking it from `ChrSpecialization.db2` keeps it
+    from drifting from `AllowedLfgRoles`, which is the same table.
+  * `Fleet/BotQueueFiller.cpp`: `p->ActivateTalentGroup(spec_entry)` *before* the bot joins the queue, with
+    the comment that a "Tank Warrior" queued as Arms fails the finder's role validation - the same entry
+    point and the same queue-time placement this slice uses.
+  * `PlayerbotAPI.cpp`: `EnsureRealSpec` - "promote the bot to a REAL specialization if it still sits on the
+    class's Initial placeholder", `if (GetLevel() < 10) return false`, same `ActivateTalentGroup`. Confirms
+    the level gate and that promoting off the `Initial` pseudo-spec is the intended 12.x behaviour.
+  * Talents: `playerbot_v2_talent_build(class_id, spec_id, context, entries_json)` +
+    `TraitMgr::InitializeStarterBuildTraitConfig`/`ValidateConfig`/`Player::UpdateTraitConfig` - the full
+    tree, out of scope here.
+* **`WoWWrath/azerothcore-wotlk/modules/mod-playerbots`** - WotLK-era, so it has no specialization system at
+  all and the dependency runs the *other* way: the (weighted-random) talent **tab** decides the role
+  (`AiFactory::GetPlayerSpecTab` -> `BOT_ROLE_TANK/HEALER/DPS`, `LfgActions.cpp::GetRoles()`), and talents are
+  fully auto-spent with `LearnTalent` loops (`PlayerbotFactory::InitTalentsTree`). Useful only as the
+  auto-spend reference, which this slice does not take.
+* **`stefalwow/`** - no bot framework whatsoever (its only bot-ish system is the creature-based
+  `scripts/Custom/FollowshipBots` hireling script); **no spec/talent handling to port**.
+
+**Verified in a slice stack** (`./stack.sh new rolespec`, `Bot.Dungeon.{Enabled,QueueWithoutPlayer} = 1`,
+`DungeonId = 2356`, `PartySize = 5`; logs kept at `stacks/rolespec/evidence/`). One hostile spawn was added
+on `map 2519` for the run (`stacks/rolespec/experiment-instance-mob.sql`) because this world DB has **zero**
+creature spawns on Neltharus - without it the party stands in the instance with nothing to fight and no cast
+can be observed. Before/after on the same stack:
+
+* **A (unpatched image):** `Bot 'Trailbot' queued for dungeon 2356 as Tank (roles 0x03, state queued)`,
+  `bots rotation Trailbot` -> `fury`, DB row `primarySpecialization = 1446`; the tank fought with the Fury
+  list (`rotation cast spell 23881` Bloodthirst, `1464` Slam).
+* **B (this change):** the same seat takes the spec -
+  `Bot 'Trailbot' (level 21, class 1) took specialization 'protection' for its LFG role; primary
+  specialization initial -> protection`; `bots rotation Trailbot` -> `protection`; after `.bots save`,
+  `primarySpecialization = 73, activeTalentGroup = 2`. Paired the same way for the other seats:
+  `as Dps` -> `fury` (Levelbot 72, Botwarrior 72), `as Healer` -> `mistweaver` (Nolen 270),
+  `as Dps` (priest) -> `shadow` (Morlune 258), DH tank -> `vengeance` (Havoctest).
+* **The kit, not just the id.** In the instance the tank cast its own list, all `SPELL_CAST_OK`: `23922`
+  Shield Slam, `20243` Devastate, `6572` Revenge, `228920` Ravager, `435222` Thunder Blast, `436358`
+  Demolish, `107574` Avatar. The only `failed with result` lines for it are resource/target refusals
+  (`6572`/`163201` = 108 `NO_POWER`, `385952` = 13 `BAD_TARGETS`) - never 87 `NOT_KNOWN` or 34
+  `EQUIPPED_ITEM_CLASS`. The persisted set moved with it (Fury's `5308`/`190411` removed,
+  `6572`/`228920`/`385952`/`435222`/`436358` added), and the boot log names the six rotation steps the spec
+  kit did not already cover (`Bot 'Trailbot' learned rotation spell 228920`, ...).
+* **Idempotent across restart + relogin:** restarted mid-run, the bots came back and the manager reported
+  `protection`/`mistweaver`/`fury`/`shadow` with no LFG role at all (the spec is persisted); the next
+  round's newly seated bots took their specs with no re-apply for those already in them.
+* **The override wins:** `Bot 'Alden' queued for dungeon 2356 as Tank (roles 0x03, state queued)` then
+  `Bot 'Alden' keeps its pinned rotation 'fury' (spec stays 'initial'); the LFG role 'protection' does not
+  respec it.` - spec stayed `1446`, `bots rotation Alden` -> `fury`, persisted set stayed Fury's.
+* **Nothing fires without a role:** bots the finder never seated kept `Initial` + their class-default
+  rotation (`Furybot` 1446, `Everard` 1449, `Hadrian` 1451 across every run); a level-7 warrior is on the
+  `baseline` path and untouched (`Varien`: `baseline`, spec 1446) and cannot be seated at all.
+* **Negative control:** the derived map has no `Tank`/`Healer` entry for hunter/rogue/mage/warlock
+  (`8:Dps->frost` is the mage's whole line) and `ChrSpecialization.db2` has no `Role = 0` row for them at all
+  (`OrderIndex < 4` -> `[2]` only), so `GetRoleSpec(mage, TANK)` has nothing to return - unreachable in the
+  spec map exactly as `AllowedLfgRoles`/`FilterClassRoles` refuse it.
+
+**What the spec is load-bearing for** (checked, not assumed): there is **no cast-time spec gate** on this
+branch. `Spell::CheckCast`'s only spec verdict is `SPELL_FAILED_NO_SPEC` for the
+`SPELL_EFFECT_TALENT_SPEC_SELECT` effect itself (`Spell.cpp:6631`) plus the glyph checks
+(`Spell.cpp:6202-6227`). The gate is **knowledge**, and the spec decides it:
+`Player::LearnSpecializationSpells()` (`Player.cpp:30736`) learns only the **active** spec's
+`SpecializationSpells` rows and `RemoveSpecializationSpells()` (`Player.cpp:30754`) strips every other
+spec's. Measured in this client build: the warrior `Initial` spec **1446 has 1** such row, Protection **73
+has 16** (`71` Defensive Stance, mastery `76857`, `20243` Devastate, `5301` Revenge, `231847`), Fury 72 has
+14 - and no such passive is in a Single Button Assistant list, so the rotation alone can never supply them.
+A *skill-line* ability still needs no spec: a level-7 warrior has Shield Slam (`23922`, baseline at
+`min_level 3`) and casts it with no specialization at all
+(`Bot 'Varien' rotation cast spell 23922 on 'Vile Spray'`). Equip requirements are loose too:
+`Player::HasItemFitToSpellRequirements` (`Player.cpp:26259`) waives an `ITEM_CLASS_ARMOR` shield requirement
+for a non-passive spell carrying *any* aura effect (`Player.cpp:26292-26296`), so Shield Slam/Devastate/
+Revenge land with no shield equipped (observed with an empty off-hand slot).
+
 ### The homeless NPCs' paid gossip clue — quest 26209 (patch 0081, 2026-09-26, roadmap item 46)
 
 Quest 26209 "Murder Was The Case That They Gave Me" (Westfall) was not missing content: it is an
@@ -2785,6 +2924,51 @@ fixed in the same patch: MoveToResolved's own `DiagStep` line alternated with th
 throttle is keyed by `(step, reason)`, so the pair logged both lines every tick of a long walk — the fallback is
 now deliberately silent.
 
+### The give-up set survives a relog (2026-09-27, slice `PrereqCascade`, roadmap item 98)
+
+`prereq_missing` **26775** (99 occurrences) / **26776** (92) were the hottest open rows and still live although
+0067/0068/0071 record a successor whose prerequisite was abandoned **once** and skip it as a unit. The skip was
+working: within one pass the successor's accept is entered once, the cascade's `emplace(...).second` branch fires
+and `AdvancePastQuest` skips the rest of its steps. What the pair shows is the **lifetime of the guard those
+branches rest on** — `State::GivenUpQuests` is cleared by `EnsureStarted` on every login
+(`BotQuestMgr.cpp:2620`) and the whole state is erased by `StopBot` at logout (`:3156`) — so a bot resuming the
+*same guide* started the pass over: it re-ran the head's rewinds, re-attempted every successor accept and
+re-recorded every row. Measured live with no data change: 26775 99 -> **103** and 26776 92 -> **96** inside the
+hour, each re-hit within seconds of a relog (the live log's `06:31:12 give up on 26773` -> `06:31:15 skipping
+26776` sequence repeats once per session, and the route's own `requeueing unfinished quest 26736 at step 61`
+leaves the cursor *before* the chain again, so the next pass walks straight back into it).
+
+`character_bot_route` — already the bot's per-guide memory that survives a restart (`guide_key`, `step`, `goal`)
+— now carries the give-ups too, in the new `giveups` column (`quest=head:reason` entries): written by
+`SaveRouteCursor` (throttled with the cursor, and on logout through `FlushRouteCursor`) and restored into
+`State::GivenUpQuests` when the cursor is resumed. An entry is restored only while the ledger still holds its
+head + reason **open** (`BotMgr::HasOpenQuestProblem`, the new reader of the `fixed` flag), so `.bots problems
+fix` remains the retry channel: closing the row makes the quest attemptable again at the next login, and a route
+selected from scratch still starts with nothing abandoned.
+
+Measured on `slice/prereqcascade` (Human Warrior 25, race 1 class 1, seeded onto the live chain: 26773
+INCOMPLETE, cursor at step 227 of the 310-step Northern Stranglethorn route, the zone content between the chain's
+accepts rewarded as the live bots have it), three relogs per arm:
+
+| arm | 26773 `objective_no_credit` | 26774 | 26775 | 26776 |
+|---|---|---|---|---|
+| before | 1 -> 2 -> 3 | 9 -> 10 -> 11 | 14 -> 15 -> 16 | 9 -> 10 -> 11 |
+| after | 4 (once) | 12 (once) | 17 (once) | 12 (once) |
+
+Every *before* relog re-ran `giving up on quest 26773 after 3 rewind(s)` and re-recorded all three successors;
+after, the first session (empty cursor blob) records each row once and every later relog logs `resumed 4
+quest(s) … had already given up on for it` and records nothing (the rows stay at 26775 oc 17 / 26776 oc 12 while
+the bot walks on). The class this closes is every row a bot's own route abandoned: 582 open guide-scoped rows
+carry 6 229 hits of which **5 647 are repeats** (`prereq_missing` 394 / 4 975, `objective_no_credit` 85 / 689,
+`quest_declined` 27 / 122, `step_kills_bot` 17 / 53). The chains already carrying a head note are 26773 ->
+26774/26775/26776, 26730 -> 26731, 26746 -> 26747, 26795 -> 26796/26797, 26742 -> 26743, 26729 -> 26730,
+26736 -> 26737, 26809 -> 26810-26814, 26599 -> 26600/26602, 26732 -> 26733, 26684 -> 26685.
+
+**Trade-off, deliberately taken:** a row's `occurrences` no longer counts up once per relog. The "this route is
+stuck here" signal is the open row itself (still written once, with `last_seen`, `detail` naming the head) plus
+the per-login resume line — the previous note in this file ("changing that count-up would delete the only
+signal") is what item 98 was filed against, and the roadmap asked for the once-only recording.
+
 ### LFG teleport diagnostics: `Result: 6` is a *skipped* teleport, not a failure
 
 `LFGMgr::TeleportPlayer` takes its `else` branch (`error = LFG_TELEPORT_RESULT_NO_RETURN_LOCATION` = 6, plus
@@ -3274,3 +3458,95 @@ Stranglethorn: 617 rows where the zone has 310, and a successor's `accept` landi
 `turnin`). Any loader of that table must filter by the bot's faction (`Both` always) and cache per
 `(key, faction)` - `BotGuideMgr` does since patch 0103, and `_guideMaps` deliberately stays per key because
 both copies are the same zone by construction.
+
+### A spawn-less MONSTER objective credited by an object: quest 26736 (`slice/nocredit26736`, 2026-09-27, roadmap item 99)
+
+The ledger's biggest `objective_no_credit` shape is a MONSTER objective the world cannot deliver by killing. Quest
+**26736 "Spared from Madness"** (Northern Stranglethorn, Alliance) is the second case of it whose *mechanism* is now
+implemented, after 26209's priced gossip.
+
+**What the objective is.** `world.quest_objectives` holds three `QUEST_OBJECTIVE_MONSTER` (type 0) rows - 266964 ->
+43921 Berrin Burnquill, 266965 -> 43920 Emerine Junis, 266966 -> 43919 Osborn Obnoticus - and `world.creature` has
+**no spawn for any of the three entries** (`SELECT COUNT(*) FROM creature WHERE id IN (43919,43920,43921)` = 0), no
+`creature_template` names them in `KillCredit1`/`KillCredit2`, no `smart_scripts` row summons them (the one row whose
+`action_param1` is 43919 is `CAST_SPELL` of the *spell* 43919) and their templates carry `npcflag = 0` (they are not
+clickable). No `gameobject_template` row mentions the three in any `Data0..Data34`, no `spell` row carries them in
+`EffectMiscValue1..3`, and no spell is named "Kurzen"/"Rescue"/"Free Prisoner". So `Player::KilledMonsterCredit` -
+credit by *entry*, the only thing a MONSTER objective reacts to - has nothing at all to deliver it.
+
+**The interaction the guide names.** Zygor's own step for those three objectives is a *gameobject click*
+(`ZygorGuidesViewer/Guides-Retail/Leveling/ZygorLevelingAllianceCATA.lua:3332`: `click Kurzen Cage##4154`, then the
+three `Rescue ... |q 26736/N |goto Northern Stranglethorn/0 56.5,20.3` lines), and the wiki's notes say the same
+("All three are found at [56.4, 20.2], upstairs in the house at Kurzen's Compound. Interact with the Kurzen Cage to
+free them"). The object is in this data: `gameobject_template` **204828 "Kurzen Cage"** (type 0 = door), one spawn
+(guid 200314) at `(-11571.2, -568.727, 33.6836)` map 0 - the compound's upstairs house, i.e. the guide's coordinate
+(resolved to `(-11571, -572)` by the bot). Zygor's own id 4154 is stale (it is the creature template "Salt Flats
+Scavenger" here); the object is found by its *place*, not by that id.
+
+**Two gaps, both ours.**
+
+* *Route:* the compiler drops the line. `tools/guide-compiler/compile_guides.py` maps `talk|speak|clicknpc` to the
+  `talk` action and everything else to `objective` (`:301`), then drops an `objective` row that carries no
+  quest/target/map (`:364`) - so `click Kurzen Cage##4154` (no `|q`, no `|goto` on its own line) disappears entirely
+  and the three `Rescue ...` lines survive as `objective` steps with a coordinate and nothing else. Measured over the
+  26 Zygor levelling guides: **3 702** `click <gameobject>##<id>` lines are dropped, naming 1 364 quests, **703** of
+  which have a MONSTER objective and **660** of which have one whose creature entry has no spawn and no KillCredit
+  mapping - the same shape as 26736 (of the 2 073 distinct object ids those lines name, 333 no longer exist in
+  `gameobject_template` at all, which is why the *coordinate* and not the id is what the fix keys on). Of those 660,
+  537 name an object that does exist in the DB and only **14** name one that is *already scripted* - the whole world
+  DB holds 73 scripted gameobjects - so the controller path is the enabler, while the bulk of the class needs the same
+  per-quest world data this file adds for 26736. The limitation is documented in `tools/guide-compiler/README.md`.
+* *Controller:* `DoHint`'s only spawn-less MONSTER path was the priced gossip (`CreditGossipObjective`, patch 0081),
+  so at the cage the bot logged `no gossip NPC with a priced option within 60 yd of the objective point`, then
+  `objective hint reached, nothing left to credit`, the turn-in rewound three times and the quest was given up -
+  the ledger row, reproduced verbatim in the slice stack on 2026-09-27 07:01:36 (`occurrences` 3 -> 4):
+
+  ```
+  Bot 'Levelbot' retrying quest 26736 objectives (step 63, objective, attempt 3)
+  Bot 'Levelbot' step 63/310 (objective) quest 26736 npc 0: guide point (-11571, -572) is 0 yd away
+  Bot 'Levelbot' step 63 (objective) quest 26736: no gossip NPC with a priced option within 60 yd of the objective point for quest 26736
+  Bot 'Levelbot' step 63 (objective) quest 26736: objective hint reached, nothing left to credit
+  Bot 'Levelbot' step 76 (turnin) quest 26736: objectives still pending (objective total 0)
+  Bot 'Levelbot' giving up on quest 26736 after 3 rewind(s) with no objective progress (objective total 0): the ledger row is 'objective_no_credit'; moving past its steps
+  ```
+
+  The fix is `BotQuestMgr::CreditGameObjectDeliveredObjective`, called from `DoHint` after the gossip path: for a
+  step whose quest has a spawn-less MONSTER objective, the bot waits until it stands on the step's own guide point
+  (`BOT_ARRIVE_RANGE`), finds the nearest **scripted** gameobject within `BOT_OBJECTIVE_OBJECT_RANGE` (60 yd) of that
+  point - `AIName == "SmartGameObjectAI"` or a `ScriptId` - and drives the *faithful* interaction, `GameObject::Use`,
+  which is what `WorldSession::HandleGameObjectUseOpcode` calls for a client's click. Nothing is credited directly:
+  the object's own script has to grant it, and if it credits nothing the step stalls (`State::ObjectiveCreditStalled`)
+  and the quest is given up exactly as before. The gossip path keeps its precedence, so 26209's shape is untouched
+  (and no scripted gameobject stands within 60 yd of its four homeless NPCs, checked on the live DB).
+
+**The data.** `local_sql_fixes/world/2026_09_27_01_world_quest_26736_kurzen_cage.sql` gives the cage the script the
+click runs - `AIName = 'SmartGameObjectAI'` (empty before, so `SmartAIMgr` refused every row for the entry) plus three
+`smart_scripts` rows: `SMART_EVENT_GOSSIP_HELLO` (64) with filter 1 (`OnGossipHello` only - `GameObject::Use`, not
+the spell-click `OnReportUse`), `SMART_ACTION_CALL_KILLEDMONSTER` (33) for 43921/43920/43919 and
+`SMART_TARGET_ACTION_INVOKER` (7), which is the player using the object (`SmartScript.cpp:320` stores the event's
+unit as the invoker, and `Player::KilledMonsterCredit` then credits each objective by entry). All three credit on the
+one use - the quest's own notes describe one interaction freeing the three. The prisoners are deliberately **not**
+spawned: they are the credit targets, and `GetSpawnlessMonsterObjectives` gates this path on "the entry has no spawn
+anywhere", so a spawn would switch the bot to the kill path, where a friendly prisoner can never be killed.
+
+**The class.** Of the 85 open `objective_no_credit` rows (682 hits) 13 quests / 21 rows / 390 hits carry at least one
+MONSTER objective with no spawn and no KillCredit mapping - the shape this path exists for:
+
+```sql
+SELECT p.quest_id, COUNT(*) AS rows_open, SUM(p.occurrences) AS hits
+FROM characters.bot_problematic_quests p
+WHERE p.reason = 'objective_no_credit' AND p.fixed = 0
+  AND EXISTS (SELECT 1 FROM world.quest_objectives qo
+              LEFT JOIN world.creature c ON c.id = qo.ObjectID
+              LEFT JOIN world.creature_template ct ON ct.entry = qo.ObjectID
+              WHERE qo.QuestID = p.quest_id AND qo.Type = 0
+                AND (ct.KillCredit1 IS NULL OR ct.KillCredit1 = 0)
+                AND (ct.KillCredit2 IS NULL OR ct.KillCredit2 = 0)
+                AND c.id IS NULL);
+```
+
+They are 26736 (93 hits, this file), 26209 (70, fixed already - only its row was never closed), 26779 (64), 26720 (56),
+26773 (24), 26777 (23), 26674 (20), 26739 (16), 26727 (15), 26778 (4), 26760 (2), 26809 (2), 25235 (1). The
+controller path is what makes each of them *fixable*: an interaction at the objective's own point is now attempted
+and its outcome named in the log, so the remaining ones need the same kind of per-quest world data (the object and
+its credit script), not more C++.
