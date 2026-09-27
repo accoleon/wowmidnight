@@ -369,6 +369,30 @@ leveling mobs die to auto-attack. A class rotation table can later be ported in 
 of `mod-playerbots`' `*Strategy` files. The bot must also handle: elite avoidance,
 corpse recovery, fleeing mobs, and joining the leader's fight.
 
+### 3.7 Route selection
+
+`BotGuideMgr::SelectRoute` picks the route for a bot that has no usable persisted cursor
+(the frontier itself lives in `character_bot_route`), from `characters.bot_guide_map` in
+its `priority DESC` order. Three rules apply to a candidate:
+
+* its race/class/faction must match the bot;
+* its **content** must be open to the bot: the client's `ContentTuning` band of the
+  guide's quests and kill targets (`ResolveStepContentLevels`, i.e.
+  `sDB2Manager.GetContentTuningData`) must start at or below the bot's level, because
+  Zygor's own label is per guide and wide (`Stormsong Valley (10-70)` is content 30..60);
+* it must **not** be a guide the triage ledger already records as *killing* bots of this
+  bot's race/class (`bot_problematic_quests`, reason `step_kills_bot`, unfixed rows only -
+  see `CHAR_SEL_BOT_LETHAL_GUIDES`); such a guide is taken only when nothing else fits. The
+  bands alone cannot separate zones the bots die in from zones they do not: every
+  `step_kills_bot` quest in the live ledger is content 10..30 (`ContentTuning` 13/18/24),
+  and for a Chromie Time bot those tunings redirect to a 10..81 band, so the *recorded
+  deaths* are the only per-zone level signal. `GetNextRoute`'s chain hand-off applies the
+  same rule to the successor.
+
+A persisted cursor wins over all of it: a bot already in a guide walks on (the content
+floor and the guide's next steps' content can still send it back to selection), so the
+death record never yanks a bot mid-route.
+
 ---
 
 ## 4. Milestones
