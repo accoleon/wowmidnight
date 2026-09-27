@@ -4547,3 +4547,41 @@ combat" report and why bots can look idle or odd after a pack dies.
 and one cast per cooldown on a living target is intended), so it was nearly filed as 'not a bug' - the user's direct
 observation of a *dead* target is what turned it into a real defect. Recording it because the same shape will recur: a
 gated ability can be right in the data and still fire forever when the *target* is wrong.
+
+**Item 129 shipped (`e1dc2c72b015`, 5 files +592/-5: `BotLfgMgr` +410, `LFGMgr` +39, `LFGQueue` +31, dist +28; new key
+`Bot.Dungeon.MaxLevelDelta` = 3): the LFG group lifecycle, and it corrected a third diagnosis of mine with data.**
+
+- **My "watchdog leniency" diagnosis was wrong**: `dungeon 2332 = The Azure Vault, MapID 2515, DifficultyID 1`, so
+  `inLfgDungeonMap(guid, 2515, 1)` was **true** for those eight pinned bots - their claim was *not* stale and the map test is
+  not "any dungeon map". **The run had simply been abandoned**, which a map test can never see. The fix is better than the
+  diagnosis: with `QueueWithoutPlayer = 0` an LFG run whose members are all bots **has no human by definition**, so it is
+  abandoned - stateless, no contradiction needed - and `LeaveDungeonRun` clears `TeleportState` before rolling a member out,
+  which is the pending teleport that re-placed `Levelbot`/`Sparky`. The `.bots teleport` workaround is no longer needed.
+- **(2) `QueueWithoutPlayer = 0` verified**: on the human's departure the bots leave the run **without the deserter** -
+  `Bot 'Trailbot' left the dungeon run ... without the deserter: deserter aura no -> removed, random-dungeon cooldown no ->
+  removed, and a teleport still in flight was cleared so it cannot re-place it`, x4, with `n_groups 0 / n_lfg_data 0 /
+  n_group_member 0` and the only `71041` row being the human's own. BEFORE (same harness, unpatched HEAD) reproduced the
+  defect: the bots stayed in the dungeon and the LFG run survived the human's departure.
+- **Leadership is now deterministic**: BEFORE `leaderGuid 10 = Everard` (a bot), AFTER `2 = Amelia` (the human). Mechanism:
+  the fill **no longer declares `PLAYER_ROLE_LEADER`**, and `LFGQueue::CheckCompatibility` prefers a non-bot between two
+  candidates.
+- **The accept-then-leave bug the user hit is fixed**: `LFGMgr::TeleportPlayer`'s refusal block now computes `alreadyInRun`
+  and `teleportWasPending` and only rolls a member out when neither holds. BEFORE logged exactly their symptom:
+  `Player Furybot was refused the teleport into dungeon 2356 ... Result: 6. / Rolling Furybot out of the group so it can be
+  queued again.` - leaving the group at four.
+- **The level band is finally enforced**: `Bot.Dungeon.MaxLevelDelta` (3) passes over a candidate more than N levels above the
+  waiting human. Worth recording *why* it is needed: the dungeon's own DB2 band alone would **not** have refused the live
+  level-26-32 bots against a level-16 human (dungeon 2356 -> CT 2937 -> Min 15 / Max 70), so the delta is the part that does.
+- **Two honest partials**: (1) the `QueueWithoutPlayer = 1` **re-queue was refused by the finder** and the slice did not pin
+  which gate (`LFGMgr::JoinLfg` refuses *silently*, and `Logger.lfg=2` hides its result line) - it falls back to the verified
+  leave, and the next step is `Logger.lfg=3` or leaving the instance before re-queueing, as the module reference does;
+  (3) the **human stale-claim re-validation is code-path-only** (the harness has no disconnect-path leave), and its note is
+  worth keeping: a *solo* human with a stale `DUNGEON` claim can **already** re-queue (`JoinLfg` accepts a player with no group
+  whatever their old state), so the observable value is on the **client** (`LeaveLfg`'s dungeon branch now sends
+  `LFG_UPDATETYPE_REMOVED_FROM_QUEUE`, which is the disabled `Leave Queue` button) and on the deserter **aura** removal.
+
+**Harness lesson for future slices (worth a line in AGENTS.md, added there):** a slice harness can make a **non-bot** session
+testable in a port-less stack - a synthetic `WorldSession` over a loopback socket pair plus a `WorldScript` that answers the
+human's proposal and finishes their worldport - and `WorldSession::ResetTimeOutTime(false)` is **required**: a session that
+never received a packet reads as idle on its first `WorldSession::Update` and has its realm socket closed, which deletes it
+60 s later. The slice reverted its harness before committing and saved it at `/tmp/item129-harness-cs_bots.cpp`.

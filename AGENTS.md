@@ -3687,3 +3687,10 @@ They are 26736 (93 hits, this file), 26209 (70, fixed already - only its row was
 controller path is what makes each of them *fixable*: an interaction at the objective's own point is now attempted
 and its outcome named in the log, so the remaining ones need the same kind of per-quest world data (the object and
 its credit script), not more C++.
+
+- **Testing a *human* path in a port-less stack (item 129's harness, 2026-09-27).** A slice can exercise code that needs a
+  real (non-bot) session without a client: a synthetic `WorldSession` over a **loopback socket pair**, plus a `WorldScript`
+  that answers the human's LFG proposal and finishes their worldport, driven by `.bots sim <login|join|leave|status> <name>`.
+  **`WorldSession::ResetTimeOutTime(false)` is mandatory** - a session that never received a packet reads as idle on its first
+  `WorldSession::Update`, has its realm socket closed, and is deleted 60 s later. The harness lives in `cs_bots.cpp` for the
+  slice and is reverted before the commit (a copy at `/tmp/item129-harness-cs_bots.cpp`).
