@@ -1,0 +1,250 @@
+-- =====================================================================
+-- Roadmap item 153 - The Azure Vault (map 2515): `Polymorphic Rune`
+-- (195638) becomes the ground trap it is in retail, and `Errant Pages`
+-- (196205) stops fighting.
+--
+-- REPORTED BY THE USER 2026-09-27, after taking the Book of Translocation
+-- to the top ring: "the animated books/pages are attacking me and party
+-- members, but they are untargetable and cannot be damaged, which means
+-- they cause constant damage to me or the party members and cause us to
+-- die." Their combat log named `Polymorphic Rune` and `Errant Pages`.
+-- Neither the wowhead strategy guide nor the Zygor guide mentions them.
+--
+-- THE MECHANIC, FROM THE USER'S ICY-VEINS REFERENCE (the design source
+-- for the Polymorphic Rune half of this file, quoted by the user):
+--   "You should also beware of the circles on the ground, as they will
+--    activate once you walk on top of them and polymorph you for 20 sec.
+--    You have a small grace period to get out of the circle before you
+--    get Polymorphed. The effect is also dispellable!"
+-- i.e. the rune is a TRAP, not a combat creature: it must never start a
+-- fight, and walking into it must polymorph the players who stay inside.
+--
+-- WHY THEY ATTACK TODAY (the bug, from this tree's code)
+-- -----------------------------------------------------
+-- * Both entries carry `unit_flags = 33554432` = `UNIT_FLAG_UNINTERACTIBLE`
+--   (UnitDefines.h:192) and an empty `AIName`/`ScriptName`. With no
+--   script and no AIName, `CreatureAISelector::SelectAI`
+--   (CreatureAISelector.cpp:84-107) falls through `SelectFactory` to the
+--   permit check, and `AggressorAI::Permissible` (CombatAI.cpp:32-37)
+--   returns PERMIT_BASE_REACTIVE (100) for any hostile faction that is
+--   neither civilian nor neutral-to-all - which faction 14/16 are:
+--     * faction template 14 "Monster": EnemyGroup 1 (hostile to the
+--       player faction group, FactionTemplateEntry::IsHostileToPlayers,
+--       DB2Structure.h:1745), FriendGroup 0;
+--     * faction template 16: same shape.
+--   So the core picks `AggressorAI`, whose whole `UpdateAI` is
+--   `UpdateVictim()` (CombatAI.cpp:39-42).
+-- * `UNIT_FLAG_UNINTERACTIBLE` makes the creature untargetable to
+--   EVERYONE else - `Unit::isTargetableForAttack` (Unit.cpp:8602-8612),
+--   `WorldObject::IsValidAttackTarget` (Object.cpp:2385-2386),
+--   `Creature::_IsTargetAcceptable` (Creature.cpp:2650-2655) and
+--   `Creature::CanAssistTo` (Creature.cpp:2629) all reject it - but
+--   nothing in the creature's OWN attack path looks at it:
+--   `Creature::CanStartAttack` (Creature.cpp:2111-2150) checks only the
+--   victim and its own IMMUNE_TO_PC/NPC/civilian bits, and
+--   `Creature::CanCreatureAttack` (Creature.cpp:2708-2714) only asks
+--   `IsValidAttackTarget(victim)` about the VICTIM. So the prop can aggro
+--   and swing while nobody can fight back.
+-- * Melee itself is not the AI's: `Creature::Update` calls
+--   `DoMeleeAttackIfReady()` unconditionally every tick
+--   (Creature.cpp:873), and that needs `UNIT_STATE_MELEE_ATTACKING`,
+--   which is only set once the unit has a victim (Unit.cpp:2166-2183).
+--   So "in combat" is the whole cause and "never start a fight" is the
+--   whole fix. This is also why a targeting/visibility flag would NOT
+--   have fixed it: hiding the creature from targeting is orthogonal.
+-- * The damage these props do is PLAIN MELEE, not a spell: neither entry
+--   has a `creature_template_spell` row, a `smart_scripts` row, an
+--   AIName or a ScriptName, and their only auras are
+--   `creature_template_addon.auras` = 386362 ("Polymorphic Encyclopedia
+--   Cosmetic", 195638) and 387789 ("Errant Pages", 196205). Both are
+--   cosmetic: 387789's effects are `SPELL_EFFECT_SPAWN` (46) + an
+--   APPLY_AURA/SPELL_AURA_DUMMY, and 386362's are the same shape plus a
+--   SPELL_AURA_... visual (client SpellEffect, read with
+--   dev-tools/wowdb2). Neither deals damage.
+-- * `unit_flags2` bit 0x02000000
+--   (`UNIT_FLAG2_DONT_GENERATE_COMBAT_LOG_WHEN_ENGAGED_WITH_NPCS`) is
+--   unused by this core - the only occurrences are its own definition
+--   (UnitDefines.h:242) and the enuminfo - so it never hid the damage
+--   from the server log; it is a client-side NPC-vs-NPC suppression.
+--
+-- MEASURED BEFORE (slice stack `azureprops`, binary rev 4a62116b69f0,
+-- `Logger.entities.unit=2`, melee swings logged by `Unit.cpp:2338`):
+--   AttackerStateUpdate: Creature-0-1-2515-0-196205-0000000005 attacked Player-1-00000007 for 205 dmg, ...
+--   ... 64 such lines naming entry 196205 (Errant Pages)         [3 spawns at z 509.2-509.6]
+--   ... 245 such lines naming entry 195638 (Polymorphic Rune)    [6 spawns at z 508.1]
+-- with BOTH bots teleported by `.bots teleport <bot> <x> <y> <z> 2515`
+-- on to the top-ring spawns. In the same window there are ZERO lines in
+-- which a bot targets either prop (`.bots` rotation lines name the mob
+-- they are casting on) - the untargetable half of the report - while the
+-- melee log shows hits of 119-432 damage per swing.
+--
+-- WHAT THIS FILE IMPLEMENTS
+-- -------------------------
+-- 1) 195638 `Polymorphic Rune` -> SmartAI ground trap, no combat:
+--      * `SMART_EVENT_RESPAWN` (11) + `SMART_ACTION_SET_REACT_STATE` (8)
+--        state 0 (REACT_PASSIVE, UnitDefines.h:443). This is the world
+--        DB's own idiom for a creature that must never aggro (226 rows
+--        use action 8; 21 use this exact event+action pair, e.g.
+--        `20214 Arakkoa Egg - On Respawn - Set Reactstate Passive`), and
+--        it is the half that actually matters: `CreatureAI::MoveInLineOfSight`
+--        only engages while `REACT_AGGRESSIVE` (CreatureAI.cpp:122-129),
+--        and `CreatureAI::UpdateVictim` stops the attack for a passive
+--        unit (CreatureAI.cpp:244-265). `SmartAI::JustAppeared` fires
+--        `SMART_EVENT_RESPAWN` (SmartAI.cpp:510-519), so the state is
+--        passive from the first tick.
+--      * `SMART_EVENT_UPDATE_OOC` (1) + `SMART_ACTION_CALL_TIMED_ACTIONLIST`
+--        (80) starts the trap cycle. Out of combat by definition (the
+--        event is skipped while engaged, SmartScript.cpp:3788), and
+--        `allowOverride` = 0 (`action_param3`) means a cycle already
+--        running is NOT restarted (SmartScript.cpp:4307) - the grace
+--        period is therefore honoured instead of being reset every tick.
+--      * The action list (source_type 9, entryorguid 19563801) waits
+--        3000 ms and then casts the polymorph on
+--        `SMART_TARGET_PLAYER_DISTANCE` (18) = every player within
+--        `target_param1` yards (SmartScript.cpp:3001-3007).
+--        Re-resolving the target list AT the cast is what makes the
+--        user's requirement true: only the players *still standing on
+--        the rune* after the grace are polymorphed.
+--        NOT `SMART_TARGET_PLAYER_RANGE` (17): its resolution keeps only
+--        `!IsWithinDist(target, minDist)` (SmartScript.cpp:2997), and
+--        `IsWithinDist` adds BOTH units' combat reaches by default
+--        (Object.h:361), so `minDist` 0 excludes exactly the players
+--        standing on the prop - measured: with target 17/0/4 the trap
+--        produced no cast at all while a bot stood 0.4 yd from the rune.
+--        Both selectors are reach-inclusive
+--        (`AnyUnitInObjectRangeCheck`, GridNotifiers.h:1324-1328), so the
+--        effective catch radius is the 4 yd below plus the two units'
+--        combat reaches.
+--
+--    The polymorph spell is 386368, and it is the right spell rather
+--    than a lookalike (all read from the client DB2s with
+--    dev-tools/wowdb2, the same method item 145 used):
+--      * `SpellEffect`: APPLY_AURA (6) / SPELL_AURA_TRANSFORM (56) ->
+--        creature 16369, which this world DB names "Polymorphed
+--        Chicken"; and APPLY_AURA (6) / SPELL_AURA_MOD_CONFUSE (5), the
+--        disorient that is the actual polymorph.
+--      * `SpellCategories`: DispelType 1 = DISPEL_MAGIC - dispellable,
+--        as the guide says - and Mechanic 17 = MECHANIC_POLYMORPH.
+--      * It sits in the rune's own id cluster: 386362 is the cosmetic
+--        aura the rune itself carries ("Polymorphic Encyclopedia
+--        Cosmetic"), 386369 is "Channel: Read Floating Book (Dragon)
+--        Inherits Effects [DNT]" (the floating-book animation). It is
+--        the only MOD_CONFUSE spell in the 386300-386500 block.
+--      * Duration: `SpellMisc` gives it DurationIndex 1119 = 20000 ms on
+--        difficulty 0/2 and DurationIndex 32 = 6000 ms on difficulty 1.
+--        The guide's "20 sec" is the 20 s row.
+--    The 3 s grace is the spell's OWN data, not a number invented here:
+--    `SpellMisc.CastingTimeIndex` 14 -> `SpellCastTimes` 14 = 3000 ms
+--    base and minimum, i.e. the client casts this polymorph over 3 s.
+--    `action_param2` = 34 = `SMARTCAST_TRIGGERED` (0x02, "no cast time
+--    and zero mana", SmartScript.cpp:576-582) | `SMARTCAST_AURA_NOT_PRESENT`
+--    (0x20, skip a target that already has the aura,
+--    SmartScript.cpp:588-592) - triggered because the target list must
+--    be resolved at the END of the grace, and AURA_NOT_PRESENT so a
+--    player already polymorphed is left alone for the full duration
+--    instead of having the aura re-applied every cycle.
+--
+--    Circle radius = 4 yd (LABELLED CHOICE - the client data does not
+--    state it). What the data does say: the prop's model is the invisible
+--    2x2x2 trigger box (`creature_template_model.CreatureDisplayID`
+--    11686 -> `CreatureModelData` 1731, GeoBox +/-1); the visible circle
+--    comes from the cosmetic aura's spell visual, which carries no
+--    radius; and no `SPELL_EFFECT_CREATE_AREATRIGGER` (179) spell in the
+--    386000-388000 block belongs to this content. So the radius is
+--    bounded by the spawn layout instead: the tightest 3D spacing between
+--    two `Polymorphic Rune` spawns on map 2515 is 8.29 yd (two runes on
+--    the z 343 floor), so radius < 4.15 yd keeps every pair of circles
+--    from overlapping; 4 yd is the round value just inside that. Raise it
+--    to ~6 yd if the retail circle turns out to be the 12.78 yd-spaced
+--    top ring's own size.
+--
+--    KNOWN DEVIATION, stated rather than hidden: the trap is a fixed
+--    3 s-grace / ~3-4 s-cycle pulse rather than a per-player timer,
+--    because SmartAI has no proximity event for creatures. A player who
+--    steps in is polymorphed by the next cast, so their grace is 3 s
+--    minus their offset in the cycle (up to about 3 s, average ~1.5 s).
+--    The alternative - letting the client's own 3 s cast do the work -
+--    was rejected because it locks the target at cast start and this
+--    spell's `SpellRange` 6 is 0-100 yd, so walking out of the circle
+--    would NOT have saved the player.
+--
+-- 2) 196205 `Errant Pages` -> `AIName = 'NullCreatureAI'`, the minimal
+--    non-aggression change. The guides the user checked do not describe
+--    it, and its wowhead page
+--    <https://www.wowhead.com/npc=196205/errant-pages> lists no
+--    abilities and no location, so there is nothing to implement
+--    faithfully. `NullCreatureAI` (registered in CreatureAIRegistry.cpp:37)
+--    does nothing and is the strictest "no brain": its constructor sets
+--    `REACT_PASSIVE` and `SetCanMelee(false)`
+--    (PassiveAI.cpp:32-36), the latter disabling
+--    `DoMeleeAttackIfReady` at Unit.cpp:2173-2174 as well as removing
+--    the AI. It is chosen over a faction change or a flag so that the
+--    entry keeps its identity (faction, flags, model, cosmetic aura
+--    387789) for whoever ports its real content later; a future
+--    `ScriptName` binding takes precedence over `AIName` automatically
+--    (`CreatureAISelector::SelectAI` tries the script first,
+--    CreatureAISelector.cpp:91-107), so the port replaces this by itself.
+--
+-- WHAT IS DELIBERATELY NOT HERE
+-- -----------------------------
+-- * `196211 Cosmetic Barrier Stalker` (2 spawns, map 2515) is the SAME
+--    shape - faction 14, `UNIT_FLAG_UNINTERACTIBLE`, no script, no
+--    AIName, no spells - and a census of the whole world DB puts it in
+--    the same class as the two entries above (see the item-153 report:
+--    395 spawned entries are hostile + UNINTERACTIBLE + `AggressorAI`,
+--    392 of them with no script, no `smart_scripts`, no
+--    `creature_template_spell` and not summoned). It is NOT touched
+--    here because the user reported two props and the guides describe
+--    neither the barrier nor its intent: it is on the human-decision
+--    list, not in this file.
+-- * `198445 Reverse Polymorphic Rune` exists in `creature_template` with
+--    faction 0 / all flags 0 and NO spawn anywhere, and client spell
+--    393875 "Summon Reverse Polymorphic Rune [DNT]" is the only trace of
+--    a reverse half. Nothing is implemented for it here.
+-- * No `eras`/removal of the props, no faction change, no flag change:
+--    both entries stay exactly where they are, visible, and targetable
+--    by nothing - which is the reported (and correct) client behaviour.
+--
+-- Idempotent: both UPDATEs are absolute assignments; the two DELETEs
+-- remove exactly the rows this file owns (195638 source_type 0, and the
+-- single action list 19563801) before the INSERT re-adds them, so a
+-- re-run restores the same three rows. The map had no `smart_scripts`
+-- row at all before this file (item 142's audit, re-confirmed on the
+-- slice stack), so the DELETEs cannot reach anything else.
+-- =====================================================================
+
+-- ---------------------------------------------------------------------------
+-- 1) 195638 Polymorphic Rune: SmartAI trap, never in combat.
+-- ---------------------------------------------------------------------------
+UPDATE `creature_template` SET `AIName` = 'SmartAI' WHERE `entry` = 195638;
+
+-- ---------------------------------------------------------------------------
+-- 2) 196205 Errant Pages: no AI at all.
+-- ---------------------------------------------------------------------------
+UPDATE `creature_template` SET `AIName` = 'NullCreatureAI' WHERE `entry` = 196205;
+
+-- ---------------------------------------------------------------------------
+-- 3) The rune's script. Rows: id 0 (passive on spawn), id 1 (arm the trap
+--    cycle), and the action list 19563801 (grace, then polymorph whoever
+--    is still inside).
+-- ---------------------------------------------------------------------------
+DELETE FROM `smart_scripts` WHERE `source_type` = 0 AND `entryorguid` = 195638;
+DELETE FROM `smart_scripts` WHERE `source_type` = 9 AND `entryorguid` = 19563801;
+
+INSERT INTO `smart_scripts`
+(`entryorguid`, `source_type`, `id`, `link`, `Difficulties`, `event_type`, `event_phase_mask`,
+ `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`,
+ `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `action_param7`,
+ `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `comment`) VALUES
+-- Never aggro, so never melee (Creature.cpp:873 needs a victim).
+(195638, 0, 0, 0, '', 11, 0, 100, 0, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0,
+ 'Polymorphic Rune - On Spawn/Respawn - Set React State Passive (the trap must never start a fight)'),
+-- Arm the trap cycle; allowOverride (action_param3) = 0 so a cycle already
+-- running is not restarted and the 3 s grace is always honoured.
+(195638, 0, 1, 0, '', 1, 0, 100, 0, 1000, 1000, 1000, 1000, 0, 80, 19563801, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0,
+ 'Polymorphic Rune - Out of combat, every 1 s - Start the trap cycle (ignored while one is running)'),
+-- The cycle: 3000 ms is the polymorph's own cast time (SpellCastTimes 14),
+-- then polymorph every player still inside the 4 yd circle
+-- (PLAYER_DISTANCE, not PLAYER_RANGE - see the header for why).
+(19563801, 9, 0, 0, '', 0, 0, 100, 0, 3000, 3000, 0, 0, 0, 11, 386368, 34, 0, 0, 0, 0, 0, 18, 4, 0, 0, 0,
+ 'Polymorphic Rune - trap cycle - after the 3 s grace, polymorph (386368) every player still within 4 yd');
