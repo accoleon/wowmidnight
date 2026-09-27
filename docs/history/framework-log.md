@@ -4138,3 +4138,53 @@ KillCredit1/KillCredit2, so nothing can credit it`). The slice's ledger held 45 
 these runs and 46 after: the one new row is 26633's, written only by the run that deliberately took the click
 step out of the path - with the click step in place the quest credits and is turned in, and no row is written.
 
+
+### A step whose targets the core resolves above the bot (roadmap item 101, `StepLevelGuard`) - the premise did not survive measurement
+
+`Bot.Questing.MaxTargetLevelDelta` (default `3`) makes `BotQuestMgr::UpdateBot` refuse a kill/collect/objective
+step whose *target creatures* the core resolves more than that many levels above the bot, before the walk-in and
+the first attack (`step_kills_bot` stays the last resort). Two decisions the item left open, and why:
+
+* **the level compared is the level the core fights at for this bot**, not the spawn's own level. `Creature::SelectLevel`
+  sets a scalable creature's level to its band's *max* (`ScalingLevelMax`), so **every** creature of a 10..30 zone is
+  created at level 30 - a guard on that number would refuse the whole zone to every bot below level 30. The guard
+  instead resolves `Creature::GetLevelForTarget`'s number: the target's `ContentTuning` band, redirected by the bot's
+  own `CtrOptions` flags, clamped into the bot's level (`BotGuideMgr::ResolveTargetLevelFor`, the item-97 data; a live
+  spawn at hand answers with the core's own `GetLevelForTarget`).
+* **skip, not defer**: route deferral exists at *guide* granularity (item 97's content check, `ResumeRouteCursor`),
+  and a per-step deferral would have to leave the cursor on a step the bot cannot execute and re-select a route that
+  selection would hand back (the guide's own band contains the bot) - a loop, with no scheduler to come back at
+  level N. A refusal gives the quest up for the route pass (new ledger reason **`step_target_too_high`**, its steps
+  skipped as a unit exactly like the death path) and skips any non-objective step.
+
+**The item's premise is refuted, with the core's own numbers.** `.bots scaling <bot> <other> 937` (a live Kurzen
+Jungle Fighter, the mob from the item's log line):
+
+```
+Creature 'Kurzen Jungle Fighter' (entry 937, ...): spawn level 30, content tuning 18 of the spawn, and per viewer:
+  'Furybot' level 20, Chromie Time df (record 16, mask 0x200), flags[0] 1, sees the spawn: yes, attacking it: yes
+    spawn tuning 18 -> viewer tuning 3011, band [10..90] -> level 20, hp x0.549, dmg x0.533, armor x0.871, base kill XP 115
+  block for 'Furybot' (25 bytes): ... decoded: Level 20, EffectiveLevel 20, ScalingLevelMin 10, ScalingLevelMax 90, ScalingLevelDelta 0
+```
+
+and every one of the **2,651** `attacking` lines in the live log shows `for this bot <N>` with `N == bot level`
+(±1), *including* the killer mobs (`Mor'Ladim` forbot 17/bot 17, `Zanzil Hunter` 17/17, `Bone Chewer` 16/16). The
+absolute level 30 is the *unredirected* band's max; for a Chromie Time viewer the conditionally redirected record
+(`tuning 18 -> 3011, band [10..90]`) contains the viewer, so the clamp yields the viewer's own level - and, per the
+payload dump, that is the level the client is told about too. Item 45's per-viewer scaling (patch 0073) is working;
+what remains of the "empty flags" is the *spawn's own* field pair, which is only the fallback for a viewer whose
+redirected tuning has no DB2 record.
+
+Consequences, measured:
+* **the guard is inert for a Chromie-Time bot** (the era redirect makes every open-world tuning contain it) - and
+  `Bot.ChromieTime.Expansion`'s policy (patch 0066) puts every level-10+ bot into an era, so for this pool the guard
+  is a safety net, not a fix: `.bots chromietime <bot> off` is immediately undone by the policy (`Bot 'Kuthbert'
+  entered Chromie Time 5 (cata) at level 10`).
+* **the live `step_kills_bot` rows are not a level gap at all**: the four Duskwood/NST/Cape guides are uniformly
+  band 10..30 (`ContentMin == 10` from `quest_template`/`creature_template_difficulty`; the region's creature steps
+  top out at band max 30, and no EK guide has a step above that), so nothing in them is above a level-15 bot. Their
+  real shape is a solo bot losing to *elite/rare or packed* content at its own level - `Mor'Ladim` (entry 522,
+  Classification 1 = elite, `DamageModifier 2.4`, `HealthModifier 3`) and `Sin'Dall` (729, `HealthModifier 3`) are
+  the two the ledger names - which no level threshold can catch and which the item-90 death counter already ends.
+  A guard that *would* fire on them has to key on `Classification`/`DamageModifier`/`HealthModifier` (or on the
+  pack the bot pulls), not on level: that is the trade to put to the user, together with item 45.

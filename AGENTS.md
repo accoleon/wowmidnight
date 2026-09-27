@@ -519,6 +519,7 @@ Packaging files (outside `trinitycore/`, tracked normally):
 | `Bot.Travel.Estimates` | `1` | Price the candidate travel modes (walk / mount / hearthstone / taxi / portal / transit) in seconds for every guide travel target and log the estimate next to the step (debug level `bots`, `BotTravelMgr`, patch 0043). **Estimation only** — no mode is executed by this switch, so the prices can be compared with what the bot does. Walk/mount = the mmaps path over the bot's own run speed (mount = ×1.6 plus a 2 s mount-up), hearth = the spell's cast time plus Zygor's 55 s price plus the walk from the homebind, taxi = the walk to the flight master + the flight over the core's taxi graph + the walk from the landing, portal = the walk to the gameobject + a 10 s portal price + the walk from the landing, transit = the walk to the pier + the wait from the transport's own cycle + the ride over the core's scheduled dock times + the walk from the landing pier. A destination on another map reports `DifferentMap` for the modes that cannot cross. `0` disables the estimate and its line. |
 | `Bot.Questing.Debug` | `0` | Explain why a guide step cannot proceed — which accept check failed (`ExplainAcceptFailure`), a kill target that is not a quest objective, the quest's objective total while killing, turn-in/objective fallbacks — once per step and reason. Diagnostic only. **(patch 0023)** |
 | `Bot.Questing.LogProblems` | `1` | Record the structural quest defects a bot hits in `characters.bot_problematic_quests` (one row per distinct defect, `occurrences` counted up; the first sighting also logs an error, repeats only at debug level). Correct skips (class/race variants, already-rewarded content) are never recorded. `0` keeps the error lines but turns the persistence off. **(patch 0036)** |
+| `Bot.Questing.MaxTargetLevelDelta` | `3` | How many levels above the bot a kill/collect/objective step's *target creatures* may resolve to and still be fought. The level compared is the one the core will use for this bot (`Creature::GetLevelForTarget`: the target's content-tuning band, resolved through **this bot's own Chromie Time `CtrOptions` flags**, clamped into the bot's level) - *not* the spawn's own level, which is its band's max and makes every creature of a 10..30 zone "level 30". A band the bot sits inside therefore resolves to its own level and is fought as before; only a band that *starts* above the bot refuses. A refused objective step of an incomplete quest is given up for the route pass (ledger reason `step_target_too_high`) and its steps are skipped as a unit; any other step is skipped. `step_kills_bot` (the death counter) stays the last resort. **Inert for a bot in Chromie Time** - the era's redirect gives every open-world tuning a band that contains the viewer (`tuning 18 -> 3011, band [10..90]`), which is also why the live `step_kills_bot` rows are *not* a level gap. Negative = off. **(roadmap item 101)** |
 | `Bot.Rotation.Enabled` | `1` | Execute the bot's class ability rotation (patch 0013). The ordered spell list is compiled from Blizzard's Single Button Assistant data into `characters.bot_rotation`. `0` leaves bots on auto-attack only. |
 | `Bot.Rotation.LearnSpells` | `1` | Teach a bot the spells of its selected rotation. Bots never use the talent/spec UI, so without this they know no abilities at all. |
 | `Bot.Rotation.Debug` | `0` | Log every successful rotation cast, the first failed attempt per `(bot, spell)` (both at debug level) and why the rotation is idle for a bot — `no rotation spec`, `spec has no steps`, `casting/channeling`, `out of combat (every step requires it)` — once per bot + reason per level. Used when tuning `bot_rotation_condition` and when a bot "just stands there". |
@@ -2933,10 +2934,10 @@ and `AdvancePastQuest` skips the rest of its steps. What the pair shows is the *
 branches rest on** — `State::GivenUpQuests` is cleared by `EnsureStarted` on every login
 (`BotQuestMgr.cpp:2620`) and the whole state is erased by `StopBot` at logout (`:3156`) — so a bot resuming the
 *same guide* started the pass over: it re-ran the head's rewinds, re-attempted every successor accept and
-re-recorded every row. Measured live with no data change: 26775 99 -> **103** and 26776 92 -> **96** inside the
-hour, each re-hit within seconds of a relog (the live log's `06:31:12 give up on 26773` -> `06:31:15 skipping
-26776` sequence repeats once per session, and the route's own `requeueing unfinished quest 26736 at step 61`
-leaves the cursor *before* the chain again, so the next pass walks straight back into it).
+re-recorded every row. Measured live with no data change: 26775 99 -> **105** and 26776 92 -> **98** between
+06:35 and 07:22 UTC, each re-hit within seconds of a relog (the live log's `06:31:12 give up on 26773` ->
+`06:31:15 skipping 26776` sequence repeats once per session, and the route's own `requeueing unfinished quest
+26736 at step 61` leaves the cursor *before* the chain again, so the next pass walks straight back into it).
 
 `character_bot_route` — already the bot's per-guide memory that survives a restart (`guide_key`, `step`, `goal`)
 — now carries the give-ups too, in the new `giveups` column (`quest=head:reason` entries): written by
@@ -2958,9 +2959,10 @@ accepts rewarded as the live bots have it), three relogs per arm:
 Every *before* relog re-ran `giving up on quest 26773 after 3 rewind(s)` and re-recorded all three successors;
 after, the first session (empty cursor blob) records each row once and every later relog logs `resumed 4
 quest(s) … had already given up on for it` and records nothing (the rows stay at 26775 oc 17 / 26776 oc 12 while
-the bot walks on). The class this closes is every row a bot's own route abandoned: 582 open guide-scoped rows
-carry 6 229 hits of which **5 647 are repeats** (`prereq_missing` 394 / 4 975, `objective_no_credit` 85 / 689,
-`quest_declined` 27 / 122, `step_kills_bot` 17 / 53). The chains already carrying a head note are 26773 ->
+the bot walks on). The class this closes is every row a bot's own route abandoned: 589 open guide-scoped rows
+carry 6 274 hits of which **5 685 are repeats** - the give-up reasons alone are 530 rows / 5 882 hits / 5 352
+repeats (`prereq_missing` 397 / 4 990, `objective_no_credit` 85 / 704, `quest_declined` 27 / 122,
+`step_kills_bot` 21 / 66; 07:21 UTC). The chains already carrying a head note are 26773 ->
 26774/26775/26776, 26730 -> 26731, 26746 -> 26747, 26795 -> 26796/26797, 26742 -> 26743, 26729 -> 26730,
 26736 -> 26737, 26809 -> 26810-26814, 26599 -> 26600/26602, 26732 -> 26733, 26684 -> 26685.
 
