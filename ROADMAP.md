@@ -3868,3 +3868,47 @@ the 5 rows that item 113 had already `fixed = 1` while leaving the stale triage 
   route steps), so a recomputed `ROW_NUMBER()` drifts (drift 0 at index 41, -2 by index 46 in Northern Stranglethorn). Of the
   34 rows, the two 26733 siblings written 09-26 13:43 carry `step_index` 56 and 112 for the same quest in the same guide -
   the pre/post-re-import pair.
+
+**Item 121 shipped (outer `508954c` + `dev-tools/quest-ledger/item121-{before.tsv,closure.sql,evidence.log}`; no code
+change): item 112's leftover is cleared and the bucket's growth is explained.**
+
+- **Effect**: `prereq_missing` `decision = needs_recheck` **39 -> 0**; **30 rows closed with a verdict** (3 `data_gap`, 3
+  `bot_gap`, 24 `not_a_defect`), 4 kept open as the negative control, 5 stale triage states cleared. Open `prereq_missing`
+  **238 -> 210**.
+- **Age is a real filter here**: **33 of the 34 rows have zero re-arms across all seven in-window deploys**; only one
+  (`26733/1/1`) is deliberately live. Deploy moments came from the container's own log (`docker logs -t | grep 'TrinityCore
+  rev'`), each mapped to its item by `git log`.
+- **`data_gap`: quest 147's head 123 has no starter of *any* kind**, because the quest's own **`StartItem = 2223` does not
+  exist** (`item_sparse WHERE ID = 2223` -> 0 rows; 2223 in every loot table + `creature_questitem` -> 0). And it is **not
+  routable to `local_sql_fixes/world/`**: this branch reads items from the hotfix/DB2 import, so the route is a DB2
+  re-import or the user's call.
+- **`bot_gap` (3 rows) is a real code defect**: quests 6388/6391/26203 are **race/class variants**, and because
+  `GetBlockingPrerequisite` applies the core's own race/class exemption and returns `blocking = 0`, the ledger write runs
+  with nothing blocking - so neither `RewindToPrerequisite` nor the successor-skip fires and the accept is re-attempted and
+  **re-counted on every pass** instead of being classified as a variant skip.
+- **`not_a_defect` (24 rows) closed individually**: e.g. `239`'s breadcrumb target 11 is rewarded by 18 characters; the
+  Gnome Starter six are stale (no bot walks that guide); and the `26794-26797` chain's head is started by gameobject 61,
+  which five race-1 bots **hold rewarded**.
+- **Negative control**: head **26732** keeps its four successor rows open, and it is proven live - giver 739 *with* a spawn,
+  objectives and loot present, **three live bots hold it INCOMPLETE**, and a seeded re-run produced both
+  `hunting 'Kurzen Medicine Man' ... looted` and `accepted quest 26732 (quest level 20, bot level 20)`.
+
+**The growth, explained (the part that decides the next item)**: `prereq_missing` grew 33 rows over 17 quests in about an
+hour, in **exactly two guides the pool had never walked** - **Twilight Highlands (30-70)** 10 quests/20 rows and **Eastern
+Plaguelands (15-70)** 7/13, both entered at 13:40 today - and the rate **decays** as each pass walks past the entry (18 ->
+11 -> 2 -> 2 rows per 20-minute bucket, nothing newer than 14:43). The bucket is an **advance indicator, not a leak**. Its
+roots split cleanly: **Twilight Highlands is world data** (`28238 <- 27106 <- 27092 <- 27072`, where `bot_guide_step` has
+**no** accept for 27092/27106 and `creature_queststarter 27092 -> 50049 'Jack Bauden'` and `28238 -> 29611 King Varian
+Wrann` have **zero spawns** - an unspawned Stormwind giver chain), while **Eastern Plaguelands is the give-up cascade** over
+27371/27372/27384, whose roots already carry items 120/117/118's keys. So the next item is *not* `prereq_missing` at all.
+
+**Three structural findings it recorded rather than papered over**:
+1. **A silent accept failure**. Twilight Highlands' `28597` has **two givers with spawns and no prerequisite**, yet no bot
+   ever accepted it and there is **no ledger row at all** - the accept step's failure is *invisible*, which is precisely the
+   class of defect the ledger exists to make visible (a guide-coordinate/phase mismatch is the plausible cause, unproven).
+2. **Closure proofs are transient by construction**: `CHAR_UPS_BOT_PROBLEM` (`CharacterDatabase.cpp:875`) **overwrites
+   `detail` on every re-arm**, so the proof appended to a row a live bot hits again is destroyed - the five stale-state rows
+   it found had already lost item 113's proof. Only `Decision` + the closure SQL is durable.
+3. **`step_index` is `state.Step` into the *loaded* route**, and the loader drops rows (NSTV Alliance: 316
+   `bot_guide_step` rows -> 310 route steps), so a recomputed index drifts (0 at index 41, -2 by 46). Every verdict in this
+   pass avoided it.
