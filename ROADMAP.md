@@ -626,6 +626,23 @@ server's own `lookup spell id`), it is **not** the deserter debuff (a different 
 used for), and `.cooldown` does *not* touch it because that command resets `SpellHistory` cooldowns while this is an
 aura with its own duration. To unblock a test: `.unaura 71328`. A queue for a *specific* dungeon never applies it -
 which is why the fill's own bots (queued for a resolved dungeon) are unaffected.
+
+**The `entering as` role is a *deploy* problem, not a code problem (2026-09-27, client run).** `lfg::ClientRoleId`
+(`LFG.cpp:75`) maps tank->2, **healer->3**, damage->1 - the client reads a role *id* there, and the old code sent the raw
+finder mask (healer = 0x04 = 4), which is undecodable, so the proposal window fell back to *damage*. The fix (send the id,
+with the comment saying exactly this) **is committed in the branch but the running binary is the 17:44 build, before it** -
+which is why `.lfg player Amelia` reports `Roles: Healer` (server side correct) while the client still draws damage, and
+why the role-byte diagnostic logs nothing (`strings` on the deployed binary: 0 hits). One `./dev-loop.sh` deploy clears
+the whole backlog (0110, the item-81 release fix, the role ids, ...). **Verified in the same run:** the cross-map
+teleport works (bots on map 1 arrived), the accept/proposal flow works, and the server's view of the roles is right.
+
+**Item 85 - the fill queues a bot that is already inside an instance, and TC then evicts it.** Live: `Trailbot` and
+`Furybot` were still inside map 43 (Northern Stranglethorn) from an earlier run, so the finder's teleport into the *new*
+instance was refused, and the client reported `Trailbot has left the instance group` / `Furybot has left ...` minutes
+after `joined`; only the three members not already instanced made it in (both are back on map 0 now). The candidate
+filter must refuse a bot that is inside a *different* instance (or instance-bound via `character_instance`/`instance`),
+and the bench clean-up must clear those rows too - it clears `lfg_data`/groups/bots but leaves the instance bind, so
+the next run re-evicts the same bots. Non-goal: changing TC's own eviction behaviour.
 ### 49. Dungeon bots via LFG — direction, the plan, and the shipped queue slice (new 2026-09-26; direction set by the user; queue slice shipped as patch 0080, re-proved by `LfgVerify`)
 
 **The human-side fill is verified live (2026-09-26):** `bots dungeon status` on the live stack reported `4 queued by this manager` - tank + 3 damage for a *real* player's wait, the exact 5-man composition minus the waiting human's own role - while `QueueWithoutPlayer = 0`, so nothing but a detected non-bot `LFG_STATE_QUEUED` session can produce them. That is the half the group-fill slice could only code-verify (a port-less slice stack holds no real client session).
