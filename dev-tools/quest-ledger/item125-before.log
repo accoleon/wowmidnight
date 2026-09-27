@@ -1,0 +1,35 @@
+# Item 125 BEFORE: dev-tools/quest-ledger/item125-seedA.sql on the two unpatched binaries
+# (`docker logs -t wow-questlogfull-worldserver | grep Jonah`; UTC timestamps; server-side bot
+# sessions, so nothing here went through a socket). Stack config: Bot.Questing.TurnInTimeout = 25
+# (the default is 180), Bot.Questing.AbandonUnwantedQuests = 1.
+#
+# 16:35 - TrinityCore rev. 880d1ba7317f (bots branch) - the template's own binary, i.e. two commits
+# behind HEAD. It predates item 122 (commit e7a52e77b5), so it has no `accept_refused` write path at
+# all: the refusal only reaches the Debug diagnostic and the ledger stays silent about it.
+#
+# 16:37 - TrinityCore rev. 9ce280ac04c3 (branch slice/questlogfull, the item-125 patch stashed) =
+# the true baseline: HEAD's code minus the item-125 change. Same fixture, same cursor, same log.
+#
+# In both, `RestoreGivenUpQuests` restores the fixture's three give-ups and the accept step then
+# spends its whole interaction budget at a giver whose quest can never enter the log.
+
+2026-09-27T16:35:15.863338152Z Logging in bot 'Jonah' (Player-1-0000001A) on account 22 (2#20)
+2026-09-27T16:35:15.891492954Z Attached BotAI to bot 'Jonah'
+2026-09-27T16:35:15.892717243Z Bot 'Jonah' resumed guide route 'Leveling Guides\Classic (1-70)\Eastern Kingdoms\Western Plaguelands (15-70)' at step 267/284
+2026-09-27T16:35:15.911733546Z Bot 'Jonah' step 267/284 (accept) quest 27202 npc 0: guide point (1368, -1294) is 428 yd away
+2026-09-27T16:35:15.911929078Z Bot 'Jonah' step 267 (accept) quest 27202: CanAddQuest false (quest log full or missing item)
+2026-09-27T16:35:41.020123842Z Bot 'Jonah' step 267 (accept) timed out after 25000 ms, skipping
+2026-09-27T16:35:41.270472785Z Bot 'Jonah' skipped 1 already-satisfied step(s), now at 269/284
+2026-09-27T16:37:34.282768523Z Logging in bot 'Jonah' (Player-1-0000001A) on account 22 (2#20)
+2026-09-27T16:37:34.310878323Z Attached BotAI to bot 'Jonah'
+2026-09-27T16:37:34.312125401Z Bot 'Jonah' resumed 3 quest(s) guide 'Leveling Guides\Classic (1-70)\Eastern Kingdoms\Western Plaguelands (15-70)' had already given up on for it (27160 (objective_no_credit), 27201 (objective_unreachable), 27205 (no_drop_source)): their steps and their successors' accepts are skipped as a unit until the ledger row is fixed
+2026-09-27T16:37:34.312145038Z Bot 'Jonah' resumed guide route 'Leveling Guides\Classic (1-70)\Eastern Kingdoms\Western Plaguelands (15-70)' at step 267/284
+2026-09-27T16:37:34.331190719Z Bot 'Jonah' step 267/284 (accept) quest 27202 npc 0: guide point (1368, -1294) is 428 yd away
+2026-09-27T16:37:35.851426930Z Bot 'Jonah' step 267 (accept) quest 27202: CanAddQuest false (quest log full or missing item)
+2026-09-27T16:37:59.501708625Z Bot 'Jonah' step 267 (accept) timed out after 25000 ms, skipping
+2026-09-27T16:37:59.753611183Z Bot 'Jonah' skipped 1 already-satisfied step(s), now at 269/284
+
+# the row the 16:37 run wrote (stack characters.bot_problematic_quests):
+#   quest_id 27202 | accept_refused | race 1 | class 1 | occurrences 1 | first_seen 2026-09-27 16:37:35
+#   detail: CanAddQuest false (quest log full or missing item); guide point (1368, -1294) is 428 yd away
+#   (the live shape: 27151, 27459, 27614-27619, 26955, 27053, 27197 all read the same)

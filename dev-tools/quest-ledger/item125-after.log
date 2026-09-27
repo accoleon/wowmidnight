@@ -1,0 +1,42 @@
+# Item 125 AFTER: the same fixtures on `slice/questlogfull` @ 9ce280ac04c3+ (running container:
+# `TrinityCore rev. 9ce280ac04c3+ 2026-09-27 08:58:04 -0700 (slice/questlogfull branch)`),
+# `docker logs -t wow-questlogfull-worldserver | grep Jonah`. Config: TurnInTimeout = 25,
+# AbandonUnwantedQuests = 1 (16:48 block: = 0).
+#
+# 16:42 - fixture A (item125-seedA.sql): the guards + the give-up sweep.
+# 16:45 - fixture B (item125-seedB.sql): live bot 24's own 35-row log and give-up blob, cursor 267.
+# 16:48 - fixture B with AbandonUnwantedQuests = 0: the "legitimately full" branch.
+
+2026-09-27T16:42:25.602584517Z Bot 'Jonah' resumed 3 quest(s) guide 'Leveling Guides\Classic (1-70)\Eastern Kingdoms\Western Plaguelands (15-70)' had already given up on for it (27160 (objective_no_credit), 27201 (objective_unreachable), 27205 (no_drop_source)): their steps and their successors' accepts are skipped as a unit until the ledger row is fixed
+2026-09-27T16:42:25.602593814Z Bot 'Jonah' resumed guide route 'Leveling Guides\Classic (1-70)\Eastern Kingdoms\Western Plaguelands (15-70)' at step 267/284
+2026-09-27T16:42:27.244375061Z Bot 'Jonah' abandoned quest 27160 to free a quest-log slot: the route gave up on it for this pass [objective_no_credit]
+2026-09-27T16:42:27.244386823Z Bot 'Jonah' keeping given-up quest 27201 on the log while it is full: it would have freed a slot for quest 27202, but the route still runs one of its steps
+2026-09-27T16:42:27.244393385Z Bot 'Jonah' keeping given-up quest 27205 on the log while it is full: it would have freed a slot for quest 27202, but quest 27201 still needs it as its prerequisite
+2026-09-27T16:42:27.244403715Z Bot 'Jonah' freed a quest-log slot for quest 27202 by abandoning what the route had given up on (34 of 35 slots now used)
+2026-09-27T16:42:27.244405318Z Bot 'Jonah' accepted quest 27202 (quest level 18, bot level 18)
+
+2026-09-27T16:45:57.460491127Z Bot 'Jonah' abandoned quest 26209 to free a quest-log slot: the route has no step for it left and the log is full while accepting 27202 (0 credited objective(s), the fewest of 35 such quests: Bot.Questing.AbandonUnwantedQuests)
+2026-09-27T16:45:57.460540511Z Bot 'Jonah' accepted quest 27202 (quest level 18, bot level 18)
+
+2026-09-27T16:48:09.903132818Z Bot 'Jonah' cannot free a quest-log slot for quest 27202: the log holds all 35 of 35 slots and nothing on it is the route's to drop
+2026-09-27T16:48:11.411827982Z Bot 'Jonah' cannot free a quest-log slot for quest 27205: the log holds all 35 of 35 slots and nothing on it is the route's to drop
+2026-09-27T16:48:12.417512448Z Bot 'Jonah' cannot free a quest-log slot for quest 27202: the log holds all 35 of 35 slots and nothing on it is the route's to drop
+2026-09-27T16:48:13.424757761Z Bot 'Jonah' skipping quest 27204 as well: its prerequisite 27201 was given up on for this route
+2026-09-27T16:48:13.930268252Z Bot 'Jonah' skipping quest 27206 as well: its prerequisite 27204 was given up on for this route
+
+# the rows those runs wrote (stack characters.bot_problematic_quests):
+#   26209 | quest_log_full | 1 | 1 | 1 | dropped while accepting 27202: the quest log was full (35/35)
+#         with quests this route still wants and quests it has no step for; the rule took the quest with
+#         the fewest credited objectives (0) of 35 unusable ones, lowest quest id on a tie
+#         (Bot.Questing.AbandonUnwantedQuests)
+#   27202 | quest_log_full | 2 | ... the quest log holds all 35 of 35 slots and none of them is the
+#         route's to drop: no quest of `State::GivenUpQuests` is on the log, and every quest the route
+#         has no step for is held back by a guard (a wanted successor, an objective being credited,
+#         `QUEST_FLAGS_EX_NO_ABANDON_ONCE_BEGUN`); the accept is skipped
+#   27205 | quest_log_full | 1 | (the same, for the accept the route reached next)
+#
+# the migration, on a stack that mounts the *branch tree's* sql/ (see the report's infra note):
+#   >> Applying update "2026_09_27_03_characters_quest_log_full.sql" 'F9D3C27'...
+#   World initialized in 0 minutes 8 seconds
+#   >> Reapplying update "2026_09_27_03_characters_quest_log_full.sql" 'F9D3C27' -> 'FC22C3A' (it changed)...
+#   World initialized in 0 minutes 8 seconds

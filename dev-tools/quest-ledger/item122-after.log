@@ -1,0 +1,4 @@
+Bot 'Levelbot' step 178/197 (accept) quest 6391 npc 0: guide point (-5664, -497) is 0 yd away
+Bot 'Levelbot' step 178 (accept) quest 6391: cannot take the quest: dependent previous quests 6392 (none), 6387 (none): the core wants at least one of them rewarded; prerequisite quest 6387 cannot be offered to this bot (its own race/class mask excludes it), so the core does not let it block
+Bot 'Levelbot' declining quest 6391 (dependent previous quests 6392 (none), 6387 (none): the core wants at least one of them rewarded; prerequisite quest 6387 cannot be offered to this bot (its own race/class mask excludes it), so the core does not let it block); skipping its steps
+Bot 'Levelbot' step 181/197 (accept) quest 6388 npc 0: guide point (-4708, -1121) is 1161 yd away
