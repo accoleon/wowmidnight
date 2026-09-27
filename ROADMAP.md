@@ -2554,4 +2554,27 @@ Four slices landed off one live test run (Amelia, a healer, in the Dungeon Finde
 
 **The follow, exactly (diagnosed end to end).** `BotAI`'s follow was gated `if (goal != BotGoal::Leveling)`, and the pool runs `Questing`; and it targeted the *group leader*, which the fill crowns to a **bot**. Live proof of the mechanism before the fix: switching the four to `leveling` and moving the crowned bot 40 yd made three of them walk 14 yd after it. The fix replaces the gate with "one state overrides the goal: a bot inside an instance behaves as a party member, whatever its goal is" and follows the party's **real player**. Known cosmetics kept: the crown stays on the bot (harmless - the follow no longer uses it), and the client renders that bot as *"Unknown is now the leader"*.
 
-**The role popup is a value, not a field.** `lfg::ClientRoleId` (`LFG.cpp:75`) maps tank->2, healer->3, damage->1; the fix (send the id, not the mask) **is** deployed (the live binary is `880d1ba731`, which contains it), yet the proposal window still says *damage* while `.lfg player Amelia` says `Roles: Healer` and her **party frame draws the healer icon**. So the *value* is the suspect: `Logger.lfg=4` is now set (3 = info, which is why the diagnostic was silent), and the next queue prints `roles: finder 0x.. (Healer), client id N` - N is the one-character fix.
+**The role displays are three fields with two encodings - solved 2026-09-27 (`37a3816337`).**
+`SMSG_LFG_UPDATE_STATUS.RequestedRoles` is the client's **requested-roles mask** (its role buttons *are* that
+mask's bits), while `SMSG_LFG_PROPOSAL_UPDATE.Players[].Roles` is a **0-based id**
+(`LFG_ID_TO_ROLES = { "DAMAGER", "TANK", "HEALER" }`). The first fix applied the id to *both*: the mask field
+then carried `3` = `0b11` = tank|healer (the human's buttons rendered **tank**) and the id field carried `3`,
+one past the table, so the popup fell back to "Damage Dealer" (**damage**). Live bytes from the human's client:
+`CMSG_DF_JOIN ... roles: 5` (healer|leader - correct), stored mask `0x05` (correct). `RequestedRoles` now sends
+the mask again; `ClientRoleId` is 0-based. Verified live: her buttons hold healer+leader while queued. The
+proposal popup's line still needs a proposal to confirm (blocked on item 88).
+
+**Two traps that made a shutdown look like a crash (2026-09-27).** `Appender.Server=2,2,0,/logs/Server.log,w`
+opens `Server.log` with **`w`**, so every restart erases the previous crash - two independent "worldserver crashed"
+reports in this session turned out to be *shutdown* asserts (each immediately preceded by `Halting process...`),
+triggered by a slice's console helper whose `timeout` sent SIGTERM and `docker attach` proxied it into the server.
+Rules that follow: read `docker logs <container>` (history survives a restart) rather than `Server.log`; and treat an
+assert as real only when **no** `Halting process` precedes it; and never let a `timeout`'s SIGTERM reach a worldserver
+piped into by `docker attach`.
+
+**Item 88 lead (recorded live 2026-09-27): the fill does not see a queued human whose stored state is stale.**
+`characters.lfg_data` for the queueing human holds `state 5` = `LFG_STATE_DUNGEON` (`LFG.h:80`; QUEUED is 2), while
+her client shows a live queue and the log shows `SMSG_LFG_QUEUE_STATUS ... state: Queued, tanks: 1, healers: 0, dps: 3`
+going to her - and `.bots dungeon` prints `Waiting real players: none (no non-bot session is in LFG_STATE_QUEUED)`.
+The manager's predicate is `GetState(humanGuid) == LFG_STATE_QUEUED` (`BotLfgMgr.cpp:483`/`:516`). The `healers: 0`
+in her own status suggests the same entry is read in more than one place.
