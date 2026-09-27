@@ -5415,3 +5415,43 @@ placed with their own family's keys; `reload config` then produced zero `Missing
 The lesson worth keeping: **the live config is hand-maintained and `worldserver.conf.dist` is not**, so a patch that adds
 a `Bot.*` setting is complete in the series and still invisible on this server until someone adds the line here. Add the
 live-config line in the same pass as the dist entry, or the next rebuild will log it as missing.
+
+## 148 - the live worldserver was in a crash loop (`BotGuideMgr::ReloadLethalGuides`), stabilised with bots off
+
+Found while smoke-testing the rebuilt image, and it was **not** caused by the rebuild. `coredumpctl list` recorded
+**6-8 SIGSEGV cores in ~3 minutes**, every one the same frame:
+
+```
+Stack trace of thread 56:
+#0  0x000055ab4467e3d0  (/usr/local/bin/worldserver + 0x153d3d0)
+#1  0x0000000000000000  (n/a + 0x0)        <- a virtual call through a null/dead pointer
+```
+
+`addr2line -e <the running binary> -f -C 0x153d3d0` (and four neighbouring offsets) resolves to
+**`BotGuideMgr::ReloadLethalGuides()`**, introduced by `b915c3ce16` (roadmap item 118) - i.e. **not** by patches
+0157-0160. The worldserver's own log immediately before a death reads:
+
+```
+Player::_SaveInventory: Player 'Conjurus' (Player-1-00000017) has incorrect values (Bag: 255, Slot: 0) for the item
+  (Item-1-0-00000000000AC02E, State: 2). The player doesn't have an item at that position.
+pure virtual method called
+terminate called without an active exception
+Caught signal 6
+```
+
+The restarts were invisible until now because `docker-compose.yml`'s `restart: unless-stopped` replaces the container
+and both appenders open their files with mode `w`, so each boot destroys the previous boot's evidence - the same reason
+item 147's "died mid-load" story could never have been true.
+
+**Stabilised, not fixed.** `Bot.Enabled = 0` in `configs/worldserver.conf` + a recreate gives `Bot framework disabled
+(Bot.Enabled = 0)`, `World initialized in 0 minutes 9 seconds`, `RestartCount = 0` and **no new cores**, so the crash is
+in the bot framework's path. The live server is therefore **up with the bots offline** - a deliberate trade-off (a stable
+server beats twenty crash-looping bots) that must be reverted once the fix is proven.
+
+**The fault and its leading cause.** `ReloadLethalGuides` is called from two places: `BotGuideMgr::Load:330` (startup) and
+**`BotQuestMgr.cpp:4086`, a live bot's questing path** on a *leave*. It begins `_lethalGuides.clear()` and refills that
+member map from `CHAR_SEL_BOT_LETHAL_GUIDES`, while `SelectRoute` and the lethal-guide refusal read the same map - so the
+leading hypothesis is a **data race on that map**: a bot thread clears it while another reads, and a reader ends up
+calling a virtual on a destroyed element (`#1 = 0x0`). It fires often now because the ledger holds **105
+`step_kills_bot` rows**, i.e. bots dying in guides, which is exactly what drives the leave path. Dispatched as item 148
+with the reproduction recipe, the cores and the before/after bar (the live stack managed 6-8 crashes in 3 minutes).
