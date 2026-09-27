@@ -3137,3 +3137,26 @@ config edits run the whole-file duplicate check
 (`grep -oE '^[A-Za-z][A-Za-z0-9._]* =' configs/worldserver.conf | sort | uniq -d`) - it is one line and it caught nothing
 else, which is the point. A **slice must not edit the live config at all**: it belongs to the operator/parent, and two
 writers for one key is exactly how this happens.
+
+**Item 104 shipped (`92c643a2b6` + outer `6823f96`): the summoned Lashtail Hatchling creates the fetish - and the objective
+is a *quest-bound item*, which is why it looked impossible.**
+- **The mechanism, proved with a control**: the objective carries `Flags2 = 1` =
+  `QUEST_OBJECTIVE_FLAG_2_QUEST_BOUND_ITEM`, and `Player::StoreNewItem` (`Player.cpp:11330-11334`) credits such an
+  objective and then returns `nullptr` **without creating a physical item** - so the objective completes with **zero**
+  `item_instance` rows. The item's amount was pinned the same way: spell 8736 'Conjure Food' base 5.0 -> 5 items, so
+  `EffectBasePoints` *is* the count, and 82324 creates exactly one fetish per cast.
+- **The fix has two halves, each proved necessary by the other's absence**: the world SQL gives NPC 42736 `AIName =
+  'SmartAI'` plus two `smart_scripts` rows (cast 82324 on the summoner, which the quest's own provided item 58165
+  summons via spell 79648) and the controller half fires the egg; with the SQL disabled by a control `UPDATE`, there are
+  no `[create]` lines and the step times out - so the SQL creates the item and the controller fires the egg.
+- **A/B on the final clean build**: `accepted quest 26746` -> eight `used quest item 58165 (spell 79648) on itself ...
+  (objective item 60291 is not in the bags)` at the 1.5 s item-use throttle -> `skipped 13 already-satisfied step(s)`,
+  i.e. the collect objective is satisfied and the route advances.
+- **Negative control**: none of the five loot-shape items (60270/60274/58812/58813/58901) has a create-item spell, their
+  sources are live loot rows, and none of their quests is in the controller change's impacted set.
+- Its world SQL had **already been applied live** by the auto-updater before integration (verified: `AIName='SmartAI'` and
+  the two script rows on the live DB).
+
+**Operational note it hit**: Docker's default address pools were exhausted (**31 networks**; the slice had to hand-create
+a subnet for its stack). The slice stacks are the cause - each `stack.sh new` leaves a network in use by its containers -
+so retiring finished stacks (or pruning when nothing is running) is part of the housekeeping, not an optimisation.
