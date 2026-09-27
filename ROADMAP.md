@@ -4071,3 +4071,31 @@ behaviour, on the real fleet rather than a fixture. The test then cleaned up aft
 and its marker stripped from `detail` (the freeze had preserved it, which is the fix working), leaving the row with its own
 text, `proof = NULL`, `occurrences = 13` and **nothing synthetic anywhere** (`SELECT COUNT(*) ... WHERE detail LIKE '%live
 check%' OR proof LIKE '%live check%'` -> 0).
+
+**The ledger, stratified (2026-09-27, the `decision` markers items 61/113/119/121 left).** The raw open count mixes by-design
+rows with real defects, so this is the honest reading:
+
+```
+step_kills_bot      undecided        79 rows / 408 hits   <- the live pressure (the deaths)
+prereq_missing      undecided       150 / 336   data_gap 62 / 788   route_artifact 43 / 349   bot_gap 15 / 137
+quest_declined      undecided        47 (by design: item 67 - a structural decline is NOT a defect)
+objective_no_credit undecided        27 / 103     needs_recheck 8 / 48
+accept_refused      undecided        17 /  25     <- item 122's NEW reason, live
+no_drop_source      undecided        10 / 46      data_gap 3 / 19
+objective_unreachable undecided       3
+```
+
+**`accept_refused` firing is itself the live verification of item 122's silent-accept fix** - the key is new
+(`BotQuestMgr.cpp:1423`), it did not exist before that patch, and the formerly-invisible case (`28597`) now has rows. But the
+rows name something *new and actionable*: **`CanAddQuest false (quest log full or missing item)`** - the bot **reaches the
+giver and is refused because its quest log is full** (27614 was 112 yd from its guide point, 26955 was **4 yd** away, i.e.
+already there). A full log stalls the route, and nothing in the controller manages the log. That is the next item.
+
+### 125. A full quest log blocks the route (dispatched as `QuestLogFull`)
+
+The controller tracks the quests it has **given up on** for the route (`State::GivenUpQuests`, persisted with the cursor) and
+**skips their steps** - but it never **abandons** them, so they keep occupying quest-log slots. When the log fills, every
+accept is refused (`accept_refused` / `CanAddQuest false`, 17 rows) and the bot stands at a giver it cannot use. The slice
+establishes the core's log limit and what the observed bots' logs actually hold, then makes the bot abandon what it has given
+up on (with a dependency check: never a quest the route still needs, nor one whose successors it will want), and if the log is
+*legitimately* full says so with a named policy instead of stalling silently.
