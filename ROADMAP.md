@@ -5644,3 +5644,32 @@ this is a bounded fix or a content project. Then it populates the Azure Vault as
 the user can see it), resolves every item id against the client DB2 and lists any it cannot, states plainly where a source
 gives items but no drop rates rather than inventing percentages, and proves it by killing `Leymor` on its own stack and
 looting where nothing dropped before.
+
+### 155. Loot drops are not scaled to the receiving player (user-reported, core side of item 154)
+
+The user's second point about item 154: *"The items should also be scaled for the player receiving them, since it's part of
+timewalking and the item ilevels from drops should be scaled."* It is a **core** gap, and it is the loot-side mirror of item
+45's per-viewer creature scaling:
+
+- `Item::GetItemLevel(Player const* owner)` **exists** (`Item.h:353`), beside a static
+  `Item::GetItemLevel(itemTemplate, bonusData, level, fixedLevel, ..., overrideContentTuningId)` (`Item.h:354`);
+- `Item.cpp:102` **already** resolves a scaled level with
+  `sDB2Manager.GetContentTuningData(item->GetBonus()->ContentTuningId, player->m_playerData->CtrOptions->ConditionalFlags, true)`
+  - the same content-tuning + conditional-flags pattern item 45 uses for creatures;
+- **but the loot path bypasses all of it**: `Loot.cpp:642` and `:664` call the *static* form with `bonusData.RequiredLevel`,
+  `fixedLevel 0`, `overrideContentTuningId 0` and **no `Player*` at all** - so a drop takes its level from the item
+  template rather than from whoever receives it.
+
+**Dispatched as item 155** (patch series side), kept strictly separate from item 154's data work and explicitly forbidden
+from faking scaling in loot data (e.g. by choosing lower item ids). The hard part is named in the brief: a loot window is
+opened by one player while several may roll, so the slice must decide **whose** level a drop uses - the winning roller, the
+loot owner, or a per-receiver resolution at pickup - and say whether the resolution has to move to the point where the
+receiver is actually known. Proof is two receivers at clearly different levels on grade-scaled content seeing **two
+different item levels for the same drop**, plus a same-level negative control and an unscaled dungeon still dropping at
+the template's level.
+
+**Also steered into item 154**: the user pointed at wowhead's per-NPC page for `Leymor`
+(`wowhead.com/npc=186644/leymor/normal-encounter-journal`), which carries **item ids and drop-rate percentages** - so the
+"do not invent drop rates" constraint is satisfied by a real source rather than a guess, cited per row. The same page's
+mechanics description is explicitly **out of scope** for 154 (loot only), and 154's SQL header must state that drops will
+arrive at the template's item level until 155 lands, so the next reader is not misled.
