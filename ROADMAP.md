@@ -62,12 +62,15 @@ the last 3 hours, by reason:
 | `no_drop_source` | 2 | 22 | a `collect` step whose item has no loot table |
 | `quest_log_full` | **0** | 27 | item 151's sweeps hold — the 14 live-3h rows of 2026-09-27 are gone |
 
-**In flight against this ledger (2026-09-28, one slice each):** the live `no_starter` bucket
-(slice `nostarter2`), the live `objective_no_credit` rows (slice `objcredit2`) and the live
-`prereq_missing` heads (slice `prereqheads2`) are being triaged and fixed the item-108/112 way —
-each row proved, the data fixed where the world DB can express it, the rest classified with the
-proof in the row.
+**Worked on 2026-09-28 (five streams, one slice each; the closures are applied to the live ledger):**
 
+| stream | slice | what the run proved | artifacts |
+|---|---|---|---|
+| `prereq_missing` heads | `prereqheads2` | 16 roots triaged with a proving query each; the four unspawned declared givers spawns added - **25815→25816** and **25638→25794** complete end to end, 25884 accept + 8/12 kills; **25395 and 25854 refuted** as data defects (they complete with the world data untouched) | world SQL `2026_09_29_30`; `prereqheads2-heads.tsv`; `prereqheads2-closure.sql` (16 roots / 40 live rows) |
+| `objective_no_credit` | `objcredit2` | 111 open rows ranked with a verdict each; **7 rows fixed and verified** (27693, 28202, 27795, 27843, 27849) - the Stone Slab, the Tailor's Table, the Stonard spawns; 48 rows are an ITEM objective with no loot row anywhere (item 120's decision), 46 have a source and are a hunt artifact | world SQL `2026_09_29_20`; patches 0185; `objcredit2-verdicts.tsv`; `objcredit2-closure.sql` |
+| `no_starter` + `accept_refused` | `nostarter2` (in flight), parent | **25707 "The Future of the Rockpool" fixed** (23 live rows): the Bloodwash Crate had `creature_queststarter` but no `UNIT_NPC_FLAG_QUESTGIVER`; 40716/28656 need a giver no data here carries | world SQL `2026_09_29_40`; `acceptrefused-closure.sql` |
+| item 126's cascade | parent | the head table's cascade rows labelled `route_artifact`/`data_gap` with the proof | `prereqheads2-closure.sql` (48 rows marked) |
+| the `no_drop_source` waste | `nosource` (parent) | a step whose item has no loot source anywhere now gives the quest up at the step instead of walking the whole travel budget; the crate fix above | patch 0184; `2026_09_29_40` |
 
 ```bash
 # the ranking signal is recency, not cumulative hits (hits only accumulate; fixed=0 means
