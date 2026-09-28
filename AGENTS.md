@@ -3120,6 +3120,48 @@ unclassified (no own row and no dead objective: they are blocked by a *successor
 `step_kills_bot` 12+, `not_takeable` 5, `no_starter` 4, and every head whose `StartItem` is set. The blunt gap
 list is the `verdict` column of the head table.
 
+### The ready popup's *pre-accept* role line is the client's, and cannot be driven from the server (2026-09-27)
+
+The Dungeon Finder's **"Dungeon is ready"** popup draws its `Your Role` line from the client's own proposal data, and
+before the group exists that data holds **no role at all** — `GetLFGProposal()`'s role comes back `"NONE"` (measured live
+via `/run`), the member list is a stub (names `nil`), and the client's Lua turns `"NONE"` into `"DAMAGER"`
+(`LFGDungeonReadyPopup_Update`). Once the proposal is accepted and the group exists the same client is **correct**:
+`UnitGroupRolesAssigned("player")` reads `HEALER`/`TANK`/`DAMAGER` for the whole party.
+
+**Do not chase it.** Every field that could plausibly drive that line was varied live on a *fresh* popup (the popup is
+drawn once per proposal and never redraws — walking a value while it is open proves nothing, which cost this session
+several rounds) and **none** changed it:
+
+| field (all varied, fresh popup each) | result |
+|---|---|
+| the proposal's per-member role byte — the raw mask, then every id from the four candidate spaces (a 0..9 walk), and a `uint32`+bits / `uint8`+bytes / `uint32`+bytes record layout | still "Damage" |
+| the proposal's **promised-shortage-role** byte (`4`) | still "Damage" |
+| the three tail flags written *before* that byte (the one-byte-shift hypothesis) | still "Damage" |
+| `SMSG_LFG_UPDATE_STATUS.RequestedRoles` as a *single* role bit (`4`) | still "Damage" |
+| `SMSG_LFG_ROLE_CHOSEN` and `SMSG_LFG_ROLE_CHECK_UPDATE` (the packets a *party* join gets and a solo queue does not) | the client decodes them (it prints *"Amelia has chosen: Healer"*) but the popup stays "Damage" |
+| the proposal's `Slot` — the concrete dungeon instead of the queued random category | the popup names the concrete instance correctly, role still "Damage" |
+
+Our `LFGPackets.h` is **byte-identical to upstream TrinityCore master**, so the packet is not something this project
+broke. The line is cosmetic (`Enter World`/the dungeon itself are unaffected), and the honest record is: this client's
+pre-accept popup role needs something TC does not send. **Do not re-open the four id spaces** — `LFG_ID_TO_ROLES`
+(`{DAMAGER, TANK, HEALER}`, a 1-based Lua array), the 1-based damage-first ids, `LFGRole`
+(`{Tank = 0, Healer = 1, Damage = 2}`, the modern `Enum.LFGRole` behind `LFG_STRING_FROM_ENUM`) and the client's LFD
+role *button* ids were all sent live and all read back "Damage"; so did `promised` and `requested`.
+
+**The two defects the same session did find** (both live-verified, neither in the packet):
+
+* **a forgotten fill bot wedges the queue.** `ReleaseResolvedFills` erases a bot from its fill the moment it is in a
+  group or a dungeon ("the group is the point"), and when that group later dissolves while the finder hands the bot its
+  queue entry back (a failed/declined proposal re-adds every member), nothing tracks it any more. Four such bots sat
+  queued for **dungeon 1** while the waiting player queued a Dragonflight dungeon: their entries could match nothing,
+  the fill counted them as covering the wait's roles (`still missing: 0` / `would queue now: none`), and the wait could
+  never form. The queue store is in memory, so **`docker compose restart worldserver` clears it**; a proper fix (leave a
+  bot whose queue entry intersects no live wait) is open as roadmap item 172.
+* **a levelling human cannot be filled by a high-level pool** at the fill's own gate: with `Bot.Dungeon.MaxLevelDelta = 3`
+  a level-17 character is refused by every bot ("it is level 26 and the waiting player is level 17, more than the 3 levels
+  above them the fill allows"), and `.bots dungeon plan <name>` prints exactly that per candidate. The live stack now
+  runs `60` so the whole pool is eligible.
+
 ### LFG teleport diagnostics: `Result: 6` is a *skipped* teleport, not a failure
 
 `LFGMgr::TeleportPlayer` takes its `else` branch (`error = LFG_TELEPORT_RESULT_NO_RETURN_LOCATION` = 6, plus

@@ -84,7 +84,7 @@ promoted; its record is in the narrative.
 | 77 | a kill step with no creature of its own hunts the item source | patch 0097 |
 | 78 | a weapon imbue is gated by its weapon enchant, so it stops re-casting every GCD | patch 0106 |
 | 79 | a route is loaded for the bot's own faction copy only | patch 0103 |
-| 80 | the group fill's party and human-role resolution | patch 0107 |
+| 80 | the group fill's party and human-role resolution — **and a correction**: the conversions patch 0107 added for the role bytes were unnecessary and are **reverted**; the packet is byte-identical to upstream TrinityCore, the in-dungeon roles were never wrong (`UnitGroupRolesAssigned` reads HEALER/TANK/DAMAGER), and the *pre-accept* popup line is the client's own (it reads `NONE` before the group exists) — see `AGENTS.md` *The ready popup's pre-accept role line* for everything excluded live | patch 0107 (superseded) |
 | 81 | the fill release no longer dissolves the party it just completed | patch 0109 |
 | 82 | a bot inside an instance holds its route and follows its human | patch 0108 |
 | 83 | a give-up no longer burns the next quest's first step | patch 0110 |
