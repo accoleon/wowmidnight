@@ -36,7 +36,7 @@ Ordered by priority. "Delivered so far" names the half that already exists (deta
 | 154 | **every modern dungeon has zero loot** (sampled 11 Dragonflight/Midnight maps: Azure Vault 44 creatures with 0 loot ids, City of Threads 106 with 0, …; world-wide only 101 maps have any lootable spawn, all legacy). The Azure Vault's bosses now drop; its trash and the other dungeons do not. A content project needing a decision, not a bug fix | Azure Vault bosses (world SQL `2026_09_27_14`) |
 | 143 | **Ruby Life Pools' three boss AIs are unported** here, in `stefalwow` and in upstream alike, so the encounters cannot complete (`bossStates` never leaves `[0,0,0]`); the Fire Wall spawns closed on Kokia's DONE. Listed, not faked | the investigation (slice `RubyLifePoolsPrep`); the trash's casts (world SQL `2026_09_27_12`, item 145) |
 | 126 | **the residual deaths**: arm A 12 deaths vs arm B 17 — "no reduction", not a regression. What is proven is that the three retreat mechanisms fire. These are ordinary risky fights a solo, unhealed, unconsumed bot loses, so the next lever is party support (item 149), not another retreat knob | the engagement gate + the retreat (patches 0149, 0167, 0168) |
-| 49 | **in flight (2026-09-28).** `BotGoal::Dungeoning` — running the instance itself: a bot whose LFG state is `dungeon` on that dungeon's map pulls the instance's packs with its party, assists, loots and advances instead of holding its open-world route. Worked in slice `dungoal` (Classic dungeon: the Dragon Isles maps have zero spawns, items 69/154). | patches 0080, 0091, 0123, 0150; world SQL `2026_09_26_06` |
+| 49 | **the dungeon goal's residual**: a run today is *the nearest eligible reachable pack, then the next* - no bosses, no instance routes/waypoints (a run stops where its search radius stops), no dungeon scripting awareness, no completion handshake, no loot rules and no wipe policy. Delivered: the goal itself - an in-instance LFG party pulls packs of the instance's own creatures (path-probed, density-capped), gathers, fights with the existing assist/taunt posture, loots, advances, recovers its dead and sums the run (`instance run: 4 pull(s), 13 death(s) … 9 creature(s) killed` in Shadowfang Keep) | patches 0186, 0188; slice `dungoal`; AGENTS.md *Bots run the instance* |
 | 62 | **the world-data half**: an objective whose quest item the bot cannot obtain (quests 26674, 26720) | the controller half (patch 0105) |
 | 74 | **the listing half** of the client's Group Finder list (the read half answers the client) | patch 0104 |
 | 2 | **proc passives this tree does not produce** (no Icicles/Freezing code), the elemental Voltaic Blaze copy (Blizzard's elemental list omits 470057), 470057's dead Flame Shock application | the placement, situation, stack and timer halves (patches 0069, 0100) |
@@ -45,19 +45,19 @@ Ordered by priority. "Delivered so far" names the half that already exists (deta
 | 88 | **the fill's proposal popup**, and the client/server desync that disables *Leave Queue* — needs a client (the same run as items 94/96/133/139) | item 92's stuck-claim clearing (patch 0150) |
 | — | **`Cosmetic Barrier Stalker` (196211)** needs a human's call: it is the third untargetable-hostile prop, it does damage (`AttackerStateUpdate: … for 205 dmg`), and nothing names what it should do. One decision, then it is a one-row fix like item 153's | — |
 
-## Live pressure (measured 2026-09-28, after the batch promoted that morning)
+## Live pressure (measured 2026-09-28, after the day's batch was promoted)
 
-`characters.bot_problematic_quests`: 1 543 rows, **920 open** / 623 fixed. The open rows seen in
+`characters.bot_problematic_quests`: 1 560 rows, **922 open** / 638 fixed. The open rows seen in
 the last 3 hours, by reason:
 
 | reason | live 3 h | open | note |
 |---|---|---|---|
-| `prereq_missing` | 40 | 414 | the successor side of a blocked chain head — triage per head, not per row (item 108); the heads closed on 2026-09-27 were 26773/26809-26814/26599 classes (items 112/113, item 84) |
-| `objective_no_credit` | 18 | 111 | item 99/113 class — a spawn-less MONSTER objective, each needing its own credit path |
-| `quest_declined` | 12 | 136 | a **correct skip** by design (items 48/67), not a defect |
-| `step_kills_bot` | 8 | 132 | item 126 — the residual risky fights; the next lever is party support (item 149) |
-| `no_starter` | 5 | 8 | item 105's bucket; new rows after its closure want a look |
-| `objective_unreachable` | 4 | 14 | a walk that spent its travel budget (`Bot.Questing.TravelTimeout`, now 900 s) |
+| `prereq_missing` | 30 | 406 | the successor side of a blocked chain head — triage per head, not per row (item 108); the heads closed on 2026-09-27 were 26773/26809-26814/26599 classes (items 112/113, item 84) |
+| `objective_no_credit` | 19 | 114 | item 99/113 class — a spawn-less MONSTER objective, each needing its own credit path |
+| `quest_declined` | 12 | 137 | a **correct skip** by design (items 48/67), not a defect |
+| `step_kills_bot` | 7 | 133 | item 126 — the residual risky fights; the next lever is party support (item 149) |
+| `no_starter` | 9 | 12 | item 105's bucket; new rows after its closure want a look |
+| `objective_unreachable` | 5 | 15 | a walk that spent its travel budget (`Bot.Questing.TravelTimeout`, now 900 s) |
 | `accept_refused` | 3 | 43 | the core refused the accept itself |
 | `no_drop_source` | 2 | 22 | a `collect` step whose item has no loot table |
 | `quest_log_full` | **0** | 27 | item 151's sweeps hold — the 14 live-3h rows of 2026-09-27 are gone |
