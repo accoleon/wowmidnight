@@ -152,6 +152,7 @@ promoted; its record is in the narrative.
 | 156 | transmog: a character with no chosen outfit wears the default-equipped one | patch 0164 |
 | 157 | the four remaining `Book of Translocation` props teleport | world SQL `2026_09_27_15` |
 | 169 / 170 | the config drift closed: every `Bot.*` the code reads is documented in the dist and the live config | patches 0169, 0170 |
+| 172 | a queued bot whose finder entry intersects no live wait is left (the forgotten fill bot that could wedge a wait), with a fill's own stand-in and the configured `Bot.Dungeon.DungeonId` party exempt | patch 0172 |
 
 ## Numbers with no surviving record
 

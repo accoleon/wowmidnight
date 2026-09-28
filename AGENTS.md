@@ -3156,7 +3156,9 @@ role *button* ids were all sent live and all read back "Damage"; so did `promise
   queued for **dungeon 1** while the waiting player queued a Dragonflight dungeon: their entries could match nothing,
   the fill counted them as covering the wait's roles (`still missing: 0` / `would queue now: none`), and the wait could
   never form. The queue store is in memory, so **`docker compose restart worldserver` clears it**; a proper fix (leave a
-  bot whose queue entry intersects no live wait) is open as roadmap item 172.
+  bot whose queue entry intersects no live wait) is fixed in patch 0172: `BotLfgMgr::ReleaseUnheldQueueEntries` leaves a
+  queued bot whose entry intersects no live wait (exempt: a fill's own stand-in, and the configured
+  `Bot.Dungeon.DungeonId` party), restoring a timeline a fill moved first.
 * **a levelling human cannot be filled by a high-level pool** at the fill's own gate: with `Bot.Dungeon.MaxLevelDelta = 3`
   a level-17 character is refused by every bot ("it is level 26 and the waiting player is level 17, more than the 3 levels
   above them the fill allows"), and `.bots dungeon plan <name>` prints exactly that per candidate. The live stack now

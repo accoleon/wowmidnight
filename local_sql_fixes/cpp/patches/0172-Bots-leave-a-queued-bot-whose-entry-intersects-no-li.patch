@@ -1,0 +1,206 @@
+From cc86acce5b425aa51a6a677e47e3151b37b83d43 Mon Sep 17 00:00:00 2001
+From: omp <omp@local>
+Date: Sun, 27 Sep 2026 19:43:27 -0700
+Subject: [PATCH] Bots: leave a queued bot whose entry intersects no live wait
+ (roadmap item 172)
+
+---
+ src/server/game/Bots/BotLfgMgr.cpp | 147 +++++++++++++++++++++++++++++
+ src/server/game/Bots/BotLfgMgr.h   |  12 +++
+ 2 files changed, 159 insertions(+)
+
+diff --git a/src/server/game/Bots/BotLfgMgr.cpp b/src/server/game/Bots/BotLfgMgr.cpp
+index 8b189587e3..32a31d42ae 100644
+--- a/src/server/game/Bots/BotLfgMgr.cpp
++++ b/src/server/game/Bots/BotLfgMgr.cpp
+@@ -1396,6 +1396,13 @@ void BotLfgMgr::UpdateHumanQueues()
+     // refill the client offers plans nothing.
+     PruneStaleAssignments();
+ 
++    // A bot the release forgot when it entered its group, whose group has since
++    // dissolved while the finder handed its queue entry back: nothing owns that
++    // entry any more, and its assignment alone would keep counting it as covering
++    // a wait's roles (item 172). Runs after the two above so it sees the fills and
++    // assignments they have just settled.
++    ReleaseUnheldQueueEntries();
++
+     // The runs of real players, and the ones that just lost their human: the
+     // config decides whether the bots left in the run re-queue or leave it.
+     CheckHumanDungeonRuns();
+@@ -1641,6 +1648,146 @@ void BotLfgMgr::ReleaseResolvedFills()
+     }
+ }
+ 
++void BotLfgMgr::ReleaseUnheldQueueEntries()
++{
++    // A bot's queue entry is only meaningful while a wait can still be matched with
++    // it. `ReleaseResolvedFills` erases a bot from its fill the moment it is in the
++    // group or the dungeon ("the group is the point"), and when that group later
++    // dissolves the finder hands the bot its queue entry back (a failed or declined
++    // proposal re-adds every member) - nothing owns the entry any more. It then sits
++    // queued for a dungeon nobody waits for, and the fill bookkeeping keeps counting
++    // it as covering a wait's roles off its assignment alone (`PlanFill` reads
++    // `_assignment`), so the wait it appears to complete never forms (item 172).
++    //
++    // "Live wait" is read from the finder's own records, once per sweep:
++    //   * every real player session holding a queue entry (`GetQueuedDungeons` is
++    //     the finder's durable form of a wait - it survives the handshake the state
++    //     does not, the same test `ReleaseResolvedFills` rests on);
++    //   * the waits this manager is filling, by their entry *and* their target (a
++    //     bot stand-in - `.bots dungeon fill <botname>` - is not a real session, so
++    //     its wait is invisible to the loop above; the target also covers the
++    //     instant the finder has re-added a failed proposal's members);
++    //   * `Bot.Dungeon.DungeonId`, the dungeon the `QueueWithoutPlayer` half queues
++    //     for on its own.
++    lfg::LfgDungeonSet live;
++    for (SessionMap::const_iterator it = sWorld->GetAllSessions().begin(); it != sWorld->GetAllSessions().end(); ++it)
++    {
++        WorldSession* session = it->second;
++        if (!session || session->IsBotSession())
++            continue;
++
++        Player* human = session->GetPlayer();
++        if (!human || !human->IsInWorld() || sLFGMgr->GetState(human->GetGUID()) == lfg::LFG_STATE_NONE)
++            continue;
++
++        lfg::LfgDungeonSet const& queued = sLFGMgr->GetQueuedDungeons(human->GetGUID());
++        live.insert(queued.begin(), queued.end());
++    }
++
++    for (std::pair<ObjectGuid const, HumanFill> const& fill : _fills)
++    {
++        if (fill.second.TargetDungeonId)
++            live.insert(fill.second.TargetDungeonId);
++
++        lfg::LfgDungeonSet const& queued = sLFGMgr->GetQueuedDungeons(fill.first);
++        live.insert(queued.begin(), queued.end());
++    }
++
++    uint32 const configuredDungeonId = uint32(sConfigMgr->GetIntDefault("Bot.Dungeon.DungeonId", 0));
++    if (configuredDungeonId)
++        live.insert(configuredDungeonId);
++
++    for (std::map<ObjectGuid, Assignment>::iterator it = _assignment.begin(); it != _assignment.end();)
++    {
++        ObjectGuid const guid = it->first;
++        Assignment& assignment = it->second;
++        Player* bot = ObjectAccessor::FindConnectedPlayer(guid);
++
++        // An offline bot belongs to `PruneStaleAssignments`, and a bot past the
++        // resting queue state is not a leftover: it is mid-handshake (the finder,
++        // and with it the fill, still owns it) or it is in the group/dungeon the
++        // wait resolved into. A bot in a group is never touched, whichever half
++        // queued it.
++        if (!bot || !bot->IsInWorld() || bot->GetGroup()
++            || sLFGMgr->GetState(guid) != lfg::LFG_STATE_QUEUED)
++        {
++            ++it;
++            continue;
++        }
++
++        lfg::LfgDungeonSet const& queued = sLFGMgr->GetQueuedDungeons(guid);
++
++        // Two entries need no intersection test against `live`: a bot that is
++        // itself the wait this manager is filling (a stand-in holds the wait the
++        // fill exists for), and the `QueueWithoutPlayer` party, which owns its own
++        // entry and is released only once the dungeon it is configured for is gone
++        // (`DungeonId` 0 - `QueueParty` then queues nothing - or moved off it).
++        bool keep;
++        if (_fills.find(guid) != _fills.end())
++            keep = true;
++        else if (assignment.SelfQueue)
++            keep = configuredDungeonId && queued.find(configuredDungeonId) != queued.end();
++        else
++        {
++            keep = false;
++            for (uint32 dungeonId : queued)
++                if (live.find(dungeonId) != live.end())
++                {
++                    keep = true;
++                    break;
++                }
++        }
++
++        if (keep)
++        {
++            // Named once per bot per dungeon, not once per sweep: `QueueParty`
++            // rewrites the assignment (and so any flag on it) on every attempt.
++            std::map<ObjectGuid, uint32>::iterator logged = _waitKeptLogged.find(guid);
++            if (logged == _waitKeptLogged.end() || logged->second != assignment.DungeonId)
++            {
++                _waitKeptLogged[guid] = assignment.DungeonId;
++                TC_LOG_DEBUG("bots", "Bot '{}' stays in the dungeon {} queue: its queue entry intersects a live wait, so it "
++                    "is not the entry this sweep releases.", bot->GetName(), assignment.DungeonId);
++            }
++            ++it;
++            continue;
++        }
++
++        // Its entry matches no wait anybody holds. Say which dungeon once and take
++        // it out of the finder: it could only ever be matched into a run nobody
++        // queued for, and its assignment would keep counting it as covering a
++        // wait's roles. The era restore reads the assignment, so it runs before the
++        // erase.
++        std::string entries;
++        for (uint32 dungeonId : queued)
++        {
++            if (!entries.empty())
++                entries.append(", ");
++            entries.append(Trinity::StringFormat("{}", dungeonId));
++        }
++        if (entries.empty())
++            entries = Trinity::StringFormat("{}", assignment.DungeonId);
++
++        RestoreEraAfterLfg(bot, guid, "its queue entry intersects no live wait");
++        sLFGMgr->LeaveLfg(guid);
++        TC_LOG_INFO("bots", "Bot '{}' left the dungeon {} queue: its queue entry for dungeon {} intersects no live wait.",
++            bot->GetName(), assignment.DungeonId, entries);
++        _waitKeptLogged.erase(guid);
++        _assignment.erase(it++);
++    }
++
++    // A bot that left `_assignment` some other way (a logout, `PruneStaleAssignments`)
++    // leaves no keep marker behind, so a later, genuine keep of the same guid and
++    // dungeon is named again instead of being silently suppressed.
++    for (std::map<ObjectGuid, uint32>::iterator it = _waitKeptLogged.begin(); it != _waitKeptLogged.end();)
++    {
++        if (_assignment.find(it->first) == _assignment.end())
++            it = _waitKeptLogged.erase(it);
++        else
++            ++it;
++    }
++}
++
+ BotLfgFillPlan BotLfgMgr::PlanFill(Player* human) const
+ {
+     BotLfgFillPlan plan;
+diff --git a/src/server/game/Bots/BotLfgMgr.h b/src/server/game/Bots/BotLfgMgr.h
+index 49c40d923a..a4c85580b4 100644
+--- a/src/server/game/Bots/BotLfgMgr.h
++++ b/src/server/game/Bots/BotLfgMgr.h
+@@ -361,6 +361,13 @@ private:
+     /// Drop the fills whose wait is over and `LeaveLfg` the bots they left in the
+     /// queue (never one that made it into the group).
+     void ReleaseResolvedFills();
++    /// `LeaveLfg` a bot still waiting in the finder whose queue entry's dungeons
++    /// intersect no live wait (roadmap item 172): `ReleaseResolvedFills` forgets a
++    /// bot as soon as it is in the group, and a group that then dissolves leaves the
++    /// finder handing its entry back with nothing left that owns it. Never touches a
++    /// bot in a group or past the resting queue state, a fill's own stand-in, or the
++    /// `QueueWithoutPlayer` party while its configured dungeon is there.
++    void ReleaseUnheldQueueEntries();
+     /// Join the bots a plan chose, one solo queue entry each.
+     bool ApplyFill(BotLfgFillPlan& plan);
+ 
+@@ -487,6 +494,11 @@ private:
+     uint32 _nextHumanSweepMs = 0;
+     /// The bots this manager keeps queued: bot -> what it queued them for.
+     std::map<ObjectGuid, Assignment> _assignment;
++    /// The dungeon `ReleaseUnheldQueueEntries` last named a bot as still
++    /// intersecting a live wait for, so the 2 s sweep - and the assignment
++    /// `QueueParty` rewrites every attempt - does not repeat that line. Pruned
++    /// alongside `_assignment`.
++    std::map<ObjectGuid, uint32> _waitKeptLogged;
+     /// The fills it keeps alive, one per waiting human.
+     std::map<ObjectGuid, HumanFill> _fills;
+     /// Bots the finder refused (level/gear/timeline lock, deserter aura, ...) and

@@ -5138,3 +5138,52 @@ never moved (`Hadrian`, `Nolen`) produced no line and kept its record, which is 
 **Carried forward:** item 173 (generate the bots a wait lacks — level bracket and role, class chosen against the pool
 census) and item 174 (class/spec diversity, in generation and in a filled group) are the next two rows, and they build on
 this: a generated bot gets the policy's era and the fill covers the dungeon's.
+
+
+### 172. The forgotten fill bot: a queued entry no live wait intersects is left (2026-09-27, slice `fillwedge`)
+
+The defect measured live (in `AGENTS.md`, *The ready popup's pre-accept role line*): `ReleaseResolvedFills` erases a bot
+from its fill the moment it is in a group or a dungeon ("the group is the point"), and when that group later dissolves
+while the finder hands the bot its queue entry back (a failed/declined proposal re-adds every member), nothing owns the
+entry any more - it stays queued for a dungeon nobody waits for, the fill counts it as covering the wait's roles
+(`still missing: 0` / `would queue now: none`) and the wait can never form. Four bots sat queued for **dungeon 1** while
+the human queued a Dragonflight dungeon.
+
+**The fix (patch 0172): `BotLfgMgr::ReleaseUnheldQueueEntries`**, called from `UpdateHumanQueues` between
+`PruneStaleAssignments` and `CheckHumanDungeonRuns`. It builds the "live wait" dungeon set once per 2 s from (a) every
+non-bot session whose LFG state is not NONE (`LFGMgr::GetQueuedDungeons`), (b) every `_fills` key (which covers a bot
+stand-in) and its queued dungeons, and (c) `Bot.Dungeon.DungeonId` when nonzero. For each `_assignment` bot that is
+online, ungrouped and still `LFG_STATE_QUEUED`: kept if it is a `_fills` key, or (self-queue) if the configured dungeon
+is live and its entry contains it, else kept while any of its queued dungeons is in the live set; otherwise
+`RestoreEraAfterLfg` -> `LFGMgr::LeaveLfg` -> `left the dungeon N queue: its queue entry for dungeon N intersects no live
+wait.` (once, throttle-free but bounded by the leave) -> `_assignment.erase`. The keep is named once per bot per dungeon
+(a manager map, so the fix does not depend on `QueueParty` preserving an `Assignment` field when it rewrites
+assignments); bots past `LFG_STATE_QUEUED` (proposal/role-check/dungeon) and grouped bots are untouched, so a
+mid-handshake `Placed` bot and its timeline are never disturbed.
+
+**A/B and the controls (slice `fillwedge`, own reflinked DB; BEFORE on the image's binary 50136176).** The exact wedge -
+a group that forms and then dissolves while the finder re-adds the entry - is not synthesizable in a port-less stack;
+the closest reachable case, and the one the item's own verify step named, is the self-queue entry whose configured
+dungeon is removed:
+
+```
+BEFORE (DungeonId = 0 + .reload config + 12 s):  '.bots dungeon status' unchanged -
+  "Bots: 4 logged in, 1 queued by this manager (queued 1, role check 0, proposal 0, in dungeon 0)."
+  "| Trailbot | Player-1-00000006 | queued | Tank, Leader | 2356 | - | Tank | 2356 (self-queue) | 16 |"
+  grep -c 'left the dungeon 2356 queue' = 0
+
+AFTER, the keep (once):  "Bot 'Trailbot' stays in the dungeon 2356 queue: its queue entry intersects a live wait, so it
+                         is not the entry this sweep releases."
+AFTER, the leave:        "Bot 'Trailbot' left the dungeon 2356 queue: its queue entry for dungeon 2356 intersects no live wait."
+                         status then reads "Bots: 4 logged in, 0 queued by this manager ..." and Trailbot `none`.
+```
+
+Negative controls, same run: the configured `Bot.Dungeon.DungeonId` party is left alone (keep line exactly once, no
+leave), and the bots of a live-wait fill are left alone (`'.bots dungeon fill Trailbot'` seated three more: status
+`Bots: 4 logged in, 4 queued by this manager (queued 4, ...)`, one keep line each, `left the dungeon 2356 queue` = none).
+And the freed bot is usable again: after the leave, a plan for another wait reads `would queue now: Everard as Dps,
+Trailbot as Dps, Levelbot as Dps` - before the fix the same bot stayed `queued` and could not be freed.
+
+**The group path is [INFERENCE]** from the measured live defect (the slice cannot form the dissolve-and-hand-back
+sequence); everything the fix reads is the finder's own state, and the leave is only taken while the bot is
+`LFG_STATE_QUEUED`, ungrouped and its entry matches no live wait.
