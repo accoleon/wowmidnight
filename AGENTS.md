@@ -1926,6 +1926,42 @@ warrior 1446, paladin 1451, …) has no build, because there is no real tree to 
 precisely the open-world questing bots that never took a role spec. Giving them one is a policy
 decision (today only the LFG role path does it, patch 0123), not a data gap.
 
+### The Cape vision chain: one object the guide names, four points the route stands on (patches 0181/0182, world SQL `2026_09_28_02`, item 84)
+
+The Cape of Stranglethorn chain `26809 → 26810 Eliminate the Outcast → 26811 Through the Troll Hole →
+26812 High Priestess Jeklik → 26813 Plunging Into Zul'Gurub → 26814 High Priest Venoxis` is a **vision of
+Zul'Gurub**: the guide's own steps for 26811 and 26813 are `click …##204386` ("Zanzil's Portal"), and the five
+objectives behind them are credit placeholders or actors this world database never spawns
+(43245 / 43253 / 43257 / 43321 / 43323: zero `creature` rows each, no `KillCredit` mapping, no summoning
+spell cast anywhere). `gameobject` had no `204386` row either, so the two `click` steps found nothing.
+
+`local_sql_fixes/world/2026_09_28_02_world_cape_zulgurub_vision_chain.sql` spawns the object the guide
+itself names - **one per point the route's steps stand on** (guids 397150…397153; two of those points are
+16-20 yd apart on *different levels* of the same building, and a bot standing on one cannot walk to the
+other, which showed up as `objective_unreachable` until the fourth spawn existed) - and gives it the
+`OnGossipHello` → `CALL_KILLEDMONSTER` script (the quest-26736 shape) crediting all five placeholder
+objectives to the player who uses it. `creature_queststarter (44084, 26814)` adds the one starter the chain
+was missing (26814's declared starter 43323 has no spawn; Maywiki hands the whole chain over and is already
+its ender). 26810-26813 carry `QUEST_FLAGS_AUTO_COMPLETE`, so they are turned in **from the player** - which
+needed patch 0181 (`DoTurnIn` uses the bot's own guid as the reward source for such a quest, exactly what
+`WorldSession::HandleQuestgiverChooseRewardOpcode` does with `object = _player`); no ender relation was
+invented for them.
+
+**Verified in the `cape84verify` slice** (level-30 human warrior, cursor on `accept 26810`, no manual
+teleport): 26810, 26811, 26812, 26813 and 26814 each accept, credit, turn in and land in
+`character_queststatus_rewarded`; 26813's own lines are
+`guide point (-12230, -1450) is 17 yd away` → `walk 3 s` → `used gameobject 'Zanzil's Portal' (entry 204386)
+for quest 26813` → `credited the spawn-less objective … objective total 0 -> 1` → `turned in quest 26813`,
+and `objective_unreachable` no longer appears anywhere.
+
+**One residual, and it is the route's, not the data's** (recorded open in `ROADMAP.md`, item 84): 26812's
+step walks **1 868 yd** to the vision area, which took 279 899 ms in the run, while
+`Bot.Questing.TravelTimeout` defaults to 240 s - under the shipped default the bot gives up 218 yd short
+(`the walk to its target spent the whole 240000 ms travel budget … skipping` → `objective_unreachable`) and
+26813/26814 cascade behind it. The walk is an artifact of the compiler dropping the guide's own
+`|invehicle` scene/vehicle step for that leg (the same gap item 112 recorded for quest 26773), so the choice
+is to raise the budget or to carry the marker - not another data fix.
+
 ### The homeless NPCs' paid gossip clue — quest 26209 (patch 0081, 2026-09-26, roadmap item 46)
 
 Quest 26209 "Murder Was The Case That They Gave Me" (Westfall) was not missing content: it is an
@@ -3775,9 +3811,24 @@ first usable step of each class applies once and is kept; a poison that is gone 
 class apply again. The withhold logs once per (bot, spell, level):
 `rotation spell 315584 withholds: poison 381664 is already up on it`.
 
-**This build has no per-weapon poison state** - one aura, not one per hand - so the rule yields one lethal and
-one non-lethal aura for the whole weapon set rather than retail's per-weapon pair; the label split is used to
-*recognise* a poison, and it is what keeps the two classes from silencing each other.
+**This build has no per-weapon poison state** - one aura, not one per hand - so the rule yields one lethal
+and one non-lethal aura for the whole weapon set rather than retail's per-weapon pair; the label split is used
+to *recognise* a poison, and it is what keeps the two classes from silencing each other.
+
+**Verified in a slice (`poisonpac`, one level-10 assassination rogue in combat with Blackrock Worgs).** With
+its poison auras deleted while parked and the bot logged back in, a 390 s combat window produced **exactly two**
+poison casts - `rotation cast spell 381664 on 'Dallin'` (lethal, label 869) and
+`rotation cast spell 381637 on 'Dallin'` (non-lethal, 870) - and no more; the two *same-class* steps were
+withheld with the carried poison named (`rotation spell 315584 withholds: poison 381664 is already up on it`,
+`rotation spell 3408 withholds: poison 381637 is already up on it`), while 18 non-poison rotation casts ran in
+the same window. `character_aura` afterwards holds exactly one 869 aura and one 870 aura. The control - both
+auras already carried at login - produced **zero** poison casts in 150 s of the same fight. That the
+non-lethal cast happened at all is the discriminator against the patch-0177 "any poison" rule, which would
+have withheld it because the lethal aura was already up.
+
+On the live stack the same end state is visible directly: the rogue `Shank` (guid 33, assassination 259)
+carries exactly `3408` (non-lethal, 870) and `381664` (lethal, 869) in `character_aura` and nothing else
+poisonous.
 
 ### Testing a human-side path without a client (2026-09-26)
 

@@ -29,8 +29,10 @@
 -- for 204386 either, so the two `click` steps the route carries found nothing within their
 -- search radius and handed the step back to its hint handling.
 --
--- WHAT THIS FILE DOES.  It spawns the object the guide itself names, at the three points the
--- route's own steps stand on, and gives it the script the click runs (the quest-26736
+-- WHAT THIS FILE DOES.  It spawns the object the guide itself names, at **each point the route's own
+-- steps stand on** (four: 26810/26811, 26812, 26813 and 26814 - one per point, because the objective
+-- search is a walk and two of the points are 16-20 yd apart on different levels of the same building
+-- and are not reachable from each other), and gives it the script the click runs (the quest-26736
 -- "Kurzen Cage" shape, patch 0125 / world SQL `2026_09_27_01`): one `OnGossipHello`
 -- `CALL_KILLEDMONSTER` per placeholder objective, target = the player who used it.  A bot
 -- therefore completes the vision the way the guide describes it - walk to the portal, use
@@ -62,7 +64,7 @@
 
 -- 1. the portal the two `click` steps name, at the points the route's own steps stand on ---
 
-DELETE FROM `gameobject` WHERE `guid` IN (397150, 397151, 397152);
+DELETE FROM `gameobject` WHERE `guid` IN (397150, 397151, 397152, 397153);
 
 INSERT INTO `gameobject`
 (`guid`, `id`, `map`, `zoneId`, `areaId`, `spawnDifficulties`, `phaseUseFlags`, `PhaseId`, `PhaseGroup`, `terrainSwapMap`,
@@ -76,7 +78,13 @@ INSERT INTO `gameobject`
 -- step searches 60 yd and the click step 120 yd, so one spawn serves both
 (397151, 204386, 0, 0, 0, 0, 0, 0, 0, -1, -12219.4, -1466.6, 130.6, 0, 0, 0, 0, 1, 120, 255, 1, '', NULL, 69933),
 -- 26814's objective point (the guide's own coordinate for the last step of the vision)
-(397152, 204386, 0, 0, 0, 0, 0, 0, 0, -1, -12025.3, -1704.4, 39.3, 0, 0, 0, 0, 1, 120, 255, 1, '', NULL, 69933);
+(397152, 204386, 0, 0, 0, 0, 0, 0, 0, -1, -12025.3, -1704.4, 39.3, 0, 0, 0, 0, 1, 120, 255, 1, '', NULL, 69933),
+-- 26813's own objective point. It is 16-20 yd from 397151 and on another level of the
+-- same building: a bot standing on its guide point could not *walk* to that one inside
+-- the whole travel budget (`the walk to its target spent the whole 240000 ms travel
+-- budget (guide point (-12230, -1450) is 3 yd away); skipping` -> `objective_unreachable`),
+-- which no amount of credit logic can fix. One object per point the route stands on.
+(397153, 204386, 0, 0, 0, 0, 0, 0, 0, -1, -12230.3, -1450.2, 130.6, 0, 0, 0, 0, 1, 120, 255, 1, '', NULL, 69933);
 
 -- 2. what using it credits (event 64 with filter 1 = `OnGossipHello` only, i.e. exactly
 --    `GameObject::Use`, what a client's click ends in; target 7 = the player who used it) ---
