@@ -1932,10 +1932,16 @@ re-checks when the level, spec or active config changes, and never per tick).
 (`Havoctest` 45 at level 60, `Levelbot` 25 at 34, `Trailbot` 18 at 27, `Shank` 0 because its rogue
 rotation has no build for the *Initial* pseudo-spec it still carries).
 
-**What is not covered:** a bot whose specialization is still the `Initial` placeholder (`OrderIndex 4`:
-warrior 1446, paladin 1451, …) has no build, because there is no real tree to fill - and those are
-precisely the open-world questing bots that never took a role spec. Giving them one is a policy
-decision (today only the LFG role path does it, patch 0123), not a data gap.
+**What was not covered, and the policy for it (decided 2026-09-28).** A bot whose specialization is
+still the `Initial` placeholder (`OrderIndex 4`: warrior 1446, paladin 1451, …) has no build, because
+there is no real tree to fill - and those are precisely the open-world questing bots that never took
+a role spec. **They now get a real specialization: a damage spec, and when the class has more than
+one, the least-represented damage spec among the bots of that class** (diversity). It is applied only
+to a bot on the `Initial` placeholder, never to one with a real spec and never against a pinned
+`.bots rotation`, and the managers follow on their own: the rotation resolves from the new spec,
+`BotTalentMgr` applies its compiled build, autogear re-scores on the next pass. The decision itself is
+what matters here; the mechanism is the `BotSpecMgr` of slice `specpolicy` (the next patch of the
+series once integrated) and its `.bots spec <bot> [<spec>]` command.
 
 ### The Cape vision chain: one object the guide names, four points the route stands on (patches 0181/0182, world SQL `2026_09_28_02`, item 84)
 
