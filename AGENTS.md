@@ -48,18 +48,20 @@ Compose, per <https://trinitycore.info/install/Core-Installation/Docker>.
 
 ## TL;DR / Current status
 
-> **Status (2026-09-27).** The series is **173 patches** at `bots` `643f0b0412b3`, every one
+> **Status (2026-09-28).** The series is **183 patches** at `bots` `e0574a5767`, every one
 > published **and committed** in this repository, and it still applies cleanly to
 > `origin/master` (`7fd1b8105496`; the local `master` is 17 behind — `./work.sh rebase`). The
-> live image and worldserver run `TrinityCore rev. 643f0b0412b3` (built 2026-09-27); the human-wait
-> missing-role/level generation is promoted. 23 bots were online at last read. Open work and
+> live image and worldserver run `TrinityCore rev. e0574a576739` (built 2026-09-28); the batch
+> promoted with it is the compiled combat talents, the rogue poison classes, the dungeon-tank
+> threat priority, the stale-run teardown and the Cape vision chain (items 84, 175-179). 23 bots
+> were online at last read. Open work and
 > decisions waiting on you: [`ROADMAP.md`](ROADMAP.md). Delivered items: [`ROADMAP-done.md`](ROADMAP-done.md).
 
 | Component | Status |
 |---|---|
-| TrinityCore source (`trinitycore/`) | ✅ `origin/master` = `7fd1b8105496`; the framework is on `bots` = `643f0b0412b3` — a **173-patch series** that applies cleanly to `origin/master` (the local `master` is 17 behind — `./work.sh rebase`) |
-| Docker image | ✅ `trinitycore/trinitycore:local` and live `worldserver` = `643f0b0412b3` (built 2026-09-27), with patch **0173** |
-| Bot framework (latest batch, patches 0171–0173) | ✅ the LFG fill restores an era-moved bot, releases unmatched queue entries, and asynchronously creates a level/faction/role-compatible bot when the human's queue has a role or level deficit; class diversity is preferred where roles permit |
+| TrinityCore source (`trinitycore/`) | ✅ `origin/master` = `7fd1b8105496`; the framework is on `bots` = `e0574a5767` — a **183-patch series** that applies cleanly to `origin/master` (the local `master` is 17 behind — `./work.sh rebase`) |
+| Docker image | ✅ `trinitycore/trinitycore:local` and live `worldserver` = `e0574a576739` (built 2026-09-28), with patch **0183** |
+| Bot framework (latest batch, patches 0174–0183) | ✅ dungeon-tank threat priority and melee posture; a persisted dungeon run with no human torn down and a stranded bot sent home; one lethal + one non-lethal rogue poison; the compiled Zygor leveling talent builds applied per spec; an auto-complete quest turned in from the player; the Cape vision chain's world data; the travel budget raised to cover a 1 868 yd guide walk |
 | Per-slice stacks (parallel agents) | ✅ `./stack.sh` + `./dev-loop.sh --stack` + `./work.sh integrate\|promote` ([docs/dev-stacks.md](docs/dev-stacks.md)) — portless stacks on btrfs-reflinked DB clones |
 | Client-data queries | ✅ `dev-tools/wowdb2` (and the `wow_db2` oh-my-pi tool): 374 DB2 layouts, drift-checked |
 | MySQL 8.0 (`wowmidnight-db`) | ✅ running, healthy |
@@ -104,14 +106,23 @@ existing Midnight stack; the base server instructions above are unaffected unles
 `Bot.Enabled` is on.
 
 > **Packaging (current: the 2026-09-24 hybrid workflow).** The framework is developed on a local
-> **`bots`** branch in `trinitycore/` (HEAD `76d3fa5e4378`, **170 commits**, promoted to the live stack
-> 2026-09-26) and **published** as the
+> **`bots`** branch in `trinitycore/` (HEAD `e0574a5767`, **183 commits**, promoted to the live stack
+> 2026-09-28) and **published** as the
 > out-of-tree series `local_sql_fixes/cpp/patches/` by `local_sql_fixes/cpp/work.sh publish`
 > (`integrate` replays `slice/*` branches onto `bots` first; `promote` rebuilds the image and
 > re-stands the live stack). `docker/Dockerfile.trinitycore` applies `patches/` at build time and
 > **skips** that step when the copied tree already carries the framework, so `trinitycore/` can
 > stay on `master` and `./update-trinitycore.sh` keeps fast-forwarding. See *C++ / script fixes*,
 > `local_sql_fixes/cpp/README.md` and [`docs/dev-stacks.md`](docs/dev-stacks.md).
+>
+> **Slice lifecycle (as of 2026-09-28).** The 2026-09-27 batch's ten slice stacks (`tankaggro`,
+> `stalerun`, `roguepoison`, `genfill`, `erafill`, `fillwedge`, `rolesmoke`, `capechain`,
+> `cape84verify`, `poisonpac`) were **integrated into `bots` and torn down** (`./stack.sh rm <name>` —
+> the branches survive, and each teardown kept its logs in `stacks/<name>-logs-<stamp>/`), so no slice
+> is running: the live stack is the only one with containers. `stacks/db-template` was then
+> re-snapshotted from the live state (`./stack.sh template --with-db-stop`, now revision
+> `e0574a5767`, 183 patches) so a new slice starts with the talent rows, the Cape world data and the
+> current roster instead of the 2026-09-26 template.
 
 > **Open work lives in [`ROADMAP.md`](ROADMAP.md)** (status: what is still open and what it
 > needs, plus the decisions waiting on you) and **the delivered items in
@@ -153,9 +164,9 @@ existing Midnight stack; the base server instructions above are unaffected unles
 
 ### Status
 
-Current state — series tip **0173** (`bots` `643f0b0412b3`, **173 patches**, all published and all
+Current state — series tip **0183** (`bots` `e0574a5767`, **183 patches**, all published and all
 committed in this repository). The live image and running worldserver print
-`TrinityCore rev. 643f0b0412b3` (built 2026-09-27). `origin/master` is `7fd1b8105496`, the local
+`TrinityCore rev. e0574a576739` (built 2026-09-28). `origin/master` is `7fd1b8105496`, the local
 `master` is 17 behind (`./work.sh rebase`), and the series applies cleanly to `origin/master`.
 
 **Delivered:** [`ROADMAP-done.md`](ROADMAP-done.md) — one line and one artifact per item.
@@ -1954,13 +1965,13 @@ teleport): 26810, 26811, 26812, 26813 and 26814 each accept, credit, turn in and
 for quest 26813` → `credited the spawn-less objective … objective total 0 -> 1` → `turned in quest 26813`,
 and `objective_unreachable` no longer appears anywhere.
 
-**One residual, and it is the route's, not the data's** (recorded open in `ROADMAP.md`, item 84): 26812's
-step walks **1 868 yd** to the vision area, which took 279 899 ms in the run, while
-`Bot.Questing.TravelTimeout` defaults to 240 s - under the shipped default the bot gives up 218 yd short
-(`the walk to its target spent the whole 240000 ms travel budget … skipping` → `objective_unreachable`) and
-26813/26814 cascade behind it. The walk is an artifact of the compiler dropping the guide's own
-`|invehicle` scene/vehicle step for that leg (the same gap item 112 recorded for quest 26773), so the choice
-is to raise the budget or to carry the marker - not another data fix.
+**The travel budget was raised for it (patch 0183, 2026-09-28).** 26812's step walks **1 868 yd** to the
+vision area - 279 899 ms measured - while `Bot.Questing.TravelTimeout` was 240 s, so under the old default
+the bot gave up 218 yd short (`objective_unreachable`) and 26813/26814 cascaded behind it. The default (and
+the live config) is now **900 s**, which covers the longest legitimate guide walk measured with ~3x margin;
+the price is that a genuinely stuck walk burns 900 s before the step is abandoned. The *real* fix for that
+leg is the compiler carrying the guide's own `|invehicle` scene/vehicle step (the same gap item 112 recorded
+for quest 26773) - the budget is the stopgap that makes the chain completable on the live settings today.
 
 ### The homeless NPCs' paid gossip clue — quest 26209 (patch 0081, 2026-09-26, roadmap item 46)
 

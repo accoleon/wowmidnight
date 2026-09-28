@@ -1,0 +1,45 @@
+From e0574a576739053b3aa05662f70c767922850812 Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Sun, 27 Sep 2026 23:32:04 -0700
+Subject: [PATCH] bots: the travel budget covers the longest legitimate guide
+ walk (Bot.Questing.TravelTimeout 240 -> 900)
+
+---
+ src/server/worldserver/worldserver.conf.dist | 24 ++++++++++++--------
+ 1 file changed, 14 insertions(+), 10 deletions(-)
+
+diff --git a/src/server/worldserver/worldserver.conf.dist b/src/server/worldserver/worldserver.conf.dist
+index 2e82fad2dc..6eba4e93d6 100644
+--- a/src/server/worldserver/worldserver.conf.dist
++++ b/src/server/worldserver/worldserver.conf.dist
+@@ -4707,16 +4707,20 @@ Bot.Questing.TurnInRetry = 10
+ #                     walk - a step used to spend one budget on both, so an
+ #                     objective 1 200 yd away was recorded as uncreditable when
+ #                     its Click budget ran out 119 yd short of the target (quest
+-#                     26736's Kurzen Cage). A walker covers ~7 yd/s, so 240 s is
+-#                     ~1 600 yd of path; a walk that spends this much without
+-#                     reaching the target is recorded as
+-#                     `objective_unreachable` and the step is skipped. Kill/mob/
+-#                     collect steps (approach + fight + loot) and accept/turn-in
+-#                     steps (their walk already is the travel budget) keep their
+-#                     single budget and never read this.
+-#        Default:     240
+-
+-Bot.Questing.TravelTimeout = 240
++#                     26736's Kurzen Cage). A walker covers ~7 yd/s, so 900 s is
++#                     ~6 300 yd of path; the longest legitimate guide walk measured
++#                     is 1 868 yd (the Cape of Stranglethorn vision chain's walk to
++#                     the Zul'Gurub area, 279 899 ms live - a leg whose real step is
++#                     an `|invehicle` scene the compiler does not carry yet), and 900
++#                     covers it with ~3x margin. The price of the raise is the
++#                     give-up delay: a walk that is genuinely stuck (a target behind
++#                     geometry) burns 900 s before the step is abandoned and recorded
++#                     as `objective_unreachable`. Kill/mob/collect steps (approach
++#                     + fight + loot) and accept/turn-in steps (their walk already is
++#                     the travel budget) keep their single budget and never read this.
++#        Default:     900
++
++Bot.Questing.TravelTimeout = 900
+ 
+ #
+ #    Bot.Questing.Debug
