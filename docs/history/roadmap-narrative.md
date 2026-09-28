@@ -5215,3 +5215,34 @@ B (the current tree, identical fixture):
 So the gate the item described *was* real, is **already fixed** by patch 0152 (the in-instance assist is the party's, not the
 follow anchor's - item 87/133's delivery), and item 131 needs no code: it is a *no-defect* record, closed with the A/B
 above (evidence kept at `stacks/assistgate-logs-20260927-194959/`, `bash extract.sh` reprints the windows).
+
+
+### 175 / 177. The dead Azure Vault run: bots parked in it, and a human matched into it (2026-09-27, live)
+
+**What was on the stack.** Yesterday's Azure Vault run had left a *persisted LFG group*: `characters.groups` guid 1
+(`leaderGuid` 2 = the human, `groupType` 12 = LFG), `group_member` rows for the human + four bots (Everard 10, Morlune 13,
+Shank 33, Sparky 34), and `lfg_data` (guid 1, dungeon **2332 The Azure Vault**, state 5). Five bots - those four plus
+`Furybot`, ungrouped - were saved standing *inside* map 2515 with their guide routes frozen (`inside instance map 2515
+with nobody to follow`), and the four grouped ones were out of the fill pool.
+
+**Item 177, the harm.** The user queued as a **healer** and the finder matched her into that dead run: she was teleported
+to map 2515 at (-5286.9, 1015.5, 425.2), more than halfway through the instance, in a group of "3 dps and no tank". The
+watchdog could not see it: `CheckStuckDungeonState`'s first condition (`group && map && inLfgDungeonMap(...)`) is
+satisfied for a group whose members are *on the dungeon's own map*, and `botOnlyLfgGroup` is false once a human is a
+member - so the one check that could disband it declined to.
+
+**Live cleanup, by hand (worldserver stopped).** The three tables' rows deleted; the human's saved position moved to
+Stormwind (map 0, `-8833.07, 622.778, 93.9317`) because she had been saved inside the instance; the stack restarted
+(`Bot pool brought 23 of 23 bot(s) online at startup`); the five bots walked out with `.bots teleport <bot> -8850 650 94 0`:
+
+```
+Bot 'Furybot' teleported from (-5303.2, 1199.0) map 2515 to (-8850.0, 650.0, 94.0) map 0 (the given coordinates).
+Bot 'Everard' teleported from (-5287.6, 1033.6) map 2515 to (-8850.0, 650.0, 94.0) map 0 (the given coordinates).
+Bot 'Shank' is online at (-8850.0, 650.0, 94.0) map 0   |  Bot 'Furybot' is online at (-9101.9, 209.3, 93.5) map 0
+| Furybot | Player-1-00000007 | none | - | - | - | - | - | 16 |     (same for the other four after the restart)
+```
+
+`groups` / `group_member` / `lfg_data` all read **0** rows afterwards. The durable half is dispatched as a slice
+(`StaleRunCleanup`): a persisted LFG group whose run cannot be live (no member on the dungeon's map, or no real player's
+session in it) is torn down through the core before the finder can match anyone into it, and any bot left inside the
+instance is sent out (entrance/homebind) so it rejoins the pool - which is also item 175's half.
