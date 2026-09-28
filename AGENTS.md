@@ -4039,3 +4039,51 @@ step's own point can carry (25164, 27373, 27516, 27714, 27715, 27770) - with the
 `Decision = 'data_gap'`; left open on purpose: every row whose objective has a spawn or KillCredit
 carrier, and 27776 / 26953 / 27845, where the client or the quest item names the mechanism (spell 88809,
 83879, 87293) and only the *caster/aura script* is missing.
+
+### A step whose item has no loot source anywhere is not walked (2026-09-28, patch 0184, slice `nosource`)
+
+`BotQuestMgr::DoHint` has detected the `no_drop_source` shape for a while: an incomplete ITEM objective
+whose item neither `creature_loot_template` nor `gameobject_loot_template` names (nor one level of
+`reference_loot_template` under either), so the hunt has nothing to resolve. It **recorded the row and
+then fell through to the hint handling**, which walked the step's coordinate for the whole travel budget
+(`Bot.Questing.TravelTimeout`, 900 s since patch 0183) and recorded `objective_no_credit` /
+`objective_unreachable` on top - the walk blamed for a defect of the data.
+
+Now the step gives the quest up where it stands, the same shape `objective_step_unactionable` uses, and
+the give-up is **recoverable**: `character_bot_route.giveups` restores it only while this row is open
+(patch 0130), so a data fix - or a mechanism the runtime does not model (a reward handed out by another
+turn-in, a spell) - retries on the next route pass, and `.bots problems fix` is the retry switch.
+
+Measured in slice `nosource`, quest 28632 "Fresh From The Hills" (item 64662 Pure Glacier Ice: zero rows
+in `creature_loot_template`, `gameobject_loot_template`, `reference_loot_template`, `gameobject_questitem`
+- the item exists in the client data, `dev-tools/wowdb2 item 64662`):
+
+```
+# before (unpatched binary)
+Bot 'Trailbot' step 128/312 (collect) quest 28632 npc 0: guide point (6696, -5341) is 723 yd away
+Known quest defect hit again (quest 28632, reason no_drop_source, ...): item 64662 has no drop source ...
+Known quest defect hit again (quest 28632, reason objective_no_credit, ...): objective total 0 after 30000 ms
+Bot 'Trailbot' giving up on quest 28632 for this route (objective total 0): the ledger row is 'objective_no_credit'
+
+# after
+Quest defect (quest 28632, reason no_drop_source, ...): item 64662 has no drop source ...
+Bot 'Trailbot' giving up on quest 28632: nothing in this world loots item 64662 (the ledger row is
+'no_drop_source'), so walking to its objective cannot credit it; moving past its steps
+```
+
+- no walk, no budget line, and only the `no_drop_source` row in the ledger. Items whose source *does*
+  resolve (quest 25853's 56082, quest 28828's 65890 - both have `gameobject_loot_template` rows) are
+  untouched by this change: their live rows are a different defect (the hunt's walk), not this one.
+
+**A quest giver that is `creature_queststarter` but lacks `UNIT_NPC_FLAG_QUESTGIVER`** is the same kind of
+"the data says one thing, the flag says another" defect, and it is fixed **per entry, never in bulk**:
+joining `creature_queststarter` to a template without the flag matches **217** entries in this world, but
+the bulk of those are ordinary mobs whose starter row means "drops the item that starts the quest"
+(`682 Stranglethorn Tiger` 18 spawns, `684 Shadowmaw Panther` 13, `687 Jungle Stalker` 52, `9999 Ringo`) -
+giving them flag 2 would grow a quest-giver "!" and an empty gossip menu on a plain mob. The one a live
+ledger row blames is creature **41402 "Abandoned Bloodwash Crate"** (quest 25707 "The Future of the
+Rockpool", 23 live `accept_refused` rows): it had `npcflag = 1` (gossip) and the crate is the quest's only
+source (no item starts it), so world SQL `2026_09_29_40_world_quest_starter_npcflags.sql` sets
+`npcflag |= 2`. Verified in slice `nosource`: with the giver 5 yd away,
+`cannot interact with giver (distance, npc flag or state)` before, `accepted quest 25707 (quest level 27,
+bot level 27)` after.
