@@ -44,7 +44,8 @@
 #   a cmake configure (~15 s) and a full build; every later run is incremental.
 # * SQL/config changes do not need any of this: `.reload config` picks up
 #   configs/worldserver.conf, and a `sql/updates` change can be copied into the
-#   container and applied by restarting it (`--sql`).
+#   container and applied by restarting it (`--sql`). That path runs the same
+#   migration preflight as a C++ deploy (it restarts the worldserver too).
 #
 set -euo pipefail
 
@@ -330,6 +331,10 @@ restart_container() {
 #
 # Refuse to deploy on either. A blocked deploy costs seconds; a crash loop costs
 # a fleet.
+#
+# Called from both deploy paths: deploy() (C++) and deploy_sql() (--sql, and a
+# cycle whose only changed files are sql/) - the --sql path restarts the
+# worldserver too, so a lost migration crashes it exactly the same way.
 migration_preflight() {
     local ws dbc db newest newest_id f id dups bad=0
     ws="$(target_container worldserver)"
@@ -370,7 +375,7 @@ migration_preflight() {
 }
 
 deploy() {
-    local changed=() bin target hash_built hash_running
+    local changed=() bin target hash_built
     mkdir -p "$DEPLOY_DIR"
     migration_preflight
 
@@ -428,6 +433,10 @@ deploy_sql() {
     log "Deploying sql/ changes into $WORLD_CONTAINER"
     local sql_root="$SRC/sql"
     [ -d "$sql_root" ] || die "no sql tree at $sql_root"
+    # The `--sql` path restarts the worldserver just like a C++ deploy, so it needs the same two
+    # checks: a skipped migration crash-loops the server on the columns the new binary prepares
+    # (roadmap item 123). Refuse before anything is copied.
+    migration_preflight
     docker cp "$sql_root/updates/." "$WORLD_CONTAINER:/home/circleci/project/sql/updates/"
     printf 'sql/updates copied; the auto-updater applies new/changed files on the next start\n'
     if [ "$RESTART" = 1 ]; then
@@ -443,11 +452,6 @@ changed_since_stamp() {
 }
 
 touch_stamp() { mkdir -p "$(dirname "$STAMP")"; touch "$STAMP"; }
-
-signature() {
-    # Cheap change fingerprint: newest modification time under the source tree.
-    find "$SRC/src" "$SRC/sql" -type f -printf '%T@\n' 2>/dev/null | sort -rn | head -1
-}
 
 cycle() {
     local -a changed=()
