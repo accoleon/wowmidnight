@@ -1,0 +1,30 @@
+# Project-scoped omp settings for wowmidnight.
+#
+# This workstation stack is driven entirely from the shell: builds via
+# ./build-trinitycore.sh / ./dev-loop.sh, live state via `docker exec ... mysql`,
+# `docker logs`, `logs/worldserver/*.log` and the worldserver console (`proc://`).
+# No web UI, desktop, IDA database or DAP debugger is part of that loop, so the
+# tools below are switched off to keep their docs/schemas out of the prompt.
+#
+# Deliberately NOT disabled here (still used by this repo's workflow):
+#   lsp.enabled      - lazy-started; the C++ tree under trinitycore/ is edited here
+#   astGrep.enabled  - already off by default
+#   find.enabled     - left at its default
+#   web_search / fetch - used for trinitycore.info and Blizzard client-data lookups
+#   eval.py / eval.js  - ./dev-loop.sh, log parsing and DB analysis run through eval
+
+browser:
+  enabled: false # no Chromium surface in this project's verification loop
+debug:
+  enabled: false # C++ is debugged with gdb/printf inside the containers, not DAP
+ida:
+  enabled: false # no IDA install
+astEdit:
+  enabled: false # edits are .patch files and C++; structural AST rewrite has had no use
+goal:
+  enabled: false # per-session goal mode is not used
+plan:
+  enabled: false # plan mode is not used
+eval:
+  tools:
+    enabled: false # no eval-defined tools are exposed to subagents
