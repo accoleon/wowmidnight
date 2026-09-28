@@ -101,6 +101,140 @@ printf 'bots list\n' | timeout 20 script -qec "docker attach wow-slice-foo-world
    `./work.sh promote` rebuilds the image and re-stands the **live** stack (the only port-publishing
    one) so the game client runs the committed series.
 
+## Client slice: a headless game client inside the stack
+
+`./stack.sh new <name> --with-client` adds a **real game client** to a slice: a container that
+renders the 12.1.0 client into a virtual X display (Xvfb, `1280x720`) on the shared GPU and joins
+the slice's own docker network, so an agent (or a human) can drive the *client* side of a bug that
+until now could only be described, not observed — the LFG ready popup's role line (item 88) is the
+motivating case: the server's byte is visible in `Server.log`, but what the client *draws* from it
+needs a client.
+
+Nothing about the live stack changes: the client is profile-gated (`client`), publishes no port, and
+works on reflink copies of the game tree (126 GB, **0 new bytes**) and of the Wine prefix (390 MB,
+0 new bytes), so several slices can each have one.
+
+### Requirements
+
+| thing | why | default |
+|---|---|---|
+| db template | the slice clones its databases from it as usual | `stacks/db-template` (`./stack.sh template`) |
+| client tree | the game files; a reflink copy is taken per slice | `./client` (`CLIENT_SRC=`) |
+| Wine prefix | the *stack's own* prefix — it carries the three Burralis consent keys and the working vkd3d-proton/DXVK DLLs | `~/.local/share/Steam/steamapps/compatdata/3631701727` (`CLIENT_PREFIX_SRC=`) |
+| the Wine tool | the prefix's `system32` holds ~600 symlinks **into this directory**, so it must be mounted at the same path | `/usr/share/steam/compatibilitytools.d/proton-cachyos-slr` (`PROTON_TOOL=`) |
+| GPU | D3D12 through vkd3d-proton on the real device | `devices: ["nvidia.com/gpu=all"]` (CDI; needs the nvidia container runtime) |
+| image | `trinitycore/wowclient:local`, built on demand by `stack.sh` | `docker build -f docker/Dockerfile.wowclient docker/` |
+
+The first `--with-client` slice snapshots the client + prefix once into `stacks/client-template`
+(≈3 s, 0 new bytes) and every later slice reflinks from that; refresh it deliberately with
+`./stack.sh template --with-client` after `./update-client.sh` changes the tree.
+
+### Addressing: how the client finds *its* stack
+
+The client, the bnetserver and the worldserver share **one network namespace** (the worldserver owns
+it; `network_mode: service:worldserver` in `stacks/compose.slice.yml`). Everything therefore reads
+like the live stack: `127.0.0.1` is the whole slice from inside any of them.
+
+| knob | value | who reads it |
+|---|---|---|
+| client `SET portal` in `_retail_/WTF/Config.wtf` | `127.0.0.1` (bnet port is always 1119) | the battle.net client |
+| `LoginREST.ExternalAddress` / `LocalAddress` in the slice's `bnetserver.conf` | `127.0.0.1` | the URL the bnetserver hands the client (`http://127.0.0.1:8181/bnetserver/login/`) |
+| `auth.realmlist.address` / `port` in the slice's own auth DB | `127.0.0.1` / `8185` | the world session (`SMSG_CONNECT_TO`) |
+
+**Why the *literal* 127.0.0.1 and not a container name:** the battle.net port is TLS with the
+dev-wildcard certificate, and a hostname portal makes the client send SNI and drop the handshake -
+measured: `Fatal error while logging in result="1016"` in `Logs/Aurora.log`, and
+`SSL Handshake failed stream truncated` in the bnetserver's log, while both servers present the
+*identical* certificate (same sha256, TLS 1.3 completes for a stock client). The live stack's own
+`Config.wtf` says `SET portal "127.0.0.1"` for the same reason.
+
+A `--with-client` slice therefore also runs its **bnetserver** (`COMPOSE_PROFILES=bnetserver,client`),
+and `stack.sh` writes all three values at creation (and after `--with-bnetserver` it re-reads the
+realm row into a restarted bnetserver).
+
+To drive a slice's client against the **live** stack instead (20 bots, real players):
+`./client.sh <slice> launch --portal 192.168.1.120` — the client container reaches the live stack's
+published ports over the docker bridge.
+
+### Display modes: headless, visible (VNC), host
+
+`--client-display` (or `./client.sh <slice> display <mode>`, which recreates the stack's game
+containers) chooses how the client is shown. The *agent's* path - screenshots, input, recordings - is
+identical in all three, which is the point.
+
+| mode | what it is | when |
+|---|---|---|
+| `headless` (default) | Xvfb only | agent-only verification |
+| `visible` | Xvfb **plus x11vnc** on `127.0.0.1:<CLIENT_VNC_PORT>` (5901+) | you watch and play the same screen the agent scripts: `vncviewer 127.0.0.1:5901` (or `krdc vnc://127.0.0.1:5901`) |
+| `host` | the client draws into a real window on your own display (`DISPLAY=:0`, X socket + cookie mounted) | lowest-latency human play; the agent's `shot` then captures the game window, not the whole screen |
+
+Verified 2026-09-28: in `visible` mode x11vnc runs inside the container on the same `:99` the agent
+captures, the port is published on `127.0.0.1` only, and a VNC handshake completes
+(`RFB 003.008`, security type None). In `host` mode the container sees the host's `:0` and enumerates
+its windows (`xdpyinfo`, `xdotool search`). The port is published by the **worldserver** because a
+container that joins another's namespace cannot publish ports of its own.
+
+### Driving it: `./client.sh`
+
+```
+./client.sh <slice> status                          # container, portal, display mode, sockets, who is in world
+./client.sh <slice> display [headless|visible|host] # show or switch the display mode
+./client.sh <slice> vnc                             # the viewer command for "visible"
+./client.sh <slice> launch [--portal H] [--wait S]  # writes portal + login.txt, starts the launcher,
+                                                    # waits until the client holds the world socket
+./client.sh <slice> shot [--name L]                 # -> stacks/<slice>/client-evidence/<stamp>-L.png
+./client.sh <slice> record [--seconds N]            # ffmpeg x11grab -> .mp4 (animation)
+./client.sh <slice> enter-world                     # Return, then waits for characters.online (the DB)
+./client.sh <slice> key|type|click ...              # xdotool input (type opens/ closes the chat box itself)
+./client.sh <slice> logs --which general --grep RE  # counts + last matching lines, never a raw firehose
+./client.sh <slice> addon install | dump            # the test addons; dump = /wth dump + /reload + JSON
+./client.sh <slice> evidence <label>                # screenshot + client-log digest + where the server side is
+./client.sh <slice> exec '<cmd>'                    # escape hatch
+```
+
+Screenshots and clips land in `client-evidence/` and are **kept** by `stack.sh rm` (with the logs);
+the 126 GB reflinked tree and the prefix are deleted.
+
+### Traps (each cost a cycle to find)
+
+* **The client's `Logs/*.log` are not usable as readiness evidence**: while the client runs, most of
+  them are still 0 bytes (only `gx.log`/`Hotfix.log`/`cpu.log` are written as it goes; the rest are
+  flushed at exit). Measured: a client sitting at the slice's character list, holding live sockets to
+  1119/8181/8185, had empty `Aurora.log`/`General.log`/`Client.log`. Read readiness from the sockets
+  it holds (`ss -tnp | grep Wow.exe`) and from the servers/DB (`characters.online` is set when the
+  player *enters the world*) - that is what `client.sh launch`/`enter-world` do.
+* **`docker exec` needs `-i`.** Without it stdin is `/dev/null` and wine's spawned helpers segfault
+  in libc (`exit 139`); `client.sh` always passes it.
+* **The i386 loader is required** (`libc6:i386`) even for a 64-bit game: wine starts 32-bit helpers
+  (the Steam stub in the prefix) and otherwise dies with `/lib/ld-linux.so.2: could not open`.
+* **The prefix is not relocatable**: its `system32` symlinks point into the Wine tool directory, and
+  `winevulkan.dll`/`kernel32.dll` are among them - mount the tool at its original path.
+* **The tool needs glibc ≥ 2.38** (Arch build) - hence the trixie base image; bookworm fails on
+  `ntdll.so`.
+* **A stale `/tmp/.X99-lock` kills the container on restart** ("Server is already active for display
+  99"), so the entrypoint clears it.
+* **Never pipe into `head`/`grep -q` under `pipefail`** in this container's own scripts: SIGPIPE
+  turns the pipeline into 141 and that killed the entrypoint once.
+* **The launcher's consent prompt** (`HKCU\Software\Burralis\Launcher`, three values) is only absent
+  in a *fresh* prefix; the reflinked one has it, and a prompt on a closed stdin exits the launcher.
+* **Character select → world needs one input** (`enter-world`); nothing auto-enters.
+* **`d3d12,d3d12core,dxgi,d3d11,d3d9=n,b` + `DXVK_ENABLE_NVAPI=1`** are what make the prefix's native
+  vkd3d-proton/DXVK DLLs win over wine's builtins (the Proton setup script that normally installs
+  them is not in this path).
+* **Rebuilding the client image is not automatic**: `stack.sh` builds it only when it is *missing*,
+  so after editing `docker/Dockerfile.wowclient`/`client-entry.sh` run
+  `docker build -f docker/Dockerfile.wowclient -t trinitycore/wowclient:local docker/` yourself
+  (found when a slice ran an image without the x11vnc support).
+
+### Resource notes
+
+| | cost |
+|---|---|
+| image | 1.07 GB |
+| per slice | 0 new bytes for the tree + prefix (reflinked), ~2 MB of new state |
+| running client | ≈0.7 CPU (one core is 100%… see below), 5.3 GB RAM, D3D12 swapchain on the 3090 |
+| measured | `docker stats`: cpu 73%, mem 5.3 GiB; frame rate pinned to the config's `maxFPS 30` |
+
 ## Resource notes
 
 | | cost |

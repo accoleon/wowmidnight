@@ -115,6 +115,51 @@ services:
       driver: json-file
       options: { max-size: "10m", max-file: "3" }
 
+  # The headless game client (roadmap item 58, the "client slice"; docs/dev-stacks.md).
+  #
+  # Profile-gated, so a plain `docker compose up` never starts it: the live stack keeps running only
+  # the servers, and a slice enables it with `stack.sh new <name> --with-client`, which writes
+  # COMPOSE_PROFILES=bnetserver,client and the CLIENT_* / PROTON_TOOL paths into its .env - the
+  # defaults below point at a gitignored scratch dir, so even an accidental `--profile client up`
+  # in the live project cannot rewrite the real ./client tree.
+  #
+  # Everything it needs is mounted at run time (the game tree is 126 GB and the Wine prefix is tied
+  # to the exact tool that created it: its system32 holds ~600 symlinks into that tool's directory).
+  client:
+    image: trinitycore/wowclient:local
+    build:
+      context: ./docker
+      dockerfile: Dockerfile.wowclient
+    container_name: wowmidnight-client
+    profiles: [client]
+    restart: unless-stopped
+    user: "${CLIENT_UID:-1000}:${CLIENT_GID:-1000}"
+    devices: ["nvidia.com/gpu=all"]
+    shm_size: "512m"
+    environment:
+      NVIDIA_DRIVER_CAPABILITIES: all
+      NVIDIA_VISIBLE_DEVICES: all
+      HOME: /state/home
+      XDG_RUNTIME_DIR: /state/xdg
+      XVFB_W: "${CLIENT_RESOLUTION:-1280x720}"
+      WINEPREFIX: /prefix/pfx
+      # the prefix's native vkd3d-proton/DXVK DLLs are what give the client a working D3D12 device
+      # (the Proton setup script that normally installs them is not in the loop here)
+      WINEDLLOVERRIDES: "d3d12,d3d12core,dxgi,d3d11,d3d9=n,b"
+      DXVK_ENABLE_NVAPI: "1"
+      WINEDEBUG: "-all"
+    working_dir: /game/_retail_
+    volumes:
+      - ${CLIENT_DIR:-./.client-slice/client}:/game
+      - ${CLIENT_PREFIX_DIR:-./.client-slice/prefix}:/prefix
+      - ${CLIENT_STATE_DIR:-./.client-slice/state}:/state
+      - ${PROTON_TOOL:-/usr/share/steam/compatibilitytools.d/proton-cachyos-slr}:/usr/share/steam/compatibilitytools.d/proton-cachyos-slr:ro
+    networks:
+      - trinitycore
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
 networks:
   trinitycore:
     driver: bridge

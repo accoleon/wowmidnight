@@ -1,0 +1,11 @@
+## Interface: 120100
+## Title: WowTestHarness
+## Notes: Records LFG proposal/role state and the drawn Dungeon-Finder ready-popup text as one JSON string in SavedVariables.
+## Author: wowmidnight client testing
+## Version: 1.0.0
+## SavedVariables: WowTestHarnessDB
+## X-Schema: wowtestharness/1
+## X-Install: tools/client-testing/addons/WowTestHarness -> _retail_/Interface/AddOns/WowTestHarness
+## X-Interface: 120100 matches client build 12.1.0.69933 (see Interface/AddOns/*.toc in that tree)
+Core.lua
+Modules/LFG.lua

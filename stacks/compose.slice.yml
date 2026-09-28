@@ -49,6 +49,11 @@ services:
   worldserver:
     container_name: wow-${STACK_NAME}-worldserver
     ports: !reset []
+    # The worldserver OWNS the stack's single game network namespace: bnetserver and (with
+    # --with-client) the game client join it, so 127.0.0.1 inside any of them is the whole stack -
+    # bnet on 1119, LoginREST on 8181, the world session on 8185. That is what lets the client's
+    # addressing look exactly like the live stack's (see the client block below and
+    # stack.sh slice_client_addressing / slice_realmlist).
     volumes: !override
       - ${CONFIGS_DIR}:/configs:ro
       - ${DATA_DIR:-./data}:/trinity/data:ro
@@ -78,6 +83,34 @@ services:
     profiles: [bnetserver]
     container_name: wow-${STACK_NAME}-bnetserver
     ports: !reset []
+    # joins the worldserver's network namespace (see the worldserver block): the bnet port and
+    # LoginREST then answer on 127.0.0.1 for the rest of the stack
+    network_mode: service:worldserver
+    networks: !reset []
     volumes: !override
       - ${CONFIGS_DIR}:/configs:ro
       - ${LOGS_DIR}/bnetserver:/logs
+
+  # The slice's own headless game client (profile `client`, enabled together with bnetserver by
+  # `stack.sh new <name> --with-client`). It publishes nothing and joins the **worldserver's network
+  # namespace** - the same namespace bnetserver is in - so 127.0.0.1 inside it is this whole stack:
+  # bnet on 1119, LoginREST on 8181, world on 8185. That is not cosmetic: the battle.net port is TLS
+  # with the dev-wildcard certificate and the client only completes that handshake when the portal is
+  # an IP literal (with a hostname it sends SNI and the handshake is dropped - measured:
+  # `Fatal error while logging in result="1016"` in Aurora.log plus `SSL Handshake failed stream
+  # truncated` in the bnetserver log). This is why the live stack's own Config.wtf says
+  # `SET portal "127.0.0.1"`, and why stack.sh points the client, LoginREST, the realm's advertised
+  # address and the .env portal all at 127.0.0.1.
+  client:
+    container_name: wow-${STACK_NAME}-client
+    ports: !reset []
+    network_mode: service:worldserver
+    networks: !reset []
+    depends_on: [worldserver]
+    volumes: !override
+      # the defaults keep a *non*-client slice quiet (compose interpolates every file it loads);
+      # stack.sh writes the real paths into the stack's .env
+      - ${CLIENT_DIR:-./.client-slice/client}:/game
+      - ${CLIENT_PREFIX_DIR:-./.client-slice/prefix}:/prefix
+      - ${CLIENT_STATE_DIR:-./.client-slice/state}:/state
+      - ${PROTON_TOOL:-/usr/share/steam/compatibilitytools.d/proton-cachyos-slr}:/usr/share/steam/compatibilitytools.d/proton-cachyos-slr:ro

@@ -1,0 +1,55 @@
+# Headless game client for automated, agent-driven verification (roadmap item 58 / the client slice).
+#
+# What it provides: Xvfb (a virtual 1280x720 X display), screenshot capture (imagemagick `import`,
+# ffmpeg `x11grab`), input injection (`xdotool`), a Vulkan loader, and the host-side deps a
+# Wine/Proton tree needs. The GPU arrives with `devices: ["nvidia.com/gpu=all"]` (CDI); the Wine
+# tool, the game tree and the Wine prefix are mounted at run time, so this image stays ~1 GB and no
+# client data (126 GB) ever enters a layer.
+#
+# Base: Debian trixie (glibc 2.41): the stack's working Steam prefix (compatdata/3631701727) was
+# created by the Arch-built `proton-cachyos-slr` tool and its `ntdll.so` needs GLIBC_2.38, so
+# bookworm (2.36) cannot run it at all.
+#
+# Run it through ./client.sh (a slice) - see docs/dev-stacks.md "Client slice".
+FROM debian:trixie-slim
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    NVIDIA_DRIVER_CAPABILITIES=all \
+    NVIDIA_VISIBLE_DEVICES=all \
+    WINEDEBUG=-all \
+    DISPLAY=:99 \
+    LANG=C.UTF-8
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    # X server, screenshot capture, input injection; x11vnc is only started in "visible" display mode
+    # (the human drives the same Xvfb the agent screenshots - see docs/dev-stacks.md)
+    xvfb x11-utils x11-xserver-utils x11-apps xauth xdotool imagemagick ffmpeg x11vnc \
+    # Vulkan loader + tools (the NVIDIA ICD is injected by CDI; mesa-vulkan-drivers is the
+    # llvmpipe fallback and makes `vulkaninfo` usable inside the container for diagnosis)
+    libvulkan1 vulkan-tools mesa-vulkan-drivers \
+    # OpenGL
+    libgl1 libglx-mesa0 libegl1 libosmesa6 libglu1-mesa \
+    # host-side deps of wine/proton
+    python3 libgnutls30 libxkbcommon0 libfontconfig1 fontconfig fonts-liberation \
+    libdbus-1-3 libxcomposite1 libxcursor1 libxi6 libxrandr2 libxinerama1 libxrender1 \
+    libxext6 libx11-6 libudev1 libcap2 libsdl2-2.0-0 \
+    procps psmisc iproute2 netcat-openbsd ca-certificates tini \
+    && rm -rf /var/lib/apt/lists/* \
+    # audio is optional for a test client (it runs muted by config); tolerant so a renamed
+    # time_t-transition package cannot fail the whole build
+    && (apt-get update && apt-get install -y --no-install-recommends libasound2t64 libpulse0 || true) \
+    && rm -rf /var/lib/apt/lists/*
+
+# wine starts 32-bit host helpers (the Steam stub inside the prefix, and wine's own 32-bit
+# services), so the i386 loader is required even for a 64-bit game: without it every wine
+# invocation dies with `/lib/ld-linux.so.2: could not open` before doing anything.
+RUN dpkg --add-architecture i386 && apt-get update \
+    && apt-get install -y --no-install-recommends libc6:i386 libstdc++6:i386 \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY client-entry.sh /usr/local/bin/client-entry.sh
+RUN chmod +x /usr/local/bin/client-entry.sh
+
+# `docker exec` WITHOUT -i leaves stdin as /dev/null, and wine's spawned helpers then segfault in
+# libc (exit 139). Every command in this container must use `docker exec -i` (or -t) - client.sh does.
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/client-entry.sh"]

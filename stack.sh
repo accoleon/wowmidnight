@@ -2,12 +2,23 @@
 #
 # stack.sh - per-slice bot stacks (roadmap item 58). See docs/dev-stacks.md.
 #
-#   ./stack.sh template [--with-db-stop]   snapshot the DB datadir (btrfs reflink)
+#   ./stack.sh template [--with-db-stop] [--with-client]
+#                                          snapshot the DB datadir (btrfs reflink); --with-client
+#                                          also snapshots the game client + Wine prefix
 #   ./stack.sh new  <name> [options]       worktree + branch + stack, up and ready
+#          options: --bots N --max M --branch B --from REV --clone-data --with-bnetserver
+#                   --with-client     also stand up a headless game client for this slice
+#                   --client-display headless|visible|host
+#                                     how that client is displayed: Xvfb only (default, agent-driven),
+#                                     Xvfb + VNC on 127.0.0.1 (a human can watch and drive it), or a
+#                                     native window on the host's own display (lowest latency)
 #   ./stack.sh list                        every slice stack and its state
 #   ./stack.sh live                        the LIVE stack: ports, binary, drift
 #   ./stack.sh status <name>               containers, branch, boss of the tree
-#   ./stack.sh logs  <name> [worldserver|db]   follow the stack's log
+#   ./stack.sh client <name> <op...>       the slice's headless game client (forwards to ./client.sh:
+#                                          status|up|down|launch|shot|record|key|type|click|
+#                                          enter-world|logs|addon|exec - see docs/dev-stacks.md)
+#   ./stack.sh logs  <name> [worldserver|db|client]   follow the stack's log
 #   ./stack.sh console <name>              attach the worldserver pty console
 #   ./stack.sh exec  <name> <cmd...>       docker exec inside the worldserver
 #   ./stack.sh db    <name> "<sql>"        mysql query against the stack's DB
@@ -38,6 +49,20 @@ DB_TEMPLATE="${DB_TEMPLATE:-$STACKS/db-template}"
 DB_NAME="${DB_NAME:-wowmidnight-db}"          # source of the template + the DB oracle
 SRC_WORLD_CONTAINER="${SRC_WORLD_CONTAINER:-wowmidnight-worldserver}"
 
+# --- headless game client (roadmap item 58, the "client slice") -------------------------------
+# A slice with --with-client gets its own reflinked copy of the game tree *and* of the Steam Wine
+# prefix the stack's client runs from. Both are owned by the host user (unlike the mysql datadir,
+# which is container-owned), so they clone without the root helper.
+CLIENT_TEMPLATE="${CLIENT_TEMPLATE:-$STACKS/client-template}"
+CLIENT_SRC="${CLIENT_SRC:-$ROOT/client}"                       # the tree ./update-client.sh maintains
+CLIENT_PREFIX_SRC="${CLIENT_PREFIX_SRC:-$HOME/.local/share/Steam/steamapps/compatdata/3631701727}"
+PROTON_TOOL="${PROTON_TOOL:-/usr/share/steam/compatibilitytools.d/proton-cachyos-slr}"
+CLIENT_IMAGE="${CLIENT_IMAGE:-trinitycore/wowclient:local}"
+CLIENT_ACCOUNT_NAME="${CLIENT_ACCOUNT_NAME:-test@test}"        # the auto-login written to login.txt
+CLIENT_ACCOUNT_PASS="${CLIENT_ACCOUNT_PASS:-test}"
+CLIENT_RESOLUTION="${CLIENT_RESOLUTION:-1280x720}"
+CLIENT_ADDONS_SRC="${CLIENT_ADDONS_SRC:-$ROOT/tools/client-testing/addons}"
+
 log()  { printf '\n=== %s ===\n' "$*"; }
 info() { printf '  %s\n' "$*"; }
 die()  { printf 'error: %s\n' "$*" >&2; exit 1; }
@@ -59,6 +84,96 @@ copy_reflink() { root_run cp -a --reflink=always "/src/$1" "/src/$2"; }
 root_rm()    { root_run rm -rf "$1"; }
 datadir_size() { # datadir_size <stack> - reported from inside the stack's db container
     docker exec "wow-$1-db" du -sh /var/lib/mysql 2>/dev/null | cut -f1 || echo '?'
+}
+
+# --- client-slice helpers (roadmap item 58) --------------------------------------------------
+# The game tree and the Wine prefix are host-user owned, so they reflink without a helper container.
+copy_reflink_user() { # copy_reflink_user <src> <dst>
+    rm -rf "$2"
+    cp -a --reflink=always "$1" "$2" 2>/dev/null || cp -a --reflink=auto "$1" "$2"
+}
+
+require_client_image() {
+    docker image inspect "$CLIENT_IMAGE" >/dev/null 2>&1 && return 0
+    log "Building the headless client image ($CLIENT_IMAGE)"
+    docker build -f "$ROOT/docker/Dockerfile.wowclient" -t "$CLIENT_IMAGE" "$ROOT/docker" \
+        || die "client image build failed (docker/Dockerfile.wowclient)"
+}
+
+# The client's own config: exactly one `SET portal` line (the launcher refuses duplicates) and a
+# modest window, so the container renders 1280x720 at a capped frame rate on the shared GPU.
+wtf_set() { # wtf_set <Config.wtf> <KEY> <VALUE>
+    local f="$1" k="$2" v="$3"
+    [ -f "$f" ] || die "no $f (is the client tree complete?)"
+    sed -i -E "/^SET ${k} /d" "$f"
+    printf 'SET %s "%s"\n' "$k" "$v" >> "$f"
+}
+
+client_template_ready() { [ -d "$CLIENT_TEMPLATE/client/_retail_" ] && [ -d "$CLIENT_TEMPLATE/prefix/pfx" ]; }
+
+snapshot_client_template() {
+    [ -d "$CLIENT_SRC/_retail_" ] || die "no game client at $CLIENT_SRC (run ./update-client.sh)"
+    [ -d "$CLIENT_PREFIX_SRC/pfx" ] || die "no Wine prefix at $CLIENT_PREFIX_SRC (set CLIENT_PREFIX_SRC)"
+    [ -x "$PROTON_TOOL/files/bin/wine" ] || die "no Wine tool at $PROTON_TOOL (set PROTON_TOOL)"
+    log "Reflink-cloning the game client + Wine prefix -> $CLIENT_TEMPLATE"
+    mkdir -p "$CLIENT_TEMPLATE"
+    local before after
+    before="$(df --output=used -B1 "$ROOT" | tail -1)"
+    copy_reflink_user "$CLIENT_SRC" "$CLIENT_TEMPLATE/client"
+    copy_reflink_user "$CLIENT_PREFIX_SRC" "$CLIENT_TEMPLATE/prefix"
+    after="$(df --output=used -B1 "$ROOT" | tail -1)"
+    {
+        printf 'captured=%s\n'    "$(date -Iseconds)"
+        printf 'client_src=%s\n'  "$CLIENT_SRC"
+        printf 'prefix_src=%s\n'  "$CLIENT_PREFIX_SRC"
+        printf 'proton_tool=%s\n' "$PROTON_TOOL"
+        printf 'client=%s\n'      "$(du -sh "$CLIENT_TEMPLATE/client" | cut -f1)"
+        printf 'prefix=%s\n'      "$(du -sh "$CLIENT_TEMPLATE/prefix" | cut -f1)"
+        printf 'fs_used_delta_kib=%s\n' "$(( (after - before) / 1024 ))"
+    } > "$CLIENT_TEMPLATE/REVISION"
+    info "client $(du -sh "$CLIENT_TEMPLATE/client" | cut -f1), prefix $(du -sh "$CLIENT_TEMPLATE/prefix" | cut -f1), filesystem gained $(( (after - before) / 1024 )) KiB (extents shared)"
+}
+
+# Point a slice's client at its own stack. The client, bnetserver and worldserver share one network
+# namespace (stacks/compose.slice.yml), so 127.0.0.1 is *this stack* everywhere - which is also the
+# only form the client's TLS handshake to the battle.net port survives (an IP literal completes, a
+# hostname sends SNI and the handshake is dropped).
+slice_client_addressing() { # slice_client_addressing <name>
+    local name="$1" port=8185
+    wtf_set "$(stack_dir "$name")/client/_retail_/WTF/Config.wtf" portal 127.0.0.1
+    sed -i -E "s|^LoginREST\.ExternalAddress=.*|LoginREST.ExternalAddress=127.0.0.1|;s|^LoginREST\.LocalAddress=.*|LoginREST.LocalAddress=127.0.0.1|" \
+        "$(stack_dir "$name")/configs/bnetserver.conf"
+    sed -i -E "s/^WorldServerPort *=.*/WorldServerPort = $port/" "$(stack_dir "$name")/configs/worldserver.conf"
+    info "client target: portal=127.0.0.1 (bnet 1119 + LoginREST 8181), world=127.0.0.1:$port"
+}
+
+slice_realmlist() { # slice_realmlist <name> - the realm the bnetserver advertises to the client
+    # 127.0.0.1, not the worldserver's container name: the client is in the same namespace, and the
+    # address the *client* is handed should read exactly like the live stack's.
+    local name="$1"
+    docker exec "wow-$name-db" mysql -uroot -ptrinitycore auth -e \
+        "UPDATE realmlist SET address='127.0.0.1', port=8185 WHERE id=1;" 2>/dev/null
+}
+
+install_client_addons() { # install_client_addons <name> - the agent-facing test addons
+    local name="$1" dst; dst="$(stack_dir "$name")/client/_retail_/Interface/AddOns"
+    [ -d "$CLIENT_ADDONS_SRC" ] || return 0
+    [ -d "$dst" ] || return 0
+    cp -a "$CLIENT_ADDONS_SRC/." "$dst/" && info "test addons installed in $dst"
+}
+
+# The "visible" display mode publishes the client's VNC port on 127.0.0.1, so it needs a free one.
+# Read the listeners into a variable instead of piping into an early-exiting `grep -q`: under
+# `set -o pipefail` that SIGPIPEs the reader and reports 141 (the failure mode this repo keeps
+# meeting).
+next_vnc_port() {
+    local used p
+    used="$(ss -ltnH 2>/dev/null | awk '{print $4}' | sed -E 's/.*[:.]//' | sort -un | tr '\n' ' ')"
+    for p in $(seq 5901 5999); do
+        case " $used " in *" $p "*) continue ;; esac
+        printf '%s' "$p"; return 0
+    done
+    die "no free VNC port in 5901..5999"
 }
 
 usage() { sed -n '3,/^set -euo/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' | sed '$d'; }
@@ -169,10 +284,11 @@ wait_world_ready() { # wait_world_ready <name> [timeout]
 # template: a btrfs reflink snapshot of the live DB datadir
 # ---------------------------------------------------------------------------
 cmd_template() {
-    local with_db_stop=0
+    local with_db_stop=0 with_client=0
     while [ $# -gt 0 ]; do
         case "$1" in
             --with-db-stop) with_db_stop=1 ;;
+            --with-client)  with_client=1 ;;
             *) die "unknown option for template: $1" ;;
         esac; shift
     done
@@ -226,6 +342,8 @@ cmd_template() {
     cleanup_source
     trap - EXIT
 
+    if [ "$with_client" = 1 ]; then snapshot_client_template; fi
+
     log "Template ready: $DB_TEMPLATE"
     info "revision $(sed -n 's/^revision=//p' "$DB_TEMPLATE/REVISION"), datadir $datadir"
     # `cp --reflink=always` cannot silently fall back - it fails on a filesystem
@@ -246,10 +364,10 @@ cmd_template() {
 # ---------------------------------------------------------------------------
 cmd_new() {
     local name="${1:-}"; shift || true
-    [ -n "$name" ] || die "usage: stack.sh new <name> [--bots N] [--max M] [--branch B] [--from REV] [--clone-data] [--with-bnetserver]"
+    [ -n "$name" ] || die "usage: stack.sh new <name> [--bots N] [--max M] [--branch B] [--from REV] [--clone-data] [--with-bnetserver] [--with-client]"
     case "$name" in wowmidnight|wow-*) die "pick a slice name that is not the main stack ('$name')";; esac
 
-    local bots=2 max=4 branch="slice/$name" from="bots" clone_data=0 with_bnet=0
+    local bots=2 max=4 branch="slice/$name" from="bots" clone_data=0 with_bnet=0 with_client=0 client_display=headless
     while [ $# -gt 0 ]; do
         case "$1" in
             --bots)      bots="${2:?}"; shift ;;
@@ -258,9 +376,12 @@ cmd_new() {
             --from)      from="${2:?}"; shift ;;
             --clone-data) clone_data=1 ;;
             --with-bnetserver) with_bnet=1 ;;
+            --with-client)     with_client=1 ;;
+            --client-display)  client_display="${2:?}"; with_client=1; shift ;;
             *) die "unknown option for new: $1" ;;
         esac; shift
     done
+    case "$client_display" in headless|visible|host) ;; *) die "--client-display must be headless|visible|host";; esac
 
     exists "$name" && die "stack '$name' already exists (./stack.sh rm $name first)"
     [ -d "$DB_TEMPLATE/mysql" ] || die "no DB template; run ./stack.sh template first"
@@ -271,6 +392,10 @@ cmd_new() {
     log "Creating stack '$name' under $dir"
     mkdir -p "$dir/logs/worldserver" "$dir/deploy" "$dir/tree"
     chmod -R 777 "$dir/logs" 2>/dev/null || true   # the container runs as uid 1001; Appender.Server must be able to create Server.log
+    if [ "$with_client" = 1 ]; then
+        # The client container runs as *this* host user, so these stay host-owned (no chmod dance).
+        mkdir -p "$dir/client-evidence" "$dir/client-state/home" "$dir/client-state/xdg" "$dir/logs/bnetserver"
+    fi
 
     # 1. the code: a worktree on its own branch, so the slice can edit and
     #    build without touching the main tree the other slices use.
@@ -299,6 +424,41 @@ cmd_new() {
         "$dir/configs/worldserver.conf"
     grep -E '^(Bot\.AutoLogin\.(Min|Max)|WorldServerPort)' "$dir/configs/worldserver.conf" | sed 's/^/  /'
 
+    # 3b. the headless game client + its Wine prefix, when asked for. Both are reflinked from
+    #     stacks/client-template (created once by `stack.sh template --with-client`), so a slice
+    #     starts from the same tree the live stack's own client uses at 0 new bytes (~2 s).
+    if [ "$with_client" = 1 ]; then
+        if ! client_template_ready; then
+            info "no client template yet ($CLIENT_TEMPLATE) - snapshotting it once"
+            snapshot_client_template
+        fi
+        require_client_image
+        log "Reflink-cloning the client template into the slice"
+        copy_reflink_user "$CLIENT_TEMPLATE/client" "$dir/client"
+        copy_reflink_user "$CLIENT_TEMPLATE/prefix" "$dir/client-prefix"
+        # The client's own auto-login file (line 1 email, line 2 password): the launcher reads it,
+        # which is why no GUI login is ever needed.
+        printf '%s\n%s\n' "$CLIENT_ACCOUNT_NAME" "$CLIENT_ACCOUNT_PASS" > "$dir/client/_retail_/login.txt"
+        log "Configuring the client for this stack"
+        local cw="$dir/client/_retail_/WTF/Config.wtf" kv
+        for kv in gxWindow:1 gxMaximize:0 gxResolution:$CLIENT_RESOLUTION maxFPS:30 maxFPSBk:30 \
+                  graphicsQuality:1 RAIDgraphicsQuality:1 Sound_MasterVolume:0 GxApi:D3D12; do
+            wtf_set "$cw" "${kv%%:*}" "${kv#*:}"
+        done
+        slice_client_addressing "$name"
+        install_client_addons "$name"
+        local vnc_port="" xauth="${XAUTHORITY:-$HOME/.Xauthority}"
+        if [ "$client_display" = visible ]; then
+            vnc_port="$(next_vnc_port)"
+            info "display mode: visible - Xvfb + VNC on 127.0.0.1:$vnc_port (./client.sh $name vnc for the viewer command)"
+        elif [ "$client_display" = host ]; then
+            [ -r "$xauth" ] || info "warning: X cookie $xauth is not readable - 'host' mode needs it (client.sh $name display host re-reads it)"
+            info "display mode: host - a native window on ${DISPLAY:-:0} (the human drives it directly)"
+        else
+            info "display mode: headless - Xvfb only; screenshots and input come from ./client.sh"
+        fi
+    fi
+
     local data_dir="$ROOT/data"
     if [ "$clone_data" = 1 ]; then
         log "Reflink-cloning data/ (~30 GB of extents, no new bytes)"
@@ -309,6 +469,12 @@ cmd_new() {
     # 4. the env the compose override interpolates. The relative dirs need a
     #    leading ./ or compose parses them as *named volumes* ("refers to
     #    undefined volume stacks/<name>/configs").
+    local profiles=""
+    if [ "$with_client" = 1 ]; then
+        profiles="bnetserver,client"   # a client needs a bnetserver to log in to
+    elif [ "$with_bnet" = 1 ]; then
+        profiles="bnetserver"
+    fi
     cat > "$(env_file "$name")" <<EOF
 # slice stack '$name' (see docs/dev-stacks.md) - written by stack.sh new
 STACK_NAME=$name
@@ -318,7 +484,23 @@ CONFIGS_DIR=./stacks/$name/configs
 DEPLOY_DIR=./stacks/$name/deploy
 DATA_DIR=$data_dir
 DB_BUFFER_POOL=512M
-COMPOSE_PROFILES=$([ "$with_bnet" = 1 ] && printf bnetserver)
+COMPOSE_PROFILES=$profiles
+# --- headless game client (only used when the client profile is on) ---
+CLIENT_UID=$(id -u)
+CLIENT_GID=$(id -g)
+CLIENT_RESOLUTION=$CLIENT_RESOLUTION
+CLIENT_DIR=./stacks/$name/client
+CLIENT_PREFIX_DIR=./stacks/$name/client-prefix
+CLIENT_STATE_DIR=./stacks/$name/client-state
+CLIENT_ACCOUNT_NAME=$CLIENT_ACCOUNT_NAME
+CLIENT_ACCOUNT_PASS=$CLIENT_ACCOUNT_PASS
+CLIENT_PORTAL=127.0.0.1
+CLIENT_DISPLAY_MODE=$client_display
+CLIENT_VNC_PORT=${vnc_port:-5900}
+CLIENT_DISPLAY_TARGET=${DISPLAY:-:0}
+CLIENT_XAUTHORITY=${XAUTHORITY:-$HOME/.Xauthority}
+CLIENT_X11_SOCK=${CLIENT_X11_SOCK:-/tmp/.X11-unix}
+PROTON_TOOL=$PROTON_TOOL
 EOF
     sed -n '1,99p' "$(env_file "$name")" >/dev/null
 
@@ -334,6 +516,28 @@ EOF
     log "Starting the stack"
     compose "$name" up -d >/dev/null
     wait_healthy "$name"
+    if [ "$with_client" = 1 ]; then
+        # The realm the bnetserver hands the client is read from the slice's own auth DB, and the
+        # snapshot inherits the live stack's address - so it must be repointed at this stack's
+        # worldserver before any client logs in, and the bnetserver restarted to re-read it.
+        slice_realmlist "$name"
+        compose "$name" restart bnetserver >/dev/null 2>&1 || true
+        # The game account the client logs in with (from login.txt): client.sh needs it to answer
+        # "is the client in the world" from characters.online, without knowing a character name.
+        local acct_id
+        acct_id="$(docker exec "wow-$name-db" mysql -uroot -ptrinitycore -N -B auth -e \
+            "SELECT a.id FROM account a JOIN battlenet_accounts b ON a.battlenet_account=b.id
+             WHERE LOWER(b.email)=LOWER('${CLIENT_ACCOUNT_NAME}') ORDER BY a.id LIMIT 1;" 2>/dev/null | tr -dc 0-9)"
+        if [ -n "$acct_id" ]; then
+            printf 'CLIENT_ACCOUNT_ID=%s\n' "$acct_id" >> "$(env_file "$name")"
+        else
+            printf 'CLIENT_ACCOUNT_ID=0\n' >> "$(env_file "$name")"
+            info "warning: no game account for ${CLIENT_ACCOUNT_NAME} in this slice's auth DB -"
+            info "         ./client.sh $name enter-world will fall back to the socket check"
+        fi
+        info "client account: ${CLIENT_ACCOUNT_NAME} (game account id ${acct_id:-unknown})"
+        info "client is up (nothing runs in it until ./client.sh $name launch)"
+    fi
     wait_world_ready "$name"
     cmd_status "$name"
 }
@@ -364,17 +568,18 @@ cmd_list() {
     shopt -s nullglob
     local dirs=("$STACKS"/*/)
     shopt -u nullglob
-    printf '%-18s %-28s %-10s %s\n' SLICE BRANCH STATE BOTS
+    printf '%-18s %-28s %-10s %-5s %s\n' SLICE BRANCH STATE BOTS CLIENT
     for d in "${dirs[@]}"; do
         local n; n="$(basename "$d")"
         [ "$n" = "db-template" ] && continue
         [ -f "$d/.env" ] || continue
-        local br state bots
+        local br state bots client
         br="$(git -C "$d/tree" rev-parse --abbrev-ref HEAD 2>/dev/null || echo -)"
         state="$(docker inspect -f '{{.State.Status}}' "wow-$n-worldserver" 2>/dev/null || echo stopped)"
         bots="$(docker exec "wow-$n-db" mysql -uroot -ptrinitycore -N -B characters \
                 -e 'SELECT COUNT(*) FROM characters WHERE online=1' 2>/dev/null || echo -)"
-        printf '%-18s %-28s %-10s %s\n' "$n" "$br" "$state" "$bots"
+        client="$(docker inspect -f '{{.State.Status}}' "wow-$n-client" 2>/dev/null || echo -)"
+        printf '%-18s %-28s %-10s %-5s %s\n' "$n" "$br" "$state" "$bots" "$client"
     done
     if [ -d "$DB_TEMPLATE/mysql" ]; then
         printf '\ntemplate: %s (revision %s, %s, CoW cost %s KiB)\n' "$DB_TEMPLATE" \
@@ -399,6 +604,9 @@ cmd_status() {
     local bots; bots="$(docker exec "wow-$name-db" mysql -uroot -ptrinitycore -N -B characters \
         -e 'SELECT COUNT(*) FROM characters WHERE online=1' 2>/dev/null || echo '?')"
     info "bots online: $bots"
+    if docker inspect "wow-$name-client" >/dev/null 2>&1; then
+        info "client   : $(docker inspect -f '{{.State.Status}}' "wow-$name-client") on $(sed -n 's/^CLIENT_PORTAL=//p' "$dir/.env") - drive it with ./client.sh $name"
+    fi
 }
 
 cmd_bots() {
@@ -413,6 +621,7 @@ cmd_logs() {
     case "$what" in
         worldserver) tail -f "$(stack_dir "$name")/logs/worldserver/Server.log" ;;
         db)          docker logs -f "wow-$name-db" ;;
+        client)      docker logs -f "wow-$name-client" ;;
         *)           docker logs -f "wow-$name-$what" ;;
     esac
 }
@@ -434,6 +643,14 @@ cmd_db() {
 
 cmd_up()   { local n="$1"; require_stack "$n"; compose "$n" up -d >/dev/null; wait_healthy "$n"; wait_world_ready "$n"; }
 cmd_down() { local n="$1"; require_stack "$n"; compose "$n" stop; }
+
+# The client is driven by ./client.sh (a separate script: stack.sh owns the stack lifecycle, the
+# driver owns the client's session - launch, screenshot, input, log and addon queries).
+cmd_client() { # cmd_client <name> <op...>
+    [ -n "${1:-}" ] || die "usage: stack.sh client <name> <op...>   (./client.sh --help lists the ops)"
+    require_stack "$1"
+    exec "$ROOT/client.sh" "$@"
+}
 
 # ---------------------------------------------------------------------------
 # rm: tear a slice down completely
@@ -467,7 +684,7 @@ cmd_rm() {
 
     log "Tearing down stack '$name'"
     compose "$name" down --remove-orphans >/dev/null 2>&1 || true
-    docker rm -f "wow-$name-db" "wow-$name-worldserver" "wow-$name-bnetserver" "wow-$name-builder" >/dev/null 2>&1 || true
+    docker rm -f "wow-$name-db" "wow-$name-worldserver" "wow-$name-bnetserver" "wow-$name-client" "wow-$name-builder" >/dev/null 2>&1 || true
     # Its own build volume goes; the ccache volume is shared with every stack and stays.
     docker volume rm "wow-$name-builder-build" >/dev/null 2>&1 || true
 
@@ -485,12 +702,20 @@ cmd_rm() {
     fi
 
     [ "$keep_db" = 1 ] || root_rm "/src/stacks/$name/mysql"
+    # The client's screenshots/clips are evidence in the same sense Server.log is, so they are kept
+    # with it; the 126 GB reflinked tree and the Wine prefix are disposable.
+    local evidence=""
+    [ -d "$dir/client-evidence" ] && evidence="$dir/client-evidence"
+    rm -rf "$dir/client" "$dir/client-prefix" "$dir/client-state"
     # Keep the logs: Appender.Server's Server.log is the debug-level evidence a
     # verification needs *after* the stack is gone (this used to delete it, which
     # cost us a slice's run evidence once).
     if [ -d "$dir/logs" ]; then
         local kept="./stacks/$name-logs-$(date +%Y%m%d-%H%M%S)"
         mv "$dir/logs" "$kept" && info "logs kept: $kept"
+        if [ -n "$evidence" ]; then
+            mv "$evidence" "$kept/client-evidence" && info "client evidence kept: $kept/client-evidence"
+        fi
     fi
     rm -rf "$dir"
     [ -d "$dir" ] && printf '  note: %s still exists\n' "$dir"
@@ -511,6 +736,7 @@ case "${1:-}" in
     db)       shift; cmd_db "${1:?usage: stack.sh db <name> \"<sql>\"}" "${@:2}" ;;
     up)       shift; cmd_up "${1:?usage: stack.sh up <name>}" ;;
     down)     shift; cmd_down "${1:?usage: stack.sh down <name>}" ;;
+    client)   shift; cmd_client "$@" ;;
     rm)       shift; cmd_rm "$@" ;;
     ""|-h|--help|help) usage ;;
     *) die "unknown command '$1' (./stack.sh help)" ;;
