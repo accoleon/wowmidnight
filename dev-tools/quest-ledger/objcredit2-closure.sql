@@ -43,7 +43,7 @@
 USE characters;
 
 UPDATE `bot_problematic_quests`
-SET `fixed` = 1, `Decision` = 'data_gap'
+SET `Decision` = 'data_gap'
 WHERE `reason` = 'objective_no_credit' AND `fixed` = 0 AND `quest_id` IN (25164, 26170, 26616, 27200, 27373, 27516, 27714, 27715, 27770);
 
 -- One proof line per closed row, appended so a later pass can re-open it with the evidence.
