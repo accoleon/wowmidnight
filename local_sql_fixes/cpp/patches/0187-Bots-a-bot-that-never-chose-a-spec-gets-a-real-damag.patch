@@ -1,0 +1,1096 @@
+From 221c8fc8915714ae640279c90e2cbeab588a63cf Mon Sep 17 00:00:00 2001
+From: SpecPolicy <specpolicy@local>
+Date: Mon, 28 Sep 2026 00:21:48 -0700
+Subject: [PATCH] Bots: a bot that never chose a spec gets a real damage one,
+ chosen by class diversity
+
+A bot created and levelled by the framework keeps its class's `Initial`
+pseudo-spec (`ChrSpecialization.OrderIndex == 4`), which ships no compiled
+rotation and no compiled talent build, so the rotation engine falls back to
+the class baseline forever and the per-spec data is never reached. `BotSpecMgr`
+gives such a bot one of its class's damage specializations
+(`ChrSpecialization.Role == Dps`, `OrderIndex < 4`, compiled in
+`bot_rotation`), once, at login/level-up on a 5 s cadence:
+
+* **diversity**: the eligible spec carried by the fewest bots of that class in
+  the persisted roster, ties going to the class default from `bot_rotation_spec`
+  when it is a candidate, else the lowest `OrderIndex`. The choice is logged with
+  the counts it was made from ("Bot 'X' took damage specialization 'fury'
+  (class 1: 6 arms, 6 fury); primary specialization initial -> fury.").
+* the counts are one query at startup (`characters` JOIN `character_bot_roster`,
+  `CHAR_SEL_BOT_ROSTER_SPECS`) and are then kept current in memory as bots change
+  spec - never a per-tick query.
+* never applied to a bot that already has a real specialization, never when the
+  operator pinned the rotation (`.bots rotation <bot> <spec>`), and never inside
+  the LFG role path's own spec choice (patch 0123).
+* the specialization is taken through the same entry point the LFG role path
+  uses: `BotRotationMgr::ApplyRoleSpec`'s mechanics are factored into
+  `TakeSpecialization` (`Player::ActivateTalentGroup` + the spec's rotation
+  spells), so the spec kit, the pins and the guards cannot drift between the two
+  callers. `BotTalentMgr` then applies the compiled build for the new spec and
+  `BotGearMgr` re-scores on its next pass.
+* `Bot.Spec.AutoAssign` (default 1) is the policy switch.
+
+New `.bots spec <bot> [<spec>]` (show the specialization, its rotation and the
+class's damage specs with the counts and the current pick; set/replace it through
+the same path, `auto` to let the policy pick). RBAC `1016`, linked to role 192
+(`sql/updates/auth/master/2026_09_27_00_auth.sql`).
+---
+ .../auth/master/2026_09_27_00_auth.sql        |  16 +
+ .../Implementation/CharacterDatabase.cpp      |   3 +
+ .../Implementation/CharacterDatabase.h        |   6 +
+ src/server/game/Accounts/RBAC.h               |   1 +
+ src/server/game/Bots/BotAI.cpp                |   8 +
+ src/server/game/Bots/BotMgr.cpp               |   9 +
+ src/server/game/Bots/BotRotationMgr.cpp       | 120 ++++--
+ src/server/game/Bots/BotRotationMgr.h         |  42 ++
+ src/server/game/Bots/BotSpecMgr.cpp           | 391 ++++++++++++++++++
+ src/server/game/Bots/BotSpecMgr.h             | 162 ++++++++
+ src/server/scripts/Commands/cs_bots.cpp       |  80 ++++
+ src/server/worldserver/worldserver.conf.dist  |  25 ++
+ 12 files changed, 827 insertions(+), 36 deletions(-)
+ create mode 100644 sql/updates/auth/master/2026_09_27_00_auth.sql
+ create mode 100644 src/server/game/Bots/BotSpecMgr.cpp
+ create mode 100644 src/server/game/Bots/BotSpecMgr.h
+
+diff --git a/sql/updates/auth/master/2026_09_27_00_auth.sql b/sql/updates/auth/master/2026_09_27_00_auth.sql
+new file mode 100644
+index 0000000000..1da7f1245f
+--- /dev/null
++++ b/sql/updates/auth/master/2026_09_27_00_auth.sql
+@@ -0,0 +1,16 @@
++--
++-- RBAC permission for `.bots spec` - show a bot's specialization, or set it
++-- (the damage-spec policy's operator override). A local (out-of-tree) permission
++-- in the reserved 1000+ range, linked to the administrator role (192) = security
++-- level 3 (SEC_ADMINISTRATOR), matching the other local commands. Console always
++-- has permission; the row exists so the command is also usable in-game by an
++-- administrator.
++--
++
++DELETE FROM `rbac_permissions` WHERE `id` = 1016;
++INSERT INTO `rbac_permissions` (`id`, `name`) VALUES
++(1016, 'Command: bots spec');
++
++DELETE FROM `rbac_linked_permissions` WHERE `id` = 192 AND `linkedId` = 1016;
++INSERT INTO `rbac_linked_permissions` (`id`, `linkedId`) VALUES
++(192, 1016);
+diff --git a/src/server/database/Database/Implementation/CharacterDatabase.cpp b/src/server/database/Database/Implementation/CharacterDatabase.cpp
+index 7c298ddfc3..6364fda3d0 100644
+--- a/src/server/database/Database/Implementation/CharacterDatabase.cpp
++++ b/src/server/database/Database/Implementation/CharacterDatabase.cpp
+@@ -911,6 +911,9 @@ void CharacterDatabaseConnection::DoPrepareStatements()
+     PrepareStatement(CHAR_UPS_BOT_ROSTER, "INSERT INTO character_bot_roster (guid, account_id, enabled) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE account_id = VALUES(account_id), enabled = VALUES(enabled)", CONNECTION_ASYNC);
+     PrepareStatement(CHAR_UPD_BOT_ROSTER_LOGIN, "UPDATE character_bot_roster SET last_login = NOW() WHERE guid = ?", CONNECTION_ASYNC);
+     PrepareStatement(CHAR_UPD_BOT_ROSTER_LOGOUT, "UPDATE character_bot_roster SET last_logout = NOW() WHERE guid = ?", CONNECTION_ASYNC);
++    // The specialization every roster bot carries (the damage-spec policy's
++    // diversity counts). `class` is a reserved word, hence the backticks.
++    PrepareStatement(CHAR_SEL_BOT_ROSTER_SPECS, "SELECT c.guid, c.`class`, c.primarySpecialization FROM characters c INNER JOIN character_bot_roster r ON r.guid = c.guid", CONNECTION_SYNCH);
+ 
+     // Bots (local): compiled guide routes (M2). One map row selects a guide per
+     // race/class/level band; the step query loads that guide's steps.
+diff --git a/src/server/database/Database/Implementation/CharacterDatabase.h b/src/server/database/Database/Implementation/CharacterDatabase.h
+index 97301ccae0..33e379b391 100644
+--- a/src/server/database/Database/Implementation/CharacterDatabase.h
++++ b/src/server/database/Database/Implementation/CharacterDatabase.h
+@@ -727,6 +727,12 @@ enum CharacterDatabaseStatements : uint32
+     CHAR_UPD_BOT_ROSTER_LOGIN,
+     CHAR_UPD_BOT_ROSTER_LOGOUT,
+ 
++    // Bots (local): the specialization each roster bot carries, for the
++    // damage-spec policy's diversity counts (`BotSpecMgr`). Joined against the
++    // roster so a human's characters, which share the `characters` table, are
++    // not counted as bots.
++    CHAR_SEL_BOT_ROSTER_SPECS,
++
+     // Bots (local): compiled guide routes (M2)
+     CHAR_SEL_BOT_GUIDE_MAP,
+     CHAR_SEL_BOT_GUIDE_STEPS,
+diff --git a/src/server/game/Accounts/RBAC.h b/src/server/game/Accounts/RBAC.h
+index 3dc558589c..a2578c24c8 100644
+--- a/src/server/game/Accounts/RBAC.h
++++ b/src/server/game/Accounts/RBAC.h
+@@ -773,6 +773,7 @@ enum RBACPermissions
+     RBAC_PERM_COMMAND_BOTS_CHROMIE_TIME                      = 1013,
+     RBAC_PERM_COMMAND_BOTS_SCALING                           = 1014,
+     RBAC_PERM_COMMAND_BOTS_DUNGEON                           = 1015,
++    RBAC_PERM_COMMAND_BOTS_SPEC                              = 1016,
+     RBAC_PERM_MAX
+ };
+ 
+diff --git a/src/server/game/Bots/BotAI.cpp b/src/server/game/Bots/BotAI.cpp
+index 9a82492104..f517363988 100644
+--- a/src/server/game/Bots/BotAI.cpp
++++ b/src/server/game/Bots/BotAI.cpp
+@@ -25,6 +25,7 @@
+ #include "BotTravelMgr.h"
+ #include "BotQuestMgr.h"
+ #include "BotRotationMgr.h"
++#include "BotSpecMgr.h"
+ #include "BotTalentMgr.h"
+ #include "Config.h"
+ #include "DB2Stores.h"
+@@ -237,6 +238,13 @@ void BotAI::UpdateAI(uint32 diff)
+         StopFollow();
+         return;
+     }
++    // Give a bot that never chose one a real damage specialization (the class's
++    // `Initial` placeholder ships no rotation and no talent build). Before the
++    // talent pass below, so the spec is already real when the compiled build for
++    // it is applied, and before the goal layers, so the rotation, autogearing and
++    // the combat posture all see the new spec on their next decision.
++    sBotSpecMgr->UpdateBot(me, diff);
++
+     // Re-evaluate only when level, real specialization or active config changes.
+     // The manager owns the bot-only guard and never queries the DB per tick.
+     sBotTalentMgr->UpdateBot(me);
+diff --git a/src/server/game/Bots/BotMgr.cpp b/src/server/game/Bots/BotMgr.cpp
+index a385e0c849..a4816c65ca 100644
+--- a/src/server/game/Bots/BotMgr.cpp
++++ b/src/server/game/Bots/BotMgr.cpp
+@@ -24,6 +24,7 @@
+ #include "BotPoolMgr.h"
+ #include "BotQuestMgr.h"
+ #include "BotRotationMgr.h"
++#include "BotSpecMgr.h"
+ #include "BotTalentMgr.h"
+ #include "BotTravelMgr.h"
+ #include "AccountMgr.h"
+@@ -144,6 +145,13 @@ void BotMgr::Initialize()
+     // loaded either way, so `.bots list` can report it.
+     sBotPoolMgr->Initialize();
+ 
++    // Load the roster's specializations for the damage-spec policy: the diversity
++    // counts come from the persisted roster, so this reads the same table the
++    // pool just loaded. After it, a bot that never chose a specialization and is
++    // still on the class's `Initial` placeholder gets a real damage one, chosen by
++    // class diversity (see BotSpecMgr).
++    sBotSpecMgr->Load();
++
+     // Load the known quest defects of the triage ledger (bot_problematic_quests).
+     // The writer needs the known set to tell a first sighting (which is logged at
+     // error level and inserted) from a repeat (which only counts up), so it is
+@@ -952,6 +960,7 @@ void BotMgr::LogoutBot(ObjectGuid guid)
+     _bagsEnsured.erase(guid);
+     sBotQuestMgr->StopBot(guid);
+     sBotRotationMgr->StopBot(guid);
++    sBotSpecMgr->StopBot(guid);
+     sBotTalentMgr->StopBot(guid);
+     sBotGearMgr->StopBot(guid);
+     sBotTravelMgr->StopBot(guid);
+diff --git a/src/server/game/Bots/BotRotationMgr.cpp b/src/server/game/Bots/BotRotationMgr.cpp
+index 404d417e51..f7802d55c7 100644
+--- a/src/server/game/Bots/BotRotationMgr.cpp
++++ b/src/server/game/Bots/BotRotationMgr.cpp
+@@ -680,52 +680,90 @@ uint32 BotRotationMgr::ApplyRoleSpec(Player* bot, uint8 lfgRole)
+     if (!specId)
+         return 0;
+ 
+-    ChrSpecializationEntry const* spec = sChrSpecializationStore.LookupEntry(specId);
+-    if (!spec)
+-        return 0;
+-
+     uint32 const current = uint32(bot->GetPrimarySpecialization());
+ 
+-    // The per-bot override is an explicit operator decision and stays
+-    // authoritative: the rotation already follows it (`GetRotationSpec` reads the
+-    // override before the specialization), so the specialization is deliberately
+-    // not moved out from under it. Specializing here would pair a spec with a
+-    // rotation the operator did not ask for - and a Fury list on a
+-    // Protection-specced warrior is a list of abilities its spec does not use.
+-    if (uint32 const pinned = GetStoredBotRotation(bot->GetGUID()))
++    switch (TakeSpecialization(bot, specId))
+     {
+-        // One line per (bot, level), the throttle the rest of this file uses: the
+-        // role assignment is re-checked every tick.
+-        ObjectGuid const guid = bot->GetGUID();
+-        if (_skipLogged[guid].insert(0xF0000010u).second)
+-            TC_LOG_INFO("bots", "Bot '{}' keeps its pinned rotation '{}' (spec stays '{}'); the LFG role '{}' does not respec it.",
+-                bot->GetName(), GetSpecName(pinned), GetSpecName(current), GetSpecName(specId));
+-        return current == specId ? specId : 0;
++        case BotSpecTake::Took:
++            TC_LOG_INFO("bots", "Bot '{}' (level {}, class {}) took specialization '{}' for its LFG role; primary specialization {} -> {}.",
++                bot->GetName(), bot->GetLevel(), uint32(bot->GetClass()), GetSpecName(specId), GetSpecName(current), GetSpecName(specId));
++            return specId;
++
++        case BotSpecTake::Already:
++            return specId;
++
++        // The per-bot override is an explicit operator decision and stays
++        // authoritative: the rotation already follows it (`GetRotationSpec` reads
++        // the override before the specialization), so the specialization is
++        // deliberately not moved out from under it. Specializing here would pair a
++        // spec with a rotation the operator did not ask for - and a Fury list on a
++        // Protection-specced warrior is a list of abilities its spec does not use.
++        case BotSpecTake::Pinned:
++        {
++            // One line per (bot, level), the throttle the rest of this file uses: the
++            // role assignment is re-checked every tick.
++            ObjectGuid const guid = bot->GetGUID();
++            if (_skipLogged[guid].insert(0xF0000010u).second)
++                TC_LOG_INFO("bots", "Bot '{}' keeps its pinned rotation '{}' (spec stays '{}'); the LFG role '{}' does not respec it.",
++                    bot->GetName(), GetSpecName(GetStoredBotRotation(guid)), GetSpecName(current), GetSpecName(specId));
++            return current == specId ? specId : 0;
++        }
++
++        // A respec is not done mid-fight (the core refuses a talent change in combat
++        // for the same reason). The caller re-checks every tick, so a role picked
++        // during a fight is applied as soon as it ends.
++        case BotSpecTake::InCombat:
++        {
++            // One line per (bot, level): the assignment is retried every tick.
++            ObjectGuid const guid = bot->GetGUID();
++            if (_skipLogged[guid].insert(0xF0000011u).second)
++                TC_LOG_DEBUG("bots", "Bot '{}' defers its LFG role's specialization '{}' until it leaves combat.",
++                    bot->GetName(), GetSpecName(specId));
++            return 0;
++        }
++
++        case BotSpecTake::Unavailable:
++        default:
++            return 0;
+     }
++}
+ 
+-    // Idempotent, and the path a re-apply on a later role change takes: the spec
+-    // is already the one the role needs, so only the rotation's spells are
+-    // re-taught (a level-up un-gates steps, a new rotation list may have been
+-    // loaded).
+-    if (current == specId)
++BotRotationMgr::BotSpecTake BotRotationMgr::TakeSpecialization(Player* bot, uint32 specId)
++{
++    if (!bot || !specId)
++        return BotSpecTake::Unavailable;
++
++    // Specializations do not exist before level 10, and the class baseline
++    // rotation is the pre-spec path: leave both alone (the core's own
++    // `InitTalentForLevel` resets the spec below `MIN_SPECIALIZATION_LEVEL`
++    // anyway).
++    if (bot->GetLevel() < BASELINE_MAX_LEVEL)
++        return BotSpecTake::Unavailable;
++
++    ChrSpecializationEntry const* spec = sChrSpecializationStore.LookupEntry(specId);
++    if (!spec || spec->ClassID != bot->GetClass())
++        return BotSpecTake::Unavailable;
++
++    // The per-bot override is an explicit operator decision and stays
++    // authoritative (see the `Pinned` note in `ApplyRoleSpec`).
++    if (GetStoredBotRotation(bot->GetGUID()))
++        return BotSpecTake::Pinned;
++
++    // Idempotent, and the path a re-apply takes: the spec is already the one
++    // asked for, so only the rotation's spells are re-taught (a level-up
++    // un-gates steps, a new rotation list may have been loaded).
++    if (uint32(bot->GetPrimarySpecialization()) == specId)
+     {
+         LearnRotationSpells(bot, specId);
+-        return specId;
++        return BotSpecTake::Already;
+     }
+ 
+     // A respec is not done mid-fight (the core refuses a talent change in combat
+     // for the same reason), and `ActivateTalentGroup` interrupts casts, drops
+     // pets and re-sends the action bars. The caller re-checks every tick, so a
+-    // role picked during a fight is applied as soon as it ends.
++    // spec picked during a fight is applied as soon as it ends.
+     if (bot->IsInCombat())
+-    {
+-        // One line per (bot, level): the assignment is retried every tick.
+-        ObjectGuid const guid = bot->GetGUID();
+-        if (_skipLogged[guid].insert(0xF0000011u).second)
+-            TC_LOG_DEBUG("bots", "Bot '{}' defers its LFG role's specialization '{}' until it leaves combat.",
+-                bot->GetName(), GetSpecName(specId));
+-        return 0;
+-    }
++        return BotSpecTake::InCombat;
+ 
+     // The core's own spec-change path: sets the primary specialization and the
+     // talent group, then learns the spec's kit (`LearnSpecializationSpells()` -
+@@ -734,15 +772,25 @@ uint32 BotRotationMgr::ApplyRoleSpec(Player* bot, uint8 lfgRole)
+     // `SPELL_EFFECT_TALENT_ACTIVATE_SPEC` reaches.
+     bot->ActivateTalentGroup(spec);
+ 
++    // `ActivateTalentGroup` returns early when the active talent group already is
++    // the spec's `OrderIndex` (`Player.cpp`), without touching the primary
++    // specialization. Report that as "could not take it" rather than as a change
++    // that did not happen; the caller's own bookkeeping reads the spec back.
++    if (uint32(bot->GetPrimarySpecialization()) != specId)
++        return BotSpecTake::Unavailable;
++
+     // ... and its rotation's spells *before* the rotation for that spec is
+     // selected, so the list that gets picked is one the bot can cast. Passives
+     // among the steps are proc providers and are learned all the same.
+     LearnRotationSpells(bot, specId);
+ 
+-    TC_LOG_INFO("bots", "Bot '{}' (level {}, class {}) took specialization '{}' for its LFG role; primary specialization {} -> {}.",
+-        bot->GetName(), bot->GetLevel(), uint32(bot->GetClass()), GetSpecName(specId), GetSpecName(current), GetSpecName(specId));
++    return BotSpecTake::Took;
++}
+ 
+-    return specId;
++uint32 BotRotationMgr::GetClassDefaultSpec(uint8 charClass) const
++{
++    auto itr = _classDefaultSpec.find(charClass);
++    return itr == _classDefaultSpec.end() ? 0 : itr->second;
+ }
+ 
+ Optional<uint32> BotRotationMgr::ParseRotationSpec(std::string_view text, Player const* bot, std::string& error) const
+diff --git a/src/server/game/Bots/BotRotationMgr.h b/src/server/game/Bots/BotRotationMgr.h
+index 97ec3b51fa..b26d633233 100644
+--- a/src/server/game/Bots/BotRotationMgr.h
++++ b/src/server/game/Bots/BotRotationMgr.h
+@@ -258,6 +258,48 @@ public:
+     /// baseline ("baseline") or "none".
+     static std::string GetSpecName(uint32 specId);
+ 
++    /// Why `TakeSpecialization` did or did not change the bot's specialization.
++    enum class BotSpecTake : uint8
++    {
++        Unavailable, ///< no bot / no such spec / below `BASELINE_MAX_LEVEL`
++        Pinned,      ///< the rotation override (`character_bot_rotation`) is authoritative
++        Already,     ///< the bot already has that specialization (the rotation spells are refreshed)
++        InCombat,    ///< deferred: a respec is not done mid-fight
++        Took         ///< `Player::ActivateTalentGroup` ran: the primary specialization changed
++    };
++
++    /// Take \a specId as the bot's primary specialization the way a real
++    /// character takes one: `Player::ActivateTalentGroup` sets the primary
++    /// specialization, the active talent group and the spec kit
++    /// (`LearnSpecializationSpells`), and the spec's compiled rotation spells are
++    /// taught with it. This is the one place a specialist is *chosen*, so
++    /// `ApplyRoleSpec` (the LFG role path) and the damage-spec policy
++    /// (`BotSpecMgr`) cannot drift; it is **not** a policy, only the mechanics.
++    ///
++    /// Refuses - and leaves the bot alone - when:
++    ///   * it is below `BASELINE_MAX_LEVEL` (specializations unlock at level 10) or
++    ///     \a specId is not a specialization of the bot's class;
++    ///   * its rotation is pinned by the operator
++    ///     (`.bots rotation <bot> <spec>`): the override is authoritative and the
++    ///     specialization is not moved out from under it;
++    ///   * it is in combat (`Player::ActivateTalentGroup` interrupts casts, drops
++    ///     pets and re-sends the action bars): the caller retries on a later tick.
++    ///
++    /// Idempotent: the current specialization returns `Already` after only
++    /// re-teaching its rotation spells, and `ActivateTalentGroup`'s own early
++    /// return (`ActiveTalentGroup == OrderIndex`) is reported as `Unavailable`
++    /// rather than a spec change that did not happen.
++    BotSpecTake TakeSpecialization(Player* bot, uint32 specId);
++
++    /// Whether compiled `bot_rotation` data covers \a specId (a spec without one
++    /// would trade a working rotation for a bot that only auto-attacks).
++    bool HasRotationForSpec(uint32 specId) const { return _stepsBySpec.find(specId) != _stepsBySpec.end(); }
++
++    /// The class's default rotation spec from `bot_rotation_spec` (0 when the
++    /// class has no row). The diversity policy's tie-break, and the same value
++    /// `GetRotationSpec` falls back to.
++    uint32 GetClassDefaultSpec(uint8 charClass) const;
++
+     bool IsLoaded() const { return _loaded; }
+ 
+ private:
+diff --git a/src/server/game/Bots/BotSpecMgr.cpp b/src/server/game/Bots/BotSpecMgr.cpp
+new file mode 100644
+index 0000000000..1870445cb8
+--- /dev/null
++++ b/src/server/game/Bots/BotSpecMgr.cpp
+@@ -0,0 +1,391 @@
++/*
++ * This file is part of the TrinityCore Project. See AUTHORS file for Copyright information
++ *
++ * This program is free software; you can redistribute it and/or modify it
++ * under the terms of the GNU General Public License as published by the
++ * Free Software Foundation; either version 2 of the License, or (at your
++ * option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful, but WITHOUT
++ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
++ * FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for
++ * more details.
++ *
++ * You should have received a copy of the GNU General Public License along
++ * with this program. If not, see <http://www.gnu.org/licenses/>.
++ */
++
++#include "BotSpecMgr.h"
++#include "BotRotationMgr.h"
++#include "CharacterDatabase.h"
++#include "Config.h"
++#include "DB2Stores.h"
++#include "Log.h"
++#include "Player.h"
++#include "SharedDefines.h"
++#include "StringFormat.h"
++#include "Timer.h"
++#include "WorldSession.h"
++#include <algorithm>
++#include <limits>
++
++namespace
++{
++    // How often a bot on the `Initial` placeholder is reconsidered. A login or a
++    // level-up is picked up within this window; the decision itself is one-shot
++    // per character (the state it acts on is gone afterwards).
++    constexpr uint32 SPEC_CHECK_INTERVAL_MS = 5000;
++
++    // The tally the choice is logged with: "4 arms, 1 fury" - the eligible damage
++    // specs of the class and how many of its bots each carries right now.
++    std::string DescribeCounts(BotSpecMgr const& mgr, uint8 charClass)
++    {
++        std::string counts;
++        for (uint32 specId : mgr.GetDamageSpecs(charClass))
++        {
++            if (!counts.empty())
++                counts.append(", ");
++            counts.append(Trinity::StringFormat("{} {}", mgr.GetSpecCount(charClass, specId), BotRotationMgr::GetSpecName(specId)));
++        }
++
++        return counts;
++    }
++}
++
++BotSpecMgr* BotSpecMgr::instance()
++{
++    static BotSpecMgr instance;
++    return &instance;
++}
++
++void BotSpecMgr::Load()
++{
++    _bots.clear();
++    _counts.clear();
++
++    // One query, at startup only: which specialization each persisted bot carries.
++    // The join against `character_bot_roster` is what keeps a human's own
++    // characters (which share the `characters` table) out of the counts.
++    CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_BOT_ROSTER_SPECS);
++    uint32 onDamage = 0;
++    if (PreparedQueryResult result = CharacterDatabase.Query(stmt))
++    {
++        do
++        {
++            Field* fields = result->Fetch();
++            ObjectGuid const guid = ObjectGuid::Create<HighGuid::Player>(fields[0].GetUInt64());
++            if (guid.IsEmpty())
++                continue;
++
++            uint8 const charClass = fields[1].GetUInt8();
++            uint32 const specId = fields[2].GetUInt32();
++
++            _bots[guid] = BotSpec{ charClass, specId };
++            ++_counts[charClass][specId];
++
++            ChrSpecializationEntry const* spec = sChrSpecializationStore.LookupEntry(specId);
++            if (spec && spec->GetRole() == ChrSpecializationRole::Dps
++                && spec->OrderIndex < INITIAL_SPECIALIZATION_INDEX)
++                ++onDamage;
++        } while (result->NextRow());
++    }
++
++    TC_LOG_INFO("bots", "Bot spec manager loaded {} roster bot(s), {} of them on a damage specialization.",
++        uint32(_bots.size()), onDamage);
++}
++
++bool BotSpecMgr::IsInitialSpec(Player const* bot)
++{
++    if (!bot)
++        return false;
++
++    uint32 const initial = GetInitialSpec(bot->GetClass());
++    return initial && uint32(bot->GetPrimarySpecialization()) == initial;
++}
++
++uint32 BotSpecMgr::GetInitialSpec(uint8 charClass)
++{
++    ChrSpecializationEntry const* spec = sDB2Manager.GetDefaultChrSpecializationForClass(charClass);
++    return spec ? spec->ID : 0;
++}
++
++std::vector<uint32> BotSpecMgr::GetDamageSpecs(uint8 charClass) const
++{
++    std::vector<uint32> specs;
++
++    // `OrderIndex` 0..3 are the selectable specializations; `INITIAL_SPECIALIZATION_INDEX`
++    // is the `Initial` pseudo-spec itself, which has no Single Button Assistant
++    // list and therefore no damage rotation to give a bot.
++    for (uint32 i = 0; i < INITIAL_SPECIALIZATION_INDEX; ++i)
++    {
++        ChrSpecializationEntry const* spec = sDB2Manager.GetChrSpecializationByIndex(charClass, i);
++        if (!spec)
++            continue;
++
++        if (spec->GetRole() != ChrSpecializationRole::Dps)
++            continue;
++
++        // A damage spec the compiler produced no rotation for would trade the
++        // class baseline for a bot that only auto-attacks.
++        if (!sBotRotationMgr->HasRotationForSpec(spec->ID))
++            continue;
++
++        specs.push_back(spec->ID);
++    }
++
++    return specs;
++}
++
++uint32 BotSpecMgr::GetSpecCount(uint8 charClass, uint32 specId) const
++{
++    auto perClass = _counts.find(charClass);
++    if (perClass == _counts.end())
++        return 0;
++
++    auto spec = perClass->second.find(specId);
++    return spec == perClass->second.end() ? 0 : spec->second;
++}
++
++uint32 BotSpecMgr::ChooseDamageSpec(uint8 charClass) const
++{
++    std::vector<uint32> const candidates = GetDamageSpecs(charClass);
++    if (candidates.empty())
++        return 0;
++
++    uint32 least = std::numeric_limits<uint32>::max();
++    for (uint32 specId : candidates)
++        least = std::min(least, GetSpecCount(charClass, specId));
++
++    // A tie resolves to the class's own default (`bot_rotation_spec` - the
++    // existing "which dps spec does this class use" decision, and the rotation a
++    // damage bot of the class already keeps) when it is one of the tied specs.
++    uint32 const classDefault = sBotRotationMgr->GetClassDefaultSpec(charClass);
++    if (classDefault && std::find(candidates.begin(), candidates.end(), classDefault) != candidates.end()
++        && GetSpecCount(charClass, classDefault) == least)
++        return classDefault;
++
++    // Else the first tied candidate in `OrderIndex` order - deterministic, so two
++    // agents reading the same roster reach the same answer.
++    for (uint32 specId : candidates)
++        if (GetSpecCount(charClass, specId) == least)
++            return specId;
++
++    return 0;
++}
++
++uint32 BotSpecMgr::GetKnownSpec(ObjectGuid guid) const
++{
++    auto itr = _bots.find(guid);
++    return itr == _bots.end() ? 0 : itr->second.Spec;
++}
++
++std::string BotSpecMgr::DescribeSpec(std::string const& name, uint32 charClass, uint32 primarySpec, uint32 rotationSpec) const
++{
++    std::string text = Trinity::StringFormat("Bot '{}': specialization '{}' ({}), rotation '{}'.",
++        name, BotRotationMgr::GetSpecName(primarySpec), primarySpec, BotRotationMgr::GetSpecName(rotationSpec));
++
++    std::vector<uint32> const candidates = GetDamageSpecs(charClass);
++    if (candidates.empty())
++        return text.append(Trinity::StringFormat(" Class {} has no damage specialization with a compiled rotation.", charClass));
++
++    // One line: the counts are what the diversity rule reads, and the pick is what
++    // it would do right now (only meaningful while the bot is still on `Initial`).
++    return text.append(Trinity::StringFormat(" Class {} damage specs: {}{}.", charClass, DescribeCounts(*this, uint8(charClass)),
++        (primarySpec && primarySpec == GetInitialSpec(uint8(charClass)))
++            ? Trinity::StringFormat("; auto pick '{}'", BotRotationMgr::GetSpecName(ChooseDamageSpec(uint8(charClass))))
++            : std::string()));
++}
++
++bool BotSpecMgr::IsRosterBot(ObjectGuid guid) const
++{
++    return _bots.find(guid) != _bots.end();
++}
++
++void BotSpecMgr::SyncBot(Player* bot)
++{
++    ObjectGuid const guid = bot->GetGUID();
++    uint8 const charClass = bot->GetClass();
++    uint32 const specId = uint32(bot->GetPrimarySpecialization());
++
++    auto itr = _bots.find(guid);
++    if (itr != _bots.end() && itr->second.Class == charClass && itr->second.Spec == specId)
++        return;
++
++    NoteSpec(guid, charClass, specId);
++}
++
++void BotSpecMgr::NoteSpec(ObjectGuid guid, uint8 charClass, uint32 specId)
++{
++    auto itr = _bots.find(guid);
++    if (itr != _bots.end())
++    {
++        BotSpec const previous = itr->second;
++        if (previous.Class == charClass && previous.Spec == specId)
++            return;
++
++        auto perClass = _counts.find(previous.Class);
++        if (perClass != _counts.end())
++        {
++            auto count = perClass->second.find(previous.Spec);
++            if (count != perClass->second.end())
++            {
++                if (count->second > 1)
++                    --count->second;
++                else
++                    perClass->second.erase(count);
++            }
++
++            if (perClass->second.empty())
++                _counts.erase(perClass);
++        }
++    }
++
++    _bots[guid] = BotSpec{ charClass, specId };
++    ++_counts[charClass][specId];
++}
++
++uint32 BotSpecMgr::AssignDamageSpec(Player* bot)
++{
++    uint8 const charClass = bot->GetClass();
++    uint32 const specId = ChooseDamageSpec(charClass);
++    if (!specId)
++        return 0;
++
++    ObjectGuid const guid = bot->GetGUID();
++    uint32 const current = uint32(bot->GetPrimarySpecialization());
++
++    // The tally is read before the change: it is the evidence of *why* this spec
++    // was the pick, and after `ActivateTalentGroup` the bot has already moved the
++    // count it was chosen with.
++    std::string const counts = DescribeCounts(*this, charClass);
++
++    if (sBotRotationMgr->TakeSpecialization(bot, specId) != BotRotationMgr::BotSpecTake::Took)
++        return 0;
++
++    NoteSpec(guid, charClass, specId);
++
++    TC_LOG_INFO("bots", "Bot '{}' took damage specialization '{}' (class {}: {}); primary specialization {} -> {}.",
++        bot->GetName(), BotRotationMgr::GetSpecName(specId), charClass, counts,
++        BotRotationMgr::GetSpecName(current), BotRotationMgr::GetSpecName(specId));
++
++    return specId;
++}
++
++void BotSpecMgr::UpdateBot(Player* bot, uint32 /*diff*/)
++{
++    if (!bot || !bot->GetSession() || !bot->GetSession()->IsBotSession())
++        return;
++
++    // Keep the roster counts current whatever changed the spec - the policy
++    // below, the LFG role path, or an operator command. Two map lookups.
++    SyncBot(bot);
++
++    if (!sConfigMgr->GetBoolDefault("Bot.Spec.AutoAssign", true))
++        return;
++
++    uint32 const now = getMSTime();
++    uint32& nextCheck = _nextCheckMs[bot->GetGUID()];
++    if (now < nextCheck)
++        return;
++    nextCheck = now + SPEC_CHECK_INTERVAL_MS;
++
++    // The one state this policy owns: a bot that never chose a specialization is
++    // still on the class's `Initial` pseudo-spec. A bot with a real one is never
++    // re-specced, whatever happens to the class counts.
++    if (!IsInitialSpec(bot))
++        return;
++
++    // Specializations unlock at level 10 (`BotRotationMgr::BASELINE_MAX_LEVEL`);
++    // below it the class baseline rotation is the right answer and the core's own
++    // `InitTalentForLevel` would reset anything taken anyway.
++    if (bot->GetLevel() < BotRotationMgr::BASELINE_MAX_LEVEL)
++        return;
++
++    // An operator-pinned rotation (`character_bot_rotation`) is authoritative: the
++    // rotation already follows it, so the specialization is not moved out from
++    // under it. Reported by `.bots spec <bot>` rather than re-logged every tick.
++    if (sBotRotationMgr->GetStoredBotRotation(bot->GetGUID()))
++        return;
++
++    AssignDamageSpec(bot);
++}
++
++void BotSpecMgr::StopBot(ObjectGuid guid)
++{
++    _nextCheckMs.erase(guid);
++}
++
++Optional<uint32> BotSpecMgr::SetSpec(Player* bot, uint32 specId, std::string& error)
++{
++    if (!bot)
++    {
++        error = "That bot is not logged in; `.bots spec` changes a live specialization (its rotation pin can be set offline with `.bots rotation`).";
++        return {};
++    }
++
++    uint8 const charClass = bot->GetClass();
++    SyncBot(bot);
++
++    // "auto": let the diversity policy pick. It only acts on a bot that never had
++    // a real specialization, which is the same rule the automatic half follows.
++    if (!specId)
++    {
++        if (!IsInitialSpec(bot))
++        {
++            error = Trinity::StringFormat("Bot '{}' already has specialization '{}'; only a bot on the initial placeholder is auto-assigned.",
++                bot->GetName(), BotRotationMgr::GetSpecName(uint32(bot->GetPrimarySpecialization())));
++            return {};
++        }
++
++        uint32 const chosen = AssignDamageSpec(bot);
++        if (!chosen)
++        {
++            error = Trinity::StringFormat("Bot '{}' could not be given a damage specialization (no eligible spec, in combat, or pinned?).",
++                bot->GetName());
++            return {};
++        }
++
++        return chosen;
++    }
++
++    ChrSpecializationEntry const* spec = sChrSpecializationStore.LookupEntry(specId);
++    if (!spec || spec->ClassID != charClass)
++    {
++        error = Trinity::StringFormat("Spec {} is not valid for '{}' (class {}).", specId, bot->GetName(), charClass);
++        return {};
++    }
++
++    if (!sBotRotationMgr->HasRotationForSpec(specId))
++    {
++        error = Trinity::StringFormat("No compiled rotation for '{}' (spec {}); the bot would only auto-attack.",
++            BotRotationMgr::GetSpecName(specId), specId);
++        return {};
++    }
++
++    switch (sBotRotationMgr->TakeSpecialization(bot, specId))
++    {
++        case BotRotationMgr::BotSpecTake::Took:
++            NoteSpec(bot->GetGUID(), charClass, specId);
++            TC_LOG_INFO("bots", "Bot '{}' (.bots spec) took specialization '{}' (class {}); {}",
++                bot->GetName(), BotRotationMgr::GetSpecName(specId), charClass, DescribeCounts(*this, charClass));
++            return specId;
++
++        case BotRotationMgr::BotSpecTake::Already:
++            return specId;
++
++        case BotRotationMgr::BotSpecTake::Pinned:
++            error = Trinity::StringFormat("Bot '{}' has a pinned rotation ('.bots rotation {} {}'); clear it first ('.bots rotation {} auto').",
++                bot->GetName(), bot->GetName(), BotRotationMgr::GetSpecName(sBotRotationMgr->GetStoredBotRotation(bot->GetGUID())), bot->GetName());
++            return {};
++
++        case BotRotationMgr::BotSpecTake::InCombat:
++            error = Trinity::StringFormat("Bot '{}' is in combat; retry out of combat.", bot->GetName());
++            return {};
++
++        case BotRotationMgr::BotSpecTake::Unavailable:
++        default:
++            error = Trinity::StringFormat("Bot '{}' (level {}) cannot take specialization '{}'.",
++                bot->GetName(), bot->GetLevel(), BotRotationMgr::GetSpecName(specId));
++            return {};
++    }
++}
+diff --git a/src/server/game/Bots/BotSpecMgr.h b/src/server/game/Bots/BotSpecMgr.h
+new file mode 100644
+index 0000000000..c5172ded44
+--- /dev/null
++++ b/src/server/game/Bots/BotSpecMgr.h
+@@ -0,0 +1,162 @@
++/*
++ * This file is part of the TrinityCore Project. See AUTHORS file for Copyright information
++ *
++ * This program is free software; you can redistribute it and/or modify it
++ * under the terms of the GNU General Public License as published by the
++ * Free Software Foundation; either version 2 of the License, or (at your
++ * option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful, but WITHOUT
++ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
++ * FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for
++ * more details.
++ *
++ * You should have received a copy of the GNU General Public License along
++ * with this program. If not, see <http://www.gnu.org/licenses/>.
++ */
++
++#ifndef TRINITYCORE_BOT_SPEC_MGR_H
++#define TRINITYCORE_BOT_SPEC_MGR_H
++
++#include "Define.h"
++#include "ObjectGuid.h"
++#include "Optional.h"
++#include <map>
++#include <string>
++#include <vector>
++
++class Player;
++
++/// The damage-specialization policy for bots that never chose one.
++///
++/// Bots never open the specialization UI, so a bot that was created and levelled
++/// by the framework keeps the class's `Initial` pseudo-spec
++/// (`ChrSpecialization.OrderIndex == INITIAL_SPECIALIZATION_INDEX`, id 1446 for a
++/// warrior and so on). That spec ships no Single Button Assistant list, so the
++/// rotation engine falls back to the class baseline forever and the compilers'
++/// per-spec data - the compiled rotation and the compiled talent build - is never
++/// reached. This manager gives such a bot a real **damage** specialization once,
++/// picking by class diversity so a class's bots spread over its damage specs
++/// instead of all converging on the class default.
++///
++/// The specialization itself is taken through `BotRotationMgr::TakeSpecialization`
++/// (the same `Player::ActivateTalentGroup` path the LFG role uses), so the spec
++/// kit, the compiled rotation and the operators' pins behave exactly as they do
++/// for a role assignment; the managers that follow (`BotTalentMgr` applies the
++/// compiled talent build for the new spec, `BotGearMgr` re-scores on its next
++/// pass) need no knowledge of this policy.
++///
++/// The counts the diversity rule reads come from the **persisted roster**
++/// (`characters` joined with `character_bot_roster`), loaded once and then kept
++/// current in memory as bots change spec - never a per-tick query. A bot is
++/// eligible only while its primary specialization still is the `Initial`
++/// pseudo-spec, so the decision is one-shot per character and a relog, a restart
++/// or a level-up never re-specs a bot that already has a real one.
++class TC_GAME_API BotSpecMgr
++{
++public:
++    static BotSpecMgr* instance();
++
++    BotSpecMgr(BotSpecMgr const&) = delete;
++    BotSpecMgr(BotSpecMgr&&) = delete;
++    BotSpecMgr& operator=(BotSpecMgr const&) = delete;
++    BotSpecMgr& operator=(BotSpecMgr&&) = delete;
++
++    /// Load the persisted roster's specializations into the in-memory counts.
++    /// Called once from `BotMgr::Initialize` (after the roster itself is loaded);
++    /// idempotent.
++    void Load();
++
++    /// Per-bot tick from `BotAI::UpdateAI`. Cheap every tick (a spec sync and a
++    /// cadence check); the actual decision runs at most once per
++    /// `SPEC_CHECK_INTERVAL_MS`. Gated by `Bot.Spec.AutoAssign` and run only for
++    /// a logged-in bot sitting on its class's `Initial` pseudo-spec.
++    void UpdateBot(Player* bot, uint32 diff);
++
++    /// Drop the per-bot cadence state (called from `BotMgr::LogoutBot`). The
++    /// spec bookkeeping is *not* dropped: the bot stays a roster bot whose
++    /// persisted specialization is what the counts describe.
++    void StopBot(ObjectGuid guid);
++
++    /// Whether \a bot still sits on its class's `Initial` pseudo-spec (the only
++    /// state this policy acts on).
++    static bool IsInitialSpec(Player const* bot);
++
++    /// \a charClass's class's `Initial` pseudo-spec id (0 for a class the client
++    /// data does not carry).
++    static uint32 GetInitialSpec(uint8 charClass);
++
++    /// The damage specializations of \a charClass that have a compiled rotation,
++    /// in `OrderIndex` order (`ChrSpecialization.Role == Dps`,
++    /// `OrderIndex < INITIAL_SPECIALIZATION_INDEX`). This is the candidate set
++    /// both the policy and `.bots spec` describe.
++    std::vector<uint32> GetDamageSpecs(uint8 charClass) const;
++
++    /// How many bots of \a charClass the persisted roster puts on \a specId.
++    uint32 GetSpecCount(uint8 charClass, uint32 specId) const;
++
++    /// The diversity pick for \a charClass right now: the eligible damage spec
++    /// carried by the fewest bots of that class. A tie resolves to the class
++    /// default from `bot_rotation_spec` when it is one of the tied candidates
++    /// (the existing "which dps spec does this class use" decision), else to the
++    /// lowest `OrderIndex`. 0 when the class has no eligible damage spec.
++    uint32 ChooseDamageSpec(uint8 charClass) const;
++
++    /// The last-known specialization of a roster bot (0 when the guid is not one
++    /// the roster snapshot covers). Used by `.bots spec` for an offline bot,
++    /// where no `Player` exists.
++    uint32 GetKnownSpec(ObjectGuid guid) const;
++
++    /// Whether \a guid is a bot of the persisted roster (as opposed to a human
++    /// character, which shares the `characters` table).
++    bool IsRosterBot(ObjectGuid guid) const;
++
++    /// `.bots spec <bot>`: one line naming the bot's specialization and rotation
++    /// plus the class's damage specs with the counts the policy would use.
++    std::string DescribeSpec(std::string const& name, uint32 charClass, uint32 primarySpec, uint32 rotationSpec) const;
++
++    /// `.bots spec <bot> <spec>`: set \a bot's primary specialization through the
++    /// same path the policy uses. \a specId must be a specialization of the bot's
++    /// class with a compiled rotation; 0 lets the diversity policy decide (which
++    /// only acts on a bot still on the `Initial` placeholder).
++    /// @return the specialization the bot ended up in; an empty optional on
++    ///         failure, with \a error set to a user-facing reason.
++    Optional<uint32> SetSpec(Player* bot, uint32 specId, std::string& error);
++
++private:
++    BotSpecMgr() = default;
++    ~BotSpecMgr() = default;
++
++    /// One bot's class + last-known primary specialization.
++    struct BotSpec
++    {
++        uint8 Class = 0;
++        uint32 Spec = 0;
++    };
++
++    /// Reconcile the in-memory counts with \a bot's live specialization (the
++    /// policy's own change, or one the LFG role path made - both must move the
++    /// counts). Cheap: two map lookups, no query.
++    void SyncBot(Player* bot);
++
++    /// Record \a guid's specialization, moving the class/spec counts when it
++    /// changed.
++    void NoteSpec(ObjectGuid guid, uint8 charClass, uint32 specId);
++
++    /// The single decision + application step, shared by the tick and
++    /// `.bots spec <bot> auto`.
++    /// @return the specialization \a bot ended up in (0 when nothing was taken).
++    uint32 AssignDamageSpec(Player* bot);
++
++    /// Cached spec of every roster bot, and the (class, spec) -> bot count the
++    /// diversity rule reads.
++    std::map<ObjectGuid, BotSpec> _bots;
++    std::map<uint8, std::map<uint32, uint32>> _counts;
++
++    /// Earliest next decision time per bot (the 5 s cadence).
++    std::map<ObjectGuid, uint32> _nextCheckMs;
++};
++
++#define sBotSpecMgr BotSpecMgr::instance()
++
++#endif // TRINITYCORE_BOT_SPEC_MGR_H
+diff --git a/src/server/scripts/Commands/cs_bots.cpp b/src/server/scripts/Commands/cs_bots.cpp
+index a26a075e92..af8f320a17 100644
+--- a/src/server/scripts/Commands/cs_bots.cpp
++++ b/src/server/scripts/Commands/cs_bots.cpp
+@@ -32,6 +32,7 @@ EndScriptData */
+ #include "BotPoolMgr.h"
+ #include "BotGearMgr.h"
+ #include "BotRotationMgr.h"
++#include "BotSpecMgr.h"
+ #include "CellImpl.h"
+ #include "CharacterCache.h"
+ #include "Chat.h"
+@@ -491,6 +492,7 @@ public:
+             { "list",   HandleBotsListCommand,   rbac::RBAC_PERM_COMMAND_BOTS_LIST,   Console::Yes },
+             { "goal",   HandleBotsGoalCommand,   rbac::RBAC_PERM_COMMAND_BOTS_GOAL,   Console::Yes },
+             { "rotation", HandleBotsRotationCommand, rbac::RBAC_PERM_COMMAND_BOTS_ROTATION, Console::Yes },
++            { "spec", HandleBotsSpecCommand, rbac::RBAC_PERM_COMMAND_BOTS_SPEC, Console::Yes },
+             { "problems", HandleBotsProblemsCommand, rbac::RBAC_PERM_COMMAND_BOTS_PROBLEMS, Console::Yes },
+             { "gear", HandleBotsGearCommand, rbac::RBAC_PERM_COMMAND_BOTS_GEAR, Console::Yes },
+             // The destination is read from the trailing text: the argument list
+@@ -706,6 +708,84 @@ public:
+         return false;
+     }
+ 
++    /// `.bots spec <botname> [<spec>]` - show a bot's specialization (and the
++    /// class's damage specs with the roster counts the automatic policy reads),
++    /// or set it through the same `Player::ActivateTalentGroup` path the policy
++    /// and the LFG roles use. `auto` lets the policy pick the diversity choice;
++    /// setting a spec while the bot's rotation is pinned is refused.
++    static bool HandleBotsSpecCommand(ChatHandler* handler, std::string_view botName, Optional<std::string_view> const& specArg)
++    {
++        std::string normalized(botName);
++        if (!normalizePlayerName(normalized))
++        {
++            handler->SendSysMessage("Invalid character name.");
++            handler->SetSentErrorMessage(true);
++            return false;
++        }
++
++        CharacterCacheEntry const* entry = sCharacterCache->GetCharacterCacheByName(normalized);
++        if (!entry)
++        {
++            handler->SendSysMessage(Trinity::StringFormat("No character named '{}' exists.", botName));
++            handler->SetSentErrorMessage(true);
++            return false;
++        }
++
++        Player* bot = nullptr;
++        if (WorldSession* session = sBotMgr->GetBotSession(entry->Guid))
++            bot = session->GetPlayer();
++
++        if (!bot && !sBotSpecMgr->IsRosterBot(entry->Guid))
++        {
++            handler->SendSysMessage(Trinity::StringFormat("Character '{}' is not a bot.", botName));
++            handler->SetSentErrorMessage(true);
++            return false;
++        }
++
++        if (!specArg)
++        {
++            uint32 const primary = bot ? uint32(bot->GetPrimarySpecialization()) : sBotSpecMgr->GetKnownSpec(entry->Guid);
++            uint32 const rotation = bot ? sBotRotationMgr->GetRotationSpec(bot)
++                                        : sBotRotationMgr->GetRotationSpecForClass(entry->Guid, entry->Class, entry->Level);
++            handler->SendSysMessage(sBotSpecMgr->DescribeSpec(normalized, entry->Class, primary, rotation));
++
++            if (uint32 const pinned = sBotRotationMgr->GetStoredBotRotation(entry->Guid))
++                handler->SendSysMessage(Trinity::StringFormat(
++                    "Rotation pinned by the operator ('{}'): the specialization is left alone; '.bots rotation {} auto' clears it.",
++                    BotRotationMgr::GetSpecName(pinned), normalized));
++            return true;
++        }
++
++        if (!bot)
++        {
++            handler->SendSysMessage(Trinity::StringFormat(
++                "Bot '{}' is not logged in; `.bots spec` changes a live specialization (only the rotation can be pinned offline, with `.bots rotation`).",
++                normalized));
++            handler->SetSentErrorMessage(true);
++            return false;
++        }
++
++        std::string error;
++        Optional<uint32> spec = sBotRotationMgr->ParseRotationSpec(*specArg, bot, error);
++        if (!spec)
++        {
++            handler->SendSysMessage(error);
++            handler->SetSentErrorMessage(true);
++            return false;
++        }
++
++        Optional<uint32> result = sBotSpecMgr->SetSpec(bot, *spec, error);
++        if (!result)
++        {
++            handler->SendSysMessage(error);
++            handler->SetSentErrorMessage(true);
++            return false;
++        }
++
++        handler->SendSysMessage(Trinity::StringFormat("Bot '{}' specialization: {}.", normalized, BotRotationMgr::GetSpecName(*result)));
++        return true;
++    }
++
+     /// `.bots gear <botname> [<limit>]` - what the autogear advisor thinks of the
+     /// items the bot is carrying (usability, score, the slot it would take and
+     /// whether it beats what is equipped there).
+diff --git a/src/server/worldserver/worldserver.conf.dist b/src/server/worldserver/worldserver.conf.dist
+index 64bed95bc5..67be53efc7 100644
+--- a/src/server/worldserver/worldserver.conf.dist
++++ b/src/server/worldserver/worldserver.conf.dist
+@@ -5261,6 +5261,31 @@ Bot.Rotation.LearnSpells = 1
+ 
+ Bot.Rotation.Debug = 0
+ 
++#
++#    Bot.Spec.AutoAssign
++#        Description: Give a bot that never chose one a real damage specialization.
++#                     A bot levelled by the framework keeps its class's `Initial`
++#                     placeholder (ChrSpecialization.OrderIndex = 4), which ships
++#                     no compiled rotation and no compiled talent build, so the
++#                     bot falls back to the class baseline rotation forever.
++#                     When enabled, a bot still on that placeholder is given one
++#                     of its class's damage specializations (ChrSpecialization
++#                     Role = Dps, compiled in `bot_rotation`) at login/level-up -
++#                     once, through Player::ActivateTalentGroup, so the spec kit
++#                     and the rotation come with it. The pick is the eligible
++#                     spec carried by the fewest bots of the class right now (the
++#                     roster is counted at startup and kept current in memory),
++#                     ties going to the class's `bot_rotation_spec` default, else
++#                     the lowest OrderIndex; the choice is logged with the counts.
++#                     A bot that already has a real specialization is never
++#                     re-specced, and neither is one whose rotation the operator
++#                     pinned with `.bots rotation <bot> <spec>`. The LFG role
++#                     path's own spec choice is unaffected. 0 disables the
++#                     automatic half (`.bots spec <bot> <spec>` still works).
++#        Default:     1 - (Enabled)
++
++Bot.Spec.AutoAssign = 1
++
+ #
+ #    Bot.CorpseRecovery.Enabled
+ #        Description: Bring a dead/ghost bot back to life after a short delay,
