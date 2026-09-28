@@ -5266,3 +5266,8 @@ available queued her and created nothing; a `Bot.AutoLogin.Max = 16` full-pool c
 nothing. The async run took 10–15 seconds across sweeps while other bots continued rotating. One observed Evoker had
 zero matching role-gear pieces in the available data and was still eligible under the dungeon's zero-min-gear gate;
 that gear-data gap remains distinct from seat generation.
+
+**User clarification (2026-09-27):** "One-shot" means the rune is consumed by its successful trigger: once its polymorph
+effect has fired, disable or remove that individual rune so it cannot cast again. It is a trap that disappears after
+triggering, not a persistent object that merely waits for another cast cycle. This clarifies item 171's acceptance
+condition; the explicit instruction not to work on it remains in force.
