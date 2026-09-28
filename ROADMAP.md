@@ -22,6 +22,9 @@ evidence, A/Bs and the traps — is verbatim in
 | 121 | **Twilight Highlands is an unspawned giver chain** (`28238 ← 27106 ← 27092 ← 27072`, zero spawns for its givers) **and the compiled guide has no accept step for 27092/27106 at all** — so that zone's `prereq_missing` cascade is world data plus a guide gap. |
 | 121 | **items absent from the item data**: quest 147's head **123** can never be taken because its `StartItem = 2223` has no `item_sparse` row. Not fixable from `local_sql_fixes/world/` (this branch reads items from the hotfix/DB2 import) — a DB2 re-import or an accepted gap. |
 | 69 | **the Dragon Isles instances are empty**: `world.creature` has 0 spawns for maps 2519/2516/2520/2527, so a party can enter Neltharus and find nothing to fight. |
+| 178 | **do open-world bots get a real specialization?** The talents are compiled and live, but a bot still on the `Initial` placeholder has no tree to fill — and those are the solo questing bots. A `.bots spec <bot> <spec>` plus a `Bot.Spec.*` policy is a small change; it also changes their rotation and autogear ruleset. |
+| 149 | **follower dungeons / party AI — worth starting?** It is the biggest remaining lever (the residual deaths of item 126 and every "the bots cannot run an instance" gap hang off it) and the largest piece of authoring on the list (a data-driven dungeon-driving engine, plus creature-follower authoring nobody has done). A go/no-go is yours. |
+| 84 | **priority call on the compiler's `\|invehicle` step**: carrying the marker turns every scene/vehicle guide leg into a step the controller skips instead of walking (the Cape chain's 1 868 yd walk is the worst case; the budget raise is the stopgap). Small, self-contained, affects only such legs. |
 
 ## Open items
 
@@ -45,19 +48,23 @@ Ordered by priority. "Delivered so far" names the half that already exists (deta
 | 88 | **the fill's proposal popup**, and the client/server desync that disables *Leave Queue* — needs a client (the same run as items 94/96/133/139) | item 92's stuck-claim clearing (patch 0150) |
 | — | **`Cosmetic Barrier Stalker` (196211)** needs a human's call: it is the third untargetable-hostile prop, it does damage (`AttackerStateUpdate: … for 205 dmg`), and nothing names what it should do. One decision, then it is a one-row fix like item 153's | — |
 
-## Live pressure (measured 2026-09-27)
+## Live pressure (measured 2026-09-28, after the batch promoted that morning)
 
-`characters.bot_problematic_quests`: 1 360 rows, **745 open** / 615 fixed. The open rows seen in
+`characters.bot_problematic_quests`: 1 543 rows, **920 open** / 623 fixed. The open rows seen in
 the last 3 hours, by reason:
 
-| reason | live 3 h | note |
-|---|---|---|
-| `prereq_missing` | 50 | the successor side of a blocked chain head — triage per head, not per row (item 108) |
-| `quest_declined` | 28 | a **correct skip** by design (items 48/67), not a defect |
-| `objective_no_credit` | 18 | item 99/113 class |
-| `step_kills_bot` | 14 | item 126 — the residual risky fights |
-| `quest_log_full` | 14 | 0 fixed although the sweeps shipped (item 151); worth a look |
-| other reasons | ≤ 2 each | `no_drop_source`, `objective_unreachable`, `quest_item_missing`, `accept_refused` |
+| reason | live 3 h | open | note |
+|---|---|---|---|
+| `prereq_missing` | 40 | 414 | the successor side of a blocked chain head — triage per head, not per row (item 108); the heads closed on 2026-09-27 were 26773/26809-26814/26599 classes (items 112/113, item 84) |
+| `objective_no_credit` | 18 | 111 | item 99/113 class — a spawn-less MONSTER objective, each needing its own credit path |
+| `quest_declined` | 12 | 136 | a **correct skip** by design (items 48/67), not a defect |
+| `step_kills_bot` | 8 | 132 | item 126 — the residual risky fights; the next lever is party support (item 149) |
+| `no_starter` | 5 | 8 | item 105's bucket; new rows after its closure want a look |
+| `objective_unreachable` | 4 | 14 | a walk that spent its travel budget (`Bot.Questing.TravelTimeout`, now 900 s) |
+| `accept_refused` | 3 | 43 | the core refused the accept itself |
+| `no_drop_source` | 2 | 22 | a `collect` step whose item has no loot table |
+| `quest_log_full` | **0** | 27 | item 151's sweeps hold — the 14 live-3h rows of 2026-09-27 are gone |
+
 
 ```bash
 # the ranking signal is recency, not cumulative hits (hits only accumulate; fixed=0 means
