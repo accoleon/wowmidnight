@@ -47,16 +47,16 @@ Ordered by priority. "Delivered so far" names the half that already exists (deta
 
 ## Live pressure (measured 2026-09-28, after the day's batch was promoted)
 
-`characters.bot_problematic_quests`: 1 560 rows, **922 open** / 638 fixed. The open rows seen in
+`characters.bot_problematic_quests`: 1 560 rows, **914 open** / 646 fixed. The open rows seen in
 the last 3 hours, by reason:
 
 | reason | live 3 h | open | note |
 |---|---|---|---|
-| `prereq_missing` | 30 | 406 | the successor side of a blocked chain head — triage per head, not per row (item 108); the heads closed on 2026-09-27 were 26773/26809-26814/26599 classes (items 112/113, item 84) |
+| `prereq_missing` | 29 | 406 | the successor side of a blocked chain head — triage per head, not per row (item 108); the heads closed on 2026-09-27 were 26773/26809-26814/26599 classes (items 112/113, item 84) |
 | `objective_no_credit` | 19 | 114 | item 99/113 class — a spawn-less MONSTER objective, each needing its own credit path |
 | `quest_declined` | 12 | 137 | a **correct skip** by design (items 48/67), not a defect |
 | `step_kills_bot` | 7 | 133 | item 126 — the residual risky fights; the next lever is party support (item 149) |
-| `no_starter` | 9 | 12 | item 105's bucket; new rows after its closure want a look |
+| `no_starter` | 4 | 4 | item 105's bucket; new rows after its closure want a look |
 | `objective_unreachable` | 5 | 15 | a walk that spent its travel budget (`Bot.Questing.TravelTimeout`, now 900 s) |
 | `accept_refused` | 3 | 43 | the core refused the accept itself |
 | `no_drop_source` | 2 | 22 | a `collect` step whose item has no loot table |
