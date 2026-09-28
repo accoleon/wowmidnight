@@ -5271,3 +5271,9 @@ that gear-data gap remains distinct from seat generation.
 effect has fired, disable or remove that individual rune so it cannot cast again. It is a trap that disappears after
 triggering, not a persistent object that merely waits for another cast cycle. This clarifies item 171's acceptance
 condition; the explicit instruction not to work on it remains in force.
+
+**The manual cleanup did not survive the next re-stand (2026-09-27).** After a later image promotion/restart, the same
+group was present again: `groups.guid=1` (`leaderGuid=2`), `group_member` again held human guid 2 plus bots 6/10/33/34,
+and `lfg_data` again held dungeon 2332/state 5. `.bots dungeon status` showed those four bots back in `dungeon 2332`.
+This falsifies the assumption that deleting the rows while the server is down is durable across every restart; the
+stale-run slice now has this as a repeated repro, not just the original report.
