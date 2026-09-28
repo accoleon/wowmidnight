@@ -5187,3 +5187,31 @@ Trailbot as Dps, Levelbot as Dps` - before the fix the same bot stayed `queued` 
 **The group path is [INFERENCE]** from the measured live defect (the slice cannot form the dissolve-and-hand-back
 sequence); everything the fix reads is the finder's own state, and the leave is only taken while the bot is
 `LFG_STATE_QUEUED`, ungrouped and its entry matches no live wait.
+
+
+### 131. The assist's own-victim hypothesis: reproduced on purpose, then refuted (2026-09-27, slice `assistgate`)
+
+The hypothesis was that the in-instance assist keys on the *bot's own* victim, so a member fighting elsewhere is assisted by nobody.
+Measured, it is the exact behaviour of the **pre-patch-0152** code (`git show fbf0ef7445^:src/server/game/Bots/BotAI.cpp`):
+`ResolvePartyAssistTarget` derived every decision from `anchor->GetVictim()`, `anchor->getAttackers()` and `me->getAttackers()` -
+the follow anchor plus the bot's own skin, nothing else - and `UpdatePartyAssist` bailed out entirely without an anchor.
+
+Fixture: Wailing Caverns (map 43) reduced to ONE `Deviate Ravager` spawn (entry 3636, guid 251378); group of four with
+Everard as leader, Furybot/Levelbot/Trailbot as followers, all staged 31.9-35 yd away; Trailbot dropped on the creature.
+
+```
+A (the pre-0152 body restored in the slice; rebuilt, same fixture):
+  "Bot 'Trailbot' assists 'Everard': attacking 'Deviate Ravager' (entry 3636) - it is attacking the bot itself"   x4
+  assist lines naming anybody but Trailbot: 0
+  "Bot 'Trailbot' DIED: killer 'Deviate Ravager' (entry 3636, level 31) ... "                                      x4
+  while the others logged "is in melee range of 'Deviate Ravager': 31.9 yd ... threat 0.0" - idle
+
+B (the current tree, identical fixture):
+  "Bot 'Furybot' assists 'Trailbot': attacking 'Deviate Ravager' (entry 3636) - it is attacking a party member"
+  "Bot 'Levelbot' assists 'Furybot': attacking 'Deviate Ravager' (entry 3636) - a party member's victim"
+  "Bot 'Everard' assists 'Furybot': attacking 'Deviate Ravager' (entry 3636) - a party member's victim"
+```
+
+So the gate the item described *was* real, is **already fixed** by patch 0152 (the in-instance assist is the party's, not the
+follow anchor's - item 87/133's delivery), and item 131 needs no code: it is a *no-defect* record, closed with the A/B
+above (evidence kept at `stacks/assistgate-logs-20260927-194959/`, `bash extract.sh` reprints the windows).

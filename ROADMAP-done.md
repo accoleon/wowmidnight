@@ -128,6 +128,7 @@ promoted; its record is in the narrative.
 | 127 | the LFG fills a human's group with no manual invites | patch 0151 |
 | 128 | what level a viewer sees on instance creatures, and the guard verdict re-derived | world SQL `2026_09_27_06` |
 | 129 | the LFG group lifecycle when a human leaves | patch 0151 |
+| 131 | the assist's own-victim hypothesis **refuted**: the anchor-scoped resolution it describes was the pre-patch-0152 behaviour, restored on purpose in a slice and measured (a member dropped on a mob alone: 4 assist lines, every one "it is attacking the bot itself", 0 naming a party member, 4 solo deaths while three members stood 32 yd away idle) while the current tree assists the party's fights ("a party member's victim"); no code change | patch 0152; slice `assistgate` |
 | 132 | the live pressure (one zone) triaged | world SQL `2026_09_27_07`; characters SQL `2026_09_27_07` |
 | 133 | the assist fix verified on a human-anchored party | slice `AssistLiveVerify`; patch 0152 |
 | 134 | `Leymor`'s binding data (the 3D arena boundary) | patch 0153 |
