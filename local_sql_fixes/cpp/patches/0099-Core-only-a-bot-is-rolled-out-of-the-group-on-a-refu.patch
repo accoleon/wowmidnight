@@ -1,4 +1,4 @@
-From 6eadb002292d0e20b91db40749455015bfca19cd Mon Sep 17 00:00:00 2001
+From 97399915a3e4622965de5977018161a493c1835e Mon Sep 17 00:00:00 2001
 From: accoleon <accoleon@gmail.com>
 Date: Sat, 26 Sep 2026 15:20:40 -0700
 Subject: [PATCH] Core: only a bot is rolled out of the group on a refused LFG
@@ -16,7 +16,7 @@ raised exactly this trade-off in its own gaps and offered this narrowing.
  1 file changed, 11 insertions(+), 2 deletions(-)
 
 diff --git a/src/server/game/DungeonFinding/LFGMgr.cpp b/src/server/game/DungeonFinding/LFGMgr.cpp
-index 2ee5fbeab0..b21a01a31a 100644
+index aac863bf1e..b5488fd24f 100644
 --- a/src/server/game/DungeonFinding/LFGMgr.cpp
 +++ b/src/server/game/DungeonFinding/LFGMgr.cpp
 @@ -1487,12 +1487,21 @@ void LFGMgr::TeleportPlayer(Player* player, bool out, bool fromOpcode /*= false*

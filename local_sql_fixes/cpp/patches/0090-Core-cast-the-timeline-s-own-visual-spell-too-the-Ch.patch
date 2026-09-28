@@ -1,4 +1,4 @@
-From 9291cdc10be9cccaa172d8eaa99121aa05c7ee21 Mon Sep 17 00:00:00 2001
+From abef121437483041793e01f6d0a9ba0aaab99f75 Mon Sep 17 00:00:00 2001
 From: accoleon <accoleon@gmail.com>
 Date: Sat, 26 Sep 2026 14:37:24 -0700
 Subject: [PATCH] Core: cast the timeline's own visual spell too (the Chromie
@@ -18,10 +18,10 @@ SpellXSpellVisual row, 1153218 and 832117 have none.
  1 file changed, 13 insertions(+)
 
 diff --git a/src/server/game/Entities/Player/Player.cpp b/src/server/game/Entities/Player/Player.cpp
-index 7770732cb8..d3da4a4d6c 100644
+index 7597684226..c0397d4eb3 100644
 --- a/src/server/game/Entities/Player/Player.cpp
 +++ b/src/server/game/Entities/Player/Player.cpp
-@@ -31947,6 +31947,19 @@ void Player::CastChromieTimeSpell(int32 expansionId)
+@@ -32039,6 +32039,19 @@ void Player::CastChromieTimeSpell(int32 expansionId)
          itr->second, expansionId, GetName());
      CastSpell(this, itr->second, true);
  

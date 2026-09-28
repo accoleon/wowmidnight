@@ -1,4 +1,4 @@
-From 68620e7e6733473c98d54b2680b7a08f49bda887 Mon Sep 17 00:00:00 2001
+From 2d467094f16b5de75260528936588abb855697ee Mon Sep 17 00:00:00 2001
 From: accoleon <accoleon@gmail.com>
 Date: Sat, 26 Sep 2026 14:29:28 -0700
 Subject: [PATCH] Core: a Chromie Time selection casts the era's selection
@@ -39,10 +39,10 @@ index a76702f2be..3754f42ac8 100644
                  Player::GetChromieTimeEraName(expansionId > 0 ? uint32(sUIChromieTimeExpansionInfoStore.AssertEntry(uint32(expansionId))->ExpansionMask) : 0));
              return true;
 diff --git a/src/server/game/Entities/Player/Player.cpp b/src/server/game/Entities/Player/Player.cpp
-index 0f91c6f782..9403aeddc0 100644
+index 4800304efb..99a5131364 100644
 --- a/src/server/game/Entities/Player/Player.cpp
 +++ b/src/server/game/Entities/Player/Player.cpp
-@@ -31864,6 +31864,44 @@ void Player::SetChromieTime(int32 expansionId)
+@@ -31956,6 +31956,44 @@ void Player::SetChromieTime(int32 expansionId)
      PhasingHandler::OnConditionChange(this);
  }
  
@@ -88,10 +88,10 @@ index 0f91c6f782..9403aeddc0 100644
  {
      // Read the current flags, modify, and write them back as a whole
 diff --git a/src/server/game/Entities/Player/Player.h b/src/server/game/Entities/Player/Player.h
-index c019736b3e..2c41b57f52 100644
+index dfd4cd15b1..e4a31ef4e7 100644
 --- a/src/server/game/Entities/Player/Player.h
 +++ b/src/server/game/Entities/Player/Player.h
-@@ -2438,6 +2438,14 @@ class TC_GAME_API Player final : public Unit, public GridObject<Player>
+@@ -2496,6 +2496,14 @@ class TC_GAME_API Player final : public Unit, public GridObject<Player>
          // expansionId is a UIChromieTimeExpansionInfo record id (NOT an Expansions enum value); 0 clears.
          void SetChromieTime(int32 expansionId);
          void SetChromieTimeConditionalFlags(bool enabled);

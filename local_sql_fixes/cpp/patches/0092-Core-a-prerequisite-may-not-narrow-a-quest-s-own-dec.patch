@@ -1,4 +1,4 @@
-From fd6d3660fed85789f1fa4229972eb69e397d3b3e Mon Sep 17 00:00:00 2001
+From 8b77df1607d777038685336b2f0a80aaae43f434 Mon Sep 17 00:00:00 2001
 From: accoleon <accoleon@gmail.com>
 Date: Sat, 26 Sep 2026 14:42:50 -0700
 Subject: [PATCH] Core: a prerequisite may not narrow a quest's own declared
@@ -119,10 +119,10 @@ index 2e50296e79..c2975796d0 100644
      /// target of the step the controller just entered, and log them
      /// (Bot.Travel.Estimates; see BotTravelMgr). Called once per step entry next
 diff --git a/src/server/game/Entities/Player/Player.cpp b/src/server/game/Entities/Player/Player.cpp
-index d3da4a4d6c..b780be62d9 100644
+index c0397d4eb3..d0a58bc4e6 100644
 --- a/src/server/game/Entities/Player/Player.cpp
 +++ b/src/server/game/Entities/Player/Player.cpp
-@@ -15516,6 +15516,22 @@ bool Player::SatisfyQuestPreviousQuest(Quest const* qInfo, bool msg) const
+@@ -15594,6 +15594,22 @@ bool Player::SatisfyQuestPreviousQuest(Quest const* qInfo, bool msg) const
          return true;
  
      uint32 prevId = std::abs(qInfo->GetPrevQuestId());

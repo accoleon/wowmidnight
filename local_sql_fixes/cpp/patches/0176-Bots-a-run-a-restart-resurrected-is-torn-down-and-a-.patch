@@ -1,4 +1,4 @@
-From 5ffce84c8914ffa846e66a42cf54ede4429aa018 Mon Sep 17 00:00:00 2001
+From bdcc2a7b1bce76d472831197d991a04e32821e1e Mon Sep 17 00:00:00 2001
 From: accoleon <accoleon@gmail.com>
 Date: Sun, 27 Sep 2026 20:37:14 -0700
 Subject: [PATCH] Bots: a run a restart resurrected is torn down, and a bot
@@ -500,7 +500,7 @@ index 2144c95349..12bb119505 100644
      /// their own map and group (`CheckStuckHumanState`); absent while the claim
      /// and the world agree.
 diff --git a/src/server/game/DungeonFinding/LFGMgr.cpp b/src/server/game/DungeonFinding/LFGMgr.cpp
-index ba49312a00..2c3834fe9d 100644
+index b9155f9622..6d20f35ad5 100644
 --- a/src/server/game/DungeonFinding/LFGMgr.cpp
 +++ b/src/server/game/DungeonFinding/LFGMgr.cpp
 @@ -92,6 +92,9 @@ void LFGMgr::_LoadFromDB(Field* fields, ObjectGuid guid)

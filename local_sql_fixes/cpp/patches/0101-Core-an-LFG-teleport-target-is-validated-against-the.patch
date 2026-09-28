@@ -1,4 +1,4 @@
-From d16f9ff1ffe344db49de5d65e5c1b95dd6ffdad8 Mon Sep 17 00:00:00 2001
+From d6bc1a1b1ebf5ab66d89df19a50f9f3a3ab16c6b Mon Sep 17 00:00:00 2001
 From: accoleon <accoleon@gmail.com>
 Date: Sat, 26 Sep 2026 15:49:01 -0700
 Subject: [PATCH] Core: an LFG teleport target is validated against the map at
@@ -51,7 +51,7 @@ no longer exist.
  2 files changed, 46 insertions(+), 5 deletions(-)
 
 diff --git a/src/server/game/DungeonFinding/LFGMgr.cpp b/src/server/game/DungeonFinding/LFGMgr.cpp
-index b21a01a31a..b294d302a7 100644
+index b5488fd24f..73eaef181b 100644
 --- a/src/server/game/DungeonFinding/LFGMgr.cpp
 +++ b/src/server/game/DungeonFinding/LFGMgr.cpp
 @@ -223,6 +223,7 @@ void LFGMgr::LoadLFGDungeons()

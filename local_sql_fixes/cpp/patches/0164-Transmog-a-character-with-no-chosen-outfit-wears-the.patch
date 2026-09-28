@@ -1,4 +1,4 @@
-From 41a03045d2e9c0afc3549e4302f32c49977395f6 Mon Sep 17 00:00:00 2001
+From 89e36393895b02caca9a2f399a07f476c5c59444 Mon Sep 17 00:00:00 2001
 From: accoleon <accoleon@gmail.com>
 Date: Sun, 27 Sep 2026 14:54:22 -0700
 Subject: [PATCH] Transmog: a character with no chosen outfit wears the
@@ -14,10 +14,10 @@ Fix: when the active outfit id is 0 or not owned, fall back to the DB2 outfit fl
  3 files changed, 17 insertions(+)
 
 diff --git a/src/server/game/Entities/Player/Player.cpp b/src/server/game/Entities/Player/Player.cpp
-index 4d0f26b820..d247a1d403 100644
+index 6da602d942..4d06839136 100644
 --- a/src/server/game/Entities/Player/Player.cpp
 +++ b/src/server/game/Entities/Player/Player.cpp
-@@ -17914,6 +17914,13 @@ void Player::_LoadTransmogOutfits(PreparedQueryResult setsResult, PreparedQueryR
+@@ -17992,6 +17992,13 @@ void Player::_LoadTransmogOutfits(PreparedQueryResult setsResult, PreparedQueryR
          }
      }
  

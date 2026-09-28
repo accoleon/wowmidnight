@@ -1,4 +1,4 @@
-From 433fa051698180c2893a9f7bc3e5da57767953a1 Mon Sep 17 00:00:00 2001
+From 5341b5891dab509b132f7e8af9dc989dc7f723c7 Mon Sep 17 00:00:00 2001
 From: accoleon <accoleon@gmail.com>
 Date: Sat, 26 Sep 2026 00:36:24 -0700
 Subject: [PATCH] Bots: Chromie Time (Timewalking Campaigns) server support
@@ -634,7 +634,7 @@ index 3d3736d549..dca8b3bfa3 100644
  {
      uint32 ID;
 diff --git a/src/server/game/DungeonFinding/LFGMgr.cpp b/src/server/game/DungeonFinding/LFGMgr.cpp
-index 2b2d3bb2fd..640536b726 100644
+index f1484ae07e..e094c8467e 100644
 --- a/src/server/game/DungeonFinding/LFGMgr.cpp
 +++ b/src/server/game/DungeonFinding/LFGMgr.cpp
 @@ -1759,6 +1759,12 @@ LfgLockMap LFGMgr::GetLockedDungeons(ObjectGuid guid)
@@ -685,10 +685,10 @@ index c293bfcf0d..fdc28e2489 100644
          void TeleportPlayer(Player* player, bool out, bool fromOpcode = false);
          /// Inits new proposal to boot a player
 diff --git a/src/server/game/Entities/Player/Player.cpp b/src/server/game/Entities/Player/Player.cpp
-index 66eb5b424e..0f91c6f782 100644
+index 370eb8759a..4800304efb 100644
 --- a/src/server/game/Entities/Player/Player.cpp
 +++ b/src/server/game/Entities/Player/Player.cpp
-@@ -2293,6 +2293,18 @@ void Player::GiveLevel(uint8 level)
+@@ -2375,6 +2375,18 @@ void Player::GiveLevel(uint8 level)
      if (IsMaxLevel())
          UpdateCriteria(CriteriaType::ReachMaxLevel);
  
@@ -707,7 +707,7 @@ index 66eb5b424e..0f91c6f782 100644
      PushQuests();
  
      sScriptMgr->OnPlayerLevelChanged(this, oldLevel);
-@@ -14159,7 +14171,10 @@ void Player::OnGossipSelect(WorldObject* source, int32 gossipOptionId, uint32 me
+@@ -14237,7 +14249,10 @@ void Player::OnGossipSelect(WorldObject* source, int32 gossipOptionId, uint32 me
              break;
          case GossipOptionNpc::GarrisonRecruitment: // NYI
              break;
@@ -719,7 +719,7 @@ index 66eb5b424e..0f91c6f782 100644
              break;
          case GossipOptionNpc::RuneforgeLegendaryCrafting: // NYI
              break;
-@@ -17969,7 +17984,7 @@ bool Player::LoadFromDB(ObjectGuid guid, CharacterDatabaseQueryHolder const& hol
+@@ -18047,7 +18062,7 @@ bool Player::LoadFromDB(ObjectGuid guid, CharacterDatabaseQueryHolder const& hol
          // "totalKills, todayKills, yesterdayKills, chosenTitle, watchedFaction, drunk, "
          // "health, power1, power2, power3, power4, power5, power6, power7, power8, power9, power10, instance_id, activeTalentGroup, lootSpecId, exploredZones, knownTitles, actionBars, "
          // "raidDifficulty, legacyRaidDifficulty, fishingSteps, honor, honorLevel, honorRestState, honorRestBonus, numRespecs, "
@@ -728,7 +728,7 @@ index 66eb5b424e..0f91c6f782 100644
          // "FROM characters c LEFT JOIN character_fishingsteps cfs ON c.guid = cfs.guid WHERE c.guid = ?", CONNECTION_ASYNC);
  
          ObjectGuid::LowType guid;
-@@ -18049,6 +18064,7 @@ bool Player::LoadFromDB(ObjectGuid guid, CharacterDatabaseQueryHolder const& hol
+@@ -18127,6 +18142,7 @@ bool Player::LoadFromDB(ObjectGuid guid, CharacterDatabaseQueryHolder const& hol
          int32 personalTabardBackgroundColor;
          int32 transmogOutfitEquippedId;
          bool transmogOutfitLocked;
@@ -736,7 +736,7 @@ index 66eb5b424e..0f91c6f782 100644
  
          explicit PlayerLoadData(Field const* fields)
          {
-@@ -18132,6 +18148,7 @@ bool Player::LoadFromDB(ObjectGuid guid, CharacterDatabaseQueryHolder const& hol
+@@ -18210,6 +18226,7 @@ bool Player::LoadFromDB(ObjectGuid guid, CharacterDatabaseQueryHolder const& hol
              personalTabardBackgroundColor = fields[i++].GetInt32();
              transmogOutfitEquippedId = fields[i++].GetInt32();
              transmogOutfitLocked = fields[i++].GetBool();
@@ -744,7 +744,7 @@ index 66eb5b424e..0f91c6f782 100644
          }
  
      } fields(result->Fetch());
-@@ -18267,6 +18284,32 @@ bool Player::LoadFromDB(ObjectGuid guid, CharacterDatabaseQueryHolder const& hol
+@@ -18345,6 +18362,32 @@ bool Player::LoadFromDB(ObjectGuid guid, CharacterDatabaseQueryHolder const& hol
      //Other way is to saves m_team into characters table.
      SetFactionForRace(GetRace());
  
@@ -777,7 +777,7 @@ index 66eb5b424e..0f91c6f782 100644
      // load home bind and check in same time class/race pair, it used later for restore broken positions
      if (!_LoadHomeBind(holder.GetPreparedResult(PLAYER_LOGIN_QUERY_LOAD_HOME_BIND)))
          return false;
-@@ -20573,6 +20616,7 @@ void Player::SaveToDB(LoginDatabaseTransaction loginTransaction, CharacterDataba
+@@ -20651,6 +20694,7 @@ void Player::SaveToDB(LoginDatabaseTransaction loginTransaction, CharacterDataba
          stmt->setInt32(index++, m_playerData->PersonalTabard->BackgroundColor);
          stmt->setInt32(index++, m_activePlayerData->TransmogMetadata->TransmogOutfitID);
          stmt->setBool(index++, m_activePlayerData->TransmogMetadata->Locked);
@@ -785,7 +785,7 @@ index 66eb5b424e..0f91c6f782 100644
      }
      else
      {
-@@ -20724,6 +20768,7 @@ void Player::SaveToDB(LoginDatabaseTransaction loginTransaction, CharacterDataba
+@@ -20802,6 +20846,7 @@ void Player::SaveToDB(LoginDatabaseTransaction loginTransaction, CharacterDataba
          stmt->setInt32(index++, m_playerData->PersonalTabard->BackgroundColor);
          stmt->setInt32(index++, m_activePlayerData->TransmogMetadata->TransmogOutfitID);
          stmt->setBool(index++, m_activePlayerData->TransmogMetadata->Locked);
@@ -793,7 +793,7 @@ index 66eb5b424e..0f91c6f782 100644
  
          // Index
          stmt->setUInt64(index, GetGUID().GetCounter());
-@@ -25040,6 +25085,12 @@ void Player::SendInitialPacketsBeforeAddToMap()
+@@ -25118,6 +25163,12 @@ void Player::SendInitialPacketsBeforeAddToMap()
      initialSetup.ServerExpansionLevel = sWorld->getIntConfig(CONFIG_EXPANSION);
      SendDirectMessage(initialSetup.Write());
  
@@ -806,7 +806,7 @@ index 66eb5b424e..0f91c6f782 100644
      SetMovedUnit(this);
  }
  
-@@ -31773,3 +31824,147 @@ bool Player::CanExecutePendingSpellCastRequest()
+@@ -31865,3 +31916,147 @@ bool Player::CanExecutePendingSpellCastRequest()
  
      return true;
  }
@@ -955,7 +955,7 @@ index 66eb5b424e..0f91c6f782 100644
 +    return {};
 +}
 diff --git a/src/server/game/Entities/Player/Player.h b/src/server/game/Entities/Player/Player.h
-index 85dc110ba1..c019736b3e 100644
+index c644c18df1..dfd4cd15b1 100644
 --- a/src/server/game/Entities/Player/Player.h
 +++ b/src/server/game/Entities/Player/Player.h
 @@ -130,6 +130,11 @@ namespace WorldPackets
@@ -970,7 +970,7 @@ index 85dc110ba1..c019736b3e 100644
      namespace Traits
      {
          struct TraitConfig;
-@@ -2424,6 +2429,22 @@ class TC_GAME_API Player final : public Unit, public GridObject<Player>
+@@ -2482,6 +2487,22 @@ class TC_GAME_API Player final : public Unit, public GridObject<Player>
          static Team TeamForRace(uint8 race);
          static TeamId TeamIdForRace(uint8 race);
          static uint8 GetFactionGroupForRace(uint8 race);
@@ -1090,7 +1090,7 @@ index 16b7f8463d..f18a367aab 100644
 +}
  }
 diff --git a/src/server/game/Server/Packets/MiscPackets.h b/src/server/game/Server/Packets/MiscPackets.h
-index 5df03d8c2f..cffe22a833 100644
+index 72ebd8a4e3..b947932aef 100644
 --- a/src/server/game/Server/Packets/MiscPackets.h
 +++ b/src/server/game/Server/Packets/MiscPackets.h
 @@ -1044,6 +1044,48 @@ namespace WorldPackets

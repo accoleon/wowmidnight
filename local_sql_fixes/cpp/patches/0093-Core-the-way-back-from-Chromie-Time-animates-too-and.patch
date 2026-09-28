@@ -1,4 +1,4 @@
-From c1ca7e285f7456d9fa5311efe8835d160c4b1a58 Mon Sep 17 00:00:00 2001
+From 1f4ad51a64d2e9b58cf310c9f05ecb5d88f75b07 Mon Sep 17 00:00:00 2001
 From: accoleon <accoleon@gmail.com>
 Date: Sat, 26 Sep 2026 14:45:20 -0700
 Subject: [PATCH] Core: the way back from Chromie Time animates too, and only
@@ -17,10 +17,10 @@ lingering incomplete breadcrumb would otherwise block its own era's next offer.
  1 file changed, 30 insertions(+)
 
 diff --git a/src/server/game/Entities/Player/Player.cpp b/src/server/game/Entities/Player/Player.cpp
-index b780be62d9..78385028a6 100644
+index d0a58bc4e6..d2d813679b 100644
 --- a/src/server/game/Entities/Player/Player.cpp
 +++ b/src/server/game/Entities/Player/Player.cpp
-@@ -31915,6 +31915,21 @@ void Player::OfferChromieTimeIntroQuest(int32 expansionId)
+@@ -32007,6 +32007,21 @@ void Player::OfferChromieTimeIntroQuest(int32 expansionId)
              continue;
  
          uint32 const questId = (GetTeam() == ALLIANCE) ? intro.AllianceQuest : intro.HordeQuest;
@@ -42,7 +42,7 @@ index b780be62d9..78385028a6 100644
          Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
          if (!quest)
              return;
-@@ -31931,6 +31946,13 @@ void Player::OfferChromieTimeIntroQuest(int32 expansionId)
+@@ -32023,6 +32038,13 @@ void Player::OfferChromieTimeIntroQuest(int32 expansionId)
      }
  }
  
@@ -56,7 +56,7 @@ index b780be62d9..78385028a6 100644
  void Player::CastChromieTimeSpell(int32 expansionId)
  {
      // The client data maps a timeline (a UIChromieTimeExpansionInfo record id) to the spell that
-@@ -31976,6 +31998,14 @@ void Player::CastChromieTimeSpell(int32 expansionId)
+@@ -32068,6 +32090,14 @@ void Player::CastChromieTimeSpell(int32 expansionId)
              CastSpell(this, uint32(entry->SpellID), true);
          }
  

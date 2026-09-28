@@ -1,4 +1,4 @@
-From 93374431b23bf2f3d645d5d4951a8d71500ef1af Mon Sep 17 00:00:00 2001
+From 7d3feffd484e922a7ba801d84b50d419ca1abc56 Mon Sep 17 00:00:00 2001
 From: accoleon <accoleon@gmail.com>
 Date: Sat, 26 Sep 2026 15:16:36 -0700
 Subject: [PATCH] Core: a refused LFG teleport rolls the member back out of the
@@ -33,7 +33,7 @@ No queue or proposal logic is touched; the member simply returns to where JoinLf
  1 file changed, 27 insertions(+), 2 deletions(-)
 
 diff --git a/src/server/game/DungeonFinding/LFGMgr.cpp b/src/server/game/DungeonFinding/LFGMgr.cpp
-index 97a720c3a9..2ee5fbeab0 100644
+index 4b7e43583f..aac863bf1e 100644
 --- a/src/server/game/DungeonFinding/LFGMgr.cpp
 +++ b/src/server/game/DungeonFinding/LFGMgr.cpp
 @@ -1031,8 +1031,12 @@ void LFGMgr::MakeNewGroup(LfgProposal const& proposal)

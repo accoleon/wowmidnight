@@ -1,4 +1,4 @@
-From fc0fcdd0dd4dad6710bf70364c14254ff09b76a9 Mon Sep 17 00:00:00 2001
+From 9dec6e34ec065875e287842e313f5157d71e3256 Mon Sep 17 00:00:00 2001
 From: DeathCascade <bot@local>
 Date: Sun, 27 Sep 2026 14:29:15 -0700
 Subject: [PATCH] Bots: a retreat runs to a safe place, a blocked line is
@@ -488,10 +488,10 @@ index f33d108fa7..5e4bde4064 100644
          uint32 RetreatMoveMs = 0;
          uint32 RetreatLogMs = 0;
 diff --git a/src/server/game/Entities/Player/Player.cpp b/src/server/game/Entities/Player/Player.cpp
-index 398812d511..9a9dff20c6 100644
+index c3f35f67b8..c3f5862434 100644
 --- a/src/server/game/Entities/Player/Player.cpp
 +++ b/src/server/game/Entities/Player/Player.cpp
-@@ -624,6 +624,14 @@ uint32 Player::EnvironmentalDamage(EnviromentalDamage type, uint32 damage)
+@@ -736,6 +736,14 @@ uint32 Player::EnvironmentalDamage(EnviromentalDamage type, uint32 damage)
      if (IsImmuneToEnvironmentalDamage())
          return 0;
  
@@ -507,10 +507,10 @@ index 398812d511..9a9dff20c6 100644
  
      // Absorb, resist some environmental damage type
 diff --git a/src/server/game/Entities/Unit/Unit.cpp b/src/server/game/Entities/Unit/Unit.cpp
-index c8502dc439..a029099929 100644
+index 805fea4acd..d49a02642c 100644
 --- a/src/server/game/Entities/Unit/Unit.cpp
 +++ b/src/server/game/Entities/Unit/Unit.cpp
-@@ -11295,6 +11295,18 @@ void Unit::SetMeleeAnimKitId(uint16 animKitId)
+@@ -11297,6 +11297,18 @@ void Unit::SetMeleeAnimKitId(uint16 animKitId)
      if (attacker && !attacker->IsInMap(victim))
          attacker = nullptr;
  

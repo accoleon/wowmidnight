@@ -1,4 +1,4 @@
-From bb7a543838d5086bd1a0c708c265a2966d0bb54b Mon Sep 17 00:00:00 2001
+From 78c6d8b2178f534aa861defb0b8ac06d9ccca632 Mon Sep 17 00:00:00 2001
 From: accoleon <accoleon@gmail.com>
 Date: Sat, 26 Sep 2026 10:21:14 -0700
 Subject: [PATCH] Bots: the dungeon finder offers the random pool again
@@ -80,7 +80,7 @@ areatrigger/`lfg_dungeon_template` row (data, out of scope), and 3143 stays
  1 file changed, 10 insertions(+), 7 deletions(-)
 
 diff --git a/src/server/game/DungeonFinding/LFGMgr.cpp b/src/server/game/DungeonFinding/LFGMgr.cpp
-index 640536b726..be3fac9e77 100644
+index e094c8467e..ba99b4a0d9 100644
 --- a/src/server/game/DungeonFinding/LFGMgr.cpp
 +++ b/src/server/game/DungeonFinding/LFGMgr.cpp
 @@ -200,7 +200,7 @@ void LFGMgr::LoadLFGDungeons()

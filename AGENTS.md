@@ -59,20 +59,21 @@ Compose, per <https://trinitycore.info/install/Core-Installation/Docker>.
 
 ## TL;DR / Current status
 
-> **Status (2026-09-28).** The series is **183 patches** at `bots` `e0574a5767`, every one
+> **Status (2026-09-28).** The series is **188 patches** at `bots` `71c8a597a0c9`, every one
 > published **and committed** in this repository, and it still applies cleanly to
-> `origin/master` (`7fd1b8105496`; the local `master` is 17 behind — `./work.sh rebase`). The
-> live image and worldserver run `TrinityCore rev. e0574a576739` (built 2026-09-28); the batch
-> promoted with it is the compiled combat talents, the rogue poison classes, the dungeon-tank
-> threat priority, the stale-run teardown and the Cape vision chain (items 84, 175-179). 23 bots
+> `origin/master` (`edabc454d0`; the local `master` is level with it). The
+> live image and worldserver run `TrinityCore rev. edabc454d02b+` (built 2026-09-28) — that master
+> plus the whole series; the batch promoted with it is the dungeon goal (patches 0186/0188, item
+> 49), the damage-spec policy (0187, item 178) and two guide-step give-ups — a step whose item has
+> no loot source anywhere, and the `objective_no_credit` bucket (0184/0185). 23 bots
 > were online at last read. Open work and
 > decisions waiting on you: [`ROADMAP.md`](ROADMAP.md). Delivered items: [`ROADMAP-done.md`](ROADMAP-done.md).
 
 | Component | Status |
 |---|---|
-| TrinityCore source (`trinitycore/`) | ✅ `origin/master` = `7fd1b8105496`; the framework is on `bots` = `e0574a5767` — a **183-patch series** that applies cleanly to `origin/master` (the local `master` is 17 behind — `./work.sh rebase`) |
-| Docker image | ✅ `trinitycore/trinitycore:local` and live `worldserver` = `e0574a576739` (built 2026-09-28), with patch **0183** |
-| Bot framework (latest batch, patches 0174–0183) | ✅ dungeon-tank threat priority and melee posture; a persisted dungeon run with no human torn down and a stranded bot sent home; one lethal + one non-lethal rogue poison; the compiled Zygor leveling talent builds applied per spec; an auto-complete quest turned in from the player; the Cape vision chain's world data; the travel budget raised to cover a 1 868 yd guide walk |
+| TrinityCore source (`trinitycore/`) | ✅ `origin/master` = `edabc454d0` (the local `master` is level with it); the framework is on `bots` = `71c8a597a0c9` — an **188-patch series** that applies cleanly to `origin/master` |
+| Docker image | ✅ `trinitycore/trinitycore:local` and live `worldserver` = `edabc454d02b+` (built 2026-09-28: `edabc454d0` + the whole 188-patch series) |
+| Bot framework (latest batch, patches 0184–0188) | ✅ a step whose item has no loot source anywhere gives its quest up at the step instead of walking the travel budget (0184); the `objective_no_credit` ledger bucket stops mis-attributing unspawned givers (0185); the dungeon goal — an in-instance party tank-pulls, assists, loots and advances (0186, 0188; item 49); the damage-spec policy, a bot that never chose a specialization takes the class's least-represented damage one (0187; item 178) |
 | Per-slice stacks (parallel agents) | ✅ `./stack.sh` + `./dev-loop.sh --stack` + `./work.sh integrate\|promote` ([docs/dev-stacks.md](docs/dev-stacks.md)) — portless stacks on btrfs-reflinked DB clones |
 | Client-data queries | ✅ `dev-tools/wowdb2` (and the `wow_db2` oh-my-pi tool): 374 DB2 layouts, drift-checked |
 | MySQL 8.0 (`wowmidnight-db`) | ✅ running, healthy |
@@ -112,12 +113,12 @@ The neighbouring AzerothCore stack keeps the original `3724`/`8085`/`3306`/`7878
 
 A second, independent workstream in this repository: a **server-side player bot framework**
 for TrinityCore master, shipped as an **out-of-tree C++ patch series** in
-`local_sql_fixes/cpp/patches/` (rebased on `master` `6155a12ae8f4`). It runs on top of the
+`local_sql_fixes/cpp/patches/` (rebased on `master` `edabc454d0`). It runs on top of the
 existing Midnight stack; the base server instructions above are unaffected unless
 `Bot.Enabled` is on.
 
 > **Packaging (current: the 2026-09-24 hybrid workflow).** The framework is developed on a local
-> **`bots`** branch in `trinitycore/` (HEAD `e0574a5767`, **183 commits**, promoted to the live stack
+> **`bots`** branch in `trinitycore/` (HEAD `71c8a597a0c9`, **188 commits**, promoted to the live stack
 > 2026-09-28) and **published** as the
 > out-of-tree series `local_sql_fixes/cpp/patches/` by `local_sql_fixes/cpp/work.sh publish`
 > (`integrate` replays `slice/*` branches onto `bots` first; `promote` rebuilds the image and
@@ -131,9 +132,11 @@ existing Midnight stack; the base server instructions above are unaffected unles
 > `cape84verify`, `poisonpac`) were **integrated into `bots` and torn down** (`./stack.sh rm <name>` —
 > the branches survive, and each teardown kept its logs in `stacks/<name>-logs-<stamp>/`), so no slice
 > is running: the live stack is the only one with containers. `stacks/db-template` was then
-> re-snapshotted from the live state (`./stack.sh template --with-db-stop`, now revision
+> re-snapshotted from the live state (`./stack.sh template --with-db-stop`, at revision
 > `e0574a5767`, 183 patches) so a new slice starts with the talent rows, the Cape world data and the
-> current roster instead of the 2026-09-26 template.
+> current roster instead of the 2026-09-26 template. The live stack has since moved on
+> (2026-09-28 master pull: `71c8a597a0c9`, 188 patches), so a slice that needs the newest logic, world
+> SQL or roster rows wants another `./stack.sh template --with-db-stop` first.
 
 > **Open work lives in [`ROADMAP.md`](ROADMAP.md)** (status: what is still open and what it
 > needs, plus the decisions waiting on you) and **the delivered items in
@@ -175,10 +178,10 @@ existing Midnight stack; the base server instructions above are unaffected unles
 
 ### Status
 
-Current state — series tip **0183** (`bots` `e0574a5767`, **183 patches**, all published and all
+Current state — series tip **0188** (`bots` `71c8a597a0c9`, **188 patches**, all published and all
 committed in this repository). The live image and running worldserver print
-`TrinityCore rev. e0574a576739` (built 2026-09-28). `origin/master` is `7fd1b8105496`, the local
-`master` is 17 behind (`./work.sh rebase`), and the series applies cleanly to `origin/master`.
+`TrinityCore rev. edabc454d02b+` (built 2026-09-28: master `edabc454d0` plus the whole series). The
+local `master` is `edabc454d0` — level with `origin/master` — and the series applies cleanly to it.
 
 **Delivered:** [`ROADMAP-done.md`](ROADMAP-done.md) — one line and one artifact per item.
 **Open:** [`ROADMAP.md`](ROADMAP.md) — what is left and what it needs, plus the decisions waiting

@@ -1,4 +1,4 @@
-From ed9a421346dae18f45986e9cbf91ca3fb9ee4753 Mon Sep 17 00:00:00 2001
+From 5152fcd02e6c8afa26e0b5f9666204959efb87f1 Mon Sep 17 00:00:00 2001
 From: accoleon <accoleon@gmail.com>
 Date: Wed, 23 Sep 2026 23:01:11 -0700
 Subject: [PATCH] Bots: per-bot AI loop (follow group leader)
@@ -233,10 +233,10 @@ index 4ec28e3377..09ba99eee4 100644
      /// Called on world shutdown.
      void Shutdown();
 diff --git a/src/server/game/Entities/Player/Player.h b/src/server/game/Entities/Player/Player.h
-index ccd6e08a72..85dc110ba1 100644
+index a0b27f4fed..c644c18df1 100644
 --- a/src/server/game/Entities/Player/Player.h
 +++ b/src/server/game/Entities/Player/Player.h
-@@ -1241,6 +1241,11 @@ class TC_GAME_API Player final : public Unit, public GridObject<Player>
+@@ -1300,6 +1300,11 @@ class TC_GAME_API Player final : public Unit, public GridObject<Player>
  
          PlayerAI* AI() const { return reinterpret_cast<PlayerAI*>(GetAI()); }
  

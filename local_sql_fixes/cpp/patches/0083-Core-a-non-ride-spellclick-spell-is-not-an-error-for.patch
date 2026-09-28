@@ -1,4 +1,4 @@
-From dd69faa7a798f938f24d2d1baa1a1f1a13c6779a Mon Sep 17 00:00:00 2001
+From 180f38c7a645e7a29ca83d0e3aea0d7cbd29558e Mon Sep 17 00:00:00 2001
 From: accoleon <accoleon@gmail.com>
 Date: Sat, 26 Sep 2026 13:40:17 -0700
 Subject: [PATCH] Core: a non-ride spellclick spell is not an error for a
@@ -15,10 +15,10 @@ RideSpellID case (a genuine misconfiguration) stays an error.
  1 file changed, 8 insertions(+), 1 deletion(-)
 
 diff --git a/src/server/game/Entities/Unit/Unit.cpp b/src/server/game/Entities/Unit/Unit.cpp
-index 993321d19f..c8502dc439 100644
+index b06ddf67d7..805fea4acd 100644
 --- a/src/server/game/Entities/Unit/Unit.cpp
 +++ b/src/server/game/Entities/Unit/Unit.cpp
-@@ -12775,7 +12775,14 @@ bool Unit::HandleSpellClick(Unit* clicker, int8 seatId, uint32 spellId, TriggerC
+@@ -12777,7 +12777,14 @@ bool Unit::HandleSpellClick(Unit* clicker, int8 seatId, uint32 spellId, TriggerC
              if (!spellClickInfo)
                  TC_LOG_ERROR("sql.sql", "RideSpell {} specified in vehicle_accessory or vehicle_template_accessory is not a valid vehicle enter aura!", spellId);
              else

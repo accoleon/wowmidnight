@@ -1,4 +1,4 @@
-From 16caa2e730b013e2306905614d5707c9e09ac3f0 Mon Sep 17 00:00:00 2001
+From 93698d9cb2f9b792da51b2507c7ab6a2291ca48c Mon Sep 17 00:00:00 2001
 From: accoleon <accoleon@gmail.com>
 Date: Sat, 26 Sep 2026 14:53:02 -0700
 Subject: [PATCH] Core: the era intro quests are cleaned up on the way back
@@ -19,10 +19,10 @@ both users) so the helper and the offer share one copy.
  1 file changed, 53 insertions(+), 29 deletions(-)
 
 diff --git a/src/server/game/Entities/Player/Player.cpp b/src/server/game/Entities/Player/Player.cpp
-index 9bc70280a6..b1fd61fc45 100644
+index c3d4b15978..90c01d483e 100644
 --- a/src/server/game/Entities/Player/Player.cpp
 +++ b/src/server/game/Entities/Player/Player.cpp
-@@ -31898,6 +31898,51 @@ void Player::SetChromieTime(int32 expansionId)
+@@ -31990,6 +31990,51 @@ void Player::SetChromieTime(int32 expansionId)
      PhasingHandler::OnConditionChange(this);
  }
  
@@ -74,7 +74,7 @@ index 9bc70280a6..b1fd61fc45 100644
  void Player::OfferChromieTimeIntroQuest(int32 expansionId)
  {
      if (expansionId <= 0)
-@@ -31913,41 +31958,16 @@ void Player::OfferChromieTimeIntroQuest(int32 expansionId)
+@@ -32005,41 +32050,16 @@ void Player::OfferChromieTimeIntroQuest(int32 expansionId)
      // (e.g. 65436 mask 6130900294268439629 = Alliance while 65435 is 12261800583900083122 = Horde;
      // 85026 is both-faction). Retail's Chromie *tells* the character where to go, so the quest is
      // handed over rather than offered by a starter relation - AddQuestAndCheckCompletion needs none.
@@ -120,7 +120,7 @@ index 9bc70280a6..b1fd61fc45 100644
          Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
          if (!quest)
              return;
-@@ -31973,6 +31993,10 @@ static constexpr uint32 CHROMIE_PRESENT_VISUAL_SPELL = 335595;
+@@ -32065,6 +32085,10 @@ static constexpr uint32 CHROMIE_PRESENT_VISUAL_SPELL = 335595;
  
  void Player::CastChromieTimeSpell(int32 expansionId)
  {

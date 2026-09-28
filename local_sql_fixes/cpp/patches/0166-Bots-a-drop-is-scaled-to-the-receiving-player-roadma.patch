@@ -1,4 +1,4 @@
-From e9f09692b20b5f2f480e84da72ba8579614bc40e Mon Sep 17 00:00:00 2001
+From f760e277ae44811a68410aeb8fd3e1c15c2085a4 Mon Sep 17 00:00:00 2001
 From: slice <slice@local>
 Date: Sun, 27 Sep 2026 14:44:48 -0700
 Subject: [PATCH] Bots: a drop is scaled to the receiving player (roadmap item
@@ -108,10 +108,10 @@ index eddeb0faf9..a191a369b7 100644
          uint32 GetItemLimitCategory() const { return _bonusData.LimitCategory; }
  
 diff --git a/src/server/game/Entities/Player/Player.cpp b/src/server/game/Entities/Player/Player.cpp
-index d247a1d403..398812d511 100644
+index 4d06839136..c3f35f67b8 100644
 --- a/src/server/game/Entities/Player/Player.cpp
 +++ b/src/server/game/Entities/Player/Player.cpp
-@@ -11341,7 +11341,7 @@ Item* Player::StoreNewItem(ItemPosCountVec const& pos, uint32 itemId, bool updat
+@@ -11419,7 +11419,7 @@ Item* Player::StoreNewItem(ItemPosCountVec const& pos, uint32 itemId, bool updat
          if (bonusListIDs)
              item->SetBonuses(*bonusListIDs);
  

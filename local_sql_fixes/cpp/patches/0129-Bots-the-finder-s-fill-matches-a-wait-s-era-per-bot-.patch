@@ -1,4 +1,4 @@
-From 434b312c274629f76275de9637b793b08b3200a3 Mon Sep 17 00:00:00 2001
+From 3251b07352d8654b3b2c4e7fe99cab1ccb3f50d4 Mon Sep 17 00:00:00 2001
 From: omp <omp@local>
 Date: Sun, 27 Sep 2026 00:33:40 -0700
 Subject: [PATCH] Bots: the finder's fill matches a wait's era per bot (roadmap
@@ -711,7 +711,7 @@ index b05ea9d0df..3d8ce28d4d 100644
      BotMgr() = default;
  
 diff --git a/src/server/game/DungeonFinding/LFGMgr.cpp b/src/server/game/DungeonFinding/LFGMgr.cpp
-index 2537d24a2b..0e2ad726bf 100644
+index 669a8d0661..0c48de1ac6 100644
 --- a/src/server/game/DungeonFinding/LFGMgr.cpp
 +++ b/src/server/game/DungeonFinding/LFGMgr.cpp
 @@ -2474,6 +2474,15 @@ uint32 LFGMgr::GetLFGDungeonEntry(uint32 id)

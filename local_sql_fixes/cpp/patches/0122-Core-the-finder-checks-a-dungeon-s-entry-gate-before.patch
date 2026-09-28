@@ -1,4 +1,4 @@
-From 097bb4230126f340327fff1b5c2f66e90488f7dc Mon Sep 17 00:00:00 2001
+From be77f6614642dce0c21661b442d83d2effaf2ac0 Mon Sep 17 00:00:00 2001
 From: omp <omp@local>
 Date: Sat, 26 Sep 2026 23:50:24 -0700
 Subject: [PATCH] Core: the finder checks a dungeon's entry gate before it
@@ -39,7 +39,7 @@ relog.
  2 files changed, 96 insertions(+), 8 deletions(-)
 
 diff --git a/src/server/game/DungeonFinding/LFGMgr.cpp b/src/server/game/DungeonFinding/LFGMgr.cpp
-index bfc40e49b0..2537d24a2b 100644
+index 011d3ddb96..669a8d0661 100644
 --- a/src/server/game/DungeonFinding/LFGMgr.cpp
 +++ b/src/server/game/DungeonFinding/LFGMgr.cpp
 @@ -16,6 +16,7 @@

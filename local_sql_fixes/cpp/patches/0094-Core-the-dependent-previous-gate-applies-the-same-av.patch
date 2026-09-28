@@ -1,4 +1,4 @@
-From 3ffcaf23e011433ffd7d8b6c9834af66321a6c39 Mon Sep 17 00:00:00 2001
+From a2ea38e3efc157de0611cce1ed7f6ede1fb64635 Mon Sep 17 00:00:00 2001
 From: accoleon <accoleon@gmail.com>
 Date: Sat, 26 Sep 2026 14:45:57 -0700
 Subject: [PATCH] Core: the dependent-previous gate applies the same
@@ -15,10 +15,10 @@ would still be Alliance-blocked by the Horde-only 26340 despite declaring itself
  1 file changed, 18 insertions(+)
 
 diff --git a/src/server/game/Entities/Player/Player.cpp b/src/server/game/Entities/Player/Player.cpp
-index 78385028a6..9bc70280a6 100644
+index d2d813679b..c3d4b15978 100644
 --- a/src/server/game/Entities/Player/Player.cpp
 +++ b/src/server/game/Entities/Player/Player.cpp
-@@ -15558,6 +15558,24 @@ bool Player::SatisfyQuestDependentPreviousQuests(Quest const* qInfo, bool msg) c
+@@ -15636,6 +15636,24 @@ bool Player::SatisfyQuestDependentPreviousQuests(Quest const* qInfo, bool msg) c
      if (qInfo->DependentPreviousQuests.empty())
          return true;
  

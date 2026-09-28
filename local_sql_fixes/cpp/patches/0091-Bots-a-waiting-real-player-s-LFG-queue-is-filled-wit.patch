@@ -1,4 +1,4 @@
-From 5390fe4dd1482b4f450a41124d985a61f1bae8b6 Mon Sep 17 00:00:00 2001
+From bfcca35cea9cd0ae6e3e03ff9c5fb4a82f68c454 Mon Sep 17 00:00:00 2001
 From: accoleon <accoleon@gmail.com>
 Date: Sat, 26 Sep 2026 14:33:45 -0700
 Subject: [PATCH] Bots: a waiting real player's LFG queue is filled with bots
@@ -1015,7 +1015,7 @@ index 4f214ad997..5daf9322d7 100644
      /// the time before which they are not tried again, so a party with one locked
      /// member seats a replacement instead of retrying the locked bot forever.
 diff --git a/src/server/game/DungeonFinding/LFGMgr.cpp b/src/server/game/DungeonFinding/LFGMgr.cpp
-index 64b75b77ec..97a720c3a9 100644
+index b17fbe5504..4b7e43583f 100644
 --- a/src/server/game/DungeonFinding/LFGMgr.cpp
 +++ b/src/server/game/DungeonFinding/LFGMgr.cpp
 @@ -1748,15 +1748,64 @@ uint32 LFGMgr::GetDungeonMapId(ObjectGuid guid)

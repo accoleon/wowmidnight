@@ -1,4 +1,4 @@
-From e1dc2c72b015266c6b372549bdfd49c08323e92b Mon Sep 17 00:00:00 2001
+From fd0dda834e2ffa6893ef6cd76cff7535f3fbe9b6 Mon Sep 17 00:00:00 2001
 From: accoleon <accoleon@gmail.com>
 Date: Sun, 27 Sep 2026 11:27:00 -0700
 Subject: [PATCH] Bots: the LFG run a human leaves ends with them - re-queue or
@@ -645,7 +645,7 @@ index a51cfc89b1..49c40d923a 100644
      /// sweep that keeps re-planning an unfillable wait names the reason once instead
      /// of every attempt. Keyed by the waiting player; cleared as soon as a fill for
 diff --git a/src/server/game/DungeonFinding/LFGMgr.cpp b/src/server/game/DungeonFinding/LFGMgr.cpp
-index 0e2ad726bf..ba49312a00 100644
+index 0c48de1ac6..b9155f9622 100644
 --- a/src/server/game/DungeonFinding/LFGMgr.cpp
 +++ b/src/server/game/DungeonFinding/LFGMgr.cpp
 @@ -745,7 +745,18 @@ void LFGMgr::LeaveLfg(ObjectGuid guid, bool disconnected)

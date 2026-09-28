@@ -1,4 +1,4 @@
-From 3afb93e4908c43b401355a07afd7820c74a5cafe Mon Sep 17 00:00:00 2001
+From a05cfdee1d68da63665771015729c1d860a151e2 Mon Sep 17 00:00:00 2001
 From: accoleon <accoleon@gmail.com>
 Date: Sat, 26 Sep 2026 14:34:15 -0700
 Subject: [PATCH] Core: a Chromie Time selection hands over the era's intro
@@ -37,10 +37,10 @@ index 3754f42ac8..af826d1b47 100644
                  Player::GetChromieTimeEraName(expansionId > 0 ? uint32(sUIChromieTimeExpansionInfoStore.AssertEntry(uint32(expansionId))->ExpansionMask) : 0));
              return true;
 diff --git a/src/server/game/Entities/Player/Player.cpp b/src/server/game/Entities/Player/Player.cpp
-index 9403aeddc0..7770732cb8 100644
+index 99a5131364..7597684226 100644
 --- a/src/server/game/Entities/Player/Player.cpp
 +++ b/src/server/game/Entities/Player/Player.cpp
-@@ -31864,6 +31864,57 @@ void Player::SetChromieTime(int32 expansionId)
+@@ -31956,6 +31956,57 @@ void Player::SetChromieTime(int32 expansionId)
      PhasingHandler::OnConditionChange(this);
  }
  
@@ -98,7 +98,7 @@ index 9403aeddc0..7770732cb8 100644
  void Player::CastChromieTimeSpell(int32 expansionId)
  {
      // The client data maps a timeline (a UIChromieTimeExpansionInfo record id) to the spell that
-@@ -31879,7 +31930,7 @@ void Player::CastChromieTimeSpell(int32 expansionId)
+@@ -31971,7 +32022,7 @@ void Player::CastChromieTimeSpell(int32 expansionId)
              if (SpellEffectEntry const* effect = sSpellEffectStore.LookupEntry(i))
                  if (effect->Effect == SPELL_EFFECT_SET_CHROMIE_TIME && !spells.count(effect->EffectMiscValue[0]))
                      spells[effect->EffectMiscValue[0]] = effect->ID;
@@ -107,7 +107,7 @@ index 9403aeddc0..7770732cb8 100644
          return spells;
      }();
  
-@@ -31892,7 +31943,7 @@ void Player::CastChromieTimeSpell(int32 expansionId)
+@@ -31984,7 +32035,7 @@ void Player::CastChromieTimeSpell(int32 expansionId)
          return;
      }
  
@@ -117,10 +117,10 @@ index 9403aeddc0..7770732cb8 100644
      CastSpell(this, itr->second, true);
  
 diff --git a/src/server/game/Entities/Player/Player.h b/src/server/game/Entities/Player/Player.h
-index 2c41b57f52..6f7db1116e 100644
+index e4a31ef4e7..42c72e3d06 100644
 --- a/src/server/game/Entities/Player/Player.h
 +++ b/src/server/game/Entities/Player/Player.h
-@@ -2446,6 +2446,11 @@ class TC_GAME_API Player final : public Unit, public GridObject<Player>
+@@ -2504,6 +2504,11 @@ class TC_GAME_API Player final : public Unit, public GridObject<Player>
          /// campaign - and the effect itself applies the state, so the two can never disagree.
          /// Falls back to SetChromieTime when the client data has no spell for the record.
          void CastChromieTimeSpell(int32 expansionId);

@@ -1,4 +1,4 @@
-From c62e41ea3178cc5d8775e5a9ab7f1a9fe32874cb Mon Sep 17 00:00:00 2001
+From 489859a7f5488879aff26620ecde73ec4bf28b9c Mon Sep 17 00:00:00 2001
 From: accoleon <accoleon@gmail.com>
 Date: Sat, 26 Sep 2026 12:05:31 -0700
 Subject: [PATCH] Bots: the dungeon finder queues, fills and accepts a party of
@@ -742,7 +742,7 @@ index 6a3e41f9f5..a76702f2be 100644
      if (session->GetPlayer())
          session->LogoutPlayer(true);
 diff --git a/src/server/game/DungeonFinding/LFGMgr.cpp b/src/server/game/DungeonFinding/LFGMgr.cpp
-index be3fac9e77..64b75b77ec 100644
+index ba99b4a0d9..b17fbe5504 100644
 --- a/src/server/game/DungeonFinding/LFGMgr.cpp
 +++ b/src/server/game/DungeonFinding/LFGMgr.cpp
 @@ -1042,6 +1042,42 @@ uint32 LFGMgr::AddProposal(LfgProposal& proposal)

@@ -1,4 +1,4 @@
-From 6aefa035b8b0c90be4acb9e6473345268b350d2f Mon Sep 17 00:00:00 2001
+From e6fa68890fea2b5b3636aa3006ab17cd30ec1f8e Mon Sep 17 00:00:00 2001
 From: accoleon <accoleon@gmail.com>
 Date: Sat, 26 Sep 2026 23:47:34 -0700
 Subject: [PATCH] Bots: a party's role check answers with the role the party
@@ -257,7 +257,7 @@ index 4230d8c3f8..16e8402561 100644
      /// Answer an outstanding join proposal for the bot, deferred and staggered.
      void AnswerProposal(Player* bot);
 diff --git a/src/server/game/DungeonFinding/LFGMgr.cpp b/src/server/game/DungeonFinding/LFGMgr.cpp
-index b294d302a7..bfc40e49b0 100644
+index 73eaef181b..011d3ddb96 100644
 --- a/src/server/game/DungeonFinding/LFGMgr.cpp
 +++ b/src/server/game/DungeonFinding/LFGMgr.cpp
 @@ -1121,6 +1121,15 @@ bool LFGMgr::IsRoleCheckPending(ObjectGuid gguid, ObjectGuid player_guid) const
