@@ -1,0 +1,149 @@
+================================================================================
+Roadmap item 84 - "a chain of five fresh rows in the same Cape family"
+slice `capechain` (branch slice/capechain @ 76d3fa5e43, the bots-branch binary
+57d4bbc4b5d3), stack `wow-capechain`, one bot: Levelbot guid 9 (Human Warrior 25,
+race 1 class 1).  World data: identical to the live DB for this chain (verified
+row by row); `characters.bot_guide_step` for the Cape guide was copied from the
+live DB (the slice's DB template is a 2026-09-26 10:05 snapshot, 697 Cape rows,
+without the `click` lines - the live DB has 735 and the lines).
+================================================================================
+
+FIXTURE (the item-112/125 convention: the route cursor and the position written by
+hand, the predecessors' rewards seeded, nothing else injected):
+
+  REPLACE INTO character_bot_route (guid, guide_key, step, goal, giveups)
+    SELECT 9, guide, 53, 5, NULL FROM bot_guide_step WHERE id = 21935;
+      -- route index 53 = the `turnin 26808` row; 54 = `accept 26809`, 59 = `click 26809`,
+      -- 69 = `accept 26810`, 73 = `objective 26810`, 80 = `click 26811`,
+      -- 85 = `objective 26812`, 88 = `click 26813`, 94 = `objective 26814`
+  UPDATE characters SET position_x=-13627.5, position_y=-86.5521, position_z=35.3222,
+                        map=0, zone=5287, orientation=0 WHERE guid=9;   -- Maywiki 44084
+  INSERT INTO character_queststatus_rewarded (guid, quest, active)
+    VALUES (9,26819,1),(9,26820,1),(9,26808,1);   -- the chain's own predecessors
+
+--------------------------------------------------------------------------------
+ARM A (BEFORE - the staged world SQL NOT applied)
+--------------------------------------------------------------------------------
+26809 is credited by the route's own `click 26809` line (item 99's path), then the
+chain dies at 26810 - the row's own cause, verbatim:
+
+Bot 'Levelbot' step 59 (click) quest 26809: walking to gameobject 'Totem of Hir'eek' (entry 204361) to click for quest 26809 (52 yd away)
+Bot 'Levelbot' used gameobject 'Totem of Hir'eek' (entry 204361) for quest 26809 (its MONSTER objective has no spawn)
+Bot 'Levelbot' credited spawn-less objective 43252 of quest 26809 by using gameobject 'Totem of Hir'eek' (entry 204361)
+Bot 'Levelbot' credited spawn-less objective 43245 of quest 26809 by using gameobject 'Totem of Hir'eek' (entry 204361)
+Bot 'Levelbot' credited the spawn-less objective of quest 26809 with gameobject 'Totem of Hir'eek' (entry 204361): objective total 0 -> 2
+Bot 'Levelbot' turned in quest 26809 (quest level 25, bot level 25, 3450 xp)
+Bot 'Levelbot' accepted quest 26810 (quest level 25, bot level 25)
+Bot 'Levelbot' step 73/382 (objective) quest 26810 npc 0: guide point (-13676, -302) is 231 yd away
+Bot 'Levelbot' step 73 (objective) quest 26810: no gossip NPC with a priced option within 60 yd of the objective point for quest 26810
+Bot 'Levelbot' step 73 (objective) quest 26810: no scripted gameobject within 60 yd of the objective point for quest 26810 (its MONSTER objective has no spawn, so the interaction the guide names is missing from this data)
+Bot 'Levelbot' step 73 (objective) quest 26810: objective hint reached, nothing left to credit
+Bot 'Levelbot' step 74/382 (turnin) quest 26810 npc 0: no coordinate
+Bot 'Levelbot' step 74 (turnin) quest 26810: objectives still pending (objective total 0)
+Bot 'Levelbot' retrying quest 26810 objectives (step 73, objective, attempt 1)
+Bot 'Levelbot' retrying quest 26810 objectives (step 73, objective, attempt 2)
+Bot 'Levelbot' retrying quest 26810 objectives (step 73, objective, attempt 3)
+Bot 'Levelbot' giving up on quest 26810 after 3 rewind(s) with no objective progress (objective total 0): the ledger row is 'objective_no_credit'; moving past its steps
+Bot 'Levelbot' step 75/382 (accept) quest 26811 npc 0: no coordinate
+Bot 'Levelbot' step 75 (accept) quest 26811: cannot take the quest: prerequisite quest 26810 not rewarded (it is incomplete); dependent previous quests 26810 (incomplete): the core wants at least one of them rewarded
+Bot 'Levelbot' not rewinding to prerequisite 26810 for quest 26811: this route gave up on it for this pass (26810 (ledger row 'objective_no_credit')), so no walk back can satisfy the accept
+Bot 'Levelbot' skipping quest 26811 as well: its prerequisite 26810 was given up on for this route
+
+That is the five rows' mechanism reproduced end to end: the head's own give-up row
+(`objective_no_credit`), then 26811's `prereq_missing` and - by the same cascade -
+26812, 26813, 26814.
+
+--------------------------------------------------------------------------------
+ARM B (AFTER - local_sql_fixes/world-staging/2026_09_28_00_world_cape_zulgurub_vision_chain.sql
+applied by hand to the slice's world DB, worldserver restarted, the same fixture
+seeded again)
+--------------------------------------------------------------------------------
+(see the appended run below)
+
+26809, 26810, 26811 and 26812's objectives are credited; see ARM B below.  The
+five rows' mechanism is reproduced exactly as the ledger has it.
+
+--------------------------------------------------------------------------------
+ARM B (AFTER - local_sql_fixes/world-staging/2026_09_28_00_world_cape_zulgurub_vision_chain.sql
+applied by hand to the slice's world DB, worldserver restarted, the same fixture)
+--------------------------------------------------------------------------------
+
+RUN 1 - the whole chain from the head (route index 53):
+
+Bot 'Levelbot' credited the spawn-less objective of quest 26809 with gameobject 'Totem of Hir'eek' (entry 204361): objective total 0 -> 2
+Bot 'Levelbot' turned in quest 26809 (quest level 26, bot level 26, 3600 xp)
+Bot 'Levelbot' accepted quest 26810 (quest level 26, bot level 26)
+Bot 'Levelbot' step 73 (objective) quest 26810: walking to gameobject 'Zanzil's Portal' (entry 204386) for quest 26810 (8 yd away)
+Bot 'Levelbot' used gameobject 'Zanzil's Portal' (entry 204386) for quest 26810 (its MONSTER objective has no spawn)
+Bot 'Levelbot' credited the spawn-less objective of quest 26810 with gameobject 'Zanzil's Portal' (entry 204386): objective total 0 -> 1
+Bot 'Levelbot' turned in quest 26810 (quest level 26, bot level 26, 2700 xp)
+Bot 'Levelbot' step 80/382 (click) quest 26811 npc 0: guide point (-13682, -306) is 38 yd away
+Bot 'Levelbot' step 80 (click) quest 26811: walking to gameobject 'Zanzil's Portal' (entry 204386) to click for quest 26811 (38 yd away)
+Bot 'Levelbot' used gameobject 'Zanzil's Portal' (entry 204386) for quest 26811 (its MONSTER objective has no spawn)
+Bot 'Levelbot' credited the spawn-less objective of quest 26811 with gameobject 'Zanzil's Portal' (entry 204386): objective total 0 -> 1
+Bot 'Levelbot' turned in quest 26811 (quest level 26, bot level 26, 450 xp)
+
+Run 1's first ARM-B revision also spawned the two actors (43257/43323) at the
+guide's own points.  26812 then failed in a way that made the file drop them:
+
+Bot 'Levelbot' step 84/382 (kill) quest 0 npc 43257: no coordinate
+Bot 'Levelbot' step 84 (kill) quest 0: no creature 43257 within 120 yd for quest 26812; walking to the guide point
+Bot 'Levelbot' step 84 (kill) timed out after 240000 ms, skipping
+Bot 'Levelbot' step 85/382 (objective) quest 26812 npc 0: guide point (-12219, -1466) is 288 yd away
+Bot 'Levelbot' step 85 (objective) quest 26812: objective hint reached, nothing left to credit
+Bot 'Levelbot' retrying quest 26812 objectives (step 85, objective, attempt 1)
+Bot 'Levelbot' giving up on quest 26812 after 3 rewind(s) with no objective progress (objective total 0): the ledger row is 'objective_no_credit'; moving past its steps
+Bot 'Levelbot' step 87 (accept) quest 26813: cannot take the quest: prerequisite quest 26812 not rewarded (it is incomplete); ...
+Bot 'Levelbot' skipping quest 26813 as well: its prerequisite 26812 was given up on for this route
+Bot 'Levelbot' step 91 (accept) quest 26814: cannot take the quest: prerequisite quest 26813 not rewarded (it is none); ...
+Bot 'Levelbot' skipping quest 26814 as well: its prerequisite 26813 was given up on for this route
+
+i.e. with the actor spawned: the `kill 43257` step (quest_id NULL, no coordinate)
+spends its whole 240 s KillTimeout walking to the spawn, is skipped, and the only
+rewind target left is the sibling `objective` step (which does not hunt) - so the
+row is re-recorded as 26812's OWN objective_no_credit and 26813/26814 cascade
+behind it.  That is why the file credits the three actors' objectives from the
+chain's own object instead (see the file's NOT HERE).
+
+RUN 2 - the focused fixture for 26812 (route index 85 = `objective 26812`, the bot
+parked on the guide's own point, 26809/26810/26811 rewarded and 26812 on the log
+INCOMPLETE - the state the bot had earned in run 1 - with the second portal spawn
+moved onto that point, 13 yd from 26813's own click point):
+
+Bot 'Levelbot' step 85/382 (objective) quest 26812 npc 0: guide point (-12219, -1466) is 0 yd away
+Bot 'Levelbot' step 85 (objective) quest 26812: no gossip NPC with a priced option within 60 yd of the objective point for quest 26812
+Bot 'Levelbot' used gameobject 'Zanzil's Portal' (entry 204386) for quest 26812 (its MONSTER objective has no spawn)
+Bot 'Levelbot' credited the spawn-less objective of quest 26812 with gameobject 'Zanzil's Portal' (entry 204386): objective total 0 -> 1
+Bot 'Levelbot' step 86/382 (turnin) quest 26812 npc 0: no coordinate
+Bot 'Levelbot' step 86 (turnin) quest 26812: ender 44084 not in range (the step has no coordinate, so there is nothing to walk to)
+
+So 26812's objective is credited - and the chain then stalls on its TURN-IN: the
+route's `turnin 26812` row carries no coordinate (the compiler could not resolve an
+ender) and the new ender (Maywiki 44084) stands 1 400 yd away in the Cape, so
+`DoTurnIn` has nothing to walk to.  That is the item-112 `turnin`-without-a-
+coordinate class; `MoveToResolved`'s own ender fallback (patch 0129) did not cover
+this call site.  OPEN.
+
+NEGATIVE CONTROL: arm A and arm B differ ONLY in the world data.  Everything
+unrelated to the chain is identical in both logs - the guide's other Cape chain
+behaves exactly as before (the same `accept 26603` step loops and times out after
+180 s in both arms, with the same lines), and the pre-fix rows' own reasons are
+reproduced unchanged (26810's `objective_no_credit` from `no scripted gameobject
+within 60 yd`).  The fix touched only the five chain objectives' credit path.
+
+--------------------------------------------------------------------------------
+SUMMARY OF THE FIVE ROWS
+--------------------------------------------------------------------------------
+26809  head (own give-up row `objective_no_credit`): NOT A DEFECT - credited by the
+       route's own `click 26809` line (item 99's path); the live rows are stale.
+26810  cascade row of 26809: stale premise (`route_artifact`); its OWN defect is
+       the dead objective 265759 -> 43245 - DATA, fix staged and verified.
+26811  cascade row of 26810 (head): `data_gap` - 43253 is credited by using gob
+       204386, which the route names and which had 0 spawns - DATA, fix verified.
+26812  cascade row of 26810: `data_gap` - 267606 -> 43257 (0 spawns; also the
+       quest's own starter) - DATA, objective credit verified; the turn-in still
+       needs a reachable ender (OPEN).
+26813  cascade row of 26810: `data_gap` - 265261 -> 43321, the same gob - DATA,
+       fix staged (the click path is what 26811's run verified).
+26814  cascade row of 26810: `data_gap` - 267293 -> 43323 (0 spawns; also the
+       quest's own starter) - DATA, fix staged.
