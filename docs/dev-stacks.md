@@ -85,6 +85,18 @@ printf 'bots list\n' | timeout 20 script -qec "docker attach wow-slice-foo-world
    slice exists as a branch, then **tear down**: `./stack.sh rm slice-<task>`. The branch survives
    (it is not yet an ancestor of `bots`) and the datadir/worktree/containers are gone.
 6. **Integration is serial** and belongs to one owner: `./work.sh integrate` replays every
+   **Re-integrating a slice whose commit was already replayed cannot succeed, and looped
+   forever if you keep retrying.** `integrate` replays every commit of the branch that is not an
+   *ancestor* of `bots`, and a replay produces a new sha - so the branch commit never becomes an
+   ancestor of `bots`. A second `integrate slice/x` therefore starts by replaying the first
+   commit again, which conflicts with its own already-integrated content (`AA` on the files the
+   slice added: `all conflicts fixed: run git cherry-pick --continue`, and `--continue` answers
+   *nothing to commit*). Skipping it (`git cherry-pick --skip`) lands on the next commit, which
+   is already applied - so re-running `integrate` cannot terminate by itself. The signal that a
+   second run is pointless is content equality: `git -C trinitycore diff --stat bots slice/x --
+   <the files the slice touches>` shows only the *later* work the branch predates. Then just
+   `./work.sh publish` (the commit is already on `bots`) and treat the slice as integrated.
+
    `slice/*` branch onto `bots` in commit order and publishes the series. Then
    `./work.sh promote` rebuilds the image and re-stands the **live** stack (the only port-publishing
    one) so the game client runs the committed series.
