@@ -4127,3 +4127,48 @@ fury`; and the talents followed (`Applied 1 compiled talent ranks to bot 'Halian
 **Live (2026-09-28, image `221c8fc89157`):** the pool went from `1446 ×8 / no Arms` to **`71 Arms ×4` and
 `1446 ×4`**, i.e. four warriors took Arms because Fury was already represented six times, and a paladin
 `Initial` (1451) became **Retribution (70)**.
+
+### Bots run the instance: the dungeon goal (patches 0186/0188, 2026-09-28, item 49)
+
+A bot whose LFG state is `dungeon` **and** which stands on its group's dungeon map (the watchdog's own
+`LFGMgr::inLfgDungeonMap` test) now runs the instance instead of holding its guide route: that is
+`BotDungeonMgr`, one run per LFG group, gated by `Bot.Dungeon.Goal.Enabled` (default 1-; `FINISHED_DUNGEON`
+deliberately stands it down). What it does per tick:
+
+* **The party's tank is the march anchor** (`BotLfgMgr::IsPartyTank`), replacing the leader-bot fallback
+  inside a run: everyone else follows the puller, and the puller follows nobody - it is moved by the run.
+  That is what fixes the live "an all-bot party stands inert at the entrance" symptom.
+* **The puller picks the nearest eligible *reachable* pack**: alive/attackable creatures (no critters,
+  totems or non-combat pets) within `Bot.Dungeon.PullRange`, clustered to at most `Bot.Dungeon.MaxPackSize`
+  inside `Bot.Dungeon.PackRadius`, **path-probed** with the core's own `PathGenerator` for its
+  `Bot.Dungeon.PackProbes` nearest candidates (a pack it cannot walk to is passed over - the Shadowfang Keep
+  case where the flat-distance pick was a mob on the floor above, `z=100.2` against the entrance's `z=76.9`),
+  and never over the engagement gate's density rule (`Bot.Questing.MaxEngageCamp`), so a run cannot open a
+  fight the open world would refuse. A pack it never closes on is abandoned after
+  `Bot.Dungeon.PullTimeoutSeconds`.
+* **It waits for the party** (`Bot.Dungeon.PartyGatherRadius`) and then attacks - dismounting first - while
+  the fight itself stays the existing assist/taunt/leash posture.
+* **After the pack**: kill lines per creature, `cleared the pack, moving to the next`, a
+  `Bot.Dungeon.LootSeconds` loot window in which every member loots corpses in range through the normal loot
+  path, then the next pack. `.bots dungeon status` prints every live run (group, dungeon, map, puller,
+  members, pack, pulls/kills/deaths), and `BotDungeonMgr::Update` (a 2 s sweep from `BotMgr::Update`) closes
+  runs whose party is gone - including a member the core took out of the world and never put back.
+
+**Verified in slice `dungoal`** (Shadowfang Keep, LFG id 8, map 33 - chosen because Wailing Caverns' mmaps
+are incomplete: only 4 tiles for map 43, which is why the first attempt's tank could not chase):
+`pulling 'Corpse Eater' (entry 47134) with 4 in the pack … pull 2 of the run`, the gather line
+(`5 of 5 member(s) within 30 yd`) and its strung-out transition, `killed 'Frantic Geist' (entry 47131) in
+the dungeon run - kill 1 of the run` through kill 9, `cleared the pack, moving to the next: 8 creature(s)
+killed in the run so far (3 pull(s), 13 death(s))`, 13 deaths each recovered in place
+(`resurrected at full health`), and `instance run: 4 pull(s), 13 death(s) … 9 creature(s) killed`. The path
+probe prints its own rejections (`passes over 'Sorcerous Skeleton' (entry 47140): the pathfinder finds no
+walk …`), and so does the density gate (`passes over 'Stone Sleeper' (entry 3870): its pack is 8
+creature(s), over Bot.Dungeon.MaxPackSize = 6`).
+
+Two honesty notes. The acceptance run used the **slice's own tuning** (`MaxPackSize` 6 and no gather limit,
+so the puller commits with a straggler on another level); the shipped defaults are stricter and were shown
+in the first pass to *wait* for the party, which is the intended behaviour. And the first pass's kill
+counter was wrong - Shadowfang Keep's `Corpse Eater` is reaped and respawns under the party, so every reap
+counted as a kill (831 for 3 pulls); patch 0188 counts each pack guid once, which the second pass shows as a
+monotonic kill 1..9. What is **not** there yet: bosses, a completion handshake, loot rules, instance
+routes/waypoints (a run stops where its search radius stops), dungeon scripting awareness and a wipe policy.
