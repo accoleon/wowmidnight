@@ -77,8 +77,7 @@ builder container: trinitycore/circle-ci:debian-13-builder, `sleep infinity`
 * `--status` reports the builder container, the cmake state and the artifact; `--reset`
   removes the container and both volumes.
 
-### Two traps this loop has to avoid (both hit once, both fixed)
-
+### Three traps this loop has to avoid (each hit once, each fixed)
 1. **RUNPATH.** A binary from the build tree has the build tree's `RUNPATH`; the image
    resolves `libopenssl_ed25519.so` out of `/usr/local/lib` through `$ORIGIN/../lib`.
    Deploying a build-tree binary without that entry makes the server exit **127 in a
@@ -93,6 +92,18 @@ builder container: trinitycore/circle-ci:debian-13-builder, `sleep infinity`
    `unknown 1970-01-01 ... (Archived)` and `worldserver --version` no longer identifies
    what is running. The loop marks `/src` as a `safe.directory` before configuring, so a
    dev build reports e.g. `TrinityCore rev. 9481f13676e2 ... (bots branch)`.
+
+3. **A new source file links as `undefined reference` until the builder is reconfigured**
+   (hit 2026-09-28, twice, and it hides itself well). The loop configures cmake **once**
+   and the game target is populated by *globbing* (`cmake/macros/AutoCollect.cmake`), so a
+   translation unit added to `src/server/game/Bots/` afterwards — `BotTalentMgr.cpp` was
+   the case — is compiled by nobody: `worldserver` links with
+   `undefined reference to 'BotTalentMgr::instance()'`, and because `make` keeps going
+   after the failing target the tail of the log still ends in `Built target …`, which
+   reads like a successful build. The whole class of failure is one flag away:
+   **`./dev-loop.sh --configure`** (implies `--force`) re-runs cmake and picks the file up.
+   If you add, rename or delete a `.cpp` under `src/`, use `--configure` for that cycle;
+   the image build never has this problem, because it configures a fresh tree.
 
 Also worth knowing: the loop never runs `cmake --install` (that would build every
 target), so the deployed binary is the build-tree object with a `+`-style dirty marker
