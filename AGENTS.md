@@ -3967,3 +3967,75 @@ its credit script), not more C++.
   **`WorldSession::ResetTimeOutTime(false)` is mandatory** - a session that never received a packet reads as idle on its first
   `WorldSession::Update`, has its realm socket closed, and is deleted 60 s later. The harness lives in `cs_bots.cpp` for the
   slice and is reverted before the commit (a copy at `/tmp/item129-harness-cs_bots.cpp`).
+
+### The `objective_no_credit` bucket worked by shape, and the two gaps behind it (2026-09-28, slice `objcredit2`)
+
+The bucket held **111 open rows / 264 hits** (18 rows seen in the previous 3 h), the biggest live bucket
+after `prereq_missing`. `dev-tools/quest-ledger/objcredit2-verdicts.tsv` ranks every open row by recency
+and carries a verdict per row plus the facts that decide it (per-objective spawn / KillCredit / summon /
+scripted / item-source counts, and the guide step the row was recorded on). The shapes:
+
+* **48 rows - an ITEM objective with no loot row anywhere** (`creature_loot_template`,
+  `gameobject_loot_template`, `reference_loot_template`, `spell_loot_template` all 0 and no
+  `creature_questitem` carrier). That is item 120's families B/C, which that item deliberately did not
+  fix (assigning `ctd.LootID` to 26 808 creatures, or spell effects, is a separate decision).
+* **46 rows - an item objective whose source exists**: no data defect; the row is a hunt/watchdog
+  artifact (kept open as the negative control, the same call items 113/119 made).
+* **23 rows - a spawn-less MONSTER objective with no mechanism in this data** (see the closure file).
+* **9 + 11 rows - a placed creature the bot credited nothing for / credited only in part**: again the
+  hunt, not the data.
+* **7 rows - fixed by this slice** (27693, 28202, 27795, 27843, 27849).
+
+**The world half** is `local_sql_fixes/world/2026_09_29_20_world_objective_credit_paths.sql`, all of it
+the item-99 shape or the same "the client names the row and it is lost" shape as item 120:
+
+* 27693 - the **Stone Slab** (gameobject 206335, at the guide's own accept/objective point) gets
+  `SmartGameObjectAI` + `SMART_EVENT_GOSSIP_HELLO`(64)/filter 1 -> `SMART_ACTION_CALL_KILLEDMONSTER`(33)
+  `46339`/`SMART_TARGET_ACTION_INVOKER`(7), plus the `gameobject_questender` relation the client's own
+  turn-in POI (`quest_poi_points`, ObjectiveIndex 32 at (-6965,-3445) - the slab's spot, as for 27796/27883)
+  names and the DB lacks.
+* 28202 - the same script on the **Tailor's Table** (206947, 4.4 yd from the objective point) for 47910,
+  plus the spawn of its ender **48109 John J. Keeshan**, which the world places nowhere while
+  `creature_questender` names it for 28202-28205 (his position is the client's own giver POI for 28239,
+  the quest *he* gives: (-8072,-1893), 0.3 yd from the camp's questgiver hub 48085).
+* 27795 / 27843 / 27849 - **the Stonard kill objectives**: creatures 46765 "Stonard Ogre", 46770
+  "Stonard Warlock" and 46870 "Stonard Defender" have no `creature` row anywhere, no KillCredit mapping
+  and no summon, while the rest of the garrison is spawned and all three carry a complete combat
+  SmartAI. The 19 spawns are placed on the client's own `quest_poi_points` for those objectives (the Z is
+  sampled from the nearest existing *land* spawn, since the POI carries none and three of the markers
+  touch the lake).
+
+**The controller half** (`stacks/objcredit2/tree/src/server/game/Bots/BotQuestMgr.cpp`, upstreamed as
+this section's patch) is two gaps the data fix otherwise cannot cross:
+
+1. *Accept* - a quest whose `creature_queststarter` entry has **no spawn anywhere** and which has a
+   gameobject (or item) source fell into "giver N not in range" and walked at a creature that cannot
+   exist for its whole budget (`giver 46339 not in range (guide point (-6964, -3445) is 39 yd away)`,
+   quest 27693). A giver with no spawn is now treated like a guild guess: with another source to try it
+   says `giver 46339 not in range and has no spawn anywhere for this quest; using its gameobject source
+   instead` and takes the gameobject path; with no other source it walks exactly as before.
+2. *Kill hunt* - `DoKill`'s search measures from the **bot** (`BOT_CREATURE_SEARCH_RANGE` = 120 yd) while
+   its failure path walked to the guide point: a bot already standing there (so the walk is a no-op)
+   with the entry's spawns spread wider than 120 yd burned the whole watchdog (`no creature 46770 within
+   120 yd for quest 27843; walking to the guide point` - 27795's ogre markers sit 47..144 yd from
+   Zygor's kill coordinate). From the point, the step now walks to the **nearest spawn of the entry**
+   (`FindCreatureSpawn`), the same destination `MoveToResolved` resolves for a coordinate-less step;
+   with no spawn at all it falls back to the old walk.
+
+**Verified in the slice** (`stacks/objcredit2/evidence.log`, verbatim): 28202 credits and turns in -
+`credited the spawn-less objective of quest 28202 with gameobject 'Tailor's Table' (entry 206947):
+objective total 0 -> 1` and `turned in quest 28202 (quest level 31, bot level 31, 5300 xp)` - after the
+pre-fix run recorded the row (occurrences 1 -> 2 at 07:03:49); 27843's spawned Warlock is engaged and
+credited (`objective progress 1 for quest 27843 (killing entry 46770)`). **Not verified:** 27693's credit
+(the bot paces 30..34 yd from the slab because the bot's own ground at that point is z = 228.05 while the
+slab's spawn is z = 200.632 - an object-height/terrain-sample question left open rather than guessed),
+and the 27795/27849 turn-ins (the same file and controller as 27843; the level 27 protection warrior
+retreats from the Warlock + Imp pair, so the full three-kill sequence did not fit the window).
+
+`dev-tools/quest-ledger/objcredit2-closure.sql` closes the 15 rows over 9 quests this pass proves are
+*not* fixable inside this world data - the quests with no `quest_objectives` row and
+`QUEST_FLAGS_COMPLETION_EVENT` (26170, 26616, 27200) and the scene/vehicle objectives no object at the
+step's own point can carry (25164, 27373, 27516, 27714, 27715, 27770) - with the proof in `detail` and
+`Decision = 'data_gap'`; left open on purpose: every row whose objective has a spawn or KillCredit
+carrier, and 27776 / 26953 / 27845, where the client or the quest item names the mechanism (spell 88809,
+83879, 87293) and only the *caster/aura script* is missing.
