@@ -4,9 +4,8 @@
 
 **The LFG family serves one rule (user, 2026-09-27): the human player is the centre and the bots
 exist to make that player's queue resolve — any queue, DPS included, which is the one every retail
-realm leaves waiting.** Items 100/68 (the fill matches a wait's era per bot, delivered), 173
-(generate the bots the pool lacks so the wait still resolves) and the fill's own gates
-(`Bot.Dungeon.*`) all exist for that.
+realm leaves waiting. Items 100/68 (per-wait era matching) and 173/174 (generate uncovered role/level seats with class
+diversity preference) are delivered; the fill's own gates (`Bot.Dungeon.*`) are live.
 
 Delivered items are in
 [`ROADMAP-done.md`](ROADMAP-done.md) under the **same item numbers**; current behaviour,
