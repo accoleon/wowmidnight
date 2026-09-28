@@ -1,0 +1,371 @@
+From 0a06b4d056126ae3b3f1d5267090a5d1c4b86e2e Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Sun, 27 Sep 2026 20:42:39 -0700
+Subject: [PATCH] Bots: prioritize party threat and taunt while tanking
+ dungeons
+
+---
+ src/server/game/Bots/BotAI.cpp | 196 +++++++++++++++++++++++++--------
+ src/server/game/Bots/BotAI.h   |  20 ++--
+ 2 files changed, 166 insertions(+), 50 deletions(-)
+
+diff --git a/src/server/game/Bots/BotAI.cpp b/src/server/game/Bots/BotAI.cpp
+index 9d19f3f373..1dde1f9af5 100644
+--- a/src/server/game/Bots/BotAI.cpp
++++ b/src/server/game/Bots/BotAI.cpp
+@@ -26,12 +26,16 @@
+ #include "BotRotationMgr.h"
+ #include "Config.h"
+ #include "DB2Stores.h"
++#include "AbstractFollower.h"
+ #include "Group.h"
+ #include "Log.h"
+ #include "MotionMaster.h"
+ #include "MovementDefines.h"
+ #include "ObjectAccessor.h"
+ #include "Player.h"
++#include "SpellHistory.h"
++#include "SpellInfo.h"
++#include "SpellMgr.h"
+ #include "ThreatManager.h"
+ #include "Timer.h"
+ #include <cmath>
+@@ -264,10 +268,6 @@ void BotAI::UpdateAI(uint32 diff)
+         sBotMgr->EnsureChromieTime(me);
+     }
+ 
+-    // The ability rotation is a general combat layer: whatever the bot's goal,
+-    // it fights with its class abilities whenever it is in combat (and keeps
+-    // its self buffs up out of combat).
+-    sBotRotationMgr->UpdateBot(me, diff);
+ 
+     // Autogearing is a general layer too: whatever the goal, wear looted
+     // upgrades (the throttled scan is the catch-all after login, level-up and
+@@ -313,6 +313,12 @@ void BotAI::UpdateAI(uint32 diff)
+     // behaves as a party member instead, whatever its goal is.
+     BotGoal const goal = sBotMgr->GetBotGoal(me);
+     bool const inInstance = sBotQuestMgr->HoldsRouteInInstance(me);
++    // In an instance the tank first claims an endangered party member's
++    // attacker and taunts it. Rotation runs afterwards, so an ordinary damage
++    // step cannot consume the global cooldown immediately before the taunt.
++    // Everywhere else the class rotation still precedes goal execution.
++    if (!inInstance)
++        sBotRotationMgr->UpdateBot(me, diff);
+     if (!inInstance)
+     {
+         _instancePartyState = -1;
+@@ -330,7 +336,14 @@ void BotAI::UpdateAI(uint32 diff)
+             sBotQuestMgr->UpdateBot(me, diff);
+ 
+         if (inInstance)
++        {
+             UpdateInstanceParty();
++            // A tank must close before its area rotation can fire at range;
++            // taunt already ran in UpdateInstanceParty and can work on approach.
++            if (!sBotLfgMgr->IsPartyTank(me) || !me->GetVictim()
++                || me->IsWithinMeleeRange(me->GetVictim()))
++                sBotRotationMgr->UpdateBot(me, diff);
++        }
+         else
+             StopFollow();
+ 
+@@ -597,27 +610,11 @@ BotAI::AssistPick BotAI::ResolvePartyAssistTarget(Player* anchor)
+     Group* const group = me->GetGroup();
+     if (!group)
+         return pick;
+-
+-    // The enemy is the *party's*, not the anchor's (roadmap item 131). Until
+-    // this, the resolution was anchored on the single member the bot follows -
+-    // `anchor->GetVictim()`, then `anchor->getAttackers()`, then its own
+-    // attackers - so a member the anchor was not fighting was invisible: the
+-    // live party's damage dealers stood through a fight the tank held down the
+-    // corridor, and the leader bot, whose own `ResolveFollowTarget` is nobody,
+-    // never assisted at all.
+-    //
+-    // What a member is already fighting comes first: the anchor's victim (the
+-    // human's own fight stays the one the party joins), then the party tank's
+-    // (the pull the party is in), then any other member's. Only failing any
+-    // victim at all, anything *attacking* a member - the bot's own attacker
+-    // first (its own life), then the anchor's, then the party's.
+     auto considerVictim = [&](Player* member, char const* reason)
+     {
+         if (pick.Target || !IsPartyMate(member))
+             return;
+ 
+-        // `GetVictim()` is only ever set by an actual attack, so this cannot
+-        // invent a fight out of combat.
+         Unit* const victim = member->GetVictim();
+         if (!IsAssistTargetInReach(victim))
+             return;
+@@ -627,7 +624,48 @@ BotAI::AssistPick BotAI::ResolvePartyAssistTarget(Player* anchor)
+         pick.Reason = reason;
+     };
+ 
+-    considerVictim(anchor, "the anchor's victim");
++
++    // A tank answers incoming aggro before joining an ally's chosen target.
++    // Healer attackers come first, followed by every other party member; the
++    // tank's own attackers remain last so its current pull does not distract it
++    // from a mob threatening the group.
++    if (sBotLfgMgr->IsPartyTank(me))
++    {
++        auto considerAttacker = [&](Player* member, char const* reason)
++        {
++            if (pick.Target || !member || !member->IsAlive() || member->GetMap() != me->GetMap())
++                return;
++
++            for (Unit* attacker : member->getAttackers())
++                if (IsAssistTargetInReach(attacker))
++                {
++                    pick.Target = attacker;
++                    pick.Aided = member;
++                    pick.Reason = reason;
++                    return;
++                }
++        };
++
++        for (GroupReference const& reference : group->GetMembers())
++        {
++            Player* const member = reference.GetSource();
++            if (IsPartyMate(member) && sBotRotationMgr->IsPartyHealer(member))
++                considerAttacker(member, "it is attacking the party healer");
++        }
++
++        for (GroupReference const& reference : group->GetMembers())
++        {
++            Player* const member = reference.GetSource();
++            if (IsPartyMate(member) && !sBotRotationMgr->IsPartyHealer(member))
++                considerAttacker(member, "it is attacking a party member");
++        }
++
++        considerAttacker(me, "it is attacking the tank itself");
++    }
++
++    // For every other party role, retain the existing victim-first assist order.
++    if (!pick.Target)
++        considerVictim(anchor, "the anchor's victim");
+ 
+     if (!pick.Target)
+         for (GroupReference const& reference : group->GetMembers())
+@@ -644,7 +682,7 @@ BotAI::AssistPick BotAI::ResolvePartyAssistTarget(Player* anchor)
+ 
+     if (!pick.Target)
+     {
+-        // The nearest enemy attacking `member`, the same self-defence the
++        // The nearest enemy attacking a member, the same self-defence the
+         // rotation performs on its own, given a target the assist can keep and
+         // leash. Nothing else is ever considered: no scan for a nearby enemy, so
+         // an out-of-combat follower stays out of combat and never pulls.
+@@ -673,9 +711,12 @@ BotAI::AssistPick BotAI::ResolvePartyAssistTarget(Player* anchor)
+             return best;
+         };
+ 
+-        // This bot's own attacker first: its own life is the one thing it must
+-        // not leave to the party's fight.
+-        pick = nearestAttacker(me, "it is attacking the bot itself");
++        // The tank's own attacker is the last incoming-aggro choice; an enemy
++        // attacking the healer or another party member takes precedence above.
++        if (sBotLfgMgr->IsPartyTank(me))
++            pick = nearestAttacker(me, "it is attacking the tank itself");
++        else
++            pick = nearestAttacker(me, "it is attacking the bot itself");
+ 
+         if (!pick.Target && anchor)
+             pick = nearestAttacker(anchor, "it is attacking the anchor");
+@@ -695,6 +736,56 @@ BotAI::AssistPick BotAI::ResolvePartyAssistTarget(Player* anchor)
+     return pick;
+ }
+ 
++void BotAI::TryTankTaunt(Unit* target)
++{
++    if (!target || !sBotLfgMgr->IsPartyTank(me))
++        return;
++
++    Unit* const currentVictim = target->GetVictim();
++    if (!currentVictim || currentVictim == me
++        || !IsPartyFighter(currentVictim->GetCharmerOrOwnerPlayerOrPlayerItself())
++        || me->HasUnitState(UNIT_STATE_CASTING))
++        return;
++
++    uint32 const now = getMSTime();
++    if (getMSTimeDiff(_lastTauntAttemptMs, now) < 1000)
++        return;
++
++    uint32 spellId = 0;
++    switch (me->GetClass())
++    {
++        case CLASS_WARRIOR:      spellId = 355; break;    // Taunt
++        case CLASS_PALADIN:      spellId = 62124; break;  // Hand of Reckoning
++        case CLASS_DEATH_KNIGHT: spellId = 56222; break;  // Dark Command
++        case CLASS_DRUID:        spellId = 6795; break;   // Growl
++        case CLASS_MONK:         spellId = 115546; break; // Provoke (script casts 116189)
++        case CLASS_DEMON_HUNTER: spellId = 185245; break; // Torment
++        default: return;
++    }
++
++    SpellInfo const* const spellInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
++    if (!spellInfo || (!spellInfo->HasEffect(SPELL_EFFECT_ATTACK_ME) && spellId != 115546))
++        return;
++
++    // A bot never visits a class trainer. The SBA rotation has no taunt step,
++    // so its spell-learning path never grants this class ability.
++    if (!me->HasSpell(spellId))
++        me->LearnSpell(spellId, false, 0, true);
++    if (!me->GetSpellHistory()->IsReady(spellInfo)
++        || me->GetSpellHistory()->HasGlobalCooldown(spellInfo))
++        return;
++
++    _lastTauntAttemptMs = now;
++    SpellCastResult const result = me->CastSpell(target, spellId);
++    if (result == SPELL_CAST_OK)
++        TC_LOG_INFO("bots", "Tank bot '{}' taunts '{}' (entry {}) with spell {} to peel it from '{}'",
++            me->GetName(), target->GetName(), target->GetEntry(), spellId,
++            currentVictim->GetName());
++    else
++        TC_LOG_DEBUG("bots", "Tank bot '{}' could not taunt '{}' (entry {}) with spell {} (result {})",
++            me->GetName(), target->GetName(), target->GetEntry(), spellId, uint32(result));
++}
++
+ Player* BotAI::ResolveThreatReference(Unit* target)
+ {
+     if (!target || !ThreatManager::CanHaveThreatList(target))
+@@ -1010,10 +1101,9 @@ bool BotAI::UpdatePartyAssist(Player* anchor)
+         return false;
+     }
+ 
+-    // Keep the enemy this bot already picked while the party is still fighting
+-    // it and it is still in reach; only when it is gone (dead, fled past the
+-    // leash, or nobody fights it any more) does the bot look again. Re-deciding
+-    // every tick would make the follower abandon a live fight.
++    // A non-tank keeps its chosen fight. A tank only switches when a *higher*
++    // priority enemy is attacking a party member (healer over damage dealer,
++    // either over its own victim); equal-priority mobs do not make it oscillate.
+     Unit* target = _assistTarget.IsEmpty() ? nullptr : ObjectAccessor::GetUnit(*me, _assistTarget);
+     if (target && (!IsAssistTargetInReach(target) || !IsPartyFighting(target)))
+     {
+@@ -1021,27 +1111,34 @@ bool BotAI::UpdatePartyAssist(Player* anchor)
+         target = nullptr;
+     }
+ 
+-    if (!target)
++    if (!target || sBotLfgMgr->IsPartyTank(me))
+     {
+         AssistPick const pick = ResolvePartyAssistTarget(anchor);
+-        if (!pick.Target)
++        if (!target && !pick.Target)
+         {
+-            // Nothing to help with: let go of whatever the assist held (the
+-            // follow takes the movement back on this same tick).
+             StopPartyAssist();
+             return false;
+         }
+ 
+-        target = pick.Target;
+-        _assistTarget = target->GetGUID();
+-        _assistTargetSinceMs = getMSTime();
++        auto peelPriority = [&](Unit* enemy)
++        {
++            Player* const victim = enemy && enemy->GetVictim()
++                ? enemy->GetVictim()->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
++            if (!victim || !IsPartyMate(victim))
++                return 0;
++            return sBotRotationMgr->IsPartyHealer(victim) ? 2 : 1;
++        };
+ 
+-        // The named member is the one the enemy was picked *for* - the anchor of
+-        // item 87's line whenever the pick is the anchor's own fight, and the
+-        // member whose fight the assist joined otherwise (roadmap item 131: the
+-        // party's fight, not the anchor's).
+-        TC_LOG_INFO("bots", "Bot '{}' assists '{}': attacking '{}' (entry {}) - {}",
+-            me->GetName(), pick.Aided->GetName(), target->GetName(), target->GetEntry(), pick.Reason);
++        if (pick.Target && (!target || (pick.Target != target
++            && peelPriority(pick.Target) > peelPriority(target))))
++        {
++            StopPartyAssist();
++            target = pick.Target;
++            _assistTarget = target->GetGUID();
++            _assistTargetSinceMs = getMSTime();
++            TC_LOG_INFO("bots", "Bot '{}' assists '{}': attacking '{}' (entry {}) - {}",
++                me->GetName(), pick.Aided->GetName(), target->GetName(), target->GetEntry(), pick.Reason);
++        }
+     }
+ 
+     // Roadmap item 96 rank 2: the ceiling sits on top of the three-target rule -
+@@ -1095,6 +1192,7 @@ bool BotAI::UpdatePartyAssist(Player* anchor)
+     // melee range of the victim, so the tank had no posture of its own to keep and
+     // a ranged member stood in the front arc.
+     UpdateCombatPosture(target, anchor);
++    TryTankTaunt(target);
+ 
+     return true;
+ }
+@@ -1144,8 +1242,20 @@ void BotAI::UpdateCombatPosture(Unit* target, Player* anchor)
+ 
+     if (posture == CombatPosture::Melee)
+     {
+-        if (!chasing && !me->IsWithinMeleeRange(target))
++        AbstractFollower* const chase = chasing
++            ? dynamic_cast<AbstractFollower*>(motion->GetCurrentMovementGenerator(MOTION_SLOT_ACTIVE))
++            : nullptr;
++        uint32 const now = getMSTime();
++        if (!me->IsWithinMeleeRange(target)
++            && (!chase || chase->GetTarget() != target
++                || (me->IsStopped() && now >= _nextMeleeChaseRetryMs)))
++        {
++            // An installed chase may be motionless after its spline is rejected,
++            // and a chase of the *previous* assist target must not hold this one
++            // at a distance. Retry at most every two seconds while stuck.
+             motion->MoveChase(target);
++            _nextMeleeChaseRetryMs = now + 2000;
++        }
+     }
+     else
+     {
+diff --git a/src/server/game/Bots/BotAI.h b/src/server/game/Bots/BotAI.h
+index f2c60a4827..68e74c8bfb 100644
+--- a/src/server/game/Bots/BotAI.h
++++ b/src/server/game/Bots/BotAI.h
+@@ -99,12 +99,15 @@ private:
+         char const* Reason = nullptr;
+     };
+ 
+-    /// The enemy this bot should help kill, picked over the whole party: the
+-    /// anchor's victim, else a party tank's, else any other member's; failing a
+-    /// victim, the nearest enemy attacking the bot itself, else the anchor, else
+-    /// any other member. Every candidate must pass `IsAssistTargetInReach`.
++    /// Non-tanks join the anchor's/tank's fight. A tank first peels an enemy
++    /// attacking the healer, then another party member, then itself, and only
++    /// then takes the ordinary party victim. All targets obey the assist leash.
+     AssistPick ResolvePartyAssistTarget(Player* anchor);
+ 
++    /// Use this class's taunt on an assist target attacking another party
++    /// member; a bot's SBA spell list does not teach or cast taunts.
++    void TryTankTaunt(Unit* target);
++
+     /// Whether `target` is an enemy the assist may keep: alive, attackable for
+     /// this bot, and within `Bot.Assist.Leash` of *some* member of the party on
+     /// this map. The leash is what stops a fleeing mob from dragging the bot out
+@@ -236,10 +239,11 @@ private:
+     /// follow (holding position), 1 following one. Only the *transition*
+     /// is logged, so a dungeon session produces one line, not one per tick.
+     int8 _instancePartyState = -1;
+-    /// The enemy the in-instance assist is fighting (empty when it holds none).
+-    /// Kept across ticks on purpose: the bot must not re-decide its target every
+-    /// tick, or it would abandon a live fight for whatever the next scan found.
++    /// The enemy the in-instance assist is fighting. A tank may change it only
++    /// to peel an attacker off another party member (healer first).
+     ObjectGuid _assistTarget;
++    /// The tank's last taunt attempt, for rate-limiting out-of-range failures.
++    uint32 _lastTauntAttemptMs = 0;
+     /// When `_assistTarget` was picked (`Bot.Assist.WaitForAttack` is measured
+     /// from here, not from the mob's or the party's combat state, so the count
+     /// starts when this follower actually joined the fight).
+@@ -257,6 +261,8 @@ private:
+     /// posture re-states itself on the `BOT_COMBAT_POSTURE_RELOG_MS` interval.
+     uint8 _combatPostureLogged = 0xFF;
+     uint32 _combatPostureLogMs = 0;
++    /// Next retry after a chase is installed but stationary outside melee reach.
++    uint32 _nextMeleeChaseRetryMs = 0;
+     /// Roadmap item 139: the hazard the combat avoidance is currently walking out
+     /// of (empty when none), and the point it last ordered - kept so a bot that
+     /// stays in the effect does not re-issue the same path every tick. The

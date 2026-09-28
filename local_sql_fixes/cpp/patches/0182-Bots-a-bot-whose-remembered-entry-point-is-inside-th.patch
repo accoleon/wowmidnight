@@ -1,0 +1,39 @@
+From 8bb915dff2d9b30b95eea738c18758f5206a51d3 Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Sun, 27 Sep 2026 21:23:20 -0700
+Subject: [PATCH] Bots: a bot whose remembered entry point is inside the
+ instance goes home (roadmap items 175/177)
+
+---
+ src/server/game/Bots/BotLfgMgr.cpp | 17 ++++++++++++-----
+ 1 file changed, 12 insertions(+), 5 deletions(-)
+
+diff --git a/src/server/game/Bots/BotLfgMgr.cpp b/src/server/game/Bots/BotLfgMgr.cpp
+index 45872e08ce..3c070f8b45 100644
+--- a/src/server/game/Bots/BotLfgMgr.cpp
++++ b/src/server/game/Bots/BotLfgMgr.cpp
+@@ -1258,12 +1258,19 @@ bool BotLfgMgr::SendBotOutOfInstanceIfStuck(Player* bot, std::string const& when
+     uint32 const mapId = bot->GetMapId();
+ 
+     // The entry point the member entered the run through is the world location it
+-    // came from (`LFGMgr::TeleportPlayer(player, true)` -> `TeleportToBGEntryPoint`).
+-    // A bot that logged in where it was saved inside the instance never had one, so
+-    // this fails for exactly the bots this exists for - and they go to their
+-    // homebind instead, which is on the mainland by construction.
++    // came from (`LFGMgr::TeleportPlayer(player, true)` -> `TeleportToBGEntryPoint`),
++    // but only when that location is on another map: a bot that was saved inside the
++    // instance and logged in there has its join position set to that same spot
++    // (`Player::SetBGData` at login), so the teleport would land it on the instance
++    // map again and the bot would be erased from `_botsToSendOut` while still parked
++    // (live: Wailing Caverns, `Player Quiver is being teleported out. Current Map 43 -
++    // Expected Map 43`). A same-map join position therefore falls through to the
++    // homebind, which is on the mainland by construction.
+     char const* where = "the entry point it entered the run through";
+-    if (!bot->TeleportToBGEntryPoint())
++    bool moved = bot->GetBattlegroundEntryPoint().GetMapId() != MAPID_INVALID
++        && bot->GetBattlegroundEntryPoint().GetMapId() != mapId
++        && bot->TeleportToBGEntryPoint();
++    if (!moved)
+     {
+         where = "its homebind";
+         if (!bot->TeleportTo(bot->m_homebind))

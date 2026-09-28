@@ -1,0 +1,578 @@
+From 5ffce84c8914ffa846e66a42cf54ede4429aa018 Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Sun, 27 Sep 2026 20:37:14 -0700
+Subject: [PATCH] Bots: a run a restart resurrected is torn down, and a bot
+ parked in an instance is sent home (roadmap items 175/177)
+
+`GroupMgr::LoadGroups` + `LFGMgr::_LoadFromDB` bring back the `groups` /
+`group_member` / `lfg_data` rows of a run whose teardown never ran, and
+`Group::LoadMemberFromDB`'s `SetupGroupMember` hands every member the `DUNGEON`
+state the row was written with. Two faces of one row: every bot that logged in
+where it was saved - inside the run's own map - holds a claim
+`CheckStuckDungeonState`'s first condition reads as satisfied (the map *is* that
+dungeon's), so nothing ever clears it; its guide route stays frozen ("inside
+instance map N with nobody to follow") and it is out of every fill's candidate
+pool (item 175, live: four bots in The Azure Vault). And the group itself is what
+the finder matches into: a real player who was its member is put back into it at
+login (the `group_member` row), and their own queue join takes `LFGMgr::JoinLfg`'s
+*group* branch - the one path that queues the group for the dungeon its `lfg_data`
+row names and teleports its members into it (item 177, live: the user queued as
+healer and was teleported into a half-done Azure Vault run).
+
+`LFGMgr::IsRestoredFromDB` records the groups whose dungeon claim the persisted
+`lfg_data` row is the sole author of - set in `_LoadFromDB`, cleared the moment a
+live run names the group's dungeon (`MakeNewGroup`'s `SetDungeon`) and with the
+group's data (`RemoveGroupData`). `BotLfgMgr::CheckResurrectedLfgRuns` tears such
+a run down through the core's own roll-out once `Bot.Dungeon.StuckSeconds` has
+passed with no member moving on the run's map: `Group::RemoveMember` ->
+`LFGGroupScript::OnRemoveMember`/`OnDisband` deletes the rows, clears every
+member's LFG state, and the bots return to the fill pool. A run this process
+formed - the human's live run, the self-queue's own - is never touched however its
+members are distributed, and a restored run a real player is standing *in* is live
+again and is left alone too.
+
+A roll-out does not move a bot that logged in where it was saved inside the
+instance: `LFGMgr::TeleportPlayer(player, true)` sends a member to the entry point
+it entered through, and such a bot has none (live, after item 129's teardown:
+`Bot 'Shank' is online at (-5285.7, 1109.1, 508.0) map 2515` with LFG state
+`none`, no group - item 175's fifth bot). `BotLfgMgr::SendBotOutOfInstance` sends
+a bot the roll-out left on a dungeon map to its homebind and remembers it for
+`CheckBotsSentOut`, which retries every sweep until it is off the map; and
+`CheckBotsLeftInInstances` does the same for a bot already parked in an instance
+in no group and in no LFG state once `Bot.Dungeon.StuckSeconds` has passed without
+it moving. A grouped bot, and one that is moving, is never touched - that is the
+line between "parked residue" and a live run.
+
+Slice `stalerun` (fixture: `groups` guid 1, leader Amelia, members Amelia + the
+four bots, `groupType` 8, `lfg_data` dungeon 2332 state 5, the bots' character
+rows saved inside map 2515). VERIFIED with this patch: the restored run is watched
+and torn down at StuckSeconds with the rows gone and every state `none`; a live
+self-queue run (QueueWithoutPlayer = 1, DungeonId = 2356, the party teleported
+into Neltharus) is not touched. The exit half is only partly verified: the
+homebind teleport fired in an earlier build of this patch, not in the final run -
+see the slice report.
+---
+ src/server/game/Bots/BotLfgMgr.cpp        | 296 ++++++++++++++++++++++
+ src/server/game/Bots/BotLfgMgr.h          |  81 ++++++
+ src/server/game/DungeonFinding/LFGMgr.cpp |  14 +
+ src/server/game/DungeonFinding/LFGMgr.h   |  13 +
+ 4 files changed, 404 insertions(+)
+
+diff --git a/src/server/game/Bots/BotLfgMgr.cpp b/src/server/game/Bots/BotLfgMgr.cpp
+index 7502dd7b11..45872e08ce 100644
+--- a/src/server/game/Bots/BotLfgMgr.cpp
++++ b/src/server/game/Bots/BotLfgMgr.cpp
+@@ -39,6 +39,7 @@
+ #include <algorithm>
+ #include <map>
+ #include <set>
++#include <cmath>
+ 
+ namespace
+ {
+@@ -1021,6 +1022,285 @@ void BotLfgMgr::CheckHumanDungeonRuns()
+     }
+ }
+ 
++void BotLfgMgr::CheckResurrectedLfgRuns()
++{
++    uint32 const now = getMSTime();
++    uint32 const stuckSeconds = uint32(std::clamp<int32>(sConfigMgr->GetIntDefault("Bot.Dungeon.StuckSeconds", 60), 0, 86400));
++    uint32 const graceMs = stuckSeconds * 1000;
++
++    // Every LFG group a logged-in bot is in, once per sweep. The group a restart
++    // resurrected always has bot members this process drives (they are the bots of
++    // the abandoned run), and the bots are the only handle on a group that has no
++    // player session of its own.
++    std::set<ObjectGuid> handled;
++    for (BotInfo const& info : sBotMgr->GetBotInfos())
++    {
++        Player* bot = ObjectAccessor::FindConnectedPlayer(info.Guid);
++        if (!bot)
++            continue;
++
++        Group* group = bot->GetGroup();
++        if (!group || !group->isLFGGroup() || !handled.insert(group->GetGUID()).second)
++            continue;
++
++        ObjectGuid const gguid = group->GetGUID();
++        uint32 const dungeonId = sLFGMgr->GetDungeon(gguid, true);
++        uint8 const state = uint8(sLFGMgr->GetState(gguid));
++
++        // Only a group whose finder record claims a run of the finder's making, and
++        // only one whose claim the *persisted* `lfg_data` row is the sole author of
++        // (`LFGMgr::IsRestoredFromDB`): a run this process formed - the human's live
++        // run, the self-queue's own - is never this sweep's business, whatever its
++        // members are doing, and a group in the queue, a role check or a proposal is
++        // a live wait.
++        if (!dungeonId || (state != lfg::LFG_STATE_DUNGEON && state != lfg::LFG_STATE_FINISHED_DUNGEON)
++            || !sLFGMgr->IsRestoredFromDB(gguid))
++        {
++            _resurrectedRuns.erase(gguid);
++            continue;
++        }
++
++        uint32 const dungeonMapId = sLFGMgr->GetDungeonMapId(gguid);
++        std::vector<ObjectGuid> bots;
++        std::map<ObjectGuid, std::array<float, 3>> positions;
++        std::string humanName;
++        bool humanOnDungeonMap = false;
++        bool anyOnDungeonMap = false;
++        for (Group::MemberSlot const& slot : group->GetMemberSlots())
++        {
++            Player* member = ObjectAccessor::FindConnectedPlayer(slot.guid);
++            if (sBotMgr->IsBotLoggedIn(slot.guid))
++                bots.push_back(slot.guid);
++            else
++            {
++                if (humanName.empty())
++                    humanName = slot.name;
++
++                // A real player standing *in* the run: the run is live again (they
++                // are running it, or a relog put them back where they were saved).
++                if (member && dungeonMapId != 0 && member->GetMapId() == dungeonMapId)
++                    humanOnDungeonMap = true;
++            }
++
++            if (member)
++            {
++                positions[slot.guid] = { member->GetPositionX(), member->GetPositionY(), member->GetPositionZ() };
++                anyOnDungeonMap = anyOnDungeonMap || (dungeonMapId != 0 && member->GetMapId() == dungeonMapId);
++            }
++        }
++
++        // A real player standing in the run, or a group with no bot member of this
++        // manager's to free (nothing to send out, and nothing this process drives).
++        if (humanOnDungeonMap || bots.empty())
++        {
++            _resurrectedRuns.erase(gguid);
++            continue;
++        }
++
++        // The two halves of "this run cannot be live": no member of it stands on
++        // the dungeon's map (nobody is *in* the run), or its members are on that map
++        // but have stopped moving - the frozen route of roadmap item 175, where
++        // there is no real player to follow and nothing drives them. A run whose
++        // bots are still moving is being played and is left alone.
++        ResurrectedRun& watch = _resurrectedRuns[gguid];
++        bool const moved = std::any_of(watch.Positions.begin(), watch.Positions.end(),
++            [&positions](std::pair<ObjectGuid const, std::array<float, 3>> const& before)
++            {
++                std::map<ObjectGuid, std::array<float, 3>>::const_iterator after = positions.find(before.first);
++                return after == positions.end()
++                    || std::fabs(after->second[0] - before.second[0]) > 0.5f
++                    || std::fabs(after->second[1] - before.second[1]) > 0.5f
++                    || std::fabs(after->second[2] - before.second[2]) > 0.5f;
++            });
++
++        if (anyOnDungeonMap && moved)
++        {
++            _resurrectedRuns.erase(gguid);
++            continue;
++        }
++
++        if (!watch.SinceMs)
++        {
++            watch.SinceMs = now;
++            TC_LOG_DEBUG("bots", "The dungeon {} run of group {} was restored from its persisted `lfg_data` row (the human "
++                "member '{}' is not in it, and no run of this group was formed in this process): its {} bot member(s) are "
++                "{} - watching it for {} s before the run is called abandoned and torn down. "
++                "Bot.Dungeon.StuckSeconds = {}.",
++                dungeonId, gguid.ToString(), humanName, uint32(bots.size()),
++                anyOnDungeonMap ? Trinity::StringFormat("standing on the run's own map {} and have not moved", dungeonMapId)
++                                : std::string("not on the run's own map at all"),
++                stuckSeconds, stuckSeconds);
++        }
++        watch.Positions = positions;
++
++        if (getMSTimeDiff(watch.SinceMs, now) < graceMs)
++            continue;
++
++        _resurrectedRuns.erase(gguid);
++
++        TC_LOG_INFO("bots", "The dungeon {} run of group {} is a persisted LFG group whose run no real player is in: it was "
++            "reloaded with the `lfg_data` state {} its row was written with, the human member '{}' is not in it, and {} bot "
++            "member(s) are {}. Tearing the run down through the core (the rows, and every member's LFG state, go with it) so "
++            "the finder cannot match a waiting player into a run this process never started and the bots return to the fill "
++            "pool. Bot.Dungeon.StuckSeconds = {}.",
++            dungeonId, gguid.ToString(), LfgStateName(state), humanName, uint32(bots.size()),
++            anyOnDungeonMap ? Trinity::StringFormat("parked on its map {} ({}), out of every fill's candidate pool", dungeonMapId, bot->GetName())
++                            : std::string("not on its map at all"),
++            stuckSeconds);
++
++        LeaveDungeonRun(gguid, bots, "its run is a persisted LFG group that no real player is in");
++    }
++
++    // ... and make sure the bots the sweeps above took out of a run are out of its
++    // *instance* too (see `SendBotOutOfInstance`): a socket-less bot's teleport
++    // lands on its own next tick, and one that logged in where it was saved inside
++    // the instance had no entry point to be sent to at all.
++    CheckBotsSentOut();
++}
++
++void BotLfgMgr::CheckBotsLeftInInstances()
++{
++    uint32 const now = getMSTime();
++    uint32 const stuckSeconds = uint32(std::clamp<int32>(sConfigMgr->GetIntDefault("Bot.Dungeon.StuckSeconds", 60), 0, 86400));
++    uint32 const graceMs = stuckSeconds * 1000;
++
++    std::set<ObjectGuid> parkedNow;
++
++    for (BotInfo const& info : sBotMgr->GetBotInfos())
++    {
++        Player* bot = ObjectAccessor::FindConnectedPlayer(info.Guid);
++        if (!bot || !bot->IsInWorld())
++            continue;
++
++        // Parked: on an instance map this process has no run for it on - in no group
++        // and in no LFG state. A grouped bot belongs to a run (a human's party, the
++        // self-queue's own), and a bot on a world map is where it should be.
++        if (!bot->GetMap()->IsDungeon() || bot->GetGroup()
++            || sLFGMgr->GetState(info.Guid) != lfg::LFG_STATE_NONE)
++        {
++            _parkedBots.erase(info.Guid);
++            continue;
++        }
++
++        parkedNow.insert(info.Guid);
++
++        ParkedBot& watch = _parkedBots[info.Guid];
++        std::array<float, 3> const position = { bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ() };
++        bool const moved = watch.SinceMs
++            && (std::fabs(position[0] - watch.Position[0]) > 0.5f
++                || std::fabs(position[1] - watch.Position[1]) > 0.5f
++                || std::fabs(position[2] - watch.Position[2]) > 0.5f);
++
++        if (moved)
++        {
++            watch.SinceMs = now;                    // something is driving it: watched afresh
++            watch.Position = position;
++            continue;
++        }
++
++        if (!watch.SinceMs)
++        {
++            watch.SinceMs = now;
++            watch.Position = position;
++            TC_LOG_DEBUG("bots", "Bot '{}' is parked on instance map {} in no group and in no LFG state (nothing drives "
++                "it, its guide route is frozen 'with nobody to follow'): watching it for {} s before it is sent to its "
++                "homebind. Bot.Dungeon.StuckSeconds = {}.", bot->GetName(), bot->GetMapId(), stuckSeconds, stuckSeconds);
++            continue;
++        }
++
++        watch.Position = position;
++
++        if (getMSTimeDiff(watch.SinceMs, now) < graceMs)
++            continue;
++
++        _parkedBots.erase(info.Guid);
++
++        TC_LOG_INFO("bots", "Bot '{}' has been parked on instance map {} in no group and in no LFG state for {} s at "
++            "({:.1f}, {:.1f}, {:.1f}); nothing drives it there (a run whose roll-out never moved it, or a group removed "
++            "without it). Sending it to its homebind so it rejoins the mainland, the fill pool and its route.",
++            bot->GetName(), bot->GetMapId(), stuckSeconds, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
++
++        SendBotOutOfInstance(bot, "while parked inside it");
++    }
++
++    // Prune bots that are no longer parked (logged out, grouped, out of the
++    // instance), so a bot parked a second time starts its wait afresh.
++    for (std::map<ObjectGuid, ParkedBot>::iterator it = _parkedBots.begin(); it != _parkedBots.end();)
++        if (!parkedNow.count(it->first))
++            it = _parkedBots.erase(it);
++        else
++            ++it;
++}
++
++void BotLfgMgr::SendBotOutOfInstance(Player* bot, std::string const& when)
++{
++    // Remembered whether or not the attempt below can run now: a socket-less bot's
++    // far teleport lands on its own tick, and a bot that could not be teleported at
++    // the moment its run ended (a teleport still in flight, a map it is not on yet)
++    // is retried by `CheckBotsSentOut` until it is off the instance map.
++    _botsToSendOut[bot->GetGUID()] = getMSTime();
++
++    SendBotOutOfInstanceIfStuck(bot, when);
++}
++
++bool BotLfgMgr::SendBotOutOfInstanceIfStuck(Player* bot, std::string const& when)
++{
++    // Nothing to send: the bot is out of the instance already (or was never in it).
++    if (!bot->IsInWorld() || !bot->GetMap()->IsDungeon())
++        return true;
++
++    // A far teleport the roll-out started is the core's own way out and is still in
++    // flight: a socket-less bot acknowledges it on its next tick
++    // (`BotMgr::AcknowledgeTeleport`), and a second teleport would refuse anyway.
++    if (bot->GetTeleportState() != TeleportState::NotTeleporting)
++        return false;
++
++    uint32 const mapId = bot->GetMapId();
++
++    // The entry point the member entered the run through is the world location it
++    // came from (`LFGMgr::TeleportPlayer(player, true)` -> `TeleportToBGEntryPoint`).
++    // A bot that logged in where it was saved inside the instance never had one, so
++    // this fails for exactly the bots this exists for - and they go to their
++    // homebind instead, which is on the mainland by construction.
++    char const* where = "the entry point it entered the run through";
++    if (!bot->TeleportToBGEntryPoint())
++    {
++        where = "its homebind";
++        if (!bot->TeleportTo(bot->m_homebind))
++        {
++            TC_LOG_ERROR("bots", "Bot '{}' is still inside instance map {} {}, and neither the entry point it entered "
++                "through nor its homebind could be teleported to: it stays where it is.", bot->GetName(), mapId, when);
++            return true;
++        }
++    }
++
++    TC_LOG_INFO("bots", "Bot '{}' was still inside instance map {} {} (nothing started the core's own teleport out of it); "
++        "teleported to {} so it rejoins the mainland and its guide route resumes.", bot->GetName(), mapId, when, where);
++    return true;
++}
++
++void BotLfgMgr::CheckBotsSentOut()
++{
++    for (std::map<ObjectGuid, uint32>::iterator it = _botsToSendOut.begin(); it != _botsToSendOut.end();)
++    {
++        Player* bot = ObjectAccessor::FindConnectedPlayer(it->first);
++        if (!bot)
++        {
++            it = _botsToSendOut.erase(it);            // logged out: nothing to move
++            continue;
++        }
++
++        uint32 const waitedMs = getMSTimeDiff(it->second, getMSTime());
++        if (!SendBotOutOfInstanceIfStuck(bot, Trinity::StringFormat("{} s after the run ended", (waitedMs + 500) / 1000)))
++        {
++            ++it;                                     // a teleport out is in flight
++            continue;
++        }
++
++        it = _botsToSendOut.erase(it);
++    }
++}
++
+ void BotLfgMgr::ResolveHeadlessDungeonRun(Group* group, std::string const& humanName, uint32 dungeonId,
+     std::vector<ObjectGuid> const& bots, std::string const& why)
+ {
+@@ -1128,6 +1408,11 @@ void BotLfgMgr::LeaveDungeonRun(ObjectGuid gguid, std::vector<ObjectGuid> const&
+         bot->RemoveAurasDueToSpell(lfg::LFG_SPELL_DUNGEON_DESERTER);
+         bot->RemoveAurasDueToSpell(lfg::LFG_SPELL_DUNGEON_COOLDOWN);
+ 
++        // ... and it has to be *out* of the instance, not only out of the run: the
++        // roll-out's own teleport out is a no-op for a bot that logged in inside the
++        // run's map (see `SendBotOutOfInstance`).
++        SendBotOutOfInstance(bot, "after the run ended");
++
+         TC_LOG_INFO("bots", "Bot '{}' left the dungeon run {} ({}), without the deserter: deserter aura {} -> removed, "
+             "random-dungeon cooldown {} -> removed{}. It is free to be picked by another fill.", bot->GetName(),
+             gguid.ToString(), why, hadDeserter ? "yes" : "no", hadCooldown ? "yes" : "no",
+@@ -1480,6 +1765,17 @@ void BotLfgMgr::UpdateHumanQueues()
+     // config decides whether the bots left in the run re-queue or leave it.
+     CheckHumanDungeonRuns();
+ 
++    // ... and the runs a restart resurrected, which no session was ever seen in:
++    // the finder would match a waiting player into one of them (item 177) while
++    // its bots stand inside the run's map holding a claim nothing clears (item
++    // 175). Runs this process *has* seen a real player's session in are
++    // `CheckHumanDungeonRuns`' business, and no all-bot group is touched here.
++    CheckResurrectedLfgRuns();
++
++    // ... and any bot already parked inside an instance with no run at all (the
++    // residue the roll-outs above, or a hand-removed group, leave behind).
++    CheckBotsLeftInInstances();
++
+     // The bots being created for waits (roadmap item 173): one step per sweep each,
+     // never per bot and never blocking - a character creation's two database commits
+     // are polled here, and a bot that becomes ready in this pass has its wait's retry
+diff --git a/src/server/game/Bots/BotLfgMgr.h b/src/server/game/Bots/BotLfgMgr.h
+index 2144c95349..12bb119505 100644
+--- a/src/server/game/Bots/BotLfgMgr.h
++++ b/src/server/game/Bots/BotLfgMgr.h
+@@ -22,6 +22,7 @@
+ #include "LFG.h"
+ #include "ObjectGuid.h"
+ #include "SharedDefines.h"
++#include <array>
+ #include <map>
+ #include <memory>
+ #include <string>
+@@ -348,6 +349,34 @@ public:
+   ///    backed by the map it is standing on).
+     void CheckHumanDungeonRuns();
+ 
++    /// Tear down the dungeon runs a restart resurrected (roadmap items 175 and
++    /// 177). `GroupMgr::LoadGroups` + `LFGMgr::_LoadFromDB` bring back the
++    /// `groups` / `group_member` / `lfg_data` rows of a run whose teardown never
++    /// ran, and `Group::LoadMemberFromDB`'s `SetupGroupMember` hands every member
++    /// the `DUNGEON` state the row was written with. Two faces of one row:
++    ///
++    ///  * every bot of the group that logged in where it was saved - inside the
++    ///    run's own map - holds a claim `CheckStuckDungeonState`'s first condition
++    ///    reads as satisfied (the map *is* that dungeon's), so nothing ever clears
++    ///    it; its guide route stays frozen ("inside instance map N with nobody to
++    ///    follow") and it is out of every fill's candidate pool (item 175);
++    ///  * the group itself is a live entry for the finder: a real player who was
++    ///    its member is put back into it at login (the `group_member` row), and
++    ///    their own queue join takes `LFGMgr::JoinLfg`'s *group* branch - the one
++    ///    path that queues this group for the dungeon its `lfg_data` row names and
++    ///    teleports its members into it (item 177).
++    ///
++    /// The runs this acts on are exactly the groups whose dungeon claim the
++    /// persisted row is the sole author of (`LFGMgr::IsRestoredFromDB`): a run
++    /// this process formed - the human's live run, the self-queue's own - is never
++    /// touched, whatever its members are doing. Of those, the one a real player is
++    /// standing in is live again and is left alone too; the rest are torn down
++    /// through the core's own roll-out (`LeaveDungeonRun`, which also sends the
++    /// bots out of the instance) once `Bot.Dungeon.StuckSeconds` has passed with
++    /// no member moving on the run's map, which deletes the rows, clears every
++    /// member's state and puts the bots back on the mainland.
++    void CheckResurrectedLfgRuns();
++
+     /// Drop the assignments of bots that are no longer in the finder at all, so a
+     /// bot that left a run stops being counted as covering a slot (and stops
+     /// showing a `wait fill` marker it no longer holds) - the state that made a
+@@ -413,6 +442,34 @@ private:
+     /// cast), clearing the LFG assignment, any in-flight teleport and the two
+     /// dungeon auras of the run they are leaving.
+     void LeaveDungeonRun(ObjectGuid ggroupId, std::vector<ObjectGuid> const& bots, std::string const& why);
++    /// Make sure a bot the roll-out above took out of a run is *out of the
++    /// instance* too (and remember it for `CheckBotsSentOut`). `LFGMgr::TeleportPlayer
++    /// (player, true)` sends a member to the battleground entry point it entered the
++    /// run through, which is a no-op for a bot that logged in where it was saved
++    /// (inside the run's map): it never entered through a portal, so it has no entry
++    /// point - the state roadmap item 175's fifth bot is in ("inside with no group
++    /// and no LFG state at all"), which the live stack reproduces every time the
++    /// existing roll-out runs (`Bot 'Shank' is online at (..., ..., ...) map 2515`
++    /// with LFG state `none` after item 129's teardown). `when` names the moment for
++    /// the log ("after the run ended", "while parked inside it").
++    void SendBotOutOfInstance(Player* bot, std::string const& when);
++    /// One attempt of that, for a bot on an instance map: false while the attempt
++    /// could not be made (a teleport is already in flight) so the caller keeps it
++    /// for the next sweep. A bot still on a dungeon map when nothing is in flight
++    /// goes to its homebind, so it rejoins the mainland and its route resumes.
++    bool SendBotOutOfInstanceIfStuck(Player* bot, std::string const& when);
++    /// Retry, once per sweep, for every bot a roll-out left on an instance map.
++    void CheckBotsSentOut();
++    /// Send a bot that is *already* parked inside an instance out of it: on a
++    /// dungeon map, in no group and in no LFG state, and not moving for
++    /// `Bot.Dungeon.StuckSeconds`. That is the residue of a roll-out that never
++    /// moved it (roadmap item 175's fifth bot; the live stack had three of them
++    /// standing in The Azure Vault - `Bot 'Shank' is online at (-5285.7, 1109.1,
++    /// 508.0) map 2515` with LFG state `none`) or of a group removed around it.
++    /// No fill can see it, its guide route stays frozen ("inside instance map N with
++    /// nobody to follow"), and nothing else in the framework moves a bot that is
++    /// not in a run. A grouped bot, and one that is moving, is never touched.
++    void CheckBotsLeftInInstances();
+ 
+ private:
+     BotLfgMgr() = default;
+@@ -629,6 +686,30 @@ private:
+     /// item 129). Refreshed from the live sessions on every human sweep; an entry
+     /// is dropped once its run is gone and acted on once its human has left it.
+     std::map<ObjectGuid, HumanDungeonGroup> _humanDungeonGroups;
++    /// The resurrected runs `CheckResurrectedLfgRuns` is watching, group guid ->
++    /// when the run was first seen to hold no real player's session, and where
++    /// each of its members was standing then (a run whose bots are still moving is
++    /// being played - a human who disconnected mid-run leaves bots that keep
++    /// fighting - and is left alone).
++    struct ResurrectedRun
++    {
++        uint32 SinceMs = 0;
++        std::map<ObjectGuid, std::array<float, 3>> Positions;
++    };
++    std::map<ObjectGuid, ResurrectedRun> _resurrectedRuns;
++    /// Bots a roll-out took out of a run that were still inside its instance at
++    /// that moment, and when the manager first tried to send them out
++    /// (`CheckBotsSentOut` retries every sweep until they are off the map).
++    std::map<ObjectGuid, uint32> _botsToSendOut;
++    /// A bot parked inside an instance in no group and in no LFG state, and where
++    /// it stood when that was first seen (`CheckBotsLeftInInstances`); a bot that
++    /// moves is watched afresh.
++    struct ParkedBot
++    {
++        uint32 SinceMs = 0;
++        std::array<float, 3> Position = { 0.0f, 0.0f, 0.0f };
++    };
++    std::map<ObjectGuid, ParkedBot> _parkedBots;
+     /// When the watchdog first saw a *player's* dungeon claim contradicted by
+     /// their own map and group (`CheckStuckHumanState`); absent while the claim
+     /// and the world agree.
+diff --git a/src/server/game/DungeonFinding/LFGMgr.cpp b/src/server/game/DungeonFinding/LFGMgr.cpp
+index ba49312a00..2c3834fe9d 100644
+--- a/src/server/game/DungeonFinding/LFGMgr.cpp
++++ b/src/server/game/DungeonFinding/LFGMgr.cpp
+@@ -92,6 +92,9 @@ void LFGMgr::_LoadFromDB(Field* fields, ObjectGuid guid)
+         case LFG_STATE_DUNGEON:
+         case LFG_STATE_FINISHED_DUNGEON:
+             SetState(guid, (LfgState)state);
++            // The run this row describes belongs to an earlier process: no live
++            // path has named a dungeon for this group yet (roadmap items 175/177).
++            RestoredGroupsStore.insert(guid);
+             break;
+         default:
+             break;
+@@ -2149,6 +2152,11 @@ void LFGMgr::SetDungeon(ObjectGuid guid, uint32 dungeon)
+ {
+     TC_LOG_TRACE("lfg.data.group.dungeon.set", "Group: {}, Dungeon: {}", guid.ToString(), dungeon);
+     GroupsStore[guid].SetDungeon(dungeon);
++
++    // A live run just named its dungeon for this group: the persisted row's claim
++    // (if any) no longer describes what is running (see IsRestoredFromDB).
++    if (guid.IsParty())
++        RestoredGroupsStore.erase(guid);
+ }
+ 
+ void LFGMgr::SetRoles(ObjectGuid guid, uint8 roles)
+@@ -2202,6 +2210,12 @@ void LFGMgr::RemoveGroupData(ObjectGuid guid)
+         }
+     }
+     GroupsStore.erase(it);
++    RestoredGroupsStore.erase(guid);
++}
++
++bool LFGMgr::IsRestoredFromDB(ObjectGuid guid) const
++{
++    return guid.IsParty() && RestoredGroupsStore.count(guid) != 0;
+ }
+ 
+ uint8 LFGMgr::GetTeam(ObjectGuid guid)
+diff --git a/src/server/game/DungeonFinding/LFGMgr.h b/src/server/game/DungeonFinding/LFGMgr.h
+index 290d009b5a..4a07a0b14f 100644
+--- a/src/server/game/DungeonFinding/LFGMgr.h
++++ b/src/server/game/DungeonFinding/LFGMgr.h
+@@ -24,6 +24,7 @@
+ #include "LFGQueue.h"
+ #include "LFGGroupData.h"
+ #include "LFGPlayerData.h"
++#include <set>
+ #include <span>
+ #include <unordered_map>
+ 
+@@ -368,6 +369,15 @@ class TC_GAME_API LFGMgr
+         bool IsVoteKickActive(ObjectGuid gguid);
+         /// Get current dungeon
+         uint32 GetDungeon(ObjectGuid guid, bool asId = true);
++        /// Whether \a guid's dungeon claim came from the persisted `lfg_data` row
++        /// the group was loaded with (`_LoadFromDB`) and no live path has set the
++        /// group's dungeon since - i.e. the run that row describes belongs to an
++        /// earlier process and was never started in this one (roadmap items 175
++        /// and 177: the run behind a resurrected LFG group cannot be live, and
++        /// nothing in the finder re-validates it). Cleared the moment a live run
++        /// names a dungeon for the group (`MakeNewGroup`), and with the group's
++        /// data (`RemoveGroupData`).
++        bool IsRestoredFromDB(ObjectGuid guid) const;
+         /// Get the map id of the current dungeon
+         uint32 GetDungeonMapId(ObjectGuid guid);
+         /// Get kicks left in current group
+@@ -543,6 +553,9 @@ class TC_GAME_API LFGMgr
+         LfgPlayerBootContainer BootsStore;                 /// Current player kicks
+         LfgPlayerDataContainer PlayersStore;               /// Player data
+         LfgGroupDataContainer GroupsStore;                 /// Group data
++        /// The groups whose dungeon claim `_LoadFromDB` restored from their
++        /// persisted `lfg_data` row (see `IsRestoredFromDB`).
++        std::set<ObjectGuid> RestoredGroupsStore;
+ };
+ 
+ inline int32 format_as(LFGMgrEnum e) { return e; }

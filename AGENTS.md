@@ -1656,6 +1656,72 @@ Explicitly **not** in this slice (roadmap item 49's later steps): filling a *rea
 (`QueueWithoutPlayer = 0` is accepted but nothing queues bots for a human yet), `BotGoal::Dungeoning` /
 running the instance, the stuck watchdog and `dungeon` ledger rows, and completion semantics.
 
+### Restored dungeon runs and bots stranded in instances (patch 0176, items 175/177)
+
+`GroupMgr::LoadGroups` and `LFGMgr::_LoadFromDB` restore `groups` / `group_member` /
+`lfg_data` on boot, including an old `DUNGEON` claim. A group whose run was **restored**
+but has no real player present is watched for `Bot.Dungeon.StuckSeconds`; when its bots
+are parked on that run's own map without progress, `BotLfgMgr::CheckResurrectedLfgRuns`
+uses `Group::Disband`, which removes the persisted rows and member LFG claims through
+the core. The `LFGMgr::IsRestoredFromDB` mark distinguishes this from a bot-only run
+formed in the current process; a live-formed group is not torn down for having no
+human. Bots orphaned in an instance with no run are separately sent out so they can
+return to the fill pool. Do not delete the SQL rows while the process still owns
+the group: its in-memory state can write them back.
+
+The `stalerun` slice observed four bots parked on Azure Vault map 2515 with group 1 /
+dungeon 2332 and no human. After the 60 s grace the restored group disbanded:
+`groups`, `group_member`, `lfg_data` counts all became zero, four bots left the run
+without deserter and `.bots dungeon status` reported zero in-dungeon bots. A
+new five-bot Neltharus run formed in the same process kept its group and claim
+after 150 s; the final `IsRestoredFromDB` check further narrows teardown.
+
+**The same thing, verified live (2026-09-27, and it found the exit's own trap).** The live
+stack still held group `Party-0-000000000001` (`lfg_data` dungeon 1, state 5) with four bots
+standing on map 43 (Wailing Caverns). At boot:
+`The dungeon 1 run of group Party-0-000000000001 was restored from its persisted lfg_data row
+(the human member 'Amelia' is not in it …): its 4 bot member(s) are standing on the run's own
+map 43 and have not moved - watching it for 60 s …`, then the teardown through the core
+(`LFGScripts::OnRemoveMember … Reason: its run is a persisted LFG group that no real player is
+in` ×4, `LFGScripts::OnDisband`), and `groups`/`group_member`/`lfg_data` were 0/0/0 afterwards -
+so the queue can no longer match a waiting player into that run (item 177).
+
+Getting the bots *out* needed one more fix (patch 0182). The core's own way out is the run's
+entry point (`TeleportToBGEntryPoint`), and a bot whose remembered entry point is the instance
+map itself teleports to where it already stands - the live log had exactly that
+(`Player Quiver is being teleported out. Current Map 43 - Expected Map 43`) - after which the
+petition was considered satisfied and forgotten. `SendBotOutOfInstanceIfStuck` now accepts the
+entry point only when it is on **another** map and otherwise uses the homebind. Verified on the
+same stack: the parked sweep logged
+`Bot 'Furybot' has been parked on instance map 43 in no group and in no LFG state for 60 s at
+(-158.4, 131.6, -74.3); nothing drives it there … Sending it to its homebind`, and all four were
+back on the mainland walking their routes (`bots position`: Furybot map 0, Levelbot/Morlune/
+Quiver map 1) within a minute.
+
+**Do not hand-delete the rows while the process still owns the group** - the in-memory group
+re-writes `lfg_data` on its next run; the teardown has to go through `Group::Disband` as above.
+
+### Dungeon tank threat priority and melee posture (2026-09-27, item 179)
+
+`BotAI::ResolvePartyAssistTarget` selects an attacker of the party healer before one attacking
+another member; the tank can replace its current assist only when the new target threatens a
+higher-priority member. `TryTankTaunt` uses the class's own taunt (warrior 355, paladin 62124,
+death knight 56222, druid 6795, monk 115546, demon hunter 185245) when its current victim is
+another party member. A socket-less bot learns that missing utility spell on demand, checks
+readiness and the GCD, and does not retry more than once per second. The dungeon tank's rotation
+runs after target selection and taunt, and holds ranged/AoE damage until it is within melee reach;
+a stopped or stale-target chase is reissued. `AssistHoldsForThreat` does not suppress the
+**tank's** attacks when it has more threat than the healer; non-tank assists retain their
+threat cap and sticky targets.
+
+In `tankaggro` (five-bot Azure Vault group), Trailbot selected the Lasher attacking healer
+Hadrian at 29.7 yd, taunted with spell 355, reached 0.0 yd and used Protection attacks.
+After the threat-cap correction the same run logged a healer rescue/taunt, reached 0.5 yd
+and cast Devastate 20243 with 130862 threat; it also taunted a mob attacking Furybot.
+Before that correction the tank logged a hold at 3910% of Hadrian's threat; after it,
+the inspected slice log contained no tank hold. These are actual instance-bot observations,
+not proof of a human client's UI or every class taunt.
+
 ### The specialization a queued role needs (2026-09-27, roadmap item 94)
 
 Reported by the user while testing the finder: *"Garth, the warrior tank, seems to be still in a DPS spec
@@ -1705,18 +1771,17 @@ read *before* the primary specialization by `GetRotationSpec`, and `ApplyRoleSpe
 move the specialization of a pinned bot: specializing it would pair a spec with a rotation the operator did
 not ask for (a Fury list on a Protection-specced warrior). One INFO line names the skip.
 
-**What is deliberately left out.** The **talent/trait tree** (retail's `TraitConfig`; Voidspark uses
-`TraitMgr::InitializeStarterBuildTraitConfig` + a `playerbot_v2_talent_build` table for that, and
-`InitTalentForLevel` removes all talents below level 15 anyway), and gear *re-scoring* - which needs no code:
-`BotGearMgr::GetGearSpec` already returns `sBotRotationMgr->GetRotationSpec(bot)`, so the spec change moves
-the bot to the Protection ruleset (`bot_gear_ruleset` spec 73 = `PROTECTION-TANK`, `bot_gear_itemtype_weight`
-spec 73 weights `PLATE`/`SHIELD` 1 and `MAIL`/`LEATHER`/`CLOTH` -27) on the next autogear pass. A tank still
-does not *tank*: nothing generates threat deliberately, no taunt is used (Voidspark has a `ClassTaunt` table:
-355 / 62124 / 56222 / 6795 / 115546 / 185245) and no defensive is gated on incoming damage. One dependency
-worth naming: the Single Button Assistant data `bot_rotation` is compiled from ships **no heal button at
-all**, so a bot that takes a heal spec still has no heal step until the heal rows are injected into the
-compiled list (item 96's `HEALER_STEPS` in `tools/rotation-compiler/compile_rotations.py`, specs
-257/256/65/264/105) - the spec change makes the heal kit exist, the heal *steps* are a data change.
+**What patch 0123 deliberately left out.** It set the specialization and learned the
+specialization's baseline kit, but did not select a retail `TraitConfig`: dungeon bots
+therefore had no purchased talents (item 178, addressed separately). Gear *re-scoring*
+needed no code: `BotGearMgr::GetGearSpec` returns
+`sBotRotationMgr->GetRotationSpec(bot)`, so the spec change moves a warrior tank to the
+Protection ruleset (spec 73: `PLATE`/`SHIELD` weight 1, other armour types -27) on the
+next autogear pass. The tank's separate threat-priority, taunt and melee-posture path
+is item 179 above; defensive cooldowns are not gated on incoming damage by that path.
+The Single Button Assistant data `bot_rotation` also shipped no heal button at the time;
+item 96's `HEALER_STEPS` injected heal steps into the compiled rotations for specs
+257/256/65/264/105. The spec change supplies the heal kit; the data supplies its steps.
 
 #### Reference implementations read for this (all three on this machine)
 
@@ -1794,6 +1859,72 @@ A *skill-line* ability still needs no spec: a level-7 warrior has Shield Slam (`
 `Player::HasItemFitToSpellRequirements` (`Player.cpp:26259`) waives an `ITEM_CLASS_ARMOR` shield requirement
 for a non-passive spell carrying *any* aura effect (`Player.cpp:26292-26296`), so Shield Slam/Devastate/
 Revenge land with no shield equipped (observed with an empty off-hand slot).
+
+### Combat talents from the compiled builds (patches 0178/0179, 2026-09-27, roadmap item 178)
+
+Patch 0123 gave a role-specced bot its specialization and that spec's **baseline kit** - and nothing
+else. A retail character also *selects* a `TraitConfig`, and most of a modern kit lives in the nodes
+bought there. Measured on the live stack before this work: **every** bot had 3 core-created trait
+configs and **zero** ranked entries, so a Protection warrior had Defensive Stance and no talents at all.
+
+**The data.** The ZygorGuidesViewer addon ships, per class → spec → hero side, an ordered leveling build
+(`Guides-Retail/TalentAdvisor-Builds.lua`: `classtalents`, `spectalents`, `herolefttalents`,
+`herorighttalents`) plus the coordinate table that positions every talent
+(`Code-Retail/TalentAdvisor-Data.lua`: `[class][spec][hero][Name] = "x,y,choice"`).
+`tools/talent-compiler/compile_talents.py` resolves each entry against the client's own
+`TraitNode` / `TraitNodeEntry` / `TraitDefinition` / `SpellName` data - by **name and coordinate
+together**, because several specs share one class tree and their roots overlap - and emits
+
+```sql
+INSERT INTO `bot_talent_build` (`spec_id`, `step_order`, `trait_node_id`, `trait_node_entry_id`) VALUES …
+```
+
+One row is **one rank**, `step_order` is the purchase order, and the hero subtree's own
+`SubTreeSelection` entry is emitted before its nodes (this core activates a hero subtree only when the
+config carries that selection entry, `TraitMgr::ValidateConfig`). A build the compiler cannot resolve
+unambiguously is **refused whole and named** - a half-resolved tree is a different tree, not an
+incomplete one. Coverage today: **37 of 38** suggested specializations, 3 035 ranks; Augmentation
+Evoker is refused because its class-tree pick `Time Spiral` (`3900,6900,2`) matches no node entry in
+this client's data. The rows are compiled addon content and are **never committed** - only the schema
+(`local_sql_fixes/characters/2026_09_28_00_characters_bot_talent_build.sql`) and the tool are;
+`tools/talent-compiler/import-talents.sh` applies the schema, compiles and imports.
+
+**The runtime** (`BotTalentMgr`, `bot_talent_build` loaded once at world startup). `BotAI` calls
+`UpdateBot` for every bot tick, and it acts only for a bot session, at level ≥ 10, whose
+`primarySpecialization` has a compiled build. It replays the ordered steps and commits a rank **only
+when the core's own `TraitMgr::ValidateConfig` accepts the resulting prefix**, so node gates, parents,
+choice nodes, rank limits and the three separate level-unlocked currencies (class / spec / hero) are the
+core's rules, not a second implementation. An unaffordable step is **skipped, not fatal** (patch 0179):
+a build interleaves three trees whose currencies unlock at different levels, so one blocked hero step
+must not hide valid purchases in the class tree; it is retried on the next level-up (the manager
+re-checks when the level, spec or active config changes, and never per tick).
+
+* the bot's spec has no config yet → `CreateTraitConfig` + `SetActiveCombatTraitConfigID` +
+  `ApplyTraitConfig` (creating alone does not apply spells);
+* a config exists → the same `UpdateTraitConfig` path a client's edit uses, which the core finalizes
+  through `ApplyTraitEntryChanges` → `ApplyTraitEntry` → `LearnSpell`;
+* **ownership**: the manager writes its own mark (`LocalIdentifier = -0x424F54`) and refuses to touch a
+  config that is non-empty and unmarked - a human's build, or one an operator pinned - and it never
+  creates a config for a spec that is not the bot's active one.
+* spells granted this way are learned as *trait* spells (`LearnSpell(..., temporary = true, ...)`), so
+  they are **not** rows in `character_spell`: the trait config is the source of truth and the core
+  re-applies it at every login (`Player::ActivateTalentGroup` → the `ActiveForSpec` config →
+  `ApplyTraitConfig`). A `character_spell` query is therefore the wrong oracle for "does the bot have
+  its talents" - `character_trait_entry` (and the `ActiveForSpec` flag on the config) is the right one.
+
+**Verified live (2026-09-27, image `411442dad81b`, after `import-talents.sh`):**
+`Loaded 37 bot talent builds (3035 purchase steps, 0 rejected)` at boot, then
+`Applied compiled talent selection to bot 'Trailbot' (spec 73, level 27)` and 18 more; the
+`character_trait_config` rows the manager wrote carry `chrSpecializationId` = the bot's spec,
+`combatConfigFlags = 1` (`ActiveForSpec`) and `localIdentifier = -4345684` (18 bots), and the ranked
+`character_trait_entry` counts scale with level as a retail character's talent budget does
+(`Havoctest` 45 at level 60, `Levelbot` 25 at 34, `Trailbot` 18 at 27, `Shank` 0 because its rogue
+rotation has no build for the *Initial* pseudo-spec it still carries).
+
+**What is not covered:** a bot whose specialization is still the `Initial` placeholder (`OrderIndex 4`:
+warrior 1446, paladin 1451, …) has no build, because there is no real tree to fill - and those are
+precisely the open-world questing bots that never took a role spec. Giving them one is a policy
+decision (today only the LFG role path does it, patch 0123), not a data gap.
 
 ### The homeless NPCs' paid gossip clue — quest 26209 (patch 0081, 2026-09-26, roadmap item 46)
 
@@ -3626,6 +3757,27 @@ Three data facts the review found, all from this build rather than the prose:
   apply no unit aura carrying their own id, so the default "skip while its own aura is up" gate never holds and
   the bot re-casts the imbue every GCD (measured: 78 casts of 318038 in a 235 s elemental window and 64 of 33757 in 209 s, i.e. ~20 and ~18 a minute - whenever the GCD allows). That is a *spec-wide* gap - it starves
   every step behind the imbues - and it is roadmap item 78.
+
+### The rogue poison gate (patches 0177/0180, 2026-09-27, roadmap item 176)
+
+A rogue's poisons are **self-auras whose id is the poison's own spell** in this client - nothing applies a
+temporary weapon enchant (measured through a whole rogue rotation: `TEMP_ENCHANTMENT_SLOT` reads 0 on both
+hands), so the weapon-imbue gate (patch 0106) can never hold a poison, and the poisons *replace each other
+inside their class*: casting Instant `315584` drops Amplifying `381664`. With only "skip while the spell's own
+aura is up", every later poison step found its own aura missing and rewrote the one before it - live, `Dallin`
+alternated 36 × `381664` and 36 × `315584` in five minutes while the rest of the rotation cast once.
+
+`BotRotationMgr::DefaultGatesPass` therefore recognises a poison from the client's own `SpellLabel`
+(**869** lethal - 2818/2823/8679/8680/315584/323659/381664/383414/394328 - and **870** non-lethal -
+3408/3409/5760/5761/381637/392388; the split `spell_rogue.cpp`'s `IsLethalPoison` hand-copies) and withholds a
+poison step while an aura of **its own label** is up (`GetRoguePoisonLabel` / `GetCarriedRoguePoison`). The
+first usable step of each class applies once and is kept; a poison that is gone (expired, dispelled) lets that
+class apply again. The withhold logs once per (bot, spell, level):
+`rotation spell 315584 withholds: poison 381664 is already up on it`.
+
+**This build has no per-weapon poison state** - one aura, not one per hand - so the rule yields one lethal and
+one non-lethal aura for the whole weapon set rather than retail's per-weapon pair; the label split is used to
+*recognise* a poison, and it is what keeps the two classes from silencing each other.
 
 ### Testing a human-side path without a client (2026-09-26)
 

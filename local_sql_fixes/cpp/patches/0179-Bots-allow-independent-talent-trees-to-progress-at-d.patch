@@ -1,0 +1,40 @@
+From e771f265f600dd0c65a3315cf84d3c8b94bf1907 Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Sun, 27 Sep 2026 20:58:15 -0700
+Subject: [PATCH] Bots: allow independent talent trees to progress at different
+ levels
+
+---
+ src/server/game/Bots/BotTalentMgr.cpp | 11 ++++++-----
+ 1 file changed, 6 insertions(+), 5 deletions(-)
+
+diff --git a/src/server/game/Bots/BotTalentMgr.cpp b/src/server/game/Bots/BotTalentMgr.cpp
+index ac7050792d..4bf2928bc2 100644
+--- a/src/server/game/Bots/BotTalentMgr.cpp
++++ b/src/server/game/Bots/BotTalentMgr.cpp
+@@ -211,7 +211,7 @@ void BotTalentMgr::UpdateBot(Player* bot)
+         uint64 const key = (uint64(uint32(step.Node)) << 32) | uint32(step.Entry);
+         uint32 const targetRank = ++rankInBuild[key];
+         if (WorldPackets::Traits::TraitEntry* current = FindEntry(selection, step.Node, step.Entry))
+-            if (current->Rank >= int32(targetRank))
++            if (current->Rank + current->GrantedRanks >= int32(targetRank))
+                 continue;
+ 
+         WorldPackets::Traits::TraitConfig next = selection;
+@@ -224,11 +224,12 @@ void BotTalentMgr::UpdateBot(Player* bot)
+         }
+         ++entry->Rank;
+ 
+-        // Every prefix of the ordered build must be legal *now*. This checks
+-        // level-gated currencies (class/spec/hero independently), tree gates,
+-        // parent links, choice nodes and maximum ranks before committing.
++        // A build interleaves class, specialization and hero trees, whose
++        // currencies unlock at different levels. One unaffordable step must
++        // not hide valid purchases in another tree; retry it next level.
++        // Validation also checks tier gates, parents, choices and rank limits.
+         if (TraitMgr::ValidateConfig(next, bot) != TraitMgr::LearnResult::Ok)
+-            break;
++            continue;
+ 
+         selection = std::move(next);
+         ++applied;

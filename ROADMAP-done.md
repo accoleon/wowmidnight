@@ -155,6 +155,10 @@ promoted; its record is in the narrative.
 | 169 / 170 | the config drift closed: every `Bot.*` the code reads is documented in the dist and the live config | patches 0169, 0170 |
 | 172 | a queued bot whose finder entry intersects no live wait is left (the forgotten fill bot that could wedge a wait), with a fill's own stand-in and the configured `Bot.Dungeon.DungeonId` party exempt | patch 0172 |
 | 173 / 174 | a human wait creates bots for uncovered level/role slots, selecting a role-capable underrepresented class and the human's level/faction/era; creation is nonblocking, respects `Bot.AutoLogin.Max`, applies role spec and available role gear, then enters the ordinary fill path, which prefers distinct classes where eligible | patch 0173; slice `genfill` |
+| 175 / 177 | persisted dungeon runs with no human are torn down before a new fill can inherit them, and bots stranded in an instance are returned home | patches 0176, 0182; slice `stalerun` |
+| 176 | rogue poison selection retains the first usable lethal and the first usable non-lethal self-aura, rather than alternating poisons of the same class every GCD; this build has no per-weapon poison enchant | patches 0177, 0180; slice `roguepoison` |
+| 179 | dungeon tanks peel attackers off healers first, then other members, taunt when threat belongs to a member, close to melee and do not throttle their own damage against healer threat | patches 0174, 0175; slice `tankaggro` |
+| 178 | a role-specced bot selects the compiled Zygor leveling talent build for its spec and keeps it while it levels (37 of 38 specs / 3 035 ranks; a build is refused whole when it cannot be resolved) | patches 0178, 0179; `tools/talent-compiler/`; characters SQL `2026_09_28_00` |
 
 ## Numbers with no surviving record
 
