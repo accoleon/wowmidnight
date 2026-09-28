@@ -24,6 +24,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     # X server, screenshot capture, input injection; x11vnc is only started in "visible" display mode
     # (the human drives the same Xvfb the agent screenshots - see docs/dev-stacks.md)
     xvfb x11-utils x11-xserver-utils x11-apps xauth xdotool imagemagick ffmpeg x11vnc \
+    # Wayland: the client's "wayland" display mode presents straight into the host compositor, so the
+    # image needs a Wayland client stack plus wayland-info and, for verification/headless-compositor
+    # work, weston's clients (weston-simple-egl is the GPU test).  libxkbregistry0 is not optional:
+    # wine's winewayland.so links it, and without it the Wayland driver cannot load at all - with
+    # winex11.drv disabled (which this mode does) the client then has no display driver and dies.
+    libwayland-bin wayland-utils weston libgles2 libxkbregistry0 \
     # Vulkan loader + tools (the NVIDIA ICD is injected by CDI; mesa-vulkan-drivers is the
     # llvmpipe fallback and makes `vulkaninfo` usable inside the container for diagnosis)
     libvulkan1 vulkan-tools mesa-vulkan-drivers \

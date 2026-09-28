@@ -156,23 +156,57 @@ To drive a slice's client against the **live** stack instead (20 bots, real play
 `./client.sh <slice> launch --portal 192.168.1.120` — the client container reaches the live stack's
 published ports over the docker bridge.
 
-### Display modes: headless, visible (VNC), host
+### Display modes: headless, visible (VNC), host, wayland
 
 `--client-display` (or `./client.sh <slice> display <mode>`, which recreates the stack's game
-containers) chooses how the client is shown. The *agent's* path - screenshots, input, recordings - is
-identical in all three, which is the point.
+containers) chooses how the client is shown. **The human's mode is `wayland`** - native surface, no
+VNC, no XWayland hop. The other three are the agent's.
 
-| mode | what it is | when |
+| mode | what it is | who it is for |
 |---|---|---|
-| `headless` (default) | Xvfb only | agent-only verification |
-| `visible` | Xvfb **plus x11vnc** on `127.0.0.1:<CLIENT_VNC_PORT>` (5901+) | you watch and play the same screen the agent scripts: `vncviewer 127.0.0.1:5901` (or `krdc vnc://127.0.0.1:5901`) |
-| `host` | the client draws into a real window on your own display (`DISPLAY=:0`, X socket + cookie mounted) | lowest-latency human play; the agent's `shot` then captures the game window, not the whole screen |
+| `headless` (default) | Xvfb only | the agent: screenshots, input, recordings |
+| `visible` | Xvfb **plus x11vnc** on `127.0.0.1:<CLIENT_VNC_PORT>` (5901+) | the agent drives, and a human *watches* (`vncviewer 127.0.0.1:5901`) - fine for watching, **not for playing** |
+| `host` | a real window on the host's X display (`:0`, X socket + cookie mounted) | a human plays through **XWayland**; the agent can still capture that window and inject input |
+| `wayland` | a **native surface on the host compositor**: no X server in the container at all, wine's `winewayland.drv` presents straight to KWin | the human plays at full quality with no encode/decode anywhere: `./client.sh <slice> display wayland` |
+
+What `wayland` needs, and what it costs:
+
+* the host must be on a Wayland session, and its socket is bound *inside the slice's own*
+  `XDG_RUNTIME_DIR` (`${XDG_RUNTIME_DIR}/${WAYLAND_DISPLAY}` → `/state/xdg/wayland-0`) so nothing of
+  wine's runtime state lands in the host's `/run/user/<uid>`;
+* wine's driver is pinned (`WINEDLLOVERRIDES=winex11.drv=d`, `DISPLAY=` empty) - with no X server and
+  no override, wine would look for one and the client would die without a window;
+* the image must carry **`libxkbregistry0`**: `winewayland.so` links it, and without it the Wayland
+  driver cannot load (measured: the launcher ran, spawned the client, and the process vanished);
+* the game's D3D12 swapchain goes to the compositor over **dma-buf** - KWin offers
+  `zwp_linux_dmabuf_v1 v5` with NVIDIA block-linear modifiers, plus `zwp_pointer_constraints_v1` /
+  `zwp_relative_pointer_manager_v1` (mouse-look) and `wp_tearing_control_manager_v1`;
+* **the agent loses pixels and input**: Wayland gives a client no way to read another surface or to
+  inject synthetic events, so `shot`, `record`, `key`, `type`, `click` and `enter-world` refuse with
+  an explanation in this mode. The agent still reads *state*: `status` (the sockets it holds),
+  `logs`, `addon dump`, and the server's DB/logs. Use `headless`/`visible` when pixels are needed.
 
 Verified 2026-09-28: in `visible` mode x11vnc runs inside the container on the same `:99` the agent
-captures, the port is published on `127.0.0.1` only, and a VNC handshake completes
-(`RFB 003.008`, security type None). In `host` mode the container sees the host's `:0` and enumerates
-its windows (`xdpyinfo`, `xdotool search`). The port is published by the **worldserver** because a
-container that joins another's namespace cannot publish ports of its own.
+captures, the port is published on `127.0.0.1` only, and a VNC handshake completes (`RFB 003.008`,
+security type None). In `host` mode the container sees the host's `:0` and enumerates its windows. In
+`wayland` mode the client holds established sockets to `/run/user/1000/wayland-0`, `vkcube --wsi
+wayland` renders on the 3090 inside the container, and the game logs in and creates a vkd3d-proton
+swapchain (2560x1440, 3 buffers) with no X server present at all. The VNC port is published by the
+**worldserver** because a container that joins another's namespace cannot publish ports of its own.
+
+What the modes cost (same slice, same scene - the character list - 30 fps cap, settled; `docker
+stats` CPU, `%` is one core):
+
+| mode | container CPU | wire | notes |
+|---|---|---|---|
+| `wayland` | 35 / 55 / 50 % | none | dma-buf handoff to KWin; settled RSS 5.6 GiB |
+| `headless` (Xvfb, no viewer) | 114 / 117 / 114 % | none | Xvfb itself is ~0 (38 ms over a whole session) - the cost is wine's X11 presentation path, not the X blit |
+| `visible` + 1 ZRLE viewer | ~109 % (container) **plus x11vnc at 42 % of a core** | **15.6 MiB/s (131 Mbit/s), 21.6 updates/s** | every changed frame is re-encoded and sent, and the viewer decodes it a frame late |
+
+The `visible` row is the measurement behind "VNC is for watching, not playing": on a *smooth 3D
+scene* the diff-based encoders have little to work with (15.6 MiB/s is only ~5x better than raw), and
+the human pays a decode plus a frame of latency on top of the server's 42 % of a core.  `wayland`
+sends nothing and costs roughly half the CPU of the X11 path - that is what the mode is for.
 
 ### Driving it: `./client.sh`
 

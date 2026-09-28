@@ -8,10 +8,12 @@
 #   ./stack.sh new  <name> [options]       worktree + branch + stack, up and ready
 #          options: --bots N --max M --branch B --from REV --clone-data --with-bnetserver
 #                   --with-client     also stand up a headless game client for this slice
-#                   --client-display headless|visible|host
+#                   --client-display headless|visible|host|wayland
 #                                     how that client is displayed: Xvfb only (default, agent-driven),
-#                                     Xvfb + VNC on 127.0.0.1 (a human can watch and drive it), or a
-#                                     native window on the host's own display (lowest latency)
+#                                     Xvfb + VNC on 127.0.0.1 (agent-driven, a human can watch), a
+#                                     native window on the host's XWayland display, or a native
+#                                     Wayland surface on the host compositor (no VNC - the human's
+#                                     best-quality way to play; the agent has no pixels there)
 #   ./stack.sh list                        every slice stack and its state
 #   ./stack.sh live                        the LIVE stack: ports, binary, drift
 #   ./stack.sh status <name>               containers, branch, boss of the tree
@@ -180,10 +182,25 @@ usage() { sed -n '3,/^set -euo/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' | s
 
 stack_dir() { printf '%s/%s' "$STACKS" "$1"; }
 env_file()  { printf '%s/.env' "$(stack_dir "$1")"; }
-compose()   { # compose <name> <compose args...>
+
+# The display mode a slice records in its .env decides which override file its compose calls need -
+# the client service's environment and (for VNC) which namespace owner publishes the port differ per
+# mode, so every compose call has to carry it, not just the ones client.sh makes.
+client_display_mode() { # client_display_mode <name>
+    local f; f="$(env_file "$1")"
+    [ -f "$f" ] || { printf 'headless'; return; }
+    local m; m="$(sed -n 's/^CLIENT_DISPLAY_MODE=//p' "$f" | tail -1)"
+    printf '%s' "${m:-headless}"
+}
+compose() { # compose <name> <compose args...>
     local name="$1"; shift
-    docker compose -p "wow-$name" --env-file "$(env_file "$name")" \
-        -f "$ROOT/docker-compose.yml" -f "$STACKS/compose.slice.yml" "$@"
+    local files=(-f "$ROOT/docker-compose.yml" -f "$STACKS/compose.slice.yml")
+    case "$(client_display_mode "$name")" in
+        visible) files+=(-f "$STACKS/compose.client-vnc.yml") ;;
+        host)    files+=(-f "$STACKS/compose.client-hostx.yml") ;;
+        wayland) files+=(-f "$STACKS/compose.client-wayland.yml") ;;
+    esac
+    docker compose -p "wow-$name" --env-file "$(env_file "$name")" "${files[@]}" "$@"
 }
 exists() { [ -f "$(env_file "$1")" ]; }
 require_stack() { exists "$1" || die "no stack '$1' (./stack.sh list)"; }
@@ -381,7 +398,10 @@ cmd_new() {
             *) die "unknown option for new: $1" ;;
         esac; shift
     done
-    case "$client_display" in headless|visible|host) ;; *) die "--client-display must be headless|visible|host";; esac
+    case "$client_display" in headless|visible|host|wayland) ;; *) die "--client-display must be headless|visible|host|wayland";; esac
+    if [ "$client_display" = wayland ] && [ ! -S "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/${WAYLAND_DISPLAY:-wayland-0}" ]; then
+        die "--client-display wayland needs a Wayland session (no socket at ${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/${WAYLAND_DISPLAY:-wayland-0})"
+    fi
 
     exists "$name" && die "stack '$name' already exists (./stack.sh rm $name first)"
     [ -d "$DB_TEMPLATE/mysql" ] || die "no DB template; run ./stack.sh template first"
@@ -453,7 +473,11 @@ cmd_new() {
             info "display mode: visible - Xvfb + VNC on 127.0.0.1:$vnc_port (./client.sh $name vnc for the viewer command)"
         elif [ "$client_display" = host ]; then
             [ -r "$xauth" ] || info "warning: X cookie $xauth is not readable - 'host' mode needs it (client.sh $name display host re-reads it)"
-            info "display mode: host - a native window on ${DISPLAY:-:0} (the human drives it directly)"
+            info "display mode: host - a native window on ${DISPLAY:-:0} through XWayland (the human drives it directly)"
+        elif [ "$client_display" = wayland ]; then
+            info "display mode: wayland - a native surface on the host compositor (${WAYLAND_DISPLAY:-wayland-0});"
+            info "               no VNC and no XWayland hop, so this is the human's mode - the agent has"
+            info "               no pixels/input here (it reads state: status, logs, addon dump)"
         else
             info "display mode: headless - Xvfb only; screenshots and input come from ./client.sh"
         fi
@@ -500,6 +524,8 @@ CLIENT_VNC_PORT=${vnc_port:-5900}
 CLIENT_DISPLAY_TARGET=${DISPLAY:-:0}
 CLIENT_XAUTHORITY=${XAUTHORITY:-$HOME/.Xauthority}
 CLIENT_X11_SOCK=${CLIENT_X11_SOCK:-/tmp/.X11-unix}
+WAYLAND_DISPLAY_NAME=${WAYLAND_DISPLAY:-wayland-0}
+CLIENT_WAYLAND_SOCKET=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/${WAYLAND_DISPLAY:-wayland-0}
 PROTON_TOOL=$PROTON_TOOL
 EOF
     sed -n '1,99p' "$(env_file "$name")" >/dev/null

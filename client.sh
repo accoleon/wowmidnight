@@ -58,8 +58,9 @@ EDIR="$STACKS/$slice/client-evidence"         # screenshots, clips, dumps
 LOGS="$CDIR/_retail_/Logs"
 RES="${CLIENT_RESOLUTION:-1280x720}"
 PORTAL="${CLIENT_PORTAL:-127.0.0.1}"
-MODE="${CLIENT_DISPLAY_MODE:-headless}"          # headless | visible | host   (see stack.sh --client-display)
+MODE="${CLIENT_DISPLAY_MODE:-headless}"          # headless | visible | host | wayland (stack.sh --client-display)
 VNC_PORT="${CLIENT_VNC_PORT:-5900}"
+WL_DISPLAY="${WAYLAND_DISPLAY_NAME:-wayland-0}"
 FILES="$CDIR/_retail_"
 
 # Which override files compose needs: the base slice file always, plus the display mode's file.
@@ -68,7 +69,20 @@ compose_files() {
     case "$MODE" in
         visible) printf '%s\n' -f "$STACKS/compose.client-vnc.yml" ;;
         host)    printf '%s\n' -f "$STACKS/compose.client-hostx.yml" ;;
+        wayland) printf '%s\n' -f "$STACKS/compose.client-wayland.yml" ;;
     esac
+}
+
+# Wayland's security model: a client cannot read another window (no screenshot) and cannot inject
+# synthetic input without a virtual-keyboard protocol, so the pixel/input ops only exist in the X11
+# modes.  Say so instead of failing obscurely.
+require_observable_mode() {
+    [ "$MODE" = wayland ] || return 0
+    die "'$1' is not available in the '$MODE' display mode: a Wayland client can neither capture
+  another surface nor inject input.  The client is on the host compositor for the *human* - the agent
+  reads state instead (./client.sh <slice> status|logs|addon dump, ./stack.sh db|logs).
+  For pixels use: ./client.sh <slice> display headless   (agent: screenshots + input)
+                  ./client.sh <slice> display visible    (agent: same, human watches over VNC)"
 }
 
 compose() {
@@ -133,6 +147,11 @@ client_failure_lines() { # the launcher's own words when the login did not happe
 }
 screen_now() { [ -f "$LOGS/General.log" ] && grep -oE 'Switching to screen="[^"]+"' "$LOGS/General.log" | tail -1 || true; }
 
+# Ops that need pixels or synthetic input: only the X11 modes have them (see require_observable_mode).
+case "${1:-status}" in
+    shot|record|key|type|click|enter-world) require_observable_mode "$1" ;;
+esac
+
 case "${1:-status}" in
 status)
     shift || true
@@ -142,7 +161,12 @@ status)
     info "prefix   : $ROOT/${CLIENT_PREFIX_DIR#./}"
     info "evidence : $EDIR"
     if [ "$(state)" = "running" ]; then
-        info "display  : $(cx 'xdpyinfo | /usr/bin/sed -n "1p"')  $RES"
+        if [ "$MODE" = wayland ]; then
+            info "wayland  : ${WAYLAND_DISPLAY_NAME:-wayland-0} via $(cx 'printf %s "$XDG_RUNTIME_DIR"')$([ "$(cx '[ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ] && echo yes' 2>/dev/null)" = yes ] && printf ' (socket ok)' || printf ' (SOCKET MISSING)')"
+            info "globals  : $(cx 'wayland-info 2>/dev/null | grep -c "^interface:" || true') interface(s) from the host compositor"
+        else
+            info "display  : $(cx 'xdpyinfo | /usr/bin/sed -n "1p"')  $RES"
+        fi
         info "processes: $(processes)"
         info "sockets  : $(sockets)  (1119 bnet, 8181 LoginREST, 8185 world - a live 8185 means the character list)"
     fi
@@ -174,27 +198,35 @@ display)
     if [ $# -eq 0 ]; then
         log "display mode: $MODE$([ "$MODE" = visible ] && printf " (VNC on 127.0.0.1:%s)" "$VNC_PORT")"
         case "$MODE" in
-            visible)  info "attach: vncviewer 127.0.0.1:$VNC_PORT   (or: krdc vnc://127.0.0.1:$VNC_PORT)" ;;
-            host)     info "the client draws into a window on ${CLIENT_DISPLAY_TARGET:-:0} - your own desktop" ;;
-            headless) info "agent-only: screenshots and input come from ./client.sh; enable the human view with: ./client.sh $slice display visible" ;;
+            wayland)  info "the client is a native window on your own compositor (${WAYLAND_DISPLAY_NAME:-wayland-0}) - best quality, no VNC, no XWayland hop"
+                      info "the agent has no pixels or input here (Wayland forbids it); it reads state via status/logs/addon dump" ;;
+            visible)  info "agent-driven on Xvfb; watch over VNC: vncviewer 127.0.0.1:$VNC_PORT (fine for watching, poor for playing - prefer 'wayland' to play)" ;;
+            host)     info "the client draws into a window on ${CLIENT_DISPLAY_TARGET:-:0} through XWayland; the agent can screenshot that window" ;;
+            headless) info "agent-only: screenshots and input come from ./client.sh; to play it yourself: ./client.sh $slice display wayland" ;;
         esac
         exit 0
     fi
     new="$1"; shift || true
-    case "$new" in headless|visible|host) ;; *) die "display must be headless|visible|host" ;; esac
+    case "$new" in headless|visible|host|wayland) ;; *) die "display must be headless|visible|host|wayland" ;; esac
     if [ "$new" = host ] && [ ! -r "${CLIENT_XAUTHORITY:-/nonexistent}" ]; then
         info "warning: X cookie ${CLIENT_XAUTHORITY:-unset} is not readable - host mode needs it (set XAUTHORITY and retry)"
     fi
+    if [ "$new" = wayland ] && [ ! -S "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/${WAYLAND_DISPLAY:-wayland-0}" ]; then
+        die "no Wayland socket at ${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/${WAYLAND_DISPLAY:-wayland-0} - is this shell in the Wayland session?"
+    fi
     log "Switching display mode: $MODE -> $new (this recreates the stack's game containers)"
-    for k in CLIENT_DISPLAY_MODE CLIENT_VNC_PORT CLIENT_DISPLAY_TARGET CLIENT_XAUTHORITY; do
+    for k in CLIENT_DISPLAY_MODE CLIENT_VNC_PORT CLIENT_DISPLAY_TARGET CLIENT_XAUTHORITY \
+             WAYLAND_DISPLAY_NAME CLIENT_WAYLAND_SOCKET; do
         grep -vE "^${k}=" "$ENVF" > "$ENVF.tmp" 2>/dev/null || true
         mv "$ENVF.tmp" "$ENVF"
     done
     {
-        printf 'CLIENT_DISPLAY_MODE=%s\n'  "$new"
-        printf 'CLIENT_VNC_PORT=%s\n'      "$([ "$new" = visible ] && free_vnc_port || printf '%s' "${VNC_PORT:-5900}")"
+        printf 'CLIENT_DISPLAY_MODE=%s\n'   "$new"
+        printf 'CLIENT_VNC_PORT=%s\n'       "$([ "$new" = visible ] && free_vnc_port || printf '%s' "${VNC_PORT:-5900}")"
         printf 'CLIENT_DISPLAY_TARGET=%s\n' "${DISPLAY:-:0}"
-        printf 'CLIENT_XAUTHORITY=%s\n'    "${XAUTHORITY:-$HOME/.Xauthority}"
+        printf 'CLIENT_XAUTHORITY=%s\n'     "${XAUTHORITY:-$HOME/.Xauthority}"
+        printf 'WAYLAND_DISPLAY_NAME=%s\n'  "${WAYLAND_DISPLAY:-wayland-0}"
+        printf 'CLIENT_WAYLAND_SOCKET=%s\n' "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/${WAYLAND_DISPLAY:-wayland-0}"
     } >> "$ENVF"
     # Two passes on purpose: this process read the mode from the .env before the rewrite, so the
     # recreate must happen in a process that *starts* with the new value (compose picks the extra
@@ -369,12 +401,19 @@ addon)
         dump)
             # SavedVariables are only written on logout/reload, and the addon can only *populate*
             # them - so: ask the addon for a dump, then reload the UI to flush it to disk.
+            # In "wayland" mode the agent has no input, so the human performs the two commands and
+            # the agent watches the file appear (the item-191 shape, in its smallest form).
             sv="$FILES/WTF/Account/${CLIENT_ACCOUNT_NAME%%@*}#1/SavedVariables/WowTestHarness.lua"
             svdir="$FILES/WTF/Account"
             before=0; [ -f "$sv" ] && before="$(stat -c %Y "$sv")"
-            log "Asking the addon for a dump (/wth dump) and reloading the UI"
-            cx 'DISPLAY=:99 xdotool key --delay 200 Return; sleep 0.4; DISPLAY=:99 xdotool type --delay 25 "/wth dump"; sleep 0.2; DISPLAY=:99 xdotool key Return; sleep 0.5; DISPLAY=:99 xdotool type --delay 25 "/reload"; sleep 0.2; DISPLAY=:99 xdotool key Return; echo asked' >/dev/null 2>&1 || true
-            for i in $(seq 1 25); do
+            if [ "$MODE" = wayland ]; then
+                log "World of Warcraft is on your screen: type  /wth dump  then  /reload  in the game"
+                info "waiting up to 120 s for the SavedVariables file to change ..."
+            else
+                log "Asking the addon for a dump (/wth dump) and reloading the UI"
+                cx 'DISPLAY=:99 xdotool key --delay 200 Return; sleep 0.4; DISPLAY=:99 xdotool type --delay 25 "/wth dump"; sleep 0.2; DISPLAY=:99 xdotool key Return; sleep 0.5; DISPLAY=:99 xdotool type --delay 25 "/reload"; sleep 0.2; DISPLAY=:99 xdotool key Return; echo asked' >/dev/null 2>&1 || true
+            fi
+            for i in $(seq 1 120); do
                 [ -f "$sv" ] && [ "$(stat -c %Y "$sv")" != "$before" ] && break
                 sv="$(ls -t "$svdir"/*/SavedVariables/WowTestHarness.lua 2>/dev/null | head -1 || true)"
                 [ -n "$sv" ] && [ -f "$sv" ] && [ "$(stat -c %Y "$sv")" != "$before" ] && break

@@ -16,6 +16,21 @@ W="${XVFB_W:-1280x720}"
 D="${XVFB_D:-24}"
 NUM="${DISPLAY#:}"; NUM="${NUM%%.*}"
 
+# "wayland" display mode: no X server in this container at all - the client presents straight into the
+# host compositor through /state/xdg/<WAYLAND_DISPLAY> (bound in by stacks/compose.client-wayland.yml).
+if [ "${CLIENT_WAYLAND:-0}" = "1" ]; then
+    sock="${XDG_RUNTIME_DIR:-/state/xdg}/${WAYLAND_DISPLAY:-wayland-0}"
+    if [ -S "$sock" ]; then
+        echo "[client-entry] wayland: $WAYLAND_DISPLAY (${XDG_RUNTIME_DIR:-/state/xdg}), no X server"
+    else
+        echo "[client-entry] ERROR: no Wayland socket at $sock" >&2
+        echo "[client-entry]        (the host must be on a Wayland session and the socket bind-mounted)" >&2
+        exit 1
+    fi
+    if [ "$#" -eq 0 ]; then exec sleep infinity; fi
+    exec "$@"
+fi
+
 if ! xdpyinfo -display "$DISPLAY" >/dev/null 2>&1; then
     rm -f "/tmp/.X${NUM}-lock" "/tmp/.X11-unix/X${NUM}" 2>/dev/null || true
     mkdir -p /tmp/.X11-unix 2>/dev/null || true

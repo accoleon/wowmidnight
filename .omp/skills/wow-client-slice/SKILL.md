@@ -35,14 +35,21 @@ Screenshots and clips are images **you can read**: `read stacks/<name>/client-ev
 Recordings come out as `.mp4` (`./client.sh <name> record --seconds 20`) for anything that only
 shows in motion. Evidence survives `./stack.sh rm` (it is kept next to the logs).
 
-Display modes (`./client.sh <name> display headless|visible|host`, switching recreates the stack's
-game containers):
+Display modes (`./client.sh <name> display headless|visible|host|wayland`, switching recreates the
+stack's game containers):
 
 | mode | what it is | use |
 |---|---|---|
-| `headless` (default) | Xvfb only | agent-only verification |
-| `visible` | Xvfb **+ x11vnc** on `127.0.0.1:5901+` | the human watches and *plays the same screen* the agent scripts; the agent keeps screenshotting it |
-| `host` | a real window on the human's own display (`:0`) | lowest-latency human play; `shot` then captures the game window |
+| `headless` (default) | Xvfb only | agent-only verification: `shot`, `record`, `key/type/click`, `enter-world` |
+| `visible` | Xvfb **+ x11vnc** on `127.0.0.1:5901+` | agent drives, human watches over VNC - watching only, not playing |
+| `host` | a real window on the host's X display (`:0`) | human plays through XWayland; the agent can still screenshot that window and inject input |
+| `wayland` | a **native surface on the host compositor**, no X server in the container | **the human plays here**: no VNC, no XWayland hop. wine's `winewayland.drv` presents straight to KWin |
+
+In `wayland` mode the client holds sockets to the host's `wayland-0` and the game's D3D12 swapchain
+reaches the compositor over dma-buf; but **the agent has no pixels and no input** there (Wayland
+forbids reading another surface or injecting events), so `shot|record|key|type|click|enter-world`
+refuse with an explanation - read `status`, `logs`, `addon dump` and the server side instead. The
+human presses Enter World themselves.
 
 To drive the client against the **live** stack instead of its own slice:
 `./client.sh <name> launch --portal 192.168.1.120` (the client container reaches the host's published
