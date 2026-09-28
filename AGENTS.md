@@ -48,22 +48,18 @@ Compose, per <https://trinitycore.info/install/Core-Installation/Docker>.
 
 ## TL;DR / Current status
 
-> **Status (2026-09-27).** The series is **170 patches** at `bots` `76d3fa5e4378`, every one
+> **Status (2026-09-27).** The series is **173 patches** at `bots` `643f0b0412b3`, every one
 > published **and committed** in this repository, and it still applies cleanly to
 > `origin/master` (`7fd1b8105496`; the local `master` is 17 behind — `./work.sh rebase`). The
-> live image is `trinitycore/trinitycore:local` (`57d4bbc4b5`, built 2026-09-27) and the running
-> worldserver prints `TrinityCore rev. 57d4bbc4b5d3 … (bots branch)`; the single commit between
-> that image and the branch tip touches only `worldserver.conf.dist`, so the binary is the tip.
-> 23 bots were online at the last read. Open work and the decisions waiting on you:
-> [`ROADMAP.md`](ROADMAP.md). Delivered items, one line and one artifact each:
-> [`ROADMAP-done.md`](ROADMAP-done.md).
-
+> live image and worldserver run `TrinityCore rev. 643f0b0412b3` (built 2026-09-27); the human-wait
+> missing-role/level generation is promoted. 23 bots were online at last read. Open work and
+> decisions waiting on you: [`ROADMAP.md`](ROADMAP.md). Delivered items: [`ROADMAP-done.md`](ROADMAP-done.md).
 
 | Component | Status |
 |---|---|
-| TrinityCore source (`trinitycore/`) | ✅ `origin/master` = `7fd1b8105496`; the framework lives on the **`bots`** branch = `76d3fa5e4378` — a **170-patch series** that applies cleanly to `origin/master` (the local `master` is 17 behind — `./work.sh rebase`) |
-| Docker image | ✅ `trinitycore/trinitycore:local` = `57d4bbc4b5` (`a152e19957bc`) — the series through patch **0169**; the one commit above it touches only `worldserver.conf.dist`. The running worldserver prints `TrinityCore rev. 57d4bbc4b5d3 … (bots branch)` |
-| Bot framework (latest batch, patches 0141–0170) | ✅ live: `prereq_missing` heads closed with proof, the engagement gate + the retreat, role-aware fight posture, the quest-log sweeps, bags, per-role weapon slots and retention, loot scaling, the Azure Vault world data, and the config-drift close — one line each in [`ROADMAP-done.md`](ROADMAP-done.md) |
+| TrinityCore source (`trinitycore/`) | ✅ `origin/master` = `7fd1b8105496`; the framework is on `bots` = `643f0b0412b3` — a **173-patch series** that applies cleanly to `origin/master` (the local `master` is 17 behind — `./work.sh rebase`) |
+| Docker image | ✅ `trinitycore/trinitycore:local` and live `worldserver` = `643f0b0412b3` (built 2026-09-27), with patch **0173** |
+| Bot framework (latest batch, patches 0171–0173) | ✅ the LFG fill restores an era-moved bot, releases unmatched queue entries, and asynchronously creates a level/faction/role-compatible bot when the human's queue has a role or level deficit; class diversity is preferred where roles permit |
 | Per-slice stacks (parallel agents) | ✅ `./stack.sh` + `./dev-loop.sh --stack` + `./work.sh integrate\|promote` ([docs/dev-stacks.md](docs/dev-stacks.md)) — portless stacks on btrfs-reflinked DB clones |
 | Client-data queries | ✅ `dev-tools/wowdb2` (and the `wow_db2` oh-my-pi tool): 374 DB2 layouts, drift-checked |
 | MySQL 8.0 (`wowmidnight-db`) | ✅ running, healthy |
@@ -157,10 +153,9 @@ existing Midnight stack; the base server instructions above are unaffected unles
 
 ### Status
 
-Current state — series tip **0170** (`bots` `76d3fa5e4378`, **170 patches**, all published and all
-committed in this repository). The live image is `57d4bbc4b5` (the series through patch 0169; the
-one commit above it touches only `worldserver.conf.dist`) and the running worldserver prints
-`TrinityCore rev. 57d4bbc4b5d3 … (bots branch)`. `origin/master` is `7fd1b8105496`, the local
+Current state — series tip **0173** (`bots` `643f0b0412b3`, **173 patches**, all published and all
+committed in this repository). The live image and running worldserver print
+`TrinityCore rev. 643f0b0412b3` (built 2026-09-27). `origin/master` is `7fd1b8105496`, the local
 `master` is 17 behind (`./work.sh rebase`), and the series applies cleanly to `origin/master`.
 
 **Delivered:** [`ROADMAP-done.md`](ROADMAP-done.md) — one line and one artifact per item.
@@ -175,7 +170,7 @@ on you. **Why:** the measurements, A/Bs and traps behind both are in
 | Questing | accept/turn-in from **creature, gameobject and item** sources (12 099 / 854 / 1 754 entries); kill + collect hunting over `creature_loot_template` and `gameobject_loot_template`; GAMEOBJECT / TALKTO / AREATRIGGER credit; quest-item use; rewind + give-up for quests the server cannot run |
 | Combat & gear | compiled SBA rotations per spec + pre-spec class baselines, `bot_rotation_condition` gates (aura, aura **stacks**, hp, power, target count, victim casting) with default gates for un-gated steps; Zygor-weight autogearing and sell-surplus; corpse recovery; free auto-repair |
 | Movement & travel | walk / mount / taxi / portal / transit / **teleport spell** / hearthstone executors over the core's own graphs, priced with measured hop times (`bot_travel_hop`); ground-hazard avoidance; rejected-spline retry |
-| World integration | **per-viewer creature level scaling** (0073); Chromie Time per bot (`.bots chromietime`); LFG random pool restored (0075); dungeon bots via the Dungeon Finder (`BotLfgMgr`, 0080, re-proved by `LfgVerify`); the Brutosaur's vehicle seats (world SQL `2026_09_26_03`) |
+| World integration | **per-viewer creature level scaling** (0073); Chromie Time per bot (`.bots chromietime`); LFG random pool restored (0075); Dungeon Finder bot queues and human-first fill (`BotLfgMgr`, 0080/0091); missing human-wait role/level slots generate a faction/era-compatible, level-matched bot asynchronously (0173), with class diversity preference (0173/roadmap 174); the Brutosaur's vehicle seats (world SQL `2026_09_26_03`) |
 | Ledger & observability | `bot_problematic_quests` (`problem_type`, `reward_rejected`, full gate breakdown) + `.bots problems` and its triage `Decision` column with `.bots problems decide` (0078); `.bots list / gear / rotation / position / teleport / save / scaling / dungeon` |
 | Tooling | `./dev-loop.sh` (24 s C++ cycles) and `./stack.sh` per-slice stacks (`docs/dev-stacks.md`); `dev-tools/wowdb2` for client-data queries; the guide/rotation/gear compilers |
 

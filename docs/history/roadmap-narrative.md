@@ -5246,3 +5246,23 @@ Bot 'Shank' is online at (-8850.0, 650.0, 94.0) map 0   |  Bot 'Furybot' is onli
 (`StaleRunCleanup`): a persisted LFG group whose run cannot be live (no member on the dungeon's map, or no real player's
 session in it) is torn down through the core before the finder can match anyone into it, and any bot left inside the
 instance is sent out (entrance/homebind) so it rejoins the pool - which is also item 175's half.
+
+### 173 / 174. Generate the missing LFG seats, without blocking the world tick (2026-09-27, slice `genfill`)
+
+The pool could previously fill only from bots already online, in the human's level band and compatible with the wait's
+era. A wait that lacked a healer or suitable-level bot stayed short. The new generation path runs from the human-queue
+sweep and advances one phase per sweep: choose a faction-valid class with the lowest whole-roster census that can fill
+the missing role and has a compiled role spec; create the character asynchronously; after the database commits, register
+it in the roster and log it in; level it to the waiting human, apply the role specialization and role gear; then let the
+ordinary fill candidate pass seat it. Generation refuses at `Bot.AutoLogin.Max` rather than making a bot the pool will
+immediately log out. Class uniqueness is a tie-breaker after role coverage, eligibility and most-constrained-first
+assignment, so a distinct class is preferred without spending a hybrid on the wrong role.
+
+Verified in `slice/genfill`, on the same 2356 Neltharus stand-in before and after. Before: the plan queued three DPS,
+left one healer slot short, wrote no roster row and formed no group. After: a healer deficit created Shalan (Evoker,
+level 21), and the fill matched and seated it; a separate run created Cereelor (Night Elf Druid, level 21,
+Restoration, ten role-gear pieces), matched all five and teleported them to Neltharus. A control with Morlune already
+available queued her and created nothing; a `Bot.AutoLogin.Max = 16` full-pool control named the cap and created
+nothing. The async run took 10–15 seconds across sweeps while other bots continued rotating. One observed Evoker had
+zero matching role-gear pieces in the available data and was still eligible under the dungeon's zero-min-gear gate;
+that gear-data gap remains distinct from seat generation.

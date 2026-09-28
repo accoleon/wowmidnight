@@ -42,7 +42,7 @@ promoted; its record is in the narrative.
 | 20 | the persisted route cursor `characters.character_bot_route` | patch 0034 |
 | 21 | the persisted bot roster `characters.character_bot_roster` | patch 0035 |
 | 22 | the auto-login pool and the relogin-on-disconnect reconcile (`BotPoolMgr`) | patch 0035 |
-| 23 | packaging: the out-of-tree series, the `bots` branch workflow and `work.sh publish` | patches 0001–0170 (the series) |
+| 23 | packaging: the out-of-tree series, the `bots` branch workflow and `work.sh publish` | patches 0001–0173 (the series) |
 | 24 | the roadmap split out of `AGENTS.md` | this file + `ROADMAP.md` |
 | 28 | `.bots problems` — read and close the ledger | patch 0039 |
 | 30 | the NokrebCore repack mined: per-file portability verdicts and the config/feature diff | `nokrebcore-findings.md` |
@@ -154,6 +154,7 @@ promoted; its record is in the narrative.
 | 157 | the four remaining `Book of Translocation` props teleport | world SQL `2026_09_27_15` |
 | 169 / 170 | the config drift closed: every `Bot.*` the code reads is documented in the dist and the live config | patches 0169, 0170 |
 | 172 | a queued bot whose finder entry intersects no live wait is left (the forgotten fill bot that could wedge a wait), with a fill's own stand-in and the configured `Bot.Dungeon.DungeonId` party exempt | patch 0172 |
+| 173 / 174 | a human wait creates bots for uncovered level/role slots, selecting a role-capable underrepresented class and the human's level/faction/era; creation is nonblocking, respects `Bot.AutoLogin.Max`, applies role spec and available role gear, then enters the ordinary fill path, which prefers distinct classes where eligible | patch 0173; slice `genfill` |
 
 ## Numbers with no surviving record
 
@@ -165,7 +166,7 @@ otherwise `docs/history/` and the `bots` branch log are the fallback.
 ## The artifacts, as a list
 
 ```bash
-ls local_sql_fixes/cpp/patches/            # 170 patches, lexical order = apply order
+ls local_sql_fixes/cpp/patches/            # 173 patches, lexical order = apply order
 git -C trinitycore log --oneline           # subjects; the item where a patch is item-scoped
 ls local_sql_fixes/{world,characters}/     # 30 + 21 SQL files, each with its provenance header
 local_sql_fixes/cpp/work.sh status         # branch / series / upstream drift
