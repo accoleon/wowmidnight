@@ -5063,3 +5063,78 @@ per player) is therefore a **new capability**, not a tuning value - it needs a t
   (196211, still on the human-decision list) are not touched.
 - *Docs:* the shipped SQL's header documents the cycle/grace deviation as deliberate; the user has overruled it, so the
   replacement file must say what replaced it and why (the item-140/145 header convention).
+
+
+### 100. "Match at fill time" — the user's decision, its verification, and the restore hole that fell out (2026-09-27)
+
+**The decision.** Asked whether the pool should be pinned to one era or matched per wait, the user chose **match at fill
+time** — and stated the rule behind the whole LFG family in the same breath: *the human player is the centre; the bots
+exist to make that player's queue resolve, DPS included, which is the queue every retail realm leaves waiting.* The
+mechanism had already shipped as patch 0129; what the decision settles is the policy. Bots keep the era the policy gives
+them (`Bot.ChromieTime.Expansion`, live and dist `df` — the live config had drifted to `cata`, a pre-0129 workaround,
+and was set back), and the fill moves each bot it seats into the timeline whose mask covers the **target dungeon's**
+expansion, then puts it back when it leaves the finder. Pinning the pool to one era was the alternative (the ~315-bot
+arithmetic had already killed the bot-per-era option), and it is unnecessary: the era record only decides (a) dungeon
+masks and (b) ~22 era-conditional world rows — the on/off flag is what scales the world — so the home era is a free knob
+and matching is what makes a human joinable whatever era they are in. The pool was also converged: every rostered bot
+whose record was the other era was moved to the policy's with `.bots chromietime` (the movability rule moves only a bot
+whose *live* record is the policy's, so a stray record from a previous policy reads as an operator's explicit choice and
+is never matched).
+
+**Verified end to end with no client at all** (slice `erafill`, own reflinked DB, policy `df`; the BEFORE half ran on the
+image's binary). A bot stand-in for a "waiting human": `Bot.Dungeon.QueueWithoutPlayer = 1`, `DungeonId = 14`,
+`PartySize = 1` seats one bot whose era is cata (mask 0x9 covers Classic) for Gnomeregan; the fill is then applied by hand
+(`.bots dungeon fill <standin>`) — the same `PlanFill`/`ApplyFill` the human sweep calls.
+
+```
+fill target: dungeon 14, expansion 0 (Bot.Dungeon.DungeonId)
+still missing: 0 tank, 1 healer, 3 damage (a 5-man needs 1/1/3 minus the wait and the bots already queued for it)
+would queue now: Morlune as Healer (timeline 5 first), Everard as Dps (timeline 5 first), Furybot as Dps (timeline 5 first), Levelbot as Dps (timeline 5 first)
+
+Bot 'Morlune' entered Chromie Time 5 (cata) to queue dungeon 14 for the wait of 'Trailbot' (was record 16, df); it goes back when it leaves the finder.
+Bot 'Morlune' queued for dungeon 14 as Healer (roles 0x04, state queued) to fill the wait of 'Trailbot'.
+Bot 'Furybot' entered Chromie Time 5 (cata) to queue dungeon 14 for the wait of 'Trailbot' (was record 16, df); it goes back when it leaves the finder.
+Bot 'Furybot' queued for dungeon 14 as Dps (roles 0x08, state queued) to fill the wait of 'Trailbot'.
+Guids: (Player-1-00000006 Tank|Player-1-00000007 Dps|Player-1-00000009 Dps|Player-1-0000000A Dps|Player-1-0000000D Healer) MATCH! Group formed
+Player Trailbot is being teleported in to map 90 (x: -329.484, y: -3.22991, z: -152.846) Result: 0
+```
+
+and while the run lasted, `.bots dungeon status` read the moved bots as `5 (back to 16)` — the live record and the restore
+record side by side, which is the pair `RestoreEraAfterLfg` exists for.
+
+**The hole the verification found (fixed in patch 0171).** The party ended up back on **map 0** with its LFG state still
+`dungeon` (this data's bot-only runs do that), so `CheckStuckDungeonState` called the claim stale and disbanded the group
+— and that branch erased every member's assignment **without asking `RestoreEraAfterLfg`**, as did the
+"no longer in the finder" sweep and `LeaveDungeonRun`. The three moved bots were left at record **5** with state `none`
+and no restore record:
+
+```
+| Levelbot       | Player-1-00000009        | none             | -                      | -       | -        | -       | - | 5 |
+| Everard        | Player-1-0000000A        | none             | -                      | -       | -        | -       | - | 5 |
+| Morlune        | Player-1-0000000D        | none             | -                      | -       | -        | -       | - | 5 |
+```
+
+That is permanent: the fill moves only a bot whose timeline is the policy's, so the stranded record reads as an operator's
+explicit choice and the bot is never matched again. The fix asks `RestoreEraAfterLfg` before **every** erase of an
+assignment that carries a restore record (`CheckStuckDungeonState`'s two branches, the no-longer-in-the-finder sweep,
+`LeaveDungeonRun`), and `QueueParty` no longer re-seats a bot a waiting player's fill has seated (that seating overwrote
+the assignment carrying the record — the mirror of the fill's own "a member of the QueueWithoutPlayer party" exclusion).
+
+**A/B, same slice, same fixture, only the binary differing.** BEFORE: the reads above. AFTER (the contradiction forced on
+purpose with `Bot.Dungeon.StuckSeconds = 0` and one member teleported to map 0):
+
+```
+Bot 'Morlune' is in LFG state dungeon for dungeon 14 but is on map 0 at (-9000.0, 500.0, 100.0), and so is every other member of its group: ... Disbanding the stale LFG group (store id 1, 5 bot member(s)); they return to the fill pool. Bot.Dungeon.StuckSeconds = 0.
+Bot 'Morlune' left the finder (its stale LFG group was disbanded): back in Chromie Time 16 (df), the timeline this manager moved it off to fill the dungeon 14 wait.
+Bot 'Botwarrior' left the finder (its stale LFG group was disbanded): back in Chromie Time 16 (df), the timeline this manager moved it off to fill the dungeon 14 wait.
+Bot 'Everard' left the finder (it is in no LFG state, no group and no queue entry any more): back in Chromie Time 16 (df), the timeline this manager moved it off to fill the dungeon 14 wait.
+Bot 'Levelbot' left the finder (it is in no LFG state, no group and no queue entry any more): back in Chromie Time 16 (df), the timeline this manager moved it off to fill the dungeon 14 wait.
+```
+
+Two restores come from the disband branch and two from the net that catches what the disband left behind (the disband
+clears the claim, so the net's tick sees the remaining contradiction first) — both paths checked, and the bot that was
+never moved (`Hadrian`, `Nolen`) produced no line and kept its record, which is the negative control.
+
+**Carried forward:** item 173 (generate the bots a wait lacks — level bracket and role, class chosen against the pool
+census) and item 174 (class/spec diversity, in generation and in a filled group) are the next two rows, and they build on
+this: a generated bot gets the policy's era and the fill covers the dungeon's.

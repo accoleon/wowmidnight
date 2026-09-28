@@ -74,6 +74,7 @@ promoted; its record is in the narrative.
 | 64 | a refused LFG teleport names what it observed and rolls a **bot** out of the group | patches 0098, 0099 |
 | 65 | the passenger-mount recipe applied (mammoth, yak, brutosaur seat their vendors and despawn on dismount) | world SQL `2026_09_26_05` |
 | 67 | Chromie Time's confirmation packets reach the client, and the selection casts both the state and the visual spell | patches 0084, 0085, 0087, 0090, 0093, 0095 |
+| 68 | the LFG era mask: the finder refuses a member whose timeline does not cover the dungeon's era — closed by the user's own observation (the offers *are* filtered by the era) and by the fill's per-bot era match, which moves a seated bot into the dungeon's era before its join | patches 0075, 0129 |
 | 70 | the `wowdb2` localized-string offset fix, with a test that fails against the pre-fix reader | `dev-tools/wowdb2` commit `8250d77` |
 | 71 | a Chromie Time selection hands over the era's intro quest, and cleans up the other eras' breadcrumbs | patches 0089, 0095; world SQL `2026_09_26_08` |
 | 72 | `prereq_missing` mechanics: a coordinate-less guide step walks to its giver/ender's nearest spawn, and a race/class-variant prerequisite is treated as satisfied | patches 0086, 0092, 0094; world SQL `2026_09_26_07` |
@@ -99,6 +100,7 @@ promoted; its record is in the narrative.
 | 97 | route selection respects the content's real level | patch 0124 |
 | 98 | the give-up set survives a relog (`character_bot_route.giveups`) | patch 0130 |
 | 99 | a spawn-less MONSTER objective credited by a scripted gameobject click (quest 26736) | patch 0125; world SQL `2026_09_27_01` |
+| 100 | the fill matches a wait's era per bot (the user's decision, 2026-09-27; the pool's home era is `Bot.ChromieTime.Expansion`, live and dist `df` — the live config had drifted to `cata`): a bot seated for a human's wait is moved into the timeline whose mask covers the **target dungeon's** expansion just before its own `JoinLfg` and restored when it leaves the finder; only a bot whose live timeline is the policy's is moved, an operator's explicit `.bots chromietime` is left alone, a bot with no timeline is never given one, and a post-move `GetLockedDungeons` re-read puts the timeline back and passes the bot over when the era was not the lock. **Every assignment erase that carries a restore record restores first** (the stale-claim clears, the no-longer-in-the-finder sweep, a torn-down run, logout) and `QueueParty` never re-seats a fill-seated bot — the hole the verification found, which left moved bots in the dungeon's era for ever. `.bots dungeon plan` prints `(timeline N first)`; status shows `5 (back to 16)`. Items 173/174 build on it | patches 0129, 0171 |
 | 101 | a step whose targets the core resolves above the bot is refused | patch 0132 |
 | 103 | a Zygor `click <gameobject>##<id>` step is walked to and used | patch 0131 |
 | 104 | a quest item created by a spell rather than loot (the summoned caster) | world SQL `2026_09_27_02`; patch 0137 |
