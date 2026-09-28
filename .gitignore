@@ -33,8 +33,12 @@ __pycache__/
 
 # Compose backup written by update-tdb.sh
 /docker-compose.yml.bak
+
+# Reference mines: third-party/fork source trees kept for reading only, never
+# built or shipped. Findings are in *-findings.md at the repo root.
 /stefalwow/
 /Voidspark/
+/RoleplayCore/
 /mod-playerbots/
 
 # Per-slice stacks (stack.sh / docs/dev-stacks.md): worktrees, DB clones, logs.

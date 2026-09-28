@@ -2524,8 +2524,10 @@ wowmidnight/
 │   └── reference/               # vendored upstream reference material (gm-commands.md)
 ├── nokrebcore-findings.md       # reference mine: the NokrebCore Windows repack (portability verdicts)
 ├── voidspark-findings.md        # reference mine: Voidspark / Playerbot V2 (LFG + dungeon design, GPLv2)
+├── roleplaycore-findings.md     # reference mine: RoleplayCore (retail systems + portable stock fixes)
 ├── stefalwow/                   # gitignored reference fork (source of the Chromie Time port)
 ├── Voidspark/                   # gitignored reference tree (a Playerbot V2 port)
+├── RoleplayCore/                # gitignored reference fork (same upstream base; see roleplaycore-findings.md)
 ├── client/                      # btrfs reflink (CoW) copy of the 12.x client
 ├── logs/                        # extraction logs + worldserver/, bnetserver/ appender logs
 ├── extract-client-data.sh       # 4-stage extraction pipeline
