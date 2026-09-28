@@ -4087,3 +4087,35 @@ source (no item starts it), so world SQL `2026_09_29_40_world_quest_starter_npcf
 `npcflag |= 2`. Verified in slice `nosource`: with the giver 5 yd away,
 `cannot interact with giver (distance, npc flag or state)` before, `accepted quest 25707 (quest level 27,
 bot level 27)` after.
+
+### A bot that never chose a specialization takes a damage spec, by class diversity (patch 0187, 2026-09-28, item 178)
+
+The talent work (patch 0178) gave every bot that *has* a real specialization its compiled build - and left
+out exactly the solo questing bots, which still carry the class's `Initial` pseudo-spec (`OrderIndex 4`:
+warrior 1446, paladin 1451, …) and therefore have no tree to fill. Patch 0187's `BotSpecMgr` closes that:
+a logged-in bot on the `Initial` entry takes a real **damage** specialization
+(`Role == Dps`, `OrderIndex < 4`, and one that `bot_rotation` actually compiles), picking the class's
+**least-represented damage spec** among the bots of that class - the point being a fleet that is not all
+Fury warriors. A tie resolves to the `bot_rotation_spec` class default when it is a candidate, else the
+lowest `OrderIndex`. `.bots spec <bot> [<spec>]` shows/sets it (RBAC 1016,
+`sql/updates/auth/master/2026_09_27_00_auth.sql`), and `Bot.Spec.AutoAssign` (default 1) gates the policy.
+
+It is applied only to a bot on the `Initial` placeholder, at most once per character (5 s cadence), never to
+one that already has a real spec and **never against an operator's pin**: a bot with a `character_bot_rotation`
+override keeps its `Initial` spec and the command says so. The mechanics are the ones the LFG role path
+already used - `BotRotationMgr::TakeSpecialization` (`Player::ActivateTalentGroup` + `LearnRotationSpells`),
+which `ApplyRoleSpec` now delegates to, so no spell is granted by hand and the managers follow on their own:
+the rotation resolves from the new spec, `BotTalentMgr` applies that spec's compiled build, `BotGearMgr`
+re-scores on the next pass.
+
+Verified in slice `specpolicy` (all four criteria): a level-28 warrior on `Initial` took `fury` and the DB
+shows `primarySpecialization 72` after `.bots save`; with 6 arms / 7 fury the next warrior took **arms**
+(`Bot 'Thibault' took damage specialization 'arms' (class 1: 6 arms, 7 fury)`) and a mage with 1 fire / 1
+frost / 0 arcane took **arcane**; a relog, a level-up and a level-up that *reached* level 10 produced no
+second assignment, and the pinned bot `Harold` was refused both automatically and by `.bots spec Harold
+fury`; and the talents followed (`Applied 1 compiled talent ranks to bot 'Halian' (spec 72, level 11)` plus
+`character_trait_config` rows with the bot-owned `-0x424F54` identifier for the new specs).
+
+**Live (2026-09-28, image `221c8fc89157`):** the pool went from `1446 ×8 / no Arms` to **`71 Arms ×4` and
+`1446 ×4`**, i.e. four warriors took Arms because Fury was already represented six times, and a paladin
+`Initial` (1451) became **Retribution (70)**.
