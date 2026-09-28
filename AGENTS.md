@@ -134,9 +134,10 @@ existing Midnight stack; the base server instructions above are unaffected unles
 > is running: the live stack is the only one with containers. `stacks/db-template` was then
 > re-snapshotted from the live state (`./stack.sh template --with-db-stop`, at revision
 > `e0574a5767`, 183 patches) so a new slice starts with the talent rows, the Cape world data and the
-> current roster instead of the 2026-09-26 template. The live stack has since moved on
-> (2026-09-28 master pull: `71c8a597a0c9`, 188 patches), so a slice that needs the newest logic, world
-> SQL or roster rows wants another `./stack.sh template --with-db-stop` first.
+> current roster instead of the 2026-09-26 template. It was re-snapshotted again on **2026-09-28**,
+> after the master pull, so the snapshot matches the live stack again: `REVISION` reads
+> `master @ edabc454d0`, **188 patches**, datadir 6.0G, CoW cost 32 MB — a slice now starts from the
+> current logic, world SQL and roster.
 
 > **Open work lives in [`ROADMAP.md`](ROADMAP.md)** (status: what is still open and what it
 > needs, plus the decisions waiting on you) and **the delivered items in
