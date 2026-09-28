@@ -1,0 +1,117 @@
+---
+name: wow-client-slice
+description: The headless game client that runs inside a slice stack - how to create it, drive it with ./client.sh, point it at a slice or the live stack, and the traps (portal must be an IP literal, docker exec -i, i386 loader, prefix/tool coupling). Read when a bug needs the client's own view: the LFG ready popup, any UI/rendering/input path, or a client-server desync.
+---
+
+# The client slice, from an agent's seat
+
+A slice with a client is a **whole game client in a container**: Xvfb 1280x720 on the shared GPU,
+the stack's own Wine/Proton prefix, and a reflinked copy of the 126 GB game tree. It logs into the
+slice's own bnetserver/worldserver, so a bug you can only *describe* today becomes one you can
+*observe* (the motivating case: the Dungeon Finder ready popup drawing the wrong role - roadmap
+item 88 - where `Server.log` shows the byte the server sent but only the client shows the text it
+drew).
+
+## Create and drive
+
+```bash
+./stack.sh new <name> --bots 2 --with-client     # worktree + DB clone + client (≈30 s; the client
+                                                 # template snapshots itself once, 0 new bytes)
+./client.sh <name> status
+./client.sh <name> launch                        # writes portal + login.txt, starts the launcher, waits
+                                                 # until the client holds the world socket (≈20 s)
+./client.sh <name> enter-world                   # Return, then waits for characters.online (the DB)
+./client.sh <name> shot --name lfg-open          # -> stacks/<name>/client-evidence/*.png
+./client.sh <name> logs --which general --grep 'screen|LFG'
+./client.sh <name> addon install                 # tools/client-testing/addons -> AddOns
+./client.sh <name> addon dump                    # /wth dump + /reload, then prints the JSON dump
+./client.sh <name> evidence <label>              # screenshot + client-log digest + server-side hints
+./client.sh <name> display visible               # and let the human watch/drive it over VNC
+./client.sh <name> vnc                           # the viewer command (127.0.0.1:5901+)
+./stack.sh client <name> <op...>                 # the same driver, reached through stack.sh
+```
+
+Screenshots and clips are images **you can read**: `read stacks/<name>/client-evidence/<file>.png`.
+Recordings come out as `.mp4` (`./client.sh <name> record --seconds 20`) for anything that only
+shows in motion. Evidence survives `./stack.sh rm` (it is kept next to the logs).
+
+Display modes (`./client.sh <name> display headless|visible|host`, switching recreates the stack's
+game containers):
+
+| mode | what it is | use |
+|---|---|---|
+| `headless` (default) | Xvfb only | agent-only verification |
+| `visible` | Xvfb **+ x11vnc** on `127.0.0.1:5901+` | the human watches and *plays the same screen* the agent scripts; the agent keeps screenshotting it |
+| `host` | a real window on the human's own display (`:0`) | lowest-latency human play; `shot` then captures the game window |
+
+To drive the client against the **live** stack instead of its own slice:
+`./client.sh <name> launch --portal 192.168.1.120` (the client container reaches the host's published
+ports; the live stack has the 20-bot fleet and any real players).
+
+## Readiness: do NOT trust the client's own Logs
+
+While the client runs, most of its `Logs/*.log` are still **0 bytes** - only `gx.log`, `Hotfix.log`
+and `cpu.log` are written as it goes; the rest (`Aurora.log`, `General.log`, `Client.log`,
+`Connection.log`) are flushed only at exit. Measured 2026-09-28: a client sitting at the slice's
+character list, holding live sockets to 1119/8181/8185, had all four empty - which is exactly what
+made an earlier `client.sh` report "did not reach character select" for a client that had.
+
+Read readiness from what actually flushes:
+
+* **logged in / character list**: the client holds a world socket -
+  `docker exec -i wow-<slice>-client ss -tnp | grep Wow.exe | grep :8185` (this is what
+  `client.sh launch` waits for; it took ~20 s);
+* **in world**: `characters.online = 1` for a character on the client's game account
+  (`CLIENT_ACCOUNT_ID` in the slice's `.env`) - what `client.sh enter-world` waits for;
+* the servers' own logs (`docker logs wow-<slice>-bnetserver`, `stacks/<slice>/logs/worldserver/Server.log`,
+  which do flush) - e.g. `[Player: <name> Player-1-..., Account: <id>]` lines from the client's session;
+* a screenshot (`./client.sh <name> shot`), which is ground truth for "what is on screen".
+
+## The addressing rule (this is the trap)
+
+The client's battle.net port (1119) is **TLS with the dev-wildcard certificate**, and that handshake
+only completes when the portal is an **IP literal**: with a hostname the client sends SNI and the
+handshake is dropped - `Aurora.log` ends at `Fatal error while logging in result="1016"` and the
+bnetserver logs `SSL Handshake failed stream truncated`. So the client container shares
+**bnetserver's network namespace** (`network_mode: service:bnetserver`) and everything it talks to is
+loopback:
+
+| knob | value | where |
+|---|---|---|
+| client `SET portal` | `127.0.0.1` | `stacks/<name>/client/_retail_/WTF/Config.wtf` |
+| `LoginREST.ExternalAddress` / `LocalAddress` | `127.0.0.1` | `stacks/<name>/configs/bnetserver.conf` |
+| `auth.realmlist.address` / `port` | `wow-<name>-worldserver` / `8185` | the slice's own auth DB (the world session is plain TCP, so a name is fine - the shared netns resolves it) |
+
+## Other traps (each cost a cycle)
+
+* **`docker exec` needs `-i`** in this container: without it stdin is `/dev/null` and wine's spawned
+  helpers segfault in libc (`exit 139`). `client.sh` always passes it.
+* **The prefix is not relocatable**: `system32` holds ~600 symlinks *into the Wine tool directory*
+  (including `kernel32.dll`), so the tool must be mounted at its original path
+  (`/usr/share/steam/compatibilitytools.d/proton-cachyos-slr`).
+* **That tool needs glibc ≥ 2.38** - the image base is trixie for this reason (bookworm dies on
+  `ntdll.so` with `GLIBC_2.38 not found`).
+* **i386 libs are required** (`libc6:i386`): wine starts 32-bit helpers, else every invocation fails
+  with `/lib/ld-linux.so.2: could not open`.
+* **`WINEDLLOVERRIDES=d3d12,d3d12core,dxgi,d3d11,d3d9=n,b` + `DXVK_ENABLE_NVAPI=1`** are what make the
+  prefix's native vkd3d-proton/DXVK DLLs win; the Proton setup script that normally installs them is
+  not in this path.
+* **The launcher's consent keys** (`HKCU\Software\Burralis\Launcher`, three values) live in the
+  reflinked prefix; a *fresh* prefix makes the launcher block on a prompt and exit on a closed stdin.
+* **Character select never auto-enters** the world: `enter-world` (one Return) is required.
+* **The launcher exits ~3 s after spawning `Wow.exe`** - treat its exit as "patches applied", not as
+  readiness; readiness is `Logs/General.log` reaching `Switching to screen="CharacterSelect"`.
+
+## A worked verification (item 88: the popup role)
+
+1. `.bots dungeon plan` / `status` on the slice's console -> the role the finder holds and the byte
+   the server sends (`lfg` logger: `SMSG_LFG_PROPOSAL_UPDATE[...] roles: finder 0x.., client id N`).
+2. `./client.sh <name> launch && ./client.sh <name> enter-world`.
+3. In-game: open the Dungeon Finder (or let a bot queue you), wait for the ready popup.
+4. `./client.sh <name> addon dump` -> the addon's JSON carries `GetLFGProposal()`'s roles for every
+   member next to the **drawn** text of the popup's fontstrings; `./client.sh <name> shot` shows the
+   popup itself.
+5. Compare queued role <-> packet byte <-> drawn string. That is the only place the client's answer
+   exists, and it is the thing item 88 needs.
+
+`tools/client-testing/addons/WowTestHarness/README.md` documents the dump's JSON schema.

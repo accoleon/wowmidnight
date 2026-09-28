@@ -24,7 +24,10 @@ const factory: CustomToolFactory = (pi) => ({
     "the reader is dev-tools/wowdb2 (layouts generated from TrinityCore's DB2Metadata.h " +
     "and DB2LoadInfo.h). Use it to answer client-data questions without writing a reader: " +
     "which item starts a quest, what a spell effect does, an item's name/quality/class.",
-  loadMode: "essential",
+  // discoverable, not essential: the schema used to ride in every prompt (and every subagent's),
+  // ~0.9k tokens, for a tool that a session calls only when it has a client-data question. The
+  // agent-facing indexes (AGENTS.md, the skills) name it, so it is found when it is needed.
+  loadMode: "discoverable",
   parameters: pi.zod.object({
     command: pi.zod
       .enum(["tables", "fields", "get", "find", "item", "quest", "check"])
