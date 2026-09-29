@@ -1,0 +1,576 @@
+From 1f79c5d8ffbe828e752583000e91016372d4b0ea Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Tue, 29 Sep 2026 15:06:00 -0700
+Subject: [PATCH] bots: the run's wipe book advances when every member is down;
+ a dungeon death revives at the dungeon entrance (item 218's two open halves)
+
+The wedge: the run controller was ticked only from a *living* member
+(BotAI::UpdateAI returned at its corpse-recovery gate before
+BotDungeonMgr::UpdateBot), so a party wiped to its last member froze -
+neither the wipe latch could open again nor R8's bound could fire, and the
+death that took the last member went unrecorded. A downed member's own tick
+is the only tick the run has then, so BotAI routes it to the controller
+before the gate, and BotDungeonMgr::UpdateWipeDowned runs the policy (latch
+in and out, R8's bound, the ending phase) without the shapes that need a
+living member.
+
+The recovery: a bot had no way back at all when its framework revive was
+off - measured, zero dead members returned in the item 218 revive-off
+windows. Voidspark's corpse run is deliberately NOT ported (too error-prone
+in this tree's geometry, per the user's call). Instead the death rule is
+server-wide: a player who dies on a dungeon map comes back at the dungeon's
+*entrance* - Death.DungeonReviveAtEntrance, for a human's release
+(Player::RepopAtGraveyard) exactly as for a bot's own recovery
+(BotAI::HandleDungeonDeath). The entrance is resolved by
+Player::GetDungeonEntrance: the areatrigger that teleports into the map
+(areatrigger_teleport's port location - world_safe_locs 3599, the 'Stormwind
+Jail Entrance Target' for map 34, the point LFGMgr::TeleportPlayer sends a
+party to), else the instance lock's entrance. The reference's timing is kept
+(death sticks): ReleaseStallMs, or GroupRezWaitMs when an alive healer
+groupmate is within GroupRezRangeYards of the corpse, plus its release
+jitter. R4's revive-away-from-camp stays for the open world; inside a
+dungeon the entrance revive replaces it.
+---
+ src/server/game/Bots/BotAI.cpp               | 181 ++++++++++++++++++-
+ src/server/game/Bots/BotAI.h                 |  34 ++++
+ src/server/game/Bots/BotDungeonMgr.cpp       |  45 ++++-
+ src/server/game/Bots/BotDungeonMgr.h         |  13 ++
+ src/server/game/Entities/Player/Player.cpp   |  32 +++-
+ src/server/game/Entities/Player/Player.h     |  10 +
+ src/server/worldserver/worldserver.conf.dist |  71 ++++++++
+ 7 files changed, 379 insertions(+), 7 deletions(-)
+
+diff --git a/src/server/game/Bots/BotAI.cpp b/src/server/game/Bots/BotAI.cpp
+index c8ef07f058..fbde199c4d 100644
+--- a/src/server/game/Bots/BotAI.cpp
++++ b/src/server/game/Bots/BotAI.cpp
+@@ -86,6 +86,21 @@ namespace
+     constexpr float BOT_WIPE_REVIVE_THREAT_YARDS = 20.0f;
+     constexpr float BOT_WIPE_REVIVE_OFFSET_YARDS = 30.0f;
+ 
++    // Roadmap item 218's second half - the server-wide dungeon death rule
++    // (`Death.DungeonReviveAtEntrance`), with the reference's own *timing*
++    // (`State_Dead`): death sticks for a while, then the player stands at the
++    // dungeon's entrance. `kPreReleaseStallMs` is how long a corpse with no group
++    // resurrection in sight holds; `kGroupRezWaitMs` is the same wait when an alive
++    // healer groupmate stands within `kFetchMaxY` (80 yd) of the corpse - a healer
++    // worth waiting for is worth 90 s; the release jitter is the reference's own
++    // ("instant release was a robot tell"), 3 s plus a deterministic per-bot slice
++    // of 4 s.
++    constexpr uint32 BOT_DUNGEON_DEATH_STALL_MS = 20000;
++    constexpr uint32 BOT_DUNGEON_DEATH_GROUP_REZ_WAIT_MS = 90000;
++    constexpr float BOT_DUNGEON_DEATH_REZ_RANGE_YARDS = 80.0f;
++    constexpr uint32 BOT_DUNGEON_DEATH_JITTER_MIN_MS = 3000;
++    constexpr uint32 BOT_DUNGEON_DEATH_JITTER_SPAN_MS = 4000;
++
+     // Roadmap item 87: how far from the party's anchor the assist may still hold
+     // an enemy. A mob that flees past this is dropped instead of followed, so an
+     // in-instance follower can never be dragged out of the party by a runner.
+@@ -273,6 +288,19 @@ void BotAI::UpdateAI(uint32 diff)
+     // The manager owns the bot-only guard and never queries the DB per tick.
+     sBotTalentMgr->UpdateBot(me);
+ 
++    // Roadmap item 218's wedge: a bot that is *down* still gives the dungeon run
++    // its tick. The run controller used to be reachable from a living member alone
++    // (`UpdateAI` returns at the corpse-recovery gate below, before
++    // `BotDungeonMgr::UpdateBot`), so a party wiped to its last member had no tick
++    // left at all: neither the wipe's latch could open again nor R8's bound
++    // (`Bot.Dungeon.WipeRecoverySeconds` / `WipeMaxRecoveries`) could fire, and the
++    // death that took the last member went unrecorded. The controller runs its
++    // downed book for exactly this caller (`BotDungeonMgr::UpdateWipeDowned`) -
++    // movement is overridden because a corpse's movement belongs to its recovery,
++    // never to the run.
++    if (!me->IsAlive())
++        sBotDungeonMgr->UpdateBot(me, diff, true);
++
+     // Corpse recovery is goal-independent: a dead/ghost bot must come back
+     // before any other behaviour can run. Without this a bot that dies while
+     // idling (e.g. under the leveling goal with no leader) would stay a ghost
+@@ -1824,14 +1852,166 @@ static bool ReviveAwayFromCamp(Player* me, float offset, float& outX, float& out
+     return true;
+ }
+ 
++bool BotAI::HandleDungeonDeath(uint32 now)
++{
++    if (!_dungeonDeathSinceMs)
++    {
++        _dungeonDeathSinceMs = now ? now : 1;
++
++        // The reference's own release policy decides how long death sticks: hold
++        // the corpse while a group resurrection is plausible, and only then stand
++        // up. `group_can_rez` is the whole of the split - an alive healer groupmate
++        // on our map within range of the corpse is worth
++        // `Bot.CorpseRecovery.GroupRezWaitMs` (the reference's `kGroupRezWaitMs`),
++        // nobody is worth `Bot.CorpseRecovery.ReleaseStallMs`
++        // (`kPreReleaseStallMs`).
++        bool const groupRez = GroupCanRez(me);
++        uint32 const stallMs = uint32(std::max(0, sConfigMgr->GetIntDefault(
++            "Bot.CorpseRecovery.ReleaseStallMs", BOT_DUNGEON_DEATH_STALL_MS)));
++        uint32 const rezWaitMs = uint32(std::max(0, sConfigMgr->GetIntDefault(
++            "Bot.CorpseRecovery.GroupRezWaitMs", BOT_DUNGEON_DEATH_GROUP_REZ_WAIT_MS)));
++        uint32 const jitterSpanMs = uint32(std::max(0, sConfigMgr->GetIntDefault(
++            "Bot.CorpseRecovery.ReleaseJitterMs", BOT_DUNGEON_DEATH_JITTER_SPAN_MS)));
++
++        // The reference's release jitter ("instant release was a robot tell") - and
++        // here it matters twice over: a wiped party whose five members stand up on
++        // the same server tick is the loudest robot tell of all. Deterministic per
++        // bot (its guid), so the same death reproduces.
++        uint32 const jitter = jitterSpanMs
++            ? BOT_DUNGEON_DEATH_JITTER_MIN_MS
++                + uint32((me->GetGUID().GetCounter() * 2654435761ull) % (jitterSpanMs + 1))
++            : 0;
++        _dungeonDeathHoldMs = (groupRez ? rezWaitMs : stallMs) + jitter;
++
++        TC_LOG_INFO("bots", "Bot '{}' died on dungeon map {}: the dungeon death rule holds its corpse for {:.1f} s {} before it revives at the dungeon entrance (Death.DungeonReviveAtEntrance = 1, group_can_rez = {})",
++            me->GetName(), me->GetMapId(), _dungeonDeathHoldMs / 1000.0f,
++            groupRez ? "because an alive healer groupmate is within range of the corpse"
++                     : "with no group resurrection in sight",
++            groupRez ? 1 : 0);
++    }
++
++    if (now - _dungeonDeathSinceMs < _dungeonDeathHoldMs)
++        return true;
++
++    return !ReviveAtDungeonEntrance(now);
++}
++
++bool BotAI::ReviveAtDungeonEntrance(uint32 now)
++{
++    // Where the dungeon death puts the bot back: the dungeon's own entrance, the
++    // same resolve a human's release uses (`Player::GetDungeonEntrance`: the
++    // areatrigger that teleports into the map, else the instance lock's entrance).
++    // No entrance - the map is not one this tree can resolve - means the rule does
++    // not apply and the caller keeps the old behaviour.
++    WorldSafeLocsEntry const* const entrance = me->GetDungeonEntrance();
++    if (!entrance)
++    {
++        TC_LOG_INFO("bots", "Bot '{}' died on dungeon map {} but no dungeon entrance resolves for it - the dungeon death rule does not apply and the bot keeps its own recovery",
++            me->GetName(), me->GetMapId());
++        _dungeonDeathSinceMs = 0;
++        return false;
++    }
++
++    me->CombatStop(true);
++
++    float const x = entrance->Loc.GetPositionX();
++    float const y = entrance->Loc.GetPositionY();
++    float const z = entrance->Loc.GetPositionZ();
++
++    // The bot is dead or a ghost here, so the move is a teleport and the revive
++    // follows it - the same order `ReviveAwayFromCamp` uses (the corpse is moved,
++    // then it stands up), and the same near teleport, finished by
++    // `BotMgr::AcknowledgeTeleport` on the bot's own session tick.
++    me->NearTeleportTo(x, y, z, entrance->Loc.GetOrientation());
++    me->ResurrectPlayer(1.0f);
++    me->SpawnCorpseBones();
++    me->RemovePlayerFlag(PLAYER_FLAGS_GHOST);
++    me->SetStandState(UNIT_STAND_STATE_STAND);
++    me->GetMotionMaster()->Clear();
++
++    TC_LOG_INFO("bots", "Bot '{}' came back by the dungeon death rule: it was dead for {:.1f} s on map {} and stands at the dungeon entrance ({:.1f}, {:.1f}, {:.1f}) world_safe_loc {} (Death.DungeonReviveAtEntrance)",
++        me->GetName(), getMSTimeDiff(_dungeonDeathSinceMs, now) / 1000.0f, me->GetMapId(),
++        x, y, z, entrance->ID);
++
++    _dungeonDeathSinceMs = 0;
++    sBotLootMgr->RepairEquipment(me);
++    sBotQuestMgr->OnBotResurrected(me);
++    return true;
++}
++
++bool BotAI::GroupCanRez(Player* corpse) const
++{
++    if (!corpse)
++        return false;
++
++    Group* const group = corpse->GetGroup();
++    if (!group)
++        return false;
++
++    float const range = std::max(0.0f,
++        sConfigMgr->GetFloatDefault("Bot.CorpseRecovery.GroupRezRangeYards", BOT_DUNGEON_DEATH_REZ_RANGE_YARDS));
++
++    for (GroupReference const& reference : group->GetMembers())
++    {
++        Player* const member = reference.GetSource();
++        if (!member || member == corpse || !member->IsInWorld() || !member->IsAlive()
++            || member->GetMapId() != corpse->GetMapId())
++            continue;
++
++        // Only a *healer* class brings an out-of-combat resurrection: priest,
++        // paladin, druid, shaman, monk. A surviving hunter or rogue cannot raise
++        // anybody, and the reference is explicit that waiting on one is pointless -
++        // it only burns the 90 s backstop before the corpse stands up anyway.
++        switch (member->GetClass())
++        {
++            case CLASS_PRIEST:
++            case CLASS_PALADIN:
++            case CLASS_DRUID:
++            case CLASS_SHAMAN:
++            case CLASS_MONK:
++                break;
++            default:
++                continue;
++        }
++
++        float const dx = member->GetPositionX() - corpse->GetPositionX();
++        float const dy = member->GetPositionY() - corpse->GetPositionY();
++        if (dx * dx + dy * dy <= range * range)
++            return true;
++    }
++
++    return false;
++}
++
+ bool BotAI::HandleCorpseRecovery(uint32 /*diff*/)
+ {
+     if (me->IsAlive() && !me->HasPlayerFlag(PLAYER_FLAGS_GHOST))
+     {
+         _corpseRecoveryStartMs = 0;
++        _dungeonDeathSinceMs = 0;
+         return false;
+     }
+ 
++    uint32 const now = getMSTime();
++
++    // Roadmap item 218's second half: the server-wide dungeon death rule. A player
++    // who dies on a dungeon map is put back at the dungeon's *entrance* - a human by
++    // her own release (`Player::RepopAtGraveyard`), a bot here, because it has no
++    // client to release with. The rule is deliberately not under
++    // `Bot.CorpseRecovery.*`: it is about where a dungeon death puts a player back,
++    // and it applies to a human exactly as to a bot, so a bot whose own revive is
++    // off (`Bot.CorpseRecovery.Enabled = 0`, or `InDungeons = 0`) still comes back.
++    if (me->GetMap()->IsDungeon() && sConfigMgr->GetBoolDefault("Death.DungeonReviveAtEntrance", true))
++    {
++        if (HandleDungeonDeath(now))
++            return true;
++
++        // The rule did not apply (no entrance could be resolved for this map):
++        // fall through to the bot's own revive, exactly as before.
++        if (me->IsAlive())
++            return false;
++    }
++
+     if (!sConfigMgr->GetBoolDefault("Bot.CorpseRecovery.Enabled", true))
+         return true;
+ 
+@@ -1845,7 +2025,6 @@ bool BotAI::HandleCorpseRecovery(uint32 /*diff*/)
+     if (me->GetMap()->IsDungeon() && !sConfigMgr->GetBoolDefault("Bot.CorpseRecovery.InDungeons", true))
+         return true;
+ 
+-    uint32 const now = getMSTime();
+     if (!_corpseRecoveryStartMs)
+     {
+         _corpseRecoveryStartMs = now;
+diff --git a/src/server/game/Bots/BotAI.h b/src/server/game/Bots/BotAI.h
+index ac02ad08cd..b065f0e1ca 100644
+--- a/src/server/game/Bots/BotAI.h
++++ b/src/server/game/Bots/BotAI.h
+@@ -232,6 +232,36 @@ private:
+     /// dead/a ghost (the caller must skip everything else); false once alive.
+     bool HandleCorpseRecovery(uint32 diff);
+ 
++    /// Roadmap item 218's second half: the server-wide dungeon death rule
++    /// (`Death.DungeonReviveAtEntrance`). A bot has no client to release with, so
++    /// its recovery performs the release itself: it holds its corpse for the
++    /// reference's stall (`Bot.CorpseRecovery.ReleaseStallMs`, or
++    /// `GroupRezWaitMs` when an alive healer groupmate stands within
++    /// `GroupRezRangeYards` of it, plus the deterministic release jitter) and is
++    /// then put back at the dungeon's entrance - `Player::GetDungeonEntrance`,
++    /// the same resolve a human's release uses - instead of at the map's
++    /// graveyard. It is not a bug-questing strategy and so is not under
++    /// `Bot.CorpseRecovery.Enabled`: the rule is about *where a dungeon death puts
++    /// a player back*, for a human exactly as for a bot. Returns true while the bot
++    /// is still down; false when it has been revived or the rule does not apply
++    /// (no entrance resolvable for the map - the caller then keeps the old
++    /// behaviour).
++    bool HandleDungeonDeath(uint32 now);
++
++    /// The revive the rule above performs: put the bot at the dungeon's entrance
++    /// (`Player::GetDungeonEntrance`) at full health and clear the corpse, the ghost
++    /// flag and movement - the same near teleport plus `ResurrectPlayer` shape the
++    /// framework revive uses. Returns false when no entrance resolves for this map
++    /// (the caller then keeps the old behaviour).
++    bool ReviveAtDungeonEntrance(uint32 now);
++
++    /// Whether an *alive healer* groupmate on this bot's map stands within
++    /// `Bot.CorpseRecovery.GroupRezRangeYards` of `corpse` - the reference's
++    /// `group_can_rez`. Only a class with an out-of-combat resurrection can raise
++    /// the bot, so waiting on a surviving hunter or rogue is pointless: it would
++    /// only burn the 90 s backstop before the bot stands up at the entrance anyway.
++    bool GroupCanRez(Player* corpse) const;
++
+     ObjectGuid _followTarget;
+     bool _following = false;
+     /// The chase angle the running follow was started with (`StartFollow`). The
+@@ -285,6 +315,10 @@ private:
+     float _hazardMoveY = 0.0f;
+     /// Start of the current death/ghost recovery, 0 when alive.
+     uint32 _corpseRecoveryStartMs = 0;
++    /// The dungeon death rule's own clock (roadmap item 218): when this death was
++    /// first seen and how long the policy decided to hold the corpse for.
++    uint32 _dungeonDeathSinceMs = 0;
++    uint32 _dungeonDeathHoldMs = 0;
+     /// Next scheduled equipment repair check.
+     uint32 _nextRepairCheckMs = 0;
+     /// Next scheduled "sell what we do not wear" sweep (`Bot.AutoSell.Interval`).
+diff --git a/src/server/game/Bots/BotDungeonMgr.cpp b/src/server/game/Bots/BotDungeonMgr.cpp
+index 1c223b846d..cb871bdfd8 100644
+--- a/src/server/game/Bots/BotDungeonMgr.cpp
++++ b/src/server/game/Bots/BotDungeonMgr.cpp
+@@ -503,10 +503,19 @@ void BotDungeonMgr::UpdateBot(Player* bot, uint32 /*diff*/, bool movementOverrid
+ 
+     if (!bot->IsAlive())
+     {
+-        // The dead member's own tick belongs to the corpse recovery
+-        // (`BotAI::UpdateAI` returns before this call), so this is only reached
+-        // on the tick it died. Death accounting happens in `SyncRun`, from the
+-        // members that are still alive.
++        // A downed member's own tick still drives the run's wipe book (roadmap
++        // item 218's wedge). This used to be a bare return with the comment that a
++        // dead member's tick belongs to the corpse recovery and the death
++        // accounting comes from the members that are still alive - which is exactly
++        // the hole: a party wiped to its *last* member has no living tick at all,
++        // so the wipe's latch could never open again and R8's bound
++        // (`Bot.Dungeon.WipeRecoverySeconds` / `WipeMaxRecoveries`) could never
++        // fire, and the death that took the last member was never counted. The
++        // caller (`BotAI::UpdateAI`) now routes a downed bot here before its
++        // corpse-recovery gate returns; `SyncRun` above has just recorded the
++        // death, and `UpdateWipeDowned` runs the policy that must not depend on
++        // anyone being alive.
++        UpdateWipeDowned(bot, run, now);
+         return;
+     }
+ 
+@@ -1214,6 +1223,16 @@ bool BotDungeonMgr::UpdateWipe(Player* bot, Run& run, uint32 now, bool movementO
+         return true;
+     }
+ 
++    // A downed member's tick owns the policy above and nothing below it (roadmap
++    // item 218's wedge). The latch and R8's bound are exactly what must keep
++    // running when the whole party is down - a wiped party has no living tick
++    // left - but the two *shapes* need what only a living member has: the assist
++    // to stop feeding the fight, and the movement to walk back to the entrance.
++    // `movementOverridden` is true on this path, so the retreat must not be
++    // issued either.
++    if (!bot->IsAlive())
++        return false;
++
+     // The reference's two shapes of a wipe, split on the encounter state. While an
+     // encounter is in progress the answer is *disengage* - a bot that keeps swinging
+     // at a boss which has already killed three of five is only feeding it; with no
+@@ -1237,6 +1256,24 @@ bool BotDungeonMgr::UpdateWipe(Player* bot, Run& run, uint32 now, bool movementO
+     return WipeRegroup(bot, run, now, movementOverridden);
+ }
+ 
++void BotDungeonMgr::UpdateWipeDowned(Player* bot, Run& run, uint32 now)
++{
++    // The wipe's own book first: the latch (in and out) and R8's bound, which is
++    // the whole reason this tick exists - a run whose last member just died must
++    // still be able to reach its summary. `UpdateWipe` stops before the shapes for
++    // a downed caller, so nothing here moves the corpse.
++    if (UpdateWipe(bot, run, now, /*movementOverridden=*/true))
++        return;
++
++    // The ending phase is the other book that used to be reachable only from a
++    // living member. `UpdateEnding` holds while the run's last pack is still being
++    // credited, so this is a no-op for a party that died mid-ending with the pack
++    // still standing - but once that pack is paid (or the run ended without one)
++    // every member must still be taken out, however they are.
++    if (run.Ending)
++        UpdateEnding(bot, run, now);
++}
++
+ bool BotDungeonMgr::WipeRegroup(Player* bot, Run& run, uint32 now, bool movementOverridden)
+ {
+     // The point to re-form at is the run's own entrance. Without one (a map that
+diff --git a/src/server/game/Bots/BotDungeonMgr.h b/src/server/game/Bots/BotDungeonMgr.h
+index 86595b53ba..15248e6147 100644
+--- a/src/server/game/Bots/BotDungeonMgr.h
++++ b/src/server/game/Bots/BotDungeonMgr.h
+@@ -371,6 +371,19 @@ private:
+     /// caller must not touch `run` after that.
+     bool UpdateWipe(Player* bot, Run& run, uint32 now, bool movementOverridden);
+ 
++    /// The half of the wipe cascade a *downed* member's tick owns. The run
++    /// controller used to be ticked from living members only (`BotAI::UpdateAI`
++    /// returns at its corpse-recovery gate before `UpdateBot`), so a party wiped
++    /// to its last member froze: neither the wipe's latch could ever open again
++    /// nor R8's bound (`Bot.Dungeon.WipeRecoverySeconds` / `WipeMaxRecoveries`)
++    /// could fire, and the death that took the last member went unrecorded.
++    /// A downed member is the only tick the run has at that point, so it runs
++    /// the wipe *policy* - the latch in and out and the bound that ends the run -
++    /// and the ending phase when its pack is already credited. Everything that
++    /// needs a living member (the pack's own book, the puller, the march, the
++    /// disengage and the regroup) stays with the living tick.
++    void UpdateWipeDowned(Player* bot, Run& run, uint32 now);
++
+     /// Whether an encounter is in progress on `bot`'s map
+     /// (`InstanceScript::IsEncounterInProgress`) - the split the reference makes
+     /// between *disengage* (mid-encounter: stop feeding the boss) and *regroup*
+diff --git a/src/server/game/Entities/Player/Player.cpp b/src/server/game/Entities/Player/Player.cpp
+index c3f5862434..4c7ef1704a 100644
+--- a/src/server/game/Entities/Player/Player.cpp
++++ b/src/server/game/Entities/Player/Player.cpp
+@@ -48,6 +48,7 @@
+ #include "CombatLogPackets.h"
+ #include "CombatPackets.h"
+ #include "Common.h"
++#include "Config.h"
+ #include "ConditionMgr.h"
+ #include "Containers.h"
+ #include "CreatureAI.h"
+@@ -4833,8 +4834,15 @@ void Player::RepopAtGraveyard()
+     WorldSafeLocsEntry const* closestGrave = nullptr;
+     if (Battlefield* bf = sBattlefieldMgr->GetBattlefieldToZoneId(GetMap(), GetZoneId()))
+         closestGrave = bf->GetClosestGraveyard(this);
+-    else if (InstanceScript* instance = GetInstanceScript())
+-        closestGrave = sObjectMgr->GetWorldSafeLoc(instance->GetEntranceLocation());
++    // Roadmap item 218: a player who dies on a dungeon map comes back at the
++    // dungeon's *entrance* - the point the party came in through - not at the map's
++    // graveyard. Server-wide and not a bot policy: a human's release and a bot's
++    // recovery (`BotAI::HandleDungeonDeath`, a bot having no client to release with)
++    // are the same rule and the same resolve (`Player::GetDungeonEntrance`). A map
++    // whose entrance cannot be resolved keeps the graveyard it always had.
++    if (sConfigMgr->GetBoolDefault("Death.DungeonReviveAtEntrance", true) && GetMap()->IsDungeon())
++        if (WorldSafeLocsEntry const* entrance = GetDungeonEntrance())
++            closestGrave = entrance;
+ 
+     if (!closestGrave)
+         closestGrave = sObjectMgr->GetClosestGraveyard(*this, GetTeam(), this);
+@@ -20389,6 +20397,26 @@ WorldSafeLocsEntry const* Player::GetInstanceEntrance(uint32 targetMapId)
+     return entranceLocation;
+ }
+ 
++WorldSafeLocsEntry const* Player::GetDungeonEntrance() const
++{
++    Map const* const map = GetMap();
++    if (!map || !map->IsDungeon())
++        return nullptr;
++
++    // 1. The areatrigger that teleports into this map: its port location is the
++    //    point a party lands at when it enters - `LFGMgr::TeleportPlayer` uses this
++    //    very trigger for a finder run, so it is the dungeon's own front door. For
++    //    map 34 (The Stockade) it resolves to `world_safe_locs` 3599, "Stormwind
++    //    Jail Entrance Target" (56.7, 0.6, -19.3).
++    if (WorldSafeLocsEntry const* const entrance = sObjectMgr->GetMapEntranceTrigger(map->GetId()))
++        if (entrance->Loc.GetMapId() == map->GetId())
++            return entrance;
++
++    // 2. The instance lock's own entrance (`EntranceWorldSafeLocId`), which the
++    //    core's release path already prefers when a script sets one.
++    return const_cast<Player*>(this)->GetInstanceEntrance(map->GetId());
++}
++
+ bool Player::_LoadHomeBind(PreparedQueryResult result)
+ {
+     PlayerInfo const* info = sObjectMgr->GetPlayerInfo(GetRace(), GetClass());
+diff --git a/src/server/game/Entities/Player/Player.h b/src/server/game/Entities/Player/Player.h
+index 42c72e3d06..5b54874697 100644
+--- a/src/server/game/Entities/Player/Player.h
++++ b/src/server/game/Entities/Player/Player.h
+@@ -2880,6 +2880,16 @@ class TC_GAME_API Player final : public Unit, public GridObject<Player>
+         bool CheckInstanceValidity(bool /*isLogin*/);
+         WorldSafeLocsEntry const* GetInstanceEntrance(uint32 targetMapId);
+ 
++        /// Roadmap item 218: the *dungeon entrance* of the map this player stands on,
++        /// or nullptr when it cannot be resolved. The point a party comes in through,
++        /// not the map's graveyard: first the areatrigger that teleports into the map
++        /// (`areatrigger_teleport`'s port location, which `LFGMgr::TeleportPlayer`
++        /// sends a party to), then the instance lock's own entrance
++        /// (`GetInstanceEntrance`). The instance script's `GetEntranceLocation()` is
++        /// deliberately not consulted: it is a `world_safe_locs` id that nothing in
++        /// this tree's scripts sets. nullptr on a non-dungeon map.
++        WorldSafeLocsEntry const* GetDungeonEntrance() const;
++
+         // last used pet number (for BG's)
+         uint32 GetLastPetNumber() const { return m_lastpetnumber; }
+         void SetLastPetNumber(uint32 petnumber) { m_lastpetnumber = petnumber; }
+diff --git a/src/server/worldserver/worldserver.conf.dist b/src/server/worldserver/worldserver.conf.dist
+index 618d9f1887..ce52b72ea6 100644
+--- a/src/server/worldserver/worldserver.conf.dist
++++ b/src/server/worldserver/worldserver.conf.dist
+@@ -2705,6 +2705,37 @@ Death.CorpseReclaimDelay.PvE = 0
+ Death.Bones.World               = 1
+ Death.Bones.BattlegroundOrArena = 1
+ 
++#
++#    Death.DungeonReviveAtEntrance
++#        Description: Put a player who dies on a dungeon map back at the
++#                     dungeon's *entrance* - the point the party came in through
++#                     - instead of at the map's graveyard. Server-wide: it
++#                     governs a human's release (`Player::RepopAtGraveyard`) and
++#                     a bot's own recovery (`BotAI::HandleDungeonDeath`, a bot
++#                     having no client to release with) alike.
++#
++#                     The entrance is resolved per map, in order:
++#                      1. the areatrigger that teleports into the map
++#                         (`areatrigger_teleport`'s port location - the trigger a
++#                         Dungeon Finder run teleports the party through), which
++#                         for The Stockade (map 34) is world_safe_locs 3599,
++#                         "Stormwind Jail Entrance Target";
++#                      2. the instance lock's own entrance
++#                         (`Player::GetInstanceEntrance` / `EntranceWorldSafeLocId`).
++#                     `InstanceScript::GetEntranceLocation()` is deliberately NOT
++#                     used: it is a world_safe_locs id no script in this tree
++#                     sets. A dungeon map whose entrance resolves to neither
++#                     keeps the graveyard it always had.
++#
++#                     A bot holds its corpse first (the reference's death-sticks
++#                     policy: `Bot.CorpseRecovery.ReleaseStallMs`, or
++#                     `GroupRezWaitMs` when a healer could raise it); a human
++#                     releases when she chooses, and the destination is this
++#                     rule either way.
++#        Default:     1 - (Enabled)
++
++Death.DungeonReviveAtEntrance = 1
++
+ #
+ #    Die.Command.Mode
+ #        Description: Do not trigger things like loot from .die command.
+@@ -5319,6 +5350,46 @@ Bot.CorpseRecovery.Enabled = 1
+ 
+ Bot.CorpseRecovery.InDungeons = 1
+ 
++#
++#    Bot.CorpseRecovery.ReleaseStallMs
++#        Description: How long a bot that died on a dungeon map holds its corpse
++#                     before the dungeon death rule revives it (roadmap item 218),
++#                     when no group resurrection is in sight (`kPreReleaseStallMs`
++#                     in the reference: death sticks, then the player stands up).
++#        Default:     20000
++
++Bot.CorpseRecovery.ReleaseStallMs = 20000
++
++#
++#    Bot.CorpseRecovery.GroupRezWaitMs
++#        Description: The same hold when `group_can_rez` holds - an alive healer
++#                     groupmate on the corpse's map within
++#                     `Bot.CorpseRecovery.GroupRezRangeYards` of it - i.e. when
++#                     waiting is actually worth something (`kGroupRezWaitMs`).
++#        Default:     90000
++
++Bot.CorpseRecovery.GroupRezWaitMs = 90000
++
++#
++#    Bot.CorpseRecovery.GroupRezRangeYards
++#        Description: How close an alive healer groupmate has to stand to the
++#                     corpse for the dungeon death rule to wait the 90 s above
++#                     (`kFetchMaxY` = 80 yd in the reference).
++#        Default:     80.0
++
++Bot.CorpseRecovery.GroupRezRangeYards = 80.0
++
++#
++#    Bot.CorpseRecovery.ReleaseJitterMs
++#        Description: The span of the deterministic per-bot release jitter added
++#                     on top of 3 s (`3000 + guid % span`), so a wiped party does
++#                     not stand up on the same server tick - the reference's
++#                     "instant release was a robot tell". 0 revives exactly at
++#                     the stall, with no jitter.
++#        Default:     4000
++
++Bot.CorpseRecovery.ReleaseJitterMs = 4000
++
+ #
+ #    Bot.AutoRepair.Enabled
+ #        Description: Keep a bot's equipment repaired. Bots have no vendor to
