@@ -16,10 +16,15 @@
  *     worldserver, and a key the code reads but the conf does not set floods `Missing name …` WARNs
  *     *per read* (`ConfigMgr::GetValueDefault`, unthrottled). `Bot.Dungeon.EndingSeconds` was read
  *     every ending-phase tick and absent on 2026-09-29; `Death.DungeonReviveAtEntrance` (patch 0214,
- *     read in `Player::RepopAtGraveyard`) came from the series and is a `Death.*` key, so the `Bot.*`
- *     sweep could not see it. The scan therefore covers every key the *patch series* reads whatever
- *     its prefix, and reports our keys' C++ symbol defaults as unresolved rather than as a value to
- *     paste (pasting the symbol `atoi`s to 0). This scan never edits the conf; it prints the lines;
+ *     read in `Player::RepopAtGraveyard`) came from the series and is a `Death.*` key, so a `Bot.*`
+ *     sweep could not see it. The vocabulary is the branch's *own* `worldserver.conf.dist` - a dotted
+ *     literal is a config key when the dist documents it or it is in our `Bot.*` namespace - so a
+ *     logger name, a DB2 file or a DLL is not policed, while a documented key the conf lacks is a
+ *     real WARN and refuses. Every key the patch series adds is scanned too, any prefix, from the
+ *     diffs' *added* lines only (a `-`/context line still carries the literal, and a key a later
+ *     patch dropped must not be tracked as read). Defaults resolve against that same dist, and a key
+ *     whose default is a C++ symbol is reported as unresolved rather than as a value to paste
+ *     (pasting the symbol `atoi`s to 0). This scan never edits the conf; it prints the lines;
  *   * **the `sql/updates` id scan** - a migration id that is not newer than the newest applied row
  *     in that database is **skipped silently**, and if the new binary prepares a statement using
  *     its column the worldserver crash-loops (`Could not prepare statements of the Character
@@ -184,6 +189,7 @@ const factory: CustomToolFactory = (pi) => {
   ): Promise<{ read: Map<string, KeyMiss>; series: number; error: string | null }> {
     const dist = await distDefaults(signal);
     const read = new Map<string, KeyMiss>();
+    const series = new Set<string>();
     const add = (key: string, def: string, site: string) => {
       const distValue = dist.get(key);
       const defSource: KeyMiss["defSource"] = distValue ? "dist" : /^[A-Z][A-Z0-9_]*$/.test(def) ? "symbol" : "literal";
@@ -191,35 +197,68 @@ const factory: CustomToolFactory = (pi) => {
       if (!entry) read.set(key, { key, def: distValue ?? def, defSource, sites: [site] });
       else if (entry.sites.length < 3) entry.sites.push(site);
     };
+    // The vocabulary is the branch's own `worldserver.conf.dist`: a dotted literal is a config key
+    // when the dist documents it, or when it is in our `Bot.*` namespace. That single rule keeps the
+    // scan honest both ways - a logger name (`lfg.teleport`), a DB2 file or a DLL is not documented
+    // and is not policed, while a documented key this conf lacks is a real per-read WARN.
+    //
+    // The vocabulary goes *into the pattern* rather than being filtered afterwards: the unfiltered
+    // tree sweep is 765 KB of logger and DB2 lines, and what this scan misses it misses silently.
+    // The `(sv)?` group carries the literals that are string views (`GetIntDefault("DBC.Locale"sv, 0)`)
+    // - POSIX ERE, so it is a *capturing* group: `(?:…)` makes GNU grep warn and drop the pattern.
+    const callPattern = (key: string) =>
+      `[A-Za-z_][A-Za-z0-9_:<>]*\\(\\s*"${key.replace(/\./g, "\\.")}"\\s*(sv)?\\s*,`;
+    const vocabArgs = [...dist.keys()].map((k) => ["-e", callPattern(k)]).flat();
+    const ourArgs = ["-e", callPattern("Bot\\.[A-Za-z0-9_.]+")];
+    // A key read through a getter but not yet documented - the standard shape, so catch it whatever
+    // its prefix (the dist convention should make this empty; it is the series' safety net).
+    const getterArgs = [
+      "-e",
+      '(Get[A-Za-z]*Default|GetOption<[^>]*>)\\(\\s*"[A-Za-z][A-Za-z0-9_.]*\\.[A-Za-z0-9_.]+"\\s*(sv)?\\s*,',
+    ];
+    const callRe = /[A-Za-z_][A-Za-z0-9_:<>]*\(\s*"([A-Za-z][A-Za-z0-9_.]*\.[A-Za-z0-9_.]+)"\s*(sv)?\s*,/g;
 
-    // Half one: the `Bot.*` sweep over the tree (the shape that has been exercised).
-    const pattern = '[A-Za-z_][A-Za-z0-9_:<>]*\\(\\s*"Bot\\.[A-Za-z0-9_.]+"\\s*,';
-    const r = await exec("grep", ["-rnE", "--include=*.cpp", "--include=*.h", pattern, `${TREE}/src`], signal);
+    // Pass one: every dotted literal the current tree passes to a call. No call-name filter: our own
+    // helpers wrap the getter (`ConfigSecondsToMs("Bot.Questing.KillTimeout", …)`), and a
+    // getter-name-restricted pattern silently drops those six keys.
+    const r = await exec(
+      "grep",
+      ["-rnE", "--include=*.cpp", "--include=*.h", ...vocabArgs, ...ourArgs, `${TREE}/src`],
+      signal,
+    );
     if (r.code !== 0 && r.code !== 1) return { read: new Map(), series: 0, error: r.err || `grep exited ${r.code}` };
-
-    const keyRe = /[A-Za-z_][A-Za-z0-9_:<>]*\(\s*"(Bot\.[A-Za-z0-9_.]+)"\s*,/g;
     for (const line of r.out.split("\n")) {
       const m = /^([^:]+):(\d+):(.+)$/.exec(line);
       if (!m) continue;
       const content = m[3]!;
-      for (const hit of content.matchAll(keyRe))
-        add(hit[1]!, defaultExpr(content, (hit.index ?? 0) + hit[0].length), `${m[1]!}:${m[2]!}`);
+      for (const hit of content.matchAll(callRe))
+        if (dist.has(hit[1]!) || hit[1]!.startsWith("Bot."))
+          add(hit[1]!, defaultExpr(content, (hit.index ?? 0) + hit[0].length), `${m[1]!}:${m[2]!}`);
     }
 
-    // Half two: what our own patch series reads, any prefix.
-    const seriesRe = /[A-Za-z_][A-Za-z0-9_:<>]*\(\s*"([A-Za-z][A-Za-z0-9_.]*\.[A-Za-z0-9_.]+)"\s*,/g;
+    // Pass two: what our own patch series adds, any prefix - a key we add is ours to set whatever it
+    // is called. Added lines only: a `-` (removed) or context line carries the literal too, so a key
+    // a later patch dropped would be tracked as read while nothing reads it.
     const p = await exec(
       "grep",
-      ["-rnE", "--include=*.patch", 'Get[A-Za-z]*Default\\("', "local_sql_fixes/cpp/patches"],
+      [
+        "-rnE",
+        "--include=*.patch",
+        ...vocabArgs,
+        ...ourArgs,
+        ...getterArgs,
+        "local_sql_fixes/cpp/patches",
+      ],
       signal,
     );
-    const series = new Set<string>();
     if (p.code === 0 || p.code === 1) {
       for (const line of p.out.split("\n")) {
         const m = /^([^:]+):(\d+):(.+)$/.exec(line);
         if (!m) continue;
         const content = m[3]!;
-        for (const hit of content.matchAll(seriesRe)) {
+        if (!content.startsWith("+") || content.startsWith("+++")) continue;
+        for (const hit of content.matchAll(callRe)) {
+          if (!dist.has(hit[1]!) && !hit[1]!.startsWith("Bot.")) continue;
           series.add(hit[1]!);
           add(hit[1]!, defaultExpr(content, (hit.index ?? 0) + hit[0].length), `patches/${m[1]!.split("/").pop()}:${m[2]!}`);
         }
@@ -506,7 +545,7 @@ const factory: CustomToolFactory = (pi) => {
       "    `ConfigMgr::GetValueDefault` WARNs on *every* read of an unset key) ===",
     );
     lines.push(
-      `  read by the code : ${d.conf.readKeys} key(s) - the Bot.* sweep over the tree plus every key the patch series reads (${d.conf.seriesKeys} of them, any prefix)`,
+      `  read by the code : ${d.conf.readKeys} config key(s) - every literal the code passes that the branch's worldserver.conf.dist documents, plus every key the patch series adds (${d.conf.seriesKeys} from the series, any prefix)`,
       `  set in the conf  : ${d.conf.confKeys}`,
     );
     if (d.conf.error) lines.push(`  scan error   : ${d.conf.error}`);

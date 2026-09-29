@@ -244,9 +244,14 @@ encode, and the failure each check prevents:
 - `wow-promotion report` prints the drift triple (branch tip / the image's `worldserver --version`
   banner / the live stack's), the series count and applies-cleanly, the live ports, the bot count and
   `RestartCount`, the running slice stacks, the outer-repo strays (classified), the `sql/` mount, and
-  two scans: every `Bot.*` key the tree's code reads that `configs/worldserver.conf` does not set (the
-  `Missing name …` per-read WARN trap — reported with its default, read site and the lines to add,
-  never edited silently) and, per database, the tree's + `sql/custom` migration file names against the
+  two scans: (1) every config key the code reads that `configs/worldserver.conf` does not set - the
+  `Bot.*` keys the tree reads *plus* every key the patch series adds, any prefix, because a key we add
+  is ours to set whatever it is called (`Death.DungeonReviveAtEntrance`, patch 0214, is a core
+  `Death.*` key the `Bot.*` sweep could not see). Defaults resolve against the tree's own
+  `worldserver.conf.dist`, and a key whose default is a C++ symbol is reported as unresolved rather
+  than as a value to paste; the stock keys another daemon's conf owns (`LoginREST.*`, `WrongPass.*`)
+  are printed as a backlog warning, never a refusal. The scan is report-only and never edits the conf;
+  (2) per database, the tree's + `sql/custom` migration file names against the
   newest applied `updates` row (an id that is *not newer* is skipped silently and can crash-loop the
   worldserver on an unknown column). `promote` refuses on any of those, then runs `work.sh promote`
   and verifies image == live banner, bots online, `RestartCount` unchanged and the ports, before/after
