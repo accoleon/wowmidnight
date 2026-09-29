@@ -21,7 +21,9 @@ mines (proprietary repacks, third-party forks), and their write-ups are
 `docs/third-party-cores/*-findings.md`; refresh the checkouts with the
 **`wow-update-third-party-cores` tool** (`.omp/tools/wow-update-third-party-cores.ts` - it fetches
 all five and updates the clean ones; `status` reports without writing, and it knows this project's
-checkouts rather than guessing). `dev-tools/wowdb2` = client-data queries.
+checkouts rather than guessing). **These mines are read privately and never distributed, so a
+licence is not a gate on what we port from them**: an analysis says what the code *is* and how it
+maps onto ours, not what copying it would require. `dev-tools/wowdb2` = client-data queries.
 
 **Reading order for a new task:** the *State* table, then the section for the subsystem you touch,
 then the matching `ROADMAP-done.md` item; `grep -n '<topic>' docs/history/framework-log.md` for the
@@ -171,6 +173,14 @@ four of them up for 3-16 h (`crashloop`, `dungeonend`, `dungeonguide`, `wlprobe`
 303 GB. `stack.sh list` is the whole inventory (a slice dir without `.env` is not a stack), `rm`
 reaps one and `rm --all` every registered one, and the live stack, `wowmidnight-builder` and any
 slice in flight are the only things that should show up in `docker ps` besides BuildKit.
+
+**A fresh slice's cloned `characters` DB has an empty `bot_dungeon_guide`** (the template is stale
+there), so a slice that must run the *compiled* dungeon guides has to import them first —
+`docker exec wowmidnight-db mysqldump -uroot -ptrinitycore --no-create-info --insert-ignore
+--single-transaction characters bot_dungeon_guide bot_guide_map bot_guide_next bot_guide_step |
+docker exec -i <slice-db> mysql -uroot -ptrinitycore characters` — then restart the worldserver so
+`BotGuideMgr::Load` reads them (`compiled dungeon guides keyed by instance map: 198`). Without it
+the run silently uses the proximity pack finder and is not the live stack's behaviour.
 
 ## Traps
 
