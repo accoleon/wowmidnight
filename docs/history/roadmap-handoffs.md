@@ -288,3 +288,42 @@ What is left of the *open* list is small and mostly not implementation work:
 the work list, the controller retires what the server cannot run, and the world-data fixes in
 `local_sql_fixes/world/` are what make the quests *work* instead of merely being skipped.
 
+## 2026-09-29 (late) - the dungeon-death round: 0200-0207 live, the wipe loop open (handoff)
+
+**Resume from this state.** Live == image == `TrinityCore rev. 9ee4123f3280`; series **207 patches** at
+`bots` `9ee4123f32`, applies cleanly to `origin/master` `edabc454d0`; 23 bots online, `RestartCount 0`,
+no cores; the live conf carries `Bot.Dungeon.MaxPackSize = 5` plus the two guide keys patch 0196 reads.
+Everything is committed here (outer tree clean) and in `local_sql_fixes/cpp/patches/` (0200-0207). **No
+slice is running and no slice branch is left**: the four stale stacks from earlier sessions, the
+orphaned `cape84finish` worktree and 89 delivered branches were reaped (`wow-prune-slices` is the tool
+for that now, not a prose rule in AGENTS.md).
+
+**Verified by a run.** The departure teleport (0201/0202) and the pull hold (0204): `slice-stockade2`
+tore a live run down four times - every member back on map 0, 0 assertions, 0 segfaults,
+`RestartCount 0`, the hold firing and releasing at 8 s (proved against
+`Bot.CorpseRecovery.Enabled = 0`). The tank coverage and the healer-never-the-reference rules (0205):
+0 healer-reference lines, 34 coverage picks. The stand-off (0203) mechanism: the band is re-issued and
+re-established at 24.5 yd; its mortality effect is unmeasured (the baseline and the new runs are not
+comparable workloads).
+
+**Not verified by a run.** 0206 and 0207 (the two ceiling rules that follow from the taunt finding) are
+live on the strength of the compiled code plus the slice evidence that motivated them, not of a
+passing A/B - the operator stopped the work.
+
+**The next piece of work is item 218, the wipe policy.** The deaths are the loop, not the pull: one
+Stockade run on the 0207-era binary measured **30 deaths in 494 s** (1 pull, 4 kills, killers spread
+over seven creatures), and the round before **26 deaths in 452 s** with deaths 2-7 inside one
+engagement at the same two coordinates to 0.1 yd (corpse recovery revives in place, the party never
+breaks contact). Port one of two reference implementations: Voidspark's `State_Idle` disengage +
+regroup-at-entrance with `State_Dead`'s reclaim-away-from-camp, or stefalwow's `HandleDeathInDungeon`
+(revive at `GetEntranceLocation()`) with its healer resurrect queue. Also open: **219** the guide
+table's keying and duplicates (map 870 keeps 1 of 25 guides, raid guides keyed to continents, Tomb of
+Sargeras ×6) and **220** the LFG/tank items the mines do better (offline-pool fills, ack on the
+proposal send, the tank peel chain, the widened condition key).
+
+**Tools** (each `.omp/tools/*.ts`, mounted as `xd://<name>` at session start): `wow_stack` (slices),
+`wow_client` (headless client), `wow_db2` (client data), `wow-update-third-party-cores` (fetch/update
+the five mines), `wow-prune-slices` (prune delivered `slice/*` branches). The narrative of this round
+is `docs/history/framework-log.md` -> *The dungeon-death round*; the per-item evidence is in
+`ROADMAP-done.md` (209, 212-217) and `ROADMAP.md` (218-220).
+

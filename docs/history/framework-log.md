@@ -7788,3 +7788,73 @@ where that tree's own loader looks for it. The whole fork is one mine and one ig
 (`/third-party-cores/azerothcore-wotlk/`), the root `mod-playerbots/` path is gone, and
 `wow-update-third-party-cores` now carries five entries: it fetches the fork and the module inside
 it as two independent checkouts, each against its own expected URL and branch.
+
+### The dungeon-death round: the departure teleport, the threat ceiling, and the loop that is left (patches 0200-0207, 2026-09-29)
+
+**The live end-to-end.** The operator asked for a bot-only Stockade run on the *live* stack and a
+bounce with it in flight. Arming it needed three things the self-queue does not do for you: a timeline
+(`.bots chromietime <bot> cata` - every bot carried era 16 and `QueueParty` never moves timelines, only
+the human-fill half does), `Bot.Dungeon.QueueWithoutPlayer = 1` + `DungeonId = 12`, and a party the
+manager could seat 1/1/3 (Trailbot prot warrior, Hadrian holy paladin, three dps). The run started,
+three kills and one death in two minutes, and `docker restart wowmidnight-worldserver` with the run
+live came back clean - 32 heals of the holy ladder (`20473` band 85, `19750` band 70, `85673` band 60)
+down to members at 23 %, no core, `RestartCount 0`. What the run *did* expose is what the next twelve
+hours were about: `Bot 'Hadrian' DIED: killer 'Rowdy Troublemaker'`, the tank 47.7 yd away on another
+mob with `threat 0.0`, the dps held at `251%` of the *healer's* threat, and the healer logging
+`fights 'Vicious Thug' from range (24.0-30.0 yd): 0.5 yd`.
+
+**The batch.** 0200 the pack cap default 5 (asked for; item 206's cluster is the deeper knob); 0201 the
+departure teleport (`LFGMgr::TeleportPlayer(player, true)` starts a far transfer,
+`BotMgr::AcknowledgeTeleport` finishes it on the bot's own tick, `SendBotOutOfInstanceIfStuck` reads
+"not done" while one is in flight); 0202 the invariant that made it safe after the first version
+aborted a server (`Map.cpp:943 ASSERTION FAILED: remove` - a cleared state plus a second teleport
+re-entering `Map::RemovePlayerFromMap`); 0203 the ranged stand-off re-issued when a mob walks inside
+it; 0204 the pull hold for a member recovering from corpse recovery (8 s, twice `BotAI`'s delay);
+0205-0207 the tank's threat discipline.
+
+**The ceiling, three times.** `AssistHoldsForThreat`'s reference was "the engaged tank, else the top
+threat", and each slice round took a layer off it. 0205: never a *healer* (live: `its threat 1199.0 is
+14988% of 'Furybot's 8.0`) - mod-playerbots' `ThreatValue` reads the highest *tank's* threat and
+answers "no constraint" when none holds the mob. 0206: the ceiling only protects a mob the reference
+*holds* (`GetVictim() == reference`) - the slice's T4 window had both dps held at `7596%`/`5986%` of
+the tank's 28 threat while the mob killed the healer. 0207: a **taunt** satisfies `GetVictim()` for its
+whole duration while the tank's threat stays at 8, so the reference is the enemy's **top threat**
+instead (`slice-stockade3`: the taunt, then seven lines later the same holds at `1659%`/`931%` of
+`8.0`/`10.5`). Each rule is one the mines already had: Voidspark keys its tank side on
+`untaunted_enemy()`, mod-playerbots on a percentage of the highest tank's threat. **0206 and 0207 are
+committed and live but not verified by a run** - the operator stopped here.
+
+**What the slices measured, and what is left.** `slice-stockade2`, four teardowns: the departure and
+the abort are fixed (all five members on map 0 every time, 0 assertions, 0 segfaults, `RestartCount
+0`), the pull hold fires and releases at 8 s. The deaths, though, are a loop: **26 deaths in 452 s**
+(T4: 5 pulls, 9 kills) and **30 deaths in 494 s** (the 0207-era binary: 1 pull, 4 kills, killers
+spread over seven creatures), with deaths 2-7 inside one engagement at the same two coordinates to
+0.1 yd. Corpse recovery revives in place, the party never breaks contact, and the runner-up lever is a
+real wipe policy (roadmap item 218) - Voidspark's `State_Idle` disengage + regroup-at-entrance and
+`State_Dead`'s reclaim-away-from-camp, or stefalwow's `HandleDeathInDungeon` (revive at
+`GetEntranceLocation()`) plus a healer resurrect queue.
+
+**The mines.** All five third-party trees were mapped for bots/dungeons/rotations (their write-ups are
+in `docs/third-party-cores/`, the port list in roadmap rows 218-220): RoleplayCore has **no bots at
+all**; stefalwow's is `FollowshipBots`, ~131 files of *creature*-based hirelings with a Deadmines-only
+hardcoded dungeon, RNG spell rows and no threat logic; mod-playerbots is a
+Strategy/Trigger/Action AI with 21 dungeon strategies and real threat/aggro logic (its healer
+survivability is broken by construction - `has aggro` is true whenever any tank is a mob's victim);
+Voidspark is the richest - 156 per-dungeon scripts + a 17-field `DungeonAdvice`, a group-duty
+coordinator, a ~25-sub-rule dungeon cascade with wipe/regroup/rez/strand recovery, and 57 hand-written
+APLs with six-layer tank ladders. A targeted pass answered whether our LFG proposal-role fix exists
+there: **nobody fixed the write order** (RoleplayCore, stefalwow and Voidspark all ship the 7.x
+bits-before-records `SMSG_LFG_PROPOSAL_UPDATE`, and Voidspark drives that popup from a *human's* queue,
+unfixed), the mask half needed no fix there (a `ClientRoleId` conversion never existed in their trees -
+it was ours, patches 0150 -> 0189), and AzerothCore 3.3.5a cannot have the bug at all (a plain byte
+stream that no bot code builds).
+
+**Tooling this round.** The five mines moved under `third-party-cores/` (the NokrebCore repack deleted -
+prebuilt Windows binaries with no source) with their write-ups under `docs/third-party-cores/`;
+`wow-update-third-party-cores` fetches and updates all five (its first run moved RoleplayCore
+`20696ad8c3` -> `5178ce90b1` and stefalwow `b5d94105` -> `def0367395`); the mod-playerbots module was
+moved into the AzerothCore fork's own `modules/` where that tree loads it; `wow-prune-slices` turned
+the branch-pruning rule into a tool (89 of 90 delivered branches pruned); four abandoned slice stacks
+from earlier sessions and an orphaned worktree were reaped (303 GB -> 147 GB); and a fresh slice's
+cloned DB was found to have an empty `bot_dungeon_guide` (the template is stale - import the four
+`bot_guide*` tables, or the run silently uses the proximity pack finder).
