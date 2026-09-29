@@ -186,10 +186,10 @@ grep -E "Quest defect|Known quest defect" logs/worldserver/Server.log   # Append
 A wrong Chromie Time id is rejected at load (`has non existing UiChromieTimeExpansionInfo id in
 value1`) — check `logs/worldserver/DBErrors.log` when a world-data row does nothing.
 
-### Slice work: the `slice` agent (one slice per subagent)
+### Slice work: the `wow-slice` agent (one slice per subagent)
 
 A slice (`stacks/<name>`, [`docs/dev-stacks.md`](docs/dev-stacks.md)) is a private worktree +
-reflinked DB + portless containers. Hand the whole loop to the `slice` agent instead of driving the
+reflinked DB + portless containers. Hand the whole loop to the `wow-slice` agent instead of driving the
 scripts by hand:
 
 ```jsonc
@@ -239,18 +239,25 @@ encode, and the failure each check prevents:
   count, `apply-patches.sh --check`). `integrate` replays the ready branches (or the named ones), then
   verifies the new patch numbers from `patch-index.tsv`, the new series count and that the series
   still applies to `origin/master`; a conflict mid-replay is reported with `work.sh`'s own
-  `cherry-pick --continue` instructions verbatim, and a dirty slice worktree, a running stack or a
-  stray write in the outer repo stop it first.
+  `cherry-pick --continue` instructions verbatim, while a dirty slice worktree, a running stack or a
+  live-surface stray write stop it first.
 - `wow-promotion report` prints the drift triple (branch tip / the image's `worldserver --version`
   banner / the live stack's), the series count and applies-cleanly, the live ports, the bot count and
-  `RestartCount`, the running slice stacks, the outer-repo strays, the `sql/` mount, and two scans:
-  every `Bot.*` key the tree's code reads that `configs/worldserver.conf` does not set (the
+  `RestartCount`, the running slice stacks, the outer-repo strays (classified), the `sql/` mount, and
+  two scans: every `Bot.*` key the tree's code reads that `configs/worldserver.conf` does not set (the
   `Missing name …` per-read WARN trap — reported with its default, read site and the lines to add,
   never edited silently) and, per database, the tree's + `sql/custom` migration file names against the
   newest applied `updates` row (an id that is *not newer* is skipped silently and can crash-loop the
   worldserver on an unknown column). `promote` refuses on any of those, then runs `work.sh promote`
   and verifies image == live banner, bots online, `RestartCount` unchanged and the ports, before/after
   on one screen.
+- **Stray writes are classified, because only one class can reach the live stack.** Both tools refuse
+  on a *live-surface* stray — `configs/*.conf` (bind-mounted into the live worldserver),
+  `docker-compose.yml`, or an uncommitted change in the `trinitycore/` tree — and only *warn* about
+  everything else (a new tool file, a doc edit, an untracked scratch file, the series `publish` just
+  rewrote), listing the paths. A working session always has the second kind, and a refusal on a
+  routinely-true condition is a refusal that gets worked around; the warning is what keeps those files
+  visible before a `git add -A` records commit.
 
 **Prune the record with the tool, not by hand.** `wow-prune-slices`
 (`.omp/tools/wow-prune-slices.ts`) classifies every `slice/*` branch and reports the stacks that are
@@ -270,7 +277,9 @@ pair; a key the code reads must be in the slice's conf in the same commit, or th
 `Missing name …`. The main agent therefore reads `git status --short` (untracked files included) before
 every record commit while subagents run, and commits by explicit path when in doubt. 2026-09-29: a slice
 agent wrote its new `Bot.Dungeon.Wipe*` keys into the live `configs/worldserver.conf` and a `git add -A`
-records commit swept them in; they were reverted.
+records commit swept them in; they were reverted. `wow-integration` and `wow-promotion` encode exactly
+this rule: a **live-surface** stray (`configs/*.conf`, `docker-compose.yml`, a dirty `trinitycore/`)
+refuses, and every other stray is printed with its path and warned about.
 
 **A fresh slice's cloned `characters` DB has an empty `bot_dungeon_guide`** (the template is stale
 there), so a slice that must run the *compiled* dungeon guides has to import them first —
