@@ -13,7 +13,7 @@
 #   tools/guide-compiler/import-routes.sh --compile    # recompile, then import
 #   tools/guide-compiler/import-routes.sh --check      # just report row counts
 #
-# Env overrides: DB_CONTAINER, DB_NAME, DB_USER, DB_PASS, GUIDE_OUT
+# Env overrides: DB_CONTAINER, DB_NAME, DB_USER, DB_PASS, GUIDE_OUT, DBC_DIR
 set -euo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -59,9 +59,15 @@ done
 
 # 2. (Re)compile if requested.
 if [ "$do_compile" = 1 ]; then
+    # `--kind routes` is the corpus the bot runtime consumes: the leveling routes
+    # it has always had *and* every `Dungeon Guides\...` body (which the runtime
+    # keys to an instance map through `bot_dungeon_guide`, compiled from the
+    # client's UiMap data by the same run).
     echo "compiling guides..."
     "$repo/tools/guide-compiler/compile_guides.py" \
         --client "$repo/client/_retail_" \
+        --dbc "${DBC_DIR:-$repo/data/dbc/enUS}" \
+        --kind routes \
         --out "$out" --coverage --sql
 fi
 

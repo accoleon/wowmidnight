@@ -21,7 +21,7 @@ promoted; its record is in the narrative.
 | # | delivered | artifact |
 |---|---|---|
 | 1 / 26 | a running DoT is not re-applied every tick — the target-side default gate (refresh window 3 s, capped at a quarter of the aura's own duration) | patch 0037 |
-| 2 / 40 | ClassCodex condition rows: the placement half (`PRIORITY_OVERRIDES`), the situation half (the codex's per-situation lists turned six AoE-on-one-target steps into `min_targets` gates, plus havoc's demon-form steps), the stack half (`self_aura_stacks`/`target_aura_stacks`) and the timer half (`*_aura_remaining_max_ms` + the Enhancement Voltaic Blaze row) | patches 0069, 0100; `tools/rotation-compiler/`; characters SQL `2026_09_25_04`, `2026_09_26_00`, `2026_09_26_04` |
+| 2 / 40 | ClassCodex condition rows: the placement, situation, stack and timer halves (the codex's per-situation lists, the six AoE-on-one-target `min_targets` gates, `self_aura_stacks`/`target_aura_stacks`, `*_aura_remaining_max_ms` + the Enhancement Voltaic Blaze row) | patches 0069, 0100; `tools/rotation-compiler/`; characters SQL `2026_09_25_04`, `2026_09_26_00`, `2026_09_26_04` |
 | 3 / 27 | the M4 utility layer: one interrupt + one defensive injected into every spec of all 13 classes, gated by the new `target_casting` condition | patch 0038 |
 | 4 / 38 | the `BotGearMgr` autogear runtime (Zygor weights per spec, validation, the core's own equip/swap sequence) and the weapon-slot / off-hand / quest-reward rules | patches 0041, 0054 |
 | 5 / 35 | the travel executors — walk, mount, hearthstone, taxi (incl. the cross-map handshake), portal, transit, teleport — priced over measured hop times | patches 0043, 0051, 0057, 0058, 0060, 0063, 0070, 0072; characters SQL `2026_09_26_02` |
@@ -42,7 +42,7 @@ promoted; its record is in the narrative.
 | 20 | the persisted route cursor `characters.character_bot_route` | patch 0034 |
 | 21 | the persisted bot roster `characters.character_bot_roster` | patch 0035 |
 | 22 | the auto-login pool and the relogin-on-disconnect reconcile (`BotPoolMgr`) | patch 0035 |
-| 23 | packaging: the out-of-tree series, the `bots` branch workflow and `work.sh publish` | patches 0001–0173 (the series) |
+| 23 | packaging: the out-of-tree series, the `bots` branch workflow and `work.sh publish` | patches 0001–0189 (the series) |
 | 24 | the roadmap split out of `AGENTS.md` | this file + `ROADMAP.md` |
 | 28 | `.bots problems` — read and close the ledger | patch 0039 |
 | 30 | the NokrebCore repack mined: per-file portability verdicts and the config/feature diff | `nokrebcore-findings.md` |
@@ -62,11 +62,11 @@ promoted; its record is in the narrative.
 | 52 | the LFG random pool restored, with the lock-map guard it needs | patch 0075 |
 | 53 | the Voidspark mine (a full LFG/dungeon bot system, read for design) | `voidspark-findings.md` |
 | 54 | item-sourced quests (accept from an item, hunt the item) | patch 0077 |
-| 55 | the stefalwow `FollowshipBots` mine | `stefalwow/` (git-ignored), `AGENTS.md` |
+| 55 | the stefalwow `FollowshipBots` mine | `stefalwow/` (git-ignored); `docs/history/framework-log.md:5509` (the `stefalwow/` verdict) |
 | 56 | the ledger's write path, gate naming, row kind and the auto-push guard | patch 0074 |
 | 57 | the collapsed / near-coincident spline fix | patch 0076 |
 | 58 | per-slice stacks (`stack.sh`, `dev-loop.sh --stack`, `work.sh integrate\|promote`) | `stack.sh`, `docs/dev-stacks.md` |
-| 190 | **the client slice**: a slice can run a real headless game client on its own server - Xvfb 1280x720 on the 3090 (CDI), the stack's own Wine/Proton prefix and a reflinked copy of the 126 GB client tree (0 new bytes each), driven by `./client.sh` (`launch` ≈20 s to the character list, `enter-world`, `shot`/`record`, `key|type|click`, `logs`, `addon install|dump`, `evidence`), with three display modes (`headless`, `visible` = Xvfb + x11vnc on 127.0.0.1 for the human, `host` = a window on the host's own display) and one network namespace for worldserver+bnetserver+client so every address is `127.0.0.1` like the live stack. Verified end to end: auto-login via `login.txt`, character select, world entry (`characters.online`), screenshots an agent can read, VNC handshake accepted, the test addon's LFG dump (`LFGDungeonReadyDialogRoleLabel` next to the queued roles) | `docker/Dockerfile.wowclient`, `docker/client-entry.sh`, `client.sh`, `stack.sh --with-client`/`--client-display`, `stacks/compose.slice.yml`, `stacks/compose.client-vnc.yml`, `stacks/compose.client-hostx.yml`, `tools/client-testing/addons/WowTestHarness`, `.omp/skills/wow-client-slice`, `docs/dev-stacks.md` (*Client slice*) |
+| 190 | **the client slice**: a slice runs a real headless client on its own server (Xvfb 1280x720, the stack's Wine prefix, a reflinked 126 GB client tree), driven by `./client.sh`; five display modes (`headless`, `visible`, `host`, `wayland`, `sway`); verified end to end | `docker/Dockerfile.wowclient`, `client.sh`, `stack.sh --with-client`, `stacks/compose.client-*.yml`, `docs/dev-stacks.md` |
 | 59 | quest reward selection by Zygor's rule (upgrade, else the biggest sell), with the reason logged | patch 0082 |
 | 60 | the reward goes to the quest's own ender, never a stale `LastInteractNpcId` | patch 0079 |
 | 61 | the ledger's `Decision` column and `.bots problems decide` | patch 0078 |
@@ -74,6 +74,7 @@ promoted; its record is in the narrative.
 | 63 | the Trader's Gilded Brutosaur's vehicle, seats, passengers and npcflags | world SQL `2026_09_26_03` |
 | 64 | a refused LFG teleport names what it observed and rolls a **bot** out of the group | patches 0098, 0099 |
 | 65 | the passenger-mount recipe applied (mammoth, yak, brutosaur seat their vendors and despawn on dismount) | world SQL `2026_09_26_05` |
+| 66 | a worldserver **shutdown** with bots in the world asserts in `Object.h:411 GetMap` — **re-checked and closed**: two clean stops with bots in Eastern Kingdoms (the original coordinates) and inside Neltharus log `Halting process...` with no assert and no core, and the bots requeue/quest after; reverting patch 0161's hunk reproduces the exact assert plus a SIGSEGV core, which is the control that proves the instrument | patch 0161; slice `slice-item66` |
 | 67 | Chromie Time's confirmation packets reach the client, and the selection casts both the state and the visual spell | patches 0084, 0085, 0087, 0090, 0093, 0095 |
 | 68 | the LFG era mask: the finder refuses a member whose timeline does not cover the dungeon's era — closed by the user's own observation (the offers *are* filtered by the era) and by the fill's per-bot era match, which moves a seated bot into the dungeon's era before its join | patches 0075, 0129 |
 | 70 | the `wowdb2` localized-string offset fix, with a test that fails against the pre-fix reader | `dev-tools/wowdb2` commit `8250d77` |
@@ -86,13 +87,13 @@ promoted; its record is in the narrative.
 | 77 | a kill step with no creature of its own hunts the item source | patch 0097 |
 | 78 | a weapon imbue is gated by its weapon enchant, so it stops re-casting every GCD | patch 0106 |
 | 79 | a route is loaded for the bot's own faction copy only | patch 0103 |
-| 80 | the group fill's party and human-role resolution — **and a correction**: the conversions patch 0107 added for the role bytes were unnecessary and are **reverted**; the packet is byte-identical to upstream TrinityCore, the in-dungeon roles were never wrong (`UnitGroupRolesAssigned` reads HEALER/TANK/DAMAGER), and the *pre-accept* popup line is the client's own (it reads `NONE` before the group exists) — see `AGENTS.md` *The ready popup's pre-accept role line* for everything excluded live | patch 0107 (superseded) |
+| 80 | the group fill's party and human-role resolution — **and a correction**: patch 0107's role-byte conversions were unnecessary and are **reverted**; the packet is byte-identical to upstream TrinityCore, the in-dungeon roles were never wrong, and the *pre-accept* popup line is the client's own — see `docs/history/roadmap-narrative.md` → *The ready popup's pre-accept role line* | patch 0107 (superseded) |
 | 81 | the fill release no longer dissolves the party it just completed | patch 0109 |
 | 82 | a bot inside an instance holds its route and follows its human | patch 0108 |
 | 83 | a give-up no longer burns the next quest's first step | patch 0110 |
 | 86 | a guide step without a coordinate walks to its giver/ender's nearest spawn | patch 0086 |
 | 87 | an in-instance party follower assists the party it follows | patch 0120 |
-| 88 | the fill's proposal popup draws the role the server sends it: `SMSG_LFG_PROPOSAL_UPDATE`'s three header bits belong *after* the member records (with them before, the 12.1.0 client read the member array one byte early, so `Players[].Roles` was really the previous seat's flag byte - its role strings tracked the Responded/Accepted bits - and the popup's own role always read `NONE`, drawn as "Damage" whatever the server sent); and that field is the client's own `PLAYER_ROLE_*` **mask**, not the id `lfg::ClientRoleId` built from it (deleted). Verified live on a headless client in slice `wlprobe`: queue Tank -> "Your Role: Tank", Healer -> "Healer", Damage -> "Damage" (the raw tuple's role reads DAMAGER, not the old NONE), and every member seat reads the role its own mask names (the three dps bots DAMAGER, the healer bot HEALER) | patch 0189; slice `wlprobe` |
+| 88 | the proposal popup draws the role the server sends: `SMSG_LFG_PROPOSAL_UPDATE`'s three header bits belong *after* the records (before, the 12.1.0 client read the array one byte early, so `Players[].Roles` was the previous seat's flag byte and the popup's role read `NONE`); the field is the client's `PLAYER_ROLE_*` **mask**, not `lfg::ClientRoleId` (deleted) | patch 0189; slice `wlprobe` |
 | 90 | dying at a step counts, so a death loop ends | patch 0119 |
 | 91 | a party's role check answers with the role the party needs | patch 0121 |
 | 92 | the stuck LFG dungeon claim is cleared (the `lfg_data` resurrection at boot) | patch 0150 |
@@ -102,7 +103,7 @@ promoted; its record is in the narrative.
 | 97 | route selection respects the content's real level | patch 0124 |
 | 98 | the give-up set survives a relog (`character_bot_route.giveups`) | patch 0130 |
 | 99 | a spawn-less MONSTER objective credited by a scripted gameobject click (quest 26736) | patch 0125; world SQL `2026_09_27_01` |
-| 100 | the fill matches a wait's era per bot (the user's decision, 2026-09-27; the pool's home era is `Bot.ChromieTime.Expansion`, live and dist `df` — the live config had drifted to `cata`): a bot seated for a human's wait is moved into the timeline whose mask covers the **target dungeon's** expansion just before its own `JoinLfg` and restored when it leaves the finder; only a bot whose live timeline is the policy's is moved, an operator's explicit `.bots chromietime` is left alone, a bot with no timeline is never given one, and a post-move `GetLockedDungeons` re-read puts the timeline back and passes the bot over when the era was not the lock. **Every assignment erase that carries a restore record restores first** (the stale-claim clears, the no-longer-in-the-finder sweep, a torn-down run, logout) and `QueueParty` never re-seats a fill-seated bot — the hole the verification found, which left moved bots in the dungeon's era for ever. `.bots dungeon plan` prints `(timeline N first)`; status shows `5 (back to 16)`. Items 173/174 build on it | patches 0129, 0171 |
+| 100 | the fill matches a wait's era per bot (pool home era `Bot.ChromieTime.Expansion`): a bot seated for a human's wait is moved into the timeline covering the **target dungeon's** expansion just before its own `JoinLfg` and restored when it leaves; an explicit `.bots chromietime` is left alone. Every assignment erase carrying a restore record restores first | patches 0129, 0171 |
 | 101 | a step whose targets the core resolves above the bot is refused | patch 0132 |
 | 103 | a Zygor `click <gameobject>##<id>` step is walked to and used | patch 0131 |
 | 104 | a quest item created by a spell rather than loot (the summoned caster) | world SQL `2026_09_27_02`; patch 0137 |
@@ -130,7 +131,7 @@ promoted; its record is in the narrative.
 | 127 | the LFG fills a human's group with no manual invites | patch 0151 |
 | 128 | what level a viewer sees on instance creatures, and the guard verdict re-derived | world SQL `2026_09_27_06` |
 | 129 | the LFG group lifecycle when a human leaves | patch 0151 |
-| 131 | the assist's own-victim hypothesis **refuted**: the anchor-scoped resolution it describes was the pre-patch-0152 behaviour, restored on purpose in a slice and measured (a member dropped on a mob alone: 4 assist lines, every one "it is attacking the bot itself", 0 naming a party member, 4 solo deaths while three members stood 32 yd away idle) while the current tree assists the party's fights ("a party member's victim"); no code change | patch 0152; slice `assistgate` |
+| 131 | the assist's own-victim hypothesis **refuted**: the anchor-scoped resolution it describes was the pre-patch-0152 behaviour, reproduced in a slice and measured (a member dropped on a mob alone: 4 assist lines, every one "it is attacking the bot itself", 0 naming a party member, 4 solo deaths while three members stood 32 yd away idle); no code change | patch 0152; slice `assistgate` |
 | 132 | the live pressure (one zone) triaged | world SQL `2026_09_27_07`; characters SQL `2026_09_27_07` |
 | 133 | the assist fix verified on a human-anchored party | slice `AssistLiveVerify`; patch 0152 |
 | 134 | `Leymor`'s binding data (the 3D arena boundary) | patch 0153 |
@@ -163,6 +164,8 @@ promoted; its record is in the narrative.
 | 178 | a bot that never chose a specialization takes a real **damage** spec, picking the class's least-represented damage spec (class default on a tie), and keeps it; the rotation, the compiled talent build and the autogear ruleset follow on their own | patch 0187; slice `specpolicy` |
 | 179 | dungeon tanks peel attackers off healers first, then other members, taunt when threat belongs to a member, close to melee and do not throttle their own damage against healer threat | patches 0174, 0175; slice `tankaggro` |
 | 178 | a role-specced bot selects the compiled Zygor leveling talent build for its spec and keeps it while it levels (37 of 38 specs / 3 035 ranks; a build is refused whole when it cannot be resolved) | patches 0178, 0179; `tools/talent-compiler/`; characters SQL `2026_09_28_00` |
+| 192 | **an X-free client slice**: `--client-display sway` runs a headless **sway** compositor inside the client container (no X server) through `winewayland.drv`, so the agent gets pixels (`grim`, `wf-recorder`) and input (`wlrctl`, `dotool`) at 13 % of a core against Xvfb+X11's 110 % | `docker/Dockerfile.wowclient`; `stacks/compose.client-sway.yml`; `etc/sway/config.headless`; slice `wlprobe` |
+| 195 | **the hazard detector no longer makes the tank abandon its own victim**: `BotAI::UpdateCombatHazardAvoidance` now builds its candidate list, refuses a hazard whose escape would break the attack on the bot's current victim (a bot in melee must stay inside `GetMeleeRange`; one already at range must keep its current distance) and asks the next candidate instead of consuming the tick — the quest layer's walk-around is untouched. Reproduced first, then re-measured: **209** `steps out of ground hazard 'Irradiated Pillager'` + **209** `is clear of the hazard` against 21 casts for the tank → **1** step-out vs **2 977** `keeps attacking 'Irradiated Pillager' … the hazard is not left, the assist keeps the tick`, casts flowing | patch 0190; slice `dungeonguide` |
 
 ## Numbers with no surviving record
 
@@ -174,9 +177,8 @@ otherwise `docs/history/` and the `bots` branch log are the fallback.
 ## The artifacts, as a list
 
 ```bash
-ls local_sql_fixes/cpp/patches/            # 173 patches, lexical order = apply order
+ls local_sql_fixes/cpp/patches/            # 189 patches, lexical order = apply order
 git -C trinitycore log --oneline           # subjects; the item where a patch is item-scoped
-ls local_sql_fixes/{world,characters}/     # 30 + 21 SQL files, each with its provenance header
+ls local_sql_fixes/{world,characters}/     # 37 + 17 SQL files, each with its provenance header
 local_sql_fixes/cpp/work.sh status         # branch / series / upstream drift
 ```
-| 192 | **an X-free client slice**: `--client-display sway` runs a headless **sway** compositor inside the client container (no X server, no XWayland), the client rendering through `winewayland.drv`, so the agent gets pixels (`grim`, `wf-recorder`) and input (`wlrctl` for the pointer, `dotool` for keys) at 13 % of a core against Xvfb+X11's 110 %.  Four requirements, each documented with its failure mode: a GPU renderer (`GBM_BACKENDS_PATH` - Mesa's only knob), a libseat session (`seatd` + `SEATD_VTBOUND=0`), the device cgroup for the created input nodes, and a uinput device on the seat before the client starts.  Residual: `wayvnc` (the human's viewer) is in the recipe but not wired into the mode, and uinput input is kernel-global by nature - the door out is the virtual-input protocols (used for the pointer) or `libei` | `docker/Dockerfile.wowclient`; `stacks/compose.client-sway.yml`; `docker/client-entry.sh`; `client.sh`; `etc/sway/config.headless`; slice `wlprobe` |

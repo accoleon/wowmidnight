@@ -265,7 +265,23 @@ HEALER_STEPS = {
     65:  [19750, 85673],               # holy paladin: Flash of Light, Word of Glory
     264: [61295, 8004],                # restoration shaman: Riptide, Healing Surge
     105: [774, 33763, 8936, 18562],    # restoration druid: Rejuvenation, Lifebloom, Regrowth, Swiftmend
+    270: [116849, 115151, 124682, 116670],  # mistweaver monk: Life Cocoon, Renewing Mist, Enveloping Mist, Vivify
+    1468: [366155, 360995],            # preservation evoker: Reversion, Verdant Embrace
 }
+# The monk list follows the spec's own guidance (Icy Veins, *Mistweaver Monk
+# Healing Easy Mode*, 12.1, "Single Target Healing" + "Cooldowns"): Renewing Mist
+# as close to on cooldown as possible (it is the HoT that lets Vivify hit extra
+# targets), Enveloping Mist on whoever will take heavy damage over the next 6-7 s,
+# Vivify as the bread-and-butter direct heal, and Life Cocoon on the tank for a
+# big incoming hit - ordered emergency-first, like the class defensive. The HoTs
+# are gated by their own aura in SQL, so "on cooldown" becomes "on the next member
+# who does not have it yet" instead of a refresh loop.
+# Every spec the role->spec map can seat as a *Healer* must appear above, or the
+# seat is a bot that cannot heal (roadmap item 194: the live run of 2026-09-29
+# seated Nolen, a mistweaver, who then had no heal step at all - the condition
+# layer named 116670/124682/366155 but the compiler never injected them, so the
+# healer's ladder did not exist for either class). `Bot role -> spec map` lists
+# the healer specs: 65, 256/257, 264, 270, 105, 1468.
 
 
 def build_rotations(dbc_dir):

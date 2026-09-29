@@ -1,0 +1,68 @@
+From 14375604dc1b0ec62801cc9708004f2a53f364b0 Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Tue, 29 Sep 2026 00:14:58 -0700
+Subject: [PATCH] Bots: drop the unused parameters of the guide helpers
+ (warnings-as-errors)
+
+---
+ src/server/game/Bots/BotDungeonMgr.cpp | 8 ++++----
+ src/server/game/Bots/BotDungeonMgr.h   | 4 ++--
+ 2 files changed, 6 insertions(+), 6 deletions(-)
+
+diff --git a/src/server/game/Bots/BotDungeonMgr.cpp b/src/server/game/Bots/BotDungeonMgr.cpp
+index 428b0fc451..de359e8503 100644
+--- a/src/server/game/Bots/BotDungeonMgr.cpp
++++ b/src/server/game/Bots/BotDungeonMgr.cpp
+@@ -534,12 +534,12 @@ void BotDungeonMgr::UpdatePuller(Player* bot, Run& run, uint32 now, bool movemen
+ 
+         if (step)
+         {
+-            AnnounceGuideTips(bot, run, bot->GetGroup(), step->Order);
++            AnnounceGuideTips(run, bot->GetGroup(), step->Order);
+ 
+             if (WalkToGuideStep(bot, run, *step, now, movementOverridden))
+                 return;
+ 
+-            target = PickGuideTarget(bot, run, *step, pack);
++            target = PickGuideTarget(bot, *step, pack);
+         }
+     }
+ 
+@@ -872,7 +872,7 @@ bool BotDungeonMgr::CollectPackAround(Player* bot, Creature* anchor, std::vector
+     return true;
+ }
+ 
+-Creature* BotDungeonMgr::PickGuideTarget(Player* bot, Run& run, BotGuideStep const& step,
++Creature* BotDungeonMgr::PickGuideTarget(Player* bot, BotGuideStep const& step,
+     std::vector<ObjectGuid>& outPack)
+ {
+     if (!step.NpcId)
+@@ -983,7 +983,7 @@ bool BotDungeonMgr::WalkToGuideStep(Player* bot, Run& run, BotGuideStep const& s
+     return true;
+ }
+ 
+-void BotDungeonMgr::AnnounceGuideTips(Player* bot, Run& run, Group* group, uint32 order)
++void BotDungeonMgr::AnnounceGuideTips(Run& run, Group* group, uint32 order)
+ {
+     if (!run.Guided || !run.Guide || run.GuideTippedOrder == order)
+         return;
+diff --git a/src/server/game/Bots/BotDungeonMgr.h b/src/server/game/Bots/BotDungeonMgr.h
+index 93f2faf8be..e57c77b180 100644
+--- a/src/server/game/Bots/BotDungeonMgr.h
++++ b/src/server/game/Bots/BotDungeonMgr.h
+@@ -270,13 +270,13 @@ private:
+     /// framework implements for it named when there is one (a front arc, a
+     /// spread, a ground effect), and kept in `run.MemberTips` so the run's state
+     /// says what each role was told. Called once per step order.
+-    void AnnounceGuideTips(Player* bot, Run& run, Group* group, uint32 order);
++    void AnnounceGuideTips(Run& run, Group* group, uint32 order);
+ 
+     /// The pack of the step's own target: the nearest living creature of the
+     /// entry the step names, plus the cluster around it. Returns nullptr when the
+     /// step names no entry or none is in range - the caller then falls back to
+     /// `PickNextPack`, so a guide step never stops the run dead.
+-    Creature* PickGuideTarget(Player* bot, Run& run, BotGuideStep const& step,
++    Creature* PickGuideTarget(Player* bot, BotGuideStep const& step,
+         std::vector<ObjectGuid>& outPack);
+ 
+     /// Fill \a outPack with the fightable creatures within

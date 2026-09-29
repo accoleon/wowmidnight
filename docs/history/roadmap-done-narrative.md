@@ -3089,6 +3089,66 @@ produced the core** (`addr2line` on a sibling build returns the *nearest symbol*
 `ReloadLethalGuides` when the core belonged to a different stack), and **a core count is not a crash rate** - nine cores
 across three containers over ten minutes were nine deliberate stops, not a loop.
 
+### 66. The shutdown assert re-checked against patch 0161 - closed, with the revert as the control (2026-09-28, slice `slice-item66`)
+
+**Verdict: closed.** Item 66 was the *pre-existing* observation of item 148's crash from the other side
+(the assert was recorded before the fix existed), and item 148's own row asked for a re-check rather
+than a fix. The slice re-checked it on a fresh tree off `bots` `c00e6e82e9` and **proved the fix rather
+than assuming it**: patch 0161's hunk is exactly reversible there (`git apply -R --check` on
+`0161-*.patch` succeeds; `sBotMgr->Shutdown()` is at `World.cpp:2636`, inside `World::KickAll()`),
+so the same slice could run both arms.
+
+**Scenario** (all live, never a DB read): three bots online, one at the exact original coordinates
+(`.bots position Trailbot` -> `(-10797.6, 311.4, 71.9) map 0`, the `Eastern Kingdoms` frame of the
+original assert), one inside instance map 2519 (`.bots teleport Furybot NeltharusDungeon` ->
+`(70.6, -779.1, 72.6) map 2519`, `is inside instance map 2519`), one elsewhere on map 0.
+
+**CASE A (fixed tree), two consecutive clean stops with bots online:** both `docker compose stop`s
+exited **0**; the full container stdout (1028 lines) and the debug `Server.log` have **zero** matches
+for `ASSERT|ASSERTION|Signal|SIGSEGV|SIGABRT|core dumped|pure virtual|_SaveInventory|m_currMap`; the
+last stdout line is `Halting process...`; the core inventory (`coredumpctl list | grep -c worldserver`,
+the container writes no cores dir) stayed **0 -> 0**. After each restart
+`Bot pool brought 3 of 3 bot(s) online at startup` and the bots went back to questing.
+
+**CASE B (control - the reverted hunk, rebuilt):** the first stop exited **137**, the core count went
+**0 -> 1** (`SIGSEGV ... /usr/local/bin/worldserver`), and the log carried the original frame verbatim:
+
+```
+/src/src/server/game/Entities/Object/Object.h:411 in GetMap ASSERTION FAILED:
+  m_currMap
+Map name: 'Eastern Kingdoms' MapID: 0 X: 1097.4138 Y: -2557.211 Z: 59.31974 O: 4.207703
+Player-1-00000009 Entry 0
+Name: Levelbot
+```
+
+and a second time on the dev-loop build-restart stop (**1 -> 2**, the same `Name: Levelbot` block).
+That is the instrument check: the same counter that stays flat on the fixed tree increments on the
+reverted one.
+
+**CASE C (the dev-loop path):** a real `./dev-loop.sh --stack` build + deploy + restart on the fixed
+binary with the three bots online added **no** core (**2 -> 2**) and no assert; the last
+`Halting process...` is followed directly by the next clean boot banner. `docker kill` (SIGKILL)
+exits 137 with no core and no assert - destructors never run, so that path cannot carry the bug.
+
+**Mechanism confirmed in code:** `BotMgr::LoginBot` registers `_botSessions[guid]` before
+`sWorld->AddSession(session)` (`BotMgr.cpp:919-922`); `WorldSession::Update`
+(`WorldSession.cpp:558-564`) logs out a logout-requested socket-less bot **while its map is still
+loaded** and returns false so `World::UpdateSessions` erases it in the same pass; `Main.cpp:406-407`
+runs `KickAll()` + `UpdateSessions(1)` before `MapManager::UnloadAll()`/`~World()`.
+
+**Not exercised, and why it does not matter for the close:** an OOM kill or a hard SIGSEGV *during*
+shutdown never reaches `~WorldSession` (no destructors run), so the assert is unreachable there; a
+crash between `KickAll()` and `MapManager::UnloadAll()` would be a different bug. **No guard belongs
+in `OutdoorPvPMgr::HandlePlayerLeaveZone`**: its `player->GetMap()` (`OutdoorPvPMgr.cpp:150`) is only
+one of several `Object::GetMap()` consumers in `WorldSession::LogoutPlayer` (`GetBattleground`,
+`RemovePet`, `ExitAllAreaTriggers`, `SaveToDB`, and `Player::ResetMap`'s own
+`GetMap()->UpdateIteratorBack`) - a guard there would only move the next `ASSERT(m_currMap)`
+downstream. Defense in depth, if ever wanted, belongs at the invariant
+(`LogoutPlayer` skipping the world-dependent block when `!_player->FindMap()`).
+
+Raw captures: `stacks/slice-item66-logs-20260928-230705/` (`item66-runA1.log`, `item66-runA2.log`,
+`item66-ctrl.log`, `item66-after-fixbuild.log`, `item66-caseC.log`).
+
 ### 149. Follower dungeons / story mode - investigated, nothing implements it, and the general path is known
 
 **Verdict: no tree implements follower-dungeon AI, but the feature is fully present as client data, and Voidspark
@@ -3922,3 +3982,11 @@ Two side findings recorded in `ROADMAP.md`: a slice whose pool has no healer-cap
 never resolve a tank-queued human's wait (item 193; `Bot.AutoLogin.Max = 8` fixed the slice run),
 and a stale dungeon *selection* in the client's frame makes the server refuse the join with
 `LFG_JOIN_NO_SLOTS` - client-side, not a server defect.
+
+
+## Moved out of ROADMAP-done.md (2026-09-28, status-only pass)
+
+- ROADMAP-done.md row (item 190, verbatim): | 190 | **the client slice**: a slice can run a real headless game client on its own server - Xvfb 1280x720 on the 3090 (CDI), the stack's own Wine/Proton prefix and a reflinked copy of the 126 GB client tree (0 new bytes each), driven by `./client.sh` (`launch` ≈20 s to the character list, `enter-world`, `shot`/`record`, `key|type|click`, `logs`, `addon install|dump`, `evidence`), with three display modes (`headless`, `visible` = Xvfb + x11vnc on 127.0.0.1 for the human, `host` = a window on the host's own display) and one network namespace for worldserver+bnetserver+client so every address is `127.0.0.1` like the live stack. Verified end to end: auto-login via `login.txt`, character select, world entry (`characters.online`), screenshots an agent can read, VNC handshake accepted, the test addon's LFG dump (`LFGDungeonReadyDialogRoleLabel` next to the queued roles) | `docker/Dockerfile.wowclient`, `docker/client-entry.sh`, `client.sh`, `stack.sh --with-client`/`--client-display`, `stacks/compose.slice.yml`, `stacks/compose.client-vnc.yml`, `stacks/compose.client-hostx.yml`, `tools/client-testing/addons/WowTestHarness`, `.omp/skills/wow-client-slice`, `docs/dev-stacks.md` (*Client slice*) |
+
+- ROADMAP-done.md row (item 192, verbatim): | 192 | **an X-free client slice**: `--client-display sway` runs a headless **sway** compositor inside the client container (no X server, no XWayland), the client rendering through `winewayland.drv`, so the agent gets pixels (`grim`, `wf-recorder`) and input (`wlrctl` for the pointer, `dotool` for keys) at 13 % of a core against Xvfb+X11's 110 %.  Four requirements, each documented with its failure mode: a GPU renderer (`GBM_BACKENDS_PATH` - Mesa's only knob), a libseat session (`seatd` + `SEATD_VTBOUND=0`), the device cgroup for the created input nodes, and a uinput device on the seat before the client starts.  Residual: `wayvnc` (the human's viewer) is in the recipe but not wired into the mode, and uinput input is kernel-global by nature - the door out is the virtual-input protocols (used for the pointer) or `libei` | `docker/Dockerfile.wowclient`; `stacks/compose.client-sway.yml`; `docker/client-entry.sh`; `client.sh`; `etc/sway/config.headless`; slice `wlprobe` |
+

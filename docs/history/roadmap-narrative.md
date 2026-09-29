@@ -111,7 +111,7 @@ written, not by number) or to [`ROADMAP-done.md`](ROADMAP-done.md) for shipped w
 | 69 | open - **content, needs your call** | the Dragon Isles instances are empty: `world.creature` has 0 spawns for maps 2519/2516/2520/2527, so a party can enter Neltharus and find nothing to fight |
 | 70 | ✅ fixed 2026-09-26 (`dev-tools/wowdb2` commit `8250d77`) | `wowdb2` decoded localized strings from the wrong record offset (`LFGDungeons.Name`, `SpellName` came out as suffixes); the reader now uses the field's own offset, with a test that fails against the pre-fix reader |
 | 71 | ✅ done 2026-09-26 | the era's intro quest is handed over on a selection (0089) + the Chromie starter rows; verified live on `Nolen` |
-| 66 | open, low priority | a worldserver **shutdown** with bots in the world asserts in `Object.h:411 GetMap` (bot player, Eastern Kingdoms) |
+| 66 | ✅ closed 2026-09-28 (re-check of patch 0161; slice `slice-item66`) | a worldserver **shutdown** with bots in the world asserts in `Object.h:411 GetMap` (bot player, Eastern Kingdoms) — the fix holds on every graceful stop, and the reverted-hunk control reproduces it (see `roadmap-done-narrative.md` → *66.*) |
 | 72 | ✅ done (slice `slice-prereq`) | `prereq_missing` per chain head: a coordinate-less guide step had no walk target (`MoveToResolved` now falls back to the giver/ender's nearest spawn) and the successor cascade missed a race/class-variant prerequisite; the 5 missing quest-giver spawns are `local_sql_fixes/world/2026_09_26_07_world_northern_stranglethorn_quest_givers.sql` (the auto-updater applies it at the next restart) — item 72 in [`ROADMAP-done.md`](ROADMAP-done.md) |
 | 73 | ✅ fixed 2026-09-26 (0096) | the controller's ten function-static caches were unlocked while maps update on 4 threads (a `std::unordered_map` data race); each now has its own `std::mutex` |
 | 74 | read half shipped (0104); listing half open |
@@ -5277,3 +5277,238 @@ group was present again: `groups.guid=1` (`leaderGuid=2`), `group_member` again 
 and `lfg_data` again held dungeon 2332/state 5. `.bots dungeon status` showed those four bots back in `dungeon 2332`.
 This falsifies the assumption that deleting the rows while the server is down is durable across every restart; the
 stale-run slice now has this as a repeated repro, not just the original report.
+
+
+## Moved out of ROADMAP.md (2026-09-28, status-only pass)
+
+## Live pressure (measured 2026-09-28, after the day's batch was promoted)
+
+`characters.bot_problematic_quests`: 1 560 rows, **914 open** / 646 fixed. The open rows seen in
+the last 3 hours, by reason:
+
+| reason | live 3 h | open | note |
+|---|---|---|---|
+| `prereq_missing` | 29 | 406 | the successor side of a blocked chain head — triage per head, not per row (item 108); the heads closed on 2026-09-27 were 26773/26809-26814/26599 classes (items 112/113, item 84) |
+| `objective_no_credit` | 19 | 114 | item 99/113 class — a spawn-less MONSTER objective, each needing its own credit path |
+| `quest_declined` | 12 | 137 | a **correct skip** by design (items 48/67), not a defect |
+| `step_kills_bot` | 7 | 133 | item 126 — the residual risky fights; the next lever is party support (item 149) |
+| `no_starter` | 4 | 4 | item 105's bucket; new rows after its closure want a look |
+| `objective_unreachable` | 5 | 15 | a walk that spent its travel budget (`Bot.Questing.TravelTimeout`, now 900 s) |
+| `accept_refused` | 3 | 43 | the core refused the accept itself |
+| `no_drop_source` | 2 | 22 | a `collect` step whose item has no loot table |
+| `quest_log_full` | **0** | 27 | item 151's sweeps hold — the 14 live-3h rows of 2026-09-27 are gone |
+
+**Worked on 2026-09-28 (five streams, one slice each; the closures are applied to the live ledger):**
+
+| stream | slice | what the run proved | artifacts |
+|---|---|---|---|
+| `prereq_missing` heads | `prereqheads2` | 16 roots triaged with a proving query each; the four unspawned declared givers spawns added - **25815→25816** and **25638→25794** complete end to end, 25884 accept + 8/12 kills; **25395 and 25854 refuted** as data defects (they complete with the world data untouched) | world SQL `2026_09_29_30`; `prereqheads2-heads.tsv`; `prereqheads2-closure.sql` (16 roots / 40 live rows) |
+| `objective_no_credit` | `objcredit2` | 111 open rows ranked with a verdict each; **7 rows fixed and verified** (27693, 28202, 27795, 27843, 27849) - the Stone Slab, the Tailor's Table, the Stonard spawns; 48 rows are an ITEM objective with no loot row anywhere (item 120's decision), 46 have a source and are a hunt artifact | world SQL `2026_09_29_20`; patches 0185; `objcredit2-verdicts.tsv`; `objcredit2-closure.sql` |
+| `no_starter` + `accept_refused` | `nostarter2` (in flight), parent | **25707 "The Future of the Rockpool" fixed** (23 live rows): the Bloodwash Crate had `creature_queststarter` but no `UNIT_NPC_FLAG_QUESTGIVER`; 40716/28656 need a giver no data here carries | world SQL `2026_09_29_40`; `acceptrefused-closure.sql` |
+| item 126's cascade | parent | the head table's cascade rows labelled `route_artifact`/`data_gap` with the proof | `prereqheads2-closure.sql` (48 rows marked) |
+| the `no_drop_source` waste | `nosource` (parent) | a step whose item has no loot source anywhere now gives the quest up at the step instead of walking the whole travel budget; the crate fix above | patch 0184; `2026_09_29_40` |
+
+### Dated clauses / evidence cut from live rows (verbatim, the original row)
+
+- ROADMAP.md row (item cell): | 94/96/133/139 | **a dungeon run.** The finder, the role check, the earned role's specialization and gear (94), in-instance follow/spread/assist (87, 133, 139) and a party healer (96/128) are deployed and code-verified; only a client can exercise them. Form a party, queue a Classic dungeon, click the eye's *Enter*, fight something. Item 88's proposal popup is fixed (patch 0189: it now draws the role the server sends - Tank/Healer/Damage all verified on a headless client in slice `wlprobe`), so the popup is no longer part of the test. **The client side is no longer the blocker (item 190): `./stack.sh new <name> --with-client` + `./client.sh <name> launch` puts a real client on the slice's own server in ~20 s, `enter-world` presses in, and `shot`/`addon dump` give an agent the screen and the drawn popup text. The run itself is still yours.** |
+
+- ROADMAP.md row (item cell): | 120 | **`LootID = 0`, a data policy.** 2 218 (item, quest) pairs across 26 808 creatures whose `creature_questitem` rows name an item but whose difficulty carries no loot table, so a loot row keyed on them is never consulted. The 287 fixable rows are done; assigning `LootID` at that scale is your call. |
+
+- ROADMAP.md row (item cell): | 149 | **follower dungeons / party AI — worth starting?** It is the biggest remaining lever (the residual deaths of item 126 and every "the bots cannot run an instance" gap hang off it) and the largest piece of authoring on the list (a data-driven dungeon-driving engine, plus creature-follower authoring nobody has done). A go/no-go is yours. |
+
+- ROADMAP.md row (item cell): | 84 | **priority call on the compiler's `\|invehicle` step**: carrying the marker turns every scene/vehicle guide leg into a step the controller skips instead of walking (the Cape chain's 1 868 yd walk is the worst case; the budget raise is the stopgap). Small, self-contained, affects only such legs. |
+
+- ROADMAP.md row (item cell): | 149 | **follower dungeons / party AI**: nothing implements it anywhere on disk. Voidspark holds a general, data-driven dungeon-driving engine for *player* bots (generic tank-pull/planner/routes-as-data) that generalises; driving *creature* followers is authoring nobody has done. This is the next lever for the residual deaths (item 126). See `docs/reference/follower-dungeons.md` | investigation (`docs/reference/follower-dungeons.md`) |
+
+- ROADMAP.md row (item cell): | 154 | **every modern dungeon has zero loot** (sampled 11 Dragonflight/Midnight maps: Azure Vault 44 creatures with 0 loot ids, City of Threads 106 with 0, …; world-wide only 101 maps have any lootable spawn, all legacy). The Azure Vault's bosses now drop; its trash and the other dungeons do not. A content project needing a decision, not a bug fix | Azure Vault bosses (world SQL `2026_09_27_14`) |
+
+- ROADMAP.md row (item cell): | 143 | **Ruby Life Pools' three boss AIs are unported** here, in `stefalwow` and in upstream alike, so the encounters cannot complete (`bossStates` never leaves `[0,0,0]`); the Fire Wall spawns closed on Kokia's DONE. Listed, not faked | the investigation (slice `RubyLifePoolsPrep`); the trash's casts (world SQL `2026_09_27_12`, item 145) |
+
+- ROADMAP.md row (item cell): | 126 | **the residual deaths**: arm A 12 deaths vs arm B 17 — "no reduction", not a regression. What is proven is that the three retreat mechanisms fire. These are ordinary risky fights a solo, unhealed, unconsumed bot loses, so the next lever is party support (item 149), not another retreat knob | the engagement gate + the retreat (patches 0149, 0167, 0168) |
+
+- ROADMAP.md row (item cell): | 49 | **the dungeon goal's residual**: a run today is *the nearest eligible reachable pack, then the next* - no bosses, no instance routes/waypoints (a run stops where its search radius stops), no dungeon scripting awareness, no completion handshake, no loot rules and no wipe policy. Delivered: the goal itself - an in-instance LFG party pulls packs of the instance's own creatures (path-probed, density-capped), gathers, fights with the existing assist/taunt posture, loots, advances, recovers its dead and sums the run (`instance run: 4 pull(s), 13 death(s) … 9 creature(s) killed` in Shadowfang Keep) | patches 0186, 0188; slice `dungoal`; AGENTS.md *Bots run the instance* |
+
+- ROADMAP.md row (item cell): | 84 | **the compiler still drops a guide's `\|invehicle` scene/vehicle step** (Zygor's `Begin the Mind Vision \|invehicle` shape), which is what made the Cape vision chain's 26812 a plain objective step followed by a **1 868 yd walk** to the vision area. Delivered for the chain itself: the four `Zanzil's Portal` spawns + credit script + the `26814` starter (world SQL `2026_09_28_02`), the auto-complete turn-in (patch 0181), the instance exit (patch 0182), and `Bot.Questing.TravelTimeout` 240 → 900 (patch 0183) as the stopgap - 26810–26814 verified end to end in slice `cape84verify`, and the ledger rows closed. What is left is the general form: a `bot_guide_step` column carrying the marker plus the controller's handling of it, so any such leg is never walked at all (the same shape item 112's `objective_step_unactionable` records when the step has nothing executable) | world SQL `2026_09_28_02`; patches 0181-0183; slice `cape84verify`; `dev-tools/quest-ledger/item84-closure.sql` |
+
+- ROADMAP.md row (item cell): | 191 | **human-in-the-loop: instruct, don't replay** (refinement of item 190, from the user). (a) *Overlay*: the agent draws its instructions **into the client** - an addon frame rendering a line the agent sets (the mechanism already exists: `./client.sh <slice> type '/wth overlay <text>'`, an addon-side top frame). (b) *Learn, don't replay*: the agent records the human's session (`./client.sh <slice> record` for the mp4 plus the test addon's semantic timeline - quest accepted, spell cast, frame opened, target/aura change, LFG event) so a scenario is captured as *steps* and re-run semantically, instead of replaying mouse coordinates and timing, which is flaky. Nothing is built yet; what exists is input injection, mp4 capture and the addon's JSON dump. Needs your call on which interaction families matter first (questing? vendor/trainer? the LFG popup?) | the pieces above (item 190) |
+
+- ROADMAP.md row (item cell): | 193 | **a `--bots 2` slice cannot resolve a *tank*-queued human's wait** (measured 2026-09-28, item 88's loop). The fill saw the wait (`Waiting real players: 1`) and queued 3 dps bots for it, then stopped: `still missing: 0 tank, 1 healer, 0 damage` · `generation blocked: the pool is at Bot.AutoLogin.Max = 4 (23 bot(s) enabled in the roster): the pool's reconcile logs out an enabled bot beyond that cap, and a bot created now is the last in guid order, so it would be logged out again with the seat it was created for` · `passed: Levelbot: its class can declare Tank, Dps and the wait still needs 1 healer`. So a human who queues as the role the online bots *lack* waits forever, while a healer-queued wait completes in ~2 s. Either the generation cap should be evaluated against the wait's missing roles (create the seat the wait needs, even at the cap) or `--with-client` slices should default to a pool that covers all roles — a house rule, not a protocol gap (2026-09-28, measured: with `Bot.AutoLogin.Max = 8` in the slice - 8 bots online, among them a paladin, a monk and a priest - the same tank-queued wait resolved in ~2 s, so the cap and the pool's role coverage, not the fill, are the binding constraint) | the fill itself and its diagnostics (`.bots dungeon status`), patches per items 173/174 |
+
+---
+
+### The first human-driven dungeon run (2026-09-29): 94 and 133 verified, 96 and 139 root-caused (now items 194/195)
+
+The user ran the test the *Waiting on you* row asked for, with a real client: **Amelia** (guid 2, level 17,
+Protection paladin, Chromie record 5 `cata` - the only character in the world) queued **Gnomeregan**
+(LFG id `14`, map 90, band 10-30) as **Damage** from the Dungeon Finder. The fill answered inside the
+same second:
+
+```
+06:33:01 Bot 'Trailbot' queued for dungeon 14 as Tank   (roles 0x02, state queued) to fill the wait of 'Amelia'.
+06:33:01 Bot 'Morlune'  queued for dungeon 14 as Healer (roles 0x04, state queued) to fill the wait of 'Amelia'.
+06:33:01 Bot 'Everard'  queued for dungeon 14 as Dps    (roles 0x08, state queued) to fill the wait of 'Amelia'.
+06:33:01 Bot 'Shank'    queued for dungeon 14 as Dps    (roles 0x08, state queued) to fill the wait of 'Amelia'.
+06:33:01 Bot 'Everard' / 'Trailbot' / 'Morlune' / 'Shank' accepted LFG proposal 5 (Proposal).
+```
+
+The popup read `Your Role: Damage` - what she ticked, so this run does **not** discriminate item 88 (its
+own proof is a *non*-damage queue; the ground truth stays patch 0189 + slice `wlprobe`).
+
+**94 verified live** (`... for its LFG role` is the LFG half, not the login-time damage-spec line of
+item 178):
+
+```
+Bot 'Morlune' (level 37, class 5) took specialization 'discipline' for its LFG role; primary specialization shadow -> discipline.
+```
+
+The tank needed no change (Trailbot was already `protection` 73), so his line is absent *by design*.
+
+**133 verified live on a human anchor** - 67 assist lines in the run window, every one with a
+party-scoped reason: `the party tank's victim` 32, `it is attacking the tank itself` 8,
+`it is attacking a party member` 9, `a party member's victim` 6, `the anchor's victim` 4 (Amelia's own
+fight), `it is attacking the party healer` 1. The pre-0152 shape (`it is attacking the bot itself`,
+four times, with the rest of the party idle 32 yd away) never appears.
+
+**96 failed, and the cause is data, not code (item 194).** `grep -c heals` over the whole 352 699-line
+`Server.log` is **0**: no heal decision ever fired. Morlune's casts were `47540` (Penance) on
+**himself** 24 times, `585` Smite 24, `132157` 26, `589`, `32379`, `8092`, `15487` - a damage list with
+one self-targeting heal. `characters.bot_rotation` for spec 256 held
+`[15487, 19236, 21562, 589, 8092, 47540, 585, 32379, 132157]`, while `compile_rotations.py` prints
+`injected 14 heal step(s) into 5 healer specialization(s)` and emits `[15487, 19236, 17, 139, 2061, ...]`.
+The `target_type = 3` condition rows shipped as SQL; the **steps** are generated by
+`tools/rotation-compiler/import-rotations.sh`, which had not been run since `HEALER_STEPS` landed - so
+the whole ladder was dead data and Penance fell to the default gate, which reads a heal-effect spell as
+a self-heal. Fixed by re-running the import (563 rows; `17/139/2061` present for 256/257) plus an
+enemy-target row for disc's Penance (`local_sql_fixes/characters/2026_09_28_01_characters_bot_rotation_disc_penance.sql`).
+Takes effect at the next worldserver start (`bot_rotation` is read at boot).
+
+**139 misfired, and the defect is the combat policy (item 195).** 5 072 step-out lines in the run
+window, **100 %** of them the same shape:
+
+```
+Bot 'X' steps out of ground hazard 'Irradiated Pillager' ('', radius 2.0 yd) - the mechanic pre-empts the assist
+```
+
+(Trailbot 2 021, Shank 1 850, Everard 737, Morlune 464) against ~24 casts total for the tank. The
+hazard is the pillager's own periodic-trigger aura (`smart_scripts` on entry 6329: `Radiation Bolt`
+92266, `Radiation` 9798, `Frenzy` 8269), collected by `BotHazard::GetCreatureHazardRadius` with the
+`MIN_RADIUS` 2 yd floor; `BotAI::UpdateCombatHazardAvoidance` then moves the bot
+`radius + MARGIN(4) + BUFFER(6)` = **12 yd** away from the creature and **consumes the tick**. The user's
+own read is the accurate one: `Irradiation` is a debuff **on the tank** that ticks AoE damage, so
+moving cannot avoid it, and the manoeuvre took the tank out of melee and out of facing on every tick -
+no threat skills, lost threat, and (the tick being consumed) no casts from anyone. The front-arc half
+fired **zero** times in this dungeon. The rule that fixes it: an escape is only allowed if the bot's
+current victim is still attackable from the escape point (melee: inside melee range; ranged: within the
+current distance). Being implemented in slice `SliceBotDungeonRun`.
+
+Two side findings worth keeping: the **bots do not go through the dungeon's own level band** (Morlune 37
+and Everard 42 were seated for a band-10-30 dungeon) whereas the **human** is bound by it (normal
+Dragon Isles `ContentTuning` = 35-70, Midnight LFG rows have no `lfg_dungeon_template` entry), which is
+why Classic is the only reachable family for a level-17 character; and a Classic LFG id with **no**
+`lfg_dungeon_template` row still resolves through the `areatrigger_teleport` fallback (Gnomeregan has a
+row, Wailing Caverns resolved without one - the 2026-09-26 run).
+
+**Item 196 (the user's next ask, same session):** bots queue without a human and run the instance
+**along the compiled Zygor dungeon guide of the dungeon they are in**. The corpus is bigger than the
+first look suggested: `Dungeon Guides\Classic Dungeons\Gnomeregan` is registered in
+`ZygorDungeonAllianceMOP.lua:1550` (25 Classic dungeons, incl. Wailing Caverns) and `Midnight Dungeons`
+(9), Outland, Northrend, Cataclysm, Draenor, Legion, BFA, Dragonflight + the Raids/Scenarios sets are
+spread across the per-expansion files - so the compiler must scan **every** guide file for the
+`Dungeon Guides\\` prefix, not one directory. The Gnomeregan guide body carries floors
+(`map Gnomeregan/1`, `|goto Gnomeregan/2 …`), `path` lists, arrival radii (`< 8`), `kill <n> <Boss>##<id>`
+steps (`Viscous Fallout##7079`), scenario goals (`Defeat Grubbis |scenariogoal 24958`), `|only if
+itemcount(...)`/`haveq(...)` gates and `|tip` tactic blocks - with `_TANK_`/`_HEALER_`/`_DPS_` role
+tagging from the Dragonflight/TWW-era guides onward.
+
+
+
+### The healer ladder, the three LFG defects and the guide-driven dungeon run (2026-09-29, night session)
+
+**Item 194 - "the healer never heals" - had three independent holes, all found from the two live runs.**
+1. *The compiled heal ladder never reached the DB.* `compile_rotations.py` injects `HEALER_STEPS` into
+   each healer spec's priority list, and the condition layer authors the bands (`target_type = 3`), but
+   `characters.bot_rotation` was imported **before** that injection existed: spec 256 held
+   `[15487,19236,21562,589,8092,47540,585,32379,132157]` while the compiler emits
+   `[15487,19236,17,139,2061,...]`, and `grep -c heals` over a 352 699-line log was **0**. The whole
+   ladder was dead data. Re-run `tools/rotation-compiler/import-rotations.sh` (549 -> 569 rows,
+   `20 heal step(s) into 7 specialization(s)`).
+2. *Disc's Penance (47540) has no condition row*, so the *default* gate - which reads a heal-effect
+   spell as a self-heal - owned it: `Bot 'Morlune' rotation cast spell 47540 on 'Morlune'` x24, never at
+   an enemy, so Atonement never ran. Fixed with an enemy-target row (characters SQL
+   `2026_09_28_01_characters_bot_rotation_disc_penance.sql`).
+3. *Mistweaver (270) and preservation (1468) were authored nowhere.* The second human run's healer was
+   `Nolen`, and the fill did its job (`Bot 'Nolen' (level 20, class 10) took specialization 'mistweaver'
+   for its LFG role; primary specialization brewmaster -> mistweaver.`) - and he then healed nothing,
+   because `HEALER_STEPS` had no 270/1468 entries *and* `bot_rotation_condition` had no `target_type = 3`
+   row for either spec (his casts were `101546`, `117952`, `388193`: self or damage). Added to
+   `HEALER_STEPS` (270 `[116849, 115151, 124682, 116670]`, 1468 `[366155, 360995]`) plus characters SQL
+   `2026_09_29_00_characters_bot_rotation_mistweaver_preservation.sql`, and the mistweaver ladder then
+   rebuilt to the spec's own usage from the guidance the user supplied (Icy Veins 12.1, *Mistweaver Monk
+   Healing Easy Mode*): **Life Cocoon** <=35 % (the tank's emergency absorb), **Renewing Mist** <=95 %
+   with its own aura as the gate - so "cast it as close to on cooldown as possible" becomes *the next
+   member who does not have it yet*, and the HoT that lets Vivify hit extra targets is always spreading -
+   then **Enveloping Mist** <=70 % (own aura) and **Vivify** <=60 %
+   (characters SQL `2026_09_29_01_characters_bot_rotation_mistweaver_ladder.sql`). Every id was
+   verified against the client's own `SpellName` table with `dev-tools/wowdb2`.
+
+Loaded live (`Bot rotation manager loaded 52 spec(s), 569 step(s), 124 condition(s)`) and observed in a
+real instance party: `Bot 'Hadrian' heals nothing: nobody in the party is below its band (rotation spell
+19750, band 70%)` - the disjunction that could not exist before, because the step did not exist. A
+*landed* `heals '<member>' with rotation spell ...` line needs the fight to start (see the run below).
+
+**Three LFG defects fell out of the same session (new items 197/198/199).**
+* **197** - a persisted LFG run whose human is gone is never torn down: after a restart `lfg_data` still
+  held `dungeon 14, state 5` for LFG group 1 with the offline human + 4 bots in `group_member`, so
+  `.bots dungeon status` read `in dungeon 4` / `Instance runs: 0` for ~15 min and a fresh queue never
+  formed. `BotLfgMgr::CheckResurrectedLfgRuns` exists for exactly this but logged nothing
+  (`grep -c "was restored from its persisted"` = 0 after a full boot) because its gate needs
+  `sLFGMgr->IsRestoredFromDB(gguid)` and `LFGMgr::SetDungeon` (`LFGMgr.cpp:2154-2159`, plus a second
+  writer at `:2213`) erases that flag - any later claim write clears the very marker the net keys on.
+  Workaround: bots offline, drop `group_member`/`groups`/`lfg_data`, restart.
+* **198** - the all-bot self-queue (`QueueParty`) builds a party the finder will refuse and blames the
+  classes: its candidate filter never applies the dungeon's `ContentTuning` band or the era mask (the
+  join does, `LFGMgr::GetLockedDungeons`), so `DungeonId = 14` with 23 bots online oscillated
+  `Only 4/5 ... 1/5 ... 0/5 bots are eligible for the dungeon 14 queue (a slot needs a class that can
+  declare its role ...)`. Worse, the generator it leans on has the same blind spot: parking the >30 bots
+  made the pool refill `Bot.AutoLogin.Min = 20` by **creating six level-1 characters**
+  (`Abelard`, `Draven`, `Artim`, `Aimery`, `Phillip`, `Clement`) instead of seating the band-10-30 role
+  the queue needed.
+* **199** - the self-queue's accepted proposal did not move anybody (at first): five bots accepted
+  `LFG proposal 2` for Azure Vault and were still standing on map 0 - in state `dungeon`, questing - 2-3
+  minutes later, with zero teleport lines and `Instance runs: 0`. (By the time the new binary was live, a
+  human-free party *was* inside map 2515 in a guide-driven run, so the teleport leg does complete; the
+  residual question is why it lagged - recorded, not guessed.)
+
+**The guide-driven run shipped and arrived live (patch 0190/0191, slice `dungeonguide`).** The compiler
+now parses every guide file for the `Dungeon Guides\\` corpus (`Dungeon Guides\\Classic Dungeons\\Gnomeregan` is
+registered inside `ZygorDungeonAllianceMOP.lua:1550` - the reason a filename search for "Classic" finds
+nothing), resolving each `|goto` percentage to world coordinates through the client's `UiMapAssignment`
+and cross-checking them against `world.creature` spawns (0-8 yd). 279 guides key to 187 instance maps;
+Gnomeregan compiles to 110 steps with 54 role-tagged tactic lines; the corpus carries 13 051 tip steps.
+`BotGuideMgr`/`BotDungeonMgr` then drive a run along the guide's boss order and coordinates, take the
+step's own creature as the pull target, and hand each step's tips to the members holding that role.
+Live, in Azure Vault, on the promoted branch:
+
+```
+Bot 'Conjurus' is in a dungeon run: group Party-0-000000000001, LFG dungeon 2332, map 2515, 4 member(s), puller 'Trailbot'
+Bot 'Conjurus' is in a dungeon run driven by the compiled dungeon guide 'Dungeon Guides\\Dragonflight Dungeons\\The Azure Vault' on map 2515 (30 step(s)): the guide's boss order and coordinates take the party, the role-tagged tactics go to the members holding that role
+Bot 'Trailbot' walks the party to guide step 0 ('Leymor', kill floor 4) at (-5367.9, 1093.8) - 251 yd to go (0 step(s) of the guide's order followed so far)
+Bot 'Trailbot' (tank) guide tip (step 0): Face Leymor away from the group when possible.
+Bot 'Hadrian' (healer) guide tip (step 0): "Consumed Stomp" will deal increased damage for each Ley-Line Sprout active.
+Bot 'Conjurus' (damage) guide tip (step 0): Kill "Ley-Line Sprouts" as they appear.
+Bot 'Hadrian' (healer) guide tip (step 0): Avoid being in front of Leymor when possible. [the front-arc avoidance (Bot.Avoid.CombatHazards) is the mechanic for it]
+```
+
+The last line is the point of the whole item: a compiled, role-tagged, natural-language tactic from the
+guide reaching the bot that owns the role, and *wired to a mechanism the framework already has*.
+
+**Two traps worth keeping from the integration itself.** `work.sh integrate slice/dungeonguide` first
+refused with a stale `cherry-pick already in progress` (the tree was clean and on `bots`;
+`git cherry-pick --quit` cleared it). The replay then succeeded (`c00e6e82e9 -> 14375604dc`, published as
+191 patches), but the dev-loop build **failed to link**: `undefined reference to
+BotDungeonMgr::instance()`, `IsMarchAnchor`, `GetMarchAnchor`, `IsDrivingRun`. The series was innocent -
+the definition is right there at `BotDungeonMgr.cpp:161`, and the slice branch and the integrated branch
+are byte-identical (`git diff --stat c00e6e82e9..bots` == `..slice/dungeonguide`). The dev-loop's
+incremental builder state was inconsistent; `./dev-loop.sh --reset` (builder container + volumes) then a
+clean build produced `worldserver: deployed (49M)` and `ready again after 13s`, with the new markers
+(`187 dungeon guide(s) keyed by instance map`) in the live binary.

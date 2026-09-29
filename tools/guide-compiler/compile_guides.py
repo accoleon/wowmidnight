@@ -259,6 +259,26 @@ def parse_zygor_file(path):
         # guide is finished). Capture it so the runtime can continue afterwards.
         next_m = re.search(r'\bnext\s*=\s*"((?:[^"\\]|\\.)*)"', meta)
         next_guide = next_m.group(1).replace("\\\\", "\\") if next_m else None
+        # A *dungeon* guide names its instance as a client UiMap id (`mapid=226`
+        # is Gnomeregan's first floor) and, for a finder dungeon, its LFG entry
+        # (`lfgid=1945`); the level the guide is meant for is a
+        # `condition_suggested=function() return level>=10 and level<=30 end`.
+        mapid_m = re.search(r"\bmapid\s*=\s*(\d+)", meta)
+        lfgid_m = re.search(r"\blfgid\s*=\s*(\d+)", meta)
+        cond_m = re.search(r"level\s*>=\s*(\d+)\s+and\s+level\s*<=\s*(\d+)", meta)
+
+        # A *dungeon* guide is registered once per faction file - the MOP
+        # Alliance and Horde files both carry `Dungeon Guides\Classic
+        # Dungeons\Gnomeregan`, with identical bodies - so its faction comes from
+        # its own name (the Classic dungeon set is faction-neutral) rather than
+        # from the file it happened to be read from; and only a dungeon guide's
+        # `condition_suggested` band is used (a leveling guide's own band is its
+        # name's, and reading the condition there would change route selection).
+        is_dungeon = name.startswith(DUNGEON_PREFIX)
+        faction = guess_faction(name, "") if is_dungeon else guess_faction(name, txt[:2000])
+        if not (is_dungeon and cond_m):
+            cond_m = None
+
         guide = {
             "source": "zygor",
             "guide": name,
@@ -266,8 +286,10 @@ def parse_zygor_file(path):
             "guide_subgroup": "\\".join(name.split("\\")[1:-1]),
             "display_name": name.split("\\")[-1],
             "next": next_guide,
-            "level_min": level_min,
-            "level_max": level_max,
+            "ui_map": int(mapid_m.group(1)) if mapid_m else None,
+            "lfg_id": int(lfgid_m.group(1)) if lfgid_m else None,
+            "level_min": int(cond_m.group(1)) if cond_m else level_min,
+            "level_max": int(cond_m.group(2)) if cond_m else level_max,
             "faction": faction,
             "file": os.path.basename(path),
         }
@@ -506,6 +528,424 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None):
 
 
 # ---------------------------------------------------------------------------
+# Zygor *dungeon* guides
+# ---------------------------------------------------------------------------
+#
+# A dungeon guide answers a different question than a leveling guide: not "where
+# do I level next" but "which instance is this, in what order are its bosses,
+# where do I stand for each, and what does my role have to watch out for". The
+# body mixes four things the leveling parser either drops or flattens:
+#
+#   * boss/objective lines: `kill 1 Viscous Fallout##7079` (the leading count is
+#     Zygor's, the `##` is the creature entry) and the outcome line Zygor writes
+#     after them, `Defeat Viscous Fallout |scenariogoal 24959 |goto Gnomeregan/2
+#     83.90,45.50`;
+#   * floor changes: `map Gnomeregan/3` and `|goto Gnomeregan/4 ...` - the floors
+#     are *separate client maps* (`UiMap` 226..229 all named "Gnomeregan") that
+#     all resolve onto the one instance map (90), so a coordinate is only
+#     meaningful together with its floor;
+#   * role-tagged tactics: `_TANK/DAMAGE:_ |grouprole TANK or DAMAGE` followed by
+#     `|tip Interrupt Megavolt and Chain Bolt whenever possible |grouprole TANK or
+#     DAMAGE`, and plain `|tip ...` lines with no role;
+#   * path hints (`path follow loose;loop off;ants curved` + tab-separated `path`
+#     rows), which are client ant-trail data and carry no server meaning.
+#
+# The compiled row keeps the floor, the role and the tip text verbatim, and the
+# `|goto` percentage is converted to *world* coordinates on the instance map
+# here, once, from the client's `UiMapAssignment` rows (dev-tools/wowdb2) - the
+# conversion the client itself does, and the reason the floor must be kept: the
+# four floors' assignment rectangles are different.
+
+DUNGEON_PREFIX = "Dungeon Guides\\"
+
+# `|goto Gnomeregan/2 83.30,46.40 < 200`: zone, Zygor's floor index, the 0..100
+# percentages and the optional arrival tolerance.
+ZYP_DUNGEON_GOTO_RE = re.compile(
+    r"\|goto\s+([^|]+?)/(\d+)\s+(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)"
+    r"(?:\s*<\s*(\d+(?:\.\d+)?))?")
+# `map Gnomeregan/3` - the floor a block's coordinates are on.
+ZYP_MAP_LINE_RE = re.compile(r"^map\s+([^/\s]+)/(\d+)\s*$")
+# `Defeat Grubbis |scenariogoal 24958` / `... |scenariostage 1`.
+ZYP_OUTCOME_RE = re.compile(r"\|scenario(goal|stage)\s+(\d+)")
+# `|tip <text>` - the tactic text, up to the next pipe directive.
+ZYP_TIP_TEXT_RE = re.compile(r"\|tip\s+([^|]+)")
+# `|grouprole TANK or DAMAGE` / `|grouprole EVERYONE`.
+ZYP_GROUPRULE_RE = re.compile(r"\|grouprole\s+([^|]+)")
+# `_TANK/_`, `_TANK/DAMAGE:_`, `_HEALER_`, `_EVERYONE_`.
+ZYP_ROLE_MARKER_RE = re.compile(r"_(TANK|HEALER|DPS|DAMAGE|EVERYONE)_", re.I)
+
+# The roles a line can be addressed to, normalized to the one vocabulary the
+# runtime and `bot_guide_step.role` use (Zygor's `DPS` and `DAMAGE` are the same
+# role, and `EVERYONE` is explicit rather than "no role").
+ROLE_NAMES = {"TANK": "TANK", "HEALER": "HEALER", "DPS": "DAMAGE", "DAMAGE": "DAMAGE", "EVERYONE": "EVERYONE"}
+
+
+def normalize_roles(text):
+    """`TANK or DAMAGE` / `TANK/DAMAGE` -> `TANK,DAMAGE`; '' when none."""
+    roles = []
+    for word in re.split(r"[^A-Za-z]+", text or ""):
+        role = ROLE_NAMES.get(word.upper())
+        if role and role not in roles:
+            roles.append(role)
+    return ",".join(roles)
+
+
+def line_roles(line):
+    """The role set one guide line addresses: `|grouprole ...` first, else the
+    `_MARKER_` Zygor puts in front of the tips it belongs to."""
+    m = ZYP_GROUPRULE_RE.search(line)
+    roles = normalize_roles(m.group(1)) if m else ""
+    if roles:
+        return roles
+    m = ZYP_ROLE_MARKER_RE.search(line)
+    return normalize_roles(m.group(1)) if m else ""
+
+
+def line_tip(line):
+    """The `|tip <text>` payload of a line, or None when it carries no text."""
+    m = ZYP_TIP_TEXT_RE.search(line)
+    return m.group(1).strip() if m else None
+
+
+def load_uimap_index(dbc_dir):
+    """(name -> [UiMap ids, floor order], {UiMap id -> assignment}), or None.
+
+    The client's `UiMap`/`UiMapAssignment` tables are the only place that answers
+    both halves of a dungeon coordinate: which floors a dungeon has (`UiMap.Name`
+    is "Gnomeregan" for 226, 227, 228 and 229, in floor order by id) and where a
+    floor's 0..100 percentage is in the world (`UiMapAssignment`'s Region
+    rectangle, which is what `DB2Manager::GetUiMapPosition` converts with).
+    Read through the project's own reader (dev-tools/wowdb2), never a new one.
+    """
+    repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    reader = os.path.join(repo, "dev-tools", "wowdb2")
+    if not os.path.isdir(reader) or not os.path.isdir(dbc_dir):
+        return None
+    if reader not in sys.path:
+        sys.path.insert(0, reader)
+    try:
+        import wowdb2
+    except ImportError:
+        return None
+
+    try:
+        ui_map = wowdb2.open_table("UiMap")
+        assignment = wowdb2.open_table("UiMapAssignment")
+    except (OSError, KeyError):
+        return None
+
+    by_name = defaultdict(list)
+    for uid, row in ui_map.by_id.items():
+        name = row.get("Name")
+        if name:
+            by_name[name].append(uid)
+    for name in by_name:
+        by_name[name].sort()
+
+    by_id = {}
+    for row in assignment.records:
+        # One UiMap has many assignment rows (one per WMO group); they share the
+        # Region rectangle, so the first is as good as any - `Zone2MapCoordinates`
+        # takes the first match too.
+        uid = int(row.get("UiMapID") or 0)
+        if uid and uid not in by_id:
+            by_id[uid] = (
+                int(row.get("MapID") or 0),
+                float(row.get("UiMinX") or 0.0), float(row.get("UiMinY") or 0.0),
+                float(row.get("UiMaxX") or 0.0), float(row.get("UiMaxY") or 0.0),
+                float(row.get("Region1X") or 0.0), float(row.get("Region1Y") or 0.0),
+                float(row.get("Region2X") or 0.0), float(row.get("Region2Y") or 0.0),
+            )
+    return {"by_name": dict(by_name), "by_id": by_id}
+
+
+def uimap_world(uimap_index, uimap_id, xpct, ypct):
+    """A floor's 0..100 percentage -> (instance map, world x, world y).
+
+    The inverse of `DB2Manager::GetUiMapPosition` with a `UiMapAssignment` row's
+    own UiMin/UiMax (the client shows the map x,y as percentages, x eastward and
+    y southward, which is why both are flipped against the Region rectangle).
+    """
+    if not uimap_index:
+        return None
+    a = uimap_index["by_id"].get(uimap_id)
+    if not a:
+        return None
+
+    map_id, ui_min_x, ui_min_y, ui_max_x, ui_max_y, r0x, r0y, r1x, r1y = a
+    ui_x = xpct / 100.0
+    ui_y = ypct / 100.0
+
+    denom_y = ui_min_y - ui_max_y
+    rel_x = (ui_y - ui_max_y) / denom_y if denom_y else 0.5
+    denom_x = ui_min_x - ui_max_x
+    rel_y = (ui_x - ui_max_x) / denom_x if denom_x else 0.5
+
+    return map_id, r0x + rel_x * (r1x - r0x), r0y + rel_y * (r1y - r0y)
+
+
+def dungeon_block_context(lines):
+    """The facts the lines of one dungeon step block share: the zone, the floor,
+    the coordinate and its arrival tolerance, and the outcome the guide names."""
+    zone = None
+    floor = None
+    x = y = radius = None
+    outcome = None
+
+    for s in lines:
+        m = ZYP_MAP_LINE_RE.match(s)
+        if m:
+            zone, floor = m.group(1), int(m.group(2))
+
+        g = ZYP_DUNGEON_GOTO_RE.search(s)
+        if g:
+            zone = g.group(1).strip()
+            floor = int(g.group(2))
+            x, y = float(g.group(3)), float(g.group(4))
+            radius = float(g.group(5)) if g.group(5) else None
+
+        o = ZYP_OUTCOME_RE.search(s)
+        if o:
+            outcome = int(o.group(2))
+
+    return zone, floor, x, y, radius, outcome
+
+
+# The verb -> action map Zygor's interaction lines use. Kept at module level
+# because the dungeon parser shares it with the leveling one.
+ZYGOR_VERB_ACTIONS = {
+    "accept": "accept",
+    "turnin": "turnin",
+    "turn-in": "turnin",
+    "kill": "kill",
+    "defeat": "kill",
+    "slay": "kill",
+    "collect": "collect",
+    "loot": "collect",
+    "talk": "talk",
+    "speak": "talk",
+    "clicknpc": "talk",
+    "use": "use",
+    "cast": "cast",
+    "click": "click",
+}
+
+
+def parse_zygor_dungeon_steps(guide, body, uimap_index, go_index=None, stats=None):
+    """The steps of one Zygor *dungeon* guide body, under its instance map.
+
+    Returns (records, guide_row): the step rows (interaction lines with the
+    floor/world coordinate attached, plus one `tip` row per role-annotated or
+    plain tactic line) and the `bot_dungeon_guide` row naming the instance map the
+    guide is for.
+    """
+    stats = stats if stats is not None else Counter()
+    records = []
+    blocks = []
+    order = -1
+    current = None
+    for raw in body.splitlines():
+        s = raw.strip()
+        if s == "step":
+            order += 1
+            current = []
+            blocks.append((order, current))
+            continue
+        if not s or order < 0:
+            continue
+        current.append(s)
+
+    # Pass 1: the guide's own facts - its zone, its floors and the instance map
+    # they resolve onto - so every step of the guide carries the map, whatever
+    # block it came from.
+    floors = set()
+    zone_name = None
+    for _order, lines in blocks:
+        zone, floor, _x, _y, _r, _o = dungeon_block_context(lines)
+        if zone:
+            zone_name = zone_name or zone
+            if floor:
+                floors.add(floor)
+
+    ui_ids = (uimap_index or {}).get("by_name", {}).get(zone_name) or []
+    instance_map = None
+    if uimap_index:
+        for candidate in (ui_ids[0] if ui_ids else None, guide.get("ui_map")):
+            if candidate is None:
+                continue
+            a = uimap_index["by_id"].get(candidate)
+            if a:
+                instance_map = a[0]
+                break
+
+    if not instance_map:
+        # No client data: the guide is a dungeon guide with no map to key it to,
+        # and nothing the runtime can select it by. Say so rather than emitting
+        # rows the runtime would drop.
+        stats["dungeon_no_map"] += 1
+        return [], None
+
+    boss_count = 0
+
+    for order, lines in blocks:
+        zone, floor, xpct, ypct, radius, outcome = dungeon_block_context(lines)
+        world_x = world_y = None
+
+        if zone and xpct is not None:
+            ids = (uimap_index or {}).get("by_name", {}).get(zone) or ui_ids
+            uimap_id = ids[min(floor or 1, len(ids)) - 1] if ids else guide.get("ui_map")
+            world = uimap_world(uimap_index, uimap_id, xpct, ypct)
+            if world:
+                world_x, world_y = world[1], world[2]
+
+        # The quest/objective ids the block's own objective lines carry.
+        block_qid, block_obj_index, block_coords = parse_zygor_block(lines)
+
+        shared = {
+            "instance_map": instance_map,
+            "floor": floor,
+            "world_x": world_x,
+            "world_y": world_y,
+            "arrive_radius": radius,
+            "outcome_id": outcome,
+            "ui_map": guide.get("ui_map"),
+            "map_name": zone_name,
+        }
+
+        for s in lines:
+            # 1. A tactic line: the tip text is the step, and the role it is
+            #    addressed to is data (a general tip keeps no role).
+            tip = line_tip(s)
+            if tip:
+                rec = dict(guide)
+                rec.update({
+                    "order": order,
+                    "action": "tip",
+                    "raw": s,
+                    "quest_id": None,
+                    "objective_index": None,
+                    "npc_id": None,
+                    "npc_name": None,
+                    "item_id": None,
+                    "gameobject_id": None,
+                    "coords": None,
+                    "no_walk": 0,
+                    "role": line_roles(s) or None,
+                    "tip": tip,
+                })
+                rec.update(shared)
+                records.append(rec)
+                stats["dungeon_tips"] += 1
+                stats["dungeon_tip_role_" + (line_roles(s) or "general")] += 1
+
+            # 2. An interaction line (`kill 1 Viscous Fallout##7079`,
+            #    `Defeat Viscous Fallout |scenariogoal 24959`, `talk ...`).
+            m = re.match(r"(\w+)\s+(.*)", s)
+            if not m:
+                continue
+
+            verb = m.group(1).lower()
+            rest = m.group(2)
+            action = ZYGOR_VERB_ACTIONS.get(verb)
+            if action is None:
+                # A `Defeat <name> |scenario...` outcome line has no verb of its
+                # own in the map (`Defeat` is not a Zygor verb: the *outcome* is
+                # `|scenariogoal`), so it is an objective step.
+                action = "objective"
+
+            # `kill 1 Viscous Fallout##7079` - Zygor's leading count is not part
+            # of the name; `Defeat Viscous Fallout |scenariogoal 24959` - the
+            # outcome line's name ends where its directives start.
+            name = rest.split("##")[0].split("|")[0].strip() or None
+            if name:
+                name = re.sub(r"^\d+\s+", "", name)
+
+            qm = ZYP_QID_RE.search(s)
+            hash_id = int(qm.group(1)) if qm else None
+            qid = None
+            obj_index = None
+            om = ZYP_QOBJ_RE.search(s)
+            if om:
+                qid, obj_index = int(om.group(1)), int(om.group(2))
+            if verb in ("accept", "turnin", "turn-in") and hash_id:
+                qid = hash_id
+            coords = parse_zygor_goto(s)
+
+            gameobject_id = None
+            if action == "click":
+                gameobject_id, _found = resolve_click_object(go_index, name, hash_id)
+
+            rec = dict(guide)
+            rec.update({
+                "order": order,
+                "action": action,
+                "raw": s,
+                "quest_id": qid,
+                "objective_index": obj_index,
+                "npc_id": None,
+                "npc_name": None,
+                "item_id": None,
+                "gameobject_id": gameobject_id,
+                "coords": coords,
+                "no_walk": 1 if "|noway" in s else 0,
+                "role": None,
+                "tip": None,
+            })
+            rec.update(shared)
+
+            if verb in ("talk", "speak", "clicknpc", "kill", "defeat", "slay"):
+                rec["npc_id"] = hash_id
+                rec["npc_name"] = name
+                if action == "kill":
+                    boss_count += 1
+            elif verb in ("collect", "loot", "buy", "use"):
+                rec["item_id"] = hash_id
+            elif verb in ("accept", "turnin", "turn-in"):
+                rec["npc_name"] = name
+
+            if action == "objective" and not (qid or coords or rec["npc_id"] or outcome):
+                continue
+            records.append(rec)
+            stats["dungeon_" + action] += 1
+
+    # Zygor registers a dungeon guide once per faction file (the MOP Alliance
+    # and Horde files both carry `Dungeon Guides\Classic Dungeons\Gnomeregan`,
+    # and both bodies are identical), and the runtime loads every `Both`-faction
+    # row of a key - so identical rows are collapsed here, or every step, boss
+    # and tip would be loaded twice.
+    deduped = []
+    seen = set()
+    for rec in records:
+        key = (rec["order"], rec["action"], rec.get("npc_id"), rec.get("world_x"), rec.get("world_y"),
+               rec.get("role"), rec.get("tip"))
+        if key in seen:
+            stats["dungeon_duplicate_steps"] += 1
+            continue
+        seen.add(key)
+        deduped.append(rec)
+    records = deduped
+
+    guide_row = {
+        "source": guide["source"],
+        "guide": guide["guide"],
+        "instance_map": instance_map,
+        "map_name": zone_name or "",
+        # Only the floors the body actually uses: a dungeon's UiMap name can be
+        # shared by later reworks of the same instance (Gnomeregan has 226..229
+        # *and* 840..842 named "Gnomeregan"), and the guide's floor indices are
+        # 1-based over the *first* set.
+        "ui_maps": ",".join(str(u) for u in ui_ids[: len(floors) or len(ui_ids)]),
+        "floors": len(floors),
+        "faction": guide.get("faction") or "Both",
+        "level_min": guide.get("level_min"),
+        "level_max": guide.get("level_max"),
+        "boss_count": boss_count,
+    }
+    stats["dungeon_guides"] += 1
+    return records, guide_row
+
+
+# ---------------------------------------------------------------------------
 # Coverage
 # ---------------------------------------------------------------------------
 
@@ -569,8 +1009,16 @@ def main():
     ap.add_argument("--db", default="docker exec wowmidnight-db mysql -uroot -ptrinitycore world -N -e",
                     help="mysql command prefix used by --coverage")
     ap.add_argument("--sql", action="store_true", help="also emit routes.sql")
-    ap.add_argument("--kind", choices=("leveling", "all"), default="leveling",
-                    help="leveling = only leveling routes (default); all = every guide file")
+    ap.add_argument("--kind", choices=("leveling", "dungeons", "routes", "all"), default="leveling",
+                    help="leveling = only leveling routes (default); dungeons = only the "
+                         "`Dungeon Guides\\...` bodies (every guide file is scanned for them, "
+                         "because they live in per-expansion files, not in a `Dungeons`-only "
+                         "one); routes = the guides the bot runtime consumes - the leveling "
+                         "routes and every dungeon body - which is what import-routes.sh "
+                         "imports; all = every guide file, parsed the way its kind needs")
+    ap.add_argument("--dbc", default="data/dbc/enUS",
+                    help="client DB2 directory, read through dev-tools/wowdb2 for the dungeon "
+                         "guides' UiMap floors and their world coordinates")
     ap.add_argument("--source", choices=("zygor", "rxp", "all"), default="zygor",
                     help="which addon to parse (default: zygor; RestedXP guides are "
                          "speed-runner routes and are not used by the bots)")
@@ -578,30 +1026,88 @@ def main():
     args = ap.parse_args()
 
     addons = os.path.join(args.client, "Interface", "AddOns")
+    # `dungeons` has to scan *every* guide file: the dungeon bodies live in the
+    # per-expansion files (`ZygorDungeonAllianceMOP.lua` carries the Classic
+    # dungeons, `ZygorDungeonCommonTWW.lua` the War Within ones), not in a
+    # file-per-dungeon layout.
+    leveling_rxp_dirs = [
+        os.path.join(addons, "RXPGuides", "Guides", "Retail", "Leveling"),
+        os.path.join(addons, "RXPGuides", "Guides", "Retail", "Endgame", "Midnight"),
+    ]
+    leveling_zygor_dirs = [
+        os.path.join(addons, "ZygorGuidesViewer", "Guides-Retail", "Leveling"),
+    ]
+    all_zygor_dir = os.path.join(addons, "ZygorGuidesViewer", "Guides-Retail")
+
+    # `(directory, parse its non-dungeon guides)` - a directory is scanned for
+    # dungeon bodies in every kind but `leveling`, because the dungeon bodies live
+    # in the per-expansion files (`ZygorDungeonAllianceMOP.lua` carries the
+    # Classic dungeons, `ZygorDungeonCommonTWW.lua` the War Within ones), not in
+    # a file-per-dungeon layout.
     if args.kind == "leveling":
-        rxp_dirs = [
-            os.path.join(addons, "RXPGuides", "Guides", "Retail", "Leveling"),
-            os.path.join(addons, "RXPGuides", "Guides", "Retail", "Endgame", "Midnight"),
-        ]
-        zygor_dirs = [
-            os.path.join(addons, "ZygorGuidesViewer", "Guides-Retail", "Leveling"),
-        ]
+        rxp_dirs = leveling_rxp_dirs
+        zygor_scan = [(d, True) for d in leveling_zygor_dirs]
+    elif args.kind == "dungeons":
+        rxp_dirs = [os.path.join(addons, "RXPGuides", "Guides", "Retail")]
+        zygor_scan = [(all_zygor_dir, False)]
+    elif args.kind == "routes":
+        # The bot runtime's own corpus: the leveling routes it has always had,
+        # plus every dungeon body.
+        rxp_dirs = leveling_rxp_dirs
+        zygor_scan = [(d, True) for d in leveling_zygor_dirs] + [(all_zygor_dir, False)]
     else:
         rxp_dirs = [os.path.join(addons, "RXPGuides", "Guides", "Retail")]
-        zygor_dirs = [os.path.join(addons, "ZygorGuidesViewer", "Guides-Retail")]
+        zygor_scan = [(all_zygor_dir, True)]
 
-    def skip(path):
-        return args.kind == "leveling" and os.path.basename(path).endswith("Trial.lua")
+    dungeon_enabled = args.kind in ("dungeons", "routes", "all")
+
+    def skip(path, parse_leveling):
+        """A `*Trial.lua` file is the trial-account copy of a leveling route: it
+        was always skipped for leveling routes, and stays skipped there (the
+        dungeon half is deduplicated against the full files instead)."""
+        return parse_leveling and os.path.basename(path).endswith("Trial.lua")
 
     os.makedirs(args.out, exist_ok=True)
     records = []
     guide_count = 0
+    dungeon_guides = {}
     stats = Counter()
+
+    # The client's UiMap floors and their world rectangles: what turns a dungeon
+    # guide's `|goto Gnomeregan/2 83.90,45.50` into a point the runtime can walk
+    # to. Only the dungeon half needs it.
+    uimap_index = load_uimap_index(args.dbc) if dungeon_enabled and args.source != "rxp" else None
+    if dungeon_enabled and args.source != "rxp":
+        print("uimap index:", f"{len(uimap_index['by_id'])} UiMap assignment(s), "
+              f"{len(uimap_index['by_name'])} named map(s)" if uimap_index
+              else "unavailable (dungeon guides cannot be keyed to an instance map)")
 
     def add(recs):
         nonlocal guide_count
         if recs:
             records.extend(recs)
+            guide_count += 1
+
+    # A dungeon guide is registered once per faction file with an identical
+    # body, so the second copy is dropped here (the runtime loads every
+    # `Both`-faction row of a key, so keeping both would double every step).
+    dungeon_seen = set()
+
+    def add_dungeon(recs, guide_row):
+        nonlocal guide_count
+        if guide_row:
+            dungeon_guides[(guide_row["instance_map"], guide_row["source"], guide_row["guide"])] = guide_row
+        kept = []
+        for rec in recs:
+            key = (rec["guide"], rec["order"], rec["action"], rec.get("npc_id"), rec.get("world_x"),
+                   rec.get("world_y"), rec.get("role"), rec.get("tip"))
+            if key in dungeon_seen:
+                stats["dungeon_duplicate_steps"] += 1
+                continue
+            dungeon_seen.add(key)
+            kept.append(rec)
+        if kept:
+            records.extend(kept)
             guide_count += 1
 
     # RXP (optional: not used by the bot runtime; Zygor is the reference).
@@ -620,19 +1126,32 @@ def main():
         go_index = load_gameobject_index(args.db)
         print("gameobject index:",
               f"{len(go_index[0])} entries" if go_index else "unavailable (ids carried unchecked)")
-        for d in zygor_dirs:
+        seen_paths = set()
+        for d, parse_leveling in zygor_scan:
             for path in sorted(glob.glob(os.path.join(d, "**", "*.lua"), recursive=True)):
-                if skip(path):
+                if path in seen_paths or skip(path, parse_leveling):
                     continue
+                seen_paths.add(path)
                 for guide, body in parse_zygor_file(path):
-                    add(parse_zygor_steps(guide, body, go_index, stats))
+                    is_dungeon = guide["guide"].startswith(DUNGEON_PREFIX)
+                    if is_dungeon and dungeon_enabled:
+                        # A dungeon body is parsed by the dungeon parser: the
+                        # floors, the role-tagged tactics and the instance map
+                        # are exactly what the leveling parser drops.
+                        recs, guide_row = parse_zygor_dungeon_steps(guide, body, uimap_index, go_index, stats)
+                        add_dungeon(recs, guide_row)
+                    elif parse_leveling and (not is_dungeon or args.kind == "leveling"):
+                        # A leveling route - and, under `--kind leveling`, a
+                        # dungeon body found in a leveling file keeps the meaning
+                        # it had before the dungeon parser existed.
+                        add(parse_zygor_steps(guide, body, go_index, stats))
                     if args.limit and guide_count >= args.limit:
-                        return finish(args, records, guide_count, stats)
+                        return finish(args, records, guide_count, stats, dungeon_guides)
 
-    return finish(args, records, guide_count, stats)
+    return finish(args, records, guide_count, stats, dungeon_guides)
 
 
-def finish(args, records, guide_count, stats=None):
+def finish(args, records, guide_count, stats=None, dungeon_guides=None):
     jsonl = os.path.join(args.out, "routes.jsonl")
     with open(jsonl, "w") as f:
         for r in records:
@@ -655,6 +1174,14 @@ def finish(args, records, guide_count, stats=None):
 
     print(f"parsed {guide_count} guides / {len(records)} steps -> {jsonl}")
     print("top actions:", ", ".join(f"{k}={v}" for k, v in by_action.most_common(12)))
+    if dungeon_guides:
+        print(f"dungeon guides: {len(dungeon_guides)} keyed to an instance map, "
+              f"{stats['dungeon_tips']} tip step(s) "
+              f"({stats['dungeon_tip_role_TANK']} tank, {stats['dungeon_tip_role_HEALER']} healer, "
+              f"{stats['dungeon_tip_role_DAMAGE']} damage, {stats['dungeon_tip_role_TANK,DAMAGE']} tank+damage, "
+              f"{stats['dungeon_tip_role_general']} general), "
+              f"{stats['dungeon_duplicate_steps']} duplicate step(s) collapsed, "
+              f"{stats['dungeon_no_map']} guide(s) with no resolvable instance map")
     if stats:
         print("click lines:",
               f"{stats['click_steps']} steps"
@@ -675,13 +1202,17 @@ def finish(args, records, guide_count, stats=None):
             # explicit `id` values would otherwise collide on a second run).
             f.write("TRUNCATE TABLE bot_guide_step;\n")
             f.write("TRUNCATE TABLE bot_guide_next;\n")
+            f.write("TRUNCATE TABLE bot_dungeon_guide;\n")
             seen_next = set()
             for i, r in enumerate(records):
                 coords = r.get("coords") or {}
                 f.write(
                     "INSERT INTO bot_guide_step (id,source,guide,faction,level_min,level_max,"
                     "step_order,action,quest_id,objective_index,item_id,gameobject_id,npc_id,npc_name,"
-                    "coord_frame,coord_map,x,y,no_walk) VALUES (%d,%s,%s,%s,%s,%s,%d,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%d);\n"
+                    "coord_frame,coord_map,x,y,no_walk,"
+                    "instance_map,floor,world_x,world_y,arrive_radius,role,tip,outcome_id) "
+                    "VALUES (%d,%s,%s,%s,%s,%s,%d,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%d,"
+                    "%s,%s,%s,%s,%s,%s,%s,%s);\n"
                     % (
                         i,
                         sqlq(r["source"]), sqlq(r["guide"]), sqlq(r.get("faction")),
@@ -693,6 +1224,27 @@ def finish(args, records, guide_count, stats=None):
                         sqlq(coords.get("frame")), sqlq(coords.get("map") or coords.get("zone")),
                         sqlq(coords.get("x")), sqlq(coords.get("y")),
                         1 if r.get("no_walk") else 0,
+                        # The dungeon half (roadmap item 49's guide slice). A
+                        # leveling step carries none of it.
+                        sqlq(r.get("instance_map")), sqlq(r.get("floor")),
+                        sqlq(r.get("world_x")), sqlq(r.get("world_y")),
+                        sqlq(r.get("arrive_radius")), sqlq(r.get("role")),
+                        sqlq(r.get("tip")), sqlq(r.get("outcome_id")),
+                    )
+                )
+            # The instance-map key: which guide belongs to which instance map.
+            for row in (dungeon_guides or {}).values():
+                f.write(
+                    "INSERT INTO bot_dungeon_guide (instance_map,source,guide,map_name,ui_maps,floors,"
+                    "faction,level_min,level_max,boss_count) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
+                    "ON DUPLICATE KEY UPDATE map_name=VALUES(map_name), ui_maps=VALUES(ui_maps), "
+                    "floors=VALUES(floors), faction=VALUES(faction), level_min=VALUES(level_min), "
+                    "level_max=VALUES(level_max), boss_count=VALUES(boss_count);\n"
+                    % (
+                        sqlq(row["instance_map"]), sqlq(row["source"]), sqlq(row["guide"]),
+                        sqlq(row["map_name"]), sqlq(row["ui_maps"]), sqlq(row["floors"]),
+                        sqlq(row["faction"]), sqlq(row["level_min"]), sqlq(row["level_max"]),
+                        sqlq(row["boss_count"]),
                     )
                 )
             # One guide -> next-guide row per guide (a guide name can be
