@@ -1,0 +1,339 @@
+"""Tests for dev-tools/nav-links.
+
+Everything here reads the real `data/mmaps` files: the point of the module is
+that our offline reading of a shipped binary format agrees with the core's own
+generator, so a synthetic fixture would prove nothing. The tests are bounded to
+one small map (33, 23 tiles) plus a single portal probe on map 0.
+"""
+
+import contextlib
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(REPO_ROOT / "dev-tools" / "nav-links"))
+
+from navlinks import candidates, mesh  # noqa: E402
+from navlinks.cli import main  # noqa: E402
+
+MMAPS = REPO_ROOT / "data" / "mmaps"
+SFK = 33  # Shadowfang Keep: 23 tiles, the smallest useful instance map
+LINKS_SQL = (
+    REPO_ROOT
+    / "third-party-cores"
+    / "Voidspark"
+    / "sql"
+    / "playerbot_v2"
+    / "auxiliary"
+    / "0005_nav_links_data.sql"
+)
+# A shipped, owner-verified Shadowfang Keep link mouth (0005_nav_links_data.sql).
+SFK_MOUTH = (-253.7, 2130.9, 75.3)
+
+
+class TileLayoutTest(unittest.TestCase):
+    def test_shipped_tile_has_the_documented_layout(self):
+        tiles = sorted((MMAPS).glob(f"{SFK:04d}_*.mmtile"))
+        self.assertTrue(tiles, f"no tiles under {MMAPS}")
+        header, payload = mesh.read_tile(str(tiles[0]), keep_payload=True)
+        # read_tile already asserts payload_size == the file's declared size; the
+        # header fields below are the ones the reader consumes.
+        self.assertEqual(header["magic"], mesh.DT_NAVMESH_MAGIC)
+        self.assertEqual(header["version"], mesh.DT_NAVMESH_VERSION)
+        self.assertGreater(header["poly_count"], 0)
+        self.assertGreater(header["vert_count"], 0)
+        self.assertIsNotNone(payload)
+        # The polys live directly after the verts; every index must be in range
+        # and every `neis` entry must be a neighbour, an external border, or 0.
+        tile = mesh.MapMesh(str(MMAPS), SFK).tile(header["x"], header["y"])
+        self.assertIsNotNone(tile)
+        assert tile is not None
+        for poly_verts, neis, _area, _ptype in tile.polys:
+            for index in poly_verts:
+                self.assertLess(index, header["vert_count"])
+            self.assertGreaterEqual(len(poly_verts), 3)
+            for neighbour in neis:
+                if neighbour == 0 or neighbour & mesh.DT_EXT_LINK:
+                    continue
+                self.assertLess(neighbour - 1, header["poly_count"])
+
+    def test_mmap_params_are_the_shipped_header(self):
+        params = mesh.read_mmap_params(str(MMAPS / f"{SFK:04d}.mmap"))
+        self.assertEqual(params["magic"], mesh.MMAP_MAGIC)
+        self.assertEqual(params["version"], mesh.MMAP_VERSION)
+        self.assertEqual(params["offmesh_connection_count"], 0)
+        self.assertGreater(params["max_tiles"], 0)
+
+    def test_payload_size_formula_matches_the_writer(self):
+        # dtLink is 16 bytes because this fork defines DT_POLYREF64; the sum is
+        # what pins that (a 12-byte dtLink comes up 4*maxLinkCount short).
+        header = {
+            "vert_count": 133,
+            "poly_count": 95,
+            "max_link_count": 436,
+            "detail_mesh_count": 95,
+            "detail_vert_count": 0,
+            "detail_tri_count": 188,
+            "bv_node_count": 190,
+            "offmesh_con_count": 0,
+        }
+        self.assertEqual(mesh.payload_size(header), 16644)
+
+
+class AxisTransformTest(unittest.TestCase):
+    def test_shipped_link_mouth_lands_inside_a_polygon(self):
+        """Proves recast = (worldY, worldZ, worldX) against shipped authored data."""
+        map_mesh = mesh.MapMesh(str(MMAPS), SFK)
+        anchored = map_mesh.anchor(SFK_MOUTH)
+        self.assertIsNotNone(anchored, "the shipped link mouth must be on the mesh")
+        assert anchored is not None
+        self.assertEqual(anchored.tile.x, 2)
+        self.assertEqual(anchored.tile.y, 2)
+        # The authored mouth is the owner's standing position, and the navmesh is
+        # a voxelised surface (this map's tiles carry walkableHeight 1.6,
+        # walkableClimb 0.533), so a hand-recorded position sits ~1y off the
+        # surface: measured 1.033y here, 1.25y against the best-fit plane of the
+        # same non-planar hexagon. What the test really pins is that the height
+        # axis is not one of the other two (either wrong choice puts the mouth
+        # tens of yards away or inside no polygon at all).
+        self.assertLess(anchored.vertical_distance, 2.0)
+
+    def test_reading_the_mouth_verbatim_finds_no_polygon(self):
+        """The negative case: the WoW triple is not the navmesh frame."""
+        map_mesh = mesh.MapMesh(str(MMAPS), SFK)
+        tile = map_mesh.tile(2, 2)
+        assert tile is not None
+        px, pz = SFK_MOUTH[0], SFK_MOUTH[2]
+        containing = [
+            poly_index
+            for poly_index, (poly_verts, _neis, _area, _ptype) in enumerate(tile.polys)
+            if mesh._point_in_poly(px, pz, [tile.verts[i] for i in poly_verts])
+        ]
+        self.assertEqual(containing, [])
+
+
+class ValidatePairTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.map_mesh = mesh.MapMesh(str(MMAPS), SFK)
+        cls.tile = cls.map_mesh.tile(2, 2)
+        assert cls.tile is not None
+
+    def _poly_centre_world(self, poly_index):
+        recast = self.map_mesh.poly_centre((self.tile, poly_index))
+        return mesh.recast_to_world(recast)
+
+    def test_point_in_its_own_polygon_is_a_one_polygon_path(self):
+        world = self._poly_centre_world(0)
+        verdict = mesh.validate_pair(
+            str(MMAPS), SFK, world, world, mesh=self.map_mesh
+        )
+        self.assertEqual(verdict.verdict, "NORMAL")
+        self.assertEqual(verdict.polys, 1)
+        self.assertTrue(verdict.anchored)
+
+    def test_point_far_above_the_mesh_is_farfrompoly(self):
+        world = self._poly_centre_world(0)
+        high = (world[0], world[1], world[2] + 50.0)
+        verdict = mesh.validate_pair(
+            str(MMAPS), SFK, high, world, mesh=self.map_mesh
+        )
+        self.assertEqual(verdict.verdict, "FARFROMPOLY_START")
+        self.assertIsNone(verdict.start)
+
+    def test_cap_may_never_exceed_the_core_limit(self):
+        world = self._poly_centre_world(0)
+        with self.assertRaises(ValueError):
+            mesh.validate_pair(
+                str(MMAPS),
+                SFK,
+                world,
+                world,
+                cap=mesh.CORE_POLY_CAP + 1,
+                mesh=self.map_mesh,
+            )
+
+    def test_border_portals_resolve_except_genuine_dangling_edges(self):
+        """Every external border edge with a tile behind it should resolve.
+
+        A poly can carry a border flag with no facing polygon in the neighbour
+        tile (a drop-off or a sliver the neighbour's mesh never reaches) — Detour
+        finds nothing there either, so those are expected. What must not happen
+        is a border whose neighbour edge *is* there but stores the portal split
+        differently (Detour may split one edge across several shorter ones), which
+        an exact-edge lookup alone misses. Measured here: 11/1606 borders on map
+        33 and 0/724 on map 47, all of the residual cases with the neighbour's
+        nearest vertex >= 0.26y away.
+        """
+        for map_id, maximum_rate in ((33, 0.01), (47, 0.01)):
+            map_mesh = mesh.MapMesh(str(MMAPS), map_id)
+            checked = 0
+            unresolved = 0
+            for key in sorted(map_mesh.index):
+                tile = map_mesh.tile(*key)
+                if tile is None:
+                    continue
+                for poly_index, (poly_verts, neis, _area, _ptype) in enumerate(tile.polys):
+                    for edge in range(len(poly_verts)):
+                        neighbour = neis[edge]
+                        if not neighbour & mesh.DT_EXT_LINK:
+                            continue
+                        direction = neighbour & 0xFF
+                        dx, dy = mesh.TILE_DIRS[direction]
+                        if (tile.ref.x + dx, tile.ref.y + dy) not in map_mesh.index:
+                            continue
+                        checked += 1
+                        targets, _by_direction = map_mesh._portal_targets(
+                            tile, poly_index, edge, direction
+                        )
+                        if not targets:
+                            unresolved += 1
+            self.assertGreater(checked, 100)
+            self.assertLessEqual(
+                unresolved / checked,
+                maximum_rate,
+                f"map {map_id}: {unresolved}/{checked} borders unresolved",
+            )
+
+    def test_split_border_edge_still_resolves(self):
+        """A border stored as one edge here and two shorter ones there.
+
+        With the exact-edge lookup alone this portal is missed (it is one of the
+        residual cases the rate test above tolerates); the overlap path in
+        `_portal_targets` must find it.
+        """
+        map_mesh = mesh.MapMesh(str(MMAPS), SFK)
+        tile = map_mesh.tile(1, 0)
+        assert tile is not None
+        # tile(1,0) poly 454, edge 1 faces tile(2,0)
+        self.assertTrue(tile.polys[454][1][1] & mesh.DT_EXT_LINK)
+        targets, by_direction = map_mesh._portal_targets(tile, 454, 1, 0)
+        self.assertTrue(targets, "the split border portal did not resolve")
+        self.assertTrue(by_direction)
+
+    def test_cross_tile_portal_resolves_and_makes_a_two_polygon_path(self):
+        """The riskiest logic: a Detour border edge must reach its neighbour tile."""
+        map_mesh = mesh.MapMesh(str(MMAPS), 0)
+        found = None
+        for key in sorted(map_mesh.index):
+            tile = map_mesh.tile(*key)
+            if tile is None:
+                continue
+            for poly_index, (_verts, neis, _area, _ptype) in enumerate(tile.polys):
+                for edge, neighbour in enumerate(neis):
+                    if not neighbour & mesh.DT_EXT_LINK:
+                        continue
+                    targets, by_direction = map_mesh._portal_targets(
+                        tile, poly_index, edge, neighbour & 0xFF
+                    )
+                    if targets and by_direction:
+                        # skip intra-layer links in the same grid cell
+                        other = targets[0][0]
+                        if (other.ref.x, other.ref.y) != (tile.ref.x, tile.ref.y):
+                            found = (tile, poly_index, other, targets[0][1])
+                            break
+                if found:
+                    break
+            if found:
+                break
+        self.assertIsNotNone(found, "no resolvable border portal found on map 0")
+        assert found is not None
+        first, first_poly, second, second_poly = found
+        start = mesh.recast_to_world(map_mesh.poly_centre((first, first_poly)))
+        end = mesh.recast_to_world(map_mesh.poly_centre((second, second_poly)))
+        verdict = mesh.validate_pair(str(MMAPS), 0, start, end, mesh=map_mesh)
+        self.assertEqual(verdict.verdict, "NORMAL")
+        self.assertEqual(verdict.polys, 2)
+        self.assertGreaterEqual(verdict.tiles_loaded, 2)
+        self.assertEqual(verdict.portals_unresolved, 0)
+
+
+class CandidatesTest(unittest.TestCase):
+    def test_reads_shipped_link_rows(self):
+        if not LINKS_SQL.exists():
+            self.skipTest(f"{LINKS_SQL} is a gitignored reference checkout")
+        pairs = candidates.load_links(str(LINKS_SQL))
+        self.assertEqual(len(pairs), 3)
+        self.assertEqual(pairs[0].map_id, 43)
+        self.assertEqual(pairs[0].kind, "link")
+        self.assertAlmostEqual(pairs[0].start[0], 0.0, places=3)
+        self.assertEqual(pairs[1].map_id, 33)
+        self.assertAlmostEqual(pairs[1].start[0], -253.7, places=3)
+
+    def test_route_steps_become_consecutive_pairs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "routes.jsonl")
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write(
+                    json.dumps(
+                        {
+                            "route": "demo",
+                            "map": 33,
+                            "points": [
+                                [-253.7, 2130.9, 75.3],
+                                [-256.1, 2117.1, 81.3],
+                            ],
+                        }
+                    )
+                    + "\n"
+                )
+                handle.write(
+                    json.dumps({"route": "demo2", "map": 33, "x": 1.0, "y": 2.0}) + "\n"
+                )
+                handle.write(
+                    json.dumps(
+                        {
+                            "route": "demo2",
+                            "map": 33,
+                            "x": 3.0,
+                            "y": 4.0,
+                            "order": 2,
+                        }
+                    )
+                    + "\n"
+                )
+            pairs = candidates.load_routes(path)
+        self.assertEqual(len(pairs), 2)
+        self.assertEqual(pairs[0].kind, "route")
+        self.assertEqual(pairs[0].map_id, 33)
+        self.assertTrue(pairs[0].start_z_known)
+        # the guide-style record carries x/y only
+        self.assertFalse(pairs[1].start_z_known)
+        self.assertFalse(pairs[1].end_z_known)
+
+
+class ReportWritesNothingTest(unittest.TestCase):
+    def test_report_mode_creates_no_file(self):
+        if not LINKS_SQL.exists():
+            self.skipTest(f"{LINKS_SQL} is a gitignored reference checkout")
+        with tempfile.TemporaryDirectory() as tmp:
+            previous = os.getcwd()
+            os.chdir(tmp)
+            try:
+                buffer = io.StringIO()
+                with contextlib.redirect_stdout(buffer):
+                    code = main(
+                        [
+                            "--links",
+                            str(LINKS_SQL),
+                            "--map",
+                            str(SFK),
+                            "--mmaps",
+                            str(MMAPS),
+                            "--validate",
+                        ]
+                    )
+                self.assertEqual(os.listdir(tmp), [])
+                self.assertIn("nav-links report mode", buffer.getvalue())
+                self.assertEqual(code, 0)
+            finally:
+                os.chdir(previous)
+
+
+if __name__ == "__main__":
+    unittest.main()
