@@ -350,7 +350,15 @@ the run silently uses the proximity pack finder and is not the live stack's beha
   in 'field list'`. Found 2026-09-27: item 122's proof migration first used `2026_09_27_01`, already
   held by `2026_09_27_01_characters_no_starter_triage.sql`. Both the live stack and a slice must mount
   the branch tree's `sql/` (the live stack: `./trinitycore/sql:/home/circleci/project/sql:ro`), or the
-  updater reads the image's stale copy and skips branch migrations.
+  updater reads the image's stale copy and skips branch migrations. **An *edit* to an already-applied
+  migration never re-runs either** - the id rule covers a *new* file; a changed file gets no second look.
+  2026-09-29: item 221's strategy schema sat inside `2026_09_25_00_characters_bot_rotation.sql` (which
+  declares itself safe to re-apply, and is) until the promotion preflight read it, and the worldserver would
+  have crash-looped on `Unknown column 'strategy'`; it now lives in `2026_09_29_89_…`, which sorts after the
+  applied stream and before the data file that needs it. The same night two slices wrote *new* files with ids
+  older than the applied stream - `local_sql_fixes/{world,characters,auth,hotfixes}/` is live surface for that
+  reason, both workflow tools now refuse on an uncommitted change there, and a slice's SQL belongs in its own
+  tree's `sql/updates/<db>/master/` so it travels with the branch.
 - **`docker compose up -d --force-recreate worldserver` restores the image's binaries**, silently
   reverting a dev-loop-deployed build. Order that works: recreate (if a mount/config changed) **then**
   `./dev-loop.sh --force`, and confirm with the `--version` banner afterwards (a `…+` suffix means a

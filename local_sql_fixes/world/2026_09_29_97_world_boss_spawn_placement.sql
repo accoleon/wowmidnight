@@ -23,15 +23,15 @@
 --   11800158 208743 Blazikon           map 2651 Darkflame Cleft
 --       authored z 56.9833, floor 56.5856 (fell 0.398; the donor, an `Invisible
 --       stalker` 1.6 yd away, sits 0.4 above the arena floor).
---   11800162 234933 Kx                 map 2830 Eco-Dome Aldani
+--   11800162 234933 Taah'bat          map 2830 Eco-Dome Aldani
 --       authored z 998.758, floor 999.068 (+0.310; the player lands slightly above it).
 --
 -- Deliberately left alone, both measured:
 --   * 11800159 210797 The Darkness (map 2651): +0.46..+0.60 against the landing
 --     surface, but its authored z is exactly the midpoint of the encounter's own two
 --     spawn markers - a scripted band, not an error.
---   * 11800161 216582 Kx (map 2669): 0.19 low, exactly matching the map's own two
---     other Fangs - the map's convention, not an error.
+--   * 11800161 216582 Kx (map 2669): 0.19 low as measured, left as authored (no correction was
+--     proposed for it).
 --   * 11800156 (+0.083) and 11800160 (+0.061) need nothing.
 --
 -- Each guard is the row's own identity (guid + entry + map) plus a *tolerance* on z - never
