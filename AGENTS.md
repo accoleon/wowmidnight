@@ -217,6 +217,16 @@ in a worktree, or owned by a running stack, are never touched, and `bots`/`maste
 (84 patch-id-identical, 6 with their subject present) once the stacks were reaped. The archived
 `stacks/*-logs-*` directories are the durable record — keep them.
 
+**A stray write outside a slice is a bug, and a blind `git add -A` will commit it.** A slice agent owns
+`stacks/<slice>/` — the live `configs/`, the live `trinitycore/` tree and every tracked file in this repo
+are out of its reach. When a slice task needs a new `Bot.*` key it goes in the slice's own
+`configs/worldserver.conf` **and** in `worldserver.conf.dist` inside the slice's tree, never in the live
+pair; a key the code reads must be in the slice's conf in the same commit, or the worldserver floods
+`Missing name …`. The main agent therefore reads `git status --short` (untracked files included) before
+every record commit while subagents run, and commits by explicit path when in doubt. 2026-09-29: a slice
+agent wrote its new `Bot.Dungeon.Wipe*` keys into the live `configs/worldserver.conf` and a `git add -A`
+records commit swept them in; they were reverted.
+
 **A fresh slice's cloned `characters` DB has an empty `bot_dungeon_guide`** (the template is stale
 there), so a slice that must run the *compiled* dungeon guides has to import them first —
 `docker exec wowmidnight-db mysqldump -uroot -ptrinitycore --no-create-info --insert-ignore
