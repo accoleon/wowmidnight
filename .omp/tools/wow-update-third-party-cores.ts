@@ -1,5 +1,5 @@
 /**
- * wow_cores - refresh the wowmidnight reference mines from their own upstreams.
+ * wow-update-third-party-cores - refresh the wowmidnight reference mines from their upstreams.
  *
  * This repository keeps four read-only third-party checkouts for reading, each a clone of
  * somebody else's repository with nothing of ours in it:
@@ -15,9 +15,8 @@
  * finder - it knows this project's four cores, their upstream URLs and their branches, checks
  * each checkout against them, and touches nothing that does not match:
  *
- *   op=status (default)  fetch every core; report branch / upstream / behind-ahead / worktree
- *                        dirt / whether the checkout is still the one this project expects
- *   op=pull              the same, then update the clean, expected ones that are behind
+ *   op=pull (default)    fetch every core, then update the clean, expected ones that are behind
+ *   op=status            that fetch and report only - nothing is written
  *
  * The update is `git merge --ff-only @{u}`, with one fallback: a depth-1 mirror cannot always
  * prove the ancestry a fast-forward needs (the fetch may bring the new tip alone), and the two
@@ -111,22 +110,23 @@ const factory: CustomToolFactory = (pi) => {
   }
 
   return {
-    name: "wow_cores",
-    label: "Third-party cores",
+    name: "wow-update-third-party-cores",
+    label: "Update third-party cores",
     description:
-      "Fetch and update wowmidnight's four read-only reference checkouts - " +
+      "Update wowmidnight's four read-only third-party reference checkouts - " +
       "third-party-cores/{RoleplayCore,Voidspark,stefalwow} and mod-playerbots - instead of " +
-      "hand-rolling git in a session. `status` (default) fetches each and reports branch, " +
-      "upstream, behind/ahead, worktree dirt and whether the checkout is still the one this " +
-      "project expects; `pull` also updates the clean, expected ones that are behind " +
-      "(fast-forward, or a depth-1 mirror refresh on the two shallow clones). Anything dirty " +
-      "or diverged is reported, never discarded. `core` narrows the run to one of the four. " +
-      "Not for `trinitycore/` (use ./update-trinitycore.sh).",
+      "hand-rolling git in a session. It fetches every core and reports branch, upstream, " +
+      "behind/ahead, worktree dirt and whether the checkout is still the one this project " +
+      "expects; `pull` (the default) then updates the clean, expected ones that are behind " +
+      "(fast-forward, or a depth-1 mirror refresh on the two shallow clones), `status` stops " +
+      "after the report and writes nothing. Anything dirty or diverged is reported, never " +
+      "discarded. `core` narrows the run to one of the four. Not for `trinitycore/` " +
+      "(use ./update-trinitycore.sh).",
     parameters: pi.zod.object({
       op: pi.zod
-        .enum(["status", "pull"])
+        .enum(["pull", "status"])
         .optional()
-        .describe("status (default): fetch and report only · pull: also update what is behind, clean and expected"),
+        .describe("pull (default): fetch, then update what is behind, clean and expected · status: fetch and report only"),
       core: pi.zod
         .string()
         .optional()
@@ -134,7 +134,7 @@ const factory: CustomToolFactory = (pi) => {
     }),
 
     async execute(toolCallId, params, onUpdate, _ctx, signal) {
-      const op = params.op ?? "status";
+      const op = params.op ?? "pull";
       const only = params.core?.trim().toLowerCase();
       const wanted = CORES.filter((c) => !only || c.name.toLowerCase().includes(only) || c.dir.includes(only));
 
@@ -143,14 +143,14 @@ const factory: CustomToolFactory = (pi) => {
           content: [
             {
               type: "text",
-              text: `wow_cores: '${params.core}' is not one of this project's cores (${CORES.map((c) => c.name).join(", ")})`,
+              text: `wow-update-third-party-cores: '${params.core}' is not one of this project's cores (${CORES.map((c) => c.name).join(", ")})`,
             },
           ],
           details: { op, cores: [] },
         };
       }
 
-      onUpdate?.({ content: [{ type: "text", text: `wow_cores ${op}` }], details: { phase: "fetch" } });
+      onUpdate?.({ content: [{ type: "text", text: `wow-update-third-party-cores ${op}` }], details: { phase: "fetch" } });
 
       const reports: Report[] = [];
       for (const core of wanted) {
@@ -287,7 +287,7 @@ const factory: CustomToolFactory = (pi) => {
       lines.push(
         "",
         `${reports.length} core(s): ${updated} updated, ${behind} still behind, ${problems} needing attention` +
-          (op === "pull" ? "" : " - run op=pull to take the clean ones"),
+          (op === "pull" ? "" : " - run it without op (or op=pull) to take the clean ones"),
       );
 
       return {
