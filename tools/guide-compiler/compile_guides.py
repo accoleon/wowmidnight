@@ -532,6 +532,114 @@ def resolve_dungeon_npc_ids(recs, instance_map, db_cmd, stats, cache):
             stats["dungeon_npc_ambiguous"] += 1
 
 
+def resolve_dungeon_kill_ids(recs, instance_map, db_cmd, stats, cache):
+    """Repoint a kill row whose `##<entry>` this world does not spawn.
+
+    Zygor writes a kill line against the entry the guide was authored on -
+    `kill 1 Ol' Waxbeard##210149` - and that entry is not always the one this
+    world spawns. 210149 is a `creature_template` row with **no `creature` row
+    on any map**, while 210153 is the Ol' Waxbeard standing in Darkflame Cleft
+    (601.8, 30.6, 59 yd from the row's own point); eight imported rows
+    (2651/2652/2661/2830) carried such a phantom and `resolve_dungeon_npc_ids`
+    never looked at them: it fills a *missing* `npc_id`, and these rows have one.
+    A phantom id is worse than a NULL one - `BotDungeonMgr::GuideStepDone`
+    kill-gates through `run.GuideKilled`, so the step is retired by the 25 s
+    arrive-hold instead of by the boss dying, and the whole point of the fill
+    above is lost.
+
+    The same evidence order decides them, restricted to the entries *this
+    instance map* spawns:
+
+      1. the row's own entry spawned this map -> kept, untouched;
+      2. its entry spawned on another map -> kept: a shared or scripted spawn is
+         a real creature and 170 rows are in that shape, so only a phantom (no
+         `creature` row at all) is treated as stale;
+      3. exactly one same-named entry spawned this map -> that entry;
+      4. several -> the one whose spawn is nearest the row's own point. The point
+         is the disambiguator, and no radius gate applies to a *repoint* the way
+         it does to a fill: a `|goto` is a spot to stand in, and Krosus's 6 yd
+         and Soul-Scribe's 486 yd are the same evidence - the row's own id is a
+         phantom either way. With no point to compare, the row is left alone and
+         counted, because guessing between two same-named spawns is worse than
+         the stale id;
+      5. none -> kept and flagged `npc_id_unspawned` (a map-wide spawn gap, like
+         Dawnbreaker's three kill rows, or a summon-only boss whose name no spawn
+         carries) - never guessed at, and named in `coverage.txt`.
+
+    The replaced id is kept on the row as `npc_id_zygor` for the report. Like the
+    fill above, this runs before the caller's dedup (which keys on `npc_id`), so
+    a repointed row collapses into a twin that already carried the right entry.
+    """
+    if instance_map is None:
+        return
+    rows = [r for r in recs
+            if r.get("action") == "kill" and r.get("npc_id") and r.get("npc_name")]
+    if not rows:
+        return
+
+    # The rows' own entries: a phantom has no spawn on any map.
+    ids = sorted({r["npc_id"] for r in rows})
+    unknown = [e for e in ids if e not in cache["spawns"]]
+    if unknown:
+        got = load_creature_spawns(db_cmd, unknown)
+        if got is None:
+            stats["dungeon_kill_no_db"] += len(rows)
+            return
+        for e in unknown:
+            cache["spawns"][e] = got.get(e, ())
+
+    suspects = [r for r in rows if not cache["spawns"].get(r["npc_id"])]
+    if not suspects:
+        return
+
+    # The same-named entries, for the suspects' names only (cached across guides).
+    folds = {r["npc_name"].strip().lower() for r in suspects}
+    missing = sorted(n for n in folds if n not in cache["names"])
+    if missing:
+        found = load_creature_names(db_cmd, missing)
+        if found is None:
+            stats["dungeon_kill_no_db"] += len(suspects)
+            return
+        for n in missing:
+            cache["names"][n] = sorted(found.get(n, ()))
+
+    wanted = {e for n in folds for e in cache["names"].get(n, ())}
+    unknown = sorted(e for e in wanted if e not in cache["spawns"])
+    if unknown:
+        got = load_creature_spawns(db_cmd, unknown) or {}
+        for e in unknown:
+            cache["spawns"][e] = got.get(e, ())
+
+    for r in suspects:
+        entries = cache["names"].get(r["npc_name"].strip().lower(), ())
+        spawned_here = [e for e in entries
+                        if any(m == instance_map for m, _x, _y in cache["spawns"].get(e, ()))]
+        if not spawned_here:
+            stats["dungeon_kill_unspawned"] += 1
+            r["npc_id_unspawned"] = True
+            continue
+        if len(spawned_here) == 1:
+            best = spawned_here[0]
+        elif r.get("world_x") is None or r.get("world_y") is None:
+            stats["dungeon_kill_ambiguous"] += 1
+            r["npc_id_unspawned"] = True
+            continue
+        else:
+            best, best_d2 = None, None
+            for entry in spawned_here:
+                for spawn_map, sx, sy in cache["spawns"].get(entry, ()):
+                    if spawn_map != instance_map:
+                        continue
+                    d2 = (sx - r["world_x"]) ** 2 + (sy - r["world_y"]) ** 2
+                    if best_d2 is None or d2 < best_d2:
+                        best, best_d2 = entry, d2
+            if best_d2 is not None and best_d2 > GUIDE_NPC_SPAWN_MATCH_RADIUS ** 2:
+                stats["dungeon_kill_far"] += 1
+        r["npc_id_zygor"] = r["npc_id"]
+        r["npc_id"] = best
+        stats["dungeon_kill_repointed"] += 1
+
+
 def parse_zygor_steps(guide, body, go_index=None, stats=None):
     records = []
     stats = stats if stats is not None else Counter()
@@ -1227,6 +1335,22 @@ def coverage_report(db_cmd, records, out_path):
     lines.append(f"kill steps with no npc id: {len(unnamed)} step(s), "
                  f"{len(names)} distinct name(s)"
                  + (": " + ", ".join(names[:20]) + (" …" if len(names) > 20 else "") if names else ""))
+
+    # The other half of the same defect (`resolve_dungeon_kill_ids`): a kill row
+    # whose `##<entry>` this world does not spawn. Named here because the fix is
+    # a name in this list too.
+    repointed = [r for r in records if r.get("npc_id_zygor")]
+    repoint_names = sorted({r["npc_name"] for r in repointed})
+    lines.append(f"kill steps repointed off an entry no map spawns: {len(repointed)} step(s), "
+                 f"{len(repoint_names)} distinct name(s)"
+                 + (": " + ", ".join(repoint_names[:20]) + (" …" if len(repoint_names) > 20 else "")
+                    if repoint_names else ""))
+    flagged = [r for r in records if r.get("npc_id_unspawned")]
+    flag_names = sorted({f"{r['npc_name']} (map {r.get('instance_map')})" for r in flagged})
+    lines.append(f"kill steps kept on an unspawned entry (flagged, not guessed): {len(flagged)} step(s), "
+                 f"{len(flag_names)} distinct (name, map)"
+                 + (": " + ", ".join(flag_names[:20]) + (" …" if len(flag_names) > 20 else "")
+                    if flag_names else ""))
     text = "\n".join(lines) + "\n"
     with open(out_path, "w") as f:
         f.write(text)
@@ -1345,6 +1469,10 @@ def main():
             # its id-bearing row and the kill step is kill-gated by its death
             # instead of retired by the arrive-hold.
             resolve_dungeon_npc_ids(recs, guide_row["instance_map"], args.db, stats, npc_cache)
+            # Then the rows that carry an entry this world does not spawn at all:
+            # a phantom `##<entry>` makes the step un-killable just as a NULL one
+            # does. Both run before the dedup below, which keys on `npc_id`.
+            resolve_dungeon_kill_ids(recs, guide_row["instance_map"], args.db, stats, npc_cache)
             dungeon_guides[(guide_row["instance_map"], guide_row["source"], guide_row["guide"])] = guide_row
         kept = []
         for rec in recs:
@@ -1435,6 +1563,14 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None):
               f"{stats['dungeon_npc_by_spawn']} step(s) by spawn, "
               f"{stats['dungeon_npc_by_unique_name']} by a unique name, "
               f"{stats['dungeon_npc_ambiguous'] + stats['dungeon_npc_no_db']} still unnamed")
+        print("dungeon kill ids repointed off an unspawned entry:",
+              f"{stats['dungeon_kill_repointed']} step(s)"
+              f" ({stats['dungeon_kill_far']} of them to a spawn more than "
+              f"{GUIDE_NPC_SPAWN_MATCH_RADIUS:g} yd from the step's own point), "
+              f"{stats['dungeon_kill_unspawned']} kept on an entry no map spawns, "
+              f"{stats['dungeon_kill_ambiguous']} left on one because two same-named "
+              f"spawns and no point to choose between them, "
+              f"{stats['dungeon_kill_no_db']} unchecked")
     if stats:
         print("click lines:",
               f"{stats['click_steps']} steps"
