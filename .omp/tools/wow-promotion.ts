@@ -209,7 +209,9 @@ const factory: CustomToolFactory = (pi) => {
     const callPattern = (key: string) =>
       `[A-Za-z_][A-Za-z0-9_:<>]*\\(\\s*"${key.replace(/\./g, "\\.")}"\\s*(sv)?\\s*,`;
     const vocabArgs = [...dist.keys()].map((k) => ["-e", callPattern(k)]).flat();
-    const ourArgs = ["-e", callPattern("Bot\\.[A-Za-z0-9_.]+")];
+    // A `Bot.*` literal is ours whether or not the dist documents it yet, so this one is a *raw*
+    // pattern: run through `callPattern` its own `\.` would be escaped again and match nothing.
+    const ourArgs = ["-e", '[A-Za-z_][A-Za-z0-9_:<>]*\\(\\s*"Bot\\.[A-Za-z0-9_.]+"\\s*(sv)?\\s*,'];
     // A key read through a getter but not yet documented - the standard shape, so catch it whatever
     // its prefix (the dist convention should make this empty; it is the series' safety net).
     const getterArgs = [
@@ -236,9 +238,31 @@ const factory: CustomToolFactory = (pi) => {
           add(hit[1]!, defaultExpr(content, (hit.index ?? 0) + hit[0].length), `${m[1]!}:${m[2]!}`);
     }
 
-    // Pass two: what our own patch series adds, any prefix - a key we add is ours to set whatever it
-    // is called. Added lines only: a `-` (removed) or context line carries the literal too, so a key
-    // a later patch dropped would be tracked as read while nothing reads it.
+    // Pass two: membership in what the tree *currently* reads - every dotted call literal, keys only
+    // (`-o`, so the output is the matches, not the 765 KB of logger and DB2 lines). The series pass
+    // below intersects with it: the series says which keys are *ours*, the tree says which are still
+    // read, which is what closes the diff-text hazard for good. Filtering `+` lines alone only covers
+    // a patch's own `-` line; a key patch A adds and patch B removes still sits on A's `+` line.
+    const treeLit = new Set<string>();
+    const litRun = await exec(
+      "grep",
+      [
+        "-r",
+        "-o",
+        "-E",
+        "--include=*.cpp",
+        "--include=*.h",
+        "-e",
+        '[A-Za-z_][A-Za-z0-9_:<>]*\\(\\s*"[A-Za-z][A-Za-z0-9_.]*\\.[A-Za-z0-9_.]+"\\s*(sv)?\\s*,',
+        `${TREE}/src`,
+      ],
+      signal,
+    );
+    if (litRun.code === 0 || litRun.code === 1)
+      for (const hit of litRun.out.matchAll(callRe)) treeLit.add(hit[1]!);
+
+    // Pass three: what our own patch series adds, any prefix - a key we add is ours to set whatever it
+    // is called. Added lines only, and then only if the tree still reads it.
     const p = await exec(
       "grep",
       [
@@ -258,9 +282,11 @@ const factory: CustomToolFactory = (pi) => {
         const content = m[3]!;
         if (!content.startsWith("+") || content.startsWith("+++")) continue;
         for (const hit of content.matchAll(callRe)) {
-          if (!dist.has(hit[1]!) && !hit[1]!.startsWith("Bot.")) continue;
-          series.add(hit[1]!);
-          add(hit[1]!, defaultExpr(content, (hit.index ?? 0) + hit[0].length), `patches/${m[1]!.split("/").pop()}:${m[2]!}`);
+          const key = hit[1]!;
+          if (!dist.has(key) && !key.startsWith("Bot.")) continue;
+          if (!read.has(key) && !treeLit.has(key)) continue; // stale: nothing reads it any more
+          series.add(key);
+          add(key, defaultExpr(content, (hit.index ?? 0) + hit[0].length), `patches/${m[1]!.split("/").pop()}:${m[2]!}`);
         }
       }
     }
