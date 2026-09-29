@@ -15,6 +15,8 @@
 #   ./client.sh <slice> enter-world [--wait SECS]
 #   ./client.sh <slice> logs [--which aurora|connection|general|client|launcher|all] [--grep RE] [--lines N]
 #   ./client.sh <slice> addon install | dump
+#   ./client.sh <slice> display headless|visible|host|wayland|sway
+#   ./client.sh <slice> vnc                 # the viewer command for the visible mode
 #   ./client.sh <slice> evidence <label> [--grep RE]
 #   ./client.sh <slice> exec <command...>
 #

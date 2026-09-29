@@ -9,22 +9,9 @@ Fetched 2026-09-24 from TrinityCore/tc-wiki @ 9bc42dab2d477cb7993518517f71e47b1c
 can lag the branch, so `trinitycore/src/server/scripts/Commands/*.cpp` plus the
 `auth.rbac_*` tables are authoritative for the source we build.
 
-Practical notes for this stack (verification without a game client):
-  * The list below does not say which commands accept a *console* caller. That is the
-    `Console::Yes`/`Console::No` flag in each command's table entry (and the invoking
-    account's RBAC permission). Console-capable, so they work from this host:
-      printf 'server info\n' | timeout 5 script -qec "docker attach wowmidnight-worldserver" /dev/null
-    (`script -qec` supplies the pty the console needs; `docker attach` otherwise
-    consumes stdin.)
-  * Commands that need a selected target/player, or a live client session, cannot be
-    used that way (`.gm on`, `.tele` on self, target-based `.character` subcommands).
-    The `.character <name> ...` subcommands that name their character explicitly do work.
-  * This stack's own `.bots login|logout|create|list|goal|rotation` are console-capable;
-    `.bots invite` is not (it needs an invoking player in a group) - use an in-game
-    `/invite`, or `Bot.AcceptInvites` + a human inviter.
-  * Nothing here can drive a *bot* session: bots receive no packets. Where a GM command
-    would be the verification tool, drive the equivalent core call on the bot's session
-    instead (the framework already does this for quest accept/turn-in and looting).
+How this stack uses the list (the console pty idiom, which commands take a console
+caller, the `.lookup item` trap): `AGENTS.md` -> *GM / console*. The `.bots` commands
+are not in this wiki copy at all - see `skill://wow-bot-commands`.
 -->
 
 ---

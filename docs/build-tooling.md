@@ -1,9 +1,8 @@
 # Build tooling: image builds vs the dev loop
 
-How long each kind of change takes, why, and which path to use. All numbers were
-measured on this machine (Ryzen 9 9950X3D, 32 threads) on 2026-09-25 against the
-bot-framework branch; they are wall-clock totals of the whole command, not
-estimates.
+How long each kind of change takes, why, and which path to use. All numbers are wall-clock
+totals of the whole command, not estimates, measured on this machine (Ryzen 9 9950X3D,
+32 threads, 2026-09-25, bot-framework branch).
 
 ## Three paths
 
@@ -12,47 +11,17 @@ estimates.
 | C++ (the normal bot work) | `./dev-loop.sh` — incremental build in a long-lived builder container, artifact-only deploy | **24 s** (3 s build, ~1 s deploy, 21 s worldserver restart) |
 | C++ (release / PR artifact) | `./build-trinitycore.sh` + `docker compose up -d --force-recreate worldserver bnetserver` | **~50 s** build (one file changed) up to ~120 s (cold ccache) + recreate |
 | SQL only (`sql/updates/**`) | `./dev-loop.sh --sql` — copy `sql/updates` into the container, restart so the auto-updater applies it | **~20 s** |
-| Config only (`configs/*.conf`) | `printf 'reload config\n' \| timeout 5 script -qec "docker attach wowmidnight-worldserver" /dev/null` | instant (`Bot.AutoLogin.*` is re-read with the roster, see below) |
+| Config only (`configs/*.conf`) | `printf 'reload config\n' \| timeout 5 script -qec "docker attach wowmidnight-worldserver" /dev/null` | instant (`Bot.AutoLogin.*` is re-read with the roster) |
 
 ## Where the time goes in an image build
 
 `docker/Dockerfile.trinitycore` copies the whole source tree into the builder stage
 (`COPY trinitycore/ ./`), so **every** build gets a *fresh* tree and `make` re-invokes
-the compiler for every translation unit. Measured on the last two builds:
+the compiler for every translation unit.
 
-| | first build (cold ccache, `sql` layer exported) | one file changed (warm ccache) |
-|---|---|---|
-| cmake configure + `cmake --build` + `cmake --install` (one RUN) | 75.8 s | **36.4 s** |
-| packaging (`cp -a contrib/Docker/.`, `cp -a sql`) | 0.6 s | 0.6 s |
-| runtime-stage COPYs | 0.8 s | ~0 s |
-| BuildKit export + unpack (6.47 GB image) | 34.6 s | ~0.8 s |
-| **wall clock** | **122 s** | **47.6 s** |
-
-`Building CXX object` + `Building C object` lines per build: **1589 + 76 = 1665**
-invocations, i.e. the entire tree, for a one-line change. The 4.2 GB `sql` tree that
-ships inside the image is what makes the export/unpack step expensive — but only when
-that layer changes; a C++-only change re-exports just the `bin/`/`lib/` layers (0.6 s).
-
-### ccache: what it does and does not do
-
-The builder has a persistent BuildKit cache mount for ccache, and `ccache --show-stats`
-prints cumulative numbers for the cache's whole lifetime, so a single build's ratio
-cannot be read off it. What the numbers do say:
-
-* `Cacheable calls: 16241 / 179876 (9.03 %)`, `Uncacheable calls: 163635 (90.97 %)`.
-* Almost all compiles go through the game/scripts PCH (`-DUSE_COREPCH=1`,
-  `-DUSE_SCRIPTPCH=1`), and ccache only caches a PCH-using compile when
-  `CCACHE_SLOPPINESS` contains `pch_defines,time_macros`. The Dockerfile now sets it
-  (`ENV CCACHE_SLOPPINESS=pch_defines,time_macros`) — before that, PCH compiles were
-  reported as uncacheable.
-* Even with ccache working, the 36.4 s build RUN for ~1665 invocations (~22 ms each,
-  consistent with cache hits rather than real compiles) is a *fixed* cost: make still
-  invokes every TU, cmake re-runs, the PCH is rebuilt and the binaries are relinked and
-  installed. ccache removes the compile work, not the per-build shell/IO work.
-
-**Conclusion:** ccache makes image builds tolerable but cannot make them incremental —
-a fresh tree always re-invokes every TU. Iteration wants a persistent build directory,
-which is what the dev loop provides.
+**Conclusion:** ccache makes image builds tolerable but cannot make them incremental — a
+fresh tree always re-invokes every TU. Iteration wants a persistent build directory, which
+is what the dev loop provides.
 
 ## The dev loop (`./dev-loop.sh`)
 
@@ -110,18 +79,6 @@ target), so the deployed binary is the build-tree object with a `+`-style dirty 
 only if the tree is dirty; and because a dev binary can never be byte-identical to the
 image's, the loop remembers the hash it last deployed (`build/deploy/.last-<bin>.md5`) so
 a cycle that did not change a binary's inputs neither copies nor restarts it.
-
-## Related fixes made while measuring
-
-* `local_sql_fixes/cpp/apply-patches.sh --check` defaulted to `--ref HEAD`. On the
-  `bots` branch HEAD already contains the framework, so every patch reported
-  "does not apply" — a broken-looking series from a perfectly good tree. The default is
-  now `origin/master` (falling back to HEAD), and a ref that already carries
-  `src/server/game/Bots/BotMgr.cpp` is rejected with an explanation instead of 35 git
-  errors. `-q` is now genuinely quiet (progress to `/dev/null`, `git apply`'s own
-  diagnostics still visible).
-* `worldserver --version` is the standard way to identify a running stack (see
-  *Build / run / verify* in `AGENTS.md`); the dev loop keeps it meaningful.
 
 ## Not implemented (ranked)
 

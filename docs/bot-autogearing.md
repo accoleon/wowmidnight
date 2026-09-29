@@ -1,20 +1,20 @@
 # Bot autogearing (design + compiled data)
 
 **Status:** data path implemented + verified 2026-09-25 (`tools/gear-compiler/`,
-`local_sql_fixes/characters/2026_09_25_03_characters_bot_gear.sql`); the runtime
-`BotGearMgr` is designed here and not written yet.
-**Companion:** [`bot-questing-strategy.md`](bot-questing-strategy.md) — the
-levelling route work this feeds loot into.
+`local_sql_fixes/characters/2026_09_25_03_characters_bot_gear.sql`); the runtime shipped as
+**patch 0041** (weapon-slot / off-hand / quest-reward rules: 0054) — `ROADMAP-done.md` items 4 and
+38, `docs/history/framework-log.md` *bot gear run*. This file owns the data contract and the rules
+the advisor implements.
+**Companion:** [`bot-questing-strategy.md`](bot-questing-strategy.md) — the levelling route work this
+feeds loot into.
 
 ## 1. Why
 
-A levelling bot loots (`BotLootMgr`, patch 0011) and auto-sells junk, but it
-never *wears* anything: a fresh bot fights to level 60 in its starting rags, so
-every level-appropriate mob takes far longer than it should and the "survives an
-unattended session" goal (M4) is out of reach. Deciding *whether* a dropped item
-is an upgrade for a specific class + spec is exactly what the ZygorGuidesViewer
-gear advisor already does, and the addon ships that data inside the client we
-already extract.
+A levelling bot loots (`BotLootMgr`, patch 0011) and auto-sells junk, but never *wears* anything: a
+fresh bot fights to level 60 in its starting rags, so every level-appropriate mob takes far longer
+than it should and the "survives an unattended session" goal (M4) is out of reach. Deciding
+*whether* a drop is an upgrade for a class + spec is what the ZygorGuidesViewer gear advisor already
+does, and the addon ships that data inside the client we extract.
 
 ## 2. What the addon provides
 
@@ -25,69 +25,33 @@ already extract.
 | `Item-Upgrades.lua` | `IsUpgrade` / `get_upgrade` (the equip decision), `ScanBagsForUpgrades`, `EquipFromBags` |
 | `Code-Retail/Item-ItemScore.lua` | `GetValidSlots` (inventory type → slot), `CanPlayerDualWield` |
 
-The statweights table has **53 rulesets**: 40 real specializations (13 classes;
-druid and demon hunter have 4, so `1480` = Devourer is included) plus one
-`[5] = "BEFORE CHOOSING SPEC"` ruleset per class.
+The statweights table has **53 rulesets**: 40 real specializations (13 classes; druid and demon
+hunter have 4, so `1480` = Devourer is included) plus one `[5] = "BEFORE CHOOSING SPEC"` ruleset per
+class. Ruleset index → spec id: index `1..4` is the class's specialization in
+`ChrSpecialization.OrderIndex` order, index `5` the pre-spec case; the compiler resolves both
+(index 5 → `100000 + class`), so **gear and rotation are keyed by the same id** —
+`BotRotationMgr::GetRotationSpec` returns the class baseline id below level 10 and the class default
+spec at 10+ (a specialization cannot be chosen before 10), and `BotGearMgr` scores with the matching
+ruleset.
 
-Ruleset index → spec id: index `1..4` is the class's specialization in
-`ChrSpecialization.OrderIndex` order, index `5` is the pre-spec case. The
-compiler resolves both (index 5 → `100000 + class`), so **gear and rotation are
-keyed by the same id**: `BotRotationMgr::GetRotationSpec` returns the class
-baseline id below level 10 and the class default spec at level 10+ (a
-specialization cannot be chosen before 10), and `BotGearMgr` scores with the
-matching ruleset.
+### 2.1 The rules the compiler mirrors
 
-### 2.1 Scoring (`ItemScore:GetItemScore`)
-
-```
-score = Σ  item_stat_value × weight[stat]            (unweighted stats → 0)
-      + armor × (weight.ARMOR      or whiteScoreWeight)
-      + dps   × (weight.DAMAGE_PER_SECOND or whiteScoreWeight)
-      + sockets (prismatic sockets add a gem score)
-whiteScoreWeight = min(positive weight) × 0.1
-```
-
-* `whiteScoreWeight` is how the addon keeps armor/DPS relevant for casters: a
-  ruleset that has no explicit ARMOR/DPS weight still values them slightly.
-* Armor types carry a **level limit** instead of a weight: `itemtypes[type] < 0`
-  means "acceptable until level `-limit`"; the score is then × 0.9 from level
-  `-limit` and × 0.5 from `-limit + 10` (the "grace period"). E.g. `CLOTH=-27`
-  on a druid: cloth is tolerated until 27, undervalued after, halved after 37.
-* `itemtypes[type] > 0` is a minimum level for that type (`TH_AXE=20` for an
-  elemental shaman: no two-handed axes before 20). A type with **no row is not
-  usable at all**, which is how the addon keeps a warrior out of cloth.
-* `primary` marks the class/spec primary stat (str/agi/int).
-
-### 2.2 Usability (`ItemScore:IsValidItem`)
-
-Cloaks are level-1 for everyone. Otherwise the type must be in `itemtypes`; a
-negative limit invalidates the item at `-limit`; a positive value is a minimum
-level. Then class restriction, spec restriction and item minimum level are
-checked. Quest items are "protected": `Upgrades:IsUpgrade` always equips them.
-
-### 2.3 Equip decision (`Upgrades:IsUpgrade` + `get_upgrade`)
-
-* Candidate must be scorable, valid, and not user-blacklisted.
-* Slots come from `InventoryType` (`get_slots_by_type`): 1H weapons → main hand
-  + off hand, 2H weapons → main hand, rings/trinkets → two slots, thrown →
-  off hand.
-* A 2-hand/1-hand mismatch against the item currently in that slot cancels the
-  swap.
-* No item equipped → always an upgrade. Equipped item of quality ≤ 1 with score
-  0 → any positive score wins. Otherwise the candidate must score **strictly
-  higher** than the equipped item.
-* Uniqueness (`CanUseUniqueItem`) is checked before equipping.
-* Dual-wield / Titan's Grip (`CanPlayerDualWield`): Frost DK, rogue, demon
-  hunter, Windwalker monk, Enhancement shaman, Feral/Guardian druid at level
-  10+; Fury warrior at 14+ with Titan's Grip (2-handers in both hands). Rogue
-  subtlety treats non-dagger 1-handers as off-hand only.
+The scoring formula (`weight[stat]`, `armor`/`dps` valued at `whiteScoreWeight = min(positive
+weight) × 0.1`), the armor-type **level limits** (`itemtypes[type] < 0` = "acceptable until level
+`-limit`", × 0.9 from `-limit`, × 0.5 from `-limit + 10` — `CLOTH=-27` on a druid; `> 0` = a minimum
+level, `TH_AXE=20` for an elemental shaman; **no row = not usable at all**), usability
+(`ItemScore:IsValidItem`; cloaks level-1 for everyone; quest items protected) and the equip decision
+(`Upgrades:IsUpgrade` + `get_upgrade`: scorable + valid + not blacklisted, slots from
+`InventoryType`/`get_slots_by_type`, a 2H/1H mismatch cancels the swap, no item equipped or quality
+≤ 1 at score 0 → upgrade, else **strictly higher**, uniqueness `CanUseUniqueItem`, dual-wield /
+Titan's Grip `CanPlayerDualWield`) are verbatim in `docs/history/framework-log.md`, *Moved out of
+docs/bot-autogearing.md (2026-09-28)*, with the worked examples.
 
 ## 3. What the server replaces the tooltip scan with
 
-The addon regex-scans item tooltips because a client addon has nothing else.
-TrinityCore builds a real `ItemTemplate` per item (from `Item.db2` +
-`ItemSparse.db2`; item data is *not* in the world DB) with everything the scoring
-needs:
+The addon regex-scans tooltips because a client addon has nothing else. TrinityCore builds a real
+`ItemTemplate` per item (from `Item.db2` + `ItemSparse.db2`; item data is *not* in the world DB) with
+everything the scoring needs:
 
 | Zygor datum | Server source |
 |---|---|
@@ -99,11 +63,9 @@ needs:
 | level / class restrictions | `RequiredLevel`, `AllowableClass`, `AllowableRace` |
 | uniqueness | `MaxCount`, `Itemset` |
 
-The Zygor key → core data mapping is committed in `characters.bot_gear_stat_map`
-and `characters.bot_gear_itemtype_map` (see the schema), so the runtime is
-data-driven: no Zygor key is hardcoded in C++.
-
-`ITEM_MOD_LIFESTEAL` does not exist on this branch, so the (inert, ±0.01)
+The Zygor key → core data mapping is committed in `characters.bot_gear_stat_map` and
+`characters.bot_gear_itemtype_map` (see the schema), so the runtime is data-driven: no Zygor key is
+hardcoded in C++. `ITEM_MOD_LIFESTEAL` does not exist on this branch, so the (inert, ±0.01)
 LIFESTEAL weight maps to `item_mod_type = 0`.
 
 ## 4. Compiled data (done)
@@ -113,94 +75,53 @@ tools/gear-compiler/compile_gear.py --check --coverage   # report only
 tools/gear-compiler/import-gear.sh                       # compile + import
 ```
 
-Verified 2026-09-25: `classes: 13, rulesets: 53, stat rows: 565, item-type rows:
-411`, imported into `characters`; every one of the 21 item-type keys matches real
-client items (`PLATE 2098 … WARGLAIVE 63`), and spot checks give
-`72 Fury → primary STRENGTH, STRENGTH 2.28, DPS 8.79, CLOTH/LEATHER/MAIL -27`,
-`64 Frost → primary INTELLECT`, `1480 Devourer` present.
+Verified 2026-09-25: `classes: 13, rulesets: 53, stat rows: 565, item-type rows: 411`, imported into
+`characters`; every one of the 21 item-type keys matches real client items (`PLATE 2098 … WARGLAIVE
+63`). The compiled data is derived from licensed addon content, is written to `build/gear/`
+(git-ignored) and is never committed.
 
-The compiled data is derived from licensed addon content, is written to
-`build/gear/` (git-ignored) and is never committed.
+## 5. Runtime (`BotGearMgr`, shipped as patch 0041)
 
-## 5. Runtime design (`BotGearMgr`, patch 0023 — not implemented yet)
+`sBotGearMgr` (`src/server/game/Bots/BotGearMgr.{h,cpp}`), ticked from `BotAI::UpdateAI()` next to
+`sBotRotationMgr->UpdateBot()`: `Load()` reads `bot_gear_ruleset` / `bot_gear_stat_weight` /
+`bot_gear_itemtype_weight` / `bot_gear_*_map`; `ScoreItem` / `IsUsable` / `IsUpgrade(bot, item,
+spec_id) → (slot, delta)` implement §2.1; `TryEquipUpgrades(bot)` scans the bags and equips the best
+candidate per slot, the replaced item going to a free bag slot or to `SellSurplus`. Hooks: after
+`BotLootMgr::LootCreature`, on login (level/gear changed while offline) and on level-up
+(`Player::GiveLevel` → `BotMgr`), plus the throttled `BotAI` scan. Equipping uses `Player::EquipItem`,
+so durability, enchant sockets, stats recalculation and the equipment update packet behave as for a
+human.
 
-New singleton `sBotGearMgr` in `src/server/game/Bots/BotGearMgr.{h,cpp}`, ticked
-from `BotAI::UpdateAI()` next to `sBotRotationMgr->UpdateBot()`:
-
-```
-Load()                     bot_gear_ruleset / bot_gear_stat_weight /
-                           bot_gear_itemtype_weight / bot_gear_*_map → memory
-ScoreItem(ItemTemplate*, spec_id)
-    Σ stat values × weight, armor/DPS at whiteScoreWeight (± explicit weight),
-    socket count × socket weight, then the armor-type level multiplier
-IsUsable(ItemTemplate*, Player*, spec_id)
-    type present in bot_gear_itemtype_weight, min-level/limit checks,
-    AllowableClass/RequiredLevel, CanUseItem()
-IsUpgrade(bot, item, spec_id) → (slot, delta)
-    target slot(s) from InventoryType; 2H/1H + dual-wield rules;
-    unique-equipped check; compare against the equipped item(s)
-TryEquipUpgrades(bot)      throttled scan of the bags, equip the best candidate
-                           per slot, replaced item → free bag slot or SellSurplus
-```
-
-Config (documented in `worldserver.conf.dist`):
-
-| Option | Default | Meaning |
-|---|---|---|
-| `Bot.AutoGear.Enabled` | `1` | Equip armour/weapon upgrades from the bags |
-| `Bot.AutoGear.MinQuality` | `1` | Ignore items below this quality |
-| `Bot.AutoGear.SellReplaced` | `1` | Auto-sell the replaced item instead of keeping it in the bags |
-
-Hooks: after `BotLootMgr::LootCreature` (an upgrade should be worn immediately,
-not after the next scan), on login (level/gear changed while offline), and on
-level-up (`Player::GiveLevel` → `BotMgr`), plus the throttled `BotAI` scan as a
-catch-all. Equipping uses the core path (`Player::EquipItem`) so durability,
-enchant sockets, stats recalculation and the equipment update packet behave
-exactly as for a human; the previous item is moved to a bag slot and, if the
-bags are full, sold through the existing `BotLootMgr::SellSurplus` path.
-
-Quest items are never sold (`SellSurplus` protects `ITEM_CLASS_QUEST` /
-`ITEM_CLASS_KEY` / `ITEM_FLAG_NO_USER_DESTROY` / heirloom quality / containers),
-and heirloom-quality items are ignored by scoring, which mirrors the addon's
-heirloom protection. Since patch 0062 the sale is the *advisor's* verdict rather
-than a quality ceiling: `SellSurplus` keeps anything `Evaluate` calls an upgrade
-or a `FutureUpgrade` (a type-level or required-level gate) and sells the rest, so
-the bags cannot silt up with duplicate or never-worn gear (roadmap item 43).
+Config: `Bot.AutoGear.Enabled` / `MinQuality` / `SellReplaced` (`worldserver.conf.dist`; the `Bot.*`
+reference is `skill://wow-bot-config`). `SellSurplus` (patch 0062) sells what the *advisor* calls
+unwearable, keeping anything `Evaluate` marks an upgrade or a `FutureUpgrade` — a type-level or
+required-level gate, roadmap item 43 — and never quest/key/protected items (`ITEM_CLASS_QUEST` /
+`ITEM_CLASS_KEY` / `ITEM_FLAG_NO_USER_DESTROY`), heirlooms or containers; heirloom-quality items are
+ignored by scoring.
 
 ### Known approximations
 
-* **Sockets/gems**: the addon adds a real gem score per prismatic socket from its
-  own gem database (`ItemScore:ScoreSocket`). We store the socket weights and
-  count sockets, but do not score individual gems; gems are not looted by
-  `BotLootMgr` anyway.
-* **Item-level scaling** (heirlooms, `ItemSparse` scaling) is not modelled; the
-  template values are used as-is.
-* **`caps`** (stat caps) exists only for Classic rulesets and is not compiled.
-* We score the *bag* item, so a low-quality item the bot is already wearing is
-  replaced only when the candidate is strictly better; no "keep a set for later"
-  logic.
+* **Sockets/gems**: the addon scores a real gem per prismatic socket from its own gem database
+  (`ItemScore:ScoreSocket`); we store the socket weights and count sockets but do not score
+  individual gems (`BotLootMgr` does not loot gems anyway).
+* **Item-level scaling** (heirlooms, `ItemSparse` scaling) is not modelled; template values are used
+  as-is. **`caps`** (stat caps) exists only for Classic rulesets and is not compiled.
+* We score the *bag* item, so a worn low-quality item is replaced only when the candidate is strictly
+  better; no "keep a set for later" logic.
 
-## 6. Verification plan (for the runtime)
+## 6. Verification
 
-1. Give a level-10 bot a bag item that is clearly better for its spec
-   (`.additem`-style console helper or a loot drop) and confirm the log line
-   `Bot 'X' equipped <item> (score a > b) in slot N` plus
-   `characters.character_inventory` showing the slot.
-2. Confirm the *wrong* item is refused: a cloth item for a warrior (type not in
-   `itemtypes`), an agility weapon for a Frost mage (`WAND`/`TH_STAFF` only), a
-   level-20 item for a level-10 bot.
-3. Confirm the armour-type transition: a level-30 druid stops considering cloth
-   (CLOTH limit -27) while a level-20 druid still does.
-4. Confirm no regression on an ungeared bot: `Bot.AutoGear.Enabled = 0` must
-   leave the equipment untouched.
+Verified live 2026-09-25 (patch 0041); the full record is `docs/history/framework-log.md` *bot gear
+run* — the equip line `Bot 'Levelbot' equipped MACE (item 781) in slot 15: score 5.1 > 3.4` with
+`character_inventory` agreeing, refusals by type (`MAIL`/`TH_AXE` for a frost mage, `MISCARM` for a
+holy paladin) and for non-equipment, a refused agility weapon for a Frost mage (`WAND`/`TH_STAFF`
+only) and a level-20 item for a level-10 bot, and `Bot.AutoGear.Enabled = 0` leaving the equipment
+untouched.
 
 ## 7. Roadmap
 
-| # | Milestone | Deliverable |
-|---|---|---|
-| **G0** | Compile the advisor data | ✅ 2026-09-25: `bot_gear*` tables, 53 rulesets / 565 stat weights / 411 item-type rows, coverage checked against `Item.db2` |
-| **G1** | Scoring + usability in C++ | `BotGearMgr::ScoreItem` / `IsUsable`, unit-smoke via `.bots gear <botname>` (prints the score of the item in a bag slot) |
-| **G2** | Equip upgrades from the bags | loot/login/level hooks, replaced item to bag or auto-sell, `Bot.AutoGear.*`, verified per §6 |
-| **G3** | Weapon-slot rules | dual-wield / Titan's Grip / rogue off-hand / relic + ranged slots, mirroring `Code-Retail/Item-ItemScore.lua` |
-| **G4** | Quest-reward and roll awareness | pick the *scored best* quest reward instead of the first one; greed/need on group loot |
-| **G5** | Protected list | per-item/per-set protection (`ItemScore.ProtectedGear` equivalent) plus a per-bot opt-out |
+**G0–G3 delivered** (patches 0041, 0054 — `ROADMAP-done.md` items 4 and 38): the compiled data, the
+scoring/usability C++ (`.bots gear <botname>` prints a bag item's score), the equip hooks and the
+weapon-slot rules. Open: **G4**'s greed/need half on group loot (the quest-reward half shipped as
+patch 0082, item 59) and **G5**, the protected list — per-item/per-set protection
+(`ItemScore.ProtectedGear` equivalent) plus a per-bot opt-out.

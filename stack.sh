@@ -21,9 +21,8 @@
 #   ./stack.sh list                        every slice stack and its state
 #   ./stack.sh live                        the LIVE stack: ports, binary, drift
 #   ./stack.sh status <name>               containers, branch, boss of the tree
-#   ./stack.sh client <name> <op...>       the slice's headless game client (forwards to ./client.sh:
-#                                          status|up|down|launch|shot|record|key|type|click|
-#                                          enter-world|logs|addon|exec - see docs/dev-stacks.md)
+#   ./stack.sh client <name> <op...>       the slice's headless game client (forwards to ./client.sh;
+#                                          `./client.sh --help` lists the ops - see docs/dev-stacks.md)
 #   ./stack.sh logs  <name> [worldserver|db|client]   follow the stack's log
 #   ./stack.sh console <name>              attach the worldserver pty console
 #   ./stack.sh exec  <name> <cmd...>       docker exec inside the worldserver
@@ -72,7 +71,6 @@ CLIENT_ADDONS_SRC="${CLIENT_ADDONS_SRC:-$ROOT/tools/client-testing/addons}"
 log()  { printf '\n=== %s ===\n' "$*"; }
 info() { printf '  %s\n' "$*"; }
 die()  { printf 'error: %s\n' "$*" >&2; exit 1; }
-have() { command -v "$1" >/dev/null 2>&1; }
 
 # The MySQL datadir is owned by the container's mysql user (uid 999, and its
 # subdirectories are mode 700), so the host user cannot read it: every operation
