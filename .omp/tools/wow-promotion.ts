@@ -34,7 +34,8 @@
  *     *and* the custom mounts (`local_sql_fixes/<db>` → `sql/custom/<db>`), because item 122's
  *     clashing `2026_09_27_01` id lived in the latter;
  *   * **a stray write on the live surface** - the outer repo's `git status --porcelain` is split by
- *     class: `configs/*.conf` (bind-mounted into the live worldserver), `docker-compose.yml` and
+ *     class: `configs/*.conf` (bind-mounted into the live worldserver), `docker-compose.yml`,
+ *     `local_sql_fixes/` (bind-mounted as `sql/custom/<db>`, which the DBUpdater reads) and
  *     `trinitycore/` (what the build reads) are **live-surface** and block, because a slice agent
  *     wrote its `Bot.Dungeon.Wipe*` keys into the live conf on 2026-09-29 and a `git add -A` records
  *     commit swept them in. A new tool file, a doc edit, a scratch file or the series `publish` just
@@ -390,7 +391,12 @@ const factory: CustomToolFactory = (pi) => {
           line,
           series: path === `${SERIES_DIR}/patch-index.tsv` || path.startsWith(`${SERIES_DIR}/patches/`),
           live:
-            /^configs\/.*\.conf$/.test(path) || path === "docker-compose.yml" || path.startsWith("trinitycore/"),
+            /^configs\/.*\.conf$/.test(path) || path === "docker-compose.yml" || path.startsWith("trinitycore/") ||
+            // `local_sql_fixes/<db>` is bind-mounted as `sql/custom/<db>` and the DBUpdater reads it, so an
+            // uncommitted file there can reach the live stack exactly as a conf change can. 2026-09-29: a
+            // slice wrote `local_sql_fixes/characters/…_03_….sql` (an id older than the applied stream, so it
+            // would be skipped silently) and the classification merely warned.
+            path.startsWith("local_sql_fixes/"),
         };
       })
       .filter((s) => !(s.path.startsWith("stacks/") && s.code.trim() === "??"));
@@ -553,7 +559,7 @@ const factory: CustomToolFactory = (pi) => {
     else {
       lines.push(
         `  ${d.strays.length} stray write(s): ${liveStrays.length} live-surface (refuses - this is how the 2026-09-29 live-conf leak would reach the stack), ${otherStrays.length} other (warned)`,
-        "  live-surface - the live stack's own inputs (configs/*.conf, docker-compose.yml, trinitycore/):",
+        "  live-surface - the live stack's own inputs (configs/*.conf, docker-compose.yml, trinitycore/, local_sql_fixes/):",
       );
       if (!liveStrays.length) lines.push("    (none)");
       for (const s of liveStrays) lines.push(`    ${s.line}`);
@@ -650,7 +656,7 @@ const factory: CustomToolFactory = (pi) => {
         `${liveStrays.length} live-surface stray write(s) in the outer repo (${liveStrays
           .slice(0, 5)
           .map((s) => s.path)
-          .join(", ")}${liveStrays.length > 5 ? ", …" : ""}): configs/*.conf is bind-mounted into the live worldserver and docker-compose.yml defines it - commit or revert, then retry`,
+          .join(", ")}${liveStrays.length > 5 ? ", …" : ""}): configs/*.conf, local_sql_fixes/ (mounts sql/custom/<db>) and docker-compose.yml are the live stack's inputs - commit or revert, then retry`,
       );
     if (d.conf.missing.length)
       out.push(
