@@ -35,14 +35,16 @@ exists for them.
 
 ## What the baseline measures, and the three places we look thin
 
-One measured detail, kept straight because a scout's phrasing had it wrong: the lock's `EntranceWorldSafeLocId`
-**is read and applied**. It is written by the update path (`InstanceLockMgr.cpp:365-366`) and two save statements
-(`:392`, `:427`; shared update `:416-417`), and consumed at `Map.cpp:3041`/`:3059` (seeding the instance script's
-`_entranceId` at instance construction) and `Player.cpp:20394` (the ladder's fallback). What the lock's *load*
-does not do is read the column back — both SELECTs carry `(instanceId, data, completedEncountersMask)` and
-`(guid, mapId, lockId, instanceId, difficulty, data, completedEncountersMask, expiryTime, extended)` — so after a
-boot the value is 0 until something writes it. That is precisely why patch 0214's areatrigger rung is the
-load-bearing one: it does not depend on the lock.
+One measured detail, set straight because two readings collided here at first — and the *scout was right*: the
+lock's `EntranceWorldSafeLocId` **is consumed at runtime**. It is written by the update path
+(`InstanceLockMgr.cpp:365-366`) and two save statements (`:392`, `:427`; shared update `:416-417`), and read at
+`Map.cpp:3041`/`:3059` (seeding the instance script's `_entranceId` at instance construction) and
+`Player.cpp:20394` (the ladder's fallback). What the lock's **load** does not do is read the column back — both
+SELECTs carry `(instanceId, data, completedEncountersMask)` and `(guid, mapId, lockId, instanceId, difficulty,
+data, completedEncountersMask, expiryTime, extended)` — so after a boot the value is 0 until something writes it.
+"Written but not read back at startup" and "consumed at three sites" are both true of *different* things; only the
+first is about persistence. That is precisely why patch 0214's areatrigger rung is the load-bearing one: it does
+not depend on the lock.
 
 The three places we look thin:
 
@@ -140,6 +142,70 @@ snapshot of it, which is what makes it the interesting one).
 **What that settles:** nothing else entrance-shaped to port from the WotLK line, and a concrete, causal
 improvement to our own exit path that our current design would otherwise have missed.
 
-_(Voidspark is still sweeping; its section lands here when it reports.)_
+**Voidspark** (scout, 2026-09-29; HEAD `cb13b0d29096` — "Release 12.1 startup crash fix pack 1.0.2", upstream
+`github.com/Nasris8583/Voidspark`, cloned ~2026-09-26; **TrinityCore 12.1.0 / client build 69404 at source
+revision `4b7f8f62124c`** — the same core generation as ours, one patch level behind).
+
+**Method trap, for anyone mining this repo again.** Voidspark is a *packaging* repo: **no `src/` tree on disk**,
+only `patches/0001-Port-Playerbot-V2-to-TrinityCore-12.1.0.69404.patch` (11.7 MB, 290 779 lines, 572 files).
+`grep` over that file stops at ~4 MB (~line 124k) while its core hunks sit past line 266k, so every core fact
+below was read by line-range on the patch. A grep-only sweep of Voidspark silently reads nothing.
+
+*Server side: stock plus nothing.* The finder places a party at `lfg_dungeon_template.position_x/y/z`, with the
+`areatrigger_teleport.PortLocID` → `world_safe_locs` fallback **applied at load** inside `LFGMgr::LoadLFGDungeons`
+("No teleport coords in database, load from areatriggers") — the same pair we have, so no mechanism to port. It sets
+and consumes **no `InstanceScript` entrance** (the patch touches no `Instances/*` file, contains no instance script
+and no `SetEntranceLocation` call) and it **does not touch the same-map exit no-op**.
+
+*What it does instead is bot policy, not a core fix:* on `dungeon_complete()` (not in combat, not casting, no human
+inside) a bot leaves through a nearby game object whose `teleport_dest_map != here` (5 y interact, else walk to
+30 y and interact), else `can_hearth()` → `hearth()`, else park — exiting *before* the LFG teardown instead of being
+teleported out. On a dungeon death it runs a corpse run: release to the graveyard, walk the ghost back to the
+**portal** (`MapEntry::GetEntrancePos`, Map.db2 `CorpseMapID` + entrance x/y) and rely on TC's server-side
+auto-resurrect on portal re-entry, with a 25 s `SpiritResurrect` fallback. The corpse run is the mechanism rejected
+here on 2026-09-29 as too error-prone, and our 0214 revive-at-the-entrance is the stronger answer; the exit ladder
+sidesteps the no-op rather than fixing it.
+
+*The five things actually worth taking*, ranked, each verified absent or unanalogued in our tree:
+
+1. **A server-side post-teleport off-mesh rescue** — `PostTeleportSnap` / `SafeNearTeleport` / `SnapToGround` /
+   `NearestNavPoint`. Absent from our `Bots/` layer, and the exact fix for a bot that lands on an off-mesh
+   `world_safe_locs` entrance and then fights `move_blocked`. **This is a seam patch 0214 opened**: reviving a bot
+   *at* the entrance trades the corpse run for a teleport to a position nothing verifies is on the mesh.
+2. **The generator's entrance handling** — a cylinder search (`SNAP_RINGS` × `SNAP_ZS`) invoked *only* when the raw
+   entrance is `FARFROMPOLY_START`, ranked by forward status then proximity, plus a `MESH GAP` / `ENTRANCE
+   DISCONNECT` classifier and a write gate that never wipes a validated route: a per-map, navmesh-verified entrance
+   anchor and a diagnosis vocabulary we have no analogue of.
+3. **`MAP_STEP_OVERRIDE = {33: (12.0, 14.0)}`** — the pattern for a per-map route-data override, whose trigger is
+   the runtime's >15 y off-mesh-jump false positive on SFK's cell→Silverlaine leg.
+4. **`playerbot_nav_links`** — verified, hot-reloadable DB traversal links threaded through the chain. We have the
+   validator (item 224's `dev-tools/nav-links/`) but nothing hot-reloadable feeding a run.
+5. Two cheap anchors: `BotAI::inside_entrance_*` (the first observed in-instance position, for wipe-regroup — the
+   mined tree had to fix its own rule because it read the *parent-map* ghost port instead), and
+   `MapEntry::GetEntrancePos` as the "outside of this instance's portal" primitive.
+
+*One clarification of our own earlier note:* the "snap the LFG entrance to the mesh" line in
+`voidspark-findings.md` is about a **walking crumb**, not an entrance — the generator reads the same
+`lfg_dungeon_template` row, snaps it, writes it as `seq=0` of `playerbot_dungeon_routes`, and the server consumes it
+as route waypoint 0 for the boss navigator. Nothing sets an entrance from it.
+
+## What the survey concludes
+
+- **The mechanism is settled, and our patch 0214 is the family's only entrance improvement.** All four mines resolve
+  doors the way we do (the WotLK tree, the pre-migration way); none has `Player::GetDungeonEntrance`, none sets an
+  `InstanceScript` entrance, none computes the rolling completed-encounters entrance. So both unexercised hooks in the
+  baseline are unimplemented *upstream*, not mistuned here — and on this evidence they are not worth implementing
+  for their own sake.
+- **Item 205 has no upstream fix to borrow** (RoleplayCore and stefalwow hit the identical same-map no-op; Voidspark
+  and AzerothCore-wotlk sidestep it in their bot layer rather than fixing it), but **AzerothCore-wotlk's entry-point
+  hygiene names the cause** — capture an off-instance target, clear before resolving, never keep a stale in-instance
+  one — and that is with the `DungeonEnd` slice now.
+- **One tempting import is a trap** (stefalwow's `lfg_dungeon_template`: 12.x placeholders at (10,10,0) pass our
+  zero-check and would beat the correct areatrigger target), and one apparent entrance feature is something else
+  (Voidspark's generator snap is a route anchor, not an entrance).
+- **The gap the survey did find is at the seam 0214 opened:** reviving a bot *at* the entrance teleports it to a
+  world-safe position nothing verifies is on the navmesh, and we have no post-teleport rescue — Voidspark does
+  (`PostTeleportSnap` and friends). That, its navmesh-verified entrance anchor, and its hot-reloadable nav links are
+  the candidates to number.
 
 
