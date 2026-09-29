@@ -217,3 +217,4 @@ number	subject	files	adds	dels	date	area	paths
 0216	[PATCH] Shaman: bind Voltaic Blaze's Flame Shock application to its real effect (roadmap item 2, stage B)	1	14	1	2026-09-29	src/server/scripts/Spells	src/server/scripts/Spells/spell_shaman.cpp
 0217	[PATCH] Characters: carry the elemental Voltaic Blaze pair as data (roadmap item 2, stage A)	1	79	0	2026-09-29	sql/updates/characters/master	sql/updates/characters/master/2026_09_29_92_characters_bot_rotation_elemental_voltaic_blaze.sql
 0218	[PATCH] LFG: a re-queued group is moved into its run, not only handed the state (roadmap item 199)	1	30	5	2026-09-29	src/server/game/DungeonFinding	src/server/game/DungeonFinding/LFGMgr.cpp
+0219	[PATCH] world: a Dungeon Finder entrance for the eight modern 5-man dungeons	1	168	0	2026-09-29	sql/updates/world/master	sql/updates/world/master/2026_09_29_98_world_khaz_algar_lfg_entrances.sql
