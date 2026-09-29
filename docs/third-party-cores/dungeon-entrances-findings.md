@@ -200,9 +200,20 @@ as route waypoint 0 for the boss navigator. Nothing sets an entrance from it.
   and AzerothCore-wotlk sidestep it in their bot layer rather than fixing it), but **AzerothCore-wotlk's entry-point
   hygiene names the cause** — capture an off-instance target, clear before resolving, never keep a stale in-instance
   one — and that is with the `DungeonEnd` slice now.
-- **One tempting import is a trap** (stefalwow's `lfg_dungeon_template`: 12.x placeholders at (10,10,0) pass our
-  zero-check and would beat the correct areatrigger target), and one apparent entrance feature is something else
-  (Voidspark's generator snap is a route anchor, not an entrance).
+- **One tempting import is a trap — and the stranding it looked irrelevant to is real.** stefalwow's
+  `lfg_dungeon_template` (1557 rows) would override correct trigger targets with 12.x placeholders at (10,10,0):
+  the loader's fallback fires only when a row is `x=y=z=0`, and (10,10,0) passes. But the earlier claim here that
+  "nothing is stranded" was wrong, and the mistake is instructive: the loader's lockout line uses the `sql.sql`
+  logger, which writes to **`logs/worldserver/DBErrors.log`**, not the `Server.log` this survey grepped. That file
+  carries **1210** `cant find areatrigger for map …` lines, including 7 for map 2648 (The Rookery), 7 for 2649
+  (Priory), 6 for 2651 (Darkflame Cleft), 6 for 2652 (The Stonevault), 7 for 2660 (Ara-Kara), 6 for 2661
+  (Cinderbrew Meadery), 6 for 2669 (City of Threads) and 6 for 2830 (Eco-Dome Aldani). So **eight of the ten modern
+  dungeons are locked out of every finder pool** — a specific join is filtered and no random category expands to
+  them — because they have neither an authored `lfg_dungeon_template` row nor an entrance trigger whose
+  `world_safe_locs` sits on their map (`areatrigger_teleport` has 344 rows, and only maps 34 and 90 have linked
+  entrances among those checked). The two that work — **The Azure Vault** (6 rows) and **Ruby Life Pools** (7) —
+  are the two the TDB authors. The fix is therefore the *correct* rows (or the entrance world-safes + triggers),
+  never stefalwow's placeholders.
 - **The gap the survey did find is at the seam 0214 opened:** reviving a bot *at* the entrance teleports it to a
   world-safe position nothing verifies is on the navmesh, and we have no post-teleport rescue — Voidspark does
   (`PostTeleportSnap` and friends). That, its navmesh-verified entrance anchor, and its hot-reloadable nav links are

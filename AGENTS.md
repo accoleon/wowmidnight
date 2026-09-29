@@ -21,7 +21,10 @@ mines (proprietary repacks, third-party forks), and their write-ups are
 `docs/third-party-cores/*-findings.md`; refresh the checkouts with the
 **`wow-update-third-party-cores` tool** (`.omp/tools/wow-update-third-party-cores.ts` - it fetches
 all five and updates the clean ones; `status` reports without writing, and it knows this project's
-checkouts rather than guessing). **These mines are read privately and never distributed, so a
+checkouts rather than guessing). **Mining trap (2026-09-29):** Voidspark is a *packaging* repo - no
+`src/` tree on disk, only `patches/0001-Port-Playerbot-V2-to-TrinityCore-12.1.0.69404.patch` (11.7 MB,
+~290k lines) - and `grep` over that file stops at ~4 MB while its core hunks sit past line 266k, so a
+grep-only sweep of it reads *nothing*. Read it by line range. **These mines are read privately and never distributed, so a
 licence is not a gate on what we port from them**: an analysis says what the code *is* and how it
 maps onto ours, not what copying it would require. `dev-tools/wowdb2` = client-data queries.
 
