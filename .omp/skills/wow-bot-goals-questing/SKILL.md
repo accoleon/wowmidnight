@@ -106,5 +106,6 @@ Data contract, when the compiler is next touched:
 Runtime policies that bite: `Bot.Dungeon.GuideChat` speaks the step and the role-addressed tactics
 (one speaker per role, the tank is the voice); `Bot.Dungeon.GuideWalkTimeoutSeconds` bounds a step
 with no progress; `Bot.Dungeon.MaxPackSize` decides which boss rooms can be opened at all (a room of
-5-6 refuses every pull at the default 3 - 21 984 pass-overs in one run, and the boss's step then times
-out at 8 yd).
+5 now opens at the default 5, but a 6-14 creature room still refuses every pull - 21 984 pass-overs in
+one run at the old default 3, and the boss's step then times out at 8 yd; the cluster, not the cap, is
+roadmap item 206).

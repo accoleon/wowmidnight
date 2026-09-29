@@ -31,7 +31,11 @@ const RULES: { test: (cmd: string) => boolean; why: string }[] = [
     why: "streaming/unbounded server logs",
   },
   {
-    test: (c) => /\b(?:cat|less|more|head|tail|bat)\b[^|]*DBErrors\.log/.test(c),
+    test: (c) =>
+      /\b(?:cat|less|more|head|tail|bat)\b[^|]*DBErrors\.log/.test(c) &&
+      // ... unless the command redirects or writes a heredoc: appending a doc block that merely
+      // quotes the filename is not a read of the firehose.
+      !/(?:>>?|<<)/.test(c),
     why: "DBErrors.log* is megabytes of repeating world-data validation noise",
   },
   {
@@ -52,8 +56,9 @@ export default function hook(pi: HookAPI): void {
         reason:
           `noise-guard: ${rule.why}. Cheaper: \`grep -rn <pat> <dir>\` with an explicit directory ` +
           `(e.g. trinitycore/src/server/game/Bots, docs/, .omp/skills), \`grep -c\` for a count, ` +
-          `\`./stack.sh logs <slice>\` / \`--since <epoch>\` / \`--tail N\` for logs, the \`wow_client\` tool ` +
-          `for the game client, and \`artifact://\`/a file for anything bulky. ` +
+          `\`./stack.sh logs <slice>\` / \`--since <epoch>\` / \`--tail N\` for logs, the \`wow_stack\` tool ` +
+          `for a slice (bounded \`logs\`/\`console\`) and \`wow_client\` for the game client, and ` +
+          `\`artifact://\`/a file for anything bulky. ` +
           `Ask the user if you really need the raw stream.`,
       };
     }

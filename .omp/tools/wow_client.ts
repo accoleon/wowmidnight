@@ -14,7 +14,8 @@ const factory: CustomToolFactory = (pi) => ({
   name: "wow_client",
   label: "WoW client",
   description:
-    "Drive a slice stack's headless WoW client. Ops: status | launch | enter-world | shot | record | " +
+    "Drive a slice stack's headless WoW client. Ops: status | up | down | restart | launch | " +
+    "enter-world | shot | record | " +
     "key | type | click | logs | addon | display | vnc | exec. `launch` starts the launcher (auto-login " +
     "from login.txt) and waits until the client holds the world socket (~20 s); `enter-world` presses " +
     "Return and waits for characters.online; `shot` returns a PNG path (read it to see the screen); " +
@@ -24,7 +25,7 @@ const factory: CustomToolFactory = (pi) => ({
   parameters: pi.zod.object({
     slice: pi.zod.string().describe("slice name, as in `./stack.sh list`"),
     op: pi.zod
-      .enum(["status", "launch", "enter-world", "shot", "record", "key", "type", "click", "logs", "addon", "display", "vnc", "exec"])
+      .enum(["status", "up", "down", "restart", "launch", "enter-world", "shot", "record", "key", "type", "click", "logs", "addon", "display", "vnc", "exec"])
       .describe("which client.sh op to run"),
     args: pi.zod
       .array(pi.zod.string())

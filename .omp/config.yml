@@ -1,5 +1,14 @@
 # Project-scoped omp settings for wowmidnight.
 #
+# modelRoles (project scope; global roles still cover the rest):
+#   slice - the `slice` task agent (.omp/agents/slice.md). Slice work is mechanical: stand the
+#           stack up, edit the worktree, build with ./dev-loop.sh --stack, read the bounded logs,
+#           commit, tear down. Flash at the lowest of its three efforts (low/high/max) is what that
+#           costs least while still following the checklist. Raise it to :high when a slice task
+#           turns into real debugging.
+modelRoles:
+  slice: deepseek/deepseek-flash:low
+#
 # This workstation stack is driven entirely from the shell: builds via
 # ./build-trinitycore.sh / ./dev-loop.sh, live state via `docker exec ... mysql`,
 # `docker logs`, `logs/worldserver/*.log` and the worldserver console (`proc://`).
