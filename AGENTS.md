@@ -281,6 +281,12 @@ records commit swept them in; they were reverted. `wow-integration` and `wow-pro
 this rule: a **live-surface** stray (`configs/*.conf`, `docker-compose.yml`, a dirty `trinitycore/`)
 refuses, and every other stray is printed with its path and warned about.
 
+**An explicit path is not enough when a subagent is editing that file.** 2026-09-29: the
+stray-classification bullets landed in *this* file between the `git add AGENTS.md` and the commit, so a
+rename commit carried them under a message that did not mention them — the right content, the wrong
+record. Read the *staged diff* (`git diff --cached --stat`, or the file itself) before committing a file
+a live subagent may hold, and when it is mid-write, wait for its report instead of staging around it.
+
 **A fresh slice's cloned `characters` DB has an empty `bot_dungeon_guide`** (the template is stale
 there), so a slice that must run the *compiled* dungeon guides has to import them first —
 `docker exec wowmidnight-db mysqldump -uroot -ptrinitycore --no-create-info --insert-ignore
