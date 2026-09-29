@@ -206,6 +206,10 @@ as route waypoint 0 for the boss navigator. Nothing sets an entrance from it.
 - **The gap the survey did find is at the seam 0214 opened:** reviving a bot *at* the entrance teleports it to a
   world-safe position nothing verifies is on the navmesh, and we have no post-teleport rescue — Voidspark does
   (`PostTeleportSnap` and friends). That, its navmesh-verified entrance anchor, and its hot-reloadable nav links are
-  the candidates to number.
+  the candidates to number. **Decided 2026-09-29: all five declined** (none selected) — so the survey's answer to
+  "do the mines have an entrance fix we are missing?" is **no**, and the off-mesh risk named above stays recorded
+  here, unmitigated, rather than queued as work. The one entrance item the survey produced *besides* the mines is
+  ROADMAP item 209's open core half (the LFG same-map exit no-op), which the `DungeonEnd` slice surfaced by pushing
+  back on a mis-scoped handoff.
 
 
