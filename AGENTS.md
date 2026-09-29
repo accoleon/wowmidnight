@@ -87,10 +87,12 @@ tracks each as presented / answered / deferred so no choice is ever restated as 
 
 ## State (2026-09-29)
 
-The series is **215 patches** at `bots` `b16e8dfdaf0e`, published and committed here, and still applies
+The series is **218 patches** at `bots` `42cafe390489`, published and committed here, and still applies
 cleanly to `origin/master` (`edabc454d0`; the local `master` is level with it). The live image and
-worldserver run `TrinityCore rev. b16e8dfdaf0e` (bots branch, verified 2026-09-29) — that master plus the whole series. The batch last
-promoted: **item 221's one strategy interface (0215)** with the re-homed rotation-strategy schema
+worldserver run `TrinityCore rev. 42cafe390489` (bots branch, verified 2026-09-29) — that master plus the whole series. The batch last
+promoted: **item 2's stages A+B (0216/0217 - the Voltaic Blaze binding and its pair of condition rows) and
+item 199 (0218, a re-queued LFG group is moved into its run, not only handed the state)**, on top of
+**item 221's one strategy interface (0215)** with the re-homed rotation-strategy schema
 (`characters 89` + `90` — the schema had to be re-homed out of an already-applied file, or the promoted
 worldserver would have crash-looped on an unknown column) and the boss-spawn placement fix (`world 97`, three
 spawns snapped to the floor the client stands on). Then the previous batch: the pack cap default 5 (0200), the departure teleport that lands every member outside the
@@ -107,14 +109,14 @@ boot applied that batch's world/characters SQL (see the Database row).
 
 | Component | Status |
 |---|---|
-| Source (`trinitycore/`) | ✅ `origin/master` `edabc454d0`; framework on `bots` `b16e8dfdaf0e`, a **215-patch** series that applies cleanly |
-| Image / live `worldserver` | ✅ `trinitycore/trinitycore:local`, built 2026-09-29 from the series (`bots` `b16e8dfdaf0e`); the live banner reads `TrinityCore rev. b16e8dfdaf0e` (bots branch) — **image == live == that rev** |
+| Source (`trinitycore/`) | ✅ `origin/master` `edabc454d0`; framework on `bots` `42cafe390489`, a **218-patch** series that applies cleanly |
+| Image / live `worldserver` | ✅ `trinitycore/trinitycore:local`, built 2026-09-29 from the series (`bots` `42cafe390489`); the live banner reads `TrinityCore rev. 42cafe390489` (bots branch) — **image == live == that rev** |
 | Per-slice stacks (parallel agents) | ✅ `./stack.sh` + `./dev-loop.sh --stack` + `./work.sh integrate\|promote` (`docs/dev-stacks.md`) — portless, btrfs-reflinked DB clones |
 | Client slice | ✅ a slice can run a **headless game client** on its own server (item 190/192; `skill://wow-client-slice`) |
 | Client-data queries | ✅ `dev-tools/wowdb2` + the `wow_db2` tool: 374 DB2 layouts, drift-checked |
 | MySQL 8.0 (`wowmidnight-db`) | ✅ running, healthy |
 | worldserver / bnetserver | ✅ running, `worldserver-daemon` **ready**; realm "Trinity" registered |
-| Databases (auth/characters/world/hotfixes) | ✅ auto-updated; auth accepts build **69933** (also 69875/69814) — `auth.realmlist.gamebuild` = 69933, `build_info` carries it. The 2026-09-29 batch applied at boot: world `50`, `60`, `70`-`78`, `80`-`88`, `90`-`95` + characters `80` (each present in its DB's `updates`); the evening promote then applied world `97`, characters `89` + `90`, and auth `90` (each in its DB's `updates`) |
+| Databases (auth/characters/world/hotfixes) | ✅ auto-updated; auth accepts build **69933** (also 69875/69814) — `auth.realmlist.gamebuild` = 69933, `build_info` carries it. The 2026-09-29 batch applied at boot: world `50`, `60`, `70`-`78`, `80`-`88`, `90`-`95` + characters `80` (each present in its DB's `updates`); the evening promotes then applied world `97`, characters `89` + `90` + `92`, and auth `90` (each in its DB's `updates` - `92` is item 2's Voltaic pair, and the live `bot_rotation` now holds 571 `native` + 24 `voidspark` rows) |
 | Client (`client/`) | ✅ btrfs reflink copy of the live client, **12.1.0.69933** (`./update-client.sh --check`) |
 | Client data | ✅ extracted from 69933: `dbc` (1125 files), `maps`, `vmaps`, `mmaps` (17 GB, 27,856 tiles), `cameras`, `gt`; pre-69933 copies kept as `data/{dbc,cameras,gt}.69814` |
 | Pathfinding | ✅ `mmap.enablePathFinding = 1` |
