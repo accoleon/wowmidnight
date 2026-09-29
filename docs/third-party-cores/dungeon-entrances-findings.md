@@ -33,12 +33,24 @@ map 2648 -> 100067  11.x Dungeon - The Rookery ...
 So 0214's resolve is not a data-gap workaround for these maps: the trigger → `PortLocID` → world-safe chain
 exists for them.
 
-## The three places we look thin (the survey's targets)
+## What the baseline measures, and the three places we look thin
 
-1. **The rolling entrance is unimplemented.** `InstanceScript::ComputeEntranceLocationForCompletedEncounters(mask)`
-   returns `nullopt` (`Instances/InstanceScript.cpp:561` is the only implementation), yet `Map.cpp:3175/3197`
-   feed its result into `InstanceLockUpdateEvent` as encounters complete — i.e. the instance-lock entrance is
-   *meant* to move with progress, and in our tree it never does.
+One measured detail, kept straight because a scout's phrasing had it wrong: the lock's `EntranceWorldSafeLocId`
+**is read and applied**. It is written by the update path (`InstanceLockMgr.cpp:365-366`) and two save statements
+(`:392`, `:427`; shared update `:416-417`), and consumed at `Map.cpp:3041`/`:3059` (seeding the instance script's
+`_entranceId` at instance construction) and `Player.cpp:20394` (the ladder's fallback). What the lock's *load*
+does not do is read the column back — both SELECTs carry `(instanceId, data, completedEncountersMask)` and
+`(guid, mapId, lockId, instanceId, difficulty, data, completedEncountersMask, expiryTime, extended)` — so after a
+boot the value is 0 until something writes it. That is precisely why patch 0214's areatrigger rung is the
+load-bearing one: it does not depend on the lock.
+
+The three places we look thin:
+
+1. **The rolling entrance is never computed.** `InstanceScript::ComputeEntranceLocationForCompletedEncounters(mask)`
+   returns `nullopt` (`Instances/InstanceScript.cpp:561` is the only implementation), while `Map.cpp:3175/3197`
+   feed its result into `InstanceLockUpdateEvent` as encounters complete — the lock's entrance is *meant* to move
+   with progress and in our tree it never does. Not to be confused with the paragraph above: that value is applied,
+   this one is never produced.
 2. **No script ever sets an entrance.** `SetEntranceLocation`/`SetTemporaryEntranceLocation` are declared and
    unused; a retail-shaped instance script sets the entrance for its own map, and `_temporaryEntranceId`
    exists precisely for a scripted interval.
@@ -92,10 +104,42 @@ was broken after 12.1` — the same 12.x base as ours, and the nearest model of 
 - Dead in both trees: `MapEntry::GetEntrancePos` (the DB2 `CorpseMapID`/`Corpse.X/Y` primitive), the only
   script-free per-map entrance primitive either tree carries.
 
-**What that settles:** nothing to port from stefalwow for entrances, and one plausible-looking import is now known
-to be harmful. If a future item wants per-dungeon *authored* entry points (better placed than a trigger's target),
-the rows have to be authored or sourced elsewhere — not copied from that table.
+- **What a ported or authored table would add** (if a future item wants it): *deliberate* per-dungeon entry
+  points rather than whatever target the map's entrance trigger happens to carry, plus `requiredItemLevel`
+  (ours defaults to 0). Today neither is needed: our fallback places correctly, and our loader locks nothing out.
 
-_(AzerothCore-wotlk and Voidspark are still sweeping; their sections land here when they report.)_
+**AzerothCore-wotlk** (scout, 2026-09-29; `mod-playerbots/azerothcore-wotlk` branch `Playerbot`, HEAD
+`7f12e89ee5f467a50e62eba1d525eac7dc953d03`, a depth-1 clone taken 2026-09-29 by
+`wow-update-third-party-cores`; **WotLK 3.3.5a**, actively maintained — a *different era* from ours, not a stale
+snapshot of it, which is what makes it the interesting one).
+
+*Null on the whole entrance surface, with one behavioural difference worth porting.*
+
+- It has **no `EntranceLocation` concept at all**: `SetEntranceLocation`, `SetTemporaryEntranceLocation`,
+  `ComputeEntranceLocationForCompletedEncounters`, `GetEntranceLocation`, `PortLocID` and `world_safe_locs` have
+  **zero hits in its entire `src/`**. Its answer to "where is this dungeon's door" is three WotLK-era mechanisms:
+  `areatrigger_teleport` with **in-table coordinates** (the pre-migration schema), `graveyard_zone` plus
+  `Map.dbc entrance_map/entrance_x/y` for releases, and a **dedicated persisted LFG entry point**
+  (`character_entry_point`) for exits.
+- **The port candidate — entry-point hygiene, which addresses the *cause* of our same-map exit no-op** (item 205):
+  their exit target is never `dungeon->map`'s coordinates. `LFGMgr::TeleportPlayer(player, true)` does
+  `if (player->GetMapId() == uint32(dungeon->map)) player->TeleportToEntryPoint();` — the same-map case is
+  exactly the one that gets the entry point. `Player::TeleportToEntryPoint()` reads
+  `m_entryPointData.joinPos`, clears it, and falls back to homebind; `SetEntryPoint()` re-captures when the
+  stored point is invalid and **clears to MAPID_INVALID before resolving**, then resolves
+  `GetClosestGraveyard(...)` — which for an instance map returns a graveyard on the dungeon's **entrance map**,
+  so the destination is off-instance *by construction* and a failed resolve cannot leave a stale in-instance
+  target. For us this is **not a drop-in**: `TeleportToEntryPoint`, `SetEntryPoint`, `m_entryPointData` and
+  `character_entry_point` have **zero hits** in our tree — the mechanism would have to be added; the *hygiene*
+  (resolve off-instance, never keep a stale in-instance target) is what transfers, and two resolves already
+  exist here: `ObjectMgr::GetGoBackTrigger` (the parent-map exit trigger, confirmed by the stefalwow scout) and
+  a graveyard/`world_safe_locs` on the entrance map. Handed to the `DungeonEnd` slice while it is designing
+  that fix, with the trap that `GetDungeonEntrance()`'s world-safe for map 34 (3599) is **on map 34 itself** —
+  a revive point, not an exit target.
+
+**What that settles:** nothing else entrance-shaped to port from the WotLK line, and a concrete, causal
+improvement to our own exit path that our current design would otherwise have missed.
+
+_(Voidspark is still sweeping; its section lands here when it reports.)_
 
 

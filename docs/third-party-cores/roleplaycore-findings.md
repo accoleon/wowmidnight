@@ -120,16 +120,16 @@ our series both append to the same enum tail, the same packet-declaration block,
 switch:
 
 ```c
-// WorldSession.h, hunk 2 (ours = left, theirs = fork) - the markers below are quoted as they appear in
-// the fork's own merge output; this file has no unresolved merge of its own.
-<<<<<<< ours
+// WorldSession.h, hunk 2 (ours = left, theirs = fork) - the markers below are quoted as they appear in the
+// fork's own merge output, indented so no tool (or reader) mistakes them for a live conflict in this file.
+    <<<<<<< ours
         class ChromieTimeSelectExpansion;
-=======
+    =======
         class PerksProgramReqestPendingRewards;
         class FactionSelect;
         ...
         class ChromieTimeSelectExpansion;
->>>>>>> theirs
+    >>>>>>> theirs
 ```
 
 …with **one genuine collision**: `RBAC.h`. The fork adds `RBAC_PERM_COMMAND_* = 1002 …` (`1. auth
