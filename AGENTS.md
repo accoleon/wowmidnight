@@ -316,11 +316,20 @@ there), so a slice that must run the *compiled* dungeon guides has to import the
 `docker exec wowmidnight-db mysqldump -uroot -ptrinitycore --no-create-info --insert-ignore
 --single-transaction characters bot_dungeon_guide bot_guide_map bot_guide_next bot_guide_step |
 docker exec -i <slice-db> mysql -uroot -ptrinitycore characters` — then restart the worldserver so
-`BotGuideMgr::Load` reads them (`Bot guide manager loaded … 198 dungeon guide(s) keyed by instance map`). Without it
+`BotGuideMgr::Load` reads them (`Bot guide manager loaded … 198 dungeon guide(s) keyed by instance map`). The
+**rotation** table is stale there too, and the *live* DB — not the series — is what carries either: a fresh slice
+booted `549 step(s)` and `0 dungeon guide(s)` until `tools/rotation-compiler/import-rotations.sh` (571 rows) and
+`tools/guide-compiler/import-routes.sh` (172 510 `bot_guide_step` rows, 289 `bot_dungeon_guide` rows over 198 maps)
+were run against the *slice's* DB (2026-09-29). Without it
 the run silently uses the proximity pack finder and is not the live stack's behaviour.
 
 ## Traps
 
+- **A self-queued bot run only forms if the pool's Chromie Time era covers the dungeon's.** The finder's own lock
+  map applies to the self-queue candidate filter (item 198), so a pool in era `df` asking for a Classic dungeon
+  (The Stockade, LFG id 12) answers `Only 0/5 bots could be seated for the dungeon 12 queue: … 5 outside its era`.
+  `.bots chromietime <bot> classic` is **refused** — no Chromie record's own era is classic; `cata` (record 5,
+  mask `0x9`) is the timeline that covers it (2026-09-29).
 - **A `characters` row is a snapshot, not live state.** TrinityCore writes it at specific points: the
   periodic save (`Player::Update` → `SaveToDB()`, `Player.cpp:1035`; interval `PlayerSaveInterval`,
   `worldserver.conf.dist:393`, 90000 ms, the first randomised to `[45 s, 135 s]`, `Player.cpp:18558`),

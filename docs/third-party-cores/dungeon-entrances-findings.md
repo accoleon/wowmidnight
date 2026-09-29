@@ -214,13 +214,24 @@ as route waypoint 0 for the boss navigator. Nothing sets an entrance from it.
   entrances among those checked). The two that work — **The Azure Vault** (6 rows) and **Ruby Life Pools** (7) —
   are the two the TDB authors. The fix is therefore the *correct* rows (or the entrance world-safes + triggers),
   never stefalwow's placeholders.
-- **The gap the survey did find is at the seam 0214 opened:** reviving a bot *at* the entrance teleports it to a
-  world-safe position nothing verifies is on the navmesh, and we have no post-teleport rescue — Voidspark does
-  (`PostTeleportSnap` and friends). That, its navmesh-verified entrance anchor, and its hot-reloadable nav links are
-  the candidates to number. **Decided 2026-09-29: all five declined** (none selected) — so the survey's answer to
-  "do the mines have an entrance fix we are missing?" is **no**, and the off-mesh risk named above stays recorded
-  here, unmitigated, rather than queued as work. The one entrance item the survey produced *besides* the mines is
-  ROADMAP item 209's open core half (the LFG same-map exit no-op), which the `DungeonEnd` slice surfaced by pushing
-  back on a mis-scoped handoff.
+* **A random queue is not filled itself — its *selected* dungeon is.** Verified in the client data: a random
+  *category* carries `TypeID=6` and `MapID=-1` (`LFGDungeons` 258 "Random Classic Dungeon", 259/260, …), so it has
+  no dungeon to place a party in; the loader's fallback is guarded by `dungeon.type != LFG_TYPE_RANDOM`
+  (`LFGMgr.cpp:300`), so a random entry is never filled — it can only ever be a pool. The entries that *do* carry
+  coordinates are the **specific** ones (`TypeID=1`, grouped into the pools by `GroupID`/`RandomID`: the Azure
+  Vault's `2332`/`2333`/`2334`/`2335`/`2498`/`3148`), and the party is placed on the coords of whichever specific
+  entry the proposal resolved to. That is what made "Random Dragonflight dungeon" land correctly.
+* **Which source filled the Azure Vault — stated precisely, because two of them coincide.** Its six specific ids
+  each carry an authored `lfg_dungeon_template` row at `(-5050.5, 1024.6, 594.2)`, and its map's entrance
+  world-safe (`100022 "10.x Dungeon - The Azure Vault - Entrance"`) sits at exactly the same point. So the
+  *placement* alone cannot tell the two apart; the **loader's order can** — the fallback runs only when a row is
+  absent or `x=y=z=0`, and this row is present, so the row is the source. (The ROADMAP line about "the Midnight
+  LFG rows have no `lfg_dungeon_template` entry" is about the *Midnight* dungeons, which is exactly why eight of
+  them are locked out; The Azure Vault is a Dragonflight one and does have its rows.)
+* **The trigger fallback is real where a trigger is linked, and the 18 zero-coordinate rows all work.** Checked
+  against the lockout log: of the 18 authored-with-zero-coords rows, **0** appear in `DBErrors.log` — their maps'
+  entrance triggers resolve, so the fallback fills them correctly (that is what the Stockade/Gnomeregan links at
+  maps 34/90 illustrate). The stranding is specific to the modern maps, which have *neither* a row nor a linked
+  trigger: 50 specific entries over 8 maps, 7/7/6/6/7/6/6/6.
 
 
