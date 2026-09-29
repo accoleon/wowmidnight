@@ -9,10 +9,12 @@
 -- condition layer (`bot_rotation_condition`) and class defaults
 -- (`bot_rotation_spec`).
 --
---   bot_rotation            ordered spell priority list per specialization
+--   bot_rotation            ordered spell priority list per specialization,
+--                           per strategy
 --   bot_rotation_condition  hand-authored gates for individual spells
 --   bot_rotation_spec       default rotation spec per class
---   character_bot_rotation  per-character persisted override
+--   character_bot_rotation  per-character persisted override (spec + strategy)
+--   bot_strategy            the strategies and their combat-policy rules
 --
 -- Idempotent: safe for the worldserver auto-updater to re-apply.
 
@@ -25,8 +27,12 @@ CREATE TABLE IF NOT EXISTS `bot_rotation` (
   -- abilities use their real SkillLineAbility/SpellLevels level; spec/talent
   -- abilities are floored at the specialization unlock level (10).
   `min_level`  TINYINT UNSIGNED NOT NULL DEFAULT 1,
+  -- Which strategy this step belongs to (roadmap item 221). `native` is the
+  -- compiled Single Button Assistant ladder (tools/rotation-compiler, which
+  -- replaces only its own rows); any other value is a hand-authored ladder.
+  `strategy`   VARCHAR(32) NOT NULL DEFAULT 'native',
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uq_bot_rotation_step` (`spec_id`, `step_index`),
+  UNIQUE KEY `uq_bot_rotation_step` (`strategy`, `spec_id`, `step_index`),
   KEY `idx_bot_rotation_spell` (`spell_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
@@ -42,7 +48,35 @@ PREPARE bot_rotation_stmt FROM @bot_rotation_alter;
 EXECUTE bot_rotation_stmt;
 DEALLOCATE PREPARE bot_rotation_stmt;
 
+-- Upgrade an existing bot_rotation table created before the strategy key
+-- (roadmap item 221). Every existing row is the compiled ladder, i.e. `native`.
+SET @bot_rotation_strategy_col := (
+  SELECT COUNT(*) FROM information_schema.columns
+  WHERE table_schema = DATABASE() AND table_name = 'bot_rotation' AND column_name = 'strategy');
+SET @bot_rotation_strategy_alter := IF(@bot_rotation_strategy_col = 0,
+  'ALTER TABLE `bot_rotation` ADD COLUMN `strategy` VARCHAR(32) NOT NULL DEFAULT ''native'' AFTER `spell_id`',
+  'SELECT 1');
+PREPARE bot_rotation_strategy_stmt FROM @bot_rotation_strategy_alter;
+EXECUTE bot_rotation_strategy_stmt;
+DEALLOCATE PREPARE bot_rotation_strategy_stmt;
+
+-- ... and into the step key, so two strategies can each carry the step indexes
+-- they want (the ladder is a priority list per strategy).
+SET @bot_rotation_strategy_key := (
+  SELECT COUNT(*) FROM information_schema.statistics
+  WHERE table_schema = DATABASE() AND table_name = 'bot_rotation'
+    AND index_name = 'uq_bot_rotation_step' AND column_name = 'strategy');
+SET @bot_rotation_strategy_key_alter := IF(@bot_rotation_strategy_key = 0,
+  'ALTER TABLE `bot_rotation` DROP INDEX `uq_bot_rotation_step`, ADD UNIQUE KEY `uq_bot_rotation_step` (`strategy`, `spec_id`, `step_index`)',
+  'SELECT 1');
+PREPARE bot_rotation_strategy_key_stmt FROM @bot_rotation_strategy_key_alter;
+EXECUTE bot_rotation_strategy_key_stmt;
+DEALLOCATE PREPARE bot_rotation_strategy_key_stmt;
+
 CREATE TABLE IF NOT EXISTS `bot_rotation_condition` (
+  -- The strategy the row belongs to (roadmap item 221), first because it is the
+  -- key: the same (spec, spell) may be gated differently by two strategies.
+  `strategy`            VARCHAR(32)      NOT NULL DEFAULT 'native',
   `spec_id`             INT UNSIGNED     NOT NULL,
   `spell_id`            INT UNSIGNED     NOT NULL,
   -- 0 = none, 1 = current victim, 2 = self, 3 = a party member that needs the
@@ -80,10 +114,23 @@ CREATE TABLE IF NOT EXISTS `bot_rotation_condition` (
   `max_power`           SMALLINT UNSIGNED NOT NULL DEFAULT 0,
   -- 1 = the victim must be casting an interruptible spell right now (interrupts)
   `target_casting`      TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  -- Out-of-melee gate (roadmap item 221): the step only fires while the bot is at
+  -- least this many yards from its own target (`BotRotationCondition::MinRange`).
+  -- Voidspark's ranged engage (`Heroic Throw`) and gap closers (`Charge`,
+  -- `Intercept`) carry it; 0 = no gate.
+  `min_range`           FLOAT            NOT NULL DEFAULT 0,
+  -- The pile-on OR clause (roadmap item 221): with at least `pile_targets`
+  -- hostile units within 10 yd of the step's target, the step is *also* allowed
+  -- while the bot is at or below `self_hp_max_pile` percent health - the second
+  -- window beside the (AND-ed) `self_hp_max` one. Voidspark's pre-emptive
+  -- cooldowns are exactly this shape: "Shield Wall at <= 35 %, or a heavy pile
+  -- while HP is still high". 0 = no such clause.
+  `pile_targets`        TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  `self_hp_max_pile`    TINYINT UNSIGNED NOT NULL DEFAULT 0,
   -- 0 = any time, 1 = in combat only, 2 = out of combat only
   `in_combat`           TINYINT UNSIGNED NOT NULL DEFAULT 1,
   `enabled`             TINYINT UNSIGNED NOT NULL DEFAULT 1,
-  PRIMARY KEY (`spec_id`, `spell_id`)
+  PRIMARY KEY (`strategy`, `spec_id`, `spell_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- Upgrade an existing bot_rotation_condition table created before the interrupt
@@ -143,6 +190,76 @@ PREPARE bot_rotation_condition_target_timer_stmt FROM @bot_rotation_condition_ta
 EXECUTE bot_rotation_condition_target_timer_stmt;
 DEALLOCATE PREPARE bot_rotation_condition_target_timer_stmt;
 
+-- Upgrade an existing bot_rotation_condition table created before the strategy
+-- key (roadmap item 221): the column, then the primary key it belongs to.
+SET @bot_rotation_cond_strategy_col := (
+  SELECT COUNT(*) FROM information_schema.columns
+  WHERE table_schema = DATABASE() AND table_name = 'bot_rotation_condition' AND column_name = 'strategy');
+SET @bot_rotation_cond_strategy_alter := IF(@bot_rotation_cond_strategy_col = 0,
+  'ALTER TABLE `bot_rotation_condition` ADD COLUMN `strategy` VARCHAR(32) NOT NULL DEFAULT ''native'' FIRST',
+  'SELECT 1');
+PREPARE bot_rotation_cond_strategy_stmt FROM @bot_rotation_cond_strategy_alter;
+EXECUTE bot_rotation_cond_strategy_stmt;
+DEALLOCATE PREPARE bot_rotation_cond_strategy_stmt;
+
+SET @bot_rotation_cond_strategy_key := (
+  SELECT COUNT(*) FROM information_schema.statistics
+  WHERE table_schema = DATABASE() AND table_name = 'bot_rotation_condition'
+    AND index_name = 'PRIMARY' AND column_name = 'strategy');
+SET @bot_rotation_cond_strategy_key_alter := IF(@bot_rotation_cond_strategy_key = 0,
+  'ALTER TABLE `bot_rotation_condition` DROP PRIMARY KEY, ADD PRIMARY KEY (`strategy`, `spec_id`, `spell_id`)',
+  'SELECT 1');
+PREPARE bot_rotation_cond_strategy_key_stmt FROM @bot_rotation_cond_strategy_key_alter;
+EXECUTE bot_rotation_cond_strategy_key_stmt;
+DEALLOCATE PREPARE bot_rotation_cond_strategy_key_stmt;
+
+-- Upgrade an existing bot_rotation_condition table created before the
+-- out-of-melee range gate (roadmap item 221).
+SET @bot_rotation_min_range := (
+  SELECT COUNT(*) FROM information_schema.columns
+  WHERE table_schema = DATABASE() AND table_name = 'bot_rotation_condition' AND column_name = 'min_range');
+SET @bot_rotation_condition_range_alter := IF(@bot_rotation_min_range = 0,
+  'ALTER TABLE `bot_rotation_condition` ADD COLUMN `min_range` FLOAT NOT NULL DEFAULT 0 AFTER `target_casting`',
+  'SELECT 1');
+PREPARE bot_rotation_condition_range_stmt FROM @bot_rotation_condition_range_alter;
+EXECUTE bot_rotation_condition_range_stmt;
+DEALLOCATE PREPARE bot_rotation_condition_range_stmt;
+
+-- ... and the pile-on clause columns (roadmap item 221).
+SET @bot_rotation_pile_targets := (
+  SELECT COUNT(*) FROM information_schema.columns
+  WHERE table_schema = DATABASE() AND table_name = 'bot_rotation_condition' AND column_name = 'pile_targets');
+SET @bot_rotation_condition_pile_alter := IF(@bot_rotation_pile_targets = 0,
+  'ALTER TABLE `bot_rotation_condition` ADD COLUMN `pile_targets` TINYINT UNSIGNED NOT NULL DEFAULT 0 AFTER `min_range`, ADD COLUMN `self_hp_max_pile` TINYINT UNSIGNED NOT NULL DEFAULT 0 AFTER `pile_targets`',
+  'SELECT 1');
+PREPARE bot_rotation_condition_pile_stmt FROM @bot_rotation_condition_pile_alter;
+EXECUTE bot_rotation_condition_pile_stmt;
+DEALLOCATE PREPARE bot_rotation_condition_pile_stmt;
+
+-- The strategies themselves (roadmap item 221): one row per strategy, the
+-- combat-policy half that is not a spell in a ladder. Every column but the three
+-- flags is NULL-able, and NULL means "this strategy does not overrule it, take
+-- the `Bot.Assist.*` config key" - so the conf still documents the default the
+-- `native` strategy plays, and a strategy overrules only where it decided to.
+--
+--   threat_ceiling        Bot.Assist.ThreatCeiling (one enemy)
+--   threat_ceiling_aoe    Bot.Assist.ThreatCeilingAoe (several at once)
+--   wait_for_attack_ms    Bot.Assist.WaitForAttack (the pull grace)
+--   hold_tank_swing       whether the ceiling also holds the tank (0 on both)
+--   peel_taunt            the engine's class-taunt peel (`BotAI::TryTankTaunt`)
+--   out_of_melee_ladder   run the ladder while out of melee reach of the victim
+CREATE TABLE IF NOT EXISTS `bot_strategy` (
+  `name`                VARCHAR(32)      NOT NULL,
+  `comment`             VARCHAR(255)     NOT NULL DEFAULT '',
+  `threat_ceiling`      FLOAT            NULL,
+  `threat_ceiling_aoe`  FLOAT            NULL,
+  `hold_tank_swing`     TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  `wait_for_attack_ms`  INT              NULL,
+  `peel_taunt`          TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  `out_of_melee_ladder` TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  PRIMARY KEY (`name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE IF NOT EXISTS `bot_rotation_spec` (
   `class`   TINYINT UNSIGNED NOT NULL,
   `spec_id` INT UNSIGNED     NOT NULL,
@@ -151,10 +268,26 @@ CREATE TABLE IF NOT EXISTS `bot_rotation_spec` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS `character_bot_rotation` (
-  `guid`    BIGINT UNSIGNED NOT NULL,
-  `spec_id` INT UNSIGNED    NOT NULL DEFAULT 0,
+  `guid`     BIGINT UNSIGNED NOT NULL,
+  `spec_id`  INT UNSIGNED    NOT NULL DEFAULT 0,
+  -- The per-bot strategy override (roadmap item 221): '' = follow
+  -- `Bot.Rotation.Strategy`. It lives in the same row as the spec because the two
+  -- are one operator decision (".bots rotation"/".bots strategy").
+  `strategy` VARCHAR(32)     NOT NULL DEFAULT '',
   PRIMARY KEY (`guid`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Upgrade an existing character_bot_rotation table created before the strategy
+-- override.
+SET @character_bot_rotation_strategy := (
+  SELECT COUNT(*) FROM information_schema.columns
+  WHERE table_schema = DATABASE() AND table_name = 'character_bot_rotation' AND column_name = 'strategy');
+SET @character_bot_rotation_strategy_alter := IF(@character_bot_rotation_strategy = 0,
+  'ALTER TABLE `character_bot_rotation` ADD COLUMN `strategy` VARCHAR(32) NOT NULL DEFAULT '''' AFTER `spec_id`',
+  'SELECT 1');
+PREPARE character_bot_rotation_strategy_stmt FROM @character_bot_rotation_strategy_alter;
+EXECUTE character_bot_rotation_strategy_stmt;
+DEALLOCATE PREPARE character_bot_rotation_strategy_stmt;
 
 -- Default rotation spec per class, used when the bot's real specialization has
 -- no compiled rotation.
@@ -194,7 +327,7 @@ INSERT INTO `bot_rotation_spec` (`class`, `spec_id`, `comment`) VALUES
 -- (the worldserver updater re-applies this file on change, the generated one is
 -- imported by tools/rotation-compiler/import-rotations.sh).
 DELETE FROM `bot_rotation_condition`
-  WHERE `spec_id` = 72 AND `spell_id` IN (6673, 6343, 190411, 1719, 107574, 184367, 227847, 5308);
+  WHERE `strategy` = 'native' AND `spec_id` = 72 AND `spell_id` IN (6673, 6343, 190411, 1719, 107574, 184367, 227847, 5308);
 INSERT INTO `bot_rotation_condition`
   (`spec_id`, `spell_id`, `target_type`, `min_targets`, `max_targets`, `self_aura`, `self_aura_missing`,
    `target_aura`, `target_aura_missing`, `target_hp_max`, `target_hp_min`, `self_hp_max`, `self_hp_min`,
@@ -226,7 +359,7 @@ INSERT INTO `bot_rotation_condition`
 --      drop completely).
 -- The remaining drafts (proc/aura windows, hero-talent steps, charge capping) are
 -- review-only: a proc aura a talent-less bot never gets would disable the ability.
-DELETE FROM `bot_rotation_condition` WHERE `spec_id` = 258 AND `spell_id` IN (32379);
+DELETE FROM `bot_rotation_condition` WHERE `strategy` = 'native' AND `spec_id` = 258 AND `spell_id` IN (32379);
 INSERT INTO `bot_rotation_condition`
   (`spec_id`, `spell_id`, `target_type`, `min_targets`, `max_targets`, `self_aura`, `self_aura_missing`,
    `target_aura`, `target_aura_missing`, `target_hp_max`, `target_hp_min`, `self_hp_max`, `self_hp_min`,
