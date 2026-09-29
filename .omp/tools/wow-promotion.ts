@@ -13,10 +13,13 @@
  *   * **the drift triple** (branch tip / image binary / live binary) - so "is the live stack
  *     running what `bots` says?" is one screen, not three commands;
  *   * **the missing-live-conf-key scan** - `configs/worldserver.conf` is bind-mounted into the live
- *     worldserver, and a `Bot.*` key the tree's code reads but the conf does not set floods
- *     `Missing name …` WARNs *per read* (`ConfigMgr::GetValueDefault`, unthrottled).
- *     `Bot.Dungeon.EndingSeconds` was read every ending-phase tick and absent on 2026-09-29. This
- *     scan never edits the conf; it prints the exact lines to add;
+ *     worldserver, and a key the code reads but the conf does not set floods `Missing name …` WARNs
+ *     *per read* (`ConfigMgr::GetValueDefault`, unthrottled). `Bot.Dungeon.EndingSeconds` was read
+ *     every ending-phase tick and absent on 2026-09-29; `Death.DungeonReviveAtEntrance` (patch 0214,
+ *     read in `Player::RepopAtGraveyard`) came from the series and is a `Death.*` key, so the `Bot.*`
+ *     sweep could not see it. The scan therefore covers every key the *patch series* reads whatever
+ *     its prefix, and reports our keys' C++ symbol defaults as unresolved rather than as a value to
+ *     paste (pasting the symbol `atoi`s to 0). This scan never edits the conf; it prints the lines;
  *   * **the `sql/updates` id scan** - a migration id that is not newer than the newest applied row
  *     in that database is **skipped silently**, and if the new binary prepares a statement using
  *     its column the worldserver crash-loops (`Could not prepare statements of the Character
@@ -80,8 +83,8 @@ type Binaries = { image: string; live: string };
 type Failure = { name: string; count: string };
 type StackRow = { slice: string; branch: string; state: string };
 type Stray = { code: string; path: string; line: string; series: boolean; live: boolean };
-type KeyMiss = { key: string; def: string; sites: string[] };
-type ConfScan = { readKeys: number; confKeys: number; missing: KeyMiss[]; error: string | null };
+type KeyMiss = { key: string; def: string; defSource: "dist" | "literal" | "symbol"; sites: string[] };
+type ConfScan = { readKeys: number; seriesKeys: number; confKeys: number; missing: KeyMiss[]; error: string | null };
 type SqlScan = {
   db: string;
   source: string; // `sql/updates/<db>/master` or `local_sql_fixes/<db> (sql/custom/<db>)`
@@ -135,43 +138,94 @@ const factory: CustomToolFactory = (pi) => {
   const mysqlOut = async (db: string, sql: string, signal?: AbortSignal) =>
     exec("docker", ["exec", LIVE_DB, "mysql", ...DB_USER, "-N", "-B", db, "-e", sql], signal);
 
-  /** Every `Bot.*` key the tree's code reads, with its default and its read site. */
-  async function confKeys(signal?: AbortSignal): Promise<{ read: Map<string, KeyMiss>; error: string | null }> {
+  /** The default expression a getter call passes, walked to its matching `)` so a nested
+      `Clamp(int32(X), 0, 300)` default is taken whole, not cut at the first paren. */
+  function defaultExpr(content: string, after: number): string {
+    let depth = 1;
+    for (let i = after; i < content.length; i++) {
+      const ch = content[i];
+      if (ch === "(") depth++;
+      else if (ch === ")" && --depth === 0) return content.slice(after, i).trim().slice(0, 80);
+    }
+    return content.slice(after).trim().slice(0, 80);
+  }
+
+  /** The tree's own conf template - what an unresolved C++ symbol's value actually is, from the
+      code's own list. */
+  async function distDefaults(signal?: AbortSignal): Promise<Map<string, string>> {
+    const r = await exec(
+      "grep",
+      ["-hE", "^[A-Za-z][A-Za-z0-9_.]*[[:space:]]*=", `${TREE}/src/server/worldserver/worldserver.conf.dist`],
+      signal,
+    );
+    const map = new Map<string, string>();
+    for (const line of r.out.split("\n")) {
+      const hit = /^\s*([A-Za-z][A-Za-z0-9_.]*)\s*=\s*(.*?)\s*$/.exec(line);
+      if (hit) map.set(hit[1]!, hit[2]!);
+    }
+    return map;
+  }
+
+  /**
+   * Every config key the code reads, with its default and read site: the `Bot.*` sweep over the tree
+   * *plus* every key the patch series reads, whatever its prefix.
+   *
+   * The series half exists because a key we add is ours to set no matter what it is called.
+   * `Death.DungeonReviveAtEntrance` (patch 0214, read in `Player::RepopAtGraveyard` and by a bot's
+   * own recovery) is a core `Death.*` key, so the `Bot.*` sweep could not see it and the live conf
+   * shipped without it - exactly the `Missing name …` flood this scan exists to prevent.
+   *
+   * The default is the *dist's* value when the key is documented there. Our own keys' call-site
+   * defaults are C++ symbols (`BOT_DUNGEON_WIPE_DEATHS`), and printing one as the value to paste is
+   * how a `Bot.Dungeon.WipeDeaths = 0` gets written by hand (`ConfigMgr` `atoi`s it to 0).
+   */
+  async function confKeys(
+    signal?: AbortSignal,
+  ): Promise<{ read: Map<string, KeyMiss>; series: number; error: string | null }> {
+    const dist = await distDefaults(signal);
+    const read = new Map<string, KeyMiss>();
+    const add = (key: string, def: string, site: string) => {
+      const distValue = dist.get(key);
+      const defSource: KeyMiss["defSource"] = distValue ? "dist" : /^[A-Z][A-Z0-9_]*$/.test(def) ? "symbol" : "literal";
+      const entry = read.get(key);
+      if (!entry) read.set(key, { key, def: distValue ?? def, defSource, sites: [site] });
+      else if (entry.sites.length < 3) entry.sites.push(site);
+    };
+
+    // Half one: the `Bot.*` sweep over the tree (the shape that has been exercised).
     const pattern = '[A-Za-z_][A-Za-z0-9_:<>]*\\(\\s*"Bot\\.[A-Za-z0-9_.]+"\\s*,';
     const r = await exec("grep", ["-rnE", "--include=*.cpp", "--include=*.h", pattern, `${TREE}/src`], signal);
-    if (r.code !== 0 && r.code !== 1) return { read: new Map(), error: r.err || `grep exited ${r.code}` };
+    if (r.code !== 0 && r.code !== 1) return { read: new Map(), series: 0, error: r.err || `grep exited ${r.code}` };
 
-    const read = new Map<string, KeyMiss>();
     const keyRe = /[A-Za-z_][A-Za-z0-9_:<>]*\(\s*"(Bot\.[A-Za-z0-9_.]+)"\s*,/g;
     for (const line of r.out.split("\n")) {
       const m = /^([^:]+):(\d+):(.+)$/.exec(line);
       if (!m) continue;
-      const file = m[1]!;
-      const lineno = m[2]!;
       const content = m[3]!;
-      for (const hit of content.matchAll(keyRe)) {
-        const key = hit[1]!;
-        // The call's own `(` opened just before the literal; walk to its matching `)` so a nested
-        // `Clamp(int32(X), 0, 300)` default is taken whole, not cut at the first paren.
-        const after = (hit.index ?? 0) + hit[0].length;
-        let depth = 1;
-        let end = content.length;
-        for (let i = after; i < content.length; i++) {
-          const ch = content[i];
-          if (ch === "(") depth++;
-          else if (ch === ")" && --depth === 0) {
-            end = i;
-            break;
-          }
+      for (const hit of content.matchAll(keyRe))
+        add(hit[1]!, defaultExpr(content, (hit.index ?? 0) + hit[0].length), `${m[1]!}:${m[2]!}`);
+    }
+
+    // Half two: what our own patch series reads, any prefix.
+    const seriesRe = /[A-Za-z_][A-Za-z0-9_:<>]*\(\s*"([A-Za-z][A-Za-z0-9_.]*\.[A-Za-z0-9_.]+)"\s*,/g;
+    const p = await exec(
+      "grep",
+      ["-rnE", "--include=*.patch", 'Get[A-Za-z]*Default\\("', "local_sql_fixes/cpp/patches"],
+      signal,
+    );
+    const series = new Set<string>();
+    if (p.code === 0 || p.code === 1) {
+      for (const line of p.out.split("\n")) {
+        const m = /^([^:]+):(\d+):(.+)$/.exec(line);
+        if (!m) continue;
+        const content = m[3]!;
+        for (const hit of content.matchAll(seriesRe)) {
+          series.add(hit[1]!);
+          add(hit[1]!, defaultExpr(content, (hit.index ?? 0) + hit[0].length), `patches/${m[1]!.split("/").pop()}:${m[2]!}`);
         }
-        const def = content.slice(after, end).trim().slice(0, 80);
-        const entry = read.get(key);
-        if (entry) {
-          if (entry.sites.length < 3) entry.sites.push(`${file}:${lineno}`);
-        } else read.set(key, { key, def, sites: [`${file}:${lineno}`] });
       }
     }
-    return { read, error: null };
+    return { read, series: series.size, error: null };
   }
 
   async function gather(signal?: AbortSignal): Promise<SnapshotResult> {
@@ -281,7 +335,8 @@ const factory: CustomToolFactory = (pi) => {
 
     // ---- the missing-live-conf-key scan (the `Missing name …` WARN trap) ----------------------
     const scanned = await confKeys(signal);
-    const confRun = await exec("grep", ["-oE", "^[[:space:]]*Bot\\.[A-Za-z0-9_.]+[[:space:]]*=", "configs/worldserver.conf"], signal);
+    // Every key the live conf *sets*, whatever its prefix - a `Death.*` key the series adds counts.
+    const confRun = await exec("grep", ["-oE", "^[[:space:]]*[A-Za-z][A-Za-z0-9_.]*[[:space:]]*=", "configs/worldserver.conf"], signal);
     const confSet = new Set(
       confRun.out
         .split("\n")
@@ -290,6 +345,7 @@ const factory: CustomToolFactory = (pi) => {
     );
     const conf: ConfScan = {
       readKeys: scanned.read.size,
+      seriesKeys: scanned.series,
       confKeys: confSet.size,
       missing: [...scanned.read.values()].filter((k) => !confSet.has(k.key)),
       error: scanned.error ?? (confRun.code > 1 ? confRun.err || `grep exited ${confRun.code}` : null),
@@ -450,7 +506,8 @@ const factory: CustomToolFactory = (pi) => {
       "    `ConfigMgr::GetValueDefault` WARNs on *every* read of an unset key) ===",
     );
     lines.push(
-      `  read by the tree : ${d.conf.readKeys} Bot.* key(s)   set in configs/worldserver.conf: ${d.conf.confKeys}`,
+      `  read by the code : ${d.conf.readKeys} key(s) - the Bot.* sweep over the tree plus every key the patch series reads (${d.conf.seriesKeys} of them, any prefix)`,
+      `  set in the conf  : ${d.conf.confKeys}`,
     );
     if (d.conf.error) lines.push(`  scan error   : ${d.conf.error}`);
     if (!d.conf.missing.length) lines.push("  missing          : none - every key the code reads is set");
@@ -459,12 +516,23 @@ const factory: CustomToolFactory = (pi) => {
       for (const k of d.conf.missing)
         lines.push(
           `  ${k.key}`,
-          `      default  : ${k.def || "(not read from a literal; check the read site)"}`,
+          `      default  : ${
+            k.defSource === "symbol"
+              ? `unresolved C++ symbol ${k.def} - take the value from src/server/worldserver/worldserver.conf.dist`
+              : `${k.def || "(not read from a literal; check the read site)"}${k.defSource === "dist" ? "   (the dist's own value)" : ""}`
+          }`,
           `      read at  : ${k.sites.join(", ")}`,
-          `      fix      : add to configs/worldserver.conf (the worldserver's own advice: add "${k.key} = ${k.def}" to this file)`,
+          `      fix      : add to configs/worldserver.conf (the worldserver's own advice: add "${k.key} = ${
+            k.defSource === "symbol" ? "<value from worldserver.conf.dist>" : k.def
+          }" to this file)`,
         );
       lines.push("  lines to add (never written automatically):");
-      for (const k of d.conf.missing) lines.push(`  ${k.key} = ${k.def}`);
+      for (const k of d.conf.missing)
+        lines.push(
+          k.defSource === "symbol"
+            ? `  # ${k.key}: the code's default is the C++ symbol ${k.def}, so there is no literal to paste - take the value from trinitycore/src/server/worldserver/worldserver.conf.dist and add "${k.key} = <value>".`
+            : `  ${k.key} = ${k.def}`,
+        );
     }
 
     lines.push(
@@ -519,7 +587,7 @@ const factory: CustomToolFactory = (pi) => {
       );
     if (d.conf.missing.length)
       out.push(
-        `${d.conf.missing.length} Bot.* key(s) the tree reads are unset in configs/worldserver.conf (${d.conf.missing
+        `${d.conf.missing.length} conf key(s) the code reads are unset in configs/worldserver.conf (${d.conf.missing
           .slice(0, 3)
           .map((k) => k.key)
           .join(", ")}${d.conf.missing.length > 3 ? ", …" : ""}) - the live worldserver WARNs on every read; add the lines the report prints`,
