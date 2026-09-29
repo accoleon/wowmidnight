@@ -175,14 +175,15 @@ four of them up for 3-16 h (`crashloop`, `dungeonend`, `dungeonguide`, `wlprobe`
 reaps one and `rm --all` every registered one, and the live stack, `wowmidnight-builder` and any
 slice in flight are the only things that should show up in `docker ps` besides BuildKit.
 
-**The branch is a record, not a debt — prune it when its work is in `bots`.** `stack.sh rm` keeps a
-slice's branch on purpose (the integration replays its commits, so the branch's own sha never
-becomes an ancestor), which is how 90 `slice/*` branches accumulated. Once the *work* is in, the
-branch itself can go: a branch is safe to delete when every commit `git -C trinitycore cherry -v
-bots slice/<name>` marks `+` (i.e. not yet in `bots` by patch-id) has its **subject in `bots`'s own
-log** — 2026-09-29: 84 of 90 were patch-id-identical and the other 6 had their single commit's
-subject present, so all 89 (bar the slice in flight) were pruned. The archived `stacks/*-logs-*`
-directories are the durable record; keep them.
+**Prune the record with the tool, not by hand.** `wow-prune-slices`
+(`.omp/tools/wow-prune-slices.ts`) classifies every `slice/*` branch and reports the stacks that are
+down. A branch is prunable when every commit `git cherry -v bots slice/<name>` marks `+` (not yet in
+`bots` by patch-id) has its **subject in `bots`'s own log** — the integration replays commits, so a
+slice's sha never becomes an ancestor and patch-id equality is not the signal; branches checked out
+in a worktree, or owned by a running stack, are never touched, and `bots`/`master` are out of scope.
+`op=report` (the default) classifies, `op=prune` deletes: on 2026-09-29 that was 89 of 90 branches
+(84 patch-id-identical, 6 with their subject present) once the stacks were reaped. The archived
+`stacks/*-logs-*` directories are the durable record — keep them.
 
 **A fresh slice's cloned `characters` DB has an empty `bot_dungeon_guide`** (the template is stale
 there), so a slice that must run the *compiled* dungeon guides has to import them first —
