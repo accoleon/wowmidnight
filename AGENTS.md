@@ -348,7 +348,12 @@ the run silently uses the proximity pack finder and is not the live stack's beha
   site — it simply **disappears from the `xd://` device list** while its siblings stay, and every `integrate`/
   `check` invocation then fails with something that reads like a mistake in the caller. 2026-09-29: a backtick
   left unescaped inside a template literal in `wow-integration.ts`'s refusal message made that tool vanish this
-  way; the fix is one character, the diagnosis was an hour.
+  way; the fix is one character, the diagnosis was an hour. **And the device is a snapshot from session start:**
+  `xd://<tool>` keeps the module it loaded when the session began, so an edit made *during* a session is
+  invisible to its own device (a `check` run through it silently exercises the old code), while a direct
+  `import` of a tool only works while the kernel still has the harness package — after a kernel loss it fails
+  with `Cannot find package '@oh-my-pi/pi-coding-agent'`. So verify a tool edit in the session that made it, and
+  when that is no longer possible say plainly that the change is unverified rather than pointing at a stale run.
 - **A compose re-stand can race its own container removal.** `up -d --force-recreate` can fail with
   `container name … is already in use` while the old container is still being removed — and the name-holder is
   the live container itself, not a slice (check `com.docker.compose.project`/`working_dir` before removing
@@ -379,7 +384,13 @@ the run silently uses the proximity pack finder and is not the live stack's beha
   in 'field list'`. Found 2026-09-27: item 122's proof migration first used `2026_09_27_01`, already
   held by `2026_09_27_01_characters_no_starter_triage.sql`. Both the live stack and a slice must mount
   the branch tree's `sql/` (the live stack: `./trinitycore/sql:/home/circleci/project/sql:ro`), or the
-  updater reads the image's stale copy and skips branch migrations. **An *edit* to an already-applied
+  updater reads the image's stale copy and skips branch migrations. **A migration name must live in exactly ONE
+  mounted stream** - the tree's `sql/updates/<db>/master/` or the custom `local_sql_fixes/<db>/`, never both:
+  the updater scans both, orders them by filename and **aborts the whole update on a duplicate**, which exits
+  the worldserver before it can log a line (`Could not update the World database`, then a crash-loop - 2026-09-29:
+  patch 0219's entrance migration written into both streams cost `RestartCount 13`). `wow-promotion` now
+  cross-checks the two streams per database and refuses; write a slice's SQL in its own tree only. **An *edit* to
+  an already-applied
   migration never re-runs either** - the id rule covers a *new* file; a changed file gets no second look.
   2026-09-29: item 221's strategy schema sat inside `2026_09_25_00_characters_bot_rotation.sql` (which
   declares itself safe to re-apply, and is) until the promotion preflight read it, and the worldserver would
@@ -388,7 +399,8 @@ the run silently uses the proximity pack finder and is not the live stack's beha
   older than the applied stream - `local_sql_fixes/{world,characters}/` is live surface for that
   reason (the two directories compose mounts as `sql/custom/<db>`; `auth`/`hotfixes` reach the updater only
   through the tree's `sql/updates/`), both workflow tools now refuse on an uncommitted change there, and a
-  slice's SQL belongs in its own tree's `sql/updates/<db>/master/` so it travels with the branch.
+  a slice's SQL belongs in its own tree's `sql/updates/<db>/master/` so it travels with the branch.
+  - **A migration's *file name* must be unique across both mounted directories** - the updater throws, regardless of DB state, and the worldserver crash-loops. `UpdateFetcher::FillFileListRecursively` (`UpdateFetcher.cpp:83`) answers a name seen twice with `Duplicate filename "…" occurred. Because updates are ordered by their filenames, every name needs to be unique!` + `Could not update the World database`, and the container restarts forever. Both `./trinitycore/sql` (bind-mounted at `/home/circleci/project/sql`) and `local_sql_fixes/` (`sql/custom/<db>`) feed the same scan, so **one migration must exist in exactly one of them**. 2026-09-29: the eight Khaz Algar entrances were committed by one writer as `trinitycore/sql/updates/world/master/2026_09_29_98_world_khaz_algar_lfg_entrances.sql` while another recovered the same bytes (md5 `0e5816481893017594095dfe5a4a30f7`) to `local_sql_fixes/world/2026_09_29_98_world_khaz_algar_lfg_entrances.sql`; the pair took the *live* stack down to a crash loop (13 restarts in the exercising slice). The tree copy is the one that applies and travels with the branch - `local_sql_fixes/{world,characters}/` is only for a fix no branch carries. A slice cannot see this either, because it cannot write the live tree's `sql/` - so check the name exists in neither directory before adding a file.
 - **`docker compose up -d --force-recreate worldserver` restores the image's binaries**, silently
   reverting a dev-loop-deployed build. Order that works: recreate (if a mount/config changed) **then**
   `./dev-loop.sh --force`, and confirm with the `--version` banner afterwards (a `…+` suffix means a
