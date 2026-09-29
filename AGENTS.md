@@ -356,9 +356,10 @@ the run silently uses the proximity pack finder and is not the live stack's beha
   declares itself safe to re-apply, and is) until the promotion preflight read it, and the worldserver would
   have crash-looped on `Unknown column 'strategy'`; it now lives in `2026_09_29_89_…`, which sorts after the
   applied stream and before the data file that needs it. The same night two slices wrote *new* files with ids
-  older than the applied stream - `local_sql_fixes/{world,characters,auth,hotfixes}/` is live surface for that
-  reason, both workflow tools now refuse on an uncommitted change there, and a slice's SQL belongs in its own
-  tree's `sql/updates/<db>/master/` so it travels with the branch.
+  older than the applied stream - `local_sql_fixes/{world,characters}/` is live surface for that
+  reason (the two directories compose mounts as `sql/custom/<db>`; `auth`/`hotfixes` reach the updater only
+  through the tree's `sql/updates/`), both workflow tools now refuse on an uncommitted change there, and a
+  slice's SQL belongs in its own tree's `sql/updates/<db>/master/` so it travels with the branch.
 - **`docker compose up -d --force-recreate worldserver` restores the image's binaries**, silently
   reverting a dev-loop-deployed build. Order that works: recreate (if a mount/config changed) **then**
   `./dev-loop.sh --force`, and confirm with the `--version` banner afterwards (a `…+` suffix means a

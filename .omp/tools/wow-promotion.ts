@@ -35,7 +35,7 @@
  *     clashing `2026_09_27_01` id lived in the latter;
  *   * **a stray write on the live surface** - the outer repo's `git status --porcelain` is split by
  *     class: `configs/*.conf` (bind-mounted into the live worldserver), `docker-compose.yml`,
- *     `local_sql_fixes/{world,characters,auth,hotfixes}/` (bind-mounted as `sql/custom/<db>`, which the
+ *     `local_sql_fixes/{world,characters}/` (bind-mounted as `sql/custom/<db>`, which the
  *     DBUpdater reads; *not* `local_sql_fixes/cpp/`, the series export) and
  *     `trinitycore/` (what the build reads) are **live-surface** and block, because a slice agent
  *     wrote its `Bot.Dungeon.Wipe*` keys into the live conf on 2026-09-29 and a `git add -A` records
@@ -393,12 +393,13 @@ const factory: CustomToolFactory = (pi) => {
           series: path === `${SERIES_DIR}/patch-index.tsv` || path.startsWith(`${SERIES_DIR}/patches/`),
           live:
             /^configs\/.*\.conf$/.test(path) || path === "docker-compose.yml" || path.startsWith("trinitycore/") ||
-            // Only the four DB directories bind-mounted as `sql/custom/<db>` (the DBUpdater reads them, so an
-            // uncommitted file there can reach the live stack). NOT the whole `local_sql_fixes/` prefix:
-            // `local_sql_fixes/cpp/` is the series export every `publish`/integration rewrites, and it stays the
-            // deliberately-warned class. 2026-09-29: a slice wrote `…/characters/…_03_….sql` with an id older
+            // ONLY the two directories docker-compose actually mounts as `sql/custom/<db>` are live surface.
+            // `local_sql_fixes/{auth,hotfixes}/` never reaches the live worldserver (item 221's auth row travels
+            // through the tree's `sql/updates/auth/master/`, covered by the mounted `./trinitycore/sql`), and
+            // `local_sql_fixes/cpp/` is the series export every publish rewrites - both stay warn-only, so an
+            // inert change cannot refuse a promote. 2026-09-29: a slice wrote a `characters` file with an id older
             // than the applied stream (skipped silently) and the classification only warned.
-            /^local_sql_fixes\/(world|characters|auth|hotfixes)\//.test(path),
+            /^local_sql_fixes\/(world|characters)\//.test(path),
         };
       })
       .filter((s) => !(s.path.startsWith("stacks/") && s.code.trim() === "??"));
@@ -561,7 +562,7 @@ const factory: CustomToolFactory = (pi) => {
     else {
       lines.push(
         `  ${d.strays.length} stray write(s): ${liveStrays.length} live-surface (refuses - this is how the 2026-09-29 live-conf leak would reach the stack), ${otherStrays.length} other (warned)`,
-        "  live-surface - the live stack's own inputs (configs/*.conf, docker-compose.yml, trinitycore/, local_sql_fixes/{world,characters,auth,hotfixes}/):",
+        "  live-surface - the live stack's own inputs (configs/*.conf, docker-compose.yml, trinitycore/, local_sql_fixes/{world,characters}/):",
       );
       if (!liveStrays.length) lines.push("    (none)");
       for (const s of liveStrays) lines.push(`    ${s.line}`);
@@ -658,7 +659,7 @@ const factory: CustomToolFactory = (pi) => {
         `${liveStrays.length} live-surface stray write(s) in the outer repo (${liveStrays
           .slice(0, 5)
           .map((s) => s.path)
-          .join(", ")}${liveStrays.length > 5 ? ", …" : ""}): configs/*.conf, docker-compose.yml and local_sql_fixes/{world,characters,auth,hotfixes}/ (mounted as sql/custom/<db>, which the DBUpdater reads) are the live stack's inputs - commit or revert, then retry`,
+          .join(", ")}${liveStrays.length > 5 ? ", …" : ""}): configs/*.conf, docker-compose.yml and local_sql_fixes/{world,characters}/ (mounted as sql/custom/<db>, which the DBUpdater reads) are the live stack's inputs - commit or revert, then retry`,
       );
     if (d.conf.missing.length)
       out.push(

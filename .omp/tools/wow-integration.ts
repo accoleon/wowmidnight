@@ -239,7 +239,7 @@ const factory: CustomToolFactory = (pi) => {
             // Only the four DB directories that are bind-mounted as `sql/custom/<db>` - NOT the whole prefix:
             // `local_sql_fixes/cpp/` is the series export every `publish` rewrites, and both tools deliberately
             // keep that a warned-but-not-blocking class.
-            /^local_sql_fixes\/(world|characters|auth|hotfixes)\//.test(path),
+            /^local_sql_fixes\/(world|characters)\//.test(path),
         };
       })
       // `stacks/*/` is per-slice state and gitignored; only top-level stacks/ paths are tracked.
@@ -322,7 +322,7 @@ const factory: CustomToolFactory = (pi) => {
     else {
       lines.push(
         `  ${d.strays.length} stray write(s): ${liveStrays.length} live-surface (refuses), ${otherStrays.length} other (warned)`,
-        "  live-surface - the live stack's own inputs (configs/*.conf, docker-compose.yml, trinitycore/, local_sql_fixes/{world,characters,auth,hotfixes}/):",
+        "  live-surface - the live stack's own inputs (configs/*.conf, docker-compose.yml, trinitycore/, local_sql_fixes/{world,characters}/):",
       );
       if (!liveStrays.length) lines.push("    (none)");
       for (const s of liveStrays) lines.push(`    ${s.line}`);
@@ -368,7 +368,7 @@ const factory: CustomToolFactory = (pi) => {
           `${liveStrays.length} live-surface stray write(s) in the outer repo (${liveStrays
             .slice(0, 5)
             .map((s) => s.path)
-            .join(", ")}${liveStrays.length > 5 ? ", …" : ""}): configs/*.conf is bind-mounted into the live worldserver (the 2026-09-29 `Bot.Dungeon.Wipe*` leak), docker-compose.yml defines it, and local_sql_fixes/{world,characters,auth,hotfixes}/ is mounted as sql/custom/<db>, which the DBUpdater reads - commit or revert, then retry`,
+            .join(", ")}${liveStrays.length > 5 ? ", …" : ""}): configs/*.conf is bind-mounted into the live worldserver (the 2026-09-29 `Bot.Dungeon.Wipe*` leak), docker-compose.yml defines it, and local_sql_fixes/{world,characters}/ is mounted as sql/custom/<db>, which the DBUpdater reads - commit or revert, then retry`,
         );
     }
     if (d.tree.dirty.length)
