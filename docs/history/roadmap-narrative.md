@@ -5512,3 +5512,86 @@ are byte-identical (`git diff --stat c00e6e82e9..bots` == `..slice/dungeonguide`
 incremental builder state was inconsistent; `./dev-loop.sh --reset` (builder container + volumes) then a
 clean build produced `worldserver: deployed (49M)` and `ready again after 13s`, with the new markers
 (`187 dungeon guide(s) keyed by instance map`) in the live binary.
+
+
+### The LFG cap, the driven-run guard, the guide-step policy and the healer's first landed heal (2026-09-29, small hours)
+
+Four slices closed the loop the two human runs opened. Each item below is a *measured* defect with its fix and the
+line that proves it; patches `0192`-`0195`, all promoted.
+
+**193 - a wait the pool cannot cover is now served at the cap** (patch 0192, slice `lfgcap`). The measured deadlock was
+`still missing: 0 tank, 1 healer, 0 damage` + `generation blocked: the pool is at Bot.AutoLogin.Max = 4 …` and nothing
+queued for ever. `BotPoolMgr` gained a *held* set: a bot created for a wait is neither logged out for being past
+`Bot.AutoLogin.Max` nor login-duplicated, and the hold is released when the wait is served. The plan now prints
+`to generate: Druid as Healer (class 11, Night Elf, level 30, the pool holds 0)` with
+`note: the pool is at or above Bot.AutoLogin.Max; the bot(s) above are held online for this wait …` instead of a
+refusal. Verified end to end: `Created bot 'Evan' (Player-1-00000025) for the wait of 'Trailbot': class 11, level 30,
+as Healer, dungeon 2356, held online beyond Bot.AutoLogin.Max = 4 until this wait releases it.` -> seated ->
+`accepted LFG proposal 2 (In dungeon)` -> five members on map 2519.
+
+**198 - the self-queue drafts only what the finder accepts, and names the real gate** (patch 0192). `QueueParty`'s filter
+now applies the finder's own lock map for the pinned dungeon. Live, the same input that produced
+`Only 4/5 bots are eligible for the dungeon 14 queue (a slot needs a class that can declare its role …)` now reads
+`… 8 of the 8 online bot(s) were passed over (0 outside its level band, **8 outside its era**, …)`. That corrected the
+diagnosis I had recorded from the live symptom: the era row fires first in `GetLockedDoDungeons`, so the Gnomeregan
+oscillation was the `df` timeline against a Classic dungeon, not the level band. Positive controls: 5/5 parties resolved
+on 2332 (Azure Vault) and 2356 (Neltharus).
+
+**200 - a run this process drives is not an abandoned persisted one** (patch 0193). This is what killed every live
+attempt: `The dungeon 14 run of group Party-0-000000000001 is a persisted LFG group whose run no real player is in: …
+5 bot member(s) are parked on its map 90 (Trailbot) … Tearing the run down through the core` at **119 s** (Azure Vault
+at 60 s), always mid-walk and always at 0 pulls. `CheckResurrectedLfgRuns` now asks `BotDungeonMgr::IsDrivingGroup(gguid)`
+first; after the fix the same run logs **0** teardowns and survives past four minutes.
+
+**201 - the guided run acts on the actionable step of its order** (patch 0194, slice `slice-guide-steps`). With 200 fixed
+the run survived and then *stalled*: step 0 done, then five minutes of nothing. The compiled data explains it - order 1
+carries four rows (`talk Murd Doc 44556`, `accept The G-Team 26939`, a `tip` and an `objective` both at
+`(-537.5, -66.9)`) and the cursor parked on the `talk` row: no coordinate to walk to, a friendly NPC to target, and
+`AdvanceGuide`'s own next-order filter accepted the row because it has an `NpcId`. The policy now selects an *actionable*
+row (a world coordinate or a `kill`, scored so a pointed row wins), never selects `talk`/`accept`/`turnin`/`tip`, skips an
+un-completable row with one logged line, advances only to an order that carries an actionable row, and bounds the two cases
+the arrive-hold cannot cover with the new `Bot.Dungeon.GuideWalkTimeoutSeconds` (dist default 60, keyed on *progress*, not
+elapsed time). Live in the slice: `Bot 'Trailbot' skips guide step 1 ('talk' 'Murd Doc'): the run does not take the
+guide's quests, so the step is done as far as the run is concerned` -> `walks the party to guide step 1 ('objective',
+objective floor 1) at (-537.5, -66.9) - 218 yd to go` -> `finished guide step 1` -> `walks the party to guide step 2
+('Grubbis', kill floor 1) at (-517.5, -103.1) - 41 yd to go` -> and with a blocked point,
+`gives up guide step 5 ('Viscous Fallout') after 60 s: the party cannot get any closer to its point - the run moves on
+rather than holding on a step it cannot finish`. The same slice also fixed `BotGuideMgr::Load` logging the guide key
+*after* `std::move`, so every dungeon-guide key logged empty and a correctly-imported guide looked absent.
+
+**194's payoff - the healer heals in a real fight.** The same run produced the line three root causes had stood between
+us and:
+
+```
+Bot 'Morlune' heals 'Everard' with rotation spell 139  (band 90%; it is the lowest-health member; 2 member(s) below the band; 'Everard' at 17%)
+Bot 'Morlune' heals 'Everard' with rotation spell 2061 (band 60%; it is the lowest-health member; 2 member(s) below the band; 'Everard' at 56%)
+Bot 'Morlune' heals 'Hadrian' with rotation spell 17   (band 85%; it is the lowest-health member; 1 member(s) below the band; 'Hadrian' at 75%)
+Bot 'Morlune' heals nothing: nobody in the party is below its band (rotation spell 17, band 85%)
+```
+
+and the run around it: `pulling 'Irradiated Pillager' (entry 6329) with 1 in the pack, at (-497.8, 66.8) map 90 - pull 1
+of the run` -> `killed 'Irradiated Pillager' (entry 6329) in the dungeon run - kill 1 of the run` -> `cleared the pack,
+moving to the next: 1 creature(s) killed in the run so far (1 pull(s), 3 death(s))` -> `looted …`.
+
+**197 - and the recorded cause was wrong** (patch 0195, slice `slice-lfgpersist`). The row blamed
+`LFGMgr::SetDungeon` erasing the `IsRestoredFromDB` mark; measured, `LFGMgr::_LoadFromDB` calls `SetDungeon` *before* its
+`RestoredGroupsStore.insert`, so a claim loaded at boot always carried the mark and a seeded claim *was* torn down by the
+old binary. The reproducible shape of the live symptom is the janitor sitting behind the queueing gate: with
+`Bot.Dungeon.Enabled = 0`, `BotLfgMgr::UpdateBot` returns before `UpdateHumanQueues()`, so neither
+`CheckResurrectedLfgRuns` nor `CheckStuckDungeonState` ever run and a persisted run pins its bots for ever
+(`grep -c "was restored from its persisted"` = 0, `in dungeon 3`, `Instance runs: 0`, rows intact). The sweep now decides
+on evidence it can recompute (all members bots this process drives, finder state `DUNGEON`/`FINISHED_DUNGEON`, no driver -
+200's guard kept - and no real-player *session* in the party, with the `Bot.Dungeon.StuckSeconds` grace), the whole
+`RestoredGroupsStore`/`IsRestoredFromDB` bookkeeping is deleted, and a throttled `BotLfgMgr::UpdateFinderJanitor()` runs it
+**before** the `Bot.Dungeon.Enabled` gate. Verified with `Enabled = 0` and with `Enabled = 1`: the pinned run is torn down
+60 s after boot (`… no real player session is in it … Tearing the run down through the core` + `OnRemoveMember … Reason: no
+real player session is in its run` x3 + `OnDisband`, rows 0/0/0) while a live five-bot run it drives is untouched for over
+three minutes.
+
+**199 - measured, not fixed.** The teleport is synchronous with the last accept (`LFGMgr::UpdateProposal` ->
+`MakeNewGroup` -> `playersToTeleport` -> `LFGMgr::TeleportPlayer`, same tick; a socket-less bot's arrival completes on its
+own next tick via patch 0053), reproduced end to end (`Player <bot> is being teleported in to map 90 … Result: 0` x5
+immediately). Only two paths reach `LFG_STATE_DUNGEON` with no teleport line: the re-queued-existing-group path
+(`!proposal.isNew` and `GetOldState == LFG_STATE_DUNGEON`, `LFGQueue.cpp:539` -> `LFGMgr.cpp:1033`) and a refused
+`Player::TeleportTo` (`Result: 6`). The live trigger was not reproduced, so nothing was changed - the condition is recorded
+for the next occurrence.
