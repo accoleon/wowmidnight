@@ -66,13 +66,15 @@ Compose, per <https://trinitycore.info/install/Core-Installation/Docker>.
 
 ## TL;DR / Current status
 
-> **Status (2026-09-28).** The series is **188 patches** at `bots` `71c8a597a0c9`, every one
+> **Status (2026-09-28).** The series is **189 patches** at `bots` `c00e6e82e9`, every one
 > published **and committed** in this repository, and it still applies cleanly to
 > `origin/master` (`edabc454d0`; the local `master` is level with it). The
 > live image and worldserver run `TrinityCore rev. edabc454d02b+` (built 2026-09-28) — that master
 > plus the whole series; the batch promoted with it is the dungeon goal (patches 0186/0188, item
-> 49), the damage-spec policy (0187, item 178) and two guide-step give-ups — a step whose item has
-> no loot source anywhere, and the `objective_no_credit` bucket (0184/0185). 23 bots
+> 49), the damage-spec policy (0187, item 178), two guide-step give-ups — a step whose item has
+> no loot source anywhere, and the `objective_no_credit` bucket (0184/0185) — and the LFG
+> ready popup's role line (0189, item 88: the proposal's role is the client's `PLAYER_ROLE_*` mask
+> and its header bits belong after the member records). 23 bots
 > were online at last read. Open work and
 > decisions waiting on you: [`ROADMAP.md`](ROADMAP.md). Delivered items: [`ROADMAP-done.md`](ROADMAP-done.md).
 
@@ -89,9 +91,9 @@ Compose, per <https://trinitycore.info/install/Core-Installation/Docker>.
 
 | Component | Status |
 |---|---|
-| TrinityCore source (`trinitycore/`) | ✅ `origin/master` = `edabc454d0` (the local `master` is level with it); the framework is on `bots` = `71c8a597a0c9` — an **188-patch series** that applies cleanly to `origin/master` |
-| Docker image | ✅ `trinitycore/trinitycore:local` and live `worldserver` = `edabc454d02b+` (built 2026-09-28: `edabc454d0` + the whole 188-patch series) |
-| Bot framework (latest batch, patches 0184–0188) | ✅ a step whose item has no loot source anywhere gives its quest up at the step instead of walking the travel budget (0184); the `objective_no_credit` ledger bucket stops mis-attributing unspawned givers (0185); the dungeon goal — an in-instance party tank-pulls, assists, loots and advances (0186, 0188; item 49); the damage-spec policy, a bot that never chose a specialization takes the class's least-represented damage one (0187; item 178) |
+| TrinityCore source (`trinitycore/`) | ✅ `origin/master` = `edabc454d0` (the local `master` is level with it); the framework is on `bots` = `c00e6e82e9` — an **189-patch series** that applies cleanly to `origin/master` |
+| Docker image | ✅ `trinitycore/trinitycore:local` and live `worldserver` = `edabc454d02b+` (built 2026-09-28: `edabc454d0` + the whole 189-patch series) |
+| Bot framework (latest batch, patches 0184–0189) | ✅ a step whose item has no loot source anywhere gives its quest up at the step instead of walking the travel budget (0184); the `objective_no_credit` ledger bucket stops mis-attributing unspawned givers (0185); the dungeon goal — an in-instance party tank-pulls, assists, loots and advances (0186, 0188; item 49); the damage-spec policy, a bot that never chose a specialization takes the class's least-represented damage one (0187; item 178); the LFG ready popup draws the role it is sent — `SMSG_LFG_PROPOSAL_UPDATE`'s header bits moved after the member records and `Players[].Roles` carries the client's `PLAYER_ROLE_*` mask, not the id `ClientRoleId` built (0189; item 88) |
 | Per-slice stacks (parallel agents) | ✅ `./stack.sh` + `./dev-loop.sh --stack` + `./work.sh integrate\|promote` ([docs/dev-stacks.md](docs/dev-stacks.md)) — portless stacks on btrfs-reflinked DB clones |
 | Client-data queries | ✅ `dev-tools/wowdb2` (and the `wow_db2` oh-my-pi tool): 374 DB2 layouts, drift-checked |
 | MySQL 8.0 (`wowmidnight-db`) | ✅ running, healthy |

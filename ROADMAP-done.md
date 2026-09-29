@@ -92,6 +92,7 @@ promoted; its record is in the narrative.
 | 83 | a give-up no longer burns the next quest's first step | patch 0110 |
 | 86 | a guide step without a coordinate walks to its giver/ender's nearest spawn | patch 0086 |
 | 87 | an in-instance party follower assists the party it follows | patch 0120 |
+| 88 | the fill's proposal popup draws the role the server sends it: `SMSG_LFG_PROPOSAL_UPDATE`'s three header bits belong *after* the member records (with them before, the 12.1.0 client read the member array one byte early, so `Players[].Roles` was really the previous seat's flag byte - its role strings tracked the Responded/Accepted bits - and the popup's own role always read `NONE`, drawn as "Damage" whatever the server sent); and that field is the client's own `PLAYER_ROLE_*` **mask**, not the id `lfg::ClientRoleId` built from it (deleted). Verified live on a headless client in slice `wlprobe`: queue Tank -> "Your Role: Tank", Healer -> "Healer", Damage -> "Damage" (the raw tuple's role reads DAMAGER, not the old NONE), and every member seat reads the role its own mask names (the three dps bots DAMAGER, the healer bot HEALER) | patch 0189; slice `wlprobe` |
 | 90 | dying at a step counts, so a death loop ends | patch 0119 |
 | 91 | a party's role check answers with the role the party needs | patch 0121 |
 | 92 | the stuck LFG dungeon claim is cleared (the `lfg_data` resurrection at boot) | patch 0150 |

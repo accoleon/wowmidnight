@@ -109,16 +109,33 @@ loopback:
 * **The launcher exits ~3 s after spawning `Wow.exe`** - treat its exit as "patches applied", not as
   readiness; readiness is `Logs/General.log` reaching `Switching to screen="CharacterSelect"`.
 
-## A worked verification (item 88: the popup role)
+## A worked verification (item 88: the popup role) - **solved, patch 0189**
+
+The answer, so nobody re-walks it: the popup's line comes from `GetLFGProposal()`'s role, which the
+client fills from the `Me` seat of `SMSG_LFG_PROPOSAL_UPDATE`. **That packet's three header bits
+belong *after* the member records** - with them before (TC's 7.x-era layout) the client reads the
+member array one byte early, so every `Players[].Roles` it sees is really the previous seat's flag
+byte and the popup's role is always `NONE` (drawn "Damage" by the client's own fallback, whatever
+the server sends). With the bits moved, the same field is the client's `PLAYER_ROLE_*` **mask**
+(leader 0x01, tank 0x02, healer 0x04, damage 0x08), *not* a role id. Both measured here with:
+
+1. `/wth overlay` (the addon's on-screen readout, `Modules/Overlay.lua`) - the proposal tuple, every
+   member's role string and the drawn label in one screenshot. The drawn text alone cannot tell
+   `NONE` from `DAMAGER`, which is what made the earlier rounds ambiguous.
+2. A throwaway server-side override of the proposal's per-member `Roles`/flag bytes (a file the
+   handler read) - one distinct byte per seat then reads back its role, which is how the byte ->
+   string map and the bit placement were pinned down.
+
+The rest of this section is the method that got there:
 
 1. `.bots dungeon plan` / `status` on the slice's console -> the role the finder holds and the byte
-   the server sends (`lfg` logger: `SMSG_LFG_PROPOSAL_UPDATE[...] roles: finder 0x.., client id N`).
+   the server sends (`lfg` logger: `SMSG_LFG_PROPOSAL_UPDATE[...] roles: finder 0x.., sent 0x..`).
 2. `./client.sh <name> launch && ./client.sh <name> enter-world`.
 3. In-game: open the Dungeon Finder (or let a bot queue you), wait for the ready popup.
 4. `./client.sh <name> addon dump` -> the addon's JSON carries `GetLFGProposal()`'s roles for every
    member next to the **drawn** text of the popup's fontstrings; `./client.sh <name> shot` shows the
    popup itself.
 5. Compare queued role <-> packet byte <-> drawn string. That is the only place the client's answer
-   exists, and it is the thing item 88 needs.
+   exists.
 
 `tools/client-testing/addons/WowTestHarness/README.md` documents the dump's JSON schema.

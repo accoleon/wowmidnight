@@ -59,7 +59,13 @@ The directory name, the `.toc` file name and the SavedVariables file name are al
 | `/wth watch on` / `/wth watch off` | start / stop recording events; persistence keeps working |
 | `/wth clear` | empty the journal (events, probes, errors) and persist |
 | `/wth status` | config, counters, registered vs. missing events, discovered `LFGDungeonReady*` frames, hooked frames, missing APIs, the role label's current text |
+| `/wth overlay` / `/wth overlay on\|off` | toggle the on-screen, large-font readout (`Modules/Overlay.lua`): the proposal tuple, every member's role, the drawn label, `GetLFGRoles()`, `GetLFGInfoServer` and `GetLFGMode` - the frame refreshes on every LFG event, so a *screenshot* is self-describing |
 | `/wth` / `/wth help` | list commands |
+
+Two of those exist for the ready popup's role line, whose drawn text cannot tell "NONE" from
+"DAMAGER" (the client rewrites the former into the latter, which is what item 88 was): `/wth
+overlay` shows the raw tuple next to the drawn text, and `/wth lfg`'s `derived` block encodes the
+comparison. Screenshot the overlay while the popup is up rather than reading the popup alone.
 
 `/wth dump` is what `client.sh <slice> addon dump` types before `/reload`.
 

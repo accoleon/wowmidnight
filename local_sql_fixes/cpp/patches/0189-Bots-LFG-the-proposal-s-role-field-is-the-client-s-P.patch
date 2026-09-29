@@ -1,0 +1,229 @@
+From c00e6e82e98cd308a389a38b2984de51f94b0d6e Mon Sep 17 00:00:00 2001
+From: wowmidnight <dev@wowmidnight.local>
+Date: Mon, 28 Sep 2026 19:59:16 -0700
+Subject: [PATCH] Bots/LFG: the proposal's role field is the client's
+ PLAYER_ROLE mask, and its bits belong after the members (roadmap item 88)
+
+The Dungeon Finder's ready popup drew "Your Role: Damage" for every queue because the
+client never parsed the proposal at all: with the three header bits written *before* the
+member records - where the 7.x layout this struct was reverse engineered from puts them -
+the client reads the member array one byte early, so the "roles" it shows are really the
+flag byte of the previous seat (its member strings tracked the Responded/Accepted bits:
+byte 0x18 read as DAMAGER), the `Me` flag lands on the wrong seat, and GetLFGProposal()'s
+role - the popup's line - is always NONE, which the client's own fallback draws as
+"Damage" whatever the server sends.
+
+Measured on the 12.1.0 client in slice wlprobe (2026-09-28), with the bits after the
+records (the shape the sibling LFG packets were fixed into for 12.1.0, LFGRoleCheckUpdate
+and LfgPlayerDungeonInfo): one distinct byte per seat read back 1 -> NONE, 2 -> TANK,
+3 -> TANK, 4 -> HEALER, 5 -> HEALER, 8 -> DAMAGER, 24 -> DAMAGER - i.e. Players[].Roles
+is the client's own PLAYER_ROLE_* *mask* (leader 0x01, tank 0x02, healer 0x04,
+damage 0x08), exactly the finder's role, not the id ClientRoleId built. Those ids turned
+a healer's 0x04 into Leader|Tank and a dps's 0x08 into a bare Leader, so ClientRoleId
+(patch 0150) is deleted and the mask goes out unconverted.
+
+Verified live with the headless client: queue as Tank -> popup "Your Role: Tank", Healer
+-> "Healer", and the raw tuple's role reads TANK/HEALER instead of NONE.
+---
+ src/server/game/Bots/BotLfgMgr.cpp            |  4 +--
+ src/server/game/DungeonFinding/LFG.cpp        | 34 ------------------
+ src/server/game/DungeonFinding/LFG.h          | 36 -------------------
+ src/server/game/Handlers/LFGHandler.cpp       | 32 ++++++++---------
+ src/server/game/Server/Packets/LFGPackets.cpp | 15 ++++++--
+ 5 files changed, 30 insertions(+), 91 deletions(-)
+
+diff --git a/src/server/game/Bots/BotLfgMgr.cpp b/src/server/game/Bots/BotLfgMgr.cpp
+index 3c070f8b45..ae7f9d10e6 100644
+--- a/src/server/game/Bots/BotLfgMgr.cpp
++++ b/src/server/game/Bots/BotLfgMgr.cpp
+@@ -1455,8 +1455,8 @@ void BotLfgMgr::AnswerRoleCheck(Player* bot)
+         // `Tank|Dps`. The finder's own backtracking still accepted that round and
+         // stripped three of them back to damage at the proposal, but until then
+         // the finder held a two-role mask for each of them: the whole party read
+-        // as four tanks (that is the role `lfg::ClientRoleId` picks out of
+-        // `Tank|Dps`, and what the client's role check shows), and this manager's
++        // as four tanks (that is the tank of a `Tank|Dps` mask, and what the client's
++        // role check shows), and this manager's
+         // own human-side fill read the same masks through `CountDeclaredRoles` -
+         // tank first - so it kept queueing damage bots onto a party that already
+         // had its composition. The fitted declaration is the role each bot will
+diff --git a/src/server/game/DungeonFinding/LFG.cpp b/src/server/game/DungeonFinding/LFG.cpp
+index ca696c7324..092ff44c37 100644
+--- a/src/server/game/DungeonFinding/LFG.cpp
++++ b/src/server/game/DungeonFinding/LFG.cpp
+@@ -72,40 +72,6 @@ std::string GetRolesString(uint8 roles)
+     return rolesstr;
+ }
+ 
+-uint8 ClientRoleId(uint8 roles)
+-{
+-    // The client's own `LFGRole` enumeration - the id space `GetLFGProposal`'s role
+-    // (and so the ready popup's "Your Role" line) speaks:
+-    //
+-    //     Tank = 0, Healer = 1, Damage = 2
+-    //     (`Blizzard_APIDocumentationGenerated/LFGConstantsDocumentation.lua`, the
+-    //     client's own generated API docs; `LFG_ROLE_NO_ROLE = -1`,
+-    //     `LFG_ROLE_ANY = 3`.)
+-    //
+-    // The popup draws the label with `_G[role]` from the API's role *string*, and its
+-    // `role == "NONE"` line falls back to "DAMAGER" (`Blizzard_GroupFinder/Shared/
+-    // LFGFrame.lua`, `LFGDungeonReadyPopup_Update`) - so **any** value outside 0..2
+-    // renders as "Damage". That is what the previous two mappings produced for a
+-    // healer: +1 (healer -> 3 = ANY -> "NONE" -> Damage) and the `LFG_ID_TO_ROLES`
+-    // reading (healer -> 2 = `LFGRole::Damage`) - and it is why a live healer
+-    // declaration (`CMSG_DF_JOIN roles: 5`) still read "Your Role: Damage" on the
+-    // ready popup even after the second mapping. Captured from one proposal in the
+-    // slice stack (`SMSG_LFG_PROPOSAL_UPDATE[Morlune] ... roles: finder 0x03 (Tank,
+-    // Leader), client id 1 / finder 0x05 (Healer, Leader), client id 2 / finder
+-    // 0x09 (Dps, Leader), client id 0`): the seats were rotated by one, and the
+-    // healer's 2 is exactly the "Damage" the popup drew.
+-    if (roles & PLAYER_ROLE_TANK)
+-        return 0;
+-    if (roles & PLAYER_ROLE_HEALER)
+-        return 1;
+-    if (roles & PLAYER_ROLE_DAMAGE)
+-        return 2;
+-
+-    // No role at all cannot reach a proposal (`LFGMgr::CheckGroupRoles` refuses one),
+-    // and the popup's own fallback for a missing role is DAMAGER, so answer with it.
+-    return 2;
+-}
+-
+ std::string GetStateString(LfgState state)
+ {
+     int32 entry = LANG_LFG_ERROR;
+diff --git a/src/server/game/DungeonFinding/LFG.h b/src/server/game/DungeonFinding/LFG.h
+index 208a603327..1387507d00 100644
+--- a/src/server/game/DungeonFinding/LFG.h
++++ b/src/server/game/DungeonFinding/LFG.h
+@@ -139,42 +139,6 @@ TC_GAME_API std::string ConcatenateDungeons(LfgDungeonSet const& dungeons);
+ TC_GAME_API std::string GetRolesString(uint8 roles);
+ TC_GAME_API std::string GetStateString(LfgState state);
+ 
+-/// The role value a *client* reads in `SMSG_LFG_PROPOSAL_UPDATE.Players[].Roles`
+-/// (the ready popup's "Your Role" line).
+-///
+-/// That field is a role **id** in the client's own `LFGRole` enumeration, **not** an
+-/// `LfgRoles` mask: `Tank = 0, Healer = 1, Damage = 2`, with `LFG_ROLE_NO_ROLE = -1`
+-/// and `LFG_ROLE_ANY = 3`
+-/// (`Blizzard_APIDocumentationGenerated/LFGConstantsDocumentation.lua`, the client's
+-/// generated API docs). The popup reads the API's role *string*
+-/// (`GetLFGProposal`) and labels it with `_G[role]`, and its `role == "NONE"` line
+-/// falls back to `DAMAGER` (`Blizzard_GroupFinder/Shared/LFGFrame.lua`,
+-/// `LFGDungeonReadyPopup_Update`) - so a value outside 0..2 always draws "Damage".
+-///
+-/// That fallback is what the two earlier mappings produced for a healer: the `+1`
+-/// one sent 3 (`= ANY` -> "NONE" -> Damage) and the `LFG_ID_TO_ROLES` one sent 2
+-/// (`= LFGRole::Damage`). Both therefore showed a live healer declaration
+-/// (`CMSG_DF_JOIN roles: 5`) as "Your Role: Damage" on the ready popup - the second
+-/// one is what the slice's captured proposal proves (see `ClientRoleId`).
+-///
+-/// Careful: the *other* role field, `SMSG_LFG_UPDATE_STATUS.RequestedRoles`, is the
+-/// client's **requested-roles mask** (the same `PLAYER_ROLE_*` layout the client
+-/// *sends* in `CMSG_DF_JOIN`, and the one its own `GetLFGRoles()` decodes into
+-/// `leader/tank/healer/dps` booleans) and must be sent as the mask. Sending this id
+-/// there made a healer's button row render "tank": the id 3 of that mapping is a
+-/// valid mask (0b11 = leader|tank).
+-///
+-/// `CMSG_DF_JOIN` is a *mask* of the same `PLAYER_ROLE_*` bits (a real client sends
+-/// 0x05 for healer+leader), so this converts only that one displayed field; every
+-/// store (the queue entry, `LfgPlayerData`, `LfgRoleCheck`, the group slot and
+-/// `group_member.roles`) keeps the mask.
+-///
+-/// A member of a formed proposal holds exactly one role (`LFGMgr::CheckGroupRoles`
+-/// counts one slot per member), so the priority below only decides the
+-/// undecodable multi-role case; `PLAYER_ROLE_LEADER` carries no role of its own
+-/// and is dropped (the client shows leadership through its own flag).
+-TC_GAME_API uint8 ClientRoleId(uint8 roles);
+-
+ // allow implicit enum to int conversions for formatting
+ inline int32 format_as(LfgUpdateType e) { return e; }
+ inline uint8 format_as(LfgState e) { return e; }
+diff --git a/src/server/game/Handlers/LFGHandler.cpp b/src/server/game/Handlers/LFGHandler.cpp
+index 03b7e2619f..d97d49e8f3 100644
+--- a/src/server/game/Handlers/LFGHandler.cpp
++++ b/src/server/game/Handlers/LFGHandler.cpp
+@@ -267,18 +267,10 @@ void WorldSession::SendLfgUpdateStatus(lfg::LfgUpdateData const& updateData, boo
+     {
+         return sLFGMgr->GetLFGDungeonEntry(dungeonId);
+     });
+-    // The two role fields use two different encodings - see lfg::ClientRoleId (LFG.h).
+-    // This one is the client's own *requested-roles mask* (the `PLAYER_ROLE_*` layout
+-    // the client itself sends in `CMSG_DF_JOIN`, and the one its `GetLFGRoles()`
+-    // decodes into leader/tank/healer/dps booleans); the proposal's per-member field
+-    // is an id in the client's `LFGRole` enumeration (Tank 0 / Healer 1 / Damage 2).
+-    // Sending an id here made a healer's button row render "tank": the 3 of the first
+-    // mapping is a valid mask (0b11 = leader|tank). Verified live 2026-09-27
+-    // (`CMSG_DF_JOIN roles: 5` = leader|healer -> this packet must carry 5, and the
+-    // slice stack captured exactly that: `SMSG_LFG_UPDATE_STATUS[Nolen] updatetype 8
+-    // roles: finder 0x05 (Healer, Leader), client id 5`).
++    // The queue entry's mask is what this field carries - the same `PLAYER_ROLE_*` layout the client
++    // sends in `CMSG_DF_JOIN` (see the proposal's `Players[].Roles`, which is the same mask).
+     lfgUpdateStatus.RequestedRoles = sLFGMgr->GetRoles(_player->GetGUID());
+-    TC_LOG_DEBUG("lfg", "SMSG_LFG_UPDATE_STATUS[{}] updatetype {} roles: finder 0x{:02X} ({}), client id {}",
++    TC_LOG_DEBUG("lfg", "SMSG_LFG_UPDATE_STATUS[{}] updatetype {} roles: finder 0x{:02X} ({}), sent 0x{:02X}",
+         _player->GetName(), updateData.updateType, uint32(sLFGMgr->GetRoles(_player->GetGUID())),
+         lfg::GetRolesString(sLFGMgr->GetRoles(_player->GetGUID())), uint32(lfgUpdateStatus.RequestedRoles));
+     //lfgUpdateStatus.SuspendedPlayers;
+@@ -492,17 +484,25 @@ void WorldSession::SendLfgUpdateProposal(lfg::LfgProposal const& proposal)
+     {
+         lfgProposalUpdate.Players.emplace_back();
+         auto& proposalPlayer = lfgProposalUpdate.Players.back();
+-        // The client reads this per-member field as a role *id* in its own `LFGRole`
+-        // enumeration (see lfg::ClientRoleId), so the ready popup's "Your Role" line
+-        // is drawn from that id, not from the finder's internal mask.
+-        proposalPlayer.Roles = lfg::ClientRoleId(player.second.role);
++        // `Players[].Roles` is the client's own **mask** - the same `PLAYER_ROLE_*` layout the client
++        // sends in `CMSG_DF_JOIN` and decodes from `GetLFGRoles()` (leader 0x01, tank 0x02,
++        // healer 0x04, damage 0x08), *not* an id into a role table: measured live on the 12.1.0
++        // client (slice `wlprobe`, 2026-09-28) with one distinct byte per seat -
++        // `1 -> NONE, 2 -> TANK, 3 -> TANK, 4 -> HEALER, 5 -> HEALER, 8 -> DAMAGER, 24 -> DAMAGER`
++        // (`GetLFGProposalMember(i)`, and `GetLFGProposal()`'s own role for the seat flagged `Me`),
++        // i.e. the client shows the one role the byte's bits name, ignores `PLAYER_ROLE_LEADER`, and
++        // answers `NONE` for a byte with no role bit (which the popup then draws as "Damage" -
++        // its own `NONE` fallback). So the finder mask goes out unconverted; the ids the previous
++        // revisions of this line sent turned a healer's 0x04 into `Leader|Tank` and a dps's 0x08
++        // into a bare `Leader`.
++        proposalPlayer.Roles = player.second.role;
+         proposalPlayer.Me = player.first == guid;
+         proposalPlayer.MyParty = !player.second.group.IsEmpty() && player.second.group == proposal.group;
+         proposalPlayer.SameParty = !player.second.group.IsEmpty() && player.second.group == gguid;
+         proposalPlayer.Responded = player.second.accept != lfg::LFG_ANSWER_PENDING;
+         proposalPlayer.Accepted = player.second.accept == lfg::LFG_ANSWER_AGREE;
+ 
+-        TC_LOG_DEBUG("lfg", "SMSG_LFG_PROPOSAL_UPDATE[{}] member {} (me: {}) roles: finder 0x{:02X} ({}), client id {}",
++        TC_LOG_DEBUG("lfg", "SMSG_LFG_PROPOSAL_UPDATE[{}] member {} (me: {}) roles: finder 0x{:02X} ({}), sent 0x{:02X} (mask)",
+             GetPlayer()->GetName(), player.first.ToString(), uint32(proposalPlayer.Me), uint32(player.second.role),
+             lfg::GetRolesString(player.second.role), uint32(proposalPlayer.Roles));
+     }
+diff --git a/src/server/game/Server/Packets/LFGPackets.cpp b/src/server/game/Server/Packets/LFGPackets.cpp
+index 724e9611c8..59b5bfe761 100644
+--- a/src/server/game/Server/Packets/LFGPackets.cpp
++++ b/src/server/game/Server/Packets/LFGPackets.cpp
+@@ -389,14 +389,23 @@ WorldPacket const* LFGProposalUpdate::Write()
+     _worldPacket << uint32(EncounterMask);
+     _worldPacket << Size<uint32>(Players);
+     _worldPacket << uint8(PromisedShortageRolePriority);
++
++    for (LFGProposalUpdatePlayer const& player : Players)
++        _worldPacket << player;
++
++    // The three header bits come *after* the member records in 12.1.0 (as they do in the sibling LFG
++    // packets, see LFGRoleCheckUpdate and LfgPlayerDungeonInfo): with them before the records - where
++    // the 7.x-era layout this struct was reverse engineered from puts them - the client reads the
++    // member array one byte early, so every `Players[].Roles` it sees is really the *flag* byte of the
++    // previous seat. Measured live (slice `wlprobe`, 2026-09-28): the client then reports
++    // `Me` on the wrong seat and a role string that tracks the `Responded`/`Accepted` bits (0x18 read
++    // as `DAMAGER`), and `GetLFGProposal()`'s own role - the ready popup's "Your Role" line - is
++    // always `NONE`, i.e. always drawn as "Damage", whatever the server sends in that field.
+     _worldPacket << Bits<1>(ValidCompletedMask);
+     _worldPacket << Bits<1>(ProposalSilent);
+     _worldPacket << Bits<1>(FailedByMyParty);
+     _worldPacket.FlushBits();
+ 
+-    for (LFGProposalUpdatePlayer const& player : Players)
+-        _worldPacket << player;
+-
+     return &_worldPacket;
+ }
+ 
