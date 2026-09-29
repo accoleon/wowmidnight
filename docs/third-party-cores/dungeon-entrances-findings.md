@@ -68,6 +68,34 @@ and the negatives are the useful part:
 **What that settles:** ROADMAP item 205 has **no upstream fix to borrow** — the no-op lives in the family of
 trees we compare against, so the fix is ours to design (the `DungeonEnd` slice is doing exactly that).
 
-_(AzerothCore-wotlk, Voidspark and stefalwow are still sweeping; their sections land here when they report. Each
-was asked for its checkout's vintage first, and told never to fetch — refreshing a mine is the
-`wow-update-third-party-cores` tool's job, not a scout's.)_
+**stefalwow** (scout, 2026-09-29; vintage `def0367395 2026-09-29 Core/Scripts/FSB: fix bots party/raid frame -
+was broken after 12.1` — the same 12.x base as ours, and the nearest model of the four).
+
+*No code fix to port — and one data table that looks like a fix but is a trap.*
+
+- Byte-identical on every entrance point: the same `areatrigger_teleport(ID, PortLocID, Name)` schema (its legacy
+  `target_map` + coordinate shape survives only in its 3.3.5-era SQL history), the same linear-scan
+  `GetMapEntranceTrigger`, the same `GetInstanceEntrance` ladder, no `Player::GetDungeonEntrance`, no script
+  calling `SetEntranceLocation`/`SetTemporaryEntranceLocation`, `ComputeEntranceLocationForCompletedEncounters`
+  still `return {}`, and **the identical LFG exit no-op** (`if (GetMapId() == dungeon->map) TeleportToBGEntryPoint()`,
+  no guard). Its dungeon release is the same dead instance branch with no areatrigger step — strictly weaker than
+  patch 0214.
+- **The one thing it has that we do not: a fully populated `lfg_dungeon_template`** — 1557 rows
+  (`sql/custom/world/Tables/lfg_dungeon_template.sql`), which the LFG loader *prefers* over the areatrigger. Our
+  table has **86 rows** (PK `dungeonId`), 18 of them zero-coordinate, and nothing is stranded: our loader's
+  fallback fills from the areatrigger, and `grep "cant find areatrigger for map" logs/worldserver/Server.log`
+  returns **0**, so no dungeon of ours is locked out of the finder.
+- **Why importing that table would be a regression, not a gain:** the loader falls back to the areatrigger only
+  when a row's `x = y = z = 0`, and stefalwow's **12.x rows are placeholders at (10,10,0)** — non-zero, so they
+  pass the check and *win* over the correct trigger target, teleporting a party to (10,10,0). Its older rows are
+  real, but our 86 rows or the trigger fallback already cover those dungeons.
+- Dead in both trees: `MapEntry::GetEntrancePos` (the DB2 `CorpseMapID`/`Corpse.X/Y` primitive), the only
+  script-free per-map entrance primitive either tree carries.
+
+**What that settles:** nothing to port from stefalwow for entrances, and one plausible-looking import is now known
+to be harmful. If a future item wants per-dungeon *authored* entry points (better placed than a trigger's target),
+the rows have to be authored or sourced elsewhere — not copied from that table.
+
+_(AzerothCore-wotlk and Voidspark are still sweeping; their sections land here when they report.)_
+
+
