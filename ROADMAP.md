@@ -70,7 +70,7 @@ docker exec wowmidnight-db mysql -uroot -ptrinitycore characters -e \
 ```bash
 local_sql_fixes/cpp/work.sh status              # branch / series / upstream drift FIRST
 local_sql_fixes/cpp/work.sh rebase              # re-fetch + rebase the bots branch onto origin/master
-local_sql_fixes/cpp/apply-patches.sh --check    # series still applies (189 patches)
+local_sql_fixes/cpp/apply-patches.sh --check    # series still applies (199 patches)
 ./build-trinitycore.sh --print-plan             # build mode (series vs tree)
 ./dev-loop.sh                                   # 24 s C++ cycle: build + deploy + restart
 docker exec wowmidnight-worldserver /usr/local/bin/worldserver --version   # which commit is live
