@@ -607,6 +607,18 @@ def line_tip(line):
     return m.group(1).strip() if m else None
 
 
+def _norm_lfg_name(name):
+    """A dungeon name in a form the two spellings agree on.
+
+    The guide and the client's finder punctuate differently ("Maraudon: Foulspore
+    Cavern" against "Maraudon - Foulspore Cavern"), so the lookup keeps only the
+    letters, digits and single spaces.
+    """
+    if not name:
+        return ""
+    return " ".join(re.sub(r"[^0-9a-z]+", " ", str(name).strip().lower()).split())
+
+
 def load_uimap_index(dbc_dir):
     """(name -> [UiMap ids, floor order], {UiMap id -> assignment}), or None.
 
@@ -633,6 +645,10 @@ def load_uimap_index(dbc_dir):
         assignment = wowdb2.open_table("UiMapAssignment")
     except (OSError, KeyError):
         return None
+    try:
+        lfg = wowdb2.open_table("LFGDungeons")
+    except (OSError, KeyError):
+        lfg = None
 
     by_name = defaultdict(list)
     for uid, row in ui_map.by_id.items():
@@ -656,7 +672,37 @@ def load_uimap_index(dbc_dir):
                 float(row.get("Region1X") or 0.0), float(row.get("Region1Y") or 0.0),
                 float(row.get("Region2X") or 0.0), float(row.get("Region2Y") or 0.0),
             )
-    return {"by_name": dict(by_name), "by_id": by_id}
+
+    # The *instance* map of a dungeon, by the name the guide calls it: the client's
+    # own finder table is the authority (`LFGDungeons.Name` -> `MapID`, and only a
+    # `TypeID = 1` row is a place - a random category carries `MapID = -1`). The
+    # UI-map path above answers "which world map does this coordinate live on",
+    # which for a dungeon whose UI map hangs off a continent is the *continent*:
+    # measured live 2026-09-29, Wailing Caverns compiled to map 1 and several MoP
+    # dungeons to map 870, and a guide keyed to a continent can never drive a run.
+    lfg_by_name = {}
+    lfg_by_id = {}
+    if lfg is not None:
+        for row_id, row in lfg.by_id.items():
+            name = row.get("Name")
+            mapid = int(row.get("MapID") or 0)
+            if mapid <= 0:
+                continue
+            if int(row.get("TypeID") or 0) != 1:
+                continue
+            difficulty = int(row.get("DifficultyID") or 0)
+            if name:
+                key = _norm_lfg_name(name)
+                current = lfg_by_name.get(key)
+                if current is None or difficulty < current[1]:
+                    lfg_by_name[key] = (mapid, difficulty)
+            current = lfg_by_id.get(int(row_id))
+            if current is None or difficulty < current[1]:
+                lfg_by_id[int(row_id)] = (mapid, difficulty)
+
+    return {"by_name": dict(by_name), "by_id": by_id,
+            "lfg_by_name": {name: value[0] for name, value in lfg_by_name.items()},
+            "lfg_by_id": {row_id: value[0] for row_id, value in lfg_by_id.items()}}
 
 
 def uimap_world(uimap_index, uimap_id, xpct, ypct):
@@ -769,7 +815,27 @@ def parse_zygor_dungeon_steps(guide, body, uimap_index, go_index=None, stats=Non
 
     ui_ids = (uimap_index or {}).get("by_name", {}).get(zone_name) or []
     instance_map = None
+    # The **finder's** map for this dungeon, in order of authority: the guide's own
+    # `lfgid=` when it carries one, then the name the client's finder spells (the
+    # guide's own, then the zone its `|goto` lines name). A guide keyed to a
+    # continent (live 2026-09-29: Wailing Caverns -> map 1, several MoP dungeons ->
+    # map 870) can never drive a run, which is why this comes before the UI-map
+    # path below.
     if uimap_index:
+        lfg_by_id = uimap_index.get("lfg_by_id") or {}
+        lfg_by_name = uimap_index.get("lfg_by_name") or {}
+        if guide.get("lfg_id"):
+            instance_map = lfg_by_id.get(int(guide["lfg_id"]))
+        for candidate in (guide.get("display_name"), zone_name):
+            if instance_map:
+                break
+            if candidate:
+                instance_map = lfg_by_name.get(_norm_lfg_name(candidate))
+
+    if not instance_map and uimap_index:
+        # The world map the dungeon's UI map is assigned to: right for a dungeon
+        # whose own map is the instance, the fallback for one the finder does not
+        # list (and the historic source of the continent keys).
         for candidate in (ui_ids[0] if ui_ids else None, guide.get("ui_map")):
             if candidate is None:
                 continue
