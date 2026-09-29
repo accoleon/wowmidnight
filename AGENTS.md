@@ -87,10 +87,13 @@ tracks each as presented / answered / deferred so no choice is ever restated as 
 
 ## State (2026-09-29)
 
-The series is **214 patches** at `bots` `1f79c5d8ffbe`, published and committed here, and still applies
+The series is **215 patches** at `bots` `b16e8dfdaf0e`, published and committed here, and still applies
 cleanly to `origin/master` (`edabc454d0`; the local `master` is level with it). The live image and
-worldserver run `TrinityCore rev. 1f79c5d8ffbe` (bots branch, verified 2026-09-29) — that master plus the whole series. The batch last
-promoted: the pack cap default 5 (0200), the departure teleport that lands every member outside the
+worldserver run `TrinityCore rev. b16e8dfdaf0e` (bots branch, verified 2026-09-29) — that master plus the whole series. The batch last
+promoted: **item 221's one strategy interface (0215)** with the re-homed rotation-strategy schema
+(`characters 89` + `90` — the schema had to be re-homed out of an already-applied file, or the promoted
+worldserver would have crash-looped on an unknown column) and the boss-spawn placement fix (`world 97`, three
+spawns snapped to the floor the client stands on). Then the previous batch: the pack cap default 5 (0200), the departure teleport that lands every member outside the
 instance (0201, item 209) with the abort fix that made it safe (0202), the ranged stand-off re-issue
 (0203), the pull hold for a recovering member (0204), the tank's threat discipline - coverage, a
 healer is never the threat reference, the ceiling only protects a mob the tank holds, and the
@@ -104,21 +107,21 @@ boot applied that batch's world/characters SQL (see the Database row).
 
 | Component | Status |
 |---|---|
-| Source (`trinitycore/`) | ✅ `origin/master` `edabc454d0`; framework on `bots` `1f79c5d8ffbe`, a **214-patch** series that applies cleanly |
-| Image / live `worldserver` | ✅ `trinitycore/trinitycore:local`, built 2026-09-29 from the series (`bots` `1f79c5d8ffbe`); the live banner reads `TrinityCore rev. 1f79c5d8ffbe` (bots branch) — **image == live == that rev** |
+| Source (`trinitycore/`) | ✅ `origin/master` `edabc454d0`; framework on `bots` `b16e8dfdaf0e`, a **215-patch** series that applies cleanly |
+| Image / live `worldserver` | ✅ `trinitycore/trinitycore:local`, built 2026-09-29 from the series (`bots` `b16e8dfdaf0e`); the live banner reads `TrinityCore rev. b16e8dfdaf0e` (bots branch) — **image == live == that rev** |
 | Per-slice stacks (parallel agents) | ✅ `./stack.sh` + `./dev-loop.sh --stack` + `./work.sh integrate\|promote` (`docs/dev-stacks.md`) — portless, btrfs-reflinked DB clones |
 | Client slice | ✅ a slice can run a **headless game client** on its own server (item 190/192; `skill://wow-client-slice`) |
 | Client-data queries | ✅ `dev-tools/wowdb2` + the `wow_db2` tool: 374 DB2 layouts, drift-checked |
 | MySQL 8.0 (`wowmidnight-db`) | ✅ running, healthy |
 | worldserver / bnetserver | ✅ running, `worldserver-daemon` **ready**; realm "Trinity" registered |
-| Databases (auth/characters/world/hotfixes) | ✅ auto-updated; auth accepts build **69933** (also 69875/69814) — `auth.realmlist.gamebuild` = 69933, `build_info` carries it. The 2026-09-29 batch applied at boot: world `50`, `60`, `70`-`78`, `80`-`88`, `90`-`95` + characters `80` (each present in its DB's `updates`) |
+| Databases (auth/characters/world/hotfixes) | ✅ auto-updated; auth accepts build **69933** (also 69875/69814) — `auth.realmlist.gamebuild` = 69933, `build_info` carries it. The 2026-09-29 batch applied at boot: world `50`, `60`, `70`-`78`, `80`-`88`, `90`-`95` + characters `80` (each present in its DB's `updates`); the evening promote then applied world `97`, characters `89` + `90`, and auth `90` (each in its DB's `updates`) |
 | Client (`client/`) | ✅ btrfs reflink copy of the live client, **12.1.0.69933** (`./update-client.sh --check`) |
 | Client data | ✅ extracted from 69933: `dbc` (1125 files), `maps`, `vmaps`, `mmaps` (17 GB, 27,856 tiles), `cameras`, `gt`; pre-69933 copies kept as `data/{dbc,cameras,gt}.69814` |
 | Pathfinding | ✅ `mmap.enablePathFinding = 1` |
 | Live login / play test | ✅ Midnight client (Burralis) logs in and enters world; AzerothCore 3.3.5a also OK |
 | Bots online | 23 (`bots list`, 2026-09-29: 23 enabled of 35 rostered; `Bot.Enabled = 1`) |
 | Bot data | ✅ guide routes 172 533 `bot_guide_step` rows (20 311 dungeon rows carry `guide_text`, and every 5-man boss `kill` row its creature entry; the kill-id stopcaps `2026_09_29_80` - 80 rows repointed off a phantom entry - and `2026_09_29_81` - 7 rows repointed off a spawned-but-unscripted same-named decoy onto the scripted entry) + `bot_rotation` 571 rows (the seven healer ladders, holy paladin included) — both re-imported 2026-09-29 |
-| Live conf (`configs/worldserver.conf`) | ✅ carries tonight's keys: `Death.DungeonReviveAtEntrance = 1`; the six `Bot.CorpseRecovery.*` (`Enabled`, `InDungeons`, `ReleaseStallMs 20000`, `GroupRezWaitMs 90000`, `GroupRezRangeYards 80.0`, `ReleaseJitterMs 4000`); the five `Bot.Dungeon.Wipe*` (`WipeDeaths 3`, `WipeRegroupRadius 10`, `WipeRecoverySeconds 90`, `WipeMaxRecoveries 2`, `WipeReviveOffsetYards 30`) |
+| Live conf (`configs/worldserver.conf`) | ✅ carries tonight's keys: `Death.DungeonReviveAtEntrance = 1`; the six `Bot.CorpseRecovery.*` (`Enabled`, `InDungeons`, `ReleaseStallMs 20000`, `GroupRezWaitMs 90000`, `GroupRezRangeYards 80.0`, `ReleaseJitterMs 4000`); the five `Bot.Dungeon.Wipe*` (`WipeDeaths 3`, `WipeRegroupRadius 10`, `WipeRecoverySeconds 90`, `WipeMaxRecoveries 2`, `WipeReviveOffsetYards 30`); and `Bot.Rotation.Strategy = native` (patch 0215's selector) |
 | Build loop | ✅ the compile loop is PCH-reproducible and the shared cache sized (decision w4): `-Xclang -fno-pch-timestamp` at both configure sites (`dev-loop.sh`, `docker/Dockerfile.trinitycore`), `CCACHE_MAXSIZE=30G`, a per-builder `JOBS = 28/N` budget (**the width is the user's call, not a fixed rule: 6 wow-slices at once is workable** - user, 2026-09-29, btop shows the box has headroom and some oversubscription is acceptable, so raise it only when btop says otherwise). File-level overlap still constrains which items may run together: items 205/210/206/211 all edit `BotDungeonMgr.cpp`, so they are one slice by construction (or a coordinated pair) whatever the CPU allows. **Measured 2026-09-29** (four fresh worktrees, one reaped-slice run): a fresh worktree's first build reuses the shared cache at **98.83 % then 99.94 %** (13-17 s of compile with the tree already cached; the cold case is unmeasured, and the pre-fix baseline was not re-run); the `-Xclang -fno-pch-timestamp` pair is present in **23/26** `flags.make` files with **0** carrying the bare flag; four independently checked-out worktrees produced **byte-identical PCHs** for all 11 PCH targets (impossible without the flag); each fresh worktree's single remaining miss is `GitRevision.cpp`, whose generated `revision_data.h` bakes the branch name |
 | Test account | ✅ `test@test` / `test`, game acct `1#1`, GM level 3 |
 
