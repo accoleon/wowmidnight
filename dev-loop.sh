@@ -216,7 +216,9 @@ configure_if_needed() {
     # first one's objects. GCC has no equivalent flag, so it is detected rather than assumed.
     local pch_flags=""
     if bexec c++ --version 2>/dev/null | grep -qi clang; then
-        pch_flags="-fno-pch-timestamp"
+        # `-fno-pch-timestamp` is a `-cc1` option: clang 19's *driver* rejects the bare flag
+        # (`error: unknown argument '-fno-pch-timestamp'`), so it must be passed through with -Xclang.
+        pch_flags="-Xclang -fno-pch-timestamp"
     fi
 
     bexec cmake -S /src -B /build \

@@ -94,7 +94,7 @@ RUN --mount=type=cache,target=/home/circleci/.cache/ccache,uid=1001,gid=1002,sha
         -DNOJEM=0 \
         -DBUILD_TESTING="${BUILD_TESTING}" \
         -DCMAKE_BUILD_TYPE="${BUILD_TYPE}" \
-        -DCMAKE_CXX_FLAGS="-fno-pch-timestamp" \
+        -DCMAKE_CXX_FLAGS="-Xclang -fno-pch-timestamp" \
         ${launcher} \
         -DCMAKE_INSTALL_PREFIX=bin/check_install \
         -DCMAKE_INSTALL_RPATH='$ORIGIN/../lib'; \
