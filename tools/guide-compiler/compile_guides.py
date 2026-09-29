@@ -745,6 +745,29 @@ def line_tip(line):
     return m.group(1).strip() if m else None
 
 
+def line_prose(line):
+    """The guide's own words on a line, with its directives removed.
+
+    A dungeon body is written for a human reading the viewer: the prose the run
+    can echo to party chat (`Press _I_ and queue for The Stockade`, `Click here to
+    skip Bael'Gar |confirm`) sits in front of the directives (`|q`, `|goto`,
+    `|only if`, `|scenariogoal`, `|grouprole`, the colour codes), and a `kill`
+    line's prose carries Zygor's leading count and its `##<entry>` suffix. Both
+    are dropped here; a tactic line's prose is its `|tip` payload, which
+    `line_tip` already extracts.
+    """
+    tip = line_tip(line)
+    if tip:
+        return tip
+    head = line.split("|", 1)[0]
+    head = re.sub(r"##\d+", "", head)
+    # `kill 1 Viscous Fallout` / `collect 5 Soul Ash`: Zygor's count sits between
+    # the verb and the name. Only the counting verbs are touched - `Phase 2 will
+    # start` and `WAVE 3 spawns` are prose the line means to say.
+    head = re.sub(r"^((?:kill|slay|defeat|collect|loot|buy)\s+)\d+\s+", r"\1", head.strip(), flags=re.IGNORECASE)
+    return head.strip()
+
+
 def _norm_lfg_name(name):
     """A dungeon name in a form the two spellings agree on.
 
@@ -1036,6 +1059,7 @@ def parse_zygor_dungeon_steps(guide, body, uimap_index, go_index=None, stats=Non
                     "no_walk": 0,
                     "role": line_roles(s) or None,
                     "tip": tip,
+                    "guide_text": tip,
                 })
                 rec.update(shared)
                 records.append(rec)
@@ -1094,6 +1118,7 @@ def parse_zygor_dungeon_steps(guide, body, uimap_index, go_index=None, stats=Non
                 "no_walk": 1 if "|noway" in s else 0,
                 "role": None,
                 "tip": None,
+                "guide_text": line_prose(s),
             })
             rec.update(shared)
 
@@ -1438,9 +1463,9 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None):
                     "INSERT INTO bot_guide_step (id,source,guide,faction,level_min,level_max,"
                     "step_order,action,quest_id,objective_index,item_id,gameobject_id,npc_id,npc_name,"
                     "coord_frame,coord_map,x,y,no_walk,"
-                    "instance_map,floor,world_x,world_y,arrive_radius,role,tip,outcome_id) "
+                    "instance_map,floor,world_x,world_y,arrive_radius,role,tip,outcome_id,guide_text) "
                     "VALUES (%d,%s,%s,%s,%s,%s,%d,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%d,"
-                    "%s,%s,%s,%s,%s,%s,%s,%s);\n"
+                    "%s,%s,%s,%s,%s,%s,%s,%s,%s);\n"
                     % (
                         i,
                         sqlq(r["source"]), sqlq(r["guide"]), sqlq(r.get("faction")),
@@ -1458,6 +1483,9 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None):
                         sqlq(r.get("world_x")), sqlq(r.get("world_y")),
                         sqlq(r.get("arrive_radius")), sqlq(r.get("role")),
                         sqlq(r.get("tip")), sqlq(r.get("outcome_id")),
+                        # The guide's own words on the row, directives stripped:
+                        # what the run's chat voice can say to the party.
+                        sqlq(r.get("guide_text")),
                     )
                 )
             # The instance-map key: which guide belongs to which instance map.
