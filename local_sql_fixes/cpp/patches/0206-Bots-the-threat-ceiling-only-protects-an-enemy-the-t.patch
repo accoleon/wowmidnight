@@ -1,0 +1,73 @@
+From c40e9721767a92d7c834bbfa7d172603ad0a4ba5 Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Tue, 29 Sep 2026 12:04:35 -0700
+Subject: [PATCH] Bots: the threat ceiling only protects an enemy the tank
+ holds
+
+The slice's T4 death window names this exactly:
+
+  Bot 'Levelbot' holds its swing on 'Petty Criminal' (entry 46382): its threat 2146.0 is 7596% of
+  'Trailbot's 28.2 (ceiling 50%, 4 enem(y/ies) in the party's fight); threat holder: 'Trailbot'
+  ... a few lines later: Bot 'Hadrian' DIED: killer 'Petty Criminal'
+
+The tank had taunted from 22.1 yd away and had 28 threat on it; the mob was on the healer; both
+damage dealers were held under that near-zero number while it killed him. Holding a dps under a
+tank that does not hold the mob protects nothing and kills the healer - the mob is *already* off
+the tank.
+
+`AssistHoldsForThreat` now gates on the mob's own answer: when the reference is the party's tank,
+an enemy counts toward the ceiling only while `GetVictim() == reference` - the same question the
+hold line already answers with `GetCurrentVictim`. Enemies on anybody else are skipped, so the
+damage dealers kill them. This is the numeric form of mod-playerbots' `ThreatValue` (a percentage
+of the highest *tank's* threat, "no constraint" when the tank holds none) and of Voidspark's
+`untaunted_enemy()` predicate, which is what their whole tank side is keyed on.
+
+Verified to compile; the slice's next round A/Bs it (the healer's death window above is the
+reproduction).
+---
+ src/server/game/Bots/BotAI.cpp | 21 ++++++++++++++++++++-
+ 1 file changed, 20 insertions(+), 1 deletion(-)
+
+diff --git a/src/server/game/Bots/BotAI.cpp b/src/server/game/Bots/BotAI.cpp
+index addcc2fd54..916ebafc01 100644
+--- a/src/server/game/Bots/BotAI.cpp
++++ b/src/server/game/Bots/BotAI.cpp
+@@ -1088,10 +1088,29 @@ bool BotAI::AssistHoldsForThreat(Unit* target, Player* anchor)
+             Unit* worstEnemy = nullptr;
+             uint32 shared = 0;
+ 
++            // **The ceiling protects an enemy the reference *holds*.** When the reference is the party's
++            // tank and the enemy is on somebody else - the healer it is about to kill, a damage dealer -
++            // the tank does not hold it yet, and holding the others under its (here near-zero) threat is
++            // what let a mob eat the healer while both damage dealers stood at 7596% of 28 threat:
++            // slice `slice-stockade2` T4, `its threat 2146.0 is 7596% of 'Trailbot's 28.2 (ceiling 50%,
++            // 4 enem(y/ies) in the party's fight)` immediately before `Bot 'Hadrian' DIED: killer 'Petty
++            // Criminal'`. mod-playerbots states the same rule numerically (`ThreatValue` is a percentage
++            // of the *highest tank's* threat and answers "no constraint" when the tank has none) and
++            // Voidspark keys its whole tank side on `untaunted_enemy()`; ours reads the mob's own answer
++            // (`GetVictim()`), which is what "who holds aggro" means.
++            Player* const referencePlayer = readAgainst->ToPlayer();
++            bool const referenceIsTank = referencePlayer && sBotLfgMgr->IsPartyTank(referencePlayer);
++            auto heldByReference = [&](Unit* enemy)
++            {
++                return !referenceIsTank || (enemy && enemy->GetVictim() == readAgainst);
++            };
++
+             auto consider = [&](Unit* enemy)
+             {
+                 if (!enemy || !enemy->IsAlive() || !ThreatManager::CanHaveThreatList(enemy))
+                     return;
++                if (!heldByReference(enemy))
++                    return;
+ 
+                 float const enemyHers = enemy->GetThreatManager().GetThreat(readAgainst);
+                 if (enemyHers <= 0.0f)
+@@ -1118,7 +1137,7 @@ bool BotAI::AssistHoldsForThreat(Unit* target, Player* anchor)
+             enemies = shared;
+ 
+             float const targetShare = mine / hers;
+-            bool const overSingle = single > 0.0f && targetShare >= single;
++            bool const overSingle = single > 0.0f && targetShare >= single && heldByReference(target);
+ 
+             // The AoE case is several enemies of the party's fight at once:
+             // the reference holds a dps to 50% there whatever its share of the
