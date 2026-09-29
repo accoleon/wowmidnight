@@ -215,10 +215,12 @@ inject_chord() { # inject_chord alt+F4 -> dotool's own chord syntax (modifiers b
 # the predicates read the *connection state* instead, which is uid-independent: an ESTABLISHED socket
 # to 8185 is the client's world session (a LISTEN on 8185 is the server's).
 sockets() {
-    cx 'ss -tn state established 2>/dev/null | grep -oE ":(1119|8181|8185)" | sort -u | tr -d ":" | tr "\n" " "'
+    cx 'ss -tnH state established 2>/dev/null | grep -oE ":(1119|8181|8185)" | sort -u | tr -d ":" | tr "\n" " "'
 }
 world_socket() {
-    cx "ss -tn state established '( sport = :8185 or dport = :8185 )' 2>/dev/null | grep -c ESTAB || true"
+    # `-H` matters: with `state established` ss *omits* the state column, so there is no "ESTAB" to
+    # grep for - counting rows is the only stable reading (and the header would inflate it).
+    cx "ss -tnH state established '( sport = :8185 or dport = :8185 )' 2>/dev/null | grep -c . || true"
 }
 logged_in() { [ "$(world_socket | tr -dc 0-9)" -gt 0 ] 2>/dev/null; }
 in_world() { # a character on the client's own game account is *in the world* (characters.online)
@@ -585,6 +587,11 @@ addon)
             if [ "$MODE" = wayland ]; then
                 log "World of Warcraft is on your screen: type  /wth dump  then  /reload  in the game"
                 info "waiting up to 120 s for the SavedVariables file to change ..."
+            elif [ "$MODE" = sway ]; then
+                log "Asking the addon for a dump (/wth dump) and reloading the UI (through dotool)"
+                dotool_do "key k:28" "type /wth dump" "key k:28" >/dev/null 2>&1 || true
+                sleep 0.5
+                dotool_do "type /reload" "key k:28" >/dev/null 2>&1 || true
             else
                 log "Asking the addon for a dump (/wth dump) and reloading the UI"
                 cx 'DISPLAY=:99 xdotool key --delay 200 Return; sleep 0.4; DISPLAY=:99 xdotool type --delay 25 "/wth dump"; sleep 0.2; DISPLAY=:99 xdotool key Return; sleep 0.5; DISPLAY=:99 xdotool type --delay 25 "/reload"; sleep 0.2; DISPLAY=:99 xdotool key Return; echo asked' >/dev/null 2>&1 || true
