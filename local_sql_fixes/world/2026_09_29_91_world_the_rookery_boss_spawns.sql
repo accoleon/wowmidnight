@@ -1,0 +1,88 @@
+-- ---------------------------------------------------------------------------
+-- The Rookery (map 2648): place Stormguard Gorren (207205), the map's second
+-- boss, which the map's data never places. The Voidstone Monstrosity (207207) -
+-- the map's third boss - is deliberately NOT placed here: no source gives it a
+-- position (see "UNSOURCED" below), and inventing one is out of scope.
+--
+-- Roadmap item 154. User decision l2 (2026-09-29, local://lfg220-decisions.md r16).
+--
+-- THE DEFECT (measured read-only on the live world DB, 2026-09-29)
+--   Three boss templates exist for this map and none of them carries a
+--   `creature` row:
+--     SELECT COUNT(*) FROM creature WHERE id IN (207205, 207207);  -- 0
+--   while the map's first boss is placed and the map is live:
+--     209230 Kyrioss  guid 10001927 (2799.38, -1579.77, 330.018), area 15328
+--   Both missing entries have complete `creature_template` and
+--   `creature_template_difficulty` rows (207205 faction 0 Class 0; 207207 the
+--   same), and the map has 93 spawns in total, so the map is played: a group
+--   kills Kyrioss and then walks a dungeon with two of its three encounters
+--   missing.
+--   There is no instance script for this map in this tree (no
+--   `src/server/scripts/KhazAlgar/TheRookery`), so nothing else registers its
+--   encounters either - the C++ half is item 143's, not this file's.
+--
+-- WHERE GORREN'S POSITION COMES FROM
+--   x/y: the compiled guide's kill step for this NPC -
+--     SELECT instance_map, step_order, action, npc_id, world_x, world_y, floor
+--       FROM characters.bot_guide_step
+--      WHERE instance_map = 2648 AND npc_id = 207205;
+--     -> step_order 1, action 'kill', world (2776.86, -1630.9), floor 2.
+--   Trust, measured on this map: the guide's step-0 point for Kyrioss
+--   (2728.83, -1635.47) is 87.6 y from his actual spawn (2799.38, -1579.77), so
+--   a step point on this map can be ~90 y off and is not a spawn point by
+--   itself. The written point is used because it is corroborated on the map:
+--     * it is in the same area as the map's placed boss (15328, z 329-339.9);
+--     * the nearest spawn (guid 10001904, Path Helper 211151) is 4.1 y away at
+--       z 330.911, and the local cluster is flat: Cursed Rooktender 207199,
+--       Path Helper 211149/211151/211152/228238 and Cursed Rookguard 207197 /
+--       Cursed Thunderer 207198 / Unruly Stormrook 207186 / Voidrider 212786 are
+--       all within 23 y at z 330.18-331.68 (1.5 y of spread);
+--     * the map's own encounter machinery is there: the four
+--       `Lightning Torrent Stalker - North/South Walk East/West` spawns
+--       (221553, 221554, 221555, 221556) sit at z 330.4 within 17.9 y of the
+--       point - a walkway's stalkers, i.e. the boss arena.
+--   z: 330.911, the exact position_z of the nearest spawn (guid 10001904, 4.1 y,
+--   same area). orientation: 0.78013, the same neighbour's.
+--   Other columns copied from that neighbour: zoneId 14938, areaId 15328,
+--   spawnDifficulties '1,2,8,23', terrainSwapMap -1, spawntimesecs 7200,
+--   MovementType 0, VerifiedBuild 56421, equipment_id 0 (as all placed bosses of
+--   this map).
+--
+-- UNSOURCED: VOIDSTONE MONSTROSITY (207207) - NOT AUTHORED
+--   The only source that names it is the guide's step 2
+--   (2767.7, -1985.14, floor 1), and nothing on the map corroborates it:
+--     * nearest creature: 75.5 y (Stormrook 209538 at z 249.43-249.74, area
+--       15042; the next five are 78-90 y, same entry) - i.e. the point sits in
+--       a region with no spawn within 75 y;
+--     * nearest gameobject: 219.9 y (Chair 437595 at z 183.18);
+--     * area 15042 spans three distinct tiers - Skardyn Bomber 217118 at
+--       z 198.6-204, Stormrook 209538 / Stormrider Cadet 221296-221384 /
+--       Quartermaster Koratite 209801 / Dark Fragment 218839 at z 249.4-254,
+--       Stormrider Vokmar 215967 and the Path Helpers at z 266.9 - so the point's
+--       floor could be any of 198.6 / 249.4 / 266.9 and no source chooses.
+--   `tdb/TDB_full_world_1210.26091_2026_09_09.sql` has no 207207 row either, the
+--   mines have none, the client's DB2 files have no spawn store, and the map's
+--   navmesh anchors the map's *placed* bosses at wrong heights (header of
+--   `2026_09_29_90`, "SOURCES TRIED AND REJECTED"), so no z can be justified.
+--   The boss stays unspawned until a position source exists; that is a content
+--   gap (item 69's class), not a data error this file can repair.
+--
+-- NOT IN THIS FILE, DELIBERATELY
+--   * No change to `creature_template`/`creature_template_difficulty` for either
+--     entry, and no `creature_addon`/`spawn_group`/`pool_members` row (measured:
+--     this map has zero `spawn_group`, `pool_members`, `game_event_creature`,
+--     `spawn_tracking` and `linked_respawn` rows, and no placed boss of this map
+--     has a `creature_addon`).
+--
+-- Idempotent: the DELETE removes exactly the guid the INSERT adds.
+-- ---------------------------------------------------------------------------
+
+DELETE FROM `creature` WHERE `guid` IN (11800157);
+
+-- 207205 Stormguard Gorren - the guide's step-1 kill point on the area-15328
+-- walk (the map's own Lightning Torrent Stalkers are 17.9 y away at the same z).
+INSERT INTO `creature`
+(`guid`, `id`, `map`, `zoneId`, `areaId`, `spawnDifficulties`, `phaseUseFlags`, `PhaseId`, `PhaseGroup`, `terrainSwapMap`,
+ `modelid`, `equipment_id`, `position_x`, `position_y`, `position_z`, `orientation`, `spawntimesecs`, `wander_distance`,
+ `currentwaypoint`, `curHealthPct`, `MovementType`, `npcflag`, `unit_flags`, `ScriptName`, `StringId`, `VerifiedBuild`) VALUES
+(11800157, 207205, 2648, 14938, 15328, '1,2,8,23', 0, 0, 0, -1, 0, 0, 2776.86, -1630.9, 330.911, 0.78013, 7200, 0, 0, NULL, 0, NULL, NULL, '', NULL, 56421);

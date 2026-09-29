@@ -1,0 +1,92 @@
+-- ---------------------------------------------------------------------------
+-- Ara-Kara, City of Echoes (map 2660): place Avanoxx (213179), the map's first
+-- boss, which the map's data never places.
+--
+-- Roadmap item 154. User decision l2 (2026-09-29, local://lfg220-decisions.md r16).
+--
+-- THE DEFECT (measured read-only on the live world DB, 2026-09-29)
+--   SELECT COUNT(*) FROM creature WHERE id = 213179;  -- 0, map 2660 has no row
+--   while the map's other two bosses are placed:
+--     215405 Anub'zekt              guid 10004042 (-170.38,  900.56, 120.085)
+--     215407 Ki'katal the Harvester guid 10004111 (-485.95, 1168.05,  97.421)
+--   and the map is played (408 spawns in area 15154/15155/15156). Avanoxx is the
+--   first boss of the dungeon, so an entering group currently fights nothing
+--   until Anub'zekt.
+--   NOT THIS FILE'S PROBLEM BUT FOUND HERE, recorded for the report: the map
+--   also carries `224552 Rasha'nan` - a boss of *The Dawnbreaker* (map 2662) and
+--   of Nerub-ar Palace - twice, at guids 10003735 (-791.84, 1590.5, 211.351) and
+--   10003757 (-805.22, 1499.99, 212.792); and map 2662 itself places no boss at
+--   all (report only, per the user decision: a content gap, not a spawn fix).
+--   This file does not touch either row.
+--
+-- WHERE THE POSITION COMES FROM
+--   x/y: the compiled guide's kill step for this NPC -
+--     SELECT instance_map, step_order, action, npc_id, world_x, world_y, floor
+--       FROM characters.bot_guide_step
+--      WHERE instance_map = 2660 AND npc_id = 213179;
+--     -> step_order 1, action 'kill', world (-101.227, 427.842), floor 1.
+--   Trust, measured on this map: the guide's step-2 point for Anub'zekt
+--   (-170.264, 901.011) is 0.46 y from his actual spawn (-170.38, 900.56), i.e.
+--   this map's guide points are the NPC's own position - the best agreement of
+--   any map in this pass (contrast Ki'katal: the guide's step-3 point
+--   (-274.44, 621.543) is 600+ y from her spawn, she is a roamer).
+--   The written point is inside area 15154 and lands in the room's ground band:
+--     * the ground cluster around it is flat - `[DNT] Spawner` 216413 (guid
+--       10003871, 22.3 y) at z 136.63, its neighbours 10003870/10003869 at
+--       22.9 y z 136.64/135.95,
+--       `Spiderling` 194269 (24.4 y) z 137.03, `Engorged Crawler` 214840 (31.8,
+--       31.8, 33.0, 35.4 y) z 137.02-137.03, `Path Helper` 210930 (guid
+--       10003907, 40.5 y) z 136.995 - 0.4 y of spread;
+--     * the room's own collision object agrees: gameobject 403100,
+--       `Cylinder Collision (2.75 Scale)`, at (-100.8, 447, 136.91), 19.2 y from
+--       the point, is 0.09 y from the band.
+--   z: 136.995 - the ground band above, taken from guid 10003907 (Path Helper,
+--   40.5 y), corroborated to 0.09 y by the collision cylinder.
+--   KNOWN AMBIGUITY, stated so the next reader is not misled: the *nearest*
+--   spawns to the point are airborne - `Jabbing Flyer` 216341 at 0.7 y
+--   (z 141.81), 1.2 y (z 146.296) and 9.4 y (z 143.52), and `Nakt` 218324 at
+--   6.5 y (z 142.92) - i.e. a second band 4.8-9.3 y above the ground one. If the
+--   fight floor is that band rather than the ground band, this row is up to 5 y
+--   low. The ground band is written because it is the flat, multiply-corroborated
+--   floor (six independent spawns + the collision object) and because a boss a
+--   little high is recoverable where one buried under the floor is not.
+--   orientation: 0, the same neighbour's (10003907); no source gives a facing.
+--   Other columns copied from guid 10003907: zoneId 15093, areaId 15154,
+--   spawnDifficulties '1,2,8,23,205' (this map's modern set), terrainSwapMap -1,
+--   spawntimesecs 7200, MovementType 0, VerifiedBuild 56819, equipment_id 0 (as
+--   every placed boss of this map).
+--
+-- OTHER SOURCES TRIED AND REJECTED (the same four for every file of this pass)
+--   * the mines under `third-party-cores/` - no creature row for 213179
+--     (3.3.5- and 10.x-era trees; greps hit unrelated hotfix rows only).
+--   * the client's DB2 files - no creature-spawn store (`dev-tools/wowdb2
+--     tables`), so no position.
+--   * `tdb/TDB_full_world_1210.26091_2026_09_09.sql` - no 213179 row; the live
+--     world DB is that dump (it does carry the two Rasha'nan rows above, which is
+--     how they were traced to upstream TDB).
+--   * `dev-tools/nav-links` - its heights disagree with this database's own
+--     spawns (13 of 15 placed bosses anchor 8-2659 y off, e.g. this map's
+--     Anub'zekt: placed z 120.085, anchors at 1223.30), so it is no z source.
+--
+-- NOT IN THIS FILE, DELIBERATELY
+--   * The two `224552` rows and map 2662's empty boss list: report only (user
+--     decision l2 - the map-wide gap is recorded, not authored).
+--   * No `creature_addon`/`spawn_group`/`pool_members`/`game_event_creature`/
+--     `spawn_tracking`/`linked_respawn` row (measured: this map has zero rows in
+--     all of those, and none of its placed bosses has an addon).
+--   * `creature_template`/`creature_template_difficulty` for 213179 are untouched;
+--     the entry and its difficulty rows already exist.
+--
+-- Idempotent: the DELETE removes exactly the guid the INSERT adds.
+-- ---------------------------------------------------------------------------
+
+DELETE FROM `creature` WHERE `guid` IN (11800160);
+
+-- 213179 Avanoxx - the guide's step-1 kill point (0.46 y accuracy on this map),
+-- on the area-15154 ground band z 136.995 (see the header for the airborne
+-- alternative band).
+INSERT INTO `creature`
+(`guid`, `id`, `map`, `zoneId`, `areaId`, `spawnDifficulties`, `phaseUseFlags`, `PhaseId`, `PhaseGroup`, `terrainSwapMap`,
+ `modelid`, `equipment_id`, `position_x`, `position_y`, `position_z`, `orientation`, `spawntimesecs`, `wander_distance`,
+ `currentwaypoint`, `curHealthPct`, `MovementType`, `npcflag`, `unit_flags`, `ScriptName`, `StringId`, `VerifiedBuild`) VALUES
+(11800160, 213179, 2660, 15093, 15154, '1,2,8,23,205', 0, 0, 0, -1, 0, 0, -101.227, 427.842, 136.995, 0, 7200, 0, 0, NULL, 0, NULL, NULL, '', NULL, 56819);

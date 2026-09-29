@@ -1,0 +1,89 @@
+-- ---------------------------------------------------------------------------
+-- City of Threads (map 2669): place Kx (216582), the third of the Fangs of the
+-- Queen, which the map's data never places.
+--
+-- Roadmap item 154. User decision l2 (2026-09-29, local://lfg220-decisions.md r16).
+--
+-- THE DEFECT (measured read-only on the live world DB, 2026-09-29)
+--   SELECT COUNT(*) FROM creature WHERE id = 216582;  -- 0
+--   while the map's other bosses are placed and the map is live (864 spawns):
+--     216619 Orator Krix'vizk       guid 10002880 (-1865.68, -1126.50, -1244.04)
+--     216648 Nx                     guid 10003058 (-2227.11, -1358.44, -1207.48)
+--     216649 Vx                     guid 10003057 (-2216.56, -1353.23, -1207.48)
+--     216320 The Coaglamation       guid 10003551 (-2582.80, -1175.15, -1144.13)
+--     216658 Izo, the Grand Splicer guid 10003409 (-2614.11, -1174.96, -1128.85)
+--   Nx and Vx are two of the three "Fangs of the Queen" (`city_of_threads.h`,
+--   DATA_FANGS_OF_THE_QUEEN) and the compiled guide's step 2 lists all three -
+--   Nx 216648, Vx 216649, Kx 216582 - so Kx is the encounter's third NPC and the
+--   encounter is two-thirds placed.
+--   SEPARATE FINDING, not repaired here: `city_of_threads.h` enumerates only
+--   BOSS_NX = 216648 and BOSS_VX = 216649 - there is no Kx constant at all - so
+--   the third Fang is missing from the script as well as from the spawn data.
+--   That is a C++/content gap (item 143's class); report only.
+--
+-- WHERE THE POSITION COMES FROM
+--   x/y: the compiled guide's kill step for this NPC -
+--     SELECT instance_map, step_order, action, npc_id, world_x, world_y, floor
+--       FROM characters.bot_guide_step
+--      WHERE instance_map = 2669 AND npc_id = 216582;
+--     -> step_order 2, action 'kill', world (-2215.25, -1372.45), floor 1.
+--     Step 2's three kill rows share that point (the guide stores one waypoint
+--     per step), and Kx's row is the one carrying the per-NPC normalized coords
+--     (70.38 / 48.87; Nx's and Vx's are NULL).
+--   Trust, measured on this map: the guide's step-1 point for Orator Krix'vizk
+--   (-1861.97, -1119.73) is 7.5 y from his spawn (-1865.68, -1126.50) - good -
+--   but its step-4 point for Izo (-2690.93, -881.172) is 302.6 y from his spawn
+--   and step 3's for The Coaglamation (-2185.49, -881.172) is 490.4 y off, so
+--   this map's guide points are only sometimes the NPC's own position. Kx's
+--   point is written because the map corroborates it inside the Fangs' room:
+--     * Nx is 18.4 y and Vx 19.3 y away, both in area 15111 and both at exactly
+--       z -1207.48 - the same encounter's other two members bracket the point;
+--     * three of the room's gameobjects sit at exactly z -1207.48 as well:
+--       `Web Barrier` 441000 at (-2231.8, -1344.1) 32.8 y, `Web Barrier` 440997
+--       at (-2168.7, -1343.8) 54.7 y, `Alliance Gate` 441260 at
+--       (-2263.3, -1399.2) 55.0 y (a further three - 440998, 440999, 454133 -
+--       are 82-95 y away, 454133 at the lower tier z -1236.92);
+--     * the next content down the corridor (Hollows Resident/Merchant 219983 /
+--       220012) is 47-66 y away and ~30 y below, at z -1237 to -1240, so the
+--       point is not accidentally on that tier.
+--   z: -1207.48 - the exact value both other Fangs and three of the room's
+--   objects share. orientation: 5.71091, Nx's (the nearest spawn); no source
+--   gives a facing.
+--   Other columns copied from Nx (guid 10003058): zoneId 14979, areaId 15111,
+--   spawnDifficulties '1,2,8,23', terrainSwapMap -1, spawntimesecs 7200,
+--   MovementType 0, VerifiedBuild 56647, equipment_id 0 (as every placed boss of
+--   this map).
+--
+-- OTHER SOURCES TRIED AND REJECTED (the same four for every file of this pass)
+--   * the mines under `third-party-cores/` - no creature row for 216582 (3.3.5-
+--     and 10.x-era trees; the greps hit `broadcast_text` ids 216578-216583 only).
+--   * the client's DB2 files - no creature-spawn store (`dev-tools/wowdb2
+--     tables`), so no position.
+--   * `tdb/TDB_full_world_1210.26091_2026_09_09.sql` - no 216582 row; the live
+--     world DB is that dump, so the gap is upstream TDB's.
+--   * `dev-tools/nav-links` - its heights do not match this database's own
+--     spawns (this map's placed bosses anchor at 1415.37, i.e. 2659 y from their
+--     -1207/-1244 spawns; see `2026_09_29_90`), so it is not a z source.
+--
+-- NOT IN THIS FILE, DELIBERATELY
+--   * The missing Kx constant in `city_of_threads.h` (report only; no C++ in this
+--     pass).
+--   * No `creature_addon`/`spawn_group`/`pool_members`/`game_event_creature`/
+--     `spawn_tracking`/`linked_respawn` row: measured, this map has zero rows in
+--     all of those except `creature_addon`, and only one of its five placed
+--     bosses (10003409 Izo) has an addon.
+--   * `creature_template`/`creature_template_difficulty` for 216582 are touched
+--     by nothing here; the entry, its faction (0) and its difficulty rows exist.
+--
+-- Idempotent: the DELETE removes exactly the guid the INSERT adds.
+-- ---------------------------------------------------------------------------
+
+DELETE FROM `creature` WHERE `guid` IN (11800161);
+
+-- 216582 Kx - the guide's step-2 kill point for the third Fang, between the two
+-- placed Fangs and on the tier three of the room's objects share (z -1207.48).
+INSERT INTO `creature`
+(`guid`, `id`, `map`, `zoneId`, `areaId`, `spawnDifficulties`, `phaseUseFlags`, `PhaseId`, `PhaseGroup`, `terrainSwapMap`,
+ `modelid`, `equipment_id`, `position_x`, `position_y`, `position_z`, `orientation`, `spawntimesecs`, `wander_distance`,
+ `currentwaypoint`, `curHealthPct`, `MovementType`, `npcflag`, `unit_flags`, `ScriptName`, `StringId`, `VerifiedBuild`) VALUES
+(11800161, 216582, 2669, 14979, 15111, '1,2,8,23', 0, 0, 0, -1, 0, 0, -2215.25, -1372.45, -1207.48, 5.71091, 7200, 0, 0, NULL, 0, NULL, NULL, '', NULL, 56647);

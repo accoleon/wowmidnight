@@ -1,0 +1,105 @@
+-- ---------------------------------------------------------------------------
+-- Eco-Dome Al'dani (map 2830): place Taah'bat (234933), the second encounter's
+-- boss, which the map's data never places.
+--
+-- Roadmap item 154. User decision l2 (2026-09-29, local://lfg220-decisions.md r16).
+--
+-- THE DEFECT (measured read-only on the live world DB, 2026-09-29)
+--   SELECT COUNT(*) FROM creature WHERE id = 234933;  -- 0
+--   while the map's other bosses are placed and the map is live (167 spawns):
+--     234893 Azhiccar     guid 10006776 (436.89,  -746.00, 1002.09) area 16419
+--     237514 A'wazj       guid 10006707 (878.04,  -614.08,  999.058) area 16104
+--     239058 Soul-Scribe  guid 10006774 (864.93,  -647.49, 1008.16) area 16419
+--   `instance_ecodome_aldani.cpp` registers three encounters (3107 Azhiccar,
+--   3108 Taah'bat & A'wazj, 3109 Soul-Scribe); Taah'bat is half of 3108, so that
+--   encounter cannot complete today.
+--
+-- WHERE THE POSITION COMES FROM
+--   x/y: the compiled guide's kill step for this NPC -
+--     SELECT instance_map, step_order, action, npc_id, world_x, world_y, floor
+--       FROM characters.bot_guide_step
+--      WHERE instance_map = 2830 AND npc_id = 234933;
+--     -> step_order 1, action 'kill', world (861.513, -670.423), floor 0.
+--   Trust, measured on this map: the guide's step-0 point for Azhiccar
+--   (434.311, -746.441) is 2.6 y from his placed spawn (436.89, -746.00), i.e.
+--   this map's guide points are the NPC's own position.
+--   The written point is inside area 16419 and stands in the arena's own band:
+--     * the nearest spawn (guid 10006744, Path Helper 210931) is 5.8 y away at
+--       z 998.758, and the local cluster is flat - Tamed Ruinstalker 234960
+--       12 y (z 997.903), Wastelander Farstalker 234962 15 y (998.51),
+--       Overcharged Sentinel 242631 19 y (997.859), Wastelander Ritualist 234957
+--       19.4 y (998.208), Wastelander Phaseblade 234872 21.8 y (997.69) - 1.1 y
+--       of spread over 22 y;
+--     * the encounter's other half is in that arena: A'wazj (237514) is 58.0 y
+--       away at z 999.058 - encounter 3108 is "Taah'bat and A'wazj";
+--     * the map's own `Collsion Blocker` objects (456468) frame the same band at
+--       46-79 y, z 998.17-1002.8.
+--   z: 998.758 - the exact position_z of the nearest spawn (guid 10006744, 5.8 y,
+--   same area). orientation: 0, that neighbour's; no source gives a facing.
+--   Other columns copied from guid 10006744: zoneId 16104, areaId 16419,
+--   spawnDifficulties '1,2,23,8,205' (this map's modern set, including
+--   Timewalking 205), terrainSwapMap -1, spawntimesecs 7200, MovementType 0,
+--   VerifiedBuild 62493, equipment_id 0 (as every placed boss of this map).
+--   KNOWN MARGIN, stated: the point is 23.2 y from the placed Soul-Scribe
+--   (239058, z 1008.16) and 23.5 y from the
+--   `[DNT] 11.2 Dungeon - Sound Stalker - Boss 2 - Teleport RP` (248600,
+--   z 1010.85) - a tier ~10 y above this one, reached by that teleport. If the
+--   Taah'bat arena is that upper tier rather than this one, the row is low; the
+--   5.8 y/1.1 y flat band below is written instead because it is where the map's
+--   own trash and the encounter's partner stand.
+--
+-- THE SOUL-SCRIBE ID MISMATCH - RECORDED, NOT AUTHORED (the user's second item)
+--   The map places one Soul-Scribe, entry 239058 (faction 16, full
+--   `creature_template_difficulty` set for difficulties 0/1/2/23: HealthModifier
+--   50, ContentTuningID 2718/2720/2722, StaticFlags1 805306368). But
+--     * `ecodome_aldani.h` declares BOSS_SOUL_SCRIBE = 247283, and the compiled
+--       guide's step 2 names 247283 too (`bot_guide_step` instance_map 2830,
+--       npc_id 247283, "Soul-Scribe");
+--     * 247283 exists as a template with the same name but is a stub: a single
+--       difficulty-0 `creature_template_difficulty` row with HealthModifier 1,
+--       ContentTuningID 0, faction 0, VerifiedBuild 0, and no `creature` row.
+--   So `LoadObjectData` resolves neither 247283 (nothing placed) nor - on this
+--   map - a row the script names, and encounter 3109 cannot load. The same drift
+--   affects BOSS_AWAZJ: the header says 241375, the map places 237514 (both
+--   named "A'wazj"; VerifiedBuild 69497 each).
+--   Two mutually exclusive repairs exist and the choice is not mine to make:
+--     (a) C++: point the enums at the ids the map's own client placements use
+--         (239058, 237514) - the data favours this, because 239058 is the
+--         complete entry and is placed while 247283 is an empty stub;
+--     (b) content: import 247283's dungeon rows and re-id the spawn row from
+--         239058 to 247283.
+--   Either way it is not a spawn: no row is written for the Soul-Scribe here, and
+--   the placed 239058 row is left exactly as found. Report only.
+--
+-- OTHER SOURCES TRIED AND REJECTED (the same four for every file of this pass)
+--   * the mines under `third-party-cores/` - no creature row for 234933 (3.3.5-
+--     and 10.x-era trees, no 2830 content at all).
+--   * the client's DB2 files - no creature-spawn store (`dev-tools/wowdb2
+--     tables`), so no position.
+--   * `tdb/TDB_full_world_1210.26091_2026_09_09.sql` - no 234933 row; the live
+--     world DB is that dump (it does carry the placed 239058 and A'wazj rows).
+--   * `dev-tools/nav-links` - its heights do not match this database's own
+--     spawns (this map's placed bosses anchor 8-15 y *below* their
+--     `creature.position_z`: Azhiccar 986.74 vs 1002.09), so it is not a z source.
+--
+-- NOT IN THIS FILE, DELIBERATELY
+--   * The Soul-Scribe id mismatch and the A'wazj enum drift (report only).
+--   * No `creature_addon`/`spawn_group`/`pool_members`/`game_event_creature`/
+--     `spawn_tracking`/`linked_respawn` row: measured, this map has zero rows in
+--     all of those except `creature_addon`, and only one of its placed bosses
+--     (10006776 Azhiccar) has an addon.
+--   * `creature_template`/`creature_template_difficulty` for 234933 are untouched
+--     (they exist and are complete).
+--
+-- Idempotent: the DELETE removes exactly the guid the INSERT adds.
+-- ---------------------------------------------------------------------------
+
+DELETE FROM `creature` WHERE `guid` IN (11800162);
+
+-- 234933 Taah'bat - the guide's step-1 kill point (2.6 y accuracy on this map),
+-- in the area-16419 band its encounter partner A'wazj (237514) shares.
+INSERT INTO `creature`
+(`guid`, `id`, `map`, `zoneId`, `areaId`, `spawnDifficulties`, `phaseUseFlags`, `PhaseId`, `PhaseGroup`, `terrainSwapMap`,
+ `modelid`, `equipment_id`, `position_x`, `position_y`, `position_z`, `orientation`, `spawntimesecs`, `wander_distance`,
+ `currentwaypoint`, `curHealthPct`, `MovementType`, `npcflag`, `unit_flags`, `ScriptName`, `StringId`, `VerifiedBuild`) VALUES
+(11800162, 234933, 2830, 16104, 16419, '1,2,23,8,205', 0, 0, 0, -1, 0, 0, 861.513, -670.423, 998.758, 0, 7200, 0, 0, NULL, 0, NULL, NULL, '', NULL, 62493);

@@ -1,0 +1,119 @@
+-- ---------------------------------------------------------------------------
+-- Darkflame Cleft (map 2651): place Blazikon (208743) and The Darkness (210797),
+-- the map's second and fourth bosses, which the map's data never places.
+--
+-- Roadmap item 154. User decision l2 (2026-09-29, local://lfg220-decisions.md r16).
+--
+-- THE DEFECT (measured read-only on the live world DB, 2026-09-29)
+--   SELECT COUNT(*) FROM creature WHERE id IN (208743, 210797);  -- 0
+--   while the map is live and its other two bosses are placed:
+--     210153 Ol' Waxbeard    guid 10002691 (601.785,  30.5677, 87.1364) area 15020
+--     208745 The Candle King guid 10002793 (105.172, -153.693, 73.9148) area 15022
+--   and the instance script expects a row for each of the four:
+--   `instance_darkflame_cleft.cpp` builds `creatureData[]` as
+--   {DATA_OL_WAXBEARD, BOSS_OL_WAXBEARD}, {DATA_BLAZIKON, BOSS_BLAZIKON},
+--   {DATA_THE_CANDLE_KING, BOSS_THE_CANDLE_KING}, {DATA_THE_DARKNESS,
+--   BOSS_THE_DARKNESS} and `LoadObjectData` resolves each from a `creature` row
+--   (`darkflame_cleft.h`: BOSS_BLAZIKON = 208743, BOSS_THE_DARKNESS = 210797).
+--   So both rows added here are exactly what that lookup is missing; the two
+--   encounters (2826 Blazikon, 2788 The Darkness) currently cannot load at all.
+--   SEPARATE FINDING, not repaired here: the same header's BOSS_OL_WAXBEARD is
+--   210149 while the placed Ol' Waxbeard is 210153, and a second "The Candle
+--   King" template exists at 222096 with no spawn - the client data carries
+--   duplicate entries per boss and the enum picks a different one than the
+--   spawn rows use (the same drift exists on 2521 Kyrakka 190484/199790, 2830
+--   A'wazj 241375/237514 and 2830 Soul-Scribe 247283/239058). Report only.
+--
+-- WHERE THE POSITIONS COME FROM
+--   Blazikon - the compiled guide's kill step for the NPC:
+--     SELECT instance_map, step_order, action, npc_id, world_x, world_y, floor
+--       FROM characters.bot_guide_step
+--      WHERE instance_map = 2651 AND npc_id = 208743;
+--     -> step_order 1, action 'kill', world (407.59, -153.65), floor 0.
+--   Trust, measured on this map: the guide's step-2 point for The Candle King
+--   (112.815, -153.357) is 7.6 y from his actual spawn (105.172, -153.693) - a
+--   good point - while its step-0 point for Ol' Waxbeard (542.66, 29.9425) is
+--   59.1 y from his (601.785, 30.5677) - a bad one. Blazikon's point is used
+--   because the map corroborates it as the arena itself:
+--     * the nearest spawn is the encounter's own trigger: guid 10002729,
+--       `Invisible stalker` 210913, 1.6 y away at z 56.9833 in area 15021;
+--     * the boss's own adds stand around it: nine `Blazing Fiend` entries
+--       (211228, 220815, 223770, 223772, 223773, 223774, 223775, 223776, 223777 -
+--       13 spawns on the map), eight of them within 5.2-28.4 y of the point at
+--       z 56.35-57.19, plus `Stubling` 225308 at 23-25 y;
+--     * the hall's own lighting objects (410724-410730, the
+--       11DU_CATACOMBS_Lighting_ToggleCandle07 set) hang at z 57.28 within
+--       42-45 y.
+--     This is the one row of this pass whose x/y and z both come from
+--     encounter-correlated placements rather than from general trash.
+--   The Darkness - NOT the guide's step point, for cause (see below): the
+--   encounter's own placements in area 15023 are used instead:
+--     * `212238 Darkness Spawn` - the encounter's spawn markers - exist twice:
+--       guid 10002845 at (386.87, -419.644, 71.7052, o 3.14914) and guid
+--       10002849 at (392.891, -419.661, 72.003, o 3.14613);
+--     * `212239 Skittering Darkness` - the *encounter* version of this add, a
+--       different entry from the trash `208457` - stands around them at
+--       (391.4, -421.7, 71.94), (394.6, -416.8, 72.09), (395.3, -426.4, 72.11)
+--       and (398.6, -418.5, 72.26);
+--     * the room's two wall sconces 414995 / 414996 sit at (397, -406.9) and
+--       (397, -432.2) at z 77.79, i.e. ~6 y above the markers' tier.
+--     The row below is the midpoint of the two markers (x 389.8805,
+--     y -419.6525, z 71.8541) with the mean of their facings (3.14764); z and
+--     facing are therefore both taken from the encounter's own data, not
+--     invented. zoneId/areaId/spawnDifficulties/VerifiedBuild are the markers'
+--     own (14882 / 15023 / '1,2,8,23' / 56647).
+--   WHY THE GUIDE'S POINT FOR THE DARKNESS WAS REJECTED - the guide's step 3
+--   says (189.06, -545.795, floor 0), 237 y away from the markers, and the map
+--   says that point is corridor with unrelated content:
+--     * nearest creature 35.4 y (208457 `Skittering Darkness` - the *trash*
+--       entry, z 58.13, area 15023), next 41.9 y; no `Darkness Spawn` marker,
+--       no 212239 add anywhere near;
+--     * nearest objects are the two corridor wall sconces 414973/414974 at
+--       (175.3, -550.9) and (200.1, -550.9), z 66.28 - 12.2 and 14.7 y away,
+--       i.e. lights ~7 y up two walls 25 y apart: a corridor, not an arena;
+--     * the guide's own step-mates on this map include a 59.1 y error
+--       (Ol' Waxbeard), so a 237 y displacement is a guide-keying problem
+--       (roadmap item 219), not evidence against the client's own markers.
+--   If a reviewer disagrees and prefers the guide's point, this row is the only
+--   place to change, and the measurement above is the reason it is written the
+--   other way.
+--
+-- OTHER SOURCES TRIED AND REJECTED (the same four for every file of this pass)
+--   * the mines under `third-party-cores/` - no creature row for 208743/210797
+--     (3.3.5- and 10.x-era trees; the greps hit only unrelated
+--     `broadcast_text`/hotfix rows).
+--   * the client's DB2 files - no creature-spawn store (`dev-tools/wowdb2
+--     tables`), so no position.
+--   * `tdb/TDB_full_world_1210.26091_2026_09_09.sql` - no row for either entry;
+--     the live world DB is that dump, so the gap is upstream TDB's.
+--   * `dev-tools/nav-links` - its heights do not match this database's own
+--     spawns (control: 13 of 15 placed bosses anchor 8-2659 y off; see
+--     `2026_09_29_90`), so it is not a z source.
+--
+-- NOT IN THIS FILE, DELIBERATELY
+--   * Ol' Waxbeard 210149 / The Candle King 222096 (the duplicate templates) and
+--     the `darkflame_cleft.h` enum drift: C++ and content decisions, not spawns.
+--   * No `creature_addon`/`spawn_group`/`pool_members`/`game_event_creature`/
+--     `spawn_tracking`/`linked_respawn` row: measured, this map has zero rows in
+--     all of those except `creature_addon`, and neither placed boss of this map
+--     has an addon (5 of the 15 bosses of these maps do, 10 do not).
+--   * `ScriptName` stays '' - 208743 and 210797 have no script in this tree
+--     (item 138), so the encounters still cannot run; the rows at least let the
+--     bosses exist and be found.
+--
+-- Idempotent: the DELETE removes exactly the two guids the INSERT adds.
+-- ---------------------------------------------------------------------------
+
+DELETE FROM `creature` WHERE `guid` IN (11800158, 11800159);
+
+-- 208743 Blazikon - the guide's step-1 kill point, 1.6 y from the encounter's
+-- own Invisible stalker (210913) and inside its Blazing Fiend ring.
+INSERT INTO `creature`
+(`guid`, `id`, `map`, `zoneId`, `areaId`, `spawnDifficulties`, `phaseUseFlags`, `PhaseId`, `PhaseGroup`, `terrainSwapMap`,
+ `modelid`, `equipment_id`, `position_x`, `position_y`, `position_z`, `orientation`, `spawntimesecs`, `wander_distance`,
+ `currentwaypoint`, `curHealthPct`, `MovementType`, `npcflag`, `unit_flags`, `ScriptName`, `StringId`, `VerifiedBuild`) VALUES
+(11800158, 208743, 2651, 14882, 15021, '1,2,8,23', 0, 0, 0, -1, 0, 0, 407.59, -153.65, 56.9833, 1.19208, 7200, 0, 0, NULL, 0, NULL, NULL, '', NULL, 56647),
+
+-- 210797 The Darkness - midpoint of the encounter's two own spawn markers
+-- (212238 guids 10002845 / 10002849), in the room its 212239 adds stand in.
+(11800159, 210797, 2651, 14882, 15023, '1,2,8,23', 0, 0, 0, -1, 0, 0, 389.8805, -419.6525, 71.8541, 3.14764, 7200, 0, 0, NULL, 0, NULL, NULL, '', NULL, 56647);

@@ -1,0 +1,115 @@
+-- ---------------------------------------------------------------------------
+-- Ruby Life Pools (map 2521): place Erkhart Stormvein (190485), the second half
+-- of the map's third encounter, which the map's data never places.
+--
+-- Roadmap item 154. User decision l2 (2026-09-29, local://lfg220-decisions.md r16):
+-- triage the twelve template-but-unspawned bosses and author spawns only for the
+-- maps whose other bosses *are* placed (the "partial maps"); record the maps that
+-- place no boss at all in the report instead.
+--
+-- THE DEFECT (measured read-only on the live world DB, 2026-09-29)
+--   `creature_template` 190485 "Erkhart Stormvein" exists (faction 16,
+--   Classification 1, flags_extra 0, VerifiedBuild 69497) and carries the four
+--   `creature_template_difficulty` rows (0/1/2/23) the other map bosses carry,
+--   but `SELECT COUNT(*) FROM creature WHERE id = 190485` is 0: the NPC exists
+--   as data and is placed nowhere in the world.
+--   The map itself is live - its other three bosses are placed:
+--     188252 Melidrussa Chillworn  guid 9001489 (1551.33, -257.69, 129.782)
+--     189232 Kokia Blazehoof       guid 9001667 (1643.71, -131.70, 331.257)
+--     199790 Kyrakka               guid 9001490 (1864.12,   14.52, 332.153)
+--   `instance_ruby_life_pools` registers three encounters (`ruby_life_pools.h`:
+--   DATA_MELIDRUSSA_CHILLWORN, DATA_KOKIA_BLAZEHOOF,
+--   DATA_KYRAKKA_AND_ERKHART_STORMVEIN) and its `LoadObjectData` resolves each
+--   from a `creature` row, so Erkhart's absence also leaves the third encounter
+--   unable to complete. Erkhart is half of that encounter, not a separate boss.
+--
+-- WHERE THE POSITION COMES FROM
+--   x/y: the compiled guide's kill step for this NPC -
+--     SELECT instance_map, step_order, action, npc_id, world_x, world_y, floor
+--       FROM characters.bot_guide_step
+--      WHERE instance_map = 2521 AND npc_id = 190485;
+--     -> step_order 2, action 'kill', world (1773.63, 21.6849), floor 1,
+--        coord_frame 'zone'. Step 2 is the step that carries both halves of the
+--        encounter (its kill rows are Kyrakka 199790 and Erkhart 190485), and
+--        only Erkhart's row carries the guide's per-NPC normalized coords
+--        (20.37 / 18.19) - Kyrakka's is NULL - so the point is his row's point.
+--   HOW MUCH TO TRUST THAT POINT, measured on this same map: the guide's step
+--   point vs the game's own placement of a step's boss is 2.91 y for Kokia
+--   (guide 1645.2,-129.107 vs spawn 1643.71,-131.7), 121.4 y for Melidrussa
+--   (1664.29,-300.5 vs 1551.33,-257.69) and 90.6 y for Kyrakka (1773.63,21.6849
+--   vs her spawn 1864.12,14.52). A guide step is a per-step *player* waypoint,
+--   not a spawn point - so this row is written only because the point is
+--   independently corroborated on the map itself:
+--     * it lands on a flat platform: area 14451 holds 18 spawns in a 74x53 y
+--       box at z 312.5-313.2 (0.7 y of vertical spread) - Storm Warrior 197982,
+--       High Channeler Ryvati 197535, Primal Thundercloud 197509, Tempest
+--       Channeler 198047, Flame Channeler 197985 - and the nearest of them
+--       (guid 9001783, Storm Warrior) is 5.7 y away;
+--     * the encounter's own object is on that platform too: gameobject 379033,
+--       named "Kyrakka", sits at (1770.7, -17.4) with a tier at z 312.45, 39.2 y
+--       from the point (its other two tiers there are 326.96 and 337.77).
+--   z: 312.687 is the exact position_z of the nearest existing spawn in the same
+--   area (guid 9001783, 5.7 y away). No source states this boss's own z; see
+--   "REJECTED" below for why the map's navmesh was not used.
+--   orientation: 4.36356, that same neighbour's. No source gives a facing.
+--   The other columns are copied from that neighbour, which is the house shape
+--   for this map's spawns: zoneId 14063, areaId 14451, spawnDifficulties
+--   '1,2,8,23', terrainSwapMap -1, spawntimesecs 7200, MovementType 0,
+--   VerifiedBuild 46924. equipment_id is written as 0 (no source declares a
+--   weapon set; the map's bosses are mixed - Melidrussa/Kokia 1, Kyrakka 0).
+--
+-- SOURCES TRIED AND REJECTED (the same four for all seven files of this pass)
+--   * `characters.bot_guide_step` - used above, with the measured accuracy and
+--     the corroboration stated per row.
+--   * the mines under `third-party-cores/` - no creature row for 190485:
+--     RoleplayCore, Voidspark, stefalwow and azerothcore-wotlk are 3.3.5- and
+--     10.x-era trees, and a grep for the entry id finds only unrelated
+--     `broadcast_text`/hotfix rows.
+--   * the client's DB2 files - no creature-spawn store exists at all
+--     (`dev-tools/wowdb2 tables`: CreatureDisplayInfo, CreatureModelData,
+--     CreatureFamily, CreatureLabel, CreatureType only), so the client cannot
+--     source a placement.
+--   * `tdb/TDB_full_world_1210.26091_2026_09_09.sql` (the full 12.1.0 world
+--     dump, 620 MB) - no 190485 row either. The live world DB *is* that dump, so
+--     this gap is upstream TDB's, not this repository's, damage.
+--   * `dev-tools/nav-links` (this repository's own mmap reader) can snap an
+--     (x, y) to a navmesh polygon and report its height, but its heights do not
+--     agree with this database's own spawns: as a control, 15 *placed* bosses
+--     were anchored, 13 of them land 8-2659 y away from their
+--     `creature.position_z` (199790 Kyrakka, placed at 332.153, anchors at
+--     107.05; 215405 Anub'zekt, placed at 120.085, anchors at 1223.30), and one
+--     tile of map 2660 decodes with a ~4850 y vertical span for a 533 y tile.
+--     It is therefore not used as a z source anywhere in this pass.
+--
+-- NOT IN THIS FILE, DELIBERATELY
+--   * Erkhart's encounter partner Kyrakka (199790) is placed at (1864.12,
+--     14.52, 332.153) in area 14449 - 90.6 y away and 19.5 y above this row. If
+--     the intended arena for the pair is her tier rather than the 14451
+--     platform, this row's tier is the wrong one; no source names a position
+--     for Erkhart on the 332 tier, so that alternative is recorded here and not
+--     written.
+--   * `creature_template` / `creature_template_difficulty` for 190485 are not
+--     touched - they exist and are complete. This file adds one `creature` row.
+--   * No `spawn_group`, `pool_members`, `game_event_creature`, `spawn_tracking`
+--     or `linked_respawn` row: measured over the six maps of this pass, all five
+--     have zero rows for 2521. No `creature_addon` either - but note that on this
+--     map 265 of the 306 spawns carry one, including all three placed bosses
+--     (Melidrussa 9001489, Kokia 9001667, Kyrakka 9001490), so the written row is
+--     less decorated than this map's norm. The addon's content (auras, emotes,
+--     animations) is not declared by any source in this repository, so it is
+--     deliberately not invented; that is item-138-class content, like the two
+--     bosses' missing scripts.
+--
+-- Idempotent: the DELETE removes exactly the guid the INSERT adds.
+-- ---------------------------------------------------------------------------
+
+DELETE FROM `creature` WHERE `guid` IN (11800156);
+
+-- 190485 Erkhart Stormvein - second half of the Kyrakka & Erkhart encounter, on
+-- the area-14451 platform (the guide's step-2 kill point; see the header for
+-- the corroboration, the z donor and the rejected Kyrakka-tier alternative).
+INSERT INTO `creature`
+(`guid`, `id`, `map`, `zoneId`, `areaId`, `spawnDifficulties`, `phaseUseFlags`, `PhaseId`, `PhaseGroup`, `terrainSwapMap`,
+ `modelid`, `equipment_id`, `position_x`, `position_y`, `position_z`, `orientation`, `spawntimesecs`, `wander_distance`,
+ `currentwaypoint`, `curHealthPct`, `MovementType`, `npcflag`, `unit_flags`, `ScriptName`, `StringId`, `VerifiedBuild`) VALUES
+(11800156, 190485, 2521, 14063, 14451, '1,2,8,23', 0, 0, 0, -1, 0, 0, 1773.63, 21.6849, 312.687, 4.36356, 7200, 0, 0, NULL, 0, NULL, NULL, '', NULL, 46924);
