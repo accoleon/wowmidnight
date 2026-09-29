@@ -33,8 +33,11 @@
 --
 -- Deliberately not changed:
 --   * 2515's four kill rows (186644 Leymor, 186739 Azureblade, 199614 Telash
---     Greywing, 186738 Umbrelskul): every id is spawned on the map - a duplicate
---     id shape, not a mismatch.
+--     Greywing, 186738 Umbrelskul): every id is spawned on the map, so the
+--     phantom rule above does not apply to any of them. (Superseded for 199614:
+--     it is a *decoy* spawned on the map - no `ScriptName`, `unit_flags` 832 -
+--     and 2026_09_29_81_characters_bot_guide_step_decoy_kill_ids.sql moves the
+--     row to the scripted 186737.)
 --   * 2662's three kill rows: a map-wide spawn gap, not an id mismatch. 211087
 --     Speaker Shadowcrown and 211089 Anub'ikkaj are phantoms with no same-named
 --     spawn on 2662 either, and 224552 Rasha'nan spawns on 2660 (the instance's

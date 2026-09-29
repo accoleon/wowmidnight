@@ -456,6 +456,43 @@ def load_creature_spawns(db_cmd, entries):
     return spawns
 
 
+def load_encounter_flags(db_cmd, entries):
+    """`entry -> (ScriptName, carries_loot)` from `world.creature_template`, or None.
+
+    The spawn evidence tells two same-named creatures apart only while they stand
+    on *different* maps. Two same-named spawns on the same map need a different
+    answer, and the encounter's own template has it: `ScriptName` binds the entry
+    to a boss script and `creature_template_difficulty.LootID` says it carries the
+    encounter's loot, while the decoy beside it is scenery - 2515's 199614 Telash
+    Greywing (no script, `unit_flags` `IMMUNE_TO_PC|IMMUNE_TO_NPC`, the boss's
+    display model, ~50 yd above the arena) next to 186737
+    (`boss_telash_greywing`, `LootID` 186737).
+
+    One query, joined on the entry, for the entries the rows' names resolve to
+    only; the answer is cached across guides by the caller like the spawns.
+    """
+    if not entries:
+        return {}
+    listing = ",".join(str(e) for e in sorted(entries))
+    sql = ("SELECT t.entry, t.ScriptName, COALESCE(MAX(d.LootID), 0) "
+           "FROM creature_template t "
+           "LEFT JOIN creature_template_difficulty d ON d.entry = t.entry "
+           f"WHERE t.entry IN ({listing}) GROUP BY t.entry, t.ScriptName;")
+    try:
+        out = subprocess.run(shlex.split(db_cmd) + [sql], capture_output=True, text=True, timeout=300)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if out.returncode != 0:
+        return None
+    flags = {}
+    for line in out.stdout.splitlines():
+        parts = line.split("\t")
+        if len(parts) != 3 or not parts[0].strip().isdigit():
+            continue
+        flags[int(parts[0])] = (parts[1].strip(), parts[2].strip() not in ("", "0"))
+    return flags
+
+
 def resolve_dungeon_npc_ids(recs, instance_map, db_cmd, stats, cache):
     """Fill in the `npc_id` of the dungeon rows Zygor writes without one.
 
@@ -547,10 +584,20 @@ def resolve_dungeon_kill_ids(recs, instance_map, db_cmd, stats, cache):
     arrive-hold instead of by the boss dying, and the whole point of the fill
     above is lost.
 
-    The same evidence order decides them, restricted to the entries *this
-    instance map* spawns:
+    A *spawned* entry defeats the same gate the other way: the name's spawn on
+    the row's own map can be a decoy standing next to the encounter. 2515 step 2
+    kills 199614 Telash Greywing - spawned on 2515, but scenery: no `ScriptName`,
+    `unit_flags` `IMMUNE_TO_PC|IMMUNE_TO_NPC` (832), the boss's own display model,
+    ~50 yd above the arena
+    (`trinitycore/src/server/scripts/.../azure_vault.h:45-54`). The encounter is
+    186737 (`ScriptName = boss_telash_greywing`, `LootID` 186737). Both spawn on
+    2515, so only the templates tell them apart.
 
-      1. the row's own entry spawned this map -> kept, untouched;
+    The same evidence order decides them, restricted to the entries *this
+    instance map* spawns (plus the row's own entry when it spawns here):
+
+      1. the row's own entry spawned this map -> kept, untouched, unless rule 6
+         names a *different* same-named entry this map spawns as the encounter;
       2. its entry spawned on another map -> kept: a shared or scripted spawn is
          a real creature and 170 rows are in that shape, so only a phantom (no
          `creature` row at all) is treated as stale;
@@ -564,7 +611,19 @@ def resolve_dungeon_kill_ids(recs, instance_map, db_cmd, stats, cache):
          the stale id;
       5. none -> kept and flagged `npc_id_unspawned` (a map-wide spawn gap, like
          Dawnbreaker's three kill rows, or a summon-only boss whose name no spawn
-         carries) - never guessed at, and named in `coverage.txt`.
+         carries) - never guessed at, and named in `coverage.txt`;
+      6. the markers are consulted before the distance decides anything: of the
+         candidates (the same-named entries this map spawns, plus the row's own
+         entry when it spawns here) an entry with a non-empty
+         `creature_template.ScriptName` wins - the script binds it to the
+         encounter - then an entry with a `creature_template_difficulty.LootID`;
+         only when the markers tie or mark nothing does rule 4's nearest spawn
+         decide. This is what lifts rule 1's short-circuit: 199614 is spawned
+         here and unmarked, 186737 is spawned here and scripted, so the row moves
+         and is flagged `npc_id_decoy`. Several marked candidates, or none while
+         the name has several spawns on this map, leave the row where it was -
+         flagged `npc_id_marker_ambiguous` and named in `coverage.txt` - because
+         guessing between two scripted twins is worse than the decoy.
 
     The replaced id is kept on the row as `npc_id_zygor` for the report. Like the
     fill above, this runs before the caller's dedup (which keys on `npc_id`), so
@@ -588,17 +647,25 @@ def resolve_dungeon_kill_ids(recs, instance_map, db_cmd, stats, cache):
         for e in unknown:
             cache["spawns"][e] = got.get(e, ())
 
+    # A phantom (no `creature` row on any map) is the rule's original subject. A
+    # row whose own entry *is* spawned on this map is normally left alone (a
+    # duplicate-id shape) - unless the name's same-map spawns mark a different
+    # entry as the encounter, which is the Telash Greywing decoy above.
     suspects = [r for r in rows if not cache["spawns"].get(r["npc_id"])]
-    if not suspects:
+    own_here = [r for r in rows
+                if cache["spawns"].get(r["npc_id"])
+                and any(m == instance_map for m, _x, _y in cache["spawns"][r["npc_id"]])]
+    scoped = suspects + own_here
+    if not scoped:
         return
 
-    # The same-named entries, for the suspects' names only (cached across guides).
-    folds = {r["npc_name"].strip().lower() for r in suspects}
+    # The same-named entries, for the scoped rows' names only (cached across guides).
+    folds = {r["npc_name"].strip().lower() for r in scoped}
     missing = sorted(n for n in folds if n not in cache["names"])
     if missing:
         found = load_creature_names(db_cmd, missing)
         if found is None:
-            stats["dungeon_kill_no_db"] += len(suspects)
+            stats["dungeon_kill_no_db"] += len(scoped)
             return
         for n in missing:
             cache["names"][n] = sorted(found.get(n, ()))
@@ -610,6 +677,55 @@ def resolve_dungeon_kill_ids(recs, instance_map, db_cmd, stats, cache):
         for e in unknown:
             cache["spawns"][e] = got.get(e, ())
 
+    # The encounter markers for every candidate: `ScriptName` (the script binds
+    # the entry to its encounter) and `LootID` (it carries the encounter's loot).
+    # A failed query leaves every entry unmarked rather than aborting the pass -
+    # the spawn evidence below still decides the phantom rows.
+    unknown = sorted({e for e in wanted if e not in cache["encounter"]}
+                     | {r["npc_id"] for r in scoped if r["npc_id"] not in cache["encounter"]})
+    if unknown:
+        got = load_encounter_flags(db_cmd, unknown)
+        if got is None:
+            stats["dungeon_kill_marker_no_db"] += len(scoped)
+        else:
+            for e in unknown:
+                cache["encounter"][e] = got.get(e, ("", False))
+
+    def marker_key(entry):
+        """`(scripted, carries_loot)` - rule 6's two keys, in preference order."""
+        script, loot = cache["encounter"].get(entry, ("", False))
+        return (1 if script else 0, 1 if loot else 0)
+
+    def marker_pick(candidates):
+        """The entry the markers name, or None when they mark nothing or tie."""
+        if not candidates:
+            return None
+        keys = {e: marker_key(e) for e in candidates}
+        best = max(keys.values())
+        if best == (0, 0):
+            return None
+        marked = [e for e in candidates if keys[e] == best]
+        return marked[0] if len(marked) == 1 else None
+
+    # Rule 1's short-circuit, lifted only by the markers: the row keeps its own
+    # entry unless a different same-named entry this map spawns is what the
+    # encounter names; several marked entries leave it alone and are reported.
+    for r in own_here:
+        own = r["npc_id"]
+        entries = cache["names"].get(r["npc_name"].strip().lower(), ())
+        candidates = sorted({e for e in entries
+                             if any(m == instance_map for m, _x, _y in cache["spawns"].get(e, ()))}
+                            | {own})
+        pick = marker_pick(candidates)
+        if pick is not None and pick != own:
+            r["npc_id_zygor"] = own
+            r["npc_id"] = pick
+            r["npc_id_decoy"] = True
+            stats["dungeon_kill_marker_repointed"] += 1
+        elif pick is None and len(candidates) > 1:
+            r["npc_id_marker_ambiguous"] = True
+            stats["dungeon_kill_marker_ambiguous"] += 1
+
     for r in suspects:
         entries = cache["names"].get(r["npc_name"].strip().lower(), ())
         spawned_here = [e for e in entries
@@ -618,7 +734,10 @@ def resolve_dungeon_kill_ids(recs, instance_map, db_cmd, stats, cache):
             stats["dungeon_kill_unspawned"] += 1
             r["npc_id_unspawned"] = True
             continue
-        if len(spawned_here) == 1:
+        pick = marker_pick(spawned_here)
+        if pick is not None:
+            best = pick
+        elif len(spawned_here) == 1:
             best = spawned_here[0]
         elif r.get("world_x") is None or r.get("world_y") is None:
             stats["dungeon_kill_ambiguous"] += 1
@@ -638,6 +757,8 @@ def resolve_dungeon_kill_ids(recs, instance_map, db_cmd, stats, cache):
         r["npc_id_zygor"] = r["npc_id"]
         r["npc_id"] = best
         stats["dungeon_kill_repointed"] += 1
+        if pick is not None:
+            stats["dungeon_kill_marker_repointed"] += 1
 
 
 def parse_zygor_steps(guide, body, go_index=None, stats=None):
@@ -1339,12 +1460,28 @@ def coverage_report(db_cmd, records, out_path):
     # The other half of the same defect (`resolve_dungeon_kill_ids`): a kill row
     # whose `##<entry>` this world does not spawn. Named here because the fix is
     # a name in this list too.
-    repointed = [r for r in records if r.get("npc_id_zygor")]
+    repointed = [r for r in records if r.get("npc_id_zygor") and not r.get("npc_id_decoy")]
     repoint_names = sorted({r["npc_name"] for r in repointed})
     lines.append(f"kill steps repointed off an entry no map spawns: {len(repointed)} step(s), "
                  f"{len(repoint_names)} distinct name(s)"
                  + (": " + ", ".join(repoint_names[:20]) + (" …" if len(repoint_names) > 20 else "")
                     if repoint_names else ""))
+
+    # The decoys: the row's own entry is spawned on the row's own map but is
+    # scenery next to the encounter, so the markers moved the row. Named here for
+    # the same reason as the line above - the id decides a kill gate either way.
+    decoys = [r for r in records if r.get("npc_id_decoy")]
+    decoy_names = sorted({r["npc_name"] for r in decoys})
+    lines.append(f"kill steps repointed off a same-named unscripted decoy: {len(decoys)} step(s), "
+                 f"{len(decoy_names)} distinct name(s)"
+                 + (": " + ", ".join(decoy_names[:20]) + (" …" if len(decoy_names) > 20 else "")
+                    if decoy_names else ""))
+    tied = [r for r in records if r.get("npc_id_marker_ambiguous")]
+    tied_names = sorted({f"{r['npc_name']} (map {r.get('instance_map')})" for r in tied})
+    lines.append(f"kill steps left on their own entry (same-named spawns on their map, no unique "
+                 f"ScriptName/LootID marker): {len(tied)} step(s), {len(tied_names)} distinct (name, map)"
+                 + (": " + ", ".join(tied_names[:20]) + (" …" if len(tied_names) > 20 else "")
+                    if tied_names else ""))
     flagged = [r for r in records if r.get("npc_id_unspawned")]
     flag_names = sorted({f"{r['npc_name']} (map {r.get('instance_map')})" for r in flagged})
     lines.append(f"kill steps kept on an unspawned entry (flagged, not guessed): {len(flagged)} step(s), "
@@ -1455,10 +1592,10 @@ def main():
     # `Both`-faction row of a key, so keeping both would double every step).
     dungeon_seen = set()
 
-    # The world-data answers `resolve_dungeon_npc_ids` needs, kept across guides:
+    # The world-data answers the two dungeon resolvers need, kept across guides:
     # a name that is ambiguous in one dungeon carries the same entries in the
-    # next, and the spawn query is the expensive one.
-    npc_cache = {"names": {}, "spawns": {}}
+    # next, and the spawn and encounter-marker queries are the expensive ones.
+    npc_cache = {"names": {}, "spawns": {}, "encounter": {}}
 
     def add_dungeon(recs, guide_row):
         nonlocal guide_count
@@ -1571,6 +1708,12 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None):
               f"{stats['dungeon_kill_ambiguous']} left on one because two same-named "
               f"spawns and no point to choose between them, "
               f"{stats['dungeon_kill_no_db']} unchecked")
+        print("dungeon kill ids repointed by the encounter markers:",
+              f"{stats['dungeon_kill_marker_repointed']} step(s) moved off a same-named "
+              f"unscripted decoy on the row's own map, "
+              f"{stats['dungeon_kill_marker_ambiguous']} kept on one because its same-named "
+              f"spawns carry no unique ScriptName/LootID marker, "
+              f"{stats['dungeon_kill_marker_no_db']} unchecked")
     if stats:
         print("click lines:",
               f"{stats['click_steps']} steps"
