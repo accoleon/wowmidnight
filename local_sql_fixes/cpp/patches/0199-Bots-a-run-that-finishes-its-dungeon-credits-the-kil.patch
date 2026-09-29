@@ -1,0 +1,421 @@
+From e6681fe39290b3caa1ad618f991e222ef4931667 Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Tue, 29 Sep 2026 07:52:05 -0700
+Subject: [PATCH] Bots: a run that finishes its dungeon credits the kill and
+ leaves
+
+LFGMgr::FinishDungeon flips every member to LFG_STATE_FINISHED_DUNGEON in the
+same tick as the final encounter's killing blow. BotDungeonMgr's trigger only
+accepted LFG_STATE_DUNGEON, so the layer stood down on that tick: the killing
+blow was never credited or logged, its corpse was never looted, nobody left the
+finder group, and the party sat in the instance until the finder janitor tore
+the claim down 60 s later (the core's own teleport out being a same-map no-op).
+
+An ending phase now runs instead. A run whose members reach FINISHED_DUNGEON (and
+whose group holds no real player session - a human's run is hers to end) stops
+advancing but keeps its book: UpdatePack still credits, logs and loots the last
+pack for Bot.Dungeon.LootSeconds, and only then does every member leave through
+the finder departure and return home path the janitor's teardown already uses
+(BotLfgMgr::LeaveDungeonRun, now public: the core's roll-out plus patch 0182's
+SendBotOutOfInstance). The run's summary then names the completion instead of
+reporting that no member is in its dungeon state any more.
+
+Bot.Dungeon.EndingSeconds (default 5) is the grace on top of the loot window.
+---
+ src/server/game/Bots/BotDungeonMgr.cpp       | 189 ++++++++++++++++---
+ src/server/game/Bots/BotDungeonMgr.h         |  41 ++++
+ src/server/game/Bots/BotLfgMgr.h             |  20 +-
+ src/server/worldserver/worldserver.conf.dist |  13 ++
+ 4 files changed, 235 insertions(+), 28 deletions(-)
+
+diff --git a/src/server/game/Bots/BotDungeonMgr.cpp b/src/server/game/Bots/BotDungeonMgr.cpp
+index d4ed8a970b..10a974727f 100644
+--- a/src/server/game/Bots/BotDungeonMgr.cpp
++++ b/src/server/game/Bots/BotDungeonMgr.cpp
+@@ -64,6 +64,21 @@ namespace
+     constexpr float BOT_DUNGEON_GATHER_RADIUS = 30.0f;
+     /// How long the party loots a cleared pack before the puller moves on.
+     constexpr uint32 BOT_DUNGEON_LOOT_SECONDS = 4;
++    /// How long the *ending phase* (`UpdateEnding`) waits after the run's last pack
++    /// is done before the party leaves (`Bot.Dungeon.EndingSeconds`). The finder
++    /// completes a dungeon by flipping every member to `FINISHED_DUNGEON` on the
++    /// tick of the final encounter's killing blow; the run does not stand down
++    /// there but keeps its book so the killing blow is credited, logged and looted
++    /// (the pack's own `Bot.Dungeon.LootSeconds` window), and this is the grace on
++    /// top of it before the finder departure and the return home.
++    constexpr int32 BOT_DUNGEON_ENDING_SECONDS = 5;
++    /// The reason the run's summary line carries when it ended because the dungeon
++    /// itself was *completed* - the final encounter's killing blow triggered the
++    /// finder's `FinishDungeon` - rather than because the party walked out or the
++    /// group fell apart. From the LFG state alone the two look identical: one is a
++    /// finished dungeon, the other an abandoned one.
++    constexpr char const* BOT_DUNGEON_ENDED_COMPLETE =
++        "the dungeon's final encounter is done and the finder declared the run finished - the party left the finder group and the instance";
+     /// How many of the nearest candidates of a pack pick are probed with the
+     /// core's own pathfinder before the pull commits. The nearest creature is not
+     /// always one the party can walk to: in an instance the floor above the
+@@ -278,6 +293,19 @@ namespace
+         return player && player->GetSession() && !player->GetSession()->IsBotSession();
+     }
+ 
++    /// Whether any member of `group` is a *real* player's session - the finder
++    /// janitor's own question (`IsRealPlayer`). A run a human is in is hers to end
++    /// through the finder's own UI, so the ending phase's departure is reserved for
++    /// the all-bot parties this process drives.
++    bool GroupHasRealPlayer(Group* group)
++    {
++        for (GroupReference const& reference : group->GetMembers())
++            if (IsRealPlayer(reference.GetSource()))
++                return true;
++
++        return false;
++    }
++
+     /// The creature is a shape the party can actually fight: alive, and not a
+     /// critter, a totem or a non-combat pet (never a real fight's participant -
+     /// the same exclusion `BotQuestMgr::CountNearbyHostiles` makes).
+@@ -315,18 +343,31 @@ bool BotDungeonMgr::IsDrivingRun(Player* bot) const
+         return false;
+ 
+     // The parent's own trigger (roadmap item 49): the bot's LFG state is
+-    // `dungeon` *and* the map it stands on is that dungeon's. `FINISHED_DUNGEON`
+-    // is deliberately not included - once the finder says the run is finished the
+-    // party is done running it, and the layer stands down on its own (which is
+-    // also what writes the run's summary line).
+-    if (sLFGMgr->GetState(bot->GetGUID()) != lfg::LFG_STATE_DUNGEON)
++    // `dungeon` *and* the map it stands on is that dungeon's.
++    Group* const group = bot->GetGroup();
++    if (!group)
+         return false;
+ 
+-    if (!bot->GetGroup())
++    Map const* const map = bot->GetMap();
++    if (!map || !sLFGMgr->inLfgDungeonMap(bot->GetGUID(), map->GetId(), map->GetDifficultyID()))
+         return false;
+ 
+-    Map const* const map = bot->GetMap();
+-    return map && sLFGMgr->inLfgDungeonMap(bot->GetGUID(), map->GetId(), map->GetDifficultyID());
++    if (sLFGMgr->GetState(bot->GetGUID()) == lfg::LFG_STATE_DUNGEON)
++        return true;
++
++    // `FINISHED_DUNGEON` is the *ending phase* (`Run::Ending`): the finder flips
++    // every member to it on the tick of the final encounter's killing blow, and a
++    // run this manager is already driving stays its own until the party is really
++    // out. Standing down on that state is exactly what lost the kill that ended
++    // the dungeon, its loot and the departure. A group this process never drove is
++    // not entered here - a run always starts in the `dungeon` state.
++    if (sLFGMgr->GetState(bot->GetGUID()) != lfg::LFG_STATE_FINISHED_DUNGEON)
++        return false;
++
++    // ... but only for the all-bot parties this process drives: a run a human is
++    // in is hers to end through the finder's own UI, and the layer stands down
++    // there exactly as it always did.
++    return IsDrivingGroup(group->GetGUID()) && !GroupHasRealPlayer(group);
+ }
+ 
+ Player* BotDungeonMgr::ResolvePuller(Player* bot)
+@@ -422,14 +463,117 @@ void BotDungeonMgr::UpdateBot(Player* bot, uint32 /*diff*/, bool movementOverrid
+         return;
+     }
+ 
++    // The ending phase (the finish half of roadmap item 49). The finder completes
++    // a dungeon by flipping every member to `FINISHED_DUNGEON` *in the same tick*
++    // as the final encounter's killing blow, and the layer used to stand down on
++    // that state - which is exactly why the kill that ended the dungeon was never
++    // credited, its corpse never looted, and nobody ever left either the finder
++    // group or the instance. The run keeps its own book instead: `EnterEnding`
++    // starts the phase, `UpdateEnding` closes it once the last pack is credited
++    // and looted.
++    if (!run.Ending && IsRunFinished(bot))
++        EnterEnding(bot, run, now);
++
++    // The pack's own book runs *before* anything state-driven: the creature whose
++    // death ended the dungeon has to be credited, logged and looted before the
++    // party can be taken out from under it.
+     UpdatePack(bot, run, now);
+ 
++    if (run.Ending)
++    {
++        UpdateEnding(bot, run, now);
++        return;
++    }
++
+     if (run.Tank == bot->GetGUID())
+         UpdatePuller(bot, run, now, movementOverridden);
+ 
+     LogPartyCohesion(bot, run, now);
+ }
+ 
++bool BotDungeonMgr::IsRunFinished(Player* bot) const
++{
++    return uint8(sLFGMgr->GetState(bot->GetGUID())) == lfg::LFG_STATE_FINISHED_DUNGEON;
++}
++
++void BotDungeonMgr::EnterEnding(Player* bot, Run& run, uint32 now)
++{
++    run.Ending = true;
++    run.EndingMs = now ? now : 1;
++
++    TC_LOG_INFO("bots", "Bot '{}': the run of group {} on LFG dungeon {} map {} is *finished* - the finder declared the "
++        "dungeon complete on its last encounter's killing blow, so the run keeps its book instead of standing down: the "
++        "last pack is credited, logged and looted, then every member leaves the finder group and is returned out of the "
++        "instance. Bot.Dungeon.EndingSeconds = {}.",
++        bot->GetName(), run.Group.ToString(), run.DungeonId, run.MapId,
++        uint32(std::max(0, sConfigMgr->GetIntDefault("Bot.Dungeon.EndingSeconds", BOT_DUNGEON_ENDING_SECONDS))));
++}
++
++void BotDungeonMgr::UpdateEnding(Player* bot, Run& run, uint32 now)
++{
++    if (run.Departed)
++        return;
++
++    // The killing blow is credited, logged and looted by `UpdatePack`, the
++    // caller's own call, for `Bot.Dungeon.LootSeconds` exactly as for any other
++    // pack: `run.Pack` empties when that window is over. Only then does the
++    // departure's own grace start.
++    if (!run.Pack.empty())
++        return;
++
++    uint32 const endingMs = uint32(std::max(0, sConfigMgr->GetIntDefault("Bot.Dungeon.EndingSeconds", BOT_DUNGEON_ENDING_SECONDS))) * 1000u;
++    if (endingMs && now - run.EndingMs < endingMs)
++        return;
++
++    Group* const group = bot->GetGroup();
++    if (!group)
++        return;
++
++    ObjectGuid const groupGuid = run.Group;
++    uint32 const mapId = run.MapId;
++
++    std::vector<ObjectGuid> members;
++    for (GroupReference const& reference : group->GetMembers())
++    {
++        Player* const member = reference.GetSource();
++        if (member && member->IsInWorld() && member->GetMapId() == mapId)
++            members.push_back(member->GetGUID());
++    }
++
++    if (members.empty())
++        return;
++
++    run.Departed = true;
++
++    TC_LOG_INFO("bots", "Bot '{}': the ending phase of the run of group {} is over - the last pack is credited, logged "
++        "and looted, so its {} member(s) leave the finder group and are sent out of instance map {}.",
++        bot->GetName(), groupGuid.ToString(), uint32(members.size()), mapId);
++
++    // The departure, reused rather than reinvented: the core's own roll-out
++    // (`Group::RemoveMember` -> `LFGMgr::LeaveLfg` + the teleport out, with no
++    // deserter), and the return-home path patch 0182 added for bots a roll-out
++    // left stranded on an instance map (`SendBotOutOfInstance`, which the roll-out
++    // itself cannot do for a bot that never entered through an entry point). It is
++    // the same path the finder janitor's own teardown uses. `run` must not be
++    // touched after this call - a member's next tick may close the run.
++    sBotLfgMgr->LeaveDungeonRun(groupGuid, members, BOT_DUNGEON_ENDED_COMPLETE);
++}
++
++bool BotDungeonMgr::MemberStillInRun(Player* member, Run const& run) const
++{
++    if (!member || !member->IsInWorld() || member->GetMapId() != run.MapId)
++        return false;
++
++    uint8 const state = uint8(sLFGMgr->GetState(member->GetGUID()));
++    if (state == lfg::LFG_STATE_DUNGEON)
++        return true;
++
++    // The ending phase: a member the finder has flipped to `FINISHED_DUNGEON` is
++    // still this run's party - the run closes when the party is really out, not
++    // when the dungeon's last boss died.
++    return run.Ending && state == lfg::LFG_STATE_FINISHED_DUNGEON;
++}
++
+ void BotDungeonMgr::SyncRun(Player* bot, Run& run, uint32 now)
+ {
+     Group* const group = bot->GetGroup();
+@@ -1485,20 +1629,19 @@ void BotDungeonMgr::LeaveRun(ObjectGuid guid, Player* bot)
+ 
+     // The run is over when no member of its group is still driving it - the LFG
+     // manager's own teardown takes the members out of the dungeon state one by
+-    // one, and this is the line that closes the books.
++    // one, and this is the line that closes the books. A member in the ending
++    // phase's `FINISHED_DUNGEON` is still in the run (`MemberStillInRun`): the
++    // run only closes once the party has really left.
+     Group* const group = sGroupMgr->GetGroupByGUID(groupGuid);
+     if (group)
+-    {
+         for (GroupReference const& reference : group->GetMembers())
+-        {
+-            Player* const member = reference.GetSource();
+-            if (member && member->IsInWorld() && member->GetMapId() == run.MapId
+-                && sLFGMgr->GetState(member->GetGUID()) == lfg::LFG_STATE_DUNGEON)
++            if (MemberStillInRun(reference.GetSource(), run))
+                 return;
+-        }
+-    }
+ 
+-    EndRun(run, group ? "no member of the party is in its dungeon state any more" : "the group is gone");
++    if (run.Ending)
++        EndRun(run, BOT_DUNGEON_ENDED_COMPLETE);
++    else
++        EndRun(run, group ? "no member of the party is in its dungeon state any more" : "the group is gone");
+ }
+ 
+ void BotDungeonMgr::EndRun(Run& run, std::string const& why)
+@@ -1553,15 +1696,11 @@ void BotDungeonMgr::Update()
+ 
+         if (group)
+             for (GroupReference const& reference : group->GetMembers())
+-            {
+-                Player* const member = reference.GetSource();
+-                if (member && member->IsInWorld() && member->GetMapId() == run.MapId
+-                    && sLFGMgr->GetState(member->GetGUID()) == lfg::LFG_STATE_DUNGEON)
++                if (MemberStillInRun(reference.GetSource(), run))
+                 {
+                     anyMember = true;
+                     break;
+                 }
+-            }
+ 
+         if (!anyMember)
+             finished.push_back(run.Group);
+@@ -1573,7 +1712,11 @@ void BotDungeonMgr::Update()
+         if (run == _runs.end())
+             continue;
+ 
+-        EndRun(run->second, "no member of the party is in its dungeon state any more (a member that never enters the world again cannot give its own place up)");
++        // A run in its ending phase did not lose its party - it *finished* the
++        // dungeon and took the party out; its summary says so.
++        EndRun(run->second, run->second.Ending
++            ? BOT_DUNGEON_ENDED_COMPLETE
++            : "no member of the party is in its dungeon state any more (a member that never enters the world again cannot give its own place up)");
+     }
+ }
+ 
+diff --git a/src/server/game/Bots/BotDungeonMgr.h b/src/server/game/Bots/BotDungeonMgr.h
+index 352e8d29b9..345a12846b 100644
+--- a/src/server/game/Bots/BotDungeonMgr.h
++++ b/src/server/game/Bots/BotDungeonMgr.h
+@@ -191,6 +191,25 @@ private:
+         bool StartLogged = false;
+         uint32 StartedMs = 0;
+ 
++        // --- the ending phase (the finish half of roadmap item 49) ------------
++        //
++        // The finder *completes* a dungeon by flipping every member to
++        // `LFG_STATE_FINISHED_DUNGEON`, and it does so in the same tick as the
++        // final encounter's killing blow (`LFGMgr::OnDungeonEncounterDone` ->
++        // `FinishDungeon`). Standing the run down on that state - which is what
++        // `IsDrivingRun` did - lost the kill that ended the dungeon (never
++        // credited, never logged, its corpse never looted) and left the party
++        // standing in the instance until the finder janitor tore the claim down.
++        // The ending phase is the fix: the run keeps its own book instead, long
++        // enough to credit, log and loot the last pack, and then takes every
++        // member out of the finder group and out of the instance.
++        bool Ending = false;
++        /// When the phase began (the tick the finished state was first seen).
++        uint32 EndingMs = 0;
++        /// The finder departure (and the return home) has been started for every
++        /// member: the run has nothing left to do but close and write its summary.
++        bool Departed = false;
++
+         // --- the compiled *dungeon* guide of this run's map (roadmap item 49's
+         // guide slice) -------------------------------------------------------
+         //
+@@ -254,6 +273,28 @@ private:
+     /// then ends the pack.
+     void UpdatePack(Player* bot, Run& run, uint32 now);
+ 
++    /// Whether the finder has declared this run's dungeon *finished*: the
++    /// `LFG_STATE_FINISHED_DUNGEON` every member is flipped to on the tick of the
++    /// final encounter's killing blow. The trigger of the ending phase.
++    bool IsRunFinished(Player* bot) const;
++
++    /// Start the ending phase: the run stops advancing but keeps its pack book
++    /// alive, so the killing blow that ended the dungeon is still credited,
++    /// logged and looted before the party leaves.
++    void EnterEnding(Player* bot, Run& run, uint32 now);
++
++    /// The ending phase's own tick: hold while the last pack's loot window is
++    /// open, then have every member leave the finder group and be returned out of
++    /// the instance. The departure is started once - by whichever member ticks
++    /// first after the wait is over.
++    void UpdateEnding(Player* bot, Run& run, uint32 now);
++
++    /// Whether `member` is still *in* `run`: on its map and in the finder's dungeon
++    /// state, or - while the run is ending - in the finished state the core flips
++    /// it to the moment the dungeon is completed. This is the question `LeaveRun`
++    /// and `Update` close a run on.
++    bool MemberStillInRun(Player* member, Run const& run) const;
++
+     /// The puller's tick: keep it on a live pack member, or pick the next pack
+     /// and open on it once the party is gathered.
+     void UpdatePuller(Player* bot, Run& run, uint32 now, bool movementOverridden);
+diff --git a/src/server/game/Bots/BotLfgMgr.h b/src/server/game/Bots/BotLfgMgr.h
+index 78a84d368a..f956089689 100644
+--- a/src/server/game/Bots/BotLfgMgr.h
++++ b/src/server/game/Bots/BotLfgMgr.h
+@@ -397,6 +397,21 @@ public:
+     /// nothing else in this layer runs at all (roadmap item 197).
+     void UpdateFinderJanitor();
+ 
++    /// Take the bots out of a dungeon run through the core's own roll-out
++    /// (`Group::RemoveMember` with `GROUP_REMOVEMETHOD_DEFAULT`, so no deserter is
++    /// cast), clearing the LFG assignment, any in-flight teleport and the two
++    /// dungeon auras of the run they are leaving - the finder leave
++    /// (`LFGGroupScript::OnRemoveMember` -> `LFGMgr::LeaveLfg`) included - and then
++    /// make sure each of them is *out of the instance* too
++    /// (`SendBotOutOfInstance`, patch 0182's return-home path). `why` is carried
++    /// into every member's own leave line.
++    ///
++    /// The finder janitor's teardown of an abandoned run calls this; so does
++    /// `BotDungeonMgr`'s ending phase, which is the same departure for a run that
++    /// *finished* its dungeon (leaving a run is one path, and a completion must not
++    /// need a second one).
++    void LeaveDungeonRun(ObjectGuid ggroupId, std::vector<ObjectGuid> const& bots, std::string const& why);
++
+     /// Drop the assignments of bots that are no longer in the finder at all, so a
+     /// bot that left a run stops being counted as covering a slot (and stops
+     /// showing a `wait fill` marker it no longer holds) - the state that made a
+@@ -459,11 +474,6 @@ private:
+     /// for a whole party), so the finder looks for the roles the party is
+     /// missing. False when the finder refused the join.
+     bool RequeueDungeonRun(Group* group, uint32 dungeonId, std::vector<ObjectGuid> const& bots);
+-    /// Take the bots out of a dungeon run through the core's own roll-out
+-    /// (`Group::RemoveMember` with `GROUP_REMOVEMETHOD_DEFAULT`, so no deserter is
+-    /// cast), clearing the LFG assignment, any in-flight teleport and the two
+-    /// dungeon auras of the run they are leaving.
+-    void LeaveDungeonRun(ObjectGuid ggroupId, std::vector<ObjectGuid> const& bots, std::string const& why);
+     /// Make sure a bot the roll-out above took out of a run is *out of the
+     /// instance* too (and remember it for `CheckBotsSentOut`). `LFGMgr::TeleportPlayer
+     /// (player, true)` sends a member to the battleground entry point it entered the
+diff --git a/src/server/worldserver/worldserver.conf.dist b/src/server/worldserver/worldserver.conf.dist
+index 4035e515b7..1c67a22674 100644
+--- a/src/server/worldserver/worldserver.conf.dist
++++ b/src/server/worldserver/worldserver.conf.dist
+@@ -5563,6 +5563,18 @@ Bot.ChromieTime.Expansion = "df"
+ #        quest credit and group loot rules stay the core's own.
+ #        Default:     4
+ #
++#    Bot.Dungeon.EndingSeconds
++#        How long the run's *ending phase* waits after its last pack is done before
++#        the party leaves (the finish half of roadmap item 49). The finder
++#        completes a dungeon by flipping every member to `FINISHED_DUNGEON` in the
++#        same tick as the final encounter's killing blow; the run does not stand
++#        down there - it keeps its own book so the killing blow is credited,
++#        logged and looted (the pack's own Bot.Dungeon.LootSeconds window), and
++#        only then takes every member out of the finder group and out of the
++#        instance. This is the grace on top of that loot window. 0 departs as soon
++#        as the pack's own book is done.
++#        Default:     5
++#
+ #    Bot.Dungeon.GuideWalkTimeoutSeconds
+ #        How long the guide step a guided run is on may stay unfinished without
+ #        the party making any *progress* on it before the run gives the step up,
+@@ -5600,6 +5612,7 @@ Bot.Dungeon.PackRadius = 12
+ Bot.Dungeon.MaxPackSize = 3
+ Bot.Dungeon.PartyGatherRadius = 30
+ Bot.Dungeon.LootSeconds = 4
++Bot.Dungeon.EndingSeconds = 5
+ Bot.Dungeon.PackProbes = 8
+ Bot.Dungeon.PullTimeoutSeconds = 25
+ Bot.Dungeon.GuideWalkTimeoutSeconds = 60

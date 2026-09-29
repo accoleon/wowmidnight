@@ -1,0 +1,48 @@
+From 738b00f4fc58db859af94bd0acce6944cc2c4656 Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Tue, 29 Sep 2026 07:38:02 -0700
+Subject: [PATCH] Bots: say a guide step before asking whether it is already
+ done
+
+The run's chat announced nothing for an order it arrived at already satisfied:
+`GuideStepDone` is answered first, so a step whose objective a kill completed
+while the cursor sat on an earlier order was logged as finished and never
+spoken. Observed live in The Stockade: `finished guide step 7 ('Lord Overheat')`
+with no `says in the dungeon run's party chat (guide step 7)` line before it,
+while every other order was announced.
+
+The announce now happens on entering the order, before the done check. The
+per-order guard (`run.GuideTippedOrder`) keeps it to one line per order and per
+role, so a step that is satisfied on arrival is said once and then advances.
+---
+ src/server/game/Bots/BotDungeonMgr.cpp | 10 ++++++++--
+ 1 file changed, 8 insertions(+), 2 deletions(-)
+
+diff --git a/src/server/game/Bots/BotDungeonMgr.cpp b/src/server/game/Bots/BotDungeonMgr.cpp
+index 58c51b06dc..d4ed8a970b 100644
+--- a/src/server/game/Bots/BotDungeonMgr.cpp
++++ b/src/server/game/Bots/BotDungeonMgr.cpp
+@@ -687,6 +687,14 @@ void BotDungeonMgr::UpdatePuller(Player* bot, Run& run, uint32 now, bool movemen
+                 run.GuideBestDistance = 0.0f;
+             }
+ 
++            // Say the step *before* asking whether it is already done: an order
++            // the run arrives at already satisfied (the kill happened while the
++            // cursor sat on an earlier order) is still the guide's next
++            // instruction, and would otherwise be finished silently - observed
++            // live, the duplicated `kill Lord Overheat` order whose objective was
++            // complete announced nothing while every other order did.
++            AnnounceGuideStep(run, *step, bot);
++
+             if (GuideStepDone(run, *step, now))
+             {
+                 TC_LOG_INFO("bots", "Bot '{}' finished guide step {} ('{}') - the run moves to the next step the guide names",
+@@ -721,8 +729,6 @@ void BotDungeonMgr::UpdatePuller(Player* bot, Run& run, uint32 now, bool movemen
+                 }
+             }
+ 
+-            AnnounceGuideStep(run, *step, bot);
+-
+             if (WalkToGuideStep(bot, run, *step, now, movementOverridden))
+                 return;
+ 

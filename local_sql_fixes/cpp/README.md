@@ -36,47 +36,15 @@ step, so the shipped artifact (and its `NNNN` numbering, which ~120 notes in
 
 ```
 local_sql_fixes/cpp/
-├── README.md                 # this file
-├── work.sh                   # branch workflow: start/status/rebase/publish/finish
-├── apply-patches.sh          # check / apply / revert / list (build + quick iteration)
-└── patches/
-    ├── 0001-Bots-...patch    # bot framework (login milestone)
-    ├── 0002-Scripts-Commands-...patch  # .bots login/logout GM commands + RBAC
-    ├── 0003-Bots-...patch    # logout session cleanup
-    ├── 0004-Bots-...patch    # party/raid invites + .bots invite (Bot.AcceptInvites)
-    ├── 0005-Bots-...patch    # per-bot game accounts + .bots create/list
-    ├── 0006-Bots-...patch    # per-bot AI loop (BotAI: follow group leader)
-    ├── 0007-Bots-...patch    # bot goals (leveling) + `state goal` group chat reply
-    ├── 0008-Bots-...patch    # persist bot goals in `character_bot_goal` + `.bots goal`
-    ├── 0009-Bots-...patch    # questing controller (M1 route) + bot object visibility fix
-    ├── 0010-Bots-...patch    # DB-driven Zygor quest routes (M2) + BotGuideMgr
-    ├── 0011-Bots-...patch    # corpse looting + simulated auto-sell (BotLootMgr)
-    ├── 0012-Bots-...patch    # harmful ground-effect avoidance (BotQuestMgr::AvoidHazards)
-    ├── 0013-Bots-...patch    # class ability rotations (M4, Fury first) + `.bots rotation`
-    ├── 0014-Bots-...patch    # pre-specialization class baseline rotation (levels 1-9)
-    ├── 0015-Bots-...patch    # quest items on objectives + turn-in retry
-    ├── 0016-Bots-...patch    # random NameGen.db2 names for `.bots create`
-    ├── 0017-Bots-...patch    # kill-step quest resolution + objective timeout
-    ├── 0018-Bots-...patch    # retry an incomplete turn-in after 10s
-    ├── 0019-Bots-...patch    # configurable quest step timeouts (Bot.Questing.*)
-    ├── 0020-Bots-...patch    # finish multi-target quest-item objectives
-    ├── 0021-Bots-...patch    # follow the Zygor `next` guide chain
-    ├── 0022-Bots-...patch    # default rotation gates for steps without a condition row
-    ├── 0023-Bots-...patch    # explain why a quest step cannot proceed (Bot.Questing.Debug)
-    ├── 0024-Bots-...patch    # a distant accept travels to its quest giver
-    ├── 0025-Bots-...patch    # keep the step diagnostic throttle key stable
-    ├── 0026-Bots-...patch    # log the guide step cursor (Bot.Questing.Debug)
-    ├── 0027-Bots-...patch    # name every skipped step + hunt item objectives
-    ├── 0028-Bots-...patch    # credit exploration objectives by announcing area triggers
-    ├── 0029-Bots-...patch    # walk to a distant objective creature instead of chasing
-    ├── 0030-Bots-...patch    # keep the hunted drop source between ticks
-    ├── 0031-Bots-...patch    # credit exploration objectives at the guide point
-    ├── 0032-Bots-...patch    # retry an approach whose spline was rejected
-    ├── 0033-Bots-...patch    # seek the route cursor past already-done steps
-    └── 0034-Bots-...patch    # persist the guide route cursor and resume it on login
+├── README.md          # this file
+├── work.sh            # branch workflow: start / status / rebase / publish / finish
+├── apply-patches.sh   # check / apply / revert / list (build + quick iteration)
+└── patches/           # 0001-… through 0034-…, one logical change each
 ```
 
-Patches are applied in lexical order; the `NNNN` prefix **is** the identity.
+Patches apply in lexical order; the `NNNN` prefix **is** the identity.
+`ls local_sql_fixes/cpp/patches/` lists them, and the per-patch catalog is
+`docs/history/framework-log.md` (*The patch series catalog*).
 
 ## Daily loop
 
@@ -178,13 +146,3 @@ checkout). `APPLY_LOCAL_PATCHES=0` / `--no-patches` builds vanilla upstream.
 - **Never hand-edit a patch file.** Edit the branch and publish; `apply-patches.sh`
   refuses to apply on top of an already-patched tree (and refuses to revert a
   committed branch) for exactly this reason.
-
-## Historical note
-
-The framework originally lived on a long-lived `bots` branch (commit
-`ef310a144b`, "Bots: server-side player bot framework (initial login
-milestone)") that diverged from `master` and had to be merged upstream on every
-update; that is why the *shipped* form moved to the patch series. The branch is
-back as a *development* form only — `master` in `trinitycore/` remains a clean
-fast-forward of `origin/master`, and the series remains the artifact a build
-consumes.
