@@ -1,0 +1,40 @@
+-- ---------------------------------------------------------------------------
+-- local_sql_fixes/world/2026_09_29_78_world_eco_dome_aldani_boss_loot.sql
+-- Applied by the worldserver auto-updater at boot (filename + hash tracked);
+-- every statement is idempotent, so re-applying the file is safe.
+--
+-- ROADMAP ITEM 154 (d17/r14, 2026-09-29): "boss loot first, the other modern
+-- dungeons' bosses next". This is Eco-Dome Al'dani (map 2830, Midnight), one of
+-- the ten sampled maps that still have zero loot.
+--
+-- WHAT IS IN HERE, AND WHY ONLY THIS (full reasoning:
+--   2026_09_29_70_world_ruby_life_pools_boss_loot.sql's header):
+--   * The client's `creature_questitem` + `quest_objectives` (Type 1) declare
+--     the (boss, item) pair below; no item id is invented.
+--   * Section 1 assigns LootID = Entry (the Azure Vault convention); section 2
+--     adds the row. The entry had LootID 0 and no table.
+--   * Row shape Chance = 100 / QuestRequired = 1 / GroupId 0 / 1 / 1 /
+--     LootMode 1 = the DB's own idiom for a quest-item row (item 120's file);
+--     no rate exists in the three authoring sources.
+--   * GEAR IS ABSENT on purpose (no source carries it). It is a decision row.
+--   * Bosses/identity: the client's `DungeonEncounter` (MapID 2830) names
+--     Azhiccar 3107, "Taah'bat and A'wazj" 3108 and Soul-Scribe 3109. Spawned
+--     here: 234893 Azhiccar and 237514 A'wazj; Taah'bat 234933 has no spawn on
+--     this map, and the guide's Soul-Scribe id 247283 is not the spawned one
+--     (239058 Soul-Scribe is spawned but carries no quest-item declaration).
+--     Only Azhiccar carries 225741. Confidence: high.
+-- ---------------------------------------------------------------------------
+
+-- 1. LootID = Entry on every difficulty row of the spawned boss.
+UPDATE `creature_template_difficulty`
+   SET `LootID` = `Entry`
+ WHERE `Entry` IN (234893)
+   AND `LootID` <> `Entry`;
+
+-- 2. The client's quest-item declaration.
+DELETE FROM `creature_loot_template` WHERE `ItemType` = 0 AND (`Entry`, `Item`) IN
+    ((234893, 225741));
+INSERT INTO `creature_loot_template`
+    (`Entry`, `ItemType`, `Item`, `Chance`, `QuestRequired`, `LootMode`, `GroupId`, `MinCount`, `MaxCount`, `Comment`)
+VALUES
+    (234893, 0, 225741, 100, 1, 1, 0, 1, 1, 'Azhiccar - Titan Disc Fragment x100 quests 82678 Archives: The First Disc / 82679 Archives: Seeking History; creature_questitem 234893; Chance 100 = item 120 idiom');
