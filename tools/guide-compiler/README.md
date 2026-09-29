@@ -144,6 +144,27 @@ The fill runs before the cross-file dedup (which keys on `npc_id`), so a boss's
 id-less twin collapses into its id-bearing row and a compiled guide holds one kill
 row per boss per order.
 
+**And a kill line's `##<entry>` is checked against the spawn table too.** Zygor
+writes the entry the guide was authored on, and that entry can be a
+`creature_template` row with **no `creature` row on any map** - `kill 1 Ol'
+Waxbeard##210149` against the 210153 Darkflame Cleft actually spawns - which
+leaves the step as un-killable as a NULL id does. `resolve_dungeon_kill_ids()`
+runs immediately after the fill above and repoints such a row to the same-named
+entry spawned on the row's own instance map, nearest the row's own point when
+several spawns share the name; the replaced id stays on the row as `npc_id_zygor`
+for the report. Only a *phantom* - no `creature` row on **any** map - is treated
+as stale: 143 imported rows name an entry spawned on another map, and a shared or
+scripted spawn is a real creature (that is the guide-keying question, roadmap item
+219). A row that resolves to nothing keeps its entry and is flagged
+`npc_id_unspawned`, counted on stdout (`dungeon kill ids repointed off an
+unspawned entry: …`) and named in `coverage.txt` - a map-wide spawn gap
+(The Dawnbreaker's three kill rows) or a summon-only boss whose name no spawn
+carries. Two same-named spawns and no `world_x`/`world_y` on the row is the same
+flag, never a guess. The live table's rows of this shape (the seven audited ids on
+2651/2652/2661/2830 and 73 more) are patched by
+`local_sql_fixes/characters/2026_09_29_80_characters_bot_guide_step_kill_ids.sql`
+until the next `import-routes.sh --compile` imports the ids itself.
+
 **`guide_text` is the guide's own line, for the run's chat (roadmap item 203).**
 `line_prose()` strips the directives (`|q`, `|goto`, `|only if`, `|scenariogoal`,
 `|grouprole`, the colour codes), a kill line's leading count and its `##` suffix,
