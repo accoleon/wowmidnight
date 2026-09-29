@@ -1,0 +1,202 @@
+From c7bcbf6519dfe94445fb82184bf0a9005e776f35 Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Tue, 29 Sep 2026 11:35:22 -0700
+Subject: [PATCH] Bots: the puller waits out a member's corpse recovery
+
+`PartyGathered` skipped a dead member ("a dead member is recovering, not falling behind: the pull
+does not wait for it"), so the run opened the next pack while one of its own was on the floor. That
+is what turned one 2026-09-29 Stockade run into a death loop: 43 deaths in 14 minutes with the kill
+count frozen at 15, the corpse coming back inside the same pack every 4 s and dying again, the tank
+giving up the pull 11 times.
+
+The run now holds the pull while a member is recovering. `SyncRun` records the death transition
+(`Run::RecoveringSinceMs`, erased the tick the member is alive again); `PartyGathered` counts a dead
+member inside `BOT_DUNGEON_RECOVERY_HOLD_MS` (8 s - twice `BotAI`'s 4 s corpse recovery) as not
+gathered; and both cohesion lines name the recovering member instead of printing "0 yd back".
+
+The bound is the point: a corpse that is *not* coming back (recovery off, or a member that cannot be
+revived) does not hold the run for good - after the window the pull proceeds exactly as before, so
+this adds no new way to wedge a run (roadmap item 211).
+---
+ src/server/game/Bots/BotDungeonMgr.cpp | 67 ++++++++++++++++++++------
+ src/server/game/Bots/BotDungeonMgr.h   |  9 +++-
+ 2 files changed, 60 insertions(+), 16 deletions(-)
+
+diff --git a/src/server/game/Bots/BotDungeonMgr.cpp b/src/server/game/Bots/BotDungeonMgr.cpp
+index 25ee6cfabb..7106345492 100644
+--- a/src/server/game/Bots/BotDungeonMgr.cpp
++++ b/src/server/game/Bots/BotDungeonMgr.cpp
+@@ -100,6 +100,14 @@ namespace
+     /// How often a strung-out party re-states its distances while it is strung
+     /// out (the transition and the "gathered" line are logged at once).
+     constexpr uint32 BOT_DUNGEON_COHESION_RELOG_MS = 20000;
++    /// How long the next pull is held for a member recovering from corpse recovery (`BotAI`'s
++    /// `BOT_CORPSE_RECOVERY_DELAY_MS` is 4 s): the party does not open the next pack while one of
++    /// its own is on the floor. The Stockade runs showed what pulling into a collapsing party
++    /// costs - 43 deaths in one 14-minute run, kills frozen at 15 while the corpse came back into
++    /// the same pack every 4 s. Twice the recovery delay covers the delay, the resurrection and a
++    /// tick, and keeps a corpse that is *not* coming back (recovery off, or a member that cannot
++    /// be revived) from holding the run for good.
++    constexpr uint32 BOT_DUNGEON_RECOVERY_HOLD_MS = 8000;
+     /// How often the runs are checked for a party that is gone (`Update`). A run
+     /// ends when no member is still in it; the check is a map lookup per run, so
+     /// it does not need to run more often than this.
+@@ -602,6 +610,7 @@ void BotDungeonMgr::SyncRun(Player* bot, Run& run, uint32 now)
+         if (wasAlive && !member->IsAlive())
+         {
+             ++run.Deaths;
++            run.RecoveringSinceMs[member->GetGUID()] = now ? now : 1;
+             TC_LOG_INFO("bots", "Bot '{}' died in the dungeon run (death {} of the run, {} yd from '{}'); corpse recovery brings it back at full health where it fell",
+                 member->GetName(), run.Deaths, member->GetDistance(bot), bot->GetName());
+         }
+@@ -609,7 +618,9 @@ void BotDungeonMgr::SyncRun(Player* bot, Run& run, uint32 now)
+         {
+             // A member that just came back (or joined) is a member again: only
+             // the death transition is logged, the recovery line is
+-            // `BotAI::HandleCorpseRecovery`'s own.
++            // `BotAI::HandleCorpseRecovery`'s own. The run may pull again once the
++            // last recovering member is up.
++            run.RecoveringSinceMs.erase(member->GetGUID());
+             TC_LOG_DEBUG("bots", "Bot '{}' is alive again in the dungeon run of group {}",
+                 member->GetName(), run.Group.ToString());
+         }
+@@ -899,14 +910,18 @@ void BotDungeonMgr::UpdatePuller(Player* bot, Run& run, uint32 now, bool movemen
+     std::string worstName;
+     float worstDistance = 0.0f;
+     uint32 near = 0, members = 0;
++    bool recovering = false;
+ 
+-    if (!PartyGathered(bot, run, worstName, worstDistance, near, members))
++    if (!PartyGathered(bot, run, worstName, worstDistance, near, members, recovering))
+     {
+         if (!run.WaitLogMs || getMSTimeDiff(run.WaitLogMs, now) >= BOT_DUNGEON_HOLD_RELOG_MS)
+         {
+             run.WaitLogMs = now;
+-            TC_LOG_INFO("bots", "Bot '{}' holds the pull for the party: {} of {} member(s) within {:.0f} yd ('{}' is {:.0f} yd back)",
+-                bot->GetName(), near, members, gatherRadius, worstName, worstDistance);
++            std::string const why = recovering
++                ? Trinity::StringFormat("'{}' is recovering from corpse recovery", worstName)
++                : Trinity::StringFormat("'{}' is {:.0f} yd back", worstName, worstDistance);
++            TC_LOG_INFO("bots", "Bot '{}' holds the pull for the party: {} of {} member(s) within {:.0f} yd ({})",
++                bot->GetName(), near, members, gatherRadius, why);
+         }
+ 
+         return;
+@@ -1496,10 +1511,12 @@ Creature* BotDungeonMgr::NearestAlivePackMember(Player* bot, Run& run) const
+ }
+ 
+ bool BotDungeonMgr::PartyGathered(Player* bot, Run& run, std::string& outWorstName, float& outWorstDistance,
+-    uint32& outNear, uint32& outMembers) const
++    uint32& outNear, uint32& outMembers, bool& outRecovering) const
+ {
+     float const radius = std::max(0.0f, sConfigMgr->GetFloatDefault("Bot.Dungeon.PartyGatherRadius", BOT_DUNGEON_GATHER_RADIUS));
+ 
++    outRecovering = false;
++
+     Group* const group = bot->GetGroup();
+     if (!group)
+         return true;
+@@ -1508,19 +1525,35 @@ bool BotDungeonMgr::PartyGathered(Player* bot, Run& run, std::string& outWorstNa
+     outMembers = 1;
+     outWorstDistance = 0.0f;
+ 
++    uint32 const now = getMSTime();
++
+     for (GroupReference const& reference : group->GetMembers())
+     {
+         Player* const member = reference.GetSource();
+         if (!member || member == bot || !member->IsInWorld() || member->GetMapId() != run.MapId)
+             continue;
+ 
+-        // A dead member is recovering (corpse recovery), not falling behind: the
+-        // pull does not wait for it and the cohesion line counts it.
+-        if (!member->IsAlive())
+-            continue;
+-
+         ++outMembers;
+ 
++        // A member on the floor is *waited for*: the party does not open the next pack while one of
++        // its own is recovering from corpse recovery. That is what the 2026-09-29 Stockade runs
++        // turned into death loops without - the puller pulled into a collapsing party, the corpse
++        // came back inside the same pack 4 s later and died again (43 deaths in one 14-minute run,
++        // its kill count frozen throughout). The wait is bounded by the recovery itself
++        // (`BOT_DUNGEON_RECOVERY_HOLD_MS`): a corpse that is not coming back (recovery off, or a
++        // member that cannot be revived) must not hold the run for good.
++        if (!member->IsAlive())
++        {
++            std::map<ObjectGuid, uint32>::const_iterator const since = run.RecoveringSinceMs.find(member->GetGUID());
++            if (since != run.RecoveringSinceMs.end()
++                && getMSTimeDiff(since->second, now) < BOT_DUNGEON_RECOVERY_HOLD_MS)
++            {
++                outRecovering = true;
++                outWorstName = member->GetName();
++                continue;
++            }
++        }
++
+         float const distance = bot->GetDistance(member);
+         if (distance <= radius)
+             ++outNear;
+@@ -1531,7 +1564,7 @@ bool BotDungeonMgr::PartyGathered(Player* bot, Run& run, std::string& outWorstNa
+         }
+     }
+ 
+-    return outWorstDistance <= 0.0f;
++    return !outRecovering && outWorstDistance <= 0.0f;
+ }
+ 
+ void BotDungeonMgr::LogPartyCohesion(Player* bot, Run& run, uint32 now)
+@@ -1542,7 +1575,8 @@ void BotDungeonMgr::LogPartyCohesion(Player* bot, Run& run, uint32 now)
+     std::string worstName;
+     float worstDistance = 0.0f;
+     uint32 near = 0, members = 0;
+-    bool const gathered = PartyGathered(bot, run, worstName, worstDistance, near, members);
++    bool recovering = false;
++    bool const gathered = PartyGathered(bot, run, worstName, worstDistance, near, members, recovering);
+ 
+     float const radius = std::max(0.0f, sConfigMgr->GetFloatDefault("Bot.Dungeon.PartyGatherRadius", BOT_DUNGEON_GATHER_RADIUS));
+ 
+@@ -1559,8 +1593,13 @@ void BotDungeonMgr::LogPartyCohesion(Player* bot, Run& run, uint32 now)
+         TC_LOG_INFO("bots", "Bot '{}': the run's party is gathered - {} of {} member(s) within {:.0f} yd (map {}, pack {})",
+             bot->GetName(), near, members, radius, run.MapId, run.Pack.empty() ? "none" : "engaged");
+     else
+-        TC_LOG_INFO("bots", "Bot '{}': the run's party is strung out - '{}' is {:.0f} yd back, {} of {} member(s) within {:.0f} yd (map {})",
+-            bot->GetName(), worstName, worstDistance, near, members, radius, run.MapId);
++    {
++        std::string const why = recovering
++            ? Trinity::StringFormat("'{}' is recovering from corpse recovery", worstName)
++            : Trinity::StringFormat("'{}' is {:.0f} yd back", worstName, worstDistance);
++        TC_LOG_INFO("bots", "Bot '{}': the run's party is strung out - {}, {} of {} member(s) within {:.0f} yd (map {})",
++            bot->GetName(), why, near, members, radius, run.MapId);
++    }
+ }
+ 
+ void BotDungeonMgr::OpenOn(Player* bot, Unit* target, bool movementOverridden)
+diff --git a/src/server/game/Bots/BotDungeonMgr.h b/src/server/game/Bots/BotDungeonMgr.h
+index 345a12846b..8e8bfa918d 100644
+--- a/src/server/game/Bots/BotDungeonMgr.h
++++ b/src/server/game/Bots/BotDungeonMgr.h
+@@ -182,6 +182,10 @@ private:
+         /// Every member's alive flag at its last observed tick: death is a
+         /// transition, and it is observed from whoever is still alive.
+         std::map<ObjectGuid, bool> Alive;
++        /// When each member was last seen dead, so the next pull waits its corpse
++        /// recovery out - and only that (`BOT_DUNGEON_RECOVERY_HOLD_MS`). Written on the
++        /// death transition, erased the tick the member is alive again.
++        std::map<ObjectGuid, uint32> RecoveringSinceMs;
+         /// True/False = what the last cohesion line said, -1 = nothing said yet.
+         int8 Gathered = -1;
+         uint32 CohesionLogMs = 0;
+@@ -381,9 +385,10 @@ private:
+     /// Whether every other alive member of the run stands within
+     /// `Bot.Dungeon.PartyGatherRadius` of `bot` - what the puller waits for
+     /// before it opens on the next pack. \a outWorstName / \a outWorstDistance
+-    /// name the member furthest away, for the log.
++    /// name the member furthest away, for the log, and \a outRecovering says the
++    /// hold is a member's corpse recovery rather than a straggler.
+     bool PartyGathered(Player* bot, Run& run, std::string& outWorstName, float& outWorstDistance,
+-        uint32& outNear, uint32& outMembers) const;
++        uint32& outNear, uint32& outMembers, bool& outRecovering) const;
+ 
+     /// One line per cohesion transition - "gathered" / "strung out" - with the
+     /// distances, so "the party stays together" is readable from the log.

@@ -1,0 +1,45 @@
+From 458fca06ef606d5beaa68ef5c0d3d312e251d041 Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Tue, 29 Sep 2026 10:57:27 -0700
+Subject: [PATCH] Bots: the dungeon pack cap defaults to 5
+
+---
+ src/server/game/Bots/BotDungeonMgr.cpp       | 2 +-
+ src/server/worldserver/worldserver.conf.dist | 4 ++--
+ 2 files changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/src/server/game/Bots/BotDungeonMgr.cpp b/src/server/game/Bots/BotDungeonMgr.cpp
+index 10a974727f..25ee6cfabb 100644
+--- a/src/server/game/Bots/BotDungeonMgr.cpp
++++ b/src/server/game/Bots/BotDungeonMgr.cpp
+@@ -56,7 +56,7 @@ namespace
+     /// how many of its neighbours the party takes on at once. Above this the
+     /// cluster is left alone and the next-nearest eligible one is picked, which
+     /// is what stops the puller from opening on a whole room.
+-    constexpr int32 BOT_DUNGEON_MAX_PACK = 3;
++    constexpr int32 BOT_DUNGEON_MAX_PACK = 5;
+     /// How close the party has to be to the puller before it opens on the next
+     /// pack: the pull waits for the party rather than leaving it behind (the
+     /// same shape as the quest layer's `Bot.Assist.Leash`, but this one holds the
+diff --git a/src/server/worldserver/worldserver.conf.dist b/src/server/worldserver/worldserver.conf.dist
+index 1c67a22674..e052eaca39 100644
+--- a/src/server/worldserver/worldserver.conf.dist
++++ b/src/server/worldserver/worldserver.conf.dist
+@@ -5524,7 +5524,7 @@ Bot.ChromieTime.Expansion = "df"
+ #        room. This is the dungeon form of the engagement gate the quest layer
+ #        applies before a step opens a fight (Bot.Questing.MaxEngageCamp). 0
+ #        disables the limit, which pulls the largest cluster in range.
+-#        Default:     3
++#        Default:     5
+ #
+ #    Bot.Dungeon.PartyGatherRadius
+ #        How close every other alive member of the run has to stand to the puller
+@@ -5609,7 +5609,7 @@ Bot.Dungeon.MaxLevelDelta = 3
+ Bot.Dungeon.Goal.Enabled = 1
+ Bot.Dungeon.PullRange = 60
+ Bot.Dungeon.PackRadius = 12
+-Bot.Dungeon.MaxPackSize = 3
++Bot.Dungeon.MaxPackSize = 5
+ Bot.Dungeon.PartyGatherRadius = 30
+ Bot.Dungeon.LootSeconds = 4
+ Bot.Dungeon.EndingSeconds = 5

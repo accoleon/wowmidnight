@@ -1,0 +1,112 @@
+From e16d902eb7c6143c62887994c5edf171f5314f23 Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Tue, 29 Sep 2026 10:57:27 -0700
+Subject: [PATCH] Bots: leaving an instance group always lands the bot outside
+ it
+
+---
+ src/server/game/Bots/BotLfgMgr.cpp | 66 ++++++++++++++++++++++++------
+ 1 file changed, 54 insertions(+), 12 deletions(-)
+
+diff --git a/src/server/game/Bots/BotLfgMgr.cpp b/src/server/game/Bots/BotLfgMgr.cpp
+index 79dc70c72c..2750ac2a60 100644
+--- a/src/server/game/Bots/BotLfgMgr.cpp
++++ b/src/server/game/Bots/BotLfgMgr.cpp
+@@ -29,6 +29,7 @@
+ #include "LFGMgr.h"
+ #include "Log.h"
+ #include "Map.h"
++#include "MapManager.h"
+ #include "ObjectAccessor.h"
+ #include "ObjectMgr.h"
+ #include "Player.h"
+@@ -1271,15 +1272,47 @@ void BotLfgMgr::SendBotOutOfInstance(Player* bot, std::string const& when)
+ 
+ bool BotLfgMgr::SendBotOutOfInstanceIfStuck(Player* bot, std::string const& when)
+ {
+-    // Nothing to send: the bot is out of the instance already (or was never in it).
+-    if (!bot->IsInWorld() || !bot->GetMap()->IsDungeon())
++    // Between maps: a far teleport is in flight. That is the core's own way out
++    // (`LFGMgr::TeleportPlayer(player, true)`) and a socket-less bot finishes it on
++    // its next tick (`BotMgr::AcknowledgeTeleport` drives the suspend-token and
++    // world-port handshakes), so there is nothing to start - and it must not be
++    // reported as done either, or the caller drops the retry that takes the bot the
++    // rest of the way (`CheckBotsSentOut`). A transfer with no state left at all
++    // (the state was cleared while it was in flight) is completed here instead:
++    // `HandleMoveWorldportAck` is the entry point for both and has no state
++    // precondition, but it logs the player out on an invalid destination
++    // (`MapManager::IsValidMapCoord` -> `LogoutPlayer`), so that is checked first.
++    if (!bot->IsInWorld())
++    {
++        if (bot->GetTeleportState() != TeleportState::NotTeleporting)
++            return false;
++
++        WorldLocation const& dest = bot->GetTeleportDest().Location;
++        if (!MapManager::IsValidMapCoord(dest.GetMapId(), dest))
++        {
++            TC_LOG_ERROR("bots", "Bot '{}' is out of the world {} with no transfer in flight and no usable destination "
++                "recorded (map {}); it stays between maps until it logs in again.", bot->GetName(), when, dest.GetMapId());
++            return true;
++        }
++
++        TC_LOG_INFO("bots", "Bot '{}' is out of the world {} with no teleport state left (the transfer in flight had its "
++            "state cleared); completing it to map {} so the bot lands instead of staying between maps.", bot->GetName(), when,
++            dest.GetMapId());
++        bot->GetSession()->HandleMoveWorldportAck();
++        return false;
++    }
++
++    // In the world and not on an instance map: out of the instance, which is the
++    // whole question.
++    if (!bot->GetMap()->IsDungeon())
+         return true;
+ 
+-    // A far teleport the roll-out started is the core's own way out and is still in
+-    // flight: a socket-less bot acknowledges it on its next tick
+-    // (`BotMgr::AcknowledgeTeleport`), and a second teleport would refuse anyway.
++    // In the world on the instance map with a *near* teleport still pending (the
++    // roll-out's own graveyard hop, or the run's entry): its ack is dropped, since
++    // it could only land the bot back inside the instance, and the teleport below is
++    // the departure.
+     if (bot->GetTeleportState() != TeleportState::NotTeleporting)
+-        return false;
++        bot->SetTeleportState(TeleportState::NotTeleporting);
+ 
+     uint32 const mapId = bot->GetMapId();
+ 
+@@ -1423,12 +1456,19 @@ void BotLfgMgr::LeaveDungeonRun(ObjectGuid gguid, std::vector<ObjectGuid> const&
+         // (`LFGMgr::TeleportPlayer(player, true)`) and clears its LFG state.
+         group->RemoveMember(guid, GROUP_REMOVEMETHOD_DEFAULT, ObjectGuid::Empty, why.c_str());
+ 
+-        // A teleport the finder started can still be in flight; a socket-less bot
+-        // acknowledges it on its next tick, which would put it right back into the
+-        // instance the roll-out just took it out of. Clear it, so the eviction
+-        // holds (the roll-out's own teleport out is started after this).
++        // A teleport the finder started can still be in flight, and the two kinds
++        // want opposite things. A *near* one (the bot is still on its map) can only
++        // be the run's own entry, or a graveyard hop *inside* the instance the
++        // roll-out has just taken the bot out of, so its ack is dropped. A *far* one
++        // (the bot is already out of the world - which is what the roll-out's own
++        // `TeleportPlayer(player, true)` is) is the departure this whole function
++        // wants, and nothing but `BotMgr::AcknowledgeTeleport` can finish it:
++        // clearing its state there left the five bots of the live 2026-09-29 run
++        // between maps for good, `SendBotOutOfInstance` reading "not in the world"
++        // as "nothing to send" and no sweep ever asking again.
+         bool const wasTeleporting = bot->GetTeleportState() != TeleportState::NotTeleporting;
+-        if (wasTeleporting)
++        bool const farTransfer = !bot->IsInWorld();
++        if (wasTeleporting && !farTransfer)
+             bot->SetTeleportState(TeleportState::NotTeleporting);
+ 
+         // The two auras of the run go with it: `LFGMgr::JoinLfg` refuses a join
+@@ -1449,7 +1489,9 @@ void BotLfgMgr::LeaveDungeonRun(ObjectGuid gguid, std::vector<ObjectGuid> const&
+         TC_LOG_INFO("bots", "Bot '{}' left the dungeon run {} ({}), without the deserter: deserter aura {} -> removed, "
+             "random-dungeon cooldown {} -> removed{}. It is free to be picked by another fill.", bot->GetName(),
+             gguid.ToString(), why, hadDeserter ? "yes" : "no", hadCooldown ? "yes" : "no",
+-            wasTeleporting ? Trinity::StringFormat(", and a teleport still in flight was cleared so it cannot re-place it")
++            wasTeleporting ? Trinity::StringFormat(", and the teleport in flight is {}", farTransfer
++                                 ? "the roll-out's own way out, left for `BotMgr::AcknowledgeTeleport` to finish"
++                                 : "a near one, cleared so it cannot re-place the bot inside the instance")
+                            : std::string());
+     }
+ }

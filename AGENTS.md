@@ -163,6 +163,15 @@ tears down (branch, logs and client evidence survive). Model+effort: `modelRoles
 `docker-compose.yml`, and uses `stack.sh template` only when asked (it stops the live worldserver
 ~20 s). Definition `.omp/agents/slice.md`, tool `.omp/tools/wow_stack.ts`.
 
+**Reap the slice when the task is over — and `./stack.sh list` for anyone else's leftovers.** The
+workflow above tears a slice down at the end of a task (`./stack.sh rm <name>`: containers, datadir
+and worktree go, the branch and the archived logs stay), but a session that is interrupted, or that
+keeps a stack for a later follow-up, leaves it *running* with nothing owning it — 2026-09-29 found
+four of them up for 3-16 h (`crashloop`, `dungeonend`, `dungeonguide`, `wlprobe`) and `stacks/` at
+303 GB. `stack.sh list` is the whole inventory (a slice dir without `.env` is not a stack), `rm`
+reaps one and `rm --all` every registered one, and the live stack, `wowmidnight-builder` and any
+slice in flight are the only things that should show up in `docker ps` besides BuildKit.
+
 ## Traps
 
 - **A `characters` row is a snapshot, not live state.** TrinityCore writes it at specific points: the
