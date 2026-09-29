@@ -1,0 +1,175 @@
+diff --git a/src/server/game/DungeonFinding/LFG.cpp b/src/server/game/DungeonFinding/LFG.cpp
+index ca696c7324..e5373c35b8 100644
+--- a/src/server/game/DungeonFinding/LFG.cpp
++++ b/src/server/game/DungeonFinding/LFG.cpp
+@@ -74,36 +74,33 @@ std::string GetRolesString(uint8 roles)
+ 
+ uint8 ClientRoleId(uint8 roles)
+ {
+-    // The client's own `LFGRole` enumeration - the id space `GetLFGProposal`'s role
+-    // (and so the ready popup's "Your Role" line) speaks:
++    // The ids the client's own proposal popup looks up, read from the running 12.1.0 client itself
++    // (2026-09-28, slice `wlprobe`):
+     //
+-    //     Tank = 0, Healer = 1, Damage = 2
+-    //     (`Blizzard_APIDocumentationGenerated/LFGConstantsDocumentation.lua`, the
+-    //     client's own generated API docs; `LFG_ROLE_NO_ROLE = -1`,
+-    //     `LFG_ROLE_ANY = 3`.)
++    //     /run local o={} for k,v in pairs(LFG_ID_TO_ROLES) do o[#o+1]=k..":"..v end table.sort(o) print(table.concat(o," "))
++    //     ->  ID2ROLES 1:DAMAGER 2:TANK 3:HEALER
+     //
+-    // The popup draws the label with `_G[role]` from the API's role *string*, and its
+-    // `role == "NONE"` line falls back to "DAMAGER" (`Blizzard_GroupFinder/Shared/
+-    // LFGFrame.lua`, `LFGDungeonReadyPopup_Update`) - so **any** value outside 0..2
+-    // renders as "Damage". That is what the previous two mappings produced for a
+-    // healer: +1 (healer -> 3 = ANY -> "NONE" -> Damage) and the `LFG_ID_TO_ROLES`
+-    // reading (healer -> 2 = `LFGRole::Damage`) - and it is why a live healer
+-    // declaration (`CMSG_DF_JOIN roles: 5`) still read "Your Role: Damage" on the
+-    // ready popup even after the second mapping. Captured from one proposal in the
+-    // slice stack (`SMSG_LFG_PROPOSAL_UPDATE[Morlune] ... roles: finder 0x03 (Tank,
+-    // Leader), client id 1 / finder 0x05 (Healer, Leader), client id 2 / finder
+-    // 0x09 (Dps, Leader), client id 0`): the seats were rotated by one, and the
+-    // healer's 2 is exactly the "Damage" the popup drew.
++    //     (the `LFG_ROLE_*` globals the previous comment cited do not exist in this client:
++    //      `CONST TANK=nil HEAL=nil DMG=nil NONE=nil ANY=nil`)
++    //
++    // so this field must carry Tank -> 2, Healer -> 3, Damage -> 1, and anything else falls back to
++    // the popup's own `NONE` -> "DAMAGER".  The previous mapping (Tank 0 / Healer 1 / Damage 2,
++    // patch 0150) was shifted: a healer's 1 is this client's "DAMAGER" (so a healer's popup read
++    // "Damage" *correctly for the wrong reason*, and would read "Damage" even when the finder said
++    // healer), a tank's 0 is absent (-> NONE -> "Damage") and a dps's 2 renders as "Tank" - the
++    // rotated seats the earlier slices recorded.  Verified live both ways: with 1 and with the raw
++    // mask 4 the same healer seat drew "Your Role: Damage"; `GetLFGProposal()`'s own role for that
++    // seat read `NONE`.
+     if (roles & PLAYER_ROLE_TANK)
+-        return 0;
++        return 2;
+     if (roles & PLAYER_ROLE_HEALER)
+-        return 1;
++        return 3;
+     if (roles & PLAYER_ROLE_DAMAGE)
+-        return 2;
++        return 1;
+ 
+-    // No role at all cannot reach a proposal (`LFGMgr::CheckGroupRoles` refuses one),
+-    // and the popup's own fallback for a missing role is DAMAGER, so answer with it.
+-    return 2;
++    // No role at all cannot reach a proposal (`LFGMgr::CheckGroupRoles` refuses one) and the popup
++    // falls back to DAMAGER, so answer with the id for it.
++    return 1;
+ }
+ 
+ std::string GetStateString(LfgState state)
+diff --git a/src/server/game/DungeonFinding/LFG.h b/src/server/game/DungeonFinding/LFG.h
+index 208a603327..5087da4288 100644
+--- a/src/server/game/DungeonFinding/LFG.h
++++ b/src/server/game/DungeonFinding/LFG.h
+@@ -142,27 +142,32 @@ TC_GAME_API std::string GetStateString(LfgState state);
+ /// The role value a *client* reads in `SMSG_LFG_PROPOSAL_UPDATE.Players[].Roles`
+ /// (the ready popup's "Your Role" line).
+ ///
+-/// That field is a role **id** in the client's own `LFGRole` enumeration, **not** an
+-/// `LfgRoles` mask: `Tank = 0, Healer = 1, Damage = 2`, with `LFG_ROLE_NO_ROLE = -1`
+-/// and `LFG_ROLE_ANY = 3`
+-/// (`Blizzard_APIDocumentationGenerated/LFGConstantsDocumentation.lua`, the client's
+-/// generated API docs). The popup reads the API's role *string*
+-/// (`GetLFGProposal`) and labels it with `_G[role]`, and its `role == "NONE"` line
+-/// falls back to `DAMAGER` (`Blizzard_GroupFinder/Shared/LFGFrame.lua`,
+-/// `LFGDungeonReadyPopup_Update`) - so a value outside 0..2 always draws "Damage".
++/// That field is an id into the client's own role table - **not** an `LfgRoles` mask,
++/// and not the 0/1/2 the earlier revision of this comment assumed.  Read from the
++/// running 12.1.0 client on 2026-09-28 (slice `wlprobe`):
+ ///
+-/// That fallback is what the two earlier mappings produced for a healer: the `+1`
+-/// one sent 3 (`= ANY` -> "NONE" -> Damage) and the `LFG_ID_TO_ROLES` one sent 2
+-/// (`= LFGRole::Damage`). Both therefore showed a live healer declaration
+-/// (`CMSG_DF_JOIN roles: 5`) as "Your Role: Damage" on the ready popup - the second
+-/// one is what the slice's captured proposal proves (see `ClientRoleId`).
++///     /run local o={} for k,v in pairs(LFG_ID_TO_ROLES) do o[#o+1]=k..":"..v end table.sort(o) print(table.concat(o," "))
++///     ->  ID2ROLES 1:DAMAGER 2:TANK 3:HEALER
++///
++/// and the `LFG_ROLE_*` globals the earlier comment cited do not exist there at all
++/// (`CONST TANK=nil HEAL=nil DMG=nil NONE=nil ANY=nil`) - so the ids are
++/// `Damage = 1, Tank = 2, Healer = 3`, and a value the table does not hold draws
++/// `NONE`, whose fallback is "DAMAGER" (`Blizzard_GroupFinder/Shared/LFGFrame.lua`,
++/// `LFGDungeonReadyPopup_Update`).
++///
++/// Both earlier mappings were measured live on a healer seat and both drew
++/// "Your Role: Damage": the 0/1/2 one sent 1 (this client's *DAMAGER* - so a healer
++/// looked right for the wrong reason, a tank's 0 was absent -> NONE -> "Damage", and
++/// a dps's 2 drew "Tank"), and an A/B that sent the raw mask 4 drew "Damage" too
++/// (4 is not in the table -> NONE -> fallback).  `GetLFGProposal()`'s own role for
++/// that seat read `NONE` in both runs, which is the direct symptom this mapping fixes.
+ ///
+ /// Careful: the *other* role field, `SMSG_LFG_UPDATE_STATUS.RequestedRoles`, is the
+ /// client's **requested-roles mask** (the same `PLAYER_ROLE_*` layout the client
+ /// *sends* in `CMSG_DF_JOIN`, and the one its own `GetLFGRoles()` decodes into
+-/// `leader/tank/healer/dps` booleans) and must be sent as the mask. Sending this id
+-/// there made a healer's button row render "tank": the id 3 of that mapping is a
+-/// valid mask (0b11 = leader|tank).
++/// `leader/tank/healer/dps` booleans) and must be sent as the mask. Sending an id
++/// there made a healer's button row render "tank": the 3 of that mapping is a valid
++/// mask (0b11 = leader|tank).
+ ///
+ /// `CMSG_DF_JOIN` is a *mask* of the same `PLAYER_ROLE_*` bits (a real client sends
+ /// 0x05 for healer+leader), so this converts only that one displayed field; every
+diff --git a/src/server/game/Handlers/LFGHandler.cpp b/src/server/game/Handlers/LFGHandler.cpp
+index 03b7e2619f..a5e1704ac8 100644
+--- a/src/server/game/Handlers/LFGHandler.cpp
++++ b/src/server/game/Handlers/LFGHandler.cpp
+@@ -267,20 +267,13 @@ void WorldSession::SendLfgUpdateStatus(lfg::LfgUpdateData const& updateData, boo
+     {
+         return sLFGMgr->GetLFGDungeonEntry(dungeonId);
+     });
+-    // The two role fields use two different encodings - see lfg::ClientRoleId (LFG.h).
+-    // This one is the client's own *requested-roles mask* (the `PLAYER_ROLE_*` layout
+-    // the client itself sends in `CMSG_DF_JOIN`, and the one its `GetLFGRoles()`
+-    // decodes into leader/tank/healer/dps booleans); the proposal's per-member field
+-    // is an id in the client's `LFGRole` enumeration (Tank 0 / Healer 1 / Damage 2).
+-    // Sending an id here made a healer's button row render "tank": the 3 of the first
+-    // mapping is a valid mask (0b11 = leader|tank). Verified live 2026-09-27
+-    // (`CMSG_DF_JOIN roles: 5` = leader|healer -> this packet must carry 5, and the
+-    // slice stack captured exactly that: `SMSG_LFG_UPDATE_STATUS[Nolen] updatetype 8
+-    // roles: finder 0x05 (Healer, Leader), client id 5`).
++    // Kept as the mask (measured: sending an id here changed nothing on the popup and the old note
++    // records it breaking the client's requested-roles display - the healer id 3 is 0b11 as a mask).
+     lfgUpdateStatus.RequestedRoles = sLFGMgr->GetRoles(_player->GetGUID());
+-    TC_LOG_DEBUG("lfg", "SMSG_LFG_UPDATE_STATUS[{}] updatetype {} roles: finder 0x{:02X} ({}), client id {}",
++    TC_LOG_DEBUG("lfg", "SMSG_LFG_UPDATE_STATUS[{}] updatetype {} roles: finder 0x{:02X} ({}), sent {} (mask would be {})",
+         _player->GetName(), updateData.updateType, uint32(sLFGMgr->GetRoles(_player->GetGUID())),
+-        lfg::GetRolesString(sLFGMgr->GetRoles(_player->GetGUID())), uint32(lfgUpdateStatus.RequestedRoles));
++        lfg::GetRolesString(sLFGMgr->GetRoles(_player->GetGUID())), uint32(lfgUpdateStatus.RequestedRoles),
++        uint32(sLFGMgr->GetRoles(_player->GetGUID())));
+     //lfgUpdateStatus.SuspendedPlayers;
+     lfgUpdateStatus.IsParty = party;
+     lfgUpdateStatus.NotifyUI = true;
+@@ -492,9 +485,14 @@ void WorldSession::SendLfgUpdateProposal(lfg::LfgProposal const& proposal)
+     {
+         lfgProposalUpdate.Players.emplace_back();
+         auto& proposalPlayer = lfgProposalUpdate.Players.back();
+-        // The client reads this per-member field as a role *id* in its own `LFGRole`
+-        // enumeration (see lfg::ClientRoleId), so the ready popup's "Your Role" line
+-        // is drawn from that id, not from the finder's internal mask.
++        // The client reads this per-member field as an id into its own `LFG_ID_TO_ROLES` table, which
++        // this client reports as `1:DAMAGER 2:TANK 3:HEALER` - see `lfg::ClientRoleId`, whose mapping
++        // was corrected from those measured ids (Tank 2 / Healer 3 / Damage 1).  NOTE (2026-09-28):
++        // this corrected mapping is *not* what the ready popup's "Your Role" line reads - three
++        // combinations were measured on a healer seat (this field as mask 4, as 0/1/2 ids, as 1/2/3
++        // ids; with the status packet's roles as mask and as id) and the drawn line stayed "Damage"
++        // in every one.  The ids here are correct for the client's own table; the popup's line comes
++        // from something else (see docs/history or the item-88 notes).
+         proposalPlayer.Roles = lfg::ClientRoleId(player.second.role);
+         proposalPlayer.Me = player.first == guid;
+         proposalPlayer.MyParty = !player.second.group.IsEmpty() && player.second.group == proposal.group;
+@@ -502,9 +500,9 @@ void WorldSession::SendLfgUpdateProposal(lfg::LfgProposal const& proposal)
+         proposalPlayer.Responded = player.second.accept != lfg::LFG_ANSWER_PENDING;
+         proposalPlayer.Accepted = player.second.accept == lfg::LFG_ANSWER_AGREE;
+ 
+-        TC_LOG_DEBUG("lfg", "SMSG_LFG_PROPOSAL_UPDATE[{}] member {} (me: {}) roles: finder 0x{:02X} ({}), client id {}",
++        TC_LOG_DEBUG("lfg", "SMSG_LFG_PROPOSAL_UPDATE[{}] member {} (me: {}) roles: finder 0x{:02X} ({}), sent {} (mask would be {})",
+             GetPlayer()->GetName(), player.first.ToString(), uint32(proposalPlayer.Me), uint32(player.second.role),
+-            lfg::GetRolesString(player.second.role), uint32(proposalPlayer.Roles));
++            lfg::GetRolesString(player.second.role), uint32(proposalPlayer.Roles), uint32(player.second.role));
+     }
+ 
+     SendPacket(lfgProposalUpdate.Write());
