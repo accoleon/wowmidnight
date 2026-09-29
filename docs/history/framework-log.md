@@ -7858,3 +7858,81 @@ the branch-pruning rule into a tool (89 of 90 delivered branches pruned); four a
 from earlier sessions and an orphaned worktree were reaped (303 GB -> 147 GB); and a fresh slice's
 cloned DB was found to have an empty `bot_dungeon_guide` (the template is stale - import the four
 `bot_guide*` tables, or the run silently uses the proximity pack finder).
+
+
+## Session 2026-09-29 (evening) - the wipe cascade closes, the loot batch boots, the compile loop
+
+**The wipe cascade, completed (item 218, patches 0210-0214, decision w3).** The delivered half went in
+first: `0210` R4's revive-away-from-camp, `0211` the R1/R2/R3/R5/R6/R7/R8 cascade (the live dead-count
+latch on `Bot.Dungeon.WipeDeaths`, the disengage/regroup shapes, the run's own first-seen entrance, the
+pull hold, strand relocation, the bound through `LeaveDungeonRun`), `0212` the live-found fix that a
+disengage opens on its own count rather than on the entrance, and `0213` the dungeon-scoped
+`Bot.CorpseRecovery.InDungeons` gate. `wow-integration` replayed `slice/slice-wipe218b`: `bots`
+`32ae53e3fed0` -> `e548ad15230b`, series 209 -> 213, applies cleanly.
+
+**The revive-off A/B, and what it proved.** With the in-dungeon revive off a real wipe forms and the
+cascade fires end to end (latch 3/5 dead -> 6 `wipe disengage` lines over 0-75 s -> `stood down on its
+wipe policy` at 90 s -> `instance run: 2 pull(s), 9 death(s) ... (the group is gone)`). Two findings, both
+defects: **zero** dead members came back by any path, and the run controller is ticked only from a living
+member (`BotAI::UpdateAI` returns at the corpse-recovery gate before `BotDungeonMgr::UpdateBot`), so with
+the last survivor down neither recovery nor R8's bound could fire - a wedge that froze a run permanently.
+`0214` closes both: the wipe policy now runs on a downed bot's own tick (`BotAI::HandleDungeonDeath` ->
+`BotDungeonMgr::UpdateWipeDowned`, so the book advances when every member is down and all five deaths are
+recorded), and a dungeon death is handled server-wide - `Player::RepopAtGraveyard` for a human,
+`BotAI::HandleDungeonDeath`/`ReviveAtDungeonEntrance` for a bot, the entrance resolved per map from the
+map's own areatrigger (`ObjectMgr::GetMapEntranceTrigger` -> `world_safe_locs`; The Stockade's 3599,
+"Stormwind Jail Entrance Target"), behind the new `Death.DungeonReviveAtEntrance` (default 1). The mine's
+corpse run (release/spirit-heal/corpse-walk) is **deliberately not ported** - the user rejected it as too
+error-prone. Integrated from `slice/slice-wipe218c`: `bots` `e548ad15230b` -> `1f79c5d8ffbe`, series
+213 -> 214, applies cleanly. Verified live after promotion: a 131 s Stockade run reached its summary with
+members dead, all 5 deaths recorded, and a non-recoverable wipe ended the run instead of spinning.
+
+**The loot batch boots (item 154, 225; decisions l1/l2/l3).** The boot updater applied `2026_09_29_50`
+(the Stalker), `60` (225's `LootID` assignment: 917 entries / 980 difficulty rows, plus its report half -
+16 creatures with no table anywhere and 35 422 pairs / 25 871 creatures wanting authored loot, both
+reported, never invented), `70`-`78` (154's quest-item loot, 25 rows / 6 items), `80`-`88` (the gear pass:
+148 `creature_loot_template` rows authored from wowhead's per-NPC normal-encounter-journal rates as
+`Chance = count/outof*100`, calibrated against the tree's Azure Vault file `193633` = 1108/5249 = 21.11,
+all 148 ids resolved against the client's `ItemSparse` by name, `GroupId 0` kept deliberately so a kill
+can yield nothing) and `90`-`95` (the spawn pass: 7 `creature` rows for bosses that existed as templates
+and were spawned nowhere, guids 11800156-11800162, z/facing from the nearest same-area spawn, map 2662's
+map-wide gap recorded rather than authored). The l5 carrier check settled a suspected data defect the other
+way: 2515's guide step 2 kills `199614`, a second `Telash Greywing` that is scenery
+(`UNIT_FLAG_IMMUNE_TO_PC|IMMUNE_TO_NPC`, no `ScriptName`, our own `azure_vault.h:45-54`), **not** a loot
+carrier - no loot was authored for it; the real defect is the guide killing it instead of the scripted
+`186737` (question D1).
+
+**The guide compiler's kill-id pass (decision l4).** `resolve_dungeon_kill_ids()` repoints only a
+*phantom* kill-step entry to the same-named entry spawned on the row's own instance map (nearest the
+step's point when several) and flags what it cannot decide (`npc_id_unspawned`, in `coverage.txt`). Full
+compile: 1201 guides / 172510 steps, 167 repointed pre-dedup -> 65 emitted rows changed; the seven audited
+rows come out as the audit's values. The compiler's only output is a full-table rewrite, so the live table
+took the stopgap **characters SQL `2026_09_29_80`** (80 guarded UPDATEs: the 7 audited + 73 more of the
+same defect across 26 further maps); the next `import-routes.sh --compile` makes it a no-op. Deliberately
+untouched there: 2515's four kill rows (a duplicate-id shape - D1), 2662's three (a map-wide gap), and the
+143 rows whose entry spawns on *another* map (item 219's keying question).
+
+**The build loop (decision w4), measured.** clang bakes each input's mtime/inode into the PCH and `git
+worktree add` stamps every header with its checkout time, so md5-identical inputs produced 117 389 888- vs
+117 389 912-byte PCHs and ccache - which keys on the PCH - left 1 229 of 1 617 objects unshareable
+(lifetime hits 6.96 %). Fixed with `-fno-pch-timestamp` at both configure sites, `CCACHE_MAXSIZE=30G` on
+the shared volume (it sat at its 5 GiB default with 784 evictions) and a per-builder `JOBS = 28/N`. Trap
+found in the first pass: the bare `-fno-pch-timestamp` is a `-cc1` option and clang 19's driver rejects it
+(`did you mean '-Xclang -fno-pch-timestamp'?`); `47c4fad` fixed `dev-loop.sh` and
+`docker/Dockerfile.trinitycore` (the ungated copy `wow-promotion` exercises).
+
+**Promotion, and the two things the tooling could not catch (`47c4fad`).** `wow-promotion`'s preflight
+refused on the six `Bot.*` keys patches 0211/0213 read that the live conf lacked (its designed trap);
+added at `4907e82`. It could *not* see `Death.DungeonReviveAtEntrance` (patch 0214's core key, read in
+`Player::RepopAtGraveyard` and by a bot's recovery) because the scan filtered `Bot.*` - also added, with
+the four `Bot.CorpseRecovery.*` timing keys the patch's dist documents. The scan was then widened to one
+rule (a dotted literal is a config key when the branch's own `worldserver.conf.dist` documents it, or it is
+in our `Bot.*` namespace, with the series as provenance): 135 keys read / 729 set, `missing: none`,
+`VERDICT: ok`. The promote applied the pending migrations; the live banner is `1f79c5d8ffbe`.
+
+**State tonight.** 214 patches at `bots` `1f79c5d8ffbe`; the live image and `worldserver` report
+`TrinityCore rev. 1f79c5d8ffbe` (bots branch); **23** bots online (`bots list`: 23 enabled of 35
+rostered); the live conf carries `Death.DungeonReviveAtEntrance = 1`, the six `Bot.CorpseRecovery.*` and
+the five `Bot.Dungeon.Wipe*` keys. `wow-integration`/`wow-promotion`/`wow-prune-slices` are the workflow
+tools; AGENTS.md holds their contract. Left open with evidence gathered and nothing implemented: D1 (the
+guide kill-id tie-break), D2 (the boss-loot pool shape) and the seven authored spawns' placement check.

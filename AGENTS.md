@@ -75,33 +75,39 @@ into `ROADMAP.md` when the round closes.
 
 ## State (2026-09-29)
 
-The series is **209 patches** at `bots` `32ae53e3fe`, published and committed here, and still applies
+The series is **214 patches** at `bots` `1f79c5d8ffbe`, published and committed here, and still applies
 cleanly to `origin/master` (`edabc454d0`; the local `master` is level with it). The live image and
-worldserver run `TrinityCore rev. 32ae53e3fed0` (bots branch) — that master plus the whole series. The batch last
+worldserver run `TrinityCore rev. 1f79c5d8ffbe` (bots branch, verified 2026-09-29) — that master plus the whole series. The batch last
 promoted: the pack cap default 5 (0200), the departure teleport that lands every member outside the
 instance (0201, item 209) with the abort fix that made it safe (0202), the ranged stand-off re-issue
 (0203), the pull hold for a recovering member (0204), the tank's threat discipline - coverage, a
 healer is never the threat reference, the ceiling only protects a mob the tank holds, and the
-reference is the enemy's top threat rather than a taunt-masked tank (0205, 0206, 0207) - and the LFG
+reference is the enemy's top threat rather than a taunt-masked tank (0205, 0206, 0207) - the LFG
 fill's offline-pool reuse with the send-time proposal hook (0208, 0209; item 220(a), slice
-`slice-lfgreuse2`).
+`slice-lfgreuse2`) - and then the wipe cascade (0210-0214, item 218, slice `slice-wipe218c`): R4's
+revive-away-from-camp, the R1-R8 cascade, the latch fix, the dungeon-scoped `Bot.CorpseRecovery.InDungeons`
+gate, and the two halves the revive-off A/B found (the wipe book advances with every member down; a
+dungeon death revives at the dungeon entrance server-wide, behind `Death.DungeonReviveAtEntrance`). The
+boot applied that batch's world/characters SQL (see the Database row).
 
 | Component | Status |
 |---|---|
-| Source (`trinitycore/`) | ✅ `origin/master` `edabc454d0`; framework on `bots` `32ae53e3fe`, a **209-patch** series that applies cleanly |
-| Image / live `worldserver` | ✅ `trinitycore/trinitycore:local`, built 2026-09-29 from the series (`bots` `32ae53e3fed0`) |
+| Source (`trinitycore/`) | ✅ `origin/master` `edabc454d0`; framework on `bots` `1f79c5d8ffbe`, a **214-patch** series that applies cleanly |
+| Image / live `worldserver` | ✅ `trinitycore/trinitycore:local`, built 2026-09-29 from the series (`bots` `1f79c5d8ffbe`); the live banner reads `TrinityCore rev. 1f79c5d8ffbe` (bots branch) — **image == live == that rev** |
 | Per-slice stacks (parallel agents) | ✅ `./stack.sh` + `./dev-loop.sh --stack` + `./work.sh integrate\|promote` (`docs/dev-stacks.md`) — portless, btrfs-reflinked DB clones |
 | Client slice | ✅ a slice can run a **headless game client** on its own server (item 190/192; `skill://wow-client-slice`) |
 | Client-data queries | ✅ `dev-tools/wowdb2` + the `wow_db2` tool: 374 DB2 layouts, drift-checked |
 | MySQL 8.0 (`wowmidnight-db`) | ✅ running, healthy |
 | worldserver / bnetserver | ✅ running, `worldserver-daemon` **ready**; realm "Trinity" registered |
-| Databases (auth/characters/world/hotfixes) | ✅ auto-updated; auth accepts build **69933** (also 69875/69814) — `auth.realmlist.gamebuild` = 69933, `build_info` carries it |
+| Databases (auth/characters/world/hotfixes) | ✅ auto-updated; auth accepts build **69933** (also 69875/69814) — `auth.realmlist.gamebuild` = 69933, `build_info` carries it. The 2026-09-29 batch applied at boot: world `50`, `60`, `70`-`78`, `80`-`88`, `90`-`95` + characters `80` (each present in its DB's `updates`) |
 | Client (`client/`) | ✅ btrfs reflink copy of the live client, **12.1.0.69933** (`./update-client.sh --check`) |
 | Client data | ✅ extracted from 69933: `dbc` (1125 files), `maps`, `vmaps`, `mmaps` (17 GB, 27,856 tiles), `cameras`, `gt`; pre-69933 copies kept as `data/{dbc,cameras,gt}.69814` |
 | Pathfinding | ✅ `mmap.enablePathFinding = 1` |
 | Live login / play test | ✅ Midnight client (Burralis) logs in and enters world; AzerothCore 3.3.5a also OK |
-| Bots online | 23 at last read (`Bot.Enabled = 1`) |
-| Bot data | ✅ guide routes 172 533 `bot_guide_step` rows (20 311 dungeon rows carry `guide_text`, and every 5-man boss `kill` row its creature entry) + `bot_rotation` 571 rows (the seven healer ladders, holy paladin included) — both re-imported 2026-09-29 |
+| Bots online | 23 (`bots list`, 2026-09-29: 23 enabled of 35 rostered; `Bot.Enabled = 1`) |
+| Bot data | ✅ guide routes 172 533 `bot_guide_step` rows (20 311 dungeon rows carry `guide_text`, and every 5-man boss `kill` row its creature entry; the kill-id stopgap characters SQL `2026_09_29_80` repointed 80 rows) + `bot_rotation` 571 rows (the seven healer ladders, holy paladin included) — both re-imported 2026-09-29 |
+| Live conf (`configs/worldserver.conf`) | ✅ carries tonight's keys: `Death.DungeonReviveAtEntrance = 1`; the six `Bot.CorpseRecovery.*` (`Enabled`, `InDungeons`, `ReleaseStallMs 20000`, `GroupRezWaitMs 90000`, `GroupRezRangeYards 80.0`, `ReleaseJitterMs 4000`); the five `Bot.Dungeon.Wipe*` (`WipeDeaths 3`, `WipeRegroupRadius 10`, `WipeRecoverySeconds 90`, `WipeMaxRecoveries 2`, `WipeReviveOffsetYards 30`) |
+| Build loop | ✅ the compile loop is PCH-reproducible and the shared cache sized (decision w4): `-Xclang -fno-pch-timestamp` at both configure sites (`dev-loop.sh`, `docker/Dockerfile.trinitycore`), `CCACHE_MAXSIZE=30G`, a per-builder `JOBS = 28/N` budget |
 | Test account | ✅ `test@test` / `test`, game acct `1#1`, GM level 3 |
 
 Ports (remapped 2026-09-21 to coexist with the AzerothCore stack): **1119** bnetserver auth,

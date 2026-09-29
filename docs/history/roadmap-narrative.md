@@ -5595,3 +5595,52 @@ immediately). Only two paths reach `LFG_STATE_DUNGEON` with no teleport line: th
 (`!proposal.isNew` and `GetOldState == LFG_STATE_DUNGEON`, `LFGQueue.cpp:539` -> `LFGMgr.cpp:1033`) and a refused
 `Player::TeleportTo` (`Result: 6`). The live trigger was not reproduced, so nothing was changed - the condition is recorded
 for the next occurrence.
+
+## Session append 2026-09-29 (evening) - the open questions as they stand
+
+Three questions came out of the evening's work with their evidence gathered and **nothing implemented**; they are
+recorded verbatim in `ROADMAP.md` -> *Waiting on you* (D1, D2, 154-placement) so that no option or recommendation is
+lost.
+
+**D1, the guide kill-id tie-break.** `bot_guide_step` 2515 step 2 kills `199614`; 199614 and the scripted boss `186737`
+are both named "Telash Greywing", both spawned on map 2515, and only `186737` is the encounter
+(`boss_telash_greywing`, `LootID = 186737`). 199614 carries `UNIT_FLAG_IMMUNE_TO_PC|IMMUNE_TO_NPC`, no `ScriptName`,
+only the map-wide quest item declared, and stands ~50 yd above the arena - scenery by our own instance script's note
+(`azure_vault.h:45-54`). The compiler's l4 rule (key the guide to what is *actually spawned*) is satisfied by 199614,
+so a tie-break has to be chosen: prefer the scripted/encounter-bound entry (recommended), keep the rule and flag such
+rows into `coverage.txt`, or leave as authored (the step then retires on the 25 s arrive-hold, never on the boss dying).
+The same file (characters SQL `2026_09_29_80`) flags two more same-named cases with no `world_x`/`world_y` on the row to
+choose between them (1862 Gorak Tul, 1864 Lord Stormsong) and leaves 2515's other three kill rows alone (186644, 186739,
+186738 - every id is spawned there: a duplicate-id shape, not a mismatch).
+
+**D2, the boss-loot pool shape.** The 148 authored rows are `GroupId 0` independent per-item rates (wowhead's observed
+counts). In the core that means `LootStoreItem::Roll` rolls every row on its own, while `LootTemplate::LootGroup::Verify`
+is the gate that would make a fixed-count pool legal (a group's total chance must be <= 100 %). So the authored shape has
+the right *expected* count and a retail-different *variance*: a boss can drop nothing, or more than a retail kill's fixed
+count. Options: keep (current), restructure each boss into one 100 %-summing group (retail-faithful count, no zero-drop
+case), or keep and surface each boss's expected-drop sum in the section comments the file headers already carry.
+
+**154's placement check (operational).** The seven spawns' coordinates are guide-row-derived (measured 2.9-121.4 yd
+error) with z/facing copied from the nearest same-area spawn; the rows are applied, so what is unverified is only where
+the creatures stand - one client `.go xyz` per guid 11800156-11800162 settles it.
+
+**One tooling finding, recorded with D1.** The promotion preflight's config-key scan was `Bot.*`-scoped and therefore
+blind to patch 0214's `Death.DungeonReviveAtEntrance` - a core key a bot-scoped sweep cannot see; the scan is now
+"documented in the branch's own `worldserver.conf.dist`, or in our `Bot.*` namespace", with the patch series as
+provenance (135 keys read / 729 set, `missing: none`).
+
+**Correction, same evening: D1 is decided and D2's framing above was wrong.** D1 - **prefer the
+scripted/encounter-bound entry**, implemented in `tools/guide-compiler/compile_guides.py` as a branch *ahead of* the
+phantom rule (a kill row whose own entry is spawned on the row's map but unscripted, while a same-named entry
+spawned there is scripted or loot-carrying, is repointed to that one - nearest if several; a row already naming a
+scripted entry is untouched), with a characters stopgap carrying every repointed row; 2515 step 2 becomes `186737`.
+D2 - the "retail-faithful pool" wording is **withdrawn**: no retail source was ever established, only the emulator
+convention and an unverified "~2 items per boss". Measured since: the nine files' per-boss chance sums are
+**0.23-0.79 items per kill (mean 0.58 over 22 bosses)**, each boss on wowhead's own single denominator (215407 =
+9021/11351 = 79.5 %), with the dungeon-level partition check in the file headers ("Ki'katal's page lists all 19
+Ara-Kara items but carries only 8 of its own Normal counts; the other 11 belong to Anub'zekt") - so the rows are
+**complete**, and what "one group summing to 100 %" would change is the *count* (exactly one item per kill), not
+fidelity. A third shape is available and better than both: one group per boss holding the same *relative* rates with
+the group total at the boss's observed sum - at most one item per kill with the expectation preserved, and every
+authored sum is already ≤ 100 %.
+

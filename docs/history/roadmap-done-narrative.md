@@ -3990,3 +3990,72 @@ and a stale dungeon *selection* in the client's frame makes the server refuse th
 
 - ROADMAP-done.md row (item 192, verbatim): | 192 | **an X-free client slice**: `--client-display sway` runs a headless **sway** compositor inside the client container (no X server, no XWayland), the client rendering through `winewayland.drv`, so the agent gets pixels (`grim`, `wf-recorder`) and input (`wlrctl` for the pointer, `dotool` for keys) at 13 % of a core against Xvfb+X11's 110 %.  Four requirements, each documented with its failure mode: a GPU renderer (`GBM_BACKENDS_PATH` - Mesa's only knob), a libseat session (`seatd` + `SEATD_VTBOUND=0`), the device cgroup for the created input nodes, and a uinput device on the seat before the client starts.  Residual: `wayvnc` (the human's viewer) is in the recipe but not wired into the mode, and uinput input is kernel-global by nature - the door out is the virtual-input protocols (used for the pointer) or `libei` | `docker/Dockerfile.wowclient`; `stacks/compose.client-sway.yml`; `docker/client-entry.sh`; `client.sh`; `etc/sway/config.headless`; slice `wlprobe` |
 
+
+
+## Session append 2026-09-29 (evening) - item 218's two open halves, the loot batch boots, the compile loop
+
+**Why an A/B at all.** The cascade (0210-0213) had never been measured *with the revive off*, and that
+is the experiment's whole point: with the 4 s in-place corpse revive already on, a wiped party comes back
+where it fell, so a wipe never forms and the cascade's own trigger (`Bot.Dungeon.WipeDeaths = 3`
+simultaneous dead) is unreachable - the pile-up is dispersed before it grows. Turning the in-dungeon revive
+off (`Bot.CorpseRecovery.InDungeons = 0`, patch 0213) let a real wipe form, and the cascade fired end to
+end: the latch at 3/5 dead, 6 `wipe disengage` lines over 0-75 s, `stood down on its wipe policy` at 90 s,
+then `instance run: 2 pull(s), 9 death(s) ... (the group is gone)`. Two findings came out of it, and both
+were defects rather than measurements:
+
+- **zero dead members came back by any path** in those windows - the run's own book had no recovery at all;
+- **the run controller is ticked only from a living member**: `BotAI::UpdateAI` returns at the
+  corpse-recovery gate before `BotDungeonMgr::UpdateBot` runs, so with the last survivor down neither
+  recovery nor R8's 90 s bound could fire - a wedge that froze a run permanently (the last arm stayed
+  frozen to teardown).
+
+**0214, the two halves.** (a) `BotAI::UpdateAI` now runs the wipe policy for a *downed* bot too, before
+its corpse-recovery gate (`BotAI::HandleDungeonDeath` -> `BotDungeonMgr::UpdateWipeDowned`), so the book
+advances when **every** member is down and R8's bound fires - all five deaths are recorded instead of the
+run freezing. (b) A death on a dungeon map is handled **server-wide**: a human revives at the dungeon's
+entrance through `Player::RepopAtGraveyard`, a bot through
+`BotAI::HandleDungeonDeath`/`ReviveAtDungeonEntrance`, and the entrance is resolved per map from the map's
+own areatrigger - `ObjectMgr::GetMapEntranceTrigger` -> `world_safe_locs`; map 34 (The Stockade) resolves
+to `world_safe_locs` 3599, "Stormwind Jail Entrance Target". New key `Death.DungeonReviveAtEntrance`
+(default 1).
+
+**The corpse run that was deliberately not built.** The mine's answer to a dungeon death is a *corpse
+run* - release, spirit-heal, walk back. The user rejected it as too error-prone (the walk needs pathing
+through a packed instance the bots only half understand), so the revive-at-entrance rule replaced it and
+R4's `Bot.Dungeon.WipeReviveOffsetYards` offset stays for the open world only. Verified live after
+promotion (slice `slice-wipe218c`): a 131 s Stockade run reached its summary with members dead, all 5
+deaths were recorded, and a non-recoverable wipe ended the run instead of spinning.
+
+**The loot batch's method, and the calibration that makes it checkable.** The nine gear files
+(`2026_09_29_80`-`88`, 148 rows) are the first loot in this repo authored from an external observation
+rather than from the client's own tables. wowhead's per-NPC *normal-encounter-journal* lists give a count
+and an `outof` for each item, so a row's chance is a measured rate (`Chance = count/outof*100`) and not a
+guess; the method was calibrated against a file already in the tree (the Azure Vault's `193633` =
+1108/5249 = 21.11) and every one of the 148 item ids was resolved against the client's `ItemSparse` **by
+name** before it was written. `GroupId 0` is deliberate and documented in each file's header: it
+reproduces wowhead's independent per-item rolls, so a kill can legitimately yield nothing - the *expected*
+count is right, the *variance* is not retail's (that shape is question D2). The spawn pass (`90`-`95`, 7
+rows, guids 11800156-11800162) authored the bosses that existed as `creature_template` rows and were
+spawned nowhere; their coordinates come from the guide rows (measured 2.9-121.4 yd error) with z/facing
+copied from the nearest same-area spawn, which is why only their placement is still unverified.
+
+**The carrier check, and the verdict that was not a data defect (l5).** Before authoring loot for the
+Azure Vault's boss kill rows, the rows were checked for a carrier: 2515's step 2 kills `199614`, and
+`199614` is a *second* `Telash Greywing` - `UNIT_FLAG_IMMUNE_TO_PC|IMMUNE_TO_NPC`, no `ScriptName`, only
+the map-wide quest item declared - standing as scenery (our own `azure_vault.h:45-54` says so). It is
+**not** a loot carrier and no loot was authored for it (dead data, and it would double-roll if it ever
+became killable). The real defect is upstream of the loot: the guide's 2515 step 2 should kill the
+scripted `186737` (`boss_telash_greywing`, `LootID = 186737`, same display model), not the scenery. The l4
+rule ("key the guide to what is actually spawned") is satisfied by 199614, so it cannot decide the tie -
+that is question D1.
+
+**The compile loop, measured rather than guessed.** `dev-loop.sh`'s fast cycle hid a real cost on a fresh
+worktree: clang bakes each input file's mtime/inode into the PCH, `git worktree add` stamps every header
+with its checkout time, and ccache keys on the PCH - so two slices produced 117 389 888- vs
+117 389 912-byte PCHs from md5-identical inputs and flags, leaving 1 229 of 1 617 objects unshareable and
+a lifetime hit rate of **6.96 %**. Three fixes (decision w4): `-fno-pch-timestamp` at both configure
+sites, `CCACHE_MAXSIZE=30G` (the shared volume was pinned at its 5 GiB default with 784 lifetime
+evictions), and a `JOBS = 28/N` budget instead of `-j32` per builder, so N slices cannot oversubscribe
+16c/32t and jitter a live run's measurement. One trap came out of it: the bare `-fno-pch-timestamp` is a
+**`-cc1`** option and clang 19's *driver* rejects it (`did you mean '-Xclang -fno-pch-timestamp'?`);
+commit `47c4fad` fixed both sites, and the Dockerfile's copy is the ungated one `wow-promotion` exercises.
