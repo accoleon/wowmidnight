@@ -1,0 +1,109 @@
+-- ---------------------------------------------------------------------------
+-- local_sql_fixes/world/2026_09_29_50_world_cosmetic_barrier_stalker.sql
+--
+-- Roadmap item 230 (`Cosmetic Barrier Stalker`, The Azure Vault, map 2515) -
+-- the row `local://lfg220-decisions.md` calls the "Stalker row 226", decided
+-- 2026-09-29 (r1): *make it truly cosmetic - non-hostile, no damage* - the
+-- third untargetable-hostile prop of item 153, and the same judgment item 153
+-- made for `Errant Pages` and `Polymorphic Rune`: a prop gets the behaviour
+-- its name implies.
+--
+-- WHAT IT IS. 196211 `Cosmetic Barrier Stalker` is not a combatant and never
+-- was: it is the *visual* of a barrier. Its two spawns on map 2515 each carry
+-- one cosmetic aura in `creature_addon.auras` - 387834 "Barrier Cosmetic"
+-- (guid 9001897) and 387835 "Barrier Cosmetic Small" (guid 9001912), both read
+-- from the client's SpellName.db2 - and its model is the invisible trigger box
+-- (`creature_template_model` display 11686, probability 1, the very same
+-- display its siblings 195638 `Polymorphic Rune` and 196205 `Errant Pages`
+-- use). Nothing in this world gives it a brain, a spell, or a deliverable: no
+-- `AIName`, no `ScriptName`, no `creature_template_spell`, no `smart_scripts`,
+-- no `creature_template_addon`, no `conditions` row, no `spawn_group` /
+-- `creature_summon_groups` / `instance_spawn_groups` row, and no C++ names the
+-- entry (a grep of `trinitycore/src` for 196211 is empty, and the map's own
+-- instance script `instance_azure_vault` never touches it). Measured
+-- 2026-09-29 in the live `world` DB.
+--
+-- THE DEFECT. It shipped `faction = 14` ("Monster") with `unit_flags` =
+-- 33554432 = `UNIT_FLAG_UNINTERACTIBLE` and no AI, so
+-- `CreatureAISelector::SelectAI` fell through to `AggressorAI` (whose
+-- `Permissible` returns PERMIT_BASE_REACTIVE for a hostile faction that is
+-- neither civilian nor neutral-to-all, CombatAI.cpp:32-37) and the prop aggroed
+-- and auto-attacked the party: this is the shape whose measured
+-- `AttackerStateUpdate: Creature-0-1-2515-0-196211-... attacked ... for N dmg`
+-- lines item 153's report recorded for its two siblings. `UNIT_FLAG_UNINTERACTIBLE`
+-- makes the prop untargetable to everyone *else*, but nothing in the prop's OWN
+-- attack path reads it: `Unit::isTargetableForAttack` (Unit.cpp:8604-8616), the
+-- one place NON_ATTACKABLE/UNINTERACTIBLE are consulted in this chain, is called
+-- on the *target* (`Creature::_IsTargetAcceptable`, Creature.cpp:2630), never on
+-- the attacker.
+--
+-- WHY THE FACTION AND NOT A FLAG. The damage is aggro-driven, and aggro is
+-- faction-driven:
+--   * `CreatureAI::MoveInLineOfSight` (CreatureAI.cpp:122-129) engages only on
+--     `REACT_AGGRESSIVE && CanStartAttack(who, false)`;
+--   * `Creature::CanStartAttack` (Creature.cpp:2111-2148) checks civilian,
+--     immunity, range, `IsNeutralToAll`, `_IsTargetAcceptable` and
+--     `CanCreatureAttack`;
+--   * `Creature::_IsTargetAcceptable` (Creature.cpp:2626) rejects a target it
+--     is *friendly* to - `IsFriendlyTo(target)` is the gate.
+-- No `unit_flags` bit takes part in that chain. That is precisely why the prop
+-- swings today *with* `UNIT_FLAG_UNINTERACTIBLE` set, and why a flags-only change
+-- (e.g. adding `UNIT_FLAG_NON_ATTACKABLE`) would leave it free to aggro and hit:
+-- what such a flag buys is that the *party* cannot hit back, which is the bug,
+-- not the fix. Melee needs a victim anyway - `Unit::DoMeleeAttackIfReady` returns
+-- without `UNIT_STATE_MELEE_ATTACKING` or `GetVictim()` (Unit.cpp:2168-2182) -
+-- and a victim requires the engagement above. So the faction is what has to change.
+--
+-- THE VALUE, VERIFIED IN THE CLIENT'S OWN DATA (`dev-tools/wowdb2 get
+-- FactionTemplate`; the group constants are DBCEnums.h:1011-1013):
+--   * 14 "Monster": FactionGroup 8, FriendGroup 0, EnemyGroup 1 ->
+--     `EnemyGroup & FACTION_MASK_PLAYER(1)` is non-zero (`IsHostileToPlayers`,
+--     DB2Structure.h:1750), and bit 1 is in *both* teams' `FactionGroup`
+--     (Alliance 3 = PLAYER|ALLIANCE, Horde 5 = PLAYER|HORDE - the FactionIDs
+--     ChrRaces.db2 gives the playable races). So it was hostile to both teams,
+--     which is why it hit bots of either side.
+--   * 35: FactionGroup 0, FriendGroup 1, EnemyGroup 0 -> `FriendGroup &
+--     FACTION_MASK_PLAYER` is 1, so `IsFriendlyTo` is true for a player of
+--     either team and `IsHostileToPlayers()` is false. Its underlying
+--     reputation faction 31 is named "Friendly".
+-- 35 is the world data's own friendly default (63 149 `creature_template` rows
+-- carry it, and it is what the core falls back to), and it is the value this
+-- repo already put on the Azure Vault's other such prop, `Global Affix Stalker`
+-- 171322 (`2026_09_27_05_world_affix_stalker_mythic_only.sql`).
+--
+-- TRAP, AVOIDED: do NOT write `faction = 0` for "none". FactionTemplate.db2 has
+-- no row 0, so `ObjectMgr::CheckCreatureTemplate` (ObjectMgr.cpp:1022-1027)
+-- *rewrites* 0 to 35 and logs an error for every such row - the shape item 140
+-- hit on 196116 (18 180 live `Creature (Entry: N) has non-existing faction
+-- template (0) ... set to faction 35.` lines in `logs/worldserver/DBErrors.log`
+-- on 2026-09-29). A 0 looks like a choice, logs an error, and is not one.
+--
+-- WHAT IS DELIBERATELY NOT HERE:
+--   * no `unit_flags` / `unit_flags2` / `unit_flags3` change. `UNIT_FLAG_UNINTERACTIBLE`
+--     stays - it is what keeps the prop untargetable - and no extra bit is
+--     needed: a friendly unit cannot be attacked by a player either, and
+--     `isTargetableForAttack` already refuses it.
+--   * no `AIName = 'NullCreatureAI'` (item 153's choice for 196205 `Errant
+--     Pages`, where no guide says what the entry is *for*). A barrier's
+--     behaviour is "be a barrier"; the faction says that, and the entry keeps
+--     its `AIName`/`ScriptName` slots free for a future port's script
+--     (`CreatureAISelector::SelectAI` tries a `ScriptName` binding before any
+--     `AIName` anyway).
+--   * no change to the two `creature` rows - their `unit_flags`, `npcflag` and
+--     `ScriptName` are all NULL, i.e. no per-spawn override - and none to their
+--     `creature_addon.auras` 387834 / 387835: those auras ARE the prop.
+--   * no spawn added, moved or removed; both stay on every difficulty
+--     (`creature.spawnDifficulties` = '2,8,23,1').
+--
+-- The worldserver's own updater applies this file on its next start (it scans
+-- `sql/custom/world`, mount-local_sql_fixes/world, and records name + hash in
+-- `world.updates`); it has also been applied to the live `world` DB by hand
+-- 2026-09-29 so the row is already correct, and the statement is a no-op then.
+--
+-- Idempotent: an absolute assignment under a guard.
+-- ---------------------------------------------------------------------------
+
+UPDATE `creature_template`
+   SET `faction` = 35
+ WHERE `entry` = 196211
+   AND `faction` <> 35;
