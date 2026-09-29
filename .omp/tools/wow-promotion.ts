@@ -25,9 +25,13 @@
  *     image's stale copy - so the mount is checked too. The scan covers `sql/updates/<db>/master`
  *     *and* the custom mounts (`local_sql_fixes/<db>` → `sql/custom/<db>`), because item 122's
  *     clashing `2026_09_27_01` id lived in the latter;
- *   * **a stray write in the outer repo** - a `Bot.Dungeon.Wipe*` key written into the live conf by
- *     a slice agent rode into a records commit on 2026-09-29; promoting from a tree with unowned
- *     writes is how that leak reaches the running stack;
+ *   * **a stray write on the live surface** - the outer repo's `git status --porcelain` is split by
+ *     class: `configs/*.conf` (bind-mounted into the live worldserver), `docker-compose.yml` and
+ *     `trinitycore/` (what the build reads) are **live-surface** and block, because a slice agent
+ *     wrote its `Bot.Dungeon.Wipe*` keys into the live conf on 2026-09-29 and a `git add -A` records
+ *     commit swept them in. A new tool file, a doc edit, a scratch file or the series `publish` just
+ *     rewrote is **warned** loudly instead - a working session always has those, and refusing on a
+ *     routinely-true condition is a refusal that gets worked around;
  *   * **a series that does not apply to origin/master**, and the live stack's own ports/bots/
  *     `RestartCount` - a crash-looping container is visible as a climbing count, and a promotion
  *     must not add to it.
@@ -75,7 +79,7 @@ type Series = { tip: string; upstream: string; ahead: number; behind: number; pa
 type Binaries = { image: string; live: string };
 type Failure = { name: string; count: string };
 type StackRow = { slice: string; branch: string; state: string };
-type Stray = { code: string; path: string; line: string };
+type Stray = { code: string; path: string; line: string; series: boolean; live: boolean };
 type KeyMiss = { key: string; def: string; sites: string[] };
 type ConfScan = { readKeys: number; confKeys: number; missing: KeyMiss[]; error: string | null };
 type SqlScan = {
@@ -247,7 +251,14 @@ const factory: CustomToolFactory = (pi) => {
           stackRows.push({ slice: cols[0]!, branch: cols[1]!, state: cols[2]! });
       }
 
-    // The outer repo: a stray write here is a subagent outside its worktree (the leaked-conf trap).
+    // The outer repo: a stray write here is a subagent outside its worktree. Two classes, because
+    // only one of them can change what the live stack runs (the leaked-conf trap):
+    //   * live-surface - `configs/*.conf` is bind-mounted into the live worldserver (2026-09-29: a
+    //     slice agent wrote `Bot.Dungeon.Wipe*` into the live conf and a `git add -A` records commit
+    //     swept it in), `docker-compose.yml` defines that stack, and `trinitycore/` is the tree this
+    //     promotion builds and re-stands from. These refuse.
+    //   * other - a new tool, a doc edit, a scratch file, the series `publish` rewrote: a working
+    //     session always has these, so they are warned about, never a refusal.
     const strays: Stray[] = (await exec("git", ["status", "--porcelain"], signal)).out
       .split("\n")
       .filter(Boolean)
@@ -257,7 +268,14 @@ const factory: CustomToolFactory = (pi) => {
         if (path.startsWith('"') && path.endsWith('"')) path = path.slice(1, -1);
         const arrow = path.indexOf(" -> ");
         if (arrow >= 0) path = path.slice(arrow + 4);
-        return { code, path, line };
+        return {
+          code,
+          path,
+          line,
+          series: path === `${SERIES_DIR}/patch-index.tsv` || path.startsWith(`${SERIES_DIR}/patches/`),
+          live:
+            /^configs\/.*\.conf$/.test(path) || path === "docker-compose.yml" || path.startsWith("trinitycore/"),
+        };
       })
       .filter((s) => !(s.path.startsWith("stacks/") && s.code.trim() === "??"));
 
@@ -409,11 +427,21 @@ const factory: CustomToolFactory = (pi) => {
     for (const l of d.sqlMounts.filter((x) => x.includes("/sql/custom/")))
       lines.push(`  custom       : ${l.replace(/^\d+:/, "").trim()}`);
 
-    lines.push("", "=== outer repo (strays; a stray write is a subagent outside its worktree) ===");
+    lines.push("", "=== outer repo (a slice must not touch the live surface) ===");
+    const liveStrays = d.strays.filter((s) => s.live);
+    const otherStrays = d.strays.filter((s) => !s.live);
     if (!d.strays.length) lines.push("  clean - `git status --porcelain` is empty");
     else {
-      lines.push(`  ${d.strays.length} entr(ies) - a stray write is how the 2026-09-29 live-conf leak would reach the stack:`);
-      for (const s of d.strays) lines.push(`  ${s.line}`);
+      lines.push(
+        `  ${d.strays.length} stray write(s): ${liveStrays.length} live-surface (refuses - this is how the 2026-09-29 live-conf leak would reach the stack), ${otherStrays.length} other (warned)`,
+        "  live-surface - the live stack's own inputs (configs/*.conf, docker-compose.yml, trinitycore/):",
+      );
+      if (!liveStrays.length) lines.push("    (none)");
+      for (const s of liveStrays) lines.push(`    ${s.line}`);
+      lines.push("  other - warned, not blocking (a `git add -A` records commit sweeps these in):");
+      if (!otherStrays.length) lines.push("    (none)");
+      for (const s of otherStrays)
+        lines.push(`    ${s.line}${s.series ? "   (the series `publish` rewrites - commit it)" : ""}`);
     }
 
     lines.push(
@@ -468,7 +496,11 @@ const factory: CustomToolFactory = (pi) => {
     if (!d.series.applies)
       out.push(`the series does not apply to ${UPSTREAM} (\`${d.series.appliesLine}\`)`);
     if (d.tree.dirty.length)
-      out.push(`${TREE}/ has ${d.tree.dirty.length} uncommitted change(s) on ${d.tree.branch} - the image would be built from a tree that is not a commit`);
+      out.push(
+        `${TREE}/ has ${d.tree.dirty.length} uncommitted change(s) on ${d.tree.branch} (live-surface: the image would be built from a tree that is not a commit) - ${d.tree.dirty
+          .slice(0, 3)
+          .join(" / ")}${d.tree.dirty.length > 3 ? " / …" : ""}; commit them, then retry`,
+      );
     const stale = d.sql.filter((s) => s.stale.length);
     for (const s of stale)
       out.push(
@@ -477,12 +509,13 @@ const factory: CustomToolFactory = (pi) => {
     const unreadable = d.sql.filter((s) => s.error);
     for (const s of unreadable)
       out.push(`${s.db}: the live sql/updates scan could not run (${s.error}) - start the db (docker compose up -d db) so the id trap can be checked`);
-    if (d.strays.length)
+    const liveStrays = d.strays.filter((s) => s.live);
+    if (liveStrays.length)
       out.push(
-        `${d.strays.length} stray write(s) in the outer repo (${d.strays
+        `${liveStrays.length} live-surface stray write(s) in the outer repo (${liveStrays
           .slice(0, 5)
           .map((s) => s.path)
-          .join(", ")}${d.strays.length > 5 ? ", …" : ""}): commit or revert them - a slice agent must not touch the live configs/ or any tracked file`,
+          .join(", ")}${liveStrays.length > 5 ? ", …" : ""}): configs/*.conf is bind-mounted into the live worldserver and docker-compose.yml defines it - commit or revert, then retry`,
       );
     if (d.conf.missing.length)
       out.push(
@@ -497,6 +530,25 @@ const factory: CustomToolFactory = (pi) => {
     return out;
   }
 
+  /**
+   * Loud, never blocking: the class of stray a working session always has (a new tool file, a doc
+   * edit, a scratch file, the series `publish` just rewrote). Only the live surface can change what
+   * the promoted stack runs, so these are a warning - but a `git add -A` records commit would still
+   * sweep them in.
+   */
+  function warnings(d: Snapshot): string[] {
+    const other = d.strays.filter((s) => !s.live);
+    if (!other.length) return [];
+    return [
+      `${other.length} other stray write(s) in the outer repo (${other
+        .slice(0, 5)
+        .map((s) => s.path)
+        .join(", ")}${other.length > 5 ? ", …" : ""})${
+        other.some((s) => s.series) ? " - including the series `publish` rewrites" : ""
+      }: not blocking, but a \`git add -A\` records commit will sweep them in if unintended`,
+    ];
+  }
+
   return {
     name: "wow-promotion",
     label: "Promote the series",
@@ -506,7 +558,8 @@ const factory: CustomToolFactory = (pi) => {
       "`report` (the default) and `check` print: the drift triple (branch tip, the image's " +
       "`worldserver --version` banner, the live stack's), the series count and whether it applies " +
       "to origin/master, the live ports/bots/RestartCount, the running slice stacks, the outer " +
-      "repo's strays (a leaked live config is visible here, with paths), the `sql/` mount, the " +
+      "repo's strays split into live-surface (`configs/*.conf`, `docker-compose.yml`, " +
+      "`trinitycore/` - these block) and other (warned), the `sql/` mount, the " +
       "`Missing name …` scan (every `Bot.*` key the tree reads that configs/worldserver.conf does " +
       "not set, with its default, its read site and the lines to add - never edited silently) and " +
       "the `sql/updates` id scan (a migration id not newer than the newest applied row is skipped " +
@@ -538,12 +591,18 @@ const factory: CustomToolFactory = (pi) => {
 
       lines.push("", `=== ./${SERIES_DIR}/work.sh promote --check (the script's own preflight) ===`, "", d.scriptCheck || "(no output)");
 
+      const warns = warnings(d);
+      const liveStrays = d.strays.filter((s) => s.live);
+
       if (op === "check")
         lines.push(
           "",
           reasons.length
             ? `VERDICT: blocked - ${reasons.join("; ")}`
-            : `VERDICT: ok - series applies to ${UPSTREAM}; ${d.series.patches} patch(es); image ${bannerRev(d.binaries.image) ?? "?"} vs live ${bannerRev(d.binaries.live) ?? "?"}; no missing conf keys; no stale migration ids; no stray writes`,
+            : `VERDICT: ok - series applies to ${UPSTREAM}; ${d.series.patches} patch(es); image ${bannerRev(d.binaries.image) ?? "?"} vs live ${bannerRev(d.binaries.live) ?? "?"}; no missing conf keys; no stale migration ids; ${
+                liveStrays.length ? `${liveStrays.length} live-surface stray write(s)` : "no live-surface strays"
+              }`,
+          ...warns.map((w) => `WARNING: ${w}`),
         );
 
       if (op !== "promote") {
@@ -554,6 +613,7 @@ const factory: CustomToolFactory = (pi) => {
             op,
             verdict: reasons.length ? "blocked" : "ok",
             reasons,
+            warnings: warns,
             drift: { tip: d.series.tip, image: bannerRev(d.binaries.image), live: bannerRev(d.binaries.live), inSync: d.binaries.image === d.binaries.live },
             series: d.series,
             ports: d.ports,
@@ -562,6 +622,7 @@ const factory: CustomToolFactory = (pi) => {
             missingConfKeys: d.conf.missing,
             sql: d.sql,
             strays: d.strays.map((s) => s.line),
+            liveStrays: liveStrays.map((s) => s.path),
             commands,
           },
           isError: op === "check" && reasons.length > 0,
@@ -569,7 +630,7 @@ const factory: CustomToolFactory = (pi) => {
       }
 
       // ---- promote ---------------------------------------------------------------------------
-      lines.push("", "=== promote plan ===");
+      lines.push("", "=== promote plan ===", ...warns.map((w) => `  WARNING: ${w}`));
       if (reasons.length) {
         lines.push(
           `REFUSED - nothing was rebuilt or re-started (${reasons.length} check(s) failed):`,
@@ -581,7 +642,20 @@ const factory: CustomToolFactory = (pi) => {
         );
         return {
           content: [{ type: "text", text: lines.join("\n") }],
-          details: { op, verdict: "blocked", reasons, refused: true, checks: { series: d.series.applies, stale: d.sql.flatMap((s) => s.stale), strays: d.strays.length, missingConfKeys: d.conf.missing.length }, commands },
+          details: {
+            op,
+            verdict: "blocked",
+            reasons,
+            warnings: warns,
+            refused: true,
+            checks: {
+              series: d.series.applies,
+              stale: d.sql.flatMap((s) => s.stale),
+              liveStrays: liveStrays.map((s) => s.path),
+              missingConfKeys: d.conf.missing.length,
+            },
+            commands,
+          },
           isError: true,
         };
       }
@@ -639,6 +713,15 @@ const factory: CustomToolFactory = (pi) => {
         );
       if (!landed) lines.push("  WARNING      : the live binary still differs from the image's after the re-stand");
       if (!crashed && landed) lines.push("  ok           : image == live, RestartCount unchanged, ports as before");
+      const afterWarns = warnings(a);
+      lines.push(
+        `  outer repo   : ${
+          a.strays.length
+            ? `${a.strays.length} stray write(s), ${a.strays.filter((s) => s.live).length} live-surface`
+            : "clean"
+        }`,
+        ...afterWarns.map((w) => `  WARNING      : ${w}`),
+      );
 
       lines.push(
         "",
@@ -658,6 +741,7 @@ const factory: CustomToolFactory = (pi) => {
           after: { tip: a.series.tip, image: bannerRev(a.binaries.image), live: bannerRev(a.binaries.live), bots: a.bots, restarts: restartsAfter, ports: a.ports },
           crashed,
           landed,
+          warnings: afterWarns,
           output: verbatim,
           commands,
         },

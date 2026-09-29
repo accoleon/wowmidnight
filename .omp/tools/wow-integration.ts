@@ -14,10 +14,14 @@
  *   * **an active slice** - a branch whose stack is *running* (`./stack.sh list`) is in flight even
  *     when its worktree is clean, and 2026-09-29 found four stacks nobody owned running for 3-16 h;
  *   * **a leaked config** - the *outer* repository's `git status --porcelain` is printed before
- *     anything moves. On 2026-09-29 a slice agent wrote its new `Bot.Dungeon.Wipe*` keys into the
- *     live `configs/worldserver.conf` (not its slice conf) and a `git add -A` records commit swept
- *     them in. A stray write is a subagent outside its worktree; this workflow refuses to advance
- *     while one exists, and names the file;
+ *     anything moves, split into the two classes that matter. On 2026-09-29 a slice agent wrote its
+ *     new `Bot.Dungeon.Wipe*` keys into the live `configs/worldserver.conf` (not its slice conf) and
+ *     a `git add -A` records commit swept them in. That is a **live-surface** stray - `configs/*.conf`
+ *     is bind-mounted into the live worldserver, `docker-compose.yml` defines it, and `trinitycore/`
+ *     (or its dirt) is what the build and this merge read - and it refuses, naming the file.
+ *     Everything else (a new tool file, a doc edit, a scratch file, the series `publish` just
+ *     rewrote) is **warned** loudly but not refused: a working session always has those, and a
+ *     refusal on a routinely-true condition is a refusal that gets worked around;
  *   * **an orphaned slice branch** - the report says of every `slice/*` branch whether it is ready,
  *     in flight, or already contained in `bots` (`git cherry -v bots <branch>`), so the ones whose
  *     work landed are visible and `wow-prune-slices` can reap them;
@@ -32,8 +36,8 @@
  * `bots` by patch-id, no worktree, no running stack, nothing uncommitted - never "every `slice/*`
  * branch", and it prints exactly which ones it picked. `work.sh integrate`'s own default *is* every
  * branch, which is the trap this tool exists to close. Nothing is pushed; the series is committed
- * by whoever runs this (which is also why a stray write is a refusal: it would ride along in the
- * next `git add -A`).
+ * by whoever runs this (which is also why a live-surface stray is a refusal: an unowned write in the
+ * live conf would ride along in the next `git add -A`).
  */
 
 import type { CustomToolFactory } from "@oh-my-pi/pi-coding-agent";
@@ -81,7 +85,7 @@ type Slice = {
   why: string;
 };
 
-type Stray = { code: string; path: string; line: string; series: boolean };
+type Stray = { code: string; path: string; line: string; series: boolean; live: boolean };
 type StackRow = { slice: string; branch: string; state: string };
 type Patch = { number: string; subject: string };
 
@@ -207,7 +211,15 @@ const factory: CustomToolFactory = (pi) => {
     const checkLines = `${check.out}\n${check.err}`.split("\n").filter(Boolean);
     const index = await exec("cut", ["-f1", `${SERIES_DIR}/patch-index.tsv`], signal);
 
-    // The outer repo: a stray write here is a subagent outside its worktree (the leaked-conf trap).
+    // The outer repo: a stray write here is a subagent outside its worktree. Two classes, because
+    // only one of them can change what the live stack runs (the leaked-conf trap):
+    //   * live-surface - `configs/*.conf` is bind-mounted into the live worldserver (2026-09-29: a
+    //     slice agent wrote `Bot.Dungeon.Wipe*` into the live conf and a `git add -A` records commit
+    //     swept it in), `docker-compose.yml` defines that stack, and `trinitycore/` is the tree the
+    //     build and the merge read. These refuse.
+    //   * other - a new tool, a doc edit, a scratch file: a working session always has these, so
+    //     they are warned about, never a refusal (`publish`'s own output - patches/ +
+    //     patch-index.tsv - is in this class too, and committing it is the workflow's next step).
     const strays: Stray[] = (await exec("git", ["status", "--porcelain"], signal)).out
       .split("\n")
       .filter(Boolean)
@@ -217,11 +229,14 @@ const factory: CustomToolFactory = (pi) => {
         if (path.startsWith('"') && path.endsWith('"')) path = path.slice(1, -1);
         const arrow = path.indexOf(" -> ");
         if (arrow >= 0) path = path.slice(arrow + 4);
-        // `publish` rewrites the series every run, so these two are the workflow's own output -
-        // committing them is its next step, not a stray write. Anything else here is a subagent
-        // outside its worktree.
-        const series = path === `${SERIES_DIR}/patch-index.tsv` || path.startsWith(`${SERIES_DIR}/patches/`);
-        return { code, path, line, series };
+        return {
+          code,
+          path,
+          line,
+          series: path === `${SERIES_DIR}/patch-index.tsv` || path.startsWith(`${SERIES_DIR}/patches/`),
+          live:
+            /^configs\/.*\.conf$/.test(path) || path === "docker-compose.yml" || path.startsWith("trinitycore/"),
+        };
       })
       // `stacks/*/` is per-slice state and gitignored; only top-level stacks/ paths are tracked.
       .filter((s) => !(s.path.startsWith("stacks/") && s.code.trim() === "??"));
@@ -296,14 +311,21 @@ const factory: CustomToolFactory = (pi) => {
       for (const s of ready)
         lines.push(`  ${s.name} (${s.pending} commit(s))${s.subjects[0] ? `: ${s.subjects[0]}` : ""}`);
 
-    lines.push("", "=== outer repo (strays; a stray write is a subagent outside its worktree) ===");
+    lines.push("", "=== outer repo (a slice must not touch the live surface) ===");
+    const liveStrays = d.strays.filter((s) => s.live);
+    const otherStrays = d.strays.filter((s) => !s.live);
     if (!d.strays.length) lines.push("  clean - `git status --porcelain` is empty");
     else {
-      lines.push(`  ${d.strays.length} entr(ies) - nothing advances until these are committed or reverted:`);
-      for (const s of d.strays)
-        lines.push(
-          `  ${s.line}${s.series ? "   (the series `publish` rewrites - commit it, that is the workflow's next step)" : ""}`,
-        );
+      lines.push(
+        `  ${d.strays.length} stray write(s): ${liveStrays.length} live-surface (refuses), ${otherStrays.length} other (warned)`,
+        "  live-surface - the live stack's own inputs (configs/*.conf, docker-compose.yml, trinitycore/):",
+      );
+      if (!liveStrays.length) lines.push("    (none)");
+      for (const s of liveStrays) lines.push(`    ${s.line}`);
+      lines.push("  other - warned, not blocking (a `git add -A` records commit sweeps these in):");
+      if (!otherStrays.length) lines.push("    (none)");
+      for (const s of otherStrays)
+        lines.push(`    ${s.line}${s.series ? "   (the series `publish` rewrites - commit it)" : ""}`);
     }
 
     lines.push("", "=== series (local_sql_fixes/cpp) ===");
@@ -336,26 +358,20 @@ const factory: CustomToolFactory = (pi) => {
         `the series does not apply to ${UPSTREAM} (\`${d.series.appliesLine}\`); run \`${SERIES_DIR}/apply-patches.sh --check\` and fix it`,
       );
     if (d.strays.length) {
-      const seriesWrites = d.strays.filter((s) => s.series);
-      const others = d.strays.filter((s) => !s.series);
-      if (others.length)
+      const liveStrays = d.strays.filter((s) => s.live);
+      if (liveStrays.length)
         out.push(
-          `${others.length} stray write(s) in the outer repo (${others
+          `${liveStrays.length} live-surface stray write(s) in the outer repo (${liveStrays
             .slice(0, 5)
             .map((s) => s.path)
-            .join(", ")}${others.length > 5 ? ", …" : ""}): a slice agent must not touch the live configs/ or any tracked file - commit or revert, then retry`,
-        );
-      if (seriesWrites.length)
-        out.push(
-          `the exported series is uncommitted (${seriesWrites
-            .slice(0, 3)
-            .map((s) => s.path)
-            .join(", ")}${seriesWrites.length > 3 ? ", …" : ""}): commit it - every publish rewrites patches/ + patch-index.tsv`,
+            .join(", ")}${liveStrays.length > 5 ? ", …" : ""}): configs/*.conf is bind-mounted into the live worldserver (the 2026-09-29 \`Bot.Dungeon.Wipe*\` leak) and docker-compose.yml defines it - commit or revert, then retry`,
         );
     }
     if (d.tree.dirty.length)
       out.push(
-        `trinitycore/ has ${d.tree.dirty.length} uncommitted change(s) (\`work.sh integrate\` refuses: require_clean); commit them on ${d.tree.branch}`,
+        `trinitycore/ has ${d.tree.dirty.length} uncommitted change(s) on ${d.tree.branch} (live-surface: the tree is what the build and the merge read, and \`work.sh integrate\` refuses with require_clean) - ${d.tree.dirty
+          .slice(0, 3)
+          .join(" / ")}${d.tree.dirty.length > 3 ? " / …" : ""}; commit them, then retry`,
       );
     for (const s of targets ?? []) {
       if (s.worktreeDirty)
@@ -367,6 +383,24 @@ const factory: CustomToolFactory = (pi) => {
     return out;
   }
 
+  /**
+   * Loud, never blocking: the class of stray a working session always has (a new tool file, a doc
+   * edit, a scratch file, the series `publish` just rewrote). Refusing on these is a refusal that
+   * gets worked around; warning is what keeps them visible before a `git add -A` records commit.
+   */
+  function warnings(d: Snapshot): string[] {
+    const other = d.strays.filter((s) => !s.live);
+    if (!other.length) return [];
+    return [
+      `${other.length} other stray write(s) in the outer repo (${other
+        .slice(0, 5)
+        .map((s) => s.path)
+        .join(", ")}${other.length > 5 ? ", …" : ""})${
+        other.some((s) => s.series) ? " - including the series `publish` rewrites" : ""
+      }: not blocking, but a \`git add -A\` records commit will sweep them in if unintended`,
+    ];
+  }
+
   return {
     name: "wow-integration",
     label: "Integrate slices",
@@ -375,13 +409,14 @@ const factory: CustomToolFactory = (pi) => {
       "(`local_sql_fixes/cpp/work.sh integrate`), with the checks that stop this repo's recurring " +
       "failures. `report` (the default) classifies every slice branch (ready / in flight / already " +
       "in bots, from `git cherry -v bots <branch>`), prints the commits an integrate would replay, " +
-      "the outer repo's `git status --porcelain` (a stray write like a leaked live config is " +
-      "visible here, with paths) and the series state (`bots` vs origin/master, patch count, " +
+      "the outer repo's `git status --porcelain` (split into live-surface strays - `configs/*.conf`, " +
+      "`docker-compose.yml`, `trinitycore/` - which block, and other strays, which are warned) and " +
+      "the series state (`bots` vs origin/master, patch count, " +
       "`apply-patches.sh --check`). `check` is the same with a verdict line. `integrate` replays " +
       "the ready branches - or the named ones - prints exactly which, then verifies the new patch " +
       "numbers (patch-index.tsv), the new series count and that the series still applies; a branch " +
-      "that is in flight, a dirty worktree, a stray write and a conflict mid-replay all stop it, " +
-      "with `work.sh`'s own `cherry-pick --continue` instructions reported verbatim.",
+      "that is in flight, a dirty worktree, a live-surface stray write and a conflict mid-replay all " +
+      "stop it, with `work.sh`'s own `cherry-pick --continue` instructions reported verbatim.",
     parameters: pi.zod.object({
       op: pi.zod
         .enum(["report", "check", "integrate"])
@@ -429,8 +464,12 @@ const factory: CustomToolFactory = (pi) => {
 
       const reasons = blockers(d, op === "integrate" ? targets : null);
       for (const raw of unknown) reasons.push(`no such branch: ${raw} (use \`report\` for the list)`);
+      const warns = warnings(d);
+      const liveStrays = d.strays.filter((s) => s.live);
 
-      const strayNote = d.strays.length ? `${d.strays.length} stray write(s) in the outer repo` : "no stray writes";
+      const strayNote = liveStrays.length
+        ? `${liveStrays.length} live-surface stray write(s)`
+        : "no live-surface strays";
       const verdict = reasons.length ? "blocked" : "ok";
 
       if (op === "check") {
@@ -440,6 +479,7 @@ const factory: CustomToolFactory = (pi) => {
           reasons.length
             ? `VERDICT: blocked - ${reasons.join("; ")}`
             : `VERDICT: ok - ${ready} ready branch(es); series applies to ${UPSTREAM}; ${strayNote}`,
+          ...warns.map((w) => `WARNING: ${w}`),
         );
       }
 
@@ -451,7 +491,9 @@ const factory: CustomToolFactory = (pi) => {
             op,
             verdict,
             reasons,
+            warnings: warns,
             strays: d.strays.map((s) => s.line),
+            liveStrays: liveStrays.map((s) => s.path),
             ready: d.slices.filter((s) => s.state === "ready").map((s) => s.name),
             inFlight: d.slices.filter((s) => s.state === "in-flight").map((s) => `${s.name}: ${s.why}`),
             integrated: d.slices.filter((s) => s.state === "integrated").map((s) => s.name),
@@ -473,6 +515,7 @@ const factory: CustomToolFactory = (pi) => {
           `  replaying ${targets.length} branch(es):`,
           ...targets.map((s) => `  ${s.name} (${s.pending} commit(s))`),
         );
+      for (const w of warns) lines.push(`  WARNING: ${w}`);
 
       if (reasons.length || !targets.length) {
         lines.push(
@@ -484,7 +527,15 @@ const factory: CustomToolFactory = (pi) => {
         );
         return {
           content: [{ type: "text", text: lines.join("\n") }],
-          details: { op, verdict: "blocked", reasons, refused: true, targets: targets.map((t) => t.name), commands },
+          details: {
+            op,
+            verdict: "blocked",
+            reasons,
+            warnings: warns,
+            refused: true,
+            targets: targets.map((t) => t.name),
+            commands,
+          },
           isError: true,
         };
       }
@@ -541,8 +592,16 @@ const factory: CustomToolFactory = (pi) => {
             ? `  ${s.name}: 0 commit(s) left ahead of bots`
             : `  ${s.name}: WARNING - ${s.pending} commit(s) still ahead of bots: work.sh's replay did not land them (see its output above)`,
         );
+      const afterWarns = warnings(a);
       lines.push(
-        `  outer repo  : ${a.strays.length ? `${a.strays.length} stray write(s): ${a.strays.map((s) => s.path).join(", ")}` : "clean"}`,
+        `  outer repo  : ${
+          a.strays.length
+            ? `${a.strays.length} stray write(s), ${a.strays.filter((s) => s.live).length} live-surface${
+                a.strays.some((s) => s.series) ? " (the export is uncommitted - commit it)" : ""
+              }`
+            : "clean"
+        }`,
+        ...afterWarns.map((w) => `  WARNING: ${w}`),
       );
 
       const failed = run.code !== 0;
@@ -572,6 +631,7 @@ const factory: CustomToolFactory = (pi) => {
           after: { tip: a.series.tip, patches: a.series.patches, applies: a.series.applies },
           newPatches,
           replayed: replayed.map((s) => `${s.name}: ${s.pending} left`),
+          warnings: afterWarns,
           output: verbatim,
           commands,
         },
