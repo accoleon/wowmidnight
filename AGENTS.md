@@ -228,6 +228,15 @@ tears down (branch, logs and client evidence survive). Model+effort: `modelRoles
 `docker-compose.yml`, and uses `stack.sh template` only when asked (it stops the live worldserver
 ~20 s). Definition `.omp/agents/wow-slice.md`, tool `.omp/tools/wow_stack.ts`.
 
+**A slice agent's runtime cap is 50 minutes** (`task.maxRuntimeMs = 3000000`) and it is a hard kill: the
+agent stops mid-sentence and its transcript is all that survives — so commit early and often in the slice
+worktree, keep the evidence in a file inside the slice (the worldserver log rotates), and when a brief needs
+a full dungeon run, timebox it: start the run early, do not re-derive what a previous agent already recorded,
+and hand the remaining half over as a named follow-up rather than re-reading the specification. 2026-09-29:
+`DungeonEnd` was killed this way after implementing and committing 205/210 but before a run reached a
+completion; a continuation slice resumed it on the *running* stack (`wow_stack op=status`, never `op=new`)
+with its findings carried in the brief instead of re-read from the roadmap.
+
 **Slice work is a handoff, not an inline job.** Every task that belongs in a slice goes to the
 `wow-slice` agent (`task` with `agent: "wow-slice"`), which owns `stacks/<slice>/`: the stack, the
 worktree, the build, the run, the commit and the teardown. The main session may *inspect* a slice
