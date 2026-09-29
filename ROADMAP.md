@@ -37,7 +37,13 @@ rotation tables · `223` its own wedge table.
 
 The backlog order stands (`218` → `205`/`210` → `221`), the small decided items are batched as parallel
 slices once 218's A/B frees the machine, and every landed item is integrated **and promoted** on landing
-(the 220(a) shape) (r18/r19).
+(the 220(a) shape) (r18/r19). **Running 2026-09-29 — six slices, the width the user set:** `205`+`210` (the
+completion handshake and the pack-scoped kill book: one slice, they share `BotDungeonMgr.cpp`), `221` (the
+strategy seam over the rotation tables), `199` (an accepted proposal that produces no teleport), the proc
+stream's stage A+B (`2`), the `94/96/133/139` re-run (a client slice, verification only), and the seven
+authored spawns' placement check. **Held for file overlap, not for CPU:** `206`+`211` (the pack cluster and
+the gather timeout) edit the same file as `205`/`210`, so they start when that slice lands - btop has
+headroom, and some oversubscription is fine.
 
 **Decided 2026-09-29 (third batch)** (the proc scope, the heal swap policy and skyriding — rounds 9-11):
 `2` the proc stream is **do it all, staged** - A+B → C → D, stefalwow's 12.1 model as the base and
@@ -48,7 +54,7 @@ matching Steady-flight speed to skyriding's maximum**: a server-wide flight poli
 prefers Steady flight travel just as fast (r25/r26 + the refinement). Next actions: 218's evidence has landed and its batch is delivered (patches 0210-0214 promoted, the world/characters SQL applied) → the
 no-live-run batch (the Stalker row, the heal guard + ladder rows + the dead `Bot.Heal.Enabled`, `62`'s
 retirement) → the skyriding no-code experiment → `211`/`199`/`206` one live run at a time → `205`/`210`,
-`221`, `219` and the proc stream (r18/r24/r27). **D1** the guide kill-id tie-break is **decided 2026-09-29: prefer the scripted/encounter-bound entry** (in the compiler now, with the characters stopgap for every repointed row); **D2** the boss-loot pool shape and the seven spawned bosses' placement check remain **open for your call**, each with its options and a recommendation; the three rows sit at the foot of the table below.
+`221`, `219` and the proc stream (r18/r24/r27). **D1** the guide kill-id tie-break is **decided 2026-09-29: prefer the scripted/encounter-bound entry** - implemented, applied and live (characters `2026_09_29_81`); **D2** is **decided 2026-09-29: keep the independent per-item rows** (the group shapes are closed), and **D1b** with it: the 25 rows whose name has several same-named spawns and no unique marker stay as authored and named in `coverage.txt`; the seven spawned bosses' placement check is **running** (one client `.go xyz` per guid 11800156-11800162), not open. The rows sit at the foot of the table below.
 
 | item | the decision or the run |
 |---|---|
