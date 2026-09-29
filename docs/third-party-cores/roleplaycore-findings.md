@@ -120,7 +120,8 @@ our series both append to the same enum tail, the same packet-declaration block,
 switch:
 
 ```c
-// WorldSession.h, hunk 2 (ours = left, theirs = fork)
+// WorldSession.h, hunk 2 (ours = left, theirs = fork) - the markers below are quoted as they appear in
+// the fork's own merge output; this file has no unresolved merge of its own.
 <<<<<<< ours
         class ChromieTimeSelectExpansion;
 =======

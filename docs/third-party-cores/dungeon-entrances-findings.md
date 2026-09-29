@@ -2,7 +2,8 @@
 
 The reference point for the cross-mine survey of dungeon-entrance handling (the per-mine findings are
 appended below as each scout reports). Every line here was read in `trinitycore/` or queried from the live
-`world` DB on 2026-09-29; nothing is inferred.
+`world` DB on 2026-09-29; nothing is inferred. **The mines' own code was not searched in this recce** — the
+four scouts' reports below are the first evidence read from them, which is why this section is only our side.
 
 ## The chain, as our tree actually resolves it
 
@@ -47,6 +48,26 @@ exists for them.
 
 ## Per-mine findings
 
-_(appended below as each scout reports: `MineAzerothCore`, `MineVoidspark`, `MineStefalWow`, `MineRoleplayCore` —
-each asked whether its tree implements the completed-encounters entrance, sets an entrance in its scripts,
-which schema shape it uses, and how it leaves a completed dungeon.)_
+**RoleplayCore** (scout, 2026-09-29; vintage `5178ce90b1 2026-09-29 Merge branch 'master' of
+github.com:TrinityCore/TrinityCore` — stock 12.x, at or very near the base commit we pin).
+
+*Null result: nothing entrance-shaped that we lack.* Its surface is our upstream's shape or a strict subset —
+and the negatives are the useful part:
+- **No `Player::GetDungeonEntrance` at all** (that rung is patch 0214's, ours alone); its `GetInstanceEntrance`
+  is the upstream version ours was built from, so a release there lands on whatever `GetClosestGraveyard`
+  returns.
+- `SetEntranceLocation` / `SetTemporaryEntranceLocation`: **zero callers in its whole `src/`**, and no Lua
+  binding either (Eluna ships with the fork; `Entrance` in `LuaEngine` → 0 hits). So the "dead branch" is
+  **upstream's shape, not a defect we introduced** — the two unexercised hooks the baseline named are
+  unimplemented upstream, not mistuned here.
+- `ComputeEntranceLocationForCompletedEncounters`: **no override in any of its instance scripts**, same as us.
+- **The completed-dungeon exit is the identical same-map no-op we hit** (`LFGMgr.cpp:1376-1380` +
+  `TeleportToBGEntryPoint` → `TeleportTo(m_bgData.joinPos)`).
+- Dungeon death is stock `RepopAtGraveyard` (battlefield → the instance script entrance → `GetClosestGraveyard`).
+
+**What that settles:** ROADMAP item 205 has **no upstream fix to borrow** — the no-op lives in the family of
+trees we compare against, so the fix is ours to design (the `DungeonEnd` slice is doing exactly that).
+
+_(AzerothCore-wotlk, Voidspark and stefalwow are still sweeping; their sections land here when they report. Each
+was asked for its checkout's vintage first, and told never to fetch — refreshing a mine is the
+`wow-update-third-party-cores` tool's job, not a scout's.)_
