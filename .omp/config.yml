@@ -1,39 +1,99 @@
 # Project-scoped omp settings for wowmidnight.
 #
-# modelRoles (project scope; global roles still cover the rest):
-#   slice - the `slice` task agent (.omp/agents/slice.md). Slice work is mechanical: stand the
-#           stack up, edit the worktree, build with ./dev-loop.sh --stack, read the bounded logs,
-#           commit, tear down. Flash at the lowest of its three efforts (low/high/max) is what that
-#           costs least while still following the checklist. Raise it to :high when a slice task
-#           turns into real debugging.
+# Policy decided 2026-09-29 (the ledger's round 9: `local://lfg220-decisions.md`), aimed at agent and
+# subagent efficiency in *this* project: a C++ game server edited through slices, a docs-heavy repo
+# whose records are the review surface, and heavy parallel subagent use with long live runs.
+#
+# `modelRoles` — roles the project's own agents reference (`@slice`) and the background workloads.
+#   slice  - the `slice` task agent (.omp/agents/slice.md). Slice work is mechanical: stand the stack
+#            up, edit the worktree, build, read bounded logs, commit, tear down. Flash at `low` is
+#            what that costs least while still following the checklist; a slice that turns into real
+#            debugging gets `high` **per spawn** (task.enableEffort below), not by editing this file.
+#   scout  - read-only codebase research; cheapest useful model.
+#   advisor- reviews every completed turn (advisor.enabled); `low` keeps it cheap while still able to
+#            read a diff.
+#   smol / tiny / memory / judge - the *unset* roles resolve `@smol` -> `@default`, i.e. the high-effort
+#            model, and `judge` runs `find`, TTSR rule judging and commit-message drafting. Pinning
+#            them to `flash:minimal` makes background work nearly free.
 modelRoles:
   slice: deepseek/deepseek-flash:low
-#
-# This workstation stack is driven entirely from the shell: builds via
-# ./build-trinitycore.sh / ./dev-loop.sh, live state via `docker exec ... mysql`,
-# `docker logs`, `logs/worldserver/*.log` and the worldserver console (`proc://`).
-# No web UI, desktop, IDA database or DAP debugger is part of that loop, so the
-# tools below are switched off to keep their docs/schemas out of the prompt.
-#
-# Deliberately NOT disabled here (still used by this repo's workflow):
-#   lsp.enabled      - lazy-started; the C++ tree under trinitycore/ is edited here
-#   astGrep.enabled  - already off by default
-#   find.enabled     - left at its default
-#   web_search / fetch - used for trinitycore.info and Blizzard client-data lookups
-#   eval.py / eval.js  - ./dev-loop.sh, log parsing and DB analysis run through eval
+  scout: deepseek/deepseek-flash:low
+  advisor: deepseek/deepseek-flash:low
+  smol: deepseek/deepseek-flash:minimal
+  tiny: deepseek/deepseek-flash:minimal
+  memory: deepseek/deepseek-flash:minimal
+  judge: deepseek/deepseek-flash:minimal
+  web: web/duckduckgo
 
-browser:
-  enabled: false # no Chromium surface in this project's verification loop
-debug:
-  enabled: false # C++ is debugged with gdb/printf inside the containers, not DAP
-ida:
-  enabled: false # no IDA install
-astEdit:
-  enabled: false # edits are .patch files and C++; structural AST rewrite has had no use
-goal:
-  enabled: false # per-session goal mode is not used
-plan:
-  enabled: false # plan mode is not used
-eval:
-  tools:
-    enabled: false # no eval-defined tools are exposed to subagents
+task:
+  # Subagents get code intelligence: a slice writing C++ learns a signature from clangd instead of
+  # from a ~25 s build-error cycle (2026-09-29: `GetContentTuningData` takes `std::span<uint32 const>`).
+  enableLsp: true
+  # A per-spawn reasoning effort, so `low` for mechanical work and `high` for "debug the dungeon run"
+  # without editing this file; `maxEffort` stops a stray `max` from spending 32k thinking tokens.
+  enableEffort: true
+  maxEffort: high
+  # See which model a subagent actually ran (cost/quality attribution, and a mis-resolved role shows
+  # up immediately rather than after the fact).
+  showResolvedModelBadge: true
+  agentModelOverrides:
+    scout: deepseek/deepseek-flash:low
+  # Bounds. A slice legitimately runs two 500 s live A/B arms (the 218 wipe cascade), but a *wedged*
+  # subagent must not run all night: 50 min wall clock, and 6 concurrent workers because every slice
+  # owns its own worldserver container and database clone.
+  maxRuntimeMs: 3000000
+  maxConcurrency: 6
+  # The bundled generic `task` agent plans on its own model, then switches to the cheap one at the
+  # first edit (long mechanical tasks: roadmap folds, data batches).
+  prewalk: true
+
+# The advisor: a second model reviewing every completed turn. This project's work is
+# high-consequence (C++ in a game server, live DB writes, a patch series others build on) and runs
+# long autonomous stretches with many subagents.
+advisor:
+  enabled: true
+  maxNotesPerUpdate: 4
+  immuneTurns: 3
+  syncBacklog: "off"
+
+# Cross-session recall, *local*: SQLite + local embeddings, no API key. The project's method is
+# durable written records, and the lessons it keeps re-learning (patch numbers are immutable; a slice
+# agent never writes outside `stacks/<slice>/`; a new `Bot.*` key the code reads must be in the live
+# conf or the worldserver floods `Missing name …`) belong in recall, not in another re-derivation.
+memory:
+  backend: mnemopi
+
+# After a stop, nudge a capture turn: lessons to memory plus managed skills under
+# ~/.omp/agent/managed-skills. This repo works by skills and its workflow keeps gaining rules, so let
+# that accumulate; `autoContinue: false` keeps it a passive reminder rather than an extra turn.
+autolearn:
+  enabled: true
+  autoContinue: false
+  minToolCalls: 5
+
+# Long sessions: save the generated handoff document to markdown, where this repo's own handoff
+# record lives (`docs/history/roadmap-handoffs.md`).
+compaction:
+  handoffSaveToDisk: true
+
+# Checkpoint/rewind: insurance for a session that edits a gitignored tree or the live confs.
+checkpoint:
+  enabled: true
+
+# Inline the three most-used project tools' schemas in the system prompt (saves a `read xd://…` round
+# trip each session); `xdevInlineDevices` applies in this mode, hence "builtins" rather than "catalog".
+tools:
+  xdevDocs: "builtins"
+  xdevInlineDevices: ["wow_stack", "wow_db2", "wow_client"]
+
+# Deliberately NOT enabled (rationale kept from the earlier configuration):
+#   browser        - no Chromium surface in this project's verification loop; the game client is
+#                    driven through the wow_client tool, not a browser.
+#   debug          - C++ is debugged with gdb/printf inside the containers, not DAP.
+#   ida            - no IDA install.
+#   astEdit/astGrep- edits are .patch files and C++; structural rewrite has had no use.
+#   goal/plan      - ROADMAP.md and the decision ledger are the plan; plan mode is not used.
+#   eval.tools     - no eval-defined tools are exposed to subagents.
+#   secrets        - decided off 2026-09-29: a private local realm with no external reach.
+#   github         - no fork remote; the patch series is the shipped artifact.
+#   autolearn.autoContinue / advisor.syncBacklog("off") - no extra waiting or hidden turns.
