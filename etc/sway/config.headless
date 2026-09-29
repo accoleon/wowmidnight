@@ -1,0 +1,23 @@
+# sway config for the headless, X-free game client (roadmap item 192) - verified 2026-09-28.
+#
+# Used by a container-local sway (`WLR_BACKENDS=headless,libinput`, no X server in the container, no
+# Xwayland): the client renders through wine's `winewayland.drv`, the agent captures with `grim`
+# (wlr-screencopy) and records with `wf-recorder`, input goes in over the compositor's virtual
+# pointer/keyboard protocols (`wlrctl`, `wtype`) or over `ydotool`, and a human can watch and drive
+# the same compositor with `wayvnc`.  The whole setup, its four gotchas and its caveats are in
+# docs/dev-stacks.md -> *Client slice*.
+#
+# Syntax note: sway 1.10 rejects `mode 1280x720@60` ("Invalid mode refresh rate") - the rate needs the
+# `Hz` suffix (or use `resolution 1280x720`).
+
+output HEADLESS-1 mode 1280x720@60Hz position 0 0
+
+# a cursor has to exist: the virtual pointer is invisible without a theme
+seat seat0 xcursor_theme Adwaita 24
+seat seat0 hide_cursor when-typing disable
+
+# the game window fills the output and must not be resized or decorated: the agent's pointer clicks
+# are absolute screen coordinates, so the window's geometry has to be stable
+for_window [class="Wow.exe"] floating enable, border none
+for_window [app_id="steam_proton"] floating enable, border none
+default_border none

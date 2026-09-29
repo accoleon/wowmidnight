@@ -7042,49 +7042,77 @@ and after a failed proposal the client can hold a stale dungeon *selection*, whi
 refuses with `LFG_JOIN_NO_SLOTS` (`lfg.join ... Result: 34` = 0x22, `Dungeons:` empty) - re-picking
 the type in the frame fixes it, no server involvement.
 
-### A headless compositor inside the client container: the pixels work, the input does not (2026-09-28, roadmap item 192)
+### A headless compositor inside the client container, pixels and input (2026-09-28, roadmap item 192)
 
 Item 192's gap is agent pixels under Wayland, and the proposal on the table was a *container-local*
-compositor instead of Xvfb: `sway` with `WLR_BACKENDS=headless`, `grim` for screenshots, `wtype` and
-`wlrctl` for input (both protocol-based - `ydotool` is not packaged in trixie, so uinput was never a
-route), `wayvnc` for a human viewer, `wf-recorder` for clips. All of those exist in trixie; the mode
-was probed end to end in slice `wlprobe` and the outcome is split.
+compositor instead of Xvfb: `sway` headless, `grim` for screenshots, `wtype`/`wlrctl` for input,
+`wayvnc` for a human viewer, `wf-recorder` for clips. All of those exist in trixie (`ydotool` does
+not and was built from source). Probed end to end in slice `wlprobe`, it works - and it took four
+distinct blockers, each of which looks exactly like "the client ignores input" from the outside.
 
-**The renderer is the gate, and it is one bind mount.** sway headless starts happily on the pixman
-renderer (no DRM device, no X server), and `winewayland.drv` connects and runs - but the game cannot
-present: `vkd3d-proton: dxgi_vk_swap_chain_create_surface: Surface is not supported for presentation`
-**493 times** in the launcher log, against **0** in the same client under Xvfb. The same failure with
-`WLR_RENDERER=vulkan|gles2` and `GBM_BACKEND=nvidia-drm` was one *path* short: `MESA-LOADER: failed to
-open nvidia-drm: /usr/lib/x86_64-linux-gnu/gbm/nvidia-drm_gbm.so: cannot open shared object file`,
-because the NVIDIA container runtime installs the GBM backend at the **host's** path
-(`/usr/lib/gbm/nvidia-drm_gbm.so`, a symlink to `libnvidia-allocator.so.*`) while Mesa's `libgbm`
-searches Debian's multiarch directory - and that directory is a CDI mount point, so a symlink inside
-the container cannot be added (read-only), only a mount can. With
-`-v /usr/lib/gbm/nvidia-drm_gbm.so:/usr/lib/x86_64-linux-gnu/gbm/nvidia-drm_gbm.so:ro` plus
-`GBM_BACKEND=nvidia-drm WLR_DRM_NO_MODIFIERS=1 WLR_RENDERER=vulkan
-WLR_RENDER_DRM_DEVICE=/dev/dri/renderD128`, the compositor comes up GPU-backed, the client's swapchain
-is created once and never fails, and `grim` captures the real thing (character select and in-world
-screenshots at 1280x720 - the images are indistinguishable in character from the X11 mode's).
+**1. The renderer has to be GPU-backed, and the GBM backend lives at the wrong path.** sway headless
+starts on pixman happily, `winewayland.drv` connects, and the game cannot present:
+`vkd3d-proton: dxgi_vk_swap_chain_create_surface: Surface is not supported for presentation` **493x**
+in the launcher log, against **0** for the same build under Xvfb. With `WLR_RENDERER=vulkan|gles2` and
+`GBM_BACKEND=nvidia-drm` the next error is a *path* one: `MESA-LOADER: failed to open nvidia-drm:
+/usr/lib/x86_64-linux-gnu/gbm/nvidia-drm_gbm.so: cannot open shared object file` - the NVIDIA container
+runtime injects the GBM backend at the **host's** path (`/usr/lib/gbm/nvidia-drm_gbm.so` ->
+`libnvidia-allocator.so.*`) while Mesa's `libgbm` searches Debian's multiarch directory, and that
+directory is a CDI mount point (read-only, so a symlink inside the container cannot be added). One
+bind mount fixes it, together with `GBM_BACKEND=nvidia-drm WLR_DRM_NO_MODIFIERS=1 WLR_RENDERER=vulkan
+WLR_RENDER_DRM_DEVICE=/dev/dri/renderD128`: the swapchain is then created once and never fails, and
+`grim` captures the real client (character select and in-world frames at 1280x720).
 
-**The input is the blocker.** Injected input reaches the compositor and stops there for the wine
-client: a `bindsym F13 exec /usr/bin/grim /state/bindhit.png` fires on an injected `wtype -k F13`
-(so sway's own key handling sees it), `swaymsg -t get_tree` shows the game's window `focused: true`,
-and `swaymsg -t get_seats` shows `capabilities: 2` (keyboard) with a `wlr_virtual_keyboard_v1` device
-*while* a virtual keyboard is held open - including across the client's own startup
-(`wtype -s 240000 -k F13`, verified to keep the device attached). Neither `wtype -k Down` moving the
-character selection nor `wlrctl pointer move/click` on "Enter World" has any effect on the client,
-i.e. `winewayland.drv` does not act on input from a seat that has no *real* device behind it. The
-remaining routes are an in-container libinput device (uinput + udev; no packaged `ydotool`) or Xwayland
-plus XTEST - which is the X11 mode again. Note the same trap in miniature: a script that both launches
-`Burralis Game Launcher.exe` and `pkill -f`s for it kills itself (the pattern matches the script's own
-command line, rc 143) - `wineserver -k` instead.
+**2. wlroots needs a *session* before it creates its libinput backend.** `WLR_BACKENDS=headless`
+excludes libinput by design (wlroots builds exactly the backends listed), which is why an empty seat
+looked like a wine bug for several rounds. With `WLR_BACKENDS=headless,libinput` libseat tries
+logind (**absent** in a container: `Could not get primary session for user: No data available`), then
+seatd - which needs a **VT**: `Could not open tty0 to update VT: No such file or directory` (a
+container has no `/dev/tty*`), so the session never becomes active (`Timeout waiting session to become
+active`), wlroots logs `failed to add backend 'libinput'` and sway exits. **`seatd` with
+`SEATD_VTBOUND=0`** is what makes a container work: seatd then says `Added client 0 to seat0` /
+`Opened client 0 on seat0`, sway's `get_inputs` lists the device and `get_seats` shows
+`capabilities: 3`. Two footnotes: libseat looks for the socket at `$XDG_RUNTIME_DIR/seatd.sock` first
+while Debian's seatd serves `/run/seatd.sock`, so `SEATD_SOCK` has to be set; and Debian's seatd has
+no `-s` option (its help is `-u/-g/-l/-n/-v`).
 
-**Where it left things.** Xvfb stays the agent-driven default: it is the only mode with both pixels
-and input, and `tools/client-testing/` drives the UI with absolute `xdotool` clicks that `wlrctl`'s
-relative-only virtual pointer cannot express. The measurements are in `docs/dev-stacks.md` ->
-*Client slice* (with the exact mount and environment), and the CPU direction item 192 recorded was
-reproduced: at the character select, Xvfb+X11 costs `Wow.exe` 110 % of a core against 13 % for
-sway+winewayland.
+**3. The device cgroup has to allow the *created* nodes.** `--device /dev/uinput` lets `ydotoold`
+create its device (visible on the host as `ydotoold virtual device`, `Bus=0006`), but the container
+cannot read the resulting `/dev/input/eventN`: `dd: Operation not permitted`, even as root - the
+cgroup allowlist has the uinput char device (10:223) but not input (13:*). `--device-cgroup-rule
+'c 13:* rwm'` plus `-v /dev/input:/dev/input -v /run/udev:/run/udev:ro` (libinput's udev data) and
+`--group-add $(getent group input | cut -d: -f3)` (994 here; Debian trixie's own `/etc/group` happens
+to name that gid `kvm`, which is harmless) makes the device usable inside.
+
+**4. A device must be on the seat *before* the client starts.** With a device-less seat every
+injection path looked broken: `wtype`/`wlrctl` do reach the compositor (a `bindsym F13 exec
+/usr/bin/grim …` fires on an injected key, `swaymsg -t tree` shows the game's window `focused: true`,
+and the seat gains `capabilities: 2` while a virtual keyboard is held open *across* the client's
+startup), yet the wine client acted on nothing. `ydotoold`'s *persistent* uinput keyboard+pointer -
+started before the client - is what makes wine bind the seat: with it, all three of the following were
+observed against the running client: `ydotool key 103:1 103:0` moved the character selection two rows;
+`wlrctl pointer move …` produced the game's own hover tooltip on a character row; and
+`wlrctl pointer click left` on "Enter World" put the character in world
+(`characters.online = 1` - the evidence is the DB row, plus screenshots in
+`stacks/wlprobe/client-state/` (`o0.png`, `o1-uinput.png`, `o2-protocol.png`, `p2-hover.png`)).
+`wtype -k` also reaches the client but with **shifted keysyms** (Up read as Escape), so keystrokes
+belong to `ydotool`'s raw keycodes until that keymap nuance is understood.
+
+**One honest caveat, and why the mode is not adopted yet.** `ydotool` writes to a *kernel* input
+device, so its events are global: the host's own desktop sees the same keys and clicks - unlike the
+X11 modes, where XTEST is scoped to Xvfb. `wlrctl`/`wtype`/`wayvnc` are scoped to the slice's
+compositor, so an adopted mode would inject through `wlrctl` and keep `ydotoold` only for the
+*existence* of a device on the seat. Measured CPU at the character select: **110 % of a core** under
+Xvfb + X11 against **13 %** here (550 jiffies/5 s vs 134 jiffies/10 s) - item 192's direction, same
+magnitude. The recipe, the config (`etc/sway/config.headless`) and the exact commands are in
+`docs/dev-stacks.md` -> *Client slice*; what is left is plumbing (`sway grim wtype wlrctl wayvnc
+wf-recorder udev seatd` + from-source `ydotool` in the image, a compose override with the devices and
+mounts above, `ydotoold` -> `seatd` -> `sway` in the entrypoint, and `grim`/`wf-recorder`/`wlrctl`
+behind the existing `shot|record|key|type|click` ops).
+
+One probe trap worth keeping: never `pkill -f <pattern>` in a script that also *contains* that
+pattern's text (launching `Burralis Game Launcher.exe` next to a `pkill -f` for it kills the script's
+own shell, rc 143) - `wineserver -k` instead.
 
 ### The patch series catalog (verbatim, as listed in AGENTS.md until 2026-09-28)
 
