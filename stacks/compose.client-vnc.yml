@@ -19,8 +19,8 @@ services:
     environment:
       CLIENT_VNC: "1"
       CLIENT_VNC_PORT: "${CLIENT_VNC_PORT:-5900}"
-  # The port is published by the namespace owner (the worldserver - see stacks/compose.slice.yml),
-  # because a container that joins another's namespace cannot publish ports of its own.
-  worldserver:
+  # The port is published by the namespace owner (db - see stacks/compose.slice.yml), because a
+  # container that joins another's namespace cannot publish ports of its own.
+  db:
     ports: !override
       - "127.0.0.1:${CLIENT_VNC_PORT:-5900}:${CLIENT_VNC_PORT:-5900}"

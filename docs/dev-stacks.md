@@ -131,9 +131,14 @@ The first `--with-client` slice snapshots the client + prefix once into `stacks/
 
 ### Addressing: how the client finds *its* stack
 
-The client, the bnetserver and the worldserver share **one network namespace** (the worldserver owns
-it; `network_mode: service:worldserver` in `stacks/compose.slice.yml`). Everything therefore reads
-like the live stack: `127.0.0.1` is the whole slice from inside any of them.
+The client, the bnetserver and the worldserver share **one network namespace**, owned by **`db`**
+(`network_mode: service:db` in `stacks/compose.slice.yml`). The owner is the db on purpose: the dev
+loop rebuilds and restarts the *worldserver* all day, and a container restart recreates its
+namespace - with the worldserver as owner, every joiner was stranded in the old one after each
+`./dev-loop.sh --stack` run (measured: the bnetserver alive and listening, yet the client saw
+`1119 CLOSED` and sat at its login form, which is CEF-rendered and so not clickable by xdotool).
+Everything therefore reads like the live stack: `127.0.0.1` is the whole slice from inside any of
+them.
 
 | knob | value | who reads it |
 |---|---|---|

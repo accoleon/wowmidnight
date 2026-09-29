@@ -49,11 +49,19 @@ services:
   worldserver:
     container_name: wow-${STACK_NAME}-worldserver
     ports: !reset []
-    # The worldserver OWNS the stack's single game network namespace: bnetserver and (with
-    # --with-client) the game client join it, so 127.0.0.1 inside any of them is the whole stack -
-    # bnet on 1119, LoginREST on 8181, the world session on 8185. That is what lets the client's
-    # addressing look exactly like the live stack's (see the client block below and
-    # stack.sh slice_client_addressing / slice_realmlist).
+    # The stack's game traffic lives in ONE network namespace, owned by **db** - not by the
+    # worldserver. The worldserver is the container the dev loop (`./dev-loop.sh --stack`) rebuilds and
+    # restarts all day, and a container restart recreates its namespace: every joiner (this
+    # worldserver, bnetserver and the client) would then be stranded in the *old* one, which is
+    # exactly how a client ends up unable to reach 1119 and sits at its login form for no visible
+    # reason (measured 2026-09-28: after a dev-loop deploy the bnetserver was running and listening,
+    # yet the client saw `1119 CLOSED` and no login attempt ever left it). Owned by db, the namespace
+    # survives every dev-loop cycle. Inside it, 127.0.0.1 is the whole stack - bnet 1119, LoginREST
+    # 8181, world 8185 - which is what lets the client's addressing look exactly like the live
+    # stack's (see the client block below and stack.sh slice_client_addressing / slice_realmlist).
+    # `docker restart wow-<name>-db` alone would strand the joiners: recreate them with it.
+    network_mode: service:db
+    networks: !reset []
     volumes: !override
       - ${CONFIGS_DIR}:/configs:ro
       - ${DATA_DIR:-./data}:/trinity/data:ro
@@ -83,30 +91,30 @@ services:
     profiles: [bnetserver]
     container_name: wow-${STACK_NAME}-bnetserver
     ports: !reset []
-    # joins the worldserver's network namespace (see the worldserver block): the bnet port and
-    # LoginREST then answer on 127.0.0.1 for the rest of the stack
-    network_mode: service:worldserver
+    # joins the stack's shared namespace (see the worldserver block): the bnet port and LoginREST
+    # answer on 127.0.0.1 for the rest of the stack
+    network_mode: service:db
     networks: !reset []
     volumes: !override
       - ${CONFIGS_DIR}:/configs:ro
       - ${LOGS_DIR}/bnetserver:/logs
 
   # The slice's own headless game client (profile `client`, enabled together with bnetserver by
-  # `stack.sh new <name> --with-client`). It publishes nothing and joins the **worldserver's network
-  # namespace** - the same namespace bnetserver is in - so 127.0.0.1 inside it is this whole stack:
-  # bnet on 1119, LoginREST on 8181, world on 8185. That is not cosmetic: the battle.net port is TLS
-  # with the dev-wildcard certificate and the client only completes that handshake when the portal is
-  # an IP literal (with a hostname it sends SNI and the handshake is dropped - measured:
-  # `Fatal error while logging in result="1016"` in Aurora.log plus `SSL Handshake failed stream
-  # truncated` in the bnetserver log). This is why the live stack's own Config.wtf says
-  # `SET portal "127.0.0.1"`, and why stack.sh points the client, LoginREST, the realm's advertised
-  # address and the .env portal all at 127.0.0.1.
+  # `stack.sh new <name> --with-client`). It publishes nothing and joins the stack's **shared
+  # namespace** (owned by db - see the worldserver block for why the owner is not a server) - so
+  # 127.0.0.1 inside it is this whole stack: bnet on 1119, LoginREST on 8181, world on 8185. That is
+  # not cosmetic: the battle.net port is TLS with the dev-wildcard certificate and the client only
+  # completes that handshake when the portal is an IP literal (with a hostname it sends SNI and the
+  # handshake is dropped - measured: `Fatal error while logging in result="1016"` in Aurora.log plus
+  # `SSL Handshake failed stream truncated` in the bnetserver log). This is why the live stack's own
+  # Config.wtf says `SET portal "127.0.0.1"`, and why stack.sh points the client, LoginREST, the
+  # realm's advertised address and the .env portal all at 127.0.0.1.
   client:
     container_name: wow-${STACK_NAME}-client
     ports: !reset []
-    network_mode: service:worldserver
+    network_mode: service:db
     networks: !reset []
-    depends_on: [worldserver]
+    depends_on: [db]
     volumes: !override
       # the defaults keep a *non*-client slice quiet (compose interpolates every file it loads);
       # stack.sh writes the real paths into the stack's .env
