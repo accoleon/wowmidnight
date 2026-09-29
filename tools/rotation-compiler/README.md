@@ -172,11 +172,25 @@ never gets the proc. Review those rows by hand before committing them; the rows 
 far (spec 258, Shadow Word: Death `32379` execute) are the talent-independent ones.
 
 **Not carried as a rule for the next pass** (so the review is not redone): a gate needing
-`self_aura_stacks` ("5 Icicles", "12 or more stacks") or a timer gains nothing here;
+`self_aura_stacks` ("5 Icicles", "12 or more stacks") gains nothing here;
 **hero-talent steps are skipped** (a bot has no hero talents); passives in a `Cast` line are
-`KNOWN_PASSIVE`; and havoc's `210152` Death Sweep / `201427` Annihilation are inserted by
+`KNOWN_PASSIVE`; havoc's `210152` Death Sweep / `201427` Annihilation are inserted by
 `CLASSDEX_EXTRA_STEPS` and gated on the **transform aura 162264** (`spell_dh.cpp`'s
 `SPELL_DH_METAMORPHOSIS_TRANSFORM`, *not* the cast spell's own 191427) plus their Fury cost.
+
+The **Voltaic Blaze pair** is the second thing carried, for both shaman specs that can have it
+(spec 262 elemental and spec 263 enhancement, the *timer* half of item 2): the codex's single
+target list says *"Cast {470057} when {188389} has 6 seconds or less remaining"*, and since
+2026_09_26 the condition layer can express that window
+(`target_aura` + `target_aura_remaining_max_ms`, and `target_aura_missing` for the Flame Shock
+button 470411 that starts the DoT; the rows are
+`local_sql_fixes/characters/2026_09_26_04_characters_bot_rotation_timers.sql` for enhancement and
+the branch migration `sql/updates/characters/master/2026_09_29_92_characters_bot_rotation_elemental_voltaic_blaze.sql` for
+elemental). Blizzard's **elemental** SBA list ships neither 470057 nor
+the placement, so spec 262 needs *both* halves of the placement table: `CLASSDEX_EXTRA_STEPS`
+inserts 470057 in front of the button it upgrades (470411) and `PRIORITY_OVERRIDES` lifts the
+pair in front of the fillers/imbues - measured on one engagement before that, elementals cast
+the Flametongue imbue 13 times and 470411 **zero** times.
 
 ## Priority overrides (placement, not gates)
 
@@ -189,13 +203,21 @@ keeps its SBA order):
 
 ```python
 PRIORITY_OVERRIDES = {
-    258: [32379],  # shadow priest: Shadow Word: Death (execute below 20%)
+    258: [32379],            # shadow priest: Shadow Word: Death (execute below 20%)
+    64:  [30455],            # frost mage: Ice Lance (the Fingers-of-Frost stack consumer)
+    262: [470057, 470411],   # elemental: the Voltaic Blaze pair (see the section above)
+    263: [470057, 470411],   # enhancement: the same pair
 }
 ```
 
 The utility layer is injected *after* this step, so an overridden spell ends up behind only the
 interrupt (index 0) and the defensive (index 1) — both closed almost all of the time, which is
 what makes the execute step effectively first when its window opens.
+
+A pair the SBA list does not ship needs this table **and** `CLASSDEX_EXTRA_STEPS`, and the two
+are applied in that order (`PRIORITY_OVERRIDES` first, then the insertion): for spec 262 the
+promotion lifts 470411 out of the middle of the list, and the insertion then lands 470057
+directly in front of it — in front of the Flametongue imbue that otherwise owns every GCD.
 
 The table is for *placement* only. Whether a step may fire is still the condition layer's job
 (`bot_rotation_condition`, and the committed rows live in
