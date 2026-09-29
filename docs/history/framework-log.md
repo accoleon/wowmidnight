@@ -7407,3 +7407,320 @@ The `00NN-*.patch` enumeration moved out of *Packaging: dev branch + out-of-tree
   only) and loads just the winner, so 622 candidates replace the 57 guides Zygor's `next=` chain used
   to reach; `SelectRoute` walks candidates in two map passes, then the chain, then anywhere).
   Patches are applied in lexical order.
+
+## Moved out of AGENTS.md (2026-09-28, lean pass)
+
+The always-on file was cut to roughly half its bytes; the paragraphs below are its removed sections,
+verbatim, because the facts in them are not restated anywhere else.
+
+### Client-data skew: resolved 2026-09-26
+
+`data/dbc` + `cameras` + `gt` had been extracted from client **69814** while the live client was
+**69933**; they were re-extracted from 69933 (the extractor announced `Detected client build 69933`)
+and validated before the worldserver restarted: `wowdb2 check` = 374/374 layouts ok, item 1357 →
+`StartQuestID 26353`, spells 30455/44544/190356 present, the Chromie gossip link intact (records
+32282/31216 → `GossipOptionID` 51901/51902), the gear item-type coverage unchanged (13 classes / 53
+rulesets / 565 stat rows / 411 item-type rows), the `DBErrors` log did not grow. Rollback copies:
+`data/{dbc,cameras,gt}.69814`.
+
+### The image is built here, not pulled
+
+The server image is **no longer pulled from Docker Hub**. It is compiled from the `trinitycore/`
+source tree by `docker/Dockerfile.trinitycore` (a local reproduction of the upstream CircleCI `pch`
+job + `contrib/Docker/Dockerfile` packaging), driven by `./build-trinitycore.sh`. `docker-compose.yml`
+points at `trinitycore/trinitycore:local` and carries a matching `build:` stanza, so `docker compose
+build` / `up --build` also works.
+
+### The client slice (items 190/192), as AGENTS.md stated it on 2026-09-28
+
+`./stack.sh new <name> --with-client` stands up a **headless game client** inside the slice: Xvfb
+1280x720 on the 3090 (CDI), the stack's own Wine/Proton prefix and a reflinked copy of the 126 GB
+client tree (0 new bytes each), driven by `./client.sh <slice>` (`launch` - auto-login from
+`login.txt` - then `enter-world`, `shot`, `record`, `key|type|click`, `logs`, `addon install|dump`,
+`evidence`). It logs into the slice's **own** bnetserver/worldserver (`portal 127.0.0.1` inside
+bnetserver's network namespace - the portal must be an IP literal), so a bug only a client can show -
+the LFG ready popup's role line, item 88 - is observable instead of arguable. Verified end to end:
+character select and world entry in-container at 30 fps, screenshots an agent can read. **Display
+modes** (`--client-display <mode>`, or `./client.sh <slice> display <mode>`): `headless` (Xvfb, the
+default), `visible` (Xvfb + x11vnc for a watching human), `host` (a window on your own X display),
+`wayland` (a native surface on your compositor - the human's, no agent pixels) and `sway`: a
+**headless sway compositor inside the container**, no X server at all, the client rendering through
+`winewayland.drv` with `grim`/`wf-recorder` for pixels and `wlrctl`/`dotool` for input - ~8x less CPU
+than Xvfb (13 % of a core against 110 % at the character select) and the same `client.sh` verbs. Item
+192; the four things it needs (`GBM_BACKENDS_PATH`, `seatd` + `SEATD_VTBOUND=0`, the device cgroup, a
+uinput device on the seat before the client starts) and the one caveat (uinput keys also reach your
+desktop) are in `docs/dev-stacks.md` -> *Client slice* and `skill://wow-client-slice`.
+
+## Moved out of docs/dev-stacks.md (2026-09-28)
+
+`docs/dev-stacks.md`'s *Client slice* section was cut to the architecture and the traps the skill
+does not own; the operational card is `skill://wow-client-slice` (the display-mode table, the
+`client.sh` verb list, the `sway` op→tool table, the general trap list and the `/wth overlay` method
+write-up all moved there, and the `/tmp/.X99-lock`, `pipefail` and client-image-rebuild traps stayed
+in `docs/dev-stacks.md`). The mode-verification paragraph moved here verbatim:
+
+Verified 2026-09-28: in `visible` mode x11vnc runs inside the container on the same `:99` the agent
+captures, the port is published on `127.0.0.1` only, and a VNC handshake completes (`RFB 003.008`,
+security type None). In `host` mode the container sees the host's `:0` and enumerates its windows. In
+`wayland` mode the client holds established sockets to `/run/user/1000/wayland-0`, `vkcube --wsi
+wayland` renders on the 3090 inside the container, and the game logs in and creates a vkd3d-proton
+swapchain (2560x1440, 3 buffers) with no X server present at all. The VNC port is published by the
+**worldserver** because a container that joins another's namespace cannot publish ports of its own.
+
+## Moved out of docs/bot-autogearing.md (2026-09-28)
+
+The addon's scoring/usability/equip rules, as that file stated them until 2026-09-28 (the compiler
+and `BotGearMgr` mirror them; the doc now keeps a one-paragraph digest and points here):
+
+### Scoring (`ItemScore:GetItemScore`)
+
+```
+score = Σ  item_stat_value × weight[stat]            (unweighted stats → 0)
+      + armor × (weight.ARMOR      or whiteScoreWeight)
+      + dps   × (weight.DAMAGE_PER_SECOND or whiteScoreWeight)
+      + sockets (prismatic sockets add a gem score)
+whiteScoreWeight = min(positive weight) × 0.1
+```
+
+* `whiteScoreWeight` is how the addon keeps armor/DPS relevant for casters: a ruleset that has no
+  explicit ARMOR/DPS weight still values them slightly.
+* Armor types carry a **level limit** instead of a weight: `itemtypes[type] < 0` means "acceptable
+  until level `-limit`"; the score is then × 0.9 from level `-limit` and × 0.5 from `-limit + 10`
+  (the "grace period"). E.g. `CLOTH=-27` on a druid: cloth is tolerated until 27, undervalued after,
+  halved after 37.
+* `itemtypes[type] > 0` is a minimum level for that type (`TH_AXE=20` for an elemental shaman: no
+  two-handed axes before 20). A type with **no row is not usable at all**, which is how the addon
+  keeps a warrior out of cloth.
+* `primary` marks the class/spec primary stat (str/agi/int).
+
+### Usability (`ItemScore:IsValidItem`)
+
+Cloaks are level-1 for everyone. Otherwise the type must be in `itemtypes`; a negative limit
+invalidates the item at `-limit`; a positive value is a minimum level. Then class restriction, spec
+restriction and item minimum level are checked. Quest items are "protected": `Upgrades:IsUpgrade`
+always equips them.
+
+### Equip decision (`Upgrades:IsUpgrade` + `get_upgrade`)
+
+* Candidate must be scorable, valid, and not user-blacklisted.
+* Slots come from `InventoryType` (`get_slots_by_type`): 1H weapons → main hand + off hand, 2H
+  weapons → main hand, rings/trinkets → two slots, thrown → off hand.
+* A 2-hand/1-hand mismatch against the item currently in that slot cancels the swap.
+* No item equipped → always an upgrade. Equipped item of quality ≤ 1 with score 0 → any positive
+  score wins. Otherwise the candidate must score **strictly higher** than the equipped item.
+* Uniqueness (`CanUseUniqueItem`) is checked before equipping.
+* Dual-wield / Titan's Grip (`CanPlayerDualWield`): Frost DK, rogue, demon hunter, Windwalker monk,
+  Enhancement shaman, Feral/Guardian druid at level 10+; Fury warrior at 14+ with Titan's Grip
+  (2-handers in both hands). Rogue subtlety treats non-dagger 1-handers as off-hand only.
+
+## Moved out of tools/rotation-compiler/README.md (2026-09-28, lean pass)
+
+Passive spell ids seen in a codex `Cast` line and classified `KNOWN_PASSIVE` (otherwise drafted as
+dead data): `228264` Voidform, `1240401` Void Volley, `1247777` Comet Storm, `1250566`, `1260264`,
+`1272694`, `325201`, `384376`, `406646`.
+
+Hero-talent-only specs: the Assassination rogue and Beast Mastery hunter codex entries mark **every**
+step `heroRequired`, so a bot (which has no hero talents) gets nothing from them — the two specs with
+the least data are the two whose codex entry is entirely hero-gated. The reader reports
+`0 draft row(s)` for them, which is correct, not a bug.
+
+The not-carried row's prose gates: `431044` Frostfire Bolt (frost mage) on an **aura stack count**
+("12 or more stacks"), `199786` Glacial Spike on "5 Icicles", `470057` Voltaic Blaze on a **timer**
+("Flame Shock has 6 s left"), `198590` Drain Soul / `433082` Slicing Winds on a proc the bot may not
+have; `383327` Final Verdict / `406647` Templar Slash are hero-talent steps.
+
+## Moved out of tools/client-testing/addons/WowTestHarness/README.md (2026-09-28)
+
+The `client.sh addon dump` extractor note as the README carried it (factually stale since
+`client.sh:628` began allowing the trailing comma; kept here as the record of why the comma matters):
+
+> Note for `client.sh addon dump`: its extractor regex is
+> `\["json"\]\s*=\s*"(.*?)"\s*\n\}` (and the same without the bracket prefix). The client's
+> serializer always emits a trailing comma before the closing brace
+> (`["json"] = "...",` newline `}`), so that pattern never matches a SavedVariables table and
+> the step exits with `the SavedVariables file has no json string`. Fix: allow the comma, i.e.
+> `'\["json"\]\s*=\s*"(.*)",?\r?\n\}'`. (Verified against the real saved-file layout:
+> single-entry tables such as `idTipConfig = { ["mountEnabled"] = true, }` always carry the
+> comma.)
+
+The second way to get the JSON out (a client exists per slice, so both paths are documented):
+
+```
+# 2) python, tolerating the serializer's trailing comma
+python3 - <<'PY'
+import json, re
+text = open(".../WowTestHarness.lua", encoding="utf-8", errors="replace").read()
+raw = re.search(r'\["json"\]\s*=\s*"(.*)",?\r?\n\}', text, re.S).group(1)
+raw = (raw.replace('\\n','\n').replace('\\r','\r').replace('\\t','\t')
+          .replace('\\"','"').replace('\\\\','\\'))
+json.dump(json.loads(raw), open("dump.json","w"), indent=2)
+PY
+```
+
+Two ways to get the JSON out: the first needs no unescaping at all and is preferred; it uses the
+host's Lua 5.1, which parses the client's saved Lua exactly. (The `lua5.1` command itself stays in
+the README.)
+
+## Moved out of docs/build-tooling.md (2026-09-28, lean pass)
+
+### Where the time goes in an image build
+
+`docker/Dockerfile.trinitycore` copies the whole source tree into the builder stage
+(`COPY trinitycore/ ./`), so **every** build gets a *fresh* tree and `make` re-invokes
+the compiler for every translation unit. Measured on the last two builds:
+
+| | first build (cold ccache, `sql` layer exported) | one file changed (warm ccache) |
+|---|---|---|
+| cmake configure + `cmake --build` + `cmake --install` (one RUN) | 75.8 s | **36.4 s** |
+| packaging (`cp -a contrib/Docker/.`, `cp -a sql`) | 0.6 s | 0.6 s |
+| runtime-stage COPYs | 0.8 s | ~0 s |
+| BuildKit export + unpack (6.47 GB image) | 34.6 s | ~0.8 s |
+| **wall clock** | **122 s** | **47.6 s** |
+
+`Building CXX object` + `Building C object` lines per build: **1589 + 76 = 1665**
+invocations, i.e. the entire tree, for a one-line change. The 4.2 GB `sql` tree that
+ships inside the image is what makes the export/unpack step expensive — but only when
+that layer changes; a C++-only change re-exports just the `bin/`/`lib/` layers (0.6 s).
+
+### ccache: what it does and does not do
+
+The builder has a persistent BuildKit cache mount for ccache, and `ccache --show-stats`
+prints cumulative numbers for the cache's whole lifetime, so a single build's ratio
+cannot be read off it. What the numbers do say:
+
+* `Cacheable calls: 16241 / 179876 (9.03 %)`, `Uncacheable calls: 163635 (90.97 %)`.
+* Almost all compiles go through the game/scripts PCH (`-DUSE_COREPCH=1`,
+  `-DUSE_SCRIPTPCH=1`), and ccache only caches a PCH-using compile when
+  `CCACHE_SLOPPINESS` contains `pch_defines,time_macros`. The Dockerfile now sets it
+  (`ENV CCACHE_SLOPPINESS=pch_defines,time_macros`) — before that, PCH compiles were
+  reported as uncacheable.
+* Even with ccache working, the 36.4 s build RUN for ~1665 invocations (~22 ms each,
+  consistent with cache hits rather than real compiles) is a *fixed* cost: make still
+  invokes every TU, cmake re-runs, the PCH is rebuilt and the binaries are relinked and
+  installed. ccache removes the compile work, not the per-build shell/IO work.
+
+**Conclusion:** ccache makes image builds tolerable but cannot make them incremental —
+a fresh tree always re-invokes every TU. Iteration wants a persistent build directory,
+which is what the dev loop provides.
+
+### Related fixes made while measuring
+
+* `local_sql_fixes/cpp/apply-patches.sh --check` defaulted to `--ref HEAD`. On the
+  `bots` branch HEAD already contains the framework, so every patch reported
+  "does not apply" — a broken-looking series from a perfectly good tree. The default is
+  now `origin/master` (falling back to HEAD), and a ref that already carries
+  `src/server/game/Bots/BotMgr.cpp` is rejected with an explanation instead of 35 git
+  errors. `-q` is now genuinely quiet (progress to `/dev/null`, `git apply`'s own
+  diagnostics still visible).
+* `worldserver --version` is the standard way to identify a running stack (see
+  *Build / run / verify* in `AGENTS.md`); the dev loop keeps it meaningful.
+
+## Moved out of docs/reference/follower-dungeons.md (2026-09-28, lean pass)
+
+### The `ExtraActionButton`
+
+**Absent as a server concept in all three trees** - no opcode, no spell, no DB2 field, no handler. The only generic
+primitive that exists is the action-bar override aura, `SPELL_AURA_OVERRIDE_ACTIONBAR_SPELLS = 332` /
+`_TRIGGERED = 333` (`SpellAuraDefines.h:419-420`; 608 spells use 332 - druid forms, vehicles), which follower dungeons do
+not use. The only trace of the feature in the whole dataset is the client keybind `BINDING_NAME_EXTRAACTIONBUTTON1`.
+`[INFERENCE]` the retail client's button probably sends a CMSG the core has not named; unverifiable without the Blizzard
+Interface source, which is not on this disk.
+
+### The data is all there; the server ignores it (PlayerCondition bullet)
+
+- `PlayerCondition.db2` strings: *"This dungeon is not currently available on Follower difficulty."*, *"Follower Temple of the Jade Serpent is not yet available."*
+
+## Moved out of tools/talent-compiler/README.md (2026-09-28 lean pass)
+
+### Under *What it reads*
+
+Both Lua files are loaded by `extract.lua` in a sandboxed `lua` process, which prints one
+JSON object per build. No addon code executes.
+
+### Under *Purchase order*
+
+Zygor supplies order *within* each array but no cross-array level stamps, so the compiler
+interleaves: class pick *i*, spec pick *i*, and — from index 30 on — hero pick *i-30*.
+This is a *request* order, not a guarantee: the runtime commits a rank only when the core's
+`TraitMgr::ValidateConfig` accepts the resulting prefix, so a rank whose class, spec or
+hero currency has not unlocked at the bot's level is skipped on that tick and retried when
+the bot levels. A step that never becomes legal costs nothing.
+
+### Under *Coverage (2026-09-27, client 69933, 38 suggested builds)*
+
+Every suggestion the compiler cannot map is printed with the exact reason; a new addon
+revision or a client-data change shows up as a coverage change in that report, not as
+silently wrong rows.
+
+## Moved out of dev-tools/wowdb2/README.md (2026-09-28 lean pass)
+
+### Under *Consumers*
+
+`compile_rotations.py` and `compile_gear.py` used to carry their own minimal WDC5
+reader; both now import this package, and their output was verified byte-identical
+across the change (roadmap item 51's evidence).
+
+### Under *What it knows*
+
+Roadmap item 51 (2026-09-26) is the reason it exists: "which item starts quest 26353" could
+not be answered from client data, and had to come from a comment in
+`local_sql_fixes/world/2026_09_26_01_world_quest_relations.sql`.
+
+That mapping is the only place where a file name is tied to its metadata, and the two do
+not always share a spelling — `LFGDungeons.db2` is `LfgDungeonsLoadInfo` /
+`LfgDungeonsMeta`, `Achievement_Category.db2` is `AchievementCategoryMeta` — so inferring
+the metadata name from the file name silently dropped every such table (this is how
+`LFGDungeons` was missed until item 49 needed it).
+
+### Under *Tests*
+
+(`pytest dev-tools/wowdb2/tests` works as well.)
+
+* `test_answer_item_quest_starter.py` — the question that started the tool: item
+  1357 → quest 26353 through `ItemSparse.StartQuestID`, plus the
+  `ItemEffect` → `SpellID` → `SpellEffect(Effect=150)` chain on real rows, plus a
+  pin that item 1357 has no item effect in this build.
+* `test_answer_lfg_random_pool.py` — roadmap item 49's fact through the CLI:
+  `find LFGDungeons --where TypeID=6` is 67 rows, every one `MapID=-1` (and the
+  TypeID histogram), so the LFG work can measure itself.
+
+`test_layouts_drift.py` also pins the store discovery itself: every
+`DB2Stores.cpp` declaration whose file exists must have a layout.
+
+## Moved out of local_sql_fixes/cpp/README.md (2026-09-28 lean pass)
+
+### Under *Historical note*
+
+The framework originally lived on a long-lived `bots` branch (commit
+`ef310a144b`, "Bots: server-side player bot framework (initial login
+milestone)") that diverged from `master` and had to be merged upstream on every
+update; that is why the *shipped* form moved to the patch series. The branch is
+back as a *development* form only — `master` in `trinitycore/` remains a clean
+fast-forward of `origin/master`, and the series remains the artifact a build
+consumes.
+
+### The dungeon run speaks the compiled guide, and stops walking its buttons (patches 0196/0197, 2026-09-29, items 202/203)
+
+Two changes to the guided dungeon run, both measured in The Stockade (The Stockade: LFG dungeon 12, instance map 34, 54-step guide, 6 kill steps, 28 tactic lines) and in Blackrock Depths: Detention Block for the second half.
+
+**The run had no voice.** The compiled guide reached each bot's own log (`AnnounceGuideTips`) and nothing else, so a real player grouped with the bots - every LFG fill - had a party that fought well and said nothing about the instance they were in. `Bot.Dungeon.GuideChat` (dist default 1, chat only) changes that: the puller (the tank, the march anchor) says the step's own line, and every tactic line is said by the *first* member holding the role it is addressed to - `TANK`/`HEALER`/`DAMAGE`, or the tank for a general or `EVERYONE` line. One speaker per role on purpose: three damage bots reading the same tactic is noise, not guidance. The send is the same `WorldPackets::Chat::Chat` + `Group::BroadcastPacket` the bots' `state goal` answer uses (`BotMgr::HandleGroupChat`), so a socket-less bot's own copy is dropped and a real session's is not; every line is also logged, because the headless slices have no chat frame to read it from.
+
+The text is data: `bot_guide_step.guide_text` (characters SQL `2026_09_29_02`, idempotent; compiler change in `tools/guide-compiler`), the guide's own words with its directives stripped (`|q`, `|goto`, `|only if`, `|scenariogoal`, `|grouprole`, colour codes), a `kill 1 <name>##<entry>` line's leading count and `##` suffix removed, and a tactic line's `|tip` payload. 20 311 dungeon rows carry it. The count strip is limited to the acquisition verbs on purpose: `Phase 2 will start` and `WAVE 3` are prose the line means to say, and 144 rows measure exactly that.
+
+**Two traps from the first live verification (slice `stockadechat`, 54 chat lines across two runs).** First, the announce sat *after* the done check, so an order the run arrived at already satisfied - the Stockade guide's duplicated `kill Lord Overheat` order 7 - was finished with no line while every other order was announced; the call now happens on entering the order (patch 0197), with the per-order guard keeping it to one line. Second, every line went through the tank, which is correct but means the healer/damage speaker path cannot be exercised by the Stockade - its 54-row guide carries only general tips (24) and `TANK,DAMAGE` ones (2); Gnomeregan's guide (healer/damage lines) is the one to use for that.
+
+**A `click` row with no object is not a step.** 417 of the 780 compiled dungeon `click` rows are Zygor's informational buttons - `Click here to skip Bael'Gar |confirm` - because the compiler hands the rest of the sentence after `Click` to `resolve_click_object` as an object name and finds nothing (the 137 that resolve are real `click <name>##<id>` lines). The run selected them by their coordinate and spent the 25 s arrival-hold on a button it could not press. They are now un-completable (`IsUncompletableGuideStep` covers `click` with no `gameobject_id`; `IsActionableGuideStep` is that predicate plus "a coordinate or a `kill`"), so they are logged once - `Bot 'Hadrian' skips guide step 1 ('click'): it names no object this world has, so the run cannot click it` - and the cursor moves on. Verified live in BRD: Detention Block (The Stockade's guide has no click rows at all): 3 skips, and `grep -c "walks the party to guide step [0-9]* ('click"` = 0 over 111 824 console lines.
+
+**A config key read on the hot path is a log bomb.** `Bot.Dungeon.GuideWalkTimeoutSeconds` was in the dist but not in `configs/worldserver.conf`, so one 643 s run wrote 26 854 `Missing name …` lines (~1000/min: `ConfigMgr` prints it on *every* `GetIntDefault`). Recorded for the next config audit (items 169/170): a `Bot.*` key the runtime reads per tick belongs in the live conf, not only in the dist.
+
+### The Stockade runs: the first all-bot boss kills, the completion that never exits, and the healer that never heals (2026-09-29, items 205/206/207)
+
+Three live runs, all all-bot (no human session), all in The Stockade, after item 204 gave every boss kill row its entry.
+
+**Run A (slice `stockade`, 643 s).** 8 pulls, 8 credited kills, 46 deaths, and the party's first credited boss kill: `Bot 'Levelbot' killed 'Lord Overheat' (entry 46264) in the dungeon run - kill 6 of the run` (the guide-kill counter on the walk lines goes non-zero for the first time). Hogger (46254) then died too - the LFG run reached `FINISHED_DUNGEON`, which only `OnDungeonEncounterDone` can set - but the killing blow was never credited and the party never left: the core's exit teleport was `Player Trailbot is being teleported out. Current Map 34 - Expected Map 34` (a same-map no-op), the janitor tore the claim down 60 s later, and the five bots stayed on map 34 while the self-queue afterwards saw `Only 1 of the 1 online bot(s)`. Randolph Moloch (46383) never died: the room is a 5-6 pack and `Bot.Dungeon.MaxPackSize = 3` refused it 21 984 times.
+
+**Run B (slice `stockadechat`, the chat build).** 4 finished steps, 5 kills, 37 deaths, every boss order given up after 60-78 s with `the party cannot get any closer to its point`; the chat worked exactly as designed. The wedge is the same cap, plus a party that corpse-recovers where it fell and walks back into the same fight.
+
+**What the two runs pin down.** (1) The dungeon is *finishable* - an all-bot party killed the final encounter - but the completion has no handshake: credit, loot, leave the group, leave the instance (item 205). (2) The boss-room pull cap is the binding constraint on which bosses can even be attempted (item 206). (3) The healer question is answerable now: the party's seated healer was a holy paladin and it emitted **zero** `heals '…' with rotation spell …` lines in 643 s and again in the second run, casting only on itself (`rotation cast spell 20473 on 'Hadrian'`), while disc/mistweaver/preservation heals do land (item 194) - so holy paladin's heal ladder or its selection is the gap (item 207).
+
+**Chromie Time, recorded so it is not re-litigated:** queuing a *Classic* dungeon on this client is gated by the Cataclysm timewalking campaign (record 5, mask 0x9) - the client ships no record whose own era is classic, so `Bot.ChromieTime.Expansion = "df"` refuses the dungeon (`6 outside its era`) and record 5 is the correct setting. The five bots had their timeline cleared so the framework re-entered it (`Bot 'Trailbot' entered Chromie Time 5 (cata) at level 30`).

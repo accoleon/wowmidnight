@@ -122,3 +122,32 @@ tools/guide-compiler/import-routes.sh --compile
 * **Next:** M3 - the generic objective engine (item/loot and use/gameobject
   objectives) plus a grinding fallback; M4 - class combat and travel, which the
   current auto-attack-only bot needs to survive higher-level mobs.
+
+**A dungeon body's boss rows resolve their creature entry from the name (roadmap
+item 204).** The dungeon parser keeps `##<entry>` where Zygor writes it
+(`kill 1 Viscous Fallout##7079`), but the outcome line it writes after the bosses
+(`Defeat Viscous Fallout |scenariogoal 24959`) carries no id — and a summon-only
+event boss carries none anywhere (`Defeat Grubbis |scenariogoal 24958`; Gnomeregan's
+Grubbis is 7361 with no `creature` row). A NULL `npc_id` makes the runtime unable to
+kill-gate the step, so `resolve_dungeon_npc_ids()` fills it against the world DB,
+with the same evidence order `resolve_click_object()` uses for gameobjects:
+
+1. a name exactly one `creature_template` entry carries — that entry (Grubbis 7361);
+2. a name several entries carry — the one whose `creature` row lies on the step's
+   own instance map, nearest its point within `GUIDE_NPC_SPAWN_MATCH_RADIUS`
+   (`Hogger`: 448 in Elwynn, 46254 in The Stockade → 46254);
+3. otherwise left NULL, counted, and named in `coverage.txt`
+   (`kill steps with no npc id: …`) — raid bosses whose many templates share a name
+   and have no spawn at all, and Zygor's prose ("the 4 enemies in the room").
+
+The fill runs before the cross-file dedup (which keys on `npc_id`), so a boss's
+id-less twin collapses into its id-bearing row and a compiled guide holds one kill
+row per boss per order.
+
+**`guide_text` is the guide's own line, for the run's chat (roadmap item 203).**
+`line_prose()` strips the directives (`|q`, `|goto`, `|only if`, `|scenariogoal`,
+`|grouprole`, the colour codes), a kill line's leading count and its `##` suffix,
+and keeps everything else verbatim — so `Press _I_ and queue for The Stockade`,
+`Follow the path`, `Click here to skip Bael'Gar` and a `|tip` payload all survive.
+The count strip is limited to the acquisition verbs on purpose: `Phase 2 will start`
+and `WAVE 3` are prose. `BotDungeonMgr::GuideChat` says it (`Bot.Dungeon.GuideChat`).

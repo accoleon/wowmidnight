@@ -1,13 +1,12 @@
 ---
 name: wow-bot-goals-questing
-description: BotGoal goals and the M1/M2 questing strategy. Read when changing bot goal routing or questing behaviour.
+description: `BotGoal` goals + the M1/M2 questing strategy (Zygor route tables, guide compiler, route/frontier). Read when changing bot goal routing or questing behaviour.
 ---
 
 ### Bot goals (`BotGoal`, patches 0007/0008)
 
-Every bot pursues exactly one **overarching goal** at a time, which is what its
-AI uses to decide what to do. The goal is represented by `enum class BotGoal`
-(in `src/server/game/Bots/BotMgr.h`):
+Every bot pursues one **overarching goal** (`enum class BotGoal`,
+`src/server/game/Bots/BotMgr.h`) that decides what its AI does:
 
 | Goal | Meaning | Current behaviour |
 |---|---|---|
@@ -17,99 +16,95 @@ AI uses to decide what to do. The goal is represented by `enum class BotGoal`
 | `Dungeoning` | Dungeon content | placeholder (roadmap) |
 | `PvPing` | Battlegrounds/arena/world PvP | placeholder (roadmap) |
 
-`BotMgr::GetBotGoal(Player*)` returns the bot's **persisted** goal. The goal is
-stored per character in `characters.character_bot_goal` (`guid`, `goal`) — created
-by `sql/updates/characters/master/2026_09_24_00_characters.sql` and applied by the
-worldserver auto-updater. `BotMgr` keeps an in-memory cache (`_botGoals`), loads it
-on login (`LoadBotGoal`) and writes it back via `SetBotGoalByName`/`SaveBotGoal`.
-If a bot has no stored goal it falls back to the level-derived default (`Leveling`
-below `sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL)`, else `None`); a `Leveling`
-goal is also reported as `None` once the bot reaches max level. A bot without a row
-is given (and persisted) the derived default on its next login, so the stored value
-and `state goal` stay consistent across restarts.
+`BotMgr::GetBotGoal(Player*)` returns the **persisted** goal, stored per character in
+`characters.character_bot_goal` (`guid`, `goal`;
+`sql/updates/characters/master/2026_09_24_00_characters.sql`). `BotMgr` caches it (`_botGoals`),
+loads on login (`LoadBotGoal`), writes back via `SetBotGoalByName`/`SaveBotGoal`. No stored goal ->
+the level-derived default (`Leveling` below `sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL)`, else
+`None`), persisted on the next login, so row and `state goal` agree across restarts; `Leveling` reads
+as `None` at max level. `BotAI::UpdateAI()` consults the goal each tick.
 
-`.bots goal <botname> <goal>` sets and persists the goal (works for offline bots
-too; accepts `none`, `leveling`/`level`, `raiding`/`raid`, `dungeoning`/`dungeon`,
-`pvping`/`pvp`). Setting the goal of a logged-in bot also updates the cache, so it
-answers `state goal` with the new value immediately without a relog. RBAC permission
-1005 (`RBAC_PERM_COMMAND_BOTS_GOAL`, installed by
-`sql/updates/auth/master/2026_09_24_00_auth.sql` → role 192 = GM level 3).
-`BotAI::UpdateAI()` consults the goal each tick, so the goal is what actually
-dictates the bot's behaviour.
+`.bots goal <botname> <goal>` sets and persists it (works offline; accepts `none`,
+`leveling`/`level`, `raiding`/`raid`, `dungeoning`/`dungeon`, `pvping`/`pvp`); a logged-in bot's cache
+updates too, so `state goal` answers without a relog. RBAC 1005 (`RBAC_PERM_COMMAND_BOTS_GOAL`,
+`sql/updates/auth/master/2026_09_24_00_auth.sql` -> role 192 = GM level 3).
 
-**`state goal` chat command.** Socket-less bots never receive packets, so they
-cannot process client chat themselves. Instead, `WorldSession::HandleChatMessage`
-(party and raid branches in `src/server/game/Handlers/ChatHandler.cpp`) calls
-`sBotMgr->HandleGroupChat(sender, group, msg)` right after broadcasting the
-message to the group. `HandleGroupChat`:
-
-1. ignores every message except exactly `state goal` (whitespace-trimmed,
-   case-insensitive);
-2. walks the group's members and picks those that are live bot sessions
-   (`WorldSession::IsBotSession()` + `BotMgr::IsBotLoggedIn`);
-3. for each, broadcasts a chat line **as that bot** in the channel the command
-   arrived on (`CHAT_MSG_PARTY` in a party, `CHAT_MSG_RAID` in a raid) reading
-   `My current goal is <goal>.`
-
-Only bots that are grouped/partied/raiding with the speaker answer — a bot with
-no group never sees the command. `.bots list` also prints each bot's current goal.
+**`state goal` chat command.** Bots never receive packets, so cannot process client chat.
+`WorldSession::HandleChatMessage` (party + raid branches,
+`src/server/game/Handlers/ChatHandler.cpp`) calls `sBotMgr->HandleGroupChat(sender, group, msg)` after
+broadcasting. `HandleGroupChat` ignores every message except exactly `state goal` (trimmed,
+case-insensitive), walks the group, picks live bot sessions (`WorldSession::IsBotSession()` +
+`BotMgr::IsBotLoggedIn`) and broadcasts a line **as that bot** in the arriving channel
+(`CHAT_MSG_PARTY`/`CHAT_MSG_RAID`) reading `My current goal is <goal>.` Only bots grouped with the
+speaker answer; `.bots list` also prints each bot's goal.
 
 ### Questing strategy (M1 + M2, 2026-09-24)
 
-The `leveling`/`questing` goal now **actually quests**: patch 0009 adds
-`BotGoal::Questing` and a `BotQuestMgr` controller that walks a hard-coded
-server-side route (M1). The full proposal and roadmap are in
-[`docs/bot-questing-strategy.md`](docs/bot-questing-strategy.md); the short version:
+Patch 0009 adds `BotGoal::Questing` and a `BotQuestMgr` controller walking a hard-coded server-side
+route (M1); full design and roadmap in
+[`docs/bot-questing-strategy.md`](docs/bot-questing-strategy.md).
 
-- The game client ships two optimized leveling-route addons — **RestedXP
-  (`RXPGuides`)** and **Zygor (`ZygorGuidesViewer`)**. Both are step lists of
-  `(go here) → (accept quest) → (kill/collect) → (turn in)`, i.e. exactly the
-  "what to do next" layer the bots lack.
-- A feasibility analysis found the routes are directly usable: **99.3 %** of the
-  guide quest ids (18 654 / 18 791) and **100 %** of the guide kill-NPC ids exist
-  in this server's `world` DB (`quest_template`, `creature_template`), with
-  `quest_objectives`/`creature_queststarter`/`creature_questender` present for most.
-- The guides are **licensed content**, so only our tooling is committed. A working
-  prototype compiler is in [`tools/guide-compiler/`](tools/guide-compiler/)
-  (`compile_guides.py`); it parses both formats, resolves faction/level bands,
-  emits normalized `routes.jsonl`/`routes.sql`, and reports DB coverage. Its output
-  (`build/guide-routes/`) is git-ignored and never redistributed.
-- Recommended architecture: **guides give the route, the server DB gives the
-  mechanics.** Offline compiler → `bot_guide*` tables → new `BotQuestMgr` +
-  `BotGoal::Questing` implemented by a `BotQuestMgr` state machine
-  (`SELECT → MOVE → INTERACT → FIGHT → LOOT → TURNIN`, with skip-if-done and a
-  grinding fallback). Accept/turn-in go through the real quest-giver handlers via
-  synthetic packets (same trick as the party-invite code); coordinates are resolved
-  server-side from `UiMapAssignment.db2` (`sUiMapAssignmentStore`) and
-  `DB2Manager::Zone2MapCoordinates`.
-- Milestones: **M0** compiler/schema → **M1** hand-authored Northshire route proving the
-  loop → **M2** compiler-driven racial-start route → **M3** generic objective engine +
-  fallback → **M4** travel/class combat → **M5** group/multibox → **M6** endgame and
-  the raiding/dungeoning/pvping goals.
-- **M1 done (patch 0009).** `BotQuestMgr` drives the real quest-giver handlers with
-  synthetic packets (`CMSG_QUEST_GIVER_ACCEPT_QUEST` / `CMSG_QUEST_GIVER_CHOOSE_REWARD`,
-  same trick as the invite path), walks to the NPCs with `MotionMaster`, faces the target
-  (`SetInFront`) so auto-attack lands, and kills the objective creatures. The hard-coded
-  route is the human-warrior Northshire chain (28766 "Beating Them Back!" → kill 6
-  Blackrock Worg, then 28774 "Lions for Lambs" → kill 8 Blackrock Spy). `Bot.Questing.Enabled`
-  gates it; `.bots goal <name> questing` selects it (alias `quest`).
-- **M2 done (2026-09-24, patch 0010):** the compiler output is imported (Zygor-only:
-  841 guides / 147,862 steps at the time; the same steps now come out as **645 guides** after a
-  later re-import collapsed the variant keys, and since patch 0064 *every* one of them is a
-  selectable route - see patch 0064) into
-  `characters.bot_guide_step`;
-  `local_sql_fixes/characters/2026_09_24_01_..._bot_guide_step.sql` +
-  `...02_..._bot_guide_map.sql` define the tables and the race/class/level → guide mapping.
-  `BotGuideMgr` loads them and `BotQuestMgr` executes the route (accept/kill/turnin/talk/
-  objective) using the real quest-giver handlers, skipping class/race variants it cannot
-  take and timing out unsupported steps. **Verified live:** Botwarrior ran the Zygor
-  `Human Starter` route from the DB through 28766/28774/28789/28797/28813/28823
-  (level 3→4), including an interaction objective and the unsupported item-use step being
-  skipped by the watchdog. RestedXP is no longer used.
-- **Critical core discovery (patch 0009):** a socket-less bot session never sends
+- **RestedXP (`RXPGuides`)** and **Zygor (`ZygorGuidesViewer`)** ship with the client as optimized
+  leveling routes; their ids resolve against this server's `world` DB.
+- Guides are **licensed content**, so only our tooling is committed: `tools/guide-compiler/`
+  (`compile_guides.py`) parses both, resolves faction/level bands, emits
+  `routes.jsonl`/`routes.sql` + DB coverage; `build/guide-routes/` is git-ignored, never
+  redistributed.
+- **Guides give the route, the server DB gives the mechanics**: offline compiler -> `bot_guide*`
+  tables -> `BotQuestMgr` + `BotGoal::Questing` state machine (`SELECT -> MOVE -> INTERACT -> FIGHT -> LOOT -> TURNIN`, skip-if-done, grinding fallback);
+  accept/turn-in use the real quest-giver handlers via synthetic packets, coordinates resolve
+  server-side (`DB2Manager::Zone2MapCoordinates`).
+- Milestones: **M0** compiler/schema -> **M1** hand-authored Northshire route -> **M2**
+  compiler-driven racial-start route -> **M3** generic objective engine + fallback -> **M4**
+  travel/class combat -> **M5** group/multibox -> **M6** endgame + raiding/dungeoning/pvping goals.
+- **M1 (patch 0009):** `BotQuestMgr` drives the real quest-giver handlers with synthetic packets
+  (`CMSG_QUEST_GIVER_ACCEPT_QUEST` / `CMSG_QUEST_GIVER_CHOOSE_REWARD`), moves with `MotionMaster`,
+  faces targets (`SetInFront`); the hard-coded Northshire route is 28766 -> 28774.
+  `Bot.Questing.Enabled` gates it; `.bots goal <name> questing` (alias `quest`) selects it.
+- **M2 (patch 0010):** the Zygor compiler output (841 guides / 147,862 steps then; **645 guides**
+  now after a re-import collapsed variant keys, and since patch 0064 every one is selectable) is
+  imported into `characters.bot_guide_step` by
+  `local_sql_fixes/characters/2026_09_24_01_..._bot_guide_step.sql` + `...02_..._bot_guide_map.sql`
+  (tables + race/class/level -> guide mapping). `BotGuideMgr` loads them, `BotQuestMgr` executes the
+  route via the real handlers, skipping untakeable class/race variants. Live: Botwarrior ran
+  `Human Starter` through 28766/28774/28789/28797/28813/28823 (level 3->4).
+- **Core discovery (0009):** socket-less bot sessions never send
   `CMSG_MOVE_INIT_ACTIVE_MOVER_COMPLETE`, so the client time-sync queue stays empty and
-  `PLAYER_LOCAL_FLAG_OVERRIDE_TRANSPORT_SERVER_TIME` was never set. `Player::CanNeverSee`
-  returns `true` for **every** object while that flag is unset, so a bot could path to a
-  creature but never select or attack it. `WorldSession::HandlePlayerLogin` now sets the
-  flag for `IsBotSession()`. Every future bot target/interaction feature depends on this.
+  `PLAYER_LOCAL_FLAG_OVERRIDE_TRANSPORT_SERVER_TIME` is unset - `Player::CanNeverSee` then returns
+  `true` for **every** object, so a bot could path to a creature but never select or attack it.
+  `WorldSession::HandlePlayerLogin` sets the flag for `IsBotSession()`.
 
+### Dungeon guides (item 49's guide slice, patches 0190-0197)
+
+The Zygor **dungeon** bodies (`Dungeon Guides\...`, parsed from every guide file, not a
+`Dungeons`-only one) compile into the same `bot_guide_step` table behind a new
+`bot_dungeon_guide(instance_map, source, guide)` key, plus the dungeon-only columns
+(`instance_map`, `floor`, `world_x/world_y` resolved from the `|goto` percentage through the client's
+`UiMapAssignment`, `arrive_radius`, `role`, `tip`, `outcome_id`, `guide_text`). `BotGuideMgr` loads a
+guide by the *instance map* the party stands on, not by the leveling route; `BotDungeonMgr` drives it.
+
+Data contract, when the compiler is next touched:
+
+- **A boss row's `npc_id` is resolved from its name where Zygor names none.** `kill 1 X##7079` carries
+  the entry verbatim, but the outcome line `Defeat X |scenariogoal 24959` carries none and a
+  summon-only event boss (Gnomeregan's `Grubbis`, 7361) has no id-bearing line at all. A NULL `npc_id`
+  makes the row un-killable (`BotDungeonMgr::GuideStepDone` kill-gates only through
+  `run.GuideKilled` + `step.NpcId`), so `resolve_dungeon_npc_ids` fills it: a name exactly one
+  `creature_template` entry carries wins (Grubbis), a name several carry is decided by its spawn on the
+  instance map (`Hogger` 448 Elwynn / 46254 Stockade), anything still ambiguous is left NULL and named
+  in `coverage.txt` rather than guessed at.
+- **`guide_text` is the guide's own words** - directives stripped (`|q`, `|goto`, `|only if`,
+  `|scenariogoal`, `|grouprole`, colour codes), a kill line's leading count and `##` suffix removed,
+  a tactic line's `|tip` payload. It is what the run's chat says. Leave prose numbers alone (`Phase 2`,
+  `WAVE 3`): the count strip is limited to the acquisition verbs.
+- **A `click` row whose object does not resolve is not a step.** 417 of the 780 compiled dungeon
+  `click` rows are Zygor's informational buttons (`Click here to skip Bael'Gar |confirm`); the runtime
+  logs and steps over them (`IsUncompletableGuideStep`) instead of walking to the point and holding.
+- The `(N step(s) of the guide's order followed so far)` number on a `walks the party to guide step …`
+  line is `run.GuideKilled.size()` - it is the cheap oracle for "has any guide-named creature died".
+
+Runtime policies that bite: `Bot.Dungeon.GuideChat` speaks the step and the role-addressed tactics
+(one speaker per role, the tank is the voice); `Bot.Dungeon.GuideWalkTimeoutSeconds` bounds a step
+with no progress; `Bot.Dungeon.MaxPackSize` decides which boss rooms can be opened at all (a room of
+5-6 refuses every pull at the default 3 - 21 984 pass-overs in one run, and the boss's step then times
+out at 8 yd).
