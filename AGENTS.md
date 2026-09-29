@@ -335,6 +335,16 @@ the run silently uses the proximity pack finder and is not the live stack's beha
   (The Stockade, LFG id 12) answers `Only 0/5 bots could be seated for the dungeon 12 queue: … 5 outside its era`.
   `.bots chromietime <bot> classic` is **refused** — no Chromie record's own era is classic; `cata` (record 5,
   mask `0x9`) is the timeline that covers it (2026-09-29).
+* **After editing a workflow tool, load it.** An unparseable `.omp/tools/*.ts` file does not error at the call
+  site — it simply **disappears from the `xd://` device list** while its siblings stay, and every `integrate`/
+  `check` invocation then fails with something that reads like a mistake in the caller. 2026-09-29: a backtick
+  left unescaped inside a template literal in `wow-integration.ts`'s refusal message made that tool vanish this
+  way; the fix is one character, the diagnosis was an hour.
+- **A compose re-stand can race its own container removal.** `up -d --force-recreate` can fail with
+  `container name … is already in use` while the old container is still being removed — and the name-holder is
+  the live container itself, not a slice (check `com.docker.compose.project`/`working_dir` before removing
+  anything). The promote's own verification can read `bots online: 0` from that window; re-check the banner,
+  the bot count and `StartedAt` after a minute before concluding an outage.
 - **A `characters` row is a snapshot, not live state.** TrinityCore writes it at specific points: the
   periodic save (`Player::Update` → `SaveToDB()`, `Player.cpp:1035`; interval `PlayerSaveInterval`,
   `worldserver.conf.dist:393`, 90000 ms, the first randomised to `[45 s, 135 s]`, `Player.cpp:18558`),
