@@ -58,7 +58,14 @@ CCACHE_VOLUME="${CCACHE_VOLUME:-wowmidnight-builder-ccache}"
 WORLD_CONTAINER="${WORLD_CONTAINER:-wowmidnight-worldserver}"
 BNET_CONTAINER="${BNET_CONTAINER:-wowmidnight-bnetserver}"
 DEPLOY_DIR="${DEPLOY_DIR:-$ROOT/build/deploy}"
-JOBS="${JOBS:-$(nproc)}"
+# One budget per builder, not one per host. Every slice gets its own builder (`wow-<slice>-builder`)
+# and asks for `nproc` threads by default, so N slices oversubscribe the CPU and jitter whatever a
+# *live run* is measuring; and since a cold build costs ~2,330 core-seconds, N of them cost N x that
+# however the jobs are split. 28 of 32 threads, divided by the builders actually up, floor 8.
+builders_up=$(docker ps --format '{{.Names}}' 2>/dev/null | grep -c -- '-builder$' || true)
+builders_up=$(( builders_up > 0 ? builders_up : 1 ))
+JOBS="${JOBS:-$(( 28 / builders_up ))}"
+if [ "$JOBS" -lt 8 ]; then JOBS=8; fi
 STAMP="$ROOT/build/.dev-loop-stamp"
 
 WATCH=0
@@ -145,6 +152,7 @@ ensure_builder() {
         -v "$CCACHE_VOLUME":/ccache \
         -e CCACHE_DIR=/ccache \
         -e CCACHE_SLOPPINESS=pch_defines,time_macros \
+        -e CCACHE_MAXSIZE=30G \
         -e GIT_OPTIONAL_LOCKS=0 \
         "$BUILDER_IMAGE" infinity >/dev/null
 }
@@ -199,6 +207,18 @@ configure_if_needed() {
     fi
 
     log "cmake configure (one-off, ~15 s; re-run adds changed flags, use --reset to wipe)"
+
+    # Clang bakes every input file's mtime/inode into the PCH, and a `git worktree add` stamps every
+    # header with its checkout time - so two slices produce different PCH bytes and the *shared*
+    # ccache can never hit the ~74% of objects that include it (measured 2026-09-29: 117,389,888 vs
+    # 117,389,912 bytes from md5-identical inputs and flags; the cache's lifetime hit rate was 6.96%).
+    # `-fno-pch-timestamp` makes the PCH reproducible, which is what lets a second slice reuse the
+    # first one's objects. GCC has no equivalent flag, so it is detected rather than assumed.
+    local pch_flags=""
+    if bexec c++ --version 2>/dev/null | grep -qi clang; then
+        pch_flags="-fno-pch-timestamp"
+    fi
+
     bexec cmake -S /src -B /build \
         -DWITH_WARNINGS=1 \
         -DWITH_WARNINGS_AS_ERRORS=1 \
@@ -211,6 +231,7 @@ configure_if_needed() {
         -DNOJEM=0 \
         -DBUILD_TESTING=0 \
         -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_CXX_FLAGS="$pch_flags" \
         -DCMAKE_C_COMPILER_LAUNCHER=ccache \
         -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
         -DCMAKE_INSTALL_PREFIX=bin/check_install \

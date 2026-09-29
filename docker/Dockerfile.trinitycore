@@ -28,7 +28,10 @@ ARG BUILD_TYPE=Release
 ARG BUILD_JOBS=0
 ARG BUILD_TESTING=0
 ARG USE_CCACHE=1
-ARG CCACHE_SIZE=5G
+# 30G, not the 5G default: every slice's builder shares this one cache volume, and at 5G it sat pinned
+# at its cap with 784 lifetime evictions (measured 2026-09-29), so the entries that make a second slice
+# cheap were being thrown away.
+ARG CCACHE_SIZE=30G
 
 WORKDIR /home/circleci/project
 
@@ -91,6 +94,7 @@ RUN --mount=type=cache,target=/home/circleci/.cache/ccache,uid=1001,gid=1002,sha
         -DNOJEM=0 \
         -DBUILD_TESTING="${BUILD_TESTING}" \
         -DCMAKE_BUILD_TYPE="${BUILD_TYPE}" \
+        -DCMAKE_CXX_FLAGS="-fno-pch-timestamp" \
         ${launcher} \
         -DCMAKE_INSTALL_PREFIX=bin/check_install \
         -DCMAKE_INSTALL_RPATH='$ORIGIN/../lib'; \
