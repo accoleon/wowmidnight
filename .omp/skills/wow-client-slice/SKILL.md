@@ -35,8 +35,8 @@ Screenshots and clips are images **you can read**: `read stacks/<name>/client-ev
 Recordings come out as `.mp4` (`./client.sh <name> record --seconds 20`) for anything that only
 shows in motion. Evidence survives `./stack.sh rm` (it is kept next to the logs).
 
-Display modes (`./client.sh <name> display headless|visible|host|wayland`, switching recreates the
-stack's game containers):
+Display modes (`./client.sh <name> display headless|visible|host|wayland|sway`, switching recreates
+the stack's game containers):
 
 | mode | what it is | use |
 |---|---|---|
@@ -44,6 +44,44 @@ stack's game containers):
 | `visible` | Xvfb **+ x11vnc** on `127.0.0.1:5901+` | agent drives, human watches over VNC - watching only, not playing |
 | `host` | a real window on the host's X display (`:0`) | human plays through XWayland; the agent can still screenshot that window and inject input |
 | `wayland` | a **native surface on the host compositor**, no X server in the container | **the human plays here**: no VNC, no XWayland hop. wine's `winewayland.drv` presents straight to KWin |
+| `sway` | a **headless sway compositor inside the container** (no X server, no XWayland) with the game rendering through `winewayland.drv` | the agent's cheap X-free mode: `shot` is `grim`, `record` is `wf-recorder`, `click` is `wlrctl`, keys/`type` go through `dotool` - ~8x less CPU than Xvfb.  See *The `sway` mode* below |
+
+### The `sway` mode (X-free, agent-driven)
+
+`./stack.sh new <name> --bots 2 --with-client --client-display sway` (or `./client.sh <name> display
+sway` on an existing client slice).  Everything the other modes' ops do exists here too, with the same
+verb names - `launch`, `enter-world`, `shot`, `record`, `key`, `type`, `click`, `status`, `logs`,
+`addon dump` - but different tools underneath, because there is no X server anywhere:
+
+| op | what runs | note |
+|---|---|---|
+| `shot` | `grim -o HEADLESS-1` | wlr-screencopy, the Wayland `import -window root` |
+| `record` | `wf-recorder -o HEADLESS-1` | h264 mp4, verified (74 frames / 5 s) |
+| `click x y` | `wlrctl pointer move -10000 -10000; move x y; click left\|middle\|right` | the virtual pointer is *relative* and rootless, so the click homes to 0,0 first.  Scoped to the slice's compositor |
+| `key`, `type` | `dotoolc` -> the FIFO `dotoold` reads -> `dotool` -> uinput | real evdev keycodes (`key k:103`); `key` takes the same xdotool-style names as the X11 modes, `type` opens the chat box and sends |
+| `enter-world` | `key Return`, falling back to a `wlrctl` click on Enter World (640,650) | `characters.online` is still the readiness signal |
+
+What to know before using it (each cost a round to find):
+
+* **Do not use `wtype`/`wlrctl keyboard type` for this client.**  `winewayland.drv` derives the Windows
+  scancode from the raw evdev keycode (`key2scan()`), while their synthetic keymap renumbers keys
+  positionally - `wtype -k Up` sends key 1 and wine reads scancode 0x01 = **Escape**.  It is not a
+  shifted-keysym problem and no layout setting fixes it.  uinput (`dotool`) is the path that works.
+* **Keys leak to the host desktop.**  uinput devices are kernel-global (no input namespace), so
+  `dotool`'s keys - and only those - also reach the host's KWin.  `wlrctl`/`grim`/`wayvnc` are scoped
+  to the slice's compositor.
+* **The container runs as root** in this mode (`dotoold`/`seatd`/`sway` need `/dev/uinput`, the seat
+  and the input nodes); `client.sh launch` drops the game back to `CLIENT_UID` with `setpriv`.  Files
+  the agent creates in the container (addon installs, logs) are root-owned.
+* **`ss -tnp` shows no process names when the exec is root** (the X11 modes ran as `CLIENT_UID`), so
+  readiness here reads *connection state* (`ss -tn state established`), not `grep Wow.exe`.
+* **A cold launch can take minutes** (the launcher's first patching pass after a container recreate);
+  warm relaunches connect in ~25 s.  Use `launch --wait 300` (or `--no-wait` and poll `status`).
+* The compositor config is `etc/sway/config.headless`: sway 1.10 rejects `mode 1280x720@60` (it needs
+  `@60Hz`), the cursor theme matters (an invisible pointer otherwise) and the game window must stay
+  floating + borderless so absolute click coordinates are stable.
+* The whole recipe, with the four requirements and their failure modes, is in `docs/dev-stacks.md` ->
+  *Client slice*.
 
 In `wayland` mode the client holds sockets to the host's `wayland-0` and the game's D3D12 swapchain
 reaches the compositor over dma-buf; but **the agent has no pixels and no input** there (Wayland

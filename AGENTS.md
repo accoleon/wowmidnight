@@ -87,7 +87,16 @@ Compose, per <https://trinitycore.info/install/Core-Installation/Docker>.
 > `docs/dev-stacks.md` -> *Client slice* explains why the portal must be an IP literal), so a bug
 > only a client can show - the LFG ready popup's role line, item 88 - is observable instead of
 > arguable. Verified end to end: character select and world entry in-container at 30 fps,
-> screenshots an agent can read.
+> screenshots an agent can read. **Display modes** (`--client-display <mode>`, or
+> `./client.sh <slice> display <mode>`): `headless` (Xvfb, the default), `visible` (Xvfb + x11vnc for
+> a watching human), `host` (a window on your own X display), `wayland` (a native surface on your
+> compositor - the human's, no agent pixels) and `sway`: a **headless sway compositor inside the
+> container**, no X server at all, the client rendering through `winewayland.drv` with `grim`/
+> `wf-recorder` for pixels and `wlrctl`/`dotool` for input - ~8x less CPU than Xvfb (13 % of a core
+> against 110 % at the character select) and the same `client.sh` verbs. Item 192; the four things it
+> needs (`GBM_BACKENDS_PATH`, `seatd` + `SEATD_VTBOUND=0`, the device cgroup, a uinput device on the
+> seat before the client starts) and the one caveat (uinput keys also reach your desktop) are in
+> `docs/dev-stacks.md` -> *Client slice*.
 
 | Component | Status |
 |---|---|

@@ -7110,6 +7110,47 @@ wf-recorder udev seatd` + from-source `ydotool` in the image, a compose override
 mounts above, `ydotoold` -> `seatd` -> `sway` in the entrypoint, and `grim`/`wf-recorder`/`wlrctl`
 behind the existing `shot|record|key|type|click` ops).
 
+**Third round: it is now a display mode (`--client-display sway`), and the research closed the
+open questions.** The four requirements above were wired into the slice tooling - `sway grim
+wf-recorder wtype wlrctl wayvnc udev seatd` plus a from-source `dotool` in
+`docker/Dockerfile.wowclient`, `stacks/compose.client-sway.yml` for the devices/cgroup/mounts,
+`dotoold` -> `seatd` -> `sway` in `docker/client-entry.sh`, and mode-aware `shot|record|key|type|click`
+in `client.sh`, with the compositor config at `etc/sway/config.headless` - and verified end to end in
+slice `wlprobe`: `launch` (25 s warm), `shot`, `enter-world` ("in world: Kath is online"), `key Down`
+(the character selection moved), `type '/run print(...)'` (the line appeared in the game's chat) and
+`record` (h264 1280x720, 74 frames).  Two of the round's early workarounds were *replaced* by
+better ones that the research found:
+
+* **The GBM backend needs no mount at all.**  Mesa's `libgbm` consults **only** the
+  `GBM_BACKENDS_PATH` env var (`src/gbm/main/backend.c`), and that value *replaces* the compiled-in
+  `$libdir/gbm`; the NVIDIA container runtime creates `gbm/nvidia-drm_gbm.so` next to the directory
+  it mounted `libnvidia-allocator.so.<ver>` from (`internal/discover/graphics.go`), which on an Arch
+  host is `/usr/lib/gbm` - while Debian's libgbm looks in `/usr/lib/x86_64-linux-gnu/gbm`.
+  `GBM_BACKENDS_PATH=/usr/lib/x86_64-linux-gnu/gbm:/usr/lib/gbm:/usr/lib64/gbm` in the entrypoint is
+  the whole fix (and it is what Apptainer does for the same reason); `nvidia-ctk cdi generate` has no
+  option for the GBM directory, and no loader variable can redirect it.  The bind mount is gone.
+* **The "shifted keysyms" are not shifted - the compositor's virtual keyboard is unusable for wine.**
+  `winewayland.drv` ignores keysyms for key events and derives the Windows scancode from the raw
+  keycode (`key2scan()` in `dlls/winewayland.drv/wayland_keyboard.c`: `UINT scan = key2scan(key)`,
+  with a `key2scan(keyc - 8)` path that matches wlroots' `wlr_keyboard_notify_key` doing
+  `keycode = event->keycode + 8`), while **wtype's synthetic keymap renumbers keys positionally**
+  (`<K1> = 9, <K2> = 10, …`) and then sends those small numbers: `wtype -k Up` sends key **1**, which
+  `key2scan()` reads as scancode 0x01 = **Escape**.  No `xkb`/layout setting can change that (wine uses
+  the keymap only for its `KBDTABLES`), `wtype` has no numeric-keycode option, and the same symptom is
+  reported for `xfreerdp`.  So keys go in through uinput, now with **`dotool`** (`dotoold` runs
+  `dotool` reading a FIFO, `dotoolc` writes actions in; actions name real keycodes: `key k:103`) -
+  chosen over `ydotool`, which the probe used and which is the same mechanism but with a daemon socket
+  and no raw-keycode syntax.
+* **The uinput leak is inherent** (Linux has no input namespace: `namespaces(7)`, the OCI spec's
+  devices array), and no compositor `EVIOCGRAB`s its devices (libinput's maintainer removed
+  grab-by-default; `libinput-debug-events --grab` is opt-in and libevdev calls grabbing "generally a
+  bad idea"), so `dotoold`'s events reach the host's KWin too - and an external grab would starve the
+  container's compositor as well.  What *scopes* injection is the compositor's virtual-input protocols
+  (the pointer path, `wlrctl`) or `libei`; hiding the device from the host's consumers
+  (`LIBINPUT_IGNORE_DEVICE`, or `ID_SEAT` + a stripped `uaccess` ACL, or disabling it in KWin over
+  D-Bus) works but also hides it from the slice's own libinput when `/run/udev` is shared, so the
+  honest record is: **the pointer is scoped, the keyboard is not**, and that is a property of uinput.
+
 One probe trap worth keeping: never `pkill -f <pattern>` in a script that also *contains* that
 pattern's text (launching `Burralis Game Launcher.exe` next to a `pkill -f` for it kills the script's
 own shell, rc 143) - `wineserver -k` instead.

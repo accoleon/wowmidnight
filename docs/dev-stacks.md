@@ -174,51 +174,101 @@ VNC, no XWayland hop. The other three are the agent's.
 | `host` | a real window on the host's X display (`:0`, X socket + cookie mounted) | a human plays through **XWayland**; the agent can still capture that window and inject input |
 | `wayland` | a **native surface on the host compositor**: no X server in the container at all, wine's `winewayland.drv` presents straight to KWin | the human plays at full quality with no encode/decode anywhere: `./client.sh <slice> display wayland` |
 
-#### An X-free client: a headless compositor *inside* the container (2026-09-28, roadmap item 192) - **verified**
+#### `sway`: an X-free client (a headless compositor *inside* the container)
 
-`--client-display` has a fourth option on paper - `sway` - whose whole point is that the client
-renders natively (wine's `winewayland.drv`) into a compositor *inside the container*, with no X server
-anywhere: the agent captures with `grim` (wlr-screencopy), records with `wf-recorder`, injects input
-over the compositor's virtual pointer/keyboard (`wlrctl`, `wtype`) or over `ydotool`, and a human
-watches *and drives* the same screen with `wayvnc`. Measured on the char-select screen: `Wow.exe` at
-**110 % of one core under Xvfb + X11 against 13 %** in this mode (550 jiffies/5 s vs 134 jiffies/10 s)
-- the direction item 192 recorded on the host compositor.
+`--client-display sway` gives the slice a way to run the client with **no X server anywhere**: wine
+renders through `winewayland.drv` into a headless sway compositor *in the container*, the agent
+captures with `grim` (wlr-screencopy) and records with `wf-recorder`, input goes in through the
+compositor's own virtual pointer (`wlrctl`) and through `dotool` (uinput) for keys, and the human's
+mode stays `wayland` (host compositor).  Measured on the character-select screen: `Wow.exe` at **13 %
+of one core against Xvfb + X11's 110 %** (134 jiffies/10 s vs 550 jiffies/5 s).
 
-It was probed end to end in slice `wlprobe` and it works, including input: an injected click on
-"Enter World" put a character in world (`characters.online = 1`), `ydotool`'s arrow keys moved the
-character selection, and `wlrctl`'s virtual pointer produced the game's own hover tooltip. Four
-things have to be right, and each cost a round:
+```bash
+./stack.sh new slice-x --bots 2 --with-client --client-display sway
+./client.sh slice-x launch && ./client.sh slice-x enter-world
+./client.sh slice-x shot --name look     # grim, the whole output
+./client.sh slice-x key Down             # evdev keycode through dotool
+./client.sh slice-x type '/run print("hi")'
+./client.sh slice-x click 640 650        # wlrctl: homes to 0,0 then moves absolutely
+./client.sh slice-x record --seconds 10  # wf-recorder -> mp4
+```
+
+The container runs as **root** in this mode (`dotoold`/`seatd`/`sway` all need things only root has
+here) and the game is dropped back to `CLIENT_UID` by `client.sh launch` via `setpriv`, because the
+Wine prefix belongs to that uid.
+
+##### The four things that have to be right (each cost a round)
 
 | # | requirement | the failure without it |
 |---|---|---|
-| 1 | **GPU-backed renderer**: bind the host's GBM backend over Mesa's search path, `GBM_BACKEND=nvidia-drm WLR_DRM_NO_MODIFIERS=1 WLR_RENDERER=vulkan WLR_RENDER_DRM_DEVICE=/dev/dri/renderD128` | with pixman (the fallback) the client cannot present at all: `vkd3d-proton … Surface is not supported for presentation` **493x**, against **0** under Xvfb. The NVIDIA container runtime installs `/usr/lib/gbm/nvidia-drm_gbm.so` (the host's Arch path) while Mesa's `libgbm` searches `/usr/lib/x86_64-linux-gnu/gbm/`, and that directory is a CDI mount point (read-only), so only a mount works: `-v /usr/lib/gbm/nvidia-drm_gbm.so:/usr/lib/x86_64-linux-gnu/gbm/nvidia-drm_gbm.so:ro` |
-| 2 | **libinput needs a libseat session**: run `seatd` with `SEATD_VTBOUND=0`, and point libseat at its socket (`SEATD_SOCK=/run/seatd.sock` - libseat looks in `$XDG_RUNTIME_DIR/seatd.sock` first, Debian's seatd serves `/run`) | `WLR_BACKENDS=headless` alone leaves the seat empty *by design* (wlroots builds only the listed backends); with `headless,libinput` libseat tries logind (**absent**, `Could not get primary session for user`), then seatd, which needs a **VT**: `Could not open tty0 to update VT: No such file or directory`, a container has no `/dev/tty*` - the session never activates (`Timeout waiting session to become active`), `failed to add backend 'libinput'` and sway dies. `SEATD_VTBOUND=0` is what makes a container work: seatd then reports `Added client 0 to seat0` / `Opened client 0 on seat0` |
-| 3 | **device cgroup for the created nodes**: `--device /dev/uinput --device-cgroup-rule 'c 13:* rwm'` (+ `-v /dev/input:/dev/input`, `-v /run/udev:/run/udev:ro`, `--group-add <host's input gid, 994 here>`) | `/dev/uinput` alone lets `ydotoold` create the device, but reading the kernel's `/dev/input/eventN` is denied: `dd: Operation not permitted`, even as root, and the device stays invisible to the container |
-| 4 | **a device on the seat before the client starts**: `ydotoold` (not packaged in trixie; built from source - `git cmake g++ pkg-config libevdev-dev scdoc`) creates a *persistent* uinput keyboard+pointer | a device-less seat is what made every earlier round look like "wine ignores input": `wtype`/`wlrctl` reach the compositor (a `bindsym F13 exec grim …` fires, `get_inputs`/`get_seats` are non-empty) but the wine client acts on nothing. With the device present at startup wine binds the seat's keyboard and pointer, and *then* the protocol paths work too |
+| 1 | **GPU-backed renderer.** wlroots must render on the GPU.  Mesa's `libgbm` consults **only** `GBM_BACKENDS_PATH` (it *replaces* the compiled-in `$libdir/gbm`), and the NVIDIA container runtime creates `gbm/nvidia-drm_gbm.so` **next to the directory it mounted `libnvidia-allocator.so.<ver>` from** - on an Arch host that is `/usr/lib/gbm`, while Debian's `libgbm` looks in `/usr/lib/x86_64-linux-gnu/gbm`.  The entrypoint therefore sets `GBM_BACKENDS_PATH=/usr/lib/x86_64-linux-gnu/gbm:/usr/lib/gbm:/usr/lib64/gbm`; **no mount is needed** (the earlier bind-mount workaround is gone, and it could not have been a symlink: that directory is a CDI mount point).  `nvidia-ctk cdi generate` has no option for the GBM directory, and `MESA_LOADER_DRIVER_OVERRIDE`/`LIBGL_DRIVERS_PATH`/`__EGL_VENDOR_LIBRARY_FILENAMES` cannot redirect it | with the pixman fallback the client cannot present at all: `vkd3d-proton … Surface is not supported for presentation` **493x**, against **0** under Xvfb |
+| 2 | **A libseat session for libinput.** `seatd` is started with `SEATD_VTBOUND=0` and `SEATD_SOCK=/run/seatd.sock` (libseat looks in `$XDG_RUNTIME_DIR/seatd.sock` first; Debian's seatd serves `/run`), and sway runs with `WLR_BACKENDS=headless,libinput` | `WLR_BACKENDS=headless` excludes libinput *by design* (wlroots builds exactly the listed backends).  With it added, libseat tries logind (**absent**: `Could not get primary session for user`) and then seatd, which needs a **VT** the container has not got (`Could not open tty0 to update VT`) - the session never activates, wlroots logs `failed to add backend 'libinput'` and sway exits |
+| 3 | **Device cgroup for the created nodes.** `--device /dev/uinput --device-cgroup-rule 'c 13:* rwm'`, plus `-v /dev/input:/dev/input`, `-v /run/udev:/run/udev:ro` and `--group-add $(getent group input \| cut -d: -f3)` | `/dev/uinput` alone lets `dotoold` create its device, but the kernel's `/dev/input/eventN` is denied (`dd: Operation not permitted`, even as root) and the device stays invisible to the container's libinput |
+| 4 | **A device on the seat *before* the client starts.** `dotoold` puts a persistent uinput keyboard+pointer on it | with a device-less seat, winewayland never binds the seat's input, so *every* injection path looks broken (the compositor receives the events - `swaymsg -t get_inputs` is non-empty, a `bindsym` fires - and the client acts on nothing) |
 
-Also: `mode 1280x720@60` is rejected by sway 1.10 ("Invalid mode refresh rate" - it needs `@60Hz`, or
-`resolution 1280x720`); the config that was used is [`etc/sway/config.headless`](../etc/sway/config.headless)
-(output mode, cursor theme, and `floating enable, border none` for the game window so the absolute
-pointer coordinates stay stable).
+sway's own config is [`etc/sway/config.headless`](../etc/sway/config.headless) (mounted read-only):
+the headless output's mode (**sway 1.10 rejects `mode 1280x720@60`, it needs `@60Hz`** - or
+`resolution 1280x720`), a cursor theme (without one the virtual pointer is invisible), and
+`floating enable, border none` for the game window so absolute pointer coordinates stay stable.
 
-**Input, measured** (all four paths, against the running client):
+##### Why the compositor's "virtual keyboard" cannot be used, and uinput can
 
-| path | scope | result |
+`wtype` (and `wlrctl keyboard type`) write to `zwp_virtual_keyboard_v1`, which is *wrong for wine* by
+construction, and this is the one finding of the mode's investigation that is a dead end rather than a
+missing knob: `winewayland.drv` **ignores keysyms for key events** - it derives the Windows scancode
+from the raw keycode number (`key2scan()` in
+[`dlls/winewayland.drv/wayland_keyboard.c`](https://gitlab.winehq.org/wine/wine/-/raw/master/dlls/winewayland.drv/wayland_keyboard.c):
+`UINT scan = key2scan(key)`, with a `key2scan(keyc - 8)` path that proves wl_keyboard key values are
+evdev codes, which wlroots' `wlr_keyboard_notify_key` (`keycode = event->keycode + 8`) confirms) -
+while **wtype uploads a synthetic keymap that renumbers keys positionally** (`<K1> = 9, <K2> = 10, …`)
+and then sends those small numbers: `wtype -k Up` sends key **1**, which `key2scan()` maps to scancode
+0x01 = **Escape**.  That is exactly the "shifted keysyms" this mode first showed, it is why no
+`xkb`/layout setting helped, and it also affects any keycode-based client (the same symptom is
+reported for `xfreerdp`).  Wine parses the keymap only for its `KBDTABLES` (VK→char), never for the
+keycode→scancode mapping.
+
+So keys go in through **uinput**: `dotool` (`dotoold` runs `dotool` reading a FIFO, `dotoolc` writes
+actions into it - one device alive for the whole session, no daemon socket), whose actions name real
+Linux keycodes (`key k:103`) and whose `type` types text.  `client.sh` keeps an
+xdotool-name → evdev-keycode table so `key Return`/`key alt+F4` still read the same as in the X11
+modes.  (The mode was first built with `ydotool`, which is the same uinput mechanism; dotool's raw
+keycode syntax and FIFO model replaced it.)
+
+##### Input, and the one caveat that is not a bug
+
+| path | scope | verdict |
 |---|---|---|
-| `ydotoold` + `ydotool key 103:1 103:0` | kernel-global (uinput) | works - the character selection moved two rows |
-| `ydotoold` + `ydotool mousemove --absolute …` / `click` | kernel-global (uinput) | works (same event path); **the only leaky one** |
-| `wtype -k …` | the container's compositor only | reaches the client (the game opened its menu on `wtype -k Up`) but the **keysyms arrive shifted** (Up was read as Escape) - a keymap nuance to fix before it replaces `ydotool`'s keycodes |
-| `wlrctl pointer move/click` | the container's compositor only | works - hover tooltip on the character row, and a click on "Enter World" entered the world |
+| `dotool` (uinput, `key k:<evdev code>`) | **kernel-global** | correct keys - the only path wine accepts; its events also reach the **host's** desktop |
+| `wlrctl` (virtual pointer) | the slice's compositor | correct pointer (hover tooltip verified; a click entered the world) and **no leak** |
+| `wtype` / `wlrctl keyboard type` | the slice's compositor | reaches the compositor, wrong keys for wine (above) |
+| `wayvnc` (a human, same protocols) | the slice's compositor | the documented viewer for this compositor; not wired into the mode yet |
 
-**The one caveat that is not a bug:** `ydotool` writes to a *kernel* input device, so its events are
-global - the host's desktop (KWin) sees the same keys and clicks, unlike Xvfb's XTEST, which is scoped
-to the virtual display. `wlrctl`/`wtype`/`wayvnc` are scoped to the slice's compositor (no leak), so
-an adopted mode would drive input with `wlrctl` and use `ydotoold` only for the *existence* of a
-device on the seat. Adopting the mode is plumbing, not research: `sway grim wtype wlrctl wayvnc
-wf-recorder udev seatd` + a from-source `ydotool` in `docker/Dockerfile.wowclient`, a
-`stacks/compose.client-sway.yml` with the devices/cgroup/mounts/env above, `ydotoold` → `seatd` →
-`sway` in `docker/client-entry.sh`, and `grim`/`wf-recorder`/`wlrctl` behind the existing
-`shot|record|key|type|click` ops.
+**The leak is inherent, not a bug in this setup**: Linux has no input namespace (see
+`namespaces(7)` and the OCI runtime spec - devices are nodes plus a cgroup allowlist), so a
+uinput device is global and every reader gets its events.  Compositors do **not** `EVIOCGRAB` their
+devices (libinput's maintainer removed grab-by-default; libinput's own `--grab` is an opt-in debug
+tool), so the host's KWin reads `dotoold`'s device too, and an external grab would starve the
+container's own compositor as well.  What does work, if the leak ever matters, is
+*hiding the device from the host's consumers* - a host udev rule
+setting libinput's `LIBINPUT_IGNORE_DEVICE=1` (documented for libinput; matches our device by name,
+`DOTOOL_KEYBOARD_NAME`), or `ID_SEAT` set to a dead seat plus stripping the `uaccess` ACL (the pattern
+Steam Input/wolf use) - but note a shared `/run/udev` means the slice's own libinput sees those
+properties too, so *hiding* it breaks the mode's own input; disabling just KWin's view of the device
+over D-Bus (`org.kde.KWin.InputDevice.enabled=false`) is host-only and per-device-instance.  The only
+mechanisms that *scope* injection instead of hiding it are the compositor's virtual-input protocols
+(which is why the pointer uses `wlrctl`) and `libei`/`xdg-desktop-portal` RemoteDesktop (KWin
+implements it; wine would have to consume it - it does not).  A VM is the isolation of last resort.
+
+##### Traps this mode added
+
+* **`ss -tnp` attributes sockets to processes only for the caller's own processes.**  The X11 modes
+  exec as `CLIENT_UID`, which is the game's uid, so `… | grep Wow.exe` worked; in this mode the execs
+  are root and `-p` prints no users at all (measured), so the readiness predicates read *connection
+  state* (`ss -tn state established`) instead - uid-independent.
+* the container is root here (`user: "0:0"` in `stacks/compose.client-sway.yml`), so files the agent
+  creates in the container (addon installs, logs) are root-owned in the slice's own tree.
+* `sway`'s IPC socket is per-process (`sway-ipc.<uid>.<pid>`): `client.sh` discovers it inside the
+  container rather than passing a path.
 
 What `wayland` needs, and what it costs:
 

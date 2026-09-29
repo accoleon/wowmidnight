@@ -8,12 +8,16 @@
 #   ./stack.sh new  <name> [options]       worktree + branch + stack, up and ready
 #          options: --bots N --max M --branch B --from REV --clone-data --with-bnetserver
 #                   --with-client     also stand up a headless game client for this slice
-#                   --client-display headless|visible|host|wayland
+#                   --client-display headless|visible|host|wayland|sway
 #                                     how that client is displayed: Xvfb only (default, agent-driven),
 #                                     Xvfb + VNC on 127.0.0.1 (agent-driven, a human can watch), a
-#                                     native window on the host's XWayland display, or a native
-#                                     Wayland surface on the host compositor (no VNC - the human's
-#                                     best-quality way to play; the agent has no pixels there)
+#                                     native window on the host's XWayland display, a native Wayland
+#                                     surface on the host compositor (no VNC - the human's best-quality
+#                                     way to play; the agent has no pixels there), or "sway": a
+#                                     *container-local* headless compositor, so the client renders
+#                                     through winewayland with no X server at all and the agent still
+#                                     gets pixels (grim) and input (wlrctl/dotool); see
+#                                     docs/dev-stacks.md -> Client slice for its four requirements
 #   ./stack.sh list                        every slice stack and its state
 #   ./stack.sh live                        the LIVE stack: ports, binary, drift
 #   ./stack.sh status <name>               containers, branch, boss of the tree
@@ -199,6 +203,7 @@ compose() { # compose <name> <compose args...>
         visible) files+=(-f "$STACKS/compose.client-vnc.yml") ;;
         host)    files+=(-f "$STACKS/compose.client-hostx.yml") ;;
         wayland) files+=(-f "$STACKS/compose.client-wayland.yml") ;;
+        sway)    files+=(-f "$STACKS/compose.client-sway.yml") ;;
     esac
     docker compose -p "wow-$name" --env-file "$(env_file "$name")" "${files[@]}" "$@"
 }
@@ -398,9 +403,20 @@ cmd_new() {
             *) die "unknown option for new: $1" ;;
         esac; shift
     done
-    case "$client_display" in headless|visible|host|wayland) ;; *) die "--client-display must be headless|visible|host|wayland";; esac
+    case "$client_display" in headless|visible|host|wayland|sway) ;; *) die "--client-display must be headless|visible|host|wayland|sway";; esac
     if [ "$client_display" = wayland ] && [ ! -S "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/${WAYLAND_DISPLAY:-wayland-0}" ]; then
         die "--client-display wayland needs a Wayland session (no socket at ${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/${WAYLAND_DISPLAY:-wayland-0})"
+    fi
+    client_input_gid=""
+    if [ "$client_display" = sway ]; then
+        # The X-free mode's host prerequisites, resolved here so the slice's .env carries them (the
+        # compose override joins the group; the GBM backend needs no mount at all - the entrypoint
+        # points Mesa's libgbm at it with GBM_BACKENDS_PATH).  See stacks/compose.client-sway.yml.
+        client_input_gid="$(getent group input 2>/dev/null | cut -d: -f3 || true)"
+        [ -n "$client_input_gid" ] || die "--client-display sway needs the host's 'input' group (the
+  /dev/input nodes dotoold creates are root:input and the container has to read them)."
+        [ -e /dev/uinput ] || die "--client-display sway needs /dev/uinput on this host (dotoold puts the
+  device on the compositor's seat that winewayland binds; without it the client ignores all input)."
     fi
 
     exists "$name" && die "stack '$name' already exists (./stack.sh rm $name first)"
@@ -527,6 +543,9 @@ CLIENT_X11_SOCK=${CLIENT_X11_SOCK:-/tmp/.X11-unix}
 WAYLAND_DISPLAY_NAME=${WAYLAND_DISPLAY:-wayland-0}
 CLIENT_WAYLAND_SOCKET=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/${WAYLAND_DISPLAY:-wayland-0}
 PROTON_TOOL=$PROTON_TOOL
+# --- the "sway" (X-free) display mode: host prerequisites resolved by stack.sh new / display ---
+CLIENT_INPUT_GID=$client_input_gid
+CLIENT_SWAY_CONFIG=./etc/sway/config.headless
 EOF
     sed -n '1,99p' "$(env_file "$name")" >/dev/null
 

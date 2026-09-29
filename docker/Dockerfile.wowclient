@@ -11,6 +11,26 @@
 # bookworm (2.36) cannot run it at all.
 #
 # Run it through ./client.sh (a slice) - see docs/dev-stacks.md "Client slice".
+#
+# Two stages: the final image also carries the *X-free* stack (sway + seatd + grim + wlrctl + wayvnc +
+# wf-recorder) and `dotool`, which Debian does not package - so it is built here from source (Go, the
+# libxkbcommon headers and scdoc all stay in this stage).
+#
+# Why dotool and not ydotool: both write to /dev/uinput (which is the *only* input path winewayland
+# accepts - it derives the Windows scancode from the raw evdev keycode, and the compositor's
+# virtual-keyboard protocol renumbers keycodes positionally, see docs/dev-stacks.md), but dotool
+#   * takes Linux keycode: `key k:103` - exactly what wine needs,
+#   * keeps one device alive for a whole session without a daemon socket: `dotoold` just runs
+#     `dotool` reading a FIFO and `dotoolc` writes actions into it,
+#   * names its devices (`DOTOOL_KEYBOARD_NAME`) and takes a layout (`DOTOOL_XKB_LAYOUT`).
+FROM debian:trixie-slim AS dotool
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        git golang-go gcc libc6-dev pkg-config libxkbcommon-dev scdoc ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && git clone --depth 1 https://git.sr.ht/~geb/dotool /src \
+    && cd /src && ./build.sh
+
 FROM debian:trixie-slim
 
 ENV DEBIAN_FRONTEND=noninteractive \
@@ -30,6 +50,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     # wine's winewayland.so links it, and without it the Wayland driver cannot load at all - with
     # winex11.drv disabled (which this mode does) the client then has no display driver and dies.
     libwayland-bin wayland-utils weston libgles2 libxkbregistry0 \
+    # The X-free "sway" display mode: a container-local headless compositor.  sway renders with
+    # wlroots (headless + libinput), grim captures over wlr-screencopy, wf-recorder records, wtype and
+    # wlrctl inject over the compositor's virtual-keyboard/pointer protocols, wayvnc is the human's
+    # viewer (same protocols, so it needs no uinput either), udev gives libinput the device properties
+    # it needs, and seatd is the seat provider libseat talks to (logind is absent in a container and
+    # plain seatd wants a VT, hence SEATD_VTBOUND=0 in the entrypoint).  xcursor themes: the virtual
+    # pointer is invisible without one.
+    sway grim wf-recorder wtype wlrctl wayvnc udev seatd xcursor-themes \
     # Vulkan loader + tools (the NVIDIA ICD is injected by CDI; mesa-vulkan-drivers is the
     # llvmpipe fallback and makes `vulkaninfo` usable inside the container for diagnosis)
     libvulkan1 vulkan-tools mesa-vulkan-drivers \
@@ -52,6 +80,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN dpkg --add-architecture i386 && apt-get update \
     && apt-get install -y --no-install-recommends libc6:i386 libstdc++6:i386 \
     && rm -rf /var/lib/apt/lists/*
+
+COPY --from=dotool /src/dotool /src/dotoolc /src/dotoold /usr/local/bin/
+
+# The compositor config is *not* baked in: `etc/sway/config.headless` is mounted read-only by
+# stacks/compose.client-sway.yml, so it stays editable in the repository.
+
+# dotool links libxkbcommon (already present for wine's winewayland.drv) and ships its udev rule for
+# group `input` access to /dev/uinput - irrelevant here, the mode runs the container as root.
 
 COPY client-entry.sh /usr/local/bin/client-entry.sh
 RUN chmod +x /usr/local/bin/client-entry.sh

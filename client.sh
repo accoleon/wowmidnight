@@ -58,7 +58,7 @@ EDIR="$STACKS/$slice/client-evidence"         # screenshots, clips, dumps
 LOGS="$CDIR/_retail_/Logs"
 RES="${CLIENT_RESOLUTION:-1280x720}"
 PORTAL="${CLIENT_PORTAL:-127.0.0.1}"
-MODE="${CLIENT_DISPLAY_MODE:-headless}"          # headless | visible | host | wayland (stack.sh --client-display)
+MODE="${CLIENT_DISPLAY_MODE:-headless}"          # headless | visible | host | wayland | sway (stack.sh --client-display)
 VNC_PORT="${CLIENT_VNC_PORT:-5900}"
 WL_DISPLAY="${WAYLAND_DISPLAY_NAME:-wayland-0}"
 FILES="$CDIR/_retail_"
@@ -70,6 +70,7 @@ compose_files() {
         visible) printf '%s\n' -f "$STACKS/compose.client-vnc.yml" ;;
         host)    printf '%s\n' -f "$STACKS/compose.client-hostx.yml" ;;
         wayland) printf '%s\n' -f "$STACKS/compose.client-wayland.yml" ;;
+        sway)    printf '%s\n' -f "$STACKS/compose.client-sway.yml" ;;
     esac
 }
 
@@ -91,10 +92,25 @@ compose() {
     docker compose -p "wow-$slice" --env-file "$ENVF" "${files[@]}" "$@"
 }
 
-# Everything inside the container runs as this host user, and `docker exec` does not inherit the
-# service's run-time environment - so HOME/XDG_RUNTIME_DIR/WINEPREFIX have to be passed every time.
-cx() { docker exec -i -e HOME=/state/home -e DISPLAY=:99 -e XDG_RUNTIME_DIR=/state/xdg \
-          -e WINEPREFIX=/prefix/pfx -e WINEDEBUG=-all "$CONTAINER" bash -lc "$*"; }
+# Everything inside the container runs as this host user (or as root in "sway" mode, where dotoold,
+# seatd and the compositor need /dev/uinput, the seat and the input nodes), and `docker exec` does not
+# inherit the service's run-time environment - so HOME/XDG_RUNTIME_DIR/WINEPREFIX and the mode's own
+# display variables have to be passed every time.
+cx() {
+    local envs=(-e HOME=/state/home -e XDG_RUNTIME_DIR=/state/xdg \
+                -e WINEPREFIX=/prefix/pfx -e WINEDEBUG=-all)
+    if [ "$MODE" = sway ]; then
+        # no X server anywhere: DISPLAY must be empty or wine looks for one, and the compositor's own
+        # variables have to be set for every exec (grim, wlrctl, dotoolc, swaymsg)
+        envs+=(-e DISPLAY= -e WAYLAND_DISPLAY=wayland-1 -e DOTOOL_PIPE=/state/xdg/dotool-pipe)
+    else
+        envs+=(-e DISPLAY=:99)
+    fi
+    docker exec -i "${envs[@]}" "$CONTAINER" bash -lc "$*"
+}
+
+# sway's IPC socket is per-process (sway-ipc.<uid>.<pid>), so it is discovered inside the container.
+sway_cx() { cx "export SWAYSOCK=\$(ls -t /state/xdg/sway-ipc.* 2>/dev/null | head -1); $*"; }
 
 wtf_set() { # wtf_set <KEY> <VALUE> - exactly one line per key
     local f="$FILES/WTF/Config.wtf" k="$1" v="$2"
@@ -116,7 +132,75 @@ free_vnc_port() {
     done
     die "no free VNC port in 5901..5999"
 }
-processes() { cx 'ps -e -o comm= | grep -iE "^(Wow|Burralis|wineserver|Xvfb)" | sort -u | tr "\n" " "'; }
+processes() { cx 'ps -e -o comm= | grep -iE "^(Wow|Burralis|wineserver|Xvfb|sway|dotoold|dotool|seatd)" | sort -u | tr "\n" " "'; }
+
+# --- keyboard and pointer for the X-free mode ------------------------------------------------------
+# The X11 modes inject with xdotool (keysyms); there is no X server in the "sway" mode, and the
+# compositor's virtual keyboard is *wrong for wine*: winewayland.drv ignores keysyms and derives the
+# Windows scancode from the raw evdev keycode (`key2scan()` in winewayland.drv/wayland_keyboard.c),
+# while wtype's synthetic keymap renumbers keys positionally and sends those numbers - `wtype -k Up`
+# sends key 1, which wine maps to scancode 0x01 = Escape (that is the "shifted keysyms" this mode first
+# showed; wtype has no option to send a real keycode, and no layout setting changes it).
+# So keys go in through **dotool**, whose actions name Linux keycodes exactly (`key k:103`), over the
+# FIFO dotoold keeps open - one uinput device for the whole session.  dotool writes to a *kernel*
+# device, so its events reach the host desktop as well (there is no input namespace on Linux; the
+# pointer below avoids that by using the compositor's own protocol instead).
+dotool_do() { # dotool_do <actions...>  (one action per line, e.g. 'key k:103' / 'type hi')
+    local actions
+    actions="$(printf '%s\n' "$@")"
+    cx "printf '%s\n' $(printf '%q' "$actions") | dotoolc && echo injected"
+}
+# Linux evdev keycodes, which is what dotool's k: prefix and wine both speak
+
+evdev_key() { # evdev_key <xdotool-style name> -> keycode, or nothing when unknown
+    local k="${1,,}"
+    case "$k" in
+        escape|esc) echo 1 ;; return|enter) echo 28 ;; space) echo 57 ;; tab) echo 15 ;;
+        backspace) echo 14 ;; delete|del) echo 111 ;; insert) echo 110 ;;
+        up) echo 103 ;; down) echo 108 ;; left) echo 105 ;; right) echo 106 ;;
+        home) echo 102 ;; end) echo 107 ;; pageup|prior) echo 104 ;; pagedown|next) echo 109 ;;
+        shift) echo 42 ;; ctrl|control) echo 29 ;; alt) echo 56 ;; super|meta|win) echo 125 ;;
+        f1) echo 59 ;; f2) echo 60 ;; f3) echo 61 ;; f4) echo 62 ;; f5) echo 63 ;; f6) echo 64 ;;
+        f7) echo 65 ;; f8) echo 66 ;; f9) echo 67 ;; f10) echo 68 ;; f11) echo 87 ;; f12) echo 88 ;;
+        f13) echo 183 ;;
+        0) echo 11 ;; 1) echo 2 ;; 2) echo 3 ;; 3) echo 4 ;; 4) echo 5 ;; 5) echo 6 ;; 6) echo 7 ;;
+        7) echo 8 ;; 8) echo 9 ;; 9) echo 10 ;;
+        a) echo 30 ;; b) echo 48 ;; c) echo 46 ;; d) echo 32 ;; e) echo 18 ;; f) echo 33 ;; g) echo 34 ;;
+        h) echo 35 ;; i) echo 23 ;; j) echo 36 ;; k) echo 37 ;; l) echo 38 ;; m) echo 50 ;; n) echo 49 ;;
+        o) echo 24 ;; p) echo 25 ;; q) echo 16 ;; r) echo 19 ;; s) echo 31 ;; t) echo 20 ;; u) echo 22 ;;
+        v) echo 47 ;; w) echo 17 ;; x) echo 45 ;; y) echo 21 ;; z) echo 44 ;;
+        # a bare number is taken as a raw keycode, so anything not named above stays reachable
+        *[!0-9]*) return 1 ;;
+        *) echo "$k" ;;
+    esac
+}
+inject_key() { # inject_key Return | Down | k:103
+    local kc
+    kc="$(evdev_key "$1")" || die "unknown key '$1' - name an xdotool-style key or k:<evdev keycode>"
+    [ -n "$kc" ] || die "unknown key '$1' - name an xdotool-style key or k:<evdev keycode>"
+    dotool_do "key k:$kc"
+}
+inject_chord() { # inject_chord alt+F4 -> dotool's own chord syntax (modifiers by name, key by keycode)
+    local chord="$1" mods=() keys=() part kc
+    local IFS='+'; local -a parts=()
+    read -r -a parts <<<"$chord"
+    for part in "${parts[@]}"; do
+        case "${part,,}" in
+            shift|ctrl|control|alt|altgr|super|meta|win) mods+=("$(evdev_key "$part")") ;;
+            *) keys+=("$(evdev_key "$part")") ;;
+        esac
+    done
+    for kc in "${mods[@]}" "${keys[@]}"; do
+        [ -n "$kc" ] || die "unknown key in chord '$chord' - name xdotool-style keys or k:<keycode>"
+    done
+    [ "${#keys[@]}" -gt 0 ] || die "chord '$chord' has no non-modifier key"
+    local mods_chord="" key_chords=()
+    for kc in "${mods[@]}"; do
+        case "$kc" in 42) mods_chord+="shift+" ;; 29) mods_chord+="ctrl+" ;; 56) mods_chord+="alt+" ;; 125) mods_chord+="super+" ;; esac
+    done
+    for kc in "${keys[@]}"; do key_chords+=("${mods_chord}k:$kc"); done
+    dotool_do "key ${key_chords[*]}"
+}
 
 # --- readiness ---------------------------------------------------------------------------------
 # The client's own Logs/*.log are NOT usable for this: it flushes most of them only at exit (only
@@ -125,10 +209,17 @@ processes() { cx 'ps -e -o comm= | grep -iE "^(Wow|Burralis|wineserver|Xvfb)" | 
 # Aurora.log/General.log/Client.log, which is exactly what made the first version of this script
 # report "did not reach character select" for a client that had. Readiness therefore comes from the
 # sockets the client holds, from the servers' logs, and from the DB - all of which do flush.
+# `ss -tnp` attributes sockets to processes only for the *caller's own* processes: in the X11 modes
+# every exec runs as CLIENT_UID, which is also the game's uid, so `grep Wow.exe` worked - in "sway" mode
+# the container is root (dotoold/seatd/sway need it) and `-p` prints no users at all (measured).  So
+# the predicates read the *connection state* instead, which is uid-independent: an ESTABLISHED socket
+# to 8185 is the client's world session (a LISTEN on 8185 is the server's).
 sockets() {
-    cx 'ss -tnp 2>/dev/null | grep Wow.exe | grep -oE ":(1119|8181|8185)" | sort -u | tr -d ":" | tr "\n" " "'
+    cx 'ss -tn state established 2>/dev/null | grep -oE ":(1119|8181|8185)" | sort -u | tr -d ":" | tr "\n" " "'
 }
-world_socket() { cx 'ss -tnp 2>/dev/null | grep Wow.exe | grep -c ":8185" 2>/dev/null || true'; }
+world_socket() {
+    cx "ss -tn state established '( sport = :8185 or dport = :8185 )' 2>/dev/null | grep -c ESTAB || true"
+}
 logged_in() { [ "$(world_socket | tr -dc 0-9)" -gt 0 ] 2>/dev/null; }
 in_world() { # a character on the client's own game account is *in the world* (characters.online)
     [ "${CLIENT_ACCOUNT_ID:-0}" != "0" ] || return 1
@@ -164,6 +255,10 @@ status)
         if [ "$MODE" = wayland ]; then
             info "wayland  : ${WAYLAND_DISPLAY_NAME:-wayland-0} via $(cx 'printf %s "$XDG_RUNTIME_DIR"')$([ "$(cx '[ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ] && echo yes' 2>/dev/null)" = yes ] && printf ' (socket ok)' || printf ' (SOCKET MISSING)')"
             info "globals  : $(cx 'wayland-info 2>/dev/null | grep -c "^interface:" || true') interface(s) from the host compositor"
+        elif [ "$MODE" = sway ]; then
+            info "compositor: $(sway_cx 'wayland-info 2>/dev/null | grep -c "^interface:" || true') globals, $(sway_cx '[ -n "$SWAYSOCK" ] && echo "ipc ok" || echo "IPC MISSING"')"
+            info "seat     : $(sway_cx "swaymsg -t get_seats 2>/dev/null | tr -d ' \n' | cut -c1-120")"
+            info "inputs   : $(sway_cx "swaymsg -t get_inputs 2>/dev/null | grep -c '\"identifier\"' || true") device(s)  $RES"
         else
             info "display  : $(cx 'xdpyinfo | /usr/bin/sed -n "1p"')  $RES"
         fi
@@ -202,21 +297,32 @@ display)
                       info "the agent has no pixels or input here (Wayland forbids it); it reads state via status/logs/addon dump" ;;
             visible)  info "agent-driven on Xvfb; watch over VNC: vncviewer 127.0.0.1:$VNC_PORT (fine for watching, poor for playing - prefer 'wayland' to play)" ;;
             host)     info "the client draws into a window on ${CLIENT_DISPLAY_TARGET:-:0} through XWayland; the agent can screenshot that window" ;;
+            sway)     info "X-free: the client renders through winewayland into a headless sway inside the container; the agent uses grim/wf-recorder/wlrctl (+dotool keys) and there is no X server at all" ;;
             headless) info "agent-only: screenshots and input come from ./client.sh; to play it yourself: ./client.sh $slice display wayland" ;;
         esac
         exit 0
     fi
     new="$1"; shift || true
-    case "$new" in headless|visible|host|wayland) ;; *) die "display must be headless|visible|host|wayland" ;; esac
+    case "$new" in headless|visible|host|wayland|sway) ;; *) die "display must be headless|visible|host|wayland|sway" ;; esac
     if [ "$new" = host ] && [ ! -r "${CLIENT_XAUTHORITY:-/nonexistent}" ]; then
         info "warning: X cookie ${CLIENT_XAUTHORITY:-unset} is not readable - host mode needs it (set XAUTHORITY and retry)"
     fi
     if [ "$new" = wayland ] && [ ! -S "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/${WAYLAND_DISPLAY:-wayland-0}" ]; then
         die "no Wayland socket at ${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/${WAYLAND_DISPLAY:-wayland-0} - is this shell in the Wayland session?"
     fi
+    if [ "$new" = sway ]; then
+        # The host prerequisites, resolved on the switch as well (a slice created in another mode has
+        # no values yet) - the same ones stack.sh new resolves for --client-display sway, and
+        # stacks/compose.client-sway.yml explains what each is for.  The GBM backend needs no value:
+        # the entrypoint finds it with GBM_BACKENDS_PATH.
+        [ -e /dev/uinput ] || die "the 'sway' mode needs /dev/uinput on the host (dotoold puts a device on the seat)"
+        CLIENT_INPUT_GID="$(getent group input 2>/dev/null | cut -d: -f3 || true)"
+        info "sway prerequisites: /dev/uinput ok, input group ${CLIENT_INPUT_GID:-unknown}"
+    fi
     log "Switching display mode: $MODE -> $new (this recreates the stack's game containers)"
     for k in CLIENT_DISPLAY_MODE CLIENT_VNC_PORT CLIENT_DISPLAY_TARGET CLIENT_XAUTHORITY \
-             WAYLAND_DISPLAY_NAME CLIENT_WAYLAND_SOCKET; do
+             WAYLAND_DISPLAY_NAME CLIENT_WAYLAND_SOCKET CLIENT_SWAY_CONFIG \
+             CLIENT_INPUT_GID; do
         grep -vE "^${k}=" "$ENVF" > "$ENVF.tmp" 2>/dev/null || true
         mv "$ENVF.tmp" "$ENVF"
     done
@@ -227,6 +333,8 @@ display)
         printf 'CLIENT_XAUTHORITY=%s\n'     "${XAUTHORITY:-$HOME/.Xauthority}"
         printf 'WAYLAND_DISPLAY_NAME=%s\n'  "${WAYLAND_DISPLAY:-wayland-0}"
         printf 'CLIENT_WAYLAND_SOCKET=%s\n' "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/${WAYLAND_DISPLAY:-wayland-0}"
+        printf 'CLIENT_SWAY_CONFIG=%s\n'   "./etc/sway/config.headless"
+        printf 'CLIENT_INPUT_GID=%s\n'     "${CLIENT_INPUT_GID:-}"
     } >> "$ENVF"
     # Two passes on purpose: this process read the mode from the .env before the rewrite, so the
     # recreate must happen in a process that *starts* with the new value (compose picks the extra
@@ -240,6 +348,13 @@ display)
 
 vnc)
     shift || true
+    if [ "$MODE" = sway ]; then
+        die "the 'sway' display mode publishes no VNC port.  The compositor the client renders into is
+  inside the slice, so a viewer would have to be 'wayvnc' started in the container plus a published
+  port - see docs/dev-stacks.md -> Client slice (the recipe lists wayvnc; it speaks the same
+  virtual-input protocols, so a human can watch *and* drive).  For a human at the keyboard use
+  ./client.sh $slice display wayland, which is better quality anyway."
+    fi
     [ "$MODE" = visible ] || die "this slice is in '$MODE' display mode (./client.sh $slice display visible)"
     if docker exec -i "$CONTAINER" bash -lc 'pgrep -x x11vnc >/dev/null'; then
         info "x11vnc is running inside the container"
@@ -264,11 +379,17 @@ launch)
     done
     [ "$(state)" = "running" ] || { compose up -d client >/dev/null; sleep 3; }
     log "Launching the game client -> $portal"
+    # In "sway" mode the container runs as root (dotoold/seatd/sway need /dev/uinput, the seat and the
+    # input nodes) while the game must own its Wine prefix, so it is dropped back to CLIENT_UID here.
+    launch_as=""
+    if [ "$MODE" = sway ]; then
+        launch_as="setpriv --reuid=${CLIENT_UID:-1000} --regid=${CLIENT_GID:-1000} --clear-groups"
+    fi
     wtf_set portal "$portal"
     printf '%s\n%s\n' "$CLIENT_ACCOUNT_NAME" "$CLIENT_ACCOUNT_PASS" > "$FILES/login.txt"
     mkdir -p "$EDIR"
     rm -f "$LOGS"/*.log "$LOGS"/*.log.old           # a stale log must not satisfy the readiness wait
-    cx "cd /game/_retail_ && nohup /usr/share/steam/compatibilitytools.d/proton-cachyos-slr/files/bin/wine \
+    cx "cd /game/_retail_ && nohup ${launch_as} /usr/share/steam/compatibilitytools.d/proton-cachyos-slr/files/bin/wine \
         'Burralis Game Launcher.exe' --portal $portal </dev/null >/state/launcher.log 2>&1 & echo started"
     if [ "$wait_s" = 0 ]; then info "not waiting (--no-wait); watch with: ./client.sh $slice logs --which general"; exit 0; fi
     log "Waiting up to ${wait_s}s for the character screen"
@@ -289,11 +410,17 @@ shot)
     shift || true
     label=client; while [ $# -gt 0 ]; do case "$1" in --name) label="${2:?}"; shift ;; *) die "unknown option for shot: $1" ;; esac; shift; done
     mkdir -p "$EDIR"
-    # In "host" display mode the X display is the human's own desktop, so capture the game window
-    # rather than the whole screen; in headless/VNC mode the display *is* the client.
-    cx 'if [ -n "$(xdotool search --name "World of Warcraft" 2>/dev/null | head -1)" ]; then \
-            xdotool search --name "World of Warcraft" | tail -1 | xargs -r -I{} import -window {} /tmp/shot.png; \
-        else import -window root /tmp/shot.png; fi'
+    if [ "$MODE" = sway ]; then
+        # grim speaks wlr-screencopy: the Wayland counterpart of `import -window root`, and the whole
+        # output *is* the client (the game window is the only toplevel)
+        cx 'grim -o HEADLESS-1 /tmp/shot.png'
+    else
+        # In "host" display mode the X display is the human's own desktop, so capture the game window
+        # rather than the whole screen; in headless/VNC mode the display *is* the client.
+        cx 'if [ -n "$(xdotool search --name "World of Warcraft" 2>/dev/null | head -1)" ]; then \
+                xdotool search --name "World of Warcraft" | tail -1 | xargs -r -I{} import -window {} /tmp/shot.png; \
+            else import -window root /tmp/shot.png; fi'
+    fi
     out="$EDIR/$(date +%Y%m%d-%H%M%S)-$label.png"
     docker cp "$CONTAINER:/tmp/shot.png" "$out" >/dev/null
     printf '%s  (%s)\n' "$out" "$(identify -format '%wx%h %b' "$out" 2>/dev/null || echo 'size unknown')"
@@ -305,8 +432,14 @@ record)
     while [ $# -gt 0 ]; do case "$1" in --seconds) secs="${2:?}"; shift ;; --fps) fps="${2:?}"; shift ;; *) die "unknown option for record: $1" ;; esac; shift; done
     mkdir -p "$EDIR"
     log "Recording ${secs}s of the client display at ${fps} fps"
-    cx "ffmpeg -hide_banner -loglevel error -y -f x11grab -video_size $RES -framerate $fps -i :99 -t $secs \
-        -c:v libx264 -preset veryfast -crf 28 -pix_fmt yuv420p /tmp/rec.mp4 && echo recorded"
+    if [ "$MODE" = sway ]; then
+        # wf-recorder is grim's recording sibling (wlr-screencopy + ffmpeg); it finalizes on SIGINT,
+        # which is what `timeout -s INT` sends
+        cx "timeout -s INT $secs wf-recorder -o HEADLESS-1 -f /tmp/rec.mp4 -c libx264 -r $fps >/tmp/wf-recorder.log 2>&1; echo recorded"
+    else
+        cx "ffmpeg -hide_banner -loglevel error -y -f x11grab -video_size $RES -framerate $fps -i :99 -t $secs \
+            -c:v libx264 -preset veryfast -crf 28 -pix_fmt yuv420p /tmp/rec.mp4 && echo recorded"
+    fi
     out="$EDIR/$(date +%Y%m%d-%H%M%S)-recording.mp4"
     docker cp "$CONTAINER:/tmp/rec.mp4" "$out" >/dev/null
     printf '%s  (%s)\n' "$out" "$(du -h "$out" | cut -f1)"
@@ -315,15 +448,38 @@ record)
 key)
     shift || true
     [ $# -gt 0 ] || die "usage: client.sh <slice> key <chord...>  (e.g. Return, 'alt+F4', space)"
-    cx "DISPLAY=:99 xdotool key --delay 200 $(printf '%q ' "$@") && echo sent: $*"
+    if [ "$MODE" = sway ]; then
+        for chord in "$@"; do
+            case "$chord" in
+                *+*) inject_chord "$chord" ;;
+                *)   inject_key "$chord" ;;
+            esac
+        done
+        echo "sent (sway, evdev keycodes through dotool): $*"
+    else
+        cx "DISPLAY=:99 xdotool key --delay 200 $(printf '%q ' "$@") && echo sent: $*"
+    fi
     ;;
 
 type)
     shift || true
     [ $# -gt 0 ] || die "usage: client.sh <slice> type <text...>"
     text="$*"
-    # typing into the game needs the chat box open: Enter, type, Enter
-    cx "DISPLAY=:99 xdotool key --delay 200 Return; sleep 0.3; DISPLAY=:99 xdotool type --delay 25 $(printf '%q' "$text"); sleep 0.2; DISPLAY=:99 xdotool key Return; echo typed"
+    if [ "$MODE" = sway ]; then
+        # same shape as the X11 path (open the chat box, type, send) but through dotool: wine ignores
+        # the compositor's virtual keyboard (it renumbers keycodes, so wtype's keys arrive as the wrong
+        # keys), and dotool types real evdev keycodes - through the *kernel* device, so the text also
+        # reaches the host desktop while it runs (docs/dev-stacks.md -> Client slice).
+        dotool_do "key k:28"       # open the chat box (Return)
+        sleep 0.3
+        dotool_do "type $text"
+        sleep 0.2
+        dotool_do "key k:28"       # send
+        echo typed
+    else
+        # typing into the game needs the chat box open: Enter, type, Enter
+        cx "DISPLAY=:99 xdotool key --delay 200 Return; sleep 0.3; DISPLAY=:99 xdotool type --delay 25 $(printf '%q' "$text"); sleep 0.2; DISPLAY=:99 xdotool key Return; echo typed"
+    fi
     ;;
 
 click)
@@ -331,14 +487,34 @@ click)
     [ $# -ge 2 ] || die "usage: client.sh <slice> click <x> <y> [--button N]"
     x="$1"; y="$2"; shift 2; button=1
     while [ $# -gt 0 ]; do case "$1" in --button) button="${2:?}"; shift ;; *) die "unknown option for click: $1" ;; esac; shift; done
-    cx "DISPLAY=:99 xdotool mousemove $x $y click $button && echo clicked $x,$y button $button"
+    if [ "$MODE" = sway ]; then
+        # wlrctl's virtual pointer is *relative* and rootless, so the click homes to the top-left corner
+        # first (`move -10000 -10000` clamps to 0,0) and then moves by the requested absolute
+        # coordinates.  It is scoped to this compositor - unlike `dotool mouseto`/`click`, which write
+        # to a kernel input device and whose events therefore reach the host's desktop too.
+        case "$button" in 1) b=left ;; 2) b=middle ;; 3) b=right ;; *) die "sway click takes --button 1|2|3" ;; esac
+        cx "wlrctl pointer move -10000 -10000; wlrctl pointer move $x $y; wlrctl pointer click $b && echo clicked $x,$y button $button"
+    else
+        cx "DISPLAY=:99 xdotool mousemove $x $y click $button && echo clicked $x,$y button $button"
+    fi
     ;;
 
 enter-world)
     shift || true
     wait_s=90; while [ $# -gt 0 ]; do case "$1" in --wait) wait_s="${2:?}"; shift ;; *) die "unknown option for enter-world: $1" ;; esac; shift; done
     log "Enter World"
-    cx 'DISPLAY=:99 xdotool key --delay 300 Return; echo sent Return'
+    if [ "$MODE" = sway ]; then
+        # Return first (the X11 mode's key, now as a raw keycode through dotoold); if that does not
+        # take, click the button - the verified path, and its position is pinned by
+        # etc/sway/config.headless (1280x720 output, borderless floating window)
+        inject_key Return
+        if ! wait_until 20 in_world; then
+            info "Return did not enter the world - clicking the Enter World button (640,650)"
+            cx "wlrctl pointer move -10000 -10000; wlrctl pointer move 640 650; wlrctl pointer click left"
+        fi
+    else
+        cx 'DISPLAY=:99 xdotool key --delay 300 Return; echo sent Return'
+    fi
     # The client's Client.log would say "Active Player Created", but it only flushes at exit - so the
     # signal is authoritative server state instead: a character on the client's own game account is
     # online (characters.online is set when the player *enters the world*, not at the character list).
