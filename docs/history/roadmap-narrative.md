@@ -5640,5 +5640,7 @@ provenance (135 keys read / 729 set, `missing: none`).
 on the row's map but unscripted, while a same-named entry spawned there is scripted or loot-carrying, is repointed to
 that one - nearest if several; a row already naming a scripted entry is untouched), with a characters stopgap carrying
 every repointed row; 2515 step 2 becomes `186737`. D2's paragraph above is rewritten in place with the measured numbers
-and stays **open** with three options (recommendation: keep the independent rows).
+and is now **decided (2026-09-29): keep the independent rows** - the two group shapes are closed. Decided with it,
+**D1b**: the 25 rows whose name has several same-named spawns and no unique marker stay as authored and are named in
+`coverage.txt` rather than guessed at.
 

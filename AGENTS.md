@@ -105,7 +105,7 @@ boot applied that batch's world/characters SQL (see the Database row).
 | Pathfinding | ✅ `mmap.enablePathFinding = 1` |
 | Live login / play test | ✅ Midnight client (Burralis) logs in and enters world; AzerothCore 3.3.5a also OK |
 | Bots online | 23 (`bots list`, 2026-09-29: 23 enabled of 35 rostered; `Bot.Enabled = 1`) |
-| Bot data | ✅ guide routes 172 533 `bot_guide_step` rows (20 311 dungeon rows carry `guide_text`, and every 5-man boss `kill` row its creature entry; the kill-id stopgap characters SQL `2026_09_29_80` repointed 80 rows) + `bot_rotation` 571 rows (the seven healer ladders, holy paladin included) — both re-imported 2026-09-29 |
+| Bot data | ✅ guide routes 172 533 `bot_guide_step` rows (20 311 dungeon rows carry `guide_text`, and every 5-man boss `kill` row its creature entry; the kill-id stopcaps `2026_09_29_80` - 80 rows repointed off a phantom entry - and `2026_09_29_81` - 7 rows repointed off a spawned-but-unscripted same-named decoy onto the scripted entry) + `bot_rotation` 571 rows (the seven healer ladders, holy paladin included) — both re-imported 2026-09-29 |
 | Live conf (`configs/worldserver.conf`) | ✅ carries tonight's keys: `Death.DungeonReviveAtEntrance = 1`; the six `Bot.CorpseRecovery.*` (`Enabled`, `InDungeons`, `ReleaseStallMs 20000`, `GroupRezWaitMs 90000`, `GroupRezRangeYards 80.0`, `ReleaseJitterMs 4000`); the five `Bot.Dungeon.Wipe*` (`WipeDeaths 3`, `WipeRegroupRadius 10`, `WipeRecoverySeconds 90`, `WipeMaxRecoveries 2`, `WipeReviveOffsetYards 30`) |
 | Build loop | ✅ the compile loop is PCH-reproducible and the shared cache sized (decision w4): `-Xclang -fno-pch-timestamp` at both configure sites (`dev-loop.sh`, `docker/Dockerfile.trinitycore`), `CCACHE_MAXSIZE=30G`, a per-builder `JOBS = 28/N` budget. **Measured 2026-09-29** (four fresh worktrees, one reaped-slice run): a fresh worktree's first build reuses the shared cache at **98.83 % then 99.94 %** (13-17 s of compile with the tree already cached; the cold case is unmeasured, and the pre-fix baseline was not re-run); the `-Xclang -fno-pch-timestamp` pair is present in **23/26** `flags.make` files with **0** carrying the bare flag; four independently checked-out worktrees produced **byte-identical PCHs** for all 11 PCH targets (impossible without the flag); each fresh worktree's single remaining miss is `GitRevision.cpp`, whose generated `revision_data.h` bakes the branch name |
 | Test account | ✅ `test@test` / `test`, game acct `1#1`, GM level 3 |
@@ -304,7 +304,7 @@ there), so a slice that must run the *compiled* dungeon guides has to import the
 `docker exec wowmidnight-db mysqldump -uroot -ptrinitycore --no-create-info --insert-ignore
 --single-transaction characters bot_dungeon_guide bot_guide_map bot_guide_next bot_guide_step |
 docker exec -i <slice-db> mysql -uroot -ptrinitycore characters` — then restart the worldserver so
-`BotGuideMgr::Load` reads them (`compiled dungeon guides keyed by instance map: 198`). Without it
+`BotGuideMgr::Load` reads them (`Bot guide manager loaded … 198 dungeon guide(s) keyed by instance map`). Without it
 the run silently uses the proximity pack finder and is not the live stack's behaviour.
 
 ## Traps
