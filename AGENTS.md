@@ -29,6 +29,13 @@ maps onto ours, not what copying it would require. `dev-tools/wowdb2` = client-d
 then the matching `ROADMAP-done.md` item; `grep -n '<topic>' docs/history/framework-log.md` for the
 narrative behind a feature.
 
+**The workflow tools** (`.omp/tools/*.ts`, mounted as `xd://<name>`; each encodes one workflow's
+invariants, reports by default, and refuses loudly rather than half-doing the job): `wow_stack` and
+`wow_client` drive one slice, `wow-integration` replays the finished `slice/*` branches onto `bots`
+and re-exports the series (`work.sh integrate`), `wow-promotion` runs the promotion preflight and
+then `work.sh promote`, `wow-prune-slices` reaps the delivered slice branches, `wow_db2` queries the
+client's DB2 files, and `wow-update-third-party-cores` refreshes the reference mines.
+
 > **Build host:** AMD Ryzen 9 9950X3D, 192 GB DDR5. Builds are fast (the whole series rebuilds in a
 > couple of minutes) and the persistent BuildKit `ccache` mount means only changed translation units
 > compile — never avoid `./build-trinitycore.sh` out of build-time concern.
@@ -187,16 +194,27 @@ scripts by hand:
 
 ```jsonc
 { "context": "<background>",
-  "tasks": [ { "agent": "slice", "name": "SliceFoo", "task": "<what to reproduce/prove>" } ] }
+  "tasks": [ { "agent": "wow-slice", "name": "SliceFoo", "task": "<what to reproduce/prove>" } ] }
 ```
 
 It owns `stacks/<slice>/tree` (never `trinitycore/`), builds with `./dev-loop.sh --stack` through the
 `wow_stack` tool (`new|status|build|logs|console|db|bots|exec|up|down|rm|live|template`), drives the
 client with `wow_client`, verifies from live logs/console/client pixels, commits in the worktree and
-tears down (branch, logs and client evidence survive). Model+effort: `modelRoles.slice` in
+tears down (branch, logs and client evidence survive). Model+effort: `modelRoles.wow-slice` in
 `.omp/config.yml` = `deepseek/deepseek-flash:low`. It never runs `./work.sh`, never the live
 `docker-compose.yml`, and uses `stack.sh template` only when asked (it stops the live worldserver
-~20 s). Definition `.omp/agents/slice.md`, tool `.omp/tools/wow_stack.ts`.
+~20 s). Definition `.omp/agents/wow-slice.md`, tool `.omp/tools/wow_stack.ts`.
+
+**Slice work is a handoff, not an inline job.** Every task that belongs in a slice goes to the
+`wow-slice` agent (`task` with `agent: "wow-slice"`), which owns `stacks/<slice>/`: the stack, the
+worktree, the build, the run, the commit and the teardown. The main session may *inspect* a slice
+(`./stack.sh logs`, `wow_stack op=logs|console|db`, the archived artifacts) but must not stand one up,
+build it or tear it down itself. Why this needs saying: `wow_stack`/`wow_client`/`wow_db2` are custom
+tools with `loadMode: "discoverable"` (the default), and `tools.xdev: true` mounts those as `xd://`
+devices for **every** session — so the main session can reach them through `read`/`write xd://…` even
+though only the `wow-slice` agent's tool list carries their schemas (2026-09-29: the main session drove
+`wow_stack` for read-only log/console inspection, which is the allowed half). The mount is for
+inspection; the mutating ops (`new|build|up|down|rm|template`) are the agent's.
 
 **Reap the slice when the task is over — and `./stack.sh list` for anyone else's leftovers.** The
 workflow above tears a slice down at the end of a task (`./stack.sh rm <name>`: containers, datadir
@@ -206,6 +224,33 @@ four of them up for 3-16 h (`crashloop`, `dungeonend`, `dungeonguide`, `wlprobe`
 303 GB. `stack.sh list` is the whole inventory (a slice dir without `.env` is not a stack), `rm`
 reaps one and `rm --all` every registered one, and the live stack, `wowmidnight-builder` and any
 slice in flight are the only things that should show up in `docker ps` besides BuildKit.
+
+**Integrate and promote with the tools.** `wow-integration` (`.omp/tools/wow-integration.ts`) wraps
+`work.sh integrate`; `wow-promotion` (`.omp/tools/wow-promotion.ts`) wraps `work.sh promote`. Both
+report by default (`report`, and `check` for a verdict), touch nothing without the explicit op, and
+refuse *before* doing anything when a check fails, naming the file/row/key and the fix. What they
+encode, and the failure each check prevents:
+
+- `wow-integration report` classifies every `slice/*` branch — ready (commits ahead of `bots`, no
+  worktree, no running stack), in flight (a worktree under `stacks/<slice>/tree` and/or a running
+  stack), or already in `bots` (`git cherry -v bots <branch>`) — prints the exact commits an
+  `integrate` would replay (never "every `slice/*`", which is `work.sh`'s own trap of a default), the
+  outer repo's `git status --porcelain` and the series state (`bots` vs `origin/master`, the patch
+  count, `apply-patches.sh --check`). `integrate` replays the ready branches (or the named ones), then
+  verifies the new patch numbers from `patch-index.tsv`, the new series count and that the series
+  still applies to `origin/master`; a conflict mid-replay is reported with `work.sh`'s own
+  `cherry-pick --continue` instructions verbatim, and a dirty slice worktree, a running stack or a
+  stray write in the outer repo stop it first.
+- `wow-promotion report` prints the drift triple (branch tip / the image's `worldserver --version`
+  banner / the live stack's), the series count and applies-cleanly, the live ports, the bot count and
+  `RestartCount`, the running slice stacks, the outer-repo strays, the `sql/` mount, and two scans:
+  every `Bot.*` key the tree's code reads that `configs/worldserver.conf` does not set (the
+  `Missing name …` per-read WARN trap — reported with its default, read site and the lines to add,
+  never edited silently) and, per database, the tree's + `sql/custom` migration file names against the
+  newest applied `updates` row (an id that is *not newer* is skipped silently and can crash-loop the
+  worldserver on an unknown column). `promote` refuses on any of those, then runs `work.sh promote`
+  and verifies image == live banner, bots online, `RestartCount` unchanged and the ports, before/after
+  on one screen.
 
 **Prune the record with the tool, not by hand.** `wow-prune-slices`
 (`.omp/tools/wow-prune-slices.ts`) classifies every `slice/*` branch and reports the stacks that are

@@ -4,8 +4,10 @@
 # subagent efficiency in *this* project: a C++ game server edited through slices, a docs-heavy repo
 # whose records are the review surface, and heavy parallel subagent use with long live runs.
 #
-# `modelRoles` — roles the project's own agents reference (`@slice`) and the background workloads.
-#   slice  - the `slice` task agent (.omp/agents/slice.md). Slice work is mechanical: stand the stack
+# `modelRoles` — roles the project's own agents reference (`@wow-slice`) and the background workloads.
+#   wow-slice - the `wow-slice` task agent (.omp/agents/wow-slice.md), renamed from `slice` on
+#            2026-09-29 so the agent's name cannot be confused with the noun (a slice stack). Slice
+#            work is mechanical: stand the stack
 #            up, edit the worktree, build, read bounded logs, commit, tear down. Flash at `low` is
 #            what that costs least while still following the checklist; a slice that turns into real
 #            debugging gets `high` **per spawn** (task.enableEffort below), not by editing this file.
@@ -16,7 +18,7 @@
 #            model, and `judge` runs `find`, TTSR rule judging and commit-message drafting. Pinning
 #            them to `flash:minimal` makes background work nearly free.
 modelRoles:
-  slice: deepseek/deepseek-flash:low
+  wow-slice: deepseek/deepseek-flash:low
   scout: deepseek/deepseek-flash:low
   advisor: deepseek/deepseek-flash:low
   smol: deepseek/deepseek-flash:minimal

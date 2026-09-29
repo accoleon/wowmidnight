@@ -88,11 +88,11 @@ Driving the pty console (the same idiom as the live stack, a different container
    `./work.sh promote` rebuilds the image and re-stands the **live** stack (the only port-publishing
    one) so the game client runs the committed series.
 
-### Handing a slice to the `slice` agent (one slice per agent)
+### Handing a slice to the `wow-slice` agent (one slice per agent)
 
-The workflow above is what the project **`slice` agent** (`.omp/agents/slice.md`) encodes, so a
+The workflow above is what the project **`wow-slice` agent** (`.omp/agents/wow-slice.md`) encodes, so a
 slice is a *handoff* instead of a checklist. Its tools (`wow_stack`, `wow_client`, `wow_db2`), the
-`modelRoles.slice` role and its prompt are in that agent definition and in `AGENTS.md` *Slice work*.
+`modelRoles.wow-slice` role and its prompt are in that agent definition and in `AGENTS.md` *Slice work*.
 
 Three things the tool exists to prevent, all measured: `stack.sh logs`/`console` never return
 (`tail -f` / `docker attach`), `stack.sh exec` is `-it` and dies on any non-tty caller, and

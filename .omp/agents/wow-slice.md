@@ -1,5 +1,5 @@
 ---
-name: slice
+name: wow-slice
 description: "MUST be used for work that belongs in a per-slice stack: stand up / build / run / verify / tear down a slice (stacks/<name>) with the wow_stack and wow_client tools - editing only the slice worktree, never the live stack or ./work.sh."
 tools:
   - read
@@ -13,7 +13,7 @@ tools:
   - wow_db2
   - yield
 model:
-  - "@slice"
+  - "@wow-slice"
 thinkingLevel: low
 output:
   properties:
