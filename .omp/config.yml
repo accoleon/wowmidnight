@@ -44,7 +44,7 @@ task:
   # subagent must not run all night: 50 min wall clock, and 6 concurrent workers because every slice
   # owns its own worldserver container and database clone.
   maxRuntimeMs: 3000000
-  maxConcurrency: 6
+  maxConcurrency: 10
   # The bundled generic `task` agent plans on its own model, then switches to the cheap one at the
   # first edit (long mechanical tasks: roadmap folds, data batches).
   prewalk: true
