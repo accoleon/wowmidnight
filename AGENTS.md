@@ -73,6 +73,15 @@ The shape:
 The first use of the format is item 220's round: ledger `local://lfg220-decisions.md`, answers folded
 into `ROADMAP.md` when the round closes.
 
+**The digest is the channel, not a ceremony.** Every choice that needs the user's call is posed in the
+question UI (chip header, 2-5 options with the tradeoff and the recommendation marked) at the moment it
+arises or when the current work item closes — a choice written as a prose option list inside a report is
+a bug, and so is answering a counter-question in prose and leaving the choice open there. 2026-09-29: two
+answers were taken properly (D1, D2), but after the user's counter-question D2 sat in prose through
+several turns as "Open for your call: …" instead of being re-posed, which is exactly the loss the format
+exists to prevent. A deferred choice stays in the *next* round with its reason attached, and the ledger
+tracks each as presented / answered / deferred so no choice is ever restated as if still open.
+
 ## State (2026-09-29)
 
 The series is **214 patches** at `bots` `1f79c5d8ffbe`, published and committed here, and still applies
