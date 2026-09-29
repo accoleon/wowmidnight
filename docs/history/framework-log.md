@@ -7042,6 +7042,50 @@ and after a failed proposal the client can hold a stale dungeon *selection*, whi
 refuses with `LFG_JOIN_NO_SLOTS` (`lfg.join ... Result: 34` = 0x22, `Dungeons:` empty) - re-picking
 the type in the frame fixes it, no server involvement.
 
+### A headless compositor inside the client container: the pixels work, the input does not (2026-09-28, roadmap item 192)
+
+Item 192's gap is agent pixels under Wayland, and the proposal on the table was a *container-local*
+compositor instead of Xvfb: `sway` with `WLR_BACKENDS=headless`, `grim` for screenshots, `wtype` and
+`wlrctl` for input (both protocol-based - `ydotool` is not packaged in trixie, so uinput was never a
+route), `wayvnc` for a human viewer, `wf-recorder` for clips. All of those exist in trixie; the mode
+was probed end to end in slice `wlprobe` and the outcome is split.
+
+**The renderer is the gate, and it is one bind mount.** sway headless starts happily on the pixman
+renderer (no DRM device, no X server), and `winewayland.drv` connects and runs - but the game cannot
+present: `vkd3d-proton: dxgi_vk_swap_chain_create_surface: Surface is not supported for presentation`
+**493 times** in the launcher log, against **0** in the same client under Xvfb. The same failure with
+`WLR_RENDERER=vulkan|gles2` and `GBM_BACKEND=nvidia-drm` was one *path* short: `MESA-LOADER: failed to
+open nvidia-drm: /usr/lib/x86_64-linux-gnu/gbm/nvidia-drm_gbm.so: cannot open shared object file`,
+because the NVIDIA container runtime installs the GBM backend at the **host's** path
+(`/usr/lib/gbm/nvidia-drm_gbm.so`, a symlink to `libnvidia-allocator.so.*`) while Mesa's `libgbm`
+searches Debian's multiarch directory - and that directory is a CDI mount point, so a symlink inside
+the container cannot be added (read-only), only a mount can. With
+`-v /usr/lib/gbm/nvidia-drm_gbm.so:/usr/lib/x86_64-linux-gnu/gbm/nvidia-drm_gbm.so:ro` plus
+`GBM_BACKEND=nvidia-drm WLR_DRM_NO_MODIFIERS=1 WLR_RENDERER=vulkan
+WLR_RENDER_DRM_DEVICE=/dev/dri/renderD128`, the compositor comes up GPU-backed, the client's swapchain
+is created once and never fails, and `grim` captures the real thing (character select and in-world
+screenshots at 1280x720 - the images are indistinguishable in character from the X11 mode's).
+
+**The input is the blocker.** Injected input reaches the compositor and stops there for the wine
+client: a `bindsym F13 exec /usr/bin/grim /state/bindhit.png` fires on an injected `wtype -k F13`
+(so sway's own key handling sees it), `swaymsg -t get_tree` shows the game's window `focused: true`,
+and `swaymsg -t get_seats` shows `capabilities: 2` (keyboard) with a `wlr_virtual_keyboard_v1` device
+*while* a virtual keyboard is held open - including across the client's own startup
+(`wtype -s 240000 -k F13`, verified to keep the device attached). Neither `wtype -k Down` moving the
+character selection nor `wlrctl pointer move/click` on "Enter World" has any effect on the client,
+i.e. `winewayland.drv` does not act on input from a seat that has no *real* device behind it. The
+remaining routes are an in-container libinput device (uinput + udev; no packaged `ydotool`) or Xwayland
+plus XTEST - which is the X11 mode again. Note the same trap in miniature: a script that both launches
+`Burralis Game Launcher.exe` and `pkill -f`s for it kills itself (the pattern matches the script's own
+command line, rc 143) - `wineserver -k` instead.
+
+**Where it left things.** Xvfb stays the agent-driven default: it is the only mode with both pixels
+and input, and `tools/client-testing/` drives the UI with absolute `xdotool` clicks that `wlrctl`'s
+relative-only virtual pointer cannot express. The measurements are in `docs/dev-stacks.md` ->
+*Client slice* (with the exact mount and environment), and the CPU direction item 192 recorded was
+reproduced: at the character select, Xvfb+X11 costs `Wow.exe` 110 % of a core against 13 % for
+sway+winewayland.
+
 ### The patch series catalog (verbatim, as listed in AGENTS.md until 2026-09-28)
 
 The `00NN-*.patch` enumeration moved out of *Packaging: dev branch + out-of-tree C++ patch series*:

@@ -174,6 +174,29 @@ VNC, no XWayland hop. The other three are the agent's.
 | `host` | a real window on the host's X display (`:0`, X socket + cookie mounted) | a human plays through **XWayland**; the agent can still capture that window and inject input |
 | `wayland` | a **native surface on the host compositor**: no X server in the container at all, wine's `winewayland.drv` presents straight to KWin | the human plays at full quality with no encode/decode anywhere: `./client.sh <slice> display wayland` |
 
+#### Investigated, not adopted: a headless compositor *inside* the container (2026-09-28, roadmap item 192)
+
+A container-local Wayland compositor would give the client native Wayland presentation (item 192
+measured ~half the CPU of the X11 path on the host compositor) with the agent's pixels coming from
+`grim` instead of `import`. It works, with two hard requirements, and it stops short of replacing the
+X11 mode for one reason - the client ignores injected input:
+
+| step | result |
+|---|---|
+| `sway` 1.10 headless (`WLR_BACKENDS=headless`, `WLR_LIBINPUT_NO_DEVICES=1`, `--unsupported-gpu`) | starts in the client container: no X server, no DRM master, no seat devices |
+| **GPU-backed renderer (required)** | with pixman/llvmpipe - the fallback when no DRM device is usable - the game cannot present: `vkd3d-proton … Surface is not supported for presentation` **493x**, while the same build logs **0** of them under Xvfb. wlroots needs the NVIDIA GBM backend, and CDI installs it at the *host's* path (`/usr/lib/gbm/nvidia-drm_gbm.so`) while Mesa's `libgbm` searches `/usr/lib/x86_64-linux-gnu/gbm/` - the whole fix is one bind mount of that file, plus `GBM_BACKEND=nvidia-drm WLR_DRM_NO_MODIFIERS=1 WLR_RENDERER=vulkan WLR_RENDER_DRM_DEVICE=/dev/dri/renderD128`. Verified: the client then renders natively through `winewayland.drv` at 1280x720 with **0** swapchain errors and `grim` captures it (character select, in-world) |
+| agent screenshots | `grim` (wlr-screencopy) - the Wayland `import -window root`; `wf-recorder` (0.5.0, packaged) is the mp4 equivalent of `record` |
+| human viewer | `wayvnc` (packaged) - it speaks the same virtual-input protocols, so a human can watch *and* drive |
+| **agent input** | **blocked.** `wtype`/`wlrctl` do reach the compositor - a `bindsym F13 exec grim …` fires on an injected key, the game's own window is `focused: true` in `swaymsg -t get_tree`, and the seat shows `capabilities: 2` (keyboard) while a virtual keyboard is held open (`wtype -s 240000 -k F13`, i.e. also across the client's startup) - yet arrow keys and clicks have no effect on the wine client. A device-less headless seat is therefore not enough for `winewayland.drv`; the routes left are a real libinput device in the container (uinput + udev - `ydotool` is *not* packaged in trixie) or Xwayland + XTEST, which is the X11 mode again |
+| CPU, character select, one core | Xvfb + X11: `Wow.exe` **110 %** (550 jiffies/5 s); sway + winewayland: **13 %** (134 jiffies/10 s) - same direction as item 192's 114 % vs 50 %, not the same scene or frame-rate cap |
+
+**Verdict: keep Xvfb as the agent-driven default.** It is the only mode with *both* pixels and input,
+and the scripts under `tools/client-testing/` drive the UI with absolute pointer clicks (`xdotool`)
+that `wlrctl`'s relative-only virtual pointer cannot express. If the CPU difference ever outweighs
+input (many long-running slices), the recipe above is the whole of it: add `sway grim wtype wlrctl
+wayvnc` to `docker/Dockerfile.wowclient`, bind the host's GBM backend over Mesa's search path, and
+start sway with those four environment variables.
+
 What `wayland` needs, and what it costs:
 
 * the host must be on a Wayland session, and its socket is bound *inside the slice's own*
