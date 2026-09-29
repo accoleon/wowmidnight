@@ -262,12 +262,26 @@ CLASSDEX_EXTRA_STEPS = {
 HEALER_STEPS = {
     257: [139, 33076, 2061],           # holy priest: Renew, Prayer of Mending, Flash Heal
     256: [17, 139, 2061],              # discipline priest: Power Word: Shield, Renew, Flash Heal
-    65:  [19750, 85673],               # holy paladin: Flash of Light, Word of Glory
+    65:  [633, 20473, 85673, 19750, 82326],  # holy paladin: Lay on Hands, Holy Shock, Word of Glory, Flash of Light, Holy Light
     264: [61295, 8004],                # restoration shaman: Riptide, Healing Surge
     105: [774, 33763, 8936, 18562],    # restoration druid: Rejuvenation, Lifebloom, Regrowth, Swiftmend
     270: [116849, 115151, 124682, 116670],  # mistweaver monk: Life Cocoon, Renewing Mist, Enveloping Mist, Vivify
     1468: [366155, 360995],            # preservation evoker: Reversion, Verdant Embrace
 }
+# The paladin list follows the spec's own guidance (Icy Veins, *Holy Paladin
+# Healing Easy Mode*, 12.1): Holy Shock is the spec's signature instant spot heal
+# ("on cooldown", which a bot reads as "the next member below the band whose Holy
+# Shock is ready"), Word of Glory is the Holy Power spender, Flash of Light and
+# Holy Light are the cast-time fillers (fast/expensive first, slow/efficient
+# behind), Beacon of Light is the tank maintenance buff, and Lay on Hands is the
+# 10-minute emergency. Ids verified against this build (`dev-tools/wowdb2`
+# SpellName + SpellEffect): 633 Lay on Hands (HEAL_MECHANICAL/HEAL_MAX_HEALTH),
+# 20473 Holy Shock (HEAL_PCT), 85673 Word of Glory, 19750 Flash of Light, 82326
+# Holy Light (all SPELL_EFFECT_HEAL). Beacon of Light (53563) is deliberately not
+# carried: it applies only an aura and its correct target is the *tank*, which the
+# picker can only prefer, not require (a `target_aura_missing` row would move it
+# onto the next hurt DPS between pulls and churn GCDs).
+#
 # The monk list follows the spec's own guidance (Icy Veins, *Mistweaver Monk
 # Healing Easy Mode*, 12.1, "Single Target Healing" + "Cooldowns"): Renewing Mist
 # as close to on cooldown as possible (it is the HoT that lets Vivify hit extra

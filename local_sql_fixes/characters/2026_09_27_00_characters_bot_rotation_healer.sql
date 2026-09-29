@@ -30,6 +30,16 @@
 -- band is what makes the order mean something - Renew is offered up to 90 %, the
 -- bigger button only below 60 %, and a member already carrying the HoT is skipped
 -- for it, so a second GCD is never spent on the same unit for the same heal.
+--
+-- Holy paladin (65) is the spec's own kit (Icy Veins, *Holy Paladin Healing Easy
+-- Mode*, 12.1): Lay on Hands is the emergency (its 10-minute cooldown is spent on
+-- death's door only, and in combat), Holy Shock is the instant spot heal offered
+-- on the widest band, Word of Glory the Holy Power spender behind it, Flash of
+-- Light the fast cast-time filler and Holy Light the slow/efficient one. Holy
+-- Shock is a step the compiled SBA list already carries (it is a *damage* list
+-- button there): without a row below it falls to the positive-spell default and
+-- is cast on the bot itself - the live `rotation cast spell 20473 on 'Hadrian'`
+-- symptom - so this row is what turns it into the party heal.
 -- `in_combat = 0` (any): a dungeon party is topped up between pulls as well as
 -- during them.
 --
@@ -41,8 +51,9 @@
 -- updater and by tools/rotation-compiler/import-rotations.sh.
 --
 -- Ids verified against this build (`dev-tools/wowdb2`): 139 Renew, 2061 Flash
--- Heal, 33076 Prayer of Mending, 17 Power Word: Shield, 19750 Flash of Light,
--- 85673 Word of Glory, 82326 Holy Light, 61295 Riptide, 8004 Healing Surge,
+-- Heal, 33076 Prayer of Mending, 17 Power Word: Shield, 633 Lay on Hands,
+-- 20473 Holy Shock, 19750 Flash of Light, 85673 Word of Glory, 82326 Holy Light,
+-- 61295 Riptide, 8004 Healing Surge,
 -- 1064 Chain Heal, 774 Rejuvenation, 33763 Lifebloom, 8936 Regrowth, 18562
 -- Swiftmend, 116670 Vivify, 124682 Enveloping Mist, 366155 Reversion.
 --
@@ -50,7 +61,7 @@ DELETE FROM `bot_rotation_condition`
   WHERE `target_type` = 3
     AND `spec_id` IN (257, 256, 65, 264, 105, 270, 1468)
     AND `spell_id` IN (139, 2061, 33076, 17,
-                       19750, 85673, 82326,
+                       633, 20473, 19750, 85673, 82326,
                        61295, 8004, 1064,
                        774, 33763, 8936, 18562,
                        116670, 124682,
@@ -80,11 +91,21 @@ INSERT INTO `bot_rotation_condition`
   (256,   139, 3, 0, 255, 0, 0, 0,  139,  90, 0, 100, 0, 0, 0, 0, 0),
   (256,  2061, 3, 0, 255, 0, 0, 0,    0,  60, 0, 100, 0, 0, 0, 0, 0),
   -- ---- Paladin: Holy (65) --------------------------------------------------
-  -- Word of Glory is instant (holy power); Flash of Light is the workhorse.
-  -- Word of Glory is *cast at the target on a low band*: its failing cast (no
-  -- holy power) is logged once and the walk moves on to the next step.
+  -- Lay on Hands: the emergency, on the tightest band and *in combat* (it is a
+  -- 10-minute cooldown and must not be spent on a member the fillers can save).
+  ( 65,   633, 3, 0, 255, 0, 0, 0,    0,  25, 0, 100, 0, 0, 0, 1, 1),
+  -- Holy Shock: the signature instant spot heal, the widest band of the ladder -
+  -- it fires on the next member below 85 % every time its own cooldown allows.
+  ( 65, 20473, 3, 0, 255, 0, 0, 0,    0,  85, 0, 100, 0, 0, 0, 0, 0),
+  -- Word of Glory: the instant Holy Power spender. There is no Holy Power column
+  -- to gate it, so it is offered on a low band and its failing cast (no Holy
+  -- Power) is logged once while the walk moves on to the filler behind it.
+  ( 65, 85673, 3, 0, 255, 0, 0, 0,    0,  60, 0, 100, 0, 0, 0, 0, 0),
+  -- Flash of Light: the fast cast-time filler.
   ( 65, 19750, 3, 0, 255, 0, 0, 0,    0,  70, 0, 100, 0, 0, 0, 0, 0),
-  ( 65, 85673, 3, 0, 255, 0, 0, 0,    0,  55, 0, 100, 0, 0, 0, 0, 0),
+  -- Holy Light: the slow, efficient filler, for the deep damage the fast heals
+  -- could not answer (behind Flash, so it never preempts it).
+  ( 65, 82326, 3, 0, 255, 0, 0, 0,    0,  50, 0, 100, 0, 0, 0, 0, 0),
   -- ---- Shaman: Restoration (264) ------------------------------------------
   (264, 61295, 3, 0, 255, 0, 0, 0, 61295, 85, 0, 100, 0, 0, 0, 0, 0),
   (264,  8004, 3, 0, 255, 0, 0, 0,    0,  60, 0, 100, 0, 0, 0, 0, 0),
