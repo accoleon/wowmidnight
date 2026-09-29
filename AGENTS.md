@@ -39,18 +39,19 @@ narrative behind a feature.
 
 ## State (2026-09-29)
 
-The series is **206 patches** at `bots` `c40e972176`, published and committed here, and still applies
+The series is **207 patches** at `bots` `9ee4123f32`, published and committed here, and still applies
 cleanly to `origin/master` (`edabc454d0`; the local `master` is level with it). The live image and
-worldserver run `TrinityCore rev. c40e9721767a` (bots branch) — that master plus the whole series. The batch last
+worldserver run `TrinityCore rev. 9ee4123f3280` (bots branch) — that master plus the whole series. The batch last
 promoted: the pack cap default 5 (0200), the departure teleport that lands every member outside the
 instance (0201, item 209) with the abort fix that made it safe (0202), the ranged stand-off re-issue
 (0203), the pull hold for a recovering member (0204) and the tank's threat discipline - coverage, a
-healer is never the threat reference, and the ceiling only protects a mob the tank holds (0205, 0206).
+healer is never the threat reference, the ceiling only protects a mob the tank holds, and the
+reference is the enemy's top threat rather than a taunt-masked tank (0205, 0206, 0207).
 
 | Component | Status |
 |---|---|
-| Source (`trinitycore/`) | ✅ `origin/master` `edabc454d0`; framework on `bots` `c40e972176`, a **206-patch** series that applies cleanly |
-| Image / live `worldserver` | ✅ `trinitycore/trinitycore:local`, built 2026-09-29 from the series (`bots` `c40e9721767a`) |
+| Source (`trinitycore/`) | ✅ `origin/master` `edabc454d0`; framework on `bots` `9ee4123f32`, a **207-patch** series that applies cleanly |
+| Image / live `worldserver` | ✅ `trinitycore/trinitycore:local`, built 2026-09-29 from the series (`bots` `9ee4123f3280`) |
 | Per-slice stacks (parallel agents) | ✅ `./stack.sh` + `./dev-loop.sh --stack` + `./work.sh integrate\|promote` (`docs/dev-stacks.md`) — portless, btrfs-reflinked DB clones |
 | Client slice | ✅ a slice can run a **headless game client** on its own server (item 190/192; `skill://wow-client-slice`) |
 | Client-data queries | ✅ `dev-tools/wowdb2` + the `wow_db2` tool: 374 DB2 layouts, drift-checked |
