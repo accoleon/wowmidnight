@@ -5615,10 +5615,16 @@ choose between them (1862 Gorak Tul, 1864 Lord Stormsong) and leaves 2515's othe
 
 **D2, the boss-loot pool shape.** The 148 authored rows are `GroupId 0` independent per-item rates (wowhead's observed
 counts). In the core that means `LootStoreItem::Roll` rolls every row on its own, while `LootTemplate::LootGroup::Verify`
-is the gate that would make a fixed-count pool legal (a group's total chance must be <= 100 %). So the authored shape has
-the right *expected* count and a retail-different *variance*: a boss can drop nothing, or more than a retail kill's fixed
-count. Options: keep (current), restructure each boss into one 100 %-summing group (retail-faithful count, no zero-drop
-case), or keep and surface each boss's expected-drop sum in the section comments the file headers already carry.
+is the gate that would make a group legal (a group's total chance must be <= 100 % - i.e. a group is a distribution, so
+"one group summing to 100 %" means exactly one item per kill). Measured since: the nine files' per-boss chance sums are
+**0.23-0.79 items per kill (mean 0.58 over 22 bosses)**, each boss on wowhead's own single denominator (215407 =
+9021/11351 = 79.5 %), with the dungeon-level partition check in the file headers ("Ki'katal's page lists all 19 Ara-Kara
+items but carries only 8 of its own Normal counts; the other 11 belong to Anub'zekt") - so the rows are complete, and
+what the alternatives change is the *count*, not fidelity. No retail shape was ever measured: the "retail-faithful" label
+came from AzerothCore's own pattern (entry 26529: a 100 % `ReferenceTable` row with the pool's items in `GroupId 1` at
+0 %) plus an unverified "~2 items per boss", and is withdrawn. Options: (1) keep the independent rows (recommended), (2)
+one group per boss holding the same *relative* rates with the group total at the boss's observed sum (at most one item
+per kill, expectation preserved), or (3) a group normalized to 100 % - exactly one item per kill, a deliberate buff.
 
 **154's placement check (operational).** The seven spawns' coordinates are guide-row-derived (measured 2.9-121.4 yd
 error) with z/facing copied from the nearest same-area spawn; the rows are applied, so what is unverified is only where
@@ -5629,18 +5635,10 @@ blind to patch 0214's `Death.DungeonReviveAtEntrance` - a core key a bot-scoped 
 "documented in the branch's own `worldserver.conf.dist`, or in our `Bot.*` namespace", with the patch series as
 provenance (135 keys read / 729 set, `missing: none`).
 
-**Correction, same evening: D1 is decided and D2's framing above was wrong.** D1 - **prefer the
-scripted/encounter-bound entry**, implemented in `tools/guide-compiler/compile_guides.py` as a branch *ahead of* the
-phantom rule (a kill row whose own entry is spawned on the row's map but unscripted, while a same-named entry
-spawned there is scripted or loot-carrying, is repointed to that one - nearest if several; a row already naming a
-scripted entry is untouched), with a characters stopgap carrying every repointed row; 2515 step 2 becomes `186737`.
-D2 - the "retail-faithful pool" wording is **withdrawn**: no retail source was ever established, only the emulator
-convention and an unverified "~2 items per boss". Measured since: the nine files' per-boss chance sums are
-**0.23-0.79 items per kill (mean 0.58 over 22 bosses)**, each boss on wowhead's own single denominator (215407 =
-9021/11351 = 79.5 %), with the dungeon-level partition check in the file headers ("Ki'katal's page lists all 19
-Ara-Kara items but carries only 8 of its own Normal counts; the other 11 belong to Anub'zekt") - so the rows are
-**complete**, and what "one group summing to 100 %" would change is the *count* (exactly one item per kill), not
-fidelity. A third shape is available and better than both: one group per boss holding the same *relative* rates with
-the group total at the boss's observed sum - at most one item per kill with the expectation preserved, and every
-authored sum is already ≤ 100 %.
+**Correction, same evening: D1 is decided.** D1 - **prefer the scripted/encounter-bound entry**, implemented in
+`tools/guide-compiler/compile_guides.py` as a branch *ahead of* the phantom rule (a kill row whose own entry is spawned
+on the row's map but unscripted, while a same-named entry spawned there is scripted or loot-carrying, is repointed to
+that one - nearest if several; a row already naming a scripted entry is untouched), with a characters stopgap carrying
+every repointed row; 2515 step 2 becomes `186737`. D2's paragraph above is rewritten in place with the measured numbers
+and stays **open** with three options (recommendation: keep the independent rows).
 
