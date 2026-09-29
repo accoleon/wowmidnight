@@ -18,7 +18,8 @@
 #   ./work.sh rebase [args...]    fetch + rebase the branch onto origin/master
 #                                 (--continue/--abort/--skip pass straight through)
 #   ./work.sh publish [--dry-run] re-export patches/ from the branch (leaves the
-#                                 checkout where it is), verify against origin/master
+#                                 checkout where it is), refresh patch-index.tsv,
+#                                 verify against origin/master
 #   ./work.sh integrate [branch...]   replay slice branches (default: every
 #                                 slice/*) onto `bots` in order, then publish -
 #                                 parallel implementation, serial integration
@@ -65,6 +66,18 @@ require_repo() {
 current_branch() { gitc symbolic-ref -q --short HEAD || true; }
 is_dirty() { [ -n "$(gitc status --porcelain)" ]; }
 has_branch() { gitc show-ref --verify --quiet "refs/heads/$BRANCH"; }
+
+# The patch index is generated from patches/*.patch, so it goes stale the moment
+# publish moves the series: refresh it here or every "which patch touched X?"
+# answer points at the previous export (patch-index.tsv is committed, so a stale
+# file is worse than none). Skipped under --dry-run, which must not write.
+refresh_patch_index() {
+    if [ "${1:-0}" = 1 ]; then
+        info "dry run: patch-index.tsv left as-is"
+        return 0
+    fi
+    PATCH_DIR="$PATCH_DIR" "$SCRIPT_DIR/patch-index.sh" gen
+}
 
 require_clean() {
     is_dirty || return 0
@@ -284,6 +297,9 @@ publish)
 
     if diff -rq "$staged" "$current" >/dev/null 2>&1; then
         log "Series already up to date ($count patch(es))"
+        # Nothing moved, but a fresh clone/checkout can be missing a generated
+        # index, so this is where a stale or absent patch-index.tsv self-heals.
+        refresh_patch_index "$dry"
         exit 0
     fi
 
@@ -306,6 +322,8 @@ publish)
     "$PATCH_HELPER" --check --ref "$UPSTREAM"
 
     info "published $(ls -1 "$PATCH_DIR"/*.patch | wc -l) patch(es) from $branch_head"
+    # After the export, so the index describes exactly what was just published.
+    refresh_patch_index "$dry"
     if [ "$on_branch" = 1 ]; then
         info "checkout left on '$BRANCH'; './work.sh finish' returns to master (the build"
         info "handles either, see build-trinitycore.sh --print-plan)"

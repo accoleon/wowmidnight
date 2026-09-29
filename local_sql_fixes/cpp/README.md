@@ -14,7 +14,25 @@ framework**), kept as **two artifacts that must never drift apart**:
   ignored by this repo (`.gitignore: /trinitycore/`) whose only remote is
   `https://github.com/TrinityCore/TrinityCore.git`. A local branch there cannot
   be pushed anywhere and dies with a re-clone; the series lives in *this* repo's
-  history (one commit per milestone).
+  history (one commit per milestone). There is no fork remote to push a `bots`
+  branch to either, so the series is the only copy of this work that can be
+  shared, reviewed or backed up.
+- **The series is the input; the branch is its reconstruction.** `work.sh start`
+  *seeds* the branch from the series (`git am`, one commit per patch, in
+  application order) and `work.sh publish` *re-exports* it
+  (`git format-patch --start-number 1`, keeping each number's published file
+  name). Re-seeding after a lost branch reproduces the same series, so the only
+  thing a branch holds that the series does not is the commits you have not
+  published yet.
+- **Numbers are identity, so they are never renumbered and never merged (p3).**
+  `patch NNNN` is a vocabulary, not a label: 774 citations in this repo's tracked
+  docs and scripts (163 distinct numbers, across `AGENTS.md`, `ROADMAP.md`,
+  `ROADMAP-done.md`, `docs/history/framework-log.md`, the quest ledger and every
+  skill) plus 43 in the framework's own source comments inside `trinitycore/`.
+  Renumbering a shipped patch - or squashing two into one - would silently
+  repoint all of them at a different change. `publish` therefore re-derives 1:1
+  from commit order, and a seam that turns out wrong (a bad split, an
+  afterthought) is fixed by amending the *branch* before it is published.
 - **Any machine with this repo builds the same image**, because the Dockerfile
   applies the series itself; `--no-patches` builds vanilla upstream for
   comparison. Nothing about the build depends on a local branch existing.
@@ -29,8 +47,18 @@ The series alone makes every change an export exercise and every upstream
 integration a `git am` over N patch files (which stops inside each conflicting
 patch). A branch gives normal git (`log -p`, `blame`, `cherry-pick`, `revert`)
 and one `git rebase` for upstream churn — while `publish` keeps the series in
-step, so the shipped artifact (and its `NNNN` numbering, which ~120 notes in
-`AGENTS.md` and in source comments refer to) never changes meaning.
+step, so the shipped artifact (and its `NNNN` numbering, which the docs and
+source comments cite as `patch 00NN`) never changes meaning.
+
+The direction is deliberate: `start` reads the series, `publish` writes it, so
+the branch is the workable form of the series rather than a second source of
+truth — it is never *ahead* of the series except by the commits you have not
+published yet, and re-exporting an unchanged branch is a no-op (`publish`
+compares everything after the cosmetic `From <sha>` line, so identical code
+rewrites no bytes). What a branch workflow invites, and this one refuses, is a
+renumber after a rebase or a squash of two patches into one: `rebase` changes
+the commit shas, never the numbers, and a split that turns out wrong is
+corrected by amending the branch *before* publishing.
 
 ## Layout
 
@@ -39,12 +67,37 @@ local_sql_fixes/cpp/
 ├── README.md          # this file
 ├── work.sh            # branch workflow: start / status / rebase / publish / finish
 ├── apply-patches.sh   # check / apply / revert / list (build + quick iteration)
-└── patches/           # 0001-… through 0034-…, one logical change each
+├── patch-index.sh     # generate/query patch-index.tsv (and `find <path>`)
+├── patch-index.tsv    # generated: one row per patch (see below)
+└── patches/           # 0001-… through 0209-…, one logical change each
 ```
 
 Patches apply in lexical order; the `NNNN` prefix **is** the identity.
 `ls local_sql_fixes/cpp/patches/` lists them, and the per-patch catalog is
 `docs/history/framework-log.md` (*The patch series catalog*).
+
+### Finding a change in the series
+
+The series is not greppable as a whole: `apply-patches.sh --list` prints file
+names only, and the framework is spread over 731 file diffs. `patch-index.tsv`
+is the series as one table — 209 rows in application order, with the number, the
+subject, the file count, the added/removed line counts, the patch's own `Date:`,
+the subsystem (the touched paths' longest common directory) and *every* touched
+path (never truncated: a patch spanning 31 files has to be findable through any
+of them).
+
+```bash
+# which patch touched a file (case-insensitive; paths and subjects both match)?
+local_sql_fixes/cpp/patch-index.sh find BotLfgMgr   # 27 rows: NNNN<TAB>subject<TAB>matched paths
+local_sql_fixes/cpp/patch-index.sh find LFGMgr      # 33: the same family, wherever it lives
+local_sql_fixes/cpp/patch-index.sh find roadmap     # 81: a term only in subjects (3rd column '-')
+local_sql_fixes/cpp/patch-index.sh gen              # rebuild by hand; publish does it for you
+```
+
+`find` prints application order and exits 1 when nothing matches, like `grep`.
+`work.sh publish` regenerates the index after a successful export, so the
+committed file describes the published series; if it is ever stale (or missing),
+`gen` is the fix.
 
 ## Daily loop
 
