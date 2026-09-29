@@ -394,6 +394,144 @@ def resolve_click_object(go_index, name, raw_id):
     return None, "unknown"
 
 
+# How far a name-only row's spawn may sit from the row's own guide point and
+# still be taken as its target. Zygor's `|goto` is a spot to *stand* in, not the
+# creature's spawn: Viscous Fallout's static spawn (-471.4, 48.5) is 37 yd from
+# the step point the guide names (-434.4, 46.1).
+GUIDE_NPC_SPAWN_MATCH_RADIUS = 60.0
+
+
+def load_creature_names(db_cmd, names):
+    """`case-folded name -> sorted entries` from `world.creature_template`, or None.
+
+    Only the names the dungeon rows actually need are queried (this is a
+    name-equality lookup, not a scan of the ~150k template rows), and the answer
+    is cached across guides by the caller.
+    """
+    if not names:
+        return {}
+    listing = ",".join("'" + n.replace("'", "''") + "'" for n in sorted(names))
+    sql = f"SELECT entry, LOWER(name) FROM creature_template WHERE LOWER(name) IN ({listing});"
+    try:
+        out = subprocess.run(shlex.split(db_cmd) + [sql], capture_output=True, text=True, timeout=300)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if out.returncode != 0:
+        return None
+    by_name = defaultdict(set)
+    for line in out.stdout.splitlines():
+        parts = line.split("\t")
+        if len(parts) != 2 or not parts[0].strip().isdigit():
+            continue
+        by_name[parts[1].strip()].add(int(parts[0]))
+    return by_name
+
+
+def load_creature_spawns(db_cmd, entries):
+    """`entry -> [(map, x, y), ...]` from `world.creature`, or None.
+
+    The spawn evidence is what tells two same-named creatures apart: `Hogger` is
+    entry 448 in the open world and 46254 in The Stockade, and only the second
+    one lies on the instance map.
+    """
+    if not entries:
+        return {}
+    listing = ",".join(str(e) for e in sorted(entries))
+    sql = f"SELECT id, map, position_x, position_y FROM creature WHERE id IN ({listing});"
+    try:
+        out = subprocess.run(shlex.split(db_cmd) + [sql], capture_output=True, text=True, timeout=300)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if out.returncode != 0:
+        return None
+    spawns = defaultdict(list)
+    for line in out.stdout.splitlines():
+        parts = line.split("\t")
+        if len(parts) != 4 or not parts[0].strip().isdigit():
+            continue
+        try:
+            spawns[int(parts[0])].append((int(parts[1]), float(parts[2]), float(parts[3])))
+        except ValueError:
+            continue
+    return spawns
+
+
+def resolve_dungeon_npc_ids(recs, instance_map, db_cmd, stats, cache):
+    """Fill in the `npc_id` of the dungeon rows Zygor writes without one.
+
+    A dungeon body names a boss twice: `kill 1 Viscous Fallout##7079` (the `##`
+    is the creature entry, taken verbatim by the parser) and the outcome line
+    Zygor writes after it, `Defeat Viscous Fallout |scenariogoal 24959`, which
+    carries no id at all. For an event boss the id-bearing line does not exist
+    either: Gnomeregan's `Grubbis` (entry 7361) is summon-only, has no
+    `world.creature` row, and appears only as `Defeat Grubbis |scenariogoal
+    24958`.
+
+    A NULL `npc_id` makes the row un-killable: `BotDungeonMgr::GuideStepDone`
+    kill-gates a step only through `run.GuideKilled` and `step.NpcId`, so the
+    row is retired by the 25 s arrive-hold instead of by the boss dying. Resolve
+    the name the way `resolve_click_object` resolves a gameobject:
+
+      1. a name exactly one `creature_template` entry carries -> that entry;
+      2. a name several entries carry -> the one with a spawn on this instance
+         map nearest the row's own point (within GUIDE_NPC_SPAWN_MATCH_RADIUS);
+      3. otherwise left NULL and counted, so the gap stays visible in the
+         coverage report rather than being guessed at.
+
+    Resolved rows collapse into their id-bearing twin in the caller's dedup
+    (which keys on `npc_id`), so a boss ends up with one kill row per order.
+    """
+    pending = [r for r in recs
+               if r.get("action") == "kill" and not r.get("npc_id") and r.get("npc_name")]
+    if not pending:
+        return
+
+    folds = {r["npc_name"].strip().lower() for r in pending}
+    missing = sorted(n for n in folds if n not in cache["names"])
+    if missing:
+        found = load_creature_names(db_cmd, missing)
+        if found is None:
+            stats["dungeon_npc_no_db"] += len(pending)
+            return
+        for n in missing:
+            cache["names"][n] = sorted(found.get(n, ()))
+
+    wanted = {e for n in folds for e in cache["names"].get(n, ())}
+    unknown = sorted(e for e in wanted if e not in cache["spawns"])
+    if unknown:
+        got = load_creature_spawns(db_cmd, unknown) or {}
+        for e in unknown:
+            cache["spawns"][e] = got.get(e, ())
+
+    for r in pending:
+        entries = cache["names"].get(r["npc_name"].strip().lower(), ())
+        if len(entries) == 1:
+            r["npc_id"] = entries[0]
+            stats["dungeon_npc_by_unique_name"] += 1
+            continue
+
+        best_entry = None
+        best_d2 = 0.0
+        for entry in entries:
+            for spawn_map, sx, sy in cache["spawns"].get(entry, ()):
+                if instance_map is not None and spawn_map != instance_map:
+                    continue
+                if r.get("world_x") is None or r.get("world_y") is None:
+                    d2 = 0.0
+                else:
+                    d2 = (sx - r["world_x"]) ** 2 + (sy - r["world_y"]) ** 2
+                    if d2 > GUIDE_NPC_SPAWN_MATCH_RADIUS ** 2:
+                        continue
+                if best_entry is None or d2 < best_d2:
+                    best_entry, best_d2 = entry, d2
+
+        if best_entry is not None:
+            r["npc_id"] = best_entry
+            stats["dungeon_npc_by_spawn"] += 1
+        else:
+            stats["dungeon_npc_ambiguous"] += 1
+
+
 def parse_zygor_steps(guide, body, go_index=None, stats=None):
     records = []
     stats = stats if stats is not None else Counter()
@@ -1055,6 +1193,15 @@ def coverage_report(db_cmd, records, out_path):
     lines.append(f"distinct NPC ids: {len(npc_ids)}")
     lines.append(f"  present in creature_template:    {len(npc_ids & db_creatures)} "
                  f"({100 * len(npc_ids & db_creatures) / max(1, len(npc_ids)):.1f}%)")
+
+    # The dungeon kill rows that still name no entry: the runtime cannot
+    # kill-gate one (`BotDungeonMgr::GuideStepDone`), so it is retired by the
+    # arrive-hold. Named here, because the fix is a name in this list.
+    unnamed = [r for r in records if r.get("action") == "kill" and not r.get("npc_id") and r.get("npc_name")]
+    names = sorted({r["npc_name"] for r in unnamed})
+    lines.append(f"kill steps with no npc id: {len(unnamed)} step(s), "
+                 f"{len(names)} distinct name(s)"
+                 + (": " + ", ".join(names[:20]) + (" …" if len(names) > 20 else "") if names else ""))
     text = "\n".join(lines) + "\n"
     with open(out_path, "w") as f:
         f.write(text)
@@ -1159,9 +1306,20 @@ def main():
     # `Both`-faction row of a key, so keeping both would double every step).
     dungeon_seen = set()
 
+    # The world-data answers `resolve_dungeon_npc_ids` needs, kept across guides:
+    # a name that is ambiguous in one dungeon carries the same entries in the
+    # next, and the spawn query is the expensive one.
+    npc_cache = {"names": {}, "spawns": {}}
+
     def add_dungeon(recs, guide_row):
         nonlocal guide_count
         if guide_row:
+            # Zygor's `Defeat <name> |scenariogoal <id>` outcome lines carry no
+            # `##<entry>`: fill the entry from the world data *before* the dedup
+            # below (which keys on it), so a boss's id-less twin collapses into
+            # its id-bearing row and the kill step is kill-gated by its death
+            # instead of retired by the arrive-hold.
+            resolve_dungeon_npc_ids(recs, guide_row["instance_map"], args.db, stats, npc_cache)
             dungeon_guides[(guide_row["instance_map"], guide_row["source"], guide_row["guide"])] = guide_row
         kept = []
         for rec in recs:
@@ -1248,6 +1406,10 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None):
               f"{stats['dungeon_tip_role_general']} general), "
               f"{stats['dungeon_duplicate_steps']} duplicate step(s) collapsed, "
               f"{stats['dungeon_no_map']} guide(s) with no resolvable instance map")
+        print("dungeon npc ids from name:",
+              f"{stats['dungeon_npc_by_spawn']} step(s) by spawn, "
+              f"{stats['dungeon_npc_by_unique_name']} by a unique name, "
+              f"{stats['dungeon_npc_ambiguous'] + stats['dungeon_npc_no_db']} still unnamed")
     if stats:
         print("click lines:",
               f"{stats['click_steps']} steps"
