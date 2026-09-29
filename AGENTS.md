@@ -246,14 +246,13 @@ encode, and the failure each check prevents:
   `RestartCount`, the running slice stacks, the outer-repo strays (classified), the `sql/` mount, and
   two scans: (1) every config key the code reads that `configs/worldserver.conf` does not set. The
   vocabulary is the branch's *own* `worldserver.conf.dist` - a dotted literal is a config key when the
-  dist documents it, or when it is in our `Bot.*` namespace - plus every key the patch series adds,
-  any prefix, kept only if the tree still reads it (the series says which keys are ours, the tree which
-  are still live, which is why no diff-prefix parsing is needed). `Death.DungeonReviveAtEntrance`
-  (patch 0214) is the case that matters: a core `Death.*` key a `Bot.*`-scoped sweep could not see.
-  Logger names, DB2 filenames and DLLs are not documented, so they are not policed; defaults resolve
-  against that same dist, and a key whose default is a C++ symbol is reported as unresolved rather than
-  as a value to paste. Report-only, never edited silently; (2) per database, the tree's + `sql/custom`
-  migration file names against the
+  dist documents it, or when it is in our `Bot.*` namespace - which is what keeps logger names, DB2
+  filenames and DLLs out without a caller allow-list. `Death.DungeonReviveAtEntrance` (patch 0214) is
+  the case that matters: a core `Death.*` key a `Bot.*`-scoped sweep could not see. The patch series is
+  scanned as *provenance* (which of our keys came from a patch), and a patch-read key the dist does not
+  document is warned about, never refused. Defaults resolve against that same dist, and a key whose
+  default is a C++ symbol is reported as unresolved rather than as a value to paste. Report-only, never
+  edited silently; (2) per database, the tree's + `sql/custom` migration file names against the
   newest applied `updates` row (an id that is *not newer* is skipped silently and can crash-loop the
   worldserver on an unknown column). `promote` refuses on any of those, then runs `work.sh promote`
   and verifies image == live banner, bots online, `RestartCount` unchanged and the ports, before/after

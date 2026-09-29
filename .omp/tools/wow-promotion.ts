@@ -89,7 +89,14 @@ type Failure = { name: string; count: string };
 type StackRow = { slice: string; branch: string; state: string };
 type Stray = { code: string; path: string; line: string; series: boolean; live: boolean };
 type KeyMiss = { key: string; def: string; defSource: "dist" | "literal" | "symbol"; sites: string[] };
-type ConfScan = { readKeys: number; seriesKeys: number; confKeys: number; missing: KeyMiss[]; error: string | null };
+type ConfScan = {
+  readKeys: number;
+  seriesKeys: number;
+  undocumented: string[];
+  confKeys: number;
+  missing: KeyMiss[];
+  error: string | null;
+};
 type SqlScan = {
   db: string;
   source: string; // `sql/updates/<db>/master` or `local_sql_fixes/<db> (sql/custom/<db>)`
@@ -186,7 +193,7 @@ const factory: CustomToolFactory = (pi) => {
    */
   async function confKeys(
     signal?: AbortSignal,
-  ): Promise<{ read: Map<string, KeyMiss>; series: number; error: string | null }> {
+  ): Promise<{ read: Map<string, KeyMiss>; series: number; undocumented: string[]; error: string | null }> {
     const dist = await distDefaults(signal);
     const read = new Map<string, KeyMiss>();
     const series = new Set<string>();
@@ -218,6 +225,10 @@ const factory: CustomToolFactory = (pi) => {
       "-e",
       '(Get[A-Za-z]*Default|GetOption<[^>]*>)\\(\\s*"[A-Za-z][A-Za-z0-9_.]*\\.[A-Za-z0-9_.]+"\\s*(sv)?\\s*,',
     ];
+    const anyArgs = [
+      "-e",
+      '[A-Za-z_][A-Za-z0-9_:<>]*\\(\\s*"[A-Za-z][A-Za-z0-9_.]*\\.[A-Za-z0-9_.]+"\\s*(sv)?\\s*,',
+    ];
     const callRe = /[A-Za-z_][A-Za-z0-9_:<>]*\(\s*"([A-Za-z][A-Za-z0-9_.]*\.[A-Za-z0-9_.]+)"\s*(sv)?\s*,/g;
 
     // Pass one: every dotted literal the current tree passes to a call. No call-name filter: our own
@@ -228,7 +239,8 @@ const factory: CustomToolFactory = (pi) => {
       ["-rnE", "--include=*.cpp", "--include=*.h", ...vocabArgs, ...ourArgs, `${TREE}/src`],
       signal,
     );
-    if (r.code !== 0 && r.code !== 1) return { read: new Map(), series: 0, error: r.err || `grep exited ${r.code}` };
+    if (r.code !== 0 && r.code !== 1)
+      return { read: new Map(), series: 0, undocumented: [], error: r.err || `grep exited ${r.code}` };
     for (const line of r.out.split("\n")) {
       const m = /^([^:]+):(\d+):(.+)$/.exec(line);
       if (!m) continue;
@@ -238,41 +250,19 @@ const factory: CustomToolFactory = (pi) => {
           add(hit[1]!, defaultExpr(content, (hit.index ?? 0) + hit[0].length), `${m[1]!}:${m[2]!}`);
     }
 
-    // Pass two: membership in what the tree *currently* reads - every dotted call literal, keys only
-    // (`-o`, so the output is the matches, not the 765 KB of logger and DB2 lines). The series pass
-    // below intersects with it: the series says which keys are *ours*, the tree says which are still
-    // read, which is what closes the diff-text hazard for good. Filtering `+` lines alone only covers
-    // a patch's own `-` line; a key patch A adds and patch B removes still sits on A's `+` line.
-    const treeLit = new Set<string>();
-    const litRun = await exec(
-      "grep",
-      [
-        "-r",
-        "-o",
-        "-E",
-        "--include=*.cpp",
-        "--include=*.h",
-        "-e",
-        '[A-Za-z_][A-Za-z0-9_:<>]*\\(\\s*"[A-Za-z][A-Za-z0-9_.]*\\.[A-Za-z0-9_.]+"\\s*(sv)?\\s*,',
-        `${TREE}/src`,
-      ],
-      signal,
-    );
-    if (litRun.code === 0 || litRun.code === 1)
-      for (const hit of litRun.out.matchAll(callRe)) treeLit.add(hit[1]!);
-
-    // Pass three: what our own patch series adds, any prefix - a key we add is ours to set whatever it
-    // is called. Added lines only, and then only if the tree still reads it.
+    // Pass two: what our own patch series adds. This is *provenance*, not coverage - the tree is
+    // checked out with the series applied, so a key a patch reads is a key the tree reads, and pass
+    // one already has it (with its site and default). What this adds is which of our keys came from a
+    // patch, and the one thing the vocabulary cannot see: a patch reading a *new* core key without
+    // documenting it in the dist. That is warned about, never refused (the dist entry is the
+    // project's own convention), because the vocabulary is what keeps logger names and DB2 files out.
+    //
+    // Added lines only: a `-`/context line carries the literal too, and the *refusal* rule - the tree
+    // still reads it - is what makes a key patch A added and patch B removed invisible either way.
+    const undocumented = new Set<string>();
     const p = await exec(
       "grep",
-      [
-        "-rnE",
-        "--include=*.patch",
-        ...vocabArgs,
-        ...ourArgs,
-        ...getterArgs,
-        "local_sql_fixes/cpp/patches",
-      ],
+      ["-rnE", "--include=*.patch", ...vocabArgs, ...ourArgs, ...getterArgs, ...anyArgs, "local_sql_fixes/cpp/patches"],
       signal,
     );
     if (p.code === 0 || p.code === 1) {
@@ -283,14 +273,21 @@ const factory: CustomToolFactory = (pi) => {
         if (!content.startsWith("+") || content.startsWith("+++")) continue;
         for (const hit of content.matchAll(callRe)) {
           const key = hit[1]!;
-          if (!dist.has(key) && !key.startsWith("Bot.")) continue;
-          if (!read.has(key) && !treeLit.has(key)) continue; // stale: nothing reads it any more
+          if (dist.has(key) || key.startsWith("Bot.")) {
+            if (!read.has(key)) continue; // no read in the tree = not ours to police any more
+          } else {
+            // Undocumented: a core-key name shape (`Death.…`, `World.…`) is a convention slip worth
+            // a warning; a lowercase one is a logger (`lfg.teleport`) and a file name is not a key.
+            if (/^[A-Z][A-Za-z0-9_]*\./.test(key) && !/\.(db2|dll|txt|cmake|com|sql|csv|log)$/i.test(key))
+              undocumented.add(key);
+            continue;
+          }
           series.add(key);
           add(key, defaultExpr(content, (hit.index ?? 0) + hit[0].length), `patches/${m[1]!.split("/").pop()}:${m[2]!}`);
         }
       }
     }
-    return { read, series: series.size, error: null };
+    return { read, series: series.size, undocumented: [...undocumented].sort(), error: null };
   }
 
   async function gather(signal?: AbortSignal): Promise<SnapshotResult> {
@@ -411,6 +408,7 @@ const factory: CustomToolFactory = (pi) => {
     const conf: ConfScan = {
       readKeys: scanned.read.size,
       seriesKeys: scanned.series,
+      undocumented: scanned.undocumented,
       confKeys: confSet.size,
       missing: [...scanned.read.values()].filter((k) => !confSet.has(k.key)),
       error: scanned.error ?? (confRun.code > 1 ? confRun.err || `grep exited ${confRun.code}` : null),
@@ -571,9 +569,13 @@ const factory: CustomToolFactory = (pi) => {
       "    `ConfigMgr::GetValueDefault` WARNs on *every* read of an unset key) ===",
     );
     lines.push(
-      `  read by the code : ${d.conf.readKeys} config key(s) - every literal the code passes that the branch's worldserver.conf.dist documents, plus every key the patch series adds (${d.conf.seriesKeys} from the series, any prefix)`,
+      `  read by the code : ${d.conf.readKeys} config key(s) - the Bot.* namespace and every key the branch's worldserver.conf.dist documents (${d.conf.seriesKeys} of them came from a patch)`,
       `  set in the conf  : ${d.conf.confKeys}`,
     );
+    if (d.conf.undocumented.length)
+      lines.push(
+        `  undocumented     : ${d.conf.undocumented.length} key(s) a patch reads that worldserver.conf.dist does not document - the dist is the vocabulary, so this is a convention slip (warned, not refused): ${d.conf.undocumented.slice(0, 6).join(", ")}${d.conf.undocumented.length > 6 ? ", …" : ""}`,
+      );
     if (d.conf.error) lines.push(`  scan error   : ${d.conf.error}`);
     if (!d.conf.missing.length) lines.push("  missing          : none - every key the code reads is set");
     else {
