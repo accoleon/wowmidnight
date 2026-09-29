@@ -16,8 +16,9 @@ and traps — is verbatim in [`docs/history/`](docs/history/) (`framework-log.md
 *how* a decision was reached. The reference tables are skills (below), read on demand. Tool guides:
 [`docs/build-tooling.md`](docs/build-tooling.md), [`docs/dev-stacks.md`](docs/dev-stacks.md),
 [`docs/bot-questing-strategy.md`](docs/bot-questing-strategy.md),
-[`docs/bot-autogearing.md`](docs/bot-autogearing.md). `*-findings.md` at the root = reference mines
-(proprietary repacks, third-party forks). `dev-tools/wowdb2` = client-data queries.
+[`docs/bot-autogearing.md`](docs/bot-autogearing.md). `third-party-cores/` = the read-only reference
+mines (proprietary repacks, third-party forks), and their write-ups are
+`docs/third-party-cores/*-findings.md`. `dev-tools/wowdb2` = client-data queries.
 
 **Reading order for a new task:** the *State* table, then the section for the subsystem you touch,
 then the matching `ROADMAP-done.md` item; `grep -n '<topic>' docs/history/framework-log.md` for the

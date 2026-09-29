@@ -2,9 +2,11 @@
 
 **Requested:** 2026-09-28 — *"pull `https://github.com/KamiliaBlow/RoleplayCore` and store it in a
 subdir of this project, use as reference for features and fixes that trinitycore does not provide."*
-**Clone:** `RoleplayCore/` (gitignored, read-only reference; `.gitignore` `/RoleplayCore/`).
+**Clone:** `third-party-cores/RoleplayCore/` (gitignored, read-only reference; `.gitignore`
+`/third-party-cores/RoleplayCore/`; it was `RoleplayCore/` at the repo root until 2026-09-29, so
+prefix every `RoleplayCore/...` path below with `third-party-cores/`).
 **Status:** mined, nothing applied to our server. No file of ours was edited except the `.gitignore`
-entry `/RoleplayCore/` and the two reference lines in `AGENTS.md`.
+entry (now `/third-party-cores/RoleplayCore/`) and the two reference lines in `AGENTS.md`.
 
 **Verdict labels** (same vocabulary as `nokrebcore-findings.md`): **portable data** = pure data on
 tables/columns our binary loads · **needs validation** = data-only, per-row diff against our DB first ·
@@ -175,8 +177,8 @@ default) and `option(DISABLE_DRESSNPCS_CORESOUNDS …)`; `dep/CMakeLists.txt` ad
 
 ## 4. Custom subsystems and the extra `roleplay` database
 
-All pointers below are relative to `RoleplayCore/` unless prefixed `our:` (= our tree at
-`origin/master`).
+All pointers below are relative to `third-party-cores/RoleplayCore/` (the clone's old root-relative
+name `RoleplayCore/`) unless prefixed `our:` (= our tree at `origin/master`).
 
 | Subsystem | Size | Entry point | Needs first | Verdict |
 |---|---|---|---|---|

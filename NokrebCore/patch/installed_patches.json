@@ -1,5 +1,0 @@
-{
-  "version": 1,
-  "comment": "Журнал install_patch.py. Ключ — относительный путь к .sql в patch/. Не править sha1 вручную.",
-  "patches": {}
-}

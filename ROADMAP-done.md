@@ -45,7 +45,7 @@ promoted; its record is in the narrative.
 | 23 | packaging: the out-of-tree series, the `bots` branch workflow and `work.sh publish` | patches 0001–0189 (the series) |
 | 24 | the roadmap split out of `AGENTS.md` | this file + `ROADMAP.md` |
 | 28 | `.bots problems` — read and close the ledger | patch 0039 |
-| 30 | the NokrebCore repack mined: per-file portability verdicts and the config/feature diff | `nokrebcore-findings.md` |
+| 30 | the NokrebCore repack mined: per-file portability verdicts and the config/feature diff | `docs/third-party-cores/nokrebcore-findings.md` |
 | 32 | the rotation-skip log throttle (one line per bot+spell) and the idle pool bot's derived goal | patches 0044, 0045 |
 | 33 | map-aware route selection (the stranded bots) | patch 0049 |
 | 36 | the bot transport helper (`.bots teleport` / `position` / `save`) and the synthetic teleport ack | patch 0053 |
@@ -60,9 +60,9 @@ promoted; its record is in the narrative.
 | 50 | a declined prerequisite's successors are skipped too | patch 0068 |
 | 51 | `dev-tools/wowdb2` and the `wow_db2` oh-my-pi tool — 374 layouts, drift-checked | `dev-tools/wowdb2/` |
 | 52 | the LFG random pool restored, with the lock-map guard it needs | patch 0075 |
-| 53 | the Voidspark mine (a full LFG/dungeon bot system, read for design) | `voidspark-findings.md` |
+| 53 | the Voidspark mine (a full LFG/dungeon bot system, read for design) | `docs/third-party-cores/voidspark-findings.md` |
 | 54 | item-sourced quests (accept from an item, hunt the item) | patch 0077 |
-| 55 | the stefalwow `FollowshipBots` mine | `stefalwow/` (git-ignored); `docs/history/framework-log.md:5509` (the `stefalwow/` verdict) |
+| 55 | the stefalwow `FollowshipBots` mine | `third-party-cores/stefalwow/` (git-ignored); `docs/history/framework-log.md:5509` (the `stefalwow/` verdict) |
 | 56 | the ledger's write path, gate naming, row kind and the auto-push guard | patch 0074 |
 | 57 | the collapsed / near-coincident spline fix | patch 0076 |
 | 58 | per-slice stacks (`stack.sh`, `dev-loop.sh --stack`, `work.sh integrate\|promote`) | `stack.sh`, `docs/dev-stacks.md` |

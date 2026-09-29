@@ -2,8 +2,9 @@
 
 Reference clone for **bot behaviour, pathing and LFG dungeons**, mined the same way
 `nokrebcore-findings.md` mined the Windows repack. Everything below is read from the cloned tree at
-`Voidspark/`; nothing was copied into `trinitycore/` and no file of ours was edited except the
-`.gitignore` line.
+`third-party-cores/Voidspark/` (it was `Voidspark/` at the repo root until 2026-09-29); every
+`Voidspark/...` path below is repo-root-relative, so prefix it with `third-party-cores/`. Nothing was
+copied into `trinitycore/` and no file of ours was edited except the `.gitignore` line.
 
 **Evidence convention.** Every *pointer* and every quoted sentence in this report is read directly
 from the clone or from the extracted patch (the extraction method is in §9). Anything that is my
@@ -400,5 +401,5 @@ The patch's added-file bodies were extracted to a scratch directory with a ~25-l
 source; modified-file hunks are partial by construction, so all pointers above name the *file* and
 the *function*, and where a line number is given it is the number in the extracted added-lines view
 of that file — treat it as a locator, not a stable address. The extracted tree and the clone are the
-only artefacts; `trinitycore/`, `stefalwow/`, `NokrebCore/`, `tools/`, `dev-tools/` and all SQL are
-untouched.
+only artefacts; `trinitycore/`, `third-party-cores/stefalwow/`, `third-party-cores/NokrebCore/`,
+`tools/`, `dev-tools/` and all SQL are untouched.

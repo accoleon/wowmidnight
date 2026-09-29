@@ -4,6 +4,9 @@
 fixes and features*).
 **Status:** complete — three read-only audits ran (SQL catalogue, config surface, binary identity
 + patch tooling). **Nothing here has been applied to our server.**
+**Location:** the repack lives at `third-party-cores/NokrebCore/` (it was `NokrebCore/` at the repo
+root until 2026-09-29). Every `NokrebCore/...` path below is repo-root-relative, so prefix it with
+`third-party-cores/`.
 **Limits:** the audits had no shell, so nothing below was checked against the live databases;
 "exists for us" verdicts come from `trinitycore/src` (the C++ DB layer is the authority) and
 `trinitycore/sql/base`. Items marked *(verified)* I re-checked myself; three audit claims failed

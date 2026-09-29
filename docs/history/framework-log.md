@@ -7746,3 +7746,17 @@ The fourth Stockade run's observation ended with a crash loop, and the crash tur
 **The fix.** Every target-side read in the block now uses `gateTarget` (identical for a hostile step, since `gateTarget == victim` there). Instruction-level confirmation in the rebuilt binary: the `IsCastingInterruptible` call takes the `gateTarget` slot and the band gate loads through a null-checked base (`mov 0x60(%rsp),%rcx; mov 0x9f0(%rcx),%rcx`) instead of `r13`. Verified after the fix: a boot with a resurrected run heals and does not crash, and the restart-with-a-run-in-flight repro no longer reproduces.
 
 **The traps this leaves behind.** (1) The `if (gateTarget)` shape is a standing invitation to read the wrong pointer: the predicates take a `Unit*`, and `victim`/`gateTarget` are both in scope. (2) The `si_addr`-plus-disassembly route is what made this diagnosable without debug info: `coredumpctl info` names the offset, `nm -nC` brackets the function, `objdump -d` around the PC shows the null-checked load, and the step bytes in the frame identify which *data row* reached the line. (3) `coredumpctl` needs no root to print that much, but reading a core file does - and a `Release` build with a symbol table is enough for a function-level backtrace.
+
+### The reference mines move under `third-party-cores/` (2026-09-29, housekeeping)
+
+The four read-only third-party checkouts that sat at the repo root - `NokrebCore/` (the Windows repack,
+prebuilt binaries) and the three forks `RoleplayCore/`, `Voidspark/` and `stefalwow/` - now live under
+`third-party-cores/`, and their write-ups moved off the root into `docs/third-party-cores/`
+(`nokrebcore-findings.md`, `roleplaycore-findings.md`, `voidspark-findings.md`). All four are gitignored
+at their new paths - `NokrebCore/` was tracked before the move and was untracked with it (`git rm -r
+--cached`; the binaries are still on disk, they are just not ours to version) - and `AGENTS.md`, the
+packaging skill's repository layout, `ROADMAP-done.md`'s artifact cells, `docs/reference/*` and the
+`local_sql_fixes/world` comments that cite `stefalwow` all point at the new locations. Nothing else
+changed: the trees were moved with `mv` on one filesystem, so their contents, HEADs and remotes
+are untouched, and this archive's own references to the old root-relative names are left verbatim - they
+are what was true when they were written, and the trees they name are found under `third-party-cores/`.

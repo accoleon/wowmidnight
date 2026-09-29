@@ -56,7 +56,7 @@
 --   moving". Nothing in this branch ever removes the aura: these entries
 --   have no `AIName`/`ScriptName` (map 2515 has no `smart_scripts` row at
 --   all), there is no `spell_script_names` or `spell_area` row for 375407,
---   and stefalwow/src/server/scripts/DragonIsles/AzureVault contains only
+--   and third-party-cores/stefalwow/src/server/scripts/DragonIsles/AzureVault contains only
 --   boss_leymor / boss_telash_greywing / instance_azure_vault. A permanent
 --   stun on a trash spawn is therefore inert data, not a running mechanic.
 --   Aura 375407 appears in `creature_addon` on exactly these 11 spawns of

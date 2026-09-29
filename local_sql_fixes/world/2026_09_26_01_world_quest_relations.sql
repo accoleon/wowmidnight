@@ -8,7 +8,7 @@
 --       (client/_retail_/Interface/AddOns/ZygorGuidesViewer/Guides-Retail/...)
 --       -- the `talk <NPC>##<entry>` / `click <GO>##<entry>` step that the
 --       accept line belongs to, quoted with its file line;
---   [F] the fork's own world data (stefalwow/sql/custom/world/...) -- its
+--   [F] the fork's own world data (third-party-cores/stefalwow/sql/custom/world/...) -- its
 --       hand-written fix rows and its Waking Shores spawn set, which give the
 --       same NPC entry with exact coordinates;
 --   [L] the live world DB (quest_template / quest_poi / creature_template /
@@ -69,7 +69,7 @@
 --    table in this DB mentions it (creature_loot_template and
 --    gameobject_loot_template both return nothing for Item = 58952).
 --    The fork's own Redridge loot fix has exactly this row:
---      stefalwow/.../RedridgeMountains/RedridgeMountains_LootInfo.sql:240-242
+--      third-party-cores/stefalwow/.../RedridgeMountains/RedridgeMountains_LootInfo.sql:240-242
 --        DELETE/INSERT creature_loot_template (615, 0, 58952, 55, 1, 1, 0, 1, 1, 'Blackrock Spyglass')
 --    and its dropper exists here: creature 615 `Blackrock Tracker` spawns in
 --    the quest's own objective area -- 27 spawns on map 0, the nearest 24 yd
@@ -131,7 +131,7 @@ INSERT INTO `creature_queststarter` (`id`, `quest`, `VerifiedBuild`) VALUES
 --    world.gameobject_template has exactly one entry with that name, 377499
 --    (type 2 = GAMEOBJECT_TYPE_QUESTGIVER, so the core accepts it as a quest
 --    source), and the fork spawns it at (4059.22, 246.08, 56.11) map 2444
---    (stefalwow/.../TheWakingShores/TheWakingShores_OSpawns.sql:558) -- the
+--    (third-party-cores/stefalwow/.../TheWakingShores/TheWakingShores_OSpawns.sql:558) -- the
 --    triage row's own resolved accept point for 66000 is (4059,245).
 --    (The spawn itself is not ported here; see the header.)
 -- ===========================================================================

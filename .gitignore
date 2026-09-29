@@ -35,10 +35,13 @@ __pycache__/
 /docker-compose.yml.bak
 
 # Reference mines: third-party/fork source trees kept for reading only, never
-# built or shipped. Findings are in *-findings.md at the repo root.
-/stefalwow/
-/Voidspark/
-/RoleplayCore/
+# built or shipped. All of them live under third-party-cores/ and are gitignored
+# (NokrebCore too - it is a prebuilt Windows repack, none of it is ours); their
+# findings are in docs/third-party-cores/.
+/third-party-cores/NokrebCore/
+/third-party-cores/stefalwow/
+/third-party-cores/Voidspark/
+/third-party-cores/RoleplayCore/
 /mod-playerbots/
 
 # Per-slice stacks (stack.sh / docs/dev-stacks.md): worktrees, DB clones, logs.
