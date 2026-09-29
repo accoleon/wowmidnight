@@ -151,7 +151,8 @@ Waxbeard##210149` against the 210153 Darkflame Cleft actually spawns - which
 leaves the step as un-killable as a NULL id does. `resolve_dungeon_kill_ids()`
 runs immediately after the fill above and repoints such a row to the same-named
 entry spawned on the row's own instance map, nearest the row's own point when
-several spawns share the name; the replaced id stays on the row as `npc_id_zygor`
+several spawns share the name (the encounter markers below take precedence over
+that distance); the replaced id stays on the row as `npc_id_zygor`
 for the report. Only a *phantom* - no `creature` row on **any** map - is treated
 as stale: 143 imported rows name an entry spawned on another map, and a shared or
 scripted spawn is a real creature (that is the guide-keying question, roadmap item
@@ -164,6 +165,26 @@ flag, never a guess. The live table's rows of this shape (the seven audited ids 
 2651/2652/2661/2830 and 73 more) are patched by
 `local_sql_fixes/characters/2026_09_29_80_characters_bot_guide_step_kill_ids.sql`
 until the next `import-routes.sh --compile` imports the ids itself.
+
+**A spawned entry can be the wrong entry too: the same-named *decoy*.** 2515 step
+2 kills `199614 Telash Greywing`, and that entry *is* spawned on 2515 - so the
+phantom rule above keeps it - but it is scenery: no `ScriptName`, `unit_flags`
+832 (`IMMUNE_TO_PC|IMMUNE_TO_NPC`), the boss's display model, ~50 yd above the
+arena (`trinitycore/src/server/scripts/.../azure_vault.h:45-54`), while the
+encounter is 186737 (`boss_telash_greywing`, `creature_template_difficulty.LootID`
+186737). Both spawn on the map, so `resolve_dungeon_kill_ids()` ranks the
+candidates - the same-named entries this map spawns, plus the row's own entry
+when it spawns here - by `creature_template.ScriptName` first, then that
+`LootID`, then the spawn nearest the row's own point, and repoints only when the
+order names a single entry; the row is flagged `npc_id_decoy` and its old id
+stays on it as `npc_id_zygor`. Two marked candidates, or none, keep the row where
+it was - flagged `npc_id_marker_ambiguous`, counted on stdout
+(`dungeon kill ids repointed by the encounter markers: …`) and named in
+`coverage.txt` - because guessing between two scripted twins is worse than the
+decoy. Seven rows carry the shape across 1651/1862/2515 (six distinct names);
+their live rows are patched by
+`local_sql_fixes/characters/2026_09_29_81_characters_bot_guide_step_decoy_kill_ids.sql`
+until the next import.
 
 **`guide_text` is the guide's own line, for the run's chat (roadmap item 203).**
 `line_prose()` strips the directives (`|q`, `|goto`, `|only if`, `|scenariogoal`,
