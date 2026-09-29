@@ -1,0 +1,720 @@
+From 5d1b302b25156920dca61ca756165d0ca73d258c Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Tue, 29 Sep 2026 13:28:04 -0700
+Subject: [PATCH] bots: the dungeon run's wipe cascade (roadmap item 218,
+ R1/R2/R3/R5/R6/R7/R8)
+
+BotDungeonMgr gains the run-scoped live roster count and the reference's wipe
+policy (Voidspark's State_Idle wipe pair, decisions d1/d22):
+
+* R1 - the wipe test is the *live* count of members dead on the run's map
+  (never the cumulative Run.Deaths), against max(3, members / 2) above five
+  members and Bot.Dungeon.WipeDeaths (default 3) at or below; the latch closes
+  on the crossing and opens only when nobody is down and the party is back at
+  the run's entrance.
+* R5 - the run records its own entrance: the first position the party is seen
+  at on the run's map (never InstanceScript::GetEntranceLocation(), an id
+  nothing in this tree sets for map 34).
+* R2 - while an encounter is in progress a wipe *disengages*: the pull is held
+  and BotAI::UpdateInstanceParty stops the assist and the follow for as long as
+  the run is in wipe recovery (a bare StopPartyAssist() is one tick only).
+* R3 - with no encounter in progress the party *regroups at the instance
+  entrance*, arriving within Bot.Dungeon.WipeRegroupRadius (default 10);
+  the guide's give-up clocks are suspended for as long as the wipe lasts.
+* R7 - a member that cannot walk to the entrance (the pathfinder refuses, or it
+  makes no progress) is relocated there on the reference's own two clocks
+  (8 s / 18 s), bounded by the wipe.
+* R8 - the bound: past Bot.Dungeon.WipeRecoverySeconds (90) in the wipe, or
+  after Bot.Dungeon.WipeMaxRecoveries (2) wipes, the run *ends* through the
+  ending phase's own departure instead of regrouping again - the reference's
+  death-spiral escape is instance-excluded by its own design, so the run ending
+  is the only form an instance allows.
+* R6 - the pull never restarts a wipe (UpdatePuller holds), and the close-in
+  watchdog does not tear the pulled pack's book down under one.
+
+The death line now carries the dead member's own coordinates (the item is about
+a party dying at the same two coordinates), and the corpse-recovery line reports
+the point the revive places the bot at, not the corpse it left.
+---
+ src/server/game/Bots/BotAI.cpp         |  40 ++-
+ src/server/game/Bots/BotDungeonMgr.cpp | 404 ++++++++++++++++++++++++-
+ src/server/game/Bots/BotDungeonMgr.h   |  86 ++++++
+ 3 files changed, 518 insertions(+), 12 deletions(-)
+
+diff --git a/src/server/game/Bots/BotAI.cpp b/src/server/game/Bots/BotAI.cpp
+index c89a8bca5e..5c68dadfb6 100644
+--- a/src/server/game/Bots/BotAI.cpp
++++ b/src/server/game/Bots/BotAI.cpp
+@@ -528,6 +528,19 @@ void BotAI::UpdateInstanceParty()
+     if (UpdateCombatHazardAvoidance())
+         return;
+ 
++    // Roadmap item 218 (R2/R3): a run in wipe recovery has already told the party
++    // to stop. The assist must not re-acquire a target - a bare `StopPartyAssist()`
++    // holds for exactly one tick, and the next tick's pick would put the whole
++    // party straight back on the pack they are dying to - and nobody may follow the
++    // puller deeper in: `BotDungeonMgr::UpdateWipe` owns the movement while the
++    // wipe lasts, and it is the *entrance* the party walks to, not the tank.
++    if (sBotDungeonMgr->IsWipeRecovery(me))
++    {
++        StopPartyAssist();
++        StopFollow();
++        return;
++    }
++
+     bool const assisting = UpdatePartyAssist(anchor);
+     if (!assisting)
+         FollowPartyAnchor();
+@@ -1741,9 +1754,11 @@ void BotAI::StopFollow()
+ /// it. The point is `offset` yards from the corpse, along the corpse-to-nearest-live-
+ /// hostile line - the reference's "human ghost-walks to the EDGE of aggro range and
+ /// rezzes there, mirror that". The bot is still a corpse here, so `NearTeleportTo` is
+-/// the only way to move it (and the only one the reference uses either). Returns true
+-/// when the point moved.
+-static bool ReviveAwayFromCamp(Player* me, float offset)
++/// the only way to move it (and the only one the reference uses either) - and that
++/// teleport is *finished* by `BotMgr::AcknowledgeTeleport` on the bot's own session
++/// tick, so this reports the point it asked for (`outX/Y/Z`) rather than reading the
++/// position back in the same tick. Returns true when the point moved.
++static bool ReviveAwayFromCamp(Player* me, float offset, float& outX, float& outY, float& outZ)
+ {
+     struct ThreatCheck
+     {
+@@ -1802,6 +1817,10 @@ static bool ReviveAwayFromCamp(Player* me, float offset)
+         me->GetName(), nearest->GetName(), nearest->GetEntry(), nearestDistance, offset, x, y, z, me->GetMapId());
+ 
+     me->NearTeleportTo(x, y, z, me->GetOrientation());
++
++    outX = x;
++    outY = y;
++    outZ = z;
+     return true;
+ }
+ 
+@@ -1836,10 +1855,13 @@ bool BotAI::HandleCorpseRecovery(uint32 /*diff*/)
+     // first. 0 keeps the old in-place revive.
+     me->CombatStop(true);
+ 
++    float reviveX = me->GetPositionX();
++    float reviveY = me->GetPositionY();
++    float reviveZ = me->GetPositionZ();
++
+     float const reviveOffset = std::max(0.0f,
+         sConfigMgr->GetFloatDefault("Bot.Dungeon.WipeReviveOffsetYards", BOT_WIPE_REVIVE_OFFSET_YARDS));
+-    if (reviveOffset > 0.0f)
+-        ReviveAwayFromCamp(me, reviveOffset);
++    bool const moved = reviveOffset > 0.0f && ReviveAwayFromCamp(me, reviveOffset, reviveX, reviveY, reviveZ);
+ 
+     me->ResurrectPlayer(1.0f);
+     me->SpawnCorpseBones();
+@@ -1847,8 +1869,12 @@ bool BotAI::HandleCorpseRecovery(uint32 /*diff*/)
+     me->SetStandState(UNIT_STAND_STATE_STAND);
+     me->GetMotionMaster()->Clear();
+ 
+-    TC_LOG_INFO("bots", "Bot '{}' resurrected at full health (map {} at {:.1f}, {:.1f}, {:.1f})",
+-        me->GetName(), me->GetMapId(), me->GetPositionX(), me->GetPositionY(), me->GetPositionZ());
++    // The position is the point the revive puts the bot at: without the R4 move
++    // that is where it fell, and with it, the point the near teleport lands on
++    // (`BotMgr::AcknowledgeTeleport`, the same tick).
++    TC_LOG_INFO("bots", "Bot '{}' resurrected at full health (map {} at {:.1f}, {:.1f}, {:.1f}{})",
++        me->GetName(), me->GetMapId(), reviveX, reviveY, reviveZ,
++        moved ? ", away from the camp that killed it" : "");
+ 
+     _corpseRecoveryStartMs = 0;
+     sBotLootMgr->RepairEquipment(me);
+diff --git a/src/server/game/Bots/BotDungeonMgr.cpp b/src/server/game/Bots/BotDungeonMgr.cpp
+index 7106345492..03a0fb19f3 100644
+--- a/src/server/game/Bots/BotDungeonMgr.cpp
++++ b/src/server/game/Bots/BotDungeonMgr.cpp
+@@ -29,6 +29,7 @@
+ #include "GridNotifiersImpl.h"
+ #include "Group.h"
+ #include "GroupMgr.h"
++#include "InstanceScript.h"
+ #include "LFG.h"
+ #include "LFGMgr.h"
+ #include "Log.h"
+@@ -113,6 +114,31 @@ namespace
+     /// it does not need to run more often than this.
+     constexpr uint32 BOT_DUNGEON_PRUNE_INTERVAL_MS = 2000;
+ 
++    // --- the wipe cascade (roadmap item 218) ----------------------------------
++    //
++    // The reference's own tuning, ported as defaults (its wipe pair is hardcoded):
++    // `dead on this map >= max(3, members / 2)` above five members and `>= 3` at
++    // or below (Voidspark, State_Idle.cpp: "3 dead in a 5-man = 60% gone (wipe),
++    // but 3 dead in a 25-man raid = 12%"), a 10 yd arrival radius, and its
++    // `kGroupRezWaitMs` of 90 s as the bound on waiting for a party to re-form.
++    constexpr int32 BOT_DUNGEON_WIPE_DEATHS = 3;
++    constexpr float BOT_DUNGEON_WIPE_REGROUP_RADIUS = 10.0f;
++    constexpr int32 BOT_DUNGEON_WIPE_RECOVERY_SECONDS = 90;
++    constexpr int32 BOT_DUNGEON_WIPE_MAX_RECOVERIES = 2;
++
++    /// Roadmap item 218, R7 (the reference's `kStrandStuckMs`): how long a member
++    /// of a wipe may stand without a path back to the entrance before it is
++    /// relocated there rather than left in the camp for the rest of the recovery.
++    constexpr uint32 BOT_DUNGEON_WIPE_STRAND_STUCK_MS = 8000;
++    /// ... and the reference's `kStrandHardStuckMs`: the bound for a member that
++    /// *has* a path but is making no progress along it (a wall, a movement layer
++    /// holding it, a mob that keeps re-rooting it).
++    constexpr uint32 BOT_DUNGEON_WIPE_STRAND_HARD_STUCK_MS = 18000;
++    /// How often the pathfinder is asked about one member's walk to the entrance.
++    /// The verdict changes slowly and a path is not free, so once a second is
++    /// plenty - the R7 clocks are measured in seconds too.
++    constexpr uint32 BOT_DUNGEON_WIPE_STRAND_PROBE_MS = 1000;
++
+     /// Roadmap item 49's guide slice: how close the puller has to be to a guide
+     /// step's own point to count as "there" when the guide names no arrival
+     /// tolerance of its own (Zygor writes one on most `|goto` lines - `< 8` - and
+@@ -420,6 +446,19 @@ bool BotDungeonMgr::IsMarchAnchor(Player* bot)
+     return bot && ResolvePuller(bot) == bot;
+ }
+ 
++bool BotDungeonMgr::IsWipeRecovery(Player* bot) const
++{
++    if (!bot)
++        return false;
++
++    std::map<ObjectGuid, ObjectGuid>::const_iterator const run = _botRun.find(bot->GetGUID());
++    if (run == _botRun.end())
++        return false;
++
++    std::map<ObjectGuid, Run>::const_iterator const entry = _runs.find(run->second);
++    return entry != _runs.end() && entry->second.Wipe;
++}
++
+ BotDungeonMgr::Run& BotDungeonMgr::EnsureRun(Player* bot, Group* group)
+ {
+     ObjectGuid const groupGuid = group->GetGUID();
+@@ -471,6 +510,14 @@ void BotDungeonMgr::UpdateBot(Player* bot, uint32 /*diff*/, bool movementOverrid
+         return;
+     }
+ 
++    // The wipe cascade (roadmap item 218) comes before the run's own advance: a
++    // party that has lost its threshold of members holds the pull and re-forms at
++    // its entrance before it does anything else. It may also *end* the run (the
++    // recovery bound), in which case its own tick is over - `run` must not be
++    // touched after the teardown has been handed the members.
++    if (UpdateWipe(bot, run, now, movementOverridden))
++        return;
++
+     // The ending phase (the finish half of roadmap item 49). The finder completes
+     // a dungeon by flipping every member to `FINISHED_DUNGEON` *in the same tick*
+     // as the final encounter's killing blow, and the layer used to stand down on
+@@ -591,6 +638,14 @@ void BotDungeonMgr::SyncRun(Player* bot, Run& run, uint32 now)
+     run.MapId = bot->GetMapId();
+     run.DungeonId = sLFGMgr->GetDungeon(run.Group, true);
+ 
++    // A run whose map changed is a different run: the entrance captured on the old
++    // map says nothing about this one (roadmap item 218, R5).
++    if (run.EntranceMap && run.EntranceMap != run.MapId)
++    {
++        run.EntranceMap = 0;
++        run.EntranceX = run.EntranceY = run.EntranceZ = 0.0f;
++    }
++
+     // The puller: the party's tank (`ResolvePuller`), kept on the run for the
+     // lines and for the tick's own gate - recomputed every tick, so a member
+     // that leaves or logs in re-answers it.
+@@ -598,6 +653,7 @@ void BotDungeonMgr::SyncRun(Player* bot, Run& run, uint32 now)
+     run.Tank = puller ? puller->GetGUID() : ObjectGuid::Empty;
+ 
+     uint32 members = 0;
++    uint32 deadOnMap = 0;
+     for (GroupReference const& reference : group->GetMembers())
+     {
+         Player* const member = reference.GetSource();
+@@ -606,15 +662,39 @@ void BotDungeonMgr::SyncRun(Player* bot, Run& run, uint32 now)
+ 
+         ++members;
+ 
++        // The run's own entrance (roadmap item 218, R5): the first position this
++        // party is seen at *on this map* - which is where the finder put the first
++        // member in (`LFGMgr::TeleportPlayer` sends everyone else to that member),
++        // and so the point a wipe regroups at. Captured once per run, by whichever
++        // member ticks first.
++        if (!run.EntranceMap)
++        {
++            run.EntranceMap = run.MapId;
++            run.EntranceX = member->GetPositionX();
++            run.EntranceY = member->GetPositionY();
++            run.EntranceZ = member->GetPositionZ();
++
++            TC_LOG_INFO("bots", "Bot '{}': the run of group {} is on map {} - its entrance (the point a wipe re-forms the party at) is ({:.1f}, {:.1f}, {:.1f})",
++                member->GetName(), run.Group.ToString(), run.MapId, run.EntranceX, run.EntranceY, run.EntranceZ);
++        }
++
++        bool const alive = member->IsAlive();
++        if (!alive)
++            ++deadOnMap;
++
+         bool& wasAlive = run.Alive[member->GetGUID()];
+-        if (wasAlive && !member->IsAlive())
++        if (wasAlive && !alive)
+         {
+             ++run.Deaths;
+             run.RecoveringSinceMs[member->GetGUID()] = now ? now : 1;
+-            TC_LOG_INFO("bots", "Bot '{}' died in the dungeon run (death {} of the run, {} yd from '{}'); corpse recovery brings it back at full health where it fell",
+-                member->GetName(), run.Deaths, member->GetDistance(bot), bot->GetName());
++            // The death's own position is on the line (roadmap item 218): the whole
++            // item is about a party dying at the *same* two coordinates over and
++            // over, and a distance to the ticking member cannot show that.
++            TC_LOG_INFO("bots", "Bot '{}' died in the dungeon run (death {} of the run, {} yd from '{}') at ({:.1f}, {:.1f}, {:.1f}) map {}; corpse recovery brings it back at full health",
++                member->GetName(), run.Deaths, member->GetDistance(bot), bot->GetName(),
++                member->GetPositionX(), member->GetPositionY(), member->GetPositionZ(), run.MapId);
+         }
+-        else if (!wasAlive && member->IsAlive())
++        else if (!wasAlive && alive)
+         {
+             // A member that just came back (or joined) is a member again: only
+             // the death transition is logged, the recovery line is
+@@ -625,9 +705,15 @@ void BotDungeonMgr::SyncRun(Player* bot, Run& run, uint32 now)
+                 member->GetName(), run.Group.ToString());
+         }
+ 
+-        wasAlive = member->IsAlive();
++        wasAlive = alive;
+     }
+ 
++    // The live roster the wipe test reads (roadmap item 218, R1): never
++    // `run.Deaths`, which is cumulative - a run that has taken three deaths over
++    // ten minutes and stands at full health is not wiping.
++    run.MembersOnMap = members;
++    run.DeadOnMap = deadOnMap;
++
+     if (!run.StartLogged)
+     {
+         // One line per run, once, naming what the run is and who leads it. A run
+@@ -745,6 +831,17 @@ void BotDungeonMgr::UpdatePuller(Player* bot, Run& run, uint32 now, bool movemen
+     if (!bot->IsAlive())
+         return;
+ 
++    // Roadmap item 218, R6: the pull does not restart the wipe. While the party is
++    // regrouping, the run opens no new pack, does not re-open the one it lost, and
++    // does not let the close-in watchdog tear the pulled pack's book down (that
++    // would lose the pull it has already paid for). `WipeRegroup` owns the
++    // members' movement; 0204's rule still holds one level up - a corpse that is
++    // not coming back must not hold the run for good - because the wipe itself is
++    // bounded (`Bot.Dungeon.WipeRecoverySeconds` / `WipeMaxRecoveries`) and the
++    // run *ends* when the bound is spent.
++    if (run.Wipe)
++        return;
++
+     uint32 const pullRange = uint32(std::max(0.0f, sConfigMgr->GetFloatDefault("Bot.Dungeon.PullRange", BOT_DUNGEON_PULL_RANGE)));
+     float const gatherRadius = std::max(0.0f, sConfigMgr->GetFloatDefault("Bot.Dungeon.PartyGatherRadius", BOT_DUNGEON_GATHER_RADIUS));
+ 
+@@ -947,6 +1044,303 @@ void BotDungeonMgr::UpdatePuller(Player* bot, Run& run, uint32 now, bool movemen
+     OpenOn(bot, target, movementOverridden);
+ }
+ 
++bool BotDungeonMgr::EncounterInProgress(Player* bot) const
++{
++    Map* const map = bot->GetMap();
++    InstanceMap* const instance = map ? map->ToInstanceMap() : nullptr;
++    if (!instance)
++        return false;
++
++    InstanceScript* const script = instance->GetInstanceScript();
++    return script && script->IsEncounterInProgress();
++}
++
++bool BotDungeonMgr::WipeReformed(Player* bot, Run const& run) const
++{
++    float const radius = std::max(0.0f, sConfigMgr->GetFloatDefault("Bot.Dungeon.WipeRegroupRadius", BOT_DUNGEON_WIPE_REGROUP_RADIUS));
++
++    Group* const group = bot->GetGroup();
++    if (!group)
++        return true;
++
++    for (GroupReference const& reference : group->GetMembers())
++    {
++        Player* const member = reference.GetSource();
++        if (!member || !member->IsInWorld() || member->GetMapId() != run.MapId || !member->IsAlive())
++            continue;
++
++        float const dx = member->GetPositionX() - run.EntranceX;
++        float const dy = member->GetPositionY() - run.EntranceY;
++        if (dx * dx + dy * dy > radius * radius)
++            return false;
++    }
++
++    return true;
++}
++
++bool BotDungeonMgr::UpdateWipe(Player* bot, Run& run, uint32 now, bool movementOverridden)
++{
++    // The ending phase owns the run's last ticks, and R8's stand-down reuses the
++    // same departure: a wipe on the way out is not something to recover from.
++    if (run.Ending)
++        return false;
++
++    int32 const wipeDeaths = sConfigMgr->GetIntDefault("Bot.Dungeon.WipeDeaths", BOT_DUNGEON_WIPE_DEATHS);
++
++    // 0 = the policy is off and today's behaviour stands: the party fights on
++    // whatever the count is (the A/B's control arm). A `.reload config` that turns
++    // it off under a live wipe opens the latch rather than leaving the party
++    // disengaged for ever.
++    if (wipeDeaths <= 0)
++    {
++        run.Wipe = false;
++        run.WipeShape = -1;
++        run.WipeStrand.clear();
++        return false;
++    }
++
++    uint32 const members = run.MembersOnMap;
++
++    // The reference's own test and its own scaling: the *live* count of members
++    // dead on the run's map, against `max(3, members / 2)` above five members and
++    // the key's value at or below. A party of fewer than three cannot wipe in any
++    // useful sense - there is nobody left to re-form with.
++    uint32 const threshold = members > 5
++        ? std::max<uint32>(uint32(wipeDeaths), members / 2)
++        : uint32(wipeDeaths);
++
++    if (!run.Wipe)
++    {
++        if (members < 3 || run.DeadOnMap < threshold)
++            return false;
++
++        bool const encounter = EncounterInProgress(bot);
++
++        run.Wipe = true;
++        run.WipeSinceMs = now ? now : 1;
++        run.WipeShape = -1;
++        run.WipeLogMs = 0;
++        run.WipeStrand.clear();
++        ++run.WipeRecoveries;
++
++        TC_LOG_INFO("bots", "Bot '{}' wipe detection: {} of {} member(s) are dead on map {}, encounter={} (Bot.Dungeon.WipeDeaths = {}) - the run holds the pull and the party {} (wipe {} of the run)",
++            bot->GetName(), run.DeadOnMap, members, run.MapId, encounter ? 1 : 0, wipeDeaths,
++            encounter ? "stops feeding the fight" : "re-forms at the run's entrance",
++            run.WipeRecoveries);
++    }
++
++    // The guide's give-up clocks are wall-clock and know nothing about a retreat:
++    // left running, the walk back to the entrance would time a boss step out
++    // (`Bot.Dungeon.GuideWalkTimeoutSeconds`) and the run would skip it. The
++    // arrival hold is reset for the same reason - the entrance is not the step's
++    // point, and holding there must not finish the step.
++    run.GuideStepMs = now;
++    run.GuideProgressMs = now;
++    run.GuideBestDistance = 0.0f;
++    run.GuideInPlaceMs = 0;
++
++    // The latch opens when nobody is down *and* the party is back at its entrance:
++    // a bot's corpse recovery stands it up in four seconds, so the count alone
++    // would open the wipe before the retreat had happened, and the party would
++    // pull again from inside the camp.
++    if (run.DeadOnMap == 0 && WipeReformed(bot, run))
++    {
++        float const radius = std::max(0.0f, sConfigMgr->GetFloatDefault("Bot.Dungeon.WipeRegroupRadius", BOT_DUNGEON_WIPE_REGROUP_RADIUS));
++
++        TC_LOG_INFO("bots", "Bot '{}': the wipe of the run of group {} is over after {:.0f} s - nobody is dead on map {} any more and the party is back at its entrance (within {:.0f} yd); {} wipe(s) of the run so far",
++            bot->GetName(), run.Group.ToString(), run.WipeSinceMs ? getMSTimeDiff(run.WipeSinceMs, now) / 1000.0f : 0.0f,
++            run.MapId, radius, run.WipeRecoveries);
++
++        run.Wipe = false;
++        run.WipeShape = -1;
++        run.WipeLogMs = 0;
++        run.WipeStrand.clear();
++        return false;
++    }
++
++    // R8, the bound: a wipe may not hold the run for ever. Past
++    // `Bot.Dungeon.WipeRecoverySeconds` in the wipe, or after
++    // `Bot.Dungeon.WipeMaxRecoveries` wipes, the run *ends* - the reference's own
++    // intent ("the run ends instead of dying forever"), in the one form an instance
++    // allows, because its death-spiral escape is excluded from instances by its own
++    // design. The departure is the ending phase's own path.
++    uint32 const recoverySeconds = uint32(std::max(0, sConfigMgr->GetIntDefault("Bot.Dungeon.WipeRecoverySeconds", BOT_DUNGEON_WIPE_RECOVERY_SECONDS)));
++    int32 const maxRecoveries = sConfigMgr->GetIntDefault("Bot.Dungeon.WipeMaxRecoveries", BOT_DUNGEON_WIPE_MAX_RECOVERIES);
++
++    bool const outOfTime = recoverySeconds && run.WipeSinceMs
++        && getMSTimeDiff(run.WipeSinceMs, now) >= recoverySeconds * 1000u;
++    bool const outOfWipes = maxRecoveries > 0 && run.WipeRecoveries > uint32(maxRecoveries);
++
++    if (outOfTime || outOfWipes)
++    {
++        Group* const group = bot->GetGroup();
++        if (!group)
++            return false;
++
++        ObjectGuid const groupGuid = run.Group;
++        uint32 const mapId = run.MapId;
++
++        std::vector<ObjectGuid> present;
++        for (GroupReference const& reference : group->GetMembers())
++        {
++            Player* const member = reference.GetSource();
++            if (member && member->IsInWorld() && member->GetMapId() == mapId)
++                present.push_back(member->GetGUID());
++        }
++
++        if (present.empty())
++            return false;
++
++        std::string const how = outOfWipes
++            ? Trinity::StringFormat("{} wipe(s) of the run, over Bot.Dungeon.WipeMaxRecoveries = {}",
++                run.WipeRecoveries, uint32(std::max(0, maxRecoveries)))
++            : Trinity::StringFormat("{:.0f} s in the wipe, past Bot.Dungeon.WipeRecoverySeconds = {}",
++                getMSTimeDiff(run.WipeSinceMs, now) / 1000.0f, recoverySeconds);
++
++        std::string const why = Trinity::StringFormat(
++            "the run stood down on its wipe policy: {} of {} member(s) are dead on map {} and {} - the run ends instead of regrouping again",
++            run.DeadOnMap, run.MembersOnMap, run.MapId, how);
++
++        TC_LOG_INFO("bots", "Bot '{}': {} - its {} member(s) leave the finder group and are sent out of instance map {}",
++            bot->GetName(), why, uint32(present.size()), mapId);
++
++        // `run` must not be touched after this: a member's next tick may close it.
++        sBotLfgMgr->LeaveDungeonRun(groupGuid, present, why);
++        return true;
++    }
++
++    // The reference's two shapes of a wipe, split on the encounter state. While an
++    // encounter is in progress the answer is *disengage* - a bot that keeps swinging
++    // at a boss which has already killed three of five is only feeding it; with no
++    // encounter in progress it is *re-form at the entrance*, so the corpses come
++    // back to a party rather than trickling into the camp one at a time.
++    if (EncounterInProgress(bot))
++    {
++        if (run.WipeShape != 0 || !run.WipeLogMs || getMSTimeDiff(run.WipeLogMs, now) >= BOT_DUNGEON_HOLD_RELOG_MS)
++        {
++            run.WipeShape = 0;
++            run.WipeLogMs = now;
++
++            TC_LOG_INFO("bots", "Bot '{}' wipe disengage: {} of {} member(s) are dead on map {} while an encounter is in progress - the party stops attacking instead of feeding it ({:.0f} s in the wipe, {} of the run)",
++                bot->GetName(), run.DeadOnMap, members, run.MapId,
++                run.WipeSinceMs ? getMSTimeDiff(run.WipeSinceMs, now) / 1000.0f : 0.0f, run.WipeRecoveries);
++        }
++
++        return false;
++    }
++
++    return WipeRegroup(bot, run, now, movementOverridden);
++}
++
++bool BotDungeonMgr::WipeRegroup(Player* bot, Run& run, uint32 now, bool movementOverridden)
++{
++    // The point to re-form at is the run's own entrance. Without one (a map that
++    // changed under the run, or a party the run has not seen on its own map yet)
++    // there is nowhere to retreat to, and the wipe is only the pull hold and the
++    // count.
++    if (!run.EntranceMap || run.EntranceMap != run.MapId)
++        return false;
++
++    // A member still trading blows with the pack is not walked out from under its
++    // fight: the disengage stopped the assist, but a mob can pull a bot back in,
++    // and this member is the one thing the retreat must not break. It is not
++    // stranded either - R7's clocks only run for a member that is trying to walk.
++    if (Unit* const victim = bot->GetVictim())
++        if (std::find(run.Pack.begin(), run.Pack.end(), victim->GetGUID()) != run.Pack.end())
++            return false;
++
++    float const radius = std::max(0.0f, sConfigMgr->GetFloatDefault("Bot.Dungeon.WipeRegroupRadius", BOT_DUNGEON_WIPE_REGROUP_RADIUS));
++
++    float const dx = bot->GetPositionX() - run.EntranceX;
++    float const dy = bot->GetPositionY() - run.EntranceY;
++    float const distance = std::sqrt(dx * dx + dy * dy);
++
++    if (distance * distance <= radius * radius)
++    {
++        // Back at the entrance: this member's walk (and R7's clock on it) is done.
++        run.WipeStrand.erase(bot->GetGUID());
++        return false;
++    }
++
++    // The line, on the shape's transition and then periodically: it names the point
++    // the party is re-forming at and how far there is to go.
++    if (run.WipeShape != 1 || !run.WipeLogMs || getMSTimeDiff(run.WipeLogMs, now) >= BOT_DUNGEON_HOLD_RELOG_MS)
++    {
++        run.WipeShape = 1;
++        run.WipeLogMs = now;
++
++        TC_LOG_INFO("bots", "Bot '{}' regroups at the instance entrance ({:.1f}, {:.1f}, {:.1f}) map {}: {} of {} member(s) are dead on the map and no encounter is in progress - {:.0f} yd to go, arriving within {:.0f} yd (wipe {} of the run)",
++            bot->GetName(), run.EntranceX, run.EntranceY, run.EntranceZ, run.MapId,
++            run.DeadOnMap, run.MembersOnMap, distance, radius, run.WipeRecoveries);
++    }
++
++    // Roadmap item 218, R7: a member that cannot get to the entrance is relocated
++    // there, on the reference's own two clocks - `kStrandStuckMs` for a path the
++    // pathfinder refuses, `kStrandHardStuckMs` for a path it makes no progress
++    // along. The wipe's own recovery bound stays the outer limit: past it the run
++    // ends instead of chasing a straggler for ever.
++    Run::StrandClock& strand = run.WipeStrand[bot->GetGUID()];
++    if (!strand.ProgressMs)
++        strand.ProgressMs = now ? now : 1;
++
++    if (strand.BestYards <= 0.0f || distance < strand.BestYards - 0.5f)
++    {
++        strand.BestYards = distance;
++        strand.ProgressMs = now ? now : 1;
++    }
++
++    if (!strand.ProbeMs || getMSTimeDiff(strand.ProbeMs, now) >= BOT_DUNGEON_WIPE_STRAND_PROBE_MS)
++    {
++        strand.ProbeMs = now ? now : 1;
++
++        PathGenerator path(bot);
++        bool reachable = path.CalculatePath(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
++            run.EntranceX, run.EntranceY, run.EntranceZ);
++
++        if (reachable)
++        {
++            PathType const type = path.GetPathType();
++            reachable = !(type & (PATHFIND_NOPATH | PATHFIND_BLANK));
++        }
++
++        uint32 const stuckMs = getMSTimeDiff(strand.ProgressMs, now);
++
++        if ((!reachable && stuckMs >= BOT_DUNGEON_WIPE_STRAND_STUCK_MS)
++            || stuckMs >= BOT_DUNGEON_WIPE_STRAND_HARD_STUCK_MS)
++        {
++            // A corpse is the only thing a teleport cannot move; an alive member can
++            // walk, so this is the reference's own `near_teleport_to` used on the one
++            // member that cannot.
++            float const height = bot->GetMap()->GetHeight(bot->GetPhaseShift(), run.EntranceX, run.EntranceY, MAX_HEIGHT);
++            float const z = std::isfinite(height) && height > -10000.0f ? height : run.EntranceZ;
++
++            TC_LOG_INFO("bots", "Bot '{}' is relocated to the run's entrance ({:.1f}, {:.1f}, {:.1f}) map {} after {:.0f} s of a wipe it cannot walk out of: {} - it re-forms with the party there instead of being left in the camp",
++                bot->GetName(), run.EntranceX, run.EntranceY, z, run.MapId, stuckMs / 1000.0f,
++                reachable ? "it has a path to the entrance but makes no progress along it"
++                          : "the pathfinder finds no walk from where it stands to the entrance");
++
++            bot->NearTeleportTo(run.EntranceX, run.EntranceY, z, bot->GetOrientation());
++            run.WipeStrand.erase(bot->GetGUID());
++            return true;
++        }
++    }
++
++    if (movementOverridden)
++        return true;
++
++    // The same walk `WalkToGuideStep` uses: a point move, so no attack is opened
++    // (this is a retreat, not a pull), and only when the bot is not already walking
++    // one - a retreat re-issued every tick would restart its own path.
++    if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType(MOTION_SLOT_ACTIVE) != POINT_MOTION_TYPE)
++    {
++        float const height = bot->GetMap()->GetHeight(bot->GetPhaseShift(), run.EntranceX, run.EntranceY, MAX_HEIGHT);
++        float const z = std::isfinite(height) && height > -10000.0f ? height : run.EntranceZ;
++        bot->GetMotionMaster()->MovePoint(0, run.EntranceX, run.EntranceY, z);
++    }
++
++    return true;
++}
++
+ Creature* BotDungeonMgr::PickNextPack(Player* bot, Run& run, std::vector<ObjectGuid>& outPack) const
+ {
+     float const range = std::max(0.0f, sConfigMgr->GetFloatDefault("Bot.Dungeon.PullRange", BOT_DUNGEON_PULL_RANGE));
+diff --git a/src/server/game/Bots/BotDungeonMgr.h b/src/server/game/Bots/BotDungeonMgr.h
+index 8e8bfa918d..86595b53ba 100644
+--- a/src/server/game/Bots/BotDungeonMgr.h
++++ b/src/server/game/Bots/BotDungeonMgr.h
+@@ -125,6 +125,15 @@ public:
+     /// Whether `bot` is the puller of the run it is in.
+     bool IsMarchAnchor(Player* bot);
+ 
++    /// Whether `bot`'s run is in *wipe recovery* (roadmap item 218): the party lost
++    /// its threshold of members on the run's map and the run is regrouping at its
++    /// entrance instead of pulling again. The party layer asks this before it
++    /// re-acquires a target (`BotAI::UpdatePartyAssist`) or walks a member back to
++    /// the puller (`BotAI::UpdateInstanceParty`) - a wipe has to *hold*, and a bare
++    /// `StopPartyAssist()` is one tick only: the next tick's pick would put the
++    /// whole party straight back on the pack it is dying to.
++    bool IsWipeRecovery(Player* bot) const;
++
+     /// One entry per live run, for `.bots dungeon status`.
+     struct RunStatus
+     {
+@@ -195,6 +204,53 @@ private:
+         bool StartLogged = false;
+         uint32 StartedMs = 0;
+ 
++        // --- the wipe cascade (roadmap item 218) ------------------------------
++        //
++        // The reference's wipe test is a *live* roster count, split by the
++        // encounter state (`dead on this map >= 3` in a five-man); its two answers
++        // are "stop feeding the fight" while an encounter is in progress and
++        // "re-form at the entrance" after it. Ours cannot be a tick's count alone:
++        // corpse recovery stands a bot back up in four seconds, so a latch is what
++        // the survivors can actually act on - it closes the tick the count crosses
++        // the threshold and opens again only when nobody is down *and* the party is
++        // back at the run's own entrance.
++        uint32 MembersOnMap = 0;
++        uint32 DeadOnMap = 0;
++        bool Wipe = false;
++        uint32 WipeSinceMs = 0;
++        /// How many wipes this run has taken (latch closures), for
++        /// `Bot.Dungeon.WipeMaxRecoveries`.
++        uint32 WipeRecoveries = 0;
++        /// When the current wipe's own line was last said (transition + relog).
++        uint32 WipeLogMs = 0;
++        /// What the current wipe last said it was: -1 nothing said yet, 0 `wipe
++        /// disengage` (an encounter is in progress), 1 `regroup at the instance
++        /// entrance`.
++        int8 WipeShape = -1;
++        /// The run's own entrance (R5): the position the party was first seen at
++        /// on this map, captured once per run. Never the instance script's
++        /// `GetEntranceLocation()` - that is a `world_safe_locs` id nothing in this
++        /// tree sets (map 34 has no script at all), which is exactly the dead
++        /// accessor the reference had to replace with its own `inside_entrance_*`
++        /// ("audit B36").
++        uint32 EntranceMap = 0;
++        float EntranceX = 0.0f;
++        float EntranceY = 0.0f;
++        float EntranceZ = 0.0f;
++        /// Roadmap item 218, R7: per member, the clock of its walk back to the
++        /// entrance while a wipe lasts - when it last got closer to the entrance,
++        /// when the pathfinder was last asked about it, and the best distance it
++        /// has reached. A member that cannot get there (no path, or a path it
++        /// makes no progress along) is relocated to the entrance point instead of
++        /// being left in the camp for the run's whole recovery bound.
++        struct StrandClock
++        {
++            uint32 ProgressMs = 0;
++            uint32 ProbeMs = 0;
++            float BestYards = 0.0f;
++        };
++        std::map<ObjectGuid, StrandClock> WipeStrand;
++
+         // --- the ending phase (the finish half of roadmap item 49) ------------
+         //
+         // The finder *completes* a dungeon by flipping every member to
+@@ -303,6 +359,36 @@ private:
+     /// and open on it once the party is gathered.
+     void UpdatePuller(Player* bot, Run& run, uint32 now, bool movementOverridden);
+ 
++    // --- the wipe cascade (roadmap item 218) -------------------------------
++
++    /// The wipe cascade of one member's tick: latch the wipe in from the live
++    /// roster count (R1), say which of the reference's two shapes it takes (a
++    /// `wipe disengage` while an encounter is in progress, a `regroup at the
++    /// instance entrance` after it), move the member back to the run's entrance
++    /// (R3) - relocating it there when it cannot walk (R7) - and bound the whole
++    /// thing (`Bot.Dungeon.WipeRecoverySeconds` / `WipeMaxRecoveries`, R8).
++    /// Returns true when the run has just been handed to the LFG teardown: the
++    /// caller must not touch `run` after that.
++    bool UpdateWipe(Player* bot, Run& run, uint32 now, bool movementOverridden);
++
++    /// Whether an encounter is in progress on `bot`'s map
++    /// (`InstanceScript::IsEncounterInProgress`) - the split the reference makes
++    /// between *disengage* (mid-encounter: stop feeding the boss) and *regroup*
++    /// (after it: re-form at the entrance).
++    bool EncounterInProgress(Player* bot) const;
++
++    /// Move `bot` back to the run's entrance while the wipe lasts - the retreat
++    /// the survivors make so the corpses come back and re-form the party instead
++    /// of trickling into the camp one at a time. Returns true while the bot still
++    /// has to walk (or was relocated there).
++    bool WipeRegroup(Player* bot, Run& run, uint32 now, bool movementOverridden);
++
++    /// Whether every *alive* member of the run already stands within
++    /// `Bot.Dungeon.WipeRegroupRadius` of the run's entrance - the condition the
++    /// wipe latch opens on, so the party really has re-formed before it pulls
++    /// again.
++    bool WipeReformed(Player* bot, Run const& run) const;
++
+     /// The nearest creature of the instance the party can fight: alive,
+     /// attackable for `bot`, not a critter/totem/non-combat pet, within
+     /// `Bot.Dungeon.PullRange` of the run's search point, and the head of a

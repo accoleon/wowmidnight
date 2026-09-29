@@ -1,0 +1,71 @@
+From e548ad15230b15db3bd690f094845b690340a529 Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Tue, 29 Sep 2026 14:44:49 -0700
+Subject: [PATCH] bots: keep the corpse revive out of dungeons
+ (Bot.CorpseRecovery.InDungeons)
+
+Item 218's wipe cascade needs several members dead *at once*, and the
+open-world survival revive stands every corpse back up 4 s later - so the
+latch (Bot.Dungeon.WipeDeaths) could never fire on its own. The revive is
+the questing safety net a dead questing bot would otherwise hold its route
+for, so the gate is dungeon-scoped: Bot.CorpseRecovery.InDungeons = 0 keeps
+a dead bot down for as long as it stands on a dungeon map, leaving the open
+world untouched. Default 1 (today's behaviour).
+
+The measurement that produced this is the item-218 revive-off arms: it used
+the existing global Bot.CorpseRecovery.Enabled = 0 for the runs, and this
+key is the dungeon-scoped form of the same switch.
+---
+ src/server/game/Bots/BotAI.cpp               | 10 ++++++++++
+ src/server/worldserver/worldserver.conf.dist | 17 +++++++++++++++++
+ 2 files changed, 27 insertions(+)
+
+diff --git a/src/server/game/Bots/BotAI.cpp b/src/server/game/Bots/BotAI.cpp
+index 5c68dadfb6..c8ef07f058 100644
+--- a/src/server/game/Bots/BotAI.cpp
++++ b/src/server/game/Bots/BotAI.cpp
+@@ -1835,6 +1835,16 @@ bool BotAI::HandleCorpseRecovery(uint32 /*diff*/)
+     if (!sConfigMgr->GetBoolDefault("Bot.CorpseRecovery.Enabled", true))
+         return true;
+ 
++    // The recovery is a *survival* strategy: open-world questing depends on it (a
++    // dead questing bot would hold its route forever with nothing to bring it
++    // back). In a dungeon it defeats the run's own wipe detection (item 218): it
++    // stands the dead party back up four seconds later, so the several
++    // *simultaneously* dead members `Bot.Dungeon.WipeDeaths` counts essentially
++    // never exist. The gate is dungeon-scoped on purpose - the open world keeps
++    // the revive.
++    if (me->GetMap()->IsDungeon() && !sConfigMgr->GetBoolDefault("Bot.CorpseRecovery.InDungeons", true))
++        return true;
++
+     uint32 const now = getMSTime();
+     if (!_corpseRecoveryStartMs)
+     {
+diff --git a/src/server/worldserver/worldserver.conf.dist b/src/server/worldserver/worldserver.conf.dist
+index e3239242e8..618d9f1887 100644
+--- a/src/server/worldserver/worldserver.conf.dist
++++ b/src/server/worldserver/worldserver.conf.dist
+@@ -5302,6 +5302,23 @@ Bot.Spec.AutoAssign = 1
+ 
+ Bot.CorpseRecovery.Enabled = 1
+ 
++#
++#    Bot.CorpseRecovery.InDungeons
++#        Description: Whether the revive above also runs on a dungeon map. It
++#                     is the bots' open-world survival strategy - a dead
++#                     questing bot would otherwise hold its route forever - but
++#                     inside an instance it stands the dead party back up four
++#                     seconds later, so the several *simultaneously* dead
++#                     members a wipe is made of (Bot.Dungeon.WipeDeaths) almost
++#                     never exist and a run can never act on one. 0 keeps a
++#                     dead bot down for as long as it stands on a dungeon map
++#                     (the open world is unaffected); nothing in this tree then
++#                     brings it back on its own, so the run's own wipe policy
++#                     is what ends the attempt.
++#        Default:     1 - (Enabled)
++
++Bot.CorpseRecovery.InDungeons = 1
++
+ #
+ #    Bot.AutoRepair.Enabled
+ #        Description: Keep a bot's equipment repaired. Bots have no vendor to

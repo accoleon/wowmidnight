@@ -1,0 +1,231 @@
+From 21dfe00ffeda1689ba8fd248818945eab54b59f0 Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Tue, 29 Sep 2026 13:24:59 -0700
+Subject: [PATCH] bots: revive away from the camp (roadmap item 218, R4)
+
+Voidspark's dead:reclaim_offset_from_camp ported to BotAI::HandleCorpseRecovery:
+a live hostile within 20 yd of the corpse moves the revive point
+Bot.Dungeon.WipeReviveOffsetYards (default 30) along the corpse-to-threat line,
+so a bot comes back outside the camp that killed it instead of inside it.
+0 revives exactly where it fell (the old behaviour). The key is documented in
+worldserver.conf.dist and set in configs/worldserver.conf.
+---
+ src/server/game/Bots/BotAI.cpp               | 93 ++++++++++++++++++++
+ src/server/worldserver/worldserver.conf.dist | 68 ++++++++++++++
+ 2 files changed, 161 insertions(+)
+
+diff --git a/src/server/game/Bots/BotAI.cpp b/src/server/game/Bots/BotAI.cpp
+index 6c5a6cf4c6..c89a8bca5e 100644
+--- a/src/server/game/Bots/BotAI.cpp
++++ b/src/server/game/Bots/BotAI.cpp
+@@ -27,9 +27,11 @@
+ #include "BotRotationMgr.h"
+ #include "BotSpecMgr.h"
+ #include "BotTalentMgr.h"
++#include "CellImpl.h"
+ #include "Config.h"
+ #include "DB2Stores.h"
+ #include "AbstractFollower.h"
++#include "GridNotifiersImpl.h"
+ #include "Group.h"
+ #include "Log.h"
+ #include "MotionMaster.h"
+@@ -72,6 +74,18 @@ namespace
+     // has nobody to run back to its corpse; it simply comes back and resumes.
+     constexpr uint32 BOT_CORPSE_RECOVERY_DELAY_MS = 4000;
+ 
++    // Roadmap item 218 (R4), Voidspark's `dead:reclaim_offset_from_camp`: a bot
++    // that comes back at full health *inside* the pack that just killed it is
++    // re-aggroed on the tick it stands up and dies again - its own comment names
++    // the live signature ("Zorinus, 5 deaths at the same spot"), and our Stockade
++    // runs show the same one (deaths 2-7 of a single engagement at the same two
++    // coordinates to 0.1 yd). A *live hostile* this close to the corpse moves the
++    // revive point `Bot.Dungeon.WipeReviveOffsetYards` further along the
++    // corpse-to-threat line, so the bot stands up outside the camp instead of in
++    // it. A dead or pacified creature is not a reason to move.
++    constexpr float BOT_WIPE_REVIVE_THREAT_YARDS = 20.0f;
++    constexpr float BOT_WIPE_REVIVE_OFFSET_YARDS = 30.0f;
++
+     // Roadmap item 87: how far from the party's anchor the assist may still hold
+     // an enemy. A mob that flees past this is dropped instead of followed, so an
+     // in-instance follower can never be dragged out of the party by a runner.
+@@ -1723,6 +1737,74 @@ void BotAI::StopFollow()
+     }
+ }
+ 
++/// Roadmap item 218 (R4): move a corpse's revive point out of the camp that killed
++/// it. The point is `offset` yards from the corpse, along the corpse-to-nearest-live-
++/// hostile line - the reference's "human ghost-walks to the EDGE of aggro range and
++/// rezzes there, mirror that". The bot is still a corpse here, so `NearTeleportTo` is
++/// the only way to move it (and the only one the reference uses either). Returns true
++/// when the point moved.
++static bool ReviveAwayFromCamp(Player* me, float offset)
++{
++    struct ThreatCheck
++    {
++        Player* Bot;
++
++        bool operator()(Unit* unit) const
++        {
++            Creature* const creature = unit ? unit->ToCreature() : nullptr;
++            return creature && creature->IsAlive() && Bot->IsValidAttackTarget(creature);
++        }
++    } check{ me };
++
++    std::vector<Unit*> nearby;
++    Trinity::UnitListSearcher searcher(me->GetPhaseShift(), nearby, check);
++    Cell::VisitAllObjects(me->GetPositionX(), me->GetPositionY(), me->GetMap(), searcher,
++        BOT_WIPE_REVIVE_THREAT_YARDS);
++
++    Creature* nearest = nullptr;
++    float nearestDistance = 0.0f;
++    for (Unit* unit : nearby)
++    {
++        Creature* const creature = unit->ToCreature();
++        float const distance = me->GetDistance(creature);
++        if (!nearest || distance < nearestDistance)
++        {
++            nearest = creature;
++            nearestDistance = distance;
++        }
++    }
++
++    if (!nearest)
++        return false;
++
++    float dx = me->GetPositionX() - nearest->GetPositionX();
++    float dy = me->GetPositionY() - nearest->GetPositionY();
++    float const length = std::sqrt(dx * dx + dy * dy);
++    if (length < 0.01f)
++    {
++        // The corpse and the threat share a point (an AoE that killed it in melee):
++        // any direction is as good as another, and one has to be picked.
++        dx = 1.0f;
++        dy = 0.0f;
++    }
++    else
++    {
++        dx /= length;
++        dy /= length;
++    }
++
++    float const x = me->GetPositionX() + dx * offset;
++    float const y = me->GetPositionY() + dy * offset;
++    float const height = me->GetMap()->GetHeight(me->GetPhaseShift(), x, y, MAX_HEIGHT);
++    float const z = std::isfinite(height) && height > -10000.0f ? height : me->GetPositionZ();
++
++    TC_LOG_INFO("bots", "Bot '{}' revives away from the camp: '{}' (entry {}) stands {:.1f} yd from the corpse, so the revive point moves {:.0f} yd to ({:.1f}, {:.1f}, {:.1f}) map {} (Bot.Dungeon.WipeReviveOffsetYards)",
++        me->GetName(), nearest->GetName(), nearest->GetEntry(), nearestDistance, offset, x, y, z, me->GetMapId());
++
++    me->NearTeleportTo(x, y, z, me->GetOrientation());
++    return true;
++}
++
+ bool BotAI::HandleCorpseRecovery(uint32 /*diff*/)
+ {
+     if (me->IsAlive() && !me->HasPlayerFlag(PLAYER_FLAGS_GHOST))
+@@ -1747,7 +1829,18 @@ bool BotAI::HandleCorpseRecovery(uint32 /*diff*/)
+ 
+     // Come back at full health, clear the corpse and the ghost flag, drop
+     // combat and reset movement so the next behaviour tick starts clean.
++    // Roadmap item 218 (R4): *where* it comes back is part of that - a revive
++    // inside the camp that killed the bot re-aggroes on the tick it stands up
++    // (the same-two-coordinates death loop), so a live hostile within
++    // BOT_WIPE_REVIVE_THREAT_YARDS of the corpse moves the point away from it
++    // first. 0 keeps the old in-place revive.
+     me->CombatStop(true);
++
++    float const reviveOffset = std::max(0.0f,
++        sConfigMgr->GetFloatDefault("Bot.Dungeon.WipeReviveOffsetYards", BOT_WIPE_REVIVE_OFFSET_YARDS));
++    if (reviveOffset > 0.0f)
++        ReviveAwayFromCamp(me, reviveOffset);
++
+     me->ResurrectPlayer(1.0f);
+     me->SpawnCorpseBones();
+     me->RemovePlayerFlag(PLAYER_FLAGS_GHOST);
+diff --git a/src/server/worldserver/worldserver.conf.dist b/src/server/worldserver/worldserver.conf.dist
+index e052eaca39..e3239242e8 100644
+--- a/src/server/worldserver/worldserver.conf.dist
++++ b/src/server/worldserver/worldserver.conf.dist
+@@ -5600,6 +5600,69 @@ Bot.ChromieTime.Expansion = "df"
+ #        chat only: the run's own behaviour does not change with it.
+ #        Default:     1
+ #
++#    Bot.Dungeon.WipeDeaths
++#        Roadmap item 218, the run's *wipe* policy. How many members of a run may
++#        be dead on the run's own map at once before the run treats it as a wipe
++#        and stops feeding the fight. The reference counts the *live* roster and
++#        scales the threshold with the group's size (`dead on this map >=
++#        max(3, members / 2)` above five members, `>= 3` at or below), so a
++#        levelling dungeon is unchanged while a raid only flags a wipe when half
++#        of it is down; this key is that threshold for a group of five or fewer,
++#        and the reference's own scaling applies above it. During an encounter in
++#        progress a wipe *disengages* (the party stops attacking - a bot that
++#        keeps swinging at a boss that has already killed three of five is only
++#        feeding it); with no encounter in progress it *regroups* at the run's own
++#        entrance (the position the party was first seen at on that map) so the
++#        corpses come back and re-form the party instead of trickling into the
++#        camp one at a time. The wipe is latched: it opens when the count crosses
++#        the threshold and closes only when nobody is down any more *and* the
++#        party is back at the entrance, because a bot's corpse recovery brings it
++#        back in Bot.CorpseRecovery's 4 s and a single tick's count would flicker
++#        off before anyone could act on it. 0 turns the policy off (the control:
++#        the party fights on whatever the count is).
++#        Default:     3
++#
++#    Bot.Dungeon.WipeRegroupRadius
++#        How close to the run's entrance a member has to be for the wipe's
++#        regroup to count as arrived, in yards. The arrival radius of the retreat
++#        move (the reference's own hardcoded 10 yd). 0 sends the party to the
++#        entrance point itself.
++#        Default:     10
++#
++#    Bot.Dungeon.WipeRecoverySeconds
++#        The bound on a wipe: how long one wipe may hold the run regrouping
++#        before the run stops regrouping and *ends* instead (the ending phase's
++#        own path - every member leaves the finder group and is returned out of
++#        the instance, with the run's summary line). The reference's own wait for
++#        a group resurrection (its `kGroupRezWaitMs`). Without a bound a wipe
++#        whose party can never re-form - a member that cannot reach the entrance,
++#        a corpse that keeps dying on the way - holds the run for ever. 0 means
++#        no bound.
++#        Default:     90
++#
++#    Bot.Dungeon.WipeMaxRecoveries
++#        How many wipes one run may take before it stands down rather than
++#        regrouping again, i.e. the third wipe of a run ends it at 2. This is the
++#        instance-shaped answer to the reference's death-spiral escape: its
++#        spirit-resurrection escape is *instance-excluded by its own design* ("in
++#        a group or instance the bot must follow the normal corpse-run /
++#        battle-rez / instance-regroup flow"), so the only spiral the framework
++#        can break inside an instance is the run itself. The party leaves, and
++#        the run's summary says so. 0 means unlimited.
++#        Default:     2
++#
++#    Bot.Dungeon.WipeReviveOffsetYards
++#        How far from a corpse's own camp a bot is brought back, in yards, when a
++#        live hostile stands within 20 yd of the point it died at. A bot that
++#        revives at full health in the middle of the pack that killed it is
++#        re-aggroed the tick it stands up and dies there again - the same two
++#        coordinates, forever. The revive point is moved this far along the
++#        corpse-to-threat line (the reference's `dead:reclaim_offset_from_camp`:
++#        "a human ghost-walks to the EDGE of aggro range and rezzes there, mirror
++#        that"). It applies to every corpse recovery, in or out of an instance. 0
++#        revives exactly where the bot fell (the old behaviour).
++#        Default:     30
++#
+ Bot.Dungeon.Enabled = 0
+ Bot.Dungeon.QueueWithoutPlayer = 0
+ Bot.Dungeon.DungeonId = 0
+@@ -5617,6 +5680,11 @@ Bot.Dungeon.PackProbes = 8
+ Bot.Dungeon.PullTimeoutSeconds = 25
+ Bot.Dungeon.GuideWalkTimeoutSeconds = 60
+ Bot.Dungeon.GuideChat = 1
++Bot.Dungeon.WipeDeaths = 3
++Bot.Dungeon.WipeRegroupRadius = 10
++Bot.Dungeon.WipeRecoverySeconds = 90
++Bot.Dungeon.WipeMaxRecoveries = 2
++Bot.Dungeon.WipeReviveOffsetYards = 30
+ 
+ 
+ Bot.AutoRepair.Enabled = 1

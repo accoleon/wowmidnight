@@ -208,3 +208,7 @@ number	subject	files	adds	dels	date	area	paths
 0207	[PATCH] Bots: the ceiling's reference is the enemy's top threat, not a taunt-masked tank	1	36	48	2026-09-29	src/server/game/Bots	src/server/game/Bots/BotAI.cpp
 0208	[PATCH] Roadmap 220(a): LFG fill's offline-pool reuse + send-time proposal hook	6	536	70	2026-09-29	src/server	src/server/game/Bots/BotLfgMgr.cpp src/server/game/Bots/BotLfgMgr.h src/server/game/Bots/BotPoolMgr.cpp src/server/game/Bots/BotPoolMgr.h src/server/game/DungeonFinding/LFGMgr.cpp src/server/scripts/Commands/cs_bots.cpp
 0209	[PATCH] Roadmap 220(a) follow-up: keep the pool's enabled-set cap honest under a hold	2	13	6	2026-09-29	src/server/game/Bots	src/server/game/Bots/BotLfgMgr.cpp src/server/game/Bots/BotPoolMgr.cpp
+0210	[PATCH] bots: revive away from the camp (roadmap item 218, R4)	2	161	0	2026-09-29	src/server	src/server/game/Bots/BotAI.cpp src/server/worldserver/worldserver.conf.dist
+0211	[PATCH] bots: the dungeon run's wipe cascade (roadmap item 218, R1/R2/R3/R5/R6/R7/R8)	3	518	12	2026-09-29	src/server/game/Bots	src/server/game/Bots/BotAI.cpp src/server/game/Bots/BotDungeonMgr.cpp src/server/game/Bots/BotDungeonMgr.h
+0212	[PATCH] bots: a disengage wipe opens on its own count, not on the entrance (item 218 fix)	1	10	5	2026-09-29	src/server/game/Bots	src/server/game/Bots/BotDungeonMgr.cpp
+0213	[PATCH] bots: keep the corpse revive out of dungeons (Bot.CorpseRecovery.InDungeons)	2	27	0	2026-09-29	src/server	src/server/game/Bots/BotAI.cpp src/server/worldserver/worldserver.conf.dist
