@@ -335,7 +335,7 @@ the run silently uses the proximity pack finder and is not the live stack's beha
   (The Stockade, LFG id 12) answers `Only 0/5 bots could be seated for the dungeon 12 queue: … 5 outside its era`.
   `.bots chromietime <bot> classic` is **refused** — no Chromie record's own era is classic; `cata` (record 5,
   mask `0x9`) is the timeline that covers it (2026-09-29).
-* **After editing a workflow tool, load it.** An unparseable `.omp/tools/*.ts` file does not error at the call
+- **After editing a workflow tool, load it.** An unparseable `.omp/tools/*.ts` file does not error at the call
   site — it simply **disappears from the `xd://` device list** while its siblings stay, and every `integrate`/
   `check` invocation then fails with something that reads like a mistake in the caller. 2026-09-29: a backtick
   left unescaped inside a template literal in `wow-integration.ts`'s refusal message made that tool vanish this
