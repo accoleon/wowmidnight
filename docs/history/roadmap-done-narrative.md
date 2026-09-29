@@ -3880,3 +3880,45 @@ spawns (339.5 vs 340.5), 33 yd away on a neighbouring surface - a real move, but
 that leg "Proceed to Crystal Chambers" while the gossip text names Sindragosa's Lament, and the slice followed the text
 and said so. It also notes the party half of `SMART_TARGET_INVOKER_PARTY` was exercised only solo (that target type is
 item 141's, user-confirmed in game), and that its measurement harness edits are throwaway and not in the file.
+
+### 88 shipped (patch 0189, `bots` `c00e6e82e9`) - the ready popup draws the role it is sent
+
+**The item had been chased in the wrong place.** The Dungeon Finder's "Dungeon is ready" popup
+draws its "Your Role" line from `GetLFGProposal()`'s role string, and four different encodings of
+`SMSG_LFG_PROPOSAL_UPDATE.Players[].Roles` had been sent live (the `LFG_ID_TO_ROLES` table read as
+an id space, the 1-based damage-first ids, the modern `LFGRole`, the raw mask) without the line ever
+changing - because the client was not reading that field at all.
+
+**Root cause: one misplaced bit block.** The packet's three header bits (`ValidCompletedMask`,
+`ProposalSilent`, `FailedByMyParty`) sat between the member count and the member records (the 7.x
+layout this struct was reverse engineered from in 2017). The 12.1.0 client expects them **after**
+the records - the shape TC's own 12.1.0 passes gave the sibling LFG packets (`LfgPlayerDungeonInfo`,
+`LFGRoleCheckUpdate`, `LFGUpdateStatus`) - so it read the member array **one byte early**: every
+`Players[].Roles` it saw was the previous seat's *flag* byte, `Me` landed on the wrong seat, and
+`GetLFGProposal()`'s role was always `NONE`, which the client's own fallback draws as "Damage".
+Once the bits were moved, the same field read as the client's `PLAYER_ROLE_*` **mask**
+(`1 -> NONE, 2 -> TANK, 3 -> TANK, 4 -> HEALER, 5 -> HEALER, 8 -> DAMAGER, 24 -> DAMAGER`), so
+`lfg::ClientRoleId` (patch 0150's 0/1/2, and the later 2/3/1) was not only wrong but destructive -
+it turned a healer's `0x04` into `Leader|Tank` and a dps's `0x08` into a bare `Leader`. It is
+deleted and the finder's mask goes out unconverted.
+
+**How it was measured** (this is the transferable part): a throwaway server-side override of the
+per-member `Roles`/flag bytes (a file `SendLfgUpdateProposal` read), plus the test addon's new
+on-screen readout (`/wth overlay`, `Modules/Overlay.lua`) that shows the raw tuple and every member
+string next to the drawn label. The *drawn text alone cannot tell `NONE` from `DAMAGER`* - the
+client rewrites the former into the latter - and the popup is drawn once per proposal and never
+redraws, so every earlier "the line stayed Damage" reading was consistent with several hypotheses at
+once.
+
+**Verified live** on the slice's headless client, all three seats: Tank -> "Your Role: Tank",
+Healer -> "Healer", Damage -> "Damage" (whose tuple reads `DAMAGER`, not `NONE`), with every member
+row reading the role its mask names. Screenshots and crops are in
+`stacks/wlprobe/client-evidence/` (`20260928-195001-final-tank.png` + `ov-final-tank.png`,
+`20260928-195120-final-healer2.png` + `ov-final-healer2.png`, and
+`20260928-200525-frame-state.png` for the dps seat, whose overlay reads
+`role=DAMAGER ... 1:DAMAGER 2:TANK 3:DAMAGER 4:DAMAGER 5:HEALER`).
+
+Two side findings recorded in `ROADMAP.md`: a slice whose pool has no healer-capable bot online can
+never resolve a tank-queued human's wait (item 193; `Bot.AutoLogin.Max = 8` fixed the slice run),
+and a stale dungeon *selection* in the client's frame makes the server refuse the join with
+`LFG_JOIN_NO_SLOTS` - client-side, not a server defect.

@@ -6980,6 +6980,68 @@ counted as a kill (831 for 3 pulls); patch 0188 counts each pack guid once, whic
 monotonic kill 1..9. What is **not** there yet: bosses, a completion handshake, loot rules, instance
 routes/waypoints (a run stops where its search radius stops), dungeon scripting awareness and a wipe policy.
 
+### The 12.1.0 LFG proposal packet: the header bits belong after the members, and the role field is a mask (patch 0189, 2026-09-28, item 88)
+
+Item 88 had been open with a wrong premise. Four id spaces had been sent live in
+`SMSG_LFG_PROPOSAL_UPDATE.Players[].Roles` (`LFG_ID_TO_ROLES` read as a table, the 1-based
+damage-first ids, the modern `LFGRole` behind `LFG_STRING_FROM_ENUM`, and the raw mask) and the
+popup's "Your Role" line stayed "Damage" in every one. That line is drawn by
+`LFGDungeonReadyPopup_Update` from `GetLFGProposal()`'s 7th return
+(`Blizzard_GroupFinder/Shared/LFGFrame.lua`: `local ..., role, ... = GetLFGProposal()`; `if role ==
+"NONE" then role = "DAMAGER" end`; `LFGDungeonReadyDialogRoleLabel:SetText(_G[role])`), and that
+return read `NONE` no matter what was sent - so this pass stopped varying role bytes and measured
+where the client's member array actually began.
+
+**The measurement that settled it** (slice `wlprobe`, the slice's headless client, the test addon's
+new on-screen readout `/wth overlay` - the *drawn* text cannot tell `NONE` from `DAMAGER` because
+the client rewrites the former into the latter, and that ambiguity is what made every earlier round
+inconclusive). The proposal's per-member `Roles` byte was overridden server-side (a throwaway file
+the handler read, one *distinct* value per seat). With all five seats set to 0, or all to 2,
+`GetLFGProposalMember(i)` returned the **same** five strings (`NONE, NONE, DAMAGER, DAMAGER,
+DAMAGER`) - i.e. the byte did not matter at all, and the strings tracked the seats'
+`Responded`/`Accepted` bits instead. The client was reading the member array **one byte early**:
+every `Players[].Roles` it saw was really the *flag* byte of the previous seat (0x18 -> DAMAGER),
+`Me` landed on the wrong seat, and the popup's role was always `NONE`.
+
+The one byte that caused it is the three-field **bit block written between the member count and the
+records**. The shape the 12.1.0 fixes used elsewhere is *bits last*: `e6dd6d8b96` (Core/PacketIO:
+Updated to 12.1.0) moved `LfgPlayerDungeonInfo`'s two bits after its reward array and
+`LFGRoleCheckUpdate`'s members before its bits, and `f182d82d34` re-ordered `LFGUpdateStatus`'s
+bits - while the proposal writer stayed a 2017 RE (`0d06fcee17`) that neither pass touched.
+
+**Two changes** (patch 0189):
+
+1. `LFGProposalUpdate::Write()` - `ValidCompletedMask`/`ProposalSilent`/`FailedByMyParty` moved
+   after the member records.
+2. `lfg::ClientRoleId` deleted; `SendLfgUpdateProposal` sends the finder's own role unchanged.
+
+**How to read the byte, measured live with the bits moved** (one distinct value per seat, read back
+with `GetLFGProposalMember(i)` and the header's own role):
+
+| byte | 1 | 2 | 3 | 4 | 5 | 8 | 24 |
+|---|---|---|---|---|---|---|---|
+| client shows | NONE | TANK | TANK | HEALER | HEALER | DAMAGER | DAMAGER |
+
+i.e. the field is the client's own `PLAYER_ROLE_*` **mask** - leader 0x01 carries no role, 3 and 5
+are `leader|tank` and `leader|healer`, 24 is `Responded|Accepted` (0x18) whose 0x08 bit is DAMAGE -
+and `PLAYER_ROLE_DAMAGE` (0x08) is exactly the bit an ordinary accepted member's *flag* byte
+carried, which is why the old layout made three seats read "DAMAGER" and the local one "NONE".
+`ClientRoleId`'s ids turned a healer's 0x04 into `Leader|Tank` and a dps's 0x08 into a bare
+`Leader`, so the field goes out as the mask.
+
+**Verified live** (slice `wlprobe`, screenshots + the raw tuple, all three seats): queue Tank ->
+`role=TANK`, drawn "Your Role: Tank"; Healer -> `role=HEALER`, drawn "Healer"; Damage ->
+`role=DAMAGER`, drawn "Damage" (correct for a dps, and distinguishable from the bug only through
+the tuple, which reads `DAMAGER` rather than `NONE`); the member rows read the roles of the bots'
+own masks (the three dps bots `DAMAGER`, the seated healer `HEALER`).
+
+Two traps the same loop left behind, both about the *client*, not the packet: a `--bots 2` slice
+needs `Bot.AutoLogin.Max` high enough to hold a healer-capable bot or a tank-queued human waits
+forever (item 193; 8 online including a paladin, a monk and a priest resolved the same wait in ~2 s),
+and after a failed proposal the client can hold a stale dungeon *selection*, which the server
+refuses with `LFG_JOIN_NO_SLOTS` (`lfg.join ... Result: 34` = 0x22, `Dungeons:` empty) - re-picking
+the type in the frame fixes it, no server involvement.
+
 ### The patch series catalog (verbatim, as listed in AGENTS.md until 2026-09-28)
 
 The `00NN-*.patch` enumeration moved out of *Packaging: dev branch + out-of-tree C++ patch series*:

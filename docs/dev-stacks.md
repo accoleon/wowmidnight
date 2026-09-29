@@ -227,12 +227,22 @@ sends nothing and costs roughly half the CPU of the X11 path - that is what the 
 ./client.sh <slice> key|type|click ...              # xdotool input (type opens/ closes the chat box itself)
 ./client.sh <slice> logs --which general --grep RE  # counts + last matching lines, never a raw firehose
 ./client.sh <slice> addon install | dump            # the test addons; dump = /wth dump + /reload + JSON
+./client.sh <slice> type '/wth overlay'             # the addon's on-screen readout (see below)
 ./client.sh <slice> evidence <label>                # screenshot + client-log digest + where the server side is
 ./client.sh <slice> exec '<cmd>'                    # escape hatch
 ```
 
 Screenshots and clips land in `client-evidence/` and are **kept** by `stack.sh rm` (with the logs);
 the 126 GB reflinked tree and the prefix are deleted.
+
+**Read the screen the client's own text cannot express.** The test addon (`WowTestHarness`, installed
+by `addon install`) can draw a large-font readout of its live state - `/wth overlay` toggles it, and
+it refreshes on every LFG event: `GetLFGProposal()`'s whole tuple, `GetLFGProposalMember(i)` for
+every member, the ready popup's drawn role label, `GetLFGRoles()`, `GetLFGInfoServer` and
+`GetLFGMode`. That is how item 88 was settled (`Modules/Overlay.lua`): the popup's role line can only
+ever read Tank/Healer/Damage, and the client rewrites a missing proposal role (`NONE`) into
+"DAMAGER", so a screenshot of the popup alone cannot tell "the server sent nothing" from "the server
+sent dps" - the overlay's raw tuple can.
 
 ### Traps (each cost a cycle to find)
 
