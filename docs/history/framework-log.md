@@ -7760,3 +7760,12 @@ packaging skill's repository layout, `ROADMAP-done.md`'s artifact cells, `docs/r
 changed: the trees were moved with `mv` on one filesystem, so their contents, HEADs and remotes
 are untouched, and this archive's own references to the old root-relative names are left verbatim - they
 are what was true when they were written, and the trees they name are found under `third-party-cores/`.
+
+**Follow-up, same day: the NokrebCore repack was deleted.** `third-party-cores/NokrebCore/` (126 files of
+Windows binaries: `worldserver.exe`, `bnetserver.exe`, the VC++/OpenSSL/MySQL DLLs, its configs and
+`install_patch.py`) and its write-up `docs/third-party-cores/nokrebcore-findings.md` are both gone - the
+audit's own first finding was that the repack ships **no C++ sources** (0 `.cpp`/`.h`), so it is the one
+reference mine of the four with nothing to read that the kept fork does not already carry: the repack is
+a `StefalWoW` personal fork, and that fork's own source is retained at `third-party-cores/stefalwow/`.
+The item-30 verdict's summary stays in `docs/history/roadmap-done-narrative.md`, `ROADMAP-done.md`'s
+item 30 says what became of it, and the remaining three mines are unchanged.

@@ -1,7 +1,7 @@
 # Voidspark — reference findings (roadmap item 53)
 
 Reference clone for **bot behaviour, pathing and LFG dungeons**, mined the same way
-`nokrebcore-findings.md` mined the Windows repack. Everything below is read from the cloned tree at
+`nokrebcore-findings.md` (deleted 2026-09-29, the repack had no source) mined the Windows repack. Everything below is read from the cloned tree at
 `third-party-cores/Voidspark/` (it was `Voidspark/` at the repo root until 2026-09-29); every
 `Voidspark/...` path below is repo-root-relative, so prefix it with `third-party-cores/`. Nothing was
 copied into `trinitycore/` and no file of ours was edited except the `.gitignore` line.
@@ -58,8 +58,8 @@ something materially different, and the difference matters:
 | Source revision it was ported against | `4b7f8f62124c` (12.1 README), `57655680` / July-2026 master (12.0.7 assessment) | current `trinitycore/` |
 | Bot architecture | per-bot snapshot → intent queue → `PlayerbotAPI` on the world thread; AI worker pool + snapshot-build workers + optional fleet thread | our `BotMgr`/`BotAI`/`BotQuestMgr`/`BotRotationMgr`/… |
 
-**Verdict on the gap: small.** `[INFERENCE]` This is the same core generation as ours, so unlike
-`NokrebCore` the portable items below are *code-level* portable (file + function), not just
+**Verdict on the gap: small.** `[INFERENCE]` This is the same core generation as ours, so unlike the
+binary-only NokrebCore mine the portable items below are *code-level* portable (file + function), not just
 conceptual; the spell/talent/DB2 assumptions (12.1 class specs, hero talents, retail LFG) ought to
 line up with our tree, though I compiled nothing from this clone to prove it. The
 one real incompatibility is structural: Voidspark's bot system is a **TrinityCore fork** (it edits
@@ -401,5 +401,5 @@ The patch's added-file bodies were extracted to a scratch directory with a ~25-l
 source; modified-file hunks are partial by construction, so all pointers above name the *file* and
 the *function*, and where a line number is given it is the number in the extracted added-lines view
 of that file — treat it as a locator, not a stable address. The extracted tree and the clone are the
-only artefacts; `trinitycore/`, `third-party-cores/stefalwow/`, `third-party-cores/NokrebCore/`,
-`tools/`, `dev-tools/` and all SQL are untouched.
+only artefacts; `trinitycore/`, `third-party-cores/stefalwow/`, `tools/`, `dev-tools/` and all SQL are
+untouched.

@@ -8,7 +8,7 @@ prefix every `RoleplayCore/...` path below with `third-party-cores/`).
 **Status:** mined, nothing applied to our server. No file of ours was edited except the `.gitignore`
 entry (now `/third-party-cores/RoleplayCore/`) and the two reference lines in `AGENTS.md`.
 
-**Verdict labels** (same vocabulary as `nokrebcore-findings.md`): **portable data** = pure data on
+**Verdict labels** (the vocabulary the deleted `nokrebcore-findings.md` used too): **portable data** = pure data on
 tables/columns our binary loads · **needs validation** = data-only, per-row diff against our DB first ·
 **needs their C++** = targets a system we do not have · **not applicable** = no reader/loader, or
 actively harmful · **conflicts with our series** = the same file/function our 188-patch bot series
@@ -36,7 +36,7 @@ delta onto upstream + our series).
 | Client build it targets | its own sniffs are **12.1.0.69299 / 69382 / 69404** (`[INFERENCE]` from `src/server/game/Handlers/MiscHandler.cpp:1528,1561` and `src/server/game/Miscellaneous/SharedDefines.h:5874`) — the same 12.1 client generation as our live **69933**, but a *few builds older* |
 
 `[INFERENCE]` The base alignment is the single most useful fact here: unlike `Voidspark/` (12.0.7-era,
-patch-only) or `NokrebCore/` (Windows binaries), RoleplayCore is a **buildable source tree at our exact
+patch-only) or the deleted `NokrebCore/` (Windows binaries), RoleplayCore is a **buildable source tree at our exact
 upstream commit**, which is why §3's port experiment means something.
 
 ---

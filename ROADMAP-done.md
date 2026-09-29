@@ -45,7 +45,7 @@ promoted; its record is in the narrative.
 | 23 | packaging: the out-of-tree series, the `bots` branch workflow and `work.sh publish` | patches 0001–0189 (the series) |
 | 24 | the roadmap split out of `AGENTS.md` | this file + `ROADMAP.md` |
 | 28 | `.bots problems` — read and close the ledger | patch 0039 |
-| 30 | the NokrebCore repack mined: per-file portability verdicts and the config/feature diff | `docs/third-party-cores/nokrebcore-findings.md` |
+| 30 | the NokrebCore repack mined: per-file portability verdicts and the config/feature diff | deleted 2026-09-29 (a prebuilt Windows binary tree, no source of its own; the verdicts' summary survives in `docs/history/roadmap-done-narrative.md`, and the fork it repacks is `third-party-cores/stefalwow/`) |
 | 32 | the rotation-skip log throttle (one line per bot+spell) and the idle pool bot's derived goal | patches 0044, 0045 |
 | 33 | map-aware route selection (the stranded bots) | patch 0049 |
 | 36 | the bot transport helper (`.bots teleport` / `position` / `save`) and the synthetic teleport ack | patch 0053 |

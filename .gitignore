@@ -35,10 +35,9 @@ __pycache__/
 /docker-compose.yml.bak
 
 # Reference mines: third-party/fork source trees kept for reading only, never
-# built or shipped. All of them live under third-party-cores/ and are gitignored
-# (NokrebCore too - it is a prebuilt Windows repack, none of it is ours); their
-# findings are in docs/third-party-cores/.
-/third-party-cores/NokrebCore/
+# built or shipped. The three of them live under third-party-cores/ and are
+# gitignored; their findings are in docs/third-party-cores/ (the NokrebCore repack
+# was deleted 2026-09-29 - a prebuilt Windows binary tree with no source of its own).
 /third-party-cores/stefalwow/
 /third-party-cores/Voidspark/
 /third-party-cores/RoleplayCore/

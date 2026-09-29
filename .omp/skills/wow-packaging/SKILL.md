@@ -60,9 +60,8 @@ wowmidnight/
 ├── docs/ # designs + guides
 │   ├── history/ # append-only (framework-log.md, roadmap-handoffs.md)
 │   ├── reference/ # vendored upstream (gm-commands.md)
-│   └── third-party-cores/ # the mines' findings (nokrebcore/voidspark/roleplaycore)
+│   └── third-party-cores/ # the mines' findings (voidspark/roleplaycore; nokrebcore deleted 2026-09-29)
 ├── third-party-cores/ # read-only reference checkouts (gitignored; never built or shipped)
-│   ├── NokrebCore/ # the Windows repack (prebuilt binaries)
 │   ├── RoleplayCore/ # same upstream base
 │   ├── Voidspark/ # Playerbot V2 port
 │   └── stefalwow/ # Chromie Time port source
