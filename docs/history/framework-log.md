@@ -7769,3 +7769,13 @@ reference mine of the four with nothing to read that the kept fork does not alre
 a `StefalWoW` personal fork, and that fork's own source is retained at `third-party-cores/stefalwow/`.
 The item-30 verdict's summary stays in `docs/history/roadmap-done-narrative.md`, `ROADMAP-done.md`'s
 item 30 says what became of it, and the remaining three mines are unchanged.
+
+**... and the three remaining mines were then refreshed, by tool.** The first run of
+`wow-update-third-party-cores` (`.omp/tools/wow-update-third-party-cores.ts`; `op=status` is the
+read-only report, a bare run is the update) fast-forwarded two of the four: `RoleplayCore`
+`20696ad8c3` -> `5178ce90b1` (5 commits, all upstream TrinityCore merges and script removals - that
+fork tracks our own upstream, and `edabc454d0` is in the list) and `stefalwow` `b5d94105` ->
+`def0367395` (the depth-1 mirror, fast-forwarded); `Voidspark` (`cb13b0d`) and `mod-playerbots`
+(`7bae1b5`) were already at their tips. A refresh moves HEADs while the findings quote the HEAD they
+were read at, so `docs/third-party-cores/roleplaycore-findings.md` now records both for
+`RoleplayCore`, and this archive's `stefalwow` pointers name `b5d94105` as the read point.
