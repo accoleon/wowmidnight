@@ -1,0 +1,73 @@
+From 32ae53e3fed093143f9a1c70d0d11d6d18aa70c7 Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Tue, 29 Sep 2026 12:57:34 -0700
+Subject: [PATCH] Roadmap 220(a) follow-up: keep the pool's enabled-set cap
+ honest under a hold
+
+The item-220 run exposed a side effect of the held-bot exemption: with
+`held || index++ < target` a held row consumed no index, so the pool brought up
+an extra *idle* bot (Levelbot) while Furybot was held for a wait.
+
+- BotPoolMgr::Reconcile(): `index` counts the *enabled* rows only, exactly as
+  before; a held row is an addition to the desired set, never a member of it, so
+  it neither pushes an enabled member past TargetOnline() nor lets a fresh idle
+  bot come up. Idle growth stays bounded by Bot.AutoLogin.Max.
+- BotLfgMgr::AdvanceGeneration(): the Seat log now names Generated vs Reused.
+- BotLfgMgr::OnProposalReceived(): one debug line so a firing proposal hook is
+  observable in the slice's debug log.
+---
+ src/server/game/Bots/BotLfgMgr.cpp  |  8 ++++++--
+ src/server/game/Bots/BotPoolMgr.cpp | 11 +++++++----
+ 2 files changed, 13 insertions(+), 6 deletions(-)
+
+diff --git a/src/server/game/Bots/BotLfgMgr.cpp b/src/server/game/Bots/BotLfgMgr.cpp
+index 020c7f812a..12727f0a96 100644
+--- a/src/server/game/Bots/BotLfgMgr.cpp
++++ b/src/server/game/Bots/BotLfgMgr.cpp
+@@ -1635,6 +1635,9 @@ void BotLfgMgr::OnProposalReceived(ObjectGuid guid, uint32 proposalId)
+     if (!proposalId || !sBotMgr->IsBotLoggedIn(guid))
+         return;
+ 
++    TC_LOG_DEBUG("bots", "The finder sent LFG proposal {} to bot '{}'; the answer is deferred to the bot's own tick.",
++        proposalId, guid.ToString());
++
+     // Never answered here: this runs inside `LFGMgr::Update`'s proposal iteration,
+     // where the proposals table must not be touched. Recording the sighting is what
+     // the per-bot poll used to do one tick later, so the answer's stagger
+@@ -3617,8 +3620,9 @@ bool BotLfgMgr::AdvanceGeneration(BotLfgGeneration& request)
+         // answered it.
+         _generationGaveUp.erase(request.HumanGuid);
+         _reuseTried.erase(request.HumanGuid);
+-        TC_LOG_INFO("bots", "Generated bot '{}' is seated in the wait of '{}': dungeon {} as {}.",
+-            request.Name, request.HumanName, assigned->second.DungeonId, lfg::GetRolesString(assigned->second.Role));
++        TC_LOG_INFO("bots", "{} bot '{}' is seated in the wait of '{}': dungeon {} as {}.",
++            request.ExistingGuid.IsEmpty() ? "Generated" : "Reused", request.Name, request.HumanName,
++            assigned->second.DungeonId, lfg::GetRolesString(assigned->second.Role));
+         return true;
+     }
+ 
+diff --git a/src/server/game/Bots/BotPoolMgr.cpp b/src/server/game/Bots/BotPoolMgr.cpp
+index 887f8fbb41..7200559ef5 100644
+--- a/src/server/game/Bots/BotPoolMgr.cpp
++++ b/src/server/game/Bots/BotPoolMgr.cpp
+@@ -374,13 +374,16 @@ void BotPoolMgr::Reconcile()
+         // idle. Its hold is what the fill drops when the wait releases the seat, so
+         // the surplus (and the park) return by themselves.
+         //
+-        // A held bot does not consume a slot of the enabled set either: a parked
+-        // *low-guid* bot a wait woke must not push an enabled member past
+-        // `TargetOnline()` and have the `else` branch below log that member out.
++        // `index` keeps counting the *enabled* rows only, exactly as before. A held
++        // parked row is an addition to the desired set, not a member of it: it must
++        // neither push an enabled member past `TargetOnline()` (the `else` branch
++        // would log that member out) nor let a fresh *idle* enabled bot come up -
++        // bounding idle growth is what `Max` is for.
+         if (!entry.Enabled && !held)
+             continue;
+ 
+-        bool const withinCap = held || index++ < target;
++        bool const enabledInSet = entry.Enabled && index++ < target;
++        bool const withinCap = enabledInSet || held;
+ 
+         if (withinCap)
+         {

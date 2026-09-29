@@ -37,21 +37,52 @@ narrative behind a feature.
 > HD) stack at `/home/accoleon/WoWWrath/azerothcore-wotlk` (`ac-*` containers + `ollama`), hence the
 > remapped Midnight ports below.
 
+## Asking the user to decide (the decision-digest format)
+
+**Every open choice that needs the user's call is presented as a batched question digest, never as
+prose buried in a report** — the user asked for this by name (2026-09-29: *"I really like the decision
+digest presentation like this; record this as a preference for this project - all choices/questions
+requiring my decisions should be presented this way. This helps prevent necessary decisions from being
+lost."*). A finished piece of work therefore ends with the work's evidence **and** the next decisions.
+
+The shape:
+
+* **6 questions per round, looping.** Answer a round, the next six arrive; the user can stop at any
+  point (and say so), and can also answer in prose.
+* Each question carries a **short chip header naming the item** (e.g. `218 · wipe policy`), one
+  sentence of context with the measured evidence, and **2-5 concrete options** whose descriptions
+  carry the tradeoff, the cost and the reference. **Mark the recommended option.**
+* The UI's *Other (type your own)* is the escape hatch — the user often replaces an option list with
+  their own design. **Record a typed answer verbatim**, and when it opens a design question (as
+  "turn Voidspark's tank ladders into a `VoidSparkStrategy`" did) scope it with follow-up questions in
+  the next round instead of guessing at the implementation.
+* **Record every answer immediately and verbatim** in a durable place — the running ledger during the
+  session, then `ROADMAP.md` / `ROADMAP-done.md` (and the matching `docs/history/` narrative) when the
+  round closes. Stopping mid-loop must never lose what was already chosen; a deferred item stays in
+  the digest with its reason attached.
+* Ask **after** the current work item is finished (or when it is genuinely blocked on the answer), not
+  mid-implementation, and never ask for anything the repo, the config or the tools can answer.
+
+The first use of the format is item 220's round: ledger `local://lfg220-decisions.md`, answers folded
+into `ROADMAP.md` when the round closes.
+
 ## State (2026-09-29)
 
-The series is **207 patches** at `bots` `9ee4123f32`, published and committed here, and still applies
+The series is **209 patches** at `bots` `32ae53e3fe`, published and committed here, and still applies
 cleanly to `origin/master` (`edabc454d0`; the local `master` is level with it). The live image and
-worldserver run `TrinityCore rev. 9ee4123f3280` (bots branch) — that master plus the whole series. The batch last
+worldserver run `TrinityCore rev. 32ae53e3fed0` (bots branch) — that master plus the whole series. The batch last
 promoted: the pack cap default 5 (0200), the departure teleport that lands every member outside the
 instance (0201, item 209) with the abort fix that made it safe (0202), the ranged stand-off re-issue
-(0203), the pull hold for a recovering member (0204) and the tank's threat discipline - coverage, a
+(0203), the pull hold for a recovering member (0204), the tank's threat discipline - coverage, a
 healer is never the threat reference, the ceiling only protects a mob the tank holds, and the
-reference is the enemy's top threat rather than a taunt-masked tank (0205, 0206, 0207).
+reference is the enemy's top threat rather than a taunt-masked tank (0205, 0206, 0207) - and the LFG
+fill's offline-pool reuse with the send-time proposal hook (0208, 0209; item 220(a), slice
+`slice-lfgreuse2`).
 
 | Component | Status |
 |---|---|
-| Source (`trinitycore/`) | ✅ `origin/master` `edabc454d0`; framework on `bots` `9ee4123f32`, a **207-patch** series that applies cleanly |
-| Image / live `worldserver` | ✅ `trinitycore/trinitycore:local`, built 2026-09-29 from the series (`bots` `9ee4123f3280`) |
+| Source (`trinitycore/`) | ✅ `origin/master` `edabc454d0`; framework on `bots` `32ae53e3fe`, a **209-patch** series that applies cleanly |
+| Image / live `worldserver` | ✅ `trinitycore/trinitycore:local`, built 2026-09-29 from the series (`bots` `32ae53e3fed0`) |
 | Per-slice stacks (parallel agents) | ✅ `./stack.sh` + `./dev-loop.sh --stack` + `./work.sh integrate\|promote` (`docs/dev-stacks.md`) — portless, btrfs-reflinked DB clones |
 | Client slice | ✅ a slice can run a **headless game client** on its own server (item 190/192; `skill://wow-client-slice`) |
 | Client-data queries | ✅ `dev-tools/wowdb2` + the `wow_db2` tool: 374 DB2 layouts, drift-checked |
