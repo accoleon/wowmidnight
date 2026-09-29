@@ -381,6 +381,23 @@ the run silently uses the proximity pack finder and is not the live stack's beha
 - **Recursive greps, `tail -f` and `cat DBErrors.log` are blocked by `.omp/hooks/pre/noise-guard.ts`**
   (they walk `client/` 126 GB, `data/` 30 GB, ~134 archived slice log dirs). Use an explicit
   directory, `--since`/`--tail`, `./stack.sh logs`, or the `wow_stack` tool.
+- **Integrating a *named* branch that is already in `bots` corrupts the tree.** `work.sh integrate
+  <branch>` guards a branch with `git rev-list bots..<branch>`, and a cherry-picked branch's shas are
+  never ancestors of `bots` — so the guard passes, the already-applied commits are picked again, the
+  first empty pick stops the sequencer and `trinitycore/` is left with `CHERRY_PICK_HEAD` (verified in
+  a scratch repo, 2026-09-29; `git cherry-pick --skip` recovers). Integrate only *ready* branches:
+  `wow-integration report` classifies them, its default replays only those, and a named
+  already-integrated branch is now refused by name.
+- **A `.omp/tools/*.ts` syntax error is silent except for the missing mount.** The harness drops a
+  tool that does not parse, so its `xd://` device simply is not in the list (2026-09-29: an unescaped
+  `` `Bot.Dungeon.Wipe*` `` inside a template literal at `wow-integration.ts:371` — the stray-classification
+  commit's own idiom — removed `xd://wow-integration`, and the only runner left is a `pi`-stub script
+  that imports the module, which fails on the same parse). Smoke a tool change by *loading* it:
+  `node --input-type=module -e 'import("./.omp/tools/<tool>.ts").then(()=>console.log("loads"),e=>{console.error(e.message);process.exit(1)})'`
+  (proven to fail on the broken file with `Expected ',', got 'Bot'` and to print `loads` on the fixed
+  one). `node --check` is **not** that smoke: it exits 0 on the same broken file, because it parses it
+  as CommonJS JS rather than TypeScript. `bun` is not on `PATH` here — the only Bun is the harness's
+  own eval kernel.
 
 ## GM / console
 

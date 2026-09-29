@@ -368,7 +368,7 @@ const factory: CustomToolFactory = (pi) => {
           `${liveStrays.length} live-surface stray write(s) in the outer repo (${liveStrays
             .slice(0, 5)
             .map((s) => s.path)
-            .join(", ")}${liveStrays.length > 5 ? ", …" : ""}): configs/*.conf is bind-mounted into the live worldserver (the 2026-09-29 `Bot.Dungeon.Wipe*` leak), docker-compose.yml defines it, and local_sql_fixes/{world,characters}/ is mounted as sql/custom/<db>, which the DBUpdater reads - commit or revert, then retry`,
+            .join(", ")}${liveStrays.length > 5 ? ", …" : ""}): configs/*.conf is bind-mounted into the live worldserver (the 2026-09-29 \`Bot.Dungeon.Wipe*\` leak), docker-compose.yml defines it, and local_sql_fixes/{world,characters}/ is mounted as sql/custom/<db>, which the DBUpdater reads - commit or revert, then retry`,
         );
     }
     if (d.tree.dirty.length)
@@ -383,6 +383,14 @@ const factory: CustomToolFactory = (pi) => {
           `${s.name}'s worktree ${s.worktree} has uncommitted changes - a slice is still working there (let it commit and \`./stack.sh rm ${s.short}\`)`,
         );
       else if (s.state === "in-flight") out.push(`${s.name} is in flight: ${s.why}`);
+      else if (s.state === "integrated")
+        // Named targets bypass the "ready only" default, and `work.sh integrate`'s own per-branch
+        // guard is `git rev-list bots..<branch>` - still non-empty for a cherry-picked branch, so it
+        // would re-apply commits that are already in `bots`, stop on the first empty pick and leave
+        // `trinitycore/` mid-cherry-pick (CHERRY_PICK_HEAD). Verified 2026-09-29 in a scratch repo.
+        out.push(
+          `${s.name} has nothing to replay (${s.why}) - replaying it would re-apply commits already in bots: \`work.sh integrate\` guards a branch with \`git rev-list bots..<branch>\`, which stays non-empty after a cherry-pick, so it would stop on an empty pick and leave trinitycore/ mid-\`cherry-pick\` (CHERRY_PICK_HEAD); if the slice has new work, commit it on the branch and push the branch past bots, then retry`,
+        );
     }
     return out;
   }
