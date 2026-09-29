@@ -1,19 +1,20 @@
 /**
  * wow-update-third-party-cores - refresh the wowmidnight reference mines from their upstreams.
  *
- * This repository keeps four read-only third-party checkouts for reading, each a clone of
+ * This repository keeps five read-only third-party checkouts for reading, each a clone of
  * somebody else's repository with nothing of ours in it:
  *
- *   third-party-cores/RoleplayCore   github.com/KamiliaBlow/RoleplayCore        master
- *   third-party-cores/Voidspark      github.com/Nasris8583/Voidspark           main
- *   third-party-cores/stefalwow      github.com/stevebone/StefalWoW            master, depth-1
- *   mod-playerbots                   github.com/mod-playerbots/mod-playerbots  master, depth-1
+ *   third-party-cores/RoleplayCore             github.com/KamiliaBlow/RoleplayCore           master
+ *   third-party-cores/Voidspark                github.com/Nasris8583/Voidspark              main
+ *   third-party-cores/stefalwow                github.com/stevebone/StefalWoW               master, depth-1
+ *   third-party-cores/azerothcore-wotlk        github.com/mod-playerbots/azerothcore-wotlk  Playerbot, depth-1
+ *     └── modules/mod-playerbots               github.com/mod-playerbots/mod-playerbots     master, depth-1
  *
  * They are gitignored and never built; refreshing one is a `git fetch` plus an update of the
  * branch, and doing that by hand, session after session, is how a one-off script gets written
  * instead. So this is the sanctioned entry point, and it is deliberately not a generic git
- * finder - it knows this project's four cores, their upstream URLs and their branches, checks
- * each checkout against them, and touches nothing that does not match:
+ * finder - it knows these five checkouts, their upstream URLs and their branches, checks each
+ * one against them, and touches nothing that does not match:
  *
  *   op=pull (default)    fetch every core, then update the clean, expected ones that are behind
  *   op=status            that fetch and report only - nothing is written
@@ -40,7 +41,7 @@
 import type { CustomToolFactory } from "@oh-my-pi/pi-coding-agent";
 
 /// The project's cores, as this repository knows them: path, upstream URL and branch.
-/// `depth1` is how the two mirrors were cloned (a depth-1 clone cannot fast-forward).
+/// `depth1` is how the three mirrors were cloned (a depth-1 clone cannot fast-forward).
 const CORES = [
   {
     name: "RoleplayCore",
@@ -64,8 +65,15 @@ const CORES = [
     depth1: true,
   },
   {
+    name: "azerothcore-wotlk",
+    dir: "third-party-cores/azerothcore-wotlk",
+    url: "https://github.com/mod-playerbots/azerothcore-wotlk.git",
+    branch: "Playerbot",
+    depth1: true,
+  },
+  {
     name: "mod-playerbots",
-    dir: "mod-playerbots",
+    dir: "third-party-cores/azerothcore-wotlk/modules/mod-playerbots",
     url: "https://github.com/mod-playerbots/mod-playerbots.git",
     branch: "master",
     depth1: true,
@@ -113,15 +121,15 @@ const factory: CustomToolFactory = (pi) => {
     name: "wow-update-third-party-cores",
     label: "Update third-party cores",
     description:
-      "Update wowmidnight's four read-only third-party reference checkouts - " +
-      "third-party-cores/{RoleplayCore,Voidspark,stefalwow} and mod-playerbots - instead of " +
-      "hand-rolling git in a session. It fetches every core and reports branch, upstream, " +
-      "behind/ahead, worktree dirt and whether the checkout is still the one this project " +
-      "expects; `pull` (the default) then updates the clean, expected ones that are behind " +
-      "(fast-forward, or a depth-1 mirror refresh on the two shallow clones), `status` stops " +
-      "after the report and writes nothing. Anything dirty or diverged is reported, never " +
-      "discarded. `core` narrows the run to one of the four. Not for `trinitycore/` " +
-      "(use ./update-trinitycore.sh).",
+      "Update wowmidnight's five read-only third-party reference checkouts - " +
+      "third-party-cores/{RoleplayCore,Voidspark,stefalwow,azerothcore-wotlk} and the playerbots " +
+      "module checked out under that fork's modules/ - instead of hand-rolling git in a session. " +
+      "It fetches every checkout and reports branch, upstream, behind/ahead, worktree dirt and " +
+      "whether the checkout is still the one this project expects; `pull` (the default) then " +
+      "updates the clean, expected ones that are behind (fast-forward, or a depth-1 mirror " +
+      "refresh on the three shallow clones), `status` stops after the report and writes nothing. " +
+      "Anything dirty or diverged is reported, never discarded. `core` narrows the run to one of " +
+      "them. Not for `trinitycore/` (use ./update-trinitycore.sh).",
     parameters: pi.zod.object({
       op: pi.zod
         .enum(["pull", "status"])
@@ -130,7 +138,7 @@ const factory: CustomToolFactory = (pi) => {
       core: pi.zod
         .string()
         .optional()
-        .describe("Only this core - a name or part of one (RoleplayCore, Voidspark, stefalwow, mod-playerbots)"),
+        .describe("Only this checkout - a name or part of one (RoleplayCore, Voidspark, stefalwow, azerothcore-wotlk, mod-playerbots)"),
     }),
 
     async execute(toolCallId, params, onUpdate, _ctx, signal) {

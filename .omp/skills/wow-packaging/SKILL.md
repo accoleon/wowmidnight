@@ -62,10 +62,12 @@ wowmidnight/
 │   ├── reference/ # vendored upstream (gm-commands.md)
 │   └── third-party-cores/ # the mines' findings (voidspark/roleplaycore; nokrebcore deleted 2026-09-29)
 ├── third-party-cores/ # read-only reference checkouts (gitignored; never built or shipped; the
-│                     #  wow-update-third-party-cores tool fetches/updates all four)
+│                     #  wow-update-third-party-cores tool fetches/updates all five)
 │   ├── RoleplayCore/ # same upstream base
 │   ├── Voidspark/ # Playerbot V2 port
-│   └── stefalwow/ # Chromie Time port source
+│   ├── stefalwow/ # Chromie Time port source
+│   └── azerothcore-wotlk/ # the mod-playerbots AzerothCore 3.3.5a fork (branch Playerbot)
+│       └── modules/mod-playerbots/ # the playerbots module, checked out where the fork loads it
 ├── client/ # btrfs reflink of the 12.x client
 ├── logs/ # extraction + appender logs
 ├── extract-client-data.sh # 4-stage extraction

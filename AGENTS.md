@@ -20,8 +20,8 @@ and traps — is verbatim in [`docs/history/`](docs/history/) (`framework-log.md
 mines (proprietary repacks, third-party forks), and their write-ups are
 `docs/third-party-cores/*-findings.md`; refresh the checkouts with the
 **`wow-update-third-party-cores` tool** (`.omp/tools/wow-update-third-party-cores.ts` - it fetches
-all four and updates the clean ones; `status` reports without writing, and it knows this project's
-four cores rather than guessing). `dev-tools/wowdb2` = client-data queries.
+all five and updates the clean ones; `status` reports without writing, and it knows this project's
+checkouts rather than guessing). `dev-tools/wowdb2` = client-data queries.
 
 **Reading order for a new task:** the *State* table, then the section for the subsystem you touch,
 then the matching `ROADMAP-done.md` item; `grep -n '<topic>' docs/history/framework-log.md` for the

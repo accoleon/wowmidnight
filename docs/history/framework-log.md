@@ -7779,3 +7779,12 @@ fork tracks our own upstream, and `edabc454d0` is in the list) and `stefalwow` `
 (`7bae1b5`) were already at their tips. A refresh moves HEADs while the findings quote the HEAD they
 were read at, so `docs/third-party-cores/roleplaycore-findings.md` now records both for
 `RoleplayCore`, and this archive's `stefalwow` pointers name `b5d94105` as the read point.
+
+**Then the mod-playerbots module got the tree it belongs to.** `mod-playerbots/` sat at the repo
+root as a bare clone of the module; it now lives inside `third-party-cores/azerothcore-wotlk/` - a
+depth-1 clone of the *fork* (`github.com/mod-playerbots/azerothcore-wotlk`, branch `Playerbot`, the
+AzerothCore 3.3.5a superproject the module is loaded by) - at `modules/mod-playerbots/`, which is
+where that tree's own loader looks for it. The whole fork is one mine and one ignore rule
+(`/third-party-cores/azerothcore-wotlk/`), the root `mod-playerbots/` path is gone, and
+`wow-update-third-party-cores` now carries five entries: it fetches the fork and the module inside
+it as two independent checkouts, each against its own expected URL and branch.

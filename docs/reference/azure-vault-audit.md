@@ -4,7 +4,7 @@ One inventory of the whole dungeon, with a verdict and the evidence per item, pr
 consecutive content gaps there (items 134 Leymor, 140 trash, 141 Book of Translocation) and asked for the map to be
 swept as a whole rather than one report at a time. Behavioural reference: the user's
 <https://www.wowhead.com/guide/dungeons/azure-vault-strategy>; `third-party-cores/stefalwow/` (a 12.x fork) and
-`mod-playerbots/` for anything they answer.
+`third-party-cores/azerothcore-wotlk/modules/mod-playerbots/` for anything they answer.
 
 
 > **Correction (2026-09-27, item 145):** this audit attributes the post-Book trash's silence to `creature_template_spell` having no row. That is **wrong in both directions**, and it was settled by a controlled experiment: adding those rows alone for entry 186741 (`ainame=[]`, `cts rows=2`) produced **0 casts** while the mob was fighting (52 engagement lines) and a scripted neighbour cast 17×; and `creature_template_spell` is **not** the client's spell list either - nothing sends it to a client. The silence was an **empty `AIName`**: `CreatureAISelector::SelectAI` (`CreatureAISelector.cpp:30-107`) falls through to `AggressorAI` for a hostile non-civilian, and `AggressorAI::UpdateAI` (`CombatAI.cpp:39-42`) is only `UpdateVictim()`, so there is no cast path at all. The fix is a caster-capable AI plus the spells it reads (`SmartAI` + `smart_scripts`), which took the same entries to 44×/3× casts.

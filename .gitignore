@@ -41,7 +41,9 @@ __pycache__/
 /third-party-cores/stefalwow/
 /third-party-cores/Voidspark/
 /third-party-cores/RoleplayCore/
-/mod-playerbots/
+# The AzerothCore 3.3.5a fork (superproject) and the playerbots module checked out
+# under its modules/ - the whole tree is one mine.
+/third-party-cores/azerothcore-wotlk/
 
 # Per-slice stacks (stack.sh / docs/dev-stacks.md): worktrees, DB clones, logs.
 # stacks/compose.slice.yml and stacks/README.md stay tracked.
