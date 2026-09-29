@@ -47,7 +47,7 @@ lost."*). A finished piece of work therefore ends with the work's evidence **and
 
 The shape:
 
-* **6 questions per round, looping.** Answer a round, the next six arrive; the user can stop at any
+* **10 questions per round, looping.** Answer a round, the next ten arrive; the user can stop at any
   point (and say so), and can also answer in prose.
 * Each question carries a **short chip header naming the item** (e.g. `218 · wipe policy`), one
   sentence of context with the measured evidence, and **2-5 concrete options** whose descriptions
