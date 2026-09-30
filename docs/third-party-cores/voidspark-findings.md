@@ -403,3 +403,42 @@ the *function*, and where a line number is given it is the number in the extract
 of that file — treat it as a locator, not a stable address. The extracted tree and the clone are the
 only artefacts; `trinitycore/`, `third-party-cores/stefalwow/`, `tools/`, `dev-tools/` and all SQL are
 untouched.
+
+## 10. Resurrection — roadmap item 247 (read 2026-09-30)
+
+The 12.1 patch answers *"how does a bot accept a resurrection at all"* in one place, and it is the
+shape item 247 arrived at independently. From
+`0001-Port-Playerbot-V2-to-TrinityCore-12.1.0.69404.patch` (~line 273736):
+
+```cpp
+Result API::accept_rez()
+{
+    if (!p_) return Result::Other;
+    if (p_->IsAlive()) return Result::Ok;            // already alive
+    if (!p_->IsResurrectRequested()) return Result::Locked;
+    p_->ResurrectUsingRequestData();
+    return Result::Ok;
+}
+```
+
+`Result::Locked` is the "the world is not ready for this step, retry later" signal its state machine
+polls on, so the accept is an *action*, not an event. The dead-state machine also carries the request
+in its snapshot — `snap->death.has_resurrect_request = p->IsResurrectRequested();` (same patch,
+~line 141049) — which is what lets it hold release while a healer could still raise the bot.
+
+Two facts worth carrying into our tree:
+
+* `Player::ResurrectUsingRequestData()` is a public core entry point (the same call
+  `Player.cpp:1577`'s delayed-operation path makes), so a bot completes its own request with **no
+  packet** and without re-entering the spell path. The whole mechanism is four lines.
+* This patch does **not** fabricate a `CMSG_RESURRECT_RESPONSE`; it calls the player method directly.
+  The sibling mine does the opposite and drives `WorldSession::HandleResurrectResponseOpcode` with a
+  synthesized packet (`playerbots-findings.md`) — both work, and the difference is only whether the
+  core handler's own guards are re-run. [INFERENCE] For us the direct call plus an explicit mirror of
+  those guards is the smaller change: our bots have a socket-less session, and
+  `BotMgr::AcknowledgeTeleport` is already the precedent for a member of the "the client never says X"
+  family.
+
+Also searched for and **absent** here: any per-encounter battle-res allowance, and any
+`SPELL_EFFECT_RESURRECT`-scanning corpse selector — the rezzer side in this patch is the same
+`accept_rez`-style API surface, not a policy.
