@@ -160,14 +160,27 @@ if [ "$PLAN_ONLY" = 1 ]; then
     exit 0
 fi
 
-# Apply the ccache size the identity below records, so BUILD-IDENTITY cannot claim
-# a 30 GiB cache while ccache runs on its own default: CCACHE_MAXSIZE bounds this
-# script's compiles, and `ccache --max-size` persists it into the cache mount so
-# the image's own `ccache --show-stats` reports the same value. One authority: the
-# value in cmake-common.sh, shared with the dev loop.
+# Apply the ccache size the identity below records, then state the EFFECTIVE ccache
+# settings (not the requested ones) and refuse a ccache whose cache directory is not
+# the one the image mounted: ccache honours HOME/CCACHE_DIR, so a RUN that resolved
+# a different home would silently compile outside the mount and lose every object.
+# CCACHE_MOUNT_DIR is handed down by the Dockerfile (ARG - one definition of the
+# path, not a second copy here). One authority for the size: cmake-common.sh.
 if [ "$TRINITY_USE_CCACHE" = 1 ]; then
     export CCACHE_MAXSIZE="$TRINITY_CCACHE_MAXSIZE"
     ccache --max-size="$TRINITY_CCACHE_MAXSIZE" >/dev/null
+    ccache_cfg="$(ccache --show-config)"
+    cfg_field() { printf '%s\n' "$ccache_cfg" | sed -n "s/^([^)]*) $1 = //p" | head -1; }
+    ccache_dir="$(cfg_field cache_dir)"
+    [ -n "$ccache_dir" ] || die 7 "cannot read cache_dir from 'ccache --show-config'"
+    printf 'release-build: ccache effective: dir=%s max_size=%s sloppiness=%s\n' \
+        "$ccache_dir" "$(cfg_field max_size)" "$(cfg_field sloppiness)"
+    if [ -n "${CCACHE_MOUNT_DIR:-}" ]; then
+        real_dir="$(realpath "$ccache_dir" 2>/dev/null || printf '%s' "$ccache_dir")"
+        real_mount="$(realpath "$CCACHE_MOUNT_DIR" 2>/dev/null || printf '%s' "$CCACHE_MOUNT_DIR")"
+        [ "$real_dir" = "$real_mount" ] \
+            || die 7 "ccache uses '$real_dir' but the image mounts '$real_mount': the persistent ccache would be silently unused"
+    fi
 fi
 
 if [ "$wipe" = yes ]; then
@@ -202,6 +215,7 @@ cmake --install "$BUILD" --prefix "$INSTALL"
     echo "build-testing=$TRINITY_BUILD_TESTING"
     echo "ccache-enabled=$TRINITY_USE_CCACHE"
     echo "ccache-maxsize=$TRINITY_CCACHE_MAXSIZE"
+    echo "ccache-dir=${ccache_dir:-unspecified}"
     echo "ccache-sloppiness=${CCACHE_SLOPPINESS:-$TRINITY_CCACHE_SLOPPINESS}"
     echo "compiler=$toolchain"
     echo "cmake=$cmake_id"

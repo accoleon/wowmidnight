@@ -94,13 +94,19 @@ ENV CCACHE_SLOPPINESS=pch_defines,time_macros
 # intact - that is what makes a warm rebuild observable from the build itself.
 # (--no-cache / --no-cache-filter do NOT do that on this daemon: they serve the
 # RUN's cache mounts empty, which is a cold full build.)
+# The one definition of where the ccache mount lives: this path is the mount target
+# below AND the CCACHE_MOUNT_DIR handed to release-build.sh, which refuses a ccache
+# whose effective directory is not this one (a RUN that resolved a different HOME,
+# e.g. root, would otherwise compile outside the mount and lose every object).
+ARG CCACHE_MOUNT_DIR=/home/circleci/.cache/ccache
 ARG FORCE_RUN=
 RUN --mount=type=cache,target=/cache,id=wowmidnight-trinity-images,uid=1001,gid=1002,sharing=locked \
-    --mount=type=cache,target=/home/circleci/.cache/ccache,id=wowmidnight-trinity-ccache,uid=1001,gid=1002,sharing=locked \
+    --mount=type=cache,target=${CCACHE_MOUNT_DIR},id=wowmidnight-trinity-ccache,uid=1001,gid=1002,sharing=locked \
     set -eux; \
     export TRINITY_BUILD_TYPE="${BUILD_TYPE}" \
            TRINITY_BUILD_TESTING="${BUILD_TESTING}" \
-           TRINITY_USE_CCACHE="${USE_CCACHE}"; \
+           TRINITY_USE_CCACHE="${USE_CCACHE}" \
+           CCACHE_MOUNT_DIR="${CCACHE_MOUNT_DIR}"; \
     printf 'force-run=%s\n' "${FORCE_RUN}"; \
     bash /tmp/tools/build/select-source.sh \
         --repo /home/circleci/project \

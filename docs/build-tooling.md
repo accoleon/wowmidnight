@@ -164,10 +164,12 @@ Measured on this daemon, same revision: `0` compile units, `ninja: no work to do
 units and ~120-180 s for a cold build.
 
 `--no-cache` is **not** that tool, and neither is `--no-cache-filter=builder`:
-measured here, both serve the RUN's cache mounts **empty**, so either is always a
-cold, full build. (That is why `--force-run` perturbs the RUN cache key instead of
-using `--no-cache-filter`.) Use `--force-run` to observe incremental behaviour,
-`--no-cache` only when a genuinely cold build is what you want.
+measured here, both serve the RUN's cache mounts **empty** on read (their writes do
+land - the next normal build reads them - but the RUN itself always starts cold), so
+either is always a cold, full build. (That is why `--force-run` perturbs the RUN
+cache key instead of using `--no-cache-filter`.) Use `--force-run` to observe
+incremental behaviour, `--no-cache` only when a genuinely cold build is what you
+want.
 
 ## Cache and invalidation model
 
