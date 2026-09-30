@@ -40,7 +40,7 @@ peel_taunt 0
 out_of_melee_ladder 1
 
 # comments are free-form
-when (in_combat and knows(355)) and ready(355) and untaunted_enemy -> cast 355 untaunted
+when ((in_combat and knows(taunt)) and ready(taunt)) and untaunted_enemy -> cast taunt untaunted
 ```
 
 | directive | column | absent means |
@@ -62,6 +62,32 @@ the compiler validate every file against it. It checks *names* as well as shape,
 symbol or set is refused by `compile_dsl.py --check` instead of reaching a row the worldserver then
 refuses at load (which costs that spec its whole rotation). A new *gate* is engine surface (C++);
 everything inside the grammar — thresholds, order, which spell, which target — is a DSL edit.
+
+### Spell ids: numbers, and the one derived name
+
+A spell id is normally the literal one the client data carries (`cast 318038`). It may instead be a
+**derived spell** — a name the engine resolves against the bot itself at evaluation time, so one rule
+line serves every class that has the ability:
+
+```
+when in_combat and role(tank) and untaunted_enemy and ready(taunt) -> cast taunt untaunted
+```
+
+`taunt` is the bot's own class taunt, read from its class-ability data (`SkillLineAbility` rows whose
+spell carries `SPELL_EFFECT_ATTACK_ME`, gated by the ability's own level, lowest id wins). The monk's
+Provoke is the **one documented exception**: its only effect is a bare `SPELL_EFFECT_DUMMY`, and its
+taunt effect is on the script-cast 116189, which is not a class ability — so much the worse for
+discovery, and the reason is in the C++. A derived name is legal wherever an id is: as an action's id
+and as an expression atom (`ready(taunt)`, `knows(taunt)`). A class **without** a taunt resolves it to
+`0`, which every gate (and the cast path) answers false for, so a rule like the one above is inert
+where it cannot apply. The vocabulary is `BotRotationMgr.cpp`'s `DERIVED_SPELLS[]`, and
+`dslcheck.py --check-engine` cross-checks it exactly like the gate table.
+
+**A gate's id is not always the spell its rule casts.** `weapon_imbued(<id>)` asks "does a weapon
+already carry the temporary enchant this spell applies", so it names the spell that *carries* the
+enchant. For the two shaman imbues that is the enchant spell the core script casts (334302 Windfury /
+334294 Flametongue), not the imbue itself: 33757 and 318038 are a bare `SPELL_EFFECT_DUMMY` with no
+relation in the data to their enchant, so the ladder names it (roadmap item 269).
 
 ## The pipeline
 

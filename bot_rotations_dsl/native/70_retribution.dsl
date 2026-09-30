@@ -13,6 +13,10 @@ out_of_melee_ladder 0
 # overwrites a file that differs from a fresh import - it writes a `.reimport` sibling.
 
 # step 0: 96231 Rebuke
+# Roadmap item 269: the peel. The engine's class-taunt switch is gone - this is the tank's own
+# taunt spell, *discovered* from the class's ability data (the DSL token `taunt`) rather
+# than named here, and `role(tank)` is the same test the deleted switch used.
+when in_combat and role(tank) and untaunted_enemy and ready(taunt) -> cast taunt untaunted
 when knows(96231) and self_level >= 27 and ready(96231) and victim and in_combat and interruptible_caster -> cast 96231 victim
 # step 1: 498 Divine Protection
 when knows(498) and self_level >= 26 and ready(498) and in_combat and self_hp_pct <= 35 -> cast 498 self

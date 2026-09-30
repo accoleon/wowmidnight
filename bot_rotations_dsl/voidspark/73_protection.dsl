@@ -18,7 +18,7 @@ when (knows(6552) and ready(6552)) and kick_target(in_battleground or in_arena, 
 when ((((in_combat and victim) and knows(107570)) and ready(107570)) and not ready(6552)) and interruptible_caster -> cast 107570 interruptible
 when ((in_combat and knows(23920)) and ready(23920)) and interruptible_caster -> cast 23920
 when (((in_combat and knows(392966)) and ready(392966)) and not has_aura(23920)) and interruptible_caster -> cast 392966
-when ((in_combat and knows(355)) and ready(355)) and untaunted_enemy -> cast 355 untaunted
+when ((in_combat and knows(taunt)) and ready(taunt)) and untaunted_enemy -> cast taunt untaunted
 when ((in_combat and knows(1161)) and ready(1161)) and count(alive_nearby_enemies, hp > 0) >= 4 -> cast 1161
 when (((knows(3411) and ready(3411)) and not ((not lowest_hp_on_map(map_id, unknown, self_pos_x, self_pos_y, self_pos_z, 45) or not lowest_hp_on_map_online) or lowest_hp_on_map_hp <= 0)) and lowest_hp_on_map_guid != self_guid) and ((lowest_hp_on_map_hp * 100) / lowest_hp_on_map_max_hp) <= 30 -> cast 3411 lowest_ally
 when (((in_combat and victim) and knows(198304)) and ready(198304)) and enemies_within(8) == 0 -> cast 198304 victim

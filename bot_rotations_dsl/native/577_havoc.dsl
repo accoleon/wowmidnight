@@ -13,6 +13,10 @@ out_of_melee_ladder 0
 # overwrites a file that differs from a fresh import - it writes a `.reimport` sibling.
 
 # step 0: 183752 Disrupt
+# Roadmap item 269: the peel. The engine's class-taunt switch is gone - this is the tank's own
+# taunt spell, *discovered* from the class's ability data (the DSL token `taunt`) rather
+# than named here, and `role(tank)` is the same test the deleted switch used.
+when in_combat and role(tank) and untaunted_enemy and ready(taunt) -> cast taunt untaunted
 when knows(183752) and self_level >= 19 and ready(183752) and victim and in_combat and interruptible_caster -> cast 183752 victim
 # step 1: 198589 Blur
 when knows(198589) and self_level >= 18 and ready(198589) and in_combat and self_hp_pct <= 35 -> cast 198589 self

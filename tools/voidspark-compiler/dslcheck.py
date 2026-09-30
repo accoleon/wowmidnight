@@ -25,10 +25,15 @@ rotation at the next boot (measured 2026-09-30).
     cmp     := add ( ('<=' | '>=' | '<' | '>' | '==' | '!=') add )?
     add     := mul ( ('+' | '-') mul )*
     mul     := atom ( ('*' | '/') atom )*
-    atom    := '(' expr ')' | gate | number | symbol
+    atom    := '(' expr ')' | gate | number | symbol | derived
     gate    := NAME [ '(' expr {',' expr} ')' ]
     quant   := ('any' | 'count') '(' set ',' expr ')'      # a set name, then an expr over its fields
-    symbol  := NAME
+    symbol  := NAME                                        # a constant the engine's SYMBOLS[] holds
+    derived := NAME                                        # a *derived spell*: its value is the
+                                                           # bot's own (`taunt` today), so no
+                                                           # constant table can carry it - the
+                                                           # engine resolves it per bot at eval time
+    id      := number | derived
     action  := 'cast' id [target] | 'pet_cast' id [target]
              | 'cast_at' id 'at' target
              | 'start_attack' target ('else' target)*
@@ -126,6 +131,15 @@ ENGINE_SETS = frozenset((
     "nearby_enemies", "own_auras", "target_auras",
 ))
 
+# The **derived spells** a bare name may be (`BotRotationMgr.cpp`'s `DERIVED_SPELLS[]`). A derived
+# spell is not a constant - its value is resolved from the bot itself (roadmap item 269), which is
+# why it is a vocabulary of its own and not a `SYMBOLS[]` row. `taunt` is the class's own taunt
+# spell, read from the class's ability data, so one rule line serves every class that has one
+# instead of six ids pasted into every ladder.
+ENGINE_DERIVED_SPELLS = frozenset((
+    "taunt",
+))
+
 _ENGINE_TABLES = (
     # (the C++ table, its declaration text, one entry, the vocabulary declared above)
     # A row's trailing columns beyond the name are tolerated (an arity, a flag): a column the engine
@@ -137,6 +151,9 @@ _ENGINE_TABLES = (
      ENGINE_SYMBOLS),
     ("SETS", "SETS[] =", re.compile(r'\{\s*"([A-Za-z0-9_]+)"\s*,\s*Set::[A-Za-z]+\s*\}'),
      ENGINE_SETS),
+    ("DERIVED_SPELLS", "DERIVED_SPELLS[] =",
+     re.compile(r'\{\s*"([A-Za-z0-9_]+)"\s*,\s*DerivedSpell::[A-Za-z]+\s*\}'),
+     ENGINE_DERIVED_SPELLS),
 )
 
 # `GATES[]`'s optional fourth column: the minimum number of arguments the gate's body reads (the
@@ -361,9 +378,10 @@ class _Parser:
                                   f"(the engine's body reads {minimum}; the loader refuses a ladder "
                                   f"whose gate reads fewer)")
             return
-        if name not in ENGINE_GATES and name not in ENGINE_SYMBOLS:
-            raise SyntaxError(f"unknown name {name!r} in an expression (not a gate, a symbol or a "
-                              f"quantifier element field)")
+        if name not in ENGINE_GATES and name not in ENGINE_SYMBOLS \
+                and name not in ENGINE_DERIVED_SPELLS:
+            raise SyntaxError(f"unknown name {name!r} in an expression (not a gate, a symbol, a "
+                              f"derived spell or a quantifier element field)")
 
     def action(self):
         verb = self.take()[1]
@@ -374,8 +392,12 @@ class _Parser:
             while self.text() == "else":
                 self.take(); self.target()
             return
-        if self.kind() != "num":
-            raise SyntaxError(f"{verb} needs a spell id, got {self.text()!r}")
+        # The spell id is a number, or one of the engine's derived spells (`taunt`): the name is
+        # kept as-is and the engine resolves it against the bot at evaluation time.
+        if self.kind() != "num" and not (self.kind() == "name"
+                                         and self.text() in ENGINE_DERIVED_SPELLS):
+            raise SyntaxError(f"{verb} needs a spell id (a number, or a derived spell such as "
+                              f"'taunt'), got {self.text()!r}")
         self.take()
         if verb == "cast_at":
             self.take("at"); self.target(); return

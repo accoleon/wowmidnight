@@ -13,6 +13,10 @@ out_of_melee_ladder 0
 # overwrites a file that differs from a fresh import - it writes a `.reimport` sibling.
 
 # step 0: 1126 Mark of the Wild
+# Roadmap item 269: the peel. The engine's class-taunt switch is gone - this is the tank's own
+# taunt spell, *discovered* from the class's ability data (the DSL token `taunt`) rather
+# than named here, and `role(tank)` is the same test the deleted switch used.
+when in_combat and role(tank) and untaunted_enemy and ready(taunt) -> cast taunt untaunted
 when knows(1126) and self_level >= 9 and ready(1126) and not has_aura(1126) -> cast 1126 self
 # step 1: 22568 Ferocious Bite
 when knows(22568) and self_level >= 7 and ready(22568) and in_combat and not own_aura_up(22568) and not weapon_imbued(22568) and not poison_class_up(22568) and not heal_not_needed(22568) and not dot_still_running(22568) -> cast 22568
