@@ -1,0 +1,133 @@
+From 0fe8c8c971ecbdecfe1030da7bf886f5ff344c2a Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Wed, 30 Sep 2026 00:02:50 -0700
+Subject: [PATCH] evidence(lfgexit235): the fix is built (compile fix
+ fefd900c86 + the four nonzero string proofs) and arm 235's staged case PASSES
+ post-fix - 43 -> the map's own exit trigger -> map 1; the party arm and both
+ 236 arms are named with their gates
+
+---
+ docs/evidence/lfgexit235/EVIDENCE.md | 113 +++++++++++++++++++++++++++
+ 1 file changed, 113 insertions(+)
+
+diff --git a/docs/evidence/lfgexit235/EVIDENCE.md b/docs/evidence/lfgexit235/EVIDENCE.md
+index f95ecf0d53..6cca912a38 100644
+--- a/docs/evidence/lfgexit235/EVIDENCE.md
++++ b/docs/evidence/lfgexit235/EVIDENCE.md
+@@ -146,3 +146,116 @@ the stored in-instance entry point); the trigger path was not exercised because
+ * `client.sh <slice> read` (the item-243 bar) fails in this stack: `{"ok": false, "error": "expected
+   maxval 255, got 65535"}`; `GetInstanceInfo()` via `/run print(...)` is the cheap, decisive
+   client-side map/instance probe instead (`… none … 1 0 …` outdoors vs `… party … 43 N …` inside).
++
++---
++
++# Continuation run 3 — THE FIX IS BUILT, and arm 235's staged case PASSES post-fix
++
++## 7. The build (first time the WIP compiled)
++
++Stood a fresh stack on the branch (`op=new branch=slice/lfgexit235`; the branch already existed, so the
++worktree was created from a temp ref at the same commit and the branch re-created at it — the temp refs
++were then deleted; `slice/lfgexit235` is the only branch again). Worktree at creation: `41d2b04ad2` on
++top of `85fcf804bb`.
++
++**One compile error, and it is the WIP's, not the reader's:** `LFGMgr.cpp:1640:35: fatal error: use of
++undeclared identifier 'back'` — the pointer was declared in the `if` initializer
++(`if (AreaTriggerTeleport const* back = …)`) and the log line below used it outside that scope. Fixed by
++hoisting it (`AreaTriggerTeleport const* back = sObjectMgr->GetGoBackTrigger(player->GetMapId()); if
++(back) …`) — behaviour identical. Commit `fefd900c86` ("hoist the exit-trigger pointer out of the
++if-initializer"). Rebuild: `EXIT=0`, `worldserver: deployed to wow-lfgexit235-worldserver (49M)`.
++
++Build proof on the **deployed** binary (`/usr/local/bin/worldserver` in the slice's container):
++
++```
++map's own exit trigger => 1
++exactly one member stays => 1
++is not a way out => 1
++for its own dungeon(s) => 1
++is being teleported out. Current Map {} - Expected Map {} ({} at {}, {}, {})
++Proposal {} is complete (dungeon {}): {} member(s) accepted, the group is made.
++```
++
++banner: `TrinityCore rev. 41d2b04ad24c+ 2026-09-29 23:52:35 -0700 (slice/lfgexit235 branch) (Linux,
++x86_64, Release, Static) (worldserver-daemon)` — the `+` is the compile-fix edit before it was committed;
++`fefd900c86` is that commit. Pre-fix the same four greps were 0 (§2).
++
++## 8. Arm 235, the staged case — POST-FIX, PASSES
++
++**Fixture.** The fresh slice's `characters` DB carried no run at all (no `group_member`, no `lfg_data`,
++no `groups`; Amelia outdoors on map 1), so the staged shape was built by hand — the same shape §3's
++resurrected run had (a *group* LFG row for a run whose bots are no longer connected):
++
++```sql
++-- worldserver stopped for all of this, then started again
++DELETE FROM lfg_data; DELETE FROM group_member; DELETE FROM `groups`;
++INSERT INTO `groups` (guid,leaderGuid,…,groupType,…) VALUES (2,2,…,8,…);   -- 8 = GROUP_FLAG_LFG
++INSERT INTO group_member (guid,memberGuid) VALUES (2,2),(2,15),(2,16),(2,17),(2,18);  -- 4 OFFLINE bots
++INSERT INTO lfg_data (guid,dungeon,state) VALUES (2,1,5);                  -- LFG dungeon 1 = Wailing Caverns (map 43), state 5 = LFG_STATE_DUNGEON
++UPDATE characters SET map=43, instance_id=1, position_x=-158.441, position_y=131.601, position_z=-74.255 WHERE guid=2;
++UPDATE character_battleground_data SET joinMapId=43, joinX=-158.441, joinY=131.601, joinZ=-74.255, joinO=5.8469 WHERE guid=2;
++```
++
++LFG dungeon id 1 = Wailing Caverns / map 43 comes from the client's `LFGDungeons` DB2 (`wow_db2 find
++LFGDungeons --where MapID=43` -> `ID 1`), which is also what §3's `(dungeon 1)` wait line meant. The
++hand-written `instance_id 1` is **not** honoured verbatim: the core mints its own instance for the map at
++login (the client read `43 5` inside, below). Boot clean: `Missing name` 0, `ASSERTION` 0.
++
++**Pre-state, client's own words** (`/run print(GetInstanceInfo())`, screenshot
++`client-evidence/20260930-000145-r2-inside.png`; party frames Halian/Dallin/Bruce, zone "The Wailing
++Caverns", `/wth overlay` reads `GetLFGMode(1) lfgparty/teleport  GetPartyLFGID 1`):
++
++```
++Wailing Caverns party 1 Normal 5 0 false 43 5 1 false
++```
++
++**Trigger** — typed through the client, `/run C_PartyInfo.LeaveParty()`; it landed on the first try (the
++window-focus fix in `client.sh type` works — that is the live check that was owed on it).
++
++**Server lines, verbatim** (`stacks/lfgexit235/logs/worldserver/Server.log:1465-1466`):
++
++```
++LFGScripts::OnRemoveMember [Party-0-000000000001]: remove [Player-1-00000000002] Method: 2 Kicker: [0000000000000000] Reason: 
++Player Amelia is being teleported out. Current Map 43 - Expected Map 1 (the map's own exit trigger at -738.462, -2217.8, 16.919)
++```
++
++**Post-state, client's own words** — she MOVED. Screenshots `20260930-000157-r2-after-leave.png` and
++`20260930-000208-r2-outside-probe.png`: zone text "Cavern of Mists" (the WC cave mouth on Kalimdor),
++Barrens minimap, chat `You leave the group.` / `You are no longer queued.`, and the fresh probe:
++
++```
++Kalimdor none 0 5 0 false 1 0 1 false
++```
++
++(map 1, `none` = not in an instance; the pre-fix arm read `Wailing Caverns party 1 Normal 5 0 false 43 5`
++and the countdown `You are not in this instance's group…` instead.)
++
++**Exit path taken:** the map's own placed exit trigger — `GetGoBackTrigger(43)` = areatrigger 226
++("Wailing Caverns Exit Target") -> map 1 at `(-738.462, -2217.8, 16.919)`. **The stored entry point was
++not used**, which is the whole point: the entry point here was captured *on map 43* (the staging), i.e.
++the pre-fix no-op. 43 -> 226; 503/3618 is map 34 and is not this arm.
++
++**Counts for this arm's window** (`Server.log`): `Result: 6` = **0**, `is being teleported out` = 1,
++`teleported in` = 0, `not a way out` = 0, `exit trigger` = 1. The arm has **no entry teleport at all**
++(the run was staged, not entered through the finder), so the WIP's *entry-half* line (`… entered the run
++from an instance map … is not a way out`) stays **untriggered** — it needs a member standing inside an
++instance at an *entry* teleport.
++
++## 9. Not reached this run (named, with the exact gate)
++
++* **235's party arm** (fresh finder run; the human leaves and the party rolls out behind her). Gate: a
++  run created by the *finder* needs the human to queue in the Dungeon Finder client-side and the pool
++  fill to seat bots in that wait (`CheckHumanDungeonRuns` only tracks runs whose *player* LFG state is
++  not NONE — why §3's resurrected run rolled nobody out). Not attempted: the budget went to the
++  first-ever build of the WIP, the compile fix and §8.
++* **Item 236, both arms** (a re-queue carrying the run's own dungeon set): gate: a live run whose human
++  leaves with `Bot.Dungeon.QueueWithoutPlayer = 1`, so `BotLfgMgr::RequeueDungeonRun` fires. Needs the
++  same finder run as the party arm. The strings are in the binary (§7) but not one of them has fired:
++  `for its own dungeon(s)` and `exactly one member stays` count **0 in the log** so far.
++* Both are one harness away from reachable and neither needs new code — only the client-side Dungeon
++  Finder queue plus a fill (the recipe the earlier attempt used; its screenshots are
++  `lfgexit235-logs-20260929-235245/client-evidence/14-ready-queue.png … 22-indungeon.png`).
++
++Reproduce §8 from scratch: `op=new branch=slice/lfgexit235 withClient=true`, `op=build`, the SQL above
++with the worldserver stopped, `client.sh lfgexit235 launch && client.sh lfgexit235 enter-world`,
++`type /run C_PartyInfo.LeaveParty()`, then `type /run print(GetInstanceInfo())`.

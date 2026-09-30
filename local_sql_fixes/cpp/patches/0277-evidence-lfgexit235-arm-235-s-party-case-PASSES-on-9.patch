@@ -1,0 +1,157 @@
+From 8c671c42564112f10888caf0149ce633c38e46ef Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Wed, 30 Sep 2026 00:41:11 -0700
+Subject: [PATCH] evidence(lfgexit235): arm 235's party case PASSES on
+ 92bc4a928b - the human queues through the client's Dungeon Finder, the fill
+ seats 4 bots, the run starts, and she leaves: all five roll out through 43 ->
+ the map's own exit trigger 226 -> map 1; Result: 6 = 0
+
+---
+ docs/evidence/lfgexit235/EVIDENCE.md | 137 +++++++++++++++++++++++++++
+ 1 file changed, 137 insertions(+)
+
+diff --git a/docs/evidence/lfgexit235/EVIDENCE.md b/docs/evidence/lfgexit235/EVIDENCE.md
+index 6cca912a38..c11f29f726 100644
+--- a/docs/evidence/lfgexit235/EVIDENCE.md
++++ b/docs/evidence/lfgexit235/EVIDENCE.md
+@@ -259,3 +259,140 @@ instance at an *entry* teleport.
+ Reproduce §8 from scratch: `op=new branch=slice/lfgexit235 withClient=true`, `op=build`, the SQL above
+ with the worldserver stopped, `client.sh lfgexit235 launch && client.sh lfgexit235 enter-world`,
+ `type /run C_PartyInfo.LeaveParty()`, then `type /run print(GetInstanceInfo())`.
++
++---
++
++# Continuation run 4 — the finder run is real, and arm 235's PARTY case PASSES
++
++The stack: `stacks/lfgexit235d`, stood on `branch=slice/lfgexit235 withClient=true` from **`92bc4a928b`**
++(the branch existed, so it was renamed aside, re-created at the same rev by `op=new --from 92bc4a928b`,
++and the temp name deleted afterwards). `op=build` on the fresh worktree: the deployed
++`/usr/local/bin/worldserver` carries all four fix strings (each `grep -a -c` = 1) and
++`is being teleported out. Current Map {} - Expected Map {} ({} at {}, {}, {})` +
++`Proposal {} is complete (dungeon {}): {} member(s) accepted, the group is made.`
++banner: `TrinityCore rev. 92bc4a928bf7 2026-09-30 00:02:50 -0700 (slice/lfgexit235 branch)` — **no `+`**:
++the tree is exactly the committed rev, so this run's numbers belong to `92bc4a928b` verbatim.
++
++## 10. Arm 235, the PARTY case (finder-created run) — PASSES
++
++### 10.1 Fixture and the reset that was not needed
++
++Fresh slice off the DB template: `group_member`, `lfg_data` and `groups` were **empty**, every character
++was off-instance, and the slice's own `Bot.AutoLogin.Max = 12` (the pool: 23 `enabled` roster rows, 12
++online; 6 parked). Amelia (guid 2, level 17, paladin, `chromieTimeExpansionId 5` cata) is the human; the
++roster's levels are 15…60 with eight `enabled` rows at ≤ 20 (`Bot.Dungeon.MaxLevelDelta = 3` over a level-17
++human), so the fill had candidates of its own and no conf key had to be touched for this arm.
++`Server.log` boot: `Missing name` 0, `ASSERTION` 0. Nothing was reset between the template and this arm;
++the fixture *is* the template plus the two client-side clicks below.
++
++### 10.2 The human queues through the Dungeon Finder (client-side, as the gate requires)
++
++```
++type "/run ToggleLFDParentFrame()"                # the finder opens (the recipe /wth queue documents)
++click 437 229                                     # Type: dropdown
++click 430 270                                     # -> Specific Dungeons
++xdotool ... mousemove 400 400; click --repeat 13 5   # scroll the list down to the Classic group
++# the list arrives with "Wailing Caverns" ALREADY ticked (the client template keeps the previous
++# session's tick - the item-256 trap, here in the run's favour); no other row is ticked
++click 383 495                                     # ScenarioQueueFrameFindGroupButton (factor 0.9375)
++```
++
++and the server answered the client's own join, on the first click (`Server.log:1734-1740`):
++
++```
++CMSG_DF_JOIN [Player: Amelia Player-1-00000002, Account: 1] roles: 5, Dungeons: 1
++SMSG_LFG_JOIN_RESULT [Player: Amelia Player-1-00000002, Account: 1] checkResult: 0 checkValue: 0
++Player-1-00000002 joined (player), Members: Amelia. Dungeons (1): 1
++```
++
++The pool fill then seated four of the slice's own bots into that wait — each on its own join, no command:
++
++```
++SMSG_LFG_JOIN_RESULT [Player: Conjurus Player-1-00000017, Account: 19] checkResult: 0 checkValue: 0
++Player-1-00000017 joined (player), Members: Conjurus. Dungeons (1): 1        # + Nolen, Quiver, Dallin
++```
++
++The proposal was formed and the ready dialog came up on the client
++(`client-evidence/20260930-003908-a1-08-popup.png`: "A group has been formed / Wailing Caverns",
++`Your Role: Healer`; the harness overlay read `GetLFGMode(1) proposal/unaccepted`). The dialog's enter
++button at (583,304) is what answers the proposal for the human:
++
++```
++Player-1-00000002, Proposal 2, Selection: true
++Proposal 2 is complete (dungeon 1): 5 member(s) accepted, the group is made.
++Player Amelia is being teleported in to map 43 (x: -158.441, y: 131.601, z: -74.2552) Result: 0
++Player Nolen is being teleported in to map 43 (x: -158.441, y: 131.601, z: -74.2552) Result: 0
++Player Dallin is being teleported in to map 43 (x: -158.441, y: 131.601, z: -74.2552) Result: 0
++Player Conjurus is being teleported in to map 43 (x: -158.441, y: 131.601, z: -74.2552) Result: 0
++Player Quiver is being teleported in to map 43 (x: -158.441, y: 131.601, z: -74.2552) Result: 0
++```
++
++(NB: that `Proposal ... is complete` belongs to the **fresh** finder proposal — it proves the line fires
++and reads correctly, but it is *not* item 236's arm: the 236 completion has to come out of a *re-queue*,
++§12.)
++
++**Pre-state, the client's own words** (`client-evidence/20260930-004001-a1-10-inside-prestate.png`):
++
++```
++Wailing Caverns party 1 Normal 5 0 false 43 5 1 false
++```
++
++with `GetLFGMode(1) lfgparty/teleport  GetPartyLFGID 1`, zone text "The Wailing Caverns", and the chat
++`Quiver/Conjurus/Nolen/Dallin has joined the instance group.` / `Amelia is now the leader of your group!`.
++
++### 10.3 The human leaves — and the party follows her out
++
++Trigger, typed into the client: `/run C_PartyInfo.LeaveParty()`. Verbatim `Server.log:5134-5200`:
++
++```
++LFGScripts::OnRemoveMember [Party-0-000000000001]: remove [Player-1-00000000002] Method: 2 Kicker: [0000000000000000] Reason: 
++Player Amelia is being teleported out. Current Map 43 - Expected Map 1 (the map's own exit trigger at -738.462, -2217.8, 16.919)
++The dungeon 1 run of group Party-0-000000000001 has no human player any more (the human player 'Amelia' left it); 4 bot member(s) are still in it (the human it was tracked for: 'Amelia'). Bot.Dungeon.QueueWithoutPlayer = 0: they leave the run too, without the deserter a departure would earn.
++LFGScripts::OnRemoveMember [Party-0-000000000001]: remove [Player-1-00000017] Method: 0 Kicker: [0000000000000000] Reason: the human player 'Amelia' left it
++Player Conjurus is being teleported out. Current Map 43 - Expected Map 1 (the map's own exit trigger at -738.462, -2217.8, 16.919)
++LFGScripts::OnRemoveMember [Party-0-000000000001]: remove [Player-1-0000000C] Method: 0 Kicker: [0000000000000000] Reason: the human player 'Amelia' left it
++Player Nolen is being teleported out. Current Map 43 - Expected Map 1 (the map's own exit trigger at -738.462, -2217.8, 16.919)
++LFGScripts::OnRemoveMember [Party-0-000000000001]: remove [Player-1-00000011] Method: 0 Kicker: [0000000000000000] Reason: the human player 'Amelia' left it
++Player Dallin is being teleported out. Current Map 43 - Expected Map 1 (the map's own exit trigger at -738.462, -2217.8, 16.919)
++LFGScripts::OnRemoveMember [Party-0-000000000001]: remove [Player-1-00000023] Method: 0 Kicker: [0000000000000000] Reason: the human player 'Amelia' left it
++Player Quiver is being teleported out. Current Map 43 - Expected Map 1 (the map's own exit trigger at -738.462, -2217.8, 16.919)
++LFGScripts::OnDisband [Party-0-000000000001]
++```
++
++and each bot landed, one by one, back on the world map (`Server.log`, same window):
++
++```
++Bot 'Quiver' is back on world map 1; resuming guide route 'Leveling Guides\Legion (10-70)\Rogue Pickpocketing Quest Line' at step 0/48 (the instance left the cursor untouched)
++Bot 'Conjurus' is back on world map 1; resuming guide route '…' at step 0/48 (the instance left the cursor untouched)
++Bot 'Dallin' is back on world map 1; resuming guide route 'Leveling Guides\Starter Guides\Human Starter' at step 14/185 (the instance left the cursor untouched)
++Bot 'Nolen' is back on world map 1; resuming guide route 'Leveling Guides\Pandaria (10-70)\Operation: Shieldwall' at step 286/286 (the instance left the cursor untouched)
++instance run: 0 pull(s), 0 death(s) - group Party-0-000000000001 on LFG dungeon 1 map 43, 32 s, 1 creature(s) killed (the group is gone); the party is out of the run
++```
++
++**Post-state, the client's own words** (`client-evidence/20260930-004035-a1-11-outside.png`):
++
++```
++Kalimdor none 0 0 false 1 0 nil false
++```
++
++chat `You leave the group.` / `You are no longer queued.` / `Changed Channel: 1. General - Northern
++Barrens`, zone text "Cavern of Mists" (the Wailing Caverns cave mouth on Kalimdor), and the overlay's
++`GetLFGMode(1) nil  GetPartyLFGID nil` — she is out of the instance and out of the finder.
++
++**Exit path taken:** the map's own **placed exit trigger** — `GetGoBackTrigger(43)` = areatrigger 226
++("Wailing Caverns Exit Target") -> map 1 at `(-738.462, -2217.8, 16.919)` — for **all five** members,
++the human and the four bots. The stored entry points were *not* taken (each member's entry point was
++off-instance and different: Amelia's was Kalimdor, Nolen's map 870, …); the trigger's own landing point
++is where the client's `GetInstanceInfo()` reads `Kalimdor`, which is the checksum for this arm.
++
++**Counts for this arm's window** (the whole `Server.log` from the slice's boot to the arm's end; the
++slice had no earlier arm): `Result: 6` = **0**, `Result: 4` = **0**, `is being teleported out` = 5,
++`is being teleported in` = 5, `the map's own exit trigger` = 5, `entered the run from an instance map`
++(= the entry-half repair line) = 0 — the members entered the run from the open world, so the entry half
++never had an instance-map entry point to repair here, exactly as §8's staged arm predicted.
++
++Artefacts: `client-evidence/20260930-003908-a1-08-popup.png` (the ready dialog + the overlay's
++`proposal/unaccepted`), `…-004001-a1-10-inside-prestate.png` (inside, `43 5 1`),
++`…-004035-a1-11-outside.png` (outside, `1 0 nil`), plus the queue recipe frames
++`…-003757-a1-02-typedropdown.png`, `…-003805-a1-03-specific.png`, `…-003841-a1-06-classic.png`
++(the ticked Wailing Caverns row).
