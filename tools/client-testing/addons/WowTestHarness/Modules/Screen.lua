@@ -223,9 +223,12 @@ local function ensureBar()
 	return bar
 end
 
--- XOR of two bytes, spelled out: the client's Lua has the `bit` library, but the bitwise
--- *operators* are not in Lua 5.1 - and this file has to load under a plain lua5.1 too, or the
--- cross-language test in read-state.py --selftest cannot run it.
+-- XOR of two bytes, spelled out instead of written with an operator, because this file has to load
+-- under a *plain* lua5.1 for the cross-language test in read-state.py --selftest, and Lua 5.1 has no
+-- bitwise operators (it ships the `bit` library, which the client has too - but a file that needs
+-- `bit` cannot be run by that test).  Arithmetic on the two bytes is the portable spelling; the
+-- offline cross-language test is the only thing that would notice the difference, and it fails hard
+-- when the operators are used.
 local function xor(a, b)
 	local res, bit = 0, 1
 	while a > 0 or b > 0 do
