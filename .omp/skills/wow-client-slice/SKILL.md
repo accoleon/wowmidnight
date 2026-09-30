@@ -19,6 +19,7 @@ reflinked 126 GB tree, its own bnetserver/worldserver): describe a bug, then *ob
 ./client.sh <name> logs --which general --grep 'screen|LFG'
 ./client.sh <name> addon install # tools/client-testing/addons -> AddOns
 ./client.sh <name> addon dump # /wth dump + /reload, prints the JSON dump
+./client.sh <name> read # decode the addon's encoded state bar (26x1 at 0,0) -> JSON (item 243)
 ./client.sh <name> evidence <label> # shot + log digest + server hints
 ./client.sh <name> display visible # human watches/drives over VNC
 ./client.sh <name> vnc # viewer command (127.0.0.1:5901+)
@@ -46,6 +47,7 @@ Display modes (`./client.sh <name> display headless|visible|host|wayland|sway`; 
 | op | what runs | note |
 |---|---|---|
 | `shot` | `grim -o HEADLESS-1` | wlr-screencopy (`import -window root`) |
+| `read` | `grim -o HEADLESS-1 -g "$(read-state.py --box)" -t ppm` | only the addon's 26x1 bar; the X11 modes crop the same box with `import -crop "$(read-state.py --box im)"`. PPM because it is raw RGB - the magic cells catch a channel swap. Needs the geometry gate (item 244): a decorated window shifts the bar |
 | `record` | `wf-recorder -o HEADLESS-1` | h264 mp4 (74 frames / 5 s) |
 | `click x y` | `wlrctl pointer move -10000 -10000; move x y; click left\|middle\|right` | rootless relative pointer: homes to 0,0 first |
 | `key`, `type` | `dotoolc` -> the FIFO `dotoold` reads -> `dotool` -> uinput | real evdev keycodes (`key k:103`), xdotool-style names; `type` opens the chat box |
