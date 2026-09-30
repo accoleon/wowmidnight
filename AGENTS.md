@@ -87,9 +87,9 @@ tracks each as presented / answered / deferred so no choice is ever restated as 
 
 ## State (2026-09-30)
 
-The series is **253 patches** at `bots` `4277d508f5`, published and committed here, and still applies
+The series is **258 patches** at `bots` `0b45b463fb42`, published and committed here, and still applies
 cleanly to `origin/master` (`edabc454d0`; the local `master` is level with it). The live image and
-worldserver run `TrinityCore rev. 4277d508f545` (bots branch, promoted 2026-09-30) — that master plus the whole series. Since the batch last
+worldserver run `TrinityCore rev. 0b45b463fb42` (bots branch, promoted 2026-09-30) — that master plus the whole series. Since the batch last
 promoted (2026-09-29 night, `bots` = **236 patches** at `16489982b9`): **the frost proc stream's stages
 C+D (0232-0236: the Icicles/Freezing/Shatter scripts and bindings, the tick, the mastery mods, the spec-64
 ladder rows), the heal guard + holy-paladin ladder rows with the now-read `Bot.Heal.Enabled` (0231), the
@@ -116,8 +116,8 @@ boot applied that batch's world/characters SQL (see the Database row).
 
 | Component | Status |
 |---|---|
-| Source (`trinitycore/`) | ✅ `origin/master` `edabc454d0`; framework on `bots` `4277d508f5`, a **253-patch** series that applies cleanly |
-| Image / live `worldserver` | ✅ `trinitycore/trinitycore:local`, rebuilt and re-stood 2026-09-30 from the series (`bots` `4277d508f5`: 0249-0251 the item-221 A/B evidence, 0252 the keyinject verification, 0253 items 226/227 on top of 0240-0248); the live banner reads `TrinityCore rev. 4277d508f545` (bots branch) — **image == live == that rev**, `RestartCount 0` on both trinitycore services, which carry **`restart: always`** so a dockerd kill revives them (see Traps) |
+| Source (`trinitycore/`) | ✅ `origin/master` `edabc454d0`; framework on `bots` `0b45b463fb42`, a **258-patch** series that applies cleanly |
+| Image / live `worldserver` | ✅ `trinitycore/trinitycore:local`, rebuilt and re-stood 2026-09-30 from the series (`bots` `0b45b463fb42`: 0249-0258 - the item-221 A/B evidence, the keyinject verification and its follow-up, items 226/227, the combat metrics logger, and the wipewhy measurement, on top of 0240-0248); the live banner reads `TrinityCore rev. 0b45b463fb42` (bots branch) — **image == live == that rev**, `RestartCount 0` on both trinitycore services, which carry **`restart: always`** so a dockerd kill revives them (see Traps) |
 | Per-slice stacks (parallel agents) | ✅ `./stack.sh` + `./dev-loop.sh --stack` + `./work.sh integrate\|promote` (`docs/dev-stacks.md`) — portless, btrfs-reflinked DB clones |
 | Client slice | ✅ a slice can run a **headless game client** on its own server (item 190/192; `skill://wow-client-slice`); the `sway` mode's keys go through `keyinject` (the compositor's virtual-keyboard protocol with a real evdev keymap, built into `trinitycore/wowclient:local`) — **never** through a uinput device (see Traps and `docs/client-input-isolation.md`) |
 | Client-data queries | ✅ `dev-tools/wowdb2` + the `wow_db2` tool: 374 DB2 layouts, drift-checked |
