@@ -1,0 +1,157 @@
+From 1eaf53a8296103afd176a2d7333a0e046a6c2c9a Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Wed, 30 Sep 2026 00:16:23 -0700
+Subject: [PATCH] roadmap 251: a carrier in another instance of the corpse's
+ map is not a carrier
+
+ResolveRezWait inherited GroupCanRez's GetMapId() guard, and a map id is equal
+across two instances of the same map (roadmap item 265's split). Two instances
+share their landing point, so such a carrier's 2-D distance reads ~0 and passes
+RezReachYards too: the corpse would sit out the full GroupRezWaitMs for a
+resurrection that can never arrive - the item inverted.
+
+Use ResolvePartyAnchor's identity test (GetMap(), not the id) before the
+distance test, require IsInWorld() on corpse and member, and remember the
+rejected carrier so the release names the instance mismatch (new
+RezWait::Shape::OtherInstance) rather than a distance of ~0 yd.
+---
+ src/server/game/Bots/BotAI.cpp               | 45 ++++++++++++++++++--
+ src/server/game/Bots/BotAI.h                 | 10 +++--
+ src/server/worldserver/worldserver.conf.dist |  5 ++-
+ 3 files changed, 53 insertions(+), 7 deletions(-)
+
+diff --git a/src/server/game/Bots/BotAI.cpp b/src/server/game/Bots/BotAI.cpp
+index 456a7fbae3..bf2f001b71 100644
+--- a/src/server/game/Bots/BotAI.cpp
++++ b/src/server/game/Bots/BotAI.cpp
+@@ -1943,6 +1943,12 @@ bool BotAI::HandleDungeonDeath(uint32 now)
+                     "with no resurrection in sight: the nearest carrier '{}' (resurrection {}) stands {:.1f} yd away, past Bot.CorpseRecovery.RezReachYards = {:.0f}, and a carrier that cannot reach the corpse is not worth waiting for",
+                     rez.Carrier->GetName(), rez.SpellId, rez.Distance, rez.ReachYards);
+                 break;
++            case RezWait::Shape::OtherInstance:
++                why = Trinity::StringFormat(
++                    "with no resurrection in sight: its carrier '{}' (resurrection {}) stands in another instance of map {} (instance {} vs this corpse's {}), so its resurrection cannot reach this corpse however near it reads",
++                    rez.Carrier->GetName(), rez.SpellId, me->GetMapId(),
++                    rez.Carrier->GetMap()->GetInstanceId(), me->GetMap()->GetInstanceId());
++                break;
+             case RezWait::Shape::NoCarrier:
+                 why = Trinity::StringFormat(
+                     "with no resurrection in sight: no alive party member carries a resurrection spell at all (Bot.CorpseRecovery.RezReachYards = {:.0f})",
+@@ -2040,20 +2046,30 @@ BotAI::RezWait BotAI::ResolveRezWait(Player* corpse) const
+     rez.ReachYards = std::max(0.0f,
+         sConfigMgr->GetFloatDefault("Bot.CorpseRecovery.RezReachYards", BOT_CORPSE_REZ_REACH_YARDS));
+ 
+-    if (!corpse)
++    if (!corpse || !corpse->IsInWorld())
+         return rez;
+ 
+     Group* const group = corpse->GetGroup();
+     if (!group)
+         return rez;
+ 
++    // Roadmap item 265: a map *id* is equal across two instances of the same map,
++    // so the old `GetMapId()` test let a carrier in the *other* instance through -
++    // and because two instances of a map share their landing point, that carrier's
++    // 2-D distance to the corpse reads ~0, passing the reach bound too. The corpse
++    // would then sit out the full `GroupRezWaitMs` for a resurrection that can
++    // never arrive, which is this item's whole point inverted. The identity test is
++    // `ResolvePartyAnchor`'s (`GetMap()`, not the id); the carrier it rejects is
++    // remembered so the release names the instance instead of a distance of ~0 yd.
++    Player* elsewhere = nullptr;
++    uint32 elsewhereSpellId = 0;
++
+     float nearest = 0.0f;
+ 
+     for (GroupReference const& reference : group->GetMembers())
+     {
+         Player* const member = reference.GetSource();
+-        if (!member || member == corpse || !member->IsInWorld() || !member->IsAlive()
+-            || member->GetMapId() != corpse->GetMapId())
++        if (!member || member == corpse || !member->IsInWorld() || !member->IsAlive())
+             continue;
+ 
+         // The capability, not a class list: `ResurrectSpellOf` is item 247's
+@@ -2069,6 +2085,18 @@ BotAI::RezWait BotAI::ResolveRezWait(Player* corpse) const
+         if (!spellId)
+             continue;
+ 
++        // Identity, before the distance test: a carrier in another instance of this
++        // map is not a carrier for *this* corpse, whatever its coordinates read.
++        if (member->GetMap() != corpse->GetMap())
++        {
++            if (!elsewhere)
++            {
++                elsewhere = member;
++                elsewhereSpellId = spellId;
++            }
++            continue;
++        }
++
+         float const dx = member->GetPositionX() - corpse->GetPositionX();
+         float const dy = member->GetPositionY() - corpse->GetPositionY();
+         float const distance = std::sqrt(dx * dx + dy * dy);
+@@ -2087,6 +2115,17 @@ BotAI::RezWait BotAI::ResolveRezWait(Player* corpse) const
+ 
+     if (!rez.Carrier)
+     {
++        // A carrier exists, but only in another instance of this map: nothing about
++        // it can reach this corpse, so it is a release like any other - named as the
++        // instance mismatch it is rather than as a distance of ~0 yd (item 265).
++        if (elsewhere)
++        {
++            rez.Reason = RezWait::Shape::OtherInstance;
++            rez.Carrier = elsewhere;
++            rez.SpellId = elsewhereSpellId;
++            return rez;
++        }
++
+         rez.Reason = RezWait::Shape::NoCarrier;
+         return rez;
+     }
+diff --git a/src/server/game/Bots/BotAI.h b/src/server/game/Bots/BotAI.h
+index 9aab402daf..7a1fe42a51 100644
+--- a/src/server/game/Bots/BotAI.h
++++ b/src/server/game/Bots/BotAI.h
+@@ -274,11 +274,13 @@ private:
+             Carrier,        ///< an alive party member in reach carries a resurrection
+             NoCarrier,      ///< no alive party member carries one at all
+             CarrierTooFar,  ///< a carrier is alive, but the corpse is past the reach bound
++            OtherInstance,  ///< the only carrier stands in another instance of the corpse's map
+         };
+ 
+         Shape Reason = Shape::NoCarrier;
+-        /// The nearest alive carrier on the corpse's map - the member the decision's
+-        /// log line names. Only set when somebody carries a resurrection.
++        /// The nearest alive carrier in the corpse's *own* map (map identity, not the
++        /// map id: a second instance of the same map shares the id) - the member the
++        /// decision's log line names. Only set when somebody carries a resurrection.
+         Player* Carrier = nullptr;
+         /// The carrier's resurrection spell (its out-of-combat one, else its battle
+         /// res); 0 when there is no carrier.
+@@ -295,7 +297,9 @@ private:
+ 
+     /// Roadmap item 251's capability test, replacing the reference's
+     /// `group_can_rez` class list: is there an alive group member *other than the
+-    /// corpse*, on its map, that carries a resurrection spell at all - either its
++    /// corpse*, in the corpse's own map (map identity, the `ResolvePartyAnchor`
++    /// test - a map id is equal across two instances of the same map, roadmap item
++    /// 265), that carries a resurrection spell at all - either its
+     /// class's out-of-combat resurrection or its battle res
+     /// (`BotRotationMgr::ResurrectSpellOf`, the same spellbook-by-effect scan item
+     /// 247's assistant casts from) - and stands within
+diff --git a/src/server/worldserver/worldserver.conf.dist b/src/server/worldserver/worldserver.conf.dist
+index 6327ada705..434deed8a5 100644
+--- a/src/server/worldserver/worldserver.conf.dist
++++ b/src/server/worldserver/worldserver.conf.dist
+@@ -5427,7 +5427,10 @@ Bot.CorpseRecovery.ReleaseStallMs = 20000
+ #    Bot.CorpseRecovery.GroupRezWaitMs
+ #        Description: The same hold when a resurrection is *actually possible*
+ #                     (`kGroupRezWaitMs`): an alive group member other than the
+-#                     corpse, on its map, that carries a resurrection spell at all
++#                     corpse, in the corpse's own map *instance* (map identity, the
++#                     `ResolvePartyAnchor` test - not the map id, which two
++#                     instances of the same map share), that carries a
++#                     resurrection spell at all
+ #                     - its class's out-of-combat one or its battle res, read off
+ #                     its own spellbook by the same effect scan the resurrect
+ #                     assistant casts from (Bot.Resurrect.Enabled) - and stands

@@ -1,0 +1,234 @@
+From 8194d190366d0ca24b84cc04d62c6dde166cd95c Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Wed, 30 Sep 2026 00:27:22 -0700
+Subject: [PATCH] =?UTF-8?q?docs/evidence:=20item=20251=20=E2=80=94=20the?=
+ =?UTF-8?q?=20Carrier=20and=20CarrierTooFar=20arms=20measured=20live,=20wi?=
+ =?UTF-8?q?th=20the=20binary=20proof?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Placeholder for the NoCarrier/wipe/cross-instance arms; committed early so a kill cannot lose it.
+---
+ docs/evidence/rezwait251/EVIDENCE.md | 212 +++++++++++++++++++++++++++
+ 1 file changed, 212 insertions(+)
+ create mode 100644 docs/evidence/rezwait251/EVIDENCE.md
+
+diff --git a/docs/evidence/rezwait251/EVIDENCE.md b/docs/evidence/rezwait251/EVIDENCE.md
+new file mode 100644
+index 0000000000..8d1e45c3d0
+--- /dev/null
++++ b/docs/evidence/rezwait251/EVIDENCE.md
+@@ -0,0 +1,212 @@
++# Roadmap item 251 — a corpse waits only while a resurrection is *actually possible*
++
++Slice `rezwait251` — stack `stacks/rezwait251`, branch `slice/rezwait251`, worktree
++`stacks/rezwait251/tree`. Server-side only (no client needed: every decision below is a server
++line, and the client cannot influence it).
++
++**Commits (in order):**
++
++| sha | what |
++|---|---|
++| `33ea5c419f` | **the inherited work, unmodified** — item 251's implementation as the killed agent left it in the worktree (5 files, +383/-92: `BotAI.cpp`, `BotAI.h`, `BotRotationMgr.cpp`, `BotRotationMgr.h`, `worldserver.conf.dist`) |
++| `696f02f4de` | the cross-instance identity fix in `ResolveRezWait` (`GetMap()`, not the map id) + the dist line that names the instance |
++
++## 0. Build proof — the binary is this tree's
++
++The inherited work had **never been compiled** (`git log bots..HEAD` was empty and the running
++banner was the base `TrinityCore rev. 5cd95a7a6d43` with no `+`). It compiled on the first
++`wow_stack op=build slice=rezwait251` (7 s incremental: `BotAI.cpp`, `BotRotationMgr.cpp`,
++`BotDungeonMgr.cpp`, … → `libgame.a` → `worldserver`), with no errors to fix.
++
++```
++$ docker exec wow-rezwait251-worldserver /usr/local/bin/worldserver --version
++TrinityCore rev. 33ea5c419fb6+ 2026-09-30 00:14:50 -0700 (slice/rezwait251 branch) (Linux, x86_64, Release, Static)
++```
++
++* the `+` suffix: the binary was built while the tree was dirty (the `696f02f4de` edit was in the
++  worktree), i.e. it is **not** the stock `bots` binary the container was running before;
++* `33ea5c419fb6` is the inherited-work commit — the first commit, so the binary is exactly the
++  inherited work plus the fix;
++
++```
++$ docker exec wow-rezwait251-worldserver grep -a -o -E "releases in|with no resurrection in sight|past Bot.CorpseRecovery.RezReachYards|carries resurrection|another instance of map|RezReachYards" /usr/local/bin/worldserver | sort | uniq -c
++      3 RezReachYards
++      1 another instance of map
++      1 carries resurrection
++      1 past Bot.CorpseRecovery.RezReachYards
++      1 releases in
++      3 with no resurrection in sight
++```
++
++Every sentence the arms below quote is a literal in the deployed `/usr/local/bin/worldserver`
++(`another instance of map` is the fix commit's own line).
++
++## 1. The fixture
++
++One live bot-only LFG run of **dungeon 12 (The Stockade, instance map 34)** on Chromie Time
++record 5 (`cata`), exactly the run shape items 247/265 used. `stacks/rezwait251/configs/worldserver.conf`
++(slice-local, git-ignored), server-side fixture tuning declared in §1.3:
++
++```conf
++Bot.AutoLogin.Min = 5          Bot.AutoLogin.Max = 6      Bot.Dungeon.QueueWithoutPlayer = 1
++Bot.Dungeon.DungeonId = 12     Bot.Dungeon.PartySize = 5  Bot.ChromieTime.Expansion = "cata"
++Bot.Resurrect.Enabled = 0      # item 247's assistant OFF: the arm must measure the *release*,
++                               # not a raise that would end the hold early
++Bot.CorpseRecovery.Enabled = 1 Bot.CorpseRecovery.InDungeons = 1
++Bot.CorpseRecovery.ReleaseStallMs = 20000   Bot.CorpseRecovery.GroupRezWaitMs = 90000
++Bot.CorpseRecovery.ReleaseJitterMs = 4000   Bot.CorpseRecovery.RezReachYards = 150.0  (arms A/B)
++Death.DungeonReviveAtEntrance = 1
++Logger.bots = 2                # the per-member carrier scan is TC_LOG_DEBUG
++```
++
++### 1.1 The party, and **who carries a resurrection** — the measurement the whole design turns on
++
++The pool was pinned to five bots (`.bots chromietime <bot> cata` for each; the sixth online bot,
++the monk, was excluded from the queue with `.bots chromietime Nolen off`, so the party's carrier
++set is exactly the one below):
++
++| bot | class | level | LFG role | carries a resurrection | measured by |
++|---|---|---|---|---|---|
++| `Hadrian` | paladin | 28 | **Healer** | **yes** — out-of-combat `7328`, battle res `391054` | the scan line below |
++| `Trailbot` | warrior | 30 | Tank | no | scan line: `out of combat 0, battle res 0` |
++| `Furybot` | warrior | 33 | Dps | no | scan line |
++| `Levelbot` | warrior | 35 | Dps | no | scan line |
++| `Everard` | mage | 40 | Dps | no | scan line |
++| `Nolen` | monk | 20 | *not in the party* | (would carry one — `115178`) | excluded on purpose |
++
++The scan is item 247's own spellbook-by-effect cache, reached from `ResolveRezWait` for every alive
++member at every death; `Logger.bots = 2` (`TC_LOG_DEBUG`) prints it for the members examined:
++
++```
++'Everard' resurrects with, out of its 163 known spell(s): out of combat 0 (0 = none), battle res 0 (0 = none)
++'Levelbot' resurrects with, out of its 185 known spell(s): out of combat 0 (0 = none), battle res 0 (0 = none)
++'Furybot' resurrects with, out of its 185 known spell(s): out of combat 0 (0 = none), battle res 0 (0 = none)
++'Hadrian' resurrects with, out of its 174 known spell(s): out of combat 7328 (0 = none), battle res 391054 (0 = none)
++```
++
++So the party is exactly the case the item was written about: **one carrier** (a paladin healer), the
++other four carrying nothing — and it is the *capability*, not the class list, that the decision
++reads (a priest/`druid`-class bot with nothing learned would read 0 here just as the warrior does).
++
++### 1.2 The enter (the run is real, not teleported)
++
++```
++Player Trailbot  is being teleported in to map 34 (x: 66.8395, y: 0.820416, z: -22.9799) Result: 0
++Player Furybot   … Result: 0
++Player Levelbot  … Result: 0
++Player Everard   … Result: 0
++Player Hadrian   … Result: 0
++Bot 'Hadrian' is inside instance map 34 (LFG state 'dungeon'); holding guide route …
++Bot 'Trailbot': the run's party is gathered - 5 of 5 member(s) within 30 yd (map 34, pack none)
++```
++
++All five `Result: 0` into **one** instance (item 265's split is not in play), and the run kills
++Stockade trash and bosses (`kill 50 of the run`, `Lord Overheat`, `Hogger`), so the deaths below are
++deaths in a real dungeon run.
++
++### 1.3 Fixture tuning, declared
++
++| key | value | why |
++|---|---|---|
++| `Bot.Dungeon.PackRadius` / `MaxPackSize` / `PullMaxEngaged` / `PullMaxNearby` / `PullMinHealthPct` | 20 / 10 / 10 / 24 / 0 | the default pull was so cautious that the party killed 36 mobs without a single death (the arms need deaths); this opens the pull so the party over-pulls |
++| `Bot.Heal.Enabled` | `0` (arm A only) | the five-bot party out-heals Stockade; with the healer's strategy off the chain of deaths the NoCarrier arm needs happens. Restored to `1` afterwards — it is not a factor in any decision below |
++| `Bot.CorpseRecovery.RezReachYards` | `20.0` (arm C only, from `150.0`) | the reach bound is the arm's own knob: lowering it makes "the carrier cannot reach the corpse" the case for a death 20–100 yd away inside a Stockade-shaped instance, instead of needing a 150+ yd walk. `.reload config` applies it live (the key is read per decision) |
++| `Bot.Dungeon.WipeDeaths` | `5` (arms A/B/C), `3` (arm D) | with the default 3 a chain of three deaths latches a wipe and *shortens* the very holds arms B/C measure; 5 keeps the wipe off the per-death holds, and 3 is turned back on to produce arm D deliberately |
++
++Nothing else was changed; the live stack was never touched, and no code was touched for the fixture.
++
++## 2. Arm A — Carrier → **wait**
++
++**Fixture.** `Trailbot` (warrior 30, no resurrection, LFG tank) dies in the boss fight against
++`Lord Overheat` while `Hadrian` (paladin 28, healer, carries `7328`) is alive and in the instance.
++Bound at its default `150.0`. The killing blow is the run's own — the band is a normal Stockade
++death, not a GM kill.
++
++**The decision line (verbatim):**
++
++```
++Bot 'Trailbot' died on dungeon map 34: the dungeon death rule holds its corpse for 94.9 s because 'Hadrian' carries resurrection 7328 and stands 61.0 yd away (Bot.CorpseRecovery.RezReachYards = 150) before it revives at the dungeon entrance (Death.DungeonReviveAtEntrance = 1, group_can_rez = 1)
++```
++
++* `because 'Hadrian' carries resurrection 7328` — the wait names the **carrier**;
++* `stands 61.0 yd away` and `RezReachYards = 150` — the **distance** and the bound it was accepted
++  against (61 < 150, so the carrier counts);
++* `group_can_rez = 1` — the design's own yes;
++* `94.9 s` = `GroupRezWaitMs` (90 000 ms) + this bot's deterministic jitter (4.9 s) — **the
++  `GroupRezWaitMs` arm, not the `ReleaseStallMs` one**.
++
++**The measured hold, from the release that follows it (verbatim):**
++
++```
++Bot 'Trailbot' came back by the dungeon death rule: it was dead for 94.9 s on map 34 and stands at the dungeon entrance (66.8, 0.8, -23.0) world_safe_loc 3599 (Death.DungeonReviveAtEntrance)
++```
++
++The announced hold and the measured hold agree to the tenth of a second (94.9 s), and the release
++is item 214's **entrance** path (`world_safe_loc 3599`, the same `(66.8, 0.8, -23.0)` items
++241/247 measured as the Stockade entrance) — the item's "and then it releases" half.
++
++**Two more instances of the same arm**, so it is not a single lucky death:
++
++```
++Bot 'Levelbot' died on dungeon map 34: the dungeon death rule holds its corpse for 95.9 s because 'Hadrian' carries resurrection 7328 and stands 56.6 yd away (Bot.CorpseRecovery.RezReachYards = 150) before it revives at the dungeon entrance (…, group_can_rez = 1)
++Bot 'Levelbot' came back by the dungeon death rule: it was dead for 95.9 s on map 34 and stands at the dungeon entrance (66.8, 0.8, -23.0) world_safe_loc 3599 (Death.DungeonReviveAtEntrance)
++Bot 'Furybot' died on dungeon map 34: the dungeon death rule holds its corpse for 95.2 s because 'Hadrian' carries resurrection 7328 and stands 18.7 yd away (Bot.CorpseRecovery.RezReachYards = 20) before it revives at the dungeon entrance (…, group_can_rez = 1)
++```
++
++`Levelbot` (warrior, corpse) waited 95.9 s on a carrier 56.6 yd away; `Furybot` (warrior, corpse)
++waited 95.2 s on a carrier 18.7 yd away with the bound lowered to 20 — the wait follows the
++capability test, not the number.
++
++## 3. Arm B — NoCarrier → **release**
++
++(TODO — being harvested)
++
++## 4. Arm C — CarrierTooFar → **release**
++
++**Fixture.** Same party. `Hadrian` (the only carrier) is alive but **far** from the corpse, and the
++bound is the fixture's `20.0` (§1.3). The corpse is a warrior, so the *only* reason a wait could be
++owed is that one carrier.
++
++**The decision line (verbatim):**
++
++```
++Bot 'Furybot' died on dungeon map 34: the dungeon death rule holds its corpse for 25.2 s with no resurrection in sight: the nearest carrier 'Hadrian' (resurrection 7328) stands 57.0 yd away, past Bot.CorpseRecovery.RezReachYards = 20, and a carrier that cannot reach the corpse is not worth waiting for before it revives at the dungeon entrance (Death.DungeonReviveAtEntrance = 1, group_can_rez = 0)
++```
++
++* the line names the carrier **and** the distance (`57.0 yd`) **and** the bound it failed
++  (`RezReachYards = 20`);
++* `25.2 s` = `ReleaseStallMs` (20 000 ms) + jitter — **not** `GroupRezWaitMs`;
++* `group_can_rez = 0`.
++
++**The measured hold (verbatim):**
++
++```
++Bot 'Furybot' came back by the dungeon death rule: it was dead for 25.2 s on map 34 and stands at the dungeon entrance (66.8, 0.8, -23.0) world_safe_loc 3599 (Death.DungeonReviveAtEntrance)
++```
++
++**Two more instances**, one of them with a *different* distance and the other with the same class as
++the carrier alive and only the distance changed — i.e. the release is the distance test alone:
++
++```
++Bot 'Trailbot' died on dungeon map 34: the dungeon death rule holds its corpse for 24.9 s with no resurrection in sight: the nearest carrier 'Hadrian' (resurrection 7328) stands 95.0 yd away, past Bot.CorpseRecovery.RezReachYards = 20, and a carrier that cannot reach the corpse is not worth waiting for … (group_can_rez = 0)
++Bot 'Trailbot' came back by the dungeon death rule: it was dead for 24.9 s on map 34 and stands at the dungeon entrance (66.8, 0.8, -23.0) world_safe_loc 3599 (Death.DungeonReviveAtEntrance)
++Bot 'Trailbot' died on dungeon map 34: … the nearest carrier 'Hadrian' (resurrection 7328) stands 24.1 yd away, past Bot.CorpseRecovery.RezReachYards = 20 … (group_can_rez = 0)
++Bot 'Levelbot' died on dungeon map 34: … 'Hadrian' (resurrection 7328) stands 24.1 yd away, past Bot.CorpseRecovery.RezReachYards = 20 … (group_can_rez = 0)
++```
++
++**The pair that makes the measurement a control**: at the *same* bound (`20`) and with the *same*
++carrier (`Hadrian`, same spell `7328`) alive, a corpse 18.7 yd away **waited 95.2 s** (§2) while a
++corpse 24.1 yd away **released in 24.9/25.9 s** — 5.4 yd apart, opposite decisions, exactly as the
++bound says. Nothing else about the two deaths differs (same party, same run, same fight window).
++
++## 5. Arm D — Wiping → **release sooner**
++
++(TODO — being harvested)
++
++## 6. The cross-instance arm (the parent's addition) — owed
++
++(TODO)
++
++## 7. Reproduction
++
++(TODO)
