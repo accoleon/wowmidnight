@@ -12,7 +12,9 @@
  *   * a human/agent on the command line: `node framework/lib/guards.mjs <op>`.
  *
  * It imports nothing from omp and nothing outside the node standard library, so it runs anywhere the
- * host node does. It NEVER mutates repository or stack state: it reads, decides, and reports. The
+ * host node does (plus python3 - the migration classes are delegated to
+ * `tools/sql-migration/wow-sql-migration`, which it spawns). It NEVER mutates repository or stack
+ * state: it reads, decides, and reports. The
  * mutating commands stay in `framework/work.sh`, which re-runs the gates immediately before it writes
  * (the mutable-condition rule: a tree, a slice or a live surface can change between a report and an act).
  *
@@ -64,11 +66,15 @@
  *         publishing; promotion is where the export must be in sync, because it is the hand-off;
  *       * a dirty `trinitycore/` tree (the image would be built from something that is not a commit);
  *       * a cherry-pick stopped on the tree - the same state, and `git status` can be clean while it is;
- *       * a `sql/updates` id that is NOT newer than the newest applied row in that database - the updater
- *         skips it *silently*, and if the new binary prepares a statement using its column the
- *         worldserver crash-loops (`Could not prepare statements of the Character database`), which is
- *         how item 122's clashing `2026_09_27_01` id was found; the scan covers `sql/updates/<db>/master`
- *         *and* the custom mounts `local_sql_fixes/<db>` -> `sql/custom/<db>`;
+ *       * the migration classes, delegated to `tools/sql-migration/wow-sql-migration check --json` (the
+ *         ONE implementation of these rules, also what an agent or a slice runs standalone): an id NOT
+ *         newer than the newest applied row in that database is skipped *silently*, and if the new binary
+ *         prepares a statement using its column the worldserver crash-loops (`Could not prepare statements
+ *         of the Character database` - how item 122's clashing `2026_09_27_01` id was found); a filename
+ *         that exists in two scanned streams aborts the whole update (`Duplicate filename`, 2026-09-29's
+ *         patch 0219); an edited applied file is re-applied at boot; orphaned rows and rename collisions
+ *         are reported. The tool scans `sql/updates/<db>/**`, `local_sql_fixes/<db>/**` (mounted as
+ *         `sql/custom/<db>`) and the archived dirs under `sql/old/`;
  *       * a missing-live-conf-key - `configs/worldserver.conf` is bind-mounted into the live worldserver
  *         and `ConfigMgr::GetValueDefault` WARNs on *every* read of an unset key (`Death.DungeonReviveAtEntrance`
  *         came from the framework but is a `Death.*` key, so a `Bot.*` sweep could not see it). The
@@ -108,6 +114,7 @@ const DEFAULTS = {
   upstream: "origin/master",
   branch: "bots",
   tree: "trinitycore",
+  localSqlFixes: "local_sql_fixes",
   bundle: "framework/bots.bundle",
   workSh: "framework/work.sh",
   patchMap: "framework/patch-map.tsv",
@@ -118,6 +125,8 @@ const DEFAULTS = {
   botsConf: "configs/bots.d/bots.conf",
   distConf: "trinitycore/src/server/worldserver/worldserver.conf.dist",
   distDir: "trinitycore/sql/updates",
+  sqlMigration: "tools/sql-migration/wow-sql-migration",
+  python: "python3",
   stacksDir: "stacks/active",
   templates: ["db-template", "client-template"],
   live: { world: "wowmidnight-worldserver", bnet: "wowmidnight-bnetserver", db: "wowmidnight-db" },
@@ -236,25 +245,6 @@ export function cherriesFrom(out) {
   const rows = lines(out).filter((l) => l.startsWith("+") || l.startsWith("-"));
   const pending = rows.filter((l) => l.startsWith("+"));
   return { rows: rows.length, subjects: pending.map((l) => l.split(/\s+/).slice(2).join(" ").trim()) };
-}
-
-/**
- * Is one `sql/updates/<db>/master` pending set safe? An id that is not newer than the newest applied row
- * is skipped silently by the updater, and a column the new binary reads then crash-loops the worldserver.
- */
-export function sqlScanVerdict({ db, source, files, applied }) {
-  const appliedSet = new Set(applied);
-  const sorted = [...appliedSet].filter(Boolean).sort();
-  const newest = sorted.length ? sorted[sorted.length - 1] : "";
-  const pending = files.filter((f) => !appliedSet.has(f));
-  return {
-    db,
-    source,
-    files: files.length,
-    newest,
-    pendingNewer: pending.filter((f) => f > newest).length,
-    stale: pending.filter((f) => f <= newest),
-  };
 }
 
 /** Which keys the code reads are unset in the live conf (the `Missing name …` WARN trap). */
@@ -753,35 +743,40 @@ export async function promotionSnapshot(runner, cfg = runner.cfg) {
     error: scanned.error ?? (confRun.code > 1 ? confRun.err || `grep exited ${confRun.code}` : null),
   };
 
-  // ---- the sql/updates id scan (a not-newer id is skipped silently) ----
-  const treeDbs = lines(run("ls", ["-1", cfg.distDir]).out);
+  // ---- the migration classes (the ONE implementation is tools/sql-migration) ----
+  // Ids not newer than the newest applied row, duplicate filenames, changed applied files, orphaned rows
+  // and rename collisions are all decided by `tools/sql-migration/wow-sql-migration check --json` - the
+  // same tool an agent or a slice runs standalone. Guards forwards its verdict; the rules are not
+  // re-implemented here.
   const mountRun = run("grep", ["-nE", "/home/circleci/project/sql", cfg.composeFile]);
   const sqlMounts = lines(mountRun.out).map((l) => l.trim());
-  const customDbs = sqlMounts
-    .map((l) => /- (\.\/[^:]+):\/home\/circleci\/project\/sql\/custom\/([A-Za-z0-9_]+)/.exec(l))
-    .filter((m) => !!m)
-    .map((m) => ({ host: m[1], db: m[2] }));
 
-  const sql = [];
-  const readApplied = (db) =>
-    run("docker", ["exec", cfg.live.db, "mysql", ...cfg.dbUser, "-N", "-B", db, "-e", "SELECT name FROM updates"]);
-  for (const db of treeDbs) {
-    const source = `${cfg.tree}/sql/updates/${db}/master`;
-    const files = lines(run("ls", ["-1", source]).out).filter((f) => f.endsWith(".sql"));
-    const applied = readApplied(db);
-    sql.push({
-      ...sqlScanVerdict({ db, source: `sql/updates/${db}/master`, files, applied: lines(applied.out) }),
-      error: applied.code !== 0 ? applied.err || `mysql exited ${applied.code}` : null,
-    });
-  }
-  for (const { host, db } of customDbs) {
-    const rel = host.replace(/^\.\//, "");
-    const files = lines(run("ls", ["-1", rel]).out).filter((f) => f.endsWith(".sql"));
-    const applied = readApplied(db);
-    sql.push({
-      ...sqlScanVerdict({ db, source: `${rel} (sql/custom/${db})`, files, applied: lines(applied.out) }),
-      error: applied.code !== 0 ? applied.err || `mysql exited ${applied.code}` : null,
-    });
+  const sql = { error: null, verdict: "blocked", blockers: [], warnings: [], dbs: [] };
+  const sqlRun = run(cfg.python, [
+    cfg.sqlMigration, "check", "--json",
+    "--tree", cfg.tree, "--local", cfg.localSqlFixes, "--db-container", cfg.live.db,
+  ]);
+  if (sqlRun.code !== 0 && sqlRun.code !== 1) {
+    sql.error = (sqlRun.err || "").split("\n").filter(Boolean).pop() || `exit ${sqlRun.code}`;
+  } else {
+    try {
+      const parsed = JSON.parse(sqlRun.out);
+      sql.verdict = parsed.verdict ?? "blocked";
+      sql.blockers = parsed.blockers ?? [];
+      sql.warnings = parsed.warnings ?? [];
+      sql.dbs = (parsed.dbs ?? []).map((s) => ({
+        ...s,
+        pending: s.pending ?? [],
+        stale: s.stale ?? [],
+        duplicates: s.duplicates ?? [],
+        drift: s.drift ?? [],
+        archivedDrift: s.archivedDrift ?? [],
+        orphans: s.orphans ?? [],
+        renameCollisions: s.renameCollisions ?? [],
+      }));
+    } catch (err) {
+      sql.error = `unparsable --json output (${err.message})`;
+    }
   }
 
   return {
@@ -936,14 +931,15 @@ export function promotionGuards(d, cfg = DEFAULTS) {
     );
   const pick = cherryPickBlocker(d.tree, cfg, "the image would be built from files that are not HEAD");
   if (pick) blockers.push(pick);
-  for (const s of d.sql.filter((x) => x.stale.length))
+  // The migration classes come from `tools/sql-migration` (the one implementation): its blocker strings
+  // name the db, the rule and the remedy; its warnings are the re-run risks (a changed applied file, an
+  // orphaned row, a rename collision).
+  if (d.sql.error)
     blockers.push(
-      `${s.db}: ${s.stale.length} migration id(s) not newer than the newest applied row (${s.stale.slice(0, 3).join(", ")}) - skipped silently, and a column the new binary reads crash-loops the worldserver; renumber above ${s.newest}`,
+      `the migration check could not run (${cfg.sqlMigration} check --json: ${d.sql.error}) - the id, duplicate-name and edited-applied traps cannot be verified; fix the tool or its input, then retry`,
     );
-  for (const s of d.sql.filter((x) => x.error))
-    blockers.push(
-      `${s.db}: the live sql/updates scan could not run (${s.error}) - start the db (docker compose up -d db) so the id trap can be checked`,
-    );
+  for (const b of d.sql.blockers) blockers.push(`migrations: ${b}`);
+  for (const w of d.sql.warnings) warnings.push(`migrations: ${w}`);
   const liveStrays = d.strays.filter((s) => s.live);
   if (liveStrays.length)
     blockers.push(
@@ -992,6 +988,10 @@ export function renderPromotion(d, guards, { diagnostics = false } = {}) {
   const liveRev = bannerRev(d.binaries.live);
   const same = d.binaries.image === d.binaries.live;
   const liveStrays = d.strays.filter((s) => s.live);
+  const sqlDbs = d.sql.dbs ?? [];
+  const sqlStale = sqlDbs.reduce((n, s) => n + s.stale.length, 0);
+  const sqlDup = sqlDbs.reduce((n, s) => n + s.duplicates.length, 0);
+  const sqlDrift = sqlDbs.reduce((n, s) => n + s.drift.length, 0);
   const out = [];
 
   const drift = same
@@ -1008,7 +1008,7 @@ export function renderPromotion(d, guards, { diagnostics = false } = {}) {
     `framework: ${cfg.branch} @ ${d.framework.tip} (${d.framework.ahead} ahead, ${d.framework.behind} behind ${cfg.upstream}); bundle ${d.framework.bundle}${d.framework.bundleInSync ? " in sync" : " DRIFT"}; ${d.framework.applies ? "base current" : "PREFLIGHT FAILED"}`,
     `tree     : ${cfg.tree} @ ${d.tree.branch} ${d.tree.sha}${d.tree.cherryPick ? " - CHERRY-PICK IN PROGRESS" : d.tree.dirty.length ? ` - DIRTY (${d.tree.dirty.length} file(s))` : " (clean)"}`,
     `drift    : image ${imgRev ?? "?"} / live ${liveRev ?? "?"} - ${drift}`,
-    `hazards  : conf ${d.conf.missing.length} missing key(s)${d.conf.error ? " (scan failed)" : ""}, migrations ${d.sql.reduce((n, s) => n + s.stale.length, 0)} stale id(s), sql mount ${d.sqlMounts.some((l) => l.includes(`./${cfg.tree}/sql:/home/circleci/project/sql`)) ? "ok" : "MISSING"}, ${liveStrays.length} live-surface stray(s)`,
+    `hazards  : conf ${d.conf.missing.length} missing key(s)${d.conf.error ? " (scan failed)" : ""}, migrations ${d.sql.error ? `scan FAILED (${d.sql.error})` : `${sqlStale} stale id(s), ${sqlDup} duplicate name(s), ${sqlDrift} changed applied file(s)`}, sql mount ${d.sqlMounts.some((l) => l.includes(`./${cfg.tree}/sql:/home/circleci/project/sql`)) ? "ok" : "MISSING"}, ${liveStrays.length} live-surface stray(s)`,
     `live     : ${d.ports.length ? d.ports.join(" | ") : "NONE published"}; ${d.bots} bot(s) online; RestartCount ${d.restarts.map((r) => `${r.name} ${r.count}`).join(", ")}`,
     `stacks   : ${d.stackError ? `${cfg.stackSh} list failed: ${d.stackError}` : d.stackRows.filter((r) => r.state === "running").length ? `${d.stackRows.filter((r) => r.state === "running").map((r) => r.slice).join(", ")} running (promote does not touch them)` : "none running"}`,
   );
@@ -1084,22 +1084,28 @@ export function renderPromotion(d, guards, { diagnostics = false } = {}) {
 
     out.push(
       "",
-      "=== sql/updates id scan (an id not newer than the newest applied row is skipped *silently*;",
-      "    if the new binary reads its column the worldserver crash-loops) ===",
+      "=== migrations (the ONE implementation: tools/sql-migration/wow-sql-migration check --json) ===",
     );
-    if (!d.sql.length) out.push("  (no sql/updates/<db>/master directory found)");
-    for (const s of d.sql) {
+    if (d.sql.error) out.push(`  the check could not run: ${d.sql.error}`);
+    else if (!sqlDbs.length) out.push("  (no scanned stream directory found)");
+    for (const s of sqlDbs) {
       if (s.error) {
-        out.push(`  ${s.db.padEnd(11)} ${s.source}: cannot read the live updates table (${s.error})`);
+        out.push(`  ${s.db.padEnd(11)} ledger unavailable: ${s.error}`);
         continue;
       }
       out.push(
-        `  ${s.db.padEnd(11)} ${s.source}: ${s.files} file(s), newest applied ${s.newest || "(none)"}`,
-        `  ${"".padEnd(11)} pending: ${s.pendingNewer} newer (the updater applies these at boot), ${s.stale.length} NOT newer${s.stale.length ? "  <- FLAG" : ""}`,
+        `  ${s.db.padEnd(11)} ${s.files} file(s), newest applied ${s.newestApplied || "(none)"}`,
+        `  ${"".padEnd(11)} pending ${s.pending.length} (applied at boot), stale ${s.stale.length}${s.stale.length ? "  <- FLAG" : ""}, duplicate names ${s.duplicates.length}, changed applied ${s.drift.length}, orphans ${s.orphans.length}, archived-changed ${s.archivedDrift.length}`,
       );
       for (const f of s.stale.slice(0, 10))
         out.push(
-          `  ${"".padEnd(11)} FLAG ${f} <= ${s.newest} - silently skipped; if the new binary reads a column it adds, the worldserver crash-loops (renumber it above ${s.newest})`,
+          `  ${"".padEnd(11)} FLAG ${f} <= ${s.newestApplied} - silently skipped; if the new binary reads a column it adds, the worldserver crash-loops (renumber it above ${s.newestApplied})`,
+        );
+      for (const dup of s.duplicates.slice(0, 10))
+        out.push(`  ${"".padEnd(11)} DUP  ${dup.name} (${dup.paths.join(", ")})`);
+      for (const e of s.drift.slice(0, 10))
+        out.push(
+          `  ${"".padEnd(11)} CHANGED ${e.name} (recorded ${e.recorded.slice(0, 7)}…, file ${e.actual.slice(0, 7)}…) - re-applied at boot`,
         );
     }
 
@@ -1122,7 +1128,7 @@ export function renderPromotion(d, guards, { diagnostics = false } = {}) {
     "",
     guards.blockers.length
       ? `verdict  : BLOCKED - ${guards.blockers.length} check(s) failed\n${guards.blockers.map((b) => `  - ${b}`).join("\n")}`
-      : `verdict  : ok - the bundle (${d.framework.bundle}) contains ${cfg.upstream}; ${d.framework.ahead} commit(s); image ${imgRev ?? "?"} vs live ${liveRev ?? "?"}; no missing conf keys; no stale migration ids; ${liveStrays.length ? `${liveStrays.length} live-surface stray write(s)` : "no live-surface strays"}`,
+      : `verdict  : ok - the bundle (${d.framework.bundle}) contains ${cfg.upstream}; ${d.framework.ahead} commit(s); image ${imgRev ?? "?"} vs live ${liveRev ?? "?"}; no missing conf keys; no migration id/name findings; ${liveStrays.length ? `${liveStrays.length} live-surface stray write(s)` : "no live-surface strays"}`,
   );
   for (const w of guards.warnings) out.push(`warning  : ${w}`);
   return out;

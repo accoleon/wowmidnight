@@ -434,7 +434,7 @@ promote)
 
     # Every promotion gate lives in the shared module (the same implementation the agent tools run): the
     # framework bundle vs upstream, a dirty trinitycore/ tree, a live-surface stray write, the missing
-    # conf-key scan, the sql/updates id scan and the ./trinitycore/sql mount. It also prints the drift
+    # conf-key scan, the migration id/name check (`tools/sql-migration`, ids not newer, duplicate names, edited applied files) and the ./trinitycore/sql mount. It also prints the drift
     # triple (branch tip / image banner / live banner), the live ports, the bots online and the
     # RestartCount of the live containers. It refuses rather than reporting: a promotion is a build plus
     # a live re-stand, and the checks exist because each one is a failure this repo has already paid for.

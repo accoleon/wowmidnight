@@ -91,7 +91,7 @@ three consumers run *it* rather than a copy:
 - the direct CLI (`./framework/work.sh check|integrate|publish|promote`),
 - the `.omp` agent tools `wow-integration` / `wow-promotion` (thin adapters that
   run it as a subprocess and render its verdict),
-- a human or agent typing `node framework/lib/guards.mjs <check|integration|promotion>`.
+- a human or agent typing `node framework/lib/guards.mjs <check|integration|promotion>`. The migration classes are delegated the same way: ids not newer than the newest applied row, duplicate filenames, edited applied files and orphaned rows are implemented once in `tools/sql-migration/wow-sql-migration`, and the promotion gate runs its `check --json` instead of re-scanning.
 
 It imports nothing from omp and never mutates anything: it reads, decides and
 reports, and `work.sh` re-runs the mutable half of the gates immediately before

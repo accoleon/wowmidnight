@@ -58,6 +58,7 @@ printf 'chromietime list\n' | timeout 20 script -qec "docker attach wowmidnight-
 
 # --- data -----------------------------------------------------------------
 python3 tools/rotation-dsl/compile_dsl.py --check   # the DSL tree vs the rendered rows (item 267)
+tools/sql-migration/wow-sql-migration check                       # migration ids/names/drift vs the live ledger (next|ledger too)
 tools/gear-compiler/import-gear.sh --check
 tools/gear-compiler/compile_gear.py --check --coverage
 

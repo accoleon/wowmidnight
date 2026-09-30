@@ -12,8 +12,11 @@
  *   * **the drift triple** (branch tip / image binary / live binary);
  *   * **the missing-live-conf-key scan** - `configs/worldserver.conf` is bind-mounted into the live
  *     worldserver, and `ConfigMgr::GetValueDefault` WARNs *per read* of an unset key;
- *   * **the `sql/updates` id scan** - a migration id that is not newer than the newest applied row is
- *     skipped silently, and a column the new binary reads then crash-loops the worldserver;
+ *   * **the migration classes** - ids not newer than the newest applied row (skipped silently, the
+ *     missing column then crash-loops the worldserver), duplicate filenames (the updater aborts), an
+ *     edited already-applied file (re-applied at boot) and orphaned applied rows. All of them are
+ *     delegated to `tools/sql-migration/wow-sql-migration check --json`, the ONE implementation, which
+ *     this gate runs and forwards;
  *   * **a stray write on the live surface**, plus **the `sql/` mount** and **a framework bundle that does
  *     not replay onto origin/master** (cheap integrity + ancestry, no worktree unless the base moved);
  *   * the live ports / bots / RestartCount - a crash-looping container is visible as a climbing count.
@@ -50,7 +53,26 @@ type GuardPayload = {
   ports?: string[];
   restarts?: { name: string; count: string }[];
   bots?: string;
-  sql?: { db: string; stale: string[]; newest: string }[];
+  sql?: {
+    error: string | null;
+    verdict: string;
+    blockers: string[];
+    warnings: string[];
+    dbs: Array<{
+      db: string;
+      files: number;
+      applied: number;
+      pending: string[];
+      newestApplied: string;
+      stale: string[];
+      duplicates: Array<{ name: string; paths: string[] }>;
+      drift: Array<{ name: string; recorded: string; actual: string; stream: string }>;
+      archivedDrift: unknown[];
+      orphans: string[];
+      renameCollisions: unknown[];
+      error: string | null;
+    }>;
+  };
   strays?: string[];
   liveStrays?: string[];
   commands?: string[];
@@ -87,8 +109,11 @@ const factory: CustomToolFactory = (pi) => {
       "live-surface (`configs/*.conf`, `docker-compose.yml`, `trinitycore/`, " +
       "`local_sql_fixes/{world,characters}/` - these block) and other (warned), the `sql/` mount, the " +
       "`Missing name …` scan (every config key the code reads that the conf does not set, with its default, " +
-      "its read site and the lines to add - never edited silently) and the `sql/updates` id scan (an id not " +
-      "newer than the newest applied row is skipped silently and can crash-loop the worldserver). `promote` " +
+      "its read site and the lines to add - never edited silently) and the migration classes (ids not newer " +
+      "than the newest applied row are skipped silently and can crash-loop the worldserver, duplicate " +
+      "filenames abort the updater, an edited applied file is re-applied at boot, orphaned applied rows) - " +
+      "delegated to `tools/sql-migration/wow-sql-migration check --json`, the ONE implementation, which this " +
+      "gate runs and forwards. `promote` " +
       "refuses when any check fails, then runs `framework/work.sh promote` and verifies the image/live " +
       "banner, the bots online, the RestartCount (no crash-loop) and the ports, before/after on one screen. " +
       "Reports are concise by default; set `diagnostics` for the full scan.",
@@ -133,7 +158,7 @@ const factory: CustomToolFactory = (pi) => {
         restarts: p.restarts ?? [],
         bots: p.bots,
         missingConfKeys: p.missingConfKeys ?? [],
-        sql: p.sql ?? [],
+        sql: p.sql ?? null,
         strays: p.strays ?? [],
         liveStrays: p.liveStrays ?? [],
         commands: p.commands ?? [],
@@ -172,7 +197,7 @@ const factory: CustomToolFactory = (pi) => {
             refused: true,
             checks: {
               framework: p.framework?.applies,
-              stale: (p.sql ?? []).flatMap((s) => s.stale),
+              stale: (p.sql?.dbs ?? []).flatMap((s) => s.stale),
               liveStrays: p.liveStrays ?? [],
               missingConfKeys: (p.missingConfKeys ?? []).length,
             },

@@ -40,6 +40,7 @@ file re-applies it** next restart; all fixes are idempotent.
    ```
 3. Force re-apply: edit the file, or delete its `world.updates` / `characters.updates` row, then restart.
    Details: `local_sql_fixes/README.md`.
+- `tools/sql-migration/wow-sql-migration check` — before committing SQL: duplicate names, non-newer ids, edited applied files, orphaned rows (`next` allocates the free, newer id; `--json` is the guard form).
 
 ### Current fixes
 

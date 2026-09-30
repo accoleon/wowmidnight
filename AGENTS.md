@@ -59,7 +59,7 @@ archive directory.
    the updater aborts the whole update on a duplicate. **Editing an already-applied migration re-runs
    it** (the updater compares the recorded content hash), so an edit to an applied file must ship with a
    **new drop id in the same landing**; annotate in a newer file instead. A slice's SQL lives in the
-   slice's own tree.
+   slice's own tree. The rules have one implementation, `tools/sql-migration/wow-sql-migration` (`next` allocates a free, newer id; `check` flags duplicate names, non-newer ids, edited applied files and orphaned rows) — the promote guard runs the same `check --json`.
 3. **Slice ownership.** A slice owns `stacks/active/<slice>/` only. It never writes the live
    `configs/*.conf`, the live `trinitycore/` tree, or root-repo `tools/**`, `dev-tools/**`, `.omp/**` —
    those are one shared working copy and concurrent writers clobber each other. Commit **before**

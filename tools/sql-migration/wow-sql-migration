@@ -1,0 +1,620 @@
+#!/usr/bin/env python3
+"""wow-sql-migration - the one implementation of this repo's SQL migration id rules.
+
+The worldserver's DB updater (src/server/database/Updater/UpdateFetcher.cpp) scans,
+per database, every ``.sql`` under the mounted include dirs (the tree's
+``sql/updates/<db>/**`` and ``local_sql_fixes/<db>/**`` plus the archived
+``sql/old/*/<db>/**``) ordered by file *basename* and then:
+
+  * aborts the whole update - the server crash-loops - on a basename that occurs
+    twice anywhere in the scan (``Duplicate filename``);
+  * skips a file whose recorded sha1 hash matches, and *re-applies* one whose
+    content changed (editing an applied migration re-runs it);
+  * applies unseen files, which is why a new id must be free and newer than the
+    newest applied row (a non-newer name is skipped silently) and why the NN field
+    is two digits (``_100_`` sorts before ``_99_``).
+
+This tool answers the two questions that follow from that, without touching
+anything but the read-only ``updates`` table:
+
+  * ``next``   - the next free, newer migration id and where to create it;
+  * ``check``  - whether the scanned streams are safe to boot (release guard);
+  * ``ledger`` - what the applied ``updates`` table currently says.
+
+See tools/sql-migration/README.md for the full contract.
+"""
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+from datetime import date as _date
+
+PROG = "wow-sql-migration"
+
+KNOWN_DBS = ("world", "characters", "auth", "hotfixes")
+STREAMS = ("tree", "local", "archived")
+DEFAULT_TREE = "trinitycore"
+DEFAULT_LOCAL = "local_sql_fixes"
+DEFAULT_CONTAINER = "wowmidnight-db"
+DEFAULT_NEXT_DB = "world"
+DEFAULT_NEXT_STREAM = "tree"
+
+NAME_RE = re.compile(r"^(\d{4})_(\d{2})_(\d{2})_(\d{2})_")
+DATE_RE = re.compile(r"^\d{4}_\d{2}_\d{2}$")
+STACK_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+SQL_SUFFIX = ".sql"
+
+EXIT_OK = 0
+EXIT_BLOCKED = 1
+EXIT_USAGE = 2
+EXIT_ID_OVERFLOW = 3
+
+_json_mode = False
+
+
+class UsageError(Exception):
+    """Bad invocation -> exit 2."""
+
+
+class LedgerError(Exception):
+    """The applied-rows ledger could not be read -> exit 2."""
+
+
+class IdOverflow(Exception):
+    """The next NN would not fit two digits -> exit 3."""
+
+
+def say(text=""):
+    """Human-readable chatter: stdout normally, stderr in --json mode."""
+    print(text, file=sys.stderr if _json_mode else sys.stdout)
+
+
+def err(text):
+    """Failure diagnostics: always stderr, in every mode."""
+    print(text, file=sys.stderr)
+
+
+def _listed(names, cap=3):
+    """`a, b, c…` - the first few names, for a one-line message."""
+    listed = ", ".join(names[:cap])
+    return listed + ("…" if len(names) > cap else "")
+
+
+# --------------------------------------------------------------------------- #
+# Scanning
+# --------------------------------------------------------------------------- #
+
+def list_sql_files(root):
+    """Every ``*.sql`` under ``root``, recursively, in a stable order.
+
+    Case-sensitive ``.sql`` suffix: the updater compares
+    ``path.extension() == ".sql"``.
+    """
+    found = []
+    if not os.path.isdir(root):
+        return found
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames.sort()
+        for name in sorted(filenames):
+            if name.endswith(SQL_SUFFIX):
+                found.append(os.path.join(dirpath, name))
+    return found
+
+
+def archived_roots(args, db):
+    """``<tree>/sql/old/*/<db>`` directories that exist."""
+    old_root = os.path.join(args.tree, "sql", "old")
+    roots = []
+    if os.path.isdir(old_root):
+        for entry in sorted(os.listdir(old_root)):
+            candidate = os.path.join(old_root, entry, db)
+            if os.path.isdir(candidate):
+                roots.append(candidate)
+    return roots
+
+
+def stream_roots(args, db):
+    """The three scan roots for one database (dirs may not exist)."""
+    return {
+        "tree": os.path.join(args.tree, "sql", "updates", db),
+        "local": os.path.join(args.local, db),
+        "archived": archived_roots(args, db),
+    }
+
+
+def scan_streams(args, db):
+    """{stream: [file paths]} for one database."""
+    roots = stream_roots(args, db)
+    out = {}
+    for stream in STREAMS:
+        root = roots[stream]
+        if isinstance(root, list):
+            out[stream] = [p for r in root for p in list_sql_files(r)]
+        else:
+            out[stream] = list_sql_files(root)
+    return out
+
+
+def display(stream, path):
+    """``<stream>/<path>`` for reports: path relative to cwd when it is inside."""
+    rel = os.path.relpath(path)
+    if rel.startswith(".." + os.sep) or rel == "..":
+        rel = os.path.abspath(path)
+    return "%s/%s" % (stream, rel)
+
+
+_sha1_cache = {}
+
+
+def sha1_hex(path):
+    """Lower-case hex sha1 of a file's bytes (same digest the updater records)."""
+    cached = _sha1_cache.get(path)
+    if cached is None:
+        digest = hashlib.sha1()
+        with open(path, "rb") as handle:
+            for chunk in iter(lambda: handle.read(1 << 20), b""):
+                digest.update(chunk)
+        cached = digest.hexdigest()
+        _sha1_cache[path] = cached
+    return cached
+
+
+# --------------------------------------------------------------------------- #
+# Applied-rows ledger
+# --------------------------------------------------------------------------- #
+
+def ledger_file_rows(path):
+    """Rows from an offline ledger file: TSV ``name<TAB>hash<TAB>state``."""
+    rows = []
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as handle:
+            for line in handle:
+                stripped = line.rstrip("\n").rstrip("\r")
+                if not stripped.strip() or stripped.lstrip().startswith("#"):
+                    continue
+                fields = stripped.split("\t")
+                if len(fields) < 3:
+                    raise LedgerError(
+                        "ledger file %s: malformed line (want name<TAB>hash<TAB>state): %r"
+                        % (path, stripped))
+                rows.append({"name": fields[0].strip(), "hash": fields[1].strip(),
+                             "state": fields[2].strip()})
+    except OSError as exc:
+        raise LedgerError("ledger file %s: %s" % (path, exc.strerror or exc))
+    return rows
+
+
+def container_name(args):
+    if args.db_container:
+        return args.db_container
+    if args.stack:
+        if args.stack == "live":
+            return "wowmidnight-db"
+        return "wow-%s-db" % args.stack
+    return DEFAULT_CONTAINER
+
+
+def docker_rows(args, db):
+    """``SELECT name, hash, state FROM updates`` in one database, read-only."""
+    container = container_name(args)
+    cmd = ["docker", "exec", container, "mysql", "-uroot", "-ptrinitycore",
+           "-N", "-B", db, "-e", "SELECT name, hash, state FROM updates"]
+    try:
+        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              text=True)
+    except OSError as exc:
+        raise LedgerError("cannot run docker (%s): %s" % (container, exc))
+    if proc.returncode != 0:
+        lines = [line for line in (proc.stderr or proc.stdout or "").splitlines()
+                 if line.strip() and "Using a password" not in line]
+        detail = "; ".join(lines) or "no output"
+        raise LedgerError("mysql query failed in %s (exit %d): %s"
+                          % (db, proc.returncode, detail))
+    rows = []
+    for line in proc.stdout.splitlines():
+        if not line.strip():
+            continue
+        fields = line.split("\t")
+        if len(fields) < 3:
+            continue
+        rows.append({"name": fields[0], "hash": fields[1], "state": fields[2]})
+    return rows
+
+
+def ledger_rows(args, db):
+    """Applied rows for one database (offline file or read-only mysql)."""
+    if args.ledger_file:
+        return ledger_file_rows(args.ledger_file)
+    return docker_rows(args, db)
+
+
+# --------------------------------------------------------------------------- #
+# Database selection
+# --------------------------------------------------------------------------- #
+
+def select_dbs(args):
+    """Explicit ``--db`` list, else every known db with a scanned stream dir."""
+    if args.db is not None:
+        dbs = [part.strip() for part in args.db.split(",") if part.strip()]
+        if not dbs:
+            raise UsageError("--db needs at least one database name")
+        return dbs
+    dbs = []
+    for db in KNOWN_DBS:
+        roots = stream_roots(args, db)
+        if (os.path.isdir(roots["tree"]) or os.path.isdir(roots["local"])
+                or roots["archived"]):
+            dbs.append(db)
+    if not dbs:
+        raise UsageError(
+            "no database under %s or %s has a scanned stream directory; pass --db"
+            % (args.tree, args.local))
+    return dbs
+
+
+# --------------------------------------------------------------------------- #
+# next
+# --------------------------------------------------------------------------- #
+
+def cmd_next(args):
+    db = args.db or DEFAULT_NEXT_DB
+    stream = args.stream or DEFAULT_NEXT_STREAM
+    if args.date is not None and not DATE_RE.match(args.date):
+        raise UsageError("--date must look like YYYY_MM_DD, got %r" % args.date)
+
+    streams = scan_streams(args, db)
+    names = set()
+    for st in STREAMS:
+        for path in streams[st]:
+            names.add(os.path.basename(path))
+    try:
+        rows = ledger_rows(args, db)
+    except LedgerError as exc:
+        raise UsageError(
+            "ledger unavailable for %s, so the applied names cannot be taken into "
+            "account: %s (pass --ledger-file to work offline)" % (db, exc))
+    for row in rows:
+        names.add(row["name"])
+
+    today = args.date or _date.today().strftime("%Y_%m_%d")
+    parsed = {}
+    for name in names:
+        match = NAME_RE.match(name)
+        if match:
+            parsed[name] = ("%s_%s_%s" % (match.group(1), match.group(2), match.group(3)),
+                            int(match.group(4)))
+
+    base_date = max([today] + [day for day, _ in parsed.values()])
+    numbers = [nn for day, nn in parsed.values() if day == base_date]
+    nn = (max(numbers) + 1) if numbers else 1
+
+    slug = args.slug if args.slug else "<slug>"
+    name = "%s_%02d_%s_%s.sql" % (base_date, nn, db, slug)
+
+    if nn > 99:
+        raise IdOverflow(
+            "the next id for %s on %s would be %s: only two digits fit the NN field "
+            "and \"_100_\" sorts before \"_99_\", so the updater would silently skip "
+            "it. Move the date forward (--date) instead of numbering past 99."
+            % (db, base_date, name))
+
+    if stream == "tree":
+        target = os.path.join(args.tree, "sql", "updates", db, "master", name)
+    else:
+        target = os.path.join(args.local, db, name)
+
+    if _json_mode:
+        json.dump({"name": name, "date": base_date, "nn": nn, "target": target,
+                   "stream": stream}, sys.stdout, indent=2)
+        sys.stdout.write("\n")
+    else:
+        say(name)
+        if args.stream:
+            say("target: %s" % target)
+    return EXIT_OK
+
+
+# --------------------------------------------------------------------------- #
+# check
+# --------------------------------------------------------------------------- #
+
+def cmd_check(args):
+    dbs = select_dbs(args)
+    reports = []
+    summaries = []
+    findings = []
+    blockers = []
+    warnings = []
+    ledger_failed = False
+
+    for db in dbs:
+        streams = scan_streams(args, db)
+        entries = [(st, path) for st in STREAMS for path in streams[st]]
+        by_name = {}
+        for st, path in entries:
+            by_name.setdefault(os.path.basename(path), []).append((st, path))
+
+        report = {
+            "db": db,
+            "files": len(entries),
+            "applied": 0,
+            "pending": [],
+            "newestApplied": "",
+            "stale": [],
+            "duplicates": [],
+            "drift": [],
+            "archivedDrift": [],
+            "orphans": [],
+            "renameCollisions": [],
+            "error": None,
+        }
+        db_blockers = []
+        db_warnings = []
+
+        # Duplicates are detectable without the ledger: the scan aborts on them.
+        for name in sorted(n for n, paths in by_name.items() if len(paths) > 1):
+            paths = [display(st, path) for st, path in sorted(by_name[name])]
+            report["duplicates"].append({"name": name, "paths": paths})
+        for dup in report["duplicates"][:10]:
+            findings.append("BLOCKER duplicate %s\n%s"
+                            % (dup["name"], "\n".join("  path: %s" % p for p in dup["paths"])))
+        if report["duplicates"]:
+            db_blockers.append(
+                "%s: duplicate filename(s) %s - the updater aborts the whole update "
+                "(Duplicate filename) and the worldserver crash-loops; a migration name "
+                "must exist in exactly one stream"
+                % (db, _listed([d["name"] for d in report["duplicates"]])))
+
+        try:
+            rows = ledger_rows(args, db)
+        except LedgerError as exc:
+            ledger_failed = True
+            report["error"] = str(exc)
+            db_blockers.append(
+                "%s: the applied-rows ledger could not be read (%s) - the id and "
+                "duplicate-name traps cannot be verified" % (db, exc))
+            err("%s: ledger unavailable: %s" % (db, exc))
+            blockers.extend(db_blockers)
+            reports.append(report)
+            continue
+
+        applied_names = {row["name"] for row in rows}
+        report["applied"] = len(rows)
+        newest = max(applied_names) if applied_names else ""
+        report["newestApplied"] = newest
+
+        pending_names = sorted(
+            {os.path.basename(path) for st in ("tree", "local") for path in streams[st]}
+            - applied_names)
+        report["pending"] = pending_names
+
+        for name in pending_names:
+            if newest and name <= newest:
+                report["stale"].append(name)
+        if report["stale"]:
+            for name in report["stale"][:10]:
+                findings.append("BLOCKER stale %s (not newer than %s)" % (name, newest))
+            db_blockers.append(
+                "%s: %d migration id(s) not newer than the newest applied row (%s) - "
+                "skipped silently, and a column the new binary reads crash-loops the "
+                "worldserver; renumber above %s"
+                % (db, len(report["stale"]), _listed(report["stale"]), newest))
+
+        for row in sorted(rows, key=lambda r: r["name"]):
+            name = row["name"]
+            if name not in by_name:
+                report["orphans"].append(name)
+                continue
+            stream, path = sorted(by_name[name], key=lambda pair: (pair[0], pair[1]))[0]
+            actual = sha1_hex(path)
+            if row["hash"].lower() == actual:
+                continue
+            entry = {"name": name, "recorded": row["hash"], "actual": actual,
+                     "stream": stream}
+            # The updater skips redundancy checks for an ARCHIVED row whose file sits in
+            # an archived include dir (`Updates.ArchivedRedundancy=false`, the default),
+            # so that difference never re-applies: a note, not a warning.
+            if row["state"].strip().upper() == "ARCHIVED" and stream == "archived":
+                report["archivedDrift"].append(entry)
+            else:
+                report["drift"].append(entry)
+
+        for entry in report["drift"][:10]:
+            findings.append("WARNING drift %s (recorded %s, actual %s)"
+                            % (entry["name"], entry["recorded"], entry["actual"]))
+        if report["drift"]:
+            db_warnings.append(
+                "%s: %d applied file(s) changed on disk (%s) - the updater re-applies a "
+                "file whose content changed; if the edit was deliberate, ship a new id"
+                % (db, len(report["drift"]),
+                   _listed([e["name"] for e in report["drift"]])))
+        if report["archivedDrift"]:
+            say("note      : %s: %d archived file(s) differ from the recorded hash "
+                "(ARCHIVED row + archived dir): the updater skips them "
+                "(Updates.ArchivedRedundancy=false), so they do not re-run"
+                % (db, len(report["archivedDrift"])))
+
+        hash_to_applied = {}
+        for row in rows:
+            if row["hash"]:
+                hash_to_applied.setdefault(row["hash"].lower(), []).append(row["name"])
+        for name in pending_names:
+            path = sorted(path for _, path in by_name[name])[0]
+            others = sorted(n for n in hash_to_applied.get(sha1_hex(path), [])
+                            if n != name)
+            if others:
+                report["renameCollisions"].append({"name": name,
+                                                   "appliedName": others[0]})
+        if report["renameCollisions"]:
+            for col in report["renameCollisions"][:10]:
+                findings.append("WARNING rename-collision %s -> %s"
+                                % (col["name"], col["appliedName"]))
+            db_warnings.append(
+                "%s: %d pending file(s) carry an applied file's sha1 (%s) - the updater "
+                "treats it as a rename when the old file is absent, and warns + applies "
+                "it as new when present"
+                % (db, len(report["renameCollisions"]),
+                   _listed(["%s -> %s" % (c["name"], c["appliedName"])
+                            for c in report["renameCollisions"]])))
+        for name in report["orphans"][:10]:
+            findings.append("WARNING orphan %s" % name)
+        if report["orphans"]:
+            db_warnings.append(
+                "%s: %d applied row(s) have no file in the scanned streams (%s) - the "
+                "updater reports orphans and deletes the rows when few enough "
+                "(Updates.CleanDeadRefMaxCount)"
+                % (db, len(report["orphans"]), _listed(report["orphans"])))
+
+        blockers.extend(db_blockers)
+        warnings.extend(db_warnings)
+        summaries.append("%s files=%d applied=%d pending=%d newest=%s"
+                         % (db, report["files"], report["applied"],
+                            len(pending_names), newest or "-"))
+        reports.append(report)
+
+    if ledger_failed:
+        code = EXIT_USAGE
+    elif blockers:
+        code = EXIT_BLOCKED
+    elif args.strict and warnings:
+        code = EXIT_BLOCKED
+    else:
+        code = EXIT_OK
+    verdict = "ok" if code == EXIT_OK else "blocked"
+
+    doc = {"verdict": verdict, "tree": args.tree, "local": args.local,
+           "dbs": reports, "blockers": blockers, "warnings": warnings}
+
+    if _json_mode:
+        json.dump(doc, sys.stdout, indent=2)
+        sys.stdout.write("\n")
+    else:
+        for line in summaries:
+            say(line)
+        for line in findings:
+            say(line)
+        say("verdict: %s" % verdict)
+    return code
+
+
+# --------------------------------------------------------------------------- #
+# ledger
+# --------------------------------------------------------------------------- #
+
+def cmd_ledger(args):
+    dbs = select_dbs(args)
+    reports = []
+    failed = False
+    for db in dbs:
+        report = {"db": db, "newest": "", "rows": 0, "states": {}, "pending": 0,
+                  "error": None}
+        streams = scan_streams(args, db)
+        try:
+            rows = ledger_rows(args, db)
+        except LedgerError as exc:
+            failed = True
+            report["error"] = str(exc)
+            err("%s ledger unavailable: %s" % (db, exc))
+            reports.append(report)
+            continue
+        names = {row["name"] for row in rows}
+        report["rows"] = len(rows)
+        report["newest"] = max(names) if names else ""
+        for row in rows:
+            report["states"][row["state"]] = report["states"].get(row["state"], 0) + 1
+        pending = {os.path.basename(path) for st in ("tree", "local")
+                   for path in streams[st]} - names
+        report["pending"] = len(pending)
+        reports.append(report)
+        states = ",".join("%s=%d" % (state, report["states"][state])
+                          for state in sorted(report["states"])) or "-"
+        say("%s newest=%s rows=%d states=%s pending=%d"
+            % (db, report["newest"] or "-", report["rows"], states, report["pending"]))
+
+    if _json_mode:
+        json.dump({"tree": args.tree, "local": args.local, "dbs": reports},
+                  sys.stdout, indent=2)
+        sys.stdout.write("\n")
+    return EXIT_USAGE if failed else EXIT_OK
+
+
+# --------------------------------------------------------------------------- #
+# CLI
+# --------------------------------------------------------------------------- #
+
+def add_common_flags(parser):
+    parser.add_argument("--tree", default=DEFAULT_TREE, metavar="PATH",
+                        help="tree stream root (default: %s)" % DEFAULT_TREE)
+    parser.add_argument("--local", default=DEFAULT_LOCAL, metavar="PATH",
+                        help="local stream root (default: %s)" % DEFAULT_LOCAL)
+    parser.add_argument("--db-container", default=None, metavar="NAME",
+                        help="db container (default: %s)" % DEFAULT_CONTAINER)
+    parser.add_argument("--ledger-file", default=None, metavar="PATH",
+                        help="offline ledger TSV (name<TAB>hash<TAB>state); no docker")
+    parser.add_argument("--stack", default=None, metavar="live|NAME",
+                        help="db container sugar: live -> wowmidnight-db, NAME -> wow-NAME-db")
+    parser.add_argument("--json", action="store_true", help="one JSON document on stdout")
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(
+        prog=PROG,
+        description="Next free migration id, stream safety check, and applied-row ledger.",
+        epilog="exit codes: 0 ok, 1 blocked (blockers; warnings with --strict), "
+               "2 usage or ledger unavailable, 3 next id would exceed two digits.")
+    sub = parser.add_subparsers(dest="cmd", required=True,
+                               metavar="{next,check,ledger}")
+
+    p_next = sub.add_parser("next", help="the next free, newer migration id")
+    add_common_flags(p_next)
+    p_next.add_argument("--db", default=None,
+                        help="database (default: %s)" % DEFAULT_NEXT_DB)
+    p_next.add_argument("--stream", choices=["tree", "local"], default=None,
+                        help="stream the file will be created in (default: %s)"
+                             % DEFAULT_NEXT_STREAM)
+    p_next.add_argument("--date", default=None, metavar="YYYY_MM_DD",
+                        help="today's date, instead of the system date")
+    p_next.add_argument("--slug", default=None, metavar="S", help="slug segment")
+
+    p_check = sub.add_parser("check", help="are the scanned streams safe to boot?")
+    add_common_flags(p_check)
+    p_check.add_argument("--db", default=None, metavar="D[,D...]",
+                         help="databases (default: those with a scanned stream dir)")
+    p_check.add_argument("--strict", action="store_true",
+                         help="warnings count as blockers (exit 1)")
+
+    p_ledger = sub.add_parser("ledger", help="what the updates table says")
+    add_common_flags(p_ledger)
+    p_ledger.add_argument("--db", default=None, metavar="D[,D...]",
+                          help="databases (default: those with a scanned stream dir)")
+    return parser
+
+
+def main(argv=None):
+    global _json_mode
+    args = build_parser().parse_args(argv)
+    _json_mode = bool(args.json)
+    if args.stack is not None:
+        if not args.stack or not STACK_RE.match(args.stack):
+            err("error: --stack wants 'live' or a stack name, got %r" % args.stack)
+            return EXIT_USAGE
+    try:
+        if args.cmd == "next":
+            return cmd_next(args)
+        if args.cmd == "check":
+            return cmd_check(args)
+        return cmd_ledger(args)
+    except UsageError as exc:
+        err("error: %s" % exc)
+        return EXIT_USAGE
+    except IdOverflow as exc:
+        err("error: %s" % exc)
+        return EXIT_ID_OVERFLOW
+
+
+if __name__ == "__main__":
+    sys.exit(main())
