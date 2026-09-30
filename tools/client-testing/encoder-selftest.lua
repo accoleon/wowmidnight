@@ -137,6 +137,40 @@ _G.WowTestHarness = WTH
 local chunk = assert(loadfile(ENCODER), "cannot load " .. ENCODER)
 chunk("WowTestHarness", WTH)
 
+-- A module the .toc does not list never loads in a real client, and the failure looks like a bug in
+-- the module (no bar, no textures) rather than a missing manifest line - this file loads Screen.lua
+-- by path, so it is the one place that would otherwise not notice. Check the whole manifest.
+do
+	local toc = HERE .. "/addons/WowTestHarness/WowTestHarness.toc"
+	local listed, order = {}, {}
+	for line in io.lines(toc) do
+		line = line:gsub("%s+$", "")
+		if line ~= "" and not line:match("^##") then
+			listed[line] = true
+			order[#order + 1] = line
+		end
+	end
+	local missing = {}
+	local function scan(dir, prefix)
+		local pipe = io.popen("ls -1 '" .. dir .. "' 2>/dev/null")
+		if not pipe then return end
+		for entry in pipe:lines() do
+			if entry:match("%.lua$") then
+				local rel = prefix .. entry
+				if not listed[rel] then missing[#missing + 1] = rel end
+			end
+		end
+		pipe:close()
+	end
+	scan(HERE .. "/addons/WowTestHarness", "")
+	scan(HERE .. "/addons/WowTestHarness/Modules", "Modules/")
+	if #missing > 0 then
+		io.stderr:write("the .toc does not list: " .. table.concat(missing, ", ") .. "\n")
+		io.stderr:write("  listed: " .. table.concat(order, ", ") .. "\n")
+		os.exit(1)
+	end
+end
+
 -- PLAYER_LOGIN is what enables the bar in the real client, so drive the same path.
 for _, fn in ipairs(WTH.handlers["PLAYER_LOGIN"] or {}) do
 	local ok, err = pcall(fn)

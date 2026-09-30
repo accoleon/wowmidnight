@@ -10,3 +10,4 @@
 Core.lua
 Modules/LFG.lua
 Modules/Overlay.lua
+Modules/Screen.lua
