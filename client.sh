@@ -564,7 +564,11 @@ key)
         done
         echo "sent (sway, evdev keycodes through keyinject): $*"
     else
-        cx "DISPLAY=:99 xdotool key --delay 200 $(printf '%q ' "$@") && echo sent: $*"
+        # xdotool sends keys to the *focused* window, and this client loses the X input focus silently
+        # (clicks keep working, so the loss is invisible - three probe batches were lost to it on
+        # 2026-09-29). Focus the game window first, the way `shot` does for `import -window`; no
+        # --sync here, because there is no window manager to arbitrate focus and --sync can wait.
+        cx "win=\$(DISPLAY=:99 xdotool search --name 'World of Warcraft' 2>/dev/null | tail -1); [ -n \"\$win\" ] && DISPLAY=:99 xdotool windowfocus \"\$win\" 2>/dev/null; DISPLAY=:99 xdotool key --delay 200 $(printf '%q ' "$@") && echo sent: $*"
     fi
     ;;
 
@@ -579,7 +583,9 @@ type)
         echo typed
     else
         # typing into the game needs the chat box open: Enter, type, Enter
-        cx "DISPLAY=:99 xdotool key --delay 200 Return; sleep 0.6; DISPLAY=:99 xdotool type --delay 25 $(printf '%q' "$text"); sleep 0.25; DISPLAY=:99 xdotool key Return; echo typed"
+        # Focus first: see the note in the `key` op - an unfocused client still takes clicks, so a lost
+        # focus reads as "the command was ignored".
+        cx "win=\$(DISPLAY=:99 xdotool search --name 'World of Warcraft' 2>/dev/null | tail -1); [ -n \"\$win\" ] && DISPLAY=:99 xdotool windowfocus \"\$win\" 2>/dev/null; DISPLAY=:99 xdotool key --delay 200 Return; sleep 0.6; DISPLAY=:99 xdotool type --delay 25 $(printf '%q' "$text"); sleep 0.25; DISPLAY=:99 xdotool key Return; echo typed"
     fi
     ;;
 

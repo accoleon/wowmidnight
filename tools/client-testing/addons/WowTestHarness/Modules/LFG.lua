@@ -593,19 +593,33 @@ end)
 -- Group.  Nothing here is protected, so it is safe to run at any time.
 local QUEUE_ROOTS = { "ScenarioQueueFrame", "LFGQueueFrame", "GroupFinderFrame", "PVEFrame" }
 
-local function uiScale()
-	local ok, s = pcall(function() return UIParent:GetEffectiveScale() end)
-	return (ok and tonumber(s)) or 1
+-- The screen-space rect of a frame: x1, y1 (top), x2, y2 (bottom) plus the conversion factor used,
+-- or nil when it has no geometry. UI units -> the X screen pixels `client.sh click` takes. MEASURED 2026-09-29 (slice `leashverify`):
+-- this client lays UIParent out at 768 UI units while the X screen is 720 px tall, so the old
+-- `ui / uiScale()` (uiScale() = 1, so it divided by 1) reported every centre **6.7% too far right and
+-- down** - it named the Find Group button at (409,528) where `IsMouseOver()` was true at (383,495),
+-- exactly x0.9375 = 720/768, and a slice lost its join to that. The factor is the physical screen
+-- height over UIParent's, READ rather than assumed, and it is printed beside every coordinate so a
+-- driver can tell a real factor of 1 from an unreadable one. Verified on this Xvfb setup, where the
+-- game window fills the screen; a windowed client would need the factor re-measured.
+local function screenScale()
+	local uiH = select(2, pcall(function() return UIParent:GetHeight() end)) or 0
+	local ok, sh = pcall(function() return select(2, GetPhysicalScreenSize()) end)
+	if ok and type(sh) == "number" and sh > 0 and uiH > 0 then return sh / uiH, sh, uiH end
+	return nil, nil, uiH
 end
 
--- The screen-space rect of a frame: x1, y1 (top), x2, y2 (bottom), or nil when it has no geometry.
 local function screenRect(f)
 	local ok, l, t, w, h = pcall(function() return f:GetLeft(), f:GetTop(), f:GetWidth(), f:GetHeight() end)
 	if not ok or not l or not t or not w or not h then return nil end
-	local s = uiScale()
-	local parentH = select(2, pcall(function() return UIParent:GetHeight() end)) or 0
-	local yTop = (parentH - t) / s
-	return l / s, yTop, (l + w) / s, yTop + h / s
+	local factor, _screenH, uiH = screenScale()
+	local yTop = uiH - t
+	if not factor then
+		-- No screen size to convert with: report UI coordinates and say so, never a
+		-- clickable-looking number that is 6.7% out.
+		return l, yTop, l + w, yTop + h, nil
+	end
+	return l * factor, yTop * factor, (l + w) * factor, (yTop + h) * factor, factor
 end
 
 local function frameFact(f)
@@ -622,11 +636,12 @@ local function frameFact(f)
 	local shown = ""
 	local oks, sh = pcall(function() return f:IsShown() end)
 	if oks then shown = tostring(sh) end
-	local x1, y1, x2, y2 = screenRect(f)
+	local x1, y1, x2, y2, factor = screenRect(f)
 	if not x1 then return nil end
-	return string.format("%s [%s] text=%q checked=%s enabled=%s shown=%s screen=%d,%d-%d,%d  centre=%d,%d",
+	return string.format("%s [%s] text=%q checked=%s enabled=%s shown=%s screen=%d,%d-%d,%d  centre=%d,%d factor=%s",
 		name, kind, text, checked, enabled, shown, math.floor(x1), math.floor(y1), math.floor(x2), math.floor(y2),
-		math.floor((x1 + x2) / 2), math.floor((y1 + y2) / 2))
+		math.floor((x1 + x2) / 2), math.floor((y1 + y2) / 2),
+		factor and string.format("%.4f", factor) or "?")
 end
 
 -- Walk a frame tree breadth-first and print what a click could land on.  Bounded on purpose: a
@@ -708,5 +723,5 @@ WTH.RegisterCommand("queue", "locate the Dungeon Finder controls (names + screen
 		WTH.Print("queue: ScenarioQueueFrameFindGroupButton not found (is the Specific Dungeons list open?)")
 	end
 	WTH.Print("queue: entry-point probe: " .. probeEntryPoints(button))
-	WTH.Print("queue: if the probe shows no callable JoinLFG/OnClick, click a reported centre with './client.sh <slice> click <x> <y>' (screen space, 1:1 with a capture; the bottom crop is bottom-only)")
+	WTH.Print("queue: if the probe shows no callable JoinLFG/OnClick, click a reported centre with './client.sh <slice> click <x> <y>' (screen space, 1:1 with a capture; the bottom crop is bottom-only). factor= is this client's UI->screen conversion - factor=? means it could not be read and every coordinate above is UI units, not screen pixels")
 end)
