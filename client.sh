@@ -186,6 +186,15 @@ processes() { cx 'ps -e -o comm= | grep -iE "^(Wow|Burralis|wineserver|Xvfb|sway
 # device, so its events reach the host desktop as well (there is no input namespace on Linux; the
 # pointer below avoids that by using the compositor's own protocol instead).
 dotool_do() { # dotool_do <actions...>  (one action per line, e.g. 'key k:103' / 'type hi')
+    # THE choke point for sway-mode injection: inject_key, inject_chord and the addon-dump text path
+    # all arrive here (and anything added later will). dotool writes to a kernel uinput device, so
+    # these events reach every consumer - including the host's compositor, i.e. whatever window the
+    # user has focused (measured 2026-09-30; this box is KWin on seat0). The compositor-scoped
+    # alternatives cannot stand in for keys (wine derives the scancode from the raw evdev keycode and
+    # wtype's default keymap renumbers them), so the leak is *opt-in* here rather than implicit:
+    # CLIENT_ALLOW_HOST_INPUT=1, or a verb that parsed --host-input and set CLIENT_HOST_INPUT_OK.
+    [ "${CLIENT_HOST_INPUT_OK:-0}" = 1 ] || [ "${CLIENT_ALLOW_HOST_INPUT:-0}" = 1 ] \
+        || die "refused: dotool's uinput device is kernel-global, so this would also type into the HOST desktop (the user's focused window). Pass --host-input (key/type) or set CLIENT_ALLOW_HOST_INPUT=1 when that is intended - or use 'click' (wlrctl, compositor-scoped) / a client in the X11 display mode, whose xdotool path stays in the container."
     local actions
     actions="$(printf '%s\n' "$@")"
     cx "printf '%s\n' $(printf '%q' "$actions") | dotoolc && echo injected"
@@ -548,6 +557,7 @@ key)
         # (wlrctl - compositor-scoped, no leak) and the X11 display mode for input-driven work.
         [ "$host_input" = 1 ] || [ "${CLIENT_ALLOW_HOST_INPUT:-0}" = 1 ] \
             || die "key refused in sway mode: dotool's uinput device is kernel-global, so these keystrokes also type into the HOST desktop (the user's focused window). Pass --host-input (or set CLIENT_ALLOW_HOST_INPUT=1) when that is intended - or use 'click' (wlrctl) / a client in the X11 display mode, whose xdotool path stays inside the container."
+        [ "$host_input" = 1 ] && CLIENT_HOST_INPUT_OK=1
         for chord in "$@"; do
             case "$chord" in
                 *+*) inject_chord "$chord" ;;
@@ -574,6 +584,7 @@ type)
         # reaches the host desktop while it runs. Opt-in for that reason (see `key`).
         [ "$host_input" = 1 ] || [ "${CLIENT_ALLOW_HOST_INPUT:-0}" = 1 ] \
             || die "type refused in sway mode: dotool's uinput device is kernel-global, so this text is also typed into the HOST desktop (the user's focused window). Pass --host-input (or set CLIENT_ALLOW_HOST_INPUT=1) when that is intended - or run the input-driven step on a client in the X11 display mode, whose xdotool path stays inside the container."
+        [ "$host_input" = 1 ] && CLIENT_HOST_INPUT_OK=1
         dotool_do "key k:28"       # open the chat box (Return)
         sleep 0.3
         dotool_do "type $text"

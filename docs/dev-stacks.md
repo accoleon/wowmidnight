@@ -211,7 +211,7 @@ keycode syntax and FIFO model replaced it.)
 
 | path | scope | verdict |
 |---|---|---|
-| `dotool` (uinput, `key k:<evdev code>`) | **kernel-global** | correct keys - the only path wine accepts; its events also reach the **host's** desktop |
+| `dotool` (uinput, `key k:<evdev code>`) | **kernel-global** | correct keys - the only path wine accepts; its events also reach the **host's** desktop, which is why `client.sh key\|type\|addon dump` in sway mode **refuse** unless `--host-input`/`CLIENT_ALLOW_HOST_INPUT=1` (the guard sits in `dotool_do`, the single funnel) and `enter-world` clicks via `wlrctl` first |
 | `wlrctl` (virtual pointer) | the slice's compositor | correct pointer (hover tooltip verified; a click entered the world) and **no leak** |
 | `wtype` / `wlrctl keyboard type` | the slice's compositor | reaches the compositor, wrong keys for wine (above) |
 | `wayvnc` (a human, same protocols) | the slice's compositor | the documented viewer for this compositor; not wired into the mode yet |
