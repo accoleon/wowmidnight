@@ -464,6 +464,17 @@ the run silently uses the proximity pack finder and is not the live stack's beha
   `bot_rotation_condition` were dropped by `2026_09_30_25`, not `_24`); the truth is here and in `_25`'s own
   header, and it is not worth a third migration plus a promote to correct a comment in a file nobody should
   trust for this question.
+
+  **Where a retirement goes, now that both homes were tried.** Feature SQL the *code* depends on belongs in
+  the tree's `sql/updates/` - it travels with the branch and the patch series, so a fresh checkout builds and
+  runs it. Retiring a table that **only local SQL ever defined** (`bot_strategy`, `bot_rotation`,
+  `bot_rotation_condition`: created by `local_sql_fixes/characters/2026_09_25_00…` + `_89`/`_90`, nothing in
+  `trinitycore/sql` knows them) may live in either stream - filenames sort globally across both, and the
+  updater scans both - and the tie-breaker is cost: the local stream (`sql/custom/characters`, mounted) applies
+  at an ordinary boot with **no rebuild**, while a tree migration costs a series bump plus a rebuild+promote.
+  This session put its two drops in the tree (`2026_09_30_24`/`_25`) *before* weighing that, and left them
+  there: the rebuild was already paid, and re-homing them would have meant two more tree commits, a 295-patch
+  series and another promote for a `DROP TABLE`. For the next such table, prefer the local stream.
   2026-09-29: item 221's strategy schema sat inside `2026_09_25_00_characters_bot_rotation.sql` (which
   declares itself safe to re-apply, and is) until the promotion preflight read it, and the worldserver would
   have crash-looped on `Unknown column 'strategy'`; it now lives in `2026_09_29_89_…`, which sorts after the
