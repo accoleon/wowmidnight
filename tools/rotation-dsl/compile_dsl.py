@@ -421,9 +421,13 @@ def main(argv=None):
                   f"{_rel(row['path'])}")
         empty = [row for row in rows if not row["rules"]]
         if empty:
-            # Not a refusal: a strategy may deliberately carry a row that plays nothing (the
-            # resolution never falls through to it then), so it is emitted - just not silently.
-            print(f"note  : {len(empty)} row(s) have an empty ladder (they play nothing): "
+            # Not a refusal: a spec-0 row carries a strategy's *policy* and no ladder, and a
+            # zero-rule row must **not** stop the resolution walk - it contributes the policy and
+            # the ladder comes from the next step of the fallback, so a spec the strategy does not
+            # cover still plays instead of a bot that casts nothing (the demo tank is a Monk and
+            # `voidspark` has no Brewmaster ladder: that fallback is the shipped behaviour).
+            print(f"note  : {len(empty)} row(s) have an empty ladder (policy-only: the ladder "
+                  f"resolution keeps walking past them): "
                   + ", ".join(f"{row['name']} {row['spec']}" for row in empty))
 
     if args.check:

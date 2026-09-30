@@ -63,6 +63,11 @@ import compile_rotations as cr  # noqa: E402  (the DB2 base; import has no side 
 STRATEGY = "native"
 DB_CONTAINER = "wowmidnight-db"
 
+# The strategy's "any" row: `bot_rotation_strategies` resolution walks exact `(name, spec)` ->
+# `(name, 0)` -> refuse (item 264's answer 2), so this row is what the strategy's policy *is* for
+# every spec it does not name. It carries no rules on purpose.
+ANY_SPEC = 0
+
 # The fixed radius the walker counts hostiles in around the step's target
 # (`BotRotationMgr.cpp`: `constexpr float AOE_COUNT_RANGE = 10.0f`, used by `min_targets`,
 # `max_targets` and the `pile_targets` clause).
@@ -508,6 +513,8 @@ def dsl_slug(spec_id, spec_names, class_names):
     (the empty one). The leading number is the `spec` directive, so the two specs that share a
     name in this data set (`66_protection` / `73_protection`) cannot collide.
     """
+    if spec_id == ANY_SPEC:
+        return "any"
     if spec_id >= cr.BASELINE_SPEC_BASE:
         char_class = spec_id - cr.BASELINE_SPEC_BASE
         return "%s_baseline" % (_slugify(class_names.get(char_class, "class_%d" % char_class)) or "class")
@@ -536,14 +543,19 @@ def expected_directives(spec_id, strategy):
     return expected
 
 
-def dsl_document(spec_id, body, steps, conditions, strategy, import_date):
-    """The committed file for one ladder: the row's directives, provenance, then the rules."""
+def _directive_lines(spec_id, strategy):
+    """The header directive lines for one row: the live row's own columns, verbatim."""
     lines = []
     for name, value in expected_directives(spec_id, strategy).items():
         if value is None:
             continue
         lines.append("%s %s" % (name, "%g" % value if isinstance(value, float) else value))
-    lines += [
+    return lines
+
+
+def dsl_document(spec_id, body, steps, conditions, strategy, import_date):
+    """The committed file for one ladder: the row's directives, provenance, then the rules."""
+    lines = _directive_lines(spec_id, strategy) + [
         "",
         "# Imported %s from the live `characters.bot_rotation` / `bot_rotation_condition` rows" % import_date,
         "# (strategy '%s': %d step(s), %d condition row(s)) by" % (STRATEGY, len(steps), len(conditions)),
@@ -554,6 +566,24 @@ def dsl_document(spec_id, body, steps, conditions, strategy, import_date):
         "",
     ]
     return "\n".join(lines + list(body)).rstrip("\n") + "\n"
+
+
+def dsl_any_document(strategy, import_date):
+    """The strategy's `(name, 0)` row: its policy, and deliberately no ladder.
+
+    Resolution walks exact `(strategy, spec)` -> `(strategy, 0)` -> refuse (item 264's answer 2),
+    so this file is the policy carrier for every spec the strategy does not name: a row with zero
+    rules contributes the policy but never an empty ladder, so a spec this strategy does not cover
+    keeps resolving the way it does today instead of becoming a bot that casts nothing.
+    """
+    lines = _directive_lines(ANY_SPEC, strategy) + [
+        "",
+        "# The strategy's \"any\" row: its policy, and no ladder. Resolution walks `(%s, <spec>)` ->" % STRATEGY,
+        "# `(%s, 0)` -> refuse, and a row with zero rules contributes the policy but never an empty" % STRATEGY,
+        "# ladder, so a spec this strategy does not cover is unaffected by it. Values are the live",
+        "# `bot_strategy` row verbatim; imported %s by `emit_native_dsl.py --write-dsl`." % import_date,
+    ]
+    return "\n".join(lines).rstrip("\n") + "\n"
 
 
 def dsl_paths(dsl_dir, spec_ids, spec_names, class_names):
@@ -635,15 +665,15 @@ def _naming_problems(name, directives, errors, dsl_dir, strategy_name, strategy_
     return problems
 
 
-def check_dsl_dir(dsl_dir, spec_ids, documents, steps, conditions, strategy):
+def check_dsl_dir(dsl_dir, documents, steps, conditions, strategy):
     """Per spec: the committed file against its own name, its directives and the live rows.
 
-    Files the importer does not emit (a hand-written `0_any.dsl`, a new strategy file) are checked
-    for their own naming and directives - they are source, not orphans - but their rules are theirs,
-    so they are not compared with the live rows.
+    Files the importer does not emit (a hand-written file for a spec or a strategy this importer
+    does not cover) are checked for their own naming and directives - they are source, not orphans -
+    but their rules are theirs, so they are not compared with the live rows.
     """
     verdicts, missing, differing, notes, extra = {}, [], [], [], []
-    for spec_id in spec_ids:
+    for spec_id in sorted(documents):
         path, _text = documents[spec_id]
         name = os.path.basename(path)
         if not os.path.exists(path):
@@ -1176,9 +1206,11 @@ def main():
                                             len(steps.get(spec_id, [])))] + body) + "\n")
 
     documents = {}
-    for spec_id, path in dsl_paths(args.dsl_dir, spec_ids, spec_names, class_names).items():
-        documents[spec_id] = (path, dsl_document(spec_id, bodies[spec_id], steps.get(spec_id, []),
-                                                 conditions.get(spec_id, {}), strategy, args.import_date))
+    for spec_id, path in dsl_paths(args.dsl_dir, [ANY_SPEC] + spec_ids, spec_names, class_names).items():
+        text = (dsl_any_document(strategy, args.import_date) if spec_id == ANY_SPEC
+                else dsl_document(spec_id, bodies[spec_id], steps.get(spec_id, []),
+                                  conditions.get(spec_id, {}), strategy, args.import_date))
+        documents[spec_id] = (path, text)
     dsl_written, dsl_unchanged, dsl_tuned, dsl_comment_only = [], [], [], []
     if args.write_dsl:
         os.makedirs(args.dsl_dir, exist_ok=True)
@@ -1212,7 +1244,7 @@ def main():
         for spec_id in spec_ids:
             verdicts.append(check_spec(spec_id, from_file.get(spec_id, ""), steps.get(spec_id, []),
                                        conditions.get(spec_id, {})))
-        dsl = check_dsl_dir(args.dsl_dir, spec_ids, documents, steps, conditions, strategy)
+        dsl = check_dsl_dir(args.dsl_dir, documents, steps, conditions, strategy)
 
     differing, drift_lines = [], []
     compiled = None
@@ -1221,7 +1253,7 @@ def main():
         differing, drift_lines = drift_report(steps, compiled)
 
     dsl_summary = {"dir": args.dsl_dir,
-                   "files": {spec_id: documents[spec_id][0] for spec_id in spec_ids},
+                   "files": {spec_id: documents[spec_id][0] for spec_id in documents},
                    "written": dsl_written, "unchanged": dsl_unchanged, "tuned": dsl_tuned,
                    "comment_only": dsl_comment_only, "check": dsl}
     report = _report(source, strategy, steps, ladders, refusals, notes, verdicts,
@@ -1374,9 +1406,10 @@ def _report(source, strategy, steps, ladders, refusals, notes, verdicts, differi
     out.append("explicit act. A comment-only difference is reported and left alone.")
     out.append("")
     out.append("* slug: `<spec_id>_<slug>.dsl`, the slug being the spec's name lower-cased "
-               "(`62_arcane`)")
-    out.append("  or `<class>_baseline` for a class baseline id (`100001_warrior_baseline`, "
-               "`100012_demon_hunter_baseline`)")
+               "(`62_arcane`),")
+    out.append("  `<class>_baseline` for a class baseline id (`100001_warrior_baseline`, "
+               "`100012_demon_hunter_baseline`), or `any`")
+    out.append("  for the strategy's `(name, 0)` row (`0_any.dsl` - the policy carrier, no rules)")
     out.append("* provenance date written into each file: %s" % import_date)
     if dsl_summary["written"]:
         out.append("* written by this run: %d file(s)" % len(dsl_summary["written"]))
@@ -1412,7 +1445,7 @@ def _report(source, strategy, steps, ladders, refusals, notes, verdicts, differi
     out.append("| spec | file | rules |")
     out.append("|---|---|---|")
     for spec_id in sorted(dsl_summary["files"]):
-        rules = len([line for line in ladders[spec_id].splitlines() if line.startswith("when ")])
+        rules = len([line for line in ladders.get(spec_id, "").splitlines() if line.startswith("when ")])
         out.append("| %d | `%s` | %d |" % (spec_id, os.path.basename(dsl_summary["files"][spec_id]), rules))
     out.append("")
 

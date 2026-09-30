@@ -259,10 +259,19 @@ which is how the file says "inherit the `Bot.Assist.*` key"), a short provenance
 then exactly the rules the SQL ladder carries.
 
 The filename is `<spec_id>_<slug>.dsl`, the slug being the spec's name lower-cased
-(`62_arcane`, `1468_preservation`, `110_…`) or `<class>_baseline` for a class baseline id
-(`100001_warrior_baseline`, `100012_demon_hunter_baseline` — the empty one). The leading number
-is the `spec` directive, which is what keeps the two specs that share a name in this data set
-(`66_protection`, `73_protection`) apart.
+(`62_arcane`, `1468_preservation`), `<class>_baseline` for a class baseline id
+(`100001_warrior_baseline`, `100012_demon_hunter_baseline` — the empty one), and `any` for the
+strategy's `(name, 0)` row (`0_any.dsl`). The leading number is the `spec` directive, which is
+what keeps the two specs that share a name in this data set (`66_protection`,
+`73_protection`) apart.
+
+`0_any.dsl` is the strategy's "any" row: resolution walks exact `(native, spec)` → `(native, 0)`
+→ refuse (item 264's answer 2), so that file carries the policy for every spec the strategy does
+not name and **no rules at all** — a zero-rule row contributes the policy but never an empty
+ladder, so a spec this strategy does not cover resolves exactly as it does today instead of
+becoming a bot that casts nothing. The 53 ladder files each repeat their policy directives
+explicitly; nothing inherits from the `0` row (an absent directive means NULL/default, not
+"inherit from `0_any`"), so the row the engine reads is the row the file says.
 
 **The import happens once, and never silently.** A missing file is written; a file whose
 directives and rules already equal a fresh import is left alone (a comment-only difference is
