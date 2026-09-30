@@ -1,0 +1,944 @@
+From d0139d6b9eaeacce5c9a0f0e919d8d9e3ac2d24c Mon Sep 17 00:00:00 2001
+From: wow-slice <slice@local>
+Date: Tue, 29 Sep 2026 18:44:16 -0700
+Subject: [PATCH] Stockade (map 34) path failures re-diagnosed from one live
+ run's own evidence
+
+The server's own mmap lines for map 34 with the tiles joined to every point the
+run uses: 12 tile requests, the 4 that load (two real, two empty stubs) and the 8
+that are FileNotFound - all 8 covering coordinates the instance never occupies
+(x >= 533, y >= 533, y <= -533), while all 143 creature spawns, the entrance and
+every guide point sit in the two real tiles (31,31)/(31,32).
+
+Reproduced the archived symptom (784 'the pathfinder finds no walk' lines,
+one from-coordinate - the run's LFG/trigger entrance, world_safe_locs 3599 at
+56.6821/0.62376/-19.2691 - and two targets) and joined every failure to the
+pathfinder's own case line: 784/784 take the branch that is only reachable when
+the start polygon was not found, even after the search box is widened to 50 yd
+vertically - so the start point is off the mesh in plan view, and the outcome is
+decided by the straight-line raycast fallback.
+
+Verdict (ii): the tile is loaded and real, but there is no poly at that point.
+No code change: the extraction is complete and the tile index is right.
+---
+ docs/evidence/241-nodewalk/EVIDENCE.md        | 246 ++++++++++++++++
+ docs/evidence/241-nodewalk/archive-run.txt    |  29 ++
+ docs/evidence/241-nodewalk/boot-and-queue.txt | 259 +++++++++++++++++
+ .../241-nodewalk/entrance-and-run.txt         |   2 +
+ .../241-nodewalk/joined-probe-window.txt      |  33 +++
+ docs/evidence/241-nodewalk/mmap-map34.txt     |  13 +
+ docs/evidence/241-nodewalk/path-probes.txt    |   6 +
+ docs/evidence/241-nodewalk/wedge-window.txt   | 267 ++++++++++++++++++
+ 8 files changed, 855 insertions(+)
+ create mode 100644 docs/evidence/241-nodewalk/EVIDENCE.md
+ create mode 100644 docs/evidence/241-nodewalk/archive-run.txt
+ create mode 100644 docs/evidence/241-nodewalk/boot-and-queue.txt
+ create mode 100644 docs/evidence/241-nodewalk/entrance-and-run.txt
+ create mode 100644 docs/evidence/241-nodewalk/joined-probe-window.txt
+ create mode 100644 docs/evidence/241-nodewalk/mmap-map34.txt
+ create mode 100644 docs/evidence/241-nodewalk/path-probes.txt
+ create mode 100644 docs/evidence/241-nodewalk/wedge-window.txt
+
+diff --git a/docs/evidence/241-nodewalk/EVIDENCE.md b/docs/evidence/241-nodewalk/EVIDENCE.md
+new file mode 100644
+index 0000000000..aab964990b
+--- /dev/null
++++ b/docs/evidence/241-nodewalk/EVIDENCE.md
+@@ -0,0 +1,246 @@
++# Stormwind Stockade (map 34): the mmap/vmap lines, and what the "no walk" failures actually are
++
++Slice `nodewalk` — stack `stacks/nodewalk`, branch `slice/nodewalk`, binary
++`TrinityCore rev. 16489982b995 2026-09-29 17:48:38 -0700 (bots branch)` (the same rev the live image
++runs). One live self-queued 5-bot run of LFG dungeon **12** (The Stockade, instance map **34**), with
++the map/mmap loggers on. Raw windows: `mmap-map34.txt`, `wedge-window.txt`, `joined-probe-window.txt`,
++`archive-run.txt`, `boot-and-queue.txt`.
++
++`Appender.Server=2,2,0,/logs/Server.log,w` carries **no timestamp field** (flags `0`), so every window
++is quoted with its line number in `stacks/nodewalk/logs/worldserver/Server.log` and the wall-clock time
++the window was read. Also note: `reload config` re-opens that `w`-mode appender, which **truncates**
++the file — the windows here were copied out as they were produced, and the map-34 tile lines below are
++verbatim from the boot before the first reload.
++
++## 1. Loggers turned on
++
++```
++Logger.mmaps.tiles=1,Server      # TerrainInfo::LoadMMapImpl: DEBUG "MMAP loaded", WARN "Could not load MMAP"
++Logger.maps=3,Server             # TerrainInfo::LoadVMap: ERROR "Could not load VMAP"
++Logger.maps.mmaps=1,Server       # PathGenerator: the BuildPolyPath case, for the joined windows
++Bot.Dungeon.* kept at the live values except where a line says otherwise
++```
++
++The archived run had neither: `Logger.mmaps=3,Server` (the live conf) already carried the *warn* but
++not the *debug* line, and the run's `Server.log` shows neither half. That is why the archived evidence
++had no tile lines at all.
++
++## 2. The server's own map-34 tile lines
++
++Verbatim (`mmap-map34.txt`), from the boot that stood the instance up:
++
++```
++1036: MMAP loaded name:Stormwind Stockade, id:34, x:31, y:31 (mmap rep.: x:31, y:31)
++2134: MMAP loaded name:Stormwind Stockade, id:34, x:32, y:32 (mmap rep.: x:32, y:32)
++2135: MMAP loaded name:Stormwind Stockade, id:34, x:32, y:31 (mmap rep.: x:32, y:31)
++2136: Could not load MMAP name:Stormwind Stockade, id:34, x:32, y:30 (mmap rep.: x:32, y:30) result: 2
++2137: MMAP loaded name:Stormwind Stockade, id:34, x:31, y:32 (mmap rep.: x:31, y:32)
++2138: Could not load MMAP name:Stormwind Stockade, id:34, x:31, y:30 (mmap rep.: x:31, y:30) result: 2
++2139: Could not load MMAP name:Stormwind Stockade, id:34, x:30, y:32 (mmap rep.: x:30, y:32) result: 2
++2140: Could not load MMAP name:Stormwind Stockade, id:34, x:30, y:31 (mmap rep.: x:30, y:31) result: 2
++2141: Could not load MMAP name:Stormwind Stockade, id:34, x:30, y:30 (mmap rep.: x:30, y:30) result: 2
++3248: Could not load MMAP name:Stormwind Stockade, id:34, x:32, y:33 (mmap rep.: x:32, y:33) result: 2
++3249: Could not load MMAP name:Stormwind Stockade, id:34, x:31, y:33 (mmap rep.: x:31, y:33) result: 2
++3250: Could not load MMAP name:Stormwind Stockade, id:34, x:30, y:33 (mmap rep.: x:30, y:33) result: 2
++```
++
++12 requests (a 3-wide × 4-tall block), 4 load, 8 are `result: 2` = `MMAP::LoadResult::FileNotFound`.
++The vmap half of the same boot has two ERROR lines, both for **other** maps — none for map 34:
++
++```
++1705: Could not load VMAP name:Karazhan Catacombs, id:1533, x:28, y:31 (vmap rep.: x:28, y:31)
++1708: Could not load VMAP name:Karazhan Catacombs - HoA Scenario, id:2232, x:28, y:31 (vmap rep.: x:28, y:31)
++```
++
++Tile coverage (server's own index, `GridDefines.h:160-177` + `Map.cpp:296-299`;
++`g = 63 - trunc((v - 266.66667)/533.33333 + 32.5)`):
++
++| tile index | coordinate range |
++|---|---|
++| 30 | `[  533.33, 1066.67)` |
++| 31 | `[    0.00,  533.33)` |
++| 32 | `[ -533.33,    0.00)` |
++| 33 | `[-1066.67, -533.33)` |
++
++| requested (x,y) | file (`data/mmaps/`) | size | verdict | is its coordinate range ever occupied by the instance? |
++|---|---|---|---|---|
++| (31,31) | `0034_31_31.mmtile` | 82 988 B | loads, **real** | yes — the instance's interior |
++| (31,32) | `0034_31_32.mmtile` | 84 596 B | loads, **real** | yes — its negative-y half |
++| (32,31) | `0034_32_31.mmtile` | 2 248 B | loads, **stub** | no — x ∈ [-533,0) |
++| (32,32) | `0034_32_32.mmtile` | 1 068 B | loads, **stub** | no — both axes |
++| (30,30) (30,31) (30,32) (30,33) | — | — | **missing** (result 2) | no — x ≥ 533 |
++| (31,30) (31,33) | — | — | **missing** | no — y ≥ 533 / y ≤ -533 |
++| (32,30) (32,33) | — | — | **missing** | no |
++
++## 3. Everything the instance owns is in the two real tiles
++
++`world.creature` on map 34: **143 spawns**, `x ∈ [66.8395, 190.948]`, `y ∈ [-143.828, 135.636]`,
++`z ∈ [-35.1896, -22.9799]` → every spawn has `gx = 31` and `gy ∈ {31,32}`, i.e. tile **(31,31) or
++(31,32)** — the two tiles that load and are real. Not one spawn, guide point or entrance coordinate
++falls in a missing tile (x ≥ 533, y ≥ 533, y ≤ −533 are 390+ yd outside the instance) or in a stub.
++
++Failing targets of the probes, with their own spawn extents (`world.creature`):
++
++| entry | name | spawns | x | y | z | tile |
++|---|---|---|---|---|---|---|
++| 46375 | Rowdy Troublemaker | 5 | 99.0–162.0 | -1.1–5.8 | -25.6–-25.5 | (31,31)/(31,32) |
++| 46379 | Vicious Thug | 7 | 104.8–151.8 | -29.1–21.9 | -26.5–-24.4 | (31,31)/(31,32) |
++| 46382 | Petty Criminal | 18 | 93.2–133.8 | -31.4–24.6 | -26.4–-25.5 | (31,31)/(31,32) |
++| 46248 | Riverpaw Basher | 6 | 118.1–179.9 | 40.8–111.9 | -35.1–-33.9 | (31,31) |
++| 46251 | Riverpaw Looter | 9 | 114.6–190.9 | 39.6–131.6 | -35.1–-33.9 | (31,31) |
++| 46252 | Riverpaw Shaman | 6 | 112.9–178.4 | 42.6–135.6 | -35.1–-33.9 | (31,31) |
++| 46260 | Searing Destroyer | 6 | 89.6–146.6 | -143.8–-39.0 | -35.2–-33.9 | (31,32) |
++
++## 4. The coordinate frame (the guide, the entrance, the spawns — one frame)
++
++`characters.bot_guide_step` for the Stockade guide (54 rows):
++
++| `coord_frame` | `coord_map` | `instance_map` | `floor` | rows | `world_x`/`world_y` |
++|---|---|---|---|---|---|
++| `zone` | `The Stockade` | 34 | 1 | 16 | present (raw `x`,`y` too) |
++| `zone` | `The Stockade` | 34 | NULL | 3 | NULL (raw `x`,`y` only) |
++| NULL | NULL | 34 | 1 | 32 | present |
++| NULL | NULL | 34 | NULL | 3 | NULL |
++
++48 of 54 rows carry resolved `world_x`/`world_y`; the `zone`-framed rows carry **both** the raw UI-map
++percent and the resolved pair (step 0: `x=50.1, y=68.2` → `world_x=48.6991, world_y=0.367353`), i.e.
++the compiler resolves through the client's own `UiMapAssignment` and the two frames agree. Every
++positioned row is `floor 1`.
++
++The run's entrance is `world.world_safe_locs` row **ID 3599, MapID 34, LocX 56.6821, LocY 0.62376,
++LocZ -19.2691, Comment 'Stormwind Jail Entrance Target'** — the same coordinate the run logs:
++
++```
++3901: Bot 'Everard': the run of group Party-0-000000000001 is on map 34 - its entrance (the point a wipe re-forms the party at) is (56.7, 0.6, -19.3)
++10360: Bot 'Hadrian' came back by the dungeon death rule: it was dead for 26.5 s on map 34 and stands at the dungeon entrance (56.7, 0.6, -19.3) world_safe_loc 3599 (Death.DungeonReviveAtEntrance)
++```
++
++| point | (x, y, z) | tile | exists? | nearest `world.creature` spawn |
++|---|---|---|---|---|
++| entrance (safe_loc 3599) | 56.6821, 0.62376, **-19.2691** | (31,31) | real, 82 988 B | (66.8395, 0.8204, **-22.9799**), 10.2 yd |
++| guide step 0 | 48.6991, 0.367353 | (31,31) | real | 18.1 yd from the same spawn |
++| guide step 1 objective | 145.506, 0.745506 | (31,31) | real | — |
++| guide step 2 kill Randolph Moloch | 172.229, -2.27972 | (31,32) | real | — |
++| guide step 3/7 kill Lord Overheat | 99.6238, -116.482 | (31,32) | real | — |
++| guide step 6 kill Hogger | 152.565, 106.25 | (31,31) | real | — |
++| where the party physically stands at the entrance | 57.0, 0.6, **-18.5** (death line) | (31,31) | real | — |
++
++So: the guide's points and the spawns **are** in the same frame, and both land in the two real tiles.
++The entrance coordinate sits **0.77 yd below** where the party physically stands (z -18.5) and
++**3.7 yd above** the nearest spawn's floor (-22.98); the packs it probes live at **-25.5 … -26.5**.
++
++## 5. The run (and the two states that decide whether it wedges)
++
++Self-queued with `Bot.Dungeon.Enabled=1`, `QueueWithoutPlayer=1`, `DungeonId=12`, `PartySize=5`,
++`Bot.AutoLogin.Min/Max=8`, every online bot moved onto the timeline a Classic dungeon needs (record 5,
++cata — the client ships no record whose own era is classic), and the compiled data imported into the
++slice's own DB (`0 dungeon guide(s)` / `198 dungeon guide(s)` are the two states compared below):
++
++```
++Bot 'Trailbot' is not a dungeon-queue candidate for dungeon 12: a Chromie Time timeline outside its era.   (all 8, until .bots chromietime <bot> cata)
++Only 0/5 bots could be seated for the dungeon 12 queue: ... 8 of the 8 online bot(s) were passed over (0 outside its level band, 8 outside its era, ...)
++Bot 'Trailbot' is now in Chromie Time 5 (cata)
++Bot guide manager loaded 1248 route candidate(s), ... 198 dungeon guide(s) keyed by instance map
++Bot rotation manager loaded 2 strategy(ies), 53 spec ladder(s), 597 step(s), 154 condition(s), ...; default strategy 'native'
++```
++
++| state | what the puller does | outcome |
++|---|---|---|
++| **guide loaded** (`198 dungeon guide(s)`), live cap `MaxPackSize = 5` | walks the guide (`Bot 'Trailbot' walks the party to guide step 2 ('Randolph Moloch', kill floor 1) at (172.2, -2.3) - 34 yd to go`), and the pack finder is only reached for steps with no named target | pulls from 41 kills up, **0 `no walk` lines in the whole run** |
++| **no guide** (`0 dungeon guide(s)`, the archived run's state — the same `is in a dungeon run on map 34 with no compiled dungeon guide: the puller advances by the proximity pack finder` line the archive prints), archived cap `MaxPackSize = 3` | probes the packs from where it stands; the run's entrance is the LFG/trigger point | **784 `no walk` lines**, run wedges (0 pulls) — the archive's symptom, reproduced |
++| no guide, `MaxPackSize = 30` | same probes, cap lets everything through | the first reachable pack is pulled immediately and the party gets moving; **0 `no walk`** |
++
++## 6. The failures: count, coordinates, and the pathfinder's own verdict
++
++Per-failure table (the window with `maps.mmaps` on is the one with the run stated):
++
++| bot / step | (x, y, z) the probe asked from | tile | exists? | size | real/stub? | target(s) | failures |
++|---|---|---|---|---|---|---|---|
++| `Nolen` — puller, unguided pack finder, run step "advance by the proximity pack finder" | 56.7, 0.6, **-19.3** (= the run's entrance, `world_safe_locs` 3599) | (31,31) | yes (`MMAP loaded`) | 82 988 B | **real** | Petty Criminal 46382 (522×), Vicious Thug 46379 (262×) | **784** |
++| same, earlier window of the same run | 56.7, 0.6, -19.3 | (31,31) | yes | 82 988 B | real | Petty Criminal 14, Vicious Thug 7 | 21 |
++| same | 75.8–76.5, 1.5, -24.6…-24.7 | (31,31) | yes | 82 988 B | real | Searing Destroyer 10, Riverpaw Shaman 5 | 15 |
++| same | 129.0–131.2, 18.5–35.4, -28.2…-32.9 | (31,31) | yes | 82 988 B | real | Riverpaw Basher, Riverpaw Looter | 172 |
++| same | 133.6–134.9, 49.9–54.4, -33.2…-33.4 | (31,31) | yes | 82 988 B | real | Riverpaw Basher, Riverpaw Looter | 36 |
++| `Trailbot` — same row in the archived run (`archive-run.txt`) | 56.7, 0.6, -19.3 | (31,31) | yes | 82 988 B | real | Petty Criminal 359×, Vicious Thug 180× | **539** |
++
++(the 21 + 15 + 172 + 36 above are the whole earlier window: 244.)
++
++Every failing *point* — the probe's start — is in tile (31,31), the loaded, real 82 988-byte tile.
++Every failing *target* spawns in (31,31)/(31,32) (table in §3). No failure names a missing or stub tile.
++
++Windows in `wedge-window.txt` and `joined-probe-window.txt`:
++
++* **784** lines `the pathfinder finds no walk from (…)`, **one** distinct from-coordinate —
++  `(56.7, 0.6, -19.3)`, i.e. the run's entrance — and **two** distinct targets:
++  `Petty Criminal` (46382) **522×** and `Vicious Thug` (46379) **262×**.
++* An earlier window of the same run (before `maps.mmaps` was on) had **244** lines over several
++  from-coordinates — `(56.7, 0.6, -19.3)`, `(75.8–76.5, 1.5, -24.6…-24.7)`, `(129.0–135.0, 18.5–54.4,
++  -28.2…-33.2)` — and six targets: Riverpaw Basher 106, Riverpaw Looter 102, Petty Criminal 14,
++  Searing Destroyer 10, Vicious Thug 7, Riverpaw Shaman 5.
++* The archived run's own copy of the symptom (`archive-run.txt`): **539** lines, **one** coordinate
++  (`(56.7, 0.6, -19.3)`) and **two** targets, `359 × Petty Criminal` + `180 × Vicious Thug`, then
++  `Bot 'Trailbot' holds the run: no fightable creature within 60 yd of the party on map 34`.
++
++### Per-failure verdict (the log's own decomposition)
++
++Every one of the 784 failures is paired with the pathfinder's own case line:
++
++```
++++ BuildPolyPath :: (!startPolyFound && !endPolyFound)  ||  Bot 'Nolen' passes over 'Vicious Thug' (entry 46379): the pathfinder finds no walk from (56.7, 0.6, -19.3) to it
++```
++
++784 / 784 of them. That branch is reachable **only when `startPoly` was not found** (the cases above
++it cover `startPolyFound && endPolyFound` and `startPolyFound && !endPolyFound`,
++`PathGenerator.cpp:334/345/420`), and `GetPolyByLocation` only gives up after **both** search boxes
++fail — `{3,5,3}` and then the same box with the vertical extent widened to 50
++(`PathGenerator.cpp:141,152`; detour's axes are `(y, z, x)`, so the 5/50 is the **vertical** one, set
++by `startPoint = {startPos.y, startPos.z, startPos.x}` at line 169). So for the puller's point there is
++**no navmesh polygon within 3 yd in x/y and 50 yd in z** — the entrance's column is empty in the mesh,
++not merely at the wrong height (the z ordering above explains why the point sits between the party's
++own floor and the packs' floor, but a ±50 yd box rules the height out as the reason on its own).
++
++With no start poly the pathfinder falls back to the **`_useRaycast` straight-line** path, and the
++failure is that build: the failing probes are the ones whose straight line yields nothing —
++
++```
++++ PathGenerator::BuildPointPath FAILED! path sized 74 returned
++++ BuildShortcut :: making shortcut
++Bot 'Nolen' passes over 'Petty Criminal' (entry 46382): the pathfinder finds no walk from (56.7, 0.6, -19.3) to it
++```
++
++— while the very same case line, for a different pack in the same window, yields a real path and the
++pull proceeds:
++
++```
++++ BuildPolyPath :: (!startPolyFound && !endPolyFound)
++++ PathGenerator::BuildPointPath path type 1 size 36 poly-size 34
++Bot 'Nolen' pulling 'Searing Destroyer' (entry 46260) with 3 in the pack, at (100.1, -39.3) map 34 - pull 1 of the run
++```
++
++**Verdict: (ii) — the tile is loaded and real but there is no poly at the queried point.** Precisely:
++tile **(31,31)** (`0034_31_31.mmtile`, 82 988 B, logged `MMAP loaded`) covers the entrance, the guide's
++first points and every creature spawn near it — the data is complete and the request set is right
++(the 8 missing tiles cover coordinates the instance never occupies; all queries here are inside the two
++real tiles). What is missing is the **mesh under the run's entrance coordinate**: the LFG/trigger
++entrance `world_safe_locs 3599` = `(56.6821, 0.62376, -19.2691)` has no polygon in its column, so every
++pack probe from it is an off-mesh query decided by the straight-line raycast — and the packs whose ray
++fails are "passed over" as `the pathfinder finds no walk`. The entrance's z (-19.2691) sits between the
++party's own floor (-18.5, where they physically stand) and the packs' floor (-25.5…-26.5), 10.2 yd from
++the nearest spawn.
++
++Not (i): the failures are not requests for tiles the instance never occupies — every failing point, both
++ends, is inside tiles (31,31)/(31,32), and the only tiles the server asked for and failed to load are
++x ≥ 533 / y ≥ 533 / y ≤ −533, which the instance never occupies (the tile table above).
++
++## 7. What this leaves (handed back, not fixed)
++
++* The probes only ever ask the *puller's own* position, and at the start of a run that is the
++  `world_safe_locs` entrance point — a coordinate with no navmesh polygon under it. A run whose
++  cap-passing candidates all fail the raycast cannot start moving, and the appender never re-asks from
++  a point that *is* on the mesh (the archive: 539 failures over a whole run, nothing pulled).
++* The live configuration does not show it: with `MaxPackSize = 5` (live) or with the compiled guide
++  loaded (the puller walks the guide's own points, which are inside the mesh), the first move happens
++  and every later probe is answered normally. The archived wedge needs the archived cap (3) *and* no
++  compiled guide — which is exactly the fresh-slice state `AGENTS.md` warns about.
++* No code change was made: the data is complete, the index is right, and what the log shows is a
++  mesh hole under the entrance coordinate that the pack-finder probe inherits as its start point.
+diff --git a/docs/evidence/241-nodewalk/archive-run.txt b/docs/evidence/241-nodewalk/archive-run.txt
+new file mode 100644
+index 0000000000..31ca5e4451
+--- /dev/null
++++ b/docs/evidence/241-nodewalk/archive-run.txt
+@@ -0,0 +1,29 @@
++# archive: stacks/stockade-logs-20260929-072122/worldserver/Server.log (the run that produced the 'no walk' symptom)
++# binary banner and config in that run:
++# distinct no-walk lines:
++    359 Bot 'Trailbot' passes over 'Petty Criminal' (entry 46382): the pathfinder finds no walk from (56.7, 0.6, -19.3) to it
++    180 Bot 'Trailbot' passes over 'Vicious Thug' (entry 46379): the pathfinder finds no walk from (56.7, 0.6, -19.3) to it
++# total no-walk lines / all pass-overs:
++539
++21984
++# the first search tick, verbatim (context of the first no-walk line):
++Bot 'Furybot' is inside instance map 34; following 'Trailbot' (the party's real player; guide route held)
++Bot 'Trailbot' is inside instance map 34 (LFG state 'dungeon'); holding guide route 'Leveling Guides\Classic (1-70)\Eastern Kingdoms\Blasted Lands (15-70)' at step 232/256 - no step skips, no cursor write, no moves
++Bot 'Trailbot' is inside instance map 34 and is the run's puller (the party's tank): it follows nobody and advances the party into the instance (guide route held)
++Missing name Bot.Dungeon.GuideWalkTimeoutSeconds in config file /configs/worldserver.conf, add "Bot.Dungeon.GuideWalkTimeoutSeconds = 60" to this file
++Bot 'Trailbot' passes over 'Rowdy Troublemaker' (entry 46375): its pack is 4 creature(s), over Bot.Dungeon.MaxPackSize = 3
++Bot 'Trailbot' passes over 'Petty Criminal' (entry 46382): its pack is 4 creature(s), over Bot.Dungeon.MaxPackSize = 3
++Bot 'Trailbot' passes over 'Rowdy Troublemaker' (entry 46375): its pack is 4 creature(s), over Bot.Dungeon.MaxPackSize = 3
++Bot 'Trailbot' passes over 'Petty Criminal' (entry 46382): its pack is 4 creature(s), over Bot.Dungeon.MaxPackSize = 3
++Bot 'Trailbot' passes over 'Vicious Thug' (entry 46379): the pathfinder finds no walk from (56.7, 0.6, -19.3) to it
++Bot 'Trailbot' passes over 'Petty Criminal' (entry 46382): the pathfinder finds no walk from (56.7, 0.6, -19.3) to it
++Bot 'Trailbot' passes over 'Petty Criminal' (entry 46382): the pathfinder finds no walk from (56.7, 0.6, -19.3) to it
++Bot 'Trailbot' holds the run: no fightable creature within 60 yd of the party on map 34 (the search is a radius around the party, not a route through the instance)
++Bot 'Trailbot': the run's party is gathered - 5 of 5 member(s) within 30 yd (map 34, pack none)
++Missing name Bot.Dungeon.GuideWalkTimeoutSeconds in config file /configs/worldserver.conf, add "Bot.Dungeon.GuideWalkTimeoutSeconds = 60" to this file
++Bot 'Trailbot' passes over 'Rowdy Troublemaker' (entry 46375): its pack is 4 creature(s), over Bot.Dungeon.MaxPackSize = 3
++# the pack cap and the probe radius that run used:
++Missing name Bot.Dungeon.GuideWalkTimeoutSeconds in config file /configs/worldserver.conf, add "Bot.Dungeon.GuideWalkTimeoutSeconds = 60" to this file
++Bot 'Trailbot' passes over 'Rowdy Troublemaker' (entry 46375): its pack is 4 creature(s), over Bot.Dungeon.MaxPackSize = 3
++Bot 'Trailbot' passes over 'Petty Criminal' (entry 46382): its pack is 4 creature(s), over Bot.Dungeon.MaxPackSize = 3
++Bot 'Trailbot' passes over 'Rowdy Troublemaker' (entry 46375): its pack is 4 creature(s), over Bot.Dungeon.MaxPackSize = 3
+diff --git a/docs/evidence/241-nodewalk/boot-and-queue.txt b/docs/evidence/241-nodewalk/boot-and-queue.txt
+new file mode 100644
+index 0000000000..631159d30f
+--- /dev/null
++++ b/docs/evidence/241-nodewalk/boot-and-queue.txt
+@@ -0,0 +1,259 @@
++46:Bot 'Trailbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++47:Bot 'Furybot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++48:Bot 'Levelbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++49:Bot 'Everard' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++50:Bot 'Hadrian' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++130:Bot 'Trailbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++131:Bot 'Furybot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++132:Bot 'Levelbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++133:Bot 'Everard' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++134:Bot 'Hadrian' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++187:Bot 'Trailbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++188:Bot 'Furybot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++189:Bot 'Levelbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++190:Bot 'Everard' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++191:Bot 'Hadrian' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++230:Bot 'Trailbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++231:Bot 'Furybot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++232:Bot 'Levelbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++233:Bot 'Everard' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++234:Bot 'Hadrian' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++257:Bot 'Trailbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++258:Bot 'Furybot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++259:Bot 'Levelbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++260:Bot 'Everard' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++261:Bot 'Hadrian' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++291:Bot 'Trailbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++292:Bot 'Furybot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++293:Bot 'Levelbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++294:Bot 'Everard' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++295:Bot 'Hadrian' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++319:Bot 'Trailbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++320:Bot 'Furybot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++321:Bot 'Levelbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++322:Bot 'Everard' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++323:Bot 'Hadrian' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++359:Bot 'Trailbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++360:Bot 'Furybot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++361:Bot 'Levelbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++362:Bot 'Everard' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++363:Bot 'Hadrian' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++400:Bot 'Trailbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++401:Bot 'Furybot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++402:Bot 'Levelbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++403:Bot 'Everard' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++404:Bot 'Hadrian' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++437:Bot 'Trailbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++438:Bot 'Furybot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++439:Bot 'Levelbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++440:Bot 'Everard' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++441:Bot 'Hadrian' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++466:Bot 'Trailbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++467:Bot 'Furybot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++468:Bot 'Levelbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++469:Bot 'Everard' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++470:Bot 'Hadrian' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++523:Bot 'Trailbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++524:Bot 'Furybot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++525:Bot 'Levelbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++526:Bot 'Everard' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++527:Bot 'Hadrian' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++718:Bot 'Trailbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++719:Bot 'Furybot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++720:Bot 'Levelbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++721:Bot 'Everard' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++722:Bot 'Hadrian' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++846:Bot guide manager loaded 1248 route candidate(s), 12123 quest starter(s), 854 gameobject starter(s), 1754 item starter(s), 107 guide chain link(s), 0 dungeon guide(s) keyed by instance map
++856:Bot rotation manager loaded 2 strategy(ies), 53 spec ladder(s), 597 step(s), 154 condition(s), 2 timer gate(s), 13 class default(s); default strategy 'native'
++859:Bot pool enabled (Bot.AutoLogin.Min = 8, Max = 8); roster holds 29 bot(s)
++888:Bot Chromie Time: timeline 5 (cata) for every bot from level 10 up
++1053:Bot 'Trailbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++1054:Bot 'Furybot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++1055:Bot 'Levelbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++1056:Bot 'Everard' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++1057:Bot 'Hadrian' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++1076:Only 3/5 bots could be seated for the dungeon 12 queue: the 3 bot(s) the finder accepts can declare 2 tank, 2 healer, 3 damage, and 5 of the 8 online bot(s) were passed over (0 outside its level band, 0 outside its era, 0 locked for another reason, 5 by the queue's own gates); waiting for more bots.
++1312:Bot 'Trailbot' is inside instance map 34 and is the run's puller (the party's tank): it follows nobody and advances the party into the instance (guide route held)
++1313:Bot 'Trailbot': the run of group Party-0-000000000001 is on map 34 - its entrance (the point a wipe re-forms the party at) is (56.7, 0.6, -19.3)
++1320:Bot 'Trailbot' is in a dungeon run on map 34 with no compiled dungeon guide: the puller advances by the proximity pack finder (Bot.Dungeon.Goal.*)
++3211:Bot 'Trailbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3212:Bot 'Furybot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3213:Bot 'Levelbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3214:Bot 'Everard' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3215:Bot 'Hadrian' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3219:Only 3/5 bots could be seated for the dungeon 12 queue: the 3 bot(s) the finder accepts can declare 2 tank, 2 healer, 3 damage, and 5 of the 8 online bot(s) were passed over (0 outside its level band, 0 outside its era, 0 locked for another reason, 5 by the queue's own gates); waiting for more bots.
++3269:Bot 'Trailbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3270:Bot 'Furybot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3271:Bot 'Levelbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3272:Bot 'Everard' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3273:Bot 'Hadrian' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3274:Only 3/5 bots could be seated for the dungeon 12 queue: the 3 bot(s) the finder accepts can declare 2 tank, 2 healer, 3 damage, and 5 of the 8 online bot(s) were passed over (0 outside its level band, 0 outside its era, 0 locked for another reason, 5 by the queue's own gates); waiting for more bots.
++3300:Bot 'Trailbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3301:Bot 'Furybot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3302:Bot 'Levelbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3303:Bot 'Everard' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3304:Bot 'Hadrian' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3305:Only 3/5 bots could be seated for the dungeon 12 queue: the 3 bot(s) the finder accepts can declare 2 tank, 2 healer, 3 damage, and 5 of the 8 online bot(s) were passed over (0 outside its level band, 0 outside its era, 0 locked for another reason, 5 by the queue's own gates); waiting for more bots.
++3321:Bot 'Trailbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3322:Bot 'Furybot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3323:Bot 'Levelbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3324:Bot 'Everard' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3325:Bot 'Hadrian' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3326:Only 3/5 bots could be seated for the dungeon 12 queue: the 3 bot(s) the finder accepts can declare 2 tank, 2 healer, 3 damage, and 5 of the 8 online bot(s) were passed over (0 outside its level band, 0 outside its era, 0 locked for another reason, 5 by the queue's own gates); waiting for more bots.
++3359:Bot 'Trailbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3360:Bot 'Furybot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3361:Bot 'Levelbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3362:Bot 'Everard' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3363:Bot 'Hadrian' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3364:Only 3/5 bots could be seated for the dungeon 12 queue: the 3 bot(s) the finder accepts can declare 2 tank, 2 healer, 3 damage, and 5 of the 8 online bot(s) were passed over (0 outside its level band, 0 outside its era, 0 locked for another reason, 5 by the queue's own gates); waiting for more bots.
++3436:Bot 'Trailbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3437:Bot 'Furybot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3438:Bot 'Levelbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3439:Bot 'Everard' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3440:Bot 'Hadrian' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3442:Only 3/5 bots could be seated for the dungeon 12 queue: the 3 bot(s) the finder accepts can declare 2 tank, 2 healer, 3 damage, and 5 of the 8 online bot(s) were passed over (0 outside its level band, 0 outside its era, 0 locked for another reason, 5 by the queue's own gates); waiting for more bots.
++3494:Bot 'Trailbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3495:Bot 'Furybot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3496:Bot 'Levelbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3497:Bot 'Everard' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3498:Bot 'Hadrian' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3500:Only 3/5 bots could be seated for the dungeon 12 queue: the 3 bot(s) the finder accepts can declare 2 tank, 2 healer, 3 damage, and 5 of the 8 online bot(s) were passed over (0 outside its level band, 0 outside its era, 0 locked for another reason, 5 by the queue's own gates); waiting for more bots.
++3511:Bot 'Trailbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3512:Bot 'Furybot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3513:Bot 'Levelbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3514:Bot 'Everard' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3515:Bot 'Hadrian' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3516:Only 3/5 bots could be seated for the dungeon 12 queue: the 3 bot(s) the finder accepts can declare 2 tank, 2 healer, 3 damage, and 5 of the 8 online bot(s) were passed over (0 outside its level band, 0 outside its era, 0 locked for another reason, 5 by the queue's own gates); waiting for more bots.
++3546:Bot 'Trailbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3547:Bot 'Furybot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3548:Bot 'Levelbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3549:Bot 'Everard' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3550:Bot 'Hadrian' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3551:Bot 'Morlune' is not a dungeon-queue candidate: dead.
++3552:Only 3/5 bots could be seated for the dungeon 12 queue: the 2 bot(s) the finder accepts can declare 2 tank, 1 healer, 2 damage, and 6 of the 8 online bot(s) were passed over (0 outside its level band, 0 outside its era, 0 locked for another reason, 6 by the queue's own gates); waiting for more bots.
++3566:Bot 'Trailbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3567:Bot 'Furybot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3568:Bot 'Levelbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3569:Bot 'Everard' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3570:Bot 'Hadrian' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3571:Only 3/5 bots could be seated for the dungeon 12 queue: the 3 bot(s) the finder accepts can declare 2 tank, 2 healer, 3 damage, and 5 of the 8 online bot(s) were passed over (0 outside its level band, 0 outside its era, 0 locked for another reason, 5 by the queue's own gates); waiting for more bots.
++3609:Bot 'Trailbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3610:Bot 'Furybot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3611:Bot 'Levelbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3612:Bot 'Everard' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3613:Bot 'Hadrian' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3614:Only 3/5 bots could be seated for the dungeon 12 queue: the 3 bot(s) the finder accepts can declare 2 tank, 2 healer, 3 damage, and 5 of the 8 online bot(s) were passed over (0 outside its level band, 0 outside its era, 0 locked for another reason, 5 by the queue's own gates); waiting for more bots.
++3650:Bot 'Trailbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3651:Bot 'Furybot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3652:Bot 'Levelbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3653:Bot 'Everard' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3654:Bot 'Hadrian' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3666:Only 3/5 bots could be seated for the dungeon 12 queue: the 3 bot(s) the finder accepts can declare 2 tank, 2 healer, 3 damage, and 5 of the 8 online bot(s) were passed over (0 outside its level band, 0 outside its era, 0 locked for another reason, 5 by the queue's own gates); waiting for more bots.
++3691:Bot 'Trailbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3692:Bot 'Furybot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3693:Bot 'Levelbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3694:Bot 'Everard' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3695:Bot 'Hadrian' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3696:Only 3/5 bots could be seated for the dungeon 12 queue: the 3 bot(s) the finder accepts can declare 2 tank, 2 healer, 3 damage, and 5 of the 8 online bot(s) were passed over (0 outside its level band, 0 outside its era, 0 locked for another reason, 5 by the queue's own gates); waiting for more bots.
++3711:Bot 'Trailbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3712:Bot 'Furybot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3713:Bot 'Levelbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3714:Bot 'Everard' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3715:Bot 'Hadrian' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3716:Only 3/5 bots could be seated for the dungeon 12 queue: the 3 bot(s) the finder accepts can declare 2 tank, 2 healer, 3 damage, and 5 of the 8 online bot(s) were passed over (0 outside its level band, 0 outside its era, 0 locked for another reason, 5 by the queue's own gates); waiting for more bots.
++3737:Bot 'Trailbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3738:Bot 'Furybot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3739:Bot 'Levelbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3740:Bot 'Everard' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3741:Bot 'Hadrian' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3742:Only 3/5 bots could be seated for the dungeon 12 queue: the 3 bot(s) the finder accepts can declare 2 tank, 2 healer, 3 damage, and 5 of the 8 online bot(s) were passed over (0 outside its level band, 0 outside its era, 0 locked for another reason, 5 by the queue's own gates); waiting for more bots.
++3766:Bot 'Trailbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3767:Bot 'Furybot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3768:Bot 'Levelbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3769:Bot 'Everard' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3770:Bot 'Hadrian' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3771:Only 3/5 bots could be seated for the dungeon 12 queue: the 3 bot(s) the finder accepts can declare 2 tank, 2 healer, 3 damage, and 5 of the 8 online bot(s) were passed over (0 outside its level band, 0 outside its era, 0 locked for another reason, 5 by the queue's own gates); waiting for more bots.
++3786:Bot 'Trailbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3787:Bot 'Furybot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3788:Bot 'Levelbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3789:Bot 'Everard' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3790:Bot 'Hadrian' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3791:Only 3/5 bots could be seated for the dungeon 12 queue: the 3 bot(s) the finder accepts can declare 2 tank, 2 healer, 3 damage, and 5 of the 8 online bot(s) were passed over (0 outside its level band, 0 outside its era, 0 locked for another reason, 5 by the queue's own gates); waiting for more bots.
++3811:Bot 'Trailbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3812:Bot 'Furybot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3813:Bot 'Levelbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3814:Bot 'Everard' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3815:Bot 'Hadrian' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3816:Only 3/5 bots could be seated for the dungeon 12 queue: the 3 bot(s) the finder accepts can declare 2 tank, 2 healer, 3 damage, and 5 of the 8 online bot(s) were passed over (0 outside its level band, 0 outside its era, 0 locked for another reason, 5 by the queue's own gates); waiting for more bots.
++3836:Bot 'Trailbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3837:Bot 'Furybot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3838:Bot 'Levelbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3839:Bot 'Everard' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3840:Bot 'Hadrian' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3841:Only 3/5 bots could be seated for the dungeon 12 queue: the 3 bot(s) the finder accepts can declare 2 tank, 2 healer, 3 damage, and 5 of the 8 online bot(s) were passed over (0 outside its level band, 0 outside its era, 0 locked for another reason, 5 by the queue's own gates); waiting for more bots.
++3856:Bot 'Trailbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3857:Bot 'Furybot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3858:Bot 'Levelbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3859:Bot 'Everard' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3860:Bot 'Hadrian' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3861:Only 3/5 bots could be seated for the dungeon 12 queue: the 3 bot(s) the finder accepts can declare 2 tank, 2 healer, 3 damage, and 5 of the 8 online bot(s) were passed over (0 outside its level band, 0 outside its era, 0 locked for another reason, 5 by the queue's own gates); waiting for more bots.
++3887:Bot 'Trailbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3888:Bot 'Furybot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3889:Bot 'Levelbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3890:Bot 'Everard' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3891:Bot 'Hadrian' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3892:Only 3/5 bots could be seated for the dungeon 12 queue: the 3 bot(s) the finder accepts can declare 2 tank, 2 healer, 3 damage, and 5 of the 8 online bot(s) were passed over (0 outside its level band, 0 outside its era, 0 locked for another reason, 5 by the queue's own gates); waiting for more bots.
++3900:Bot 'Trailbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3901:Bot 'Furybot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3902:Bot 'Levelbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3903:Bot 'Everard' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3904:Bot 'Hadrian' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3905:Only 3/5 bots could be seated for the dungeon 12 queue: the 3 bot(s) the finder accepts can declare 2 tank, 2 healer, 3 damage, and 5 of the 8 online bot(s) were passed over (0 outside its level band, 0 outside its era, 0 locked for another reason, 5 by the queue's own gates); waiting for more bots.
++3922:Bot 'Trailbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3923:Bot 'Furybot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3924:Bot 'Levelbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3925:Bot 'Everard' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3926:Bot 'Hadrian' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3927:Only 3/5 bots could be seated for the dungeon 12 queue: the 3 bot(s) the finder accepts can declare 2 tank, 2 healer, 3 damage, and 5 of the 8 online bot(s) were passed over (0 outside its level band, 0 outside its era, 0 locked for another reason, 5 by the queue's own gates); waiting for more bots.
++3979:Bot 'Trailbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3980:Bot 'Furybot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3981:Bot 'Levelbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3982:Bot 'Everard' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3983:Bot 'Hadrian' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++3984:Only 3/5 bots could be seated for the dungeon 12 queue: the 3 bot(s) the finder accepts can declare 2 tank, 2 healer, 3 damage, and 5 of the 8 online bot(s) were passed over (0 outside its level band, 0 outside its era, 0 locked for another reason, 5 by the queue's own gates); waiting for more bots.
++4004:Bot 'Trailbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++4005:Bot 'Furybot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++4006:Bot 'Levelbot' is not a dungeon-queue candidate: dead.
++4007:Bot 'Everard' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++4008:Bot 'Hadrian' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++4009:Only 3/5 bots could be seated for the dungeon 12 queue: the 3 bot(s) the finder accepts can declare 2 tank, 2 healer, 3 damage, and 5 of the 8 online bot(s) were passed over (0 outside its level band, 0 outside its era, 0 locked for another reason, 5 by the queue's own gates); waiting for more bots.
++4016:Bot 'Trailbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++4017:Bot 'Furybot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++4018:Bot 'Levelbot' is not a dungeon-queue candidate: dead.
++4019:Bot 'Everard' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++4020:Bot 'Hadrian' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++4021:Only 3/5 bots could be seated for the dungeon 12 queue: the 3 bot(s) the finder accepts can declare 2 tank, 2 healer, 3 damage, and 5 of the 8 online bot(s) were passed over (0 outside its level band, 0 outside its era, 0 locked for another reason, 5 by the queue's own gates); waiting for more bots.
++4037:Bot 'Trailbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++4038:Bot 'Furybot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++4039:Bot 'Levelbot' is not a dungeon-queue candidate: dead.
++4040:Bot 'Everard' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++4041:Bot 'Hadrian' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++4042:Only 3/5 bots could be seated for the dungeon 12 queue: the 3 bot(s) the finder accepts can declare 2 tank, 2 healer, 3 damage, and 5 of the 8 online bot(s) were passed over (0 outside its level band, 0 outside its era, 0 locked for another reason, 5 by the queue's own gates); waiting for more bots.
++4053:Bot 'Trailbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++4054:Bot 'Furybot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++4055:Bot 'Levelbot' is not a dungeon-queue candidate: dead.
++4056:Bot 'Everard' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++4057:Bot 'Hadrian' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++4058:Only 3/5 bots could be seated for the dungeon 12 queue: the 3 bot(s) the finder accepts can declare 2 tank, 2 healer, 3 damage, and 5 of the 8 online bot(s) were passed over (0 outside its level band, 0 outside its era, 0 locked for another reason, 5 by the queue's own gates); waiting for more bots.
++4073:Bot 'Trailbot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++4074:Bot 'Furybot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++4075:Bot 'Levelbot' is not a dungeon-queue candidate: dead.
++4076:Bot 'Everard' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++4077:Bot 'Hadrian' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++4078:Only 3/5 bots could be seated for the dungeon 12 queue: the 3 bot(s) the finder accepts can declare 2 tank, 2 healer, 3 damage, and 5 of the 8 online bot(s) were passed over (0 outside its level band, 0 outside its era, 0 locked for another reason, 5 by the queue's own gates); waiting for more bots.
++4099:Bot 'Trailbot' is not a dungeon-queue candidate: dead.
++4100:Bot 'Furybot' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++4101:Bot 'Levelbot' is not a dungeon-queue candidate: dead.
++4102:Bot 'Everard' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++4103:Bot 'Hadrian' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++4104:Only 3/5 bots could be seated for the dungeon 12 queue: the 3 bot(s) the finder accepts can declare 2 tank, 2 healer, 3 damage, and 5 of the 8 online bot(s) were passed over (0 outside its level band, 0 outside its era, 0 locked for another reason, 5 by the queue's own gates); waiting for more bots.
+diff --git a/docs/evidence/241-nodewalk/entrance-and-run.txt b/docs/evidence/241-nodewalk/entrance-and-run.txt
+new file mode 100644
+index 0000000000..c89e11b387
+--- /dev/null
++++ b/docs/evidence/241-nodewalk/entrance-and-run.txt
+@@ -0,0 +1,2 @@
++158:Bot 'Trailbot' holds the pull for the party: 2 of 5 member(s) within 30 yd ('Everard' is 48 yd back)
++548:Bot 'Trailbot' holds the pull for the party: 3 of 5 member(s) within 30 yd ('Hadrian' is 50 yd back)
+diff --git a/docs/evidence/241-nodewalk/joined-probe-window.txt b/docs/evidence/241-nodewalk/joined-probe-window.txt
+new file mode 100644
+index 0000000000..936298888d
+--- /dev/null
++++ b/docs/evidence/241-nodewalk/joined-probe-window.txt
+@@ -0,0 +1,33 @@
++# captured 2026-09-30T01:43:06Z  slice nodewalk, binary 16489982b995, loggers maps.mmaps=1,Server + mmaps.tiles=1,Server
++# a failing probe (verbatim, with the pathfinder's own decomposition):
++point 10 : (-11885.3, -2451.72, -18.1598)
++point 11 : (-11885.8, -2447.76, -18.4759)
++point 12 : (-11886.3, -2443.79, -19.2453)
++point 13 : (-11886.9, -2439.83, -20.1662)
++point 14 : (-11887.4, -2435.87, -20.3107)
++point 15 : (-11888, -2431.9, -18.8344)
++point 16 : (-11888, -2427.9, -15.2835)
++point 17 : (-11888, -2426.13, -13.2269)
++point 18 : (-11888, -2426.13, -13.2269)
++GetCharmedGUID(): 0000000000000000
++GetCharmerGUID(): 0000000000000000
++No vehicle kit
++m_Controlled size: 0
++++ PathGenerator::BuildPointPath FAILED! path sized 74 returned
++
++++ BuildShortcut :: making shortcut
++Bot 'Trailbot' passes over 'Petty Criminal' (entry 46382): the pathfinder finds no walk from (56.7, 0.6, -19.3) to it
++++ PathGenerator::~PathGenerator() for Player-1-00000006
++Bot 'Trailbot' passes over 'Petty Criminal' (entry 46382): its pack is 6 creature(s), over Bot.Dungeon.MaxPackSize = 3
++Bot 'Trailbot' passes over 'Petty Criminal' (entry 46382): its pack is 6 creature(s), over Bot.Dungeon.MaxPackSize = 3
++++ PathGenerator::PathGenerator for Player-1-00000006
++++ PathGenerator::CalculatePath() for Player-1-00000006
++++ BuildPolyPath :: (!startPolyFound && !endPolyFound)
++++ PathGenerator::BuildPointPath path type 1 size 36 poly-size 34
++++ PathGenerator::~PathGenerator() for Player-1-00000006
++Bot 'Trailbot' pulling 'Searing Destroyer' (entry 46260) with 3 in the pack, at (100.1, -39.3) map 34 - pull 1 of the run
++Bot 'Trailbot' [native] is out of melee with 'Searing Destroyer' (entry 46260): 58.5 yd, 0.0 s of this fight's 0.0 s
++
++# a succeeding probe in the same window (same BuildPolyPath case, BuildPointPath returns a path):
++10:++ PathGenerator::BuildPointPath path type 1 size 10 poly-size 6
++13:++ PathGenerator::BuildPointPath path type 1 size 10 poly-size 6
+diff --git a/docs/evidence/241-nodewalk/mmap-map34.txt b/docs/evidence/241-nodewalk/mmap-map34.txt
+new file mode 100644
+index 0000000000..ec809e13cb
+--- /dev/null
++++ b/docs/evidence/241-nodewalk/mmap-map34.txt
+@@ -0,0 +1,13 @@
++2026-09-30T01:37:59Z captured
++1036:MMAP loaded name:Stormwind Stockade, id:34, x:31, y:31 (mmap rep.: x:31, y:31)
++2134:MMAP loaded name:Stormwind Stockade, id:34, x:32, y:32 (mmap rep.: x:32, y:32)
++2135:MMAP loaded name:Stormwind Stockade, id:34, x:32, y:31 (mmap rep.: x:32, y:31)
++2136:Could not load MMAP name:Stormwind Stockade, id:34, x:32, y:30 (mmap rep.: x:32, y:30) result: 2
++2137:MMAP loaded name:Stormwind Stockade, id:34, x:31, y:32 (mmap rep.: x:31, y:32)
++2138:Could not load MMAP name:Stormwind Stockade, id:34, x:31, y:30 (mmap rep.: x:31, y:30) result: 2
++2139:Could not load MMAP name:Stormwind Stockade, id:34, x:30, y:32 (mmap rep.: x:30, y:32) result: 2
++2140:Could not load MMAP name:Stormwind Stockade, id:34, x:30, y:31 (mmap rep.: x:30, y:31) result: 2
++2141:Could not load MMAP name:Stormwind Stockade, id:34, x:30, y:30 (mmap rep.: x:30, y:30) result: 2
++3248:Could not load MMAP name:Stormwind Stockade, id:34, x:32, y:33 (mmap rep.: x:32, y:33) result: 2
++3249:Could not load MMAP name:Stormwind Stockade, id:34, x:31, y:33 (mmap rep.: x:31, y:33) result: 2
++3250:Could not load MMAP name:Stormwind Stockade, id:34, x:30, y:33 (mmap rep.: x:30, y:33) result: 2
+diff --git a/docs/evidence/241-nodewalk/path-probes.txt b/docs/evidence/241-nodewalk/path-probes.txt
+new file mode 100644
+index 0000000000..f647d8633e
+--- /dev/null
++++ b/docs/evidence/241-nodewalk/path-probes.txt
+@@ -0,0 +1,6 @@
++1328:Bot 'Trailbot' pulling 'Rowdy Troublemaker' (entry 46375) with 4 in the pack, at (100.2, 1.5) map 34 - pull 1 of the run
++3352:Bot 'Trailbot' pulling 'Petty Criminal' (entry 46382) with 4 in the pack, at (114.3, -2.6) map 34 - pull 2 of the run
++3482:Bot 'Trailbot' pulling 'Searing Destroyer' (entry 46260) with 7 in the pack, at (131.5, 1.5) map 34 - pull 3 of the run
++3708:Bot 'Trailbot' pulling 'Riverpaw Basher' (entry 46248) with 2 in the pack, at (123.9, 2.7) map 34 - pull 4 of the run
++3749:Bot 'Trailbot' pulling 'Petty Criminal' (entry 46382) with 4 in the pack, at (111.8, 18.7) map 34 - pull 5 of the run
++3822:Bot 'Trailbot' pulling 'Riverpaw Shaman' (entry 46252) with 4 in the pack, at (112.9, 42.6) map 34 - pull 6 of the run
+diff --git a/docs/evidence/241-nodewalk/wedge-window.txt b/docs/evidence/241-nodewalk/wedge-window.txt
+new file mode 100644
+index 0000000000..33d483e366
+--- /dev/null
++++ b/docs/evidence/241-nodewalk/wedge-window.txt
+@@ -0,0 +1,267 @@
++# trimmed window: only the decisive lines (the full window was 70 443 grep-matched lines)
++# source stacks/nodewalk/logs/worldserver/Server.log, fresh (unguided, MaxPackSize=3) run
++107:1037:MMAP loaded name:Stormwind Stockade, id:34, x:31, y:31 (mmap rep.: x:31, y:31)
++108:1331:Bot 'Trailbot' is in a dungeon run on map 34 with no compiled dungeon guide: the puller advances by the proximity pack finder (Bot.Dungeon.Goal.*)
++113:1343:Bot 'Trailbot' passes over 'Vicious Thug' (entry 46379): the pathfinder finds no walk from (56.7, 0.6, -19.3) to it
++114:1344:Bot 'Trailbot' passes over 'Petty Criminal' (entry 46382): the pathfinder finds no walk from (56.7, 0.6, -19.3) to it
++115:1345:Bot 'Trailbot' passes over 'Petty Criminal' (entry 46382): the pathfinder finds no walk from (56.7, 0.6, -19.3) to it
++116:1346:Bot 'Trailbot' holds the run: no fightable creature within 60 yd of the party on map 34 (the search is a radius around the party, not a route through the instance)
++126:2132:MMAP loaded name:Stormwind Stockade, id:34, x:32, y:32 (mmap rep.: x:32, y:32)
++127:2133:MMAP loaded name:Stormwind Stockade, id:34, x:32, y:31 (mmap rep.: x:32, y:31)
++128:2134:Could not load MMAP name:Stormwind Stockade, id:34, x:32, y:30 (mmap rep.: x:32, y:30) result: 2
++129:2135:MMAP loaded name:Stormwind Stockade, id:34, x:31, y:32 (mmap rep.: x:31, y:32)
++131:2137:Could not load MMAP name:Stormwind Stockade, id:34, x:31, y:30 (mmap rep.: x:31, y:30) result: 2
++132:2138:Could not load MMAP name:Stormwind Stockade, id:34, x:30, y:32 (mmap rep.: x:30, y:32) result: 2
++133:2139:Could not load MMAP name:Stormwind Stockade, id:34, x:30, y:31 (mmap rep.: x:30, y:31) result: 2
++134:2140:Could not load MMAP name:Stormwind Stockade, id:34, x:30, y:30 (mmap rep.: x:30, y:30) result: 2
++592:2631:Bot 'Trailbot' passes over 'Vicious Thug' (entry 46379): the pathfinder finds no walk from (56.7, 0.6, -19.3) to it
++597:2636:Bot 'Trailbot' passes over 'Petty Criminal' (entry 46382): the pathfinder finds no walk from (56.7, 0.6, -19.3) to it
++601:2640:Bot 'Trailbot' passes over 'Petty Criminal' (entry 46382): the pathfinder finds no walk from (56.7, 0.6, -19.3) to it
++613:2665:Bot 'Trailbot' passes over 'Vicious Thug' (entry 46379): the pathfinder finds no walk from (56.7, 0.6, -19.3) to it
++618:2670:Bot 'Trailbot' passes over 'Petty Criminal' (entry 46382): the pathfinder finds no walk from (56.7, 0.6, -19.3) to it
++622:2674:Bot 'Trailbot' passes over 'Petty Criminal' (entry 46382): the pathfinder finds no walk from (56.7, 0.6, -19.3) to it
++634:2687:Bot 'Trailbot' passes over 'Vicious Thug' (entry 46379): the pathfinder finds no walk from (56.7, 0.6, -19.3) to it
++639:2692:Bot 'Trailbot' passes over 'Petty Criminal' (entry 46382): the pathfinder finds no walk from (56.7, 0.6, -19.3) to it
++643:2696:Bot 'Trailbot' passes over 'Petty Criminal' (entry 46382): the pathfinder finds no walk from (56.7, 0.6, -19.3) to it
++655:2708:Bot 'Trailbot' passes over 'Vicious Thug' (entry 46379): the pathfinder finds no walk from (56.8, 0.6, -19.3) to it
++660:2713:Bot 'Trailbot' passes over 'Petty Criminal' (entry 46382): the pathfinder finds no walk from (56.8, 0.6, -19.3) to it
++664:2717:Bot 'Trailbot' passes over 'Petty Criminal' (entry 46382): the pathfinder finds no walk from (56.8, 0.6, -19.3) to it
++676:2729:Bot 'Trailbot' passes over 'Vicious Thug' (entry 46379): the pathfinder finds no walk from (56.8, 0.6, -19.3) to it
++681:2734:Bot 'Trailbot' passes over 'Petty Criminal' (entry 46382): the pathfinder finds no walk from (56.8, 0.6, -19.3) to it
++685:2738:Bot 'Trailbot' passes over 'Petty Criminal' (entry 46382): the pathfinder finds no walk from (56.8, 0.6, -19.3) to it
++697:2750:Bot 'Trailbot' passes over 'Vicious Thug' (entry 46379): the pathfinder finds no walk from (56.9, 0.6, -19.3) to it
++702:2755:Bot 'Trailbot' passes over 'Petty Criminal' (entry 46382): the pathfinder finds no walk from (56.9, 0.6, -19.3) to it
++706:2759:Bot 'Trailbot' passes over 'Petty Criminal' (entry 46382): the pathfinder finds no walk from (56.9, 0.6, -19.3) to it
++6365:8446:Bot 'Trailbot' passes over 'Searing Destroyer' (entry 46260): the pathfinder finds no walk from (75.8, 1.5, -24.6) to it
++6388:8469:Bot 'Trailbot' passes over 'Searing Destroyer' (entry 46260): the pathfinder finds no walk from (75.9, 1.5, -24.6) to it
++6411:8492:Bot 'Trailbot' passes over 'Searing Destroyer' (entry 46260): the pathfinder finds no walk from (76.0, 1.5, -24.7) to it
++6434:8515:Bot 'Trailbot' passes over 'Searing Destroyer' (entry 46260): the pathfinder finds no walk from (76.0, 1.5, -24.7) to it
++6457:8538:Bot 'Trailbot' passes over 'Searing Destroyer' (entry 46260): the pathfinder finds no walk from (76.1, 1.5, -24.7) to it
++6481:8562:Bot 'Trailbot' passes over 'Searing Destroyer' (entry 46260): the pathfinder finds no walk from (76.2, 1.5, -24.7) to it
++6483:8564:Bot 'Trailbot' passes over 'Riverpaw Shaman' (entry 46252): the pathfinder finds no walk from (76.2, 1.5, -24.7) to it
++6508:8589:Bot 'Trailbot' passes over 'Searing Destroyer' (entry 46260): the pathfinder finds no walk from (76.3, 1.5, -24.7) to it
++6510:8591:Bot 'Trailbot' passes over 'Riverpaw Shaman' (entry 46252): the pathfinder finds no walk from (76.3, 1.5, -24.7) to it
++6535:8616:Bot 'Trailbot' passes over 'Searing Destroyer' (entry 46260): the pathfinder finds no walk from (76.3, 1.5, -24.7) to it
++6537:8618:Bot 'Trailbot' passes over 'Riverpaw Shaman' (entry 46252): the pathfinder finds no walk from (76.3, 1.5, -24.7) to it
++6562:8643:Bot 'Trailbot' passes over 'Searing Destroyer' (entry 46260): the pathfinder finds no walk from (76.4, 1.5, -24.7) to it
++6564:8645:Bot 'Trailbot' passes over 'Riverpaw Shaman' (entry 46252): the pathfinder finds no walk from (76.4, 1.5, -24.7) to it
++6589:8670:Bot 'Trailbot' passes over 'Searing Destroyer' (entry 46260): the pathfinder finds no walk from (76.5, 1.5, -24.7) to it
++6591:8672:Bot 'Trailbot' passes over 'Riverpaw Shaman' (entry 46252): the pathfinder finds no walk from (76.5, 1.5, -24.7) to it
++33617:35833:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (129.0, 18.5, -28.2) to it
++33620:35836:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (129.0, 18.5, -28.2) to it
++33646:35862:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (129.1, 18.6, -28.3) to it
++33648:35864:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (129.1, 18.6, -28.3) to it
++33675:35891:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (129.1, 18.7, -28.3) to it
++33677:35893:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (129.1, 18.7, -28.3) to it
++33704:35920:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (129.2, 18.7, -28.3) to it
++33706:35922:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (129.2, 18.7, -28.3) to it
++33733:35949:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (129.2, 18.8, -28.4) to it
++33735:35951:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (129.2, 18.8, -28.4) to it
++33761:35977:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (129.3, 18.9, -28.4) to it
++33764:35980:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (129.3, 18.9, -28.4) to it
++33790:36009:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (129.3, 18.9, -28.5) to it
++33793:36012:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (129.3, 18.9, -28.5) to it
++33817:36039:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (129.4, 19.0, -28.5) to it
++33821:36043:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (129.4, 19.0, -28.5) to it
++33845:36067:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++33849:36071:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++33873:36095:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++33877:36099:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++33901:36123:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++33905:36127:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++33929:36151:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++33933:36155:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++33957:36179:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++33961:36183:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++33985:36207:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++33989:36211:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34013:36235:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34017:36239:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34041:36263:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34045:36267:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34069:36291:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34073:36295:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34097:36319:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34101:36323:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34125:36347:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34129:36351:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34153:36375:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34157:36379:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34181:36403:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34185:36407:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34209:36431:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34213:36435:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34237:36459:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34241:36463:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34265:36487:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34269:36491:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34293:36515:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34297:36519:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34321:36543:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34325:36547:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34349:36572:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34353:36576:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34377:36600:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34381:36604:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34405:36628:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34409:36632:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34433:36656:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34437:36660:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34461:36684:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34465:36688:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34489:36712:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34493:36716:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34517:36740:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34521:36744:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34545:36768:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34549:36772:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34573:36796:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34577:36800:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34601:36824:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34605:36828:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34629:36852:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34633:36856:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34657:36880:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34661:36884:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34685:36908:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34689:36912:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34713:36936:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34717:36940:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34741:36964:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34745:36968:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34769:36992:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34773:36996:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34797:37020:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34801:37024:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34825:37048:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34829:37052:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34853:37076:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34857:37080:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34881:37104:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34885:37108:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34908:37132:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34912:37136:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34935:37160:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34939:37164:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (129.4, 19.1, -28.5) to it
++34962:37188:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (129.5, 19.2, -28.6) to it
++34966:37192:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (129.5, 19.2, -28.6) to it
++34989:37216:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (129.5, 19.3, -28.6) to it
++34993:37220:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (129.5, 19.3, -28.6) to it
++35983:38216:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (130.3, 22.9, -29.5) to it
++35985:38218:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (130.3, 22.9, -29.5) to it
++36007:38240:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (130.3, 23.0, -29.5) to it
++36009:38242:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (130.3, 23.0, -29.5) to it
++36031:38264:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (130.3, 23.1, -29.5) to it
++36033:38266:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (130.3, 23.1, -29.5) to it
++36055:38288:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (130.3, 23.2, -29.5) to it
++36057:38290:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (130.3, 23.2, -29.5) to it
++36674:38907:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (130.5, 26.4, -30.0) to it
++36676:38909:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (130.5, 26.4, -30.0) to it
++36696:38929:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (130.5, 26.5, -30.0) to it
++36698:38931:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (130.5, 26.5, -30.0) to it
++36718:38951:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (130.5, 26.6, -30.0) to it
++36720:38953:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (130.5, 26.6, -30.0) to it
++36740:38973:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (130.5, 26.6, -30.0) to it
++36742:38975:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (130.5, 26.6, -30.0) to it
++36760:38995:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (130.5, 26.7, -30.1) to it
++36762:38997:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (130.5, 26.7, -30.1) to it
++36780:39015:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (130.5, 26.8, -30.1) to it
++36782:39017:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (130.5, 26.8, -30.1) to it
++36800:39035:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (130.6, 26.9, -30.1) to it
++36802:39037:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (130.6, 26.9, -30.1) to it
++36820:39056:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (130.6, 27.0, -30.2) to it
++36822:39058:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (130.6, 27.0, -30.2) to it
++36840:39076:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (130.6, 27.1, -30.2) to it
++36842:39078:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (130.6, 27.1, -30.2) to it
++36860:39096:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (130.6, 27.2, -30.2) to it
++36862:39098:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (130.6, 27.2, -30.2) to it
++36880:39116:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (130.6, 27.2, -30.3) to it
++36882:39118:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (130.6, 27.2, -30.3) to it
++37388:39625:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (130.8, 30.4, -31.5) to it
++37389:39626:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (130.8, 30.4, -31.5) to it
++37407:39645:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (130.8, 30.5, -31.5) to it
++37409:39647:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (130.8, 30.5, -31.5) to it
++37427:39665:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (130.8, 30.6, -31.5) to it
++37429:39667:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (130.8, 30.6, -31.5) to it
++37447:39685:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (130.8, 30.7, -31.6) to it
++37449:39687:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (130.8, 30.7, -31.6) to it
++37467:39705:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (130.8, 30.7, -31.6) to it
++37469:39707:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (130.8, 30.7, -31.6) to it
++37487:39725:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (130.8, 30.8, -31.6) to it
++37489:39727:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (130.8, 30.8, -31.6) to it
++37507:39745:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (130.9, 30.9, -31.7) to it
++37509:39747:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (130.9, 30.9, -31.7) to it
++37527:39765:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (130.9, 31.0, -31.7) to it
++37529:39767:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (130.9, 31.0, -31.7) to it
++37547:39785:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (130.9, 31.1, -31.8) to it
++37548:39786:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (130.9, 31.1, -31.8) to it
++37567:39805:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (130.9, 31.2, -31.8) to it
++37568:39806:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (130.9, 31.2, -31.8) to it
++37587:39825:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (130.9, 31.2, -31.8) to it
++37588:39826:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (130.9, 31.2, -31.8) to it
++38017:40256:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (131.1, 34.6, -32.8) to it
++38018:40257:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (131.1, 34.6, -32.8) to it
++38037:40276:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (131.1, 34.6, -32.8) to it
++38038:40277:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (131.1, 34.6, -32.8) to it
++38058:40297:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (131.1, 34.7, -32.8) to it
++38059:40298:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (131.1, 34.7, -32.8) to it
++38079:40318:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (131.1, 34.8, -32.9) to it
++38080:40319:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (131.1, 34.8, -32.9) to it
++38100:40339:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (131.1, 34.9, -32.9) to it
++38101:40340:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (131.1, 34.9, -32.9) to it
++38121:40361:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (131.2, 35.0, -32.9) to it
++38122:40362:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (131.2, 35.0, -32.9) to it
++38142:40382:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (131.2, 35.1, -32.9) to it
++38143:40383:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (131.2, 35.1, -32.9) to it
++38163:40404:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (131.2, 35.2, -32.9) to it
++38164:40405:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (131.2, 35.2, -32.9) to it
++38183:40426:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (131.2, 35.3, -32.9) to it
++38184:40427:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (131.2, 35.3, -32.9) to it
++38203:40446:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (131.1, 35.4, -32.9) to it
++38204:40447:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (131.1, 35.4, -32.9) to it
++43218:45495:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (133.6, 49.9, -33.4) to it
++43222:45499:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (133.6, 49.9, -33.4) to it
++43239:45516:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (133.7, 50.0, -33.4) to it
++43243:45520:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (133.7, 50.0, -33.4) to it
++43260:45537:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (133.7, 50.1, -33.4) to it
++43264:45541:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (133.7, 50.1, -33.4) to it
++43281:45558:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (133.7, 50.2, -33.4) to it
++43285:45562:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (133.7, 50.2, -33.4) to it
++43302:45579:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (133.8, 50.2, -33.4) to it
++43306:45583:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (133.8, 50.2, -33.4) to it
++43323:45600:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (133.8, 50.3, -33.4) to it
++43327:45604:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (133.8, 50.3, -33.4) to it
++43345:45622:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (133.8, 50.4, -33.4) to it
++43348:45625:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (133.8, 50.4, -33.4) to it
++43951:46230:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (134.8, 53.9, -33.2) to it
++43954:46233:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (134.8, 53.9, -33.2) to it
++43971:46250:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (134.8, 54.0, -33.2) to it
++43974:46253:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (134.8, 54.0, -33.2) to it
++43991:46271:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (134.8, 54.1, -33.2) to it
++43994:46274:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (134.8, 54.1, -33.2) to it
++44011:46291:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (134.9, 54.2, -33.2) to it
++44014:46294:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (134.9, 54.2, -33.2) to it
++44030:46310:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (134.9, 54.3, -33.2) to it
++44048:46328:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (134.9, 54.4, -33.2) to it
++44597:46881:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (134.5, 54.4, -33.2) to it
++44616:46900:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (134.5, 54.4, -33.2) to it
++44635:46919:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (134.4, 54.3, -33.2) to it
++44639:46923:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (134.4, 54.3, -33.2) to it
++44655:46939:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (134.4, 54.2, -33.2) to it
++44659:46943:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (134.4, 54.2, -33.2) to it
++44675:46959:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (134.3, 54.1, -33.2) to it
++44679:46963:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (134.3, 54.1, -33.2) to it
++44695:46979:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (134.3, 54.0, -33.2) to it
++44699:46983:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (134.3, 54.0, -33.2) to it
++44715:46999:Bot 'Trailbot' passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk from (134.2, 54.0, -33.2) to it
++44719:47003:Bot 'Trailbot' passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk from (134.2, 54.0, -33.2) to it
++
++# distinct summary:
++    106 passes over 'Riverpaw Basher' (entry 46248): the pathfinder finds no walk
++    102 passes over 'Riverpaw Looter' (entry 46251): the pathfinder finds no walk
++     14 passes over 'Petty Criminal' (entry 46382): the pathfinder finds no walk
++     10 passes over 'Searing Destroyer' (entry 46260): the pathfinder finds no walk
++      7 passes over 'Vicious Thug' (entry 46379): the pathfinder finds no walk
++      5 passes over 'Riverpaw Shaman' (entry 46252): the pathfinder finds no walk
++# total no-walk lines: 244
++# distinct from-coordinates: 73
