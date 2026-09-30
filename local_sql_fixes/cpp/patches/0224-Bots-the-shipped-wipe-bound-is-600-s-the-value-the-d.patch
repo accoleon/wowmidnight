@@ -1,0 +1,57 @@
+From dbba2d03fb2b029ce29e080f235a5f52e05c6f1d Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Tue, 29 Sep 2026 16:59:37 -0700
+Subject: [PATCH] Bots: the shipped wipe bound is 600 s, the value the
+ dungeon-end run proved a real recovery needs (roadmap items 205/210/218)
+
+Bot.Dungeon.WipeRecoverySeconds shipped at the reference's own 90 s
+(kGroupRezWaitMs), which is a *group-resurrection* wait, not the time a dungeon
+wipe takes to recover: the corpse holds for Bot.CorpseRecovery.GroupRezWaitMs
+(90 s), the run's death rule holds it again before standing the bot at the
+entrance (Death.DungeonReviveAtEntrance), and the survivor walks back. The live
+dungeon-end run measured 135 s from the wipe's start to "nobody is dead on map
+34 any more and the party is back at its entrance" (wipe 2 of that run), i.e. at
+90 s every wipe ended the run instead of regrouping it - the wrong answer to a
+recovery still in progress, and the reason run 1 of the 205/210 slice stood down
+before it could complete. The slice ran 600; the dist now says 600 so the shipped
+default and the config the run was observed with agree.
+---
+ src/server/worldserver/worldserver.conf.dist | 18 ++++++++++++++++--
+ 1 file changed, 16 insertions(+), 2 deletions(-)
+
+diff --git a/src/server/worldserver/worldserver.conf.dist b/src/server/worldserver/worldserver.conf.dist
+index 24614dcc28..2e3be038ee 100644
+--- a/src/server/worldserver/worldserver.conf.dist
++++ b/src/server/worldserver/worldserver.conf.dist
+@@ -5774,7 +5774,21 @@ Bot.ChromieTime.Expansion = "df"
+ #        whose party can never re-form - a member that cannot reach the entrance,
+ #        a corpse that keeps dying on the way - holds the run for ever. 0 means
+ #        no bound.
+-#        Default:     90
++#
++#        The reference's 90 s is its *group-resurrection* wait, and it is
++#        shorter than the recovery a dungeon wipe actually takes: a bot's corpse
++#        first holds for its own group-rez wait (`Bot.CorpseRecovery.GroupRezWaitMs`,
++#        default 90 s), the run's dungeon death rule holds it again before it
++#        stands the bot at the entrance (`Death.DungeonReviveAtEntrance`), and the
++#        survivor then walks back to it. A Stockade wipe measured 135 s from the
++#        wipe's start to "nobody is dead on map 34 any more and the party is back
++#        at its entrance" (live 2026-09-29, slice `slice-dungeonend`, wipe 2 of
++#        that run), so with the shipped 90 s every wipe *ended* the run instead of
++#        regrouping it - the run's departure is the wrong answer to a recovery
++#        that is still in progress. 600 is that bound with the room a real
++#        recovery needs; a party that can never re-form is still bounded, which is
++#        the whole reason R8 exists.
++#        Default:     600
+ #
+ #    Bot.Dungeon.WipeMaxRecoveries
+ #        How many wipes one run may take before it stands down rather than
+@@ -5820,7 +5834,7 @@ Bot.Dungeon.KillBookRadius = 60
+ Bot.Dungeon.CompletionGraceSeconds = 300
+ Bot.Dungeon.WipeDeaths = 3
+ Bot.Dungeon.WipeRegroupRadius = 10
+-Bot.Dungeon.WipeRecoverySeconds = 90
++Bot.Dungeon.WipeRecoverySeconds = 600
+ Bot.Dungeon.WipeMaxRecoveries = 2
+ Bot.Dungeon.WipeReviveOffsetYards = 30
+ 

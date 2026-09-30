@@ -1,0 +1,16 @@
+From 44df8d09f7b37b35dec4e88b4c56b4f7049719b7 Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Tue, 29 Sep 2026 16:30:04 -0700
+Subject: [PATCH] Roadmap items 205/210: renumber the world migration to
+ 2026_09_29_98 (the applied stream is at 97, so a 96 would be skipped
+ silently)
+
+---
+ ...mmoned.sql => 2026_09_29_98_world_instance_event_summoned.sql} | 0
+ 1 file changed, 0 insertions(+), 0 deletions(-)
+ rename sql/updates/world/master/{2026_09_29_96_world_instance_event_summoned.sql => 2026_09_29_98_world_instance_event_summoned.sql} (100%)
+
+diff --git a/sql/updates/world/master/2026_09_29_96_world_instance_event_summoned.sql b/sql/updates/world/master/2026_09_29_98_world_instance_event_summoned.sql
+similarity index 100%
+rename from sql/updates/world/master/2026_09_29_96_world_instance_event_summoned.sql
+rename to sql/updates/world/master/2026_09_29_98_world_instance_event_summoned.sql

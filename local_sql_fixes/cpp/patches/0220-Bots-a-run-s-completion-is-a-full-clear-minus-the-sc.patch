@@ -1,0 +1,1056 @@
+From f358f67319aafcbb894543c2652a6fc6d2c57f6f Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Tue, 29 Sep 2026 16:12:26 -0700
+Subject: [PATCH] Bots: a run's completion is a full clear minus the script's
+ event-summoned bosses, and its book counts what the assist picked up (roadmap
+ items 205/210)
+
+Item 210 - the kill book is pack-scoped: `UpdatePack` credited only the
+creatures of the committed `run.Pack`, so a boss the *assist* picked up died
+uncounted (run 3: `kill 8 of the run` while 9+ creatures died, no
+`killed '<name>'` line for the fight that ended the dungeon). The run now keeps
+a *book* instead: `ScanKillBook` records every fightable creature of the
+instance within `Bot.Dungeon.KillBookRadius` (default 60 yd) of the party's
+march anchor once, `CreditKillBook` credits the book's corpses exactly once for
+the run (`run.Kills`, the `killed '<name>'` line, the guide's own
+`GuideKilled`), and `LootKillBook` loots them with the nearest alive member -
+so item 205's credit -> loot -> leave covers the assist's kills, not only the
+pack's. A creature that left the world without a corpse is no longer credited
+(the old book counted a scripted despawn as a "<gone>" kill).
+
+Item 205's decided half - completion is a full clear minus the script's
+event-summoned bosses (decisions d5 + r8). `EnterEnding` no longer starts on the
+finder's `FINISHED_DUNGEON` flip (the final encounter's killing blow): the run's
+own `FullClear` decides - every boss encounter the map's instance script knows
+is DONE (`GetEncounterCount`/`GetBossState`, `TO_BE_DECIDED` not required),
+minus the map's `world.instance_event_summoned` rows - and a run whose final
+encounter died first keeps clearing. The finder's flip stays the fallback for a
+map whose script has no boss list, and the clock for
+`Bot.Dungeon.CompletionGraceSeconds` (default 300), which bounds a full clear
+that never comes instead of holding the instance for ever. A map whose every
+boss is event-summoned is named as "nothing a clientless party can clear" rather
+than reported as a full clear with zero bosses done, and a run with a real
+player in it is hers to end (the departure is never taken for her).
+
+New world table `world.instance_event_summoned` (map, entry, source_script),
+loaded at world init by `BotDungeonMgr::LoadEventSummoned`; 12 verified rows
+over 6 maps (90, 229, 552, 560, 595, 604), each with the summoning script as its
+provenance. Map 34 (The Stockade) has none: all three of its boss creatures are
+statically spawned, so its completion is a straight full clear of 3 encounters.
+---
+ ...09_29_96_world_instance_event_summoned.sql | 121 ++++
+ src/server/game/Bots/BotDungeonMgr.cpp        | 523 +++++++++++++++---
+ src/server/game/Bots/BotDungeonMgr.h          | 133 ++++-
+ src/server/game/Bots/BotMgr.cpp               |   5 +
+ src/server/worldserver/worldserver.conf.dist  |  29 +
+ 5 files changed, 721 insertions(+), 90 deletions(-)
+ create mode 100644 sql/updates/world/master/2026_09_29_96_world_instance_event_summoned.sql
+
+diff --git a/sql/updates/world/master/2026_09_29_96_world_instance_event_summoned.sql b/sql/updates/world/master/2026_09_29_96_world_instance_event_summoned.sql
+new file mode 100644
+index 0000000000..32f26e706b
+--- /dev/null
++++ b/sql/updates/world/master/2026_09_29_96_world_instance_event_summoned.sql
+@@ -0,0 +1,121 @@
++-- Roadmap items 205 / 210: the bosses a dungeon run's *full clear* excludes.
++--
++-- A run completes on "a full clear minus the script's event-summoned bosses"
++-- (the decided shape, 2026-09-29 / decisions d5 + r8): `BotDungeonMgr::FullClear`
++-- counts the boss encounters the map's `InstanceScript` knows
++-- (`GetEncounterCount()` / `GetBossState(i)`), skips the ones the script has never
++-- decided (`TO_BE_DECIDED`), and completes when the unfinished ones are covered by
++-- the rows of this table. A boss whose creature the instance script *summons* has
++-- no static spawn, so a clientless bot party can never trigger the event that
++-- would make its encounter finish: counting it as "required" would hold the run
++-- in the instance for ever (the reference's own reason - Voidspark's
++-- `DungeonScript::event_summoned_bosses`, "a clientless bot squad can never
++-- trigger the summon event").
++--
++-- How the rows below were built (repeatable):
++--   1. population: every `kill` row of a compiled dungeon guide with an `npc_id`
++--      (characters.bot_guide_step where instance_map is set) - the bosses a
++--      guide-driven run is told to kill;
++--   2. candidates: those whose entry has **no** `world.creature` row on that map
++--      (`SELECT COUNT(*) FROM creature WHERE map = <map> AND id = <entry>` = 0),
++--      on a map that has spawns at all (a map-wide empty map is a data gap, not a
++--      summon) and whose Map.db2 InstanceType is 1 (a 5-man dungeon);
++--   3. a candidate is authored **only** where reading the map's own script (or
++--      `smart_scripts`) finds the summon - the file and class go in
++--      `source_script`, so every row is checkable the way a `local_sql_fixes` row
++--      carries its provenance. A candidate with no summon site is a *missing
++--      spawn* (items 69/219), never masked here.
++--
++-- Verified for this file: maps 90, 229, 552, 560, 595, 604 - and in each of them
++-- the rows below cover **every** unkillable encounter the map's script knows, which
++-- is what the count consumes (an event-summoned encounter is never DONE, so it
++-- must be excluded once and only once). ***Map 34 (The Stockade) has NO rows:***
++-- its `instance_the_stockade.cpp` summons nothing and all three of its boss
++-- creatures (46383 Randolph Moloch, 46264 Lord Overheat, 46254 Hogger) have
++-- `world.creature` spawns on the map (3 of 3, out of 143 spawns), so its run's
++-- completion is a straight full clear of 3 encounters.
++--
++-- Deliberately NOT authored (the honest residual): every other candidate from
++-- step 2. They are missing spawns rather than summons - maps 36 (Deadmines:
++-- 47296/47739/49541 are the post-Cataclysm bosses our old-map spawn set does not
++-- carry), 43 (Mutanus 3654 is summoned by a script path not found in this tree),
++-- 109 (8443 Avatar of Hakkar: not verified), 329 (Stratholme's entries are a
++-- *transformed* creature - 10813 Balnazzar is 10812 Dathrohan's other form - and
++-- the live/undead sides' encounters were not audited), 1806+ (map-wide spawn gaps)
++-- and everything on the maps whose Map.db2 InstanceType is not 1. A map whose rows
++-- do not cover every unkillable encounter simply never reports a full clear: the
++-- run keeps clearing, which is the safe direction (no premature completion).
++--
++-- Consumed by `BotDungeonMgr::LoadEventSummoned()` (world init) and read by
++-- `BotDungeonMgr::FullClear(Player*, uint32&, uint32&, uint32&)`; the run's own log
++-- line names the map's rows, so a decision can always be read back.
++
++DROP TABLE IF EXISTS `instance_event_summoned`;
++CREATE TABLE `instance_event_summoned` (
++  `map`           SMALLINT UNSIGNED NOT NULL COMMENT 'instance map id (Map.db2)',
++  `entry`         INT UNSIGNED      NOT NULL COMMENT 'creature entry of the boss the instance script summons (world.creature_template)',
++  `source_script` VARCHAR(200)      NOT NULL DEFAULT '' COMMENT 'what summons it (script path and class, smart_scripts row, or the reason it cannot be reached at all)',
++  PRIMARY KEY (`map`, `entry`)
++) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Bosses a bot dungeon run''s full clear excludes: the instance script summons them, no static spawn places them (roadmap items 205/210)';
++
++-- map 90 Gnomeregan: Grubbis (7361) arrives only from Blastmaster Emi Shortfuse's
++-- escort (gnomeregan.cpp: me->SummonCreature(NPC_GRUBBIS, SpawnPosition[15], ...),
++-- escort step 8); the encounter the script tracks for that event
++-- (DATA_BLASTMASTER_EVENT, DungeonEncounter 379) is the one it is.
++INSERT INTO `instance_event_summoned` (`map`, `entry`, `source_script`) VALUES
++(90, 7361, 'src/server/scripts/EasternKingdoms/Gnomeregan/gnomeregan.cpp (npc_blastmaster_emi_shortfuse, escort step 8; encounter DATA_BLASTMASTER_EVENT/379)');
++
++-- map 229 Lower Blackrock Spire: two of its five encounters cannot be reached by a
++-- bot party.
++--   * Urok Doomhowl (10584): no spawn at all; the instance's EVENT_UROK_DOOMHOWL
++--     body is empty in this tree (instance_blackrock_spire.cpp), so the boss is
++--     unreachable whether or not a party triggered the event.
++--   * Gizrul the Slavener (10268): summoned by Halycon's death
++--     (boss_halycon.cpp: me->SummonCreature(NPC_GIZRUL_THE_SLAVENER, ...)).
++INSERT INTO `instance_event_summoned` (`map`, `entry`, `source_script`) VALUES
++(229, 10584, 'src/server/scripts/EasternKingdoms/BlackrockMountain/BlackrockSpire/instance_blackrock_spire.cpp (EVENT_UROK_DOOMHOWL - the summon body is empty here, so the boss is unreachable either way)'),
++(229, 10268, 'src/server/scripts/EasternKingdoms/BlackrockMountain/BlackrockSpire/boss_halycon.cpp (SummonCreature(NPC_GIZRUL_THE_SLAVENER) on Halycon''s death)');
++
++-- map 552 The Arcatraz: Harbinger Skyriss (20912) is released by the warden/prisoner
++-- event (arcatraz.cpp, the fifth prisoner: me->SummonCreature(NPC_SKYRISS,
++-- PrisonerSpawnPos[4], TEMPSUMMON_MANUAL_DESPAWN)). The map's other encounter,
++-- Wrath-Scryer Soccothrates, has a static spawn.
++INSERT INTO `instance_event_summoned` (`map`, `entry`, `source_script`) VALUES
++(552, 20912, 'src/server/scripts/Outland/TempestKeep/arcatraz/arcatraz.cpp (the warden''s prisoner release, EVENT_RELEASE_5_3; encounter DATA_HARBINGER_SKYRISS/1914)');
++
++-- map 560 The Escape from Durnholde (Old Hillsbrad Foothills): all three of its
++-- encounters are driven by Thrall's escort, which a bot party never starts.
++--   * Lieutenant Drake (17848): instance_old_hillsbrad.cpp,
++--     instance->SummonCreature(DRAKE_ENTRY, ...) when the escort reaches the keep.
++--   * Captain Skarloc (17862): old_hillsbrad.cpp, escort step 29
++--     (me->SummonCreature(ENTRY_SCARLOC, ...)).
++--   * Epoch Hunter (18096): old_hillsbrad.cpp, at the end of the escort
++--     (me->SummonCreature(ENTRY_EPOCH, ...)).
++INSERT INTO `instance_event_summoned` (`map`, `entry`, `source_script`) VALUES
++(560, 17848, 'src/server/scripts/Kalimdor/CavernsOfTime/EscapeFromDurnholdeKeep/instance_old_hillsbrad.cpp (SummonCreature(DRAKE_ENTRY) on the escort''s keep step)'),
++(560, 17862, 'src/server/scripts/Kalimdor/CavernsOfTime/EscapeFromDurnholdeKeep/old_hillsbrad.cpp (npc_thrall_old_hillsbrad, escort step 29)'),
++(560, 18096, 'src/server/scripts/Kalimdor/CavernsOfTime/EscapeFromDurnholdeKeep/old_hillsbrad.cpp (npc_thrall_old_hillsbrad, the end of the escort)');
++
++-- map 595 The Culling of Stratholme: all four encounters come from Arthas's
++-- scripting, which a bot party never starts - the crates, the wave events and the
++-- two Arthas scenes.
++--   * Meathook (26529) / Salramm the Fleshcrafter (26530):
++--     instance_culling_of_stratholme.cpp, WAVE_MEATHOOK / WAVE_SALRAMM
++--     (instance->SummonCreature(NPC_MEATHOOK|NPC_SALRAMM, ...)).
++--   * Chrono-Lord Epoch (26532): npc_arthas.cpp, RP3_EVENT_EPOCH_SPAWN.
++--   * Mal'Ganis (26533): npc_arthas.cpp, RP5/RP2 (instance->instance->SummonCreature(NPC_MALGANIS, ...)).
++INSERT INTO `instance_event_summoned` (`map`, `entry`, `source_script`) VALUES
++(595, 26529, 'src/server/scripts/Kalimdor/CavernsOfTime/CullingOfStratholme/instance_culling_of_stratholme.cpp (WAVE_MEATHOOK)'),
++(595, 26530, 'src/server/scripts/Kalimdor/CavernsOfTime/CullingOfStratholme/instance_culling_of_stratholme.cpp (WAVE_SALRAMM)'),
++(595, 26532, 'src/server/scripts/Kalimdor/CavernsOfTime/CullingOfStratholme/npc_arthas.cpp (RP3_EVENT_EPOCH_SPAWN)'),
++(595, 26533, 'src/server/scripts/Kalimdor/CavernsOfTime/CullingOfStratholme/npc_arthas.cpp (RP5/RP2 Arthas scenes)');
++
++-- map 604 Gundrak: Eck the Ferocious (29932) appears only when the Dwellers around
++-- his spawn point are all dead (instance_gundrak.cpp:
++-- unit->SummonCreature(NPC_ECK_THE_FEROCIOUS, EckSpawnPoint, ...)) - an event a
++-- clientless party has no way to trigger. The map's other four encounters have
++-- static spawns. (The guide's kill rows also name 29573 Drakkari Elemental, which
++-- is *not* an encounter of the script - it is Moorabi's own summon - so it is not
++-- authored here.)
++INSERT INTO `instance_event_summoned` (`map`, `entry`, `source_script`) VALUES
++(604, 29932, 'src/server/scripts/Northrend/Gundrak/instance_gundrak.cpp (the Dwellers event, SummonCreature(NPC_ECK_THE_FEROCIOUS, EckSpawnPoint))');
+diff --git a/src/server/game/Bots/BotDungeonMgr.cpp b/src/server/game/Bots/BotDungeonMgr.cpp
+index cb871bdfd8..7d4e6bae90 100644
+--- a/src/server/game/Bots/BotDungeonMgr.cpp
++++ b/src/server/game/Bots/BotDungeonMgr.cpp
+@@ -25,6 +25,7 @@
+ #include "ChatPackets.h"
+ #include "Config.h"
+ #include "Creature.h"
++#include "DatabaseEnv.h"
+ #include "GridNotifiers.h"
+ #include "GridNotifiersImpl.h"
+ #include "Group.h"
+@@ -65,6 +66,32 @@ namespace
+     constexpr float BOT_DUNGEON_GATHER_RADIUS = 30.0f;
+     /// How long the party loots a cleared pack before the puller moves on.
+     constexpr uint32 BOT_DUNGEON_LOOT_SECONDS = 4;
++    /// How far from the run's march anchor the kill book *observes* what the
++    /// party is fighting (`Bot.Dungeon.KillBookRadius`). It exists as its own
++    /// radius - and not simply "the committed pack" - because the book's whole
++    /// point is the creature the *assist* picked up (roadmap item 210): the pull
++    /// commits a pack inside `Bot.Dungeon.PullRange`, the assist can be in a
++    /// fight 20 yd to the side of it, and the boss that walks into the party is
++    /// in neither. The default is the pull's own reach, so the book sees at least
++    /// everything a pull could have committed.
++    constexpr float BOT_DUNGEON_BOOK_RADIUS = 60.0f;
++    /// How often the kill book looks at the party's surroundings. A kill is
++    /// credited from the corpse the book already recorded, so the scan only has
++    /// to be faster than a creature's corpse stays: once a second.
++    constexpr uint32 BOT_DUNGEON_BOOK_SCAN_MS = 1000;
++    /// How often the credited corpses are looted. The pack's own loot window
++    /// (`Bot.Dungeon.LootSeconds`) paces the *pack*; the book's loot pass is what
++    /// covers a corpse the assist's fight left behind, and it runs on its own
++    /// slower clock so a party does not re-open five loot views a tick.
++    constexpr uint32 BOT_DUNGEON_LOOT_INTERVAL_MS = 1000;
++    /// How long the run keeps clearing *after* the finder's own completion signal
++    /// (`Bot.Dungeon.CompletionGraceSeconds`). It is the bound on the decided
++    /// shape's one failure mode: the run's completion is a full clear minus the
++    /// script's event-summoned bosses, so a boss the party cannot reach would
++    /// hold the instance for ever. When the grace is spent the run leaves anyway,
++    /// names the encounters it could not finish, and says that it was not a full
++    /// clear. 0 disables the bound (hold until the full clear).
++    constexpr int32 BOT_DUNGEON_COMPLETION_GRACE_SECONDS = 300;
+     /// How long the *ending phase* (`UpdateEnding`) waits after the run's last pack
+     /// is done before the party leaves (`Bot.Dungeon.EndingSeconds`). The finder
+     /// completes a dungeon by flipping every member to `FINISHED_DUNGEON` on the
+@@ -73,11 +100,13 @@ namespace
+     /// (the pack's own `Bot.Dungeon.LootSeconds` window), and this is the grace on
+     /// top of it before the finder departure and the return home.
+     constexpr int32 BOT_DUNGEON_ENDING_SECONDS = 5;
+-    /// The reason the run's summary line carries when it ended because the dungeon
+-    /// itself was *completed* - the final encounter's killing blow triggered the
+-    /// finder's `FinishDungeon` - rather than because the party walked out or the
+-    /// group fell apart. From the LFG state alone the two look identical: one is a
+-    /// finished dungeon, the other an abandoned one.
++    /// The reason a run's summary line carries when it ended *completed* rather than
++    /// because the party walked out or the group fell apart. From the LFG state
++    /// alone the two look identical: one is a finished dungeon, the other an
++    /// abandoned one. Every ending this manager starts names its own reason
++    /// (`Run::EndingReason` - a full clear, the finder's completion on a map with no
++    /// boss list, or the grace's bound on a full clear that never came); this is the
++    /// safety net for a run whose reason is somehow empty.
+     constexpr char const* BOT_DUNGEON_ENDED_COMPLETE =
+         "the dungeon's final encounter is done and the finder declared the run finished - the party left the finder group and the instance";
+     /// How many of the nearest candidates of a pack pick are probed with the
+@@ -527,16 +556,19 @@ void BotDungeonMgr::UpdateBot(Player* bot, uint32 /*diff*/, bool movementOverrid
+     if (UpdateWipe(bot, run, now, movementOverridden))
+         return;
+ 
+-    // The ending phase (the finish half of roadmap item 49). The finder completes
+-    // a dungeon by flipping every member to `FINISHED_DUNGEON` *in the same tick*
+-    // as the final encounter's killing blow, and the layer used to stand down on
+-    // that state - which is exactly why the kill that ended the dungeon was never
+-    // credited, its corpse never looted, and nobody ever left either the finder
+-    // group or the instance. The run keeps its own book instead: `EnterEnding`
+-    // starts the phase, `UpdateEnding` closes it once the last pack is credited
+-    // and looted.
+-    if (!run.Ending && IsRunFinished(bot))
+-        EnterEnding(bot, run, now);
++    // The ending phase (the finish half of roadmap item 49), now entered on the
++    // run's *own* completion decision (roadmap items 205/210): a full clear of the
++    // map's boss encounters minus the ones the instance script summons. The
++    // finder completes a dungeon by flipping every member to `FINISHED_DUNGEON`
++    // *in the same tick* as the final encounter's killing blow, and the layer used
++    // to stand down on that state - which is exactly why the kill that ended the
++    // dungeon was never credited, its corpse never looted, and nobody ever left
++    // either the finder group or the instance. It is no longer the trigger: a run
++    // whose final encounter dies before the rest keeps clearing, and the flip is
++    // only the fallback (a map with no boss list) and the clock for
++    // `Bot.Dungeon.CompletionGraceSeconds`.
++    if (!run.Ending)
++        UpdateCompletion(bot, run, now);
+ 
+     // The pack's own book runs *before* anything state-driven: the creature whose
+     // death ended the dungeon has to be credited, logged and looted before the
+@@ -560,16 +592,16 @@ bool BotDungeonMgr::IsRunFinished(Player* bot) const
+     return uint8(sLFGMgr->GetState(bot->GetGUID())) == lfg::LFG_STATE_FINISHED_DUNGEON;
+ }
+ 
+-void BotDungeonMgr::EnterEnding(Player* bot, Run& run, uint32 now)
++void BotDungeonMgr::EnterEnding(Player* bot, Run& run, uint32 now, std::string const& reason)
+ {
+     run.Ending = true;
+     run.EndingMs = now ? now : 1;
++    run.EndingReason = reason;
+ 
+-    TC_LOG_INFO("bots", "Bot '{}': the run of group {} on LFG dungeon {} map {} is *finished* - the finder declared the "
+-        "dungeon complete on its last encounter's killing blow, so the run keeps its book instead of standing down: the "
+-        "last pack is credited, logged and looted, then every member leaves the finder group and is returned out of the "
+-        "instance. Bot.Dungeon.EndingSeconds = {}.",
+-        bot->GetName(), run.Group.ToString(), run.DungeonId, run.MapId,
++    TC_LOG_INFO("bots", "Bot '{}': the run of group {} on LFG dungeon {} map {} is *finished* - {}, so the run keeps its "
++        "book instead of standing down: the last pack is credited, logged and looted, then every member leaves the finder "
++        "group and is returned out of the instance. Bot.Dungeon.EndingSeconds = {}.",
++        bot->GetName(), run.Group.ToString(), run.DungeonId, run.MapId, reason,
+         uint32(std::max(0, sConfigMgr->GetIntDefault("Bot.Dungeon.EndingSeconds", BOT_DUNGEON_ENDING_SECONDS))));
+ }
+ 
+@@ -619,8 +651,10 @@ void BotDungeonMgr::UpdateEnding(Player* bot, Run& run, uint32 now)
+     // left stranded on an instance map (`SendBotOutOfInstance`, which the roll-out
+     // itself cannot do for a bot that never entered through an entry point). It is
+     // the same path the finder janitor's own teardown uses. `run` must not be
+-    // touched after this call - a member's next tick may close the run.
+-    sBotLfgMgr->LeaveDungeonRun(groupGuid, members, BOT_DUNGEON_ENDED_COMPLETE);
++    // touched after this call - a member's next tick may close the run. The reason
++    // the run left is its own: a full clear and the finder's completion are not the
++    // same thing and the summary must say which one happened.
++    sBotLfgMgr->LeaveDungeonRun(groupGuid, members, EndedReason(run));
+ }
+ 
+ bool BotDungeonMgr::MemberStillInRun(Player* member, Run const& run) const
+@@ -743,44 +777,28 @@ void BotDungeonMgr::SyncRun(Player* bot, Run& run, uint32 now)
+ 
+ void BotDungeonMgr::UpdatePack(Player* bot, Run& run, uint32 now)
+ {
++    // The run's kill book (roadmap items 205/210) always runs, pack or no pack: a
++    // run with no committed pack is still in a fight - the assist's own, the fight
++    // an event started, the boss that walked into the party - and those kills
++    // belong in the book exactly the same. This pair of calls *is* item 210: the
++    // credit used to iterate `run.Pack` alone, so a boss the assist picked up died
++    // uncounted (`kill 8 of the run` while 9+ creatures died, no `killed '<name>'`
++    // line for the fight that ended the dungeon).
++    ScanKillBook(bot, run, now);
++    CreditKillBook(bot, run);
++    LootKillBook(bot, run, now);
++
+     if (run.Pack.empty())
+         return;
+ 
++    // The committed pack's own liveness: it is what the puller's tick and the loot
++    // window below are paced on. The pack members are in the book too (they were
++    // committed from a scan of the same creatures), so their *kills* are credited
++    // by `CreditKillBook` and not here - one book, one credit.
+     for (ObjectGuid const& guid : run.Pack)
+     {
+         Creature* const creature = ObjectAccessor::GetCreature(*bot, guid);
+-        bool const alive = creature && creature->IsAlive();
+-        bool& wasAlive = run.PackAlive[guid];
+-
+-        if (alive)
+-        {
+-            wasAlive = true;
+-            continue;
+-        }
+-
+-        if (wasAlive)
+-        {
+-            wasAlive = false;
+-
+-            // Once per pack member. A creature that *comes back* (SFK's `Corpse
+-            // Eater` is reaped and respawns under the party) would otherwise be
+-            // counted on every death, and the run's book would read "831 killed"
+-            // after three pulls - the counter is the pack's own progress, not a
+-            // count of death events.
+-            if (!run.PackCounted.insert(guid).second)
+-                continue;
+-
+-            ++run.Kills;
+-
+-            // The guide's own progress: a `kill` step the guide names is done the
+-            // moment its creature entry dies, whatever pulled it (the guide's own
+-            // target or a body that walked into the party).
+-            if (creature)
+-                run.GuideKilled.insert(creature->GetEntry());
+-
+-            TC_LOG_INFO("bots", "Bot '{}' killed '{}' (entry {}) in the dungeon run - kill {} of the run",
+-                bot->GetName(), creature ? creature->GetName() : "<gone>", creature ? creature->GetEntry() : 0, run.Kills);
+-        }
++        run.PackAlive[guid] = creature && creature->IsAlive();
+     }
+ 
+     bool const anyAlive = std::any_of(run.PackAlive.begin(), run.PackAlive.end(),
+@@ -798,31 +816,19 @@ void BotDungeonMgr::UpdatePack(Player* bot, Run& run, uint32 now)
+         return;
+     }
+ 
+-    // The loot window: the party's own "everyone loots" - whoever is within loot
+-    // range of a corpse takes what it can (`BotLootMgr::LootCreature` is the same
+-    // path the quest controller loots a kill with), while the puller holds.
++    // The loot window: the puller holds while the party loots for
++    // `Bot.Dungeon.LootSeconds` before the next pull is picked. The looting itself
++    // is `LootKillBook`'s, above - it walks every corpse the *book* credited, not
++    // only the committed pack's, so a kill the assist made is looted like any
++    // other (roadmap item 205's credit → loot → leave).
+     uint32 const lootMs = uint32(std::clamp(sConfigMgr->GetIntDefault("Bot.Dungeon.LootSeconds", int32(BOT_DUNGEON_LOOT_SECONDS)), 0, 300)) * 1000u;
+     if (now - run.PackClearedMs < lootMs)
+-    {
+-        for (ObjectGuid const& guid : run.Pack)
+-        {
+-            Creature* const creature = ObjectAccessor::GetCreature(*bot, guid);
+-            if (!creature || creature->IsAlive())
+-                continue;
+-
+-            if (sBotLootMgr->LootCreature(bot, creature))
+-                TC_LOG_INFO("bots", "Bot '{}' looted '{}' (entry {}) in the dungeon run",
+-                    bot->GetName(), creature->GetName(), creature->GetEntry());
+-        }
+-
+         return;
+-    }
+ 
+     // The pack is looted (or the window is over): the next tick picks the next
+     // one, so the party keeps moving deeper into the instance.
+     run.Pack.clear();
+     run.PackAlive.clear();
+-    run.PackCounted.clear();
+     run.PackClearedLogged = false;
+     run.PackClearedMs = 0;
+     run.PackStartedMs = 0;
+@@ -835,6 +841,367 @@ void BotDungeonMgr::UpdatePack(Player* bot, Run& run, uint32 now)
+         AdvanceGuide(bot, run);
+ }
+ 
++void BotDungeonMgr::ScanKillBook(Player* bot, Run& run, uint32 now)
++{
++    if (run.BookScanMs && now - run.BookScanMs < BOT_DUNGEON_BOOK_SCAN_MS)
++        return;
++
++    run.BookScanMs = now ? now : 1;
++
++    float const radius = std::max(0.0f, sConfigMgr->GetFloatDefault("Bot.Dungeon.KillBookRadius", BOT_DUNGEON_BOOK_RADIUS));
++    if (radius <= 0.0f)
++        return;
++
++    // Observed from the party's march anchor, not from this tick's bot: this runs
++    // for every member in turn, and the anchor is where the party *is* - the same
++    // point `PickNextPack` searches from (a human in the party is the centre).
++    Player* anchor = ObjectAccessor::FindConnectedPlayer(run.Tank);
++    if (!anchor || anchor->GetMapId() != run.MapId)
++        anchor = bot;
++
++    struct BookScanCheck
++    {
++        Player* Bot;
++        float X;
++        float Y;
++        float RadiusSq;
++
++        bool operator()(Unit* unit) const
++        {
++            Creature* const creature = unit ? unit->ToCreature() : nullptr;
++            if (!IsFightableHostile(Bot, creature))
++                return false;
++
++            float const dx = creature->GetPositionX() - X;
++            float const dy = creature->GetPositionY() - Y;
++            return dx * dx + dy * dy <= RadiusSq;
++        }
++    } check{ bot, anchor->GetPositionX(), anchor->GetPositionY(), radius * radius };
++
++    std::vector<Unit*> found;
++    Trinity::UnitListSearcher searcher(bot->GetPhaseShift(), found, check);
++    Cell::VisitAllObjects(anchor->GetPositionX(), anchor->GetPositionY(), bot->GetMap(), searcher, radius);
++
++    for (Unit* unit : found)
++    {
++        Creature* const creature = unit->ToCreature();
++        if (!creature)
++            continue;
++
++        // First sighting wins: the book keeps the entry and the name the creature
++        // had when the party met it, and a creature that changed entry under the
++        // party (Stratholme's Dathrohan -> Balnazzar) stays one book row.
++        if (run.Book.emplace(creature->GetGUID(), Run::BookEntry{ creature->GetEntry(), creature->GetName() }).second)
++            TC_LOG_DEBUG("bots", "Bot '{}': the run of group {} records '{}' (entry {}) in its kill book - kills are "
++                "credited from the book, not from the committed pack, so what the assist picked up counts too",
++                bot->GetName(), run.Group.ToString(), creature->GetName(), creature->GetEntry());
++    }
++}
++
++void BotDungeonMgr::CreditKillBook(Player* bot, Run& run)
++{
++    std::vector<ObjectGuid> gone;
++
++    for (std::pair<ObjectGuid const, Run::BookEntry> const& entry : run.Book)
++    {
++        ObjectGuid const guid = entry.first;
++        if (run.BookCounted.count(guid))
++            continue;
++
++        Creature* const creature = ObjectAccessor::GetCreature(*bot, guid);
++        if (!creature)
++        {
++            // The creature left the world without the party seeing a corpse: nothing
++            // to credit and nothing to loot. *Not* credited - the old pack book
++            // credited a member it could no longer see as "<gone>", which counted a
++            // scripted despawn as a kill; a creature that is no longer there is not
++            // evidence of a kill, and the book is what the completion reads.
++            gone.push_back(guid);
++            continue;
++        }
++
++        if (creature->IsAlive())
++            continue;
++
++        // Once per creature for the whole run: a creature that respawns under the
++        // party is reaped again but is still one kill ("831 killed" after three
++        // pulls is what counting death *events* reads like).
++        run.BookCounted.insert(guid);
++        ++run.Kills;
++
++        // The guide's own progress: a `kill` step the guide names is done the
++        // moment its creature entry dies, whatever pulled it - the guide's own
++        // target, a body that walked into the party, or the assist's own pick.
++        run.GuideKilled.insert(creature->GetEntry());
++
++        run.Lootable.insert(guid);
++
++        TC_LOG_INFO("bots", "Bot '{}' killed '{}' (entry {}) in the dungeon run - kill {} of the run",
++            bot->GetName(), creature->GetName(), creature->GetEntry(), run.Kills);
++    }
++
++    for (ObjectGuid const& guid : gone)
++    {
++        run.Book.erase(guid);
++        run.BookCounted.erase(guid);
++    }
++}
++
++void BotDungeonMgr::LootKillBook(Player* bot, Run& run, uint32 now)
++{
++    if (run.Lootable.empty())
++        return;
++
++    if (run.LootScanMs && now - run.LootScanMs < BOT_DUNGEON_LOOT_INTERVAL_MS)
++        return;
++
++    run.LootScanMs = now ? now : 1;
++
++    // The pass is run by whichever member ticked first, and that member is not
++    // necessarily the one standing next to the corpse: the looter of each corpse is
++    // the nearest *alive* member of the party on the run's map, so a kill the
++    // assist's fight left behind is still looted (a socket-less bot's loot is
++    // silent - the line below is the only record of it).
++    Group* const group = bot->GetGroup();
++    std::vector<Player*> members;
++    if (group)
++        for (GroupReference const& reference : group->GetMembers())
++        {
++            Player* const member = reference.GetSource();
++            if (member && member->IsInWorld() && member->IsAlive() && member->GetMapId() == run.MapId)
++                members.push_back(member);
++        }
++
++    if (members.empty())
++        return;
++
++    for (std::set<ObjectGuid>::iterator it = run.Lootable.begin(); it != run.Lootable.end();)
++    {
++        Creature* const creature = ObjectAccessor::GetCreature(*bot, *it);
++        if (!creature || creature->IsAlive())
++        {
++            it = run.Lootable.erase(it);
++            continue;
++        }
++
++        Player* looter = members.front();
++        for (Player* const member : members)
++            if (member->GetDistance(creature) < looter->GetDistance(creature))
++                looter = member;
++
++        // `BotLootMgr::LootCreature` is the same path the quest controller loots a
++        // kill with: it drops a corpse whose loot window is empty (The Stockade's
++        // creatures carry `LootId = 0` in the shipped data, item 154), so a corpse
++        // with nothing on it is simply attempted again until it is gone.
++        if (sBotLootMgr->LootCreature(looter, creature))
++        {
++            TC_LOG_INFO("bots", "Bot '{}' looted '{}' (entry {}) in the dungeon run",
++                looter->GetName(), creature->GetName(), creature->GetEntry());
++            it = run.Lootable.erase(it);
++            continue;
++        }
++
++        ++it;
++    }
++}
++
++bool BotDungeonMgr::FullClear(Player* bot, uint32& outDone, uint32& outTotal, uint32& outExcluded) const
++{
++    outDone = outTotal = outExcluded = 0;
++
++    Map* const map = bot->GetMap();
++    InstanceMap* const instance = map ? map->ToInstanceMap() : nullptr;
++    if (!instance)
++        return false;
++
++    InstanceScript* const script = instance->GetInstanceScript();
++    if (!script)
++        return false;
++
++    uint32 const encounters = script->GetEncounterCount();
++    if (!encounters)
++        return false;
++
++    // The reference's own rule (Voidspark's `BotSnapshotBuilder`): "every decided
++    // boss is DONE (full clear)", an encounter the script has never decided
++    // (`TO_BE_DECIDED`) not being required, and a boss the script *summons*
++    // excluded from the count instead of holding the run at "not done" for ever
++    // ("a clientless bot squad can never trigger the summon event"). The exclusion
++    // list is data here - `world.instance_event_summoned` (decision r8) - not a
++    // per-dungeon C++ override, and the count is what the mechanism consumes: a map
++    // whose rows do not cover every unkillable encounter simply never reports a
++    // full clear, which is the safe direction (the run keeps clearing).
++    uint32 decided = 0;
++    uint32 done = 0;
++    for (uint32 i = 0; i < encounters; ++i)
++    {
++        EncounterState const state = script->GetBossState(i);
++        if (state == TO_BE_DECIDED)
++            continue;
++
++        ++decided;
++        if (state == DONE)
++            ++done;
++    }
++
++    if (!decided)
++        return false;
++
++    uint32 excluded = uint32(EventSummoned(bot->GetMapId()).size());
++    if (excluded > decided)
++        excluded = decided;
++
++    outDone = done;
++    outTotal = decided;
++    outExcluded = excluded;
++
++    return (decided - done) <= excluded;
++}
++
++void BotDungeonMgr::UpdateCompletion(Player* bot, Run& run, uint32 now)
++{
++    uint32 done = 0;
++    uint32 total = 0;
++    uint32 excluded = 0;
++    bool const reached = FullClear(bot, done, total, excluded);
++
++    // A run with a real player in it is *hers* to end, through the finder's own UI:
++    // the completion is still read (it is the run's own book, and the numbers are
++    // what the log is for) but the departure is never taken for her - the same gate
++    // `IsDrivingRun` applies to a finished state, kept here because this decision
++    // is read while the run is still in the `dungeon` state.
++    Group* const group = bot->GetGroup();
++    if (!group || GroupHasRealPlayer(group))
++        return;
++
++    if (reached)
++    {
++        if (!done)
++        {
++            // Nothing to clear: every boss encounter this map's script knows is one
++            // it summons, so a clientless party can never progress here at all.
++            // Named as what it is - the run leaves at once rather than standing in
++            // an instance it cannot clear - and the line does not pretend that a
++            // full clear happened.
++            EnterEnding(bot, run, now, Trinity::StringFormat(
++                "every boss encounter this map's instance script knows is one it summons ({} of {}, all event-summoned for "
++                "map {}: {}) - a clientless party has nothing it can clear here, so the run leaves at once",
++                excluded, total, run.MapId, EventSummonedText(run.MapId)));
++            return;
++        }
++
++        EnterEnding(bot, run, now, Trinity::StringFormat(
++            "the run's own book declared the dungeon a *full clear* - every boss encounter the map's instance script knows "
++            "is DONE ({} of {}, the {} the script summons excluded as event-summoned for map {}: {})",
++            done, total, excluded, run.MapId, EventSummonedText(run.MapId)));
++        return;
++    }
++
++    if (!IsRunFinished(bot))
++        return;
++
++    // The finder's own completion - the final encounter's killing blow flipped
++    // every member to `FINISHED_DUNGEON` - is *not* the decision any more: a run
++    // whose final encounter died first keeps clearing until its own full clear. It
++    // stays the fallback for a map the run cannot decide, and the clock for the
++    // bound below.
++    if (!run.FinderFinishedMs)
++    {
++        run.FinderFinishedMs = now ? now : 1;
++
++        // A map whose instance script has no boss list cannot be decided by the
++        // run at all, so the finder's own completion is the only completion there
++        // is - exactly the pre-item-205 trigger, kept for those maps rather than
++        // holding them for ever.
++        if (!total)
++        {
++            EnterEnding(bot, run, now,
++                "the finder declared the dungeon complete on its last encounter's killing blow and this map's instance "
++                "script carries no boss list, so the finder's own completion is all the run can decide a completion with");
++            return;
++        }
++    }
++
++    if (!run.FinderFinishedLogged && total)
++    {
++        run.FinderFinishedLogged = true;
++        TC_LOG_INFO("bots", "Bot '{}': the finder declared the run of group {} complete on its last encounter's killing blow, "
++            "but the run's own full clear is not reached - {} of {} boss encounter(s) done on map {} ({} excluded as "
++            "event-summoned: {}) - the run keeps advancing. The instance script's own count is what it completes on.",
++            bot->GetName(), run.Group.ToString(), done, total, run.MapId, excluded, EventSummonedText(run.MapId));
++    }
++
++    uint32 const graceMs = uint32(std::max(0, sConfigMgr->GetIntDefault("Bot.Dungeon.CompletionGraceSeconds", BOT_DUNGEON_COMPLETION_GRACE_SECONDS))) * 1000u;
++    if (!graceMs || !run.FinderFinishedMs || now - run.FinderFinishedMs < graceMs)
++        return;
++
++    EnterEnding(bot, run, now, Trinity::StringFormat(
++        "the finder declared the dungeon complete on its last encounter's killing blow and the run kept clearing for {} s "
++        "without reaching its own full clear - {} of {} boss encounter(s) done on map {} ({} excluded as event-summoned: {}) "
++        "- so the party leaves rather than holding the instance (Bot.Dungeon.CompletionGraceSeconds)",
++        graceMs / 1000, done, total, run.MapId, excluded, EventSummonedText(run.MapId)));
++}
++
++std::vector<BotDungeonMgr::EventSummonedBoss> const& BotDungeonMgr::EventSummoned(uint32 mapId) const
++{
++    static std::vector<EventSummonedBoss> const none;
++
++    std::map<uint32, std::vector<EventSummonedBoss>>::const_iterator const it = _eventSummoned.find(mapId);
++    return it == _eventSummoned.end() ? none : it->second;
++}
++
++std::string BotDungeonMgr::EventSummonedText(uint32 mapId) const
++{
++    std::vector<EventSummonedBoss> const& rows = EventSummoned(mapId);
++    if (rows.empty())
++        return "no row for this map: every boss its instance script knows has a static spawn";
++
++    std::string text;
++    for (EventSummonedBoss const& row : rows)
++    {
++        if (!text.empty())
++            text += "; ";
++        text += Trinity::StringFormat("{} ({})", row.Entry, row.Source);
++    }
++
++    return text;
++}
++
++void BotDungeonMgr::LoadEventSummoned()
++{
++    _eventSummoned.clear();
++
++    QueryResult result = WorldDatabase.Query("SELECT map, entry, source_script FROM instance_event_summoned");
++    if (!result)
++    {
++        TC_LOG_INFO("bots", "world.instance_event_summoned is empty (or not there): no map excludes a boss from a run's full "
++            "clear, so a run completes on every boss encounter its instance script knows (roadmap items 205/210)");
++        return;
++    }
++
++    uint32 rows = 0;
++    do
++    {
++        Field* const fields = result->Fetch();
++        uint32 const mapId = fields[0].GetUInt32();
++        uint32 const entry = fields[1].GetUInt32();
++        std::string const source = fields[2].IsNull() ? std::string() : fields[2].GetString();
++        if (!mapId || !entry)
++            continue;
++
++        _eventSummoned[mapId].push_back(EventSummonedBoss{ entry, source });
++        ++rows;
++    } while (result->NextRow());
++
++    TC_LOG_INFO("bots", "Loaded {} event-summoned boss row(s) over {} instance map(s) from world.instance_event_summoned: a boss "
++        "whose creature the instance script summons (no static spawn a clientless party could reach), excluded from a run's "
++        "full clear (roadmap items 205/210, decision r8)", rows, uint32(_eventSummoned.size()));
++
++    for (std::pair<uint32 const, std::vector<EventSummonedBoss>> const& map : _eventSummoned)
++        TC_LOG_INFO("bots", "  map {}: {} boss(es) excluded from a full clear - {}",
++            map.first, uint32(map.second.size()), EventSummonedText(map.first));
++}
++
+ void BotDungeonMgr::UpdatePuller(Player* bot, Run& run, uint32 now, bool movementOverridden)
+ {
+     if (!bot->IsAlive())
+@@ -887,7 +1254,6 @@ void BotDungeonMgr::UpdatePuller(Player* bot, Run& run, uint32 now, bool movemen
+ 
+                 run.Pack.clear();
+                 run.PackAlive.clear();
+-                run.PackCounted.clear();
+                 run.PackClearedLogged = false;
+                 run.PackClearedMs = 0;
+                 run.PackStartedMs = 0;
+@@ -1039,7 +1405,6 @@ void BotDungeonMgr::UpdatePuller(Player* bot, Run& run, uint32 now, bool movemen
+     ++run.Pulls;
+     run.Pack = std::move(pack);
+     run.PackAlive.clear();
+-    run.PackCounted.clear();
+     for (ObjectGuid const& guid : run.Pack)
+         run.PackAlive[guid] = true;
+     run.PackClearedLogged = false;
+@@ -2114,11 +2479,17 @@ void BotDungeonMgr::LeaveRun(ObjectGuid guid, Player* bot)
+                 return;
+ 
+     if (run.Ending)
+-        EndRun(run, BOT_DUNGEON_ENDED_COMPLETE);
++        EndRun(run, EndedReason(run));
+     else
+         EndRun(run, group ? "no member of the party is in its dungeon state any more" : "the group is gone");
+ }
+ 
++std::string const& BotDungeonMgr::EndedReason(Run const& run)
++{
++    static std::string const generic = BOT_DUNGEON_ENDED_COMPLETE;
++    return run.EndingReason.empty() ? generic : run.EndingReason;
++}
++
+ void BotDungeonMgr::EndRun(Run& run, std::string const& why)
+ {
+     uint32 const ranSeconds = run.StartedMs ? getMSTimeDiff(run.StartedMs, getMSTime()) / 1000 : 0;
+@@ -2190,7 +2561,7 @@ void BotDungeonMgr::Update()
+         // A run in its ending phase did not lose its party - it *finished* the
+         // dungeon and took the party out; its summary says so.
+         EndRun(run->second, run->second.Ending
+-            ? BOT_DUNGEON_ENDED_COMPLETE
++            ? EndedReason(run->second)
+             : "no member of the party is in its dungeon state any more (a member that never enters the world again cannot give its own place up)");
+     }
+ }
+diff --git a/src/server/game/Bots/BotDungeonMgr.h b/src/server/game/Bots/BotDungeonMgr.h
+index 15248e6147..f825d53061 100644
+--- a/src/server/game/Bots/BotDungeonMgr.h
++++ b/src/server/game/Bots/BotDungeonMgr.h
+@@ -158,6 +158,13 @@ public:
+     };
+     std::vector<RunStatus> GetRuns() const;
+ 
++    /// Load `world.instance_event_summoned` (map, entry, source_script): the bosses
++    /// a run's full clear excludes, because the instance script summons them and no
++    /// static spawn places them. Called once at world init (`BotMgr::Initialize`,
++    /// beside the guide routes, for the same reason - the table is a fact about
++    /// instance maps, not about a run), public for that call.
++    void LoadEventSummoned();
++
+ private:
+     BotDungeonMgr() = default;
+     ~BotDungeonMgr() = default;
+@@ -177,10 +184,30 @@ private:
+         /// transition, so the kill is logged once).
+         std::vector<ObjectGuid> Pack;
+         std::map<ObjectGuid, bool> PackAlive;
+-        /// The pack members already counted as killed. A creature that respawns
+-        /// under the party is reaped again but is still one member of the pack,
+-        /// so the run's kill count stays the pack's progress.
+-        std::set<ObjectGuid> PackCounted;
++        /// The run's *kill book* (roadmap items 205/210): what the party actually
++        /// killed in this instance, by guid - and not only what the puller
++        /// committed to. `CreditKillBook` credits the book, so a boss the *assist*
++        /// picked up is counted like one the pull opened on (item 210's recorded
++        /// defect: `kill 8 of the run` while 9+ creatures died, the boss with no
++        /// `killed '<name>'` line). `BookCounted` is what `run.Kills` has already
++        /// credited - a creature that respawns under the party is reaped again but
++        /// is still one kill - and `Lootable` is the credited corpses the party has
++        /// not looted yet (the loot half of item 205's credit → loot → leave, on
++        /// the corpses the book saw die rather than on the committed pack alone).
++        struct BookEntry
++        {
++            uint32 Entry = 0;
++            std::string Name;
++        };
++        std::map<ObjectGuid, BookEntry> Book;
++        std::set<ObjectGuid> BookCounted;
++        std::set<ObjectGuid> Lootable;
++        /// When the book last observed the party's surroundings and when the loot
++        /// pass last ran (`BOT_DUNGEON_BOOK_SCAN_MS` /
++        /// `BOT_DUNGEON_LOOT_INTERVAL_MS`). Both are per *run*, so a five-member
++        /// party scans and loots once a second, not five times a tick.
++        uint32 BookScanMs = 0;
++        uint32 LootScanMs = 0;
+         bool PackClearedLogged = false;
+         uint32 PackClearedMs = 0;
+         /// When the current pack was pulled, for the close-in watchdog.
+@@ -269,6 +296,20 @@ private:
+         /// The finder departure (and the return home) has been started for every
+         /// member: the run has nothing left to do but close and write its summary.
+         bool Departed = false;
++        /// *Why* the ending phase started, in its own words - carried into the run's
++        /// summary and into the finder departure's reason. A full clear (the run's
++        /// own decision, roadmap items 205/210) and the finder's own completion (the
++        /// fallback, and the bound below) are different facts and the record has to
++        /// say which one happened.
++        std::string EndingReason;
++        /// When the *finder's* own completion signal was first seen: the final
++        /// encounter's killing blow flips every member to `FINISHED_DUNGEON`. It is
++        /// no longer the trigger - a run whose final encounter died first keeps
++        /// clearing - but it is the clock for `Bot.Dungeon.CompletionGraceSeconds`,
++        /// the bound on a full clear that never comes.
++        uint32 FinderFinishedMs = 0;
++        /// The "keeps advancing" line is once per run.
++        bool FinderFinishedLogged = false;
+ 
+         // --- the compiled *dungeon* guide of this run's map (roadmap item 49's
+         // guide slice) -------------------------------------------------------
+@@ -328,20 +369,75 @@ private:
+     /// deaths the party took, and log the run's start line once.
+     void SyncRun(Player* bot, Run& run, uint32 now);
+ 
+-    /// The pack's own book: the kill lines, the loot ("everyone loots"), the
+-    /// "cleared the pack, moving to the next" line and the loot window that
+-    /// then ends the pack.
++    /// The pack's own book: the "cleared the pack, moving to the next" line and
++    /// the loot window that then ends the pack - plus the run's *kill book*
++    /// (roadmap items 205/210), which is credited whatever pack is open.
+     void UpdatePack(Player* bot, Run& run, uint32 now);
+ 
+-    /// Whether the finder has declared this run's dungeon *finished*: the
+-    /// `LFG_STATE_FINISHED_DUNGEON` every member is flipped to on the tick of the
+-    /// final encounter's killing blow. The trigger of the ending phase.
++    /// Observe what the party is fighting into the run's kill book (roadmap item
++    /// 210): every fightable creature of the instance within
++    /// `Bot.Dungeon.KillBookRadius` of the run's march anchor is recorded once, by
++    /// guid, with the entry and name it was first seen with. Throttled per run.
++    void ScanKillBook(Player* bot, Run& run, uint32 now);
++
++    /// Credit the book's dead creatures: `run.Kills`, the `killed '<name>'` line,
++    /// the guide's own `GuideKilled` entry, and the loot list. This *is* the kill
++    /// book of item 210 - the committed pack is credited like anything else in the
++    /// book, and the assist's own pickups with it.
++    void CreditKillBook(Player* bot, Run& run);
++
++    /// The party's own "everyone loots" over the book's credited corpses
++    /// (`BotLootMgr::LootCreature`), throttled per run. A corpse the *assist's*
++    /// fight left behind is looted like a pulled pack's, which is what makes item
++    /// 205's credit → loot → leave cover the last kill whatever killed it.
++    void LootKillBook(Player* bot, Run& run, uint32 now);
++
++    /// The finder's own completion signal: the `LFG_STATE_FINISHED_DUNGEON` every
++    /// member is flipped to on the tick of the final encounter's killing blow. No
++    /// longer the trigger of the ending phase (that is `FullClear`) - it is the
++    /// fallback for a map whose instance script has no boss list, and the clock for
++    /// `Bot.Dungeon.CompletionGraceSeconds`.
+     bool IsRunFinished(Player* bot) const;
+ 
+-    /// Start the ending phase: the run stops advancing but keeps its pack book
+-    /// alive, so the killing blow that ended the dungeon is still credited,
+-    /// logged and looted before the party leaves.
+-    void EnterEnding(Player* bot, Run& run, uint32 now);
++    /// Whether the run's dungeon is a *full clear* (roadmap items 205/210): every
++    /// boss encounter the map's instance script knows is DONE, minus the ones the
++    /// script summons - the map's `world.instance_event_summoned` rows, bosses
++    /// whose creature no static spawn places and which a clientless party can never
++    /// trigger. \a outDone, \a outTotal and \a outExcluded carry the numbers the
++    /// decision was made on, for the log. False when the map's script has no boss
++    /// list at all (the run cannot decide) and false while any required encounter
++    /// is unfinished.
++    bool FullClear(Player* bot, uint32& outDone, uint32& outTotal, uint32& outExcluded) const;
++
++    /// The run's completion decision (roadmap items 205/210): a full clear minus
++    /// the script's event-summoned bosses starts the ending phase. The finder's own
++    /// completion is the fallback (a map with no boss list) and the clock for the
++    /// grace that bounds a full clear that never comes, so a boss the party cannot
++    /// reach cannot hold the instance for ever either.
++    void UpdateCompletion(Player* bot, Run& run, uint32 now);
++
++    /// One event-summoned boss of a map: the creature entry and the source that
++    /// summons it (a script path and class, a `smart_scripts` row, or the reason
++    /// the boss cannot be reached at all) - the provenance that makes the row
++    /// checkable, the way every `local_sql_fixes` row carries its own.
++    struct EventSummonedBoss
++    {
++        uint32 Entry = 0;
++        std::string Source;
++    };
++
++    /// The event-summoned bosses of `mapId`, empty for a map with none.
++    std::vector<EventSummonedBoss> const& EventSummoned(uint32 mapId) const;
++
++    /// ... and their one-line rendering, for the completion lines: the map's own
++    /// set, named, or the fact that the map has no row at all.
++    std::string EventSummonedText(uint32 mapId) const;
++
++    /// Start the ending phase: the run stops advancing but keeps its book alive, so
++    /// the kill that completed the dungeon is still credited, logged and looted
++    /// before the party leaves. \a reason is the completion's own words - it is
++    /// what the summary and the finder departure carry.
++    void EnterEnding(Player* bot, Run& run, uint32 now, std::string const& reason);
+ 
+     /// The ending phase's own tick: hold while the last pack's loot window is
+     /// open, then have every member leave the finder group and be returned out of
+@@ -508,8 +604,17 @@ private:
+     void LeaveRun(ObjectGuid guid, Player* bot);
+     void EndRun(Run& run, std::string const& why);
+ 
++    /// What a run's summary line and its finder departure carry as the reason it
++    /// ended: the ending phase's own words when it has them (a full clear, or the
++    /// grace's bound on one), and the generic completion text otherwise.
++    static std::string const& EndedReason(Run const& run);
++
+     std::map<ObjectGuid, Run> _runs;          // group guid -> the run
+     std::map<ObjectGuid, ObjectGuid> _botRun; // bot guid   -> its run's group guid
++    /// The event-summoned bosses of every map that has rows in
++    /// `world.instance_event_summoned` (map id -> the rows). Loaded once, read by
++    /// `FullClear`.
++    std::map<uint32, std::vector<EventSummonedBoss>> _eventSummoned;
+     uint32 _nextPruneMs = 0;
+ };
+ 
+diff --git a/src/server/game/Bots/BotMgr.cpp b/src/server/game/Bots/BotMgr.cpp
+index 6a4fc820dd..a09107ccca 100644
+--- a/src/server/game/Bots/BotMgr.cpp
++++ b/src/server/game/Bots/BotMgr.cpp
+@@ -134,6 +134,11 @@ void BotMgr::Initialize()
+     // can put a Questing bot in the world even when auto-spawn is off.
+     sBotGuideMgr->Load();
+ 
++    // The event-summoned bosses a dungeon run's full clear excludes (roadmap
++    // items 205/210): `world.instance_event_summoned`, a fact about instance maps,
++    // so it is loaded once here beside the routes rather than per run.
++    sBotDungeonMgr->LoadEventSummoned();
++
+     // Load the compiled ability rotations (M4) for the same reason.
+     sBotRotationMgr->Load();
+     sBotTalentMgr->Load();
+diff --git a/src/server/worldserver/worldserver.conf.dist b/src/server/worldserver/worldserver.conf.dist
+index 9170c85501..24614dcc28 100644
+--- a/src/server/worldserver/worldserver.conf.dist
++++ b/src/server/worldserver/worldserver.conf.dist
+@@ -5709,6 +5709,33 @@ Bot.ChromieTime.Expansion = "df"
+ #        chat only: the run's own behaviour does not change with it.
+ #        Default:     1
+ #
++#    Bot.Dungeon.KillBookRadius
++#        Roadmap items 205/210, the run's *kill book*. How far from the run's
++#        march anchor (its puller, or the human in the party) the run observes
++#        what the party is fighting, in yards. Every fightable creature seen there
++#        is recorded once and credited when its corpse appears - the run's kill
++#        book is the map-wide set of what the *party* killed, not the pack the
++#        puller committed to. That is the point: an LFG party's assist picks its
++#        own targets, and a boss it picked up used to die uncounted (`kill 8 of
++#        the run` while 9+ creatures died, with no `killed '<name>'` line for the
++#        fight that ended the dungeon). The default is the pull's own reach, so
++#        the book sees at least everything a pull could have committed. 0 turns
++#        the book off, which restores the pack-scoped credit (the control arm).
++#        Default:     60
++#
++#    Bot.Dungeon.CompletionGraceSeconds
++#        How long a run keeps clearing *after* the finder's own completion signal
++#        (the final encounter's killing blow flips every member to
++#        `FINISHED_DUNGEON`) before it leaves without a full clear. The run's
++#        completion is its own decision - a full clear of the map's boss
++#        encounters minus the ones the instance script summons
++#        (`world.instance_event_summoned`) - and the finder's flip is no longer
++#        the trigger, so a boss the party cannot reach would otherwise hold the
++#        instance for ever. With the grace spent the run leaves anyway, names the
++#        encounters it could not finish in its summary, and says it was not a full
++#        clear. 0 disables the bound (hold until the full clear).
++#        Default:     300
++#
+ #    Bot.Dungeon.WipeDeaths
+ #        Roadmap item 218, the run's *wipe* policy. How many members of a run may
+ #        be dead on the run's own map at once before the run treats it as a wipe
+@@ -5789,6 +5816,8 @@ Bot.Dungeon.PackProbes = 8
+ Bot.Dungeon.PullTimeoutSeconds = 25
+ Bot.Dungeon.GuideWalkTimeoutSeconds = 60
+ Bot.Dungeon.GuideChat = 1
++Bot.Dungeon.KillBookRadius = 60
++Bot.Dungeon.CompletionGraceSeconds = 300
+ Bot.Dungeon.WipeDeaths = 3
+ Bot.Dungeon.WipeRegroupRadius = 10
+ Bot.Dungeon.WipeRecoverySeconds = 90
