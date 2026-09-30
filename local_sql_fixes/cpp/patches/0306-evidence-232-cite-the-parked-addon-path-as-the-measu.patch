@@ -1,0 +1,32 @@
+From 912a058716f7947cb91f72d3782c83517e4286ea Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Wed, 30 Sep 2026 07:32:56 -0700
+Subject: [PATCH] evidence(232): cite the parked-addon path as the measured
+ reason /sd never answered
+
+---
+ docs/evidence/232-swap-gate/EVIDENCE.md | 11 +++++++----
+ 1 file changed, 7 insertions(+), 4 deletions(-)
+
+diff --git a/docs/evidence/232-swap-gate/EVIDENCE.md b/docs/evidence/232-swap-gate/EVIDENCE.md
+index c606a92f49..8d27322bbe 100644
+--- a/docs/evidence/232-swap-gate/EVIDENCE.md
++++ b/docs/evidence/232-swap-gate/EVIDENCE.md
+@@ -112,10 +112,13 @@ past it was reached, because the fixture never got a health spread to work with:
+ 
+ * `swaps its heal` = **0**, `heal swap:` = **0** - there was no decision to make.
+ * The damage stream that was supposed to hold the spread never landed: the `SwapDamage` addon
+-  (`stacks/swapgate232/client/_retail_/Interface/AddOns/SwapDamage/`, written for this slice) was not
+-  loaded by the client - `client.sh launch` parks the third-party addon set (166 addons →
+-  `Interface/AddOns.disabled`) and a newly added one is not enabled by default - and `/run LoadAddOn…`
+-  printed nothing that reached the server. And after ~14:29 the client's typed input stopped reaching
++  (written for this slice into `client/_retail_/Interface/AddOns/SwapDamage/`) was **parked by the
++  launcher** - it is in `client/_retail_/Interface/AddOns.disabled/SwapDamage` (the file and its
++  `.toc` are in `assets/`, `assets/addon-parking.txt` names the directory) - because `client.sh launch`
++  parks the third-party addon set (`addons: parked 166 third-party addon(s) ->
++  Interface/AddOns.disabled`) and the parking sweep takes everything that was not there before. A
++  parked addon cannot answer `/sd`, and `/run LoadAddOn…` printed nothing that reached the server. And
++  after ~14:29 the client's typed input stopped reaching
+   the server altogether: `logs/worldserver/GM.log` holds exactly two commands for the whole session
+   (`go xyz …` and `cheat god on`), and neither `/sd on` nor the `/run TargetByName(…) … .damage …`
+   recipe that followed them left a single `Command: damage` line. So the "living member at least

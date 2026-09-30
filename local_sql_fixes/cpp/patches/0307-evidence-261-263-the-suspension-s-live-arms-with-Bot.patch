@@ -1,0 +1,435 @@
+From 8f6cc2f5fe10381a262b2ec9e7725a4068b428b8 Mon Sep 17 00:00:00 2001
+From: wow-slice <slice@localhost>
+Date: Wed, 30 Sep 2026 11:52:25 -0700
+Subject: [PATCH] evidence(261/263): the suspension's live arms with
+ Bot.Follow.Enabled = 1 - the hold opens and the party stops following (0
+ 'starts following' in either hold window), both ends of the hold measured
+ (she returns inside the radius -> the release line and the anchor returns;
+ the 180 s wait + 30 s grace run out -> the run stands down and its five
+ members leave), on a run crafted straight into characters.lfg_data (state 5,
+ not 4) so the Dungeon Finder panel is never touched
+
+---
+ docs/evidence/leasharms261/EVIDENCE.md  | 328 ++++++++++++++++++++++++
+ docs/evidence/leasharms261/fixture.sql  |  60 +++++
+ docs/evidence/leasharms261/grant_go.sql |   9 +
+ 3 files changed, 397 insertions(+)
+ create mode 100644 docs/evidence/leasharms261/EVIDENCE.md
+ create mode 100644 docs/evidence/leasharms261/fixture.sql
+ create mode 100644 docs/evidence/leasharms261/grant_go.sql
+
+diff --git a/docs/evidence/leasharms261/EVIDENCE.md b/docs/evidence/leasharms261/EVIDENCE.md
+new file mode 100644
+index 0000000000..08f03e961f
+--- /dev/null
++++ b/docs/evidence/leasharms261/EVIDENCE.md
+@@ -0,0 +1,328 @@
++# EVIDENCE — slice `leasharms261`: item 261/263's live arms against the suspension, with `Bot.Follow.Enabled = 1`
++
++Slice `stacks/leasharms261`, branch `slice/leasharms261`, cut from `bots` at **`770c0211930c`** (the
++commit that promoted patch 0301, "the human leash suspends the follow layer while it holds",
++`6f7acf8dc5` + its two evidence commits). Worktree `stacks/leasharms261/tree`.
++
++**The point of this run**: `slice/leashanchor` proved the suspension *in the binary* but never ran a
++live arm (its Dungeon Finder queue never fired), and `leashverify`/`leashverify2` ran arms B/C/D of the
++**pre-suspension** code with `Bot.Follow.Enabled = 0`. This slice runs the leash's two shapes against the
++shipped default, `Bot.Follow.Enabled = 1`, on the UI-free route the parked evidence itself recommended.
++
++**Result: everything asked for is measured live, in one run, on one party, with `Bot.Follow.Enabled = true`.**
++
++| # | what | frozen evidence |
++|---|---|---|
++| 1 | the hold **opens** and the party stops following | line 9251 + the four `stops following` lines; **0** `starts following` in the 150-line hold window |
++| 2a | **she comes back inside the radius** - the hold clears, the anchor returns | line 9401 (the release) + the four party-state lines + `starts following 'Amelia'` ×4 + the guide walk re-issued |
++| 2b | **the wait/grace path runs out** - the run stands down | line 10398 (the announcement at 180 s), line 10455 (the stand-down after 210 s), the five-member roll-out to map 0 |
++
++`RestartCount 0`, no assertion, no `Missing name`, no crash in the window (§7).
++
++## 0. Binary proof (the running process has the suspension)
++
++```
++binary : TrinityCore rev. 770c0211930c 2026-09-30 11:30:32 -0700 (bots branch) (Linux, x86_64, Release, Static)
++docker exec wow-leasharms261-worldserver grep -ac "follow layer's anchor on" /usr/local/bin/worldserver        -> 1
++docker exec wow-leasharms261-worldserver grep -ac "the run stood down on its human leash" /usr/local/bin/worldserver -> 1
++grep -a -o "the run's human leash has the follow layer's anchor on '{}' \*suspended\*[^\"]\{0,90\}" /usr/local/bin/worldserver
++ -> the run's human leash has the follow layer's anchor on '{}' *suspended* - for as long as the hold lasts the party holds where it stands instead of walking back o
++```
++
++And the running process said the value out loud, on the hold's own transition
++(`(Bot.Follow.Enabled = true)` = the shipped default the slice conf carries at line 4428).
++
++## 1. The fixture — how the run was stood up without the Dungeon Finder UI
++
++The parked slice's own §6 named the route: **craft the run's state in the `characters` DB and let the
++manager pick it up**. The Dungeon Finder panel of this client build cannot tick a specific dungeon from
++pixel clicks (the drawn row is not the hit row - the tooltip at the Stockade's drawn y says "You may not
++queue for this dungeon"), so nothing here touches the panel.
++
++Steps, verbatim (`<slice>` = `leasharms261`, all from the repo root):
++
++```bash
++# 1. park the four bots so they cannot overwrite their crafted rows on the next shutdown-save
++wow_stack op=console slice=leasharms261 command="bots logout Haiden"    # then Conjurus, Nolen, Hadrian
++
++# 2. the run itself, straight into the slice's characters DB
++#    (the file is stacks/leasharms261/fixture/fixture.sql, committed with this evidence)
++docker exec -i wow-leasharms261-db mysql -uroot -ptrinitycore characters < stacks/leasharms261/fixture/fixture.sql
++#      groups        guid 1, leaderGuid 2 (Amelia), groupType 12 = GROUP_FLAG_LFG|GROUP_FLAG_LFG_RESTRICTED
++#                    (what Group::ConvertToLFG writes), lootMethod 5, difficulty 1
++#      group_member  (1,{2,22,23,12,11}) - Amelia 5 (leader|healer), Haiden 2 (tank), rest damage
++#      lfg_data      (1, 12, 5)    <- dungeon 12 = Stormwind Stockade, state 5 = LFG_STATE_DUNGEON
++#      characters    2/11/12/22/23 -> map 34 at (66.8395, 0.820416, -22.9799), instance_id 0, online 0
++# 3. the one RBAC grant the fixture needs (auth DB) - so the human's own client can place her (see 2a)
++docker exec -i wow-leasharms261-db mysql -uroot -ptrinitycore auth < stacks/leasharms261/fixture/grant_go.sql
++#      rbac_account_permissions (accountId 1, permissionId <'Command: go'>, granted 1, realmId -1)
++# 4. reboot: GroupMgr::LoadGroups resurrects it out of the DB
++wow_stack op=down slice=leasharms261 && wow_stack op=up slice=leasharms261
++#      boot: ">> Loaded 1 group definitions in 1 ms" / ">> Loaded 5 group members in 0 ms"
++# 5. bring the four bots back (they were parked, so the auto-login pool leaves them alone)
++wow_stack op=console slice=leasharms261 command="bots login Conjurus"    # then Haiden, Nolen, Hadrian
++# 6. the human's own client
++wow_client op=launch slice=leasharms261 ; wow_client op=enter-world slice=leasharms261
++```
++
++**`lfg_data.state` is 5, not 4** - and this is the one line that decides whether the fixture works at
++all. `LFG.h` leaves a gap where the commented-out `LFG_STATE_BOOT` was:
++`NONE 0, ROLECHECK 1, QUEUED 2, PROPOSAL 3, DUNGEON = 5, FINISHED_DUNGEON 6, RAIDBROWSER 7`; only 5 and 6
++are honoured by `LFGMgr::_LoadFromDB` and everything else is silently ignored. The first attempt used the
++parked evidence's "state = 4" and the bots came up with `LFG state 'none'`, the run undriven and
++`Instance runs driven ...: 0`.
++
++What the resurrected run looks like once a bot ticks - `BotDungeonMgr::IsDrivingRun` true (the group is
++an LFG group, the member's LFG state is `dungeon`, and the map it stands on is that dungeon's):
++
++```
++Bot 'Conjurus' is inside instance map 34 (LFG state 'dungeon'); holding guide route ... - no step skips, no cursor write, no moves
++Bot 'Conjurus' is inside instance map 34 and is the run's puller (the party's tank): it follows nobody and advances the party into the instance (guide route held)
++Bot 'Conjurus': the run of group Party-0-000000000001 is on map 34 - its entrance (the point a wipe re-forms the party at) is (66.8, 0.8, -23.0)
++Bot 'Conjurus' is in a dungeon run: group Party-0-000000000001, LFG dungeon 12, map 34, 1 member(s), puller 'Conjurus' (Bot.Dungeon.Goal.Enabled = 1)
++Bot 'Conjurus': the run's landing point is (66.8, 0.8, -23.0) on map 34 - no fightable creature has it inside its own aggro radius, ...
++Bot 'Conjurus': the run's *entry settle* is open - the party holds at its landing point until every live member has landed and woken up ...
++Dungeon guide loaded for instance map 34: 'Dungeon Guides\Classic Dungeons\The Stormwind Stockade' (zygor), 47 step(s), 6 kill step(s), 22 tactic line(s)
++Bot 'Conjurus': the run's entry settle is over - 1 of 1 live member(s) are on map 34 and awake; the party may advance now
++Bot 'Conjurus' walks the party to guide step 1 ('objective', objective floor 1) at (145.5, 0.7) - 79 yd to go (0 step(s) of the guide's order followed so far)
++```
++
++**Party**: `Amelia` (guid 2, level 17 paladin, account `1#1`, the client) + `Haiden` (22), `Conjurus`
++(23), `Nolen` (12), `Hadrian` (11) - the same five characters the earlier leash arms used. The run's
++puller is whoever `BotLfgMgr::IsPartyTank` names first; a crafted group carries no LFG roles, so that is
++its spec fallback, and `Nolen` (monk, spec 268 = Brewmaster) precedes `Conjurus` (warrior, spec 73 =
++Protection). The first bot to log in made `Conjurus` the puller and the run started under him; once
++`Nolen` logged in the tick re-resolved the puller to `Nolen` and the run went on - the leash is measured
++from whoever `run.Tank` is, and every call line names the distance it used.
++
++**Fixture conf: nothing at all was changed.** `Bot.Follow.Enabled = 1` is the slice conf's own line
++(`stacks/leasharms261/configs/worldserver.conf:4428`); `HumanLeashYards 15`, `HumanLeashWaitSeconds 180`,
++`HumanLeashGraceSeconds 30`, `HumanLeashCallSeconds 10`, `EntrySettleTimeoutSeconds 60`,
++`MaxLevelDelta 3`, `WipeRecoverySeconds 90`, `WipeMaxRecoveries 2` are all at their code defaults. The
++only fixture-only DB grant is the single `Command: go` permission in step 3 (account 1 already carries
++SecurityLevel 3; its role 192 owns every `.bots` command but not `Command: go`). No server code was
++touched: `git -C stacks/leasharms261/tree status` is clean apart from this evidence and the fixture SQL.
++
++## 2. Arm 1 — the hold OPENS with `Bot.Follow.Enabled = 1`, and the party stops following
++
++`Server.log` lines 9246-9262 (the hold runs 9251 → 9400):
++
++```
++Bot 'Amelia' is alive again in the dungeon run of group Party-0-000000000001
++BotAI: 'Nolen' starts following 'Amelia' (distance 2)
++BotAI: 'Nolen' follows in slot 1/4 (chase angle 2.88 rad, tolerance 0.026)
++Bot 'Nolen' is inside instance map 34; following 'Amelia' (the group leader; guide route held)
++Bot 'Nolen': the run's human leash has the follow layer's anchor on 'Amelia' *suspended* - for as long as the hold lasts the party holds where it stands instead of walking back onto her, so the leash's wait can accumulate (Bot.Follow.Enabled = true)
++Bot 'Nolen': the run's party is strung out - 'Amelia' is 70 yd back, 4 of 5 member(s) within 30 yd (map 34)
++BotAI: 'Haiden' stops following
++BotAI: 'Conjurus' stops following
++BotAI: 'Hadrian' stops following
++BotAI: 'Nolen' stops following
++```
++
++The frame order is the whole mechanism: the follow layer *had* found her as its anchor - the line just
++above the engage says `following 'Amelia' (the group leader)` - the hold opened on the same tick, and the
++four bots dropped the anchor with it. **She is the human, `Bot.Follow.Enabled = true`, and the layer
++stands down because `HumanLeashHolds` says so, not because the key is off.**
++
++**The absence of follow-walk behaviour while it holds:**
++
++```
++grep -c "starts following"   in the window 9252-9400 : 0
++grep -c "stops following"    in the window            : 4     (the four lines above, at the engage)
++grep -c "walks the party"    in the window            : 0     (the walk the hold gates is not re-issued)
++```
++
++and the leash's own calls never lose the distance they are calling from - four of them, one every
++`Bot.Dungeon.HumanLeashCallSeconds = 10`, alternating, **all four reading 70 yd**:
++
++```
++Bot 'Nolen' (tank) says in the dungeon run's party chat (the human leash: calling her back - 'Amelia' is 70 yd behind the puller, past Bot.Dungeon.HumanLeashYards = 15): Follow me, Amelia
++Bot 'Nolen' (tank) says in the dungeon run's party chat (the human leash: calling her back - 'Amelia' is 70 yd behind the puller, past Bot.Dungeon.HumanLeashYards = 15): This way, Amelia
++Bot 'Nolen' (tank) says in the dungeon run's party chat (the human leash: calling her back - 'Amelia' is 70 yd behind the puller, past Bot.Dungeon.HumanLeashYards = 15): Follow me, Amelia
++Bot 'Nolen' (tank) says in the dungeon run's party chat (the human leash: calling her back - 'Amelia' is 70 yd behind the puller, past Bot.Dungeon.HumanLeashYards = 15): This way, Amelia
++```
++
++**That 70 yd never moving is the measurement.** On the pre-suspension code every one of those intervals
++ended with the party walking back onto her - `leashverify2` §6 counted 8 535 `starts following 'Amelia'`
++lines and ten `walks the party` lines frozen at 48-49 yd in one Stockade run, because each re-approach
++dropped her inside the leash and `ResetHumanLeash` cleared the wait silently. Here the distance is frozen
++for the whole hold and the calls keep their yardstick. For scale, the frame between the two holds
++(lines 9402-10067, the released interval) contains **323** `starts following 'Amelia'` lines and the two
++ticks around her login another **2**; both hold windows contain **0**, and 0 come after the stand-down.
++
++She got there by logging in: the run was already four pulls in, at the party's `(139.4, -1.3, -24.7)`,
++while her character row put her at the run's own landing point `(66.8, 0.8, -23.0)`.
++
++Client-side, `client-evidence/20260930-114632-01-emelia-in-world-hold-open.png` shows the leash's calls
++in the human's own chat frame while the harness addon's dump on the same screen reads the party's LFG
++state:
++
++```
++GetLFGMode(1) lfgparty/teleport GetPartyLFGID 12
++GetLFGRoles true,false,true,false
++06:46 [Party] [Nolen]: Follow me, Amelia
++06:46 [Party] [Nolen]: This way, Amelia
++06:46 [Party] [Nolen]: Follow me, Amelia
++```
++
++## 3. End (a) — she comes back inside the radius, and the anchor RETURNS
++
++She was brought back inside `Bot.Dungeon.HumanLeashYards` by her own client: `.go xyz 131.4 -1.1 -24.7 34 0`
++typed into her chat (`wow_client op=type`), a point 8 yd short of the puller's live position
++`(139.4, -1.3, -24.7)` read with `wow_stack op=console ... command="bots position Nolen"`. The server's own
++GM log makes the command and the position it moved her from unambiguous:
++
++```
++stacks/leasharms261/logs/worldserver/GM.log:
++2026-09-30_18:46:40 Command: go xyz 131.4 -1.1 -24.7 34 0 [Player: Amelia (Player-1-00000002) (Account: 1) X: 66.8395 Y: 0.820416 Z: -23.063246 Map: 34 (Stormwind Stockade) Area: 717 (The Stockade) Zone: Unknown ...]
++```
++
++`Server.log` 9401-9413, the tick after it:
++
++```
++Bot 'Nolen': the run's human leash has released - the follow layer's anchor on 'Amelia' is *back* and the party walks behind her again (Bot.Follow.Enabled = true)
++Bot 'Nolen' walks the party to guide step 3 ('objective', objective floor 1) at (113.0, -91.1) - 94 yd to go (9 step(s) of the guide's order followed so far)
++Bot 'Nolen': the run's party is gathered - 5 of 5 member(s) within 30 yd (map 34, pack none)
++BotAI: 'Haiden' starts following 'Amelia' (distance 2)
++BotAI: 'Haiden' follows in slot 2/4 (chase angle 3.40 rad, tolerance 0.026)
++Bot 'Haiden' is inside instance map 34; following 'Amelia' (the group leader; guide route held)
++BotAI: 'Conjurus' starts following 'Amelia' (distance 2)
++BotAI: 'Conjurus' follows in slot 3/4 (chase angle 3.93 rad, tolerance 0.026)
++Bot 'Conjurus' is inside instance map 34; following 'Amelia' (the group leader; guide route held)
++BotAI: 'Hadrian' starts following 'Amelia' (distance 2)
++BotAI: 'Hadrian' follows in slot 0/4 (chase angle 2.36 rad, tolerance 0.026)
++Bot 'Hadrian' is inside instance map 34; following 'Amelia' (the group leader; guide route held)
++BotAI: 'Nolen' starts following 'Amelia' (distance 2)
++BotAI: 'Nolen' follows in slot 1/4 (chase angle 2.88 rad, tolerance 0.026)
++Bot 'Nolen' is inside instance map 34; following 'Amelia' (the group leader; guide route held)
++```
++
++One line, four consequences: the hold clears, the *walk the hold was gating* is re-issued (guide step 3,
++94 yd to go - it is the next `walks the party` line after the engage and there is no other), the run
++measures `5 of 5 member(s) within 30 yd`, and every bot's follow layer re-acquires her as the anchor. The
++suspension lasted exactly as long as the hold.
++
++Her move is also readable from the leash's own yardstick: the next hold's calls all read **15 yd** where
++this hold's all read **70 yd**, and the party did not move during the hold (0 `starts following`, 0
++`walks the party`, distance frozen at 70).
++
++## 4. Arm 2 — the hold opens again, as the run walks away from her
++
++Released, the run resumed (step 3 at `(113.0, -91.1)`, 94 yd) and left her standing where the teleport
++had put her. The same party and the same binary re-entered the hold, `Server.log` 10068-10076:
++
++```
++Bot 'Nolen': the run's human leash has the follow layer's anchor on 'Amelia' *suspended* - for as long as the hold lasts the party holds where it stands instead of walking back onto her, so the leash's wait can accumulate (Bot.Follow.Enabled = true)
++BotAI: 'Haiden' stops following
++BotAI: 'Conjurus' stops following
++BotAI: 'Hadrian' stops following
++BotAI: 'Nolen' stops following
++```
++```
++grep -c "starts following"   in the window 10069-10397 : 0
++grep -c "walks the party"    in the window              : 0
++grep -c "calling her back"   in the window              : 17   (all 17 read "is 15 yd behind the puller")
++```
++
++This hold was then left entirely alone - no input of any kind to her client - for its whole 210 s.
++
++## 5. Arm D — the announcement, the grace, and the run's own stand-down
++
++180 s in, the run's last word, in party chat (`Server.log` 10398):
++
++```
++Bot 'Nolen' (tank) says in the dungeon run's party chat (the human leash: giving up after 180 s of holding ('Amelia' is 15 yd behind the puller, past Bot.Dungeon.HumanLeashYards = 15) - her grace of Bot.Dungeon.HumanLeashGraceSeconds = 30 s starts now): Amelia appears to be away - I am giving up and leaving the dungeon.
++```
++
++The grace was then left to pass with her exactly where she stood (nothing moved her, so the give-up was
++not voided), and at 210 s the run stood down and took its own exit (`Server.log` 10455-10508):
++
++```
++Bot 'Nolen': the run stood down on its human leash: 'Amelia' stayed more than Bot.Dungeon.HumanLeashYards = 15 yd behind the puller (she was 15 yd back when the grace ended) for 210 s and did not move at all during the 30 s grace that followed the announcement (Bot.Dungeon.HumanLeashWaitSeconds = 180, HumanLeashGraceSeconds = 30) - its 5 member(s) leave the finder group and are sent out of instance map 34
++LFGScripts::OnRemoveMember [Party-0-000000000001]: remove [Player-1-00000002] Method: 0 Kicker: [0000000000000000] Reason: the run stood down on its human leash: ...
++Bot 'Amelia' left the dungeon run Party-0-000000000001 (the run stood down on its human leash: 'Amelia' stayed more than Bot.Dungeon.HumanLeashYards = 15 yd behind the puller (she was 15 yd back when the grace ended) for 210 s and did not move at all during the 30 s grace that followed the announcement (Bot.Dungeon.HumanLeashWaitSeconds = 180, HumanLeashGraceSeconds = 30)), without the deserter: deserter aura no -> removed, random-dungeon cooldown no -> removed, and the teleport the roll-out started is in flight - left for `BotMgr::AcknowledgeTeleport` to finish (`SendBotOutOfInstance` re-checks once it lands). It is free to be picked by another fill.
++Bot 'Hadrian' left the dungeon run Party-0-000000000001 (the run stood down on its human leash: ...) ...
++Bot 'Nolen'   left the dungeon run Party-0-000000000001 (the run stood down on its human leash: ...) ...
++Bot 'Haiden'  left the dungeon run Party-0-000000000001 (the run stood down on its human leash: ...) ...
++Bot 'Conjurus' left the dungeon run Party-0-000000000001 (the run stood down on its human leash: ...) ...
++Player Amelia is being teleported out. Current Map 34 - Expected Map 0 (the map's own exit trigger at -8766.11, 845.499, 87.9952)
++instance run: 4 pull(s), 0 death(s) - group Party-0-000000000001 on LFG dungeon 12 map 34, 352 s, 31 creature(s) killed (the group is gone); the party is out of the run
++```
++
++All five members left the finder group, the human's own client was returned to Stormwind City through the
++map's own exit trigger, and the run closed with its own summary line.
++
++Client-side, `client-evidence/20260930-115125-03-stand-down.png` is the human's screen after it:
++
++```
++06:49 [Party] [Nolen]: This way, Amelia
++06:49 [Party] [Nolen]: Follow me, Amelia
++06:49 [Party] [Nolen]: Amelia appears to be away - I am giving up and leaving the dungeon.
++You are no longer queued.
++GetLFGMode(1) nil/nil GetPartyLFGID nil
++```
++
++with the minimap back on `Stormwind City` and her own quest log drawn again.
++
++## 6. What could not be produced
++
++Nothing in the brief's acceptance is missing: both ends of the hold were produced, each frozen, in one
++live run with `Bot.Follow.Enabled = 1`. Three honest caveats about *how*:
++
++1. **Her return (2a) was a GM teleport, not a walk.** She was placed 8 yd from the puller with `.go xyz`
++   rather than walking the ~65 yd back through the instance. The measured quantity is a pair
++   (`bot->GetDistance(member)`, `BotDungeonMgr.cpp:2859`), and the release's own line and the four
++   party-state lines are the mechanism under test - but a reader should know the fixture moved her, not
++   her own key presses. (The earlier arms used a held movement key for this; at 65-70 yd through a
++   corridor whose camera yaw the harness cannot read, the deterministic tool won.)
++2. **The grace *voided by movement* was not run.** `leashverify2` §5b measured that end on the
++   pre-suspension code (`Bot.Follow.Enabled = 0`); reproducing it here would have needed a second 210 s
++   hold plus an input at exactly the announcement, and it is not one of this brief's two ends. The
++   stand-down end (§5) is the one this slice produced, and the leash's own give-up machinery is the same
++   `HoldHumanLeash` in both.
++3. **The puller re-resolved mid-session** (`Conjurus` first, then `Nolen` once he logged in) because a
++   crafted group carries no LFG roles and `BotLfgMgr::IsPartyTank` fell back to the specialization. Both
++   holds were driven by `Nolen`; every call line names the distance it measured, so no reading depends on
++   which of the two was `run.Tank`.
++
++## 7. Health of the window
++
++```
++RestartCount                          : 0   (docker inspect wow-leasharms261-worldserver)
++"World initialized" in the arms window: 1   (one process, no crash-restart)
++"Missing name"                        : 0
++"Assertion" / assertion-failed        : 0
++crash markers (terminate/segfault/core): 0
++server uptime at the end              : 7 minutes, rev. 770c0211930c
++instance run summary                  : 4 pull(s), 0 death(s), 0 dead party members, 31 creature(s) killed
++```
++
++## 8. Raw windows and commands (where every quoted line lives)
++
++All line numbers are of the raw session log, 10 700 lines of `Server.log` saved as
++`logs/worldserver/Server.log.arms-window` (kept with the stack's logs, i.e. after
++`./stack.sh rm leasharms261` it is `stacks/leasharms261-logs-<stamp>/worldserver/Server.log.arms-window`;
++a copy for the working session sat at `stacks/leasharms261/evidence/Server.log.arms`):
++
++| lines | what |
++|---|---|
++| 9246-9262 | arm 1: the anchor found, the engage, the four `stops following` |
++| 9251-9400 | hold 1's window: 0 `starts following`, 0 `walks the party`, 4 calls all at 70 yd |
++| 9401-9413 | end (a): the release, the walk re-issued, the four party-state lines |
++| 10068-10076 | arm 2: the second engage + the four `stops following` |
++| 10069-10397 | hold 2's window: 0 `starts following`, 0 `walks the party`, 17 calls all at 15 yd |
++| 10398 | the 180 s announcement (party chat) |
++| 10455-10508 | the stand-down, the five-member roll-out, `Player Amelia is being teleported out ... Expected Map 0`, the run summary |
++
++* `logs/worldserver/Server.log.pre-client` - the log as it stood when the client was launched (3 330 lines,
++  4 `starts following` lines - all four the party following the *puller*, none the human - and no hold yet).
++* This file: `docs/evidence/leasharms261/EVIDENCE.md` on branch `slice/leasharms261` (commit `f91ba5f525`,
++  the only commit on top of `770c021193`), plus a copy kept with the stack's logs
++  (`stacks/leasharms261-logs-<stamp>/client-evidence/EVIDENCE.md`).
++* `docs/evidence/leasharms261/fixture.sql`, `docs/evidence/leasharms261/grant_go.sql` - the fixture, byte
++  for byte as it was applied.
++* `stacks/leasharms261/client-evidence/` (kept as `<logs-dir>/client-evidence/`) - the client's own
++  screenshots: `…-00-character-list.png` (Amelia selected), `…-01-emelia-in-world-hold-open.png` (arm 1,
++  the calls in her chat frame), `…-02-hold-reopened-15yd.png` (the re-opened hold), `…-03-stand-down.png`
++  (§5) - and a copy of this evidence file.
+diff --git a/docs/evidence/leasharms261/fixture.sql b/docs/evidence/leasharms261/fixture.sql
+new file mode 100644
+index 0000000000..ccfa3a9c7b
+--- /dev/null
++++ b/docs/evidence/leasharms261/fixture.sql
+@@ -0,0 +1,60 @@
++-- ---------------------------------------------------------------------------
++-- leasharms261 fixture (characters DB): a Dungeon Finder run of Stormwind
++-- Stockade (LFG dungeon 12, map 34, difficulty 1) with the human 'Amelia'
++-- (guid 2, account 1#1) as the party leader - crafted directly, because the
++-- Dungeon Finder panel of this client build will not tick a specific dungeon
++-- from pixel clicks (docs/evidence/leashanchor/EVIDENCE.md sec.6).
++--
++-- The core resurrects it exactly as it resurrects any run a restart left
++-- behind: GroupMgr::LoadGroups -> Group::LoadGroupFromDB sees GROUP_FLAG_LFG
++-- in groups.groupType and calls LFGMgr::_LoadFromDB with the JOINed lfg_data
++-- row (dungeon + state), then Group::LoadMemberFromDB ->
++-- LFGMgr::SetupGroupMember gives every member the group's state and dungeon.
++-- With all five character rows standing on map 34 the run's own map, the
++-- manager drives it (BotDungeonMgr::IsDrivingRun) as soon as a bot ticks.
++--
++-- Applied while the four bots are parked (.bots logout) so nothing overwrites
++-- the positions on the next shutdown-save.
++-- ---------------------------------------------------------------------------
++DELETE FROM `groups`;
++DELETE FROM group_member;
++DELETE FROM lfg_data;
++
++INSERT INTO `groups`
++  (guid, leaderGuid, lootMethod, looterGuid, lootThreshold,
++   icon1, icon2, icon3, icon4, icon5, icon6, icon7, icon8,
++   groupType, difficulty, raidDifficulty, legacyRaidDifficulty, masterLooterGuid, pingRestriction)
++VALUES
++  (1, 2, 5, 0, 2,
++   UNHEX(REPEAT('00',16)), UNHEX(REPEAT('00',16)), UNHEX(REPEAT('00',16)), UNHEX(REPEAT('00',16)),
++   UNHEX(REPEAT('00',16)), UNHEX(REPEAT('00',16)), UNHEX(REPEAT('00',16)), UNHEX(REPEAT('00',16)),
++   12, 1, 14, 3, 0, 0);
++--  12 = GROUP_FLAG_LFG | GROUP_FLAG_LFG_RESTRICTED (what Group::ConvertToLFG writes)
++--   5 = PERSONAL_LOOT (ConvertToLFG's own loot method)
++--   1 = the LFG dungeon 12's DifficultyID (LFGDungeons.db2), 14/3 = the schema defaults
++
++-- the party: Amelia (the human, group leader, LFG role leader|healer = 5),
++-- Haiden, Conjurus (Protection-spec warrior -> the run's puller, see
++-- BotLfgMgr::IsPartyTank's spec fallback), Nolen, Hadrian
++INSERT INTO group_member (guid, memberGuid, memberFlags, subgroup, roles) VALUES
++  (1,  2, 0, 0, 5),
++  (1, 22, 0, 0, 2),
++  (1, 23, 0, 0, 0),
++  (1, 12, 0, 0, 8),
++  (1, 11, 0, 0, 8);
++
++-- the finder's own record of the run: dungeon 12 in state 5 = LFG_STATE_DUNGEON
++-- (LFG.h: LFG_STATE_NONE 0, ROLECHECK 1, QUEUED 2, PROPOSAL 3, DUNGEON = 5 - the
++-- 4 is taken by the commented-out LFG_STATE_BOOT - FINISHED_DUNGEON 6,
++-- RAIDBROWSER 7; LFGMgr::_LoadFromDB honours 5 and 6 and ignores everything else)
++INSERT INTO lfg_data (guid, dungeon, state) VALUES (1, 12, 5);
++
++-- all five inside the run's map, at the finder's own landing point for map 34
++-- (lfg_dungeon_template has no row for dungeon 12, so the worldserver falls
++-- back to the map's entrance areatrigger: 66.8395, 0.820416, -22.9799, the
++-- coordinate LFGMgr::TeleportPlayer used for this exact run in slice
++-- leashverify2/leashanchor).  orientation 0 faces +x, the direction of the
++-- guide's first step at (145.5, 0.7).
++UPDATE characters SET map=34, position_x=66.8395, position_y=0.820416, position_z=-22.9799,
++       orientation=0, instance_id=0, online=0, taxi_path='', transguid=0
++ WHERE guid IN (2, 11, 12, 22, 23);
+diff --git a/docs/evidence/leasharms261/grant_go.sql b/docs/evidence/leasharms261/grant_go.sql
+new file mode 100644
+index 0000000000..e663f82e8e
+--- /dev/null
++++ b/docs/evidence/leasharms261/grant_go.sql
+@@ -0,0 +1,9 @@
++-- leasharms261 fixture (auth DB): let the human's own client place her, so the
++-- arm "she comes back inside the radius" does not need the Dungeon Finder panel
++-- and not a pixel-accurate walk.  Account 1 (1#1) already has SecurityLevel 3
++-- (account_access), whose default role 192 carries every `.bots` command but
++-- not `Command: go`; this grants exactly that one permission to that account.
++-- Nothing in the run under test reads RBAC: this only decides whether the
++-- `.go xyz` the fixture types into her chat is answered.
++INSERT INTO rbac_account_permissions (accountId, permissionId, granted, realmId)
++SELECT 1, id, 1, -1 FROM rbac_permissions WHERE name = 'Command: go';

@@ -1,0 +1,177 @@
+From 45da4bec86daa40bbbc9cd8ad860341bf46ae432 Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Wed, 30 Sep 2026 07:32:50 -0700
+Subject: [PATCH] evidence(232): the fixture's own files - the damage addon as
+ the launcher parked it (Interface/AddOns.disabled, which is why /sd never
+ ran), the slice conf, the GM log's two commands, and the healer's window
+
+---
+ docs/evidence/232-swap-gate/assets/GM.log     |  2 +
+ .../232-swap-gate/assets/SwapDamage.lua       | 77 +++++++++++++++++++
+ .../232-swap-gate/assets/SwapDamage.toc       |  7 ++
+ .../232-swap-gate/assets/addon-parking.txt    |  1 +
+ .../232-swap-gate/assets/healer-window.log    | 40 ++++++++++
+ 5 files changed, 127 insertions(+)
+ create mode 100644 docs/evidence/232-swap-gate/assets/GM.log
+ create mode 100644 docs/evidence/232-swap-gate/assets/SwapDamage.lua
+ create mode 100644 docs/evidence/232-swap-gate/assets/SwapDamage.toc
+ create mode 100644 docs/evidence/232-swap-gate/assets/addon-parking.txt
+ create mode 100644 docs/evidence/232-swap-gate/assets/healer-window.log
+
+diff --git a/docs/evidence/232-swap-gate/assets/GM.log b/docs/evidence/232-swap-gate/assets/GM.log
+new file mode 100644
+index 0000000000..eaa4fe7a23
+--- /dev/null
++++ b/docs/evidence/232-swap-gate/assets/GM.log
+@@ -0,0 +1,2 @@
++2026-09-30_14:28:30 Command: go xyz 66.84 0.82 -23.06 34 [Player: Amelia (Player-1-00000002) (Account: 1) X: -733.724 Y: -2228.73 Z: 17.9038 Map: 1 (Kalimdor) Area: 6511 (Wailing Caverns) Zone: Northern Barrens Selected:  (0000000000000000)]
++2026-09-30_14:28:47 Command: cheat god on [Player: Amelia (Player-1-00000002) (Account: 1) X: 66.84 Y: 0.82 Z: -23.063433 Map: 34 (Stormwind Stockade) Area: 717 (The Stockade) Zone: Unknown Selected: Petty Criminal (Creature-0-1-34-0-46382-0000000073)]
+diff --git a/docs/evidence/232-swap-gate/assets/SwapDamage.lua b/docs/evidence/232-swap-gate/assets/SwapDamage.lua
+new file mode 100644
+index 0000000000..8e5ff1ee22
+--- /dev/null
++++ b/docs/evidence/232-swap-gate/assets/SwapDamage.lua
+@@ -0,0 +1,77 @@
++-- Item 232 A/B fixture driver (slice stacks/swapgate232 only; not shipped client content).
++--
++-- The heal swap needs a *living emergency* below the member the healer is casting at, for the whole
++-- length of a 2.0 s cast, and it needs the same member to still be there on the next cast. The GM's
++-- `.damage` is the only handle that can hold a health spread like that from the client side, and it
++-- has to be sent from Lua: the chat box is busy and a human cannot land hits inside a cast window.
++--
++--   /sd on              start the stream (default: tank 700, low 900 every 0.6 s)
++--   /sd off             stop it
++--   /sd dmg <tank> <low>
++--   /sd period <secs>
++--
++-- The spread it holds: the tank (the healer's own first choice - `ResolvePartyHealTarget` picks the
++-- party's tank) a little higher than the other two members, so the "member at least N points below
++-- the cast's target" clause of the policy always has a candidate.
++
++local state = {
++    tank = "Trailbot",
++    low1 = "Everard",
++    low2 = "Amelia",
++    tankDmg = 700,
++    lowDmg = 900,
++    period = 0.6,
++    ticker = nil,
++}
++
++local function Say(msg)
++    SendChatMessage(msg, "SAY")
++end
++
++local function Hit(name, amount)
++    TargetByName(name, true)
++    Say(".damage " .. amount)
++end
++
++local function Cycle()
++    Hit(state.tank, state.tankDmg)
++    Hit(state.low1, state.lowDmg)
++    Hit(state.low2, state.lowDmg)
++end
++
++local function Start()
++    if state.ticker then
++        state.ticker:Cancel()
++    end
++    state.ticker = C_Timer.NewTicker(state.period, Cycle)
++    print("SwapDamage on: every " .. state.period .. "s, tank " .. state.tank .. " -" .. state.tankDmg
++        .. ", " .. state.low1 .. "/" .. state.low2 .. " -" .. state.lowDmg)
++end
++
++SLASH_SWAPDAMAGE1 = "/sd"
++SlashCmdList["SWAPDAMAGE"] = function(msg)
++    local cmd, rest = strsplit(" ", msg or "", 2)
++    cmd = string.lower(cmd or "")
++    if cmd == "on" then
++        Start()
++    elseif cmd == "off" then
++        if state.ticker then
++            state.ticker:Cancel()
++            state.ticker = nil
++        end
++        print("SwapDamage off")
++    elseif cmd == "dmg" then
++        local t, l = strsplit(" ", rest or "")
++        state.tankDmg = tonumber(t) or state.tankDmg
++        state.lowDmg = tonumber(l) or state.lowDmg
++        print("SwapDamage dmg tank " .. state.tankDmg .. " low " .. state.lowDmg)
++    elseif cmd == "period" then
++        state.period = tonumber(rest) or state.period
++        if state.ticker then
++            Start()
++        end
++        print("SwapDamage period " .. state.period)
++    else
++        print("/sd on|off|dmg <tank> <low>|period <secs>")
++    end
++end
+diff --git a/docs/evidence/232-swap-gate/assets/SwapDamage.toc b/docs/evidence/232-swap-gate/assets/SwapDamage.toc
+new file mode 100644
+index 0000000000..21f409c4b6
+--- /dev/null
++++ b/docs/evidence/232-swap-gate/assets/SwapDamage.toc
+@@ -0,0 +1,7 @@
++## Interface: 120100
++## Title: SwapDamage
++## Notes: Item 232 A/B fixture driver: keeps a fixed health spread on the party with GM `.damage`, so the healer's cast-time heal has a live emergency below its target.
++## Author: wowmidnight slice swapgate232
++## Version: 1.0.0
++## X-Slice: stacks/swapgate232 (item 232 heal-swap A/B); not part of the shipped client tree.
++SwapDamage.lua
+diff --git a/docs/evidence/232-swap-gate/assets/addon-parking.txt b/docs/evidence/232-swap-gate/assets/addon-parking.txt
+new file mode 100644
+index 0000000000..823d6b2a74
+--- /dev/null
++++ b/docs/evidence/232-swap-gate/assets/addon-parking.txt
+@@ -0,0 +1 @@
++parked: client/_retail_/Interface/AddOns.disabled/SwapDamage
+diff --git a/docs/evidence/232-swap-gate/assets/healer-window.log b/docs/evidence/232-swap-gate/assets/healer-window.log
+new file mode 100644
+index 0000000000..60d9532a2b
+--- /dev/null
++++ b/docs/evidence/232-swap-gate/assets/healer-window.log
+@@ -0,0 +1,40 @@
++Bot 'Nolen' (level 20) selects guide 'Leveling Guides\Battle for Azeroth (10-70)\Kul Tiras\Mechagon Island\Blueprints\Blueprint: Hundred-Fathom Lure' on map 4294967295 (21 steps): its content starts at level 10, the guide's own label band is 10-70; 196 candidate(s) skipped for content above the bot, 4 for recorded bot deaths, first 'Leveling Guides\Classic (1-70)\Eastern Kingdoms\Duskwood (10-70)' (10 quest(s), 54 death(s), first quest 26677)
++Bot 'Nolen' guide 'Leveling Guides\Pandaria (10-70)\Operation: Shieldwall' is on map 870 (bot on map 34); a travel mode crosses: no
++Bot 'Nolen' resumed guide route 'Leveling Guides\Pandaria (10-70)\Operation: Shieldwall' at step 286/286
++Bot 'Nolen' is inside instance map 34 (LFG state 'none'); holding guide route 'Leveling Guides\Pandaria (10-70)\Operation: Shieldwall' at step 286/286 - no step skips, no cursor write, no moves
++BotAI: 'Nolen' starts following 'Amelia' (distance 2)
++BotAI: 'Nolen' follows in slot 0/3 (chase angle 2.36 rad, tolerance 0.039)
++Bot 'Nolen' is inside instance map 34; following 'Amelia' (the group leader; guide route held)
++Bot 'Nolen' heals nothing: nobody in the party is below its band (rotation spell 116849, band 35%)
++Bot 'Nolen' keeps item 14566 (Prospector's Pads): brewmaster gear for its Tank set (score 6.00).
++Bot 'Nolen' keeps item 4058 (Glyphed Breastplate): brewmaster gear for its Tank set (score 9.51).
++Bot 'Nolen' keeps item 4062 (Imperial Leather Pants): brewmaster gear for its Tank set (score 7.98).
++Bot 'Nolen' keeps item 14428 (Windchaser Footpads): brewmaster gear for its Tank set (score 5.85).
++Bot 'Nolen' keeps item 14663 (Keeper's Bindings): brewmaster gear for its Tank set (score 4.06).
++Bot 'Nolen' keeps item 8259 (Serpentskin Cloak): brewmaster gear for its Tank set (score 8.42).
++Bot 'Nolen' keeps item 2623 (Holy Diadem): brewmaster gear for its Tank set (score 10.08).
++Bot 'Nolen' keeps item 14652 (Scorpashi Sash): brewmaster gear for its Tank set (score 9.49).
++Bot 'Nolen' keeps item 3291 (Ancestral Woollies): brewmaster gear for its Tank set (score 6.14).
++Bot 'Nolen' keeps item 14422 (Silksand Gloves): brewmaster gear for its Tank set (score 5.77).
++Bot 'Nolen' still holds guide route 'Leveling Guides\Pandaria (10-70)\Operation: Shieldwall' inside instance map 34 at step 286/286 (LFG state 'none')
++Bot 'Nolen' keeps item 14566 (Prospector's Pads): brewmaster gear for its Tank set (score 6.00).
++Bot 'Nolen' keeps item 4058 (Glyphed Breastplate): brewmaster gear for its Tank set (score 9.51).
++Bot 'Nolen' keeps item 4062 (Imperial Leather Pants): brewmaster gear for its Tank set (score 7.98).
++Bot 'Nolen' keeps item 14428 (Windchaser Footpads): brewmaster gear for its Tank set (score 5.85).
++Bot 'Nolen' keeps item 14663 (Keeper's Bindings): brewmaster gear for its Tank set (score 4.06).
++Bot 'Nolen' keeps item 8259 (Serpentskin Cloak): brewmaster gear for its Tank set (score 8.42).
++Bot 'Nolen' keeps item 2623 (Holy Diadem): brewmaster gear for its Tank set (score 10.08).
++Bot 'Nolen' keeps item 14652 (Scorpashi Sash): brewmaster gear for its Tank set (score 9.49).
++Bot 'Nolen' keeps item 3291 (Ancestral Woollies): brewmaster gear for its Tank set (score 6.14).
++Bot 'Nolen' keeps item 14422 (Silksand Gloves): brewmaster gear for its Tank set (score 5.77).
++Bot 'Nolen' still holds guide route 'Leveling Guides\Pandaria (10-70)\Operation: Shieldwall' inside instance map 34 at step 286/286 (LFG state 'none')
++Bot 'Nolen' keeps item 14566 (Prospector's Pads): brewmaster gear for its Tank set (score 6.00).
++Bot 'Nolen' keeps item 4058 (Glyphed Breastplate): brewmaster gear for its Tank set (score 9.51).
++Bot 'Nolen' keeps item 4062 (Imperial Leather Pants): brewmaster gear for its Tank set (score 7.98).
++Bot 'Nolen' keeps item 14428 (Windchaser Footpads): brewmaster gear for its Tank set (score 5.85).
++Bot 'Nolen' keeps item 14663 (Keeper's Bindings): brewmaster gear for its Tank set (score 4.06).
++Bot 'Nolen' keeps item 8259 (Serpentskin Cloak): brewmaster gear for its Tank set (score 8.42).
++Bot 'Nolen' keeps item 2623 (Holy Diadem): brewmaster gear for its Tank set (score 10.08).
++Bot 'Nolen' keeps item 14652 (Scorpashi Sash): brewmaster gear for its Tank set (score 9.49).
++Bot 'Nolen' keeps item 3291 (Ancestral Woollies): brewmaster gear for its Tank set (score 6.14).
++Bot 'Nolen' keeps item 14422 (Silksand Gloves): brewmaster gear for its Tank set (score 5.77).
