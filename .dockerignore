@@ -1,29 +1,38 @@
-# Build context for docker/Dockerfile.trinitycore: ./trinitycore plus the
-# framework bundle ./local_sql_fixes/cpp/bots.bundle. Everything else is kept out
-# so Docker doesn't ship the game client / DB / extracted data to the daemon on
-# every build.
+# Build context for docker/Dockerfile.trinitycore. Two trees are needed, and they
+# are the whole context:
+#
+#   ./trinitycore   the sources AND their git objects. The committed refs/heads/bots
+#                   in that object store is the release authority (cmake's genrev
+#                   stamps the commit/branch out of .git too), so it must travel
+#                   with the sources. ~1.4 GB, the price of an identity that is a
+#                   commit rather than "the files that happened to be there".
+#   ./tools/build   the build helpers: the shared CMake configuration, the source
+#                   selection, the staging and the persistent build.
+#
+# Everything else would be shipped to the daemon on every build for nothing
+# (client, mysql, data, tdb, docs, framework). The `*` + `!` pairs are load-bearing:
+# `*` excludes every top-level entry (and through it its subtree), each `!` tree
+# re-includes one, and the lines under "leftovers" drop known build output that the
+# builder ignores anyway (it stages its own copy).
 
-# Runtime state (huge)
-/mysql
-/mysql.bak.*
-/data
-/client
-/logs
-/tdb
+*
+!docker
+!docker/**
+!trinitycore
+!trinitycore/**
+!tools
+!tools/**
 
-# Stack configuration / helpers (not needed to compile)
-/configs
-/local_sql_fixes/world
-/local_sql_fixes/characters
-/local_sql_fixes/cpp/*
-!/local_sql_fixes/cpp/bots.bundle
-/initdb
-/SQL Fixe.sql
-/docker-compose.yml
-/docker-compose.yml.bak
+# tools/ is only in the context for tools/build (the build helpers)
+tools/*
+!tools/build
+!tools/build/**
 
-# Dotfiles / docs
-/.git
-/.gitignore
-/.dockerignore
-/AGENTS.md
+# Leftovers inside the allowed trees; the build configures its own directories and
+# never reads the host's build output.
+trinitycore/bin
+trinitycore/bin/**
+trinitycore/build
+trinitycore/build/**
+trinitycore/CMakeFiles
+trinitycore/CMakeFiles/**

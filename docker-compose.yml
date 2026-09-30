@@ -5,6 +5,19 @@ name: wowmidnight
 # Canonical build:  ./build-trinitycore.sh
 # Compose fallback: docker compose build   (builds the image if it is missing)
 #
+# Both produce the SAME image: with the args below at their defaults the
+# Dockerfile resolves the source identity itself - the committed refs/heads/bots of
+# ./trinitycore, the same commit ./build-trinitycore.sh resolves
+# (tools/build/release-source.sh). The host working tree is never the source, and
+# publishing the bundle (./framework/work.sh publish) is distribution, not a build
+# input. `./build-trinitycore.sh --print-plan [--json]` prints the identity and the
+# build arguments; pin BOTS_REV here (or use --rev) to assert a specific revision.
+#
+# The build is incremental: the staged sources and the object/CMake build directory
+# live in a persistent BuildKit cache mount (id=wowmidnight-trinity-images), which
+# the build reconfigures itself when the revision, the source-file set or the
+# toolchain changes. See docs/build-tooling.md.
+#
 # The build stanza lives only on worldserver so `docker compose build` compiles
 # once; bnetserver reuses the same image.
 x-trinitycore-image: &trinitycore-image
@@ -16,6 +29,12 @@ x-trinitycore-build: &trinitycore-build
   args:
     BUILD_TYPE: Release
     BUILD_JOBS: "0"
+    # 1 = framework mode (refs/heads/bots of this clone); 0 = vanilla upstream,
+    # which needs UPSTREAM_REV=<upstream commit> (./build-trinitycore.sh --no-framework resolves it).
+    APPLY_LOCAL_FRAMEWORK: "${APPLY_LOCAL_FRAMEWORK:-1}"
+    # Empty => refs/heads/bots of the copied tree decides (the default identity).
+    BOTS_REV: "${BOTS_REV:-}"
+    UPSTREAM_REV: "${UPSTREAM_REV:-}"
 
 services:
   db:

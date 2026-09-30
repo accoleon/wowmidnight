@@ -19,7 +19,7 @@
 #   ./dev-loop.sh --watch         ... and repeat whenever a source file changes
 #   ./dev-loop.sh --stack <name>  build/deploy/restart a slice stack instead of
 #                                 the live one (worktree + containers of
-#                                 stacks/<name>, see docs/dev-stacks.md)
+#                                 stacks/active/<name>, see docs/dev-stacks.md)
 #   ./dev-loop.sh --configure     force a cmake (re)configure first (implies --force)
 #   ./dev-loop.sh --build-only    stop after the build (no deploy, no restart)
 #   ./dev-loop.sh --no-restart    deploy but do not restart the container
@@ -34,6 +34,12 @@
 # * The source tree is mounted **read-only**, so this can never dirty
 #   trinitycore/ (the canonical build owns that invariant). Because of that the
 #   revision stamp in `worldserver --version` may lose its `+` dirty marker.
+# * The configure flags are not written here: they come from
+#   tools/build/cmake-common.sh, the same file docker/Dockerfile.trinitycore
+#   COPYs into the image builder, so the two paths cannot drift apart. This is a
+#   *development worktree* build - source = the working tree, its own build dir
+#   and ccache - and never a release source; ./build-trinitycore.sh --print-plan
+#   reports the release identity.
 # * Binaries come from the build tree (no `cmake --install`), so the configure
 #   adds `-DCMAKE_BUILD_RPATH=$ORIGIN/../lib`: the image resolves
 #   libopenssl_ed25519.so out of /usr/local/lib through $ORIGIN/../lib, and a
@@ -78,6 +84,22 @@ SQL_ONLY=0
 log() { printf '\n=== %s ===\n' "$*"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 
+# The configure flags live in exactly one place, shared with the image build.
+CMAKE_COMMON="$ROOT/tools/build/cmake-common.sh"
+[ -f "$CMAKE_COMMON" ] || die "missing $CMAKE_COMMON (the shared configure flags)"
+# shellcheck source=tools/build/cmake-common.sh
+source "$CMAKE_COMMON"
+
+# The knobs cmake-common.sh reads. The dev loop builds a Release tree with ccache
+# and with a build-tree RUNPATH, because it deploys build-tree binaries (see the
+# RUNPATH trap below). TRINITY_PCH_FLAGS needs the container's compiler, so it is
+# set in configure_if_needed.
+TRINITY_BUILD_TYPE="${BUILD_TYPE:-Release}"
+TRINITY_BUILD_TESTING=0
+TRINITY_USE_CCACHE=1
+TRINITY_BUILD_RPATH=1
+TRINITY_PCH_FLAGS=""
+
 usage() { sed -n '2,/^set -euo/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' | sed '$d'; }
 
 while [ $# -gt 0 ]; do
@@ -101,8 +123,10 @@ done
 # whole loop at it. The live stack is the default and the only one that
 # publishes ports (see docs/dev-stacks.md).
 if [ -n "${STACK:-}" ]; then
-    STACK_DIR="$ROOT/stacks/$STACK"
-    [ -f "$STACK_DIR/.env" ] || die "no slice stack '$STACK' (create it with: ./stack.sh new $STACK)"
+    # Active slice stacks live under stacks/active/; the other stacks/<name> dirs
+    # are evidence archives, not build targets (docs/dev-stacks.md).
+    STACK_DIR="$ROOT/stacks/active/$STACK"
+    [ -f "$STACK_DIR/.env" ] || die "no active slice stack '$STACK' (create it with: ./stack.sh new $STACK; list them with: ./stack.sh list)"
     SRC="$STACK_DIR/tree"
     BUILDER="wow-$STACK-builder"
     BUILD_VOLUME="wow-$STACK-builder-build"
@@ -151,8 +175,8 @@ ensure_builder() {
         -v "$BUILD_VOLUME":/build \
         -v "$CCACHE_VOLUME":/ccache \
         -e CCACHE_DIR=/ccache \
-        -e CCACHE_SLOPPINESS=pch_defines,time_macros \
-        -e CCACHE_MAXSIZE=30G \
+        -e CCACHE_SLOPPINESS="$TRINITY_CCACHE_SLOPPINESS" \
+        -e CCACHE_MAXSIZE="$TRINITY_CCACHE_MAXSIZE" \
         -e GIT_OPTIONAL_LOCKS=0 \
         "$BUILDER_IMAGE" infinity >/dev/null
 }
@@ -202,43 +226,45 @@ configure_if_needed() {
             || bexec git config --global --add safe.directory "$d"
     done
 
+    # Configuring once is only safe as long as the *set* of source files is
+    # unchanged: TrinityCore populates its targets by globbing
+    # (cmake/macros/AutoCollect.cmake), so a translation unit added, renamed or
+    # deleted after the configure is compiled by nobody - the link then fails
+    # with `undefined reference` and the tail of a -k build still reads like a
+    # success (hit 2026-09-28 with BotTalentMgr.cpp). A name-set fingerprint of
+    # the globbed trees makes that automatic; reconfigure costs ~15 s and only
+    # happens when the set really changed. CMakeLists content changes are picked
+    # up by cmake's own build-system check, the image build always configures a
+    # fresh tree, and --configure still forces it.
+    local sources fingerprint recorded
+    fingerprint="$(bexec sh -c 'cd /src && find src cmake CMakeLists.txt -type f -printf "%p\n" 2>/dev/null | sort | sha256sum | cut -d" " -f1')"
+    recorded="$(bexec cat /build/.dev-loop-source-files 2>/dev/null || true)"
+
     if [ "$CONFIGURE" != 1 ] && bexec test -f /build/CMakeCache.txt; then
-        return 0
+        if [ "$fingerprint" = "$recorded" ]; then
+            return 0
+        fi
+        sources=changed
+    else
+        sources=first
     fi
 
-    log "cmake configure (one-off, ~15 s; re-run adds changed flags, use --reset to wipe)"
+    log "cmake configure ($sources; ~15 s; --configure forces, --reset wipes)"
 
-    # Clang bakes every input file's mtime/inode into the PCH, and a `git worktree add` stamps every
-    # header with its checkout time - so two slices produce different PCH bytes and the *shared*
-    # ccache can never hit the ~74% of objects that include it (measured 2026-09-29: 117,389,888 vs
-    # 117,389,912 bytes from md5-identical inputs and flags; the cache's lifetime hit rate was 6.96%).
-    # `-fno-pch-timestamp` makes the PCH reproducible, which is what lets a second slice reuse the
-    # first one's objects. GCC has no equivalent flag, so it is detected rather than assumed.
-    local pch_flags=""
-    if bexec c++ --version 2>/dev/null | grep -qi clang; then
-        # `-fno-pch-timestamp` is a `-cc1` option: clang 19's *driver* rejects the bare flag
-        # (`error: unknown argument '-fno-pch-timestamp'`), so it must be passed through with -Xclang.
-        pch_flags="-Xclang -fno-pch-timestamp"
-    fi
+    # The PCH must be byte-reproducible, or a second slice's shared ccache can
+    # never hit the ~74% of objects that include it (the measurements and the
+    # reason for the flag are in tools/build/cmake-common.sh, trinity_pch_flags).
+    # Clang needs -Xclang -fno-pch-timestamp, GCC needs nothing, so the flags are
+    # derived from the compiler that is actually inside the container.
+    TRINITY_PCH_FLAGS="$(trinity_pch_flags "$(bexec c++ --version 2>/dev/null | head -1)")"
 
-    bexec cmake -S /src -B /build \
-        -DWITH_WARNINGS=1 \
-        -DWITH_WARNINGS_AS_ERRORS=1 \
-        -DWITH_COREDEBUG=0 \
-        -DUSE_COREPCH=1 \
-        -DUSE_SCRIPTPCH=1 \
-        -DTOOLS=1 \
-        -DSCRIPTS=static \
-        -DSERVERS=1 \
-        -DNOJEM=0 \
-        -DBUILD_TESTING=0 \
-        -DCMAKE_BUILD_TYPE=Release \
-        -DCMAKE_CXX_FLAGS="$pch_flags" \
-        -DCMAKE_C_COMPILER_LAUNCHER=ccache \
-        -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-        -DCMAKE_INSTALL_PREFIX=bin/check_install \
-        -DCMAKE_INSTALL_RPATH='$ORIGIN/../lib' \
-        -DCMAKE_BUILD_RPATH='$ORIGIN/../lib' >/dev/null
+    # The argv below is tools/build/cmake-common.sh, the same file the image
+    # builder configures with; the dev loop only adds the build-tree RUNPATH,
+    # because it deploys build-tree binaries (see the RUNPATH trap above).
+    local -a cmake_args=()
+    mapfile -t cmake_args < <(trinity_cmake_args)
+    bexec cmake -S /src -B /build "${cmake_args[@]}" >/dev/null
+    bexec sh -c "printf '%s\n' '$fingerprint' > /build/.dev-loop-source-files"
 }
 
 # --- build ------------------------------------------------------------------
@@ -512,9 +538,12 @@ cycle() {
 if [ "${STATUS:-0}" = 1 ]; then
     [ -d "$SRC/.git" ] || die "no source clone at $SRC"
     printf 'source   : %s (%s)\n' "$SRC" "$(git -C "$SRC" rev-parse --short=12 HEAD)"
+    printf 'mode     : development worktree build - not a release image\n'
+    printf '           (release identity: ./build-trinitycore.sh --print-plan)\n'
     if docker inspect "$BUILDER" >/dev/null 2>&1; then
         printf 'builder  : %s (%s)\n' "$BUILDER" "$(docker inspect -f '{{.State.Status}}' "$BUILDER")"
         printf 'cmake    : %s\n' "$(bexec sh -c 'test -f /build/CMakeCache.txt && echo configured || echo "not configured"')"
+        printf 'config   : %s\n' "$(TRINITY_PCH_FLAGS="$(trinity_pch_flags "$(bexec c++ --version 2>/dev/null | head -1)")" trinity_cmake_args_sha256)"
         bexec sh -c 'BIN=$(ls -1d /build/bin/*/bin 2>/dev/null | head -1); test -n "$BIN" && test -f "$BIN/worldserver" && { printf "artifact : %s/worldserver (%s)\n" "$BIN" "$(stat -c%s "$BIN/worldserver")"; stat -c "built    : %y" "$BIN/worldserver"; } || echo "artifact : none"'
     else
         printf 'builder  : not created yet\n'

@@ -1,12 +1,31 @@
 # syntax=docker/dockerfile:1
 #
-# Build a TrinityCore server image entirely from the local source tree in
-# ./trinitycore. This mirrors the two things CircleCI does when it publishes
-# trinitycore/trinitycore:<branch> to Docker Hub:
+# Build a TrinityCore server image from an explicit, committed revision.
 #
-#   1. the "pch" job in .circleci/config.yml (cmake + make + make install)
-#   2. the packaging step that copies contrib/Docker/* and sql into the install
-#      prefix and builds contrib/Docker/Dockerfile
+# Source authority
+#   framework mode (default, APPLY_LOCAL_FRAMEWORK=1): the committed refs/heads/bots
+#     of the repository being built. Publishing (framework/work.sh publish) exports
+#     that branch into framework/bots.bundle for other machines and for recovery -
+#     it is distribution, not a build input, so a bundle that lags behind the branch
+#     changes nothing here.
+#   vanilla mode (APPLY_LOCAL_FRAMEWORK=0): UPSTREAM_REV when given, else the
+#     repository's origin/master, else master - never the checkout's own branch.
+#   `docker compose build` and ./build-trinitycore.sh resolve the same commit
+#   because both leave BOTS_REV empty (the resolver reads refs/heads/bots from the
+#   tree it has) or pass the sha the host resolved, which is asserted.
+#
+#   The copied tree must be clean: modified tracked files refuse the build, on both
+#   paths, so uncommitted bytes can never be compiled by accident.
+#
+# Build shape
+#   Compilation is persistent and incremental (one BuildKit cache mount with the
+#   staged sources and the build directory/objects), while packaging is per build
+#   (the install prefix is a normal layer path). The source is staged by
+#   tools/build/stage-source.sh, which rewrites only the files that differ and
+#   leaves unchanged timestamps alone; tools/build/release-build.sh reconfigures
+#   automatically when the revision, the source-file membership or the
+#   toolchain/configure identity changes - and wipes the objects when the toolchain
+#   did - so no stale binary can be reused. See docs/build-tooling.md.
 #
 # Build from the repository root:
 #   docker build -f docker/Dockerfile.trinitycore -t trinitycore/trinitycore:local .
@@ -14,7 +33,8 @@
 # or simply:
 #   ./build-trinitycore.sh
 #
-# The build context is the repo root; .dockerignore keeps it down to ./trinitycore.
+# The build context is the repo root; .dockerignore keeps it down to ./trinitycore
+# and ./tools/build.
 
 # ---------------------------------------------------------------------------
 # Stage 1: compile
@@ -22,96 +42,83 @@
 # ---------------------------------------------------------------------------
 FROM trinitycore/circle-ci:debian-13-builder AS builder
 
-# Release matches the CircleCI configuration used for published images.
+# The build steps are tools/build/*.sh, which need bash; the image has it.
+SHELL ["/bin/bash", "-c"]
+
 ARG BUILD_TYPE=Release
 # 0 => use all cores available to the build container.
 ARG BUILD_JOBS=0
 ARG BUILD_TESTING=0
 ARG USE_CCACHE=1
-# 30G, not the 5G default: every slice's builder shares this one cache volume, and at 5G it sat pinned
-# at its cap with 784 lifetime evictions (measured 2026-09-29), so the entries that make a second slice
-# cheap were being thrown away.
-ARG CCACHE_SIZE=30G
+
+# Source selection. An empty BOTS_REV means "refs/heads/bots of the tree being
+# built"; the host script passes the sha it resolved so the two paths cannot
+# disagree silently (it is asserted, not trusted).
+ARG APPLY_LOCAL_FRAMEWORK=1
+ARG BOTS_REV=
+ARG UPSTREAM_REV=
 
 WORKDIR /home/circleci/project
 
-# TrinityCore sources. .git is intentionally included so cmake/genrev.cmake can
-# stamp the real commit hash/date/branch into revision_data.h (as CircleCI does).
+# TrinityCore sources and their git objects: the committed bots revision in this
+# repository is what a release image is built from, and cmake/genrev.cmake stamps
+# the real commit/branch into revision_data.h out of .git.
 COPY --chown=circleci:circleci trinitycore/ ./
 
-# Local C++ framework (the player-bot framework, plus the slice work it carries).
-# local_sql_fixes/cpp/bots.bundle is a thin git bundle of origin/master..bots,
-# deliberately OUTSIDE trinitycore/, so the host checkout can stay clean and
-# fast-forwardable; it is fetched here in the builder so that
-# ./build-trinitycore.sh and `docker compose build` agree and a killed build can
-# never dirty the host tree. Set APPLY_LOCAL_FRAMEWORK=0 (or use
-# ./build-trinitycore.sh --no-framework) for a vanilla upstream image.
-ARG APPLY_LOCAL_FRAMEWORK=1
-COPY --chown=circleci:circleci local_sql_fixes/cpp/bots.bundle /tmp/bots.bundle
-RUN set -eux; \
-    if [ "${APPLY_LOCAL_FRAMEWORK}" = "1" ]; then \
-        git update-index --refresh >/dev/null 2>&1 || true; \
-        git fetch --no-tags --update-head-ok /tmp/bots.bundle \
-            "+refs/heads/bots:refs/heads/bots"; \
-        git checkout -f -B bots refs/heads/bots; \
-        echo "Framework bundle checked out: $(git rev-parse --short=12 HEAD) ($(git symbolic-ref -q --short HEAD))"; \
-    else \
-        echo "Skipping the local framework bundle (APPLY_LOCAL_FRAMEWORK=0)"; \
-    fi; \
-    rm -f /tmp/bots.bundle
+# The build helpers, including the configure definition shared with dev-loop.sh.
+COPY --chown=circleci:circleci tools/build/ /tmp/tools/build/
 
 # ccache refuses to cache a compile that uses a precompiled header unless the
 # sloppiness settings below are set (see ccache(1), "Precompiled headers"), and
 # TrinityCore compiles essentially every translation unit through the game /
-# scripts PCH (-DUSE_COREPCH=1 -DUSE_SCRIPTPCH=1). Without this, ccache reports
-# the PCH compiles as "Uncacheable" and every image build recompiles the whole
-# game/scripts/database tree from scratch. With it, an unchanged translation
-# unit is served from the cache even though the build directory was recreated.
+# scripts PCH (-DUSE_COREPCH=1 -DUSE_SCRIPTPCH=1). With it, an unchanged
+# translation unit is served from the cache even on a fresh objects tree; without
+# it every image build recompiles the whole game/scripts/database tree.
+# release-build.sh fails the build if this differs from TRINITY_CCACHE_SLOPPINESS.
 ENV CCACHE_SLOPPINESS=pch_defines,time_macros
 
-# The ccache is a BuildKit CACHE MOUNT, and that is deliberate after a probe (2026-09-30): the obvious
-# fix for "docker builder prune wipes it" is a named volume, but this daemon's builder rejects it --
-# `RUN --mount=type=volume` fails with `unsupported mount type "volume"` even with a pinned
-# `# syntax=docker/dockerfile:1.11` frontend. What works instead is a SCOPED reap: the mount is an
-# `exec.cachemount` cache record, so `docker buildx prune -f --filter type=regular` drops the layer cache
-# (~45 GB) and leaves the ccache mount alone, while a bare `docker buildx prune -af` destroys it and the
-# next build is cold (measured 2m57s). `--filter type=exec.cachemount` is the opposite, deliberate wipe.
-RUN --mount=type=cache,target=/home/circleci/.cache/ccache,uid=1001,gid=1002,sharing=locked \
+# /cache is the persistent image-build cache:
+#   /cache/src   the staged revision (refreshed in place, unchanged files keep
+#                their timestamps - that is what makes the objects below reusable)
+#   /cache/build cmake build directory, objects, PCH, and the staging index
+# Both live in ONE cache mount so a build of the same or a nearby revision only
+# recompiles what changed; the mount is an `exec.cachemount` cache record, so
+# `docker buildx prune -f --filter type=regular` drops the layer cache and keeps
+# this (a bare `prune -af` wipes it: the next build is a cold full build).
+# sharing=locked serialises two simultaneous image builds instead of letting them
+# write the same objects; slice work uses ./dev-loop.sh (its own volumes) and never
+# this mount. The ccache mount stays separate because it is the one you may want
+# to drop on its own (`--filter type=exec.cachemount`).
+# --force-run from ./build-trinitycore.sh passes a fresh value here, which changes
+# this RUN's cache key so the step re-executes while the cache mounts above stay
+# intact - that is what makes a warm rebuild observable from the build itself.
+# (--no-cache / --no-cache-filter do NOT do that on this daemon: they serve the
+# RUN's cache mounts empty, which is a cold full build.)
+ARG FORCE_RUN=
+RUN --mount=type=cache,target=/cache,id=wowmidnight-trinity-images,uid=1001,gid=1002,sharing=locked \
+    --mount=type=cache,target=/home/circleci/.cache/ccache,id=wowmidnight-trinity-ccache,uid=1001,gid=1002,sharing=locked \
     set -eux; \
-    jobs="${BUILD_JOBS}"; \
-    case "$jobs" in ''|0) jobs="$(nproc)" ;; esac; \
-    launcher=""; \
-    if [ "${USE_CCACHE}" = 1 ]; then \
-        ccache --max-size="${CCACHE_SIZE}" >/dev/null 2>&1 || true; \
-        launcher="-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache"; \
-    fi; \
-    git update-index --refresh >/dev/null 2>&1 || true; \
-    cmake -S . -B ./bin \
-        -DWITH_WARNINGS=1 \
-        -DWITH_WARNINGS_AS_ERRORS=1 \
-        -DWITH_COREDEBUG=0 \
-        -DUSE_COREPCH=1 \
-        -DUSE_SCRIPTPCH=1 \
-        -DTOOLS=1 \
-        -DSCRIPTS=static \
-        -DSERVERS=1 \
-        -DNOJEM=0 \
-        -DBUILD_TESTING="${BUILD_TESTING}" \
-        -DCMAKE_BUILD_TYPE="${BUILD_TYPE}" \
-        -DCMAKE_CXX_FLAGS="-Xclang -fno-pch-timestamp" \
-        ${launcher} \
-        -DCMAKE_INSTALL_PREFIX=bin/check_install \
-        -DCMAKE_INSTALL_RPATH='$ORIGIN/../lib'; \
-    cmake --build ./bin -- -j"${jobs}" -k; \
-    cmake --install ./bin; \
+    export TRINITY_BUILD_TYPE="${BUILD_TYPE}" \
+           TRINITY_BUILD_TESTING="${BUILD_TESTING}" \
+           TRINITY_USE_CCACHE="${USE_CCACHE}"; \
+    printf 'force-run=%s\n' "${FORCE_RUN}"; \
+    bash /tmp/tools/build/select-source.sh \
+        --repo /home/circleci/project \
+        --stage /cache/src \
+        --src-index /cache/build/.stage-index \
+        --identity /cache/build/.source-identity; \
+    bash /tmp/tools/build/release-build.sh \
+        --src /cache/src \
+        --build /cache/build \
+        --install /home/circleci/project/install \
+        --src-index /cache/build/.stage-index \
+        --source-identity /cache/build/.source-identity \
+        --cmake-common /tmp/tools/build/cmake-common.sh \
+        --jobs "${BUILD_JOBS}" \
+        --cache-id wowmidnight-trinity-images; \
+    cp -a /cache/src/contrib/Docker/. /home/circleci/project/install/; \
+    cp -a /cache/src/sql /home/circleci/project/install/sql; \
     [ "${USE_CCACHE}" = 1 ] && ccache --show-stats || true
-
-# Reproduce CircleCI's packaging layout (run from bin/check_install there):
-#   cp -r contrib/Docker/* .
-#   cp -r sql ./sql
-RUN set -eux; \
-    cp -a contrib/Docker/. ./bin/check_install/; \
-    cp -a sql ./bin/check_install/sql
 
 # ---------------------------------------------------------------------------
 # Stage 2: runtime
@@ -121,9 +128,14 @@ FROM trinitycore/circle-ci:debian-13-runner
 
 WORKDIR /home/circleci
 
-COPY --from=builder /home/circleci/project/bin/check_install/README.md /README.md
-COPY --from=builder /home/circleci/project/bin/check_install/sql /home/circleci/project/sql
-COPY --from=builder /home/circleci/project/bin/check_install/bin/ /usr/local/bin/
-COPY --from=builder /home/circleci/project/bin/check_install/lib/ /usr/local/lib/
+COPY --from=builder /home/circleci/project/install/README.md /README.md
+COPY --from=builder /home/circleci/project/install/sql /home/circleci/project/sql
+COPY --from=builder /home/circleci/project/install/bin/ /usr/local/bin/
+COPY --from=builder /home/circleci/project/install/lib/ /usr/local/lib/
+# What this image was built from (source commit, configure and toolchain identity,
+# whether the persistent cache was reused or reconfigured). Identity oracle:
+#   docker run --rm --entrypoint cat <tag> /etc/wowmidnight-build-identity
+# Revision oracle: worldserver --version reads "<sha> ... (bots branch)".
+COPY --from=builder /home/circleci/project/install/BUILD-IDENTITY /etc/wowmidnight-build-identity
 
 ENTRYPOINT [ "echo",  "Check the README.md file for instructions"]

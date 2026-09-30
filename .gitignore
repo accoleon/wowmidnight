@@ -1,9 +1,14 @@
 # ---------------------------------------------------------------------------
 # Local build/scratch output -- never commit.
-# build/guide-routes/ in particular is derived from licensed addon content
+# ./build/guide-routes/ in particular is derived from licensed addon content
 # (Zygor / RestedXP) and must stay local; see docs/bot-questing-strategy.md.
+# ANCHORED on purpose: an unanchored `build/` also matches any nested directory
+# named `build`, which silently ignored `tools/build/**` (the shared release-build
+# helpers a clone must have). The other build outputs need no rule of their own -
+# `trinitycore/build` is inside the fully-ignored `/trinitycore/`, slice trees are
+# inside `/stacks/*/`.
 # ---------------------------------------------------------------------------
-build/
+/build/
 
 __pycache__/
 *.pyc
@@ -16,8 +21,8 @@ __pycache__/
 # (`bot_rotations_dsl/**/*.dsl`), so these must never be swept in by an `git add -A`.
 bot_rotations_dsl/**/*.reimport
 
-# Upstream TrinityCore checkout (its own git repo; carried by the patch series
-# in local_sql_fixes/cpp/patches instead).
+# Upstream TrinityCore checkout (its own git repo; the framework it is built
+# with is carried by framework/bots.bundle and applied in the builder).
 /trinitycore/
 
 # Writable btrfs reflink copy of the retail game client (~126 GB)

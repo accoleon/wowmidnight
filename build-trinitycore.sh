@@ -1,10 +1,25 @@
 #!/usr/bin/env bash
 #
-# Build the TrinityCore Docker image locally from the ./trinitycore source tree
-# instead of pulling trinitycore/trinitycore:master from Docker Hub.
+# Build the TrinityCore Docker image locally from an explicit, committed source
+# revision instead of pulling trinitycore/trinitycore:master from Docker Hub.
 #
-# The image is produced by docker/Dockerfile.trinitycore, which mirrors the
-# CircleCI pch job and the contrib/Docker packaging step used upstream.
+#   framework mode (default)
+#     Source = the committed ref refs/heads/bots of ./trinitycore (an explicit,
+#     clean revision you committed). Publishing it (./framework/work.sh publish)
+#     exports it to framework/bots.bundle for other machines and for recovery; a
+#     bundle that lags behind the branch does NOT block or change a build.
+#
+#   vanilla mode (--no-framework)
+#     Source = the upstream revision (origin/master), checked out in the builder
+#     whatever this checkout is on.
+#
+# The image is produced by docker/Dockerfile.trinitycore, which enforces the same
+# identity rules and resolves the same commit (tools/build/release-source.sh on
+# the host, tools/build/select-source.sh + stage-source.sh + release-build.sh in
+# the builder); `docker compose build` reaches it too. The build is incremental:
+# the objects and the staged sources live in a persistent BuildKit cache mount and
+# the build reconfigures itself when the revision, the source-file membership or
+# the toolchain/configure identity changes (docs/build-tooling.md).
 #
 # Usage:
 #   ./build-trinitycore.sh [options]
@@ -13,11 +28,23 @@
 #   -t, --tag NAME       Image tag to build (default: trinitycore/trinitycore:local)
 #   -j, --jobs N         Parallel compile jobs (default: all cores)
 #   -b, --build-type T   CMake build type: Release|RelWithDebInfo|Debug (default: Release)
+#   -r, --rev SHA        Build exactly this revision (default: the selected branch tip)
 #       --testing        Also build the unit test suite (slower)
-#       --no-framework   Do not fetch the framework bundle (vanilla build)
-#       --print-plan     Report what would be built (patches applied or not) and exit
-#       --no-cache       Do not use Docker's build cache
-#       --no-ccache      Disable the persistent ccache build cache
+#       --no-framework   Build vanilla upstream instead of the framework branch
+#       --print-plan     Report the resolved source identity and build arguments
+#                        (writes nothing, builds nothing) and exit
+#       --json           Print the identity as one JSON object (implies --print-plan),
+#                        for tools that would otherwise parse the text
+#       --no-cache       Do not use Docker's layer cache. On this daemon BuildKit
+#                        also serves the builder RUN's cache mounts empty, so this
+#                        is always a cold full build; use --force-run to re-run
+#                        that step against the existing /cache and ccache instead
+#       --force-run      Re-execute the builder RUN with the cache mounts intact
+#                        (a fresh RUN cache key; not Docker's --no-cache*): re-runs
+#                        the step against the existing /cache and ccache, so it
+#                        shows what a warm rebuild actually recompiles (normally
+#                        nothing)
+#       --no-ccache      Disable ccache inside the build
 #       --plain          Disable fancy BuildKit progress output
 #   -h, --help           Show this help
 #
@@ -29,50 +56,38 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SRC="$ROOT/trinitycore"
 DOCKERFILE="$ROOT/docker/Dockerfile.trinitycore"
+RESOLVER="$ROOT/tools/build/release-source.sh"
+BUNDLE="$ROOT/framework/bots.bundle"
 IMAGE="${IMAGE:-trinitycore/trinitycore:local}"
+CACHE_ID="wowmidnight-trinity-images"
 JOBS=0
 BUILD_TYPE="Release"
+APPLY_FRAMEWORK=1
 BUILD_TESTING=0
 NO_CACHE=0
+FORCE_RUN=0
 USE_CCACHE=1
-APPLY_FRAMEWORK=1
 PROGRESS="auto"
 PRINT_PLAN=0
+AS_JSON=0
+REQUESTED_REV=""
 
 log() { printf '\n=== %s ===\n' "$*"; }
 
-usage() {
-    cat <<'EOF'
-Build the TrinityCore Docker image locally from ./trinitycore.
-
-Usage: ./build-trinitycore.sh [options]
-
-Options:
-  -t, --tag NAME       Image tag to build (default: trinitycore/trinitycore:local)
-  -j, --jobs N         Parallel compile jobs (default: all cores)
-  -b, --build-type T   CMake build type: Release|RelWithDebInfo|Debug (default: Release)
-      --testing        Also build the unit test suite (slower)
-      --no-framework   Do not fetch the framework bundle (vanilla build)
-      --print-plan     Report what would be built (framework fetched or not) and exit
-      --no-cache       Do not use Docker's build cache
-      --no-ccache      Disable the persistent ccache build cache
-      --plain          Disable fancy BuildKit progress output
-  -h, --help           Show this help
-
-Environment overrides:
-  IMAGE=trinitycore/trinitycore:local
-EOF
-}
+usage() { sed -n '2,/^set -euo/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' | sed '$d'; }
 
 while [ $# -gt 0 ]; do
     case "$1" in
         -t|--tag)        IMAGE="$2"; shift 2 ;;
         -j|--jobs)       JOBS="$2"; shift 2 ;;
         -b|--build-type) BUILD_TYPE="$2"; shift 2 ;;
+        -r|--rev)        REQUESTED_REV="$2"; shift 2 ;;
         --testing)       BUILD_TESTING=1; shift ;;
         --no-framework)  APPLY_FRAMEWORK=0; shift ;;
         --print-plan)    PRINT_PLAN=1; shift ;;
+        --json)          AS_JSON=1; PRINT_PLAN=1; shift ;;
         --no-cache)      NO_CACHE=1; shift ;;
+        --force-run)     FORCE_RUN=1; shift ;;
         --no-ccache)     USE_CCACHE=0; shift ;;
         --plain)         PROGRESS="plain"; shift ;;
         -h|--help)       usage; exit 0 ;;
@@ -80,92 +95,149 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-[ -d "$SRC/.git" ] || { echo "No source clone at $SRC" >&2; exit 1; }
+[ -d "$SRC/.git" ] || { echo "No source clone at $SRC (run ./update-trinitycore.sh)" >&2; exit 1; }
 [ -f "$DOCKERFILE" ] || { echo "Missing $DOCKERFILE" >&2; exit 1; }
+[ -x "$RESOLVER" ] || { echo "Missing $RESOLVER" >&2; exit 1; }
 
-HEAD_REV="$(git -C "$SRC" rev-parse --short=12 HEAD)"
-BRANCH="$(git -C "$SRC" symbolic-ref -q --short HEAD || echo detached)"
+MODE=framework
+[ "$APPLY_FRAMEWORK" = 1 ] || MODE=vanilla
 
-log "Source"
-printf 'path   : %s\nbranch : %s\ncommit : %s\n' "$SRC" "$BRANCH" "$HEAD_REV"
+# Resolve the source identity once. release-source.sh refuses (never guesses):
+# exit 2 no refs/heads/bots (framework), 4 no upstream revision (vanilla),
+# 5 no clone, 6 a linked worktree (slice work builds with ./dev-loop.sh).
+SOURCE_PLAN="$("$RESOLVER" --mode "$MODE" --repo "$SRC" --bundle "$BUNDLE")"
+rs() { printf '%s\n' "$SOURCE_PLAN" | sed -n "s/^$1=//p"; }
 
-# The framework belongs on a local branch or in the patch series, never on a
-# moved `master`; a local master is the state nobody can reason about later.
-if [ "$BRANCH" = "master" ] && git -C "$SRC" rev-parse --verify -q origin/master >/dev/null; then
-    if [ "$(git -C "$SRC" rev-parse master)" != "$(git -C "$SRC" rev-parse origin/master)" ]; then
-        printf '\nWARNING: local master is not origin/master (%s commit(s) ahead/behind).\n' \
-            "$(git -C "$SRC" rev-list --count origin/master..master)"
-        printf '         restore it with: git -C %s branch -f master origin/master\n' "$SRC"
+SRC_PATH="$(rs SRC)"
+SOURCE_REV="$(rs SOURCE_REV)"
+BOTS_TIP="$(rs BOTS_TIP)"
+UPSTREAM_REV="$(rs UPSTREAM_REV)"
+DIRTY="$(rs DIRTY)"
+BUNDLE_SHA256="$(rs BUNDLE_SHA256)"
+BUNDLE_TIP="$(rs BUNDLE_TIP)"
+BUNDLE_SYNC="$(rs BUNDLE_SYNC)"
+
+if [ -n "$REQUESTED_REV" ]; then
+    if ! git -C "$SRC" cat-file -e "${REQUESTED_REV}^{commit}" 2>/dev/null; then
+        echo "ERROR: --rev $REQUESTED_REV is not a commit in $SRC" >&2
+        exit 1
     fi
-fi
-
-if [ -n "$(git -C "$SRC" status --porcelain)" ]; then
-    printf '\nWARNING: trinitycore/ has uncommitted changes; the image revision will be marked dirty.\n'
-    git -C "$SRC" status -s
-fi
-
-# The Dockerfile fetches the framework bundle into the copied tree, which only
-# makes sense when that tree does *not* already contain the framework. Two
-# supported ways of having it there already:
-#   * HEAD is the local dev branch that has the framework committed (work.sh
-#     start), or
-#   * the working tree carries it uncommitted (editing in place).
-# Detecting it from the tree instead of from the branch means a stale bundle
-# cannot quietly produce an image of the wrong thing: if the framework sources
-# are present, the bundle is not fetched at all.
-FRAMEWORK_MARKER="$SRC/src/server/game/Bots/BotMgr.cpp"
-FRAMEWORK_PRESENT=0
-[ -f "$FRAMEWORK_MARKER" ] && FRAMEWORK_PRESENT=1
-
-if [ "$APPLY_FRAMEWORK" = 1 ] && [ "$FRAMEWORK_PRESENT" = 1 ]; then
-    log "Local C++ changes already present in the working tree"
-    printf 'branch : %s\n' "$BRANCH"
-    printf 'marker : src/server/game/Bots/BotMgr.cpp\n'
-    printf 'action : not fetching the framework bundle on top (APPLY_LOCAL_FRAMEWORK=0)\n'
-    APPLY_FRAMEWORK=0
-elif [ "$APPLY_FRAMEWORK" = 1 ]; then
-    # Preflight the framework bundle before starting a (potentially long)
-    # compile. Docker fetches it later; this only checks that the bundle's branch
-    # replays onto the current HEAD, in a throwaway worktree, leaving the
-    # checkout untouched.
-    WORK_SH="$ROOT/local_sql_fixes/cpp/work.sh"
-    if [ -x "$WORK_SH" ]; then
-        log "Verifying the framework bundle against $HEAD_REV"
-        if ! "$WORK_SH" check --ref HEAD; then
-            echo "ERROR: the framework bundle does not replay onto $HEAD_REV." >&2
-            echo "       Rebase the branch and ./work.sh publish first, or pass --no-framework." >&2
+    # An explicit revision must still be the selected one, not an unrelated commit:
+    # a framework image is the bots branch, a vanilla image is upstream.
+    if [ "$MODE" = "framework" ]; then
+        if ! git -C "$SRC" merge-base --is-ancestor "$REQUESTED_REV" "$BOTS_TIP" 2>/dev/null; then
+            echo "ERROR: --rev $REQUESTED_REV is not on refs/heads/bots ($BOTS_TIP)." >&2
+            echo "       A framework image is built from that branch; commit and pick a revision on it." >&2
             exit 1
         fi
     else
-        echo "WARNING: $WORK_SH not found; skipping the framework preflight" >&2
+        UPSTREAM_REV="$(git -C "$SRC" rev-parse "${REQUESTED_REV}^{commit}")"
     fi
-else
-    log "Local C++ framework disabled (--no-framework)"
+    SOURCE_REV="$(git -C "$SRC" rev-parse "${REQUESTED_REV}^{commit}")"
 fi
 
-if [ "$PRINT_PLAN" = 1 ]; then
-    printf 'plan   : APPLY_LOCAL_FRAMEWORK=%s BUILD_TYPE=%s JOBS=%s IMAGE=%s\n' \
-        "$APPLY_FRAMEWORK" "$BUILD_TYPE" "$JOBS" "$IMAGE"
-    exit 0
+SOURCE_SHORT="${SOURCE_REV:0:12}"
+
+if [ "$AS_JSON" = 0 ]; then
+    log "Release source identity"
+    printf 'mode        : %s\n' "$MODE"
+    printf 'source rev  : %s\n' "$SOURCE_REV"
+    if [ "$MODE" = "framework" ]; then
+        printf 'local bots  : %s (refs/heads/bots)\n' "$BOTS_TIP"
+        printf 'bots rev    : %s\n' "$SOURCE_REV"
+    else
+        printf 'upstream rev: %s\n' "$UPSTREAM_REV"
+    fi
+    printf 'bundle      : framework/bots.bundle %s (distribution only; not a build input)\n' "$BUNDLE_SYNC"
+    printf 'bundle sha  : %s\n' "$BUNDLE_SHA256"
+    printf 'checkout    : %s (%s)\n' "$SRC_PATH" \
+        "$([ "$DIRTY" = yes ] && echo "modified tracked files - NOT part of the build" || echo "clean")"
+    printf 'image       : %s\n' "$IMAGE"
+    printf 'build cache : persistent (id=%s; reconfigured when the revision, the source-file set or the toolchain changes)\n' "$CACHE_ID"
+    printf 'preflight   : none (a build does not require the bundle to be publishable)\n'
+fi
+
+# A release image is the committed revision or nothing. The working tree is not a
+# source here, so modified tracked files are a refusal rather than a warning: the
+# caller is editing code and would otherwise get an image without those edits.
+# A plan (--print-plan / --json) resolves and writes nothing, so it emits first
+# and never consults the working tree; the refusal is the build path's.
+if [ "$PRINT_PLAN" = 0 ] && [ "$DIRTY" = yes ]; then
+    if [ "$MODE" = "framework" ]; then
+        cat >&2 <<EOF
+
+ERROR: $SRC has modified tracked files, but a release image is built from the
+       committed revisions on refs/heads/bots, never from the working tree.
+       Commit them (or stash), then build again:
+
+         git -C $SRC add -A && git -C $SRC commit
+         ./build-trinitycore.sh
+
+       (./framework/work.sh publish afterwards is distribution, not a
+       precondition; --no-framework builds upstream instead.)
+EOF
+        git -C "$SRC" status -s >&2
+        exit 1
+    fi
+    printf '\nnote: %s has modified tracked files; a vanilla build uses %s and\n' "$SRC" "$UPSTREAM_REV"
+    printf '      ignores the working tree entirely.\n'
 fi
 
 image_repo="${IMAGE%%:*}"
 image_tag="${IMAGE#*:}"
 [ "$image_tag" = "$IMAGE" ] && image_tag="latest"
 
-log "Building image $IMAGE (build-type=$BUILD_TYPE, jobs=$JOBS, ccache=$USE_CCACHE)"
 build_args=(
     --file "$DOCKERFILE"
     --tag "$IMAGE"
-    --tag "$image_repo:$HEAD_REV"
+    --tag "$image_repo:$SOURCE_SHORT"
     --build-arg "BUILD_TYPE=$BUILD_TYPE"
     --build-arg "BUILD_JOBS=$JOBS"
     --build-arg "BUILD_TESTING=$BUILD_TESTING"
     --build-arg "USE_CCACHE=$USE_CCACHE"
     --build-arg "APPLY_LOCAL_FRAMEWORK=$APPLY_FRAMEWORK"
 )
+if [ "$MODE" = "framework" ]; then
+    build_args+=(--build-arg "BOTS_REV=$SOURCE_REV")
+else
+    build_args+=(--build-arg "UPSTREAM_REV=$UPSTREAM_REV")
+fi
 [ "$NO_CACHE" = 1 ] && build_args+=(--no-cache)
+# --force-run bumps the builder RUN's cache key (a fresh ARG value) so the step
+# re-executes with the /cache and ccache mounts intact. --no-cache-filter=builder
+# does NOT do this on this daemon: it serves the RUN's cache mounts empty, so it
+# is a cold full build, not an observation of incremental work.
+[ "$FORCE_RUN" = 1 ] && build_args+=(--build-arg "FORCE_RUN=$(date +%s)")
 
+if [ "$AS_JSON" = 1 ]; then
+    json_str() { printf '"%s"' "$(printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g')"; }
+    printf '{"mode":%s,"source_rev":%s,"bots_rev":%s,"upstream_rev":%s,' \
+        "$(json_str "$MODE")" "$(json_str "$SOURCE_REV")" \
+        "$(json_str "$BOTS_TIP")" "$(json_str "$UPSTREAM_REV")"
+    printf '"bundle":%s,"bundle_sha256":%s,"bundle_sync":%s,' \
+        "$(json_str "framework/bots.bundle")" "$(json_str "$BUNDLE_SHA256")" "$(json_str "$BUNDLE_SYNC")"
+    printf '"dirty":%s,"checkout":%s,"image":%s,' \
+        "$([ "$DIRTY" = yes ] && echo true || echo false)" "$(json_str "$SRC_PATH")" "$(json_str "$IMAGE")"
+    printf '"tags":[%s,%s],"build_cache":%s,"preflight":%s,' \
+        "$(json_str "$IMAGE")" "$(json_str "$image_repo:$SOURCE_SHORT")" \
+        "$(json_str "id=$CACHE_ID")" "$(json_str "none")"
+    printf '"build_type":%s,"build_jobs":%s,"build_testing":%s,"use_ccache":%s,"apply_local_framework":%s,"force_run":%s}\n' \
+        "$(json_str "$BUILD_TYPE")" "$(json_str "$JOBS")" "$(json_str "$BUILD_TESTING")" \
+        "$(json_str "$USE_CCACHE")" "$(json_str "$APPLY_FRAMEWORK")" \
+        "$([ "$FORCE_RUN" = 1 ] && echo true || echo false)"
+    exit 0
+fi
+
+if [ "$PRINT_PLAN" = 1 ]; then
+    printf 'tags        : %s %s\n' "$IMAGE" "$image_repo:$SOURCE_SHORT"
+    printf 'build args  : %s\n' "${build_args[*]}"
+    printf 'context     : %s\n' "$ROOT"
+    printf 'frontend    : %s\n' "$(docker buildx version >/dev/null 2>&1 && echo buildx || echo docker)"
+    printf 'note        : --print-plan resolved and wrote nothing; no image was built\n'
+    exit 0
+fi
+
+log "Building image $IMAGE from $MODE source ${SOURCE_SHORT} (build-type=$BUILD_TYPE, jobs=$JOBS, ccache=$USE_CCACHE)"
 if docker buildx version >/dev/null 2>&1; then
     DOCKER_BUILDKIT=1 docker buildx build \
         --load \
@@ -173,6 +245,7 @@ if docker buildx version >/dev/null 2>&1; then
         "${build_args[@]}" \
         "$ROOT"
 else
+    [ "$FORCE_RUN" = 1 ] && { echo "ERROR: --force-run needs BuildKit (docker buildx is not available)" >&2; exit 1; }
     echo "docker buildx not available; falling back to plain docker build" >&2
     DOCKER_BUILDKIT=0 docker build "${build_args[@]}" "$ROOT"
 fi
@@ -184,9 +257,46 @@ created  : {{.Created}}
 size     : {{.Size}}'
 size="$(docker image inspect "$IMAGE" --format '{{.Size}}' 2>/dev/null || echo 0)"
 [ "$size" -gt 0 ] && printf 'size     : %s\n' "$(numfmt --to=iec "$size")"
+printf 'tags     : %s %s\n' "$IMAGE" "$image_repo:$SOURCE_SHORT"
 
-log "Sanity check (worldserver --version)"
-docker run --rm --entrypoint worldserver "$IMAGE" --version 2>/dev/null | head -3 || true
+# Two oracles, checked rather than printed: the identity file says what the build
+# recorded, worldserver --version says what the binary really thinks it is. A
+# mismatch means the image and its stamp disagree, which is exactly the failure
+# this whole path exists to make impossible.
+log "Verifying image identity"
+identity="$(docker run --rm --entrypoint cat "$IMAGE" /etc/wowmidnight-build-identity 2>/dev/null || true)"
+version="$(docker run --rm --entrypoint worldserver "$IMAGE" --version 2>/dev/null | head -1 || true)"
+printf '%s\n' "${identity:-<no /etc/wowmidnight-build-identity>}"
+printf 'version  : %s\n' "${version:-<worldserver --version produced nothing>}"
+
+fail=0
+ident_mode="$(printf '%s\n' "$identity" | sed -n 's/^source-mode=//p')"
+ident_rev="$(printf '%s\n' "$identity" | sed -n 's/^revision=//p')"
+[ "$ident_mode" = "$MODE" ] || { echo "ERROR: image identity says source-mode=${ident_mode:-?}, expected $MODE" >&2; fail=1; }
+[ "$ident_rev" = "$SOURCE_REV" ] || { echo "ERROR: image identity says revision=${ident_rev:-?}, expected $SOURCE_REV" >&2; fail=1; }
+
+img_rev="$(printf '%s\n' "$version" | awk '{ print $3 }')"
+img_rev="${img_rev%+}"
+if [ -z "$img_rev" ]; then
+    echo "ERROR: worldserver --version did not report a revision" >&2
+    fail=1
+elif [ "${#img_rev}" -lt 7 ] || { [ "${img_rev:0:${#SOURCE_SHORT}}" != "$SOURCE_SHORT" ] && [ "${SOURCE_SHORT:0:${#img_rev}}" != "$img_rev" ]; }; then
+    echo "ERROR: worldserver --version reports $img_rev, the source revision is $SOURCE_SHORT" >&2
+    fail=1
+fi
+expected_branch=bots
+[ "$MODE" = "framework" ] || expected_branch=master
+case "$version" in
+    *"($expected_branch branch)"*) ;;
+    *) echo "ERROR: worldserver --version does not report '($expected_branch branch)': $version" >&2; fail=1 ;;
+esac
+[ "$fail" = 0 ] && printf 'verdict  : image %s is %s source %s\n' "$IMAGE" "$MODE" "$SOURCE_SHORT"
+
+if [ "$fail" != 0 ]; then
+    echo "ERROR: the built image does not match the source identity it was built from." >&2
+    echo "       The image stays tagged (${IMAGE}); do not deploy it." >&2
+    exit 1
+fi
 
 printf '\nLocal image ready: %s\n' "$IMAGE"
 printf 'Restart the stack with: docker compose up -d --force-recreate worldserver bnetserver\n'

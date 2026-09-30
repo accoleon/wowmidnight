@@ -4,18 +4,19 @@
 # from that source, then optionally restart the stack so the worldserver
 # auto-updater applies new SQL updates.
 #
-# Local C++ changes live on a `bots` branch, published as a thin git bundle in
-# local_sql_fixes/cpp/bots.bundle (see local_sql_fixes/cpp/README.md). The bundle
-# is fetched by docker/Dockerfile.trinitycore at build time, so trinitycore/ stays
-# clean and this script can always fast-forward origin/master. If the bundle's
-# branch no longer replays onto the new upstream head, the script aborts *before*
-# building and tells you to rebase and publish it.
+# Local C++ changes live on a `bots` branch (see framework/README.md); publishing
+# exports that branch as framework/bots.bundle for other machines and for recovery.
+# The image is built from the committed refs/heads/bots of this clone - not from a
+# bundle, and not from this checkout's working tree - so trinitycore/ stays clean
+# and this script can always fast-forward origin/master. The identity is resolved by
+# tools/build/release-source.sh, the same resolver ./build-trinitycore.sh and
+# `docker compose build` use.
 #
 # Usage:
 #   ./update-trinitycore.sh              # pull source + rebuild image, report only
 #   ./update-trinitycore.sh --restart    # ... then `docker compose up -d`
 #   ./update-trinitycore.sh --skip-build # only fetch source, don't rebuild
-#   ./update-trinitycore.sh --no-framework # ignore the local framework bundle
+#   ./update-trinitycore.sh --no-framework # build vanilla upstream instead of the framework branch
 #   ./update-trinitycore.sh --rebase-bots # also rebase the local dev branch
 #
 # Env overrides:
@@ -28,7 +29,8 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SRC="$ROOT/trinitycore"
 IMAGE="${IMAGE:-trinitycore/trinitycore:local}"
 BRANCH="${BRANCH:-master}"
-WORK_SH="$ROOT/local_sql_fixes/cpp/work.sh"
+RESOLVER="$ROOT/tools/build/release-source.sh"
+BUNDLE="$ROOT/framework/bots.bundle"
 RESTART=0
 SKIP_BUILD=0
 APPLY_FRAMEWORK=1
@@ -51,9 +53,9 @@ current_branch="$(git -C "$SRC" symbolic-ref -q --short HEAD || true)"
 if [ "$current_branch" != "$BRANCH" ]; then
     echo "trinitycore/ is on '${current_branch:-detached HEAD}', expected '$BRANCH'." >&2
     echo "This script only fast-forwards master; the local C++ work lives on its own" >&2
-    echo "branch (see local_sql_fixes/cpp/work.sh)." >&2
+    echo "branch (see framework/work.sh)." >&2
     echo "Switch back with: git -C $SRC checkout $BRANCH" >&2
-    echo "or, if '${current_branch}' is the local dev branch: ./work.sh finish" >&2
+    echo "or, if '${current_branch}' is the local dev branch: ./framework/work.sh finish" >&2
     exit 1
 fi
 if [ -n "$(git -C "$SRC" status --porcelain)" ]; then
@@ -61,7 +63,7 @@ if [ -n "$(git -C "$SRC" status --porcelain)" ]; then
     git -C "$SRC" status -s >&2
     echo >&2
     echo "In-place edits of the framework belong on the '$BRANCH' branch there" >&2
-    echo "(\"git -C $SRC checkout bots\") - see local_sql_fixes/cpp/README.md." >&2
+    echo "(\"git -C $SRC checkout bots\") - see framework/README.md." >&2
     exit 1
 fi
 
@@ -72,26 +74,10 @@ local_rev="$(git -C "$SRC" rev-parse --short=12 HEAD)"
 remote_rev="$(git -C "$SRC" rev-parse --short=12 "origin/$BRANCH")"
 printf 'source local  : %s\nsource origin : %s\n' "$local_rev" "$remote_rev"
 
-# Verify the framework bundle still replays onto the *new* upstream head before
-# changing anything. On failure the source is left at local_rev (still buildable)
-# and no image is rebuilt. `work.sh check` runs the rebase in a throwaway
-# worktree, so neither the checkout nor any ref is touched.
-if [ "$APPLY_FRAMEWORK" = 1 ] && [ "$SKIP_BUILD" = 0 ]; then
-    if [ -x "$WORK_SH" ]; then
-        log "Verifying the framework bundle against origin/$BRANCH"
-        if ! "$WORK_SH" check --ref "origin/$BRANCH"; then
-            echo >&2
-            echo "ERROR: the framework bundle does not replay onto origin/$BRANCH ($remote_rev)." >&2
-            echo "       Rebase and re-publish it first:" >&2
-            echo "         ./work.sh rebase && ./work.sh publish" >&2
-            echo "       (see local_sql_fixes/cpp/README.md)" >&2
-            echo "       Source left at $local_rev; nothing was built." >&2
-            exit 1
-        fi
-    else
-        echo "WARNING: $WORK_SH not found; skipping the framework preflight" >&2
-    fi
-fi
+# The exported bundle is distribution state, not a build input: the drift between
+# it and the branch is reported further down and the rebuild is never gated on it.
+# `framework/work.sh check` stays the bundle preflight for publishing and promotion,
+# which is where that invariant belongs (and it is the only step that needs node).
 
 if [ "$local_rev" != "$remote_rev" ]; then
     log "Fast-forwarding $SRC"
@@ -103,10 +89,10 @@ fi
 head_rev="$(git -C "$SRC" rev-parse --short=12 HEAD)"
 printf 'source HEAD   : %s\n' "$head_rev"
 
-# The local C++ work also lives on a `bots` branch (see local_sql_fixes/cpp/README.md
-# and work.sh). master just moved, so that branch is now behind it: report it here,
-# and optionally rebase it with --rebase-bots. The published patch series is
-# unaffected either way; this only keeps the development branch current.
+# The local C++ work also lives on a `bots` branch (see framework/README.md and
+# work.sh). master just moved, so that branch is now behind it: report it here,
+# and optionally rebase it with --rebase-bots. The published bundle is unaffected
+# either way; this only keeps the development branch current.
 BOTS_BRANCH="${BOTS_BRANCH:-bots}"
 if git -C "$SRC" show-ref --verify --quiet "refs/heads/$BOTS_BRANCH"; then
     behind="$(git -C "$SRC" rev-list --count "$BOTS_BRANCH..origin/$BRANCH")"
@@ -117,14 +103,14 @@ if git -C "$SRC" show-ref --verify --quiet "refs/heads/$BOTS_BRANCH"; then
             log "Rebasing $BOTS_BRANCH onto origin/$BRANCH"
             current="$(git -C "$SRC" symbolic-ref -q --short HEAD || true)"
             if [ "$current" = "$BOTS_BRANCH" ]; then
-                echo "(the checkout is the branch being rebased; do it from a clean tree instead: ./work.sh rebase)" >&2
+                echo "(the checkout is the branch being rebased; do it from a clean tree instead: ./framework/work.sh rebase)" >&2
             else
                 git -C "$SRC" rebase --autostash "$BOTS_BRANCH" >/dev/null 2>&1 \
-                    && echo "rebased; run ./work.sh status (and ./work.sh publish if the bundle should follow)" \
-                    || echo "rebase of '$BOTS_BRANCH' needs attention: ./work.sh rebase"
+                    && echo "rebased; run ./framework/work.sh status (and ./framework/work.sh publish if the bundle should follow)" \
+                    || echo "rebase of '$BOTS_BRANCH' needs attention: ./framework/work.sh rebase"
             fi
         else
-            echo "  -> the development branch is behind: ./work.sh rebase (or --rebase-bots)"
+            echo "  -> the development branch is behind: ./framework/work.sh rebase (or --rebase-bots)"
         fi
     fi
 fi
@@ -140,32 +126,39 @@ fi
 
 log "Verifying image"
 if docker image inspect "$IMAGE" >/dev/null 2>&1; then
+    mode=framework
+    [ "$APPLY_FRAMEWORK" = 1 ] || mode=vanilla
+    expected_branch=bots
+    [ "$mode" = "framework" ] || expected_branch=master
+
+    # The source the image *should* be: the committed bots revision (framework) or
+    # the upstream revision (vanilla). Resolved by the same resolver the build uses,
+    # so this cannot disagree with build-trinitycore.sh.
+    source_plan="$("$RESOLVER" --mode "$mode" --repo "$SRC" --bundle "$BUNDLE" 2>/dev/null || true)"
+    expected_rev="$(printf '%s\n' "$source_plan" | sed -n 's/^SOURCE_REV=//p')"
+    printf 'source        : %s (%s)\n' "${expected_rev:-unknown}" "$mode"
+
     img_line="$(docker run --rm --entrypoint worldserver "$IMAGE" --version 2>/dev/null | head -1 || true)"
     img_rev="$(printf '%s' "$img_line" | awk '{print $3}')"
     img_base="${img_rev%+}"
-    printf 'source HEAD   : %s\nimage commit  : %s\n' "$head_rev" "${img_rev:-unknown}"
+    printf 'image commit  : %s\n' "${img_rev:-unknown}"
+    printf 'image stamp   : %s\n' \
+        "$(docker run --rm --entrypoint cat "$IMAGE" /etc/wowmidnight-build-identity 2>/dev/null \
+            | sed -n 's/^revision=//p' || true)"
+
+    if [ -z "$expected_rev" ]; then
+        echo "WARNING: could not resolve the expected source revision (run ./build-trinitycore.sh --print-plan)."
+    elif [ -z "$img_base" ]; then
+        echo "WARNING: worldserver --version reported no revision; cannot compare against the $mode source ($expected_rev)."
+    elif [ "$img_base" != "${expected_rev:0:${#img_base}}" ]; then
+        echo "WARNING: image commit ($img_base) does not match the $mode source ($expected_rev)."
+        echo "         Re-run without --skip-build to rebuild."
+    else
+        echo "image is $mode source ${expected_rev:0:12} - as expected."
+    fi
     case "$img_line" in
-    *"(bots branch)"*)
-        # The Dockerfile fetched the framework bundle, so the image is the branch
-        # tree - not the master HEAD this script just fast-forwarded. That is the
-        # intended mode; what has to agree is the branch tip, not master.
-        expected="$(git -C "$SRC" rev-parse --short=12 "refs/heads/$BOTS_BRANCH" 2>/dev/null || echo '?')"
-        if [ "$img_base" = "$expected" ]; then
-            echo "image is the framework branch '$BOTS_BRANCH' ($img_base) - the intended mode."
-        else
-            echo "WARNING: image is the framework branch at $img_base but the local branch is $expected."
-            echo "         Re-run without --skip-build to rebuild (or check ./work.sh status)."
-        fi
-        ;;
-    *)
-        if [ -n "$img_base" ] && [ "$img_base" != "$head_rev" ]; then
-            echo "WARNING: image commit ($img_base) does not match source HEAD ($head_rev)."
-            echo "         Re-run without --skip-build to rebuild."
-        fi
-        if [ "$APPLY_FRAMEWORK" = 1 ]; then
-            echo "WARNING: the framework bundle was not applied to this image (vanilla upstream)."
-        fi
-        ;;
+    *"($expected_branch branch)"*) ;;
+    *) echo "WARNING: the image does not report '($expected_branch branch)': ${img_line:-<none>}" ;;
     esac
 
     log "TDB base files expected by the image"
