@@ -21,6 +21,11 @@
 #   ./update-client.sh --check         # report versions, change nothing
 #   ./update-client.sh --test          # ... and smoke-test CASC after updating
 #
+# What is refreshed: Data/, _retail_/Interface/AddOns/ and the executables below, each reflinked
+# from the source client (so addons updated in the live client reach this copy too). The addon tree
+# is replaced wholesale, then the repo's own test addons - tools/client-testing/addons, which the
+# source client does not have - are installed on top.
+#
 # Env overrides:
 #   PREFIX_ID=3138993175               # Steam compatdata app id
 #   WOW_CLIENT_SRC=/path/to/WoW        # source client root
@@ -40,7 +45,7 @@ for arg in "$@"; do
     case "$arg" in
         -n|--check) CHECK_ONLY=1 ;;
         --test)     RUN_TEST=1 ;;
-        -h|--help)  sed -n '2,28p' "$0"; exit 0 ;;
+        -h|--help)  sed -n '2,/^set -euo/p' "$0" | sed '$d'; exit 0 ;;
         -*)         echo "unknown option: $arg" >&2; exit 2 ;;
         *)          SRC="$arg" ;;
     esac
@@ -77,6 +82,26 @@ reflink_file() {
     mv -fT -- "$tmp" "$dst"
 }
 
+# Addon-set delta against the source's set, for --check: "+<would be added> -<would be removed>".
+addon_delta() { # addon_delta <src-addons> <dst-addons>
+    local src="$1" dst="$2"          # LC_ALL=C so the lists and comm agree on collation
+    local -x LC_ALL=C
+    printf '+%s -%s' \
+        "$(comm -23 <(ls -1 "$src" 2>/dev/null | LC_ALL=C sort) <(ls -1 "$dst" 2>/dev/null | LC_ALL=C sort) | wc -l)" \
+        "$(comm -13 <(ls -1 "$src" 2>/dev/null | LC_ALL=C sort) <(ls -1 "$dst" 2>/dev/null | LC_ALL=C sort) | wc -l)"
+}
+
+# The repo's own test addons: not part of the source client, so they are re-installed over the copy
+# every time the addon tree is replaced (the same stack stack.sh/client.sh install from).
+install_test_addons() {
+    local dst="$1"
+    [ -d "$TEST_ADDONS" ] || return 0
+    mkdir -p -- "$dst"
+    cp -a -- "$TEST_ADDONS/." "$dst/"
+    log "Re-installed the repo's test addons"
+    ls -1 "$TEST_ADDONS" | sed 's/^/  /'
+}
+
 # ---------------------------------------------------------------------------
 [ -d "$SRC" ] || die "source client not found: $SRC"
 [ -f "$SRC/.build.info" ] || die "source has no .build.info: $SRC"
@@ -85,6 +110,9 @@ reflink_file() {
 src_build="$(build_of "$SRC")"
 dst_build="$(build_of "$DEST")"
 src_exe="$SRC/_retail_/Wow.exe"
+addons_src="$SRC/_retail_/Interface/AddOns"
+addons_dst="$DEST/_retail_/Interface/AddOns"
+TEST_ADDONS="${CLIENT_ADDONS_SRC:-$ROOT/tools/client-testing/addons}"
 
 printf 'source : %s\n' "$SRC"
 printf 'dest   : %s\n' "$DEST"
@@ -92,6 +120,17 @@ printf 'build  : %s -> %s\n' "${dst_build:-none}" "$src_build"
 
 if [ "$CHECK_ONLY" = 1 ]; then
     [ -f "$src_exe" ] && printf 'Wow.exe: %s\n' "$(stat -c '%s bytes, mtime %y' "$src_exe")"
+    # The addon tree is replaced wholesale, so what an update would change is worth seeing here.
+    if [ ! -d "$addons_src" ]; then
+        printf 'AddOns : none in source (an update removes the client copy)\n'
+    else
+        printf 'AddOns : %s in source, %s in client (%s)\n' \
+            "$(ls -1 "$addons_src" | wc -l)" "$(ls -1 "$addons_dst" 2>/dev/null | wc -l)" \
+            "$(addon_delta "$addons_src" "$addons_dst")"
+    fi
+    printf 'test addons: %s (%s)\n' \
+        "$([ -d "$addons_dst/WowTestHarness" ] && echo 'WowTestHarness in client' || echo 'WowTestHarness absent from client')" \
+        "$TEST_ADDONS"
     exit 0
 fi
 
@@ -102,6 +141,20 @@ fi
 # re-pointed individually so local launcher customisations survive.
 log "Reflinking Data/ ($(du -sh --apparent-size "$SRC/Data" | cut -f1), CoW)"
 reflink_dir "$SRC/Data" "$DEST/Data"
+
+# The addon tree is replaced wholesale too: the live client is where addons are actually updated, so
+# a stale copy here is what makes the headless client's UI differ from the one under test. Replacing
+# the tree necessarily drops the repo's test addon, which is re-installed immediately below.
+if [ -d "$addons_src" ]; then
+    log "Reflinking _retail_/Interface/AddOns/ ($(du -sh --apparent-size "$addons_src" | cut -f1), CoW)"
+    reflink_dir "$addons_src" "$addons_dst"
+else
+    # Same semantics as Data/: the copy mirrors the source, so an absent source tree means an absent
+    # copy. Cheap to undo - the copy shares its extents with the source.
+    log "Source has no _retail_/Interface/AddOns - removing the client's copy"
+    rm -rf -- "$addons_dst"
+fi
+install_test_addons "$addons_dst"
 
 log "Reflinking client executables / build metadata"
 reflink_file "$SRC/.build.info" "$DEST/.build.info"
@@ -122,6 +175,9 @@ done
 log "Result"
 printf 'client build : %s\n' "$(build_of "$DEST")"
 [ -f "$DEST/_retail_/Wow.exe" ] && printf 'Wow.exe size : %s\n' "$(stat -c '%s' "$DEST/_retail_/Wow.exe")"
+printf 'addons       : %s (WowTestHarness %s)\n' \
+    "$(ls -1 "$addons_dst" 2>/dev/null | wc -l)" \
+    "$([ -d "$addons_dst/WowTestHarness" ] && echo present || echo ABSENT)"
 echo
 btrfs filesystem du -s "$DEST/Data" 2>/dev/null || true
 echo
