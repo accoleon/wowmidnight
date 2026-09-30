@@ -208,13 +208,16 @@ def selftest() -> int:
         if got != val:
             fails.append(f"field {fid} value {val} decoded as {got}")
 
-    # a channel-swapped capture must be *diagnosed*, not decoded into plausible numbers
+    # a channel-swapped capture must be *diagnosed*, not decoded into plausible numbers.  The wording is
+    # asserted, not just the failure: the magic check runs before the version/sequence/checksum checks
+    # precisely so this message is the one a caller sees, and a future reorder must not quietly
+    # downgrade it to a checksum complaint (which would point at the addon instead of the capture path).
     try:
         decode(parse_ppm(ppm(build_bar(fields, swap_rb=True)))[2])
         fails.append("a red/blue-swapped bar was accepted")
     except ValueError as e:
-        if "swapped" not in str(e):
-            fails.append(f"channel swap not named in the error: {e}")
+        if "R and B look swapped - check the capture path, not the addon" not in str(e):
+            fails.append(f"channel swap wording lost: {e}")
 
     # a torn/partial paint must fail the checksum rather than return a wrong value
     try:
