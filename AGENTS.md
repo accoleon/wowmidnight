@@ -206,7 +206,7 @@ docker exec wowmidnight-db mysql -uroot -ptrinitycore characters -e \
 printf 'chromietime list\n' | timeout 20 script -qec "docker attach wowmidnight-worldserver" /dev/null
 
 # --- data -----------------------------------------------------------------
-tools/rotation-compiler/import-rotations.sh --check
+python3 tools/rotation-dsl/compile_dsl.py --check   # the DSL tree vs the rendered rows (item 267)
 tools/gear-compiler/import-gear.sh --check
 tools/gear-compiler/compile_gear.py --check --coverage
 
@@ -347,8 +347,8 @@ a live subagent may hold, and when it is mid-write, wait for its report instead 
 there), so a slice that must run the *compiled* dungeon guides has to import them first — **as of
 2026-09-29 `stack.sh new` does this itself** (roadmap item 238): it dumps `bot_dungeon_guide`,
 `bot_guide_map`, `bot_guide_next` and `bot_guide_step` from the live `wowmidnight-db` into the slice,
-runs `tools/rotation-compiler/import-rotations.sh` with `DB_CONTAINER=wow-<name>-db`, and restarts the
-slice's worldserver once so `BotGuideMgr`/`BotRotationMgr` read them. **It runs *after* the slice's
+and restarts the
+slice's worldserver once so `BotGuideMgr` reads them. **It runs *after* the slice's
 first boot, and that ordering is the whole trick:** the four guide tables do not exist in the DB
 template at all (`stacks/db-template/mysql/characters/` carries none of them) — the worldserver's own
 DBUpdater creates them — so an import placed before the boot fails with `ERROR 1146 Table
@@ -362,15 +362,14 @@ either is short, the recipe below still repairs it by hand:
 --single-transaction characters bot_dungeon_guide bot_guide_map bot_guide_next bot_guide_step |
 docker exec -i <slice-db> mysql -uroot -ptrinitycore characters` — then restart the worldserver so
 `BotGuideMgr::Load` reads them (`Bot guide manager loaded … 198 dungeon guide(s) keyed by instance map`). The
-**rotation** table is stale there too, and the *live* DB — not the series — is what carries either: a fresh slice
-booted `549 step(s)` and `0 dungeon guide(s)` until `tools/rotation-compiler/import-rotations.sh` (571 rows) and
-`tools/guide-compiler/import-routes.sh` (172 510 `bot_guide_step` rows, 289 `bot_dungeon_guide` rows over 198 maps)
+guides are what the *live* DB — not the series — carries: a fresh slice
+booted `549 step(s)` and `0 dungeon guide(s)` until `tools/guide-compiler/import-routes.sh` (172 510 `bot_guide_step` rows, 289 `bot_dungeon_guide` rows over 198 maps)
 were run against the *slice's* DB (2026-09-29). Without it
 the run silently uses the proximity pack finder and is not the live stack's behaviour.
 
 ## Traps
 
-- **The rotation ladder no longer has a row importer — `import-rotations.sh` and `stack.sh new`'s rotation step are stale since item 267 (2026-09-30).** `bot_rotation` and `bot_rotation_condition` are dropped; the ladders live in `characters.bot_rotation_strategies`, generated from the committed `bot_rotations_dsl/**` tree by `tools/rotation-dsl/compile_dsl.py` and travelling to a slice through the *live* tree's mounted migrations (`2026_09_30_22` + `_23`, which a slice's boot applies because the repo tree is at the tip). `tools/rotation-compiler/import-rotations.sh --check` now reports `bot_rotation rows: 0` — it is querying tables that no longer exist, so do not read that as "the slice has no rotations". **Tuning a rotation is a `bot_rotations_dsl/` edit + a DSL compile, never a row import** (`skill://wow-rotation-dsl`). Retiring the stale importer and `stack.sh new`'s call to it is open work.
+- **The rotation ladder has no row importer any more (item 267, 2026-09-30).** `bot_rotation`/`bot_rotation_condition` are dropped; the ladders live in `characters.bot_rotation_strategies`, generated from the committed `bot_rotations_dsl/**` tree by `tools/rotation-dsl/compile_dsl.py` and reaching a slice through the *live* tree's mounted migrations (`2026_09_30_22` + `_23`, which the slice's boot applies because the repo tree is at the tip). The old importer (`tools/rotation-compiler/import-rotations.sh`) is **deleted** and `stack.sh`'s slice-data import now imports the guide tables only, so a session that still reaches for the importer will not find it — **tuning a rotation is a `bot_rotations_dsl/` edit + a DSL compile** (`skill://wow-rotation-dsl`).
 - **A self-queued bot run only forms if the pool's Chromie Time era covers the dungeon's.** The finder's own lock
   map applies to the self-queue candidate filter (item 198), so a pool in era `df` asking for a Classic dungeon
   (The Stockade, LFG id 12) answers `Only 0/5 bots could be seated for the dungeon 12 queue: … 5 outside its era`.

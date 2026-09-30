@@ -767,10 +767,14 @@ cmd_client() { # cmd_client <name> <op...>
 # ---------------------------------------------------------------------------
 # ---------------------------------------------------------------------------
 # The compiled data a run needs (roadmap item 238). A fresh slice's characters DB is a clone of the
-# template, so `bot_dungeon_guide`/`bot_guide_*` are EMPTY and `bot_rotation` is stale there - and a
-# run then silently falls back to the proximity pack finder instead of the compiled guide (measured
-# 2026-09-29: a fresh slice booted `549 step(s)` and `0 dungeon guide(s)`). Imported from the live
-# stack's DB, which is the source of both, before the slice's first real run.
+# template, so `bot_dungeon_guide`/`bot_guide_*` are EMPTY there - and a run then silently falls back
+# to the proximity pack finder instead of the compiled guide (measured 2026-09-29: a fresh slice
+# booted `549 step(s)` and `0 dungeon guide(s)`). Imported from the live stack's DB, which is the
+# source. The rotation ladders need no import since item 267 (2026-09-30): they arrive as
+# `bot_rotation_strategies` from the tree's own migrations (`2026_09_30_22`/`_23`, which a slice's
+# boot applies because the repo tree is at the tip), and tuning one is a `bot_rotations_dsl/` edit
+# compiled by `tools/rotation-dsl/compile_dsl.py`. The row importer this used to call is gone with
+# the `bot_rotation`/`bot_rotation_condition` tables it wrote.
 import_slice_data() { # import_slice_data <name>  -> 0 imported, 1 nothing imported
     local name="$1" db="wow-$name-db" guides have
     # The four guide tables are created by the *worldserver's* DBUpdater, not by the DB template the
@@ -799,12 +803,6 @@ import_slice_data() { # import_slice_data <name>  -> 0 imported, 1 nothing impor
         info "guides imported from the live DB ($guides live bot_guide_step rows)"
     else
         info "WARNING: guide import FAILED - runs in this slice would fall back to the proximity pack finder"
-        return 1
-    fi
-    if DB_CONTAINER="$db" "$ROOT/tools/rotation-compiler/import-rotations.sh" >/dev/null 2>&1; then
-        info "rotations re-imported into the slice"
-    else
-        info "WARNING: rotation import failed - see tools/rotation-compiler/import-rotations.sh"
         return 1
     fi
     return 0

@@ -631,7 +631,9 @@ def main():
         for spell in warrior:
             print("  %6d @ level %d" % (spell, min_levels.get((72, spell), 1)))
 
-    # Always write the SQL so import-rotations.sh can rely on it.
+    # Always write the SQL: it is the local artifact `emit_native_dsl.py --check` cross-checks the
+    # committed DSL against (item 266's drift report), not something that gets imported any more -
+    # the engine plays `bot_rotation_strategies`, compiled from `bot_rotations_dsl/`.
     sql_path = os.path.join(args.out, "rotations.sql")
     emit_sql(rotations, min_levels, baseline, baseline_levels, sql_path)
     print("wrote %s" % sql_path)

@@ -90,11 +90,16 @@ be reached while any filler above it was castable, and a `target_casting` gate i
 closed almost all of the time, so an interrupt at the top costs nothing when the
 victim is not casting.
 
-The steps are compiled into `build/rotation/rotations.sql` (like the SBA data);
-their condition rows are generated into `build/rotation/rotations_utility.sql`
-and imported by `import-rotations.sh` in the same transaction. That file deletes
-only the utility spells it owns, so the hand-authored layer in
-`local_sql_fixes/characters/` is untouched.
+The steps land in `build/rotation/rotations.sql` (a **local** artifact, not
+committed and no longer imported: since item 267 the ladder the engine plays is the
+committed DSL, `bot_rotations_dsl/native/*.dsl`, compiled into
+`bot_rotation_strategies` by `tools/rotation-dsl/compile_dsl.py`), and their
+condition rows are generated into `build/rotation/rotations_utility.sql`. This
+compiler's remaining jobs are the **import** (`emit_native_dsl.py --write-dsl`,
+once, when the SBA data or the classcodex table changes) and the **cross-check**: a
+fresh DB2 compile is compared against the live rows and the drift is printed
+(`--check`), which is how the two ladders a branch migration re-authored after the
+last import stay visible.
 
 The pre-spec baseline (levels 1-9) deliberately gets **no** utility: its spells are
 clamped to level 9, and handing a level-9 warrior an ability that unlocks much
@@ -110,20 +115,21 @@ Lock (19647) and Axe Toss (89766) belong to the pet, and bots do not manage pets
 To add a class to the table: add the entry, then
 
 ```bash
-tools/rotation-compiler/import-rotations.sh          # recompile + import
-tools/rotation-compiler/import-rotations.sh --check  # row counts
+tools/rotation-compiler/emit_native_dsl.py --write-dsl   # refresh the committed DSL for native
+tools/rotation-dsl/compile_dsl.py --write                # render bot_rotation_strategies rows
+python3 tools/rotation-dsl/compile_dsl.py --check        # is the rendered SQL current?
 ```
 
 ## Usage
 
 ```bash
-# compile + import into the live characters DB (requires wowmidnight-db)
-tools/rotation-compiler/import-rotations.sh
+# import the SBA/classcodex ladder into the committed DSL (once; the DSL is the source after)
+tools/rotation-compiler/emit_native_dsl.py --write-dsl
 
-# just report what is loaded
-tools/rotation-compiler/import-rotations.sh --check
+# the fidelity gate: live rows vs the committed files vs the generated SQL
+tools/rotation-compiler/emit_native_dsl.py --check
 
-# compile only (writes build/rotation/rotations.sql)
+# compile only (writes build/rotation/rotations.sql - a local artifact, cross-checked)
 tools/rotation-compiler/compile_rotations.py --dbc data/dbc/enUS --out build/rotation --sql --json
 ```
 
@@ -379,11 +385,16 @@ reviewed like any other data change, while the SQL under `build/` stays local.
 
 ## Adding a spec
 
-1. `tools/rotation-compiler/import-rotations.sh` populates `bot_rotation` for
-   every specialization the client ships.
-2. Add hand-authored rows to `bot_rotation_condition` for the spec (target type,
-   resource, target count, aura/HP gates). Without a row the engine uses the
-   default gates: a positive spell is aimed at the bot itself but skipped while
+1. `tools/rotation-compiler/emit_native_dsl.py --write-dsl` imports the ladder for
+   every specialization the client ships into the committed DSL
+   (`bot_rotations_dsl/native/`), which since item 267 is the source the engine's
+   `bot_rotation_strategies` rows are compiled from.
+2. Tune the spec's `.dsl` file directly — its header directives are the combat
+   policy, its rules are the ladder. A gate the DSL does not have (`aplmap.py`'s
+   `GATES`) is the one thing that needs the C++ evaluator, and everything else —
+   order, thresholds, which spell, which target — is a file edit. Without a
+   matching rule the engine's derived defaults still apply inside the gate bodies
+   (`own_aura_up`, `heal_not_needed`, …): a positive spell is aimed at the bot itself but skipped while
    its own aura is up, a positive heal is only cast below 90 % health, and a
    negative spell is aimed at the current victim — all in combat only. Rows are
    only needed for anything smarter than that (buffs applied out of combat,
