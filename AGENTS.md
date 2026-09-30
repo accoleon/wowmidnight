@@ -443,8 +443,15 @@ the run silently uses the proximity pack finder and is not the live stack's beha
   the worldserver before it can log a line (`Could not update the World database`, then a crash-loop - 2026-09-29:
   patch 0219's entrance migration written into both streams cost `RestartCount 13`). `wow-promotion` now
   cross-checks the two streams per database and refuses; write a slice's SQL in its own tree only. **An *edit* to
-  an already-applied
-  migration never re-runs either** - the id rule covers a *new* file; a changed file gets no second look.
+  an already-applied migration DOES re-run, and it is not a comment** (measured 2026-09-30, correcting this
+  bullet's earlier claim): the updater compares the recorded hash and re-applies a file whose **content
+  changed**, so adding a note to `local_sql_fixes/characters/2026_09_25_00…`/`_89`/`_90` re-ran all three at the
+  next boot (`updates.timestamp` moved to that boot) and their `CREATE TABLE IF NOT EXISTS` + INSERTs brought
+  `bot_rotation` (24 rows) and `bot_rotation_condition` (29 rows) back after `2026_09_30_23`'s tail had dropped
+  them - the 575 *imported* rows stayed gone, which is how the revival shows. Consequences: a drop is only
+  durable while nobody edits the older file that creates the table (the retirement of that pair therefore
+  needed a second, new-named migration, `2026_09_30_25`), and annotating an applied migration is a **live
+  edit** - put the note in the newer file, in `AGENTS.md`, or nowhere.
   2026-09-29: item 221's strategy schema sat inside `2026_09_25_00_characters_bot_rotation.sql` (which
   declares itself safe to re-apply, and is) until the promotion preflight read it, and the worldserver would
   have crash-looped on `Unknown column 'strategy'`; it now lives in `2026_09_29_89_…`, which sorts after the

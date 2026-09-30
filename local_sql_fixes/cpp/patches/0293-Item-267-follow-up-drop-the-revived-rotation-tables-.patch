@@ -1,0 +1,46 @@
+From 80f245584e310ac2802c736f23561485390d599e Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Wed, 30 Sep 2026 10:29:18 -0700
+Subject: [PATCH] Item 267 follow-up: drop the revived rotation tables under a
+ new id
+
+Measured this session: this tree's updater re-applies an already-applied migration whose file content
+changed (it compares the recorded hash), so annotating the three local_sql_fixes shaping files
+re-ran them at the next boot and their CREATE TABLE IF NOT EXISTS + INSERTs brought bot_rotation (24
+rows) and bot_rotation_condition (29 rows) back - the 575 imported rows stayed gone, which is how the
+revival is visible. A drop in a later-sorted file (_23's tail, _24) is not durable against a
+re-apply of an earlier one, so the revived pair is dropped here, under a new name, together with
+bot_strategy.
+---
+ ...characters_bot_rotation_tables_retired.sql | 22 +++++++++++++++++++
+ 1 file changed, 22 insertions(+)
+ create mode 100644 sql/updates/characters/master/2026_09_30_25_characters_bot_rotation_tables_retired.sql
+
+diff --git a/sql/updates/characters/master/2026_09_30_25_characters_bot_rotation_tables_retired.sql b/sql/updates/characters/master/2026_09_30_25_characters_bot_rotation_tables_retired.sql
+new file mode 100644
+index 0000000000..b2e07f9879
+--- /dev/null
++++ b/sql/updates/characters/master/2026_09_30_25_characters_bot_rotation_tables_retired.sql
+@@ -0,0 +1,22 @@
++-- Retire the rotation tables the item-267 cutover dropped, once more and for good.
++--
++-- WHY THIS FILE EXISTS IN ADDITION TO `2026_09_30_24`. That file drops `bot_strategy` and
++-- `2026_09_30_23`'s tail drops `bot_rotation`/`bot_rotation_condition`, and both did their job - but
++-- this tree's updater **re-applies an already-applied migration whose file content changed** (it
++-- compares the recorded hash, measured 2026-09-30: annotating the three shaping files in
++-- `local_sql_fixes/characters/` re-ran them at the next boot, `updates.timestamp = 17:28:09`, and
++-- their `CREATE TABLE IF NOT EXISTS` + INSERTs brought `bot_rotation` (24 rows) and
++-- `bot_rotation_condition` (29 rows) back while the 575 imported rows stayed gone). A drop that ran
++-- in a *later-sorted* file is therefore not durable against a re-apply of an earlier one, and the
++-- session that measured it left the annotations in place (their hashes are now the recorded ones, so
++-- they will not run again) but has to drop the revived pair under a **new** name.
++--
++-- Net rule for the next reader: a migration that drops a table another, older migration creates is
++-- only safe while no one edits that older file. Here that is now recorded in `AGENTS.md`'s traps.
++--
++-- `bot_rotation_spec` is deliberately **kept**: the class -> default spec mapping the resolution
++-- fallback reads, not a ladder, and `bot_rotation_strategies` is the table the engine plays from.
++
++DROP TABLE IF EXISTS `bot_rotation`;
++DROP TABLE IF EXISTS `bot_rotation_condition`;
++DROP TABLE IF EXISTS `bot_strategy`;
