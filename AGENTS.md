@@ -584,6 +584,27 @@ the run silently uses the proximity pack finder and is not the live stack's beha
   `local_sql_fixes/cpp/patch-map.tsv`'s `old_sha` column still names every retired commit — so the
   bundles are a convenience, not the record.
 - **A slice cannot write the updater's `sql/` path - point the slice's own `SourceDirectory` at a mirror.** `docker cp` into `./trinitycore/sql` fails (`mounted volume is marked read-only`) and a slice cannot write `local_sql_fixes/`, so a slice that must exercise the *real* `UpdateFetcher` (an applied migration, an `updates` row, the loader's own reading of it) sets the slice conf's own `SourceDirectory` to a mirror it builds in its writable `/logs`: `sql/updates/<db>/master` as a real directory of **symlinks** to the live tree's files (the fetcher follows directory symlinks; file symlinks into a read-only mount are fine). Verified 2026-09-29 in `slice-entrance-data`, where both cycles ran the real updater that way and recorded `updates` rows - a slice cannot otherwise prove a migration applies, only that it parses.
+- **The framework's config keys live in `configs/bots.d/bots.conf`, and three traps guard that move
+  (2026-09-30, roadmap item 303).** The keys left `worldserver.conf.dist` for a file of our own that
+  `ConfigMgr` loads through its config-*directory* pass, so `docker-compose.yml` runs the worldserver
+  with `--config-dir /configs/bots.d`. Each of these was paid for once:
+  * **`--config-dir`, never `-cd`.** `boost::program_options` parses sticky short options, so
+    `-cd /configs` becomes `-c d`; `--config` then appears twice ("option '--config' cannot be
+    specified more than once") and the config file falls back to its compile-time default
+    (`${CONF_DIR}/worldserver.conf`, which is not in the runtime image) - exit 1, `RestartCount 13`.
+  * **The scan is recursive over the whole directory**, so the flag must name a directory that holds
+    *only* our file: pointed at `/configs` it merged `bnetserver.conf` **over** the worldserver's own
+    settings (`LogsDir = ""`, `Updates.EnableDatabases = 0`, `Appender.Bnet=…,/logs/Bnet.log`) and
+    re-loaded `worldserver.conf` itself, in an unspecified order.
+  * **A config file needs one INI section.** `LoadInitial` keeps `fullTree.begin()->second`
+    (`src/common/Configuration/Config.cpp:150`) and `LoadAdditionalFile` copies that node's children, so
+    a file whose first child is a *key* (no `[worldserver]` header) contributes **nothing** while still
+    printing `Loaded additional config file …` - which is exactly how the first version failed, with a
+    `Missing name Bot.Enabled` flood and `Bot.Enabled` silently at its C++ default of 0 (no pool).
+  Consequences to keep: `stack.sh new` copies `configs/.` wholesale (so a slice gets `bots.d/`) and
+  tunes the pool size in `bots.conf`; `wow-promotion`'s vocabulary and set-keys scan read both
+  `worldserver.conf` and `bots.d/bots.conf` (point it at the wrong path and every framework key reads as
+  unset - it refused a promote with `missing: 120` when this note's path was still `configs/bots.conf`).
 - **`docker compose up -d --force-recreate worldserver` restores the image's binaries**, silently
   reverting a dev-loop-deployed build. The image is built from `local_sql_fixes/cpp/bots.bundle` (the
   Dockerfile fetches and checks out the bundle's `bots` branch), so what recreate restores is the

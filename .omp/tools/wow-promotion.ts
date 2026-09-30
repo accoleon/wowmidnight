@@ -182,7 +182,7 @@ const factory: CustomToolFactory = (pi) => {
       vocabulary has to read both or every `Bot.*` key loses its documented default. First file wins. */
   async function distDefaults(signal?: AbortSignal): Promise<Map<string, string>> {
     const map = new Map<string, string>();
-    for (const file of [`${TREE}/src/server/worldserver/worldserver.conf.dist`, "configs/bots.conf"]) {
+    for (const file of [`${TREE}/src/server/worldserver/worldserver.conf.dist`, "configs/bots.d/bots.conf"]) {
       const r = await exec("grep", ["-hE", "^[A-Za-z][A-Za-z0-9_.]*[[:space:]]*=", file], signal);
       for (const line of r.out.split("\n")) {
         const hit = /^\s*([A-Za-z][A-Za-z0-9_.]*)\s*=\s*(.*?)\s*$/.exec(line);
@@ -428,7 +428,7 @@ const factory: CustomToolFactory = (pi) => {
     // Every key the live conf *sets*, whatever its prefix - a `Death.*` key the framework adds counts.
     // The framework's keys are in `configs/bots.conf` (they left the dist with item 303) and the
     // worldserver loads both files through the config directory, so "is it set?" is asked of the pair.
-    const confRun = await exec("grep", ["-hoE", "^[[:space:]]*[A-Za-z][A-Za-z0-9_.]*[[:space:]]*=", "configs/worldserver.conf", "configs/bots.conf"], signal);
+    const confRun = await exec("grep", ["-hoE", "^[[:space:]]*[A-Za-z][A-Za-z0-9_.]*[[:space:]]*=", "configs/worldserver.conf", "configs/bots.d/bots.conf"], signal);
     const confSet = new Set(
       confRun.out
         .split("\n")
