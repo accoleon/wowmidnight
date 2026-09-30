@@ -230,18 +230,20 @@ INSERT INTO `bot_rotation_condition`
   -- Demoralizing Shout (1160): "anything attacking us" - a self-centred AoE
   -- damage debuff.
   ('voidspark', 73,   1160, 2, 1, 255, 0,     0, 0, 0, 100, 0, 100, 0,  0, 0, 0, 1, 0, 0,  0),
-  -- Impending Victory (202168) / Victory Rush (34428): the self-heal pair, "<= 70 %"
-  -- ahead of "<= 80 %". PROVENANCE CORRECTED 2026-09-30: Voidspark's rule *table* lists
-  -- Victory Rush first (patch 225392) and Impending Victory second (225393), but
-  -- `ShouldVictoryRush` refuses itself when Impending Victory is known
-  -- (`if (ctx.bot.knows_spell(IMPENDING_VICTORY)) return false;`, patch 225140) - so the
-  -- source's *effective* preference is Impending Victory when known, Victory Rush
-  -- otherwise, which is what these two rows encode directly. The wording that stood here
-  -- ("Voidspark's own order: the stronger, shorter window first") attributed to Voidspark
-  -- a table order the source does not have: the effective order matches, the attribution
-  -- was wrong. Two differences the source does have and these rows do not: its windows are
-  -- <= 70 % / <= 80 % (same here) but `ShouldVictoryRush` additionally requires a live
-  -- target (`HasLiveTarget`), which these rows leave ungated.
+  -- Impending Victory (202168) / Victory Rush (34428): the self-heal ladder. The
+  -- *order* here is ours in wording and the source's in effect, and the reason this
+  -- comment used to give was wrong (PROVENANCE CORRECTED 2026-09-30): the source's
+  -- rule table lists Victory Rush at index 15 and Impending Victory at 16 (patch
+  -- 225392-225393), and `ShouldVictoryRush` refuses itself on *knowledge*, not on a
+  -- cooldown - `if (ctx.bot.knows_spell(IMPENDING_VICTORY)) return false;` (patch
+  -- 225140) - so the source's effective preference is Impending Victory when it is
+  -- known and Victory Rush otherwise, which is what these two rows encode. The
+  -- remaining divergence is narrow and deliberate: our Victory Rush row (hp <= 80, no
+  -- known-spell gate) fires whenever Impending Victory *cannot* (i.e. on its cooldown),
+  -- whereas a source-faithful ladder never falls back to Victory Rush once Impending
+  -- Victory is known. Both windows match the source (Impending <= 70, Victory <= 80);
+  -- the source's `ShouldVictoryRush` additionally requires a live target
+  -- (`HasLiveTarget`), which these rows leave ungated.
   ('voidspark', 73, 202168, 1, 0, 255, 0,     0, 0, 0, 100, 0,  70, 0,  0, 0, 0, 1, 0, 0,  0),
   ('voidspark', 73,  34428, 1, 0, 255, 0,     0, 0, 0, 100, 0,  80, 0,  0, 0, 0, 1, 0, 0,  0),
   -- Intimidating Shout (5246): "2+ enemies within 8 yd and <= 50 %" - the panic
