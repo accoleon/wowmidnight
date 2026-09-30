@@ -137,10 +137,22 @@ argument(s), got 0`) with `Load` dropping that ladder alone. After the promote t
 `53 DSL ladder(s) of 606 rule(s) and 0 refused` — no live ladder declares an arity it does not satisfy.
 No SQL in this batch.
 
+**Then the parked branches (same day, patches 0296-0303):** five integrated per the user's decision —
+`stranded`'s stranded-member survey (item 223), `convfactorcheck`/`convfactorrecheck`'s conversion-factor
+acceptance (item 259: `factor=1.0000` FAILS with the cursor oracle off by exactly 768/720 →
+`0.9375` PASSES), `lfgpending236`'s pending-member exercise (item 236: the hunk fires and the proposal
+still dies — the client UI is what is missing, not the API), and `leashanchor`'s follow-suspension
+(item 261: **the mechanism is in `bots` and live, its four live arms are still unrun**, so a slice on
+the DB-crafted run route is running). `swapgate232` was **not** integrated: cut 07:25, three hours
+before the item-267 DSL cutover, its `NextLadderHeal` is the deleted
+`std::vector<BotRotationStep>`/`DefaultGateResult` walker where HEAD has the
+`BotRotationDsl::Program` member overload — merging it would resurrect removed machinery beside the
+live resolver, so item 232's clock half is a *port* onto that overload and remains unwritten.
+
 | Component | Status |
 |---|---|
-| Source (`trinitycore/`) | ✅ `origin/master` `edabc454d0`; framework on `bots` `9453a977e69f`, a **295-patch** series that applies cleanly |
-|Image / live `worldserver`|✅ `trinitycore/trinitycore:local`, rebuilt and re-stood 2026-09-30 from the series (the item-267 promote, its two follow-ups, then item 268's gates + arity) — **verified by `worldserver --version`**: the live banner reads `TrinityCore rev. 9453a977e69f 2026-09-30 11:21:21` (bots branch), i.e. **image == live == the branch tip == the 295-patch series**; `RestartCount 0` on both trinitycore services, which carry **`restart: always`** so a dockerd kill revives them (see Traps)|
+| Source (`trinitycore/`) | ✅ `origin/master` `edabc454d0`; framework on `bots` `770c0211930c`, a **303-patch** series that applies cleanly |
+|Image / live `worldserver`|✅ `trinitycore/trinitycore:local`, rebuilt and re-stood 2026-09-30 from the series (the item-267 promote, its two follow-ups, item 268's gates + arity, then the five parked branches) — **verified by `worldserver --version`**: the live banner reads `TrinityCore rev. 770c0211930c 2026-09-30 11:30:32` (bots branch), i.e. **image == live == the branch tip == the 303-patch series**; `RestartCount 0` on both trinitycore services, which carry **`restart: always`** so a dockerd kill revives them (see Traps)|
 | Per-slice stacks (parallel agents) | ✅ `./stack.sh` + `./dev-loop.sh --stack` + `./work.sh integrate\|promote` (`docs/dev-stacks.md`) — portless, btrfs-reflinked DB clones |
 | Client slice | ✅ a slice can run a **headless game client** on its own server (item 190/192; `skill://wow-client-slice`); the `sway` mode's keys go through `keyinject` (the compositor's virtual-keyboard protocol with a real evdev keymap, built into `trinitycore/wowclient:local`) — **never** through a uinput device (see Traps and `docs/client-input-isolation.md`) |
 | Client-data queries | ✅ `dev-tools/wowdb2` + the `wow_db2` tool: 374 DB2 layouts, drift-checked |
