@@ -25,7 +25,7 @@ WowTestHarnessDB = {
 `cp -a tools/client-testing/addons/. <files>/Interface/AddOns/`. Required layout there:
 
 ```
-_retail_/Interface/AddOns/WowTestHarness/{WowTestHarness.toc, Core.lua, Modules/LFG.lua, README.md (not loaded)}
+_retail_/Interface/AddOns/WowTestHarness/{WowTestHarness.toc, Core.lua, Modules/LFG.lua, Modules/Overlay.lua, Modules/Screen.lua, README.md (not loaded)}
 ```
 
 Directory, `.toc` and SavedVariables names are all `WowTestHarness`; the client writes
@@ -45,6 +45,9 @@ client's AddOns list (a fresh copy is on by default); `/wth status` proves it is
 | `/wth clear` | empty the journal (events, probes, errors), persist |
 | `/wth status` | config, counters, registered/missing events, discovered/hooked `LFGDungeonReady*` frames, missing APIs, the role label text |
 | `/wth overlay` / `/wth overlay on\|off` | toggle the on-screen readout (`Modules/Overlay.lua`): proposal tuple, member roles, drawn label, `GetLFGRoles()`, `GetLFGInfoServer`, `GetLFGMode`; refreshes per LFG event, so a *screenshot* is self-describing |
+| `/wth bar` / `/wth bar on\|off` | toggle the encoded state bar (`Modules/Screen.lua`, item 243); on from login |
+| `/wth bar once` | paint one frame now and print its cells as hex plus the fields this client could not supply |
+| `/wth bar rate <sec>` / `/wth bar info` | refresh interval (0 = only on demand) / geometry, UI scale and the last frame's gaps |
 | `/wth` / `/wth help` | list commands |
 
 `/wth dump` is what `client.sh <slice> addon dump` types before `/reload`.
@@ -161,6 +164,39 @@ proposalCategory, isSilent`.
 The client call chain mirrored by `Blizzard_GroupFinder`'s `LFGDungeonReadyPopup_Update`:
 `role` from `GetLFGProposal()`; `if role == "NONE" then role = "DAMAGER" end`;
 `LFGDungeonReadyDialogRoleLabel:SetText(_G[role])`.
+
+## The encoded state bar (`Modules/Screen.lua`, roadmap item 243)
+
+The addon's second output path: instead of SavedVariables (which the client only writes on
+logout/reload), it **paints** twenty fields into a static, one-row bar of 26 one-pixel textures at the
+window's top-left corner, and the compositor's own grabber reads it back:
+
+```
+addon paints the matrix  ->  grim -g "0,0 26x1" -t ppm  ->  read-state.py  ->  JSON
+```
+
+`tools/client-testing/read-state.py` is the **spec and the decoder**: the cell layout (three magic
+cells, version + field count, sequence, checksum, then `(value_hi, value_lo, field_id)` per field),
+the catalog, and the affine convention `value = raw * scale + offset`. `Screen.lua` mirrors its
+`FIELDS` table; `read-state.py --selftest` loads *this* `Screen.lua` under a stubbed client and decodes
+what it paints, so the two tables drifting apart fails the test.
+
+Fields (broad telemetry, decided 2026-09-29): player health/health_max/power/power_max, position
+`x`/`y`/`z`/`facing`, target health/health_max/level, aura count and seconds to the next expiry, four
+action-slot cooldowns, free/occupied bag slots, and an LFG state code (0 idle, 1 proposal up, 2
+queued, 3 in an instance).
+
+Rules the encoder keeps:
+
+* a field the client cannot supply is written as **field id 0** and skipped by the decoder, so the
+  bar's width never depends on the client's API surface - an absent field reads as absent, never as a
+  plausible number;
+* **one cell = one screen pixel** whatever the UI scale is (`ignoreParentScale` + `scale 1`); a scaled
+  frame blends neighbouring cells and the checksum reports that as a torn/incorrect bar;
+* it never touches SavedVariables (a missing API must not mark the document dirty and make the client
+  write the file every frame).
+
+Read it with `./client.sh <slice> read` (see `docs/dev-stacks.md` → Client slice).
 
 ## Robustness notes
 

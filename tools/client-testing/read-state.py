@@ -34,7 +34,8 @@ Usage:
 
     grim -g "0,0 16x1" -t ppm - | python3 tools/client-testing/read-state.py
     python3 tools/client-testing/read-state.py --from /tmp/bar.ppm --catalog health,x,y,z
-    python3 tools/client-testing/read-state.py --selftest        # the wire format, offline
+    python3 tools/client-testing/read-state.py --selftest        # the wire format, Python + Lua
+    python3 tools/client-testing/read-state.py --box        # the grim -g box the addon draws into
 
 Exit 0 on a validated bar, 1 on a decode/validation failure (the reason goes to stderr), 2 when the
 input is not a PPM.
@@ -43,6 +44,9 @@ input is not a PPM.
 from __future__ import annotations
 
 import json
+import os
+import shutil
+import subprocess
 import sys
 
 MAGIC = ((255, 0, 255), (0, 255, 255), (255, 255, 0))
@@ -56,6 +60,8 @@ HEADER_CELLS = 6
 BAR_ORIGIN = (0, 0)
 BAR_CELLS = HEADER_CELLS + 20  # the 20 fields of the broad catalog
 BAR_BOX = f"{BAR_ORIGIN[0]},{BAR_ORIGIN[1]} {BAR_CELLS}x1"
+# the same rectangle in ImageMagick's `-crop` syntax, for the X11 client modes (there is no grim there)
+BOX_IM = f"{BAR_CELLS}x1+{BAR_ORIGIN[0]}+{BAR_ORIGIN[1]}"
 
 # The catalog (decided 2026-09-29: broad telemetry — player, position, target, auras, cooldowns, bags).
 # One cell is 16 bits, so it carries **magnitudes, never ids**: a spell id does not fit (470057 > 65535),
@@ -86,6 +92,18 @@ FIELDS = {
     20: ("lfg_state",     0.0,     1.0),
 }
 DEFAULT_CATALOG = {fid: name for fid, (name, _o, _s) in FIELDS.items()}
+
+# What the Lua encoder's fixed vector must decode to (tools/client-testing/encoder-selftest.lua).
+# Its action bar deliberately has an empty fourth slot, so `cooldown_d` never appears: the table
+# pins the id-0 skip as well as the affine conventions (x at 1 yd, z at 0.1 yd).
+LUA_EXPECTED = {
+    "health": 4321, "health_max": 5000, "power": 1234, "power_max": 2000,
+    "x": 57, "y": -100, "z": -19.3, "facing": 1.5,
+    "target_health": 999, "target_health_max": 1000, "target_level": 80,
+    "aura_count": 2, "aura_remaining": 3.5,
+    "cooldown_a": 12.0, "cooldown_b": 0.0, "cooldown_c": 1.5,
+    "bag_free": 41, "bag_items": 59, "lfg_state": 0,
+}
 
 
 def parse_ppm(data: bytes):
@@ -243,6 +261,32 @@ def selftest() -> int:
     if two_rows["field_count"] != len(fields):
         fails.append(f"declared field count lost: {two_rows}")
 
+    # The Lua half of the wire format.  The addon's Modules/Screen.lua carries its own literal of
+    # this same table, so decode what it actually paints under a stubbed client instead of trusting
+    # the two to stay in step.  No lua5.1 on PATH is a notice (the client slice is where the addon
+    # really runs); a Lua that runs and disagrees is a failure.
+    lua = shutil.which("lua5.1") or shutil.which("lua")
+    lua_test = os.path.join(os.path.dirname(os.path.abspath(__file__)), "encoder-selftest.lua")
+    if lua is None:
+        print("note: no lua5.1/lua on PATH - the Lua encoder was not exercised", file=sys.stderr)
+    elif not os.path.exists(lua_test):
+        fails.append(f"the Lua encoder test is missing: {lua_test}")
+    else:
+        run = subprocess.run([lua, lua_test], capture_output=True)
+        if run.returncode != 0:
+            fails.append("the Lua encoder failed: "
+                         + (run.stderr.decode(errors="replace").strip() or f"exit {run.returncode}"))
+        else:
+            lua_bar = decode(parse_ppm(run.stdout)[2])
+            got = lua_bar["fields"]
+            if got != LUA_EXPECTED:
+                wrong = {k: (want, got[k]) for k, want in LUA_EXPECTED.items() if k in got and got[k] != want}
+                fails.append("the Lua encoder's bar disagrees: "
+                             f"wrong={wrong} missing={sorted(set(LUA_EXPECTED) - set(got))} "
+                             f"extra={sorted(set(got) - set(LUA_EXPECTED))}")
+            if lua_bar["field_count"] != len(FIELDS):
+                fails.append(f"the Lua encoder declared {lua_bar['field_count']} field(s), expected {len(FIELDS)}")
+
     for f in fails:
         print("FAIL:", f, file=sys.stderr)
     print("selftest:", "ok" if not fails else f"{len(fails)} failure(s)")
@@ -253,6 +297,14 @@ def main() -> int:
     argv = sys.argv[1:]
     if "--selftest" in argv:
         return 0 if selftest() == 0 else 1
+    if "--box" in argv:
+        # the geometry, from the one place that defines it: `--box` for grim -g, `--box im` for
+        # ImageMagick's -crop (the X11 client modes).  client.sh imports this rather than
+        # repeating the numbers, so the encoder, the decoder and the capture cannot drift apart.
+        i = argv.index("--box") + 1
+        which = argv[i] if len(argv) > i and not argv[i].startswith("--") else "grim"
+        print(BOX_IM if which == "im" else BAR_BOX)
+        return 0
     data = b""
     catalog = None
     if "--from" in argv:

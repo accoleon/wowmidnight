@@ -269,12 +269,48 @@ sends nothing and costs roughly half the CPU of the X11 path - that is what the 
 
 ### Driving it: `./client.sh`
 
-The verbs (`status`, `launch`, `enter-world`, `shot`, `record`, `key|type|click`, `logs`,
+The verbs (`status`, `launch`, `enter-world`, `shot`, `record`, `read`, `key|type|click`, `logs`,
 `addon install|dump`, `evidence`, `exec`, `vnc`, `display`) are in `skill://wow-client-slice`.
 Screenshots and clips land in `client-evidence/` and are **kept** by `stack.sh rm` (with the logs);
 the 126 GB reflinked tree and the prefix are deleted. The addon's on-screen readout (`/wth overlay`,
 `Modules/Overlay.lua`) - how item 88 was settled - is in the same skill and in
 `tools/client-testing/addons/WowTestHarness/README.md`.
+
+### Reading state out of the client: the encoded pixel bar (item 243)
+
+`./client.sh <slice> read` answers "what does the *client* think right now?" from pixels instead of
+logs. `Modules/Screen.lua` paints a **static, one-row bar of 26 one-pixel textures at the window's
+top-left corner**, each cell a `(R,G,B)` triple: three magic cells, version + field count, a rolling
+sequence, a checksum, then one cell per field packed as `(value_hi, value_lo, field_id)`. The reader
+crops only that box and decodes it:
+
+    ./client.sh <slice> read                  # JSON: sequence, checksum_ok, and the 20 fields
+    ./client.sh <slice> read --raw            # keep the PPM instead
+    grim -g "$(python3 tools/client-testing/read-state.py --box)" -t ppm - \
+        | python3 tools/client-testing/read-state.py     # the same loop by hand
+
+Why a bar and not a screenshot: `grim` copies 26x1 pixels (a region capture - no PNG encoder, no
+`docker cp` of a frame), PPM is a header plus raw RGB so there is **no channel-order ambiguity**, and
+the magic cells make the read *self-checking* - a channel swap, a scaled bar or a torn paint is
+reported as a bad capture rather than decoded into plausible numbers. The affine convention
+(`value = raw * scale + offset`; `x`/`y` biased by +17067 yd, `z` by +2000 at 0.1 yd) lives in
+`read-state.py`'s `FIELDS`, which is the spec the Lua encoder mirrors; a field this client cannot
+supply is written as **field id 0** and skipped, so the bar's geometry never depends on the client's
+API surface. X11 modes crop with `import` (`--box im` prints that syntax) because there is no grim
+there.
+
+Two properties the two halves must keep, both learned by a check failing:
+* **one cell = one screen pixel whatever the UI scale is** - the bar sets `ignoreParentScale` and a
+  scale of 1; a scaled frame blends neighbouring cells, and the checksum is what catches the blend;
+* the crop is a **constant**, and it is only the client area while the window is undecorated and
+  exactly `$RES` at 0,0 - which is why `read` runs the same geometry gate `shot` does (item 244
+  fixed the client side of that: `GxMaximize 1`).
+
+The two halves are checked against **each other**, not just against themselves:
+`python3 tools/client-testing/read-state.py --selftest` decodes the Python reference encoder's bars
+*and* runs `encoder-selftest.lua` - the addon's own `Screen.lua` under a stubbed client API - so the
+two `FIELDS` tables drifting apart fails the test instead of silently mis-decoding a capture (no
+`lua5.1` on `PATH` is a printed notice, not a failure).
 
 ### Traps (each cost a cycle to find)
 

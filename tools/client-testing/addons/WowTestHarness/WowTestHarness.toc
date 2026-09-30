@@ -1,6 +1,6 @@
 ## Interface: 120100
 ## Title: WowTestHarness
-## Notes: Records LFG proposal/role state and the drawn Dungeon-Finder ready-popup text as one JSON string in SavedVariables.
+## Notes: Records LFG proposal/role state and the drawn Dungeon-Finder ready-popup text as one JSON string in SavedVariables, and paints an encoded one-pixel state bar at the window's top-left for the pixel bridge (item 243).
 ## Author: wowmidnight client testing
 ## Version: 1.0.0
 ## SavedVariables: WowTestHarnessDB

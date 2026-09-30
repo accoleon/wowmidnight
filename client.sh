@@ -14,6 +14,7 @@
 #   ./client.sh <slice> type <text...>
 #   ./client.sh <slice> click <x> <y> [--button N]
 #   ./client.sh <slice> enter-world [--wait SECS]
+#   ./client.sh <slice> read [--raw] [--force]   # decode the addon's encoded state bar (item 243)
 #   ./client.sh <slice> logs [--which aurora|connection|general|client|launcher|all] [--grep RE] [--lines N]
 #   ./client.sh <slice> addon install | dump
 #   ./client.sh <slice> display headless|visible|host|wayland|sway
@@ -724,6 +725,35 @@ PY
             ;;
         *) die "usage: client.sh <slice> addon install|dump" ;;
     esac
+    ;;
+
+read)
+    # The pixel bridge's reader (roadmap item 243): capture ONLY the addon's state bar - one row of
+    # 26 one-pixel cells at the client window's top-left - and decode it into JSON.  The box comes
+    # from the decoder's own geometry (`read-state.py --box`), so the Lua encoder, the crop and the
+    # Python decoder share one definition instead of three; the same geometry gate `shot` uses
+    # applies, because a decorated window shifts the bar down by the caption's height.
+    shift || true
+    force=0; raw=0
+    while [ $# -gt 0 ]; do case "$1" in --force) force=1 ;; --raw) raw=1 ;; *) die "unknown option for read: $1" ;; esac; shift; done
+    geometry_gate read "$force"
+    decoder="$ROOT/tools/client-testing/read-state.py"
+    [ -f "$decoder" ] || die "no decoder at $decoder"
+    out="${TMPDIR:-/tmp}/wth-bar-$$.ppm"
+    if [ "$MODE" = sway ]; then
+        box="$(python3 "$decoder" --box)"
+        cx "grim -o HEADLESS-1 -g '$box' -t ppm /tmp/bar.ppm && echo captured"
+    else
+        box="$(python3 "$decoder" --box im)"
+        cx "import -window root -crop '$box' +repage ppm:/tmp/bar.ppm && echo captured"
+    fi
+    docker cp "$CONTAINER:/tmp/bar.ppm" "$out" >/dev/null 2>&1 \
+        || die "no /tmp/bar.ppm in the container - the capture failed (is the client in world?)"
+    if [ "$raw" = 1 ]; then
+        printf '%s\n' "$out"
+    else
+        python3 "$decoder" --from "$out" || true
+    fi
     ;;
 
 evidence)

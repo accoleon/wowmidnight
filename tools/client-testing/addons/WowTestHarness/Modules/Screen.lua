@@ -1,0 +1,358 @@
+-------------------------------------------------------------------------------
+-- WowTestHarness / Modules/Screen.lua
+--
+-- The addon half of the pixel bridge (roadmap item 243): a static, ONE-row bar of
+-- 26 one-pixel textures at the client window's top-left corner, whose colors are
+-- the state.  The loop the user specified is
+--
+--     addon paints the matrix  ->  grim -g "0,0 26x1" -t ppm  ->  read-state.py  ->  JSON
+--
+-- so nothing here ever moves or resizes: the width is fixed and the origin is
+-- (0,0), which is what lets the reader's crop be a constant.  A field this client
+-- cannot supply is written as field id 0 (the decoder skips those) rather than
+-- dropped, so the geometry never depends on the client's API surface.
+--
+-- The wire format - magic cells, header, checksum, and the affine convention
+-- `value = raw * scale + offset` - is specified by tools/client-testing/read-state.py,
+-- which is both the decoder and the reference encoder (`build_bar`).  FIELDS below
+-- must stay in step with that file's table cell for cell; `read-state.py --selftest`
+-- loads THIS file under a stubbed client and decodes what it paints, so a drift
+-- between the two tables fails the test rather than the capture.
+--
+--   /wth bar              toggle the bar (default: on, 4 Hz)
+--   /wth bar once         paint one frame now and print what it carried
+--   /wth bar rate <sec>   set the refresh interval (0 = only on demand)
+--   /wth bar info         geometry, sequence, and which fields this client lacks
+--
+-- Design rules (kept from Core.lua): plain Lua 5.1, no libraries, every client
+-- API call pcall-guarded, and nothing is written to SavedVariables from here -
+-- a missing API must not mark the document dirty or the client would write the
+-- file every frame.
+-------------------------------------------------------------------------------
+
+local ADDON_NAME, WTH = ...
+
+local Screen = {}
+WTH.Screen = Screen
+
+-- One row of 26 cells = 6 header + the 20 fields below.  Mirrors
+-- read-state.py's BAR_CELLS/BAR_ORIGIN; the decoder checks the magic and the
+-- declared field count, so a mismatch is reported as a bad bar, not as values.
+Screen.cells = 26
+Screen.origin = { 0, 0 }
+
+local VERSION = 1
+local MAGIC = { { 255, 0, 255 }, { 0, 255, 255 }, { 255, 255, 0 } }
+
+-- id, name, offset, scale   ->   raw = round((value - offset) / scale)
+-- The inverse of read-state.py's FIELDS table.  x/y carry the +17067 bias because
+-- a cell is unsigned and the map spans +/-17067 yd; z is biased +2000 at 0.1 yd.
+local FIELDS = {
+	{  1, "health",            0,      1    },
+	{  2, "health_max",        0,      1    },
+	{  3, "power",             0,      1    },
+	{  4, "power_max",         0,      1    },
+	{  5, "x",            -17067,      1    },
+	{  6, "y",            -17067,      1    },
+	{  7, "z",             -2000,      0.1  },
+	{  8, "facing",            0,      0.01 },
+	{  9, "target_health",     0,      1    },
+	{ 10, "target_health_max", 0,      1    },
+	{ 11, "target_level",      0,      1    },
+	{ 12, "aura_count",        0,      1    },
+	{ 13, "aura_remaining",    0,      0.1  },
+	{ 14, "cooldown_a",        0,      0.1  },
+	{ 15, "cooldown_b",        0,      0.1  },
+	{ 16, "cooldown_c",        0,      0.1  },
+	{ 17, "cooldown_d",        0,      0.1  },
+	{ 18, "bag_free",          0,      1    },
+	{ 19, "bag_items",         0,      1    },
+	{ 20, "lfg_state",         0,      1    },
+}
+Screen.fields = FIELDS
+
+-------------------------------------------------------------------------------
+-- reading the client (defensive: absent API -> the field is simply unavailable)
+-------------------------------------------------------------------------------
+
+-- All returns of `name(...)`, positionally, or an empty table when the API is
+-- missing or raised.  Core's WTH.Call records into the journal, which would make
+-- the document dirty on every frame; this one is deliberately silent.
+local function api(name, ...)
+	local fn = WTH.ResolveGlobal(name)
+	if type(fn) ~= "function" then return {} end
+	local ok, t = pcall(function(...) return { fn(...) } end, ...)
+	if ok and type(t) == "table" then return t end
+	return {}
+end
+
+local function num(v)
+	if type(v) ~= "number" or v ~= v then return nil end
+	return v
+end
+
+-- UnitPosition returns world yards in this client.  A normalized (0..1) pair - the
+-- old GetPlayerMapPosition shape - is rejected rather than encoded as yards: the
+-- two are indistinguishable once written into a cell, and a plausible wrong
+-- position is worse than an absent one.
+local function position()
+	local x, y, z = num(api("UnitPosition", "player")[1]), num(api("UnitPosition", "player")[2]), num(api("UnitPosition", "player")[3])
+	if x == nil or y == nil then return nil end
+	if math.abs(x) < 2 and math.abs(y) < 2 then return nil end
+	return x, y, z
+end
+
+-- count, and the seconds until the soonest expiry (nil when nothing is timed).
+local function auras()
+	local now = num(api("GetTime")[1])
+	local count, soonest = 0, nil
+	for i = 1, 40 do
+		local d = api("C_UnitAuras.GetAuraDataByIndex", "player", i)[1]
+		if type(d) ~= "table" then break end
+		count = count + 1
+		local exp = num(d.expirationTime)
+		if exp and exp > 0 and now then
+			local rem = exp - now
+			if rem >= 0 and (soonest == nil or rem < soonest) then soonest = rem end
+		end
+	end
+	return count, soonest
+end
+
+-- Remaining cooldown of action bar slot `slot`, in seconds, or nil when the slot
+-- is empty/unusable.  GetActionCooldown returns (start, duration, enable).
+local function cooldown(slot)
+	local t = api("GetActionCooldown", slot)
+	local start, duration, enable = num(t[1]), num(t[2]), t[3]
+	if not start or not duration or duration <= 0 or enable == false then return nil end
+	local now = num(api("GetTime")[1])
+	if not now then return nil end
+	local rem = start + duration - now
+	if rem < 0 then rem = 0 end
+	return rem
+end
+
+local function bags()
+	local free, used = 0, 0
+	for b = 0, 4 do
+		local f = num(api("C_Container.GetContainerNumFreeSlots", b)[1])
+		local slots = num(api("C_Container.GetContainerNumSlots", b)[1])
+		if f then free = free + f end
+		if f and slots then used = used + (slots - f) end
+	end
+	if free == 0 and used == 0 then return nil, nil end
+	return free, used
+end
+
+-- 0 idle · 1 a dungeon-finder proposal is up · 2 queued/listed · 3 inside an instance.
+-- The values are this module's reading of the APIs LFG.lua already proved exist in
+-- 12.1 (GetLFGProposal / GetLFGMode / IsInInstance), not a client enum.
+local function lfgState()
+	if api("GetLFGProposal")[1] ~= nil then return 1 end
+	local inst = api("IsInInstance")
+	if inst[1] == true and inst[2] ~= "none" then return 3 end
+	local mode = api("GetLFGMode", 1)[1]
+	if type(mode) == "string" and mode ~= "" then return 2 end
+	return 0
+end
+
+Screen.Readers = {
+	health = function() return num(api("UnitHealth", "player")[1]) end,
+	health_max = function() return num(api("UnitHealthMax", "player")[1]) end,
+	power = function() return num(api("UnitPower", "player")[1]) end,
+	power_max = function() return num(api("UnitPowerMax", "player")[1]) end,
+	x = function() return (position()) end,
+	y = function() local _, y = position() return y end,
+	z = function() local _, _, z = position() return z end,
+	facing = function() return num(api("GetPlayerFacing")[1]) end,
+	target_health = function()
+		if api("UnitExists", "target")[1] ~= true then return nil end
+		return num(api("UnitHealth", "target")[1])
+	end,
+	target_health_max = function()
+		if api("UnitExists", "target")[1] ~= true then return nil end
+		return num(api("UnitHealthMax", "target")[1])
+	end,
+	target_level = function()
+		if api("UnitExists", "target")[1] ~= true then return nil end
+		return num(api("UnitLevel", "target")[1])
+	end,
+	aura_count = function() local c = auras() return c end,
+	aura_remaining = function() local _, rem = auras() return rem end,
+	cooldown_a = function() return cooldown(1) end,
+	cooldown_b = function() return cooldown(2) end,
+	cooldown_c = function() return cooldown(3) end,
+	cooldown_d = function() return cooldown(4) end,
+	bag_free = function() local f = bags() return f end,
+	bag_items = function() local _, u = bags() return u end,
+	lfg_state = function() return lfgState() end,
+}
+
+-------------------------------------------------------------------------------
+-- painting
+-------------------------------------------------------------------------------
+
+local bar, cells = nil, {}
+Screen.seq = 0
+Screen.rate = 0.25
+
+local function ensureBar()
+	if bar then return bar end
+	local ok, f = pcall(CreateFrame, "Frame", "WthStateBar", UIParent)
+	if not ok or type(f) ~= "table" then return nil end
+	bar = f
+	f:SetPoint("TOPLEFT", UIParent, "TOPLEFT", Screen.origin[1], Screen.origin[2])
+	f:SetSize(Screen.cells, 1)
+	f:SetFrameStrata("TOOLTIP")
+	f:SetFrameLevel(100)
+	pcall(f.EnableMouse, f, false)
+	-- The bar must be ONE SCREEN PIXEL per cell whatever the client's UI scale is:
+	-- a scaled frame would blend neighbouring cells and the decoder would see colors
+	-- that are not the painted ones (it reports that as a bad checksum, correctly).
+	pcall(f.SetIgnoreParentScale, f, true)
+	pcall(f.SetIgnoreParentAlpha, f, true)
+	pcall(f.SetScale, f, 1)
+	for i = 1, Screen.cells do
+		local t = f:CreateTexture(nil, "ARTWORK")
+		t:SetPoint("TOPLEFT", f, "TOPLEFT", i - 1, 0)
+		t:SetSize(1, 1)
+		pcall(t.SetSnapToPixelGrid, t, false)
+		pcall(t.SetTexelSnappingBias, t, 0)
+		cells[i] = t
+	end
+	return bar
+end
+
+-- XOR of two bytes, spelled out: the client's Lua has the `bit` library, but the bitwise
+-- *operators* are not in Lua 5.1 - and this file has to load under a plain lua5.1 too, or the
+-- cross-language test in read-state.py --selftest cannot run it.
+local function xor(a, b)
+	local res, bit = 0, 1
+	while a > 0 or b > 0 do
+		local abit, bbit = a % 2, b % 2
+		if abit ~= bbit then res = res + bit end
+		a, b = math.floor(a / 2), math.floor(b / 2)
+		bit = bit * 2
+	end
+	return res
+end
+
+-- Encode + paint one frame.  Returns the cell list and the names of the fields
+-- this client could not supply (also kept in Screen.last* for /wth bar info).
+function Screen.Paint()
+	local f = ensureBar()
+	if not f then return nil end
+	local valueCells, unavailable = {}, {}
+	for i = 1, #FIELDS do
+		local id, name, offset, scale = FIELDS[i][1], FIELDS[i][2], FIELDS[i][3], FIELDS[i][4]
+		local reader = Screen.Readers[name]
+		local v = reader and reader() or nil
+		if type(v) ~= "number" or v ~= v then
+			valueCells[i] = { 0, 0, 0 } -- id 0: the decoder skips it, the geometry stays
+			unavailable[#unavailable + 1] = name
+		else
+			local raw = math.floor((v - offset) / scale + 0.5)
+			if raw < 0 then raw = 0 elseif raw > 65535 then raw = 65535 end
+			valueCells[i] = { math.floor(raw / 256), raw % 256, id }
+		end
+	end
+	Screen.seq = (Screen.seq + 1) % 65536
+	local checksum = 0
+	for i = 1, #valueCells do checksum = xor(checksum, xor(valueCells[i][1], valueCells[i][2])) end
+	local list = { MAGIC[1], MAGIC[2], MAGIC[3],
+	               { VERSION, #FIELDS, 0 },
+	               { math.floor(Screen.seq / 256), Screen.seq % 256, 255 },
+	               { checksum % 256, 0, 0 } }
+	for i = 1, #valueCells do list[#list + 1] = valueCells[i] end
+	for i = 1, #list do
+		local c = list[i]
+		if cells[i] then cells[i]:SetColorTexture(c[1] / 255, c[2] / 255, c[3] / 255, 1) end
+	end
+	Screen.lastCells, Screen.lastUnavailable = list, unavailable
+	Screen.lastAt = num(api("GetTime")[1]) or 0
+	return list
+end
+
+local acc = 0
+local function pump(_, elapsed)
+	if not Screen.enabled then return end
+	acc = acc + (elapsed or 0)
+	if Screen.rate <= 0 or acc < Screen.rate then return end
+	acc = 0
+	Screen.Paint()
+end
+
+function Screen.SetEnabled(on)
+	Screen.enabled = on and true or false
+	local f = on and ensureBar() or bar
+	if not f then
+		WTH.Print("the bar cannot be created in this client (no frame API)")
+		return false
+	end
+	if Screen.enabled then
+		f:Show()
+		f:SetScript("OnUpdate", pump)
+		Screen.Paint()
+	else
+		f:SetScript("OnUpdate", nil)
+		f:Hide()
+	end
+	return true
+end
+
+function Screen.Info()
+	local x, y = Screen.origin[1], Screen.origin[2]
+	WTH.Print(string.format("bar: %s, %d cells at %d,%d, %.2fs, seq=%d",
+		Screen.enabled and "on" or "off", Screen.cells, x, y, Screen.rate, Screen.seq))
+	local uiScale = api("GetCVar", "useUiScale")[1]
+	local uiValue = api("GetCVar", "uiScale")[1]
+	WTH.Print("client ui scale cvar: useUiScale=" .. tostring(uiScale) .. " uiScale=" .. tostring(uiValue)
+		.. " (the bar ignores it: ignoreParentScale + scale 1)")
+	if Screen.lastUnavailable and #Screen.lastUnavailable > 0 then
+		WTH.Print("unavailable on this client: " .. table.concat(Screen.lastUnavailable, ", "))
+	end
+	WTH.Print("read it with: ./client.sh <slice> read")
+end
+
+WTH.RegisterCommand("bar", "on|off|once|rate <sec>|info - the encoded state bar (item 243)", function(rest)
+	local what, arg = string.match(rest or "", "^%s*(%S*)%s*(.-)%s*$")
+	local a = string.lower(what or "")
+	if a == "" or a == "toggle" then
+		Screen.SetEnabled(not Screen.enabled)
+		WTH.Print("bar " .. (Screen.enabled and "on" or "off"))
+	elseif a == "on" then
+		Screen.SetEnabled(true)
+		WTH.Print("bar on")
+	elseif a == "off" then
+		Screen.SetEnabled(false)
+		WTH.Print("bar off")
+	elseif a == "once" then
+		local list = Screen.Paint()
+		if not list then WTH.Print("no frame API - cannot paint") return end
+		local hex = {}
+		for i = 1, #list do
+			hex[#hex + 1] = string.format("%02x%02x%02x", list[i][1], list[i][2], list[i][3])
+		end
+		WTH.Print("painted " .. #list .. " cells: " .. table.concat(hex, " "))
+		if Screen.lastUnavailable and #Screen.lastUnavailable > 0 then
+			WTH.Print("unavailable: " .. table.concat(Screen.lastUnavailable, ", "))
+		end
+	elseif a == "rate" then
+		local secs = tonumber(arg)
+		if not secs or secs < 0 then WTH.Print("usage: /wth bar rate <seconds>") return end
+		Screen.rate = secs
+		WTH.Print(string.format("bar rate %.2fs", secs))
+	elseif a == "info" then
+		Screen.Info()
+	else
+		WTH.Print("usage: /wth bar on|off|once|rate <sec>|info")
+	end
+end)
+
+-- Enabled from load, like the event recorder: an unattended slice should be readable
+-- without anyone typing a slash command first.  Nothing is painted before the client's
+-- frame API exists, and the bar is a TOOLTIP-strata overlay that ignores the mouse.
+Screen.enabled = false
+WTH.AddHandler("PLAYER_LOGIN", function()
+	Screen.SetEnabled(true)
+end)
