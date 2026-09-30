@@ -160,9 +160,13 @@ def verdict(parsed: dict, expected: str, client_area=None, mode: str = "sway"):
     # `size_is_expected` keeps its old meaning (exact width *and* height); the verdict adds the one
     # case where a shorter window is harmless, and only in x11, only at the origin, and only ever a
     # bottom crop.
+    # The crop is *bounded*: 15 rows is the measured benign one (the game's own caption allowance), and
+    # anything larger is a genuinely mis-sized client - exactly what this gate exists to refuse, since
+    # the window's bottom rows would then be unreachable while every capture and click trusted them.
+    benign_crop = 0 < crop_bottom <= 16
     exact = all(checks[k] for k in ("width_is_expected", "origin_is_0_0", "undecorated_measured",
                                     "screen_is_expected", "client_reports_expected")) and (
-        checks["size_is_expected"] or (x11 and crop_bottom > 0))
+        checks["size_is_expected"] or (x11 and benign_crop))
     return {
         "found": True,
         "exact": exact,
@@ -299,6 +303,13 @@ def selftest() -> int:
         fails.append("a 1280x705 window must not be exact in sway mode")
     if verdict(crop, "1280x720", (1220, 686), "x11")["exact"]:
         fails.append("a crop must not excuse a client that reports a different area")
+    # ... and the crop is bounded: a 1280x650 window on a 1280x720 screen is a mis-sized client, not the
+    # benign 15-row caption allowance (the negative the first version of this rule lacked).
+    big = parse_x11({"X": "0", "Y": "0", "WIDTH": "1280", "HEIGHT": "650"},
+                    {"width": 1280, "height": 720}, {"abs_x": 0, "abs_y": 0, "width": 1280, "height": 650})
+    v_big = verdict(big, "1280x720", None, "x11")
+    if v_big["exact"] or v_big["crop_bottom"] != 70:
+        fails.append(f"a 70-row crop must not be exact, got {v_big}")
 
     for f in fails:
         print("FAIL:", f, file=sys.stderr)
