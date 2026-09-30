@@ -35,6 +35,9 @@ import re
 import sys
 from collections import Counter
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from aplmap import (GATES, Refusal, collect_gates, render, split_args, translate_action, translate_body)  # noqa: E402
+
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEFAULT_PATCH = os.path.join(
     REPO, "third-party-cores", "Voidspark", "patches",
@@ -129,6 +132,128 @@ def inventory(files):
     return rows
 
 
+# ---------------------------------------------------------------------------------------------
+# Stage 2: the mapper. Rules -> DSL, plus the refusal report. All-or-nothing per spec (roadmap
+# item 264, user-decided): a spec is published only when every rule translated.
+# ---------------------------------------------------------------------------------------------
+FUNC_HEAD_RE = re.compile(
+    r"(?:^|\n)(?:(?:static|inline)\s+)*"
+    r"(?P<ret>[A-Za-z_][\w:]*(?:\s*<[^;{}()]*>)?(?:\s+const)?\s*\*{0,2})\s+"
+    r"(?P<name>\w+)\s*\(([^()]*)\)\s*\{")
+CONST_RE = re.compile(r"constexpr\s+[A-Za-z_][\w:]*\s+(\w+)\s*=\s*([0-9']+)\s*;")
+REGISTER_ROT_RE = re.compile(r"RegisterRotation\s*\(\s*(CLASS_\w+)\s*,\s*(\w+)\s*,")
+
+
+def iter_functions(text):
+    """{name: body} for every function whose body is brace-matched (the family's own layout)."""
+    out = {}
+    for m in FUNC_HEAD_RE.finditer(text):
+        i, depth, j = m.end(), 1, m.end()
+        while j < len(text) and depth:
+            if text[j] == "{":
+                depth += 1
+            elif text[j] == "}":
+                depth -= 1
+            j += 1
+        if depth:
+            continue
+        out[m.group("name")] = (m.group(3), text[i:j - 1])
+    return out
+
+CLASS_IDS = {
+    "CLASS_WARRIOR": 1, "CLASS_PALADIN": 2, "CLASS_HUNTER": 3, "CLASS_ROGUE": 4, "CLASS_PRIEST": 5,
+    "CLASS_DEATHKNIGHT": 6, "CLASS_SHAMAN": 7, "CLASS_MAGE": 8, "CLASS_WARLOCK": 9,
+    "CLASS_MONK": 10, "CLASS_DRUID": 11, "CLASS_DEMONHUNTER": 12, "CLASS_EVOKER": 13,
+}
+
+
+class HelperMap(dict):
+    """Lazy, memoised, cycle-guarded translation of the unit's own `bool Helper(ctx)` functions."""
+
+    def __init__(self, funcs, consts, unit):
+        super().__init__()
+        self.funcs, self.consts, self.unit, self.busy = funcs, consts, unit, set()
+
+    def __contains__(self, key):
+        return key in self.funcs
+
+    def __getitem__(self, key):
+        if dict.__contains__(self, key):
+            return dict.__getitem__(self, key)
+        if key in self.busy:
+            raise Refusal(f"helper {key}() recurses")
+        self.busy.add(key)
+        try:
+            params, body = self.funcs[key]
+            consts = dict(self.consts)
+            for prm in split_args(params):
+                if "=" in prm:
+                    pname = prm.split("=")[0].strip().split()[-1]
+                    try:
+                        consts[pname] = int(prm.split("=", 1)[1].strip().rstrip("uU"))
+                    except ValueError:
+                        pass
+            node = translate_body(body, consts, {}, self.unit, self)
+        finally:
+            self.busy.discard(key)
+        dict.__setitem__(self, key, node)
+        return node
+
+
+def unit_tables(text):
+    consts = {m.group(1): int(m.group(2).replace("'", "")) for m in CONST_RE.finditer(text)}
+    return consts, iter_functions(text)
+
+
+def map_unit(path, text, spell_names=None):
+    """One translation unit -> {spec, class, rules, refusals, spells, missing}."""
+    consts, funcs = unit_tables(text)
+    helpers = HelperMap(funcs, consts, path)
+    reg = REGISTER_ROT_RE.search(text)
+    spec = consts.get(reg.group(2)) if reg else None
+    cls = CLASS_IDS.get(reg.group(1)) if reg else None
+    rules, refusals, spells, gates = [], [], [], set()
+    for _arr, triples in parse_rules(text):
+        for should, do, label in triples:
+            try:
+                expr = translate_body(funcs[should][1], consts, {}, path, helpers)
+                action = translate_action(funcs[do][1], consts, {}, path, helpers)
+            except Refusal as e:
+                refusals.append((should, do, label, str(e), ""))
+                continue
+            except KeyError as e:
+                refusals.append((should, do, label, f"no definition for {e}", ""))
+                continue
+            line = f"when {render(expr)} -> {action}"
+            rules.append((label, line, should, expr))
+            collect_gates(expr, gates)
+            for tok in action.split()[1:2]:
+                if tok.isdigit():
+                    spells.append(int(tok))
+    missing = sorted({s for s in spells if spell_names is not None and s not in spell_names})
+    return dict(path=path, spec=spec, cls=cls, rules=rules, refusals=refusals,
+                spells=sorted(set(spells)), missing=missing, gates=sorted(gates))
+
+
+def emit_spec(out_dir, m, source, spell_names):
+    """Write one spec's .dsl (or its refusal report) - all-or-nothing per spec."""
+    label = f"{os.path.basename(source).rsplit('.', 1)[0]}"
+    ok = not m["refusals"] and not m["missing"] and m["spec"] and m["cls"]
+    if not ok:
+        return False, label
+    lines = [
+        f"# voidspark <- {os.path.basename(source)}   (roadmap item 264, stage 2 draft)",
+        f"# class={m['cls']} spec={m['spec']} rules={len(m['rules'])}",
+        f"# first match wins; see tools/voidspark-compiler/aplmap.py for the grammar",
+    ]
+    for lbl, line, _fn, _ast in m["rules"]:
+        lines.append(f"# {lbl}")
+        lines.append(line)
+    with open(os.path.join(out_dir, label + ".dsl"), "w") as fh:
+        fh.write("\n".join(lines) + "\n")
+    return True, label
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -136,8 +261,12 @@ def main():
     ap.add_argument("--out", default=os.path.join(REPO, "build", "voidspark"))
     ap.add_argument("--inventory", action="store_true",
                     help="print the family's files/rules/verbs and the totals; write nothing")
-    ap.add_argument("--safe-only", action="store_true",
-                    help="draft only the rules the converter can map exactly (the rest are refused)")
+    ap.add_argument("--dsl", action="store_true",
+                    help="map every rule to the rotation DSL; write one .dsl per clean spec plus "
+                         "the refusal report (all-or-nothing per spec)")
+    ap.add_argument("--spell-names", default=None,
+                    help="TSV of '<id>\\t<name>' from the client's SpellName DB2; every emitted "
+                         "spell id is checked against it and an unknown id refuses its spec")
     args = ap.parse_args()
 
     if not os.path.exists(args.patch):
@@ -165,12 +294,69 @@ def main():
               "= 52 tables / 1 245 rules")
         return
 
-    if not args.safe_only:
-        sys.exit("nothing to do: pass --inventory (measure the family) or --safe-only (draft the rows)")
+    if not args.dsl:
+        sys.exit("nothing to do: pass --inventory (measure the family) or --dsl (map to the DSL)")
+
+    spell_names = None
+    if args.spell_names:
+        spell_names = {}
+        with open(args.spell_names) as fh:
+            for ln in fh:
+                parts = ln.rstrip("\n").split("\t")
+                if len(parts) >= 2 and parts[0].strip().isdigit():
+                    spell_names[int(parts[0])] = parts[1]
 
     os.makedirs(args.out, exist_ok=True)
-    print("drafting is not implemented yet: the mapper (predicate -> our condition vocabulary) is "
-          "the next stage; --inventory is the measured half")
+    aps = {p: t for p, t in files.items()
+           if os.path.basename(p).startswith("Apl_") and "kRules" in t}
+    ported, refused, rep = [], [], []
+    all_spells = set()
+    for path, text in sorted(aps.items()):
+        m = map_unit(path, text, spell_names)
+        all_spells.update(m["spells"])
+        is_spec = os.path.basename(path).startswith("Apl_") and "Baseline" not in path
+        if not m["spec"] or not m["cls"]:
+            refused.append((path, "no RegisterRotation() with a resolvable class and spec"))
+            continue
+        ok, label = emit_spec(args.out, m, path, spell_names)
+        rep.append((label, m))
+        (ported if ok else refused).append((label, m))
+
+    with open(os.path.join(args.out, "spell-ids.txt"), "w") as fh:
+        for s in sorted(all_spells):
+            fh.write(f"{s}\t{spell_names.get(s, '?') if spell_names else '?'}\n")
+
+    with open(os.path.join(args.out, "refusals.md"), "w") as fh:
+        fh.write("# Voidspark -> rotation DSL: refusal report (roadmap item 264, stage 2)\n\n")
+        if spell_names is None:
+            fh.write("**Spell ids were NOT validated** (no --spell-names): a spec's ids are "
+                     "unchecked, so `missing` is empty by construction.\n\n")
+        fh.write(f"mapped (all-or-nothing: **published**): {len(ported)}\n\n")
+        fh.write(f"refused (nothing written): {len(refused)}\n\n")
+        for label, m in refused:
+            if isinstance(m, str):
+                fh.write(f"## {label}\n\n{m}\n\n")
+                continue
+            fh.write(f"## {label}\n\nrules={len(m['rules'])} refused={len(m['refusals'])}"
+                     f" missing_spells={m['missing'] or '-'}\n\n")
+            for should, do, lbl, why, _ in m["refusals"]:
+                fh.write(f"- `{should}` -> `{do}` ({lbl!r}): {why}\n")
+            if m["missing"]:
+                fh.write(f"- unknown spell ids: {m['missing']}\n")
+            fh.write("\n")
+        fh.write("## mapped specs\n\n")
+        for label, m in ported:
+            fh.write(f"- {label}: spec={m['spec']} class={m['cls']} rules={len(m['rules'])}"
+                     f" spells={len(m['spells'])}\n")
+
+    print(f"apl units with rules : {len(aps)}")
+    print(f"specs published      : {len(ported)}")
+    print(f"specs refused        : {len(refused)}")
+    print(f"spell ids emitted    : {len(all_spells)}"
+          + ("" if spell_names is None else f" (unknown: {sorted({s for s in all_spells if s not in spell_names})})"))
+    print(f"wrote {args.out}/{{*.dsl, refusals.md, spell-ids.txt}}")
+    for label, m in ported:
+        print(f"  published {label:<34} spec={m['spec']:<6} rules={len(m['rules'])}")
 
 
 if __name__ == "__main__":
