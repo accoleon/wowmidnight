@@ -34,6 +34,13 @@
 --             (the ladder's `Taunt`/`Challenging Shout` rows are the peel), and
 --             drops the `wait for attack` grace (Voidspark has no such rule).
 --
+--
+-- SCOPE (2026-09-30): the strategy key is per (class, spec) by design - `native` carries 52
+-- specs under it - and Voidspark ships ~53 per-spec APLs plus per-class baselines. This file
+-- carries ONE of them (warrior Protection), because items 220(b)/221 were scoped to the tank
+-- rules. Filling `voidspark` out per spec is roadmap item 264; do not read this file as the
+-- extent of the mine's rotations.
+--
 -- Carried from Voidspark's Protection file (Apl_Warrior_Protection.cpp): the
 -- tier order (anti-CC -> panic -> interrupt -> magic absorb -> threat/peel ->
 -- active mitigation -> self heals -> CC -> group utility -> major CDs ->
