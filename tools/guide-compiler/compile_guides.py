@@ -1181,6 +1181,87 @@ def dungeon_lead_in(lines, xpct, ypct):
     return any(DUNGEON_LEAD_IN_RE.search(line_prose(s) or "") for s in lines)
 
 
+# --- Roadmap item 252: the guide's human-facing sentences --------------------
+#
+# A dungeon run says its guide rows out loud (`BotDungeonMgr::GuideChat`, gated by
+# `Bot.Dungeon.GuideChat`): the step's own `guide_text` in the puller's voice, and
+# every `tip` row in the voice of the member holding its role. Some of those rows
+# are not written for the game at all - they tell the *reader* to look at a
+# surface only a person has (the guide addon's own map overlay or its window, the
+# client's world map/minimap, the finder's queue UI), or they are the bare
+# "follow the path" navigation sentence the addon's on-screen arrow carries. A bot
+# - and a party hearing a bot read them - can do nothing with them (user, live
+# 2026-09-30: "conjurus, the tank, ... is chatting 'Opening the world map will
+# display an ant trail guiding you through the current floor', which is not
+# applicable to anyone with [the bot's situation]").
+#
+# The Zygor ant trail is the addon's own feature: it is drawn *by the reader's
+# Zygor install* on the world map, so the sentence is addressed to that install,
+# not to the game. The rule below is the compile-time fix the user decided on (the
+# data is what should not exist - not a runtime chat filter and not a switch).
+#
+# What happens to a matched row: it loses its *sentence*.
+#
+#   * a `tip` row is only that sentence (`action = 'tip'` carries no target, and
+#     `BotDungeonMgr::IsActionableGuideStep` returns false for `Tip`, so it is
+#     never the run's cursor or a walk target): the row is dropped;
+#   * a row the run *acts on* - an `objective` waypoint with coordinates, or a
+#     `kill` - keeps its row, its target and its point, and only loses the
+#     `guide_text` the chat voice would have read. Routing is untouched: the
+#     guide walk is item 253's surface, not this one.
+#
+# Each pattern is named, and `finish()` prints what each one caught, wording by
+# wording, so the blast radius is checkable and a wording that is really a tactic
+# is visible immediately.
+HUMAN_FACING_TIP_RULES = (
+    # The addon's own overlay: "Opening the world map will display an ant trail
+    # guiding you through the current floor." (a Zygor feature - the trail is
+    # drawn by the reader's own Zygor install).
+    ("ant-trail", re.compile(r"\bant\s+trail\b", re.I)),
+    # The world map as somewhere to *look for markers* rather than a place in the
+    # game ("...you can look on your world map for white dialogue icons").
+    ("world-map", re.compile(r"\bworld\s+map\b", re.I)),
+    # The minimap, the same surface one size down ("On your minimap.").
+    ("mini-map", re.compile(r"\bmini\s?map\b", re.I)),
+    # A map pointer: "Refer to your map to locate them.", "The Portal spawns show
+    # up as a yellow dot on your map".
+    ("map-look", re.compile(r"\bon your map\b|\brefer to your map\b|\byour map to locate\b", re.I)),
+    # The finder's queue/group UI - item 248's lead-in family, whose *routing* half
+    # that item dropped; the tips that carry the same instruction are caught here
+    # (DUNGEON_LEAD_IN_RE covers the "Press _I_ and queue" / "enter the dungeon with
+    # your group" spellings). The corpus spells the remainder "Form a group or queue
+    # for it through the Group Finder tool.", "...look for one to join in the
+    # Premade Groups tab", "Click the Group Finder icon ..." and "your leader must
+    # talk to Vormu to queue the raid for this instance" - every one an instruction
+    # to the person at the finder, never a game action a bot can take.
+    ("queue-ui", re.compile(r"\bgroup finder\b|\bpremade groups?\b|\bjoin a group\b"
+                            r"|\bqueue (?:for|the)\b", re.I)),
+    # The addon's own guide window or its linked video, not the game.
+    ("guide-link", re.compile(r"\bvideo guide\b|\buse the (?:dungeon )?guide\b|\{o\}[^{}]*\{\}\s*guide\b", re.I)),
+    # The bare navigation sentence the addon's arrow carries. Names no creature,
+    # spell or mechanic: it is the instruction to follow the on-screen path.
+    ("path-prose", re.compile(r"\bfollow\s+(?:the|this|that)\s+path\b", re.I)),
+)
+
+# The wordings each rule removed, for the table `finish()` prints:
+# {(rule, wording): rows} for the dropped `tip` rows, {wording: rows} for the
+# sentences cleared off rows that stayed.
+TIP_DROPS = Counter()
+PROSE_CLEARED = Counter()
+
+
+def human_facing_rule(text):
+    """Which item-252 rule a row's spoken sentence trips, or None."""
+    if not text:
+        return None
+    for name, rx in HUMAN_FACING_TIP_RULES:
+        if rx.search(text):
+            return name
+    if DUNGEON_LEAD_IN_RE.search(text):
+        return "queue-ui"
+    return None
+
+
 def dungeon_block_context(lines):
     """The facts the lines of one dungeon step block share: the zone, the floor,
     the coordinate and its arrival tolerance, and the outcome the guide names."""
@@ -1352,6 +1433,18 @@ def parse_zygor_dungeon_steps(guide, body, uimap_index, go_index=None, stats=Non
             #    addressed to is data (a general tip keeps no role).
             tip = line_tip(s)
             if tip:
+                # Roadmap item 252: a tip whose sentence is written for a person
+                # looking at the addon's own UI (or is its bare `follow the path`
+                # navigation prose) is not a step the run can use, and a `tip` row
+                # is nothing *but* that sentence - so the row goes.
+                rule = human_facing_rule(tip)
+                if rule:
+                    stats["dungeon_tip_dropped"] += 1
+                    stats["dungeon_tip_dropped_" + rule] += 1
+                    TIP_DROPS[(rule, tip)] += 1
+                    tip = None
+
+            if tip:
                 rec = dict(guide)
                 rec.update({
                     "order": order,
@@ -1411,6 +1504,18 @@ def parse_zygor_dungeon_steps(guide, body, uimap_index, go_index=None, stats=Non
             if action == "click":
                 gameobject_id, _found = resolve_click_object(go_index, name, hash_id)
 
+            # The guide's own words on the row, directives stripped: what the run's
+            # chat voice can say to the party (`BotDungeonMgr::GuideChat`). Roadmap
+            # item 252: a sentence written for a person looking at the addon's own
+            # UI is cleared here - the row keeps its action, its target and its
+            # point (it is a walk target or a kill), only the sentence goes.
+            spoken_text = line_prose(s)
+            human_rule = human_facing_rule(spoken_text)
+            if human_rule:
+                stats["dungeon_prose_cleared"] += 1
+                PROSE_CLEARED[spoken_text] += 1
+                spoken_text = None
+
             rec = dict(guide)
             rec.update({
                 "order": order,
@@ -1426,7 +1531,7 @@ def parse_zygor_dungeon_steps(guide, body, uimap_index, go_index=None, stats=Non
                 "no_walk": 1 if "|noway" in s else 0,
                 "role": None,
                 "tip": None,
-                "guide_text": line_prose(s),
+                "guide_text": spoken_text,
             })
             rec.update(shared)
 
@@ -1650,6 +1755,10 @@ def main():
     guide_count = 0
     dungeon_guides = {}
     stats = Counter()
+    # The item-252 rule's blast radius: what each pattern removed (module-level so
+    # `finish()` can print the wording table).
+    TIP_DROPS.clear()
+    PROSE_CLEARED.clear()
 
     # The client's UiMap floors and their world rectangles: what turns a dungeon
     # guide's `|goto Gnomeregan/2 83.90,45.50` into a point the runtime can walk
@@ -1802,6 +1911,33 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None):
         print("dungeon pre-instance lead-in blocks dropped:",
               f"{stats['dungeon_lead_in_dropped']} block(s) (the guide's `queue / enter "
               f"the dungeon` instruction and the `|goto <zone> 0,0` placeholder)")
+        # Roadmap item 252: the guide's human-facing rows, reported the way the
+        # lead-in drop is - a coverage line for the count and the distinct wordings
+        # underneath, so the rule's blast radius is checkable (`stdout` only; the
+        # guide text is licensed data and is not written to the repo).
+        print("tip rows dropped:", f"{stats['dungeon_tip_dropped']} row(s) whose sentence "
+              f"addresses the guide addon's own UI (its map overlay, the finder's queue UI, "
+              f"its own guide/video links) or is its bare `follow the path` navigation "
+              f"prose - a `tip` row is only that sentence and is never a walk target")
+        for rule, _rx in HUMAN_FACING_TIP_RULES:
+            n = stats["dungeon_tip_dropped_" + rule]
+            if n:
+                print(f"  dropped by rule, {rule}: {n} row(s)")
+        print("guide sentences cleared from routing rows:",
+              f"{stats['dungeon_prose_cleared']} row(s) kept (they are walk targets or "
+              f"kill rows - only `guide_text`, the sentence the chat voice reads, was cleared)")
+        if TIP_DROPS:
+            print("  human-facing tips dropped, by wording (rows | rule | text):")
+            for (rule, word), n in sorted(TIP_DROPS.items(), key=lambda kv: (-kv[1], kv[0])):
+                print(f"    {n:>5} | {rule:<10} | {word}")
+        if PROSE_CLEARED:
+            distinct = len(PROSE_CLEARED)
+            print(f"  cleared sentences: {sum(PROSE_CLEARED.values())} row(s) over "
+                  f"{distinct} distinct wording(s), most common first:")
+            for word, n in sorted(PROSE_CLEARED.items(), key=lambda kv: (-kv[1], kv[0]))[:10]:
+                print(f"    {n:>5} | {word}")
+            if distinct > 10:
+                print(f"    ... {distinct - 10} more distinct wording(s)")
     if stats:
         print("click lines:",
               f"{stats['click_steps']} steps"

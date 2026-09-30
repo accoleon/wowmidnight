@@ -189,7 +189,37 @@ until the next import.
 **`guide_text` is the guide's own line, for the run's chat (roadmap item 203).**
 `line_prose()` strips the directives (`|q`, `|goto`, `|only if`, `|scenariogoal`,
 `|grouprole`, the colour codes), a kill line's leading count and its `##` suffix,
-and keeps everything else verbatim — so `Press _I_ and queue for The Stockade`,
-`Follow the path`, `Click here to skip Bael'Gar` and a `|tip` payload all survive.
-The count strip is limited to the acquisition verbs on purpose: `Phase 2 will start`
-and `WAVE 3` are prose. `BotDungeonMgr::GuideChat` says it (`Bot.Dungeon.GuideChat`).
+and keeps everything else verbatim — so `Click here to skip Bael'Gar` and a `|tip`
+payload survive (except the human-facing sentences the item-252 rule below removes,
+`Follow the path` and `Press _I_ and queue for The Stockade` among them). The count
+strip is limited to the acquisition verbs on purpose: `Phase 2 will start` and
+`WAVE 3` are prose. `BotDungeonMgr::GuideChat` says it (`Bot.Dungeon.GuideChat`).
+
+**The guide's human-facing rows are removed at compile time (roadmap item 252).**
+`GuideChat` says a step's `guide_text` and every `tip` row out loud, and some of
+those rows are written for a person looking at the guide addon's own UI rather than
+at the game: *"Opening the world map will display an ant trail guiding you through
+the current floor"* is a **Zygor feature** (the trail is drawn by the reader's own
+Zygor install, so the sentence is addressed to that install), and *"Press _I_ and
+queue for …"* is the addon's pre-instance instruction. A bot has neither surface,
+so the sentence is removed where it is compiled — not filtered from the chat at
+runtime and not behind a switch: the data is what should not exist (user,
+2026-09-30). `human_facing_rule()` names the pattern that caught a sentence:
+
+| rule | what it catches |
+|---|---|
+| `ant-trail` | the addon's own map overlay ("Opening the world map will display an ant trail …") |
+| `world-map`, `mini-map`, `map-look` | the map or minimap used as a place to *look for markers* ("On your minimap.", "Refer to your map to locate them.") |
+| `queue-ui` | the finder's queue/group UI — item 248's lead-in family, whose *routing* half that item dropped (`DUNGEON_LEAD_IN_RE` covers the "Press _I_ and queue" / "enter the dungeon with your group" spellings) |
+| `guide-link` | the addon's own guide window or its linked video ("use the dungeon guide", "we have a comprehensive video guide …") |
+| `path-prose` | the bare "follow the path" navigation sentence the addon's arrow carries (names no creature, spell or mechanic) |
+
+A matched `tip` row is **dropped**: `action = 'tip'` carries no target, and
+`BotDungeonMgr::IsActionableGuideStep` returns false for `Tip`, so the row is only
+its sentence. A matched row the run *acts on* — an `objective` waypoint with
+coordinates, or a `kill` — keeps its row, its target and its point and only loses
+`guide_text`, because the guide walk (item 253) is not this rule's surface. The
+full corpus removes 988 rows and clears 830 sentences (1 977 and 1 987 before the
+duplicate collapse); `finish()` prints the coverage line (`tip rows dropped: N`),
+the per-rule counts and the distinct wordings caught, so the blast radius is
+visible every run and a wording that is really a tactic shows up in that table.
