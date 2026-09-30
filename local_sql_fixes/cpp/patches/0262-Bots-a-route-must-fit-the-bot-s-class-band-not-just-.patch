@@ -1,0 +1,550 @@
+From 520abbc693f867af7a543c45238a85f27208e33b Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Tue, 29 Sep 2026 23:32:38 -0700
+Subject: [PATCH] Bots: a route must fit the bot's class band, not just its key
+ (roadmap item 250)
+
+`bot_guide_map` carried the guide's own *level band* (Zygor's `(<min>-<max>)`
+label) but **no class at all**: the class of a guide lives inside the licensed
+guide (`condition_valid=function() return raceclass('DeathKnight') end`, a
+class-named key folder, `|only if Rogue` on the steps) and `compile_guides.py`
+reads none of it, so every generated row had `class = 0` and
+`CandidateMatchesBot`'s class test never fired. Measured live (item 248's
+session) and reproduced in slice `routefit250`: a level-15 Warrior on
+`...\Warlock\Warlock Intro & Artifacts`, a level-16 Warrior and a level-17 Mage
+on `...\Rogue Pickpocketing Quest Line`, walked to their last step doing
+nothing.
+
+- `bot_guide_class` (+ its migration) holds the class a guide belongs to, when
+  it belongs to one, derived from the guide's own markers: a class-named key
+  segment, its `RegisterGuide` class gate, or a class condition on its steps
+  (56 leveling guides; the derivation and its blast radius are in the item's
+  evidence). A guide absent from it is not class-restricted and stays open to
+  every class - `Mage Tower`, `The Warlock`, `The Crimson Rogue` and
+  `Non-Evoker Dracthyr Starter` are exactly the keys a text-only rule would
+  have got wrong. A separate table because `import-routes.sh` rewrites
+  `bot_guide_map.class` as 0 on every client update.
+- `BotGuideMgr::GuideFitsBot` is the one rule (guide class + guide band), used
+  at *every* site that hands a bot a route: the fresh selection already matched
+  the row (`CandidateMatchesBot`, now carrying the derived class), and the two
+  sites that load a route by key - a chain successor (`FindChainedRouteOnMap`,
+  `GetNextRoute`; the `|next "...\Warlock Intro & Artifacts" |only Warlock` edge
+  is not part of the compiled chain) and a *persisted cursor*
+  (`BotQuestMgr::ResumeRouteCursor`, which trusted the stored key for its own
+  sake) - now refuse a guide the bot cannot walk, with the reason logged.
+- `EnsureStarted` persists a *selected* route at once: the row is what the next
+  login resumes, and a guide that opens with a long trip would otherwise leave
+  the old (wrong-class) key in place for minutes.
+- `2026_09_30_21` deletes the cursors that violate either rule (the re-seed):
+  the next login selects a fitting route and writes the new key.
+
+Measured in the slice: 13 of 23 enabled rostered bots carried a wrong-class
+guide before, 0 of 25 after; the band gate refuses a level-10 bot a 30-70 guide
+and a level-12 bot a 1-10 guide, and admits the edges (15 on 15-70, 10 on 1-10).
+---
+ ...26_09_30_20_characters_bot_guide_class.sql | 132 ++++++++++++++++++
+ ..._characters_bot_route_guide_fit_repair.sql |  48 +++++++
+ .../Implementation/CharacterDatabase.cpp      |   8 ++
+ .../Implementation/CharacterDatabase.h        |   4 +
+ src/server/game/Bots/BotGuideMgr.cpp          | 118 ++++++++++++++++
+ src/server/game/Bots/BotGuideMgr.h            |  33 +++++
+ src/server/game/Bots/BotQuestMgr.cpp          |  29 ++++
+ 7 files changed, 372 insertions(+)
+ create mode 100644 sql/updates/characters/master/2026_09_30_20_characters_bot_guide_class.sql
+ create mode 100644 sql/updates/characters/master/2026_09_30_21_characters_bot_route_guide_fit_repair.sql
+
+diff --git a/sql/updates/characters/master/2026_09_30_20_characters_bot_guide_class.sql b/sql/updates/characters/master/2026_09_30_20_characters_bot_guide_class.sql
+new file mode 100644
+index 0000000000..46d631cb8e
+--- /dev/null
++++ b/sql/updates/characters/master/2026_09_30_20_characters_bot_guide_class.sql
+@@ -0,0 +1,132 @@
++--
++-- Player bots (local): the class each compiled guide belongs to (roadmap item 250).
++--
++-- A route a bot cannot execute is time spent standing at givers that will never
++-- accept: the compiled data named the guide's *level band* (`bot_guide_map`,
++-- from Zygor's own `(<min>-<max>)` label) but carried **no class at all** - the
++-- class of a guide lived only inside the licensed guide itself, and
++-- `compile_guides.py` drops it (it parses `mapid`, `lfgid`, `next`, the level
++-- label and `condition_suggested`'s level band, and nothing else). Every
++-- `bot_guide_map` row generated from the compiled guides therefore had
++-- `class = 0`, so `BotGuideMgr::CandidateMatchesBot`'s class test never fired
++-- and a level-15 Warrior could be handed `...\Warlock\Warlock Intro & Artifacts`
++-- (measured live, item 248's session) or `...\Rogue Pickpocketing Quest Line`.
++--
++-- This table is that missing fact, derived from the guide's *own* metadata by
++-- three named markers (the rule is reproduced in
++-- `docs/evidence/250-route-class-band/EVIDENCE.md` with the script and its
++-- output):
++--
++--   * `key-segment` - a path segment of the guide key is exactly a class name
++--     (`Leveling Guides\Legion (10-70)\Warlock\...`). Zygor files a class-only
++--     guide in a folder named after the class; 25 leveling guides, and no
++--     non-class guide has such a segment.
++--   * `meta` - the guide's `RegisterGuide` metadata gates it on a class itself
++--     (`condition_valid=function() return raceclass('DeathKnight') end,
++--     condition_valid_msg="Death Knight only."`). The name is taken from the
++--     *positive* (not `not raceclass('X')`) form and only when it is a class
++--     (a race name - `raceclass('Human')` - is the starter rows' business).
++--   * `steps` - every class condition on the guide's own step blocks names the
++--     same class and at least half of its step blocks carry one
++--     (`Rogue Pickpocketing Quest Line`: 21 of 22 blocks are `|only if Rogue`).
++--
++-- A guide with none of the three markers keeps **no row here** and stays
++-- available to every class - that is deliberate: Zygor's key text alone is not
++-- a class signal, and a rule that read it as one would restrict the wrong
++-- guides (`...\Garrisons\Garrison Buildings\Large Buildings\Mage Tower`,
++-- `...\Garrisons\Tanaan Jungle (6.20) Garrison Campaign\The Warlock`,
++-- `...\Followers\Follower Shadow Hunter Rala`, `...\Extra Storylines\The
++-- Crimson Rogue`) and would invert `...\Starter Guides\Non-Evoker Dracthyr
++-- Starter`. Every row below was checked against its guide's own metadata; the
++-- rule's blast radius over the whole client corpus is in the evidence.
++--
++-- Why a **separate table** and not `bot_guide_map.class`: the band rows are
++-- re-derived by `tools/guide-compiler/import-routes.sh` on every client update
++-- (`DELETE FROM bot_guide_map WHERE race = 0` then INSERT with `class = 0`), so
++-- a class written there is silently lost on the next import. This table is
++-- loaded by `BotGuideMgr` alongside the selection rows and is the *only* thing
++-- that survives a re-import - the durable home for the derivation is
++-- `compile_guides.py`, which a slice cannot edit.
++--
++-- Scope: the leveling corpus only. That is every guide `bot_guide_map` can
++-- select and every target of the 107 `bot_guide_next` chain links (checked: all
++-- of them stay under `Leveling Guides\`); a dungeon guide is keyed by instance
++-- map and is the same body for every class. The same rule over the other
++-- corpora (`Pets & Mounts Guides`, `Achievement Guides`, `Events Guides`,
++-- `Title Guides`) names 947 more guides - class mounts, hunter pets, transmog -
++-- which no bot route reaches today.
++--
++-- Applied by the worldserver auto-updater. The data is derived, not hand-kept:
++-- re-running the evidence script over a newer client is how the file is
++-- regenerated.
++--
++
++CREATE TABLE IF NOT EXISTS `bot_guide_class`
++(
++    `guide`  VARCHAR(255)     NOT NULL,
++    `class`  TINYINT UNSIGNED NOT NULL,
++    -- Which of the guide's own markers named the class: `key-segment`, `meta`,
++    -- `steps`. Kept so a re-derivation can be diffed against this file.
++    `source` VARCHAR(16)      NOT NULL,
++    PRIMARY KEY (`guide`)
++) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
++
++DELETE FROM `bot_guide_class`;
++
++INSERT INTO `bot_guide_class` (`guide`, `class`, `source`) VALUES
++('Leveling Guides\\Boosted Characters\\Boosted Character Death Knight Intro', 6, 'meta'),
++('Leveling Guides\\Legion (10-70)\\Death Knight\\Death Knight Intro & Artifacts', 6, 'key-segment'),
++('Leveling Guides\\Legion (10-70)\\Death Knight\\Death Knight Order Hall Quests', 6, 'key-segment'),
++('Leveling Guides\\Starter Guides\\Allied Race Death Knight Starter', 6, 'meta'),
++('Leveling Guides\\Starter Guides\\Death Knight Starter', 6, 'meta'),
++('Leveling Guides\\Boosted Characters\\Boosted Character Demon Hunter Intro', 12, 'meta'),
++('Leveling Guides\\Legion (10-70)\\Demon Hunter\\Demon Hunter Intro & Artifacts', 12, 'key-segment'),
++('Leveling Guides\\Legion (10-70)\\Demon Hunter\\Demon Hunter Order Hall Quests', 12, 'key-segment'),
++('Leveling Guides\\Starter Guides\\Demon Hunter Starter', 12, 'meta'),
++('Leveling Guides\\Boosted Characters\\Boosted Character Druid Intro', 11, 'meta'),
++('Leveling Guides\\Legion (10-70)\\Druid\\Druid Intro & Artifacts', 11, 'key-segment'),
++('Leveling Guides\\Legion (10-70)\\Druid\\Druid Order Hall Quests', 11, 'key-segment'),
++('Leveling Guides\\Dragonflight (10-70)\\Augmentation Questline (Evoker)', 13, 'meta'),
++('Leveling Guides\\Legion (10-70)\\Evoker\\Evoker Intro', 13, 'key-segment'),
++('Leveling Guides\\Starter Guides\\Dracthyr Starter (10-15)', 13, 'meta'),
++('Leveling Guides\\Battle for Azeroth (10-70)\\Hati''s Sacrifice', 3, 'meta'),
++('Leveling Guides\\Boosted Characters\\Boosted Character Hunter Intro', 3, 'meta'),
++('Leveling Guides\\Legion (10-70)\\Hunter\\Hunter Intro & Artifacts', 3, 'key-segment'),
++('Leveling Guides\\Legion (10-70)\\Hunter\\Hunter Order Hall Quests', 3, 'key-segment'),
++('Leveling Guides\\Boosted Characters\\Boosted Character Mage Intro', 8, 'meta'),
++('Leveling Guides\\Legion (10-70)\\Mage\\Mage Intro & Artifacts', 8, 'key-segment'),
++('Leveling Guides\\Legion (10-70)\\Mage\\Mage Order Hall Quests', 8, 'key-segment'),
++('Leveling Guides\\Boosted Characters\\Boosted Character Monk Intro', 10, 'meta'),
++('Leveling Guides\\Legion (10-70)\\Monk\\Monk Intro & Artifacts', 10, 'key-segment'),
++('Leveling Guides\\Legion (10-70)\\Monk\\Monk Order Hall Quests', 10, 'key-segment'),
++('Leveling Guides\\Pandaria (10-70)\\Peak of Serenity\\Monk Daily', 10, 'meta'),
++('Leveling Guides\\Pandaria (10-70)\\Peak of Serenity\\Monk Daily Quest', 10, 'meta'),
++('Leveling Guides\\Pandaria (10-70)\\Peak of Serenity\\Monk Quest 10', 10, 'meta'),
++('Leveling Guides\\Pandaria (10-70)\\Peak of Serenity\\Monk Quest 40', 10, 'meta'),
++('Leveling Guides\\Pandaria (10-70)\\Peak of Serenity\\Monk Quest 50', 10, 'meta'),
++('Leveling Guides\\Pandaria (10-70)\\Peak of Serenity\\Monk Quest 60', 10, 'meta'),
++('Leveling Guides\\Pandaria (10-70)\\Peak of Serenity\\Monk Quest 70', 10, 'meta'),
++('Leveling Guides\\Pandaria (10-70)\\Peak of Serenity\\Monk Quest 80', 10, 'meta'),
++('Leveling Guides\\Pandaria (10-70)\\Peak of Serenity\\Monk Quest 90', 10, 'meta'),
++('Leveling Guides\\Pandaria (10-70)\\Peak of Serenity\\Monk Quests', 10, 'meta'),
++('Leveling Guides\\Boosted Characters\\Boosted Character Paladin Intro', 2, 'meta'),
++('Leveling Guides\\Legion (10-70)\\Paladin\\Paladin Intro & Artifacts', 2, 'key-segment'),
++('Leveling Guides\\Legion (10-70)\\Paladin\\Paladin Order Hall Quests', 2, 'key-segment'),
++('Leveling Guides\\Battle for Azeroth (10-70)\\Xal''atath''s Gambit - Priest', 5, 'meta'),
++('Leveling Guides\\Boosted Characters\\Boosted Character Priest Intro', 5, 'meta'),
++('Leveling Guides\\Legion (10-70)\\Priest\\Priest Intro & Artifacts', 5, 'key-segment'),
++('Leveling Guides\\Legion (10-70)\\Priest\\Priest Order Hall Quests', 5, 'key-segment'),
++('Leveling Guides\\Boosted Characters\\Boosted Character Rogue Intro', 4, 'meta'),
++('Leveling Guides\\Legion (10-70)\\Rogue Pickpocketing Quest Line', 4, 'steps'),
++('Leveling Guides\\Legion (10-70)\\Rogue\\Rogue Intro & Artifacts', 4, 'key-segment'),
++('Leveling Guides\\Legion (10-70)\\Rogue\\Rogue Order Hall Quests', 4, 'key-segment'),
++('Leveling Guides\\Boosted Characters\\Boosted Character Shaman Intro', 7, 'meta'),
++('Leveling Guides\\Legion (10-70)\\Shaman\\Shaman Intro & Artifacts', 7, 'key-segment'),
++('Leveling Guides\\Legion (10-70)\\Shaman\\Shaman Order Hall Quests', 7, 'key-segment'),
++('Leveling Guides\\Boosted Characters\\Boosted Character Warlock Intro', 9, 'meta'),
++('Leveling Guides\\Dragonflight (10-70)\\Some Wicked Things (Warlock)', 9, 'meta'),
++('Leveling Guides\\Legion (10-70)\\Warlock\\Warlock Intro & Artifacts', 9, 'key-segment'),
++('Leveling Guides\\Legion (10-70)\\Warlock\\Warlock Order Hall Quests', 9, 'key-segment'),
++('Leveling Guides\\Boosted Characters\\Boosted Character Warrior Intro', 1, 'meta'),
++('Leveling Guides\\Legion (10-70)\\Warrior\\Warrior Intro & Artifacts', 1, 'key-segment'),
++('Leveling Guides\\Legion (10-70)\\Warrior\\Warrior Order Hall Quests', 1, 'key-segment');
+diff --git a/sql/updates/characters/master/2026_09_30_21_characters_bot_route_guide_fit_repair.sql b/sql/updates/characters/master/2026_09_30_21_characters_bot_route_guide_fit_repair.sql
+new file mode 100644
+index 0000000000..59aade18aa
+--- /dev/null
++++ b/sql/updates/characters/master/2026_09_30_21_characters_bot_route_guide_fit_repair.sql
+@@ -0,0 +1,48 @@
++--
++-- Player bots (local): drop the persisted guide cursors that are not routes the
++-- bot can walk (roadmap item 250).
++--
++-- `character_bot_route` is a *cursor*: the guide a bot was following and the step
++-- it was on, resumed verbatim on the next login (`BotQuestMgr::ResumeRouteCursor`).
++-- Until the fit gate existed, the cursor was trusted for its own key alone - a bot
++-- that had ever been handed a guide stayed on it for good, so a Warrior logged in
++-- still holding `Leveling Guides\Legion (10-70)\Warlock\Warlock Intro & Artifacts`
++-- (measured live, item 248's session) walked it to its last step, and a Mage held
++-- `...\Rogue Pickpocketing Quest Line`.
++--
++-- The gate now refuses such a cursor on the next login (BotQuestMgr.cpp: the
++-- `GuideFitsBot` check) and re-selects from `bot_guide_map`, but the stale rows
++-- are still *written*: nothing but a login rewrites them, and a bot that has not
++-- logged in since keeps the wrong guide on disk. This clears exactly those rows,
++-- by the same two rules the gate applies:
++--
++--   * the class of the guide (`bot_guide_class`, derived from the guide's own
++--     metadata - see 2026_09_30_20) is not the bot's class;
++--   * the bot's level is outside the guide's own band (`bot_guide_map`, from
++--     Zygor's `(<min>-<max>)` label, else the band its steps carry).
++--
++-- Deleting the row is the re-seed: `ResumeRouteCursor` has nothing to resume, so
++-- `BotGuideMgr::SelectRoute` picks a route that fits and the controller writes the
++-- new cursor on the next save. The abandoned-quest set (`giveups`) is dropped with
++-- it, which is right - those give-ups were recorded against a route the bot should
++-- never have been walking.
++--
++-- A cursor that fits is left alone: a fitting row is the whole point of the table,
++-- and rewriting it would cost the bot its frontier for nothing.
++--
++
++-- The class rule.
++DELETE r
++  FROM `character_bot_route` AS r
++  JOIN `characters`         AS c  ON c.guid = r.guid
++  JOIN `bot_guide_class`    AS gc ON gc.guide = r.guide_key
++ WHERE gc.class <> 0
++   AND gc.class <> c.class;
++
++-- The band rule, against the guide's own selection row.
++DELETE r
++  FROM `character_bot_route` AS r
++  JOIN `characters`         AS c ON c.guid = r.guid
++  JOIN `bot_guide_map`      AS m ON m.guide = r.guide_key
++ WHERE (m.min_level <> 0 AND c.level < m.min_level)
++    OR (m.max_level <> 0 AND c.level > m.max_level);
+diff --git a/src/server/database/Database/Implementation/CharacterDatabase.cpp b/src/server/database/Database/Implementation/CharacterDatabase.cpp
+index dce639bfa7..4a155c806f 100644
+--- a/src/server/database/Database/Implementation/CharacterDatabase.cpp
++++ b/src/server/database/Database/Implementation/CharacterDatabase.cpp
+@@ -937,6 +937,14 @@ void CharacterDatabaseConnection::DoPrepareStatements()
+     // (`BotGuideMgr::ResolveStepContentLevels`), because the client's tuning rows
+     // are DB2 data, not a world table.
+     PrepareStatement(CHAR_SEL_BOT_GUIDE_CONTENT, "SELECT DISTINCT guide, quest_id, npc_id FROM bot_guide_step WHERE quest_id IS NOT NULL OR (npc_id IS NOT NULL AND action IN ('kill', 'collect', 'mob'))", CONNECTION_SYNCH);
++    // The class a compiled guide belongs to, when it belongs to one: the guide's
++    // own class marker (a class-named key folder, its `RegisterGuide` class gate,
++    // or a class condition on its steps), derived into `bot_guide_class` because
++    // the compiler emits no class at all (roadmap item 250). A guide with no row
++    // here is not class-restricted and stays available to every class; the table
++    // is loaded once and merged into the selection rows, so a guide re-imported by
++    // `import-routes.sh` (which rewrites `bot_guide_map.class` as 0) keeps its gate.
++    PrepareStatement(CHAR_SEL_BOT_GUIDE_CLASS, "SELECT guide, `class`, source FROM bot_guide_class", CONNECTION_SYNCH);
+ 
+     // The combat *policy* half of a strategy (roadmap item 221). Every column
+     // except the three flags is NULL-able, and NULL means "the strategy does not
+diff --git a/src/server/database/Database/Implementation/CharacterDatabase.h b/src/server/database/Database/Implementation/CharacterDatabase.h
+index 13b024a8e3..3aa470bd03 100644
+--- a/src/server/database/Database/Implementation/CharacterDatabase.h
++++ b/src/server/database/Database/Implementation/CharacterDatabase.h
+@@ -739,6 +739,10 @@ enum CharacterDatabaseStatements : uint32
+     CHAR_SEL_BOT_GUIDE_NEXT,
+     CHAR_SEL_BOT_GUIDE_MAPS,
+     CHAR_SEL_BOT_GUIDE_CONTENT,
++    // Bots (local): the class each compiled guide belongs to (`bot_guide_class`,
++    // derived from the guide's own metadata - roadmap item 250). A guide absent
++    // from the table has no class restriction.
++    CHAR_SEL_BOT_GUIDE_CLASS,
+     // Bots (local): the instance-map key of the compiled *dungeon* guides
+     // (`bot_dungeon_guide`) - "which guide is this instance map's?".
+     CHAR_SEL_BOT_DUNGEON_GUIDE,
+diff --git a/src/server/game/Bots/BotGuideMgr.cpp b/src/server/game/Bots/BotGuideMgr.cpp
+index cbf21ef7c5..794eb45a70 100644
+--- a/src/server/game/Bots/BotGuideMgr.cpp
++++ b/src/server/game/Bots/BotGuideMgr.cpp
+@@ -24,6 +24,7 @@
+ #include "ObjectMgr.h"
+ #include "Player.h"
+ #include "Util.h"
++#include "World.h"
+ #include <cmath>
+ #include <cstdlib>
+ 
+@@ -49,6 +50,14 @@ BotGuideAction ParseAction(std::string const& action)
+     return BotGuideAction::Other;
+ }
+ 
++/// The class name the client uses for \a charClass, for a log line ("it is a
++/// Warlock guide and this bot is a Warrior"). Empty when the id is not a class.
++std::string GuideClassName(uint8 charClass)
++{
++    ChrClassesEntry const* entry = sChrClassesStore.LookupEntry(charClass);
++    return entry ? entry->Name[sWorld->GetDefaultDbcLocale()] : std::string();
++}
++
+ /// The content-tuning id a *world spawn* of \a creatureInfo resolves: the
+ /// default difficulty first (the row `Creature::ApplyLevelScaling` reads), then
+ /// the *lowest* non-default difficulty that carries a tuning - some templates
+@@ -330,6 +339,33 @@ void BotGuideMgr::Load()
+ 
+     ReloadLethalGuides();
+ 
++    // The class each compiled guide belongs to, when it belongs to one (roadmap
++    // item 250). The compiler carries the guide's level band but **no class**, so
++    // a route could be handed to a bot that cannot execute a step of it - a
++    // Warrior on `...\Warlock\Warlock Intro & Artifacts`, a Mage on
++    // `...\Rogue Pickpocketing Quest Line` (both measured live, item 248's
++    // session). `bot_guide_class` holds what the guide's own metadata says (a
++    // class-named key folder, its `RegisterGuide` class gate, or a class condition
++    // on its steps); a guide absent from it is not class-restricted and stays
++    // available to every class. Read *before* the selection rows because it is
++    // merged into them below.
++    CharacterDatabasePreparedStatement* classStmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_BOT_GUIDE_CLASS);
++    if (PreparedQueryResult classResult = CharacterDatabase.Query(classStmt))
++    {
++        do
++        {
++            Field* classFields = classResult->Fetch();
++
++            std::string const guide = classFields[0].GetString();
++            uint8 const guideClass = classFields[1].GetUInt8();
++            if (!guide.empty() && guideClass)
++                _guideClasses.emplace(guide, guideClass);
++        } while (classResult->NextRow());
++
++        TC_LOG_INFO("bots", "Bot guide classes: {} guide(s) are restricted to one class (bot_guide_class)",
++            uint32(_guideClasses.size()));
++    }
++
+     CharacterDatabasePreparedStatement* mapStmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_BOT_GUIDE_MAP);
+     if (PreparedQueryResult mapResult = CharacterDatabase.Query(mapStmt))
+     {
+@@ -349,6 +385,18 @@ void BotGuideMgr::Load()
+             candidate.Faction  = mapFields[4].GetUInt8();
+             candidate.Source   = mapFields[5].GetString();
+             candidate.Key      = mapFields[6].GetString();
++
++            // The guide's own class wins over the row's column: the band rows are
++            // re-derived by `import-routes.sh` with `class = 0` on every client
++            // update, so a class kept in `bot_guide_map` would be lost on the next
++            // import while `bot_guide_class` survives it.
++            if (auto classItr = _guideClasses.find(candidate.Key); classItr != _guideClasses.end())
++                candidate.Class = classItr->second;
++
++            // First row wins: the query is ordered by `priority DESC, id ASC`, so
++            // the index names the same row selection reads first when a key has
++            // more than one (a race starter expanded per race).
++            _candidateByKey.emplace(candidate.Key, _guideCandidates.size());
+             _guideCandidates.push_back(std::move(candidate));
+         } while (mapResult->NextRow());
+     }
+@@ -693,6 +741,23 @@ BotGuideRoute const* BotGuideMgr::GetNextRoute(Player* bot, std::string const& c
+         return nullptr;
+     }
+ 
++    // A chain successor this bot cannot walk - a class guide it is not that class
++    // for, or a band it has left - is not walked into either, for the same reason it
++    // is not selected: the chain is Zygor's zone order, and the order does not know
++    // which class may follow it (roadmap item 250).
++    std::string why;
++    if (!GuideFitsBot(next->Key, bot->GetClass(), bot->GetLevel(), &why))
++    {
++        TC_LOG_INFO("bots", "Bot '{}' chain successor '{}' is not a route for it ({}); leaving it for later",
++            bot->GetName(), next->Key, why);
++
++        if (BotGuideRoute const* onMap = SelectRoute(bot))
++            if (onMap->Key != currentKey)
++                return onMap;
++
++        return nullptr;
++    }
++
+     // A chain successor whose content starts above the bot is not walked into:
+     // the chain is Zygor's zone order, and it assumes a level the bot has not
+     // reached. The successor is left for later and the bot takes the best route
+@@ -965,6 +1030,19 @@ BotGuideRoute const* BotGuideMgr::FindChainedRouteOnMap(std::string const& key,
+         if (!route)
+             continue;
+ 
++        // A successor is a guide like any other: the chain says which zone follows,
++        // not which class may walk it - the edge's own condition (`|next "...\Warlock
++        // Intro & Artifacts" |only Warlock`) is not part of the compiled chain data,
++        // so `...\Legion (10-70)\Warlock\Warlock Intro & Artifacts` used to be handed
++        // to any class that finished the zone before it (roadmap item 250).
++        std::string why;
++        if (!GuideFitsBot(route->Key, botClass, botLevel, &why))
++        {
++            TC_LOG_DEBUG("bots", "Bot guide chain: '{}' skipped for a level {} class {} bot: {}",
++                current, uint32(botLevel), uint32(botClass), why);
++            continue;
++        }
++
+         if (!route->ContentFitsLevel(botLevel))
+         {
+             TC_LOG_DEBUG("bots", "Bot guide chain: '{}' skipped for a level-{} bot (content starts at level {})",
+@@ -984,6 +1062,46 @@ uint16 BotGuideMgr::GetGuideContentMinLevel(std::string const& key) const
+     return itr == _guideContentLevels.end() ? 0 : itr->second.first;
+ }
+ 
++uint8 BotGuideMgr::GuideClass(std::string const& key) const
++{
++    auto itr = _guideClasses.find(key);
++    return itr == _guideClasses.end() ? 0 : itr->second;
++}
++
++bool BotGuideMgr::GuideFitsBot(std::string const& key, uint8 botClass, uint16 botLevel, std::string* reason) const
++{
++    uint8 guideClass = GuideClass(key);
++
++    uint16 minLevel = 0;
++    uint16 maxLevel = 0;
++    if (auto itr = _candidateByKey.find(key); itr != _candidateByKey.end())
++    {
++        BotGuideCandidate const& row = _guideCandidates[itr->second];
++        if (!guideClass)
++            guideClass = row.Class;
++        minLevel = row.MinLevel;
++        maxLevel = row.MaxLevel;
++    }
++
++    if (guideClass && guideClass != botClass)
++    {
++        if (reason)
++            *reason = Trinity::StringFormat("it is a {} guide and this bot is a {}",
++                GuideClassName(guideClass), GuideClassName(botClass));
++        return false;
++    }
++
++    if ((minLevel && botLevel < minLevel) || (maxLevel && botLevel > maxLevel))
++    {
++        if (reason)
++            *reason = Trinity::StringFormat("its own level band is {}-{} and this bot is level {}",
++                minLevel, maxLevel, botLevel);
++        return false;
++    }
++
++    return true;
++}
++
+ BotGuideDeathRecord const* BotGuideMgr::GuideDeathRecord(std::string const& key, uint8 race, uint8 botClass) const
+ {
+     auto itr = _lethalGuides.find(key);
+diff --git a/src/server/game/Bots/BotGuideMgr.h b/src/server/game/Bots/BotGuideMgr.h
+index 13ec38a21b..da864e4137 100644
+--- a/src/server/game/Bots/BotGuideMgr.h
++++ b/src/server/game/Bots/BotGuideMgr.h
+@@ -299,6 +299,29 @@ public:
+     /// 0 = the guide has no resolvable content level, or is not imported.
+     uint16 GetGuideContentMinLevel(std::string const& key) const;
+ 
++    /// The class \a key belongs to, 0 = any class. Built at Load from
++    /// `bot_guide_class` (roadmap item 250).
++    uint8 GuideClass(std::string const& key) const;
++
++    /// Whether \a key is a guide a bot of \a botClass / \a botLevel may walk, with
++    /// the reason it may not copied into \a reason for the caller's log line.
++    ///
++    /// Two facts decide it, and both are the guide's own: the class it belongs to
++    /// (`bot_guide_class`, derived from the guide's class marker) and the level
++    /// band it is for (`bot_guide_map`: Zygor's `(<min>-<max>)` label, else the
++    /// band its steps carry). `0` on either means "any" and admits every bot - a
++    /// guide with no class marker is *not* a class guide, which matters because
++    /// the compiled data carries no class field at all and a key that merely
++    /// mentions a class (`Mage Tower`, `The Warlock`) must stay open to everyone.
++    ///
++    /// Every site that hands a route to a bot consults it: a fresh selection
++    /// already matches the selection row itself (`CandidateMatchesBot`), and the
++    /// two sites that load a route *by key* - a chain successor (Zygor's `next`,
++    /// `FindChainedRouteOnMap` / `GetNextRoute`) and a persisted cursor
++    /// (`BotQuestMgr::ResumeRouteCursor`, which used to trust the stored key for
++    /// its own sake) - ask here. Roadmap item 250.
++    bool GuideFitsBot(std::string const& key, uint8 botClass, uint16 botLevel, std::string* reason = nullptr) const;
++
+     /// Resolve one step's content level: the `ContentTuning` band of \a questId
+     /// when it has one, else of \a npcId's default creature difficulty. Returns
+     /// false when neither resolves to a level-bearing band (no tuning id, no
+@@ -474,6 +497,16 @@ private:
+     /// In the loader's own order (`priority DESC, id ASC`): the most advanced band
+     /// first, the hand-authored race starter guides first of all.
+     std::vector<BotGuideCandidate> _guideCandidates;
++    /// guide key -> the index of its selection row in `_guideCandidates` (the
++    /// first row wins). A route loaded *by key* - a chain successor, a persisted
++    /// cursor - is not one of the candidates, so this is how it is still asked
++    /// for the band its selection row declares.
++    std::map<std::string, std::size_t> _candidateByKey;
++    /// guide key -> the class the guide belongs to (`bot_guide_class`, roadmap item
++    /// 250), derived from the guide's own class marker. Merged into the candidate's
++    /// `Class` at load, and consulted for a key no selection row covers. A key
++    /// absent here has no class marker and is available to every class.
++    std::map<std::string, uint8> _guideClasses;
+ 
+     // std::deque so pointers handed to BotQuestMgr stay valid when a chained
+     // guide is appended at runtime.
+diff --git a/src/server/game/Bots/BotQuestMgr.cpp b/src/server/game/Bots/BotQuestMgr.cpp
+index d37e284221..c721248108 100644
+--- a/src/server/game/Bots/BotQuestMgr.cpp
++++ b/src/server/game/Bots/BotQuestMgr.cpp
+@@ -3336,6 +3336,17 @@ void BotQuestMgr::EnsureStarted(Player* bot, State& state, uint32 now)
+     if (resumed)
+         RestoreGivenUpQuests(bot, state);
+ 
++    // A *selected* route replaces whatever the row still said - including a guide
++    // this bot cannot walk, which is exactly why the cursor was refused above
++    // (roadmap item 250). Without this the old key survives until the bot advances
++    // a step, and a route that opens with a long trip holds that step for minutes:
++    // the row is what the next login resumes, so it has to name the guide the bot
++    // is actually on. `EnterRoute` persists the same way when the guide changes
++    // mid-session, and the selection is deterministic, so this is only the write
++    // the throttle would otherwise defer.
++    if (!resumed)
++        SaveRouteCursor(bot, state);
++
+     // A resumed route on another continent: the trip comes first (the route
+     // travel picks the mode, so the guide is executable when the bot lands).
+     // This decision is taken even inside an instance - the hold returns before
+@@ -4107,6 +4118,24 @@ bool BotQuestMgr::ResumeRouteCursor(Player* bot, BotGuideRoute const*& route, ui
+ 
+     route = stored;
+ 
++    // The stored key must be a route this bot can walk *at all*: the class the
++    // guide belongs to and the level band it is for are the guide's own, and a
++    // cursor written before the fit gate existed (or written while the bot was
++    // inside a band it has since left) is not evidence that they match. Measured
++    // live (item 248's session): a level-15 Warrior resuming `...\Warlock\Warlock
++    // Intro & Artifacts` and a level-17 Mage resuming `...\Rogue Pickpocketing
++    // Quest Line` walked them to their last step, doing nothing at every step the
++    // guide's class cannot execute. Refusing the cursor here costs one selection;
++    // keeping it costs the rest of the session (roadmap item 250).
++    std::string why;
++    if (!sBotGuideMgr->GuideFitsBot(cursor->GuideKey, bot->GetClass(), bot->GetLevel(), &why))
++    {
++        TC_LOG_INFO("bots", "Bot '{}' persisted guide '{}' is not a route for it ({}); leaving it and selecting a route that fits",
++            bot->GetName(), cursor->GuideKey, why);
++        route = nullptr;      // the caller falls back to SelectRoute()
++        return false;
++    }
++
+     // The bot's *content* level - not Zygor's guide label - decides whether this
+     // guide is still the one for it, because the label is wide and per guide
+     // (`Stormsong Valley (10-70)` is content level 30..60) while the cursor is
