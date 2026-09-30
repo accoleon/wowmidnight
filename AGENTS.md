@@ -341,10 +341,16 @@ there), so a slice that must run the *compiled* dungeon guides has to import the
 2026-09-29 `stack.sh new` does this itself** (roadmap item 238): it dumps `bot_dungeon_guide`,
 `bot_guide_map`, `bot_guide_next` and `bot_guide_step` from the live `wowmidnight-db` into the slice,
 runs `tools/rotation-compiler/import-rotations.sh` with `DB_CONTAINER=wow-<name>-db`, and restarts the
-slice's worldserver once so `BotGuideMgr`/`BotRotationMgr` read them. Confirm on the slice's first boot
-with `Bot guide manager loaded … 198 dungeon guide(s)` and `Bot rotation manager loaded 2 strategy(ies),
-53 spec ladder(s), 599 step(s), 151 condition(s)`; if either is short, the recipe below still repairs it
-by hand:
+slice's worldserver once so `BotGuideMgr`/`BotRotationMgr` read them. **It runs *after* the slice's
+first boot, and that ordering is the whole trick:** the four guide tables do not exist in the DB
+template at all (`stacks/db-template/mysql/characters/` carries none of them) — the worldserver's own
+DBUpdater creates them — so an import placed before the boot fails with `ERROR 1146 Table
+'characters.bot_dungeon_guide' doesn't exist` and leaves a slice that silently uses the proximity pack
+finder (measured 2026-09-29: slice `entrance242` got exactly that failure, and the hand run only worked
+after the boot). A failure now prints a `WARNING:` line naming the repair instead of scrolling past.
+Confirm on the slice's first boot with `Bot guide manager loaded … 198 dungeon guide(s)` and
+`Bot rotation manager loaded 2 strategy(ies), 53 spec ladder(s), 599 step(s), 151 condition(s)`; if
+either is short, the recipe below still repairs it by hand:
 `docker exec wowmidnight-db mysqldump -uroot -ptrinitycore --no-create-info --insert-ignore
 --single-transaction characters bot_dungeon_guide bot_guide_map bot_guide_next bot_guide_step |
 docker exec -i <slice-db> mysql -uroot -ptrinitycore characters` — then restart the worldserver so

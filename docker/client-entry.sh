@@ -81,13 +81,20 @@ if [ "${CLIENT_SWAY:-0}" = "1" ]; then
         sed -E -e "s|^set \$res .*|set \$res ${RES}|" \
                -e "s|^output HEADLESS-1 .*|output HEADLESS-1 mode ${RES}@60Hz position 0 0|" \
                "$CFG" > "$RENDERED"
-        if [ -s "$RENDERED" ] && WLR_BACKENDS=headless sway -c "$RENDERED" -C > /state/sway-validate.log 2>&1; then
+        # A deterministic two-line rewrite, so check that it *landed* rather than validating the whole
+        # config: `sway -C` needs a backend here and, worse, a fallback would silently restore the
+        # mounted config and leave the pinning inert - looking installed while doing nothing, which is
+        # the class of failure this change exists to remove.  Fail loudly instead: a container whose
+        # output size disagrees with CLIENT_RESOLUTION must not run a client that lies about
+        # coordinates.
+        if grep -qx "set \$res ${RES}" "$RENDERED" \
+           && grep -qx "output HEADLESS-1 mode ${RES}@60Hz position 0 0" "$RENDERED"; then
             CFG="$RENDERED"
             echo "[client-entry] sway output and the game window pinned to ${RES} (borderless)"
         else
-            echo "[client-entry] warning: rendered sway config failed validation, using the mounted one" >&2
-            sed 's/^/    /' /state/sway-validate.log >&2 || true
-            CFG=/etc/sway/config.headless
+            echo "[client-entry] ERROR: could not render ${RES} into the sway config from ${CFG}" >&2
+            echo "[client-entry] ERROR: refusing to start with an output size that is not CLIENT_RESOLUTION" >&2
+            exit 1
         fi
     fi
     # The GPU renderer needs Mesa's libgbm to find the NVIDIA GBM backend.  Mesa consults only

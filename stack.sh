@@ -559,12 +559,6 @@ EOF
     log "Starting the stack"
     compose "$name" up -d >/dev/null
     wait_healthy "$name"
-
-    # The compiled data first, then one reboot so BotGuideMgr and the rotation manager read it
-    # (roadmap item 238 - a stale characters DB silently uses the proximity pack finder).
-    log "Importing the compiled guides + rotations"
-    import_slice_data "$name"
-    compose "$name" restart worldserver >/dev/null 2>&1 || true
     if [ "$with_client" = 1 ]; then
         # The realm the bnetserver hands the client is read from the slice's own auth DB, and the
         # snapshot inherits the live stack's address - so it must be repointed at this stack's
@@ -587,6 +581,16 @@ EOF
         info "client account: ${CLIENT_ACCOUNT_NAME} (game account id ${acct_id:-unknown})"
         info "client is up (nothing runs in it until ./client.sh $name launch)"
     fi
+    wait_world_ready "$name"
+
+    # The compiled data LAST (roadmap item 238): the guide tables exist only after the worldserver's
+    # own DBUpdater has run once - the DB template this slice clones carries none of them - so an
+    # import before the first boot fails with `Table 'characters.bot_dungeon_guide' doesn't exist`
+    # (measured 2026-09-29 on slice entrance242, where only the hand run after the boot worked).
+    # Then one reboot, so BotGuideMgr and the rotation manager read what was just written.
+    log "Importing the compiled guides + rotations"
+    import_slice_data "$name" || true
+    compose "$name" restart worldserver >/dev/null 2>&1 || true
     wait_world_ready "$name"
     cmd_status "$name"
 }
@@ -710,27 +714,43 @@ cmd_client() { # cmd_client <name> <op...>
 # run then silently falls back to the proximity pack finder instead of the compiled guide (measured
 # 2026-09-29: a fresh slice booted `549 step(s)` and `0 dungeon guide(s)`). Imported from the live
 # stack's DB, which is the source of both, before the slice's first real run.
-import_slice_data() { # import_slice_data <name>
-    local name="$1" db="wow-$name-db" guides
+import_slice_data() { # import_slice_data <name>  -> 0 imported, 1 nothing imported
+    local name="$1" db="wow-$name-db" guides have
+    # The four guide tables are created by the *worldserver's* DBUpdater, not by the DB template the
+    # slice clones (`stacks/db-template/mysql/characters/` has none of them), so this import only works
+    # after a boot has run.  Measured 2026-09-29: an import placed before the first boot failed with
+    # `ERROR 1146 Table 'characters.bot_dungeon_guide' doesn't exist` and left a slice whose runs would
+    # silently use the proximity pack finder.
+    have="$(docker exec "$db" mysql -uroot -ptrinitycore -N -B characters \
+        -e "SHOW TABLES LIKE 'bot_guide%'; SHOW TABLES LIKE 'bot_dungeon%'" 2>/dev/null | wc -l | tr -d ' ')"
+    if [ "${have:-0}" -lt 4 ]; then
+        info "WARNING: the slice's characters DB has ${have:-0}/4 guide tables - the worldserver's updater"
+        info "WARNING:   creates them at boot, so this import has to run after one: ./stack.sh up $name, then"
+        info "WARNING:   re-run it.  Until then a run in this slice uses the proximity pack finder, not the guide."
+        return 1
+    fi
     guides="$(docker exec wowmidnight-db mysql -uroot -ptrinitycore -N -B characters \
         -e 'SELECT COUNT(*) FROM bot_guide_step' 2>/dev/null || true)"
     if [ -z "$guides" ]; then
-        info "live db (wowmidnight-db) not answering - skipped the guide import"
-        info "  without it a run in this slice silently uses the proximity pack finder (recipe: AGENTS.md)"
-        return
+        info "WARNING: live db (wowmidnight-db) not answering - the guide import was skipped"
+        info "WARNING:   without it a run in this slice silently uses the proximity pack finder (recipe: AGENTS.md)"
+        return 1
     fi
     if docker exec wowmidnight-db mysqldump -uroot -ptrinitycore --no-create-info --insert-ignore \
             --single-transaction characters bot_dungeon_guide bot_guide_map bot_guide_next bot_guide_step \
             | docker exec -i "$db" mysql -uroot -ptrinitycore characters; then
         info "guides imported from the live DB ($guides live bot_guide_step rows)"
     else
-        info "guide import FAILED - runs in this slice would fall back to the proximity pack finder"
+        info "WARNING: guide import FAILED - runs in this slice would fall back to the proximity pack finder"
+        return 1
     fi
     if DB_CONTAINER="$db" "$ROOT/tools/rotation-compiler/import-rotations.sh" >/dev/null 2>&1; then
         info "rotations re-imported into the slice"
     else
-        info "rotation import failed - see tools/rotation-compiler/import-rotations.sh"
+        info "WARNING: rotation import failed - see tools/rotation-compiler/import-rotations.sh"
+        return 1
     fi
+    return 0
 }
 
 # ---------------------------------------------------------------------------

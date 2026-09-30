@@ -29,7 +29,7 @@ import re
 import subprocess
 import sys
 
-GAME_RE = re.compile(r"(wow|world of warcraft)", re.I)
+GAME_TITLE = "world of warcraft"
 
 
 def _area(rect: dict) -> int:
@@ -58,8 +58,13 @@ def parse_sway(outputs: list, tree: dict):
     for node in walk_sway(tree or {}):
         if node.get("type") not in ("con", "floating_con"):
             continue
-        ident = " ".join(str(node.get(k) or "") for k in ("app_id", "class", "name", "shell"))
-        if not GAME_RE.search(ident):
+        # Match on the *executable* (app_id/class carry it under winewayland) or on the exact game
+        # title - never on a substring of a title, because the launcher's window would otherwise be
+        # taken for the game (its title mentions the game, and a 400x300 launcher window is exactly
+        # what a size check would then report as "the wrong client area").
+        ident = " ".join(str(node.get(k) or "") for k in ("app_id", "class", "shell"))
+        title = str(node.get("name") or "").strip()
+        if "wow" not in ident.lower() and title.lower() != GAME_TITLE:
             continue
         rect = node.get("rect") or {}
         if _area(rect) == 0:
@@ -213,6 +218,15 @@ def selftest() -> int:
     only_launcher["nodes"][0]["nodes"][0]["nodes"] = []
     if verdict(parse_sway(SELFTEST_OUTPUTS, only_launcher), "1280x720")["found"]:
         fails.append("a launcher-only tree must not report the game window")
+
+    # ... even when the launcher's *title* mentions the game (a substring match on the title would
+    # take the launcher's 400x300 window for the client area)
+    titled = json.loads(json.dumps(SELFTEST_TREE))
+    launcher = titled["nodes"][0]["nodes"][0]
+    launcher["name"] = "World of Warcraft Launcher"
+    launcher["nodes"] = []
+    if verdict(parse_sway(SELFTEST_OUTPUTS, titled), "1280x720")["found"]:
+        fails.append("a launcher titled 'World of Warcraft Launcher' must not be taken for the game")
 
     # X11: same window rectangle with the WM's frame offset by the titlebar
     x = parse_x11({"X": "0", "Y": "24", "WIDTH": "1280", "HEIGHT": "720"},
