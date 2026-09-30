@@ -1,0 +1,247 @@
+From 94318f28179a39f362c1f49bb5923896cf66df9d Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Wed, 30 Sep 2026 10:11:21 -0700
+Subject: [PATCH] Item 267 cutover: the docs name the one loader
+
+worldserver.conf.dist (Bot.Rotation.Enabled / .Debug / Bot.Heal.Enabled) and the
+bot headers stop pointing at the retired bot_rotation_condition rows and name
+bot_rotation_strategies, the committed bot_rotations_dsl/ tree and
+tools/rotation-dsl/compile_dsl.py instead.
+---
+ src/server/game/Bots/BotGearMgr.h            |  2 +-
+ src/server/game/Bots/BotRotationDsl.h        | 28 +++++++++-----------
+ src/server/game/Bots/BotRotationMgr.cpp      | 16 +++++------
+ src/server/game/Bots/BotRotationMgr.h        | 26 +++++++++---------
+ src/server/worldserver/worldserver.conf.dist | 26 ++++++++++--------
+ 5 files changed, 50 insertions(+), 48 deletions(-)
+
+diff --git a/src/server/game/Bots/BotGearMgr.h b/src/server/game/Bots/BotGearMgr.h
+index eac7b41c60..76f2dbd464 100644
+--- a/src/server/game/Bots/BotGearMgr.h
++++ b/src/server/game/Bots/BotGearMgr.h
+@@ -30,7 +30,7 @@ class ItemTemplate;
+ class Player;
+ 
+ /// One Zygor gear ruleset: the stat weights and the usable item types for a
+-/// class/spec (same spec ids as `bot_rotation`, `100000 + class` = pre-spec).
++/// class/spec (same spec ids as `bot_rotation_strategies`, `100000 + class` = pre-spec).
+ struct BotGearRuleset
+ {
+     uint8 Class = 0;
+diff --git a/src/server/game/Bots/BotRotationDsl.h b/src/server/game/Bots/BotRotationDsl.h
+index 8fd8edd80e..91357aa20a 100644
+--- a/src/server/game/Bots/BotRotationDsl.h
++++ b/src/server/game/Bots/BotRotationDsl.h
+@@ -49,8 +49,7 @@ class WorldObject;
+ ///     gate quietly read as "false";
+ ///   * a *gate* that is false, or an action whose target cannot be resolved on
+ ///     this tick (no untaunted enemy to taunt, no ally to intervene on), skips the
+-///     rule and moves to the next one - which is what the row-based ladders the
+-///     DSL replaces do (`continue`).
++///     rule and moves to the next one.
+ namespace BotRotationDsl
+ {
+     /// Where an action puts its spell / where a `start_attack` chain looks. The
+@@ -76,10 +75,10 @@ namespace BotRotationDsl
+         /// `party_member`: the member a heal lands on - the party's tank while it is inside the
+         /// rule's band, else the member with the lowest health, skipping anyone not actually hurt,
+         /// who carries the rule's aura-missing aura, or who is already the target of a heal in
+-        /// flight (`BotRotationMgr::ResolvePartyHealTarget`, the same selection native's
+-        /// `target_type = 3` rows get).
++        /// flight (`BotRotationMgr::ResolvePartyHealTarget`, which native's healer ladders reach
++        /// through this same kind).
+         PartyMember,
+-        // Gate-only kinds (not grammar targets): the two selectors the row-based engine resolves
++        // Gate-only kinds (not grammar targets): the two selectors the engine resolves
+         // for `dead_member`/`dead_member_priority` and `dispel_candidate`.
+         DeadMember,
+         DispelCandidate
+@@ -153,8 +152,8 @@ namespace BotRotationDsl
+ 
+     /// The engine facts the gates read. One implementation exists
+     /// (`BotRotationMgr`): a gate whose answer needs the group, the grid or the
+-    /// threat manager asks here rather than re-implementing the scan, so the DSL
+-    /// and the row-based ladders read the same facts.
++    /// threat manager asks here rather than re-implementing the scan, so one
++    /// ladder's gate and another's cannot read different facts.
+     class TargetSource
+     {
+     public:
+@@ -167,8 +166,8 @@ namespace BotRotationDsl
+         /// engine's `target_hp_max` column reaches the selection.
+         virtual Unit* UnitFor(Player* bot, Unit* victim, TargetKind kind, uint8 healBandPct = 100) const = 0;
+ 
+-        /// How many hostile units stand within \a range of \a center: the same
+-        /// count the row-based `min_targets`/`max_targets` gate uses.
++        /// How many hostile units stand within \a range of \a center: the count
++        /// `enemies_within` and `target_enemies_within` read.
+         virtual uint32 EnemiesWithin(Player* bot, WorldObject* center, float range) const = 0;
+ 
+         /// The units/auras of one aggregate set.
+@@ -190,15 +189,14 @@ namespace BotRotationDsl
+         TargetSource const& Source;
+ 
+         /// The unit the rule's *action* targets, resolved before its guard is
+-        /// evaluated: the `target_*` gates read it, exactly the way the row-based
+-        /// walker's target-side gates read `gateTarget` (`StepTarget ? StepTarget
++        /// evaluated: the `target_*` gates read it (`StepTarget ? StepTarget
+         /// : Victim`). Null for an action with no explicit target (`cast <id>`),
+-        /// which is the row engine's "target-side gates read the victim" case.
++        /// whose target-side gates then read the victim.
+         Unit* StepTarget = nullptr;
+         /// The `party_member` selection's band, taken from the rule's own
+-        /// `target_hp_pct <= N` gate when it has one (native's healer rows carry
+-        /// their band there): the row engine hands the same column to
+-        /// `ResolvePartyHealTarget` as `condition.TargetHpMax`.
++        /// `target_hp_pct <= N` gate when it has one (native's healer ladders carry
++        /// their band there) and handed to `ResolvePartyHealTarget` as the health
++        /// percent the member must be below to be picked.
+         uint8 HealBandPct = 100;
+ 
+         /// The pointer-shaped gate's answer, asked at most once per tick.
+diff --git a/src/server/game/Bots/BotRotationMgr.cpp b/src/server/game/Bots/BotRotationMgr.cpp
+index 50abb1cecf..5f8d8cfd5e 100644
+--- a/src/server/game/Bots/BotRotationMgr.cpp
++++ b/src/server/game/Bots/BotRotationMgr.cpp
+@@ -1775,11 +1775,11 @@ void BotRotationMgr::Load()
+             }
+ 
+             // A ladder with no rules is a **policy-only row**, not a refusal: `native`'s baseline
+-            // 100012 carries a header and zero steps because the live `bot_rotation` data has no
+-            // rows for it, and that empty ladder is the truth about that spec. The row contributes
+-            // nothing here, so the spec keeps walking the resolution chain (its own strategy's
+-            // spec 0 policy, then the fallback) instead of being served an empty ladder - the
+-            // difference between "no rotation of its own" and "no rotation at all".
++            // 100012 carries a header and zero rules (`bot_rotations_dsl/native/100012_*.dsl`),
++            // and that empty ladder is the truth about that spec. The row contributes nothing
++            // here, so the spec keeps walking the resolution chain (its own strategy's spec 0
++            // policy, then the fallback) instead of being served an empty ladder - the difference
++            // between "no rotation of its own" and "no rotation at all".
+             if (program.Empty())
+             {
+                 TC_LOG_DEBUG("bots", "Bot rotation: strategy '{}' spec {} carries no rule - its policy applies, its ladder is empty (the spec keeps the fallback)", name, specId);
+@@ -3035,9 +3035,9 @@ BotRotationMgr::ResurrectSpells const& BotRotationMgr::GetResurrectSpells(Player
+     known.LastScanMs = now;
+ 
+     // A bot's spellbook carries only what its rotation taught it, and the rotation
+-    // is the compiled Single Button Assistant data - which carries no resurrection
+-    // at all (measured in this slice: `bot_rotation` holds no resurrect-effect
+-    // spell, so no bot had ever learned its class's). The class's own resurrection
++    // ladders carry no resurrection at all (item 247's measurement: not one of the
++    // `native` ladders' spells has a resurrect effect, so no bot had ever learned
++    // its class's). The class's own resurrection
+     // is therefore taught here, the way `LearnRotationSpells` teaches a ladder's
+     // spells: from the core's own class-ability data (`SkillLineAbility`, the table
+     // the client's spellbook is built from), gated by the ability's own level and
+diff --git a/src/server/game/Bots/BotRotationMgr.h b/src/server/game/Bots/BotRotationMgr.h
+index 2442ce5713..e35e008440 100644
+--- a/src/server/game/Bots/BotRotationMgr.h
++++ b/src/server/game/Bots/BotRotationMgr.h
+@@ -131,7 +131,7 @@ struct BotStrategy
+ class TC_GAME_API BotRotationMgr : private BotRotationDsl::TargetSource
+ {
+ public:
+-    /// Synthetic `bot_rotation.spec_id` base for the pre-specialization class
++    /// Synthetic `bot_rotation_strategies.spec_id` base for the pre-specialization class
+     /// baseline rotation (one per class: `BASELINE_SPEC_BASE + class`). Real
+     /// ChrSpecialization ids are in the low thousands, so the range cannot
+     /// collide with a real spec.
+@@ -180,11 +180,11 @@ public:
+ 
+     // --- strategies (roadmap item 221) ------------------------------------
+     //
+-    // One interface over the rotation ladder *and* the combat-policy rules. The
+-    // ladder is still the compiled `bot_rotation` list, now keyed by strategy;
+-    // the policy is a row in `bot_strategy`. Both are cached here at startup, and
+-    // every consumer asks this manager for the bot's strategy instead of owning a
+-    // rule of its own.
++    // One interface over the rotation ladder *and* the combat-policy rules. Both
++    // come from `bot_rotation_strategies`: a strategy is one `spec_id = 0` policy
++    // row plus one ladder per spec (`ladder`, DSL text). Both are cached here at
++    // startup, and every consumer asks this manager for the bot's strategy instead
++    // of owning a rule of its own.
+ 
+     /// The strategy a bot plays: the per-bot override
+     /// (`character_bot_rotation.strategy`, `.bots strategy`), else the
+@@ -264,8 +264,8 @@ public:
+     /// candidates - the existing "which dps spec does this class use" decision,
+     /// which is also what keeps the class default's rotation in place for a
+     /// damage bot - and to the first candidate in `OrderIndex` order otherwise.
+-    /// A candidate with no compiled rotation in `bot_rotation` is skipped: taking
+-    /// a spec whose rotation list is missing would trade a working rotation for a
++    /// A candidate with no compiled ladder is skipped (`HasRotationForSpec`):
++    /// taking a spec whose ladder is missing would trade a working rotation for a
+     /// bot that only auto-attacks.
+     ///
+     /// @param lfgRole one `lfg::PLAYER_ROLE_*` bit (tank/healer/damage).
+@@ -369,11 +369,11 @@ public:
+     /// rather than a spec change that did not happen.
+     BotSpecTake TakeSpecialization(Player* bot, uint32 specId);
+ 
+-    /// Whether compiled `bot_rotation` data covers \a specId **under the strategy
+-    /// the bot would play** (the config default / the first loaded strategy), or
+-    /// - when that strategy compiles nothing for the spec - under any strategy.
+-    /// A spec without a list would trade a working rotation for a bot that only
+-    /// auto-attacks, which is why the role map and the spec policy ask here.
++    /// Whether a ladder covers \a specId **under the strategy the bot would play**
++    /// (the config default / the first loaded strategy), or - when that strategy
++    /// compiles nothing for the spec - under any strategy. A spec without a ladder
++    /// would trade a working rotation for a bot that only auto-attacks, which is
++    /// why the role map and the spec policy ask here.
+     bool HasRotationForSpec(uint32 specId) const;
+ 
+     /// Whether any loaded strategy compiles a ladder for \a specId.
+diff --git a/src/server/worldserver/worldserver.conf.dist b/src/server/worldserver/worldserver.conf.dist
+index 1ba9367c36..a5460851cf 100644
+--- a/src/server/worldserver/worldserver.conf.dist
++++ b/src/server/worldserver/worldserver.conf.dist
+@@ -4658,11 +4658,11 @@ Bot.Assist.WaitForAttack = 3000
+ #                     healer role, or it is specced into a healer specialization -
+ #                     heals the party it stands in: the tank first, else the
+ #                     member with the lowest health. Which heals it can cast and
+-#                     how hurt a member has to be are the `bot_rotation_condition`
+-#                     rows with `target_type = 3` (roadmap item 96's authored
+-#                     lists, see
+-#                     local_sql_fixes/characters/2026_09_27_00_characters_bot_rotation_healer.sql).
+-#                     0 disables the behaviour; the rows become unreachable.
++#                     how hurt a member has to be are the `party_member` rules of
++#                     its ladder (`bot_rotations_dsl/<strategy>/<spec>_*.dsl`, the
++#                     healer ladders under `native/`; roadmap item 96's authored
++#                     lists). 0 disables the behaviour: the selection refuses, so
++#                     no ladder heal is cast at all.
+ #        Default:     1 - (Enabled)
+ 
+ Bot.Heal.Enabled = 1
+@@ -5358,12 +5358,16 @@ Bot.Travel.Teleport = 1
+ #
+ #    Bot.Rotation.Enabled
+ #        Description: Execute the bot's class ability rotation in combat. The
+-#                     ordered spell list comes from the bot's strategy ladder in
++#                     rotation is the bot's strategy ladder in
+ #                     `characters.bot_rotation_strategies` - DSL text, one rule per
+ #                     line (`when <expr> -> <action>`), parsed once at startup
+ #                     (roadmap item 267; the grammar is tools/voidspark-compiler's
+-#                     dslcheck.py). 0 disables the rotation, leaving bots on
+-#                     auto-attack only.
++#                     dslcheck.py and the committed source is `bot_rotations_dsl/`,
++#                     compiled into the table by tools/rotation-dsl/compile_dsl.py).
++#                     That table is the engine's **only** rotation representation:
++#                     the retired `bot_rotation` / `bot_rotation_condition` rows
++#                     have no reader and no rows. 0 disables the rotation, leaving
++#                     bots on auto-attack only.
+ #        Default:     1 - (Enabled)
+ 
+ Bot.Rotation.Enabled = 1
+@@ -5407,9 +5411,9 @@ Bot.Rotation.Strategy = native
+ #
+ #    Bot.Rotation.Debug
+ #        Description: Log every successful rotation cast (and failed attempts at
+-#                     debug level). A cast from a DSL ladder names the strategy and
+-#                     the ladder line it came from. Useful when tuning a ladder or
+-#                     a `bot_rotation_condition` row.
++#                     debug level). A cast names the strategy it came from and the
++#                     ladder line it read, because the ladder is the only
++#                     representation a rotation has. Useful when tuning a ladder.
+ #        Default:     0 - (Disabled)
+ 
+ Bot.Rotation.Debug = 0
