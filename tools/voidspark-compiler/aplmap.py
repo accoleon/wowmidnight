@@ -20,7 +20,9 @@ Grammar (one rule per line, first match wins, `#` starts a comment):
     add     := mul ( ('+' | '-') mul )*
     mul     := atom ( ('*' | '/') atom )*
     atom    := '(' expr ')' | gate | number | symbol
-    gate    := NAME | NAME '(' number {',' number} ')'
+    gate    := NAME [ '(' expr {',' expr} ')' ]   # args are expressions, not only numbers:
+                                                  # `kick_target(in_battleground or in_arena, 5)`
+    quant   := ('any' | 'count') '(' set ',' expr ')'
     symbol  := NAME            # an enum constant (e.g. `tank`), compared against a gate
     action  := 'cast' number [target] | 'pet_cast' number [target] | 'start_attack'
     target  := 'victim' | 'untaunted' | 'interruptible' | 'kick' | 'lowest_ally'
@@ -184,6 +186,10 @@ TARGET_ALIASES = {
     "untaunted_enemy": "untaunted", "interruptible_caster": "interruptible",
     "kick_target": "kick", "lowest_hp_on_map": "lowest_ally",
     "lowest_hp": "lowest_ally", "lowest_mana_caster": "lowest_mana_ally",
+    # The `cast_at` position form names a *position* (`victim_info_x`, `victim_info_y`, ...) whose
+    # owner is the spell's target: the DSL's `victim` is the thing the evaluator reads a position
+    # from, so the field suffix is stripped before this table is consulted (`two_arm_action`).
+    "victim_info": "victim",
 }
 
 ACTION_TARGETS = {
@@ -933,7 +939,11 @@ def two_arm_action(body, consts, aliases, unit, helpers):
         except Refusal:
             n = None
         if n is not None and n[0] == "gate":
-            name = n[1][:-5] if n[1].endswith("_guid") else n[1]
+            # A position argument (`v->x`) resolves to the *field* gate (`victim_info_x`); the DSL
+            # target is its owner, so the axis suffix comes off before the lookup. Without this the
+            # port emitted `cast_at <id> at victim_info_x`, a target the grammar has no token for.
+            name = re.sub(r"_(x|y|z)$", "", n[1])
+            name = name[:-5] if name.endswith("_guid") else name
             target = TARGET_ALIASES.get(name, name)
         if target:
             break

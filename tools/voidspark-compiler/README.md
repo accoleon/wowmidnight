@@ -25,7 +25,8 @@ cmp     := add ( ('<=' | '>=' | '<' | '>' | '==' | '!=') add )?
 add     := mul ( ('+' | '-') mul )*
 mul     := atom ( ('*' | '/') atom )*
 atom    := '(' expr ')' | gate | number | symbol
-gate    := NAME | NAME '(' arg {',' arg} ')'
+gate    := NAME [ '(' expr {',' expr} ')' ]        # args are expressions, not only numbers
+quant   := ('any' | 'count') '(' set ',' expr ')'
 action  := 'cast' id [target] | 'pet_cast' id [target]
          | 'cast_at' id 'at' target                 # the position form; the evaluator
                                                     # falls back to 'cast' with no position
@@ -35,6 +36,8 @@ target  := 'victim' | 'current_target' | 'untaunted' | 'interruptible' | 'kick'
          | 'nearby_enemy' | 'self' | 'focus'
 ```
 
+* The grammar above is **executable**: `dslcheck.py` is the reference parser, it runs over every
+  rule `--dsl` publishes, and it is what the C++ evaluator implements.
 * A bare gate in a boolean position is truthiness (`in_combat`, `knows(871)`, `has_aura(12975)`).
 * **Arithmetic over value gates is allowed**, so a computed guard such as
   `(victim_hp * 100) / victim_max_hp <= 20` needs no engine special case.
@@ -147,9 +150,9 @@ by grep (AGENTS.md's mining trap). Each `Apl_*.cpp` is a file-static
 
 ## Fidelity guard
 
-Two invariants are checked for every unit and printed into `refusals.md`; a spec that fails either
-is **not published**, so a dropped disjunct cannot pass as a mapped rule (the all-or-nothing gate
-alone could not see it):
+**Three** invariants are checked for every unit and printed into `refusals.md`; a spec that fails
+any is **not published**, so neither a dropped disjunct nor a rule the evaluator could not read can
+pass as a mapped rule (the all-or-nothing gate alone could not see either):
 
 * `rules == mapped + refused` — no rule silently lost;
 * per rule, `disjuncts emitted >= true-returning paths in the source` (the early-return style yields
@@ -158,8 +161,20 @@ alone could not see it):
   that holds behind Last Stand) — reports `true-returns=3 disjuncts=3`; the first version of the
   walker zeroed the running state after a taken return instead of narrowing it, and rendered that
   rule with one disjunct, which this check now fails.
+* **every published rule parses under `dslcheck.py`** — the grammar is *executable*, and this file
+  is the one the C++ evaluator implements. Added 2026-09-30 after the defect it exists for was
+  measured: the mapper emitted `cast_at 228920 at victim_info_x` (the position form naming a struct
+  *field* rather than its owner) in the published spec, a token the documented grammar had no
+  production for — it had passed both other invariants and the id validator, and would have failed
+  in the evaluator as "the DSL is wrong" rather than "the mapper is". The fix is in
+  `aplmap.py`'s `TARGET_ALIASES`/`two_arm_action` (an axis suffix comes off before the target
+  lookup, and `victim_info -> victim`); the detector re-runs on every `--dsl`.
 
-Measured 2026-09-30 across all 39 spec units: **0 fidelity failures, 0 `mapped+refused` mismatches**.
+Measured 2026-09-30 across all 39 spec units: **0 fidelity failures, 0 `mapped+refused` mismatches,
+0 conformance errors in the published text**.
+
+Run it standalone as `python3 tools/voidspark-compiler/dslcheck.py <file.dsl>` — one line per
+offending rule, a count, and a non-zero exit when anything fails.
 
 ## Refusal classes still open (measured 2026-09-30)
 

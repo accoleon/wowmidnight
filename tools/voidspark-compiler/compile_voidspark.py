@@ -45,6 +45,7 @@ import sys
 from collections import Counter
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import dslcheck  # noqa: E402  (the reference parser: the emitted text must be covered by its grammar)
 from aplmap import (GATES, Refusal, collect_gates, render, split_args, strip_comments, translate_action, translate_body)  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -272,7 +273,7 @@ def map_unit(path, text, spell_names=None):
     missing = sorted({s for s in spells if spell_names is not None and s not in spell_names})
     return dict(path=path, spec=spec, cls=cls, rules=rules, refusals=refusals,
                 spells=sorted(set(spells)), missing=missing, gates=sorted(gates),
-                fidelity=fidelity)
+                fidelity=fidelity, dsl_errors=[])
 
 
 def fidelity_failures(m):
@@ -281,7 +282,14 @@ def fidelity_failures(m):
 
 
 def emit_spec(out_dir, m, source, spell_names):
-    """Write one spec's .dsl (or its refusal report) - all-or-nothing per spec."""
+    """Write one spec's .dsl (or its refusal report) - all-or-nothing per spec.
+
+    The third invariant (with `rules == mapped + refused` and the disjunct check): the text that
+    would be written must be covered by the grammar in `dslcheck.py`. Nothing validated that before
+    the position-form bug - a rule the mapper rendered as `cast_at <id> at victim_info_x` sat in the
+    published spec although the grammar has no token for that target, and a slice implementing the
+    documented grammar would have failed on the artifact rather than on its own code.
+    """
     label = f"{os.path.basename(source).rsplit('.', 1)[0]}"
     ok = (not m["refusals"] and not m["missing"] and m["spec"] and m["cls"]
           and not fidelity_failures(m))
@@ -290,13 +298,17 @@ def emit_spec(out_dir, m, source, spell_names):
     lines = [
         f"# voidspark <- {os.path.basename(source)}   (roadmap item 264, stage 2 draft)",
         f"# class={m['cls']} spec={m['spec']} rules={len(m['rules'])}",
-        f"# first match wins; see tools/voidspark-compiler/aplmap.py for the grammar",
+        f"# first match wins; the grammar is tools/voidspark-compiler/dslcheck.py (it parses this file)",
     ]
     for lbl, line, _fn, _ast in m["rules"]:
         lines.append(f"# {lbl}")
         lines.append(line)
+    text = "\n".join(lines) + "\n"
+    m["dsl_errors"] = dslcheck.parse(text)
+    if m["dsl_errors"]:
+        return False, label
     with open(os.path.join(out_dir, label + ".dsl"), "w") as fh:
-        fh.write("\n".join(lines) + "\n")
+        fh.write(text)
     return True, label
 
 
@@ -432,6 +444,10 @@ def main():
                          f"{got} disjunct(s) emitted\n")
             if ff:
                 fh.write("\n")
+            for lineno, line, err in m.get("dsl_errors") or ():
+                fh.write(f"- **DSL CONFORMANCE** line {lineno}: {err}\n    `{line}`\n")
+            if m.get("dsl_errors"):
+                fh.write("\n")
             for should, do, lbl, why, _ in m["refusals"]:
                 fh.write(f"- `{should}` -> `{do}` ({lbl!r}): {why}\n")
             if m["missing"]:
@@ -447,6 +463,11 @@ def main():
     print(f"specs refused        : {len(refused)}")
     print(f"spell ids emitted    : {len(all_spells)}"
           + ("" if spell_names is None else f" (unknown: {sorted({s for s in all_spells if s not in spell_names})})"))
+    conform = sum(len(m["rules"]) for _l, m in ported)
+    conform_errs = sum(len(m.get("dsl_errors") or ())
+                       for _l, m in ported + refused if isinstance(m, dict))
+    print(f"dsl conformance      : {conform} published rule(s) parsed by dslcheck.py"
+          f" ({conform_errs} error(s))")
     print(f"wrote {args.out}/{{*.dsl, refusals.md, spell-ids.txt}}")
     for label, m in ported:
         print(f"  published {label:<34} spec={m['spec']:<6} rules={len(m['rules'])}")
