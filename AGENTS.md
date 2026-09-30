@@ -87,10 +87,17 @@ tracks each as presented / answered / deferred so no choice is ever restated as 
 
 ## State (2026-09-29)
 
-The series is **218 patches** at `bots` `42cafe390489`, published and committed here, and still applies
+The series is **236 patches** at `bots` `16489982b9`, published and committed here, and still applies
 cleanly to `origin/master` (`edabc454d0`; the local `master` is level with it). The live image and
-worldserver run `TrinityCore rev. 42cafe390489` (bots branch, verified 2026-09-29) — that master plus the whole series. The batch last
-promoted: **item 2's stages A+B (0216/0217 - the Voltaic Blaze binding and its pair of condition rows) and
+worldserver run `TrinityCore rev. 16489982b995` (bots branch, promoted 2026-09-29 night) — that master plus the whole series. The batch last
+promoted (2026-09-29 night, `bots` = **236 patches** at `16489982b9`): **the frost proc stream's stages
+C+D (0232-0236: the Icicles/Freezing/Shatter scripts and bindings, the tick, the mastery mods, the spec-64
+ladder rows), the heal guard + holy-paladin ladder rows with the now-read `Bot.Heal.Enabled` (0231), the
+`Cosmetic Barrier Stalker` made truly cosmetic (0227) and the modern/delve Dungeon Finder entrances
+(0229)** — the three world migrations those carry were **renumbered inside their slice branches**
+(`_00`→`_04`, `_01`→`_05`, `_02`→`_06`) because the applied stream had already reached `2026_09_30_03`,
+and an id below it is skipped silently. The batch before it:
+**item 2's stages A+B (0216/0217 - the Voltaic Blaze binding and its pair of condition rows) and
 item 199 (0218, a re-queued LFG group is moved into its run, not only handed the state)**, on top of
 **item 221's one strategy interface (0215)** with the re-homed rotation-strategy schema
 (`characters 89` + `90` — the schema had to be re-homed out of an already-applied file, or the promoted
@@ -354,6 +361,24 @@ the run silently uses the proximity pack finder and is not the live stack's beha
   `import` of a tool only works while the kernel still has the harness package — after a kernel loss it fails
   with `Cannot find package '@oh-my-pi/pi-coding-agent'`. So verify a tool edit in the session that made it, and
   when that is no longer possible say plainly that the change is unverified rather than pointing at a stale run.
+- **A host upgrade can SIGKILL dockerd and neither `restart: unless-stopped` nor compose brings the
+  worldserver back.** 2026-09-29 17:39-17:43: `pacman -Syu` (glibc, firefox, …) started a system upgrade
+  and logind a suspend; systemd ran `Stopping Docker Application Container Engine...`, its stop-sigterm
+  **timed out after 10 s**, dockerd was `SIGKILL`ed (`Failed with result 'timeout'`) and every container
+  died with it — `wowmidnight-worldserver` exited **128** with `Halting process...` (its own SIGTERM
+  handler), `wowmidnight-builder` exited **255**. On the way back up (17:40:49) the daemon restarted the
+  containers whose exit it had *not* recorded as a stop, so `wowmidnight-bnetserver` came up **5×**
+  against a MySQL that was still initialising (`Can't connect to MySQL server on 'db:3306' (111)`) and
+  the worldserver was **not** restarted at all. Diagnosis: `journalctl --since … | grep -E 'Stopping
+  Docker|stop-sigterm|SIGKILL'`, `docker inspect wowmidnight-worldserver -f '{{.State.ExitCode}}
+  {{.RestartCount}}'`, and the live log's last line (`Halting process...` = the daemon's stop, *not* a
+  crash). Recovery, in this order: **`docker compose up -d worldserver`** (it boots, and the updater
+  applies whatever migrations the tree gained) and then, because bnetserver can hold a dead auth pool
+  (`[2013] Lost connection to MySQL server`, no `DatabasePool 'auth' opened` line after it),
+  **`docker compose restart bnetserver`** — a good boot prints `DatabasePool 'auth' opened successfully`
+  and `Added realm "Trinity" at … (port 8185)`. Both trinitycore services now carry
+  **`restart: always`** so a daemon kill revives them by itself; the failure is *not* a code fault and
+  `RestartCount` stays 0 through it.
 - **A compose re-stand can race its own container removal.** `up -d --force-recreate` can fail with
   `container name … is already in use` while the old container is still being removed — and the name-holder is
   the live container itself, not a slice (check `com.docker.compose.project`/`working_dir` before removing
@@ -402,7 +427,7 @@ the run silently uses the proximity pack finder and is not the live stack's beha
   slice's SQL belongs in its own tree's `sql/updates/<db>/master/` so it travels with the branch.
   - **A migration's *file name* must be unique across both mounted directories** - the updater throws, regardless of DB state, and the worldserver crash-loops. `UpdateFetcher::FillFileListRecursively` (`UpdateFetcher.cpp:83`) answers a name seen twice with `Duplicate filename "…" occurred. Because updates are ordered by their filenames, every name needs to be unique!` + `Could not update the World database`, and the container restarts forever. Both `./trinitycore/sql` (bind-mounted at `/home/circleci/project/sql`) and `local_sql_fixes/` (`sql/custom/<db>`) feed the same scan, so **one migration must exist in exactly one of them**. 2026-09-29: the eight Khaz Algar entrances were committed by one writer as `trinitycore/sql/updates/world/master/2026_09_29_98_world_khaz_algar_lfg_entrances.sql` while another recovered the same bytes (md5 `0e5816481893017594095dfe5a4a30f7`) to `local_sql_fixes/world/2026_09_29_98_world_khaz_algar_lfg_entrances.sql`; the pair took the *live* stack down to a crash loop (13 restarts in the exercising slice). The tree copy is the one that applies and travels with the branch - `local_sql_fixes/{world,characters}/` is only for a fix no branch carries. A slice cannot see this either, because it cannot write the live tree's `sql/` - so check the name exists in neither directory before adding a file.
 - **`tools/` and `dev-tools/` are not slice-owned, so a tooling change is never a slice job.** A slice owns `stacks/<slice>/`, and that tree is a worktree of the **`trinitycore/`** repo - which does not contain this repo's `tools/`. A slice writing `tools/rotation-compiler/*.py`, `dev-tools/**` or `.omp/**` is a live-surface write of the same class as writing the live `configs/`: one shared file in the root working copy, so two concurrent slices clobber each other's hunks and the emitted data ends up reflecting a compiler nobody verified. 2026-09-29: a slice brief (mine) told an agent to add rotation-ladder rows and it edited `tools/rotation-compiler/{compile_rotations,compile_classcodex}.py` in the root to do it, while another live agent held a hunk in the same file. The rule: a slice **reads** `tools/` (and may run the compilers), and a task that genuinely needs a change there is either done by the main session or handed back as a unified diff - and the owner of a dirty shared file is named before any record commit.
-- **A slice branched before a rename re-adds the old file name at integration.** An integration replays branches in *name* order, so if `slice-a` renames a migration and `slice-b` branched before that rename, replaying `a` then `b` puts the *old* name back in `bots`. That matters most when the old name has a three-digit suffix: it is not only refused by `dev-loop.sh`'s preflight, it sorts *below* the applied stream, so the updater skips it **silently** and the worldserver crash-loops on whatever column the skipped file would have added. 2026-09-29: `slice-icicles` renamed `2026_09_29_110_world_frost_spell_script_bindings.sql` to `2026_09_30_00_…`, and `slice-icicles-ladder` - branched earlier - still carried the `_110_` name and would have re-added it. Fix it at the source (drop the stale file on the older branch, or make the older branch the base the renamer is rebased onto); the promote's id scan catches it, but only once it is in `bots`.
+- **A slice branched before a rename re-adds the old file name at integration.** An integration replays branches in **creation order** (`--sort=creatordate`, which is `work.sh integrate`'s own default - oldest branch first, not name order), so if `slice-a` renames a migration and `slice-b` was created before that rename, replaying `a` then `b` puts the *old* name back in `bots`. That matters most when the old name has a three-digit suffix: it is not only refused by `dev-loop.sh`'s preflight, it sorts *below* the applied stream, so the updater skips it **silently** and the worldserver crash-loops on whatever column the skipped file would have added. 2026-09-29: `slice-icicles` renamed `2026_09_29_110_world_frost_spell_script_bindings.sql` to `2026_09_30_00_…`, and `slice-icicles-ladder` - branched earlier - still carried the `_110_` name and would have re-added it. Fix it at the source (drop the stale file on the older branch, or make the older branch the base the renamer is rebased onto); the promote's id scan catches it, but only once it is in `bots`.
 - **A slice worktree is a worktree of the `trinitycore` repo, so every git query about a slice branch runs with `-C stacks/<slice>/tree`.** `git cherry -v bots slice/<name>`, `git log --oneline bots..HEAD` and `git status --porcelain` all fail from the repo root (`fatal: unknown commit slice/<name>` - the branch lives in the tree's repo, not this one); the correct form is `git -C stacks/<slice>/tree cherry -v bots slice/<name>`. A `+` line means a commit *not* in `bots` by patch-id (unintegrated); `-` means integrated. The workflow tools already do it this way - this is the manual form, and getting it wrong reads as "nothing to integrate" or as a fatal error that looks like a typo.
 - **A slice cannot write the updater's `sql/` path - point the slice's own `SourceDirectory` at a mirror.** `docker cp` into `./trinitycore/sql` fails (`mounted volume is marked read-only`) and a slice cannot write `local_sql_fixes/`, so a slice that must exercise the *real* `UpdateFetcher` (an applied migration, an `updates` row, the loader's own reading of it) sets the slice conf's own `SourceDirectory` to a mirror it builds in its writable `/logs`: `sql/updates/<db>/master` as a real directory of **symlinks** to the live tree's files (the fetcher follows directory symlinks; file symlinks into a read-only mount are fine). Verified 2026-09-29 in `slice-entrance-data`, where both cycles ran the real updater that way and recorded `updates` rows - a slice cannot otherwise prove a migration applies, only that it parses.
 - **`docker compose up -d --force-recreate worldserver` restores the image's binaries**, silently

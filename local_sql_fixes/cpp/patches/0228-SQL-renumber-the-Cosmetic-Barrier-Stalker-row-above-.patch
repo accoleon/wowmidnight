@@ -1,0 +1,28 @@
+From 392673e841a21eb649fe38b5bed5afcb077b37a1 Mon Sep 17 00:00:00 2001
+From: omp <omp@local>
+Date: Tue, 29 Sep 2026 17:47:30 -0700
+Subject: [PATCH] SQL: renumber the Cosmetic Barrier Stalker row above the
+ applied stream (2026_09_30_05) - a _01 id sorts under the applied
+ 2026_09_30_03 and the updater would skip it silently
+
+---
+ ...ker.sql => 2026_09_30_05_world_cosmetic_barrier_stalker.sql} | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+ rename sql/updates/world/master/{2026_09_30_01_world_cosmetic_barrier_stalker.sql => 2026_09_30_05_world_cosmetic_barrier_stalker.sql} (98%)
+
+diff --git a/sql/updates/world/master/2026_09_30_01_world_cosmetic_barrier_stalker.sql b/sql/updates/world/master/2026_09_30_05_world_cosmetic_barrier_stalker.sql
+similarity index 98%
+rename from sql/updates/world/master/2026_09_30_01_world_cosmetic_barrier_stalker.sql
+rename to sql/updates/world/master/2026_09_30_05_world_cosmetic_barrier_stalker.sql
+index 67be46e27d..1e5dc7fa08 100644
+--- a/sql/updates/world/master/2026_09_30_01_world_cosmetic_barrier_stalker.sql
++++ b/sql/updates/world/master/2026_09_30_05_world_cosmetic_barrier_stalker.sql
+@@ -46,7 +46,7 @@
+ --   arm E  `faction 14, unit_flags 33554432 | 768` (IMMUNE_TO_PC | IMMUNE_TO_NPC)
+ --          -> 0 melee lines: the flag set is the "no damage" lever by itself;
+ --   arms C/F  this file, applied by the worldserver's own updater at boot
+---          (`>> Applying update "2026_09_30_01_world_cosmetic_barrier_stalker.sql" ...`,
++--          (`>> Applying update "2026_09_30_05_world_cosmetic_barrier_stalker.sql" ...,
+ --          the hash recorded in `world.updates`) -> 0 melee lines and 0 lines naming
+ --          a bot targeting it, twice and on a fresh application; the only four lines
+ --          naming 196211 in a window are the prop's own cosmetic-aura applications

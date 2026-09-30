@@ -57,7 +57,7 @@ services:
     <<: *trinitycore-image
     build: *trinitycore-build
     container_name: wowmidnight-worldserver
-    restart: unless-stopped
+    restart: always
     entrypoint: worldserver
     command: ["-c", "/configs/worldserver.conf"]
     working_dir: /home/circleci
@@ -94,7 +94,7 @@ services:
     <<: *trinitycore-image
     pull_policy: never
     container_name: wowmidnight-bnetserver
-    restart: unless-stopped
+    restart: always
     entrypoint: bnetserver
     command: ["-c", "/configs/bnetserver.conf"]
     working_dir: /home/circleci

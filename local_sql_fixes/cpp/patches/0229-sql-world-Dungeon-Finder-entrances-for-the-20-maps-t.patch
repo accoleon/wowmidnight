@@ -1,0 +1,213 @@
+From c4fcb78a2b639280ae3d3ef4c41cc16153ec5b9c Mon Sep 17 00:00:00 2001
+From: slice <slice@local>
+Date: Tue, 29 Sep 2026 17:20:04 -0700
+Subject: [PATCH] sql(world): Dungeon Finder entrances for the 20 maps the
+ finder leaves locked out - the modern (>=2579) 5-mans and the delve maps, 75
+ ids
+
+LFGMgr::LoadLFGDungeons places a specific LFG entry at its own authored
+lfg_dungeon_template row and only falls back to the map's entrance areatrigger when
+that row is absent or zero; the 20 maps here have neither, so the loader logged
+'cant find areatrigger for map N' into DBErrors.log (1210 lines) and dropped the ids
+into CachedDungeonMapStore[0] - the set the lock filter reads - i.e. locked out of
+every finder pool. The eight maps/51 ids of 2026_09_29_98 are excluded by id.
+
+Coordinates: 12 maps from the dataset's own in-instance anchors (the TDB game_tele
+<X>Dungeon/<X>Delve row, or the Instance Portal gameobject spawn for 2825, or - for
+2579 - the point stefalwow's lfg_dungeon_template and Voidspark's
+playerbot_dungeon_routes both ship), each entered with the client, recorded with .gps
+and screenshotted. The remaining 7 (2805 2813 2859 2874 2915 2923 2993) carry no
+spawn/anchor at all in TDB and no entrance step in the Zygor guides, so their point is
+the navmesh-snapped first approach to the Zygor first encounter, 30-70 y back along the
+mesh route, on the first encounter's floor level, client-verified on solid ground -
+documented in the file as NOT the verified entrance.
+
+Idempotent: DELETE+INSERT guarded on dungeonId (the primary key), 0 VerifiedBuild,
+requiredItemLevel 0.
+---
+ ...02_world_lfg_entrances_midnight_delves.sql | 176 ++++++++++++++++++
+ 1 file changed, 176 insertions(+)
+ create mode 100644 sql/updates/world/master/2026_09_30_02_world_lfg_entrances_midnight_delves.sql
+
+diff --git a/sql/updates/world/master/2026_09_30_02_world_lfg_entrances_midnight_delves.sql b/sql/updates/world/master/2026_09_30_02_world_lfg_entrances_midnight_delves.sql
+new file mode 100644
+index 0000000000..827bbb6956
+--- /dev/null
++++ b/sql/updates/world/master/2026_09_30_02_world_lfg_entrances_midnight_delves.sql
+@@ -0,0 +1,176 @@
++--
++-- World data: a Dungeon Finder entrance for the 20 maps this dataset leaves locked out of the
++-- finder - the modern (map >= 2579) five-man dungeons and the delve-style maps - with the eight
++-- maps/51 ids of `2026_09_29_98_world_khaz_algar_lfg_entrances.sql` deliberately excluded.
++--
++-- THE GAP. `LFGMgr::LoadLFGDungeons` (LFGMgr.cpp:279-341) gives each *specific* LFG entry (the ones
++-- that carry a map; a random category is MapID -1 and is only ever a pool) its teleport target from
++-- the `lfg_dungeon_template` row carrying its own `dungeonId`; only when that row is absent or all
++-- zero does it fall back to `ObjectMgr::GetMapEntranceTrigger(map)` -> `areatrigger_teleport` ->
++-- `world_safe_locs`. With neither it logs (to `logs/worldserver/DBErrors.log`, the sql.sql logger)
++--   Failed to load dungeon The Sinkhole (Id: 2659), cant find areatrigger for map 2767; it has no
++--   usable teleport target and is locked out of the finder's queue.
++-- and inserts the id only into `CachedDungeonMapStore[0]`, the set the lock filter reads. This tree's
++-- `DBErrors.log` carries 1210 such lines; the maps below are the 75 of them that (a) are in
++-- `bot_dungeon_guide` (the compiled Zygor dungeon corpus) and (b) have **no `world_safe_locs` row at
++-- all**, which is what makes them disjoint from the sibling entrance work that fixes maps with one.
++--
++-- WHERE THE COORDINATES COME FROM - every point was entered with a GM client (`.go xyz`), recorded
++-- with `.gps` and screenshotted; the screenshots live in the slice's `client-evidence/` and ship with
++-- the reaped `stacks/<slice>-logs-<stamp>/`:
++--
++--   anchored (12 maps): the TDB `game_tele` row on the instance map (`<X>Dungeon` / `<X>Delve`),
++--     which is the dataset's own in-instance teleport, except
++--       2662 The Dawnbreaker  - game_tele `TheDawnbreakerDungeon` (1396.86, -201.691, 1.18164, o=5.50669,
++--                               the airship deck the dungeon starts on)
++--       2825 Den of Nalorakk  - no game_tele row; the world-DB `Instance Portal` gameobject spawn
++--                               (4410.67, -4919.94, 21.4535) - the client landed on the floor in front
++--                               of the portal at z=18.71, and 18.71 is what is authored
++--       2579 Dawn of the Infinite - no in-instance anchor of ours: the row's point is the one two
++--                               independent third-party trees ship for ids 2432/2529/2530
++--                               (stefalwow `lfg_dungeon_template` (-1403.48, -2807.55, 1163.46,
++--                               o=5.03183) and Voidspark `playerbot_dungeon_routes` map 2579 seq 0
++--                               (1163.66)); the client stood on the platform there, area 14895
++--                               "Infinite Conflux", z 1163.465 - the two agree within 0.2 y.
++--   best effort (7 maps: 2805, 2813, 2859, 2874, 2915, 2923, 2993): these maps carry no `game_tele`
++--     row, no `Instance Portal` spawn and not a single creature/gameobject spawn in TDB at all, and the
++--     Zygor dungeon guides carry boss coordinates only (no entrance step). The authored point is
++--     therefore the walkable navmesh point on the *first approach* to the first encounter: the Zygor
++--     guide's first kill coordinate was snapped to the map's navmesh (`dev-tools/nav-links`, which
++--     reproduces the core's own poly search), and the point 30-70 y back along the mesh route from
++--     that first encounter - the same floor level (within 6 y except 2805, where the spire's guides
++--     ascend 2-4-5-6 and the point sits 17 y below) - was taken. Each one was then entered and stands
++--     on solid ground as recorded below. **These 7 are NOT the verified entrance**: a party lands just
++--     before the first encounter rather than at the dungeon door. They are authored because the
++--     alternative - no row - leaves the dungeon locked out of every finder pool (the defect this row
++--     class exists to fix), and they are reported as unresolved.
++--   facing: where a `game_tele`/`Instance Portal` row exists its own orientation is used. Otherwise
++--     `o = atan2(boss_y - y, boss_x - x)` - the bearing from the arrival point to the guide's first
++--     encounter, so the party lands facing the way it must go; the client verified the character stood
++--     at that heading. 2579 uses the two mines' own 5.03183.
++--   NOT used, deliberately: `MapEntry::GetEntrancePos` (`CorpseMapID`/`Corpse.X/Y`) - that is the
++--     *outside* point a ghost walks out through.
++--
++-- Also NOT here: `requiredItemLevel` stays 0 on every row (the client's own `MinGear` keeps gating the
++-- join, as in the Khaz Algar file); no `areatrigger_teleport` rows (the fallback is never reached for a
++-- coordinate-bearing row).
++--
++-- IDEMPOTENT, guarded on the rows' own identity: `dungeonId` is the table's primary key and the DELETE
++-- names exactly the 75 ids the INSERT then writes, so a re-run replaces only these rows.
++--
++-- 75 rows over 20 maps: 2579x5, 2662x7, 2664, 2679, 2681, 2683, 2684, 2685, 2686, 2688, 2767 (1 each),
++-- 2773/2805/2813/2825/2859/2874/2915/2923/2993 (6 each).
++--
++
++DELETE FROM `lfg_dungeon_template` WHERE `dungeonId` IN (
++2430,2431,2432,2529,2530,
++2523,2524,2525,2656,2719,2725,2994,
++2437,2509,2443,2500,2507,2511,2508,2514,2659,
++2791,2793,2794,2802,2812,2998,
++2739,2740,2743,2744,2745,3120,
++3089,3090,3091,3092,3096,3233,
++3051,3052,3053,3054,3055,3235,
++3075,3102,3103,3104,3105,3232,
++3097,3098,3099,3100,3101,3121,
++3056,3057,3058,3059,3060,3122,
++3106,3107,3108,3109,3110,3234,
++3190,3191,3192,3193,3194,3231
++);
++
++INSERT INTO `lfg_dungeon_template`
++  (`dungeonId`, `name`, `position_x`, `position_y`, `position_z`, `orientation`, `requiredItemLevel`, `VerifiedBuild`) VALUES
++-- map 2579
++(2430, 'Dawn of the Infinite', -1403.48, -2807.55, 1163.46, 5.03183, 0, 0),
++(2431, 'Dawn of the Infinite: Galakrond''s Fall', -1403.48, -2807.55, 1163.46, 5.03183, 0, 0),
++(2432, 'Dawn of the Infinite: Murozond''s Rise', -1403.48, -2807.55, 1163.46, 5.03183, 0, 0),
++(2529, 'Dawn of the Infinite: Galakrond''s Fall', -1403.48, -2807.55, 1163.46, 5.03183, 0, 0),
++(2530, 'Dawn of the Infinite: Murozond''s Rise', -1403.48, -2807.55, 1163.46, 5.03183, 0, 0),
++-- map 2662
++(2523, 'The Dawnbreaker', 1396.86, -201.691, 1.18164, 5.50669, 0, 0),
++(2524, 'The Dawnbreaker', 1396.86, -201.691, 1.18164, 5.50669, 0, 0),
++(2525, 'The Dawnbreaker', 1396.86, -201.691, 1.18164, 5.50669, 0, 0),
++(2656, 'The Dawnbreaker', 1396.86, -201.691, 1.18164, 5.50669, 0, 0),
++(2719, 'The Dawnbreaker', 1396.86, -201.691, 1.18164, 5.50669, 0, 0),
++(2725, 'The Dawnbreaker', 1396.86, -201.691, 1.18164, 5.50669, 0, 0),
++(2994, 'The Dawnbreaker', 1396.86, -201.691, 1.18164, 5.50669, 0, 0),
++-- map 2664
++(2437, 'Fungal Folly', -502.767, -254.067, 378.806, 1.09936, 0, 0),
++-- map 2679
++(2509, 'Mycomancer Cavern', -765.074, 45.5245, 78.1592, 4.87886, 0, 0),
++-- map 2681
++(2443, 'Kriegval''s Rest', -350.201, -42.3952, 152.157, 4.7366, 0, 0),
++-- map 2683
++(2500, 'The Waterworks', 97.291, 313.461, 198.268, 3.14331, 0, 0),
++-- map 2684
++(2507, 'The Dread Pit', -260.6, -112.248, 105.065, 5.47018, 0, 0),
++-- map 2685
++(2511, 'Skittering Breach', -48.5667, -225.448, 319.185, 2.15421, 0, 0),
++-- map 2686
++(2508, 'Nightfall Sanctum', -508.48, -111.222, 143.378, 2.39442, 0, 0),
++-- map 2688
++(2514, 'The Spiral Weave', -474.003, -55.0626, 49.8719, 0.247538, 0, 0),
++-- map 2767
++(2659, 'The Sinkhole', 95.09, -201.8, 245.56, 2.88055, 0, 0),
++-- map 2773
++(2791, 'Operation: Floodgate', 1926.28, -2699.62, 358.626, 3.12416, 0, 0),
++(2793, 'Operation: Floodgate', 1926.28, -2699.62, 358.626, 3.12416, 0, 0),
++(2794, 'Operation: Floodgate', 1926.28, -2699.62, 358.626, 3.12416, 0, 0),
++(2802, 'Operation: Floodgate', 1926.28, -2699.62, 358.626, 3.12416, 0, 0),
++(2812, 'Operation: Floodgate', 1926.28, -2699.62, 358.626, 3.12416, 0, 0),
++(2998, 'Operation: Floodgate', 1926.28, -2699.62, 358.626, 3.12416, 0, 0),
++-- map 2805
++(2739, 'Windrunner Spire', 5345.56, -3277.4, 86.74, 2.75656, 0, 0),
++(2740, 'Windrunner Spire', 5345.56, -3277.4, 86.74, 2.75656, 0, 0),
++(2743, 'Windrunner Spire', 5345.56, -3277.4, 86.74, 2.75656, 0, 0),
++(2744, 'Windrunner Spire', 5345.56, -3277.4, 86.74, 2.75656, 0, 0),
++(2745, 'Windrunner Spire', 5345.56, -3277.4, 86.74, 2.75656, 0, 0),
++(3120, 'Windrunner Spire', 5345.56, -3277.4, 86.74, 2.75656, 0, 0),
++-- map 2813
++(3089, 'Murder Row', 8885.02, -4874.8, -7.07, 2.31402, 0, 0),
++(3090, 'Murder Row', 8885.02, -4874.8, -7.07, 2.31402, 0, 0),
++(3091, 'Murder Row', 8885.02, -4874.8, -7.07, 2.31402, 0, 0),
++(3092, 'Murder Row', 8885.02, -4874.8, -7.07, 2.31402, 0, 0),
++(3096, 'Murder Row', 8885.02, -4874.8, -7.07, 2.31402, 0, 0),
++(3233, 'Murder Row', 8885.02, -4874.8, -7.07, 2.31402, 0, 0),
++-- map 2825
++(3051, 'Den of Nalorakk', 4410.67, -4919.94, 18.71, 3.03333, 0, 0),
++(3052, 'Den of Nalorakk', 4410.67, -4919.94, 18.71, 3.03333, 0, 0),
++(3053, 'Den of Nalorakk', 4410.67, -4919.94, 18.71, 3.03333, 0, 0),
++(3054, 'Den of Nalorakk', 4410.67, -4919.94, 18.71, 3.03333, 0, 0),
++(3055, 'Den of Nalorakk', 4410.67, -4919.94, 18.71, 3.03333, 0, 0),
++(3235, 'Den of Nalorakk', 4410.67, -4919.94, 18.71, 3.03333, 0, 0),
++-- map 2859
++(3075, 'The Blinding Vale', 1437.97, 1736.64, 100.61, 0.30466, 0, 0),
++(3102, 'The Blinding Vale', 1437.97, 1736.64, 100.61, 0.30466, 0, 0),
++(3103, 'The Blinding Vale', 1437.97, 1736.64, 100.61, 0.30466, 0, 0),
++(3104, 'The Blinding Vale', 1437.97, 1736.64, 100.61, 0.30466, 0, 0),
++(3105, 'The Blinding Vale', 1437.97, 1736.64, 100.61, 0.30466, 0, 0),
++(3232, 'The Blinding Vale', 1437.97, 1736.64, 100.61, 0.30466, 0, 0),
++-- map 2874
++(3097, 'Maisara Caverns', -931.15, 231.8, 105.9, 4.93755, 0, 0),
++(3098, 'Maisara Caverns', -931.15, 231.8, 105.9, 4.93755, 0, 0),
++(3099, 'Maisara Caverns', -931.15, 231.8, 105.9, 4.93755, 0, 0),
++(3100, 'Maisara Caverns', -931.15, 231.8, 105.9, 4.93755, 0, 0),
++(3101, 'Maisara Caverns', -931.15, 231.8, 105.9, 4.93755, 0, 0),
++(3121, 'Maisara Caverns', -931.15, 231.8, 105.9, 4.93755, 0, 0),
++-- map 2915
++(3056, 'Nexus-Point Xenas', 394.83, 565.76, 148.83, 0.63445, 0, 0),
++(3057, 'Nexus-Point Xenas', 394.83, 565.76, 148.83, 0.63445, 0, 0),
++(3058, 'Nexus-Point Xenas', 394.83, 565.76, 148.83, 0.63445, 0, 0),
++(3059, 'Nexus-Point Xenas', 394.83, 565.76, 148.83, 0.63445, 0, 0),
++(3060, 'Nexus-Point Xenas', 394.83, 565.76, 148.83, 0.63445, 0, 0),
++(3122, 'Nexus-Point Xenas', 394.83, 565.76, 148.83, 0.63445, 0, 0),
++-- map 2923
++(3106, 'Voidscar Arena', 4512.0, -458.7, -156.76, 0.08964, 0, 0),
++(3107, 'Voidscar Arena', 4512.0, -458.7, -156.76, 0.08964, 0, 0),
++(3108, 'Voidscar Arena', 4512.0, -458.7, -156.76, 0.08964, 0, 0),
++(3109, 'Voidscar Arena', 4512.0, -458.7, -156.76, 0.08964, 0, 0),
++(3110, 'Voidscar Arena', 4512.0, -458.7, -156.76, 0.08964, 0, 0),
++(3234, 'Voidscar Arena', 4512.0, -458.7, -156.76, 0.08964, 0, 0),
++-- map 2993
++(3190, 'Altar of Fangs', 1484.18, 2166.2, -74.7, 5.55325, 0, 0),
++(3191, 'Altar of Fangs', 1484.18, 2166.2, -74.7, 5.55325, 0, 0),
++(3192, 'Altar of Fangs', 1484.18, 2166.2, -74.7, 5.55325, 0, 0),
++(3193, 'Altar of Fangs', 1484.18, 2166.2, -74.7, 5.55325, 0, 0),
++(3194, 'Altar of Fangs', 1484.18, 2166.2, -74.7, 5.55325, 0, 0),
++(3231, 'Altar of Fangs', 1484.18, 2166.2, -74.7, 5.55325, 0, 0);

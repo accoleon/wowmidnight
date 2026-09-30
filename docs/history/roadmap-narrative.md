@@ -5644,3 +5644,45 @@ and is now **decided (2026-09-29): keep the independent rows** - the two group s
 **D1b**: the 25 rows whose name has several same-named spawns and no unique marker stay as authored and are named in
 `coverage.txt` rather than guessed at.
 
+## 2026-09-29 night — the round-E status pass (and the outage under it)
+
+The status pass ran while the live stack was *down*, and finding that was most of its value. `pacman -Syu`
+started at 17:39:46 and a suspend with it; systemd stopped docker at 17:40:28, the stop-sigterm timed out
+after 10 s, dockerd was SIGKILLed at 17:40:38 (`Failed with result 'timeout'`) and the containers died with
+it — the worldserver with `Halting process...` and exit **128** (its own SIGTERM handler, not a crash), the
+builder with 255. When the daemon came back at 17:40:49 it restarted the bnetserver (5×, against a MySQL
+still initialising: `Can't connect to MySQL server on 'db:3306' (111)`) but **not** the worldserver, whose
+exit the daemon had recorded as an intentional stop — `unless-stopped` therefore did nothing. The stack was
+restored by hand (`docker compose up -d worldserver` → booted and applied the pending
+`2026_09_30_03_world_raid_lfg_entrances.sql`; `docker compose restart bnetserver` → `DatabasePool 'auth'
+opened`, realm "Trinity" back), and both trinitycore services now carry `restart: always` (round E's answer;
+the systemd-timer alternative was declined). The whole diagnosis is a trap in `AGENTS.md`.
+
+The rest of the pass was inventory, and it found no orphans: `./stack.sh list` empty, no slice containers,
+one worktree (`trinitycore/`), only `Main` registered as an agent, and two leaked `tail -F … >
+evidence/acceptance-markers.log` monitors from the reaped `slice-dungeonend` (PPID 1, cwd a deleted
+directory since 17:02) — killed. Four zellij servers were alive with two sessions listed; the orphans were
+`gracious-bee` and the pair under `/tmp/zellij-1000/` (the mosh-style socket dir). Two were reaped and their
+stale sockets removed; `gracious-bee` **refused to die as an ancestor of the session** — it is the server
+this session runs under, so it stayed.
+
+The branches held five ready slices and the pass found the defect that would have silently eaten three of
+them: the applied world stream had reached `2026_09_30_03` while `slice-icicles`, `slice-cosmetic-stalker`
+and `slice-entranceclient` carried `2026_09_30_00/01/02` — an id below the newest applied row is skipped
+**silently**, so their rows would never load. All three were renumbered inside their slice branches (round
+E's answer: the branch travels with a correct id) and the five landed: 9 commits → patches 0227-0236, `bots`
+226 → **236** at `16489982b9`, applying cleanly to `origin/master`. The `slice-icicles` /
+`slice-icicles-ladder` pair needed the answer's other half — the ladder shared `e4873f4cbf`+`357b11374c`
+with icicles, so it was rebased onto `bots` (leaving only the characters ladder file) and integrated after;
+a straight double-integrate would have stopped the sequencer on empty picks. 22 branches were then pruned
+(`slice/*` is empty again). Checked and *not* a problem: the `_110_`→`_00_` rename **is** present in both
+icicles branches (`357b11374c`), so the stale-name re-add in the trap list cannot fire; and of the 201
+unreachable commits the pruning left behind, only three subjects are absent from `bots` and none is a
+deliverable (the item-113 UNVERIFIED walk, the item-73 mutex guard, a faction-route tweak) — the rest are
+rebase/stash leftovers. Item 240's lost 47-map file is still in no commit, but
+`stacks/slice-entrance-data-logs-20260929-165943/worldserver/` holds the cycle-1 probe and all three source
+queries, so re-deriving it is a re-run rather than authoring. The skyriding probe (item 233's first step)
+did run, and its result is now in the item's own row: the stock server already sends the whole skyriding
+handshake and the client ACKs it, but the mount never climbs (`IsAdvancedFlyableArea()` false in every zone
+tried, 14.0 yd/s in both arms).
+

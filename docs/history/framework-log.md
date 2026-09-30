@@ -7936,3 +7936,19 @@ rostered); the live conf carries `Death.DungeonReviveAtEntrance = 1`, the six `B
 the five `Bot.Dungeon.Wipe*` keys. `wow-integration`/`wow-promotion`/`wow-prune-slices` are the workflow
 tools; AGENTS.md holds their contract. Left open with evidence gathered and nothing implemented: D1 (the
 guide kill-id tie-break), D2 (the boss-loot pool shape) and the seven authored spawns' placement check.
+
+## 2026-09-29 night — patches 0227-0236 (the round-E batch)
+
+| patch | what it does |
+|---|---|
+| 0227 / 0228 | the `Cosmetic Barrier Stalker` (196211) made truly cosmetic — one world-SQL row, **renumbered to `2026_09_30_05`** inside the slice branch so the applied stream (already at `_03`) does not skip it silently (item 230) |
+| 0229 / 0230 | the 75 Dungeon Finder entrance ids over the 20 maps the finder leaves locked out (the modern ≥2579 5-mans and the delve maps), renumbered to `2026_09_30_06` (item 234's first half) |
+| 0231 | the heal guard (`BotRotationMgr::Load()` warns for a healer-seatable spec with no heal rung) + the holy-paladin ladder rows + `Bot.Heal.Enabled` actually read (items 228/231) |
+| 0232-0235 | the 12.1 Icicles / Freezing / Shatter family: the scripts and their bindings (world SQL `2026_09_30_04`), the tick while the transform holds the five, the core's own mastery mods as the mastery's numbers, and the counters the chain logs (item 2, stages C+D) |
+| 0236 | the frost spec-64 ladder rows with the Icicles spender (characters SQL `2026_09_29_96`; icicles' own `_94`, healguard's `_95`) |
+
+**State tonight.** **236** patches at `bots` `16489982b9`, applying cleanly to `origin/master`
+`edabc454d0`; `slice/*` empty (all 22 branches pruned after integration); the live stack promoted from the
+series; the live conf carries every key the code reads (139 read / 732 set, `missing: none`) and
+`Bot.Heal.Enabled` now means something. The host's `pacman -Syu` killed dockerd mid-pass — the stack is back
+with `restart: always` on both trinitycore services, and the diagnosis is a trap in `AGENTS.md`.

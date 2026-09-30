@@ -1,0 +1,16 @@
+From 6c2dc8e11fbda55bf3dbd73bd6224d7c946e387d Mon Sep 17 00:00:00 2001
+From: omp <omp@local>
+Date: Tue, 29 Sep 2026 17:47:19 -0700
+Subject: [PATCH] SQL: renumber the frost spell-script bindings above the
+ applied stream (2026_09_30_04) - a _00 id sorts under the applied
+ 2026_09_30_03 and the updater would skip it silently
+
+---
+ ...gs.sql => 2026_09_30_04_world_frost_spell_script_bindings.sql} | 0
+ 1 file changed, 0 insertions(+), 0 deletions(-)
+ rename sql/updates/world/master/{2026_09_30_00_world_frost_spell_script_bindings.sql => 2026_09_30_04_world_frost_spell_script_bindings.sql} (100%)
+
+diff --git a/sql/updates/world/master/2026_09_30_00_world_frost_spell_script_bindings.sql b/sql/updates/world/master/2026_09_30_04_world_frost_spell_script_bindings.sql
+similarity index 100%
+rename from sql/updates/world/master/2026_09_30_00_world_frost_spell_script_bindings.sql
+rename to sql/updates/world/master/2026_09_30_04_world_frost_spell_script_bindings.sql
