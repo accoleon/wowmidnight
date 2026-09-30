@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Turn Voidspark's APL family into rotation *data* in our shape (roadmap item 264).
 
-The design contract (user, verbatim, roadmap row 264 (decisions + the contract)): a
-`BotRotationStrategy` abstraction with `native`/`voidspark` as implementations **whose content is
-sql rows** - the `bot_strategy` policy row plus the `bot_rotation`/`bot_rotation_condition`
-ladders - loaded and cached once, selected per class/spec/role, executed by the existing generic
-walker, with **no per-strategy C++ added**. Patch 0215 is that seam; this compiler fills the data.
+The design contract (user, verbatim, roadmap row 264 (decisions + the contract)): the port's unit is
+**one `bot_rotation_strategies` row per (strategy, spec)** - the policy knobs plus a **ladder column
+holding a compiled DSL** (answer 1: *"DSL rows now"*, which pulls item 267's format forward). The
+strategy abstraction stays a GoF `BotRotationStrategy` whose implementations' content is data:
+loaded and cached once, selected per class/spec/role, executed by one generic evaluator, with **no
+per-strategy C++ added**. Patch 0215 is that seam; this compiler fills the data. See `README.md`
+for the DSL grammar and the stage contract.
 
 Why a compiler and not hand-authored rows: the mine ships **39 per-spec APLs (1 086 rules) plus 13
 per-class baselines at spec 0 (159 rules) = 52 rule tables / 1 245 rules**
@@ -14,17 +16,24 @@ per-class baselines at spec 0 (159 rules) = 52 rule tables / 1 245 rules**
 degrades quadratically; the *gates* are a small enumerable vocabulary, so the mapping is per rule,
 not per file (some rules are ordinary C++ with multi-branch `if` ladders and must be **refused**).
 
-Architecture copied from `tools/rotation-compiler/compile_classcodex.py`: draft SQL plus a
-per-spec **refusal report** (rules seen, rows drafted, every refusal with its reason) and
-`--safe-only`; **nothing is applied automatically**.
+Architecture copied from `tools/rotation-compiler/compile_classcodex.py`: a per-spec **refusal
+report** (rules seen, rows drafted, every refusal with its reason), all-or-nothing per spec;
+**nothing is applied automatically**.
 
 The sources live inside Voidspark's 11.7 MB packaging patch, not on disk (see AGENTS.md: that repo
 has no `src/` tree, and a `grep` over the patch stops at ~4 MB while its core hunks sit past line
 266k - so this reads it by line, never by grep).
 
 Usage:
-    compile_voidspark.py --inventory                 # the family: files, rules, verbs, and the oracle
-    compile_voidspark.py --safe-only --out build/voidspark/   # draft SQL + refusal report
+    compile_voidspark.py --inventory                            # the family: files, rules, verbs
+    compile_voidspark.py --dump-spell-names build/vs-ids.tsv    # the id oracle (see below)
+    compile_voidspark.py --dsl --spell-names build/vs-ids.tsv --out build/voidspark
+
+The id oracle is the **server's** spell data, which is the client's `SpellName` DB2 *including the
+WDC5 copy table*: 974 (Earth Shield), 23922 (Shield Slam) and 12294 (Mortal Strike) exist only as
+copy ids, so a TSV built from the DB2's own record list alone is missing them and refuses all 52
+specs for unknown ids. `--dump-spell-names` reads through `dev-tools/wowdb2`'s `by_id` (414 004
+ids) and is the only supported producer of the file item 264's answer 5 validates against.
 """
 
 from __future__ import annotations
@@ -44,8 +53,9 @@ DEFAULT_PATCH = os.path.join(
     "0001-Port-Playerbot-V2-to-TrinityCore-12.1.0.69404.patch",
 )
 
-# The four emitter verbs the whole family uses (measured: cast 1 125, cast_at 64, start_attack 25,
-# pet_cast 11). A rule whose action calls anything else cannot be expressed as one of our steps.
+# The four emitter verbs the whole family uses (measured: cast 1 125, cast_at 65, start_attack 24,
+# pet_cast 11 - `--inventory` is the authority, this is the sanity check). A rule whose action calls
+# anything else cannot be expressed as one of our steps.
 EMITTER_VERBS = ("cast_at", "cast", "start_attack", "pet_cast")
 VERB_RE = re.compile(r"\b(" + "|".join(EMITTER_VERBS) + r")\s*\(")
 
@@ -290,6 +300,34 @@ def emit_spec(out_dir, m, source, spell_names):
     return True, label
 
 
+SPELL_NAME_DBC = "SpellName"
+
+
+def dump_spell_names(path, dbc_dir):
+    """Write the `--spell-names` TSV from the server's own spell data.
+
+    The client's `SpellName` DB2 carries a *copy table*: ids that name an existing record - 974
+    (Earth Shield), 23922 (Shield Slam), 12294 (Mortal Strike) - are in `by_id` and **not** in the
+    DB2's own record list, and the server resolves every one of them. Reading the record list here
+    is the trap: that TSV lacks those ids and every spec refuses for unknown spell ids.
+    """
+    sys.path.insert(0, os.path.join(REPO, "dev-tools", "wowdb2"))
+    from wowdb2 import open_table  # noqa: E402
+
+    db2 = open_table(SPELL_NAME_DBC, directory=dbc_dir)
+    parent = os.path.dirname(os.path.abspath(path))
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    count = 0
+    with open(path, "w") as fh:
+        for spell_id, record in db2.by_id.items():
+            if spell_id is None:
+                continue
+            fh.write(f"{spell_id}\t{record.get('Name') or ''}\n")
+            count += 1
+    return count
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -301,9 +339,21 @@ def main():
                     help="map every rule to the rotation DSL; write one .dsl per clean spec plus "
                          "the refusal report (all-or-nothing per spec)")
     ap.add_argument("--spell-names", default=None,
-                    help="TSV of '<id>\\t<name>' from the client's SpellName DB2; every emitted "
-                         "spell id is checked against it and an unknown id refuses its spec")
+                    help="TSV of '<id>\\t<name>' from the server's spell data; every emitted "
+                         "spell id is checked against it and an unknown id refuses its spec. "
+                         "Produce it with --dump-spell-names, never with a raw DB2 record scan")
+    ap.add_argument("--dump-spell-names", default=None, metavar="TSV",
+                    help="write the id oracle (one '<id>\\t<name>' line per spell the server knows) "
+                         "and exit; reads dev-tools/wowdb2 'SpellName' through by_id, which "
+                         "includes the WDC5 copy ids")
+    ap.add_argument("--dbc", default=os.path.join(REPO, "data", "dbc", "enUS"),
+                    help="client DBC/DB2 directory for --dump-spell-names")
     args = ap.parse_args()
+
+    if args.dump_spell_names:
+        print(f"wrote {dump_spell_names(args.dump_spell_names, args.dbc)} spell id(s) to "
+              f"{args.dump_spell_names}")
+        return
 
     if not os.path.exists(args.patch):
         sys.exit(f"no patch at {args.patch} (refresh with the wow-update-third-party-cores tool)")

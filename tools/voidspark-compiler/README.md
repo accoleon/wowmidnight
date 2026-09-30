@@ -68,6 +68,36 @@ mapping is **per rule, not per file**. A rule the translator cannot express is *
 reason and its rule name**, never guessed — and, by answer 3 (*all-or-nothing per spec*), a spec with
 any refusal is not published at all and stays `native`.
 
+## The target row (stage 3's contract)
+
+One row per (strategy, spec) in `characters.bot_rotation_strategies`, a **new** migration (an edit
+to an applied one never re-runs; ids must sort after the applied stream — characters
+`2026_09_30_21`, world `2026_09_30_07` as of 2026-09-30 — and a migration name must exist in exactly
+one mounted stream):
+
+```sql
+CREATE TABLE `bot_rotation_strategies` (
+  `name`                varchar(32)      NOT NULL,
+  `spec_id`             int unsigned     NOT NULL DEFAULT 0,  -- 0 = the strategy's "any" row
+  `comment`             varchar(255)     NOT NULL,
+  `threat_ceiling`      float            DEFAULT NULL,
+  `threat_ceiling_aoe`  float            DEFAULT NULL,
+  `hold_tank_swing`     tinyint unsigned NOT NULL DEFAULT 0,
+  `wait_for_attack_ms`  int              DEFAULT NULL,
+  `peel_taunt`          tinyint unsigned NOT NULL DEFAULT 0,
+  `out_of_melee_ladder` tinyint unsigned NOT NULL DEFAULT 0,
+  `ladder`              mediumtext       NOT NULL,            -- the compiled DSL, one rule per line
+  PRIMARY KEY (`name`, `spec_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+```
+
+Resolution is answer 2: exact `(name, spec)`, else `(name, 0)`, else refuse. The table is the renamed
+`bot_strategy` with the ladder column added, and it **retires `bot_rotation` (599 rows) and
+`bot_rotation_condition` (151) as the runtime representation** — so both strategies must arrive as
+ladder text, `voidspark` from the APL family (this tool) and `native` from the classcodex/SBA source
+(`tools/rotation-compiler`, item 266's follow-on 2), or the engine keeps two loaders.
+`bot_rotation_spec` (the 13 class → default spec rows) stays: it is a mapping, not a ladder.
+
 ## Where the sources are
 
 Inside `third-party-cores/Voidspark/patches/0001-Port-Playerbot-V2-to-TrinityCore-12.1.0.69404.patch`
@@ -84,8 +114,14 @@ by grep (AGENTS.md's mining trap). Each `Apl_*.cpp` is a file-static
    parse its `ApRule` arrays and count rules/verbs per file. It reproduces the findings doc's measured
    family **exactly**: 39 per-spec APLs / 1 086 rules, 13 baselines / 159, 52 tables / 1 245 rules.
 2. **`--dsl`** — *built 2026-09-30*: translate every rule to the DSL, validate every emitted spell id
-   against the client's `SpellName` DB2 (`--spell-names`), write one `.dsl` per clean spec plus
+   against the server's spell data (`--spell-names`), write one `.dsl` per clean spec plus
    `refusals.md` (per spec: rules mapped, and every refusal with its reason) and `spell-ids.txt`.
+   **The id oracle has one supported producer, `--dump-spell-names`** (added 2026-09-30 after the
+   trap was measured): the server's spell data is the client's `SpellName` DB2 **including the WDC5
+   copy table**, so 974 (Earth Shield), 23922 (Shield Slam) and 12294 (Mortal Strike) exist only as
+   copy ids — a TSV built from the DB2's own record list lacks them and **publishes 0 of 52 specs**
+   (231 of 510 emitted ids read as unknown). Through `dev-tools/wowdb2`'s `by_id` the run reproduces
+   the numbers below exactly.
    Measured on the family: **39 spec units, 1 086 rules seen (the inventory's own total - the two
    agree), 771 mapped / 315 refused**; the template `Apl_Warrior_Protection` maps **all 31** rules
    and is the one spec published. (`CLASS_DEATH_KNIGHT`/`CLASS_DEMON_HUNTER` are spelled with an
@@ -94,10 +130,10 @@ by grep (AGENTS.md's mining trap). Each `Apl_*.cpp` is a file-static
    (401150, the bogus Avatar id, is absent) and finds **five more ids absent from 69933**
    (121411, 152173, 152262, 196937, 203538 — each confirmed by the server's own `.lookup spell id`
    answering `No spells found!`), which is exactly the drift answer 5 anticipated.
-3. **The policy per spec** — a **new** migration keying `bot_strategy` by `(name, spec_id)` with a
+3. **The policy per spec** — a **new** migration keying the strategy row by `(name, spec_id)` with a
    **spec-0 “any” row** and the `spec → 0 → refuse` fallback (answer 2); an *edit* to an applied
-   migration never re-runs, so this cannot be bolted onto an existing file. It also creates
-   `bot_rotation_strategies` (the DSL carrier, item 267's table).
+   migration never re-runs, so this cannot be bolted onto an existing file. It creates
+   `bot_rotation_strategies` — the DDL and the resolution rule are in **The target row** above.
 4. **The C++ evaluator** (item 267) — the recursive-descent parser over the grammar above plus one
    predicate per gate, and the per-spec `bot_strategy` resolution. A slice job: the DSL is the frozen
    interface, and it ships with this tool's refusal report as its specification.
@@ -139,6 +175,9 @@ Measured 2026-09-30 across all 39 spec units: **0 fidelity failures, 0 `mapped+r
 Usage:
 
 ```
-compile_voidspark.py --inventory
-compile_voidspark.py --dsl [--spell-names <id>TAB<name>] [--out build/voidspark]
+compile_voidspark.py --inventory                                      # the family, no files written
+compile_voidspark.py --dump-spell-names build/voidspark/ids.tsv       # the id oracle (by_id)
+compile_voidspark.py --dsl --spell-names build/voidspark/ids.tsv [--out build/voidspark]
 ```
+
+`--dbc <dir>` overrides the DB2 directory for `--dump-spell-names` (default `data/dbc/enUS`).
