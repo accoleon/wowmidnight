@@ -1,0 +1,237 @@
+From 3c42182250c435addfa4eaf548847d929988888f Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Tue, 29 Sep 2026 22:53:16 -0700
+Subject: [PATCH] docs(261/263): the human leash and the entry settle - the
+ slice's evidence and its unproven acceptance
+
+The commit carries the slice's own write-up: what the two items implement (the run's one
+party hold with three rules - the entry settle, the human leash, the unchanged item-227
+gather rule), the five keys with their defaults, the build/deploy/boot proof (RestartCount 0,
+0 'Missing name', the new strings in the deployed binary), the declared slice-local conf
+tuning, and - stated plainly - that the live acceptance run was never reached: the client's
+Dungeon Finder never submitted CMSG_DF_JOIN through two attempts, so no party formed and no
+dungeon was entered. Section 6 is the exact recipe to finish it, section 7 is what the leash
+cannot see (line of sight, a dead human, another map, z-axis movement, a session-less member).
+---
+ docs/evidence/humanleash/EVIDENCE.md | 212 +++++++++++++++++++++++++++
+ 1 file changed, 212 insertions(+)
+ create mode 100644 docs/evidence/humanleash/EVIDENCE.md
+
+diff --git a/docs/evidence/humanleash/EVIDENCE.md b/docs/evidence/humanleash/EVIDENCE.md
+new file mode 100644
+index 0000000000..1a6f23787f
+--- /dev/null
++++ b/docs/evidence/humanleash/EVIDENCE.md
+@@ -0,0 +1,212 @@
++# EVIDENCE — slice `humanleash`: roadmap item 261 (the human leash) + item 263 (the entry settle)
++
++**Status: the code is complete, committed, built and deployed; the live acceptance run was NOT
++completed** (request budget ran out on the client's LFG-dungeon selection — see §5). Everything in
++§1–§4 is measured; §6 lists what is still unproven and exactly how to finish it.
++
++## 1. What was built (one commit)
++
++| file | change |
++|---|---|
++| `src/server/game/Bots/BotDungeonMgr.h` | `Run` gains the leash's state (`LeashHoldSinceMs` / `LeashCallMs` / `LeashCallToggle` / `LeashAnnounced` / `LeashGraceMs` / `LeashGraceX,Y`) and the entry settle's (`Entry` / `EntrySinceMs` / `EntryLogMs` / `EntrySeen`); `UpdatePuller` becomes `bool` ("this tick left the run"); new private `PartyHoldHolds`, `HoldHumanLeash`, `LeaveOnHumanLeash`, `LeashChat`, `ResetHumanLeash`, `HoldAnchor`, `EntrySettle`, `MeasureEntrySettle`, `LogEntryPocket` |
++| `src/server/game/Bots/BotDungeonMgr.cpp` | the hold itself: the five new defaults, the entry-settle block, the human-leash block, the item-227 gather rule moved behind `PartyHoldHolds` (behaviour unchanged for a bot), the two call sites (the guide walk and the pull), `SyncRun` opening the phase and logging the landing pocket |
++| `src/server/worldserver/worldserver.conf.dist` | the five keys with their documentation (Default lines) |
++| `stacks/humanleash/configs/worldserver.conf` (slice-local, not in the tree) | the five keys; declared tuning in §4 |
++
++Commit in the slice worktree: **`36b79cd5fc`** ("Roadmap 261 + 263: the human leash and the entry
++settle"), branch `slice/humanleash`, parent `3e7cabbcb4`. The diff's shape (`git diff --stat HEAD~1
++HEAD`, worktree clean afterwards):
++
++```
++ src/server/game/Bots/BotDungeonMgr.cpp       | 684 ++++++++++++++++++++++++---
++ src/server/game/Bots/BotDungeonMgr.h         | 177 ++++++-
++ src/server/worldserver/worldserver.conf.dist |  82 +++-
++ 3 files changed, 874 insertions(+), 69 deletions(-)
++```
++
++`bots` has moved ahead of the slice's base since it was cut (`0b45b463fb`, the item-221 wipewhy
++evidence), so integration is a rebase of these three files, and `3e7cabbcb4` is an ancestor of `bots`.
++
++### The keys, with their defaults
++
++| key | default | meaning |
++|---|---|---|
++| `Bot.Dungeon.HumanLeashYards` | `15` | how close a **real player** in the run must stand to the puller for the run to advance; 0 disables the leash |
++| `Bot.Dungeon.HumanLeashWaitSeconds` | `180` | the wait **before** the announcement; 0 waits for ever |
++| `Bot.Dungeon.HumanLeashGraceSeconds` | `30` | the movement-gated grace between the announcement and the departure; 0 leaves at once |
++| `Bot.Dungeon.HumanLeashCallSeconds` | `10` | the call cadence, one party-chat line per interval; 0 says nothing |
++| `Bot.Dungeon.EntrySettleTimeoutSeconds` | `60` | the entry settle's **safety net** (not its normal end) |
++
++`Bot.Dungeon.PartyGatherRadius = 30` and `Bot.Dungeon.GatherTimeoutSeconds = 45` are unchanged: the
++bot straggler's rule is byte-for-byte the old code, only its position in the file moved.
++
++### The shape (one hold path, three rules, selected by who is behind)
++
++```
++PartyHoldHolds(bot, run, now, beforeWalk, movementOverridden)
++  1. entry settle (263)  — a run that has just landed: no walk, no pull, no tank engage while any
++                           live member is not on the map/awake. A bot is awake when its session
++                           stands on the map; the human when she has moved from where she landed.
++                           Her non-awareness is *not* this rule's bound — it goes to (2).
++                           Bounded by EntrySettleTimeoutSeconds, which names the member it waited for.
++  2. human leash (261)   — a real player on the map, beyond HumanLeashYards (or, during (1), landed
++                           and not moving): holds the walk AND the pull, calls her back every
++                           CallSeconds, after WaitSeconds announces in chat that she appears away
++                           and that it is giving up, then holds the movement-gated grace and only
++                           then leaves through the run's existing exit.
++  3. item-227 gather     — a *bot* straggler, unchanged (30 yd / 45 s, pull only, walk never held).
++```
++
++A fight already in progress is never touched: the hold is only reached with `run.Pack` empty, and
++`HoldAnchor` refuses to stop a walking puller that has a victim. Because the human's leash (15 yd) is
++stricter than the gather radius (30 yd) and is asked first, the item-227 line can never name a real
++player.
++
++## 2. Build / deploy proof (measured)
++
++```
++$ ./stack.sh build humanleash          # via wow_stack op=build
++[100%] Built target worldserver
++build: 8s
++worldserver: deployed to wow-humanleash-worldserver (49M)
++=== Restarting wow-humanleash-worldserver ===
++wow-humanleash-worldserver ready again after 12s
++
++$ docker inspect wow-humanleash-worldserver --format 'RestartCount={{.RestartCount}} Status={{.State.Status}}'
++RestartCount=0 Status=running
++
++$ grep -c "Missing name" stacks/humanleash/logs/worldserver/Server.log
++0
++```
++
++The deployed binary really carries the new code (the rev banner cannot show it — the tree is dirty —
++so the strings are the proof):
++
++```
++$ docker exec wow-humanleash-worldserver grep -ac "entry settle" /usr/local/bin/worldserver
++1
++$ docker exec wow-humanleash-worldserver grep -ac "the human leash" /usr/local/bin/worldserver
++1
++$ docker exec wow-humanleash-worldserver grep -a -o "the run's entry settle is over[^\"]\{0,50\}" /usr/local/bin/worldserver
++the run's entry settle is over - {} of {} live member(s) are on map {} and awake{}
++```
++
++Two compile errors were caught and fixed by the loop before this build: the header still carried the
++old `HoldHumanLeash` signature (7 args vs 6) and one `{:.0f}` had a `uint32` argument (fmt's
++compile-time check).
++
++## 3. Boot lines (no `Missing name`, the keys load)
++
++```
++TrinityCore rev. 3e7cabbcb4b8 2026-09-29 22:03:11 -0700 (bots branch) (Linux, x86_64, Release, Static) (worldserver-daemon)
++World initialized in 0 minutes 8 seconds
++```
++
++`Bot.Dungeon.HumanLeashYards/WaitSeconds/GraceSeconds/CallSeconds/EntrySettleTimeoutSeconds` are in
++`stacks/humanleash/configs/worldserver.conf` (lines 4585-4590) and therefore read cleanly on the hot
++path; the `Missing name` count over the whole boot is **0**.
++
++## 4. Slice-local conf tuning (declared)
++
++* the five new keys at their code defaults (above);
++* `Bot.Dungeon.WipeRecoverySeconds = 90 -> 300` and `Bot.Dungeon.WipeMaxRecoveries = 2 -> 8` — the
++  same fixture tuning item 256's run needed, so the run is not ended by its wipe policy before the
++  scenario (the ameliawatch run 1 stood down at 138 s on the 90 s bound);
++* `Bot.Dungeon.MaxLevelDelta = 3 -> 12` — this template's roster holds only one healer-ish bot under
++  level 30 (`Hadrian`, paladin 28) and the fill needs a healer for the 5-man; without this the party
++  can never form (the level-30/33/35/40 pool bots are the only others). Fixture-only.
++* `Bot.AutoLogin.Max = 4 -> 12` — to have the low-level bots (Nolen 20, Quiver 17, Shank 15) online
++  alongside the pool's own high-level ones.
++
++## 5. The live run: how far it got, and why it stopped
++
++Done in the slice:
++
++* client launched (`visible` mode, VNC 127.0.0.1:5901), logged in, **Amelia** (guid 2, paladin 17,
++  Damage) entered the world — `stacks/humanleash/client-evidence/20260929-224152-01-amelia-world.png`;
++* the era fix applied exactly as item 256's recipe has it:
++  `bots chromietime Amelia cata` -> `Bot 'Amelia' is parked; Chromie Time 5 written for its next
++  login` / `Bot 'Amelia cata' is now in Chromie Time 5 - cata.` (with the /camp relog the client did
++  on `enter-world`);
++* the roster seated for the fill: `.bots login Nolen` (monk 20), `.bots login Quiver` (hunter 17),
++  `.bots login Shank` (rogue 15) — plus the pool's own bots;
++* the Finder opened, `Type: Specific Dungeons` selected, the stale *Wailing Caverns* tick cleared
++  (item 256's exact trap — `20260929-224607-13-stockade-row.png` shows it unticked), the role set to
++  **Damage only** (`GetLFGRoles false,false,false,true`, dumped by the test addon), and
++  `Stormwind Stockade (10-81)` located in the Classic group
++  (`20260929-224629-15-stockade-row3.png`).
++
++**Blocker (second attempt, on the running stack):** the selection was completed — the
++`Stormwind Stockade` checkbox is ticked and *nothing else is* (`client-evidence/20260929-225211-31-check.png`,
++`20260929-225245-33-roles-clicked.png`), the type is `Specific Dungeons`, and the role is Damage-only per
++`GetLFGRoles false,false,false,true`. `Find Group` still never submits: **zero** `CMSG_DF_JOIN` lines in
++`Server.log` after six clicks on the button (the LFG conversation in the log is only
++`CMSG_DF_GET_SYSTEM_INFO` / `GET_JOIN_STATUS` / `SMSG_LFG_PLAYER_INFO`), the button renders in its
++disabled style, and the addon's own state agrees the character is not queued (`GetLFGMode(1) nil`). The
++two candidate causes, both client-side and neither of them the server or the new code: the role
++*buttons* were left in the state the character logged in with (a Holy paladin) while `SetLFGRoles`
++changed only the saved roles, so the frame's own "can I queue?" check disagrees with the API; and the
++dungeon tick lives in the list's Lua state while the frame re-reads the selection from the saved
++dungeons. A human at the VNC (`vncviewer 127.0.0.1:5901`) can press Find Group in a second; the next
++agent should click the **role buttons** until `GetLFGRoles` and the highlighted icons agree *and* the
++button un-greys, or use the addon-free path of `/run LFGSetAllRoles...`.
++
++Also worth recording for the next attempt: in `visible` mode the click offset is not the recipe's
++"up to 15 px" in either direction but a **constant `screen_y = image_y - 16`** (measured on the
++dungeon list: a click at screen y 445 ticked the row drawn at image y 461, twice, in the same session),
++and the dungeon row's *checkbox* (`x = 256`), not its label, is what toggles the tick.
++
++## 6. What is still unproven, and the exact way to finish it
++
++The stack is **left running** (`wow_stack list` shows `humanleash`, client `visible` on 127.0.0.1:5901)
++rather than torn down, exactly so this is a 10-minute continuation instead of a fresh 30-minute setup.
++Amelia is level 17 with Chromie Time record 5 (cata) already written, so she needs no era fix again.
++
++Finishing steps (the recipe that worked for item 256):
++
++1. In the client, `i` -> Type: **Specific Dungeons** -> scroll to the Classic group -> tick
++   **Stormwind Stockade** (and make sure *Wailing Caverns* is unticked; the tick lives on the row's
++   checkbox at `x = 256`, and the click offset is `screen_y = image_y - 16`) -> role **Damage** only ->
++   **Find Group**. The role must be set with the *buttons*, not `/run SetLFGRoles` alone: the last
++   attempt had the API reporting `false,false,false,true` while the frame still refused to queue
++   (§5).
++2. `bots dungeon plan Amelia` must show `fill target: dungeon 12 ... would queue now: <tank>
++   as Tank, <healer> as Healer, <dps> as Dps`; accept the proposal when it pops.
++3. **(263 A/C)** Land and *do not touch the client*: quote the `the run's *entry settle* is open`
++   line, the landing-pocket line, the absence of `walks the party to guide step` / `pulling '` /
++   `pull N of the run` between the teleport and the release, and the leash's `follow me` calls
++   (the human's non-awareness routes to the leash, not to the settle's bound).
++4. **(263 B)** Click-to-move one step: quote `the run's entry settle is over - N of N live member(s)
++   are on map 34 and awake, the party's player 'Amelia' having moved X yd from her landing point`.
++5. **(261 A)** Let the tank walk off: quote the absence of new walk/pull lines and
++   `calling her back - 'Amelia' is N yd behind the puller, past Bot.Dungeon.HumanLeashYards = 15`
++   every 10 s, with `the run's party is strung out - 'Amelia' is N yd back` as the input.
++6. **(261 B)** Walk her inside 15 yd: quote the first new `walks the party to guide step` line and
++   the fact that the calls stopped.
++7. **(261 C, grace-resume half)** Park her, wait for `giving up after 180 s of holding (...)` then
++   take **one step**: quote `the run's human leash give-up is *void* - 'Amelia' moved X yd ...`.
++8. **(261 C, leave half)** Park her again, wait 180 s + 30 s with no movement at all: quote the
++   announcement, then `the run stood down on its human leash: ...` and the `left the dungeon run`
++   lines, in order, and state the hold's real duration.
++9. **(263 D)** During a fresh entry (a second run), `.bots teleport <a non-tank bot> 0 0 0 1` while
++   Amelia is parked, then move Amelia: the human's case releases and the settle's bound fires,
++   naming the bot (`the run's entry settle *safety net* is spent after N s - it was still waiting
++   for 'X' to land on map 34`).
++10. **(261 D1/D2)** `grep -c` the `holds the pull for the party` line naming `'Amelia'` over the run
++    window (must be 0) and quote one naming a *bot* straggler (as item 256's run did for 'Quiver' and
++    'Flannan').
++
++## 7. What the leash cannot see (stated, not implied)
++
++* **line of sight**: the measure is `bot->GetDistance(member)` — a player behind a wall but within
++  15 yd counts as following, and one visible-but-30-yd-away does not;
++* **a dead human**: a corpse on the map is measured like any other member, so a dead player 40 yd
++  back holds the run the same way (unlike the item-227 rule, which has its own corpse-recovery
++  carve-out for *bots*). Only her *map* is checked, never `IsAlive`;
++* **a human on another map** (still loading, or having left the instance): she is not in the leash's
++  search at all (`member->GetMapId() == run.MapId`), so the leash simply does not apply — the entry
++  settle is what waits for her to land, and it is silenced by her case only once she is on the map;
++* **movement on the z-axis**: the awareness and grace yardsticks use x/y only, so a fall or a lift
++  does not count as a move;
++* **a human who is porting/relogging**: her session may vanish and reappear; `MeasureEntrySettle`
++  skips a member with no session entirely (the party is not held for somebody who cannot be moved).
