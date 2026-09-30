@@ -175,7 +175,7 @@ const factory: CustomToolFactory = (pi) => ({
         const raw = params.grep ? 20_000 : lines;
         const r =
           what === "worldserver"
-            ? await pi.exec("tail", ["-n", String(raw), `stacks/${slice!}/logs/worldserver/Server.log`], {
+            ? await pi.exec("tail", ["-n", String(raw), `stacks/active/${slice!}/logs/worldserver/Server.log`], {
                 cwd: pi.cwd,
                 signal,
               })
@@ -238,7 +238,7 @@ const factory: CustomToolFactory = (pi) => ({
         timedOut,
         hint: ok
           ? params.op === "new"
-            ? "slice is up; edit in stacks/<slice>/tree, then op 'build'"
+            ? "slice is up; edit in stacks/active/<slice>/tree, then op 'build'"
             : params.op === "build"
               ? "restart done; watch with `logs` / `console`"
               : undefined

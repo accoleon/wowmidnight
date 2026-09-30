@@ -7,28 +7,45 @@ Roadmap item 58. Read this before running anything on a slice.
 On 2026-09-26 three **independent** slices (0075 LFG random pool, 0076 path-spline fix, 0077
 item-sourced quests) had to be serialized by four shared resources: the single `trinitycore/`
 working tree, the single dev-loop builder container, the single live `worldserver` (with its 20-bot
-pool and its `characters` DB), and the single `work.sh publish`. A slice stack removes all four.
+pool and its `characters` DB), and the single `framework/work.sh publish`. A slice stack removes all four.
+
+## Layout (2026-09-30 — the current paths)
+
+```
+stacks/
+  active/<name>/          # a live slice: tree/ (worktree), mysql/, logs/, configs/, client-evidence/
+  db-template/            # the DB snapshot every slice clones   (./stack.sh template)
+  client-template/        # the client + Wine prefix snapshot    (./stack.sh template --with-client)
+  compose.slice.yml       # the portless compose file
+  <slice>-logs-<stamp>/   # archived evidence, kept forever — NOT a stack, never reaped
+  evidence-archive-*/     # the 2026-09-30 evidence archive      — NOT a stack, never reaped
+```
+
+Only `stacks/active/` is a stack inventory: `stack.sh list|rm` and the orphan sweeps are confined to
+it, so the archives are structurally unreachable rather than name-pattern protected. A recipe written
+before 2026-09-30 that says `stacks/<name>/…` means `stacks/active/<name>/…` for a live slice; if that
+path is absent the slice is gone, and its record — if any — is one of the archive directories.
 
 ## Topology
 
-| | **live stack** (`docker-compose.yml`, project `wowmidnight`) | **slice stack** (`stacks/<name>/`) |
+| | **live stack** (`docker-compose.yml`, project `wowmidnight`) | **slice stack** (`stacks/active/<name>/`) |
 |---|---|---|
 | purpose | the only stack a **game client** connects to; the human plays/verifies here | one per slice/agent: build, run, verify, throw away |
 | ports | **published** (1119, 8181, 8185, 8086, 3307) | **none** (`ports: !reset []`) — any number coexist |
-| updated by | `./work.sh promote` — on a commit to the project mainline (outer repo `main`): rebuild the image from the branch tip and re-stand it | `./dev-loop.sh --stack <name>` while the slice is in flight |
-| code | `trinitycore/` on the `bots` branch | its own `git worktree` (`stacks/<name>/tree`) on branch `slice/<name>` |
-| DB | `./mysql/` | `stacks/<name>/mysql/` — a **btrfs reflink clone** of `stacks/db-template/mysql` (instant, ~0 new bytes) |
+| updated by | `framework/work.sh promote` — on a commit to the project mainline (outer repo `main`): rebuild the image from the branch tip and re-stand it | `./dev-loop.sh --stack <name>` while the slice is in flight |
+| code | `trinitycore/` on the `bots` branch | its own `git worktree` (`stacks/active/<name>/tree`) on branch `slice/<name>` |
+| DB | `./mysql/` | `stacks/active/<name>/mysql/` — a **btrfs reflink clone** of `stacks/db-template/mysql` (instant, ~0 new bytes) |
 | bots | the full pool (`Bot.AutoLogin.Min = 20`) | a few (`--bots 2`, default) |
-| logs | `logs/worldserver/Server.log` | `stacks/<name>/logs/worldserver/Server.log` |
+| logs | `logs/worldserver/Server.log` | `stacks/active/<name>/logs/worldserver/Server.log` |
 | shared read-only | — | `data/` (30 GB of mmaps/maps), `local_sql_fixes/`, `tdb/` |
 
 Integration stays **serial** (the framework is a linear sequence of commits); only *implementation* is
 parallel:
 
 ```
-slice worktrees  ──./work.sh integrate──▶  bots  ──./work.sh publish──▶  bots.bundle  ──▶ commit to main
+slice worktrees  ──framework/work.sh integrate──▶  bots  ──framework/work.sh publish──▶  bots.bundle  ──▶ commit to main
                                                                                        │
-                                                                      ./work.sh promote├─▶ rebuild image
+                                                                      framework/work.sh promote├─▶ rebuild image
                                                                                        └─▶ re-stand live stack
 ```
 
@@ -41,7 +58,7 @@ slice worktrees  ──./work.sh integrate──▶  bots  ──./work.sh publi
 ./stack.sh new slice-foo --bots 2   # worktree + branch slice/slice-foo + reflinked DB + stack up
 ./dev-loop.sh --stack slice-foo     # build THAT tree, deploy into THAT container, restart it
 ./stack.sh status slice-foo         # worktree branch/rev, containers, binary, bots online
-./stack.sh logs slice-foo           # tail stacks/slice-foo/logs/worldserver/Server.log
+./stack.sh logs slice-foo           # tail stacks/active/slice-foo/logs/worldserver/Server.log
 ./stack.sh db slice-foo "SELECT ..." # mysql inside the stack
 ./stack.sh bots slice-foo           # online bots + their route cursors
 ./stack.sh rm slice-foo             # tear down: containers, datadir, worktree; branch kept
@@ -58,20 +75,20 @@ Driving the pty console (the same idiom as the live stack, a different container
    schemas, same applied updates, same roster/characters), and a portless stack already running.
    Seed the scenario you need — park/enable bots, write route cursors, insert quest rows — **freely**:
    nothing here is shared with the live stack or with any other slice.
-2. **Change code, build, deploy.** Edit in `stacks/slice-<task>/tree`, then
+2. **Change code, build, deploy.** Edit in `stacks/active/slice-<task>/tree`, then
    `./dev-loop.sh --stack slice-<task>` (~24 s: incremental build of the changed TU, artifact deploy,
    container restart). The worktree is a read-only mount for the builder, so the loop can never dirty
    your tree. `docker compose` is not involved and the image is never rebuilt.
 3. **Monitor behaviour.** `./stack.sh logs slice-<task>` (or
-   `grep -h '<pattern>' stacks/slice-<task>/logs/worldserver/Server.log`), `./stack.sh bots`, and
+   `grep -h '<pattern>' stacks/active/slice-<task>/logs/worldserver/Server.log`), `./stack.sh bots`, and
    `./stack.sh db` for `characters.*`. Each stack's `worldserver --version` banner identifies the
    binary it is running — check it when evidence must map to a commit.
 4. **Verify, then record the evidence** in the roadmap item the way the live-stack work does
    (verbatim log lines + the exact command).
-5. **Commit in the worktree** (`git -C stacks/slice-<task>/tree add -A && git -C ... commit`) so the
+5. **Commit in the worktree** (`git -C stacks/active/slice-<task>/tree add -A && git -C ... commit`) so the
    slice exists as a branch, then **tear down**: `./stack.sh rm slice-<task>`. The branch survives
    (it is not yet an ancestor of `bots`) and the datadir/worktree/containers are gone.
-6. **Integration is serial** and belongs to one owner: `./work.sh integrate` replays every
+6. **Integration is serial** and belongs to one owner: `framework/work.sh integrate` replays every
    **Re-integrating a slice whose commit was already replayed cannot succeed, and looped
    forever if you keep retrying.** `integrate` replays every commit of the branch that is not an
    *ancestor* of `bots`, and a replay produces a new sha - so the branch commit never becomes an
@@ -82,10 +99,10 @@ Driving the pty console (the same idiom as the live stack, a different container
    is already applied - so re-running `integrate` cannot terminate by itself. The signal that a
    second run is pointless is content equality: `git -C trinitycore diff --stat bots slice/x --
    <the files the slice touches>` shows only the *later* work the branch predates. Then just
-   `./work.sh publish` (the commit is already on `bots`) and treat the slice as integrated.
+   `framework/work.sh publish` (the commit is already on `bots`) and treat the slice as integrated.
 
    `slice/*` branch onto `bots` in commit order and publishes the bundle. Then
-   `./work.sh promote` rebuilds the image and re-stands the **live** stack (the only port-publishing
+   `framework/work.sh promote` rebuilds the image and re-stands the **live** stack (the only port-publishing
    one) so the game client runs the committed branch.
 
 ### Handing a slice to the `wow-slice` agent (one slice per agent)
@@ -97,7 +114,7 @@ slice is a *handoff* instead of a checklist. Its tools (`wow_stack`, `wow_client
 Three things the tool exists to prevent, all measured: `stack.sh logs`/`console` never return
 (`tail -f` / `docker attach`), `stack.sh exec` is `-it` and dies on any non-tty caller, and
 `./dev-loop.sh` **without** `--stack` deploys into the live stack. The agent therefore never runs
-`./work.sh`, never `docker compose` against `docker-compose.yml`, and uses `template` only when the
+`framework/work.sh`, never `docker compose` against `docker-compose.yml`, and uses `template` only when the
 task asks (it stops the live worldserver for ~20 s).
 
 ## Client slice: a headless game client inside the stack
@@ -350,7 +367,7 @@ prompt, `enter-world`, the `WINEDLLOVERRIDES`/`DXVK_ENABLE_NVAPI` pinning - are 
 
 | | cost |
 |---|---|
-| DB per stack | **1.5 GB of reflinked extents** (0 new bytes until a page is written) — `btrfs filesystem du stacks/<name>/mysql` shows it |
+| DB per stack | **1.5 GB of reflinked extents** (0 new bytes until a page is written) — `btrfs filesystem du stacks/active/<name>/mysql` shows it |
 | `data/` | shared read-only (30 GB; nothing writes it at runtime) — `--clone-data` reflinks a private copy if a test needs one |
 | memory | DB pool is `512M` per stack (the live one uses 4G) and the pool is 2–4 bots; four stacks ≈ one live stack's worth |
 | ccache | shared across slices on purpose (ccache 4.x tolerates concurrent writers), so a new slice's first build starts warm |
@@ -379,5 +396,202 @@ prompt, `enter-world`, the `WINEDLLOVERRIDES`/`DXVK_ENABLE_NVAPI` pinning - are 
 * **`integrate` requires the main worktree to be clean** and to be on `bots`; it cherry-picks slice
   commits in order, so a conflict stops it with instructions rather than half-integrating.
 * **The live stack's binary can drift from the image** if someone ran `./dev-loop.sh` (no `--stack`)
-  against it. `./stack.sh live` and `./work.sh promote --check` print that drift explicitly; `promote`
+  against it. `./stack.sh live` and `framework/work.sh promote --check` print that drift explicitly; `promote`
   fixes it.
+
+---
+
+## The `wow-slice` agent contract (verbatim from `AGENTS.md`, 2026-09-30)
+
+Extracted from the pre-compaction [`AGENTS.md`](../AGENTS.md) so the compact contract can link here
+instead of carrying it (lines 293-446 of
+[`docs/history/agents-verbatim-2026-09-30.md`](history/agents-verbatim-2026-09-30.md), which holds the
+exact bytes). The only edits are the two same-day path moves: an active slice stack is
+`stacks/active/<slice>/` (archives and templates unchanged) and the publishing paths are `framework/…`.
+
+### Slice work: the `wow-slice` agent (one slice per subagent)
+
+A slice (`stacks/active/<name>`, this file) is a private worktree +
+reflinked DB + portless containers. Hand the whole loop to the `wow-slice` agent instead of driving the
+scripts by hand:
+
+```jsonc
+{ "context": "<background>",
+  "tasks": [ { "agent": "wow-slice", "name": "SliceFoo", "task": "<what to reproduce/prove>" } ] }
+```
+
+It owns `stacks/active/<slice>/tree` (never `trinitycore/`), builds with `./dev-loop.sh --stack` through the
+`wow_stack` tool (`new|status|build|logs|console|db|bots|exec|up|down|rm|live|template`), drives the
+client with `wow_client`, verifies from live logs/console/client pixels, commits in the worktree and
+tears down (branch, logs and client evidence survive). **One slice per item owns its acceptance** (user, 2026-09-30): the live acceptance run ships *inside* the same slice that writes the code - never as a separate verification pass - and a fixture that fails once is recorded as unverified and parked rather than chased. The rule exists because the alternative cost 3-4 slice passes per item, with the fixture (not the code) the usual blocker. Model+effort: `modelRoles.wow-slice` in
+`.omp/config.yml` = `deepseek/deepseek-flash:low`. It never runs `framework/work.sh`, never the live
+`docker-compose.yml`, and uses `stack.sh template` only when asked (it stops the live worldserver
+~20 s). Definition `.omp/agents/wow-slice.md`, tool `.omp/tools/wow_stack.ts`.
+
+**A slice agent's runtime cap is 50 minutes** (`task.maxRuntimeMs = 3000000`) and it is a hard kill: the
+agent stops mid-sentence and its transcript is all that survives — so commit early and often in the slice
+worktree, keep the evidence in a file inside the slice (the worldserver log rotates), and when a brief needs
+a full dungeon run, timebox it: start the run early, do not re-derive what a previous agent already recorded,
+and hand the remaining half over as a named follow-up rather than re-reading the specification. 2026-09-29:
+`DungeonEnd` was killed this way after implementing and committing 205/210 but before a run reached a
+completion; a continuation slice resumed it on the *running* stack (`wow_stack op=status`, never `op=new`)
+with its findings carried in the brief instead of re-read from the roadmap.
+
+**Slice work is a handoff, not an inline job.** Every task that belongs in a slice goes to the
+`wow-slice` agent (`task` with `agent: "wow-slice"`), which owns `stacks/active/<slice>/`: the stack, the
+worktree, the build, the run, the commit and the teardown. The main session may *inspect* a slice
+(`./stack.sh logs`, `wow_stack op=logs|console|db`, the archived artifacts) but must not stand one up,
+build it or tear it down itself. Why this needs saying: `wow_stack`/`wow_client`/`wow_db2` are custom
+tools with `loadMode: "discoverable"` (the default), and `tools.xdev: true` mounts those as `xd://`
+devices for **every** session — so the main session can reach them through `read`/`write xd://…` even
+though only the `wow-slice` agent's tool list carries their schemas (2026-09-29: the main session drove
+`wow_stack` for read-only log/console inspection, which is the allowed half). The mount is for
+inspection; the mutating ops (`new|build|up|down|rm|template`) are the agent's.
+
+**Reap the slice when the task is over — and `./stack.sh list` for anyone else's leftovers.** The
+workflow above tears a slice down at the end of a task (`./stack.sh rm <name>`: containers, datadir
+and worktree go, the branch and the archived logs stay), but a session that is interrupted, or that
+keeps a stack for a later follow-up, leaves it *running* with nothing owning it — 2026-09-29 found
+four of them up for 3-16 h (`crashloop`, `dungeonend`, `dungeonguide`, `wlprobe`) and `stacks/` at
+303 GB. `stack.sh list` is the whole inventory (a slice dir without `.env` is not a stack), `rm`
+reaps one and `rm --all` every registered one, and the live stack, `wowmidnight-builder` and any
+slice in flight are the only things that should show up in `docker ps` besides BuildKit. `rm` also
+**reaps the slice's stray processes** — reader-shaped commands (`tail`/`grep`/`watch`/`docker logs`/…)
+whose working directory is inside the slice, which otherwise survive the teardown holding a handle on a
+live log (2026-09-29: two from `slice-dungeonend`, PPID 1, cwd a deleted directory, still up hours
+later). It leaves anything that is not a reader alone, so a shell parked in the directory is safe.
+
+**Integrate and promote with the tools.** `wow-integration` (`.omp/tools/wow-integration.ts`) wraps
+`framework/work.sh integrate`; `wow-promotion` (`.omp/tools/wow-promotion.ts`) wraps `framework/work.sh promote`. Both
+report by default (`report`, and `check` for a verdict), touch nothing without the explicit op, and
+refuse *before* doing anything when a check fails, naming the file/row/key and the fix. What they
+encode, and the failure each check prevents:
+
+- `wow-integration report` classifies every `slice/*` branch — ready (commits ahead of `bots`, no
+  worktree, no running stack), in flight (a worktree under `stacks/active/<slice>/tree` and/or a running
+  stack), or already in `bots` (`git cherry -v bots <branch>`) — prints the exact commits an
+  `integrate` would replay (never "every `slice/*`", which is `framework/work.sh`'s own trap of a default), the
+  outer repo's `git status --porcelain` and the framework state (`bots` vs `origin/master`, the
+  branch tip and the bundle sha, whether the bundle is in sync with the branch, and the `framework/work.sh check`
+  line that answers whether the bundle replays onto `origin/master`). `integrate` replays the ready
+  branches (or the named ones), then verifies **the new commits git itself reports**
+  (`git log --oneline <tip-before>..<tip-after>`; there is no patch index to reconcile against any
+  more) and that the bundle `publish` re-exports at the end still replays onto `origin/master`
+  (`framework/work.sh check`, run inside `publish`); a conflict mid-replay is reported with `framework/work.sh`'s own
+  `cherry-pick --continue` instructions verbatim, while a dirty slice worktree, a running stack or a
+  live-surface stray write stop it first.
+- `wow-promotion report` prints the drift triple (branch tip / the image's `worldserver --version`
+  banner / the live stack's), the bundle sha + in-sync state + `check` verdict, the live ports, the bot
+  count and `RestartCount`, the running slice stacks, the outer-repo strays (classified), the `sql/` mount, and
+  two scans: (1) every config key the code reads that `configs/worldserver.conf` does not set. The
+  vocabulary is the branch's *own* `worldserver.conf.dist` - a dotted literal is a config key when the
+  dist documents it, or when it is in our `Bot.*` namespace - which is what keeps logger names, DB2
+  filenames and DLLs out without a caller allow-list. `Death.DungeonReviveAtEntrance` (patch 0214) is
+  the case that matters: a core `Death.*` key a `Bot.*`-scoped sweep could not see. The branch's own diff
+  against `origin/master` is scanned as *provenance* (which of our keys came from the framework), and a
+  key that diff touches but the dist does not document is warned about, never refused. Defaults resolve
+  against that same dist, and a key whose default is a C++ symbol is reported as unresolved rather than
+  as a value to paste. **Known blind spot, measured 2026-09-30:** the two passes both pattern-match a
+  *call* carrying a quoted literal, so a key read from a **config table** (`.Name = "…"sv` in an array
+  like `World.cpp:620-621`'s) is invisible to both - `ExtendedAccountNameLengthLimit` is the example (it
+  is upstream's, documented at `worldserver.conf.dist:634-638`, and its per-read WARN shows up in a boot
+  the scan calls `missing: none`). It is set explicitly in `configs/worldserver.conf` now; widening the
+  scan to the table style is the durable fix, and until then a boot WARN is the only oracle for that
+  class. Report-only, never edited silently; (2) per database, the tree's + `sql/custom`
+  migration file names against the newest applied `updates` row (an id that is *not newer* is skipped
+  silently and can crash-loop the
+  worldserver on an unknown column). `promote` refuses on any of those, then runs `framework/work.sh promote`
+  and verifies image == live banner, bots online, `RestartCount` unchanged and the ports, before/after
+  on one screen.
+- **Stray writes are classified, because only one class can reach the live stack.** Both tools refuse
+  on a *live-surface* stray — `configs/*.conf` (bind-mounted into the live worldserver),
+  `docker-compose.yml`, or an uncommitted change in the `trinitycore/` tree — and only *warn* about
+  everything else (a new tool file, a doc edit, an untracked scratch file, the `bots.bundle` `publish`
+  just rewrote), listing the paths. A working session always has the second kind, and a refusal on a
+  routinely-true condition is a refusal that gets worked around; the warning is what keeps those files
+  visible before a `git add -A` records commit.
+
+**Prune the record with the tool, not by hand.** `wow-prune-slices`
+(`.omp/tools/wow-prune-slices.ts`) classifies every `slice/*` branch and reports the stacks that are
+down. A branch is prunable when every commit `git cherry -v bots slice/<name>` marks `+` (not yet in
+`bots` by patch-id) has its **subject in `bots`'s own log** — the integration replays commits, so a
+slice's sha never becomes an ancestor and patch-id equality is not the signal; branches checked out
+in a worktree, or owned by a running stack, are never touched, and `bots`/`master` are out of scope.
+`op=report` (the default) classifies, `op=prune` deletes: on 2026-09-29 that was 89 of 90 branches
+(84 patch-id-identical, 6 with their subject present) once the stacks were reaped. The archived
+`stacks/*-logs-*` directories are the durable record — keep them.
+
+**A stray write outside a slice is a bug, and a blind `git add -A` will commit it.** A slice agent owns
+`stacks/active/<slice>/` — the live `configs/`, the live `trinitycore/` tree and every tracked file in this repo
+are out of its reach. When a slice task needs a new `Bot.*` key it goes in the slice's own
+`configs/worldserver.conf` **and** in `worldserver.conf.dist` inside the slice's tree, never in the live
+pair; a key the code reads must be in the slice's conf in the same commit, or the worldserver floods
+`Missing name …`. The main agent therefore reads `git status --short` (untracked files included) before
+every record commit while subagents run, and commits by explicit path when in doubt. 2026-09-29: a slice
+agent wrote its new `Bot.Dungeon.Wipe*` keys into the live `configs/worldserver.conf` and a `git add -A`
+records commit swept them in; they were reverted. `wow-integration` and `wow-promotion` encode exactly
+this rule: a **live-surface** stray (`configs/*.conf`, `docker-compose.yml`, a dirty `trinitycore/`)
+refuses, and every other stray is printed with its path and warned about.
+
+**An explicit path is not enough when a subagent is editing that file.** 2026-09-29: the
+stray-classification bullets landed in *this* file between the `git add AGENTS.md` and the commit, so a
+rename commit carried them under a message that did not mention them — the right content, the wrong
+record. Read the *staged diff* (`git diff --cached --stat`, or the file itself) before committing a file
+a live subagent may hold, and when it is mid-write, wait for its report instead of staging around it.
+
+**A fresh slice's cloned `characters` DB has an empty `bot_dungeon_guide`** (the template is stale
+there), so a slice that must run the *compiled* dungeon guides has to import them first — **as of
+2026-09-29 `stack.sh new` does this itself** (roadmap item 238): it dumps `bot_dungeon_guide`,
+`bot_guide_map`, `bot_guide_next` and `bot_guide_step` from the live `wowmidnight-db` into the slice,
+and restarts the
+slice's worldserver once so `BotGuideMgr` reads them. **It runs *after* the slice's
+first boot, and that ordering is the whole trick:** the four guide tables do not exist in the DB
+template at all (`stacks/db-template/mysql/characters/` carries none of them) — the worldserver's own
+DBUpdater creates them — so an import placed before the boot fails with `ERROR 1146 Table
+'characters.bot_dungeon_guide' doesn't exist` and leaves a slice that silently uses the proximity pack
+finder (measured 2026-09-29: slice `entrance242` got exactly that failure, and the hand run only worked
+after the boot). A failure now prints a `WARNING:` line naming the repair instead of scrolling past.
+Confirm on the slice's first boot with `Bot guide manager loaded … 198 dungeon guide(s)` and
+`Bot rotation manager loaded 2 strategy(ies), 53 spec ladder(s), 605 step(s), 13 class default(s); 53 DSL ladder(s) of 606 rule(s) and 0 refused; default strategy 'native'`; if
+either is short, the recipe below still repairs it by hand:
+`docker exec wowmidnight-db mysqldump -uroot -ptrinitycore --no-create-info --insert-ignore
+--single-transaction characters bot_dungeon_guide bot_guide_map bot_guide_next bot_guide_step |
+docker exec -i <slice-db> mysql -uroot -ptrinitycore characters` — then restart the worldserver so
+`BotGuideMgr::Load` reads them (`Bot guide manager loaded … 198 dungeon guide(s) keyed by instance map`). The
+guides are what the *live* DB — not the framework branch — carries: a fresh slice
+booted `549 step(s)` and `0 dungeon guide(s)` until `tools/guide-compiler/import-routes.sh` (172 510 `bot_guide_step` rows, 289 `bot_dungeon_guide` rows over 198 maps)
+were run against the *slice's* DB (2026-09-29). Without it
+the run silently uses the proximity pack finder and is not the live stack's behaviour.
+
+## The workflow backend: `framework/work.sh` + `framework/lib/guards.mjs` (2026-09-30)
+
+`framework/work.sh` is the direct CLI — `start`, `status`, `check`, `rebase`, `log`, `integrate`,
+`publish`, `promote` (the full story is [`framework/README.md`](../framework/README.md)).
+
+Every gate in front of `integrate` / `publish` / `promote`, and the whole `check` op, live in **one
+implementation**: `framework/lib/guards.mjs` — *the ONE implementation of the workflow safeguards*:
+bundle integrity + ancestry (`check`), the integration gates (`integration`) and the promotion gates
+(`promotion`). `framework/work.sh` runs it as a subprocess for its own gates, and the `.omp`
+integration/promotion tools are thin adapters over it, so the direct CLI and the tools refuse exactly
+the same things: an in-flight or already-integrated slice branch, a dirty live surface
+(`configs/*.conf`, `docker-compose.yml`, `trinitycore/`, `local_sql_fixes/{world,characters}/`), a
+dirty tree, a bundle not based on `origin/master`, an unset live conf key, a migration id not newer
+than the newest applied row, and a missing `./trinitycore/sql` mount. CLI:
+`node framework/lib/guards.mjs <check|integration|promotion> [--check|--targets] [--json]
+[--diagnostics]` (`--diagnostics` prints the full scan; reports are concise by default).
+
+Consequences worth knowing:
+
+* **One implementation, no drift.** A check cannot exist in one entry point and be missing from another.
+  **`node` is a hard requirement of `framework/work.sh`** — a missing node fails the check loudly
+  instead of silently passing it.
+* **The module never mutates.** It reads, decides and reports; the mutating commands stay in
+  `framework/work.sh`, which re-runs the *mutable half* of the gates immediately before it writes — a
+  tree, a slice or the live surface can change between a report and an act (the mutable-condition rule).
+* **It imports nothing outside the node standard library** (and nothing from omp), so it runs anywhere
+  the host node does.
+* **The `.omp` adapters**: `wow-integration` (`report|check|integrate`) and `wow-promotion`
+  (`report|check|promote`) keep their names and ops and gain one optional `diagnostics: boolean`
+  parameter (concise by default, full scan when set); the mutation still goes through
+  `framework/work.sh`. `wow_stack`, `wow_client` and `wow-prune-slices` are unchanged in surface and
+  address active slices under `stacks/active/<name>/`.

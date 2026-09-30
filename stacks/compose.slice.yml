@@ -4,7 +4,7 @@
 # name and a per-stack .env:
 #
 #   docker compose -p wow-<name> \
-#       --env-file stacks/<name>/.env \
+#       --env-file stacks/active/<name>/.env \
 #       -f docker-compose.yml -f stacks/compose.slice.yml up -d
 #
 # `stack.sh` does exactly that; do not call compose by hand unless debugging.

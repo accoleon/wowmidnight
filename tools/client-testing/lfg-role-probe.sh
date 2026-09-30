@@ -9,7 +9,7 @@
 set -uo pipefail
 cd /home/accoleon/wowmidnight
 S="${1:?slice}"; L="${2:-probe}"; ROLE="${3:-healer}"
-C="wow-$S-client"; LOG="stacks/$S/logs/worldserver/Server.log"; EV="stacks/$S/client-evidence"
+C="wow-$S-client"; LOG="stacks/active/$S/logs/worldserver/Server.log"; EV="stacks/active/$S/client-evidence"
 case "$ROLE" in tank) RL="false,true,false,false";; dps) RL="false,false,false,true";; *) RL="false,false,true,false";; esac
 x() { docker exec -i "$C" bash -lc "export DISPLAY=:99; $*"; }
 count() { grep -ac "$1" "$LOG" 2>/dev/null | head -1; }

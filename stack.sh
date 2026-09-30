@@ -19,8 +19,8 @@
 #                                     gets pixels (grim) and input (wlrctl/keyinject); see
 #                                     docs/dev-stacks.md -> Client slice for its three requirements
 #   ./stack.sh list                        every slice stack and its state, plus any *unregistered*
-#                                          stack directory under stacks/ (a skeleton with no .env,
-#                                          which `list` used to skip and `rm --all` never reached)
+#                                          stack directory under stacks/active/ (a skeleton with no
+#                                          .env, which `list` used to skip and `rm --all` never reached)
 #   ./stack.sh live                        the LIVE stack: ports, binary, drift
 #   ./stack.sh status <name>               containers, branch, boss of the tree
 #   ./stack.sh client <name> <op...>       the slice's headless game client (forwards to ./client.sh;
@@ -40,9 +40,15 @@
 #                                          (`new` still refuses to *create* one: a slice name cannot
 #                                          begin with '-'.)
 #
-# Everything a slice needs lives under stacks/<name>/ - the git worktree
+# Everything a slice needs lives under stacks/active/<name>/ - the git worktree
 # (tree/), its configs, logs, deploy dir and its own reflinked mysql datadir.
 # Nothing is published to the host network, so any number of stacks coexist.
+#
+# stacks/active/ is the cleanup boundary: `rm`, `rm --all` and the unregistered-skeleton sweep only
+# ever look inside it. The evidence archives (`stacks/<name>-logs-<timestamp>/`, the `*-ev-*` proof
+# directories) and the templates (`stacks/db-template`, `stacks/client-template`) stay directly under
+# stacks/ - structurally unreachable from a teardown, and every historical path the docs and skills
+# cite still resolves.
 #
 # A subagent workflow (stand up, verify, tear down) is in docs/dev-stacks.md;
 # the short version is:
@@ -57,6 +63,9 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STACKS="$ROOT/stacks"
+# Live slice stacks live under stacks/active/; the archives and templates stay directly under stacks/
+# (`$STACKS`), so nothing that cleans up a stack can reach an evidence directory. See the header.
+ACTIVE="$STACKS/active"
 TREE="$ROOT/trinitycore"
 DB_TEMPLATE="${DB_TEMPLATE:-$STACKS/db-template}"
 DB_NAME="${DB_NAME:-wowmidnight-db}"          # source of the template + the DB oracle
@@ -190,7 +199,7 @@ next_vnc_port() {
 
 usage() { sed -n '3,/^set -euo/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' | sed '$d'; }
 
-stack_dir() { printf '%s/%s' "$STACKS" "$1"; }
+stack_dir() { printf '%s/%s' "$ACTIVE" "$1"; }
 env_file()  { printf '%s/.env' "$(stack_dir "$1")"; }
 
 # The display mode a slice records in its .env decides which override file its compose calls need -
@@ -230,11 +239,13 @@ valid_stack_name() {
 # stack the tool can address. `list` skipped these and `rm --all` only walked the ones with a .env,
 # so one could sit there with its containers running and be invisible to every command - which is
 # how `stack.sh new --help` (a usage probe read as a slice name) left a crashed-looping worldserver
-# up for eight hours on 2026-09-30. Templates and the `*-logs-*` archives are not skeletons.
+# up for eight hours on 2026-09-30. The sweep walks stacks/active/ only; the pattern below is
+# belt-and-braces, so an archive or template that somehow lands inside the active area is still never
+# reaped by a sweep that thinks it is a stack.
 orphan_stack_dirs() {
     local d n
     shopt -s nullglob
-    for d in "$STACKS"/*/; do
+    for d in "$ACTIVE"/*/; do
         n="$(basename "$d")"
         case "$n" in db-template|client-template|*-logs-[0-9]*) continue ;; esac
         [ -f "$d/.env" ] && continue
@@ -389,7 +400,7 @@ cmd_template() {
         printf 'captured=%s\n'          "$(date -Iseconds)"
         printf 'branch=%s\n'            "$(git -C "$TREE" rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"
         printf 'revision=%s\n'          "$(git -C "$TREE" rev-parse --short HEAD 2>/dev/null || echo unknown)"
-        printf 'framework_bundle=%s\n'  "$(git -C "$ROOT/trinitycore" bundle list-heads "$ROOT/local_sql_fixes/cpp/bots.bundle" 2>/dev/null | awk '/refs\/heads\// { print $1; exit }')"
+        printf 'framework_bundle=%s\n'  "$(git -C "$ROOT/trinitycore" bundle list-heads "$ROOT/framework/bots.bundle" 2>/dev/null | awk '/refs\/heads\// { print $1; exit }')"
         printf 'datadir=%s\n'           "$datadir"
         printf 'fs_used_delta_kib=%s\n' "$delta"
         printf 'fs_used_delta_pct=%s\n' "$delta_pct"
@@ -484,10 +495,10 @@ cmd_new() {
     log "Reflink-cloning the DB template"
     local used_before used_after
     used_before="$(df --output=used -B1 "$ROOT" | tail -1)"
-    copy_reflink stacks/db-template/mysql "stacks/$name/mysql"
+    copy_reflink stacks/db-template/mysql "stacks/active/$name/mysql"
     used_after="$(df --output=used -B1 "$ROOT" | tail -1)"
     local clone_kib=$(( (used_after - used_before) / 1024 ))
-    local dd_kib; dd_kib=$(( $(root_run du -s -B1 "/src/stacks/$name/mysql" | cut -f1) / 1024 ))
+    local dd_kib; dd_kib=$(( $(root_run du -s -B1 "/src/stacks/active/$name/mysql" | cut -f1) / 1024 ))
     info "mysql: $dir/mysql ($(( clone_kib * 100 / (dd_kib ? dd_kib : 1) ))% of its $(( dd_kib / 1024 / 1024 )) GiB came from the filesystem - the rest is shared with the template)"
 
     # 3. the configs: the main configs with slice-safe values
@@ -553,8 +564,8 @@ cmd_new() {
     fi
 
     # 4. the env the compose override interpolates. The relative dirs need a
-    #    leading ./ or compose parses them as *named volumes* ("refers to
-    #    undefined volume stacks/<name>/configs").
+    #    the leading ./ or compose parses them as *named volumes* ("refers to
+    #    undefined volume stacks/active/<name>/configs").
     local profiles=""
     if [ "$with_client" = 1 ]; then
         profiles="bnetserver,client"   # a client needs a bnetserver to log in to
@@ -564,10 +575,10 @@ cmd_new() {
     cat > "$(env_file "$name")" <<EOF
 # slice stack '$name' (see docs/dev-stacks.md) - written by stack.sh new
 STACK_NAME=$name
-STACK_DIR=./stacks/$name
-LOGS_DIR=./stacks/$name/logs
-CONFIGS_DIR=./stacks/$name/configs
-DEPLOY_DIR=./stacks/$name/deploy
+STACK_DIR=./stacks/active/$name
+LOGS_DIR=./stacks/active/$name/logs
+CONFIGS_DIR=./stacks/active/$name/configs
+DEPLOY_DIR=./stacks/active/$name/deploy
 DATA_DIR=$data_dir
 DB_BUFFER_POOL=512M
 COMPOSE_PROFILES=$profiles
@@ -575,9 +586,9 @@ COMPOSE_PROFILES=$profiles
 CLIENT_UID=$(id -u)
 CLIENT_GID=$(id -g)
 CLIENT_RESOLUTION=$CLIENT_RESOLUTION
-CLIENT_DIR=./stacks/$name/client
-CLIENT_PREFIX_DIR=./stacks/$name/client-prefix
-CLIENT_STATE_DIR=./stacks/$name/client-state
+CLIENT_DIR=./stacks/active/$name/client
+CLIENT_PREFIX_DIR=./stacks/active/$name/client-prefix
+CLIENT_STATE_DIR=./stacks/active/$name/client-state
 CLIENT_ACCOUNT_NAME=$CLIENT_ACCOUNT_NAME
 CLIENT_ACCOUNT_PASS=$CLIENT_ACCOUNT_PASS
 CLIENT_PORTAL=127.0.0.1
@@ -644,7 +655,7 @@ EOF
 }
 
 # ---------------------------------------------------------------------------
-# live: the one port-publishing stack (promoted with ./work.sh promote)
+# live: the one port-publishing stack (promoted with ./framework/work.sh promote)
 # ---------------------------------------------------------------------------
 cmd_live() {
     log "live stack (the only one publishing ports; the game client connects here)"
@@ -655,11 +666,11 @@ cmd_live() {
     live="$(docker exec wowmidnight-worldserver /usr/local/bin/worldserver --version 2>/dev/null | head -1 || echo 'not running')"
     info "image  : $img"
     info "live   : $live"
-    [ "$img" = "$live" ] || info "drift  : the live stack runs a dev-loop artifact, not the image - ./work.sh promote fixes it"
+    [ "$img" = "$live" ] || info "drift  : the live stack runs a dev-loop artifact, not the image - ./framework/work.sh promote fixes it"
     info "bots   : $(docker exec wowmidnight-db mysql -uroot -ptrinitycore -N -B characters \
         -e 'SELECT COUNT(*) FROM characters WHERE online=1' 2>/dev/null || echo '?') online"
     info "logs   : logs/worldserver/Server.log"
-    info "promote: ./work.sh promote   (rebuild the image + re-stand the live stack after committing to main)"
+    info "promote: ./framework/work.sh promote   (rebuild the image + re-stand the live stack after committing to main)"
 }
 
 # ---------------------------------------------------------------------------
@@ -667,12 +678,13 @@ cmd_live() {
 # ---------------------------------------------------------------------------
 cmd_list() {
     shopt -s nullglob
-    local dirs=("$STACKS"/*/)
+    # stacks/active/ is the whole inventory: the templates and the evidence archives live beside it
+    # and are never stacks (`list` reports the DB template separately, below).
+    local dirs=("$ACTIVE"/*/)
     shopt -u nullglob
     printf '%-18s %-28s %-10s %-5s %s\n' SLICE BRANCH STATE BOTS CLIENT
     for d in "${dirs[@]}"; do
         local n; n="$(basename "$d")"
-        [ "$n" = "db-template" ] && continue
         [ -f "$d/.env" ] || continue
         local br state bots client
         br="$(git -C "$d/tree" rev-parse --abbrev-ref HEAD 2>/dev/null || echo -)"
@@ -698,7 +710,7 @@ cmd_list() {
         printf '\nunregistered stack directories (no .env - no command could address these):\n'
         local n size c
         while IFS= read -r n; do
-            size="$(du -sh "$STACKS/$n" 2>/dev/null | cut -f1)"
+            size="$(du -sh "$ACTIVE/$n" 2>/dev/null | cut -f1)"
             c="$(docker ps -a --filter "name=^wow-$n-" --format '{{.Names}}' 2>/dev/null | tr '\n' ' ')"
             printf '  %-20s %-6s containers: %s\n' "$n" "${size:-?}" "${c:-none}"
             printf '  %-20s reap: ./stack.sh rm -- %s\n' "" "$n"
@@ -862,7 +874,7 @@ cmd_rm() {
         # Registered stacks *and* the unregistered skeletons: the second set is the one that used to
         # survive every reap, because this loop walked only the directories that carry a .env.
         shopt -s nullglob
-        local dirs=("$STACKS"/*/); shopt -u nullglob
+        local dirs=("$ACTIVE"/*/); shopt -u nullglob
         local d n args
         for d in "${dirs[@]}"; do
             n="$(basename "$d")"
@@ -870,9 +882,13 @@ cmd_rm() {
             if [ ! -f "$d/.env" ] && [ ! -d "$d/configs" ] && [ ! -d "$d/mysql" ]; then
                 continue
             fi
-            args=(--)
+            args=()
             [ "$keep_branch" = 1 ] && args+=(--keep-branch)
             [ "$keep_db" = 1 ] && args+=(--keep-db)
+            # `--` ends option parsing, so it may only precede a name that begins with '-'; handing it
+            # the keep flags instead made `rm --all --keep-branch` die as "got '--keep-branch' and
+            # '--keep-db'" (the literal branch reads the first flag as the name).
+            case "$n" in -*) args+=(--) ;; esac
             args+=("$n")
             cmd_rm "${args[@]}"
         done
@@ -904,7 +920,7 @@ cmd_rm() {
         fi
     fi
 
-    [ "$keep_db" = 1 ] || root_rm "/src/stacks/$name/mysql"
+    [ "$keep_db" = 1 ] || root_rm "/src/stacks/active/$name/mysql"
     # The client's screenshots/clips are evidence in the same sense Server.log is, so they are kept
     # with it; the 126 GB reflinked tree and the Wine prefix are disposable.
     local evidence=""
@@ -914,6 +930,8 @@ cmd_rm() {
     # verification needs *after* the stack is gone (this used to delete it, which
     # cost us a slice's run evidence once).
     if [ -d "$dir/logs" ]; then
+        # The archive goes beside stacks/active/, never inside it: it must outlive the teardown, and
+        # nothing that reaps stacks/active/ may ever walk into it.
         local kept="./stacks/$name-logs-$(date +%Y%m%d-%H%M%S)"
         mv "$dir/logs" "$kept" && info "logs kept: $kept"
         if [ -n "$evidence" ]; then
@@ -928,7 +946,7 @@ cmd_rm() {
     rm -rf "$dir" 2>/dev/null || true
     if [ -d "$dir" ]; then
         info "removing $dir with the helper container (root-owned)"
-        root_rm "/src/stacks/$name" || true
+        root_rm "/src/stacks/active/$name" || true
     fi
     if [ -d "$dir" ]; then
         printf "error: %s survived the teardown - remove it with:\n    sudo rm -rf '%s'\n" \

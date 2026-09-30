@@ -37,6 +37,9 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STACKS="$ROOT/stacks"
+# Live slice stacks live under stacks/active/ (stack.sh's ACTIVE): every slice this script addresses is
+# found through $ACTIVE, while the archives, the templates and the tracked compose files stay in $STACKS.
+ACTIVE="$STACKS/active"
 # The bnet client always talks to BattlenetPort 1119; the world port and the LoginREST URL come from
 # the server's own answers (auth.realmlist / LoginREST.*), which stack.sh points at the same stack.
 LIVE_PORTAL="${LIVE_PORTAL:-192.168.1.120}"
@@ -49,7 +52,7 @@ usage() { /usr/bin/sed -n '3,/^set -euo/p' "${BASH_SOURCE[0]}" | /usr/bin/sed 's
 
 slice="${1:-}"; shift || true
 case "$slice" in ""|-h|--help|help) usage; exit 0;; esac
-ENVF="$(printf '%s/%s/.env' "$STACKS" "$slice")"
+ENVF="$(printf '%s/%s/.env' "$ACTIVE" "$slice")"
 [ -f "$ENVF" ] || die "no slice '$slice' (./stack.sh list)"
 CONTAINER="wow-$slice-client"
 docker inspect "$CONTAINER" >/dev/null 2>&1 || die "slice '$slice' has no client container (create it with ./stack.sh new $slice --with-client)"
@@ -58,7 +61,7 @@ docker inspect "$CONTAINER" >/dev/null 2>&1 || die "slice '$slice' has no client
 set -a; . "$ENVF"; set +a
 CDIR="$ROOT/${CLIENT_DIR#./}"                 # the slice's game tree, as the host sees it
 SDIR="$ROOT/${CLIENT_STATE_DIR#./}"           # launcher log + wine state
-EDIR="$STACKS/$slice/client-evidence"         # screenshots, clips, dumps
+EDIR="$ACTIVE/$slice/client-evidence"         # screenshots, clips, dumps
 LOGS="$CDIR/_retail_/Logs"
 RES="${CLIENT_RESOLUTION:-1280x720}"
 PORTAL="${CLIENT_PORTAL:-127.0.0.1}"
@@ -819,9 +822,9 @@ evidence)
             grep -E "$re" "$x" 2>/dev/null | tail -20 || true
             printf '\n```\n\n'
         done
-        printf '## server side\n\n- server log:   ./stack.sh logs %s  (or stacks/%s/logs/worldserver/Server.log)\n' "$slice" "$slice"
+        printf '## server side\n\n- server log:   ./stack.sh logs %s  (or stacks/active/%s/logs/worldserver/Server.log)\n' "$slice" "$slice"
         printf -- '- bot/finder state: ./stack.sh db %s "SELECT * FROM lfg_data"\n' "$slice"
-        printf -- '- the byte the server sent: grep "SMSG_LFG_PROPOSAL_UPDATE" stacks/%s/logs/worldserver/Server.log\n' "$slice"
+        printf -- '- the byte the server sent: grep "SMSG_LFG_PROPOSAL_UPDATE" stacks/active/%s/logs/worldserver/Server.log\n' "$slice"
     } >> "$out"
     printf '%s\n' "$out"
     ;;

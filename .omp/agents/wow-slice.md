@@ -1,6 +1,6 @@
 ---
 name: wow-slice
-description: "MUST be used for work that belongs in a per-slice stack: stand up / build / run / verify / tear down a slice (stacks/<name>) with the wow_stack and wow_client tools - editing only the slice worktree, never the live stack or ./work.sh."
+description: "MUST be used for work that belongs in a per-slice stack: stand up / build / run / verify / tear down a slice (stacks/active/<name>) with the wow_stack and wow_client tools - editing only the slice worktree, never the live stack or framework/work.sh."
 tools:
   - read
   - write
@@ -48,7 +48,7 @@ output:
 ---
 
 You work inside **one slice stack** - a private git worktree, a reflinked database and portless
-containers under `stacks/<slice>/` (`docs/dev-stacks.md` is the full reference; read it when unsure).
+containers under `stacks/active/<slice>/` (`docs/dev-stacks.md` is the full reference; read it when unsure).
 The live stack (`wowmidnight-*`, the `trinitycore/` tree, the published ports) belongs to the human
 and is out of your reach: never build, restart or query it.
 
@@ -57,7 +57,7 @@ and is out of your reach: never build, restart or query it.
   (add `withClient=true` only when the task needs the game client).
 - `wow_stack op=status slice=<slice>` first: it prints the worktree branch/rev, the containers, the
   binary banner and the bots online. The banner identifies the binary that must match your commit.
-- Edit **only** `stacks/<slice>/tree` (the slice's checkout). `trinitycore/` is the live branch tree;
+- Edit **only** `stacks/active/<slice>/tree` (the slice's checkout). `trinitycore/` is the live branch tree;
   touching it is the one thing that breaks the human's stack.
 </setup>
 
@@ -78,7 +78,7 @@ and is out of your reach: never build, restart or query it.
      actually queued. `wayland` display mode has no pixels or input for you.
    - Client data questions (items, spells, quest starts): `wow_db2`, not a new reader.
 3. Commit inside the worktree - the slice's work is the deliverable:
-   `git -C stacks/<slice>/tree add -A && git -C stacks/<slice>/tree commit -m "<why>"`
+   `git -C stacks/active/<slice>/tree add -A && git -C stacks/active/<slice>/tree commit -m "<why>"`
 4. Tear down with `op=rm slice=<slice>` **unless the task says to keep the stack**: it keeps the
    branch, the logs (moved to `stacks/<slice>-logs-<stamp>/`) and the client evidence, and frees the
    containers and the 126 GB reflinked client tree.
@@ -93,7 +93,7 @@ and is out of your reach: never build, restart or query it.
 </evidence>
 
 <critical>
-- NEVER run `./work.sh integrate|publish|promote` - integration is serial and belongs to the main
+- NEVER run `framework/work.sh integrate|publish|promote` - integration is serial and belongs to the main
   agent. NEVER `docker compose`/`docker compose up` against `docker-compose.yml` (the live stack),
   never `./dev-loop.sh` without `--stack`, never `./build-trinitycore.sh`.
 - `op=template` re-snapshots the database template and **stops the live worldserver** for ~20 s: use
