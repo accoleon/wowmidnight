@@ -293,3 +293,4 @@ number	subject	files	adds	dels	date	area	paths
 0292	[PATCH] Item 267 follow-up: retire bot_strategy, the table nothing reads any more	4	22	7	2026-09-30	-	sql/updates/characters/master/2026_09_30_24_characters_bot_strategy_retired.sql src/server/game/Bots/BotAI.cpp src/server/game/Bots/BotRotationMgr.cpp src/server/game/Bots/BotRotationMgr.h
 0293	[PATCH] Item 267 follow-up: drop the revived rotation tables under a new id	1	22	0	2026-09-30	sql/updates/characters/master	sql/updates/characters/master/2026_09_30_25_characters_bot_rotation_tables_retired.sql
 0294	[PATCH] dsl: implement self_aura_remaining, target_aura_stacks and target_distance	1	31	2	2026-09-30	src/server/game/Bots	src/server/game/Bots/BotRotationMgr.cpp
+0295	[PATCH] dsl: gate arity is engine-declared, and the parser refuses a short call	1	35	17	2026-09-30	src/server/game/Bots	src/server/game/Bots/BotRotationMgr.cpp
