@@ -122,8 +122,8 @@ boot applied that batch's world/characters SQL (see the Database row).
 
 | Component | Status |
 |---|---|
-| Source (`trinitycore/`) | ✅ `origin/master` `edabc454d0`; framework on `bots` `94318f28179a`, a **291-patch** series that applies cleanly |
-|Image / live `worldserver`|✅ `trinitycore/trinitycore:local`, rebuilt and re-stood 2026-09-30 from the series (the item-267 promote) — **verified by `worldserver --version`**: the live banner reads `TrinityCore rev. 94318f28179a 2026-09-30 10:12:58` (bots branch), i.e. **image == live == the branch tip == the 291-patch series**; `RestartCount 0` on both trinitycore services, which carry **`restart: always`** so a dockerd kill revives them (see Traps)|
+| Source (`trinitycore/`) | ✅ `origin/master` `edabc454d0`; framework on `bots` `80f245584e31`, a **293-patch** series that applies cleanly |
+|Image / live `worldserver`|✅ `trinitycore/trinitycore:local`, rebuilt and re-stood 2026-09-30 from the series (the item-267 promote and its two follow-ups) — **verified by `worldserver --version`**: the live banner reads `TrinityCore rev. 80f245584e31 2026-09-30 10:29:18` (bots branch), i.e. **image == live == the branch tip == the 293-patch series**; `RestartCount 0` on both trinitycore services, which carry **`restart: always`** so a dockerd kill revives them (see Traps)|
 | Per-slice stacks (parallel agents) | ✅ `./stack.sh` + `./dev-loop.sh --stack` + `./work.sh integrate\|promote` (`docs/dev-stacks.md`) — portless, btrfs-reflinked DB clones |
 | Client slice | ✅ a slice can run a **headless game client** on its own server (item 190/192; `skill://wow-client-slice`); the `sway` mode's keys go through `keyinject` (the compositor's virtual-keyboard protocol with a real evdev keymap, built into `trinitycore/wowclient:local`) — **never** through a uinput device (see Traps and `docs/client-input-isolation.md`) |
 | Client-data queries | ✅ `dev-tools/wowdb2` + the `wow_db2` tool: 374 DB2 layouts, drift-checked |
