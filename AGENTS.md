@@ -442,6 +442,17 @@ the run silently uses the proximity pack finder and is not the live stack's beha
 - **Extraction mask:** use `mapextractor … -e 15` (dbc + maps + cameras + gt). `-e 13` extracts
   **cameras and gt only** and leaves `data/dbc` empty — after any manual extraction check
   `find data/dbc -type f | wc -l` (expect 1125) before restarting the server.
+- **An mmap/vmap tile's name is the *server's* index, not `32 - x/533`.** Compute it the way the code does
+  before concluding anything about missing tiles or extraction coverage: `coord = trunc((v - SIZE_OF_GRIDS/2)
+  / SIZE_OF_GRIDS + 32 + 0.5)` (`GridDefines.h:160-177`, `CENTER_GRID_OFFSET = SIZE_OF_GRIDS/2 = 266.67`),
+  then `gx = 63 - coord(x)`, `gy = 63 - coord(y)` (`TerrainMgr.cpp:857-861`). The naive form is off in every
+  tile and reads as "the data is offset by a tile": on 2026-09-29 that slip produced a whole wrong theory
+  ("map 34's vmaps are misplaced") before the correct formula put the instance's own spawns (x≈103-180,
+  y≈40-124) and the run's failing point `(56.7, 0.6)` in `0034_31_31`, its real 82 988-byte tile. Two more
+  facts that follow: `mmaps_generator <mapId>` is **byte-identical** over unchanged vmaps and prints
+  `Discovering tiles... found N` **from the vmaps**, so re-running it can never add a tile; and an instance
+  map whose `.tilelist` is a **zero grid** (WMO-only — 351 of 1 079 maps) is normal, not a broken extraction.
+  A re-run of stages 2+3 against the current client reproduced all 28 460 vmtile names exactly.
 - **Bots are ordinary saved characters** with their own game account (`<bnetId>#1`, `#2`, … under the
   shared `Bot.Test.Email` bnet account; `EnsureBotGameAccount` reuses an existing/empty one), so they
   survive restarts; only the in-memory sessions are recreated when `Bot.Enabled` starts.

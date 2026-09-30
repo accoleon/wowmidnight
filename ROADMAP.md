@@ -65,6 +65,22 @@ plus the documented recovery command** (a systemd `up` timer was declined) · th
 servers are reaped** (`gracious-bee` refused — it is the server this session runs under) · item **234 is
 landed as-is and re-scoped** to the maps the 75 delivered ids miss.
 
+**Decided 2026-09-29 (sixth batch, the round after item 241's verdict — ledger
+`local://decisions-2026-09-29-e.md`):** with the extraction proven complete (a stages-2+3 re-run against the
+current client reproduced all 28 460 vmtile names, and the server's own tile index puts map 34's content in
+its real tile), **the pathfinder symptom is re-diagnosed in one live slice** — the `mmaps.tiles`/`maps`
+loggers on, the compiled Stockade guide imported, every failure coordinate mapped to its tile with a
+per-failure verdict (dispatched to `wow-slice` as `nodewalk`); and the **entrance-vs-guide-start gap on 24 of
+the 48 trigger maps gets its own row** (item 242, with the measured table) rather than folding into item 234.
+
+**Item 240 is closed and item 241 corrected, both by measurement (2026-09-29 night).** 240: every one of the
+48 maps resolves through the patch-0225 trigger row, so the vanished 47-map `lfg_dungeon_template` file costs
+nothing. 241: the "mmap extraction coverage gap" premise is **withdrawn** — `mmaps_generator 34` reproduces
+the four tiles byte-identically and reports `Discovering tiles... found 4` from the vmaps, stages 2+3 produce
+the identical vmtile name set, and the tile index (server-side `63 - trunc((v - 266.667)/533.333 + 32 + 0.5)`)
+puts the instance's own spawns and the failing point `(56.7, 0.6)` in `0034_31_31`, a real 82 988-byte tile —
+so there was nothing to extract, renumber or swap.
+
 **Decided 2026-09-29 (third batch)** (the proc scope, the heal swap policy and skyriding — rounds 9-11):
 `2` the proc stream is **do it all, staged** - A+B → C → D, stefalwow's 12.1 model as the base and
 **wowhead for any id or number our data lacks**, promoted per stage (r20/r23) · `207`'s swap policy is **C**
