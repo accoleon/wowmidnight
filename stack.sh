@@ -386,6 +386,10 @@ cmd_new() {
     local name="${1:-}"; shift || true
     [ -n "$name" ] || die "usage: stack.sh new <name> [--bots N] [--max M] [--branch B] [--from REV] [--clone-data] [--with-bnetserver] [--with-client]"
     case "$name" in wowmidnight|wow-*) die "pick a slice name that is not the main stack ('$name')";; esac
+    # A flag is not a name. Without this, `stack.sh new --help` (a usage probe) creates a slice
+    # literally named '--help' and boots a worldserver and a db for it - one did on 2026-09-30.
+    # `rm` deliberately keeps accepting such a name, because that is the only way to reap one.
+    case "$name" in -*) die "a slice name cannot start with '-' ('$name') - for usage run './stack.sh help'";; esac
 
     local bots=2 max=4 branch="slice/$name" from="bots" clone_data=0 with_bnet=0 with_client=0 client_display=headless
     while [ $# -gt 0 ]; do
