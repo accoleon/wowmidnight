@@ -26,9 +26,13 @@ add     := mul ( ('+' | '-') mul )*
 mul     := atom ( ('*' | '/') atom )*
 atom    := '(' expr ')' | gate | number | symbol
 gate    := NAME | NAME '(' arg {',' arg} ')'
-action  := 'cast' id [target] | 'pet_cast' id [target] | 'start_attack'
-target  := 'victim' | 'untaunted' | 'interruptible' | 'kick' | 'lowest_ally'
-         | 'lowest_mana_ally' | 'group_tank' | 'self' | 'focus'
+action  := 'cast' id [target] | 'pet_cast' id [target]
+         | 'cast_at' id 'at' target                 # the position form; the evaluator
+                                                    # falls back to 'cast' with no position
+         | 'start_attack' target ('else' target)*    # an ordered chain; the first available wins
+target  := 'victim' | 'current_target' | 'untaunted' | 'interruptible' | 'kick'
+         | 'lowest_ally' | 'lowest_mana_ally' | 'group_tank' | 'attacker'
+         | 'nearby_enemy' | 'self' | 'focus'
 ```
 
 * A bare gate in a boolean position is truthiness (`in_combat`, `knows(871)`, `has_aura(12975)`).
@@ -82,8 +86,11 @@ by grep (AGENTS.md's mining trap). Each `Apl_*.cpp` is a file-static
 2. **`--dsl`** — *built 2026-09-30*: translate every rule to the DSL, validate every emitted spell id
    against the client's `SpellName` DB2 (`--spell-names`), write one `.dsl` per clean spec plus
    `refusals.md` (per spec: rules mapped, and every refusal with its reason) and `spell-ids.txt`.
-   Measured on the family: **34 spec units, 608 rules mapped / 350 refused**; the template
-   `Apl_Warrior_Protection` maps **28 of 31** rules. The id validator reproduces the mine's own claim
+   Measured on the family: **39 spec units, 1 086 rules seen (the inventory's own total - the two
+   agree), 771 mapped / 315 refused**; the template `Apl_Warrior_Protection` maps **all 31** rules
+   and is the one spec published. (`CLASS_DEATH_KNIGHT`/`CLASS_DEMON_HUNTER` are spelled with an
+   underscore where the other eleven are not - five spec units were silently absent from the report
+   until the class lookup normalised that.) The id validator reproduces the mine's own claim
    (401150, the bogus Avatar id, is absent) and finds **five more ids absent from 69933**
    (121411, 152173, 152262, 196937, 203538 — each confirmed by the server's own `.lookup spell id`
    answering `No spells found!`), which is exactly the drift answer 5 anticipated.
@@ -116,7 +123,7 @@ alone could not see it):
   walker zeroed the running state after a taken return instead of narrowing it, and rendered that
   rule with one disjunct, which this check now fails.
 
-Measured 2026-09-30 across all 34 spec units: **0 fidelity failures, 0 `mapped+refused` mismatches**.
+Measured 2026-09-30 across all 39 spec units: **0 fidelity failures, 0 `mapped+refused` mismatches**.
 
 ## Refusal classes still open (measured 2026-09-30)
 

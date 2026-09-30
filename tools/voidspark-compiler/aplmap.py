@@ -814,7 +814,132 @@ def collect_gates(node, out: set):
 # --------------------------------------------------------------------------------------------
 # Actions.
 # --------------------------------------------------------------------------------------------
-ACTION_RE = re.compile(r"e\s*\.\s*(cast|pet_cast|start_attack)\s*\((.*)\)\s*$", re.S)
+ACTION_RE = re.compile(r"e\s*\.\s*(cast_at|cast|pet_cast|start_attack)\s*\((.*)\)\s*$", re.S)
+
+
+CHAIN_TOKENS = {"victim": "victim", "current_target": "current_target", "target": "victim",
+               "attackers": "attacker", "nearby_enemies": "nearby_enemy"}
+
+
+def target_chain(stmts, unit):
+    """The family's standard target-resolution preamble -> `start_attack a else b else ...`.
+
+    `T t = ctx.bot.victim(); if (t.IsEmpty()) t = ctx.bot.current_target(); if (t.IsEmpty())
+    for (auto const& u : ctx.bot.attackers()) if (u.hp > 0) { t = u.guid; break; } ... if
+    (!t.IsEmpty()) e.start_attack(t);`  - recognised as a whole, refused if the shape differs.
+    """
+    if len(stmts) < 2:
+        return None
+    m = re.match(r"^[\w:<>\*\s]+?\s(\w+)\s*=\s*(ctx\.bot\.\w+\(\))\s*$", stmts[0])
+    if not m:
+        return None
+    var, first = m.group(1), m.group(2)
+    chain, i, last = [first], 1, stmts[-1]
+    if not re.fullmatch(r"if\s*\(\s*!\s*%s\.IsEmpty\(\)\s*\)\s*e\s*\.\s*start_attack"
+                        r"\s*\(\s*%s\s*\)\s*" % (var, var), last):
+        return None
+    while i < len(stmts) - 1:
+        st = stmts[i]
+        scan = re.fullmatch(
+            r"if\s*\(\s*%s\.IsEmpty\(\)\s*\)\s*for\s*\(\s*auto\s+const&\s+\w+\s*:\s*"
+            r"(ctx\.bot\.\w+\(\))\s*\)\s*if\s*\(.*?\)\s*\{\s*%s\s*=\s*\w+\.guid\s*;"
+            r"\s*break\s*;\s*\}" % (var, var), st, re.S)
+        if scan:
+            chain.append(scan.group(1))
+            i += 1
+            continue
+        if re.fullmatch(r"if\s*\(\s*%s\.IsEmpty\(\)\s*\)" % var, st):
+            nxt = stmts[i + 1] if i + 1 < len(stmts) - 1 else None
+            if nxt is None:
+                return None
+            rm = re.fullmatch(r"%s\s*=\s*(ctx\.bot\.\w+\(\))" % var, nxt)
+            if rm:
+                chain.append(rm.group(1))
+                i += 2
+                continue
+            fm = re.fullmatch(
+                r"for\s*\(\s*auto\s+const&\s+\w+\s*:\s*(ctx\.bot\.\w+\(\))\s*\)\s*"
+                r"if\s*\(.*?\)\s*\{\s*%s\s*=\s*\w+\.guid\s*;\s*break\s*;\s*\}" % var,
+                nxt, re.S)
+            if fm:
+                chain.append(fm.group(1))
+                i += 2
+                continue
+            return None
+        rm2 = re.fullmatch(r"if\s*\(\s*%s\.IsEmpty\(\)\s*\)\s*%s\s*=\s*"
+                           r"(ctx\.bot\.\w+\(\))" % (var, var), st)
+        if rm2:
+            chain.append(rm2.group(1))
+            i += 1
+            continue
+        return None
+    toks = []
+    for c in chain:
+        name = c[len("ctx.bot."):].rsplit("(", 1)[0]
+        tok = CHAIN_TOKENS.get(name)
+        if tok is None:
+            return None
+        toks.append(tok)
+    return "start_attack " + " else ".join(toks)
+
+
+def two_arm_action(body, consts, aliases, unit, helpers):
+    """`if (auto const* v = P) e.cast_at(S, v->x,v->y,v->z); else e.cast(S, T);` -> one action.
+
+    Both arms cast the same spell on the same target, so the port carries the position form and
+    the evaluator falls back to a plain cast when the target has no position (user-decided).
+    """
+    m = re.match(r"^if\s*\(\s*auto\s+const\s*\*\s*(\w+)\s*=\s*(.+?)\s*\)\s*"
+                 r"(e\s*\.\s*\w+\s*\(.*?\))\s*;?\s*else\s*(e\s*\.\s*\w+\s*\(.*\))\s*;?$",
+                 body, re.S)
+    if not m:
+        return None
+    aliases = dict(aliases)
+    node = P(tokenize(m.group(2)), consts, aliases, unit, helpers).expr()
+    if node[0] != "gate":
+        return None
+    aliases[m.group(1)] = node
+    out = []
+    for branch in (m.group(3), m.group(4)):
+        am = ACTION_RE.match(branch.strip())
+        if not am:
+            return None
+        args = [a.strip() for a in split_args(am.group(2))]
+        spell = P(tokenize(args[0]), consts, aliases, unit, helpers).expr()
+        if spell[0] != "num":
+            return None
+        out.append((am.group(1), spell[1]))
+    if out[0][1] != out[1][1]:
+        return None
+    target = ""
+    for args_raw in (m.group(3), m.group(4)):
+        inner = ACTION_RE.match(args_raw.strip()).group(2)
+        parts = [a.strip() for a in split_args(inner)][1:]
+        if not parts:
+            continue
+        key = re.sub(r"\s+", "", parts[0]).replace("->guid", "")
+        cands = [key, key.replace("()", ""), key.split(".")[0], key.split("_")[0]]
+        for c in cands:
+            if c in ACTION_TARGETS:
+                target = ACTION_TARGETS[c]
+                break
+            if c in TARGET_ALIASES:
+                target = TARGET_ALIASES[c]
+                break
+        if target:
+            break
+        try:
+            n = P(tokenize(parts[0]), consts, aliases, unit, helpers).expr()
+        except Refusal:
+            n = None
+        if n is not None and n[0] == "gate":
+            name = n[1][:-5] if n[1].endswith("_guid") else n[1]
+            target = TARGET_ALIASES.get(name, name)
+        if target:
+            break
+    if not target:
+        return None
+    return f"cast_at {out[0][1]} at {target}"
 
 
 def translate_action(body: str, consts: dict, aliases: dict, unit: str, helpers=None) -> str:
@@ -823,6 +948,13 @@ def translate_action(body: str, consts: dict, aliases: dict, unit: str, helpers=
     if not stmts:
         raise Refusal("empty action body")
     aliases = dict(aliases)
+    chain = target_chain(stmts, unit)
+    if chain:
+        return chain
+    joined = " ".join(stmts)
+    arm = two_arm_action(joined, consts, aliases, unit, helpers)
+    if arm:
+        return arm
     for st in stmts[:-1]:
         dm = DECL_RE.match(st)
         if dm and not st.startswith(("if", "for", "return", "while")):
@@ -845,6 +977,8 @@ def translate_action(body: str, consts: dict, aliases: dict, unit: str, helpers=
     verb, raw = am.group(1), am.group(2).strip()
     if verb == "start_attack":
         return "start_attack"
+    if verb == "cast_at" and len(split_args(raw)) == 1:
+        raise Refusal("cast_at with no position")
     args = [a.strip() for a in split_args(raw)]
     if not args:
         raise Refusal("emitter with no spell argument")

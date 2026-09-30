@@ -161,10 +161,15 @@ def iter_functions(text):
     return out
 
 CLASS_IDS = {
-    "CLASS_WARRIOR": 1, "CLASS_PALADIN": 2, "CLASS_HUNTER": 3, "CLASS_ROGUE": 4, "CLASS_PRIEST": 5,
-    "CLASS_DEATHKNIGHT": 6, "CLASS_SHAMAN": 7, "CLASS_MAGE": 8, "CLASS_WARLOCK": 9,
-    "CLASS_MONK": 10, "CLASS_DRUID": 11, "CLASS_DEMONHUNTER": 12, "CLASS_EVOKER": 13,
+    "WARRIOR": 1, "PALADIN": 2, "HUNTER": 3, "ROGUE": 4, "PRIEST": 5,
+    "DEATHKNIGHT": 6, "SHAMAN": 7, "MAGE": 8, "WARLOCK": 9,
+    "MONK": 10, "DRUID": 11, "DEMONHUNTER": 12, "EVOKER": 13,
 }
+
+
+def class_id(enum_name: str):
+    """`CLASS_DEATH_KNIGHT` and `CLASS_DEATHKNIGHT` are the same class."""
+    return CLASS_IDS.get(enum_name.replace("CLASS_", "").replace("_", ""))
 
 
 class HelperMap(dict):
@@ -232,7 +237,7 @@ def map_unit(path, text, spell_names=None):
     helpers = HelperMap(funcs, consts, path)
     reg = REGISTER_ROT_RE.search(text)
     spec = consts.get(reg.group(2)) if reg else None
-    cls = CLASS_IDS.get(reg.group(1)) if reg else None
+    cls = class_id(reg.group(1)) if reg else None
     rules, refusals, spells, gates, fidelity = [], [], [], set(), []
     for _arr, triples in parse_rules(text):
         for should, do, label in triples:
