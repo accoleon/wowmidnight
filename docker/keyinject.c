@@ -395,7 +395,8 @@ static void tap_spec(const char *spec)
 
 static void usage(const char *argv0)
 {
-    die("usage: %s [-l layout] [-d press-ms] key <spec>... | type <text>... | sleep <ms>", argv0);
+    die("usage: %s [-l layout] [-d press-ms] [-D inter-key-ms] "
+        "key <spec> | type <text> | sleep <ms>", argv0);
 }
 
 int main(int argc, char **argv)
