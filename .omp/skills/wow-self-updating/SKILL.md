@@ -70,12 +70,14 @@ client.
 
 `Data/` and the addon tree are replaced **wholesale** — the live client is the authority, so an addon
 it gained, updated or removed is reflected here on the next run, and an addon tree the source does not
-have is removed from the copy. That replace necessarily drops the repo's own test addons, so
-immediately afterwards `tools/client-testing/addons` (i.e. `WowTestHarness`) is re-installed over the
-copy — the same source `stack.sh install_client_addons` / `./client.sh <slice> addon install` copy into
-a slice's `Interface/AddOns`. `--check` reports the two addon counts, the `+added -removed` delta and
-whether the harness is present. Other `_retail_/` customisations (`Burralis Game Launcher.exe`,
-`login.txt`) stay untouched — `./client/_retail_/WTF/` in particular, so the account/saved-variables
-state survives a refresh. It prints `btrfs filesystem du` and a `filefrag` sample.
+have is removed from the copy. Nothing is overlaid: `./client` carries no addon of its own, because
+this tree is the *user's* copy (the extraction source and the base a slice's client is cloned from).
+The test addon `WowTestHarness` is **per-slice** — `stack.sh install_client_addons` / `./client.sh
+<slice> addon install` copy `tools/client-testing/addons` into a *slice's* `Interface/AddOns`
+(`skill://wow-client-slice`), never into `./client`. `--check` reports the two addon counts and the
+`+added -removed` delta an update would apply. Other `_retail_/` customisations (`Burralis Game
+Launcher.exe`, `login.txt`) stay untouched — `./client/_retail_/WTF/` in particular, so the
+account/saved-variables state survives a refresh. It prints `btrfs filesystem du` and a `filefrag`
+sample.
 
 ---
