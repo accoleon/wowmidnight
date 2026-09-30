@@ -159,10 +159,18 @@ not 4** (`LFG.h` has a gap at 4 and `LFGMgr::_LoadFromDB` honours only 5 and 6, 
 `LFG state 'none'` and no run is driven at all). The fixture recipe (`fixture.sql`, `grant_go.sql`) is
 in patch 0307.
 
+**And the port (patch 0308):** `slice/healswap232` finished item 232's clock half — the heal swap's
+replacement rung is allowed when its *own* global cooldown ends before the in-flight cast lands. The
+margin had to go **inside the ladder's readiness test** (`BotRotationDsl::Context::Clock`, read by
+`G_Ready`), because a shipped heal rule carries `ready(<spell>)` inside its guard; a post-guard test
+would never see the rung. Both arms ran live on the slice's build: the switch-off arm had zero swap
+lines over a proven damage stream, and the switch-on arm produced the clock-named decline (no more
+`spell 0`) **and a real swap**. The shipped default stays `Bot.Heal.SwapEnabled = 0`.
+
 | Component | Status |
 |---|---|
-| Source (`trinitycore/`) | ✅ `origin/master` `edabc454d0`; framework on `bots` `8f6cc2f5fe10`, a **307-patch** series that applies cleanly (patches 0304-0307 are evidence/docs only, so the image still carries the 303-patch code state — the next code landing promotes once) |
-|Image / live `worldserver`|✅ `trinitycore/trinitycore:local`, rebuilt and re-stood 2026-09-30 from the series (the item-267 promote, its two follow-ups, item 268's gates + arity, then the five parked branches) — **verified by `worldserver --version`**: the live banner reads `TrinityCore rev. 770c0211930c 2026-09-30 11:30:32` (bots branch), i.e. **image == live == the branch tip == the 303-patch series**; `RestartCount 0` on both trinitycore services, which carry **`restart: always`** so a dockerd kill revives them (see Traps)|
+| Source (`trinitycore/`) | ✅ `origin/master` `edabc454d0`; framework on `bots` `b0220614734f`, a **308-patch** series that applies cleanly |
+|Image / live `worldserver`|✅ `trinitycore/trinitycore:local`, rebuilt and re-stood 2026-09-30 from the series (the item-267 promote, its two follow-ups, item 268's gates + arity, the five parked branches, then item 232's port) — **verified by `worldserver --version`**: the live banner reads `TrinityCore rev. b0220614734f 2026-09-30 12:05:12` (bots branch), i.e. **image == live == the branch tip == the 308-patch series**, with the boot's `53 DSL ladder(s) of 606 rule(s) and 0 refused` re-checked on the live rows and `dslcheck --check-engine` at `arity declared on 16 of 79 gate(s)` + `the declared vocabulary agrees`; `RestartCount 0` on both trinitycore services, which carry **`restart: always`** so a dockerd kill revives them (see Traps)|
 | Per-slice stacks (parallel agents) | ✅ `./stack.sh` + `./dev-loop.sh --stack` + `./work.sh integrate\|promote` (`docs/dev-stacks.md`) — portless, btrfs-reflinked DB clones |
 | Client slice | ✅ a slice can run a **headless game client** on its own server (item 190/192; `skill://wow-client-slice`); the `sway` mode's keys go through `keyinject` (the compositor's virtual-keyboard protocol with a real evdev keymap, built into `trinitycore/wowclient:local`) — **never** through a uinput device (see Traps and `docs/client-input-isolation.md`) |
 | Client-data queries | ✅ `dev-tools/wowdb2` + the `wow_db2` tool: 374 DB2 layouts, drift-checked |
