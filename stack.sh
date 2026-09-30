@@ -494,14 +494,16 @@ cmd_new() {
     log "Preparing configs (bot pool $bots/$max${clone_data:+, data cloned})"
     mkdir -p "$dir/configs"
     cp -a "$ROOT/configs/." "$dir/configs/"
-    # The framework's keys live in `bots.conf` (roadmap item 303): ConfigMgr loads every *.conf in the
-    # config *directory* (`-cd /configs`), so the pool size is tuned there and the port in the main file.
+    # The framework's keys live in `configs/bots.d/bots.conf` (roadmap item 303): ConfigMgr loads every
+    # *.conf in the config *directory* (`--config-dir /configs/bots.d`), so the pool size is tuned there
+    # and the port in the main file. The path is `bots.d/`, not the configs root - a bare
+    # `configs/bots.conf` here aborted `stack.sh new` for every slice (2026-09-30).
     sed -i -E \
         -e "s/^Bot\.AutoLogin\.Min *=.*/Bot.AutoLogin.Min = $bots/" \
         -e "s/^Bot\.AutoLogin\.Max *=.*/Bot.AutoLogin.Max = $max/" \
-        "$dir/configs/bots.conf"
+        "$dir/configs/bots.d/bots.conf"
     sed -i -E "s/^WorldServerPort *=.*/WorldServerPort = 0/" "$dir/configs/worldserver.conf"
-    grep -E '^(Bot\.AutoLogin\.(Min|Max))' "$dir/configs/bots.conf" | sed 's/^/  /'
+    grep -E '^(Bot\.AutoLogin\.(Min|Max))' "$dir/configs/bots.d/bots.conf" | sed 's/^/  /'
     grep -E '^WorldServerPort' "$dir/configs/worldserver.conf" | sed 's/^/  /'
 
     # 3b. the headless game client + its Wine prefix, when asked for. Both are reflinked from
