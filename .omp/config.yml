@@ -58,6 +58,19 @@ task:
   # The bundled generic `task` agent plans on its own model, then switches to the cheap one at the
   # first edit (long mechanical tasks: roadmap folds, data batches).
   prewalk: true
+  # Task isolation (decided 2026-09-29, round G): a subagent opting in with `isolated: true` gets its
+  # own CoW copy of the checkout and returns a patch. Enabled for exactly one class of work - the
+  # outer repo's `tools/**`, `dev-tools/**` and `.omp/**`, which a slice may not own (its worktree is
+  # a worktree of the *trinitycore* repo) and where two concurrent writers otherwise clobber hunks in
+  # the single shared checkout. `apply: false` is deliberate: nothing an isolated agent produces
+  # touches the checkout by itself - the patch is reviewed, in keeping with the integrate → publish →
+  # promote gates. Never used for slice work: slices already own a worktree, a reflinked `characters`
+  # DB and portless containers, which isolation cannot provide.
+  isolation:
+    enabled: true
+    merge: patch
+    apply: false
+    commits: generic
 
 # The advisor: a second model reviewing every completed turn. This project's work is
 # high-consequence (C++ in a game server, live DB writes, a patch series others build on) and runs

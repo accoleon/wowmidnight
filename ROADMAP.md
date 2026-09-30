@@ -65,6 +65,20 @@ plus the documented recovery command** (a systemd `up` timer was declined) · th
 servers are reaped** (`gracious-bee` refused — it is the server this session runs under) · item **234 is
 landed as-is and re-scoped** to the maps the 75 delivered ids miss.
 
+**Decided 2026-09-29 (seventh batch, round G — the "what else do you need" round):** `226`+`227`+`221`
+(the pull cluster) runs once the Stockade diagnostic lands · **item 238's decided automation is
+implemented now** — `stack.sh new` imports the compiled guides (`bot_dungeon_guide`/`bot_guide_*` from
+the live DB) and re-imports `bot_rotation` into the slice, then reboots its worldserver once, so the
+silent "fell back to the proximity pack finder" class is gone · **`stack.sh rm` reaps the slice's stray
+processes** (reader-shaped commands whose cwd is inside the slice; two from `slice-dungeonend` survived
+its teardown by hours) · the **compose db-health gate was already present** on both trinitycore services
+(so nothing was changed there — and `depends_on` orders a `compose up`, *not* a daemon restart's
+container order, which is why the bnetserver still raced MySQL; recorded in `AGENTS.md`) · **omp task
+isolation is enabled for tooling subagents only** (`tools/**`, `dev-tools/**`, `.omp/**` — the class a
+slice may not own), with `merge: patch` and **`apply: false`** so nothing touches the checkout by itself;
+unavailable to slice work and never used for it · **the data-provenance skew is left as-is and recorded**
+(`data/maps` 69933 vs `data/vmaps`/`data/mmaps` Sep 23: a re-run reproduced all 28 460 vmtile names).
+
 **Decided 2026-09-29 (sixth batch, the round after item 241's verdict — ledger
 `local://decisions-2026-09-29-e.md`):** with the extraction proven complete (a stages-2+3 re-run against the
 current client reproduced all 28 460 vmtile names, and the server's own tile index puts map 34's content in

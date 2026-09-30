@@ -125,7 +125,7 @@ boot applied that batch's world/characters SQL (see the Database row).
 | worldserver / bnetserver | ✅ running, `worldserver-daemon` **ready**; realm "Trinity" registered |
 | Databases (auth/characters/world/hotfixes) | ✅ auto-updated; auth accepts build **69933** (also 69875/69814) — `auth.realmlist.gamebuild` = 69933, `build_info` carries it. The 2026-09-29 batch applied at boot: world `50`, `60`, `70`-`78`, `80`-`88`, `90`-`95` + characters `80` (each present in its DB's `updates`); the evening promotes then applied world `97`, characters `89` + `90` + `92`, and auth `90` (each in its DB's `updates` - `92` is item 2's Voltaic pair, and the live `bot_rotation` then held 571 `native` + 24 `voidspark` rows). The night promote's boot then applied world `2026_09_30_02`-`2026_09_30_06` (the 48-map entrance triggers, the 42 raid rows, and the three renumbered slices: the frost bindings `_04`, the Stalker row `_05`, the 75 delve/modern entrances `_06`) and characters `2026_09_29_94`-`_96` (glacial spike, the holy-paladin ladder, the Icicles ladder); `world.lfg_dungeon_template` is now **254** rows and `characters.bot_rotation` **599** |
 | Client (`client/`) | ✅ btrfs reflink copy of the live client, **12.1.0.69933** (`./update-client.sh --check`) |
-| Client data | ✅ extracted from 69933: `dbc` (1125 files), `maps`, `vmaps`, `mmaps` (17 GB, 27,856 tiles), `cameras`, `gt`; pre-69933 copies kept as `data/{dbc,cameras,gt}.69814` |
+| Client data | ✅ extracted from 69933: `dbc` (1125 files), `maps`, `vmaps`, `mmaps` (17 GB, 27,856 tiles), `cameras`, `gt`; pre-69933 copies kept as `data/{dbc,cameras,gt}.69814`. **Provenance skew, measured and left as-is (2026-09-29):** `maps/` is Sep 26 (the 69933 client — the `.tilelist` files embed build `0x0001112d` = 69 933) while `vmaps/` and `mmaps/` are Sep 23 (the earlier 69814 set). A re-run of stages 2+3 (`vmap4extractor` + `vmap4assembler`) against the current client produced **28 460 vmtiles with the identical name set** and map 34's real tiles **md5-identical**, so the skew has no observable effect; re-run only when the client changes |
 | Pathfinding | ✅ `mmap.enablePathFinding = 1` |
 | Live login / play test | ✅ Midnight client (Burralis) logs in and enters world; AzerothCore 3.3.5a also OK |
 | Bots online | 23 (`bots list`, 2026-09-29: 23 enabled of 35 rostered; `Bot.Enabled = 1`) |
@@ -262,7 +262,11 @@ keeps a stack for a later follow-up, leaves it *running* with nothing owning it 
 four of them up for 3-16 h (`crashloop`, `dungeonend`, `dungeonguide`, `wlprobe`) and `stacks/` at
 303 GB. `stack.sh list` is the whole inventory (a slice dir without `.env` is not a stack), `rm`
 reaps one and `rm --all` every registered one, and the live stack, `wowmidnight-builder` and any
-slice in flight are the only things that should show up in `docker ps` besides BuildKit.
+slice in flight are the only things that should show up in `docker ps` besides BuildKit. `rm` also
+**reaps the slice's stray processes** — reader-shaped commands (`tail`/`grep`/`watch`/`docker logs`/…)
+whose working directory is inside the slice, which otherwise survive the teardown holding a handle on a
+live log (2026-09-29: two from `slice-dungeonend`, PPID 1, cwd a deleted directory, still up hours
+later). It leaves anything that is not a reader alone, so a shell parked in the directory is safe.
 
 **Integrate and promote with the tools.** `wow-integration` (`.omp/tools/wow-integration.ts`) wraps
 `work.sh integrate`; `wow-promotion` (`.omp/tools/wow-promotion.ts`) wraps `work.sh promote`. Both
@@ -333,7 +337,14 @@ record. Read the *staged diff* (`git diff --cached --stat`, or the file itself) 
 a live subagent may hold, and when it is mid-write, wait for its report instead of staging around it.
 
 **A fresh slice's cloned `characters` DB has an empty `bot_dungeon_guide`** (the template is stale
-there), so a slice that must run the *compiled* dungeon guides has to import them first —
+there), so a slice that must run the *compiled* dungeon guides has to import them first — **as of
+2026-09-29 `stack.sh new` does this itself** (roadmap item 238): it dumps `bot_dungeon_guide`,
+`bot_guide_map`, `bot_guide_next` and `bot_guide_step` from the live `wowmidnight-db` into the slice,
+runs `tools/rotation-compiler/import-rotations.sh` with `DB_CONTAINER=wow-<name>-db`, and restarts the
+slice's worldserver once so `BotGuideMgr`/`BotRotationMgr` read them. Confirm on the slice's first boot
+with `Bot guide manager loaded … 198 dungeon guide(s)` and `Bot rotation manager loaded 2 strategy(ies),
+53 spec ladder(s), 599 step(s), 151 condition(s)`; if either is short, the recipe below still repairs it
+by hand:
 `docker exec wowmidnight-db mysqldump -uroot -ptrinitycore --no-create-info --insert-ignore
 --single-transaction characters bot_dungeon_guide bot_guide_map bot_guide_next bot_guide_step |
 docker exec -i <slice-db> mysql -uroot -ptrinitycore characters` — then restart the worldserver so
@@ -378,7 +389,11 @@ the run silently uses the proximity pack finder and is not the live stack's beha
   **`docker compose restart bnetserver`** — a good boot prints `DatabasePool 'auth' opened successfully`
   and `Added realm "Trinity" at … (port 8185)`. Both trinitycore services now carry
   **`restart: always`** so a daemon kill revives them by itself; the failure is *not* a code fault and
-  `RestartCount` stays 0 through it.
+  `RestartCount` stays 0 through it. Note what the `depends_on: db: condition: service_healthy` gate
+  does and does not do: it orders a `docker compose up` (both trinitycore services already have it),
+  but it is **not** a restart-time guarantee — a daemon restart re-starts containers by policy, in any
+  order, which is why bnetserver can still reach MySQL before it is ready (the recovery above is the
+  answer, not the gate).
 - **A compose re-stand can race its own container removal.** `up -d --force-recreate` can fail with
   `container name … is already in use` while the old container is still being removed — and the name-holder is
   the live container itself, not a slice (check `com.docker.compose.project`/`working_dir` before removing

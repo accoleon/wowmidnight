@@ -559,6 +559,12 @@ EOF
     log "Starting the stack"
     compose "$name" up -d >/dev/null
     wait_healthy "$name"
+
+    # The compiled data first, then one reboot so BotGuideMgr and the rotation manager read it
+    # (roadmap item 238 - a stale characters DB silently uses the proximity pack finder).
+    log "Importing the compiled guides + rotations"
+    import_slice_data "$name"
+    compose "$name" restart worldserver >/dev/null 2>&1 || true
     if [ "$with_client" = 1 ]; then
         # The realm the bnetserver hands the client is read from the slice's own auth DB, and the
         # snapshot inherits the live stack's address - so it must be repointed at this stack's
@@ -698,6 +704,61 @@ cmd_client() { # cmd_client <name> <op...>
 # ---------------------------------------------------------------------------
 # rm: tear a slice down completely
 # ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# The compiled data a run needs (roadmap item 238). A fresh slice's characters DB is a clone of the
+# template, so `bot_dungeon_guide`/`bot_guide_*` are EMPTY and `bot_rotation` is stale there - and a
+# run then silently falls back to the proximity pack finder instead of the compiled guide (measured
+# 2026-09-29: a fresh slice booted `549 step(s)` and `0 dungeon guide(s)`). Imported from the live
+# stack's DB, which is the source of both, before the slice's first real run.
+import_slice_data() { # import_slice_data <name>
+    local name="$1" db="wow-$name-db" guides
+    guides="$(docker exec wowmidnight-db mysql -uroot -ptrinitycore -N -B characters \
+        -e 'SELECT COUNT(*) FROM bot_guide_step' 2>/dev/null || true)"
+    if [ -z "$guides" ]; then
+        info "live db (wowmidnight-db) not answering - skipped the guide import"
+        info "  without it a run in this slice silently uses the proximity pack finder (recipe: AGENTS.md)"
+        return
+    fi
+    if docker exec wowmidnight-db mysqldump -uroot -ptrinitycore --no-create-info --insert-ignore \
+            --single-transaction characters bot_dungeon_guide bot_guide_map bot_guide_next bot_guide_step \
+            | docker exec -i "$db" mysql -uroot -ptrinitycore characters; then
+        info "guides imported from the live DB ($guides live bot_guide_step rows)"
+    else
+        info "guide import FAILED - runs in this slice would fall back to the proximity pack finder"
+    fi
+    if DB_CONTAINER="$db" "$ROOT/tools/rotation-compiler/import-rotations.sh" >/dev/null 2>&1; then
+        info "rotations re-imported into the slice"
+    else
+        info "rotation import failed - see tools/rotation-compiler/import-rotations.sh"
+    fi
+}
+
+# ---------------------------------------------------------------------------
+# Slice processes outlive the containers: a `tail -F logs/worldserver/Server.log | grep ... >
+# evidence/...` monitor an agent left running keeps a handle on a *live* log and nothing stops it
+# (2026-09-29: two from slice-dungeonend, PPID 1, cwd a deleted directory, still up hours later).
+# Kill the ones whose working directory is inside the slice - only reader-shaped commands, so a
+# shell someone happens to have parked in the directory is left alone.
+reap_slice_processes() { # reap_slice_processes <name>
+    local name="$1" dir pid cwd cmd killed=0
+    dir="$(stack_dir "$name")"
+    for pid in $(pgrep -u "$(id -u)" 2>/dev/null || true); do
+        cwd="$(readlink -f "/proc/$pid/cwd" 2>/dev/null || true)"
+        case "$cwd" in "$dir"|"$dir"/*) ;; *) continue ;; esac
+        cmd="$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null || true)"
+        case "$cmd" in
+            *"tail "*|*"grep "*|*"tee "*|*"watch "*|*"stdbuf "*|*"docker logs"*|*"journalctl "*)
+                if kill "$pid" 2>/dev/null; then
+                    info "reaped stray process $pid (cwd $cwd): $(printf '%s' "$cmd" | cut -c1-100)"
+                    killed=$(( killed + 1 ))
+                fi
+                ;;
+        esac
+    done
+    [ "$killed" = 0 ] && info "no stray reader had the slice as its working directory"
+}
+
+# ---------------------------------------------------------------------------
 cmd_rm() {
     local name="" keep_branch=0 keep_db=0 all=0
     while [ $# -gt 0 ]; do
@@ -760,6 +821,7 @@ cmd_rm() {
             mv "$evidence" "$kept/client-evidence" && info "client evidence kept: $kept/client-evidence"
         fi
     fi
+    reap_slice_processes "$name"
     rm -rf "$dir"
     [ -d "$dir" ] && printf '  note: %s still exists\n' "$dir"
     log "Stack '$name' removed"
