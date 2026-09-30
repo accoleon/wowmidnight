@@ -1,0 +1,136 @@
+From 3be66c807e8559dcdc2ae930e5eb464898ad470e Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Wed, 30 Sep 2026 12:36:24 -0700
+Subject: [PATCH] evidence(269a): the derived taunt token live in slice
+ taunt269 - boot 0 refused with the fixture ladders (611 rules), the five
+ per-bot resolves (monk 115546, warrior 355 x3, paladin 62124), and the token
+ cast by the ladder (spell 355 on the victim, ladder line 39); the peel line
+ and the teaching branch are stated as not run, with the reason for each
+
+---
+ docs/evidence/269-derived-taunt-slice.md | 116 +++++++++++++++++++++++
+ 1 file changed, 116 insertions(+)
+ create mode 100644 docs/evidence/269-derived-taunt-slice.md
+
+diff --git a/docs/evidence/269-derived-taunt-slice.md b/docs/evidence/269-derived-taunt-slice.md
+new file mode 100644
+index 0000000000..2ecf81b163
+--- /dev/null
++++ b/docs/evidence/269-derived-taunt-slice.md
+@@ -0,0 +1,116 @@
++# Item 269a — the derived-spell token `taunt`, live in slice `taunt269`
++
++Branch: `slice/taunt269` (worktree `stacks/taunt269/tree`), binary banner
++`TrinityCore rev. b0220614734f+ 2026-09-30 12:05:12 -0700 (slice/taunt269 branch)`.
++Everything below is a verbatim line of the slice's debug-level `Server.log`
++(`stacks/taunt269/logs/worldserver/Server.log`) or of a console/database read of that slice.
++
++## What was run
++
++* `Bot.Rotation.Debug = 1` in the *slice's* `configs/worldserver.conf` (slice-local, not committed).
++* `Bot.AutoLogin.Min/Max = 8` in the same file, so the monk (`Nolen`, guid 12, class 10) and the
++  paladin (`Hadrian`, guid 11, class 2) come online beside the four auto-login bots.
++* Fixture ladder rows **hand-applied to the slice's `characters` DB only** (no fixture SQL is
++  committed anywhere; the block below is the exact text that was run):
++
++```sql
++-- 1. the brief's peel rule, into the native ladders of the specs these bots actually play
++--    (warrior 73 Protection, monk 268 Brewmaster, paladin 70 Retribution, DH 581 Vengeance)
++UPDATE bot_rotation_strategies SET ladder = CONCAT(ladder, CHAR(10), CHAR(10),
++  '# item 269 slice fixture (hand-applied, NOT shipped): the derived taunt token, expression + action position', CHAR(10),
++  'when in_combat and role(tank) and untaunted_enemy and ready(taunt) -> cast taunt untaunted')
++ WHERE name = 'native' AND spec_id IN (73, 268, 70, 581);
++
++-- 2. the no-party fallback proof, warrior Protection only (line 39 in that ladder)
++UPDATE bot_rotation_strategies SET ladder = CONCAT(ladder, CHAR(10),
++  '# item 269 slice fixture B (hand-applied, NOT shipped): the derived token as the action id, no party needed', CHAR(10),
++  'when in_combat and ready(taunt) -> cast taunt victim')
++ WHERE name = 'native' AND spec_id = 73;
++
++-- 3. a hand-written party (trailbot 6 = leader, levelbot 9), so `untaunted_enemy`/`ResolvePeelTarget`
++--    has a group at all; written while the slice was stopped, read back at login
++INSERT INTO `groups` (...) VALUES (1, 6, ...);
++INSERT INTO group_member (guid, memberGuid, memberFlags, subgroup, roles) VALUES (1, 6, 0, 0, 0), (1, 9, 0, 0, 0);
++```
++
++## Arm 1 — the slice boots with the fixtures and refuses nothing
++
++```
++Bot rotation manager loaded 2 strategy(ies), 53 spec ladder(s), 605 step(s), 13 class default(s); 53 DSL ladder(s) of 611 rule(s) and 0 refused; default strategy 'native'
++```
++
++(606 rules before the fixtures, 611 after: five fixture rule lines, none refused. The hand-written
++party is loaded too: `Loaded 1 group definitions in 1 ms` / `Loaded 2 group members in 0 ms`.)
++
++## Arm 2 — the per-class resolution matrix (mandatory, measured without combat)
++
++One line per bot, exactly the shape the brief asks for:
++
++```
++bot Nolen resolves derived spell taunt -> 115546
++bot Trailbot resolves derived spell taunt -> 355
++bot Furybot resolves derived spell taunt -> 355
++bot Hadrian resolves derived spell taunt -> 62124
++bot Botwarrior resolves derived spell taunt -> 355
++```
++
++* `Nolen` is class 10 (monk, primary spec 268 Brewmaster) → **115546**, the documented exception.
++* `Trailbot`/`Furybot`/`Botwarrior` are class 1 (warrior, primary spec 73 Protection) → **355**,
++  `Hadrian` is class 2 (paladin, spec 70) → **62124**: none of those three ids appears anywhere in
++  the source (the only id in the new code is `MONK_PROVOKE`), and the four fixture ladders carry no
++  literal taunt id either:
++
++```
++SELECT spec_id, ladder REGEXP '(^|[^0-9])355([^0-9]|$)' has355, ... WHERE spec_id IN (73, 268, 70)
++spec_id  has355  has115546  has62124
++70       0       0          0
++73       0       0          0
++268      0       0          0
++```
++
++So 355/62124 can only come from the `SkillLineAbility` + `SPELL_EFFECT_ATTACK_ME` walk.
++
++## Arm 3 — the derived token both ways, cast live by a ladder
++
++`ready(taunt)` (expression position) and `cast taunt <target>` (action position) are the two halves
++of the fixture's guard/action pair; the log shows the action firing with the id the resolver
++produced for that bot:
++
++```
++Bot 'Trailbot' [native] rotation cast spell 355 on 'Tainted Nightstalker' (ladder line 39)
++Bot 'Trailbot' [native] rotation cast spell 355 on 'Tainted Black Bear' (ladder line 39)
++Bot 'Trailbot' [native] rotation cast spell 355 on 'Darkwood Treant' (ladder line 39)
++Bot 'Trailbot' [native] rotation cast spell 355 on 'Tainted Screecher' (ladder line 39)
++Bot 'Trailbot' [native] rotation cast spell 355 on 'Doomguard Destroyer' (ladder line 39)
++```
++
++(Line 39 is fixture B; `ready(taunt)` in its guard is what had to be true for the rule to fire, so
++the atom resolves through the same `ResolveDerivedSpellId` the action id does. The cast is behind
++`bot->HasSpell(spellId)`, so the bot also carried the id.)
++
++## What was NOT run (stated plainly)
++
++* **The `peels with ladder spell <id>` line never appeared.** The fixture peel rule (ladder line 38)
++  was parsed and evaluated on every pass, but `untaunted_enemy` (`ResolvePeelTarget`) never resolved
++  for `Trailbot`: it needs a *group*, an enemy attacking another member that this bot holds no
++  threat on, and that enemy inside taunt range. The hand-written party does load
++  (`Loaded 1 group definitions`, `Loaded 2 group members`), and two attempts were made to create
++  the fight — `bots teleport Levelbot <trailbot's position>` (the parked member stood next to the
++  tank's camp un-attacked, `rotation idle: out of combat`), then both bots teleported onto a Tainted
++  Nightstalker camp (`bots teleport Levelbot creature 42337` + `bots teleport Trailbot …`) where
++  both fought, but the member's mob was never the one the tank could peel within range. The token is
++  therefore proven end-to-end by the cheapest firing cast (arm 3) instead of by the peel line.
++* **The runtime teaching branch did not fire, because no pool bot needed it.** `LearnRotationSpells`
++  logs `learned derived rotation spell <id> (…)` when it has to grant the resolved id; it never
++  logged, and the reason is visible in the same log: each bot already carried its class taunt
++  (`bot->HasSpell` true, so the guard before `LearnSpell` short-circuited), which is also why the
++  cast in arm 3 succeeded. The branch is the replacement for the `LearnSpell` the deleted
++  `BotAI::TryTankTaunt` did (and is what a bot below the ability's level, or one whose spellbook
++  lacks it, gets), but it cannot be observed on this pool.
++* **The shaman imbue stretch arm was not run.** No shaman exists in this slice's roster (classes
++  present: warrior, paladin, death knight, rogue, priest, mage, monk, demon hunter, hunter, evoker),
++  and creating and levelling one was outside the run's time box. Part 3's engine half is deleted and
++  unit-checked by inspection only: `GetSpellWeaponEnchants` now reads the spell's own
++  `SPELL_EFFECT_ENCHANT_ITEM_TEMPORARY` effects and nothing else, so `weapon_imbued(33757)` /
++  `weapon_imbued(318038)` — the ids the *root* ladders still name — now read 0 until the root-repo
++  half renames them `334302` / `334294` (the measurement is in the code comment at the deletion).
