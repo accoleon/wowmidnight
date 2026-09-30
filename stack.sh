@@ -18,7 +18,9 @@
 #                                     through winewayland with no X server at all and the agent still
 #                                     gets pixels (grim) and input (wlrctl/keyinject); see
 #                                     docs/dev-stacks.md -> Client slice for its three requirements
-#   ./stack.sh list                        every slice stack and its state
+#   ./stack.sh list                        every slice stack and its state, plus any *unregistered*
+#                                          stack directory under stacks/ (a skeleton with no .env,
+#                                          which `list` used to skip and `rm --all` never reached)
 #   ./stack.sh live                        the LIVE stack: ports, binary, drift
 #   ./stack.sh status <name>               containers, branch, boss of the tree
 #   ./stack.sh client <name> <op...>       the slice's headless game client (forwards to ./client.sh;
@@ -30,7 +32,13 @@
 #   ./stack.sh bots  <name>                the stack's online bots
 #   ./stack.sh up|down <name>              start/stop without destroying
 #   ./stack.sh rm    <name> [--keep-branch] [--keep-db]   tear down cleanly
-#   ./stack.sh rm --all
+#   ./stack.sh rm --all                    every registered stack *and* every unregistered stack
+#                                          directory
+#   ./stack.sh rm -- <name>                a name beginning with '-'. Option parsing would read it
+#                                          as a flag, so `--` ends it and the rest is the name - the
+#                                          same form works for every command that takes a name.
+#                                          (`new` still refuses to *create* one: a slice name cannot
+#                                          begin with '-'.)
 #
 # Everything a slice needs lives under stacks/<name>/ - the git worktree
 # (tree/), its configs, logs, deploy dir and its own reflinked mysql datadir.
@@ -207,6 +215,34 @@ compose() { # compose <name> <compose args...>
 }
 exists() { [ -f "$(env_file "$1")" ]; }
 require_stack() { exists "$1" || die "no stack '$1' (./stack.sh list)"; }
+
+# A stack name is one path component; a leading '-' is allowed (the `--` form addresses it, see the
+# dispatch), but nothing that could escape stacks/ is. `new` refuses to create a '-' name outright.
+valid_stack_name() {
+    case "${1:-}" in
+        ""|.|..) return 1 ;;
+        */*) return 1 ;;
+    esac
+    return 0
+}
+
+# Stack *skeletons* with no .env: the layout `new` makes (configs/, mysql/, and later logs/) but no
+# stack the tool can address. `list` skipped these and `rm --all` only walked the ones with a .env,
+# so one could sit there with its containers running and be invisible to every command - which is
+# how `stack.sh new --help` (a usage probe read as a slice name) left a crashed-looping worldserver
+# up for eight hours on 2026-09-30. Templates and the `*-logs-*` archives are not skeletons.
+orphan_stack_dirs() {
+    local d n
+    shopt -s nullglob
+    for d in "$STACKS"/*/; do
+        n="$(basename "$d")"
+        case "$n" in db-template|client-template|*-logs-[0-9]*) continue ;; esac
+        [ -f "$d/.env" ] && continue
+        { [ -d "$d/configs" ] || [ -d "$d/mysql" ]; } || continue
+        printf '%s\n' "$n"
+    done
+    shopt -u nullglob
+}
 
 wait_healthy() { # wait_healthy <name> [timeout]
     local name="$1" t="${2:-180}" started; started=$(date +%s)
@@ -649,6 +685,20 @@ cmd_list() {
     else
         printf '\ntemplate: none (./stack.sh template)\n'
     fi
+
+    # A stack skeleton nobody owns is still consuming disk and possibly running containers; say so,
+    # with the command that removes it (the `--` matters when its name begins with '-').
+    local orphans; orphans="$(orphan_stack_dirs)"
+    if [ -n "$orphans" ]; then
+        printf '\nunregistered stack directories (no .env - no command could address these):\n'
+        local n size c
+        while IFS= read -r n; do
+            size="$(du -sh "$STACKS/$n" 2>/dev/null | cut -f1)"
+            c="$(docker ps -a --filter "name=^wow-$n-" --format '{{.Names}}' 2>/dev/null | tr '\n' ' ')"
+            printf '  %-20s %-6s containers: %s\n' "$n" "${size:-?}" "${c:-none}"
+            printf '  %-20s reap: ./stack.sh rm -- %s\n' "" "$n"
+        done <<< "$orphans"
+    fi
 }
 
 cmd_status() {
@@ -787,31 +837,50 @@ reap_slice_processes() { # reap_slice_processes <name>
 
 # ---------------------------------------------------------------------------
 cmd_rm() {
-    local name="" keep_branch=0 keep_db=0 all=0
+    local name="" keep_branch=0 keep_db=0 all=0 literal=0
     while [ $# -gt 0 ]; do
+        if [ "$literal" = 1 ]; then
+            [ -n "$name" ] && die "rm takes one name (got '$name' and '$1')"
+            name="$1"; shift; continue
+        fi
         case "$1" in
+            --) literal=1 ;;
             --all) all=1 ;;
             --keep-branch) keep_branch=1 ;;
             --keep-db) keep_db=1 ;;
-            -*) die "unknown option for rm: $1" ;;
+            -*) die "unknown option for rm: $1
+     a stack whose name begins with '-' is addressed as: ./stack.sh rm -- $1" ;;
             *) name="$1" ;;
-        esac; shift
+        esac
+        shift
     done
 
     if [ "$all" = 1 ]; then
+        # Registered stacks *and* the unregistered skeletons: the second set is the one that used to
+        # survive every reap, because this loop walked only the directories that carry a .env.
         shopt -s nullglob
         local dirs=("$STACKS"/*/); shopt -u nullglob
+        local d n args
         for d in "${dirs[@]}"; do
-            local n; n="$(basename "$d")"
-            [ "$n" = "db-template" ] && continue
-            [ -f "$d/.env" ] && cmd_rm "$n"
+            n="$(basename "$d")"
+            case "$n" in db-template|client-template|*-logs-[0-9]*) continue ;; esac
+            if [ ! -f "$d/.env" ] && [ ! -d "$d/configs" ] && [ ! -d "$d/mysql" ]; then
+                continue
+            fi
+            args=(--)
+            [ "$keep_branch" = 1 ] && args+=(--keep-branch)
+            [ "$keep_db" = 1 ] && args+=(--keep-db)
+            args+=("$n")
+            cmd_rm "${args[@]}"
         done
         return
     fi
 
     [ -n "$name" ] || die "usage: stack.sh rm <name>|--all [--keep-branch] [--keep-db]"
-    require_stack "$name"
+    valid_stack_name "$name" || die "not a stack name: '$name' (one path component, no '/')"
     local dir; dir="$(stack_dir "$name")"
+    [ -d "$dir" ] || die "no stack '$name' (./stack.sh list)"
+    [ -f "$dir/.env" ] || info "'$name' is an unregistered stack directory (no .env) - reaping it anyway"
 
     log "Tearing down stack '$name'"
     compose "$name" down --remove-orphans >/dev/null 2>&1 || true
@@ -849,26 +918,42 @@ cmd_rm() {
         fi
     fi
     reap_slice_processes "$name"
-    rm -rf "$dir"
-    [ -d "$dir" ] && printf '  note: %s still exists\n' "$dir"
+    # The daemon creates a stack's bind-mount targets (configs/, logs/, mysql/) as root, so a
+    # skeleton is not always removable as this user. Retry through the helper container, and if even
+    # that fails, fail: reporting a stack removed while its directory survives is how a leftover
+    # becomes invisible in the first place.
+    rm -rf "$dir" 2>/dev/null || true
+    if [ -d "$dir" ]; then
+        info "removing $dir with the helper container (root-owned)"
+        root_rm "/src/stacks/$name" || true
+    fi
+    if [ -d "$dir" ]; then
+        printf "error: %s survived the teardown - remove it with:\n    sudo rm -rf '%s'\n" \
+            "$dir" "$dir" >&2
+        exit 1
+    fi
     log "Stack '$name' removed"
 }
 
+# ---------------------------------------------------------------------------
+# `--` immediately after the sub-command ends its option parsing, so a stack whose name begins with
+# '-' is addressable everywhere a name is taken (`./stack.sh logs -- --weird worldserver`). Paid here
+# rather than in each command. `new` is deliberately excluded: it must never *create* such a name.
 # ---------------------------------------------------------------------------
 case "${1:-}" in
     template) shift; cmd_template "$@" ;;
     new)      shift; cmd_new "$@" ;;
     list)     shift; cmd_list "$@" ;;
     live)     shift; cmd_live "$@" ;;
-    status)   shift; cmd_status "${1:?usage: stack.sh status <name>}" ;;
-    bots)     shift; cmd_bots "${1:?usage: stack.sh bots <name>}" ;;
-    logs)     shift; cmd_logs "${1:?usage: stack.sh logs <name> [worldserver|db]}" "${2:-worldserver}" ;;
-    console)  shift; cmd_console "${1:?usage: stack.sh console <name>}" ;;
-    exec)     shift; cmd_exec "${1:?usage: stack.sh exec <name> <cmd...>}" "${@:2}" ;;
-    db)       shift; cmd_db "${1:?usage: stack.sh db <name> \"<sql>\"}" "${@:2}" ;;
-    up)       shift; cmd_up "${1:?usage: stack.sh up <name>}" ;;
-    down)     shift; cmd_down "${1:?usage: stack.sh down <name>}" ;;
-    client)   shift; cmd_client "$@" ;;
+    status)   shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_status "${1:?usage: stack.sh status <name>}" ;;
+    bots)     shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_bots "${1:?usage: stack.sh bots <name>}" ;;
+    logs)     shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_logs "${1:?usage: stack.sh logs <name> [worldserver|db]}" "${2:-worldserver}" ;;
+    console)  shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_console "${1:?usage: stack.sh console <name>}" ;;
+    exec)     shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_exec "${1:?usage: stack.sh exec <name> <cmd...>}" "${@:2}" ;;
+    db)       shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_db "${1:?usage: stack.sh db <name> \"<sql>\"}" "${@:2}" ;;
+    up)       shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_up "${1:?usage: stack.sh up <name>}" ;;
+    down)     shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_down "${1:?usage: stack.sh down <name>}" ;;
+    client)   shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_client "$@" ;;
     rm)       shift; cmd_rm "$@" ;;
     ""|-h|--help|help) usage ;;
     *) die "unknown command '$1' (./stack.sh help)" ;;
