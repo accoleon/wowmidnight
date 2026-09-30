@@ -453,6 +453,11 @@ the run silently uses the proximity pack finder and is not the live stack's beha
   `Discovering tiles... found N` **from the vmaps**, so re-running it can never add a tile; and an instance
   map whose `.tilelist` is a **zero grid** (WMO-only — 351 of 1 079 maps) is normal, not a broken extraction.
   A re-run of stages 2+3 against the current client reproduced all 28 460 vmtile names exactly.
+  The two forms in circulation are the *same* map, which is worth stating so it is not re-litigated:
+  `63 - int((x - 266.66667)/533.33333 + 32.5)` ≡ `floor((17066.66667 - x)/533.33333)` for `x ≥ -17066`
+  (both give 31 for the Stockade's x≈103). Verified landings: map 34's spawns and the failing point
+  `(56.7, 0.6)` → `0034_31_31` (82 988 B, real) · Gnomeregan → `0090_33_32` (17 332 B) · Azure Vault →
+  `2515_42_30` (293 576 B) · The Rookery → `2648_26_35` (2 029 976 B).
 - **Bots are ordinary saved characters** with their own game account (`<bnetId>#1`, `#2`, … under the
   shared `Bot.Test.Email` bnet account; `EnsureBotGameAccount` reuses an existing/empty one), so they
   survive restarts; only the in-memory sessions are recreated when `Bot.Enabled` starts.
