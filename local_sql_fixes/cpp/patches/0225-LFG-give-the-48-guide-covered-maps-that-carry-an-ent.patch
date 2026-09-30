@@ -1,0 +1,353 @@
+From 69ecd5e480c253e23511d72fb9c49a066b7b0719 Mon Sep 17 00:00:00 2001
+From: omp slice <omp@local>
+Date: Tue, 29 Sep 2026 17:11:03 -0700
+Subject: [PATCH] LFG: give the 48 guide-covered maps that carry an entrance
+ world_safe_locs row an areatrigger_teleport row to it (roadmap item 154,
+ entrances)
+
+The finder's fallback (LFGMgr::LoadLFGDungeons -> ObjectMgr::GetMapEntranceTrigger) resolves
+a map's entrance from areatrigger_teleport.PortLocID -> world_safe_locs, and none of these 48
+maps had such a row, so 87 of the 198 guide-covered maps were locked out of every finder pool
+(291 of the 1210 lockout lines at the slice's baseline).  One row per map - a real client
+AreaTrigger DB2 id (ContinentID 0, unused by the table) plus the map's entrance world-safe -
+fixes the same fallback that Player::GetDungeonEntrance (0214's revive rung), GetInstanceEntrance's
+third rung and '.go instance' read.  Measured in this slice: 1210 -> 919 lockout lines, all 48
+maps at 0, no new line, areatrigger_teleport 344 -> 392.
+---
+ ..._30_02_world_dungeon_entrance_triggers.sql | 327 ++++++++++++++++++
+ 1 file changed, 327 insertions(+)
+ create mode 100644 sql/updates/world/master/2026_09_30_02_world_dungeon_entrance_triggers.sql
+
+diff --git a/sql/updates/world/master/2026_09_30_02_world_dungeon_entrance_triggers.sql b/sql/updates/world/master/2026_09_30_02_world_dungeon_entrance_triggers.sql
+new file mode 100644
+index 0000000000..f2b6c41f7a
+--- /dev/null
++++ b/sql/updates/world/master/2026_09_30_02_world_dungeon_entrance_triggers.sql
+@@ -0,0 +1,327 @@
++--
++-- World data: the Dungeon Finder entrance of the 48 guide-covered maps that already carry an
++-- entrance `world_safe_locs` row, wired through the loader's own areatrigger fallback.
++-- Roadmap item 154 (entrances) - the data-only half of "author all 87".
++--
++-- THE GAP. `LFGMgr::LoadLFGDungeons` gives a specific finder entry its teleport target from the
++-- `lfg_dungeon_template` row carrying that entry's `dungeonId`, and only when no such row exists
++-- (or it is all-zero) does it fall back to `sObjectMgr->GetMapEntranceTrigger(dungeon.map)`
++-- (LFGMgr.cpp:300-330). With neither, it logs, per entry,
++--
++--   Failed to load dungeon The Rookery (Id: 2637), cant find areatrigger for map 2648; ...
++--
++-- and leaves the id out of every pool, so the dungeon draws locked (roadmap item 92). The same
++-- fallback is the third rung of `Player::GetInstanceEntrance` (Player.cpp:18694) and the whole of
++-- `Player::GetDungeonEntrance` (Player.cpp:20411, patch 0214's revive-at-the-entrance), and
++-- `GetGoBackTrigger`'s sibling scan answers `.go instance` (cs_go.cpp:502). One row here therefore
++-- fixes the map's entrance for all of them, not only for the finder's coordinates.
++--
++-- THE MECHANISM, in the loader's own terms (`ObjectMgr::LoadAreaTriggerTeleports`, ObjectMgr.cpp:7095).
++-- `SELECT ID, PortLocID FROM areatrigger_teleport` is validated twice: `ID` against the client's
++-- `AreaTrigger` DB2 (`sAreaTriggerStore.LookupEntry`) and `PortLocID` against `world_safe_locs`
++-- (`GetWorldSafeLoc`). The store then holds `_areaTriggerStore[ID] = <that world-safe>`, and
++-- `GetMapEntranceTrigger(map)` scans it for the first entry whose
++-- `Loc.GetMapId() == map` with `sAreaTriggerStore.HasRecord(ID)`. Two consequences decide this file:
++--   * the destination map, coordinates and orientation come from the WORLD-SAFE, never from the
++--     trigger id (`Loc` is the `WorldSafeLocsEntry`), so `PortLocID` is the entire payload;
++--   * the id only has to be a REAL client `AreaTrigger` DB2 record that no `areatrigger_teleport`
++--     row owns yet (the table's primary key is `ID`), and it does NOT have to be placed on the map.
++--
++-- THE ID RULE, and why these ids are safe. Each id below is a real record of the client's
++-- `AreaTrigger` DB2 whose own `ContinentID` is 0 - i.e. one the client places on NO map - and which
++-- no existing `areatrigger_teleport` row owns. That matters for two live consumers this table has:
++--   * `MiscHandler.cpp:597` (`HandleAreaTriggerOpcode`) teleports a player who enters the trigger id
++--     the client reports. A record whose `ContinentID` is 0 is never placed in the world, so the
++--     client can never report it: these rows cannot fire in the world by accident.
++--   * `GetGoBackTrigger` requires the DB2 record's own `ContinentID` to equal the instance map
++--     (`atEntry->ContinentID == Map`, ObjectMgr.cpp:7286), so an unplaced id can never be taken for
++--     a map's EXIT trigger.
++-- This is also the convention the existing, working rows use: of the 324 rows whose id is still in
++-- the 12.x DB2, 43 carry `ContinentID 0`, and they are the dungeon links that resolve today - e.g.
++-- trigger 101 -> world_safe_locs 3599 "Stormwind Jail Entrance Target" (map 34, The Stockade) and
++-- triggers 324/523 -> 3613/3619 on map 90 (Gnomeregan). (The other 20 of the 344 existing rows use
++-- ids the 12.x DB2 no longer has; the loader logs "does not exist in AreaTrigger.dbc" for them and
++-- skips them - none of the ids below is one of those.) The 48 are the lowest free ones, assigned in
++-- ascending map order - a rule, not a preference, so the file is reproducible.
++--
++-- WHICH MAPS. The loader's lockout lines (`logs/worldserver/DBErrors.log`, the `sql.sql` logger,
++-- NOT `Server.log`) name 330 maps; 87 of them are maps `bot_dungeon_guide` compiles a guide for
++-- (198 maps). Of those 87, exactly 48 already carry at least one `world_safe_locs` row on the map -
++-- this file's set. The other 39 carry none and need a client measurement (`2026_09_29_98_world_
++-- khaz_algar_lfg_entrances.sql` delivered seven of them plus map 2648, which is in this file's set
++-- because its map does carry one).
++--
++-- MEASURED (slice-entrance-triggers, its own worldserver, 2026-09-30). The slice's world DB was
++-- taken to the state this file must fix: the applied stream below this file's id (newest
++-- `2026_09_29_97_world_boss_spawn_placement.sql`), with 0219's `..._98_...` removed from the slice's
++-- DB and left out of the updater's source tree - its `lfg_dungeon_template` rows satisfy the finder
++-- for map 2648 before the fallback is reached, which would hide this file's effect for it. The
++-- worldserver was then booted three times on that tree, counting `cant find areatrigger for map`
++-- lines in its own `DBErrors.log` (the `sql.sql` logger; each boot's stream is that boot's file):
++--   cycle 0  nothing of this file   1210 lines, 291 of them on these 48 maps (2648: 7 of them);
++--   cycle 1  map 1456's row only    1205 - exactly 1456's 5 lines gone, its neighbour 1458's 5
++--                                    still logged, no other map's count moved (the negative control);
++--   cycle 2  all 48 rows             919 - every one of the 291 lines gone, each of the 48 maps at 0,
++--                                    no map's count up and not one new line in the stream;
++--            `areatrigger_teleport` 344 -> 392, and the loader's own
++--            ">> Loaded 392 area trigger teleport definitions" (nothing skipped) with zero
++--            "does not exist in AreaTrigger.dbc" / "non-existing Port Loc" errors naming any id
++--            this file owns. Re-applying the file's SQL twice by hand left the table at 392 rows.
++--
++-- WHICH ROW, per map. The rule, in order: (1) the dataset's own "N.x Dungeon/Raid - <name> - Entrance"
++-- row where the map has one (ids 100xxx, the TDB's modern entrance rows); (2) else the row whose own
++-- Comment names this map's entry or zone-in, taking the unnumbered row over a wing's ("Halls of Blood
++-- Zone In Location" is a wing, "Zone In Location" is the raid's) and rejecting graveyards, exits,
++-- portals, transfer/checkpoint targets and encounter positions; (3) where two rows still both name an
++-- entrance, the tie is broken by the independent sources below. Every pick was then checked against:
++--   * the client's own `AreaTrigger` DB2 records on the map (only map 1209 has any - they sit 3.3 and
++--     5.5 yd from the row picked for it);
++--   * `game_tele` (`<X>Dungeon` rows mark the dataset's own dungeon start - the 0219 slice verified
++--     `.tele`-based arrivals in a client);
++--   * the compiled guide's own first step (Zygor's "turn in the LFG queue and enter" step, whose
++--     world coordinate the compiler resolved). It agrees with the pick within 30 yd on 21 of these
++--     48 maps (0.03-30.4 yd; e.g. map 1516 0.03, 1571 0.02, 1477 1.7, 1712 2.6, 1209 4.3, 1648 7.5).
++--     On the BfA-era maps it does NOT: its coordinate is the WORLD-side meeting point, not the
++--     instance arrival - verified for map 1494, where the guide's step lands on Dalaran's own
++--     "Violet Hold - Entrance Target" (world_safe_locs 3867, map 608) 8.3 yd away, and for map 1877,
++--     where it lands on the Highmountain flightpoint (5509, map 1220) 8.3 yd away. Those guide rows
++--     were therefore not used as evidence, and the dataset's own 8.x entrance row + `game_tele` are.
++--   * Zygor's per-map guide start is never used where it points at an outdoor map.
++--
++--   map  map name (client Map.db2)       world_safe_locs  Comment
++--   ---- ------------------------------- ---------------  ----------------------------------------
++--   1209 Skyreach                        4698             Skyreach - Entrance Teleport Target - Combat Has Started
++--   1448 Hellfire Citadel                5022             6.2 Hellfire Raid - Zone In Location
++--   1456 Eye of Azshara                  5100             7.0 Naga Dungeon - Entrance Target
++--   1458 Neltharion's Lair               5355             Neltharion's Lair - Zone In
++--   1466 Darkheart Thicket               5334             7.0 Nightmare Dungeon - Entrance - HEP
++--   1477 Halls of Valor                  5098             Valhallas - Entrance Target - MRN
++--   1492 Maw of Souls                    5102             7.0 Helheim Dungeon - Entrance Target - KJD
++--   1493 Vault of the Wardens            5105             Vault of the Wardens - Entrance
++--   1494 The Violet Hold                 5337             7.0 Artifacts - Violet Hold Scenario Start - TSH
++--   1501 Black Rook Hold                 5352             Black Rook Hold Dungeon - Zone In
++--   1516 The Arcway                      5194             7.0 Suramar Catacombs - Zone In Location
++--   1520 The Emerald Nightmare           5533             7.0 Nightmare Raid - Entrance
++--   1530 The Nighthold                   5338             7.0 Suramar Raid - Entrance
++--   1544 Assault on Violet Hold          5293             7.0 Violet Hold Entrance
++--   1571 Court of Stars                  5432             7.0 Suramar City Dungeon - Court of Stars Entrance Target - KLH
++--   1594 The MOTHERLODE!!                100052           8.x Dungeon - Motherlode (Alliance) - Entrance
++--   1648 Trial of Valor                  5775             Helheim Raid - Entrance Target - MRN
++--   1651 Return to Karazhan              5818             7.1 Karazhan - Entrance Target
++--   1676 Tomb of Sargeras                5889             7.2 Tomb Raid - Zone In Location
++--   1677 Cathedral of Eternal Night      5891             7.2 Tomb Dungeon - Zone In Location
++--   1712 Antorus, the Burning Throne     6161             7.3 Argus Raid - Entrance
++--   1729 The Eye of Eternity - Mage Class Mount (Shorter Version) 5849             7.2 Class Mounts - Mage - Scenario - Start Location
++--   1753 Seat of the Triumvirate         6048             7.3 Argus Dungeon - Entrance
++--   1754 Freehold                        100044           8.x Dungeon - Freehold - Entrance
++--   1762 Kings' Rest                     100056           8.x Dungeon - KingsRest - Entrance
++--   1763 Atal'Dazar                      100054           8.x Dungeon - Atal Dazar - Entrance
++--   1771 Tol Dagor                       100046           8.x Dungeon - Tol Dagor - Entrance
++--   1822 Siege of Boralus                100042           8.x Dungeon - Siege of Boralus - Entrance
++--   1841 The Underrot                    100058           8.x Dungeon - Underrot - Entrance
++--   1861 Uldir                           6552             Nazmir Raid - Entrance Target
++--   1862 Waycrest Manor                  100048           8.x Dungeon - Waycrest Manor - Entrance
++--   1864 Shrine of the Storm             100050           8.x Dungeon - Shrine of Storms - Entrance
++--   1877 Temple of Sethraliss            100060           8.x Dungeon - Temple of Sethraliss - Entrance
++--   2070 Battle of Dazar'alor            7005             8.1 Zuldazar Raid - Alliance - Zone In Location
++--   2096 Crucible of Storms              7042             8.1 Shrine Raid - Entrance Target - KLH
++--   2097 Operation: Mechagon             6936             8.2 Dungeon - Mechagon - 01 Entrance Target - MRN
++--   2164 The Eternal Palace              7467             Nazjatar Raid - Entrance Target
++--   2284 Sanguine Depths                 100090           9.x Dungeon - Sanguine Depths - Entrance
++--   2285 Spires of Ascension             100080           9.x Dungeon - Spires of Ascension - Entrance
++--   2286 The Necrotic Wake               100082           9.x Dungeon - The Necrotic Wake - Entrance
++--   2287 Halls of Atonement              100088           9.x Dungeon - Halls of Atonement - Entrance
++--   2289 Plaguefall                      100078           9.x Dungeon - Plaguefall - Entrance
++--   2290 Mists of Tirna Scithe           100084           9.x Dungeon - Mists of Tirna Scithe - Entrance
++--   2291 De Other Side                   100086           9.x Dungeon - De Other Side - Entrance
++--   2293 Theater of Pain                 100076           9.x Dungeon - Theater of Pain - Entrance
++--   2441 Tazavesh, the Veiled Market     100094           9.x Dungeon - Tazavesh, the Veiled Market - Entrance
++--   2569 Aberrus, the Shadowed Crucible  100040           10.x Raid - Aberrus the Shadowed Crucible - Entrance
++--   2648 The Rookery                     100067           11.x Dungeon - The Rookery - Entrance
++--
++-- WHERE TWO SOURCES DISAGREE, stated rather than hidden:
++--   * map 1458 (Neltharion's Lair): `game_tele NeltharionsLairDungeon` is 314 yd from the picked
++--     "Zone In" row (a different floor, z 98.7 vs 373.0). The guide's own start is 3.6 yd from the
++--     world-safe, so the world-safe wins; the `game_tele` row is wrong for this map.
++--   * map 1571 (Court of Stars): `game_tele CourtOfStarsDungeon` is 293 yd from the picked
++--     "Court of Stars Entrance Target" row. The guide's own start is 0.02 yd from the world-safe
++--     (and 293 yd from the `game_tele` row), so the world-safe wins again.
++--   * map 1594 (The MOTHERLODE!!): the compiled guide's start is 1124 yd from the picked row, which
++--     is the same point as 'Kezan Dungeon - Starting Loc' (6359), 'Kezan Dungeon - Entrance Target'
++--     (6580) and `game_tele MotherlodeDungeon` (24.4 yd). Three dataset artifacts beat the guide row.
++--   * map 1651 (Return to Karazhan): the pair "Zone In Target" (5784) / "Entrance Target" (5818) is
++--     16 yd apart on two levels; 5818 is picked (its level carries the Lower/Upper wing zone-ins).
++--     Either lands the party at the tower door, which is what the mechanism can express - the
++--     per-WING arrival is `lfg_dungeon_template`'s job (the entries here are "Lower Return to
++--     Karazhan" and "Upper Return to Karazhan").
++--
++-- WHAT IS NOT HERE, deliberately:
++--   * the other 39 of the 87 maps - they carry no `world_safe_locs` row at all (a client `.gps`
++--     sweep is 0219's half), so there is nothing to point the trigger at;
++--   * per-entry coordinates for maps whose finder entries are sub-areas (raid wings: Hellfire
++--     Citadel's Hellbreach/Halls of Blood/..., Nighthold's Arcing Aqueducts/..., Tomb of Sargeras'
++--     The Gates of Hell/...). `GetMapEntranceTrigger` answers per MAP, so every entry of a map gets
++--     its entrance here - correct arrival, no mid-instance placement. Wing-level arrival needs
++--     `lfg_dungeon_template` rows, which `2026_09_26_06_world_lfg_dragon_isles_entrances.sql` and
++--     0219 established (and a sibling migration authors for these maps); this file and that one are
++--     complementary - the template row decides where the finder puts a party, this row decides what
++--     the map's entrance IS for every other reader;
++--   * `requiredItemLevel`/coordinates: the row carries neither (the world-safe is the payload);
++--   * `MapEntry::GetEntrancePos` (`Map.db2` CorpseMapID/Corpse.X/Y) - that is the OUTSIDE point a
++--     ghost walks out through, not an instance arrival.
++--
++-- IDEMPOTENT, and guarded on the rows' own identity: `areatrigger_teleport`'s primary key IS `ID`,
++-- the DELETE names exactly the ids the INSERT then writes, and re-running the file replaces only
++-- those 48 rows. The file's id is above the newest applied row (`2026_09_29_98_world_khaz_algar_lfg_
++-- entrances.sql`), so the auto-updater applies it on a fresh database and skips it once recorded.
++--
++
++DELETE FROM `areatrigger_teleport` WHERE `ID` IN (
++  71,84,87,88,97,98,100,107,168,169,171,173,175,178,196,197,284,342,382,482,562,610,612,682,707,708,710,712,719,721,802,803,844,862,1042,1103,1125,1205,1446,1506,1606,1646,2387,2412,2413,2647,2706,2707  -- the 48 trigger ids this file owns
++);
++
++INSERT INTO `areatrigger_teleport` (`ID`, `PortLocID`, `Name`) VALUES
++-- map 1209 Skyreach - world_safe_locs 4698 "Skyreach - Entrance Teleport Target - Combat Has Started"
++--   the map's only client `AreaTrigger` records (10076, 10299) sit 3.3 and 5.5 yd from it, and Zygor's own start coordinate is 4.3 yd away; the other 'Entrance Teleport Target' row (4789) is 298 yd away on a higher floor
++(71, 4698, 'Skyreach - Entrance (world_safe_locs 4698)'),
++-- map 1448 Hellfire Citadel - world_safe_locs 5022 "6.2 Hellfire Raid - Zone In Location"
++--   the only unnumbered zone-in of the six; the other five name their wing (Halls of Blood, Bastion of Shadows, Destructor's Rise, The Black Gate) or an encounter (Iron Reaver)
++(84, 5022, 'Hellfire Citadel - Entrance (world_safe_locs 5022)'),
++-- map 1456 Eye of Azshara - world_safe_locs 5100 "7.0 Naga Dungeon - Entrance Target"
++--   the map's only entrance row; `game_tele EyeOfAzsharaDungeon` is the same point byte for byte and Zygor's start is 1.6 yd away
++(87, 5100, 'Eye of Azshara - Entrance (world_safe_locs 5100)'),
++-- map 1458 Neltharion's Lair - world_safe_locs 5355 "Neltharion's Lair - Zone In"
++--   the map's only entrance-named row; Zygor's start is 3.6 yd away (`game_tele NeltharionsLairDungeon` is 314 yd off, on a different floor - see the disagreement note)
++(88, 5355, 'Neltharion''s Lair - Entrance (world_safe_locs 5355)'),
++-- map 1466 Darkheart Thicket - world_safe_locs 5334 "7.0 Nightmare Dungeon - Entrance - HEP"
++--   the map's only entrance row; `game_tele DarkheartThicketDungeon` is the same point and Zygor's start is 1.3 yd away
++(97, 5334, 'Darkheart Thicket - Entrance (world_safe_locs 5334)'),
++-- map 1477 Halls of Valor - world_safe_locs 5098 "Valhallas - Entrance Target - MRN"
++--   `game_tele HallsOfValorDungeon` is the same point and Zygor's start is 1.7 yd away; 5289 is the Bifrost wing's entrance
++(98, 5098, 'Halls of Valor - Entrance (world_safe_locs 5098)'),
++-- map 1492 Maw of Souls - world_safe_locs 5102 "7.0 Helheim Dungeon - Entrance Target - KJD"
++--   Zygor's start is 1.8 yd away; 5101/5508/6889 are the boat/interior positions, not the entrance
++(100, 5102, 'Maw of Souls - Entrance (world_safe_locs 5102)'),
++-- map 1493 Vault of the Wardens - world_safe_locs 5105 "Vault of the Wardens - Entrance"
++--   `game_tele VaultOfTheWardensDungeon` is 1.3 yd away; the others are boss-defeat transfer and engage positions
++(107, 5105, 'Vault of the Wardens - Entrance (world_safe_locs 5105)'),
++-- map 1494 The Violet Hold - world_safe_locs 5337 "7.0 Artifacts - Violet Hold Scenario Start - TSH"
++--   all three rows on this map are the same room within 16 yd (the entrance hall: the GY row 5294, this scenario start, and the Hunter campaign step 5542) - the position is unambiguous; this is the row whose comment names the start of what this map's finder entries are (the Legion artifact scenarios 'The Violet Hold' OrderIndex 10 and 'The Forge of the Guardian' 11)
++(168, 5337, 'The Violet Hold - Entrance (world_safe_locs 5337)'),
++-- map 1501 Black Rook Hold - world_safe_locs 5352 "Black Rook Hold Dungeon - Zone In"
++--   `game_tele BlackRookHoldDungeon` is 7.9 yd away; the others are boss-defeat transfers
++(169, 5352, 'Black Rook Hold - Entrance (world_safe_locs 5352)'),
++-- map 1516 The Arcway - world_safe_locs 5194 "7.0 Suramar Catacombs - Zone In Location"
++--   `game_tele TheArcwayDungeon`/`ArcwayDungeon` are 6.6 yd away and Zygor's start is 0.03 yd away
++(171, 5194, 'The Arcway - Entrance (world_safe_locs 5194)'),
++-- map 1520 The Emerald Nightmare - world_safe_locs 5533 "7.0 Nightmare Raid - Entrance"
++--   the raid's own 'Entrance' row (5534 is LFR Wing 3, 69 yd away); Zygor's start is 7.9 yd away
++(173, 5533, 'The Emerald Nightmare - Entrance (world_safe_locs 5533)'),
++-- map 1530 The Nighthold - world_safe_locs 5338 "7.0 Suramar Raid - Entrance"
++--   the raid's own 'Entrance' row; Zygor's start is 0.3 yd away. The 'LFR Wing 2/3/4 Entrance' rows are wings - their numbering does not even match `game_tele NightHoldArcingDepths` (LFGDungeons OrderIndex 5), so a numbered wing row cannot be mapped to a wing by its number
++(175, 5338, 'The Nighthold - Entrance (world_safe_locs 5338)'),
++-- map 1544 Assault on Violet Hold - world_safe_locs 5293 "7.0 Violet Hold Entrance"
++--   the map's only row, and Zygor's start is 1.5 yd away
++(178, 5293, 'Assault on Violet Hold - Entrance (world_safe_locs 5293)'),
++-- map 1571 Court of Stars - world_safe_locs 5432 "7.0 Suramar City Dungeon - Court of Stars Entrance Target - KLH"
++--   the map's only entrance-named row and Zygor's start is 0.02 yd away (see the disagreement note for `game_tele CourtOfStarsDungeon`)
++(196, 5432, 'Court of Stars - Entrance (world_safe_locs 5432)'),
++-- map 1594 The MOTHERLODE!! - world_safe_locs 100052 "8.x Dungeon - Motherlode (Alliance) - Entrance"
++--   the dataset's own 8.x-era entrance row, the same point as 'Kezan Dungeon - Starting Loc' (6359) and 'Entrance Target' (6580), and `game_tele MotherlodeDungeon` is 24.4 yd away (100062 is the Horde variant at the same point)
++(197, 100052, 'The MOTHERLODE!! - Entrance (world_safe_locs 100052)'),
++-- map 1648 Trial of Valor - world_safe_locs 5775 "Helheim Raid - Entrance Target - MRN"
++--   the instance-side 'Entrance Target' (Zygor's own start is 7.5 yd away); 5839/5860 ('Helheim Raid - Stormheim Entrance' / 'Field of Fallen Kings') are the world-side approach 395 yd off
++(284, 5775, 'Trial of Valor - Entrance (world_safe_locs 5775)'),
++-- map 1651 Return to Karazhan - world_safe_locs 5818 "7.1 Karazhan - Entrance Target"
++--   the row whose comment names the entrance; the two wing zone-ins (Lower 5905, Upper 5906) sit on its level 6.8/26.5 yd away, so it is the map's arrival level. 5784 ('Zone In Target', 16 yd, 6 yd lower) is the door approach - Zygor's own start is 31-46 yd from either, i.e. outside the tower
++(342, 5818, 'Return to Karazhan - Entrance (world_safe_locs 5818)'),
++-- map 1676 Tomb of Sargeras - world_safe_locs 5889 "7.2 Tomb Raid - Zone In Location"
++--   the raid's own zone-in; Zygor's start is 2.3 yd away. 6014/6016 are LFR wings
++(382, 5889, 'Tomb of Sargeras - Entrance (world_safe_locs 5889)'),
++-- map 1677 Cathedral of Eternal Night - world_safe_locs 5891 "7.2 Tomb Dungeon - Zone In Location"
++--   Zygor's start is 1.9 yd away (`game_tele CathedralOfEternalNight`); 5950 names the map too but is 16.6 yd away and is the second of the pair
++(482, 5891, 'Cathedral of Eternal Night - Entrance (world_safe_locs 5891)'),
++-- map 1712 Antorus, the Burning Throne - world_safe_locs 6161 "7.3 Argus Raid - Entrance"
++--   the raid's own 'Entrance'; `game_tele Antorus` is 3.8 yd away and Zygor's start is 2.6 yd away; 6165/6166/6169 are LFR wings
++(562, 6161, 'Antorus, the Burning Throne - Entrance (world_safe_locs 6161)'),
++-- map 1729 The Eye of Eternity - Mage Class Mount (Shorter Version) - world_safe_locs 5849 "7.2 Class Mounts - Mage - Scenario - Start Location"
++--   the map's only world-safe and the only entrance-shaped data it carries; its single finder entry (1423 'The Eye of Eternity', OrderIndex 10 of the mage class-mount scenario group) starts there
++(610, 5849, 'The Eye of Eternity - Mage Class Mount (Shorter Version) - Entrance (world_safe_locs 5849)'),
++-- map 1753 Seat of the Triumvirate - world_safe_locs 6048 "7.3 Argus Dungeon - Entrance"
++--   `game_tele SeatOfTheTriumvirateDungeon` is 23.4 yd away and Zygor's start is 7.5 yd away; the others are transfers and graveyards
++(612, 6048, 'Seat of the Triumvirate - Entrance (world_safe_locs 6048)'),
++-- map 1754 Freehold - world_safe_locs 100044 "8.x Dungeon - Freehold - Entrance"
++--   the dataset's own 8.x-era entrance row, the same point as 'Zone In' (6177) and 'Freehold - Entrance Target' (6335); `game_tele FreeHoldDungeon` is 4.2 yd away
++(682, 100044, 'Freehold - Entrance (world_safe_locs 100044)'),
++-- map 1762 Kings' Rest - world_safe_locs 100056 "8.x Dungeon - KingsRest - Entrance"
++--   the dataset's own 8.x-era entrance row, the same point as 'Kings' Rest - Zone In Target' (6560); `game_tele KingsRestDungeon` is 20.2 yd away
++(707, 100056, 'Kings'' Rest - Entrance (world_safe_locs 100056)'),
++-- map 1763 Atal'Dazar - world_safe_locs 100054 "8.x Dungeon - Atal Dazar - Entrance"
++--   the dataset's own 8.x-era entrance row, the same point as 'City of Gold - Entrance Target' (6123); `game_tele AtaldazarDungeon` is 9.2 yd away
++(708, 100054, 'Atal''Dazar - Entrance (world_safe_locs 100054)'),
++-- map 1771 Tol Dagor - world_safe_locs 100046 "8.x Dungeon - Tol Dagor - Entrance"
++--   the dataset's own 8.x-era entrance row, the same point as 'Prison Dungeon - Entrance Target' (6383); `game_tele TolDagorDungeon` is 5.2 yd away; the others are boss transfers
++(710, 100046, 'Tol Dagor - Entrance (world_safe_locs 100046)'),
++-- map 1822 Siege of Boralus - world_safe_locs 100042 "8.x Dungeon - Siege of Boralus - Entrance"
++--   the dataset's own 8.x-era entrance row (the Alliance one), the same point as 'Boralus Dungeon - Entrance Target Alliance' (6397); `game_tele SiegeOfBoralusDungeon` is 4.6 yd away (100064/6441 are the Horde entrance, 23 yd off)
++(712, 100042, 'Siege of Boralus - Entrance (world_safe_locs 100042)'),
++-- map 1841 The Underrot - world_safe_locs 100058 "8.x Dungeon - Underrot - Entrance"
++--   the dataset's own 8.x-era entrance row, the same point as 'Nazmir Dungeon - Zone In Location' (6378); `game_tele TheUnderrot` is 11.7 yd away
++(719, 100058, 'The Underrot - Entrance (world_safe_locs 100058)'),
++-- map 1861 Uldir - world_safe_locs 6552 "Nazmir Raid - Entrance Target"
++--   the raid's 'Entrance Target'; `game_tele UldirRaid` is 27.3 yd away. 6573 is LFR Wing 2
++(721, 6552, 'Uldir - Entrance (world_safe_locs 6552)'),
++-- map 1862 Waycrest Manor - world_safe_locs 100048 "8.x Dungeon - Waycrest Manor - Entrance"
++--   the dataset's own 8.x-era entrance row, the same point as 'Drustvar Dungeon - Entrance' (6523); `game_tele WaycrestManorDungeon` is 2.5 yd away
++(802, 100048, 'Waycrest Manor - Entrance (world_safe_locs 100048)'),
++-- map 1864 Shrine of the Storm - world_safe_locs 100050 "8.x Dungeon - Shrine of Storms - Entrance"
++--   the dataset's own 8.x-era entrance row, the same point as 'Shrine of the Storm Dungeon - Entrance Target' (6524); `game_tele ShrineOfTheStormDungeon` and Zygor's start are the same point
++(803, 100050, 'Shrine of the Storm - Entrance (world_safe_locs 100050)'),
++-- map 1877 Temple of Sethraliss - world_safe_locs 100060 "8.x Dungeon - Temple of Sethraliss - Entrance"
++--   the dataset's own 8.x-era entrance row, the same point as 'Temple of Sethraliss - Zone In' (6419); `game_tele TempleOfSethralissDungeon` is 7.1 yd away
++(844, 100060, 'Temple of Sethraliss - Entrance (world_safe_locs 100060)'),
++-- map 2070 Battle of Dazar'alor - world_safe_locs 7005 "8.1 Zuldazar Raid - Alliance - Zone In Location"
++--   the Alliance zone-in, the one the dataset's own `game_tele BattleOfDazaralor` is 20.1 yd from; the Horde zone-in (7007) is 1919 yd away in the raid's other faction layout, and the other rows are room/elevator positions
++(862, 7005, 'Battle of Dazar''alor - Entrance (world_safe_locs 7005)'),
++-- map 2096 Crucible of Storms - world_safe_locs 7042 "8.1 Shrine Raid - Entrance Target - KLH"
++--   the raid's 'Entrance Target'; `game_tele CrucibleOfStorms` is 42 yd away; 7043 is the post-first-boss position
++(1042, 7042, 'Crucible of Storms - Entrance (world_safe_locs 7042)'),
++-- map 2097 Operation: Mechagon - world_safe_locs 6936 "8.2 Dungeon - Mechagon - 01 Entrance Target - MRN"
++--   '01 Entrance Target', `game_tele MechagonDungeon` is 12.1 yd away; 7228 is the same point reached from the portal, the rest are post-boss positions
++(1103, 6936, 'Operation: Mechagon - Entrance (world_safe_locs 6936)'),
++-- map 2164 The Eternal Palace - world_safe_locs 7467 "Nazjatar Raid - Entrance Target"
++--   the raid's 'Entrance Target', `game_tele EternalPalace` is 14.7 yd away; 7476/7477 are LFR 2/3
++(1125, 7467, 'The Eternal Palace - Entrance (world_safe_locs 7467)'),
++-- map 2284 Sanguine Depths - world_safe_locs 100090 "9.x Dungeon - Sanguine Depths - Entrance"
++--   the dataset's own 9.x-era entrance row; `game_tele SanguineDepthsDungeon` is the same point
++(1205, 100090, 'Sanguine Depths - Entrance (world_safe_locs 100090)'),
++-- map 2285 Spires of Ascension - world_safe_locs 100080 "9.x Dungeon - Spires of Ascension - Entrance"
++--   the dataset's own 9.x-era entrance row; `game_tele SpiresOfAscensionDungeon` is the same point
++(1446, 100080, 'Spires of Ascension - Entrance (world_safe_locs 100080)'),
++-- map 2286 The Necrotic Wake - world_safe_locs 100082 "9.x Dungeon - The Necrotic Wake - Entrance"
++--   the dataset's own 9.x-era entrance row; `game_tele TheNecroticWakeDungeon` is the same point
++(1506, 100082, 'The Necrotic Wake - Entrance (world_safe_locs 100082)'),
++-- map 2287 Halls of Atonement - world_safe_locs 100088 "9.x Dungeon - Halls of Atonement - Entrance"
++--   the dataset's own 9.x-era entrance row; `game_tele HallsOfAtonementDungeon` is 0.1 yd away
++(1606, 100088, 'Halls of Atonement - Entrance (world_safe_locs 100088)'),
++-- map 2289 Plaguefall - world_safe_locs 100078 "9.x Dungeon - Plaguefall - Entrance"
++--   the dataset's own 9.x-era entrance row; `game_tele PlaguefallDungeon` is 4.7 yd away
++(1646, 100078, 'Plaguefall - Entrance (world_safe_locs 100078)'),
++-- map 2290 Mists of Tirna Scithe - world_safe_locs 100084 "9.x Dungeon - Mists of Tirna Scithe - Entrance"
++--   the dataset's own 9.x-era entrance row; `game_tele MistsOfTirnaScitheDungeon` is 19.8 yd away
++(2387, 100084, 'Mists of Tirna Scithe - Entrance (world_safe_locs 100084)'),
++-- map 2291 De Other Side - world_safe_locs 100086 "9.x Dungeon - De Other Side - Entrance"
++--   the dataset's own 9.x-era entrance row; `game_tele DeOtherSideDungeon` is 27.2 yd away
++(2412, 100086, 'De Other Side - Entrance (world_safe_locs 100086)'),
++-- map 2293 Theater of Pain - world_safe_locs 100076 "9.x Dungeon - Theater of Pain - Entrance"
++--   the dataset's own 9.x-era entrance row; `game_tele TheaterOfPainDungeon` is 29.3 yd away
++(2413, 100076, 'Theater of Pain - Entrance (world_safe_locs 100076)'),
++-- map 2441 Tazavesh, the Veiled Market - world_safe_locs 100094 "9.x Dungeon - Tazavesh, the Veiled Market - Entrance"
++--   the dataset's own 9.x-era entrance row; `game_tele TazaveshTheVeiledMarketDungeon` is the same point
++(2647, 100094, 'Tazavesh, the Veiled Market - Entrance (world_safe_locs 100094)'),
++-- map 2569 Aberrus, the Shadowed Crucible - world_safe_locs 100040 "10.x Raid - Aberrus the Shadowed Crucible - Entrance"
++--   the dataset's own 10.x-era entrance row; `game_tele AberrusRaid` is the same point
++(2706, 100040, 'Aberrus, the Shadowed Crucible - Entrance (world_safe_locs 100040)'),
++-- map 2648 The Rookery - world_safe_locs 100067 "11.x Dungeon - The Rookery - Entrance"
++--   the dataset's own 11.x-era entrance row; `game_tele TheRookeryDungeon` is the same point (this is also the map 2026_09_29_98_world_khaz_algar_lfg_entrances.sql authored a finder template row for - a different table, so the fallback still needed this row)
++(2707, 100067, 'The Rookery - Entrance (world_safe_locs 100067)');
