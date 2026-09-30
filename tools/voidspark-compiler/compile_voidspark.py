@@ -36,7 +36,7 @@ import sys
 from collections import Counter
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from aplmap import (GATES, Refusal, collect_gates, render, split_args, translate_action, translate_body)  # noqa: E402
+from aplmap import (GATES, Refusal, collect_gates, render, split_args, strip_comments, translate_action, translate_body)  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEFAULT_PATCH = os.path.join(
@@ -205,14 +205,35 @@ def unit_tables(text):
     return consts, iter_functions(text)
 
 
+TRUE_RETURN_RE = re.compile(r"\breturn\b[^;]*")
+
+
+def true_returns(body: str) -> int:
+    """`return` statements that can yield true (a false/0 return is a guard, not a disjunct)."""
+    n = 0
+    for m in TRUE_RETURN_RE.finditer(strip_comments(body)):
+        tail = m.group(0)[len("return"):].strip().rstrip(";").strip()
+        if tail in ("false", "0", ""):
+            continue
+        n += 1
+    return n
+
+
+def count_ors(node) -> int:
+    """Top-level disjuncts of a translated predicate (early-return style yields one per return)."""
+    if node[0] == "or":
+        return count_ors(node[1]) + count_ors(node[2])
+    return 1
+
+
 def map_unit(path, text, spell_names=None):
-    """One translation unit -> {spec, class, rules, refusals, spells, missing}."""
+    """One translation unit -> {spec, class, rules, refusals, spells, missing, fidelity}."""
     consts, funcs = unit_tables(text)
     helpers = HelperMap(funcs, consts, path)
     reg = REGISTER_ROT_RE.search(text)
     spec = consts.get(reg.group(2)) if reg else None
     cls = CLASS_IDS.get(reg.group(1)) if reg else None
-    rules, refusals, spells, gates = [], [], [], set()
+    rules, refusals, spells, gates, fidelity = [], [], [], set(), []
     for _arr, triples in parse_rules(text):
         for should, do, label in triples:
             try:
@@ -224,6 +245,9 @@ def map_unit(path, text, spell_names=None):
             except KeyError as e:
                 refusals.append((should, do, label, f"no definition for {e}", ""))
                 continue
+            src = funcs[should][1] if should in funcs else ""
+            want, got = true_returns(src), count_ors(expr)
+            fidelity.append((should, want, got))
             line = f"when {render(expr)} -> {action}"
             rules.append((label, line, should, expr))
             collect_gates(expr, gates)
@@ -232,13 +256,20 @@ def map_unit(path, text, spell_names=None):
                     spells.append(int(tok))
     missing = sorted({s for s in spells if spell_names is not None and s not in spell_names})
     return dict(path=path, spec=spec, cls=cls, rules=rules, refusals=refusals,
-                spells=sorted(set(spells)), missing=missing, gates=sorted(gates))
+                spells=sorted(set(spells)), missing=missing, gates=sorted(gates),
+                fidelity=fidelity)
+
+
+def fidelity_failures(m):
+    """A rule counted as mapped must carry every disjunct its predicate can return."""
+    return [(fn, want, got) for fn, want, got in m["fidelity"] if got < want]
 
 
 def emit_spec(out_dir, m, source, spell_names):
     """Write one spec's .dsl (or its refusal report) - all-or-nothing per spec."""
     label = f"{os.path.basename(source).rsplit('.', 1)[0]}"
-    ok = not m["refusals"] and not m["missing"] and m["spec"] and m["cls"]
+    ok = (not m["refusals"] and not m["missing"] and m["spec"] and m["cls"]
+          and not fidelity_failures(m))
     if not ok:
         return False, label
     lines = [
@@ -337,8 +368,15 @@ def main():
             if isinstance(m, str):
                 fh.write(f"## {label}\n\n{m}\n\n")
                 continue
+            ff = fidelity_failures(m)
             fh.write(f"## {label}\n\nrules={len(m['rules'])} refused={len(m['refusals'])}"
+                     f" mapped+refused={len(m['rules']) + len(m['refusals'])}"
                      f" missing_spells={m['missing'] or '-'}\n\n")
+            for fn, want, got in ff:
+                fh.write(f"- **FIDELITY** `{fn}`: {want} true-returning path(s) in the source, "
+                         f"{got} disjunct(s) emitted\n")
+            if ff:
+                fh.write("\n")
             for should, do, lbl, why, _ in m["refusals"]:
                 fh.write(f"- `{should}` -> `{do}` ({lbl!r}): {why}\n")
             if m["missing"]:

@@ -102,6 +102,22 @@ by grep (AGENTS.md's mining trap). Each `Apl_*.cpp` is a file-static
    (nothing hostile within 26 yd of the landing; the blob was bought by the tank's walk), so a clean
    comparison is only possible now.
 
+## Fidelity guard
+
+Two invariants are checked for every unit and printed into `refusals.md`; a spec that fails either
+is **not published**, so a dropped disjunct cannot pass as a mapped rule (the all-or-nothing gate
+alone could not see it):
+
+* `rules == mapped + refused` — no rule silently lost;
+* per rule, `disjuncts emitted >= true-returning paths in the source` (the early-return style yields
+  exactly one top-level disjunct per `return` that can be true). `ShouldShieldWall` — three exits
+  (an unconditional `hp<=20` floor, the pre-emptive pile-on lever, and the staggered `hp<=35` branch
+  that holds behind Last Stand) — reports `true-returns=3 disjuncts=3`; the first version of the
+  walker zeroed the running state after a taken return instead of narrowing it, and rendered that
+  rule with one disjunct, which this check now fails.
+
+Measured 2026-09-30 across all 34 spec units: **0 fidelity failures, 0 `mapped+refused` mismatches**.
+
 ## Refusal classes still open (measured 2026-09-30)
 
 | class | rules | what it needs |
