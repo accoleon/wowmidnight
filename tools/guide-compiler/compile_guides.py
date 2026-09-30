@@ -1049,19 +1049,36 @@ def load_uimap_index(dbc_dir):
         by_name[name].sort()
 
     by_id = {}
+    # (UiMap id, MapID) -> assignment, and MapID -> the UiMaps assigned to it.
+    #
+    # The first-row-wins key alone is not enough, and the assumption behind it
+    # ("one UiMap has many rows, one per WMO group, all sharing a rectangle") is
+    # false in the case that matters: a name the client uses on two maps has one
+    # row set per map, and *different UiMaps* carry them. Measured in the client
+    # data 2026-09-30: "Wailing Caverns" is UiMap 11 on Kalimdor (Type 5, the
+    # Barrens cave-mouth sub-map, rows ID 39309.. on MapID 1) and UiMap 279 on
+    # the instance (Type 4, rows ID 41145.. on MapID 43, 2400 yd away); UiMap 825
+    # names it a third time. The Stockade's UiMap 225 has only MapID 34 rows,
+    # which is why it compiled right by accident.
+    by_uid_map = {}
+    by_map = defaultdict(set)
     for row in assignment.records:
-        # One UiMap has many assignment rows (one per WMO group); they share the
-        # Region rectangle, so the first is as good as any - `Zone2MapCoordinates`
-        # takes the first match too.
         uid = int(row.get("UiMapID") or 0)
-        if uid and uid not in by_id:
-            by_id[uid] = (
-                int(row.get("MapID") or 0),
-                float(row.get("UiMinX") or 0.0), float(row.get("UiMinY") or 0.0),
-                float(row.get("UiMaxX") or 0.0), float(row.get("UiMaxY") or 0.0),
-                float(row.get("Region1X") or 0.0), float(row.get("Region1Y") or 0.0),
-                float(row.get("Region2X") or 0.0), float(row.get("Region2Y") or 0.0),
-            )
+        if not uid:
+            continue
+        a = (
+            int(row.get("MapID") or 0),
+            float(row.get("UiMinX") or 0.0), float(row.get("UiMinY") or 0.0),
+            float(row.get("UiMaxX") or 0.0), float(row.get("UiMaxY") or 0.0),
+            float(row.get("Region1X") or 0.0), float(row.get("Region1Y") or 0.0),
+            float(row.get("Region2X") or 0.0), float(row.get("Region2Y") or 0.0),
+        )
+        # Within one MapID the rows are the WMO groups of that map and do share
+        # the rectangle, so the first one is as good as any - `Zone2MapCoordinates`
+        # takes the first match too. Across MapIDs they do not.
+        by_id.setdefault(uid, a)
+        by_uid_map.setdefault((uid, a[0]), a)
+        by_map[a[0]].add(uid)
 
     # The *instance* map of a dungeon, by the name the guide calls it: the client's
     # own finder table is the authority (`LFGDungeons.Name` -> `MapID`, and only a
@@ -1091,20 +1108,33 @@ def load_uimap_index(dbc_dir):
                 lfg_by_id[int(row_id)] = (mapid, difficulty)
 
     return {"by_name": dict(by_name), "by_id": by_id,
+            "by_uid_map": by_uid_map,
+            "by_map": {map_id: sorted(uids) for map_id, uids in by_map.items()},
             "lfg_by_name": {name: value[0] for name, value in lfg_by_name.items()},
             "lfg_by_id": {row_id: value[0] for row_id, value in lfg_by_id.items()}}
 
 
-def uimap_world(uimap_index, uimap_id, xpct, ypct):
+def uimap_world(uimap_index, uimap_id, xpct, ypct, map_id=None):
     """A floor's 0..100 percentage -> (instance map, world x, world y).
 
     The inverse of `DB2Manager::GetUiMapPosition` with a `UiMapAssignment` row's
     own UiMin/UiMax (the client shows the map x,y as percentages, x eastward and
     y southward, which is why both are flipped against the Region rectangle).
+
+    `map_id` names the map the point has to land on - a dungeon guide's instance
+    map. A name the client uses on several maps (and so several UiMaps) has one
+    rectangle per map, and reading the percentage against the wrong one puts the
+    step where the runtime can never walk: Wailing Caverns' guide is keyed to
+    instance 43, but the first same-named UiMap is the Barrens sub-map 11, whose
+    rectangle is 2400 yd away. When `map_id` is given the row for that map is
+    used; without a match (or without `map_id`) the first row for the UiMap is,
+    as the client's `Zone2MapCoordinates` does.
     """
     if not uimap_index:
         return None
-    a = uimap_index["by_id"].get(uimap_id)
+    a = uimap_index["by_uid_map"].get((uimap_id, map_id)) if map_id is not None else None
+    if not a:
+        a = uimap_index["by_id"].get(uimap_id)
     if not a:
         return None
 
@@ -1118,6 +1148,37 @@ def uimap_world(uimap_index, uimap_id, xpct, ypct):
     rel_y = (ui_x - ui_max_x) / denom_x if denom_x else 0.5
 
     return map_id, r0x + rel_x * (r1x - r0x), r0y + rel_y * (r1y - r0y)
+
+
+# A dungeon guide opens with a *descriptive* step, not a place to walk:
+#   `Press _I_ and Queue for Freehold or Enter the Dungeon with your Group
+#    |goto Freehold/0 0.00,0.00 < 1000`                     (BfA shape)
+#   `Press _I_ and queue for Gnomeregan or enter the dungeon with your group
+#    |goto Gnomeregan/1 64.40,28.80 |c`                     (classic shape)
+#   `Enter the dungeon with your group |goto Karazhan L/6 63.90,61.30`
+# A bot reaches a dungeon guide only when it is already inside the instance, so
+# it can do none of these; the BfA shape's `0,0` is not even a place - it
+# converts to a corner of the map's own assignment rectangle (item 242 measured
+# 11 guides whose only positional row is exactly that). Both shapes are dropped
+# from the routing rows (user, 2026-09-30: "press I, open dungeon finder, queue.
+# Steps like that should not be part of the bot routing guide for dungeons,
+# since the bots must already be in a dungeon").
+DUNGEON_LEAD_IN_RE = re.compile(
+    r"(?i)(press\s+_?i_?\s+and\s+(queue|wait)"
+    r"|or\s+enter\s+the\s+(dungeon|raid|instance)\s+with\s+your\s+group"
+    r"|^enter\s+the\s+(dungeon|raid|instance)\s+with\s+your\s+group)")
+
+
+def dungeon_lead_in(lines, xpct, ypct):
+    """Is this step block the guide's pre-instance `queue / enter` instruction?
+
+    True for the boilerplate above and for the `|goto <Zone>/<floor> 0,0`
+    placeholder that stands in for a coordinate the guide does not have. Such a
+    block carries no reachable point for a bot already inside the instance.
+    """
+    if xpct == 0.0 and ypct == 0.0:
+        return True
+    return any(DUNGEON_LEAD_IN_RE.search(line_prose(s) or "") for s in lines)
 
 
 def dungeon_block_context(lines):
@@ -1247,10 +1308,28 @@ def parse_zygor_dungeon_steps(guide, body, uimap_index, go_index=None, stats=Non
         zone, floor, xpct, ypct, radius, outcome = dungeon_block_context(lines)
         world_x = world_y = None
 
+        # The guide's own "queue / enter the dungeon" instruction is not a
+        # routing step: a bot loads a dungeon guide already inside the instance.
+        if dungeon_lead_in(lines, xpct, ypct):
+            stats["dungeon_lead_in_dropped"] += 1
+            continue
+
         if zone and xpct is not None:
             ids = (uimap_index or {}).get("by_name", {}).get(zone) or ui_ids
-            uimap_id = ids[min(floor or 1, len(ids)) - 1] if ids else guide.get("ui_map")
-            world = uimap_world(uimap_index, uimap_id, xpct, ypct)
+            # A name the client uses on both a world sub-map and the instance
+            # itself (Wailing Caverns is UiMap 11 on Kalimdor *and* 279 on map 43)
+            # has to resolve through the guide's own instance map, or the
+            # percentage is read against the wrong rectangle and the step lands
+            # thousands of yards outside the instance the row is keyed to. The
+            # floors of a dungeon are the same-named UiMaps assigned to it, in id
+            # order - the world map sorts first and used to win every time.
+            on_instance = [u for u in ids
+                           if u in (uimap_index or {}).get("by_map", {}).get(instance_map, ())]
+            pool = on_instance or ids
+            if ids and not on_instance:
+                stats["dungeon_zone_off_instance"] += 1
+            uimap_id = pool[min(floor or 1, len(pool)) - 1] if pool else guide.get("ui_map")
+            world = uimap_world(uimap_index, uimap_id, xpct, ypct, instance_map)
             if world:
                 world_x, world_y = world[1], world[2]
 
@@ -1714,6 +1793,15 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None):
               f"{stats['dungeon_kill_marker_ambiguous']} kept on one because its same-named "
               f"spawns carry no unique ScriptName/LootID marker, "
               f"{stats['dungeon_kill_marker_no_db']} unchecked")
+        # A `zone` step whose named UiMap has no assignment row on the guide's own
+        # instance map: there the first row still decides, which is the one case
+        # the instance-map preference cannot fix (roadmap item 219's class).
+        print("dungeon zone-frame steps read against their instance map:",
+              f"{stats['dungeon_zone_off_instance']} step block(s) had no assignment on "
+              f"the guide's own instance map and kept the first row")
+        print("dungeon pre-instance lead-in blocks dropped:",
+              f"{stats['dungeon_lead_in_dropped']} block(s) (the guide's `queue / enter "
+              f"the dungeon` instruction and the `|goto <zone> 0,0` placeholder)")
     if stats:
         print("click lines:",
               f"{stats['click_steps']} steps"
