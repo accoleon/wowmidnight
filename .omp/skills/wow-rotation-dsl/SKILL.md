@@ -49,7 +49,10 @@ target:= victim | current_target | untaunted | interruptible | kick | lowest_all
   loader refuses such a ladder *all-or-nothing per (strategy, spec)*. `dslcheck.py --check-engine`
   re-reads `BotRotationMgr.cpp`'s `GATES[]`/`SYMBOLS[]`/`SETS[]` and reports every name the two sides
   disagree about, so the declared copy cannot drift silently. A genuinely new gate is engine surface
-  (C++), never papered over in a ladder.
+  (C++), never papered over in a ladder. Gate **arity** is read from that same table: a `GATES[]` row
+  declares the minimum arguments its body reads, and a call with fewer (e.g. `has_aura()`) is refused —
+  the bodies answer `Args.empty() ? 0`, so a short call would be a silently dead rule. Extra arguments
+  stay accepted (several bodies ignore them by design), so it is a minimum, not an exact count.
 
 ### The header directives (the row's own columns)
 
@@ -95,8 +98,9 @@ restarts.
 
 * A **new gate** (a predicate the DSL does not have): declare it in `tools/voidspark-compiler/aplmap.py`'s
   `GATES`, add it to `dslcheck.py`'s declared vocabulary, and implement one predicate in the evaluator's
-  `GATES[]` — that table is the authority `--check-engine` compares against. That is the only engine
-  surface the DSL cannot reach.
+  `GATES[]` with its **arity** in the same row — that table is the authority `--check-engine` compares
+  against, and the arity is what stops a short call from becoming a silently dead rule. That is the only
+  engine surface the DSL cannot reach.
 * Everything else — which spell, when, on whom, in what order, under what thresholds — is a DSL edit.
 * The walker's global behaviour stays in C++: GCD/cooldown handling behind `ready(id)`, the
   cast preconditions, target resolution for `party_member`, and the derived-default gate bodies the
