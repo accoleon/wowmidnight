@@ -8034,3 +8034,34 @@ Still open from the same digest: **item 302** (raw evidence windows out of the t
 still carries 12.1 MB / 104 files, 26 of them raw `.log`, and the 0255/0256 pair is only impossible *after*
 this) and **item 303** (hook isolation: move `scripts/Commands/cs_bots.cpp` into the Bots directory and
 shrink the remaining 60-file, 6 863-line upstream hook surface to call sites).
+
+**Item 302, the same evening — the tree keeps conclusions, the raw windows leave.** 29 raw windows (26
+`.log` + 3 `.png`, 11.19 MB) left `trinitycore/docs/evidence/`, which fell **12.1 MB → 0.92 MB** (branch
+commit `d96d122bbc`: 10 additions, 29 deletions, **0 modifications**, so no prose moved). Six of the 29
+turned out to be **byte-identical duplicates already in a slice archive** (`healswap232`'s three client
+screenshots, `swapverify232`/`swapgate232`'s `GM.log`, `anchor265`'s `Server.log`) and are cited there
+instead of copied; the other 23 were copied to `stacks/evidence-archive-20260930/docs/evidence/…`
+(8 506 626 bytes, each md5-verified against the tree file before deletion). The resolution is one hop by
+construction: one generated `RAW-WINDOWS.md` per directory that lost a window (9 of them: tree name,
+archive path, md5, lines, bytes) plus `docs/evidence/README.md` carrying the convention. Verified after
+the move: all 29 citation rows resolve to a real file with a matching md5, and the tree holds 0
+`.log`/`.png`. This is the pair that existed in the retired series (0255 committed 72 747 lines of raw
+logs, 0256 deleted them) made structurally impossible: a raw window has no home in the tree any more.
+
+**The three follow-up calls, recorded (user, 2026-09-30).** (1) *Pre-trim safety nets: dropped.* The
+`bots-backup` branch and the archived slice-branch bundle are gone; recovery is this repo's own history
+(`git show <packaging-commit>^:local_sql_fixes/cpp/patches/0255-…patch` returns 73 483 lines) plus
+`patch-map.tsv`'s `old_sha` column — a bundle is a convenience, not the record. (2) *Stale applied
+migration headers: a new no-op annotation migration, not an edit.*
+`trinitycore/sql/updates/characters/master/2026_09_30_27_characters_retired_patch_path_note.sql` (branch
+commit `a506e94ad7`) carries the note at the place a reader of the stream reaches, and it is
+comment-only **on purpose**: the updater records a file whether or not it contains statements
+(`UpdateEntry` follows `Apply` unconditionally), so it applies once and never re-runs. Measured live:
+`>> Applying update "2026_09_30_27_…" '603FA9A'` / `Applied 1 query` on the first boot, `up-to-date` with
+**0** re-apply lines on the second, `RestartCount 0`. (3) *Docker: reaped.* `docker image prune -a`
+(224.1 GB) and `docker builder prune -af` took images 288.3 GB → **12.07 GB**, build cache 3 TB → **0**,
+and disk 2.3 TB → **1.6 TB used** (2.1 TB free); the live image survived and the live tip was re-tagged.
+**Correction on the record:** the digest that asked for this said the 30 GB `ccache` was a separate volume
+and would stay — wrong. It is a BuildKit **cache mount** (~5.3 GB warm, inside the build cache, shared
+with the AzerothCore stack's builds), so the prune wiped it and the next build is cold; AGENTS.md's
+build-host note now says so.
