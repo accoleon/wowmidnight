@@ -8065,3 +8065,28 @@ and disk 2.3 TB → **1.6 TB used** (2.1 TB free); the live image survived and t
 and would stay — wrong. It is a BuildKit **cache mount** (~5.3 GB warm, inside the build cache, shared
 with the AzerothCore stack's builds), so the prune wiped it and the next build is cold; AGENTS.md's
 build-host note now says so.
+
+**Item 303's first half, and the census that reshaped it.** A read-only census of the framework's
+6 863 lines over 60 upstream files split them three ways: **hooks** (a call site into `game/Bots/` — a
+handful of lines in ~10 *hot* files, e.g. `World.cpp:2013/2258/2636`'s
+`sBotMgr->Initialize/Update/Shutdown`, inherently upstream), **relocatable new content** (exactly the two
+files the decision named), and **upstream-contract** edits (enum/switch/packet-field additions). Both
+named files turned out to be the *cheapest* in conflict terms, not the dearest:
+`docs/third-party-cores/roleplaycore-findings.md` §3's 21-file/53-hunk conflict set counts
+`worldserver.conf.dist` as **a single hunk** and `cs_bots.cpp` as a file the fork **does not have**. So
+the item delivered the one move that is real and unambiguous — `src/server/scripts/Commands/cs_bots.cpp`
+(1 780 lines, the framework's only file inside an upstream module's directory) → `src/server/game/Bots/
+BotCommands.cpp` (branch commit `805a647d4b`, a pure rename). It needed no loader or CMake change for a
+reason worth recording: `bots_commandscript` self-registers through
+`ScriptRegistry<CommandScript>::AddScript` (`ScriptMgr.cpp:2736-2739`), so a 2-line residue in
+`cs_script_loader.cpp` (`:27` declaration, `:76` call) is the whole upstream cost, and the `game` target
+compiles by recursive glob (`src/server/game/CMakeLists.txt:34-38` → `cmake/macros/AutoCollect.cmake:
+22-53`). Verified by the image build and live: image == live == `805a647d4b20`, and `.bots list` answered
+from the console. The other two candidates became *decisions* rather than code, each with its mechanism
+measured: the conf block (`worldserver.conf.dist` 4441-6187, 1 779 of the recorded +1 976) **is**
+relocatable — `ConfigMgr::LoadAdditionalDir` (`Main.cpp:212` → `Config.cpp:172-193`) recursively loads
+every `*.conf` beside the main one — but a single-hunk block buys no rebase slack, while moving it risks a
+per-read `Missing name …` flood and would blind `wow-promotion`'s dist-derived vocabulary to non-`Bot.*`
+keys (`Death.DungeonReviveAtEntrance` is the case that matters); and `RBAC.h`'s 18-constant block at
+1000+ (`:757-775`) is the one *genuine* collision but its verification needs a client session, since the
+console path bypasses RBAC.
