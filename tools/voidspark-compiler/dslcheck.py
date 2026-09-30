@@ -39,7 +39,24 @@ reported as engine surface by the mapper) and strict about *shape*.
              # skip), and its candidate-side gates filter the *candidate list*, not one picked
              # member (see `BotRotationMgr::ResolvePartyHealTarget`).
 
-Usage: `parse(text)` -> list of (line number, source line, error) for the rules that do not parse.
+A committed document — `bot_rotations_dsl/<strategy>/<spec>_<slug>.dsl` — is **the source of one
+`bot_rotation_strategies` row**: a leading header of directives (the row's own columns) and then the
+ladder. `strategy` and `spec` are required; every other directive is a policy column, and its
+absence means the column's NULL (inherit `Bot.Assist.*`) or default, never a guess:
+
+    strategy voidspark
+    spec 73
+    comment Voidspark tank ladder (warrior Protection)
+    peel_taunt 0
+    out_of_melee_ladder 1
+    when knows(355) and ready(355) and untaunted_enemy -> cast 355 untaunted
+
+The SQL is generated from these files (the DSL is the source; the compiler is a build step), so a
+tuning edit is a file edit and never a C++ change — a new *gate* is the one thing that is engine
+surface. `spec 0` is the strategy's "any" row.
+
+Usage: `parse_document(text)` -> (directives, [(line number, source line, error), ...]) for a
+committed file; `parse(text)` -> the same for a bare ladder (an importer's draft, no header).
 """
 
 from __future__ import annotations
@@ -206,18 +223,107 @@ def parse_rule(text):
     _Parser(tokenize(text)).rule()
 
 
-def parse(text):
-    """Every non-comment rule of a DSL document -> [(line number, source line, error), ...]."""
-    bad = []
+# ------------------------------------------------------------------------------------------------
+# The committed document: `bot_rotations_dsl/<strategy>/<spec>_<slug>.dsl` is **the source of a
+# `bot_rotation_strategies` row** - the ladder (the rules) plus the row's own columns (the header
+# directives), so a tuning edit is a file edit and the SQL is generated from it. An absent policy
+# directive means the column's NULL (inherit `Bot.Assist.*`) or its default, never a guess.
+# ------------------------------------------------------------------------------------------------
+DIRECTIVES = {
+    "strategy": "text",             # the row's `name`; must match the directory it lives in
+    "spec": "int",                  # the row's `spec_id`; 0 is the strategy's "any" row
+    "comment": "text",              # the row's `comment`
+    "threat_ceiling": "float",      # `threat_ceiling` (NULL = inherit Bot.Assist.ThreatCeiling)
+    "threat_ceiling_aoe": "float",  # `threat_ceiling_aoe` (NULL = inherit)
+    "hold_tank_swing": "flag",      # 0/1
+    "wait_for_attack_ms": "int",    # NULL = inherit Bot.Assist.WaitForAttack
+    "peel_taunt": "flag",           # 0/1
+    "out_of_melee_ladder": "flag",  # 0/1
+}
+REQUIRED_DIRECTIVES = ("strategy", "spec")
+POLICY_DIRECTIVES = ("threat_ceiling", "threat_ceiling_aoe", "hold_tank_swing",
+                     "wait_for_attack_ms", "peel_taunt", "out_of_melee_ladder")
+
+
+def split_document(text):
+    """A file -> (directives, [(lineno, rule)], [(lineno, line, error)]).
+
+    The directives are the leading block; a directive line after the first rule is an error (a
+    header that drifts into the ladder is a tuning mistake, not a feature). Syntax only - the
+    required-directive check belongs to `parse_document`, so a bare ladder (the importer's output
+    before it is committed) still parses.
+    """
+    directives, rules, errors = {}, [], []
+    header = True
     for lineno, raw in enumerate(text.splitlines(), 1):
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
+        name = line.split(None, 1)[0]
+        if name in DIRECTIVES:
+            if not header:
+                errors.append((lineno, line, f"directive {name!r} after the first rule"))
+                continue
+            value = line.split(None, 1)[1].strip() if len(line.split(None, 1)) > 1 else ""
+            kind = DIRECTIVES[name]
+            if name in directives:
+                errors.append((lineno, line, f"duplicate directive {name!r}"))
+            elif kind == "text" and name == "comment":
+                directives[name] = value
+            elif kind == "text":
+                if not value:
+                    errors.append((lineno, line, f"{name} needs a value"))
+                else:
+                    directives[name] = value
+            elif kind == "float":
+                try:
+                    directives[name] = float(value)
+                except ValueError:
+                    errors.append((lineno, line, f"{name} must be a number, got {value!r}"))
+            elif kind == "flag":
+                if value not in ("0", "1"):
+                    errors.append((lineno, line, f"{name} must be 0 or 1, got {value!r}"))
+                else:
+                    directives[name] = int(value)
+            else:
+                if not re.fullmatch(r"-?\d+", value):
+                    errors.append((lineno, line, f"{name} must be an integer, got {value!r}"))
+                else:
+                    directives[name] = int(value)
+            continue
+        header = False
+        rules.append((lineno, line))
+    return directives, rules, errors
+
+
+def parse(text):
+    """Every non-comment, non-directive line of a document -> [(line number, line, error), ...]."""
+    _directives, rules, errors = split_document(text)
+    bad = list(errors)
+    for lineno, line in rules:
         try:
             parse_rule(line)
         except SyntaxError as exc:
             bad.append((lineno, line, str(exc)))
-    return bad
+    return sorted(bad)
+
+
+def parse_document(text):
+    """A committed `.dsl` file -> (directives, [(line number, line, error), ...]).
+
+    Checks the header is complete (`strategy`, `spec`) before the rules, and every rule.
+    """
+    directives, rules, errors = split_document(text)
+    for name in REQUIRED_DIRECTIVES:
+        if name not in directives:
+            errors.append((0, "", f"missing required directive {name!r}"))
+    for lineno, line in rules:
+        try:
+            parse_rule(line)
+        except SyntaxError as exc:
+            errors.append((lineno, line, str(exc)))
+    return directives, sorted(errors)
+
 
 
 if __name__ == "__main__":
@@ -226,9 +332,19 @@ if __name__ == "__main__":
     exit_code = 0
     for path in sys.argv[1:]:
         with open(path) as fh:
-            problems = parse(fh.read())
+            text = fh.read()
+        # A committed document carries its row's header directives; a bare ladder (an importer's
+        # draft, before it is written into `bot_rotations_dsl/`) does not, and is checked as rules.
+        directives, _rules, _header_errors = split_document(text)
+        if directives:
+            directives, problems = parse_document(text)
+        else:
+            problems = parse(text)
         for lineno, line, error in problems:
-            print(f"{path}:{lineno}: {error}\n    {line}")
-        print(f"{path}: {len(problems)} conformance error(s)")
+            where = f"{path}:{lineno}" if lineno else path
+            print(f"{where}: {error}\n    {line}" if line else f"{where}: {error}")
+        print(f"{path}: {len(problems)} conformance error(s)"
+              + (f", strategy={directives.get('strategy')} spec={directives.get('spec')}"
+                 if directives else ""))
         exit_code |= 1 if problems else 0
     sys.exit(exit_code)
