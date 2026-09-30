@@ -36,6 +36,7 @@ local function loadWith(opts)
 		AddUnavailableApi = function() end,
 	}
 	_G.UIParent = { GetHeight = function() return 768 end }
+	_G.GetCursorPosition = function() return 409, 528 end -- the same UI units the rect is in
 	if opts.screenHeight then
 		_G.GetScreenHeight = function() return opts.screenHeight end
 	else
@@ -100,6 +101,16 @@ check(
 	find("factor=0.9375 (UIParent:GetHeight()=768 / screen height 720 via GetScreenHeight())") ~= nil,
 	"the header prints the factor with BOTH inputs and its source",
 	find("UI->screen factor")
+)
+check(
+	find("GetCursorPosition()=409.0,528.0 UI -> 383.4,495.0 screen") ~= nil,
+	"the cursor oracle prints the client's own pointer in both spaces (the conversion's acceptance)",
+	find("cursor oracle")
+)
+check(
+	printed[#printed]:find("cursor oracle", 1, true) ~= nil,
+	"the oracle line is LAST, so a screenshot cannot miss it",
+	printed[#printed]
 )
 
 -- case 2: no render height - the display API is the fallback and must be named as such

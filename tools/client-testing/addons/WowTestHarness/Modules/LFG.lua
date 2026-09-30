@@ -756,4 +756,21 @@ WTH.RegisterCommand("queue", "locate the Dungeon Finder controls (names + screen
 	end
 	WTH.Print("queue: entry-point probe: " .. probeEntryPoints(button))
 	WTH.Print("queue: if the probe shows no callable JoinLFG/OnClick, click a reported centre with './client.sh <slice> click <x> <y>' (screen space, 1:1 with a capture; the bottom crop is bottom-only). factor= is this client's UI->screen conversion - factor=? means it could not be read and every coordinate above is UI units, not screen pixels")
+	-- Repeat the conversion LAST (a live run lost the first copy when it scrolled out of the chat frame
+	-- before the screenshot), and cross-check it against the client's OWN oracle: GetCursorPosition()
+	-- is in the same UI units the rects are, so after `xdotool mousemove <X> <Y>` the line below must
+	-- read ui = (X, Y) / factor. One screenshot then both shows the factor and proves it - which is the
+	-- acceptance for the conversion, on any client, without a click.
+	local okc, cline = pcall(function()
+		local px, py = GetCursorPosition()
+		return string.format("queue: cursor oracle: GetCursorPosition()=%.1f,%.1f UI -> %.1f,%.1f screen; move the pointer to a known point and re-run - the two must agree",
+			px, py, px * factor, py * factor)
+	end)
+	if factor then
+		WTH.Print(string.format("queue: UI->screen factor=%.4f (UIParent:GetHeight()=%s / screen height %s via %s)",
+			factor, tostring(uiH), tostring(sh), src))
+		WTH.Print(okc and cline or "queue: cursor oracle: unavailable (the client's pointer position is not readable from addon code)")
+	else
+		WTH.Print(string.format("queue: UI->screen factor=? (UIParent:GetHeight()=%s, no screen height readable) - every coordinate above is UI units, not screen pixels", tostring(uiH)))
+	end
 end)
