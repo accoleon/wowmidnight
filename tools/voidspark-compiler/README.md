@@ -33,11 +33,17 @@ action  := 'cast' id [target] | 'pet_cast' id [target]
          | 'start_attack' target ('else' target)*    # an ordered chain; the first available wins
 target  := 'victim' | 'current_target' | 'untaunted' | 'interruptible' | 'kick'
          | 'lowest_ally' | 'lowest_mana_ally' | 'group_tank' | 'attacker'
-         | 'nearby_enemy' | 'self' | 'focus'
+         | 'nearby_enemy' | 'self' | 'focus' | 'party_member'
 ```
 
 * The grammar above is **executable**: `dslcheck.py` is the reference parser, it runs over every
   rule `--dsl` publishes, and it is what the C++ evaluator implements.
+* **`party_member`** (added 2026-09-30 for native's `target_type = 3`) is the one target whose
+  *candidate list* is filtered by the rule's own gates: the party's tank while it is inside the
+  rule's band, else the lowest-health member, skipping anyone not actually hurt, already carrying
+  the rule's aura-missing aura, or already the target of a heal in flight
+  (`BotRotationMgr::ResolvePartyHealTarget`). It is **not** `lowest_ally` — a healer ladder's aura
+  gate must move to the next candidate, not veto the single member the target already picked.
 * A bare gate in a boolean position is truthiness (`in_combat`, `knows(871)`, `has_aura(12975)`).
 * **Arithmetic over value gates is allowed**, so a computed guard such as
   `(victim_hp * 100) / victim_max_hp <= 20` needs no engine special case.

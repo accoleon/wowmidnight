@@ -30,7 +30,14 @@ reported as engine surface by the mapper) and strict about *shape*.
              | 'start_attack' target ('else' target)*
     target  := 'victim' | 'current_target' | 'untaunted' | 'interruptible' | 'kick'
              | 'lowest_ally' | 'lowest_mana_ally' | 'group_tank' | 'attacker'
-             | 'nearby_enemy' | 'self' | 'focus'
+             | 'nearby_enemy' | 'self' | 'focus' | 'party_member'
+             # 'party_member' is native's `bot_rotation_condition.target_type = 3`: the party member
+             # that most needs the step's spell - the party's *tank* whenever it is inside the
+             # rule's band, else the lowest-health member - skipping anyone not actually hurt, who
+             # already carries the rule's target-aura-missing aura, or who is already the target of
+             # a heal in flight. Distinct from 'lowest_ally' (no tank preference, no in-flight
+             # skip), and its candidate-side gates filter the *candidate list*, not one picked
+             # member (see `BotRotationMgr::ResolvePartyHealTarget`).
 
 Usage: `parse(text)` -> list of (line number, source line, error) for the rules that do not parse.
 """
@@ -42,6 +49,9 @@ import re
 TARGETS = frozenset((
     "victim", "current_target", "untaunted", "interruptible", "kick", "lowest_ally",
     "lowest_mana_ally", "group_tank", "attacker", "nearby_enemy", "self", "focus",
+    # native's `target_type = 3` (tank-first, else lowest health, skipping a heal in flight) - see
+    # the production comment above; `lowest_ally` is a different selection.
+    "party_member",
 ))
 ACTIONS = frozenset(("cast", "pet_cast", "cast_at", "start_attack"))
 QUANTIFIERS = frozenset(("any", "count"))
