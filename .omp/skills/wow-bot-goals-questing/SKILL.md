@@ -42,7 +42,7 @@ speaker answer; `.bots list` also prints each bot's goal.
 
 Patch 0009 adds `BotGoal::Questing` and a `BotQuestMgr` controller walking a hard-coded server-side
 route (M1); full design and roadmap in
-[`docs/bot-questing-strategy.md`](docs/bot-questing-strategy.md).
+[`docs/bot-questing-strategy.md`](../../../docs/bot-questing-strategy.md).
 
 - **RestedXP (`RXPGuides`)** and **Zygor (`ZygorGuidesViewer`)** ship with the client as optimized
   leveling routes; their ids resolve against this server's `world` DB.

@@ -15,7 +15,7 @@ reflinked 126 GB tree, its own bnetserver/worldserver): describe a bug, then *ob
 ./client.sh <name> status
 ./client.sh <name> launch # portal + login.txt, launcher, waits for the world socket (≈20 s)
 ./client.sh <name> enter-world # Return, then waits for characters.online (the DB)
-./client.sh <name> shot --name lfg-open # -> stacks/<name>/client-evidence/*.png
+./client.sh <name> shot --name lfg-open # -> stacks/active/<name>/client-evidence/*.png
 ./client.sh <name> logs --which general --grep 'screen|LFG'
 ./client.sh <name> addon install # tools/client-testing/addons -> AddOns
 ./client.sh <name> addon dump # /wth dump + /reload, prints the JSON dump
@@ -27,7 +27,7 @@ reflinked 126 GB tree, its own bnetserver/worldserver): describe a bug, then *ob
 ./stack.sh client <name> <op...> # same driver, via stack.sh
 ```
 
-Screenshots/clips are images **you can read** (`read stacks/<name>/client-evidence/<file>.png`);
+Screenshots/clips are images **you can read** (`read stacks/active/<name>/client-evidence/<file>.png`);
 evidence survives `./stack.sh rm`. Against the **live** stack: `./client.sh <name> launch --portal 192.168.1.120`.
 
 Display modes (`./client.sh <name> display headless|visible|host|wayland|sway`; switching recreates the game containers):
@@ -70,7 +70,7 @@ written as it goes; `Aurora.log`, `General.log`, `Client.log`, `Connection.log` 
 
 * **logged in / character list**: `docker exec -i wow-<slice>-client ss -tnp | grep Wow.exe | grep :8185` (what `launch` waits for; ~20 s);
 * **in world**: `characters.online = 1` on the client's game account (`CLIENT_ACCOUNT_ID` in the slice's `.env`) - what `enter-world` waits for;
-* the servers' logs (`docker logs wow-<slice>-bnetserver`, `stacks/<slice>/logs/worldserver/Server.log`, which flush), e.g. `[Player: <name> Player-1-..., Account: <id>]`;
+* the servers' logs (`docker logs wow-<slice>-bnetserver`, `stacks/active/<slice>/logs/worldserver/Server.log`, which flush), e.g. `[Player: <name> Player-1-..., Account: <id>]`;
 * a screenshot (`./client.sh <name> shot`) - ground truth for "on screen".
 
 ## The addressing rule
@@ -85,8 +85,8 @@ everything it talks to is loopback:
 
 | knob | value | where |
 |---|---|---|
-| client `SET portal` | `127.0.0.1` | `stacks/<name>/client/_retail_/WTF/Config.wtf` |
-| `LoginREST.ExternalAddress` / `LocalAddress` | `127.0.0.1` | `stacks/<name>/configs/bnetserver.conf` |
+| client `SET portal` | `127.0.0.1` | `stacks/active/<name>/client/_retail_/WTF/Config.wtf` |
+| `LoginREST.ExternalAddress` / `LocalAddress` | `127.0.0.1` | `stacks/active/<name>/configs/bnetserver.conf` |
 | `auth.realmlist.address` / `port` | `127.0.0.1` / `8185` | the slice's own auth DB (world session is plain TCP) |
 
 ## Other traps

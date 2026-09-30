@@ -22,9 +22,11 @@ disagreement.
 
 ### The grammar is executable
 
-`tools/voidspark-compiler/dslcheck.py` is the reference parser **and** the specification the C++
-evaluator implements — the productions, `TARGETS`, `ACTIONS`, the quantifier shape and the header
-`DIRECTIVES` all live there. Do not re-derive the grammar from prose.
+`dslcheck.py` is the reference parser **and** the specification the C++
+evaluator implements — the productions are written out in
+[`tools/rotation-dsl/README.md`](../../../tools/rotation-dsl/README.md) ("The grammar"), and the
+tables they are enforced from (`TARGETS`, `ACTIONS`, the quantifier shape, the header
+`DIRECTIVES`) live in the parser beside it. Do not re-derive the grammar from prose.
 
 ```
 when <expr> -> <action>          # one rule per line, first match wins, '#' starts a comment
@@ -44,8 +46,10 @@ target:= victim | current_target | untaunted | interruptible | kick | lowest_all
   it is inside the rule's band, else the lowest-health member, skipping anyone not hurt, already
   carrying the rule's aura-missing aura, or already the target of a heal in flight — and its gates
   filter the *candidate list*, not one picked member.
-* A gate name is checked, not assumed: `dslcheck.py` carries the engine's vocabulary
-  (`ENGINE_GATES`/`ENGINE_SYMBOLS`/`ENGINE_SETS`) and refuses a name outside it, because the C++
+* A gate name is checked, not assumed: the **declared** vocabulary is
+  `tools/rotation-dsl/dsl_vocab.py` (`GATES: name -> (kind, arity)` — the one place a new gate is
+  declared), and `dslcheck.py` carries the engine's own
+  (`ENGINE_GATES`/`ENGINE_SYMBOLS`/`ENGINE_SETS`) and refuses a name outside them, because the C++
   loader refuses such a ladder *all-or-nothing per (strategy, spec)*. `dslcheck.py --check-engine`
   re-reads `BotRotationMgr.cpp`'s `GATES[]`/`SYMBOLS[]`/`SETS[]` and reports every name the two sides
   disagree about, so the declared copy cannot drift silently. A genuinely new gate is engine surface
@@ -70,8 +74,8 @@ target:= victim | current_target | untaunted | interruptible | kick | lowest_all
 ```bash
 python3 tools/rotation-dsl/compile_dsl.py --check     # validate the tree + is the built SQL current?
 python3 tools/rotation-dsl/compile_dsl.py --write     # render build/rotation/bot_rotation_strategies.sql
-python3 tools/voidspark-compiler/dslcheck.py bot_rotations_dsl/native/73_protection.dsl   # one file
-python3 tools/voidspark-compiler/dslcheck.py --check-engine   # declared vocabulary vs the engine tables
+python3 tools/rotation-dsl/dslcheck.py bot_rotations_dsl/native/73_protection.dsl   # one file
+python3 tools/rotation-dsl/dslcheck.py --check-engine   # declared vocabulary vs the engine tables
 ```
 
 Apply the SQL through the normal migration path (a slice's tree migration, or `local_sql_fixes/` when
@@ -96,11 +100,11 @@ restarts.
 
 ### What needs C++ (and what does not)
 
-* A **new gate** (a predicate the DSL does not have): declare it in `tools/voidspark-compiler/aplmap.py`'s
-  `GATES`, add it to `dslcheck.py`'s declared vocabulary, and implement one predicate in the evaluator's
-  `GATES[]` with its **arity** in the same row — that table is the authority `--check-engine` compares
-  against, and the arity is what stops a short call from becoming a silently dead rule. That is the only
-  engine surface the DSL cannot reach.
+* A **new gate** (a predicate the DSL does not have): declare it in `tools/rotation-dsl/dsl_vocab.py`'s
+  `GATES` (name, kind, arity — the single declared vocabulary `dslcheck.py` reads), and implement one
+  predicate in the evaluator's `GATES[]` with its **arity** in the same row — that engine table is the
+  authority `dslcheck.py --check-engine` compares against, and the arity is what stops a short call from
+  becoming a silently dead rule. That is the only engine surface the DSL cannot reach.
 * Everything else — which spell, when, on whom, in what order, under what thresholds — is a DSL edit.
 * The walker's global behaviour stays in C++: GCD/cooldown handling behind `ready(id)`, the
   cast preconditions, target resolution for `party_member`, and the derived-default gate bodies the

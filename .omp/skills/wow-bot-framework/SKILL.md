@@ -4,20 +4,21 @@ description: The server-side player-bot framework: status, first-login gotchas, 
 ---
 
 The **server-side player bot framework** for TrinityCore master: an **out-of-tree branch** (`bots`,
-rebased on `master` `edabc454d0`) published as a thin git bundle at
-`local_sql_fixes/cpp/bots.bundle`; `docker/Dockerfile.trinitycore` fetches it in the builder at build
-time, so `trinitycore/` stays clean on `master` and `./update-trinitycore.sh` fast-forwards —
-`skill://wow-packaging`, `local_sql_fixes/cpp/README.md`,
-[`docs/dev-stacks.md`](docs/dev-stacks.md).
+rebased on `master` `edabc454d0`), whose release authority is the clone's **committed
+`refs/heads/bots`**; `framework/work.sh publish` exports that branch as the thin bundle
+`framework/bots.bundle` for distribution/recovery only, so `trinitycore/` stays clean on `master` and
+`./update-trinitycore.sh` fast-forwards —
+`skill://wow-packaging`, `framework/README.md`,
+`docs/dev-stacks.md`.
 
-**Slices (2026-09-28).** `stacks/<name>`; `./stack.sh rm <name>` keeps the branch, the teardown's logs
+**Slices (2026-09-28).** `stacks/active/<name>`; `./stack.sh rm <name>` keeps the branch, the teardown's logs
 staying in `stacks/<name>-logs-<stamp>/`. The 2026-09-27 batch (`tankaggro`, `rolesmoke`, `poisonpac`, …)
 was integrated and torn down - no slice runs (only the live stack has containers). `stacks/db-template`
 re-snapshotted 2026-09-28 after the master pull (`REVISION`; prior `e0574a5767`, 183 patches).
 
-Open: [`ROADMAP.md`](ROADMAP.md); done: [`ROADMAP-done.md`](ROADMAP-done.md) (same item numbers);
-evidence: [`docs/history/`](docs/history/). If a patch number and a roadmap item disagree, the ROADMAP
-files own the *item*, `local_sql_fixes/cpp/patch-map.tsv` (or the `bots` log) the *patch*.
+Open: `ROADMAP.md`; done: `ROADMAP-done.md` (same item numbers);
+evidence: `docs/history/`. If a patch number and a roadmap item disagree, the ROADMAP
+files own the *item*, `framework/patch-map.tsv` (or the `bots` log) the *patch*.
 
 > **P0 run, verified live (2026-09-24):** `skipped 21 already-satisfied step(s), now at 29/155`;
 > `attacking 'Kobold Miner' (entry 40) for item 773 of quest 47` / `looted 'Kobold Miner' (entry 40)`;
@@ -29,11 +30,11 @@ files own the *item*, `local_sql_fixes/cpp/patch-map.tsv` (or the `bots` log) th
 ### Status
 
 **308 commits** on `bots` at `5fe36f9f6ae8`, published here as the thin bundle
-`local_sql_fixes/cpp/bots.bundle` (in sync with the branch; it replays onto `origin/master`
+`framework/bots.bundle` (in sync with the branch; it replays onto `origin/master`
 `edabc454d0`). Local `master` `edabc454d0` is level with `origin/master`; image/worldserver print
 `TrinityCore rev. 5fe36f9f6ae8 ... (bots branch)` — the `+` dirty marker no longer appears, because
-the builder checks out the bundle's branch. The retired `patch NNNN` numbering is frozen in
-`local_sql_fixes/cpp/patch-map.tsv`; bot logs: `logs/worldserver/Server.log` with
+the builder checks out the committed `bots` revision on a clean tree. The retired `patch NNNN` numbering is frozen in
+`framework/patch-map.tsv`; bot logs: `logs/worldserver/Server.log` with
 `grep -iE 'rotation|resurrected|repaired|hazard'`.
 
 | Area | What is there |

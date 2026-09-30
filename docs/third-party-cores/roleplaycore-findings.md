@@ -586,7 +586,7 @@ nothing is applied.
 `git -C RoleplayCore diff --shortstat 7fd1b8105496 master`. The port experiment in §3 is
 `git worktree add --detach /tmp/rpc-port origin/master`, then our framework *as it then shipped* — the
 188 patch files applied in order with `git apply` (that series was retired 2026-09-30 for
-`local_sql_fixes/cpp/bots.bundle`; the same tree today is a `git fetch` of that bundle plus
+`framework/bots.bundle`; the same tree today is a `git fetch` of that bundle plus
 `git checkout FETCH_HEAD`), then
 `git -C RoleplayCore diff --binary --full-index 7fd1b8105496 master -- src cmake dep contrib | git -C
 /tmp/rpc-port apply --3way`. Client-data checks use `dev-tools/wowdb2`; schema checks the live

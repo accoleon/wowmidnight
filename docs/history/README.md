@@ -1,0 +1,27 @@
+# docs/history — the durable record
+
+Everything here is **verbatim**: the narrative behind a decision (how it was reached, what was
+measured, which trap was found), the pre-compaction snapshots of the files that now carry only an
+index, the session handoffs, and the 2026-09-30 context-compaction's own handoff and census. Nothing
+in this directory is current guidance — for that read
+[`AGENTS.md`](../../AGENTS.md) and the rest of [`docs/`](../).
+
+| file | what it is |
+|---|---|
+| [`agents-verbatim-2026-09-30.md`](agents-verbatim-2026-09-30.md) | the **whole pre-compaction `AGENTS.md`** (80 492 B, sha256 `4bf11fc83848310a174bca19fb230106745d084aa5b7c6b0477b8f8fcb2cf916`), byte-exact. Its sections now live as: `docs/operations.md` (build/run/verify + GM console), `docs/traps.md` (traps), `docs/decision-digest.md` (the digest format), `docs/history/agents-state-2026-09-30.md` (the State snapshot), `docs/dev-stacks.md` (the `wow-slice` contract), and the compact contract in `AGENTS.md` |
+| [`agents-state-2026-09-30.md`](agents-state-2026-09-30.md) | the former `## State (2026-09-30)` section as a dated snapshot: branch tip, image, applied migrations, roster, extraction provenance — **run the status commands for current state** |
+| [`roadmap-verbatim-2026-09-30.md`](roadmap-verbatim-2026-09-30.md) | the pre-compaction `ROADMAP.md` (213 315 B, sha256 `7b87af7fa2cc2a1797add205809f8728d4c3ee01a032dca5e6ec61e766a928e2`), byte-exact. Every `Ln` reference in [`ROADMAP.md`](../../ROADMAP.md) and in `ROADMAP-done.md` is a line number in the corresponding verbatim file — the full acceptance text, evidence and the user's verbatim answers |
+| [`roadmap-done-verbatim-2026-09-30.md`](roadmap-done-verbatim-2026-09-30.md) | the pre-compaction `ROADMAP-done.md` (108 330 B, sha256 `ffc74692f0261ebdf4850504a4fb6a1b42bc1d56fea08e65bb09afbefe25ee2a`), byte-exact, same pointer scheme |
+| [`framework-log.md`](framework-log.md) | the framework's history, patch by patch (the branch's own narrative) |
+| [`roadmap-narrative.md`](roadmap-narrative.md) | the roadmap narrative moved out of `ROADMAP.md` on 2026-09-27 (the *why* behind the items) |
+| [`roadmap-done-narrative.md`](roadmap-done-narrative.md) | the delivered items' narrative moved out of `ROADMAP-done.md` on 2026-09-27 |
+| [`roadmap-handoffs.md`](roadmap-handoffs.md) | dated session handoffs moved out of `ROADMAP.md` on 2026-09-26 (how the work was sequenced) |
+| [`refactor-handoff-2026-09-30.md`](refactor-handoff-2026-09-30.md) | the 2026-09-30 context-compaction refactor's **stop checkpoint**: ownership, what landed, the review findings still open at the stop, and the resume sequence — the authoritative starting point for resuming that refactor |
+| [`refactor-census-2026-09-30.md`](refactor-census-2026-09-30.md) | that refactor's **measured census**: before/after byte sizes, the three verbatim hashes, ID and `Ln`-pointer coverage, and the path moves applied to current guidance — plus the `## Final synchronization (resumed 2026-09-30)` section appended at the final doc sync, with freshly measured numbers |
+
+**Old paths in these files are historical, on purpose.** They record where a file was at the time —
+`local_sql_fixes/cpp/{work.sh,bots.bundle,patch-map.tsv,README.md}` (now `framework/…`),
+`tools/voidspark-compiler/dslcheck.py` (now `tools/rotation-dsl/dslcheck.py`), `stacks/<name>/` for an
+active slice (now `stacks/active/<name>/`; archive directories never moved). The current locations are
+in `AGENTS.md`, the skills under `.omp/skills/`, and the files above's own replacement docs. Do not
+rewrite a historical citation here to the new path — it would falsify the record; add a pointer instead.

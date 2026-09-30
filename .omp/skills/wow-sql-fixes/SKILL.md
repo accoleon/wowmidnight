@@ -65,11 +65,13 @@ file re-applies it** next restart; all fixes are idempotent.
 ### C++ / script fixes (only if SQL cannot express it)
 
 DB fixes (incl. SmartAI) preferred — no rebuild. Local C++ ships as the **out-of-tree `bots` branch**,
-published as the thin git bundle `local_sql_fixes/cpp/bots.bundle` (see `local_sql_fixes/cpp/README.md`;
-the retired numbering is mapped by `local_sql_fixes/cpp/patch-map.tsv`). `docker/Dockerfile.trinitycore`
-fetches the bundle in the builder before cmake. `build-trinitycore.sh` / `update-trinitycore.sh`
-preflight it with `./work.sh check` (the latter against `origin/master` before fast-forwarding, aborting
-with a rebase hint); `--no-framework` = vanilla upstream. An in-place edit is
+and the release authority is the clone's **committed `refs/heads/bots`**: `docker/Dockerfile.trinitycore`
+builds that committed branch, never the working tree and never from the bundle. `framework/work.sh
+publish` exports the branch as the thin bundle `framework/bots.bundle` for **distribution/recovery only**
+(see `framework/README.md`; the retired numbering is mapped by `framework/patch-map.tsv`).
+`framework/work.sh check` is the export preflight that `publish`/`integrate`/`promote` run — a bare build
+does not call it, and `./update-trinitycore.sh` is not bundle-gated (it reports `bots` drift,
+`--rebase-bots` rebases); `--no-framework` = vanilla upstream. An in-place edit is
 `git -C trinitycore checkout bots` (then commit on the branch), not an applier script.
 `skill://wow-packaging`.
 

@@ -1,0 +1,322 @@
+# Traps
+
+Every trap here was paid for — with a crash-loop, a wrong theory or a lost session. Read the ones for
+the subsystem you are about to touch, and add one when you find a new class.
+
+Extracted verbatim from the pre-compaction [`AGENTS.md`](../AGENTS.md) on 2026-09-30 (lines 447-711 of [`docs/history/agents-verbatim-2026-09-30.md`](history/agents-verbatim-2026-09-30.md)), as the on-demand
+home for detail the compact contract links to. Four edits, all on 2026-09-30: the publishing path
+(`local_sql_fixes/cpp/` -> `framework/`); the recreate trap's build-source sentence (a release build
+takes the clone's **committed** `bots` branch, not the bundle — the build-source design was corrected
+the same day); the slice-worktree git recipe's path (`stacks/<slice>/tree` ->
+`stacks/active/<slice>/tree`, the layout the same day's stack change introduced; the archive paths
+`stacks/<slice>-logs-<stamp>/` are *not* translated); and one **added** bullet (in the packaging
+section) recording the C++ comments that still name the pre-move grammar paths, which no C++ edit was
+authorized to change. Everything else — every date, measurement and trap — is the original text. Exact pre-move bytes:
+[`docs/history/agents-verbatim-2026-09-30.md`](history/agents-verbatim-2026-09-30.md).
+
+> Two references in this section deliberately keep the **retired** path *as an address*: the
+> `local_sql_fixes/cpp/patches/` name inside the quoted header of an *already-applied* migration
+> (editing it re-runs that migration — see the migration trap), and the
+> `git show …^:local_sql_fixes/cpp/patches/0255-…patch` recovery command, which reads a path that
+> exists only in this repo's git history. (The C++ comments quoted further down are a third,
+> *comment-only* case: they name the pre-move grammar files (`tools/voidspark-compiler/dslcheck.py`,
+> `aplmap.py`'s `GATES`) and are left alone because no C++ edit was authorized — nothing resolves
+> them.)
+
+---
+
+## Traps
+
+- **The rotation ladder has no row importer any more (item 267, 2026-09-30).** `bot_rotation`/`bot_rotation_condition` are dropped; the ladders live in `characters.bot_rotation_strategies`, generated from the committed `bot_rotations_dsl/**` tree by `tools/rotation-dsl/compile_dsl.py` and reaching a slice through the *live* tree's mounted migrations (`2026_09_30_22` + `_23`, which the slice's boot applies because the repo tree is at the tip). The old importer (`tools/rotation-compiler/import-rotations.sh`) is **deleted** and `stack.sh`'s slice-data import now imports the guide tables only, so a session that still reaches for the importer will not find it — **tuning a rotation is a `bot_rotations_dsl/` edit + a DSL compile** (`skill://wow-rotation-dsl`).
+- **A self-queued bot run only forms if the pool's Chromie Time era covers the dungeon's.** The finder's own lock
+  map applies to the self-queue candidate filter (item 198), so a pool in era `df` asking for a Classic dungeon
+  (The Stockade, LFG id 12) answers `Only 0/5 bots could be seated for the dungeon 12 queue: … 5 outside its era`.
+  `.bots chromietime <bot> classic` is **refused** — no Chromie record's own era is classic; `cata` (record 5,
+  mask `0x9`) is the timeline that covers it (2026-09-29).
+- **After editing a workflow tool, load it.** An unparseable `.omp/tools/*.ts` file does not error at the call
+  site — it simply **disappears from the `xd://` device list** while its siblings stay, and every `integrate`/
+  `check` invocation then fails with something that reads like a mistake in the caller. 2026-09-29: a backtick
+  left unescaped inside a template literal in `wow-integration.ts`'s refusal message made that tool vanish this
+  way; the fix is one character, the diagnosis was an hour. **And the device is a snapshot from session start:**
+  `xd://<tool>` keeps the module it loaded when the session began, so an edit made *during* a session is
+  invisible to its own device (a `check` run through it silently exercises the old code), while a direct
+  `import` of a tool only works while the kernel still has the harness package — after a kernel loss it fails
+  with `Cannot find package '@oh-my-pi/pi-coding-agent'`. So verify a tool edit in the session that made it, and
+  when that is no longer possible say plainly that the change is unverified rather than pointing at a stale run.
+- **A host upgrade can SIGKILL dockerd and neither `restart: unless-stopped` nor compose brings the
+  worldserver back.** 2026-09-29 17:39-17:43: `pacman -Syu` (glibc, firefox, …) started a system upgrade
+  and logind a suspend; systemd ran `Stopping Docker Application Container Engine...`, its stop-sigterm
+  **timed out after 10 s**, dockerd was `SIGKILL`ed (`Failed with result 'timeout'`) and every container
+  died with it — `wowmidnight-worldserver` exited **128** with `Halting process...` (its own SIGTERM
+  handler), `wowmidnight-builder` exited **255**. On the way back up (17:40:49) the daemon restarted the
+  containers whose exit it had *not* recorded as a stop, so `wowmidnight-bnetserver` came up **5×**
+  against a MySQL that was still initialising (`Can't connect to MySQL server on 'db:3306' (111)`) and
+  the worldserver was **not** restarted at all. Diagnosis: `journalctl --since … | grep -E 'Stopping
+  Docker|stop-sigterm|SIGKILL'`, `docker inspect wowmidnight-worldserver -f '{{.State.ExitCode}}
+  {{.RestartCount}}'`, and the live log's last line (`Halting process...` = the daemon's stop, *not* a
+  crash). Recovery, in this order: **`docker compose up -d worldserver`** (it boots, and the updater
+  applies whatever migrations the tree gained) and then, because bnetserver can hold a dead auth pool
+  (`[2013] Lost connection to MySQL server`, no `DatabasePool 'auth' opened` line after it),
+  **`docker compose restart bnetserver`** — a good boot prints `DatabasePool 'auth' opened successfully`
+  and `Added realm "Trinity" at … (port 8185)`. Both trinitycore services now carry
+  **`restart: always`** so a daemon kill revives them by itself; the failure is *not* a code fault and
+  `RestartCount` stays 0 through it. Note what the `depends_on: db: condition: service_healthy` gate
+  does and does not do: it orders a `docker compose up` (both trinitycore services already have it),
+  but it is **not** a restart-time guarantee — a daemon restart re-starts containers by policy, in any
+  order, which is why bnetserver can still reach MySQL before it is ready (the recovery above is the
+  answer, not the gate).
+- **A compose re-stand can race its own container removal.** `up -d --force-recreate` can fail with
+  `container name … is already in use` while the old container is still being removed — and the name-holder is
+  the live container itself, not a slice (check `com.docker.compose.project`/`working_dir` before removing
+  anything). The promote's own verification can read `bots online: 0` from that window; re-check the banner,
+  the bot count and `StartedAt` after a minute before concluding an outage.
+- **A slice must commit before it reaps.** `stack.sh rm` removes the containers, the datadir *and the worktree* and keeps only the branch and the archived logs - so a slice that **never committed** leaves no branch at all, and the only surviving copy of its work is inside `stacks/<slice>-logs-*/` (2026-09-29: the eight dungeons' 51-row entrance migration was reaped uncommitted at 16:47 and had to be recovered verbatim from `…-logs-20260929-164716/worldserver/apply-entrances.sql`, md5 `0e5816481893017594095dfe5a4a30f7`, into `local_sql_fixes/world/2026_09_29_98_…`). Commit in the slice *before* the reap; when recovering, verify the copy by md5, row count and the applied-id rule before shipping it.
+- **`Not found` on `agent://<id>` does not mean dead — check `history://<id>` for growth before re-spawning a resume agent.** Found the hard way twice on 2026-09-29: a host restart dropped two agents' *registry* entries while their processes kept working, so `DungeonEnd` and `EntranceRows` were re-spawned as "...Resume" agents onto slices their originals still owned — two writers per worktree, two clients driven on one slice, and a rebuild by one that killed the other's in-flight run. `history://<id>` still grows for a live agent, its tool calls are visible there, and its `git log`/file mtimes show up in the slice; the deliverable is also recoverable from the files even when the result message can never be delivered (an unregistered agent's report never arrives - read its transcript instead). The enforceable split when it happens: the *reachable* agent stands down to read-only, because the unreachable one cannot be told anything.
+- **A slice cannot apply its own tree's SQL, so a slice never exercises the updater.** `sqlOnly=true` fails with `mounted volume is marked read-only`, and a slice's updater reads the *live* tree's `sql/` plus `local_sql_fixes/{world,characters}` - so a migration authored in `stacks/active/<slice>/tree/sql/updates/world/master/` has to be hand-applied inside the slice to be observed, and the auto-updater path is only exercised at integration/promote. "The rows are live in the slice" therefore does not mean "the migration path is verified"; both entrance/auth and 205/210 hit this on 2026-09-29, and each report should say which path produced its numbers.
+- **`logs/worldserver/DBErrors.log` accumulates across boots**, so a count taken from it is cumulative unless the parse is cut at the last startup banner. For a *current* verdict, either parse only the newest boot's block or query the DB directly - and when the question is "which dungeons are still locked out", the loader's own line in the *newest* boot is the authority, not the file's total.
+
+- **A `characters` row is a snapshot, not live state.** TrinityCore writes it at specific points: the
+  periodic save (`Player::Update` → `SaveToDB()`, `Player.cpp:1035`; interval `PlayerSaveInterval`,
+  `worldserver.conf.dist:393`, 90000 ms, the first randomised to `[45 s, 135 s]`, `Player.cpp:18558`),
+  logout (`WorldSession::LogoutPlayer(save)` →
+  `SaveToDB()`, `WorldSession.cpp:660`), and `.saveall` (`cs_misc.cpp:865`, `Console::Yes`) →
+  `ObjectAccessor::SaveAllPlayers()`. **Teleport is not immediate**: `Player::TeleportTo` only stores
+  `m_teleport_dest` for the *next* save (`Player.cpp:1321/1453`), so a DB read after a teleport shows
+  the old position. Quest/objective/item progress is queued into the character transaction (the
+  ledger's own `INSERT … ON DUPLICATE KEY UPDATE` is immediate). Prefer live evidence — the bot
+  logger lines (`travelling by hearthstone`, `used quest item`, `credited gameobject objective`,
+  `DiagStep` distances). For persistent state, flush first (`.bots save [<botname>]` also *reads* the
+  live coordinates; otherwise `printf 'saveall\n' | timeout 5 script -qec "docker attach
+  wowmidnight-worldserver" /dev/null`) and read the row after that.
+- **`sql/updates` migration ids must be free *and* newer than the newest applied row** in that
+  database (`SELECT name FROM updates ORDER BY name DESC LIMIT 1`). A non-newer id is **skipped
+  silently**; if the new binary prepares a statement using its column, the worldserver
+  **crash-loops** with `Could not prepare statements of the Character database` / `Unknown column …
+  in 'field list'`. Found 2026-09-27: item 122's proof migration first used `2026_09_27_01`, already
+  held by `2026_09_27_01_characters_no_starter_triage.sql`. Both the live stack and a slice must mount
+  the branch tree's `sql/` (the live stack: `./trinitycore/sql:/home/circleci/project/sql:ro`), or the
+  updater reads the image's stale copy and skips branch migrations. **A migration name must live in exactly ONE
+  mounted stream** - the tree's `sql/updates/<db>/master/` or the custom `local_sql_fixes/<db>/`, never both:
+  the updater scans both, orders them by filename and **aborts the whole update on a duplicate**, which exits
+  the worldserver before it can log a line (`Could not update the World database`, then a crash-loop - 2026-09-29:
+  patch 0219's entrance migration written into both streams cost `RestartCount 13`). `wow-promotion` now
+  cross-checks the two streams per database and refuses; write a slice's SQL in its own tree only. **An *edit* to
+  an already-applied migration DOES re-run, and it is not a comment** (measured 2026-09-30, correcting this
+  bullet's earlier claim): the updater compares the recorded hash and re-applies a file whose **content
+  changed**, so adding a note to `local_sql_fixes/characters/2026_09_25_00…`/`_89`/`_90` re-ran all three at the
+  next boot (`updates.timestamp` moved to that boot) and their `CREATE TABLE IF NOT EXISTS` + INSERTs brought
+  `bot_rotation` (24 rows) and `bot_rotation_condition` (29 rows) back after `2026_09_30_23`'s tail had dropped
+  them - the 575 *imported* rows stayed gone, which is how the revival shows. Consequences: a drop is only
+  durable while nobody edits the older file that creates the table (the retirement of that pair therefore
+  needed a second, new-named migration, `2026_09_30_25`), and annotating an applied migration is a **live
+  edit** - put the note in the newer file, in `AGENTS.md`, or nowhere.
+
+  **Consequence, and the rule it forces (2026-09-30).** The three annotations this session put in
+  `local_sql_fixes/characters/2026_09_25_00…`/`_89`/`_90` are now the bytes the DB has recorded, so they
+  will not run again - and they were **left in place deliberately**: reverting them would re-apply them,
+  `CREATE TABLE IF NOT EXISTS bot_rotation`/`bot_rotation_condition` would silently resurrect both tables,
+  and no recorded migration would drop them again (a drop only helps against a re-apply that comes *after*
+  it; `_24`/`_25` are recorded with unchanged content and will not re-run). So: **any future edit to an
+  applied migration has to ship with a NEW drop id in the same landing** - by construction, not as a
+  preference. One sentence in `2026_09_29_90`'s header is consequently stale (`bot_rotation` and
+  `bot_rotation_condition` were dropped by `2026_09_30_25`, not `_24`); the truth is here and in `_25`'s own
+  header, and it is not worth a third migration plus a promote to correct a comment in a file nobody should
+  trust for this question.
+
+  **Where a retirement goes, now that both homes were tried.** Feature SQL the *code* depends on belongs in
+  the tree's `sql/updates/` - it travels with the branch (and so with the published bundle), so a fresh
+  checkout builds and runs it. Retiring a table that **only local SQL ever defined** (`bot_strategy`, `bot_rotation`,
+  `bot_rotation_condition`: created by `local_sql_fixes/characters/2026_09_25_00…` + `_89`/`_90`, nothing in
+  `trinitycore/sql` knows them) may live in either stream - filenames sort globally across both, and the
+  updater scans both - and the tie-breaker is cost: the local stream (`sql/custom/characters`, mounted) applies
+  at an ordinary boot with **no rebuild**, while a tree migration costs a branch commit (a republish)
+  plus a rebuild+promote.
+  This session put its two drops in the tree (`2026_09_30_24`/`_25`) *before* weighing that, and left them
+  there: the rebuild was already paid, and re-homing them would have meant two more tree commits and
+  another promote for a `DROP TABLE`. For the next such table, prefer the local stream.
+  2026-09-29: item 221's strategy schema sat inside `2026_09_25_00_characters_bot_rotation.sql` (which
+  declares itself safe to re-apply, and is) until the promotion preflight read it, and the worldserver would
+  have crash-looped on `Unknown column 'strategy'`; it now lives in `2026_09_29_89_…`, which sorts after the
+  applied stream and before the data file that needs it. The same night two slices wrote *new* files with ids
+  older than the applied stream - `local_sql_fixes/{world,characters}/` is live surface for that
+  reason (the two directories compose mounts as `sql/custom/<db>`; `auth`/`hotfixes` reach the updater only
+  through the tree's `sql/updates/`), both workflow tools now refuse on an uncommitted change there, and a
+  slice's SQL belongs in its own tree's `sql/updates/<db>/master/` so it travels with the branch.
+  - **A migration's *file name* must be unique across both mounted directories** - the updater throws, regardless of DB state, and the worldserver crash-loops. `UpdateFetcher::FillFileListRecursively` (`UpdateFetcher.cpp:83`) answers a name seen twice with `Duplicate filename "…" occurred. Because updates are ordered by their filenames, every name needs to be unique!` + `Could not update the World database`, and the container restarts forever. Both `./trinitycore/sql` (bind-mounted at `/home/circleci/project/sql`) and `local_sql_fixes/` (`sql/custom/<db>`) feed the same scan, so **one migration must exist in exactly one of them**. 2026-09-29: the eight Khaz Algar entrances were committed by one writer as `trinitycore/sql/updates/world/master/2026_09_29_98_world_khaz_algar_lfg_entrances.sql` while another recovered the same bytes (md5 `0e5816481893017594095dfe5a4a30f7`) to `local_sql_fixes/world/2026_09_29_98_world_khaz_algar_lfg_entrances.sql`; the pair took the *live* stack down to a crash loop (13 restarts in the exercising slice). The tree copy is the one that applies and travels with the branch - `local_sql_fixes/{world,characters}/` is only for a fix no branch carries. A slice cannot see this either, because it cannot write the live tree's `sql/` - so check the name exists in neither directory before adding a file.
+- **`tools/` and `dev-tools/` are not slice-owned, so a tooling change is never a slice job.** A slice owns `stacks/active/<slice>/`, and that tree is a worktree of the **`trinitycore/`** repo - which does not contain this repo's `tools/`. A slice writing `tools/rotation-compiler/*.py`, `dev-tools/**` or `.omp/**` is a live-surface write of the same class as writing the live `configs/`: one shared file in the root working copy, so two concurrent slices clobber each other's hunks and the emitted data ends up reflecting a compiler nobody verified. 2026-09-29: a slice brief (mine) told an agent to add rotation-ladder rows and it edited `tools/rotation-compiler/{compile_rotations,compile_classcodex}.py` in the root to do it, while another live agent held a hunk in the same file. The rule: a slice **reads** `tools/` (and may run the compilers), and a task that genuinely needs a change there is either done by the main session or handed back as a unified diff - and the owner of a dirty shared file is named before any record commit.
+- **A slice branched before a rename re-adds the old file name at integration.** An integration replays branches in **creation order** (`--sort=creatordate`, which is `framework/work.sh integrate`'s own default - oldest branch first, not name order), so if `slice-a` renames a migration and `slice-b` was created before that rename, replaying `a` then `b` puts the *old* name back in `bots`. That matters most when the old name has a three-digit suffix: it is not only refused by `dev-loop.sh`'s preflight, it sorts *below* the applied stream, so the updater skips it **silently** and the worldserver crash-loops on whatever column the skipped file would have added. 2026-09-29: `slice-icicles` renamed `2026_09_29_110_world_frost_spell_script_bindings.sql` to `2026_09_30_00_…`, and `slice-icicles-ladder` - branched earlier - still carried the `_110_` name and would have re-added it. Fix it at the source (drop the stale file on the older branch, or make the older branch the base the renamer is rebased onto); the promote's id scan catches it, but only once it is in `bots`.
+- **A slice worktree is a worktree of the `trinitycore` repo, so every git query about a slice branch runs with `-C stacks/active/<slice>/tree`.** `git cherry -v bots slice/<name>`, `git log --oneline bots..HEAD` and `git status --porcelain` all fail from the repo root (`fatal: unknown commit slice/<name>` - the branch lives in the tree's repo, not this one); the correct form is `git -C stacks/active/<slice>/tree cherry -v bots slice/<name>`. A `+` line means a commit *not* in `bots` by patch-id (unintegrated); `-` means integrated. The workflow tools already do it this way - this is the manual form, and getting it wrong reads as "nothing to integrate" or as a fatal error that looks like a typo.
+- **Two packaging consequences a future session must know (2026-09-30).** (a) `patch NNNN` is now a
+  **frozen historical vocabulary**: the 312-patch series is retired, and every such number in this repo
+  (and in the framework's own in-tree comments) resolves through `framework/patch-map.tsv`
+  (columns `number`/`old_file`/`subject`/`old_sha`/`new_sha`/`note`; **0069, 0100, 0191, 0198 are
+  tombstoned** `refactored away` — their commits were dropped in the net-zero trim 312 → 308, which also
+  removed the 79 320 add-then-remove lines from the history). Do not renumber, rewrite or extend it:
+  **new work is cited by commit subject or sha**, never a new patch number. Exactly **four** live
+  references to the retired path remain in the branch tree, all in the headers of **already-applied**
+  migrations (`trinitycore/sql/updates/characters/master/2026_09_24_00_characters.sql:9`,
+  `2026_09_25_01_characters.sql:18`, `…_02:22`, `…_03:78`, each saying its file is "carried by the local
+  C++ patch series (`local_sql_fixes/cpp/patches/`)"); they are left stale **on purpose**, because the
+  updater compares an applied migration's recorded **content hash** and re-applies a file whose bytes
+  changed — annotating one re-runs its `CREATE TABLE IF NOT EXISTS` + INSERTs, exactly how
+  `bot_rotation` (24 rows) and `bot_rotation_condition` (29 rows) came back after `2026_09_30_23`'s tail
+  had dropped them (see the migration-id trap above). **A stale comment in an applied migration is a
+  live edit**; the truth for it belongs here. (b) `slice/swapgate232` and
+  `slice/taunt269` were branched from the pre-trim history; they were archived and their refs deleted,
+  because `wow-integration` would otherwise have offered to replay the whole pre-trim framework onto
+  `bots`. Both the archive and a **`bots-backup`** branch holding the 312-commit pre-trim history were
+  then dropped (user, 2026-09-30): the recovery path is *this repo's own history*, where the retired
+  series is the parent commit of the packaging landing
+  (`git show <packaging-commit>^:local_sql_fixes/cpp/patches/0255-…patch`), and
+  `framework/patch-map.tsv`'s `old_sha` column still names every retired commit — so the
+  bundles are a convenience, not the record.
+- **The C++ comments that name the pre-move grammar paths are stale *on purpose* (2026-09-30).** The
+  refactor moved the grammar checker to `tools/rotation-dsl/dslcheck.py` and the declared gate table to
+  `tools/rotation-dsl/dsl_vocab.py` (`GATES`), but **no C++ edit was authorized**, so the in-tree
+  comments still say exactly this — `BotRotationDsl.h:36,38,47`:
+
+  ```
+  /// The grammar is `tools/voidspark-compiler/dslcheck.py` (the reference parser,
+  /// which also checks every rule the compiler publishes) and the gate vocabulary
+  /// is `tools/voidspark-compiler/aplmap.py` (`GATES`); this module is the one
+  /// ...
+  ///     all-or-nothing discipline the voidspark compiler's `refusals.md` follows,
+  ```
+
+  and `BotRotationMgr.cpp:434-435` plus `:595`:
+
+  ```
+  // `tools/voidspark-compiler/dslcheck.py`, the reference parser; gate vocabulary:
+  // `tools/voidspark-compiler/aplmap.py`'s `GATES`).
+  ...
+  // ResolveDerivedSpellId`). The reference grammar (`tools/voidspark-compiler/dslcheck.py`) reads
+  ```
+
+  Two of those names are **retired as paths**: `dslcheck.py` moved to
+  `tools/rotation-dsl/dslcheck.py`, and `aplmap.py`'s `GATES` moved to `tools/rotation-dsl/dsl_vocab.py`.
+  The third is not a path at all: `refusals.md` is the report `compile_voidspark.py --dsl` writes into
+  its `--out` directory (default `build/voidspark`, never the source tree), i.e. the compiler's own
+  refusal list, so that sentence still describes a real artifact. Nothing reads these strings — they are
+  prose comments, and the engine/grammar agreement is checked *from* the checker
+  (`dslcheck.py --check-engine` reads `BotRotationMgr.cpp`), never by resolving a path at build or run
+  time — so they stay until a C++ change is authorized for some other reason. The truth for them is
+  here.
+- **A slice cannot write the updater's `sql/` path - point the slice's own `SourceDirectory` at a mirror.** `docker cp` into `./trinitycore/sql` fails (`mounted volume is marked read-only`) and a slice cannot write `local_sql_fixes/`, so a slice that must exercise the *real* `UpdateFetcher` (an applied migration, an `updates` row, the loader's own reading of it) sets the slice conf's own `SourceDirectory` to a mirror it builds in its writable `/logs`: `sql/updates/<db>/master` as a real directory of **symlinks** to the live tree's files (the fetcher follows directory symlinks; file symlinks into a read-only mount are fine). Verified 2026-09-29 in `slice-entrance-data`, where both cycles ran the real updater that way and recorded `updates` rows - a slice cannot otherwise prove a migration applies, only that it parses.
+- **The framework's config keys live in `configs/bots.d/bots.conf`, and three traps guard that move
+  (2026-09-30, roadmap item 303).** The keys left `worldserver.conf.dist` for a file of our own that
+  `ConfigMgr` loads through its config-*directory* pass, so `docker-compose.yml` runs the worldserver
+  with `--config-dir /configs/bots.d`. Each of these was paid for once:
+  * **`--config-dir`, never `-cd`.** `boost::program_options` parses sticky short options, so
+    `-cd /configs` becomes `-c d`; `--config` then appears twice ("option '--config' cannot be
+    specified more than once") and the config file falls back to its compile-time default
+    (`${CONF_DIR}/worldserver.conf`, which is not in the runtime image) - exit 1, `RestartCount 13`.
+  * **The scan is recursive over the whole directory**, so the flag must name a directory that holds
+    *only* our file: pointed at `/configs` it merged `bnetserver.conf` **over** the worldserver's own
+    settings (`LogsDir = ""`, `Updates.EnableDatabases = 0`, `Appender.Bnet=…,/logs/Bnet.log`) and
+    re-loaded `worldserver.conf` itself, in an unspecified order.
+  * **A config file needs one INI section.** `LoadInitial` keeps `fullTree.begin()->second`
+    (`src/common/Configuration/Config.cpp:150`) and `LoadAdditionalFile` copies that node's children, so
+    a file whose first child is a *key* (no `[worldserver]` header) contributes **nothing** while still
+    printing `Loaded additional config file …` - which is exactly how the first version failed, with a
+    `Missing name Bot.Enabled` flood and `Bot.Enabled` silently at its C++ default of 0 (no pool).
+  Consequences to keep: `stack.sh new` copies `configs/.` wholesale (so a slice gets `bots.d/`) and
+  tunes the pool size in `bots.conf`; `wow-promotion`'s vocabulary and set-keys scan read both
+  `worldserver.conf` and `bots.d/bots.conf` (point it at the wrong path and every framework key reads as
+  unset - it refused a promote with `missing: 120` when this note's path was still `configs/bots.conf`).
+- **The framework's RBAC ids live in `src/server/game/Bots/BotRbac.h`, and "has the client got the
+  permission?" is a *link* question (2026-09-30, item 303).** The 18 command ids (1000-1017) used to be
+  enumerators at the tail of upstream's `rbac::RBACPermissions` - the append point any fork edits, and the
+  one genuine merge collision the fork-conflict measurement found. They are now `constexpr` **values of
+  that enum's own type** in the framework's header (`static_cast<RBACPermissions>(1000)`), which keeps
+  every call site compiled unchanged (`ChatCommand.h` builds with `rbac::RBACPermissions`, not `uint32`)
+  and makes `RBAC.h` **byte-identical to upstream** (`git diff origin/master -- …/RBAC.h` empty). Two
+  facts that make the permission question answerable:
+  * the grant is usually **linked**, not per-id: sec level 3's `rbac_default_permissions` row is
+    `192 = Role: Sec Level Administrator` and `rbac_linked_permissions` links 192 → 1000-1017, so a GM-3
+    client already holds all 18. A query for `permissionId BETWEEN 1000 AND 1017` in
+    `rbac_default_permissions` returns **nothing** and reads as "denied" when it is not - expand the
+    link table instead;
+  * an **account-level** row in `rbac_account_permissions` overrides the link either way
+    (`granted = 1` grants, `granted = 0` denies): `RBACData::CalculateNewPermissions` expands granted,
+    expands denied, subtracts. That is the lever a slice uses to arm and disarm a client check.
+  Verified from a client session (the console bypasses RBAC, so only a client answers it): with
+  `(1,1004,granted=1)` `.bots list` answered with the bot table, with `(1,1017,granted=0)` `.bots strategy`
+  vanished from the client's visible subcommand list, and flipping 1004 to `granted=0` removed `.bots
+  list` again - the same-id flip that proves the account row is what the client's check reads. Open
+  follow-up (ROADMAP item 313): that session's *effective* set was 10 of the 18 the role links, and it
+  shifted between sessions (`bots list` present without `bots invite`, then the reverse).
+- **The evidence archive survives `stack.sh rm --all` by a predicate, not by its name** (2026-09-30).
+  `stacks/evidence-archive-20260930/` is skipped by both `orphan_stack_dirs` and the `rm --all` walk
+  because it has **no top-level `.env`, `configs/` or `mysql/`** — those two predicates are the whole
+  test, and the explicit skip patterns (`db-template`, `client-template`, `*-logs-[0-9]*`) do not match
+  it. That matters because it is the **sole copy** of the 23 raw windows item 302 moved out of the tree
+  (the 6 duplicates live in real slice archives). So keep the shape: an archive that grows a top-level
+  `configs/` or a `.env` becomes reapable, and a rename to match `*-logs-[0-9]*` would make it explicit
+  (it costs a tree commit + promote, so the predicate is the thing to preserve).
+- **`docker compose up -d --force-recreate worldserver` restores the image's binaries**, silently
+  reverting a dev-loop-deployed build. The image is built from the clone's **committed** `bots` branch
+  (the working tree is never the source), so what recreate restores is the committed branch as of the
+  last `./build-trinitycore.sh` — never a worktree's uncommitted or slice-only commits. Order that works: recreate
+  (if a mount/config changed) **then** `./dev-loop.sh --force`, and confirm with the `--version` banner
+  afterwards: an image build now reports the **branch** tip with no `+` (`TrinityCore rev. 5fe36f9f6ae8
+  … (bots branch)`), and the `…+` suffix is what marks a dev-loop binary as live (`./stack.sh live` and
+  `framework/work.sh promote --check` print the drift).
+- **PCH blast radius:** `WorldSession.h` is in `gamePCH.h`, so touching it forces a near-full rebuild
+  of `game` + scripts. Expected here, but makes core-header tweaks expensive.
+- **Client-slice input is compositor-scoped; a uinput device is never the answer.** The `sway` mode
+  injects keys with **`keyinject`** (built into `trinitycore/wowclient:local`: `zwp_virtual_keyboard_v1`
+  with a real `evdev`/`pc105` keymap, sending **true evdev keycodes** — the number wine's `key2scan()`
+  wants) and the pointer with `wlrctl`. It must not use `/dev/uinput`: uinput is **kernel-global** (Linux
+  has no input namespace), so the `dotoold` device was also read by the host's KWin and its keystrokes
+  followed the host's focus into the user's own terminal (2026-09-29). The image no longer builds
+  `dotool`, the sway compose override passes no `/dev/uinput` and no `c 10:223` rule, and `keyinject`
+  creates no device at all; `/dev/input` is **kept on purpose** (the seat's devices are the host's and
+  that is what makes winewayland bind the seat's input). `wtype` is not a substitute — its synthetic
+  keymap renumbers keys positionally, so `wtype -k Up` reaches wine as scancode 0x01 (Escape). Mechanism,
+  option tree and validation recipes: `docs/client-input-isolation.md`.
+- **Packet noise is suppressed, not absent:** bot sessions never receive packets, so code depending on
+  a client ack (the `SMSG_CONNECT_TO`/`CMSG_RESUME_COMMS` handshake) is bypassed — the login path is
+  the post-handshake `HandlePlayerLogin`.
+- **Extraction mask:** use `mapextractor … -e 15` (dbc + maps + cameras + gt). `-e 13` extracts
+  **cameras and gt only** and leaves `data/dbc` empty — after any manual extraction check
+  `find data/dbc -type f | wc -l` (expect 1125) before restarting the server.
+- **An mmap/vmap tile's name is the *server's* index, not `32 - x/533`.** Compute it the way the code does
+  before concluding anything about missing tiles or extraction coverage: `coord = trunc((v - SIZE_OF_GRIDS/2)
+  / SIZE_OF_GRIDS + 32 + 0.5)` (`GridDefines.h:160-177`, `CENTER_GRID_OFFSET = SIZE_OF_GRIDS/2 = 266.67`),
+  then `gx = 63 - coord(x)`, `gy = 63 - coord(y)` (`TerrainMgr.cpp:857-861`). The naive form is off in every
+  tile and reads as "the data is offset by a tile": on 2026-09-29 that slip produced a whole wrong theory
+  ("map 34's vmaps are misplaced") before the correct formula put the instance's own spawns (x≈103-180,
+  y≈40-124) and the run's failing point `(56.7, 0.6)` in `0034_31_31`, its real 82 988-byte tile. Two more
+  facts that follow: `mmaps_generator <mapId>` is **byte-identical** over unchanged vmaps and prints
+  `Discovering tiles... found N` **from the vmaps**, so re-running it can never add a tile; and an instance
+  map whose `.tilelist` is a **zero grid** (WMO-only — 351 of 1 079 maps) is normal, not a broken extraction.
+  A re-run of stages 2+3 against the current client reproduced all 28 460 vmtile names exactly.
+  The two forms in circulation are the *same* map, which is worth stating so it is not re-litigated:
+  `63 - int((x - 266.66667)/533.33333 + 32.5)` ≡ `floor((17066.66667 - x)/533.33333)` for `x ≥ -17066`
+  (both give 31 for the Stockade's x≈103). Verified landings: map 34's spawns and the failing point
+  `(56.7, 0.6)` → `0034_31_31` (82 988 B, real) · Gnomeregan → `0090_33_32` (17 332 B) · Azure Vault →
+  `2515_42_30` (293 576 B) · The Rookery → `2648_26_35` (2 029 976 B).
+- **Bots are ordinary saved characters** with their own game account (`<bnetId>#1`, `#2`, … under the
+  shared `Bot.Test.Email` bnet account; `EnsureBotGameAccount` reuses an existing/empty one), so they
+  survive restarts; only the in-memory sessions are recreated when `Bot.Enabled` starts.
+- **Recursive greps, `tail -f` and `cat DBErrors.log` are blocked by `.omp/hooks/pre/noise-guard.ts`**
+  (they walk `client/` 126 GB, `data/` 30 GB, ~134 archived slice log dirs). Use an explicit
+  directory, `--since`/`--tail`, `./stack.sh logs`, or the `wow_stack` tool.
+- **Integrating a *named* branch that is already in `bots` corrupts the tree.** `framework/work.sh integrate
+  <branch>` guards a branch with `git rev-list bots..<branch>`, and a cherry-picked branch's shas are
+  never ancestors of `bots` — so the guard passes, the already-applied commits are picked again, the
+  first empty pick stops the sequencer and `trinitycore/` is left with `CHERRY_PICK_HEAD` (verified in
+  a scratch repo, 2026-09-29; `git cherry-pick --skip` recovers). Integrate only *ready* branches:
+  `wow-integration report` classifies them, its default replays only those, and a named
+  already-integrated branch is now refused by name.
+- **A `.omp/tools/*.ts` syntax error is silent except for the missing mount.** The harness drops a
+  tool that does not parse, so its `xd://` device simply is not in the list (2026-09-29: an unescaped
+  `` `Bot.Dungeon.Wipe*` `` inside a template literal at `wow-integration.ts:371` — the stray-classification
+  commit's own idiom — removed `xd://wow-integration`, and the only runner left is a `pi`-stub script
+  that imports the module, which fails on the same parse). Smoke a tool change by *loading* it:
+  `node --input-type=module -e 'import("./.omp/tools/<tool>.ts").then(()=>console.log("loads"),e=>{console.error(e.message);process.exit(1)})'`
+  (proven to fail on the broken file with `Expected ',', got 'Bot'` and to print `loads` on the fixed
+  one). `node --check` is **not** that smoke: it exits 0 on the same broken file, because it parses it
+  as CommonJS JS rather than TypeScript. `bun` is not on `PATH` here — the only Bun is the harness's
+  own eval kernel.
+

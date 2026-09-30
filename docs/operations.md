@@ -1,0 +1,179 @@
+# Operations — build, run, verify, GM console
+
+Extracted verbatim from the pre-compaction [`AGENTS.md`](../AGENTS.md) on 2026-09-30 (lines 227-292 of [`docs/history/agents-verbatim-2026-09-30.md`](history/agents-verbatim-2026-09-30.md)), as the on-demand
+home for detail the compact contract links to. The only edit is the publishing path, which
+moved the same day (`local_sql_fixes/cpp/` -> `framework/`); everything else — every date,
+measurement and trap — is the original text. Exact pre-move bytes:
+[`docs/history/agents-verbatim-2026-09-30.md`](history/agents-verbatim-2026-09-30.md).
+
+---
+
+## Build / run / verify
+
+```bash
+cd /home/accoleon/wowmidnight
+
+# --- status / drift -------------------------------------------------------
+docker compose ps
+framework/work.sh status                # branch tip / bundle drift / upstream drift
+framework/work.sh check                 # the bundle replays onto origin/master
+# the shipped artifact is framework/bots.bundle (thin, origin/master..bots, ~5.1 MB);
+# `framework/work.sh publish` regenerates it from the branch, and `framework/work.sh status` reports the bundle drift
+docker exec wowmidnight-worldserver /usr/local/bin/worldserver --version   # which commit is LIVE
+
+# --- build / deploy -------------------------------------------------------
+./build-trinitycore.sh              # rebuild the local image (PCH change => effectively full build)
+docker compose up -d --force-recreate worldserver bnetserver   # pick up image + Bot.Enabled=1
+./dev-loop.sh --status              # builder container + artifact state
+./dev-loop.sh                       # 24 s C++ cycle: incremental build, artifact deploy, restart
+./dev-loop.sh --watch               # ... and again on every source change
+./dev-loop.sh --reset               # drop the builder container + its volumes (docs/build-tooling.md)
+
+# --- logs -----------------------------------------------------------------
+docker logs -f wowmidnight-worldserver 2>&1 | grep -i bot     # bounded windows only (see noise-guard)
+tail -f logs/worldserver/Server.log | grep -i bot              # info log
+tail -f logs/worldserver/DBErrors.log                          # world-data warnings (capped 10 MB; never cat it)
+tail -f logs/bnetserver/Bnet.log
+tail -f logs/extraction.log                                # the extractor's own log
+# worldserver console (needs the pty; a pipe alone is swallowed)
+printf 'help\n' | timeout 10 script -qec "docker attach wowmidnight-worldserver" /dev/null
+
+# --- DB -------------------------------------------------------------------
+docker exec wowmidnight-db mysql -uroot -ptrinitycore -e "SELECT id, username, bnet_account_id FROM auth.account;"
+docker exec wowmidnight-db mysql -uroot -ptrinitycore characters -e \
+  "SELECT guid, account, name, race, class, level, online, createMode FROM characters;"
+docker exec -it wowmidnight-db mysql -uroot -ptrinitycore auth     # DB shell
+
+# --- bot state ------------------------------------------------------------
+docker exec wowmidnight-db mysql -uroot -ptrinitycore characters -e \
+  "SELECT r.guid, c.name, r.account_id, r.enabled, r.last_login, r.last_logout
+     FROM character_bot_roster r LEFT JOIN characters c ON c.guid = r.guid ORDER BY r.guid;"
+docker exec wowmidnight-db mysql -uroot -ptrinitycore characters -e \
+  "UPDATE character_bot_roster SET enabled = 0 WHERE guid = 14;"   # park: logged out; = 1 brings it back
+docker exec wowmidnight-db mysql -uroot -ptrinitycore characters -e \
+  "SELECT c.name, r.guide_key, r.step, r.goal FROM characters c JOIN character_bot_route r ON r.guid = c.guid;"
+docker exec wowmidnight-db mysql -uroot -ptrinitycore characters -e \
+  "SELECT name, level, chromieTimeExpansionId FROM characters WHERE online = 1;"   # Chromie Time
+printf 'chromietime list\n' | timeout 20 script -qec "docker attach wowmidnight-worldserver" /dev/null
+
+# --- data -----------------------------------------------------------------
+python3 tools/rotation-dsl/compile_dsl.py --check   # the DSL tree vs the rendered rows (item 267)
+tools/gear-compiler/import-gear.sh --check
+tools/gear-compiler/compile_gear.py --check --coverage
+
+# --- quest-defect ledger (work list of quests the server cannot run for a bot) ---
+docker exec wowmidnight-db mysql -uroot -ptrinitycore characters -e \
+  "SELECT reason, COUNT(*) defects, SUM(occurrences) hits FROM bot_problematic_quests
+     WHERE fixed = 0 GROUP BY reason;"
+docker exec wowmidnight-db mysql -uroot -ptrinitycore characters -e \
+  "SELECT quest_id, reason, race, class, occurrences, last_seen, fixed
+     FROM bot_problematic_quests ORDER BY fixed, occurrences DESC, last_seen DESC;"
+grep -E "Quest defect|Known quest defect" logs/worldserver/Server.log   # Appender.Server is the debug one
+```
+
+A wrong Chromie Time id is rejected at load (`has non existing UiChromieTimeExpansionInfo id in
+value1`) — check `logs/worldserver/DBErrors.log` when a world-data row does nothing.
+
+
+---
+
+Extracted verbatim from the pre-compaction [`AGENTS.md`](../AGENTS.md) on 2026-09-30 (lines 712-731 of [`docs/history/agents-verbatim-2026-09-30.md`](history/agents-verbatim-2026-09-30.md)), as the on-demand
+home for detail the compact contract links to. The only edit is the publishing path, which
+moved the same day (`local_sql_fixes/cpp/` -> `framework/`); everything else — every date,
+measurement and trap — is the original text. Exact pre-move bytes:
+[`docs/history/agents-verbatim-2026-09-30.md`](history/agents-verbatim-2026-09-30.md).
+
+---
+
+## GM / console
+
+The command list is upstream (local copy [`docs/reference/gm-commands.md`](reference/gm-commands.md),
+fetched 2026-09-24 from `TrinityCore/tc-wiki` @ `9bc42dab`); who may call one is the `Console::Yes|No`
+flag in `src/server/scripts/Commands/*.cpp` plus the caller's RBAC permission. Verification here runs
+without a game client, so every console-capable check is cheaper than logging the Burralis client in.
+`.bots login|logout|create|list|goal|rotation` are console-capable, `.bots invite` is not (it needs an
+invoking player in a group); a GM command can never act *as* a bot — use the synthetic-packet path
+(`BotMgr`/`BotQuestMgr`), since bots never receive packets. Commands needing a selected target, a
+live client session or self (`.gm on`, `.tele` on self, target-based `.character` subcommands) cannot
+be driven from the console; the `.character <name> …` forms that name their target can. Two syntax
+traps:
+
+- **`.lookup item <text>` looks up by *name*, not id** (a partial, even multi-word, name matches:
+  `.lookup item Chasm Ooze` → `58204 - Chasm Ooze`). Handed an id it answers `No items found`, which
+  reads exactly like "the item does not exist"; the id form is **`.lookup item id <id>`**. This is the
+  cheap oracle for "does the server know this item".
+- **The per-command `timeout` is load-bearing**: the attach does not detach on EOF, so several
+  commands in one pipe work, but a command that waits for input eats the rest. The `script -qec`
+  wrapper above supplies the pty the console needs.
+
+## Ports and accounts (static)
+
+Ports (remapped 2026-09-21 to coexist with the AzerothCore stack at
+`/home/accoleon/WoWWrath/azerothcore-wotlk`): **1119** bnetserver auth, **8181** LoginREST, **8185**
+worldserver, **8086** worldserver aux/metric, **3307** MySQL (3306 inside the compose network).
+AzerothCore keeps 3724/8085/3306/7878/8081/8082. Test account `test@test` / `test`, game acct `1#1`,
+GM level 3. Live config: `configs/bots.d/bots.conf` (the framework's `Bot.*` keys;
+`configs/worldserver.conf` for upstream's) — key lists in `skill://wow-bot-config`, and the dated
+snapshot of everything above in [`docs/history/agents-state-2026-09-30.md`](history/agents-state-2026-09-30.md).
+
+
+## Source identity and image builds
+
+**The release authority is the clone's committed `refs/heads/bots`.** The image is built from that
+committed revision — never from the working tree — and in framework mode a dirty worktree (modified
+tracked files) is refused on the host **and** in the builder, so `docker compose build` behaves exactly
+like `./build-trinitycore.sh`. A linked worktree is refused too (slice work goes through
+`./dev-loop.sh`), and `--rev <sha>` must name a commit that is on the branch, so a slice branch can never
+be packaged.
+
+**`framework/bots.bundle` is a distribution/recovery export only.** A bare build never reads it, no
+`publish` is required to build an already-committed revision, and a lagging bundle is *reported*
+(`bundle_sync: behind`) rather than refused; `framework/work.sh check` remains the export preflight for
+`publish` / `integrate` / `promote`. Vanilla mode (`--no-framework`, or the upstream revision through
+`--rev`) takes `origin/master` whatever the checkout is on.
+
+`framework/work.sh status|check` reports the branch/bundle/upstream state, and the live stack must report
+the same commit (`docker exec wowmidnight-worldserver /usr/local/bin/worldserver --version`) —
+image == live == branch tip, or the drift is fixed before anything is measured.
+
+### The build surface (2026-09-30)
+
+`./build-trinitycore.sh` keeps its flags and gains `-r`/`--rev <sha>` (must be on `refs/heads/bots`),
+`--json` and `--force-run` (re-execute the builder step against the existing cache mounts).
+`--print-plan` resolves and prints the identity and the build arguments and **writes nothing**;
+`--no-framework` is the vanilla upstream revision. `./update-trinitycore.sh` keeps its flags and is **no
+longer gated on the bundle** (it reports `bots` drift; `--rebase-bots` rebases it). `./dev-loop.sh` keeps
+its flags; `--stack <name>` resolves `stacks/active/<name>/`, and `--status` prints
+`mode : development worktree build` plus `config : <configure-argv sha>`. Image tags stay `:local` +
+`:<source-short-sha>`; compose service names and the worldserver `--config-dir` command are unchanged.
+
+**The build is persistent and incremental**, not a fresh tree per build: staged sources, objects and the
+CMake cache survive between builds, and packaging stays per build.
+
+**Oracles.** The runtime image carries `/etc/wowmidnight-build-identity`, which names what it was built
+from, and `worldserver --version` prints `<sha> … (bots branch)` with **no `+`** (the tree is clean by
+construction).
+
+**One home for the build detail.** The JSON identity keys, the cache ids and the invalidation rules, the
+flag-by-flag surface, and the non-live smoke / negative-case / isolated-build recipes (BuildRelease's
+runs) live in [`docs/build-tooling.md`](build-tooling.md) — read it there rather than here, so the
+implementation detail cannot drift between documents.
+
+**Helpers** (root tooling, no per-slice runtime): `tools/build/release-source.sh` (host resolver — the
+authority and the refusals), `tools/build/select-source.sh` (builder-side selection + dirty policy),
+`tools/build/stage-source.sh` (timestamp-preserving staging), `tools/build/release-build.sh` (persistent
+build guard + install + identity), `tools/build/cmake-common.sh` (the shared configure) and
+`tools/build/tests/selftest.sh` (59 assertions, git only).
+
+**Prerequisites:** `trinitycore/` **with its git objects** — the committed branch is the source and
+`cmake/genrev.cmake` stamps the revision from `.git`; `.dockerignore` is an allowlist of **two** trees,
+`trinitycore/**` (sources *and* `.git`, ~1.4 GB) and `tools/build/**`. `node` on `PATH` is required only
+by the **gated** `framework/work.sh` commands (`check` / `publish` / `integrate` / `promote`) — a bare
+build does not need it.
+
+**Outcomes worth stating without the recipe:** a `--rev` naming a commit that is **not** on the branch is
+refused (a slice branch can never be packaged); a first image build reports `build-action=first-build`, and
+re-running the builder step with `--force-run` reports `incremental` (a plain rerun is a layer-cache hit,
+not a warm rebuild - see [`docs/build-tooling.md`](build-tooling.md)); and `docker compose build` reaches the
+same revision as `./build-trinitycore.sh`. The commands themselves — non-live smoke, the negative case,
+the isolated build, the two oracles — are in [`docs/build-tooling.md`](build-tooling.md).
