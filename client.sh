@@ -534,15 +534,27 @@ record)
 
 key)
     shift || true
-    [ $# -gt 0 ] || die "usage: client.sh <slice> key <chord...>  (e.g. Return, 'alt+F4', space)"
+    host_input=0; kept=()
+    for a in "$@"; do case "$a" in --host-input) host_input=1 ;; *) kept+=("$a") ;; esac; done
+    set -- ${kept[@]+"${kept[@]}"}
+    [ $# -gt 0 ] || die "usage: client.sh <slice> key [--host-input] <chord...>  (e.g. Return, 'alt+F4', space)"
     if [ "$MODE" = sway ]; then
+        # dotool writes to a *kernel* uinput device, so its events reach every consumer of that
+        # device - including the host's compositor, i.e. whatever window the user has focused
+        # (measured 2026-09-30; the host here is KWin on seat0). The compositor-scoped alternatives
+        # cannot stand in for keys: wine derives the scancode from the raw evdev keycode and wtype's
+        # synthetic keymap renumbers them (skill://wow-client-slice). So the leak is *opt-in* rather
+        # than implicit: --host-input, or CLIENT_ALLOW_HOST_INPUT=1 for automation. Prefer `click`
+        # (wlrctl - compositor-scoped, no leak) and the X11 display mode for input-driven work.
+        [ "$host_input" = 1 ] || [ "${CLIENT_ALLOW_HOST_INPUT:-0}" = 1 ] \
+            || die "key refused in sway mode: dotool's uinput device is kernel-global, so these keystrokes also type into the HOST desktop (the user's focused window). Pass --host-input (or set CLIENT_ALLOW_HOST_INPUT=1) when that is intended - or use 'click' (wlrctl) / a client in the X11 display mode, whose xdotool path stays inside the container."
         for chord in "$@"; do
             case "$chord" in
                 *+*) inject_chord "$chord" ;;
                 *)   inject_key "$chord" ;;
             esac
         done
-        echo "sent (sway, evdev keycodes through dotool): $*"
+        echo "sent (sway, evdev keycodes through dotool -- HOST INPUT TOO): $*"
     else
         cx "DISPLAY=:99 xdotool key --delay 200 $(printf '%q ' "$@") && echo sent: $*"
     fi
@@ -550,13 +562,18 @@ key)
 
 type)
     shift || true
-    [ $# -gt 0 ] || die "usage: client.sh <slice> type <text...>"
+    host_input=0; kept=()
+    for a in "$@"; do case "$a" in --host-input) host_input=1 ;; *) kept+=("$a") ;; esac; done
+    set -- ${kept[@]+"${kept[@]}"}
+    [ $# -gt 0 ] || die "usage: client.sh <slice> type [--host-input] <text...>"
     text="$*"
     if [ "$MODE" = sway ]; then
         # same shape as the X11 path (open the chat box, type, send) but through dotool: wine ignores
         # the compositor's virtual keyboard (it renumbers keycodes, so wtype's keys arrive as the wrong
         # keys), and dotool types real evdev keycodes - through the *kernel* device, so the text also
-        # reaches the host desktop while it runs (docs/dev-stacks.md -> Client slice).
+        # reaches the host desktop while it runs. Opt-in for that reason (see `key`).
+        [ "$host_input" = 1 ] || [ "${CLIENT_ALLOW_HOST_INPUT:-0}" = 1 ] \
+            || die "type refused in sway mode: dotool's uinput device is kernel-global, so this text is also typed into the HOST desktop (the user's focused window). Pass --host-input (or set CLIENT_ALLOW_HOST_INPUT=1) when that is intended - or run the input-driven step on a client in the X11 display mode, whose xdotool path stays inside the container."
         dotool_do "key k:28"       # open the chat box (Return)
         sleep 0.3
         dotool_do "type $text"
@@ -592,13 +609,19 @@ enter-world)
     wait_s=90; while [ $# -gt 0 ]; do case "$1" in --wait) wait_s="${2:?}"; shift ;; *) die "unknown option for enter-world: $1" ;; esac; shift; done
     log "Enter World"
     if [ "$MODE" = sway ]; then
-        # Return first (the X11 mode's key, now as a raw keycode through dotoold); if that does not
-        # take, click the button - the verified path, and its position is pinned by
-        # etc/sway/config.headless (1280x720 output, borderless floating window)
-        inject_key Return
+        # Click first: `wlrctl` injects through the compositor's virtual pointer, so it stays inside
+        # the container - the Return path goes through dotool's kernel device and types into the
+        # HOST desktop as well, so it is the fallback and needs the opt-in.
+        info "clicking the Enter World button (640,650) - wlrctl, compositor-scoped, no host input"
+        cx "wlrctl pointer move -10000 -10000; wlrctl pointer move 640 650; wlrctl pointer click left"
         if ! wait_until 20 in_world; then
-            info "Return did not enter the world - clicking the Enter World button (640,650)"
-            cx "wlrctl pointer move -10000 -10000; wlrctl pointer move 640 650; wlrctl pointer click left"
+            if [ "${CLIENT_ALLOW_HOST_INPUT:-0}" = 1 ]; then
+                info "the click did not enter the world - sending Return (CLIENT_ALLOW_HOST_INPUT=1: this also reaches the host desktop)"
+                inject_key Return
+            else
+                info "the click did not enter the world. The key fallback would type into the HOST desktop, so it is refused;"
+                info "either click in the window yourself, or re-run with CLIENT_ALLOW_HOST_INPUT=1 / './client.sh $slice key --host-input Return'."
+            fi
         fi
     else
         cx 'DISPLAY=:99 xdotool key --delay 300 Return; echo sent Return'
@@ -674,7 +697,9 @@ addon)
                 log "World of Warcraft is on your screen: type  /wth dump  then  /reload  in the game"
                 info "waiting up to 120 s for the SavedVariables file to change ..."
             elif [ "$MODE" = sway ]; then
-                log "Asking the addon for a dump (/wth dump) and reloading the UI (through dotool)"
+                [ "${CLIENT_ALLOW_HOST_INPUT:-0}" = 1 ] \
+                    || die "addon dump needs to type /wth dump and /reload; in sway mode that goes through dotool's kernel device and would type into the HOST desktop too. Re-run with CLIENT_ALLOW_HOST_INPUT=1, or use a client in the X11 display mode (its xdotool path stays in the container)."
+                log "Asking the addon for a dump (/wth dump) and reloading the UI (through dotool - HOST INPUT TOO)"
                 dotool_do "key k:28" "type /wth dump" "key k:28" >/dev/null 2>&1 || true
                 sleep 0.5
                 dotool_do "type /reload" "key k:28" >/dev/null 2>&1 || true

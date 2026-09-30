@@ -51,9 +51,9 @@ Display modes (`./client.sh <name> display headless|visible|host|wayland|sway`; 
 | `record` | `wf-recorder -o HEADLESS-1` | h264 mp4 (74 frames / 5 s) |
 | `click x y` | `wlrctl pointer move -10000 -10000; move x y; click left\|middle\|right` | rootless relative pointer: homes to 0,0 first |
 | `key`, `type` | `dotoolc` -> the FIFO `dotoold` reads -> `dotool` -> uinput | real evdev keycodes (`key k:103`), xdotool-style names; `type` opens the chat box |
-| `enter-world` | `key Return`, else a `wlrctl` click on Enter World (640,650) | `characters.online` is the readiness signal |
+| `enter-world` | a `wlrctl` click on Enter World (640,650), else `key Return` with `--host-input` | `characters.online` is the readiness signal; the click is compositor-scoped, the key is not |
 
-* **`wtype`/`wlrctl keyboard type` do not work**: `key2scan()` reads their renumbered keycodes - `wtype -k Up` sends key 1 = **Escape**. Use `dotool` (uinput); its keys leak to the host desktop, `wlrctl`/`grim`/`wayvnc` stay compositor-scoped (`docs/dev-stacks.md`).
+* **`wtype`/`wlrctl keyboard type` do not work**: `key2scan()` reads their renumbered keycodes - `wtype -k Up` sends key 1 = **Escape**. Use `dotool` (uinput); its keys leak to the host desktop, `wlrctl`/`grim`/`wayvnc` stay compositor-scoped (`docs/dev-stacks.md`). **Since 2026-09-30 the leak is opt-in**: `client.sh <slice> key|type` and `addon dump` in sway mode **refuse** unless `--host-input` (or `CLIENT_ALLOW_HOST_INPUT=1`), and `enter-world` clicks the button through `wlrctl` first - so automation cannot type into the human's desktop by accident. The host here is KWin on `seat0`; the device is `DOTOOL_KEYBOARD_NAME` = `dotool virtual keyboard` (`docker/client-entry.sh`).
 * **The container is root here** (`/dev/uinput`, the seat, the input nodes); `client.sh launch` runs the game as `CLIENT_UID` via `setpriv` - agent files are root-owned.
 * **`ss -tnp` names no process as root**: read `ss -tn state established`, not `grep Wow.exe`.
 * **Cold launches can take minutes** (launcher patching); warm ≈25 s - `launch --wait 300`, or `--no-wait` + `status`.
