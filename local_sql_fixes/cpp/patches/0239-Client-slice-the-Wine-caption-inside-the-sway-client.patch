@@ -1,0 +1,297 @@
+From de3911538d978480609248970eb68dd2ec33b6af Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Tue, 29 Sep 2026 19:03:33 -0700
+Subject: [PATCH] Client slice: the Wine caption inside the sway client's
+ toplevel, the arms that remove it, and the geometry verb's blind spot
+
+The borderless A/B for the winewayland client window, measured on slice 'borderless' with the new
+client-entry.sh baked into trinitycore/wowclient:local:
+
+* the new sway config lands (border none, deco_rect 0x0, no sway decoration in any arm), but a fresh
+  slice's client is still not borderless: the top 30 rows are a Wine-drawn caption inside the
+  toplevel, the game's client area is 1220x686, the sway view is 1228x720 and 52 px of the output stay
+  black.  geometry says NOT exact and shot refuses - on the *new* config.
+* the old configs: the verbatim pre-fix one fails geometry on size+origin (skew 26,0); the
+  class-matcher-only variant opens *tiled*, lands on default_border none, and geometry calls it exact
+  while its pixels carry the same caption.  The verb's undecorated check cannot fire under sway:
+  swaymsg -t get_tree emits no 'decorations' key (checked in every tree dump here).
+* levers tried and measured: Decorated=N (4 Wine X11-driver keys, read back; winewayland.so has no
+  Decorated string, PNG identical), gxWindow 0 (client kept it, stayed windowed), GxMaximize 1 -
+  the winner: 1280x720 at 0,0, game content from row 0, no frame, no black band, geometry exact, in
+  both the sway and the X11 mode (vkd3d: Creating swapchain (1280 x 720)).  stack.sh:478 writes the
+  captioned gxMaximize:0, so a slice's client is captioned while the live client (GxMaximize 1) is not.
+* X11 today is captioned too (1228x713 window at 26,3, a 23-row caption, 1220x686 client child at
+  +4+23), so 'X11 was borderless' is not reproducible on the current stack; the 2026-09-28 capture that
+  supports it is not reproducible either and its Config.wtf is gone.
+
+Files are the client-slice control config, the winner's one-line diff, and the document with every
+verbatim output, tree dump and capture (captures stay in stacks/borderless/client-evidence/).  No
+server code.
+---
+ doc/client-slice/borderless-window-ab.md  | 193 ++++++++++++++++++++++
+ doc/client-slice/config-wtf-gxmaximize.md |  25 +++
+ doc/client-slice/sway-old.conf            |  23 +++
+ 3 files changed, 241 insertions(+)
+ create mode 100644 doc/client-slice/borderless-window-ab.md
+ create mode 100644 doc/client-slice/config-wtf-gxmaximize.md
+ create mode 100644 doc/client-slice/sway-old.conf
+
+diff --git a/doc/client-slice/borderless-window-ab.md b/doc/client-slice/borderless-window-ab.md
+new file mode 100644
+index 0000000000..250ee2b0aa
+--- /dev/null
++++ b/doc/client-slice/borderless-window-ab.md
+@@ -0,0 +1,193 @@
++# The client window's frame: what the `geometry` verb proves, and what the pixels prove
++
++Slice `borderless` (`slice/borderless`), 2026-09-29. Client image rebuilt with the new
++`docker/client-entry.sh` (`docker build -f docker/Dockerfile.wowclient -t trinitycore/wowclient:local docker/`,
++`COPY client-entry.sh` was the only layer that changed). One slice, `--bots 2 --with-client --client-display sway`,
++every arm a fresh `./client.sh borderless launch` (the sway arms reached the character list in ~20 s each;
++the X11 arms needed the `chown` noted under the winner).
++
++Task: prove the *new* sway config (`etc/sway/config.headless`, commit 364dff2) gives a borderless client at
++exactly 1280x720 at 0,0, and that the *old* config's failure is what the new `geometry` verb catches.
++
++**Verdict first.** The sway half of the change landed (no sway-drawn decoration: `border none`,
++`deco_rect 0x0` in every sway arm). The window is nevertheless **not** borderless with a freshly created
++slice: the top 30 rows of every capture are a **Wine-drawn caption** painted inside the client's own
++surface, and the game's client area is 1220x686, not 1280x720 - so `geometry` prints **NOT exact** and
++`shot` refuses on the *new* config (arm A). The lever that removes it is the **game's own display mode**:
++`SET GxMaximize "1"` in the client's `Config.wtf` - which is what the human's live client carries, while
++`stack.sh` writes `gxMaximize:0` for a slice. With it the window is 1280x720 at 0,0 borderless in **both**
++display modes, and `geometry` prints **exact**. `geometry`'s `undecorated` check never fires under sway (the
++key it reads does not exist in sway's IPC tree), and it reports *exact* for the old class-matcher config
++(arm B1) whose pixels still carry the caption - the pixel check is the authority, as the item says.
++
++## The arms
++
++| arm | what changed | `geometry` | pixels (measured from the PNG) |
++|---|---|---|---|
++| **A** new sway config, as shipped | - (`gxMaximize 0`, `gxWindow 1`) | **NOT exact**, rc=1: `FAIL size_is_expected` (1228x720 at 0,0), `ok origin_is_0_0`, `ok undecorated`, skew `[0, 0]` | window 1228x720 at (0,0); **caption rows 0..29**; frame 4/4/4 px; game content **1220x686 at (4,30)**; 52 px black band on the right |
++| **B1** "old config", class matcher only | no `default_floating_border none`, no app_id rule | **exact**, rc=0 (all four checks) | view is **tiled** (`floating='auto_off'`): window fills 1280x720; **caption rows 0..29**; content **1272x686 at (4,30)**; no black band |
++| **B2** old config verbatim (`364dff2^`) | as committed before the fix | **NOT exact**, rc=1: `FAIL size_is_expected`, `FAIL origin_is_0_0` (1228x720 at **26,0**), `ok undecorated`, skew `[26, 0]` | window 1228x720 at x=26; **caption rows 0..29**; content 1220x686 at (30,30); 26 px black left *and* right |
++| **C** `Decorated=N` (4 Wine keys) | HKCU X11 Driver registry | **NOT exact** (same as A), rc=1 | pixel-identical to arm A: caption rows 0..29, content 1220x686 |
++| **F** `gxWindow "0"` (game fullscreen) | Config.wtf | **NOT exact** (same as A), rc=1 | identical to arm A: caption rows 0..29, content 1220x686. Read-back kept `gxWindow 0`; the client stayed windowed |
++| **G** `GxMaximize "1"` | Config.wtf | **exact**, rc=0 | window 1280x720 at (0,0); **0 caption rows**; no frame, no black band; content **1280x720 at (0,0)**; vkd3d `Creating swapchain (1280 x 720)` |
++| **I** X11 headless + `GxMaximize 1` | winner in the other mode | **NOT exact**, rc=1: `FAIL size_is_expected` (**1288x732** at 0,0 - the outer X window), `ok origin_is_0_0` | content **1280x720 at (0,0)**: no caption, no frame, no band; `Creating swapchain (1280 x 720)` |
++| **J** X11 headless + shipped `gxMaximize 0` | X11 control | **NOT exact**, rc=1: 1228x713 at (26,3), skew `[26, 3]` | window 1228x713 at (26,3); **caption rows 0..22 (23 rows)**; content **1220x686 at window (4,23) = screen (30,26)**; `Creating swapchain (1220 x 686)` |
++| **final** shipped sway config + `GxMaximize 1` | the winner end state | **exact**, rc=0, `shot` accepted | content **1280x720 at (0,0)**, no caption, no frame, no black band |
++
++Captures (in `stacks/borderless/client-evidence/`, which `stack.sh rm` moves - with the logs - to
++`stacks/borderless-logs-<stamp>/client-evidence/`):
++
++* `20260929-183913-armA-new-config.png` (A), `20260929-184302-armB-old-config.png` (B1),
++  `20260929-184417-armB2-old-as-committed.png` (B2), `20260929-185428-armC-decorated-N.png` (C),
++  `20260929-185515-armF-fullscreen.png` (F), `20260929-185557-armG-maximized.png` and
++  `20260929-185622-armG-winner-gxMaximize1.png` (G), `20260929-185853-armI-x11-winner.png` (I),
++  `20260929-190029-armJ-x11-unmaximized.png` (J), the final
++  `20260929-190204-final-shipped-config-gxMaximize1.png`, and `sway-forced-decoration.png` (the
++  forced-`border normal` probe).  Tree dumps per arm: `armB1-…-tree.json`, `armB2-…-tree.json`,
++  `armC-decorated-N-tree.json`, `armF-fullscreen-tree.json`, `armG-maximized-tree.json`,
++  `sway-forced-decoration-tree.json`; verbatim `geometry`/`shot` output: `armB1-old-class-only-geometry.txt`,
++  `armB2-old-as-committed-geometry.txt`, `armB2-old-as-committed-shot-refusal.txt`, `armG-geometry.txt`,
++  `final-shipped-config-geometry.txt`, `armI-x11-winner-*.txt`, `armJ-x11-unmaximized-*.txt`, and the arm C
++  registry read-back `armC-wine-decorated-registry.txt`.
++
++**What each PNG shows at its top edge** - arms A, B1, B2, C and F (the shipped configuration and the levers
++that do not work): the first 30 rows are a
++Windows-style caption (game icon, "World of Warcraft", minimize/maximize/close) on a blue gradient, with a
++4 px frame down both sides and along the bottom; the game's own UI (the character-select menus) begins at
++row 30. Arm G/I/final: row 0 is the game's UI - the menu bar is the first thing in the image, and the game
++content covers all 1280x720. Arm J (X11): a 23-row caption and a 4 px frame, content from row 23 of the
++window's 713-row surface.
++
++**The caption's cost, measured** (not inferred): 30 rows + 4 px bottom + 4 px per side under winewayland
++(client area 1220x686 = the number the client itself persists as `GxWindowedResolution`), 23 rows + 4 px
++under winex11 today; 52 px of the output unused on the right in arm A (the sway view is 1228 wide).
++
++## Probe vs pixels - where they disagree
++
++1. **`decorations` never fires under sway.** `swaymsg -t get_tree` emits no `decorations` key at all for the
++   game node (`decorations_key=False`, dumped in every `*-tree.json` here), so
++   `window-probe.py`'s `bool(node.get("decorations", False))` is always `False` and `undecorated` is always
++   `ok` - including arm B1, whose pixels are captioned. The field does exist in the probe's own X11 path
++   (frame offsets), but not in the sway path.
++2. **A tiled view is measured as the tiling rect, not the client area.** Arm B1 has no matching
++   `for_window` rule, so the game opens **tiled**: `type=con`, `floating=auto_off`, `rect
++   1280x720`, while the client's own `geometry` is still **1228x720** and the pixels still carry the 30-row
++   caption. The probe reads `rect` and reports *exact* - a false green, and it is the *old* config that gets
++   it.
++3. **A client-drawn frame is invisible to both paths.** The 30-row caption is inside the toplevel
++   (`deco_rect 0x0`, `border none`): sway draws nothing, and the probe only measures what sway draws. The
++   only signal it has is the size - which is exactly what caught arm A.
++4. **The X11 path measures the outer window.** Arm I is pixel-perfect (1280x720 content at 0,0) yet refuses
++   because `xdotool` reports the frame-inclusive 1288x732 window; arm J's 1228x713 window contains a
++   1220x686 client child at `+4+23`.
++5. Arms A and C are pixel-identical, so `geometry`'s `NOT exact` in both is the size check doing the work -
++   the verdict text "the window is decorated, mis-sized, or off 0,0" cannot tell which.
++
++## The mechanism, measured
++
++* **It is Wine's nonclient area, not sway's decoration.** Every sway arm's tree dump has `border none`,
++  `deco_rect 0x0` and no `decorations` key, so sway draws nothing - yet a caption with
++  minimize/maximize/close buttons is on screen. Those buttons are Windows' (sway has no window buttons), and
++  the arithmetic from the tree plus the pixels puts the caption *inside* the game's own toplevel: sway's view
++  is 1228x720 while the game content inside it is 1220x686, 30 rows down and 4 px in from each side. Forcing
++  sway to decorate on purpose (`./client.sh borderless exec bash /tmp/sway-deco.sh`:
++  `swaymsg '[app_id=steam_proton] border normal'`) changes `border` to `normal` and adds no `deco_rect` to a
++  view that already fills the output (`sway-forced-decoration-tree.json`, `sway-forced-decoration.png`) - the
++  caption is not sway's and does not come from sway's decoration path. In the X11 arm the same widget shows
++  up as Wine's own X11 child window (`1220x686+4+23` inside the 1228x713 window).
++* **The `Decorated` registry key is not the lever under winewayland.** `winewayland.so` contains no
++  `Decorated` string (`grep -aoiE Decorated` = 0 hits, though it *does* bind `zxdg_decoration_manager_v1`,
++  5 hits); `win32u.so` has 2, `winex11.so` 0. Whatever reads the value, it does not change the caption:
++  arm C set it to `N` for `HKCU\Software\Wine\X11 Driver` and the app defaults of
++  `wow.exe`/`steam_proton.exe`/`Burralis Game Launcher.exe` (read-back in
++  `armC-wine-decorated-registry.txt`) and changed nothing (arm C's PNG is arm A's PNG, and the X11 arm J
++  *with the key set to N* is captioned as well). The template prefix
++  (`stacks/client-template/prefix/pfx/user.reg`) carries **no** `Decorated` key, so the keys a slice's
++  prefix has are the ones arm C wrote - the earlier reading of "it was already N" came from a truncated
++  `tail`, and is corrected here.
++* **X11 today is captioned too.** With the shipped `gxMaximize 0` under `--client-display headless` the game
++  window is 1228x713 at (26,3) with a 23-row Wine caption (arm J) - so "the X11 modes were borderless before
++  sway" is **not reproducible on today's stack**. The one capture that supports the report is a 2026-09-28
++  fixture (`stacks/cprobe-logs-20260928-162501/client-evidence/20260928-161823-diag.png`: a 1232x693 window
++  at (24,23) whose interior is game content from its row 0), and neither of today's configurations
++  reproduces that window shape or the absence of a caption; that run's `Config.wtf` is gone, so the
++  difference is unverified rather than explained. What differs *by mode* today is only the caption's theme
++  height (30 rows under winewayland, 23 under winex11).
++
++## What the stack and the docs should carry
++
++* `stack.sh:478` writes the captioned configuration (`for kv in gxWindow:1 gxMaximize:0 gxResolution:…`).
++  The value that makes a slice's client fill the output is `gxMaximize:1`; the live client's own
++  `Config.wtf` already carries `GxMaximize "1"`. Exact one-line delta in
++  `doc/client-slice/config-wtf-gxmaximize.md`.
++* `docs/dev-stacks.md` → *Client slice* should say what this slice measured: under the `sway` mode the game's
++  toplevel is drawn by Wine, so a windowed (un-maximized) client shows Wine's own caption inside its
++  surface (30 rows) and renders 1220x686; the compositor's `border`/`deco_rect` say nothing about it.
++* `tools/client-testing/window-probe.py`'s sway path has two gaps proved here: it reads `rect` (for a tiled
++  view that is the tiling rect, 1280x720, while the client's own `geometry` is 1228x720) and it reads a
++  `decorations` field sway does not emit, so `undecorated` is always `ok`. The pixel check - "is row 0 game
++  content, and is there a black band" - is the authority until then.
++
++## The winner
++
++`SET GxMaximize "1"` in the client's `WTF/Config.wtf` (with `gxWindow "1"` and `gxResolution "1280x720"`
++unchanged): the game asks for a maximized window, wine sizes the client area to the output, the caption and
++frame hang off the screen edges, and the client renders `1280x720`.
++
++* `stack.sh` writes `gxWindow:1 gxMaximize:0 …` when it configures a slice's client
++  (`stack.sh:478`) - the shipped slice value is the *captioned* one; the live client's own `Config.wtf`
++  carries `GxMaximize "1"`. The one-line change to carry is `gxMaximize:1`.
++* The state holds once the client is playing: `./client.sh borderless enter-world` (in world: "Rayna is
++  online") then `geometry` = **exact** and `20260929-190433-final-in-world-gxMaximize1.png` is game content
++  from row 0 covering 1280x720, with no caption, frame or black band.
++* Caveats, measured:
++  * `GxWindowedResolution` in `Config.wtf` still reads `1220x686` after the winner's clean exit
++    (`key alt+F4`), i.e. it records the *windowed* size the client measured at window creation, not the
++    maximized render area; the render area is proved by vkd3d's `Creating swapchain (1280 x 720)` and by the
++    pixels. Do not use that key as the "nothing is stealing my area" signal.
++  * In arm G (maximizing a client that started un-maximized) the client's declared geometry was `1288x732`
++    while sway's view was `1280x720`; in the final state (a client that starts maximized) both read
++    `1280x720`.
++  * `gxWindow "0"` (arm F) did not produce a fullscreen window: the client kept the value but stayed
++    windowed (swapchain 1220x686). It is not the lever.
++  * Arm D (Wine's virtual desktop, `wine explorer /desktop=WoW,1280x720 …`) was not run: the winner already
++    met the pixel acceptance, and it is the fallback for "no arm removes the caption".
++  * A display-mode switch out of `sway` leaves `CLIENT_STATE_DIR` root-owned (the sway container runs as
++    root), and the next `headless` launch then dies with `bash: line 1: /state/launcher.log: Permission
++    denied`; `./client.sh <slice> exec chown -R 1000:1000 /state` fixes it. Both X11 arms here needed that.
++
++## Reproducing an arm
++
++```bash
++# the shipped config (arm A):
++./stack.sh new borderless --bots 2 --with-client --client-display sway
++./client.sh borderless launch                     # ~20 s to the character list
++./client.sh borderless geometry                   # the verb under test
++./client.sh borderless shot --name armA           # refuses when NOT exact; --force keeps skewed evidence
++
++# a different config (arms B1/B2): point CLIENT_SWAY_CONFIG in stacks/borderless/.env at
++#   ./stacks/borderless/sway-old.conf              (class matcher only, no default_floating_border none)
++#   ./stacks/borderless/sway-old-as-committed.conf (the verbatim pre-fix config, `git show 364dff2^:etc/sway/config.headless`)
++# then `./stack.sh up borderless` (recreates the client container; the entrypoint re-renders $res) and
++# `./client.sh borderless launch`.  The rendered copy is readable at /state/sway.conf in the container.
++
++# the winner (arms G/I/final):   SET GxMaximize "1" in stacks/borderless/client/_retail_/WTF/Config.wtf
++#   (kill the running client first - it rewrites Config.wtf on a clean exit)
++
++# the pixel check used for every row of the table above (no ImageMagick/PIL dependency games):
++python3 - <<'PY'
++from PIL import Image
++im = Image.open("stacks/borderless/client-evidence/<capture>.png").convert("RGB")
++W, H = im.size; px = im.load()
++print("chrome rows:", [r for r in range(45) if len(set(px[x, r] for x in range(W))) < 200])
++print("first game row:", next(r for r in range(H) if len(set(px[x, r] for x in range(W))) >= 200))
++print("rightmost non-black column:", max(x for x in range(W) if any(px[x, y] != (0, 0, 0) for y in range(H))))
++PY
++```
++
++`doc/client-slice/sway-old.conf` in this tree is a byte-identical copy (sha256
++`416ff78a66e5aa1dd5a05fbc767928c254b6e58493e37181ea3953ad6888197c`) of the control the slice mounted as
++`stacks/borderless/sway-old.conf`; the worktree side is what survives `stack.sh rm` (the slice directory is
++deleted, and its `client-evidence/` - which also carries copies of this document, both control configs and
++the winner's diff - is moved under `stacks/borderless-logs-<stamp>/`). This commit carries a
++client-slice control config and this document only - no server code.
+diff --git a/doc/client-slice/config-wtf-gxmaximize.md b/doc/client-slice/config-wtf-gxmaximize.md
+new file mode 100644
+index 0000000000..10074848e4
+--- /dev/null
++++ b/doc/client-slice/config-wtf-gxmaximize.md
+@@ -0,0 +1,25 @@
++# The winner of the borderless A/B (`slice/borderless`): the game's own maximized-window mode.
++#
++# 1. The client's config, stacks/<slice>/client/_retail_/WTF/Config.wtf - one line (the client rewrites
++#    this file itself, so a running client must be stopped first):
++#
++# -SET GxMaximize "0"
++# +SET GxMaximize "1"
++#
++#    (unchanged: SET gxWindow "1", SET gxResolution "1280x720")
++#
++# 2. The stack writer that produces the *captioned* state for every new slice, stack.sh:478 - the
++#    lowercase `gxMaximize` here is a second, case-different key that wins (the client keeps the last):
++#
++# -        for kv in gxWindow:1 gxMaximize:0 gxResolution:$CLIENT_RESOLUTION maxFPS:30 maxFPSBk:30 \
++# +        for kv in gxWindow:1 gxMaximize:1 gxResolution:$CLIENT_RESOLUTION maxFPS:30 maxFPSBk:30 \
++#
++# Measured effect (sway mode, 1280x720 output): window 1228x720 with a 30-row Wine caption and a
++# 1220x686 game client area -> after: 1280x720 at 0,0, caption and frame off the screen edges,
++# `./client.sh <slice> geometry` = exact, vkd3d `Creating swapchain (1280 x 720)`.
++# Evidence: stacks/borderless/client-evidence/20260929-190204-final-shipped-config-gxMaximize1.png
++# (and armG/armI captures), with the full A/B in doc/client-slice/borderless-window-ab.md.
++#
++# NOT the levers, measured and recorded in the same document: `Decorated=N` (arm C - winex11-only, no
++# effect under winewayland), `gxWindow "0"` (arm F - the client kept the value but stayed windowed),
++# the sway rules themselves (arm A/B1/B2 - the caption is Wine's, inside the toplevel).
+diff --git a/doc/client-slice/sway-old.conf b/doc/client-slice/sway-old.conf
+new file mode 100644
+index 0000000000..5f1e73ad35
+--- /dev/null
++++ b/doc/client-slice/sway-old.conf
+@@ -0,0 +1,23 @@
++# Arm B (negative control) of the borderless-window A/B: the *pre-fix* sway rules, reduced to what
++# the reported regression blamed - no `default_floating_border none`, and only the X11 `class` matcher
++# for the game window (which a winewayland toplevel does not carry; its app_id is the executable
++# name).  Everything else that the old config had for input is kept, because it cannot affect
++# decorations: the cursor theme (a seat needs one, the virtual pointer is invisible without it).
++#
++# Written by the `borderless` slice as the negative control for `./client.sh <slice> geometry`; the
++# A/B, the probe output and the pixels are in docs/history/borderless-window-ab.md on slice/borderless.
++#
++# Used via CLIENT_SWAY_CONFIG in stacks/borderless/.env - the entrypoint renders $res into a copy and
++# validates it, exactly as it does for the shipped config.
++
++set $res 1280x720
++
++output HEADLESS-1 mode $res@60Hz position 0 0
++
++# a cursor has to exist: the virtual pointer is invisible without a theme
++seat seat0 xcursor_theme Adwaita 24
++seat seat0 hide_cursor when-typing disable
++
++# the old rule: the X11 class, which a Wayland toplevel does not have
++for_window [class="Wow.exe"] floating enable, border none
++default_border none
