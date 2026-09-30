@@ -122,6 +122,30 @@ wtf_set() { # wtf_set <KEY> <VALUE> - exactly one line per key
     printf 'SET %s "%s"\n' "$k" "$v" >> "$f"
 }
 
+# The harness client runs a DEFAULT UI (user, 2026-09-30): every third-party addon in the slice's
+# own tree is parked in Interface/AddOns.disabled, leaving WowTestHarness (and Blizzard's own
+# addons, which ship inside the client rather than here) as the only thing loaded - so a test's
+# behaviour is the game's, not some other addon's. Idempotent, reversible (move a directory back),
+# and it touches only the slice's reflinked copy, never the client the human plays.
+addons_isolate() {
+    local ao="$FILES/Interface/AddOns" parked="$FILES/Interface/AddOns.disabled" d n moved=0
+    [ -d "$ao" ] || return 0
+    mkdir -p "$parked"
+    for d in "$ao"/*; do
+        [ -e "$d" ] || continue
+        n="$(basename "$d")"
+        case "$n" in WowTestHarness|Blizzard_*) continue ;; esac
+        if mv "$d" "$parked/$n" 2>/dev/null; then moved=$((moved + 1)); fi
+    done
+    # The per-account enabled-state list would otherwise decide what loads (and could list the
+    # harness as disabled); removing it makes the client fall back to "a new addon is on".
+    find "$FILES/WTF/Account" -maxdepth 2 -name 'AddOns.txt' -delete 2>/dev/null || true
+    if [ "$moved" -gt 0 ]; then
+        log "addons: parked $moved third-party addon(s) -> Interface/AddOns.disabled (the harness client runs a default UI)"
+    fi
+    return 0
+}
+
 state() { docker inspect -f '{{.State.Status}}' "$CONTAINER" 2>/dev/null || echo missing; }
 
 # Geometry gate (roadmap item 244).  Every capture and every click this script issues is expressed in
@@ -479,6 +503,7 @@ launch)
     # human's own live client carries).  Set here as well as in `stack.sh new`, so a slice created
     # before this landed is repaired by its next launch.
     wtf_set GxMaximize 1
+    addons_isolate
     printf '%s\n%s\n' "$CLIENT_ACCOUNT_NAME" "$CLIENT_ACCOUNT_PASS" > "$FILES/login.txt"
     mkdir -p "$EDIR"
     rm -f "$LOGS"/*.log "$LOGS"/*.log.old           # a stale log must not satisfy the readiness wait
