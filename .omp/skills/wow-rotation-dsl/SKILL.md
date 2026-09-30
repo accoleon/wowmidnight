@@ -44,8 +44,12 @@ target:= victim | current_target | untaunted | interruptible | kick | lowest_all
   it is inside the rule's band, else the lowest-health member, skipping anyone not hurt, already
   carrying the rule's aura-missing aura, or already the target of a heal in flight — and its gates
   filter the *candidate list*, not one picked member.
-* A gate name that is not in `tools/voidspark-compiler/aplmap.py`'s `GATES` is engine surface to add,
-  not a typo to paper over.
+* A gate name is checked, not assumed: `dslcheck.py` carries the engine's vocabulary
+  (`ENGINE_GATES`/`ENGINE_SYMBOLS`/`ENGINE_SETS`) and refuses a name outside it, because the C++
+  loader refuses such a ladder *all-or-nothing per (strategy, spec)*. `dslcheck.py --check-engine`
+  re-reads `BotRotationMgr.cpp`'s `GATES[]`/`SYMBOLS[]`/`SETS[]` and reports every name the two sides
+  disagree about, so the declared copy cannot drift silently. A genuinely new gate is engine surface
+  (C++), never papered over in a ladder.
 
 ### The header directives (the row's own columns)
 
@@ -64,6 +68,7 @@ target:= victim | current_target | untaunted | interruptible | kick | lowest_all
 python3 tools/rotation-dsl/compile_dsl.py --check     # validate the tree + is the built SQL current?
 python3 tools/rotation-dsl/compile_dsl.py --write     # render build/rotation/bot_rotation_strategies.sql
 python3 tools/voidspark-compiler/dslcheck.py bot_rotations_dsl/native/73_protection.dsl   # one file
+python3 tools/voidspark-compiler/dslcheck.py --check-engine   # declared vocabulary vs the engine tables
 ```
 
 Apply the SQL through the normal migration path (a slice's tree migration, or `local_sql_fixes/` when
@@ -89,8 +94,9 @@ restarts.
 ### What needs C++ (and what does not)
 
 * A **new gate** (a predicate the DSL does not have): declare it in `tools/voidspark-compiler/aplmap.py`'s
-  `GATES` and implement one predicate in the evaluator. That is the only engine surface the DSL cannot
-  reach.
+  `GATES`, add it to `dslcheck.py`'s declared vocabulary, and implement one predicate in the evaluator's
+  `GATES[]` — that table is the authority `--check-engine` compares against. That is the only engine
+  surface the DSL cannot reach.
 * Everything else — which spell, when, on whom, in what order, under what thresholds — is a DSL edit.
 * The walker's global behaviour stays in C++: GCD/cooldown handling behind `ready(id)`, the
   cast preconditions, target resolution for `party_member`, and the derived-default gate bodies the

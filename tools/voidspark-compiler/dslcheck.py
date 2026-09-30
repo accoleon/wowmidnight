@@ -9,8 +9,12 @@ the documented grammar would have failed on the artifact, not on its own code.
 
 So the grammar here is **the specification**, executable: `--dsl` runs it over every rule it
 publishes and refuses a spec whose text it cannot parse, and the C++ evaluator implements the same
-productions. It is deliberately permissive about *names* (any NAME is a gate; an undeclared one is
-reported as engine surface by the mapper) and strict about *shape*.
+productions. It is strict about *shape* and about *names*: the gate, symbol and set vocabularies
+are declared below (and cross-checked against the engine's own tables by
+`engine_table_disagreements()` / `--check-engine`), so a typo'd gate is refused here rather than at
+load. It used to be permissive about names - and the engine's loader refuses an unknown gate
+all-or-nothing per `(strategy, spec)`, so a typo that passed this parser cost a spec its whole
+rotation at the next boot (measured 2026-09-30).
 
     rule    := 'when' expr '->' action
     expr    := ternary
@@ -61,7 +65,10 @@ committed file; `parse(text)` -> the same for a bare ladder (an importer's draft
 
 from __future__ import annotations
 
+import os
 import re
+
+import aplmap
 
 TARGETS = frozenset((
     "victim", "current_target", "untaunted", "interruptible", "kick", "lowest_ally",
@@ -73,6 +80,153 @@ TARGETS = frozenset((
 ACTIONS = frozenset(("cast", "pet_cast", "cast_at", "start_attack"))
 QUANTIFIERS = frozenset(("any", "count"))
 KEYWORDS = frozenset(("when", "and", "or", "not", "else", "at")) | QUANTIFIERS | TARGETS
+
+# ------------------------------------------------------------------------------------------------
+# The engine's vocabulary. Shape and names are both checked here because they are checked in
+# different places otherwise: this parser is what `tools/rotation-dsl/compile_dsl.py` and the
+# voidspark importer run over every published rule, while the C++ loader
+# (`BotRotationMgr::Load` -> `BotRotationDsl::Parse`) refuses a ladder naming a gate no engine
+# predicate answers, **all-or-nothing per (strategy, spec)**. A typo'd gate therefore used to pass
+# `compile_dsl.py --check` and cost that spec its entire rotation at the next boot.
+#
+# `aplmap.GATES` is the family's declared gate set (what the mapper emits); the engine's own
+# `GATES[]` adds the names its mapper derives off the family's pointer fields and the fields of a
+# quantifier element, and it is the **authority** - `engine_table_disagreements()` re-reads
+# `GATES[]`/`SYMBOLS[]`/`SETS[]` from the C++ source and reports every name the two sides disagree
+# about, so this copy cannot drift silently (`--check-engine`).
+# ------------------------------------------------------------------------------------------------
+_ENGINE_TABLE = "trinitycore/src/server/game/Bots/BotRotationMgr.cpp"
+
+# The names the engine's `GATES[]` carries beyond `aplmap.GATES`: the derived reads off the
+# family's pointer fields (`lowest_hp_on_map_*`) and the fields of a quantifier element
+# (`any(target_auras, remaining_ms < 3000)`).
+DERIVED_GATES = frozenset((
+    "lowest_hp_on_map_online", "lowest_hp_on_map_hp", "lowest_hp_on_map_max_hp",
+    "lowest_hp_on_map_hp_pct", "lowest_hp_on_map_guid",
+    "hp", "max_hp", "hp_pct", "guid", "alive", "spell_id", "stacks", "remaining_ms",
+    "duration_ms",
+))
+
+ENGINE_GATES = frozenset(aplmap.GATES) | DERIVED_GATES
+
+# The enum constants a bare name may be (`BotRotationMgr.cpp`'s `SYMBOLS[]`): the family's globals
+# plus the values its own vocabulary compares against.
+ENGINE_SYMBOLS = frozenset((
+    "true", "false", "unknown", "none", "self", "tank", "healer", "damage", "dps",
+    "POWER_MANA", "POWER_RAGE", "POWER_FOCUS", "POWER_ENERGY", "POWER_COMBO_POINTS", "POWER_RUNES",
+    "POWER_RUNIC_POWER", "POWER_SOUL_SHARDS", "POWER_LUNAR_POWER", "POWER_HOLY_POWER",
+    "POWER_ALTERNATE", "POWER_MAELSTROM", "POWER_CHI", "POWER_INSANITY", "POWER_ARCANE_CHARGES",
+    "POWER_FURY", "POWER_PAIN", "POWER_ESSENCE",
+))
+
+# The aggregate sets `any(<set>, ...)` / `count(<set>, ...)` iterate (`BotRotationMgr.cpp`'s
+# `SETS[]`; `nearby_enemies` is its alias for the same set as `alive_nearby_enemies`).
+ENGINE_SETS = frozenset((
+    "attackers", "alive_attackers", "fightable_attackers", "alive_nearby_enemies",
+    "nearby_enemies", "own_auras", "target_auras",
+))
+
+_ENGINE_TABLES = (
+    # (the C++ table, its declaration text, one entry, the vocabulary declared above)
+    # A row's trailing columns beyond the name are tolerated (an arity, a flag): a column the engine
+    # adds must not break the cross-check before this parser learns to read it.
+    ("GATES", "GATES[] =",
+     re.compile(r'\{\s*"([A-Za-z0-9_]+)"\s*,\s*G_[A-Za-z0-9_]+\s*,\s*(?:true|false)\s*(?:,\s*\d+\s*)?\}'),
+     ENGINE_GATES),
+    ("SYMBOLS", "SYMBOLS[] =", re.compile(r'\{\s*"([A-Za-z0-9_]+)"\s*,\s*-?\d+\s*\}'),
+     ENGINE_SYMBOLS),
+    ("SETS", "SETS[] =", re.compile(r'\{\s*"([A-Za-z0-9_]+)"\s*,\s*Set::[A-Za-z]+\s*\}'),
+     ENGINE_SETS),
+)
+
+# `GATES[]`'s optional fourth column: the minimum number of arguments the gate's body reads (the
+# engine declares it; a gate without the column reads none). A call with fewer arguments is refused,
+# because the bodies answer `node.Args.empty() ? 0` - i.e. a call like `has_aura()` would be a rule
+# that is silently always false, the same failure class as the typo'd gate this module refuses.
+_GATE_ENTRY_RE = re.compile(r'\{\s*"([A-Za-z0-9_]+)"\s*,\s*G_[A-Za-z0-9_]+\s*,\s*(?:true|false)\s*'
+                            r'(?:,\s*(\d+)\s*)?\}')
+
+
+def _resolve_engine_table(path=None):
+    """The `BotRotationMgr.cpp` to read: the caller's path, else the repo root's live tree."""
+    return path or os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
+        os.path.abspath(__file__)))), _ENGINE_TABLE)
+
+
+def _cpp_table_body(text, header):
+    """One `constexpr …[] = { … };` table's body, or None when the table is not there."""
+    at = text.find(header)
+    if at < 0:
+        return None
+    end = text.find("\n    };", at)
+    return text[at:end if end > 0 else len(text)]
+
+
+def _cpp_table(text, header, entry_re):
+    """One `constexpr …[] = { … };` table of `BotRotationMgr.cpp` -> the names it declares."""
+    body = _cpp_table_body(text, header)
+    if body is None:
+        return None
+    return frozenset(match.group(1) for match in entry_re.finditer(body))
+
+
+def _engine_arity(text):
+    """`GATES[]` -> {gate: minimum arguments its body reads}, from the optional fourth column."""
+    body = _cpp_table_body(text, "GATES[] =")
+    if body is None:
+        return None
+    return {match.group(1): int(match.group(2) or 0) for match in _GATE_ENTRY_RE.finditer(body)}
+
+
+def load_engine_arity(path=None):
+    """The engine's declared gate arities -> {gate: min args}, `{}` when the tree or column is
+    absent (the parser then checks no arity rather than guessing at one)."""
+    resolved = _resolve_engine_table(path)
+    if not os.path.isfile(resolved):
+        return {}
+    with open(resolved, encoding="utf-8") as fh:
+        declared = _engine_arity(fh.read())
+    return {name: count for name, count in (declared or {}).items() if count}
+
+
+ENGINE_ARITY = load_engine_arity()
+
+
+def engine_arity_summary(path=None):
+    """(gates in `GATES[]`, gates declaring an arity), or None when there is no tree to read."""
+    resolved = _resolve_engine_table(path)
+    if not os.path.isfile(resolved):
+        return None
+    with open(resolved, encoding="utf-8") as fh:
+        declared = _engine_arity(fh.read()) or {}
+    return (len(declared), sum(1 for count in declared.values() if count))
+
+
+def engine_table_disagreements(path=None):
+    """The declared vocabulary vs the engine's own tables -> [(table, side, names), ...].
+
+    The C++ tables are the authority, so this is the drift alarm for the three declarations above:
+    an empty list means they agree. `path=None` resolves `_ENGINE_TABLE` against the repo root; a
+    checkout that carries the tools without the tree returns None (nothing to compare).
+    """
+    resolved = _resolve_engine_table(path)
+    if not os.path.isfile(resolved):
+        return None
+    with open(resolved, encoding="utf-8") as fh:
+        text = fh.read()
+
+    out = []
+    for label, header, entry_re, declared in _ENGINE_TABLES:
+        engine = _cpp_table(text, header, entry_re)
+        if engine is None:
+            out.append((label, "table not found", [header]))
+            continue
+        if engine - declared:
+            out.append((label, "engine only", sorted(engine - declared)))
+        if declared - engine:
+            out.append((label, "declared only", sorted(declared - engine)))
+    return out
+
 
 _TOKEN_RE = re.compile(r"""
     \s*(?:
@@ -180,18 +334,36 @@ class _Parser:
             self.take("(")
             if self.kind() != "name":
                 raise SyntaxError(f"{name}() needs a set name, got {self.text()!r}")
-            self.take()
+            set_name = self.take()[1]
+            if set_name not in ENGINE_SETS:
+                raise SyntaxError(f"unknown set {set_name!r} in {name}() "
+                                  f"(expected one of {sorted(ENGINE_SETS)})")
             self.take(",")
             self.expr()
             self.take(")")
             return
         if self.text() == "(":
+            if name not in ENGINE_GATES:
+                raise SyntaxError(f"unknown gate {name!r} (the engine's gate vocabulary is "
+                                  f"{_ENGINE_TABLE}'s GATES[]; a new gate is engine surface)")
             self.take("(")
+            args = 0
             if self.text() != ")":
                 self.expr()
+                args = 1
                 while self.text() == ",":
                     self.take(); self.expr()
+                    args += 1
             self.take(")")
+            minimum = ENGINE_ARITY.get(name, 0)
+            if args < minimum:
+                raise SyntaxError(f"gate {name!r} takes at least {minimum} argument(s), got {args} "
+                                  f"(the engine's body reads {minimum}; the loader refuses a ladder "
+                                  f"whose gate reads fewer)")
+            return
+        if name not in ENGINE_GATES and name not in ENGINE_SYMBOLS:
+            raise SyntaxError(f"unknown name {name!r} in an expression (not a gate, a symbol or a "
+                              f"quantifier element field)")
 
     def action(self):
         verb = self.take()[1]
@@ -328,6 +500,31 @@ def parse_document(text):
 
 if __name__ == "__main__":
     import sys
+
+    if "--check-engine" in sys.argv[1:]:
+        # The drift alarm for the vocabulary declared above: the engine's own `GATES[]`,
+        # `SYMBOLS[]` and `SETS[]` are the authority, and a name either side has and the other
+        # does not is reported here rather than surfacing as a ladder the loader refuses. An
+        # optional path lets a slice check its *worktree's* copy (the default is the live tree).
+        rest = [arg for arg in sys.argv[1:] if arg != "--check-engine"]
+        if rest and not os.path.isfile(rest[0]):
+            print(f"check-engine: {rest[0]} is not a file")
+            sys.exit(1)
+        resolved = _resolve_engine_table(rest[0] if rest else None)
+        summary = engine_arity_summary(rest[0] if rest else None)
+        if summary:
+            print(f"check-engine: arity declared on {summary[1]} of {summary[0]} gate(s)"
+                  + ("" if summary[1] else " - a short-arg call is NOT checked yet"))
+        disagreements = engine_table_disagreements(rest[0] if rest else None)
+        if disagreements is None:
+            print(f"check-engine: {resolved} is not in this checkout - nothing to compare")
+            sys.exit(0)
+        for label, side, names in disagreements:
+            print(f"check-engine: {label} {side}: {', '.join(names)}")
+        print(f"check-engine: {resolved} - "
+              + ("the declared vocabulary agrees" if not disagreements
+                 else f"{len(disagreements)} disagreement(s)"))
+        sys.exit(1 if disagreements else 0)
 
     exit_code = 0
     for path in sys.argv[1:]:

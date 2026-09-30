@@ -1,0 +1,99 @@
+From 6dbea468715b1734dcbefe2fa80532811afae7a9 Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Wed, 30 Sep 2026 11:05:26 -0700
+Subject: [PATCH] dsl: implement self_aura_remaining, target_aura_stacks and
+ target_distance
+
+The three gates item 267's DSL declares and the native emitter writes were the
+only names the engine's GATES[] lacked (dslcheck.py --check-engine: declared
+only), so a ladder naming one was refused all-or-nothing per (strategy, spec)
+at load. Each mirrors its closest analogue:
+
+* self_aura_remaining(id) - the bot's own aura via FindAura(bot, id), 0 ms
+  when absent (the emitter's self_aura_remaining_max_ms 'refresh it before it
+  lapses' column), exactly G_TargetAuraRemaining's shape on the bot.
+* target_aura_stacks(id)  - the rule target's aura stacks, the G_AuraStacks
+  shape read off stepTarget like G_TargetAura (target_aura_stacks).
+* target_distance         - int64(bot->GetDistance(stepTarget)), 0 with no
+  target, mirroring G_TargetHpPct's target-side shape (min_range).
+
+Proof: tools/voidspark-compiler/dslcheck.py --check-engine on this file reports
+the declared vocabulary agrees; a live debug run of the slice shows a hand-made
+ladder row using all three parsing at boot (0 refused) and firing cast lines.
+---
+ src/server/game/Bots/BotRotationMgr.cpp | 33 +++++++++++++++++++++++--
+ 1 file changed, 31 insertions(+), 2 deletions(-)
+
+diff --git a/src/server/game/Bots/BotRotationMgr.cpp b/src/server/game/Bots/BotRotationMgr.cpp
+index 3661139d4f..e559cb1cd4 100644
+--- a/src/server/game/Bots/BotRotationMgr.cpp
++++ b/src/server/game/Bots/BotRotationMgr.cpp
+@@ -485,8 +485,10 @@ namespace BotRotationDsl
+         G_InBattleground, G_InArena, G_UnderPlayerAttack,
+         // The gates `native`'s ladders carry (roadmap item 266's emitter): the engine's old
+         // *derived* defaults written out explicitly, the level gate, and the target-side readings.
+-        G_SelfLevel, G_SelfPower, G_OwnAuraUp, G_WeaponImbued, G_PoisonClassUp, G_HealNotNeeded,
+-        G_DotStillRunning, G_TargetAura, G_TargetAuraRemaining, G_TargetHpPct, G_TargetEnemiesWithin,
++        G_SelfLevel, G_SelfPower, G_OwnAuraUp, G_SelfAuraRemaining, G_WeaponImbued, G_PoisonClassUp,
++        G_HealNotNeeded,
++        G_DotStillRunning, G_TargetAura, G_TargetAuraRemaining, G_TargetAuraStacks, G_TargetHpPct,
++        G_TargetDistance, G_TargetEnemiesWithin,
+         // element fields: only meaningful inside `any(<set>, ...)` / `count(<set>, ...)`
+         G_ElemHp, G_ElemMaxHp, G_ElemHpPct, G_ElemGuid, G_ElemAlive, G_ElemSpellId, G_ElemStacks,
+         G_ElemRemainingMs, G_ElemDurationMs
+@@ -559,13 +561,16 @@ namespace BotRotationDsl
+         { "self_level",              G_SelfLevel,            false },
+         { "self_power",              G_SelfPower,            false },
+         { "own_aura_up",             G_OwnAuraUp,            false },
++        { "self_aura_remaining",     G_SelfAuraRemaining,    false },  // emitter column `self_aura_remaining_max_ms`
+         { "weapon_imbued",           G_WeaponImbued,         false },
+         { "poison_class_up",         G_PoisonClassUp,        false },
+         { "heal_not_needed",         G_HealNotNeeded,        false },
+         { "dot_still_running",       G_DotStillRunning,      false },
+         { "target_aura",             G_TargetAura,           false },
+         { "target_aura_remaining",   G_TargetAuraRemaining,  false },
++        { "target_aura_stacks",      G_TargetAuraStacks,     false },  // emitter column `target_aura_stacks`
+         { "target_hp_pct",           G_TargetHpPct,          false },
++        { "target_distance",         G_TargetDistance,       false },  // emitter column `min_range`
+         { "target_enemies_within",   G_TargetEnemiesWithin,  false },
+         { "hp",                      G_ElemHp,               true  },
+         { "max_hp",                  G_ElemMaxHp,            true  },
+@@ -1509,6 +1514,18 @@ namespace BotRotationDsl
+                 case G_OwnAuraUp:
+                     return Value::Num(node.Args.empty() ? 0
+                         : (bot->HasAura(uint32(EvalNumber(*node.Args[0], ctx, element))) ? 1 : 0));
++                // The bot's own aura, read the way `G_TargetAuraRemaining` reads the target's:
++                // 0 ms when the aura is absent, so `self_aura_remaining(id) <= N` is the
++                // "refresh it before it lapses" test the emitter's `self_aura_remaining_max_ms`
++                // column means.
++                case G_SelfAuraRemaining:
++                {
++                    if (node.Args.empty())
++                        return Value::Num(0);
++
++                    Aura* const aura = FindAura(bot, uint32(EvalNumber(*node.Args[0], ctx, element)));
++                    return Value::Num(aura ? int64(std::max<int32>(0, aura->GetDuration())) : 0);
++                }
+                 case G_WeaponImbued:
+                 {
+                     if (node.Args.empty())
+@@ -1571,7 +1588,19 @@ namespace BotRotationDsl
+                     Aura* const aura = stepTarget->GetAura(uint32(EvalNumber(*node.Args[0], ctx, element)));
+                     return Value::Num(aura ? int64(std::max<int32>(0, aura->GetDuration())) : 0);
+                 }
++                // The same aura read as `G_TargetAuraRemaining`, answering stacks instead of ms
++                // (`target_aura_stacks`).
++                case G_TargetAuraStacks:
++                {
++                    if (node.Args.empty() || !stepTarget)
++                        return Value::Num(0);
++
++                    Aura* const aura = stepTarget->GetAura(uint32(EvalNumber(*node.Args[0], ctx, element)));
++                    return Value::Num(aura ? int64(aura->GetStackAmount()) : 0);
++                }
+                 case G_TargetHpPct:   return Value::Num(stepTarget ? int64(stepTarget->GetHealthPct()) : 0);
++                // Yards to the rule's own target, 0 when it has none (`min_range`).
++                case G_TargetDistance: return Value::Num(stepTarget ? int64(bot->GetDistance(stepTarget)) : 0);
+                 case G_TargetEnemiesWithin:
+                 {
+                     if (!stepTarget)

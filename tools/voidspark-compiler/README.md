@@ -53,6 +53,20 @@ target  := 'victim' | 'current_target' | 'untaunted' | 'interruptible' | 'kick'
 * `symbol` is an enum constant the family compares against (`role == tank`).
 * The gate vocabulary, its arity and the `ctx.*` → gate mapping are the tables at the top of
   `aplmap.py`; a gate the mapper emits that is not listed there is reported as engine surface to add.
+* `dslcheck.py` also refuses a gate, symbol or quantifier set the **engine** does not carry, because
+  the loader (`BotRotationMgr::Load` → `BotRotationDsl::Parse`) refuses such a ladder all-or-nothing
+  per `(strategy, spec)` — a typo that got past the parser therefore cost a spec its whole rotation
+  at the next boot (measured 2026-09-30). The declared vocabulary lives in `dslcheck.py`
+  (`ENGINE_GATES`/`ENGINE_SYMBOLS`/`ENGINE_SETS`, from `aplmap.GATES` plus the mapper's derived
+  names and the quantifier element fields) and
+  `python3 tools/voidspark-compiler/dslcheck.py --check-engine` re-reads `BotRotationMgr.cpp`'s own
+  `GATES[]`/`SYMBOLS[]`/`SETS[]` and reports any name the two sides disagree about. `--check-engine
+  [<BotRotationMgr.cpp>]` accepts a path, so a slice can check its own worktree's copy.
+* **Arity is read from the engine, not declared here.** `GATES[]` rows carry an optional fourth
+  column (the minimum arguments the gate's body reads); `dslcheck` loads it and refuses a call with
+  fewer — a call like `has_aura()` otherwise parses and the body answers `Args.empty() ? 0`, i.e. a
+  rule that is silently always false. `--check-engine` prints how many gates declare one, so the
+  state is visible instead of assumed.
 
 Example (the template, `Apl_Warrior_Protection.cpp`, generated — verbatim):
 
@@ -180,7 +194,10 @@ Measured 2026-09-30 across all 39 spec units: **0 fidelity failures, 0 `mapped+r
 0 conformance errors in the published text**.
 
 Run it standalone as `python3 tools/voidspark-compiler/dslcheck.py <file.dsl>` — one line per
-offending rule, a count, and a non-zero exit when anything fails.
+offending rule, a count, and a non-zero exit when anything fails. It checks names as well as shape:
+an unknown action, target, gate, symbol or quantifier set is a refusal, so a typo cannot reach a
+`bot_rotation_strategies` row (`--check-engine` re-reads the engine's own tables and reports any name
+where this parser and `BotRotationMgr.cpp` disagree).
 
 ## Refusal classes still open (measured 2026-09-30)
 
