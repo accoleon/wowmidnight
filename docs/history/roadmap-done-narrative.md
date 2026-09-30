@@ -4116,9 +4116,11 @@ and the file is a full `DELETE + INSERT` per row, so the re-run is idempotent by
 observed rather than assumed - and the hand-written cutover tail (the two drops) was re-appended
 verbatim.
 
-**Deferred, deliberately: `peel_taunt`.** The column's only reader was the deleted engine peel, so the
-policy field, the `SELECT` column, the DSL directive and a `DROP COLUMN` are dead weight now. It is
-also the one part of this change that would put a *crash-loop* window into the same promote as a row
-migration: a `DROP COLUMN` applied by the **old** binary (any restart between the tree commit and the
-rebuild) fails the old `SELECT` at prepare time, where the row change merely degrades rotations. Two
-hazards in one promote, for a dead byte, is the wrong trade - so it is a named, separate landing.
+**Deferred, then landed the same day: `peel_taunt` (269c, patch 0312).** The column's only reader was
+the deleted engine peel, so the policy field, the `SELECT` entry, the DSL directive and the column all
+went. It was held back from the row change's promote on purpose: a `DROP COLUMN` is the one part of
+item 269 a *stale* binary cannot survive - it prepares `CHAR_SEL_BOT_ROTATION_STRATEGIES`, which named
+the column - so a restart during the rebuild would crash-loop it, where the row change only degrades
+rotations. Isolated, that hazard is a diagnosis rather than a mystery, and the live check afterwards
+was the point of the split: `bot_rotation_strategies` is 9 columns, the boot still reads
+`53 DSL ladder(s) of 629 rule(s) and 0 refused`, and `RestartCount` stayed 0 on both services.

@@ -36,7 +36,6 @@ spec 73
 comment Voidspark tank ladder (warrior Protection): panic block, peel chain, mitigation
 hold_tank_swing 0
 wait_for_attack_ms 0
-peel_taunt 0
 out_of_melee_ladder 1
 
 # comments are free-form
@@ -52,7 +51,6 @@ when ((in_combat and knows(taunt)) and ready(taunt)) and untaunted_enemy -> cast
 | `threat_ceiling_aoe` | `threat_ceiling_aoe` | NULL — inherit `Bot.Assist.ThreatCeilingAoe` |
 | `hold_tank_swing` | `hold_tank_swing` | 0 |
 | `wait_for_attack_ms` | `wait_for_attack_ms` | NULL — inherit `Bot.Assist.WaitForAttack` |
-| `peel_taunt` | `peel_taunt` | 0 |
 | `out_of_melee_ladder` | `out_of_melee_ladder` | 0 |
 
 Rules are one per line, first match wins, `#` starts a comment. **The grammar is

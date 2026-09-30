@@ -2,7 +2,6 @@ strategy native
 spec 0
 comment compiled SBA ladder + the config's own combat rules
 hold_tank_swing 0
-peel_taunt 1
 out_of_melee_ladder 0
 
 # The strategy's "any" row: its policy, and no ladder. Resolution walks `(native, <spec>)` ->

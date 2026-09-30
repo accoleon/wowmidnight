@@ -431,12 +431,11 @@ DIRECTIVES = {
     "threat_ceiling_aoe": "float",  # `threat_ceiling_aoe` (NULL = inherit)
     "hold_tank_swing": "flag",      # 0/1
     "wait_for_attack_ms": "int",    # NULL = inherit Bot.Assist.WaitForAttack
-    "peel_taunt": "flag",           # 0/1
     "out_of_melee_ladder": "flag",  # 0/1
 }
 REQUIRED_DIRECTIVES = ("strategy", "spec")
 POLICY_DIRECTIVES = ("threat_ceiling", "threat_ceiling_aoe", "hold_tank_swing",
-                     "wait_for_attack_ms", "peel_taunt", "out_of_melee_ladder")
+                     "wait_for_attack_ms", "out_of_melee_ladder")
 
 
 def split_document(text):
