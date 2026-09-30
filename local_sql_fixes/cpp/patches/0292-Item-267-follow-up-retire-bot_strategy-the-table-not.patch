@@ -1,0 +1,105 @@
+From 6299789703c74deab97e51aaf06d5265a7658c63 Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Wed, 30 Sep 2026 10:25:42 -0700
+Subject: [PATCH] Item 267 follow-up: retire bot_strategy, the table nothing
+ reads any more
+
+CHAR_SEL_BOT_STRATEGY was replaced by CHAR_SEL_BOT_ROTATION_STRATEGIES, so item 221's policy table
+was left behind: created by local_sql_fixes/characters/2026_09_25_00 (IF NOT EXISTS) and populated by
+2026_09_29_89/_90, all already applied, and after the cutover it is dead weight whose migration files
+still read as if it were the strategy policy. 2026_09_30_24 drops it - behaviour-neutral (nothing
+reads it, and the policy rows it held live on inside bot_rotation_strategies) and ordered after the
+files that shaped it. bot_rotation_spec stays: a class -> default spec mapping, not a ladder.
+
+The five surviving comments/log lines that still said 'bot_strategy' now name
+bot_rotation_strategies, so a reader is not sent to a dropped table.
+---
+ ...6_09_30_24_characters_bot_strategy_retired.sql | 15 +++++++++++++++
+ src/server/game/Bots/BotAI.cpp                    |  2 +-
+ src/server/game/Bots/BotRotationMgr.cpp           |  6 +++---
+ src/server/game/Bots/BotRotationMgr.h             |  6 +++---
+ 4 files changed, 22 insertions(+), 7 deletions(-)
+ create mode 100644 sql/updates/characters/master/2026_09_30_24_characters_bot_strategy_retired.sql
+
+diff --git a/sql/updates/characters/master/2026_09_30_24_characters_bot_strategy_retired.sql b/sql/updates/characters/master/2026_09_30_24_characters_bot_strategy_retired.sql
+new file mode 100644
+index 0000000000..c2c12cbb75
+--- /dev/null
++++ b/sql/updates/characters/master/2026_09_30_24_characters_bot_strategy_retired.sql
+@@ -0,0 +1,15 @@
++-- Retire `bot_strategy` (roadmap item 267's cutover, follow-up).
++--
++-- `bot_strategy` was item 221's combat-policy table: created by
++-- `local_sql_fixes/characters/2026_09_25_00_characters_bot_rotation.sql` (`CREATE TABLE IF NOT
++-- EXISTS`) and populated by `2026_09_29_89`/`_90`. Item 267 moved that role into
++-- `bot_rotation_strategies` (the policy columns *and* the `ladder`, PRIMARY KEY `(name, spec_id)`)
++-- and replaced `CHAR_SEL_BOT_STRATEGY` with `CHAR_SEL_BOT_ROTATION_STRATEGIES`, which
++-- `2026_09_30_22` created and `2026_09_30_23` filled - so nothing reads `bot_strategy` any more and
++-- dropping it here is behaviour-neutral. This name sorts after `2026_09_25_00`/`_89`/`_90`, so their
++-- definitions are inert (they were applied long ago and an applied migration never re-runs).
++--
++-- `bot_rotation_spec` is deliberately **kept**: it is the class -> default spec mapping the
++-- resolution fallback reads, not a ladder.
++
++DROP TABLE IF EXISTS `bot_strategy`;
+diff --git a/src/server/game/Bots/BotAI.cpp b/src/server/game/Bots/BotAI.cpp
+index bf2f001b71..449d16b18b 100644
+--- a/src/server/game/Bots/BotAI.cpp
++++ b/src/server/game/Bots/BotAI.cpp
+@@ -1058,7 +1058,7 @@ Player* BotAI::ResolveThreatReference(Unit* target)
+ bool BotAI::AssistHoldsForThreat(Unit* target, Player* anchor)
+ {
+     // Roadmap item 221: the threat discipline is the *strategy's* now, cached
+-    // from `bot_strategy` at startup. Every column is optional, and an unset one
++    // from `bot_rotation_strategies` at startup. Every column is optional, and an unset one
+     // keeps meaning the `Bot.Assist.*` config key - so the conf still documents
+     // the default the native strategy plays and a strategy overrules it only
+     // where it decided to.
+diff --git a/src/server/game/Bots/BotRotationMgr.cpp b/src/server/game/Bots/BotRotationMgr.cpp
+index 5f8d8cfd5e..3661139d4f 100644
+--- a/src/server/game/Bots/BotRotationMgr.cpp
++++ b/src/server/game/Bots/BotRotationMgr.cpp
+@@ -1730,7 +1730,7 @@ void BotRotationMgr::Load()
+             }
+ 
+             // The policy is the strategy's own row (`spec_id = 0`): a strategy is described once,
+-            // not once per spec, and the columns are the ones `bot_strategy` carried.
++            // not once per spec, and the columns are the ones `bot_rotation_strategies` carries.
+             if (specId == 0)
+             {
+                 if (!f[3].IsNull())
+@@ -1811,7 +1811,7 @@ void BotRotationMgr::Load()
+         if (policySeen.find(strategyEntry.first) == policySeen.end())
+             TC_LOG_WARN("bots", "Bot rotation: strategy '{}' has no policy row (spec 0) - its combat rules fall back to the `Bot.Assist.*` config keys", strategyEntry.first);
+ 
+-    // The config default, resolved against what is loaded: a name `bot_strategy`
++    // The config default, resolved against what is loaded: a name `bot_rotation_strategies`
+     // does not carry (the table is empty, a typo, an older data set) falls back to
+     // the first strategy rather than leaving every bot without a ladder.
+     std::string configured = sConfigMgr->GetStringDefault("Bot.Rotation.Strategy", "native");
+@@ -2576,7 +2576,7 @@ void BotRotationMgr::LoadBotRotation(ObjectGuid guid)
+         std::string strategy = (*result)[1].GetString();
+         if (!strategy.empty() && _strategies.find(strategy) == _strategies.end())
+         {
+-            TC_LOG_ERROR("bots", "Bot {} has strategy override '{}', which bot_strategy does not carry - it plays the config default instead",
++            TC_LOG_ERROR("bots", "Bot {} has strategy override '{}', which bot_rotation_strategies does not carry - it plays the config default instead",
+                 guid.ToString(), strategy);
+             strategy.clear();
+         }
+diff --git a/src/server/game/Bots/BotRotationMgr.h b/src/server/game/Bots/BotRotationMgr.h
+index e35e008440..b3edee1bcd 100644
+--- a/src/server/game/Bots/BotRotationMgr.h
++++ b/src/server/game/Bots/BotRotationMgr.h
+@@ -44,9 +44,9 @@ struct BotRotationStep
+ };
+ 
+ /// The **combat-policy** half of a strategy (roadmap item 221): the rules a bot
+-/// plays by that are not a spell in the ladder. `bot_strategy` stores one row per
+-/// strategy; every column but the three flags is NULL-able, and NULL means "this
+-/// strategy does not overrule it, take the `Bot.Assist.*` config key".
++/// plays by that are not a spell in the ladder. `bot_rotation_strategies` stores
++/// one row per (strategy, spec); every column but the three flags is NULL-able, and
++/// NULL means "this strategy does not overrule it, take the `Bot.Assist.*` config key".
+ ///
+ /// The policy is what makes the two strategies A/B-able without a second code
+ /// path: the ladder decides *what* to cast, this decides how the bot treats the

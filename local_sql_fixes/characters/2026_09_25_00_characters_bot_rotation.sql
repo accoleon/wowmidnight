@@ -1,4 +1,9 @@
 --
+-- RETIRED 2026-09-30 (roadmap item 267): the `bot_strategy` table this file creates is dropped by
+-- `sql/updates/characters/master/2026_09_30_24_characters_bot_strategy_retired.sql`; the strategy
+-- policy and the ladder live in `bot_rotation_strategies` now. The definition below is inert - an
+-- applied migration never re-runs - and is kept only as the record of how the table was shaped.
+--
 -- Player bots (local): class ability rotation tables (M4).
 --
 -- The *spell list* (`bot_rotation`) is derived from Blizzard's Single Button

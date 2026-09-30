@@ -11,6 +11,11 @@ __pycache__/
 # ---------------------------------------------------------------------------
 # Large generated / third-party / runtime data (not source)
 # ---------------------------------------------------------------------------
+# The rotation DSL importers' never-overwrite-a-tuned-file siblings
+# (`emit_native_dsl.py --write-dsl` against a file a human edited). The tree itself IS committed
+# (`bot_rotations_dsl/**/*.dsl`), so these must never be swept in by an `git add -A`.
+bot_rotations_dsl/**/*.reimport
+
 # Upstream TrinityCore checkout (its own git repo; carried by the patch series
 # in local_sql_fixes/cpp/patches instead).
 /trinitycore/

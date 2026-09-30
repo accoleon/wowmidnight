@@ -1,5 +1,9 @@
 -- Item 221's schema, re-homed so the worldserver updater actually applies it.
 --
+-- RETIRED 2026-09-30 (roadmap item 267): `bot_strategy` is dropped by
+-- `sql/updates/characters/master/2026_09_30_24_characters_bot_strategy_retired.sql`; its column set and
+-- the ladder now live in `bot_rotation_strategies`. This file's definitions are inert (applied already).
+--
 -- WHY THIS FILE EXISTS. The strategy keys on the rotation tables and the `bot_strategy` table belong to the
 -- *canonical* schema file `2026_09_25_00_characters_bot_rotation.sql`, whose own header says it is "safe for
 -- the worldserver auto-updater to re-apply" - true of its content, but useless in the one case that mattered:

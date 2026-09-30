@@ -1,4 +1,9 @@
 --
+-- RETIRED 2026-09-30 (roadmap item 267): the two rows this file writes belong to `bot_strategy` /
+-- `bot_rotation` / `bot_rotation_condition`, all dropped by
+-- `sql/updates/characters/master/2026_09_30_24` (the policy rows survive inside
+-- `bot_rotation_strategies`, compiled from `bot_rotations_dsl/`). Inert: already applied.
+--
 -- Player bots (local): the combat **strategies** (roadmap item 221).
 --
 -- One interface over the rotation ladder *and* the combat-policy rules: a
