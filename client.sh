@@ -573,12 +573,13 @@ type)
     [ $# -gt 0 ] || die "usage: client.sh <slice> type <text...>"
     text="$*"
     if [ "$MODE" = sway ]; then
-        # the same shape as the X11 path (open the chat box, type, send), through keyinject
-        keyinject_do key k:28 sleep 300 type "$text" sleep 200 key k:28
+        # the same shape as the X11 path (open the chat box, type, send), through keyinject; the
+        # settle before the text is deliberate - an unpaced command loses its command word
+        keyinject_do key k:28 sleep 600 type "$text" sleep 250 key k:28
         echo typed
     else
         # typing into the game needs the chat box open: Enter, type, Enter
-        cx "DISPLAY=:99 xdotool key --delay 200 Return; sleep 0.3; DISPLAY=:99 xdotool type --delay 25 $(printf '%q' "$text"); sleep 0.2; DISPLAY=:99 xdotool key Return; echo typed"
+        cx "DISPLAY=:99 xdotool key --delay 200 Return; sleep 0.6; DISPLAY=:99 xdotool type --delay 25 $(printf '%q' "$text"); sleep 0.25; DISPLAY=:99 xdotool key Return; echo typed"
     fi
     ;;
 
@@ -679,28 +680,46 @@ addon)
             # them - so: ask the addon for a dump, then reload the UI to flush it to disk.
             # In "wayland" mode the agent has no input, so the human performs the two commands and
             # the agent watches the file appear (the item-191 shape, in its smallest form).
-            sv="$FILES/WTF/Account/${CLIENT_ACCOUNT_NAME%%@*}#1/SavedVariables/WowTestHarness.lua"
+            #
+            # The file's *own path* is a trap this carried until 2026-09-30: the client names its
+            # account directory `<game account id>#<sub>`, not the bnet email, so deriving it from
+            # CLIENT_ACCOUNT_NAME ("test@test" -> "test#1") pointed at a directory that does not
+            # exist - `before` became 0 and the oldest-stale-file fallback below then reported
+            # success on a dump nobody had refreshed (measured in slice `keyinj`: 4 of 4 such runs
+            # "succeeded" while the game had in fact received only part of the typed command).
+            # So: resolve the candidate, record its mtime, and require the file to be written
+            # *after* we asked (mtime >= asked_at) - a file that merely exists proves nothing.
             svdir="$FILES/WTF/Account"
-            before=0; [ -f "$sv" ] && before="$(stat -c %Y "$sv")"
+            sv=""
+            [ "${CLIENT_ACCOUNT_ID:-0}" != "0" ] && sv="$svdir/${CLIENT_ACCOUNT_ID}#1/SavedVariables/WowTestHarness.lua"
+            if [ ! -f "$sv" ]; then
+                sv="$(ls -t "$svdir"/*/SavedVariables/WowTestHarness.lua 2>/dev/null | head -1 || true)"
+            fi
+            before=0; [ -n "$sv" ] && [ -f "$sv" ] && before="$(stat -c %Y "$sv")"
             if [ "$MODE" = wayland ]; then
                 log "World of Warcraft is on your screen: type  /wth dump  then  /reload  in the game"
                 info "waiting up to 120 s for the SavedVariables file to change ..."
             elif [ "$MODE" = sway ]; then
                 log "Asking the addon for a dump (/wth dump) and reloading the UI (through keyinject)"
-                keyinject_do key k:28 sleep 300 type "/wth dump" sleep 200 key k:28 >/dev/null 2>&1 || true
+                # the settles are longer than the once-used 300/200 ms: the chat box has to be up
+                # before the text arrives, or the game loses the command word (same measurement)
+                keyinject_do key k:28 sleep 600 type "/wth dump" sleep 250 key k:28 >/dev/null 2>&1 || true
                 sleep 0.5
-                keyinject_do type "/reload" sleep 200 key k:28 >/dev/null 2>&1 || true
+                keyinject_do key k:28 sleep 600 type "/reload" sleep 250 key k:28 >/dev/null 2>&1 || true
             else
                 log "Asking the addon for a dump (/wth dump) and reloading the UI"
-                cx 'DISPLAY=:99 xdotool key --delay 200 Return; sleep 0.4; DISPLAY=:99 xdotool type --delay 25 "/wth dump"; sleep 0.2; DISPLAY=:99 xdotool key Return; sleep 0.5; DISPLAY=:99 xdotool type --delay 25 "/reload"; sleep 0.2; DISPLAY=:99 xdotool key Return; echo asked' >/dev/null 2>&1 || true
+                cx 'DISPLAY=:99 xdotool key --delay 200 Return; sleep 0.6; DISPLAY=:99 xdotool type --delay 25 "/wth dump"; sleep 0.25; DISPLAY=:99 xdotool key Return; sleep 0.5; DISPLAY=:99 xdotool key --delay 200 Return; sleep 0.6; DISPLAY=:99 xdotool type --delay 25 "/reload"; sleep 0.25; DISPLAY=:99 xdotool key Return; echo asked' >/dev/null 2>&1 || true
             fi
+            asked_at="$(date +%s)"
             for i in $(seq 1 120); do
-                [ -f "$sv" ] && [ "$(stat -c %Y "$sv")" != "$before" ] && break
-                sv="$(ls -t "$svdir"/*/SavedVariables/WowTestHarness.lua 2>/dev/null | head -1 || true)"
-                [ -n "$sv" ] && [ -f "$sv" ] && [ "$(stat -c %Y "$sv")" != "$before" ] && break
+                if [ -f "$sv" ] && [ "$(stat -c %Y "$sv")" -ge "$asked_at" ]; then break; fi
+                cand="$(ls -t "$svdir"/*/SavedVariables/WowTestHarness.lua 2>/dev/null | head -1 || true)"
+                if [ -n "$cand" ] && [ "$(stat -c %Y "$cand")" -ge "$asked_at" ]; then sv="$cand"; break; fi
                 sleep 1
             done
-            [ -f "$sv" ] || die "no WowTestHarness.lua under $svdir (is the addon enabled and the client in world?)"
+            if [ ! -f "$sv" ] || [ "$(stat -c %Y "$sv")" -lt "$asked_at" ]; then
+                die "the dump was not refreshed (newest WowTestHarness.lua under $svdir is $( [ -f "$sv" ] && stat -c %Y "$sv" || echo 'absent' ), asked at $asked_at) - the typed command did not reach the game, or /reload did not fire; check './client.sh $slice type ...' by hand and the chat box contents in a shot"
+            fi
             mkdir -p "$EDIR"
             out="$EDIR/$(date +%Y%m%d-%H%M%S)-addon-dump.json"
             # Prefer a real Lua interpreter over regex surgery: SavedVariables tables are written

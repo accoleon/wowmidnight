@@ -26,13 +26,18 @@
  *     ZWP_VIRTUAL_KEYBOARD_V1_ERROR_NO_KEYMAP.
  *
  * Usage (one process per invocation; the keymap is re-uploaded each time, as wayvnc does):
- *   keyinject [-l <layout>] [-d <press-ms>] <command>...
+ *   keyinject [-l <layout>] [-d <press-ms>] [-D <inter-key-ms>] <command>...
  * Commands (each takes exactly one argument, so one invocation can sequence a whole action group):
  *   key <spec>        tap a key: a keysym name (Return, Up, F4, a), `k:<evdev code>`, or a chord
  *                     `ctrl+alt+F4` / `k:29+k:56+k:62` (every component but the last is held down)
  *   type <text>       type literal text through the keymap (shift as the layout requires)
  *   sleep <ms>        pause between events
  * Example: keyinject key k:28 type "/wth dump" sleep 300 key k:28
+ *
+ * `-D` defaults to 12 ms because the game drops characters if they arrive faster than its edit box
+ * processes them (measured 2026-09-30 in the client slice: an unpaced `/wth dump` reached it as
+ * `/el`/`dump`, i.e. a slash command minus its command word). `-d` (press→release, default 20 ms) is
+ * per key; `-D` is between keys.
  * Exits non-zero with a message if the compositor lacks the protocol, the keymap has no key for
  * a requested keysym, or the connection fails.
  */
@@ -65,7 +70,8 @@ static struct wl_seat *seat;
 static struct zwp_virtual_keyboard_v1 *vk;
 static struct xkb_keymap *keymap;
 static struct xkb_state *state;
-static int press_ms = 20; /* between press and release of a tap */
+static int press_ms = 20;  /* between press and release of a tap */
+static int inter_key_ms = 12; /* between typed characters; the game drops faster input (see above) */
 
 static void die(const char *fmt, ...) __attribute__((format(printf, 1, 2), noreturn));
 static void die(const char *fmt, ...)
@@ -397,13 +403,18 @@ int main(int argc, char **argv)
     const char *layout = getenv("KEYINJECT_LAYOUT") ? getenv("KEYINJECT_LAYOUT") : "us";
     int opt;
 
-    while ((opt = getopt(argc, argv, "l:d:")) != -1) {
+    while ((opt = getopt(argc, argv, "l:d:D:")) != -1) {
         switch (opt) {
         case 'l': layout = optarg; break;
         case 'd': press_ms = atoi(optarg); break;
+        case 'D': inter_key_ms = atoi(optarg); break;
         default: usage(argv[0]);
         }
     }
+    if (press_ms < 0)
+        press_ms = 0;
+    if (inter_key_ms < 0)
+        inter_key_ms = 0;
     if (optind >= argc)
         usage(argv[0]);
 
@@ -443,8 +454,11 @@ int main(int argc, char **argv)
             if (++i >= argc)
                 die("'type' needs text");
             const char *s = argv[i];
-            while (*s)
+            while (*s) {
                 type_codepoint(next_codepoint(&s));
+                if (inter_key_ms > 0 && *s) /* pace only between characters, not after the last */
+                    usleep((useconds_t)inter_key_ms * 1000);
+            }
         } else if (strcmp(argv[i], "sleep") == 0) {
             if (++i >= argc)
                 die("'sleep' needs milliseconds");
