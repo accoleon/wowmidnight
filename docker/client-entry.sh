@@ -70,6 +70,26 @@ if [ "${CLIENT_SWAY:-0}" = "1" ]; then
     echo "[client-entry] sway (headless + libinput, GPU-backed, no X server)"
     CFG=/etc/sway/config.headless
     [ -f "$CFG" ] || CFG=/dev/null
+    # The output mode and the game window's pinned size follow CLIENT_RESOLUTION - the same value the
+    # client's Config.wtf carries as gxResolution and the size the agent's absolute clicks assume.  The
+    # mounted config is read-only, so the two lines that carry it are rewritten into a copy; a rendered
+    # config that sway rejects falls back to the mounted one with a warning rather than leaving the
+    # container with no compositor at all.
+    RES="${CLIENT_RESOLUTION:-1280x720}"
+    if [ -f "$CFG" ]; then
+        RENDERED=/state/sway.conf
+        sed -E -e "s|^set \$res .*|set \$res ${RES}|" \
+               -e "s|^output HEADLESS-1 .*|output HEADLESS-1 mode ${RES}@60Hz position 0 0|" \
+               "$CFG" > "$RENDERED"
+        if [ -s "$RENDERED" ] && WLR_BACKENDS=headless sway -c "$RENDERED" -C > /state/sway-validate.log 2>&1; then
+            CFG="$RENDERED"
+            echo "[client-entry] sway output and the game window pinned to ${RES} (borderless)"
+        else
+            echo "[client-entry] warning: rendered sway config failed validation, using the mounted one" >&2
+            sed 's/^/    /' /state/sway-validate.log >&2 || true
+            CFG=/etc/sway/config.headless
+        fi
+    fi
     # The GPU renderer needs Mesa's libgbm to find the NVIDIA GBM backend.  Mesa consults only
     # GBM_BACKENDS_PATH (it *replaces* the compiled-in $libdir/gbm), and the container runtime installs
     # nvidia-drm_gbm.so relative to the directory it mounted libnvidia-allocator from - the *host's*

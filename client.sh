@@ -7,7 +7,8 @@
 #   ./client.sh <slice> status
 #   ./client.sh <slice> up | down | restart
 #   ./client.sh <slice> launch [--portal HOST] [--account EMAIL:PASS] [--wait SECS] [--no-wait]
-#   ./client.sh <slice> shot  [--name LABEL]
+#   ./client.sh <slice> shot  [--name LABEL] [--force]
+#   ./client.sh <slice> geometry            # is the game window undecorated and exactly $CLIENT_RESOLUTION at 0,0?
 #   ./client.sh <slice> record [--seconds N] [--fps N]
 #   ./client.sh <slice> key <chord...>
 #   ./client.sh <slice> type <text...>
@@ -121,6 +122,42 @@ wtf_set() { # wtf_set <KEY> <VALUE> - exactly one line per key
 }
 
 state() { docker inspect -f '{{.State.Status}}' "$CONTAINER" 2>/dev/null || echo missing; }
+
+# Geometry gate (roadmap item 244).  Every capture and every click this script issues is expressed in
+# *client-area* coordinates, so both are only trustworthy while the game window is undecorated and
+# exactly $RES at 0,0.  The X11 modes cannot decorate (Xvfb has no window manager); the sway mode can,
+# and did: winewayland asks the compositor for decorations and sway draws them for a floating view
+# according to `default_floating_border`, while the rule meant to suppress them matched the X11 `class`
+# that a Wayland toplevel does not carry.  This probes the live window and is a gate, not a policy: a
+# decorated window is still evidence, so --force proceeds and prints the skew.
+GEOM_JSON=""
+geometry_probe() { # 0 exact · 1 not exact (GEOM_JSON has the detail) · 2 no window
+    [ "$(state)" = running ] || return 2
+    docker cp "$ROOT/tools/client-testing/window-probe.py" "$CONTAINER:/tmp/window-probe.py" >/dev/null 2>&1 || return 2
+    local mode="x11"; [ "$MODE" = sway ] && mode="sway"
+    GEOM_JSON="$(cx "python3 /tmp/window-probe.py --mode $mode --expected $RES 2>/dev/null" 2>/dev/null || true)"
+    [ -n "$GEOM_JSON" ] || return 2
+    case "$GEOM_JSON" in *'"exact": true'*) return 0 ;; *) return 1 ;; esac
+}
+
+geometry_gate() { # geometry_gate <verb> <force:0|1>
+    local verb="$1" force="$2" rc=0
+    geometry_probe || rc=$?
+    if [ "$rc" = 0 ]; then
+        info "geometry : undecorated and exactly $RES at 0,0 - coordinates are exact"
+        return 0
+    fi
+    if [ "$rc" = 2 ]; then
+        info "geometry : no game window yet (is the client at the character list?) - $GEOM_JSON"
+    else
+        info "geometry : NOT exact - $GEOM_JSON"
+    fi
+    if [ "$force" = 1 ]; then
+        info "           continuing (--force): this $verb carries the skew above"
+        return 0
+    fi
+    die "$verb refused: the client area is not $RES at 0,0 undecorated, so every coordinate would be off (see ./client.sh $slice geometry).  Fix the window, or pass --force to keep skewed evidence."
+}
 
 # The VNC port for "visible" mode: the first free listener port on the host (kept in sync with
 # stack.sh's next_vnc_port - read the listeners into a variable rather than piping into an
@@ -244,7 +281,7 @@ screen_now() { [ -f "$LOGS/General.log" ] && grep -oE 'Switching to screen="[^"]
 
 # Ops that need pixels or synthetic input: only the X11 modes have them (see require_observable_mode).
 case "${1:-status}" in
-    shot|record|key|type|click|enter-world) require_observable_mode "$1" ;;
+    shot|record|key|type|click|enter-world|geometry) require_observable_mode "$1" ;;
 esac
 
 case "${1:-status}" in
@@ -275,6 +312,38 @@ status)
         info "in world : ${online:-none of account ${CLIENT_ACCOUNT_ID} is online}"
     fi
     info "screen   : $(screen_now)   launcher log: $SDIR/launcher.log"
+    ;;
+
+geometry)
+    shift || true
+    force=0
+    while [ $# -gt 0 ]; do case "$1" in --force) force=1 ;; *) die "unknown option for geometry: $1" ;; esac; shift; done
+    log "client window geometry (display mode $MODE, expected client area $RES)"
+    rc=0; geometry_probe || rc=$?
+    if [ "$rc" = 2 ]; then
+        info "no game window found - is the client up and at the character list?"
+        info "raw probe: ${GEOM_JSON:-<none>}"
+        exit 2
+    fi
+    python3 - "$GEOM_JSON" <<'PY'
+import json, sys
+d = json.loads(sys.argv[1])
+w, s = d.get("window", {}), d.get("screen", {})
+print(f"  window   : {w.get('width')}x{w.get('height')} at {w.get('x')},{w.get('y')}"
+      f"  floating={w.get('floating')!r}  decorations={w.get('decorations')}")
+print(f"  screen   : {s.get('width')}x{s.get('height')} (compositor output / X screen)")
+print(f"  expected : {d.get('expected')}")
+for k, v in (d.get("checks") or {}).items():
+    print(f"  {'ok  ' if v else 'FAIL'} {k}")
+print(f"  skew     : {d.get('decoration_skew')} (add to a client-area coordinate to get the screen coordinate)")
+PY
+    if [ "$rc" = 0 ]; then
+        info "verdict  : exact - captures and absolute clicks are trustworthy"
+        exit 0
+    fi
+    info "verdict  : NOT exact (the window is decorated, mis-sized, or off 0,0)"
+    [ "$force" = 1 ] && exit 0
+    exit 1
     ;;
 
 up|down|restart)
@@ -412,7 +481,9 @@ launch)
 
 shot)
     shift || true
-    label=client; while [ $# -gt 0 ]; do case "$1" in --name) label="${2:?}"; shift ;; *) die "unknown option for shot: $1" ;; esac; shift; done
+    label=client; force=0
+    while [ $# -gt 0 ]; do case "$1" in --name) label="${2:?}"; shift ;; --force) force=1 ;; *) die "unknown option for shot: $1" ;; esac; shift; done
+    geometry_gate shot "$force"
     mkdir -p "$EDIR"
     if [ "$MODE" = sway ]; then
         # grim speaks wlr-screencopy: the Wayland counterpart of `import -window root`, and the whole
@@ -432,8 +503,9 @@ shot)
 
 record)
     shift || true
-    secs=20; fps=15
-    while [ $# -gt 0 ]; do case "$1" in --seconds) secs="${2:?}"; shift ;; --fps) fps="${2:?}"; shift ;; *) die "unknown option for record: $1" ;; esac; shift; done
+    secs=20; fps=15; force=0
+    while [ $# -gt 0 ]; do case "$1" in --seconds) secs="${2:?}"; shift ;; --fps) fps="${2:?}"; shift ;; --force) force=1 ;; *) die "unknown option for record: $1" ;; esac; shift; done
+    geometry_gate record "$force"
     mkdir -p "$EDIR"
     log "Recording ${secs}s of the client display at ${fps} fps"
     if [ "$MODE" = sway ]; then
@@ -489,8 +561,9 @@ type)
 click)
     shift || true
     [ $# -ge 2 ] || die "usage: client.sh <slice> click <x> <y> [--button N]"
-    x="$1"; y="$2"; shift 2; button=1
-    while [ $# -gt 0 ]; do case "$1" in --button) button="${2:?}"; shift ;; *) die "unknown option for click: $1" ;; esac; shift; done
+    x="$1"; y="$2"; shift 2; button=1; force=0
+    while [ $# -gt 0 ]; do case "$1" in --button) button="${2:?}"; shift ;; --force) force=1 ;; *) die "unknown option for click: $1" ;; esac; shift; done
+    geometry_gate click "$force"
     if [ "$MODE" = sway ]; then
         # wlrctl's virtual pointer is *relative* and rootless, so the click homes to the top-left corner
         # first (`move -10000 -10000` clamps to 0,0) and then moves by the requested absolute

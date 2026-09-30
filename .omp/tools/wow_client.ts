@@ -16,16 +16,19 @@ const factory: CustomToolFactory = (pi) => ({
   description:
     "Drive a slice stack's headless WoW client. Ops: status | up | down | restart | launch | " +
     "enter-world | shot | record | " +
-    "key | type | click | logs | addon | display | vnc | exec. `launch` starts the launcher (auto-login " +
+    "key | type | click | geometry | logs | addon | display | vnc | exec. `launch` starts the launcher (auto-login " +
     "from login.txt) and waits until the client holds the world socket (~20 s); `enter-world` presses " +
-    "Return and waits for characters.online; `shot` returns a PNG path (read it to see the screen); " +
+    "Return and waits for characters.online; `geometry` reports whether the game window is undecorated " +
+    "and exactly $CLIENT_RESOLUTION at 0,0 (the `shot`/`record`/`click` verbs refuse with a non-zero " +
+    "exit when it is not, since a decorated or mis-sized window skews every coordinate - `--force` " +
+    "proceeds and prints the skew); `shot` returns a PNG path (read it to see the screen); " +
     "`addon dump` prints the in-game test addon's JSON (drawn popup text vs queued roles); " +
     "`display visible` lets a human watch and drive the same screen over VNC. The slice must have been " +
     "created with `./stack.sh new <name> --with-client` (./stack.sh list shows the CLIENT column).",
   parameters: pi.zod.object({
     slice: pi.zod.string().describe("slice name, as in `./stack.sh list`"),
     op: pi.zod
-      .enum(["status", "up", "down", "restart", "launch", "enter-world", "shot", "record", "key", "type", "click", "logs", "addon", "display", "vnc", "exec"])
+      .enum(["status", "up", "down", "restart", "launch", "enter-world", "shot", "record", "geometry", "key", "type", "click", "logs", "addon", "display", "vnc", "exec"])
       .describe("which client.sh op to run"),
     args: pi.zod
       .array(pi.zod.string())

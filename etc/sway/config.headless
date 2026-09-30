@@ -9,15 +9,52 @@
 #
 # Syntax note: sway 1.10 rejects `mode 1280x720@60` ("Invalid mode refresh rate") - the rate needs the
 # `Hz` suffix (or use `resolution 1280x720`).
+#
+# ---------------------------------------------------------------------------
+# BORDERLESS IS LOAD-BEARING (roadmap item 244), and this file got it wrong once.
+#
+# The agent's clicks are absolute client-area coordinates and every capture is cropped in the same
+# space, so a decorated or mis-sized window skews both silently.  In the X11 modes there was never a
+# decoration to worry about: Xvfb has **no window manager** at all, so nothing draws a frame.  Moving
+# the client to sway *introduced* decorations, because:
+#   * winewayland asks the compositor for decorations, and sway draws them for a **floating** view
+#     according to `default_floating_border` - a fixed-size game window is always floating, so it never
+#     took the `default_border none` path;
+#   * the rule meant to cover it matched `[class="Wow.exe"]`, which is the *X11* class.  Under
+#     winewayland the toplevel carries an `app_id` (the executable name, e.g. `wow.exe`) and no X11
+#     class at all, so the rule **silently missed the game window** - the exact failure a "verified"
+#     config hides, because the compositor starts happily and only the pixels are wrong.
+# Hence `default_floating_border none` (the line that actually matters) *and* matchers for both the
+# app_id and the class forms.  `$res` is the client area: `docker/client-entry.sh` rewrites the two
+# `$res` lines from `CLIENT_RESOLUTION`, the same value the client's Config.wtf carries as
+# `gxResolution`, so the output mode, the pinned window and the game's own resolution cannot drift
+# apart.  Verify with `./client.sh <slice> geometry` - it probes the live tree and refuses the
+# capture/click verbs when the window is not undecorated and exactly `$res` at 0,0.
+# ---------------------------------------------------------------------------
 
-output HEADLESS-1 mode 1280x720@60Hz position 0 0
+set $res 1280x720
+
+output HEADLESS-1 mode $res@60Hz position 0 0
 
 # a cursor has to exist: the virtual pointer is invisible without a theme
 seat seat0 xcursor_theme Adwaita 24
 seat seat0 hide_cursor when-typing disable
 
-# the game window fills the output and must not be resized or decorated: the agent's pointer clicks
-# are absolute screen coordinates, so the window's geometry has to be stable
-for_window [class="Wow.exe"] floating enable, border none
-for_window [app_id="steam_proton"] floating enable, border none
+# tiled views and floating views both undecorated; nothing draws an edge border either
 default_border none
+default_floating_border none
+hide_edge_borders both
+
+# the game window fills the output and must not be resized or decorated: the agent's pointer clicks
+# are absolute screen coordinates, so the window's geometry has to be stable.  `resize set` also
+# repairs a window that Wine opened at the wrong size (a Config.wtf resolution that drifted from
+# CLIENT_RESOLUTION), which is the other half of the same skew.
+for_window [app_id="wow.exe"] floating enable, border none, move position 0 0, resize set $res
+for_window [app_id="Wow.exe"] floating enable, border none, move position 0 0, resize set $res
+for_window [class="Wow.exe"] floating enable, border none, move position 0 0, resize set $res
+for_window [title="World of Warcraft"] floating enable, border none, move position 0 0, resize set $res
+for_window [app_id="steam_proton"] floating enable, border none, move position 0 0
+# the launcher is a small window that only has to be undecorated and out of the way
+for_window [class="Burralis Game Launcher.exe"] floating enable, border none, move position 0 0
+for_window [app_id="burralis game launcher.exe"] floating enable, border none, move position 0 0
+for_window [title="Burralis Game Launcher"] floating enable, border none, move position 0 0
