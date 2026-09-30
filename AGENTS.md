@@ -1,8 +1,8 @@
 # WoW: Midnight — TrinityCore Docker stack + player-bot framework
 
 TrinityCore **master** (12.x / Midnight, live client build **12.1.0.69933**) on Docker Compose, plus a
-server-side **player-bot framework** shipped as an out-of-tree C++ patch series
-(`local_sql_fixes/cpp/patches/`, applied by `docker/Dockerfile.trinitycore` — a local reproduction of
+server-side **player-bot framework**, shipped as a thin git bundle of the `bots` branch
+(`local_sql_fixes/cpp/bots.bundle`, fetched and checked out by `docker/Dockerfile.trinitycore` — a local reproduction of
 the upstream CircleCI `pch` job + `contrib/Docker/Dockerfile`; `docker-compose.yml` points at
 `trinitycore/trinitycore:local` and carries a matching `build:` stanza, so `docker compose build` and
 `up --build` work too. The `bots` branch is the development branch — `skill://wow-packaging`).
@@ -41,11 +41,12 @@ narrative behind a feature.
 **The workflow tools** (`.omp/tools/*.ts`, mounted as `xd://<name>`; each encodes one workflow's
 invariants, reports by default, and refuses loudly rather than half-doing the job): `wow_stack` and
 `wow_client` drive one slice, `wow-integration` replays the finished `slice/*` branches onto `bots`
-and re-exports the series (`work.sh integrate`), `wow-promotion` runs the promotion preflight and
+and re-exports them as the bundle (`work.sh integrate`, which ends in `work.sh publish`),
+`wow-promotion` runs the promotion preflight and
 then `work.sh promote`, `wow-prune-slices` reaps the delivered slice branches, `wow_db2` queries the
 client's DB2 files, and `wow-update-third-party-cores` refreshes the reference mines.
 
-> **Build host:** AMD Ryzen 9 9950X3D, 192 GB DDR5. Builds are fast (the whole series rebuilds in a
+> **Build host:** AMD Ryzen 9 9950X3D, 192 GB DDR5. Builds are fast (the whole framework rebuilds in a
 > couple of minutes) and the persistent BuildKit `ccache` mount means only changed translation units
 > compile — never avoid `./build-trinitycore.sh` out of build-time concern.
 >
@@ -93,11 +94,20 @@ tracks each as presented / answered / deferred so no choice is ever restated as 
 
 ## State (2026-09-30)
 
-The series is **312 patches** at `bots` `ac52b2cd79ee`, published and committed here, and still applies
-cleanly to `origin/master` (`edabc454d0`; the local `master` is level with it). The live image and
-worldserver run `TrinityCore rev. ac52b2cd79ee` (bots branch, promoted 2026-09-30) — that master plus the whole series. Since the batch last
-promoted (2026-09-29 night, `bots` = **236 patches** at `16489982b9`): **the frost proc stream's stages
-C+D (0232-0236: the Icicles/Freezing/Shatter scripts and bindings, the tick, the mastery mods, the spec-64
+The framework branch `bots` is **308 commits** at `5fe36f9f6ae8`, shipped as the thin bundle
+`local_sql_fixes/cpp/bots.bundle` (5.1 MB, a thin export of `origin/master..bots`, so any clone of
+upstream can fetch it and the branch is reproduced without a patch index; it replays onto `origin/master`
+`edabc454d0` — the local `master` is level with it; `local_sql_fixes/cpp/work.sh check` is the
+preflight). The trim that landed with the bundle went **312 → 308 commits** and dropped the 79 320
+inserted lines (38.5 % of the retired series' insertions) a later commit had removed, so the branch's tree is
+**byte-identical** to the pre-trim tip `ac52b2cd79ee` (`git diff` between the two is empty) with no
+add-then-remove churn left in the history.
+The live image and worldserver were re-stood from it on 2026-09-30 and report `TrinityCore rev.
+5fe36f9f6ae8` (bots branch) — that master plus the whole framework. Since the batch last
+promoted (2026-09-29 night, `bots` = **236 patches** at `16489982b9` — the `NNNN` numbering throughout
+this file is the retired one, resolved by `local_sql_fixes/cpp/patch-map.tsv`; see the packaging
+trap): **the frost proc stream's stages C+D (0232-0236: the Icicles/Freezing/Shatter scripts and
+bindings, the tick, the mastery mods, the spec-64
 ladder rows), the heal guard + holy-paladin ladder rows with the now-read `Bot.Heal.Enabled` (0231), the
 `Cosmetic Barrier Stalker` made truly cosmetic (0227) and the modern/delve Dungeon Finder entrances
 (0229)** — the three world migrations those carry were **renumbered inside their slice branches**
@@ -171,8 +181,8 @@ lines over a proven damage stream, and the switch-on arm produced the clock-name
 
 | Component | Status |
 |---|---|
-| Source (`trinitycore/`) | ✅ `origin/master` `edabc454d0`; framework on `bots` `ac52b2cd79ee`, a **312-patch** series that applies cleanly |
-|Image / live `worldserver`|✅ `trinitycore/trinitycore:local`, rebuilt and re-stood 2026-09-30 from the series (the item-267 promote, its two follow-ups, item 268's gates + arity, the five parked branches, then item 232's port, and item 269's derived-spell token with the two combat tables it deleted, plus its `peel_taunt` retirement) — **verified by `worldserver --version`**: the live banner reads `TrinityCore rev. ac52b2cd79ee 2026-09-30 12:45:25` (bots branch), i.e. **image == live == the branch tip == the 312-patch series**, with the boot's `53 DSL ladder(s) of 629 rule(s) and 0 refused` re-checked on the live rows, `bot_rotation_strategies` at **9 columns** (`peel_taunt` dropped) and `dslcheck --check-engine` at `arity declared on 16 of 79 gate(s)` + `the declared vocabulary agrees`; `RestartCount 0` on both trinitycore services, which carry **`restart: always`** so a dockerd kill revives them (see Traps)|
+| Source (`trinitycore/`) | ✅ `origin/master` `edabc454d0`; framework on `bots` at **308 commits**, tip `5fe36f9f6ae8`, tree byte-identical to the pre-trim `ac52b2cd79ee`; shipped as the thin bundle `local_sql_fixes/cpp/bots.bundle` (5.1 MB, `origin/master..bots`) that replays cleanly (`work.sh check`); the retired 312-patch numbering resolves through `local_sql_fixes/cpp/patch-map.tsv` (see Traps) |
+|Image / live `worldserver`|✅ `trinitycore/trinitycore:local`, rebuilt and re-stood 2026-09-30 from the bundle (the item-267 promote, its two follow-ups, item 268's gates + arity, the five parked branches, then item 232's port, and item 269's derived-spell token with the two combat tables it deleted, plus its `peel_taunt` retirement) — **verified by `worldserver --version`**: on 2026-09-30 the image binary and the live stack both report `TrinityCore rev. 5fe36f9f6ae8 2026-09-30 12:45:25 -0700` (bots branch), 23 bots online, i.e. **image == live == the branch tip == the published bundle**, with the boot's `53 DSL ladder(s) of 629 rule(s) and 0 refused` re-checked on the live rows, `bot_rotation_strategies` at **9 columns** (`peel_taunt` dropped) and `dslcheck --check-engine` at `arity declared on 16 of 79 gate(s)` + `the declared vocabulary agrees`; `RestartCount 0` on both trinitycore services, which carry **`restart: always`** so a dockerd kill revives them (see Traps)|
 | Per-slice stacks (parallel agents) | ✅ `./stack.sh` + `./dev-loop.sh --stack` + `./work.sh integrate\|promote` (`docs/dev-stacks.md`) — portless, btrfs-reflinked DB clones |
 | Client slice | ✅ a slice can run a **headless game client** on its own server (item 190/192; `skill://wow-client-slice`); the `sway` mode's keys go through `keyinject` (the compositor's virtual-keyboard protocol with a real evdev keymap, built into `trinitycore/wowclient:local`) — **never** through a uinput device (see Traps and `docs/client-input-isolation.md`) |
 | Client-data queries | ✅ `dev-tools/wowdb2` + the `wow_db2` tool: 374 DB2 layouts, drift-checked |
@@ -201,7 +211,7 @@ the compose network). AzerothCore keeps 3724/8085/3306/7878/8081/8082.
 | `skill://wow-bot-config` | every `Bot.*` key, default and meaning |
 | `skill://wow-bot-commands` | the `.bots` GM commands, RBAC ids, the quest-defect ledger, party/raid invites |
 | `skill://wow-bot-goals-questing` | `BotGoal` and the questing strategy (Zygor tables, M1/M2, route/frontier) |
-| `skill://wow-packaging` | the `bots` branch + out-of-tree series workflow, repository layout |
+| `skill://wow-packaging` | the `bots` branch + bundle (`work.sh`) workflow, repository layout |
 | `skill://wow-self-updating` | the four update streams (`update-trinitycore.sh`, `build-trinitycore.sh`, `update-tdb.sh`, `update-client.sh`) |
 | `skill://wow-sql-fixes` | `local_sql_fixes/`: mechanism, current fixes, reusable recipes (passenger mounts, LFG `Result: 6`, the clientless human session, the guide-key faction trap) |
 | `skill://wow-history-issues` | the five resolved login/startup issues (CASC on a read-only mount, `wow_loader.dll`, the `SMSG_CONNECT_TO` port trap, …) |
@@ -215,8 +225,10 @@ cd /home/accoleon/wowmidnight
 
 # --- status / drift -------------------------------------------------------
 docker compose ps
-local_sql_fixes/cpp/work.sh status                # branch / series / upstream drift
-local_sql_fixes/cpp/apply-patches.sh --check      # the series still applies
+local_sql_fixes/cpp/work.sh status                # branch tip / bundle drift / upstream drift
+local_sql_fixes/cpp/work.sh check                 # the bundle replays onto origin/master
+# the shipped artifact is local_sql_fixes/cpp/bots.bundle (thin, origin/master..bots, ~5.1 MB);
+# `work.sh publish` regenerates it from the branch, and `work.sh status` reports the bundle drift
 docker exec wowmidnight-worldserver /usr/local/bin/worldserver --version   # which commit is LIVE
 
 # --- build / deploy -------------------------------------------------------
@@ -334,33 +346,37 @@ encode, and the failure each check prevents:
   worktree, no running stack), in flight (a worktree under `stacks/<slice>/tree` and/or a running
   stack), or already in `bots` (`git cherry -v bots <branch>`) — prints the exact commits an
   `integrate` would replay (never "every `slice/*`", which is `work.sh`'s own trap of a default), the
-  outer repo's `git status --porcelain` and the series state (`bots` vs `origin/master`, the patch
-  count, `apply-patches.sh --check`). `integrate` replays the ready branches (or the named ones), then
-  verifies the new patch numbers from `patch-index.tsv`, the new series count and that the series
-  still applies to `origin/master`; a conflict mid-replay is reported with `work.sh`'s own
+  outer repo's `git status --porcelain` and the framework state (`bots` vs `origin/master`, the
+  branch tip and the bundle sha, whether the bundle is in sync with the branch, and the `work.sh check`
+  line that answers whether the bundle replays onto `origin/master`). `integrate` replays the ready
+  branches (or the named ones), then verifies **the new commits git itself reports**
+  (`git log --oneline <tip-before>..<tip-after>`; there is no patch index to reconcile against any
+  more) and that the bundle `publish` re-exports at the end still replays onto `origin/master`
+  (`work.sh check`, run inside `publish`); a conflict mid-replay is reported with `work.sh`'s own
   `cherry-pick --continue` instructions verbatim, while a dirty slice worktree, a running stack or a
   live-surface stray write stop it first.
 - `wow-promotion report` prints the drift triple (branch tip / the image's `worldserver --version`
-  banner / the live stack's), the series count and applies-cleanly, the live ports, the bot count and
-  `RestartCount`, the running slice stacks, the outer-repo strays (classified), the `sql/` mount, and
+  banner / the live stack's), the bundle sha + in-sync state + `check` verdict, the live ports, the bot
+  count and `RestartCount`, the running slice stacks, the outer-repo strays (classified), the `sql/` mount, and
   two scans: (1) every config key the code reads that `configs/worldserver.conf` does not set. The
   vocabulary is the branch's *own* `worldserver.conf.dist` - a dotted literal is a config key when the
   dist documents it, or when it is in our `Bot.*` namespace - which is what keeps logger names, DB2
   filenames and DLLs out without a caller allow-list. `Death.DungeonReviveAtEntrance` (patch 0214) is
-  the case that matters: a core `Death.*` key a `Bot.*`-scoped sweep could not see. The patch series is
-  scanned as *provenance* (which of our keys came from a patch), and a patch-read key the dist does not
-  document is warned about, never refused. Defaults resolve against that same dist, and a key whose
-  default is a C++ symbol is reported as unresolved rather than as a value to paste. Report-only, never
-  edited silently; (2) per database, the tree's + `sql/custom` migration file names against the
-  newest applied `updates` row (an id that is *not newer* is skipped silently and can crash-loop the
+  the case that matters: a core `Death.*` key a `Bot.*`-scoped sweep could not see. The branch's own diff
+  against `origin/master` is scanned as *provenance* (which of our keys came from the framework), and a
+  key that diff touches but the dist does not document is warned about, never refused. Defaults resolve
+  against that same dist, and a key whose default is a C++ symbol is reported as unresolved rather than
+  as a value to paste. Report-only, never edited silently; (2) per database, the tree's + `sql/custom`
+  migration file names against the newest applied `updates` row (an id that is *not newer* is skipped
+  silently and can crash-loop the
   worldserver on an unknown column). `promote` refuses on any of those, then runs `work.sh promote`
   and verifies image == live banner, bots online, `RestartCount` unchanged and the ports, before/after
   on one screen.
 - **Stray writes are classified, because only one class can reach the live stack.** Both tools refuse
   on a *live-surface* stray — `configs/*.conf` (bind-mounted into the live worldserver),
   `docker-compose.yml`, or an uncommitted change in the `trinitycore/` tree — and only *warn* about
-  everything else (a new tool file, a doc edit, an untracked scratch file, the series `publish` just
-  rewrote), listing the paths. A working session always has the second kind, and a refusal on a
+  everything else (a new tool file, a doc edit, an untracked scratch file, the `bots.bundle` `publish`
+  just rewrote), listing the paths. A working session always has the second kind, and a refusal on a
   routinely-true condition is a refusal that gets worked around; the warning is what keeps those files
   visible before a `git add -A` records commit.
 
@@ -411,7 +427,7 @@ either is short, the recipe below still repairs it by hand:
 --single-transaction characters bot_dungeon_guide bot_guide_map bot_guide_next bot_guide_step |
 docker exec -i <slice-db> mysql -uroot -ptrinitycore characters` — then restart the worldserver so
 `BotGuideMgr::Load` reads them (`Bot guide manager loaded … 198 dungeon guide(s) keyed by instance map`). The
-guides are what the *live* DB — not the series — carries: a fresh slice
+guides are what the *live* DB — not the framework branch — carries: a fresh slice
 booted `549 step(s)` and `0 dungeon guide(s)` until `tools/guide-compiler/import-routes.sh` (172 510 `bot_guide_step` rows, 289 `bot_dungeon_guide` rows over 198 maps)
 were run against the *slice's* DB (2026-09-29). Without it
 the run silently uses the proximity pack finder and is not the live stack's behaviour.
@@ -515,15 +531,16 @@ the run silently uses the proximity pack finder and is not the live stack's beha
   trust for this question.
 
   **Where a retirement goes, now that both homes were tried.** Feature SQL the *code* depends on belongs in
-  the tree's `sql/updates/` - it travels with the branch and the patch series, so a fresh checkout builds and
-  runs it. Retiring a table that **only local SQL ever defined** (`bot_strategy`, `bot_rotation`,
+  the tree's `sql/updates/` - it travels with the branch (and so with the published bundle), so a fresh
+  checkout builds and runs it. Retiring a table that **only local SQL ever defined** (`bot_strategy`, `bot_rotation`,
   `bot_rotation_condition`: created by `local_sql_fixes/characters/2026_09_25_00…` + `_89`/`_90`, nothing in
   `trinitycore/sql` knows them) may live in either stream - filenames sort globally across both, and the
   updater scans both - and the tie-breaker is cost: the local stream (`sql/custom/characters`, mounted) applies
-  at an ordinary boot with **no rebuild**, while a tree migration costs a series bump plus a rebuild+promote.
+  at an ordinary boot with **no rebuild**, while a tree migration costs a branch commit (a republish)
+  plus a rebuild+promote.
   This session put its two drops in the tree (`2026_09_30_24`/`_25`) *before* weighing that, and left them
-  there: the rebuild was already paid, and re-homing them would have meant two more tree commits, a 295-patch
-  series and another promote for a `DROP TABLE`. For the next such table, prefer the local stream.
+  there: the rebuild was already paid, and re-homing them would have meant two more tree commits and
+  another promote for a `DROP TABLE`. For the next such table, prefer the local stream.
   2026-09-29: item 221's strategy schema sat inside `2026_09_25_00_characters_bot_rotation.sql` (which
   declares itself safe to re-apply, and is) until the promotion preflight read it, and the worldserver would
   have crash-looped on `Unknown column 'strategy'`; it now lives in `2026_09_29_89_…`, which sorts after the
@@ -536,11 +553,37 @@ the run silently uses the proximity pack finder and is not the live stack's beha
 - **`tools/` and `dev-tools/` are not slice-owned, so a tooling change is never a slice job.** A slice owns `stacks/<slice>/`, and that tree is a worktree of the **`trinitycore/`** repo - which does not contain this repo's `tools/`. A slice writing `tools/rotation-compiler/*.py`, `dev-tools/**` or `.omp/**` is a live-surface write of the same class as writing the live `configs/`: one shared file in the root working copy, so two concurrent slices clobber each other's hunks and the emitted data ends up reflecting a compiler nobody verified. 2026-09-29: a slice brief (mine) told an agent to add rotation-ladder rows and it edited `tools/rotation-compiler/{compile_rotations,compile_classcodex}.py` in the root to do it, while another live agent held a hunk in the same file. The rule: a slice **reads** `tools/` (and may run the compilers), and a task that genuinely needs a change there is either done by the main session or handed back as a unified diff - and the owner of a dirty shared file is named before any record commit.
 - **A slice branched before a rename re-adds the old file name at integration.** An integration replays branches in **creation order** (`--sort=creatordate`, which is `work.sh integrate`'s own default - oldest branch first, not name order), so if `slice-a` renames a migration and `slice-b` was created before that rename, replaying `a` then `b` puts the *old* name back in `bots`. That matters most when the old name has a three-digit suffix: it is not only refused by `dev-loop.sh`'s preflight, it sorts *below* the applied stream, so the updater skips it **silently** and the worldserver crash-loops on whatever column the skipped file would have added. 2026-09-29: `slice-icicles` renamed `2026_09_29_110_world_frost_spell_script_bindings.sql` to `2026_09_30_00_…`, and `slice-icicles-ladder` - branched earlier - still carried the `_110_` name and would have re-added it. Fix it at the source (drop the stale file on the older branch, or make the older branch the base the renamer is rebased onto); the promote's id scan catches it, but only once it is in `bots`.
 - **A slice worktree is a worktree of the `trinitycore` repo, so every git query about a slice branch runs with `-C stacks/<slice>/tree`.** `git cherry -v bots slice/<name>`, `git log --oneline bots..HEAD` and `git status --porcelain` all fail from the repo root (`fatal: unknown commit slice/<name>` - the branch lives in the tree's repo, not this one); the correct form is `git -C stacks/<slice>/tree cherry -v bots slice/<name>`. A `+` line means a commit *not* in `bots` by patch-id (unintegrated); `-` means integrated. The workflow tools already do it this way - this is the manual form, and getting it wrong reads as "nothing to integrate" or as a fatal error that looks like a typo.
+- **Two packaging consequences a future session must know (2026-09-30).** (a) `patch NNNN` is now a
+  **frozen historical vocabulary**: the 312-patch series is retired, and every such number in this repo
+  (and in the framework's own in-tree comments) resolves through `local_sql_fixes/cpp/patch-map.tsv`
+  (columns `number`/`old_file`/`subject`/`old_sha`/`new_sha`/`note`; **0069, 0100, 0191, 0198 are
+  tombstoned** `refactored away` — their commits were dropped in the net-zero trim 312 → 308, which also
+  removed the 79 320 add-then-remove lines from the history). Do not renumber, rewrite or extend it:
+  **new work is cited by commit subject or sha**, never a new patch number. Exactly **four** live
+  references to the retired path remain in the branch tree, all in the headers of **already-applied**
+  migrations (`trinitycore/sql/updates/characters/master/2026_09_24_00_characters.sql:9`,
+  `2026_09_25_01_characters.sql:18`, `…_02:22`, `…_03:78`, each saying its file is "carried by the local
+  C++ patch series (`local_sql_fixes/cpp/patches/`)"); they are left stale **on purpose**, because the
+  updater compares an applied migration's recorded **content hash** and re-applies a file whose bytes
+  changed — annotating one re-runs its `CREATE TABLE IF NOT EXISTS` + INSERTs, exactly how
+  `bot_rotation` (24 rows) and `bot_rotation_condition` (29 rows) came back after `2026_09_30_23`'s tail
+  had dropped them (see the migration-id trap above). **A stale comment in an applied migration is a
+  live edit**; the truth for it belongs here. (b) `slice/swapgate232` and
+  `slice/taunt269` were branched from the pre-trim history; they were archived to the gitignored
+  `stacks/slice-branches-pre-trim.bundle` and their refs deleted, because `wow-integration` would
+  otherwise have offered to replay the whole pre-trim framework onto `bots`. The pre-trim 312-commit
+  history also survives as the local branch `bots-backup` in `trinitycore/`, so a retired number can
+  still be recovered by its sha.
 - **A slice cannot write the updater's `sql/` path - point the slice's own `SourceDirectory` at a mirror.** `docker cp` into `./trinitycore/sql` fails (`mounted volume is marked read-only`) and a slice cannot write `local_sql_fixes/`, so a slice that must exercise the *real* `UpdateFetcher` (an applied migration, an `updates` row, the loader's own reading of it) sets the slice conf's own `SourceDirectory` to a mirror it builds in its writable `/logs`: `sql/updates/<db>/master` as a real directory of **symlinks** to the live tree's files (the fetcher follows directory symlinks; file symlinks into a read-only mount are fine). Verified 2026-09-29 in `slice-entrance-data`, where both cycles ran the real updater that way and recorded `updates` rows - a slice cannot otherwise prove a migration applies, only that it parses.
 - **`docker compose up -d --force-recreate worldserver` restores the image's binaries**, silently
-  reverting a dev-loop-deployed build. Order that works: recreate (if a mount/config changed) **then**
-  `./dev-loop.sh --force`, and confirm with the `--version` banner afterwards (a `…+` suffix means a
-  dev-loop binary is live; `./stack.sh live` and `./work.sh promote --check` print the drift).
+  reverting a dev-loop-deployed build. The image is built from `local_sql_fixes/cpp/bots.bundle` (the
+  Dockerfile fetches and checks out the bundle's `bots` branch), so what recreate restores is the
+  **published** branch as of the last `./build-trinitycore.sh` — never a worktree's uncommitted or
+  unpublished commits, because `publish` is what puts them in the bundle. Order that works: recreate
+  (if a mount/config changed) **then** `./dev-loop.sh --force`, and confirm with the `--version` banner
+  afterwards: an image build now reports the **branch** tip with no `+` (`TrinityCore rev. 5fe36f9f6ae8
+  … (bots branch)`), and the `…+` suffix is what marks a dev-loop binary as live (`./stack.sh live` and
+  `./work.sh promote --check` print the drift).
 - **PCH blast radius:** `WorldSession.h` is in `gamePCH.h`, so touching it forces a near-full rebuild
   of `game` + scripts. Expected here, but makes core-header tweaks expensive.
 - **Client-slice input is compositor-scoped; a uinput device is never the answer.** The `sway` mode

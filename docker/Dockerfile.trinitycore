@@ -39,29 +39,26 @@ WORKDIR /home/circleci/project
 # stamp the real commit hash/date/branch into revision_data.h (as CircleCI does).
 COPY --chown=circleci:circleci trinitycore/ ./
 
-# Local out-of-tree C++ patches (bot framework, etc.). The series lives in
-# local_sql_fixes/cpp/patches, deliberately OUTSIDE trinitycore/, so the host
-# checkout can stay clean and fast-forwardable; the patch is applied here in the
-# builder so that ./build-trinitycore.sh and `docker compose build` agree and a
-# killed build can never dirty the host tree. Set APPLY_LOCAL_PATCHES=0 (or use
-# ./build-trinitycore.sh --no-patches) for a vanilla upstream image.
-ARG APPLY_LOCAL_PATCHES=1
-COPY --chown=circleci:circleci local_sql_fixes/cpp/patches/ /tmp/local-patches/
+# Local C++ framework (the player-bot framework, plus the slice work it carries).
+# local_sql_fixes/cpp/bots.bundle is a thin git bundle of origin/master..bots,
+# deliberately OUTSIDE trinitycore/, so the host checkout can stay clean and
+# fast-forwardable; it is fetched here in the builder so that
+# ./build-trinitycore.sh and `docker compose build` agree and a killed build can
+# never dirty the host tree. Set APPLY_LOCAL_FRAMEWORK=0 (or use
+# ./build-trinitycore.sh --no-framework) for a vanilla upstream image.
+ARG APPLY_LOCAL_FRAMEWORK=1
+COPY --chown=circleci:circleci local_sql_fixes/cpp/bots.bundle /tmp/bots.bundle
 RUN set -eux; \
-    if [ "${APPLY_LOCAL_PATCHES}" = "1" ]; then \
+    if [ "${APPLY_LOCAL_FRAMEWORK}" = "1" ]; then \
         git update-index --refresh >/dev/null 2>&1 || true; \
-        applied=0; \
-        for patch in /tmp/local-patches/*.patch; do \
-            [ -f "$patch" ] || continue; \
-            echo "Applying local patch: $(basename "$patch")"; \
-            git apply --whitespace=nowarn "$patch"; \
-            applied=$((applied + 1)); \
-        done; \
-        echo "Applied ${applied} local patch(es)"; \
+        git fetch --no-tags --update-head-ok /tmp/bots.bundle \
+            "+refs/heads/bots:refs/heads/bots"; \
+        git checkout -f -B bots refs/heads/bots; \
+        echo "Framework bundle checked out: $(git rev-parse --short=12 HEAD) ($(git symbolic-ref -q --short HEAD))"; \
     else \
-        echo "Skipping local patches (APPLY_LOCAL_PATCHES=0)"; \
+        echo "Skipping the local framework bundle (APPLY_LOCAL_FRAMEWORK=0)"; \
     fi; \
-    rm -rf /tmp/local-patches
+    rm -f /tmp/bots.bundle
 
 # ccache refuses to cache a compile that uses a precompiled header unless the
 # sloppiness settings below are set (see ccache(1), "Precompiled headers"), and

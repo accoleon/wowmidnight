@@ -389,7 +389,7 @@ cmd_template() {
         printf 'captured=%s\n'          "$(date -Iseconds)"
         printf 'branch=%s\n'            "$(git -C "$TREE" rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"
         printf 'revision=%s\n'          "$(git -C "$TREE" rev-parse --short HEAD 2>/dev/null || echo unknown)"
-        printf 'patch_series=%s\n'      "$(ls "$ROOT/local_sql_fixes/cpp/patches"/0*.patch 2>/dev/null | wc -l)"
+        printf 'framework_bundle=%s\n'  "$(git -C "$ROOT/trinitycore" bundle list-heads "$ROOT/local_sql_fixes/cpp/bots.bundle" 2>/dev/null | awk '/refs\/heads\// { print $1; exit }')"
         printf 'datadir=%s\n'           "$datadir"
         printf 'fs_used_delta_kib=%s\n' "$delta"
         printf 'fs_used_delta_pct=%s\n' "$delta_pct"

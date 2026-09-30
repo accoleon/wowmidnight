@@ -1,31 +1,33 @@
 #!/usr/bin/env bash
 #
-# Hybrid workflow for the local TrinityCore C++ changes (the player-bot
-# framework): work on a local `bots` branch, publish to the out-of-tree patch
-# series.
+# Workflow for the local TrinityCore C++ changes (the player-bot framework):
+# work on a local `bots` branch, publish it as a thin git bundle.
 #
 #   * trinitycore/ stays the thing that is fast-forwarded: the `bots` branch is
 #     rebased onto origin/master, never merged.
-#   * local_sql_fixes/cpp/patches/ stays the *shipped* artifact: it is what the
-#     project repo tracks (trinitycore/ is gitignored and its only remote is
-#     upstream) and what docker/Dockerfile.trinitycore applies at build time.
-#   * the branch is disposable working state; every published state is
-#     reproducible from the series alone.
+#   * local_sql_fixes/cpp/bots.bundle is the *shipped* artifact: a thin git
+#     bundle of $UPSTREAM..bots - the real branch, not a patch series. The
+#     project repo tracks it because trinitycore/ is gitignored and its only
+#     remote is upstream, and docker/Dockerfile.trinitycore fetches it at build
+#     time. Being a branch, squash/rebase/drop/rename are ordinary git
+#     operations: there is no patch numbering to protect and no way for a
+#     refactor to leave add-then-remove churn in the history.
+#   * the branch is disposable working state; the bundle alone reproduces it.
 #
 # Usage:
-#   ./work.sh start [--force]     create (seed from the series) or attach the branch
-#   ./work.sh status              branch vs origin/master, local edits, series drift
+#   ./work.sh start [--force]     create (seed from the bundle) or attach the branch
+#   ./work.sh status              branch vs origin/master, local edits, bundle drift
+#   ./work.sh check [--ref REF]   preflight: does the bundle's branch replay onto REF?
+#                                 (default origin/master; run in a throwaway worktree)
 #   ./work.sh rebase [args...]    fetch + rebase the branch onto origin/master
 #                                 (--continue/--abort/--skip pass straight through)
-#   ./work.sh publish [--dry-run] re-export patches/ from the branch (leaves the
-#                                 checkout where it is), refresh patch-index.tsv,
-#                                 verify against origin/master
+#   ./work.sh publish [--dry-run] re-export bots.bundle from the branch
 #   ./work.sh integrate [branch...]   replay slice branches (default: every
 #                                 slice/*) onto `bots` in order, then publish -
 #                                 parallel implementation, serial integration
 #   ./work.sh promote [--check]   rebuild the local image and re-stand the LIVE
 #                                 stack (the only one publishing ports) so the
-#                                 game client runs the committed series
+#                                 game client runs the committed framework
 #   ./work.sh finish              go back to master (branch kept)
 #   ./work.sh log [args...]       git log --oneline of the framework commits
 #   ./work.sh help
@@ -35,14 +37,11 @@
 #   ... edit, git -C trinitycore add -A, git -C trinitycore commit ...
 #   ./work.sh publish && ./build-trinitycore.sh
 #
-# Quick iteration without committing is also supported: `apply-patches.sh
-# --apply`, edit, and just run ./build-trinitycore.sh - it detects the working
-# tree already carries the changes and builds it as-is.
-#
 # Environment:
 #   SRC        TrinityCore checkout (default: <repo>/trinitycore)
 #   BRANCH     Working branch name (default: bots)
 #   UPSTREAM   Upstream ref to rebase onto (default: origin/master)
+#   BUNDLE     Published bundle (default: <this dir>/bots.bundle)
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -50,8 +49,7 @@ ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 SRC="${SRC:-$ROOT/trinitycore}"
 BRANCH="${BRANCH:-bots}"
 UPSTREAM="${UPSTREAM:-origin/master}"
-PATCH_DIR="${PATCH_DIR:-$SCRIPT_DIR/patches}"
-PATCH_HELPER="$SCRIPT_DIR/apply-patches.sh"
+BUNDLE="${BUNDLE:-$SCRIPT_DIR/bots.bundle}"
 
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 log() { printf '\n=== %s ===\n' "$*"; }
@@ -67,16 +65,48 @@ current_branch() { gitc symbolic-ref -q --short HEAD || true; }
 is_dirty() { [ -n "$(gitc status --porcelain)" ]; }
 has_branch() { gitc show-ref --verify --quiet "refs/heads/$BRANCH"; }
 
-# The patch index is generated from patches/*.patch, so it goes stale the moment
-# publish moves the series: refresh it here or every "which patch touched X?"
-# answer points at the previous export (patch-index.tsv is committed, so a stale
-# file is worse than none). Skipped under --dry-run, which must not write.
-refresh_patch_index() {
-    if [ "${1:-0}" = 1 ]; then
-        info "dry run: patch-index.tsv left as-is"
-        return 0
+# The published artifact is a thin bundle of $UPSTREAM..$BRANCH. Its identity is
+# the ref it carries, so "is the bundle current?" is one sha comparison - two
+# `git bundle create` runs over the same commits are NOT byte-identical (object
+# packing order differs), which is why this compares heads, not bytes.
+bundle_head() {
+    [ -f "$BUNDLE" ] || return 1
+    gitc bundle list-heads "$BUNDLE" 2>/dev/null | awk '/refs\/heads\// { print $1; exit }'
+}
+
+bundle_in_sync() {
+    local head; head="$(bundle_head || true)"
+    [ -n "$head" ] && [ "$head" = "$(gitc rev-parse "$BRANCH" 2>/dev/null || true)" ]
+}
+
+# Does the published bundle replay onto $1 (default $UPSTREAM)? This replaces the
+# old `apply-patches.sh --check`, which verified that the patch series applied to
+# a ref. The rebase runs in a THROWAWAY worktree, detached: no branch is moved,
+# no ref is written, and the checkout is left exactly as it was.
+preflight_bundle() {
+    local ref="${1:-$UPSTREAM}" sha wt rc=0
+    [ -f "$BUNDLE" ] || { info "no bundle at $BUNDLE"; return 1; }
+    if ! gitc bundle verify "$BUNDLE" >/dev/null 2>&1; then
+        # The usual cause: the bundle is thin, and its prerequisite (the
+        # $UPSTREAM commit it was exported against) is not in this clone.
+        info "bundle unusable: $(gitc bundle verify "$BUNDLE" 2>&1 | tail -1)"
+        return 1
     fi
-    PATCH_DIR="$PATCH_DIR" "$SCRIPT_DIR/patch-index.sh" gen
+    gitc fetch -q "$BUNDLE" "$BRANCH" >/dev/null 2>&1 || true
+    sha="$(bundle_head)"
+    gitc cat-file -e "$sha^{commit}" 2>/dev/null || { info "bundle tip $sha is not in $SRC"; return 1; }
+    wt="$(mktemp -d)"; rmdir "$wt"
+    if ! gitc worktree add -q --detach "$wt" "$sha" >/dev/null 2>&1; then
+        info "could not create a throwaway worktree for the preflight"
+        return 1
+    fi
+    if ! git -C "$wt" rebase "$ref" >/dev/null 2>&1; then
+        rc=1
+        git -C "$wt" rebase --abort >/dev/null 2>&1 || true
+    fi
+    gitc worktree remove --force "$wt" >/dev/null 2>&1 || rm -rf "$wt"
+    gitc worktree prune >/dev/null 2>&1 || true
+    return $rc
 }
 
 require_clean() {
@@ -86,21 +116,13 @@ require_clean() {
 }
 
 seed_branch() {
-    local failed=0
-    for patch in "$PATCH_DIR"/*.patch; do
-        [ -f "$patch" ] || continue
-        if ! gitc am --keep-cr --quiet "$patch"; then
-            failed=1
-            break
-        fi
-    done
-
-    if [ "$failed" = 1 ]; then
-        gitc am --abort >/dev/null 2>&1 || true
-        gitc checkout master >/dev/null 2>&1 || true
-        gitc branch -D "$BRANCH" >/dev/null 2>&1 || true
-        die "could not replay $PATCH_DIR/*.patch onto $BRANCH; the series is left untouched and the branch was removed"
+    [ -f "$BUNDLE" ] || die "no bundle at $BUNDLE"
+    if ! gitc bundle verify "$BUNDLE" >/dev/null 2>&1; then
+        gitc bundle verify "$BUNDLE" >&2 || true
+        die "bundle $BUNDLE is unusable (a thin bundle needs its $UPSTREAM prerequisite commit in this clone)"
     fi
+    gitc fetch -q "$BUNDLE" "$BRANCH" || die "could not fetch refs/heads/$BRANCH out of $BUNDLE"
+    gitc checkout -q -b "$BRANCH" FETCH_HEAD || die "could not create '$BRANCH'"
 }
 
 cmd="${1:-help}"
@@ -131,15 +153,30 @@ start)
         log "Attached to existing '$BRANCH'"
     else
         [ "$force" = 1 ] || require_clean
-        # Seed from the upstream ref, not local master: the branch should be
-        # based on what update-trinitycore.sh will fast-forward to.
-        log "Creating '$BRANCH' from $UPSTREAM, seeded from $PATCH_DIR"
-        gitc checkout -b "$BRANCH" "$UPSTREAM"
+        log "Creating '$BRANCH' from $(basename "$BUNDLE")"
         seed_branch
     fi
 
     info "framework commits: $(gitc rev-list --count "$UPSTREAM..$BRANCH" 2>/dev/null || echo '?')"
     info "work here, then: ./work.sh publish"
+    ;;
+
+check)
+    require_repo
+    ref="$UPSTREAM"
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+        --ref) ref="${2:?--ref needs a value}"; shift 2 ;;
+        *) shift ;;
+        esac
+    done
+    if preflight_bundle "$ref"; then
+        printf 'OK: the bundle replays onto %s (%s, %s commit(s))\n' \
+            "$ref" "$(gitc rev-parse --short=12 "$(bundle_head)")" \
+            "$(gitc rev-list --count "$(bundle_head)" --not "$ref" 2>/dev/null || echo '?')"
+        exit 0
+    fi
+    die "the bundle does not replay onto $ref - rebase the branch onto it and ./work.sh publish"
     ;;
 
 status)
@@ -177,15 +214,19 @@ status)
     if has_branch; then
         ahead="$(gitc rev-list --count "$UPSTREAM..$BRANCH" 2>/dev/null || echo 0)"
         behind="$(gitc rev-list --count "$BRANCH..$UPSTREAM" 2>/dev/null || echo 0)"
-        info "branch '$BRANCH' : $ahead commit(s) ahead, $behind behind $UPSTREAM"
+        info "framework       : $ahead commit(s) ahead of $UPSTREAM, $behind behind"
         if [ "$behind" != 0 ]; then
             info "  -> ./work.sh rebase   (upstream moved)"
         fi
-        info "published patches: $(ls -1 "$PATCH_DIR"/*.patch 2>/dev/null | wc -l)"
-        if [ "$ahead" = "$(ls -1 "$PATCH_DIR"/*.patch 2>/dev/null | wc -l)" ]; then
-            info "series matches the branch commit count (publish to be sure)"
+        if [ -f "$BUNDLE" ]; then
+            if bundle_in_sync; then
+                info "bundle          : $(basename "$BUNDLE") up to date @ $(gitc rev-parse --short=12 "$(bundle_head)")"
+            else
+                info "bundle          : DRIFT ($(basename "$BUNDLE") @ $(gitc rev-parse --short=12 "$(bundle_head)") vs branch @ $(gitc rev-parse --short=12 "$BRANCH"))"
+                info "  -> ./work.sh publish"
+            fi
         else
-            info "series and branch differ ($ahead vs $(ls -1 "$PATCH_DIR"/*.patch 2>/dev/null | wc -l)) -> ./work.sh publish"
+            info "bundle          : missing -> ./work.sh publish"
         fi
     else
         info "branch '$BRANCH' : does not exist -> ./work.sh start"
@@ -217,7 +258,7 @@ Resolve each file, then:
 
 or throw the rebase away and stay on the last good state:
   ./work.sh rebase --abort
-  (the published series in $PATCH_DIR is untouched either way)
+  (the published bundle in $(dirname "$BUNDLE") is untouched either way)
 
 EOF
         exit 1
@@ -237,97 +278,37 @@ publish)
 
     has_branch || die "no '$BRANCH' branch to publish (run: ./work.sh start)"
     branch_head="$(gitc rev-parse "$BRANCH")"
-    on_branch=0
-    if [ "$(current_branch)" = "$BRANCH" ]; then on_branch=1; fi
-    if [ "$on_branch" = 0 ]; then
-        # Publishing from another branch is fine as long as nothing is staged in
-        # the working tree; format-patch reads commits, not the checkout.
-        require_clean
-    else
-        require_clean
-    fi
+    require_clean
 
-    tmp="$(mktemp -d)"
-    trap 'rm -rf "$tmp"' EXIT
-
-    log "Exporting $UPSTREAM..$BRANCH"
-    # --start-number 1 keeps the NNNN-<slug>.patch numbering stable: the branch
-    # was seeded from the series in application order, so commit order == patch
-    # order and every existing "patch 00NN" reference in the docs stays valid.
-    # --no-numbered keeps the subject line as "[PATCH] <subject>" (the upstream
-    # style of this series) instead of "[PATCH n/m] <subject>".
-    if ! gitc format-patch --no-signature --no-numbered --start-number 1 -o "$tmp" "$UPSTREAM..$BRANCH" >"$tmp/.list"; then
-        die "git format-patch failed"
-    fi
-    count="$(ls -1 "$tmp"/*.patch 2>/dev/null | wc -l)"
+    count="$(gitc rev-list --count "$UPSTREAM..$BRANCH")"
     [ "$count" -gt 0 ] || die "the branch has no commits ahead of $UPSTREAM; nothing to publish"
 
-    # Keep the file names that are already published: they are hand-tuned
-    # ("0018-Bots-retry-incomplete-turn-in-after-10s.patch") where format-patch
-    # can only slugify the commit subject. The number is the identity, so map
-    # each generated patch onto the published file with the same number.
-    #
-    # The first line of a format-patch file ("From <sha> Mon Sep 17 ...") names
-    # the commit that produced it, and re-seeding the branch (`work.sh start`)
-    # re-creates those commits, so the sha changes even though nothing else
-    # does. That line is informational - `git apply` ignores it and `git am`
-    # takes authorship from the From:/Date: headers below it - so a published
-    # patch whose only difference is that line is kept byte-for-byte. Real code
-    # changes still replace it.
-    staged="$tmp/staged"
-    mkdir -p "$staged"
-    for patch in "$tmp"/*.patch; do
-        prefix="$(basename "$patch" | cut -c1-4)"
-        published="$(ls -1 "$PATCH_DIR/$prefix-"*.patch 2>/dev/null | head -1 || true)"
-        name="$(basename "${published:-$patch}")"
-        if [ -n "$published" ] && cmp -s <(tail -n +2 "$patch") <(tail -n +2 "$published"); then
-            cp "$published" "$staged/$name"
-        else
-            cp "$patch" "$staged/$name"
-        fi
-    done
-
-    # Compare patch against patch only: the directory also holds placeholders
-    # (.gitkeep) that are none of this script's business.
-    current="$tmp/current"
-    mkdir -p "$current"
-    for patch in "$PATCH_DIR"/*.patch; do
-        if [ -f "$patch" ]; then cp "$patch" "$current/"; fi
-    done
-
-    if diff -rq "$staged" "$current" >/dev/null 2>&1; then
-        log "Series already up to date ($count patch(es))"
-        # Nothing moved, but a fresh clone/checkout can be missing a generated
-        # index, so this is where a stale or absent patch-index.tsv self-heals.
-        refresh_patch_index "$dry"
+    if bundle_in_sync; then
+        log "Bundle already up to date ($count commit(s), tip $(gitc rev-parse --short=12 "$branch_head"))"
         exit 0
     fi
-
-    log "Differences"
-    diff -rq "$staged" "$current" 2>&1 | sed 's/^/  /' || true
 
     if [ "$dry" = 1 ]; then
-        log "Dry run: $PATCH_DIR left untouched"
+        log "Dry run: would write $(basename "$BUNDLE") for $count commit(s) (tip $(gitc rev-parse --short=12 "$branch_head"))"
         exit 0
     fi
 
-    log "Replacing $PATCH_DIR ($count patch(es))"
-    rm -f "$PATCH_DIR"/*.patch
-    cp "$staged"/*.patch "$PATCH_DIR"/
+    log "Exporting $UPSTREAM..$BRANCH ($count commit(s)) to $(basename "$BUNDLE")"
+    tmpdir="$(mktemp -d)"
+    trap 'rm -rf "$tmpdir"' EXIT
+    gitc bundle create "$tmpdir/bots.bundle" "$UPSTREAM..$BRANCH" >/dev/null \
+        || die "git bundle create failed"
+    # A bundle that does not verify is one whose prerequisite $UPSTREAM commit
+    # this clone lacks, i.e. a bundle no other host could fetch either.
+    gitc bundle verify "$tmpdir/bots.bundle" >/dev/null 2>&1 \
+        || { gitc bundle verify "$tmpdir/bots.bundle" >&2 || true; die "the new bundle failed its own verify"; }
+    mv "$tmpdir/bots.bundle" "$BUNDLE"
 
-    log "Verifying the published series applies to $UPSTREAM"
-    # Against the *upstream* ref, not local master: the branch is rebased onto
-    # origin/master, and that is the base update-trinitycore.sh will fast-forward
-    # to, so this is the base the series must apply to.
-    "$PATCH_HELPER" --check --ref "$UPSTREAM"
+    log "Verifying the published bundle replays onto $UPSTREAM"
+    preflight_bundle "$UPSTREAM" || die "the new bundle does not replay onto $UPSTREAM"
 
-    info "published $(ls -1 "$PATCH_DIR"/*.patch | wc -l) patch(es) from $branch_head"
-    # After the export, so the index describes exactly what was just published.
-    refresh_patch_index "$dry"
-    if [ "$on_branch" = 1 ]; then
-        info "checkout left on '$BRANCH'; './work.sh finish' returns to master (the build"
-        info "handles either, see build-trinitycore.sh --print-plan)"
-    fi
+    info "published $(basename "$BUNDLE"): $(du -h "$BUNDLE" | cut -f1), tip $(gitc rev-parse --short=12 "$branch_head")"
+    info "base        : $UPSTREAM $(gitc rev-parse --short=12 "$UPSTREAM")"
     info "next: ./build-trinitycore.sh"
     ;;
 
@@ -362,7 +343,7 @@ integrate)
     done
     info "$BRANCH: $before -> $(gitc rev-parse --short HEAD)"
 
-    log "Publishing the series"
+    log "Publishing the bundle"
     "$0" publish
     info "next: ./work.sh promote   (rebuild the image + re-stand the live stack;"
     info "      slice stacks keep running their own binaries and are unaffected)"
@@ -375,10 +356,15 @@ promote)
 
     log "Promotion state (the live stack is the only one that publishes ports)"
     info "branch       : $(current_branch || echo detached) @ $(gitc rev-parse --short HEAD)"
-    if "$PATCH_HELPER" --check --ref "$UPSTREAM" >/dev/null 2>&1; then
-        info "patch series : $(ls -1 "$PATCH_DIR"/*.patch 2>/dev/null | wc -l) patch(es), applies cleanly to $UPSTREAM"
+    if [ -f "$BUNDLE" ] && bundle_in_sync; then
+        info "bundle       : $(basename "$BUNDLE"), $(gitc rev-list --count "$UPSTREAM..$BRANCH") commit(s), tip $(gitc rev-parse --short=12 "$(bundle_head)")"
     else
-        info "patch series : DRIFT - apply-patches.sh --check failed (fix before promoting)"
+        info "bundle       : DRIFT - the bundle does not match $BRANCH (run ./work.sh publish)"
+    fi
+    if preflight_bundle "$UPSTREAM"; then
+        info "preflight    : the bundle replays onto $UPSTREAM"
+    else
+        info "preflight    : FAILED - the bundle does not replay onto $UPSTREAM (rebase, publish)"
     fi
     img_bin=""; live_bin=""; ports=""; pool=""
     img_bin="$(docker run --rm --entrypoint worldserver trinitycore/trinitycore:local --version 2>/dev/null | head -1 || echo 'image not built')"

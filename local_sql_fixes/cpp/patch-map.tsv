@@ -1,0 +1,313 @@
+number	old_file	subject	old_sha	new_sha	note
+0001	0001-Bots-server-side-player-bot-framework-initial-login-.patch	Bots: server-side player bot framework (initial login milestone)	b941d6e8a250	033c83a2af77	
+0002	0002-Scripts-Commands-Add-bots-login-logout-commands.patch	Scripts/Commands: Add .bots login/logout commands	c22d6b0e6643	66d58fba7bb1	
+0003	0003-Bots-remove-bot-sessions-through-the-world-update-lo.patch	Bots: remove bot sessions through the world update loop	995da5aee1d0	7969e19abfa6	
+0004	0004-Bots-accept-party-raid-invites-Bot.AcceptInvites.patch	Bots: accept party/raid invites (Bot.AcceptInvites)	a6737b29c643	a4eefd3792bb	
+0005	0005-Bots-per-bot-game-accounts-bots-create-and-list.patch	Bots: per-bot game accounts, .bots create and .bots list	3f6ba082e99e	8e8b4c0c9474	
+0006	0006-Bots-per-bot-AI-loop-follow-group-leader.patch	Bots: per-bot AI loop (follow group leader)	5152fcd02e6c	4194c424702f	
+0007	0007-Bots-goal-framework-leveling-state-goal-party-raid-c.patch	Bots: goal framework (leveling) + 'state goal' party/raid chat reply	adda40f5e6ab	e20ce48f506a	
+0008	0008-Bots-persist-bot-goals-in-the-characters-database.patch	Bots: persist bot goals in the characters database	b3effec10678	09b64395fc58	
+0009	0009-Bots-questing-controller-M1-route-and-object-visibil.patch	Bots: questing controller (M1 route) + bot object visibility fix	dbe33b4b4380	b914b4ad4625	
+0010	0010-Bots-DB-driven-Zygor-quest-routes-M2.patch	Bots: DB-driven Zygor quest routes (M2)	43d19116adb7	0db96adc04dc	
+0011	0011-Bots-loot-corpses-and-auto-sell-junk-when-the-invent.patch	Bots: loot corpses and auto-sell junk when the inventory is full	4d626c1919d9	aa8ef801607f	
+0012	0012-Bots-avoid-harmful-ground-effects-while-questing.patch	Bots: avoid harmful ground effects while questing	a93804dbf94f	94dfc3f7d9dc	
+0013	0013-Bots-class-ability-rotations-M4-Fury-first.patch	Bots: rotations (M4) + recovery/repair/stall fixes	d02ff51cc687	0a5c5e82f5ff	
+0014	0014-Bots-pre-specialization-class-baseline-ability-rotat.patch	Bots: pre-specialization class baseline ability rotation	8b57e6d5c3c6	bbb8cc2a01fb	
+0015	0015-Bots-use-quest-items-on-objectives-and-retry-unfinished-que.patch	Bots: use quest items on objectives and retry unfinished quests	aa3b7fe59bbc	8d776dbb6666	
+0016	0016-Bots-random-NameGen.db2-names-for-.bots-create.patch	Bots: random NameGen.db2 names for .bots create	a93e9b680864	f01971c4496b	
+0017	0017-Bots-resolve-kill-step-quest-and-longer-objective-tim.patch	Bots: resolve kill-step quest from its Order group + longer objective timeout	7ef29918895d	122147fa3a2c	
+0018	0018-Bots-retry-incomplete-turn-in-after-10s.patch	Bots: retry an incomplete turn-in after 10s instead of the travel timeout	7f78ef5a46fb	e48ccfb63b77	
+0019	0019-Bots-make-quest-step-timeouts-configurable.patch	Bots: make quest step timeouts configurable (Bot.Questing.*)	6c6809aa14a6	836e82b8e240	
+0020	0020-Bots-finish-multi-target-quest-item-objectives.patch	Bots: finish multi-target quest-item objectives in one pass	7cf448bcad38	7fa977d83774	
+0021	0021-Bots-follow-Zygor-next-guide-chain.patch	Bots: follow Zygor next-guide chain when a route finishes	bb2fa23ec5e5	efe25fd54498	
+0022	0022-Bots-default-gates-for-rotation-steps-without-a-cond.patch	Bots: default gates for rotation steps without a condition row	ae9b2077dded	86c9a8b2b4f4	
+0023	0023-Bots-explain-why-a-quest-step-cannot-proceed-Bot.Que.patch	Bots: explain why a quest step cannot proceed (Bot.Questing.Debug)	5c1b610876d6	415f00b6622f	
+0024	0024-Bots-let-a-distant-accept-travel-to-its-quest-giver.patch	Bots: let a distant accept travel to its quest giver	37ef6c024fe5	cde006decc13	
+0025	0025-Bots-keep-the-step-diagnostic-throttle-key-stable.patch	Bots: keep the step diagnostic throttle key stable	fc04e3cae559	475ff03fb49d	
+0026	0026-Bots-log-the-guide-step-cursor-Bot.Questing.Debug.patch	Bots: log the guide step cursor (Bot.Questing.Debug)	b4dfcccc2bc0	70772623a44e	
+0027	0027-Bots-explain-skipped-quest-steps-and-hunt-item-objective.patch	Bots: explain skipped quest steps and hunt item-objective drops	ac0b0d91e789	c1563fd64c72	
+0028	0028-Bots-credit-exploration-objectives-by-announcing-area-triggers.patch	Bots: credit exploration objectives by announcing area triggers	6d7aa84c7d65	49a06180d41b	
+0029	0029-Bots-walk-to-a-distant-objective-creature-instead-of-chasing.patch	Bots: walk to a distant objective creature instead of chasing it	ed0e07373f27	adb3c38eca33	
+0030	0030-Bots-keep-the-hunted-drop-source-between-ticks.patch	Bots: keep the hunted drop source between ticks	511c9c3a579e	3f44f0bf5c61	
+0031	0031-Bots-credit-exploration-objectives-at-the-guide-point.patch	Bots: credit exploration objectives at the guide point, not at stale triggers	abacec3c3c0b	181b0a6f77dc	
+0032	0032-Bots-retry-an-approach-whose-spline-was-rejected.patch	Bots: retry an approach whose spline was rejected	47c84d260832	fcc368d3abe4	
+0033	0033-Bots-seek-the-route-cursor-past-steps-the-bot-has-already-done.patch	Bots: seek the route cursor past steps the bot has already done	25f50d8cbd4f	256d6aef15bb	
+0034	0034-Bots-persist-the-guide-route-cursor-and-resume-it-on.patch	Bots: persist the guide route cursor and resume it on login	02fa49e6f597	076702e71230	
+0035	0035-Bots-persist-the-bot-roster-and-auto-login-pool.patch	Bots: persist the bot roster and auto-login pool	e9e7452178e8	fa77283c508a	
+0036	0036-Bots-record-quest-defects-in-a-triage-ledger.patch	Bots: record quest defects in a triage ledger	a439fff9d96e	59adcdd72ad1	
+0037	0037-Bots-don-t-re-apply-a-running-damage-over-time-aura-.patch	Bots: don't re-apply a running damage-over-time aura on every tick	7409a799afcf	19155e06c830	
+0038	0038-Bots-let-a-rotation-step-require-the-victim-to-be-ca.patch	Bots: let a rotation step require the victim to be casting (interrupts)	dc14416a99a5	848425aa0392	
+0039	0039-Scripts-.bots-problems-read-and-close-the-quest-defe.patch	Scripts: .bots problems - read and close the quest-defect ledger	95dcaf729244	8894cc34e80d	
+0040	0040-Bots-carry-the-guide-s-item-id-in-the-compiled-route.patch	Bots: carry the guide's item id in the compiled route	8ff709582508	99d59ff8fff4	
+0041	0041-Bots-Zygor-driven-autogearing-runtime-BotGearMgr.patch	Bots: Zygor-driven autogearing runtime (BotGearMgr)	6d1a61407b18	3fb5cd797568	
+0042	0042-Bots-learn-passive-rotation-steps-and-log-why-a-step.patch	Bots: learn passive rotation steps and log why a step was skipped	3ad5e0bb8c64	06fc39bb794a	
+0043	0043-Bots-bot-travel-time-estimates-walk-mount-hearth.patch	Bots: bot travel time estimates (walk/mount/hearth)	398bb205aee5	5b0e4224f240	
+0044	0044-Bots-log-a-rotation-skip-once-per-spell-instead-of-e.patch	Bots: log a rotation skip once per spell instead of every tick	39963cdd6286	877d8b30b615	
+0045	0045-Bots-a-bot-with-no-chosen-goal-quests-instead-of-idl.patch	Bots: a bot with no chosen goal quests instead of idling	56b410c5ab15	d2e4c60c7708	
+0046	0046-Bots-hunt-gameobject-loot-sources-for-item-objective.patch	Bots: hunt gameobject loot sources for item objectives	ba33d47d971b	52cca606eae1	
+0047	0047-Bots-credit-GAMEOBJECT-and-TALKTO-objectives.patch	Bots: credit GAMEOBJECT and TALKTO objectives	c8301d22252f	1c2b270e51c9	
+0048	0048-Bots-stop-re-using-a-gameobject-the-core-refused-to-.patch	Bots: stop re-using a gameobject the core refused to credit	25dcc258631d	62abcdb94064	
+0049	0049-Bots-keep-a-route-on-the-map-the-bot-is-standing-on.patch	Bots: keep a route on the map the bot is standing on	a2fbc9b9e1cd	7e5a6c36a598	
+0050	0050-Bots-name-a-target-whose-spawns-are-all-in-another-p.patch	Bots: name a target whose spawns are all in another phase	a9e03d0a97c2	1841dc3d00a2	
+0051	0051-Bots-travel-executor-spend-the-hearthstone-when-it-w.patch	Bots: travel executor - spend the hearthstone when it wins	b3b9059feb4b	d55bab1b8a47	
+0052	0052-Bots-accept-from-and-turn-in-to-a-gameobject-quest-s.patch	Bots: accept from and turn in to a gameobject quest source	07911cd9dd85	fa35ef7980ce	
+0053	0053-Bots-a-transport-helper-.bots-teleport-position-save.patch	Bots: a transport helper (.bots teleport / position / save) and the teleport ack	c3d5c702dc67	807d43cebdd0	
+0054	0054-Bots-weapon-slot-rules-off-hand-abilities-and-quest-.patch	Bots: weapon-slot rules, off-hand abilities and quest-reward picking	1344df0d424a	ca97c9dfb065	
+0055	0055-Bots-the-ledger-says-what-a-CRITERIA_TREE-PROGRESS_B.patch	Bots: the ledger says what a CRITERIA_TREE / PROGRESS_BAR objective is waiting for	661baf14520a	cc5e1da9032f	
+0056	0056-Bots-step-into-a-target-s-phase-instead-of-only-repo.patch	Bots: step into a target's phase instead of only reporting it (roadmap item 10)	f7c7f8601ff5	2e42e1a0e4ac	
+0057	0057-Bots-execute-a-flight-and-a-mount-when-they-beat-wal.patch	Bots: execute a flight and a mount when they beat walking (roadmap item 5)	24bea11edc39	1ef4c567caf8	
+0058	0058-Bots-clear-a-travel-plan-wherever-the-cursor-moves.patch	Bots: clear a travel plan wherever the cursor moves	c1ce9b1993b7	d6edebd72f38	
+0059	0059-Bots-dismount-before-a-cast-a-mounted-player-casts-n.patch	Bots: dismount before a cast (a mounted player casts nothing)	73c1797dc90d	da9128ea2a87	
+0060	0060-Bots-a-portal-and-transit-travel-mode-and-travel-to-.patch	Bots: a portal and transit travel mode, and travel to a cross-map guide	505f75f7a990	3bd835ce0455	
+0061	0061-Bots-dismount-before-an-attack-a-mounted-player-cann.patch	Bots: dismount before an attack (a mounted player cannot attack)	5e80288926ee	5d50a168dc58	
+0062	0062-Bots-sell-what-the-gear-advisor-does-not-wear-roadma.patch	Bots: sell what the gear advisor does not wear (roadmap item 43)	2dd7c759b0ca	96980341c8cc	
+0063	0063-Bots-the-cross-map-taxi-the-map-change-a-client-trig.patch	Bots: the cross-map taxi (the map change a client triggers) - roadmap item 5	63357962d9d3	a6f82d2670b6	
+0064	0064-Bots-every-compiled-guide-is-a-selectable-route-band.patch	Bots: every compiled guide is a selectable route (band-driven bot_guide_map)	190cdb43b0ba	6dbfb4356337	
+0065	0065-Bots-Chromie-Time-Timewalking-Campaigns-server-suppo.patch	Bots: Chromie Time (Timewalking Campaigns) server support	5341b5891dab	a6701ebd1c2b	
+0066	0066-Bots-enter-Chromie-Time-automatically-and-log-the-sc.patch	Bots: enter Chromie Time automatically, and log the scaling	30a63e391c92	05611b50fa6b	
+0067	0067-Bots-stop-grinding-on-quests-the-server-cannot-run-a.patch	Bots: stop grinding on quests the server cannot run, and fix three triage defects	c9dde6f2dbed	387150626f4f	
+0068	0068-Bots-a-declined-quest-s-successors-are-skipped-too.patch	Bots: a declined quest's successors are skipped too	4bdd8c8ae4b9	303058014081	
+0069	0069-Bots-rotation-condition-gates-can-require-aura-stack.patch	Bots: rotation condition gates can require aura stacks	1054c864792b	-	refactored away - every line it added was removed by a later patch, so the commit is gone and its removal patches no longer remove anything
+0070	0070-Bots-a-teleport-travel-mode-roadmap-item-5-s-residua.patch	Bots: a teleport travel mode (roadmap item 5's residual)	ecd946dfcdda	014bc6d298cc	
+0071	0071-Bots-skip-the-successors-of-a-prerequisite-that-cann.patch	Bots: skip the successors of a prerequisite that cannot be obtained	95be505fffe9	a826c46b51d8	
+0072	0072-Bots-prefer-measured-hop-times-over-the-estimator-s-.patch	Bots: prefer measured hop times over the estimator's formula (roadmap item 5's last slice)	43e32e66fe05	a80be6b7e0dc	
+0073	0073-Bots-scale-creature-levels-per-viewer-roadmap-item-4.patch	Bots: scale creature levels per viewer (roadmap item 45)	96cd600e3a02	79a981bbb7cf	
+0074	0074-Bots-the-ledger-names-the-gate-the-row-and-the-kind-.patch	Bots: the ledger names the gate, the row and the kind (roadmap item 56)	a7bda1b9b781	5b231c2bd1d0	
+0075	0075-Bots-the-dungeon-finder-offers-the-random-pool-again.patch	Bots: the dungeon finder offers the random pool again (roadmap item 52)	78c6d8b2178f	16d5740d7aa0	
+0076	0076-Bots-drop-a-collapsed-or-near-coincident-path-point-.patch	Bots: drop a collapsed or near-coincident path point instead of the whole spline (roadmap item 57)	0153ea80303e	c823662de77b	
+0077	0077-Bots-an-item-that-starts-a-quest-is-a-quest-source-r.patch	Bots: an item that starts a quest is a quest source (roadmap item 54)	d6ccefce7067	ba4f34cd4a0d	
+0078	0078-Bots-the-quest-defect-ledger-carries-a-triage-Decisi.patch	Bots: the quest-defect ledger carries a triage Decision	ae43dbe39592	d9c0f2f544c3	
+0079	0079-Bots-the-reward-goes-to-the-quest-s-own-ender.patch	Bots: the reward goes to the quest's own ender	ef84e9846473	d9194975b697	
+0080	0080-Bots-the-dungeon-finder-queues-fills-and-accepts-a-p.patch	Bots: the dungeon finder queues, fills and accepts a party of bots (roadmap item 49, the queue slice)	489859a7f548	83b845167ed2	
+0081	0081-Bots-pay-a-spawn-less-objective-s-gossip-option-road.patch	Bots: pay a spawn-less objective's gossip option (roadmap item 46)	cccefd326144	195ec7c7b100	
+0082	0082-Bots-quest-rewards-follow-Zygor-s-rule-and-the-pick-.patch	Bots: quest rewards follow Zygor's rule, and the pick says why (roadmap item 59)	38b4cee568b8	925368ba8f35	
+0083	0083-Core-a-non-ride-spellclick-spell-is-not-an-error-for.patch	Core: a non-ride spellclick spell is not an error for a vehicle accessory	180f38c7a645	36ab89003b51	
+0084	0084-Core-send-Chromie-Time-s-confirmation-to-the-client.patch	Core: send Chromie Time's confirmation to the client	60e73a6c0043	97edda9f5f5f	
+0085	0085-Core-send-the-three-packets-the-session-was-silently.patch	Core: send the three packets the session was silently refusing	38cddc44c7c2	9e5d474392bb	
+0086	0086-Bots-a-guide-step-without-a-coordinate-walks-to-its-.patch	Bots: a guide step without a coordinate walks to its giver or ender	84feae23fe1d	f9d631223f74	
+0087	0087-Core-a-Chromie-Time-selection-casts-the-era-s-select.patch	Core: a Chromie Time selection casts the era's selection spell	2d467094f16b	57ab0189893c	
+0088	0088-Bots-a-refused-reward-names-the-storage-gate-and-mak.patch	Bots: a refused reward names the storage gate, and makes room for it	b8d14fb9cf03	8db9350d99c6	
+0089	0089-Core-a-Chromie-Time-selection-hands-over-the-era-s-i.patch	Core: a Chromie Time selection hands over the era's intro quest	a05cfdee1d68	a00e8e285936	
+0090	0090-Core-cast-the-timeline-s-own-visual-spell-too-the-Ch.patch	Core: cast the timeline's own visual spell too (the Chromie Time animation)	abef12143748	91d10986fa7c	
+0091	0091-Bots-a-waiting-real-player-s-LFG-queue-is-filled-wit.patch	Bots: a waiting real player's LFG queue is filled with bots (roadmap item 49, the fill half)	bfcca35cea9c	40d31cd7860c	
+0092	0092-Core-a-prerequisite-may-not-narrow-a-quest-s-own-dec.patch	Core: a prerequisite may not narrow a quest's own declared availability	8b77df1607d7	1749fa63f9a2	
+0093	0093-Core-the-way-back-from-Chromie-Time-animates-too-and.patch	Core: the way back from Chromie Time animates too, and only the chosen era's breadcrumb lingers	1f4ad51a64d2	432052bc9f5c	
+0094	0094-Core-the-dependent-previous-gate-applies-the-same-av.patch	Core: the dependent-previous gate applies the same availability rule	a2ea38e3efc1	b849a10f7788	
+0095	0095-Core-the-era-intro-quests-are-cleaned-up-on-the-way-.patch	Core: the era intro quests are cleaned up on the way back too, and retired ones always	93698d9cb2f9	bb0dff675de0	
+0096	0096-Bots-guard-the-controller-s-ten-process-static-cache.patch	Bots: guard the controller's ten process-static caches with one mutex each	56e1edff7750	52a840028e0c	
+0097	0097-Bots-a-kill-step-with-no-creature-of-its-own-hunts-t.patch	Bots: a kill step with no creature of its own hunts the quest's kill objective (roadmap: objective_no_credit)	36fae795972d	b67c3d57d390	
+0098	0098-Core-a-refused-LFG-teleport-rolls-the-member-back-ou.patch	Core: a refused LFG teleport rolls the member back out of the dungeon run	7d3feffd484e	ec3fe7b47455	
+0099	0099-Core-only-a-bot-is-rolled-out-of-the-group-on-a-refu.patch	Core: only a bot is rolled out of the group on a refused LFG teleport	97399915a3e4	cd7d2e6a9625	
+0100	0100-Bot-rotation-aura-timer-gates-roadmap-item-2-s-remai.patch	Bot rotation: aura timer gates (roadmap item 2's remaining half)	cee1f1e0d9d6	-	refactored away - every line it added was removed by a later patch, so the commit is gone and its removal patches no longer remove anything
+0101	0101-Core-an-LFG-teleport-target-is-validated-against-the.patch	Core: an LFG teleport target is validated against the map at load (roadmap item 64 follow-up)	d6bc1a1b1ebf	f91853c6cbbc	
+0102	0102-Bots-a-fill-s-bots-are-not-stranded-when-its-wait-en.patch	Bots: a fill's bots are not stranded when its wait ends mid-handshake (roadmap item 76)	ebda41f93df6	02f9245bdcde	
+0103	0103-Bots-a-route-is-loaded-for-the-bot-s-own-faction-onl.patch	Bots: a route is loaded for the bot's own faction only (prereq_missing triage)	11990b5ba094	6da97578536f	
+0104	0104-Core-the-group-finder-s-premade-list-answers-the-cli.patch	Core: the group finder's premade list answers the client's read-only requests (roadmap item 74)	e50854634eb7	ac28afd9fbc6	
+0105	0105-Bots-a-use-step-s-quest-is-the-item-s-quest-roadmap-.patch	Bots: a `use` step's quest is the item's quest (roadmap item 62)	c07d0d38fb7a	34914673c4e3	
+0106	0106-Bot-rotation-a-weapon-imbue-is-gated-by-its-weapon-e.patch	Bot rotation: a weapon imbue is gated by its weapon enchant (roadmap item 78)	99ace0e9bbed	96d323677bb9	
+0107	0107-Core-the-Dungeon-Finder-s-role-displays-speak-the-cl.patch	Core: the Dungeon Finder's role displays speak the client's role ids	54c220a895b8	129cf6414054	
+0108	0108-Bots-a-bot-inside-an-instance-holds-its-route-and-fo.patch	Bots: a bot inside an instance holds its route and follows its group (roadmap item 49)	949668146ed6	cba926e551e3	
+0109	0109-Bots-the-fill-release-never-pulls-out-a-bot-it-place.patch	Bots: the fill release never pulls out a bot it placed (roadmap item 76 follow-up)	e1d66d82684d	3b9989cdb693	
+0110	0110-Bots-a-give-up-no-longer-burns-the-next-quest-s-firs.patch	Bots: a give-up no longer burns the next quest's first step (the Cape of Stranglethorn prereq_missing rows)	0d820ff3d475	cba5faf271bc	
+0111	0111-Bots-an-in-instance-party-follows-its-human-not-a-bo.patch	Bots: an in-instance party follows its human, not a bot leader (roadmap item 82 follow-up)	ca041dceecd8	7c9a91ab3d3b	
+0112	0112-Bots-the-no_drop_source-detail-names-the-client-s-ow.patch	Bots: the no_drop_source detail names the client's own carrier creature	71c98f1e1fc9	04455ab7aa81	
+0113	0113-Core-an-intro-quest-s-provided-item-leaves-the-log-w.patch	Core: an intro quest's provided item leaves the log with the quest	a0cdd1933e87	0b664438420e	
+0114	0114-Bots-a-refused-accept-names-the-chain-head-the-route.patch	Bots: a refused accept names the chain head the route gave up on (the Cape 26810-26814 residual)	fa811cf20af8	bb644bcf3bbf	
+0115	0115-Bots-the-queue-status-carries-the-roles-mask-the-pro.patch	Bots: the queue status carries the roles mask, the proposal carries the 0-based role id	3509e787bf3f	fbb2aaa74068	
+0116	0116-Bots-a-party-s-followers-walk-in-their-own-slots-not.patch	Bots: a party's followers walk in their own slots, not into one point (roadmap item 86)	5e8fcbd65720	2ec86224b2d1	
+0117	0117-Bots-a-party-bot-answers-the-finder-s-role-check-who.patch	Bots: a party bot answers the finder's role check, whoever queued it	38b72a04ad19	ec442441a392	
+0118	0118-Bots-the-fill-s-release-asks-the-finder-not-a-snapsh.patch	Bots: the fill's release asks the finder, not a snapshot of one instant (roadmap item 88)	85a620140bd2	8e382caa6073	
+0119	0119-Bots-dying-at-a-step-counts-so-a-death-loop-ends-roa.patch	Bots: dying at a step counts, so a death loop ends (roadmap item 90)	705b542923ea	6688b79eda36	
+0120	0120-Bots-an-in-instance-party-follower-assists-the-party.patch	Bots: an in-instance party follower assists the party it follows (roadmap item 87)	ed07e714cf36	254810740521	
+0121	0121-Bots-a-party-s-role-check-answers-with-the-role-the-.patch	Bots: a party's role check answers with the role the party has room for	e6fa68890fea	3346459c4fd2	
+0122	0122-Core-the-finder-checks-a-dungeon-s-entry-gate-before.patch	Core: the finder checks a dungeon's entry gate before it forms the group (roadmap item 92)	be77f6614642	259c1be05362	
+0123	0123-Bots-a-queued-role-takes-its-specialization-and-the-.patch	Bots: a queued role takes its specialization, and the kit that comes with it	6392b7a2e230	d682e728ca90	
+0124	0124-Bots-route-selection-respects-the-content-s-real-lev.patch	Bots: route selection respects the content's real level (roadmap item 97)	fdc13091239b	46d52180e2f1	
+0125	0125-Bots-a-spawn-less-MONSTER-objective-is-credited-by-t.patch	Bots: a spawn-less MONSTER objective is credited by the object the guide clicks (roadmap item 99)	3d9ca340f9be	d21c515127fa	
+0126	0126-Bots-role-sets-the-sell-rule-keeps-another-seat-s-ge.patch	Bots: role sets - the sell rule keeps another seat's gear and a seated bot is given its set	9ce8c31268d4	191ffe0b9fa4	
+0127	0127-Bots-the-assist-holds-a-follower-under-the-human-s-t.patch	Bots: the assist holds a follower under the human's threat (roadmap item 96 rank 2)	e4f37a3a9412	da617b382ce7	
+0128	0128-Bots-an-in-instance-party-healer-heals-the-party-tan.patch	Bots: an in-instance party healer heals the party, tank first (roadmap item 96)	074c97f6e188	953c7c139dd9	
+0129	0129-Bots-the-finder-s-fill-matches-a-wait-s-era-per-bot-.patch	Bots: the finder's fill matches a wait's era per bot (roadmap item 100)	3251b07352d8	96eb5273777d	
+0130	0130-Bots-a-relog-resumes-the-quests-the-route-already-ga.patch	Bots: a relog resumes the quests the route already gave up on (roadmap item 98)	65050d318957	3043cda69ab5	
+0131	0131-Bots-a-Zygor-click-gameobject-id-step-is-walked-to-a.patch	Bots: a Zygor `click <gameobject>##<id>` step is walked to and used (roadmap item 103)	fd9d6511c1aa	13a9079882a3	
+0132	0132-Bots-a-step-whose-targets-the-core-resolves-above-th.patch	Bots: a step whose targets the core resolves above the bot is refused before engaging (roadmap item 101)	42915c1d71a4	da33aef57977	
+0133	0133-Bots-a-quest-s-own-item-is-used-on-itself-when-its-o.patch	Bots: a quest's own item is used on itself when its objective item has no source (roadmap item 104)	e34e2b2cd356	ef128c060d8c	
+0134	0134-Bots-a-losing-fight-at-a-scaled-step-is-broken-off-b.patch	Bots: a losing fight at a scaled step is broken off before it kills the bot (roadmap item 106)	926765444f76	2df9da534c11	
+0135	0135-Bots-the-accept-prefers-the-quest-s-own-creature_que.patch	Bots: the accept prefers the quest's own creature_queststarter over a stale talk leg (roadmap item 105)	df79c2544cae	2e481b4409a3	
+0136	0136-Bots-a-questing-bot-does-not-open-a-fight-a-pack-wou.patch	Bots: a questing bot does not open a fight a pack would finish (roadmap item 107, route 1)	bfcc6d6a8017	fe418ba34589	
+0137	0137-Bots-the-quest-s-own-item-is-used-when-nothing-in-th.patch	Bots: the quest's own item is used when nothing in the world can deliver its objective (roadmap item 108)	58527281e68a	e2efc63f8176	
+0138	0138-Bots-the-level-guard-sees-the-hunt-s-drop-source-and.patch	Bots: the level guard sees the hunt's drop source, and an undeliverable MONSTER objective no longer blocks the quest's own item (roadmap item 108)	803f6ca48028	075f207d5cda	
+0139	0139-Bots-a-step-s-walk-is-charged-to-a-travel-budget-its.patch	Bots: a step's walk is charged to a travel budget, its interaction to its own (roadmap item 110)	bfb28aff4026	dfb667ff30c9	
+0140	0140-Bots-a-refused-gameobject-reward-names-the-core-s-ow.patch	Bots: a refused gameobject reward names the core's own condition, and closes in before it gives up (roadmap item 111)	6f995250be68	4b76e9946138	
+0141	0141-Bots-a-step-the-controller-can-never-run-is-not-an-o.patch	Bots: a step the controller can never run is not an objective failure (roadmap item 112)	dadbcff5c231	802774cd7dd9	
+0142	0142-Bots-a-guide-the-ledger-records-as-killing-bots-is-n.patch	Bots: a guide the ledger records as killing bots is not a route (roadmap item 115)	8224a9570c96	37ade2a1f26d	
+0143	0143-Bots-an-undetectable-spawn-is-walked-to-not-credited.patch	Bots: an undetectable spawn is walked to, not credited (roadmap item 113, verified as item 114)	7d5bae526acc	8fc6968c1dd1	
+0144	0144-Bots-an-item-hunt-advances-through-a-source-entry-s-.patch	Bots: an item hunt advances through a source entry's spawns, and a no-op interaction credit is refused (roadmap item 117)	0a053323f531	a153b818a0a1	
+0145	0145-Bots-a-route-the-bot-s-own-pass-has-been-dying-in-is.patch	Bots: a route the bot's own pass has been dying in is left, not only refused at selection (roadmap item 118)	f662324f13ca	f57ee4832f0c	
+0146	0146-Bots-the-ledger-s-own-write-path-the-exempt-prerequi.patch	Bots: the ledger's own write path - the exempt prerequisite, the silent accept and a durable proof (roadmap item 122)	a39c6b0e9755	135557feaa93	
+0147	0147-Bots-the-ledger-proof-migration-takes-a-free-id-2026.patch	Bots: the ledger proof migration takes a free id (2026_09_27_01 was already taken by no_starter_triage, and a migration whose id is not newer than the newest applied one is skipped)	90f49bb5a1dd	867c241bc537	
+0148	0148-Bots-a-full-quest-log-is-swept-before-an-accept-the-.patch	Bots: a full quest log is swept before an accept - the route's own give-ups and the quests it can no longer use (roadmap item 125)	524134b2fe98	4906bb88c9d2	
+0149	0149-Bots-the-engagement-gate-measures-the-living-camp-no.patch	Bots: the engagement gate measures the living camp, not only the spawn table (roadmap item 126)	7aba31390b8a	782984e9b42e	
+0150	0150-Bots-a-stale-LFG-dungeon-claim-is-cleared-and-the-re.patch	Bots: a stale LFG dungeon claim is cleared, and the ready popup's role id is the client's LFGRole one (item 127 + item 80's second look)	eab2781f66b3	2c5aa7dff4ea	
+0151	0151-Bots-the-LFG-run-a-human-leaves-ends-with-them-re-qu.patch	Bots: the LFG run a human leaves ends with them - re-queue or leave without the deserter (roadmap item 129)	fd0dda834e2f	2de066d90586	
+0152	0152-Bots-the-in-instance-assist-is-the-party-s-not-the-f.patch	Bots: the in-instance assist is the party's, not the follow anchor's (roadmap item 131)	a567674aad2b	c205c7845df4	
+0153	0153-Dragon-Isles-Leymor-s-arena-boundary-is-3D-so-the-ci.patch	Dragon Isles: Leymor's arena boundary is 3D, so the circle needs the room's Z - a z=0 centre put every target 555 yd away and left the boss permanently passive (roadmap item 134)	7937d044604f	f2eabdd25004	
+0154	0154-Bots-a-spec-s-own-weapon-slots-arm-it-and-retention-.patch	Bots: a spec's own weapon slots arm it, and retention counts roles not specs (roadmap items 135 + 136)	1b38bf15313e	02112248fc2c	
+0155	0155-Bots-every-bot-is-given-four-38-slot-bags-roadmap-it.patch	Bots: every bot is given four 38-slot bags (roadmap item 137)	e7acdf9b11f6	82ae74cc3b4e	
+0156	0156-Bots-include-Bag.h-in-BotMgr.cpp-Bot-ToBag-needs-the.patch	Bots: include Bag.h in BotMgr.cpp (Bot::ToBag() needs the complete Bag type)	6dbb97dba674	947a2ed6ff0b	
+0157	0157-Bots-the-bag-pass-retries-until-the-bot-can-take-ite.patch	Bots: the bag pass retries until the bot can take items (a bot can log in dead)	8f08e6114036	6f6e0304b4a3	
+0158	0158-Dragon-Isles-AzureVault-Telash-Greywing-s-binding-is.patch	Dragon Isles/AzureVault: Telash Greywing's binding is 186737, and Absolute Zero can no longer strand him (roadmap item 138)	b4bf5437c3c6	36600409020f	
+0159	0159-Bots-the-in-instance-assist-steps-out-of-ground-and-.patch	Bots: the in-instance assist steps out of ground and front-arc hazards (roadmap item 139)	bed0f013bcbd	fdb6f2d6d2f4	
+0160	0160-Bots-the-hazard-detector-sees-area-triggers-roadmap-.patch	Bots: the hazard detector sees area triggers (roadmap item 144)	1ec28964d9c3	671890d5a959	
+0161	0161-Bots-bots-log-out-before-the-maps-do-not-after-them-.patch	Bots: bots log out before the maps do, not after them (roadmap item 148)	3ba666b4743c	a04973e71e86	
+0162	0162-Bots-the-fight-s-posture-is-the-party-role-s-and-a-t.patch	Bots: the fight's posture is the party role's, and a tank can see itself as the fight's holder (roadmap item 152)	f92c79663729	8de0f9beb194	
+0163	0163-Bots-the-quest-log-keeps-only-what-the-current-route.patch	Bots: the quest log keeps only what the current route can use (roadmap item 151)	d842a4f33f18	c25641a08b09	
+0164	0164-Transmog-a-character-with-no-chosen-outfit-wears-the.patch	Transmog: a character with no chosen outfit wears the default-equipped one (roadmap item 156, user-reported)	89e36393895b	6bf63293c46c	
+0165	0165-Bots-.bots-lootscale-the-item-side-mirror-of-.bots-s.patch	Bots: .bots lootscale, the item-side mirror of .bots scaling (diagnostic only)	81ae57426f1e	a60c8a4da229	
+0166	0166-Bots-a-drop-is-scaled-to-the-receiving-player-roadma.patch	Bots: a drop is scaled to the receiving player (roadmap item 155)	f760e277ae44	08c3f513e9db	
+0167	0167-Bots-a-retreat-runs-to-a-safe-place-a-blocked-line-i.patch	Bots: a retreat runs to a safe place, a blocked line is re-chosen, and a hurt bot does not open the next fight (roadmap item 150)	9dec6e34ec06	0fb7ed520639	
+0168	0168-Bots-make-the-retreat-s-blocked-line-threshold-a-con.patch	Bots: make the retreat's blocked-line threshold a config key (roadmap item 150)	0a9085762978	fec5ec62d696	
+0169	0169-worldserver.conf.dist-document-the-four-Bot.-keys-th.patch	worldserver.conf.dist: document the four Bot.* keys the code reads (config-drift close)	977b10c0a9c0	7f6089d8f5b1	
+0170	0170-worldserver.conf.dist-document-Bot.Combat.RangedDist.patch	worldserver.conf.dist: document Bot.Combat.RangedDistance (the last key the code reads)	79921b9d4499	85a81e0bd7c3	
+0171	0171-Bots-a-timeline-a-wait-fill-moved-goes-back-on-every.patch	Bots: a timeline a wait fill moved goes back on every path that drops its assignment (roadmap item 100 follow-up)	580345eb501d	d135e1c8d811	
+0172	0172-Bots-leave-a-queued-bot-whose-entry-intersects-no-li.patch	Bots: leave a queued bot whose entry intersects no live wait (roadmap item 172)	16555b223570	e6f44890e9fe	
+0173	0173-Bots-a-wait-the-pool-cannot-cover-creates-the-bots-i.patch	Bots: a wait the pool cannot cover creates the bots it needs, of the classes and faction it needs (roadmap items 173+174)	5f353d65852c	92d80d52160a	
+0174	0174-Bots-prioritize-party-threat-and-taunt-while-tanking.patch	Bots: prioritize party threat and taunt while tanking dungeons	185c40d1ca50	ce1eaeb262bd	
+0175	0175-Bots-never-threat-cap-a-dungeon-tank-s-own-assist.patch	Bots: never threat-cap a dungeon tank's own assist	d8f0a9a1a040	a6dab3531277	
+0176	0176-Bots-a-run-a-restart-resurrected-is-torn-down-and-a-.patch	Bots: a run a restart resurrected is torn down, and a bot parked in an instance is sent home (roadmap items 175/177)	bdcc2a7b1bce	45d70e5cadc8	
+0177	0177-Bots-a-rogue-keeps-one-poison-a-poison-step-gates-on.patch	Bots: a rogue keeps one poison - a poison step gates on any poison already up (roadmap item 176)	52e3db1d06e0	2a83b3005369	
+0178	0178-Bots-purchase-validated-ordered-combat-talents-from-.patch	Bots: purchase validated ordered combat talents from compiled builds	aa78d17dd4f7	c7bb267459f8	
+0179	0179-Bots-allow-independent-talent-trees-to-progress-at-d.patch	Bots: allow independent talent trees to progress at different levels	9d2ca44abc87	458dca1459aa	
+0180	0180-Bots-retain-one-lethal-and-one-non-lethal-rogue-pois.patch	Bots: retain one lethal and one non-lethal rogue poison	124f6fe987d5	68bff1f90962	
+0181	0181-Bots-turn-in-an-auto-complete-quest-from-the-player-.patch	Bots: turn in an auto-complete quest from the player, and rewind an objective to the kill leg that feeds it (roadmap item 84)	9c0413374677	b2ae9d2dc9cc	
+0182	0182-Bots-a-bot-whose-remembered-entry-point-is-inside-th.patch	Bots: a bot whose remembered entry point is inside the instance goes home (roadmap items 175/177)	a11c86a2add9	7375fe73c8b3	
+0183	0183-bots-the-travel-budget-covers-the-longest-legitimate.patch	bots: the travel budget covers the longest legitimate guide walk (Bot.Questing.TravelTimeout 240 -> 900)	125c0dbd0e21	87b65040c2e7	
+0184	0184-Bots-a-step-whose-item-has-no-loot-source-anywhere-i.patch	Bots: a step whose item has no loot source anywhere is not walked (the no_drop_source waste)	eecbadb6335b	aca1856444d4	
+0185	0185-bots-objective_no_credit-bucket-unspawned-quest-give.patch	bots: objective_no_credit bucket - unspawned quest giver falls through to its gameobject source; kill hunt walks to the nearest spawn of the entry when the guide point is already reached	c49a0d9acb3e	6104986fdba6	
+0186	0186-bots-BotGoal-Dungeoning-a-party-inside-a-dungeon-run.patch	bots: BotGoal::Dungeoning - a party inside a dungeon run runs the instance (item 49, first slice)	400f6d556ce7	781c87be3073	
+0187	0187-Bots-a-bot-that-never-chose-a-spec-gets-a-real-damag.patch	Bots: a bot that never chose a spec gets a real damage one, chosen by class diversity	7225d1e5d5d0	7e698910436f	
+0188	0188-bots-count-a-dungeon-pack-member-once-however-often-.patch	bots: count a dungeon pack member once, however often it is reaped (item 49)	71c8a597a0c9	2ce2b945fd58	
+0189	0189-Bots-LFG-the-proposal-s-role-field-is-the-client-s-P.patch	Bots/LFG: the proposal's role field is the client's PLAYER_ROLE mask, and its bits belong after the members (roadmap item 88)	c00e6e82e98c	0a3363bd1b8a	
+0190	0190-Bots-a-dungeon-run-follows-the-compiled-Zygor-dungeo.patch	Bots: a dungeon run follows the compiled Zygor dungeon guide; the tank keeps its victim (roadmap item 195 + item 49's guide slice)	4d37586c64b2	d190d0907fc2	
+0191	0191-Bots-drop-the-unused-parameters-of-the-guide-helpers.patch	Bots: drop the unused parameters of the guide helpers (warnings-as-errors)	14375604dc1b	-	refactored away - every line it added was removed by a later patch, so the commit is gone and its removal patches no longer remove anything
+0192	0192-LFG-a-wait-the-pool-cannot-cover-is-served-at-the-ca.patch	LFG: a wait the pool cannot cover is served at the cap, and the self-queue only drafts bots the finder accepts	7c6fb6fdf678	cc96ff38d701	
+0193	0193-Bots-LFG-a-run-this-process-drives-is-not-an-abandon.patch	Bots/LFG: a run this process drives is not an abandoned persisted one (the resurrected-run net tore down a live all-bot run mid-walk)	ab11a6f31dfa	99e892062cd1	
+0194	0194-Bots-a-guided-dungeon-run-acts-on-the-actionable-ste.patch	Bots: a guided dungeon run acts on the actionable step of its guide order	7c6520678f48	f592a10df29b	
+0195	0195-Bots-the-LFG-janitor-decides-on-evidence-it-can-reco.patch	Bots: the LFG janitor decides on evidence it can recompute (roadmap item 197)	376db10bb468	5b36b8f7dd4d	
+0196	0196-Bots-a-guided-dungeon-run-speaks-the-compiled-guide-.patch	Bots: a guided dungeon run speaks the compiled guide into the party's chat	dd644a641a8f	2783d6d2d00b	
+0197	0197-Bots-say-a-guide-step-before-asking-whether-it-is-al.patch	Bots: say a guide step before asking whether it is already done	738b00f4fc58	28f67fd7eb3d	
+0198	0198-Bots-the-healer-s-target-gates-read-the-picked-membe.patch	Bots: the healer's target gates read the picked member, not the enemy victim	919ed9a37b69	-	refactored away - every line it added was removed by a later patch, so the commit is gone and its removal patches no longer remove anything
+0199	0199-Bots-a-run-that-finishes-its-dungeon-credits-the-kil.patch	Bots: a run that finishes its dungeon credits the kill and leaves	e6681fe39290	228bbfa29a46	
+0200	0200-Bots-the-dungeon-pack-cap-defaults-to-5.patch	Bots: the dungeon pack cap defaults to 5	458fca06ef60	961e5312c5ec	
+0201	0201-Bots-leaving-an-instance-group-always-lands-the-bot-.patch	Bots: leaving an instance group always lands the bot outside it	e16d902eb7c6	457e91a48775	
+0202	0202-Bots-never-start-a-teleport-while-one-is-pending-the.patch	Bots: never start a teleport while one is pending (the teardown abort)	5c183e1c79f2	ac3d06aca157	
+0203	0203-Bots-a-ranged-stand-off-the-enemy-walked-inside-is-r.patch	Bots: a ranged stand-off the enemy walked inside is re-issued	b22bdd5471bf	06e1e438e7bc	
+0204	0204-Bots-the-puller-waits-out-a-member-s-corpse-recovery.patch	Bots: the puller waits out a member's corpse recovery	c7bcbf6519df	f23a9445abfb	
+0205	0205-Bots-the-tank-covers-the-pull-and-a-healer-is-never-.patch	Bots: the tank covers the pull, and a healer is never a threat reference	672b7f65d09a	316ee83b2aea	
+0206	0206-Bots-the-threat-ceiling-only-protects-an-enemy-the-t.patch	Bots: the threat ceiling only protects an enemy the tank holds	c40e9721767a	f12f612b00cb	
+0207	0207-Bots-the-ceiling-s-reference-is-the-enemy-s-top-thre.patch	Bots: the ceiling's reference is the enemy's top threat, not a taunt-masked tank	9ee4123f3280	bc1cc5b1af32	
+0208	0208-Roadmap-220-a-LFG-fill-s-offline-pool-reuse-send-tim.patch	Roadmap 220(a): LFG fill's offline-pool reuse + send-time proposal hook	bd005ba1967b	c64f0050d011	
+0209	0209-Roadmap-220-a-follow-up-keep-the-pool-s-enabled-set-.patch	Roadmap 220(a) follow-up: keep the pool's enabled-set cap honest under a hold	32ae53e3fed0	8a6cca980a5d	
+0210	0210-bots-revive-away-from-the-camp-roadmap-item-218-R4.patch	bots: revive away from the camp (roadmap item 218, R4)	21dfe00ffeda	7ad0f59321f2	
+0211	0211-bots-the-dungeon-run-s-wipe-cascade-roadmap-item-218.patch	bots: the dungeon run's wipe cascade (roadmap item 218, R1/R2/R3/R5/R6/R7/R8)	5d1b302b2515	92da9381e115	
+0212	0212-bots-a-disengage-wipe-opens-on-its-own-count-not-on-.patch	bots: a disengage wipe opens on its own count, not on the entrance (item 218 fix)	f53ddf5e1940	e7c5d029c647	
+0213	0213-bots-keep-the-corpse-revive-out-of-dungeons-Bot.Corp.patch	bots: keep the corpse revive out of dungeons (Bot.CorpseRecovery.InDungeons)	e548ad15230b	ed2a749297e5	
+0214	0214-bots-the-run-s-wipe-book-advances-when-every-member-.patch	bots: the run's wipe book advances when every member is down; a dungeon death revives at the dungeon entrance (item 218's two open halves)	1f79c5d8ffbe	ddb44787546b	
+0215	0215-bots-one-strategy-interface-over-the-rotation-ladder.patch	bots: one strategy interface over the rotation ladder and the combat policy (roadmap item 221)	b16e8dfdaf0e	55c998ee1d14	
+0216	0216-Shaman-bind-Voltaic-Blaze-s-Flame-Shock-application-.patch	Shaman: bind Voltaic Blaze's Flame Shock application to its real effect (roadmap item 2, stage B)	9fc5cbcec8f3	662cd0466c2d	
+0217	0217-Characters-carry-the-elemental-Voltaic-Blaze-pair-as.patch	Characters: carry the elemental Voltaic Blaze pair as data (roadmap item 2, stage A)	75b82a2b4171	bb1533bf3520	
+0218	0218-LFG-a-re-queued-group-is-moved-into-its-run-not-only.patch	LFG: a re-queued group is moved into its run, not only handed the state (roadmap item 199)	42cafe390489	3909f6d44293	
+0219	0219-world-a-Dungeon-Finder-entrance-for-the-eight-modern.patch	world: a Dungeon Finder entrance for the eight modern 5-man dungeons	2539dd80a9e3	bb1f6906ca95	
+0220	0220-Bots-a-run-s-completion-is-a-full-clear-minus-the-sc.patch	Bots: a run's completion is a full clear minus the script's event-summoned bosses, and its book counts what the assist picked up (roadmap items 205/210)	f358f67319aa	f7b7371854ab	
+0221	0221-Roadmap-items-205-210-renumber-the-world-migration-t.patch	Roadmap items 205/210: renumber the world migration to 2026_09_29_98 (the applied stream is at 97, so a 96 would be skipped silently)	44df8d09f7b3	3cd264ed33aa	
+0222	0222-Bots-the-kill-book-s-loot-pass-offers-each-corpse-to.patch	Bots: the kill book's loot pass offers each corpse to every member	995186c7b0c2	63cfb85b57a8	
+0223	0223-Roadmap-items-205-210-renumber-the-world-migration-t.patch	Roadmap items 205/210: renumber the world migration to 2026_09_29_99 (the integrated stream now carries 0219's ..._98_world_khaz_algar_lfg_entrances, which sorts above ..._98_world_instance_event_summoned, so a boot after integration would skip it - and the worldserver reads the table it creates)	f2c4b2fbb0a7	f91458084dad	
+0224	0224-Bots-the-shipped-wipe-bound-is-600-s-the-value-the-d.patch	Bots: the shipped wipe bound is 600 s, the value the dungeon-end run proved a real recovery needs (roadmap items 205/210/218)	dbba2d03fb2b	bd51ba576b72	
+0225	0225-LFG-give-the-48-guide-covered-maps-that-carry-an-ent.patch	LFG: give the 48 guide-covered maps that carry an entrance world_safe_locs row an areatrigger_teleport row to it (roadmap item 154, entrances)	69ecd5e480c2	0b82cdac743d	
+0226	0226-world-LFG-entrances-for-the-locked-out-raid-maps-42-.patch	world: LFG entrances for the locked-out raid maps (42 rows, 4 maps)	808f9ec53b6a	3f47b6f91682	
+0227	0227-World-SQL-the-Cosmetic-Barrier-Stalker-196211-is-tru.patch	World SQL: the Cosmetic Barrier Stalker (196211) is truly cosmetic	ccdcb2d13d9d	215efef8d377	
+0228	0228-SQL-renumber-the-Cosmetic-Barrier-Stalker-row-above-.patch	SQL: renumber the Cosmetic Barrier Stalker row above the applied stream (2026_09_30_05) - a _01 id sorts under the applied 2026_09_30_03 and the updater would skip it silently	392673e841a2	e7e33b55cef7	
+0229	0229-sql-world-Dungeon-Finder-entrances-for-the-20-maps-t.patch	sql(world): Dungeon Finder entrances for the 20 maps the finder leaves locked out - the modern (>=2579) 5-mans and the delve maps, 75 ids	c4fcb78a2b63	a34240983349	
+0230	0230-SQL-renumber-the-delve-modern-5-man-LFG-entrances-ab.patch	SQL: renumber the delve/modern 5-man LFG entrances above the applied stream (2026_09_30_06) - a _02 id sorts under the applied 2026_09_30_03 and the updater would skip it silently	372da2a9dd07	57fece40f055	
+0231	0231-Bots-the-healer-guard-the-holy-paladin-healer-ladder.patch	Bots: the healer guard, the holy paladin healer ladder rows, and Bot.Heal.Enabled (roadmap items 228/231)	ea0f3fa209c6	c3d582da8114	
+0232	0232-Frost-the-12.1-Icicles-Freezing-Shatter-family-as-sc.patch	Frost: the 12.1 Icicles / Freezing / Shatter family as scripts, ladder and bindings (roadmap item 2, stages C+D)	77379a2208fc	e5a9f3f8148d	
+0233	0233-Frost-the-Icicles-tick-stops-while-the-transform-hol.patch	Frost: the Icicles tick stops while the transform holds the five, and the chain logs its counters	56e6f1d51f05	ad2cf5c75bc3	
+0234	0234-Frost-let-the-core-s-own-mastery-mods-be-the-mastery.patch	Frost: let the core's own mastery mods be the mastery's numbers	55ece30207fb	07711056df2a	
+0235	0235-SQL-renumber-the-frost-spell-script-bindings-above-t.patch	SQL: renumber the frost spell-script bindings above the applied stream (2026_09_30_04) - a _00 id sorts under the applied 2026_09_30_03 and the updater would skip it silently	6c2dc8e11fbd	f935848dec87	
+0236	0236-Characters-carry-the-frost-spec-64-ladder-rows-with-.patch	Characters: carry the frost spec-64 ladder rows with the Icicles spender (roadmap item 2, stage C)	16489982b995	225ca9e53f7e	
+0237	0237-Stockade-map-34-path-failures-re-diagnosed-from-one-.patch	Stockade (map 34) path failures re-diagnosed from one live run's own evidence	d0139d6b9eae	33f795337cdf	
+0238	0238-Stockade-map-34-world_safe_locs-3599-moved-onto-the-.patch	Stockade (map 34): world_safe_locs 3599 moved onto the corridor floor the instance's own spawns stand on (roadmap item 245)	ec24a1de4f9f	cebba75bf44f	
+0239	0239-Client-slice-the-Wine-caption-inside-the-sway-client.patch	Client slice: the Wine caption inside the sway client's toplevel, the arms that remove it, and the geometry verb's blind spot	de3911538d97	3cb36c257acb	
+0240	0240-Roadmap-item-247-bots-resurrect-a-dead-groupmate-and.patch	Roadmap item 247: bots resurrect a dead groupmate, and answer the request themselves	9335d65271cb	ee7f773d526b	
+0241	0241-Roadmap-item-247-teach-the-bot-its-own-class-resurre.patch	Roadmap item 247: teach the bot its own class resurrection, and suppress a second cast at one corpse	86e8cd291770	d1e62b5a3c5e	
+0242	0242-Roadmap-item-247-the-slice-s-evidence-Stockade-run-t.patch	Roadmap item 247: the slice's evidence (Stockade run: the battle-res raise, the accept, the in-place stand-up)	b54c23c9d94b	61bb9a47d633	
+0243	0243-Roadmap-item-247-the-out-of-combat-raise-landed-too-.patch	Roadmap item 247: the out-of-combat raise landed too (the paladin's 7328 after the fight, at the corpse, no entrance line for either member)	268532bdec54	fd97c89d4bc5	
+0244	0244-PathGenerator-a-point-path-that-ran-to-its-budget-is.patch	PathGenerator: a point path that ran to its budget is truncated, not broken	ff325b081339	fe7f30c584d2	
+0245	0245-Bots-the-resurrection-decline-is-load-bearing-say-so.patch	Bots: the resurrection decline is load-bearing, say so	0229edc2f7d7	07cf49db36d8	
+0246	0246-Dungeon-runs-roadmap-item-249-a-guide-step-whose-poi.patch	Dungeon runs (roadmap item 249): a guide step whose point is not in the run's instance is skipped, named, with its distance	5edc1c05ac5e	15414dab03e3	
+0247	0247-Dungeon-runs-roadmap-item-249-the-bound-measured-int.patch	Dungeon runs (roadmap item 249): the bound measured into the window's middle (2200 yd) and the arm evidence beside it	e7fedf0b2bb3	e31af9e38a35	
+0248	0248-Dungeon-runs-roadmap-item-249-the-three-arms-windows.patch	Dungeon runs (roadmap item 249): the three arms' windows and the bound's measurement, beside the guard	ef730357f27d	d45a89648253	
+0249	0249-docs-evidence-item-221-A-B-native-vs-voidspark-Storm.patch	docs(evidence): item 221 A/B native vs voidspark, Stormwind Stockade - recipe, arm assertions, raw run windows	0b23ba2230a6	20c5822e0ad7	
+0250	0250-docs-evidence-item-221-A-B-arm-B-voidspark-run-block.patch	docs(evidence): item 221 A/B - arm B (voidspark) run block, raw window and resolution tags	bdcd8329e617	30c1a4f9081f	
+0251	0251-docs-evidence-item-221-A-B-arm-B-whole-boot-counts-b.patch	docs(evidence): item 221 A/B - arm B whole-boot counts beside the windowed one	48ef2669a8c8	6b50f174bd53	
+0252	0252-Client-slice-keyinject-verification-keys-reach-the-g.patch	Client slice: keyinject verification - keys reach the game, no host input device	36d2ba35b085	63b8efd72b78	
+0253	0253-Bots-the-density-paced-pull-and-the-bounded-gather-h.patch	Bots: the density-paced pull and the bounded gather hold (roadmap items 226/227)	4277d508f545	da18f864a1d8	
+0254	0254-Client-slice-keyinject-follow-up-paced-typing-strict.patch	Client slice: keyinject follow-up - paced typing, strict dump freshness (all four checks pass)	2c48cc4d4bc4	845794b75d4f	
+0255	0255-Bots-the-gated-damage-threat-metrics-logger-item-221.patch	Bots: the gated damage/threat metrics logger item 221's A/B needs (Bot.Debug.CombatMetrics)	adc80a147fb2	f1d678ebf3aa	
+0256	0256-Bots-gate-every-entry-point-of-the-combat-metrics-lo.patch	Bots: gate every entry point of the combat metrics logger, and land its item 221 evidence	b483228cdc41	37dd6e0fe0ef	
+0257	0257-evidence-221-the-whole-boot-logs-did-not-survive-the.patch	evidence(221): the whole boot logs did not survive the slice teardown - say so, and add the rm trap	3e7cabbcb4b8	ebe18bbc11ef	
+0258	0258-evidence-wipewhy-why-the-Stockade-entrance-blob-kill.patch	evidence(wipewhy): why the Stockade entrance blob killed the party - metrics + heals + threat, two runs (pala tank survives, monk tank+shaman healer wipes)	0b45b463fb42	5bc0a9d65039	
+0259	0259-evidence-queuepath-why-the-Dungeon-Finder-never-subm.patch	evidence(queuepath): why the Dungeon Finder never submitted - the humanleash click rule missed the button	aee1f00a037c	b850738b1a6a	
+0260	0260-LFG-teleport-joins-the-instance-of-the-member-it-is-.patch	LFG teleport joins the instance of the member it is sent to (roadmap 265)	dbbd8b278c2f	0653cca8b810	
+0261	0261-docs-evidence-item-265-the-LFG-teleport-split-the-pa.patch	docs/evidence: item 265 — the LFG teleport split the party across two instances of the run's map	5cd95a7a6d43	70cfb52c15ba	
+0262	0262-Bots-a-route-must-fit-the-bot-s-class-band-not-just-.patch	Bots: a route must fit the bot's class band, not just its key (roadmap item 250)	520abbc693f8	a3be8dfdd167	
+0263	0263-roadmap-251-a-corpse-waits-only-while-a-resurrection.patch	roadmap 251: a corpse waits only while a resurrection is actually possible	d199c4c6d898	550cdb748182	
+0264	0264-roadmap-251-a-carrier-in-another-instance-of-the-cor.patch	roadmap 251: a carrier in another instance of the corpse's map is not a carrier	1eaf53a82961	6f181a204920	
+0265	0265-docs-evidence-item-251-the-Carrier-and-CarrierTooFar.patch	docs/evidence: item 251 — the Carrier and CarrierTooFar arms measured live, with the binary proof	8194d190366d	1659c2b70acc	
+0266	0266-docs-evidence-item-251-all-four-arms-measured-live-w.patch	docs/evidence: item 251 — all four arms measured live, with the raw window	64ce9c61960e	9d8373596885	
+0267	0267-docs-evidence-item-251-name-each-arm-s-killer-fix-th.patch	docs/evidence: item 251 — name each arm's killer, fix the measured-hold sentence	bbdcd9d47ecc	9571ac60642e	
+0268	0268-Bots-the-heal-swap-policy-behind-Bot.Heal.SwapEnable.patch	Bots: the heal swap policy behind Bot.Heal.SwapEnabled (roadmap item 232)	6d7c38c089da	c5a76c5a3ce6	
+0269	0269-evidence-232-verify-the-reachability-arithmetic-for-.patch	evidence(232-verify): the reachability arithmetic for the positive swap and the fixture plan	8b486585808a	eba064c13aa8	
+0270	0270-evidence-232-verify-the-swap-did-not-fire-in-either-.patch	evidence(232-verify): the swap did not fire in either arm - the gate is the floor vs the caster's own GCD (window [1.3s, 1.5s] is empty for a 2.0s Flash Heal), plus the one decline line the policy emitted and the fixture that finally reached the tank-priority cast	d844842511e3	e2e54cee9d0f	
+0271	0271-evidence-232-verify-b-the-fixture-stands-and-the-pol.patch	evidence(232-verify-b): the fixture stands and the policy's decision point runs live on a paladin healer (in-flight 19750 + the decline line)	035964d91d34	474ed6266dbf	
+0272	0272-evidence-232-verify-b-zero-swaps-again-and-this-time.patch	evidence(232-verify-b): zero swaps again, and this time the reason is measured - the policy's own line shows every rung of the shipped paladin ladder rejected mid-cast (LoH on its 25% band, the rest on the in-flight cast's GCD, spell 0); both arms' counts, the corrected client-data cast times (FoL 1500ms, Holy Light 2000ms) and the off-GCD rung (633 Lay on Hands) are in the document	a4867f49fcf0	70662d6c483f	
+0273	0273-WIP-lfgexit235-items-235-236-the-LFG-exit-entry-reso.patch	WIP lfgexit235 (items 235+236): the LFG exit/entry resolution and the re-queue fixes - UNBUILT, UNVERIFIED, do not integrate without the two runs in stacks/lfgexit235/EVIDENCE.md	299cc892e84c	55613fa65a86	
+0274	0274-evidence-lfgexit235-the-rebase-proof-and-arm-235-s-s.patch	evidence(lfgexit235): the rebase proof and arm 235's staged pre-fix no-move run; fix still unbuilt, 236 and both post-fix arms named as not reached	675796062675	1ca6bebdd452	
+0275	0275-lfgexit235-hoist-the-exit-trigger-pointer-out-of-the.patch	lfgexit235: hoist the exit-trigger pointer out of the if-initializer - the WIP's first compile error (LFGMgr.cpp:1640 'use of undeclared identifier back'); behaviour unchanged	576f34f7ec4b	d2075415be9f	
+0276	0276-evidence-lfgexit235-the-fix-is-built-compile-fix-fef.patch	evidence(lfgexit235): the fix is built (compile fix fefd900c86 + the four nonzero string proofs) and arm 235's staged case PASSES post-fix - 43 -> the map's own exit trigger -> map 1; the party arm and both 236 arms are named with their gates	0fe8c8c971ec	b2b9fe63e66f	
+0277	0277-evidence-lfgexit235-arm-235-s-party-case-PASSES-on-9.patch	evidence(lfgexit235): arm 235's party case PASSES on 92bc4a928b - the human queues through the client's Dungeon Finder, the fill seats 4 bots, the run starts, and she leaves: all five roll out through 43 -> the map's own exit trigger 226 -> map 1; Result: 6 = 0	8c671c425641	4e82876296ad	
+0278	0278-evidence-lfgexit235-items-236-s-two-arms-PASS-a-DUNG.patch	evidence(lfgexit235): items 236's two arms PASS - a DUNGEON-state run whose human leaves re-queues for its own dungeon(s) 1 (state rolecheck), and the finder's missing Healer (the human, re-queued through the client) makes Proposal 4 complete (dungeon 1): 5 member(s) accepted, the group is made; the re-queued bots' Result: 6 entry refusals are the code's own keep-in-group case, and the LFGQueue pending-hunk stays unfired (isNew was true - two queue entries)	9c08edff0185	c05024178d75	
+0279	0279-evidence-lfgexit235-the-client-s-own-post-state-for-.patch	evidence(lfgexit235): the client's own post-state for 236's completion (Wailing Caverns party 1 Normal ... 43 5 1, lfgparty/teleport) and the per-window counts (Result: 6 = 0 / 4 kept bots, the LFGQueue pending-hunk unfired)	4448daa77443	d3813ce2a1bd	
+0280	0280-Roadmap-261-263-the-human-leash-and-the-entry-settle.patch	Roadmap 261 + 263: the human leash and the entry settle	61f1e454f465	205667642266	
+0281	0281-docs-261-263-the-human-leash-and-the-entry-settle-th.patch	docs(261/263): the human leash and the entry settle - the slice's evidence and its unproven acceptance	3c42182250c4	18616a9cdfb8	
+0282	0282-evidence-261-263-the-leash-and-the-entry-settle-live.patch	evidence(261/263): the leash and the entry settle, live in slice leashverify	4ef5720a4fd3	f60e53c6fd8f	
+0283	0283-evidence-261-263-the-live-acceptance-the-gate-the-qu.patch	evidence(261/263): the live acceptance - the gate, the queue, the entry settle and the leash hold	b8caf9d2de6f	f76f1a3c3666	
+0284	0284-evidence-261-why-the-give-up-never-accumulated-in-th.patch	evidence(261): why the give-up never accumulated in this run - the entrance pocket resets the hold	cb4371e8c34f	ba4fdae7f336	
+0285	0285-evidence-261-263-attempt-3-the-gate-the-queue-and-it.patch	evidence(261/263): attempt 3 - the gate, the queue (and its stale-tick trap), the entry settle re-proven, arm B proven, and the reset named: the party's item-49 follow walks the puller back onto her	372c4d0eb307	dfb6cfe34220	
+0286	0286-evidence-261-263-arm-D-proven-live-the-180-s-announc.patch	evidence(261/263): arm D proven live - the 180 s announcement, the movement-gated grace left to pass, the stand-down and the run's own exit; arm B proven; the follow layer named as the reset that blocks a long hold (declared out of play for the phase)	6a431ff7cdd3	351d671c7e6c	
+0287	0287-evidence-261-263-all-four-arms-measured-live-B-walk-.patch	evidence(261/263): all four arms measured live - B (walk back, resume), C (the grace voided by a 2.2 yd answer, in a second run in Shadowfang Keep) and D (the 180 s announcement, the grace passed, the stand-down and the run's exit); plus the client's own chat frame, the follow layer named as the reset, and the log/appender traps	cae655b06ce0	b41b7b33a0cf	
+0288	0288-Item-267-the-rotation-DSL-parsed-and-played-bot_rota.patch	Item 267: the rotation DSL, parsed and played; bot_rotation_strategies carries the ladders	ff1e7c0bfeb1	0832e7d76a02	
+0289	0289-Item-267-the-DSL-is-the-ladder-the-engine-plays-nati.patch	Item 267: the DSL is the ladder the engine plays (native and voidspark both from bot_rotation_strategies)	c0e15d88a8f7	c0de73bded28	
+0290	0290-Item-267-the-SQL-is-derived-and-the-engine-has-one-l.patch	Item 267: the SQL is derived and the engine has one ladder loader	d5b3d120b997	cfdeccd97866	
+0291	0291-Item-267-cutover-the-docs-name-the-one-loader.patch	Item 267 cutover: the docs name the one loader	94318f28179a	60ec248663b0	
+0292	0292-Item-267-follow-up-retire-bot_strategy-the-table-not.patch	Item 267 follow-up: retire bot_strategy, the table nothing reads any more	6299789703c7	13b0d21b8481	
+0293	0293-Item-267-follow-up-drop-the-revived-rotation-tables-.patch	Item 267 follow-up: drop the revived rotation tables under a new id	80f245584e31	c4792875b453	
+0294	0294-dsl-implement-self_aura_remaining-target_aura_stacks.patch	dsl: implement self_aura_remaining, target_aura_stacks and target_distance	6dbea468715b	1afda0406275	
+0295	0295-dsl-gate-arity-is-engine-declared-and-the-parser-ref.patch	dsl: gate arity is engine-declared, and the parser refuses a short call	9453a977e69f	9db622b46718	
+0296	0296-evidence-every-path-that-leaves-a-member-inside-an-i.patch	evidence: every path that leaves a member inside an instance with no group and no LFG state, the live reproduction (logout/save/login inside map 34), the repair options and the recommendation (report-only, no code change)	7ca7c78ae2cb	8c069040783d	
+0297	0297-evidence-convfactorcheck-the-UI-screen-conversion-s-.patch	evidence(convfactorcheck): the UI->screen conversion's live acceptance - factor=1.0000 because GetScreenHeight() returns UIParent's 768 while the render is 720, and the cursor oracle disagrees with the pointer by exactly 768/720	7614cf2a420f	3e6303772361	
+0298	0298-evidence-convfactorrecheck-the-conversion-s-live-acc.patch	evidence(convfactorrecheck): the conversion's live acceptance re-run on the fixed addon - factor=0.9375 via GetPhysicalScreenSize() and the cursor oracle agrees with the pointer at both known points	51dce0e97966	a9dd41563ff9	
+0299	0299-evidence-236-the-exactly-one-member-stays-pending-hu.patch	evidence(236): the `exactly one member stays pending` hunk exercised for the first time - it fires twice and the proposal still dies as `Proposal N, state FAILED, UpdateType 9`	f3cf89192597	a9581ceef086	
+0300	0300-evidence-236-the-client-s-answer-API-exists-AcceptPr.patch	evidence(236): the client's answer API exists (AcceptProposal/RejectProposal/JoinLFG) - what is missing is the UI, because a silent proposal raises no LFG_PROPOSAL_SHOW	5593463dccf4	7973bd434a26	
+0301	0301-Row-261-the-human-leash-suspends-the-follow-layer-wh.patch	Row 261: the human leash suspends the follow layer while it holds	6f7acf8dc5ea	70735bef1225	
+0302	0302-evidence-261-the-suspension-built-and-proven-in-the-.patch	evidence(261): the suspension built and proven in the binary; the live arms not run - the LFG queue never fired (the slice's client had to be added by hand, and the panel refuses to tick a specific dungeon from pixel clicks)	461a27209050	fdb809951066	
+0303	0303-evidence-261-the-LFG-queue-measured-to-its-gate-the-.patch	evidence(261): the LFG queue measured to its gate - the drawn row is not the hit row (the tooltip at the Stockade's drawn y says 'may not queue'), the queue the leash needs is the human queueing ALONE with the manager's fill seating the bots, and the DB-crafted restored run is the UI-free route; plus the client's Lua/chat frame as the next attempt's tool	770c0211930c	d128cf28d55b	
+0304	0304-evidence-232-the-gate-the-build-proof-and-the-fixtur.patch	evidence(232): the gate, the build proof, and the fixture run - Arm B reached the healer's evaluation but no health spread (a measured negative: the damage stream never landed, so no swap could be decided); Arm A not run	ad1f11b076e6	eb63dd4aaa1b	
+0305	0305-evidence-232-the-fixture-s-own-files-the-damage-addo.patch	evidence(232): the fixture's own files - the damage addon as the launcher parked it (Interface/AddOns.disabled, which is why /sd never ran), the slice conf, the GM log's two commands, and the healer's window	45da4bec86da	9cfe0ff0446c	
+0306	0306-evidence-232-cite-the-parked-addon-path-as-the-measu.patch	evidence(232): cite the parked-addon path as the measured reason /sd never answered	912a058716f7	e5a6a772e04f	
+0307	0307-evidence-261-263-the-suspension-s-live-arms-with-Bot.patch	evidence(261/263): the suspension's live arms with Bot.Follow.Enabled = 1 - the hold opens and the party stops following (0 'starts following' in either hold window), both ends of the hold measured (she returns inside the radius -> the release line and the anchor returns; the 180 s wait + 30 s grace run out -> the run stands down and its five members leave), on a run crafted straight into characters.lfg_data (state 5, not 4) so the Dungeon Finder panel is never touched	8f6cc2f5fe10	9ea9404bda5d	
+0308	0308-232-the-heal-swap-s-clock-half-ported-onto-the-DSL-l.patch	232: the heal swap's clock half, ported onto the DSL ladder	b0220614734f	4f65bed9afe4	
+0309	0309-269a-the-derived-spell-token-taunt-and-the-last-two-.patch	269a: the derived-spell token `taunt`, and the last two hard-coded combat tables	61bd8fcbfd45	d1544984fbda	
+0310	0310-evidence-269a-the-derived-taunt-token-live-in-slice-.patch	evidence(269a): the derived taunt token live in slice taunt269 - boot 0 refused with the fixture ladders (611 rules), the five per-bot resolves (monk 115546, warrior 355 x3, paladin 62124), and the token cast by the ladder (spell 355 on the victim, ladder line 39); the peel line and the teaching branch are stated as not run, with the reason for each	3be66c807e85	eca9a97c5311	
+0311	0311-269b-the-ladder-rows-carry-the-derived-taunt-peel-an.patch	269b: the ladder rows carry the derived taunt peel and the imbue gates name their enchant	4ba6452856fa	6623e3a23d00	
+0312	0312-269c-retire-peel_taunt-the-column-whose-only-reader-.patch	269c: retire `peel_taunt` - the column whose only reader item 269 deleted	ac52b2cd79ee	5fe36f9f6ae8	

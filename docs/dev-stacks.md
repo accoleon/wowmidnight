@@ -15,21 +15,21 @@ pool and its `characters` DB), and the single `work.sh publish`. A slice stack r
 |---|---|---|
 | purpose | the only stack a **game client** connects to; the human plays/verifies here | one per slice/agent: build, run, verify, throw away |
 | ports | **published** (1119, 8181, 8185, 8086, 3307) | **none** (`ports: !reset []`) — any number coexist |
-| updated by | `./work.sh promote` — on a commit to the project mainline (outer repo `main`): rebuild the image from the series tip and re-stand it | `./dev-loop.sh --stack <name>` while the slice is in flight |
+| updated by | `./work.sh promote` — on a commit to the project mainline (outer repo `main`): rebuild the image from the branch tip and re-stand it | `./dev-loop.sh --stack <name>` while the slice is in flight |
 | code | `trinitycore/` on the `bots` branch | its own `git worktree` (`stacks/<name>/tree`) on branch `slice/<name>` |
 | DB | `./mysql/` | `stacks/<name>/mysql/` — a **btrfs reflink clone** of `stacks/db-template/mysql` (instant, ~0 new bytes) |
 | bots | the full pool (`Bot.AutoLogin.Min = 20`) | a few (`--bots 2`, default) |
 | logs | `logs/worldserver/Server.log` | `stacks/<name>/logs/worldserver/Server.log` |
 | shared read-only | — | `data/` (30 GB of mmaps/maps), `local_sql_fixes/`, `tdb/` |
 
-Integration stays **serial** (the patch series is a linear sequence); only *implementation* is
+Integration stays **serial** (the framework is a linear sequence of commits); only *implementation* is
 parallel:
 
 ```
-slice worktrees  ──./work.sh integrate──▶  bots  ──./work.sh publish──▶  patches/  ──▶ commit to main
-                                                                                     │
-                                                                    ./work.sh promote├─▶ rebuild image
-                                                                                     └─▶ re-stand live stack
+slice worktrees  ──./work.sh integrate──▶  bots  ──./work.sh publish──▶  bots.bundle  ──▶ commit to main
+                                                                                       │
+                                                                      ./work.sh promote├─▶ rebuild image
+                                                                                       └─▶ re-stand live stack
 ```
 
 ## Commands
@@ -84,9 +84,9 @@ Driving the pty console (the same idiom as the live stack, a different container
    <the files the slice touches>` shows only the *later* work the branch predates. Then just
    `./work.sh publish` (the commit is already on `bots`) and treat the slice as integrated.
 
-   `slice/*` branch onto `bots` in commit order and publishes the series. Then
+   `slice/*` branch onto `bots` in commit order and publishes the bundle. Then
    `./work.sh promote` rebuilds the image and re-stands the **live** stack (the only port-publishing
-   one) so the game client runs the committed series.
+   one) so the game client runs the committed branch.
 
 ### Handing a slice to the `wow-slice` agent (one slice per agent)
 

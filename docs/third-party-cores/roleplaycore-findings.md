@@ -280,7 +280,8 @@ globals and the 4 DB pools verified present).
 
 **Overlap with our series: low where it matters.** `ScriptMgr.{h,cpp}` — the 72-hook surface — is
 **not touched by any of our 188 patches** (`grep -l '^+++ b/src/server/game/Scripting/'
-local_sql_fixes/cpp/patches/*.patch` → 0 files), and it does not appear in the measured conflict set
+local_sql_fixes/cpp/patches/*.patch` → 0 files — a *record* of that measurement, not a command to re-run:
+the series was retired 2026-09-30 in favour of `local_sql_fixes/cpp/bots.bundle`), and it does not appear in the measured conflict set
 (§3). The ten files that overlap are the usual hot ones (`worldserver.conf.dist`, `Player.cpp`,
 `MiscHandler.cpp`, `Unit.cpp`, `WorldSession.cpp`, `World.cpp`, `Creature.cpp`, `ChatHandler.cpp`,
 `GroupHandler.cpp`, `SpellEffects.cpp`).
@@ -583,8 +584,10 @@ nothing is applied.
 
 **Reproducing this report.** `git clone https://github.com/KamiliaBlow/RoleplayCore.git RoleplayCore`;
 `git -C RoleplayCore diff --shortstat 7fd1b8105496 master`. The port experiment in §3 is
-`git worktree add --detach /tmp/rpc-port origin/master`, apply `local_sql_fixes/cpp/patches/*.patch`
-(188 files, in order) with `git apply`, then
+`git worktree add --detach /tmp/rpc-port origin/master`, then our framework *as it then shipped* — the
+188 patch files applied in order with `git apply` (that series was retired 2026-09-30 for
+`local_sql_fixes/cpp/bots.bundle`; the same tree today is a `git fetch` of that bundle plus
+`git checkout FETCH_HEAD`), then
 `git -C RoleplayCore diff --binary --full-index 7fd1b8105496 master -- src cmake dep contrib | git -C
 /tmp/rpc-port apply --3way`. Client-data checks use `dev-tools/wowdb2`; schema checks the live
 `wowmidnight-db` on port 3307.

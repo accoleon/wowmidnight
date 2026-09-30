@@ -32,7 +32,10 @@ writing rows for it under `strategy='voidspark'`, no shape change.
 
 **Evidence convention.** Every claim below is read from the extracted patch
 `third-party-cores/Voidspark/patches/0001-Port-Playerbot-V2-to-TrinityCore-12.1.0.69404.patch`
-(290 779 lines / 572 files / 11.7 MB). Line numbers in `patch N` form are **patch file** lines, which
+(290 779 lines / 572 files / 11.7 MB). Where a citation names one of *our* patch files
+(`local_sql_fixes/cpp/patches/…`), that is the numbering retired on 2026-09-30 — the framework now ships
+as `local_sql_fixes/cpp/bots.bundle` and `local_sql_fixes/cpp/patch-map.tsv` maps each number to its
+subject and its current commit. Line numbers in `patch N` form are **patch file** lines, which
 I read by range only: `grep` over this file stops at ~4 MB and the `Combat/Apl` hunks all sit past
 line 200 000, so a grep-only sweep reads nothing. I built a file→line index first
 (`grep -a -n '^diff --git'`, 572 entries) and read every range with Python/`sed`. Where a file is new

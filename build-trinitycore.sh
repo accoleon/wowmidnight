@@ -14,7 +14,7 @@
 #   -j, --jobs N         Parallel compile jobs (default: all cores)
 #   -b, --build-type T   CMake build type: Release|RelWithDebInfo|Debug (default: Release)
 #       --testing        Also build the unit test suite (slower)
-#       --no-patches     Do not apply local_sql_fixes/cpp/patches (vanilla build)
+#       --no-framework   Do not fetch the framework bundle (vanilla build)
 #       --print-plan     Report what would be built (patches applied or not) and exit
 #       --no-cache       Do not use Docker's build cache
 #       --no-ccache      Disable the persistent ccache build cache
@@ -35,7 +35,7 @@ BUILD_TYPE="Release"
 BUILD_TESTING=0
 NO_CACHE=0
 USE_CCACHE=1
-APPLY_PATCHES=1
+APPLY_FRAMEWORK=1
 PROGRESS="auto"
 PRINT_PLAN=0
 
@@ -52,8 +52,8 @@ Options:
   -j, --jobs N         Parallel compile jobs (default: all cores)
   -b, --build-type T   CMake build type: Release|RelWithDebInfo|Debug (default: Release)
       --testing        Also build the unit test suite (slower)
-      --no-patches     Do not apply local_sql_fixes/cpp/patches (vanilla build)
-      --print-plan     Report what would be built (patches applied or not) and exit
+      --no-framework   Do not fetch the framework bundle (vanilla build)
+      --print-plan     Report what would be built (framework fetched or not) and exit
       --no-cache       Do not use Docker's build cache
       --no-ccache      Disable the persistent ccache build cache
       --plain          Disable fancy BuildKit progress output
@@ -70,7 +70,7 @@ while [ $# -gt 0 ]; do
         -j|--jobs)       JOBS="$2"; shift 2 ;;
         -b|--build-type) BUILD_TYPE="$2"; shift 2 ;;
         --testing)       BUILD_TESTING=1; shift ;;
-        --no-patches)    APPLY_PATCHES=0; shift ;;
+        --no-framework)  APPLY_FRAMEWORK=0; shift ;;
         --print-plan)    PRINT_PLAN=1; shift ;;
         --no-cache)      NO_CACHE=1; shift ;;
         --no-ccache)     USE_CCACHE=0; shift ;;
@@ -104,47 +104,48 @@ if [ -n "$(git -C "$SRC" status --porcelain)" ]; then
     git -C "$SRC" status -s
 fi
 
-# The Dockerfile applies the out-of-tree series itself, which only works when
-# the copied tree does *not* already contain it. Two supported ways of having
-# it there already:
-#   * the working tree is the series applied by hand (apply-patches.sh --apply,
-#     the quick iteration loop), or
-#   * HEAD is a local branch that has the framework committed (work.sh start).
-# Detecting it from the tree instead of from the branch means a half-applied or
-# reverted series cannot quietly produce an image of the wrong thing: if the
-# framework sources are present, the series is not applied again.
+# The Dockerfile fetches the framework bundle into the copied tree, which only
+# makes sense when that tree does *not* already contain the framework. Two
+# supported ways of having it there already:
+#   * HEAD is the local dev branch that has the framework committed (work.sh
+#     start), or
+#   * the working tree carries it uncommitted (editing in place).
+# Detecting it from the tree instead of from the branch means a stale bundle
+# cannot quietly produce an image of the wrong thing: if the framework sources
+# are present, the bundle is not fetched at all.
 FRAMEWORK_MARKER="$SRC/src/server/game/Bots/BotMgr.cpp"
-SERIES_PRESENT=0
-[ -f "$FRAMEWORK_MARKER" ] && SERIES_PRESENT=1
+FRAMEWORK_PRESENT=0
+[ -f "$FRAMEWORK_MARKER" ] && FRAMEWORK_PRESENT=1
 
-if [ "$APPLY_PATCHES" = 1 ] && [ "$SERIES_PRESENT" = 1 ]; then
+if [ "$APPLY_FRAMEWORK" = 1 ] && [ "$FRAMEWORK_PRESENT" = 1 ]; then
     log "Local C++ changes already present in the working tree"
     printf 'branch : %s\n' "$BRANCH"
     printf 'marker : src/server/game/Bots/BotMgr.cpp\n'
-    printf 'action : not applying the patch series on top (APPLY_LOCAL_PATCHES=0)\n'
-    APPLY_PATCHES=0
-elif [ "$APPLY_PATCHES" = 1 ]; then
-    # Preflight the out-of-tree C++ patch series before starting a (potentially
-    # long) compile. Docker applies the series later; this only checks it against
-    # the current HEAD in a throwaway worktree, leaving the checkout untouched.
-    PATCH_HELPER="$ROOT/local_sql_fixes/cpp/apply-patches.sh"
-    if [ -x "$PATCH_HELPER" ]; then
-        log "Verifying local C++ patch series"
-        if ! "$PATCH_HELPER" --check --ref HEAD; then
-            echo "ERROR: local patch series does not apply to $HEAD_REV." >&2
-            echo "       Rebase local_sql_fixes/cpp/patches/ first, or pass --no-patches." >&2
+    printf 'action : not fetching the framework bundle on top (APPLY_LOCAL_FRAMEWORK=0)\n'
+    APPLY_FRAMEWORK=0
+elif [ "$APPLY_FRAMEWORK" = 1 ]; then
+    # Preflight the framework bundle before starting a (potentially long)
+    # compile. Docker fetches it later; this only checks that the bundle's branch
+    # replays onto the current HEAD, in a throwaway worktree, leaving the
+    # checkout untouched.
+    WORK_SH="$ROOT/local_sql_fixes/cpp/work.sh"
+    if [ -x "$WORK_SH" ]; then
+        log "Verifying the framework bundle against $HEAD_REV"
+        if ! "$WORK_SH" check --ref HEAD; then
+            echo "ERROR: the framework bundle does not replay onto $HEAD_REV." >&2
+            echo "       Rebase the branch and ./work.sh publish first, or pass --no-framework." >&2
             exit 1
         fi
     else
-        echo "WARNING: $PATCH_HELPER not found; skipping patch preflight" >&2
+        echo "WARNING: $WORK_SH not found; skipping the framework preflight" >&2
     fi
 else
-    log "Local C++ patches disabled (--no-patches)"
+    log "Local C++ framework disabled (--no-framework)"
 fi
 
 if [ "$PRINT_PLAN" = 1 ]; then
-    printf 'plan   : APPLY_LOCAL_PATCHES=%s BUILD_TYPE=%s JOBS=%s IMAGE=%s\n' \
-        "$APPLY_PATCHES" "$BUILD_TYPE" "$JOBS" "$IMAGE"
+    printf 'plan   : APPLY_LOCAL_FRAMEWORK=%s BUILD_TYPE=%s JOBS=%s IMAGE=%s\n' \
+        "$APPLY_FRAMEWORK" "$BUILD_TYPE" "$JOBS" "$IMAGE"
     exit 0
 fi
 
@@ -161,7 +162,7 @@ build_args=(
     --build-arg "BUILD_JOBS=$JOBS"
     --build-arg "BUILD_TESTING=$BUILD_TESTING"
     --build-arg "USE_CCACHE=$USE_CCACHE"
-    --build-arg "APPLY_LOCAL_PATCHES=$APPLY_PATCHES"
+    --build-arg "APPLY_LOCAL_FRAMEWORK=$APPLY_FRAMEWORK"
 )
 [ "$NO_CACHE" = 1 ] && build_args+=(--no-cache)
 

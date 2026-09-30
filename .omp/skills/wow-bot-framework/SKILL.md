@@ -3,10 +3,10 @@ name: wow-bot-framework
 description: The server-side player-bot framework: status, first-login gotchas, the mod-playerbots comparison, login/flow architecture; bot lifecycle, sessions, framework internals.
 ---
 
-The **server-side player bot framework** for TrinityCore master: an **out-of-tree C++ patch series** in
-`local_sql_fixes/cpp/patches/` (rebased on `master` `edabc454d0`), developed on a local **`bots`** branch;
-`docker/Dockerfile.trinitycore` applies it at build time, skipping that step when the tree already carries
-the framework, so `trinitycore/` stays on `master` and `./update-trinitycore.sh` fast-forwards —
+The **server-side player bot framework** for TrinityCore master: an **out-of-tree branch** (`bots`,
+rebased on `master` `edabc454d0`) published as a thin git bundle at
+`local_sql_fixes/cpp/bots.bundle`; `docker/Dockerfile.trinitycore` fetches it in the builder at build
+time, so `trinitycore/` stays clean on `master` and `./update-trinitycore.sh` fast-forwards —
 `skill://wow-packaging`, `local_sql_fixes/cpp/README.md`,
 [`docs/dev-stacks.md`](docs/dev-stacks.md).
 
@@ -17,7 +17,7 @@ re-snapshotted 2026-09-28 after the master pull (`REVISION`; prior `e0574a5767`,
 
 Open: [`ROADMAP.md`](ROADMAP.md); done: [`ROADMAP-done.md`](ROADMAP-done.md) (same item numbers);
 evidence: [`docs/history/`](docs/history/). If a patch number and a roadmap item disagree, the ROADMAP
-files own the *item*, `local_sql_fixes/cpp/patches/` the *patch*.
+files own the *item*, `local_sql_fixes/cpp/patch-map.tsv` (or the `bots` log) the *patch*.
 
 > **P0 run, verified live (2026-09-24):** `skipped 21 already-satisfied step(s), now at 29/155`;
 > `attacking 'Kobold Miner' (entry 40) for item 773 of quest 47` / `looted 'Kobold Miner' (entry 40)`;
@@ -28,9 +28,13 @@ files own the *item*, `local_sql_fixes/cpp/patches/` the *patch*.
 
 ### Status
 
-**189 patches** at `bots` `c00e6e82e9` (tip **0189**), published here; image/worldserver
-print `TrinityCore rev. edabc454d02b+` (master `edabc454d0` + the series, built
-2026-09-28). Local `master` `edabc454d0` is level with `origin/master`; the series applies cleanly; bot logs: `logs/worldserver/Server.log` with `grep -iE 'rotation|resurrected|repaired|hazard'`.
+**308 commits** on `bots` at `5fe36f9f6ae8`, published here as the thin bundle
+`local_sql_fixes/cpp/bots.bundle` (in sync with the branch; it replays onto `origin/master`
+`edabc454d0`). Local `master` `edabc454d0` is level with `origin/master`; image/worldserver print
+`TrinityCore rev. 5fe36f9f6ae8 ... (bots branch)` — the `+` dirty marker no longer appears, because
+the builder checks out the bundle's branch. The retired `patch NNNN` numbering is frozen in
+`local_sql_fixes/cpp/patch-map.tsv`; bot logs: `logs/worldserver/Server.log` with
+`grep -iE 'rotation|resurrected|repaired|hazard'`.
 
 | Area | What is there |
 |---|---|

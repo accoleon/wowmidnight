@@ -75,10 +75,12 @@ DELETE FROM characters.updates WHERE name = 'YYYY_MM_DD_NN_characters.sql';
 | `2026_09_27_08_world_azure_vault_crystal_fury_faction.sql` | The Azure Vault (map 2515): `Crystal Fury` (196116, six spawns) shipped with `faction` = 0, which the core rewrites to the **friendly** faction 35 — it could neither attack nor be attacked. Set to 14, the Monster faction its sibling 187160 `Crystal Fury` uses. |
 | `2026_09_27_12_world_azure_vault_trash_casts.sql` | The Azure Vault (map 2515): the ten post-Book trash entries plus the Whelps, the Crystal Fury/Thrasher twins, the Lasher and the second-generation Arcane Tender **cast nothing** — an empty `AIName` made `CreatureAISelector` pick `AggressorAI`, whose `UpdateAI` is `UpdateVictim()` only, so no path casts at all (`creature_template_spell` is not what makes a creature cast). 17 entries get `AIName = 'SmartAI'` and 25 `smart_scripts` rows casting the abilities the wowhead guide names for them, linked to client spell IDs (Arcane Bash, Arcane Bolt/Waking Bane, Heavy Tome/Forbidden Knowledge, Icy Bindings/Condensed Frost, Shriek, Piercing Shards, Splintering Shards, Shoulder Slam/Bestial Roar, Null Stomp, Unstable Power, Ice Cutter/Brilliant Scales, Spellfrost Breath, Mystic Vapors, Erratic Growth/Wild Eruption). `Tarasek Looter` (187242) is deliberately left melee-only: the guide gives it no ability. |
 
-## C++ patches
+## C++ changes
 
-Changes that SQL cannot express (currently the player bot framework) live in
-`cpp/patches/` as an out-of-tree `git format-patch` series. `docker/Dockerfile.trinitycore`
-applies it during the image build, so `trinitycore/` stays on vanilla upstream and
-`./update-trinitycore.sh` can keep fast-forwarding `master`. See `cpp/README.md` for the
-authoring/rebase workflow and `apply-patches.sh` for `--check`/`--apply`/`--revert`.
+Changes that SQL cannot express (currently the player bot framework) ship as
+`cpp/bots.bundle`, a thin git bundle of the local `bots` branch.
+`docker/Dockerfile.trinitycore` fetches it and checks that branch out during the image
+build, so `trinitycore/` stays on vanilla upstream (and `./update-trinitycore.sh` can keep
+fast-forwarding `master`) while the branch it is developed on lives in the ignored nested
+clone and is only durable here. See `cpp/README.md` for the authoring/rebase workflow;
+`local_sql_fixes/cpp/work.sh check` is the preflight.

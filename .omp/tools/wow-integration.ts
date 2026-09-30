@@ -1,10 +1,10 @@
 /**
- * wow-integration - replay the finished `slice/*` branches onto `bots` and re-export the series.
+ * wow-integration - replay the finished `slice/*` branches onto `bots` and re-export the framework bundle.
  *
  * The workflow it encodes is "parallel implementation, serial integration": each slice agent
  * commits on its own `slice/<name>` branch (its own worktree, its own stack), and integration is
  * `local_sql_fixes/cpp/work.sh integrate` - cherry-pick those commits onto `bots` in order, then
- * `publish` the series, which `work.sh` also runs. This tool does not reimplement any of that; it
+ * `publish` the bundle, which `work.sh` also runs. This tool does not reimplement any of that; it
  * computes the replay set and refuses to move while a slice is still live, because running
  * `work.sh integrate` blind is how this repository's own failures happened:
  *
@@ -19,7 +19,7 @@
  *     a `git add -A` records commit swept them in. That is a **live-surface** stray - `configs/*.conf`
  *     is bind-mounted into the live worldserver, `docker-compose.yml` defines it, and `trinitycore/`
  *     (or its dirt) is what the build and this merge read - and it refuses, naming the file.
- *     Everything else (a new tool file, a doc edit, a scratch file, the series `publish` just
+ *     Everything else (a new tool file, a doc edit, a scratch file, the bundle `publish` just
  *     rewrote) is **warned** loudly but not refused: a working session always has those, and a
  *     refusal on a routinely-true condition is a refusal that gets worked around;
  *   * **an orphaned slice branch** - the report says of every `slice/*` branch whether it is ready,
@@ -35,7 +35,7 @@
  * `integrate` with no branch names replays the branches that are **ready** - commits ahead of
  * `bots` by patch-id, no worktree, no running stack, nothing uncommitted - never "every `slice/*`
  * branch", and it prints exactly which ones it picked. `work.sh integrate`'s own default *is* every
- * branch, which is the trap this tool exists to close. Nothing is pushed; the series is committed
+ * branch, which is the trap this tool exists to close. Nothing is pushed; the bundle is committed
  * by whoever runs this (which is also why a live-surface stray is a refusal: an unowned write in the
  * live conf would ride along in the next `git add -A`).
  */
@@ -62,13 +62,15 @@ const STACK_STATES: Record<string, true> = {
 
 type Run = { code: number; out: string; err: string };
 
-type Series = {
+type Framework = {
   tip: string;
   upstream: string;
   ahead: number;
   behind: number;
-  patches: number;
-  indexRows: number;
+  /** the published bundle's `bots` sha (12 chars), or "-" when the file is absent */
+  bundle: string;
+  /** the bundle names the same commit as the local branch */
+  bundleInSync: boolean;
   applies: boolean;
   appliesLine: string;
 };
@@ -87,12 +89,11 @@ type Slice = {
 
 type Stray = { code: string; path: string; line: string; series: boolean; live: boolean };
 type StackRow = { slice: string; branch: string; state: string };
-type Patch = { number: string; subject: string };
 
-/// The dashboard every op renders: the slice branches, the series, the outer repo, the stacks.
+/// The dashboard every op renders: the slice branches, the framework, the outer repo, the stacks.
 type Snapshot = {
   slices: Slice[];
-  series: Series;
+  framework: Framework;
   strays: Stray[];
   tree: { branch: string; sha: string; dirty: string[] };
   stackRows: StackRow[];
@@ -200,16 +201,18 @@ const factory: CustomToolFactory = (pi) => {
       });
     }
 
-    // The series: `bots` vs upstream, the published patch count, and the series' own --check.
+    // The framework: `bots` vs upstream, the published bundle, and whether that bundle still replays
+    // onto upstream (`work.sh check` - the same preflight the build and the promote run).
     const tip = (await gitc(["rev-parse", "--short=12", "bots"], signal)).out;
     const upstream = (await gitc(["rev-parse", "--short=12", UPSTREAM], signal)).out;
     const ahead = Number((await gitc(["rev-list", "--count", `${UPSTREAM}..bots`], signal)).out || "0");
     const behind = Number((await gitc(["rev-list", "--count", `bots..${UPSTREAM}`], signal)).out || "0");
-    const listed = await exec("ls", ["-1", `${SERIES_DIR}/patches`], signal);
-    const patches = listed.out.split("\n").filter((f) => f.endsWith(".patch")).length;
-    const check = await exec(`${SERIES_DIR}/apply-patches.sh`, ["--check"], signal);
+    // Same reason as in wow-promotion: the file, not a repository - so no `gitc`/`-C trinitycore`.
+    const bundleHeads = await exec("git", ["bundle", "list-heads", `${SERIES_DIR}/bots.bundle`], signal);
+    const bundleSha = /^([0-9a-f]{40})\s/m.exec(bundleHeads.out)?.[1] ?? "";
+    const branchSha = (await gitc(["rev-parse", "bots"], signal)).out.trim();
+    const check = await exec(`${SERIES_DIR}/work.sh`, ["check"], signal);
     const checkLines = `${check.out}\n${check.err}`.split("\n").filter(Boolean);
-    const index = await exec("cut", ["-f1", `${SERIES_DIR}/patch-index.tsv`], signal);
 
     // The outer repo: a stray write here is a subagent outside its worktree. Two classes, because
     // only one of them can change what the live stack runs (the leaked-conf trap):
@@ -218,8 +221,8 @@ const factory: CustomToolFactory = (pi) => {
     //     swept it in), `docker-compose.yml` defines that stack, and `trinitycore/` is the tree the
     //     build and the merge read. These refuse.
     //   * other - a new tool, a doc edit, a scratch file: a working session always has these, so
-    //     they are warned about, never a refusal (`publish`'s own output - patches/ +
-    //     patch-index.tsv - is in this class too, and committing it is the workflow's next step).
+    //     they are warned about, never a refusal (`publish`'s own output - bots.bundle - is in this
+    //     class too, and committing it is the workflow's next step).
     const strays: Stray[] = (await exec("git", ["status", "--porcelain"], signal)).out
       .split("\n")
       .filter(Boolean)
@@ -233,11 +236,11 @@ const factory: CustomToolFactory = (pi) => {
           code,
           path,
           line,
-          series: path === `${SERIES_DIR}/patch-index.tsv` || path.startsWith(`${SERIES_DIR}/patches/`),
+          series: path === `${SERIES_DIR}/bots.bundle`,
           live:
             /^configs\/.*\.conf$/.test(path) || path === "docker-compose.yml" || path.startsWith("trinitycore/") ||
             // Only the four DB directories that are bind-mounted as `sql/custom/<db>` - NOT the whole prefix:
-            // `local_sql_fixes/cpp/` is the series export every `publish` rewrites, and both tools deliberately
+            // `local_sql_fixes/cpp/` holds the bundle every `publish` rewrites, and both tools deliberately
             // keep that a warned-but-not-blocking class.
             /^local_sql_fixes\/(world|characters)\//.test(path),
         };
@@ -248,13 +251,13 @@ const factory: CustomToolFactory = (pi) => {
     return {
       snapshot: {
         slices,
-        series: {
+        framework: {
           tip,
           upstream,
           ahead,
           behind,
-          patches,
-          indexRows: index.code === 0 ? index.out.split("\n").filter((l) => /^\d{4}$/.test(l)).length : -1,
+          bundle: bundleSha ? bundleSha.slice(0, 12) : "-",
+          bundleInSync: bundleSha !== "" && bundleSha === branchSha,
           applies: check.code === 0,
           appliesLine: checkLines.length ? checkLines[checkLines.length - 1]! : `exit ${check.code}`,
         },
@@ -265,20 +268,6 @@ const factory: CustomToolFactory = (pi) => {
       },
       error: null,
     };
-  }
-
-  async function patchIndex(signal?: AbortSignal): Promise<Patch[] | null> {
-    const r = await exec("cut", ["-f1,2", `${SERIES_DIR}/patch-index.tsv`], signal);
-    if (r.code !== 0) return null;
-    return r.out
-      .split("\n")
-      .slice(1)
-      .filter(Boolean)
-      .map((line) => {
-        const [number = "", ...rest] = line.split("\t");
-        return { number, subject: rest.join("\t") };
-      })
-      .filter((p) => /^\d{4}$/.test(p.number));
   }
 
   /** The report body, shared by report / check / integrate's preflight. */
@@ -329,22 +318,22 @@ const factory: CustomToolFactory = (pi) => {
       lines.push("  other - warned, not blocking (a `git add -A` records commit sweeps these in):");
       if (!otherStrays.length) lines.push("    (none)");
       for (const s of otherStrays)
-        lines.push(`    ${s.line}${s.series ? "   (the series `publish` rewrites - commit it)" : ""}`);
+        lines.push(`    ${s.line}${s.series ? "   (the bundle `publish` rewrites - commit it)" : ""}`);
     }
 
-    lines.push("", "=== series (local_sql_fixes/cpp) ===");
+    lines.push("", "=== framework (local_sql_fixes/cpp) ===");
     lines.push(
-      `  branch      : bots @ ${d.series.tip} (${UPSTREAM} ${d.series.upstream}; ${d.series.ahead} ahead, ${d.series.behind} behind)`,
+      `  branch      : bots @ ${d.framework.tip} (${UPSTREAM} ${d.framework.upstream}; ${d.framework.ahead} ahead, ${d.framework.behind} behind)`,
     );
     lines.push(
       `  tree        : trinitycore @ ${d.tree.branch} ${d.tree.sha}${d.tree.dirty.length ? ` - DIRTY (${d.tree.dirty.length} file(s))` : " (clean)"}`,
     );
     lines.push(
-      `  patches     : ${d.series.patches} file(s) in patches/, ${d.series.indexRows < 0 ? "patch-index.tsv absent" : `${d.series.indexRows} row(s) in patch-index.tsv`}`,
+      `  bundle      : bots.bundle @ ${d.framework.bundle}${d.framework.bundle === "-" ? " (missing - run ./work.sh publish)" : d.framework.bundleInSync ? " (in sync with the branch)" : " (DRIFT - run ./work.sh publish)"}`,
     );
-    lines.push(`  applies     : ${d.series.appliesLine}`);
-    if (!d.series.applies)
-      lines.push(`  … ${SERIES_DIR}/apply-patches.sh --check exited non-zero - fix the series before integrating`);
+    lines.push(`  preflight   : ${d.framework.appliesLine}`);
+    if (!d.framework.applies)
+      lines.push(`  … ${SERIES_DIR}/work.sh check exited non-zero - fix the framework before integrating`);
 
     const running = d.stackRows.filter((r) => r.state === "running");
     lines.push("", "=== slice stacks ===");
@@ -357,9 +346,9 @@ const factory: CustomToolFactory = (pi) => {
   /** Every reason integrating now would be wrong, loudest first. */
   function blockers(d: Snapshot, targets: Slice[] | null): string[] {
     const out: string[] = [];
-    if (!d.series.applies)
+    if (!d.framework.applies)
       out.push(
-        `the series does not apply to ${UPSTREAM} (\`${d.series.appliesLine}\`); run \`${SERIES_DIR}/apply-patches.sh --check\` and fix it`,
+        `the framework bundle does not replay onto ${UPSTREAM} (\`${d.framework.appliesLine}\`); run \`${SERIES_DIR}/work.sh check\` and fix it`,
       );
     if (d.strays.length) {
       const liveStrays = d.strays.filter((s) => s.live);
@@ -397,7 +386,7 @@ const factory: CustomToolFactory = (pi) => {
 
   /**
    * Loud, never blocking: the class of stray a working session always has (a new tool file, a doc
-   * edit, a scratch file, the series `publish` just rewrote). Refusing on these is a refusal that
+   * edit, a scratch file, the bundle `publish` just rewrote). Refusing on these is a refusal that
    * gets worked around; warning is what keeps them visible before a `git add -A` records commit.
    */
   function warnings(d: Snapshot): string[] {
@@ -408,7 +397,7 @@ const factory: CustomToolFactory = (pi) => {
         .slice(0, 5)
         .map((s) => s.path)
         .join(", ")}${other.length > 5 ? ", …" : ""})${
-        other.some((s) => s.series) ? " - including the series `publish` rewrites" : ""
+        other.some((s) => s.series) ? " - including the bundle `publish` rewrites" : ""
       }: not blocking, but a \`git add -A\` records commit will sweep them in if unintended`,
     ];
   }
@@ -417,16 +406,16 @@ const factory: CustomToolFactory = (pi) => {
     name: "wow-integration",
     label: "Integrate slices",
     description:
-      "Replay finished `slice/*` branches onto `bots` and re-export the patch series " +
+      "Replay finished `slice/*` branches onto `bots` and re-export the framework bundle " +
       "(`local_sql_fixes/cpp/work.sh integrate`), with the checks that stop this repo's recurring " +
       "failures. `report` (the default) classifies every slice branch (ready / in flight / already " +
       "in bots, from `git cherry -v bots <branch>`), prints the commits an integrate would replay, " +
       "the outer repo's `git status --porcelain` (split into live-surface strays - `configs/*.conf`, " +
       "`docker-compose.yml`, `trinitycore/` - which block, and other strays, which are warned) and " +
-      "the series state (`bots` vs origin/master, patch count, " +
-      "`apply-patches.sh --check`). `check` is the same with a verdict line. `integrate` replays " +
-      "the ready branches - or the named ones - prints exactly which, then verifies the new patch " +
-      "numbers (patch-index.tsv), the new series count and that the series still applies; a branch " +
+      "the framework state (`bots` vs origin/master, the published bundle and whether it replays " +
+      "onto upstream, via `work.sh check`). `check` is the same with a verdict line. `integrate` " +
+      "replays the ready branches - or the named ones - prints exactly which, then verifies the new " +
+      "commits, the re-exported bundle and that the bundle still replays onto upstream; a branch " +
       "that is in flight, a dirty worktree, a live-surface stray write and a conflict mid-replay all " +
       "stop it, with `work.sh`'s own `cherry-pick --continue` instructions reported verbatim.",
     parameters: pi.zod.object({
@@ -490,7 +479,7 @@ const factory: CustomToolFactory = (pi) => {
           "",
           reasons.length
             ? `VERDICT: blocked - ${reasons.join("; ")}`
-            : `VERDICT: ok - ${ready} ready branch(es); series applies to ${UPSTREAM}; ${strayNote}`,
+            : `VERDICT: ok - ${ready} ready branch(es); the bundle replays onto ; ${strayNote}`,
           ...warns.map((w) => `WARNING: ${w}`),
         );
       }
@@ -509,7 +498,7 @@ const factory: CustomToolFactory = (pi) => {
             ready: d.slices.filter((s) => s.state === "ready").map((s) => s.name),
             inFlight: d.slices.filter((s) => s.state === "in-flight").map((s) => `${s.name}: ${s.why}`),
             integrated: d.slices.filter((s) => s.state === "integrated").map((s) => s.name),
-            series: d.series,
+            framework: d.framework,
             tree: d.tree,
             commands,
           },
@@ -552,10 +541,8 @@ const factory: CustomToolFactory = (pi) => {
         };
       }
 
-      const beforeIndex = await patchIndex(signal);
-      const beforeNumbers = new Set((beforeIndex ?? []).map((p) => p.number));
-      const beforeCount = d.series.patches;
-      const beforeTip = d.series.tip;
+      const beforeCount = d.framework.ahead;
+      const beforeTip = d.framework.tip;
       const argv = targets.map((t) => t.name);
 
       onUpdate?.({
@@ -577,27 +564,26 @@ const factory: CustomToolFactory = (pi) => {
         };
       }
       const a = afterGathered.snapshot;
-      const afterIndex = await patchIndex(signal);
-      const newPatches = (afterIndex ?? []).filter((p) => !beforeNumbers.has(p.number));
+      // Which commits the replay actually added - git's own answer, now that there is no patch
+      // numbering to diff (`patch-index.tsv` is gone with the series).
+      const newCommits = (await gitc(["log", "--oneline", "--no-decorate", `${beforeTip}..${a.framework.tip}`], signal)).out
+        .split("\n")
+        .filter(Boolean);
       const replayed = a.slices.filter((s) => argv.includes(s.name));
 
       lines.push(
         "",
         "=== after ===",
-        `  bots        : ${beforeTip} -> ${a.series.tip}`,
-        `  series      : ${beforeCount} -> ${a.series.patches} patch(es)`,
-        `  applies     : ${a.series.appliesLine}`,
+        `  bots        : ${beforeTip} -> ${a.framework.tip} (${a.framework.ahead} commit(s) ahead of ${UPSTREAM})`,
+        `  bundle      : ${a.framework.bundle}${a.framework.bundleInSync ? " (in sync)" : " (DRIFT - the export did not move; check work.sh's output above)"}`,
+        `  preflight   : ${a.framework.appliesLine}`,
       );
-      if (newPatches.length) {
-        lines.push(`  new patches (${newPatches.length}):`);
-        for (const p of newPatches.slice(0, MAX_BRANCHES)) lines.push(`    ${p.number}  ${p.subject}`);
-        if (newPatches.length > MAX_BRANCHES) lines.push(`    … and ${newPatches.length - MAX_BRANCHES} more`);
-      } else if (a.series.patches === beforeCount)
-        lines.push("  new patches : none - the commits were already in bots by patch-id, or the export did not move");
-      else
-        lines.push(
-          `  new patches : ${a.series.patches - beforeCount} added (patch-index.tsv did not name them; check the export)`,
-        );
+      if (newCommits.length) {
+        lines.push(`  new commits (${newCommits.length}):`);
+        for (const c of newCommits.slice(0, MAX_BRANCHES)) lines.push(`    ${c}`);
+        if (newCommits.length > MAX_BRANCHES) lines.push(`    … and ${newCommits.length - MAX_BRANCHES} more`);
+      } else
+        lines.push("  new commits : none - the commits were already in bots by patch-id, or the replay did not move");
       for (const s of replayed)
         lines.push(
           s.state === "integrated"
@@ -626,7 +612,7 @@ const factory: CustomToolFactory = (pi) => {
 
       lines.push(
         "",
-        "next: commit the exported series (patches/ + patch-index.tsv) and the records in the outer repo,",
+        "next: commit the exported bundle (local_sql_fixes/cpp/bots.bundle) and the records in the outer repo,",
         "      then `wow-promotion check`, then `wow-promotion promote`.",
         "",
         ...commands.map((c) => `$ ${c}`),
@@ -636,18 +622,18 @@ const factory: CustomToolFactory = (pi) => {
         content: [{ type: "text", text: lines.join("\n") }],
         details: {
           op,
-          verdict: failed || !a.series.applies ? "blocked" : "ok",
+          verdict: failed || !a.framework.applies ? "blocked" : "ok",
           exitCode: run.code,
           targets: argv,
-          before: { tip: beforeTip, patches: beforeCount },
-          after: { tip: a.series.tip, patches: a.series.patches, applies: a.series.applies },
-          newPatches,
+          before: { tip: beforeTip, commits: beforeCount },
+          after: { tip: a.framework.tip, commits: a.framework.ahead, bundle: a.framework.bundle, applies: a.framework.applies },
+          newCommits,
           replayed: replayed.map((s) => `${s.name}: ${s.pending} left`),
           warnings: afterWarns,
           output: verbatim,
           commands,
         },
-        isError: failed || !a.series.applies,
+        isError: failed || !a.framework.applies,
       };
     },
   };
