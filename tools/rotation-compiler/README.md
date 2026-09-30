@@ -224,6 +224,101 @@ The table is for *placement* only. Whether a step may fire is still the conditio
 `local_sql_fixes/characters/2026_09_25_00_characters_bot_rotation.sql`); a row that exists but
 is placed too late looks exactly like a row that does not fire.
 
+## The `native` ladder as DSL (roadmap item 266, follow-on 2)
+
+Roadmap item 264 moves the runtime representation to `bot_rotation_strategies`: one row per
+(strategy, spec) whose `ladder` column holds the compiled DSL (`tools/voidspark-compiler/`, its
+README has the grammar and the DDL). `native` has to arrive in the same representation or the
+engine keeps two loaders, and `emit_native_dsl.py` (in this directory) emits it — one rule per
+`bot_rotation` step, first match wins, `cast <spell_id> [target]`:
+
+```
+emit_native_dsl.py [--out FILE] [--check] [--dbc DIR]
+emit_native_dsl.py --dump-live build/rotation/native_rows.tsv      # freeze the row source
+emit_native_dsl.py --live-rows build/rotation/native_rows.tsv --check
+```
+
+`--out` defaults to `build/rotation/native_dsl.sql`: the `INSERT` text for
+`bot_rotation_strategies` (the columns of item 264's DDL, in that order), one row per spec —
+the 40 specialization ids live today, the 12 live class baseline ids and the 13th baseline id
+(`100012`), whose ladder is empty exactly as its absent `bot_rotation` rows leave it — with the
+`native` policy columns copied from the live `bot_strategy` row (`peel_taunt = 1`, the comment
+verbatim, the rest NULL/0 as it is). The report goes next to it (`native-report.md`).
+
+### Where the rows come from
+
+The **live `bot_rotation` / `bot_rotation_condition` rows are the authority**, not this
+compiler's output: the step sequence and `min_level` are read from the live table, and the
+gates from the condition rows (plus the engine's derived defaults where a step has no row).
+The reason is that a branch migration may re-author a live ladder after the last import —
+`2026_09_29_95_...holy_paladin_ladder.sql` replaced spec 65's, `2026_09_29_96_...icicles_ladder.sql`
+shifted spec 64's, `2026_09_29_92_...elemental_voltaic_blaze.sql` added spec 262's condition
+rows — and the contract is "play exactly what the rows play today". `--check` therefore prints
+a **cross-check** of a fresh DB2 compile against the live rows (specs 65 and 262 differ today,
+with the compiler table that accounts for each added spell named), so the drift is visible
+rather than silently mixed in. `--dump-live` writes the rows the tool read (rotation,
+condition and strategy lines as TSV) and `--live-rows` reads them back, which is how a caller
+regenerates the SQL without the stack and how the promote can be re-checked later; the two
+paths produce byte-identical SQL.
+
+### The gates
+
+A step with a condition row emits every non-default column as its gate (`target_type` picks the
+action's target: `victim`, `self`, `party_member`, `untaunted`, `lowest_ally`), and it emits the
+engine's own walker checks too, because they are gates in their own right: `knows(id)`
+(`HasSpell`, with `EnsureSpellsKnown` granting the spell at `min_level`), `self_level >= min_level`,
+`ready(id)` (off cooldown *and* off the global cooldown), the combat gate (`in_combat` /
+`not in_combat`), and `victim` for a step that needs a live victim.
+
+A step **with no row** emits the engine's derived default instead
+(`BotRotationMgr.cpp`'s `DefaultGatesPass`), as explicit gates: `not own_aura_up(id)`,
+`not weapon_imbued(id)`, `not poison_class_up(id)`, `not heal_not_needed(id)` and
+`not dot_still_running(id)`. Each folds the spell-data half of its clause (is the spell
+positive? a heal? a periodic-damage spell? does it apply a weapon enchant? a rogue poison?),
+which is what lets one AND-set express both the positive and the negative branch the engine
+takes. Such a rule carries **no target**: `cast <id>` is the engine's derived target (the bot
+when the spell is positive, else the current victim), and the evaluator must derive it the same
+way. A column the engine never reads for that row (`min_range` on a self-targeted step, a pile
+clause short-circuited by `self_hp_max = 100`, stacks without their aura) is dropped and named
+in the report — an inert column is not a gate.
+
+Fourteen predicates the native rows need were missing from `aplmap.GATES` and were added there
+(one gate per predicate, named from the native column it serializes): `self_level`,
+`self_aura_remaining`, `self_power`, `target_hp_pct`, `target_aura`, `target_aura_stacks`,
+`target_aura_remaining`, `target_enemies_within`, `target_distance`, and the five
+derived-default gates above. `--check` lists each with its arity and native column, and the
+emitter refuses (never emits) a gate that is not declared in both that table and the grammar.
+
+### `--check`
+
+`--check` writes the SQL, reads the ladders *back out of the file*, and per spec compares them
+against the live rows: rule count (plus the refused rules), the spell sequence in `step_index`
+order, every `min_level`, the target token, and the clause list gate by gate — the emitted text
+is re-parsed and matched against a clause list built independently from the row's columns, so a
+dropped column, a wrong constant, a reordered or duplicated rule is a failure, not a pass. It
+also runs every ladder through `dslcheck.py`, the executable grammar. Green means: every live
+step is either one rule that says exactly what the row says, or a reported refusal. Exit code 1
+on any mismatch, 0 when there is none.
+
+A **refusal** is a step that cannot be fully expressed. It is never guessed: the rule is left
+out of the ladder, marked in place with a `# REFUSED step N: spell X - <reason>`, and listed in
+the report with its reason. The class of refusals the emitter knows is exactly the one it can
+name — a target token the grammar lacks, a fractional `min_range` (the DSL's numbers are
+integers), a target-count or target-side gate on a step with no target (the engine reads those
+against the bot's victim) — and the live rows have none today. A spec with a refusal is
+therefore reported as *not fully expressed* and must be looked at before its ladder is
+published; refusing is the all-or-nothing discipline of `tools/voidspark-compiler/refusals.md`,
+while a *green* spec is faithful column for column.
+
+What a ladder row does **not** carry is the walker's global behaviour, which stays in the
+engine and is the evaluator's (item 267): the per-tick early-outs (an in-flight cast, the
+rotation interval), the instance/party requirement of the three party-side target kinds, the
+`spellInfo` existence and passive skip, the mounted dismount, the out-of-melee rule (the
+`out_of_melee_ladder` policy column), the party resurrect and the heal swap. The per-step gates
+are all in the ladder, including the three the walker tests in code rather than in a column:
+`knows(id)` (with `EnsureSpellsKnown` granting the spell at `min_level`), `self_level` and
+`ready(id)` (off cooldown *and* off the global cooldown).
+
 ## Data licensing
 
 The compiled spell ids are derived from the game client and are **not**
