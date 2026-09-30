@@ -242,7 +242,7 @@ PRIORITY_OVERRIDES = {
 #     sql/updates/characters/master/2026_09_29_94_characters_bot_rotation_glacial_spike.sql,
 #     and the icicle chain the gate observes is server-side again
 #     (`spell_mage.cpp`'s Icicles / Glacial Spike / Shatter scripts, bound by
-#     sql/updates/world/master/2026_09_29_110_world_frost_spell_script_bindings.sql):
+#     sql/updates/world/master/2026_09_30_00_world_frost_spell_script_bindings.sql):
 #     with no script at all there is nothing to stack 205473, so the gate would
 #     never open.
 #
