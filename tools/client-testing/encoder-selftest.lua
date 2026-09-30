@@ -29,6 +29,15 @@ local V = {
 	cooldown_a = 12.0, cooldown_c = 1.5,
 	bag_free = 41, bag_items = 59,
 }
+-- 12.1 *secret* values: comparing or doing arithmetic on one raises and taints the caller
+-- ("attempt to compare local 'v' (a secret number value)"), which is what stopped the encoder on
+-- its first field on a real client (2026-09-30). A secret value is unreadable, so the encoder must
+-- encode it as "unavailable" (field id 0) instead of touching it - and the stub marks one field
+-- that way so the guard cannot regress silently: with the guard missing the field arrives as a real
+-- (clamped) number and the decode no longer matches LUA_EXPECTED.
+local SECRET = 424242
+_G.issecretvalue = function(v) return v == SECRET end
+
 local NOW = 1000.0
 
 -- ---------------- the client stub -------------------------------------------
@@ -81,7 +90,7 @@ end
 _G.UnitPower = function() return V.power end
 _G.UnitPowerMax = function() return V.power_max end
 _G.UnitExists = function(unit) return unit == "target" end
-_G.UnitLevel = function() return V.target_level end
+_G.UnitLevel = function() return SECRET end   -- a value 12.1 marks secret: unreadable, so field id 0
 _G.UnitPosition = function() return V.x, V.y, V.z end
 _G.GetPlayerFacing = function() return V.facing end
 _G.GetCVar = function(key)

@@ -87,7 +87,15 @@ local function api(name, ...)
 end
 
 local function num(v)
-	if type(v) ~= "number" or v ~= v then return nil end
+	-- 12.1 marks some client values **secret**: comparing one raises ("attempt to compare local 'v'
+	-- (a secret number value, while execution tainted by ...)") and the taint spreads, so the NaN
+	-- test below can never run on it - measured on a real client 2026-09-30 (slice `bar243`), where
+	-- this line was what stopped `Paint()` before it wrote a single cell. Such a value is
+	-- *unreadable*, and the only honest encoding is "unavailable" (field id 0) rather than a guess.
+	-- `issecretvalue` is the client's own test (present since 12.1; other addons guard with it).
+	if type(v) ~= "number" then return nil end
+	if issecretvalue and issecretvalue(v) then return nil end
+	if v ~= v then return nil end
 	return v
 end
 
@@ -249,8 +257,8 @@ function Screen.Paint()
 	for i = 1, #FIELDS do
 		local id, name, offset, scale = FIELDS[i][1], FIELDS[i][2], FIELDS[i][3], FIELDS[i][4]
 		local reader = Screen.Readers[name]
-		local v = reader and reader() or nil
-		if type(v) ~= "number" or v ~= v then
+		local v = num(reader and reader() or nil)
+		if v == nil then
 			valueCells[i] = { 0, 0, 0 } -- id 0: the decoder skips it, the geometry stays
 			unavailable[#unavailable + 1] = name
 		else

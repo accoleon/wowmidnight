@@ -742,7 +742,11 @@ read)
     out="${TMPDIR:-/tmp}/wth-bar-$$.ppm"
     if [ "$MODE" = sway ]; then
         box="$(python3 "$decoder" --box)"
-        cx "grim -o HEADLESS-1 -g '$box' -t ppm /tmp/bar.ppm && echo captured"
+        # `-o` and `-g` do NOT combine: grim 1.10.1 ignores `-g` when `-o` is given, so the
+        # `-o HEADLESS-1 -g '0,0 26x1'` form this verb shipped with captured the whole 1280x720
+        # screen (measured 2026-09-30, slice bar243). The box alone selects the region; the output
+        # follows the region.
+        cx "grim -g '$box' -t ppm /tmp/bar.ppm && echo captured"
     else
         box="$(python3 "$decoder" --box im)"
         cx "import -window root -crop '$box' +repage ppm:/tmp/bar.ppm && echo captured"

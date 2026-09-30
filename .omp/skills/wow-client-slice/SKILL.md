@@ -47,7 +47,7 @@ Display modes (`./client.sh <name> display headless|visible|host|wayland|sway`; 
 | op | what runs | note |
 |---|---|---|
 | `shot` | `grim -o HEADLESS-1` | wlr-screencopy (`import -window root`) |
-| `read` | `grim -o HEADLESS-1 -g "$(read-state.py --box)" -t ppm` | only the addon's 26x1 bar; the X11 modes crop the same box with `import -crop "$(read-state.py --box im)"`. PPM because it is raw RGB - the magic cells catch a channel swap. Needs the geometry gate (item 244): a decorated window shifts the bar |
+| `read` | `grim -g "$(read-state.py --box)" -t ppm` | only the addon's 26x1 bar. Note `-o` and `-g` do **not** combine (grim 1.10.1 ignores `-g` with `-o` - measured 2026-09-30), so no `-o` here; the X11 modes crop the same box with `import -crop "$(read-state.py --box im)"`. PPM because it is raw RGB - the magic cells catch a channel swap |
 | `record` | `wf-recorder -o HEADLESS-1` | h264 mp4 (74 frames / 5 s) |
 | `click x y` | `wlrctl pointer move -10000 -10000; move x y; click left\|middle\|right` | rootless relative pointer: homes to 0,0 first |
 | `key`, `type` | `dotoolc` -> the FIFO `dotoold` reads -> `dotool` -> uinput | real evdev keycodes (`key k:103`), xdotool-style names; `type` opens the chat box |
