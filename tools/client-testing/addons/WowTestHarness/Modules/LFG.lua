@@ -654,6 +654,34 @@ local function dumpTree(root, maxNodes, maxDepth)
 	return out, seen
 end
 
+-- Probe for a **callable** entry point before recommending a pixel click: if any of these exists as a
+-- function from addon code, the queue step needs no click at all - which removes the failure class that
+-- cost two slices (a click whose target moves with the frame layout, the crop and the UI scale). Reported,
+-- never called: naming a handler and letting the caller decide is the honest form, and the answer is worth
+-- inheriting rather than re-deriving.
+local ENTRY_POINT_NAMES = {
+	"JoinLFG", "LFGQueueFrame_JoinLFG", "LFGQueueFrameJoinButton_OnClick",
+	"LFGListPVEStub_JoinButton_OnClick", "ScenarioQueueFrameFindGroupButton_OnClick",
+}
+
+local function probeEntryPoints(button)
+	local parts = {}
+	for _, n in ipairs(ENTRY_POINT_NAMES) do
+		parts[#parts + 1] = string.format("%s=%s", n, type(_G[n]))
+	end
+	if button then
+		local prot = select(2, pcall(function() return button:IsProtected() end))
+		local taint = "?"
+		if type(button.IsTainted) == "function" then
+			taint = tostring(select(2, pcall(function() return button:IsTainted() end)))
+		end
+		local script = select(2, pcall(function() return button:GetScript("OnClick") ~= nil end))
+		parts[#parts + 1] = string.format("button protected=%s tainted=%s OnClick-script=%s",
+			tostring(prot), tostring(taint), tostring(script))
+	end
+	return table.concat(parts, " ")
+end
+
 WTH.RegisterCommand("queue", "locate the Dungeon Finder controls (names + screen-space rects to click)", function(arg)
 	local wanted = tonumber(string.match(tostring(arg or ""), "%d+"))
 	WTH.Print("queue: looking for the Dungeon Finder controls" .. (wanted and (" (target dungeon id " .. wanted .. ")") or ""))
@@ -679,5 +707,6 @@ WTH.RegisterCommand("queue", "locate the Dungeon Finder controls (names + screen
 	else
 		WTH.Print("queue: ScenarioQueueFrameFindGroupButton not found (is the Specific Dungeons list open?)")
 	end
-	WTH.Print("queue: click a reported centre with './client.sh <slice> click <x> <y>' (screen space, 1:1 with a capture)")
+	WTH.Print("queue: entry-point probe: " .. probeEntryPoints(button))
+	WTH.Print("queue: if the probe shows no callable JoinLFG/OnClick, click a reported centre with './client.sh <slice> click <x> <y>' (screen space, 1:1 with a capture; the bottom crop is bottom-only)")
 end)
