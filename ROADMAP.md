@@ -65,6 +65,14 @@ plus the documented recovery command** (a systemd `up` timer was declined) · th
 servers are reaped** (`gracious-bee` refused — it is the server this session runs under) · item **234 is
 landed as-is and re-scoped** to the maps the 75 delivered ids miss.
 
+**Decided 2026-09-29 (eighth batch, round H — the digest re-posed in question form):** the isolation
+trial's **scope is `tools/**` + `dev-tools/**` only** — `.omp/tools/*.ts` stays main-session, because a
+broken workflow tool silently drops its `xd://` device rather than erroring at the call site · **item 242
+starts in parallel with the pull cluster** (no file overlap: 242 is world SQL plus a read-only
+measurement, the cluster edits `BotDungeonMgr.cpp`/`BotRotationMgr.cpp`) · the isolation
+**materialization trial runs as the first spawn of the next session**, since the `isolated` field is a
+session snapshot.
+
 **Decided 2026-09-29 (seventh batch, round G — the "what else do you need" round):** `226`+`227`+`221`
 (the pull cluster) runs once the Stockade diagnostic lands · **item 238's decided automation is
 implemented now** — `stack.sh new` imports the compiled guides (`bot_dungeon_guide`/`bot_guide_*` from

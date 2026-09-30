@@ -58,14 +58,18 @@ task:
   # The bundled generic `task` agent plans on its own model, then switches to the cheap one at the
   # first edit (long mechanical tasks: roadmap folds, data batches).
   prewalk: true
-  # Task isolation (decided 2026-09-29, round G): a subagent opting in with `isolated: true` gets its
-  # own CoW copy of the checkout and returns a patch. Enabled for exactly one class of work - the
-  # outer repo's `tools/**`, `dev-tools/**` and `.omp/**`, which a slice may not own (its worktree is
-  # a worktree of the *trinitycore* repo) and where two concurrent writers otherwise clobber hunks in
-  # the single shared checkout. `apply: false` is deliberate: nothing an isolated agent produces
-  # touches the checkout by itself - the patch is reviewed, in keeping with the integrate → publish →
-  # promote gates. Never used for slice work: slices already own a worktree, a reflinked `characters`
-  # DB and portless containers, which isolation cannot provide.
+  # Task isolation (decided 2026-09-29, rounds G+H): a subagent opting in with `isolated: true` gets
+  # its own CoW copy of the checkout and returns a patch. The **decided class is exactly the outer
+  # repo's `tools/**` and `dev-tools/**`** — the compiler trees a slice may not own (its worktree is a
+  # worktree of the *trinitycore* repo) and where two concurrent writers otherwise clobber hunks in the
+  # single shared checkout. `.omp/tools/*.ts` is deliberately **excluded**: a broken workflow tool does
+  # not error at the call site, it silently drops its `xd://` device (an unescaped backtick in
+  # `wow-integration.ts` cost an hour on 2026-09-29), so those stay main-session-only. `apply: false` is
+  # deliberate too: nothing an isolated agent produces touches the checkout by itself - the patch is
+  # reviewed, in keeping with the integrate → publish → promote gates. Never used for slice work: slices
+  # already own a worktree, a reflinked `characters` DB and portless containers, which isolation cannot
+  # provide. The materialization-cost trial runs as the **first spawn of the next session** (the
+  # `isolated` field is a session snapshot, so it is not available to this one).
   isolation:
     enabled: true
     merge: patch
