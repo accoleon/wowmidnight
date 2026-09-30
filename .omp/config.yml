@@ -17,6 +17,16 @@
 #   smol / tiny / memory / judge - the *unset* roles resolve `@smol` -> `@default`, i.e. the high-effort
 #            model, and `judge` runs `find`, TTSR rule judging and commit-message drafting. Pinning
 #            them to `flash:minimal` makes background work nearly free.
+#   web    - the `web_search` chain's primary. Was `web/duckduckgo` (the free scraper, and it answered
+#            the setup wizard's question); switched 2026-09-29 to the Codex **grounded** search, which
+#            bills the ChatGPT subscription already logged into `agent.db` instead of a scraped SERP —
+#            an answer plus citations rather than ten raw links. `gpt-6-luna` is the cheapest of the
+#            nine codex models that declare the `codex` grounding (nom. 0.1/0.5 per Mtok, measured
+#            9.7 s per query). Codex ignores `recency` and re-emits `site:`/`after:` into the query
+#            text; the credential-free engines that follow in `retry.fallbackChains.web` still cover
+#            a Codex failure. One-off override without touching this file:
+#            `omp search --model openai-codex/gpt-6-luna "…"` (in-session `web_search` has no
+#            per-call model field — it follows this role).
 modelRoles:
   wow-slice: deepseek/deepseek-flash:low
   scout: deepseek/deepseek-flash:low
@@ -25,7 +35,7 @@ modelRoles:
   tiny: deepseek/deepseek-flash:minimal
   memory: deepseek/deepseek-flash:minimal
   judge: deepseek/deepseek-flash:minimal
-  web: web/duckduckgo
+  web: openai-codex/gpt-6-luna
 
 task:
   # Subagents get code intelligence: a slice writing C++ learns a signature from clangd instead of
