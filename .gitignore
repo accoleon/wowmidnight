@@ -51,6 +51,7 @@ bot_rotations_dsl/**/*.reimport
 /third-party-cores/stefalwow/
 /third-party-cores/Voidspark/
 /third-party-cores/RoleplayCore/
+/third-party-cores/RoleplayCore-12.1-ulatek/
 # The AzerothCore 3.3.5a fork (superproject) and the playerbots module checked out
 # under its modules/ - the whole tree is one mine.
 /third-party-cores/azerothcore-wotlk/

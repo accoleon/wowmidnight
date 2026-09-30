@@ -252,3 +252,24 @@ The fix pass for the review findings edited three of the files above; current by
 deleted and a behavioural case was added (a dirty copied tree with `APPLY_LOCAL_FRAMEWORK=0` stages on
 `master`). Both docs now say 59. These edits are docs/scripts only — no archive, pointer or link rule
 changed in the fix pass.
+
+### Evidence carried from the resumed pass (2026-09-30)
+
+One-line versions of the measurements this resume produced (raw logs lived under `/tmp/bp2/`, `/tmp/bp3/`,
+`/tmp/refactor-verify/`; the durable claims are these). Code state per row is labelled: **pre-fix** =
+BuildProof's A/B/C/C2/D, before the review fixes; **final** = on the committed code.
+
+| area | measurement |
+|---|---|
+| slice gates | fixture suite **106/106**, byte-identical git snapshots on every refusal; two real defects fixed: the `--targets` integration gate never emitted its liveness line (every `work.sh integrate` refused), and a stopped empty cherry-pick mutated the tree on refusal |
+| build, cold (pre-fix) | 1599 CXX + 76 C units, ccache 0 hits, 176 s — measured under `--no-cache` (a guaranteed cold build, so it stands as the cold case) |
+| build, warm | RUN re-executed with the mounts intact, **0 compile units / 0 links, 18–20 s** (B3 pre-fix; proofF3/proofF4/proofH final) |
+| revision switch (pre-fix) | any revision change regenerates `revision_data.h`: a docs-only delta cost exactly 1 TU (`GitRevision.cpp`) + 7 relinks (C2) |
+| vanilla (pre-fix) | builds and verifies as `source-mode=vanilla` / `master` (D) |
+| ccache (final) | effective dir = the mounted `/home/circleci/.cache/ccache`, `max_size=30.0 GB`, `sloppiness=pch_defines,time_macros`, `Cache size (GB): 0.3 / 30.0`; the build now prints and the identity now records `ccache-dir=`, and release-build.sh refuses (exit 7) a ccache dir that is not the mount |
+| forcing flags | `--no-cache` and `--no-cache-filter=builder` both serve the RUN's mounts **empty on read** and their writes **land** (re-captured probe, `/tmp/bp2/probe-matrix2.txt`; the earlier "preserved" probe was invalid — its stage was not named `builder`, so the filter matched no stage); `--force-run` (a RUN cache-key nonce) is the supported way to observe warm work |
+| tools | the four `.omp` tools load from the current bytes under fresh `omp --mode rpc` processes (path + sha256 identity; re-probed after the type-only edits) |
+| selftest | **59 PASS / 0 FAIL** |
+
+`docs/build-tooling.md` is 20 312 B after the effective-ccache and forcing-flag wording; the 20 206 B in
+the table above predates that edit. All of the above is committed.
