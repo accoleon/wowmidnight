@@ -1,0 +1,73 @@
+From 48ef2669a8c89a99d536177d94f271e5a29526a2 Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Tue, 29 Sep 2026 20:56:43 -0700
+Subject: [PATCH] docs(evidence): item 221 A/B - arm B whole-boot counts beside
+ the windowed one
+
+---
+ docs/evidence/221-strategy-ab/ARM-RESULTS.md | 12 +++++++
+ docs/evidence/221-strategy-ab/logs-B1.log    | 34 ++++++++++++++++++++
+ 2 files changed, 46 insertions(+)
+
+diff --git a/docs/evidence/221-strategy-ab/ARM-RESULTS.md b/docs/evidence/221-strategy-ab/ARM-RESULTS.md
+index 633a5446e6..16a8967a82 100644
+--- a/docs/evidence/221-strategy-ab/ARM-RESULTS.md
++++ b/docs/evidence/221-strategy-ab/ARM-RESULTS.md
+@@ -42,3 +42,15 @@ cursor: Bot 'Trailbot' walks the party to guide step 1 ('objective', objective f
+ SUMMARY: 
+ ```
+ 
++
++### run B1 (whole boot, after the 150 s window - the window above caught the walk-in, not the fight)
++```
++RUN arm=voidspark strategy=voidspark pulls=0 kills=1 deaths=1 wipes=0 holds=0 resumes=0
++RAW  pulls='grep -c pull [0-9]+ of the run' kills='grep -c kill [0-9]+ of the run' deaths='grep -c death [0-9]+ of the run' wipes='grep -c wipe [0-9]+ of the run'
++CEIL holds=0 resumes=0 holders=[]
++OOM  tagged=[ 18 [voidspark]] native_outofmelee=0 void_outofmelee=18 peel_events=2
++PULL1 line=
++CURSOR Bot 'Trailbot' walks the party to guide step 1 ('objective', objective floor 1) at (145.5, 0.7) - 79 yd to go (1 step(s) of the guide's order followed so far)
++SUMMARY 
++strategy tags:  18 [voidspark] 
++```
+diff --git a/docs/evidence/221-strategy-ab/logs-B1.log b/docs/evidence/221-strategy-ab/logs-B1.log
+index b314f34470..8f9cc28433 100644
+--- a/docs/evidence/221-strategy-ab/logs-B1.log
++++ b/docs/evidence/221-strategy-ab/logs-B1.log
+@@ -12351,3 +12351,37 @@ Bot 'Hadrian' is already in LFG state dungeon (5); not joining again.
+ Bot 'Kuthbert' is already in LFG state dungeon (5); not joining again.
+ Bot 'Thibault' is already in LFG state dungeon (5); not joining again.
+ Bot 'Jeremiah' is already in LFG state dungeon (5); not joining again.
++Bot 'Thibault' keeps item 14830 (Symbolic Pauldrons): protection gear for its Tank set (score 10.93).
++Bot 'Hadrian' keeps item 14926 (Lofty Gauntlets): protection gear for its Tank set (score 7.67).
++Bot 'Kuthbert' keeps item 768 (Lumberjack Axe): protection gear for its Tank set (score 5.20).
++Bot 'Hadrian' keeps item 9359 (Southsea Lamp): protection gear for its Tank set (score 50.41).
++Bot 'Thibault' keeps item 8278 (Valorous Greaves): protection gear for its Tank set (score 11.09).
++Bot 'Hadrian' keeps item 1680 (Headchopper): retribution gear for its Dps set (score 95.18).
++Bot 'Thibault' keeps item 14832 (Symbolic Vambraces): protection gear for its Tank set (score 8.33).
++Bot 'Hadrian' keeps item 8190 (Hanzo Sword): protection gear for its Tank set (score 46.08).
++Bot 'Thibault' keeps item 14777 (Ravager's Shield): protection gear for its Tank set (score 36.36).
++Bot 'Hadrian' still holds guide route 'Leveling Guides\Classic (1-70)\Eastern Kingdoms\Burning Steppes (15-70)' inside instance map 34 at step 198/224 (LFG state 'dungeon')
++Bot 'Thibault' keeps item 1608 (Skullcrusher Mace): protection gear for its Tank set (score 37.33).
++Bot 'Thibault' still holds guide route 'Leveling Guides\Legion (10-70)\Warlock\Warlock Intro & Artifacts' inside instance map 34 at step 212/212 (LFG state 'dungeon')
++Bot 'Jeremiah' keeps item 781 (Stone Gnoll Hammer): protection gear for its Tank set (score 5.20).
++Bot 'Kuthbert' still holds guide route 'Leveling Guides\Legion (10-70)\Warlock\Warlock Intro & Artifacts' inside instance map 34 at step 212/212 (LFG state 'dungeon')
++Bot 'Jeremiah' still holds guide route 'Leveling Guides\Legion (10-70)\Warlock\Warlock Intro & Artifacts' inside instance map 34 at step 212/212 (LFG state 'dungeon')
++Bot 'Trailbot' is not a dungeon-queue candidate: dead.
++Bot 'Hadrian' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++Bot 'Kuthbert' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++Bot 'Thibault' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++Bot 'Jeremiah' is not a dungeon-queue candidate: it is in a group (a join would queue the whole group).
++Bot 'Trailbot' is already in LFG state dungeon (5); not joining again.
++Bot 'Hadrian' is already in LFG state dungeon (5); not joining again.
++Bot 'Kuthbert' is already in LFG state dungeon (5); not joining again.
++Bot 'Thibault' is already in LFG state dungeon (5); not joining again.
++Bot 'Jeremiah' is already in LFG state dungeon (5); not joining again.
++Bot 'Trailbot' is alive again in the dungeon run of group Party-0-000000000001
++Bot 'Trailbot' repaired damaged equipment
++Bot 'Trailbot' still holds guide route 'Leveling Guides\Classic (1-70)\Eastern Kingdoms\Blasted Lands (15-70)' inside instance map 34 at step 232/256 (LFG state 'dungeon')
++Bot 'Trailbot' finished guide step 1 ('objective') - the run moves to the next step the guide names
++Bot 'Trailbot' skips guide step 1 ('talk' 'Rifle Commander Coe'): the run does not take the guide's quests - the step is done as far as the run is concerned
++Bot 'Trailbot' skips guide step 1 ('accept' 'The Good Ol' Switcheroo'): the run does not take the guide's quests - the step is done as far as the run is concerned
++Bot 'Trailbot' walks the party to guide step 1 ('objective', objective floor 1) at (145.5, 0.7) - 79 yd to go (1 step(s) of the guide's order followed so far)
++Bot 'Trailbot': the run's party is gathered - 5 of 5 member(s) within 30 yd (map 34, pack none)
++Bot 'Trailbot' [voidspark] was out of melee for 0.2 s of 6.0 s in combat (1 close(s) on 'Shifty Thief')
