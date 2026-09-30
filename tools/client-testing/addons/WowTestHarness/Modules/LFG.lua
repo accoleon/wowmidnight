@@ -602,11 +602,34 @@ local QUEUE_ROOTS = { "ScenarioQueueFrame", "LFGQueueFrame", "GroupFinderFrame",
 -- height over UIParent's, READ rather than assumed, and it is printed beside every coordinate so a
 -- driver can tell a real factor of 1 from an unreadable one. Verified on this Xvfb setup, where the
 -- game window fills the screen; a windowed client would need the factor re-measured.
+-- A taint-safe positive number from an API getter: a 12.1 client value can be *secret*, and even
+-- comparing one throws once execution is tainted, so the test lives inside the pcall as well.
+local function positiveNumber(fn)
+	local ok, v = pcall(fn)
+	if not ok then return nil end
+	local ok2, good = pcall(function() return type(v) == "number" and v > 0 end)
+	if ok2 and good then return v end
+	return nil
+end
+
+-- The screen the client actually renders, which is what `client.sh click`/xdotool address.
+-- `GetScreenHeight()` is the render (swapchain) height - 720 on the measured client, which is exactly
+-- what made the correction x0.9375 = 720/768. `GetPhysicalScreenSize()` is only the FALLBACK: it names
+-- the *display*, and under sway/Wayland that can be the host monitor, which would give a wrong factor.
 local function screenScale()
 	local uiH = select(2, pcall(function() return UIParent:GetHeight() end)) or 0
-	local ok, sh = pcall(function() return select(2, GetPhysicalScreenSize()) end)
-	if ok and type(sh) == "number" and sh > 0 and uiH > 0 then return sh / uiH, sh, uiH end
-	return nil, nil, uiH
+	local sh = positiveNumber(function() return GetScreenHeight() end)
+	local src = "GetScreenHeight()"
+	if not sh then
+		sh = positiveNumber(function() return select(2, GetPhysicalScreenSize()) end)
+		src = "GetPhysicalScreenSize()"
+	end
+	local ok, factor = pcall(function() return sh / uiH end)
+	if ok then
+		local ok2, good = pcall(function() return type(factor) == "number" and factor > 0 end)
+		if ok2 and good then return factor, sh, uiH, src end
+	end
+	return nil, sh, uiH, nil
 end
 
 local function screenRect(f)
@@ -700,6 +723,15 @@ end
 WTH.RegisterCommand("queue", "locate the Dungeon Finder controls (names + screen-space rects to click)", function(arg)
 	local wanted = tonumber(string.match(tostring(arg or ""), "%d+"))
 	WTH.Print("queue: looking for the Dungeon Finder controls" .. (wanted and (" (target dungeon id " .. wanted .. ")") or ""))
+	-- The conversion is printed with BOTH inputs, so a run shows the factor instead of it resting on
+	-- arithmetic: on the measured client this line reads factor=0.9375 (UIParent 768 / screen 720).
+	local factor, sh, uiH, src = screenScale()
+	if factor then
+		WTH.Print(string.format("queue: UI->screen factor=%.4f (UIParent:GetHeight()=%s / screen height %s via %s)",
+			factor, tostring(uiH), tostring(sh), src))
+	else
+		WTH.Print(string.format("queue: UI->screen factor=? (UIParent:GetHeight()=%s, no screen height readable) - every coordinate below is UI units, not screen pixels", tostring(uiH)))
+	end
 	local foundRoot = false
 	for _, name in ipairs(QUEUE_ROOTS) do
 		local root = _G[name]
