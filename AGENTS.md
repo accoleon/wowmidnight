@@ -85,11 +85,11 @@ several turns as "Open for your call: …" instead of being re-posed, which is e
 exists to prevent. A deferred choice stays in the *next* round with its reason attached, and the ledger
 tracks each as presented / answered / deferred so no choice is ever restated as if still open.
 
-## State (2026-09-29)
+## State (2026-09-30)
 
-The series is **236 patches** at `bots` `16489982b9`, published and committed here, and still applies
+The series is **248 patches** at `bots` `ef730357f2`, published and committed here, and still applies
 cleanly to `origin/master` (`edabc454d0`; the local `master` is level with it). The live image and
-worldserver run `TrinityCore rev. 16489982b995` (bots branch, promoted 2026-09-29 night) — that master plus the whole series. The batch last
+worldserver run `TrinityCore rev. ef730357f27d` (bots branch, promoted 2026-09-30) — that master plus the whole series. The batch last
 promoted (2026-09-29 night, `bots` = **236 patches** at `16489982b9`): **the frost proc stream's stages
 C+D (0232-0236: the Icicles/Freezing/Shatter scripts and bindings, the tick, the mastery mods, the spec-64
 ladder rows), the heal guard + holy-paladin ladder rows with the now-read `Bot.Heal.Enabled` (0231), the
@@ -116,8 +116,8 @@ boot applied that batch's world/characters SQL (see the Database row).
 
 | Component | Status |
 |---|---|
-| Source (`trinitycore/`) | ✅ `origin/master` `edabc454d0`; framework on `bots` `16489982b9`, a **236-patch** series that applies cleanly |
-| Image / live `worldserver` | ✅ `trinitycore/trinitycore:local`, rebuilt and re-stood 2026-09-29 night from the series (`bots` `16489982b9`); the live banner reads `TrinityCore rev. 16489982b995` (bots branch) — **image == live == that rev**, `RestartCount 0` on both trinitycore services, which now carry **`restart: always`** so a dockerd kill revives them (see Traps) |
+| Source (`trinitycore/`) | ✅ `origin/master` `edabc454d0`; framework on `bots` `ef730357f2`, a **248-patch** series that applies cleanly |
+| Image / live `worldserver` | ✅ `trinitycore/trinitycore:local`, rebuilt and re-stood 2026-09-30 from the series (`bots` `ef730357f2`, patches 0240-0248: the resurrection assistant, the pathfinder budget, the out-of-instance guide guard); the live banner reads `TrinityCore rev. ef730357f27d` (bots branch) — **image == live == that rev**, `RestartCount 0` on both trinitycore services, which now carry **`restart: always`** so a dockerd kill revives them (see Traps) |
 | Per-slice stacks (parallel agents) | ✅ `./stack.sh` + `./dev-loop.sh --stack` + `./work.sh integrate\|promote` (`docs/dev-stacks.md`) — portless, btrfs-reflinked DB clones |
 | Client slice | ✅ a slice can run a **headless game client** on its own server (item 190/192; `skill://wow-client-slice`) |
 | Client-data queries | ✅ `dev-tools/wowdb2` + the `wow_db2` tool: 374 DB2 layouts, drift-checked |
