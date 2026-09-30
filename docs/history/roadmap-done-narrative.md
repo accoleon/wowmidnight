@@ -4124,3 +4124,11 @@ the column - so a restart during the rebuild would crash-loop it, where the row 
 rotations. Isolated, that hazard is a diagnosis rather than a mystery, and the live check afterwards
 was the point of the split: `bot_rotation_strategies` is 9 columns, the boot still reads
 `53 DSL ladder(s) of 629 rule(s) and 0 refused`, and `RestartCount` stayed 0 on both services.
+
+**The five calls, vetted.** The design was chosen under the autonomy mandate and then put in front of
+the user as a digest after the promote - all five confirmed what had landed: the `taunt` token (the
+grammar answer), the one documented monk id (the class discovery cannot reach), the ladder naming the
+enchant spell (the imbue, where the data has no relation to discover), the 23-ladder placement, and the
+full `peel_taunt` retirement. Worth recording *why* the digest was needed at all: two of the five are
+places where the instruction ("discover it, like Resurrect"; "discover from spell effect") and the
+client data disagreed, and the measurement - not preference - is what decided them.
