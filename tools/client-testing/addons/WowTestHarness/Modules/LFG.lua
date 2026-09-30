@@ -567,3 +567,117 @@ WTH.RegisterCommand("lfg", "immediate one-shot LFG probe (prints the role chain 
 	local ok, payload = WTH.Persist("manual-probe")
 	if ok then WTH.Print("persisted json bytes: " .. tostring(#payload)) end
 end)
+
+
+-------------------------------------------------------------------------------
+-- /wth queue [<dungeonId>] - locate the Dungeon Finder controls
+--
+-- Why (roadmap items 258/259, measured in slice `queuepath` 2026-09-30): the finder was never broken -
+-- the *click* was.  A real click at `ScenarioQueueFrameFindGroupButton`'s measured centre queues on the
+-- first try (`CMSG_DF_JOIN ... roles: 5, Dungeons: 1` -> `joined (player) ... Dungeons (1): 1`), while a
+-- derived rule off by 16 px (7 px above the button's top edge) produced *no packet at all* - and the
+-- client keeps the previous session's dungeon tick through `/reload`, so a queue can inherit a stale
+-- selection (item 256's first join went out with two dungeons).
+--
+-- This command therefore *reports*, it does not click: the harness cannot press Blizzard's protected
+-- buttons, but it can say exactly where they are.  Every rect is converted to **screen** pixels - the
+-- space `./client.sh <slice> click x y` and a capture both use, which slice `queuepath` measured to be
+-- 1:1 (`GetCursorPosition()` at X(900,600) returned UI(960,128) with UIParent 1365.3x768) - with
+--   screen_x = ui_left / scale            (scale = UIParent:GetEffectiveScale())
+--   screen_y_top = (UIParent:GetHeight() - ui_top) / scale
+-- and a bottom crop of the window (1280x705 on a 1280x720 screen in x11) cannot move a coordinate.
+-- NOTE: every string operation below is the `string.*` function form on purpose - this client gives
+-- string *values* no methods at all (measured: `("AB"):find` raises "attempt to call a nil value").
+--
+-- The agent then clicks the reported centre: untick any checked row, tick the one dungeon, press Find
+-- Group.  Nothing here is protected, so it is safe to run at any time.
+local QUEUE_ROOTS = { "ScenarioQueueFrame", "LFGQueueFrame", "GroupFinderFrame", "PVEFrame" }
+
+local function uiScale()
+	local ok, s = pcall(function() return UIParent:GetEffectiveScale() end)
+	return (ok and tonumber(s)) or 1
+end
+
+-- The screen-space rect of a frame: x1, y1 (top), x2, y2 (bottom), or nil when it has no geometry.
+local function screenRect(f)
+	local ok, l, t, w, h = pcall(function() return f:GetLeft(), f:GetTop(), f:GetWidth(), f:GetHeight() end)
+	if not ok or not l or not t or not w or not h then return nil end
+	local s = uiScale()
+	local parentH = select(2, pcall(function() return UIParent:GetHeight() end)) or 0
+	local yTop = (parentH - t) / s
+	return l / s, yTop, (l + w) / s, yTop + h / s
+end
+
+local function frameFact(f)
+	local name = (pcall(function() return f:GetName() end) and f:GetName()) or "?"
+	local kind = (pcall(function() return f:GetObjectType() end) and f:GetObjectType()) or "?"
+	local text = ""
+	local ok, t = pcall(function() return f:GetText() end)
+	if ok and type(t) == "string" then text = t end
+	local checked, enabled = "", ""
+	local okc, c = pcall(function() return f:GetChecked() end)
+	if okc then checked = tostring(c) end
+	local oke, e = pcall(function() return f:IsEnabled() end)
+	if oke then enabled = tostring(e) end
+	local shown = ""
+	local oks, sh = pcall(function() return f:IsShown() end)
+	if oks then shown = tostring(sh) end
+	local x1, y1, x2, y2 = screenRect(f)
+	if not x1 then return nil end
+	return string.format("%s [%s] text=%q checked=%s enabled=%s shown=%s screen=%d,%d-%d,%d  centre=%d,%d",
+		name, kind, text, checked, enabled, shown, math.floor(x1), math.floor(y1), math.floor(x2), math.floor(y2),
+		math.floor((x1 + x2) / 2), math.floor((y1 + y2) / 2))
+end
+
+-- Walk a frame tree breadth-first and print what a click could land on.  Bounded on purpose: a
+-- depth-first walk of the whole UI is slow and noisy, and every control this workflow needs (the
+-- dungeon rows, the role buttons, Find Group) is within a few levels of the queue frame.
+local function dumpTree(root, maxNodes, maxDepth)
+	local out, queue, seen = 0, { { root, 0 } }, 0
+	while #queue > 0 and out < maxNodes do
+		local node = table.remove(queue, 1)
+		local f, depth = node[1], node[2]
+		seen = seen + 1
+		local line = frameFact(f)
+		if line then
+			WTH.Print(string.format("  %s%s", string.rep("  ", depth), line))
+			out = out + 1
+		end
+		if depth < maxDepth then
+			local n = select(2, pcall(function() return f:GetNumChildren() end)) or 0
+			for i = 1, math.min(tonumber(n) or 0, 40) do
+				local ok, child = pcall(function() return select(i, f:GetChildren()) end)
+				if ok and child then queue[#queue + 1] = { child, depth + 1 } end
+			end
+		end
+	end
+	return out, seen
+end
+
+WTH.RegisterCommand("queue", "locate the Dungeon Finder controls (names + screen-space rects to click)", function(arg)
+	local wanted = tonumber(string.match(tostring(arg or ""), "%d+"))
+	WTH.Print("queue: looking for the Dungeon Finder controls" .. (wanted and (" (target dungeon id " .. wanted .. ")") or ""))
+	local foundRoot = false
+	for _, name in ipairs(QUEUE_ROOTS) do
+		local root = _G[name]
+		if type(root) == "table" then
+			foundRoot = true
+			WTH.Print(string.format("-- %s (shown=%s)", name, tostring(select(2, pcall(function() return root:IsShown() end)))))
+			local out, seen = dumpTree(root, 60, 6)
+			WTH.Print(string.format("   %d clickable-ish node(s) printed of %d visited", out, seen))
+		end
+	end
+	if not foundRoot then
+		WTH.Print("queue: none of " .. table.concat(QUEUE_ROOTS, ", ") .. " exist yet - open the Dungeon Finder first")
+		return
+	end
+	-- The one control whose name slice `queuepath` verified: report it explicitly even if the walk
+	-- above missed it (it lives outside some of the roots on this client).
+	local button = _G["ScenarioQueueFrameFindGroupButton"]
+	if button then
+		WTH.Print("queue: ScenarioQueueFrameFindGroupButton -> " .. (frameFact(button) or "no geometry"))
+	else
+		WTH.Print("queue: ScenarioQueueFrameFindGroupButton not found (is the Specific Dungeons list open?)")
+	end
+	WTH.Print("queue: click a reported centre with './client.sh <slice> click <x> <y>' (screen space, 1:1 with a capture)")
+end)

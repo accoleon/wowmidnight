@@ -132,23 +132,41 @@ def client_area_from_config(path: str = "/game/_retail_/WTF/Config.wtf"):
     return (int(m.group(1)), int(m.group(2))) if m else None
 
 
-def verdict(parsed: dict, expected: str, client_area=None):
+def verdict(parsed: dict, expected: str, client_area=None, mode: str = "sway"):
     if parsed is None:
         return {"found": False, "exact": False}
     want_w, want_h = (int(v) for v in expected.lower().split("x"))
     win, scr = parsed["window"], parsed["screen"]
     undecorated = win["decorations"] is False          # absent is not False, by design
-    client_ok = client_area == (want_w, want_h)
+    # X11 with no window manager (the `headless`/`visible` modes) is a special case, measured in slice
+    # `queuepath` on 2026-09-30: the game sizes its *windowed* window to the screen minus its own
+    # caption allowance (1280x705 on a 1280x720 Xvfb), and because the capture is **1:1** - a real
+    # cursor at X(900,600) maps to UI(960,128) with UIParent 1365.3x768, i.e. screen == image - the
+    # missing 15 rows are a *bottom crop*, not a scale: they cannot move a coordinate, and a click at
+    # the button's measured centre queues on the first try (`CMSG_DF_JOIN ... Dungeons: 1`).  `GxMaximize`
+    # cannot help here (there is no WM to honour it) and the client writes no `GxWindowedResolution`, so
+    # the old rule called a truthful measurement a failure and every `shot`/`click` needed `--force`.
+    x11 = mode == "x11"
+    crop_bottom = max(0, want_h - win["height"]) if win["width"] == want_w else 0
+    client_ok = client_area == (want_w, want_h) or (x11 and client_area is None and win["width"] == want_w)
     checks = {
+        "width_is_expected": win["width"] == want_w,
         "size_is_expected": win["width"] == want_w and win["height"] == want_h,
         "origin_is_0_0": win["x"] == 0 and win["y"] == 0,
         "undecorated_measured": undecorated,
         "screen_is_expected": scr["width"] == want_w and scr["height"] == want_h,
         "client_reports_expected": client_ok,
     }
+    # `size_is_expected` keeps its old meaning (exact width *and* height); the verdict adds the one
+    # case where a shorter window is harmless, and only in x11, only at the origin, and only ever a
+    # bottom crop.
+    exact = all(checks[k] for k in ("width_is_expected", "origin_is_0_0", "undecorated_measured",
+                                    "screen_is_expected", "client_reports_expected")) and (
+        checks["size_is_expected"] or (x11 and crop_bottom > 0))
     return {
         "found": True,
-        "exact": all(checks.values()),
+        "exact": exact,
+        "crop_bottom": crop_bottom,
         "expected": f"{want_w}x{want_h}",
         "client_reports": list(client_area) if client_area else None,
         "decoration_skew": [win["x"], win["y"]],
@@ -269,6 +287,19 @@ def selftest() -> int:
     if v3["exact"] or v3["decoration_skew"] != [0, 24]:
         fails.append(f"X11 titlebar should fail with skew [0,24], got {v3}")
 
+    # X11 crop (slice queuepath's measurement): 1280x705 at 0,0, undecorated, screen 1280x720 and no
+    # GxWindowedResolution is exact *in x11* and reports the crop; the same window with a titlebar
+    # offset, or in sway mode, must still fail.
+    crop = parse_x11({"X": "0", "Y": "0", "WIDTH": "1280", "HEIGHT": "705"},
+                     {"width": 1280, "height": 720}, {"abs_x": 0, "abs_y": 0, "width": 1280, "height": 705})
+    v_crop = verdict(crop, "1280x720", None, "x11")
+    if not v_crop["exact"] or v_crop["crop_bottom"] != 15:
+        fails.append(f"an x11 bottom crop must be exact with crop_bottom 15, got {v_crop}")
+    if verdict(crop, "1280x720", None, "sway")["exact"]:
+        fails.append("a 1280x705 window must not be exact in sway mode")
+    if verdict(crop, "1280x720", (1220, 686), "x11")["exact"]:
+        fails.append("a crop must not excuse a client that reports a different area")
+
     for f in fails:
         print("FAIL:", f, file=sys.stderr)
     print("selftest:", "ok" if not fails else f"{len(fails)} failure(s)")
@@ -283,7 +314,7 @@ def main() -> int:
     expected = "1280x720" if "--expected" not in args else args[args.index("--expected") + 1]
     cfg = "/game/_retail_/WTF/Config.wtf" if "--config" not in args else args[args.index("--config") + 1]
     parsed = probe_sway() if mode == "sway" else probe_x11()
-    out = verdict(parsed, expected, client_area_from_config(cfg))
+    out = verdict(parsed, expected, client_area_from_config(cfg), mode)
     out["mode"] = mode
     if parsed:
         out["window"] = parsed["window"]
