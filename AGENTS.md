@@ -452,6 +452,18 @@ the run silently uses the proximity pack finder and is not the live stack's beha
   durable while nobody edits the older file that creates the table (the retirement of that pair therefore
   needed a second, new-named migration, `2026_09_30_25`), and annotating an applied migration is a **live
   edit** - put the note in the newer file, in `AGENTS.md`, or nowhere.
+
+  **Consequence, and the rule it forces (2026-09-30).** The three annotations this session put in
+  `local_sql_fixes/characters/2026_09_25_00…`/`_89`/`_90` are now the bytes the DB has recorded, so they
+  will not run again - and they were **left in place deliberately**: reverting them would re-apply them,
+  `CREATE TABLE IF NOT EXISTS bot_rotation`/`bot_rotation_condition` would silently resurrect both tables,
+  and no recorded migration would drop them again (a drop only helps against a re-apply that comes *after*
+  it; `_24`/`_25` are recorded with unchanged content and will not re-run). So: **any future edit to an
+  applied migration has to ship with a NEW drop id in the same landing** - by construction, not as a
+  preference. One sentence in `2026_09_29_90`'s header is consequently stale (`bot_rotation` and
+  `bot_rotation_condition` were dropped by `2026_09_30_25`, not `_24`); the truth is here and in `_25`'s own
+  header, and it is not worth a third migration plus a promote to correct a comment in a file nobody should
+  trust for this question.
   2026-09-29: item 221's strategy schema sat inside `2026_09_25_00_characters_bot_rotation.sql` (which
   declares itself safe to re-apply, and is) until the promotion preflight read it, and the worldserver would
   have crash-looped on `Unknown column 'strategy'`; it now lives in `2026_09_29_89_…`, which sorts after the
