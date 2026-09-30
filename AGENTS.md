@@ -230,7 +230,7 @@ scripts by hand:
 It owns `stacks/<slice>/tree` (never `trinitycore/`), builds with `./dev-loop.sh --stack` through the
 `wow_stack` tool (`new|status|build|logs|console|db|bots|exec|up|down|rm|live|template`), drives the
 client with `wow_client`, verifies from live logs/console/client pixels, commits in the worktree and
-tears down (branch, logs and client evidence survive). Model+effort: `modelRoles.wow-slice` in
+tears down (branch, logs and client evidence survive). **One slice per item owns its acceptance** (user, 2026-09-30): the live acceptance run ships *inside* the same slice that writes the code - never as a separate verification pass - and a fixture that fails once is recorded as unverified and parked rather than chased. The rule exists because the alternative cost 3-4 slice passes per item, with the fixture (not the code) the usual blocker. Model+effort: `modelRoles.wow-slice` in
 `.omp/config.yml` = `deepseek/deepseek-flash:low`. It never runs `./work.sh`, never the live
 `docker-compose.yml`, and uses `stack.sh template` only when asked (it stops the live worldserver
 ~20 s). Definition `.omp/agents/wow-slice.md`, tool `.omp/tools/wow_stack.ts`.
