@@ -70,18 +70,11 @@ task:
   # already own a worktree, a reflinked `characters` DB and portless containers, which isolation cannot
   # provide.
   #
-  # **MEASURED 2026-09-30 (the round-G trial, first spawn of the session): the `auto` backend fails
-  # outright in this repo, in 7.3 s, before materializing anything** — `FICLONE
-  # /home/accoleon/wowmidnight/mysql/auto.cnf -> /home/accoleon/.omp/wt/<id>/m/mysql/auto.cnf:
-  # Permission denied (os error 13)`. The tree is on btrfs (so `auto` resolves to a btrfs/reflink
-  # clone) and the copy walks the **gitignored** runtime trees — `mysql/` (2.8 GB, uid 999, files
-  # `0640` root-side, i.e. unreadable to the agent user: `head -c1 mysql/auto.cnf` → EACCES), `data/`
-  # 30 GB, `client/` 127 GB, `logs/` 5.7 GB. A reflink needs read permission on every source file, and
-  # the copy is not gitignore-aware, so `isolated: true` is **currently unusable** here. Candidates,
-  # pending the user's call: `isolation.backend: overlayfs` (kernel overlay — CoW without per-file
-  # copy, so the unreadable datadir is never opened) with a retest; or disabling `task.isolation` and
-  # keeping the hand-coordination rule for `tools/**`/`dev-tools/**`. Do not "fix" it by making the
-  # MySQL datadir readable — it is a live MySQL 8 datadir owned by the container's uid 999.
+  # **MEASURED 2026-09-30 (the round-G trial and its two retests): `isolated: true` does not work in
+  # this checkout yet** — see the `isolation.backend` block below the `task:` block for the three
+  # attempts, the exact FICLONE error and the two real fixes (both outside a config edit). Until one of
+  # them lands: do not spawn `isolated: true`, and keep the hand rule for `tools/**`/`dev-tools/**`
+  # (a subagent that needs such a change hands back a diff instead of editing the shared checkout).
   isolation:
     enabled: true
     merge: patch
@@ -89,15 +82,26 @@ task:
     commits: generic
 
 # Task isolation's **backend** (`isolated: true`; the decided class and the `enabled`/`merge`/`apply`
-# switches live in the `task.isolation` block above). `auto` resolves to a btrfs/reflink clone of the
-# whole checkout here — and the checkout copy is not gitignore-aware, so it walks the ~165 GB of
-# gitignored runtime trees and dies in 7.3 s on `FICLONE mysql/auto.cnf: Permission denied` (the live
-# MySQL 8 datadir is uid 999, files mode 0640). `overlayfs` materializes CoW without copying files, so
-# neither that datadir nor the large ignored trees are ever opened. Measured on this host: overlay in an
-# unprivileged user namespace works (`unshare -rm … mount -t overlay overlay …` → OK;
-# `kernel.unprivileged_userns_clone = 1`), and `fusermount3` is present (`fuse-overlayfs` is not, so the
-# kernel path is the one that has to work). Switched 2026-09-30 on the user's digest answer
-# ("Switch to overlayfs and retest").
+# switches live in the `task.isolation` block above).
+#
+# **MEASURED 2026-09-30: isolation does not work in this checkout yet, for a reason no backend setting
+# fixes.** Three spawns: (1) `auto` → `FICLONE …/mysql/auto.cnf: Permission denied` in 7.3 s; (2) after
+# the switch was written in the wrong place (under `task.isolation`, where the schema has no `backend`
+# key, so it ran `auto` again) → the same error in 8.6 s, which is the misconfiguration, not a verdict;
+# (3) with `cfg://isolation/backend` reading back `overlayfs` → **the same FICLONE error in 8.9 s**,
+# i.e. the PAL resolved past the overlay hint and cloned file-by-file again ("walking the candidate
+# list when a backend is unavailable").
+#
+# The obstacle is the *source*: the mirror copy is not gitignore-aware, so it walks the whole checkout,
+# and `mysql/` is a live MySQL 8 datadir (uid 999, mode 0640, gid `adm` — this user is not in `adm`, so
+# `head -c1 mysql/auto.cnf` → EACCES) while the other ignored runtime trees are `client/` 127 GB,
+# `data/` 30 GB, `logs/` 5.7 GB. The repo root is **not** a btrfs subvolume (`btrfs subvolume show .`:
+# "Not a Btrfs subvolume"), so no subvolume-snapshot backend applies, and no exclude/skip knob exists
+# in the settings schema. Real fixes, both outside a config edit: make the datadir readable (root:
+# `usermod -aG adm accoleon` — but the copy then still walks ~165 GB of ignored trees per spawn), or
+# move the runtime trees out of the checkout and mount them where the compose files expect them.
+# Until one of those lands, treat `isolated: true` as unavailable and keep the hand rule for
+# `tools/**`/`dev-tools/**` (a subagent that needs such a change hands back a diff).
 isolation:
   backend: overlayfs
 
