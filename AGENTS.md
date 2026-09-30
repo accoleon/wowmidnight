@@ -16,7 +16,13 @@ and traps — is verbatim in [`docs/history/`](docs/history/) (`framework-log.md
 *how* a decision was reached. The reference tables are skills (below), read on demand. Tool guides:
 [`docs/build-tooling.md`](docs/build-tooling.md), [`docs/dev-stacks.md`](docs/dev-stacks.md),
 [`docs/bot-questing-strategy.md`](docs/bot-questing-strategy.md),
-[`docs/bot-autogearing.md`](docs/bot-autogearing.md). `third-party-cores/` = the read-only reference
+[`docs/bot-autogearing.md`](docs/bot-autogearing.md).
+**`bot_rotations_dsl/` = the authored source of the bot rotation strategies** (user steering 2026-09-30):
+one `<strategy>/<spec>_<slug>.dsl` file per `bot_rotation_strategies` row — header directives carry the
+row's combat policy, then the ladder in the rotation DSL, whose **grammar is the executable
+`tools/voidspark-compiler/dslcheck.py`** — compiled into SQL by `tools/rotation-dsl/compile_dsl.py`, so a
+tuning edit is a file edit and only a *new gate* is a C++ change; its README has the layout, the pipeline
+and the import rules. `third-party-cores/` = the read-only reference
 mines (proprietary repacks, third-party forks), and their write-ups are
 `docs/third-party-cores/*-findings.md`; refresh the checkouts with the
 **`wow-update-third-party-cores` tool** (`.omp/tools/wow-update-third-party-cores.ts` - it fetches
