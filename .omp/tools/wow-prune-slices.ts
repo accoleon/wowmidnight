@@ -15,14 +15,15 @@
  *   * with `apply: true`, `git branch -D` the branches that passed.
  *
  * It never touches `bots` or `master`, never removes a stack (an exited stack's containers and
- * datadir are `./stack.sh rm <name>`'s job - this only *reports* them, plus the orphaned `stacks/`
- * directories that have no `.env`), and defaults to a report: nothing is deleted unless asked.
+ * datadir are `./stack.sh rm <name>`'s job - this only *reports* them, plus the orphaned
+ * `stacks/active/` directories that have no `.env`), and defaults to a report: nothing is deleted
+ * unless asked.
  *
  *   op=report (default)  classify every `slice/*` branch + list stale stacks/orphans
  *   op=prune             delete the branches that passed the test
  *
  * The archived `stacks/*-logs-*` directories are the durable record - keep them; this tool does not
- * touch them.
+ * touch them, and they live outside `stacks/active/`, the only directory a stack teardown walks.
  */
 
 import type { CustomToolFactory } from "@oh-my-pi/pi-coding-agent";
@@ -55,7 +56,7 @@ const factory: CustomToolFactory = (pi) => {
       "slice/<name>` marks `+` has its subject in `bots`' own log; branches checked out in a " +
       "worktree or owned by a running stack are never touched, and `bots`/`master` are out of " +
       "scope. `op=report` (the default) only classifies; `op=prune` deletes. Stacks themselves are " +
-      "`./stack.sh rm`'s job - this reports the exited ones and the orphaned `stacks/` dirs.",
+      "`./stack.sh rm`'s job - this reports the exited ones and the orphaned `stacks/active/` dirs.",
     parameters: pi.zod.object({
       op: pi.zod
         .enum(["report", "prune"])

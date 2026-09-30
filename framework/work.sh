@@ -5,37 +5,44 @@
 #
 #   * trinitycore/ stays the thing that is fast-forwarded: the `bots` branch is
 #     rebased onto origin/master, never merged.
-#   * local_sql_fixes/cpp/bots.bundle is the *shipped* artifact: a thin git
-#     bundle of $UPSTREAM..bots - the real branch, not a patch series. The
-#     project repo tracks it because trinitycore/ is gitignored and its only
-#     remote is upstream, and docker/Dockerfile.trinitycore fetches it at build
-#     time. Being a branch, squash/rebase/drop/rename are ordinary git
-#     operations: there is no patch numbering to protect and no way for a
-#     refactor to leave add-then-remove churn in the history.
+#   * framework/bots.bundle is the *shipped* artifact: a thin git bundle of
+#     $UPSTREAM..bots - the real branch, not a patch series. The project repo
+#     tracks it because trinitycore/ is gitignored and its only remote is
+#     upstream, and docker/Dockerfile.trinitycore fetches it at build time. Being
+#     a branch, squash/rebase/drop/rename are ordinary git operations: there is
+#     no patch numbering to protect and no way for a refactor to leave
+#     add-then-remove churn in the history.
 #   * the branch is disposable working state; the bundle alone reproduces it.
+#   * every safeguard lives in ONE implementation, framework/lib/guards.mjs,
+#     shared with the `.omp` integration/promotion tools (which are thin adapters
+#     over it). That module needs `node` on PATH; a missing node FAILS a check
+#     loudly rather than passing it silently.
 #
-# Usage:
-#   ./work.sh start [--force]     create (seed from the bundle) or attach the branch
-#   ./work.sh status              branch vs origin/master, local edits, bundle drift
-#   ./work.sh check [--ref REF]   preflight: does the bundle's branch replay onto REF?
-#                                 (default origin/master; run in a throwaway worktree)
-#   ./work.sh rebase [args...]    fetch + rebase the branch onto origin/master
+# Usage (this script lives at framework/work.sh; run it from the repo root):
+#   ./framework/work.sh start [--force]     create (seed from the bundle) or attach the branch
+#   ./framework/work.sh status              branch vs origin/master, local edits, bundle drift
+#   ./framework/work.sh check [--ref REF]   preflight: is the bundle usable AND based on REF?
+#                                 (default origin/master; integrity + ancestry, no worktree.
+#                                  --rebase adds the distinct rebase check for a moved upstream)
+#   ./framework/work.sh rebase [args...]    fetch + rebase the branch onto origin/master
 #                                 (--continue/--abort/--skip pass straight through)
-#   ./work.sh publish [--dry-run] re-export bots.bundle from the branch
-#   ./work.sh integrate [branch...]   replay slice branches (default: every
-#                                 slice/*) onto `bots` in order, then publish -
-#                                 parallel implementation, serial integration
-#   ./work.sh promote [--check]   rebuild the local image and re-stand the LIVE
-#                                 stack (the only one publishing ports) so the
-#                                 game client runs the committed framework
-#   ./work.sh finish              go back to master (branch kept)
-#   ./work.sh log [args...]       git log --oneline of the framework commits
-#   ./work.sh help
+#   ./framework/work.sh publish [--dry-run] re-export bots.bundle from the branch
+#   ./framework/work.sh integrate [branch...]   replay slice branches onto `bots` in order,
+#                                 then publish - parallel implementation, serial integration.
+#                                 Default: the READY branches only (never every slice/*); a named
+#                                 branch that is in flight or already integrated is refused.
+#   ./framework/work.sh promote [--check]   rebuild the local image and re-stand the LIVE
+#                                 stack (the only one publishing ports) so the game client
+#                                 runs the committed framework. Refuses on the conf-key,
+#                                 migration-id, sql-mount and live-surface hazards.
+#   ./framework/work.sh finish              go back to master (branch kept)
+#   ./framework/work.sh log [args...]       git log --oneline of the framework commits
+#   ./framework/work.sh help
 #
 # Typical loop:
-#   ./work.sh start
+#   ./framework/work.sh start
 #   ... edit, git -C trinitycore add -A, git -C trinitycore commit ...
-#   ./work.sh publish && ./build-trinitycore.sh
+#   ./framework/work.sh publish && ./build-trinitycore.sh
 #
 # Environment:
 #   SRC        TrinityCore checkout (default: <repo>/trinitycore)
@@ -45,17 +52,35 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 SRC="${SRC:-$ROOT/trinitycore}"
 BRANCH="${BRANCH:-bots}"
 UPSTREAM="${UPSTREAM:-origin/master}"
 BUNDLE="${BUNDLE:-$SCRIPT_DIR/bots.bundle}"
+GUARDS="$SCRIPT_DIR/lib/guards.mjs"
 
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 log() { printf '\n=== %s ===\n' "$*"; }
 info() { printf '  %s\n' "$*"; }
 
 gitc() { git -C "$SRC" "$@"; }
+
+# The shared guards module is the single implementation of every safeguard (also used by the `.omp`
+# integration/promotion tools). node is therefore required, and its absence is a hard failure - a check
+# that cannot run must never look like a check that passed.
+guards() {
+    [ -f "$GUARDS" ] || die "the shared guards module is missing at $GUARDS"
+    command -v node >/dev/null 2>&1 || die "node is required for the framework guards (node $GUARDS)"
+    node "$GUARDS" "$@"
+}
+
+# Fail closed: the module announces EVERY run on stderr (`guards: <op> verdict=… blockers=…`). A missing
+# line means the gate never ran - the module path could not be loaded, `node` was shadowed by something
+# that exits 0, or the CLI entry check did not fire and main() never executed - and a gate that cannot run
+# must never look like one that passed. `guards` above dies for the first two; this covers the silent one.
+guards_ran() { # guards_ran <op> <captured output>
+    printf '%s\n' "$2" | grep -q "^guards: $1 verdict="
+}
 
 require_repo() {
     [ -d "$SRC/.git" ] || die "no git clone at $SRC"
@@ -79,48 +104,43 @@ bundle_in_sync() {
     [ -n "$head" ] && [ "$head" = "$(gitc rev-parse "$BRANCH" 2>/dev/null || true)" ]
 }
 
-# Does the published bundle sit on $1 (default $UPSTREAM) and replay onto it? This replaces the old
-# `apply-patches.sh --check`, which verified that the patch series applied to a ref - with one addition
-# the series did not need: a thin bundle carries the base it was exported against, so a `bots` that is
-# *behind* a moved upstream still rebases onto it cleanly and a rebase-only check would report OK while
-# the image was silently built from the old base (upstream's new commits missing). So the ref must be the
-# branch's base, and the rebase (which catches a conflicting *content* move) runs on top of that gate.
+# Does the published bundle sit on $1 (default $UPSTREAM) and replay onto it? The gate is the shared
+# module's `check`: bundle INTEGRITY (`git bundle verify` + `list-heads`) plus ANCESTRY (is the ref
+# already contained in the bundle's branch?). This replaces the old `apply-patches.sh --check`, which
+# verified that the patch series applied to a ref - with one addition the series did not need: a thin
+# bundle carries the base it was exported against, so a `bots` that is *behind* a moved upstream still
+# rebases onto it cleanly and a rebase-only check would report OK while the image was silently built from
+# the old base (upstream's new commits missing). So the ref must be the branch's base.
 #
-# The rebase runs in a THROWAWAY worktree, detached: no branch is moved, no ref is written, and the
-# checkout is left exactly as it was.
+# The old form of that gate ran a rebase in a THROWAWAY worktree unconditionally. Ancestry already implies
+# a rebase onto that ref is a no-op (the ref is an ancestor of the tip), so the worktree was provably
+# wasted in exactly the case it ran; the distinct, expensive question - "upstream genuinely moved, will the
+# rebase conflict?" - is `guards check --rebase`, run when ancestry fails or asked for explicitly.
 preflight_bundle() {
-    local ref="${1:-$UPSTREAM}" sha wt rc=0 refsha behind
-    [ -f "$BUNDLE" ] || { info "no bundle at $BUNDLE"; return 1; }
-    if ! gitc bundle verify "$BUNDLE" >/dev/null 2>&1; then
-        # The usual cause: the bundle is thin, and its prerequisite (the
-        # $UPSTREAM commit it was exported against) is not in this clone.
-        info "bundle unusable: $(gitc bundle verify "$BUNDLE" 2>&1 | tail -1)"
+    local ref="${1:-$UPSTREAM}"; shift || true
+    local out rc=0
+    out="$(guards check --ref "$ref" "$@" 2>&1)" || rc=$?
+    printf '%s\n' "$out"
+    [ "$rc" = 0 ] || return 1
+    guards_ran check "$out" || {
+        printf 'error: the guards module produced no verdict for check --ref %s - the gate did not run\n' "$ref" >&2
         return 1
-    fi
-    gitc fetch -q "$BUNDLE" "$BRANCH" >/dev/null 2>&1 || true
-    sha="$(bundle_head)"
-    gitc cat-file -e "$sha^{commit}" 2>/dev/null || { info "bundle tip $sha is not in $SRC"; return 1; }
-    # Resolve the ref to a sha *here*, in $SRC. Inside the worktree `HEAD` is the worktree's own
-    # detached HEAD - the bundle tip - so the `--ref HEAD` caller (build-trinitycore.sh) would rebase
-    # the tip onto itself and the check would pass unconditionally.
-    refsha="$(gitc rev-parse "$ref^{commit}" 2>/dev/null)" || { info "unknown ref '$ref'"; return 1; }
-    behind="$(gitc rev-list --count "$sha..$refsha" 2>/dev/null || echo 0)"
-    if [ "$behind" != 0 ]; then
-        info "the bundle's branch is $behind commit(s) behind $ref - run: ./work.sh rebase && ./work.sh publish"
+    }
+    return 0
+}
+
+# The promotion gate, same fail-closed rule. `--quiet` suppresses the report on success, never the
+# liveness line, so the recheck immediately before the rebuild can prove it ran.
+promote_gate() {
+    local out rc=0
+    out="$(guards promotion --check "$@" 2>&1)" || rc=$?
+    printf '%s\n' "$out"
+    [ "$rc" = 0 ] || return 1
+    guards_ran promotion "$out" || {
+        printf 'error: the promotion gate did not run (no guards liveness line)\n' >&2
         return 1
-    fi
-    wt="$(mktemp -d)"; rmdir "$wt"
-    if ! gitc worktree add -q --detach "$wt" "$sha" >/dev/null 2>&1; then
-        info "could not create a throwaway worktree for the preflight"
-        return 1
-    fi
-    if ! git -C "$wt" rebase "$refsha" >/dev/null 2>&1; then
-        rc=1
-        git -C "$wt" rebase --abort >/dev/null 2>&1 || true
-    fi
-    gitc worktree remove --force "$wt" >/dev/null 2>&1 || rm -rf "$wt"
-    gitc worktree prune >/dev/null 2>&1 || true
-    return $rc
+    }
+    return 0
 }
 
 require_clean() {
@@ -178,19 +198,21 @@ start)
 check)
     require_repo
     ref="$UPSTREAM"
+    rebase_flag=""
     while [ "$#" -gt 0 ]; do
         case "$1" in
         --ref) ref="${2:?--ref needs a value}"; shift 2 ;;
+        # the distinct, expensive check: replay the bundle's branch onto the ref in a throwaway worktree
+        --rebase) rebase_flag="--rebase"; shift ;;
         *) shift ;;
         esac
     done
-    if preflight_bundle "$ref"; then
-        printf 'OK: the bundle replays onto %s (%s, %s commit(s))\n' \
-            "$ref" "$(gitc rev-parse --short=12 "$(bundle_head)")" \
-            "$(gitc rev-list --count "$(bundle_head)" --not "$ref" 2>/dev/null || echo '?')"
-        exit 0
-    fi
-    die "the bundle does not replay onto $ref - rebase the branch onto it and ./work.sh publish"
+    # The gate is the shared module's, so this script and the agent tools cannot disagree about it: cheap
+    # integrity + ancestry (no worktree) by default, the "upstream genuinely moved" rebase check with
+    # --rebase. Its verdict is the exit code this command has always had.
+    # shellcheck disable=SC2086
+    preflight_bundle "$ref" $rebase_flag \
+        || die "the bundle does not replay onto $ref - rebase the branch onto it and ./framework/work.sh publish"
     ;;
 
 status)
@@ -307,6 +329,12 @@ publish)
         exit 0
     fi
 
+    # Pre-write gate, immediately before the file is replaced (a mutable condition - upstream can move
+    # between the plan and this line): the export is "$UPSTREAM..$BRANCH", so UPSTREAM must be contained
+    # in the branch, or the published bundle is built on a base upstream has already moved past.
+    preflight_bundle "$UPSTREAM" --of branch \
+        || die "the branch does not contain $UPSTREAM - run ./framework/work.sh rebase, then publish"
+
     log "Exporting $UPSTREAM..$BRANCH ($count commit(s)) to $(basename "$BUNDLE")"
     tmpdir="$(mktemp -d)"
     trap 'rm -rf "$tmpdir"' EXIT
@@ -329,15 +357,51 @@ publish)
 integrate)
     require_repo
     require_clean
-    gitc checkout -q "$BRANCH" 2>/dev/null || die "cannot check out '$BRANCH'"
 
-    order=()
+    # The target set and every gate come from the shared module (the same implementation the agent tools
+    # run): the READY branches by default - never every slice/*, whose blind replay of an in-flight slice
+    # is how this repo's own failures happened - or the named ones, each refused when it is in flight,
+    # already integrated or unknown. It also refuses a live-surface stray write and a framework bundle
+    # that does not replay onto upstream. The targets go through a file so the exit code survives: a
+    # process substitution would hide it and this command would proceed on a refusal.
+    names=""
     if [ "$#" -gt 0 ]; then
-        order=("$@")
-    else
-        mapfile -t order < <(gitc for-each-ref --sort=creatordate --format='%(refname:short)' 'refs/heads/slice/*')
+        names="$(printf '%s,' "$@")"
+        names="${names%,}"
     fi
-    [ "${#order[@]}" -gt 0 ] || die "no slice/* branches to integrate (or pass branch names)"
+    targets_file="$(mktemp)"
+    targets_err="$(mktemp)"
+    rc=0
+    if [ -n "$names" ]; then
+        guards integration --targets --branches "$names" > "$targets_file" 2> "$targets_err" || rc=$?
+    else
+        guards integration --targets > "$targets_file" 2> "$targets_err" || rc=$?
+    fi
+    cat "$targets_err" >&2
+    # Fail closed before anything is read from the list: without the liveness line the gate never ran, and
+    # an empty target file would otherwise be read as "nothing to integrate".
+    if ! guards_ran integration "$(cat "$targets_err")"; then
+        rm -f "$targets_file" "$targets_err"
+        die "the guards module produced no target list (integration --targets did not run)"
+    fi
+    if [ "$rc" != 0 ]; then
+        rm -f "$targets_file" "$targets_err"
+        die "refusing to integrate (the reasons are above)"
+    fi
+    rm -f "$targets_err"
+    order=()
+    mapfile -t order < "$targets_file"
+    rm -f "$targets_file"
+    [ "${#order[@]}" -gt 0 ] || {
+        log "Nothing to integrate"
+        info "no ready slice/* branch: every branch is in flight or already contained in $BRANCH"
+        info "name one explicitly to force it (./framework/work.sh integrate slice/<name>)"
+        exit 0
+    }
+
+    # Only now, with every gate passed, is anything moved: a refusal leaves the checkout exactly as it
+    # was (the gates above run before this checkout, not after it).
+    gitc checkout -q "$BRANCH" 2>/dev/null || die "cannot check out '$BRANCH'"
 
     before="$(gitc rev-parse --short HEAD)"
     for br in "${order[@]}"; do
@@ -368,29 +432,21 @@ promote)
     [ "${1:-}" = "--check" ] && check=1
     require_repo
 
-    log "Promotion state (the live stack is the only one that publishes ports)"
-    info "branch       : $(current_branch || echo detached) @ $(gitc rev-parse --short HEAD)"
-    if [ -f "$BUNDLE" ] && bundle_in_sync; then
-        info "bundle       : $(basename "$BUNDLE"), $(gitc rev-list --count "$UPSTREAM..$BRANCH") commit(s), tip $(gitc rev-parse --short=12 "$(bundle_head)")"
-    else
-        info "bundle       : DRIFT - the bundle does not match $BRANCH (run ./work.sh publish)"
-    fi
-    if preflight_bundle "$UPSTREAM"; then
-        info "preflight    : the bundle replays onto $UPSTREAM"
-    else
-        info "preflight    : FAILED - the bundle does not replay onto $UPSTREAM (rebase, publish)"
-    fi
-    img_bin=""; live_bin=""; ports=""; pool=""
-    img_bin="$(docker run --rm --entrypoint worldserver trinitycore/trinitycore:local --version 2>/dev/null | head -1 || echo 'image not built')"
-    live_bin="$(docker exec wowmidnight-worldserver /usr/local/bin/worldserver --version 2>/dev/null | head -1 || echo 'live stack not running')"
-    info "image binary : $img_bin"
-    info "live binary  : $live_bin"
-    [ "$img_bin" = "$live_bin" ] || info "drift        : the live stack is NOT running the image's binary (a dev-loop artifact) - promote replaces it"
-    ports="$(docker port wowmidnight-worldserver 2>/dev/null | tr '\n' ' ')$(docker port wowmidnight-bnetserver 2>/dev/null | tr '\n' ' ')"
-    info "live ports   : ${ports:-none published}"
-    pool="$(docker exec wowmidnight-db mysql -uroot -ptrinitycore -N -B characters -e 'SELECT COUNT(*) FROM characters WHERE online=1' 2>/dev/null || echo '?')"
-    info "live bots    : $pool online"
+    # Every promotion gate lives in the shared module (the same implementation the agent tools run): the
+    # framework bundle vs upstream, a dirty trinitycore/ tree, a live-surface stray write, the missing
+    # conf-key scan, the sql/updates id scan and the ./trinitycore/sql mount. It also prints the drift
+    # triple (branch tip / image banner / live banner), the live ports, the bots online and the
+    # RestartCount of the live containers. It refuses rather than reporting: a promotion is a build plus
+    # a live re-stand, and the checks exist because each one is a failure this repo has already paid for.
+    log "Promotion guards (the live stack is the only one that publishes ports)"
+    promote_gate \
+        || die "the promotion checks failed - fix what the report above names, then retry"
     [ "$check" = 1 ] && { info "--check: nothing rebuilt"; exit 0; }
+
+    # Mutable-condition recheck, immediately before the write operations: the tree, the live surface, the
+    # applied-migration rows and the live stack can all change between the report above and this line.
+    promote_gate --quiet \
+        || die "the promotion checks changed since the report above - fix what it names, then retry"
 
     log "Rebuilding the local image from the current tree"
     "$ROOT/build-trinitycore.sh"

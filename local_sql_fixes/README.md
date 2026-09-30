@@ -78,9 +78,9 @@ DELETE FROM characters.updates WHERE name = 'YYYY_MM_DD_NN_characters.sql';
 ## C++ changes
 
 Changes that SQL cannot express (currently the player bot framework) ship as
-`cpp/bots.bundle`, a thin git bundle of the local `bots` branch.
+`framework/bots.bundle`, a thin git bundle of the local `bots` branch.
 `docker/Dockerfile.trinitycore` fetches it and checks that branch out during the image
 build, so `trinitycore/` stays on vanilla upstream (and `./update-trinitycore.sh` can keep
 fast-forwarding `master`) while the branch it is developed on lives in the ignored nested
-clone and is only durable here. See `cpp/README.md` for the authoring/rebase workflow;
-`local_sql_fixes/cpp/work.sh check` is the preflight.
+clone and is only durable here. See `framework/README.md` for the authoring/rebase workflow;
+`framework/work.sh check` is the preflight.
