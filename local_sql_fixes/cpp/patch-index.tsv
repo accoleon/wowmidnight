@@ -243,3 +243,4 @@ number	subject	files	adds	dels	date	area	paths
 0242	[PATCH] Roadmap item 247: the slice's evidence (Stockade run: the battle-res raise, the accept, the in-place stand-up)	1	163	0	2026-09-29	docs/evidence/247-rez	docs/evidence/247-rez/EVIDENCE.md
 0243	[PATCH] Roadmap item 247: the out-of-combat raise landed too (the paladin's 7328 after the fight, at the corpse, no entrance line for either member)	1	28	12	2026-09-29	docs/evidence/247-rez	docs/evidence/247-rez/EVIDENCE.md
 0244	[PATCH] PathGenerator: a point path that ran to its budget is truncated, not broken	3	249	8	2026-09-29	-	docs/evidence/246-pathbudget/EVIDENCE.md src/server/game/Movement/PathGenerator.cpp src/server/game/Movement/PathGenerator.h
+0245	[PATCH] Bots: the resurrection decline is load-bearing, say so	1	12	0	2026-09-29	src/server/game/Bots	src/server/game/Bots/BotMgr.cpp

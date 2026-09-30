@@ -1,0 +1,36 @@
+From 0229edc2f7d766531b1a9de33a788945cc49a8a7 Mon Sep 17 00:00:00 2001
+From: omp <omp@local>
+Date: Tue, 29 Sep 2026 19:55:01 -0700
+Subject: [PATCH] Bots: the resurrection decline is load-bearing, say so
+
+WorldSession::HandleResurrectResponse bare-returns on the unpayable path without clearing the
+request, so this pre-check own ClearResurrectRequestData() is what stops an unanswerable request
+sitting pending for ever - and BotAI::HandleCorpseRecovery now holds any corpse whose bot has a
+pending request, so losing either half strands that bot in the instance.
+---
+ src/server/game/Bots/BotMgr.cpp | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/src/server/game/Bots/BotMgr.cpp b/src/server/game/Bots/BotMgr.cpp
+index b819cabe5f..5481360a9a 100644
+--- a/src/server/game/Bots/BotMgr.cpp
++++ b/src/server/game/Bots/BotMgr.cpp
+@@ -338,6 +338,18 @@ void BotMgr::AcceptResurrectRequest(Player* bot, WorldSession* session)
+     // is in progress. A request that charge cannot pay for is *declined* (the
+     // state a client reaches when its request timer expires) rather than held:
+     // the corpse rules must not wait behind a request that cannot be answered.
++    //
++    // Keep this test identical to the handler's own refusal
++    // (`WorldSession::HandleResurrectResponse`: `IsEncounterInProgress() &&
++    // !GetCombatResurrectionCharges()`) and do NOT narrow it - not to
++    // `caster->IsInCombat()`, not to "the caster is in the encounter". The
++    // handler bare-returns on that path *without* clearing the request, so a
++    // request it refuses would sit pending for ever with nothing able to answer
++    // it; the `ClearResurrectRequestData()` below is what closes that hole and
++    // is therefore load-bearing, not defensive. And it now has a second
++    // consequence: `BotAI::HandleCorpseRecovery` holds any corpse whose bot has
++    // a pending request, so a request that can never be answered strands that
++    // bot in the instance for good. Change either half only together.
+     if (caster)
+         if (InstanceScript* instance = caster->GetInstanceScript())
+             if (instance->IsEncounterInProgress() && !instance->GetCombatResurrectionCharges())
