@@ -263,6 +263,11 @@ def parse_zygor_file(path):
         # is Gnomeregan's first floor) and, for a finder dungeon, its LFG entry
         # (`lfgid=1945`); the level the guide is meant for is a
         # `condition_suggested=function() return level>=10 and level<=30 end`.
+        # Item 250's `meta` marker: the class this guide's own condition_valid names, positive form only.
+        for _cls in ZYP_RACECLASS_POS_RE.findall(meta):
+            if _cls in CLASS_IDS:
+                GUIDE_META_CLASS[name] = _cls
+                break
         mapid_m = re.search(r"\bmapid\s*=\s*(\d+)", meta)
         lfgid_m = re.search(r"\blfgid\s*=\s*(\d+)", meta)
         cond_m = re.search(r"level\s*>=\s*(\d+)\s+and\s+level\s*<=\s*(\d+)", meta)
@@ -777,6 +782,13 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None):
         if not s or order < 0:
             continue
         current.append(s)
+        for _cls in ZYP_ONLY_IF_RE.findall(s):
+            if _cls in CLASS_IDS:
+                GUIDE_STEP_BLOCKS.setdefault((guide["source"], guide["guide"]), {}) \
+                    .setdefault(order, set()).add(_cls)
+
+    _k = (guide["source"], guide["guide"])
+    GUIDE_STEP_TOTAL[_k] = max(GUIDE_STEP_TOTAL.get(_k, 0), len(blocks))
 
     for order, lines in blocks:
         # A `click` line borrows these from the block's own objective lines.
@@ -1332,6 +1344,10 @@ def parse_zygor_dungeon_steps(guide, body, uimap_index, go_index=None, stats=Non
         if not s or order < 0:
             continue
         current.append(s)
+        for _cls in ZYP_ONLY_IF_RE.findall(s):
+            if _cls in CLASS_IDS:
+                GUIDE_STEP_BLOCKS.setdefault((guide["source"], guide["guide"]), {}) \
+                    .setdefault(order, set()).add(_cls)
 
     # Pass 1: the guide's own facts - its zone, its floors and the instance map
     # they resolve onto - so every step of the guide carries the map, whatever
@@ -1853,6 +1869,76 @@ def main():
     return finish(args, records, guide_count, stats, dungeon_guides)
 
 
+# ---------------------------------------------------------------------------
+# Roadmap item 250: the CLASS a compiled guide is locked to, if any.
+#
+# The live table was populated by hand when the item shipped
+# (`trinitycore/sql/updates/characters/master/2026_09_30_20_characters_bot_guide_class.sql`, whose header
+# is the rule); this is the same rule at compile time, so a new guide no longer needs its class derived by
+# hand and `import-routes.sh` stops silently dropping the fact. Three markers, in this order:
+#
+#   key-segment - a path segment of the guide key is exactly a class name
+#                 (`Leveling Guides\Legion (10-70)\Warlock\...`); Zygor files a class-only guide in a
+#                 folder named after the class, and no non-class guide has such a segment.
+#   meta        - the guide's own RegisterGuide metadata gates it on a class
+#                 (`condition_valid=function() return raceclass('DeathKnight') end`), positive form only
+#                 (`not raceclass('X')` means "everyone else", which is not a class signal) and only when
+#                 it names a class - `raceclass('Human')` is the starter rows' business.
+#   steps       - every `|only if` condition on the guide's own step blocks names the same class and at
+#                 least half of its blocks carry one (`Rogue Pickipocketing Quest Line`: 21 of 22).
+#
+# A guide none of the three names keeps NO row and stays available to every class. That is deliberate: the
+# key text alone is not a class signal - `...\Garrisons\...\Mage Tower`, `...\The Warlock`,
+# `...\Follower Shadow Hunter Rala` and `...\The Crimson Rogue` only mention a class, and
+# `...\Non-Evoker Dracthyr Starter` inverts it.
+CLASS_IDS = {
+    "Warrior": 1, "Paladin": 2, "Hunter": 3, "Rogue": 4, "Priest": 5, "DeathKnight": 6,
+    "Shaman": 7, "Mage": 8, "Warlock": 9, "Monk": 10, "Druid": 11, "DemonHunter": 12, "Evoker": 13,
+}
+RACE_NAMES = {
+    "Human", "Orc", "Dwarf", "NightElf", "Undead", "Tauren", "Gnome", "Troll", "BloodElf", "Draenei",
+    "Worgen", "Goblin", "Pandaren", "VoidElf", "LightforgedDraenei", "Nightborne", "HighmountainTauren",
+    "MagharOrc", "ZandalariTroll", "KulTiran", "DarkIronDwarf", "Mechagnome", "Dracthyr", "Earthen",
+}
+GUIDE_META_CLASS = {}   # guide key -> the class its own `condition_valid` names (the `meta` marker)
+# The key's folders use the DISPLAY spelling (`...\Death Knight\...`) while `raceclass()` uses the token
+# (`DeathKnight`), so the segment test compares without spaces. That was four of the five oracle misses.
+CLASS_BY_SEGMENT = {name.replace(" ", ""): cid for name, cid in CLASS_IDS.items()}
+# The `steps` marker, collected where the blocks are BUILT rather than from `records`: the record loop below
+# only keeps lines with a known verb, so a bare `|only if Rogue` never reaches a record and three of the five
+# oracle misses came from exactly that.
+GUIDE_STEP_BLOCKS = {}   # (source, guide) -> {step order: {class names on that block's lines}}
+GUIDE_STEP_TOTAL = {}    # (source, guide) -> the guide's block count
+ZYP_ONLY_IF_RE = re.compile(r"\|only if\s+([A-Za-z]+)")
+ZYP_RACECLASS_POS_RE = re.compile(r"(?<!not )raceclass\(\s*'([A-Za-z]+)'\s*\)")
+
+
+def derive_guide_classes(records):
+    """[(guide, class_id, marker)] for every guide the three markers lock to a class."""
+    keys = {(r["source"], r["guide"]) for r in records} | set(GUIDE_STEP_BLOCKS)
+    rows = {}
+    for key in keys:
+        _source, guide = key
+        cls, marker = None, None
+        for seg in guide.split("\\"):
+            cid = CLASS_BY_SEGMENT.get(seg.replace(" ", ""))
+            if cid:
+                cls, marker = cid, "key-segment"
+                break
+        if not cls and GUIDE_META_CLASS.get(guide):
+            cls, marker = CLASS_IDS[GUIDE_META_CLASS[guide]], "meta"
+        if not cls:
+            per_block = GUIDE_STEP_BLOCKS.get(key) or {}
+            total = GUIDE_STEP_TOTAL.get(key, 0)
+            named = {next(iter(v)) for v in per_block.values() if len(v) == 1}
+            if total > 0 and len(named) == 1 and len(per_block) * 2 >= total:
+                cls, marker = CLASS_IDS[next(iter(named))], "steps"
+        if cls:
+            rows[key] = (cls, marker)
+    return [(guide, cls, marker) for (_source, guide), (cls, marker) in sorted(rows.items())]
+
+
+
 def finish(args, records, guide_count, stats=None, dungeon_guides=None):
     jsonl = os.path.join(args.out, "routes.jsonl")
     with open(jsonl, "w") as f:
@@ -1950,6 +2036,14 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None):
         rep = coverage_report(args.db, records, os.path.join(args.out, "coverage.txt"))
         print(rep)
 
+    class_rows = derive_guide_classes(records)
+    if class_rows:
+        by_marker = Counter(row[2] for row in class_rows)
+        print("guide class rows:",
+              f"{len(class_rows)} guide(s) locked to a class"
+              f" ({', '.join(f'{n} {m}' for m, n in by_marker.most_common())});"
+              f" every other guide stays open to all classes")
+
     if args.sql:
         sql_path = os.path.join(args.out, "routes.sql")
         with open(sql_path, "w") as f:
@@ -1959,6 +2053,7 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None):
             f.write("TRUNCATE TABLE bot_guide_step;\n")
             f.write("TRUNCATE TABLE bot_guide_next;\n")
             f.write("TRUNCATE TABLE bot_dungeon_guide;\n")
+            f.write("TRUNCATE TABLE bot_guide_class;\n")
             seen_next = set()
             for i, r in enumerate(records):
                 coords = r.get("coords") or {}
@@ -2009,6 +2104,12 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None):
             # One guide -> next-guide row per guide (a guide name can be
             # registered more than once, e.g. Leveling vs Trial files, with the
             # same or a slightly different `next`; keep the first).
+            # Item 250: the class each guide is locked to, if any (the rule at the top of this module).
+            for guide, cls, marker in class_rows:
+                f.write(
+                    "INSERT INTO bot_guide_class (guide, class, source) VALUES (%s,%d,%s);\n"
+                    % (sqlq(guide), cls, sqlq(marker))
+                )
             for r in records:
                 next_guide = r.get("next")
                 if not next_guide or next_guide == r["guide"]:
