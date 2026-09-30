@@ -54,12 +54,14 @@ when ((in_combat and knows(taunt)) and ready(taunt)) and untaunted_enemy -> cast
 | `out_of_melee_ladder` | `out_of_melee_ladder` | 0 |
 
 Rules are one per line, first match wins, `#` starts a comment. **The grammar is
-`tools/voidspark-compiler/dslcheck.py`** — an executable reference parser, not prose: the productions,
+`tools/rotation-dsl/dslcheck.py`** — an executable reference parser, not prose: the productions,
 the gate names, the target vocabulary and the action set all live there, and both the importers and
 the compiler validate every file against it. It checks *names* as well as shape, so a typo'd gate,
 symbol or set is refused by `compile_dsl.py --check` instead of reaching a row the worldserver then
-refuses at load (which costs that spec its whole rotation). A new *gate* is engine surface (C++);
-everything inside the grammar — thresholds, order, which spell, which target — is a DSL edit.
+refuses at load (which costs that spec its whole rotation). A new *gate* is engine surface: declare
+it in `tools/rotation-dsl/dsl_vocab.py`'s `GATES` and implement one predicate for it in the
+evaluator (C++) — `dslcheck.py --check-engine` is what keeps the two sides honest. Everything inside
+the grammar — thresholds, order, which spell, which target — is a DSL edit.
 
 ### Spell ids: numbers, and the one derived name
 

@@ -233,11 +233,12 @@ is placed too late looks exactly like a row that does not fire.
 ## The `native` ladder as DSL (roadmap item 266, follow-on 2)
 
 Roadmap item 264 moves the runtime representation to `bot_rotation_strategies`: one row per
-(strategy, spec) whose `ladder` column holds the compiled DSL (`tools/voidspark-compiler/`, its
-README has the grammar and the DDL). `native` has to arrive in the same representation or the
+(strategy, spec) whose `ladder` column holds the compiled DSL (`tools/rotation-dsl/` - the grammar,
+the gate vocabulary and `compile_dsl.py`; the row's DDL is in `tools/voidspark-compiler/README.md`,
+"The target row"). `native` has to arrive in the same representation or the
 engine keeps two loaders, and `emit_native_dsl.py` (in this directory) emits it — one rule per
 `bot_rotation` step, first match wins, `cast <spell_id> [target]`. Since 2026-09-30 the DSL is
-the **committed source** (`bot_rotations_dsl/README.md`), so this tool is the *importer*: it
+the **committed source** (`bot_rotations_dsl/README.md`), so this tool is the *one-shot importer*: it
 writes `bot_rotations_dsl/native/` once (`--write-dsl`) and is the fidelity gate for it
 (`--check`), exactly as `tools/voidspark-compiler` was the one-shot importer for `voidspark`:
 
@@ -324,7 +325,7 @@ way. A column the engine never reads for that row (`min_range` on a self-targete
 clause short-circuited by `self_hp_max = 100`, stacks without their aura) is dropped and named
 in the report — an inert column is not a gate.
 
-Fourteen predicates the native rows need were missing from `aplmap.GATES` and were added there
+Fourteen predicates the native rows need were missing from `dsl_vocab.GATES` and were added there
 (one gate per predicate, named from the native column it serializes): `self_level`,
 `self_aura_remaining`, `self_power`, `target_hp_pct`, `target_aura`, `target_aura_stacks`,
 `target_aura_remaining`, `target_enemies_within`, `target_distance`, and the five
@@ -361,7 +362,8 @@ name — a target token the grammar lacks, a fractional `min_range` (the DSL's n
 integers), a target-count or target-side gate on a step with no target (the engine reads those
 against the bot's victim) — and the live rows have none today. A spec with a refusal is
 therefore reported as *not fully expressed* and must be looked at before its ladder is
-published; refusing is the all-or-nothing discipline of `tools/voidspark-compiler/refusals.md`,
+published; refusing is the all-or-nothing discipline of the compiler's own `refusals.md` report
+(`compile_voidspark.py --dsl … --out <dir>`),
 while a *green* spec is faithful column for column.
 
 What a ladder row does **not** carry is the walker's global behaviour, which stays in the
@@ -390,7 +392,7 @@ reviewed like any other data change, while the SQL under `build/` stays local.
    (`bot_rotations_dsl/native/`), which since item 267 is the source the engine's
    `bot_rotation_strategies` rows are compiled from.
 2. Tune the spec's `.dsl` file directly — its header directives are the combat
-   policy, its rules are the ladder. A gate the DSL does not have (`aplmap.py`'s
+   policy, its rules are the ladder. A gate the DSL does not have (`tools/rotation-dsl/dsl_vocab.py`'s
    `GATES`) is the one thing that needs the C++ evaluator, and everything else —
    order, thresholds, which spell, which target — is a file edit. Without a
    matching rule the engine's derived defaults still apply inside the gate bodies

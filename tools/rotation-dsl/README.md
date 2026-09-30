@@ -2,13 +2,81 @@
 
 `bot_rotations_dsl/` is the **source** of the bot rotation strategies. This tool is the **build
 step**: it loads every `.dsl` under that tree, validates each file against the executable grammar
-(`tools/voidspark-compiler/dslcheck.py`) *and* against its own name, and emits the SQL that adds or
+(`tools/rotation-dsl/dslcheck.py`) *and* against its own name, and emits the SQL that adds or
 updates one `characters.bot_rotation_strategies` row per file.
 
 It is not an importer. `tools/voidspark-compiler` (Voidspark's APLs) and
 `tools/rotation-compiler/emit_native_dsl.py` (our native/SBA ladders) are the one-shot importers
 that produced the first revision of these files; from then on **a tuning edit is a `.dsl` edit**
 and this tool is what turns it into a row.
+
+## The grammar
+
+This directory is the DSL's home. `dslcheck.py` **is** the specification - an executable reference
+parser, not prose - and `dsl_vocab.py` declares the gate vocabulary both importers emit against.
+The compiler here and the two one-shot importers (`tools/voidspark-compiler/compile_voidspark.py`,
+`tools/rotation-compiler/emit_native_dsl.py`) run every published file through it, and the C++
+evaluator implements the same productions. One rule per line, first match wins, `#` starts a comment:
+
+```
+when <expr> -> <action>
+
+expr    := ternary
+ternary := or ( '?' expr ':' expr )?
+or      := and ( 'or' and )*
+and     := not ( 'and' not )*
+not     := 'not' not | cmp
+cmp     := add ( ('<=' | '>=' | '<' | '>' | '==' | '!=') add )?
+add     := mul ( ('+' | '-') mul )*
+mul     := atom ( ('*' | '/') atom )*
+atom    := '(' expr ')' | gate | number | symbol
+gate    := NAME [ '(' expr {',' expr} ')' ]        # args are expressions, not only numbers
+quant   := ('any' | 'count') '(' set ',' expr ')'
+action  := 'cast' id [target] | 'pet_cast' id [target]
+         | 'cast_at' id 'at' target                 # the position form; the evaluator
+                                                    # falls back to 'cast' with no position
+         | 'start_attack' target ('else' target)*    # an ordered chain; the first available wins
+target  := 'victim' | 'current_target' | 'untaunted' | 'interruptible' | 'kick'
+         | 'lowest_ally' | 'lowest_mana_ally' | 'group_tank' | 'attacker'
+         | 'nearby_enemy' | 'self' | 'focus' | 'party_member'
+```
+
+* **`party_member`** (added 2026-09-30 for native's `target_type = 3`) is the one target whose
+  *candidate list* is filtered by the rule's own gates: the party's tank while it is inside the
+  rule's band, else the lowest-health member, skipping anyone not actually hurt, already carrying
+  the rule's aura-missing aura, or already the target of a heal in flight
+  (`BotRotationMgr::ResolvePartyHealTarget`). It is **not** `lowest_ally` — a healer ladder's aura
+  gate must move to the next candidate, not veto the single member the target already picked.
+* A bare gate in a boolean position is truthiness (`in_combat`, `knows(871)`, `has_aura(12975)`).
+* **Arithmetic over value gates is allowed**, so a computed guard such as
+  `(victim_hp * 100) / victim_max_hp <= 20` needs no engine special case.
+* **Aggregates**: `any(<set>, <expr>)` and `count(<set>, <expr>)` over the family's loop shapes
+  (`for (auto const& a : ctx.bot.raw().combat.attackers) if (… ) return true`), where the element's
+  fields are unqualified inside the quantifier (`any(attackers, max_hp >= 5000000)`).
+* `symbol` is an enum constant the family compares against (`role == tank`).
+* **A derived spell** is a bare name whose value the engine resolves off the bot itself
+  (`BotRotationMgr.cpp`'s `DERIVED_SPELLS[]`, e.g. `taunt`); it is legal wherever an id is, as an
+  action's id and as an expression atom (`ready(taunt)`).
+* **The gate vocabulary** is `dsl_vocab.py`'s `GATES` (`name -> (kind, arity)`) - the one declared
+  table both importers emit against. A gate an importer emits that is not declared there is reported
+  as engine surface to add; a genuinely new gate is a `dsl_vocab.py` entry *plus* one predicate in
+  the evaluator's `GATES[]` (C++), never a ladder-local invention. The mapper's own `ctx.*` → gate
+  mapping stays with its importer (`tools/voidspark-compiler/aplmap.py`,
+  `tools/rotation-compiler/emit_native_dsl.py`).
+* `dslcheck.py` also refuses a gate, symbol or quantifier set the **engine** does not carry, because
+  the loader (`BotRotationMgr::Load` → `BotRotationDsl::Parse`) refuses such a ladder all-or-nothing
+  per `(strategy, spec)` — a typo that got past the parser therefore cost a spec its whole rotation
+  at the next boot (measured 2026-09-30). The declared vocabulary lives in `dslcheck.py`
+  (`ENGINE_GATES`/`ENGINE_SYMBOLS`/`ENGINE_SETS`, from `dsl_vocab.GATES` plus the mapper's derived
+  names and the quantifier element fields) and
+  `python3 tools/rotation-dsl/dslcheck.py --check-engine` re-reads `BotRotationMgr.cpp`'s own
+  `GATES[]`/`SYMBOLS[]`/`SETS[]` and reports any name the two sides disagree about. `--check-engine
+  [<BotRotationMgr.cpp>]` accepts a path, so a slice can check its own worktree's copy.
+* **Arity is read from the engine, not declared here.** `GATES[]` rows carry an optional fourth
+  column (the minimum arguments the gate's body reads); `dslcheck` loads it and refuses a call with
+  fewer — a call like `has_aura()` otherwise parses and the body answers `Args.empty() ? 0`, i.e. a
+  rule that is silently always false. `--check-engine` prints how many gates declare one, so the
+  state is visible instead of assumed.
 
 ## Usage
 
@@ -17,6 +85,9 @@ python3 tools/rotation-dsl/compile_dsl.py                  # validate + report; 
 python3 tools/rotation-dsl/compile_dsl.py --write           # write --out
 python3 tools/rotation-dsl/compile_dsl.py --check           # validate + compile to a temp file + diff --out
 python3 tools/rotation-dsl/compile_dsl.py --dir DIR --out FILE [--quiet]
+
+python3 tools/rotation-dsl/dslcheck.py FILE.dsl [FILE.dsl ...]   # one file, or an importer's draft ladder
+python3 tools/rotation-dsl/dslcheck.py --check-engine [BotRotationMgr.cpp]
 ```
 
 | flag | meaning |

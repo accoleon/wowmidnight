@@ -4,7 +4,7 @@
 The DSL is the **source** of a strategy (roadmap item 264): one file per `(strategy, spec)`,
 `bot_rotations_dsl/<strategy>/<spec>_<slug>.dsl`, whose header directives are that row's own
 policy columns and whose rules are its `ladder` text. This tool is the *build step*: it loads
-every file, validates it against the executable grammar (`tools/voidspark-compiler/dslcheck.py`)
+every file, validates it against the executable grammar (`tools/rotation-dsl/dslcheck.py`)
 and against its own name, and emits the SQL that adds or updates the rows.
 
     compile_dsl.py [--dir bot_rotations_dsl]
@@ -41,7 +41,7 @@ import sys
 import tempfile
 
 _REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
-sys.path.insert(0, os.path.join(_REPO, "tools", "voidspark-compiler"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import dslcheck  # noqa: E402  (the executable grammar - the DSL's specification)
 
@@ -61,7 +61,7 @@ SPEC_MAX = 0xFFFFFFFF
 
 _FILENAME_RE = re.compile(r"^(\d+)_(.+)\.dsl$")
 
-_GRAMMAR_FIX = ("fix: correct the rule; the grammar is tools/voidspark-compiler/README.md "
+_GRAMMAR_FIX = ("fix: correct the rule; the grammar is tools/rotation-dsl/README.md "
                 "(dslcheck.py is the executable reference)")
 _ABSENT_FIX = "fix: add the directive to the header, or drop the line if it was not meant"
 

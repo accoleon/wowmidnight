@@ -2,7 +2,7 @@
 """Compile the `native` rotation into `bot_rotation_strategies.ladder` DSL text.
 
 The port's runtime representation is one `characters.bot_rotation_strategies` row per
-(strategy, spec) whose `ladder` column carries the DSL `tools/voidspark-compiler/` defines
+(strategy, spec) whose `ladder` column carries the DSL `tools/rotation-dsl/` defines
 (item 264, the row's DDL in its README).  `native` (Blizzard's Single Button Assistant,
 `bot_rotation` + the hand-authored `bot_rotation_condition` layer) has to arrive in the same
 representation or the engine keeps two loaders, so this tool emits it.
@@ -52,9 +52,9 @@ import subprocess
 import sys
 
 _REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
-sys.path.insert(0, os.path.join(_REPO, "tools", "voidspark-compiler"))
+sys.path.insert(0, os.path.join(_REPO, "tools", "rotation-dsl"))
 
-import aplmap  # noqa: E402  (the declared gate vocabulary)
+import dsl_vocab  # noqa: E402  (the declared gate vocabulary)
 import dslcheck  # noqa: E402  (the executable grammar)
 
 sys.path.insert(0, os.path.join(_REPO, "tools", "rotation-compiler"))
@@ -111,10 +111,10 @@ TARGET_TYPE_NAMES = {
 COMBAT_NAMES = {0: "Any", 1: "InCombat", 2: "OutOfCombat"}
 
 # ---------------------------------------------------------------------------------------------
-# The engine surface native needs that `aplmap.GATES` did not carry.  One gate per predicate,
+# The engine surface native needs that `dsl_vocab.GATES` did not carry.  One gate per predicate,
 # named from the native column (or from the engine's own derived-default decision) it
 # serializes.  `verify_gates()` below refuses to emit anything not declared here and in
-# `aplmap.GATES`.
+# `dsl_vocab.GATES`.
 # ---------------------------------------------------------------------------------------------
 NEW_GATES = {
     # `bot_rotation`.`min_level`: the walker's `bot->GetLevel() < step.MinLevel` skip.
@@ -317,18 +317,18 @@ def load_names(dbc_dir):
 # ---------------------------------------------------------------------------------------------
 
 def verify_gates():
-    """Every gate this tool emits must be declared, in `aplmap.GATES`, with the same arity."""
+    """Every gate this tool emits must be declared, in `dsl_vocab.GATES`, with the same arity."""
     problems = []
     for name, (kind, arity, _why) in NEW_GATES.items():
-        declared = aplmap.GATES.get(name)
+        declared = dsl_vocab.GATES.get(name)
         if declared is None:
-            problems.append("%s: not in aplmap.GATES" % name)
+            problems.append("%s: not in dsl_vocab.GATES" % name)
         elif declared != (kind, arity):
-            problems.append("%s: aplmap.GATES declares %r, this tool emits %r" % (name, declared, (kind, arity)))
+            problems.append("%s: dsl_vocab.GATES declares %r, this tool emits %r" % (name, declared, (kind, arity)))
     for name in ("knows", "ready", "has_aura", "aura_stacks", "in_combat", "self_hp_pct",
                  "victim", "interruptible_caster"):
-        if name not in aplmap.GATES:
-            problems.append("%s: reused from the family but absent from aplmap.GATES" % name)
+        if name not in dsl_vocab.GATES:
+            problems.append("%s: reused from the family but absent from dsl_vocab.GATES" % name)
     for token in sorted(set(TARGET_TYPE_TOKENS.values())):
         if token not in dslcheck.TARGETS:
             problems.append("target token %r: not in dslcheck.TARGETS" % token)
@@ -1288,7 +1288,7 @@ def main():
         print("ladders: %d checked = %d live spec id(s) + %d live baseline id(s) + %d empty baseline id(s); "
               "%d green, %d refused, %d mismatched"
               % (len(verdicts), live_real, live_base, empty_base, ok, refused, mismatched))
-        print("gates added to aplmap.GATES (%d, name / arity / native source):" % len(NEW_GATES))
+        print("gates added to dsl_vocab.GATES (%d, name / arity / native source):" % len(NEW_GATES))
         for name in sorted(NEW_GATES):
             kind, arity, why = NEW_GATES[name]
             used = added.get(name, [])
@@ -1374,7 +1374,7 @@ def _report(source, strategy, steps, ladders, refusals, notes, verdicts, differi
                 out.append("* spec %d: %s" % (spec_id, note))
         out.append("")
 
-    out.append("## Gates added to `aplmap.GATES`")
+    out.append("## Gates added to `dsl_vocab.GATES`")
     out.append("")
     out.append("| gate | type | arity | native source |")
     out.append("|---|---|---|---|")

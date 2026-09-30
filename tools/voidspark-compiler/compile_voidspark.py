@@ -44,11 +44,12 @@ import re
 import sys
 from collections import Counter
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+_HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(_HERE))
+sys.path.insert(0, os.path.join(REPO, "tools", "rotation-dsl"))
 import dslcheck  # noqa: E402  (the reference parser: the emitted text must be covered by its grammar)
-from aplmap import (GATES, Refusal, collect_gates, render, split_args, strip_comments, translate_action, translate_body)  # noqa: E402
-
-REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, _HERE)
+from aplmap import (Refusal, collect_gates, render, split_args, strip_comments, translate_action, translate_body)  # noqa: E402
 DEFAULT_PATCH = os.path.join(
     REPO, "third-party-cores", "Voidspark", "patches",
     "0001-Port-Playerbot-V2-to-TrinityCore-12.1.0.69404.patch",
@@ -298,7 +299,7 @@ def emit_spec(out_dir, m, source, spell_names):
     lines = [
         f"# voidspark <- {os.path.basename(source)}   (roadmap item 264, stage 2 draft)",
         f"# class={m['cls']} spec={m['spec']} rules={len(m['rules'])}",
-        f"# first match wins; the grammar is tools/voidspark-compiler/dslcheck.py (it parses this file)",
+        f"# first match wins; the grammar is tools/rotation-dsl/dslcheck.py (it parses this file)",
     ]
     for lbl, line, _fn, _ast in m["rules"]:
         lines.append(f"# {lbl}")

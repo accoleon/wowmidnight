@@ -6,67 +6,24 @@ this pulls item 267's format forward). The strategy abstraction stays a GoF `Bot
 whose implementations' content is data: loaded and cached once, selected per class/spec/role,
 executed by one generic evaluator, with **no per-strategy C++ added**.
 
+This is a **one-shot importer**, not a build step: it emits the first revision of
+`bot_rotations_dsl/voidspark/**` from the pinned third-party APL family, and is re-run only when that
+family moves. From that first revision on the committed `.dsl` is the source - a tuning edit is a
+`.dsl` edit, and `tools/rotation-dsl/compile_dsl.py` is what turns it into a row.
+
 ## The DSL
 
-One rule per line, first match wins, `#` starts a comment. The vocabulary is a serialization of
-Voidspark's *own* predicate surface — one gate name per snapshot call — so the C++ evaluator
-implements each gate once and the port's fidelity is limited only by rules that are structurally
-unexpressible (answer 4: *"add whatever the family demands"*).
+The grammar the mapper emits is the **shared** rotation DSL: the executable parser is
+`tools/rotation-dsl/dslcheck.py`, the declared gate vocabulary is `tools/rotation-dsl/dsl_vocab.py`,
+and the productions, targets, actions and vocabulary rules are documented with that tooling in
+`tools/rotation-dsl/README.md` ("The grammar"). **This file documents the mapping onto it** - it
+carries no second copy of the grammar.
 
-```
-when <expr> -> <action>
-
-expr    := ternary
-ternary := or ( '?' expr ':' expr )?
-or      := and ( 'or' and )*
-and     := not ( 'and' not )*
-not     := 'not' not | cmp
-cmp     := add ( ('<=' | '>=' | '<' | '>' | '==' | '!=') add )?
-add     := mul ( ('+' | '-') mul )*
-mul     := atom ( ('*' | '/') atom )*
-atom    := '(' expr ')' | gate | number | symbol
-gate    := NAME [ '(' expr {',' expr} ')' ]        # args are expressions, not only numbers
-quant   := ('any' | 'count') '(' set ',' expr ')'
-action  := 'cast' id [target] | 'pet_cast' id [target]
-         | 'cast_at' id 'at' target                 # the position form; the evaluator
-                                                    # falls back to 'cast' with no position
-         | 'start_attack' target ('else' target)*    # an ordered chain; the first available wins
-target  := 'victim' | 'current_target' | 'untaunted' | 'interruptible' | 'kick'
-         | 'lowest_ally' | 'lowest_mana_ally' | 'group_tank' | 'attacker'
-         | 'nearby_enemy' | 'self' | 'focus' | 'party_member'
-```
-
-* The grammar above is **executable**: `dslcheck.py` is the reference parser, it runs over every
-  rule `--dsl` publishes, and it is what the C++ evaluator implements.
-* **`party_member`** (added 2026-09-30 for native's `target_type = 3`) is the one target whose
-  *candidate list* is filtered by the rule's own gates: the party's tank while it is inside the
-  rule's band, else the lowest-health member, skipping anyone not actually hurt, already carrying
-  the rule's aura-missing aura, or already the target of a heal in flight
-  (`BotRotationMgr::ResolvePartyHealTarget`). It is **not** `lowest_ally` — a healer ladder's aura
-  gate must move to the next candidate, not veto the single member the target already picked.
-* A bare gate in a boolean position is truthiness (`in_combat`, `knows(871)`, `has_aura(12975)`).
-* **Arithmetic over value gates is allowed**, so a computed guard such as
-  `(victim_hp * 100) / victim_max_hp <= 20` needs no engine special case.
-* **Aggregates**: `any(<set>, <expr>)` and `count(<set>, <expr>)` over the family's loop shapes
-  (`for (auto const& a : ctx.bot.raw().combat.attackers) if (… ) return true`), where the element's
-  fields are unqualified inside the quantifier (`any(attackers, max_hp >= 5000000)`).
-* `symbol` is an enum constant the family compares against (`role == tank`).
-* The gate vocabulary, its arity and the `ctx.*` → gate mapping are the tables at the top of
-  `aplmap.py`; a gate the mapper emits that is not listed there is reported as engine surface to add.
-* `dslcheck.py` also refuses a gate, symbol or quantifier set the **engine** does not carry, because
-  the loader (`BotRotationMgr::Load` → `BotRotationDsl::Parse`) refuses such a ladder all-or-nothing
-  per `(strategy, spec)` — a typo that got past the parser therefore cost a spec its whole rotation
-  at the next boot (measured 2026-09-30). The declared vocabulary lives in `dslcheck.py`
-  (`ENGINE_GATES`/`ENGINE_SYMBOLS`/`ENGINE_SETS`, from `aplmap.GATES` plus the mapper's derived
-  names and the quantifier element fields) and
-  `python3 tools/voidspark-compiler/dslcheck.py --check-engine` re-reads `BotRotationMgr.cpp`'s own
-  `GATES[]`/`SYMBOLS[]`/`SETS[]` and reports any name the two sides disagree about. `--check-engine
-  [<BotRotationMgr.cpp>]` accepts a path, so a slice can check its own worktree's copy.
-* **Arity is read from the engine, not declared here.** `GATES[]` rows carry an optional fourth
-  column (the minimum arguments the gate's body reads); `dslcheck` loads it and refuses a call with
-  fewer — a call like `has_aura()` otherwise parses and the body answers `Args.empty() ? 0`, i.e. a
-  rule that is silently always false. `--check-engine` prints how many gates declare one, so the
-  state is visible instead of assumed.
+The vocabulary is a serialization of Voidspark's *own* predicate surface — one gate name per
+snapshot call — so the C++ evaluator implements each gate once and the port's fidelity is limited
+only by rules that are structurally unexpressible (answer 4: *"add whatever the family demands"*).
+The mapper's own tables (`ctx.*` → gate `SNAPSHOT`, `TARGET_ALIASES`, `RAW_FIELDS`, …) stay here in
+`aplmap.py`; the gate *vocabulary* those tables emit against is the shared `dsl_vocab.py`.
 
 Example (the template, `Apl_Warrior_Protection.cpp`, generated — verbatim):
 
@@ -193,7 +150,7 @@ pass as a mapped rule (the all-or-nothing gate alone could not see either):
 Measured 2026-09-30 across all 39 spec units: **0 fidelity failures, 0 `mapped+refused` mismatches,
 0 conformance errors in the published text**.
 
-Run it standalone as `python3 tools/voidspark-compiler/dslcheck.py <file.dsl>` — one line per
+Run it standalone as `python3 tools/rotation-dsl/dslcheck.py <file.dsl>` — one line per
 offending rule, a count, and a non-zero exit when anything fails. It checks names as well as shape:
 an unknown action, target, gate, symbol or quantifier set is a refusal, so a typo cannot reach a
 `bot_rotation_strategies` row (`--check-engine` re-reads the engine's own tables and reports any name

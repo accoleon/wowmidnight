@@ -73,7 +73,7 @@ from __future__ import annotations
 import os
 import re
 
-import aplmap
+from dsl_vocab import GATES
 
 TARGETS = frozenset((
     "victim", "current_target", "untaunted", "interruptible", "kick", "lowest_ally",
@@ -94,7 +94,7 @@ KEYWORDS = frozenset(("when", "and", "or", "not", "else", "at")) | QUANTIFIERS |
 # predicate answers, **all-or-nothing per (strategy, spec)**. A typo'd gate therefore used to pass
 # `compile_dsl.py --check` and cost that spec its entire rotation at the next boot.
 #
-# `aplmap.GATES` is the family's declared gate set (what the mapper emits); the engine's own
+# `dsl_vocab.GATES` is the family's declared gate set (what the mappers emit); the engine's own
 # `GATES[]` adds the names its mapper derives off the family's pointer fields and the fields of a
 # quantifier element, and it is the **authority** - `engine_table_disagreements()` re-reads
 # `GATES[]`/`SYMBOLS[]`/`SETS[]` from the C++ source and reports every name the two sides disagree
@@ -102,7 +102,7 @@ KEYWORDS = frozenset(("when", "and", "or", "not", "else", "at")) | QUANTIFIERS |
 # ------------------------------------------------------------------------------------------------
 _ENGINE_TABLE = "trinitycore/src/server/game/Bots/BotRotationMgr.cpp"
 
-# The names the engine's `GATES[]` carries beyond `aplmap.GATES`: the derived reads off the
+# The names the engine's `GATES[]` carries beyond `dsl_vocab.GATES`: the derived reads off the
 # family's pointer fields (`lowest_hp_on_map_*`) and the fields of a quantifier element
 # (`any(target_auras, remaining_ms < 3000)`).
 DERIVED_GATES = frozenset((
@@ -112,7 +112,7 @@ DERIVED_GATES = frozenset((
     "duration_ms",
 ))
 
-ENGINE_GATES = frozenset(aplmap.GATES) | DERIVED_GATES
+ENGINE_GATES = frozenset(GATES) | DERIVED_GATES
 
 # The enum constants a bare name may be (`BotRotationMgr.cpp`'s `SYMBOLS[]`): the family's globals
 # plus the values its own vocabulary compares against.
