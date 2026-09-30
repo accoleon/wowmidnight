@@ -763,8 +763,11 @@ WTH.RegisterCommand("queue", "locate the Dungeon Finder controls (names + screen
 	-- acceptance for the conversion, on any client, without a click.
 	local okc, cline = pcall(function()
 		local px, py = GetCursorPosition()
-		return string.format("queue: cursor oracle: GetCursorPosition()=%.1f,%.1f UI -> %.1f,%.1f screen; move the pointer to a known point and re-run - the two must agree",
-			px, py, px * factor, py * factor)
+		-- The UI's y is BOTTOM-up and the screen's is top-down - the same inversion `screenRect` applies
+		-- to a frame's top - so the screen y is (uiH - py) * factor, NOT py * factor. Proved by the
+		-- recorded pair X(437,229) -> UI(466,524): 437/0.9375 = 466 and 768 - 229/0.9375 = 524.
+		return string.format("queue: cursor oracle: GetCursorPosition()=%.1f,%.1f UI -> %.1f,%.1f screen; move the pointer to a known point and re-run - the two must agree (the y is flipped: UI y is bottom-up)",
+			px, py, px * factor, (uiH - py) * factor)
 	end)
 	if factor then
 		WTH.Print(string.format("queue: UI->screen factor=%.4f (UIParent:GetHeight()=%s / screen height %s via %s)",

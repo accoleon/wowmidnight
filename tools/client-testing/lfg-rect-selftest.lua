@@ -103,7 +103,7 @@ check(
 	find("UI->screen factor")
 )
 check(
-	find("GetCursorPosition()=409.0,528.0 UI -> 383.4,495.0 screen") ~= nil,
+	find("GetCursorPosition()=409.0,528.0 UI -> 383.4,225.0 screen") ~= nil,
 	"the cursor oracle prints the client's own pointer in both spaces (the conversion's acceptance)",
 	find("cursor oracle")
 )
