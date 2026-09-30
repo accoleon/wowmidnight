@@ -211,7 +211,7 @@ keycode syntax and FIFO model replaced it.)
 
 | path | scope | verdict |
 |---|---|---|
-| `dotool` (uinput, `key k:<evdev code>`) | **kernel-global** | correct keys - the only path wine accepts; its events also reach the **host's** desktop, which is why `client.sh key\|type\|addon dump` in sway mode **refuse** unless `--host-input`/`CLIENT_ALLOW_HOST_INPUT=1` (the guard sits in `dotool_do`, the single funnel) and `enter-world` clicks via `wlrctl` first |
+| `dotool` (uinput, `key k:<evdev code>`) | **kernel-global** | correct keys for wine, but **FORBIDDEN** (2026-09-30 incident): the events follow the host's *focus*, so keys typed into the user's own terminal. `client.sh key\|type\|addon dump` **refuse in sway mode with no override** and `enter-world` clicks via `wlrctl`; keys go through the **X11/headless** mode's xdotool (container-scoped). Durable fix + interim rule: `docs/client-input-isolation.md` |
 | `wlrctl` (virtual pointer) | the slice's compositor | correct pointer (hover tooltip verified; a click entered the world) and **no leak** |
 | `wtype` / `wlrctl keyboard type` | the slice's compositor | reaches the compositor, wrong keys for wine (above) |
 | `wayvnc` (a human, same protocols) | the slice's compositor | the documented viewer for this compositor; not wired into the mode yet |
@@ -225,8 +225,11 @@ What works, if the leak ever matters, is *hiding the device from the host's cons
 rule setting libinput's `LIBINPUT_IGNORE_DEVICE=1` (matching our device by name,
 `DOTOOL_KEYBOARD_NAME`), or `ID_SEAT` set to a dead seat plus a stripped `uaccess` ACL (the Steam
 Input/wolf pattern) - but a shared `/run/udev` means the slice's own libinput sees those properties
-too, so hiding it breaks the mode's own input (disabling only KWin's own view of it over D-Bus -
-`org.kde.KWin.InputDevice.enabled=false` - is host-only and per-device-instance).  Only the
+too, so hiding it breaks the mode's own input unless the slice gets a private udev view (disabling only
+KWin's own view of it over D-Bus - `org.kde.KWin.InputDevice.enabled=false` - is host-only and is
+persisted per device *name* in `kcminputrc` as `[Libinput][vendor][product][name]`, i.e. client-scoped
+rather than instance-scoped).  The mechanism, the option tree, the exact rule text and the
+no-keystroke validation recipes are in `docs/client-input-isolation.md`.  Only the
 compositor's virtual-input protocols (why the pointer uses `wlrctl`) and
 `libei`/`xdg-desktop-portal` RemoteDesktop *scope* injection instead of hiding it (KWin implements
 it; wine would have to consume it - it does not).  A VM is the isolation of last resort.
