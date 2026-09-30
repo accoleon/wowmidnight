@@ -232,19 +232,33 @@ PRIORITY_OVERRIDES = {
 #     Its two condition rows are the branch migration
 #     sql/updates/characters/master/2026_09_29_92_characters_bot_rotation_elemental_voltaic_blaze.sql.
 #
+#   * frost mage "Cast {199786} Glacial Spike" (roadmap item 2, stage C): the
+#     codex's frost list names it, its gate is "5 Icicles", and the client's
+#     frost SBA list (root 85) does not ship it at all - so `(199786, 116)`
+#     inserts it directly in front of the Frostbolt button it upgrades, which is
+#     where a spend of the five the chain holds belongs (the icicles *are* the
+#     Frostbolt button: 1222865 swaps it while they are up). Its condition row
+#     (on 1222865, the transform) is the branch migration
+#     sql/updates/characters/master/2026_09_29_94_characters_bot_rotation_glacial_spike.sql,
+#     and the icicle chain the gate observes is server-side again
+#     (`spell_mage.cpp`'s Icicles / Glacial Spike / Shatter scripts, bound by
+#     sql/updates/world/master/2026_09_29_110_world_frost_spell_script_bindings.sql):
+#     with no script at all there is nothing to stack 205473, so the gate would
+#     never open.
+#
 # Reviewed and *not* carried (stated here so the next reviewer does not redo it):
-#   * frost mage Glacial Spike (199786) / Frostfire Bolt (431044), windwalker
-#     Slicing Winds (433082), affliction Drain Soul (198590): the codex names
-#     them, but its own gate for each is a stack count ("5 Icicles", "12 or more
-#     stacks") or nothing at all. Appending one makes it dead data behind an
-#     always-ready filler, and putting it first replaces a working filler with a
-#     talent the bot does not have.
+#   * frost mage Frostfire Bolt (431044), windwalker Slicing Winds (433082),
+#     affliction Drain Soul (198590): the codex names them, but its own gate for
+#     each is a stack count ("12 or more stacks") or nothing at all. Appending
+#     one makes it dead data behind an always-ready filler, and putting it first
+#     replaces a working filler with a talent the bot does not have.
 #   * "Cast {232670}" (affliction): 232670 is the modern id of the Shadow Bolt the
 #     list already carries as 686 (`lookup spell id` names both "Shadow Bolt").
 CLASSDEX_EXTRA_STEPS = {
     577: [(210152, 188499),   # Death Sweep  -> in front of Blade Dance
           (201427, 162794)],  # Annihilation -> in front of Chaos Strike
     262: [(470057, 470411)],  # Voltaic Blaze -> in front of the Flame Shock button it upgrades
+    64:  [(199786, 116)],     # Glacial Spike -> in front of Frostbolt, the button the five Icicles upgrade
 }
 
 # The healer's heal priority lists (roadmap item 96, the item's rank-1
