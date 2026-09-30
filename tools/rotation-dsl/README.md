@@ -1,0 +1,158 @@
+# rotation-dsl — the build step from the DSL to `bot_rotation_strategies` rows
+
+`bot_rotations_dsl/` is the **source** of the bot rotation strategies. This tool is the **build
+step**: it loads every `.dsl` under that tree, validates each file against the executable grammar
+(`tools/voidspark-compiler/dslcheck.py`) *and* against its own name, and emits the SQL that adds or
+updates one `characters.bot_rotation_strategies` row per file.
+
+It is not an importer. `tools/voidspark-compiler` (Voidspark's APLs) and
+`tools/rotation-compiler/emit_native_dsl.py` (our native/SBA ladders) are the one-shot importers
+that produced the first revision of these files; from then on **a tuning edit is a `.dsl` edit**
+and this tool is what turns it into a row.
+
+## Usage
+
+```
+python3 tools/rotation-dsl/compile_dsl.py                  # validate + report; writes nothing
+python3 tools/rotation-dsl/compile_dsl.py --write           # write --out
+python3 tools/rotation-dsl/compile_dsl.py --check           # validate + compile to a temp file + diff --out
+python3 tools/rotation-dsl/compile_dsl.py --dir DIR --out FILE [--quiet]
+```
+
+| flag | meaning |
+|---|---|
+| `--dir` | the DSL tree (default `<repo>/bot_rotations_dsl`) |
+| `--out` | the SQL to write/diff (default `<repo>/build/rotation/bot_rotation_strategies.sql`) |
+| `--write` | write `--out`; without it the run is a report |
+| `--check` | compile to a temporary file, diff it against `--out`, and re-read the emitted SQL |
+| `--quiet` | no per-row listing (and no empty-ladder note); refusals and the diff still print |
+
+Exit code **1** on any refusal or on a `--check` difference; **0** otherwise. The SQL is generated
+local data (like `build/rotation/native_dsl.sql`) - it is not committed; the `.dsl` is.
+
+## What a row is
+
+One file, one row. The header directives are the row's own columns, in the DDL's order (the same
+order the engine's `CHAR_SEL_BOT_ROTATION_STRATEGIES` reads), and the rules are its `ladder` text:
+
+| directive | column | absent means |
+|---|---|---|
+| `strategy` (required) | `name` | — (and it must equal the file's directory) |
+| `spec` (required) | `spec_id` | — (and it must equal the filename's leading number) |
+| `comment` | `comment` | `''` (the column is `NOT NULL`) |
+| `threat_ceiling` | `threat_ceiling` | `NULL` — inherit `Bot.Assist.ThreatCeiling` |
+| `threat_ceiling_aoe` | `threat_ceiling_aoe` | `NULL` — inherit `Bot.Assist.ThreatCeilingAoe` |
+| `hold_tank_swing` | `hold_tank_swing` | `0` (the column's `DEFAULT`) |
+| `wait_for_attack_ms` | `wait_for_attack_ms` | `NULL` — inherit `Bot.Assist.WaitForAttack` |
+| `peel_taunt` | `peel_taunt` | `0` |
+| `out_of_melee_ladder` | `out_of_melee_ladder` | `0` |
+| — | `ladder` | the file's rules, one per line; never NULL |
+
+The DDL is in `tools/voidspark-compiler/README.md` ("The target row"); the compiler itself does not
+carry a second copy. It does check the two widths the server would otherwise truncate or reject:
+`name` ≤ 32, `comment` ≤ 255, and `spec_id` inside `int unsigned`.
+
+The emitted SQL per row is deterministic - a `DELETE` for that exact `(name, spec_id)` followed by
+the `INSERT` of all ten columns - ordered by `(name, spec_id)`, so two runs are byte-identical and a
+`--check` diff is about content, not ordering.
+
+## The naming rule
+
+```
+bot_rotations_dsl/<strategy>/<spec>_<slug>.dsl
+```
+
+* the directory is the `strategy` directive (a row is looked up by `(name, spec_id)`);
+* the filename's leading number is the `spec` directive; `0` is the strategy's "any" row;
+* the rest of the filename is a non-empty slug - the human label a reviewer reads;
+* one file per `(strategy, spec)`: two files claiming one row refuse the build rather than the
+  later one silently overwriting the earlier.
+
+The compiler used to be *told* the row by the file's name; now the name has to agree with the file
+or the run is refused, because a file that says one thing and is called another is a review trap.
+
+## The pipeline
+
+```
+Voidspark APLs / native SBA rows
+        │ importers (one-shot: tools/voidspark-compiler, tools/rotation-compiler)
+        ▼
+bot_rotations_dsl/<strategy>/<spec>_<slug>.dsl     ◄── tuning and refinement happen HERE
+        │ compile_dsl.py  (validate with dslcheck.py, name <> directives, emit SQL)
+        ▼
+build/rotation/bot_rotation_strategies.sql ──► the updater applies it
+                                                │
+                                                ▼
+                              BotRotationMgr::Load → one row per (name, spec_id)
+```
+
+## Adding a strategy or a spec
+
+1. `mkdir bot_rotations_dsl/<strategy>` and copy a sibling file to
+   `bot_rotations_dsl/<strategy>/<spec>_<slug>.dsl`; edit the header (it is the whole policy) and
+   the rules.
+2. Add a `<strategy>/0_<slug>.dsl` file if the strategy should carry an "any" row: resolution walks
+   exact `(name, spec)` → `(name, 0)` → refuse, so a strategy with no matching row plays nothing.
+3. Run `compile_dsl.py --check` (it must be green), then `--write`, apply the SQL, and watch the
+   worldserver's `Bot rotation manager …` line.
+
+`.bots strategy <bot> <name>` and `Bot.Rotation.Strategy` pick *which* strategy a bot plays; this
+tree decides what each strategy *is*.
+
+## The `--check` contract
+
+`--check` never writes `--out`. It:
+
+1. validates the whole tree exactly as a real run does (any refusal → exit 1, and no diff is
+   attempted);
+2. renders the SQL and **re-reads it back**: every emitted `INSERT` is parsed again, and the ladder
+   it carries (with MySQL escapes undone) must equal the file's rules character for character;
+3. re-parses every emitted ladder through `dslcheck.parse` - the text in the DB, not the file it
+   came from, is what the engine will read;
+4. re-checks on its own that no `(name, spec_id)` row is emitted twice;
+5. byte-compares the rendered SQL with `--out` when that file exists: any difference is a stale
+   artifact, printed as a unified diff, exit 1. A missing `--out` is not a difference (there is
+   nothing stale to ship) - it prints that it does not exist yet and exits 0.
+
+So `compile_dsl.py --check` in a pre-commit or CI step is what stops a `build/rotation/*.sql` that
+no longer matches `bot_rotations_dsl/` from being applied silently.
+
+## Refusals
+
+Every problem of the run is printed (`file:line: what` plus the offending line and a `fix:` hint);
+one refusal refuses the *whole* run - nothing is written. The classes:
+
+| what | example message |
+|---|---|
+| the grammar rejects a rule or a header value | `…/73_x.dsl:3: unknown action 'nuke' (expected one of ['cast', 'cast_at', 'pet_cast', 'start_attack']) (fix: correct the rule; …)` |
+| a required directive is missing | `…/73_x.dsl:1: missing required directive 'spec' (fix: add the directive to the header, …)` |
+| the directory disagrees with `strategy` | `…/wrongdir/73_x.dsl:1: directory 'wrongdir' disagrees with `strategy voidspark` … (fix: move the file under voidspark/ or change the directive …)` |
+| the filename disagrees with `spec` | `…/73_x.dsl:2: filename says spec 73 but the file says `spec 74` (fix: rename it to 74_protection.dsl, …)` |
+| the filename is not `<spec>_<slug>.dsl` | `…/protection73.dsl:2: filename 'protection73.dsl' is not <spec>_<slug>.dsl …` |
+| two files claim one `(strategy, spec)` | `…/73_b.dsl:2: row (voidspark, 73) is already claimed by …/73_a.dsl (fix: one file per (strategy, spec) …)` |
+| the tree holds no `.dsl` at all | `no .dsl files under … - nothing to compile` |
+
+A row whose ladder has **no rules** is *not* a refusal - a strategy may deliberately carry a row
+that plays nothing (the importer emits one such baseline) - but it is never silent: the report names
+it (`note : 1 row(s) have an empty ladder …`).
+
+## Comments in the ladder
+
+The compiler **keeps** the file's `#` comment lines in the `ladder` text (in file order, next to the
+rules they annotate). A ladder's reader treats `#` as a comment and requires every other non-blank
+line to parse (`BotRotationDsl`, roadmap item 267; same rule as `dslcheck.py`), so a tuner's note -
+including the importers' "where this came from, and now this file is the source" block - survives
+into the DB row. Backslashes, quotes and newlines are escaped for the server's default `sql_mode`
+(`\\`, `\'`, `\n`), which is what `--check`'s read-back undoes.
+
+## What this tool deliberately does not do
+
+* **It never talks to MySQL.** It emits SQL text; applying it is the updater's job. The `--check`
+  round-trip is over the *text*, and a scratch-database load is a manual acceptance step, not a
+  build step.
+* **It never decides strategy resolution.** Exact `(name, spec_id)`, else `(name, 0)`, else refuse -
+  that is `BotRotationMgr` + `bot_rotation_spec`, not this tool.
+* **It never edits or re-implements the grammar.** `dslcheck.py` is the specification and the only
+  parser here; a rule it rejects is a refusal, never a fix-up.
+* **It never writes a `.dsl`.** The importers do that, once; this tool only reads them.
+* **It does not pick a strategy.** `Bot.Rotation.Strategy` / `.bots strategy` do.
