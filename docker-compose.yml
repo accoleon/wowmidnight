@@ -59,7 +59,10 @@ services:
     container_name: wowmidnight-worldserver
     restart: always
     entrypoint: worldserver
-    command: ["-c", "/configs/worldserver.conf", "-cd", "/configs"]
+    # `--config-dir`, never the short `-cd`: boost::program_options parses `-cd` as `-c d` (sticky short
+    # options), which makes `--config` appear twice and drops the config file back to its compile-time
+    # default - the 2026-09-30 crash loop (RestartCount 13) this line was fixed from.
+    command: ["-c", "/configs/worldserver.conf", "--config-dir", "/configs"]
     working_dir: /home/circleci
     stdin_open: true
     tty: true
