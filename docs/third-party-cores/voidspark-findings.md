@@ -6,6 +6,14 @@ Reference clone for **bot behaviour, pathing and LFG dungeons**, mined the same 
 `Voidspark/...` path below is repo-root-relative, so prefix it with `third-party-cores/`. Nothing was
 copied into `trinitycore/` and no file of ours was edited except the `.gitignore` line.
 
+**Rotations, measured separately.** `docs/third-party-cores/voidspark-apl-family-findings.md` measures
+the whole `Combat/Apl` family (57 files, 1 245 rules, all 39 specs). **One claim below is contradicted
+there**: this file's item-2 row reads the missing layer as *"a `self_aura_stacks` column"* — that
+column, plus `target_aura_stacks` and both `*_remaining_max_ms` aura-timer windows, landed in our
+schema on 2026-09-26, so those gates are **expressible today**; what is missing is the *rules* that
+use them. The rotation pointers here (57 files, one APL per (class, spec), `BotSnapshotView.h:186`,
+`is_ready`) otherwise check out against that measurement. The mine is generic; the port is one spec.
+
 **Evidence convention.** Every *pointer* and every quoted sentence in this report is read directly
 from the clone or from the extracted patch (the extraction method is in §9). Anything that is my
 *judgement* rather than a read fact — the "verdict" column's comparison against our framework, the
