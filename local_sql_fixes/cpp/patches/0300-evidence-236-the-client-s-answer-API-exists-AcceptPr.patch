@@ -1,0 +1,38 @@
+From 5593463dccf41fa4230448671e84417f3b9f1fc4 Mon Sep 17 00:00:00 2001
+From: accoleon <accoleon@gmail.com>
+Date: Wed, 30 Sep 2026 07:41:54 -0700
+Subject: [PATCH] evidence(236): the client's answer API exists
+ (AcceptProposal/RejectProposal/JoinLFG) - what is missing is the UI, because
+ a silent proposal raises no LFG_PROPOSAL_SHOW
+
+---
+ docs/evidence/lfgpending236/EVIDENCE.md | 9 ++++++++-
+ 1 file changed, 8 insertions(+), 1 deletion(-)
+
+diff --git a/docs/evidence/lfgpending236/EVIDENCE.md b/docs/evidence/lfgpending236/EVIDENCE.md
+index b4bcaafbf1..c80d9a488c 100644
+--- a/docs/evidence/lfgpending236/EVIDENCE.md
++++ b/docs/evidence/lfgpending236/EVIDENCE.md
+@@ -188,6 +188,13 @@ of this arm.)
+ * `LFGHandler.cpp:457` sets `ProposalSilent = !proposal.isNew && gguid == proposal.group` — the hunk's
+   guard and the client's silence are **the same predicate**. Measured: `isSilent=true`, no
+   `LFG_PROPOSAL_SHOW`, popup/dialog never drawn, nothing to click.
++* The client's **API** to answer exists — `/run print(type(AcceptProposal), type(RejectProposal),
++  type(LFGAccept), type(C_LFGInfo and C_LFGInfo.JoinLFG), type(JoinLFG),
++  type(ScenarioQueueFrameFindGroupButton_OnClick))` → `ACCEPTAPI function function nil nil function
++  function` (`client-evidence/20260930-074140-f1-acceptapi.png`) — so the pending leader is answerable
++  in principle; what is missing is the *UI*: a silent proposal raises no `LFG_PROPOSAL_SHOW`, so the
++  default UI never offers the button that would call it, and an ordinary player has nothing to press.
++  Both arms' proposals expired un-answered with the API untouched.
+ * The only other answerer is the server-side bot layer (`BotLfgMgr::AnswerProposal` →
+   `GetActiveProposalIdForPlayer`, which answers only a **pending** member) — it answers a bot, never a
+   player. And a bot cannot be the pending member here:
+@@ -253,7 +260,7 @@ of:
+   `…-073054-c0-post-timeout-state.png`, `…-073643-e1-botleader.png` (the group leader change),
+   `…-073712-e2-live-probe.png`, `…-073800-e3-live-silent-probe.png` (arm 2 live: her seat `-`, the
+   four bots `acc`, the button on "Leave Queue"), `…-073939-e5-post-arm2.png` (post-state inside map
+-  43).
++  43), `…-074140-f1-acceptapi.png` (the client's `AcceptProposal`/`RejectProposal`/`JoinLFG` probe).
+ * Server windows: `stacks/lfgpending236/logs/evidence-windows/arm1-group-requeue.log` (3804 lines) and
+   `arm2-group-requeue.log` (1527 lines) — archived with the rest of the slice's logs by `stack.sh rm`.
+ * Harness JSON extracted from the client's SavedVariables (5.7 MB / 6.7 MB, `WowTestHarnessDB.json`)
