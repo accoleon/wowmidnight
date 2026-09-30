@@ -83,13 +83,17 @@ reflink_file() {
     mv -fT -- "$tmp" "$dst"
 }
 
-# Addon-set delta against the source's set, for --check: "+<would be added> -<would be removed>".
+# Addon-set delta for --check: "+<would be added> -<would be removed>". The set an update produces is
+# the source's plus the repo's test addons (which install_test_addons puts back every run), so neither
+# the test addons nor a missing source tree count as drift.
 addon_delta() { # addon_delta <src-addons> <dst-addons>
-    local src="$1" dst="$2"          # LC_ALL=C so the lists and comm agree on collation
+    local src="$1" dst="$2" expected          # LC_ALL=C so the lists and comm agree on collation
     local -x LC_ALL=C
+    expected="$({ ls -1 "$src" 2>/dev/null
+                  [ -d "$TEST_ADDONS" ] && ls -1 "$TEST_ADDONS" 2>/dev/null; } | LC_ALL=C sort -u)"
     printf '+%s -%s' \
-        "$(comm -23 <(ls -1 "$src" 2>/dev/null | LC_ALL=C sort) <(ls -1 "$dst" 2>/dev/null | LC_ALL=C sort) | wc -l)" \
-        "$(comm -13 <(ls -1 "$src" 2>/dev/null | LC_ALL=C sort) <(ls -1 "$dst" 2>/dev/null | LC_ALL=C sort) | wc -l)"
+        "$(comm -23 <(printf '%s\n' "$expected") <(ls -1 "$dst" 2>/dev/null | LC_ALL=C sort) | wc -l)" \
+        "$(comm -13 <(printf '%s\n' "$expected") <(ls -1 "$dst" 2>/dev/null | LC_ALL=C sort) | wc -l)"
 }
 
 # The repo's own test addons: not part of the source client, so they are re-installed over the copy
