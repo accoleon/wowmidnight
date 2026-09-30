@@ -573,16 +573,10 @@ key)
     set -- ${kept[@]+"${kept[@]}"}
     [ $# -gt 0 ] || die "usage: client.sh <slice> key [--host-input] <chord...>  (e.g. Return, 'alt+F4', space)"
     if [ "$MODE" = sway ]; then
-        # dotool writes to a *kernel* uinput device, so its events reach every consumer of that
-        # device - including the host's compositor, i.e. whatever window the user has focused
-        # (measured 2026-09-30; the host here is KWin on seat0). The compositor-scoped alternatives
-        # cannot stand in for keys: wine derives the scancode from the raw evdev keycode and wtype's
-        # synthetic keymap renumbers them (skill://wow-client-slice). So the leak is *opt-in* rather
-        # than implicit: --host-input, or CLIENT_ALLOW_HOST_INPUT=1 for automation. Prefer `click`
-        # (wlrctl - compositor-scoped, no leak) and the X11 display mode for input-driven work.
-        [ "$host_input" = 1 ] || [ "${CLIENT_ALLOW_HOST_INPUT:-0}" = 1 ] \
-            || die "key refused in sway mode: dotool's uinput device is kernel-global, so these keystrokes also type into the HOST desktop (the user's focused window). Pass --host-input (or set CLIENT_ALLOW_HOST_INPUT=1) when that is intended - or use 'click' (wlrctl) / a client in the X11 display mode, whose xdotool path stays inside the container."
-        [ "$host_input" = 1 ] && CLIENT_HOST_INPUT_OK=1
+        # REFUSED at dotool_do (the single funnel): keys in sway mode are unavailable, by design and
+        # with no override (2026-09-30: an agent's keystrokes typed into the user's own terminal,
+        # because the uinput device is kernel-global and events follow the host's focus). The
+        # --host-input parsing above is dead weight kept only to fail loudly; use the X11 mode.
         for chord in "$@"; do
             case "$chord" in
                 *+*) inject_chord "$chord" ;;

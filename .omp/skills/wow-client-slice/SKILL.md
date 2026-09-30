@@ -38,7 +38,7 @@ Display modes (`./client.sh <name> display headless|visible|host|wayland|sway`; 
 | `visible` | Xvfb **+ x11vnc** on `127.0.0.1:5901+` | agent drives, human watches over VNC - not for playing |
 | `host` | a window on the host's X display (`:0`) | human plays via XWayland; agent can screenshot/inject |
 | `wayland` | **native surface on the host compositor**, no X server; `winewayland.drv` presents to KWin | the human's mode (no VNC, no XWayland hop - the human presses Enter World); the agent gets no pixels/input - `shot\|record\|key\|type\|click\|enter-world` refuse |
-| `sway` | headless sway compositor in the container (no X, no XWayland), game through `winewayland.drv` | the agent's cheap X-free mode: `shot`=`grim`, `record`=`wf-recorder`, `click`=`wlrctl`, keys/`type` via `dotool`; ~8x less CPU than Xvfb. See below |
+| `sway` | headless sway compositor in the container (no X, no XWayland), game through `winewayland.drv` | the agent's cheap X-free mode: `shot`=`grim`, `record`=`wf-recorder`, `click`=`wlrctl`, `read`=the addon's bar, `enter-world`=a `wlrctl` click. **Keys/`type` are refused here** (dotool's uinput is kernel-global and follows the host's focus - 2026-09-30 incident); use the X11 mode for anything that needs them. ~8x less CPU than Xvfb. See below |
 
 ### The `sway` mode
 
