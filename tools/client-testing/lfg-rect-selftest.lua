@@ -79,8 +79,8 @@ local function check(ok, what, detail)
 	end
 end
 
--- case 1: the measured client - GetScreenHeight() 720 on a 768-unit UIParent -> factor 0.9375
-loadWith({ screenHeight = 720 })
+-- case 1: the measured client - the physical display 720 on a 768-unit UIParent -> factor 0.9375
+loadWith({ physical = { 1280, 720 } })
 check(find("ScenarioQueueFrameFindGroupButton") ~= nil, "the button is reported")
 check(
 	find("centre=383,495") ~= nil,
@@ -98,7 +98,7 @@ check(
 	find("ScenarioQueueFrameFindGroupButton")
 )
 check(
-	find("factor=0.9375 (UIParent:GetHeight()=768 / screen height 720 via GetScreenHeight())") ~= nil,
+	find("factor=0.9375 (UIParent:GetHeight()=768 / screen height 720 via GetPhysicalScreenSize())") ~= nil,
 	"the header prints the factor with BOTH inputs and its source",
 	find("UI->screen factor")
 )
@@ -113,14 +113,30 @@ check(
 	printed[#printed]
 )
 
--- case 2: no render height - the display API is the fallback and must be named as such
-loadWith({ physical = { 1280, 720 } })
+-- case 2: no display height - GetScreenHeight() is the fallback and must be named as such
+loadWith({ screenHeight = 720 })
 check(
-	find("factor=0.9375 (UIParent:GetHeight()=768 / screen height 720 via GetPhysicalScreenSize())") ~= nil,
+	find("factor=0.9375 (UIParent:GetHeight()=768 / screen height 720 via GetScreenHeight())") ~= nil,
 	"the fallback source is named, and gives the same factor here",
 	find("UI->screen factor")
 )
 check(find("centre=383,495") ~= nil, "and the same converted centre", find("ScenarioQueueFrameFindGroupButton"))
+
+-- case 4 (THE ONE THAT MATTERS): both APIs report, and they disagree - the real client. The physical
+-- display says 720, `GetScreenHeight()` says 768 (UIParent's own UI-units height on Wine/X11). Reading
+-- `GetScreenHeight()` first makes the factor 1.0 and silently reproduces the original 6.7% error, so this
+-- case is the regression guard the other three cannot provide (they make the two APIs interchangeable).
+loadWith({ physical = { 1280, 720 }, screenHeight = 768 })
+check(
+	find("factor=0.9375 (UIParent:GetHeight()=768 / screen height 720 via GetPhysicalScreenSize())") ~= nil,
+	"when both report and disagree, the PHYSICAL display decides (768 from GetScreenHeight must not win)",
+	find("UI->screen factor")
+)
+check(
+	find("centre=383,495") ~= nil,
+	"and the centre is still the verified (383,495), not the 6.7%-out (409,528)",
+	find("ScenarioQueueFrameFindGroupButton")
+)
 
 -- case 3: nothing readable -> UI coordinates and `factor=?`, never a clickable-looking number 6.7% out
 loadWith({})

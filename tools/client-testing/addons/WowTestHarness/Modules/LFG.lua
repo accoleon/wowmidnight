@@ -613,16 +613,22 @@ local function positiveNumber(fn)
 end
 
 -- The screen the client actually renders, which is what `client.sh click`/xdotool address.
--- `GetScreenHeight()` is the render (swapchain) height - 720 on the measured client, which is exactly
--- what made the correction x0.9375 = 720/768. `GetPhysicalScreenSize()` is only the FALLBACK: it names
--- the *display*, and under sway/Wayland that can be the host monitor, which would give a wrong factor.
+-- **MEASURED TWICE, and the first order was wrong.** `GetScreenHeight()` is NOT the render here: on this
+-- project's headless Wine/X11 client it returns 768 - UIParent's own size in UI units (`GetScreenWidth()`
+-- = 1365.333 = physical/0.9375, i.e. the UI space), so reading it first made the factor 1.0 and silently
+-- reproduced the original 6.7% error; `GetPhysicalScreenSize()` = 1280x720 IS the render. The cursor
+-- oracle below is what caught it (`X(900,600)` -> the oracle claimed (960.0,640.0)). So the invariant is
+-- **physical / UIParent** - the same ratio `Screen.lua:pixelStep()` derives from `GetScreenWidth()` vs the
+-- physical width - and `GetScreenHeight()` is only the FALLBACK, for a client where the display API is
+-- unusable (under sway/Wayland it can name the host monitor; bar243b measured height -1 there, which
+-- `positiveNumber` rejects, so the fallback takes over).
 local function screenScale()
 	local uiH = select(2, pcall(function() return UIParent:GetHeight() end)) or 0
-	local sh = positiveNumber(function() return GetScreenHeight() end)
-	local src = "GetScreenHeight()"
+	local sh = positiveNumber(function() return select(2, GetPhysicalScreenSize()) end)
+	local src = "GetPhysicalScreenSize()"
 	if not sh then
-		sh = positiveNumber(function() return select(2, GetPhysicalScreenSize()) end)
-		src = "GetPhysicalScreenSize()"
+		sh = positiveNumber(function() return GetScreenHeight() end)
+		src = "GetScreenHeight()"
 	end
 	local ok, factor = pcall(function() return sh / uiH end)
 	if ok then
