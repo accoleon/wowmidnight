@@ -18,7 +18,14 @@ Bar layout (the spec the addon's Lua encoder must follow; one cell = one pixel):
     cell 5      checksum: XOR of the value cells' three bytes each  (hi, lo, 0)
     cell 6..    one cell per field: (value >> 8, value & 0xFF, field_id)
 
-A field is therefore **two bytes of datum plus an 8-bit id in one pixel**: `(hi, lo, id)`. The three
+The bar is ONE row of `BAR_CELLS` cells at the top-left (0,0) - a constant crop for the reader, no wrap
+arithmetic for the encoder - and a field is **two bytes of datum plus an 8-bit id in one pixel**:
+`(hi, lo, id)`.  Which id is which, and the affine convention that turns a raw cell into engineering
+units (`value = raw * scale + offset`), are the `FIELDS` table below (decided 2026-09-29: broad
+telemetry - player, position, target, auras, cooldowns, bags).  A cell is 16 bits, so it carries
+**magnitudes, never ids**: a spell id does not fit (470057 > 65535), and coordinates therefore carry a
+bias (x/y +17067 yd, z +2000 at 0.1 yd) - the Lua encoder applies the same transform, and the 16-bit
+limit is why `x` comes back at 1-yd precision.  The three
 magic cells are what make the read self-checking - a channel swap (R<->B) or any blending/scaling
 turns them into different triples, so a decoder that sees the wrong magic reports the *capture* as
 wrong instead of returning plausible numbers.  The checksum catches a partially painted or torn bar.
@@ -41,8 +48,44 @@ import sys
 MAGIC = ((255, 0, 255), (0, 255, 255), (255, 255, 0))
 VERSION = 1
 HEADER_CELLS = 6
-DEFAULT_CATALOG = {1: "health", 2: "health_max", 3: "x", 4: "y", 5: "z", 6: "cooldown_a", 7: "cooldown_b",
-                   8: "lfg_role", 9: "lfg_state", 10: "target_health"}
+
+# The bar's geometry (decided 2026-09-29): ONE row, 1 px high, top-left corner at (0,0), so the reader's
+# crop is a constant and neither encoder nor decoder needs wrap arithmetic.  The width follows from the
+# catalog below; `BAR_BOX` is the single source for the `grim -g` box (the client.sh verb imports it).
+# The addon must also keep UI scale at 1 and draw on the topmost strata, or the cells blend.
+BAR_ORIGIN = (0, 0)
+BAR_CELLS = HEADER_CELLS + 20  # the 20 fields of the broad catalog
+BAR_BOX = f"{BAR_ORIGIN[0]},{BAR_ORIGIN[1]} {BAR_CELLS}x1"
+
+# The catalog (decided 2026-09-29: broad telemetry — player, position, target, auras, cooldowns, bags).
+# One cell is 16 bits, so it carries **magnitudes, never ids**: a spell id does not fit (470057 > 65535),
+# and neither do negative numbers or gold.  The conventions that make each field exact are therefore part
+# of the spec: `value = raw * scale + offset`, i.e. the decoder inverts them to engineering units, and
+# the Lua encoder must apply the same affine transform.  `x`/`y` carry the +17067 yd bias because the map
+# spans ±17067 and a cell is unsigned; `z` is biased by +2000 and scaled ×10 (0.1 yd, ample range).
+FIELDS = {
+    1:  ("health",        0.0,     1.0),
+    2:  ("health_max",    0.0,     1.0),
+    3:  ("power",         0.0,     1.0),
+    4:  ("power_max",     0.0,     1.0),
+    5:  ("x",        -17067.0,     1.0),
+    6:  ("y",        -17067.0,     1.0),
+    7:  ("z",         -2000.0,     0.1),
+    8:  ("facing",        0.0,     0.01),
+    9:  ("target_health", 0.0,     1.0),
+    10: ("target_health_max", 0.0, 1.0),
+    11: ("target_level",  0.0,     1.0),
+    12: ("aura_count",    0.0,     1.0),
+    13: ("aura_remaining", 0.0,    0.1),
+    14: ("cooldown_a",    0.0,     0.1),
+    15: ("cooldown_b",    0.0,     0.1),
+    16: ("cooldown_c",    0.0,     0.1),
+    17: ("cooldown_d",    0.0,     0.1),
+    18: ("bag_free",      0.0,     1.0),
+    19: ("bag_items",     0.0,     1.0),
+    20: ("lfg_state",     0.0,     1.0),
+}
+DEFAULT_CATALOG = {fid: name for fid, (name, _o, _s) in FIELDS.items()}
 
 
 def parse_ppm(data: bytes):
@@ -100,7 +143,14 @@ def decode(pixels: bytes, catalog: dict | None = None):
     for hi, lo, field_id in values[:field_count or len(values)]:
         if field_id == 0:
             continue
-        out[names.get(field_id, f"id_{field_id}")] = (hi << 8) | lo
+        raw = (hi << 8) | lo
+        name = names.get(field_id, f"id_{field_id}")
+        if catalog is None and field_id in FIELDS:
+            _n, offset, scale = FIELDS[field_id]
+            value = round(raw * scale + offset, 2)
+            out[name] = int(value) if scale == 1.0 else value
+        else:
+            out[name] = raw
     return {"version": version, "sequence": sequence, "checksum_ok": True,
             "field_count": field_count, "fields": out}
 
@@ -130,14 +180,26 @@ def selftest() -> int:
         w = width or len(pixels) // 3
         return b"P6\n%d %d\n255\n" % (w, height) + bytes(pixels)
 
-    fields = [(1, 4321), (2, 5000), (3, 1234), (6, 37)]
+    fields = [(1, 4321), (2, 5000), (3, 1234), (14, 370)]      # health, health_max, power, cooldown_a raw
     bar = build_bar(fields, sequence=7)
     width, height, pixels = parse_ppm(ppm(bar))
     decoded = decode(pixels)
-    if decoded["fields"] != {"health": 4321, "health_max": 5000, "x": 1234, "cooldown_a": 37}:
+    if decoded["fields"] != {"health": 4321, "health_max": 5000, "power": 1234, "cooldown_a": 37.0}:
         fails.append(f"round-trip mismatch: {decoded['fields']}")
     if decoded["sequence"] != 7:
         fails.append(f"sequence mismatch: {decoded['sequence']}")
+    if BAR_BOX != "0,0 26x1":
+        fails.append(f"the grim box must stay the constant the addon draws into: {BAR_BOX}")
+
+    # the affine conventions: a coordinate comes back in yards (x carries the +17067 bias at 1 yd,
+    # z is 0.1-yd precise), which is the whole reason the catalog stores offset+scale and not raw
+    x_raw = round(56.68 + 17067)             # what the Lua encoder writes for x = 56.68
+    z_raw = round((-19.2691 + 2000) * 10)    # ... and for z = -19.2691
+    xy = decode(parse_ppm(ppm(build_bar([(5, x_raw), (7, z_raw)])))[2])["fields"]
+    if xy["x"] != 57:
+        fails.append(f"x should decode to 57 yd at 1-yd precision, got {xy['x']}")
+    if abs(xy["z"] - (-19.3)) > 0.051:
+        fails.append(f"z should decode to -19.3 at 0.1-yd precision, got {xy['z']}")
 
     # the value/field packing, checked at both ends of the 16-bit range
     for fid, val in ((1, 0), (1, 65535), (2, 256)):
