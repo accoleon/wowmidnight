@@ -8090,3 +8090,65 @@ per-read `Missing name …` flood and would blind `wow-promotion`'s dist-derived
 keys (`Death.DungeonReviveAtEntrance` is the case that matters); and `RBAC.h`'s 18-constant block at
 1000+ (`:757-775`) is the one *genuine* collision but its verification needs a client session, since the
 console path bypasses RBAC.
+
+## 2026-09-30 (later) — items 303's other two halves and 311: the conf move, the RBAC move, the ccache probe
+
+**The user overrode the census on the conf block** ("Move it to `configs/bots.conf`"), and the move cost
+three defects before it worked — each recorded as a trap in AGENTS.md, each paid for once:
+`boost::program_options` parses `-cd /configs` as `-c d`, so `--config` appeared twice and the config
+file fell back to its compile-time default (**crash loop, `RestartCount 13`**); `LoadAdditionalDir` is
+*recursive*, so pointing it at `/configs` merged `bnetserver.conf` **over** the worldserver's own settings
+(`LogsDir = ""`, `Updates.EnableDatabases = 0`) and re-loaded `worldserver.conf` itself; and a config file
+needs its single INI section, because `LoadInitial` keeps `fullTree.begin()->second` — without
+`[worldserver]` the file merged **nothing** while still printing `Loaded additional config file`
+(the `Missing name Bot.Enabled` flood, with `Bot.Enabled` silently at its C++ default of 0). Final form:
+`configs/bots.d/bots.conf` (1 782 lines, the docs + the live values) and
+`command: ["-c", "/configs/worldserver.conf", "--config-dir", "/configs/bots.d"]`, verified live —
+exactly one `Loaded additional config file /configs/bots.d/bots.conf`, **0** `Missing name Bot.*`, 23 bots,
+`RestartCount 0`, and `logs/worldserver/Server.log` still written. `worldserver.conf.dist` lost **1 777
+lines**. Two consumers had to move with it and one of them broke every slice for a while (`stack.sh`'s
+`Bot.AutoLogin` sed, plus `wow-promotion`'s vocabulary and set-keys scans — the tool's own guard caught
+the stale path by refusing a promote with `missing: 120`). Also dropped while in there:
+`Bot.CorpseRecovery.GroupRezRangeYards`, a rename leftover the code reads **nowhere** (the reader is
+`RezReachYards`), which had been about to be enshrined in the new file.
+
+**The RBAC move, and the client verification that corrected its premise.** The 18 ids (1000-1017) left
+upstream's enum for `src/server/game/Bots/BotRbac.h` as `constexpr rbac::RBACPermissions` values — the
+type matters, because `ChatCommand.h` builds with `rbac::RBACPermissions` and not `uint32`, so this form
+leaves every call site compiled unchanged. The first version also left a 4-line pointer comment at the
+append point; the second removed it, and `RBAC.h` is now **byte-identical to upstream**
+(`git diff origin/master -- …/RBAC.h` empty) — the collision is gone, not shrunk. Verified from a **client
+session** (slice `rbac303`, branch `ea8ad80571`), because the console bypasses RBAC: with
+`(1,1004,granted=1)` `.bots list` answered with the bot table, with `(1,1017,granted=0)` `.bots strategy`
+disappeared from the client's *visible* subcommand list (`FilteredCommandListIterator` skips a node whose
+`IsInvokerVisible` is false), and flipping 1004 to `granted=0` removed `.bots list` again — the same-id
+flip that proves the account row is what the client's check reads. **The premise I gave the slice was
+wrong**, and it said so: a GM-3 client is *not* denied every `.bots` command — sec level 3's
+`rbac_default_permissions` row is `192 = Role: Sec Level Administrator`, and `rbac_linked_permissions`
+links 192 → 1000-1017, so the role already grants all 18 (my own queries only looked for direct
+`permissionId BETWEEN 1000 AND 1017` rows and read the empty result as "denied"). The slice also found
+something unexplained and left it as ROADMAP item 313: the session's *effective* set was only 10 of the
+18 the role links, and which 10 shifted between logins.
+
+**Two false-OK paths in the new preflight, both fixed.** `preflight_bundle` rebased inside the throwaway
+worktree, where `HEAD` is the worktree's own detached HEAD — so its one real caller
+(`build-trinitycore.sh --ref HEAD`) rebased the bundle tip onto *itself* and passed unconditionally; the
+ref is now resolved to a sha in `$SRC` first. And a thin bundle's base is frozen at export time: once
+`update-trinitycore.sh` fast-forwards master, a `bots` that is *behind* it still rebases cleanly, so the
+check said OK while the image was silently built from the old base — the series' "must apply to the new
+master" gate, lost in the move. `check` now refuses with `the bundle's branch is N commit(s) behind
+<ref>` and names the fix, verified against a scratch ref that simulates upstream moving (it fails), with
+`--ref HEAD` on the branch still passing.
+
+**Item 311's answer was "not available here".** The ccache cannot become a named volume on this builder:
+`RUN --mount=type=volume` fails with `unsupported mount type "volume"` even with a pinned
+`docker/dockerfile:1.11` frontend (the docker driver's embedded BuildKit does not implement it, and a
+named volume would anyway land uid-1000 host ownership against the uid-1001 build user). The durable
+equivalent is recorded and measured instead: the ccache is an `exec.cachemount` record, so
+`docker buildx prune -f --filter type=regular` drops the layer cache and leaves it, while `-af` wipes it
+(one cold build, 2m57s). Cache health: cold build stored 1 675 objects, the next served 1 674 hits, the
+promote after a tree change 2 113 of 5 025. The reap's real saving was measured with `df` — `/` 2.3 TB →
+1.5 TB used (~0.8 TB), not the 2.6 TB `docker system df` prints (it sums shared layers per record) — and
+it also removed `circle-ci:debian-13-runner` and `wowclient:local`, which a client slice needs; a slice
+agent re-tagged the *builder* as the runner to unblock itself and that had to be undone by `docker pull`,
+because `Dockerfile.trinitycore`'s runtime stage `FROM`s that tag.

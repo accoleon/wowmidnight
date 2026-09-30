@@ -201,7 +201,7 @@ lines over a proven damage stream, and the switch-on arm produced the clock-name
 | Live login / play test | ✅ Midnight client (Burralis) logs in and enters world; AzerothCore 3.3.5a also OK |
 | Bots online | 23 (`bots list`, 2026-09-29: 23 enabled of 35 rostered; `Bot.Enabled = 1`) |
 | Bot data | ✅ guide routes **171 364** `bot_guide_step` rows (the count after item 252's import, which dropped 989 human-facing tip rows and cleared 830 sentences; every 5-man boss `kill` row carries its creature entry; the kill-id stopcaps `2026_09_29_80` - 80 rows repointed off a phantom entry - and `2026_09_29_81` - 7 rows repointed off a spawned-but-unscripted same-named decoy onto the scripted entry) + **the rotation ladder is the committed DSL since item 267** (`bot_rotation_strategies`, 56 rows = 3 policy-only + 53 ladders over **629 rules** (item 269 added the derived `taunt` peel to 23 of them and renamed the two shaman imbue gates), compiled from `bot_rotations_dsl/**` by `tools/rotation-dsl/compile_dsl.py`; the retired `bot_rotation` 599 / `bot_rotation_condition` 151 and `bot_strategy` are dropped); the guides were re-imported 2026-09-29 and again 2026-09-30 (item 252) and both 2026-09-30 promotes loaded them, so the run no longer speaks the human-facing tips; `Bot rotation manager loaded 2 strategy(ies), 53 spec ladder(s), 604 step(s), 13 class default(s); 53 DSL ladder(s) of 629 rule(s) and 0 refused; default strategy 'native'` |
-| Live conf (`configs/worldserver.conf`) | ✅ carries tonight's keys: `Death.DungeonReviveAtEntrance = 1`; the six `Bot.CorpseRecovery.*` (`Enabled`, `InDungeons`, `ReleaseStallMs 20000`, `GroupRezWaitMs 90000`, `GroupRezRangeYards 80.0`, `ReleaseJitterMs 4000`); the five `Bot.Dungeon.Wipe*` (`WipeDeaths 3`, `WipeRegroupRadius 10`, `WipeRecoverySeconds 90`, `WipeMaxRecoveries 2`, `WipeReviveOffsetYards 30`); `Bot.Rotation.Strategy = native` (patch 0215's selector) and `Bot.Rotation.AoePreference = 1` (item 267's DSL gate, added by the promote preflight); `Bot.Heal.Enabled` is now actually **read** (patch 0231, item 231) |
+| Live conf (`configs/bots.d/bots.conf`, plus `configs/worldserver.conf` for upstream's keys) | ✅ carries the framework's keys: `Bot.Enabled = 1`; `Death.DungeonReviveAtEntrance = 1`; the six `Bot.CorpseRecovery.*` (`Enabled`, `InDungeons`, `ReleaseStallMs 20000`, `GroupRezWaitMs 90000`, `RezReachYards 150.0`, `ReleaseJitterMs 4000` — the reader is `RezReachYards`; the `GroupRezRangeYards` this row used to name was a rename leftover read by nothing and was dropped 2026-09-30); the five `Bot.Dungeon.Wipe*` (`WipeDeaths 3`, `WipeRegroupRadius 10`, `WipeRecoverySeconds 90`, `WipeMaxRecoveries 2`, `WipeReviveOffsetYards 30`); `Bot.Rotation.Strategy = native` (patch 0215's selector) and `Bot.Rotation.AoePreference = 1` (item 267's DSL gate, added by the promote preflight); `Bot.Heal.Enabled` is now actually **read** (patch 0231, item 231) |
 | Build loop | ✅ the compile loop is PCH-reproducible and the shared cache sized (decision w4): `-Xclang -fno-pch-timestamp` at both configure sites (`dev-loop.sh`, `docker/Dockerfile.trinitycore`), `CCACHE_MAXSIZE=30G`, a per-builder `JOBS = 28/N` budget (**the width is the user's call, not a fixed rule: 6 wow-slices at once is workable** - user, 2026-09-29, btop shows the box has headroom and some oversubscription is acceptable, so raise it only when btop says otherwise). File-level overlap still constrains which items may run together: items 205/210/206/211 all edit `BotDungeonMgr.cpp`, so they are one slice by construction (or a coordinated pair) whatever the CPU allows. **Measured 2026-09-29** (four fresh worktrees, one reaped-slice run): a fresh worktree's first build reuses the shared cache at **98.83 % then 99.94 %** (13-17 s of compile with the tree already cached; the cold case is unmeasured, and the pre-fix baseline was not re-run); the `-Xclang -fno-pch-timestamp` pair is present in **23/26** `flags.make` files with **0** carrying the bare flag; four independently checked-out worktrees produced **byte-identical PCHs** for all 11 PCH targets (impossible without the flag); each fresh worktree's single remaining miss is `GitRevision.cpp`, whose generated `revision_data.h` bakes the branch name |
 | Test account | ✅ `test@test` / `test`, game acct `1#1`, GM level 3 |
 
@@ -372,7 +372,13 @@ encode, and the failure each check prevents:
   against `origin/master` is scanned as *provenance* (which of our keys came from the framework), and a
   key that diff touches but the dist does not document is warned about, never refused. Defaults resolve
   against that same dist, and a key whose default is a C++ symbol is reported as unresolved rather than
-  as a value to paste. Report-only, never edited silently; (2) per database, the tree's + `sql/custom`
+  as a value to paste. **Known blind spot, measured 2026-09-30:** the two passes both pattern-match a
+  *call* carrying a quoted literal, so a key read from a **config table** (`.Name = "…"sv` in an array
+  like `World.cpp:620-621`'s) is invisible to both - `ExtendedAccountNameLengthLimit` is the example (it
+  is upstream's, documented at `worldserver.conf.dist:634-638`, and its per-read WARN shows up in a boot
+  the scan calls `missing: none`). It is set explicitly in `configs/worldserver.conf` now; widening the
+  scan to the table style is the durable fix, and until then a boot WARN is the only oracle for that
+  class. Report-only, never edited silently; (2) per database, the tree's + `sql/custom`
   migration file names against the newest applied `updates` row (an id that is *not newer* is skipped
   silently and can crash-loop the
   worldserver on an unknown column). `promote` refuses on any of those, then runs `work.sh promote`
@@ -605,6 +611,28 @@ the run silently uses the proximity pack finder and is not the live stack's beha
   tunes the pool size in `bots.conf`; `wow-promotion`'s vocabulary and set-keys scan read both
   `worldserver.conf` and `bots.d/bots.conf` (point it at the wrong path and every framework key reads as
   unset - it refused a promote with `missing: 120` when this note's path was still `configs/bots.conf`).
+- **The framework's RBAC ids live in `src/server/game/Bots/BotRbac.h`, and "has the client got the
+  permission?" is a *link* question (2026-09-30, item 303).** The 18 command ids (1000-1017) used to be
+  enumerators at the tail of upstream's `rbac::RBACPermissions` - the append point any fork edits, and the
+  one genuine merge collision the fork-conflict measurement found. They are now `constexpr` **values of
+  that enum's own type** in the framework's header (`static_cast<RBACPermissions>(1000)`), which keeps
+  every call site compiled unchanged (`ChatCommand.h` builds with `rbac::RBACPermissions`, not `uint32`)
+  and makes `RBAC.h` **byte-identical to upstream** (`git diff origin/master -- …/RBAC.h` empty). Two
+  facts that make the permission question answerable:
+  * the grant is usually **linked**, not per-id: sec level 3's `rbac_default_permissions` row is
+    `192 = Role: Sec Level Administrator` and `rbac_linked_permissions` links 192 → 1000-1017, so a GM-3
+    client already holds all 18. A query for `permissionId BETWEEN 1000 AND 1017` in
+    `rbac_default_permissions` returns **nothing** and reads as "denied" when it is not - expand the
+    link table instead;
+  * an **account-level** row in `rbac_account_permissions` overrides the link either way
+    (`granted = 1` grants, `granted = 0` denies): `RBACData::CalculateNewPermissions` expands granted,
+    expands denied, subtracts. That is the lever a slice uses to arm and disarm a client check.
+  Verified from a client session (the console bypasses RBAC, so only a client answers it): with
+  `(1,1004,granted=1)` `.bots list` answered with the bot table, with `(1,1017,granted=0)` `.bots strategy`
+  vanished from the client's visible subcommand list, and flipping 1004 to `granted=0` removed `.bots
+  list` again - the same-id flip that proves the account row is what the client's check reads. Open
+  follow-up (ROADMAP item 313): that session's *effective* set was 10 of the 18 the role links, and it
+  shifted between sessions (`bots list` present without `bots invite`, then the reverse).
 - **`docker compose up -d --force-recreate worldserver` restores the image's binaries**, silently
   reverting a dev-loop-deployed build. The image is built from `local_sql_fixes/cpp/bots.bundle` (the
   Dockerfile fetches and checks out the bundle's `bots` branch), so what recreate restores is the

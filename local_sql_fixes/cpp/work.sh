@@ -79,12 +79,17 @@ bundle_in_sync() {
     [ -n "$head" ] && [ "$head" = "$(gitc rev-parse "$BRANCH" 2>/dev/null || true)" ]
 }
 
-# Does the published bundle replay onto $1 (default $UPSTREAM)? This replaces the
-# old `apply-patches.sh --check`, which verified that the patch series applied to
-# a ref. The rebase runs in a THROWAWAY worktree, detached: no branch is moved,
-# no ref is written, and the checkout is left exactly as it was.
+# Does the published bundle sit on $1 (default $UPSTREAM) and replay onto it? This replaces the old
+# `apply-patches.sh --check`, which verified that the patch series applied to a ref - with one addition
+# the series did not need: a thin bundle carries the base it was exported against, so a `bots` that is
+# *behind* a moved upstream still rebases onto it cleanly and a rebase-only check would report OK while
+# the image was silently built from the old base (upstream's new commits missing). So the ref must be the
+# branch's base, and the rebase (which catches a conflicting *content* move) runs on top of that gate.
+#
+# The rebase runs in a THROWAWAY worktree, detached: no branch is moved, no ref is written, and the
+# checkout is left exactly as it was.
 preflight_bundle() {
-    local ref="${1:-$UPSTREAM}" sha wt rc=0
+    local ref="${1:-$UPSTREAM}" sha wt rc=0 refsha behind
     [ -f "$BUNDLE" ] || { info "no bundle at $BUNDLE"; return 1; }
     if ! gitc bundle verify "$BUNDLE" >/dev/null 2>&1; then
         # The usual cause: the bundle is thin, and its prerequisite (the
@@ -95,12 +100,21 @@ preflight_bundle() {
     gitc fetch -q "$BUNDLE" "$BRANCH" >/dev/null 2>&1 || true
     sha="$(bundle_head)"
     gitc cat-file -e "$sha^{commit}" 2>/dev/null || { info "bundle tip $sha is not in $SRC"; return 1; }
+    # Resolve the ref to a sha *here*, in $SRC. Inside the worktree `HEAD` is the worktree's own
+    # detached HEAD - the bundle tip - so the `--ref HEAD` caller (build-trinitycore.sh) would rebase
+    # the tip onto itself and the check would pass unconditionally.
+    refsha="$(gitc rev-parse "$ref^{commit}" 2>/dev/null)" || { info "unknown ref '$ref'"; return 1; }
+    behind="$(gitc rev-list --count "$sha..$refsha" 2>/dev/null || echo 0)"
+    if [ "$behind" != 0 ]; then
+        info "the bundle's branch is $behind commit(s) behind $ref - run: ./work.sh rebase && ./work.sh publish"
+        return 1
+    fi
     wt="$(mktemp -d)"; rmdir "$wt"
     if ! gitc worktree add -q --detach "$wt" "$sha" >/dev/null 2>&1; then
         info "could not create a throwaway worktree for the preflight"
         return 1
     fi
-    if ! git -C "$wt" rebase "$ref" >/dev/null 2>&1; then
+    if ! git -C "$wt" rebase "$refsha" >/dev/null 2>&1; then
         rc=1
         git -C "$wt" rebase --abort >/dev/null 2>&1 || true
     fi
