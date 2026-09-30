@@ -475,7 +475,7 @@ cmd_new() {
         printf '%s\n%s\n' "$CLIENT_ACCOUNT_NAME" "$CLIENT_ACCOUNT_PASS" > "$dir/client/_retail_/login.txt"
         log "Configuring the client for this stack"
         local cw="$dir/client/_retail_/WTF/Config.wtf" kv
-        for kv in gxWindow:1 gxMaximize:0 gxResolution:$CLIENT_RESOLUTION maxFPS:30 maxFPSBk:30 \
+        for kv in gxWindow:1 GxMaximize:1 gxResolution:$CLIENT_RESOLUTION maxFPS:30 maxFPSBk:30 \
                   graphicsQuality:1 RAIDgraphicsQuality:1 Sound_MasterVolume:0 GxApi:D3D12; do
             wtf_set "$cw" "${kv%%:*}" "${kv#*:}"
         done

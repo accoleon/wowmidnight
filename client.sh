@@ -459,6 +459,16 @@ launch)
         launch_as="setpriv --reuid=${CLIENT_UID:-1000} --regid=${CLIENT_GID:-1000} --clear-groups"
     fi
     wtf_set portal "$portal"
+    # The window must be *maximized*: with `gxWindow 1` and maximize off, WoW asks Wine for a captioned
+    # window and Wine paints its own nonclient caption **inside** the toplevel (measured 2026-09-29: a
+    # 1228x720 surface holding a 1220x686 client area, 30 caption rows and a 52 px black band), which
+    # skews every capture and every absolute click - and which no compositor setting can remove, since
+    # sway draws nothing (`deco_rect 0x0`) and `winewayland.so` has no `Decorated` knob at all.
+    # `GxMaximize "1"` gives a 1280x720 window at 0,0 with game content from row 0 and a matching vkd3d
+    # swapchain, on the sway and the X11 modes alike (slice `borderless`, arm G - the same value the
+    # human's own live client carries).  Set here as well as in `stack.sh new`, so a slice created
+    # before this landed is repaired by its next launch.
+    wtf_set GxMaximize 1
     printf '%s\n%s\n' "$CLIENT_ACCOUNT_NAME" "$CLIENT_ACCOUNT_PASS" > "$FILES/login.txt"
     mkdir -p "$EDIR"
     rm -f "$LOGS"/*.log "$LOGS"/*.log.old           # a stale log must not satisfy the readiness wait

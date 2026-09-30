@@ -81,7 +81,11 @@ def parse_sway(outputs: list, tree: dict):
             "y": int(rect.get("y", 0)),
             "width": int(rect.get("width", 0)),
             "height": int(rect.get("height", 0)),
-            "decorations": bool(best.get("decorations", False)),
+            # Tri-state on purpose: sway's `get_tree` emits no `decorations` key at all, so "absent" must
+            # not read as "undecorated" (it did once: arm B1 was called exact while its pixels carried a
+            # 30-row caption - the tree cannot see Wine's own nonclient painting, which is *inside* the
+            # client's surface).  The verdict therefore requires an explicit False.
+            "decorations": best.get("decorations"),
             "floating": str(best.get("floating", "")),
             "title": str(best.get("app_id") or best.get("name") or ""),
         },
@@ -111,28 +115,45 @@ def parse_x11(window_geometry: dict, screen: dict, frame: dict | None):
     }
 
 
-def verdict(parsed: dict, expected: str):
+def client_area_from_config(path: str = "/game/_retail_/WTF/Config.wtf"):
+    """The client's OWN record of its client area, or None.
+
+    `GxWindowedResolution` is what the game measured for its windowed surface, so it is the one oracle
+    that sees Wine's nonclient painting: a captioned client writes `1220x686` while a maximized one
+    writes `1280x720` (measured 2026-09-29, slice `borderless`, arms A vs G).  It is required by the
+    verdict - a frame the compositor calls clean can still be 60 x 34 px short.
+    """
+    try:
+        with open(path, "r", errors="replace") as fh:
+            text = fh.read()
+    except OSError:
+        return None
+    m = re.search(r'SET\s+GxWindowedResolution\s+"(\d+)x(\d+)"', text, re.I)
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
+def verdict(parsed: dict, expected: str, client_area=None):
     if parsed is None:
         return {"found": False, "exact": False}
     want_w, want_h = (int(v) for v in expected.lower().split("x"))
     win, scr = parsed["window"], parsed["screen"]
-    exact = (
-        win["width"] == want_w and win["height"] == want_h
-        and win["x"] == 0 and win["y"] == 0
-        and not win["decorations"]
-    )
+    undecorated = win["decorations"] is False          # absent is not False, by design
+    client_ok = client_area == (want_w, want_h)
+    checks = {
+        "size_is_expected": win["width"] == want_w and win["height"] == want_h,
+        "origin_is_0_0": win["x"] == 0 and win["y"] == 0,
+        "undecorated_measured": undecorated,
+        "screen_is_expected": scr["width"] == want_w and scr["height"] == want_h,
+        "client_reports_expected": client_ok,
+    }
     return {
         "found": True,
-        "exact": exact,
+        "exact": all(checks.values()),
         "expected": f"{want_w}x{want_h}",
+        "client_reports": list(client_area) if client_area else None,
         "decoration_skew": [win["x"], win["y"]],
-        "screen_matches_expected": scr["width"] == want_w and scr["height"] == want_h,
-        "checks": {
-            "size_is_expected": win["width"] == want_w and win["height"] == want_h,
-            "origin_is_0_0": win["x"] == 0 and win["y"] == 0,
-            "undecorated": not win["decorations"],
-            "screen_is_expected": scr["width"] == want_w and scr["height"] == want_h,
-        },
+        "screen_matches_expected": checks["screen_is_expected"],
+        "checks": checks,
     }
 
 
@@ -198,11 +219,24 @@ def selftest() -> int:
     fails = []
 
     parsed = parse_sway(SELFTEST_OUTPUTS, SELFTEST_TREE)
-    v = verdict(parsed, "1280x720")
+    v = verdict(parsed, "1280x720", (1280, 720))
     if not (v["found"] and v["exact"]):
         fails.append(f"clean sway tree should be exact, got {v}")
-    if parsed["window"]["width"] != 1280 or parsed["window"]["decorations"]:
+    if parsed["window"]["width"] != 1280 or parsed["window"]["decorations"] is not False:
         fails.append(f"picked the wrong node: {parsed['window']}")
+
+    # the arm-B1 false pass: the tree says nothing about decorations (sway emits no such key) and the
+    # window rect matches, yet the client's own record says 1220x686 - both must fail the verdict
+    no_key = json.loads(json.dumps(SELFTEST_TREE))
+    del no_key["nodes"][0]["nodes"][0]["nodes"][0]["decorations"]
+    v_nk = verdict(parse_sway(SELFTEST_OUTPUTS, no_key), "1280x720", (1280, 720))
+    if v_nk["exact"] or v_nk["checks"]["undecorated_measured"]:
+        fails.append(f"a tree with no decorations key must not read as undecorated: {v_nk}")
+    v_cap = verdict(parsed, "1280x720", (1220, 686))
+    if v_cap["exact"] or v_cap["checks"]["client_reports_expected"]:
+        fails.append(f"a client reporting 1220x686 must not pass against 1280x720: {v_cap}")
+    if verdict(parsed, "1280x720", None)["exact"]:
+        fails.append("an unknown client area must not pass (fail closed)")
 
     # a 1px decoration on top must be caught, and reported as the skew the caller has to add
     deco = json.loads(json.dumps(SELFTEST_TREE))
@@ -247,8 +281,9 @@ def main() -> int:
         return selftest()
     mode = "sway" if "--mode" not in args else args[args.index("--mode") + 1]
     expected = "1280x720" if "--expected" not in args else args[args.index("--expected") + 1]
+    cfg = "/game/_retail_/WTF/Config.wtf" if "--config" not in args else args[args.index("--config") + 1]
     parsed = probe_sway() if mode == "sway" else probe_x11()
-    out = verdict(parsed, expected)
+    out = verdict(parsed, expected, client_area_from_config(cfg))
     out["mode"] = mode
     if parsed:
         out["window"] = parsed["window"]
