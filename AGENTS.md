@@ -156,7 +156,8 @@ the compose network). AzerothCore keeps 3724/8085/3306/7878/8081/8082.
 | `skill://wow-self-updating` | the four update streams (`update-trinitycore.sh`, `build-trinitycore.sh`, `update-tdb.sh`, `update-client.sh`) |
 | `skill://wow-sql-fixes` | `local_sql_fixes/`: mechanism, current fixes, reusable recipes (passenger mounts, LFG `Result: 6`, the clientless human session, the guide-key faction trap) |
 | `skill://wow-history-issues` | the five resolved login/startup issues (CASC on a read-only mount, `wow_loader.dll`, the `SMSG_CONNECT_TO` port trap, …) |
-| `skill://wow-client-slice` | the headless client in a slice: create, drive with `./client.sh`, the addressing rule, display modes, the traps |
+|`skill://wow-client-slice`|the headless client in a slice: create, drive with `./client.sh`, the addressing rule, display modes, the traps|
+|`skill://wow-rotation-dsl`|the rotation DSL: `bot_rotations_dsl/` is the source (one file per strategy/spec = one row), the executable grammar, the header directives, the compile→apply loop, the one-shot importers, when a change needs C++|
 
 ## Build / run / verify
 
