@@ -53,6 +53,7 @@ bot_rotations_dsl/**/*.reimport
 # Per-slice stacks (stack.sh / docs/dev-stacks.md): worktrees, DB clones, logs.
 # stacks/compose.slice.yml and stacks/README.md stay tracked.
 /stacks/*/
-# Archived slice-branch bundles (2026-09-30: the two branches cut from the pre-trim history,
-# archived here rather than committed - see AGENTS.md's packaging trap).
+# Archived slice-branch bundles. The 2026-09-30 pre-trim archive lived here until it was dropped
+# (see AGENTS.md's packaging trap); the rule stays so a future archive cannot be committed by
+# `git add -A`.
 /stacks/*.bundle

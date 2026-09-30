@@ -569,11 +569,14 @@ the run silently uses the proximity pack finder and is not the live stack's beha
   `bot_rotation` (24 rows) and `bot_rotation_condition` (29 rows) came back after `2026_09_30_23`'s tail
   had dropped them (see the migration-id trap above). **A stale comment in an applied migration is a
   live edit**; the truth for it belongs here. (b) `slice/swapgate232` and
-  `slice/taunt269` were branched from the pre-trim history; they were archived to the gitignored
-  `stacks/slice-branches-pre-trim.bundle` and their refs deleted, because `wow-integration` would
-  otherwise have offered to replay the whole pre-trim framework onto `bots`. The pre-trim 312-commit
-  history also survives as the local branch `bots-backup` in `trinitycore/`, so a retired number can
-  still be recovered by its sha.
+  `slice/taunt269` were branched from the pre-trim history; they were archived and their refs deleted,
+  because `wow-integration` would otherwise have offered to replay the whole pre-trim framework onto
+  `bots`. Both the archive and a **`bots-backup`** branch holding the 312-commit pre-trim history were
+  then dropped (user, 2026-09-30): the recovery path is *this repo's own history*, where the retired
+  series is the parent commit of the packaging landing
+  (`git show <packaging-commit>^:local_sql_fixes/cpp/patches/0255-…patch`), and
+  `local_sql_fixes/cpp/patch-map.tsv`'s `old_sha` column still names every retired commit — so the
+  bundles are a convenience, not the record.
 - **A slice cannot write the updater's `sql/` path - point the slice's own `SourceDirectory` at a mirror.** `docker cp` into `./trinitycore/sql` fails (`mounted volume is marked read-only`) and a slice cannot write `local_sql_fixes/`, so a slice that must exercise the *real* `UpdateFetcher` (an applied migration, an `updates` row, the loader's own reading of it) sets the slice conf's own `SourceDirectory` to a mirror it builds in its writable `/logs`: `sql/updates/<db>/master` as a real directory of **symlinks** to the live tree's files (the fetcher follows directory symlinks; file symlinks into a read-only mount are fine). Verified 2026-09-29 in `slice-entrance-data`, where both cycles ran the real updater that way and recorded `updates` rows - a slice cannot otherwise prove a migration applies, only that it parses.
 - **`docker compose up -d --force-recreate worldserver` restores the image's binaries**, silently
   reverting a dev-loop-deployed build. The image is built from `local_sql_fixes/cpp/bots.bundle` (the
