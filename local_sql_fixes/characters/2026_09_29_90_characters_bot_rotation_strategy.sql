@@ -41,6 +41,30 @@
 -- rules. Filling `voidspark` out per spec is roadmap item 264; do not read this file as the
 -- extent of the mine's rotations.
 --
+-- DEVIATIONS FROM THE SOURCE - the auditable list (roadmap item 264's family port must
+-- keep this shape per spec, so a reviewer can check each row against the source line
+-- rather than trusting the summary). Full line references: docs/third-party-cores/
+-- voidspark-apl-family-findings.md section 5.
+--   DROPS (documented, deliberate - the visible list): Berserker Rage, Storm Bolt,
+--     Spell Block, Shockwave, Rallying Cry, Champion's Spear.
+--   RE-EXPRESSIONS (same intent, not literal - listed because they are not literal):
+--     1. the self-heal pair's attribution, corrected above (effective order matches the
+--        source; its live-target gate is not carried).
+--     2. `min_targets` here means "hostiles within 10 yd of the step's target", which
+--        substitutes for three different Voidspark count families (`attackers_count`,
+--        `fightable_attackers_count`, raw `nearby_enemies` at 40 yd / `enemies_within(R)`);
+--        it affects Challenging Shout, Demoralizing Shout, Intimidating Shout and Avatar
+--        even where the numbers agree.
+--     3. Heroic Throw is re-authored at `min_range = 6` where the source gates it on
+--        `enemies_within(5.0f) == 0` (e.g. patch 201917).
+--     4. Shield Wall's "hold a beat while Last Stand is up under a pile" branch is DROPPED
+--        WITHOUT A NOTE - verdict owed in item 266's compiler work: restore it, or state why
+--        it does not carry (the mirror-image guard on Last Stand *was* carried).
+--   IMPROVEMENT (keep, labelled): Shield Block gates on the real aura 132404 rather than the
+--     source's cast id 2565 - deliberately better than the source; do not "fix" it back.
+-- Net: this port is faithful in *content*; until this block existed it was not faithful in
+-- its own *documentation*.
+--
 -- Carried from Voidspark's Protection file (Apl_Warrior_Protection.cpp): the
 -- tier order (anti-CC -> panic -> interrupt -> magic absorb -> threat/peel ->
 -- active mitigation -> self heals -> CC -> group utility -> major CDs ->
@@ -206,9 +230,18 @@ INSERT INTO `bot_rotation_condition`
   -- Demoralizing Shout (1160): "anything attacking us" - a self-centred AoE
   -- damage debuff.
   ('voidspark', 73,   1160, 2, 1, 255, 0,     0, 0, 0, 100, 0, 100, 0,  0, 0, 0, 1, 0, 0,  0),
-  -- Impending Victory (202168) / Victory Rush (34428): the self-heal ladder,
-  -- "<= 70 %" ahead of "<= 80 %" (Voidspark's own order: the stronger, shorter
-  -- window first; the second is the fallback while the first is on cooldown).
+  -- Impending Victory (202168) / Victory Rush (34428): the self-heal pair, "<= 70 %"
+  -- ahead of "<= 80 %". PROVENANCE CORRECTED 2026-09-30: Voidspark's rule *table* lists
+  -- Victory Rush first (patch 225392) and Impending Victory second (225393), but
+  -- `ShouldVictoryRush` refuses itself when Impending Victory is known
+  -- (`if (ctx.bot.knows_spell(IMPENDING_VICTORY)) return false;`, patch 225140) - so the
+  -- source's *effective* preference is Impending Victory when known, Victory Rush
+  -- otherwise, which is what these two rows encode directly. The wording that stood here
+  -- ("Voidspark's own order: the stronger, shorter window first") attributed to Voidspark
+  -- a table order the source does not have: the effective order matches, the attribution
+  -- was wrong. Two differences the source does have and these rows do not: its windows are
+  -- <= 70 % / <= 80 % (same here) but `ShouldVictoryRush` additionally requires a live
+  -- target (`HasLiveTarget`), which these rows leave ungated.
   ('voidspark', 73, 202168, 1, 0, 255, 0,     0, 0, 0, 100, 0,  70, 0,  0, 0, 0, 1, 0, 0,  0),
   ('voidspark', 73,  34428, 1, 0, 255, 0,     0, 0, 0, 100, 0,  80, 0,  0, 0, 0, 1, 0, 0,  0),
   -- Intimidating Shout (5246): "2+ enemies within 8 yd and <= 50 %" - the panic
