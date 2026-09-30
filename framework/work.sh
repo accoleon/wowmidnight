@@ -13,7 +13,7 @@
 #     no patch numbering to protect and no way for a refactor to leave
 #     add-then-remove churn in the history.
 #   * the branch is disposable working state; the bundle alone reproduces it.
-#   * every safeguard lives in ONE implementation, framework/lib/guards.mjs,
+#   * every safeguard lives in ONE implementation, framework/lib/guards.mjs, which delegates the migration classes to `tools/sql-migration`,
 #     shared with the `.omp` integration/promotion tools (which are thin adapters
 #     over it). That module needs `node` on PATH; a missing node FAILS a check
 #     loudly rather than passing it silently.
@@ -34,7 +34,7 @@
 #   ./framework/work.sh promote [--check]   rebuild the local image and re-stand the LIVE
 #                                 stack (the only one publishing ports) so the game client
 #                                 runs the committed framework. Refuses on the conf-key,
-#                                 migration-id, sql-mount and live-surface hazards.
+#                                 migration id/name, sql-mount and live-surface hazards.
 #   ./framework/work.sh finish              go back to master (branch kept)
 #   ./framework/work.sh log [args...]       git log --oneline of the framework commits
 #   ./framework/work.sh help

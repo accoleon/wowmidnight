@@ -87,7 +87,8 @@
  *     online, the RestartCount of both live containers (a climbing count is a crash-loop, and a promotion
  *     must not add to it) and the running slice stacks (which keep their own binaries and are not touched).
  *     Reports are CONCISE by default (one block per class); `--diagnostics` prints the full scan -
- *     every stray line, every missing key with its default and read site, every flagged migration id,
+ *     every stray line, every missing key with its default and read site, every migration finding
+ *     (stale ids, duplicate names, changed applied files, orphaned rows, archived-changed counts),
  *     and the commands that produced them.
  *
  * Exit codes: 0 = ok, 1 = blocked (only the strict forms - `--check`/`--targets`; a plain report always
@@ -124,7 +125,6 @@ const DEFAULTS = {
   liveConf: "configs/worldserver.conf",
   botsConf: "configs/bots.d/bots.conf",
   distConf: "trinitycore/src/server/worldserver/worldserver.conf.dist",
-  distDir: "trinitycore/sql/updates",
   sqlMigration: "tools/sql-migration/wow-sql-migration",
   python: "python3",
   stacksDir: "stacks/active",
@@ -756,27 +756,29 @@ export async function promotionSnapshot(runner, cfg = runner.cfg) {
     cfg.sqlMigration, "check", "--json",
     "--tree", cfg.tree, "--local", cfg.localSqlFixes, "--db-container", cfg.live.db,
   ]);
-  if (sqlRun.code !== 0 && sqlRun.code !== 1) {
-    sql.error = (sqlRun.err || "").split("\n").filter(Boolean).pop() || `exit ${sqlRun.code}`;
-  } else {
-    try {
-      const parsed = JSON.parse(sqlRun.out);
-      sql.verdict = parsed.verdict ?? "blocked";
-      sql.blockers = parsed.blockers ?? [];
-      sql.warnings = parsed.warnings ?? [];
-      sql.dbs = (parsed.dbs ?? []).map((s) => ({
-        ...s,
-        pending: s.pending ?? [],
-        stale: s.stale ?? [],
-        duplicates: s.duplicates ?? [],
-        drift: s.drift ?? [],
-        archivedDrift: s.archivedDrift ?? [],
-        orphans: s.orphans ?? [],
-        renameCollisions: s.renameCollisions ?? [],
-      }));
-    } catch (err) {
-      sql.error = `unparsable --json output (${err.message})`;
-    }
+  // Parse FIRST, gate on the document, not on the exit code: on exit 2 (a per-db ledger read failed)
+  // the tool still prints its full document, and that document's blockers already carry the per-db
+  // failures plus any duplicate findings found alongside. Only an unparseable stdout fails closed.
+  try {
+    const parsed = JSON.parse(sqlRun.out);
+    sql.verdict = parsed.verdict ?? "blocked";
+    sql.blockers = parsed.blockers ?? [];
+    sql.warnings = parsed.warnings ?? [];
+    sql.dbs = (parsed.dbs ?? []).map((s) => ({
+      ...s,
+      pending: s.pending ?? [],
+      stale: s.stale ?? [],
+      duplicates: s.duplicates ?? [],
+      drift: s.drift ?? [],
+      archivedDrift: s.archivedDrift ?? [],
+      orphans: s.orphans ?? [],
+      renameCollisions: s.renameCollisions ?? [],
+    }));
+  } catch (err) {
+    const detail = (sqlRun.err || "").split("\n").filter(Boolean).pop();
+    sql.error = detail
+      ? `the tool produced no parseable document (${detail})`
+      : `unparsable --json output (${err.message})`;
   }
 
   return {

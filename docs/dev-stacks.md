@@ -497,10 +497,11 @@ encode, and the failure each check prevents:
   is upstream's, documented at `worldserver.conf.dist:634-638`, and its per-read WARN shows up in a boot
   the scan calls `missing: none`). It is set explicitly in `configs/worldserver.conf` now; widening the
   scan to the table style is the durable fix, and until then a boot WARN is the only oracle for that
-  class. Report-only, never edited silently; (2) per database, the tree's + `sql/custom`
-  migration file names against the newest applied `updates` row (an id that is *not newer* is skipped
-  silently and can crash-loop the
-  worldserver on an unknown column). `promote` refuses on any of those, then runs `framework/work.sh promote`
+  class. Report-only, never edited silently; (2) per database, the migration check implemented by
+  `tools/sql-migration` — the tree's + `sql/custom` names against the newest applied `updates` row
+  (an id that is *not newer* is skipped silently and can crash-loop the worldserver on an unknown
+  column), plus duplicate file names, changed applied files and orphaned rows. `promote` refuses on
+  any of those, then runs `framework/work.sh promote`
   and verifies image == live banner, bots online, `RestartCount` unchanged and the ports, before/after
   on one screen.
 - **Stray writes are classified, because only one class can reach the live stack.** Both tools refuse
@@ -575,8 +576,9 @@ bundle integrity + ancestry (`check`), the integration gates (`integration`) and
 integration/promotion tools are thin adapters over it, so the direct CLI and the tools refuse exactly
 the same things: an in-flight or already-integrated slice branch, a dirty live surface
 (`configs/*.conf`, `docker-compose.yml`, `trinitycore/`, `local_sql_fixes/{world,characters}/`), a
-dirty tree, a bundle not based on `origin/master`, an unset live conf key, a migration id not newer
-than the newest applied row, and a missing `./trinitycore/sql` mount. CLI:
+dirty tree, a bundle not based on `origin/master`, an unset live conf key, the migration check
+(stale ids, duplicate names, changed applied files) implemented by `tools/sql-migration`, and a
+missing `./trinitycore/sql` mount. CLI:
 `node framework/lib/guards.mjs <check|integration|promotion> [--check|--targets] [--json]
 [--diagnostics]` (`--diagnostics` prints the full scan; reports are concise by default).
 

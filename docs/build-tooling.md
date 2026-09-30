@@ -86,7 +86,8 @@ Prerequisites that are easy to miss:
   `genrev`. A clone that never fetched upstream needs `git -C trinitycore fetch origin master`
   before a vanilla build;
 * `node` on `PATH` for `framework/work.sh`'s gated commands (`check`, `publish`, `integrate`,
-  `promote` - the guards are one implementation in `framework/lib/guards.mjs`). A **bare build
+  `promote` - the guards are one implementation in `framework/lib/guards.mjs`), as well as `python3`
+  for `promote` (its gate spawns `tools/sql-migration/wow-sql-migration`). A **bare build
   does not need node**: it never calls them;
 * `docker buildx` / BuildKit, which `./build-trinitycore.sh` prefers and `docker compose` uses by
   default. The persistent object cache is a BuildKit cache mount; `RUN --mount=type=volume` is

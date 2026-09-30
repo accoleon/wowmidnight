@@ -11,6 +11,7 @@ tools:
   - wow_stack
   - wow_client
   - wow_db2
+  - wow-sql-migration
   - yield
 model:
   - "@wow-slice"
@@ -77,6 +78,7 @@ and is out of your reach: never build, restart or query it.
      input, `shot` (read the PNG path), `key`/`type`/`click`, `addon dump` for what the client
      actually queued. `wayland` display mode has no pixels or input for you.
    - Client data questions (items, spells, quest starts): `wow_db2`, not a new reader.
+   SQL: allocate the id with `wow-sql-migration next --db <db> --stream tree --slug <slug>` and validate before committing with `wow-sql-migration check --tree stacks/active/<slice>/tree` (defaults read the live ledger; add `stack=<slice>` to read the slice's own).
 3. Commit inside the worktree - the slice's work is the deliverable:
    `git -C stacks/active/<slice>/tree add -A && git -C stacks/active/<slice>/tree commit -m "<why>"`
 4. Tear down with `op=rm slice=<slice>` **unless the task says to keep the stack**: it keeps the

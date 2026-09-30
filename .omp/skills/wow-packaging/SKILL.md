@@ -35,8 +35,9 @@ against, so any host holding an upstream clone can fetch it and nothing else is 
   (`.omp/tools/wow-promotion.ts`): `report`/`check` print the drift triple (branch tip vs the image's
   and the live stack's `worldserver --version`), the live ports/bots/`RestartCount`, the `sql/` mount,
   the `Missing name …` scan (a `Bot.*` key the tree reads that `configs/worldserver.conf` does not
-  set, with its default, read site and the lines to add) and the `sql/updates` id scan (an id not
-  newer than the newest applied row is skipped silently and can crash-loop the worldserver); its
+  set, with its default, read site and the lines to add) and the migration check implemented by
+  `tools/sql-migration` (stale ids, duplicate names, changed applied files; an id not newer than the
+  newest applied row is skipped silently and can crash-loop the worldserver); its
   config-key provenance scan reads `git diff origin/master..bots`; `promote` refuses on any failed
   check and only then runs `framework/work.sh promote`, verifying the before/after on one screen. **Only
   *live-surface* stray writes refuse** - `configs/*.conf` (bound into the live worldserver),

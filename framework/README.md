@@ -108,7 +108,7 @@ it writes. What it refuses, on both entry points:
 |migrations|a `sql/updates/<db>/master` (or `sql/custom/<db>`) id is not newer than the newest applied row — the updater skips it *silently* and it can crash-loop the worldserver|
 |mount|`docker-compose.yml` does not mount `./trinitycore/sql` at `/home/circleci/project/sql`|
 
-**`node` on `PATH` is therefore a hard prerequisite** of the *gated* verbs —
+**`node` on `PATH` — and `python3` for `promote`, whose gate spawns `tools/sql-migration/wow-sql-migration` — is therefore a hard prerequisite** of the *gated* verbs —
 `check`, `integrate`, `publish`, `promote`. It is not needed by `start`, `status`,
 `log`, `rebase`, `finish`, by `./build-trinitycore.sh`, by
 `./update-trinitycore.sh` or by `docker compose build` (none of those invoke
@@ -117,7 +117,7 @@ must never look like a check that passed.
 
 Reports are concise by default; `--diagnostics` (CLI) / `diagnostics: true`
 (tools) prints the full scan: every stray line, every missing key with its
-default and read site, every flagged migration id, and the commands run.
+default and read site, every migration finding (stale ids, duplicate names, changed applied files, orphaned rows, archived-changed counts), and the commands run.
 
 ### Reading the retired numbering
 
