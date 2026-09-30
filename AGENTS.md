@@ -87,9 +87,9 @@ tracks each as presented / answered / deferred so no choice is ever restated as 
 
 ## State (2026-09-30)
 
-The series is **248 patches** at `bots` `ef730357f2`, published and committed here, and still applies
+The series is **251 patches** at `bots` `48ef2669a8`, published and committed here, and still applies
 cleanly to `origin/master` (`edabc454d0`; the local `master` is level with it). The live image and
-worldserver run `TrinityCore rev. ef730357f27d` (bots branch, promoted 2026-09-30) — that master plus the whole series. The batch last
+worldserver run `TrinityCore rev. 48ef2669a8c8` (bots branch, promoted 2026-09-30) — that master plus the whole series. Since the batch last
 promoted (2026-09-29 night, `bots` = **236 patches** at `16489982b9`): **the frost proc stream's stages
 C+D (0232-0236: the Icicles/Freezing/Shatter scripts and bindings, the tick, the mastery mods, the spec-64
 ladder rows), the heal guard + holy-paladin ladder rows with the now-read `Bot.Heal.Enabled` (0231), the
@@ -116,10 +116,10 @@ boot applied that batch's world/characters SQL (see the Database row).
 
 | Component | Status |
 |---|---|
-| Source (`trinitycore/`) | ✅ `origin/master` `edabc454d0`; framework on `bots` `ef730357f2`, a **248-patch** series that applies cleanly |
-| Image / live `worldserver` | ✅ `trinitycore/trinitycore:local`, rebuilt and re-stood 2026-09-30 from the series (`bots` `ef730357f2`, patches 0240-0248: the resurrection assistant, the pathfinder budget, the out-of-instance guide guard); the live banner reads `TrinityCore rev. ef730357f27d` (bots branch) — **image == live == that rev**, `RestartCount 0` on both trinitycore services, which now carry **`restart: always`** so a dockerd kill revives them (see Traps) |
+| Source (`trinitycore/`) | ✅ `origin/master` `edabc454d0`; framework on `bots` `48ef2669a8`, a **251-patch** series that applies cleanly |
+| Image / live `worldserver` | ✅ `trinitycore/trinitycore:local`, rebuilt and re-stood 2026-09-30 from the series (`bots` `48ef2669a8`, patches 0249-0251 the item-221 A/B evidence on top of 0240-0248); the live banner reads `TrinityCore rev. 48ef2669a8c8` (bots branch) — **image == live == that rev**, `RestartCount 0` on both trinitycore services, which carry **`restart: always`** so a dockerd kill revives them (see Traps) |
 | Per-slice stacks (parallel agents) | ✅ `./stack.sh` + `./dev-loop.sh --stack` + `./work.sh integrate\|promote` (`docs/dev-stacks.md`) — portless, btrfs-reflinked DB clones |
-| Client slice | ✅ a slice can run a **headless game client** on its own server (item 190/192; `skill://wow-client-slice`) |
+| Client slice | ✅ a slice can run a **headless game client** on its own server (item 190/192; `skill://wow-client-slice`); the `sway` mode's keys go through `keyinject` (the compositor's virtual-keyboard protocol with a real evdev keymap, built into `trinitycore/wowclient:local`) — **never** through a uinput device (see Traps and `docs/client-input-isolation.md`) |
 | Client-data queries | ✅ `dev-tools/wowdb2` + the `wow_db2` tool: 374 DB2 layouts, drift-checked |
 | MySQL 8.0 (`wowmidnight-db`) | ✅ running, healthy |
 | worldserver / bnetserver | ✅ running, `worldserver-daemon` **ready**; realm "Trinity" registered |
@@ -457,6 +457,17 @@ the run silently uses the proximity pack finder and is not the live stack's beha
   dev-loop binary is live; `./stack.sh live` and `./work.sh promote --check` print the drift).
 - **PCH blast radius:** `WorldSession.h` is in `gamePCH.h`, so touching it forces a near-full rebuild
   of `game` + scripts. Expected here, but makes core-header tweaks expensive.
+- **Client-slice input is compositor-scoped; a uinput device is never the answer.** The `sway` mode
+  injects keys with **`keyinject`** (built into `trinitycore/wowclient:local`: `zwp_virtual_keyboard_v1`
+  with a real `evdev`/`pc105` keymap, sending **true evdev keycodes** — the number wine's `key2scan()`
+  wants) and the pointer with `wlrctl`. It must not use `/dev/uinput`: uinput is **kernel-global** (Linux
+  has no input namespace), so the `dotoold` device was also read by the host's KWin and its keystrokes
+  followed the host's focus into the user's own terminal (2026-09-29). The image no longer builds
+  `dotool`, the sway compose override passes no `/dev/uinput` and no `c 10:223` rule, and `keyinject`
+  creates no device at all; `/dev/input` is **kept on purpose** (the seat's devices are the host's and
+  that is what makes winewayland bind the seat's input). `wtype` is not a substitute — its synthetic
+  keymap renumbers keys positionally, so `wtype -k Up` reaches wine as scancode 0x01 (Escape). Mechanism,
+  option tree and validation recipes: `docs/client-input-isolation.md`.
 - **Packet noise is suppressed, not absent:** bot sessions never receive packets, so code depending on
   a client ack (the `SMSG_CONNECT_TO`/`CMSG_RESUME_COMMS` handshake) is bypassed — the login path is
   the post-handshake `HandlePlayerLogin`.

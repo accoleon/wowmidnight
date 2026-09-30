@@ -68,8 +68,20 @@ task:
   # deliberate too: nothing an isolated agent produces touches the checkout by itself - the patch is
   # reviewed, in keeping with the integrate → publish → promote gates. Never used for slice work: slices
   # already own a worktree, a reflinked `characters` DB and portless containers, which isolation cannot
-  # provide. The materialization-cost trial runs as the **first spawn of the next session** (the
-  # `isolated` field is a session snapshot, so it is not available to this one).
+  # provide.
+  #
+  # **MEASURED 2026-09-30 (the round-G trial, first spawn of the session): the `auto` backend fails
+  # outright in this repo, in 7.3 s, before materializing anything** — `FICLONE
+  # /home/accoleon/wowmidnight/mysql/auto.cnf -> /home/accoleon/.omp/wt/<id>/m/mysql/auto.cnf:
+  # Permission denied (os error 13)`. The tree is on btrfs (so `auto` resolves to a btrfs/reflink
+  # clone) and the copy walks the **gitignored** runtime trees — `mysql/` (2.8 GB, uid 999, files
+  # `0640` root-side, i.e. unreadable to the agent user: `head -c1 mysql/auto.cnf` → EACCES), `data/`
+  # 30 GB, `client/` 127 GB, `logs/` 5.7 GB. A reflink needs read permission on every source file, and
+  # the copy is not gitignore-aware, so `isolated: true` is **currently unusable** here. Candidates,
+  # pending the user's call: `isolation.backend: overlayfs` (kernel overlay — CoW without per-file
+  # copy, so the unreadable datadir is never opened) with a retest; or disabling `task.isolation` and
+  # keeping the hand-coordination rule for `tools/**`/`dev-tools/**`. Do not "fix" it by making the
+  # MySQL datadir readable — it is a live MySQL 8 datadir owned by the container's uid 999.
   isolation:
     enabled: true
     merge: patch
