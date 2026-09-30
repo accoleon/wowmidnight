@@ -146,6 +146,13 @@ _G.WowTestHarness = WTH
 local chunk = assert(loadfile(ENCODER), "cannot load " .. ENCODER)
 chunk("WowTestHarness", WTH)
 
+-- A reader that *raises*: the shape a secret-value comparison has inside a reader (or the affine
+-- arithmetic on a secret number, which raises just as well). One raising field must cost that field
+-- only - before the pcall in `readField` it aborted the whole frame, which is what a real client
+-- measured on 2026-09-30. `issecretvalue` above covers the number-of-a-known-shape case; this
+-- covers the general one.
+WTH.Screen.Readers.facing = function() error("emulated secret-value comparison") end
+
 -- A module the .toc does not list never loads in a real client, and the failure looks like a bug in
 -- the module (no bar, no textures) rather than a missing manifest line - this file loads Screen.lua
 -- by path, so it is the one place that would otherwise not notice. Check the whole manifest.

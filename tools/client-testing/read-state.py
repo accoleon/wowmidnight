@@ -97,10 +97,11 @@ DEFAULT_CATALOG = {fid: name for fid, (name, _o, _s) in FIELDS.items()}
 # Its action bar deliberately has an empty fourth slot, so `cooldown_d` never appears: the table
 # pins the id-0 skip as well as the affine conventions (x at 1 yd, z at 0.1 yd).  `target_level` is
 # absent for the other reason a field can be missing: the stub feeds it a 12.1 *secret* value, which
-# the encoder must drop rather than compare (that mistake is what a real client caught on 2026-09-30).
+# the encoder must drop rather than compare (that mistake is what a real client caught on 2026-09-30),
+# and `facing` is absent because its stub reader *raises* - the general shape of the same failure.
 LUA_EXPECTED = {
     "health": 4321, "health_max": 5000, "power": 1234, "power_max": 2000,
-    "x": 57, "y": -100, "z": -19.3, "facing": 1.5,
+    "x": 57, "y": -100, "z": -19.3,
     "target_health": 999, "target_health_max": 1000,
     "aura_count": 2, "aura_remaining": 3.5,
     "cooldown_a": 12.0, "cooldown_b": 0.0, "cooldown_c": 1.5,

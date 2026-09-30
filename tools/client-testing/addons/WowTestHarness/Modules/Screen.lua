@@ -88,15 +88,43 @@ end
 
 local function num(v)
 	-- 12.1 marks some client values **secret**: comparing one raises ("attempt to compare local 'v'
-	-- (a secret number value, while execution tainted by ...)") and the taint spreads, so the NaN
-	-- test below can never run on it - measured on a real client 2026-09-30 (slice `bar243`), where
-	-- this line was what stopped `Paint()` before it wrote a single cell. Such a value is
-	-- *unreadable*, and the only honest encoding is "unavailable" (field id 0) rather than a guess.
-	-- `issecretvalue` is the client's own test (present since 12.1; other addons guard with it).
+	-- (a secret number value, while execution tainted by ...)") and the taint spreads, so no test
+	-- here can be trusted to run - measured on a real client 2026-09-30 (slice `bar243`), where this
+	-- line was what stopped `Paint()` before it wrote a single cell. Such a value is *unreadable*,
+	-- and the only honest encoding is "unavailable" (field id 0) rather than a guess. `issecretvalue`
+	-- is the client's own test (12.1); when it is absent this degrades to the plain checks, which is
+	-- why the caller ALSO pcalls the whole normalisation (a secret boolean in a comparison, or the
+	-- arithmetic below on a secret number, raises just as well).
 	if type(v) ~= "number" then return nil end
 	if issecretvalue and issecretvalue(v) then return nil end
 	if v ~= v then return nil end
 	return v
+end
+
+-- Read one field through its reader, treating *any* failure as "unavailable": the reader may
+-- compare a secret value (`cooldown`'s `enable == false`, every branch of `lfgState`), and the
+-- affine arithmetic below raises on a secret number too. One raising reader must cost that one
+-- field, not the whole frame - Core.lua's own rule ("every API use is pcall-guarded ... degrades
+-- into a recorded 'absent' entry"), applied where it matters most.
+local function readField(name)
+	local reader = Screen.Readers[name]
+	local ok, v = pcall(function() return num(reader and reader() or nil) end)
+	if not ok then return nil end
+	return v
+end
+
+-- How many UI units one *screen pixel* is worth. The client's UI space is not the framebuffer:
+-- measured on a real sway client 2026-09-30 (slice `bar243b`) `GetScreenWidth()` is 1365.333 for a
+-- 1280-px framebuffer, i.e. one UI unit is 0.9375 px, so 26 one-unit cells covered 24.375 px - the
+-- last cells fell off the frame and the rest were resampled. A cell must therefore be this many
+-- units wide/tall to be exactly one pixel. The ratio comes from the client's own numbers; when the
+-- physical size is unusable (that client reports height -1) the width alone answers, and equal
+-- numbers mean the identity.
+local function pixelStep()
+	local sw = num(api("GetScreenWidth")[1]) or 0
+	local pw = num(api("GetPhysicalScreenSize")[1]) or 0
+	if sw > 0 and pw > 0 and sw ~= pw then return sw / pw end
+	return 1
 end
 
 -- UnitPosition returns world yards in this client.  A normalized (0..1) pair - the
@@ -210,7 +238,9 @@ local function ensureBar()
 	if not ok or type(f) ~= "table" then return nil end
 	bar = f
 	f:SetPoint("TOPLEFT", UIParent, "TOPLEFT", Screen.origin[1], Screen.origin[2])
-	f:SetSize(Screen.cells, 1)
+	local step = pixelStep()
+	Screen.pixelStepUsed = step
+	f:SetSize(Screen.cells * step, step)
 	f:SetFrameStrata("TOOLTIP")
 	f:SetFrameLevel(100)
 	pcall(f.EnableMouse, f, false)
@@ -222,8 +252,8 @@ local function ensureBar()
 	pcall(f.SetScale, f, 1)
 	for i = 1, Screen.cells do
 		local t = f:CreateTexture(nil, "ARTWORK")
-		t:SetPoint("TOPLEFT", f, "TOPLEFT", i - 1, 0)
-		t:SetSize(1, 1)
+		t:SetPoint("TOPLEFT", f, "TOPLEFT", (i - 1) * step, 0)
+		t:SetSize(step, step)
 		pcall(t.SetSnapToPixelGrid, t, false)
 		pcall(t.SetTexelSnappingBias, t, 0)
 		cells[i] = t
@@ -257,7 +287,7 @@ function Screen.Paint()
 	for i = 1, #FIELDS do
 		local id, name, offset, scale = FIELDS[i][1], FIELDS[i][2], FIELDS[i][3], FIELDS[i][4]
 		local reader = Screen.Readers[name]
-		local v = num(reader and reader() or nil)
+		local v = readField(name)
 		if v == nil then
 			valueCells[i] = { 0, 0, 0 } -- id 0: the decoder skips it, the geometry stays
 			unavailable[#unavailable + 1] = name
