@@ -45,6 +45,7 @@ in the report; the live data has none today.
 """
 
 import argparse
+import datetime
 import os
 import re
 import subprocess
@@ -275,14 +276,14 @@ def _write(path, text):
 # ---------------------------------------------------------------------------------------------
 
 def load_names(dbc_dir):
-    """(spell_names, spec_names); empty on a machine without the client DB2."""
+    """(spell_names, spec_names, class_names); empty on a machine without the client DB2."""
     if not dbc_dir or not os.path.isdir(dbc_dir):
-        return {}, {}
+        return {}, {}, {}
     try:
         sys.path.insert(0, os.path.join(_REPO, "dev-tools", "wowdb2"))
         from wowdb2 import open_table  # noqa: E402
     except ImportError:
-        return {}, {}
+        return {}, {}, {}
 
     spells = {}
     table = open_table("SpellName", directory=dbc_dir)
@@ -297,7 +298,13 @@ def load_names(dbc_dir):
         name = record.get("Name")
         if name:
             specs[record.id] = name
-    return spells, specs
+
+    classes = {}
+    for record in open_table("ChrClasses", directory=dbc_dir).records:
+        name = record.get("Name")
+        if name:
+            classes[record.id] = name
+    return spells, specs, classes
 
 
 # ---------------------------------------------------------------------------------------------
@@ -450,11 +457,14 @@ def emit_step(spell, min_level, cond):
     return clauses, "cast %d %s" % (spell, token), None, notes
 
 
-def build_ladder(spec_id, steps, conditions, spell_names, spec_names):
-    """The ladder text for one spec: one rule per step, first match wins."""
-    label = spec_names.get(spec_id, "spec %d" % spec_id)
-    lines = ["# native - %s: %d step(s)" % (label, len(steps))]
-    refusals, notes = [], []
+def build_ladder_body(spec_id, steps, conditions, spell_names, spec_names):
+    """The rule lines for one spec (one rule per step, first match wins) without a header.
+
+    The header differs by destination: the SQL ladder keeps its one-line label, the committed
+    `.dsl` file carries the row's directives instead, and both share exactly these lines.
+    """
+    del spec_id, spec_names
+    lines, refusals, notes = [], [], []
     for index, spell, min_level in steps:
         name = spell_names.get(spell)
         clauses, action, refusal, step_notes = emit_step(spell, min_level, conditions.get(spell))
@@ -466,12 +476,218 @@ def build_ladder(spec_id, steps, conditions, spell_names, spec_names):
         notes += ["step %d (spell %d): %s" % (index, spell, note) for note in step_notes]
         lines.append("# step %d: %d%s" % (index, spell, " %s" % name if name else ""))
         lines.append("when %s -> %s" % (" and ".join(clauses), action))
-    return "\n".join(lines) + "\n", refusals, notes
+    return lines, refusals, notes
+
+
+def build_ladder(spec_id, steps, conditions, spell_names, spec_names):
+    """The ladder text for one spec, as the SQL row carries it (a label, then the rules)."""
+    label = spec_names.get(spec_id, "spec %d" % spec_id)
+    lines, refusals, notes = build_ladder_body(spec_id, steps, conditions, spell_names, spec_names)
+    return ("# native - %s: %d step(s)\n" % (label, len(steps)) + "\n".join(lines) + "\n",
+            refusals, notes)
 
 
 # ---------------------------------------------------------------------------------------------
-# the check: the emitted text against the live rows
+# the committed source files: `bot_rotations_dsl/<strategy>/<spec>_<slug>.dsl`
+#
+# Since 2026-09-30 the DSL is the *source* (bot_rotations_dsl/README.md): one file per row, the
+# row's policy columns as header directives, then the ladder. The importer writes the files once
+# and validates them afterwards; a human then tunes the file and `tools/rotation-dsl` compiles it
+# back into SQL. So a file is never overwritten silently - a differing file gets a `.reimport`
+# sibling and is named.
 # ---------------------------------------------------------------------------------------------
+
+def _slugify(text):
+    return re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")
+
+
+def dsl_slug(spec_id, spec_names, class_names):
+    """The filename's slug, after the spec id: the spec's name, or `<class>_baseline`.
+
+    `62_arcane`, `1468_preservation`, `100001_warrior_baseline`, `100012_demon_hunter_baseline`
+    (the empty one). The leading number is the `spec` directive, so the two specs that share a
+    name in this data set (`66_protection` / `73_protection`) cannot collide.
+    """
+    if spec_id >= cr.BASELINE_SPEC_BASE:
+        char_class = spec_id - cr.BASELINE_SPEC_BASE
+        return "%s_baseline" % (_slugify(class_names.get(char_class, "class_%d" % char_class)) or "class")
+    return _slugify(spec_names.get(spec_id, "")) or "spec"
+
+
+# A directive whose absent form is NULL (inherit the `Bot.Assist.*` key)... and the ones whose
+# absent form is a concrete default, so a hand-written file may leave them out.
+ABSENT_IS_NULL = ("threat_ceiling", "threat_ceiling_aoe", "wait_for_attack_ms")
+ABSENT_DEFAULTS = {"comment": "", "hold_tank_swing": 0, "peel_taunt": 0, "out_of_melee_ladder": 0}
+
+
+def expected_directives(spec_id, strategy):
+    """The directives a committed file must carry, from the live row itself.
+
+    A NULL column (the ceilings, `wait_for_attack_ms`) has no directive - an absent directive is
+    how the file says "inherit the `Bot.Assist.*` key", which is what the row says too. The other
+    directives have a concrete default when absent (`0` for the flags, empty for `comment`), so a
+    hand-written file may spell them out or not.
+    """
+    expected = {"strategy": STRATEGY, "spec": spec_id, "comment": strategy["comment"],
+                "hold_tank_swing": strategy["hold_tank_swing"], "peel_taunt": strategy["peel_taunt"],
+                "out_of_melee_ladder": strategy["out_of_melee_ladder"]}
+    for optional in ABSENT_IS_NULL:
+        expected[optional] = strategy[optional]      # None = the directive must be absent
+    return expected
+
+
+def dsl_document(spec_id, body, steps, conditions, strategy, import_date):
+    """The committed file for one ladder: the row's directives, provenance, then the rules."""
+    lines = []
+    for name, value in expected_directives(spec_id, strategy).items():
+        if value is None:
+            continue
+        lines.append("%s %s" % (name, "%g" % value if isinstance(value, float) else value))
+    lines += [
+        "",
+        "# Imported %s from the live `characters.bot_rotation` / `bot_rotation_condition` rows" % import_date,
+        "# (strategy '%s': %d step(s), %d condition row(s)) by" % (STRATEGY, len(steps), len(conditions)),
+        "# `tools/rotation-compiler/emit_native_dsl.py --write-dsl`.",
+        "# From here this FILE is the source: tune the rules below, then run",
+        "# `tools/rotation-dsl/compile_dsl.py` to regenerate the SQL rows. The importer never",
+        "# overwrites a file that differs from a fresh import - it writes a `.reimport` sibling.",
+        "",
+    ]
+    return "\n".join(lines + list(body)).rstrip("\n") + "\n"
+
+
+def dsl_paths(dsl_dir, spec_ids, spec_names, class_names):
+    return {spec_id: os.path.join(dsl_dir, "%d_%s.dsl" % (spec_id, dsl_slug(spec_id, spec_names, class_names)))
+            for spec_id in spec_ids}
+
+
+def document_key(text):
+    """(directives, rules) of a document: the comparison that ignores comments."""
+    directives, rules, _errors = dslcheck.split_document(text)
+    return tuple(sorted(directives.items())), tuple(line for _lineno, line in rules)
+
+
+def document_rules_text(text):
+    """The document's rules and comments, with the directive header removed."""
+    keep = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped and not stripped.startswith("#") and stripped.split(None, 1)[0] in dslcheck.DIRECTIVES:
+            continue
+        keep.append(line)
+    return "\n".join(keep) + "\n"
+
+
+def write_dsl_files(documents):
+    """Write the committed source files; never overwrite one that differs.
+
+    A missing (or empty) file is written. A file whose directives and rules equal a fresh import
+    is left alone - a comment-only difference is reported, not rewritten. Anything else is a
+    human-tuned file: the fresh content goes to `<file>.reimport` and the file is named, because a
+    re-import must be an explicit act.
+    """
+    written, unchanged, differing, comment_only = [], [], [], []
+    for spec_id in sorted(documents):
+        path, text = documents[spec_id]
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+        if not os.path.exists(path) or not _read(path).strip():
+            _write(path, text)
+            written.append(path)
+            continue
+        old = _read(path)
+        if document_key(old) == document_key(text):
+            (comment_only if old != text else unchanged).append(path)
+            continue
+        _write(path + ".reimport", text)
+        differing.append(path)
+    return written, unchanged, differing, comment_only
+
+
+def _naming_problems(name, directives, errors, dsl_dir, strategy_name, strategy_policy, expected_spec_id):
+    """Everything a committed file is wrong about when compared with its own name and row."""
+    problems = ["line %d: %s (%s)" % (lineno, error, line[:80]) for lineno, line, error in errors]
+    if directives.get("strategy") != strategy_name:
+        problems.append("strategy directive %r, but the strategy is %r"
+                        % (directives.get("strategy"), strategy_name))
+    if os.path.basename(os.path.abspath(dsl_dir)) != strategy_name:
+        problems.append("the directory is named %r, not the strategy %r"
+                        % (os.path.basename(os.path.abspath(dsl_dir)), strategy_name))
+    if directives.get("spec") != expected_spec_id:
+        problems.append("spec directive %r, but the filename says %d" % (directives.get("spec"), expected_spec_id))
+    lead = name.split("_", 1)[0]
+    if not lead.isdigit() or int(lead) != expected_spec_id:
+        problems.append("the filename's leading number does not match spec %d" % expected_spec_id)
+    for key, value in expected_directives(expected_spec_id, strategy_policy).items():
+        if key in ABSENT_IS_NULL:
+            # An absent NULL-able directive is how the file says "inherit" - so a set one disagrees.
+            if value is None:
+                if key in directives:
+                    problems.append("directive %s is set (%r), the live `bot_strategy` row has NULL"
+                                    % (key, directives[key]))
+            elif directives.get(key) != value:
+                problems.append("directive %s is %r, the live `bot_strategy` row says %r"
+                                % (key, directives.get(key), value))
+    for key, absent in ABSENT_DEFAULTS.items():
+        if directives.get(key, absent) != expected_directives(expected_spec_id, strategy_policy)[key]:
+            problems.append("directive %s is %r, the live `bot_strategy` row says %r"
+                            % (key, directives.get(key, absent),
+                               expected_directives(expected_spec_id, strategy_policy)[key]))
+    return problems
+
+
+def check_dsl_dir(dsl_dir, spec_ids, documents, steps, conditions, strategy):
+    """Per spec: the committed file against its own name, its directives and the live rows.
+
+    Files the importer does not emit (a hand-written `0_any.dsl`, a new strategy file) are checked
+    for their own naming and directives - they are source, not orphans - but their rules are theirs,
+    so they are not compared with the live rows.
+    """
+    verdicts, missing, differing, notes, extra = {}, [], [], [], []
+    for spec_id in spec_ids:
+        path, _text = documents[spec_id]
+        name = os.path.basename(path)
+        if not os.path.exists(path):
+            missing.append(name)
+            verdicts[spec_id] = {"spec": spec_id, "path": path, "rules": 0,
+                                 "steps": len(steps.get(spec_id, [])), "refusals": [],
+                                 "new_gates": set(), "gates": set(),
+                                 "mismatches": ["committed source file missing: %s (run --write-dsl)" % path]}
+            continue
+        text = _read(path)
+        directives, errors = dslcheck.parse_document(text)
+        verdict = check_spec(spec_id, document_rules_text(text), steps.get(spec_id, []),
+                             conditions.get(spec_id, {}))
+        verdict["path"] = path
+        verdict["mismatches"] = _naming_problems(name, directives, errors, dsl_dir, STRATEGY,
+                                                strategy, spec_id) + verdict["mismatches"]
+        if document_key(text) != document_key(_text):
+            differing.append(name)
+            notes.append("%s: differs from a fresh import of the live rows (tuned, or the rows "
+                         "moved on); a re-import writes a `.reimport` sibling" % name)
+        verdicts[spec_id] = verdict
+
+    known = {os.path.abspath(path) for path, _text in documents.values()}
+    for entry in sorted(os.listdir(dsl_dir)) if os.path.isdir(dsl_dir) else []:
+        path = os.path.join(dsl_dir, entry)
+        if os.path.abspath(path) in known:
+            continue
+        if entry.endswith(".dsl"):
+            directives, errors = dslcheck.parse_document(_read(path))
+            lead = entry.split("_", 1)[0]
+            problems = _naming_problems(entry, directives, errors, dsl_dir, STRATEGY, strategy,
+                                        int(lead) if lead.isdigit() else -1)
+            if problems:
+                extra.append((entry, problems))
+            else:
+                notes.append("%s: a source file the importer does not emit; its own naming and "
+                             "directives are fine (its rules are not compared with the live rows)" % entry)
+        elif entry.endswith(".dsl.reimport"):
+            notes.append("%s: a pending re-import (apply or delete it deliberately)" % entry)
+    return {"verdicts": verdicts, "missing": missing, "differing": differing, "notes": notes,
+            "extra": extra}
+
+
+
 
 def _split_top(text, separator):
     """Split on \a separator at paren depth 0."""
@@ -914,6 +1130,13 @@ def main():
                         help="write the row source the tool read, for a reproducible re-run")
     parser.add_argument("--report", metavar="FILE",
                         help="the report (default: <--out directory>/native-report.md)")
+    parser.add_argument("--write-dsl", action="store_true",
+                        help="write the committed source files under --dsl-dir (a file that differs "
+                             "from a fresh import is never overwritten: it gets a `.reimport` sibling)")
+    parser.add_argument("--dsl-dir", default=os.path.join(repo, "bot_rotations_dsl", STRATEGY),
+                        help="the committed source directory (default: bot_rotations_dsl/native)")
+    parser.add_argument("--import-date", default=datetime.date.today().isoformat(),
+                        help="the date in each file's provenance comment (default: today)")
     parser.add_argument("--container", default=DB_CONTAINER,
                         help="the running stack's database container (default: %s)" % DB_CONTAINER)
     args = parser.parse_args()
@@ -938,16 +1161,36 @@ def main():
     # The 52 live specs plus the 13 class baseline ids (`BASELINE_SPEC_BASE + class`); a
     # baseline the compiler/rows leave empty (`100012`) still gets its row, with no rules.
     spec_ids = sorted(set(steps) | {cr.BASELINE_SPEC_BASE + char_class for char_class in range(1, 14)})
-    spell_names, spec_names = load_names(args.dbc)
+    spell_names, spec_names, class_names = load_names(args.dbc)
 
-    ladders, refusals, notes = {}, {}, {}
+    bodies, ladders, refusals, notes = {}, {}, {}, {}
     for spec_id in spec_ids:
-        ladder, spec_refusals, spec_notes = build_ladder(spec_id, steps.get(spec_id, []),
-                                                         conditions.get(spec_id, {}),
-                                                         spell_names, spec_names)
-        ladders[spec_id] = ladder
+        body, spec_refusals, spec_notes = build_ladder_body(spec_id, steps.get(spec_id, []),
+                                                            conditions.get(spec_id, {}),
+                                                            spell_names, spec_names)
+        bodies[spec_id] = body
         refusals[spec_id] = spec_refusals
         notes[spec_id] = spec_notes
+        ladders[spec_id] = ("\n".join(
+            ["# native - %s: %d step(s)" % (spec_names.get(spec_id, "spec %d" % spec_id),
+                                            len(steps.get(spec_id, [])))] + body) + "\n")
+
+    documents = {}
+    for spec_id, path in dsl_paths(args.dsl_dir, spec_ids, spec_names, class_names).items():
+        documents[spec_id] = (path, dsl_document(spec_id, bodies[spec_id], steps.get(spec_id, []),
+                                                 conditions.get(spec_id, {}), strategy, args.import_date))
+    dsl_written, dsl_unchanged, dsl_tuned, dsl_comment_only = [], [], [], []
+    if args.write_dsl:
+        os.makedirs(args.dsl_dir, exist_ok=True)
+        dsl_written, dsl_unchanged, dsl_tuned, dsl_comment_only = write_dsl_files(documents)
+        print("wrote %d committed source file(s) under %s; %d unchanged, %d tuned (named below), "
+              "%d comment-only difference(s)"
+              % (len(dsl_written), args.dsl_dir, len(dsl_unchanged), len(dsl_tuned), len(dsl_comment_only)))
+        for path in dsl_tuned:
+            print("  DIFFERS (kept: a hand-tuned file is never overwritten) - the fresh import is "
+                  "%s.reimport" % path)
+        for path in dsl_comment_only:
+            print("  comment-only difference (kept): %s" % path)
 
     _write(args.out, emit_sql(strategy, ladders, spec_names))
     live_real = sum(1 for spec in steps if spec < cr.BASELINE_SPEC_BASE)
@@ -964,10 +1207,12 @@ def main():
         return 2
 
     verdicts = []
+    dsl = None
     if args.check:
         for spec_id in spec_ids:
             verdicts.append(check_spec(spec_id, from_file.get(spec_id, ""), steps.get(spec_id, []),
                                        conditions.get(spec_id, {})))
+        dsl = check_dsl_dir(args.dsl_dir, spec_ids, documents, steps, conditions, strategy)
 
     differing, drift_lines = [], []
     compiled = None
@@ -975,8 +1220,12 @@ def main():
         compiled = compiled_base(args.dbc)
         differing, drift_lines = drift_report(steps, compiled)
 
+    dsl_summary = {"dir": args.dsl_dir,
+                   "files": {spec_id: documents[spec_id][0] for spec_id in spec_ids},
+                   "written": dsl_written, "unchanged": dsl_unchanged, "tuned": dsl_tuned,
+                   "comment_only": dsl_comment_only, "check": dsl}
     report = _report(source, strategy, steps, ladders, refusals, notes, verdicts,
-                     differing, drift_lines, spec_names)
+                     differing, drift_lines, spec_names, dsl_summary, args.import_date)
     _write(report_path, report)
 
     if args.check:
@@ -1018,16 +1267,44 @@ def main():
               % (len(differing), (" (%s)" % ", ".join(str(s) for s in differing)) if differing else ""))
         for line in drift_lines:
             print(line)
+        if dsl is not None:
+            print()
+            print("committed source files (%s): %d checked, %d ok, %d differing, %d missing"
+                  % (os.path.relpath(args.dsl_dir, repo), len(dsl["verdicts"]),
+                     sum(1 for verdict in dsl["verdicts"].values() if not verdict["mismatches"]),
+                     len(dsl["differing"]), len(dsl["missing"])))
+            for spec_id in sorted(dsl["verdicts"]):
+                verdict = dsl["verdicts"][spec_id]
+                if not verdict["mismatches"]:
+                    continue
+                print("  spec %d  %s" % (spec_id, os.path.relpath(verdict["path"], repo)))
+                for mismatch in verdict["mismatches"]:
+                    print("    MISMATCH %s" % mismatch)
+                for index, spell, reason in verdict["refusals"]:
+                    print("    REFUSED  step %s spell %s: %s" % (index, spell, reason))
+            for note in dsl["notes"]:
+                print("  note: %s" % note)
+            for name, extra_problems in dsl["extra"]:
+                print("  FILE %s (a source file the importer does not emit)" % name)
+                for problem in extra_problems:
+                    print("    MISMATCH %s" % problem)
+        for path in (() if args.write_dsl else dsl_tuned):
+            print("  DIFFERS (kept as written by hand): %s - the fresh import is %s.reimport"
+                  % (os.path.relpath(path, repo), os.path.relpath(path, repo)))
+        for path in (() if args.write_dsl else dsl_comment_only):
+            print("  comment-only difference (kept): %s" % os.path.relpath(path, repo))
         print("report: %s" % report_path)
-        if mismatched:
-            print("FAILED: %d mismatched ladder(s)" % mismatched)
+        dsl_failed = (sum(1 for verdict in dsl["verdicts"].values() if verdict["mismatches"]) + len(dsl["extra"])) if dsl else 0
+        if mismatched or dsl_failed:
+            print("FAILED: %d mismatched ladder(s) (SQL), %d mismatched committed source file(s)"
+                  % (mismatched, dsl_failed))
             return 1
         print("OK")
     return 0
 
 
 def _report(source, strategy, steps, ladders, refusals, notes, verdicts, differing,
-            drift_lines, spec_names):
+            drift_lines, spec_names, dsl_summary, import_date):
     out = ["# `native` -> `bot_rotation_strategies.ladder` (emit_native_dsl.py)", ""]
     out.append("* row source: `%s`" % source)
     out.append("* rows: %d live spec id(s) (%d of them class baseline ids), %d live step(s); "
@@ -1086,6 +1363,58 @@ def _report(source, strategy, steps, ladders, refusals, notes, verdicts, differi
             for index, spell, reason in verdict["refusals"]:
                 out.append("  * REFUSED step %s spell %s: %s" % (index, spell, reason))
         out.append("")
+
+    out.append("## The committed source files (`bot_rotations_dsl/%s/`)" % STRATEGY)
+    out.append("")
+    out.append("Since 2026-09-30 the DSL is the **source** (`bot_rotations_dsl/README.md`): one file")
+    out.append("per row, the row's own policy columns as header directives and then the ladder. This")
+    out.append("importer writes them once (`--write-dsl`) and validates them afterwards (`--check`).")
+    out.append("A file that differs from a fresh import is **never overwritten** - the fresh content")
+    out.append("goes to a `.reimport` sibling and the file is named, because a re-import must be an")
+    out.append("explicit act. A comment-only difference is reported and left alone.")
+    out.append("")
+    out.append("* slug: `<spec_id>_<slug>.dsl`, the slug being the spec's name lower-cased "
+               "(`62_arcane`)")
+    out.append("  or `<class>_baseline` for a class baseline id (`100001_warrior_baseline`, "
+               "`100012_demon_hunter_baseline`)")
+    out.append("* provenance date written into each file: %s" % import_date)
+    if dsl_summary["written"]:
+        out.append("* written by this run: %d file(s)" % len(dsl_summary["written"]))
+    if dsl_summary["unchanged"]:
+        out.append("* unchanged (identical to a fresh import): %d file(s)" % len(dsl_summary["unchanged"]))
+    if dsl_summary["tuned"]:
+        out.append("* **kept, differing from a fresh import** (the fresh content is in the `.reimport` "
+                   "sibling):")
+        for path in dsl_summary["tuned"]:
+            out.append("  * `%s`" % path)
+    if dsl_summary["comment_only"]:
+        out.append("* comment-only differences (kept): %s" % ", ".join(dsl_summary["comment_only"]))
+    check = dsl_summary["check"]
+    if check is not None:
+        out.append("* `--check`: %d file(s) checked, %d ok, %d differing, %d missing"
+                   % (len(check["verdicts"]),
+                      sum(1 for verdict in check["verdicts"].values() if not verdict["mismatches"]),
+                      len(check["differing"]), len(check["missing"])))
+        for spec_id in sorted(check["verdicts"]):
+            verdict = check["verdicts"][spec_id]
+            if not verdict["mismatches"]:
+                continue
+            out.append("  * spec %d (`%s`) **fails**:" % (spec_id, verdict["path"]))
+            for mismatch in verdict["mismatches"]:
+                out.append("      * %s" % mismatch)
+        for note in check["notes"]:
+            out.append("  * note: %s" % note)
+        for name, extra_problems in check["extra"]:
+            out.append("  * `%s` (a source file the importer does not emit) **fails**:" % name)
+            for problem in extra_problems:
+                out.append("      * %s" % problem)
+    out.append("")
+    out.append("| spec | file | rules |")
+    out.append("|---|---|---|")
+    for spec_id in sorted(dsl_summary["files"]):
+        rules = len([line for line in ladders[spec_id].splitlines() if line.startswith("when ")])
+        out.append("| %d | `%s` | %d |" % (spec_id, os.path.basename(dsl_summary["files"][spec_id]), rules))
+    out.append("")
 
     out.append("## Compiler cross-check (informational: the live rows are the authority)")
     out.append("")

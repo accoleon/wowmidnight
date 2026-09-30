@@ -1,0 +1,36 @@
+strategy native
+spec 253
+comment compiled SBA ladder + the config's own combat rules
+hold_tank_swing 0
+peel_taunt 1
+out_of_melee_ladder 0
+
+# Imported 2026-09-30 from the live `characters.bot_rotation` / `bot_rotation_condition` rows
+# (strategy 'native': 11 step(s), 2 condition row(s)) by
+# `tools/rotation-compiler/emit_native_dsl.py --write-dsl`.
+# From here this FILE is the source: tune the rules below, then run
+# `tools/rotation-dsl/compile_dsl.py` to regenerate the SQL rows. The importer never
+# overwrites a file that differs from a fresh import - it writes a `.reimport` sibling.
+
+# step 0: 147362 Counter Shot
+when knows(147362) and self_level >= 18 and ready(147362) and victim and in_combat and interruptible_caster -> cast 147362 victim
+# step 1: 109304 Exhilaration
+when knows(109304) and self_level >= 10 and ready(109304) and in_combat and self_hp_pct <= 45 -> cast 109304 self
+# step 2: 982 Revive Pet
+when knows(982) and self_level >= 10 and ready(982) and in_combat and not own_aura_up(982) and not weapon_imbued(982) and not poison_class_up(982) and not heal_not_needed(982) and not dot_still_running(982) -> cast 982
+# step 3: 883 Call Pet 1
+when knows(883) and self_level >= 10 and ready(883) and in_combat and not own_aura_up(883) and not weapon_imbued(883) and not poison_class_up(883) and not heal_not_needed(883) and not dot_still_running(883) -> cast 883
+# step 4: 19574 Bestial Wrath
+when knows(19574) and self_level >= 20 and ready(19574) and in_combat and not own_aura_up(19574) and not weapon_imbued(19574) and not poison_class_up(19574) and not heal_not_needed(19574) and not dot_still_running(19574) -> cast 19574
+# step 5: 1264359 Wild Thrash
+when knows(1264359) and self_level >= 10 and ready(1264359) and in_combat and not own_aura_up(1264359) and not weapon_imbued(1264359) and not poison_class_up(1264359) and not heal_not_needed(1264359) and not dot_still_running(1264359) -> cast 1264359
+# step 6: 466930 Black Arrow
+when knows(466930) and self_level >= 10 and ready(466930) and in_combat and not own_aura_up(466930) and not weapon_imbued(466930) and not poison_class_up(466930) and not heal_not_needed(466930) and not dot_still_running(466930) -> cast 466930
+# step 7: 34026 Kill Command
+when knows(34026) and self_level >= 10 and ready(34026) and in_combat and not own_aura_up(34026) and not weapon_imbued(34026) and not poison_class_up(34026) and not heal_not_needed(34026) and not dot_still_running(34026) -> cast 34026
+# step 8: 217200 Barbed Shot
+when knows(217200) and self_level >= 12 and ready(217200) and in_combat and not own_aura_up(217200) and not weapon_imbued(217200) and not poison_class_up(217200) and not heal_not_needed(217200) and not dot_still_running(217200) -> cast 217200
+# step 9: 185358 Arcane Shot
+when knows(185358) and self_level >= 10 and ready(185358) and in_combat and not own_aura_up(185358) and not weapon_imbued(185358) and not poison_class_up(185358) and not heal_not_needed(185358) and not dot_still_running(185358) -> cast 185358
+# step 10: 56641 Steady Shot
+when knows(56641) and self_level >= 10 and ready(56641) and in_combat and not own_aura_up(56641) and not weapon_imbued(56641) and not poison_class_up(56641) and not heal_not_needed(56641) and not dot_still_running(56641) -> cast 56641

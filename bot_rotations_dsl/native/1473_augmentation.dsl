@@ -1,0 +1,40 @@
+strategy native
+spec 1473
+comment compiled SBA ladder + the config's own combat rules
+hold_tank_swing 0
+peel_taunt 1
+out_of_melee_ladder 0
+
+# Imported 2026-09-30 from the live `characters.bot_rotation` / `bot_rotation_condition` rows
+# (strategy 'native': 13 step(s), 2 condition row(s)) by
+# `tools/rotation-compiler/emit_native_dsl.py --write-dsl`.
+# From here this FILE is the source: tune the rules below, then run
+# `tools/rotation-dsl/compile_dsl.py` to regenerate the SQL rows. The importer never
+# overwrites a file that differs from a fresh import - it writes a `.reimport` sibling.
+
+# step 0: 351338 Quell
+when knows(351338) and self_level >= 10 and ready(351338) and victim and in_combat and interruptible_caster -> cast 351338 victim
+# step 1: 363916 Obsidian Scales
+when knows(363916) and self_level >= 60 and ready(363916) and in_combat and self_hp_pct <= 35 -> cast 363916 self
+# step 2: 364342 Blessing of the Bronze
+when knows(364342) and self_level >= 30 and ready(364342) and in_combat and not own_aura_up(364342) and not weapon_imbued(364342) and not poison_class_up(364342) and not heal_not_needed(364342) and not dot_still_running(364342) -> cast 364342
+# step 3: 409311 Prescience
+when knows(409311) and self_level >= 10 and ready(409311) and in_combat and not own_aura_up(409311) and not weapon_imbued(409311) and not poison_class_up(409311) and not heal_not_needed(409311) and not dot_still_running(409311) -> cast 409311
+# step 4: 395152 Ebon Might
+when knows(395152) and self_level >= 10 and ready(395152) and in_combat and not own_aura_up(395152) and not weapon_imbued(395152) and not poison_class_up(395152) and not heal_not_needed(395152) and not dot_still_running(395152) -> cast 395152
+# step 5: 357210 Deep Breath
+when knows(357210) and self_level >= 1 and ready(357210) and in_combat and not own_aura_up(357210) and not weapon_imbued(357210) and not poison_class_up(357210) and not heal_not_needed(357210) and not dot_still_running(357210) -> cast 357210
+# step 6: 370553 Tip the Scales
+when knows(370553) and self_level >= 10 and ready(370553) and in_combat and not own_aura_up(370553) and not weapon_imbued(370553) and not poison_class_up(370553) and not heal_not_needed(370553) and not dot_still_running(370553) -> cast 370553
+# step 7: 357208 Fire Breath
+when knows(357208) and self_level >= 1 and ready(357208) and in_combat and not own_aura_up(357208) and not weapon_imbued(357208) and not poison_class_up(357208) and not heal_not_needed(357208) and not dot_still_running(357208) -> cast 357208
+# step 8: 396286 Upheaval
+when knows(396286) and self_level >= 10 and ready(396286) and in_combat and not own_aura_up(396286) and not weapon_imbued(396286) and not poison_class_up(396286) and not heal_not_needed(396286) and not dot_still_running(396286) -> cast 396286
+# step 9: 356995 Disintegrate
+when knows(356995) and self_level >= 1 and ready(356995) and in_combat and not own_aura_up(356995) and not weapon_imbued(356995) and not poison_class_up(356995) and not heal_not_needed(356995) and not dot_still_running(356995) -> cast 356995
+# step 10: 360827 Blistering Scales
+when knows(360827) and self_level >= 10 and ready(360827) and in_combat and not own_aura_up(360827) and not weapon_imbued(360827) and not poison_class_up(360827) and not heal_not_needed(360827) and not dot_still_running(360827) -> cast 360827
+# step 11: 404977 Time Skip
+when knows(404977) and self_level >= 10 and ready(404977) and in_combat and not own_aura_up(404977) and not weapon_imbued(404977) and not poison_class_up(404977) and not heal_not_needed(404977) and not dot_still_running(404977) -> cast 404977
+# step 12: 361469 Living Flame
+when knows(361469) and self_level >= 1 and ready(361469) and in_combat and not own_aura_up(361469) and not weapon_imbued(361469) and not poison_class_up(361469) and not heal_not_needed(361469) and not dot_still_running(361469) -> cast 361469

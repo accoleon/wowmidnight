@@ -230,10 +230,14 @@ Roadmap item 264 moves the runtime representation to `bot_rotation_strategies`: 
 (strategy, spec) whose `ladder` column holds the compiled DSL (`tools/voidspark-compiler/`, its
 README has the grammar and the DDL). `native` has to arrive in the same representation or the
 engine keeps two loaders, and `emit_native_dsl.py` (in this directory) emits it — one rule per
-`bot_rotation` step, first match wins, `cast <spell_id> [target]`:
+`bot_rotation` step, first match wins, `cast <spell_id> [target]`. Since 2026-09-30 the DSL is
+the **committed source** (`bot_rotations_dsl/README.md`), so this tool is the *importer*: it
+writes `bot_rotations_dsl/native/` once (`--write-dsl`) and is the fidelity gate for it
+(`--check`), exactly as `tools/voidspark-compiler` was the one-shot importer for `voidspark`:
 
 ```
 emit_native_dsl.py [--out FILE] [--check] [--dbc DIR]
+emit_native_dsl.py --write-dsl [--dsl-dir DIR]                     # the committed source files
 emit_native_dsl.py --dump-live build/rotation/native_rows.tsv      # freeze the row source
 emit_native_dsl.py --live-rows build/rotation/native_rows.tsv --check
 ```
@@ -244,6 +248,29 @@ the 40 specialization ids live today, the 12 live class baseline ids and the 13t
 (`100012`), whose ladder is empty exactly as its absent `bot_rotation` rows leave it — with the
 `native` policy columns copied from the live `bot_strategy` row (`peel_taunt = 1`, the comment
 verbatim, the rest NULL/0 as it is). The report goes next to it (`native-report.md`).
+
+### The committed source files
+
+Since 2026-09-30 the DSL **is the source** (`bot_rotations_dsl/README.md`), so `--write-dsl`
+writes the committed files into `bot_rotations_dsl/native/`, and each file is one
+`bot_rotation_strategies` row: the header directives (`strategy native`, `spec <id>`, `comment`
+from the live `bot_strategy` row, then its policy columns — the three NULL-able ones omitted,
+which is how the file says "inherit the `Bot.Assist.*` key"), a short provenance comment, and
+then exactly the rules the SQL ladder carries.
+
+The filename is `<spec_id>_<slug>.dsl`, the slug being the spec's name lower-cased
+(`62_arcane`, `1468_preservation`, `110_…`) or `<class>_baseline` for a class baseline id
+(`100001_warrior_baseline`, `100012_demon_hunter_baseline` — the empty one). The leading number
+is the `spec` directive, which is what keeps the two specs that share a name in this data set
+(`66_protection`, `73_protection`) apart.
+
+**The import happens once, and never silently.** A missing file is written; a file whose
+directives and rules already equal a fresh import is left alone (a comment-only difference is
+reported and left alone — comments are free-form); a file that **differs** is a human-tuned
+file: the importer does **not** overwrite it, it writes the fresh content to a
+`<file>.reimport` sibling and names the file, and `--check` fails on it. Applying a re-import
+is therefore an explicit act (`cp x.dsl.reimport x.dsl`, or delete the file and re-run). From
+here, tuning is a file edit and `tools/rotation-dsl/compile_dsl.py` turns the files into SQL.
 
 ### Where the rows come from
 
@@ -300,6 +327,18 @@ also runs every ladder through `dslcheck.py`, the executable grammar. Green mean
 step is either one rule that says exactly what the row says, or a reported refusal. Exit code 1
 on any mismatch, 0 when there is none.
 
+`--check` is the gate for the **committed files** too, and per file it is stricter than the SQL
+side: the file must exist, `dslcheck.parse_document` must be clean, the directory name must be
+the `strategy` directive and the filename's leading number must be the `spec` directive, every
+policy directive must equal the live `bot_strategy` row's column (a NULL column means the
+directive must be *absent*; the flags and `comment` may be left out and then mean `0`/empty),
+and the rules must match the live rows column for column — the same comparison the SQL ladder
+gets. A file the importer does not emit (a hand-written `native/0_any.dsl`, say) is validated
+for its own naming and directives and reported, but its rules are its own and are not compared
+with rows that do not exist. A `.reimport` sibling and a file that differs from a fresh import
+are named in the output; a missing file fails. So `--check` fails exactly when the source and
+the rows have drifted apart — which is the moment a human decides which one is right.
+
 A **refusal** is a step that cannot be fully expressed. It is never guessed: the rule is left
 out of the ladder, marked in place with a `# REFUSED step N: spell X - <reason>`, and listed in
 the report with its reason. The class of refusals the emitter knows is exactly the one it can
@@ -324,6 +363,10 @@ are all in the ladder, including the three the walker tests in code rather than 
 The compiled spell ids are derived from the game client and are **not**
 committed. `build/` is git-ignored; only the compiler, the schema and the
 hand-authored condition layer live in the repository.
+
+One exception, since 2026-09-30: `bot_rotations_dsl/**/*.dsl` *is* committed — it is the source
+the rows are compiled from (its own README has the layout and the pipeline), so those files are
+reviewed like any other data change, while the SQL under `build/` stays local.
 
 ## Adding a spec
 

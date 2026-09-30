@@ -1,0 +1,48 @@
+strategy native
+spec 263
+comment compiled SBA ladder + the config's own combat rules
+hold_tank_swing 0
+peel_taunt 1
+out_of_melee_ladder 0
+
+# Imported 2026-09-30 from the live `characters.bot_rotation` / `bot_rotation_condition` rows
+# (strategy 'native': 17 step(s), 4 condition row(s)) by
+# `tools/rotation-compiler/emit_native_dsl.py --write-dsl`.
+# From here this FILE is the source: tune the rules below, then run
+# `tools/rotation-dsl/compile_dsl.py` to regenerate the SQL rows. The importer never
+# overwrites a file that differs from a fresh import - it writes a `.reimport` sibling.
+
+# step 0: 57994 Wind Shear
+when knows(57994) and self_level >= 12 and ready(57994) and victim and in_combat and interruptible_caster -> cast 57994 victim
+# step 1: 108271 Astral Shift
+when knows(108271) and self_level >= 42 and ready(108271) and in_combat and self_hp_pct <= 35 -> cast 108271 self
+# step 2: 470057 Voltaic Blaze
+when knows(470057) and self_level >= 10 and ready(470057) and victim and in_combat and target_aura(188389) and target_aura_remaining(188389) <= 6000 -> cast 470057 victim
+# step 3: 470411 Flame Shock
+when knows(470411) and self_level >= 10 and ready(470411) and victim and in_combat and not target_aura(188389) -> cast 470411 victim
+# step 4: 462854 Skyfury
+when knows(462854) and self_level >= 16 and ready(462854) and in_combat and not own_aura_up(462854) and not weapon_imbued(462854) and not poison_class_up(462854) and not heal_not_needed(462854) and not dot_still_running(462854) -> cast 462854
+# step 5: 192106 Lightning Shield
+when knows(192106) and self_level >= 9 and ready(192106) and in_combat and not own_aura_up(192106) and not weapon_imbued(192106) and not poison_class_up(192106) and not heal_not_needed(192106) and not dot_still_running(192106) -> cast 192106
+# step 6: 33757 Windfury Weapon
+when knows(33757) and self_level >= 10 and ready(33757) and in_combat and not own_aura_up(33757) and not weapon_imbued(33757) and not poison_class_up(33757) and not heal_not_needed(33757) and not dot_still_running(33757) -> cast 33757
+# step 7: 318038 Flametongue Weapon
+when knows(318038) and self_level >= 10 and ready(318038) and in_combat and not own_aura_up(318038) and not weapon_imbued(318038) and not poison_class_up(318038) and not heal_not_needed(318038) and not dot_still_running(318038) -> cast 318038
+# step 8: 444995 Surging Totem
+when knows(444995) and self_level >= 10 and ready(444995) and in_combat and not own_aura_up(444995) and not weapon_imbued(444995) and not poison_class_up(444995) and not heal_not_needed(444995) and not dot_still_running(444995) -> cast 444995
+# step 9: 384352 Doom Winds
+when knows(384352) and self_level >= 10 and ready(384352) and in_combat and not own_aura_up(384352) and not weapon_imbued(384352) and not poison_class_up(384352) and not heal_not_needed(384352) and not dot_still_running(384352) -> cast 384352
+# step 10: 187874 Crash Lightning
+when knows(187874) and self_level >= 10 and ready(187874) and in_combat and not own_aura_up(187874) and not weapon_imbued(187874) and not poison_class_up(187874) and not heal_not_needed(187874) and not dot_still_running(187874) -> cast 187874
+# step 11: 17364 Stormstrike
+when knows(17364) and self_level >= 10 and ready(17364) and in_combat and not own_aura_up(17364) and not weapon_imbued(17364) and not poison_class_up(17364) and not heal_not_needed(17364) and not dot_still_running(17364) -> cast 17364
+# step 12: 188196 Lightning Bolt
+when knows(188196) and self_level >= 1 and ready(188196) and in_combat and not own_aura_up(188196) and not weapon_imbued(188196) and not poison_class_up(188196) and not heal_not_needed(188196) and not dot_still_running(188196) -> cast 188196
+# step 13: 60103 Lava Lash
+when knows(60103) and self_level >= 11 and ready(60103) and in_combat and not own_aura_up(60103) and not weapon_imbued(60103) and not poison_class_up(60103) and not heal_not_needed(60103) and not dot_still_running(60103) -> cast 60103
+# step 14: 197214 Sundering
+when knows(197214) and self_level >= 10 and ready(197214) and in_combat and not own_aura_up(197214) and not weapon_imbued(197214) and not poison_class_up(197214) and not heal_not_needed(197214) and not dot_still_running(197214) -> cast 197214
+# step 15: 188443 Chain Lightning
+when knows(188443) and self_level >= 24 and ready(188443) and in_combat and not own_aura_up(188443) and not weapon_imbued(188443) and not poison_class_up(188443) and not heal_not_needed(188443) and not dot_still_running(188443) -> cast 188443
+# step 16: 196840 Frost Shock
+when knows(196840) and self_level >= 17 and ready(196840) and in_combat and not own_aura_up(196840) and not weapon_imbued(196840) and not poison_class_up(196840) and not heal_not_needed(196840) and not dot_still_running(196840) -> cast 196840

@@ -1,0 +1,34 @@
+strategy native
+spec 257
+comment compiled SBA ladder + the config's own combat rules
+hold_tank_swing 0
+peel_taunt 1
+out_of_melee_ladder 0
+
+# Imported 2026-09-30 from the live `characters.bot_rotation` / `bot_rotation_condition` rows
+# (strategy 'native': 10 step(s), 5 condition row(s)) by
+# `tools/rotation-compiler/emit_native_dsl.py --write-dsl`.
+# From here this FILE is the source: tune the rules below, then run
+# `tools/rotation-dsl/compile_dsl.py` to regenerate the SQL rows. The importer never
+# overwrites a file that differs from a fresh import - it writes a `.reimport` sibling.
+
+# step 0: 15487 Silence
+when knows(15487) and self_level >= 26 and ready(15487) and victim and in_combat and interruptible_caster -> cast 15487 victim
+# step 1: 19236 Desperate Prayer
+when knows(19236) and self_level >= 10 and ready(19236) and in_combat and self_hp_pct <= 35 -> cast 19236 self
+# step 2: 139 Renew
+when knows(139) and self_level >= 10 and ready(139) and not target_aura(139) and target_hp_pct <= 90 -> cast 139 party_member
+# step 3: 33076 Prayer of Mending
+when knows(33076) and self_level >= 11 and ready(33076) and target_hp_pct <= 80 -> cast 33076 party_member
+# step 4: 2061 Flash Heal
+when knows(2061) and self_level >= 10 and ready(2061) and target_hp_pct <= 60 -> cast 2061 party_member
+# step 5: 21562 Power Word: Fortitude
+when knows(21562) and self_level >= 6 and ready(21562) and in_combat and not own_aura_up(21562) and not weapon_imbued(21562) and not poison_class_up(21562) and not heal_not_needed(21562) and not dot_still_running(21562) -> cast 21562
+# step 6: 589 Shadow Word: Pain
+when knows(589) and self_level >= 10 and ready(589) and in_combat and not own_aura_up(589) and not weapon_imbued(589) and not poison_class_up(589) and not heal_not_needed(589) and not dot_still_running(589) -> cast 589
+# step 7: 132157 Holy Nova
+when knows(132157) and self_level >= 31 and ready(132157) and in_combat and not own_aura_up(132157) and not weapon_imbued(132157) and not poison_class_up(132157) and not heal_not_needed(132157) and not dot_still_running(132157) -> cast 132157
+# step 8: 88625 Holy Word: Chastise
+when knows(88625) and self_level >= 10 and ready(88625) and in_combat and not own_aura_up(88625) and not weapon_imbued(88625) and not poison_class_up(88625) and not heal_not_needed(88625) and not dot_still_running(88625) -> cast 88625
+# step 9: 585 Smite
+when knows(585) and self_level >= 1 and ready(585) and in_combat and not own_aura_up(585) and not weapon_imbued(585) and not poison_class_up(585) and not heal_not_needed(585) and not dot_still_running(585) -> cast 585

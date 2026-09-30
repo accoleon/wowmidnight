@@ -1,0 +1,36 @@
+strategy native
+spec 70
+comment compiled SBA ladder + the config's own combat rules
+hold_tank_swing 0
+peel_taunt 1
+out_of_melee_ladder 0
+
+# Imported 2026-09-30 from the live `characters.bot_rotation` / `bot_rotation_condition` rows
+# (strategy 'native': 11 step(s), 2 condition row(s)) by
+# `tools/rotation-compiler/emit_native_dsl.py --write-dsl`.
+# From here this FILE is the source: tune the rules below, then run
+# `tools/rotation-dsl/compile_dsl.py` to regenerate the SQL rows. The importer never
+# overwrites a file that differs from a fresh import - it writes a `.reimport` sibling.
+
+# step 0: 96231 Rebuke
+when knows(96231) and self_level >= 27 and ready(96231) and victim and in_combat and interruptible_caster -> cast 96231 victim
+# step 1: 498 Divine Protection
+when knows(498) and self_level >= 26 and ready(498) and in_combat and self_hp_pct <= 35 -> cast 498 self
+# step 2: 31884 Avenging Wrath
+when knows(31884) and self_level >= 10 and ready(31884) and in_combat and not own_aura_up(31884) and not weapon_imbued(31884) and not poison_class_up(31884) and not heal_not_needed(31884) and not dot_still_running(31884) -> cast 31884
+# step 3: 343527 Execution Sentence
+when knows(343527) and self_level >= 10 and ready(343527) and in_combat and not own_aura_up(343527) and not weapon_imbued(343527) and not poison_class_up(343527) and not heal_not_needed(343527) and not dot_still_running(343527) -> cast 343527
+# step 4: 255937 Wake of Ashes
+when knows(255937) and self_level >= 10 and ready(255937) and in_combat and not own_aura_up(255937) and not weapon_imbued(255937) and not poison_class_up(255937) and not heal_not_needed(255937) and not dot_still_running(255937) -> cast 255937
+# step 5: 85256 Templar's Verdict
+when knows(85256) and self_level >= 10 and ready(85256) and in_combat and not own_aura_up(85256) and not weapon_imbued(85256) and not poison_class_up(85256) and not heal_not_needed(85256) and not dot_still_running(85256) -> cast 85256
+# step 6: 53385 Divine Storm
+when knows(53385) and self_level >= 10 and ready(53385) and in_combat and not own_aura_up(53385) and not weapon_imbued(53385) and not poison_class_up(53385) and not heal_not_needed(53385) and not dot_still_running(53385) -> cast 53385
+# step 7: 184575 Blade of Justice
+when knows(184575) and self_level >= 19 and ready(184575) and in_combat and not own_aura_up(184575) and not weapon_imbued(184575) and not poison_class_up(184575) and not heal_not_needed(184575) and not dot_still_running(184575) -> cast 184575
+# step 8: 375576 Divine Toll
+when knows(375576) and self_level >= 10 and ready(375576) and in_combat and not own_aura_up(375576) and not weapon_imbued(375576) and not poison_class_up(375576) and not heal_not_needed(375576) and not dot_still_running(375576) -> cast 375576
+# step 9: 20271 Judgment
+when knows(20271) and self_level >= 10 and ready(20271) and in_combat and not own_aura_up(20271) and not weapon_imbued(20271) and not poison_class_up(20271) and not heal_not_needed(20271) and not dot_still_running(20271) -> cast 20271
+# step 10: 35395 Crusader Strike
+when knows(35395) and self_level >= 1 and ready(35395) and in_combat and not own_aura_up(35395) and not weapon_imbued(35395) and not poison_class_up(35395) and not heal_not_needed(35395) and not dot_still_running(35395) -> cast 35395
