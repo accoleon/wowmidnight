@@ -149,9 +149,19 @@ before the item-267 DSL cutover, its `NextLadderHeal` is the deleted
 `BotRotationDsl::Program` member overload — merging it would resurrect removed machinery beside the
 live resolver, so item 232's clock half is a *port* onto that overload and remains unwritten.
 
+**Then the two evidence landings (patches 0304-0307):** `slice/swapgate232`'s evidence only (its code
+commit stayed on the branch — 0304-0306), and `slice/leasharms261` (0307), which closed item 261's
+suspension: with the **shipped** `Bot.Follow.Enabled = 1` the hold opens (0 `starts following` in either
+hold window), releases when she is back inside `HumanLeashYards`, and the 180 s wait + 30 s grace stand
+the run down with all five members out — on a run crafted straight into `characters.lfg_data`, with one
+correction to the parked recipe that is worth knowing: **`lfg_data.state` is 5 (`LFG_STATE_DUNGEON`),
+not 4** (`LFG.h` has a gap at 4 and `LFGMgr::_LoadFromDB` honours only 5 and 6, so `state = 4` loads as
+`LFG state 'none'` and no run is driven at all). The fixture recipe (`fixture.sql`, `grant_go.sql`) is
+in patch 0307.
+
 | Component | Status |
 |---|---|
-| Source (`trinitycore/`) | ✅ `origin/master` `edabc454d0`; framework on `bots` `770c0211930c`, a **303-patch** series that applies cleanly |
+| Source (`trinitycore/`) | ✅ `origin/master` `edabc454d0`; framework on `bots` `8f6cc2f5fe10`, a **307-patch** series that applies cleanly (patches 0304-0307 are evidence/docs only, so the image still carries the 303-patch code state — the next code landing promotes once) |
 |Image / live `worldserver`|✅ `trinitycore/trinitycore:local`, rebuilt and re-stood 2026-09-30 from the series (the item-267 promote, its two follow-ups, item 268's gates + arity, then the five parked branches) — **verified by `worldserver --version`**: the live banner reads `TrinityCore rev. 770c0211930c 2026-09-30 11:30:32` (bots branch), i.e. **image == live == the branch tip == the 303-patch series**; `RestartCount 0` on both trinitycore services, which carry **`restart: always`** so a dockerd kill revives them (see Traps)|
 | Per-slice stacks (parallel agents) | ✅ `./stack.sh` + `./dev-loop.sh --stack` + `./work.sh integrate\|promote` (`docs/dev-stacks.md`) — portless, btrfs-reflinked DB clones |
 | Client slice | ✅ a slice can run a **headless game client** on its own server (item 190/192; `skill://wow-client-slice`); the `sway` mode's keys go through `keyinject` (the compositor's virtual-keyboard protocol with a real evdev keymap, built into `trinitycore/wowclient:local`) — **never** through a uinput device (see Traps and `docs/client-input-isolation.md`) |
