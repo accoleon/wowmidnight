@@ -84,14 +84,22 @@ task:
   # MySQL datadir readable — it is a live MySQL 8 datadir owned by the container's uid 999.
   isolation:
     enabled: true
-    # `auto` resolves to a btrfs/reflink clone here and fails on the unreadable datadir (above); the
-    # kernel overlay backend materializes CoW without copying files, so a gitignored, foreign-owned
-    # tree under the checkout is never opened. Switched 2026-09-30 on the user's answer to the digest
-    # ("Switch to overlayfs and retest"); the retest's result is recorded here when it runs.
-    backend: overlayfs
     merge: patch
     apply: false
     commits: generic
+
+# Task isolation's **backend** (`isolated: true`; the decided class and the `enabled`/`merge`/`apply`
+# switches live in the `task.isolation` block above). `auto` resolves to a btrfs/reflink clone of the
+# whole checkout here — and the checkout copy is not gitignore-aware, so it walks the ~165 GB of
+# gitignored runtime trees and dies in 7.3 s on `FICLONE mysql/auto.cnf: Permission denied` (the live
+# MySQL 8 datadir is uid 999, files mode 0640). `overlayfs` materializes CoW without copying files, so
+# neither that datadir nor the large ignored trees are ever opened. Measured on this host: overlay in an
+# unprivileged user namespace works (`unshare -rm … mount -t overlay overlay …` → OK;
+# `kernel.unprivileged_userns_clone = 1`), and `fusermount3` is present (`fuse-overlayfs` is not, so the
+# kernel path is the one that has to work). Switched 2026-09-30 on the user's digest answer
+# ("Switch to overlayfs and retest").
+isolation:
+  backend: overlayfs
 
 # The advisor: a second model reviewing every completed turn. This project's work is
 # high-consequence (C++ in a game server, live DB writes, a patch series others build on) and runs
