@@ -65,6 +65,7 @@ build_of() {
 # the target first (sharing extents), then swap it in.
 reflink_dir() {
     local src="$1" dst="$2" tmp
+    mkdir -p -- "$(dirname "$dst")"
     tmp="$(dirname "$dst")/.$(basename "$dst").cow.$$"
     rm -rf -- "$tmp"
     cp -a --reflink=always -- "$src" "$tmp"

@@ -58,15 +58,24 @@ in a Steam Proton prefix (app id `3138993175`, `"World of Warcraft: Battle.net"`
 read `./client`, a **writable** btrfs reflink copy, because CascLib opens `.build.info` `O_RDWR`.
 
 ```bash
-./update-client.sh --check          # live vs ./client build, change nothing
-./update-client.sh --test           # reflink Data/ + Wow.exe, smoke-test CASC
+./update-client.sh --check          # live vs ./client build + addon drift, change nothing
+./update-client.sh --test           # reflink Data/ + AddOns/ + Wow.exe, smoke-test CASC
 ./extract-client-data.sh            # re-extract dbc/maps/vmaps, regenerate mmaps
 ```
 
-`update-client.sh` reflinks (`cp -a --reflink=always`) `Data/`, `.build.info`, `_retail_/Wow.exe` +
-matching `_retail_/wow_loader.dll` (`skill://wow-history-issues`) and the root launcher/db files into
-`./client/Data`; CoW keeps the unchanged 125 GB shared with the live client, and `_retail_/`
-customisations (`Burralis Game Launcher.exe`, `login.txt`) stay untouched.
-It prints `btrfs filesystem du` and a `filefrag` sample.
+`update-client.sh` reflinks (`cp -a --reflink=always`) `Data/`, `_retail_/Interface/AddOns/`,
+`.build.info`, `_retail_/Wow.exe` + matching `_retail_/wow_loader.dll` (`skill://wow-history-issues`)
+and the root launcher/db files into `./client`; CoW keeps the unchanged 125 GB shared with the live
+client.
+
+`Data/` and the addon tree are replaced **wholesale** — the live client is the authority, so an addon
+it gained, updated or removed is reflected here on the next run, and an addon tree the source does not
+have is removed from the copy. That replace necessarily drops the repo's own test addons, so
+immediately afterwards `tools/client-testing/addons` (i.e. `WowTestHarness`) is re-installed over the
+copy — the same source `stack.sh install_client_addons` / `./client.sh <slice> addon install` copy into
+a slice's `Interface/AddOns`. `--check` reports the two addon counts, the `+added -removed` delta and
+whether the harness is present. Other `_retail_/` customisations (`Burralis Game Launcher.exe`,
+`login.txt`) stay untouched — `./client/_retail_/WTF/` in particular, so the account/saved-variables
+state survives a refresh. It prints `btrfs filesystem du` and a `filefrag` sample.
 
 ---
