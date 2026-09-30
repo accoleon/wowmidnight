@@ -84,6 +84,11 @@ task:
   # MySQL datadir readable — it is a live MySQL 8 datadir owned by the container's uid 999.
   isolation:
     enabled: true
+    # `auto` resolves to a btrfs/reflink clone here and fails on the unreadable datadir (above); the
+    # kernel overlay backend materializes CoW without copying files, so a gitignored, foreign-owned
+    # tree under the checkout is never opened. Switched 2026-09-30 on the user's answer to the digest
+    # ("Switch to overlayfs and retest"); the retest's result is recorded here when it runs.
+    backend: overlayfs
     merge: patch
     apply: false
     commits: generic
