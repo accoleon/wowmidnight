@@ -175,18 +175,19 @@ const factory: CustomToolFactory = (pi) => {
     return content.slice(after).trim().slice(0, 80);
   }
 
-  /** The tree's own conf template - what an unresolved C++ symbol's value actually is, from the
-      code's own list. */
+  /** The tree's own conf template *plus* our own conf file - what an unresolved C++ symbol's value
+      actually is, from the code's own list. The framework's keys left `worldserver.conf.dist` on
+      2026-09-30 (roadmap item 303) and live in `configs/bots.conf`, which ConfigMgr reads through the
+      config *directory* (`-cd /configs` -> `LoadAdditionalDir`, `src/server/Main.cpp:212`), so the
+      vocabulary has to read both or every `Bot.*` key loses its documented default. First file wins. */
   async function distDefaults(signal?: AbortSignal): Promise<Map<string, string>> {
-    const r = await exec(
-      "grep",
-      ["-hE", "^[A-Za-z][A-Za-z0-9_.]*[[:space:]]*=", `${TREE}/src/server/worldserver/worldserver.conf.dist`],
-      signal,
-    );
     const map = new Map<string, string>();
-    for (const line of r.out.split("\n")) {
-      const hit = /^\s*([A-Za-z][A-Za-z0-9_.]*)\s*=\s*(.*?)\s*$/.exec(line);
-      if (hit) map.set(hit[1]!, hit[2]!);
+    for (const file of [`${TREE}/src/server/worldserver/worldserver.conf.dist`, "configs/bots.conf"]) {
+      const r = await exec("grep", ["-hE", "^[A-Za-z][A-Za-z0-9_.]*[[:space:]]*=", file], signal);
+      for (const line of r.out.split("\n")) {
+        const hit = /^\s*([A-Za-z][A-Za-z0-9_.]*)\s*=\s*(.*?)\s*$/.exec(line);
+        if (hit && !map.has(hit[1]!)) map.set(hit[1]!, hit[2]!);
+      }
     }
     return map;
   }
@@ -425,7 +426,9 @@ const factory: CustomToolFactory = (pi) => {
     // ---- the missing-live-conf-key scan (the `Missing name …` WARN trap) ----------------------
     const scanned = await confKeys(signal);
     // Every key the live conf *sets*, whatever its prefix - a `Death.*` key the framework adds counts.
-    const confRun = await exec("grep", ["-oE", "^[[:space:]]*[A-Za-z][A-Za-z0-9_.]*[[:space:]]*=", "configs/worldserver.conf"], signal);
+    // The framework's keys are in `configs/bots.conf` (they left the dist with item 303) and the
+    // worldserver loads both files through the config directory, so "is it set?" is asked of the pair.
+    const confRun = await exec("grep", ["-hoE", "^[[:space:]]*[A-Za-z][A-Za-z0-9_.]*[[:space:]]*=", "configs/worldserver.conf", "configs/bots.conf"], signal);
     const confSet = new Set(
       confRun.out
         .split("\n")

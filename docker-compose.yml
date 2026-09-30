@@ -59,7 +59,7 @@ services:
     container_name: wowmidnight-worldserver
     restart: always
     entrypoint: worldserver
-    command: ["-c", "/configs/worldserver.conf"]
+    command: ["-c", "/configs/worldserver.conf", "-cd", "/configs"]
     working_dir: /home/circleci
     stdin_open: true
     tty: true

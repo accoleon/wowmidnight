@@ -494,12 +494,15 @@ cmd_new() {
     log "Preparing configs (bot pool $bots/$max${clone_data:+, data cloned})"
     mkdir -p "$dir/configs"
     cp -a "$ROOT/configs/." "$dir/configs/"
+    # The framework's keys live in `bots.conf` (roadmap item 303): ConfigMgr loads every *.conf in the
+    # config *directory* (`-cd /configs`), so the pool size is tuned there and the port in the main file.
     sed -i -E \
         -e "s/^Bot\.AutoLogin\.Min *=.*/Bot.AutoLogin.Min = $bots/" \
         -e "s/^Bot\.AutoLogin\.Max *=.*/Bot.AutoLogin.Max = $max/" \
-        -e "s/^WorldServerPort *=.*/WorldServerPort = 0/" \
-        "$dir/configs/worldserver.conf"
-    grep -E '^(Bot\.AutoLogin\.(Min|Max)|WorldServerPort)' "$dir/configs/worldserver.conf" | sed 's/^/  /'
+        "$dir/configs/bots.conf"
+    sed -i -E "s/^WorldServerPort *=.*/WorldServerPort = 0/" "$dir/configs/worldserver.conf"
+    grep -E '^(Bot\.AutoLogin\.(Min|Max))' "$dir/configs/bots.conf" | sed 's/^/  /'
+    grep -E '^WorldServerPort' "$dir/configs/worldserver.conf" | sed 's/^/  /'
 
     # 3b. the headless game client + its Wine prefix, when asked for. Both are reflinked from
     #     stacks/client-template (created once by `stack.sh template --with-client`), so a slice

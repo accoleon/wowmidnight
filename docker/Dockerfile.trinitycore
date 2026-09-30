@@ -69,6 +69,13 @@ RUN set -eux; \
 # unit is served from the cache even though the build directory was recreated.
 ENV CCACHE_SLOPPINESS=pch_defines,time_macros
 
+# The ccache is a BuildKit CACHE MOUNT, and that is deliberate after a probe (2026-09-30): the obvious
+# fix for "docker builder prune wipes it" is a named volume, but this daemon's builder rejects it --
+# `RUN --mount=type=volume` fails with `unsupported mount type "volume"` even with a pinned
+# `# syntax=docker/dockerfile:1.11` frontend. What works instead is a SCOPED reap: the mount is an
+# `exec.cachemount` cache record, so `docker buildx prune -f --filter type=regular` drops the layer cache
+# (~45 GB) and leaves the ccache mount alone, while a bare `docker buildx prune -af` destroys it and the
+# next build is cold (measured 2m57s). `--filter type=exec.cachemount` is the opposite, deliberate wipe.
 RUN --mount=type=cache,target=/home/circleci/.cache/ccache,uid=1001,gid=1002,sharing=locked \
     set -eux; \
     jobs="${BUILD_JOBS}"; \

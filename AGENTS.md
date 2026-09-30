@@ -47,13 +47,14 @@ then `work.sh promote`, `wow-prune-slices` reaps the delivered slice branches, `
 client's DB2 files, and `wow-update-third-party-cores` refreshes the reference mines.
 
 > **Build host:** AMD Ryzen 9 9950X3D, 192 GB DDR5. Builds are fast (the whole framework rebuilds in a
-> couple of minutes) and the persistent BuildKit `ccache` mount means only changed translation units
+> couple of minutes) and the persistent `ccache` cache mount means only changed translation units
 > compile — never avoid `./build-trinitycore.sh` out of build-time concern. **That ccache is a BuildKit
-> cache mount, not a volume**: it lives inside the build cache (~5 GB when warm), so
-> `docker builder prune` wipes it and the next build is cold (measured 2026-09-30, when the cache was
-> reaped for disk: 288 GB of images → 12 GB, 3 TB of cache → 0, 2.6 TB of `docker system df` figures →
-> ~0.7 TB of real disk). Reap deliberately, and expect one cold build afterwards; the mount is also
-> shared with the AzerothCore stack's builds.
+> cache mount** (`exec.cachemount`), so a bare `docker buildx prune -af` wipes it and the next build is
+> cold (measured 2m57s when the cache was reaped on 2026-09-30: 288 GB of images → 12 GB, 3 TB of cache →
+> 0). A named volume would be immune, but this daemon's builder **rejects** `RUN --mount=type=volume`
+> (`unsupported mount type "volume"`, even with a pinned `docker/dockerfile:1.11` frontend), so reap
+> **scoped** instead: `docker buildx prune -f --filter type=regular` drops the layer cache and leaves the
+> ccache mount alone; `--filter type=exec.cachemount` is the deliberate wipe.
 >
 > **Dual stack:** this stack runs **simultaneously** with an AzerothCore (WotLK 3.3.5a, ChromieCraft
 > HD) stack at `/home/accoleon/WoWWrath/azerothcore-wotlk` (`ac-*` containers + `ollama`), hence the
