@@ -152,7 +152,7 @@ _ENGINE_TABLES = (
     ("SETS", "SETS[] =", re.compile(r'\{\s*"([A-Za-z0-9_]+)"\s*,\s*Set::[A-Za-z]+\s*\}'),
      ENGINE_SETS),
     ("DERIVED_SPELLS", "DERIVED_SPELLS[] =",
-     re.compile(r'\{\s*"([A-Za-z0-9_]+)"\s*,\s*DerivedSpell::[A-Za-z]+\s*\}'),
+     re.compile(r'\{\s*"([A-Za-z0-9_]+)"\s*,\s*(?:[A-Za-z_][A-Za-z0-9_]*::)*DerivedSpell::[A-Za-z_]+\s*\}'),
      ENGINE_DERIVED_SPELLS),
 )
 
