@@ -345,12 +345,23 @@ function Screen.Info()
 	local x, y = Screen.origin[1], Screen.origin[2]
 	WTH.Print(string.format("bar: %s, %d cells at %d,%d, %.2fs, seq=%d",
 		Screen.enabled and "on" or "off", Screen.cells, x, y, Screen.rate, Screen.seq))
+	-- The geometry the cells are laid out on is the number that decides whether the capture can be
+	-- pixel-exact: one UI unit is *not* one screen pixel on this client (measured 2026-09-30,
+	-- slice bar243b: GetScreenWidth() 1365.333 for a 1280-px framebuffer, i.e. 0.9375 px per unit,
+	-- which is why 26 one-unit cells covered only 24.375 px). Printed here so a single in-game
+	-- command answers it, beside the client's own numbers.
+	local sw, sh = num(api("GetScreenWidth")[1]), num(api("GetScreenHeight")[1])
+	local phys = api("GetPhysicalScreenSize")
+	WTH.Print(string.format("geometry: screen %.3fx%.3f, physical %sx%s, ui units per screen px = %.6f (cells are laid out on it)",
+		sw or -1, sh or -1, tostring(num(phys[1])), tostring(num(phys[2])), Screen.pixelStepUsed or 1))
 	local uiScale = api("GetCVar", "useUiScale")[1]
 	local uiValue = api("GetCVar", "uiScale")[1]
 	WTH.Print("client ui scale cvar: useUiScale=" .. tostring(uiScale) .. " uiScale=" .. tostring(uiValue)
 		.. " (the bar ignores it: ignoreParentScale + scale 1)")
 	if Screen.lastUnavailable and #Screen.lastUnavailable > 0 then
 		WTH.Print("unavailable on this client: " .. table.concat(Screen.lastUnavailable, ", "))
+	else
+		WTH.Print("unavailable on this client: none of the " .. #FIELDS .. " fields")
 	end
 	WTH.Print("read it with: ./client.sh <slice> read")
 end
