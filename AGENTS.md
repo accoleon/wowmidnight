@@ -633,6 +633,14 @@ the run silently uses the proximity pack finder and is not the live stack's beha
   list` again - the same-id flip that proves the account row is what the client's check reads. Open
   follow-up (ROADMAP item 313): that session's *effective* set was 10 of the 18 the role links, and it
   shifted between sessions (`bots list` present without `bots invite`, then the reverse).
+- **The evidence archive survives `stack.sh rm --all` by a predicate, not by its name** (2026-09-30).
+  `stacks/evidence-archive-20260930/` is skipped by both `orphan_stack_dirs` and the `rm --all` walk
+  because it has **no top-level `.env`, `configs/` or `mysql/`** — those two predicates are the whole
+  test, and the explicit skip patterns (`db-template`, `client-template`, `*-logs-[0-9]*`) do not match
+  it. That matters because it is the **sole copy** of the 23 raw windows item 302 moved out of the tree
+  (the 6 duplicates live in real slice archives). So keep the shape: an archive that grows a top-level
+  `configs/` or a `.env` becomes reapable, and a rename to match `*-logs-[0-9]*` would make it explicit
+  (it costs a tree commit + promote, so the predicate is the thing to preserve).
 - **`docker compose up -d --force-recreate worldserver` restores the image's binaries**, silently
   reverting a dev-loop-deployed build. The image is built from `local_sql_fixes/cpp/bots.bundle` (the
   Dockerfile fetches and checks out the bundle's `bots` branch), so what recreate restores is the
