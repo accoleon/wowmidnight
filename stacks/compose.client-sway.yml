@@ -3,10 +3,10 @@
 # The client renders through wine's `winewayland.drv` into a **headless sway compositor inside this
 # container** - no X server, no Xwayland, no VNC encode/decode - and the agent captures it with `grim`,
 # records with `wf-recorder` and injects input over the compositor's virtual-input protocols
-# (`wlrctl`, `wtype`) or over `dotool`.  Measured on the character-select screen: 13 % of a core
-# against Xvfb + X11's 110 %.
+# (`wlrctl` for the pointer, the image's `keyinject` for keys).  Measured on the character-select
+# screen: 13 % of a core against Xvfb + X11's 110 %.
 #
-# Four things this file (together with docker/client-entry.sh) has to get right - each cost a round
+# Three things this file (together with docker/client-entry.sh) has to get right - each cost a round
 # when the mode was probed in 2026-09-28 and each looks exactly like "the client ignores input":
 #
 #  1. GPU-backed renderer.  wlroots must render on the GPU: with its pixman fallback the client cannot
@@ -19,19 +19,20 @@
 #  2. A libseat session for libinput.  seatd with SEATD_VTBOUND=0 (see the entrypoint): logind is
 #     absent in a container and plain seatd wants a VT, so without the switch the session never
 #     activates and wlroots refuses to add its libinput backend.
-#  3. Device cgroup for the input nodes.  /dev/uinput alone lets dotoold *create* a device, but the
-#     resulting /dev/input/eventN is denied (`Operation not permitted`) until the cgroup allows 13:*.
-#  4. A device on the seat *before* the client starts.  dotoold's persistent uinput device is what
-#     makes winewayland bind the seat's keyboard and pointer at all; without it the protocol paths
-#     reach the compositor and stop there.  It is also the only leaky part of the setup (uinput is a
-#     kernel device: its events reach the host's desktop too), so the agent drives with `wlrctl` and
-#     uses dotoold only for the existence of the device.
+#  3. Devices on the seat.  The seat's keyboards and pointers are the *host's*, seen through the
+#     mounted /dev/input + /run/udev, and winewayland binds the seat's input only if something is
+#     there - that is what makes the virtual keyboard (`keyinject`) and virtual pointer (`wlrctl`)
+#     reach the game.  There is deliberately **no uinput device**: the image used to carry `dotoold`
+#     for one, but uinput is kernel-global, so its keystrokes also reached the HOST's compositor and
+#     followed the host's focus and typed into the user's own windows (2026-09-29 incident,
+#     docs/client-input-isolation.md).  `c 13:* rwm` is what lets the container's libinput open those
+#     host input nodes; uinput's cgroup rule and device are gone with it.
 #
 #   ./client.sh <slice> display sway     # switch to this mode (recreates the client container)
 services:
   client:
-    # root: dotoold needs /dev/uinput, seatd needs to open the seat, and sway must open the input
-    # devices; the *game* is dropped back to CLIENT_UID by client.sh's launch (see docs).
+    # root: seatd needs to open the seat and sway must open the input devices; the *game* is dropped
+    # back to CLIENT_UID by client.sh's launch (see docs).
     user: "0:0"
     environment:
       DISPLAY: ""                     # no X server anywhere - wine must not look for one
@@ -40,23 +41,18 @@ services:
       PROTON_ENABLE_WAYLAND: "1"
       # the Proton script would set this; we invoke wine directly, so the driver is pinned explicitly
       WINEDLLOVERRIDES: "winex11.drv=d;d3d12,d3d12core,dxgi,d3d11,d3d9=n,b"
-      YDOTOOL_SOCKET: "/state/xdg/dotoolsock"
     devices: !override
       - "nvidia.com/gpu=all"
-      - "/dev/uinput"
     device_cgroup_rules: !override
-      - "c 13:* rwm"                  # the /dev/input nodes dotoold creates (input major)
-      - "c 10:223 rwm"                # /dev/uinput itself
+      - "c 13:* rwm"                  # the host's /dev/input nodes the container's libinput opens
     group_add: !override
-      - "${CLIENT_INPUT_GID:-0}"      # the host's `input` group, so the created nodes are readable
+      - "${CLIENT_INPUT_GID:-0}"      # the host's `input` group, so those nodes are readable
     volumes: !override
       - ${CLIENT_DIR}:/game
       - ${CLIENT_PREFIX_DIR}:/prefix
       - ${CLIENT_STATE_DIR}:/state
       - ${PROTON_TOOL}:/usr/share/steam/compatibilitytools.d/proton-cachyos-slr:ro
-      # 1. the created input nodes (dotoold's device appears on the host, and the kernel's uevent
-      #    reaches the host's udev, which creates the node - the container only has to see the
-      #    directory), 2. libinput's udev data, 3. the compositor config
+      # 1. the input nodes themselves, 2. libinput's udev data, 3. the compositor config
       - /dev/input:/dev/input
       - /run/udev:/run/udev:ro
       - ${CLIENT_SWAY_CONFIG:-./etc/sway/config.headless}:/etc/sway/config.headless:ro

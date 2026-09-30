@@ -38,7 +38,7 @@ Display modes (`./client.sh <name> display headless|visible|host|wayland|sway`; 
 | `visible` | Xvfb **+ x11vnc** on `127.0.0.1:5901+` | agent drives, human watches over VNC - not for playing |
 | `host` | a window on the host's X display (`:0`) | human plays via XWayland; agent can screenshot/inject |
 | `wayland` | **native surface on the host compositor**, no X server; `winewayland.drv` presents to KWin | the human's mode (no VNC, no XWayland hop - the human presses Enter World); the agent gets no pixels/input - `shot\|record\|key\|type\|click\|enter-world` refuse |
-| `sway` | headless sway compositor in the container (no X, no XWayland), game through `winewayland.drv` | the agent's cheap X-free mode: `shot`=`grim`, `record`=`wf-recorder`, `click`=`wlrctl`, `read`=the addon's bar, `enter-world`=a `wlrctl` click. **Keys/`type` are refused here** (dotool's uinput is kernel-global and follows the host's focus - 2026-09-30 incident); use the X11 mode for anything that needs them. ~8x less CPU than Xvfb. See below |
+| `sway` | headless sway compositor in the container (no X, no XWayland), game through `winewayland.drv` | the agent's cheap X-free mode: `shot`=`grim`, `record`=`wf-recorder`, `click`=`wlrctl`, `key`/`type`=`keyinject` (compositor-scoped, real evdev keymap), `read`=the addon's bar, `enter-world`=a `wlrctl` click. ~8x less CPU than Xvfb. See below |
 
 ### The `sway` mode
 
@@ -50,15 +50,16 @@ Display modes (`./client.sh <name> display headless|visible|host|wayland|sway`; 
 | `read` | `grim -g "$(read-state.py --box)" -t ppm` | only the addon's 26x1 bar. Note `-o` and `-g` do **not** combine (grim 1.10.1 ignores `-g` with `-o` - measured 2026-09-30), so no `-o` here; the X11 modes crop the same box with `import -crop "$(read-state.py --box im)"`. PPM because it is raw RGB - the magic cells catch a channel swap |
 | `record` | `wf-recorder -o HEADLESS-1` | h264 mp4 (74 frames / 5 s) |
 | `click x y` | `wlrctl pointer move -10000 -10000; move x y; click left\|middle\|right` | rootless relative pointer: homes to 0,0 first |
-| `key`, `type` | `dotoolc` -> the FIFO `dotoold` reads -> `dotool` -> uinput | real evdev keycodes (`key k:103`), xdotool-style names; `type` opens the chat box |
-| `enter-world` | a `wlrctl` click on Enter World (640,650), else `key Return` with `--host-input` | `characters.online` is the readiness signal; the click is compositor-scoped, the key is not |
+| `key`, `type` | `keyinject` inside the container: the compositor's `zwp_virtual_keyboard_v1` with a real evdev/pc105 keymap | true evdev keycodes, xdotool-style names (`key Return`, `key alt+F4`); `type` opens the chat box. Creates no device, so nothing reaches the host |
+| `enter-world` | a `wlrctl` click on Enter World (640,650), else `key Return` via `keyinject` | `characters.online` is the readiness signal; both paths are compositor-scoped |
 
-* **`wtype`/`wlrctl keyboard type` do not work**: `key2scan()` reads their renumbered keycodes - `wtype -k Up` sends key 1 = **Escape**. Use `dotool` (uinput); its keys leak to the host desktop, `wlrctl`/`grim`/`wayvnc` stay compositor-scoped (`docs/dev-stacks.md`). **`dotool` key input is FORBIDDEN in this project (2026-09-30 incident):** its uinput device is a *kernel* device, so the keystrokes follow the host's **focus** - an agent's `type`/`addon dump` typed into the user's own terminal. `client.sh key|type` and `addon dump` **refuse in sway mode, with no override**; `enter-world` clicks the button through `wlrctl` (compositor-scoped, safe). Key-driven client work therefore belongs in the **X11/headless** display mode, whose `xdotool` path never leaves the container; the durable fix (a compositor-scoped injector with the standard evdev keymap, no uinput at all) and the interim host rule are specified in `docs/client-input-isolation.md`. The host here is KWin on `seat0`; the device is `DOTOOL_KEYBOARD_NAME` = `dotool virtual keyboard` (`docker/client-entry.sh`).
-* **The container is root here** (`/dev/uinput`, the seat, the input nodes); `client.sh launch` runs the game as `CLIENT_UID` via `setpriv` - agent files are root-owned.
+* **`wtype`/`wlrctl keyboard type` do not work for the game**: `key2scan()` reads their renumbered keycodes - `wtype -k Up` sends key 1 = **Escape**. `keyinject` sends real evdev keycodes over the *same* protocol with the standard keymap instead (`docs/dev-stacks.md`).
+* **Never inject through `/dev/uinput`** (the image used to carry `dotool` for it): a uinput device is **kernel-global**, so its keystrokes also reach the HOST's compositor and follow its **focus** - 2026-09-29 an agent's `type`/`addon dump` typed into the user's own terminal. The image no longer builds `dotool`, the compose override no longer passes `/dev/uinput`, and `keyinject`/`wlrctl`/`grim`/`wayvnc` are all compositor-scoped (`docs/client-input-isolation.md`).
+* **The container is root here** (the seat, the input nodes); `client.sh launch` runs the game as `CLIENT_UID` via `setpriv` - agent files are root-owned.
 * **`ss -tnp` names no process as root**: read `ss -tn state established`, not `grep Wow.exe`.
 * **Cold launches can take minutes** (launcher patching); warm ≈25 s - `launch --wait 300`, or `--no-wait` + `status`.
 * `etc/sway/config.headless`: sway 1.10 needs `@60Hz`, not `mode 1280x720@60`; cursor theme matters (invisible pointer); floating + borderless keeps clicks stable.
-* Requirements + failure modes (`GBM_BACKENDS_PATH`, `seatd` + `SEATD_VTBOUND=0`, device cgroup, uinput on the seat first): `docs/dev-stacks.md` -> *Client slice*.
+* Requirements + failure modes (`GBM_BACKENDS_PATH`, `seatd` + `SEATD_VTBOUND=0`, the host's devices on the seat, `keyinject`/`wlrctl`): `docs/dev-stacks.md` -> *Client slice*.
 
 ## Readiness: do NOT trust the client's Logs
 

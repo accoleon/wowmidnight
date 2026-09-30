@@ -96,17 +96,17 @@ compose() {
     docker compose -p "wow-$slice" --env-file "$ENVF" "${files[@]}" "$@"
 }
 
-# Everything inside the container runs as this host user (or as root in "sway" mode, where dotoold,
-# seatd and the compositor need /dev/uinput, the seat and the input nodes), and `docker exec` does not
-# inherit the service's run-time environment - so HOME/XDG_RUNTIME_DIR/WINEPREFIX and the mode's own
-# display variables have to be passed every time.
+# Everything inside the container runs as this host user (or as root in "sway" mode, where seatd and
+# the compositor need the seat and the input nodes), and `docker exec` does not inherit the service's
+# run-time environment - so HOME/XDG_RUNTIME_DIR/WINEPREFIX and the mode's own display variables have
+# to be passed every time.
 cx() {
     local envs=(-e HOME=/state/home -e XDG_RUNTIME_DIR=/state/xdg \
                 -e WINEPREFIX=/prefix/pfx -e WINEDEBUG=-all)
     if [ "$MODE" = sway ]; then
         # no X server anywhere: DISPLAY must be empty or wine looks for one, and the compositor's own
-        # variables have to be set for every exec (grim, wlrctl, dotoolc, swaymsg)
-        envs+=(-e DISPLAY= -e WAYLAND_DISPLAY=wayland-1 -e DOTOOL_PIPE=/state/xdg/dotool-pipe)
+        # variables have to be set for every exec (grim, wlrctl, keyinject, swaymsg)
+        envs+=(-e DISPLAY= -e WAYLAND_DISPLAY=wayland-1)
     else
         envs+=(-e DISPLAY=:99)
     fi
@@ -196,34 +196,26 @@ free_vnc_port() {
     done
     die "no free VNC port in 5901..5999"
 }
-processes() { cx 'ps -e -o comm= | grep -iE "^(Wow|Burralis|wineserver|Xvfb|sway|dotoold|dotool|seatd)" | sort -u | tr "\n" " "'; }
+processes() { cx 'ps -e -o comm= | grep -iE "^(Wow|Burralis|wineserver|Xvfb|sway|seatd)" | sort -u | tr "\n" " "'; }
 
 # --- keyboard and pointer for the X-free mode ------------------------------------------------------
-# The X11 modes inject with xdotool (keysyms); there is no X server in the "sway" mode, and the
-# compositor's virtual keyboard is *wrong for wine*: winewayland.drv ignores keysyms and derives the
-# Windows scancode from the raw evdev keycode (`key2scan()` in winewayland.drv/wayland_keyboard.c),
-# while wtype's synthetic keymap renumbers keys positionally and sends those numbers - `wtype -k Up`
-# sends key 1, which wine maps to scancode 0x01 = Escape (that is the "shifted keysyms" this mode first
-# showed; wtype has no option to send a real keycode, and no layout setting changes it).
-# So keys go in through **dotool**, whose actions name Linux keycodes exactly (`key k:103`), over the
-# FIFO dotoold keeps open - one uinput device for the whole session.  dotool writes to a *kernel*
-# device, so its events reach the host desktop as well (there is no input namespace on Linux; the
-# pointer below avoids that by using the compositor's own protocol instead).
-dotool_do() { # dotool_do <actions...>  (one action per line, e.g. 'key k:103' / 'type hi')
-    # REFUSED, ALWAYS. dotool writes to a kernel uinput device, so its events reach every consumer -
-    # including the host's compositor, i.e. whatever window the user has focused (2026-09-30: an
-    # agent's `type`/`addon dump` typed into the user's own terminal, which is where this session
-    # runs). This is the choke point every sway-mode injection passes, so the refusal lives here
-    # rather than per verb: `--host-input`, `CLIENT_ALLOW_HOST_INPUT`, and a direct `dotoolc` written
-    # later must all fail. Key-driven client work belongs in the X11/headless display mode, whose
-    # xdotool path never leaves the container; `wlrctl` clicks (enter-world) are compositor-scoped
-    # and safe. Durable fix + interim host rule: docs/client-input-isolation.md.
-    die "refused: dotool's uinput device is KERNEL-GLOBAL, so these keystrokes would also type into the HOST desktop (the user's focused window) - there is no override. Use a client in the X11/headless display mode for keys (its xdotool stays in the container), 'click' (wlrctl) for pointer work, or './client.sh <slice> read'/'shot' for reading."
-    local actions
-    actions="$(printf '%s\n' "$@")"
-    cx "printf '%s\n' $(printf '%q' "$actions") | dotoolc && echo injected"
+# The X11 modes inject with xdotool (keysyms, XTEST - container-scoped, and there is no X server in
+# the "sway" mode).  Keys in sway go through **keyinject**, the image's own tool: it drives the
+# compositor's zwp_virtual_keyboard_v1 with a real evdev/pc105 keymap uploaded, so the keycodes wine
+# receives are the true evdev ones.  The alternatives and why they are not used:
+#   * `wtype` uploads a synthetic, positionally renumbered keymap, so its numbers arrive at wine as
+#     the wrong keys (`wtype -k Up` sends key 1 = scancode 0x01 = Escape) - and winewayland.drv ignores
+#     keysyms for key events anyway: it derives the Windows scancode from the keycode number
+#     (`key2scan()` in winewayland.drv/wayland_keyboard.c);
+#   * `dotool` names evdev keycodes exactly, but writes them into a *kernel* uinput device. uinput is
+#     not namespaced, so its events also reached the HOST's compositor, followed the host's focus and
+#     typed into the user's own windows (2026-09-29 incident: an agent's keystrokes appeared in the
+#     terminal running this session).  docs/client-input-isolation.md has the mechanism and the
+#     measurements; keyinject creates no device at all - its events exist only inside this container.
+keyinject_do() { # keyinject_do <action>... e.g. keyinject_do key k:28 sleep 300 type "/wth dump" key k:28
+    cx "keyinject $(printf '%q ' "$@") && echo injected"
 }
-# Linux evdev keycodes, which is what dotool's k: prefix and wine both speak
+# Linux evdev keycodes, which is what wine and keyinject's k: prefix both speak
 
 evdev_key() { # evdev_key <xdotool-style name> -> keycode, or nothing when unknown
     local k="${1,,}"
@@ -251,28 +243,19 @@ inject_key() { # inject_key Return | Down | k:103
     local kc
     kc="$(evdev_key "$1")" || die "unknown key '$1' - name an xdotool-style key or k:<evdev keycode>"
     [ -n "$kc" ] || die "unknown key '$1' - name an xdotool-style key or k:<evdev keycode>"
-    dotool_do "key k:$kc"
+    keyinject_do key "k:$kc"
 }
-inject_chord() { # inject_chord alt+F4 -> dotool's own chord syntax (modifiers by name, key by keycode)
-    local chord="$1" mods=() keys=() part kc
+inject_chord() { # inject_chord alt+F4 -> one keyinject chord of evdev keycodes
+    local chord="$1" part kc spec=""
     local IFS='+'; local -a parts=()
     read -r -a parts <<<"$chord"
     for part in "${parts[@]}"; do
-        case "${part,,}" in
-            shift|ctrl|control|alt|altgr|super|meta|win) mods+=("$(evdev_key "$part")") ;;
-            *) keys+=("$(evdev_key "$part")") ;;
-        esac
+        kc="$(evdev_key "$part")" || die "unknown key in chord '$chord': '$part'"
+        [ -n "$kc" ] || die "unknown key in chord '$chord': '$part'"
+        spec="${spec:+$spec+}k:$kc"
     done
-    for kc in "${mods[@]}" "${keys[@]}"; do
-        [ -n "$kc" ] || die "unknown key in chord '$chord' - name xdotool-style keys or k:<keycode>"
-    done
-    [ "${#keys[@]}" -gt 0 ] || die "chord '$chord' has no non-modifier key"
-    local mods_chord="" key_chords=()
-    for kc in "${mods[@]}"; do
-        case "$kc" in 42) mods_chord+="shift+" ;; 29) mods_chord+="ctrl+" ;; 56) mods_chord+="alt+" ;; 125) mods_chord+="super+" ;; esac
-    done
-    for kc in "${keys[@]}"; do key_chords+=("${mods_chord}k:$kc"); done
-    dotool_do "key ${key_chords[*]}"
+    [ "${#parts[@]}" -ge 2 ] || die "chord '$chord' needs at least two components"
+    keyinject_do key "$spec"
 }
 
 # --- readiness ---------------------------------------------------------------------------------
@@ -284,7 +267,7 @@ inject_chord() { # inject_chord alt+F4 -> dotool's own chord syntax (modifiers b
 # sockets the client holds, from the servers' logs, and from the DB - all of which do flush.
 # `ss -tnp` attributes sockets to processes only for the *caller's own* processes: in the X11 modes
 # every exec runs as CLIENT_UID, which is also the game's uid, so `grep Wow.exe` worked - in "sway" mode
-# the container is root (dotoold/seatd/sway need it) and `-p` prints no users at all (measured).  So
+# the container is root (seatd/sway need it) and `-p` prints no users at all (measured).  So
 # the predicates read the *connection state* instead, which is uid-independent: an ESTABLISHED socket
 # to 8185 is the client's world session (a LISTEN on 8185 is the server's).
 sockets() {
@@ -404,7 +387,7 @@ display)
                       info "the agent has no pixels or input here (Wayland forbids it); it reads state via status/logs/addon dump" ;;
             visible)  info "agent-driven on Xvfb; watch over VNC: vncviewer 127.0.0.1:$VNC_PORT (fine for watching, poor for playing - prefer 'wayland' to play)" ;;
             host)     info "the client draws into a window on ${CLIENT_DISPLAY_TARGET:-:0} through XWayland; the agent can screenshot that window" ;;
-            sway)     info "X-free: the client renders through winewayland into a headless sway inside the container; the agent uses grim/wf-recorder/wlrctl (+dotool keys) and there is no X server at all" ;;
+            sway)     info "X-free: the client renders through winewayland into a headless sway inside the container; the agent uses grim/wf-recorder/wlrctl (+keyinject keys) and there is no X server at all" ;;
             headless) info "agent-only: screenshots and input come from ./client.sh; to play it yourself: ./client.sh $slice display wayland" ;;
         esac
         exit 0
@@ -421,10 +404,11 @@ display)
         # The host prerequisites, resolved on the switch as well (a slice created in another mode has
         # no values yet) - the same ones stack.sh new resolves for --client-display sway, and
         # stacks/compose.client-sway.yml explains what each is for.  The GBM backend needs no value:
-        # the entrypoint finds it with GBM_BACKENDS_PATH.
-        [ -e /dev/uinput ] || die "the 'sway' mode needs /dev/uinput on the host (dotoold puts a device on the seat)"
+        # the entrypoint finds it with GBM_BACKENDS_PATH.  The seat's devices are the host's, so
+        # /dev/input must exist and be readable through the `input` group; no uinput device is used.
+        [ -d /dev/input ] || die "the 'sway' mode needs /dev/input on the host (the seat's devices are the host's - winewayland binds input only if the seat carries a keyboard)"
         CLIENT_INPUT_GID="$(getent group input 2>/dev/null | cut -d: -f3 || true)"
-        info "sway prerequisites: /dev/uinput ok, input group ${CLIENT_INPUT_GID:-unknown}"
+        info "sway prerequisites: /dev/input ok, input group ${CLIENT_INPUT_GID:-unknown}"
     fi
     log "Switching display mode: $MODE -> $new (this recreates the stack's game containers)"
     for k in CLIENT_DISPLAY_MODE CLIENT_VNC_PORT CLIENT_DISPLAY_TARGET CLIENT_XAUTHORITY \
@@ -486,8 +470,8 @@ launch)
     done
     [ "$(state)" = "running" ] || { compose up -d client >/dev/null; sleep 3; }
     log "Launching the game client -> $portal"
-    # In "sway" mode the container runs as root (dotoold/seatd/sway need /dev/uinput, the seat and the
-    # input nodes) while the game must own its Wine prefix, so it is dropped back to CLIENT_UID here.
+    # In "sway" mode the container runs as root (seatd/sway need the seat and the input nodes) while
+    # the game must own its Wine prefix, so it is dropped back to CLIENT_UID here.
     launch_as=""
     if [ "$MODE" = sway ]; then
         launch_as="setpriv --reuid=${CLIENT_UID:-1000} --regid=${CLIENT_GID:-1000} --clear-groups"
@@ -568,22 +552,17 @@ record)
 
 key)
     shift || true
-    host_input=0; kept=()
-    for a in "$@"; do case "$a" in --host-input) host_input=1 ;; *) kept+=("$a") ;; esac; done
-    set -- ${kept[@]+"${kept[@]}"}
-    [ $# -gt 0 ] || die "usage: client.sh <slice> key [--host-input] <chord...>  (e.g. Return, 'alt+F4', space)"
+    [ $# -gt 0 ] || die "usage: client.sh <slice> key <chord...>  (e.g. Return, 'alt+F4', space)"
     if [ "$MODE" = sway ]; then
-        # REFUSED at dotool_do (the single funnel): keys in sway mode are unavailable, by design and
-        # with no override (2026-09-30: an agent's keystrokes typed into the user's own terminal,
-        # because the uinput device is kernel-global and events follow the host's focus). The
-        # --host-input parsing above is dead weight kept only to fail loudly; use the X11 mode.
+        # compositor-scoped: keyinject uploads a real evdev keymap over zwp_virtual_keyboard_v1 and
+        # creates no kernel device, so nothing here can reach the host (see the block above).
         for chord in "$@"; do
             case "$chord" in
                 *+*) inject_chord "$chord" ;;
                 *)   inject_key "$chord" ;;
             esac
         done
-        echo "sent (sway, evdev keycodes through dotool -- HOST INPUT TOO): $*"
+        echo "sent (sway, evdev keycodes through keyinject): $*"
     else
         cx "DISPLAY=:99 xdotool key --delay 200 $(printf '%q ' "$@") && echo sent: $*"
     fi
@@ -591,24 +570,11 @@ key)
 
 type)
     shift || true
-    host_input=0; kept=()
-    for a in "$@"; do case "$a" in --host-input) host_input=1 ;; *) kept+=("$a") ;; esac; done
-    set -- ${kept[@]+"${kept[@]}"}
-    [ $# -gt 0 ] || die "usage: client.sh <slice> type [--host-input] <text...>"
+    [ $# -gt 0 ] || die "usage: client.sh <slice> type <text...>"
     text="$*"
     if [ "$MODE" = sway ]; then
-        # same shape as the X11 path (open the chat box, type, send) but through dotool: wine ignores
-        # the compositor's virtual keyboard (it renumbers keycodes, so wtype's keys arrive as the wrong
-        # keys), and dotool types real evdev keycodes - through the *kernel* device, so the text also
-        # reaches the host desktop while it runs. Opt-in for that reason (see `key`).
-        [ "$host_input" = 1 ] || [ "${CLIENT_ALLOW_HOST_INPUT:-0}" = 1 ] \
-            || die "type refused in sway mode: dotool's uinput device is kernel-global, so this text is also typed into the HOST desktop (the user's focused window). Pass --host-input (or set CLIENT_ALLOW_HOST_INPUT=1) when that is intended - or run the input-driven step on a client in the X11 display mode, whose xdotool path stays inside the container."
-        [ "$host_input" = 1 ] && CLIENT_HOST_INPUT_OK=1
-        dotool_do "key k:28"       # open the chat box (Return)
-        sleep 0.3
-        dotool_do "type $text"
-        sleep 0.2
-        dotool_do "key k:28"       # send
+        # the same shape as the X11 path (open the chat box, type, send), through keyinject
+        keyinject_do key k:28 sleep 300 type "$text" sleep 200 key k:28
         echo typed
     else
         # typing into the game needs the chat box open: Enter, type, Enter
@@ -625,8 +591,7 @@ click)
     if [ "$MODE" = sway ]; then
         # wlrctl's virtual pointer is *relative* and rootless, so the click homes to the top-left corner
         # first (`move -10000 -10000` clamps to 0,0) and then moves by the requested absolute
-        # coordinates.  It is scoped to this compositor - unlike `dotool mouseto`/`click`, which write
-        # to a kernel input device and whose events therefore reach the host's desktop too.
+        # coordinates.  It is scoped to this compositor, like keyinject's keys.
         case "$button" in 1) b=left ;; 2) b=middle ;; 3) b=right ;; *) die "sway click takes --button 1|2|3" ;; esac
         cx "wlrctl pointer move -10000 -10000; wlrctl pointer move $x $y; wlrctl pointer click $b && echo clicked $x,$y button $button"
     else
@@ -639,19 +604,13 @@ enter-world)
     wait_s=90; while [ $# -gt 0 ]; do case "$1" in --wait) wait_s="${2:?}"; shift ;; *) die "unknown option for enter-world: $1" ;; esac; shift; done
     log "Enter World"
     if [ "$MODE" = sway ]; then
-        # Click first: `wlrctl` injects through the compositor's virtual pointer, so it stays inside
-        # the container - the Return path goes through dotool's kernel device and types into the
-        # HOST desktop as well, so it is the fallback and needs the opt-in.
-        info "clicking the Enter World button (640,650) - wlrctl, compositor-scoped, no host input"
+        # Click first: `wlrctl` injects through the compositor's virtual pointer.  The Return fallback
+        # is `keyinject`, which is equally compositor-scoped, so it needs no opt-in.
+        info "clicking the Enter World button (640,650) - wlrctl, compositor-scoped"
         cx "wlrctl pointer move -10000 -10000; wlrctl pointer move 640 650; wlrctl pointer click left"
         if ! wait_until 20 in_world; then
-            if [ "${CLIENT_ALLOW_HOST_INPUT:-0}" = 1 ]; then
-                info "the click did not enter the world - sending Return (CLIENT_ALLOW_HOST_INPUT=1: this also reaches the host desktop)"
-                inject_key Return
-            else
-                info "the click did not enter the world. The key fallback would type into the HOST desktop, so it is refused;"
-                info "either click in the window yourself, or re-run with CLIENT_ALLOW_HOST_INPUT=1 / './client.sh $slice key --host-input Return'."
-            fi
+            info "the click did not enter the world - sending Return (keyinject, compositor-scoped)"
+            inject_key Return
         fi
     else
         cx 'DISPLAY=:99 xdotool key --delay 300 Return; echo sent Return'
@@ -727,12 +686,10 @@ addon)
                 log "World of Warcraft is on your screen: type  /wth dump  then  /reload  in the game"
                 info "waiting up to 120 s for the SavedVariables file to change ..."
             elif [ "$MODE" = sway ]; then
-                [ "${CLIENT_ALLOW_HOST_INPUT:-0}" = 1 ] \
-                    || die "addon dump needs to type /wth dump and /reload; in sway mode that goes through dotool's kernel device and would type into the HOST desktop too. Re-run with CLIENT_ALLOW_HOST_INPUT=1, or use a client in the X11 display mode (its xdotool path stays in the container)."
-                log "Asking the addon for a dump (/wth dump) and reloading the UI (through dotool - HOST INPUT TOO)"
-                dotool_do "key k:28" "type /wth dump" "key k:28" >/dev/null 2>&1 || true
+                log "Asking the addon for a dump (/wth dump) and reloading the UI (through keyinject)"
+                keyinject_do key k:28 sleep 300 type "/wth dump" sleep 200 key k:28 >/dev/null 2>&1 || true
                 sleep 0.5
-                dotool_do "type /reload" "key k:28" >/dev/null 2>&1 || true
+                keyinject_do type "/reload" sleep 200 key k:28 >/dev/null 2>&1 || true
             else
                 log "Asking the addon for a dump (/wth dump) and reloading the UI"
                 cx 'DISPLAY=:99 xdotool key --delay 200 Return; sleep 0.4; DISPLAY=:99 xdotool type --delay 25 "/wth dump"; sleep 0.2; DISPLAY=:99 xdotool key Return; sleep 0.5; DISPLAY=:99 xdotool type --delay 25 "/reload"; sleep 0.2; DISPLAY=:99 xdotool key Return; echo asked' >/dev/null 2>&1 || true

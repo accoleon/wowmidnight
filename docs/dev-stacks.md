@@ -166,73 +166,79 @@ VNC, no XWayland hop), **`headless`** the agent's (`visible` publishes x11vnc on
 
 `--client-display sway` runs the client with **no X server anywhere**: wine renders through
 `winewayland.drv` into a headless sway compositor *in the container*, `grim`/`wf-recorder` capture it,
-`wlrctl` and `dotool` (uinput) inject input, and the human's mode stays `wayland`.
-Measured on the character-select screen: `Wow.exe` at **13 % of one core against Xvfb + X11's 110 %**
-(134 jiffies/10 s vs 550 jiffies/5 s). Commands and the op→tool mapping are in
+`wlrctl` injects the pointer and the image's `keyinject` injects keys, and the human's mode stays
+`wayland`.  Measured on the character-select screen: `Wow.exe` at **13 % of one core against Xvfb +
+X11's 110 %** (134 jiffies/10 s vs 550 jiffies/5 s). Commands and the op→tool mapping are in
 `skill://wow-client-slice`; what the mode *had* to get right is below.
 
-The container runs as **root** in this mode (`dotoold`/`seatd`/`sway` all need things only root has
-here) and the game is dropped back to `CLIENT_UID` by `client.sh launch` via `setpriv`, because the
-Wine prefix belongs to that uid.
+The container runs as **root** in this mode (`seatd`/`sway` need the seat and the input nodes here) and
+the game is dropped back to `CLIENT_UID` by `client.sh launch` via `setpriv`, because the Wine prefix
+belongs to that uid.
 
-##### The four requirements (each cost a round)
+##### The three requirements (each cost a round)
 
 | # | requirement | the failure without it |
 |---|---|---|
-| 1 | **GPU-backed renderer.** Mesa's `libgbm` consults **only** `GBM_BACKENDS_PATH` (it *replaces* the compiled-in `$libdir/gbm`), and the NVIDIA runtime writes `gbm/nvidia-drm_gbm.so` next to the `libnvidia-allocator.so.<ver>` it mounted - `/usr/lib/gbm` on an Arch host, while Debian's `libgbm` looks in `/usr/lib/x86_64-linux-gnu/gbm`.  The entrypoint therefore sets `GBM_BACKENDS_PATH=/usr/lib/x86_64-linux-gnu/gbm:/usr/lib/gbm:/usr/lib64/gbm`; **no mount is needed** (`nvidia-ctk cdi generate` has no GBM directory option, and `MESA_LOADER_DRIVER_OVERRIDE`/`LIBGL_DRIVERS_PATH`/`__EGL_VENDOR_LIBRARY_FILENAMES` cannot redirect it) | with the pixman fallback the client cannot present at all: `vkd3d-proton … Surface is not supported for presentation` **493x**, against **0** under Xvfb |
+| 1 | **GPU-backed renderer.** Mesa's `libgbm` consults **only** `GBM_BACKENDS_PATH` (it *replaces* the compiled-in `$libdir/gbm`), and the NVIDIA runtime writes `gbm/nvidia-drm_gbm.so` next to the `libnvidia-allocator.so.<ver>` it mounted - `/usr/lib/gbm` on an Arch host, while Debian's `libgbm` looks in `/usr/lib/x86_64-linux-gnu/gbm`.  The entrypoint therefore sets `GBM_BACKENDS_PATH=/usr/lib/x86_64-linux-gnu/gbm:/usr/lib/gbm:/usr/lib64/gbm`; **no mount is needed** (`nvidia-ctk cdi generate` has no GBM directory option, and `MESA_LOADER_DRIVER_OVERRIDE`/`LIBGL_DRIVERS_PATH`/`__EGL_VENDOR_LIBRARY_FILENAMES` cannot redirect it) | with the pixman fallback the client cannot present at all: `vkd3d-proton … Surface is not supported for presentation` **493x**, a…
 | 2 | **A libseat session for libinput.** `seatd` is started with `SEATD_VTBOUND=0` and `SEATD_SOCK=/run/seatd.sock` (libseat looks in `$XDG_RUNTIME_DIR/seatd.sock` first; Debian's seatd serves `/run`), and sway runs with `WLR_BACKENDS=headless,libinput` | `WLR_BACKENDS=headless` excludes libinput *by design* (wlroots builds exactly the listed backends).  With it added, libseat tries logind (**absent**: `Could not get primary session for user`) and then seatd, which needs a **VT** the container has not got (`Could not open tty0 to update VT`) - the session never activates, wlroots logs `failed to add backend 'libinput'` and sway exits |
-| 3 | **Device cgroup for the created nodes.** `--device /dev/uinput --device-cgroup-rule 'c 13:* rwm'`, plus `-v /dev/input:/dev/input`, `-v /run/udev:/run/udev:ro` and `--group-add $(getent group input \| cut -d: -f3)` | `/dev/uinput` alone lets `dotoold` create its device, but the kernel's `/dev/input/eventN` is denied (`dd: Operation not permitted`, even as root) and the device stays invisible to the container's libinput |
-| 4 | **A device on the seat *before* the client starts.** `dotoold` puts a persistent uinput keyboard+pointer on it | with a device-less seat, winewayland never binds the seat's input, so *every* injection path looks broken (the compositor receives the events - `swaymsg -t get_inputs` is non-empty, a `bindsym` fires - and the client acts on nothing) |
+| 3 | **Devices on the seat.** The seat's keyboards/pointers are the **host's**, seen through `-v /dev/input:/dev/input`, `-v /run/udev:/run/udev:ro`, `--device-cgroup-rule 'c 13:* rwm'` and `--group-add $(getent group input \| cut -d: -f3)`.  Keys and clicks then arrive over the compositor's own virtual-device protocols (`keyinject`, `wlrctl`) | with a **device-less** seat, winewayland never binds the seat's input, so *every* injection path looks broken (the compositor receives the events - `swaymsg -t get_inputs` is non-empty, a `bindsym` fires - and the client acts on nothing).  Because the devices are the host's, `/dev/input` must stay mounted: the image's former uinput device was the alternative and is gone (below) |
 
-##### Why the compositor's "virtual keyboard" cannot be used, and uinput can
+##### Why the compositor's virtual keyboard *is* the key path now (and what was wrong before)
 
-`wtype` (and `wlrctl keyboard type`) write to `zwp_virtual_keyboard_v1`, which is *wrong for wine* by
-construction, and this is the one finding of the mode's investigation that is a dead end rather than a
-missing knob: `winewayland.drv` **ignores keysyms for key events** - it derives the Windows scancode
-from the raw keycode number (`key2scan()` in
-[`dlls/winewayland.drv/wayland_keyboard.c`](https://gitlab.winehq.org/wine/wine/-/raw/master/dlls/winewayland.drv/wayland_keyboard.c):
-`UINT scan = key2scan(key)`, with a `key2scan(keyc - 8)` path that proves wl_keyboard key values are
-evdev codes, which wlroots' `wlr_keyboard_notify_key` (`keycode = event->keycode + 8`) confirms) -
-while **wtype uploads a synthetic keymap that renumbers keys positionally** (`<K1> = 9, <K2> = 10, …`)
-and then sends those small numbers: `wtype -k Up` sends key **1**, which `key2scan()` maps to scancode
-0x01 = **Escape**.  That is exactly the "shifted keysyms" this mode first showed, it is why no
-`xkb`/layout setting helped, and it also affects any keycode-based client (the same symptom is
-reported for `xfreerdp`).  Wine parses the keymap only for its `KBDTABLES` (VK→char), never for the
-keycode→scancode mapping.
+`winewayland.drv` **ignores keysyms for key events** - it derives the Windows scancode from the raw
+keycode number (`UINT scan = key2scan(key)` in
+[`dlls/winewayland.drv/wayland_keyboard.c`](https://gitlab.winehq.org/wine/wine/-/raw/master/dlls/winewayland.drv/wayland_keyboard.c)) -
+so what matters is the *number*, not the keymap's symbols.  That is what made `wtype` look like a dead
+end: it uploads a **synthetic keymap that renumbers keys positionally** (`<K1> = 9, <K2> = 10, …`) and
+then sends those small numbers, so `wtype -k Up` sends key **1**, which `key2scan()` maps to scancode
+0x01 = **Escape** (the "shifted keysyms" this mode first showed; no layout setting changes it, and the
+same symptom is reported for `xfreerdp`).
 
-So keys go in through **uinput**: `dotool` (`dotoold` runs `dotool` reading a FIFO, `dotoolc` writes
-actions into it - one device alive for the whole session, no daemon socket), whose actions name real
-Linux keycodes (`key k:103`) and whose `type` types text.  `client.sh` keeps an
-xdotool-name → evdev-keycode table so `key Return`/`key alt+F4` still read the same as in the X11
-modes.  (The mode was first built with `ydotool`, which is the same uinput mechanism; dotool's raw
-keycode syntax and FIFO model replaced it.)
+The dead end was **wtype, not the protocol**.  The number on the wire is the **evdev keycode**: wlroots
+passes the virtual keyboard's `key` through unchanged into the seat's event
+(`types/wlr_virtual_keyboard_v1.c`), and its libinput backend likewise passes
+`libinput_event_keyboard_get_key()` through (`backend/libinput/keyboard.c`) - the `+ 8` in
+`wlr_keyboard_notify_key` is applied **only** to the compositor's internal xkb state
+(`types/wlr_keyboard.c`), never to the event clients receive.  `key2scan`'s own fallback paths confirm
+it (`key2scan(keyc - 8)`, where `keyc` comes from iterating the xkb keymap, whose codes are evdev+8).
+
+So `keyinject` (`docker/keyinject.c`, built into the client image) uploads a real `evdev`/`pc105`
+keymap over `zwp_virtual_keyboard_v1` and sends **true evdev keycodes**, which is exactly the number
+wine wants.  It also has to send the protocol's `modifiers` request itself: wlroots sets
+`update_state = false` for a virtual keyboard, so the compositor's xkb state does not follow the keys
+by itself (the tool serializes the mask out of its own `xkb_state`).  Real keycodes mean `client.sh`'s
+existing xdotool-name → evdev-keycode table (`key Return`, `key alt+F4`) still reads the same as in the
+X11 modes.
+
+**What used to be here, and why it is gone: `dotool` over `/dev/uinput`.** uinput is **kernel-global**
+(Linux has no input namespace: `ls /proc/self/ns` has no `input`, and `/dev/uinput` is a node plus a
+cgroup allowlist), so the device `dotoold` put on the slice's seat was also read by the **host's**
+compositor - KWin creates its input devices from a libinput udev context on `seat0` and a uinput
+device has no `ID_SEAT` - and the slice's keystrokes then followed the host's focus and typed into the
+user's own windows (2026-09-29 incident).  The image no longer builds `dotool`, the compose override no
+longer passes `/dev/uinput` or its `c 10:223 rwm` cgroup rule, and the entrypoint no longer starts
+`dotoold`; `keyinject` creates no device at all, so there is nothing to hide and nothing to re-arm.
+The full mechanism, the rejected option tree (host udev rule + private `/run/udev`, KWin's per-device
+`Enabled`, `EVIOCGRAB`, `libei`/portal RemoteDesktop, a VM) and the keystroke-free validation recipes
+are in `docs/client-input-isolation.md`.
 
 ##### Input, and the one caveat that is not a bug
 
 | path | scope | verdict |
 |---|---|---|
-| `dotool` (uinput, `key k:<evdev code>`) | **kernel-global** | correct keys for wine, but **FORBIDDEN** (2026-09-30 incident): the events follow the host's *focus*, so keys typed into the user's own terminal. `client.sh key\|type\|addon dump` **refuse in sway mode with no override** and `enter-world` clicks via `wlrctl`; keys go through the **X11/headless** mode's xdotool (container-scoped). Durable fix + interim rule: `docs/client-input-isolation.md` |
+| `keyinject` (virtual keyboard, real evdev keymap) | the slice's compositor | correct keys for wine; **no kernel device, nothing reaches the host** |
 | `wlrctl` (virtual pointer) | the slice's compositor | correct pointer (hover tooltip verified; a click entered the world) and **no leak** |
-| `wtype` / `wlrctl keyboard type` | the slice's compositor | reaches the compositor, wrong keys for wine (above) |
+| `wtype` / `wlrctl keyboard type` | the slice's compositor | reaches the compositor, wrong keys for wine (above) - do not use for the game |
 | `wayvnc` (a human, same protocols) | the slice's compositor | the documented viewer for this compositor; not wired into the mode yet |
 
-**The leak is inherent, not a bug in this setup**: Linux has no input namespace (see
-`namespaces(7)` and the OCI runtime spec - devices are nodes plus a cgroup allowlist), so a uinput
-device is global and every reader gets its events.  Compositors do **not** `EVIOCGRAB` their devices
-(libinput removed grab-by-default; its own `--grab` is an opt-in debug tool), so the host's KWin reads
-`dotoold`'s device too - and an external grab would starve the container's own compositor as well.
-What works, if the leak ever matters, is *hiding the device from the host's consumers*: a host udev
-rule setting libinput's `LIBINPUT_IGNORE_DEVICE=1` (matching our device by name,
-`DOTOOL_KEYBOARD_NAME`), or `ID_SEAT` set to a dead seat plus a stripped `uaccess` ACL (the Steam
-Input/wolf pattern) - but a shared `/run/udev` means the slice's own libinput sees those properties
-too, so hiding it breaks the mode's own input unless the slice gets a private udev view (disabling only
-KWin's own view of it over D-Bus - `org.kde.KWin.InputDevice.enabled=false` - is host-only and is
-persisted per device *name* in `kcminputrc` as `[Libinput][vendor][product][name]`, i.e. client-scoped
-rather than instance-scoped).  The mechanism, the option tree, the exact rule text and the
-no-keystroke validation recipes are in `docs/client-input-isolation.md`.  Only the
-compositor's virtual-input protocols (why the pointer uses `wlrctl`) and
-`libei`/`xdg-desktop-portal` RemoteDesktop *scope* injection instead of hiding it (KWin implements
-it; wine would have to consume it - it does not).  A VM is the isolation of last resort.
+**The mirror-image capability is still there, and is a separate (smaller) issue**: the container mounts
+`/dev/input` and runs as root with `c 13:* rwm`, so (a) the slice's sway **enables every host input
+device on its seat** - `swaymsg -t get_inputs` lists the host's real keyboard - and (b) processes
+inside the container can open those nodes (measured: two `winedevice.exe` holding a host `event*`
+node), i.e. the container can *read* the human's keystrokes.  That is what keeps the seat non-empty
+(requirement 3) and therefore what makes the virtual keyboard reachable, so removing it needs a
+different seat device (which would be uinput again).  Deliberately kept; recorded in
+`docs/client-input-isolation.md`.
 
 ##### Traps this mode added
 

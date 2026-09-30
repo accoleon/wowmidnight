@@ -33,35 +33,28 @@ fi
 
 # "sway" display mode: no X server, no Xwayland - a *container-local* headless compositor.  The
 # client renders through wine's winewayland.drv into it; the agent captures with `grim` and injects
-# with `wlrctl` (virtual pointer) / `wtype` (virtual keyboard) or `dotool`.  Three things have to
-# start in this order, and each of them is the reason a whole class of "the client ignores input"
-# symptoms exists (docs/dev-stacks.md -> Client slice, with the measurements):
-#   1. dotoold - its *persistent* uinput keyboard+pointer is what puts a device on the seat before the
-#      client starts; winewayland binds the seat's input only if something is there.  dotoold is just
-#      `dotool` reading a FIFO, and dotoolc writes actions into it (DOTOOL_PIPE, below).
-#   2. seatd with SEATD_VTBOUND=0 - the seat provider libseat needs.  Without a session wlroots never
+# with `wlrctl` (virtual pointer) and `keyinject` (virtual keyboard, a real evdev keymap over
+# zwp_virtual_keyboard_v1).  Two things have to start in this order, and each of them is the reason a
+# whole class of "the client ignores input" symptoms exists (docs/dev-stacks.md -> Client slice, with
+# the measurements):
+#   1. seatd with SEATD_VTBOUND=0 - the seat provider libseat needs.  Without a session wlroots never
 #      creates its libinput backend at all (logind is absent in a container, and plain seatd wants a
 #      VT the container has not got: "Could not open tty0 to update VT").  libseat looks for the
 #      socket at $XDG_RUNTIME_DIR/seatd.sock first, Debian's seatd serves /run/seatd.sock.
-#   3. sway - GPU-backed (GBM_BACKEND=nvidia-drm + the GBM backend mounted on Mesa's search path),
+#      The seat's *devices* come from the mounted /dev/input and /run/udev - the host's real
+#      keyboards and pointers, which is what makes winewayland bind the seat's input at all (it binds
+#      only if the seat carries a keyboard), and therefore what lets `keyinject`'s virtual keyboard
+#      and `wlrctl`'s virtual pointer reach the game.  There is deliberately no uinput device: the
+#      image used to run `dotoold` for one, but uinput is kernel-global, so its events also reached
+#      the host's compositor and followed the host's focus (2026-09-29 incident, see
+#      docs/client-input-isolation.md).
+#   2. sway - GPU-backed (GBM_BACKEND=nvidia-drm + the GBM backend mounted on Mesa's search path),
 #      headless + libinput.  umask 000 so the game's uid can connect to the compositor's socket.
 if [ "${CLIENT_SWAY:-0}" = "1" ]; then
     export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/state/xdg}"
-    export DOTOOL_PIPE="${DOTOOL_PIPE:-$XDG_RUNTIME_DIR/dotool-pipe}"
     export LIBSEAT_BACKEND=seatd SEATD_SOCK=/run/seatd.sock
     mkdir -p "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"
-    rm -f "$XDG_RUNTIME_DIR"/wayland-1* "$XDG_RUNTIME_DIR"/sway-ipc.* "$DOTOOL_PIPE" 2>/dev/null || true
-    : > /state/dotoold.log
-
-    echo "[client-entry] dotoold (persistent uinput device for the seat, FIFO $DOTOOL_PIPE)"
-    DOTOOL_KEYBOARD_NAME="${DOTOOL_KEYBOARD_NAME:-dotool virtual keyboard}" \
-        dotoold >> /state/dotoold.log 2>&1 &
-    for _ in $(seq 1 50); do [ -p "$DOTOOL_PIPE" ] && break; sleep 0.2; done
-    if [ -p "$DOTOOL_PIPE" ]; then
-        chmod 0666 "$DOTOOL_PIPE" 2>/dev/null || true   # dotoolc may run as another uid
-    else
-        echo "[client-entry] warning: no dotoold pipe (see /state/dotoold.log)" >&2
-    fi
+    rm -f "$XDG_RUNTIME_DIR"/wayland-1* "$XDG_RUNTIME_DIR"/sway-ipc.* 2>/dev/null || true
 
     echo "[client-entry] seatd (SEATD_VTBOUND=0: no VT in a container)"
     SEATD_VTBOUND=0 seatd -u root -g root > /state/seatd.log 2>&1 &

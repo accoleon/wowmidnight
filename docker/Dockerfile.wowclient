@@ -12,24 +12,34 @@
 #
 # Run it through ./client.sh (a slice) - see docs/dev-stacks.md "Client slice".
 #
-# Two stages: the final image also carries the *X-free* stack (sway + seatd + grim + wlrctl + wayvnc +
-# wf-recorder) and `dotool`, which Debian does not package - so it is built here from source (Go, the
-# libxkbcommon headers and scdoc all stay in this stage).
+# Two build stages. The final image carries the *X-free* stack (sway + seatd + grim + wlrctl + wayvnc
+# + wf-recorder) plus `keyinject`, the key-injection tool the "sway" mode uses.
 #
-# Why dotool and not ydotool: both write to /dev/uinput (which is the *only* input path winewayland
-# accepts - it derives the Windows scancode from the raw evdev keycode, and the compositor's
-# virtual-keyboard protocol renumbers keycodes positionally, see docs/dev-stacks.md), but dotool
-#   * takes Linux keycode: `key k:103` - exactly what wine needs,
-#   * keeps one device alive for a whole session without a daemon socket: `dotoold` just runs
-#     `dotool` reading a FIFO and `dotoolc` writes actions into it,
-#   * names its devices (`DOTOOL_KEYBOARD_NAME`) and takes a layout (`DOTOOL_XKB_LAYOUT`).
-FROM debian:trixie-slim AS dotool
+# Why keys do NOT go through /dev/uinput any more: the image used to carry `dotool` for that, because
+# winewayland.drv derives the Windows scancode from the raw keycode number and ignores keysyms for key
+# events (dlls/winewayland.drv/wayland_keyboard.c, keyboard_handle_key -> key2scan). But uinput is
+# *kernel-global* - Linux has no input namespace - so the device dotoold put on the slice's seat was
+# also read by the HOST's compositor, and the slice's keystrokes followed the host's focus and typed
+# into the user's own desktop (2026-09-29 incident, docs/client-input-isolation.md). `keyinject`
+# instead uses the compositor's own zwp_virtual_keyboard_v1 with a real evdev/pc105 keymap, so the
+# events never leave the slice and wine still receives true evdev keycodes. wtype stays in the image
+# for scratch use but must not drive the game: it uploads a synthetic, positionally renumbered keymap
+# and therefore sends the wrong numbers to wine.
+FROM debian:trixie-slim AS keyinject
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        git golang-go gcc libc6-dev pkg-config libxkbcommon-dev scdoc ca-certificates \
-    && rm -rf /var/lib/apt/lists/* \
-    && git clone --depth 1 https://git.sr.ht/~geb/dotool /src \
-    && cd /src && ./build.sh
+        gcc libc6-dev pkg-config libwayland-dev libxkbcommon-dev ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+# virtual-keyboard-unstable-v1.xml is vendored: the protocol belongs to wlr-protocols (not
+# wayland-protocols), so no Debian package ships it.  The file is verbatim, with its own licence.
+COPY keyinject.c virtual-keyboard-unstable-v1.xml /src/
+RUN cd /src \
+    && wayland-scanner client-header virtual-keyboard-unstable-v1.xml \
+           virtual-keyboard-unstable-v1-client-protocol.h \
+    && wayland-scanner private-code  virtual-keyboard-unstable-v1.xml \
+           virtual-keyboard-unstable-v1-protocol.c \
+    && gcc -O2 -Wall -Wextra -o keyinject keyinject.c virtual-keyboard-unstable-v1-protocol.c \
+           $(pkg-config --cflags --libs wayland-client xkbcommon)
 
 FROM debian:trixie-slim
 
@@ -81,13 +91,14 @@ RUN dpkg --add-architecture i386 && apt-get update \
     && apt-get install -y --no-install-recommends libc6:i386 libstdc++6:i386 \
     && rm -rf /var/lib/apt/lists/*
 
-COPY --from=dotool /src/dotool /src/dotoolc /src/dotoold /usr/local/bin/
+COPY --from=keyinject /src/keyinject /usr/local/bin/
 
 # The compositor config is *not* baked in: `etc/sway/config.headless` is mounted read-only by
 # stacks/compose.client-sway.yml, so it stays editable in the repository.
 
-# dotool links libxkbcommon (already present for wine's winewayland.drv) and ships its udev rule for
-# group `input` access to /dev/uinput - irrelevant here, the mode runs the container as root.
+# keyinject links libwayland-client and libxkbcommon - both already present for wine's
+# winewayland.drv.  It creates no device on the seat; the seat's keyboard (a real one, via the
+# mounted /dev/input) is what winewayland binds, and the virtual keyboard is what carries our keys.
 
 COPY client-entry.sh /usr/local/bin/client-entry.sh
 RUN chmod +x /usr/local/bin/client-entry.sh

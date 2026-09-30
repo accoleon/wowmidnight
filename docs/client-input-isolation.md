@@ -5,6 +5,31 @@ Every load-bearing claim below carries a primary source or is marked `[INFERENCE
 this workstation's live KDE/Wayland session. **Nothing in this document was installed on the host** — the one host
 udev rule that exists was already there when work started, left behind by a cancelled job (see §9).*
 
+## 0. Status (2026-09-30): route A is implemented; B/C are not used
+
+**Landed: Option A, "take uinput out of the key path".** The client image now builds `keyinject`
+(`docker/keyinject.c` + the vendored `docker/virtual-keyboard-unstable-v1.xml`, compiled in a
+`keyinject` build stage exactly like the tool it replaces) and no longer builds `dotool`. It uploads a
+real `evdev`/`pc105` keymap over `zwp_virtual_keyboard_v1` and sends **true evdev keycodes** - the
+number `winewayland.drv`'s `key2scan()` wants, which is what wtype got wrong (see §1) - and it sends
+the protocol's `modifiers` request itself, because wlroots uses `update_state = false` for a virtual
+keyboard and the compositor's xkb state therefore does not follow the keys.
+
+With the key path moved, the capability itself was removed rather than hidden:
+`docker/Dockerfile.wowclient` drops the `dotool` stage, `stacks/compose.client-sway.yml` drops
+`devices: /dev/uinput` and the `c 10:223 rwm` cgroup rule, and `docker/client-entry.sh` no longer
+starts `dotoold`. `client.sh key|type` (and `addon dump`, and `enter-world`'s Return fallback) use
+`keyinject`; the `--host-input`/`CLIENT_ALLOW_HOST_INPUT` opt-ins are gone. `/dev/input` + `/run/udev`
++ `c 13:* rwm` are **kept** on purpose: the seat's devices are the host's, that is what makes
+winewayland bind the seat's input at all, and without a device on the seat the virtual keyboard would
+reach the compositor and stop there (§3 requirement 4, §5's mirror-image capability).
+
+What is **not** done, and needs a human/root: the leftover host rule of §7.3/§9 is still installed
+(`/etc/udev/rules.d/99-wowmidnight-dotool-test.rules`) - it is inert now (nothing creates a `dotool`
+device any more), but it is a host file this design did not put there, so it should be removed with
+the command in §7.1. §4's steps 3-5 (the interim B pair, the udev experiments) are **not needed** and
+must not be installed: they exist here as the rejected alternative.
+
 ## 1. What is actually happening
 
 **The device.** In the `sway` display mode the client container starts `dotoold`, which creates a persistent

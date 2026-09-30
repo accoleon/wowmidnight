@@ -16,8 +16,8 @@
 #                                     way to play; the agent has no pixels there), or "sway": a
 #                                     *container-local* headless compositor, so the client renders
 #                                     through winewayland with no X server at all and the agent still
-#                                     gets pixels (grim) and input (wlrctl/dotool); see
-#                                     docs/dev-stacks.md -> Client slice for its four requirements
+#                                     gets pixels (grim) and input (wlrctl/keyinject); see
+#                                     docs/dev-stacks.md -> Client slice for its three requirements
 #   ./stack.sh list                        every slice stack and its state
 #   ./stack.sh live                        the LIVE stack: ports, binary, drift
 #   ./stack.sh status <name>               containers, branch, boss of the tree
@@ -410,11 +410,14 @@ cmd_new() {
         # The X-free mode's host prerequisites, resolved here so the slice's .env carries them (the
         # compose override joins the group; the GBM backend needs no mount at all - the entrypoint
         # points Mesa's libgbm at it with GBM_BACKENDS_PATH).  See stacks/compose.client-sway.yml.
+        # The seat's devices are the *host's* (through /dev/input + /run/udev), which is what makes
+        # winewayland bind input; keys and clicks then arrive over the compositor's virtual device
+        # protocols, so no uinput device is involved any more.
         client_input_gid="$(getent group input 2>/dev/null | cut -d: -f3 || true)"
         [ -n "$client_input_gid" ] || die "--client-display sway needs the host's 'input' group (the
-  /dev/input nodes dotoold creates are root:input and the container has to read them)."
-        [ -e /dev/uinput ] || die "--client-display sway needs /dev/uinput on this host (dotoold puts the
-  device on the compositor's seat that winewayland binds; without it the client ignores all input)."
+  host's /dev/input nodes are root:input and the container has to read them)."
+        [ -d /dev/input ] || die "--client-display sway needs /dev/input on this host (the seat's
+  devices are the host's; without a keyboard on the seat winewayland binds no input at all)."
     fi
 
     exists "$name" && die "stack '$name' already exists (./stack.sh rm $name first)"
