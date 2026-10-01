@@ -27,7 +27,7 @@ delta onto upstream + our series).
 | Field | Value |
 |---|---|
 | Upstream | `https://github.com/KamiliaBlow/RoleplayCore` |
-| Clone HEAD | `20696ad8c3bdf744bdac388e5b4afa58859d687d` — "Compile fix", 2026-09-28 09:05:39 +0900. **Refreshed 2026-09-29** by `wow-update-third-party-cores` to `5178ce90b1` (5 commits, all upstream TrinityCore merges/scripts) — every pointer below was read at `20696ad8c3` |
+| Clone HEAD | `20696ad8c3bdf744bdac388e5b4afa58859d687d` — "Compile fix", 2026-09-28 09:05:39 +0900. **Refreshed 2026-09-29** by `wow_update_third_party_cores` to `5178ce90b1` (5 commits, all upstream TrinityCore merges/scripts) — every pointer below was read at `20696ad8c3` |
 | Branches | `master` (default), `origin/housing_test` = `d664edae2a00dafbbe40296510ff58bff623f17d` — "Core/Housing part 3 by @Devilskyrogx", 2026-09-28 15:25 +0900 |
 | **Base** | the fork's newest upstream merge is `d13eb9edf3` (2026-09-28), and the last upstream commit it contains is **`7fd1b8105496`** — *the exact commit our `trinitycore/origin/master` is pinned at*. So `git -C RoleplayCore diff 7fd1b8105496 master` is the fork's own delta, with no upstream content mixed in. |
 | Own history | 1 656 commits reachable from `master` but not from `7fd1b8105496`, oldest `d41ca65b75` (2023-03-19 "New Version RPCore") — a three-year fork that merges upstream regularly |

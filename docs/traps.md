@@ -39,7 +39,7 @@ every date, measurement and trap — is the original text. Exact pre-move bytes:
 - **After editing a workflow tool, load it.** An unparseable `.omp/tools/*.ts` file does not error at the call
   site — it simply **disappears from the `xd://` device list** while its siblings stay, and every `integrate`/
   `check` invocation then fails with something that reads like a mistake in the caller. 2026-09-29: a backtick
-  left unescaped inside a template literal in `wow-integration.ts`'s refusal message made that tool vanish this
+  left unescaped inside a template literal in `wow_integration.ts`'s refusal message made that tool vanish this
   way; the fix is one character, the diagnosis was an hour. **And the device is a snapshot from session start:**
   `xd://<tool>` keeps the module it loaded when the session began, so an edit made *during* a session is
   invisible to its own device (a `check` run through it silently exercises the old code), while a direct
@@ -102,7 +102,7 @@ every date, measurement and trap — is the original text. Exact pre-move bytes:
   mounted stream** - the tree's `sql/updates/<db>/master/` or the custom `local_sql_fixes/<db>/`, never both:
   the updater scans both, orders them by filename and **aborts the whole update on a duplicate**, which exits
   the worldserver before it can log a line (`Could not update the World database`, then a crash-loop - 2026-09-29:
-  patch 0219's entrance migration written into both streams cost `RestartCount 13`). `wow-promotion` now
+  patch 0219's entrance migration written into both streams cost `RestartCount 13`). `wow_promotion` now
   cross-checks the two streams per database and refuses; write a slice's SQL in its own tree only. **An *edit* to
   an already-applied migration DOES re-run, and it is not a comment** (measured 2026-09-30, correcting this
   bullet's earlier claim): the updater compares the recorded hash and re-applies a file whose **content
@@ -144,7 +144,7 @@ every date, measurement and trap — is the original text. Exact pre-move bytes:
   older than the applied stream - `local_sql_fixes/{world,characters}/` is live surface for that
   reason (the two directories compose mounts as `sql/custom/<db>`; `auth`/`hotfixes` reach the updater only
   through the tree's `sql/updates/`), both workflow tools now refuse on an uncommitted change there, and a
-  slice's SQL belongs in its own tree's `sql/updates/<db>/master/` so it travels with the branch. Run `tools/sql-migration/wow-sql-migration check` (the `wow-sql-migration` omp tool) before committing: it flags duplicate names, non-newer ids, edited applied files, orphaned rows and rename collisions; `next` allocates a free, newer id (exit 3 past NN 99).
+  slice's SQL belongs in its own tree's `sql/updates/<db>/master/` so it travels with the branch. Run `tools/sql-migration/wow-sql-migration check` (the `wow_sql_migration` omp tool) before committing: it flags duplicate names, non-newer ids, edited applied files, orphaned rows and rename collisions; `next` allocates a free, newer id (exit 3 past NN 99).
   - **A migration's *file name* must be unique across both mounted directories** - the updater throws, regardless of DB state, and the worldserver crash-loops. `UpdateFetcher::FillFileListRecursively` (`UpdateFetcher.cpp:83`) answers a name seen twice with `Duplicate filename "…" occurred. Because updates are ordered by their filenames, every name needs to be unique!` + `Could not update the World database`, and the container restarts forever. Both `./trinitycore/sql` (bind-mounted at `/home/circleci/project/sql`) and `local_sql_fixes/` (`sql/custom/<db>`) feed the same scan, so **one migration must exist in exactly one of them**. 2026-09-29: the eight Khaz Algar entrances were committed by one writer as `trinitycore/sql/updates/world/master/2026_09_29_98_world_khaz_algar_lfg_entrances.sql` while another recovered the same bytes (md5 `0e5816481893017594095dfe5a4a30f7`) to `local_sql_fixes/world/2026_09_29_98_world_khaz_algar_lfg_entrances.sql`; the pair took the *live* stack down to a crash loop (13 restarts in the exercising slice). The tree copy is the one that applies and travels with the branch - `local_sql_fixes/{world,characters}/` is only for a fix no branch carries. A slice cannot see this either, because it cannot write the live tree's `sql/` - so check the name exists in neither directory before adding a file.
 - **`tools/` and `dev-tools/` are not slice-owned, so a tooling change is never a slice job.** A slice owns `stacks/active/<slice>/`, and that tree is a worktree of the **`trinitycore/`** repo - which does not contain this repo's `tools/`. A slice writing `tools/rotation-compiler/*.py`, `dev-tools/**` or `.omp/**` is a live-surface write of the same class as writing the live `configs/`: one shared file in the root working copy, so two concurrent slices clobber each other's hunks and the emitted data ends up reflecting a compiler nobody verified. 2026-09-29: a slice brief (mine) told an agent to add rotation-ladder rows and it edited `tools/rotation-compiler/{compile_rotations,compile_classcodex}.py` in the root to do it, while another live agent held a hunk in the same file. The rule: a slice **reads** `tools/` (and may run the compilers), and a task that genuinely needs a change there is either done by the main session or handed back as a unified diff - and the owner of a dirty shared file is named before any record commit.
 - **A slice branched before a rename re-adds the old file name at integration.** An integration replays branches in **creation order** (`--sort=creatordate`, which is `framework/work.sh integrate`'s own default - oldest branch first, not name order), so if `slice-a` renames a migration and `slice-b` was created before that rename, replaying `a` then `b` puts the *old* name back in `bots`. That matters most when the old name has a three-digit suffix: it is not only refused by `dev-loop.sh`'s preflight, it sorts *below* the applied stream, so the updater skips it **silently** and the worldserver crash-loops on whatever column the skipped file would have added. 2026-09-29: `slice-icicles` renamed `2026_09_29_110_world_frost_spell_script_bindings.sql` to `2026_09_30_00_…`, and `slice-icicles-ladder` - branched earlier - still carried the `_110_` name and would have re-added it. Fix it at the source (drop the stale file on the older branch, or make the older branch the base the renamer is rebased onto); the promote's id scan catches it, but only once it is in `bots`.
@@ -166,7 +166,7 @@ every date, measurement and trap — is the original text. Exact pre-move bytes:
   had dropped them (see the migration-id trap above). **A stale comment in an applied migration is a
   live edit**; the truth for it belongs here. (b) `slice/swapgate232` and
   `slice/taunt269` were branched from the pre-trim history; they were archived and their refs deleted,
-  because `wow-integration` would otherwise have offered to replay the whole pre-trim framework onto
+  because `wow_integration` would otherwise have offered to replay the whole pre-trim framework onto
   `bots`. Both the archive and a **`bots-backup`** branch holding the 312-commit pre-trim history were
   then dropped (user, 2026-09-30): the recovery path is *this repo's own history*, where the retired
   series is the parent commit of the packaging landing
@@ -223,7 +223,7 @@ every date, measurement and trap — is the original text. Exact pre-move bytes:
     printing `Loaded additional config file …` - which is exactly how the first version failed, with a
     `Missing name Bot.Enabled` flood and `Bot.Enabled` silently at its C++ default of 0 (no pool).
   Consequences to keep: `stack.sh new` copies `configs/.` wholesale (so a slice gets `bots.d/`) and
-  tunes the pool size in `bots.conf`; `wow-promotion`'s vocabulary and set-keys scan read both
+  tunes the pool size in `bots.conf`; `wow_promotion`'s vocabulary and set-keys scan read both
   `worldserver.conf` and `bots.d/bots.conf` (point it at the wrong path and every framework key reads as
   unset - it refused a promote with `missing: 120` when this note's path was still `configs/bots.conf`).
 - **The framework's RBAC ids live in `src/server/game/Bots/BotRbac.h`, and "has the client got the
@@ -310,12 +310,12 @@ every date, measurement and trap — is the original text. Exact pre-move bytes:
   never ancestors of `bots` — so the guard passes, the already-applied commits are picked again, the
   first empty pick stops the sequencer and `trinitycore/` is left with `CHERRY_PICK_HEAD` (verified in
   a scratch repo, 2026-09-29; `git cherry-pick --skip` recovers). Integrate only *ready* branches:
-  `wow-integration report` classifies them, its default replays only those, and a named
+  `wow_integration report` classifies them, its default replays only those, and a named
   already-integrated branch is now refused by name.
 - **A `.omp/tools/*.ts` syntax error is silent except for the missing mount.** The harness drops a
   tool that does not parse, so its `xd://` device simply is not in the list (2026-09-29: an unescaped
-  `` `Bot.Dungeon.Wipe*` `` inside a template literal at `wow-integration.ts:371` — the stray-classification
-  commit's own idiom — removed `xd://wow-integration`, and the only runner left is a `pi`-stub script
+  `` `Bot.Dungeon.Wipe*` `` inside a template literal at `wow_integration.ts:371` — the stray-classification
+  commit's own idiom — removed `xd://wow_integration`, and the only runner left is a `pi`-stub script
   that imports the module, which fails on the same parse). Smoke a tool change by *loading* it:
   `bun --input-type=module -e 'import("./.omp/tools/<tool>.ts").then(()=>console.log("loads"),e=>{console.error(e.message);process.exit(1)})'`
   (proven to fail on the broken file with `Expected ',', got 'Bot'` and to print `loads` on the fixed

@@ -19,7 +19,7 @@ detail lives. The long-form version it replaced is verbatim in
 | build/run/verify, GM console | [`docs/operations.md`](docs/operations.md) |
 | the decision-digest format (user preference) | [`docs/decision-digest.md`](docs/decision-digest.md) |
 | traps, by subsystem | [`docs/traps.md`](docs/traps.md) |
-| per-slice stacks + the `wow-slice` contract | [`docs/dev-stacks.md`](docs/dev-stacks.md) |
+| per-slice stacks + the `wow_slice` contract | [`docs/dev-stacks.md`](docs/dev-stacks.md) |
 | packaging: `bots` branch, bundle, `work.sh` | [`framework/README.md`](framework/README.md), `skill://wow-packaging` |
 | build tooling / Docker image | [`docs/build-tooling.md`](docs/build-tooling.md) |
 | client input isolation | [`docs/client-input-isolation.md`](docs/client-input-isolation.md) |
@@ -106,8 +106,11 @@ Full set (build/deploy, DB, bot state, the quest-defect ledger, GM console):
 
 ## Work routing
 
-- **A task that needs a real server run is a slice job.** Hand it to the `wow-slice` agent (`task` with
-  `agent: "wow-slice"`); it owns the stack, worktree, build, run, commit and teardown. The main session
+- **A task that needs a real server run is a slice job.** Hand it to the `wow_slice` agent (`task` with
+  `agent: "wow_slice"`); it owns the stack, worktree, build, run, commit and teardown. Spawn it with
+  **no `effort`** — the agent's default is `low`; pass `effort: "hi"` only when the brief is a
+  debugging task, because 76 of the 88 recorded spawns ran `high` purely because the caller asked and
+  thinking is ~32% of the context re-sent on every one of a slice's ~155 model calls. The main session
   may *inspect* a slice (`./stack.sh logs`, `wow_stack op=logs|console|db`) but never stands one up,
   builds it or tears it down. Reap it when the task ends: `./stack.sh list` prints every stack's age
   and flags the stale ones, `./stack.sh rm --stale <hours>` sweeps them (a stack with bots online is

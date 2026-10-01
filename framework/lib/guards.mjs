@@ -7,7 +7,7 @@
  *
  *   * `framework/work.sh` (the direct CLI) - `check`, and the gates in front of `integrate`/`publish`/
  *     `promote`;
- *   * the `.omp` agent tools (`wow-integration`, `wow-promotion`) - thin adapters that run this module
+ *   * the `.omp` agent tools (`wow_integration`, `wow_promotion`) - thin adapters that run this module
  *     and render its verdict;
  *   * a human/agent on the command line: `bun framework/lib/guards.mjs <op>`.
  *

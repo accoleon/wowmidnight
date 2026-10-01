@@ -1,5 +1,5 @@
 /**
- * wow-promotion - rebuild the local image from the branch tree and re-stand the live stack
+ * wow_promotion - rebuild the local image from the branch tree and re-stand the live stack
  * (`framework/work.sh promote`), with the preflight that makes it trustworthy.
  *
  * This is a THIN ADAPTER. Every check it used to own lives in ONE implementation,
@@ -33,6 +33,8 @@
  */
 
 import type { CustomToolFactory } from "@oh-my-pi/pi-coding-agent";
+
+import { subagentLiveRefusal } from "./lib/subagent_guard.ts";
 
 const GUARDS = "framework/lib/guards.mjs";
 // The guards' runtime (2026-10-01 - it was node): `framework/work.sh` resolves bun through PATH and then
@@ -101,7 +103,7 @@ const factory: CustomToolFactory = (pi) => {
   const restartsText = (p: GuardPayload) => (p.restarts ?? []).map((r) => `${r.name} ${r.count}`).join(", ");
 
   return {
-    name: "wow-promotion",
+    name: "wow_promotion",
     label: "Promote the framework",
     description:
       "Rebuild the local image from the branch tree and re-stand the live stack (`framework/work.sh " +
@@ -132,9 +134,19 @@ const factory: CustomToolFactory = (pi) => {
         .describe("print the full scan (every missing conf key with its default and read site, every flagged migration id, every stray line, the commands run)"),
     }),
 
-    async execute(toolCallId, params, onUpdate, _ctx, signal) {
+    async execute(toolCallId, params, onUpdate, ctx, signal) {
       const op = params.op ?? "report";
-      onUpdate?.({ content: [{ type: "text", text: `wow-promotion ${op}` }], details: { phase: "scan" } });
+
+      const refusal = await subagentLiveRefusal(pi, ctx?.sessionManager, op);
+      if (refusal) {
+        return {
+          content: [{ type: "text", text: refusal }],
+          details: { op, refused: "subagent", mutation: true },
+          isError: true,
+        };
+      }
+
+      onUpdate?.({ content: [{ type: "text", text: `wow_promotion ${op}` }], details: { phase: "scan" } });
 
       const flags = ["promotion"];
       if (params.diagnostics) flags.push("--diagnostics");
@@ -143,13 +155,13 @@ const factory: CustomToolFactory = (pi) => {
       const g = await runGuards(flags, signal);
       if (!g.payload) {
         return {
-          content: [{ type: "text", text: `wow-promotion: ${g.error}` }],
+          content: [{ type: "text", text: `wow_promotion: ${g.error}` }],
           details: { op, error: g.error, stdout: g.raw, stderr: g.err },
           isError: true,
         };
       }
       const p = g.payload;
-      const lines = [`wow-promotion ${op}`, "", ...(p.report ?? [])];
+      const lines = [`wow_promotion ${op}`, "", ...(p.report ?? [])];
       const details = {
         op,
         verdict: p.verdict,
@@ -258,7 +270,7 @@ const factory: CustomToolFactory = (pi) => {
         ...(a.warnings ?? []).map((w) => `  WARNING      : ${w}`),
         "",
         "next: if the live stack is as expected, commit the records in the outer repo",
-        "      (`wow-prune-slices` reaps the slice branches whose work is now in).",
+        "      (`wow_prune_slices` reaps the slice branches whose work is now in).",
         "",
         ...(a.commands ?? []).map((c) => `$ ${c}`),
       );

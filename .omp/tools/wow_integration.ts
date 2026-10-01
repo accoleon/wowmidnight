@@ -1,5 +1,5 @@
 /**
- * wow-integration - replay the finished `slice/*` branches onto `bots` and re-export the framework bundle.
+ * wow_integration - replay the finished `slice/*` branches onto `bots` and re-export the framework bundle.
  *
  * This is a THIN ADAPTER. Every check it used to own lives in ONE implementation, `framework/lib/guards.mjs`,
  * which `framework/work.sh` runs too - so the direct CLI refuses exactly what this tool refuses, and the
@@ -33,6 +33,8 @@
  */
 
 import type { CustomToolFactory } from "@oh-my-pi/pi-coding-agent";
+
+import { subagentLiveRefusal } from "./lib/subagent_guard.ts";
 
 /// The shared implementation - the same file `framework/work.sh` runs. It is plain ESM with no omp
 /// imports, so it is invoked as a subprocess (bun, 2026-10-01 - it was node) rather than imported: one
@@ -79,7 +81,7 @@ const factory: CustomToolFactory = (pi) => {
   }
 
   return {
-    name: "wow-integration",
+    name: "wow_integration",
     label: "Integrate slices",
     description:
       "Replay finished `slice/*` branches onto `bots` and re-export the framework bundle " +
@@ -113,9 +115,19 @@ const factory: CustomToolFactory = (pi) => {
         .describe("print the full scan (every stray line, every commit subject, the commands run) instead of the concise report"),
     }),
 
-    async execute(toolCallId, params, onUpdate, _ctx, signal) {
+    async execute(toolCallId, params, onUpdate, ctx, signal) {
       const op = params.op ?? "report";
-      onUpdate?.({ content: [{ type: "text", text: `wow-integration ${op}` }], details: { phase: "scan" } });
+
+      const refusal = await subagentLiveRefusal(pi, ctx?.sessionManager, op);
+      if (refusal) {
+        return {
+          content: [{ type: "text", text: refusal }],
+          details: { op, refused: "subagent", mutation: true },
+          isError: true,
+        };
+      }
+
+      onUpdate?.({ content: [{ type: "text", text: `wow_integration ${op}` }], details: { phase: "scan" } });
 
       const flags = ["integration"];
       if (params.diagnostics) flags.push("--diagnostics");
@@ -126,13 +138,13 @@ const factory: CustomToolFactory = (pi) => {
       const g = await runGuards(flags, signal);
       if (!g.payload) {
         return {
-          content: [{ type: "text", text: `wow-integration: ${g.error}` }],
+          content: [{ type: "text", text: `wow_integration: ${g.error}` }],
           details: { op, error: g.error, stdout: g.raw, stderr: g.err },
           isError: true,
         };
       }
       const p = g.payload;
-      const lines = [`wow-integration ${op}`, "", ...(p.report ?? [])];
+      const lines = [`wow_integration ${op}`, "", ...(p.report ?? [])];
       const targets = p.targets ?? [];
       const details = {
         op,
@@ -238,7 +250,7 @@ const factory: CustomToolFactory = (pi) => {
       lines.push(
         "",
         "next: commit the exported bundle (framework/bots.bundle) and the records in the outer repo,",
-        "      then `wow-promotion check`, then `wow-promotion promote`.",
+        "      then `wow_promotion check`, then `wow_promotion promote`.",
         "",
         ...(a.commands ?? []).map((c) => `$ ${c}`),
       );

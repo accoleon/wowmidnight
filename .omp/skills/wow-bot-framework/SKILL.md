@@ -71,7 +71,7 @@ the builder checks out the committed `bots` revision on a clean tree. The retire
 Upstream: <https://github.com/mod-playerbots/mod-playerbots> (an **AzerothCore** module; 1400+ files).
 Checked out locally at `third-party-cores/azerothcore-wotlk/modules/mod-playerbots/`, inside the
 fork's own tree (`third-party-cores/azerothcore-wotlk/`, branch `Playerbot`) - refresh both with
-`wow-update-third-party-cores`:
+`wow_update_third_party_cores`:
 
 - `src/Bot/Factory/RandomPlayerbotFactory.cpp`: accounts via `sAccountMgr->CreateAccount`, characters via
   `new Player(session)` + `player->Create(guid, characterInfo)` + `SaveToDB`, then

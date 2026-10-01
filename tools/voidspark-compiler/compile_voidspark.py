@@ -369,7 +369,7 @@ def main():
         return
 
     if not os.path.exists(args.patch):
-        sys.exit(f"no patch at {args.patch} (refresh with the wow-update-third-party-cores tool)")
+        sys.exit(f"no patch at {args.patch} (refresh with the wow_update_third_party_cores tool)")
     files = read_patch(args.patch)
     rows = inventory(files)
 

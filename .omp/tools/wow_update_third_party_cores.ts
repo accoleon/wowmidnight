@@ -1,5 +1,5 @@
 /**
- * wow-update-third-party-cores - refresh the wowmidnight reference mines from their upstreams.
+ * wow_update_third_party_cores - refresh the wowmidnight reference mines from their upstreams.
  *
  * This repository keeps five read-only third-party checkouts for reading, each a clone of
  * somebody else's repository with nothing of ours in it:
@@ -118,7 +118,7 @@ const factory: CustomToolFactory = (pi) => {
   }
 
   return {
-    name: "wow-update-third-party-cores",
+    name: "wow_update_third_party_cores",
     label: "Update third-party cores",
     description:
       "Update wowmidnight's five read-only third-party reference checkouts - " +
@@ -151,14 +151,14 @@ const factory: CustomToolFactory = (pi) => {
           content: [
             {
               type: "text",
-              text: `wow-update-third-party-cores: '${params.core}' is not one of this project's cores (${CORES.map((c) => c.name).join(", ")})`,
+              text: `wow_update_third_party_cores: '${params.core}' is not one of this project's cores (${CORES.map((c) => c.name).join(", ")})`,
             },
           ],
           details: { op, cores: [] },
         };
       }
 
-      onUpdate?.({ content: [{ type: "text", text: `wow-update-third-party-cores ${op}` }], details: { phase: "fetch" } });
+      onUpdate?.({ content: [{ type: "text", text: `wow_update_third_party_cores ${op}` }], details: { phase: "fetch" } });
 
       const reports: Report[] = [];
       for (const core of wanted) {

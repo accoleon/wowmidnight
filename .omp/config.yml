@@ -4,13 +4,25 @@
 # subagent efficiency in *this* project: a C++ game server edited through slices, a docs-heavy repo
 # whose records are the review surface, and heavy parallel subagent use with long live runs.
 #
-# `modelRoles` — roles the project's own agents reference (`@wow-slice`) and the background workloads.
-#   wow-slice - the `wow-slice` task agent (.omp/agents/wow-slice.md), renamed from `slice` on
-#            2026-09-29 so the agent's name cannot be confused with the noun (a slice stack). Slice
+# `modelRoles` — roles the project's own agents reference (`@wow_slice`) and the background workloads.
+#   wow_slice - the `wow_slice` task agent (.omp/agents/wow_slice.md), renamed from `slice` on
+#            2026-09-29 so the agent's name cannot be confused with the noun (a slice stack), and to
+#            the underscore form on 2026-10-01 so every agent and tool id in this project reads the
+#            same way (`wow_stack`, `wow_client`, `wow_db2`, `wow_integration`, `wow_promotion`,
+#            `wow_prune_slices`, `wow_sql_migration`, `wow_update_third_party_cores`). Slice
 #            work is mechanical: stand the stack
 #            up, edit the worktree, build, read bounded logs, commit, tear down. Flash at `low` is
 #            what that costs least while still following the checklist; a slice that turns into real
 #            debugging gets `high` **per spawn** (task.enableEffort below), not by editing this file.
+#
+#            **The `low` is the default and the caller is the only lever (measured 2026-10-01).** With
+#            `effort` omitted a spawn runs at the agent's own `thinkingLevel` (`low`); `effort: "lo"`
+#            gives `low` and `effort: "hi"` gives `high` - verified by three same-brief spawns from one
+#            `high` parent. Nothing here can enforce the choice, so the rule is a habit: **omit `effort`
+#            for the mechanical loop and pass `hi` only when the brief is a debugging task**. Of the 88
+#            recorded `wow_slice` spawns, 76 ran `high` because the caller passed it, and thinking is
+#            ~32% of the context re-sent on every one of a slice's ~155 model calls (the audit in
+#            `docs/history/slice-agent-audit-2026-10-01.md`), so the over-ask is the whole cost.
 #   scout  - read-only codebase research; cheapest useful model.
 #   advisor- reviews every completed turn (advisor.enabled); `low` keeps it cheap while still able to
 #            read a diff.
@@ -28,7 +40,7 @@
 #            `omp search --model openai-codex/gpt-6-luna "…"` (in-session `web_search` has no
 #            per-call model field — it follows this role).
 modelRoles:
-  wow-slice: deepseek/deepseek-flash:low
+  wow_slice: deepseek/deepseek-flash:low
   scout: deepseek/deepseek-flash:low
   advisor: deepseek/deepseek-flash:low
   smol: deepseek/deepseek-flash:minimal
@@ -64,7 +76,7 @@ task:
   # worktree of the *trinitycore* repo) and where two concurrent writers otherwise clobber hunks in the
   # single shared checkout. `.omp/tools/*.ts` is deliberately **excluded**: a broken workflow tool does
   # not error at the call site, it silently drops its `xd://` device (an unescaped backtick in
-  # `wow-integration.ts` cost an hour on 2026-09-29), so those stay main-session-only. `apply: false` is
+  # `wow_integration.ts` cost an hour on 2026-09-29), so those stay main-session-only. `apply: false` is
   # deliberate too: nothing an isolated agent produces touches the checkout by itself - the patch is
   # reviewed, in keeping with the integrate → publish → promote gates. Never used for slice work: slices
   # already own a worktree, a reflinked `characters` DB and portless containers, which isolation cannot
@@ -108,10 +120,18 @@ isolation:
 # The advisor: a second model reviewing every completed turn. This project's work is
 # high-consequence (C++ in a game server, live DB writes, a patch series others build on) and runs
 # long autonomous stretches with many subagents.
+#
+# Measured 2026-10-01 over the 35 advisor-enabled sessions ($8.21 advisor vs $19.55 primary +
+# $34.14 subagents = 13.3% of spend): the spend was never the problem, the volume was. 559 notes
+# were injected, 496,856 chars ≈ 124k tokens — 35% of the primary's own visible text (34–47% in the
+# heaviest sessions) — and only ~45% of note batches drew any visible response (258 inert; `blocker`
+# alone was 91%). The value sits in `blocker`/hard-`concern` about irreversible or expensive
+# mistakes; the rest was verification the primary performs anyway plus nits. Hence `1`, and
+# `.omp/WATCHDOG.md` scopes what is worth raising at all. Raise it again only with a new measurement.
 advisor:
   enabled: true
-  maxNotesPerUpdate: 4
-  immuneTurns: 3
+  maxNotesPerUpdate: 1
+  immuneTurns: 6
   syncBacklog: "off"
 
 # Cross-session recall, *local*: SQLite + local embeddings, no API key. The project's method is

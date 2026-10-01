@@ -137,13 +137,30 @@ under a second).
    `framework/work.sh promote` rebuilds the image and re-stands the **live** stack (the only port-publishing
    one) so the game client runs the committed branch.
 
-### Handing a slice to the `wow-slice` agent (one slice per agent)
+### Handing a slice to the `wow_slice` agent (one slice per agent)
 
-The workflow above is what the project **`wow-slice` agent** (`.omp/agents/wow-slice.md`) encodes, so a
+The workflow above is what the project **`wow_slice` agent** (`.omp/agents/wow_slice.md`) encodes, so a
 slice is a *handoff* instead of a checklist. Its tools (`wow_stack`, `wow_client`, `wow_db2`), the
-`modelRoles.wow-slice` role and its prompt live in that agent definition — model+effort is
+`modelRoles.wow_slice` role and its prompt live in that agent definition — model+effort is
 `deepseek/deepseek-flash:low` in `.omp/config.yml`, the tool `.omp/tools/wow_stack.ts` — and the
 contract the slice works under is `AGENTS.md` itself (*Slice layout*, *Safety contract*, *Work routing*).
+
+**Spawning it: leave `effort` unset.** The agent's own `thinkingLevel` is `low` and that is what an
+omitted `effort` resolves to (measured 2026-10-01: from one `high` parent, three identical spawns with
+`effort` omitted / `"lo"` / `"hi"` ran `low` / `low` / `high`). So `modelRoles.wow_slice` and that
+frontmatter field already carry the cheap default, and the *caller* is the only lever — `effort: "hi"`
+is a deliberate escalation for a debugging brief, not a habit. 76 of the 88 recorded spawns ran `high`
+because the caller asked for it, and thinking is ~32% of the context re-sent on every one of a slice's
+~155 model calls (`docs/history/slice-agent-audit-2026-10-01.md`); `task.maxEffort` stays `high` so a
+debugging slice can still escalate.
+
+**The two live-surface mutations are refused from a slice.** `wow_integration op=integrate` and
+`wow_promotion op=promote` write `bots` and re-stand the **live** stack, so both tools refuse those two
+ops when they detect they are running inside a subagent session (`.omp/tools/lib/subagent_guard.ts`,
+which reads the session's own `session_init` record); `report`/`check` stay available to a slice. This
+is an affordance guard, not a sandbox — a slice also holds `bash`, so its prompt still carries the
+boundary — and it exists because an agent's `tools:` list cannot express it: project custom tools are
+auto-enabled into every unrestricted session whatever that list says.
 
 Three things the tool exists to prevent, all measured: `stack.sh logs`/`console` never return
 (`tail -f` / `docker attach`), `stack.sh exec` is `-it` and dies on any non-tty caller, and
@@ -461,7 +478,7 @@ prompt, `enter-world`, the `WINEDLLOVERRIDES`/`DXVK_ENABLE_NVAPI` pinning - are 
   against it. `./stack.sh live` and `framework/work.sh promote --check` print that drift explicitly; `promote`
   fixes it.
 
-## The `wow-slice` agent contract lives in `AGENTS.md`
+## The `wow_slice` agent contract lives in `AGENTS.md`
 
 The contract is [`AGENTS.md`](../AGENTS.md) — *Slice layout*, *Safety contract* (items 3 and 6), *Work
 routing* — and the pre-compaction bytes it replaced are kept verbatim in
@@ -470,7 +487,7 @@ plus the two same-day path moves). This file carried a third, 165-line copy (ext
 it was removed so each rule has one owner — `AGENTS.md` for the contract, `docs/history/` for its
 verbatim early wording, `.omp/tools/*` for each tool's own report. Four details that existed only in
 that copy are kept here (two more — the `modelRoles`/tool pointer and the slice `Bot.*` key rule — sit
-in *Handing a slice to the `wow-slice` agent* above):
+in *Handing a slice to the `wow_slice` agent* above):
 
 * **`rm` also reaps the slice's stray processes** — reader-shaped commands (`tail`/`grep`/`watch`/`docker logs`/…)
   whose working directory is inside the slice, which otherwise survive the teardown holding a handle on a
@@ -558,8 +575,8 @@ Consequences worth knowing:
 * **It imports nothing outside the Node standard library** (and nothing from omp), so it runs anywhere
   the host `bun` does — bun implements the same `node:child_process`/`node:fs`/`node:url` builtins this
   module uses, and the whole fixture suite (169 assertions across the three harnesses) passes under it.
-* **The `.omp` adapters**: `wow-integration` (`report|check|integrate`) and `wow-promotion`
-  (`report|check|promote`) keep their names and ops and gain one optional `diagnostics: boolean`
+* **The `.omp` adapters**: `wow_integration` (`report|check|integrate`) and `wow_promotion`
+  (`report|check|promote`) keep their ops and gain one optional `diagnostics: boolean`
   parameter (concise by default, full scan when set); the mutation still goes through
-  `framework/work.sh`. `wow_stack`, `wow_client` and `wow-prune-slices` are unchanged in surface and
+  `framework/work.sh`. `wow_stack`, `wow_client` and `wow_prune_slices` are unchanged in surface and
   address active slices under `stacks/active/<name>/`.

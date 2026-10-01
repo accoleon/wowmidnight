@@ -1,5 +1,5 @@
 /**
- * wow-prune-slices - prune the `slice/*` branches a session is done with, and report the stacks
+ * wow_prune_slices - prune the `slice/*` branches a session is done with, and report the stacks
  * nobody owns. This is the task the AGENTS.md slice section used to describe as a rule.
  *
  * A slice's branch survives `./stack.sh rm` on purpose: `work.sh integrate` replays its commits
@@ -50,7 +50,7 @@ const factory: CustomToolFactory = (pi) => {
   }
 
   return {
-    name: "wow-prune-slices",
+    name: "wow_prune_slices",
     label: "Prune slices",
     description:
       "Prune the delivered `slice/*` branches (the ones whose work is already in `bots`) and report " +
@@ -69,14 +69,14 @@ const factory: CustomToolFactory = (pi) => {
     async execute(toolCallId, params, onUpdate, _ctx, signal) {
       const op = params.op ?? "report";
 
-      onUpdate?.({ content: [{ type: "text", text: `wow-prune-slices ${op}` }], details: { phase: "scan" } });
+      onUpdate?.({ content: [{ type: "text", text: `wow_prune_slices ${op}` }], details: { phase: "scan" } });
 
       // The subjects `bots` carries: the integration rewrites a slice commit's sha (and can amend
       // it), so the subject is the stable thing to test a kept branch against.
       const botsLog = await git(["log", "--format=%s", "bots"], signal);
       if (botsLog.code !== 0) {
         return {
-          content: [{ type: "text", text: `wow-prune-slices: cannot read \`bots\` (${botsLog.err || botsLog.code})` }],
+          content: [{ type: "text", text: `wow_prune_slices: cannot read \`bots\` (${botsLog.err || botsLog.code})` }],
           details: { op, error: "no bots branch" },
         };
       }

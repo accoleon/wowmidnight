@@ -19,4 +19,4 @@ Two things this directory is *not*:
    worldserver crash-loops on `Unknown column`.
 
 An uncommitted change in `local_sql_fixes/{world,characters}/` is treated as a live-surface stray by
-`wow-promotion` and `wow-integration`, both of which refuse on it.
+`wow_promotion` and `wow_integration`, both of which refuse on it.

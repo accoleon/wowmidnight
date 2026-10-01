@@ -1,6 +1,6 @@
 ---
-name: wow-slice
-description: "MUST be used for work that belongs in a per-slice stack: stand up / build / run / verify / tear down a slice (stacks/active/<name>) with the wow_stack and wow_client tools - editing only the slice worktree, never the live stack or framework/work.sh."
+name: wow_slice
+description: "MUST be used for work that belongs in a per-slice stack: stand up / build / run / verify / tear down a slice (stacks/active/<name>) with the wow_stack and wow_client tools - editing only the slice worktree, never the live stack or framework/work.sh. Spawn it with no `effort` (the default is `low`); pass `effort: \"hi\"` only when the brief is a debugging task, never for the mechanical loop."
 tools:
   - read
   - write
@@ -11,10 +11,10 @@ tools:
   - wow_stack
   - wow_client
   - wow_db2
-  - wow-sql-migration
+  - wow_sql_migration
   - yield
 model:
-  - "@wow-slice"
+  - "@wow_slice"
 thinkingLevel: low
 output:
   properties:
@@ -63,8 +63,8 @@ A subagent does not receive AGENTS.md, so here are the rules a slice can actuall
 - **A `Bot.*` key the code reads must be added to both the slice's `configs/worldserver.conf` and the
   tree's `worldserver.conf.dist`, in the same commit** - otherwise the worldserver floods `Missing name`
   per read. A key the code does not read must not be there.
-- **SQL**: allocate the id with `wow-sql-migration next --db <db> --stream tree --slug <slug>` and
-  validate with `wow-sql-migration check --tree stacks/active/<slice>/tree` before committing. A
+- **SQL**: allocate the id with `wow_sql_migration next --db <db> --stream tree --slug <slug>` and
+  validate with `wow_sql_migration check --tree stacks/active/<slice>/tree` before committing. A
   non-newer id is skipped silently and a duplicated name aborts the update; both crash-loop the server.
 </contract>
 

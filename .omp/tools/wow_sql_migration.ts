@@ -1,5 +1,5 @@
 /**
- * wow-sql-migration - SQL migration questions for this repository, answered by the ONE implementation.
+ * wow_sql_migration - SQL migration questions for this repository, answered by the ONE implementation.
  *
  * The worldserver's DB updater orders the files it scans **by basename** and then decides, per file,
  * whether to apply it. Three traps follow from that, each of which has already cost this repo a
@@ -25,7 +25,7 @@ import type { CustomToolFactory } from "@oh-my-pi/pi-coding-agent";
 const CLI = "tools/sql-migration/wow-sql-migration";
 
 const factory: CustomToolFactory = (pi) => ({
-  name: "wow-sql-migration",
+  name: "wow_sql_migration",
   label: "WoW SQL migration",
   description:
     "Answer this repo's SQL migration questions with the ONE implementation of the updater's rules: " +
