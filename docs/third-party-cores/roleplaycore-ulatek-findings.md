@@ -200,6 +200,13 @@ Two more that the *scripts* need but are one-liners:
 * `AggressorAI::CanAIAttack` override (`CombatAI.{h,cpp}` +16) — the scenery fix the commit message
   names ("stop scenery creatures from engaging"). It reads `me->HasInvisibleModel()`, **another API the
   same port adds** (`Creature.{h,cpp}`, absent from our tree) — so the two move together or not at all.
+  **It also carries a crash:** `AggressorAI::UpdateAI`'s new guard calls `CanAIAttack(nullptr)`, which is
+  *virtual*, and two in-tree AIs derive from `AggressorAI` and dereference that argument without a null
+  check — `npc_pet_dk_bloodworm` (28017) and `npc_pet_dk_risen_ghoul` (26125), both
+  `if (owner && !target->IsInCombatWith(owner))` at `Pet/pet_dk.cpp:43`/`:123`. For a real summoned pet
+  `owner` is non-null, so `Unit::IsInCombatWith` (`Unit.h:1071`) runs a member read on a null `this` once
+  per pet tick. `[VERIFIED 2026-10-01, found by the item-320 review]` — the fix is the qualified
+  non-virtual call `AggressorAI::CanAIAttack(nullptr)`.
   The `ScriptedCreature.h +2` in the same commit is a different, unrelated one-liner
   (`ScriptedAI::DoMeleeAttackIfReady()` forwards to `me->DoMeleeAttackIfReady()`).
 * `PlayerScript::OnUpdate` is **not upstream at all** — it is a **RoleplayCore** addition
