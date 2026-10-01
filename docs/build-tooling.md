@@ -82,9 +82,11 @@ is what keeps arbitrary slice binaries out of an image.
 Prerequisites that are easy to miss:
 
 * the build needs `trinitycore/` **with its git objects**: the committed branch *is* the source,
-  and `.dockerignore` keeps `trinitycore/.git` in the context (~1.4 GB) for both the selection and
-  `genrev`. A clone that never fetched upstream needs `git -C trinitycore fetch origin master`
-  before a vanilla build;
+  and `.dockerignore` keeps `trinitycore/.git` in the context (~1.2 GB) for both the selection and
+  `genrev`. The whole context is **~5.4 GB**, and `.git` is not the bulk of it: `trinitycore/sql`
+  is ~4.2 GB (of which `sql/old`, the per-expansion archives, is 4.2 GB and 20,224 of the ~24,000
+  files) and the compiler never reads any of it. A clone that never fetched upstream needs
+  `git -C trinitycore fetch origin master` before a vanilla build;
 * `node` on `PATH` for `framework/work.sh`'s gated commands (`check`, `publish`, `integrate`,
   `promote` - the guards are one implementation in `framework/lib/guards.mjs`), as well as `python3`
   for `promote` (its gate spawns `tools/sql-migration/wow-sql-migration`). A **bare build
@@ -158,11 +160,14 @@ execution - that proves nothing about what a warm rebuild would recompile.
 
 `--force-run` re-executes the builder RUN by passing a fresh value to the builder
 stage's `FORCE_RUN` build arg, which changes that RUN's cache key while the `/cache`
-and ccache mounts stay intact. The RUN's own `ninja` output, the identity it writes
+and ccache mounts stay intact. The RUN's own build output, the identity it writes
 and its trailing `ccache --show-stats` then show what a warm rebuild really does.
-Measured on this daemon, same revision: `0` compile units, `ninja: no work to do`,
-`build-action=incremental` / `build-reason=up-to-date`, ~20 s, against 1599 compile
-units and ~120-180 s for a cold build.
+Measured on this daemon, same revision: `0` compile units, no work to do,
+`build-action=incremental` / `build-reason=up-to-date`, ~20 s, against ~1600 compile
+units and ~120-180 s for a cold build. (The generator is **Unix Makefiles**, not
+Ninja - `CMAKE_GENERATOR` is unset and `release-build.sh` builds with `-- -j"$jobs" -k`
+- so the output says `make`, not `ninja`. The dev-loop build tree holds 1,617 `.o`
+files; the image builds more targets than the two the dev loop names.)
 
 `--no-cache` is **not** that tool, and neither is `--no-cache-filter=builder`:
 measured here, both serve the RUN's cache mounts **empty** on read (their writes do
@@ -200,8 +205,9 @@ builder container: trinitycore/circle-ci:debian-13-builder, `sleep infinity`
   make's timestamps decide, so a one-file change compiles one TU and relinks.
 * Deploy: `docker cp` the two binaries into their own containers
   (`worldserver` → `wowmidnight-worldserver`, `bnetserver` → `wowmidnight-bnetserver`), then
-  restart the containers whose binary changed. No image, no container recreate, no 4.2 GB layer
-  export. `worldserver` is a single 47 MB binary and `/usr/local/lib` holds one 96 KB library.
+  restart the containers whose binary changed. No image, no container recreate, no 4.42 GB layer
+  export - that layer is the runtime image's `COPY …/sql`, which is `sql/old`. `worldserver` is a
+  single 50.7 MB binary (48.3 MiB) and `/usr/local/lib` holds one 96 KB library.
 * `--stack <name>` points the whole loop at `stacks/active/<name>/` (worktree + containers of
   that slice; see docs/dev-stacks.md).
 * `--watch` polls for a newer file under `trinitycore/src` and `trinitycore/sql` (no
@@ -277,12 +283,28 @@ BOTS_REV=<sha not on bots> docker compose build worldserver   # builder refuses 
 
 ## Not implemented (ranked)
 
+0. **The image's 4.42 GB `sql` layer is `sql/old`, and removing it needs a DB-side companion.**
+   Measured 2026-10-01: `docker history` on the runtime image is 68.8 MB (`install/bin`) + 98.3 kB
+   (`install/lib`) + **4.42 GB (`install/sql`)** of a 6.48 GB image, and 4.2 GB of that `sql` is
+   `trinitycore/sql/old` (20,224 files of per-expansion archives). Nothing reads it at runtime:
+   `configs/worldserver.conf` sets `Updates.ArchivedRedundancy = 0`, and `world.updates_include`
+   names `$/sql/old/{6.x,7,8.x,9.x,10.x,11.x,12.x}/world` as `ARCHIVED`, so `UpdateFetcher.cpp`'s
+   `!archivedRedundancy && state==ARCHIVED && applied==ARCHIVED` arm skips hashing them. **It is
+   not a delete-the-files fix**: the updater still *enumerates* those directories, and the live
+   databases hold the matching bookkeeping rows (`world.updates` = 9,480 `ARCHIVED`), so absent
+   files become orphans - one `WARN` each plus `Cleanup is disabled!` (`Updates.CleanDeadRefMaxCount`
+   is 3, far below ~11,208 orphans). That exact message is already in this project's own slice logs
+   (`stacks/cprobe-logs-20260928-162501/worldserver/Server.log`). The clean change is the Dockerfile
+   plus a `local_sql_fixes/` migration dropping the `$/sql/old/*` include rows and the archived rows;
+   it needs a slice and a live acceptance run. Note `sql/old` costs the *boot* essentially nothing:
+   the whole four-database update phase is 43-55 ms.
 1. **Keep `sql/` out of the compile layer entirely.** Today a SQL-only commit still reconfigures
    (the revision changed) and relinks; ccache spares every translation unit except the few that
    include the regenerated `revision_data.h` (`GitRevision.cpp` and the generated
    `ScriptLoader.cpp`), and the stamp must change to stay honest. A separate `COPY trinitycore/sql`
    would only remove the relink. Worth doing if image builds ever become expensive again, and needs
-   a measured case.
+   a measured case. (Distinct from item 0, which is about the *context and image payload*, not the
+   link step.)
 2. **Per-revision object directories.** The persistent build directory is shared by every
    revision, so alternating between two revisions makes the guard reconfigure each time (objects
    of unchanged files are still reused). A cache id per revision is not expressible in a Dockerfile

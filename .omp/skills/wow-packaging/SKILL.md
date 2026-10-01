@@ -74,7 +74,8 @@ against, so any host holding an upstream clone can fetch it and nothing else is 
   `--print-plan` prints the identity and the build arguments and writes nothing.
 - **Prerequisites for a release/vanilla build:** `trinitycore/` **with its git objects** (the committed
   branch is the source and `cmake/genrev.cmake` stamps the revision from `.git`) — `.dockerignore` is an
-  allowlist of **two** trees, `trinitycore/**` (sources *and* `.git`, ~1.4 GB) and `tools/build/**`.
+  allowlist of **two** trees, `trinitycore/**` (sources *and* `.git`, ~1.2 GB; the context totals ~5.4 GB
+  because `trinitycore/sql` is ~4.2 GB of it and is never compiled) and `tools/build/**`.
   `node` on `PATH` is needed only by the **gated** `framework/work.sh` commands
   (`check`/`publish`/`integrate`/`promote`), never by a bare build.
 - **`framework/work.sh check [--ref REF]` is the export preflight**, and its **default answers two cheap

@@ -1,0 +1,28 @@
+# Paths kept OUT of the image build context, but still present in the committed revision.
+#
+# One authored list, two consumers, and a drift check - because getting this wrong is not a
+# performance bug but a build failure:
+#
+#   .dockerignore          excludes these from the context (as `trinitycore/<path>` and
+#                          `trinitycore/<path>/**`), so the bytes never reach the daemon.
+#   docker/Dockerfile.trinitycore
+#                          marks the same paths `git update-index --skip-worktree` in the COPYed
+#                          tree. Without that step the copied worktree is *dirty* - git reports
+#                          ` D <path>` - and tools/build/select-source.sh refuses the build with
+#                          exit 3 ("has modified tracked files"), which is by design: a release
+#                          image is built from a clean committed revision.
+#
+# The staged tree is unaffected: tools/build/stage-source.sh materializes the revision with
+# `git checkout` out of the copied repository's own object store, so every path here is restored
+# from the pack and the built sources are exactly the commit.
+#
+# `tools/build/tests/selftest.sh` asserts that `.dockerignore` still carries both derived forms of
+# every path listed here, so the two cannot drift apart silently.
+#
+# Paths are relative to the `trinitycore/` tree, one per line. Comments and blank lines are ignored.
+#
+# Why sql/old: 4.2 GB / 20,224 files of per-expansion SQL archives - 4.06 GiB of the ~5.4 GB
+# context, ~77% of the file count, and 4.42 GB of the runtime image's layer. The compiler never
+# reads it. (Whether the *image* should ship it is a separate, DB-coupled decision: see the
+# "Not implemented" item 0 in docs/build-tooling.md. This list only removes it from the transport.)
+sql/old

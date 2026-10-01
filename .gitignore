@@ -31,7 +31,10 @@ bot_rotations_dsl/**/*.reimport
 # Extracted server data: dbc, maps, vmaps, cameras, gt, mmaps (~30 GB)
 /data/
 
-# MySQL data directory (~1.2 GB)
+# MySQL data directory (~3.1 GB, of which ~3.0 GB is 26 accumulated `binlog.*` files -
+# the live datadir itself is ~7.0 GB per stacks/db-template/REVISION, but only the
+# host-readable part is visible here). Purge the binlogs with `PURGE BINARY LOGS`,
+# never by removing files under a running server.
 /mysql/
 /mysql.bak.*/
 

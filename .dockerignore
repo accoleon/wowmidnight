@@ -4,8 +4,14 @@
 #   ./trinitycore   the sources AND their git objects. The committed refs/heads/bots
 #                   in that object store is the release authority (cmake's genrev
 #                   stamps the commit/branch out of .git too), so it must travel
-#                   with the sources. ~1.4 GB, the price of an identity that is a
+#                   with the sources. ~1.2 GB, the price of an identity that is a
 #                   commit rather than "the files that happened to be there".
+#                   The context is ~5.4 GB in total, and the bulk is NOT .git: it is
+#                   trinitycore/sql (~4.2 GB, of which sql/old is 4.2 GB of
+#                   per-expansion archives - 20,224 of the ~24,000 context files).
+#                   The compiler never reads it; the runtime image does ship it
+#                   (docker/Dockerfile.trinitycore copies install/sql), which is a
+#                   separate 4.42 GB layer - see docs/build-tooling.md.
 #   ./tools/build   the build helpers: the shared CMake configuration, the source
 #                   selection, the staging and the persistent build.
 #
@@ -27,6 +33,20 @@
 tools/*
 !tools/build
 !tools/build/**
+# ... and tools/build may be re-included wholesale, so keep the build cache's own output out.
+tools/build/tests/__pycache__
+tools/build/tests/__pycache__/**
+
+# Paths excluded from the *transport* while still present in the committed revision. The authored
+# list is tools/build/context-excludes.txt; the two lines below are its derived `trinitycore/<path>`
+# forms and tools/build/tests/selftest.sh asserts they stay in sync. The matching
+# `git update-index --skip-worktree` in docker/Dockerfile.trinitycore is what keeps the copied tree
+# "clean" - without it select-source.sh refuses the build with exit 3.
+#   sql/old  4.2 GB / 20,224 files of per-expansion archives; 4.06 GiB of the ~5.4 GB context and
+#            ~77% of its file count. The compiler never reads it; the staged tree still gets it
+#            from the pack (tools/build/stage-source.sh).
+trinitycore/sql/old
+trinitycore/sql/old/**
 
 # Leftovers inside the allowed trees; the build configures its own directories and
 # never reads the host's build output.

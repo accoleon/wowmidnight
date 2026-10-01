@@ -42,7 +42,6 @@ STACKS="$ROOT/stacks"
 ACTIVE="$STACKS/active"
 # The bnet client always talks to BattlenetPort 1119; the world port and the LoginREST URL come from
 # the server's own answers (auth.realmlist / LoginREST.*), which stack.sh points at the same stack.
-LIVE_PORTAL="${LIVE_PORTAL:-192.168.1.120}"
 
 log()  { printf '\n=== %s ===\n' "$*"; }
 info() { printf '  %s\n' "$*"; }
@@ -67,7 +66,6 @@ RES="${CLIENT_RESOLUTION:-1280x720}"
 PORTAL="${CLIENT_PORTAL:-127.0.0.1}"
 MODE="${CLIENT_DISPLAY_MODE:-headless}"          # headless | visible | host | wayland | sway (stack.sh --client-display)
 VNC_PORT="${CLIENT_VNC_PORT:-5900}"
-WL_DISPLAY="${WAYLAND_DISPLAY_NAME:-wayland-0}"
 FILES="$CDIR/_retail_"
 
 # Which override files compose needs: the base slice file always, plus the display mode's file.
@@ -417,7 +415,13 @@ display)
     for k in CLIENT_DISPLAY_MODE CLIENT_VNC_PORT CLIENT_DISPLAY_TARGET CLIENT_XAUTHORITY \
              WAYLAND_DISPLAY_NAME CLIENT_WAYLAND_SOCKET CLIENT_SWAY_CONFIG \
              CLIENT_INPUT_GID; do
-        grep -vE "^${k}=" "$ENVF" > "$ENVF.tmp" 2>/dev/null || true
+        # grep's exit 1 ("no line selected") is the normal case and must be tolerated; a *failing*
+        # grep (exit > 1) must not be. With the old bare `> "$ENVF.tmp" || true` any failure left an
+        # empty temp file and `mv` installed it over the slice's .env - and .env holds the whole
+        # compose interpolation for this stack, so the fail-open direction silently broke the stack.
+        rc=0
+        grep -vE "^${k}=" "$ENVF" > "$ENVF.tmp" 2>/dev/null || rc=$?
+        [ "$rc" -le 1 ] || die "refusing to rewrite $ENVF: filtering '${k}' failed (grep exit $rc)"
         mv "$ENVF.tmp" "$ENVF"
     done
     {
@@ -704,7 +708,6 @@ addon)
             if [ ! -f "$sv" ]; then
                 sv="$(ls -t "$svdir"/*/SavedVariables/WowTestHarness.lua 2>/dev/null | head -1 || true)"
             fi
-            before=0; [ -n "$sv" ] && [ -f "$sv" ] && before="$(stat -c %Y "$sv")"
             if [ "$MODE" = wayland ]; then
                 log "World of Warcraft is on your screen: type  /wth dump  then  /reload  in the game"
                 info "waiting up to 120 s for the SavedVariables file to change ..."

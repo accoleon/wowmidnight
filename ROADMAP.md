@@ -73,8 +73,8 @@ Ordered by priority; `delivered so far` names the half that already exists (its 
 | 266 (DSL consequences) | open | The shape answer supersedes the row storage, so it owes three follow-ons (user-decided direction, not a… | — | L178 |
 | 266 (shape answer) | open | The ladder is a compiled DSL, one row per spec; the table is renamed | — | L179 |
 | 266 | open | the Voidspark strategy compiler (the packaging step, roadmap item 264's instrument) | — | L180 |
-| 267 | open | the rotation DSL: a format, a C++ parser/evaluator, and one spec proved end to end (created by item 266… | — | L181 |
-| 268 | open | the rotation DSL's name checks (created by this review, 2026-09-30) | — | L182 |
+| 267 | DELIVERED | the rotation DSL: a format, a C++ parser/evaluator, and one spec proved end to end (created by item 266… | — | L181 |
+| 268 | DELIVERED | the rotation DSL's name checks (created by this review, 2026-09-30) | — | L182 |
 | 154 | open | every modern dungeon has zero loot (sampled 11 Dragonflight/Midnight maps: Azure Vault 44 creatures wit… | Azure Vault bosses (world SQL `2026_09_27_14`); nin… | L183 |
 | 49 | open | the dungeon goal's residual: a run walks the guide's own boss order and pull points, credits and kill-g… | — | L184 |
 | 62 | open | the world-data half | the controller half (patch 0105) | L185 |
@@ -128,9 +128,9 @@ Ordered by priority; `delivered so far` names the half that already exists (its 
 | 264 (verified 2026-09-30) | open | the compiler is built, reproducible and consumed by nothing | — | L233 |
 | 266 (decided 2026-09-30, round 2 — the scope answers) | open | The three answers that scope the rest of the pipeline (user, verbatim: *"Evaluator first, on the one pu… | `tools/voidspark-compiler/README.md` ("The target r… | L234 |
 | 267 (superseded by the promoted delivery two rows below) | open | the DSL evaluator + stage 3's migration, on spec 73 first, with native's ladders in the same effort (th… | slice `DslEvaluator`; the two agents' briefs; this… | L235 |
-| 267 (DELIVERED 2026-09-30, promoted — see `ROADMAP-done.md`) | open | the DSL is parsed and played live, and it is the live engine's only loader | — | L236 |
+| 267 (DELIVERED 2026-09-30, promoted — see `ROADMAP-done.md`) | DELIVERED | the DSL is parsed and played live, and it is the live engine's only loader | — | L236 |
 | 264/266/267 (steering 2026-09-30) | open | the DSL is the committed source, not a build artifact (user, verbatim: *"DSL (domain specific language)… | — | L237 |
-| 269 (DELIVERED 2026-09-30, promoted — see `ROADMAP-done.md`) | open | the last two hard-coded combat spell tables go: discovery + the DSL. The audit's question | the audit itself: the DSL-only rotation, the three… | L238 |
+| 269 (DELIVERED 2026-09-30, promoted — see `ROADMAP-done.md`) | DELIVERED | the last two hard-coded combat spell tables go: discovery + the DSL. The audit's question | the audit itself: the DSL-only rotation, the three… | L238 |
 | 313 (found 2026-09-30 by item 303's client verification) | open | a client's *effective* RBAC set is smaller than the role it is linked to, and it shifts between sessions | the verification itself; `AGENTS.md`'s RBAC trap | L239 |
 
 ## Numbers with no surviving record

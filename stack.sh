@@ -310,9 +310,11 @@ wait_world_ready() { # wait_world_ready <name> [timeout]
     # that `Up 8 seconds` was a real restart; the blindness above is what made it look like a boot
     # that had failed, because a gate that cannot see the line cannot tell either case apart.
     # (Do not read the `DBErrors.log.<utc>` rotations as boot stamps: that appender rotates at
-    # 10 MB - `Appender.DBErrors=2,2,0,/logs/DBErrors.log,w,10485760` - so every window is exactly
-    # 10,587,420 bytes / 101,687 lines, the windows are byte-identical, and the last line is a
-    # byte-budget boundary rather than a stop point.)
+    # 10 MB - `Appender.DBErrors=2,2,0,/logs/DBErrors.log,w,10485760` at `configs/worldserver.conf`
+    # - so the last line of a window is a byte-budget boundary rather than a stop point.
+    # Measured 2026-10-01 over the 603 live rotations: 4 distinct sizes and only 5 distinct
+    # contents, so the windows are *near*-identical rather than byte-identical, and nothing prunes
+    # them - the live `logs/worldserver/` directory is 6.0 GB of them, ~500 MB/day.)
     local name="$1" t="${2:-240}" started port c since started_at
     c="wow-$name-worldserver"
     started=$(date +%s)
@@ -604,7 +606,6 @@ PROTON_TOOL=$PROTON_TOOL
 CLIENT_INPUT_GID=$client_input_gid
 CLIENT_SWAY_CONFIG=./etc/sway/config.headless
 EOF
-    sed -n '1,99p' "$(env_file "$name")" >/dev/null
 
     # 5. a note for whoever lands in this directory in six weeks
     cat > "$dir/README.md" <<EOF
@@ -847,7 +848,16 @@ reap_slice_processes() { # reap_slice_processes <name>
                 ;;
         esac
     done
-    [ "$killed" = 0 ] && info "no stray reader had the slice as its working directory"
+    # NOT `[ "$killed" = 0 ] && info ...`: that leaves the function with status 1 whenever it reaped
+    # something, and the bare call in cmd_rm then trips `set -e` - so the teardown stopped after the
+    # containers, the worktree and the log archive were gone but BEFORE `rm -rf "$dir"`, leaving a
+    # multi-GB mysql/ datadir (and, for a client slice, the reflinked client tree) on disk with its
+    # .env intact - i.e. invisible in `list` and unreapable forever. That is exactly the leftover the
+    # comment in cmd_rm says must never happen, and the abort is silent because `[` prints nothing.
+    if [ "$killed" = 0 ]; then
+        info "no stray reader had the slice as its working directory"
+    fi
+    return 0
 }
 
 # ---------------------------------------------------------------------------
@@ -932,7 +942,12 @@ cmd_rm() {
     if [ -d "$dir/logs" ]; then
         # The archive goes beside stacks/active/, never inside it: it must outlive the teardown, and
         # nothing that reaps stacks/active/ may ever walk into it.
-        local kept="./stacks/$name-logs-$(date +%Y%m%d-%H%M%S)"
+        # "$STACKS", not "./stacks": every other path in this script is absolute, and the relative
+        # form only worked when the CWD happened to be the repo root. Invoked as
+        # /path/to/wowmidnight/stack.sh rm <name> from anywhere else, `mv` failed, the `&&` swallowed
+        # the info line, `set -e` aborted cmd_rm right there - and the run's only evidence
+        # (the slice's Server.log archive) was never created.
+        local kept="$STACKS/$name-logs-$(date +%Y%m%d-%H%M%S)"
         mv "$dir/logs" "$kept" && info "logs kept: $kept"
         if [ -n "$evidence" ]; then
             mv "$evidence" "$kept/client-evidence" && info "client evidence kept: $kept/client-evidence"

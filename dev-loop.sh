@@ -21,10 +21,18 @@
 #                                 the live one (worktree + containers of
 #                                 stacks/active/<name>, see docs/dev-stacks.md)
 #   ./dev-loop.sh --configure     force a cmake (re)configure first (implies --force)
+#   ./dev-loop.sh --force         rebuild even when no input looks newer (a cycle
+#                                 that finds nothing to do is a no-op otherwise)
+#   ./dev-loop.sh --sql           skip the compiler: copy the tree's sql/updates
+#                                 into the container and restart so the auto-updater
+#                                 applies it (same migration preflight as a deploy)
 #   ./dev-loop.sh --build-only    stop after the build (no deploy, no restart)
 #   ./dev-loop.sh --no-restart    deploy but do not restart the container
 #   ./dev-loop.sh --status        show the builder state
-#   ./dev-loop.sh --reset         drop the builder container + build/ccache volumes
+#   ./dev-loop.sh --reset         drop the builder container + build volume and
+#                                 deploy dir; the SHARED ccache is kept (a slice's
+#                                 first build depends on it). Add --reset-ccache to
+#                                 drop that too, at the cost of a cold build.
 #
 # Environment:
 #   JOBS=16               parallel compile jobs (default: all cores)
@@ -112,6 +120,7 @@ while [ $# -gt 0 ]; do
         --sql) SQL_ONLY=1 ;;
         --status) STATUS=1 ;;
         --reset) RESET=1 ;;
+        --reset-ccache) RESET_CCACHE=1 ;;   # only meaningful with --reset (see below)
         --stack) STACK="${2:?--stack needs a name (./stack.sh list)}"; shift ;;
         -h|--help) usage; exit 0 ;;
         *) die "unknown option '$1' (try --help)" ;;
@@ -345,17 +354,31 @@ container_marker() {
 # Wait until the container has logged a *new* startup marker, so the previous
 # run's log lines cannot make the wait return immediately.
 restart_container() {
-    local container="$1" before now started marker
+    local container="$1" started since started_at found marker
     marker="$(container_marker "$container")"
     started=$(date +%s)
-    before=$(docker logs "$container" 2>&1 | grep -c "$marker" || true)
 
     log "Restarting $container"
     docker restart "$container" >/dev/null
 
+    # Scope every read to THIS boot. The old shape counted the marker over the container's whole
+    # accumulated stdout, twice per poll: the compose logging driver caps each service at 10 MB x 3
+    # files (docker-compose.yml), so a read is up to ~30 MB and the 180-poll ceiling up to ~5.4 GB.
+    # Worse, it was not merely wasteful: once a restart's own output rotated the oldest json-file
+    # away the count could *fall*, so `now > before` could never hold and a perfectly healthy
+    # container was reported as "did not report a new startup within 180s". (A failing `docker logs`
+    # degraded the same way: `grep -c` on empty input yields 0, so `before` and every `now` were 0.)
+    # stack.sh and framework/work.sh already gate readiness with --since; this was the third copy of
+    # the same gate and the only one without it.
+    started_at=$(docker inspect -f '{{.State.StartedAt}}' "$container" 2>/dev/null || true)
+    since=$(date -u -d "$started_at" +%s 2>/dev/null || true); since=${since:-0}
+    since=$(( since > 2 ? since - 2 : 0 ))   # tolerate daemon/container clock skew
+
     for _ in $(seq 1 180); do
-        now=$(docker logs "$container" 2>&1 | grep -c "$marker" || true)
-        if [ "$now" -gt "$before" ]; then
+        # `grep -c`, not `grep -q`: a count reads the whole stream, so no writer is killed by
+        # SIGPIPE when the 64 KiB pipe buffer is exceeded (stack.sh's measured 141 trap).
+        found=$(docker logs --since "$since" "$container" 2>&1 | grep -c "$marker" || true)
+        if [ "${found:-0}" -gt 0 ]; then
             printf '%s ready again after %ss\n' "$container" "$(( $(date +%s) - started ))"
             return 0
         fi
@@ -385,7 +408,7 @@ restart_container() {
 # cycle whose only changed files are sql/) - the --sql path restarts the
 # worldserver too, so a lost migration crashes it exactly the same way.
 migration_preflight() {
-    local ws dbc db newest newest_id f id dups bad=0
+    local ws dbc db newest newest_id f id dups bad=0 applied
     ws="$(target_container worldserver)"
     docker inspect "$ws" >/dev/null 2>&1 || return 0
     dbc="${DB_CONTAINER:-wowmidnight-db}"
@@ -401,13 +424,27 @@ migration_preflight() {
 
     for db in auth characters world hotfixes; do
         [ -d "$SRC/sql/updates/$db/master" ] || continue
-        newest="$(docker exec "$dbc" mysql -uroot -ptrinitycore "$db" -N -e 'SELECT name FROM updates ORDER BY name DESC LIMIT 1' 2>/dev/null)" || continue
-        [ -n "$newest" ] || continue
+
+        # ONE query per database, not one per file. The old shape asked "is this file already
+        # applied?" with its own `docker exec mysql` per file - measured 95 files (world 51,
+        # characters 24, auth 18, hotfixes 2), i.e. 95 container+client startups (~26-29 ms each,
+        # ~2.8 s) on every deploying cycle, and it paid for them even when nothing changed.
+        #
+        # Equivalence: the ordering is still the DATABASE's (`ORDER BY name DESC`, same collation),
+        # so `head -1` is exactly the old `ORDER BY name DESC LIMIT 1` - re-sorting in bash was
+        # rejected because a locale collation can order `_` differently from utf8mb4_unicode_ci.
+        # The membership test becomes an exact, case-sensitive string match (`grep -Fqx`), which is
+        # what `WHERE name = '<f>'` was. A failed query now skips the database explicitly via
+        # `|| continue` instead of silently answering "not applied" and raising a false refusal.
+        applied="$(docker exec "$dbc" mysql -uroot -ptrinitycore "$db" -N \
+                   -e 'SELECT name FROM updates ORDER BY name DESC' 2>/dev/null)" || continue
+        [ -n "$applied" ] || continue
+        newest="$(printf '%s\n' "$applied" | head -1)"
         newest_id="${newest:0:13}"
 
         for f in $(ls "$SRC/sql/updates/$db/master/"); do
             id="${f:0:13}"
-            docker exec "$dbc" mysql -uroot -ptrinitycore "$db" -N -e "SELECT 1 FROM updates WHERE name = '$f'" 2>/dev/null | grep -q 1 && continue
+            printf '%s\n' "$applied" | grep -Fqx "$f" && continue
             # Not applied is normal (the updater applies it at startup) *unless*
             # the updater will treat it as archived and never look at it.
             if [ ! "$id" \> "$newest_id" ]; then
@@ -424,9 +461,8 @@ migration_preflight() {
 }
 
 deploy() {
-    local changed=() bin target hash_built
+    local changed=() bin target hash_built preflighted=0
     mkdir -p "$DEPLOY_DIR"
-    migration_preflight
 
     for bin in worldserver bnetserver; do
         target="$(target_container "$bin")"
@@ -439,6 +475,16 @@ deploy() {
         if [ "$hash_built" = "$(last_deployed_hash "$bin")" ] && [ "$hash_built" = "$(deployed_hash "$bin")" ]; then
             printf '%s: unchanged\n' "$bin"
             continue
+        fi
+
+        # Lazy, not unconditional: the preflight is the rule-2 gate and it costs one round trip per
+        # database, but it only *means* anything when a binary is actually about to be deployed - so
+        # run it once, on the first real change, instead of on every invocation (a no-op cycle, which
+        # is what --watch produces most of the time, used to pay for it for nothing). It still runs
+        # strictly before the first `docker cp`, so the gate cannot be bypassed.
+        if [ "$preflighted" = 0 ]; then
+            migration_preflight
+            preflighted=1
         fi
 
         # Keep the current binary next to the new one, so a bad deploy can be
@@ -540,23 +586,42 @@ if [ "${STATUS:-0}" = 1 ]; then
     printf 'source   : %s (%s)\n' "$SRC" "$(git -C "$SRC" rev-parse --short=12 HEAD)"
     printf 'mode     : development worktree build - not a release image\n'
     printf '           (release identity: ./build-trinitycore.sh --print-plan)\n'
-    if docker inspect "$BUILDER" >/dev/null 2>&1; then
-        printf 'builder  : %s (%s)\n' "$BUILDER" "$(docker inspect -f '{{.State.Status}}' "$BUILDER")"
+    if [ "$(docker inspect -f '{{.State.Status}}' "$BUILDER" 2>/dev/null || true)" = running ]; then
+        printf 'builder  : %s (running)\n' "$BUILDER"
         printf 'cmake    : %s\n' "$(bexec sh -c 'test -f /build/CMakeCache.txt && echo configured || echo "not configured"')"
         printf 'config   : %s\n' "$(TRINITY_PCH_FLAGS="$(trinity_pch_flags "$(bexec c++ --version 2>/dev/null | head -1)")" trinity_cmake_args_sha256)"
         bexec sh -c 'BIN=$(ls -1d /build/bin/*/bin 2>/dev/null | head -1); test -n "$BIN" && test -f "$BIN/worldserver" && { printf "artifact : %s/worldserver (%s)\n" "$BIN" "$(stat -c%s "$BIN/worldserver")"; stat -c "built    : %y" "$BIN/worldserver"; } || echo "artifact : none"'
+    elif docker inspect "$BUILDER" >/dev/null 2>&1; then
+        # The builder exists but is stopped - its normal state between cycles. Probe it with
+        # `docker exec` and every line below leaks a raw
+        # "Error response from daemon: container ... is not running", so say what is true instead.
+        printf 'builder  : %s (exited - ./dev-loop.sh starts it)\n' "$BUILDER"
     else
         printf 'builder  : not created yet\n'
     fi
     exit 0
 fi
 
+if [ "${RESET_CCACHE:-0}" = 1 ] && [ "${RESET:-0}" != 1 ]; then
+    die "--reset-ccache only means something together with --reset (it decides whether the shared ccache goes too)"
+fi
+
 if [ "${RESET:-0}" = 1 ]; then
     log "Resetting the dev loop"
     docker rm -f "$BUILDER" >/dev/null 2>&1 || true
-    docker volume rm "$BUILD_VOLUME" "$CCACHE_VOLUME" >/dev/null 2>&1 || true
+    # The build volume is the dev loop's own state and goes with --reset. The ccache is NOT: this
+    # script's own comments say it "stays shared on purpose" so a slice's first build is warm, and
+    # it is measured at 6.8 GB / 326k cached calls. Dropping it costs every slice a cold first
+    # build, so it needs an explicit second flag rather than riding along on a routine reset.
+    docker volume rm "$BUILD_VOLUME" >/dev/null 2>&1 || true
+    if [ "${RESET_CCACHE:-0}" = 1 ]; then
+        docker volume rm "$CCACHE_VOLUME" >/dev/null 2>&1 || true
+        printf 'builder container, build volume, deploy dir and the SHARED ccache removed\n'
+    else
+        printf 'builder container, build volume and deploy dir removed\n'
+        printf 'shared ccache kept (%s); drop it too with --reset --reset-ccache\n' "$CCACHE_VOLUME"
+    fi
     rm -rf "$DEPLOY_DIR" "$STAMP"
-    printf 'builder container, build/ccache volumes and deploy dir removed\n'
     exit 0
 fi
 

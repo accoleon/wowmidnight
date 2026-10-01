@@ -32,7 +32,12 @@ docker compose up -d --force-recreate worldserver bnetserver   # pick up image +
 # --- logs -----------------------------------------------------------------
 docker logs -f wowmidnight-worldserver 2>&1 | grep -i bot     # bounded windows only (see noise-guard)
 tail -f logs/worldserver/Server.log | grep -i bot              # info log
-tail -f logs/worldserver/DBErrors.log                          # world-data warnings (capped 10 MB; never cat it)
+tail -f logs/worldserver/DBErrors.log                          # world-data warnings (10 MB per file; never cat it)
+# The "capped 10 MB" in older notes means PER FILE, not in total: that appender rotates at
+# 10 MB and nothing prunes it, so `logs/worldserver/` had 603 rotations / 6.0 GB on 2026-10-01
+# (~500 MB/day), of which only 5 were distinct. Bound it with:
+tools/log-retention/prune-logs.sh --dry-run                     # what would go
+tools/log-retention/prune-logs.sh                               # dedupe + keep the 20 newest per log
 tail -f logs/bnetserver/Bnet.log
 tail -f logs/extraction.log                                # the extractor's own log
 # worldserver console (needs the pty; a pipe alone is swallowed)
@@ -168,7 +173,8 @@ build guard + install + identity), `tools/build/cmake-common.sh` (the shared con
 
 **Prerequisites:** `trinitycore/` **with its git objects** — the committed branch is the source and
 `cmake/genrev.cmake` stamps the revision from `.git`; `.dockerignore` is an allowlist of **two** trees,
-`trinitycore/**` (sources *and* `.git`, ~1.4 GB) and `tools/build/**`. `node` on `PATH` is required only
+`trinitycore/**` (sources *and* `.git`, ~1.2 GB — the context is ~5.4 GB in total, because
+`trinitycore/sql` contributes ~4.2 GB and the compiler reads none of it) and `tools/build/**`. `node` on `PATH` is required only
 by the **gated** `framework/work.sh` commands (`check` / `publish` / `integrate` / `promote`) — a bare
 build does not need it.
 

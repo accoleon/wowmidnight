@@ -204,6 +204,10 @@ check)
         --ref) ref="${2:?--ref needs a value}"; shift 2 ;;
         # the distinct, expensive check: replay the bundle's branch onto the ref in a throwaway worktree
         --rebase) rebase_flag="--rebase"; shift ;;
+        # NOT `*) shift ;;`: a mistyped gate flag (--rebasee, --reff) used to be swallowed, so the
+        # cheap integrity+ancestry check ran and reported OK - the exact "a check that cannot run
+        # must never look like a check that passed" failure this file's own header warns about.
+        -*) die "check: unknown option '$1' (known: --ref <rev>, --rebase)" ;;
         *) shift ;;
         esac
     done

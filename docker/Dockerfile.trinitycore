@@ -68,6 +68,37 @@ COPY --chown=circleci:circleci trinitycore/ ./
 # The build helpers, including the configure definition shared with dev-loop.sh.
 COPY --chown=circleci:circleci tools/build/ /tmp/tools/build/
 
+# `.dockerignore` keeps the paths listed in tools/build/context-excludes.txt (today: sql/old, 4.2 GB
+# of per-expansion SQL archives - 4.06 GiB of the context and ~77% of its file count, never read by
+# the compiler) out of the *transport*. The copied worktree is therefore missing tracked files, so
+# git would report ` D sql/old/...` and both tools/build/select-source.sh (exit 3, "has modified
+# tracked files" - a release image is built from a clean committed revision, by design) and
+# cmake/genrev.cmake (`diff-index --quiet HEAD`, which would stamp the revision with a `+`) would
+# refuse or lie. Marking them skip-worktree keeps the tree clean *without* them existing: git status
+# and diff-index both report nothing, while tools/build/stage-source.sh still materializes every file
+# of the selected revision out of this repository's own object store, so the built sources are
+# exactly the commit. The list is authored once, in tools/build/context-excludes.txt, and
+# tools/build/tests/selftest.sh asserts that `.dockerignore` still carries its derived forms.
+RUN set -eux; \
+    cd /home/circleci/project; \
+    mapfile -t excludes < <(grep -vE '^[[:space:]]*(#|$)' /tmp/tools/build/context-excludes.txt); \
+    if [ "${#excludes[@]}" -eq 0 ]; then echo 'context-excludes.txt listed no paths' >&2; exit 1; fi; \
+    for p in "${excludes[@]}"; do \
+        if [ -e "$p" ]; then \
+            echo "context-excludes.txt names '$p' but it is present in the copied tree - .dockerignore did not exclude it" >&2; exit 1; \
+        fi; \
+        if [ "$(git ls-files -- "$p" | grep -c . || true)" -eq 0 ]; then \
+            echo "context-excludes.txt names '$p', which tracks no files in this revision" >&2; exit 1; \
+        fi; \
+    done; \
+    git ls-files -- "${excludes[@]}" | git update-index --skip-worktree --stdin; \
+    dirty="$(git status --porcelain --untracked-files=no)"; \
+    if [ -n "$dirty" ]; then \
+        echo 'the copied tree is dirty after skip-worktree - select-source.sh would refuse the build:' >&2; \
+        printf '%s\n' "$dirty" >&2; exit 1; \
+    fi; \
+    echo "skip-worktree applied to: ${excludes[*]}"
+
 # ccache refuses to cache a compile that uses a precompiled header unless the
 # sloppiness settings below are set (see ccache(1), "Precompiled headers"), and
 # TrinityCore compiles essentially every translation unit through the game /

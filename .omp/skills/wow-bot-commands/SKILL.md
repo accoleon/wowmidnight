@@ -5,7 +5,10 @@ description: `.bots` GM/console commands + RBAC ids, quest-defect triage ledger,
 
 ### GM commands (`.bots`)
 
-Patch 0002 adds `src/server/scripts/Commands/cs_bots.cpp`, a TrinityCore `CommandScript` like
+Patch 0002 added the `.bots` command file as `src/server/scripts/Commands/cs_bots.cpp`; **commit
+`805a647d4b` (item 303, "the `.bots` command file moves into the framework's own directory") moved it
+to `src/server/game/Bots/BotCommands.cpp`**, where `class bots_commandscript : public CommandScript`
+and the `botsCommandTable` registered as `"bots"` now live. It is a TrinityCore `CommandScript` like
 `.ahbot`/`.server` - bots at runtime without `Bot.Enabled` edits; fourteen RBAC permissions gate the verbs:
 
 ```

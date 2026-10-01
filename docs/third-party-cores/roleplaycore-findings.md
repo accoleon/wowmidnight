@@ -86,8 +86,21 @@ be picked up verbatim if dropped in, which is exactly why §7 diffs them row by 
 
 4.2 GB / 20 224 tracked files of per-expansion dumps (`sql/old/{2.4.3,3.3.5a,4.3.4,6.x,…,12.x}`; the
 newest directory is `12.x`, 374 MB). `[INFERENCE]` it is a historical archive of their earlier servers;
-nothing in `src/` reads it (the worldserver's `updates_include` does not name `sql/old`). A reader who
-wants disk back can `git -C RoleplayCore sparse-checkout set --no-cone '!/sql/old'`.
+nothing in `src/` *compiles* it.
+
+**Corrected 2026-10-01 — two claims here were wrong, and the second one matters.** (1) The
+worldserver's `updates_include` **does** name `sql/old`: our own four live databases carry 28 such rows
+(`$/sql/old/{6.x,7,8.x,9.x,10.x,11.x,12.x}/<db>`, all `ARCHIVED`), and `world.updates` holds 9,480
+`ARCHIVED` bookkeeping rows for them. So the directory is *enumerated on every boot*;
+`Updates.ArchivedRedundancy = 0` is what stops the contents being hashed.
+(2) `sparse-checkout set --no-cone '!/sql/old'` — measured in a scratch clone — **empties the
+worktree** (`sparse-checkout list` = `!/sql/old`, worktree `[]`, exit 0). The form that does what the
+sentence means is `git -C <clone> sparse-checkout set --no-cone '/*' '!/sql/old'`.
+
+The consequence, worth keeping in mind for our own tree (see the `Not implemented` item 0 in
+`docs/build-tooling.md`): because the updater enumerates these directories, removing the files without
+also removing the `updates_include` and `updates` rows turns every one of those 9,480 rows into an
+orphan — one `WARN` each plus `Cleanup is disabled!` (`Updates.CleanDeadRefMaxCount` is 3).
 
 ---
 

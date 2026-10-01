@@ -342,6 +342,44 @@ stamp cmake-args-sha256 "cmake-args-sha256=different-argv"
 run_build
 check "20 configure argv change -> reconfigure + wipe" "configure=yes reason=toolchain-or-config-changed wipe=yes" "$(plan)"
 
+# --- 21-23: the context-exclude list and its derived .dockerignore forms -----------------------
+# tools/build/context-excludes.txt is authored once and consumed twice: `.dockerignore` excludes
+# those paths from the build context, and docker/Dockerfile.trinitycore marks them skip-worktree so
+# the copied tree stays "clean" (without that step select-source.sh refuses the build with exit 3).
+# If the two ever drift apart the build fails, so assert the derivation here - offline, no docker.
+ROOT_REPO="$(cd "$HERE/../../.." && pwd)"
+EXCLUDES_FILE="$ROOT_REPO/tools/build/context-excludes.txt"
+DOCKERIGNORE="$ROOT_REPO/.dockerignore"
+DOCKERFILE="$ROOT_REPO/docker/Dockerfile.trinitycore"
+
+mapfile -t EXCLUDES < <(grep -vE '^[[:space:]]*(#|$)' "$EXCLUDES_FILE")
+check "21 context-excludes.txt lists at least one path" "yes" \
+    "$([ "${#EXCLUDES[@]}" -gt 0 ] && echo yes || echo no)"
+
+missing=""
+for p in "${EXCLUDES[@]}"; do
+    grep -qxF "trinitycore/$p"    "$DOCKERIGNORE" || missing="$missing trinitycore/$p"
+    grep -qxF "trinitycore/$p/**" "$DOCKERIGNORE" || missing="$missing trinitycore/$p/**"
+done
+check "22 every excluded path has both .dockerignore forms" "" "$missing"
+
+# The Dockerfile must consume that same file rather than carry its own copy of the list, and each
+# listed path must be something the revision actually tracks (an empty or stale entry would make the
+# Dockerfile's own guard fail the build).
+grep -qF 'context-excludes.txt' "$DOCKERFILE" \
+    && check "23 Dockerfile reads context-excludes.txt" "yes" "yes" \
+    || check "23 Dockerfile reads context-excludes.txt" "yes" "no"
+
+untracked=""
+for p in "${EXCLUDES[@]}"; do
+    # `grep -c`, not `grep -q`: a count reads the whole stream, so `git ls-files` is never killed by
+    # SIGPIPE - under `set -o pipefail` the early-exiting `grep -q` turned this into exit 141 and a
+    # false failure. That is the same 64 KiB pipe-buffer trap stack.sh documents for `docker logs`.
+    n="$(git -C "$ROOT_REPO/trinitycore" ls-files -- "$p" 2>/dev/null | grep -c . || true)"
+    [ "${n:-0}" -gt 0 ] || untracked="$untracked $p"
+done
+check "23b every excluded path is tracked in trinitycore" "" "$untracked"
+
 if [ "$FAILED" != 0 ]; then
     echo
     echo "FAILED"
