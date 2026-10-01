@@ -36,12 +36,43 @@ services:
       - --innodb-buffer-pool-size=${DB_BUFFER_POOL:-512M}
       - --innodb-flush-log-at-trx-commit=2
       - --innodb-log-file-size=256M
+      # MySQL 8's default is `log_bin=ON` + `sync_binlog=1`, and the binary log exists for
+      # replication and point-in-time recovery - neither of which this repo has (nothing reads one:
+      # no replica, no `mysqlbinlog`, no backup). It costs a *disposable* slice database twice:
+      #
+      #   * one fsync per commit. With the slice's `innodb-flush-log-at-trx-commit=2` the redo log is
+      #     deliberately NOT fsynced per commit, so the binlog's `sync_binlog=1` sync *is* the
+      #     commit's disk wait. Measured 2026-10-01 on a reflink clone of `stacks/db-template` with
+      #     these exact flags: 2,000 autocommit inserts of a 2 KiB row took 1396 ms with the binlog
+      #     (698 us/commit) and 93 ms without (46 us/commit), same container image and datadir.
+      #   * the binlog bytes themselves, which a reflink clone materializes as its own extents.
+      #     Measured, exactly: arm A's datadir ended 4,677,632 B larger than arm B's for the
+      #     4,676,670 B of binlog it wrote, i.e. ~1.17x the row payload.
+      #
+      # The template this clones from is pruned of binlogs at capture (`cmd_template`), and a slice
+      # db never misses them: MySQL simply never creates the files.
+      - --skip-log-bin
       - --max-connections=100
       - --skip-name-resolve
       - --performance-schema=OFF
     volumes: !override
       - ${STACK_DIR}/mysql:/var/lib/mysql
       - ./initdb:/docker-entrypoint-initdb.d:ro
+    # This gate holds the whole `new`/`up` critical path: the worldserver is created only after the
+    # probe reports healthy (`depends_on: db: condition: service_healthy`), and Docker runs the
+    # FIRST probe a full `interval` after the container starts. The base file's 5 s interval
+    # therefore costs ~4 s of pure latency per `new`/`up` however fast mysqld is - measured
+    # 2026-10-01 with this repo's own compose files against a `true`-probed stand-in:
+    # `up -d` 5.76 s at interval 5 s, 1.79 s at start_interval 1 s; a reflink clone of
+    # stacks/db-template/mysql answers `mysqladmin ping` in ~1.5 s (mysqld's own log: 1.03 s from
+    # process start to "ready for connections", no redo replay). `start_interval` applies only
+    # while `start_period` runs and `test` is inherited from the base file (the merge is per
+    # healthcheck key), so the steady state stays at one probe every 5 s and the probe itself has
+    # one home.
+    healthcheck:
+      interval: 5s
+      start_interval: 1s
+      start_period: 60s
     # A slice stack shares nothing with the others: its own project network,
     # its own datadir (reflinked from stacks/db-template), its own port-less
     # container. `db` is still the service DNS name inside the stack.
@@ -65,14 +96,24 @@ services:
     volumes: !override
       - ${CONFIGS_DIR}:/configs:ro
       - ${DATA_DIR:-./data}:/trinity/data:ro
-      # The *branch tree's* sql/ (updates + custom), not the image's stale copy:
-      # a slice runs the branch binary (dev-loop), so it must also apply the
-      # branch's sql/updates migrations at startup. Without this a fresh slice
-      # crash-loops on a HEAD that needs a column the image's sql/ never adds
-      # (found by slice 'prereqheads'/'nocredit113' 2026-09-27: the
-      # character_bot_route.giveups ALTER in sql/updates/characters/master was
-      # invisible, so BotMgr's CHAR_SEL prepare failed).
-      - ./trinitycore/sql:/home/circleci/project/sql:ro
+      # The *slice tree's* sql/ (updates + custom), not the image's stale copy and not the live
+      # tree's: the container runs this slice's own binary (`./dev-loop.sh --stack <name>`), so the
+      # updater has to read the tree that binary was built from. Without a mount the server reads
+      # the IMAGE's sql/ and a fresh slice crash-loops on a HEAD that needs a column the image
+      # never adds (found by slice 'prereqheads'/'nocredit113' 2026-09-27: the
+      # character_bot_route.giveups ALTER in sql/updates/characters/master was invisible, so
+      # BotMgr's CHAR_SEL prepare failed).
+      #
+      # Until 2026-10-01 this line named `./trinitycore/sql` - the *live* tree - which is the right
+      # tree for the live stack and the wrong one for a slice: a slice could not apply the SQL it
+      # authored at all (`sqlOnly=true` died on `mounted volume is marked read-only`, and a slice
+      # had to hand-apply its migration or point its own conf's `SourceDirectory` at a symlink
+      # mirror in `/logs` - docs/history/slice-dev-speed-2026-10-01.md). Both the live and the
+      # slice stack now mount the very tree their loop builds, so `--sql` is a restart and nothing
+      # is ever copied. The source is fixed at container-create time: a stack created before this
+      # change keeps the live tree until it is recreated, which `dev-loop.sh`'s migration preflight
+      # now refuses to deploy into.
+      - ${STACK_DIR}/tree/sql:/home/circleci/project/sql:ro
       - ./local_sql_fixes/world:/home/circleci/project/sql/custom/world:ro
       - ./local_sql_fixes/characters:/home/circleci/project/sql/custom/characters:ro
       - ./tdb/TDB_full_world_1210.26091_2026_09_09.sql:/home/circleci/TDB_full_world_1210.26091_2026_09_09.sql:ro

@@ -66,12 +66,16 @@ A subagent does not receive AGENTS.md, so here are the rules a slice can actuall
 - **SQL**: allocate the id with `wow_sql_migration next --db <db> --stream tree --slug <slug>` and
   validate with `wow_sql_migration check --tree stacks/active/<slice>/tree` before committing. A
   non-newer id is skipped silently and a duplicated name aborts the update; both crash-loop the server.
+  Write the file in `tree/sql/updates/<db>/master/` - your worldserver mounts that directory
+  read-only, so `op=build` (or `sqlOnly=true`, which is just a restart) applies it through the real
+  updater on the next boot. Nothing is hand-applied: read the `updates` row back to prove it ran.
 </contract>
 
 <setup>
 - The task names a slice, or you create one: `wow_stack op=new slice=slice-<task> bots=2`
-  (add `withClient=true` only when the task needs the game client; pass `max=` too if the party is
-  bigger than 4). `op=list` shows every stack, its age, and any leftover nobody reaped.
+  (add `withClient=true` only when the task needs the game client). `bots=N` is how many bots the
+  slice runs - a party of five is `bots=5`; `max=` only overrides the cap if Min must differ from it.
+  `op=list` shows every stack, its age, and any leftover nobody reaped.
 - `wow_stack op=status slice=<slice>` first: it prints the worktree branch/rev, the containers, the
   binary banner and the bots online. The banner identifies the binary that must match your commit.
 - Edit **only** `stacks/active/<slice>/tree`.

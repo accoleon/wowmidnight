@@ -31,6 +31,13 @@
 # interval is spent where it pays - the old 2 s interval in stack.sh wasted up to 2 s per gate,
 # 6 empty polls of an 12.2 s wait - while the coarse one bounds a never-ready container at one
 # log read per second instead of four.
+#
+# `readiness_poll_interval` is that policy's one home: `wait_for_marker` below watches the log
+# stream for it and `stack.sh`'s `wait_healthy` asks the same question of `docker inspect`, so the
+# container-start path cannot watch one of the two gates at 2 s while the other polls at 0.25 s.
+readiness_poll_interval() { # -> the seconds to sleep after <elapsed> seconds of waiting
+    if [ "${1:-0}" -gt 15 ]; then printf '1'; else printf '0.25'; fi
+}
 
 # container_started_since <container> - the epoch a log read must start at to see only THIS boot.
 # Zero when the container does not exist (a caller's timeout report is the place to say so).
@@ -58,7 +65,7 @@ container_log_count() {
 # WAIT_MARKER_REASON ("boot line" / "port N") for the callers that report it.
 # A nonempty, nonzero <port> also counts as ready when the container answers on it.
 wait_for_marker() {
-    local container="$1" marker="$2" timeout="${3:-240}" port="${4:-0}" started since elapsed interval
+    local container="$1" marker="$2" timeout="${3:-240}" port="${4:-0}" started since elapsed
     started=$(date +%s)
     since=$(container_started_since "$container")
     WAIT_MARKER_REASON=""
@@ -79,8 +86,6 @@ wait_for_marker() {
             return 1
         fi
         # 0.25 s while a boot is plausibly in flight, 1 s after: see the header for the measurement.
-        interval=0.25
-        if [ "$elapsed" -gt 15 ]; then interval=1; fi
-        sleep "$interval"
+        sleep "$(readiness_poll_interval "$elapsed")"
     done
 }

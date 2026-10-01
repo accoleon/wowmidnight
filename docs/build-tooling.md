@@ -103,7 +103,7 @@ Prerequisites that are easy to miss:
 |---|---|---|
 | C++ (the normal bot work) | `./dev-loop.sh` — incremental build in a long-lived builder container, artifact-only deploy | **16.6 s** (one TU, 2026-09-30: compile 1.91 s, link edges 2.44 s, deploy 0.65 s, worldserver restart 1.17 s, boot gate 11.5 s — measured phase by phase, so they do not sum to the end-to-end total; the 2026-09-25 figure on this path was **24 s**: 3 s build, ~1 s deploy, 21 s worldserver restart) |
 | C++ (release / PR artifact) | `./build-trinitycore.sh` + `docker compose up -d --force-recreate worldserver bnetserver` | **~50 s** build (one file changed) up to ~120 s (cold ccache) + recreate (2026-09-25) |
-| SQL only (`sql/updates/**`) | `./dev-loop.sh --sql` — copy `sql/updates` into the container, restart so the auto-updater applies it | **~20 s** (2026-09-25) |
+| SQL only (`sql/updates/**`) | `./dev-loop.sh --sql` — restart so the auto-updater applies the tree's `sql/` (the container mounts that tree `:ro`; nothing is copied — since 2026-10-01, before which the copy was refused as `mounted volume is marked read-only`) | **~20 s** (2026-09-25) |
 | Config only (`configs/*.conf`) | `printf 'reload config\n' \| timeout 5 script -qec "docker attach wowmidnight-worldserver" /dev/null` | instant (2026-09-25; `Bot.AutoLogin.*` is re-read with the roster) |
 
 `./dev-loop.sh` is a **development worktree build** and stays separate from the release path: it

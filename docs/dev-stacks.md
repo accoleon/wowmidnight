@@ -49,7 +49,7 @@ survives `rm --all` by a predicate, not by name).
 | updated by | `framework/work.sh promote` — on a commit to the project mainline (outer repo `main`): rebuild the image from the branch tip and re-stand it | `./dev-loop.sh --stack <name>` while the slice is in flight |
 | code | `trinitycore/` on the `bots` branch | its own `git worktree` (`stacks/active/<name>/tree`) on branch `slice/<name>` |
 | DB | `./mysql/` | `stacks/active/<name>/mysql/` — a **btrfs reflink clone** of `stacks/db-template/mysql` (instant, ~0 new bytes) |
-| bots | the full pool (`Bot.AutoLogin.Min = 20`) | a few (`--bots 2`, default) |
+| bots | the full pool (`Bot.AutoLogin.Min = 20`) | exactly what the slice asks for — `--bots N` (default 2) sets Min *and* Max, so N bots log in; the pool's own target is `min(Max, enabled roster entries)` and the clone's roster is the live one (2026-10-01: a flat `Max = 4` used to make every slice run 4 bots whatever `--bots` said) |
 | logs | `logs/worldserver/Server.log` | `stacks/active/<name>/logs/worldserver/Server.log` |
 | shared read-only | — | `data/` (30 GB of mmaps/maps), `local_sql_fixes/`, `tdb/` |
 
@@ -443,6 +443,7 @@ prompt, `enter-world`, the `WINEDLLOVERRIDES`/`DXVK_ENABLE_NVAPI` pinning - are 
 | memory | DB pool is `512M` per stack (the live one uses 4G) and the pool is 2–4 bots; four stacks ≈ one live stack's worth |
 | builder | one per stack, **stopped between cycles** (so ~0 CPU/RAM while idle) and counted in `JOBS` only while a build is running: `28 / builds in flight`, floor 8 |
 | ccache | shared across slices on purpose (ccache 4.x tolerates concurrent writers), so a new slice's first build starts warm |
+| db binlog | **off** (`--skip-log-bin`, 2026-10-01) and absent from the template: MySQL 8 enables `log_bin` + `sync_binlog=1` by default, which cost a slice 698 µs per commit against 46 µs without it and materialized ~1.17× its write payload as new extents; `stack.sh template` prunes the live datadir's ~2.9 GB of them from every snapshot (`docs/history/slice-dev-speed-2026-10-01.md`) |
 | ports | none published — a slice stack is unreachable from outside the host; use `docker exec`/the console |
 
 ## Caveats
@@ -457,6 +458,12 @@ prompt, `enter-world`, the `WINEDLLOVERRIDES`/`DXVK_ENABLE_NVAPI` pinning - are 
   ports are unpublished.
 * **The reflinked DB starts as a copy of the live state, then diverges** — that is the point. If a
   slice's conclusion depends on the live DB, re-clone the template and re-run.
+* **A slice's worldserver reads the *slice's* `tree/sql/`** (`${STACK_DIR}/tree/sql` mounted at
+  `/home/circleci/project/sql:ro`), so the auto-updater applies the migrations the slice authors and
+  `--sql` / `sqlOnly=true` is just a restart — nothing is copied (2026-10-01; before that the line
+  named the *live* tree, `sqlOnly` always died on `mounted volume is marked read-only`, and a slice
+  had to hand-apply its migration). `dev-loop.sh`'s preflight compares the mount's source with the
+  loop's own tree, so a stack created before the change is refused rather than deployed into.
 * **Each slice gets its own builder container** (`wow-<name>-builder`) with the worktree's git dir
   mounted read-only, so the binary it deploys is stamped with the slice's branch and dirty state.
   Its cmake build directory is the stack's own `build/` (a host directory, so it leaves with the

@@ -7,6 +7,12 @@
 #                                          also snapshots the game client + Wine prefix
 #   ./stack.sh new  <name> [options]       worktree + branch + stack, up and ready
 #          options: --bots N --max M --branch B --from REV --clone-data --with-bnetserver
+#                   --bots N          how many bots the slice runs (default 2): sets
+#                                     Bot.AutoLogin.Min, and Bot.AutoLogin.Max too unless --max
+#                                     overrides it. The pool's online count is Min/Max-independent:
+#                                     it is min(Max, enabled roster entries), and the clone's roster
+#                                     is the live one.
+#                   --max M           the pool cap alone, for a slice whose Min must differ from it
 #                   --with-client     also stand up a headless game client for this slice
 #                   --client-display headless|visible|host|wayland|sway
 #                                     how that client is displayed: Xvfb only (default, agent-driven),
@@ -118,6 +124,18 @@ require_copy_image() {
 root_run()   { docker run --rm --user 0:0 -v "$ROOT:/src" -w / "$COPY_IMAGE" "$@"; }
 copy_reflink() { root_run cp -a --reflink=always "/src/$1" "/src/$2"; }
 root_rm()    { root_run rm -rf "$1"; }
+# The snapshot's binary logs are dead weight: the live datadir carries ~3 GB of them
+# (`binlog_expire_logs_seconds` defaults to 30 days, so they never age out during development) and
+# they were 2.9 GB of the template's 7.0 GB. Nothing reads a binlog (no replica, no point-in-time
+# recovery), and a slice's db runs with `--skip-log-bin` (stacks/compose.slice.yml), so a clone
+# never misses them - but even a mysqld started with log_bin on simply creates a fresh
+# `binlog.000001` next to a pruned datadir (verified 2026-10-01 on a reflink clone of a pruned
+# template: both arms came up in ~1.9 s, the log_bin arm creating binlog.000001). Removing them
+# here, in the same window as the copy, keeps the template honest (7.0 GB -> 4.1 GB measured) and
+# stops every slice's clone from carrying the extents and the 26 extra inodes.
+prune_template_binlogs() {
+    root_run sh -c "rm -f /src/stacks/db-template/mysql/binlog.*"
+}
 datadir_size() { # datadir_size <stack> - reported from inside the stack's db container
     docker exec "wow-$1-db" du -sh /var/lib/mysql 2>/dev/null | cut -f1 || echo '?'
 }
@@ -271,11 +289,16 @@ orphan_stack_dirs() {
 }
 
 wait_healthy() { # wait_healthy <name> [timeout]
-    local name="$1" t="${2:-180}" started; started=$(date +%s)
+    # The poll policy is readiness.sh's, not a second one: this gate holds the whole `new`/`up`
+    # critical path (the worldserver's `depends_on: service_healthy` is satisfied by the same
+    # probe), and at a flat 2 s it charged up to two seconds of latency for a mysqld that is
+    # accepting TCP in ~1.5 s (measured 2026-10-01 on a reflink clone of the DB template).
+    local name="$1" t="${2:-180}" started elapsed; started=$(date +%s)
     printf '  waiting for wow-%s-db to be healthy' "$name"
     until [ "$(docker inspect -f '{{.State.Health.Status}}' "wow-$name-db" 2>/dev/null)" = "healthy" ]; do
-        [ $(( $(date +%s) - started )) -gt "$t" ] && { echo; die "wow-$name-db not healthy after ${t}s"; }
-        printf '.'; sleep 2
+        elapsed=$(( $(date +%s) - started ))
+        if [ "$elapsed" -gt "$t" ]; then echo; die "wow-$name-db not healthy after ${t}s"; fi
+        printf '.'; sleep "$(readiness_poll_interval "$elapsed")"
     done
     echo " ok"
 }
@@ -369,6 +392,7 @@ cmd_template() {
     used_before="$(df --output=used -B1 "$ROOT" | tail -1)"
     copy_reflink mysql stacks/db-template/mysql \
         || die "reflink clone failed (is $ROOT on btrfs? see docs/dev-stacks.md)"
+    prune_template_binlogs
     used_after="$(df --output=used -B1 "$ROOT" | tail -1)"
 
     local datadir; datadir="$(root_run du -sh /src/stacks/db-template/mysql | cut -f1)"
@@ -418,7 +442,7 @@ cmd_new() {
     # `rm` deliberately keeps accepting such a name, because that is the only way to reap one.
     case "$name" in -*) die "a slice name cannot start with '-' ('$name') - for usage run './stack.sh help'";; esac
 
-    local bots=2 max=4 branch="slice/$name" from="bots" clone_data=0 with_bnet=0 with_client=0 client_display=headless
+    local bots=2 max="" branch="slice/$name" from="bots" clone_data=0 with_bnet=0 with_client=0 client_display=headless
     while [ $# -gt 0 ]; do
         case "$1" in
             --bots)      bots="${2:?}"; shift ;;
@@ -432,6 +456,16 @@ cmd_new() {
             *) die "unknown option for new: $1" ;;
         esac; shift
     done
+    # `--max` defaults to `--bots`, because the number of bots a slice actually runs is
+    # `min(Bot.AutoLogin.Max, enabled roster entries)` (`BotPoolMgr::TargetOnline`,
+    # BotPoolMgr.cpp:606) and the cloned roster carries every live bot enabled - 23 of them - so
+    # the pool target is *Max*, whatever Min says. With the old flat `max=4`, the documented
+    # `--bots 2` default ran 4 bots and `--bots 1` ran 4 as well: the knob a slice agent reaches
+    # for to make a slice lighter did nothing (measured 2026-10-01 on slices `binlogchk` and
+    # `sqlmount`, both created with `bots=1`, both reporting `Bot pool brought 4 of 4 bot(s)
+    # online` - docs/history/slice-dev-speed-2026-10-01.md). Min keeps its own meaning (the floor
+    # at which the pool *creates* bot characters), and an explicit `--max M` still overrides the cap.
+    max="${max:-$bots}"
     case "$client_display" in headless|visible|host|wayland|sway) ;; *) die "--client-display must be headless|visible|host|wayland|sway";; esac
     if [ "$client_display" = wayland ] && [ ! -S "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/${WAYLAND_DISPLAY:-wayland-0}" ]; then
         die "--client-display wayland needs a Wayland session (no socket at ${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/${WAYLAND_DISPLAY:-wayland-0})"
@@ -715,9 +749,14 @@ cmd_list() {
         printf '%-18s %-28s %-10s %-5s %-7s %s\n' "$n" "$br" "$state" "$bots" "$age" "$client"
     done
     if [ -d "$DB_TEMPLATE/mysql" ]; then
-        printf '\ntemplate: %s (revision %s, %s, CoW cost %s KiB)\n' "$DB_TEMPLATE" \
+        # The capture date is the one datum that says whether this template still describes the
+        # branch: a slice clones its `characters` roster from here, so a template older than the
+        # work being sliced is a slice that starts from a stale world (`new` applies the branch's
+        # sql/ at boot, which fixes the schema, never the rows).
+        printf '\ntemplate: %s (revision %s, %s, captured %s, CoW cost %s KiB)\n' "$DB_TEMPLATE" \
             "$(sed -n 's/^revision=//p' "$DB_TEMPLATE/REVISION" 2>/dev/null)" \
             "$(sed -n 's/^datadir=//p' "$DB_TEMPLATE/REVISION" 2>/dev/null)" \
+            "$(sed -n 's/^captured=//p' "$DB_TEMPLATE/REVISION" 2>/dev/null)" \
             "$(sed -n 's/^fs_used_delta_kib=//p' "$DB_TEMPLATE/REVISION" 2>/dev/null)"
     else
         printf '\ntemplate: none (./stack.sh template)\n'

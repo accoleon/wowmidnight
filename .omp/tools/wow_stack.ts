@@ -71,8 +71,14 @@ const factory: CustomToolFactory = (pi) => ({
       .describe("what to do; `list`/`live`/`template` need no slice"),
     slice: pi.zod.string().optional().describe("slice name, as in `./stack.sh list` (required except list/live/template)"),
     // new
-    bots: pi.zod.number().optional().describe("new: bots to auto-login (default 2)"),
-    max: pi.zod.number().optional().describe("new: Bot.AutoLogin.Max"),
+    bots: pi.zod
+      .number()
+      .optional()
+      .describe("new: how many bots the slice runs (default 2) - sets Bot.AutoLogin.Min and .Max"),
+    max: pi.zod
+      .number()
+      .optional()
+      .describe("new: overrides the pool cap (Bot.AutoLogin.Max) alone - the online count is min(max, enabled roster entries)"),
     branch: pi.zod.string().optional().describe("new: branch to base the worktree on (default: bots)"),
     from: pi.zod.string().optional().describe("new: base revision"),
     cloneData: pi.zod.boolean().optional().describe("new: private reflink of data/ instead of sharing it"),

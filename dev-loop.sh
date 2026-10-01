@@ -23,9 +23,10 @@
 #   ./dev-loop.sh --configure     force a cmake (re)configure first (implies --force)
 #   ./dev-loop.sh --force         rebuild even when no input looks newer (a cycle
 #                                 that finds nothing to do is a no-op otherwise)
-#   ./dev-loop.sh --sql           skip the compiler: copy the tree's sql/updates
-#                                 into the container and restart so the auto-updater
-#                                 applies it (same migration preflight as a deploy)
+#   ./dev-loop.sh --sql           skip the compiler: restart so the auto-updater
+#                                 applies the tree's sql/ (the container mounts
+#                                 that tree read-only, nothing is copied; same
+#                                 migration preflight as a C++ deploy)
 #   ./dev-loop.sh --build-only    stop after the build (no deploy, no restart)
 #   ./dev-loop.sh --no-restart    deploy but do not restart the container
 #   ./dev-loop.sh --status        show the builder state
@@ -66,8 +67,9 @@
 #   all 1,617 translation units, measured 2026-09-30) - a seeded build template was
 #   tried and removed; see docs/history/slice-speed-2026-09-30.md.
 # * SQL/config changes do not need any of this: `.reload config` picks up
-#   configs/worldserver.conf, and a `sql/updates` change can be copied into the
-#   container and applied by restarting it (`--sql`). That path runs the same
+#   configs/worldserver.conf, and a `sql/updates` change needs only a restart
+#   (`--sql`) - the container mounts *this* tree's sql/ read-only, so the updater
+#   reads the file at startup and there is nothing to copy. That path runs the same
 #   migration preflight as a C++ deploy (it restarts the worldserver too).
 #
 set -euo pipefail
@@ -498,10 +500,21 @@ migration_preflight() {
     [ -n "${STACK:-}" ] && dbc="wow-$STACK-db"
     docker inspect "$dbc" >/dev/null 2>&1 || return 0
 
-    # (1) does the container see the tree's sql/ at all?
-    if ! docker inspect -f '{{range .Mounts}}{{.Destination}}
-{{end}}' "$ws" 2>/dev/null | grep -qx '/home/circleci/project/sql'; then
-        printf 'error: %s has no mount at /home/circleci/project/sql, so its auto-updater reads the IMAGE'"'"'s sql/ and skips branch migrations (roadmap item 123). Add `./trinitycore/sql:/home/circleci/project/sql:ro` to that service.\n' "$ws" >&2
+    # (1) does the container read *this loop's own tree's* sql/? A mount at the right
+    #     *destination* is not enough - until 2026-10-01 a slice stack mounted the live
+    #     tree's sql/ there, so this check passed while every migration the slice authored
+    #     was invisible (docs/traps.md). Compare the mount's *source* instead.
+    #     A stack created before that fix keeps the old source (bind sources are fixed at
+    #     container-create time) and is refused here rather than deployed into.
+    local ws_sql_src want_sql_src
+    ws_sql_src="$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/home/circleci/project/sql"}}{{.Source}}{{end}}{{end}}' "$ws" 2>/dev/null || true)"
+    want_sql_src="$(readlink -f "$SRC/sql" 2>/dev/null || printf '%s' "$SRC/sql")"
+    if [ -z "$ws_sql_src" ]; then
+        printf 'error: %s has no mount at /home/circleci/project/sql, so its auto-updater reads the IMAGE'"'"'s sql/ and skips branch migrations (roadmap item 123). Add `%s:/home/circleci/project/sql:ro` to that service.\n' "$ws" "$want_sql_src" >&2
+        bad=1
+    elif [ "$(readlink -f "$ws_sql_src" 2>/dev/null || printf '%s' "$ws_sql_src")" != "$want_sql_src" ]; then
+        printf 'error: %s mounts %s at /home/circleci/project/sql, not this loop'"'"'s tree (%s) - its updater would read that other tree and skip every migration this one authors (docs/traps.md). Recreate the stack (./stack.sh rm %s ) so it mounts the right tree.\n' \
+            "$ws" "$ws_sql_src" "$want_sql_src" "${STACK:-<the live stack cannot be in this state>}" >&2
         bad=1
     fi
 
@@ -611,15 +624,22 @@ deploy_sql() {
     log "Deploying sql/ changes into $WORLD_CONTAINER"
     local sql_root="$SRC/sql"
     [ -d "$sql_root" ] || die "no sql tree at $sql_root"
-    # The `--sql` path restarts the worldserver just like a C++ deploy, so it needs the same two
-    # checks: a skipped migration crash-loops the server on the columns the new binary prepares
-    # (roadmap item 123). Refuse before anything is copied.
+    # Nothing to copy. The container mounts *this* tree's sql/ read-only (`docker-compose.yml`
+    # for the live stack, `${STACK_DIR}/tree/sql` for a slice), so the file this tree holds is
+    # already the file the updater reads, and the updater runs at startup. Until 2026-10-01 this
+    # function `docker cp`'d the tree's `sql/updates` into that mount, which the daemon refuses
+    # (`mounted volume is marked read-only`) and which could never have copied anything a slice
+    # needed: the destination *was* a read-only mount of another tree.
+    # The `--sql` path restarts the worldserver just like a C++ deploy, so it needs the same
+    # preflight: a skipped migration crash-loops the server on the columns the new binary
+    # prepares (roadmap item 123). Refuse before the restart.
     migration_preflight
-    docker cp "$sql_root/updates/." "$WORLD_CONTAINER:/home/circleci/project/sql/updates/"
-    printf 'sql/updates copied; the auto-updater applies new/changed files on the next start\n'
-    if [ "$RESTART" = 1 ]; then
-        restart_container "$WORLD_CONTAINER"
+    if [ "$RESTART" != 1 ]; then
+        printf 'restart skipped (--no-restart); the auto-updater applies this tree'"'"'s sql/ on the next start\n'
+        return 0
     fi
+    printf 'sql/ is this container'"'"'s sql/ (a read-only mount of %s); restarting so the updater applies it\n' "$sql_root"
+    restart_container "$WORLD_CONTAINER"
 }
 
 # --- watch ------------------------------------------------------------------

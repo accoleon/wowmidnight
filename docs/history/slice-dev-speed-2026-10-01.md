@@ -1,0 +1,198 @@
+# Slice dev speed, second pass: the start gate and the database's dead weight (2026-10-01)
+
+The measurements behind the 2026-10-01 changes to `stacks/compose.slice.yml`, `stack.sh` and
+`tools/stack/readiness.sh`. Companion to
+[`slice-agent-audit-2026-10-01.md`](slice-agent-audit-2026-10-01.md) (the 97-spawn agent audit, whose
+budget is ~12 min of model round trips against ~12 min of tools, so the container surface is a small
+fraction of a slice's wall clock) and to [`slice-speed-2026-09-30.md`](slice-speed-2026-09-30.md)
+(the `new`/cycle/`rm` budgets and the build template that was implemented, measured and removed).
+
+Host: Ryzen 9 9950X3D, 32 threads, btrfs (`/` and `/home` are one filesystem), NVMe, Docker 29.8.2,
+Compose 5.5.1. Nothing here is current guidance - for that read `AGENTS.md`, `docs/dev-stacks.md`.
+
+## 1. The db health gate was on the critical path of every start
+
+`stack.sh new`/`up` create the worldserver only after the db is healthy
+(`depends_on: db: condition: service_healthy`), and **Docker runs the first health probe a full
+`interval` after the container starts**. With the base file's `interval: 5s` that is ~4 s of pure
+latency per start, however fast mysqld is.
+
+| measurement (this repo's own compose files, a `true`-probed stand-in) | result |
+|---|---|
+| `docker compose up -d`, `interval: 5s` | 5.76 s |
+| the same, `start_interval: 1s` | 1.79 s |
+
+Reproducible; a reflink clone of `stacks/db-template/mysql` answers `mysqladmin ping` in ~1.5 s
+(mysqld's own log: 1.03 s process-start → "ready for connections", XA recovery 1.7 ms, **no redo
+replay** - which is also why `template --with-db-stop` is unnecessary for a btrfs clone).
+
+Landed: the slice db's `healthcheck` gained `start_interval: 1s` (plus an explicit `start_period:
+60s`), with `test`/`timeout`/`retries` inherited - the compose merge is per healthcheck *key*, and
+`docker compose config` renders all five. Steady state is unchanged (one probe every 5 s); only the
+start window is finer.
+
+`stack.sh wait_healthy` watched the same event at a flat 2 s poll; it now uses
+`readiness_poll_interval` from `tools/stack/readiness.sh` - the policy the log gate already carried
+(0.25 s for the first 15 s, 1 s after), so the two gates that hold a start cannot disagree. Verified
+with a fake-`docker` harness on the extracted function text: a probe turning healthy at t+1.2 s is
+seen at **1.28 s vs 2.01 s**. `tools/stack/tests/selftest.sh` passes 5/5.
+
+Effect, at the recorded 117 `new` + 127 `up` calls: `stack.sh new` **19.0 s → ~15 s**, `up` **17.8 s →
+~14 s**.
+
+## 2. 2.9 GB of the 7.0 GB DB template was MySQL's binary log
+
+MySQL 8 enables `log_bin` and `sync_binlog=1` by default (the compose files never turned it off), and
+`binlog_expire_logs_seconds` defaults to **2592000 (30 days)**, so during development the binlogs of
+the *live* datadir never age out: 3.0 GB of `./mysql` on 2026-10-01, 26 files, the newest 446 MB, and
+the template (a reflink snapshot of exactly that) carried all of it - **2.9 GB of its 7.0 GB**.
+
+Nothing in this repo reads a binlog: no replica, no `mysqlbinlog`, no point-in-time recovery (a repo
+wide search finds zero references). It cost a slice two things, both measured on 2026-10-01 with
+`mysql:8.0` and the slice db's exact flags, on two reflink clones of the template (2,000 autocommit
+`INSERT`s of a 2 KiB row, so 2,000 transactions):
+
+| arm | `@@log_bin` | 2,000 commits | per commit | binlog bytes | datadir vs the other arm |
+|---|---|---|---|---|---|
+| slice flags as they were | 1 | 1396 ms | **698 µs** | 4,676,670 | +4,677,632 B |
+| the same + `--skip-log-bin` | 0 | 93 ms | **46 µs** | 0 | - |
+
+Two readings, both exact. **The commit path is 15× faster**: with the slice's
+`innodb-flush-log-at-trx-commit=2` the redo log is deliberately not fsynced per commit, so the
+binlog's `sync_binlog=1` *is* the commit's disk wait - and it is 650 µs of it on this NVMe. And
+**the datadir grows by exactly the binlog bytes**: the two arms differ by 4,677,632 B for 4,676,670 B
+of binlog written, i.e. ~1.17× the row payload, materialized as the clone's own extents. (The two
+arms are the right comparison; absolute `du` of a clone against the template is not - a mysqld's
+first start on a snapshot of a *running* datadir rewrites temp tablespaces and reclaims redo files,
+which is worth ~1.5 GB and has nothing to do with this change.)
+
+Landed:
+
+* `stacks/compose.slice.yml`: the slice db runs `--skip-log-bin`. A disposable per-slice database
+  cannot miss a replication log it has no consumer for; the first start on a binlog-less datadir
+  simply creates `binlog.000001` if `log_bin` is on (verified: both arms of the A/B came up in
+  ~1.9 s).
+* `stack.sh`: `prune_template_binlogs` runs inside `cmd_template`, in the same measured window as the
+  reflink copy, so every future snapshot is pruned at capture. The existing template was pruned in
+  place with the same command (`rm -f .../mysql/binlog.*` via the `COPY_IMAGE` root helper):
+  **7.0G → 4.1G** measured, and the function was then re-run against a re-created `binlog.009999` to
+  prove it removes exactly that and leaves the schemas alone.
+* `stacks/db-template/REVISION` records the pruned figure and the reason (the file is gitignored; it
+  is local data).
+* `stack.sh list` prints the template's **capture date** next to its revision and size: a slice
+  clones its `characters` roster from this snapshot, so "how old is the template" is the question a
+  stale-roster slice (item 238) starts from.
+
+`cmd_template`'s own wiring of the prune is unexercised until someone re-captures the template, which
+quiesces the live stack (~20 s) and is therefore out of scope for a tooling pass - the exact command
+and the function body were run against the real template instead.
+
+## 3. The slice's `sql/` mount named the wrong tree, so a slice could not apply its own migration
+
+`docker-compose.yml` mounts `./trinitycore/sql` at `/home/circleci/project/sql:ro` - correct for the
+live stack, whose loop tree *is* `./trinitycore`. `stacks/compose.slice.yml` copied that line verbatim,
+and a slice's loop tree is `stacks/active/<stack>/tree`, not `./trinitycore`. So the slice's own
+`sql/updates/<db>/master/` was invisible to the slice's own worldserver (`SourceDirectory =
+"/home/circleci/project"`, `configs/worldserver.conf:215`).
+
+Two independent failures followed, both visible without starting anything:
+
+* `docker compose -f docker-compose.yml -f stacks/compose.slice.yml config` resolves that bind's source
+  to `<root>/trinitycore/sql` with `read_only: true` (re-rendered 2026-10-01; it now resolves to
+  `<root>/stacks/active/<stack>/tree/sql`).
+* `dev-loop.sh`'s `--sql` path (and the automatic sql-only cycle) did
+  `docker cp "$SRC/sql/updates/." "$WORLD_CONTAINER:/home/circleci/project/sql/updates/"` - a write
+  into that `:ro` bind. Docker refuses it: **`Error response from daemon: mounted volume is marked
+  read-only`** (reproduced on a throwaway container with a `:ro` bind of the same shape; the live
+  stack's own mount table shows the same `RW=false` for `/home/circleci/project/sql`, so the live
+  stack's `--sql` was refused identically). And it could never have mattered for a slice: the
+  destination *was* a read-only mount of a different tree.
+
+`docs/traps.md` recorded the consequence ("a slice cannot apply its own tree's SQL, so a slice never
+exercises the updater") together with two workarounds - point the slice conf's own `SourceDirectory`
+at a `/logs` symlink mirror, or run the image directly with `--update-databases-only` and the slice's
+tree mounted. Both are gone from the working contract now.
+
+Landed:
+
+* `stacks/compose.slice.yml`: the worldserver mounts `${STACK_DIR}/tree/sql` at
+  `/home/circleci/project/sql:ro` - the tree the slice's binary is built from, which is what the mount
+  comment always claimed it was.
+* `dev-loop.sh`: `deploy_sql` no longer copies anything (the file the tree holds *is* the file the
+  updater reads) - `--sql`/`sqlOnly=true` is `migration_preflight` + `restart_container`, the same
+  restart a C++ deploy ends in. The preflight's check (1) no longer asks "is there a mount at that
+  destination" but "is it a mount of **this loop's** tree": a stack created before this change keeps
+  the old bind (mount sources are fixed at create time) and is now refused with the reason instead of
+  deployed into.
+* `docs/traps.md`: both bullets rewritten (the mirror one marked obsolete), the header's edit list
+  extended to six; `docs/dev-stacks.md` and `.omp/agents/wow_slice.md` carry the new contract.
+
+**Verified** on slice `sqlmount` (2026-10-01, `wow_stack` only): the worldserver's
+`/home/circleci/project/sql` mount source is
+`/home/accoleon/wowmidnight/stacks/active/sqlmount/tree/sql`; a probe migration allocated with
+`wow_sql_migration next` (`2026_10_01_01_characters_slice_own_migration_probe.sql`,
+`CREATE TABLE IF NOT EXISTS slice_own_migration_probe (id INT PRIMARY KEY)`) read **0** rows in
+`information_schema.tables` before and **1** after `op=build sqlOnly=true`; the restart logged
+`>> Applying update "2026_10_01_01_characters_slice_own_migration_probe.sql" 'B2FEF34'…` and
+`>> Applied 1 query. Containing 51 new and 0 archived updates.`, and `characters.updates` carries the
+file's row. No `mounted volume is marked read-only`, no hand-apply, no `SourceDirectory` edit.
+
+## 4. A slice's `--bots` did nothing: the pool target is Max, not Min
+
+`BotPoolMgr::TargetOnline()` is `std::min(_max, CountEnabled())` (`BotPoolMgr.cpp:606`) - the number of
+bots that come online is the *cap*, bounded by the enabled roster - and a slice's roster is the clone's,
+i.e. the live one (~23 enabled). `stack.sh new` wrote `Bot.AutoLogin.Min = N` with `Max = 4`, so:
+
+| `op=new …` | keys written (before) | bots online (before) |
+|---|---|---|
+| `bots=1` | Min 1 / Max 4 | **4** |
+| `bots=2` (the documented default) | Min 2 / Max 4 | **4** |
+| `bots=5` (a five-man party) | Min 5 / Max 4 | **4** |
+
+Measured on the two slices above (`binlogchk` with `bots=2`, `sqlmount` with `bots=1`): both logged
+`Bot pool brought 4 of 4 bot(s) online at startup` and `op=status` read `bots online: 4`. So the knob an
+agent reaches for to make a slice lighter was inert, every slice ran four bots whatever it asked for,
+and `docs/dev-stacks.md`'s "a few (`--bots 2`, default)" was 4.
+
+Landed: `stack.sh new` defaults `--max` to `--bots` - `--bots N` sets Min *and* Max, an explicit
+`--max M` still overrides the cap alone. The default slice therefore runs **2** bots instead of 4 (the
+one intentional behaviour change in this pass; it is what the documentation already claimed), and
+`bots=5` seats five instead of silently seating four. Wording updated in `docs/dev-stacks.md`,
+`.omp/agents/wow_slice.md`, `.omp/tools/wow_stack.ts` and the managed `wow-slice-briefing` skill.
+
+**Verified** on two slices in the same minute (2026-10-01): `op=new slice=botarm1 bots=1` printed
+`bot pool 1/1` / `Bot.AutoLogin.Min = 1` / `Bot.AutoLogin.Max = 1` and then
+`Bot pool brought 1 of 1 bot(s) online at startup` with `op=status` reading `bots online: 1`;
+`op=new slice=botarm2 bots=1 max=3` printed `bot pool 1/3` / `Min = 1` / `Max = 3` and
+`Bot pool brought 3 of 3 bot(s) online at startup` with `bots online: 3` — so `--bots` sets the count
+and an explicit `--max` still overrides the cap alone. Both stacks reaped.
+
+## Checked, no change warranted
+
+* **Container stdout / logging-driver tuning is not a lever.** A worldserver boot writes ~1,250
+  lines / 150 KB; the live stack's steady state is ~10 MB per 35 min for 23 bots. Shrinking the
+  `json-file` `max-size` would actively *risk* the readiness gate, which reads `docker logs --since
+  StartedAt`: a rotation past the boot marker inside one poll interval reads as "never ready" and
+  turns a fast boot into a 240 s false timeout.
+* **The boot itself is real work.** `World initialized` comes after the maps/vmaps/DBCs and after
+  `Bot pool brought N of N bot(s) online at startup`, so `--bots` is inside the gate; the gate is
+  11.5 s of a 16.6 s one-TU cycle. Only server-side loading changes move it (see below).
+
+## Left on the table
+
+* **The live stack's own two changes (live surface - needs the user's call).** `docker-compose.yml`
+  can take the same `start_interval: 1s` (it affects `promote` only), and the **live** db can drop
+  the binlog too: that is the 3.0 GB of real host bytes, the per-commit fsync for a 20-bot fleet, and
+  3 GB off every future `stack.sh template` capture. The slice-side change landed because that file
+  is slice-only; the live file is not a tooling pass's to write.
+* **Client slices default to the expensive display mode.** `wow_stack op=new withClient=true` defaults
+  to `clientDisplay: headless` = Xvfb + X11, measured **110 % of a core** against the `sway` mode's
+  **13 %** (`docs/dev-stacks.md` → Client slice); an agent gets pixels and input in both. Sway needs
+  the host's `/dev/input`, `/run/udev` and the `input` group, so the default is a question for a
+  briefing, not for `stack.sh`.
+* **Anomalous live boot: `>> Loaded 42032 equipment templates in 74059 ms`** (live `Server.log`,
+  2026-09-30 19:22, total boot "1 minutes 23 seconds") against a recorded slice boot of 8 s and 74059 ms
+  for a single in-memory `SELECT` over 42,035 rows (`ObjectMgr::LoadEquipmentTemplates`, one query, no
+  per-row DB access in the loader). Unexplained; the same window's `DBErrors` appender (level 2 =
+  Debug, 10 MB rotation) turned over 3× in 6 minutes with ~300k lines. Needs per-phase timings from a
+  slice's `Server.log` (`grep 'in [0-9]+ ms'`), not from the live one.
