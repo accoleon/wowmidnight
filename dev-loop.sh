@@ -123,7 +123,9 @@ builder_jobs() {
     local busy=0 d m
     # This run's own build directory first (it may be anywhere - BUILD_DIR is an environment knob),
     # then the two canonical locations every other loop uses. Deduplicated, because the live loop's
-    # default BUILD_DIR *is* $ROOT/build/dev-loop.
+    # default BUILD_DIR *is* $ROOT/build/dev-loop. A build under a *custom* BUILD_DIR is therefore
+    # counted among the builds sharing that directory, not in the host-wide count of the canonical
+    # ones - the count is only host-wide for stacks and the live loop, which is what it is for.
     local -a dirs=("$BUILD_DIR" "$ROOT/build/dev-loop" "$ROOT"/stacks/active/*/build)
     local -A seen=()
     for d in "${dirs[@]}"; do
@@ -139,9 +141,10 @@ builder_jobs() {
         done
     done
     # Never zero: this build's own marker is in $BUILD_DIR and is written before this call, so a zero
-    # here means a build directory outside every scanned location (or a marker file the user removed).
-    # The floor keeps the arithmetic honest instead of dividing by zero - measured 2026-10-01 with
-    # BUILD_DIR=/tmp/... , a case the old single-glob shape hit.
+    # here means the marker is missing (a build directory the user cleaned, or a `--reset` racing the
+    # cycle). The floor keeps the arithmetic honest instead of dividing by zero - measured 2026-10-01
+    # with BUILD_DIR=/tmp/... under the old single-glob shape, where the failure surfaced as
+    # "28 / busy : division by 0" and an empty -j.
     [ "$busy" -ge 1 ] || busy=1
     local jobs=$(( 28 / busy ))
     if [ "$jobs" -lt 8 ]; then jobs=8; fi
@@ -889,9 +892,19 @@ if [ "${RESET:-0}" = 1 ]; then
     # every slice a cold first build, so it needs an explicit second flag rather than riding along on
     # a routine reset.
     if [ -d "$BUILD_DIR" ]; then
-        docker run --rm -v "$BUILD_DIR":/build --entrypoint sh "$BUILDER_IMAGE" \
+        # `--user 0`: every file under /build was written by `bexec` (`docker exec -u 0`), so a
+        # throwaway container running as the image's default user (circleci, uid 1001) cannot delete
+        # one of them. Measured 2026-10-01 (A/B on a build dir with root-owned contents): without it
+        # the `find -delete` and the `rmdir` both failed, both were swallowed, and `--reset` reported
+        # success with the whole directory still in place.
+        docker run --rm --user 0 -v "$BUILD_DIR":/build --entrypoint sh "$BUILDER_IMAGE" \
             -c 'find /build -mindepth 1 -delete' >/dev/null 2>&1 || true
-        rmdir "$BUILD_DIR" >/dev/null 2>&1 || true
+        # The directory itself is the user's in every normal case (`ensure_builder` makes it with
+        # `mkdir -p`), so this rmdir succeeds. It cannot when Docker created the path as root - a
+        # *custom* BUILD_DIR that did not exist before the bind mount - under a sticky parent (/tmp):
+        # there only root may unlink it. Say so rather than reporting a clean reset that did not happen.
+        rmdir "$BUILD_DIR" 2>/dev/null \
+            || printf 'note: %s survived --reset (root-created directory?); remove it with: sudo rm -rf %s\n' "$BUILD_DIR" "$BUILD_DIR" >&2
     fi
     if [ "${RESET_CCACHE:-0}" = 1 ]; then
         docker volume rm "$CCACHE_VOLUME" >/dev/null 2>&1 || true
