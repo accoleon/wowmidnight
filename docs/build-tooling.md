@@ -207,6 +207,22 @@ builder container: trinitycore/circle-ci:debian-13-builder-lld, `sleep infinity`
   binary first, so an image built before the change keeps linking with bfd. `BUILDER_CPUSET` overrides
   the cpuset (empty disables it).
 
+* The compile budget is announced, not guessed: each build writes a marker
+  (`tools/build/build-marker.sh` — `<build dir>/.dev-loop-building.<pid>`, carrying the pid and its
+  `/proc/<pid>/stat` start time) **before** it asks `builder_jobs` for `-j`, so two builds starting at
+  the same moment each see the other. The image build announces itself with the same marker
+  (`build-trinitycore.sh`), because its compile runs at `-j$(nproc)` where `builder_jobs` cannot see
+  it. The pid alone is not an identity — the recorded start time is what makes a recycled pid's marker
+  read as stale.
+* `configure_if_needed`'s questions are answered on the **host** where they can be (the source-file
+  fingerprint, the recorded argv sha, whether a cache exists) and the two that genuinely live in the
+  container — its `safe.directory` git config and its compiler's PCH flags — are cached in the build
+  directory against the container id. Measured 2026-10-01: 9 `docker exec` round trips per build-only
+  cycle before, 3 after.
+* The migration preflight is memoized against its own inputs (a hash of `sql/updates` plus the
+  worldserver container's id, `StartedAt` and mount sources), so a deploying cycle that cannot have
+  changed the answer skips two `docker inspect` and up to four mysql client startups. A *failing*
+  preflight never writes the stamp, so a refusal is always re-derived.
 * `/build` is a **host directory, not a docker named volume**: a volume lives under `/var/lib/docker`,
   a different btrfs filesystem on this host, and it does not leave with the stack directory the way
   every other piece of slice state does, so `stack.sh rm` had to know about it. Nothing else depends

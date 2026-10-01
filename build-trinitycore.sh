@@ -57,6 +57,12 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SRC="$ROOT/trinitycore"
 DOCKERFILE="$ROOT/docker/Dockerfile.trinitycore"
 RESOLVER="$ROOT/tools/build/release-source.sh"
+# The build-marker protocol, shared with dev-loop.sh: this build announces itself with the same marker
+# so the dev loops divide the host's compile budget by it too.
+MARKER_LIB="$ROOT/tools/build/build-marker.sh"
+[ -f "$MARKER_LIB" ] || { echo "error: missing $MARKER_LIB (the build-marker protocol)" >&2; exit 1; }
+# shellcheck source=tools/build/build-marker.sh
+source "$MARKER_LIB"
 BUNDLE="$ROOT/framework/bots.bundle"
 IMAGE="${IMAGE:-trinitycore/trinitycore:local}"
 CACHE_ID="wowmidnight-trinity-images"
@@ -236,6 +242,13 @@ if [ "$PRINT_PLAN" = 1 ]; then
     exit 0
 fi
 
+# Announce this build to every dev loop (tools/build/build-marker.sh, the same protocol a cycle uses):
+# the image's own compile runs at -j$(nproc) inside BuildKit, which `builder_jobs` cannot see, so a
+# dev-loop build starting beside it took the full -j28 on top of it (2026-10-01 audit). The marker
+# lives in the live loop's build directory, which is one of the two directories builder_jobs scans.
+IMAGE_BUILD_MARKER="$(build_marker_start "$ROOT/build/dev-loop")"
+trap 'build_marker_stop "$IMAGE_BUILD_MARKER"' EXIT
+
 log "Building image $IMAGE from $MODE source ${SOURCE_SHORT} (build-type=$BUILD_TYPE, jobs=$JOBS, ccache=$USE_CCACHE)"
 if docker buildx version >/dev/null 2>&1; then
     DOCKER_BUILDKIT=1 docker buildx build \
@@ -248,6 +261,10 @@ else
     echo "docker buildx not available; falling back to plain docker build" >&2
     DOCKER_BUILDKIT=0 docker build "${build_args[@]}" "$ROOT"
 fi
+# The compile is over; identity verification below is cheap and must not hold a slot in every dev
+# loop's budget (the EXIT trap still covers a failure before this line).
+build_marker_stop "$IMAGE_BUILD_MARKER"
+IMAGE_BUILD_MARKER=""
 
 log "Built image"
 docker image inspect "$IMAGE" \

@@ -109,31 +109,26 @@ DEPLOY_DIR="${DEPLOY_DIR:-$ROOT/build/deploy}"
 # The divisor counts builds, not containers. It used to count running `-builder` containers, and
 # those were never stopped: an idle builder left by a slice that had finished (or by an agent the
 # 50-minute cap killed) shrank every later build to 8 jobs on a 32-thread host - measured 2026-10-01,
-# a build with 4 builders up got 8 jobs where one with none gets 28. `build` therefore writes a
-# marker into the build directory (its epoch and pid) while `cmake --build` runs and removes it
-# after; the marker's host path is the same directory `build` is using, so a stale marker (a build
-# that was killed) is recognised by its dead pid and ignored. A build with no marker at all still
-# counts as this one build, which is why the floor is 1 and not 0.
+# a build with 4 builders up got 8 jobs where one with none gets 28. So each build announces itself
+# with a marker file in its own build directory (tools/build/build-marker.sh - the protocol, its
+# format and the pid+start-time liveness test live there, shared with the image build), and the
+# budget is what remains after the builds that have announced themselves - this one included, which
+# is why there is no `+ 1`. The marker is written BEFORE this function is called: a budget computed
+# from markers read before the announcement is a budget two same-second builds compute identically
+# (both got -j28, 56 threads on a 32-thread host - the audit's finding).
 # Computed at build time, not at parse time: the count costs a `find`, and `--help`, `--status`,
 # `--reset` and the sql-only path never build. `JOBS=` still overrides it.
 BUILD_MARKER=""
 builder_jobs() {
-    local busy=0 m pid
-    local -a markers=("$ROOT"/build/dev-loop/.dev-loop-building "$ROOT"/stacks/active/*/build/.dev-loop-building)
+    local busy=0 m
+    local -a markers=("$ROOT"/build/dev-loop/.dev-loop-building.* "$ROOT"/stacks/active/*/build/.dev-loop-building.*)
     for m in "${markers[@]}"; do
-        [ -f "$m" ] || continue
-        pid="$(cut -d' ' -f2 "$m" 2>/dev/null)"
-        if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+        if marker_is_live "$m"; then
             busy=$(( busy + 1 ))
-        else
+        elif [ -f "$m" ]; then
             rm -f "$m" 2>/dev/null || true
         fi
     done
-    # This build is one of the builds in flight, and its own marker is written after this call (it
-    # cannot be written before, or a build that never starts would still count). Verified 2026-10-01
-    # on slice `stackverify`: without the +1, two other live markers produced `-j14` while three
-    # compiles were running, i.e. 42 threads on a 32-thread host.
-    busy=$(( busy + 1 ))
     local jobs=$(( 28 / busy ))
     if [ "$jobs" -lt 8 ]; then jobs=8; fi
     printf '%s' "$jobs"
@@ -164,6 +159,15 @@ READINESS_GATE="$ROOT/tools/stack/readiness.sh"
 [ -f "$READINESS_GATE" ] || die "missing $READINESS_GATE (the shared readiness gate)"
 # shellcheck source=tools/stack/readiness.sh
 source "$READINESS_GATE"
+
+# The build-marker protocol (marker_is_live / build_marker_start / build_marker_stop), one
+# implementation shared with build-trinitycore.sh: the image build announces itself with the same
+# marker, because its compile runs at -j$(nproc) inside BuildKit and is otherwise invisible to
+# `builder_jobs`.
+BUILD_MARKER_LIB="$ROOT/tools/build/build-marker.sh"
+[ -f "$BUILD_MARKER_LIB" ] || die "missing $BUILD_MARKER_LIB (the build-marker protocol)"
+# shellcheck source=tools/build/build-marker.sh
+source "$BUILD_MARKER_LIB"
 
 # The knobs cmake-common.sh reads. The dev loop builds a Release tree with ccache
 # and with a build-tree RUNPATH, because it deploys build-tree binaries (see the
@@ -295,6 +299,38 @@ bexec() { docker exec -u 0 -w / "$BUILDER" "$@"; }
 # change keeps linking with bfd instead of dying on `invalid linker name in argument '-fuse-ld=lld'`.
 detect_linker() { bexec sh -c 'command -v ld.lld >/dev/null 2>&1' && printf 'lld'; }
 
+# The builder container's id: the identity the per-container caches in the build directory are keyed
+# on (`safe.directory`'s git config and the compiler's PCH flags both live *inside* the container, so
+# a recreated builder invalidates them). One `docker inspect`, on the configure path only.
+builder_id() { docker inspect -f '{{.Id}}' "$BUILDER" 2>/dev/null; }
+
+# `trinity_pch_flags` needs the container's compiler, but the compiler cannot change without the
+# container being replaced - so the resolved flags are cached in the build directory against the
+# container id, and asking costs one exec per builder instead of one per cycle. "none" is the cached
+# spelling of "no flags" (empty would be indistinguishable from a missing cache entry).
+cached_pch_flags() {
+    local id="$1" file="$BUILD_DIR/.dev-loop-pch-flags" cached_id flags=""
+    if [ -f "$file" ]; then
+        read -r cached_id flags < "$file" || true
+        if [ "$cached_id" = "$id" ] && [ -n "$flags" ]; then
+            [ "$flags" = none ] || printf '%s' "$flags"
+            return 0
+        fi
+    fi
+    flags="$(trinity_pch_flags "$(bexec c++ --version 2>/dev/null | head -1)")"
+    printf '%s %s\n' "$id" "${flags:-none}" > "$file" 2>/dev/null || true
+    printf '%s' "$flags"
+}
+
+# The name-set fingerprint of the globbed trees, computed on the HOST: the source tree is bind-mounted
+# read-only at /src and every path in the hash is relative to it, so `cd "$SRC"` + the same `find`
+# produces exactly the container's bytes. `LC_ALL=C` so the sort is locale-independent (this is the
+# host's value on both sides of the comparison from now on). One exec per cycle saved.
+source_fingerprint() {
+    ( cd "$SRC" && find src cmake CMakeLists.txt -type f -printf '%p\n' 2>/dev/null \
+        | LC_ALL=C sort | sha256sum | cut -d' ' -f1 )
+}
+
 # Where cmake puts each binary in the build tree (RUNTIME_OUTPUT_DIRECTORY is
 # <build>/bin/<config>/bin, so resolve the config directory instead of assuming
 # Release). The dev loop intentionally does not run `cmake --install` (that would
@@ -318,16 +354,32 @@ configure_if_needed() {
     # revision stamp silently falls back to "unknown (Archived)". A worktree also
     # needs the main repository's .git registered, since that is where its
     # commondir lives.
-    local d; for d in /src $(git_extra_mount); do
-        [ -n "$d" ] || continue
-        bexec git config --global --get-all safe.directory 2>/dev/null | grep -qx "$d" \
-            || bexec git config --global --add safe.directory "$d"
-    done
+    # Everything the guard below asks is answered on the HOST where it can be: the build directory is
+    # a host directory, the source tree is a host tree mounted read-only at /src, and every path in
+    # the fingerprint is relative to the source root - so the same `find` on the host produces the
+    # container's bytes. This used to be 5-7 `docker exec` round trips on every cycle; what remains
+    # is one `docker inspect` for the container id, plus the two things that genuinely live inside
+    # the container (its git config and its compiler), each done once per container and cached in the
+    # build directory against that id.
+    local container_id; container_id="$(builder_id)"
+
+    # `safe.directory` lives in the container's /root/.gitconfig, so it is per container: keyed on the
+    # id, this pair of execs runs once per builder instead of twice per cycle. A worktree also needs
+    # the main repository's .git registered, since that is where its commondir lives.
+    if [ "$(cat "$BUILD_DIR/.dev-loop-safe-dirs" 2>/dev/null || true)" != "$container_id" ]; then
+        local d; for d in /src $(git_extra_mount); do
+            [ -n "$d" ] || continue
+            bexec git config --global --get-all safe.directory 2>/dev/null | grep -qx "$d" \
+                || bexec git config --global --add safe.directory "$d"
+        done
+        printf '%s\n' "$container_id" > "$BUILD_DIR/.dev-loop-safe-dirs" 2>/dev/null || true
+    fi
 
     # The configure identity: the PCH flags come from the compiler *inside* the container, and both
     # they and the rest of the argv are part of what makes an object reusable - so they are resolved
-    # before anything is compared against the build directory.
-    TRINITY_PCH_FLAGS="$(trinity_pch_flags "$(bexec c++ --version 2>/dev/null | head -1)")"
+    # before anything is compared against the build directory. Cached against the container id, since
+    # the compiler cannot change without the container being replaced.
+    TRINITY_PCH_FLAGS="$(cached_pch_flags "$container_id")"
     # The linker is part of the configure identity too: switching to the lld builder image changes
     # ARGV_SHA, and that is deliberate - it reconfigures (and wipes) once instead of silently
     # building a tree whose LINKER_FLAGS are not the ones recorded.
@@ -356,10 +408,10 @@ configure_if_needed() {
     # flag says "run cmake again", not "keep objects compiled by a different argv" (a mismatch it
     # would otherwise skip straight past).
     local sources fingerprint recorded recorded_argv have_cache=0
-    fingerprint="$(bexec sh -c 'cd /src && find src cmake CMakeLists.txt -type f -printf "%p\n" 2>/dev/null | sort | sha256sum | cut -d" " -f1')"
-    recorded="$(bexec cat /build/.dev-loop-source-files 2>/dev/null || true)"
-    recorded_argv="$(bexec cat /build/.dev-loop-argv-sha 2>/dev/null || true)"
-    if bexec test -f /build/CMakeCache.txt; then have_cache=1; fi
+    fingerprint="$(source_fingerprint)"
+    recorded="$(cat "$BUILD_DIR/.dev-loop-source-files" 2>/dev/null || true)"
+    recorded_argv="$(cat "$BUILD_DIR/.dev-loop-argv-sha" 2>/dev/null || true)"
+    if [ -f "$BUILD_DIR/CMakeCache.txt" ]; then have_cache=1; fi
 
     if [ "$have_cache" = 1 ] && [ "$ARGV_SHA" != "$recorded_argv" ]; then
         sources="configure identity changed (objects wiped)"
@@ -383,6 +435,9 @@ configure_if_needed() {
     local -a cmake_args=()
     mapfile -t cmake_args < <(trinity_cmake_args)
     bexec cmake -S /src -B /build "${cmake_args[@]}" >/dev/null
+    # Written from inside the container on purpose: the build directory's contents are root-owned
+    # (cmake runs as root in the builder), so the host user can read a marker but not rewrite one.
+    # Only the reads are on the per-cycle path; these two writes happen on a configure.
     bexec sh -c "printf '%s\n' '$fingerprint' > /build/.dev-loop-source-files"
     bexec sh -c "printf '%s\n' '$ARGV_SHA' > /build/.dev-loop-argv-sha"
 }
@@ -397,22 +452,25 @@ build() {
     # containers; an idle `sleep infinity` costs no CPU). `ensure_builder` is a no-op when it is
     # already up, and a no-op for a container whose mounts are this run's.
     ensure_builder
+    # Announce this build *before* asking for a budget (tools/build/build-marker.sh): builder_jobs
+    # divides the CPU budget by the builds in flight, and this marker - in the build directory the
+    # host can see - is what "in flight" means. Written first, so a build asking at the same moment
+    # counts it; removed right after the compile; a marker whose pid is gone (or was recycled into
+    # another process) is stale and cleaned up by builder_jobs. The EXIT trap is the net for a signal
+    # bash can still catch.
+    BUILD_MARKER="$(build_marker_start "$BUILD_DIR")"
+    trap 'build_marker_stop "$BUILD_MARKER"' EXIT
     jobs="${JOBS:-$(builder_jobs)}"
     started=$(date +%s)
 
     log "Building (incremental, -j$jobs)"
-    # Announce this build to every other dev-loop on the host: builder_jobs divides the CPU budget by
-    # the builds in flight, and this marker (epoch + pid, in the build directory the host can see) is
-    # what "in flight" means. Removed right after the compile; a marker whose pid is gone - a build
-    # that was killed - is ignored and cleaned up by builder_jobs.
-    BUILD_MARKER="$BUILD_DIR/.dev-loop-building"
-    mkdir -p "$BUILD_DIR"
-    printf '%s %s\n' "$(date +%s)" "$$" > "$BUILD_MARKER"
     if ! bexec cmake --build /build --target worldserver bnetserver -j"$jobs" -- -k; then
-        rm -f "$BUILD_MARKER"
+        build_marker_stop "$BUILD_MARKER"
+        BUILD_MARKER=""
         return 1
     fi
-    rm -f "$BUILD_MARKER"
+    build_marker_stop "$BUILD_MARKER"
+    BUILD_MARKER=""
 
     ended=$(date +%s)
     printf 'build: %ss\n' "$((ended - started))"
@@ -520,6 +578,18 @@ restart_container() {
 # Called from both deploy paths: deploy() (C++) and deploy_sql() (--sql, and a
 # cycle whose only changed files are sql/) - the --sql path restarts the
 # worldserver too, so a lost migration crashes it exactly the same way.
+
+# The preflight's inputs, as one hash: the tree's `sql/updates` content (a new or renamed file, a
+# reused id) and the worldserver container's identity, start time and mount sources (the *applied*
+# set can only change when the container restarts - the updater runs at startup - and the mount
+# sources are fixed at create time). `%T@` so a rewritten file counts even at the same size.
+preflight_fingerprint() {
+    local ws="$1"
+    { find "$SRC/sql/updates" -type f -printf '%p %s %T@\n' 2>/dev/null | LC_ALL=C sort
+      docker inspect -f '{{.Id}} {{.State.StartedAt}} {{range .Mounts}}{{.Destination}}={{.Source}} {{end}}' "$ws" 2>/dev/null
+    } | sha256sum | cut -d' ' -f1
+}
+
 migration_preflight() {
     local ws dbc db newest newest_id f id dups bad=0 applied
     ws="$(target_container worldserver)"
@@ -527,6 +597,17 @@ migration_preflight() {
     dbc="${DB_CONTAINER:-wowmidnight-db}"
     [ -n "${STACK:-}" ] && dbc="wow-$STACK-db"
     docker inspect "$dbc" >/dev/null 2>&1 || return 0
+
+    # Memoized against those inputs: when nothing has changed since the last *successful* preflight in
+    # this tree, the same report would be produced again, and producing it costs two `docker inspect`
+    # plus up to four mysql client startups on every deploying cycle (2026-10-01 audit). A refusal
+    # never writes the stamp, so a failure is re-derived on the next cycle; a new file, a restart, a
+    # recreated container or an edited migration all change the hash and re-open the gate.
+    local stamp="$DEPLOY_DIR/.migration-preflight" now
+    now="$(preflight_fingerprint "$ws")"
+    if [ -f "$stamp" ] && [ "$(cat "$stamp" 2>/dev/null || true)" = "$now" ]; then
+        return 0
+    fi
 
     # (1) does the container read *this loop's own tree's* sql/? A mount at the right
     #     *destination* is not enough - until 2026-10-01 a slice stack mounted the live
@@ -582,10 +663,15 @@ migration_preflight() {
     done
 
     [ "$bad" = 0 ] || die "the migration preflight failed (roadmap item 123) - fix the sql/updates id or the sql/ mount, then re-run"
+
+    # Record the inputs the passing verdict was derived from, so the next cycle can skip re-deriving
+    # it (see the memoization above). Only a *passing* run writes it.
+    mkdir -p "$DEPLOY_DIR"
+    printf '%s\n' "$now" > "$stamp" 2>/dev/null || true
 }
 
 deploy() {
-    local changed=() bin target hash_built preflighted=0
+    local changed=() bin target hash_built hash_deployed hash_local preflighted=0
     mkdir -p "$DEPLOY_DIR"
 
     for bin in worldserver bnetserver; do
@@ -595,8 +681,13 @@ deploy() {
             continue
         fi
         hash_built="$(built_hash "$bin")"
+        # The container's current binary is asked for once: both the "unchanged" test and the rollback
+        # copy below want it, and each `deployed_hash` is a `docker exec`.
+        hash_deployed="$(deployed_hash "$bin")"
+        hash_local=""
+        if [ -f "$DEPLOY_DIR/$bin" ]; then hash_local="$(md5sum "$DEPLOY_DIR/$bin" | awk '{ print $1 }')"; fi
 
-        if [ "$hash_built" = "$(last_deployed_hash "$bin")" ] && [ "$hash_built" = "$(deployed_hash "$bin")" ]; then
+        if [ "$hash_built" = "$(last_deployed_hash "$bin")" ] && [ "$hash_built" = "$hash_deployed" ]; then
             printf '%s: unchanged\n' "$bin"
             continue
         fi
@@ -612,8 +703,15 @@ deploy() {
         fi
 
         # Keep the current binary next to the new one, so a bad deploy can be
-        # rolled back without rebuilding or touching the image.
-        docker cp "$target:/usr/local/bin/$bin" "$DEPLOY_DIR/$bin.prev" >/dev/null 2>&1 || true
+        # rolled back without rebuilding or touching the image. When the local file *is* the binary
+        # the container is running (its md5 matches the container's) a host `cp` says the same thing
+        # without streaming 47 MB out of the daemon; the `docker cp` stays for the case where it is
+        # not - a container recreated from the image, or a binary replaced by hand.
+        if [ -n "$hash_local" ] && [ "$hash_local" = "$hash_deployed" ]; then
+            cp -f "$DEPLOY_DIR/$bin" "$DEPLOY_DIR/$bin.prev"
+        else
+            docker cp "$target:/usr/local/bin/$bin" "$DEPLOY_DIR/$bin.prev" >/dev/null 2>&1 || true
+        fi
         docker cp "$BUILDER:$(artifact_path "$bin")" "$DEPLOY_DIR/$bin" >/dev/null
         docker cp "$DEPLOY_DIR/$bin" "$target:/usr/local/bin/$bin"
 
@@ -631,12 +729,16 @@ deploy() {
         printf '%s: deployed to %s (%s)\n' "$bin" "$target" "$(numfmt --to=iec "$(stat -c%s "$DEPLOY_DIR/$bin")")"
     done
 
-    # Refresh the runtime libraries too when the build tree has them (96 KB).
+    [ "${#changed[@]}" -gt 0 ] || { printf 'nothing to deploy\n'; return 0; }
+
+    # Refresh the runtime libraries too when the build tree has them (96 KB, two files). Guarded by
+    # "something was actually deployed" - the copy used to run on every cycle including the no-op ones
+    # - and deliberately *not* by a content hash: hashing the build tree costs a `docker exec` and
+    # reading the deployed side costs another, i.e. about what the 96 KB copy costs, so the gate would
+    # be the expensive half.
     if bexec test -d /build/bin/check_install/lib; then
         docker cp "$BUILDER:/build/bin/check_install/lib/." "$WORLD_CONTAINER:/usr/local/lib/" >/dev/null 2>&1 || true
     fi
-
-    [ "${#changed[@]}" -gt 0 ] || { printf 'nothing to deploy\n'; return 0; }
 
     if [ "$RESTART" != 1 ]; then
         printf 'restart skipped (--no-restart); the new binaries are in place\n'
