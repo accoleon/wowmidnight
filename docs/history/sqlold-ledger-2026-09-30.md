@@ -221,5 +221,10 @@ the live container's view of `/home/circleci/project/sql` and the image all lack
 auth 19/19, hotfixes 3/3) with no archived-drift notes; and every deleted file remains recoverable as
 `git show <rev>:sql/old/…`.
 
-Still on disk, deliberately untouched: the **untrimmed 6.48 GB image** (now untagged) and the build
-layer cache — the user's call.
+Disk, as measured at the end of the landing (`docker system df`, `du`): images **13.44 GB → 8.19 GB**
+(the untagged 6.48 GB untrimmed image was reclaimed by BuildKit's own GC — no script here prunes
+images; `5c5457084c9c` no longer resolves), the host tree **~5.5 GB → 1.3 GB**, and the builder cache
+mount's staged tree loses the 4.2 GB `sql/old` on its next `stage-source.sh` run (the checkout removes
+files the revision dropped — selftest case 14). The *layer* cache is 3.34 GB reclaimable via
+`docker buildx prune -f --filter type=regular`, which keeps the persistent `/cache` and ccache mount
+(`docs/build-tooling.md`).
