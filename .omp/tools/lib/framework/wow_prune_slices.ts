@@ -69,14 +69,14 @@ const factory: CustomToolFactory = (pi) => {
     async execute(toolCallId, params, onUpdate, _ctx, signal) {
       const op = params.op ?? "report";
 
-      onUpdate?.({ content: [{ type: "text", text: `wow_prune_slices ${op}` }], details: { phase: "scan" } });
+      onUpdate?.({ content: [{ type: "text", text: `framework prune ${op}` }], details: { phase: "scan" } });
 
       // The subjects `bots` carries: the integration rewrites a slice commit's sha (and can amend
       // it), so the subject is the stable thing to test a kept branch against.
       const botsLog = await git(["log", "--format=%s", "bots"], signal);
       if (botsLog.code !== 0) {
         return {
-          content: [{ type: "text", text: `wow_prune_slices: cannot read \`bots\` (${botsLog.err || botsLog.code})` }],
+          content: [{ type: "text", text: `framework prune: cannot read \`bots\` (${botsLog.err || botsLog.code})` }],
           details: { op, error: "no bots branch" },
         };
       }

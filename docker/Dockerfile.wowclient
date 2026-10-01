@@ -50,7 +50,13 @@ ENV DEBIAN_FRONTEND=noninteractive \
     DISPLAY=:99 \
     LANG=C.UTF-8
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# One apt pass for this stage. `dpkg --add-architecture i386` must precede the single `apt-get
+# update`, so the indexes for both architectures arrive together: three separate updates used to
+# pay three index fetches and three layers. The i386 loader is needed because wine starts 32-bit
+# host helpers (the Steam stub inside the prefix, and wine's own 32-bit services) even for a
+# 64-bit game - without it every wine invocation dies with `/lib/ld-linux.so.2: could not open`
+# before doing anything.
+RUN dpkg --add-architecture i386 && apt-get update && apt-get install -y --no-install-recommends \
     # X server, screenshot capture, input injection; x11vnc is only started in "visible" display mode
     # (the human drives the same Xvfb the agent screenshots - see docs/dev-stacks.md)
     xvfb x11-utils x11-xserver-utils x11-apps xauth xdotool imagemagick ffmpeg x11vnc \
@@ -78,17 +84,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libdbus-1-3 libxcomposite1 libxcursor1 libxi6 libxrandr2 libxinerama1 libxrender1 \
     libxext6 libx11-6 libudev1 libcap2 libsdl2-2.0-0 \
     procps psmisc iproute2 netcat-openbsd ca-certificates tini \
-    && rm -rf /var/lib/apt/lists/* \
+    # the i386 loader wine needs for its 32-bit host helpers (see the RUN's head)
+    libc6:i386 libstdc++6:i386 \
     # audio is optional for a test client (it runs muted by config); tolerant so a renamed
-    # time_t-transition package cannot fail the whole build
-    && (apt-get update && apt-get install -y --no-install-recommends libasound2t64 libpulse0 || true) \
-    && rm -rf /var/lib/apt/lists/*
-
-# wine starts 32-bit host helpers (the Steam stub inside the prefix, and wine's own 32-bit
-# services), so the i386 loader is required even for a 64-bit game: without it every wine
-# invocation dies with `/lib/ld-linux.so.2: could not open` before doing anything.
-RUN dpkg --add-architecture i386 && apt-get update \
-    && apt-get install -y --no-install-recommends libc6:i386 libstdc++6:i386 \
+    # time_t-transition package cannot fail the whole build. It reuses the index fetched above
+    # instead of paying a second `apt-get update`.
+    && (apt-get install -y --no-install-recommends libasound2t64 libpulse0 || true) \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=keyinject /src/keyinject /usr/local/bin/

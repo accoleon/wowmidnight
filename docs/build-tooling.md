@@ -392,6 +392,18 @@ BOTS_REV=<sha not on bots> docker compose build worldserver   # builder refuses 
      deleted file stays in this repository's history (`git show <rev>:sql/old/…`), which is where the
      `docs/history` citations of those paths now resolve.
 
+     Re-measured independently 2026-10-01 (`BuildKit --progress=plain`, tag `:ctxprobe`): the context
+     is **1.32 GB / 3,524 files**, of which **1.26 GB is `trinitycore/.git`**, and the *transfer* is
+     not the cost - **1.9 s cold, 0.0-0.1 s warm**. What the context costs is downstream: any change
+     in it changes the `COPY trinitycore/` layer and therefore invalidates the compile `RUN` with it.
+     The same run re-confirmed the other half of the claim: a re-invoked build with the layer cache
+     intact reports `build-action=incremental / build-reason=up-to-date`, **0 compile units**, in
+     **2.2 s**. (One caveat seen while measuring: the *first* build after a source-mode switch - e.g.
+     after a `--no-framework` build - reconfigures and re-walks every object,
+     `release-build: wiping /cache/build (toolchain-or-config-changed)`; 1,675 compiler invocations in
+     25 s, ~100% ccache hits. That is the reconfigure ping-pong of "Not implemented" #2 below, not a
+     regression.)
+
    The original reading, verbatim: Measured 2026-10-01: `docker history` on the runtime image is
    68.8 MB (`install/bin`) + 98.3 kB (`install/lib`) + **4.42 GB (`install/sql`)** of a 6.48 GB image,
    and 4.2 GB of that `sql` is `trinitycore/sql/old` (20,224 files of per-expansion archives).

@@ -25,14 +25,14 @@ against, so any host holding an upstream clone can fetch it and nothing else is 
   [--check]` rebuilds the image and re-stands the live stack, `finish` returns to `master` (branch
   kept), `log` is the framework's `git log --oneline`, `help` prints the header above.
 - **The two workflows have tools now — use them instead of calling `framework/work.sh integrate|promote` by
-  hand.** `wow_integration` (`.omp/tools/wow_integration.ts`): `report` classifies every `slice/*`
+  hand.** `wow_framework`'s `integration` concern (`.omp/tools/lib/framework/wow_integration.ts`): `report` classifies every `slice/*`
   branch (ready / in flight / already in `bots`), prints the commits an `integrate` would replay, the
   outer repo's stray writes (classified), and the branch tip + the bundle sha + whether the bundle is
   in sync with the branch + the `framework/work.sh check` line; `check` adds a verdict; `integrate`
   replays the *ready* branches (never every branch, which is `framework/work.sh`'s own default) and verifies
   the new branch commit count, that the bundle is in sync again and that it replays onto upstream.
-  `wow_promotion`
-  (`.omp/tools/wow_promotion.ts`): `report`/`check` print the drift triple (branch tip vs the image's
+  `wow_framework`'s `promotion` concern
+  (`.omp/tools/lib/framework/wow_promotion.ts`): `report`/`check` print the drift triple (branch tip vs the image's
   and the live stack's `worldserver --version`), the live ports/bots/`RestartCount`, the `sql/` mount,
   the `Missing name …` scan (a `Bot.*` key the tree reads that `configs/worldserver.conf` does not
   set, with its default, read site and the lines to add) and the migration check implemented by
@@ -124,7 +124,7 @@ wowmidnight/
 │   ├── reference/ # vendored upstream (gm-commands.md)
 │   └── third-party-cores/ # the mines' findings (voidspark/roleplaycore; nokrebcore deleted 2026-09-29)
 ├── third-party-cores/ # read-only reference checkouts (gitignored; never built or shipped; the
-│                     #  wow_update_third_party_cores tool fetches/updates all five)
+│                     #  wow_framework op=cores.pull fetches/updates all five)
 │   ├── RoleplayCore/ # same upstream base
 │   ├── Voidspark/ # Playerbot V2 port
 │   ├── stefalwow/ # Chromie Time port source

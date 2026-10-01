@@ -1,4 +1,5 @@
 import { statSync } from "node:fs";
+import { resolve } from "node:path";
 import type { HookAPI } from "@oh-my-pi/pi-coding-agent/extensibility/hooks";
 
 /**
@@ -7,6 +8,10 @@ import type { HookAPI } from "@oh-my-pi/pi-coding-agent/extensibility/hooks";
  *
  * Two families: the bash rules below (five of them) and the `read` rule that follows them, which
  * refuses a whole-file read of a >100 KB record (`docs/history/`'s archives) without a range.
+ *
+ * Selftest: `.omp/hooks/tests/noise-guard.ts` - `bun run .omp/hooks/tests/noise-guard.ts` from the
+ * repository root. It drives this hook directly (stub `pi`, captured handler, no session, no model)
+ * over the recorded command shapes, which is how the 2026-10-01 path-scoping fix was verified.
  *
  * Why these five (all measured on this repo):
  *   * `grep -r`/`rg` from the repo root walks `client/` (126 GB), `data/` (30 GB) and `logs/`
@@ -24,24 +29,66 @@ import type { HookAPI } from "@oh-my-pi/pi-coding-agent/extensibility/hooks";
  * True when a recursive grep names a path argument that exists relative to the working directory
  * (`grep -rn pat configs/`), i.e. the walk is bounded by that path rather than by the repo root.
  *
- * Until 2026-10-01 rule 1 tested only a directory *allowlist*, so `grep -rn pat configs/` (or
- * `framework/`, `sql/`, `.omp/`) was refused wrongly - hit three times in the audit session, each time
- * costing a retry with the same command. A token must contain `/`, must not be absolute and must not be
- * a flag to count; the `statSync` is what separates a real path from a pattern that happens to contain
- * a slash. A token that does not resolve (a glob, a bad path) leaves the rule as it was: blocked.
+ * Two rounds of false refusals shaped this. Until 2026-10-01 rule 1 tested only a directory
+ * *allowlist*, so `grep -rn pat configs/` (or `framework/`, `sql/`, `.omp/`) was refused wrongly - hit
+ * three times in the audit session, each time costing a retry with the same command. And a path token
+ * was resolved against the harness cwd (the repo root) only, so the ordinary *scoped* form
+ * `cd trinitycore/src/server && grep -rn pat game/Entities/ --include=*.cpp` was refused although the
+ * named path exists. **15 of the 229** recorded scope-blocks of 2026-09-29..10-01 are the two halves
+ * of that: 7 named a path under the `cd` target, and 8 were `cd <dir> && grep -rn pat .` over a
+ * bounded tree (an addon directory, `dev-tools/quest-ledger`, `.omp/skills`).
+ *
+ * A token must contain `/`, must not be absolute and must not be a flag to count; the `statSync` is
+ * what separates a real path from a pattern that happens to contain a slash. A token that does not
+ * resolve (a glob, a bad path) leaves the rule as it was: blocked.
  */
 function hasExplicitPathArg(cmd: string): boolean {
+  const dirs = scopedDirs(cmd);
   for (const raw of cmd.split(/\s+/)) {
     const token = raw.replace(/^['"]|['"]$/g, "");
+    // `.` is the scope itself. It is the protected repo root (the walk this rule exists to stop) when
+    // the command did not `cd` anywhere, and a bounded tree when it did - `scopedDirs` reports a `cd`
+    // to the root as *not* a scope change, so `cd /repo && grep -rn pat .` stays refused.
+    if (token === "." || token === "./") {
+      if (dirs.length > 1) return true;
+      continue;
+    }
     if (!token.includes("/") || token.startsWith("/") || token.startsWith("-")) continue;
-    try {
-      statSync(token);
-      return true;
-    } catch {
-      // not a path on this host - keep looking
+    for (const dir of dirs) {
+      try {
+        statSync(dir === process.cwd() ? token : `${dir}/${token}`);
+        return true;
+      } catch {
+        // not a path in this scope - keep looking
+      }
     }
   }
   return false;
+}
+
+/**
+ * The directories a command's path args are relative to: the harness cwd, plus the target of a `cd`
+ * that precedes the grep.
+ *
+ * Added 2026-10-01; the measurement is in `hasExplicitPathArg`'s doc. Only a `cd` *before* the search
+ * counts (a `cd` after it cannot scope it), and a `cd` to the working directory itself is not a scope
+ * change - that is what keeps the repo-root `.` walk refused.
+ */
+function scopedDirs(cmd: string): string[] {
+  const dirs = [process.cwd()];
+  const searchAt = cmd.search(/\b(?:grep|egrep|fgrep|rg|ag)\b/);
+  const re = /(?:^|[;&|]\s*)cd\s+([^\s&;|]+)\s*&&/g;
+  let m: RegExpExecArray | null;
+  let last: string | undefined;
+  while ((m = re.exec(cmd)) !== null) {
+    if (searchAt !== -1 && m.index > searchAt) break;
+    last = m[1].replace(/^['"]|['"]$/g, "");
+  }
+  if (last !== undefined && last.length > 0) {
+    const target = resolve(process.cwd(), last);
+    if (target !== process.cwd()) dirs.push(target);
+  }
+  return dirs;
 }
 
 const RULES: { test: (cmd: string) => boolean; why: string }[] = [

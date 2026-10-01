@@ -43,7 +43,7 @@ Everything else — every date, measurement and trap — is the original text. E
 - **After editing a workflow tool, load it.** An unparseable `.omp/tools/*.ts` file does not error at the call
   site — it simply **disappears from the `xd://` device list** while its siblings stay, and every `integrate`/
   `check` invocation then fails with something that reads like a mistake in the caller. 2026-09-29: a backtick
-  left unescaped inside a template literal in `wow_integration.ts`'s refusal message made that tool vanish this
+  left unescaped inside a template literal in `lib/framework/wow_integration.ts`'s refusal message made that tool vanish this
   way; the fix is one character, the diagnosis was an hour. **And the device is a snapshot from session start:**
   `xd://<tool>` keeps the module it loaded when the session began, so an edit made *during* a session is
   invisible to its own device (a `check` run through it silently exercises the old code), while a direct
@@ -108,8 +108,8 @@ Everything else — every date, measurement and trap — is the original text. E
   mounted stream** - the tree's `sql/updates/<db>/master/` or the custom `local_sql_fixes/<db>/`, never both:
   the updater scans both, orders them by filename and **aborts the whole update on a duplicate**, which exits
   the worldserver before it can log a line (`Could not update the World database`, then a crash-loop - 2026-09-29:
-  patch 0219's entrance migration written into both streams cost `RestartCount 13`). `wow_promotion` now
-  cross-checks the two streams per database and refuses; write a slice's SQL in its own tree only. **An *edit* to
+  patch 0219's entrance migration written into both streams cost `RestartCount 13`). `wow_framework`'s
+  `promotion` op now cross-checks the two streams per database and refuses; write a slice's SQL in its own tree only. **An *edit* to
   an already-applied migration DOES re-run, and it is not a comment** (measured 2026-09-30, correcting this
   bullet's earlier claim): the updater compares the recorded hash and re-applies a file whose **content
   changed**, so adding a note to `local_sql_fixes/characters/2026_09_25_00…`/`_89`/`_90` re-ran all three at the
@@ -172,7 +172,7 @@ Everything else — every date, measurement and trap — is the original text. E
   had dropped them (see the migration-id trap above). **A stale comment in an applied migration is a
   live edit**; the truth for it belongs here. (b) `slice/swapgate232` and
   `slice/taunt269` were branched from the pre-trim history; they were archived and their refs deleted,
-  because `wow_integration` would otherwise have offered to replay the whole pre-trim framework onto
+  because `wow_framework`'s `integration` op would otherwise have offered to replay the whole pre-trim framework onto
   `bots`. Both the archive and a **`bots-backup`** branch holding the 312-commit pre-trim history were
   then dropped (user, 2026-09-30): the recovery path is *this repo's own history*, where the retired
   series is the parent commit of the packaging landing
@@ -229,7 +229,7 @@ Everything else — every date, measurement and trap — is the original text. E
     printing `Loaded additional config file …` - which is exactly how the first version failed, with a
     `Missing name Bot.Enabled` flood and `Bot.Enabled` silently at its C++ default of 0 (no pool).
   Consequences to keep: `stack.sh new` copies `configs/.` wholesale (so a slice gets `bots.d/`) and
-  tunes the pool size in `bots.conf`; `wow_promotion`'s vocabulary and set-keys scan read both
+  tunes the pool size in `bots.conf`; `wow_framework`'s `promotion` op's vocabulary and set-keys scan read both
   `worldserver.conf` and `bots.d/bots.conf` (point it at the wrong path and every framework key reads as
   unset - it refused a promote with `missing: 120` when this note's path was still `configs/bots.conf`).
 - **The framework's RBAC ids live in `src/server/game/Bots/BotRbac.h`, and "has the client got the
@@ -316,12 +316,12 @@ Everything else — every date, measurement and trap — is the original text. E
   never ancestors of `bots` — so the guard passes, the already-applied commits are picked again, the
   first empty pick stops the sequencer and `trinitycore/` is left with `CHERRY_PICK_HEAD` (verified in
   a scratch repo, 2026-09-29; `git cherry-pick --skip` recovers). Integrate only *ready* branches:
-  `wow_integration report` classifies them, its default replays only those, and a named
+  `wow_framework op=integration.report` classifies them, its default replays only those, and a named
   already-integrated branch is now refused by name.
 - **A `.omp/tools/*.ts` syntax error is silent except for the missing mount.** The harness drops a
   tool that does not parse, so its `xd://` device simply is not in the list (2026-09-29: an unescaped
-  `` `Bot.Dungeon.Wipe*` `` inside a template literal at `wow_integration.ts:371` — the stray-classification
-  commit's own idiom — removed `xd://wow_integration`, and the only runner left is a `pi`-stub script
+  `` `Bot.Dungeon.Wipe*` `` inside a template literal at `lib/framework/wow_integration.ts:371` — the stray-classification
+  commit's own idiom — removed the `xd://wow_framework` `integration` device, and the only runner left is a `pi`-stub script
   that imports the module, which fails on the same parse). Smoke a tool change by *loading* it:
   `bun --input-type=module -e 'import("./.omp/tools/<tool>.ts").then(()=>console.log("loads"),e=>{console.error(e.message);process.exit(1)})'`
   (proven to fail on the broken file with `Expected ',', got 'Bot'` and to print `loads` on the fixed
@@ -332,4 +332,20 @@ Everything else — every date, measurement and trap — is the original text. E
   way: node 24 reports `Expected a semicolon`, bun reports `2 errors building "<file>"`, both fail, and
   both print `loads` on the valid file. Only the parser's message differs, so do not pattern-match the old
   one.
+- **Driving a custom tool from a stub host: raise `maxBuffer`.** A `pi`-stub built on
+  `node:child_process.spawnSync` inherits Bun's **1 MiB** output cap, and the *tool* then reports a
+  misleading failure: `git log --format=%s bots` is **1,048,621 B** on this repo, so
+  `wow_prune_slices op=report` printed `cannot read bots (1)` in the stub while the real harness read
+  the same log without complaint (verified 2026-10-01 by calling `xd://wow_prune_slices op=report`).
+  The real `pi.exec` has no 1 MiB cap, so a harness-only failure is not a tool bug — pass
+  `{ maxBuffer: 64 * 1024 * 1024 }` (or use `Bun.spawn`). Also: under Bun,
+  `node:child_process.spawnSync` reports **`exitCode`**, not `status` (`r.status` is `null`), so a stub
+  that maps `r.status` marks every successful command as failed.
+- **A tool module belongs in `.omp/tools/lib/`, never directly in `.omp/tools/`.** Each `.ts` under a
+  *discovery location* becomes a tool with its own catalogue entry, so splitting a tool into modules
+  must happen one level down: when the four framework tools were merged into `wow_framework`
+  (2026-10-01) their implementations moved to `.omp/tools/lib/framework/`, which is scanned for
+  imports but not for tools (`omp://custom-tools.md`, *Discovery locations*). A module left in
+  `tools/` would keep its own `xd://` device and defeat the merge — and, like any tool, would be
+  auto-enabled into every unrestricted subagent session.
 

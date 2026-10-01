@@ -6,11 +6,18 @@
 #                   stamps the commit/branch out of .git too), so it must travel
 #                   with the sources. ~1.2 GB, the price of an identity that is a
 #                   commit rather than "the files that happened to be there".
-#                   The context is ~5.4 GB in total, and the bulk is NOT .git: it is
-#                   trinitycore/sql (~4.2 GB, of which sql/old is 4.2 GB of
-#                   per-expansion archives - 20,224 of the ~24,000 context files).
-#                   The compiler never reads it, and since 2026-09-30 the runtime
-#                   image does not ship it either (docker/Dockerfile.trinitycore
+#                   Measured 2026-10-01 on a `bots` checkout: the context is
+#                   1.32 GB and 95% of it is this .git (1.26 GB) - the other
+#                   63.4 MB are 3,524 source files. `sql/old` left the revision on
+#                   `bots` (`e05df5879dd9`), so there is nothing large left to
+#                   exclude from the transport. What still needs excluding is a
+#                   checkout that carries paths the *daemon* must not receive - a
+#                   vanilla build stages `origin/master`, which still has `sql/old`
+#                   (20,224 files, 4.2 GB); that is what
+#                   tools/build/context-excludes.txt is for. Its list is currently
+#                   empty; the machinery stays for the next such path.
+#                   The compiler reads none of it, and since 2026-09-30 the runtime
+#                   image does not ship sql/old either (docker/Dockerfile.trinitycore
 #                   drops install/sql/old; that layer was 4.42 GB of a 6.48 GB
 #                   image) - see docs/build-tooling.md.
 #   ./tools/build   the build helpers: the shared CMake configuration, the source

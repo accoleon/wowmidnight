@@ -1,7 +1,7 @@
 /**
  * The one place that decides whether a live-surface mutation may be driven from the session that is
- * calling: `wow_integration op=integrate` writes the `bots` branch, and `wow_promotion op=promote`
- * rebuilds the image and re-stands the LIVE stack. Both belong to the main session alone -
+ * calling: `wow_framework op=integration.integrate` writes the `bots` branch, and
+ * `op=promotion.promote` rebuilds the image and re-stands the LIVE stack. Both belong to the main session alone -
  * `AGENTS.md`, *Safety contract* #4: "no `work.sh integrate|promote` as a side effect of another task" -
  * while a slice owns `stacks/active/<slice>/` and hands its branch back through `yield`.
  *
@@ -45,15 +45,13 @@ type ExecApi = {
 };
 
 /**
- * @returns the refusal text when `op` is a live-surface mutation called from a subagent session, else
- *          `undefined` (the call may proceed).
+ * The agent type of the session a tool is running in, or `undefined` for a top-level session.
+ *
+ * Split out of `subagentLiveRefusal` on 2026-10-01, when `wow_live` needed the same question answered
+ * for a different reason (the live stack is the main session's to drive). The signal is the same one
+ * the live-op guard has always used; there is no second way to ask it.
  */
-export async function subagentLiveRefusal(
-  pi: ExecApi,
-  sessionManager: unknown,
-  op: string,
-): Promise<string | undefined> {
-  if (LIVE_OP[op] !== true) return undefined;
+export async function subagentName(pi: ExecApi, sessionManager: unknown): Promise<string | undefined> {
   const getFile = (sessionManager as SessionFileCarrier | undefined)?.getSessionFile;
   if (typeof getFile !== "function") return undefined;
   let file: unknown;
@@ -76,13 +74,28 @@ export async function subagentLiveRefusal(
     }
     if (record.type !== "session_init") continue;
     if (typeof record.agent !== "string" || record.agent.length === 0) return undefined;
-    return (
-      `\`${op}\` is a live-surface mutation and this tool is running in the **${record.agent}** subagent ` +
-      `session, which owns one slice and nothing else. Integration and promotion are serial and belong ` +
-      `to the main session (\`AGENTS.md\`, *Safety contract* #4); hand work back with \`yield\` instead - ` +
-      `commit inside \`stacks/active/<slice>/tree\` and let the main agent replay the branch. ` +
-      `\`op=report\` and \`op=check\` stay available here.`
-    );
+    return record.agent;
   }
   return undefined;
+}
+
+/**
+ * @returns the refusal text when `op` is a live-surface mutation called from a subagent session, else
+ *          `undefined` (the call may proceed).
+ */
+export async function subagentLiveRefusal(
+  pi: ExecApi,
+  sessionManager: unknown,
+  op: string,
+): Promise<string | undefined> {
+  if (LIVE_OP[op] !== true) return undefined;
+  const agent = await subagentName(pi, sessionManager);
+  if (agent === undefined) return undefined;
+  return (
+    `\`${op}\` is a live-surface mutation and this tool is running in the **${agent}** subagent ` +
+    `session, which owns one slice and nothing else. Integration and promotion are serial and belong ` +
+    `to the main session (\`AGENTS.md\`, *Safety contract* #4); hand work back with \`yield\` instead - ` +
+    `commit inside \`stacks/active/<slice>/tree\` and let the main agent replay the branch. ` +
+    `\`op=report\` and \`op=check\` stay available here.`
+  );
 }

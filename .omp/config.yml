@@ -8,8 +8,7 @@
 #   wow_slice - the `wow_slice` task agent (.omp/agents/wow_slice.md), renamed from `slice` on
 #            2026-09-29 so the agent's name cannot be confused with the noun (a slice stack), and to
 #            the underscore form on 2026-10-01 so every agent and tool id in this project reads the
-#            same way (`wow_stack`, `wow_client`, `wow_db2`, `wow_integration`, `wow_promotion`,
-#            `wow_prune_slices`, `wow_sql_migration`, `wow_update_third_party_cores`). Slice
+#            same way (`wow_stack`, `wow_client`, `wow_db2`, `wow_sql_migration`, `wow_framework`). Slice
 #            work is mechanical: stand the stack
 #            up, edit the worktree, build, read bounded logs, commit, tear down. Flash at `low` is
 #            what that costs least while still following the checklist; a slice that turns into real
@@ -76,7 +75,7 @@ task:
   # worktree of the *trinitycore* repo) and where two concurrent writers otherwise clobber hunks in the
   # single shared checkout. `.omp/tools/*.ts` is deliberately **excluded**: a broken workflow tool does
   # not error at the call site, it silently drops its `xd://` device (an unescaped backtick in
-  # `wow_integration.ts` cost an hour on 2026-09-29), so those stay main-session-only. `apply: false` is
+  # `lib/framework/wow_integration.ts` cost an hour on 2026-09-29), so those stay main-session-only. `apply: false` is
   # deliberate too: nothing an isolated agent produces touches the checkout by itself - the patch is
   # reviewed, in keeping with the integrate → publish → promote gates. Never used for slice work: slices
   # already own a worktree, a reflinked `characters` DB and portless containers, which isolation cannot
@@ -84,9 +83,16 @@ task:
   #
   # **MEASURED 2026-09-30 (the round-G trial and its two retests): `isolated: true` does not work in
   # this checkout yet** — see the `isolation.backend` block below the `task:` block for the three
-  # attempts, the exact FICLONE error and the two real fixes (both outside a config edit). Until one of
-  # them lands: do not spawn `isolated: true`, and keep the hand rule for `tools/**`/`dev-tools/**`
-  # (a subagent that needs such a change hands back a diff instead of editing the shared checkout).
+  # attempts, the exact FICLONE error and the two real fixes (both outside a config edit). **Decided
+  # 2026-10-01 (round 2 of the build-tooling audit, verbatim: *"Add a `wow_isolate` tool"*): the
+  # backend stays off and the isolation a worker gets is `wow_isolate`** - a `git worktree` of this
+  # repo at `.omp/worktrees/<slug>`, measured 30 ms / 13 MB / 355 tracked files, because it carries
+  # the commit and no ignored tree at all. The copy backend cannot be fixed from here (omp is a
+  # compiled ELF, `sudo -n` is unavailable, and moving the runtime trees behind symlinks would alias
+  # the live datadir through `stack.sh`'s `cp -a` clone sites). So: do not spawn `isolated: true`; a
+  # worker that must not touch the shared checkout gets one from `wow_isolate op=create name=<slug>`
+  # (it edits `tools/**`, `dev-tools/**`, `docs/**`, `.omp/**` and runs the checks that need no
+  # runtime), and a worker that needs no edit at all hands back a diff as before.
   isolation:
     enabled: true
     merge: patch
@@ -113,7 +119,11 @@ task:
 # `usermod -aG adm accoleon` — but the copy then still walks ~165 GB of ignored trees per spawn), or
 # move the runtime trees out of the checkout and mount them where the compose files expect them.
 # Until one of those lands, treat `isolated: true` as unavailable and keep the hand rule for
-# `tools/**`/`dev-tools/**` (a subagent that needs such a change hands back a diff).
+# `tools/**`/`dev-tools/**`. **2026-10-01 (round 2 of the build-tooling audit): the isolation a worker
+# gets instead is `wow_isolate`** (`.omp/tools/wow_isolate.ts`) - a `git worktree` of this repository,
+# 30 ms / 13 MB / 355 tracked files, holding the commit and no ignored tree: exactly the ~165 GB the
+# copy backend cannot skip. Its worktree is a source-edit surface, not a runnable stack (a worker that
+# needs a real server run is a `wow_slice` job).
 isolation:
   backend: overlayfs
 
@@ -151,18 +161,77 @@ autolearn:
 
 # Long sessions: save the generated handoff document to markdown, where this repo's own handoff
 # record lives (`docs/history/roadmap-handoffs.md`).
+#
+# `thresholdTokens` (added 2026-10-01). Unset, `thresholdPercent`/`thresholdTokens` are both -1,
+# which is legacy reserve-based behaviour - and against `deepseek-flash`'s **1M** window that meant
+# compaction effectively never fired before ~750k. Measured over the provider's whole history
+# (`.omp/../stats.db`, 40,408 requests, 8.81B prompt tokens):
+#   avg prompt 218k, median 190k, p90 420k, p99 753k, max 850k.
+#   requests over 100k = 76% of them, holding 94% of all prompt tokens;
+#   capping every prompt at 150k would remove 43% of prompt tokens, at 200k 31%, at 300k 15%.
+# Prompt tokens are ~60% of the bill (cache-read $30.64 = 46% + cache-miss $9.46 = 14% of $67.30),
+# so this is the only large lever left: caching is already at 98.5% hit and `cost_no_cache_input`
+# shows the cache is worth 96% ($1,649.61 -> $67.30). 250k is the compromise - it keeps long
+# slice/roadmap work legible while deleting the 400k+ tail. The tradeoff is real: compaction costs
+# one summarisation call and discards older detail, so re-derive the number from
+# `~/.omp/agent/ds-cache-stats.jsonl` (per-request `cacheRead`/`input`) after a week rather than
+# trusting this estimate. Signal that it is too tight: rising cache-miss tokens from re-reading
+# files the summary dropped.
 compaction:
   handoffSaveToDisk: true
+  thresholdTokens: 250000
+
+# Cross-provider fallback (added 2026-10-01, the same audit). `retry.fallbackChains` defined only
+# `web`, so a `deepseek` 5xx/429 had no escape: `retry.modelFallback` was true but nothing to fall
+# back *to*, and the run just burned `maxRetries: 10` on the same endpoint. Tier-2 here is the
+# ChatGPT Plus subscription already authed in `agent.db` (`openai-codex` oauth), so the fallback is
+# free at the margin instead of paying a second API. Deliberately **not** OpenRouter: it charges
+# 5.5% on credits / 5% on BYOK and gives no passthrough guarantee for DeepSeek's 50% off-peak
+# schedule, so it is the wrong tool for cost - only for provider reach.
+#
+# **DeepInfra-as-peak-overflow: researched 2026-10-01, rejected on measurement.** The idea was a
+# shell wrapper that picks a `--config` overlay by UTC clock and sends peak-hour traffic to a
+# DeepInfra `deepinfra/deepseek-ai/DeepSeek-V4.1-Flash` entry (Flex tier, `compat.extraBody:
+# {service_tier: flex}`). The mechanism works - `--config` outranks this file and was verified live
+# (`omp models --config <overlay with disabledProviders:[deepseek]>` drops the provider) - but the
+# economics do not. DeepInfra Flex is $0.16 / $0.0048 / $0.48 per M (miss / cache-hit / output) vs
+# DeepSeek off-peak $0.15 / $0.003 / $0.60, so Flex **loses on the dominant cache-hit line and
+# never beats off-peak**. Replayed over the provider's own history (stats.db, 39,444 flash requests,
+# 8.57B cache-hit tokens at h=99.4%): actual $64.74, all-off-peak $56.14, **Flex $67.47**, Standard
+# $84.34, Priority $126.51. Restricted to just the peak-window traffic it targets (5,789 requests):
+# peak $17.21, **shifting it off-peak $8.60**, Flex $10.61 - so Flex loses to a free scheduling
+# change by 23%. It also queues up to 10 minutes and can return 429, which is fatal for a
+# median-135-call sequential agent loop. **Use the off-peak calendar instead.** Windows, if the
+# no-config route is ever wanted: peak is Mon-Fri 01:00-04:00 and 06:00-10:00 UTC = 18:00-21:00 and
+# 23:00-03:00 PDT; everything else, plus weekends and Chinese public holidays, is half rate (omp's
+# catalog models only weekday+minute, so it shows `↑` through e.g. the 2026-10-01..07 golden week
+# while DeepSeek actually bills `↓`).
+retry:
+  fallbackChains:
+    "deepseek/*":
+      - openai-codex/gpt-6-luna
 
 # Checkpoint/rewind: insurance for a session that edits a gitignored tree or the live confs.
 checkpoint:
   enabled: true
 
-# Inline the three most-used project tools' schemas in the system prompt (saves a `read xd://…` round
+# Inline the most-used project tools' schemas in the system prompt (saves a `read xd://…` round
 # trip each session); `xdevInlineDevices` applies in this mode, hence "builtins" rather than "catalog".
+# `wow_live` joined 2026-10-01 (the audit that created it): the live stack was the only surface with no
+# tool, and `bash` reached it for ~15% of the main session's calls.
 tools:
   xdevDocs: "builtins"
-  xdevInlineDevices: ["wow_stack", "wow_db2", "wow_client"]
+  xdevInlineDevices: ["wow_live", "wow_stack", "wow_db2", "wow_client"]
+
+# The edit wire contract. DeepSeek is in the harness's model-family fallback list, so the default
+# `hashline` mode resolves to `replace` here (`omp://tools/edit.md`) - ONE hunk per call, which is why
+# agents routed around it: 690 recorded `python3 - <<PY` calls in the 2026-09-29..10-01 window, 232 of
+# them writing files (92 ROADMAP.md, 39 client.sh, 33 AGENTS.md). `apply_patch` carries multiple files
+# and hunks in one call. Decided 2026-10-01 ("flip it and measure on one file") - the measurement is the
+# `docs/history/` note for this change; revert this line if the mode turns out to be less reliable for
+# this model.
+edit:
+  mode: apply_patch
 
 # Deliberately NOT enabled (rationale kept from the earlier configuration):
 #   browser        - no Chromium surface in this project's verification loop; the game client is

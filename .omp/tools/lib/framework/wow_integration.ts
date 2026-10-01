@@ -34,7 +34,7 @@
 
 import type { CustomToolFactory } from "@oh-my-pi/pi-coding-agent";
 
-import { subagentLiveRefusal } from "./lib/subagent_guard.ts";
+import { subagentLiveRefusal } from "../subagent_guard.ts";
 
 /// The shared implementation - the same file `framework/work.sh` runs. It is plain ESM with no omp
 /// imports, so it is invoked as a subprocess (bun, 2026-10-01 - it was node) rather than imported: one
@@ -127,7 +127,7 @@ const factory: CustomToolFactory = (pi) => {
         };
       }
 
-      onUpdate?.({ content: [{ type: "text", text: `wow_integration ${op}` }], details: { phase: "scan" } });
+      onUpdate?.({ content: [{ type: "text", text: `framework integration ${op}` }], details: { phase: "scan" } });
 
       const flags = ["integration"];
       if (params.diagnostics) flags.push("--diagnostics");
@@ -138,13 +138,13 @@ const factory: CustomToolFactory = (pi) => {
       const g = await runGuards(flags, signal);
       if (!g.payload) {
         return {
-          content: [{ type: "text", text: `wow_integration: ${g.error}` }],
+          content: [{ type: "text", text: `framework integration: ${g.error}` }],
           details: { op, error: g.error, stdout: g.raw, stderr: g.err },
           isError: true,
         };
       }
       const p = g.payload;
-      const lines = [`wow_integration ${op}`, "", ...(p.report ?? [])];
+      const lines = [`framework integration ${op}`, "", ...(p.report ?? [])];
       const targets = p.targets ?? [];
       const details = {
         op,
@@ -250,7 +250,7 @@ const factory: CustomToolFactory = (pi) => {
       lines.push(
         "",
         "next: commit the exported bundle (framework/bots.bundle) and the records in the outer repo,",
-        "      then `wow_promotion check`, then `wow_promotion promote`.",
+        "      then `wow_framework op=promotion.check`, then `wow_framework op=promotion.promote`.",
         "",
         ...(a.commands ?? []).map((c) => `$ ${c}`),
       );

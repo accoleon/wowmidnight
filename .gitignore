@@ -14,6 +14,14 @@ __pycache__/
 *.pyc
 
 # ---------------------------------------------------------------------------
+# Isolated worktrees for workers (`wow_isolate`, .omp/tools/wow_isolate.ts)
+# ---------------------------------------------------------------------------
+# One per worker: a `git worktree` of THIS repo on branch `isolate/<slug>`, 13 MB / 355 tracked
+# files, carrying no ignored tree. Reaped by the tool (`op=remove`); the rule keeps a stray one out
+# of `git add -A`.
+/.omp/worktrees/
+
+# ---------------------------------------------------------------------------
 # Large generated / third-party / runtime data (not source)
 # ---------------------------------------------------------------------------
 # The rotation DSL importers' never-overwrite-a-tuned-file siblings

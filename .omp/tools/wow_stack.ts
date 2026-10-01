@@ -15,38 +15,7 @@ import type { CustomToolFactory } from "@oh-my-pi/pi-coding-agent";
  *     *live* stack, which a slice worker must never do.
  */
 
-/** Single-quote a string for a POSIX shell. */
-function shq(s: string): string {
-  return `'${s.replace(/'/g, `'\\''`)}'`;
-}
-
-/** Strip ANSI escapes (the worldserver console is a full-screen tty) and CRs. */
-function clean(s: string): string {
-  // eslint-disable-next-line no-control-regex
-  return s.replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, "").replace(/\r/g, "");
-}
-
-/** Split a regex on its top-level alternatives (`a|b|c`, not `(a|b)|c`), for per-pattern counts. */
-function topLevelAlternatives(pattern: string, cap = 10): string[] {
-  const parts: string[] = [];
-  let depth = 0;
-  let escaped = false;
-  let start = 0;
-  for (let i = 0; i < pattern.length; i++) {
-    const ch = pattern[i];
-    if (escaped) { escaped = false; continue; }
-    if (ch === "\\") { escaped = true; continue; }
-    if (ch === "(") depth++;
-    else if (ch === ")") depth--;
-    else if (ch === "|" && depth === 0) {
-      parts.push(pattern.slice(start, i));
-      start = i + 1;
-    }
-  }
-  parts.push(pattern.slice(start));
-  const nonEmpty = parts.filter((p) => p.length > 0);
-  return nonEmpty.length > 1 && nonEmpty.length <= cap ? nonEmpty : [];
-}
+import { clean, consoleCommand, grepLog, stripMysqlNoise } from "./lib/observe.ts";
 
 const factory: CustomToolFactory = (pi) => ({
   name: "wow_stack",
@@ -124,7 +93,13 @@ const factory: CustomToolFactory = (pi) => ({
       .enum(["characters", "world", "auth", "hotfixes"])
       .optional()
       .describe("db: which database to run in (default characters)"),
-    query: pi.zod.string().optional().describe("db: the SQL to run (one string)"),
+    query: pi.zod
+      .string()
+      .optional()
+      .describe(
+        "db: the SQL to run - one string holding any number of `;`-separated statements; `database` picks " +
+          "the default schema, and fully-qualified names (`world.creature`) read across databases",
+      ),
     args: pi.zod.array(pi.zod.string()).optional().describe("exec: the command line inside the worldserver container"),
     // rm / template
     keepBranch: pi.zod.boolean().optional().describe("rm: keep the slice branch"),
@@ -213,6 +188,7 @@ const factory: CustomToolFactory = (pi) => ({
         if (!params.query) throw new Error("wow_stack db needs `query` (the SQL string)");
         // stack.sh db runs `mysql -e <sql>` with no default database, so select one first.
         res = await run("./stack.sh", ["db", slice!, `USE \`${params.database ?? "characters"}\`; ${params.query}`]);
+        res = { code: res.code, output: stripMysqlNoise(res.output) };
         break;
 
       case "exec":
@@ -239,22 +215,15 @@ const factory: CustomToolFactory = (pi) => ({
             res = { code: r.code, output: clean(`${r.stdout ?? ""}${r.stderr ?? ""}`).trim() };
             break;
           }
-          if (match === "count") {
-            const alts = topLevelAlternatives(params.grep);
-            const patterns = alts.length ? alts : [params.grep];
-            const script =
-              `f=${shq(file)}; ` +
-              patterns.map((p) => `printf '%s\\t%s\\n' "$(grep -acE -e ${shq(p)} "$f" || true)" ${shq(p)}`).join("; ");
-            const r = await pi.exec("bash", ["-c", script], { cwd: pi.cwd, signal });
-            res = { code: r.code, output: clean(`${r.stdout ?? ""}${r.stderr ?? ""}`).trim() };
-            break;
-          }
-          const keep = match === "head" ? `head -n ${lines}` : `tail -n ${lines}`;
-          const r = await pi.exec("bash", ["-c", `grep -aE -e ${shq(params.grep)} ${shq(file)} | ${keep}`], {
+          res = await grepLog({
+            exec: (f, a, o) => pi.exec(f, a, o),
             cwd: pi.cwd,
             signal,
+            file,
+            pattern: params.grep,
+            lines,
+            match,
           });
-          res = { code: r.code, output: clean(`${r.stdout ?? ""}${r.stderr ?? ""}`).trim() };
           break;
         }
         // A container's own stdout (db/bnetserver/client): no host file to scan, so `docker logs`
@@ -282,44 +251,17 @@ const factory: CustomToolFactory = (pi) => ({
       case "console": {
         if (!params.command) throw new Error("wow_stack console needs `command` (one console line)");
         const secs = Math.min(Math.max(params.wait ?? 8, 1), 300);
-        // The worldserver console is the container's stdin, so the repo's idiom is: pipe the line
-        // into a pty running `docker attach`. `attach` never returns on EOF, so this used to pay the
-        // whole `wait` on every call (662 recorded calls, 10.0 s median) - the answer is usually
-        // there in under a second. Watch the pty's output instead and stop once it has gone quiet:
-        // the watchdog kills the `script` process (NOT the attach: `docker attach` proxies signals
-        // to the container, so SIGKILL - which cannot be proxied - is used, and even that only ever
-        // reaches `script`, whose death closes the pty exactly as today's `timeout` does).
-        const script =
-          `OUT=$(mktemp); ` +
-          `printf '%s\\n' ${shq(params.command)} | timeout -s KILL ${secs} script -qec ` +
-          `${shq(`docker attach wow-${slice!}-worldserver`)} /dev/null > "$OUT" 2>&1 & ` +
-          `pid=$!; prev=-1; idle=0; ` +
-          `while kill -0 "$pid" 2>/dev/null; do ` +
-          `sleep 0.3; cur=$(stat -c%s "$OUT" 2>/dev/null || echo 0); ` +
-          `if [ "$cur" -gt 0 ]; then ` +
-          `if [ "$cur" = "$prev" ]; then idle=$((idle+1)); else idle=0; fi; ` +
-          `if [ "$idle" -ge 4 ]; then kill -KILL "$pid" 2>/dev/null || true; break; fi; ` +
-          `fi; prev="$cur"; done; ` +
-          `wait "$pid" 2>/dev/null || true; cat "$OUT"; rm -f "$OUT"`;
-        const r = await pi.exec("bash", ["-c", script], { cwd: pi.cwd, signal });
+        // The pty watchdog and the `TC> ` frame stripping are lib/observe.ts's - one implementation,
+        // shared with the live stack's `wow_live`.
+        res = await consoleCommand({
+          exec: (f, a, o) => pi.exec(f, a, o),
+          cwd: pi.cwd,
+          signal,
+          container: `wow-${slice!}-worldserver`,
+          command: params.command,
+          secs,
+        });
         timedOut = false;
-        const outLines = clean(`${r.stdout ?? ""}${r.stderr ?? ""}`)
-          .split("\n")
-          .filter((l) => l.trim() !== "")
-          .filter((l) => !/Session terminated, killing shell|\.\.\.killed\./.test(l));
-        // The console echoes the piped line back and reprints its `TC> ` prompt after the answer
-        // (observed 2026-10-01 on slice `stackverify`: `TC> server info` first, two bare `TC>` lines
-        // last). Neither is the command's output - drop the leading echo (with or without the prompt
-        // prefix, since printf and script each echo it) and the trailing bare prompts.
-        while (outLines.length && outLines[0].replace(/^\s*TC>\s*/, "").trim() === params.command.trim()) {
-          outLines.shift();
-        }
-        while (outLines.length && /^\s*TC>\s*$/.test(outLines[outLines.length - 1])) outLines.pop();
-        // The worldserver prints its prompt and the answer with no separator, so the first surviving
-        // line still carries it - `TC> TrinityCore rev. …` (measured 2026-10-01, five fresh-process
-        // runs). Strip that one prefix; anything after it is the command's own output.
-        if (outLines.length) outLines[0] = outLines[0].replace(/^\s*TC>\s?/, "");
-        res = { code: r.code, output: outLines.join("\n") };
         break;
       }
 

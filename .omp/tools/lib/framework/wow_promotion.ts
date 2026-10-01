@@ -34,7 +34,7 @@
 
 import type { CustomToolFactory } from "@oh-my-pi/pi-coding-agent";
 
-import { subagentLiveRefusal } from "./lib/subagent_guard.ts";
+import { subagentLiveRefusal } from "../subagent_guard.ts";
 
 const GUARDS = "framework/lib/guards.mjs";
 // The guards' runtime (2026-10-01 - it was node): `framework/work.sh` resolves bun through PATH and then
@@ -146,7 +146,7 @@ const factory: CustomToolFactory = (pi) => {
         };
       }
 
-      onUpdate?.({ content: [{ type: "text", text: `wow_promotion ${op}` }], details: { phase: "scan" } });
+      onUpdate?.({ content: [{ type: "text", text: `framework promotion ${op}` }], details: { phase: "scan" } });
 
       const flags = ["promotion"];
       if (params.diagnostics) flags.push("--diagnostics");
@@ -155,13 +155,13 @@ const factory: CustomToolFactory = (pi) => {
       const g = await runGuards(flags, signal);
       if (!g.payload) {
         return {
-          content: [{ type: "text", text: `wow_promotion: ${g.error}` }],
+          content: [{ type: "text", text: `framework promotion: ${g.error}` }],
           details: { op, error: g.error, stdout: g.raw, stderr: g.err },
           isError: true,
         };
       }
       const p = g.payload;
-      const lines = [`wow_promotion ${op}`, "", ...(p.report ?? [])];
+      const lines = [`framework promotion ${op}`, "", ...(p.report ?? [])];
       const details = {
         op,
         verdict: p.verdict,
@@ -270,7 +270,7 @@ const factory: CustomToolFactory = (pi) => {
         ...(a.warnings ?? []).map((w) => `  WARNING      : ${w}`),
         "",
         "next: if the live stack is as expected, commit the records in the outer repo",
-        "      (`wow_prune_slices` reaps the slice branches whose work is now in).",
+        "      (`wow_framework op=prune.report` reaps the slice branches whose work is now in).",
         "",
         ...(a.commands ?? []).map((c) => `$ ${c}`),
       );

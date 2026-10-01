@@ -112,7 +112,7 @@ was broken after 12.1` — the same 12.x base as ours, and the nearest model of 
 
 **AzerothCore-wotlk** (scout, 2026-09-29; `mod-playerbots/azerothcore-wotlk` branch `Playerbot`, HEAD
 `7f12e89ee5f467a50e62eba1d525eac7dc953d03`, a depth-1 clone taken 2026-09-29 by
-`wow_update_third_party_cores`; **WotLK 3.3.5a**, actively maintained — a *different era* from ours, not a stale
+`wow_framework op=cores.pull`; **WotLK 3.3.5a**, actively maintained — a *different era* from ours, not a stale
 snapshot of it, which is what makes it the interesting one).
 
 *Null on the whole entrance surface, with one behavioural difference worth porting.*

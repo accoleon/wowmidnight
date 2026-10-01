@@ -26,7 +26,7 @@ detail lives. The long-form version it replaced is verbatim in
 
 Skills (`read skill://<name>`, files `.omp/skills/*/SKILL.md`): `wow-bot-framework`, `wow-bot-config`,
 `wow-bot-commands`, `wow-bot-goals-questing`, `wow-packaging`, `wow-self-updating`, `wow-sql-fixes`,
-`wow-history-issues`, `wow-client-slice`, `wow-rotation-dsl`.
+`wow-history-issues`, `wow-client-slice`, `wow-rotation-dsl`, `wow-patch-review`.
 
 **`bot_rotations_dsl/` is the authored source of the rotations** (user steering 2026-09-30): one
 `<strategy>/<spec>_<slug>.dsl` per `bot_rotation_strategies` row; the grammar is the executable
@@ -114,7 +114,9 @@ Full set (build/deploy, DB, bot state, the quest-defect ledger, GM console):
   may *inspect* a slice (`./stack.sh logs`, `wow_stack op=logs|console|db`) but never stands one up,
   builds it or tears it down. Reap it when the task ends: `./stack.sh list` prints every stack's age
   and flags the stale ones, `./stack.sh rm --stale <hours>` sweeps them (a stack with bots online is
-  kept). Leftovers are not free — each holds a datadir, three containers and, before 2026-10-01, a
+  kept). A session-start hook (`.omp/hooks/pre/stack-reaper.ts`) sweeps older than **2 h** by itself —
+  far outside the 50-minute slice cap, with the same bots-online guard — because the rule alone did not
+  hold. Leftovers are not free — each holds a datadir, three containers and, before 2026-10-01, a
   builder that shrank every other build's `-j` — and 32% of the slices created 2026-09-29..10-01 were
   never reaped.
 - **Root-repo tooling is not slice work** (`tools/**`, `dev-tools/**`, `docs/**`, `.omp/**`) — the main

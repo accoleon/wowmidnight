@@ -151,14 +151,14 @@ const factory: CustomToolFactory = (pi) => {
           content: [
             {
               type: "text",
-              text: `wow_update_third_party_cores: '${params.core}' is not one of this project's cores (${CORES.map((c) => c.name).join(", ")})`,
+              text: `framework cores: '${params.core}' is not one of this project's cores (${CORES.map((c) => c.name).join(", ")})`,
             },
           ],
           details: { op, cores: [] },
         };
       }
 
-      onUpdate?.({ content: [{ type: "text", text: `wow_update_third_party_cores ${op}` }], details: { phase: "fetch" } });
+      onUpdate?.({ content: [{ type: "text", text: `framework cores ${op}` }], details: { phase: "fetch" } });
 
       const reports: Report[] = [];
       for (const core of wanted) {

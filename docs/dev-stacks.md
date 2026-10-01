@@ -154,9 +154,9 @@ because the caller asked for it, and thinking is ~32% of the context re-sent on 
 ~155 model calls (`docs/history/slice-agent-audit-2026-10-01.md`); `task.maxEffort` stays `high` so a
 debugging slice can still escalate.
 
-**The two live-surface mutations are refused from a slice.** `wow_integration op=integrate` and
-`wow_promotion op=promote` write `bots` and re-stand the **live** stack, so both tools refuse those two
-ops when they detect they are running inside a subagent session (`.omp/tools/lib/subagent_guard.ts`,
+**The two live-surface mutations are refused from a slice.** `wow_framework op=integration.integrate` and
+`wow_framework op=promotion.promote` write `bots` and re-stand the **live** stack, so `wow_framework`
+refuses those two ops when it detects it is running inside a subagent session (`.omp/tools/lib/subagent_guard.ts`,
 which reads the session's own `session_init` record); `report`/`check` stay available to a slice. This
 is an affordance guard, not a sandbox — a slice also holds `bash`, so its prompt still carries the
 boundary — and it exists because an agent's `tools:` list cannot express it: project custom tools are
@@ -611,8 +611,8 @@ Consequences worth knowing:
 * **It imports nothing outside the Node standard library** (and nothing from omp), so it runs anywhere
   the host `bun` does — bun implements the same `node:child_process`/`node:fs`/`node:url` builtins this
   module uses, and the whole fixture suite (169 assertions across the three harnesses) passes under it.
-* **The `.omp` adapters**: `wow_integration` (`report|check|integrate`) and `wow_promotion`
-  (`report|check|promote`) keep their ops and gain one optional `diagnostics: boolean`
+* **The `.omp` adapters**: `wow_framework`'s `integration` (`report|check|integrate`) and `promotion`
+  (`report|check|promote`) ops keep their ops and gain one optional `diagnostics: boolean`
   parameter (concise by default, full scan when set); the mutation still goes through
-  `framework/work.sh`. `wow_stack`, `wow_client` and `wow_prune_slices` are unchanged in surface and
+  `framework/work.sh`. `wow_stack`, `wow_client` and `wow_framework`'s `prune` op are unchanged in surface and
   address active slices under `stacks/active/<name>/`.

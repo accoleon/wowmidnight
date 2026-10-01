@@ -267,8 +267,15 @@ ensure_builder() {
         fi
     fi
 
-    docker image inspect "$BUILDER_IMAGE" >/dev/null 2>&1 \
-        || die "builder image $BUILDER_IMAGE is missing - build it with: docker build -f docker/Dockerfile.builder -t $BUILDER_IMAGE .   (./build-trinitycore.sh builds it too)"
+    # The builder base image lives on no registry, so build it here when it is missing - the same
+    # block ./build-trinitycore.sh runs (it resolves to the same tag). Before this, a fresh clone's
+    # first cycle died with an instruction while the release path self-healed, which is the wrong
+    # asymmetry: both paths need the same image.
+    if ! docker image inspect "$BUILDER_IMAGE" >/dev/null 2>&1; then
+        log "Building the builder base image $BUILDER_IMAGE (docker/Dockerfile.builder)"
+        docker build -f "$ROOT/docker/Dockerfile.builder" -t "$BUILDER_IMAGE" "$ROOT" \
+            || die "could not build $BUILDER_IMAGE - build it by hand: docker build -f docker/Dockerfile.builder -t $BUILDER_IMAGE ."
+    fi
 
     log "Creating builder container $BUILDER"
     printf 'source   : %s (read-only)\nbuild    : %s -> /build\nccache   : volume %s -> /ccache\n' \
