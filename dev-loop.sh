@@ -35,8 +35,8 @@
 #                                 drop that too, at the cost of a cold build.
 #
 # Environment:
-#   JOBS=16               parallel compile jobs (default: 28 divided by the builders up,
-#                         floor 8; see builder_jobs)
+#   JOBS=16               parallel compile jobs (default: 28 divided by the builds in
+#                         flight, floor 8; see builder_jobs)
 #   SRC=trinitycore       source tree to build (read-only mount)
 #   BUILD_DIR=<path>      the cmake build directory (default build/dev-loop; a slice's own
 #                         stacks/active/<name>/build). A host directory, not a docker
@@ -85,17 +85,41 @@ CCACHE_VOLUME="${CCACHE_VOLUME:-wowmidnight-builder-ccache}"
 WORLD_CONTAINER="${WORLD_CONTAINER:-wowmidnight-worldserver}"
 BNET_CONTAINER="${BNET_CONTAINER:-wowmidnight-bnetserver}"
 DEPLOY_DIR="${DEPLOY_DIR:-$ROOT/build/deploy}"
-# One budget per builder, not one per host. Every slice gets its own builder (`wow-<slice>-builder`)
-# and would ask for `nproc` threads by default, so N slices oversubscribe the CPU and jitter whatever
-# a *live run* is measuring; and since a cold build costs ~2,330 core-seconds, N of them cost N x that
-# however the jobs are split. 28 of 32 threads, divided by the builders actually up, floor 8.
-# Computed at build time, not at parse time: the count costs a `docker ps`, and `--help`, `--status`,
+# One budget per *running compile*, not one per host. Every slice gets its own builder
+# (`wow-<slice>-builder`) and would ask for `nproc` threads by default, so N builds in flight
+# oversubscribe the CPU and jitter whatever a *live run* is measuring; and since a cold build costs
+# ~2,330 core-seconds, N of them cost N x that however the jobs are split. 28 of 32 threads, divided
+# by the builds in flight, floor 8.
+#
+# The divisor counts builds, not containers. It used to count running `-builder` containers, and
+# those were never stopped: an idle builder left by a slice that had finished (or by an agent the
+# 50-minute cap killed) shrank every later build to 8 jobs on a 32-thread host - measured 2026-10-01,
+# a build with 4 builders up got 8 jobs where one with none gets 28. `build` therefore writes a
+# marker into the build directory (its epoch and pid) while `cmake --build` runs and removes it
+# after; the marker's host path is the same directory `build` is using, so a stale marker (a build
+# that was killed) is recognised by its dead pid and ignored. A build with no marker at all still
+# counts as this one build, which is why the floor is 1 and not 0.
+# Computed at build time, not at parse time: the count costs a `find`, and `--help`, `--status`,
 # `--reset` and the sql-only path never build. `JOBS=` still overrides it.
+BUILD_MARKER=""
 builder_jobs() {
-    local up jobs
-    up=$(docker ps --format '{{.Names}}' 2>/dev/null | grep -c -- '-builder$' || true)
-    up=$(( up > 0 ? up : 1 ))
-    jobs=$(( 28 / up ))
+    local busy=0 m pid
+    local -a markers=("$ROOT"/build/dev-loop/.dev-loop-building "$ROOT"/stacks/active/*/build/.dev-loop-building)
+    for m in "${markers[@]}"; do
+        [ -f "$m" ] || continue
+        pid="$(cut -d' ' -f2 "$m" 2>/dev/null)"
+        if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+            busy=$(( busy + 1 ))
+        else
+            rm -f "$m" 2>/dev/null || true
+        fi
+    done
+    # This build is one of the builds in flight, and its own marker is written after this call (it
+    # cannot be written before, or a build that never starts would still count). Verified 2026-10-01
+    # on slice `stackverify`: without the +1, two other live markers produced `-j14` while three
+    # compiles were running, i.e. 42 threads on a 32-thread host.
+    busy=$(( busy + 1 ))
+    local jobs=$(( 28 / busy ))
     if [ "$jobs" -lt 8 ]; then jobs=8; fi
     printf '%s' "$jobs"
 }
@@ -339,11 +363,26 @@ configure_if_needed() {
 
 build() {
     local started ended jobs
+    # Building implies a live builder: `stop_builder` parks it between cycles (see there), so this
+    # starts it again (~0.5 s). `ensure_builder` is a no-op when it is already up, and a no-op for a
+    # container whose mounts are this run's.
+    ensure_builder
     jobs="${JOBS:-$(builder_jobs)}"
     started=$(date +%s)
 
     log "Building (incremental, -j$jobs)"
-    bexec cmake --build /build --target worldserver bnetserver -j"$jobs" -- -k
+    # Announce this build to every other dev-loop on the host: builder_jobs divides the CPU budget by
+    # the builds in flight, and this marker (epoch + pid, in the build directory the host can see) is
+    # what "in flight" means. Removed right after the compile; a marker whose pid is gone - a build
+    # that was killed - is ignored and cleaned up by builder_jobs.
+    BUILD_MARKER="$BUILD_DIR/.dev-loop-building"
+    mkdir -p "$BUILD_DIR"
+    printf '%s %s\n' "$(date +%s)" "$$" > "$BUILD_MARKER"
+    if ! bexec cmake --build /build --target worldserver bnetserver -j"$jobs" -- -k; then
+        rm -f "$BUILD_MARKER"
+        return 1
+    fi
+    rm -f "$BUILD_MARKER"
 
     ended=$(date +%s)
     printf 'build: %ss\n' "$((ended - started))"
@@ -621,6 +660,17 @@ cycle() {
     fi
 
     touch_stamp
+    stop_builder
+}
+
+# The builder's *normal* state between cycles is stopped - the `--status` output has said so since it
+# gained the "exited - ./dev-loop.sh starts it" line, but nothing ever stopped it. A running
+# `sleep infinity` builder is an entry in every other slice's builder_jobs divisor and holds its RAM
+# for nothing; a slice that finished (or an agent the 50-minute cap killed) leaves one behind for
+# good. Its mounts are fixed at create time, so `ensure_builder` brings it back in ~0.5 s.
+stop_builder() {
+    [ "$(docker inspect -f '{{.State.Running}}' "$BUILDER" 2>/dev/null || true)" = "true" ] || return 0
+    docker stop -t 1 "$BUILDER" >/dev/null 2>&1 || true
 }
 
 # --- status -----------------------------------------------------------------

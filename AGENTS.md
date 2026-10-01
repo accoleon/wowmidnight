@@ -109,7 +109,11 @@ Full set (build/deploy, DB, bot state, the quest-defect ledger, GM console):
 - **A task that needs a real server run is a slice job.** Hand it to the `wow-slice` agent (`task` with
   `agent: "wow-slice"`); it owns the stack, worktree, build, run, commit and teardown. The main session
   may *inspect* a slice (`./stack.sh logs`, `wow_stack op=logs|console|db`) but never stands one up,
-  builds it or tears it down. Reap it when the task ends; `./stack.sh list` finds anyone's leftovers.
+  builds it or tears it down. Reap it when the task ends: `./stack.sh list` prints every stack's age
+  and flags the stale ones, `./stack.sh rm --stale <hours>` sweeps them (a stack with bots online is
+  kept). Leftovers are not free — each holds a datadir, three containers and, before 2026-10-01, a
+  builder that shrank every other build's `-j` — and 32% of the slices created 2026-09-29..10-01 were
+  never reaped.
 - **Root-repo tooling is not slice work** (`tools/**`, `dev-tools/**`, `docs/**`, `.omp/**`) — the main
   session owns it, and a slice cannot write it.
 - **Ask the user with the decision digest**: every choice needing their call is a batched question

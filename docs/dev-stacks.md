@@ -77,16 +77,33 @@ slice worktrees  ──framework/work.sh integrate──▶  bots  ──framewo
 ./stack.sh bots slice-foo           # online bots + their route cursors
 ./stack.sh rm slice-foo             # tear down: containers, datadir, worktree; branch kept
                                     # unless it is already an ancestor of bots
+./stack.sh rm --stale 6             # every stack whose `new` stamp is older than 6 h - the leftovers
+                                    # a 50-minute agent cap leaves; one with bots online is kept
 ```
 
-Driving the pty console (the same idiom as the live stack, a different container):
+`./stack.sh list` prints each stack's **age** (the `new` stamp in its README), flags the ones older than
+`STALE_HOURS` (6 by default) and names any orphaned `wow-<slice>-builder`, so a leftover is visible
+instead of silently holding a datadir, three containers and a builder - **32% of the slices created on
+2026-09-29..10-01 were never reaped** (37 of 117, six of them by agents the 50-minute cap killed).
+
+`new` closes with the two lines a caller actually needs (`stack '<name>' is up - containers: …` and
+`next : edit <dir>/tree, …`) instead of a full `status` probe, and it checks the compiled guides before
+the worldserver's first boot: the slice's five `bot_guide_*` tables are compared with the live DB's by
+`CHECKSUM TABLE` (0.23 s, exact) and the 83 MB dump+import only runs when they differ.
+
+Driving the pty console (the same idiom as the live stack, a different container) - as a bare shell line
+this holds for the whole `timeout`:
 `printf 'bots list\n' | timeout 20 script -qec "docker attach wow-slice-foo-worldserver" /dev/null`
+The `wow_stack` tool's `console` op instead watches the pty and returns as soon as the output goes quiet
+(measured 2026-10-01: the 662 recorded calls held **10.0 s** each, the answer usually being there in
+under a second).
 
 ## Subagent workflow (stand up → verify → tear down)
 
 1. **Stand up.** `./stack.sh new slice-<task> --bots 2`. You get a worktree on
    `slice/slice-<task>`, a reflinked DB cloned from the same template the live stack uses (same
-   schemas, same applied updates, same roster/characters), and a portless stack already running.
+   schemas, same applied updates, same roster/characters, and the compiled guides - `new` compares them
+   with the live DB by checksum and imports only if they drifted), and a portless stack already running.
    Seed the scenario you need — park/enable bots, write route cursors, insert quest rows — **freely**:
    nothing here is shared with the live stack or with any other slice.
 2. **Change code, build, deploy.** Edit in `stacks/active/slice-<task>/tree`, then
@@ -137,6 +154,21 @@ task asks (it stops the live worldserver for ~20 s). A task's new `Bot.*` key go
 the code reads and the conf lacks floods `Missing name …` (2026-09-29: a slice's `Bot.Dungeon.Wipe*`
 keys were written into the live conf and swept into a records commit by a blind `git add -A`; they were
 reverted).
+
+Two facts from the 2026-10-01 audit of the **97 recorded slice agents** (2026-09-29 → 10-01) shape that
+prompt, and both are worth re-checking before the next one — the full census, the tool/context tables
+and the decisions are in [`docs/history/slice-agent-audit-2026-10-01.md`](history/slice-agent-audit-2026-10-01.md):
+
+* **AGENTS.md is not delivered to a task subagent** - the harness drops any inherited context file named
+  `agents.md` - so the four rules a slice can actually break are repeated in the agent's own `<contract>`
+  block. Slice agents almost never read it otherwise (8 reads in 97 spawns).
+* **Half of a slice's wall clock is model round trips**: 39.2 h of agent time over 97 spawns, 21.1 h in
+  tools (4.6 h of that the live A/B arms' own waits) and 18.1 h in 155 model calls at 4.70 s each - and
+  only 24% of turns carried more than one tool call. The loop section therefore requires independent
+  calls to be **batched into one turn**, and `wow_stack logs grep=…` is a whole-file `grep -a` with
+  `match=tail|head|count` rather than the bounded 20k-line window it used to scan (the slice
+  `Server.log` has measured 63k-1.3M lines; 1,077 of the recorded `bash` calls were hand-rolled
+  log greps, and 9% of `logs` calls came back empty).
 
 ## Client slice: a headless game client inside the stack
 
@@ -392,6 +424,7 @@ prompt, `enter-world`, the `WINEDLLOVERRIDES`/`DXVK_ENABLE_NVAPI` pinning - are 
 | DB per stack | **1.5 GB of reflinked extents** (0 new bytes until a page is written) — `btrfs filesystem du stacks/active/<name>/mysql` shows it |
 | `data/` | shared read-only (30 GB; nothing writes it at runtime) — `--clone-data` reflinks a private copy if a test needs one |
 | memory | DB pool is `512M` per stack (the live one uses 4G) and the pool is 2–4 bots; four stacks ≈ one live stack's worth |
+| builder | one per stack, **stopped between cycles** (so ~0 CPU/RAM while idle) and counted in `JOBS` only while a build is running: `28 / builds in flight`, floor 8 |
 | ccache | shared across slices on purpose (ccache 4.x tolerates concurrent writers), so a new slice's first build starts warm |
 | ports | none published — a slice stack is unreachable from outside the host; use `docker exec`/the console |
 
@@ -411,7 +444,12 @@ prompt, `enter-world`, the `WINEDLLOVERRIDES`/`DXVK_ENABLE_NVAPI` pinning - are 
   mounted read-only, so the binary it deploys is stamped with the slice's branch and dirty state.
   Its cmake build directory is the stack's own `build/` (a host directory, so it leaves with the
   stack); `./stack.sh rm` removes the container with the stack directory, and the shared ccache
-  survives.
+  survives. **The builder is stopped between cycles** (2026-10-01; its normal state, and what the
+  `--status` line has always claimed) - `ensure_builder` starts it again in ~0.5 s. Before that it
+  stayed up forever, and since `JOBS` was `28 / (running builders)` with a floor of 8, four idle
+  leftovers (or one per concurrent slice) pinned every other build to 8 jobs on a 32-thread host.
+  The divisor now counts **builds in flight**: `build` writes `$BUILD/.dev-loop-building` (epoch + pid)
+  while `cmake --build` runs, and a marker whose pid is gone is ignored.
 * **Chaining costs wall-clock and budget.** A slice chained behind another agent's build waited ~40 min
   for its predecessor's patch to publish before it could edit (2026-09-26: slices 2 and 3 behind slice
   1). It is safe but slow, and an agent's budget is finite; use a slice stack whenever two or more

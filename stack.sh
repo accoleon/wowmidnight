@@ -18,9 +18,10 @@
 #                                     through winewayland with no X server at all and the agent still
 #                                     gets pixels (grim) and input (wlrctl/keyinject); see
 #                                     docs/dev-stacks.md -> Client slice for its three requirements
-#   ./stack.sh list                        every slice stack and its state, plus any *unregistered*
-#                                          stack directory under stacks/active/ (a skeleton with no
-#                                          .env, which `list` used to skip and `rm --all` never reached)
+#   ./stack.sh list                        every slice stack and its state and age, plus any
+#                                          *unregistered* stack directory under stacks/active/ (a
+#                                          skeleton with no .env, which `list` used to skip and
+#                                          `rm --all` never reached) and any orphaned builder
 #   ./stack.sh live                        the LIVE stack: ports, binary, drift
 #   ./stack.sh status <name>               containers, branch, boss of the tree
 #   ./stack.sh client <name> <op...>       the slice's headless game client (forwards to ./client.sh;
@@ -34,6 +35,9 @@
 #   ./stack.sh rm    <name> [--keep-branch] [--keep-db]   tear down cleanly
 #   ./stack.sh rm --all                    every registered stack *and* every unregistered stack
 #                                          directory
+#   ./stack.sh rm --stale <hours>          every stack whose `new` stamp is older than <hours> -
+#                                          what an agent the 50-minute cap killed leaves behind;
+#                                          a stack with bots online is reported and kept
 #   ./stack.sh rm -- <name>                a name beginning with '-'. Option parsing would read it
 #                                          as a flag, so `--` ends it and the rest is the name - the
 #                                          same form works for every command that takes a name.
@@ -450,7 +454,17 @@ cmd_new() {
     exists "$name" && die "stack '$name' already exists (./stack.sh rm $name first)"
     [ -d "$DB_TEMPLATE/mysql" ] || die "no DB template; run ./stack.sh template first"
     require_copy_image
-    git -C "$TREE" show-ref --verify --quiet "refs/heads/$branch" && die "branch '$branch' already exists"
+    # A name is one-shot per branch: `rm` keeps a branch whose work never reached `bots`, so a second
+    # slice under the same name hits this. 26 of 117 `new` calls in the 2026-09-29..10-01 record died
+    # here with a one-line error that said neither where the branch came from nor how to proceed
+    # (measured 2026-10-01, 22% of `new` calls). Say all three ways out instead.
+    if git -C "$TREE" show-ref --verify --quiet "refs/heads/$branch"; then
+        die "branch '$branch' already exists - an earlier slice of this name left it (rm keeps a branch whose
+     work never reached 'bots'). Three ways out:
+       another name                  : ./stack.sh new ${name}2 ...
+       continue the old branch's work: git -C $TREE log --oneline -1 $branch
+       drop it and start over        : git -C $TREE branch -D $branch   (loses its commits)"
+    fi
 
     local dir; dir="$(stack_dir "$name")"
     log "Creating stack '$name' under $dir"
@@ -473,9 +487,11 @@ cmd_new() {
     used_before="$(df --output=used -B1 "$ROOT" | tail -1)"
     copy_reflink stacks/db-template/mysql "stacks/active/$name/mysql"
     used_after="$(df --output=used -B1 "$ROOT" | tail -1)"
+    # The clone's CoW share is the filesystem delta / (a second helper container measuring the
+    # datadir with `du`) used to say it as a percentage - a whole extra `docker run` per `new` for
+    # one info line. The delta alone carries the information, and the line is measured, not guessed.
     local clone_kib=$(( (used_after - used_before) / 1024 ))
-    local dd_kib; dd_kib=$(( $(root_run du -s -B1 "/src/stacks/active/$name/mysql" | cut -f1) / 1024 ))
-    info "mysql: $dir/mysql ($(( clone_kib * 100 / (dd_kib ? dd_kib : 1) ))% of its $(( dd_kib / 1024 / 1024 )) GiB came from the filesystem - the rest is shared with the template)"
+    info "mysql: $dir/mysql (filesystem gained $(( clone_kib / 1024 )) MiB; the rest is shared with the template)"
 
     # 3. the configs: the main configs with slice-safe values
     log "Preparing configs (bot pool $bots/$max${clone_data:+, data cloned})"
@@ -605,13 +621,14 @@ EOF
     # template is a snapshot of the live datadir, which has carried bot_guide_* since 2026-09-25, and
     # the template's copies are byte-identical to the live DB's (verified 2026-09-30 over all five:
     # bot_guide_step 83886080 B f85a6096cc09, bot_dungeon_guide d1f337b08b89, bot_guide_map
-    # 6b8b6549b292, bot_guide_next 1717534edfbe, bot_guide_class 84a7c6dc1818). The import is
-    # therefore a refresh of rows that already exist, not a schema-creating migration - and
-    # `import_slice_data` still refuses with a warning (and the run then uses the proximity finder)
-    # when the template really has no bot_guide_* table, which is exactly what it did before, minus
-    # the second boot.
-    log "Importing the compiled guides"
-    import_slice_data "$name" || true
+    # 6b8b6549b292, bot_guide_next 1717534edfbe, bot_guide_class 84a7c6dc1818).
+    #
+    # So the import is only needed when the live guides have moved on since the template was
+    # snapshotted - `ensure_slice_guides` decides that with one `CHECKSUM TABLE` on each side
+    # (0.23 s, measured 2026-10-01) instead of dumping and re-inserting 83 MB of rows (1.5-2.9 s)
+    # on every `new`. The dump path stays, unchanged, for the cases that need it.
+    log "Checking the compiled guides"
+    ensure_slice_guides "$name" || true
 
     if [ "$with_client" = 1 ]; then
         # The realm the bnetserver hands the client is read from the slice's own auth DB, and the
@@ -637,7 +654,12 @@ EOF
     fi
     wait_world_ready "$name"
 
-    cmd_status "$name"
+    # No `cmd_status` here any more: it cost a second `compose ps`, a `worldserver --version` exec of
+    # a 48 MB binary and `du -sh /var/lib/mysql` over the whole 5.5 GiB datadir, on containers the
+    # two gates above had just proven ready. What a caller needs is the one thing neither gate says:
+    # where the tree is and what to do next.
+    info "stack '$name' is up - containers: $(docker ps --filter "name=^wow-$name-" --format '{{.Names}}' 2>/dev/null | tr '\n' ' ')"
+    info "next    : edit $dir/tree, then ./dev-loop.sh --stack $name   (./stack.sh status $name for the detail)"
 }
 
 # ---------------------------------------------------------------------------
@@ -668,17 +690,29 @@ cmd_list() {
     # and are never stacks (`list` reports the DB template separately, below).
     local dirs=("$ACTIVE"/*/)
     shopt -u nullglob
-    printf '%-18s %-28s %-10s %-5s %s\n' SLICE BRANCH STATE BOTS CLIENT
+    # Age is the stack's creation stamp, which `new` writes into its README - the one datum that
+    # says whether a stack is somebody's running work or a leftover. 32% of the slices created on
+    # 2026-09-29..10-01 were never reaped (37 of 117; 6 of them by agents the 50-minute cap killed),
+    # and a leftover keeps 3 containers, its datadir and its builder alive.
+    local stale_hours="${STALE_HOURS:-6}" stale=()
+    printf '%-18s %-28s %-10s %-5s %-7s %s\n' SLICE BRANCH STATE BOTS AGE CLIENT
     for d in "${dirs[@]}"; do
         local n; n="$(basename "$d")"
         [ -f "$d/.env" ] || continue
-        local br state bots client
+        local br state bots client created cs age
         br="$(git -C "$d/tree" rev-parse --abbrev-ref HEAD 2>/dev/null || echo -)"
         state="$(docker inspect -f '{{.State.Status}}' "wow-$n-worldserver" 2>/dev/null || echo stopped)"
         bots="$(docker exec "wow-$n-db" mysql -uroot -ptrinitycore -N -B characters \
                 -e 'SELECT COUNT(*) FROM characters WHERE online=1' 2>/dev/null || echo -)"
         client="$(docker inspect -f '{{.State.Status}}' "wow-$n-client" 2>/dev/null || echo -)"
-        printf '%-18s %-28s %-10s %-5s %s\n' "$n" "$br" "$state" "$bots" "$client"
+        created="$(sed -n 's/.* at \([0-9T:+-]*\)\.$/\1/p' "$d/README.md" 2>/dev/null | tail -1)"
+        age="-"
+        if [ -n "$created" ] && cs="$(date -d "$created" +%s 2>/dev/null)"; then
+            local age_h=$(( ( $(date +%s) - cs ) / 3600 ))
+            age="${age_h}h"
+            [ "$age_h" -ge "$stale_hours" ] && stale+=("$n")
+        fi
+        printf '%-18s %-28s %-10s %-5s %-7s %s\n' "$n" "$br" "$state" "$bots" "$age" "$client"
     done
     if [ -d "$DB_TEMPLATE/mysql" ]; then
         printf '\ntemplate: %s (revision %s, %s, CoW cost %s KiB)\n' "$DB_TEMPLATE" \
@@ -687,6 +721,23 @@ cmd_list() {
             "$(sed -n 's/^fs_used_delta_kib=//p' "$DB_TEMPLATE/REVISION" 2>/dev/null)"
     else
         printf '\ntemplate: none (./stack.sh template)\n'
+    fi
+
+    # A builder is a `sleep infinity` container that costs nothing to keep and, before the
+    # 2026-10-01 dev-loop change, was never stopped - so N leftovers meant N builders, and
+    # `builder_jobs` divided the host's compile budget by all of them. Name the orphaned ones
+    # (the live stack's own builder keeps its name and is not an orphan).
+    local b s orphans_b=""
+    for b in $(docker ps --filter 'name=-builder$' --format '{{.Names}}' 2>/dev/null || true); do
+        [ "$b" = "wowmidnight-builder" ] && continue
+        s="${b#wow-}"; s="${s%-builder}"
+        [ -d "$ACTIVE/$s" ] || orphans_b+=" $b"
+    done
+    [ -n "$orphans_b" ] && info "orphan builders (their stack is gone):$orphans_b - remove: docker rm -f$orphans_b"
+
+    if [ "${#stale[@]}" -gt 0 ]; then
+        info "older than ${stale_hours}h (yours? a reaped stack frees its containers, datadir and builder): ${stale[*]}"
+        info "  reap them all: ./stack.sh rm --stale $stale_hours     (any one: ./stack.sh rm <name>)"
     fi
 
     # A stack skeleton nobody owns is still consuming disk and possibly running containers; say so,
@@ -778,6 +829,32 @@ cmd_client() { # cmd_client <name> <op...>
 # boot applies because the repo tree is at the tip), and tuning one is a `bot_rotations_dsl/` edit
 # compiled by `tools/rotation-dsl/compile_dsl.py`. The row importer this used to call is gone with
 # the `bot_rotation`/`bot_rotation_condition` tables it wrote.
+# The five tables the guide compiler writes. `CHECKSUM TABLE` over all five is one statement and
+# 0.23 s on this host's DB (measured 2026-10-01) - exact, and cheap enough to run on both sides of
+# every `new`. Row counts alone would miss a recompile that changed coordinates in place.
+GUIDE_TABLES=(bot_guide_step bot_dungeon_guide bot_guide_map bot_guide_next bot_guide_class)
+
+guide_fingerprint() { # guide_fingerprint <container>  -> "<sum>,<sum>,..." or "" when unreadable
+    docker exec "$1" mysql -uroot -ptrinitycore -N -B characters \
+        -e "CHECKSUM TABLE $(IFS=,; echo "${GUIDE_TABLES[*]}");" 2>/dev/null \
+        | awk -F'\t' '{printf "%s,", $2}' || true
+}
+
+# ensure_slice_guides <name> - import the compiled guides only when the slice's copies differ from
+# the live DB's; otherwise say so and pay nothing. The reflinked template normally carries them
+# already (see the call site in cmd_new), so this is the common path.
+ensure_slice_guides() { # -> the return of import_slice_data when it had to run
+    local name="$1" live_p slice_p
+    live_p="$(guide_fingerprint wowmidnight-db)"
+    slice_p="$(guide_fingerprint "wow-$name-db")"
+    if [ -n "$live_p" ] && [ "$live_p" = "$slice_p" ]; then
+        info "compiled guides are already current (checksum $live_p) - no import needed"
+        return 0
+    fi
+    info "the live guides differ from this slice's copy (live ${live_p:-unreadable} vs slice ${slice_p:-unreadable}) - importing"
+    import_slice_data "$name"
+}
+
 import_slice_data() { # import_slice_data <name>  -> 0 imported, 1 nothing imported
     local name="$1" db="wow-$name-db" guides have
     # The four guide tables are created by the *worldserver's* DBUpdater, not by the DB template the
@@ -848,7 +925,7 @@ reap_slice_processes() { # reap_slice_processes <name>
 
 # ---------------------------------------------------------------------------
 cmd_rm() {
-    local name="" keep_branch=0 keep_db=0 all=0 literal=0
+    local name="" keep_branch=0 keep_db=0 all=0 literal=0 stale_h=""
     while [ $# -gt 0 ]; do
         if [ "$literal" = 1 ]; then
             [ -n "$name" ] && die "rm takes one name (got '$name' and '$1')"
@@ -857,6 +934,7 @@ cmd_rm() {
         case "$1" in
             --) literal=1 ;;
             --all) all=1 ;;
+            --stale) stale_h="${2:-}"; [ -n "$stale_h" ] || die "--stale needs an hour count (./stack.sh rm --stale 6)"; shift ;;
             --keep-branch) keep_branch=1 ;;
             --keep-db) keep_db=1 ;;
             -*) die "unknown option for rm: $1
@@ -891,7 +969,41 @@ cmd_rm() {
         return
     fi
 
-    [ -n "$name" ] || die "usage: stack.sh rm <name>|--all [--keep-branch] [--keep-db]"
+    if [ -n "$stale_h" ]; then
+        # Leftovers, by age: `new` writes the creation time into the stack's README, so this is the
+        # same datum `list` prints. A stack with bots online is somebody's live run (the 50-minute
+        # agent cap bounds how long that can be) - it is reported and skipped, never destroyed.
+        case "$stale_h" in ''|*[!0-9]*) die "--stale takes whole hours (./stack.sh rm --stale 6)" ;; esac
+        shopt -s nullglob; local sdirs=("$ACTIVE"/*/); shopt -u nullglob
+        local d n created cs age_h reaped=0 kept=0 online
+        for d in "${sdirs[@]}"; do
+            n="$(basename "$d")"
+            case "$n" in db-template|client-template|*-logs-[0-9]*) continue ;; esac
+            [ -f "$d/.env" ] || continue
+            created="$(sed -n 's/.* at \([0-9T:+-]*\)\.$/\1/p' "$d/README.md" 2>/dev/null | tail -1)"
+            [ -n "$created" ] || continue
+            cs="$(date -d "$created" +%s 2>/dev/null)" || continue
+            age_h=$(( ( $(date +%s) - cs ) / 3600 ))
+            [ "$age_h" -lt "$stale_h" ] && continue
+            online="$(docker exec "wow-$n-db" mysql -uroot -ptrinitycore -N -B characters \
+                    -e 'SELECT COUNT(*) FROM characters WHERE online=1' 2>/dev/null || echo 0)"
+            if [ "${online:-0}" != "0" ]; then
+                info "keeping '$n' (${age_h}h old, but $online bot(s) online) - ./stack.sh rm $n when the run is over"
+                kept=$(( kept + 1 )); continue
+            fi
+            info "reaping '$n' (${age_h}h old)"
+            local -a sargs=()
+            [ "$keep_branch" = 1 ] && sargs+=(--keep-branch)
+            [ "$keep_db" = 1 ] && sargs+=(--keep-db)
+            sargs+=("$n")
+            cmd_rm "${sargs[@]}"
+            reaped=$(( reaped + 1 ))
+        done
+        info "rm --stale ${stale_h}h: reaped $reaped, kept $kept"
+        return
+    fi
+
+    [ -n "$name" ] || die "usage: stack.sh rm <name>|--all|--stale <hours> [--keep-branch] [--keep-db]"
     valid_stack_name "$name" || die "not a stack name: '$name' (one path component, no '/')"
     local dir; dir="$(stack_dir "$name")"
     [ -d "$dir" ] || die "no stack '$name' (./stack.sh list)"
