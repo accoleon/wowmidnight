@@ -33,24 +33,27 @@ bot_rotations_dsl/**/*.reimport
 # with is carried by framework/bots.bundle and applied in the builder).
 /trinitycore/
 
-# Writable btrfs reflink copy of the retail game client (~126 GB)
-/client/
+# Relocated behind a symlink into RUNTIME_ROOT (`tools/stack/runtime-relocate.sh`, ROADMAP item 318):
+# the names below carry no trailing slash, because git matches a *symlink* as a file and a
+# trailing-slash pattern only matches directories - with `/client/` the six links would show up as
+# untracked and a `git clean -fd` would delete them (leaving the path to a fresh empty directory).
+/client
 
 # Extracted server data: dbc, maps, vmaps, cameras, gt, mmaps (~30 GB)
-/data/
+/data
 
 # MySQL data directory (~3.1 GB, of which ~3.0 GB is 26 accumulated `binlog.*` files -
 # the live datadir itself is ~7.0 GB per stacks/db-template/REVISION, but only the
 # host-readable part is visible here). Purge the binlogs with `PURGE BINARY LOGS`,
 # never by removing files under a running server.
-/mysql/
-/mysql.bak.*/
+/mysql
+/mysql.bak.*
 
 # TDB release SQL dumps (~1.1 GB)
-/tdb/
+/tdb
 
 # Runtime logs
-/logs/
+/logs
 
 # Compose backup written by update-tdb.sh
 /docker-compose.yml.bak
@@ -70,6 +73,10 @@ bot_rotations_dsl/**/*.reimport
 # Per-slice stacks (stack.sh / docs/dev-stacks.md): worktrees, DB clones, logs.
 # stacks/compose.slice.yml and stacks/README.md stay tracked.
 /stacks/*/
+# The relocated stack directories (symlinks into RUNTIME_ROOT - see the note above `/client`).
+/stacks/active
+/stacks/db-template
+/stacks/client-template
 # Archived slice-branch bundles. The 2026-09-30 pre-trim archive lived here until it was dropped
 # (see AGENTS.md's packaging trap); the rule stays so a future archive cannot be committed by
 # `git add -A`.

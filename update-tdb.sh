@@ -25,6 +25,11 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 IMAGE="${IMAGE:-trinitycore/trinitycore:local}"
 TDB_DIR="$ROOT/tdb"
 COMPOSE="$ROOT/docker-compose.yml"
+# Where the runtime trees really are (ROADMAP item 318; one definition, shared with stack.sh). Only
+# `--reset-db` needs it - every other path here reads or writes *through* the checkout symlink,
+# which the shell and `docker` resolve.
+# shellcheck source=tools/stack/runtime-trees.sh
+source "$ROOT/tools/stack/runtime-trees.sh"
 API="https://api.github.com/repos/TrinityCore/TrinityCore/releases"
 RESET_DB=0
 [ "${1:-}" = "--reset-db" ] && RESET_DB=1
@@ -105,9 +110,13 @@ if [ "$RESET_DB" = 1 ]; then
     [ "$ans" = "RESET" ] || { echo "Aborted."; exit 1; }
     log "Stopping stack"
     (cd "$ROOT" && docker compose down)
-    backup="$ROOT/mysql.bak.$(date +%Y%m%d%H%M%S)"
-    log "Moving ./mysql -> $(basename "$backup")"
-    mv "$ROOT/mysql" "$backup"
+    # `runtime_dir`, not `$ROOT/mysql`: after the relocation that path is a *symlink*, so `mv` would
+    # rename the link - `./mysql` would then be absent, `docker compose` would create an empty
+    # directory for it, and the live DB would boot empty while the datadir sat orphaned beside the
+    # checkout. The backup belongs next to the real datadir, not in the checkout either.
+    backup="$(runtime_root "$ROOT")/mysql.bak.$(date +%Y%m%d%H%M%S)"
+    log "Moving the mysql datadir -> $(basename "$backup")"
+    mv "$(runtime_dir "$ROOT" mysql)" "$backup"
     log "Starting stack (auto-populating from new TDB)"
     (cd "$ROOT" && docker compose up -d)
     echo "Watch: docker logs -f wowmidnight-worldserver"

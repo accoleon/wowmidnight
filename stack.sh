@@ -58,6 +58,13 @@
 # (tree/), its configs, logs, deploy dir and its own reflinked mysql datadir.
 # Nothing is published to the host network, so any number of stacks coexist.
 #
+# Those directories - and `client/`, `data/`, `mysql/`, `tdb/`, `logs/` beside them - are *runtime*
+# data, not source: since roadmap item 318 they live in RUNTIME_ROOT, outside the checkout, and the
+# paths named above are symlinks into it, so a copy of this repository carries links instead of
+# ~285 GB. `tools/stack/runtime-relocate.sh --check|--apply|--undo` moves them and verifies it; the
+# two places this file has to honour are `root_run` and the `-RH` in the copiers, both annotated
+# below.
+#
 # stacks/active/ is the cleanup boundary: `rm`, `rm --all` and the unregistered-skeleton sweep only
 # ever look inside it. The templates (`stacks/db-template`, `stacks/client-template`) and the one
 # curated `stacks/evidence-archive-20260930/` stay directly under stacks/ - structurally unreachable
@@ -86,6 +93,17 @@ TREE="$ROOT/trinitycore"
 DB_TEMPLATE="${DB_TEMPLATE:-$STACKS/db-template}"
 DB_NAME="${DB_NAME:-wowmidnight-db}"          # source of the template + the DB oracle
 SRC_WORLD_CONTAINER="${SRC_WORLD_CONTAINER:-wowmidnight-worldserver}"
+
+# --- runtime trees behind symlinks (roadmap item 318) -----------------------------------------
+# Where they live and how a *replacer* reaches one is runtime-trees.sh's business (one definition,
+# three callers). This file has to honour the other two consequences, both annotated where they
+# apply: a copy whose SOURCE is one of the names must dereference it (`-RH`, not `-a`, or the *link*
+# is copied - which would have made `stacks/db-template/mysql` an alias of the live datadir), and
+# the root helper sees the repository at /src, where an absolute link points at /home/... - a path it
+# only has if the runtime root is mounted there too (`root_run`).
+# shellcheck source=tools/stack/runtime-trees.sh
+source "$ROOT/tools/stack/runtime-trees.sh"
+RUNTIME_ROOT="$(runtime_root "$ROOT")"
 
 # --- headless game client (roadmap item 58, the "client slice") -------------------------------
 # A slice with --with-client gets its own reflinked copy of the game tree *and* of the Steam Wine
@@ -125,8 +143,20 @@ require_copy_image() {
     docker image inspect "$COPY_IMAGE" >/dev/null 2>&1 || die \
         "helper image '$COPY_IMAGE' is missing (it is built by ./build-trinitycore.sh); set COPY_IMAGE=<a Debian-based image with GNU cp>"
 }
-root_run()   { docker run --rm --user 0:0 -v "$ROOT:/src" -w / "$COPY_IMAGE" "$@"; }
-copy_reflink() { root_run cp -a --reflink=always "/src/$1" "/src/$2"; }
+root_run() {
+    local -a mounts=(-v "$ROOT:/src")
+    # The runtime names are symlinks into RUNTIME_ROOT, and inside the container `/src/..` is its own
+    # root - so the runtime root has to be mounted at the same absolute path or every one of them
+    # dangles. Only when it exists: before the relocation, or after an `--undo`, there is nothing to
+    # mount (an `if`, not `[ … ] && …`, because this file runs under `set -e`).
+    if [ -d "$RUNTIME_ROOT" ]; then mounts+=(-v "$RUNTIME_ROOT:$RUNTIME_ROOT"); fi
+    docker run --rm --user 0:0 "${mounts[@]}" -w / "$COPY_IMAGE" "$@"
+}
+# `-RH --preserve=all`, not `-a`: `-a` carries `-d`, so a symlinked source would be copied *as a
+# link*. `-H` dereferences the source named on the command line and keeps links found inside it (a
+# datadir's own links are its business). `-L` would dereference those too - and the host's `cp` is
+# uutils, whose `-a -L` silently drops recursion ("cp: -r not specified; omitting directory").
+copy_reflink() { root_run cp -RH --preserve=all --reflink=always "/src/$1" "/src/$2"; }
 root_rm()    { root_run rm -rf "$1"; }
 # The snapshot's binary logs are dead weight: the live datadir carries ~3 GB of them
 # (`binlog_expire_logs_seconds` defaults to 30 days, so they never age out during development) and
@@ -173,7 +203,10 @@ datadir_size() { # datadir_size <stack> - reported from inside the stack's db co
 # The game tree and the Wine prefix are host-user owned, so they reflink without a helper container.
 copy_reflink_user() { # copy_reflink_user <src> <dst>
     rm -rf "$2"
-    cp -a --reflink=always "$1" "$2" 2>/dev/null || cp -a --reflink=auto "$1" "$2"
+    # `-RH --preserve=all` for the reason in copy_reflink above: the client tree's source is one of
+    # the relocated names.
+    cp -RH --preserve=all --reflink=always "$1" "$2" 2>/dev/null \
+        || cp -RH --preserve=all --reflink=auto "$1" "$2"
 }
 
 require_client_image() {
@@ -651,7 +684,7 @@ cmd_new() {
     local data_dir="$ROOT/data"
     if [ "$clone_data" = 1 ]; then
         log "Reflink-cloning data/ (~30 GB of extents, no new bytes)"
-        cp -a --reflink=always "$ROOT/data" "$dir/data"
+        cp -RH --preserve=all --reflink=always "$ROOT/data" "$dir/data"
         data_dir="$dir/data"
     fi
 

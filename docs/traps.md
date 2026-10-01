@@ -33,6 +33,33 @@ Everything else — every date, measurement and trap — is the original text. E
 ---
 
 ## Traps
+- **A directory that is now a symlink must be copied with `-H`, never `cp -a` (2026-10-01, item 318).**
+  `cp -a` copies *the link*, and with `--reflink=always` it still prints `Successfully cloned
+  (reflink)`, so a slice's `mysql/`, `logs/` and `client/` end up being the live ones'. This fired for
+  real while the runtime trees were being moved: the slice's mysqld and the live one shared `ibdata1`,
+  InnoDB wrote `Page … log sequence number … is in the future!`, the live mysqld died, the worldserver
+  lost its DB (`Lost connection to MySQL server`) and every bot froze; the mysqld that started next then
+  wrote on the **unlinked** live datadir under a new name while the checkout path held a fresh empty
+  directory (that copy+delete of a uid-999 dir succeeds only because the helper runs as real root -
+  `docker info`'s Security Options has no `rootless` here). Recovery is `FLUSH TABLES` before any
+  shutdown, then a restart: the data was intact (`mysqlcheck` OK, `creature_template` 227633).
+  Rule: **`cp -RH --preserve=all --reflink=always`** - reflink (cheap), `-H` dereferences the *source*
+  link (`-L` would instead flatten the *inner* links), `--preserve=all` keeps ownership, which is why a
+  helper-side copy comes out `accoleon`-owned even though the helper is root. Before booting a clone,
+  assert it is not the source: `stat -c %i` a **nested** file on both sides - an assertion on the
+  *parent* directory's inode cannot see a copy of the child, which is how the first apply "passed"
+  while copying.
+- **A container `mv` between two bind mounts is a copy, not a rename (2026-10-01).** `docker run -v
+  /host/repo -v /host/repo-runtime … mv /host/repo/x /host/repo-runtime/x` is `EXDEV`, so GNU `mv` falls
+  back to copy+delete: the inode changes and the "move" costs a full copy of a 285 GB tree. Do the move
+  where both ends share the parent mount (`runtime-relocate.sh` does), or drop the inode-preserved
+  assumption - and if a script asserts it, assert it on the **moved tree's own** inode.
+- **`git clean -xdf` deletes the runtime links** (they are ignored paths, so `-x` matches them; the dry
+  run lists `client`, `data`, `logs`, `mysql`, `tdb`, `stacks/active`, `stacks/db-template`,
+  `stacks/client-template`, plus `.omp/worktrees/` and `build/`). The *data* is safe in
+  `/home/accoleon/wowmidnight-runtime/`; restore the names with `./tools/stack/runtime-relocate.sh
+  --check` (idempotent). The relocation did buy the speed: that dry run went from walking 285 GB to
+  **0.027 s**.
 
 - **The rotation ladder has no row importer any more (item 267, 2026-09-30).** `bot_rotation`/`bot_rotation_condition` are dropped; the ladders live in `characters.bot_rotation_strategies`, generated from the committed `bot_rotations_dsl/**` tree by `tools/rotation-dsl/compile_dsl.py` and reaching a slice through its **own tree's** mounted migrations (`2026_09_30_22` + `_23` - the slice's worktree is a branch off `bots`, so it carries them and its boot applies them; until 2026-10-01 the mount named the *live* tree instead, which happened to hold the same files). The old importer (`tools/rotation-compiler/import-rotations.sh`) is **deleted** and `stack.sh`'s slice-data import now imports the guide tables only, so a session that still reaches for the importer will not find it — **tuning a rotation is a `bot_rotations_dsl/` edit + a DSL compile** (`skill://wow-rotation-dsl`).
 - **A self-queued bot run only forms if the pool's Chromie Time era covers the dungeon's.** The finder's own lock

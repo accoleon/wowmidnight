@@ -51,6 +51,16 @@ So a recipe is **historical** if it cites `stacks/<name>/tree` (the **pre-2026-0
 as `stacks/active/<name>/tree`) or `stacks/<slice>-logs-<stamp>/` (**pre-2026-10-01**: the measurement
 stands, its log source is gone). If `stacks/active/<name>/` is absent the slice is gone.
 
+**The runtime trees no longer live in the checkout** (2026-10-01, item 318). `client/`, `data/`,
+`mysql/`, `tdb/`, `logs/` and `stacks/{active,db-template,client-template}` are **absolute symlinks**
+into `/home/accoleon/wowmidnight-runtime/` - a same-filesystem rename, so nothing was copied and no
+container restarted (a bind mount holds the inode, not the name). Reading and writing *through* the
+checkout path is always right; **replacing a whole tree must target the real path**
+([`tools/stack/runtime-trees.sh`](tools/stack/runtime-trees.sh)'s `runtime_dir`), and **a copy whose
+source is one of those names must dereference it** (`cp -RH --preserve=all`, never `cp -a` - the `-a`
+form turns the destination into a second link to the *live* datadir, which is how the live mysqld was
+killed once; `docs/traps.md`). `tools/stack/runtime-relocate.sh --check|--apply|--undo` moves them.
+
 ## Safety contract (never broken)
 
 1. **Source identity.** The release authority is the clone's **committed `refs/heads/bots`**, and it must

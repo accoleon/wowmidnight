@@ -25,6 +25,46 @@ it, so the templates and the evidence archive are structurally unreachable rathe
 protected. A recipe written before 2026-09-30 that says `stacks/<name>/…` means
 `stacks/active/<name>/…` for a live slice; if that path is absent the slice is gone.
 
+### The runtime trees are symlinks out of the checkout (2026-10-01, item 318)
+
+The ~285 GB of runtime data - `client/` (128 GB), `stacks/client-template/` (128 GB), `data/` (29 GB),
+`mysql/`, `tdb/`, `logs/`, `stacks/{active,db-template}` - no longer *lives* in the checkout. It was
+**renamed** to `../wowmidnight-runtime/` (the same filesystem, so no byte was copied) and each checkout
+name is now an **absolute symlink** into it:
+
+```
+/home/accoleon/wowmidnight-runtime/{client,data,mysql,tdb,logs,stacks/...}  # the real trees
+/home/accoleon/wowmidnight/{client,data,mysql,tdb,logs,stacks/active,...}  # 8 absolute symlinks
+```
+
+Why: every copy of the checkout paid for them - a `cp -a` of the root was 165 GB, and omp's own
+`isolated: true` worker copies walk git-*ignored* trees (the recorded failure was
+`FICLONE …/mysql/auto.cnf: Permission denied`). Moved behind symlinks, a copy carries links.
+`stacks/*.yml`, `stacks/README.md`, `stacks/evidence-archive-*/` and `initdb/` deliberately stay in the
+checkout.
+
+`./tools/stack/runtime-relocate.sh --check|--apply|--undo` moves them and reverses it (it refuses to run
+while a stack is up, and asserts that every move kept the moved tree's **own** inode). Three rules for
+anything that touches these names:
+
+* **Reading or writing *through* the checkout path is always right** - the shell, `docker`,
+  `docker compose` and the root helper all follow the link. A *running* container keeps its bind mount
+  across `--apply`/`--undo`, because a mount holds the inode and not the name; the next container create
+  resolves the link, so **no restart is needed**.
+* **Replacing a whole tree must target the real path** - `runtime_dir` in
+  [`tools/stack/runtime-trees.sh`](../tools/stack/runtime-trees.sh) - never the checkout path:
+  replacing that replaces the *link*, and the name then holds a fresh empty directory. `stack.sh` and
+  `update-tdb.sh` do this; anything new must too.
+* **A copy whose source is one of these names must dereference it** - `cp -RH --preserve=all
+  --reflink=always`, never `cp -a`. This is not theoretical: the `-a` form fired during the move, made
+  the slice's `mysql/` a second link to the **live** datadir and killed the live mysqld
+  (`docs/traps.md`).
+
+Evidence (2026-10-01): the live db container's `/var/lib/mysql` and the worldserver's `/trinity/data`
+inodes equal the relocated directories'; a `stack.sh new` slice cloned an **independent** datadir
+(different inode, same device, 30 MiB gained) and booted it with 227,633 `creature_template` rows; and
+`git clean -xdn` fell from walking 285 GB to **0.027 s**.
+
 **A reaped stack leaves no log archive** (user, 2026-10-01). `stack.sh rm` used to `mv` the slice's
 `logs/` (and its `client-evidence/`) to `stacks/<slice>-logs-<stamp>/` and keep it forever; 232 such
 directories reached **17 GB**, **87% of it capped `DBErrors.log` rotations** that `AGENTS.md` says never
