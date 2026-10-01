@@ -91,6 +91,15 @@ log()  { printf '\n=== %s ===\n' "$*"; }
 info() { printf '  %s\n' "$*"; }
 die()  { printf 'error: %s\n' "$*" >&2; exit 1; }
 
+# The readiness gate ("wait until a container's startup marker appears") is ONE implementation,
+# shared with dev-loop.sh and framework/work.sh: tools/stack/readiness.sh. It carries the two
+# load-bearing rules - `grep -c` and not `grep -q` (or the SIGPIPE + pipefail turns a found boot
+# line into exit 141), and `--since` the container's own start (or the previous boot's line
+# satisfies this one) - so the three copies cannot drift. Its own selftest is
+# tools/stack/tests/selftest.sh.
+# shellcheck source=tools/stack/readiness.sh
+source "$ROOT/tools/stack/readiness.sh"
+
 # The MySQL datadir is owned by the container's mysql user (uid 999, and its
 # subdirectories are mode 700), so the host user cannot read it: every operation
 # on a datadir therefore runs as root inside a throwaway container that sees the
@@ -274,81 +283,44 @@ world_port() { # world_port <container> - the port its own config listens on; em
         | head -1 | tr -d '[:space:]'
 }
 
-init_boot_lines() { # init_boot_lines <container> <since-epoch> - 'World initialized' lines in that window
-    # `grep -c` and not `grep -q`: -q returns at the first match, which SIGPIPEs `docker logs`, and
-    # the `pipefail` above then makes the pipeline report 141 even though the line was found (see
-    # wait_world_ready for the measurement). A count reads the whole stream, so nothing dies early.
-    local n
-    n=$(docker logs --since "$2" "$1" 2>&1 | grep -c 'World initialized' || true)
-    printf '%s' "${n:-0}"
-}
-
 wait_world_ready() { # wait_world_ready <name> [timeout]
     # Readiness = the boot line, or a connect to the world port for a stack that binds one.
-    # The 240 s timeout is generous on purpose (measured boots are 11-29 s of world init) and a
+    # The 240 s timeout is generous on purpose (measured boots are 9-29 s of world init) and a
     # timeout is a WARNING rather than a fatal error, because the expensive mistake here is a slice
     # abandoning a working stack. Slice `RubyLifePoolsPrep` (2026-09-27) supplied the reason: one
     # `up` waited the full 240 s and gave up while `docker ps` showed the container `Up 8 seconds`,
-    # i.e. it had (re)started right as the gate expired. Item 147 then found the fault in the gate
-    # itself: `docker logs ... | grep -q` returns as soon as it matches, `docker logs` is killed by
-    # SIGPIPE, and the `pipefail` at the top of this file turns that pipeline into 141 - so on any
-    # container that has written more than one pipe buffer (64 KiB) of stdout the gate *reads the
-    # boot line* and still concludes "not ready". Reproduced end to end (2026-09-27,
-    # wow-loadercrash-worldserver, 246,763 bytes of stdout with the line at line 2038): `stack.sh up`
-    # waited the full 240 s while the container was `running`, RestartCount 0, ExitCode 0, OOMKilled
-    # false and its own log carried `World initialized in 0 minutes 10 seconds`. The rule is the pipe
-    # buffer (`fcntl(F_GETPIPE_SZ)` = 65,536 B on this host): a *fresh* container passes only while
-    # its whole stdout is under it, because `docker logs` then writes everything and exits 0 before
-    # `grep` exits (throwaway containers: 12 bytes = status 0, 1.29 MB = 141) - and a *restarted*
-    # container keeps its previous run's stdout, so it is over the buffer before the new boot writes
-    # a line and the gate can never see that boot. That is the slice's case: an established stack
-    # (bots on the console appender push it over 64 KiB within seconds), whose every `up` was blind.
-    # Hence `init_boot_lines`: a count reads the whole stream, so no writer is ever killed early.
-    # `--since` the container's own start keeps the previous run's line from satisfying this one (a
-    # restarted container keeps its stdout, so a stale `World initialized` would otherwise pass a
-    # stack whose new boot has not finished yet).
+    # i.e. it had (re)started right as the gate expired.
     # The timeout report prints the container's start time and RestartCount: that is the datum a
-    # teardown destroys and the only easy way to tell a restart from a slow boot. In the slice's case
-    # that `Up 8 seconds` was a real restart; the blindness above is what made it look like a boot
-    # that had failed, because a gate that cannot see the line cannot tell either case apart.
+    # teardown destroys and the only easy way to tell a restart from a slow boot.
     # (Do not read the `DBErrors.log.<utc>` rotations as boot stamps: that appender rotates at
     # 10 MB - `Appender.DBErrors=2,2,0,/logs/DBErrors.log,w,10485760` at `configs/worldserver.conf`
     # - so the last line of a window is a byte-budget boundary rather than a stop point.
     # Measured 2026-10-01 over the 603 live rotations: 4 distinct sizes and only 5 distinct
     # contents, so the windows are *near*-identical rather than byte-identical, and nothing prunes
     # them - the live `logs/worldserver/` directory is 6.0 GB of them, ~500 MB/day.)
-    local name="$1" t="${2:-240}" started port c since started_at
+    local name="$1" t="${2:-240}" started port c
     c="wow-$name-worldserver"
     started=$(date +%s)
     # `|| true`: world_port fails when the container does not exist, and a failing command
     # substitution in an assignment is fatal under `set -e` - which would abort `up` before the
     # NO SUCH CONTAINER warning below could explain what happened.
     port=$(world_port "$c" || true)
-    started_at=$(docker inspect -f '{{.State.StartedAt}}' "$c" 2>/dev/null || true)
-    since=$(date -u -d "$started_at" +%s 2>/dev/null || true); since=${since:-0}
-    since=$(( since > 2 ? since - 2 : 0 ))   # tolerate daemon/container clock skew
     printf '  waiting for %s to initialize' "$c"
-    while :; do
-        if [ "$(init_boot_lines "$c" "$since")" -gt 0 ]; then echo " ok (boot line)"; return 0; fi
-        if [ -n "$port" ] && [ "$port" != 0 ] \
-           && docker exec "$c" bash -c "exec 3<>/dev/tcp/127.0.0.1/$port" 2>/dev/null; then
-            echo " ok (port $port)"; return 0
-        fi
-        if [ $(( $(date +%s) - started )) -gt "$t" ]; then
-            # `|| true` again: when the container does not exist, `docker inspect` fails, and the
-            # bare assignment aborts the function under `set -e` - which is the very case this
-            # warning exists for (measured 2026-09-27: it printed nothing at all).
-            local cstate; cstate=$(docker inspect -f 'started {{.State.StartedAt}}  restarts {{.RestartCount}}' "$c" 2>/dev/null || true)
-            echo
-            info "warning: wow-$name-worldserver did not report readiness in ${t}s - that is NOT proof it is broken."
-            info "warning:   ${cstate:-NO SUCH CONTAINER (never started, or removed) - so ./stack.sh logs $name will be empty too}"
-            info "warning:   a restart count above 0, or a start time later than this wait began, means it died and was"
-            info "warning:   replaced rather than being slow - look for a boot that never finished in its log."
-            info "warning:   Check before abandoning the stack:  ./stack.sh logs $name ; docker ps"
-            return 1
-        fi
-        printf '.'; sleep 2
-    done
+    if wait_for_marker "$c" 'World initialized' "$t" "${port:-0}"; then
+        echo " ok ($WAIT_MARKER_REASON, $(( $(date +%s) - started ))s)"
+        return 0
+    fi
+    # `|| true` again: when the container does not exist, `docker inspect` fails, and the
+    # bare assignment aborts the function under `set -e` - which is the very case this
+    # warning exists for (measured 2026-09-27: it printed nothing at all).
+    local cstate; cstate=$(docker inspect -f 'started {{.State.StartedAt}}  restarts {{.RestartCount}}' "$c" 2>/dev/null || true)
+    echo
+    info "warning: wow-$name-worldserver did not report readiness in ${t}s - that is NOT proof it is broken."
+    info "warning:   ${cstate:-NO SUCH CONTAINER (never started, or removed) - so ./stack.sh logs $name will be empty too}"
+    info "warning:   a restart count above 0, or a start time later than this wait began, means it died and was"
+    info "warning:   replaced rather than being slow - look for a boot that never finished in its log."
+    info "warning:   Check before abandoning the stack:  ./stack.sh logs $name ; docker ps"
+    return 1
 }
 
 # ---------------------------------------------------------------------------
@@ -621,6 +593,26 @@ EOF
     log "Starting the stack"
     compose "$name" up -d >/dev/null
     wait_healthy "$name"
+
+    # The compiled guides (roadmap item 238) go in BEFORE the worldserver's first boot, not after it.
+    # BotGuideMgr and the rotation manager read them at startup, so importing after the boot costs a
+    # whole second boot to make them re-read: measured 2026-09-30, the create path paid 12.2 s + 10.9 s
+    # in two wait_world_ready gates plus a 1.4 s restart - 26 s of a 32 s `stack.sh new`.
+    #
+    # This used to be ordered after the boot because "the DB template carries none of the guide
+    # tables, so an import before the first boot fails with `Table 'characters.bot_dungeon_guide'
+    # doesn't exist`" (measured 2026-09-29 on slice entrance242). That premise is now false: the
+    # template is a snapshot of the live datadir, which has carried bot_guide_* since 2026-09-25, and
+    # the template's copies are byte-identical to the live DB's (verified 2026-09-30 over all five:
+    # bot_guide_step 83886080 B f85a6096cc09, bot_dungeon_guide d1f337b08b89, bot_guide_map
+    # 6b8b6549b292, bot_guide_next 1717534edfbe, bot_guide_class 84a7c6dc1818). The import is
+    # therefore a refresh of rows that already exist, not a schema-creating migration - and
+    # `import_slice_data` still refuses with a warning (and the run then uses the proximity finder)
+    # when the template really has no bot_guide_* table, which is exactly what it did before, minus
+    # the second boot.
+    log "Importing the compiled guides"
+    import_slice_data "$name" || true
+
     if [ "$with_client" = 1 ]; then
         # The realm the bnetserver hands the client is read from the slice's own auth DB, and the
         # snapshot inherits the live stack's address - so it must be repointed at this stack's
@@ -645,15 +637,6 @@ EOF
     fi
     wait_world_ready "$name"
 
-    # The compiled data LAST (roadmap item 238): the guide tables exist only after the worldserver's
-    # own DBUpdater has run once - the DB template this slice clones carries none of them - so an
-    # import before the first boot fails with `Table 'characters.bot_dungeon_guide' doesn't exist`
-    # (measured 2026-09-29 on slice entrance242, where only the hand run after the boot worked).
-    # Then one reboot, so BotGuideMgr and the rotation manager read what was just written.
-    log "Importing the compiled guides + rotations"
-    import_slice_data "$name" || true
-    compose "$name" restart worldserver >/dev/null 2>&1 || true
-    wait_world_ready "$name"
     cmd_status "$name"
 }
 
@@ -917,8 +900,9 @@ cmd_rm() {
     log "Tearing down stack '$name'"
     compose "$name" down --remove-orphans >/dev/null 2>&1 || true
     docker rm -f "wow-$name-db" "wow-$name-worldserver" "wow-$name-bnetserver" "wow-$name-client" "wow-$name-builder" >/dev/null 2>&1 || true
-    # Its own build volume goes; the ccache volume is shared with every stack and stays.
-    docker volume rm "wow-$name-builder-build" >/dev/null 2>&1 || true
+    # Its own build directory (stacks/active/<name>/build) leaves with the stack directory at the
+    # bottom of this function - it is a host dir now, not a docker volume, so there is no volume to
+    # remove here. The ccache volume is shared with every stack and stays.
 
     local br; br="$(git -C "$dir/tree" rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
     git -C "$TREE" worktree remove --force "$dir/tree" >/dev/null 2>&1 || true

@@ -29,14 +29,19 @@
 #   ./dev-loop.sh --build-only    stop after the build (no deploy, no restart)
 #   ./dev-loop.sh --no-restart    deploy but do not restart the container
 #   ./dev-loop.sh --status        show the builder state
-#   ./dev-loop.sh --reset         drop the builder container + build volume and
+#   ./dev-loop.sh --reset         drop the builder container + build directory and
 #                                 deploy dir; the SHARED ccache is kept (a slice's
 #                                 first build depends on it). Add --reset-ccache to
 #                                 drop that too, at the cost of a cold build.
 #
 # Environment:
-#   JOBS=16               parallel compile jobs (default: all cores)
+#   JOBS=16               parallel compile jobs (default: 28 divided by the builders up,
+#                         floor 8; see builder_jobs)
 #   SRC=trinitycore       source tree to build (read-only mount)
+#   BUILD_DIR=<path>      the cmake build directory (default build/dev-loop; a slice's own
+#                         stacks/active/<name>/build). A host directory, not a docker
+#                         volume - the mount is fixed at container-create time, and the
+#                         directory leaves with the stack.
 #
 # Notes:
 # * The source tree is mounted **read-only**, so this can never dirty
@@ -54,8 +59,12 @@
 #   binary without it exits 127 in a restart loop. Every deploy is checked with
 #   `ldd` inside the container before the restart and rolled back if anything is
 #   unresolvable, so a bad build cannot take the stack down.
-# * The build directory is `/build` inside a named volume, so the first run pays
-#   a cmake configure (~15 s) and a full build; every later run is incremental.
+# * The build directory is `/build` inside a HOST directory (`build/dev-loop`, or
+#   `stacks/active/<name>/build` for a slice), so the first run pays a cmake
+#   configure (~15 s) and a full build; every later run is incremental. A slice's
+#   first build is cheap in practice because the shared ccache serves it (~7.6 s for
+#   all 1,617 translation units, measured 2026-09-30) - a seeded build template was
+#   tried and removed; see docs/history/slice-speed-2026-09-30.md.
 # * SQL/config changes do not need any of this: `.reload config` picks up
 #   configs/worldserver.conf, and a `sql/updates` change can be copied into the
 #   container and applied by restarting it (`--sql`). That path runs the same
@@ -67,19 +76,29 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SRC="${SRC:-$ROOT/trinitycore}"
 BUILDER="${BUILDER:-wowmidnight-builder}"
 BUILDER_IMAGE="${BUILDER_IMAGE:-trinitycore/circle-ci:debian-13-builder}"
-BUILD_VOLUME="${BUILD_VOLUME:-wowmidnight-builder-build}"
+# The cmake build directory is a HOST directory bind-mounted at /build, not a docker named volume:
+# a volume lives under /var/lib/docker (a *different* btrfs filesystem on this host), so nothing on
+# the repo side can reflink it, and a volume does not leave with the stack directory the way every
+# other piece of slice state does. `stack.sh rm` therefore has no volume to remove.
+BUILD_DIR="${BUILD_DIR:-$ROOT/build/dev-loop}"
 CCACHE_VOLUME="${CCACHE_VOLUME:-wowmidnight-builder-ccache}"
 WORLD_CONTAINER="${WORLD_CONTAINER:-wowmidnight-worldserver}"
 BNET_CONTAINER="${BNET_CONTAINER:-wowmidnight-bnetserver}"
 DEPLOY_DIR="${DEPLOY_DIR:-$ROOT/build/deploy}"
 # One budget per builder, not one per host. Every slice gets its own builder (`wow-<slice>-builder`)
-# and asks for `nproc` threads by default, so N slices oversubscribe the CPU and jitter whatever a
-# *live run* is measuring; and since a cold build costs ~2,330 core-seconds, N of them cost N x that
+# and would ask for `nproc` threads by default, so N slices oversubscribe the CPU and jitter whatever
+# a *live run* is measuring; and since a cold build costs ~2,330 core-seconds, N of them cost N x that
 # however the jobs are split. 28 of 32 threads, divided by the builders actually up, floor 8.
-builders_up=$(docker ps --format '{{.Names}}' 2>/dev/null | grep -c -- '-builder$' || true)
-builders_up=$(( builders_up > 0 ? builders_up : 1 ))
-JOBS="${JOBS:-$(( 28 / builders_up ))}"
-if [ "$JOBS" -lt 8 ]; then JOBS=8; fi
+# Computed at build time, not at parse time: the count costs a `docker ps`, and `--help`, `--status`,
+# `--reset` and the sql-only path never build. `JOBS=` still overrides it.
+builder_jobs() {
+    local up jobs
+    up=$(docker ps --format '{{.Names}}' 2>/dev/null | grep -c -- '-builder$' || true)
+    up=$(( up > 0 ? up : 1 ))
+    jobs=$(( 28 / up ))
+    if [ "$jobs" -lt 8 ]; then jobs=8; fi
+    printf '%s' "$jobs"
+}
 STAMP="$ROOT/build/.dev-loop-stamp"
 
 WATCH=0
@@ -97,6 +116,15 @@ CMAKE_COMMON="$ROOT/tools/build/cmake-common.sh"
 [ -f "$CMAKE_COMMON" ] || die "missing $CMAKE_COMMON (the shared configure flags)"
 # shellcheck source=tools/build/cmake-common.sh
 source "$CMAKE_COMMON"
+
+# The readiness gate (wait_for_marker / container_log_count) is one implementation too, shared with
+# stack.sh and framework/work.sh - tools/stack/readiness.sh carries the two rules that used to live
+# in three separate copies (`grep -c` not `grep -q`, and `--since` the container's own start) and
+# owns the poll interval. Its selftest is tools/stack/tests/selftest.sh.
+READINESS_GATE="$ROOT/tools/stack/readiness.sh"
+[ -f "$READINESS_GATE" ] || die "missing $READINESS_GATE (the shared readiness gate)"
+# shellcheck source=tools/stack/readiness.sh
+source "$READINESS_GATE"
 
 # The knobs cmake-common.sh reads. The dev loop builds a Release tree with ccache
 # and with a build-tree RUNPATH, because it deploys build-tree binaries (see the
@@ -138,7 +166,7 @@ if [ -n "${STACK:-}" ]; then
     [ -f "$STACK_DIR/.env" ] || die "no active slice stack '$STACK' (create it with: ./stack.sh new $STACK; list them with: ./stack.sh list)"
     SRC="$STACK_DIR/tree"
     BUILDER="wow-$STACK-builder"
-    BUILD_VOLUME="wow-$STACK-builder-build"
+    BUILD_DIR="$STACK_DIR/build"
     WORLD_CONTAINER="wow-$STACK-worldserver"
     BNET_CONTAINER="wow-$STACK-bnetserver"
     DEPLOY_DIR="$STACK_DIR/deploy"
@@ -159,10 +187,18 @@ ensure_builder() {
     [ -n "$common" ] && mounts+=(-v "$common":"$common":ro)
 
     if docker inspect "$BUILDER" >/dev/null 2>&1; then
-        # A builder created before this mount existed (or for another tree) keeps
-        # the wrong mounts and would stamp the revision "unknown (Archived)":
-        # recreate it when the worktree's git dir is not mounted.
-        if [ -n "$common" ] && ! docker inspect -f '{{range .Mounts}}{{.Source}} {{end}}' "$BUILDER" | grep -qF "$common"; then
+        # A builder is only reusable when it mounts *this* run's source and build directory - and a
+        # worktree also needs its git dir, or the revision stamp silently reads "unknown (Archived)".
+        # One inspect answers the question, and a mismatch recreates it: the old shape checked the
+        # git dir only, so a container left over from the named-volume era kept mounting the volume
+        # while the loop wrote to the host directory (the mounts are fixed at create time).
+        local mounted_build mounted_git
+        mounted_build="$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/build"}}{{.Source}}{{end}}{{end}}' "$BUILDER" 2>/dev/null)"
+        mounted_git="$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/src"}}{{.Source}}{{end}}{{end}}' "$BUILDER" 2>/dev/null)"
+        if [ "$mounted_build" != "$BUILD_DIR" ] || [ "$mounted_git" != "$SRC" ]; then
+            log "Recreating builder $BUILDER (it mounts /build=$mounted_build /src=$mounted_git; this run needs $BUILD_DIR and $SRC)"
+            docker rm -f "$BUILDER" >/dev/null
+        elif [ -n "$common" ] && ! docker inspect -f '{{range .Mounts}}{{.Source}} {{end}}' "$BUILDER" | grep -qF "$common"; then
             log "Recreating builder $BUILDER (created before the worktree git mount)"
             docker rm -f "$BUILDER" >/dev/null
         else
@@ -175,13 +211,14 @@ ensure_builder() {
         || die "builder image $BUILDER_IMAGE is missing (run ./build-trinitycore.sh once)"
 
     log "Creating builder container $BUILDER"
-    printf 'source   : %s (read-only)\nbuild    : volume %s -> /build\nccache   : volume %s -> /ccache\n' \
-        "$SRC" "$BUILD_VOLUME" "$CCACHE_VOLUME"
+    printf 'source   : %s (read-only)\nbuild    : %s -> /build\nccache   : volume %s -> /ccache\n' \
+        "$SRC" "$BUILD_DIR" "$CCACHE_VOLUME"
     [ -n "$common" ] && printf 'git dir  : %s (worktree support, read-only)\n' "$common"
+    mkdir -p "$BUILD_DIR"
     docker run -d --name "$BUILDER" \
         --entrypoint sleep \
         "${mounts[@]}" \
-        -v "$BUILD_VOLUME":/build \
+        -v "$BUILD_DIR":/build \
         -v "$CCACHE_VOLUME":/ccache \
         -e CCACHE_DIR=/ccache \
         -e CCACHE_SLOPPINESS="$TRINITY_CCACHE_SLOPPINESS" \
@@ -216,11 +253,15 @@ bexec() { docker exec -u 0 -w / "$BUILDER" "$@"; }
 # require every target to be built); the build-tree binaries are the same objects
 # the install would copy, and their RPATH pointing into the build tree is
 # harmless because the container resolves /usr/local/lib through ld.so's cache.
+# Memoized: without it the `ls` is a docker exec per call, and a cycle calls this four times (hash
+# and copy, for two binaries).
+ARTIFACT_BIN_DIR=""
 artifact_path() {
-    local dir
-    dir="$(bexec sh -c 'ls -1d /build/bin/*/bin 2>/dev/null | head -1')"
-    [ -n "$dir" ] || die "no build output directory under /build/bin - run with --configure"
-    printf '%s/%s' "$dir" "$1"
+    if [ -z "$ARTIFACT_BIN_DIR" ]; then
+        ARTIFACT_BIN_DIR="$(bexec sh -c 'ls -1d /build/bin/*/bin 2>/dev/null | head -1')"
+        [ -n "$ARTIFACT_BIN_DIR" ] || die "no build output directory under /build/bin - run with --configure"
+    fi
+    printf '%s/%s' "$ARTIFACT_BIN_DIR" "$1"
 }
 
 configure_if_needed() {
@@ -235,37 +276,54 @@ configure_if_needed() {
             || bexec git config --global --add safe.directory "$d"
     done
 
+    # The configure identity: the PCH flags come from the compiler *inside* the container, and both
+    # they and the rest of the argv are part of what makes an object reusable - so they are resolved
+    # before anything is compared against the build directory.
+    TRINITY_PCH_FLAGS="$(trinity_pch_flags "$(bexec c++ --version 2>/dev/null | head -1)")"
+    ARGV_SHA="$(trinity_cmake_args_sha256)"
+
     # Configuring once is only safe as long as the *set* of source files is
     # unchanged: TrinityCore populates its targets by globbing
     # (cmake/macros/AutoCollect.cmake), so a translation unit added, renamed or
     # deleted after the configure is compiled by nobody - the link then fails
     # with `undefined reference` and the tail of a -k build still reads like a
     # success (hit 2026-09-28 with BotTalentMgr.cpp). A name-set fingerprint of
-    # the globbed trees makes that automatic; reconfigure costs ~15 s and only
+    # the globbed trees makes that automatic; a reconfigure costs ~1-3 s and only
     # happens when the set really changed. CMakeLists content changes are picked
     # up by cmake's own build-system check, the image build always configures a
     # fresh tree, and --configure still forces it.
-    local sources fingerprint recorded
+    #
+    # The same test is applied to the *configure identity* (`ARGV_SHA`, the sha256 of the argv):
+    # make cannot see a flag change, so a build directory configured before one kept compiling with
+    # the old flags forever - measured 2026-09-30: the live build directory's `CMAKE_CXX_FLAGS` was
+    # still empty while the current argv sets the PCH reproducibility flag added 2026-09-29, i.e. the
+    # live loop's own PCH was timestamp-varying and could not be shared through ccache at all. The
+    # image path already wipes and reconfigures on an identity change (docs/build-tooling.md); this
+    # is the same rule, and the objects go with it, because reusing objects built under other flags
+    # is worse than rebuilding. The wipe is deliberately NOT behind the `--configure` guard: that
+    # flag says "run cmake again", not "keep objects compiled by a different argv" (a mismatch it
+    # would otherwise skip straight past).
+    local sources fingerprint recorded recorded_argv have_cache=0
     fingerprint="$(bexec sh -c 'cd /src && find src cmake CMakeLists.txt -type f -printf "%p\n" 2>/dev/null | sort | sha256sum | cut -d" " -f1')"
     recorded="$(bexec cat /build/.dev-loop-source-files 2>/dev/null || true)"
+    recorded_argv="$(bexec cat /build/.dev-loop-argv-sha 2>/dev/null || true)"
+    if bexec test -f /build/CMakeCache.txt; then have_cache=1; fi
 
-    if [ "$CONFIGURE" != 1 ] && bexec test -f /build/CMakeCache.txt; then
-        if [ "$fingerprint" = "$recorded" ]; then
-            return 0
-        fi
+    if [ "$have_cache" = 1 ] && [ "$ARGV_SHA" != "$recorded_argv" ]; then
+        sources="configure identity changed (objects wiped)"
+        log "wipe  /build objects: the configure argv is not the one they were built with"
+        bexec sh -c 'find /build -mindepth 1 -maxdepth 1 ! -name ".dev-loop-*" -exec rm -rf {} +'
+    elif [ "$have_cache" != 1 ]; then
+        sources=first
+    elif [ "$CONFIGURE" = 1 ]; then
+        sources="forced (--configure)"
+    elif [ "$fingerprint" != "$recorded" ]; then
         sources=changed
     else
-        sources=first
+        return 0
     fi
 
-    log "cmake configure ($sources; ~15 s; --configure forces, --reset wipes)"
-
-    # The PCH must be byte-reproducible, or a second slice's shared ccache can
-    # never hit the ~74% of objects that include it (the measurements and the
-    # reason for the flag are in tools/build/cmake-common.sh, trinity_pch_flags).
-    # Clang needs -Xclang -fno-pch-timestamp, GCC needs nothing, so the flags are
-    # derived from the compiler that is actually inside the container.
-    TRINITY_PCH_FLAGS="$(trinity_pch_flags "$(bexec c++ --version 2>/dev/null | head -1)")"
+    log "cmake configure ($sources; ~3 s; --configure forces, --reset wipes)"
 
     # The argv below is tools/build/cmake-common.sh, the same file the image
     # builder configures with; the dev loop only adds the build-tree RUNPATH,
@@ -274,16 +332,18 @@ configure_if_needed() {
     mapfile -t cmake_args < <(trinity_cmake_args)
     bexec cmake -S /src -B /build "${cmake_args[@]}" >/dev/null
     bexec sh -c "printf '%s\n' '$fingerprint' > /build/.dev-loop-source-files"
+    bexec sh -c "printf '%s\n' '$ARGV_SHA' > /build/.dev-loop-argv-sha"
 }
 
 # --- build ------------------------------------------------------------------
 
 build() {
-    local started ended
+    local started ended jobs
+    jobs="${JOBS:-$(builder_jobs)}"
     started=$(date +%s)
 
-    log "Building (incremental, -j$JOBS)"
-    bexec cmake --build /build --target worldserver bnetserver -j"$JOBS" -- -k
+    log "Building (incremental, -j$jobs)"
+    bexec cmake --build /build --target worldserver bnetserver -j"$jobs" -- -k
 
     ended=$(date +%s)
     printf 'build: %ss\n' "$((ended - started))"
@@ -352,38 +412,22 @@ container_marker() {
 }
 
 # Wait until the container has logged a *new* startup marker, so the previous
-# run's log lines cannot make the wait return immediately.
+# run's log lines cannot make the wait return immediately: the mechanism is
+# tools/stack/readiness.sh, shared with stack.sh and framework/work.sh (it owns the
+# `grep -c`-not-`-q` and `--since` rules that this function used to carry alone -
+# its own copy was the third of three, and the only one whose poll interval was 1 s).
 restart_container() {
-    local container="$1" started since started_at found marker
+    local container="$1" started marker
     marker="$(container_marker "$container")"
     started=$(date +%s)
 
     log "Restarting $container"
     docker restart "$container" >/dev/null
 
-    # Scope every read to THIS boot. The old shape counted the marker over the container's whole
-    # accumulated stdout, twice per poll: the compose logging driver caps each service at 10 MB x 3
-    # files (docker-compose.yml), so a read is up to ~30 MB and the 180-poll ceiling up to ~5.4 GB.
-    # Worse, it was not merely wasteful: once a restart's own output rotated the oldest json-file
-    # away the count could *fall*, so `now > before` could never hold and a perfectly healthy
-    # container was reported as "did not report a new startup within 180s". (A failing `docker logs`
-    # degraded the same way: `grep -c` on empty input yields 0, so `before` and every `now` were 0.)
-    # stack.sh and framework/work.sh already gate readiness with --since; this was the third copy of
-    # the same gate and the only one without it.
-    started_at=$(docker inspect -f '{{.State.StartedAt}}' "$container" 2>/dev/null || true)
-    since=$(date -u -d "$started_at" +%s 2>/dev/null || true); since=${since:-0}
-    since=$(( since > 2 ? since - 2 : 0 ))   # tolerate daemon/container clock skew
-
-    for _ in $(seq 1 180); do
-        # `grep -c`, not `grep -q`: a count reads the whole stream, so no writer is killed by
-        # SIGPIPE when the 64 KiB pipe buffer is exceeded (stack.sh's measured 141 trap).
-        found=$(docker logs --since "$since" "$container" 2>&1 | grep -c "$marker" || true)
-        if [ "${found:-0}" -gt 0 ]; then
-            printf '%s ready again after %ss\n' "$container" "$(( $(date +%s) - started ))"
-            return 0
-        fi
-        sleep 1
-    done
+    if wait_for_marker "$container" "$marker" 180; then
+        printf '%s ready again after %ss\n' "$container" "$(( $(date +%s) - started ))"
+        return 0
+    fi
 
     printf 'warning: %s did not report a new startup within 180s (check docker logs)\n' "$container" >&2
 }
@@ -582,10 +626,15 @@ cycle() {
 # --- status -----------------------------------------------------------------
 
 if [ "${STATUS:-0}" = 1 ]; then
-    [ -d "$SRC/.git" ] || die "no source clone at $SRC"
+    # `-e`, not `-d`: a slice's source is a `git worktree`, whose `.git` is a *file* pointing at
+    # <main-repo>/.git/worktrees/<name>. `-d` therefore rejected every slice and `--status` died with
+    # "no source tree" before printing anything (found 2026-09-30).
+    [ -e "$SRC/.git" ] || die "no source tree at $SRC"
     printf 'source   : %s (%s)\n' "$SRC" "$(git -C "$SRC" rev-parse --short=12 HEAD)"
     printf 'mode     : development worktree build - not a release image\n'
     printf '           (release identity: ./build-trinitycore.sh --print-plan)\n'
+    printf 'build    : %s (%s)\n' "$BUILD_DIR" \
+        "$(if [ -f "$BUILD_DIR/CMakeCache.txt" ]; then du -sh "$BUILD_DIR" 2>/dev/null | cut -f1; else echo 'not built yet'; fi)"
     if [ "$(docker inspect -f '{{.State.Status}}' "$BUILDER" 2>/dev/null || true)" = running ]; then
         printf 'builder  : %s (running)\n' "$BUILDER"
         printf 'cmake    : %s\n' "$(bexec sh -c 'test -f /build/CMakeCache.txt && echo configured || echo "not configured"')"
@@ -609,16 +658,22 @@ fi
 if [ "${RESET:-0}" = 1 ]; then
     log "Resetting the dev loop"
     docker rm -f "$BUILDER" >/dev/null 2>&1 || true
-    # The build volume is the dev loop's own state and goes with --reset. The ccache is NOT: this
-    # script's own comments say it "stays shared on purpose" so a slice's first build is warm, and
-    # it is measured at 6.8 GB / 326k cached calls. Dropping it costs every slice a cold first
-    # build, so it needs an explicit second flag rather than riding along on a routine reset.
-    docker volume rm "$BUILD_VOLUME" >/dev/null 2>&1 || true
+    # The build directory is the dev loop's own state and goes with --reset. It is root-owned (the
+    # builder execs as root), so it is emptied through a throwaway container rather than as this user.
+    # The ccache is NOT removed: this script's own comments say it "stays shared on purpose" so a
+    # slice's first build is warm, and it is measured at 6.8 GB / 326k cached calls. Dropping it costs
+    # every slice a cold first build, so it needs an explicit second flag rather than riding along on
+    # a routine reset.
+    if [ -d "$BUILD_DIR" ]; then
+        docker run --rm -v "$BUILD_DIR":/build --entrypoint sh "$BUILDER_IMAGE" \
+            -c 'find /build -mindepth 1 -delete' >/dev/null 2>&1 || true
+        rmdir "$BUILD_DIR" >/dev/null 2>&1 || true
+    fi
     if [ "${RESET_CCACHE:-0}" = 1 ]; then
         docker volume rm "$CCACHE_VOLUME" >/dev/null 2>&1 || true
-        printf 'builder container, build volume, deploy dir and the SHARED ccache removed\n'
+        printf 'builder container, build directory, deploy dir and the SHARED ccache removed\n'
     else
-        printf 'builder container, build volume and deploy dir removed\n'
+        printf 'builder container, build directory and deploy dir removed\n'
         printf 'shared ccache kept (%s); drop it too with --reset --reset-ccache\n' "$CCACHE_VOLUME"
     fi
     rm -rf "$DEPLOY_DIR" "$STAMP"

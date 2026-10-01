@@ -34,7 +34,8 @@ const factory: CustomToolFactory = (pi) => ({
     "(`bots=`, `withClient=`), `build` it (dev-loop --stack: incremental C++ build, artifact " +
     "deploy, container restart), observe it (`logs` bounded tail with optional grep, `bots`, " +
     "`db` SQL (default database characters), `console` one console command), `exec` in its " +
-    "container, `up | down`, `rm` (keeps branch + logs + client evidence). `live` shows the live " +
+    "container, `up | down`, `rm` (keeps branch only - the stack's logs and client evidence are " +
+    "reaped with it, so commit what must survive). `live` shows the live " +
     "stack (read-only; never build/deploy there), `template` re-snapshots the slice DB template " +
     "and quiesces the live stack ~20 s (only when asked). Slices are portless and isolated; the " +
     "client side is the `wow_client` tool.",

@@ -18,6 +18,7 @@ in this directory is current guidance — for that read
 | [`roadmap-handoffs.md`](roadmap-handoffs.md) | dated session handoffs moved out of `ROADMAP.md` on 2026-09-26 (how the work was sequenced) |
 | [`refactor-handoff-2026-09-30.md`](refactor-handoff-2026-09-30.md) | the 2026-09-30 context-compaction refactor's **stop checkpoint**: ownership, what landed, the review findings still open at the stop, and the resume sequence — the authoritative starting point for resuming that refactor |
 | [`refactor-census-2026-09-30.md`](refactor-census-2026-09-30.md) | that refactor's **measured census**: before/after byte sizes, the three verbatim hashes, ID and `Ln`-pointer coverage, and the path moves applied to current guidance — plus the `## Final synchronization (resumed 2026-09-30)` section appended at the final doc sync, with freshly measured numbers |
+| [`slice-speed-2026-09-30.md`](slice-speed-2026-09-30.md) | what a slice costs to start (31.8 s → 19.0 s) and to iterate (16.6 s per one-TU cycle), the measurements behind `tools/stack/readiness.sh` and the host `/build` directory, and the seeded build template that was **implemented, measured four ways and removed** |
 
 **Old paths in these files are historical, on purpose.** They record where a file was at the time —
 `local_sql_fixes/cpp/{work.sh,bots.bundle,patch-map.tsv,README.md}` (now `framework/…`),

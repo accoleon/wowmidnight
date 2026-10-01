@@ -2,8 +2,8 @@
 
 Which path to use, what each one is allowed to build, and why. The timings in "Three paths"
 are wall-clock totals of the whole command, measured on this machine (Ryzen 9 9950X3D,
-32 threads, 2026-09-25, bot-framework branch) on the paths as they were then; they are history,
-not a promise. The identity/incremental-build work below has not been re-measured end to end.
+32 threads, warm shared ccache) on the paths as they were then, and dated per row — the bulk
+2026-09-25, the dev loop re-measured 2026-09-30; they are history, not a promise. The identity/incremental-build work below has not been re-measured end to end.
 
 ## Release source identity
 
@@ -99,12 +99,12 @@ Prerequisites that are easy to miss:
 
 ## Three paths (historical timings)
 
-| Change | Path | Measured 2026-09-25 |
+| Change | Path | Measured |
 |---|---|---|
-| C++ (the normal bot work) | `./dev-loop.sh` — incremental build in a long-lived builder container, artifact-only deploy | **24 s** (3 s build, ~1 s deploy, 21 s worldserver restart) |
-| C++ (release / PR artifact) | `./build-trinitycore.sh` + `docker compose up -d --force-recreate worldserver bnetserver` | **~50 s** build (one file changed) up to ~120 s (cold ccache) + recreate |
-| SQL only (`sql/updates/**`) | `./dev-loop.sh --sql` — copy `sql/updates` into the container, restart so the auto-updater applies it | **~20 s** |
-| Config only (`configs/*.conf`) | `printf 'reload config\n' \| timeout 5 script -qec "docker attach wowmidnight-worldserver" /dev/null` | instant (`Bot.AutoLogin.*` is re-read with the roster) |
+| C++ (the normal bot work) | `./dev-loop.sh` — incremental build in a long-lived builder container, artifact-only deploy | **16.6 s** (one TU, 2026-09-30: compile 1.91 s, link edges 2.44 s, deploy 0.65 s, worldserver restart 1.17 s, boot gate 11.5 s — measured phase by phase, so they do not sum to the end-to-end total; the 2026-09-25 figure on this path was **24 s**: 3 s build, ~1 s deploy, 21 s worldserver restart) |
+| C++ (release / PR artifact) | `./build-trinitycore.sh` + `docker compose up -d --force-recreate worldserver bnetserver` | **~50 s** build (one file changed) up to ~120 s (cold ccache) + recreate (2026-09-25) |
+| SQL only (`sql/updates/**`) | `./dev-loop.sh --sql` — copy `sql/updates` into the container, restart so the auto-updater applies it | **~20 s** (2026-09-25) |
+| Config only (`configs/*.conf`) | `printf 'reload config\n' \| timeout 5 script -qec "docker attach wowmidnight-worldserver" /dev/null` | instant (2026-09-25; `Bot.AutoLogin.*` is re-read with the roster) |
 
 `./dev-loop.sh` is a **development worktree build** and stays separate from the release path: it
 compiles the working tree (read-only mount), keeps its own build directory and ccache, and never
@@ -186,7 +186,7 @@ want.
 | image objects / PCH | BuildKit cache mount `wowmidnight-trinity-images` (`/cache/build`) | revision + membership + toolchain/config guard, then make timestamps | none: the guard reconfigures on any of those, and wipes on a toolchain/config change |
 | image staged sources | same mount (`/cache/src`), refreshed by `git checkout` | content (only differing files are rewritten) | none: the staged tree is asserted to be the selected commit, clean |
 | image ccache | BuildKit cache mount `wowmidnight-trinity-ccache` | preprocessed source + flags | none: content-keyed |
-| dev loop build | named volume `wowmidnight-builder-build`, per builder | make timestamps + `.d` files, plus a source-set fingerprint that forces a reconfigure | none, same membership argument as above |
+| dev loop build | host directory `build/dev-loop` (live) or `stacks/active/<name>/build` (a slice) | make timestamps + `.d` files, plus a source-set fingerprint **and the configure-argv sha** (`.dev-loop-source-files` / `.dev-loop-argv-sha`), which force a reconfigure - and, on an argv change, a wipe of the objects | none, same membership argument as above; the argv marker is what stops a build directory from silently keeping the flags of an older `cmake-common.sh` |
 | dev loop ccache | named volume `wowmidnight-builder-ccache`, shared by slices | preprocessed source + flags | none; `TRINITY_CCACHE_SLOPPINESS`/`MAXSIZE` come from the shared file |
 
 ## The dev loop (`./dev-loop.sh`)
@@ -194,17 +194,25 @@ want.
 ```
 builder container: trinitycore/circle-ci:debian-13-builder, `sleep infinity`
   /src   <- ./trinitycore, read-only
-  /build <- named volume wowmidnight-builder-build   (cmake cache + objects)
+  /build <- build/dev-loop (live) or stacks/active/<name>/build (a slice)   (cmake cache + objects)
   /ccache<- named volume wowmidnight-builder-ccache  (ccache)
 ```
 
+* `/build` is a **host directory, not a docker named volume**: a volume lives under `/var/lib/docker`,
+  a different btrfs filesystem on this host, and it does not leave with the stack directory the way
+  every other piece of slice state does, so `stack.sh rm` had to know about it. Nothing else depends
+  on it: a build template that would have let a slice skip its first compile was implemented, measured
+  four ways and removed - see [`docs/history/slice-speed-2026-09-30.md`](history/slice-speed-2026-09-30.md).
 * The configure argv is **not written in the script**: it comes from
   `tools/build/cmake-common.sh`, the same file the image builder copies and sources, so the
   release build and the dev loop cannot drift apart (the only intentional difference is
   `-DCMAKE_BUILD_RPATH=$ORIGIN/../lib`, which the dev loop needs because it deploys build-tree
   binaries). `--status` prints a `config` line with the sha256 of that argv.
 * `cmake -S /src -B /build` once, then `cmake --build /build --target worldserver bnetserver` -
-  make's timestamps decide, so a one-file change compiles one TU and relinks.
+  make's timestamps decide, so a one-file change compiles one TU and relinks. A slice's *first* cycle
+  pays the configure (~3.5 s) and all 1,618 compile edges plus 11 PCHs, which the shared warm ccache
+  serves in ~7-8 s; a seeded build template was tried to skip even that and removed (four measured
+  variants, [`docs/history/slice-speed-2026-09-30.md`](history/slice-speed-2026-09-30.md)).
 * Deploy: `docker cp` the two binaries into their own containers
   (`worldserver` → `wowmidnight-worldserver`, `bnetserver` → `wowmidnight-bnetserver`), then
   restart the containers whose binary changed. No image, no container recreate, no 4.42 GB layer
@@ -216,8 +224,9 @@ builder container: trinitycore/circle-ci:debian-13-builder, `sleep infinity`
 * `--watch` polls for a newer file under `trinitycore/src` and `trinitycore/sql` (no
   `inotify-tools` on this host) and runs a cycle per change; a change that only touches `sql/`
   takes the copy-and-restart path instead of the compiler.
-* `--status` reports the builder container, the cmake state and the artifact; `--reset` removes
-  the container and both volumes.
+* `--status` reports the builder container, the cmake state, the artifact and the build directory;
+  `--reset` removes the container and the build directory, and keeps the shared ccache unless
+  `--reset-ccache` is also given.
 
 ### Three traps this loop has to avoid (each hit once, each fixed)
 1. **RUNPATH.** A binary from the build tree has the build tree's `RUNPATH`; the image resolves

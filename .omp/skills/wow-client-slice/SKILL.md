@@ -27,8 +27,10 @@ reflinked 126 GB tree, its own bnetserver/worldserver): describe a bug, then *ob
 ./stack.sh client <name> <op...> # same driver, via stack.sh
 ```
 
-Screenshots/clips are images **you can read** (`read stacks/active/<name>/client-evidence/<file>.png`);
-evidence survives `./stack.sh rm`. Against the **live** stack: `./client.sh <name> launch --portal 192.168.1.120`.
+Screenshots/clips are images **you can read** while the slice lives
+(`read stacks/active/<name>/client-evidence/<file>.png`) — but since 2026-10-01 the reap takes
+`client-evidence/` (and `logs/`) with it, so copy the evidence out or commit it **before**
+`./stack.sh rm`. Against the **live** stack: `./client.sh <name> launch --portal 192.168.1.120`.
 
 Display modes (`./client.sh <name> display headless|visible|host|wayland|sway`; switching recreates the game containers):
 

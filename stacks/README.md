@@ -13,18 +13,20 @@ stacks/
   compose.slice.yml     the compose override every slice stack is started with (tracked)
   db-template/          a btrfs reflink snapshot of the live DB datadir (./stack.sh template)
   client-template/      the reflinked game client + Wine prefix (./stack.sh template --with-client)
-  <slice>-logs-<ts>/    an archive a teardown kept: Server.log (+ client-evidence/ when the slice had
-                        a client) — the durable record, never reaped, cited by docs and roadmaps
   active/               the cleanup boundary: every live stack, and nothing else
     <slice>/
       tree/               git worktree of trinitycore, branch slice/<slice>  (edit and build here)
       mysql/              reflinked copy of db-template/mysql   (copy-on-write, ~1% new bytes)
       configs/            worldserver.conf copy with Bot.AutoLogin.Min/Max + WorldServerPort = 0
       logs/worldserver/   that stack's Server.log
+      build/              the slice's cmake build directory (a host directory, not a docker volume)
       deploy/             dev-loop artifacts + the previous binary for rollback
       .env                the paths the compose override interpolates
       .dev-loop-stamp     which artifacts are deployed into this stack
 ```
+
+A reaped stack keeps **nothing** but its committed branch: `rm` takes the logs, the client evidence,
+the build directory and the worktree (user decision, 2026-10-01 — see `docs/dev-stacks.md`).
 
 ## Cheat sheet
 
@@ -36,7 +38,7 @@ stacks/
 ./stack.sh logs slice-<task>            # Server.log of that stack
 ./stack.sh db slice-<task> "SELECT 1"   # its own MySQL
 ./stack.sh bots slice-<task>            # online bots + route cursors
-./stack.sh rm slice-<task>              # containers + builder + datadir + worktree
+./stack.sh rm slice-<task>              # containers + builder + datadir + worktree + build dir
 ```
 
 Driving the console of a slice stack:

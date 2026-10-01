@@ -168,8 +168,11 @@ implementation detail cannot drift between documents.
 **Helpers** (root tooling, no per-slice runtime): `tools/build/release-source.sh` (host resolver — the
 authority and the refusals), `tools/build/select-source.sh` (builder-side selection + dirty policy),
 `tools/build/stage-source.sh` (timestamp-preserving staging), `tools/build/release-build.sh` (persistent
-build guard + install + identity), `tools/build/cmake-common.sh` (the shared configure) and
-`tools/build/tests/selftest.sh` (59 assertions, git only).
+build guard + install + identity), `tools/build/cmake-common.sh` (the shared configure),
+`tools/build/tests/selftest.sh` (59 assertions, git only) and `tools/stack/readiness.sh` (the one
+"wait until a container logs its startup marker" gate, used by `stack.sh`, `dev-loop.sh` and
+`framework/work.sh`, with its own `tools/stack/tests/selftest.sh` — 5 assertions against a fake
+`docker`, including the `grep -q` + SIGPIPE trap that made a healthy container read as "not ready").
 
 **Prerequisites:** `trinitycore/` **with its git objects** — the committed branch is the source and
 `cmake/genrev.cmake` stamps the revision from `.git`; `.dockerignore` is an allowlist of **two** trees,

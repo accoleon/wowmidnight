@@ -90,8 +90,9 @@ Driving the pty console (the same idiom as the live stack, a different container
    Seed the scenario you need — park/enable bots, write route cursors, insert quest rows — **freely**:
    nothing here is shared with the live stack or with any other slice.
 2. **Change code, build, deploy.** Edit in `stacks/active/slice-<task>/tree`, then
-   `./dev-loop.sh --stack slice-<task>` (~24 s: incremental build of the changed TU, artifact deploy,
-   container restart). The worktree is a read-only mount for the builder, so the loop can never dirty
+   `./dev-loop.sh --stack slice-<task>` (one-TU cycle 16.6 s measured 2026-09-30 — phases and the
+   historical figures in `docs/build-tooling.md` *Three paths*: incremental build of the changed TU,
+   artifact deploy, container restart). The worktree is a read-only mount for the builder, so the loop can never dirty
    your tree. `docker compose` is not involved and the image is never rebuilt.
 3. **Monitor behaviour.** `./stack.sh logs slice-<task>` (or
    `grep -h '<pattern>' stacks/active/slice-<task>/logs/worldserver/Server.log`), `./stack.sh bots`, and
@@ -123,13 +124,19 @@ Driving the pty console (the same idiom as the live stack, a different container
 
 The workflow above is what the project **`wow-slice` agent** (`.omp/agents/wow-slice.md`) encodes, so a
 slice is a *handoff* instead of a checklist. Its tools (`wow_stack`, `wow_client`, `wow_db2`), the
-`modelRoles.wow-slice` role and its prompt are in that agent definition and in `AGENTS.md` *Slice work*.
+`modelRoles.wow-slice` role and its prompt live in that agent definition — model+effort is
+`deepseek/deepseek-flash:low` in `.omp/config.yml`, the tool `.omp/tools/wow_stack.ts` — and the
+contract the slice works under is `AGENTS.md` itself (*Slice layout*, *Safety contract*, *Work routing*).
 
 Three things the tool exists to prevent, all measured: `stack.sh logs`/`console` never return
 (`tail -f` / `docker attach`), `stack.sh exec` is `-it` and dies on any non-tty caller, and
 `./dev-loop.sh` **without** `--stack` deploys into the live stack. The agent therefore never runs
 `framework/work.sh`, never `docker compose` against `docker-compose.yml`, and uses `template` only when the
-task asks (it stops the live worldserver for ~20 s).
+task asks (it stops the live worldserver for ~20 s). A task's new `Bot.*` key goes into the slice's own
+`configs/worldserver.conf` **and** the slice tree's `worldserver.conf.dist`, never the live pair — a key
+the code reads and the conf lacks floods `Missing name …` (2026-09-29: a slice's `Bot.Dungeon.Wipe*`
+keys were written into the live conf and swept into a records commit by a blind `git add -A`; they were
+reverted).
 
 ## Client slice: a headless game client inside the stack
 
@@ -402,7 +409,9 @@ prompt, `enter-world`, the `WINEDLLOVERRIDES`/`DXVK_ENABLE_NVAPI` pinning - are 
   slice's conclusion depends on the live DB, re-clone the template and re-run.
 * **Each slice gets its own builder container** (`wow-<name>-builder`) with the worktree's git dir
   mounted read-only, so the binary it deploys is stamped with the slice's branch and dirty state.
-  `./stack.sh rm` removes the container and its build volume (the shared ccache survives).
+  Its cmake build directory is the stack's own `build/` (a host directory, so it leaves with the
+  stack); `./stack.sh rm` removes the container with the stack directory, and the shared ccache
+  survives.
 * **Chaining costs wall-clock and budget.** A slice chained behind another agent's build waited ~40 min
   for its predecessor's patch to publish before it could edit (2026-09-26: slices 2 and 3 behind slice
   1). It is safe but slow, and an agent's budget is finite; use a slice stack whenever two or more
@@ -414,173 +423,69 @@ prompt, `enter-world`, the `WINEDLLOVERRIDES`/`DXVK_ENABLE_NVAPI` pinning - are 
   against it. `./stack.sh live` and `framework/work.sh promote --check` print that drift explicitly; `promote`
   fixes it.
 
----
+## The `wow-slice` agent contract lives in `AGENTS.md`
 
-## The `wow-slice` agent contract (verbatim from `AGENTS.md`, 2026-09-30)
+The contract is [`AGENTS.md`](../AGENTS.md) — *Slice layout*, *Safety contract* (items 3 and 6), *Work
+routing* — and the pre-compaction bytes it replaced are kept verbatim in
+[`docs/history/agents-verbatim-2026-09-30.md`](history/agents-verbatim-2026-09-30.md) (lines 293-446,
+plus the two same-day path moves). This file carried a third, 165-line copy (extracted here 2026-09-30);
+it was removed so each rule has one owner — `AGENTS.md` for the contract, `docs/history/` for its
+verbatim early wording, `.omp/tools/*` for each tool's own report. Four details that existed only in
+that copy are kept here (two more — the `modelRoles`/tool pointer and the slice `Bot.*` key rule — sit
+in *Handing a slice to the `wow-slice` agent* above):
 
-Extracted from the pre-compaction [`AGENTS.md`](../AGENTS.md) so the compact contract can link here
-instead of carrying it (lines 293-446 of
-[`docs/history/agents-verbatim-2026-09-30.md`](history/agents-verbatim-2026-09-30.md), which holds the
-exact bytes). The only edits are the two same-day path moves: an active slice stack is
-`stacks/active/<slice>/` (archives and templates unchanged) and the publishing paths are `framework/…`.
-
-### Slice work: the `wow-slice` agent (one slice per subagent)
-
-A slice (`stacks/active/<name>`, this file) is a private worktree +
-reflinked DB + portless containers. Hand the whole loop to the `wow-slice` agent instead of driving the
-scripts by hand:
-
-```jsonc
-{ "context": "<background>",
-  "tasks": [ { "agent": "wow-slice", "name": "SliceFoo", "task": "<what to reproduce/prove>" } ] }
-```
-
-It owns `stacks/active/<slice>/tree` (never `trinitycore/`), builds with `./dev-loop.sh --stack` through the
-`wow_stack` tool (`new|status|build|logs|console|db|bots|exec|up|down|rm|live|template`), drives the
-client with `wow_client`, verifies from live logs/console/client pixels, commits in the worktree and
-tears down (the branch survives; since 2026-10-01 the logs do not — commit the evidence). **One slice per item owns its acceptance** (user, 2026-09-30): the live acceptance run ships *inside* the same slice that writes the code - never as a separate verification pass - and a fixture that fails once is recorded as unverified and parked rather than chased. The rule exists because the alternative cost 3-4 slice passes per item, with the fixture (not the code) the usual blocker. Model+effort: `modelRoles.wow-slice` in
-`.omp/config.yml` = `deepseek/deepseek-flash:low`. It never runs `framework/work.sh`, never the live
-`docker-compose.yml`, and uses `stack.sh template` only when asked (it stops the live worldserver
-~20 s). Definition `.omp/agents/wow-slice.md`, tool `.omp/tools/wow_stack.ts`.
-
-**A slice agent's runtime cap is 50 minutes** (`task.maxRuntimeMs = 3000000`) and it is a hard kill: the
-agent stops mid-sentence and its transcript is all that survives — so commit early and often in the slice
-worktree, keep the evidence in a file inside the slice (the worldserver log rotates), and when a brief needs
-a full dungeon run, timebox it: start the run early, do not re-derive what a previous agent already recorded,
-and hand the remaining half over as a named follow-up rather than re-reading the specification. 2026-09-29:
-`DungeonEnd` was killed this way after implementing and committing 205/210 but before a run reached a
-completion; a continuation slice resumed it on the *running* stack (`wow_stack op=status`, never `op=new`)
-with its findings carried in the brief instead of re-read from the roadmap.
-
-**Slice work is a handoff, not an inline job.** Every task that belongs in a slice goes to the
-`wow-slice` agent (`task` with `agent: "wow-slice"`), which owns `stacks/active/<slice>/`: the stack, the
-worktree, the build, the run, the commit and the teardown. The main session may *inspect* a slice
-(`./stack.sh logs`, `wow_stack op=logs|console|db`, `stacks/evidence-archive-20260930/`) but must not stand one up,
-build it or tear it down itself. Why this needs saying: `wow_stack`/`wow_client`/`wow_db2` are custom
-tools with `loadMode: "discoverable"` (the default), and `tools.xdev: true` mounts those as `xd://`
-devices for **every** session — so the main session can reach them through `read`/`write xd://…` even
-though only the `wow-slice` agent's tool list carries their schemas (2026-09-29: the main session drove
-`wow_stack` for read-only log/console inspection, which is the allowed half). The mount is for
-inspection; the mutating ops (`new|build|up|down|rm|template`) are the agent's.
-
-**Reap the slice when the task is over — and `./stack.sh list` for anyone else's leftovers.** The
-workflow above tears a slice down at the end of a task (`./stack.sh rm <name>`: containers, datadir,
-logs and worktree go, the branch stays — and since 2026-10-01 no log archive is kept either), but a
-session that is interrupted, or that
-keeps a stack for a later follow-up, leaves it *running* with nothing owning it — 2026-09-29 found
-four of them up for 3-16 h (`crashloop`, `dungeonend`, `dungeonguide`, `wlprobe`) and `stacks/` at
-303 GB. `stack.sh list` is the whole inventory (a slice dir without `.env` is not a stack), `rm`
-reaps one and `rm --all` every registered one, and the live stack, `wowmidnight-builder` and any
-slice in flight are the only things that should show up in `docker ps` besides BuildKit. `rm` also
-**reaps the slice's stray processes** — reader-shaped commands (`tail`/`grep`/`watch`/`docker logs`/…)
-whose working directory is inside the slice, which otherwise survive the teardown holding a handle on a
-live log (2026-09-29: two from `slice-dungeonend`, PPID 1, cwd a deleted directory, still up hours
-later). It leaves anything that is not a reader alone, so a shell parked in the directory is safe.
-
-**Integrate and promote with the tools.** `wow-integration` (`.omp/tools/wow-integration.ts`) wraps
-`framework/work.sh integrate`; `wow-promotion` (`.omp/tools/wow-promotion.ts`) wraps `framework/work.sh promote`. Both
-report by default (`report`, and `check` for a verdict), touch nothing without the explicit op, and
-refuse *before* doing anything when a check fails, naming the file/row/key and the fix. What they
-encode, and the failure each check prevents:
-
-- `wow-integration report` classifies every `slice/*` branch — ready (commits ahead of `bots`, no
-  worktree, no running stack), in flight (a worktree under `stacks/active/<slice>/tree` and/or a running
-  stack), or already in `bots` (`git cherry -v bots <branch>`) — prints the exact commits an
-  `integrate` would replay (never "every `slice/*`", which is `framework/work.sh`'s own trap of a default), the
-  outer repo's `git status --porcelain` and the framework state (`bots` vs `origin/master`, the
-  branch tip and the bundle sha, whether the bundle is in sync with the branch, and the `framework/work.sh check`
-  line that answers whether the bundle replays onto `origin/master`). `integrate` replays the ready
-  branches (or the named ones), then verifies **the new commits git itself reports**
-  (`git log --oneline <tip-before>..<tip-after>`; there is no patch index to reconcile against any
-  more) and that the bundle `publish` re-exports at the end still replays onto `origin/master`
-  (`framework/work.sh check`, run inside `publish`); a conflict mid-replay is reported with `framework/work.sh`'s own
-  `cherry-pick --continue` instructions verbatim, while a dirty slice worktree, a running stack or a
-  live-surface stray write stop it first.
-- `wow-promotion report` prints the drift triple (branch tip / the image's `worldserver --version`
-  banner / the live stack's), the bundle sha + in-sync state + `check` verdict, the live ports, the bot
-  count and `RestartCount`, the running slice stacks, the outer-repo strays (classified), the `sql/` mount, and
-  two scans: (1) every config key the code reads that `configs/worldserver.conf` does not set. The
-  vocabulary is the branch's *own* `worldserver.conf.dist` - a dotted literal is a config key when the
-  dist documents it, or when it is in our `Bot.*` namespace - which is what keeps logger names, DB2
-  filenames and DLLs out without a caller allow-list. `Death.DungeonReviveAtEntrance` (patch 0214) is
-  the case that matters: a core `Death.*` key a `Bot.*`-scoped sweep could not see. The branch's own diff
-  against `origin/master` is scanned as *provenance* (which of our keys came from the framework), and a
-  key that diff touches but the dist does not document is warned about, never refused. Defaults resolve
-  against that same dist, and a key whose default is a C++ symbol is reported as unresolved rather than
-  as a value to paste. **Known blind spot, measured 2026-09-30:** the two passes both pattern-match a
-  *call* carrying a quoted literal, so a key read from a **config table** (`.Name = "…"sv` in an array
-  like `World.cpp:620-621`'s) is invisible to both - `ExtendedAccountNameLengthLimit` is the example (it
-  is upstream's, documented at `worldserver.conf.dist:634-638`, and its per-read WARN shows up in a boot
-  the scan calls `missing: none`). It is set explicitly in `configs/worldserver.conf` now; widening the
-  scan to the table style is the durable fix, and until then a boot WARN is the only oracle for that
-  class. Report-only, never edited silently; (2) per database, the migration check implemented by
-  `tools/sql-migration` — the tree's + `sql/custom` names against the newest applied `updates` row
-  (an id that is *not newer* is skipped silently and can crash-loop the worldserver on an unknown
-  column), plus duplicate file names, changed applied files and orphaned rows. `promote` refuses on
-  any of those, then runs `framework/work.sh promote`
-  and verifies image == live banner, bots online, `RestartCount` unchanged and the ports, before/after
-  on one screen.
-- **Stray writes are classified, because only one class can reach the live stack.** Both tools refuse
-  on a *live-surface* stray — `configs/*.conf` (bind-mounted into the live worldserver),
-  `docker-compose.yml`, or an uncommitted change in the `trinitycore/` tree — and only *warn* about
-  everything else (a new tool file, a doc edit, an untracked scratch file, the `bots.bundle` `publish`
-  just rewrote), listing the paths. A working session always has the second kind, and a refusal on a
-  routinely-true condition is a refusal that gets worked around; the warning is what keeps those files
-  visible before a `git add -A` records commit.
-
-**Prune the record with the tool, not by hand.** `wow-prune-slices`
-(`.omp/tools/wow-prune-slices.ts`) classifies every `slice/*` branch and reports the stacks that are
-down. A branch is prunable when every commit `git cherry -v bots slice/<name>` marks `+` (not yet in
-`bots` by patch-id) has its **subject in `bots`'s own log** — the integration replays commits, so a
-slice's sha never becomes an ancestor and patch-id equality is not the signal; branches checked out
-in a worktree, or owned by a running stack, are never touched, and `bots`/`master` are out of scope.
-`op=report` (the default) classifies, `op=prune` deletes: on 2026-09-29 that was 89 of 90 branches
-(84 patch-id-identical, 6 with their subject present) once the stacks were reaped. It used to say the
-archived `stacks/*-logs-*` directories were the durable record; **those were deleted on 2026-10-01** and
-no new one is created, so the durable record of a pruned branch is `bots`'s own log (which is exactly
-what the prunability test reads) — prune only what is already integrated.
-
-**A stray write outside a slice is a bug, and a blind `git add -A` will commit it.** A slice agent owns
-`stacks/active/<slice>/` — the live `configs/`, the live `trinitycore/` tree and every tracked file in this repo
-are out of its reach. When a slice task needs a new `Bot.*` key it goes in the slice's own
-`configs/worldserver.conf` **and** in `worldserver.conf.dist` inside the slice's tree, never in the live
-pair; a key the code reads must be in the slice's conf in the same commit, or the worldserver floods
-`Missing name …`. The main agent therefore reads `git status --short` (untracked files included) before
-every record commit while subagents run, and commits by explicit path when in doubt. 2026-09-29: a slice
-agent wrote its new `Bot.Dungeon.Wipe*` keys into the live `configs/worldserver.conf` and a `git add -A`
-records commit swept them in; they were reverted. `wow-integration` and `wow-promotion` encode exactly
-this rule: a **live-surface** stray (`configs/*.conf`, `docker-compose.yml`, a dirty `trinitycore/`)
-refuses, and every other stray is printed with its path and warned about.
-
-**An explicit path is not enough when a subagent is editing that file.** 2026-09-29: the
-stray-classification bullets landed in *this* file between the `git add AGENTS.md` and the commit, so a
-rename commit carried them under a message that did not mention them — the right content, the wrong
-record. Read the *staged diff* (`git diff --cached --stat`, or the file itself) before committing a file
-a live subagent may hold, and when it is mid-write, wait for its report instead of staging around it.
-
-**A fresh slice's cloned `characters` DB has an empty `bot_dungeon_guide`** (the template is stale
-there), so a slice that must run the *compiled* dungeon guides has to import them first — **as of
-2026-09-29 `stack.sh new` does this itself** (roadmap item 238): it dumps `bot_dungeon_guide`,
-`bot_guide_map`, `bot_guide_next` and `bot_guide_step` from the live `wowmidnight-db` into the slice,
-and restarts the
-slice's worldserver once so `BotGuideMgr` reads them. **It runs *after* the slice's
-first boot, and that ordering is the whole trick:** the four guide tables do not exist in the DB
-template at all (`stacks/db-template/mysql/characters/` carries none of them) — the worldserver's own
-DBUpdater creates them — so an import placed before the boot fails with `ERROR 1146 Table
-'characters.bot_dungeon_guide' doesn't exist` and leaves a slice that silently uses the proximity pack
-finder (measured 2026-09-29: slice `entrance242` got exactly that failure, and the hand run only worked
-after the boot). A failure now prints a `WARNING:` line naming the repair instead of scrolling past.
-Confirm on the slice's first boot with `Bot guide manager loaded … 198 dungeon guide(s)` and
-`Bot rotation manager loaded 2 strategy(ies), 53 spec ladder(s), 605 step(s), 13 class default(s); 53 DSL ladder(s) of 606 rule(s) and 0 refused; default strategy 'native'`; if
-either is short, the recipe below still repairs it by hand:
-`docker exec wowmidnight-db mysqldump -uroot -ptrinitycore --no-create-info --insert-ignore
---single-transaction characters bot_dungeon_guide bot_guide_map bot_guide_next bot_guide_step |
-docker exec -i <slice-db> mysql -uroot -ptrinitycore characters` — then restart the worldserver so
-`BotGuideMgr::Load` reads them (`Bot guide manager loaded … 198 dungeon guide(s) keyed by instance map`). The
-guides are what the *live* DB — not the framework branch — carries: a fresh slice
-booted `549 step(s)` and `0 dungeon guide(s)` until `tools/guide-compiler/import-routes.sh` (172 510 `bot_guide_step` rows, 289 `bot_dungeon_guide` rows over 198 maps)
-were run against the *slice's* DB (2026-09-29). Without it
-the run silently uses the proximity pack finder and is not the live stack's behaviour.
+* **`rm` also reaps the slice's stray processes** — reader-shaped commands (`tail`/`grep`/`watch`/`docker logs`/…)
+  whose working directory is inside the slice, which otherwise survive the teardown holding a handle on a
+  live log (2026-09-29: two from `slice-dungeonend`, PPID 1, cwd a deleted directory, still up hours
+  later). It leaves anything that is not a reader alone, so a shell parked in the directory is safe.
+  `list` counts a slice dir without `.env` as *unregistered* rather than as inventory, `rm --all` walks
+  every registered one, and the live stack, `wowmidnight-builder` and any slice in flight are the only
+  things `docker ps` should show besides BuildKit. The reap is not optional: 2026-09-29 found four
+  orphaned slices up for 3-16 h with `stacks/` at 303 GB.
+* **The promotion conf-key scan's vocabulary** is the branch's *own* `worldserver.conf.dist` — a dotted
+  literal is a config key when the dist documents it, or when it is in our `Bot.*` namespace — which is
+  what keeps logger names, DB2 filenames and DLLs out without a caller allow-list, and what lets a core
+  key a `Bot.*`-scoped sweep could not see through (`Death.DungeonReviveAtEntrance`, patch 0214; its
+  default resolves against the same dist, and a default that is a C++ symbol is reported as unresolved
+  rather than as a value to paste). **Known blind spot, measured 2026-09-30:** both passes pattern-match
+  a *call* carrying a quoted literal, so a key read from a **config table** (`.Name = "…"sv` in an array,
+  as in `World.cpp:620-621`) is invisible to both — `ExtendedAccountNameLengthLimit` is the example
+  (upstream's, documented at `worldserver.conf.dist:634-638`, its per-read WARN showing up in a boot the
+  scan calls `missing: none`). Widening the scan to the table style is the durable fix; until then a boot
+  WARN is the only oracle for that class.
+* **The runtime cap is a config value, not a convention** — `task.maxRuntimeMs` = 3000000 in
+  `.omp/config.yml` (the 50-minute hard kill of `AGENTS.md` *Safety contract* 6): the agent stops
+  mid-sentence, so commit early and often. A brief that needs a full dungeon run is timeboxed and its
+  unfinished half handed over as a named follow-up (2026-09-29: `DungeonEnd` was killed after
+  committing 205/210 but before a run completed; a continuation resumed it on the *running* stack —
+  `wow_stack op=status`, never `op=new` — with its findings carried in the brief).
+* **A fresh slice's cloned `characters` DB carries the compiled guides, and `stack.sh new` refreshes
+  them *before* the slice's first boot** (roadmap item 238; the ordering changed 2026-09-30). It dumps
+  `bot_dungeon_guide`, `bot_guide_map`, `bot_guide_next` and `bot_guide_step` from the live
+  `wowmidnight-db` into the slice as soon as the DB is healthy, so `BotGuideMgr` reads them in the
+  single boot that follows. It used to run *after* the first boot plus a restart, because the guide
+  tables "do not exist in the DB template at all" and an import before the boot failed with
+  `ERROR 1146 Table 'characters.bot_dungeon_guide' doesn't exist` (measured 2026-09-29, slice
+  `entrance242`, where only a hand run after the boot worked). That premise is now false: the template
+  is a reflink snapshot of the live datadir, it carries all five `bot_guide_*` tables, and their `.ibd`
+  files are **byte-identical to the live DB's** (verified 2026-09-30: `bot_guide_step` 83,886,080 B
+  md5 `f85a6096cc09`, `bot_dungeon_guide` `d1f337b08b89`, `bot_guide_map` `6b8b6549b292`,
+  `bot_guide_next` `1717534edfbe`, `bot_guide_class` `84a7c6dc1818`) — so the import is a refresh of
+  rows that already exist, not a schema-creating migration, and the slice boots once (measured:
+  `./stack.sh new` **31.8 s → 19.0 s**). `import_slice_data` still prints its `WARNING:` line (and the
+  run then uses the proximity pack finder) when the template really has no `bot_guide_*` table, which is
+  what it did before, minus the second boot.
+  Confirm on the slice's first boot with `Bot guide content levels: 808 guide(s) resolved from 32262
+  step row(s)` (2026-09-30, slice `slice-gatecheck`); if the import failed, the recipe that repairs it by
+  hand is `docker exec wowmidnight-db mysqldump -uroot -ptrinitycore --no-create-info --insert-ignore
+  --single-transaction characters bot_dungeon_guide bot_guide_map bot_guide_next bot_guide_step |
+  docker exec -i <slice-db> mysql -uroot -ptrinitycore characters`, then a worldserver restart so
+  `BotGuideMgr::Load` reads them. The guides are what the *live* DB — not the framework branch — carries:
+  before the import existed, a fresh slice booted `549 step(s)` and `0 dungeon guide(s)` until
+  `tools/guide-compiler/import-routes.sh` (172,510 `bot_guide_step` rows, 289 `bot_dungeon_guide` rows
+  over 198 maps) was run against the *slice's* DB (2026-09-29). Without them a run silently uses the
+  proximity pack finder and is not the live stack's behaviour.
+  `./stack.sh template` is what refreshes the snapshot; the guides move with the rest of the DB.
 
 ## The workflow backend: `framework/work.sh` + `framework/lib/guards.mjs` (2026-09-30)
 

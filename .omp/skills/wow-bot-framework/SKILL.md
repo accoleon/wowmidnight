@@ -48,7 +48,7 @@ the builder checks out the committed `bots` revision on a clean tree. The retire
 | Movement & travel | walk / mount / taxi / portal / transit / **teleport spell** / hearthstone executors over the core's own graphs, priced with measured hop times (`bot_travel_hop`); ground-hazard avoidance; rejected-spline retry |
 | World integration | **per-viewer creature level scaling** (0073); Chromie Time per bot (`.bots chromietime`); LFG random pool restored (0075); Dungeon Finder bot queues and human-first fill (`BotLfgMgr`, 0080/0091); missing human-wait role/level slots generate a faction/era-compatible, level-matched bot asynchronously (0173), preferring class diversity (0173/roadmap 174); Brutosaur vehicle seats (world SQL `2026_09_26_03`) |
 | Ledger & observability | `bot_problematic_quests` (`problem_type`, `reward_rejected`, full gate breakdown) + `.bots problems` with its triage `Decision` column and `.bots problems decide` (0078); `.bots list / gear / rotation / position / teleport / save / scaling / dungeon` |
-| Tooling | `./dev-loop.sh` (24 s C++ cycles), `./stack.sh` per-slice stacks (`docs/dev-stacks.md`), `dev-tools/wowdb2` client-data queries, the guide/rotation/gear compilers |
+| Tooling | `./dev-loop.sh` (16.6 s C++ cycles, 2026-09-30 — `docs/build-tooling.md`), `./stack.sh` per-slice stacks (`docs/dev-stacks.md`), `dev-tools/wowdb2` client-data queries, the guide/rotation/gear compilers |
 
 ### Gotchas: getting the first login working
 

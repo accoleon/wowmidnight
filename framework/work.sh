@@ -472,22 +472,17 @@ promote)
     log "Re-standing the live stack"
     docker compose -f "$ROOT/docker-compose.yml" up -d --force-recreate worldserver bnetserver
     printf '  waiting for the live worldserver'
+    # One gate for all three callers (tools/stack/readiness.sh): it owns the `grep -c`-not-`grep -q`
+    # rule (`-q` returns at the first match, which SIGPIPEs `docker logs`, and `pipefail` turns that
+    # into 141 - a container past one 64 KiB pipe buffer reports "not ready" with its boot line in
+    # its own log) and the `--since` scoping (a restarted container keeps its previous run's stdout).
     started=$(date +%s)
-    # `grep -c`, never `grep -q`, and scope the read with `--since` the container's own start (the
-    # same idiom as stack.sh's init_boot_lines/wait_world_ready): `-q` returns at the first match,
-    # which SIGPIPEs `docker logs`, and the `pipefail` above turns that pipeline into 141 - so a
-    # container that has printed more than one pipe buffer (64 KiB) reports "not ready" with the
-    # boot line sitting in its log. A count reads the whole stream, so nothing dies early, and
-    # `--since` keeps a previous run's line from satisfying this boot (a restarted container keeps
-    # its stdout).
-    since=$(docker inspect -f '{{.State.StartedAt}}' wowmidnight-worldserver 2>/dev/null || true)
-    since=$(date -u -d "$since" +%s 2>/dev/null || true); since=${since:-0}
-    since=$(( since > 2 ? since - 2 : 0 ))   # tolerate daemon/container clock skew
-    until [ "$(docker logs --since "$since" wowmidnight-worldserver 2>&1 | grep -c 'World initialized' || true)" -gt 0 ]; do
-        [ $(( $(date +%s) - started )) -gt 240 ] && { echo; die "live worldserver not ready after 240 s"; }
-        printf '.'; sleep 2
-    done
-    echo " ok"
+    if wait_for_marker wowmidnight-worldserver 'World initialized' 240; then
+        echo " ok ($WAIT_MARKER_REASON, $(( $(date +%s) - started ))s)"
+    else
+        echo
+        die "live worldserver not ready after 240 s"
+    fi
     info "binary now   : $(docker exec wowmidnight-worldserver /usr/local/bin/worldserver --version 2>/dev/null | head -1)"
     info "ports now    : $(docker port wowmidnight-worldserver 2>/dev/null | tr '\n' ' ')$(docker port wowmidnight-bnetserver 2>/dev/null | tr '\n' ' ')"
     info "live bots    : $(docker exec wowmidnight-db mysql -uroot -ptrinitycore -N -B characters -e 'SELECT COUNT(*) FROM characters WHERE online=1' 2>/dev/null) online"
