@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# Negative fixture for the promotion distribution invariant: an unpublished commit on `bots` must make
+# promotion refuse (drift), a missing bundle must refuse, and publishing the export must clear it.
+# Fully isolated: a stub `docker` earlier in PATH means no live container or image is ever touched, so
+# this can never promote anything. The promotion gate's other half - the delegated migration check
+# (tools/sql-migration/wow-sql-migration) - is stubbed to a clean document here and pinned for real by
+# guards-fixes.sh section F; this fixture is about the export invariant alone.
+set -uo pipefail
+REPO="$(cd "$(dirname "$(readlink -f -- "$0")")/../.." && pwd)"
+GUARDS="$REPO/framework/lib/guards.mjs"
+BASE="${TMPDIR:-/tmp}/guards-fixture"
+FIX="$(mktemp -d "$BASE/drift.XXXXXX")"
+ROOT="$FIX/root"
+pass=0; fail=0
+ok()  { pass=$((pass+1)); printf 'PASS  %s\n' "$1"; }
+bad() { fail=$((fail+1)); printf 'FAIL  %s\n' "$1"; }
+blockers() { node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log((p.blockers||[]).join(" | "))' "$1"; }
+
+mkdir -p "$ROOT/framework/lib" "$ROOT/configs/bots.d" "$ROOT/trinitycore/src/server/worldserver" "$FIX/bin"
+cp "$GUARDS" "$ROOT/framework/lib/guards.mjs"
+cat > "$FIX/bin/docker" <<'EOF'
+#!/usr/bin/env bash
+case "$1 $2" in
+  "run --rm") echo "TrinityCore rev. aaaaaaaa1111 2026-01-01 00:00:00 -0700 (bots branch)" ;;
+  "exec wowmidnight-worldserver") echo "TrinityCore rev. aaaaaaaa1111 2026-01-01 00:00:00 -0700 (bots branch)" ;;
+  "exec wowmidnight-db") echo "0" ;;
+  "inspect -f") printf '/wowmidnight-worldserver 0\n/wowmidnight-bnetserver 0\n' ;;
+  "port wowmidnight-worldserver") echo "8181/tcp -> 0.0.0.0:8181" ;;
+esac
+exit 0
+EOF
+chmod +x "$FIX/bin/docker"
+
+# The promotion gate asks tools/sql-migration/wow-sql-migration (spawned as `python3 <tool> check --json
+# ...`, cwd = the root) for the migration classes; a stub answering a clean document keeps this fixture
+# about the distribution invariant.
+mkdir -p "$ROOT/tools/sql-migration"
+cat > "$ROOT/tools/sql-migration/wow-sql-migration" <<'STUB'
+#!/usr/bin/env python3
+import json, sys
+sys.stdout.write(json.dumps({"verdict": "ok", "blockers": [], "warnings": [], "dbs": []}) + "\n")
+STUB
+chmod +x "$ROOT/tools/sql-migration/wow-sql-migration"
+
+cd "$ROOT" || exit 1
+git init -q . && git config user.email t@t && git config user.name t
+printf '/trinitycore/\n' > .gitignore
+printf 'x\n' > configs/worldserver.conf
+: > configs/bots.d/bots.conf
+printf 'services:\n  worldserver:\n    volumes:\n      - ./trinitycore/sql:/home/circleci/project/sql:ro\n' > docker-compose.yml
+git add -A && git commit -qm root
+cd trinitycore || exit 1
+git init -q . && git config user.email t@t && git config user.name t
+printf 'base\n' > src.txt && git add -A && git commit -qm base
+git branch -M origin/master
+git checkout -q -b bots
+printf 'fw\n' > fw.txt
+: > src/server/worldserver/worldserver.conf.dist
+: > src/dummy.cpp
+git add -A && git commit -qm "bots: framework"
+git bundle create "$ROOT/framework/bots.bundle" origin/master..bots >/dev/null 2>&1
+# an unpublished commit: the bundle names an OLDER commit than bots
+printf 'unpublished\n' >> fw.txt && git add -A && git commit -qm "bots: unpublished work"
+
+g() { PATH="$FIX/bin:$PATH" node "$GUARDS" promotion --root "$ROOT" --json "$@"; }
+
+echo "--- 1. drift: promotion refuses ---"
+g --check > "$FIX/out.json" 2>/dev/null; rc=$?
+[ "$rc" = 1 ] && ok "promotion --check exits 1" || bad "promotion --check exits 1 (got $rc)"
+b="$(blockers "$FIX/out.json")"
+case "$b" in *"does not name the same commit"*) ok "the drift blocker names the mismatch";; *) bad "drift blocker missing: $b";; esac
+node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit(p.verdict==="blocked"&&p.framework.bundleInSync===false&&p.blockers.length===1?0:1)' "$FIX/out.json" \
+  && ok "blocked, bundleInSync false, and drift is the only blocker" || bad "blocked/bundleInSync: $b"
+g > "$FIX/plain.json" 2>/dev/null; rc=$?
+[ "$rc" = 0 ] && ok "a plain report still exits 0" || bad "plain report exit (got $rc)"
+
+echo "--- 2. missing bundle refuses with its own blocker ---"
+mv "$ROOT/framework/bots.bundle" "$FIX/bundle.keep"
+g --check > "$FIX/out2.json" 2>/dev/null; rc=$?
+[ "$rc" = 1 ] && ok "missing bundle refuses" || bad "missing bundle refuses (got $rc)"
+b="$(blockers "$FIX/out2.json")"
+case "$b" in *"bundle is missing"*) ok "the missing-bundle blocker is explicit";; *) bad "missing-bundle blocker: $b";; esac
+mv "$FIX/bundle.keep" "$ROOT/framework/bots.bundle"
+
+echo "--- 3. publish the unpublished commit: the refusal clears ---"
+(cd "$ROOT/trinitycore" && git bundle create "$ROOT/framework/bots.bundle" origin/master..bots >/dev/null 2>&1)
+g --check > "$FIX/out3.json" 2>/dev/null; rc=$?
+[ "$rc" = 0 ] && ok "promotion --check passes once the export is in sync" || bad "in-sync refusal (got $rc): $(blockers "$FIX/out3.json")"
+
+echo "--- 4. the refusal points at the fix and nothing was mutated ---"
+case "$b" in *publish*) : ;; esac
+grep -q 'publish' "$FIX/out.json" && ok "the drift refusal names publish" || bad "the drift refusal names publish"
+[ -f "$ROOT/framework/bots.bundle" ] && ok "the fixture bundle is still in place" || bad "fixture bundle"
+
+echo
+echo "=== $pass passed, $fail failed (fixture $FIX) ==="
+[ "$fail" = 0 ] || exit 1

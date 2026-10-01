@@ -1,0 +1,151 @@
+#!/usr/bin/env bash
+# The guard harness over framework/lib/guards.mjs. Builds a disposable root with a nested "trinitycore"
+# clone, a real bundle, slice branches and an outer repo, then asserts the decision half: check,
+# integration, the --targets gate, the pure predicates and the mutable recheck. Writes only under $BASE
+# (git + node, no docker); nothing here touches the real repository or any live service.
+set -uo pipefail
+REPO="$(cd "$(dirname "$(readlink -f -- "$0")")/../.." && pwd)"
+GUARDS="$REPO/framework/lib/guards.mjs"
+BASE="${TMPDIR:-/tmp}/guards-fixture"
+mkdir -p "$BASE"
+FIX="$(mktemp -d "$BASE/case.XXXXXX")"
+ROOT="$FIX/root"
+pass=0; fail=0
+ok()   { pass=$((pass+1)); printf 'PASS  %s\n' "$1"; }
+bad()  { fail=$((fail+1)); printf 'FAIL  %s\n' "$1"; }
+check(){ if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (want '$3', got '$2')"; fi; }
+has()  { if node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const hit=(p.blockers||[]).concat(p.warnings||[]).join(" ");process.exit(new RegExp(process.argv[2]).test(hit)?0:1)' "$FIX/out.json" "$2"; then ok "$1"; else bad "$1 ($(node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log((p.blockers||[]).join(" | "))' "$FIX/out.json"))"; fi; }
+
+mkdir -p "$ROOT/framework" "$ROOT/stacks" "$ROOT/configs"
+cd "$ROOT" || exit 1
+git init -q . && git config user.email t@t && git config user.name t
+printf '/trinitycore/\n' > .gitignore
+printf 'x\n' > configs/worldserver.conf
+git add -A && git commit -qm "outer root"
+
+# ---- the nested clone: origin/master + bots + slice branches ---------------------------------
+mkdir -p trinitycore && cd trinitycore
+git init -q . && git config user.email t@t && git config user.name t
+printf 'base\n' > src.txt && git add -A && git commit -qm "base"
+git branch -M origin/master
+git checkout -q -b bots && printf 'base-bots\n' > src.txt && printf 'framework\n' > fw.txt && git add -A && git commit -qm "bots: framework"
+git checkout -q -b slice/ready && printf 'r1\n' > r1.txt && git add -A && git commit -qm "slice: r1"
+printf 'r2\n' >> r1.txt && git add -A && git commit -qm "slice: r2"
+git checkout -q -b slice/nowork bots
+git worktree add -q "$ROOT/wt-inflight" -b slice/inflight bots
+git checkout -q bots
+git bundle create "$ROOT/framework/bots.bundle" origin/master..bots >/dev/null 2>&1
+cd "$ROOT"
+
+g() { node "$GUARDS" "$@"; }
+gz() { node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log(JSON.stringify(process.argv[2].split(".").reduce((a,c)=>a&&a[c],p)))' "$FIX/out.json" "$1"; }
+
+echo "--- 1. cheap check: integrity + ancestry, and NO throwaway worktree ---"
+before="$(git -C trinitycore worktree list | wc -l)"
+g check --root "$ROOT" --json > "$FIX/out.json"; rc=$?
+check "check exit 0" "$rc" "0"
+check "check verdict" "$(gz verdict)" '"ok"'
+check "check current" "$(gz current)" "true"
+check "no worktree created by the cheap check" "$(git -C trinitycore worktree list | wc -l)" "$before"
+
+echo "--- 2. integration report: ready vs in-flight vs integrated ---"
+g integration --root "$ROOT" --json > "$FIX/out.json"; rc=$?
+check "report exit 0 even with blockers (report is never strict)" "$rc" "0"
+check "ready set" "$(gz ready)" '["slice/ready"]'
+node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit(p.inFlight.length===1&&/slice\/inflight: checked out in .*wt-inflight \(a slice in flight\)/.test(p.inFlight[0])?0:1)' "$FIX/out.json" \
+  && ok "in-flight set" || bad "in-flight set ($(gz inFlight))"
+check "integrated set" "$(gz integrated)" '["slice/nowork"]'
+check "targets = ready only" "$(gz targets)" '["slice/ready"]'
+check "verdict ok" "$(gz verdict)" '"ok"'
+
+echo "--- 3. named in-flight branch refuses ---"
+g integration --root "$ROOT" --check --branches slice/inflight --json > "$FIX/out.json"; rc=$?
+check "check exit 1" "$rc" "1"
+has "blocker names the in-flight slice" "is in flight"
+
+echo "--- 4. already-integrated branch refuses (the CHERRY_PICK_HEAD trap) ---"
+g integration --root "$ROOT" --check --branches slice/nowork --json > "$FIX/out.json"; rc=$?
+check "check exit 1" "$rc" "1"
+has "blocker names the already-integrated branch" "nothing to replay"
+
+echo "--- 5. unknown branch refuses ---"
+g integration --root "$ROOT" --check --branches nope --json > "$FIX/out.json"; rc=$?
+check "check exit 1" "$rc" "1"
+has "blocker names the unknown branch" "no such branch: nope"
+
+echo "--- 6. live-surface stray refuses; other stray is only a warning ---"
+printf 'Bot.Dungeon.Wipe = 1\n' >> configs/worldserver.conf
+g integration --root "$ROOT" --check --json > "$FIX/out.json"; rc=$?
+check "check exit 1 on a live-surface stray" "$rc" "1"
+has "blocker names the live-surface stray" "configs/worldserver.conf"
+git checkout -q -- configs/worldserver.conf
+printf 'scratch\n' > notes.md
+g integration --root "$ROOT" --check --json > "$FIX/out.json"; rc=$?
+check "check exit 0 with only a non-live stray" "$rc" "0"
+node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit(p.warnings.length===1&&/not blocking/.test(p.warnings[0])&&p.blockers.length===0?0:1)' "$FIX/out.json" \
+  && ok "the non-live stray is a warning, not a refusal" || bad "the non-live stray is a warning, not a refusal"
+rm -f "$ROOT/notes.md"
+
+echo "--- 7. dirty trinitycore/ refuses ---"
+printf 'dirty\n' >> trinitycore/src.txt
+g integration --root "$ROOT" --check --json > "$FIX/out.json"; rc=$?
+check "check exit 1 on a dirty tree" "$rc" "1"
+has "blocker names the dirty tree" "uncommitted change"
+git -C trinitycore checkout -q -- src.txt
+
+echo "--- 8. --targets: the exit code and the empty stdout work.sh gates on ---"
+out="$(g integration --root "$ROOT" --targets)"; rc=$?
+check "targets exit 0" "$rc" "0"
+check "targets stdout = the ready branch" "$out" "slice/ready"
+printf 'Bot.X = 1\n' >> configs/worldserver.conf
+out="$(g integration --root "$ROOT" --targets 2>/dev/null)"; rc=$?
+check "targets exit 1 when blocked" "$rc" "1"
+check "targets prints nothing when blocked" "$out" ""
+git -C "$ROOT" checkout -q -- configs/worldserver.conf
+
+echo "--- 9. upstream moved: behind refuses; --rebase is the distinct real check ---"
+(cd trinitycore && git checkout -q origin/master && printf 'up\n' > up.txt && git add -A && git commit -qm "upstream moves" && git checkout -q bots)
+g check --root "$ROOT" --json > "$FIX/out.json"; rc=$?
+check "check exit 1 when behind" "$rc" "1"
+check "check behind count" "$(gz behind)" "1"
+before="$(git -C trinitycore worktree list | wc -l)"
+g check --root "$ROOT" --rebase --json > "$FIX/out.json"; rc=$?
+check "check --rebase exit 1 (the bundle is still behind)" "$rc" "1"
+check "--rebase ran the real rebase check and it is clean" "$(gz rebase)" "true"
+check "--rebase leaves no worktree behind" "$(git -C trinitycore worktree list | wc -l)" "$before"
+# a conflicting upstream move: the same line both sides touch, so the rebase check must report it
+(cd trinitycore && git checkout -q origin/master && printf 'base-upstream\n' > src.txt && git add -A && git commit -qm "upstream conflicts")
+g check --root "$ROOT" --rebase --json > "$FIX/out.json"
+check "--rebase reports a conflicting move" "$(gz rebase)" "false"
+(cd trinitycore && git checkout -q bots)
+
+echo "--- 10. pure decisions (the fixture-testable half) ---"
+node --input-type=module -e '
+import { classifyStrays, confScanVerdict, stackRowsFrom, worktreesFrom, cherriesFrom } from "'"$GUARDS"'";
+const assert = (c, m) => { if (!c) { console.error("FAIL " + m); process.exit(1); } };
+const s = classifyStrays([" M configs/worldserver.conf", "?? notes.md", " M framework/bots.bundle", " M local_sql_fixes/world/x.sql", " M local_sql_fixes/auth/y.sql", "?? stacks/active/s/tree/x"], { bundle: "framework/bots.bundle" });
+assert(s.length === 5, "stacks/ active scratch is filtered, got " + s.length);
+assert(s.filter(x => x.live).map(x => x.path).join(",") === "configs/worldserver.conf,local_sql_fixes/world/x.sql", "live classes: " + JSON.stringify(s.filter(x=>x.live).map(x=>x.path)));
+assert(s.find(x => x.path === "framework/bots.bundle").series, "the bundle is flagged as the publish output");
+assert(!s.find(x => x.path === "local_sql_fixes/auth/y.sql").live, "auth/ is not live surface");
+const c = confScanVerdict(new Map([["Bot.A", { key: "Bot.A" }], ["Bot.B", { key: "Bot.B" }]]), ["Bot.A", "Other"]);
+assert(c.missing.length === 1 && c.missing[0].key === "Bot.B", "conf scan: " + JSON.stringify(c));
+assert(stackRowsFrom("name branch state\nsl1 slice/x running\ntemplate: db-template\n").length === 1, "stack rows");
+const wt = worktreesFrom("worktree /a\nHEAD x\nbranch refs/heads/main\n\nworktree /b\nHEAD y\nbranch refs/heads/slice/x\n");
+assert(wt.get("slice/x") === "/b", "worktrees");
+const ch = cherriesFrom("+ abc123 subject one\n- def456 subject two\n");
+assert(ch.rows === 2 && ch.subjects.join() === "subject one", "cherries");
+console.log("pure decisions OK");
+' && ok "pure decisions" || bad "pure decisions"
+
+echo "--- 11. mutable recheck (plan then act) ---"
+# put origin/master back to the bundle's own base so the framework gate is clean again
+(cd trinitycore && git branch -f origin/master "$(git rev-parse bots)")
+g integration --root "$ROOT" --check >/dev/null 2>&1; a=$?
+printf 'Bot.Y = 1\n' >> configs/worldserver.conf
+g integration --root "$ROOT" --check >/dev/null 2>&1; b=$?
+check "condition changed between two gate runs (ok -> blocked)" "$a/$b" "0/1"
+
+echo
+echo "=== $pass passed, $fail failed (fixture $FIX) ==="
+[ "$fail" = 0 ] || exit 1

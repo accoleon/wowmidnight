@@ -1,0 +1,448 @@
+#!/usr/bin/env bash
+#
+# End-to-end regression smokes for the framework workflow guards, the CLI entry hardening and the
+# client-routing fix (the WorkflowReview P1 findings). Disposable: every repo root it builds lives under
+# $BASE, and nothing outside $BASE is ever written.
+#
+#   A. `integration --targets` (the gate `work.sh integrate` runs before it mutates): a named branch that
+#      is dirty / in flight / already integrated / unknown is refused, the liveness line is present, and
+#      nothing is mutated.
+#   B. the REAL framework/work.sh refuses BEFORE any mutation (full ref/HEAD/object snapshot before and
+#      after), refuses a tree already mid-cherry-pick, then lands work in the positive case, re-exports
+#      the bundle, and a second run reports "Nothing to integrate".
+#   C. client.sh resolves an ACTIVE slice's .env / game tree / evidence dir under stacks/active/<slice>.
+#   D. the guards CLI runs (and still fails) from a path with spaces, `#`, `%`, through a symlink, and
+#      from a cwd holding those characters; a bare import executes nothing.
+#   E. the liveness protocol is fail-closed: with the module's output suppressed, the gates fail.
+#   F. the migration delegation: guards spawns `tools/sql-migration/wow-sql-migration check --json` (cwd =
+#      the root) and forwards its document prefixed `migrations: `. The document is parsed FIRST, so a tool
+#      that exits 2 WITH a document still lands its blockers; only an unparseable stdout is a refusal, and
+#      the delegation mutates nothing.
+set -uo pipefail
+
+REPO="$(cd "$(dirname "$(readlink -f -- "$0")")/../.." && pwd)"
+GUARDS="$REPO/framework/lib/guards.mjs"
+CLIENT_SH="$REPO/client.sh"
+BASE="${TMPDIR:-/tmp}/guards-fixture"
+FIX="$(mktemp -d "$BASE/fixes.XXXXXX")"
+BIN="$FIX/bin"
+mkdir -p "$BIN"
+pass=0; fail=0
+ok()   { pass=$((pass+1)); printf 'PASS  %s\n' "$1"; }
+bad()  { fail=$((fail+1)); printf 'FAIL  %s\n' "$1"; }
+check(){ if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (want '$3', got '$2')"; fi; }
+has()  { case "$2" in *"$3"*) ok "$1";; *) bad "$1 (no '$3' in: $(printf '%s' "$2" | head -3 | tr '\n' ' '))";; esac; }
+hasnt(){ case "$2" in *"$3"*) bad "$1 (unexpected '$3')";; *) ok "$1";; esac; }
+
+# run <cmd...>: stdout in $OUT, stderr in $ERR, status in $RC (never aborts the suite).
+OUT=""; ERR=""; RC=0
+run() { "$@" >"$FIX/last.out" 2>"$FIX/last.err"; RC=$?; OUT="$(cat "$FIX/last.out")"; ERR="$(cat "$FIX/last.err")"; }
+# wsh <root> <work.sh args...>: work.sh is documented to run from the repo root.
+wsh()      { local r="$1"; shift; ( cd "$r" && exec timeout 90 ./framework/work.sh "$@" ); }
+wsh_dead() { local r="$1"; shift; ( cd "$r" && exec env "PATH=$BIN/node-dead:$PATH" timeout 90 ./framework/work.sh "$@" ); }
+# The exact-path-line eval lives in section C; this one is the CLI-under-a-cwd probe.
+gcli() { local d="$1"; shift; ( cd "$d" && exec timeout 60 node "$GUARDS" "$@" ); }
+
+# ---------------------------------------------------------------------------- shared root builder
+# A disposable repo root: outer git repo + nested trinitycore clone + a real bundle +
+# slice/ready (2 commits), slice/nowork (nothing ahead) and slice/inflight (checked out in a worktree).
+make_root() { # make_root <dir> [with-work-sh]
+    local root="$1" with_ws="${2:-0}"
+    mkdir -p "$root/framework/lib" "$root/configs" "$root/stacks"
+    cp "$GUARDS" "$root/framework/lib/guards.mjs"
+    [ "$with_ws" = 1 ] && { cp "$REPO/framework/work.sh" "$root/framework/work.sh"; chmod +x "$root/framework/work.sh"; }
+    ( cd "$root" || exit 1
+      git init -q . && git config user.email t@t && git config user.name t
+      printf '/trinitycore/\n/stacks/*/\n/wt-inflight/\n' > .gitignore
+      printf 'x\n' > configs/worldserver.conf
+      git add -A && git commit -qm root
+      mkdir -p trinitycore && cd trinitycore
+      git init -q . && git config user.email t@t && git config user.name t && git config commit.gpgsign false
+      printf 'base\n' > src.txt && git add -A && git commit -qm base
+      git branch -M origin/master
+      git checkout -q -b bots && printf 'fw\n' > fw.txt && git add -A && git commit -qm "bots: framework"
+      git checkout -q -b slice/ready && printf 'r1\n' > r1.txt && git add -A && git commit -qm "slice: r1"
+      printf 'r2\n' >> r1.txt && git add -A && git commit -qm "slice: r2"
+      git checkout -q -b slice/nowork bots
+      git worktree add -q "$root/wt-inflight" -b slice/inflight bots
+      git checkout -q bots
+      git bundle create "$root/framework/bots.bundle" origin/master..bots >/dev/null 2>&1
+    )
+}
+
+# ---------------------------------------------------------------------------- no-mutation snapshots
+# Everything that could move: every ref, HEAD, a pending cherry-pick, the worktree, and the object count
+# (a commit that never got a ref still adds loose objects).
+snap() { # snap <repo-root> ; $1/trinitycore
+    { git -C "$1/trinitycore" for-each-ref --format='%(refname) %(objectname)'
+      git -C "$1/trinitycore" rev-parse -q --verify HEAD || echo no-head
+      git -C "$1/trinitycore" rev-parse -q --verify CHERRY_PICK_HEAD || echo no-cherry-pick-head
+      git -C "$1/trinitycore" status --porcelain
+      git -C "$1/trinitycore" count-objects -v | grep -E '^(count|in-pack):'
+      git -C "$1/trinitycore" bundle list-heads "$1/framework/bots.bundle" 2>/dev/null || echo no-bundle
+    } 2>&1
+}
+unchanged() { # unchanged <label> <root> <before>
+    if [ "$3" = "$(snap "$2")" ]; then ok "$1"; else
+        bad "$1"; diff <(printf '%s\n' "$3") <(snap "$2") | sed 's/^/      /'
+    fi
+}
+
+echo "================ A. the module's --targets gate (what work.sh integrate runs) ================"
+AR="$FIX/A/root"; make_root "$AR"
+gA() { timeout 60 node "$GUARDS" "$@" --root "$AR"; }
+a_before="$(snap "$AR")"
+for case in "slice/inflight:in flight" "slice/nowork:nothing to replay" "nope:no such branch"; do
+    br="${case%%:*}"; expect="${case##*:}"
+    run gA integration --targets --branches "$br"
+    check "--targets $br -> exit 1" "$RC" "1"
+    check "--targets $br -> stdout empty (no targets to act on)" "$OUT" ""
+    has   "--targets $br -> liveness line on stderr" "$ERR" "guards: integration verdict=blocked"
+    has   "--targets $br -> reason names '$expect'" "$ERR" "$expect"
+done
+run gA integration --targets
+check "no-arg --targets resolves the one ready branch" "$OUT" "slice/ready"
+check "no-arg --targets -> exit 0" "$RC" "0"
+has   "no-arg --targets -> liveness line says ok" "$ERR" "guards: integration verdict=ok blockers=0 targets=1"
+
+printf 'wip\n' > "$AR/wt-inflight/wip.txt"
+run gA integration --targets --branches slice/inflight
+check "--targets <dirty worktree> -> exit 1" "$RC" "1"
+check "--targets <dirty worktree> -> stdout empty" "$OUT" ""
+has   "--targets <dirty worktree> -> reason names the uncommitted change" "$ERR" "uncommitted changes"
+rm -f "$AR/wt-inflight/wip.txt"
+
+run gA integration --check --branches slice/nowork
+check "--check <already integrated> -> exit 1" "$RC" "1"
+has   "--check still reports the refusal on stdout" "$OUT" "BLOCKED"
+unchanged "the module mutated nothing across every --targets case" "$AR" "$a_before"
+
+echo "================ B. work.sh refuses before mutating ================"
+BR="$FIX/B/root"; make_root "$BR" 1
+ws="$BR/framework/work.sh"
+
+printf 'wip\n' > "$BR/wt-inflight/wip.txt"
+b_before="$(snap "$BR")"
+run wsh "$BR" integrate slice/inflight
+check "integrate <dirty target worktree> -> exit 1" "$RC" "1"
+has   "integrate <dirty target worktree> -> names the dirty worktree" "$ERR" "uncommitted changes"
+hasnt "integrate <dirty target worktree> -> not the fail-closed fallback" "$ERR" "did not run"
+unchanged "no mutation after the dirty-target refusal" "$BR" "$b_before"
+rm -f "$BR/wt-inflight/wip.txt"
+
+b_before="$(snap "$BR")"
+run wsh "$BR" integrate slice/inflight
+check "integrate <in-flight> -> exit 1" "$RC" "1"
+has   "integrate <in-flight> -> names the in-flight slice" "$ERR" "is in flight"
+hasnt "integrate <in-flight> -> reaches the gate, not the fallback" "$ERR" "produced no target list"
+unchanged "no mutation after the in-flight refusal" "$BR" "$b_before"
+
+run wsh "$BR" integrate slice/nowork
+check "integrate <already integrated> -> exit 1" "$RC" "1"
+has   "integrate <already integrated> -> refuses" "$ERR" "refusing to integrate"
+has   "integrate <already integrated> -> says nothing to replay" "$ERR" "nothing to replay"
+unchanged "no mutation after the already-integrated refusal" "$BR" "$b_before"
+
+run wsh "$BR" integrate nope
+check "integrate <unknown branch> -> exit 1" "$RC" "1"
+has   "integrate <unknown branch> -> names it" "$ERR" "no such branch"
+unchanged "no mutation after the unknown-branch refusal" "$BR" "$b_before"
+
+echo "--- mid-replay: a tree already in a cherry-pick must refuse too ---"
+# (a) a CONFLICTED pick - the tree is dirty, so work.sh's own require_clean must stop it;
+M="$FIX/B5/root"; make_root "$M" 1
+( cd "$M/trinitycore"
+  git checkout -q bots
+  printf 'conflict\n' > r1.txt && git add r1.txt && git commit -qm "bots: conflicting r1"
+  git cherry-pick slice/ready~1 >/dev/null 2>&1 || true )   # add/add conflict -> CHERRY_PICK_HEAD
+m_before="$(snap "$M")"
+if git -C "$M/trinitycore" rev-parse -q --verify CHERRY_PICK_HEAD >/dev/null; then ok "the fixture is mid-cherry-pick (conflict) before the run"; else bad "the fixture is mid-cherry-pick (conflict) before the run"; fi
+run wsh "$M" integrate slice/ready
+check "integrate over a conflicted pick -> exit 1" "$RC" "1"
+has   "integrate over a conflicted pick -> names the local changes" "$ERR" "local changes"
+if git -C "$M/trinitycore" rev-parse -q --verify CHERRY_PICK_HEAD >/dev/null; then ok "the conflicted pick is untouched"; else bad "the conflicted pick is untouched"; fi
+unchanged "no mutation after the conflicted-pick refusal" "$M" "$m_before"
+
+# (b) a pick stopped on an EMPTY commit - `git status` is CLEAN, so only the guards' own CHERRY_PICK_HEAD
+# check can catch it (before the fix, integrate walked straight into a second replay over it).
+M2="$FIX/B6/root"; make_root "$M2" 1
+( cd "$M2/trinitycore"
+  git checkout -q bots
+  git cherry-pick origin/master >/dev/null 2>&1 || true )   # empty pick -> CHERRY_PICK_HEAD, clean tree
+m2_before="$(snap "$M2")"
+if [ -n "$(git -C "$M2/trinitycore" rev-parse -q --verify CHERRY_PICK_HEAD)" ] && [ -z "$(git -C "$M2/trinitycore" status --porcelain)" ]; then
+    ok "the fixture is mid-cherry-pick (empty pick) with a CLEAN worktree"
+else bad "the fixture is mid-cherry-pick (empty pick) with a CLEAN worktree (status: $(git -C "$M2/trinitycore" status --porcelain | tr '\n' ' '))"; fi
+run wsh "$M2" integrate slice/ready
+check "integrate over a stopped empty pick -> exit 1" "$RC" "1"
+has   "integrate over a stopped empty pick -> names the pending cherry-pick" "$ERR" "cherry-pick in progress"
+hasnt "integrate over a stopped empty pick -> not reported as a clean tree" "$ERR" "tree     : trinitycore @ bots $(git -C "$M2/trinitycore" rev-parse --short=12 HEAD) (clean)"
+unchanged "no mutation after the empty-pick refusal" "$M2" "$m2_before"
+run node "$GUARDS" promotion --check --root "$M2"
+check "the promotion gate refuses the same stopped pick (exit 1)" "$RC" "1"
+has   "the promotion gate names the pending cherry-pick" "$ERR" "cherry-pick in progress"
+
+echo "--- the positive case: the ready branch lands and the export follows ---"
+pre_bots="$(git -C "$BR/trinitycore" rev-parse bots)"
+pre_ready="$(git -C "$BR/trinitycore" rev-parse slice/ready)"
+run wsh "$BR" integrate
+check "integrate (ready only) -> exit 0" "$RC" "0"
+bots_tip="$(git -C "$BR/trinitycore" rev-parse bots)"
+check "bots advanced (the refusal path above left it where it was)" "$([ "$bots_tip" != "$pre_bots" ] && echo moved)" "moved"
+check "the slice's commits are in bots (0 pending by patch-id)" "$(git -C "$BR/trinitycore" cherry -v bots slice/ready | grep -c '^+')" "0"
+check "both slice commits are now in bots' history" "$(git -C "$BR/trinitycore" log --format=%s "$pre_bots..bots" | grep -c '^slice: ')" "$(git -C "$BR/trinitycore" rev-list --count "$pre_bots..$pre_ready")"
+check "the bundle was re-exported to the new tip" "$(git -C "$BR/trinitycore" bundle list-heads "$BR/framework/bots.bundle" | awk '/refs\/heads\/bots/ {print $1}')" "$bots_tip"
+run wsh "$BR" integrate
+check "a second integrate -> exit 0" "$RC" "0"
+has   "a second integrate reports nothing to do" "$OUT" "Nothing to integrate"
+
+echo "--- publish: a commit straight on bots is exported and verified ---"
+( cd "$BR/trinitycore" && printf 'p1\n' > pub.txt && git add pub.txt && git commit -qm "bots: publish me" )
+run wsh "$BR" publish
+check "publish -> exit 0" "$RC" "0"
+has   "publish reports the export" "$OUT" "published bots.bundle"
+check "the bundle carries the new bots tip" "$(git -C "$BR/trinitycore" bundle list-heads "$BR/framework/bots.bundle" | awk '/refs\/heads\/bots/ {print $1}')" "$(git -C "$BR/trinitycore" rev-parse bots)"
+
+echo "================ C. client.sh routing through stacks/active/<slice> ================"
+bash -n "$CLIENT_SH" && ok "bash -n client.sh" || bad "bash -n client.sh"
+CR="$FIX/C/root"; SLOT=zzroute
+mkdir -p "$CR/stacks/active/$SLOT/client-evidence" \
+         "$CR/stacks/active/$SLOT/logs/worldserver" \
+         "$CR/stacks/active/$SLOT/client/_retail_/Logs"
+cp "$CLIENT_SH" "$CR/client.sh"; chmod +x "$CR/client.sh"
+printf 'STACK_NAME=%s\nCLIENT_DIR=./stacks/active/%s/client\nCLIENT_STATE_DIR=./stacks/active/%s/client-state\nCLIENT_DISPLAY_MODE=headless\nCLIENT_RESOLUTION=1280x720\nCLIENT_PORTAL=127.0.0.1\n' \
+    "$SLOT" "$SLOT" "$SLOT" > "$CR/stacks/active/$SLOT/.env"
+printf 'ROUTING-MARKER-9174\n' > "$CR/stacks/active/$SLOT/client/_retail_/Logs/general.log"
+printf 'worldserver-side\n' > "$CR/stacks/active/$SLOT/logs/worldserver/Server.log"
+# Stub docker: only the four calls the routing proof needs (inspect -> running, cp -> touch the host
+# destination, exec of the window probe -> an exact-geometry answer, compose -> no-op). No real container
+# exists, and none is created: this proves client.sh's PATHS, not the client.
+cat > "$BIN/docker" <<'STUB'
+#!/usr/bin/env bash
+case "$1" in
+    inspect) printf 'running\n' ;;
+    cp)      dest="${@: -1}"; case "$dest" in *:*) : ;; *) : > "$dest" 2>/dev/null || true ;; esac ;;
+    exec)    case "$*" in *window-probe.py*) printf '{"exact": true, "x": 0, "y": 0, "width": 1280, "height": 720}\n' ;; esac ;;
+esac
+exit 0
+STUB
+chmod +x "$BIN/docker"
+
+run env "PATH=$BIN:$PATH" bash -c "cd '$CR' && ./client.sh '$SLOT' evidence routecheck"
+hasnt "evidence: ENVF resolved under stacks/active (no 'no slice')" "$OUT$ERR" "no slice"
+md="$(ls "$CR/stacks/active/$SLOT/client-evidence/"*.md 2>/dev/null | head -1)"
+if [ -n "$md" ]; then ok "evidence md written under stacks/active/$SLOT/client-evidence"; else bad "evidence md written under stacks/active/$SLOT/client-evidence (rc=$RC: $(printf '%s' "$OUT$ERR" | head -2 | tr '\n' ' '))"; fi
+[ -e "$CR/stacks/$SLOT" ] && bad "nothing written to the old stacks/<slice> path" || ok "nothing written to the old stacks/<slice> path"
+if [ -n "$md" ]; then
+    has "the evidence md cites the active server-log path" "$(cat "$md")" "stacks/active/$SLOT/logs/worldserver/Server.log"
+    has "the evidence md names the slice" "$(cat "$md")" "slice: $SLOT"
+fi
+
+run env "PATH=$BIN:$PATH" bash -c "cd '$CR' && ./client.sh '$SLOT' logs --which general"
+check "logs resolves the game tree under stacks/active (contents)" "$OUT" "ROUTING-MARKER-9174"
+run env "PATH=$BIN:$PATH" bash -c "cd '$CR' && ./client.sh '$SLOT' logs --which client"
+check "a missing log dies cleanly" "$RC" "1"
+has   "the missing-log error names the ACTIVE path" "$ERR" "stacks/active/$SLOT/client/_retail_/Logs/client.log"
+
+run env "PATH=$BIN:$PATH" bash -c "cd '$CR' && ./client.sh nosuchslice status"
+check "a missing slice dies cleanly (exit 1)" "$RC" "1"
+has   "a missing slice says so" "$ERR" "no slice 'nosuchslice'"
+has   "a missing slice points at ./stack.sh list" "$ERR" "./stack.sh list"
+[ -e "$REPO/stacks/active/$SLOT" ] && bad "the real repo is untouched by the client proof" || ok "the real repo is untouched by the client proof"
+
+# The exact path-computation lines, evaluated with the REAL repo as ROOT (client.sh takes ROOT from
+# its own location, so this is the only way to read the live values without standing a stack up).
+( ROOT="$REPO"; slice="$SLOT"
+  eval "$(grep -E '^(STACKS|ACTIVE|ENVF|EDIR)=' "$CLIENT_SH")"
+  printf 'ROOT=%s\nSTACKS=%s\nACTIVE=%s\nENVF=%s\nEDIR=%s\n' "$ROOT" "$STACKS" "$ACTIVE" "$ENVF" "$EDIR" ) > "$FIX/C/paths.txt"
+cat "$FIX/C/paths.txt" | sed 's/^/      /'
+has "ENVF (real ROOT) is under stacks/active/<slice>" "$(cat "$FIX/C/paths.txt")" "ENVF=$REPO/stacks/active/$SLOT/.env"
+has "EDIR (real ROOT) is under stacks/active/<slice>" "$(cat "$FIX/C/paths.txt")" "EDIR=$REPO/stacks/active/$SLOT/client-evidence"
+has "ACTIVE (real ROOT) is stacks/active" "$(cat "$FIX/C/paths.txt")" "ACTIVE=$REPO/stacks/active"
+
+echo "================ D. invocation robustness (space, '#', '%', symlink, import) ================"
+DR="$FIX/D/root"; make_root "$DR"
+mkdir -p "$FIX/D/cwd space" "$FIX/D/cwd#hash" "$FIX/D/cwd%pct"
+SPACE="$FIX/D/guards space test"; HASH="$FIX/D/ha#sh"; PCT="$FIX/D/pct%dir"
+mkdir -p "$SPACE" "$HASH" "$PCT"
+cp "$GUARDS" "$SPACE/guards.mjs"; cp "$GUARDS" "$HASH/guards.mjs"; cp "$GUARDS" "$PCT/guards.mjs"
+ln -sf "$GUARDS" "$FIX/D/guards-link.mjs"
+run_in() { # run_in <cwd> <cmd...> ; like run(), but from another directory
+    local d="$1"; shift
+    ( cd "$d" && exec "$@" ) >"$FIX/last.out" 2>"$FIX/last.err"; RC=$?
+    OUT="$(cat "$FIX/last.out")"; ERR="$(cat "$FIX/last.err")"
+}
+run_at() { # run_at <label> <module path> [cwd]
+    local label="$1" mod="$2" cwd="${3:-$FIX}"
+    run_in "$cwd" timeout 60 node "$mod" check --root "$DR"
+    if [ "$RC" = 0 ] && printf '%s' "$OUT" | grep -q 'verdict  : current'; then
+        ok "$label: runs as a program and prints its verdict"
+    else bad "$label: runs as a program (exit $RC, out: $(printf '%s' "$OUT$ERR" | head -2 | tr '\n' ' '))"; fi
+    run_in "$cwd" timeout 60 node "$mod" check --root "$DR" --ref nope
+    if [ "$RC" = 1 ] && printf '%s' "$OUT" | grep -q 'FAILED'; then
+        ok "$label: a failing check still fails (exit 1)"
+    else bad "$label: a failing check still fails (exit $RC: $(printf '%s' "$OUT$ERR" | head -2 | tr '\n' ' '))"; fi
+}
+run_at "space in the module path"   "$SPACE/guards.mjs"
+run_at "space in the module path, cwd with a space" "$SPACE/guards.mjs" "$FIX/D/cwd space"
+run_at "'#' in the module path"     "$HASH/guards.mjs"
+run_at "'#' in the module path, cwd with a '#'"     "$HASH/guards.mjs" "$FIX/D/cwd#hash"
+run_at "'%' in the module path"     "$PCT/guards.mjs"
+run_at "'%' in the module path, cwd with a '%'"     "$PCT/guards.mjs" "$FIX/D/cwd%pct"
+run_at "symlinked module"           "$FIX/D/guards-link.mjs"
+run_at "symlinked module from a cwd with a space"   "$FIX/D/guards-link.mjs" "$FIX/D/cwd space"
+
+# A bare import must execute NOTHING (no CLI output at all): the probe imports the real module and prints
+# only its own line - note argv[1] is the PROBE, so `invokedAsProgram()` must be false for guards.mjs.
+cat > "$FIX/D/import-probe.mjs" <<'PROBE'
+const m = await import(process.argv[2]);
+console.log(typeof m.frameworkCheck, typeof m.default.promotionGuards, typeof m.classifyStrays);
+PROBE
+run node "$FIX/D/import-probe.mjs" "$GUARDS"
+check "importing guards.mjs executes nothing (stdout is only the probe's line)" "$OUT" "function function function"
+check "importing guards.mjs writes nothing to stderr" "$ERR" ""
+check "importing guards.mjs exits 0" "$RC" "0"
+run bash -c "cd '$FIX/D/cwd#hash' && exec node '$FIX/D/import-probe.mjs' '$GUARDS'"
+check "importing from a '#' cwd still executes nothing" "$OUT" "function function function"
+check "importing from a '#' cwd is quiet on stderr" "$ERR" ""
+
+echo "================ E. the liveness protocol is fail-closed ================"
+mkdir -p "$BIN/node-dead"
+printf '#!/bin/sh\nexit 0\n' > "$BIN/node-dead/node"; chmod +x "$BIN/node-dead/node"
+ER="$FIX/E/root"; make_root "$ER" 1
+e_before="$(snap "$ER")"
+run wsh_dead "$ER" check
+check "a silent node stub (gate never ran) makes check fail" "$([ "$RC" != 0 ] && echo nonzero)" "nonzero"
+has   "check names the missing verdict" "$ERR" "the gate did not run"
+run wsh_dead "$ER" integrate
+check "a silent node stub makes integrate fail closed" "$([ "$RC" != 0 ] && echo nonzero)" "nonzero"
+has   "integrate says the target list never came" "$ERR" "produced no target list"
+unchanged "the fail-closed path mutates nothing" "$ER" "$e_before"
+
+run node "$GUARDS" check --quiet --root "$DR"
+check "--quiet on success prints nothing on stdout" "$OUT" ""
+check "--quiet on success still exits 0" "$RC" "0"
+has   "--quiet STILL prints the liveness line (work.sh's proof)" "$ERR" "guards: check verdict=ok"
+run node "$GUARDS" check --quiet --ref nope --root "$DR"
+check "--quiet on a blocked check exits 1" "$RC" "1"
+has   "--quiet suppresses only the SUCCESS report: a failure is still printed" "$OUT" "FAILED"
+has   "--quiet on a blocked check still prints the liveness line" "$ERR" "guards: check verdict=blocked"
+
+echo "================ F. the migration delegation (tools/sql-migration is the ONE implementation) ================"
+# guards.mjs decides no migration class itself: it spawns
+# `python3 tools/sql-migration/wow-sql-migration check --json --tree trinitycore --local local_sql_fixes
+# --db-container wowmidnight-db` with cwd = the root, and forwards the tool's blockers/warnings (prefixed
+# `migrations: `) into its own report. The fixture stubs that tool: it reads sibling control files, so the
+# payload stays in the fixture and never touches the real repo.
+FR="$FIX/F/root"; make_root "$FR"
+FC="$FR/tools/sql-migration"; STUB="$FC/wow-sql-migration"
+mkdir -p "$FC"
+# write_stub regenerates the tool (F3 deletes it on purpose, F4+ need it back).
+write_stub() { cat > "$STUB" <<'STUBPY'
+#!/usr/bin/env python3
+# A stub of tools/sql-migration/wow-sql-migration driven by sibling control files:
+#   stub.json    - printed verbatim, exit 0; `{"exit": 2, "stdout": <doc>}` prints the doc and exits 2;
+#                  `{"exit": 2, "stderr": "..."}` writes stderr and exits 2 (empty stdout);
+#   stub-garbage - print "not json" and exit 0
+# argv is ignored (the fixture root has no local_sql_fixes/ and no ledger).
+import json, os, sys
+here = os.path.dirname(os.path.abspath(__file__))
+if os.path.exists(os.path.join(here, "stub-garbage")):
+    sys.stdout.write("not json\n")
+    sys.exit(0)
+ctl = os.path.join(here, "stub.json")
+if os.path.exists(ctl):
+    raw = open(ctl, "r", encoding="utf-8").read()
+    try:
+        d = json.loads(raw)
+    except Exception:
+        d = {}
+    if isinstance(d, dict) and d.get("exit") == 2:
+        err = d.get("stderr")
+        if err:
+            sys.stderr.write(str(err) + "\n")
+        out = d.get("stdout")
+        if out is not None:
+            sys.stdout.write(out if isinstance(out, str) else json.dumps(out))
+            if not (isinstance(out, str) and out.endswith("\n")):
+                sys.stdout.write("\n")
+        sys.exit(2)
+    sys.stdout.write(raw)
+    sys.exit(0)
+sys.exit(0)
+STUBPY
+chmod +x "$STUB"; }
+write_stub
+fp() { timeout 60 node "$GUARDS" promotion --root "$FR" "$@"; }
+# jok <label> <js expression over `p`>: the last `--json` payload, checked structurally (not by text).
+jok() {
+    printf '%s' "$OUT" > "$FIX/F/out.json"
+    if node -e "const p=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'));process.exit(($2)?0:1)" "$FIX/F/out.json"
+    then ok "$1"
+    else bad "$1 (payload: $(printf '%s' "$OUT" | tr '\n' ' ' | cut -c1-240))"; fi
+}
+
+echo "--- F1. a clean stub: the tool's payload is forwarded, nothing is refused ---"
+printf '%s' '{"verdict":"ok","blockers":[],"warnings":[],"dbs":[{"db":"world","files":1,"applied":1,"pending":[],"newestApplied":"a.sql","stale":[],"duplicates":[],"drift":[],"archivedDrift":[],"orphans":[],"renameCollisions":[],"error":null}]}' > "$FC/stub.json"
+run fp --json
+jok "the tool's db row reaches the payload (sql.dbs[0].db = world)" "p.sql.dbs[0].db==='world'"
+jok "a clean migration verdict adds no 'migrations: ' blocker" "!p.blockers.some(b=>b.startsWith('migrations:'))"
+
+echo "--- F2. a stale id is refused, prefixed 'migrations: ' ---"
+printf '%s' '{"verdict":"blocked","blockers":["world: 1 migration id(s) not newer than the newest applied row (2026_01_01_a.sql)"],"warnings":[],"dbs":[]}' > "$FC/stub.json"
+run fp --check --json
+check "the stale-migration refusal exits 1" "$RC" "1"
+jok "the tool's blocker lands in the payload, prefixed 'migrations: '" "p.blockers.some(b=>b.startsWith('migrations: ')&&b.includes('world: 1 migration id(s) not newer than the newest applied row'))"
+
+echo "--- F3. a missing tool is a refusal that names the check ---"
+rm -f "$STUB"
+run fp --check --json
+check "a missing migration tool exits 1" "$RC" "1"
+jok "the refusal names the check that could not run" "p.blockers.some(b=>b.includes('the migration check could not run'))"
+
+echo "--- F4. exit 2 (ledger unavailable) is the same refusal, with the tool's stderr ---"
+write_stub
+printf '%s' '{"exit":2,"stderr":"error: ledger unavailable"}' > "$FC/stub.json"
+run fp --check --json
+check "the tool's exit 2 exits 1 (it is not the blocked-with-JSON exit code)" "$RC" "1"
+jok "the refusal quotes the tool's stderr" "p.blockers.some(b=>b.includes('the migration check could not run')&&b.includes('ledger unavailable'))"
+
+echo "--- F5. unparsable stdout is a refusal too ---"
+rm -f "$FC/stub.json"; touch "$FC/stub-garbage"
+run fp --check --json
+check "unparsable --json output exits 1" "$RC" "1"
+jok "the refusal names the unparsable output" "p.blockers.some(b=>b.includes('unparsable --json output'))"
+
+echo "--- F6. --diagnostics renders the delegated section ---"
+rm -f "$FC/stub-garbage"
+printf '%s' '{"verdict":"ok","blockers":[],"warnings":[],"dbs":[{"db":"world","files":1,"applied":1,"pending":[],"newestApplied":"a.sql","stale":[],"duplicates":[],"drift":[],"archivedDrift":[],"orphans":[],"renameCollisions":[],"error":null}]}' > "$FC/stub.json"
+run fp --diagnostics
+has "the diagnostics name the ONE implementation" "$OUT" "=== migrations (the ONE implementation:"
+has "the diagnostics print the per-db pending line" "$OUT" "pending 0 (applied at boot)"
+
+echo "--- F7. the delegation is read-only ---"
+f_before="$(snap "$FR")"
+run fp --check
+unchanged "no mutation around a migration-check run" "$FR" "$f_before"
+
+echo "--- F8. exit 2 WITH a document: the document's blockers still land ---"
+# The tool prints its full --json document even when it exits 2 (a per-db ledger read failed), so guards
+# parses stdout FIRST and only an unparseable stdout is a refusal. The stub prints the document (as an
+# object, i.e. the stub's own serialisation) and exits 2.
+printf '%s' '{"exit":2,"stdout":{"verdict":"blocked","blockers":["world: the applied-rows ledger could not be read (boom)"],"warnings":[],"dbs":[{"db":"world","files":0,"applied":0,"pending":[],"newestApplied":"","stale":[],"duplicates":[],"drift":[],"archivedDrift":[],"orphans":[],"renameCollisions":[],"error":"the applied-rows ledger could not be read (boom)"}]}}' > "$FC/stub.json"
+run fp --check --json
+check "exit 2 with a document still exits 1 (the document is blocked)" "$RC" "1"
+jok "the document's own blocker is forwarded, prefixed 'migrations: '" "p.blockers.some(b=>b.startsWith('migrations: ')&&b.includes('world: the applied-rows ledger could not be read (boom)'))"
+jok "no generic 'could not run' blocker replaces the document's findings" "!p.blockers.some(b=>b.includes('could not run'))"
+jok "the per-db ledger error reaches the payload" "p.sql.dbs[0].error==='the applied-rows ledger could not be read (boom)'"
+
+echo "--- F9. exit 2 with EMPTY stdout: unparseable, so the check is refused ---"
+printf '%s' '{"exit":2}' > "$FC/stub.json"
+run fp --check --json
+check "exit 2 with no document exits 1" "$RC" "1"
+jok "the refusal names the check that could not run" "p.blockers.some(b=>b.includes('the migration check could not run'))"
+jok "nothing is forwarded as if a document had arrived" "!p.blockers.some(b=>b.startsWith('migrations: '))"
+
+echo
+echo "=== $pass passed, $fail failed (fixture $FIX) ==="
+[ "$fail" = 0 ] || exit 1

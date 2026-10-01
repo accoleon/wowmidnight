@@ -74,6 +74,7 @@ framework/
 ├── README.md          # this file
 ├── work.sh            # branch workflow: start / status / check / rebase / publish / finish
 ├── lib/guards.mjs     # the ONE implementation of the workflow safeguards (node, no omp imports)
+├── tests/             # the fixture harnesses over guards.mjs + work.sh (see "The fixtures")
 ├── patch-map.tsv      # frozen map of the retired patch numbering (see below)
 └── bots.bundle        # the shipped artifact: a thin bundle of origin/master..bots
 ```
@@ -118,6 +119,22 @@ must never look like a check that passed.
 Reports are concise by default; `--diagnostics` (CLI) / `diagnostics: true`
 (tools) prints the full scan: every stray line, every missing key with its
 default and read site, every migration finding (stale ids, duplicate names, changed applied files, orphaned rows, archived-changed counts), and the commands run.
+
+### The fixtures
+
+`framework/tests/` holds the harnesses that exercise `lib/guards.mjs` (and, through it, `work.sh`'s gate
+wiring and `client.sh`'s routing) against disposable roots built under
+`${TMPDIR:-/tmp}/guards-fixture` — real git repos, a real bundle, stub `docker`/`python3` where a fixture
+needs them, no live service. Each derives the repo root from its own location, prints `PASS`/`FAIL` per
+assertion and exits non-zero on any failure:
+
+- `bash framework/tests/guards-fixture.sh` — the guard decisions: `check`, `integration`, the
+  `--targets` gate, the pure predicates, the mutable recheck.
+- `bash framework/tests/guards-fixes.sh` — the end-to-end regressions: fail-closed liveness, no
+  mutation before a refusal, `client.sh`'s `stacks/active/<slice>` routing, invocation robustness,
+  the migration delegation.
+- `bash framework/tests/guards-drift.sh` — the distribution invariant: an unpublished `bots` commit
+  or a missing bundle refuses promotion, and `publish` clears it.
 
 ### Reading the retired numbering
 
