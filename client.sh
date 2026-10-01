@@ -156,6 +156,14 @@ state() { docker inspect -f '{{.State.Status}}' "$CONTAINER" 2>/dev/null || echo
 # according to `default_floating_border`, while the rule meant to suppress them matched the X11 `class`
 # that a Wayland toplevel does not carry.  This probes the live window and is a gate, not a policy: a
 # decorated window is still evidence, so --force proceeds and prints the skew.
+#
+# Each backend is asked for the proof it actually has (tools/client-testing/window-probe.py): the X11
+# modes have no WM that could draw a frame, while the sway mode proves it from the node's own geometry -
+# `border: "none"` with the content box filling the container and no decoration box, since sway's
+# `get_tree` has no `decorations` key - and a *missing*
+# `GxWindowedResolution` is excused while the surface is the output at 0,0, because the maximized sway
+# client writes none.  So the gate can pass in sway mode; `border: "csd"` still refuses, since the
+# app's own frame is painted inside the surface.
 GEOM_JSON=""
 geometry_probe() { # 0 exact · 1 not exact (GEOM_JSON has the detail) · 2 no window
     [ "$(state)" = running ] || return 2
@@ -348,7 +356,8 @@ import json, sys
 d = json.loads(sys.argv[1])
 w, s = d.get("window", {}), d.get("screen", {})
 print(f"  window   : {w.get('width')}x{w.get('height')} at {w.get('x')},{w.get('y')}"
-      f"  floating={w.get('floating')!r}  decorations={w.get('decorations')}")
+      f"  floating={w.get('floating')!r}  decorations={w.get('decorations')}"
+      f"  border={w.get('border')!r}/{w.get('current_border_width', '-')}")
 print(f"  screen   : {s.get('width')}x{s.get('height')} (compositor output / X screen)")
 print(f"  expected : {d.get('expected')}")
 for k, v in (d.get("checks") or {}).items():

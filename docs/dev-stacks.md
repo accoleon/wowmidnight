@@ -276,6 +276,29 @@ belongs to that uid.
 | 2 | **A libseat session for libinput.** `seatd` is started with `SEATD_VTBOUND=0` and `SEATD_SOCK=/run/seatd.sock` (libseat looks in `$XDG_RUNTIME_DIR/seatd.sock` first; Debian's seatd serves `/run`), and sway runs with `WLR_BACKENDS=headless,libinput` | `WLR_BACKENDS=headless` excludes libinput *by design* (wlroots builds exactly the listed backends).  With it added, libseat tries logind (**absent**: `Could not get primary session for user`) and then seatd, which needs a **VT** the container has not got (`Could not open tty0 to update VT`) - the session never activates, wlroots logs `failed to add backend 'libinput'` and sway exits |
 | 3 | **Devices on the seat.** The seat's keyboards/pointers are the **host's**, seen through `-v /dev/input:/dev/input`, `-v /run/udev:/run/udev:ro`, `--device-cgroup-rule 'c 13:* rwm'` and `--group-add $(getent group input \| cut -d: -f3)`.  Keys and clicks then arrive over the compositor's own virtual-device protocols (`keyinject`, `wlrctl`) | with a **device-less** seat, winewayland never binds the seat's input, so *every* injection path looks broken (the compositor receives the events - `swaymsg -t get_inputs` is non-empty, a `bindsym` fires - and the client acts on nothing).  Because the devices are the host's, `/dev/input` must stay mounted: the image's former uinput device was the alternative and is gone (below) |
 
+##### "Undecorated" here means the client is *maximized*, not that sway draws no frame
+
+Item 244's A/B (`trinitycore/doc/client-slice/borderless-window-ab.md`, plus
+`config-wtf-gxmaximize.md`) settled what "undecorated" can mean in this mode, and the answer is not the
+obvious one: **sway draws no frame at all** - every arm's tree dump shows `border none`, `deco_rect 0x0`
+and no `decorations` key whatsoever - while a **windowed** client still shows a 30-row caption with
+minimize/maximize/close buttons *inside its own toplevel*, because that caption is Wine's nonclient area
+painted inside the surface, not a compositor decoration (the same widget appears under X11 as Wine's own
+X11 child window, 23 rows tall). A windowed client therefore renders 1220x686 of game inside a 1280x720
+output, and **no compositor-side field can see it**.
+
+The lever is the client's own maximized-window mode: `GxMaximize "1"` (`stack.sh:615` writes it for every
+`--with-client` slice; `stacks/client-template`'s `Config.wtf` carries it too). Maximized, the client
+makes its client area the whole surface, the caption hangs off the screen edges, and - the part the
+geometry gate leans on - the client **stops persisting `GxWindowedResolution`**, which it writes only
+while windowed. `tools/client-testing/window-probe.py` uses both halves in sway mode: the tree's own geometry -
+`border: "none"` with a `window_rect` that fills the container and an empty `deco_rect` - stands in for
+the `decorations` key sway does not emit (`current_border_width` is deliberately *not* part of that
+proof: sway leaves it at the default 2 while drawing nothing), and
+the missing `GxWindowedResolution` is excused **only** while the surface *is* the output at 0,0. A client
+that goes back to windowed writes the oracle again (1220x686 vs 1280x720) and the gate refuses - so the
+allowance is tied to the measurement that produced it rather than to an assumption.
+
 ##### Why the compositor's virtual keyboard *is* the key path now (and what was wrong before)
 
 `winewayland.drv` **ignores keysyms for key events** - it derives the Windows scancode from the raw

@@ -46,12 +46,21 @@ Display modes (`./client.sh <name> display headless|visible|host|wayland|sway`; 
 
 `./stack.sh new <name> --bots 2 --with-client` picks it by default (user decision 2026-10-01; pass `--client-display headless` for Xvfb, or `./client.sh <name> display sway` to switch a stack). Same verbs as the X11 modes, different tools:
 
-**`shot`/`record`/`click` need `--force` in this mode, always.** The geometry gate (item 244) requires
-an explicit `decorations: false` that sway's `get_tree` never emits, and a `GxWindowedResolution` the
-client writes only in the X11 modes - so two of its six checks are unmeasurable here and `exact` cannot
-be true (verified 2026-10-01 on slice `swaydef`: `width/size/origin/screen` all true, `undecorated_measured`
-and `client_reports_expected` false). Pass `--force` deliberately and read the PNG once - under sway the
-gate's job is to make you look at the frame, not to certify it.
+**`shot`/`record`/`click` gate on the geometry probe, and it passes here.** The gate (item 244) reads
+each backend's own evidence instead of one oracle: sway reports its frame as `border: "none"` plus a
+content box (`window_rect`) that fills the container with an empty `deco_rect` (its `get_tree` has no
+`decorations` key at all - `sway/ipc-json.c`), which is what `default_floating_border none` plus the
+per-window `border none` rules in `etc/sway/config.headless` pin. **The geometry is the proof, not
+`current_border_width`**: sway leaves that at its default 2 while drawing nothing (measured 2026-10-01,
+slice `swaygate`). The missing `GxWindowedResolution` - written only by a *windowed* client - is excused
+while the surface *is* the output at 0,0, the shape X11-without-a-WM already had. Before 2026-10-01 the two checks
+had no sway answer (`swaydef`: `width/size/origin/screen` true, `undecorated_measured` and
+`client_reports_expected` false) and every `shot`/`click` needed `--force`. **Verified end to end
+2026-10-01 (slice `swaygate2`)**: `geometry` reads `exact` with all six checks true and exits 0, and
+`shot` wrote a 1280x720 PNG - no `--force` anywhere. Still refused: a window the
+compositor *does* frame, one that is not the output's size at 0,0, and `border: "csd"` - the app's own
+frame is painted inside the surface, where the probe cannot see it. `--force` remains only for
+deliberately keeping skewed evidence.
 
 | op | what runs | note |
 |---|---|---|

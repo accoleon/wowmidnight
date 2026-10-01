@@ -254,6 +254,9 @@ pins the window borderless at 0,0 *and* sets the output to `$res`, i.e. the clic
 the client area by construction - which is the other reason the probe gap above is worth closing
 properly rather than documenting forever.
 
+> **Closed 2026-10-01** - see *The three loose ends, closed* at the end of this file; the rule that
+> shipped is the node's *geometry*, not `current_border_width`.
+
 ## 7. Running the promote found the promote's own bug - and closed the 74 s boot
 
 `framework/work.sh` called `wait_for_marker` at its last step but **never sourced the gate**:
@@ -340,3 +343,57 @@ read with `du`, which is why §2 spells out what that reading does and does not 
   per-row DB access in the loader). Unexplained; the same window's `DBErrors` appender (level 2 =
   Debug, 10 MB rotation) turned over 3× in 6 minutes with ~300k lines. Needs per-phase timings from a
   slice's `Server.log` (`grep 'in [0-9]+ ms'`), not from the live one.
+
+## The three loose ends, closed (2026-10-01, later)
+
+**The sway geometry gate passes where the window really is the client area.** §6's follow-up landed in
+`tools/client-testing/window-probe.py`: the verdict reads the sway node's own geometry - `border: "none"`,
+a `window_rect` that fills the container, an empty `deco_rect` - in place of the `decorations` key sway
+never emits, and excuses the missing `GxWindowedResolution` only while the surface *is* the output at 0,0
+(the x11 `benign_crop` shape).
+
+The acceptance run changed the rule the plan named, and that is the finding worth keeping: **the thickness
+is not a usable proof.** On a pristine client (slice `swaygate`, `op=new withClient=true` -> sway) sway
+reports `border: "none"` with `current_border_width: 2` - setting the border *type* to `none` does not
+reset the thickness - and draws none of it (`deco_rect` 0x0, `window_rect` == `rect` == the output at
+0,0). A rule requiring thickness 0 therefore refuses a genuinely borderless window, which is what the
+first cut did. Controlled transitions on the live view: pristine `none`/2; re-issuing
+`swaymsg [app_id=steam_proton] border none` a no-op (`none`/2); `border pixel 0` then `border none` ->
+`none`/0 (an explicit 0 sticks); `fullscreen disable` leaves 2. So the geometry is the proof and the
+thickness is only reported.
+
+The rest of the measured shape is the one the plan expected: no `decorations` key anywhere
+(`decorations: null`), `rect` = `window_rect` = 1280x720 at 0,0, `deco_rect` 0x0, `floating: "user_on"`,
+`fullscreen_mode: 1`, `app_id: "steam_proton"` (the probe matches it by its `World of Warcraft` title -
+the app_id is the Proton wrapper, not `wow.exe`), and `Config.wtf` carries `GxMaximize "1"` with **no**
+`GxWindowedResolution` - the oracle whose absence the allowance rests on, and the reason it is sound
+rather than lucky: a client that went back to windowed mode writes it again (1220x686 against 1280x720)
+and is refused.
+
+**Verified end to end on a fresh slice** (slice `swaygate2`, 2026-10-01): `./client.sh swaygate2 geometry`
+= `exact`, all six checks true, exit 0, and `shot --name gateok` wrote a 1280x720 PNG (**1,347,874 B**),
+with no `--force` in either - the same pristine shape failed under the previous rule minutes earlier. The
+selftest carries the shape as a fixture plus the negatives (inset content box, decoration box,
+`border normal`, `border csd` - drawn *inside* the surface, where no compositor field can see it - a
+smaller-than-output window, a disagreeing oracle, and a missing-`decorations` tree in x11 mode) and prints
+`selftest: ok`.
+
+`--force` is no longer the interim anywhere: `skill://wow-client-slice` and `wow_client`'s own description
+describe the gate, and `docs/dev-stacks.md` gained the mechanism the item-244 A/B asked it to carry - the
+caption is Wine's nonclient area *inside* the toplevel, so the compositor's `border`/`deco_rect` say
+nothing about it, and `GxMaximize 1` is what removes it.
+
+**The three `slice/*` branches are pruned.** `wow_prune_slices` classified all three as patch-id-identical
+to `bots` (`slice/rbac303`, `slice/slice-seed2`, `slice/sqlold`) and deleted them; `bots` is untouched at
+`1fe1a99b3a`, working tree clean, bundle in sync.
+
+**The DB template is refreshed, and the prune wiring is exercised.** `./stack.sh template` re-captured
+`stacks/db-template` at the branch tip - `revision 1fe1a99b3a`, `framework_bundle 1fe1a99b3a76…`,
+`datadir 4.1G`, `fs_used_delta_kib 8808`, and 0 `binlog.*` entries left by `prune_template_binlogs` (§2
+left that wiring unexercised until a re-capture, which this was). It cost ~3 s rather than the quoted
+~20 s because the quiesce stops only the worldserver: the db is health-checked, not restarted, and it was
+already healthy (35 min up across both captures). The live stack came back at the same revision (boot
+"0 minutes 10 seconds", 23 bots online). `stack.sh new`'s `report_template_age` is now silent for a slice
+based on the tip. One message was wrong and is fixed: `cmd_template` printed "Quiescing the source stack
+(worldserver, db)" even without `--with-db-stop` (the `${with_db_stop:+…}` test treats `0` as set), so it
+now names exactly what it stops.

@@ -418,7 +418,12 @@ cmd_template() {
     }
     trap cleanup_source EXIT
 
-    log "Quiescing the source stack ($SRC_WORLD_CONTAINER${with_db_stop:+, $DB_NAME})"
+    # Name exactly what is stopped: the db is left running unless `--with-db-stop` was asked for (a
+    # btrfs reflink needs no redo replay, so stopping it is only for an fsync-free-by-construction
+    # capture), and the message used to claim both regardless of the flag.
+    local quiesce="$SRC_WORLD_CONTAINER"
+    [ "$with_db_stop" = 1 ] && quiesce="$quiesce, $DB_NAME"
+    log "Quiescing the source stack ($quiesce)"
     docker stop "$SRC_WORLD_CONTAINER" >/dev/null 2>&1 || true
     [ "$with_db_stop" = 1 ] && docker stop "$DB_NAME" >/dev/null
 
