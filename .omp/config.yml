@@ -112,6 +112,15 @@ task:
   # editing `tools/**`/`dev-tools/**`: `isolated: true` is a real FS sandbox that also carries the
   # ignored paths, at ~26 s plus a mirror to delete; `wow_isolate` stays the 30 ms option when the
   # worker needs only the source tree.
+  #
+  # **DECIDED 2026-10-01 (user, verbatim: *"Per task — mirror when it must run, worktree for
+  # source-only"* and *"Yes — session-start hook deletes `~/.omp/wt/*` older than 2 h"*):** the
+  # routing is per task - `isolated: true` when the worker has to *run* something (its mirror carries
+  # the ignored runtime symlinks, so `data/` and the rest resolve), `wow_isolate` for a source-only
+  # edit (30 ms); and `.omp/hooks/pre/wt-reaper.ts` deletes stale mirrors at session start (>2 h, and
+  # only a mirror *of this repository* - it tests for `m/stack.sh`, so another project's in-flight
+  # mirror survives). Verified by fixtures: a stale owned mirror reaped, a fresh one and a foreign
+  # one kept.
   isolation:
     enabled: true
     merge: patch
