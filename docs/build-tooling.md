@@ -87,10 +87,11 @@ Prerequisites that are easy to miss:
   is ~4.2 GB (of which `sql/old`, the per-expansion archives, is 4.2 GB and 20,224 of the ~24,000
   files) and the compiler never reads any of it. A clone that never fetched upstream needs
   `git -C trinitycore fetch origin master` before a vanilla build;
-* `node` on `PATH` for `framework/work.sh`'s gated commands (`check`, `publish`, `integrate`,
-  `promote` - the guards are one implementation in `framework/lib/guards.mjs`), as well as `python3`
-  for `promote` (its gate spawns `tools/sql-migration/wow-sql-migration`). A **bare build
-  does not need node**: it never calls them;
+* `bun` (2026-10-01 - it was `node`) for `framework/work.sh`'s gated commands (`check`, `publish`,
+  `integrate`, `promote` - the guards are one implementation in `framework/lib/guards.mjs`), as well as
+  `python3` for `promote` (its gate spawns `tools/sql-migration/wow-sql-migration`). `work.sh` resolves
+  bun through `PATH` and then through bun's own install directory, so a non-interactive shell works too.
+  A **bare build does not need bun**: it never calls them;
 * `docker buildx` / BuildKit, which `./build-trinitycore.sh` prefers and `docker compose` uses by
   default. The persistent object cache is a BuildKit cache mount; `RUN --mount=type=volume` is
   unsupported on this daemon and is not used anywhere.
@@ -293,8 +294,9 @@ BOTS_REV=<sha not on bots> docker compose build worldserver   # builder refuses 
    not a delete-the-files fix**: the updater still *enumerates* those directories, and the live
    databases hold the matching bookkeeping rows (`world.updates` = 9,480 `ARCHIVED`), so absent
    files become orphans - one `WARN` each plus `Cleanup is disabled!` (`Updates.CleanDeadRefMaxCount`
-   is 3, far below ~11,208 orphans). That exact message is already in this project's own slice logs
-   (`stacks/cprobe-logs-20260928-162501/worldserver/Server.log`). The clean change is the Dockerfile
+   is 3, far below ~11,208 orphans). That exact message was in this project's own slice logs
+   (`stacks/cprobe-logs-20260928-162501/worldserver/Server.log`, removed 2026-10-01 - the claim is a
+   recorded measurement, not a live path). The clean change is the Dockerfile
    plus a `local_sql_fixes/` migration dropping the `$/sql/old/*` include rows and the archived rows;
    it needs a slice and a live acceptance run. Note `sql/old` costs the *boot* essentially nothing:
    the whole four-database update phase is 43-55 ms.

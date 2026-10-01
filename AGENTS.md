@@ -34,15 +34,22 @@ Skills (`read skill://<name>`, files `.omp/skills/*/SKILL.md`): `wow-bot-framewo
 and `tools/rotation-dsl/compile_dsl.py` renders the SQL. A tuning edit is a file edit; only a **new
 gate** is a C++ change.
 
-## Slice layout (2026-09-30 — read this before trusting any older recipe)
+## Slice layout (2026-10-01 — read this before trusting any older recipe)
 
 An **active** slice stack lives at **`stacks/active/<name>/`** (`tree/`, `logs/`, `configs/`, `mysql/`);
 `./stack.sh new|list|rm` and the `wow_stack` tool address it by name. Templates stay
-`stacks/db-template` / `stacks/client-template`, and **archives stay where they are**
-(`stacks/<slice>-logs-<stamp>/`, `stacks/evidence-archive-*/`): historical evidence, never reaped,
-never moved. So a recipe saying `stacks/<name>/tree` is the **pre-2026-09-30 layout** — read it as
-`stacks/active/<name>/tree`; if that path is absent the slice is gone, and its record, if any, is an
-archive directory.
+`stacks/db-template` / `stacks/client-template`, beside the one curated evidence set
+`stacks/evidence-archive-20260930/` (23 raw windows, kept because committed files in the release tree
+cite them by path and hash).
+
+**A reaped stack keeps no log archive** (user, 2026-10-01). `stack.sh rm` takes the stack's `logs/` and
+`client-evidence/` with it, so a slice's record is its **committed branch** plus the roadmap item's own
+evidence lines — never a log dump. 232 `stacks/<slice>-logs-<stamp>/` directories had accumulated
+(17 GB, 87% of it capped `DBErrors.log` rotations that this file says never to read) and were deleted.
+
+So a recipe is **historical** if it cites `stacks/<name>/tree` (the **pre-2026-09-30 layout** — read it
+as `stacks/active/<name>/tree`) or `stacks/<slice>-logs-<stamp>/` (**pre-2026-10-01**: the measurement
+stands, its log source is gone). If `stacks/active/<name>/` is absent the slice is gone.
 
 ## Safety contract (never broken)
 
@@ -63,7 +70,8 @@ archive directory.
 3. **Slice ownership.** A slice owns `stacks/active/<slice>/` only. It never writes the live
    `configs/*.conf`, the live `trinitycore/` tree, or root-repo `tools/**`, `dev-tools/**`, `.omp/**` —
    those are one shared working copy and concurrent writers clobber each other. Commit **before**
-   `stack.sh rm`: the reap deletes the worktree, and an uncommitted slice leaves only its log archive.
+   `stack.sh rm`: the reap deletes the worktree, and since 2026-10-01 it keeps **no log archive** either,
+   so an uncommitted slice leaves nothing at all.
 4. **No live writes from tooling work.** Docs/tools/refactor work never touches the live stack: no
    `docker compose` against the live compose file, no writes to a live DB, no edits to applied
    migrations, and no `work.sh integrate|promote` as a side effect of another task. Stray writes are classified:

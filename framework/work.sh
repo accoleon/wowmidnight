@@ -15,8 +15,8 @@
 #   * the branch is disposable working state; the bundle alone reproduces it.
 #   * every safeguard lives in ONE implementation, framework/lib/guards.mjs, which delegates the migration classes to `tools/sql-migration`,
 #     shared with the `.omp` integration/promotion tools (which are thin adapters
-#     over it). That module needs `node` on PATH; a missing node FAILS a check
-#     loudly rather than passing it silently.
+#     over it). That module needs `bun` (2026-10-01; it was `node`); a missing bun
+#     FAILS a check loudly rather than passing it silently.
 #
 # Usage (this script lives at framework/work.sh; run it from the repo root):
 #   ./framework/work.sh start [--force]     create (seed from the bundle) or attach the branch
@@ -65,17 +65,31 @@ info() { printf '  %s\n' "$*"; }
 
 gitc() { git -C "$SRC" "$@"; }
 
+# The runtime for the guards module: bun (2026-10-01 - it was node, which this host only had inside nvm
+# and never activated, so every gated command died with "node is required"). Resolved in two steps on
+# purpose: PATH first (the normal case), then bun's own default install directory. A NON-INTERACTIVE
+# shell - cron, a git hook, `bash -c`, an agent's exec - sources no rc file at all, and the bun installer
+# writes its export into ~/.zshrc only, so on a host where bun IS installed PATH alone still reports it
+# missing. That is the exact failure this fallback removes.
+BUN="$(command -v bun 2>/dev/null || true)"
+if [ -z "$BUN" ]; then
+    for _cand in "${BUN_INSTALL:-$HOME/.bun}/bin/bun" /usr/local/bin/bun /usr/bin/bun; do
+        if [ -x "$_cand" ]; then BUN="$_cand"; break; fi
+    done
+    unset _cand
+fi
+
 # The shared guards module is the single implementation of every safeguard (also used by the `.omp`
-# integration/promotion tools). node is therefore required, and its absence is a hard failure - a check
+# integration/promotion tools). bun is therefore required, and its absence is a hard failure - a check
 # that cannot run must never look like a check that passed.
 guards() {
     [ -f "$GUARDS" ] || die "the shared guards module is missing at $GUARDS"
-    command -v node >/dev/null 2>&1 || die "node is required for the framework guards (node $GUARDS)"
-    node "$GUARDS" "$@"
+    [ -n "$BUN" ] || die "bun is required for the framework guards ($GUARDS); install it with: curl -fsSL https://bun.sh/install | bash"
+    "$BUN" "$GUARDS" "$@"
 }
 
 # Fail closed: the module announces EVERY run on stderr (`guards: <op> verdict=… blockers=…`). A missing
-# line means the gate never ran - the module path could not be loaded, `node` was shadowed by something
+# line means the gate never ran - the module path could not be loaded, `bun` was shadowed by something
 # that exits 0, or the CLI entry check did not fire and main() never executed - and a gate that cannot run
 # must never look like one that passed. `guards` above dies for the first two; this covers the silent one.
 guards_ran() { # guards_ran <op> <captured output>

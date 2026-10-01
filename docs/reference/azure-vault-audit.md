@@ -29,6 +29,11 @@ Evidence sources: live world DB (`wowmidnight-db`, read-only), client DB2s via `
 (`azurevaultsweep`, logs archived under `stacks/azurevaultsweep-logs-20260927-130248/`), and the worldserver's own
 `DBErrors.log` (its startup pass reports bad `creature_template`/`gameobject` data by entry).
 
+> **Note (2026-10-01): the `stacks/*-logs-*/` archive paths cited in this audit were removed and no longer
+> resolve.** The citations are kept verbatim as the record of what was measured and where it came from — the
+> measured values, the A/B arms and the commands stand on their own. Not rewritten, per
+> [`docs/history/README.md`](../history/README.md): a killed citation is noted, never falsified.
+
 ## Map facts
 
 | | |

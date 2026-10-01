@@ -82,8 +82,9 @@ and is out of your reach: never build, restart or query it.
 3. Commit inside the worktree - the slice's work is the deliverable:
    `git -C stacks/active/<slice>/tree add -A && git -C stacks/active/<slice>/tree commit -m "<why>"`
 4. Tear down with `op=rm slice=<slice>` **unless the task says to keep the stack**: it keeps the
-   branch, the logs (moved to `stacks/<slice>-logs-<stamp>/`) and the client evidence, and frees the
-   containers and the 126 GB reflinked client tree.
+   branch, and frees the containers, the 126 GB reflinked client tree, the logs and the client
+   evidence. **No log archive is kept (2026-10-01), so the commit in step 3 is the only record**: write
+   the evidence you want to survive into the commit (or the roadmap item) *before* reaping.
 </loop>
 
 <evidence>

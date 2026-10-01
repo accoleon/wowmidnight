@@ -35,9 +35,10 @@
 import type { CustomToolFactory } from "@oh-my-pi/pi-coding-agent";
 
 /// The shared implementation - the same file `framework/work.sh` runs. It is plain ESM with no omp
-/// imports, so it is invoked as a subprocess (node) rather than imported: one implementation, two
-/// consumers, no module-resolution coupling to this sandbox.
+/// imports, so it is invoked as a subprocess (bun, 2026-10-01 - it was node) rather than imported: one
+/// implementation, two consumers, no module-resolution coupling to this sandbox.
 const GUARDS = "framework/lib/guards.mjs";
+const BUN = "bun";
 const WORK_SH = "./framework/work.sh";
 const MAX_LIST = 20;
 
@@ -65,11 +66,11 @@ type GuardsRun = { code: number; payload: GuardPayload | null; raw: string; err:
 
 const factory: CustomToolFactory = (pi) => {
   async function runGuards(args: string[], signal?: AbortSignal): Promise<GuardsRun> {
-    const r = await pi.exec("node", [GUARDS, ...args, "--json"], { cwd: pi.cwd, signal });
+    const r = await pi.exec(BUN, [GUARDS, ...args, "--json"], { cwd: pi.cwd, signal });
     const raw = (r.stdout ?? "").trim();
     const err = (r.stderr ?? "").trim();
     if (!raw)
-      return { code: r.code, payload: null, raw, err, error: err || `node ${GUARDS} ${args.join(" ")} printed nothing (exit ${r.code})` };
+      return { code: r.code, payload: null, raw, err, error: err || `${BUN} ${GUARDS} ${args.join(" ")} printed nothing (exit ${r.code}) - is bun installed and on PATH? (curl -fsSL https://bun.sh/install | bash)` };
     try {
       return { code: r.code, payload: JSON.parse(raw) as GuardPayload, raw, err, error: null };
     } catch (e) {

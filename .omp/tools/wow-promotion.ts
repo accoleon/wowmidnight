@@ -35,6 +35,10 @@
 import type { CustomToolFactory } from "@oh-my-pi/pi-coding-agent";
 
 const GUARDS = "framework/lib/guards.mjs";
+// The guards' runtime (2026-10-01 - it was node): `framework/work.sh` resolves bun through PATH and then
+// bun's own install dir, because a non-interactive shell sources no rc file. Here PATH is enough - this
+// tool runs inside the harness, which inherits the shell that launched it.
+const BUN = "bun";
 const WORK_SH = "./framework/work.sh";
 const LIVE_WORLDSERVER = "wowmidnight-worldserver";
 const IMAGE = "trinitycore/trinitycore:local";
@@ -82,11 +86,11 @@ type GuardsRun = { code: number; payload: GuardPayload | null; raw: string; err:
 
 const factory: CustomToolFactory = (pi) => {
   async function runGuards(args: string[], signal?: AbortSignal): Promise<GuardsRun> {
-    const r = await pi.exec("node", [GUARDS, ...args, "--json"], { cwd: pi.cwd, signal });
+    const r = await pi.exec(BUN, [GUARDS, ...args, "--json"], { cwd: pi.cwd, signal });
     const raw = (r.stdout ?? "").trim();
     const err = (r.stderr ?? "").trim();
     if (!raw)
-      return { code: r.code, payload: null, raw, err, error: err || `node ${GUARDS} ${args.join(" ")} printed nothing (exit ${r.code})` };
+      return { code: r.code, payload: null, raw, err, error: err || `${BUN} ${GUARDS} ${args.join(" ")} printed nothing (exit ${r.code}) - is bun installed and on PATH? (curl -fsSL https://bun.sh/install | bash)` };
     try {
       return { code: r.code, payload: JSON.parse(raw) as GuardPayload, raw, err, error: null };
     } catch (e) {

@@ -73,7 +73,7 @@ the only way to produce it, and it is where normal git lives (`log -p`, `blame`,
 framework/
 ├── README.md          # this file
 ├── work.sh            # branch workflow: start / status / check / rebase / publish / finish
-├── lib/guards.mjs     # the ONE implementation of the workflow safeguards (node, no omp imports)
+├── lib/guards.mjs     # the ONE implementation of the workflow safeguards (bun, no omp imports)
 ├── tests/             # the fixture harnesses over guards.mjs + work.sh (see "The fixtures")
 ├── patch-map.tsv      # frozen map of the retired patch numbering (see below)
 └── bots.bundle        # the shipped artifact: a thin bundle of origin/master..bots
@@ -92,7 +92,7 @@ three consumers run *it* rather than a copy:
 - the direct CLI (`./framework/work.sh check|integrate|publish|promote`),
 - the `.omp` agent tools `wow-integration` / `wow-promotion` (thin adapters that
   run it as a subprocess and render its verdict),
-- a human or agent typing `node framework/lib/guards.mjs <check|integration|promotion>`. The migration classes are delegated the same way: ids not newer than the newest applied row, duplicate filenames, edited applied files and orphaned rows are implemented once in `tools/sql-migration/wow-sql-migration`, and the promotion gate runs its `check --json` instead of re-scanning.
+- a human or agent typing `bun framework/lib/guards.mjs <check|integration|promotion>`. The migration classes are delegated the same way: ids not newer than the newest applied row, duplicate filenames, edited applied files and orphaned rows are implemented once in `tools/sql-migration/wow-sql-migration`, and the promotion gate runs its `check --json` instead of re-scanning.
 
 It imports nothing from omp and never mutates anything: it reads, decides and
 reports, and `work.sh` re-runs the mutable half of the gates immediately before
@@ -109,11 +109,13 @@ it writes. What it refuses, on both entry points:
 |migrations|a `sql/updates/<db>/master` (or `sql/custom/<db>`) id is not newer than the newest applied row — the updater skips it *silently* and it can crash-loop the worldserver|
 |mount|`docker-compose.yml` does not mount `./trinitycore/sql` at `/home/circleci/project/sql`|
 
-**`node` on `PATH` — and `python3` for `promote`, whose gate spawns `tools/sql-migration/wow-sql-migration` — is therefore a hard prerequisite** of the *gated* verbs —
-`check`, `integrate`, `publish`, `promote`. It is not needed by `start`, `status`,
+**`bun` (2026-10-01 — it was `node`) — and `python3` for `promote`, whose gate spawns `tools/sql-migration/wow-sql-migration` — is therefore a hard prerequisite** of the *gated* verbs —
+`check`, `integrate`, `publish`, `promote`. `work.sh` resolves it through `PATH` and then through bun's
+own install directory (`$BUN_INSTALL/bin`, default `~/.bun/bin`), because a non-interactive shell sources
+no rc file. It is not needed by `start`, `status`,
 `log`, `rebase`, `finish`, by `./build-trinitycore.sh`, by
 `./update-trinitycore.sh` or by `docker compose build` (none of those invoke
-`work.sh`'s gates). A missing `node` fails a gate loudly — a check that cannot run
+`work.sh`'s gates). A missing `bun` fails a gate loudly — a check that cannot run
 must never look like a check that passed.
 
 Reports are concise by default; `--diagnostics` (CLI) / `diagnostics: true`

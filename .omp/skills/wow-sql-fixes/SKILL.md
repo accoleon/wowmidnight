@@ -107,7 +107,8 @@ accessory (a passenger vanishing mid-ride — Hakmud).
 plus `SMSG_LFG_TELEPORT_DENIED reason: 6`) whenever the member is **already on the dungeon's map**, logging
 `is being teleported in to map N (x: .., y: .., z: ..) Result: 6` for the teleport it skipped; a first
 teleport from another map reads `Result: 0`. `Result: 6` ≠ "the party failed to enter" — `DungeonData` hit
-this verifying the Dragon Isles entrances (cases in `stacks/slice-dungeondata-logs-*/`).
+this verifying the Dragon Isles entrances (cases were in `stacks/slice-dungeondata-logs-*/`, removed
+2026-10-01 — the cases are also recorded in the item's roadmap row).
 
 ### Testing a human-side path without a client
 

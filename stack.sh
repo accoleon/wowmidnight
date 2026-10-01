@@ -45,10 +45,12 @@
 # Nothing is published to the host network, so any number of stacks coexist.
 #
 # stacks/active/ is the cleanup boundary: `rm`, `rm --all` and the unregistered-skeleton sweep only
-# ever look inside it. The evidence archives (`stacks/<name>-logs-<timestamp>/`, the `*-ev-*` proof
-# directories) and the templates (`stacks/db-template`, `stacks/client-template`) stay directly under
-# stacks/ - structurally unreachable from a teardown, and every historical path the docs and skills
-# cite still resolves.
+# ever look inside it. The templates (`stacks/db-template`, `stacks/client-template`) and the one
+# curated `stacks/evidence-archive-20260930/` stay directly under stacks/ - structurally unreachable
+# from a teardown, and the paths the docs cite still resolve.
+#
+# A reaped stack no longer leaves a `stacks/<name>-logs-<stamp>/` archive behind (user decision,
+# 2026-10-01: 232 of them had accumulated, 17 GB, 87% of it `DBErrors.log` rotations). See cmd_rm.
 #
 # A subagent workflow (stand up, verify, tear down) is in docs/dev-stacks.md;
 # the short version is:
@@ -63,8 +65,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STACKS="$ROOT/stacks"
-# Live slice stacks live under stacks/active/; the archives and templates stay directly under stacks/
-# (`$STACKS`), so nothing that cleans up a stack can reach an evidence directory. See the header.
+# Live slice stacks live under stacks/active/; the templates and the curated evidence archive stay
+# directly under stacks/ (`$STACKS`), so nothing that cleans up a stack can reach them. See the header.
 ACTIVE="$STACKS/active"
 TREE="$ROOT/trinitycore"
 DB_TEMPLATE="${DB_TEMPLATE:-$STACKS/db-template}"
@@ -240,8 +242,8 @@ valid_stack_name() {
 # so one could sit there with its containers running and be invisible to every command - which is
 # how `stack.sh new --help` (a usage probe read as a slice name) left a crashed-looping worldserver
 # up for eight hours on 2026-09-30. The sweep walks stacks/active/ only; the pattern below is
-# belt-and-braces, so an archive or template that somehow lands inside the active area is still never
-# reaped by a sweep that thinks it is a stack.
+# belt-and-braces, so a legacy archive or a template that somehow lands inside the active area is still
+# never reaped by a sweep that thinks it is a stack (no archive is created any more - see cmd_rm).
 orphan_stack_dirs() {
     local d n
     shopt -s nullglob
@@ -679,7 +681,7 @@ cmd_live() {
 # ---------------------------------------------------------------------------
 cmd_list() {
     shopt -s nullglob
-    # stacks/active/ is the whole inventory: the templates and the evidence archives live beside it
+    # stacks/active/ is the whole inventory: the templates and the evidence archive live beside it
     # and are never stacks (`list` reports the DB template separately, below).
     local dirs=("$ACTIVE"/*/)
     shopt -u nullglob
@@ -850,7 +852,8 @@ reap_slice_processes() { # reap_slice_processes <name>
     done
     # NOT `[ "$killed" = 0 ] && info ...`: that leaves the function with status 1 whenever it reaped
     # something, and the bare call in cmd_rm then trips `set -e` - so the teardown stopped after the
-    # containers, the worktree and the log archive were gone but BEFORE `rm -rf "$dir"`, leaving a
+    # containers and the worktree were gone but BEFORE `rm -rf "$dir"` (in the pre-2026-10-01 order,
+    # after the log archive too), leaving a
     # multi-GB mysql/ datadir (and, for a client slice, the reflinked client tree) on disk with its
     # .env intact - i.e. invisible in `list` and unreapable forever. That is exactly the leftover the
     # comment in cmd_rm says must never happen, and the abort is silent because `[` prints nothing.
@@ -931,29 +934,20 @@ cmd_rm() {
     fi
 
     [ "$keep_db" = 1 ] || root_rm "/src/stacks/active/$name/mysql"
-    # The client's screenshots/clips are evidence in the same sense Server.log is, so they are kept
-    # with it; the 126 GB reflinked tree and the Wine prefix are disposable.
-    local evidence=""
-    [ -d "$dir/client-evidence" ] && evidence="$dir/client-evidence"
+    # The 126 GB reflinked tree, the Wine prefix and the stack's own logs/client screenshots are all
+    # disposable: they leave with the stack directory at the bottom of this function.
     rm -rf "$dir/client" "$dir/client-prefix" "$dir/client-state"
-    # Keep the logs: Appender.Server's Server.log is the debug-level evidence a
-    # verification needs *after* the stack is gone (this used to delete it, which
-    # cost us a slice's run evidence once).
-    if [ -d "$dir/logs" ]; then
-        # The archive goes beside stacks/active/, never inside it: it must outlive the teardown, and
-        # nothing that reaps stacks/active/ may ever walk into it.
-        # "$STACKS", not "./stacks": every other path in this script is absolute, and the relative
-        # form only worked when the CWD happened to be the repo root. Invoked as
-        # /path/to/wowmidnight/stack.sh rm <name> from anywhere else, `mv` failed, the `&&` swallowed
-        # the info line, `set -e` aborted cmd_rm right there - and the run's only evidence
-        # (the slice's Server.log archive) was never created.
-        local kept="$STACKS/$name-logs-$(date +%Y%m%d-%H%M%S)"
-        mv "$dir/logs" "$kept" && info "logs kept: $kept"
-        if [ -n "$evidence" ]; then
-            mv "$evidence" "$kept/client-evidence" && info "client evidence kept: $kept/client-evidence"
-        fi
-    fi
     reap_slice_processes "$name"
+    # NO LOG ARCHIVE (user decision, 2026-10-01). This step used to `mv "$dir/logs"` to
+    # "$STACKS/$name-logs-<stamp>/" and keep it forever, for the reason the comment here used to
+    # give: a reaped slice's debug-level Server.log was wanted *after* the stack was gone. 232 such
+    # directories had accumulated - 17 GB, 87% of it capped `DBErrors.log` rotations that AGENTS.md
+    # says never to read - to answer a question the committed slice branch and the roadmap item's own
+    # evidence lines already answer. Nothing here creates a `stacks/*-logs-*` directory any more.
+    # An old archive restored from a backup is still protected from `list` and `rm --all` by the
+    # name patterns in orphan_stack_dirs.
+    # (The absolute-path bug this block's comment used to record is moot with the `mv` gone; the same
+    # `$STACKS`-vs-`./stacks` rule still governs every path added here.)
     # The daemon creates a stack's bind-mount targets (configs/, logs/, mysql/) as root, so a
     # skeleton is not always removable as this user. Retry through the helper container, and if even
     # that fails, fail: reporting a stack removed while its directory survives is how a leftover

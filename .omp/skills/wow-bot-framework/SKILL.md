@@ -11,8 +11,10 @@ rebased on `master` `edabc454d0`), whose release authority is the clone's **comm
 `skill://wow-packaging`, `framework/README.md`,
 `docs/dev-stacks.md`.
 
-**Slices (2026-09-28).** `stacks/active/<name>`; `./stack.sh rm <name>` keeps the branch, the teardown's logs
-staying in `stacks/<name>-logs-<stamp>/`. The 2026-09-27 batch (`tankaggro`, `rolesmoke`, `poisonpac`, …)
+**Slices (2026-09-28; archive policy 2026-10-01).** `stacks/active/<name>`; `./stack.sh rm <name>` keeps
+the branch only — it used to leave the teardown's logs in `stacks/<name>-logs-<stamp>/`, and 232 of those
+(17 GB) were deleted on 2026-10-01 with none created since. The 2026-09-27 batch (`tankaggro`,
+`rolesmoke`, `poisonpac`, …)
 was integrated and torn down - no slice runs (only the live stack has containers). `stacks/db-template`
 re-snapshotted 2026-09-28 after the master pull (`REVISION`; prior `e0574a5767`, 183 patches).
 

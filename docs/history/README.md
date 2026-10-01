@@ -25,3 +25,11 @@ in this directory is current guidance — for that read
 active slice (now `stacks/active/<name>/`; archive directories never moved). The current locations are
 in `AGENTS.md`, the skills under `.omp/skills/`, and the files above's own replacement docs. Do not
 rewrite a historical citation here to the new path — it would falsify the record; add a pointer instead.
+
+**One class of cited path is now *gone*, not moved (2026-10-01).** The `stacks/<slice>-logs-<stamp>/`
+archives these records cite by name — and `stacks/evidence-archive-*/` entries other than
+`stacks/evidence-archive-20260930/` — were deleted (user decision: a reaped stack keeps no log archive;
+232 directories, 17 GB, 87% of it capped `DBErrors.log` rotations). A citation of one is a **recorded
+measurement whose source is gone**, which is why the rule above still forbids rewriting it: the numbers
+and the commands stand on their own. The one surviving archive is kept because eight committed files
+under `trinitycore/docs/evidence/*/RAW-WINDOWS.md` cite it by exact path and sha256.

@@ -76,8 +76,9 @@ against, so any host holding an upstream clone can fetch it and nothing else is 
   branch is the source and `cmake/genrev.cmake` stamps the revision from `.git`) — `.dockerignore` is an
   allowlist of **two** trees, `trinitycore/**` (sources *and* `.git`, ~1.2 GB; the context totals ~5.4 GB
   because `trinitycore/sql` is ~4.2 GB of it and is never compiled) and `tools/build/**`.
-  `node` on `PATH` is needed only by the **gated** `framework/work.sh` commands
-  (`check`/`publish`/`integrate`/`promote`), never by a bare build.
+  `bun` (2026-10-01 — it was `node`) is needed only by the **gated** `framework/work.sh` commands
+  (`check`/`publish`/`integrate`/`promote`), never by a bare build. `work.sh` resolves it through `PATH`
+  and then through bun's own install dir, so a non-interactive shell works too.
 - **`framework/work.sh check [--ref REF]` is the export preflight**, and its **default answers two cheap
   questions with no worktree**: bundle *integrity* (`git bundle verify` + `list-heads`) and *ancestry*
   (`git merge-base --is-ancestor REF <bundle tip>`, `REF` defaulting to `origin/master`). `--rebase` adds
@@ -104,7 +105,7 @@ wowmidnight/
 ├── build-trinitycore.sh # build the local image
 ├── dev-loop.sh # fast C++ loop (docs/build-tooling.md)
 ├── stack.sh # per-slice stacks (docs/dev-stacks.md)
-├── stacks/ # per-slice state: active/<name> (gitignored except compose.slice.yml); archives + templates stay here
+├── stacks/ # per-slice state: active/<name> (gitignored except compose.slice.yml); templates + evidence-archive-20260930 stay here
 ├── AGENTS.md
 ├── ROADMAP.md
 ├── ROADMAP-done.md

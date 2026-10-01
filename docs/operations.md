@@ -174,7 +174,8 @@ build guard + install + identity), `tools/build/cmake-common.sh` (the shared con
 **Prerequisites:** `trinitycore/` **with its git objects** — the committed branch is the source and
 `cmake/genrev.cmake` stamps the revision from `.git`; `.dockerignore` is an allowlist of **two** trees,
 `trinitycore/**` (sources *and* `.git`, ~1.2 GB — the context is ~5.4 GB in total, because
-`trinitycore/sql` contributes ~4.2 GB and the compiler reads none of it) and `tools/build/**`. `node` on `PATH` is required only
+`trinitycore/sql` contributes ~4.2 GB and the compiler reads none of it) and `tools/build/**`. `bun`
+(2026-10-01 — it was `node`) is required only
 by the **gated** `framework/work.sh` commands (`check` / `publish` / `integrate` / `promote`) — a bare
 build does not need it.
 

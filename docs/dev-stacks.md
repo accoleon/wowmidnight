@@ -9,22 +9,36 @@ item-sourced quests) had to be serialized by four shared resources: the single `
 working tree, the single dev-loop builder container, the single live `worldserver` (with its 20-bot
 pool and its `characters` DB), and the single `framework/work.sh publish`. A slice stack removes all four.
 
-## Layout (2026-09-30 — the current paths)
+## Layout (2026-10-01 — the current paths)
 
 ```
 stacks/
-  active/<name>/          # a live slice: tree/ (worktree), mysql/, logs/, configs/, client-evidence/
-  db-template/            # the DB snapshot every slice clones   (./stack.sh template)
-  client-template/        # the client + Wine prefix snapshot    (./stack.sh template --with-client)
-  compose.slice.yml       # the portless compose file
-  <slice>-logs-<stamp>/   # archived evidence, kept forever — NOT a stack, never reaped
-  evidence-archive-*/     # the 2026-09-30 evidence archive      — NOT a stack, never reaped
+  active/<name>/             # a live slice: tree/ (worktree), mysql/, logs/, configs/, client-evidence/
+  db-template/               # the DB snapshot every slice clones   (./stack.sh template)
+  client-template/           # the client + Wine prefix snapshot    (./stack.sh template --with-client)
+  compose.slice.yml          # the portless compose file
+  evidence-archive-20260930/ # 23 curated raw windows — NOT a stack, never reaped
 ```
 
 Only `stacks/active/` is a stack inventory: `stack.sh list|rm` and the orphan sweeps are confined to
-it, so the archives are structurally unreachable rather than name-pattern protected. A recipe written
-before 2026-09-30 that says `stacks/<name>/…` means `stacks/active/<name>/…` for a live slice; if that
-path is absent the slice is gone, and its record — if any — is one of the archive directories.
+it, so the templates and the evidence archive are structurally unreachable rather than name-pattern
+protected. A recipe written before 2026-09-30 that says `stacks/<name>/…` means
+`stacks/active/<name>/…` for a live slice; if that path is absent the slice is gone.
+
+**A reaped stack leaves no log archive** (user, 2026-10-01). `stack.sh rm` used to `mv` the slice's
+`logs/` (and its `client-evidence/`) to `stacks/<slice>-logs-<stamp>/` and keep it forever; 232 such
+directories reached **17 GB**, **87% of it capped `DBErrors.log` rotations** that `AGENTS.md` says never
+to read — for a question the committed slice branch and the roadmap item's own evidence lines already
+answer. They were deleted and no new one is created: **write the evidence you want to keep into the
+slice's committed branch or the roadmap item, because the reap takes the logs.** A recipe citing
+`stacks/<slice>-logs-<stamp>/` is therefore **pre-2026-10-01**: the measurement stands, its log source is
+gone (noted at the citation, never falsified — the rule in
+[`docs/history/README.md`](history/README.md)).
+
+The one `stacks/evidence-archive-20260930/` set is kept: it is 23 files / 8 MB, and eight committed
+files under `trinitycore/docs/evidence/*/RAW-WINDOWS.md` cite it by exact path and sha256, so deleting
+it would break the release tree's own evidence manifests (`docs/traps.md` records that this directory
+survives `rm --all` by a predicate, not by name).
 
 ## Topology
 
@@ -297,8 +311,9 @@ sends nothing and costs roughly half the CPU of the X11 path - that is what the 
 
 The verbs (`status`, `launch`, `enter-world`, `shot`, `record`, `read`, `key|type|click`, `logs`,
 `addon install|dump`, `evidence`, `exec`, `vnc`, `display`) are in `skill://wow-client-slice`.
-Screenshots and clips land in `client-evidence/` and are **kept** by `stack.sh rm` (with the logs);
-the 126 GB reflinked tree and the prefix are deleted. The addon's on-screen readout (`/wth overlay`,
+Screenshots and clips land in `client-evidence/`, which goes with the stack on `stack.sh rm` (2026-10-01:
+nothing is archived — copy out or commit what you must keep, see *Layout*); the 126 GB reflinked tree and
+the prefix are deleted. The addon's on-screen readout (`/wth overlay`,
 `Modules/Overlay.lua`) - how item 88 was settled - is in the same skill and in
 `tools/client-testing/addons/WowTestHarness/README.md`.
 
@@ -423,7 +438,7 @@ scripts by hand:
 It owns `stacks/active/<slice>/tree` (never `trinitycore/`), builds with `./dev-loop.sh --stack` through the
 `wow_stack` tool (`new|status|build|logs|console|db|bots|exec|up|down|rm|live|template`), drives the
 client with `wow_client`, verifies from live logs/console/client pixels, commits in the worktree and
-tears down (branch, logs and client evidence survive). **One slice per item owns its acceptance** (user, 2026-09-30): the live acceptance run ships *inside* the same slice that writes the code - never as a separate verification pass - and a fixture that fails once is recorded as unverified and parked rather than chased. The rule exists because the alternative cost 3-4 slice passes per item, with the fixture (not the code) the usual blocker. Model+effort: `modelRoles.wow-slice` in
+tears down (the branch survives; since 2026-10-01 the logs do not — commit the evidence). **One slice per item owns its acceptance** (user, 2026-09-30): the live acceptance run ships *inside* the same slice that writes the code - never as a separate verification pass - and a fixture that fails once is recorded as unverified and parked rather than chased. The rule exists because the alternative cost 3-4 slice passes per item, with the fixture (not the code) the usual blocker. Model+effort: `modelRoles.wow-slice` in
 `.omp/config.yml` = `deepseek/deepseek-flash:low`. It never runs `framework/work.sh`, never the live
 `docker-compose.yml`, and uses `stack.sh template` only when asked (it stops the live worldserver
 ~20 s). Definition `.omp/agents/wow-slice.md`, tool `.omp/tools/wow_stack.ts`.
@@ -440,7 +455,7 @@ with its findings carried in the brief instead of re-read from the roadmap.
 **Slice work is a handoff, not an inline job.** Every task that belongs in a slice goes to the
 `wow-slice` agent (`task` with `agent: "wow-slice"`), which owns `stacks/active/<slice>/`: the stack, the
 worktree, the build, the run, the commit and the teardown. The main session may *inspect* a slice
-(`./stack.sh logs`, `wow_stack op=logs|console|db`, the archived artifacts) but must not stand one up,
+(`./stack.sh logs`, `wow_stack op=logs|console|db`, `stacks/evidence-archive-20260930/`) but must not stand one up,
 build it or tear it down itself. Why this needs saying: `wow_stack`/`wow_client`/`wow_db2` are custom
 tools with `loadMode: "discoverable"` (the default), and `tools.xdev: true` mounts those as `xd://`
 devices for **every** session — so the main session can reach them through `read`/`write xd://…` even
@@ -449,8 +464,9 @@ though only the `wow-slice` agent's tool list carries their schemas (2026-09-29:
 inspection; the mutating ops (`new|build|up|down|rm|template`) are the agent's.
 
 **Reap the slice when the task is over — and `./stack.sh list` for anyone else's leftovers.** The
-workflow above tears a slice down at the end of a task (`./stack.sh rm <name>`: containers, datadir
-and worktree go, the branch and the archived logs stay), but a session that is interrupted, or that
+workflow above tears a slice down at the end of a task (`./stack.sh rm <name>`: containers, datadir,
+logs and worktree go, the branch stays — and since 2026-10-01 no log archive is kept either), but a
+session that is interrupted, or that
 keeps a stack for a later follow-up, leaves it *running* with nothing owning it — 2026-09-29 found
 four of them up for 3-16 h (`crashloop`, `dungeonend`, `dungeonguide`, `wlprobe`) and `stacks/` at
 303 GB. `stack.sh list` is the whole inventory (a slice dir without `.env` is not a stack), `rm`
@@ -519,8 +535,10 @@ down. A branch is prunable when every commit `git cherry -v bots slice/<name>` m
 slice's sha never becomes an ancestor and patch-id equality is not the signal; branches checked out
 in a worktree, or owned by a running stack, are never touched, and `bots`/`master` are out of scope.
 `op=report` (the default) classifies, `op=prune` deletes: on 2026-09-29 that was 89 of 90 branches
-(84 patch-id-identical, 6 with their subject present) once the stacks were reaped. The archived
-`stacks/*-logs-*` directories are the durable record — keep them.
+(84 patch-id-identical, 6 with their subject present) once the stacks were reaped. It used to say the
+archived `stacks/*-logs-*` directories were the durable record; **those were deleted on 2026-10-01** and
+no new one is created, so the durable record of a pruned branch is `bots`'s own log (which is exactly
+what the prunability test reads) — prune only what is already integrated.
 
 **A stray write outside a slice is a bug, and a blind `git add -A` will commit it.** A slice agent owns
 `stacks/active/<slice>/` — the live `configs/`, the live `trinitycore/` tree and every tracked file in this repo
@@ -579,19 +597,24 @@ the same things: an in-flight or already-integrated slice branch, a dirty live s
 dirty tree, a bundle not based on `origin/master`, an unset live conf key, the migration check
 (stale ids, duplicate names, changed applied files) implemented by `tools/sql-migration`, and a
 missing `./trinitycore/sql` mount. CLI:
-`node framework/lib/guards.mjs <check|integration|promotion> [--check|--targets] [--json]
+`bun framework/lib/guards.mjs <check|integration|promotion> [--check|--targets] [--json]
 [--diagnostics]` (`--diagnostics` prints the full scan; reports are concise by default).
 
 Consequences worth knowing:
 
 * **One implementation, no drift.** A check cannot exist in one entry point and be missing from another.
-  **`node` is a hard requirement of `framework/work.sh`** — a missing node fails the check loudly
-  instead of silently passing it.
+  **`bun` is a hard requirement of `framework/work.sh`** (2026-10-01 — it was `node`) — a missing bun
+  fails the check loudly instead of silently passing it. `work.sh` resolves bun through `PATH` and then
+  through bun's own install directory (`$BUN_INSTALL/bin`, default `~/.bun/bin`), so a non-interactive
+  shell — cron, a hook, `bash -c` — works on a host where bun is installed but no rc file was sourced.
+  (The host's node lives inside nvm and is never activated, which is why the node requirement failed
+  every gated command until this change.)
 * **The module never mutates.** It reads, decides and reports; the mutating commands stay in
   `framework/work.sh`, which re-runs the *mutable half* of the gates immediately before it writes — a
   tree, a slice or the live surface can change between a report and an act (the mutable-condition rule).
-* **It imports nothing outside the node standard library** (and nothing from omp), so it runs anywhere
-  the host node does.
+* **It imports nothing outside the Node standard library** (and nothing from omp), so it runs anywhere
+  the host `bun` does — bun implements the same `node:child_process`/`node:fs`/`node:url` builtins this
+  module uses, and the whole fixture suite (169 assertions across the three harnesses) passes under it.
 * **The `.omp` adapters**: `wow-integration` (`report|check|integrate`) and `wow-promotion`
   (`report|check|promote`) keep their names and ops and gain one optional `diagnostics: boolean`
   parameter (concise by default, full scan when set); the mutation still goes through

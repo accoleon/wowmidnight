@@ -23,6 +23,10 @@ set -uo pipefail
 REPO="$(cd "$(dirname "$(readlink -f -- "$0")")/../.." && pwd)"
 GUARDS="$REPO/framework/lib/guards.mjs"
 CLIENT_SH="$REPO/client.sh"
+# The guards' runtime (2026-10-01 - it was node). Same two-step resolution as framework/work.sh: PATH
+# first, then bun's own install dir, because a non-interactive shell sources no rc file.
+BUN="$(command -v bun 2>/dev/null || true)"
+[ -n "$BUN" ] || BUN="${BUN_INSTALL:-$HOME/.bun}/bin/bun"
 BASE="${TMPDIR:-/tmp}/guards-fixture"
 FIX="$(mktemp -d "$BASE/fixes.XXXXXX")"
 BIN="$FIX/bin"
@@ -39,9 +43,9 @@ OUT=""; ERR=""; RC=0
 run() { "$@" >"$FIX/last.out" 2>"$FIX/last.err"; RC=$?; OUT="$(cat "$FIX/last.out")"; ERR="$(cat "$FIX/last.err")"; }
 # wsh <root> <work.sh args...>: work.sh is documented to run from the repo root.
 wsh()      { local r="$1"; shift; ( cd "$r" && exec timeout 90 ./framework/work.sh "$@" ); }
-wsh_dead() { local r="$1"; shift; ( cd "$r" && exec env "PATH=$BIN/node-dead:$PATH" timeout 90 ./framework/work.sh "$@" ); }
+wsh_dead() { local r="$1"; shift; ( cd "$r" && exec env "PATH=$BIN/bun-dead:$PATH" timeout 90 ./framework/work.sh "$@" ); }
 # The exact-path-line eval lives in section C; this one is the CLI-under-a-cwd probe.
-gcli() { local d="$1"; shift; ( cd "$d" && exec timeout 60 node "$GUARDS" "$@" ); }
+gcli() { local d="$1"; shift; ( cd "$d" && exec timeout 60 "$BUN" "$GUARDS" "$@" ); }
 
 # ---------------------------------------------------------------------------- shared root builder
 # A disposable repo root: outer git repo + nested trinitycore clone + a real bundle +
@@ -90,7 +94,7 @@ unchanged() { # unchanged <label> <root> <before>
 
 echo "================ A. the module's --targets gate (what work.sh integrate runs) ================"
 AR="$FIX/A/root"; make_root "$AR"
-gA() { timeout 60 node "$GUARDS" "$@" --root "$AR"; }
+gA() { timeout 60 "$BUN" "$GUARDS" "$@" --root "$AR"; }
 a_before="$(snap "$AR")"
 for case in "slice/inflight:in flight" "slice/nowork:nothing to replay" "nope:no such branch"; do
     br="${case%%:*}"; expect="${case##*:}"
@@ -178,7 +182,7 @@ check "integrate over a stopped empty pick -> exit 1" "$RC" "1"
 has   "integrate over a stopped empty pick -> names the pending cherry-pick" "$ERR" "cherry-pick in progress"
 hasnt "integrate over a stopped empty pick -> not reported as a clean tree" "$ERR" "tree     : trinitycore @ bots $(git -C "$M2/trinitycore" rev-parse --short=12 HEAD) (clean)"
 unchanged "no mutation after the empty-pick refusal" "$M2" "$m2_before"
-run node "$GUARDS" promotion --check --root "$M2"
+run "$BUN" "$GUARDS" promotion --check --root "$M2"
 check "the promotion gate refuses the same stopped pick (exit 1)" "$RC" "1"
 has   "the promotion gate names the pending cherry-pick" "$ERR" "cherry-pick in progress"
 
@@ -274,11 +278,11 @@ run_in() { # run_in <cwd> <cmd...> ; like run(), but from another directory
 }
 run_at() { # run_at <label> <module path> [cwd]
     local label="$1" mod="$2" cwd="${3:-$FIX}"
-    run_in "$cwd" timeout 60 node "$mod" check --root "$DR"
+    run_in "$cwd" timeout 60 "$BUN" "$mod" check --root "$DR"
     if [ "$RC" = 0 ] && printf '%s' "$OUT" | grep -q 'verdict  : current'; then
         ok "$label: runs as a program and prints its verdict"
     else bad "$label: runs as a program (exit $RC, out: $(printf '%s' "$OUT$ERR" | head -2 | tr '\n' ' '))"; fi
-    run_in "$cwd" timeout 60 node "$mod" check --root "$DR" --ref nope
+    run_in "$cwd" timeout 60 "$BUN" "$mod" check --root "$DR" --ref nope
     if [ "$RC" = 1 ] && printf '%s' "$OUT" | grep -q 'FAILED'; then
         ok "$label: a failing check still fails (exit 1)"
     else bad "$label: a failing check still fails (exit $RC: $(printf '%s' "$OUT$ERR" | head -2 | tr '\n' ' '))"; fi
@@ -298,32 +302,32 @@ cat > "$FIX/D/import-probe.mjs" <<'PROBE'
 const m = await import(process.argv[2]);
 console.log(typeof m.frameworkCheck, typeof m.default.promotionGuards, typeof m.classifyStrays);
 PROBE
-run node "$FIX/D/import-probe.mjs" "$GUARDS"
+run "$BUN" "$FIX/D/import-probe.mjs" "$GUARDS"
 check "importing guards.mjs executes nothing (stdout is only the probe's line)" "$OUT" "function function function"
 check "importing guards.mjs writes nothing to stderr" "$ERR" ""
 check "importing guards.mjs exits 0" "$RC" "0"
-run bash -c "cd '$FIX/D/cwd#hash' && exec node '$FIX/D/import-probe.mjs' '$GUARDS'"
+run bash -c "cd '$FIX/D/cwd#hash' && exec "$BUN" '$FIX/D/import-probe.mjs' '$GUARDS'"
 check "importing from a '#' cwd still executes nothing" "$OUT" "function function function"
 check "importing from a '#' cwd is quiet on stderr" "$ERR" ""
 
 echo "================ E. the liveness protocol is fail-closed ================"
-mkdir -p "$BIN/node-dead"
-printf '#!/bin/sh\nexit 0\n' > "$BIN/node-dead/node"; chmod +x "$BIN/node-dead/node"
+mkdir -p "$BIN/bun-dead"
+printf '#!/bin/sh\nexit 0\n' > "$BIN/bun-dead/bun"; chmod +x "$BIN/bun-dead/bun"
 ER="$FIX/E/root"; make_root "$ER" 1
 e_before="$(snap "$ER")"
 run wsh_dead "$ER" check
-check "a silent node stub (gate never ran) makes check fail" "$([ "$RC" != 0 ] && echo nonzero)" "nonzero"
+check "a silent bun stub (gate never ran) makes check fail" "$([ "$RC" != 0 ] && echo nonzero)" "nonzero"
 has   "check names the missing verdict" "$ERR" "the gate did not run"
 run wsh_dead "$ER" integrate
-check "a silent node stub makes integrate fail closed" "$([ "$RC" != 0 ] && echo nonzero)" "nonzero"
+check "a silent bun stub makes integrate fail closed" "$([ "$RC" != 0 ] && echo nonzero)" "nonzero"
 has   "integrate says the target list never came" "$ERR" "produced no target list"
 unchanged "the fail-closed path mutates nothing" "$ER" "$e_before"
 
-run node "$GUARDS" check --quiet --root "$DR"
+run "$BUN" "$GUARDS" check --quiet --root "$DR"
 check "--quiet on success prints nothing on stdout" "$OUT" ""
 check "--quiet on success still exits 0" "$RC" "0"
 has   "--quiet STILL prints the liveness line (work.sh's proof)" "$ERR" "guards: check verdict=ok"
-run node "$GUARDS" check --quiet --ref nope --root "$DR"
+run "$BUN" "$GUARDS" check --quiet --ref nope --root "$DR"
 check "--quiet on a blocked check exits 1" "$RC" "1"
 has   "--quiet suppresses only the SUCCESS report: a failure is still printed" "$OUT" "FAILED"
 has   "--quiet on a blocked check still prints the liveness line" "$ERR" "guards: check verdict=blocked"
@@ -373,11 +377,11 @@ sys.exit(0)
 STUBPY
 chmod +x "$STUB"; }
 write_stub
-fp() { timeout 60 node "$GUARDS" promotion --root "$FR" "$@"; }
+fp() { timeout 60 "$BUN" "$GUARDS" promotion --root "$FR" "$@"; }
 # jok <label> <js expression over `p`>: the last `--json` payload, checked structurally (not by text).
 jok() {
     printf '%s' "$OUT" > "$FIX/F/out.json"
-    if node -e "const p=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'));process.exit(($2)?0:1)" "$FIX/F/out.json"
+    if "$BUN" -e "const p=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'));process.exit(($2)?0:1)" "$FIX/F/out.json"
     then ok "$1"
     else bad "$1 (payload: $(printf '%s' "$OUT" | tr '\n' ' ' | cut -c1-240))"; fi
 }

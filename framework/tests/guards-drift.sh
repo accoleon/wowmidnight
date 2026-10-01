@@ -8,13 +8,17 @@
 set -uo pipefail
 REPO="$(cd "$(dirname "$(readlink -f -- "$0")")/../.." && pwd)"
 GUARDS="$REPO/framework/lib/guards.mjs"
+# The guards' runtime (2026-10-01 - it was node). Same two-step resolution as framework/work.sh: PATH
+# first, then bun's own install dir, because a non-interactive shell sources no rc file.
+BUN="$(command -v bun 2>/dev/null || true)"
+[ -n "$BUN" ] || BUN="${BUN_INSTALL:-$HOME/.bun}/bin/bun"
 BASE="${TMPDIR:-/tmp}/guards-fixture"
 FIX="$(mktemp -d "$BASE/drift.XXXXXX")"
 ROOT="$FIX/root"
 pass=0; fail=0
 ok()  { pass=$((pass+1)); printf 'PASS  %s\n' "$1"; }
 bad() { fail=$((fail+1)); printf 'FAIL  %s\n' "$1"; }
-blockers() { node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log((p.blockers||[]).join(" | "))' "$1"; }
+blockers() { "$BUN" -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log((p.blockers||[]).join(" | "))' "$1"; }
 
 mkdir -p "$ROOT/framework/lib" "$ROOT/configs/bots.d" "$ROOT/trinitycore/src/server/worldserver" "$FIX/bin"
 cp "$GUARDS" "$ROOT/framework/lib/guards.mjs"
@@ -62,14 +66,14 @@ git bundle create "$ROOT/framework/bots.bundle" origin/master..bots >/dev/null 2
 # an unpublished commit: the bundle names an OLDER commit than bots
 printf 'unpublished\n' >> fw.txt && git add -A && git commit -qm "bots: unpublished work"
 
-g() { PATH="$FIX/bin:$PATH" node "$GUARDS" promotion --root "$ROOT" --json "$@"; }
+g() { PATH="$FIX/bin:$PATH" "$BUN" "$GUARDS" promotion --root "$ROOT" --json "$@"; }
 
 echo "--- 1. drift: promotion refuses ---"
 g --check > "$FIX/out.json" 2>/dev/null; rc=$?
 [ "$rc" = 1 ] && ok "promotion --check exits 1" || bad "promotion --check exits 1 (got $rc)"
 b="$(blockers "$FIX/out.json")"
 case "$b" in *"does not name the same commit"*) ok "the drift blocker names the mismatch";; *) bad "drift blocker missing: $b";; esac
-node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit(p.verdict==="blocked"&&p.framework.bundleInSync===false&&p.blockers.length===1?0:1)' "$FIX/out.json" \
+"$BUN" -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit(p.verdict==="blocked"&&p.framework.bundleInSync===false&&p.blockers.length===1?0:1)' "$FIX/out.json" \
   && ok "blocked, bundleInSync false, and drift is the only blocker" || bad "blocked/bundleInSync: $b"
 g > "$FIX/plain.json" 2>/dev/null; rc=$?
 [ "$rc" = 0 ] && ok "a plain report still exits 0" || bad "plain report exit (got $rc)"

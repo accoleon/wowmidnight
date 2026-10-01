@@ -11,7 +11,10 @@ the same day); the slice-worktree git recipe's path (`stacks/<slice>/tree` ->
 `stacks/active/<slice>/tree`, the layout the same day's stack change introduced; the archive paths
 `stacks/<slice>-logs-<stamp>/` are *not* translated); and one **added** bullet (in the packaging
 section) recording the C++ comments that still name the pre-move grammar paths, which no C++ edit was
-authorized to change. Everything else — every date, measurement and trap — is the original text. Exact pre-move bytes:
+authorized to change. A **fifth** edit (2026-10-01) corrects the one trap that promised a surviving log
+archive — the *commit before you reap* bullet — because no archive is created any more and the 232
+accumulated ones were deleted (see *Slice layout* in [`AGENTS.md`](../AGENTS.md)). Everything else —
+every date, measurement and trap — is the original text. Exact pre-move bytes:
 [`docs/history/agents-verbatim-2026-09-30.md`](history/agents-verbatim-2026-09-30.md).
 
 > Two references in this section deliberately keep the **retired** path *as an address*: the
@@ -70,7 +73,7 @@ authorized to change. Everything else — every date, measurement and trap — i
   the live container itself, not a slice (check `com.docker.compose.project`/`working_dir` before removing
   anything). The promote's own verification can read `bots online: 0` from that window; re-check the banner,
   the bot count and `StartedAt` after a minute before concluding an outage.
-- **A slice must commit before it reaps.** `stack.sh rm` removes the containers, the datadir *and the worktree* and keeps only the branch and the archived logs - so a slice that **never committed** leaves no branch at all, and the only surviving copy of its work is inside `stacks/<slice>-logs-*/` (2026-09-29: the eight dungeons' 51-row entrance migration was reaped uncommitted at 16:47 and had to be recovered verbatim from `…-logs-20260929-164716/worldserver/apply-entrances.sql`, md5 `0e5816481893017594095dfe5a4a30f7`, into `local_sql_fixes/world/2026_09_29_98_…`). Commit in the slice *before* the reap; when recovering, verify the copy by md5, row count and the applied-id rule before shipping it.
+- **A slice must commit before it reaps — and since 2026-10-01 an uncommitted slice leaves *nothing*.** `stack.sh rm` removes the containers, the datadir *and the worktree* and keeps only the branch; it used to also keep a log archive (`stacks/<slice>-logs-<stamp>/`), which is where an uncommitted slice's work was once recovered from (2026-09-29: the eight dungeons' 51-row entrance migration was reaped uncommitted at 16:47 and had to be recovered verbatim from `…-logs-20260929-164716/worldserver/apply-entrances.sql`, md5 `0e5816481893017594095dfe5a4a30f7`, into `local_sql_fixes/world/2026_09_29_98_…`). **That safety net is gone** (user decision 2026-10-01: no archive is created and the 232 accumulated ones were deleted), so the copy above no longer resolves and a reap of an uncommitted slice is now unrecoverable. Commit in the slice *before* the reap; when recovering from a surviving copy, verify it by md5, row count and the applied-id rule before shipping it.
 - **`Not found` on `agent://<id>` does not mean dead — check `history://<id>` for growth before re-spawning a resume agent.** Found the hard way twice on 2026-09-29: a host restart dropped two agents' *registry* entries while their processes kept working, so `DungeonEnd` and `EntranceRows` were re-spawned as "...Resume" agents onto slices their originals still owned — two writers per worktree, two clients driven on one slice, and a rebuild by one that killed the other's in-flight run. `history://<id>` still grows for a live agent, its tool calls are visible there, and its `git log`/file mtimes show up in the slice; the deliverable is also recoverable from the files even when the result message can never be delivered (an unregistered agent's report never arrives - read its transcript instead). The enforceable split when it happens: the *reachable* agent stands down to read-only, because the unreachable one cannot be told anything.
 - **A slice cannot apply its own tree's SQL, so a slice never exercises the updater.** `sqlOnly=true` fails with `mounted volume is marked read-only`, and a slice's updater reads the *live* tree's `sql/` plus `local_sql_fixes/{world,characters}` - so a migration authored in `stacks/active/<slice>/tree/sql/updates/world/master/` has to be hand-applied inside the slice to be observed, and the auto-updater path is only exercised at integration/promote. "The rows are live in the slice" therefore does not mean "the migration path is verified"; both entrance/auth and 205/210 hit this on 2026-09-29, and each report should say which path produced its numbers.
 - **`logs/worldserver/DBErrors.log` accumulates across boots**, so a count taken from it is cumulative unless the parse is cut at the last startup banner. For a *current* verdict, either parse only the newest boot's block or query the DB directly - and when the question is "which dungeons are still locked out", the loader's own line in the *newest* boot is the authority, not the file's total.
@@ -314,9 +317,13 @@ authorized to change. Everything else — every date, measurement and trap — i
   `` `Bot.Dungeon.Wipe*` `` inside a template literal at `wow-integration.ts:371` — the stray-classification
   commit's own idiom — removed `xd://wow-integration`, and the only runner left is a `pi`-stub script
   that imports the module, which fails on the same parse). Smoke a tool change by *loading* it:
-  `node --input-type=module -e 'import("./.omp/tools/<tool>.ts").then(()=>console.log("loads"),e=>{console.error(e.message);process.exit(1)})'`
+  `bun --input-type=module -e 'import("./.omp/tools/<tool>.ts").then(()=>console.log("loads"),e=>{console.error(e.message);process.exit(1)})'`
   (proven to fail on the broken file with `Expected ',', got 'Bot'` and to print `loads` on the fixed
   one). `node --check` is **not** that smoke: it exits 0 on the same broken file, because it parses it
-  as CommonJS JS rather than TypeScript. `bun` is not on `PATH` here — the only Bun is the harness's
-  own eval kernel.
+  as CommonJS JS rather than TypeScript. **2026-10-01: `bun` is now on `PATH`** (it was not when this trap
+  was written, "the only Bun is the harness's own eval kernel") and is the runtime for
+  `framework/work.sh`'s guards. The recipe transfers — re-measured on a template literal broken the same
+  way: node 24 reports `Expected a semicolon`, bun reports `2 errors building "<file>"`, both fail, and
+  both print `loads` on the valid file. Only the parser's message differs, so do not pattern-match the old
+  one.
 

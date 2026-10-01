@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 /**
  * guards.mjs - the ONE implementation of this repository's framework workflow safeguards.
  *
@@ -9,10 +9,12 @@
  *     `promote`;
  *   * the `.omp` agent tools (`wow-integration`, `wow-promotion`) - thin adapters that run this module
  *     and render its verdict;
- *   * a human/agent on the command line: `node framework/lib/guards.mjs <op>`.
+ *   * a human/agent on the command line: `bun framework/lib/guards.mjs <op>`.
  *
- * It imports nothing from omp and nothing outside the node standard library, so it runs anywhere the
- * host node does (plus python3 - the migration classes are delegated to
+ * It imports nothing from omp and nothing outside the Node standard library, so it runs anywhere the
+ * host `bun` does (2026-10-01: the runtime was node; bun implements the same `node:` builtins this
+ * module uses - child_process/fs/url - and is now the only runtime required. Plus python3: the
+ * migration classes are delegated to
  * `tools/sql-migration/wow-sql-migration`, which it spawns). It NEVER mutates repository or stack
  * state: it reads, decides, and reports. The
  * mutating commands stay in `framework/work.sh`, which re-runs the gates immediately before it writes
@@ -100,11 +102,11 @@
  * instead of producing the empty, exit-0 output of an honest "nothing to do".
  *
  * Usage:
- *   node framework/lib/guards.mjs check [--ref origin/master] [--rebase]
- *   node framework/lib/guards.mjs integration --targets
- *   node framework/lib/guards.mjs integration --check
- *   node framework/lib/guards.mjs promotion --check
- *   node framework/lib/guards.mjs promotion --json --diagnostics
+ *   bun framework/lib/guards.mjs check [--ref origin/master] [--rebase]
+ *   bun framework/lib/guards.mjs integration --targets
+ *   bun framework/lib/guards.mjs integration --check
+ *   bun framework/lib/guards.mjs promotion --check
+ *   bun framework/lib/guards.mjs promotion --json --diagnostics
  */
 
 import { spawnSync } from "node:child_process";
@@ -1140,7 +1142,7 @@ export function renderPromotion(d, guards, { diagnostics = false } = {}) {
 // CLI
 // ---------------------------------------------------------------------------------------------
 
-const USAGE = `usage: node framework/lib/guards.mjs <check|integration|promotion> [flags]
+const USAGE = `usage: bun framework/lib/guards.mjs <check|integration|promotion> [flags]
 
   check        [--ref REF] [--of bundle|branch] [--rebase] [--json] [--diagnostics]
   integration  [--check|--targets] [--branches a,b] [--json] [--diagnostics]

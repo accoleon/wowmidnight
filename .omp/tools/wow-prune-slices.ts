@@ -22,8 +22,10 @@
  *   op=report (default)  classify every `slice/*` branch + list stale stacks/orphans
  *   op=prune             delete the branches that passed the test
  *
- * The archived `stacks/*-logs-*` directories are the durable record - keep them; this tool does not
- * touch them, and they live outside `stacks/active/`, the only directory a stack teardown walks.
+ * The archived `stacks/*-logs-*` directories used to be called the durable record, and this tool never
+ * touched them. As of 2026-10-01 they are gone and none is created any more (see *Slice layout* in
+ * AGENTS.md), so the durable record of a pruned branch is `bots`'s own log - which is exactly what this
+ * tool's prunability test reads. That is why it prunes only what is already integrated.
  */
 
 import type { CustomToolFactory } from "@oh-my-pi/pi-coding-agent";

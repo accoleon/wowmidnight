@@ -2,10 +2,14 @@
 # The guard harness over framework/lib/guards.mjs. Builds a disposable root with a nested "trinitycore"
 # clone, a real bundle, slice branches and an outer repo, then asserts the decision half: check,
 # integration, the --targets gate, the pure predicates and the mutable recheck. Writes only under $BASE
-# (git + node, no docker); nothing here touches the real repository or any live service.
+# (git + bun, no docker); nothing here touches the real repository or any live service.
 set -uo pipefail
 REPO="$(cd "$(dirname "$(readlink -f -- "$0")")/../.." && pwd)"
 GUARDS="$REPO/framework/lib/guards.mjs"
+# The guards' runtime (2026-10-01 - it was node). Same two-step resolution as framework/work.sh: PATH
+# first, then bun's own install dir, because a non-interactive shell sources no rc file.
+BUN="$(command -v bun 2>/dev/null || true)"
+[ -n "$BUN" ] || BUN="${BUN_INSTALL:-$HOME/.bun}/bin/bun"
 BASE="${TMPDIR:-/tmp}/guards-fixture"
 mkdir -p "$BASE"
 FIX="$(mktemp -d "$BASE/case.XXXXXX")"
@@ -14,7 +18,7 @@ pass=0; fail=0
 ok()   { pass=$((pass+1)); printf 'PASS  %s\n' "$1"; }
 bad()  { fail=$((fail+1)); printf 'FAIL  %s\n' "$1"; }
 check(){ if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (want '$3', got '$2')"; fi; }
-has()  { if node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const hit=(p.blockers||[]).concat(p.warnings||[]).join(" ");process.exit(new RegExp(process.argv[2]).test(hit)?0:1)' "$FIX/out.json" "$2"; then ok "$1"; else bad "$1 ($(node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log((p.blockers||[]).join(" | "))' "$FIX/out.json"))"; fi; }
+has()  { if "$BUN" -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const hit=(p.blockers||[]).concat(p.warnings||[]).join(" ");process.exit(new RegExp(process.argv[2]).test(hit)?0:1)' "$FIX/out.json" "$2"; then ok "$1"; else bad "$1 ($("$BUN" -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log((p.blockers||[]).join(" | "))' "$FIX/out.json"))"; fi; }
 
 mkdir -p "$ROOT/framework" "$ROOT/stacks" "$ROOT/configs"
 cd "$ROOT" || exit 1
@@ -37,8 +41,8 @@ git checkout -q bots
 git bundle create "$ROOT/framework/bots.bundle" origin/master..bots >/dev/null 2>&1
 cd "$ROOT"
 
-g() { node "$GUARDS" "$@"; }
-gz() { node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log(JSON.stringify(process.argv[2].split(".").reduce((a,c)=>a&&a[c],p)))' "$FIX/out.json" "$1"; }
+g() { "$BUN" "$GUARDS" "$@"; }
+gz() { "$BUN" -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log(JSON.stringify(process.argv[2].split(".").reduce((a,c)=>a&&a[c],p)))' "$FIX/out.json" "$1"; }
 
 echo "--- 1. cheap check: integrity + ancestry, and NO throwaway worktree ---"
 before="$(git -C trinitycore worktree list | wc -l)"
@@ -52,7 +56,7 @@ echo "--- 2. integration report: ready vs in-flight vs integrated ---"
 g integration --root "$ROOT" --json > "$FIX/out.json"; rc=$?
 check "report exit 0 even with blockers (report is never strict)" "$rc" "0"
 check "ready set" "$(gz ready)" '["slice/ready"]'
-node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit(p.inFlight.length===1&&/slice\/inflight: checked out in .*wt-inflight \(a slice in flight\)/.test(p.inFlight[0])?0:1)' "$FIX/out.json" \
+"$BUN" -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit(p.inFlight.length===1&&/slice\/inflight: checked out in .*wt-inflight \(a slice in flight\)/.test(p.inFlight[0])?0:1)' "$FIX/out.json" \
   && ok "in-flight set" || bad "in-flight set ($(gz inFlight))"
 check "integrated set" "$(gz integrated)" '["slice/nowork"]'
 check "targets = ready only" "$(gz targets)" '["slice/ready"]'
@@ -82,7 +86,7 @@ git checkout -q -- configs/worldserver.conf
 printf 'scratch\n' > notes.md
 g integration --root "$ROOT" --check --json > "$FIX/out.json"; rc=$?
 check "check exit 0 with only a non-live stray" "$rc" "0"
-node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit(p.warnings.length===1&&/not blocking/.test(p.warnings[0])&&p.blockers.length===0?0:1)' "$FIX/out.json" \
+"$BUN" -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit(p.warnings.length===1&&/not blocking/.test(p.warnings[0])&&p.blockers.length===0?0:1)' "$FIX/out.json" \
   && ok "the non-live stray is a warning, not a refusal" || bad "the non-live stray is a warning, not a refusal"
 rm -f "$ROOT/notes.md"
 
@@ -120,7 +124,7 @@ check "--rebase reports a conflicting move" "$(gz rebase)" "false"
 (cd trinitycore && git checkout -q bots)
 
 echo "--- 10. pure decisions (the fixture-testable half) ---"
-node --input-type=module -e '
+"$BUN" --input-type=module -e '
 import { classifyStrays, confScanVerdict, stackRowsFrom, worktreesFrom, cherriesFrom } from "'"$GUARDS"'";
 const assert = (c, m) => { if (!c) { console.error("FAIL " + m); process.exit(1); } };
 const s = classifyStrays([" M configs/worldserver.conf", "?? notes.md", " M framework/bots.bundle", " M local_sql_fixes/world/x.sql", " M local_sql_fixes/auth/y.sql", "?? stacks/active/s/tree/x"], { bundle: "framework/bots.bundle" });

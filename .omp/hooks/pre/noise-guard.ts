@@ -5,9 +5,12 @@ import type { HookAPI } from "@oh-my-pi/pi-coding-agent/extensibility/hooks";
  * what to run instead. Read-only posture: it only refuses; it never rewrites a command.
  *
  * Why these five (all measured on this repo):
- *   * `grep -r`/`rg` from the repo root walks `client/` (126 GB), `data/` (30 GB), `stacks/` (134
- *     archived slice log dirs) and `logs/` (~2 GB of rotated DBErrors) - gitignore does not protect a
- *     `-r`; the Server.log alone is ~160 `Bot.*` lines/min.
+ *   * `grep -r`/`rg` from the repo root walks `client/` (126 GB), `data/` (30 GB) and `logs/`
+ *     (rotated DBErrors) - gitignore does not protect a `-r`; the Server.log alone is ~160 `Bot.*`
+ *     lines/min. Until 2026-10-01 `stacks/` was a fourth: 232 archived slice log dirs, 17 GB, mostly
+ *     capped `DBErrors.log` rotations. Those were deleted and no new one is created (see *Slice
+ *     layout* in `AGENTS.md`), so `stacks/` is now a few templates - the rule below still names it
+ *     because excluding it costs nothing.
  *   * `tail -f`/`docker logs` with no window on the worldserver streams that same firehose into the
  *     session; `--since`/`--tail` (or `./stack.sh logs`) is what the repo's own guidance uses.
  *   * `cat`ting `DBErrors.log*` dumps megabytes of repeating world-data validation lines.
@@ -17,7 +20,7 @@ const RULES: { test: (cmd: string) => boolean; why: string }[] = [
     test: (c) =>
       /\b(?:grep|egrep|fgrep)\s+(?:-[a-zA-Z]*[rR][a-zA-Z]*\b)/.test(c) &&
       !/(?:^|\s)(?:client|data|logs|stacks|trinitycore|local_sql_fixes|tools|docs|dev-tools|src)\b/.test(c),
-    why: "recursive grep from the repo root walks client/ (126 GB), data/ (30 GB) and the archived slice logs",
+    why: "recursive grep from the repo root walks client/ (126 GB), data/ (30 GB) and logs/",
   },
   {
     test: (c) => /\b(?:rg|ag)\s+(?:--hidden\s+)?(?:\.\s*)?$/.test(c) || /\brg\s+[^|]*\s\.\s*$/.test(c),
