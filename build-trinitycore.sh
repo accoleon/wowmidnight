@@ -66,6 +66,9 @@ source "$MARKER_LIB"
 BUNDLE="$ROOT/framework/bots.bundle"
 IMAGE="${IMAGE:-trinitycore/trinitycore:local}"
 CACHE_ID="wowmidnight-trinity-images"
+# The release build's base image: the upstream builder image *plus lld*, produced by
+# docker/Dockerfile.builder and on no registry. Built below when absent.
+BUILDER_BASE_IMAGE="${BUILDER_BASE_IMAGE:-trinitycore/circle-ci:debian-13-builder-lld}"
 JOBS=0
 BUILD_TYPE="Release"
 APPLY_FRAMEWORK=1
@@ -240,6 +243,14 @@ if [ "$PRINT_PLAN" = 1 ]; then
     printf 'frontend    : %s\n' "$(docker buildx version >/dev/null 2>&1 && echo buildx || echo docker)"
     printf 'note        : --print-plan resolved and wrote nothing; no image was built\n'
     exit 0
+fi
+
+# docker/Dockerfile.trinitycore FROMs the derived base image, which is not on any registry: on a fresh
+# host, or after `docker image prune`, the build would die at its FROM line ("not found"). Build it here
+# (a three-second layer) so the documented one-command path keeps working.
+if ! docker image inspect "$BUILDER_BASE_IMAGE" >/dev/null 2>&1; then
+    log "Building the builder base image $BUILDER_BASE_IMAGE (docker/Dockerfile.builder)"
+    docker build -f "$ROOT/docker/Dockerfile.builder" -t "$BUILDER_BASE_IMAGE" "$ROOT"
 fi
 
 # Announce this build to every dev loop (tools/build/build-marker.sh, the same protocol a cycle uses):

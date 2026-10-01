@@ -19,11 +19,37 @@ import type { HookAPI } from "@oh-my-pi/pi-coding-agent/extensibility/hooks";
  *     session; `--since`/`--tail` (or `./stack.sh logs`) is what the repo's own guidance uses.
  *   * `cat`ting `DBErrors.log*` dumps megabytes of repeating world-data validation lines.
  */
+
+/**
+ * True when a recursive grep names a path argument that exists relative to the working directory
+ * (`grep -rn pat configs/`), i.e. the walk is bounded by that path rather than by the repo root.
+ *
+ * Until 2026-10-01 rule 1 tested only a directory *allowlist*, so `grep -rn pat configs/` (or
+ * `framework/`, `sql/`, `.omp/`) was refused wrongly - hit three times in the audit session, each time
+ * costing a retry with the same command. A token must contain `/`, must not be absolute and must not be
+ * a flag to count; the `statSync` is what separates a real path from a pattern that happens to contain
+ * a slash. A token that does not resolve (a glob, a bad path) leaves the rule as it was: blocked.
+ */
+function hasExplicitPathArg(cmd: string): boolean {
+  for (const raw of cmd.split(/\s+/)) {
+    const token = raw.replace(/^['"]|['"]$/g, "");
+    if (!token.includes("/") || token.startsWith("/") || token.startsWith("-")) continue;
+    try {
+      statSync(token);
+      return true;
+    } catch {
+      // not a path on this host - keep looking
+    }
+  }
+  return false;
+}
+
 const RULES: { test: (cmd: string) => boolean; why: string }[] = [
   {
     test: (c) =>
       /\b(?:grep|egrep|fgrep)\s+(?:-[a-zA-Z]*[rR][a-zA-Z]*\b)/.test(c) &&
-      !/(?:^|\s)(?:client|data|logs|stacks|trinitycore|local_sql_fixes|tools|docs|dev-tools|src)\b/.test(c),
+      !/(?:^|\s)(?:client|data|logs|stacks|trinitycore|local_sql_fixes|tools|docs|dev-tools|src)\b/.test(c) &&
+      !hasExplicitPathArg(c),
     why: "recursive grep from the repo root walks client/ (126 GB), data/ (30 GB) and logs/",
   },
   {

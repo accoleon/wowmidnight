@@ -120,15 +120,29 @@ DEPLOY_DIR="${DEPLOY_DIR:-$ROOT/build/deploy}"
 # `--reset` and the sql-only path never build. `JOBS=` still overrides it.
 BUILD_MARKER=""
 builder_jobs() {
-    local busy=0 m
-    local -a markers=("$ROOT"/build/dev-loop/.dev-loop-building.* "$ROOT"/stacks/active/*/build/.dev-loop-building.*)
-    for m in "${markers[@]}"; do
-        if marker_is_live "$m"; then
-            busy=$(( busy + 1 ))
-        elif [ -f "$m" ]; then
-            rm -f "$m" 2>/dev/null || true
-        fi
+    local busy=0 d m
+    # This run's own build directory first (it may be anywhere - BUILD_DIR is an environment knob),
+    # then the two canonical locations every other loop uses. Deduplicated, because the live loop's
+    # default BUILD_DIR *is* $ROOT/build/dev-loop.
+    local -a dirs=("$BUILD_DIR" "$ROOT/build/dev-loop" "$ROOT"/stacks/active/*/build)
+    local -A seen=()
+    for d in "${dirs[@]}"; do
+        for m in "$d"/.dev-loop-building.*; do
+            [ -f "$m" ] || continue
+            [ -n "${seen[$m]:-}" ] && continue
+            seen[$m]=1
+            if marker_is_live "$m"; then
+                busy=$(( busy + 1 ))
+            else
+                rm -f "$m" 2>/dev/null || true
+            fi
+        done
     done
+    # Never zero: this build's own marker is in $BUILD_DIR and is written before this call, so a zero
+    # here means a build directory outside every scanned location (or a marker file the user removed).
+    # The floor keeps the arithmetic honest instead of dividing by zero - measured 2026-10-01 with
+    # BUILD_DIR=/tmp/... , a case the old single-glob shape hit.
+    [ "$busy" -ge 1 ] || busy=1
     local jobs=$(( 28 / busy ))
     if [ "$jobs" -lt 8 ]; then jobs=8; fi
     printf '%s' "$jobs"
@@ -251,7 +265,7 @@ ensure_builder() {
     fi
 
     docker image inspect "$BUILDER_IMAGE" >/dev/null 2>&1 \
-        || die "builder image $BUILDER_IMAGE is missing (run ./build-trinitycore.sh once)"
+        || die "builder image $BUILDER_IMAGE is missing - build it with: docker build -f docker/Dockerfile.builder -t $BUILDER_IMAGE .   (./build-trinitycore.sh builds it too)"
 
     log "Creating builder container $BUILDER"
     printf 'source   : %s (read-only)\nbuild    : %s -> /build\nccache   : volume %s -> /ccache\n' \
@@ -297,7 +311,11 @@ bexec() { docker exec -u 0 -w / "$BUILDER" "$@"; }
 # "lld" when the builder image provides it, empty otherwise (the upstream base image has bfd only;
 # docker/Dockerfile.builder adds lld). Probed rather than assumed, so an image built before that
 # change keeps linking with bfd instead of dying on `invalid linker name in argument '-fuse-ld=lld'`.
-detect_linker() { bexec sh -c 'command -v ld.lld >/dev/null 2>&1' && printf 'lld'; }
+# `|| true`: the callers assign the result directly (`TRINITY_LINKER="$(detect_linker)"`), and a bare
+# assignment whose command substitution exits non-zero aborts the script under `set -e` - the exact
+# case this fallback exists for (an image without ld.lld must keep linking with bfd, not kill the
+# cycle). Verified against the upstream image that has no lld.
+detect_linker() { bexec sh -c 'command -v ld.lld >/dev/null 2>&1' && printf 'lld' || true; }
 
 # The builder container's id: the identity the per-container caches in the build directory are keyed
 # on (`safe.directory`'s git config and the compiler's PCH flags both live *inside* the container, so
@@ -683,9 +701,13 @@ deploy() {
         hash_built="$(built_hash "$bin")"
         # The container's current binary is asked for once: both the "unchanged" test and the rollback
         # copy below want it, and each `deployed_hash` is a `docker exec`.
-        hash_deployed="$(deployed_hash "$bin")"
+        # `|| true` on both: a stopped target container answers neither `docker exec` nor (under
+        # `pipefail`) a failing `md5sum`, and a bare assignment whose substitution fails would abort
+        # the deploy under `set -e` - where the old inline comparison simply saw an empty string and
+        # went on to deploy into the stopped container (which `docker cp` supports).
+        hash_deployed="$(deployed_hash "$bin" || true)"
         hash_local=""
-        if [ -f "$DEPLOY_DIR/$bin" ]; then hash_local="$(md5sum "$DEPLOY_DIR/$bin" | awk '{ print $1 }')"; fi
+        if [ -f "$DEPLOY_DIR/$bin" ]; then hash_local="$(md5sum "$DEPLOY_DIR/$bin" | awk '{ print $1 }' || true)"; fi
 
         if [ "$hash_built" = "$(last_deployed_hash "$bin")" ] && [ "$hash_built" = "$hash_deployed" ]; then
             printf '%s: unchanged\n' "$bin"

@@ -45,10 +45,17 @@ services:
     # it the kernel reclaimed mysqld into zram while 152 GB of RAM sat free - measured VmSwap 566 MB,
     # majflt 250 781, cgroup memory.swap.current 580 MB - because the host runs swappiness 150 over a
     # 186 GB zram device that prefers an anonymous page to a clean file page. `memswap_limit` equal to
-    # `mem_limit` is what makes memory.swap.max 0. Measured VmHWM is 1.84 GB, so 4 GB is real headroom
-    # (raise it if a full TDB import ever runs inside this container).
-    mem_limit: 4g
-    memswap_limit: 4g
+    # `mem_limit` is what makes memory.swap.max 0.
+    #
+    # 8 GB, not 4: the cap has to hold the *configured* buffer pool (`--innodb-buffer-pool-size=4G`
+    # below, which is a ceiling the server will reach under load, not a touch-set) plus everything
+    # outside it - per-connection buffers, the join/sort/temp-table allocations from 300 possible
+    # connections, and the replication/DDL overhead. With `memswap_limit` equal there is no swap to
+    # absorb the overshoot, so a 4 GB cap would have the cgroup OOM killer take mysqld on the first
+    # workload that fills the pool. Measured VmHWM today (1.84 GB) is the quiet-state touch-set and
+    # says nothing about the pool's ceiling; the pool itself is the floor this number must clear.
+    mem_limit: 8g
+    memswap_limit: 8g
     command:
       - --character-set-server=utf8mb4
       - --collation-server=utf8mb4_unicode_ci

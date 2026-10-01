@@ -246,9 +246,12 @@ builder container: trinitycore/circle-ci:debian-13-builder-lld, `sleep infinity`
   single 50.7 MB binary (48.3 MiB) and `/usr/local/lib` holds one 96 KB library.
 * `--stack <name>` points the whole loop at `stacks/active/<name>/` (worktree + containers of
   that slice; see docs/dev-stacks.md).
-* `--watch` polls for a newer file under `trinitycore/src` and `trinitycore/sql` (no
-  `inotify-tools` on this host) and runs a cycle per change; a change that only touches `sql/`
-  takes the copy-and-restart path instead of the compiler.
+* `--watch` polls for a newer file under `trinitycore/src`, `trinitycore/sql`, `trinitycore/cmake`
+  and `trinitycore/CMakeLists.txt` (no `inotify-tools` on this host) and runs a cycle per change; a
+  change that only touches `sql/` takes the copy-and-restart path instead of the compiler. The last
+  two paths are the ones the gate used to miss: TrinityCore globs its targets from
+  `cmake/macros/AutoCollect.cmake`, so an edit there changes the build, and the gate answered "no
+  source change since the last cycle" before `cmake --build` could notice.
 * `--status` reports the builder container, the cmake state, the artifact and the build directory;
   `--reset` removes the container and the build directory, and keeps the shared ccache unless
   `--reset-ccache` is also given.
