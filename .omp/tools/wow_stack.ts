@@ -87,7 +87,7 @@ const factory: CustomToolFactory = (pi) => ({
     clientDisplay: pi.zod
       .enum(["headless", "visible", "host", "wayland", "sway"])
       .optional()
-      .describe("new: client display mode (default headless; see skill wow-client-slice)"),
+      .describe("new: client display mode (default sway when the host has /dev/input + the input group, else headless; see skill wow-client-slice)"),
     // build
     force: pi.zod.boolean().optional().describe("build: rebuild even with no source change"),
     buildOnly: pi.zod.boolean().optional().describe("build: stop after the build (no deploy/restart)"),

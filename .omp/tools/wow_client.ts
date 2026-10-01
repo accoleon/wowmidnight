@@ -21,7 +21,11 @@ const factory: CustomToolFactory = (pi) => ({
     "Return and waits for characters.online; `geometry` reports whether the game window is undecorated " +
     "and exactly $CLIENT_RESOLUTION at 0,0 (the `shot`/`record`/`click` verbs refuse with a non-zero " +
     "exit when it is not, since a decorated or mis-sized window skews every coordinate - `--force` " +
-    "proceeds and prints the skew); `shot` returns a PNG path (read it to see the screen); " +
+    "proceeds and prints the skew). **Under the default `sway` display the gate can never pass** - " +
+    "sway's `get_tree` emits no `decorations` key and the client writes no `GxWindowedResolution` " +
+    "there, so two of its six checks are unmeasurable by construction (item 244's tri-state) - so pass " +
+    "`--force` on the first `shot`/`click` in that mode and read the frame once: the gate's job there " +
+    "is to make you look, not to certify; `shot` returns a PNG path (read it to see the screen); " +
     "`addon dump` prints the in-game test addon's JSON (drawn popup text vs queued roles); " +
     "`display visible` lets a human watch and drive the same screen over VNC. The slice must have been " +
     "created with `./stack.sh new <name> --with-client` (./stack.sh list shows the CLIENT column).",

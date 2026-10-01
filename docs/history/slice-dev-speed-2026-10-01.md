@@ -167,6 +167,62 @@ one intentional behaviour change in this pass; it is what the documentation alre
 `Bot pool brought 3 of 3 bot(s) online at startup` with `bots online: 3` — so `--bots` sets the count
 and an explicit `--max` still overrides the cap alone. Both stacks reaped.
 
+## 5. The answers this pass asked for (user, 2026-10-01 — answers verbatim)
+
+| chip | question | answer |
+|---|---|---|
+| live compose · db | take `start_interval: 1s` and/or `--skip-log-bin` onto the live stack? | **"Both"** |
+| client slice · display | default agent client slices to `sway` (13 % of a core) or keep Xvfb (110 %)? | **"Default agent client slices to sway"** |
+| live boot · 74 s | chase the anomalous boot, measure it at the next restart, or drop it? | **"Measure it at the next live boot"** |
+| new · stale template | warn on `new`, leave it to `list`, or refuse? | **"Warn on `new`"** |
+
+Acted on in the same landing:
+
+* `docker-compose.yml` (live surface, now authorized): the db service gained `start_interval: 1s` +
+  `start_period: 60s` and `--skip-log-bin`. **Inert until the live stack is next re-stood** (a
+  `promote` or a compose recreate), because the db container is only recreated then. One follow-up the
+  change itself cannot do: the live datadir keeps its ~3.0 GB of now-unused binlog files until someone
+  removes them after that recreate - `docker exec wowmidnight-db rm -f /var/lib/mysql/binlog.*` (the
+  comment in the compose file says so too, and a later `stack.sh template` prunes them from the
+  snapshot either way).
+* `stack.sh`: `--with-client` with no `--client-display` now picks `sway` when the host can seat it
+  (`client_display_supported`: the `input` group and `/dev/input` - both present here, gid 994) and
+  `headless` otherwise; only an explicit `--client-display sway` still dies on a missing prerequisite.
+  Wording updated in `docs/dev-stacks.md`, `.omp/skills/wow-client-slice`, `.omp/tools/wow_stack.ts`
+  and the `--client-display` usage block.
+* `stack.sh`: `report_template_age` runs in `new` before anything is created - it prints the snapshot's
+  capture date and revision, and warns (never blocks) when that revision is not the slice's base, with
+  the reason (rows, applied-update rows and compiled guides come from the capture; only the *schema*
+  travels with the branch's `sql/`) and the refresh command.
+* The live-boot anomaly stays **open, by decision**: it is to be measured from the next live boot's own
+  log (`grep 'in [0-9]* ms'` over the new boot block, plus the DBErrors write rate). This doc is the
+  record until it is.
+
+## 6. The client default's own acceptance
+
+`--with-client` now defaults to a mode whose whole point is a different rendering path, so the risk is
+"sway no longer works on this host", not "the flag parsed". Measured on slice `swaydef` (2026-10-01,
+`wow_stack`/`wow_client` only): the create printed `display mode: sway …`, `stacks/active/swaydef/.env`
+carries `CLIENT_DISPLAY_MODE=sway`, and the container runs as `0:0` with `CLIENT_SWAY=1`, `DISPLAY=`
+(empty), `PROTON_ENABLE_WAYLAND=1`, `/dev/input` and `/run/udev` mounted and `c 13:* rwm`, its entrypoint
+logging `sway (headless + libinput, GPU-backed, no X server)`.
+
+`op=launch` reached the real character-select screen (a world socket on 8185, no world entry), the first
+PNG (1280x720, 1.34 MB) is the rendered Stormwind background with the warband list and `Amelia`
+selected, and `op=key Down` moved both the highlighted row and the 3D preview to `Chana` (the Death
+Knight scene) - input genuinely reaches the client under sway. The Xvfb default is not coming back:
+13 % of a core against 110 %.
+
+One friction that run found, documented rather than code-changed: **under sway the geometry gate can
+never pass**, so `shot`/`record`/`click` need `--force` every time. Two of its six checks are
+unmeasurable there by construction - sway's `get_tree` emits no `decorations` key (item 244's tri-state
+exists because arm B1 was once called exact while its pixels carried a 30-row Wine caption) and the
+client writes no `GxWindowedResolution` in this mode - and the observed JSON is
+`width/size/origin/screen` true, `undecorated_measured`/`client_reports_expected` false. The gate's
+purpose under sway is to make the caller look at the frame, which `--force` + reading the PNG does;
+weakening it would re-open B1. Stated now in `skill://wow-client-slice` and in `wow_client`'s own
+description, so no agent spends a turn discovering it.
+
 ## Checked, no change warranted
 
 * **Container stdout / logging-driver tuning is not a lever.** A worldserver boot writes ~1,250

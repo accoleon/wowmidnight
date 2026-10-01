@@ -247,11 +247,17 @@ ports over the docker bridge; detail in `skill://wow-client-slice`).
 
 `--client-display` (or `./client.sh <slice> display <mode>`, which recreates the stack's game
 containers) chooses how the client is shown: **`wayland`** is the human's mode (native surface, no
-VNC, no XWayland hop), **`headless`** the agent's (`visible` publishes x11vnc on `127.0.0.1:<CLIENT_VNC_PORT>`, 5901+); the mode table is in `skill://wow-client-slice`.
+VNC, no XWayland hop), **`headless`** the Xvfb fallback (`visible` publishes x11vnc on `127.0.0.1:<CLIENT_VNC_PORT>`, 5901+); the mode table is in `skill://wow-client-slice`.
+
+**`--with-client` with no `--client-display` picks `sway`** when the host can seat it (`/dev/input`
+and the `input` group - user decision 2026-10-01, because it measured 13 % of a core against Xvfb's
+110 % and gives the agent the same pixels and input), and `headless` otherwise; only an explicit
+`--client-display sway` fails when a prerequisite is missing.
 
 #### `sway`: an X-free client (a headless compositor *inside* the container)
 
-`--client-display sway` runs the client with **no X server anywhere**: wine renders through
+`--client-display sway` (the default for `--with-client` on a host that can seat it) runs the client
+with **no X server anywhere**: wine renders through
 `winewayland.drv` into a headless sway compositor *in the container*, `grim`/`wf-recorder` capture it,
 `wlrctl` injects the pointer and the image's `keyinject` injects keys, and the human's mode stays
 `wayland`.  Measured on the character-select screen: `Wow.exe` at **13 % of one core against Xvfb +

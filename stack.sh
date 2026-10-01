@@ -13,17 +13,21 @@
 #                                     it is min(Max, enabled roster entries), and the clone's roster
 #                                     is the live one.
 #                   --max M           the pool cap alone, for a slice whose Min must differ from it
-#                   --with-client     also stand up a headless game client for this slice
+#                   --with-client     also stand up a game client for this slice (rendered into a
+#                                     headless surface inside the container; see --client-display)
 #                   --client-display headless|visible|host|wayland|sway
-#                                     how that client is displayed: Xvfb only (default, agent-driven),
-#                                     Xvfb + VNC on 127.0.0.1 (agent-driven, a human can watch), a
-#                                     native window on the host's XWayland display, a native Wayland
-#                                     surface on the host compositor (no VNC - the human's best-quality
-#                                     way to play; the agent has no pixels there), or "sway": a
-#                                     *container-local* headless compositor, so the client renders
-#                                     through winewayland with no X server at all and the agent still
-#                                     gets pixels (grim) and input (wlrctl/keyinject); see
-#                                     docs/dev-stacks.md -> Client slice for its three requirements
+#                                     how that client is displayed. Default: "sway" when this host
+#                                     can seat it (/dev/input + the `input` group), else "headless".
+#                                     "sway" is a *container-local* headless compositor, so the client
+#                                     renders through winewayland with no X server at all and the
+#                                     agent still gets pixels (grim) and input (wlrctl/keyinject) for
+#                                     ~13% of a core against Xvfb's ~110%. The rest: Xvfb only
+#                                     (headless), Xvfb + VNC on 127.0.0.1 (visible - a human can
+#                                     watch), a native window on the host's XWayland display (host), or
+#                                     a native Wayland surface on the host compositor (wayland - the
+#                                     human's best-quality way to play; the agent has no pixels
+#                                     there). See docs/dev-stacks.md -> Client slice for sway's three
+#                                     requirements
 #   ./stack.sh list                        every slice stack and its state and age, plus any
 #                                          *unregistered* stack directory under stacks/active/ (a
 #                                          skeleton with no .env, which `list` used to skip and
@@ -136,6 +140,31 @@ root_rm()    { root_run rm -rf "$1"; }
 prune_template_binlogs() {
     root_run sh -c "rm -f /src/stacks/db-template/mysql/binlog.*"
 }
+
+# report_template_age <base-rev> - what the snapshot this slice clones carries, and whether it
+# predates the revision being sliced. The template is a *data* snapshot: a slice's boot applies the
+# branch's schema migrations (they travel in `sql/`, and since 2026-10-01 the slice mounts its own
+# tree's), but never the rows - so a template captured before this slice's base is a slice that starts
+# from a stale roster (`characters`), stale applied-update rows, stale compiled guides
+# (ROADMAP item 238). It says the date and revision and how to refresh; it never blocks, because an
+# older snapshot is still a valid slice - it just cannot answer a question about the live world.
+# (User decision 2026-10-01: warn on `new` - docs/history/slice-dev-speed-2026-10-01.md.)
+report_template_age() {
+    local base="$1" tmpl_rev tmpl_captured base_full tmpl_full
+    tmpl_rev="$(sed -n 's/^revision=//p' "$DB_TEMPLATE/REVISION" 2>/dev/null || true)"
+    tmpl_captured="$(sed -n 's/^captured=//p' "$DB_TEMPLATE/REVISION" 2>/dev/null || true)"
+    info "db template: captured ${tmpl_captured:-unknown} at ${tmpl_rev:-unknown}"
+    [ -n "$tmpl_rev" ] || return 0
+    tmpl_full="$(git -C "$TREE" rev-parse --verify --quiet "${tmpl_rev}^{commit}" 2>/dev/null || true)"
+    base_full="$(git -C "$TREE" rev-parse --verify --quiet "${base}^{commit}" 2>/dev/null || true)"
+    if [ -n "$tmpl_full" ] && [ -n "$base_full" ] && [ "$tmpl_full" != "$base_full" ]; then
+        info "warning:   the template predates this slice - it was captured at $tmpl_rev, while $base is"
+        info "warning:   $base_full. The clone's characters roster, applied-update rows and compiled"
+        info "warning:   guides come from the capture, not from $base (only the *schema* travels with"
+        info "warning:   the branch's sql/), so a conclusion that depends on the live world needs a"
+        info "warning:   refresh: ./stack.sh template   (it quiesces the live stack for ~20 s)"
+    fi
+}
 datadir_size() { # datadir_size <stack> - reported from inside the stack's db container
     docker exec "wow-$1-db" du -sh /var/lib/mysql 2>/dev/null | cut -f1 || echo '?'
 }
@@ -164,6 +193,14 @@ wtf_set() { # wtf_set <Config.wtf> <KEY> <VALUE>
 }
 
 client_template_ready() { [ -d "$CLIENT_TEMPLATE/client/_retail_" ] && [ -d "$CLIENT_TEMPLATE/prefix/pfx" ]; }
+
+# The X-free `sway` mode's two host prerequisites, in one place: the host's `input` group (the
+# /dev/input nodes are root:input and the container's libinput has to open them) and /dev/input itself
+# (the seat's devices are the host's - without a keyboard on the seat winewayland binds no input at
+# all). `cmd_new` falls back to `headless` when these are missing and only dies when the mode was asked
+# for by name; stacks/compose.client-sway.yml is the other half.
+client_input_group_gid() { getent group input 2>/dev/null | cut -d: -f3 || true; }
+client_display_supported() { [ -n "$(client_input_group_gid)" ] && [ -d /dev/input ]; }
 
 snapshot_client_template() {
     [ -d "$CLIENT_SRC/_retail_" ] || die "no game client at $CLIENT_SRC (run ./update-client.sh)"
@@ -442,7 +479,7 @@ cmd_new() {
     # `rm` deliberately keeps accepting such a name, because that is the only way to reap one.
     case "$name" in -*) die "a slice name cannot start with '-' ('$name') - for usage run './stack.sh help'";; esac
 
-    local bots=2 max="" branch="slice/$name" from="bots" clone_data=0 with_bnet=0 with_client=0 client_display=headless
+    local bots=2 max="" branch="slice/$name" from="bots" clone_data=0 with_bnet=0 with_client=0 client_display=""
     while [ $# -gt 0 ]; do
         case "$1" in
             --bots)      bots="${2:?}"; shift ;;
@@ -466,6 +503,20 @@ cmd_new() {
     # online` - docs/history/slice-dev-speed-2026-10-01.md). Min keeps its own meaning (the floor
     # at which the pool *creates* bot characters), and an explicit `--max M` still overrides the cap.
     max="${max:-$bots}"
+    # `--with-client` with no explicit `--client-display` picks the *agent's* cheapest mode: `sway`
+    # renders through winewayland into a headless compositor inside the container - measured 13 % of a
+    # core against Xvfb + X11's 110 % (docs/dev-stacks.md) - and hands the agent the same surfaces
+    # (`grim`/`wf-recorder` for pixels, `keyinject`/`wlrctl` for input). It needs the host's input
+    # devices on the seat, so a host without them falls back to `headless` rather than failing: only
+    # the explicit flag dies, and only when its prerequisite is really missing.
+    # (User decision 2026-10-01: make sway the default for agent client slices - the digest round in
+    # docs/history/slice-dev-speed-2026-10-01.md.)
+    local sway_seatable=0
+    if client_display_supported; then sway_seatable=1; fi
+    if [ "$with_client" = 1 ] && [ -z "$client_display" ]; then
+        if [ "$sway_seatable" = 1 ]; then client_display=sway; else client_display=headless; fi
+    fi
+    client_display="${client_display:-headless}"
     case "$client_display" in headless|visible|host|wayland|sway) ;; *) die "--client-display must be headless|visible|host|wayland|sway";; esac
     if [ "$client_display" = wayland ] && [ ! -S "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/${WAYLAND_DISPLAY:-wayland-0}" ]; then
         die "--client-display wayland needs a Wayland session (no socket at ${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/${WAYLAND_DISPLAY:-wayland-0})"
@@ -478,7 +529,7 @@ cmd_new() {
         # The seat's devices are the *host's* (through /dev/input + /run/udev), which is what makes
         # winewayland bind input; keys and clicks then arrive over the compositor's virtual device
         # protocols, so no uinput device is involved any more.
-        client_input_gid="$(getent group input 2>/dev/null | cut -d: -f3 || true)"
+        client_input_gid="$(client_input_group_gid)"
         [ -n "$client_input_gid" ] || die "--client-display sway needs the host's 'input' group (the
   host's /dev/input nodes are root:input and the container has to read them)."
         [ -d /dev/input ] || die "--client-display sway needs /dev/input on this host (the seat's
@@ -487,6 +538,7 @@ cmd_new() {
 
     exists "$name" && die "stack '$name' already exists (./stack.sh rm $name first)"
     [ -d "$DB_TEMPLATE/mysql" ] || die "no DB template; run ./stack.sh template first"
+    report_template_age "$from"
     require_copy_image
     # A name is one-shot per branch: `rm` keeps a branch whose work never reached `bots`, so a second
     # slice under the same name hits this. 26 of 117 `new` calls in the 2026-09-29..10-01 record died
@@ -577,8 +629,17 @@ cmd_new() {
             info "display mode: wayland - a native surface on the host compositor (${WAYLAND_DISPLAY:-wayland-0});"
             info "               no VNC and no XWayland hop, so this is the human's mode - the agent has"
             info "               no pixels/input here (it reads state: status, logs, addon dump)"
+        elif [ "$client_display" = sway ]; then
+            info "display mode: sway - X-free and the agent's default: a headless compositor in the"
+            info "               container (winewayland, no X server at all), pixels from ./client.sh"
+            info "               shot (grim) and input from key/type/click (keyinject + wlrctl)."
+            info "               ~13% of a core against Xvfb's ~110% (docs/dev-stacks.md)."
         else
             info "display mode: headless - Xvfb only; screenshots and input come from ./client.sh"
+            # An `if`, not `[ ... ] && info`: this file runs under `set -e` (see readiness.sh's note).
+            if [ "$sway_seatable" != 1 ]; then
+                info "               (sway would be the default on a host with /dev/input and the 'input' group)"
+            fi
         fi
     fi
 

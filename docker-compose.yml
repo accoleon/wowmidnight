@@ -51,6 +51,17 @@ services:
       - --max-connections=300
       - --skip-name-resolve
       - --performance-schema=OFF
+      # MySQL 8's default is `log_bin=ON` + `sync_binlog=1`; nothing in this repo reads a binlog (no
+      # replica, no `mysqlbinlog`, no point-in-time recovery) and it cost the live database 3.0 GB of
+      # dead files (30-day expiry, so they never aged out) plus a second fsync per commit - which with
+      # `--innodb-flush-log-at-trx-commit=2` is the commit's *only* fsync. Measured on a reflink clone
+      # of this datadir with the slice's flags: 2,000 autocommit inserts took 1396 ms with the binlog
+      # and 93 ms without (698 vs 46 us/commit). User decision 2026-10-01 (the digest round in
+      # docs/history/slice-dev-speed-2026-10-01.md): take it, accepting that the DB's rollback story
+      # becomes `stacks/db-template` (a reflink snapshot) instead of a replayed binlog. The stale
+      # files in `./mysql` are left in place by the change and can be removed once this container has
+      # been recreated: `docker exec wowmidnight-db rm -f /var/lib/mysql/binlog.*`.
+      - --skip-log-bin
     environment:
       MYSQL_ROOT_PASSWORD: trinitycore
       MYSQL_DATABASE: auth
@@ -68,6 +79,12 @@ services:
       interval: 5s
       timeout: 5s
       retries: 30
+      # Docker runs the FIRST probe a full `interval` after the container starts, and everything that
+      # waits on this database (the worldserver's `depends_on: service_healthy`) inherits the delay -
+      # measured 2026-10-01 with this repo's own compose files: `up -d` 5.76 s at `interval: 5s` vs
+      # 1.79 s with a 1 s start interval. Steady state stays at one probe every 5 s.
+      start_interval: 1s
+      start_period: 60s
     logging:
       driver: json-file
       options: { max-size: "10m", max-file: "3" }

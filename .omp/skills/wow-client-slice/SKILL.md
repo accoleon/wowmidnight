@@ -36,15 +36,22 @@ Display modes (`./client.sh <name> display headless|visible|host|wayland|sway`; 
 
 | mode | what it is | use |
 |---|---|---|
-| `headless` (default) | Xvfb only | `shot`, `record`, `key/type/click`, `enter-world` |
+| `headless` | Xvfb only - the fallback when the host cannot seat `sway` | `shot`, `record`, `key/type/click`, `enter-world` |
 | `visible` | Xvfb **+ x11vnc** on `127.0.0.1:5901+` | agent drives, human watches over VNC - not for playing |
 | `host` | a window on the host's X display (`:0`) | human plays via XWayland; agent can screenshot/inject |
 | `wayland` | **native surface on the host compositor**, no X server; `winewayland.drv` presents to KWin | the human's mode (no VNC, no XWayland hop - the human presses Enter World); the agent gets no pixels/input - `shot\|record\|key\|type\|click\|enter-world` refuse |
-| `sway` | headless sway compositor in the container (no X, no XWayland), game through `winewayland.drv` | the agent's cheap X-free mode: `shot`=`grim`, `record`=`wf-recorder`, `click`=`wlrctl`, `key`/`type`=`keyinject` (compositor-scoped, real evdev keymap), `read`=the addon's bar, `enter-world`=a `wlrctl` click. ~8x less CPU than Xvfb. See below |
+| `sway` (**the default for `--with-client`** when `/dev/input` and the `input` group exist) | headless sway compositor in the container (no X, no XWayland), game through `winewayland.drv` | the agent's cheap X-free mode: `shot`=`grim`, `record`=`wf-recorder`, `click`=`wlrctl`, `key`/`type`=`keyinject` (compositor-scoped, real evdev keymap), `read`=the addon's bar, `enter-world`=a `wlrctl` click. ~8x less CPU than Xvfb. See below |
 
 ### The `sway` mode
 
-`./stack.sh new <name> --bots 2 --with-client --client-display sway` (or `./client.sh <name> display sway`). Same verbs as the X11 modes, different tools:
+`./stack.sh new <name> --bots 2 --with-client` picks it by default (user decision 2026-10-01; pass `--client-display headless` for Xvfb, or `./client.sh <name> display sway` to switch a stack). Same verbs as the X11 modes, different tools:
+
+**`shot`/`record`/`click` need `--force` in this mode, always.** The geometry gate (item 244) requires
+an explicit `decorations: false` that sway's `get_tree` never emits, and a `GxWindowedResolution` the
+client writes only in the X11 modes - so two of its six checks are unmeasurable here and `exact` cannot
+be true (verified 2026-10-01 on slice `swaydef`: `width/size/origin/screen` all true, `undecorated_measured`
+and `client_reports_expected` false). Pass `--force` deliberately and read the PNG once - under sway the
+gate's job is to make you look at the frame, not to certify it.
 
 | op | what runs | note |
 |---|---|---|
