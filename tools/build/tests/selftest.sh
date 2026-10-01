@@ -347,14 +347,17 @@ check "20 configure argv change -> reconfigure + wipe" "configure=yes reason=too
 # those paths from the build context, and docker/Dockerfile.trinitycore marks them skip-worktree so
 # the copied tree stays "clean" (without that step select-source.sh refuses the build with exit 3).
 # If the two ever drift apart the build fails, so assert the derivation here - offline, no docker.
+# An EMPTY list is legitimate (2026-09-30: its one entry, `sql/old`, was deleted from the revision
+# instead of excluded from the transport), so case 21 checks that the file parses, and 22/23b are
+# vacuous for zero entries rather than failures.
 ROOT_REPO="$(cd "$HERE/../../.." && pwd)"
 EXCLUDES_FILE="$ROOT_REPO/tools/build/context-excludes.txt"
 DOCKERIGNORE="$ROOT_REPO/.dockerignore"
 DOCKERFILE="$ROOT_REPO/docker/Dockerfile.trinitycore"
 
 mapfile -t EXCLUDES < <(grep -vE '^[[:space:]]*(#|$)' "$EXCLUDES_FILE")
-check "21 context-excludes.txt lists at least one path" "yes" \
-    "$([ "${#EXCLUDES[@]}" -gt 0 ] && echo yes || echo no)"
+check "21 context-excludes.txt exists and parses" "yes" \
+    "$([ -f "$EXCLUDES_FILE" ] && echo yes || echo no)"
 
 missing=""
 for p in "${EXCLUDES[@]}"; do

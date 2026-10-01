@@ -172,3 +172,54 @@ Two corrections the slice produced, both now recorded in the docs:
 User hint 2026-09-30: *the `.omp` tools were created by running deepseek within it, so they can be
 recreated/ported to a form that is more productive/easy to use for dsh* — i.e. this is a generation task
 in DSH-native form (MCP server or cordis plugin over the same CLIs), not a translation of omp internals.
+Round-2 answer 2 defers it: not yet.
+
+### Live acceptance (promote ×2)
+
+**Promote 1** — `bots` `1e85a7e195d2` (image + tree): image rebuilt **1.13 GB** (was 6.48 GB), live
+stack re-stood on `1e85a7e195d2`, 23 bots online. The live boot applied the four migrations; the live
+databases went `updates_include` 9 → **2** rows and ARCHIVED 9,480 / 203 / 988 / 537 → **0**, each
+migration recorded `RELEASED` (so a migration cannot delete its own record), and the boot log carried
+**0** of the three storm patterns — the enumeration saw the files present, so nothing was orphaned, and
+the DELETEs took effect in that same pass. The `Containing … archived updates` line reported the
+pre-pass census (9,480/203/988/537), exactly the transition boot the slice measured in arm B.
+
+**Promote 2** — after the deletion commit (`e05df5879dd9`), which also restores `image == live == branch
+tip` (safety contract 1). This boot is the **steady state on live**: 0 × `does not exist, skipped`,
+0 × `is missing in your update directory now`, 0 × `Cleanup is disabled!`, and
+
+```
+>> Auth database is up-to-date! Containing 19 new and 0 archived updates.
+>> Character database is up-to-date! Containing 51 new and 0 archived updates.
+>> World database is up-to-date! Containing 116 new and 0 archived updates.
+>> Hotfixes database is up-to-date! Containing 3 new and 0 archived updates.
+```
+
+— the same numbers the slice's arm C produced, with 23 bots online and the ports unchanged.
+
+### The archives themselves (round-2 answer 4: delete them from `bots`)
+
+`git -C trinitycore rm -r sql/old` → **`e05df5879dd9`**: 20,224 files, 24,008,370 deletions; bundle
+re-published (316 commits ahead, tip `e05df5879dd9`). The deletion pulled in the context-excludes
+assert chain, each part changed deliberately:
+
+* `tools/build/context-excludes.txt` → **empty** (header rewritten: the mechanism stays for the next
+  path that must travel in the commit but not to the daemon);
+* `docker/Dockerfile.trinitycore` → the skip-worktree step reports "lists no paths" and `exit 0` for an
+  empty list instead of failing the build; the non-empty path keeps every guard (present-in-copy,
+  tracks-no-files, dirty-after);
+* `.dockerignore` → the two derived `trinitycore/sql/old{,/**}` lines removed, the derivation contract
+  kept in the header;
+* `tools/build/tests/selftest.sh` → case 21 became "exists and parses" (an empty list is legitimate);
+  22 and 23b are vacuous at zero entries and still catch drift for any future entry.
+
+Verified after: `tools/build/tests/selftest.sh` passes end to end; the build context is **~1.3 GB**
+tracking **3,520** files (was ~5.4 GB / ~24,000); a probe image from `e05df5879dd9`
+(`:sqlold-nofiles`) has an `install/sql` layer of **2.05 MB** and the same 1.13 GB total; the host tree,
+the live container's view of `/home/circleci/project/sql` and the image all lack `old/`;
+`wow-sql-migration check` reports `files == applied` per database (world 116/116, characters 51/51,
+auth 19/19, hotfixes 3/3) with no archived-drift notes; and every deleted file remains recoverable as
+`git show <rev>:sql/old/…`.
+
+Still on disk, deliberately untouched: the **untrimmed 6.48 GB image** (now untagged) and the build
+layer cache — the user's call.

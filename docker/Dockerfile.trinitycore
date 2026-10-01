@@ -68,10 +68,9 @@ COPY --chown=circleci:circleci trinitycore/ ./
 # The build helpers, including the configure definition shared with dev-loop.sh.
 COPY --chown=circleci:circleci tools/build/ /tmp/tools/build/
 
-# `.dockerignore` keeps the paths listed in tools/build/context-excludes.txt (today: sql/old, 4.2 GB
-# of per-expansion SQL archives - 4.06 GiB of the context and ~77% of its file count, never read by
-# the compiler) out of the *transport*. The copied worktree is therefore missing tracked files, so
-# git would report ` D sql/old/...` and both tools/build/select-source.sh (exit 3, "has modified
+# `.dockerignore` keeps the paths listed in tools/build/context-excludes.txt - paths still present in
+# the committed revision - out of the *transport*. The copied worktree is then missing tracked files,
+# so git would report ` D <path>/...` and both tools/build/select-source.sh (exit 3, "has modified
 # tracked files" - a release image is built from a clean committed revision, by design) and
 # cmake/genrev.cmake (`diff-index --quiet HEAD`, which would stamp the revision with a `+`) would
 # refuse or lie. Marking them skip-worktree keeps the tree clean *without* them existing: git status
@@ -79,10 +78,17 @@ COPY --chown=circleci:circleci tools/build/ /tmp/tools/build/
 # of the selected revision out of this repository's own object store, so the built sources are
 # exactly the commit. The list is authored once, in tools/build/context-excludes.txt, and
 # tools/build/tests/selftest.sh asserts that `.dockerignore` still carries its derived forms.
+# **The list is empty as of 2026-09-30**: its one entry, `sql/old` (4.2 GB / 20,224 files of
+# per-expansion archives), was deleted from the revision on `bots` instead, so this step is a no-op
+# today and is kept for the next path that needs it. An empty list is a legitimate state, not a
+# build failure - the `.dockerignore` derivation and selftest cases 21-23b stay for the same reason.
 RUN set -eux; \
     cd /home/circleci/project; \
     mapfile -t excludes < <(grep -vE '^[[:space:]]*(#|$)' /tmp/tools/build/context-excludes.txt); \
-    if [ "${#excludes[@]}" -eq 0 ]; then echo 'context-excludes.txt listed no paths' >&2; exit 1; fi; \
+    if [ "${#excludes[@]}" -eq 0 ]; then \
+        echo 'context-excludes.txt lists no paths - nothing to keep out of the transport'; \
+        exit 0; \
+    fi; \
     for p in "${excludes[@]}"; do \
         if [ -e "$p" ]; then \
             echo "context-excludes.txt names '$p' but it is present in the copied tree - .dockerignore did not exclude it" >&2; exit 1; \

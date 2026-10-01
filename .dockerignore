@@ -39,15 +39,16 @@ tools/build/tests/__pycache__
 tools/build/tests/__pycache__/**
 
 # Paths excluded from the *transport* while still present in the committed revision. The authored
-# list is tools/build/context-excludes.txt; the two lines below are its derived `trinitycore/<path>`
-# forms and tools/build/tests/selftest.sh asserts they stay in sync. The matching
-# `git update-index --skip-worktree` in docker/Dockerfile.trinitycore is what keeps the copied tree
-# "clean" - without it select-source.sh refuses the build with exit 3.
-#   sql/old  4.2 GB / 20,224 files of per-expansion archives; 4.06 GiB of the ~5.4 GB context and
-#            ~77% of its file count. The compiler never reads it; the staged tree still gets it
-#            from the pack (tools/build/stage-source.sh).
-trinitycore/sql/old
-trinitycore/sql/old/**
+# list is tools/build/context-excludes.txt; every entry gets the two derived `trinitycore/<path>` /
+# `trinitycore/<path>/**` lines here, and tools/build/tests/selftest.sh asserts they stay in sync. The
+# matching `git update-index --skip-worktree` in docker/Dockerfile.trinitycore is what keeps the
+# copied tree "clean" - without it select-source.sh refuses the build with exit 3.
+#   **Currently empty (2026-09-30).** The list's one entry was `sql/old` - 4.2 GB / 20,224 files of
+#   per-expansion archives, 4.06 GiB of the ~5.4 GB context and ~77% of its file count. It is no
+#   longer *excluded from the transport*: it was deleted from the revision on `bots`, because with
+#   the `$/sql/old/*` include rows gone nothing reads it at all and leaving it in the commit only
+#   cost the pack, the staged tree and the host's disk. The derivation and its selftest cases stay -
+#   the next path that must travel in the commit but not to the daemon needs no new machinery.
 
 # Leftovers inside the allowed trees; the build configures its own directories and
 # never reads the host's build output.

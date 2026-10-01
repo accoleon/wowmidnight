@@ -21,11 +21,12 @@
 #
 # Paths are relative to the `trinitycore/` tree, one per line. Comments and blank lines are ignored.
 #
-# Why sql/old: 4.2 GB / 20,224 files of per-expansion SQL archives - 4.06 GiB of the ~5.4 GB
-# context, ~77% of the file count, and 4.42 GB of the runtime image's layer. The compiler never
-# reads it. (The image no longer ships it either: docker/Dockerfile.trinitycore drops
-# install/sql/old after the build step, and the tree's own
-# sql/updates/*/master/*_drop_sql_old_archives.sql deletes the $/sql/old/* include rows so the
-# updater does not enumerate the directory - decided and measured 2026-09-30, docs/build-tooling.md.
-# This list still only removes it from the transport.)
-sql/old
+# **The list is empty as of 2026-09-30, and that is a legitimate state.** Its one entry was
+# `sql/old` - 4.2 GB / 20,224 files of per-expansion SQL archives, 4.06 GiB of the ~5.4 GB context,
+# ~77% of the file count, and 4.42 GB of the runtime image's layer. That path no longer needs
+# excluding from the *transport*, because it no longer exists: it was **deleted from the revision**
+# on `bots` (the `$/sql/old/*` include rows and the 11,208 `state='ARCHIVED'` rows went first, so
+# nothing reads or enumerates it - docs/build-tooling.md), which removes it from the pack, the
+# staged tree, the host's disk and the image alike. The mechanism stays for the next path that must
+# travel in the commit but not to the daemon; the Dockerfile's step and selftest cases 21-23b handle
+# an empty list explicitly.

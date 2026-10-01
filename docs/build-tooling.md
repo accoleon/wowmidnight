@@ -83,9 +83,10 @@ Prerequisites that are easy to miss:
 
 * the build needs `trinitycore/` **with its git objects**: the committed branch *is* the source,
   and `.dockerignore` keeps `trinitycore/.git` in the context (~1.2 GB) for both the selection and
-  `genrev`. The whole context is **~5.4 GB**, and `.git` is not the bulk of it: `trinitycore/sql`
-  is ~4.2 GB (of which `sql/old`, the per-expansion archives, is 4.2 GB and 20,224 of the ~24,000
-  files) and the compiler never reads any of it. A clone that never fetched upstream needs
+  `genrev`. The whole context is **~1.3 GB** and the tree tracks 3,520 files - `.git` is essentially
+  all of it, because the per-expansion archives that used to be 4.2 GB and 20,224 of those files
+  (`sql/old`) were **deleted from the revision** on 2026-09-30 (item 0 below; the compiler never read
+  them anyway). A clone that never fetched upstream needs
   `git -C trinitycore fetch origin master` before a vanilla build;
 * `bun` (2026-10-01 - it was `node`) for `framework/work.sh`'s gated commands (`check`, `publish`,
   `integrate`, `promote` - the guards are one implementation in `framework/lib/guards.mjs`), as well as
@@ -207,7 +208,8 @@ builder container: trinitycore/circle-ci:debian-13-builder, `sleep infinity`
 * Deploy: `docker cp` the two binaries into their own containers
   (`worldserver` → `wowmidnight-worldserver`, `bnetserver` → `wowmidnight-bnetserver`), then
   restart the containers whose binary changed. No image, no container recreate, no 4.42 GB layer
-  export - that layer is the runtime image's `COPY …/sql`, which is `sql/old`. `worldserver` is a
+  export - that layer was the runtime image's `COPY …/sql`, i.e. `sql/old`, which since 2026-09-30 is
+  neither in the revision nor in the image (item 0 below). `worldserver` is a
   single 50.7 MB binary (48.3 MiB) and `/usr/local/lib` holds one 96 KB library.
 * `--stack <name>` points the whole loop at `stacks/active/<name>/` (worktree + containers of
   that slice; see docs/dev-stacks.md).
@@ -336,6 +338,22 @@ BOTS_REV=<sha not on bots> docker compose build worldserver   # builder refuses 
      ran the image directly with the slice's tree mounted and an empty directory bound over
      `…/sql/old`; the mechanism, the two sanctioned routes and the stream-splitting trap are in
      [`docs/traps.md`](traps.md).
+   - **The archives themselves are gone from the revision too** (`bots` `e05df5879dd9`, 2026-09-30:
+     20,224 files, 24,008,370 deletions). With the include rows dropped the updater never enumerates
+     that directory at all (arm D), so what remained was pure cost — the pack, the staged tree in the
+     builder cache (4.2 GB materialized and copied per cold build), the host's working copy and the
+     build context. The `sql/old` entry in `tools/build/context-excludes.txt` went with them, leaving
+     that list **empty**, so `docker/Dockerfile.trinitycore`'s skip-worktree step, `.dockerignore`'s
+     derivation and `tools/build/tests/selftest.sh`'s cases 21–23b were each taught that an empty list
+     is a legitimate state and not a build failure (21 now asserts the file exists and parses; 22/23b
+     are vacuous at zero entries; the mechanism is kept for the next path that must travel in the
+     commit but not to the daemon). Measured after: the build context is **~1.3 GB** and the tree
+     tracks **3,520** files (it was ~5.4 GB and ~24,000), an image built from `e05df5879dd9` has an
+     `install/sql` layer of **2.05 MB** and the same 1.13 GB total, `tools/build/tests/selftest.sh`
+     passes end to end, and `wow-sql-migration check` reports `files == applied` per database (world
+     116/116, characters 51/51, auth 19/19, hotfixes 3/3) with no archived-drift notes left. Every
+     deleted file stays in this repository's history (`git show <rev>:sql/old/…`), which is where the
+     `docs/history` citations of those paths now resolve.
 
    The original reading, verbatim: Measured 2026-10-01: `docker history` on the runtime image is
    68.8 MB (`install/bin`) + 98.3 kB (`install/lib`) + **4.42 GB (`install/sql`)** of a 6.48 GB image,
