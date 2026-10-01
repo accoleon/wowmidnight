@@ -279,6 +279,38 @@ The promote's re-stand is also where `docker-compose.yml`'s db changes take effe
 `@@log_bin = 0` on the recreated live db and **no new `binlog.*` written** (the newest file's mtime
 still predates the recreate; the 27 existing entries are the stale ones the live-data step removes).
 
+## 8. Integration, promotion and the two follow-ups the digest authorized
+
+**The two "ready" branches were evidence slabs that could not both replay.** `wow_integration report`
+listed `slice/rbac303` and `slice/slice-seed2`, one commit each, both adding **`EVIDENCE.md` at the
+`trinitycore` repo root** - a path `bots` has never carried (the tree keeps evidence at
+`docs/evidence/<item>/EVIDENCE.md`), and the two collide on it, so replaying both is an add/add
+conflict mid-cherry-pick. Their content was already written up in the outer repo (seed2 ->
+`docs/history/slice-speed-2026-09-30.md`; rbac303 -> `docs/traps.md`'s item-303 bullet), and they carry
+no code, so nothing about the image or the live stack depended on them. User decision 2026-10-01
+("fold each into `docs/evidence/<name>/`"): each branch was amended in a **throwaway worktree** (so the
+shared tree never left `bots`) to add `docs/evidence/rbac303/EVIDENCE.md` and
+`docs/evidence/slice-seed2/EVIDENCE.md`, then both were integrated - `bots` `e05df5879d` -> `1fe1a99b3a`
+(318 ahead of origin/master), bundle re-exported and verified. Each branch now holds nothing `bots`
+lacks by patch-id (`git cherry -v bots <branch>` marks every commit `-`, which is the integration
+tool's own measure); their *tips* still differ in sha, because a replay rewrites the commit - so a bare
+`git rev-list --count bots..<branch>` still prints 1 for each, and that is not a pending replay (see
+`docs/traps.md`). All three `slice/*` branches (including the already-integrated `slice/sqlold`) are now
+prunable by the `wow_prune_slices` predicate; none was pruned here.
+
+**Promotion ran twice and is green.** The first run was the one the audit's own changes needed (the
+re-stand is where `docker-compose.yml`'s db settings take effect); the second, after the integration,
+restored image == live == branch tip on the new revision: `waiting for the live worldserver ok (boot
+line, 9s)`, `binary now: TrinityCore rev. 1fe1a99b3a76`, all five ports published, 23 bots online.
+
+**The stale live binlogs were removed** (user decision, same round): 27 entries -> 0 in the live
+datadir, db healthy with `restarts=0` throughout and no restart needed (`@@log_bin` is 0, so mysqld held
+no handle on files it no longer uses). `df` moved **-1.29 GiB** immediately. That is less than the
+~3.1 GB apparent because the binlog extents were reflinked between the live datadir and the template:
+each removal releases only its own share, and the template's prune (above) had already released the
+other. The template prune's own `df` delta was not captured - it is the one number in this pass that was
+read with `du`, which is why §2 spells out what that reading does and does not mean.
+
 ## Checked, no change warranted
 
 * **Container stdout / logging-driver tuning is not a lever.** A worldserver boot writes ~1,250
