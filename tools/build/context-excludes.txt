@@ -23,6 +23,9 @@
 #
 # Why sql/old: 4.2 GB / 20,224 files of per-expansion SQL archives - 4.06 GiB of the ~5.4 GB
 # context, ~77% of the file count, and 4.42 GB of the runtime image's layer. The compiler never
-# reads it. (Whether the *image* should ship it is a separate, DB-coupled decision: see the
-# "Not implemented" item 0 in docs/build-tooling.md. This list only removes it from the transport.)
+# reads it. (The image no longer ships it either: docker/Dockerfile.trinitycore drops
+# install/sql/old after the build step, and the tree's own
+# sql/updates/*/master/*_drop_sql_old_archives.sql deletes the $/sql/old/* include rows so the
+# updater does not enumerate the directory - decided and measured 2026-09-30, docs/build-tooling.md.
+# This list still only removes it from the transport.)
 sql/old

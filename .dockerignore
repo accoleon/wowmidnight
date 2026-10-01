@@ -9,9 +9,10 @@
 #                   The context is ~5.4 GB in total, and the bulk is NOT .git: it is
 #                   trinitycore/sql (~4.2 GB, of which sql/old is 4.2 GB of
 #                   per-expansion archives - 20,224 of the ~24,000 context files).
-#                   The compiler never reads it; the runtime image does ship it
-#                   (docker/Dockerfile.trinitycore copies install/sql), which is a
-#                   separate 4.42 GB layer - see docs/build-tooling.md.
+#                   The compiler never reads it, and since 2026-09-30 the runtime
+#                   image does not ship it either (docker/Dockerfile.trinitycore
+#                   drops install/sql/old; that layer was 4.42 GB of a 6.48 GB
+#                   image) - see docs/build-tooling.md.
 #   ./tools/build   the build helpers: the shared CMake configuration, the source
 #                   selection, the staging and the persistent build.
 #

@@ -284,22 +284,74 @@ BOTS_REV=<sha not on bots> docker compose build worldserver   # builder refuses 
 
 ## Not implemented (ranked)
 
-0. **The image's 4.42 GB `sql` layer is `sql/old`, and removing it needs a DB-side companion.**
-   Measured 2026-10-01: `docker history` on the runtime image is 68.8 MB (`install/bin`) + 98.3 kB
-   (`install/lib`) + **4.42 GB (`install/sql`)** of a 6.48 GB image, and 4.2 GB of that `sql` is
-   `trinitycore/sql/old` (20,224 files of per-expansion archives). Nothing reads it at runtime:
-   `configs/worldserver.conf` sets `Updates.ArchivedRedundancy = 0`, and `world.updates_include`
-   names `$/sql/old/{6.x,7,8.x,9.x,10.x,11.x,12.x}/world` as `ARCHIVED`, so `UpdateFetcher.cpp`'s
-   `!archivedRedundancy && state==ARCHIVED && applied==ARCHIVED` arm skips hashing them. **It is
-   not a delete-the-files fix**: the updater still *enumerates* those directories, and the live
-   databases hold the matching bookkeeping rows (`world.updates` = 9,480 `ARCHIVED`), so absent
-   files become orphans - one `WARN` each plus `Cleanup is disabled!` (`Updates.CleanDeadRefMaxCount`
-   is 3, far below ~11,208 orphans). That exact message was in this project's own slice logs
-   (`stacks/cprobe-logs-20260928-162501/worldserver/Server.log`, removed 2026-10-01 - the claim is a
-   recorded measurement, not a live path). The clean change is the Dockerfile
-   plus a `local_sql_fixes/` migration dropping the `$/sql/old/*` include rows and the archived rows;
-   it needs a slice and a live acceptance run. Note `sql/old` costs the *boot* essentially nothing:
-   the whole four-database update phase is 43-55 ms.
+0. ~~**The image's 4.42 GB `sql` layer is `sql/old`, and removing it needs a DB-side companion.**~~
+   **Delivered 2026-09-30** (local; the `2026-10-01` stamps elsewhere in this repo are UTC). Both
+   halves shipped, and the paragraph below is kept as the reading the work started from.
+   - **Image.** `docker/Dockerfile.trinitycore` drops `install/sql/old` in a step of its **own,
+     after** the cached build RUN — the compile RUN's cache key is what a warm build rests on, so
+     editing it would invalidate the whole configure/compile/install sequence. Probe image
+     `trinitycore/trinitycore:sqlold-noarchives`, built from the commit the live stack runs
+     (`35e787d8b5fb`): `build-action=incremental`, `build-reason=up-to-date` — the compile layer was
+     a cache hit and only the new step plus the `sql` COPY re-ran (~2 min). Measured:
+     `install/sql` **4.42 GB → 2.03 MB**; image **6,477,937,138 B (6.03 GiB) → 1,132,755,558 B
+     (1.05 GiB)**, i.e. 4.98 GiB per image. **Not promoted**: `trinitycore/trinitycore:local` is
+     still the untrimmed image, so nothing was recreated.
+   - **DB.** Four tree-stream migrations, written and proven in slice `sqlold` (branch
+     `slice/sqlold`, commit `11779c0245`): `sql/updates/{world,characters,hotfixes,auth}/master/`
+     `2026_09_30_{08_world,28_characters,01_hotfixes,01_auth}_drop_sql_old_archives.sql`. Each is the
+     same idempotent pair — `DELETE FROM updates_include WHERE path LIKE '$/sql/old/%';` and
+     `DELETE FROM updates WHERE state='ARCHIVED';` — and the pair *belongs* together: with only the
+     include rows gone the 11,208 rows stay orphans the fetcher keeps warning about, and with only
+     the rows gone the 11,208 files become "available and not applied", which the updater then
+     **applies** at the next boot. The tree stream was chosen over the `local_sql_fixes/` file this
+     entry originally proposed because only `local_sql_fixes/{world,characters}` are mounted (auth
+     and hotfixes could not be reached), and because the tree stream travels with the branch.
+   - **Acceptance** (slice `sqlold`; a pristine clone of the live database — `inc=7`, `arch` =
+     9,480/203/988/537 — driven by one-off `worldserver --update-databases-only` containers; full
+     record and raw excerpts in
+     [`docs/history/sqlold-evidence-2026-09-30.md`](history/sqlold-evidence-2026-09-30.md)):
+
+     ```
+     pattern                                    A: rows in, files out  B: migration boot  C: steady  D: files in
+     does not exist, skipped                                    28                 28           0            0
+     is missing in your update directory now                 11208              11208           0            0
+     Cleanup is disabled!                                        4                  4           0            0
+     Applying update                                             0                  4           0            0
+     ```
+
+     The census per database went 9,480/203/988/537 → **0** `ARCHIVED` rows and `updates_include`
+     9 → **2** rows; `wow-sql-migration check` stayed `verdict: ok` with `pending=0`; and the files
+     under the seven archive include directories count **9,480/203/988/537** — exactly the row counts
+     — so the DELETE removes the `sql/old` record and nothing else.
+   - **The transition boot is still noisy** (arm B): the fetcher enumerates the include directories
+     *before* it applies any file, so the boot that lands the migrations logs the same 28 + 11,208 +
+     4 lines and only the **next** boot is clean. Land the migrations while the tree still has
+     `sql/old` (as here) and never let a database that still carries the rows lose the files in the
+     same restart.
+   - **A correction to this entry's own oracle**, from the slice: `archived` is the
+     `state='ARCHIVED'` row count as predicted (9,480 → 0), but `Containing N new` is the *RELEASED*
+     applied-row count (`UpdateFetcher.cpp:181`, `:185`), so arm C prints `Containing 19 new and 0
+     archived updates` for auth — never `0 new`.
+   - A slice cannot see its own tree's `sql/` (its stack binds the root tree read-only), so the arms
+     ran the image directly with the slice's tree mounted and an empty directory bound over
+     `…/sql/old`; the mechanism, the two sanctioned routes and the stream-splitting trap are in
+     [`docs/traps.md`](traps.md).
+
+   The original reading, verbatim: Measured 2026-10-01: `docker history` on the runtime image is
+   68.8 MB (`install/bin`) + 98.3 kB (`install/lib`) + **4.42 GB (`install/sql`)** of a 6.48 GB image,
+   and 4.2 GB of that `sql` is `trinitycore/sql/old` (20,224 files of per-expansion archives).
+   Nothing reads it at runtime: `configs/worldserver.conf` sets `Updates.ArchivedRedundancy = 0`, and
+   `world.updates_include` names `$/sql/old/{6.x,7,8.x,9.x,10.x,11.x,12.x}/world` as `ARCHIVED`, so
+   `UpdateFetcher.cpp`'s `!archivedRedundancy && state==ARCHIVED && applied==ARCHIVED` arm skips
+   hashing them. **It is not a delete-the-files fix**: the updater still *enumerates* those
+   directories, and the live databases hold the matching bookkeeping rows (`world.updates` = 9,480
+   `ARCHIVED`), so absent files become orphans - one `WARN` each plus `Cleanup is disabled!`
+   (`Updates.CleanDeadRefMaxCount` is 3, far below ~11,208 orphans). That exact message was in this
+   project's own slice logs (`stacks/cprobe-logs-20260928-162501/worldserver/Server.log`, removed
+   2026-10-01 - the claim is a recorded measurement, not a live path). The clean change is the
+   Dockerfile plus a `local_sql_fixes/` migration dropping the `$/sql/old/*` include rows and the
+   archived rows; it needs a slice and a live acceptance run. Note `sql/old` costs the *boot*
+   essentially nothing: the whole four-database update phase is 43-55 ms.
 1. **Keep `sql/` out of the compile layer entirely.** Today a SQL-only commit still reconfigures
    (the revision changed) and relinks; ccache spares every translation unit except the few that
    include the regenerated `revision_data.h` (`GitRevision.cpp` and the generated

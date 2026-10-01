@@ -157,6 +157,25 @@ RUN --mount=type=cache,target=/cache,id=wowmidnight-trinity-images,uid=1001,gid=
     cp -a /cache/src/sql /home/circleci/project/install/sql; \
     [ "${USE_CCACHE}" = 1 ] && ccache --show-stats || true
 
+# The install payload's `sql/` carries the per-expansion archives (`sql/old`: 4.2 GB, 20,224 files of
+# 2.4.3 … 12.x dumps) that nothing reads at runtime: `configs/worldserver.conf` sets
+# `Updates.ArchivedRedundancy = 0`, and the tree's own
+# `sql/updates/*/master/*_drop_sql_old_archives.sql` deletes the `$/sql/old/*` include rows, so the
+# updater does not even enumerate the directory. `install/sql` without `old/` is ~2 MB (base +
+# updates + custom), so this one directory is 4.42 GB of the 6.48 GB image - `docker history`:
+# 68.8 MB bin + 98.3 kB lib + 4.42 GB sql (docs/build-tooling.md, previously its "Not implemented"
+# item 0).
+# A separate RUN *after* the build step on purpose: the RUN above owns the cache key of the whole
+# configure/compile/install sequence, so editing it would invalidate a warm build. A new RUN leaves
+# that layer cached and re-runs only this one `rm -rf` against the restored layer.
+RUN set -eux; \
+    sql=/home/circleci/project/install/sql; \
+    [ -d "$sql" ] || { echo 'install/sql is missing - the build step installed no SQL tree' >&2; exit 1; }; \
+    if [ -d "$sql/old" ]; then du -sh "$sql/old"; else echo 'sql/old is already absent in this revision'; fi; \
+    rm -rf "$sql/old"; \
+    [ ! -e "$sql/old" ] || { echo 'sql/old survived the rm - the runtime image would still ship 4.42 GB' >&2; exit 1; }; \
+    du -sh "$sql"
+
 # ---------------------------------------------------------------------------
 # Stage 2: runtime
 # Equivalent to contrib/Docker/Dockerfile on top of the runner base image.
