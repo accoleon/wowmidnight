@@ -22,7 +22,8 @@ const factory: CustomToolFactory = (pi) => ({
   label: "WoW slice stack",
   description:
     "Own and drive a per-slice stack (docs/dev-stacks.md): `list` every slice, `new` one " +
-    "(`bots=`, `withClient=`), `build` it (dev-loop --stack: incremental C++ build, artifact " +
+    "(`bots=`, `withClient=`; `noWait=` skips the ~12 s first-boot gate the next build discards, " +
+    "`launch=` starts the client in the same call), `build` it (dev-loop --stack: incremental C++ build, artifact " +
     "deploy, container restart), observe it (`logs` - whole-file grep with `match=tail|head|count`, " +
     "`bots`, `db` SQL (default database characters), `console` one console command, which returns " +
     "when the output goes quiet), `exec` in its " +
@@ -57,6 +58,20 @@ const factory: CustomToolFactory = (pi) => ({
       .enum(["headless", "visible", "host", "wayland", "sway"])
       .optional()
       .describe("new: client display mode (default sway when the host has /dev/input + the input group, else headless; see skill wow-client-slice)"),
+    noWait: pi.zod
+      .boolean()
+      .optional()
+      .describe(
+        "new: do not wait for the worldserver's first boot (the DB is still awaited) - saves the ~12 s " +
+          "boot gate whose boot the next `dev-loop --stack` build discards anyway",
+      ),
+    launch: pi.zod
+      .boolean()
+      .optional()
+      .describe(
+        "new: with withClient, launch the slice's client in this same call instead of a second " +
+          "`./client.sh <slice> launch`; explicit, so it always launches, whatever the display mode",
+      ),
     // build
     force: pi.zod.boolean().optional().describe("build: rebuild even with no source change"),
     buildOnly: pi.zod.boolean().optional().describe("build: stop after the build (no deploy/restart)"),
@@ -149,6 +164,8 @@ const factory: CustomToolFactory = (pi) => ({
         if (params.withBnetserver) argv.push("--with-bnetserver");
         if (params.withClient) argv.push("--with-client");
         if (params.clientDisplay) argv.push("--client-display", params.clientDisplay);
+        if (params.noWait) argv.push("--no-wait");
+        if (params.launch) argv.push("--launch");
         res = await run("./stack.sh", argv);
         break;
       }

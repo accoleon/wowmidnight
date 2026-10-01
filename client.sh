@@ -6,7 +6,7 @@
 #
 #   ./client.sh <slice> status
 #   ./client.sh <slice> up | down | restart
-#   ./client.sh <slice> launch [--portal HOST] [--account EMAIL:PASS] [--wait SECS] [--no-wait]
+#   ./client.sh <slice> launch [--portal HOST] [--account EMAIL:PASS] [--wait SECS] [--no-wait] [--no-harness]
 #   ./client.sh <slice> shot  [--name LABEL] [--force]
 #   ./client.sh <slice> geometry            # is the game window undecorated and exactly $CLIENT_RESOLUTION at 0,0?
 #   ./client.sh <slice> record [--seconds N] [--fps N]
@@ -14,7 +14,8 @@
 #   ./client.sh <slice> type <text...>
 #   ./client.sh <slice> click <x> <y> [--button N]
 #   ./client.sh <slice> enter-world [--wait SECS]
-#   ./client.sh <slice> read [--raw] [--force]   # decode the addon's encoded state bar (item 243)
+#   ./client.sh <slice> read [--raw] [--force] [--wait-for NAME=VALUE] [--timeout SECS]   # decode the addon's encoded state bar (item 243)
+#   ./client.sh <slice> queue-shot --role tank|healer|dps [--out PATH] [--timeout S] [--leave expire|click] [--dry-run] [--type-xy X,Y] [--dungeon-xy X,Y] [--find-xy X,Y] [--leave-xy X,Y]
 #   ./client.sh <slice> logs [--which aurora|connection|general|client|launcher|all] [--grep RE] [--lines N]
 #   ./client.sh <slice> addon install | dump
 #   ./client.sh <slice> display headless|visible|host|wayland|sway
@@ -128,23 +129,91 @@ wtf_set() { # wtf_set <KEY> <VALUE> - exactly one line per key
 # addons, which ship inside the client rather than here) as the only thing loaded - so a test's
 # behaviour is the game's, not some other addon's. Idempotent, reversible (move a directory back),
 # and it touches only the slice's reflinked copy, never the client the human plays.
-addons_isolate() {
+#
+# `harness=off` (launch --no-harness) parks WowTestHarness too: its overlay is a 1180x300 black box
+# at 75% alpha anchored TOPLEFT at the TOOLTIP strata, i.e. over the Dungeon Finder's "Dungeon is
+# ready" dialog, and the 2026-10-01 LFG A/B (session 01a0f898) had to re-shoot all four arms because
+# round 1's two popup frames shipped with the overlay in them.  The restore belongs to the same call:
+# a later default launch must put the harness back, or the switch would only ever work once - and
+# `launch` records which state it left the tree in for `shot`/`record` to warn from.
+addons_isolate() { # addons_isolate <harness:on|off> - "off" parks WowTestHarness with the rest
+    local harness="${1:-on}"
     local ao="$FILES/Interface/AddOns" parked="$FILES/Interface/AddOns.disabled" d n moved=0
     [ -d "$ao" ] || return 0
     mkdir -p "$parked"
+    if [ "$harness" = on ] && [ -d "$parked/WowTestHarness" ] && [ ! -e "$ao/WowTestHarness" ]; then
+        mv "$parked/WowTestHarness" "$ao/WowTestHarness" 2>/dev/null \
+            || die "could not restore WowTestHarness from Interface/AddOns.disabled"
+    fi
     for d in "$ao"/*; do
         [ -e "$d" ] || continue
         n="$(basename "$d")"
-        case "$n" in WowTestHarness|Blizzard_*) continue ;; esac
+        case "$n" in Blizzard_*) continue ;; esac
+        if [ "$n" = WowTestHarness ] && [ "$harness" = on ]; then continue; fi
         if mv "$d" "$parked/$n" 2>/dev/null; then moved=$((moved + 1)); fi
     done
+    if [ "$harness" = off ] && [ -e "$ao/WowTestHarness" ]; then
+        die "could not park WowTestHarness for launch --no-harness"
+    fi
     # The per-account enabled-state list would otherwise decide what loads (and could list the
     # harness as disabled); removing it makes the client fall back to "a new addon is on".
     find "$FILES/WTF/Account" -maxdepth 2 -name 'AddOns.txt' -delete 2>/dev/null || true
     if [ "$moved" -gt 0 ]; then
-        log "addons: parked $moved third-party addon(s) -> Interface/AddOns.disabled (the harness client runs a default UI)"
+        log "addons: parked $moved addon(s) -> Interface/AddOns.disabled (harness=$harness)"
     fi
     return 0
+}
+
+# A frame from a client launched WITH the harness is still the client's own pixels, so this is a
+# warning only - never a refusal, never a change of exit code.  The overlay (1180x300, black at 75%
+# alpha, anchored TOPLEFT at the TOOLTIP strata) draws over the LFG "Dungeon is ready" dialog, which
+# is exactly why session 01a0f898 re-shot four arms on 2026-10-01.
+harness_warning() { # harness_warning <verb>
+    local f="$SDIR/launch-mode"
+    [ -f "$f" ] || return 0
+    grep -q '^harness=on$' "$f" 2>/dev/null || return 0
+    printf 'warning: this client was launched WITH the harness (launch-mode says harness=on): its overlay is a 1180x300 box anchored TOPLEFT at the TOOLTIP strata, over the LFG ready dialog - this %s may not be usable as evidence; relaunch with: ./client.sh %s launch --no-harness\n' "$1" "$slice" >&2 || true
+}
+
+# The state bar's capture half, shared by `read` and its `--wait-for` poll: the box comes from the
+# decoder's own geometry (`read-state.py --box`), so the Lua encoder, the crop and the Python decoder
+# share one definition instead of three.  `-o` and `-g` do NOT combine in grim 1.10.1 - with `-o`
+# given, `-g` is ignored (measured 2026-09-30, slice bar243: `-o HEADLESS-1 -g '0,0 26x1'` captured
+# the whole 1280x720 screen), so the box alone selects the region and the output follows it.  Returns
+# 0 only when the capture reached <out.ppm>; the caller decides what a failure means (`read` dies, the
+# poll below keeps trying).
+bar_capture() { # bar_capture <decoder> <out.ppm>
+    local decoder="$1" out="$2" box
+    if [ "$MODE" = sway ]; then
+        box="$(python3 "$decoder" --box)"
+        cx "rm -f /tmp/bar.ppm && grim -g '$box' -t ppm /tmp/bar.ppm && echo captured" >/dev/null 2>&1 || return 1
+    else
+        box="$(python3 "$decoder" --box im)"
+        cx "rm -f /tmp/bar.ppm && import -window root -crop '$box' +repage -depth 8 ppm:/tmp/bar.ppm && echo captured" >/dev/null 2>&1 || return 1
+    fi
+    rm -f "$out"
+    docker cp "$CONTAINER:/tmp/bar.ppm" "$out" >/dev/null 2>&1
+}
+
+# Numeric compare of one decoded field against the value `--wait-for NAME=VALUE` asked for: the
+# decoder writes the JSON's own number type (4321, 37.0), the argument is always a string.  Exit 0 on
+# a match, 1 when the field is absent or different, 2 when the input was not a decode at all (an
+# empty or partial bar must leave the poll running rather than satisfy it).
+bar_json_matches() { # bar_json_matches <name> <value> < <json>
+    python3 -c '
+import json, sys
+try:
+    fields = json.load(sys.stdin).get("fields", {})
+except Exception:
+    sys.exit(2)
+v = fields.get(sys.argv[1])
+if v is None:
+    sys.exit(1)
+try:
+    sys.exit(0 if float(v) == float(sys.argv[2]) else 1)
+except (TypeError, ValueError):
+    sys.exit(0 if str(v) == sys.argv[2] else 1)
+' "$1" "$2"
 }
 
 state() { docker inspect -f '{{.State.Status}}' "$CONTAINER" 2>/dev/null || echo missing; }
@@ -307,7 +376,7 @@ screen_now() { [ -f "$LOGS/General.log" ] && grep -oE 'Switching to screen="[^"]
 
 # Ops that need pixels or synthetic input: only the X11 modes have them (see require_observable_mode).
 case "${1:-status}" in
-    shot|record|key|type|click|enter-world|geometry) require_observable_mode "$1" ;;
+    shot|record|key|type|click|enter-world|geometry|queue-shot) require_observable_mode "$1" ;;
 esac
 
 case "${1:-status}" in
@@ -474,13 +543,14 @@ vnc)
 
 launch)
     shift || true
-    portal="$PORTAL"; wait_s=150
+    portal="$PORTAL"; wait_s=150; harness=on
     while [ $# -gt 0 ]; do
         case "$1" in
             --portal)  portal="${2:?}"; shift ;;
             --account) IFS=: read -r CLIENT_ACCOUNT_NAME CLIENT_ACCOUNT_PASS <<<"${2:?}"; shift ;;
             --wait)    wait_s="${2:?}"; shift ;;
             --no-wait) wait_s=0 ;;
+            --no-harness) harness=off ;;
             *) die "unknown option for launch: $1" ;;
         esac; shift
     done
@@ -503,7 +573,11 @@ launch)
     # human's own live client carries).  Set here as well as in `stack.sh new`, so a slice created
     # before this landed is repaired by its next launch.
     wtf_set GxMaximize 1
-    addons_isolate
+    addons_isolate "$harness"
+    # Which UI this launch left behind, for the pixel verbs to warn from: `shot`/`record` read this
+    # file (never the addon tree) to say when a frame carries the harness overlay.
+    mkdir -p "$SDIR"
+    printf 'harness=%s\n' "$harness" > "$SDIR/launch-mode"
     printf '%s\n%s\n' "$CLIENT_ACCOUNT_NAME" "$CLIENT_ACCOUNT_PASS" > "$FILES/login.txt"
     mkdir -p "$EDIR"
     rm -f "$LOGS"/*.log "$LOGS"/*.log.old           # a stale log must not satisfy the readiness wait
@@ -529,6 +603,7 @@ shot)
     label=client; force=0
     while [ $# -gt 0 ]; do case "$1" in --name) label="${2:?}"; shift ;; --force) force=1 ;; *) die "unknown option for shot: $1" ;; esac; shift; done
     geometry_gate shot "$force"
+    harness_warning shot
     mkdir -p "$EDIR"
     if [ "$MODE" = sway ]; then
         # grim speaks wlr-screencopy: the Wayland counterpart of `import -window root`, and the whole
@@ -551,6 +626,7 @@ record)
     secs=20; fps=15; force=0
     while [ $# -gt 0 ]; do case "$1" in --seconds) secs="${2:?}"; shift ;; --fps) fps="${2:?}"; shift ;; --force) force=1 ;; *) die "unknown option for record: $1" ;; esac; shift; done
     geometry_gate record "$force"
+    harness_warning record
     mkdir -p "$EDIR"
     log "Recording ${secs}s of the client display at ${fps} fps"
     if [ "$MODE" = sway ]; then
@@ -781,35 +857,70 @@ PY
 
 read)
     # The pixel bridge's reader (roadmap item 243): capture ONLY the addon's state bar - one row of
-    # 26 one-pixel cells at the client window's top-left - and decode it into JSON.  The box comes
-    # from the decoder's own geometry (`read-state.py --box`), so the Lua encoder, the crop and the
-    # Python decoder share one definition instead of three; the same geometry gate `shot` uses
-    # applies, because a decorated window shifts the bar down by the caption's height.
+    # one-pixel cells at the client window's top-left - and decode it into JSON, through the shared
+    # `bar_capture` above.  The same geometry gate `shot` uses applies, because a decorated window
+    # shifts the bar down by the caption's height.
+    #
+    # `--wait-for NAME=VALUE` re-captures until that field decodes to the value (numeric compare, so
+    # the JSON's own number type is fine) and prints the final decode - the driver's replacement for a
+    # hard-coded `/reload` + sleep - exiting 1 with the last decode after `--timeout SECS` (default
+    # 20).  `--raw` prints the capture's path for the single-shot form only.
     shift || true
-    force=0; raw=0
-    while [ $# -gt 0 ]; do case "$1" in --force) force=1 ;; --raw) raw=1 ;; *) die "unknown option for read: $1" ;; esac; shift; done
+    force=0; raw=0; want=''; timeout=20
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --force)    force=1 ;;
+            --raw)      raw=1 ;;
+            --wait-for) want="${2:?}"; shift ;;
+            --timeout)  timeout="${2:?}"; shift ;;
+            *) die "unknown option for read: $1" ;;
+        esac; shift
+    done
+    case "$timeout" in ''|*[!0-9]*) die "--timeout must be a non-negative integer (got '$timeout')" ;; esac
     geometry_gate read "$force"
     decoder="$ROOT/tools/client-testing/read-state.py"
     [ -f "$decoder" ] || die "no decoder at $decoder"
     out="${TMPDIR:-/tmp}/wth-bar-$$.ppm"
-    if [ "$MODE" = sway ]; then
-        box="$(python3 "$decoder" --box)"
-        # `-o` and `-g` do NOT combine: grim 1.10.1 ignores `-g` when `-o` is given, so the
-        # `-o HEADLESS-1 -g '0,0 26x1'` form this verb shipped with captured the whole 1280x720
-        # screen (measured 2026-09-30, slice bar243). The box alone selects the region; the output
-        # follows the region.
-        cx "grim -g '$box' -t ppm /tmp/bar.ppm && echo captured"
+    if [ -z "$want" ]; then
+        bar_capture "$decoder" "$out" \
+            || die "no /tmp/bar.ppm in the container - the capture failed (is the client in world?)"
+        if [ "$raw" = 1 ]; then
+            printf '%s\n' "$out"
+        else
+            python3 "$decoder" --from "$out" || true
+        fi
     else
-        box="$(python3 "$decoder" --box im)"
-        cx "import -window root -crop '$box' +repage ppm:/tmp/bar.ppm && echo captured"
+        name="${want%%=*}"; val="${want#*=}"
+        [ "$name" != "$want" ] || die "--wait-for needs NAME=VALUE (got '$want')"
+        i=0; last=''
+        while :; do
+            # a failed capture is a decode-less tick, not an error: the client may be mid-`/reload`
+            bar_capture "$decoder" "$out" || true
+            last="$(python3 "$decoder" --from "$out" 2>/dev/null || true)"
+            if printf '%s' "$last" | bar_json_matches "$name" "$val"; then
+                printf '%s\n' "$last"
+                break
+            fi
+            if [ "$i" -ge "$timeout" ]; then
+                [ -n "$last" ] && printf '%s\n' "$last"
+                printf 'read --wait-for %s=%s timed out after %ss\n' "$name" "$val" "$timeout" >&2
+                exit 1
+            fi
+            i=$((i + 1))
+            sleep 1
+        done
     fi
-    docker cp "$CONTAINER:/tmp/bar.ppm" "$out" >/dev/null 2>&1 \
-        || die "no /tmp/bar.ppm in the container - the capture failed (is the client in world?)"
-    if [ "$raw" = 1 ]; then
-        printf '%s\n' "$out"
-    else
-        python3 "$decoder" --from "$out" || true
-    fi
+    ;;
+
+queue-shot)
+    # The LFG ready-dialog driver (roadmap item 321): queue a role, prove the join reached the
+    # server, catch the proposal, take the frame burst and leave the queue - the throwaway scripts of
+    # the 2026-10-01 A/B with their measurements baked in
+    # (docs/history/client-shot-speed-2026-10-01.md).  It lives in tools/client-testing/ because a
+    # session drives it across slices; this op only forwards, so `wow_client op=queue-shot args=[…]`
+    # reaches it too.
+    shift || true
+    exec bash "$ROOT/tools/client-testing/lfg-queue-shot.sh" "$slice" "$@"
     ;;
 
 evidence)

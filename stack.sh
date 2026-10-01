@@ -7,6 +7,7 @@
 #                                          also snapshots the game client + Wine prefix
 #   ./stack.sh new  <name> [options]       worktree + branch + stack, up and ready
 #          options: --bots N --max M --branch B --from REV --clone-data --with-bnetserver
+#                   --no-wait --launch
 #                   --bots N          how many bots the slice runs (default 2): sets
 #                                     Bot.AutoLogin.Min, and Bot.AutoLogin.Max too unless --max
 #                                     overrides it. The pool's online count is Min/Max-independent:
@@ -28,6 +29,15 @@
 #                                     human's best-quality way to play; the agent has no pixels
 #                                     there). See docs/dev-stacks.md -> Client slice for sway's three
 #                                     requirements
+#                   --no-wait         do not wait for the worldserver's first boot - the DB is still
+#                                     awaited (the guide checksum and the slice's own SQL need it).
+#                                     Saves the 12 s boot gate of a `new` whose slice is about to be
+#                                     rebuilt anyway: `./dev-loop.sh --stack <name>` boots it again at
+#                                     the end of that build, and that boot is the real gate
+#                   --launch          launch the slice's client in this same call, as one
+#                                     `./stack.sh new` instead of a second `./client.sh <name> launch`.
+#                                     Requires --with-client. Explicit, so it always launches,
+#                                     whatever the display mode
 #   ./stack.sh list                        every slice stack and its state and age, plus any
 #                                          *unregistered* stack directory under stacks/active/ (a
 #                                          skeleton with no .env, which `list` used to skip and
@@ -510,14 +520,14 @@ cmd_template() {
 # ---------------------------------------------------------------------------
 cmd_new() {
     local name="${1:-}"; shift || true
-    [ -n "$name" ] || die "usage: stack.sh new <name> [--bots N] [--max M] [--branch B] [--from REV] [--clone-data] [--with-bnetserver] [--with-client]"
+    [ -n "$name" ] || die "usage: stack.sh new <name> [--bots N] [--max M] [--branch B] [--from REV] [--clone-data] [--with-bnetserver] [--with-client] [--no-wait] [--launch]"
     case "$name" in wowmidnight|wow-*) die "pick a slice name that is not the main stack ('$name')";; esac
     # A flag is not a name. Without this, `stack.sh new --help` (a usage probe) creates a slice
     # literally named '--help' and boots a worldserver and a db for it - one did on 2026-09-30.
     # `rm` deliberately keeps accepting such a name, because that is the only way to reap one.
     case "$name" in -*) die "a slice name cannot start with '-' ('$name') - for usage run './stack.sh help'";; esac
 
-    local bots=2 max="" branch="slice/$name" from="bots" clone_data=0 with_bnet=0 with_client=0 client_display=""
+    local bots=2 max="" branch="slice/$name" from="bots" clone_data=0 with_bnet=0 with_client=0 client_display="" no_wait=0 launch=0
     while [ $# -gt 0 ]; do
         case "$1" in
             --bots)      bots="${2:?}"; shift ;;
@@ -528,9 +538,17 @@ cmd_new() {
             --with-bnetserver) with_bnet=1 ;;
             --with-client)     with_client=1 ;;
             --client-display)  client_display="${2:?}"; with_client=1; shift ;;
+            --no-wait)         no_wait=1 ;;
+            --launch)          launch=1 ;;
             *) die "unknown option for new: $1" ;;
         esac; shift
     done
+    # `--launch` is the second half of `--with-client`: without a client container there is nothing
+    # to launch, and only the slice's own client has the .env/namespace a launch drives. Die here,
+    # before the worktree and DB clone, rather than silently skip the launch after the stack is up.
+    if [ "$launch" = 1 ] && [ "$with_client" != 1 ]; then
+        die "--launch requires --with-client - there is no client container to launch without it"
+    fi
     # `--max` defaults to `--bots`, because the number of bots a slice actually runs is
     # `min(Bot.AutoLogin.Max, enabled roster entries)` (`BotPoolMgr::TargetOnline`,
     # BotPoolMgr.cpp:606) and the cloned roster carries every live bot enabled - 23 of them - so
@@ -785,7 +803,22 @@ EOF
         info "client account: ${CLIENT_ACCOUNT_NAME} (game account id ${acct_id:-unknown})"
         info "client is up (nothing runs in it until ./client.sh $name launch)"
     fi
-    wait_world_ready "$name"
+    # `--no-wait` skips only the worldserver gate: the DB gate above (wait_healthy) and the guide
+    # checksum still ran, and the caller's next `./dev-loop.sh --stack $name` boots the worldserver
+    # again at the end of its build - that boot is the readiness gate that matters (the ~12 s here
+    # is discarded by the rebuild). Say so instead of leaving the skipped gate unstated.
+    if [ "$no_wait" = 1 ]; then
+        info "worldserver: first boot not awaited (--no-wait) - the next ./dev-loop.sh --stack $name boot is the gate"
+    else
+        wait_world_ready "$name"
+    fi
+
+    # `--launch` (explicit, always honored - see the header) starts the client the caller just
+    # stood up, so a slice is drivable in one `stack.sh new` instead of a second `client.sh launch`.
+    if [ "$launch" = 1 ]; then
+        log "Launching the slice's client (--launch)"
+        "$ROOT/client.sh" "$name" launch
+    fi
 
     # No `cmd_status` here any more: it cost a second `compose ps`, a `worldserver --version` exec of
     # a 48 MB binary and `du -sh /var/lib/mysql` over the whole 5.5 GiB datadir, on containers the

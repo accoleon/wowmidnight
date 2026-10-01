@@ -168,11 +168,11 @@ The client call chain mirrored by `Blizzard_GroupFinder`'s `LFGDungeonReadyPopup
 ## The encoded state bar (`Modules/Screen.lua`, roadmap item 243)
 
 The addon's second output path: instead of SavedVariables (which the client only writes on
-logout/reload), it **paints** twenty fields into a static, one-row bar of 26 one-pixel textures at the
+logout/reload), it **paints** twenty-four fields into a static, one-row bar of 30 one-pixel textures at the
 window's top-left corner, and the compositor's own grabber reads it back:
 
 ```
-addon paints the matrix  ->  grim -g "0,0 26x1" -t ppm  ->  read-state.py  ->  JSON
+addon paints the matrix  ->  grim -g "0,0 30x1" -t ppm  ->  read-state.py  ->  JSON
 ```
 
 `tools/client-testing/read-state.py` is the **spec and the decoder**: the cell layout (three magic
@@ -184,7 +184,10 @@ what it paints, so the two tables drifting apart fails the test.
 Fields (broad telemetry, decided 2026-09-29): player health/health_max/power/power_max, position
 `x`/`y`/`z`/`facing`, target health/health_max/level, aura count and seconds to the next expiry, four
 action-slot cooldowns, free/occupied bag slots, and an LFG state code (0 idle, 1 proposal up, 2
-queued, 3 in an instance).
+queued, 3 in an instance).  Ids 21-24 add the ready-popup quartet (roadmap item 321): the queued role
+mask from `GetLFGRoles()`, the popup's **drawn** "Your Role:" label (1 Tank / 2 Healer / 3 Damage -
+the assertion that the client draws the role the server sent), the 40 s proposal countdown, and the
+party's LFG id.
 
 Rules the encoder keeps:
 

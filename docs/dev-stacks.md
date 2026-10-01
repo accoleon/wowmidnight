@@ -110,6 +110,12 @@ slice worktrees  ──framework/work.sh integrate──▶  bots  ──framewo
 
 ```bash
 ./stack.sh new slice-foo --bots 2   # worktree + branch slice/slice-foo + reflinked DB + stack up
+./stack.sh new slice-foo --bots 2 --no-wait            # …without waiting for the worldserver's
+                                    # first boot: the next `dev-loop --stack` boot is the gate
+                                    # (saves ~12 s; the DB gate and the guide checksum still run)
+./stack.sh new slice-foo --with-client --launch        # …and drive its client to the character
+                                    # list in the same call (one call instead of two; ~21-23 s
+                                    # is what the second `client.sh launch` used to cost)
 ./dev-loop.sh --stack slice-foo     # build THAT tree, deploy into THAT container, restart it
 ./stack.sh status slice-foo         # worktree branch/rev, containers, binary, bots online
 ./stack.sh logs slice-foo           # tail stacks/active/slice-foo/logs/worldserver/Server.log
@@ -131,6 +137,14 @@ instead of silently holding a datadir, three containers and a builder - **32% of
 the worldserver's first boot: the slice's five `bot_guide_*` tables are compared with the live DB's by
 `CHECKSUM TABLE` (0.23 s, exact) and the 83 MB dump+import only runs when they differ.
 
+`--no-wait` and `--launch` are the two trims the 2026-10-01 screenshot A/B's round asked for
+([`docs/history/client-shot-speed-2026-10-01.md`](history/client-shot-speed-2026-10-01.md), roadmap item
+322): of that run's 79 minutes, standup was 4.4 min per four arms - `new` ~17 s (12 s of it the boot
+gate), `op=build` ~27 s (12 s of it another boot), `client.sh launch` ~21 s - so a slice that is about
+to be rebuilt should not pay the first boot, and a slice that needs a client should not need a second
+call for it. `--launch` is explicit and requires `--with-client`; it always launches, whatever the
+display mode, so the human modes (`visible`/`wayland`/`host`) only get it when asked.
+
 Driving the pty console (the same idiom as the live stack, a different container) - as a bare shell line
 this holds for the whole `timeout`:
 `printf 'bots list\n' | timeout 20 script -qec "docker attach wow-slice-foo-worldserver" /dev/null`
@@ -144,8 +158,16 @@ under a second).
    `slice/slice-<task>`, a reflinked DB cloned from the same template the live stack uses (same
    schemas, same applied updates, same roster/characters, and the compiled guides - `new` compares them
    with the live DB by checksum and imports only if they drifted), and a portless stack already running.
+   `--no-wait` skips the worldserver's first boot when the slice is about to be built anyway, and
+   `--with-client --launch` reaches the client's character list in the same call (see *Commands*).
    Seed the scenario you need — park/enable bots, write route cursors, insert quest rows — **freely**:
    nothing here is shared with the live stack or with any other slice.
+
+   **An A/B is ONE slice, rebuilt between arms** (user decision 2026-10-01, roadmap item 322). The two
+   arms of that day's LFG packet A/B differed by a single file and the client side was identical, yet
+   each arm got its own slice: two `new` + two `launch` (~70 s each) plus a second client container, a
+   second reflinked tree and a second reap - against ~30 s for the rebuild that would have swapped the
+   arm. A client container, a reflinked client tree and 8 bots are all per *slice*, not per *arm*.
 2. **Change code, build, deploy.** Edit in `stacks/active/slice-<task>/tree`, then
    `./dev-loop.sh --stack slice-<task>` (one-TU cycle 16.6 s measured 2026-09-30 — phases and the
    historical figures in `docs/build-tooling.md` *Three paths*: incremental build of the changed TU,
@@ -434,8 +456,9 @@ sends nothing and costs roughly half the CPU of the X11 path - that is what the 
 
 ### Driving it: `./client.sh`
 
-The verbs (`status`, `launch`, `enter-world`, `shot`, `record`, `read`, `key|type|click`, `logs`,
-`addon install|dump`, `evidence`, `exec`, `vnc`, `display`) are in `skill://wow-client-slice`.
+The verbs (`status`, `launch [--no-harness]`, `enter-world`, `shot`, `record`,
+`read [--wait-for NAME=VALUE]`, `queue-shot`, `key|type|click`, `logs`, `addon install|dump`,
+`evidence`, `exec`, `vnc`, `display`) are in `skill://wow-client-slice`.
 Screenshots and clips land in `client-evidence/`, which goes with the stack on `stack.sh rm` (2026-10-01:
 nothing is archived — copy out or commit what you must keep, see *Layout*); the 126 GB reflinked tree and
 the prefix are deleted. The addon's on-screen readout (`/wth overlay`,
@@ -445,17 +468,17 @@ the prefix are deleted. The addon's on-screen readout (`/wth overlay`,
 ### Reading state out of the client: the encoded pixel bar (item 243)
 
 `./client.sh <slice> read` answers "what does the *client* think right now?" from pixels instead of
-logs. `Modules/Screen.lua` paints a **static, one-row bar of 26 one-pixel textures at the window's
+logs. `Modules/Screen.lua` paints a **static, one-row bar of 30 one-pixel textures at the window's
 top-left corner**, each cell a `(R,G,B)` triple: three magic cells, version + field count, a rolling
 sequence, a checksum, then one cell per field packed as `(value_hi, value_lo, field_id)`. The reader
 crops only that box and decodes it:
 
-    ./client.sh <slice> read                  # JSON: sequence, checksum_ok, and the 20 fields
+    ./client.sh <slice> read                  # JSON: sequence, checksum_ok, and the 24 fields
     ./client.sh <slice> read --raw            # keep the PPM instead
     grim -g "$(python3 tools/client-testing/read-state.py --box)" -t ppm - \
         | python3 tools/client-testing/read-state.py     # the same loop by hand
 
-Why a bar and not a screenshot: `grim` copies 26x1 pixels (a region capture - no PNG encoder, no
+Why a bar and not a screenshot: `grim` copies 30x1 pixels (a region capture - no PNG encoder, no
 `docker cp` of a frame), PPM is a header plus raw RGB so there is **no channel-order ambiguity**, and
 the magic cells make the read *self-checking* - a channel swap, a scaled bar or a torn paint is
 reported as a bad capture rather than decoded into plausible numbers. The affine convention
@@ -477,6 +500,26 @@ The two halves are checked against **each other**, not just against themselves:
 *and* runs `encoder-selftest.lua` - the addon's own `Screen.lua` under a stubbed client API - so the
 two `FIELDS` tables drifting apart fails the test instead of silently mis-decoding a capture (no
 `lua5.1` on `PATH` is a printed notice, not a failure).
+
+### The ready-popup driver (item 321)
+
+`./client.sh <slice> queue-shot --role tank|healer|dps` is the reusable form of the throwaway
+click/screenshot scripts the 2026-10-01 four-arm A/B needed: it queues the client's character in one
+LFG role, waits for the server-side join and the `SMSG_LFG_PROPOSAL_UPDATE` line, then bursts three
+frames 0.5 s apart starting 1.5 s after the proposal (keeping the last) and leaves the queue by
+letting it expire (~40 s) or by clicking Leave Queue. The measured 1280x720 click coordinates are the
+defaults, each overridable (`--type-xy`, `--dungeon-xy`, `--find-xy`, `--leave-xy`); the driver
+re-selects the dungeon row before every join because a `/reload` sends an empty dungeon list even
+though the dropdown still shows the old choice. `BotLfgMgr` fills the queue from the bot pool, so a
+`bots=8` slice resolves the human's queue with no bot-side setup.
+
+Two flags round it out, both from the same round's answers: `launch --no-harness` parks the
+`WowTestHarness` overlay (a 1180x300 black box at TOOLTIP strata that otherwise sits over the Dungeon
+Ready dialog - the reason round 1's shots were unusable), and `shot`/`record` warn when the frame came
+from a harness-loaded client. `read --wait-for NAME=VALUE [--timeout S]` polls the pixel bar until a
+field reaches a value (the ready popup's drawn role is the assertion: the client draws "Damage" while
+the server sent tank/healer, so during a proposal `lfg_role_drawn` reads 3 while the server log shows
+`roles: 2`/`roles: 4`).
 
 ### Traps (each cost a cycle to find)
 

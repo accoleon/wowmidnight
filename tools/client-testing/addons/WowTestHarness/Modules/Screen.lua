@@ -2,10 +2,10 @@
 -- WowTestHarness / Modules/Screen.lua
 --
 -- The addon half of the pixel bridge (roadmap item 243): a static, ONE-row bar of
--- 26 one-pixel textures at the client window's top-left corner, whose colors are
+-- 30 one-pixel textures at the client window's top-left corner, whose colors are
 -- the state.  The loop the user specified is
 --
---     addon paints the matrix  ->  grim -g "0,0 26x1" -t ppm  ->  read-state.py  ->  JSON
+--     addon paints the matrix  ->  grim -g "0,0 30x1" -t ppm  ->  read-state.py  ->  JSON
 --
 -- so nothing here ever moves or resizes: the width is fixed and the origin is
 -- (0,0), which is what lets the reader's crop be a constant.  A field this client
@@ -35,10 +35,10 @@ local ADDON_NAME, WTH = ...
 local Screen = {}
 WTH.Screen = Screen
 
--- One row of 26 cells = 6 header + the 20 fields below.  Mirrors
+-- One row of 30 cells = 6 header + the 24 fields below.  Mirrors
 -- read-state.py's BAR_CELLS/BAR_ORIGIN; the decoder checks the magic and the
 -- declared field count, so a mismatch is reported as a bad bar, not as values.
-Screen.cells = 26
+Screen.cells = 30
 Screen.origin = { 0, 0 }
 
 local VERSION = 1
@@ -68,6 +68,14 @@ local FIELDS = {
 	{ 18, "bag_free",          0,      1    },
 	{ 19, "bag_items",         0,      1    },
 	{ 20, "lfg_state",         0,      1    },
+	-- The LFG quartet (added for the 2026-10-01 ready-popup A/B, roadmap item 321): the popup's
+	-- DRAWN role is the assertion - the bug drew "Damage" while the server sent 0x02/0x04 - and
+	-- the other three say what this client was doing at that moment.  Ids 21-24 continue the table,
+	-- so read-state.py's FIELDS must gain the same four.
+	{ 21, "lfg_role_queued",   0,      1    },
+	{ 22, "lfg_role_drawn",    0,      1    },
+	{ 23, "lfg_seconds_left",  0,      1    },
+	{ 24, "lfg_dungeon_id",    0,      1    },
 }
 Screen.fields = FIELDS
 
@@ -222,6 +230,38 @@ Screen.Readers = {
 	bag_free = function() local f = bags() return f end,
 	bag_items = function() local _, u = bags() return u end,
 	lfg_state = function() return lfgState() end,
+	lfg_role_queued = function()
+		local t = api("GetLFGRoles")
+		if t[1] == nil then return nil end
+		if t[2] == true then return 1 end
+		if t[3] == true then return 2 end
+		if t[4] == true then return 4 end
+		return 0
+	end,
+	lfg_role_drawn = function()
+		local label = rawget(_G, "LFGDungeonReadyDialogRoleLabel")
+		if type(label) ~= "table" or type(label.GetText) ~= "function" then return nil end
+		local ok, txt = pcall(function() return label:GetText() end)
+		if not ok or type(txt) ~= "string" or txt == "" then return nil end
+		local lower = string.lower(txt)
+		for i = 1, 3 do
+			local key = ({ "TANK", "HEALER", "DAMAGER" })[i]
+			local word = rawget(_G, key)
+			if type(word) == "string" and word ~= "" and string.find(lower, string.lower(word), 1, true) then
+				return i
+			end
+		end
+		return nil
+	end,
+	lfg_seconds_left = function()
+		if Screen.proposalShownAt == nil then return nil end
+		local now = num(api("GetTime")[1])
+		if not now then return nil end
+		local rem = 40 - (now - Screen.proposalShownAt)
+		if rem < 0 then rem = 0 end
+		return rem
+	end,
+	lfg_dungeon_id = function() return num(api("GetPartyLFGID")[1]) end,
 }
 
 -------------------------------------------------------------------------------
@@ -230,6 +270,7 @@ Screen.Readers = {
 
 local bar, cells = nil, {}
 Screen.seq = 0
+Screen.proposalShownAt = nil
 Screen.rate = 0.25
 
 local function ensureBar()
@@ -237,6 +278,13 @@ local function ensureBar()
 	local ok, f = pcall(CreateFrame, "Frame", "WthStateBar", UIParent)
 	if not ok or type(f) ~= "table" then return nil end
 	bar = f
+	-- The ready-popup countdown for lfg_seconds_left: LFG_PROPOSAL_SHOW opens a fixed 40 s window
+	-- (BigWigs LFGTimer.lua and EllesmereUI both hard-code 40), so record the show time and count
+	-- down from it.  OnEvent is independent of the OnUpdate paint pump set in Screen.SetEnabled.
+	pcall(function()
+		bar:RegisterEvent("LFG_PROPOSAL_SHOW")
+		bar:SetScript("OnEvent", function() Screen.proposalShownAt = num(api("GetTime")[1]) end)
+	end)
 	f:SetPoint("TOPLEFT", UIParent, "TOPLEFT", Screen.origin[1], Screen.origin[2])
 	local step = pixelStep()
 	Screen.pixelStepUsed = step

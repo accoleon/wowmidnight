@@ -102,7 +102,10 @@ fix, then re-run the same command to prove the change.
      escape hatch.
    - Client side (only with `withClient`): `wow_client` - `launch` then `enter-world` before any
      input, `shot` (read the PNG path), `key`/`type`/`click`, `addon dump` for what the client
-     actually queued. `wayland` display mode has no pixels or input for you.
+     actually queued. The ready-popup driver is `queue-shot --role tank|healer|dps` (item 321), with
+     `launch --no-harness` to keep the WowTestHarness overlay out of the frame, and
+     `read [--wait-for NAME=VALUE]` to decode the 30-cell pixel bar (24 fields; ids 21-24 are the LFG
+     quartet). `wayland` display mode has no pixels or input for you.
    - Client data questions (items, spells, quest starts): `wow_db2`, not a new reader.
 3. Commit inside the worktree - the slice's work is the deliverable:
    `git -C stacks/active/<slice>/tree add -A && git -C stacks/active/<slice>/tree commit -m "<why>"`

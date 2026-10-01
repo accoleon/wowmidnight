@@ -58,7 +58,7 @@ HEADER_CELLS = 6
 # catalog below; `BAR_BOX` is the single source for the `grim -g` box (the client.sh verb imports it).
 # The addon must also keep UI scale at 1 and draw on the topmost strata, or the cells blend.
 BAR_ORIGIN = (0, 0)
-BAR_CELLS = HEADER_CELLS + 20  # the 20 fields of the broad catalog
+BAR_CELLS = HEADER_CELLS + 24  # the 24 fields of the broad catalog
 BAR_BOX = f"{BAR_ORIGIN[0]},{BAR_ORIGIN[1]} {BAR_CELLS}x1"
 # the same rectangle in ImageMagick's `-crop` syntax, for the X11 client modes (there is no grim there)
 BOX_IM = f"{BAR_CELLS}x1+{BAR_ORIGIN[0]}+{BAR_ORIGIN[1]}"
@@ -90,6 +90,10 @@ FIELDS = {
     18: ("bag_free",      0.0,     1.0),
     19: ("bag_items",     0.0,     1.0),
     20: ("lfg_state",     0.0,     1.0),
+    21: ("lfg_role_queued", 0.0,    1.0),
+    22: ("lfg_role_drawn",  0.0,    1.0),
+    23: ("lfg_seconds_left", 0.0,   1.0),
+    24: ("lfg_dungeon_id",  0.0,    1.0),
 }
 DEFAULT_CATALOG = {fid: name for fid, (name, _o, _s) in FIELDS.items()}
 
@@ -209,7 +213,7 @@ def selftest() -> int:
         fails.append(f"round-trip mismatch: {decoded['fields']}")
     if decoded["sequence"] != 7:
         fails.append(f"sequence mismatch: {decoded['sequence']}")
-    if BAR_BOX != "0,0 26x1":
+    if BAR_BOX != "0,0 30x1":
         fails.append(f"the grim box must stay the constant the addon draws into: {BAR_BOX}")
 
     # the affine conventions: a coordinate comes back in yards (x carries the +17067 bias at 1 yd,

@@ -19,7 +19,10 @@ reflinked 126 GB tree, its own bnetserver/worldserver): describe a bug, then *ob
 ./client.sh <name> logs --which general --grep 'screen|LFG'
 ./client.sh <name> addon install # tools/client-testing/addons -> AddOns
 ./client.sh <name> addon dump # /wth dump + /reload, prints the JSON dump
-./client.sh <name> read # decode the addon's encoded state bar (26x1 at 0,0) -> JSON (item 243)
+./client.sh <name> launch --no-harness # launch with the WowTestHarness overlay parked (clean screenshots)
+./client.sh <name> read # decode the addon's encoded state bar (30x1 at 0,0) -> JSON (item 243)
+./client.sh <name> read --wait-for lfg_role_drawn=3 # poll the bar until the ready popup's drawn role reads 3
+./client.sh <name> queue-shot --role tank|healer|dps # queue + photograph the ready popup (item 321)
 ./client.sh <name> evidence <label> # shot + log digest + server hints
 ./client.sh <name> display visible # human watches/drives over VNC
 ./client.sh <name> vnc # viewer command (127.0.0.1:5901+)
@@ -65,7 +68,7 @@ deliberately keeping skewed evidence.
 | op | what runs | note |
 |---|---|---|
 | `shot` | `grim -o HEADLESS-1` | wlr-screencopy (`import -window root`) |
-| `read` | `grim -g "$(read-state.py --box)" -t ppm` | only the addon's 26x1 bar. Note `-o` and `-g` do **not** combine (grim 1.10.1 ignores `-g` with `-o` - measured 2026-09-30), so no `-o` here; the X11 modes crop the same box with `import -crop "$(read-state.py --box im)"`. PPM because it is raw RGB - the magic cells catch a channel swap |
+| `read` | `grim -g "$(read-state.py --box)" -t ppm` | only the addon's 30x1 bar. Note `-o` and `-g` do **not** combine (grim 1.10.1 ignores `-g` with `-o` - measured 2026-09-30), so no `-o` here; the X11 modes crop the same box with `import -crop "$(read-state.py --box im)"`. PPM because it is raw RGB - the magic cells catch a channel swap |
 | `record` | `wf-recorder -o HEADLESS-1` | h264 mp4 (74 frames / 5 s) |
 | `click x y` | `wlrctl pointer move -10000 -10000; move x y; click left\|middle\|right` | rootless relative pointer: homes to 0,0 first |
 | `key`, `type` | `keyinject` inside the container: the compositor's `zwp_virtual_keyboard_v1` with a real evdev/pc105 keymap | true evdev keycodes, xdotool-style names (`key Return`, `key alt+F4`); `type` opens the chat box. Creates no device, so nothing reaches the host |
