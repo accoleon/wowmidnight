@@ -93,6 +93,25 @@ task:
   # worker that must not touch the shared checkout gets one from `wow_isolate op=create name=<slug>`
   # (it edits `tools/**`, `dev-tools/**`, `docs/**`, `.omp/**` and runs the checks that need no
   # runtime), and a worker that needs no edit at all hands back a diff as before.
+  #
+  # **SUPERSEDED 2026-10-01 (item 318, measured in this checkout): `isolated: true` WORKS again**, and
+  # what blocked it was exactly "real fix 2" below - the runtime trees moved behind symlinks. Before,
+  # the mirror walked `mysql/` (uid 999, EACCES → `FICLONE … auto.cnf`), `client/` 128 GB, `data/`
+  # 30 GB; now it reflinks the checkout in ~26 s and the runtime names arrive **as the symlinks
+  # themselves** (`lrwxrwxrwx … -> /home/accoleon/wowmidnight-runtime/mysql`), so the datadir is never
+  # opened. Measured in a fresh `omp -p` spawn: `pwd -P` = `/home/accoleon/.omp/wt/<id>/m`, its `.`
+  # inode 53678345 ≠ the live checkout's, a `touch` of a new file landed **in the mirror and not in
+  # the checkout**, and a tracked edit in a tiny probe repo did not reach the parent (`apply: false`
+  # holds - the patch goes to `~/.omp/agent/sessions/<session>/<Agent>.patch`). Cost, measured: ~26 s
+  # wall and 20 GB *apparent* per mirror at **0.00 B exclusive** (`btrfs filesystem du -s`), because
+  # the mirror is reflinked - 18 GB of that is `third-party-cores/`. Two caveats: (1) the mirror
+  # **persists after the spawn** (`~/.omp/wt/<id>/m` was not reaped - 2 spawns left 2 mirrors;
+  # `rm -rf` them: they are not registered `git worktree`s, so `git worktree prune` never sees them);
+  # (2) the reflink copy walks *ignored* entries and aborts on a non-regular file - a gitignored FIFO
+  # in the probe repo produced `unsupported file type in reflink source: …/heavy_pipe`. So for a worker
+  # editing `tools/**`/`dev-tools/**`: `isolated: true` is a real FS sandbox that also carries the
+  # ignored paths, at ~26 s plus a mirror to delete; `wow_isolate` stays the 30 ms option when the
+  # worker needs only the source tree.
   isolation:
     enabled: true
     merge: patch
@@ -124,6 +143,13 @@ task:
 # 30 ms / 13 MB / 355 tracked files, holding the commit and no ignored tree: exactly the ~165 GB the
 # copy backend cannot skip. Its worktree is a source-edit surface, not a runnable stack (a worker that
 # needs a real server run is a `wow_slice` job).
+# `wow_isolate`'s own caveat, measured 2026-10-01 by a `task` worker asked to edit a root-repo file
+# with the shared checkout off limits: a `git worktree` carries **committed** files only, so a file
+# that is still untracked in the checkout (`tools/stack/runtime-trees.sh` at the time) is simply
+# *absent* inside the isolate - copy it in first (`cp <path> .omp/worktrees/<slug>/<path>`), or the
+# edit is made against nothing. The worker reached for the tool unprompted (`read xd://wow_isolate`
+# succeeds - it is a device, not an inlined tool) and its plan was otherwise the intended one:
+# create → edit → hand back a diff or a commit → `op=remove`.
 isolation:
   backend: overlayfs
 
