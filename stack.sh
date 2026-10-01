@@ -828,10 +828,11 @@ cmd_list() {
         printf '\ntemplate: none (./stack.sh template)\n'
     fi
 
-    # A builder is a `sleep infinity` container that costs nothing to keep and, before the
-    # 2026-10-01 dev-loop change, was never stopped - so N leftovers meant N builders, and
-    # `builder_jobs` divided the host's compile budget by all of them. Name the orphaned ones
-    # (the live stack's own builder keeps its name and is not an orphan).
+    # A builder is a `sleep infinity` container: cheap while it is up, but an orphan (its stack is
+    # gone) holds its RAM and its name for good, and this list is where a leftover gets noticed. Name
+    # them (the live stack's own builder keeps its name and is not an orphan). The compile budget is
+    # unaffected either way - `builder_jobs` divides by the builds in flight (their markers), never by
+    # running containers (2026-10-01), and a cycle no longer parks its builder between builds.
     local b s orphans_b=""
     for b in $(docker ps --filter 'name=-builder$' --format '{{.Names}}' 2>/dev/null || true); do
         [ "$b" = "wowmidnight-builder" ] && continue

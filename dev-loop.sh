@@ -38,6 +38,9 @@
 # Environment:
 #   JOBS=16               parallel compile jobs (default: 28 divided by the builds in
 #                         flight, floor 8; see builder_jobs)
+#   BUILDER_CPUSET=0-23   CPUs the builder container may use (default: all but the last
+#                         8 hyperthreads, which are left to the live stack; empty disables
+#                         the pin). Fixed at container-create time.
 #   SRC=trinitycore       source tree to build (read-only mount)
 #   BUILD_DIR=<path>      the cmake build directory (default build/dev-loop; a slice's own
 #                         stacks/active/<name>/build). A host directory, not a docker
@@ -77,13 +80,23 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SRC="${SRC:-$ROOT/trinitycore}"
 BUILDER="${BUILDER:-wowmidnight-builder}"
-BUILDER_IMAGE="${BUILDER_IMAGE:-trinitycore/circle-ci:debian-13-builder}"
+# The base builder image plus lld (docker/Dockerfile.builder; the upstream one carries bfd only, and
+# linking is the second-largest step of a cycle after the boot gate). `detect_linker` still probes for
+# the binary, so a stale image keeps working with bfd rather than failing on `-fuse-ld=lld`.
+BUILDER_IMAGE="${BUILDER_IMAGE:-trinitycore/circle-ci:debian-13-builder-lld}"
 # The cmake build directory is a HOST directory bind-mounted at /build, not a docker named volume:
 # a volume lives under /var/lib/docker (a *different* btrfs filesystem on this host), so nothing on
 # the repo side can reflink it, and a volume does not leave with the stack directory the way every
 # other piece of slice state does. `stack.sh rm` therefore has no volume to remove.
 BUILD_DIR="${BUILD_DIR:-$ROOT/build/dev-loop}"
 CCACHE_VOLUME="${CCACHE_VOLUME:-wowmidnight-builder-ccache}"
+# Every builder container is created with a cpuset that leaves the last 8 hyperthreads to the live
+# stack (user decision 2026-10-01). The builder runs at the default cgroup weight, so a `-j28` compile
+# used to compete 1:1 with the worldserver's own threads and perturb whatever a live A/B arm was
+# measuring. Fixed at container-create time (recreate the builder to change it); `BUILDER_CPUSET=`
+# disables the pin.
+cpuset_default() { local n; n=$(( $(nproc) - 8 )); [ "$n" -ge 1 ] || n=1; printf '0-%d' "$(( n - 1 ))"; }
+BUILDER_CPUSET="${BUILDER_CPUSET-$(cpuset_default)}"
 WORLD_CONTAINER="${WORLD_CONTAINER:-wowmidnight-worldserver}"
 BNET_CONTAINER="${BNET_CONTAINER:-wowmidnight-bnetserver}"
 DEPLOY_DIR="${DEPLOY_DIR:-$ROOT/build/deploy}"
@@ -239,10 +252,14 @@ ensure_builder() {
     log "Creating builder container $BUILDER"
     printf 'source   : %s (read-only)\nbuild    : %s -> /build\nccache   : volume %s -> /ccache\n' \
         "$SRC" "$BUILD_DIR" "$CCACHE_VOLUME"
+    printf 'cpus     : %s\n' "${BUILDER_CPUSET:-(unpinned)}"
     [ -n "$common" ] && printf 'git dir  : %s (worktree support, read-only)\n' "$common"
     mkdir -p "$BUILD_DIR"
+    local -a cpuset=()
+    [ -n "$BUILDER_CPUSET" ] && cpuset=(--cpuset-cpus "$BUILDER_CPUSET")
     docker run -d --name "$BUILDER" \
         --entrypoint sleep \
+        ${cpuset[@]+"${cpuset[@]}"} \
         "${mounts[@]}" \
         -v "$BUILD_DIR":/build \
         -v "$CCACHE_VOLUME":/ccache \
@@ -272,6 +289,11 @@ git_extra_mount() {
 # The build/ccache volumes are root-owned, so exec as root: the builders only
 # ever touch /build and /ccache, never the (read-only) source mount.
 bexec() { docker exec -u 0 -w / "$BUILDER" "$@"; }
+
+# "lld" when the builder image provides it, empty otherwise (the upstream base image has bfd only;
+# docker/Dockerfile.builder adds lld). Probed rather than assumed, so an image built before that
+# change keeps linking with bfd instead of dying on `invalid linker name in argument '-fuse-ld=lld'`.
+detect_linker() { bexec sh -c 'command -v ld.lld >/dev/null 2>&1' && printf 'lld'; }
 
 # Where cmake puts each binary in the build tree (RUNTIME_OUTPUT_DIRECTORY is
 # <build>/bin/<config>/bin, so resolve the config directory instead of assuming
@@ -306,6 +328,10 @@ configure_if_needed() {
     # they and the rest of the argv are part of what makes an object reusable - so they are resolved
     # before anything is compared against the build directory.
     TRINITY_PCH_FLAGS="$(trinity_pch_flags "$(bexec c++ --version 2>/dev/null | head -1)")"
+    # The linker is part of the configure identity too: switching to the lld builder image changes
+    # ARGV_SHA, and that is deliberate - it reconfigures (and wipes) once instead of silently
+    # building a tree whose LINKER_FLAGS are not the ones recorded.
+    TRINITY_LINKER="$(detect_linker)"
     ARGV_SHA="$(trinity_cmake_args_sha256)"
 
     # Configuring once is only safe as long as the *set* of source files is
@@ -365,9 +391,11 @@ configure_if_needed() {
 
 build() {
     local started ended jobs
-    # Building implies a live builder: `stop_builder` parks it between cycles (see there), so this
-    # starts it again (~0.5 s). `ensure_builder` is a no-op when it is already up, and a no-op for a
-    # container whose mounts are this run's.
+    # The builder is left running between cycles (2026-10-01: parking it cost 1.13 s per cycle -
+    # `docker stop -t 1` pays the full grace because `sleep infinity` ignores SIGTERM - and bought
+    # nothing, since `builder_jobs` divides the compile budget by *build markers*, not by running
+    # containers; an idle `sleep infinity` costs no CPU). `ensure_builder` is a no-op when it is
+    # already up, and a no-op for a container whose mounts are this run's.
     ensure_builder
     jobs="${JOBS:-$(builder_jobs)}"
     started=$(date +%s)
@@ -644,9 +672,18 @@ deploy_sql() {
 
 # --- watch ------------------------------------------------------------------
 
+# Every path whose mtime can change the build. `cmake/` and the top-level `CMakeLists.txt` belong
+# here: TrinityCore populates its targets by globbing (cmake/macros/AutoCollect.cmake) and the
+# configure is driven from CMakeLists.txt, so editing either one changes the build - and this gate
+# used to exit with "no source change since the last cycle" before `cmake --build` ever ran, so the
+# edit silently never built (found 2026-10-01; `configure_if_needed`'s fingerprint already covered
+# both paths, but it only runs from `build`). The set is exactly the fingerprint's (`src cmake
+# CMakeLists.txt`) plus the tree's `sql/`, which the `--sql` fast path classifies.
+WATCH_PATHS=("$SRC/src" "$SRC/sql" "$SRC/cmake" "$SRC/CMakeLists.txt")
+
 changed_since_stamp() {
     [ -f "$STAMP" ] || return 0
-    [ -n "$(find "$SRC/src" "$SRC/sql" -newer "$STAMP" -print -quit 2>/dev/null)" ]
+    [ -n "$(find "${WATCH_PATHS[@]}" -newer "$STAMP" -print -quit 2>/dev/null)" ]
 }
 
 touch_stamp() { mkdir -p "$(dirname "$STAMP")"; touch "$STAMP"; }
@@ -656,7 +693,7 @@ cycle() {
     local entry only_sql=0
 
     if [ -f "$STAMP" ]; then
-        mapfile -t changed < <(find "$SRC/src" "$SRC/sql" -newer "$STAMP" 2>/dev/null)
+        mapfile -t changed < <(find "${WATCH_PATHS[@]}" -newer "$STAMP" 2>/dev/null)
     fi
 
     # A cycle that only touched sql/updates can skip the compiler entirely: the
@@ -680,17 +717,6 @@ cycle() {
     fi
 
     touch_stamp
-    stop_builder
-}
-
-# The builder's *normal* state between cycles is stopped - the `--status` output has said so since it
-# gained the "exited - ./dev-loop.sh starts it" line, but nothing ever stopped it. A running
-# `sleep infinity` builder is an entry in every other slice's builder_jobs divisor and holds its RAM
-# for nothing; a slice that finished (or an agent the 50-minute cap killed) leaves one behind for
-# good. Its mounts are fixed at create time, so `ensure_builder` brings it back in ~0.5 s.
-stop_builder() {
-    [ "$(docker inspect -f '{{.State.Running}}' "$BUILDER" 2>/dev/null || true)" = "true" ] || return 0
-    docker stop -t 1 "$BUILDER" >/dev/null 2>&1 || true
 }
 
 # --- status -----------------------------------------------------------------
@@ -708,12 +734,16 @@ if [ "${STATUS:-0}" = 1 ]; then
     if [ "$(docker inspect -f '{{.State.Status}}' "$BUILDER" 2>/dev/null || true)" = running ]; then
         printf 'builder  : %s (running)\n' "$BUILDER"
         printf 'cmake    : %s\n' "$(bexec sh -c 'test -f /build/CMakeCache.txt && echo configured || echo "not configured"')"
-        printf 'config   : %s\n' "$(TRINITY_PCH_FLAGS="$(trinity_pch_flags "$(bexec c++ --version 2>/dev/null | head -1)")" trinity_cmake_args_sha256)"
+        STATUS_LINKER="$(detect_linker)"
+        printf 'linker   : %s\n' "${STATUS_LINKER:-bfd (the builder image has no ld.lld)}"
+        printf 'config   : %s\n' "$(TRINITY_PCH_FLAGS="$(trinity_pch_flags "$(bexec c++ --version 2>/dev/null | head -1)")" TRINITY_LINKER="$STATUS_LINKER" trinity_cmake_args_sha256)"
         bexec sh -c 'BIN=$(ls -1d /build/bin/*/bin 2>/dev/null | head -1); test -n "$BIN" && test -f "$BIN/worldserver" && { printf "artifact : %s/worldserver (%s)\n" "$BIN" "$(stat -c%s "$BIN/worldserver")"; stat -c "built    : %y" "$BIN/worldserver"; } || echo "artifact : none"'
     elif docker inspect "$BUILDER" >/dev/null 2>&1; then
-        # The builder exists but is stopped - its normal state between cycles. Probe it with
-        # `docker exec` and every line below leaks a raw
-        # "Error response from daemon: container ... is not running", so say what is true instead.
+        # The builder exists but is stopped: not its normal state since 2026-10-01 (a cycle no longer
+        # parks it - `ensure_builder` starts it and leaves it up), but a container stopped by hand or
+        # left over from the park era still answers here. Probe it with `docker exec` and every line
+        # below leaks a raw "Error response from daemon: container ... is not running", so say what is
+        # true instead.
         printf 'builder  : %s (exited - ./dev-loop.sh starts it)\n' "$BUILDER"
     else
         printf 'builder  : not created yet\n'

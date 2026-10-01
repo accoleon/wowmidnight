@@ -21,9 +21,11 @@ with class diversity preference) are delivered; the fill's own gates (`Bot.Dunge
 
 ## Waiting on you
 
-**No question *in this section* is awaiting an answer as of 2026-09-30.** The rounds closed on
+**No question *in this section* is awaiting an answer as of 2026-10-01.** The rounds closed on
 2026-09-29 (24 + 14 + 10 + 10 answers, plus the round-H/G follow-ups and the round-2 scope answers) and
-every answer is recorded in the item rows and, verbatim, in the decision blocks below.
+the efficiency audit's round of 10 on 2026-10-01 (ledger `local://efficiency-audit-decisions.md`; the
+answers are in the decision block below and the applied half is item 316) and every answer is recorded
+in the item rows and, verbatim, in the decision blocks below.
 
 That is **not** the same as "nothing is open": the work list is [`## Open items`](#open-items) below, and
 a row there may still pose a choice nobody has asked yet — pose it with the decision digest, do not infer
@@ -47,6 +49,7 @@ record is these blocks plus the verbatim archive.
 | D2 | — | the boss-loot pool shape - decided 2026-09-29: keep the independent per-item rows (the two g | L121 |
 | 154 (placement) | — | the seven authored spawns' placement — checked 2026-09-29, three corrected (migration `2026_ | L122 |
 | fourth batch | 199,205,209,221,222,226,227,231,232,234,241 | Decided 2026-09-29 (fourth batch) (ten items from the entrance/exit/LFG-follow-on round, all | L124 |
+| efficiency audit, round 1 (10 answers) — ledger `local://efficiency-audit-decisions.md` | — | Decided 2026-10-01 (efficiency audit round 1): remove `stop_builder` (measured 1.13 s/cycle for nothing: `docker stop -t 1` pays the full grace on a `sleep infinity` PID 1, and `builder_jobs` counts markers, not containers); db `mem_limit 4g` + `memswap_limit 4g`; `--innodb-redo-log-capacity=2G` for the deprecated log-file-size key; `prune-logs.sh` called from `work.sh promote`; `Logger.bots` gets its own rotating appender; the DBErrors boot flood is root-caused in a slice, then pruned; `--cpuset-cpus` on builders; `ld.lld` + `-fuse-ld=lld`; a read-tool guard for >100 KB records + the `docs/history` index; reclaim the dead builder volume, the superseded image and the uncited A-B log | — |
 | fourth batch | 205,226,227,241 | Decided 2026-09-29 (fourth batch) · the run's own verdict: `DungeonFinish`'s 205/210 verific | L146 |
 
 ## Open items (by priority)
@@ -132,6 +135,9 @@ Ordered by priority; `delivered so far` names the half that already exists (its 
 | 264/266/267 (steering 2026-09-30) | open | the DSL is the committed source, not a build artifact (user, verbatim: *"DSL (domain specific language)… | — | L237 |
 | 269 (DELIVERED 2026-09-30, promoted — see `ROADMAP-done.md`) | DELIVERED | the last two hard-coded combat spell tables go: discovery + the DSL. The audit's question | the audit itself: the DSL-only rotation, the three… | L238 |
 | 313 (found 2026-09-30 by item 303's client verification) | open | a client's *effective* RBAC set is smaller than the role it is linked to, and it shifts between sessions | the verification itself; `AGENTS.md`'s RBAC trap | L239 |
+| 314 | open | the DBErrors boot flood: ~8 MB of world-data validation lines written synchronously per boot (byte-identical over 30 s at runtime; 9 rotations ≈ 90 MB on disk). The fix is the DATA the loader rejects, not the appender — decided 2026-10-01 to root-cause it in a slice and prune afterwards | the 2026-10-01 measurement; `tools/log-retention/prune-logs.sh`; the 10 MiB rotation | — |
+| 315 | open | the efficiency audit's remaining no-decision optimizations: `builder_jobs`' marker TOCTOU (jobs computed before the marker is written) and its `kill -0`-only liveness test (a recycled pid pins every build at the floor); the configure guard's 5-7 `docker exec` round trips per cycle, whose fingerprint is computable host-side off the same tree; deploy I/O (a `.prev` `docker cp` that duplicates a local file; an unconditional 96 KB lib copy); `migration_preflight` re-running an unchanged mount check on every deploying cycle | the 2026-10-01 audit (measurements in the round's ledger) | — |
+| 316 | DELIVERED | DELIVERED 2026-10-01 (root-tree tooling + config, no framework patch; the audit's round of 10 applied — ledger `local://efficiency-audit-decisions.md`): the builder park removed (1.13 s/cycle of pure cost), `--cpuset-cpus` on builders, `cmake/` + `CMakeLists.txt` in the change-detection gate (an edit there printed "no source change" and never built), db `mem_limit`/`memswap_limit` 4g and `--innodb-redo-log-capacity=2G`, bots moved to their own rotating appender, `prune-logs.sh` wired into `work.sh promote` (and its default scope fixed for `stacks/active/<name>/logs`), `docker/Dockerfile.builder` (lld) + `-fuse-ld=lld` on both build paths, the noise-guard read rule + the `docs/history` read-cost index, and the reclaim pass | — | — |
 
 ## Numbers with no surviving record
 

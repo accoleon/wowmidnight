@@ -51,12 +51,14 @@ done
 case "$KEEP" in ''|*[!0-9]*) printf 'prune-logs: --keep must be a non-negative integer\n' >&2; exit 1 ;; esac
 
 # Default scope: the live log dir plus every slice's, so one invocation covers both
-# writers. `stacks/*/logs` misses nothing: a slice's logs live inside its own tree
-# until `stack.sh rm` archives them beside stacks/.
+# writers. An active slice keeps its logs at stacks/active/<name>/logs (docs/dev-stacks.md); the
+# older `stacks/*/logs` is kept in the glob only for a tree that still uses the pre-2026-09-30
+# layout. `stack.sh rm` deletes a slice's whole directory, logs included, so this is a bound on
+# what is still running, not an archive policy (a reaped stack keeps no log archive).
 if [ "${#DIRS[@]}" -eq 0 ]; then
     [ -d "$ROOT/logs" ] && DIRS+=("$ROOT/logs")
     shopt -s nullglob
-    for d in "$ROOT"/stacks/*/logs; do DIRS+=("$d"); done
+    for d in "$ROOT"/stacks/active/*/logs "$ROOT"/stacks/*/logs; do DIRS+=("$d"); done
     shopt -u nullglob
 fi
 

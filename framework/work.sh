@@ -35,6 +35,7 @@
 #                                 stack (the only one publishing ports) so the game client
 #                                 runs the committed framework. Refuses on the conf-key,
 #                                 migration id/name, sql-mount and live-surface hazards.
+#                                 Last step: prune the log directories (tools/log-retention).
 #   ./framework/work.sh finish              go back to master (branch kept)
 #   ./framework/work.sh log [args...]       git log --oneline of the framework commits
 #   ./framework/work.sh help
@@ -499,6 +500,15 @@ promote)
     info "binary now   : $(docker exec wowmidnight-worldserver /usr/local/bin/worldserver --version 2>/dev/null | head -1)"
     info "ports now    : $(docker port wowmidnight-worldserver 2>/dev/null | tr '\n' ' ')$(docker port wowmidnight-bnetserver 2>/dev/null | tr '\n' ' ')"
     info "live bots    : $(docker exec wowmidnight-db mysql -uroot -ptrinitycore -N -B characters -e 'SELECT COUNT(*) FROM characters WHERE online=1' 2>/dev/null) online"
+
+    # Bound the log directories at the one moment the live stack is already being rebuilt (user
+    # decision 2026-10-01): `Appender.DBErrors` rotates every 10 MiB and never prunes, and nothing
+    # else here prunes either - measured 2026-10-01: 603 rotations, 6.0 GB, over 12 days, only 5 of
+    # them distinct. Content-based (identical rotations collapse, then the newest 20 per base file
+    # survive), so a log that really is different is never lost. A failure here must not fail a
+    # promotion that already re-stood the live stack.
+    log "Pruning the log directories"
+    "$ROOT/tools/log-retention/prune-logs.sh" || info "prune-logs failed (not fatal; run it by hand to see why)"
     ;;
 
 finish)

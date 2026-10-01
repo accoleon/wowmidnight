@@ -41,13 +41,23 @@ services:
     image: mysql:8.0
     container_name: wowmidnight-db
     restart: unless-stopped
+    # 2026-10-01 (user decision): a host-side limit with swap *disabled* for this container. Without
+    # it the kernel reclaimed mysqld into zram while 152 GB of RAM sat free - measured VmSwap 566 MB,
+    # majflt 250 781, cgroup memory.swap.current 580 MB - because the host runs swappiness 150 over a
+    # 186 GB zram device that prefers an anonymous page to a clean file page. `memswap_limit` equal to
+    # `mem_limit` is what makes memory.swap.max 0. Measured VmHWM is 1.84 GB, so 4 GB is real headroom
+    # (raise it if a full TDB import ever runs inside this container).
+    mem_limit: 4g
+    memswap_limit: 4g
     command:
       - --character-set-server=utf8mb4
       - --collation-server=utf8mb4_unicode_ci
       - --max_allowed_packet=64M
       - --innodb-buffer-pool-size=4G
       - --innodb-flush-log-at-trx-commit=2
-      - --innodb-log-file-size=1G
+      # `--innodb-log-file-size` is deprecated and ignored from MySQL 8.0.30 on; the redo log's size
+      # is now `--innodb-redo-log-capacity` (2026-10-01 audit: the old key had stopped doing anything).
+      - --innodb-redo-log-capacity=2G
       - --max-connections=300
       - --skip-name-resolve
       - --performance-schema=OFF

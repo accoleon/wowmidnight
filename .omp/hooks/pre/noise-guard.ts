@@ -1,8 +1,12 @@
+import { statSync } from "node:fs";
 import type { HookAPI } from "@oh-my-pi/pi-coding-agent/extensibility/hooks";
 
 /**
  * noise-guard - block the handful of commands that burn a context window on this project, and say
  * what to run instead. Read-only posture: it only refuses; it never rewrites a command.
+ *
+ * Two families: the bash rules below (five of them) and the `read` rule that follows them, which
+ * refuses a whole-file read of a >100 KB record (`docs/history/`'s archives) without a range.
  *
  * Why these five (all measured on this repo):
  *   * `grep -r`/`rg` from the repo root walks `client/` (126 GB), `data/` (30 GB) and `logs/`
@@ -47,8 +51,52 @@ const RULES: { test: (cmd: string) => boolean; why: string }[] = [
   },
 ];
 
+/**
+ * The `read` counterpart of the rules above (added 2026-10-01; until then this hook was bash-only and
+ * a whole-file read of an archive was one careless call away).
+ *
+ * `docs/history/` is the durable record and it is a *record*: 2.1 MB over 18 files, the four big ones
+ * 106 KB to 628 KB (`framework-log.md` 628 KB, `roadmap-narrative.md` 508 KB,
+ * `roadmap-done-narrative.md` 336 KB, `roadmap-verbatim-2026-09-30.md` 212 KB). The reader's own cap
+ * (3000 lines / 50 KB per call) bounds any single call, but a whole-file read still spends thousands
+ * of tokens on pure history - and nothing in the repo points *at* a line to want, while every `Ln`
+ * pointer in ROADMAP.md names the line that answers a question. So: over this size, read with a range
+ * (`:120-140`, `:raw:120-140`, `:-60`) or grep it. The per-file index is `docs/history/README.md`.
+ */
+const BIG_FILE_BYTES = 100 * 1024;
+// A reader range selector at the end of the path: `:50`, `:50-200`, `:-60`, `:5-16,960-973`, `:raw`,
+// `:conflicts`, and any of those with a trailing `:raw`.
+const HAS_RANGE = /:(?:-?\d+(?:-\d*)?(?:,\d+(?:-\d*)?)*|raw|img|conflicts)(?::raw)?$/;
+// A URL-ish source (local://, skill://, artifact://, agent://, http(s)://) is not a file size this
+// hook can see - the tools behind those caps have their own limits.
+const NOT_A_FILE = /^[a-z][a-z0-9+.-]*:\/\//i;
+
+function tooBigToReadWhole(path: string): number | undefined {
+  if (!path || NOT_A_FILE.test(path) || HAS_RANGE.test(path)) return undefined;
+  let size: number;
+  try {
+    size = statSync(path).size;
+  } catch {
+    return undefined; // not a local file: a glob, a directory listing, a missing path
+  }
+  return size > BIG_FILE_BYTES ? size : undefined;
+}
+
 export default function hook(pi: HookAPI): void {
   pi.on("tool_call", async (event) => {
+    if (event.toolName === "read") {
+      const size = tooBigToReadWhole(String(event.input.path ?? ""));
+      if (size === undefined) return;
+      return {
+        block: true,
+        reason:
+          `noise-guard: ${Math.round(size / 1024)} KB. A whole-file read of a record this size spends ` +
+          `thousands of tokens on history. Read a range (\`path:120-140\`, \`path:raw:120-140\`, ` +
+          `\`path:-60\`), grep for the fact you want, or start at \`docs/history/README.md\` - it ` +
+          `lists every file here with what it is. The Ln pointers in ROADMAP.md/ROADMAP-done.md name ` +
+          `the line to read.`,
+      };
+    }
     if (event.toolName !== "bash") return;
     const cmd = String(event.input.command ?? "");
     if (!cmd) return;

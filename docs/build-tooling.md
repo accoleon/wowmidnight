@@ -192,11 +192,20 @@ want.
 ## The dev loop (`./dev-loop.sh`)
 
 ```
-builder container: trinitycore/circle-ci:debian-13-builder, `sleep infinity`
+builder container: trinitycore/circle-ci:debian-13-builder-lld, `sleep infinity`
   /src   <- ./trinitycore, read-only
   /build <- build/dev-loop (live) or stacks/active/<name>/build (a slice)   (cmake cache + objects)
   /ccache<- named volume wowmidnight-builder-ccache  (ccache)
+  cpus   <- --cpuset-cpus 0-23  (all but the last 8 hyperthreads; the live stack's budget)
 ```
+
+* The image is the upstream `trinitycore/circle-ci:debian-13-builder` plus lld, built from
+  [`docker/Dockerfile.builder`](../docker/Dockerfile.builder) (2026-10-01: the upstream image carries
+  binutils' bfd only - no `ld.lld`, `ld.gold` or `mold` - and linking is the largest single step of a
+  one-TU cycle after the boot gate, 2.44 s of 16.6 s). Both paths link with lld through
+  `TRINITY_LINKER=lld` -> `-fuse-ld=lld` in `tools/build/cmake-common.sh`; the dev loop probes for the
+  binary first, so an image built before the change keeps linking with bfd. `BUILDER_CPUSET` overrides
+  the cpuset (empty disables it).
 
 * `/build` is a **host directory, not a docker named volume**: a volume lives under `/var/lib/docker`,
   a different btrfs filesystem on this host, and it does not leave with the stack directory the way

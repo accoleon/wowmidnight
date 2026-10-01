@@ -31,11 +31,15 @@ docker compose up -d --force-recreate worldserver bnetserver   # pick up image +
 
 # --- logs -----------------------------------------------------------------
 docker logs -f wowmidnight-worldserver 2>&1 | grep -i bot     # bounded windows only (see noise-guard)
-tail -f logs/worldserver/Server.log | grep -i bot              # info log
+tail -f logs/worldserver/Server.log                            # the server's own story
+tail -f logs/worldserver/Bots.log | grep -i bot                # bot detail (Logger.bots' own rotating file;
+                                                               # it wrote into Server.log until 2026-10-01)
 tail -f logs/worldserver/DBErrors.log                          # world-data warnings (10 MB per file; never cat it)
 # The "capped 10 MB" in older notes means PER FILE, not in total: that appender rotates at
-# 10 MB and nothing prunes it, so `logs/worldserver/` had 603 rotations / 6.0 GB on 2026-10-01
-# (~500 MB/day), of which only 5 were distinct. Bound it with:
+# 10 MB, so `logs/worldserver/` had 603 rotations / 6.0 GB on 2026-10-01
+# (~500 MB/day), of which only 5 were distinct. `framework/work.sh promote` prunes as its last
+# step since 2026-10-01 (content-based dedupe + the 20 newest per log); this is for a dry run, a
+# slice's own logs, or a hand-run:
 tools/log-retention/prune-logs.sh --dry-run                     # what would go
 tools/log-retention/prune-logs.sh                               # dedupe + keep the 20 newest per log
 tail -f logs/bnetserver/Bnet.log

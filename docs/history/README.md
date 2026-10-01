@@ -20,6 +20,15 @@ in this directory is current guidance — for that read
 | [`refactor-census-2026-09-30.md`](refactor-census-2026-09-30.md) | that refactor's **measured census**: before/after byte sizes, the three verbatim hashes, ID and `Ln`-pointer coverage, and the path moves applied to current guidance — plus the `## Final synchronization (resumed 2026-09-30)` section appended at the final doc sync, with freshly measured numbers |
 | [`slice-speed-2026-09-30.md`](slice-speed-2026-09-30.md) | what a slice costs to start (31.8 s → 19.0 s) and to iterate (16.6 s per one-TU cycle), the measurements behind `tools/stack/readiness.sh` and the host `/build` directory, and the seeded build template that was **implemented, measured four ways and removed** |
 
+**Read these with a range, not whole.** The four biggest are records of *why*: `framework-log.md`
+628 KB, `roadmap-narrative.md` 508 KB, `roadmap-done-narrative.md` 336 KB,
+`roadmap-verbatim-2026-09-30.md` 212 KB (the whole directory is 2.1 MB). Every `Ln` pointer in
+[`ROADMAP.md`](../../ROADMAP.md) and `ROADMAP-done.md` names the line that answers a question, so read
+`framework-log.md:2874`, `roadmap-narrative.md:4461-4470`, or grep for the fact first — and the
+`read`-tool rule in
+[`.omp/hooks/pre/noise-guard.ts`](../../.omp/hooks/pre/noise-guard.ts) refuses a whole-file read of
+anything over 100 KB without one.
+
 **Old paths in these files are historical, on purpose.** They record where a file was at the time —
 `local_sql_fixes/cpp/{work.sh,bots.bundle,patch-map.tsv,README.md}` (now `framework/…`),
 `tools/voidspark-compiler/dslcheck.py` (now `tools/rotation-dsl/dslcheck.py`), `stacks/<name>/` for an
