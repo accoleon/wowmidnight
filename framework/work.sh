@@ -65,6 +65,19 @@ info() { printf '  %s\n' "$*"; }
 
 gitc() { git -C "$SRC" "$@"; }
 
+# The readiness gate (wait_for_marker / container_log_count / readiness_poll_interval) is one
+# implementation shared with stack.sh and dev-loop.sh - this file used to carry its own copy, and when
+# that copy was extracted into tools/stack/readiness.sh on 2026-09-30 the `source` here was forgotten.
+# A promotion therefore died at its last step with `wait_for_marker: command not found` and reported
+# `live worldserver not ready after 240 s` **29.98 s** into the run (measured 2026-10-01): the image
+# rebuild and the live re-stand had both succeeded, and a false failure was the only output. The gate's
+# own contract (`grep -c`, never `grep -q`; `--since` the container's own start) is in that file's
+# header, and its selftest is tools/stack/tests/selftest.sh.
+READINESS_GATE="$ROOT/tools/stack/readiness.sh"
+[ -f "$READINESS_GATE" ] || die "missing $READINESS_GATE (the shared readiness gate)"
+# shellcheck source=tools/stack/readiness.sh
+source "$READINESS_GATE"
+
 # The runtime for the guards module: bun (2026-10-01 - it was node, which this host only had inside nvm
 # and never activated, so every gated command died with "node is required"). Resolved in two steps on
 # purpose: PATH first (the normal case), then bun's own default install directory. A NON-INTERACTIVE

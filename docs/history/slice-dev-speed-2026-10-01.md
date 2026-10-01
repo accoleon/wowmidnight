@@ -254,6 +254,31 @@ pins the window borderless at 0,0 *and* sets the output to `$res`, i.e. the clic
 the client area by construction - which is the other reason the probe gap above is worth closing
 properly rather than documenting forever.
 
+## 7. Running the promote found the promote's own bug - and closed the 74 s boot
+
+`framework/work.sh` called `wait_for_marker` at its last step but **never sourced the gate**:
+`tools/stack/readiness.sh`'s `source` line was lost when the three copies of that gate became one on
+2026-09-30 (`stack.sh:104-105` and `dev-loop.sh:144` source it; `work.sh` kept only the comment). Every
+promotion since then therefore ended with `wait_for_marker: command not found` and
+`error: live worldserver not ready after 240 s` - **29.98 s into the run**, after the image rebuild and
+the live re-stand had both succeeded (measured 2026-10-01). The stack was healthy throughout
+(`World initialized in 0 minutes 9 seconds`, 23 bots online, all five ports published); the message was
+the only thing wrong, and a promotion that reports failure while succeeding is exactly the kind of
+false signal this repo's gates exist to prevent. Fixed by sourcing the gate beside `gitc()` (after
+`die`/`log`/`info` exist, so a missing file reports itself); the re-run finished green -
+`waiting for the live worldserver ok (boot line, 9s)` - followed by the binary, ports and bot lines.
+
+That same run closed the open 74 s boot (the user's answer to the digest was "measure it at the next
+live boot"). The next live boot measured `Loaded 42032 equipment templates in **19 ms**` against the
+anomalous `74059 ms`, `World initialized in 0 minutes 9 seconds` against `1 minutes 23 seconds`, 1,137
+stdout lines and a slowest phase of 1,401 ms - **same data, same code, so the 2026-09-30 figure was
+contention** (that window ran slice builders and several slice stacks), not the loader and not the
+DBErrors appender. Item closed; no code change.
+
+The promote's re-stand is also where `docker-compose.yml`'s db changes take effect, and they did:
+`@@log_bin = 0` on the recreated live db and **no new `binlog.*` written** (the newest file's mtime
+still predates the recreate; the 27 existing entries are the stale ones the live-data step removes).
+
 ## Checked, no change warranted
 
 * **Container stdout / logging-driver tuning is not a lever.** A worldserver boot writes ~1,250
