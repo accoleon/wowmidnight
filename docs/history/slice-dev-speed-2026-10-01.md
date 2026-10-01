@@ -83,6 +83,16 @@ Landed:
   clones its `characters` roster from this snapshot, so "how old is the template" is the question a
   stale-roster slice (item 238) starts from.
 
+**What that prune does *not* buy, stated so the figure is not read as host disk.** The template's
+binlog extents were reflinked from the live datadir, so the template's own `REVISION` recorded the
+whole 7.0 G datadir as `fs_used_delta_kib=44464` (**43 MiB** of real space) at capture; the prune
+moves `du` (apparent size, ~2.9 GB) while `df` moves ≈0, because the live datadir still owns those
+extents. The reflink side was measured the same way: two fresh clones of the pruned template cost the
+filesystem **27,120 KiB** (`df --output=used`, before/after). So the real byte savings are (a) the live
+datadir's own ~3.0 GB of binlogs, which only a live-data step removes (see the §2 note below), and
+(b) each slice's own binlog write volume, which is what `--skip-log-bin` removes. `du` honesty is
+still worth having - the template no longer reports a datadir that is 41 % files nothing reads.
+
 `cmd_template`'s own wiring of the prune is unexercised until someone re-captures the template, which
 quiesces the live stack (~20 s) and is therefore out of scope for a tooling pass - the exact command
 and the function body were run against the real template instead.
@@ -180,11 +190,14 @@ Acted on in the same landing:
 
 * `docker-compose.yml` (live surface, now authorized): the db service gained `start_interval: 1s` +
   `start_period: 60s` and `--skip-log-bin`. **Inert until the live stack is next re-stood** (a
-  `promote` or a compose recreate), because the db container is only recreated then. One follow-up the
-  change itself cannot do: the live datadir keeps its ~3.0 GB of now-unused binlog files until someone
-  removes them after that recreate - `docker exec wowmidnight-db rm -f /var/lib/mysql/binlog.*` (the
-  comment in the compose file says so too, and a later `stack.sh template` prunes them from the
-  snapshot either way).
+  promote` or a compose recreate), because the db container is only recreated then. Two follow-ups the
+  file edit cannot do, both live-data operations and therefore the user's:
+  1. the live datadir keeps its ~3.0 GB of binlogs until someone removes the files with mysqld
+     stopped - `log_bin=OFF` makes MySQL ignore them and `PURGE BINARY LOGS` *refuses* with binary
+     logging off, so it is an `rm -f /var/lib/mysql/binlog.*` against a stopped datadir, not a SQL
+     statement;
+  2. the *template* only becomes 3 GB lighter at the next `./stack.sh template` capture, which is
+     where its prune runs.
 * `stack.sh`: `--with-client` with no `--client-display` now picks `sway` when the host can seat it
   (`client_display_supported`: the `input` group and `/dev/input` - both present here, gid 994) and
   `headless` otherwise; only an explicit `--client-display sway` still dies on a missing prerequisite.
@@ -213,15 +226,33 @@ selected, and `op=key Down` moved both the highlighted row and the 3D preview to
 Knight scene) - input genuinely reaches the client under sway. The Xvfb default is not coming back:
 13 % of a core against 110 %.
 
-One friction that run found, documented rather than code-changed: **under sway the geometry gate can
-never pass**, so `shot`/`record`/`click` need `--force` every time. Two of its six checks are
-unmeasurable there by construction - sway's `get_tree` emits no `decorations` key (item 244's tri-state
-exists because arm B1 was once called exact while its pixels carried a 30-row Wine caption) and the
-client writes no `GxWindowedResolution` in this mode - and the observed JSON is
-`width/size/origin/screen` true, `undecorated_measured`/`client_reports_expected` false. The gate's
-purpose under sway is to make the caller look at the frame, which `--force` + reading the PNG does;
-weakening it would re-open B1. Stated now in `skill://wow-client-slice` and in `wow_client`'s own
-description, so no agent spends a turn discovering it.
+One friction that run found, and it is a *tooling* gap rather than a config one: **under sway the
+geometry gate can never pass**, so the default mode's observation verbs need `--force` every time. The
+observed JSON is `width_is_expected`/`size_is_expected`/`origin_is_0_0`/`screen_is_expected` all true
+and `undecorated_measured`/`client_reports_expected` false, so `exact` is false and
+`shot`/`record`/`click` refuse (`client.sh:169-186`).
+
+Both false checks are *unmeasurable*, not unmet: `undecorated_measured` requires an explicit
+`decorations: false` and **sway's `get_tree` emits no `decorations` key at all** (item 244's tri-state
+exists because arm B1 was once called exact while its pixels carried a 30-row Wine caption), and
+`client_reports_expected` wants a `GxWindowedResolution` the client only writes when it is windowed
+under a WM - in sway `GxMaximize` is honoured, so it writes none. Meanwhile the mode's *config* does
+guarantee the property the gate is asking about: `etc/sway/config.headless` sets
+`default_border none` **and** `default_floating_border none` with `border none, move position 0 0,
+resize set $res` rules for the game's app_id/class/title and for `steam_proton` (the observed title),
+which is exactly item 244's fix. So the follow-up is to teach the probe the sway-side proof - read the
+node's own `border`/`current_border_width` from the tree, and accept a missing client oracle when the
+surface *is* the output at 0,0, the same shape as the x11 `benign_crop` precedent - with its selftest
+fixtures and one client-slice run. Until then the interim answer is documented in
+`skill://wow-client-slice` and in `wow_client`'s own description: pass `--force` deliberately and read
+the frame once. Do not relax the gate without that proof - the config reassures a human, the gate has
+to convince a machine.
+
+Related, and unaffected by the gate: `enter-world` under sway has no geometry check at all and clicks a
+hard-coded (640,650) through `wlrctl` (`client.sh:623-624`). That is safe **because** the same config
+pins the window borderless at 0,0 *and* sets the output to `$res`, i.e. the click's coordinate space is
+the client area by construction - which is the other reason the probe gap above is worth closing
+properly rather than documenting forever.
 
 ## Checked, no change warranted
 
