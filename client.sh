@@ -319,6 +319,11 @@ keyinject_do() { # keyinject_do <action>... e.g. keyinject_do key k:28 sleep 300
 
 evdev_key() { # evdev_key <key name> -> keycode, or nothing when unknown
     local k="${1,,}"
+    # the `k:<evdev keycode>` form the error message advertises: keyinject speaks it verbatim, so take
+    # it here too (a slice was told to use `key k:28` and got "unknown key 'k:28'" back).
+    case "$k" in
+        k:*) k="${k#k:}" ;;
+    esac
     case "$k" in
         escape|esc) echo 1 ;; return|enter) echo 28 ;; space) echo 57 ;; tab) echo 15 ;;
         backspace) echo 14 ;; delete|del) echo 111 ;; insert) echo 110 ;;

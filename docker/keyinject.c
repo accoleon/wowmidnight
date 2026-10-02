@@ -188,19 +188,25 @@ static void tap_xkb(xkb_keycode_t code)
     send_key(code - 8, KEY_RELEASED);
 }
 
-/* The keycode of a keysym at its lowest level, plus that level's modifier mask.  `level` is the
- * 0-based libxkbcommon level; `need` is the mask xkb_keymap_key_get_mods_for_level reports. */
+/* The key that carries a keysym, plus the modifier mask its level needs.  `level` is the 0-based
+ * libxkbcommon level; `need` is the mask xkb_keymap_key_get_mods_for_level reports. */
 struct key_hit {
     xkb_keycode_t code;
     int level;
     xkb_mod_mask_t need;
 };
 
+/* The FIRST keycode (ascending) that carries the keysym wins: the main keyboard area before the
+ * keypad, and level 0 of that key before level 1.  It is deliberately not "the lowest level" - the
+ * keypad's paren keys (`<KPRN>`/`<KPPR>`, evdev 179/180, which no real keyboard has) carry the same
+ * keysyms as Shift+`9`/Shift+`0` at level 0, so preferring the lower level resolved `(` to a key wine
+ * has no scancode for and the character disappeared without a trace: `type '/run SetLFGRoles(2)'`
+ * arrived as `/run SetLFGRoles2` (measured 2026-10-01, slice `xfreeinput`), while `key shift+9` - which
+ * resolves `9` and holds Shift explicitly - produced `(`. */
 static bool key_for_keysym(xkb_keysym_t want, struct key_hit *out)
 {
     xkb_keycode_t min = xkb_keymap_min_keycode(keymap);
     xkb_keycode_t max = xkb_keymap_max_keycode(keymap);
-    bool found = false;
 
     for (xkb_keycode_t k = min; k <= max; k++) {
         int levels = xkb_keymap_num_levels_for_key(keymap, k, 0);
@@ -212,18 +218,14 @@ static bool key_for_keysym(xkb_keysym_t want, struct key_hit *out)
                     continue;
                 xkb_mod_mask_t masks[8];
                 int nm = xkb_keymap_key_get_mods_for_level(keymap, k, 0, level, masks, 8);
-                if (!found || level < out->level) {
-                    out->code = k;
-                    out->level = level;
-                    out->need = nm > 0 ? masks[0] : 0;
-                    found = true;
-                }
-                goto next_key;
+                out->code = k;
+                out->level = level;
+                out->need = nm > 0 ? masks[0] : 0;
+                return true;
             }
         }
-    next_key:;
     }
-    return found;
+    return false;
 }
 
 /* Press the candidates whose individual modifier bit the level requires, verifying with the xkb
@@ -250,6 +252,16 @@ static void press_mods_for(xkb_keysym_t want, xkb_mod_mask_t need, xkb_keycode_t
         }
         if (!bit || (need & bit) != bit)
             continue;
+        /* Already down - a chord the caller built itself holds it, say.  Pressing one keycode twice
+         * without a release between is a protocol violation, and the state already has its effect. */
+        {
+            bool held = false;
+            for (int j = 0; j < pressed_mods_n; j++)
+                if (pressed_mods[j] == hit.code)
+                    held = true;
+            if (held)
+                continue;
+        }
         xkb_state_update_key(state, hit.code, XKB_KEY_DOWN);
         send_key(hit.code - 8, KEY_PRESSED);
         pressed_mods[pressed_mods_n++] = hit.code;
@@ -270,6 +282,18 @@ static void release_mods(void)
     }
 }
 
+/* Tap a key at the level its keysym needs, pressing (and releasing) that level's modifiers around it -
+ * a real keyboard's own sequence for a shifted character.  `want` is the keysym the caller asked for
+ * (XKB_KEY_NoSymbol when the caller named the key by evdev code), and it drives press_mods_for's
+ * verification that the modifier actually produced that character. */
+static void tap_hit(struct key_hit const *hit, xkb_keysym_t want)
+{
+    if (hit->need)
+        press_mods_for(want, hit->need, hit->code);
+    tap_xkb(hit->code);
+    release_mods();
+}
+
 static void type_codepoint(uint32_t cp)
 {
     xkb_keysym_t want = xkb_utf32_to_keysym(cp);
@@ -283,10 +307,7 @@ static void type_codepoint(uint32_t cp)
         die("the keymap has no key for U+%04X (keysym %s)", cp, name);
     }
 
-    if (hit.need)
-        press_mods_for(want, hit.need, hit.code);
-    tap_xkb(hit.code);
-    release_mods();
+    tap_hit(&hit, want);
 }
 
 /* UTF-8 decoding: the CLI is UTF-8 and so is xkb_utf32_to_keysym's input. */
@@ -322,32 +343,41 @@ static uint32_t next_codepoint(const char **s)
 
 /* ------------------------------------------------------------ spec parsing */
 
-/* A spec is `k:<evdev>`, a keysym name, or a `mod+mod+key` chord. */
-static xkb_keycode_t keycode_for_spec(const char *spec)
+/* A spec is `k:<evdev>`, a keysym name, or a `mod+mod+key` chord.  Resolving one yields the key *and*
+ * the modifier level it needs, so a name like `parenleft` or `underscore` behaves like the real chord
+ * a keyboard would send (Shift+`9`, Shift+`-`) instead of tapping an unshifted key. */
+static struct key_hit hit_for_spec(const char *spec, xkb_keysym_t *want)
 {
+    struct key_hit hit;
+    *want = XKB_KEY_NoSymbol;
     if (strncmp(spec, "k:", 2) == 0) {
         char *end = NULL;
         long code = strtol(spec + 2, &end, 10);
         if (!end || *end || code <= 0 || code > 255)
             die("bad keycode '%s' (expected k:<1-255>)", spec);
-        return (xkb_keycode_t)code + 8;
+        hit.code = (xkb_keycode_t)code + 8;
+        hit.level = 0;
+        hit.need = 0;
+        return hit;
     }
     xkb_keysym_t sym = xkb_keysym_from_name(spec, XKB_KEYSYM_CASE_INSENSITIVE);
     if (sym == XKB_KEY_NoSymbol)
         die("unknown key '%s' - name an xkb keysym (Return, Up, F4, a) or k:<evdev code>", spec);
-    struct key_hit hit;
     if (!key_for_keysym(sym, &hit)) {
         char name[64];
         xkb_keysym_get_name(sym, name, sizeof(name));
         die("the keymap has no key for '%s' (keysym %s)", spec, name);
     }
-    return hit.code;
+    *want = sym;
+    return hit;
 }
 
 static void tap_spec(const char *spec)
 {
     if (!strchr(spec, '+')) {
-        tap_xkb(keycode_for_spec(spec));
+        xkb_keysym_t want;
+        struct key_hit hit = hit_for_spec(spec, &want);
+        tap_hit(&hit, want);
         return;
     }
 
@@ -376,13 +406,19 @@ static void tap_spec(const char *spec)
     xkb_keycode_t held[8];
     int held_n = 0;
     for (int i = 0; i < parts_n - 1; i++) {
-        xkb_keycode_t code = keycode_for_spec(parts[i]);
+        xkb_keysym_t ignored;
+        struct key_hit hit = hit_for_spec(parts[i], &ignored);
+        xkb_keycode_t code = hit.code;
         xkb_state_update_key(state, code, XKB_KEY_DOWN);
         send_key(code - 8, KEY_PRESSED);
         send_modifiers();
         held[held_n++] = code;
     }
-    tap_xkb(keycode_for_spec(parts[parts_n - 1]));
+    {
+        xkb_keysym_t want;
+        struct key_hit hit = hit_for_spec(parts[parts_n - 1], &want);
+        tap_hit(&hit, want);
+    }
     while (held_n > 0) {
         xkb_keycode_t code = held[--held_n];
         send_key(code - 8, KEY_RELEASED);
