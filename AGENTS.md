@@ -13,8 +13,9 @@ detail lives. The long-form version it replaced is verbatim in
 
 | need | read |
 |---|---|
-| open work + the decisions waiting on you | [`ROADMAP.md`](ROADMAP.md) |
-| delivered items (same item numbers) | [`ROADMAP-done.md`](ROADMAP-done.md) |
+| open work + the decisions waiting on you | [`ROADMAP.md`](ROADMAP.md) — generated from the master |
+| delivered items (same item numbers) | [`ROADMAP-done.md`](ROADMAP-done.md) — generated |
+| the roadmap master, its vocabulary and the one `roadmap` CLI | [`docs/roadmap-format.md`](docs/roadmap-format.md), `roadmap/items.jsonl`, `tools/roadmap/` |
 | how a decision was reached — narrative, measurements, verbatim answers | [`docs/history/`](docs/history/) |
 | build/run/verify, GM console | [`docs/operations.md`](docs/operations.md) |
 | the decision-digest format (user preference) | [`docs/decision-digest.md`](docs/decision-digest.md) |
@@ -26,7 +27,7 @@ detail lives. The long-form version it replaced is verbatim in
 
 Skills (`read skill://<name>`, files `.omp/skills/*/SKILL.md`): `wow-bot-framework`, `wow-bot-config`,
 `wow-bot-commands`, `wow-bot-goals-questing`, `wow-packaging`, `wow-self-updating`, `wow-sql-fixes`,
-`wow-history-issues`, `wow-client-slice`, `wow-rotation-dsl`, `wow-patch-review`.
+`wow-history-issues`, `wow-client-slice`, `wow-rotation-dsl`, `wow-patch-review`, `wow-roadmap`.
 
 **`bot_rotations_dsl/` is the authored source of the rotations** (user steering 2026-09-30): one
 `<strategy>/<spec>_<slug>.dsl` per `bot_rotation_strategies` row; the grammar is the executable
@@ -142,5 +143,6 @@ Full set (build/deploy, DB, bot state, the quest-defect ledger, GM console):
 - **Ask the user with the decision digest**: every choice needing their call is a batched question
   digest (10 per round, options with the tradeoff, recommended marked, answers recorded **verbatim**
   immediately), never prose buried in a report — [`docs/decision-digest.md`](docs/decision-digest.md).
-- **Reading order for a new task:** this contract → `ROADMAP.md` for what is open → the skill for the
-  subsystem → `docs/operations.md` / `docs/traps.md` when running or debugging.
+- **Reading order for a new task:** this contract → `roadmap list` (or the generated `ROADMAP.md`) for
+  what is open → the skill for the subsystem → `docs/operations.md` / `docs/traps.md` when running or
+  debugging.
