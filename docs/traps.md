@@ -286,9 +286,28 @@ Everything else — every date, measurement and trap — is the original text. E
   Verified from a client session (the console bypasses RBAC, so only a client answers it): with
   `(1,1004,granted=1)` `.bots list` answered with the bot table, with `(1,1017,granted=0)` `.bots strategy`
   vanished from the client's visible subcommand list, and flipping 1004 to `granted=0` removed `.bots
-  list` again - the same-id flip that proves the account row is what the client's check reads. Open
-  follow-up (ROADMAP item 313): that session's *effective* set was 10 of the 18 the role links, and it
-  shifted between sessions (`bots list` present without `bots invite`, then the reverse).
+  list` again - the same-id flip that proves the account row is what the client's check reads.
+  * **The "10 of 18, and it shifted" that session reported was an observation artifact, not a shortfall**
+    (2026-10-02, item 313; slice `rbac313`, commit `185969adb3`, evidence
+    `trinitycore/docs/evidence/rbac313/EVIDENCE.md`). With `Logger.rbac=2` on, all four account-1 logins -
+    two clean world sockets, the `(1,1004,granted=1)` + `(1,1017,granted=0)` arm, and one after
+    `.reload rbac` - expanded to the **same 699-id granted set containing all 18** ids 1000-1017 (and an
+    empty denied expansion; the arm's revoked expansion is exactly `{1017}`), byte-identical across the
+    runs. The rbac303 slice had `Logger.rbac` **off** (undefined → falls back to
+    `Log::GetLoggerByType` → `Logger.root=5`, so every `RBACData::ExpandPermissions: Expanded: …` DEBUG
+    line was dropped), and its client's chat frame showed only ~13 of the subcommand list's 19 lines - so
+    the "10" and the per-login "shift" were two partial windows over one complete, alphabetical list.
+    `SendCommandHelp` prints `ChatCommandNode::_subCommands` in `std::map` order, so a scrolled frame
+    hides a **prefix** (that session's missing `create/chromietime/dungeon/gear/goal/invite`).
+  * **RBAC loads per world *socket*, not per character login** (same run): `WorldSession` caches
+    `_RBACData` (`WorldSession.cpp:1500`; created at `WorldSocket.cpp:852`), a character logout/login
+    reuses it, and `RBACData::LoadFromDB` re-reads `rbac_account_permissions` only on a fresh socket or
+    after `.reload rbac` (`World::ReloadRBAC` → `InvalidateRBACData`). A DB row edited mid-session is
+    therefore not visible to that session - the "shifts between sessions" half of item 313 was this
+    cache plus the changed rows between the rbac303 screenshots. Watch the cost when turning the logger
+    on: `WorldSession::HasPermission` logs neither the permission id nor its **result**
+    (`WorldSession.cpp:1504`), so `Logger.rbac=2` answers "what is the set" but not "which check
+    decided", and it flooded ~6 000 lines in ~15 min.
 - **The evidence archive survives `stack.sh rm --all` by a predicate, not by its name** (2026-09-30).
   `stacks/evidence-archive-20260930/` is skipped by both `orphan_stack_dirs` and the `rm --all` walk
   because it has **no top-level `.env`, `configs/` or `mysql/`** — those two predicates are the whole
