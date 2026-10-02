@@ -88,9 +88,10 @@ docker exec <slice>-client sh -c 'fuser -v /dev/input/event* 2>&1 || true'
   hole. `etc/udev/rules.d/99-wowmidnight-dotool-input.rules` (the `LIBINPUT_IGNORE_DEVICE`/`ID_SEAT`
   template that was going to contain uinput) is deleted with this change: there is no uinput device to
   contain any more.
-* A host rule installed on 2026-09-29 at `/etc/udev/rules.d/99-wowmidnight-dotool-test.rules` is
-  **outside the repository** and matches a device that no longer exists; removing it is an operator
-  action (`sudo rm … && sudo udevadm control --reload`).
+* A host rule installed on 2026-09-29 at `/etc/udev/rules.d/99-wowmidnight-dotool-test.rules` was
+  **outside the repository** and matched a device that no longer exists. It was **removed on 2026-10-02**
+  (`sudo rm … && sudo udevadm control --reload`), so `/etc/udev/rules.d/` holds no wowmidnight rule and
+  the isolation described here is complete on the host as well as in the containers.
 * `wtype` is not a substitute for `keyinject`: it uploads a synthetic, positionally renumbered keymap,
   so wine's `key2scan` reads the wrong numbers.
 * A client that never gets a frame is a *renderer* problem (`GBM_BACKENDS_PATH`), not input -

@@ -442,6 +442,8 @@ removed with the command in §7.1 once the design is decided.
   by this work (no root available to remove it). Remove with
   `sudo rm /etc/udev/rules.d/99-wowmidnight-dotool-test.rules && sudo udevadm control --reload`, and install the
   template only together with the container-side change.
+  **Update 2026-10-02:** the rule was removed by the operator; no wowmidnight udev rule exists on this host
+  any more.
 * No `dotool` device exists on the host at the time of writing: `grep -c dotool /proc/bus/input/devices` → `0`
   (the live `wow-dotoolseal-client` slice's `dotoold` is a zombie, so its devices are gone).
 * `fuser -v /dev/input/event*` shows only two `winedevice.exe` holders of `event5` (a container process holding a

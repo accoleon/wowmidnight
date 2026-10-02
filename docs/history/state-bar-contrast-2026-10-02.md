@@ -92,6 +92,11 @@ Landed in the root repo, at the one point every slice passes through:
   next launch, and a slice's client tree is a reflinked copy, so the write never reaches the base
   tree the human's own client may use — which is why the base trees were deliberately **left alone**:
   the tooling owns the *test* client's neutrality, not the user's own setting.
+  The `60` itself reads as addon drift rather than a preference, which is the argument for forcing the
+  value at launch instead of trusting the tree: `EllesmereUI_PartyMode.lua` raises `contrast` by 14 while
+  its dim-lights mode is on (`SetCVar("contrast", savedContrast + 14)`) and restores the saved value on
+  exit, and the account's saved variables carry `["Contrast"] = "60"` — so any client killed (or still
+  running) with that mode on persists the raised value, and a *live* client can re-acquire it mid-run.
 * **`read-state.py` annotates the failure**: a version of `0` is not a version any encoder wrote, so
   the decoder now appends the cause to its error (`… no encoder ever wrote 0: check that the client
   renders neutrally (WoW's \`Contrast\` must be 50, not 60; item 330)`). Host-side check: a

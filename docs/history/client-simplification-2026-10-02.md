@@ -85,13 +85,20 @@ delete the bridge).
 ## An incident the guard suite caused (item 329)
 
 Running `bash framework/tests/guards-fixes.sh` with a clean `/tmp` made the **real root repo** receive a
-commit: `guards-fixes.sh:30-31` does `FIX="$(mktemp -d "$BASE/fixes.XXXXXX")"` without creating `$BASE`,
+commit: `guards-fixes.sh` does `FIX="$(mktemp -d "$BASE/fixes.XXXXXX")"` without creating `$BASE` (line
+numbers below are as they were *before* the fix, which added ten lines: the mktemp is now `:35` with the
+`mkdir -p "$BASE"` at `:31` and the fail-closed non-empty check at `:36`),
 so on a clean `/tmp` `mktemp` fails, `$FIX` is empty, the fixture's `cd`s fail — and `set -uo pipefail`
 (no `-e`) lets the following `git` calls run in the *real* repo. Result: `537c55f "bots: conflicting r1"`
-adding `r1.txt` (the text of `guards-fixes.sh:160`), committed on top of `36204d2`. It was found by
+adding `r1.txt` (the text of the `bots: conflicting r1` step, `:160` then - `:170` now), committed on top of `36204d2`. It was found by
 `git log` (a commit is invisible to `git status`), undone with `git reset --mixed HEAD~1` + `rm r1.txt`
-(the 20 uncommitted client edits were untouched — every fixture step names its files), and the repo is
-back at `36204d2`. With `$BASE` created the same suite runs **108 passed / 18 failed**, and every failure
+(the 20 uncommitted client edits were untouched, and the hazard was wider than one stray commit: the step
+that escaped into the real repo is the one that names its file — `guards-fixes.sh:170`'s `git add r1.txt`
+— while the fixture's `git add -A && git commit` steps sit inside `( cd "$root" || exit 1` subshells whose
+`$root` is built from `$FIX` (`$FIX/A/root`, `$FIX/B/root`, …), so an empty `$FIX` would have had them
+`mkdir -p` and commit under `/A`, `/B`, `/D`, `/E`, `/F`, as root. The fail-closed `$FIX` closes both, not
+any care taken by the steps), and the repo is back at `36204d2`. With `$BASE` created the same suite runs
+**108 passed / 18 failed**, and every failure
 is the fixture root lacking `tools/stack/readiness.sh` (the guard's shared readiness gate) — so sections
 B/E of that suite are pre-existing broken; section C (`client.sh`'s `stacks/active/<slice>` routing, the
 part this change touches) is 15/15 green. Item 329 carries both fixture defects.

@@ -65,6 +65,14 @@ record is these blocks plus the verbatim archive.
 Ordered by priority; `delivered so far` names the half that already exists (its detail row is in
 [`ROADMAP-done.md`](ROADMAP-done.md)).
 
+**Removed after delivery — a row below may still describe it.** Item 328 (2026-10-02) deleted the
+*pointer* surface — `client.sh click`/`queue-shot`, `tools/client-testing/lfg-queue-shot.sh`,
+`/state/input.fifo`, the `watch` relay, the `display`/`geometry` ops — because an absolute click can never
+land on the container-local compositor; that is why item 326 is parked *off a deleted path* rather than
+off a latent one, and why the LFG click oracles of items 243/321/322 are keyboard-only now. Item 243's bar
+itself is live again as of item 330, and item 325's one host-side leftover (the 2026-09-29 udev rule) was
+removed by the operator on 2026-10-02 (`docs/client-input-isolation.md` now reads clean).
+
 | # | status | what is left | delivered so far | L |
 |---|---|---|---|---|
 | 209 | open | the core's own exit is still a no-op | — | L162 |

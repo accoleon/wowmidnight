@@ -368,7 +368,12 @@ Everything else — every date, measurement and trap — is the original text. E
   launch, exactly as it forces `GxMaximize 1`, so a slice whose tree predates this is repaired by its
   next launch.  When a capture shows an *unexplained* dark-value shift, measure a known ramp before
   suspecting the capture path — the bar's saturated magic cells survive a transform and will mislead
-  you.  Evidence: `docs/history/state-bar-contrast-2026-10-02.md`; branch `slice/bargamma`
+  you.  Where the 60 comes from: an addon, not a preference —
+  `client/_retail_/Interface/AddOns/EllesmereUI/EllesmereUI_PartyMode.lua` does
+  `SetCVar("contrast", savedContrast + 14)` while its dim-lights mode is on and restores the saved value on
+  exit, and the account's own saved variables carry `["Contrast"] = "60"` — one consistent origin.  Treat a
+  raised `Contrast` as drift a *running* client can re-acquire (a slice is immune: its launch parks
+  third-party addons), never as a setting to preserve.  Evidence: `docs/history/state-bar-contrast-2026-10-02.md`; branch `slice/bargamma`
   (`evidence/state-bar-contrast-2026-10-02/README.md` + the 30×1 PPM strips).
 - **Packet noise is suppressed, not absent:** bot sessions never receive packets, so code depending on
   a client ack (the `SMSG_CONNECT_TO`/`CMSG_RESUME_COMMS` handshake) is bypassed — the login path is
