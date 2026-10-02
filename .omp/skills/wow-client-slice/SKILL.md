@@ -84,20 +84,24 @@ check the screen's state first (`./client.sh <name> shot`). `enter-world` theref
 A captured cursor sprite is **not** the app's cursor: a Wayland client supplies a cursor *surface*
 (`wl_pointer.set_cursor`) and the compositor draws it at the compositor's own pointer position, so
 `grim`'s sprite only restates where `client-inputd` put the pointer. The app-side oracle is the addon's
-`/wth` probes (`GetCursorPosition()`, `IsMouseOver()`).
+`/wth queue` **`cursor oracle`** line: after `click X Y` it must read back `GetCursorPosition()` as
+`X, Y` in the screen pair it prints (the UI y is bottom-up, which the line already converts).
 
 **In the world the UI space is not the surface space - and the in-world case has not been cleanly
 tested.** The client's UI is **1365.33×768** against a 1280×720 surface (ratio **0.9375**), and in-world
 `GetCursorPosition()` is *relative* and does not track `move_abs`. That conversion is already
 implemented and self-reporting: the addon's `queue` probe prints every candidate frame as
-`screen=x1,y1-x2,y2 centre=..,.. factor=..` in the space `client.sh click` takes, plus `IsMouseOver()`
-and whether a callable `JoinLFG`/`OnClick` exists (`tools/client-testing/addons/WowTestHarness/
-Modules/LFG.lua`) - read its numbers instead of recomputing the factor by hand (slice `queuepath`
-measured the naive UI-unit reading 6.7% off: Find Group "at (409,528)" where `IsMouseOver()` was true
-at (383,495), exactly ×0.9375). The last in-world attempt proved nothing: `queue-shot` on the sway path
-(Find Group (383,496)) ran before **both** fixed defects - the unwritable fifo made every click a
-no-op, and `type` dropped the `(`/`)` of the driver's own panel-opening
-`lua '/run ... ToggleLFDParentFrame()'` - so the panel may never have opened. Retry the driver with the
+`screen=x1,y1-x2,y2 centre=..,.. factor=..` in the space `client.sh click` takes, plus the `cursor
+oracle` read-back and an entry-point probe of whether a callable `JoinLFG`/`OnClick` exists
+(`tools/client-testing/addons/WowTestHarness/Modules/LFG.lua`: the frame lines at `:670-673`, the
+entry points at `:706-726`, the cursor line at `:776-781`) - read its numbers instead of recomputing the
+factor by hand (slice `queuepath` measured the naive UI-unit reading 6.7% off: its `IsMouseOver()` sweep
+was true at (383,495) where the conversion named Find Group "at (409,528)", exactly ×0.9375). The last
+in-world attempt proved nothing: `queue-shot` on the sway path
+(Find Group (383,496)) ran with the fifo unwritable in its first phase (12 attempts died with EACCES)
+and with `type` dropping `(`/`)` throughout, which turns the driver's own panel-opening
+`lua '/run ... ToggleLFDParentFrame()'` into invalid Lua - so the panel was never opened unless a later
+phase happened to. Retry the driver with the
 addon's reported centres (item 326) before concluding anything about in-world clicks; note too that item
 321's `CMSG_DF_JOIN` - the only join in this repo - came from that slice's **X11** arm
 (`docs/history/client-shot-speed-2026-10-01.md`: "X11 click/screenshot probing 253 s"), so it is not

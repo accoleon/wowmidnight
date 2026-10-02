@@ -366,12 +366,14 @@ Everything else — every date, measurement and trap — is the original text. E
   spaces differ — the client's UI is **1365.33×768** against a 1280×720 surface (ratio **0.9375**) and
   in-world `GetCursorPosition()` is *relative* and does not track `move_abs` — but do not hand-compute
   the conversion: the addon's `/wth queue` probe reports every candidate frame's `screen=`/`centre=` in
-  the space `client.sh click` takes, its `factor=`, `IsMouseOver()`, and whether a callable
-  `JoinLFG`/`OnClick` exists (`tools/client-testing/addons/WowTestHarness/Modules/LFG.lua`; slice
-  `queuepath` measured naive UI-unit reading 6.7 % off). And the in-world *negative* on this path proved
-  nothing: the one `queue-shot` arm that clicked Find Group (383,496) ran while the fifo was unwritable
-  **and** while `type` dropped `(`, so its own panel-opening `/run ... ToggleLFDParentFrame()` never
-  ran — item 326 is that retry. A captured cursor sprite is not evidence either: a Wayland client
+  the space `client.sh click` takes, its `factor=`, its `cursor oracle` read-back (`GetCursorPosition()`
+  as UI → screen, y flipped: after a `click X Y` the line must read (X,Y), `LFG.lua:776-781`) and an
+  entry-point probe of whether a callable `JoinLFG`/`OnClick` exists (`:706-726`) - all in
+  `tools/client-testing/addons/WowTestHarness/Modules/LFG.lua`; slice `queuepath` measured naive UI-unit
+  reading 6.7 % off. And the in-world *negative* on this path proved nothing: its first phase could not
+  even write the fifo, and `type` dropped `(` in every phase, so the same driver's panel-opening
+  `/run ... ToggleLFDParentFrame()` never opened the panel the click was aimed at — item 326 is that
+  retry. A captured cursor sprite is not evidence either: a Wayland client
   supplies a cursor *surface* and the compositor draws it at the compositor's pointer position, so the
   sprite only restates where the injection put the pointer. `client.sh key k:42 k:10` is **two taps**,
   not a chord: the chord form is `key shift+9` (one `keyinject` spec, `k:42+k:10`).

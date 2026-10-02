@@ -85,14 +85,17 @@ activate the drawn button, and what failed was the screen's state. The measureme
 conclusion drawn from them does not.*
 
 *And the in-world negative in the paragraph above - Find Group at (383,496), no `CMSG_DF_JOIN` - carries
-no information either, because it was taken before **both** defects were fixed: the fifo was
-`root:root 0600` (so that click ran with `Permission denied`), and `type` dropped every `(`/`)` (so the
-driver's own `lua '/run if not PVEFrame:IsShown() then ToggleLFDParentFrame() end'` -
-`tools/client-testing/lfg-queue-shot.sh:169`, its first action - never opened the panel, and the click
-went into the world). Item 326 owns the retry, with the addon's `screen=`/`centre=`/`IsMouseOver()`
-report as the coordinate oracle rather than this file's hand-measured defaults. Nor is item 321's
-`CMSG_DF_JOIN` a counter-oracle for this path: that slice's LFG arm is booked as X11 probing
-(`docs/history/client-shot-speed-2026-10-01.md:21`, "X11 click/screenshot probing 253 s").*
+no information either. Its first phase could not write the fifo at all (the 12 `queue-shot` attempts
+died with `Permission denied` against the `root:root 0600` node, before the chown fix), and in **every**
+phase `type` dropped every `(`/`)`, so the driver's own first action,
+`lua '/run if not PVEFrame:IsShown() then ToggleLFDParentFrame() end'`
+(`tools/client-testing/lfg-queue-shot.sh:169`), arrived as invalid Lua and the panel it opens was never
+opened - a click then lands in the world whichever phase it was in. Item 326 owns the retry, with the
+addon's own `/wth queue` report as the coordinate oracle (its frame lines carry `screen=`/`centre=` and
+the `factor=`, and its `cursor oracle` line reads the client's pointer back) rather than this file's
+hand-measured defaults. Nor is item 321's `CMSG_DF_JOIN` a counter-oracle for this path: that slice's
+LFG arm is booked as X11 probing (`docs/history/client-shot-speed-2026-10-01.md:21`, "X11
+click/screenshot probing 253 s").*
 
 Two traps worth knowing:
 
@@ -135,13 +138,16 @@ The same run also measured the coordinate spaces, which is what the in-world cas
 the client's UI is **1365.33x768** against a **1280x720** surface (ratio **0.9375**), and in-world
 `GetCursorPosition()` is *relative* and does not track `move_abs`. That conversion already exists in
 the addon: `LFG.lua`'s `queue` probe prints each candidate frame as `screen=x1,y1-x2,y2 centre=..,.. 
-factor=..` in the space `client.sh click` takes, plus `IsMouseOver()` and whether a callable
-`JoinLFG`/`OnClick` exists (`:596-604` records the slice `queuepath` measurement: the naive UI-unit
-reading named Find Group "at (409,528)" where `IsMouseOver()` was true at (383,495), exactly x0.9375) -
-so the in-world arm should read those numbers, not a hand-computed factor. Addon frames parented to
-`UIParent` cannot be shown on the glue screen at all. Item 326 is therefore narrowed to the in-world UI
-(the LFG panel), which has never been driven on this path with both defects fixed; the glue-screen click
-is proven, `enter-world`'s fallback is unaffected, and the camera drag remains the cheap pointer oracle.
+factor=..` in the space `client.sh click` takes, plus a **`cursor oracle`** line - `GetCursorPosition()`
+in UI units converted to screen with the y flipped, so after a `click X Y` the line must read back
+(X,Y) (`:776-781`) - and an entry-point probe of whether a callable `JoinLFG`/`OnClick` exists
+(`:706-726`). The comment at `:600` records the slice `queuepath` measurement that made the conversion
+a *measured* fact: the naive UI-unit reading named Find Group "at (409,528)" where that slice's
+`IsMouseOver()` sweep was true at (383,495), exactly x0.9375. So the in-world arm should read those
+numbers, not a hand-computed factor. Addon frames parented to `UIParent` cannot be shown on the glue
+screen at all. Item 326 is therefore narrowed to the in-world UI (the LFG panel), which has never been
+driven on this path with both defects fixed; the glue-screen click is proven, `enter-world`'s fallback
+is unaffected, and the camera drag remains the cheap pointer oracle.
 
 ## Item 323's residual live observations (item 327)
 
