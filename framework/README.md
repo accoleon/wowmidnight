@@ -104,7 +104,7 @@ it writes. What it refuses, on both entry points:
 |export in sync (`promotion` only)|the bundle is missing, or names a different commit than `bots` — promotion hands the framework to the live stack, so the shipped state must be recoverable from the repository alone. A bare *build* may compile a committed `bots` revision without publishing; this is the hand-off's invariant, and `publish` is the fix|
 |tree|`trinitycore/` has uncommitted changes (the build and the merge read it)|
 |live surface|`configs/*.conf`, `docker-compose.yml`, `trinitycore/` or `local_sql_fixes/{world,characters}/` are dirty — every other stray is warned, not refused|
-|slice (integration)|a target branch is in flight (a worktree, a dirty worktree, or a running stack), already integrated (`git cherry` shows nothing ahead), or unknown|
+|slice (integration)|a target branch is in flight (a worktree, a dirty worktree, or a running stack), already integrated (`git cherry` shows nothing ahead), stale (some commits already in `bots` by patch-id — cut before a rebase of `bots`, so a replay of `git rev-list bots..<branch>` would re-apply the old lineage; a blocker when named, a warning otherwise), or unknown|
 |conf|a config key the code reads is unset in `configs/worldserver.conf` (the `Missing name …` per-read WARN) — the scan prints the lines, never edits the file|
 |migrations|a `sql/updates/<db>/master` (or `sql/custom/<db>`) id is not newer than the newest applied row — the updater skips it *silently* and it can crash-loop the worldserver|
 |mount|`docker-compose.yml` does not mount `./trinitycore/sql` at `/home/circleci/project/sql`|
@@ -204,9 +204,11 @@ The other verbs in the loop:
   a stale base cannot be written at all.
 - `./framework/work.sh integrate [branch...]` — replay slice branches onto `bots`
   and publish. With no names it replays the **ready** branches only (never every
-  `slice/*`); a named branch that is in flight or already integrated is refused,
-  because re-applying an integrated branch stops on the first empty pick and
-  leaves the tree mid-`cherry-pick`.
+  `slice/*`); a named branch that is in flight, already integrated or stale is
+  refused, because re-applying an integrated branch stops on the first empty pick
+  and leaves the tree mid-`cherry-pick` — and a stale branch replays the whole
+  pre-rebase lineage instead of its own work (rebase it onto `bots` first; the
+  refusal prints the exact `git rebase --onto`).
 - `./framework/work.sh promote [--check]` — rebuild the image and re-stand the
   live stack, after the promotion gates above pass (and re-checked immediately
   before the rebuild).

@@ -426,7 +426,8 @@ integrate)
     rm -f "$targets_file"
     [ "${#order[@]}" -gt 0 ] || {
         log "Nothing to integrate"
-        info "no ready slice/* branch: every branch is in flight or already contained in $BRANCH"
+        info "no ready slice/* branch: every branch is stale, in flight or already contained in $BRANCH"
+        info "(a stale base is the warning above - rebase it onto $BRANCH before integrating)"
         info "name one explicitly to force it (./framework/work.sh integrate slice/<name>)"
         exit 0
     }

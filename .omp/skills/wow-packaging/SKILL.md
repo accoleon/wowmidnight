@@ -26,7 +26,8 @@ against, so any host holding an upstream clone can fetch it and nothing else is 
   kept), `log` is the framework's `git log --oneline`, `help` prints the header above.
 - **The two workflows have tools now — use them instead of calling `framework/work.sh integrate|promote` by
   hand.** `wow_framework`'s `integration` concern (`.omp/tools/lib/framework/wow_integration.ts`): `report` classifies every `slice/*`
-  branch (ready / in flight / already in `bots`), prints the commits an `integrate` would replay, the
+  branch (ready / stale / in flight / already in `bots` - `stale` was cut before a rebase of `bots`, so a
+  replay would re-apply the old lineage; rebase it onto `bots` first), prints the commits an `integrate` would replay, the
   outer repo's stray writes (classified), and the branch tip + the bundle sha + whether the bundle is
   in sync with the branch + the `framework/work.sh check` line; `check` adds a verdict; `integrate`
   replays the *ready* branches (never every branch, which is `framework/work.sh`'s own default) and verifies

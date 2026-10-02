@@ -12,6 +12,12 @@
  *   * **an already-integrated branch** - `git cherry -v bots <branch>` shows nothing ahead, so replaying
  *     it would re-apply commits already in `bots`, stop on the first empty pick and leave `trinitycore/`
  *     mid-`cherry-pick` (CHERRY_PICK_HEAD);
+ *   * **a stale base** - `git cherry -v bots <branch>` marks some commits `+` (the slice's own work) and
+ *     others `-` (already in `bots` by patch-id), which means the branch was cut before a rebase of `bots`.
+ *     The guard used to count only the `+` commits while `work.sh integrate` replays
+ *     `git rev-list bots..<branch>` - 2026-10-02 that was 1 commit vs 322, and the replay died on the
+ *     framework's own first commit. Now a new `stale` state (blocker when the branch is named, warning
+ *     otherwise) refuses it and names the `git rebase --onto` that moves it back onto `bots`;
  *   * **a leaked live-surface write** - the outer repo's `git status --porcelain` split into the two
  *     classes that matter: `configs/*.conf` (bind-mounted into the live worldserver; the 2026-09-29
  *     `Bot.Dungeon.Wipe*` leak), `docker-compose.yml`, `trinitycore/` and `local_sql_fixes/{world,characters}/`
@@ -54,6 +60,7 @@ type GuardPayload = {
   targets?: string[];
   unknown?: string[];
   ready?: string[];
+  stale?: string[];
   inFlight?: string[];
   integrated?: string[];
   strays?: string[];
@@ -87,8 +94,9 @@ const factory: CustomToolFactory = (pi) => {
       "Replay finished `slice/*` branches onto `bots` and re-export the framework bundle " +
       "(`framework/work.sh integrate`), with the checks that stop this repo's recurring failures. " +
       "Those checks live in ONE implementation, `framework/lib/guards.mjs`, which the direct CLI runs as " +
-      "well. `report` (the default) classifies every slice branch (ready / in flight / already in bots, " +
-      "from `git cherry -v bots <branch>`), prints the commits an integrate would replay, the outer " +
+      "well. `report` (the default) classifies every slice branch (ready, stale, in flight or already in " +
+      "bots, from `git cherry -v bots <branch>` - `stale` is a base cut before a rebase of `bots`, so a " +
+      "replay would re-apply the old lineage), prints the commits an integrate would replay, the outer " +
       "repo's `git status --porcelain` (live-surface strays - `configs/*.conf`, `docker-compose.yml`, " +
       "`trinitycore/`, `local_sql_fixes/{world,characters}/` - block; other strays are warned) and the " +
       "framework state (`bots` vs origin/master, the published bundle, and whether the bundle is based on " +
@@ -154,6 +162,7 @@ const factory: CustomToolFactory = (pi) => {
         targets,
         unknown: p.unknown ?? [],
         ready: p.ready ?? [],
+        stale: p.stale ?? [],
         inFlight: p.inFlight ?? [],
         integrated: p.integrated ?? [],
         framework: p.framework,

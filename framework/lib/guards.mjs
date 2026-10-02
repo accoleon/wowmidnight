@@ -43,6 +43,13 @@
  *       * an already-integrated branch - `git cherry -v bots <branch>` shows nothing ahead, so replaying
  *         it would re-apply commits already in `bots`, stop on the first empty pick and leave
  *         `trinitycore/` mid-cherry-pick (CHERRY_PICK_HEAD);
+ *       * a STALE base - `git cherry -v bots <branch>` marks some commits `+` (the slice's own work) and
+ *         others `-` (already in `bots` by patch-id), which means the branch was cut before a rebase of
+ *         `bots` and its base is no longer an ancestor. `work.sh integrate` replays
+ *         `git rev-list bots..<branch>`, so it would re-apply that whole old lineage (measured 2026-10-02:
+ *         322 commits for a 1-commit slice, dying on the framework's own first commit). Rebase it onto
+ *         `bots` first - `stale` is a blocker when the branch is named, and a warning otherwise (every
+ *         slice branch goes stale on an upstream rebase, and a routinely-true refusal gets worked around);
  *       * a leaked live-surface write in the *outer* repo - `configs/*.conf` is bind-mounted into the
  *         live worldserver (2026-09-29: a slice agent wrote `Bot.Dungeon.Wipe*` into the live conf and a
  *         `git add -A` records commit swept it in), `docker-compose.yml` defines that stack, and
@@ -285,11 +292,20 @@ export function worktreesFrom(porcelain) {
   return map;
 }
 
-/** `git cherry -v` output -> { pending, subjects } (a `-` line is already in the other branch). */
+/**
+ * `git cherry -v` output -> { rows, pending, subjects }. The rows are `git rev-list <other>..<branch>`
+ * annotated: `+` means the patch is NOT in the other branch (the slice's own work), `-` means it already
+ * IS. `pending` is the `+` count, so `rows - pending` is exactly how many commits a replay of
+ * `git rev-list <other>..<branch>` would re-apply.
+ */
 export function cherriesFrom(out) {
   const rows = lines(out).filter((l) => l.startsWith("+") || l.startsWith("-"));
   const pending = rows.filter((l) => l.startsWith("+"));
-  return { rows: rows.length, subjects: pending.map((l) => l.split(/\s+/).slice(2).join(" ").trim()) };
+  return {
+    rows: rows.length,
+    pending: pending.length,
+    subjects: pending.map((l) => l.split(/\s+/).slice(2).join(" ").trim()),
+  };
 }
 
 /** Which keys the code reads are unset in the live conf (the `Missing name …` WARN trap). */
@@ -505,6 +521,11 @@ export async function integrationSnapshot(runner) {
     const short = name.startsWith(cfg.slicePrefix) ? name.slice(cfg.slicePrefix.length) : name;
     const cherry = cherries[i];
     const pending = cherry.subjects.length;
+    // `+` and `-` together mean the branch was cut before a rebase of `bots`: its base is not an ancestor
+    // any more, so `git rev-list bots..<branch>` (what `work.sh integrate` replays) is the whole old
+    // lineage, not the slice's work. 2026-10-02: 11 such branches, 322 commits each, and the replay died
+    // on `Bots: server-side player bot framework (initial login milestone)`; only 1-2 commits were real.
+    const alreadyPresent = cherry.rows - pending;
     const worktree = worktrees.get(name) ?? null;
     const worktreeDirty = worktree
       ? lines(runner.run("git", ["-C", worktree, "status", "--porcelain"]).out).length > 0
@@ -529,7 +550,11 @@ export async function integrationSnapshot(runner) {
         ? `no commit ahead of ${cfg.branch} (${cherry.rows} already contained by patch-id)`
         : `no commit ahead of ${cfg.branch} (the branch is an ancestor of ${cfg.branch})`;
     }
-    slices.push({ name, short, pending, subjects: cherry.subjects, worktree, worktreeDirty, stack, state, why });
+    else if (alreadyPresent > 0) {
+      state = "stale";
+      why = `${pending} commit(s) ahead, but ${alreadyPresent} of its ${cherry.rows} commits are already in ${cfg.branch} by patch-id - it was cut before a rebase of ${cfg.branch}, so a replay of git rev-list ${cfg.branch}..${name} would re-apply that whole lineage`;
+    }
+    slices.push({ name, short, pending, alreadyPresent, subjects: cherry.subjects, worktree, worktreeDirty, stack, state, why });
   }
 
   const framework = {
@@ -610,6 +635,15 @@ export function integrationGuards(d, targets, cfg = DEFAULTS) {
       blockers.push(
         `${s.name} has nothing to replay (${s.why}) - replaying it would re-apply commits already in ${cfg.branch} and leave the tree mid-\`cherry-pick\`; if the slice has new work, commit it and push the branch past ${cfg.branch}, then retry`,
       );
+    else if (s.state === "stale")
+      // The guard and the replay disagreed here (2026-10-02): the guard counted 1 patch-unique commit
+      // while `work.sh integrate`'s `git rev-list bots..<branch>` held 322, and the replay died on
+      // `Bots: server-side player bot framework (initial login milestone)`. `git rebase` drops the commits
+      // whose patch is already in the new base, so `--onto` from the merge-base rebases exactly the
+      // slice's own work onto `bots` - the same move that unblocked the 11 branches.
+      blockers.push(
+        `${s.name} has a stale base: ${s.why} - rebase it onto ${cfg.branch} before integrating, because a replay as-is would re-apply the old lineage and die mid-\`cherry-pick\`: \`git -C ${cfg.tree} rebase --onto ${cfg.branch} $(git -C ${cfg.tree} merge-base ${cfg.branch} ${s.name}) ${s.name}\`, then retry`,
+      );
   }
 
   const other = d.strays.filter((s) => !s.live);
@@ -629,14 +663,17 @@ export function integrationGuards(d, targets, cfg = DEFAULTS) {
 export function renderIntegration(d, guards, { diagnostics = false, targets = null } = {}) {
   const cfg = DEFAULTS;
   const ready = d.slices.filter((s) => s.state === "ready");
+  const stale = d.slices.filter((s) => s.state === "stale");
   const inFlight = d.slices.filter((s) => s.state === "in-flight");
   const integrated = d.slices.filter((s) => s.state === "integrated");
   const liveStrays = d.strays.filter((s) => s.live);
   const out = [];
 
   out.push(
-    `slices   : ${d.slices.length} (${ready.length} ready, ${inFlight.length} in flight, ${integrated.length} integrated)`,
+    `slices   : ${d.slices.length} (${ready.length} ready, ${stale.length} stale, ${inFlight.length} in flight, ${integrated.length} integrated)`,
   );
+  if (stale.length)
+    out.push(`           stale: ${stale.map((s) => `${s.name} (${s.why})`).join("; ")}`);
   if (inFlight.length)
     out.push(`           in flight: ${inFlight.map((s) => `${s.name} (${s.why})`).join("; ")}`);
   if (targets)
@@ -653,13 +690,20 @@ export function renderIntegration(d, guards, { diagnostics = false, targets = nu
   if (diagnostics) {
     out.push("", "=== slice branches ===");
     if (!d.slices.length) out.push("  (none - no slice/* branch exists)");
-    for (const s of [...ready, ...inFlight, ...integrated]) {
-      const tag = s.state === "ready" ? "ready     " : s.state === "in-flight" ? "in-flight " : "integrated";
+    for (const s of [...ready, ...stale, ...inFlight, ...integrated]) {
+      const tag =
+        s.state === "ready"
+          ? "ready     "
+          : s.state === "stale"
+            ? "stale     "
+            : s.state === "in-flight"
+              ? "in-flight "
+              : "integrated";
       out.push(`  ${tag} ${s.name.padEnd(28)} ${s.state === "ready" ? `${s.pending} commit(s) to replay` : s.why}`);
     }
-    for (const s of [...ready, ...inFlight]) {
+    for (const s of [...ready, ...stale, ...inFlight]) {
       if (s.pending === 0) continue;
-      out.push(`      ${s.name}: ${s.pending} commit(s)`);
+      out.push(`      ${s.name}: ${s.pending} commit(s) to replay`);
       for (const subject of s.subjects.slice(0, cfg.maxSubjects)) out.push(`        + ${subject}`);
       if (s.subjects.length > cfg.maxSubjects)
         out.push(`        … and ${s.subjects.length - cfg.maxSubjects} more`);
@@ -667,12 +711,16 @@ export function renderIntegration(d, guards, { diagnostics = false, targets = nu
     out.push("", "=== what an integrate would replay ===");
     if (!ready.length)
       out.push(
-        "  (nothing) - every slice/* branch is in flight or already in bots; a blind `work.sh integrate` would",
-        `  still replay *every* branch (and would try the ${inFlight.length} in-flight branch(es)) - that is the trap.`,
+        "  (nothing) - every slice/* branch is in flight, stale or already in bots; a blind `work.sh integrate` would",
+        `  still replay *every* branch (and would try the ${inFlight.length} in-flight + ${stale.length} stale branch(es)) - that is the trap.`,
       );
     else
       for (const s of ready)
         out.push(`  ${s.name} (${s.pending} commit(s))${s.subjects[0] ? `: ${s.subjects[0]}` : ""}`);
+    if (stale.length)
+      out.push(
+        `  NOT replayable - a stale base (rebase onto ${cfg.branch} first): ${stale.map((s) => s.name).join(", ")}`,
+      );
 
     out.push("", "=== outer repo (a slice must not touch the live surface) ===");
     if (!d.strays.length) out.push("  clean - `git status --porcelain` is empty");
@@ -1441,6 +1489,18 @@ async function main(argv) {
           `guards: refusing to integrate\n${guards.blockers.map((b) => `  - ${b}`).join("\n")}\n`,
         );
         if (!opts.quiet) process.stderr.write(`${[...renderIntegration(d, guards, { targets })].join("\n")}\n`);
+      } else {
+        // The success path writes nothing but the liveness line, so `work.sh integrate` would print its
+        // "Nothing to integrate" over a tree full of stale branches - the silent skip this workflow exists
+        // to prevent. A warning, not a refusal: every slice branch goes stale on an upstream rebase of
+        // `bots`, and a routinely-true refusal gets worked around (the guards module's own rule).
+        const staleNow = d.slices.filter((s) => s.state === "stale");
+        if (staleNow.length)
+          process.stderr.write(
+            `guards: warning: ${staleNow.length} slice branch(es) have a stale base (cut before a rebase of ${DEFAULTS.branch}) and cannot be replayed until rebased onto it: ${staleNow
+              .map((s) => s.name)
+              .join(", ")}\n`,
+          );
       }
       // This mode returns without `emit`, so it has to announce itself: `work.sh integrate` refuses to
       // read the (possibly empty) list unless this line proves the gate ran. Without it a module that
@@ -1462,6 +1522,7 @@ async function main(argv) {
         targets: targets.map((t) => t.name),
         unknown,
         ready: d.slices.filter((s) => s.state === "ready").map((s) => s.name),
+        stale: d.slices.filter((s) => s.state === "stale").map((s) => `${s.name}: ${s.why}`),
         inFlight: d.slices.filter((s) => s.state === "in-flight").map((s) => `${s.name}: ${s.why}`),
         integrated: d.slices.filter((s) => s.state === "integrated").map((s) => s.name),
         slices: d.slices,
