@@ -44,7 +44,14 @@ Editing inside a sentinel block is a bug: `check` reports the drift and `render`
 `import-legacy` reads the pre-master `ROADMAP.md` / `ROADMAP-done.md`, builds the JSONL master, splices
 the sentinel regions in, and writes `roadmap/migration-report.md` (every drop, move and re-joined
 unescaped-pipe row). It refuses to run when the master already exists (`--force` to redo). It is retained
-because it is the provenance of the master's 273 records and is exercised by the selftest.
+because it is the provenance of the master's 272 records and is exercised by the selftest.
+
+A delivered-index row whose status cell names a non-terminal lifecycle keeps it — the row is reported
+(`moved out of the done index: <id> is a <life> row, not a delivery`) and placed in the region that
+lifecycle names, ranked with that region's rows. Coercing it to `delivered` would be the one silent
+flattening `check` cannot see, because `delivered` is itself valid. The status-cell markers the pre-master
+index used are mapped: `recorded gap` → `gap`, `no-go` → `closed`, `refuted` → `closed`, `read half` →
+`partial`.
 
 ## Exit codes
 

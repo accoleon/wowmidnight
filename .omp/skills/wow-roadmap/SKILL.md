@@ -49,4 +49,7 @@ order is: edit the master → `roadmap render` → `git add`.
 **Legacy provenance.** The pre-master markdown (68 open rows with 22 status spellings, 36 already
 delivered, 6 rows breaking their own table with an unescaped `|`) was seeded once by
 `roadmap import-legacy`; every drop/move/re-join is in `roadmap/migration-report.md`. The pre-master text
-is in git history. 219 imported terminal rows carry no date (warning only) — new deliveries always do.
+is in git history. Most imported terminal rows carry no date (warning only; `check` prints the count) —
+new deliveries always do. A delivered-index row whose status names a non-terminal lifecycle keeps it and
+moves to that lifecycle's region (reported by the importer), so a `no-go` / `recorded gap` / `deferred`
+row is never silently read as a delivery.

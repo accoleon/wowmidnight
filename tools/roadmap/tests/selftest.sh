@@ -95,6 +95,9 @@ Some prose.
 |---|---|---|---|---|
 | 14 | delivered | the delivered half of fourteen | patch 0002 | L14 |
 | 17 | delivered | seventeen shipped with a pipe a|b inside | — | L17 |
+| 18 | recorded gap, not work | eighteen is a recorded gap, not work | — | L18 |
+| 19 | no-go (decision, not a delivery) | nineteen is a no-go | — | L19 |
+| 20 | deferred (authoring, not a port) | twenty is deferred | — | L20 |
 EOF
 
 R=("$TOOL" --root "$F")
@@ -107,7 +110,14 @@ exit_is "import-legacy seeds the master" 0 "$RC"
 run "${R[@]}" stats --json
 contains "stats is one JSON document" '"records"' "$OUT"
 STATS="$(printf '%s' "$OUT" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["records"], d["by_region"]["open"], d["by_region"]["deferred"], d["by_region"]["done"])')"
-check "record/region counts" "8 4 1 3" "$STATS"
+check "record/region counts" "11 4 2 5" "$STATS"
+
+# The delivered index's own rule: a row carrying a non-delivery marker keeps it (never flattened to
+# `delivered`), and because the region is derived, such a row leaves the done index for its own region.
+contains "a recorded gap stays a gap" "| 18 | gap |" "$(cat "$F/ROADMAP-done.md")"
+contains "a no-go closes with its marker" "| 19 | closed (decision, not a delivery) |" "$(cat "$F/ROADMAP-done.md")"
+contains "a deferred row leaves the done index" "| 20 | deferred (authoring, not a port) |" "$(cat "$F/ROADMAP.md")"
+contains "the move is reported" "moved out of the done index: 20" "$(cat "$F/roadmap/migration-report.md")"
 
 run "${R[@]}" check
 exit_is "check green after import" 0 "$RC"
@@ -123,12 +133,17 @@ check "list default row count" "3" "$N"
 
 run "${R[@]}" list --all --json
 N="$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')"
-check "--all row count" "5" "$N"
+check "--all row count" "6" "$N"
 contains "--json records carry a key" '"key"' "$OUT"
 
-run "${R[@]}" list --status closed
+run "${R[@]}" list --status blocked
 exit_is "unknown-but-valid status is not an error" 0 "$RC"
 contains "empty status prints (no items)" "(no items)" "$OUT"
+
+run "${R[@]}" show 18
+contains "the recorded gap is a gap" "[gap]" "$OUT"
+run "${R[@]}" show 20
+contains "the displaced row's region is deferred" "region=deferred" "$OUT"
 
 run "${R[@]}" list --status nope
 exit_is "an unknown lifecycle is a usage error" 2 "$RC"

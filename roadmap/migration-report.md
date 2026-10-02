@@ -71,3 +71,29 @@ transformation (its own `eval` payload, read from the session transcript) was re
 byte-for-byte against a full read of the file it produced, taken by the next session: 180/180 lines, no
 unexplained difference. The verdicts then entered the master rather than the markdown, because the
 markdown is generated.
+
+## 2026-10-02 — the delivered index's own non-delivery markers applied to the master
+
+The seed took every row of the pre-master delivered index at its status cell, and six of its rows state in
+their *text* that they are not completions. The index's own header forbids reading those as completions
+("a partial, deferred, no-go, recorded gap or refuted outcome is never silently read as a completion"),
+so each was reclassified to the lifecycle its text names, by an explicit, reviewed mapping — the marker is
+prose, and inferring lifecycles from prose is neither deterministic nor auditable:
+
+- 149: delivered → closed (no-go) — "follower dungeons / creature-follower party AI: no-go (decision, not a delivery)" (L209)
+- 69: delivered → gap — "the Dragon Isles instances' empty spawns: recorded gap, not work" (L211)
+- 143: delivered → deferred — "Ruby Life Pools' boss AIs: deferred (authoring from the wowhead strategy page, not a port)" (L212); its text became the record's `what`
+- 53: delivered → closed (by decision) — "the mine analyses' remaining candidates closed/deferred by decision" (L214)
+- 74 (the done table's listing-half row, L213) is the *same* subject as the existing deferred record `74`
+  ("the Group Finder **listing** half is absent by design") → **merged**: the archive pointer L213 moved
+  onto the surviving record and the duplicate was dropped. The read half (`74-2`, patch 0104) stays delivered.
+- 74-2: a clarity note only — `delivered (read half)`; its lifecycle is unchanged.
+
+The **importer** was fixed in the same landing, so no legacy file can be flattened again: a delivered-row
+status that maps to a non-terminal lifecycle now keeps it, is reported (`moved out of the done index: <id>
+is a <life> row, not a delivery`) and is placed in the region that lifecycle names, ranked with that
+region's own rows. `parse_legacy_status` learned the status-cell markers the pre-master index used
+(`recorded gap` → gap, `no-go` → closed, `refuted` → closed, `read half` → partial). Covered by
+`tools/roadmap/tests/selftest.sh` (a fixture delivered-table row of each kind, plus the move report line).
+
+Result: open region 29 (unchanged), deferred 2 → 3, done 242 → 240, records 273 → 272.

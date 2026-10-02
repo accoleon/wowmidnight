@@ -53,6 +53,13 @@ does number two different `178` rows); `roadmap done 178` refuses an ambiguous i
 The three regions are derived, never stored: `deferred → deferred`, `open|partial|blocked|parked → open`,
 `delivered|closed|gap → done`.
 
+A legacy status cell is the lifecycle's source, and prose in the row's text is not: the pre-master
+delivered index listed some rows whose outcome word says they are *not* completions, and the seed maps
+those spellings to the lifecycle they name (`no-go` → `closed`, `recorded gap` → `gap`, `read half` →
+`partial`, `refuted` → `closed`) and keeps it, so the row leaves the done index for the region its
+lifecycle names. The index's own header forbids the alternative (reading such a row as a completion);
+`import-legacy` reports every move.
+
 ## `verified`
 
 `verified` is orthogonal: `yes` renders a `v` after the lifecycle (`delivered v`), `no` and `n/a` render
@@ -112,8 +119,8 @@ sentinel is missing):
 * an open-side record with no `what`;
 * a generated region that differs byte-for-byte from what `render` would write.
 
-Warnings (non-fatal) name terminal records with no `date` — the legacy import produced 219 of them; every
-new `roadmap done` carries one.
+Warnings (non-fatal) name terminal records with no `date` — most of the imported legacy rows have none
+(`check` prints the count); every new `roadmap done` carries one.
 
 `check --json` prints the one document every other consumer reads: `ok` (no findings), `records` (the
 master's record count), `findings` and `warnings`. Two gates run it against the same document:

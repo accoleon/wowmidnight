@@ -622,6 +622,19 @@ def parse_legacy_status(status):
         life = "parked"
     elif low.startswith("deferred"):
         life = "deferred"
+    # The markers the pre-master delivered index used for a row that is *not* a completion (its header:
+    # "a partial, deferred, no-go, recorded gap or refuted outcome is never silently read as a
+    # completion"). They arrive in the status cell like any other marker.
+    elif low.startswith("recorded gap"):
+        life = "gap"  # the lifecycle says it; no note restates it
+    elif low.startswith("no-go"):
+        life, note = "closed", note or "no-go"
+    elif low.startswith("refuted"):
+        life, verified = "closed", "yes"
+    elif low.startswith("read half"):
+        life, note = "partial", note or "read half"
+    elif low.startswith("gap"):
+        life = "gap"
     else:
         life = "open"
     if note.lower() in (life, "partial"):
@@ -644,6 +657,14 @@ def parse_legacy_id(label):
 def iso_from(text):
     m = re.search(r"(20\d{2}-\d{2}-\d{2})", text)
     return m.group(1) if m else None
+
+
+def _remember_num(done_nums, num, label):
+    """Record which item numbers the delivered index already carries (its ids are not all numbers)."""
+    if num is not None:
+        done_nums.add(num)
+    else:
+        done_nums.update(int(x) for x in re.findall(r"\d+", label))
 
 
 def read_doc(path):
@@ -683,24 +704,34 @@ def cmd_import_legacy(args):
     done_tab = find_table(legacy_scan(done_lines), "done")
     if not done_tab:
         die_usage(f"{DONE_DOC_REL}: delivered table not found")
+    # A row of the delivered index whose own marker is not terminal keeps that marker: the region is
+    # derived from the lifecycle, so such a row *leaves* the done index for the region its marker names.
+    # It is reported, never coerced to `delivered` - that coercion is exactly what the index's header
+    # forbids ("a partial, deferred, no-go, recorded gap or refuted outcome is never silently read as a
+    # completion"), and `check` cannot catch it, because `delivered` is itself a valid lifecycle.
     done_nums, rank = set(), 0
+    displaced = []
     for _idx, cells in done_tab["rows"]:
         num, label, qual = parse_legacy_id(cells[0])
         life, ver, note = parse_legacy_status(cells[1])
-        if life not in TERMINAL_LIFECYCLES:
-            life = "delivered"
         delivered, artifact, pointer, extra = split_legacy_body(list(cells))
         if extra:
             report.append(f"note: delivered row {label} had an unescaped pipe in its text; re-joined")
+        if life not in TERMINAL_LIFECYCLES:
+            displaced.append(dict(num=num, id=label, qualifier=qual, lifecycle=life, verified=ver,
+                                  note=note, text=delivered, artifact=artifact, pointer=pointer))
+            report.append(f"moved out of the done index: {label} is a {life} row, not a delivery")
+            _remember_num(done_nums, num, label)
+            continue
         rank += 10
         records.append(dict(num=num, id=label, qualifier=qual, lifecycle=life, verified=ver,
                             note=note, rank=rank, what="", delivered=delivered,
                             artifact=artifact or "—", pointer=pointer, date=iso_from(delivered)))
-        if num is not None:
-            done_nums.add(num)
-        else:
-            done_nums.update(int(x) for x in re.findall(r"\d+", label))
-    report.append(f"imported {rank // 10} delivered records from {DONE_DOC_REL}")
+        _remember_num(done_nums, num, label)
+    report.append(
+        f"imported {rank // 10} delivered records from {DONE_DOC_REL}"
+        + (f"; {len(displaced)} non-delivery row(s) kept as their own lifecycle" if displaced else "")
+    )
 
     # ---- open + deferred index (ROADMAP.md)
     open_lines = read_doc(OPEN_DOC_REL)
@@ -749,6 +780,25 @@ def cmd_import_legacy(args):
                                 what=cells[2] if len(cells) > 2 else "",
                                 delivered="", artifact="—", pointer="—", date=None))
         report.append(f"imported {drank // 10} deferred records")
+
+    # The rows the delivered index carried under a non-delivery marker: they belong to the region their
+    # lifecycle names, ranked with it (the deferred ones beside the deferred table's, the rest beside the
+    # open table's). The legacy text column becomes `what` - it is the row's own statement of what it is -
+    # and `delivered` stays empty, so each region's columns keep their meaning.
+    for row in displaced:
+        if row["lifecycle"] == "deferred":
+            drank += 10
+            rank_ = drank
+        else:
+            orank += 10
+            rank_ = orank
+        records.append(dict(num=row["num"], id=row["id"], qualifier=row["qualifier"],
+                            lifecycle=row["lifecycle"], verified=row["verified"], note=row["note"],
+                            rank=rank_, what=row["text"] or "(unspecified)", delivered="",
+                            artifact=row["artifact"] or "—", pointer=row["pointer"], date=None))
+    if displaced:
+        report.append("placed the marker row(s) in their own region: "
+                      + ", ".join(f"{r['id']} ({r['lifecycle']})" for r in displaced))
 
     report.append(f"kept open: {kept}, moved: {moved}, dropped as duplicates: {dropped}")
 

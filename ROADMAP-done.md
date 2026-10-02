@@ -100,7 +100,7 @@ never paraphrases.
 | 71 | delivered | a Chromie Time selection hands over the era's intro quest, and cleans up the other eras… | — | L84 |
 | 72 | delivered | `prereq_missing` mechanics: a coordinate-less guide step walks to its giver/ender's nea… | patches 0086, 0092, 0094; world S… | L85 |
 | 73 | delivered | the controller's ten function-static caches each got a mutex (a real data race: maps up… | patch 0096 | L86 |
-| 74 | delivered | the Group Finder list: the read half | patch 0104 | L87 |
+| 74 | delivered (read half) | the Group Finder list: the read half | patch 0104 | L87 |
 | 75 | delivered | a prerequisite may not narrow a quest's own declared availability | patches 0092, 0094 | L88 |
 | 76 | delivered | a fill's bots are not stranded when its wait ends | patch 0102 | L89 |
 | 77 | delivered | a kill step with no creature of its own hunts the item source | patch 0097 | L90 |
@@ -205,12 +205,10 @@ never paraphrases.
 | 216 | delivered | the tank's threat discipline | — | L206 |
 | 217 | delivered | the threat ceiling's reference is the enemy's top threat | patches 0205, 0206, 0207; slices… | L207 |
 | 220 | delivered | the LFG fill's offline-pool reuse and the send-time proposal hook (roadmap item 220(a))… | — | L208 |
-| 149 | delivered | follower dungeons / creature-follower party AI: no-go (decision, not a delivery) | — | L209 |
+| 149 | closed (no-go) | follower dungeons / creature-follower party AI: no-go (decision, not a delivery) | — | L209 |
 | 126 | closed v | the residual solo deaths: closed as measured | patches 0149/0167/0168 (the mecha… | L210 |
-| 69 | delivered | the Dragon Isles instances' empty spawns: recorded gap, not work | the measurement in the item's row | L211 |
-| 143 | delivered | Ruby Life Pools' boss AIs: deferred (authoring from the wowhead strategy page, not a po… | — | L212 |
-| 74 | delivered | the Group Finder listing half: deferred, with the user's refinement | patch 0104 (the read half) | L213 |
-| 53 | delivered | the mine analyses' remaining candidates closed/deferred by decision: Eluna no-go (31k l… | — | L214 |
+| 69 | gap | the Dragon Isles instances' empty spawns: recorded gap, not work | the measurement in the item's row | L211 |
+| 53 | closed (by decision) | the mine analyses' remaining candidates closed/deferred by decision: Eluna no-go (31k l… | — | L214 |
 | 218 | delivered | the wipe cascade's delivered half (roadmap item 218): `0210` R4's revive-away-from-camp… | — | L215 |
 | 225 | delivered | `LootID` assignment (item 120's decided work, roadmap item 225): `2026_09_29_60_world_l…` | world SQL `2026_09_29_60` | L216 |
 | 154 | delivered | the modern bosses' quest-item loot (roadmap item 154): nine per-dungeon files (Ruby Lif… | — | L217 |

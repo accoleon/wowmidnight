@@ -119,7 +119,8 @@ removed by the operator on 2026-10-02 (`docs/client-input-isolation.md` now read
 | # | status | why it is not work | delivered so far | L |
 |---|---|---|---|---|
 | 62 | deferred (negative control) | the credit path is data (`local_sql_fixes/world/2026_09_26_11`); creature 315 has no spawn and the world-data half is left unchanged on purpose, as the quest-ledger detector's negative control | — | — |
-| 74 | deferred | the Group Finder **listing** half is absent by design (`Opcodes.cpp:652-662` are `Handle_NULL`); the read half answers the client (patch 0104) and the row waits on in-server language understanding | — | — |
+| 74 | deferred | the Group Finder **listing** half is absent by design (`Opcodes.cpp:652-662` are `Handle_NULL`); the read half answers the client (patch 0104) and the row waits on in-server language understanding | — | L213 |
+| 143 | deferred | Ruby Life Pools' boss AIs: deferred (authoring from the wowhead strategy page, not a po… | — | L212 |
 <!-- END roadmap:deferred -->
 
 ## Numbers with no surviving record
