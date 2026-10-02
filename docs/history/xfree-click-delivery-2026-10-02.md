@@ -90,6 +90,36 @@ path (winewayland's surface-local -> window mapping), not in the click.
 grep -aE 'wl_pointer#[0-9]+\.(motion|button|enter|leave)' stacks/active/clicktrace/client-state/wayland-trace.log
 ```
 
-The slice was left running (the user was watching the live view); its raw artifacts live under
-`stacks/active/clicktrace/`. **Both the state dir and the branch die with a reap** - which is why this file
-and ROADMAP row 326 carry the readings.
+The slice was left running (the user was watching the live view) and then reaped; its state dir and its raw
+7.6 MB trace went with it. The **branch survives** (`slice/clicktrace` @ `e8bca047c2`; its
+`MBI-326-EVIDENCE.txt` holds the excerpts) - which is why this file and ROADMAP row 326 carry the readings.
+
+## The follow-up probe (slice `cursormode`): the app's cursor is delta-driven, not absolute
+
+The question the trace above left open: does the client's own cursor follow a *relative* injection but not
+an absolute one? Read in world through the addon's `GetCursorPosition()` oracle (branch `slice/cursormode`
+@ `344ded8a0e`, `MBI-326-CURSOR.txt`):
+
+| injection | `GetCursorPosition()` read-back |
+|---|---|
+| pristine, on entering the world | `1258.7,1.1 UI -> 1180.0,719.0 screen` (the corner) |
+| baseline after a `/camp` round trip | `0.0,128.0 UI -> 0.0,600.0 screen` |
+| **relative** `move 60 40` x3 | `469.3,1.1 UI -> 440.0,719.0 screen` - it **moves** (screen x 0 -> 440) |
+| **absolute** `click 640 650` | `960.0,148.3 UI -> 900.0,581.0 screen` - **not** the clicked point |
+| the same `move_abs 640 650` from a different history | `490.7,74.7 UI -> 460.0,650.0 screen` |
+| drag (`button 273 1` + `move` x3 + `button 273 0`) | `938.7,74.7 UI -> 880.0,650.0 screen` |
+
+**Decisive repeat**: from `490.7,74.7`, `move_abs 500 400` three times in a row read back the same
+`382.0,608.0` every time (no change at all), while `move_abs 501 400` - a 1-px change - jumped it to
+`535.3,534.7`. An absolute target the compositor is already at produces **no event**, and a changed one
+produces a delta-driven jump. So the app integrates the pointer **deltas** wine delivers (its own estimate:
+relative motion ~3x scaled) and never adopts the absolute surface coordinate. That is exactly why
+`click X Y` cannot activate a control at (X,Y), and why `enter-world` only ever worked through its
+`key Return` fallback.
+
+The first candidate is in the slice's own prefix (`stacks/active/cursormode/client-prefix/pfx/user.reg`):
+**wine's pointer acceleration is on** - `"MouseSpeed"="1"`, `"MouseThreshold1"="6"`,
+`"MouseThreshold2"="10"`, `"MouseSensitivity"="10"`. That is the setting that scales relative motion, and
+whether it is also why the absolute coordinate is ignored is the next test: `MouseSpeed=0` with zeroed
+thresholds and flat `SmoothMouse*Curve`, then the same oracle probe. If the client's cursor then lands on
+the injected target, that is the fix the harness is missing.

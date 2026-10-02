@@ -139,6 +139,10 @@ deliberately keeping skewed evidence.
 | `key`, `type` | `keyinject` inside the container: the compositor's `zwp_virtual_keyboard_v1` with a real evdev/pc105 keymap | true evdev keycodes, plain key names (`key Return`, `key alt+F4`), **any xkb keysym name** (`key parenleft`, `key underscore` - resolved by keyinject and tapped at the level they need) or `k:<evdev>` (`key k:28`); `key a+b` is a chord, `key a b` is two taps; `type` opens the chat box. It needs the capability **client-inputd** holds, and creates no device, so nothing reaches the host |
 | `enter-world` | the same fifo click on Enter World (640,650), else `key Return` via `keyinject` | `characters.online` is the readiness signal; both paths are compositor-scoped |
 
+* **`type` at the glue screen enters the world**: `type` opens the chat box with a Return, and at the
+character list there is no chat box, so that Return hits the screen's default button (Enter World) - a
+read-back taken with `type` there has already left the screen. Use `addon dump` (keyinject, no Return)
+or take the oracle in world.
 * **`wtype` does not work for the game**: `key2scan()` reads its renumbered keycodes - `wtype -k Up` sends key 1 = **Escape**. `keyinject` sends real evdev keycodes over the *same* protocol with the standard keymap instead (`docs/dev-stacks.md`).
 * **Never inject through `/dev/uinput`** (the image used to carry `dotool` for it): a uinput device is **kernel-global**, so its keystrokes also reach the HOST's compositor and follow its **focus** - 2026-09-29 an agent's `type`/`addon dump` typed into the user's own terminal. The image no longer builds `dotool`, and `client-inputd`/`keyinject`/`grim`/`wf-recorder` are all compositor-scoped (`docs/client-input-isolation.md`).
 * **The container is root here** (the compositor's runtime dir and the prefix/state); `client.sh launch` runs the game as `CLIENT_UID` via `setpriv` - agent files are root-owned.
