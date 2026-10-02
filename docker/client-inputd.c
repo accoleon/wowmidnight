@@ -27,7 +27,9 @@
  * from the start.
  *
  * Usage: client-inputd <fifo> [<x-extent> <y-extent>]
- *   <fifo> is created if absent. The extents are the compositor's output size, what
+ *   <fifo> is created if absent, and then handed to the owner of the directory it lives in (the
+ *   fifo is on the host's bind mount of the slice's client-state dir, and the *host* is what writes
+ *   it - see the mkfifo call). The extents are the compositor's output size, what the
  *   motion_absolute's coordinates are measured against (default 1280x720). The daemon logs one
  *   `ready` line on stdout once both devices exist, so a caller can wait for it.
  * Commands, one per line on the fifo (blank lines and `#` comments are ignored):
@@ -287,6 +289,29 @@ int main(int argc, char **argv)
      * simply waits for the next line. */
     if (mkfifo(fifo, 0600) != 0 && errno != EEXIST)
         die("mkfifo %s: %s", fifo, strerror(errno));
+    /* This daemon runs as root inside a `user: "0:0"` container, but the fifo is the *host's* channel
+     * into it: `client.sh` (uid 1000) writes it directly, with no `docker exec`. A bare mkfifo
+     * therefore leaves a root:root node on the bind mount that the host cannot open at all -
+     * `enter-world` and `queue-shot` both died with EACCES on the first slice that ran this way. Hand
+     * the node to whoever owns the directory it sits in, which is exactly who runs `client.sh`, and
+     * keep the mode at 0600; the daemon holds the read end as root, so this only decides who may
+     * *write*. */
+    {
+        char *dir = strdup(fifo);
+        char *slash = dir ? strrchr(dir, '/') : NULL;
+        struct stat st;
+        if (slash) {
+            *slash = '\0';
+            if (stat(*dir ? dir : "/", &st) == 0 && st.st_uid != 0) {
+                if (chown(fifo, st.st_uid, st.st_gid) != 0)
+                    fprintf(stderr, "%s: chown %s to %u:%u: %s\n", argv[0], fifo,
+                            (unsigned)st.st_uid, (unsigned)st.st_gid, strerror(errno));
+            } else if (chmod(fifo, 0666) != 0) {
+                fprintf(stderr, "%s: chmod %s: %s\n", argv[0], fifo, strerror(errno));
+            }
+        }
+        free(dir);
+    }
     int fd = open(fifo, O_RDWR);
     if (fd < 0)
         die("open %s: %s", fifo, strerror(errno));
