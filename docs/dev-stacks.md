@@ -143,7 +143,7 @@ the worldserver's first boot: the slice's five `bot_guide_*` tables are compared
 gate), `op=build` ~27 s (12 s of it another boot), `client.sh launch` ~21 s - so a slice that is about
 to be rebuilt should not pay the first boot, and a slice that needs a client should not need a second
 call for it. `--launch` is explicit and requires `--with-client`; it always launches, whatever the
-display mode, so the human modes (`visible`/`wayland`/`host`) only get it when asked.
+display mode, so `wayland` (the human's mode) only gets it when asked.
 
 Driving the pty console (the same idiom as the live stack, a different container) - as a bare shell line
 this holds for the whole `timeout`:
@@ -252,9 +252,10 @@ and the decisions are in [`docs/history/slice-agent-audit-2026-10-01.md`](histor
 ## Client slice: a headless game client inside the stack
 
 `./stack.sh new <name> --with-client` adds a **real game client** to a slice: a container that
-renders the 12.1.0 client into a virtual X display (Xvfb, `1280x720`) on the shared GPU and joins
-the slice's own docker network, so an agent (or a human) can drive the *client* side of a bug that
-could only be described before (the LFG ready popup's role line, item 88).
+renders the 12.1.0 client into a compositor of its own - a container-local, **X-free** Wayland
+compositor for the agent, or the host's own compositor for a human - on the shared GPU, and joins the
+slice's own docker network, so an agent (or a human) can drive the *client* side of a bug that could
+only be described before (the LFG ready popup's role line, item 88).
 
 Nothing about the live stack changes: the client is profile-gated (`client`), publishes no port, and
 works on reflink copies of the game tree (126 GB, **0 new bytes**) and of the Wine prefix (390 MB,
@@ -282,7 +283,7 @@ The client, the bnetserver and the worldserver share **one network namespace**, 
 loop rebuilds and restarts the *worldserver* all day, and a container restart recreates its
 namespace - with the worldserver as owner, every joiner was stranded in the old one after each
 `./dev-loop.sh --stack` run (measured: the bnetserver alive and listening, yet the client saw
-`1119 CLOSED` and sat at its login form, which is CEF-rendered and so not clickable by xdotool).
+`1119 CLOSED` and sat at its login form, which is CEF-rendered rather than the game's own UI).
 Everything therefore reads like the live stack: `127.0.0.1` is the whole slice from inside any of
 them.
 
@@ -308,35 +309,79 @@ ports over the docker bridge; detail in `skill://wow-client-slice`).
 ### Display modes
 
 `--client-display` (or `./client.sh <slice> display <mode>`, which recreates the stack's game
-containers) chooses how the client is shown: **`wayland`** is the human's mode (native surface, no
-VNC, no XWayland hop), **`headless`** the Xvfb fallback (`visible` publishes x11vnc on `127.0.0.1:<CLIENT_VNC_PORT>`, 5901+); the mode table is in `skill://wow-client-slice`.
+containers) picks which compositor the client renders into, and there are exactly **two**:
 
-**`--with-client` with no `--client-display` picks `sway`** when the host can seat it (`/dev/input`
-and the `input` group - user decision 2026-10-01, because it measured 13 % of a core against Xvfb's
-110 % and gives the agent the same pixels and input), and `headless` otherwise; only an explicit
-`--client-display sway` fails when a prerequisite is missing.
+| mode | what it is | who it is for |
+|---|---|---|
+| `sway` (**the default**) | a **container-local, X-free** Wayland compositor: wine renders through `winewayland.drv` and there is no X server, no XWayland hop and no host input device anywhere | the agent: `grim`/`wf-recorder` for pixels, `client-inputd`/`keyinject` for input |
+| `wayland` | a **native surface on the host's own compositor** (the socket is bound inside the slice's `XDG_RUNTIME_DIR`), the D3D12 swapchain handed over as dma-buf | the human: full quality, low latency - and the agent gets no pixels and no input at all (Wayland forbids both; every pixel or input verb refuses by name) |
+
+The five-mode era is over.  `headless`, `visible` and `host` - the Xvfb fallback, x11vnc, the
+seatability probe - and the `vnc` op are **deleted**, not deprecated, and a caller that still names
+one dies naming the replacement: `./client.sh <slice> display headless` answers `display must be
+sway|wayland - the X modes are gone ('visible' became: ./client.sh <slice> watch)`, a slice `.env`
+left over from the X era dies the same way in `compose_files`, and `stack.sh new --client-display
+headless` dies with the two replacements (and `./client.sh <slice> watch` for the live view).
+`client.sh display <mode>` also scrubs the X-era keys (`CLIENT_VNC_PORT`, `CLIENT_XAUTHORITY`,
+`CLIENT_X11_SOCK`, `CLIENT_INPUT_GID`, …) out of the slice's `.env` while it is there.
+
+**`--with-client` with no `--client-display` picks `sway` unconditionally** - user decision
+2026-10-01, because it measured 13 % of a core against Xvfb's 110 % and gives the agent the same
+pixels and input.  It asks *nothing* of the host's input path (no `/dev/input`, no `input` group, no
+`seatd`, no uinput; see `docs/client-input-isolation.md`); the one mode with a host precondition is
+`wayland`, which needs a live Wayland socket to bind.
 
 #### `sway`: an X-free client (a headless compositor *inside* the container)
 
-`--client-display sway` (the default for `--with-client` on a host that can seat it) runs the client
-with **no X server anywhere**: wine renders through
-`winewayland.drv` into a headless sway compositor *in the container*, `grim`/`wf-recorder` capture it,
-`wlrctl` injects the pointer and the image's `keyinject` injects keys, and the human's mode stays
-`wayland`.  Measured on the character-select screen: `Wow.exe` at **13 % of one core against Xvfb +
-X11's 110 %** (134 jiffies/10 s vs 550 jiffies/5 s). Commands and the op→tool mapping are in
-`skill://wow-client-slice`; what the mode *had* to get right is below.
+`--client-display sway` (the default) runs the client with **no X server anywhere**: wine renders
+through `winewayland.drv` into a container-local Wayland compositor whose wlroots runs
+`WLR_BACKENDS=headless` **only** - no libinput backend, no seat provider, no `/dev/input` - while
+`grim`/`wf-recorder` capture it and `client-inputd` + `keyinject` inject the input.  Measured on the
+character-select screen: `Wow.exe` at **13 % of one core against Xvfb + X11's 110 %** (134 jiffies/10 s
+vs 550 jiffies/5 s). Commands and the op→tool mapping are in `skill://wow-client-slice`; what the mode
+*had* to get right is below.
 
-The container runs as **root** in this mode (`seatd`/`sway` need the seat and the input nodes here) and
-the game is dropped back to `CLIENT_UID` by `client.sh launch` via `setpriv`, because the Wine prefix
-belongs to that uid.
+The container runs as **root** in this mode (the compositor's runtime dir and the prefix/state are
+root-owned) and the game is dropped back to `CLIENT_UID` by `client.sh launch` via `setpriv`, because
+the Wine prefix belongs to that uid.
 
-##### The three requirements (each cost a round)
+##### The one requirement that survived (of the 2026-09-28 trio)
 
 | # | requirement | the failure without it |
 |---|---|---|
-| 1 | **GPU-backed renderer.** Mesa's `libgbm` consults **only** `GBM_BACKENDS_PATH` (it *replaces* the compiled-in `$libdir/gbm`), and the NVIDIA runtime writes `gbm/nvidia-drm_gbm.so` next to the `libnvidia-allocator.so.<ver>` it mounted - `/usr/lib/gbm` on an Arch host, while Debian's `libgbm` looks in `/usr/lib/x86_64-linux-gnu/gbm`.  The entrypoint therefore sets `GBM_BACKENDS_PATH=/usr/lib/x86_64-linux-gnu/gbm:/usr/lib/gbm:/usr/lib64/gbm`; **no mount is needed** (`nvidia-ctk cdi generate` has no GBM directory option, and `MESA_LOADER_DRIVER_OVERRIDE`/`LIBGL_DRIVERS_PATH`/`__EGL_VENDOR_LIBRARY_FILENAMES` cannot redirect it) | with the pixman fallback the client cannot present at all: `vkd3d-proton … Surface is not supported for presentation` **493x**, a…
-| 2 | **A libseat session for libinput.** `seatd` is started with `SEATD_VTBOUND=0` and `SEATD_SOCK=/run/seatd.sock` (libseat looks in `$XDG_RUNTIME_DIR/seatd.sock` first; Debian's seatd serves `/run`), and sway runs with `WLR_BACKENDS=headless,libinput` | `WLR_BACKENDS=headless` excludes libinput *by design* (wlroots builds exactly the listed backends).  With it added, libseat tries logind (**absent**: `Could not get primary session for user`) and then seatd, which needs a **VT** the container has not got (`Could not open tty0 to update VT`) - the session never activates, wlroots logs `failed to add backend 'libinput'` and sway exits |
-| 3 | **Devices on the seat.** The seat's keyboards/pointers are the **host's**, seen through `-v /dev/input:/dev/input`, `-v /run/udev:/run/udev:ro`, `--device-cgroup-rule 'c 13:* rwm'` and `--group-add $(getent group input \| cut -d: -f3)`.  Keys and clicks then arrive over the compositor's own virtual-device protocols (`keyinject`, `wlrctl`) | with a **device-less** seat, winewayland never binds the seat's input, so *every* injection path looks broken (the compositor receives the events - `swaymsg -t get_inputs` is non-empty, a `bindsym` fires - and the client acts on nothing).  Because the devices are the host's, `/dev/input` must stay mounted: the image's former uinput device was the alternative and is gone (below) |
+| 1 | **GPU-backed renderer.** Mesa's `libgbm` consults **only** `GBM_BACKENDS_PATH` (it *replaces* the compiled-in `$libdir/gbm`), and the NVIDIA runtime writes `gbm/nvidia-drm_gbm.so` next to the `libnvidia-allocator.so.<ver>` it mounted - `/usr/lib/gbm` on an Arch host, while Debian's `libgbm` looks in `/usr/lib/x86_64-linux-gnu/gbm`.  The entrypoint therefore sets `GBM_BACKENDS_PATH=/usr/lib/x86_64-linux-gnu/gbm:/usr/lib/gbm:/usr/lib64/gbm`; **no mount is needed** (`nvidia-ctk cdi generate` has no GBM directory option, and `MESA_LOADER_DRIVER_OVERRIDE`/`LIBGL_DRIVERS_PATH`/`__EGL_VENDOR_LIBRARY_FILENAMES` cannot redirect it) | with the pixman fallback the client cannot present at all: `vkd3d-proton … Surface is not supported for presentation` **493x** |
+
+The other two entries of that trio are **gone with the X era**: a `seatd`/libseat session so wlroots
+could build its libinput backend, and the host's own devices on the seat (`-v /dev/input:/dev/input`,
+`-v /run/udev:/run/udev:ro`, `--device-cgroup-rule 'c 13:* rwm'`, `--group-add <input gid>`).  What
+replaced them is two *container-local* virtual devices that hold the seat's capabilities (next); the
+measurements that retired the pair - a compositor with no seat provider still renders, the capability
+has to be held, and a held button from the *same* pointer rotates the camera **12.49 %** of pixels
+against the libinput-present **12.47 %** - are in
+`docs/history/client-seatless-input-2026-10-01.md`.
+
+##### The seat is held from inside the container: `client-inputd`
+
+The seat's capabilities are asserted by the container itself now.  What makes a *resident* daemon
+load-bearing is wine's own binding rule: `winewayland.drv` binds `wl_keyboard`/`wl_pointer` from the
+`wl_seat` capability **bit** alone and destroys the object for good when the bit clears
+(`dlls/winewayland.drv/wayland.c`, `wl_seat_handle_capabilities`), so a per-invocation injector cannot
+bring input back - by the time its device exists, wine has already dropped its object.  `wlrctl`'s
+create-and-destroy-per-request churn is exactly that shape, which is why it is gone.
+
+`docker/client-inputd.c` (started by the entrypoint, which waits for its one `ready` line) holds one
+persistent `zwp_virtual_keyboard_v1` and one persistent `zwlr_virtual_pointer_v1` for the whole session
+and serves `move_abs|move|button|frame|sleep|sync|key|quit` on `/state/input.fifo` - the slice's
+bind-mounted client-state dir, so the host writes the click sequence there directly, with no `docker
+exec`.  Measured on a seatless compositor (`swaymsg -t get_inputs` → `[]`, nothing holding an
+`/dev/input` node, no `seatd`): `get_seats` capabilities **0** before the daemon and **3** with it,
+wine's own `WAYLAND_DEBUG` `wl_seat.capabilities(1)` → `capabilities(3)` and never a drop, and a held
+right button plus a motion from the *same* pointer rotates the camera **12.49 %** of pixels against a
+**0.43-0.61 %** ambient floor (**0.82 %** for the same motion with no button held).  Keys enter the
+world through the held keyboard: Return, then `characters.online = 1`.
+
+`keyinject` stays per-invocation and only needs the capability the daemon holds.  Run, mechanism and
+oracles: `docs/history/client-seatless-input-2026-10-01.md` and `docs/client-input-isolation.md`.
 
 ##### "Undecorated" here means the client is *maximized*, not that sway draws no frame
 
@@ -349,7 +394,7 @@ painted inside the surface, not a compositor decoration (the same widget appears
 X11 child window, 23 rows tall). A windowed client therefore renders 1220x686 of game inside a 1280x720
 output, and **no compositor-side field can see it**.
 
-The lever is the client's own maximized-window mode: `GxMaximize "1"` (`stack.sh:615` writes it for every
+The lever is the client's own maximized-window mode: `GxMaximize "1"` (`stack.sh:658` writes it for every
 `--with-client` slice; `stacks/client-template`'s `Config.wtf` carries it too). Maximized, the client
 makes its client area the whole surface, the caption hangs off the screen edges, and - the part the
 geometry gate leans on - the client **stops persisting `GxWindowedResolution`**, which it writes only
@@ -385,38 +430,34 @@ keymap over `zwp_virtual_keyboard_v1` and sends **true evdev keycodes**, which i
 wine wants.  It also has to send the protocol's `modifiers` request itself: wlroots sets
 `update_state = false` for a virtual keyboard, so the compositor's xkb state does not follow the keys
 by itself (the tool serializes the mask out of its own `xkb_state`).  Real keycodes mean `client.sh`'s
-existing xdotool-name → evdev-keycode table (`key Return`, `key alt+F4`) still reads the same as in the
-X11 modes.
+key table is key *names* → evdev keycodes (`evdev_key`: `key Return`, `key alt+F4`), the numbers wine's
+`key2scan` wants.
 
-**What used to be here, and why it is gone: `dotool` over `/dev/uinput`.** uinput is **kernel-global**
-(Linux has no input namespace: `ls /proc/self/ns` has no `input`, and `/dev/uinput` is a node plus a
-cgroup allowlist), so the device `dotoold` put on the slice's seat was also read by the **host's**
-compositor - KWin creates its input devices from a libinput udev context on `seat0` and a uinput
-device has no `ID_SEAT` - and the slice's keystrokes then followed the host's focus and typed into the
-user's own windows (2026-09-29 incident).  The image no longer builds `dotool`, the compose override no
-longer passes `/dev/uinput` or its `c 10:223 rwm` cgroup rule, and the entrypoint no longer starts
-`dotoold`; `keyinject` creates no device at all, so there is nothing to hide and nothing to re-arm.
-The full mechanism, the rejected option tree (host udev rule + private `/run/udev`, KWin's per-device
-`Enabled`, `EVIOCGRAB`, `libei`/portal RemoteDesktop, a VM) and the keystroke-free validation recipes
+**What used to be here, and why it is gone: `dotool` over `/dev/uinput`.** The image used to inject
+keys through a `dotoold` uinput device; uinput is **kernel-global** (Linux has no input namespace), so
+its events also reached the host's compositor and followed the host's focus - the 2026-09-29 incident,
+where an agent's keystrokes were typed into the user's own terminal.  `keyinject` creates no device at
+all.  The incident, the mechanism, the rejected option tree (a host udev rule + a private `/run/udev`,
+KWin's per-device `Enabled`, `EVIOCGRAB`, the portal, a VM) and the keystroke-free validation recipes
 are in `docs/client-input-isolation.md`.
 
 ##### Input, and the one caveat that is not a bug
 
 | path | scope | verdict |
 |---|---|---|
-| `keyinject` (virtual keyboard, real evdev keymap) | the slice's compositor | correct keys for wine; **no kernel device, nothing reaches the host** |
-| `wlrctl` (virtual pointer) | the slice's compositor | correct pointer (hover tooltip verified; a click entered the world) and **no leak** |
-| `wtype` / `wlrctl keyboard type` | the slice's compositor | reaches the compositor, wrong keys for wine (above) - do not use for the game |
-| `wayvnc` (a human, same protocols) | the slice's compositor | the documented viewer for this compositor; not wired into the mode yet |
+| `client-inputd` (one held `zwp_virtual_keyboard_v1` + one held `zwlr_virtual_pointer_v1`, `/state/input.fifo`) | the slice's compositor | the seat's two capabilities; the pointer sequence `client.sh click`/`enter-world` write from the host; **no kernel device, nothing reaches the host** |
+| `keyinject` (per-invocation virtual keyboard, real evdev/pc105 keymap) | the slice's compositor | correct keys for wine (`key`/`type`, `addon dump`, `enter-world`'s Return fallback); needs the capability `client-inputd` holds |
+| `wtype` | the slice's compositor | reaches the compositor, wrong keys for wine (above) - do not use for the game |
+| `wlrctl` | - | **retired**: a device per request cannot hold the capability wine binds against |
 
-**The mirror-image capability is still there, and is a separate (smaller) issue**: the container mounts
-`/dev/input` and runs as root with `c 13:* rwm`, so (a) the slice's sway **enables every host input
-device on its seat** - `swaymsg -t get_inputs` lists the host's real keyboard - and (b) processes
-inside the container can open those nodes (measured: two `winedevice.exe` holding a host `event*`
-node), i.e. the container can *read* the human's keystrokes.  That is what keeps the seat non-empty
-(requirement 3) and therefore what makes the virtual keyboard reachable, so removing it needs a
-different seat device (which would be uinput again).  Deliberately kept; recorded in
-`docs/client-input-isolation.md`.
+**The caveat that is not a bug**: UI-*element* activation (Enter World / minimap / backpack clicks) was
+**not** observed working on the seatless seat in *either* state - seatless or with libinput present,
+with the held pointer or with `wlrctl` - so the failure is not a property of the seat (the absolute
+position the WoW UI hit-tests, as opposed to the relative motion the camera uses, was not isolated).
+Camera rotation is the measured *pointer* oracle, and the one measured *UI-click* oracle is item 321's
+Dungeon Finder flow (`queue-shot --role tank` → `CMSG_DF_JOIN … roles: 2`, which is why `click` is
+driven for that flow and not for character-select buttons); `enter-world` keeps its `key Return`
+fallback.  Run: `docs/history/client-seatless-input-2026-10-01.md`.
 
 ##### Traps this mode added
 
@@ -436,29 +477,32 @@ What `wayland` needs, and what it costs:
   `zwp_linux_dmabuf_v1 v5` with NVIDIA block-linear modifiers, plus `zwp_pointer_constraints_v1` /
   `zwp_relative_pointer_manager_v1` (mouse-look) and `wp_tearing_control_manager_v1`.
 
-The VNC port is published by the **worldserver**: a container that joins another's namespace cannot
-publish ports of its own. The `visible`/`host`/`wayland` end-to-end checks of 2026-09-28 are in
+The `visible`/`host`/`wayland` end-to-end checks of 2026-09-28 are the historical record in
 `docs/history/framework-log.md`, under *Moved out of docs/dev-stacks.md (2026-09-28)*.
 
 What the modes cost (same slice, same scene - the character list - 30 fps cap, settled; `docker
-stats` CPU, `%` is one core):
+stats` CPU, `%` is one core).  The first two rows are the live modes; the `headless` and `visible` rows
+are **retired** - their Xvfb/x11vnc stack is deleted - and are kept because they are the measurement
+that retired it:
 
 | mode | container CPU | wire | notes |
 |---|---|---|---|
+| `sway` (**the default**) | **13 %** | none | headless compositor in the container; 134 jiffies/10 s |
 | `wayland` | 35 / 55 / 50 % | none | dma-buf handoff to KWin; settled RSS 5.6 GiB |
-| `headless` (Xvfb, no viewer) | 114 / 117 / 114 % | none | Xvfb itself is ~0 (38 ms over a whole session) - the cost is wine's X11 presentation path, not the X blit |
-| `visible` + 1 ZRLE viewer | ~109 % (container) **plus x11vnc at 42 % of a core** | **15.6 MiB/s (131 Mbit/s), 21.6 updates/s** | every changed frame is re-encoded and sent, and the viewer decodes it a frame late |
+| `headless` (Xvfb, no viewer) - **retired** | 114 / 117 / 114 % | none | Xvfb itself is ~0 (38 ms over a whole session) - the cost is wine's X11 presentation path, not the X blit |
+| `visible` + 1 ZRLE viewer - **retired** | ~109 % (container) **plus x11vnc at 42 % of a core** | **15.6 MiB/s (131 Mbit/s), 21.6 updates/s** | every changed frame is re-encoded and sent, and the viewer decodes it a frame late |
 
 The `visible` row is the measurement behind "VNC is for watching, not playing": on a *smooth 3D
 scene* the diff-based encoders have little to work with (15.6 MiB/s is only ~5x better than raw), and
 the human pays a decode plus a frame of latency on top of the server's 42 % of a core.  `wayland`
-sends nothing and costs roughly half the CPU of the X11 path - that is what the mode is for.
+sends nothing and costs roughly half the CPU of the X11 path - that is what the mode is for.  `sway` at
+13 % is why it is the default, and why the X path was deleted rather than kept as a fallback.
 
 ### Driving it: `./client.sh`
 
-The verbs (`status`, `launch [--no-harness]`, `enter-world`, `shot`, `record`,
-`read [--wait-for NAME=VALUE]`, `queue-shot`, `key|type|click`, `logs`, `addon install|dump`,
-`evidence`, `exec`, `vnc`, `display`) are in `skill://wow-client-slice`.
+The verbs (`status`, `up|down|restart`, `launch [--no-harness]`, `enter-world`, `shot`, `geometry`,
+`record`, `read [--wait-for NAME=VALUE]`, `queue-shot`, `key|type|click`, `logs`, `addon install|dump`,
+`display sway|wayland`, `watch [--stop]`, `evidence`, `exec`) are in `skill://wow-client-slice`.
 Screenshots and clips land in `client-evidence/`, which goes with the stack on `stack.sh rm` (2026-10-01:
 nothing is archived — copy out or commit what you must keep, see *Layout*); the 126 GB reflinked tree and
 the prefix are deleted. The addon's on-screen readout (`/wth overlay`,
@@ -485,8 +529,8 @@ reported as a bad capture rather than decoded into plausible numbers. The affine
 (`value = raw * scale + offset`; `x`/`y` biased by +17067 yd, `z` by +2000 at 0.1 yd) lives in
 `read-state.py`'s `FIELDS`, which is the spec the Lua encoder mirrors; a field this client cannot
 supply is written as **field id 0** and skipped, so the bar's geometry never depends on the client's
-API surface. X11 modes crop with `import` (`--box im` prints that syntax) because there is no grim
-there.
+API surface. The crop has exactly one definition - `read-state.py`'s `BAR_BOX`, which `client.sh`
+imports for its `grim -g` - so the Lua encoder, the capture box and the decoder cannot drift apart.
 
 Two properties the two halves must keep, both learned by a check failing:
 * **one cell = one screen pixel whatever the UI scale is** - the bar sets `ignoreParentScale` and a
@@ -526,16 +570,15 @@ the server sent tank/healer, so during a proposal `lfg_role_drawn` reads 3 while
 The client-side traps that the skill owns - empty `Logs/*.log` as readiness evidence, `docker exec`
 needing `-i`, the i386 loader, the non-relocatable prefix, the glibc floor, the launcher's consent
 prompt, `enter-world`, the `WINEDLLOVERRIDES`/`DXVK_ENABLE_NVAPI` pinning - are in
-`skill://wow-client-slice`. Three are not:
+`skill://wow-client-slice`. Two are not:
 
-* **A stale `/tmp/.X99-lock` kills the container on restart** ("Server is already active for display
-  99"), so the entrypoint clears it.
 * **Never pipe into `head`/`grep -q` under `pipefail`** in this container's own scripts: SIGPIPE
   turns the pipeline into 141 and that killed the entrypoint once.
-* **Rebuilding the client image is not automatic**: `stack.sh` builds it only when it is *missing*,
-  so after editing `docker/Dockerfile.wowclient`/`client-entry.sh` run
+* **Rebuilding the client image is not automatic**: `stack.sh` builds it only when it is *missing*
+  (`require_client_image`), so after editing `docker/Dockerfile.wowclient`/`client-entry.sh` run
   `docker build -f docker/Dockerfile.wowclient -t trinitycore/wowclient:local docker/` yourself
-  (found when a slice ran an image without the x11vnc support).
+  (found when a slice ran a pre-`client-inputd` image and its `click` died on the missing
+  `/state/input.fifo`).
 
 ### Resource notes
 

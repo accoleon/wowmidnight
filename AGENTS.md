@@ -89,10 +89,14 @@ killed once; `docs/traps.md`). `tools/stack/runtime-relocate.sh --check|--apply|
    everything else is warned about by path. Read `git status --short` before a record commit, commit by
    explicit path while subagents run, and read a file's staged diff before committing it if a live
    subagent may hold it.
-5. **No global client input.** Client keys go through **`keyinject`** (the compositor's virtual-keyboard
-   protocol, real evdev keycodes) — **never** `/dev/uinput`/`dotool`, which is kernel-global and sends
-   keystrokes to whatever holds the *host's* focus (2026-09-29). `wtype` is not a substitute (positional
-   keymap). Mechanism and recipes: [`docs/client-input-isolation.md`](docs/client-input-isolation.md).
+5. **No path from the human's input to the game.** The client container holds **no host input device at
+   all** — no `/dev/input`, no `/run/udev`, no device cgroup rule, no `input` group, no `seatd` — and its
+   seat's capabilities are asserted by two container-local devices a resident holder keeps alive
+   (`client-inputd`, one virtual keyboard + one virtual pointer; `keyinject` sends the keys on that
+   capability, real evdev keycodes). **Never** add any of those grants back, and never `/dev/uinput`/
+   `dotool`: uinput is kernel-global and its keystrokes follow the *host's* focus (2026-09-29), and a
+   mounted `/dev/input` puts the human's own keyboard on the seat. `wtype` is not a substitute
+   (positional keymap). Mechanism and oracles: [`docs/client-input-isolation.md`](docs/client-input-isolation.md).
 6. **One slice per item owns its acceptance** (user, 2026-09-30): the live acceptance run ships inside
    the same slice that writes the code, never as a later verification pass. A slice agent's runtime cap
    is 50 minutes and it is a hard kill — commit early, keep evidence in a file inside the slice.

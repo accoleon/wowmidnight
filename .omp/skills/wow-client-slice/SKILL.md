@@ -15,7 +15,9 @@ reflinked 126 GB tree, its own bnetserver/worldserver): describe a bug, then *ob
 ./stack.sh new <name> --bots 2 --with-client # worktree + DB clone + client (≈30 s, 0 new bytes; template snapshots itself once)
 ./client.sh <name> status
 ./client.sh <name> launch # portal + login.txt, launcher, waits for the world socket (≈20 s)
-./client.sh <name> enter-world # Return, then waits for characters.online (the DB)
+./client.sh <name> up | down | restart # the client container alone (no other service is touched)
+./client.sh <name> enter-world # clicks Enter World via the input fifo, else Return; waits for characters.online (the DB)
+./client.sh <name> geometry # is the game window undecorated and exactly $CLIENT_RESOLUTION at 0,0?
 ./client.sh <name> shot --name lfg-open # -> stacks/active/<name>/client-evidence/*.png
 ./client.sh <name> logs --which general --grep 'screen|LFG'
 ./client.sh <name> addon install # tools/client-testing/addons -> AddOns
@@ -28,6 +30,7 @@ reflinked 126 GB tree, its own bnetserver/worldserver): describe a bug, then *ob
 ./client.sh <name> display sway|wayland # which compositor the client renders into (recreates it)
 ./client.sh <name> watch # inert live view: the container's wf-recorder -> the host's mpv (--stop ends it)
 ./client.sh <name> record --seconds 20 # .mp4, for motion
+./client.sh <name> exec <command...> # one shell line inside the container (docker exec -i is baked in)
 ./stack.sh client <name> <op...> # same driver, via stack.sh
 ```
 
@@ -41,7 +44,7 @@ Display modes (`./client.sh <name> display sway|wayland`; switching recreates th
 | mode | what it is | use |
 |---|---|---|
 | `sway` (**the default**) | a **container-local, headless-only** sway compositor - no X server, no XWayland, `WLR_BACKENDS=headless` (so no libinput, no seatd, no `/dev/input`, no uinput); game through `winewayland.drv` | the agent's mode: `shot`=`grim`, `record`=`wf-recorder`, `watch`=wf-recorder+host mpv, `click`/`enter-world`=the input fifo, `key`/`type`=`keyinject` (compositor-scoped, real evdev keymap), `read`=the addon's bar. ~13 % of a core against Xvfb+X11's 110 %. See below |
-| `wayland` | **native surface on the host compositor**, no X server; `winewayland.drv` presents to KWin | the human's mode (no XWayland hop - the human presses Enter World); the agent gets no pixels/input - `shot\|record\|watch\|key\|type\|click\|enter-world` refuse |
+| `wayland` | **native surface on the host compositor**, no X server; `winewayland.drv` presents to KWin | the human's mode (no XWayland hop - the human presses Enter World); the agent gets no pixels/input - `shot\|record\|watch\|key\|type\|click\|enter-world\|geometry\|queue-shot` all refuse (`require_observable_mode`) |
 
 ### The `sway` mode
 
@@ -54,8 +57,23 @@ injector cannot bring input back. `client-inputd` (started by the entrypoint) ho
 `zwp_virtual_keyboard_v1` + one persistent `zwlr_virtual_pointer_v1`, and the seat then reports
 capabilities **3**, with an empty `swaymsg -t get_inputs`, no `/dev/input` node held, no seatd and
 capabilities 0 before it starts (measured 2026-10-01, slices `virtseat`/`clickseat`). A held pointer
-button plus a motion rotates the camera (12.49 %/15.40 % of pixels changed against a 0.43-0.61 %
-ambient floor; the same motion with no button held: 0.82 %).
+button plus a motion rotates the camera (12.49 % of pixels changed against a 0.43-0.61 % ambient floor,
+the libinput-present control 12.47 %; the same motion with no button held: 0.82 %).
+
+**`inputd ready` is the precondition for every input verb.** `client.sh` refuses `click`/`enter-world`
+(which write the fifo) and `key`/`type`/`addon dump` (keyinject) unless the daemon's log holds its one
+`ready` line - without the holder a click sequence goes into a fifo nobody reads and a sent key
+vanishes, and the failure is silent at the game end. The oracle is `inputd.log` in the slice's state
+dir (`./client.sh <name> status` prints `inputd : ready` or `NOT READY - <last line>`); a client whose
+seat is already dead must be recreated (`./client.sh <name> restart`), not sent more input.
+
+**The honest limit of `click`.** UI-*element* activation was not observed working on the seatless seat
+in *either* state - seatless or with libinput present, held pointer or `wlrctl` - so the camera
+rotation is a *pointer* oracle, not proof that an arbitrary `click x y` hits a UI control. The one
+measured UI-click oracle is item 321's Dungeon Finder flow (`queue-shot --role tank` ->
+`CMSG_DF_JOIN … roles: 2`); `enter-world` therefore keeps its `key Return` fallback, and a
+character-select button click should not be assumed to work
+(`docs/history/client-seatless-input-2026-10-01.md`).
 
 **`shot`/`record`/`click` gate on the geometry probe, and it passes here.** The gate (item 244) reads
 sway's own evidence: `border: "none"` plus a

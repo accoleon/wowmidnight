@@ -18,6 +18,10 @@ accumulated ones were deleted (see *Slice layout* in [`AGENTS.md`](../AGENTS.md)
 and marks its `SourceDirectory`-mirror companion obsolete: a slice now reads its **own** tree's `sql/`,
 so the updater applies what the slice authors (the measurements, the `db binlog` change and the db
 health gate are in [`docs/history/slice-dev-speed-2026-10-01.md`](history/slice-dev-speed-2026-10-01.md)).
+A **seventh** edit (2026-10-01, the X-free client slice) rewrites the *client-slice input* trap — the
+pointer no longer goes through `wlrctl`, `client-inputd` holds the seat's capabilities from inside the
+container and `click` writes its fifo, and the host's `/dev/input` is no longer kept — and adds the
+`wf-recorder -f -` trap the live view paid for.
 Everything else — every date, measurement and trap — is the original text. Exact pre-move bytes:
 [`docs/history/agents-verbatim-2026-09-30.md`](history/agents-verbatim-2026-09-30.md).
 
@@ -299,17 +303,35 @@ Everything else — every date, measurement and trap — is the original text. E
   `framework/work.sh promote --check` print the drift).
 - **PCH blast radius:** `WorldSession.h` is in `gamePCH.h`, so touching it forces a near-full rebuild
   of `game` + scripts. Expected here, but makes core-header tweaks expensive.
-- **Client-slice input is compositor-scoped; a uinput device is never the answer.** The `sway` mode
-  injects keys with **`keyinject`** (built into `trinitycore/wowclient:local`: `zwp_virtual_keyboard_v1`
-  with a real `evdev`/`pc105` keymap, sending **true evdev keycodes** — the number wine's `key2scan()`
-  wants) and the pointer with `wlrctl`. It must not use `/dev/uinput`: uinput is **kernel-global** (Linux
-  has no input namespace), so the `dotoold` device was also read by the host's KWin and its keystrokes
-  followed the host's focus into the user's own terminal (2026-09-29). The image no longer builds
-  `dotool`, the sway compose override passes no `/dev/uinput` and no `c 10:223` rule, and `keyinject`
-  creates no device at all; `/dev/input` is **kept on purpose** (the seat's devices are the host's and
-  that is what makes winewayland bind the seat's input). `wtype` is not a substitute — its synthetic
-  keymap renumbers keys positionally, so `wtype -k Up` reaches wine as scancode 0x01 (Escape). Mechanism,
+- **Client-slice input is compositor-scoped, and the seat's capability has to be *held*.** The `sway`
+  mode injects keys with **`keyinject`** (built into `trinitycore/wowclient:local`:
+  `zwp_virtual_keyboard_v1` with a real `evdev`/`pc105` keymap, sending **true evdev keycodes** — the
+  number wine's `key2scan()` wants) and the pointer with **`client-inputd`**, a resident daemon that
+  keeps one persistent `zwlr_virtual_pointer_v1` (and one persistent `zwp_virtual_keyboard_v1`) alive
+  and serves `move_abs|move|button|frame|sleep|sync|key|quit` on `/state/input.fifo`, which
+  `./client.sh click`/`enter-world` write from the host.  The residency is not a preference:
+  `winewayland.drv` binds `wl_keyboard`/`wl_pointer` from the seat's capability **bit** alone and
+  destroys them for good when the bit clears (`wl_seat_handle_capabilities`), so a *transient* injector
+  cannot bring input back — by the time its device exists, wine has already dropped the object.
+  `wlrctl`'s create-and-destroy-per-request churn is exactly that shape, and a client whose seat reads
+  capabilities 0 while the game runs cannot be fixed by sending more input: restart it.  It must not
+  use `/dev/uinput` either: uinput is **kernel-global** (Linux has no input namespace), so the
+  `dotoold` device was also read by the host's KWin and its keystrokes followed the host's focus into
+  the user's own terminal (2026-09-29).  The image no longer builds `dotool`, the sway compose override
+  passes no `/dev/uinput` and no `c 10:223` rule, and `keyinject` creates no device at all — and the
+  host's `/dev/input` is **gone too** (no mount, no `c 13:* rwm`, no `input` group, no `seatd`): the
+  seat's two devices are the container's own.  `wtype` is not a substitute — its synthetic keymap
+  renumbers keys positionally, so `wtype -k Up` reaches wine as scancode 0x01 (Escape).  Mechanism,
   option tree and validation recipes: `docs/client-input-isolation.md`.
+- **`wf-recorder -f -` is not stdout.** In the client image `-f -` goes straight to `avio_open()` and
+  libavformat's file protocol has no `-`→stdout mapping (only the *ffmpeg CLI* has one), so it writes a
+  **file named `-`** and stdout stays empty; `-f pipe:1` does reach stdout but prefixes the stream with
+  wf-recorder's own `printf` ("selected region ..."), which the matroska demuxer then rejects.  The live
+  view (`./client.sh watch`) therefore has the **host** create `/state/watch.fifo` and lets
+  `wf-recorder -y --muxer=matroska -f /state/watch.fifo` write into it; through the FIFO ffprobe reads
+  `format_name=matroska,webm`, h264 1280x720 (the `watch` comment in `client.sh`).  Stopping it is its
+  own two-signal problem: SIGINT is what finalizes the muxer, but a `wf-recorder` blocked in `write()`
+  on a FIFO whose reader just left ignores it — `watch --stop` sends SIGINT and then sweeps `pkill -9`.
 - **Packet noise is suppressed, not absent:** bot sessions never receive packets, so code depending on
   a client ack (the `SMSG_CONNECT_TO`/`CMSG_RESUME_COMMS` handshake) is bypassed — the login path is
   the post-handshake `HandlePlayerLogin`.
