@@ -114,3 +114,16 @@ sentinel is missing):
 
 Warnings (non-fatal) name terminal records with no `date` — the legacy import produced 219 of them; every
 new `roadmap done` carries one.
+
+`check --json` prints the one document every other consumer reads: `ok` (no findings), `records` (the
+master's record count), `findings` and `warnings`. Two gates run it against the same document:
+
+* **`framework/lib/guards.mjs promotion`** — a `roadmap:` blocker refuses a promote; an unparseable
+  document *while the master and the tool are present* fails closed (a gate that did not run must not
+  look like one that passed), and a tree without `roadmap/items.jsonl` is not gated at all, so the guard
+  fixtures and slice worktrees are unaffected. `promotion --diagnostics` prints the record count and
+  `promotion --json` carries the whole `roadmap` object.
+* **`.omp/hooks/pre/roadmap-drift.ts`** — a `git commit` whose staged set contains `ROADMAP.md`,
+  `ROADMAP-done.md` or a `roadmap/` file is refused while the generated regions disagree with the master
+  (it checks only when the staged copy equals the working copy, and fails open if the check itself cannot
+  run: a document gate must not hold the repository's commits hostage).

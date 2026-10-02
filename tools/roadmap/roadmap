@@ -452,7 +452,7 @@ def cmd_check(args):
     except RenderError as exc:
         findings.append(str(exc))
     if args.json:
-        print(json.dumps({"ok": not findings, "findings": findings, "warnings": warnings},
+        print(json.dumps({"ok": not findings, "records": len(records), "findings": findings, "warnings": warnings},
                          ensure_ascii=False, indent=2))
         return EXIT_OK if not findings else EXIT_FINDINGS
     if findings:

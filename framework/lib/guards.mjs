@@ -128,6 +128,8 @@ const DEFAULTS = {
   botsConf: "configs/bots.d/bots.conf",
   distConf: "trinitycore/src/server/worldserver/worldserver.conf.dist",
   sqlMigration: "tools/sql-migration/wow-sql-migration",
+  roadmap: "tools/roadmap/roadmap",
+  roadmapMaster: "roadmap/items.jsonl",
   python: "python3",
   stacksDir: "stacks/active",
   templates: ["db-template", "client-template"],
@@ -783,6 +785,34 @@ export async function promotionSnapshot(runner, cfg = runner.cfg) {
       : `unparsable --json output (${err.message})`;
   }
 
+  // ---- the roadmap master vs its generated regions (the ONE implementation is tools/roadmap) ----
+  // `ROADMAP.md` / `ROADMAP-done.md` are *generated* from `roadmap/items.jsonl`: a hand-edited table, or
+  // a master edit nobody re-rendered, means the record a release cites is not the record the master
+  // holds. The class is APPLICABLE only where the tool and the master both exist - a guard fixture, a
+  // slice worktree or any tree without the roadmap is not gated on it - and where it is applicable a
+  // document that cannot be parsed is a blocker, exactly like the migration class (a gate that did not
+  // run must not look like one that passed).
+  const roadmap = { applicable: false, verdict: "ok", records: null, findings: [], warnings: [], error: null };
+  if (existsSync(`${runner.root}/${cfg.roadmap}`) && existsSync(`${runner.root}/${cfg.roadmapMaster}`)) {
+    roadmap.applicable = true;
+    const rmRun = run(cfg.python, [cfg.roadmap, "check", "--json", "--root", runner.root]);
+    // Parse first, gate on the document, not on the exit code: `check` exits 1 on findings *with* its
+    // full document on stdout, and the findings it printed are the whole verdict.
+    try {
+      const parsed = JSON.parse(rmRun.out);
+      roadmap.verdict = parsed.ok === true ? "ok" : "blocked";
+      roadmap.records = parsed.records ?? null;
+      roadmap.findings = parsed.findings ?? [];
+      roadmap.warnings = parsed.warnings ?? [];
+    } catch (err) {
+      roadmap.verdict = "blocked";
+      const detail = (rmRun.err || "").split("\n").filter(Boolean).pop();
+      roadmap.error = detail
+        ? `the tool produced no parseable document (${detail})`
+        : `unparsable --json output (${err.message})`;
+    }
+  }
+
   return {
     error: null,
     snapshot: {
@@ -798,6 +828,7 @@ export async function promotionSnapshot(runner, cfg = runner.cfg) {
       conf,
       sql,
       sqlMounts,
+      roadmap,
       plan,
       planJson,
       planError,
@@ -944,6 +975,20 @@ export function promotionGuards(d, cfg = DEFAULTS) {
     );
   for (const b of d.sql.blockers) blockers.push(`migrations: ${b}`);
   for (const w of d.sql.warnings) warnings.push(`migrations: ${w}`);
+  // The roadmap class: the master vs the generated regions, from `tools/roadmap/roadmap check --json`.
+  // Its findings are blockers (a release that cites last week's index is a record defect); its warnings
+  // are the legacy import's undated deliveries - one line, not 210.
+  if (d.roadmap.applicable) {
+    if (d.roadmap.error)
+      blockers.push(
+        `the roadmap check could not run (${cfg.roadmap} check --json: ${d.roadmap.error}) - the master/region drift cannot be verified; fix the tool or its input, then retry`,
+      );
+    for (const f of d.roadmap.findings) blockers.push(`roadmap: ${f}`);
+    if (d.roadmap.warnings.length)
+      warnings.push(
+        `roadmap: ${d.roadmap.warnings.length} warning(s), first: ${d.roadmap.warnings[0]}`,
+      );
+  }
   const liveStrays = d.strays.filter((s) => s.live);
   if (liveStrays.length)
     blockers.push(
@@ -1013,6 +1058,7 @@ export function renderPromotion(d, guards, { diagnostics = false } = {}) {
     `tree     : ${cfg.tree} @ ${d.tree.branch} ${d.tree.sha}${d.tree.cherryPick ? " - CHERRY-PICK IN PROGRESS" : d.tree.dirty.length ? ` - DIRTY (${d.tree.dirty.length} file(s))` : " (clean)"}`,
     `drift    : image ${imgRev ?? "?"} / live ${liveRev ?? "?"} - ${drift}`,
     `hazards  : conf ${d.conf.missing.length} missing key(s)${d.conf.error ? " (scan failed)" : ""}, migrations ${d.sql.error ? `scan FAILED (${d.sql.error})` : `${sqlStale} stale id(s), ${sqlDup} duplicate name(s), ${sqlDrift} changed applied file(s)`}, sql mount ${d.sqlMounts.some((l) => l.includes(`./${cfg.tree}/sql:/home/circleci/project/sql`)) ? "ok" : "MISSING"}, ${liveStrays.length} live-surface stray(s)`,
+    `roadmap  : ${d.roadmap.applicable ? (d.roadmap.error ? `scan FAILED (${d.roadmap.error})` : `${d.roadmap.records ?? "?"} record(s), ${d.roadmap.findings.length} finding(s), ${d.roadmap.warnings.length} warning(s)`) : "not present in this tree (not gated)"}`,
     `live     : ${d.ports.length ? d.ports.join(" | ") : "NONE published"}; ${d.bots} bot(s) online; RestartCount ${d.restarts.map((r) => `${r.name} ${r.count}`).join(", ")}`,
     `stacks   : ${d.stackError ? `${cfg.stackSh} list failed: ${d.stackError}` : d.stackRows.filter((r) => r.state === "running").length ? `${d.stackRows.filter((r) => r.state === "running").map((r) => r.slice).join(", ")} running (promote does not touch them)` : "none running"}`,
   );
@@ -1113,6 +1159,27 @@ export function renderPromotion(d, guards, { diagnostics = false } = {}) {
         );
     }
 
+    out.push(
+      "",
+      "=== roadmap (the ONE implementation: tools/roadmap/roadmap check --json) ===",
+    );
+    if (!d.roadmap.applicable)
+      out.push(
+        `  not gated: this tree has no ${cfg.roadmap} + ${cfg.roadmapMaster} pair (a guard fixture, a slice worktree)`,
+      );
+    else if (d.roadmap.error) out.push(`  the check could not run: ${d.roadmap.error}`);
+    else if (!d.roadmap.findings.length)
+      out.push(
+        `  ${d.roadmap.records ?? "?"} record(s) in the master; the generated regions are in sync (${d.roadmap.warnings.length} warning(s), all the legacy import's undated deliveries)`,
+      );
+    else {
+      out.push(
+        `  ${d.roadmap.findings.length} finding(s) in ${d.roadmap.records ?? "?"} record(s) - run \`tools/roadmap/roadmap check\`:`,
+      );
+      for (const f of d.roadmap.findings.slice(0, 10)) out.push(`    ${f}`);
+      out.push("    fix: `tools/roadmap/roadmap render` (a hand-edited sentinel region) or edit the master");
+    }
+
     out.push("", "=== live stack ===");
     const missingPorts = cfg.expectedPorts.filter(
       (p) => !d.ports.some((m) => m.split("->").slice(1).join("->").includes(`:${p}`)),
@@ -1132,7 +1199,7 @@ export function renderPromotion(d, guards, { diagnostics = false } = {}) {
     "",
     guards.blockers.length
       ? `verdict  : BLOCKED - ${guards.blockers.length} check(s) failed\n${guards.blockers.map((b) => `  - ${b}`).join("\n")}`
-      : `verdict  : ok - the bundle (${d.framework.bundle}) contains ${cfg.upstream}; ${d.framework.ahead} commit(s); image ${imgRev ?? "?"} vs live ${liveRev ?? "?"}; no missing conf keys; no migration id/name findings; ${liveStrays.length ? `${liveStrays.length} live-surface stray write(s)` : "no live-surface strays"}`,
+      : `verdict  : ok - the bundle (${d.framework.bundle}) contains ${cfg.upstream}; ${d.framework.ahead} commit(s); image ${imgRev ?? "?"} vs live ${liveRev ?? "?"}; no missing conf keys; no migration id/name findings; roadmap ${d.roadmap.applicable ? (d.roadmap.findings.length ? `${d.roadmap.findings.length} finding(s)` : "in sync") : "not present"}; ${liveStrays.length ? `${liveStrays.length} live-surface stray write(s)` : "no live-surface strays"}`,
   );
   for (const w of guards.warnings) out.push(`warning  : ${w}`);
   return out;
@@ -1355,6 +1422,7 @@ async function main(argv) {
         conf: d.conf,
         sql: d.sql,
         sqlMounts: d.sqlMounts,
+        roadmap: d.roadmap,
         plan: d.plan,
         planJson: d.planJson,
         planError: d.planError,

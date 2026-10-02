@@ -41,6 +41,11 @@ hand-write a cell). `key` is the stable address; `id`/`num` may repeat across re
 (`delivered`/`closed`/`gap`) record needs a `delivered` excerpt; a new one needs a `date` too. Editing
 inside a sentinel block is drift: `check` fails and `render` overwrites it.
 
+**Two gates run `check` for you.** `framework/lib/guards.mjs promotion` refuses a promote on a `roadmap:`
+blocker (a tree with no master is not gated), and the pre-commit hook `.omp/hooks/pre/roadmap-drift.ts`
+refuses a `git commit` that stages a roadmap file while the regions disagree with the master. So the
+order is: edit the master → `roadmap render` → `git add`.
+
 **Legacy provenance.** The pre-master markdown (68 open rows with 22 status spellings, 36 already
 delivered, 6 rows breaking their own table with an unescaped `|`) was seeded once by
 `roadmap import-legacy`; every drop/move/re-join is in `roadmap/migration-report.md`. The pre-master text

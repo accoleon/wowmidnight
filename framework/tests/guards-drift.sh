@@ -98,6 +98,40 @@ case "$b" in *publish*) : ;; esac
 grep -q 'publish' "$FIX/out.json" && ok "the drift refusal names publish" || bad "the drift refusal names publish"
 [ -f "$ROOT/framework/bots.bundle" ] && ok "the fixture bundle is still in place" || bad "fixture bundle"
 
+echo "--- 5. the roadmap class (tools/roadmap/roadmap check --json) ---"
+# Section 1 ran without a master and asserted drift was the ONLY blocker: that is the class's
+# not-applicable arm (a tree with no roadmap is not gated). Now give it one.
+mkdir -p "$ROOT/tools/roadmap" "$ROOT/roadmap"
+printf '{}\n' > "$ROOT/roadmap/items.jsonl"
+cat > "$ROOT/tools/roadmap/roadmap" <<'STUB'
+#!/usr/bin/env python3
+import json
+print(json.dumps({"ok": True, "records": 273, "findings": [], "warnings": []}))
+STUB
+g --check > "$FIX/out5.json" 2>/dev/null; rc=$?
+[ "$rc" = 0 ] && ok "an in-sync roadmap does not block" || bad "in-sync roadmap (got $rc): $(blockers "$FIX/out5.json")"
+"$BUN" -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit(p.roadmap.applicable===true&&p.roadmap.records===273&&p.roadmap.findings.length===0?0:1)' "$FIX/out5.json" \
+  && ok "the snapshot carries the roadmap verdict" || bad "roadmap snapshot"
+cat > "$ROOT/tools/roadmap/roadmap" <<'STUB'
+#!/usr/bin/env python3
+import json, sys
+print(json.dumps({"ok": False, "records": 273, "findings": ["ROADMAP.md: region roadmap:open is out of date (render to fix)"], "warnings": []}))
+sys.exit(1)
+STUB
+g --check > "$FIX/out6.json" 2>/dev/null; rc=$?
+[ "$rc" = 1 ] && ok "roadmap drift refuses promotion" || bad "roadmap drift refuses (got $rc)"
+case "$(blockers "$FIX/out6.json")" in *"roadmap: ROADMAP.md: region roadmap:open"*) ok "the roadmap blocker names the region";; *) bad "roadmap blocker: $(blockers "$FIX/out6.json")";; esac
+# applicable but silent (exit 2, no document): the gate did not run, so promotion must not proceed
+cat > "$ROOT/tools/roadmap/roadmap" <<'STUB'
+#!/usr/bin/env python3
+import sys
+sys.stderr.write("the master is unreadable\n")
+sys.exit(2)
+STUB
+g --check > "$FIX/out7.json" 2>/dev/null; rc=$?
+[ "$rc" = 1 ] && ok "an unparseable roadmap document fails closed" || bad "unparseable document (got $rc)"
+case "$(blockers "$FIX/out7.json")" in *"roadmap check could not run"*) ok "the failure names the tool and its remedy";; *) bad "failure blocker: $(blockers "$FIX/out7.json")";; esac
+
 echo
 echo "=== $pass passed, $fail failed (fixture $FIX) ==="
 [ "$fail" = 0 ] || exit 1

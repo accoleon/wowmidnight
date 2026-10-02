@@ -31,6 +31,14 @@ flag is accepted before or after the subcommand.
 
 Editing inside a sentinel block is a bug: `check` reports the drift and `render` overwrites it.
 
+## Where `check` runs by itself
+
+* `framework/lib/guards.mjs promotion` — a `roadmap:` blocker refuses a promote (`--diagnostics` prints
+  the record count; a tree with no master is not gated, so the guard fixtures and slice worktrees are
+  unaffected).
+* `.omp/hooks/pre/roadmap-drift.ts` — a `git commit` that stages a roadmap file is refused while the
+  regions disagree with the master (selftest: `bun run .omp/hooks/tests/roadmap-drift.ts`).
+
 ## The one-time seed
 
 `import-legacy` reads the pre-master `ROADMAP.md` / `ROADMAP-done.md`, builds the JSONL master, splices
