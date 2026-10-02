@@ -122,6 +122,11 @@ The first candidate is in the slice's own prefix (`stacks/active/cursormode/clie
 `"MouseThreshold2"="10"`, `"MouseSensitivity"="10"`. It scales relative motion, which fits the ~3x, but it
 is **not on its own a sufficient explanation**: the anomaly to explain is that the app *integrates deltas
 at all*, and a plain acceleration curve would still let an absolute-positioned pointer land on the target.
+**The block is inherited, not set by any run**: `stacks/client-template/prefix/pfx/user.reg` carries the
+identical four values; `stack.sh:248` builds that template from `CLIENT_PREFIX_SRC` (default
+`$HOME/.local/share/Steam/steamapps/compatdata/3631701727`, the retail client's own compat prefix) and
+`stack.sh:652` reflinks it into every slice's `client-prefix/`. So a fix here can only land in the launch
+path or in that source - never in the slice, whose copy dies with the reap.
 So the test reports both arms - `MouseSpeed=0` with zeroed thresholds and flat `SmoothMouse*Curve`, then the
 same oracle probe, plus the payoff check (a bare `click 640 650` at the character list) - and the outcome
 stays open until it does. A second arm answers the alternative: a closed-loop *relative* placement
