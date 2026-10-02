@@ -28,7 +28,12 @@ CLIENT_SH="$REPO/client.sh"
 BUN="$(command -v bun 2>/dev/null || true)"
 [ -n "$BUN" ] || BUN="${BUN_INSTALL:-$HOME/.bun}/bin/bun"
 BASE="${TMPDIR:-/tmp}/guards-fixture"
-FIX="$(mktemp -d "$BASE/fixes.XXXXXX")"
+mkdir -p "$BASE" || exit 1
+# An empty $FIX is not a cosmetic failure: the fixture's `cd`s would fail, and `set -uo pipefail` (no
+# `-e`) would let the following `git` calls run in the *real* repo - one run on 2026-10-02 committed
+# `r1.txt` there. So the parent is created and the mktemp is fail-closed.
+FIX="$(mktemp -d "$BASE/fixes.XXXXXX")" || exit 1
+[ -n "$FIX" ] || exit 1
 BIN="$FIX/bin"
 mkdir -p "$BIN"
 pass=0; fail=0
@@ -52,8 +57,13 @@ gcli() { local d="$1"; shift; ( cd "$d" && exec timeout 60 "$BUN" "$GUARDS" "$@"
 # slice/ready (2 commits), slice/nowork (nothing ahead) and slice/inflight (checked out in a worktree).
 make_root() { # make_root <dir> [with-work-sh]
     local root="$1" with_ws="${2:-0}"
-    mkdir -p "$root/framework/lib" "$root/configs" "$root/stacks"
+    mkdir -p "$root/framework/lib" "$root/configs" "$root/stacks" "$root/tools/stack"
     cp "$GUARDS" "$root/framework/lib/guards.mjs"
+    # `framework/work.sh` sources the shared readiness gate at its top and dies without it, so the
+    # fixture root carries the real file (its functions are only *called* where this suite stubs
+    # docker). Without it every integrate/publish assertion in sections B and E fails on
+    # "missing .../tools/stack/readiness.sh", which is a fixture gap, not a guard finding.
+    cp "$REPO/tools/stack/readiness.sh" "$root/tools/stack/readiness.sh"
     [ "$with_ws" = 1 ] && { cp "$REPO/framework/work.sh" "$root/framework/work.sh"; chmod +x "$root/framework/work.sh"; }
     ( cd "$root" || exit 1
       git init -q . && git config user.email t@t && git config user.name t

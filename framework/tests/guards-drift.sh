@@ -13,7 +13,9 @@ GUARDS="$REPO/framework/lib/guards.mjs"
 BUN="$(command -v bun 2>/dev/null || true)"
 [ -n "$BUN" ] || BUN="${BUN_INSTALL:-$HOME/.bun}/bin/bun"
 BASE="${TMPDIR:-/tmp}/guards-fixture"
-FIX="$(mktemp -d "$BASE/drift.XXXXXX")"
+mkdir -p "$BASE" || exit 1
+FIX="$(mktemp -d "$BASE/drift.XXXXXX")" || exit 1
+[ -n "$FIX" ] || exit 1
 ROOT="$FIX/root"
 pass=0; fail=0
 ok()  { pass=$((pass+1)); printf 'PASS  %s\n' "$1"; }
