@@ -116,6 +116,10 @@ slice worktrees  ──framework/work.sh integrate──▶  bots  ──framewo
 ./stack.sh new slice-foo --with-client --launch        # …and drive its client to the character
                                     # list in the same call (one call instead of two; ~21-23 s
                                     # is what the second `client.sh launch` used to cost)
+./stack.sh new slice-bar --from slice/slice-foo        # base the NEW branch slice/slice-bar on an
+                                    # existing one (a WIP tip).  `--branch B` *names* the new
+                                    # branch and refuses one that already exists - it is not
+                                    # "base on B"; `wow_stack`'s `from=` is the base.
 ./dev-loop.sh --stack slice-foo     # build THAT tree, deploy into THAT container, restart it
 ./stack.sh status slice-foo         # worktree branch/rev, containers, binary, bots online
 ./stack.sh logs slice-foo           # tail stacks/active/slice-foo/logs/worldserver/Server.log

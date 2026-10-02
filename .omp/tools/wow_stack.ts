@@ -49,8 +49,8 @@ const factory: CustomToolFactory = (pi) => ({
       .number()
       .optional()
       .describe("new: overrides the pool cap (Bot.AutoLogin.Max) alone - the online count is min(max, enabled roster entries)"),
-    branch: pi.zod.string().optional().describe("new: branch to base the worktree on (default: bots)"),
-    from: pi.zod.string().optional().describe("new: base revision"),
+    branch: pi.zod.string().optional().describe("new: NAME of the branch the new worktree is created on (default: slice/<name>); it must not already exist - to continue an existing branch's work, base on it with `from` instead"),
+    from: pi.zod.string().optional().describe("new: revision the new branch starts from (default: bots)"),
     cloneData: pi.zod.boolean().optional().describe("new: private reflink of data/ instead of sharing it"),
     withBnetserver: pi.zod.boolean().optional().describe("new: also run the slice's bnetserver"),
     withClient: pi.zod.boolean().optional().describe("new: also stand up an X-free game client (wow_client)"),
