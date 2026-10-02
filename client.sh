@@ -344,20 +344,38 @@ evdev_key() { # evdev_key <key name> -> keycode, or nothing when unknown
         *) echo "$k" ;;
     esac
 }
-inject_key() { # inject_key Return | Down | k:103
-    local kc
-    kc="$(evdev_key "$1")" || die "unknown key '$1' - name a key (Return, alt+F4, a) or k:<evdev keycode>"
-    [ -n "$kc" ] || die "unknown key '$1' - name a key (Return, alt+F4, a) or k:<evdev keycode>"
-    keyinject_do key "k:$kc"
+# keyinject resolves any xkb keysym name itself (`parenleft`, `underscore`, `KP_Enter`), so a name the
+# table above does not carry is not an error - it is handed to keyinject rather than dying on a
+# vocabulary this file would otherwise have to duplicate.  A leading digit means a raw keycode, and
+# anything with a character an xkb name cannot hold (space, `+`, `/`) is a typo.
+keysym_name() { # keysym_name <arg> -> the lowercased name when keyinject should resolve it
+    case "${1,,}" in
+        ''|k:*|[0-9]*) return 1 ;;
+        *[!a-z0-9_]*) return 1 ;;
+    esac
+    printf '%s' "${1,,}"
+}
+inject_key() { # inject_key Return | Down | parenleft | k:103
+    local kc spec
+    if kc="$(evdev_key "$1")" && [ -n "$kc" ]; then
+        keyinject_do key "k:$kc"
+        return
+    fi
+    spec="$(keysym_name "$1")" || die "unknown key '$1' - name a key (Return, alt+F4, a), an xkb keysym (parenleft, underscore) or k:<evdev keycode>"
+    keyinject_do key "$spec"
 }
 inject_chord() { # inject_chord alt+F4 -> one keyinject chord of evdev keycodes
-    local chord="$1" part kc spec=""
+    local chord="$1" part kc key_part spec=""
     local IFS='+'; local -a parts=()
     read -r -a parts <<<"$chord"
     for part in "${parts[@]}"; do
-        kc="$(evdev_key "$part")" || die "unknown key in chord '$chord': '$part'"
-        [ -n "$kc" ] || die "unknown key in chord '$chord': '$part'"
-        spec="${spec:+$spec+}k:$kc"
+        if kc="$(evdev_key "$part")" && [ -n "$kc" ]; then
+            spec="${spec:+$spec+}k:$kc"
+        else
+            key_part="$(keysym_name "$part")" \
+                || die "unknown key in chord '$chord': '$part'"
+            spec="${spec:+$spec+}$key_part"
+        fi
     done
     [ "${#parts[@]}" -ge 2 ] || die "chord '$chord' needs at least two components"
     keyinject_do key "$spec"
