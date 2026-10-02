@@ -59,7 +59,7 @@ bot_rotations_dsl/**/*.reimport
 /docker-compose.yml.bak
 
 # Reference mines: third-party/fork source trees kept for reading only, never
-# built or shipped. The three of them live under third-party-cores/ and are
+# built or shipped. They live under third-party-cores/ and are
 # gitignored; their findings are in docs/third-party-cores/ (the NokrebCore repack
 # was deleted 2026-09-29 - a prebuilt Windows binary tree with no source of its own).
 /third-party-cores/stefalwow/
@@ -69,6 +69,9 @@ bot_rotations_dsl/**/*.reimport
 # The AzerothCore 3.3.5a fork (superproject) and the playerbots module checked out
 # under its modules/ - the whole tree is one mine.
 /third-party-cores/azerothcore-wotlk/
+# The LrdPsychoChains-WOW-HUB superproject - MidnightBotAI's home, read 2026-10-01
+# (docs/third-party-cores/midnightbotai-findings.md).
+/third-party-cores/LrdPsychoChains-WOW-HUB/
 
 # Per-slice stacks (stack.sh / docs/dev-stacks.md): worktrees, DB clones, logs.
 # stacks/compose.slice.yml and stacks/README.md stay tracked.
