@@ -11,6 +11,14 @@ table the repo shows is rendered from those records by `tools/roadmap/roadmap`.
 | `ROADMAP-done.md` | the `roadmap:done` region is **generated**; the rest is hand-authored prose |
 | `tools/roadmap/roadmap` | the one implementation: `list`, `search`, `ids`, `show`, `done`, `check`, `render`, `next-id`, `stats` |
 | `wow_roadmap` (`.omp/tools/wow_roadmap.ts`) | the omp device that shells out to that CLI |
+| `/roadmap` (`.omp/extensions/roadmap.ts`) | the composer command over the same CLI — **the human's view**: a `context` hook keeps its output out of the model's context |
+
+Two omp surfaces wrap the CLI, and they are split by audience. `wow_roadmap` is the **model's** path:
+it answers in the compact, token-priced forms (`list` defaults to `--brief`, `show <id>` pulls one
+record) so an agent acting on an item fetches only that item. `/roadmap` is the **human's** path: it
+prints the same tables into the transcript for reading and copying, and its own `context` handler
+removes those `customType: "roadmap"` messages from every provider request — the table never costs
+the model a token, and an agent that needs the index calls `wow_roadmap` (e.g. `show <id>`).
 
 A generated region is delimited by `<!-- BEGIN roadmap:<name> … -->` / `<!-- END roadmap:<name> -->`.
 **Editing inside a sentinel block is a bug** — `roadmap check` fails on drift and `roadmap render`

@@ -24,6 +24,11 @@ tools/roadmap/roadmap stats                   # counts per region / lifecycle
 
 The omp device for the same CLI is `wow_roadmap` (`read xd://wow_roadmap`).
 
+`/roadmap` in the composer is the **human's** view: the extension prints the same tables into the
+transcript and a `context` hook keeps them out of your context, so their output is not something you
+have seen. When the user says "act on item N", call `wow_roadmap` yourself — `show <id>` for the one
+record, `list`/`ids`/`search` when you need the index.
+
 **Reading is token-priced.** `list` prints the fixed five-column table; `--brief` drops `delivered so
 far` and `--fields a,b,c` projects any column set (`--fields all` = the default; a bad name is exit 2).
 `--json` is a **compact projection** (`key`, `id`, `lifecycle`, `verified`, `rank`, `region`) — `--json

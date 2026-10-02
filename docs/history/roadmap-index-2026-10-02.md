@@ -105,3 +105,29 @@ after the run is part of the verification.
 The one-off scripts (the pointer repair, the master rebuild) were throwaway under `/tmp`; the durable
 mechanism is the resolver rule in `check` plus the selftest fixtures — the archives are frozen, so the
 mapping cannot recur.
+
+## 6. `/roadmap` output left the model's context (same day, follow-up)
+
+`/roadmap` shelled out to the same CLI and appended the table with `pi.sendMessage`, and a
+`custom_message` **participates in LLM context** (`omp://session.md`) — so every `/roadmap` put the whole
+index in the model's context for the rest of the session. The model also has `wow_roadmap`, whose
+`show <id>` already retrieves one item, so carrying the index was pure waste.
+
+**The digest (verbatim answers).** Asked how `/roadmap` output should reach the human without entering
+the model's context, the user first chose *"UI-only (no transcript entry)";* told omp's UI-only surfaces
+cannot show a ~50-row table (`notify` truncates, `setWidget` string arrays cap at 10 lines, a `custom`
+overlay needs a bespoke `ScrollView` whose height cannot be derived or verified here), they switched to
+*"Transcript entry, stripped from model context."* Also answered: *"If it already does it, no changes
+for this"* (the `wow_roadmap show <id>` retrieval path is unchanged) and keep every `/roadmap` verb.
+
+**The change.** An extension `context` handler drops `customType: "roadmap"` messages from every provider
+request. The removal is a **splice that returns the same array**: the extension runner reconciles a
+returned `messages` array positionally against its pre-handler copy, so a `.filter()` would shift the
+runner's per-message bookkeeping (an identity-preserving return is required); the event's `messages` is a
+scratch clone, so session history is untouched. `/roadmap` now costs zero model tokens and its tables
+stay readable/copyable in the transcript; an agent that needs the index calls `wow_roadmap`
+(`show <id>` for one item). `docs/roadmap-format.md` and `skill://wow-roadmap` state the split.
+
+**Verification.** New selftest `.omp/extensions/tests/roadmap.ts` (`bun run .omp/extensions/tests/roadmap.ts`,
+15 assertions: registration, in-place removal with array identity, no-op return, clean/empty contexts,
+argv routing) and the wrapper smoke (`/tmp/omp-roadmap-smoke.ts`, 40/40, index files `md5`-unchanged).
