@@ -22,6 +22,9 @@ A **seventh** edit (2026-10-01, the X-free client slice) rewrites the *client-sl
 pointer no longer goes through `wlrctl`, `client-inputd` holds the seat's capabilities from inside the
 container and `click` writes its fifo, and the host's `/dev/input` is no longer kept — and adds the
 `wf-recorder -f -` trap the live view paid for.
+An **eighth** edit (2026-10-01, item 325's acceptance run) appends the two traps that run paid for
+(the fifo a root daemon creates on a host bind mount, and `keyinject`'s keysym lookup) to the
+*client-slice input* bullet.
 Everything else — every date, measurement and trap — is the original text. Exact pre-move bytes:
 [`docs/history/agents-verbatim-2026-09-30.md`](history/agents-verbatim-2026-09-30.md).
 
@@ -323,6 +326,18 @@ Everything else — every date, measurement and trap — is the original text. E
   seat's two devices are the container's own.  `wtype` is not a substitute — its synthetic keymap
   renumbers keys positionally, so `wtype -k Up` reaches wine as scancode 0x01 (Escape).  Mechanism,
   option tree and validation recipes: `docs/client-input-isolation.md`.
+  Two traps live on that path. **The fifo is created by a *root* daemon on a *host* bind mount:**
+  `client-inputd` runs as root in a `user: "0:0"` container, so a bare `mkfifo(fifo, 0600)` leaves
+  `/state/input.fifo` as `root:root` on the host, where the agent's own `printf > fifo` cannot open it
+  at all — the run's `enter-world` and `queue-shot` both died with `Permission denied` and no
+  `CMSG_DF_JOIN`, which reads exactly like a broken client. It is now chowned to the owner of the
+  directory it sits in (whoever runs `client.sh`), keeping 0600. **A character is resolved to the
+  first keycode ascending, not to the lowest level:** the evdev/`pc105` keymap carries the keypad's
+  paren keys (`<KPRN>`/`<KPPR>`, evdev 179/180 — a key no real keyboard has) at level 0 with the same
+  `parenleft`/`parenright` keysyms the main row holds at level 1 of `9`/`0`, and wine has no scancode
+  for them, so `type 'aaa(bbb)ccc'` arrived as `aaabbbccc` with no error — a whole
+  `type '/run SetLFGRoles(2)'` line lost its parentheses and became a Lua error. A keysym spec also
+  taps at the level it needs now (`tap_hit`: hold that level's modifiers, tap, release).
 - **`wf-recorder -f -` is not stdout.** In the client image `-f -` goes straight to `avio_open()` and
   libavformat's file protocol has no `-`→stdout mapping (only the *ffmpeg CLI* has one), so it writes a
   **file named `-`** and stdout stays empty; `-f pipe:1` does reach stdout but prefixes the stream with
