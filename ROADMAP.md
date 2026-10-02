@@ -96,7 +96,6 @@ removed by the operator on 2026-10-02 (`docs/client-input-isolation.md` now read
 | 207 | partial | author the `min_wounded` AoE predicate; give the healer an open-world reach path (`BotRotationMgr.cpp:3857`); replace the tank/lowest-health pick with the scored urgency choice (r16); drive the swap live (`Bot.Heal.SwapEnabled` default 0) | holy-paladin heals: patch 0231 + the compiled ladders (done.md rows 207/228) | L196 |
 | 218 | partial | resolve/record decision w1 (the trigger's core definition); the corpse run is a recorded no-go | the wipe cascade: `BotDungeonMgr.cpp:1688-1730,1850` + `BotAI.cpp:2291-2343` (patches 0210-0214) | L199 |
 | 219 | open | Two more keying defects, measured 2026-09-29 (item 242's by-product, same mechanism as the rows below):… | the dungeon guide compiler (`tools/guide-compiler`)… | L200 |
-| 222 | open | the five verified roleplaycore one-liners (`GetRedirectedContentTuningId`'s wrong operand | — | L203 |
 | 223 | open | the group wedge watchdog (Voidspark's read-only `stranded / split / cohered_idle / false_combat` classi… | — | L204 |
 | 224 | partial | the authoring/**write** half: emit a fully validated nav-link set into the DB (the validator writes nothing) | the offline validator `dev-tools/nav-links/`, report mode (done.md row 224) | L205 |
 | 229 | partial | the refused-teleport arm (`Player::TeleportTo` 'Result: 6') — reproduce on the current tree and fix, or close as superseded by items 199/235 | the `MakeNewGroup` empty-list path (patch 0218; `LFGMgr.cpp:1044-1071`) | L209 |
