@@ -14,6 +14,12 @@ per database, every ``.sql`` under the mounted include dirs (the tree's
     newest applied row (a non-newer name is skipped silently) and why the NN field
     is two digits (``_100_`` sorts before ``_99_``).
 
+A pending file that is *upstream-authored* (present in the tree's upstream ref)
+is not held to the newer-than rule: the updater applies it by basename, so a file
+the fork merely inherits may legitimately sort at or below the newest applied row.
+``check`` reports those separately (``upstreamStale``) and blocks only on files
+this fork authored.
+
 This tool answers the two questions that follow from that, without touching
 anything but the read-only ``updates`` table:
 
@@ -40,6 +46,7 @@ STREAMS = ("tree", "local", "archived")
 DEFAULT_TREE = "trinitycore"
 DEFAULT_LOCAL = "local_sql_fixes"
 DEFAULT_CONTAINER = "wowmidnight-db"
+DEFAULT_UPSTREAM_REF = "origin/master"
 DEFAULT_NEXT_DB = "world"
 DEFAULT_NEXT_STREAM = "tree"
 
@@ -161,6 +168,52 @@ def sha1_hex(path):
         cached = digest.hexdigest()
         _sha1_cache[path] = cached
     return cached
+
+
+# --------------------------------------------------------------------------- #
+# Upstream-authored migrations
+# --------------------------------------------------------------------------- #
+
+def upstream_names(args, db):
+    """Basenames of the tree's migrations that come from the upstream ref.
+
+    A pending file the fork inherited is not the "a new id must be newer than the
+    newest applied row" class: the updater applies it by basename regardless of
+    where it sorts. Only framework-authored pending files are held to that rule.
+
+    Sources, in order: an explicit ``--upstream-file`` (offline; one basename per
+    line, ``#`` comments allowed), else ``git ls-tree`` of ``--upstream-ref`` in
+    the ``--tree`` clone. A missing repo/ref yields the empty set, which keeps the
+    check strict (fail-closed) rather than silently exempting anything.
+    """
+    names = set()
+    if args.upstream_file:
+        try:
+            with open(args.upstream_file, "r", encoding="utf-8", errors="replace") as handle:
+                for line in handle:
+                    stripped = line.strip()
+                    if stripped and not stripped.startswith("#"):
+                        names.add(os.path.basename(stripped.split("\t")[0].strip()))
+        except OSError as exc:
+            raise UsageError("upstream file %s: %s" % (args.upstream_file, exc.strerror or exc))
+        return names
+    if not args.upstream_ref:
+        return names
+    rel = os.path.join("sql", "updates", db)
+    try:
+        proc = subprocess.run(
+            ["git", "-C", args.tree, "ls-tree", "-r", "--name-only",
+             args.upstream_ref, "--", rel],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    except OSError:
+        return names
+    if proc.returncode != 0:
+        return names
+    for line in proc.stdout.splitlines():
+        line = line.strip()
+        if line.endswith(SQL_SUFFIX):
+            names.add(os.path.basename(line))
+    return names
 
 
 # --------------------------------------------------------------------------- #
@@ -345,6 +398,7 @@ def cmd_check(args):
             "pending": [],
             "newestApplied": "",
             "stale": [],
+            "upstreamStale": [],
             "duplicates": [],
             "drift": [],
             "archivedDrift": [],
@@ -392,9 +446,16 @@ def cmd_check(args):
             - applied_names)
         report["pending"] = pending_names
 
+        upstream = upstream_names(args, db)
         for name in pending_names:
             if newest and name <= newest:
-                report["stale"].append(name)
+                # An inherited (upstream-authored) file is applied by basename regardless
+                # of where it sorts; only a framework-authored id below the applied stream
+                # is the silent-skip class this blocks on.
+                if name in upstream:
+                    report["upstreamStale"].append(name)
+                else:
+                    report["stale"].append(name)
         if report["stale"]:
             for name in report["stale"][:10]:
                 findings.append("BLOCKER stale %s (not newer than %s)" % (name, newest))
@@ -403,6 +464,11 @@ def cmd_check(args):
                 "skipped silently, and a column the new binary reads crash-loops the "
                 "worldserver; renumber above %s"
                 % (db, len(report["stale"]), _listed(report["stale"]), newest))
+        if report["upstreamStale"]:
+            say("note      : %s: %d upstream-authored file(s) sort at/below the newest "
+                "applied row (%s) - the updater applies them by basename, so they are "
+                "not the silent-skip class and are not blocked on"
+                % (db, len(report["upstreamStale"]), _listed(report["upstreamStale"])))
 
         for row in sorted(rows, key=lambda r: r["name"]):
             name = row["name"]
@@ -558,6 +624,13 @@ def add_common_flags(parser):
     parser.add_argument("--stack", default=None, metavar="live|NAME",
                         help="db container sugar: live -> wowmidnight-db, NAME -> wow-NAME-db")
     parser.add_argument("--json", action="store_true", help="one JSON document on stdout")
+    parser.add_argument("--upstream-ref", default=DEFAULT_UPSTREAM_REF, metavar="REF",
+                        help="upstream branch whose tree defines inherited (non-framework) "
+                             "migrations, exempt from the stale rule (default: %s; empty disables)"
+                             % DEFAULT_UPSTREAM_REF)
+    parser.add_argument("--upstream-file", default=None, metavar="PATH",
+                        help="offline list of upstream-authored basenames, one per line; "
+                             "overrides --upstream-ref")
 
 
 def build_parser():

@@ -9,6 +9,9 @@
 #   clean                                 -> exit 0, verdict ok
 #   stale, older date                     -> exit 1 (silent-skip crash class)
 #   stale, same date but lower NN         -> exit 1
+#   stale but upstream-authored           -> exit 0, note, not blocked (--upstream-file)
+#   mixed: upstream stale exempt, framework stale still blocks
+#   missing --upstream-file               -> exit 2
 #   duplicate basename tree<->local       -> exit 1, both paths named
 #   duplicate basename tree<->archived    -> exit 1
 #   drift (hash changed)                  -> WARNING, exit 0; --strict -> exit 1
@@ -114,6 +117,48 @@ printf '%s\t%s\tA\n' "2026_01_01_05_world_hi.sql" \
 run "${CHK[@]}" --db world
 check "3 stale lower NN -> exit 1" 1 "$RC"
 contains "3 stale reported" "BLOCKER stale 2026_01_01_04_world_low.sql" "$OUT"
+
+# --- 3b. stale but upstream-authored -> exempt (applied by basename) --------
+fixture
+sqlfile "$TREE/sql/updates/world/master/2026_01_01_00_world_base.sql" "SELECT 1;"
+sqlfile "$TREE/sql/updates/world/master/2025_12_31_00_world_up.sql" "SELECT 2;"
+printf '%s\t%s\tA\n' "2026_01_01_00_world_base.sql" \
+    "$(sha1 "$TREE/sql/updates/world/master/2026_01_01_00_world_base.sql")" > "$LEDGER"
+printf '# inherited files\n2025_12_31_00_world_up.sql\n' > "$TMP/upstream.txt"
+run "${CHK[@]}" --db world --upstream-file "$TMP/upstream.txt"
+check "3b upstream stale -> exit 0" 0 "$RC"
+absent "3b upstream stale is not a blocker" "BLOCKER stale" "$OUT"
+contains "3b upstream stale is a note" "upstream-authored file(s) sort at/below" "$OUT"
+contains "3b upstream stale verdict ok" "verdict: ok" "$OUT"
+run "${CHK[@]}" --db world --upstream-file "$TMP/upstream.txt" --json
+check "3b upstream stale json -> exit 0" 0 "$RC"
+run_ok "3b json carries upstreamStale and an empty stale" \
+'import json,sys
+d = json.load(sys.stdin)
+db = d["dbs"][0]
+assert db["stale"] == [], db
+assert db["upstreamStale"] == ["2025_12_31_00_world_up.sql"], db
+assert d["verdict"] == "ok", d'
+
+# --- 3c. upstream stale exempt, a framework stale file still blocks ---------
+fixture
+sqlfile "$TREE/sql/updates/world/master/2026_01_01_00_world_base.sql" "SELECT 1;"
+sqlfile "$TREE/sql/updates/world/master/2025_12_31_00_world_up.sql" "SELECT 2;"
+sqlfile "$LOCAL/world/2025_12_30_00_world_ours.sql" "SELECT 3;"
+printf '%s\t%s\tA\n' "2026_01_01_00_world_base.sql" \
+    "$(sha1 "$TREE/sql/updates/world/master/2026_01_01_00_world_base.sql")" > "$LEDGER"
+printf '2025_12_31_00_world_up.sql\n' > "$TMP/upstream.txt"
+run "${CHK[@]}" --db world --upstream-file "$TMP/upstream.txt"
+check "3c framework stale still blocks -> exit 1" 1 "$RC"
+contains "3c blocks the framework file" "BLOCKER stale 2025_12_30_00_world_ours.sql" "$OUT"
+absent "3c exempts the upstream file" "BLOCKER stale 2025_12_31_00_world_up.sql" "$OUT"
+
+# --- 3d. a missing --upstream-file is a usage error (exit 2) ----------------
+fixture
+printf '\n' > "$LEDGER"
+run "${CHK[@]}" --db world --upstream-file "$TMP/no-such-upstream.txt"
+check "3d missing upstream file -> exit 2" 2 "$RC"
+contains "3d missing upstream file explained" "upstream file" "$ERR"
 
 # --- 4. duplicate basename tree <-> local, both paths named -----------------
 fixture
