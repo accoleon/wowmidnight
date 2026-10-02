@@ -130,8 +130,45 @@ every slice's `client-prefix/`. So a fix can only be *durable* in the launch pat
 entry doing the `wine reg add` before the game starts): a slice copy dies with the reap, a template-only
 edit is regenerated from `CLIENT_PREFIX_SRC`, and the human's own prefix must be left alone.
 So the test reports both arms - `MouseSpeed=0` with zeroed thresholds and flat `SmoothMouse*Curve`, then the
-same oracle probe, plus the payoff check (a bare `click 640 650` at the character list) - and the outcome
-stays open until it does. A second arm answers the alternative: a closed-loop *relative* placement
+same oracle probe, plus the payoff check (a bare `click 640 650` at the character list). **Both arms were
+then run: acceleration is *not* the cause, and the closed loop does not activate the control - see the
+section at the end of this file.** A second arm answers the alternative: a closed-loop *relative* placement
 (`move dx dy`, re-reading the oracle until it reports the control's centre, then a bare press) - if that
 activates the control, the only defect is `click`'s absolute form and a closed-loop relative driver is the
 working one.
+
+## Acceleration ruled out; the mechanism is winewayland's relative pointer (`cursormode`, second arm)
+
+`MouseSpeed`, `MouseThreshold1`, `MouseThreshold2` were set to 0 (REG_SZ) and flat
+`SmoothMouseXCurve`/`SmoothMouseYCurve` added in the slice's `client-prefix/pfx/user.reg`, keeping only the
+file edit (the run reports that a live `wine reg add` alone did not survive the client restart), and
+confirmed with `wine reg query 'HKCU\Control Panel\Mouse'`. Result:
+
+- the four oracle arms are **byte-identical** to the pre-fix run - baseline `1180.0,719.0 screen`;
+  relative `move 60 40` x3 -> `880.0,719.0`; `click 640 650` -> `460.0,581.0`; `move_abs 500 400` three
+  times -> `382.0,608.0` each, then a 1-px change -> `535.3,534.7`;
+- the payoff failed: `click 640 650` at the character list with acceleration off, 30 samples over 30 s,
+  `characters.online` 0 throughout.
+
+So acceleration is **not** the cause. What the `WAYLAND_DEBUG` trace shows instead: winewayland binds
+`zwp_relative_pointer_manager_v1` and creates a `zwp_relative_pointer_v1` on the game's `wl_pointer#25`:
+
+```
+-> wl_registry#2.bind(15, "zwp_relative_pointer_manager_v1", 1, new id [unknown]#10)
+-> zwp_relative_pointer_manager_v1#10.get_relative_pointer(new id zwp_relative_pointer_v1#26, wl_pointer#25)
+```
+
+(`confine_pointer` / `lock_pointer`: zero hits.) The app is therefore fed **relative** motion, which is
+exactly the delta-driven cursor measured above.
+
+**Closed-loop relative placement** (`move dx dy`, no absolute form) toward the shown/enabled
+`ScenarioQueueFrameFindGroupButton` (`screen=398,455-525,476 centre=462,465 factor=0.9375`): the oracle can
+be walked into the rect, but the response gain varies **0.1-6.6 UI px per injected px** for equal steps - it
+oscillates and saturates at the window edges - and a press made while the oracle reported the cursor
+**inside** the rect sent **no** `CMSG_DF_JOIN` (an off-rect press likewise). So the hit-test is divorced
+from the app's own reported cursor: a second, separate unknown.
+
+Next instrument: `WINEDEBUG=+message` (or `+win`) on the game process across one click, to see whether wine
+delivers `WM_MOUSEMOVE`/`WM_LBUTTONDOWN` (and `WM_INPUT`) to the game's window and with what client
+coordinates - "never reached the window's message queue" and "arrived and the game ignored it" are
+different findings with different fixes.
