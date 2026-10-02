@@ -70,17 +70,18 @@ forever* (the drivers now open it `O_RDWR`, which never blocks). The oracle is `
 slice's state dir (`./client.sh <name> status` prints `inputd : ready` or `NOT READY - <last line>`); a
 client whose seat is already dead must be recreated (`./client.sh <name> restart`), not sent more input.
 
-**`click` does activate UI elements - but a freshly drawn screen is pointer-inert.** Measured
-2026-10-01 (slice `keyparens`): the drawn Enter World rectangle is **(525,622)-(760,672)** on the glue
-screen and `click 640 650` enters the world with **no** `key Return` fallback - the hit-test and the
-drawing agree, so on the glue screen the commanded point *is* the app's hit point. What does not work
-is the *state*: a character list the client has just put up ignores every click (buttons, list rows,
-arrows - all at the no-input ambient frame delta), and `key a`/`Escape` first does not change it. The
-same clicks work after **any world round trip** - log in via the `key Return` fallback, `/camp` out,
-and then a click enters the world. So a click that does nothing is not proof the coordinate is wrong;
-check the screen's state first (`./client.sh <name> shot`). `enter-world` therefore keeps its
-`key Return` fallback, and the camera drag stays the cheap *pointer* oracle
-(`docs/history/client-seatless-input-2026-10-01.md`, `docs/history/xfree-client-acceptance-2026-10-01.md`).
+**A `click` reaches the compositor, but a game-side reaction has not been produced on this path.**
+Measured on slice `inputgate` (2026-10-01, both known defects fixed): the injected sequence is consumed
+and the client's cursor *surface* is drawn at the commanded point (`click 200 200` -> sprite ~(204,203),
+`click 1100 600` -> ~(1112,619)), yet `click 640 650` at the character list left `characters.online` 0, a
+row click did not change the selected character, two clicks on Create Character opened nothing, and the
+addon's own `cursor oracle` read `1180.0,719.0 screen` instead of the clicked point. One earlier slice
+(`keyparens`) recorded `click 640 650` entering the world twice, and that is the only positive control
+this path has - it has not reproduced since, pristine client included, so treat it as unreproduced rather
+than as a rule. `enter-world` keeps its `key Return` **fallback** (the fallback is what actually enters the
+world today), the camera drag stays the cheap *pointer* oracle (relative motion is the one pointer
+interaction proven here - 1.34% of pixels), and a dead click is evidence about *delivery*: take a `shot`
+and read the addon's `cursor oracle`, then go to item 326.
 A captured cursor sprite is **not** the app's cursor: a Wayland client supplies a cursor *surface*
 (`wl_pointer.set_cursor`) and the compositor draws it at the compositor's own pointer position, so
 `grim`'s sprite only restates where `client-inputd` put the pointer. The app-side oracle is the addon's

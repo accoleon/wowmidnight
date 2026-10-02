@@ -339,7 +339,10 @@ Everything else — every date, measurement and trap — is the original text. E
   kills it, which reads like a hung client.  Both drivers now ask the container for the process
   (`pgrep -x client-inputd`) and open the fifo `O_RDWR` (`exec 9<>fifo`), which succeeds with no reader
   at all - verified: the `>` form times out at 3 s with no reader, the `<>` form returns at once and
-  still delivers whole lines to a real reader.  **A character is resolved to the
+  still delivers whole lines to a real reader; and on a slice with the client stopped and that stale
+  `ready` line still in place, `client.sh <slice> click 640 650 --force` now returns rc=1 in 0.047 s
+  naming `client-inputd` instead of hanging (its own message quotes the stale `(ready)`, which is the
+  proof the log-only gate was the trap).  **A character is resolved to the
   first keycode ascending, not to the lowest level:** the evdev/`pc105` keymap carries the keypad's
   paren keys (`<KPRN>`/`<KPPR>`, evdev 179/180 — a key no real keyboard has) at level 0 with the same
   `parenleft`/`parenright` keysyms the main row holds at level 1 of `9`/`0`, and wine has no scancode
@@ -355,14 +358,17 @@ Everything else — every date, measurement and trap — is the original text. E
   `format_name=matroska,webm`, h264 1280x720 (the `watch` comment in `client.sh`).  Stopping it is its
   own two-signal problem: SIGINT is what finalizes the muxer, but a `wf-recorder` blocked in `write()`
   on a FIFO whose reader just left ignores it — `watch --stop` sends SIGINT and then sweeps `pkill -9`.
-- **A freshly drawn client screen is pointer-inert, and the client's UI space is not the surface space
-  (2026-10-01, slices `xfreeinput` + `keyparens`).** A `click` **does** activate UI on the seatless
-  seat: the drawn Enter World rectangle measures (525,622)-(760,672) on the glue screen and a click at
-  its centre enters the world with no `key Return` fallback. What fails is a *state* — right after the
-  client has put a character list up, every click (buttons, list rows, arrows) sits at the no-input
-  ambient frame delta and `key a`/`Escape` first does not change it; the same clicks work after **any
-  world round trip** (log in via the fallback, `/camp` out). So a dead click is not proof of a wrong
-  coordinate: take a `shot` and check the screen's state first. When the *in-world* UI is the target the
+* **A `click` reaches the compositor, but no game-side reaction has been produced on this path — and
+  the client's UI space is not the surface space (2026-10-01, slices `xfreeinput`, `keyparens`,
+  `inputgate`).** On a clean slice with every known defect fixed the injected sequence *is* consumed
+  (the client's cursor surface is drawn at the commanded point: `click 200 200` → sprite ~(204,203)),
+  yet `click 640 650` at the character list left `characters.online` 0, a row click changed no
+  selection, two Create Character clicks opened nothing, and the addon's `cursor oracle` read
+  `1180.0,719.0 screen` instead of the clicked point. Slice `keyparens` did record that click entering
+  the world twice — the only positive control this path has, and it has not reproduced since, pristine
+  client included. So a dead click is evidence about *delivery*, not about a wrong coordinate: take a
+  `shot`, read the addon's `cursor oracle` (`/wth queue`) and go to item 326 rather than sweeping
+  coordinates. When the *in-world* UI is the target the
   spaces differ — the client's UI is **1365.33×768** against a 1280×720 surface (ratio **0.9375**) and
   in-world `GetCursorPosition()` is *relative* and does not track `move_abs` — but do not hand-compute
   the conversion: the addon's `/wth queue` probe reports every candidate frame's `screen=`/`centre=` in

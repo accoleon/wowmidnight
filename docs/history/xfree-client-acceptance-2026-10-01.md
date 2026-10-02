@@ -124,7 +124,8 @@ Both fixes were then verified against a live client (the client image rebuilt fr
 
 **The premise of item 326 was wrong, and the run that fixed the keys found it.** The drawn Enter World
 rectangle measures (525,622)-(760,672) on the glue screen - the tool's documented (640,650) is inside
-it - and a click at its centre **enters the world with no `key Return` fallback**. What had looked like
+it - and a click at its centre **enters the world with no `key Return` fallback** (see the section at the
+end of this file: slice `inputgate` could not reproduce that with every defect fixed). What had looked like
 a coordinate-vs-hit-test disagreement is a *state*: right after the client has put a character list up,
 every click (the button, list rows, arrows) sits at the no-input ambient frame delta, while the client's
 own cursor sprite is still drawn exactly at the commanded point (`58x52+300+300` for `move_abs 300 300`,
@@ -162,3 +163,50 @@ orientation. The fix itself was reviewed against the core before running (`Missi
 `Spell::AddUnitTarget`'s own `TimeDelay` term - `hitDelay = m_spellInfo->LaunchDelay + max(max(dist,5)/
 Speed, MinDuration)`, `Spell.cpp:2489` - and the retreat's relative bearing matches
 `ChaseMovementGenerator.cpp:191`). The recipe for closing both live observations is item 327.
+
+## The input path on a clean slice, and the click result that did not reproduce (slice `inputgate`)
+
+A second slice, run the same day with **both** of the defects above fixed, was asked for four things: the
+client is up and its seat is live; a click still reaches the game through the rewritten writer; a click with
+the client *down* fails fast; and the LFG driver's own writer does the same. Standup was `./stack.sh new
+inputgate --bots 1 --with-client --launch` (36 s, the client reached the character list by itself),
+`inputd : ready` and `geometry verdict: exact` on both probes.
+
+**The two hazards are closed, as measured.** With the client container stopped and the *stale* state left in
+place (`client-state/input.fifo` still present, `inputd.log` still holding its `ready` line):
+`timeout 60 ./client.sh inputgate click 640 650 --force` -> **rc=1 in 0.047 s**, the message reading
+`client-inputd is not up (ready) - in the 'sway' mode it holds the seat's pointer capability ...` (the
+`(ready)` in it *is* the stale log line - the log-only gate would have passed and then hung, which is the
+point of the process check), and no rc=124. The same run reproduced the primitive independently: with no
+reader, `exec 8>"$fifo"` was killed at 5.001 s (rc=124) while `exec 9<>"$fifo"` returned in 0.015 s
+(rc=0). The LFG driver with the client down also died fast (rc=1, **0.081 s**) - but at its *first* writer
+call (`lua ... -> client.sh type`, refused by the same process check), not at `click_at`'s own gate: with
+the client down that gate is unreachable, so its fix is defence in depth and was verified only at the
+primitive level.
+
+**The click result did not reproduce, and the failure is on the game side.** Four ways, all on that clean
+slice:
+
+| attempt | result |
+|---|---|
+| `click 640 650` at the character list (the point the earlier run recorded as entering the world) | `characters.online` stayed 0; the addon's `cursor oracle` read `GetCursorPosition()=1258.7,1.1 UI -> 1180.0,719.0 screen`, i.e. **not** the clicked point (the same oracle read `X(900,600) -> UI(960,128)` when it was recorded working) |
+| `click 1180 190` on a character row | the drawn selected-name label stayed `Amelia` |
+| `click 1060 630` twice and `click 1100 600` on Create Character | no character-creation screen |
+| `lfg-queue-shot.sh --role tank` with the client live | 3 join attempts at its own addon-reported centre (383,495), 0 `CMSG_DF_JOIN`, 93 s |
+
+A pristine repeat (`client.sh restart` + `launch`, no in-world click before `/camp`) read the same, so the
+fresh-screen *state* does not explain it either. What *is* proven is delivery **to the compositor**: the
+client's cursor surface is drawn at the commanded point (`click 200 200` -> sprite ~(204,203);
+`click 1100 600` -> ~(1112,619)), so `client-inputd` consumed the `move_abs` line - and the `O_RDWR` writer
+change cannot differentiate lines, both forms put identical bytes on the fifo. So the earlier reading stands
+retracted (the coordinate is not the suspect) and the open question is now *both* halves of the UI: what the
+game does with a pointer position it has been given, and why the same sequence produced
+`characters.online = 1` twice in the `keyparens` run.
+
+**Next instrument, from this evidence**: `WAYLAND_DEBUG=1` on the client across one `click` to see which of
+`wl_pointer.motion`/`button` wine actually receives, the same `cursor oracle` read-back after the daemon's
+*relative* `move dx dy` form (relative motion is the one pointer interaction this path has ever proven - the
+camera drag in item 325's acceptance moved 1.34 % of pixels), and the identical sequence hand-written with
+`printf > fifo` to pin the writer change out. Item 326 owns it; the slice was reaped (`./stack.sh rm
+inputgate`, `./stack.sh list` back to the template alone), so the record is the quoted commands
+above - the slice's own screenshots went with it, as every reaped slice's do.
