@@ -20,10 +20,10 @@ overwrites it. Edit the master, then `roadmap render`.
 
 | field | type | meaning |
 |---|---|---|
-| `key` | string | stable unique id, a kebab slug (`154-entrances`, `178-2`); never changes, never reused |
+| `key` | string | stable unique id, a kebab slug (`178-2`, `234-first-half`); never changes, never reused |
 | `num` | int / null | the item number as used in prose; `null` for a record the legacy never numbered |
-| `id` | string | the `#` column as displayed (`154 (entrances)`) |
-| `qualifier` | string | the parenthetical part of `id`, alone (`entrances`) |
+| `id` | string | the `#` column as displayed (`234 (first half)`) |
+| `qualifier` | string | the parenthetical part of `id`, alone (`first half`) |
 | `lifecycle` | enum | where the item stands (below) |
 | `verified` | enum | `yes` / `no` / `n/a` — a **separate axis** from `lifecycle` |
 | `note` | string | optional short qualifier rendered beside the lifecycle (`user call`, `negative control`) |

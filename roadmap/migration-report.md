@@ -97,3 +97,23 @@ region's own rows. `parse_legacy_status` learned the status-cell markers the pre
 `tools/roadmap/tests/selftest.sh` (a fixture delivered-table row of each kind, plus the move report line).
 
 Result: open region 29 (unchanged), deferred 2 → 3, done 242 → 240, records 273 → 272.
+
+
+## 2026-10-02 — user calls applied to the master
+
+- **191 parked** (`note: user call`): "human-in-the-loop: instruct, don't replay" — nothing had been
+  built, and the user stopped it as pointless for now. `parked`, not `closed`: the vocabulary's `closed`
+  is refuted/superseded/unreachable, while `parked` is "a stop the user called; kept visible, not work
+  right now". It leaves the default `list` (rank 300) and stays in `list --all`.
+- **`154 (entrances)` merged into `234`**: `154` labelled two unrelated campaigns — the original **loot**
+  item (`154`, `154-2`, `154-3`) and the **entrance** campaign, which collided at import and survived on
+  the `(entrances)` qualifier alone. The entrance pair was itself duplicated: `234`'s remainder read
+  `"the same 7 raid maps / 80 ids as item 154 (entrances)"`, its `delivered` named the same two SQL files,
+  and its done half `234-first-half` already existed. The duplicate record was dropped, the entrance
+  campaign now carries the number 234 (pointer L163 — the campaign's own acceptance text — moved onto it),
+  and `154` labels loot only. The survivor keeps the campaign's rank 10; `234`'s own 210 is freed.
+  The entrance corpus's applied SQL still cites item 154 (`2026_09_29_98:4`, `2026_09_30_02:4`) — a
+  migration comment cannot be edited (a content change makes the updater re-run the file), so the former
+  number is recorded here and in the surviving record's `delivered` text.
+
+Result: open region 29 → 28 (open 16 → 15, partial 12 → 11, parked 1 → 2); records 272 → 271.

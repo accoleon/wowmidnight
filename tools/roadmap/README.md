@@ -7,7 +7,7 @@ for the vocabulary (record fields, the `lifecycle` and `verified` enums, the fix
 tools/roadmap/roadmap list                 # the ranked actionable items (open + partial)
 tools/roadmap/roadmap list --all           # adds parked + deferred
 tools/roadmap/roadmap list --status closed # any lifecycle subset
-tools/roadmap/roadmap show 154-entrances   # one record by key (id or number also work)
+tools/roadmap/roadmap show 234-first-half  # one record by key (id or number also work)
 tools/roadmap/roadmap done 260 --evidence "…" --artifact "patch 0253"
 tools/roadmap/roadmap check                # validate the master AND the rendered regions
 tools/roadmap/roadmap render               # rewrite the sentinel regions from the master

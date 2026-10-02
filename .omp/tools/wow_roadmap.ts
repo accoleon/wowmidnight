@@ -49,7 +49,7 @@ const factory: CustomToolFactory = (pi) => ({
     key: pi.zod
       .string()
       .optional()
-      .describe("show/done: the item key (`154-entrances`), id, or number. Ambiguous ids print the keys."),
+      .describe("show/done: the item key (`234-first-half`), id, or number. Ambiguous ids print the keys."),
     status: pi.zod
       .string()
       .optional()

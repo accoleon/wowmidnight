@@ -82,7 +82,7 @@ removed by the operator on 2026-10-02 (`docs/client-input-isolation.md` now read
 <!-- BEGIN roadmap:open (generated from roadmap/items.jsonl; edit the master, not this block) -->
 | # | status | what is left | delivered so far | L |
 |---|---|---|---|---|
-| 154 (entrances) | partial | the 7 unresolved raid maps / 80 finder ids, declined in `sql/updates/world/master/2026_09_30_03_world_raid_lfg_entrances.sql`: 1592, 2481, 2549, 2912, 2913, 2950, 3004 (no anchor in this DB) | 48 world-safe maps (`2026_09_30_02`), 75 ids / 20 maps (`2026_09_30_06`), 42 ids / 4 raid maps | L163 |
+| 234 | partial | the entrance campaign's tail - the 7 unresolved raid maps / 80 finder ids, declined in `trinitycore/sql/updates/world/master/2026_09_30_03_world_raid_lfg_entrances.sql`: 1592, 2481, 2549, 2912, 2913, 2950, 3004 (no anchor in this DB) | the entrance corpus (formerly item 154 (entrances), merged here 2026-10-02): 48 world-safe maps (`2026_09_30_02`), 75 ids / 20 maps (patch 0229 / `2026_09_30_06`, slice `slice-entranceclient`), 42 ids / 4 raid maps (`2026_09_30_03`) | L163 |
 | 255 | open | the strategy A/B on real numbers (item 221's residual): the metric now exists | the logger (patches 0255-0257); the null first A/B… | L164 |
 | 257 | open | the human's own Chromie Time era gates their Dungeon Finder queue, and nothing says so: in the demo run… | item 256's evidence; `.bots chromietime`; the era g… | L165 |
 | 260 | open | the run labels the human as `(healer)` although she queued Dps: `Bot 'Amelia' (healer) guide tip (step…` | — | L168 |
@@ -101,7 +101,6 @@ removed by the operator on 2026-10-02 (`docs/client-input-isolation.md` now read
 | 224 | partial | the authoring/**write** half: emit a fully validated nav-link set into the DB (the validator writes nothing) | the offline validator `dev-tools/nav-links/`, report mode (done.md row 224) | L205 |
 | 229 | partial | the refused-teleport arm (`Player::TeleportTo` 'Result: 6') — reproduce on the current tree and fix, or close as superseded by items 199/235 | the `MakeNewGroup` empty-list path (patch 0218; `LFGMgr.cpp:1044-1071`) | L209 |
 | 233 | open | skyriding / dynamic flight (C′): port the union delta behind `Skyriding.Enable` (default 0) | the survey (`local://skyriding-survey.md`) and its… | L212 |
-| 234 | partial | the same 7 raid maps / 80 ids as item 154 (entrances) | first half: patch 0229 / `2026_09_30_06` (75 ids / 20 maps) + `2026_09_30_03` (42 ids / 4 raid maps) | L213 |
 | 236 | partial | PENDING-HUNK EXERCISED 2026-09-30 (branch `slice/lfgpending236 @ e67ceca39a`, evidence `docs/evidence/l…` | patch 0218 (the no-teleport fix). **2026-09-30: the… | L215 |
 | 237 | open | item 222's decided first half | — | L216 |
 | 239 | open | two sessions, one repo: `wow_stack new` gains an ownership marker (the owning session/ticket) and refus… | the tools' existing "refuse loudly on what it can d… | L218 |
