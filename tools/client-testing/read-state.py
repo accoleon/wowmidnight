@@ -149,7 +149,12 @@ def decode(pixels: bytes, catalog: dict | None = None):
             raise ValueError(f"magic cell {i}: expected {want}, got {got}{swap}")
     version, field_count, _ = cells[3]
     if version != VERSION:
-        raise ValueError(f"unknown bar version {version} (this decoder speaks {VERSION})")
+        # A version of 0 is the signature of a *frame transform*, not a new encoder: the magic cells are
+        # saturated and survive it, while the low bytes do not.  Measured 2026-10-02 - a client CVar
+        # `Contrast` of 60 (neutral is 50) maps 1 -> 0 and 24 -> 20, so version 1 arrives as 0 (item 330).
+        hint = (" - no encoder ever wrote 0: check that the client renders neutrally (WoW's `Contrast` "
+                "must be 50, not 60; item 330)") if version == 0 else ""
+        raise ValueError(f"unknown bar version {version} (this decoder speaks {VERSION}){hint}")
     sequence = (cells[4][0] << 8) | cells[4][1]
     if cells[4][2] != 0xFF:
         raise ValueError(f"sequence cell's B byte must be 0xFF, got {cells[4][2]}")

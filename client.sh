@@ -166,18 +166,29 @@ bar_capture() { # bar_capture <decoder> <out.ppm>
     docker cp "$CONTAINER:/tmp/bar.ppm" "$out" >/dev/null 2>&1
 }
 
-# Numeric compare of one decoded field against the value `--wait-for NAME=VALUE` asked for: the
+# Numeric compare of one decoded value against the value `--wait-for NAME=VALUE` asked for: the
 # decoder writes the JSON's own number type (4321, 37.0), the argument is always a string.  Exit 0 on
-# a match, 1 when the field is absent or different, 2 when the input was not a decode at all (an
-# empty or partial bar must leave the poll running rather than satisfy it).
+# a match, 1 when the name is absent or different, 2 when the input was not a decode at all (an empty
+# or partial bar, or a decode error, must leave the poll running rather than satisfy it).
+#
+# NAME is looked up among the decoded `fields` first and then among the decode's own scalars
+# (`version`, `sequence`, `checksum_ok`, `field_count`): `--wait-for field_count=24` - the obvious way
+# to say "wait until the bar declares 24 fields" - used to time out silently, because only `fields`
+# was searched (found 2026-10-02 while accepting item 330).
 bar_json_matches() { # bar_json_matches <name> <value> < <json>
     python3 -c '
 import json, sys
 try:
-    fields = json.load(sys.stdin).get("fields", {})
+    doc = json.load(sys.stdin)
 except Exception:
     sys.exit(2)
-v = fields.get(sys.argv[1])
+if not isinstance(doc, dict) or doc.get("ok") is False:
+    sys.exit(2)
+v = doc.get("fields", {}).get(sys.argv[1])
+if v is None:
+    v = doc.get(sys.argv[1])
+    if isinstance(v, (dict, list)):
+        v = None
 if v is None:
     sys.exit(1)
 try:
@@ -444,6 +455,13 @@ launch)
     # here as well as in `stack.sh new`, so a slice created before this landed is repaired by its next
     # launch.
     wtf_set GxMaximize 1
+    # The client must also render *neutrally*.  WoW's `Contrast` is a contrast expansion about mid-grey,
+    # and the base trees carry the non-neutral 60: measured 2026-10-02 (slice `bargamma`) a 17-point grey
+    # ramp is `out = 1.0345*in - 4.20` at 60 (so 1 -> 0 and 24 -> 20) and the exact identity at 50.  That
+    # silently corrupts every *pixel* oracle - item 243's encoded state bar cannot decode at all, because
+    # its version byte 1 arrives as 0 - so it is forced here for every launch, exactly as `GxMaximize` is,
+    # which also repairs a slice whose client tree predates this.
+    wtf_set Contrast 50
     addons_isolate "$harness"
     # Which UI this launch left behind, for the pixel verbs to warn from: `shot`/`record` read this
     # file (never the addon tree) to say when a frame carries the harness overlay.

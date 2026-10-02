@@ -353,6 +353,23 @@ Everything else — every date, measurement and trap — is the original text. E
   compositor's own pointer position.  Evidence, the falsified early headline and the recipe:
   `docs/history/xfree-click-delivery-2026-10-02.md`.  `client.sh key k:42 k:10` is **two taps**, not a
   chord: the chord form is `key shift+9` (one `keyinject` spec, `k:42+k:10`).
+- **The client must render *neutrally*: WoW's `Contrast` is 50, and 60 breaks every pixel oracle
+  (measured 2026-10-02, item 330; slice `bargamma`).**  The base client tree and
+  `stacks/client-template/client` both carry `SET Contrast "60"`, which is a contrast expansion about
+  mid-grey: a 17-point grey ramp (0,15,…,240) is `out = 1.0345*in - 4.20` at 60, so 1 → 0 and 24 → 20,
+  while `Contrast 50` is the **identity at all 17 points**.  It applies to the whole composited frame,
+  UI included.  It is **not** a capture fault, and the two instruments that prove so are worth reusing:
+  WoW's own `Screenshot()` (its backbuffer, written before wine/wlroots ever see it) and `grim` agree on
+  every bar cell byte for byte, and a `swaymsg 'output HEADLESS-1 bg #010800 solid_color'` background
+  round-trips (1,8,0) pixel-exact through grim — so wine's presentation, wlroots' client-buffer import
+  and grim are each exonerated in turn.  What it breaks is item 243's encoded state bar, whose version
+  byte 1 arrives as 0 (`unknown bar version 0 …`, an error the decoder now annotates with this cause),
+  plus any colour reasoning over a capture.  `client.sh launch` forces `wtf_set Contrast 50` on every
+  launch, exactly as it forces `GxMaximize 1`, so a slice whose tree predates this is repaired by its
+  next launch.  When a capture shows an *unexplained* dark-value shift, measure a known ramp before
+  suspecting the capture path — the bar's saturated magic cells survive a transform and will mislead
+  you.  Evidence: `docs/history/state-bar-contrast-2026-10-02.md`; branch `slice/bargamma`
+  (`evidence/state-bar-contrast-2026-10-02/README.md` + the 30×1 PPM strips).
 - **Packet noise is suppressed, not absent:** bot sessions never receive packets, so code depending on
   a client ack (the `SMSG_CONNECT_TO`/`CMSG_RESUME_COMMS` handshake) is bypassed — the login path is
   the post-handshake `HandlePlayerLogin`.
