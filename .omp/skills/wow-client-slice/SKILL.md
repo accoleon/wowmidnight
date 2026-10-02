@@ -70,7 +70,11 @@ forever* (the drivers now open it `O_RDWR`, which never blocks). The oracle is `
 slice's state dir (`./client.sh <name> status` prints `inputd : ready` or `NOT READY - <last line>`); a
 client whose seat is already dead must be recreated (`./client.sh <name> restart`), not sent more input.
 
-**A `click` reaches the compositor, but a game-side reaction has not been produced on this path.**
+**A drag's pointer events reach wine (motion + buttons; a right-button drag rotates the camera, 1.34% of
+pixels) and `client-inputd`'s capability hold is what makes that possible - so the capability bind is
+*not* the suspect. A `click` on a UI control at an absolute point is the one interaction with no
+reaction, and its cause is still open (item 326): the click's own `WAYLAND_DEBUG` trace is the next
+instrument, so neither "delivery failed on the click path" nor "the hit-test is wrong" is settled.**
 Measured on slice `inputgate` (2026-10-01, both known defects fixed): the injected sequence is consumed
 and the client's cursor *surface* is drawn at the commanded point (`click 200 200` -> sprite ~(204,203),
 `click 1100 600` -> ~(1112,619)), yet `click 640 650` at the character list left `characters.online` 0, a
@@ -80,8 +84,9 @@ addon's own `cursor oracle` read `1180.0,719.0 screen` instead of the clicked po
 this path has - it has not reproduced since, pristine client included, so treat it as unreproduced rather
 than as a rule. `enter-world` keeps its `key Return` **fallback** (the fallback is what actually enters the
 world today), the camera drag stays the cheap *pointer* oracle (relative motion is the one pointer
-interaction proven here - 1.34% of pixels), and a dead click is evidence about *delivery*: take a `shot`
-and read the addon's `cursor oracle`, then go to item 326.
+interaction proven here - 1.34% of pixels), and a dead click is not diagnosable from the compositor's
+side: take a `shot`, read the addon's `cursor oracle`, and take the click's own `WAYLAND_DEBUG` trace
+(item 326).
 A captured cursor sprite is **not** the app's cursor: a Wayland client supplies a cursor *surface*
 (`wl_pointer.set_cursor`) and the compositor draws it at the compositor's own pointer position, so
 `grim`'s sprite only restates where `client-inputd` put the pointer. The app-side oracle is the addon's
