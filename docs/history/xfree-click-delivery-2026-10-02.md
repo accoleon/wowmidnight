@@ -172,3 +172,14 @@ Next instrument: `WINEDEBUG=+message` (or `+win`) on the game process across one
 delivers `WM_MOUSEMOVE`/`WM_LBUTTONDOWN` (and `WM_INPUT`) to the game's window and with what client
 coordinates - "never reached the window's message queue" and "arrived and the game ignored it" are
 different findings with different fixes.
+
+## Decision (2026-10-02, user): parked
+
+Item 326 is **parked** on the user's call, recorded verbatim: *"Park the issue for now, I don't think I'll
+use this mode (visible, passive window, agent-driven) as frequently. Note it."*
+
+Nothing here is a regression or a broken mode: the X-free `sway` client is input-isolated and its keyboard
+path, `enter-world`'s `key Return` fallback, screenshots, recording and the live view all work. What is
+unavailable is injecting an **absolute** pointer position, so the click-driven oracles (the LFG family,
+items 243/321/322) stay off this path. If it is ever resumed, the next instrument is `WINEDEBUG=+message`
+on one click - wine's win32 message queue is the last unread layer.
