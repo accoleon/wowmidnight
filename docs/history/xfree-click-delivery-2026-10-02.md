@@ -123,10 +123,12 @@ The first candidate is in the slice's own prefix (`stacks/active/cursormode/clie
 is **not on its own a sufficient explanation**: the anomaly to explain is that the app *integrates deltas
 at all*, and a plain acceleration curve would still let an absolute-positioned pointer land on the target.
 **The block is inherited, not set by any run**: `stacks/client-template/prefix/pfx/user.reg` carries the
-identical four values; `stack.sh:248` builds that template from `CLIENT_PREFIX_SRC` (default
-`$HOME/.local/share/Steam/steamapps/compatdata/3631701727`, the retail client's own compat prefix) and
-`stack.sh:652` reflinks it into every slice's `client-prefix/`. So a fix here can only land in the launch
-path or in that source - never in the slice, whose copy dies with the reap.
+identical four values; `stack.sh:239-248` (re)builds that template by reflink from `CLIENT_PREFIX_SRC`
+(default `$HOME/.local/share/Steam/steamapps/compatdata/3631701727` - the human's own Steam prefix, whose
+`pfx/user.reg` carries the same block: a Proton default), and `stack.sh:652` reflinks the template into
+every slice's `client-prefix/`. So a fix can only be *durable* in the launch path (`client.sh` / the client
+entry doing the `wine reg add` before the game starts): a slice copy dies with the reap, a template-only
+edit is regenerated from `CLIENT_PREFIX_SRC`, and the human's own prefix must be left alone.
 So the test reports both arms - `MouseSpeed=0` with zeroed thresholds and flat `SmoothMouse*Curve`, then the
 same oracle probe, plus the payoff check (a bare `click 640 650` at the character list) - and the outcome
 stays open until it does. A second arm answers the alternative: a closed-loop *relative* placement
