@@ -175,6 +175,10 @@ roster bots, **zero source edits**. Same design both times: a real human owner a
 kobold camp (map 0, entries **Kobold Miner 40** / **Kobold Tunneler 475**), owner and bots in one
 group, driven only by `wow_client`.
 
+Frames from both arms are committed at [`docs/evidence/mbai-h2h/`](../evidence/mbai-h2h/) —
+`their-*` (the module's own three bots fighting beside the owner) and `ours-*` (our bots at the same
+camp) — with the branches carrying the originals named in that directory's `EVIDENCE.md`.
+
 | row | MidnightBotAI 4.8 (measured) | ours (measured) | verdict |
 |---|---|---|---|
 | damage it deals | their own probe over the run: **125 `AttackerStateUpdate` events, 0** through the synthetic `Unit::DealDamage` path and **0** through the paced-melee path — its debug ring prints both fabrication paths as gated on `session->IsBot()` and neither fired | 0 fabrication paths exist to fire: zero `ModifyHealth` / direct-damage / direct-heal constructs under `trinitycore/src/server/game/Bots/`; every hit is the core's melee or a real `CastSpell` | both real; their extra machinery is dead weight, ours has none to be dead |
