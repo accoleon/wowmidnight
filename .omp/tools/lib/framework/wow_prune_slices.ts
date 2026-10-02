@@ -29,9 +29,30 @@
  */
 
 import type { CustomToolFactory } from "@oh-my-pi/pi-coding-agent";
+import { freemem } from "node:os";
 
 const BOTS_LINE = ["bots", "master"];
 const MAX_LISTED = 12;
+
+/** How many `git cherry` calls to overlap. Each one buffers its branch's whole divergence - measured
+ *  2026-10-02 at 25.4 s and 4.8 GB for the branches cut before the item-304 `bots` history rewrite - so
+ *  the bound that matters is memory, not cores. Sequentially those branches were 8 minutes of stall. */
+function cherryConcurrency() {
+  const perCall = 6 * 1024 ** 3; // 4.8 GB measured + headroom
+  return Math.max(2, Math.min(8, Math.floor(freemem() / perCall)));
+}
+
+/** Bounded parallel map, results in input order. */
+async function mapPool<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, async () => {
+      for (let i = next++; i < items.length; i = next++) out[i] = await fn(items[i]!);
+    }),
+  );
+  return out;
+}
 
 type Branch = {
   name: string;
@@ -97,25 +118,32 @@ const factory: CustomToolFactory = (pi) => {
           .map((cols) => cols[0]),
       );
 
-      const branches: Branch[] = [];
-      for (const name of (await git(["branch", "--list", "slice/*"], signal)).out
+      const names = (await git(["branch", "--list", "slice/*"], signal)).out
         .split("\n")
         .map((line) => line.replace(/^[*+]\s*/, "").trim())
-        .filter(Boolean)) {
+        .filter(Boolean);
+      // The SAME `git cherry -v` per branch as before, only run CONCURRENTLY (see cherryConcurrency):
+      // the prunability test, its subjects and its verdicts are untouched.
+      const cherries = await mapPool(names, cherryConcurrency(), async (name) =>
+        (await git(["cherry", "-v", "bots", name], signal)).out
+          .split("\n")
+          .filter((line) => line.startsWith("+"))
+          .map((line) => line.split(" ").slice(2).join(" ").trim()),
+      );
+
+      const branches: Branch[] = [];
+      for (const [i, name] of names.entries()) {
         const base = name.replace(/^slice\//, "");
         const inWorktree = worktrees.includes(name);
         const runningStack = runningStacks.has(base);
-        const cherries = (await git(["cherry", "-v", "bots", name], signal)).out
-          .split("\n")
-          .filter((line) => line.startsWith("+"))
-          .map((line) => line.split(" ").slice(2).join(" ").trim());
+        const pending = cherries[i]!;
 
-        const missing = cherries.filter((subject) => !botsSubjects.has(subject));
+        const missing = pending.filter((subject) => !botsSubjects.has(subject));
         const entry: Branch = {
           name,
-          pending: cherries.length,
+          pending: pending.length,
           why: "",
-          subjects: cherries,
+          subjects: pending,
           verdict: "prune",
           inWorktree,
           runningStack,

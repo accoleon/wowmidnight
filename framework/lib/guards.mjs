@@ -109,8 +109,9 @@
  *   bun framework/lib/guards.mjs promotion --json --diagnostics
  */
 
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, realpathSync, statSync } from "node:fs";
+import { freemem } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const DEFAULTS = {
@@ -192,7 +193,47 @@ export function makeRunner(root, cfg = DEFAULTS) {
   }
   const git = (args, opts) => run("git", args, opts);
   const gitc = (args, opts) => run("git", ["-C", cfg.tree, ...args], opts);
-  return { root, cfg, run, git, gitc, commands };
+  // The async twin of `run`, with the same recording and the same `{code, out, err}` shape - the cherry
+  // fan-out needs the calls to OVERLAP, and `spawnSync` cannot. stdout is buffered with a hard cap
+  // instead of `maxBuffer`: an over-large output must come back as a readable error, not as the
+  // `status: null` that `run` converts to a 127 the caller cannot tell from a real failure.
+  function runAsync(file, args, opts = {}) {
+    const printable = [file, ...args].map(quote).join(" ");
+    if (!seen.has(printable)) {
+      seen.add(printable);
+      commands.push(printable);
+    }
+    const limit = opts.maxBuffer ?? 256 * 1024 * 1024;
+    return new Promise((resolve) => {
+      const child = spawn(file, args, { cwd: opts.cwd ?? root });
+      let out = "";
+      let err = "";
+      let over = false;
+      child.stdout.setEncoding("utf8");
+      child.stderr.setEncoding("utf8");
+      child.stdout.on("data", (d) => {
+        out += d;
+        if (out.length > limit) {
+          over = true;
+          child.kill();
+        }
+      });
+      child.stderr.on("data", (d) => {
+        err += d;
+      });
+      child.on("error", (e) => resolve({ code: 127, out: "", err: String(e?.message ?? e) }));
+      child.on("close", (code) =>
+        resolve(
+          over
+            ? { code: 127, out: "", err: `output exceeded ${limit} bytes` }
+            : { code: code ?? 127, out: out.replace(/\n+$/, ""), err: err.trim() },
+        ),
+      );
+    });
+  }
+  const gitAsync = (args, opts) => runAsync("git", args, opts);
+  const gitcAsync = (args, opts) => runAsync("git", ["-C", cfg.tree, ...args], opts);
+  return { root, cfg, run, runAsync, git, gitAsync, gitc, gitcAsync, commands };
 }
 
 const lines = (s) => (Array.isArray(s) ? s.filter(Boolean) : s ? s.split("\n").filter(Boolean) : []);
@@ -403,7 +444,27 @@ export function renderFrameworkCheck(check, cfg = DEFAULTS) {
 // integration snapshot + guards
 // ---------------------------------------------------------------------------------------------
 
-export function integrationSnapshot(runner) {
+/** How many `git cherry` calls to overlap. The work is one core per call but the OUTPUT is the branch's
+ *  whole divergence buffered in memory (measured 2026-10-02: 4.8 GB for the largest stale branch), so
+ *  the bound that matters is memory, not cores. */
+function cherryConcurrency() {
+  const perCall = 6 * 1024 ** 3; // 4.8 GB measured + headroom
+  return Math.max(2, Math.min(8, Math.floor(freemem() / perCall)));
+}
+
+/** Bounded parallel map, results in input order. */
+async function mapPool(items, limit, fn) {
+  const out = new Array(items.length);
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, async () => {
+      for (let i = next++; i < items.length; i = next++) out[i] = await fn(items[i], i);
+    }),
+  );
+  return out;
+}
+
+export async function integrationSnapshot(runner) {
   const cfg = runner.cfg;
   const head = runner.gitc(["rev-parse", "--abbrev-ref", "HEAD"]);
   if (head.code !== 0)
@@ -428,11 +489,22 @@ export function integrationSnapshot(runner) {
 
   const slices = [];
   // `--sort=creatordate` is the workflow's own integration order (oldest branch first).
-  for (const raw of lines(runner.gitc(["branch", "--list", "--sort=creatordate", "slice/*"]).out)) {
-    const name = raw.replace(/^[*+]\s*/, "").trim();
+  const names = lines(runner.gitc(["branch", "--list", "--sort=creatordate", "slice/*"]).out).map((raw) =>
+    raw.replace(/^[*+]\s*/, "").trim(),
+  );
+  // The SAME `git cherry -v` per branch as before, only run CONCURRENTLY. Each call patch-ids its
+  // branch's whole divergence, and for every branch cut before the item-304 `bots` history rewrite that
+  // divergence is ~330 commits including the 20k-file `sql/old` deletion - 25.4 s and 4.8 GB of buffered
+  // diff each. Sequentially that is 483 s of one core per snapshot (the 2026-10-02 8-minute stall, paid
+  // by `report`, `check` and every `integration --targets` the integrator runs); the fan-out makes it one
+  // wave. `cherriesFrom` and its verdicts are untouched.
+  const cherries = await mapPool(names, cherryConcurrency(), async (name) =>
+    cherriesFrom((await runner.gitcAsync(["cherry", "-v", cfg.branch, name])).out),
+  );
+  for (const [i, name] of names.entries()) {
     const short = name.startsWith(cfg.slicePrefix) ? name.slice(cfg.slicePrefix.length) : name;
-    const cherries = cherriesFrom(runner.gitc(["cherry", "-v", cfg.branch, name]).out);
-    const pending = cherries.subjects.length;
+    const cherry = cherries[i];
+    const pending = cherry.subjects.length;
     const worktree = worktrees.get(name) ?? null;
     const worktreeDirty = worktree
       ? lines(runner.run("git", ["-C", worktree, "status", "--porcelain"]).out).length > 0
@@ -453,11 +525,11 @@ export function integrationSnapshot(runner) {
     if (worktree || running) state = "in-flight";
     else if (pending === 0) {
       state = "integrated";
-      why = cherries.rows
-        ? `no commit ahead of ${cfg.branch} (${cherries.rows} already contained by patch-id)`
+      why = cherry.rows
+        ? `no commit ahead of ${cfg.branch} (${cherry.rows} already contained by patch-id)`
         : `no commit ahead of ${cfg.branch} (the branch is an ancestor of ${cfg.branch})`;
     }
-    slices.push({ name, short, pending, subjects: cherries.subjects, worktree, worktreeDirty, stack, state, why });
+    slices.push({ name, short, pending, subjects: cherry.subjects, worktree, worktreeDirty, stack, state, why });
   }
 
   const framework = {
@@ -904,8 +976,14 @@ export function confKeys(runner) {
   // Pass two: what the framework branch adds - provenance, plus the one thing the vocabulary cannot see
   // (a commit reading a *new* core key without documenting it in the dist; warned, never refused).
   // Added lines only, and `--unified=0` so each `+` line's own number comes from its hunk header.
+  // Scoped to the code tree pass one greps (`${cfg.tree}/src`; the pathspec is relative to the
+  // `${cfg.tree}/` repo the run enters with -C). The UNFILTERED range also carries the 20k-file `sql/`
+  // churn - 4.4 GB of it, against the 2.3 MB the code half is - which overflowed the runner's 256 MiB
+  // buffer: spawnSync returned `status: null`, `code` fell back to 127, and the whole pass was skipped
+  // SILENTLY, so `seriesKeys` read 0 and no undocumented key could ever be reported (measured
+  // 2026-10-02). And a failure here is now an error, not a silent skip, exactly as in pass one.
   const undocumented = new Set();
-  const diff = gitc(["diff", "--unified=0", `${cfg.upstream}..${cfg.branch}`]);
+  const diff = gitc(["diff", "--unified=0", `${cfg.upstream}..${cfg.branch}`, "--", "src"]);
   if (diff.code === 0) {
     let file = "";
     let lineNo = 0;
@@ -935,7 +1013,15 @@ export function confKeys(runner) {
       lineNo++;
     }
   }
-  return { read, series: series.size, undocumented: [...undocumented].sort(), error: null };
+  return {
+    read,
+    series: series.size,
+    undocumented: [...undocumented].sort(),
+    error:
+      diff.code === 0
+        ? null
+        : diff.err || `git diff ${cfg.upstream}..${cfg.branch} -- src exited ${diff.code}`,
+  };
 }
 
 /** Every reason promoting now would be wrong. */
@@ -1329,7 +1415,7 @@ async function main(argv) {
   }
 
   if (opts.op === "integration") {
-    const gathered = integrationSnapshot(runner);
+    const gathered = await integrationSnapshot(runner);
     if (gathered.error) {
       process.stderr.write(`guards: ${gathered.error}\n`);
       return 3;
