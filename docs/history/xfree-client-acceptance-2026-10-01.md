@@ -76,12 +76,53 @@ Until it is settled, the LFG family's click oracles (items 243/321/322) cannot b
 path. `./client.sh <slice> enter-world` is unaffected in practice: it falls back to `key Return`, which
 works.
 
+*This reading was **superseded within the hour** by the verification section below: the click does
+activate the drawn button, and what failed was the screen's state. The measurements above stand; the
+conclusion drawn from them does not.*
+
 Two traps worth knowing:
 
 * `grim` never requests the overlay cursor, so a captured frame shows the **client's own** cursor, not
   sway's - which is exactly what makes it a usable oracle for where the game thinks the pointer is.
 * `client.sh <slice> key k:42 k:10` is **two taps**, not a chord: each argument is one key. The chord
   form is `key shift+9` (inside one `keyinject` invocation that is `k:42+k:10`).
+
+## Verification, and the correction it forced (slice `keyparens`)
+
+Both fixes were then verified against a live client (the client image rebuilt from the fix commit):
+
+* `type 'aaa(bbb)ccc'` -> the chat reads **`aaa(bbb)ccc`** (it read `aaabbbccc` before);
+  `type 'A_B"C'` -> `A_B"C`; and a read-back that discriminates all four characters at once -
+  `type '/run print("PAREN(OK) underscore=A_B quote=D\"E")'` -> the chat reads
+  `PAREN(OK) underscore=A_B quote=D"E`. (A bare `/run SetLFGRoles(2)` is *silent* when valid, and the
+  broken form `/run SetLFGRoles2` is valid-and-silent too - a bare global - so a chat line cannot
+  discriminate that one; the `print` line above is what does.)
+* The keysym path taps at its level: `exec keyinject key parenleft` produced `(` and `key underscore`
+  produced `_`. `client.sh <slice> key parenleft` *still* died in `evdev_key`'s own name table, which
+  carries no xkb keysym names - so `inject_key`/`inject_chord` now hand an unknown plain name to
+  keyinject (which resolves any keysym itself) instead of dying on a vocabulary duplicated in shell.
+  `key k:28` is accepted (rc=0, the chat opened and closed).
+
+**The premise of item 326 was wrong, and the run that fixed the keys found it.** The drawn Enter World
+rectangle measures (525,622)-(760,672) on the glue screen - the tool's documented (640,650) is inside
+it - and a click at its centre **enters the world with no `key Return` fallback**. What had looked like
+a coordinate-vs-hit-test disagreement is a *state*: right after the client has put a character list up,
+every click (the button, list rows, arrows) sits at the no-input ambient frame delta, while the client's
+own cursor sprite is still drawn exactly at the commanded point (`58x52+300+300` for `move_abs 300 300`,
+reproduced three times including a fresh client restart, and `key a`/`Escape` first does not change it).
+After **any world round trip** - log in via the `key Return` fallback, `/camp` out - the same clicks
+work: `click 640 650` put `characters.online` to 1 twice, and `enter-world` then entered with no
+fallback. So a dead click is not evidence of a wrong coordinate; the screen's state has to be checked
+first.
+
+The same run also measured the coordinate spaces, which is what the in-world case was really missing:
+the client's UI is **1365.33x768** against a **1280x720** surface (ratio **0.9375**), and in-world
+`GetCursorPosition()` is *relative* and does not track `move_abs` - so an in-world control has to be
+aimed at where it is *drawn* (UI x 0.9375), and a driver whose coordinates were measured in UI units
+misses by ~6%. Addon frames parented to `UIParent` cannot be shown on the glue screen at all. Item 326
+is therefore narrowed to the in-world UI (the LFG panel), which has not yet been driven successfully;
+the glue-screen click is proven, `enter-world`'s fallback is unaffected, and the camera drag remains
+the cheap pointer oracle.
 
 ## Item 323's residual live observations (item 327)
 

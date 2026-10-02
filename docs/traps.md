@@ -22,9 +22,10 @@ A **seventh** edit (2026-10-01, the X-free client slice) rewrites the *client-sl
 pointer no longer goes through `wlrctl`, `client-inputd` holds the seat's capabilities from inside the
 container and `click` writes its fifo, and the host's `/dev/input` is no longer kept — and adds the
 `wf-recorder -f -` trap the live view paid for.
-An **eighth** edit (2026-10-01, item 325's acceptance run) appends the two traps that run paid for
-(the fifo a root daemon creates on a host bind mount, and `keyinject`'s keysym lookup) to the
-*client-slice input* bullet.
+An **eighth** edit (2026-10-01, item 325's acceptance run and the verification slice that followed it)
+appends the two traps that run paid for (the fifo a root daemon creates on a host bind mount, and
+`keyinject`'s keysym lookup) to the *client-slice input* bullet, and adds the *freshly drawn screen is
+pointer-inert* / UI-space-vs-surface-space bullet beside the `wf-recorder -f -` one.
 Everything else — every date, measurement and trap — is the original text. Exact pre-move bytes:
 [`docs/history/agents-verbatim-2026-09-30.md`](history/agents-verbatim-2026-09-30.md).
 
@@ -347,6 +348,21 @@ Everything else — every date, measurement and trap — is the original text. E
   `format_name=matroska,webm`, h264 1280x720 (the `watch` comment in `client.sh`).  Stopping it is its
   own two-signal problem: SIGINT is what finalizes the muxer, but a `wf-recorder` blocked in `write()`
   on a FIFO whose reader just left ignores it — `watch --stop` sends SIGINT and then sweeps `pkill -9`.
+- **A freshly drawn client screen is pointer-inert, and the client's UI space is not the surface space
+  (2026-10-01, slices `xfreeinput` + `keyparens`).** A `click` **does** activate UI on the seatless
+  seat: the drawn Enter World rectangle measures (525,622)-(760,672) on the glue screen and a click at
+  its centre enters the world with no `key Return` fallback. What fails is a *state* — right after the
+  client has put a character list up, every click (buttons, list rows, arrows) sits at the no-input
+  ambient frame delta while the client's own cursor sprite is still drawn exactly at the commanded
+  point, and `key a`/`Escape` first does not change it; the same clicks work after **any world round
+  trip** (log in via the fallback, `/camp` out). So a dead click is not proof of a wrong coordinate:
+  take a `shot` and check the screen's state first. When the *in-world* UI is the target, remember the
+  spaces differ — the client's UI is **1365.33×768** against a 1280×720 surface (ratio **0.9375**), and
+  in-world `GetCursorPosition()` is *relative* and does not track `move_abs`, so aim at where a control
+  is **drawn** (UI × 0.9375) and expect a ~6 % error from UI-unit coordinates. `grim` never requests the
+  overlay cursor, which makes a capture show the *client's own* cursor — the oracle for where the game
+  thinks the pointer is. And note `client.sh key k:42 k:10` is **two taps**, not a chord: the chord form
+  is `key shift+9` (one `keyinject` spec, `k:42+k:10`).
 - **Packet noise is suppressed, not absent:** bot sessions never receive packets, so code depending on
   a client ack (the `SMSG_CONNECT_TO`/`CMSG_RESUME_COMMS` handshake) is bypassed — the login path is
   the post-handshake `HandlePlayerLogin`.

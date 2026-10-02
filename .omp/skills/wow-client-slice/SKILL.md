@@ -67,13 +67,23 @@ vanishes, and the failure is silent at the game end. The oracle is `inputd.log` 
 dir (`./client.sh <name> status` prints `inputd : ready` or `NOT READY - <last line>`); a client whose
 seat is already dead must be recreated (`./client.sh <name> restart`), not sent more input.
 
-**The honest limit of `click`.** UI-*element* activation was not observed working on the seatless seat
-in *either* state - seatless or with libinput present, held pointer or `wlrctl` - so the camera
-rotation is a *pointer* oracle, not proof that an arbitrary `click x y` hits a UI control. The one
-measured UI-click oracle is item 321's Dungeon Finder flow (`queue-shot --role tank` ->
-`CMSG_DF_JOIN … roles: 2`); `enter-world` therefore keeps its `key Return` fallback, and a
-character-select button click should not be assumed to work
-(`docs/history/client-seatless-input-2026-10-01.md`).
+**`click` does activate UI elements - but a freshly drawn screen is pointer-inert.** Measured
+2026-10-01 (slice `keyparens`): the drawn Enter World rectangle is **(525,622)-(760,672)** on the glue
+screen and `click 640 650` enters the world with **no** `key Return` fallback - the hit-test and the
+drawing agree. What does not work is the *state*: a character list the client has just put up ignores
+every click (buttons, list rows, arrows - all at the no-input ambient frame delta) while its own cursor
+sprite is still drawn exactly at the commanded point, and `key a`/`Escape` first does not change it.
+The same clicks work after **any world round trip** - log in via the `key Return` fallback, `/camp`
+out, and then a click enters the world. So a click that does nothing is not proof the coordinate is
+wrong; check the screen's state first (`./client.sh <name> shot`). `enter-world` therefore keeps its
+`key Return` fallback, and the camera drag stays the cheap *pointer* oracle
+(`docs/history/client-seatless-input-2026-10-01.md`, `docs/history/xfree-client-acceptance-2026-10-01.md`).
+
+**In-world, the UI space is not the surface space.** The client's UI is **1365.33×768** while the
+surface is 1280×720 (ratio **0.9375**), and in-world `GetCursorPosition()` is *relative* and does not
+track `move_abs` - so to hit an in-world control, aim at where it is **drawn** (UI × 0.9375), not at its
+UI coordinate. A driver whose click coordinates were measured in UI units misses by ~6%. Frames
+parented to `UIParent` cannot be shown on the glue screen at all.
 
 **`shot`/`record`/`click` gate on the geometry probe, and it passes here.** The gate (item 244) reads
 sway's own evidence: `border: "none"` plus a
@@ -98,7 +108,7 @@ deliberately keeping skewed evidence.
 | `record` | `wf-recorder -o HEADLESS-1` | h264 mp4 (74 frames / 5 s) |
 | `watch` | the container's `wf-recorder -y --muxer=matroska -o HEADLESS-1 -f /state/watch.fifo` writes into a FIFO in the bind-mounted state dir, and the host's `mpv --no-config --vo=wlshm --profile=low-latency --input-terminal=no --input-default-bindings=no <fifo>` reads it | the live view, **inert by construction**: the container has no host input device and mpv handles no input. `watch --stop` kills both ends. Not `-f -`: that is *not* stdout (avio_open gets `-`, and libavformat has no `-`->stdout mapping), it creates a file named `-`; `-f pipe:1` does reach stdout but wf-recorder `printf`s `selected region ...` into it first, and the matroska demuxer rejects the stream. Through the FIFO ffprobe reads `matroska,webm`, h264 1280x720 (measured 2026-10-02) |
 | `click x y [left\|middle\|right]` | writes `move_abs x y` / `frame` / `button 272\|273\|274 1` / `frame` / `sleep 60` / `button … 0` / `frame` into the bind-mounted `/state/input.fifo`, straight from the host | no `docker exec`; client-inputd holds the pointer capability. Evdev codes: 272 left, 273 right, 274 middle |
-| `key`, `type` | `keyinject` inside the container: the compositor's `zwp_virtual_keyboard_v1` with a real evdev/pc105 keymap | true evdev keycodes, plain key names (`key Return`, `key alt+F4`); `type` opens the chat box. It needs the capability **client-inputd** holds, and creates no device, so nothing reaches the host |
+| `key`, `type` | `keyinject` inside the container: the compositor's `zwp_virtual_keyboard_v1` with a real evdev/pc105 keymap | true evdev keycodes, plain key names (`key Return`, `key alt+F4`), **any xkb keysym name** (`key parenleft`, `key underscore` - resolved by keyinject and tapped at the level they need) or `k:<evdev>` (`key k:28`); `key a+b` is a chord, `key a b` is two taps; `type` opens the chat box. It needs the capability **client-inputd** holds, and creates no device, so nothing reaches the host |
 | `enter-world` | the same fifo click on Enter World (640,650), else `key Return` via `keyinject` | `characters.online` is the readiness signal; both paths are compositor-scoped |
 
 * **`wtype` does not work for the game**: `key2scan()` reads its renumbered keycodes - `wtype -k Up` sends key 1 = **Escape**. `keyinject` sends real evdev keycodes over the *same* protocol with the standard keymap instead (`docs/dev-stacks.md`).
