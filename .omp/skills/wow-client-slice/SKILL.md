@@ -70,31 +70,38 @@ forever* (the drivers now open it `O_RDWR`, which never blocks). The oracle is `
 slice's state dir (`./client.sh <name> status` prints `inputd : ready` or `NOT READY - <last line>`); a
 client whose seat is already dead must be recreated (`./client.sh <name> restart`), not sent more input.
 
-**A drag's pointer events reach wine (motion + buttons; a right-button drag rotates the camera, 1.34% of
-pixels) and `client-inputd`'s capability hold is what makes that possible - so the capability bind is
-*not* the suspect. A `click` on a UI control at an absolute point is the one interaction with no
-reaction, and its cause is still open (item 326): the click's own `WAYLAND_DEBUG` trace is the next
-instrument, so neither "delivery failed on the click path" nor "the hit-test is wrong" is settled.**
-Measured on slice `inputgate` (2026-10-01, both known defects fixed): the injected sequence is consumed
-and the client's cursor *surface* is drawn at the commanded point (`click 200 200` -> sprite ~(204,203),
-`click 1100 600` -> ~(1112,619)), yet `click 640 650` at the character list left `characters.online` 0, a
-row click did not change the selected character, two clicks on Create Character opened nothing, and the
-addon's own `cursor oracle` read `1180.0,719.0 screen` instead of the clicked point. One earlier slice
-(`keyparens`) recorded `click 640 650` entering the world twice, and that is the only positive control
-this path has - it has not reproduced since, pristine client included, so treat it as unreproduced rather
-than as a rule. `enter-world` keeps its `key Return` **fallback** (the fallback is what actually enters the
-world today), the camera drag stays the cheap *pointer* oracle (relative motion is the one pointer
-interaction proven here - 1.34% of pixels), and a dead click is not diagnosable from the compositor's
-side: take a `shot`, read the addon's `cursor oracle`, and take the click's own `WAYLAND_DEBUG` trace
-(item 326).
+**An absolute `click` cannot place the cursor on this path - settled 2026-10-02 (item 326). Do not spend
+a slice re-deriving it.** The click *is* delivered: `WAYLAND_DEBUG=1` on the game's own wine process shows
+`click 640 650` arriving as `wl_pointer#25.motion(40392984, 640.00000000, 650.00000000)` +
+`.button(..., 272, 1)`/`(..., 272, 0)`, and the in-world (383,495) click the same. It never lands because
+winewayland binds `zwp_relative_pointer_manager_v1` and creates a `zwp_relative_pointer_v1` on that
+pointer (`confine_pointer`/`lock_pointer`: 0 hits), so wine feeds the app **relative deltas** - the app's
+cursor integrates them, an absolute position is never applied, and repeating the *same* `move_abs` three
+times moves nothing while a 1-px change jumps it. Wine's pointer acceleration is **not** the cause:
+`MouseSpeed`/`MouseThreshold1`/`MouseThreshold2` = 0 plus flat `SmoothMouse*Curve` in the slice's prefix
+left every `cursor oracle` reading byte-identical (slice `cursormode`, second arm). A closed-loop relative
+placement (`move dx dy`, re-reading the oracle) can be walked into a control's rect, but the gain varies
+0.1-6.6 UI px per injected px for equal steps and a press reported *inside* the rect sent no
+`CMSG_DF_JOIN` - the hit-test is not the app's own reported cursor, a second open unknown.
+So on a `sway` slice **use the keyboard**: `key`/`type`/`addon` work fully (`enter-world`'s `key Return`
+fallback is what actually enters the world today), and the camera drag stays the cheap *pointer* oracle
+(relative motion is the one pointer interaction this path has ever proven - 1.34% of pixels). Click-driven
+oracles - the LFG family - cannot run here. Measured on slice `inputgate` (2026-10-01, both known defects
+fixed): the injected sequence is consumed and the cursor *surface* is drawn at the commanded point
+(`click 200 200` -> sprite ~(204,203), `click 1100 600` -> ~(1112,619)) while the addon's own
+`cursor oracle` read `1180.0,719.0 screen` instead of the clicked point - and one earlier slice
+(`keyparens`) recorded `click 640 650` entering the world twice, which has not reproduced since
+(pristine client included), so treat that as unreproduced rather than as a rule. Full evidence, the
+falsified early headline and the reproduce recipe: `docs/history/xfree-click-delivery-2026-10-02.md`.
 A captured cursor sprite is **not** the app's cursor: a Wayland client supplies a cursor *surface*
 (`wl_pointer.set_cursor`) and the compositor draws it at the compositor's own pointer position, so
 `grim`'s sprite only restates where `client-inputd` put the pointer. The app-side oracle is the addon's
-`/wth queue` **`cursor oracle`** line: after `click X Y` it must read back `GetCursorPosition()` as
-`X, Y` in the screen pair it prints (the UI y is bottom-up, which the line already converts).
+`/wth queue` **`cursor oracle`** line (`GetCursorPosition()` printed as a screen pair; the UI y is
+bottom-up, which the line already converts). On a `sway` slice it will **not** read back a clicked point -
+that is the relative-pointer finding above, not a broken probe.
 
-**In the world the UI space is not the surface space - and the in-world case has not been cleanly
-tested.** The client's UI is **1365.33×768** against a 1280×720 surface (ratio **0.9375**), and in-world
+**In the world the UI space is not the surface space** (and in-world clicks are dead on this path - item
+326). The client's UI is **1365.33×768** against a 1280×720 surface (ratio **0.9375**), and in-world
 `GetCursorPosition()` is *relative* and does not track `move_abs`. That conversion is already
 implemented and self-reporting: the addon's `queue` probe prints every candidate frame as
 `screen=x1,y1-x2,y2 centre=..,.. factor=..` in the space `client.sh click` takes, plus the `cursor
@@ -107,8 +114,10 @@ in-world attempt proved nothing: `queue-shot` on the sway path
 (Find Group (383,496)) ran with the fifo unwritable in its first phase (12 attempts died with EACCES)
 and with `type` dropping `(`/`)` throughout, which turns the driver's own panel-opening
 `lua '/run ... ToggleLFDParentFrame()'` into invalid Lua - so the panel was never opened unless a later
-phase happened to. Retry the driver with the
-addon's reported centres (item 326) before concluding anything about in-world clicks; note too that item
+phase happened to. It was then retried on a pristine client with the addon's reported centres (item 326,
+slice `cursormode`): the oracle can be walked into the Find Group rect, but the press still sent no
+`CMSG_DF_JOIN` - in-world clicks are dead on this path for the same relative-pointer reason, so do not
+spend a slice re-running them. Note too that item
 321's `CMSG_DF_JOIN` - the only join in this repo - came from that slice's **X11** arm
 (`docs/history/client-shot-speed-2026-10-01.md`: "X11 click/screenshot probing 253 s"), so it is not
 evidence about this path. Frames parented to `UIParent` cannot be shown on the glue screen at all.
