@@ -1,11 +1,11 @@
 # sway config for the X-free game client (roadmap item 192; headless-only since 2026-10-01).
 #
 # Used by a container-local sway running `WLR_BACKENDS=headless` (no X server anywhere, no Xwayland,
-# no libinput backend): the client renders through wine's `winewayland.drv`, the agent captures with
-# `grim` and records with `wf-recorder`, and input arrives from the container's own `client-inputd`
-# (one persistent virtual pointer + keyboard, so the seat keeps its capabilities for the session) and
-# `keyinject` (the keys).  The setup is in docs/dev-stacks.md -> *Client slice*; the input-isolation
-# measurements are in docs/client-input-isolation.md.
+# no libinput backend, no window and no host compositor): the client renders through wine's
+# `winewayland.drv`, the agent captures with `grim` and records with `wf-recorder`, and input arrives
+# from the container's own `client-inputd` (one persistent virtual keyboard, so the seat keeps its
+# keyboard capability for the session) and `keyinject` (the keys).  The setup is in docs/dev-stacks.md
+# -> *Client slice*; the input-isolation measurements are in docs/client-input-isolation.md.
 #
 # Syntax note: sway 1.10 rejects `mode 1280x720@60` ("Invalid mode refresh rate") - the rate needs the
 # `Hz` suffix (or use `resolution 1280x720`).
@@ -13,9 +13,9 @@
 # ---------------------------------------------------------------------------
 # BORDERLESS IS LOAD-BEARING (roadmap item 244), and this file got it wrong once.
 #
-# The agent's clicks are absolute client-area coordinates and every capture is cropped in the same
-# space, so a decorated or mis-sized window skews both silently.  Xvfb (which has **no window manager**
-# at all) could never decorate, so moving the client to sway *introduced* decorations, because:
+# Every capture is cropped in client-area coordinates, so a decorated or mis-sized window skews it
+# silently.  Xvfb (which has **no window manager** at all) could never decorate, so moving the client
+# to sway *introduced* decorations, because:
 #   * winewayland asks the compositor for decorations, and sway draws them for a **floating** view
 #     according to `default_floating_border` - a fixed-size game window is always floating, so it never
 #     took the `default_border none` path;
@@ -27,15 +27,17 @@
 # app_id and the class forms.  `$res` is the client area: `docker/client-entry.sh` rewrites the two
 # `$res` lines from `CLIENT_RESOLUTION`, the same value the client's Config.wtf carries as
 # `gxResolution`, so the output mode, the pinned window and the game's own resolution cannot drift
-# apart.  Verify with `./client.sh <slice> geometry` - it probes the live tree and refuses the
-# capture/click verbs when the window is not undecorated and exactly `$res` at 0,0.
+# apart.  `./client.sh <slice> status` prints the live verdict (and `shot`/`record` refuse) when the
+# window is not undecorated and exactly `$res` at 0,0.
 # ---------------------------------------------------------------------------
 
 set $res 1280x720
 
+# The headless backend names its single output HEADLESS-1 (and the compositor's own socket is the
+# container-local wayland-1, docker/client-entry.sh).
 output HEADLESS-1 mode $res@60Hz position 0 0
 
-# a cursor has to exist: the virtual pointer is invisible without a theme
+# seat/theme/scaling defaults: the seat is sway's own (seat0) and no real input device is on it
 seat seat0 xcursor_theme Adwaita 24
 seat seat0 hide_cursor when-typing disable
 
@@ -44,9 +46,9 @@ default_border none
 default_floating_border none
 hide_edge_borders both
 
-# the game window fills the output and must not be resized or decorated: the agent's pointer clicks
-# are absolute screen coordinates, so the window's geometry has to be stable.  `resize set` also
-# repairs a window that Wine opened at the wrong size (a Config.wtf resolution that drifted from
+# the game window fills the output and must not be resized or decorated: every capture is cropped in
+# client-area coordinates, so the window's geometry has to be stable.  `resize set` also repairs a
+# window that Wine opened at the wrong size (a Config.wtf resolution that drifted from
 # CLIENT_RESOLUTION), which is the other half of the same skew.
 for_window [app_id="wow.exe"] floating enable, border none, move position 0 0, resize set $res
 for_window [app_id="Wow.exe"] floating enable, border none, move position 0 0, resize set $res

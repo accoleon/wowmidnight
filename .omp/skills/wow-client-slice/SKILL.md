@@ -5,31 +5,30 @@ description: Headless game client in a slice stack - create it, drive it with ./
 
 # The client slice, from an agent's seat
 
-A client slice runs a **whole game client in a container** (X-free: a container-local, headless-only
-Wayland compositor for the agent, or the host's compositor for a human; its own Wine/Proton prefix, a
-reflinked 126 GB tree, its own bnetserver/worldserver): describe a bug, then *observe* it.
+A client slice runs a **whole game client in a container** (a container-local, headless-only Wayland
+compositor with no window anywhere - X-free, agent-only; its own Wine/Proton prefix, a reflinked
+126 GB tree, its own bnetserver/worldserver): describe a bug, then *observe* it.
 
 ## Create and drive
 
+The op list is `client.sh`'s own usage block - `./client.sh <name> --help` is the contract; these are
+its ops:
+
 ```bash
 ./stack.sh new <name> --bots 2 --with-client # worktree + DB clone + client (≈30 s, 0 new bytes; template snapshots itself once)
-./client.sh <name> status
-./client.sh <name> launch # portal + login.txt, launcher, waits for the world socket (≈20 s)
+./client.sh <name> status      # container, compositor, seat, inputd state, geometry verdict, sockets, screen
+./client.sh <name> launch      # portal + login.txt, launcher, waits for the world socket (≈20 s)
 ./client.sh <name> up | down | restart # the client container alone (no other service is touched)
-./client.sh <name> enter-world # clicks Enter World via the input fifo, else Return; waits for characters.online (the DB)
-./client.sh <name> geometry # is the game window undecorated and exactly $CLIENT_RESOLUTION at 0,0?
+./client.sh <name> enter-world # key Return via keyinject; waits for characters.online (the DB)
 ./client.sh <name> shot --name lfg-open # -> stacks/active/<name>/client-evidence/*.png
-./client.sh <name> logs --which general --grep 'screen|LFG'
-./client.sh <name> addon install # tools/client-testing/addons -> AddOns
-./client.sh <name> addon dump # /wth dump + /reload, prints the JSON dump
-./client.sh <name> launch --no-harness # launch with the WowTestHarness overlay parked (clean screenshots)
-./client.sh <name> read # decode the addon's encoded state bar (30x1 at 0,0) -> JSON (item 243)
-./client.sh <name> read --wait-for lfg_role_drawn=3 # poll the bar until the ready popup's drawn role reads 3
-./client.sh <name> queue-shot --role tank|healer|dps # queue + photograph the ready popup (item 321)
-./client.sh <name> evidence <label> # shot + log digest + server hints
-./client.sh <name> display sway|wayland # which compositor the client renders into (recreates it)
-./client.sh <name> watch # inert live view: the container's wf-recorder -> the host's mpv (--stop ends it)
 ./client.sh <name> record --seconds 20 # .mp4, for motion
+./client.sh <name> logs --which general --grep 'screen|LFG'
+./client.sh <name> addon install | dump # test addons -> AddOns; /wth dump + /reload, prints the JSON
+./client.sh <name> launch --no-harness # launch with the WowTestHarness overlay parked (clean shots)
+./client.sh <name> read # decode the addon's encoded state bar (30x1 at 0,0) -> JSON (item 243)
+./client.sh <name> read --wait-for lfg_role_drawn=3 # poll the bar until that field reads 3
+./client.sh <name> key Return | type hello # keyinject: real evdev keycodes through the held keyboard
+./client.sh <name> evidence <label> # shot + log digest + server hints
 ./client.sh <name> exec <command...> # one shell line inside the container (docker exec -i is baked in)
 ./stack.sh client <name> <op...> # same driver, via stack.sh
 ```
@@ -37,116 +36,56 @@ reflinked 126 GB tree, its own bnetserver/worldserver): describe a bug, then *ob
 Screenshots/clips are images **you can read** while the slice lives
 (`read stacks/active/<name>/client-evidence/<file>.png`) — but since 2026-10-01 the reap takes
 `client-evidence/` (and `logs/`) with it, so copy the evidence out or commit it **before**
-`./stack.sh rm`. Against the **live** stack: `./client.sh <name> launch --portal 192.168.1.120`.
+`./stack.sh rm`. Against the **live** stack: `./client.sh <name> launch --portal 192.168.1.120` (the
+portal must be an IP literal - a hostname sends SNI and the TLS handshake drops).
 
-Display modes (`./client.sh <name> display sway|wayland`; switching recreates the game containers):
+### One mode: container-local, headless, agent-only
 
-| mode | what it is | use |
-|---|---|---|
-| `sway` (**the default**) | a **container-local, headless-only** sway compositor - no X server, no XWayland, `WLR_BACKENDS=headless` (so no libinput, no seatd, no `/dev/input`, no uinput); game through `winewayland.drv` | the agent's mode: `shot`=`grim`, `record`=`wf-recorder`, `watch`=wf-recorder+host mpv, `click`/`enter-world`=the input fifo, `key`/`type`=`keyinject` (compositor-scoped, real evdev keymap), `read`=the addon's bar. ~13 % of a core against Xvfb+X11's 110 %. See below |
-| `wayland` | **native surface on the host compositor**, no X server; `winewayland.drv` presents to KWin | the human's mode (no XWayland hop - the human presses Enter World); the agent gets no pixels/input - `shot\|record\|watch\|key\|type\|click\|enter-world\|geometry\|queue-shot` all refuse (`require_observable_mode`) |
+The client has exactly one display path - there is no mode to pick. `docker/client-entry.sh` starts a
+**container-local sway with `WLR_BACKENDS=headless` only**: no X server, no XWayland, no libinput
+backend, no seatd, no `/dev/input`, no uinput, and **no window anywhere** (nothing binds a host
+Wayland socket). Wine renders through `winewayland.drv`; `grim` (`shot`) and `wf-recorder` (`record`)
+are the only eyes. The X11-era modes (`wayland`, `headless`, `visible`, `host`), the
+`CLIENT_DISPLAY_MODE` knob and `stack.sh --client-display` are **deleted**.
 
-### The `sway` mode
+**Input is keyboard only.** `client-inputd` (started by the entrypoint) holds ONE persistent
+`zwp_virtual_keyboard_v1` - which is what keeps wine's `wl_keyboard` bound - uploads a real
+evdev/pc105 keymap, and prints one `ready` line; `keyinject` sends keys on that capability. **There is
+no pointer op at all**: an absolute click could never land (settled 2026-10-02, item 326 -
+winewayland binds `zwp_relative_pointer_manager_v1` and feeds the app relative deltas, so the cursor
+never adopts the commanded point), so the pointer protocol file and the `click`/`queue-shot` ops were
+deleted rather than left broken. Drive the client with `key`/`type`/`addon`; `enter-world` is one
+`key Return`.
 
-`./stack.sh new <name> --bots 2 --with-client` picks it by default (user decision 2026-10-01; `./client.sh <name> display sway` switches an existing stack). Same verbs as before, different tools:
+**`inputd ready` is the precondition for every key.** Without the holder - the daemon's `ready` line
+in `inputd.log` **and** its process alive (`pgrep -x client-inputd` in the container) - a sent key
+vanishes, and the failure is silent at the game end; `client.sh` refuses `key`/`type`/`addon dump`
+otherwise. The log alone is not enough: `/state` is a persistent bind mount, so `inputd.log` outlives
+the container that wrote it. The oracle is `./client.sh <name> status` (`inputd : ready` or
+`NOT READY - <last line>`); a client whose seat is already dead must be recreated
+(`./client.sh <name> restart`), not sent more input.
 
-**Input comes from the container itself, never from the host.** The seat's capabilities have to be
-*held* for the session: winewayland binds `wl_keyboard`/`wl_pointer` from the capability bit and tears
-the object down for good when it clears (`dlls/winewayland.drv/wayland.c`), so a per-invocation
-injector cannot bring input back. `client-inputd` (started by the entrypoint) holds one persistent
-`zwp_virtual_keyboard_v1` + one persistent `zwlr_virtual_pointer_v1`, and the seat then reports
-capabilities **3**, with an empty `swaymsg -t get_inputs`, no `/dev/input` node held, no seatd and
-capabilities 0 before it starts (measured 2026-10-01, slices `virtseat`/`clickseat`). A held pointer
-button plus a motion rotates the camera (12.49 % of pixels changed against a 0.43-0.61 % ambient floor,
-the libinput-present control 12.47 %; the same motion with no button held: 0.82 %).
-
-**`inputd ready` is the precondition for every input verb.** `client.sh` refuses `click`/`enter-world`
-(which write the fifo) and `key`/`type`/`addon dump` (keyinject) unless the daemon's log holds its one
-`ready` line **and** the process is still alive (`pgrep -x client-inputd` in the container) - without
-the holder a click sequence goes into a fifo nobody reads and a sent key vanishes, and the failure is
-silent at the game end. The log alone is not enough: `/state` is a persistent bind mount, so the fifo
-and the log outlive the container that made them, and a write into a fifo with no reader *blocks
-forever* (the drivers now open it `O_RDWR`, which never blocks). The oracle is `inputd.log` in the
-slice's state dir (`./client.sh <name> status` prints `inputd : ready` or `NOT READY - <last line>`); a
-client whose seat is already dead must be recreated (`./client.sh <name> restart`), not sent more input.
-
-**An absolute `click` cannot place the cursor on this path - settled 2026-10-02 (item 326). Do not spend
-a slice re-deriving it.** The click *is* delivered: `WAYLAND_DEBUG=1` on the game's own wine process shows
-`click 640 650` arriving as `wl_pointer#25.motion(40392984, 640.00000000, 650.00000000)` +
-`.button(..., 272, 1)`/`(..., 272, 0)`, and the in-world (383,495) click the same. It never lands because
-winewayland binds `zwp_relative_pointer_manager_v1` and creates a `zwp_relative_pointer_v1` on that
-pointer (`confine_pointer`/`lock_pointer`: 0 hits), so wine feeds the app **relative deltas** - the app's
-cursor integrates them, an absolute position is never applied, and repeating the *same* `move_abs` three
-times moves nothing while a 1-px change jumps it. Wine's pointer acceleration is **not** the cause:
-`MouseSpeed`/`MouseThreshold1`/`MouseThreshold2` = 0 plus flat `SmoothMouse*Curve` in the slice's prefix
-left every `cursor oracle` reading byte-identical (slice `cursormode`, second arm). A closed-loop relative
-placement (`move dx dy`, re-reading the oracle) can be walked into a control's rect, but the gain varies
-0.1-6.6 UI px per injected px for equal steps and a press reported *inside* the rect sent no
-`CMSG_DF_JOIN` - the hit-test is not the app's own reported cursor, a second open unknown.
-So on a `sway` slice **use the keyboard**: `key`/`type`/`addon` work fully (`enter-world`'s `key Return`
-fallback is what actually enters the world today), and the camera drag stays the cheap *pointer* oracle
-(relative motion is the one pointer interaction this path has ever proven - 1.34% of pixels). Click-driven
-oracles - the LFG family - cannot run here. Measured on slice `inputgate` (2026-10-01, both known defects
-fixed): the injected sequence is consumed and the cursor *surface* is drawn at the commanded point
-(`click 200 200` -> sprite ~(204,203), `click 1100 600` -> ~(1112,619)) while the addon's own
-`cursor oracle` read `1180.0,719.0 screen` instead of the clicked point - and one earlier slice
-(`keyparens`) recorded `click 640 650` entering the world twice, which has not reproduced since
-(pristine client included), so treat that as unreproduced rather than as a rule. Full evidence, the
-falsified early headline and the reproduce recipe: `docs/history/xfree-click-delivery-2026-10-02.md`.
-A captured cursor sprite is **not** the app's cursor: a Wayland client supplies a cursor *surface*
-(`wl_pointer.set_cursor`) and the compositor draws it at the compositor's own pointer position, so
-`grim`'s sprite only restates where `client-inputd` put the pointer. The app-side oracle is the addon's
-`/wth queue` **`cursor oracle`** line (`GetCursorPosition()` printed as a screen pair; the UI y is
-bottom-up, which the line already converts). On a `sway` slice it will **not** read back a clicked point -
-that is the relative-pointer finding above, not a broken probe.
-
-**In the world the UI space is not the surface space** (and in-world clicks are dead on this path - item
-326). The client's UI is **1365.33×768** against a 1280×720 surface (ratio **0.9375**), and in-world
-`GetCursorPosition()` is *relative* and does not track `move_abs`. That conversion is already
-implemented and self-reporting: the addon's `queue` probe prints every candidate frame as
-`screen=x1,y1-x2,y2 centre=..,.. factor=..` in the space `client.sh click` takes, plus the `cursor
-oracle` read-back and an entry-point probe of whether a callable `JoinLFG`/`OnClick` exists
-(`tools/client-testing/addons/WowTestHarness/Modules/LFG.lua`: the frame lines at `:670-673`, the
-entry points at `:706-726`, the cursor line at `:776-781`) - read its numbers instead of recomputing the
-factor by hand (slice `queuepath` measured the naive UI-unit reading 6.7% off: its `IsMouseOver()` sweep
-was true at (383,495) where the conversion named Find Group "at (409,528)", exactly ×0.9375). The last
-in-world attempt proved nothing: `queue-shot` on the sway path
-(Find Group (383,496)) ran with the fifo unwritable in its first phase (12 attempts died with EACCES)
-and with `type` dropping `(`/`)` throughout, which turns the driver's own panel-opening
-`lua '/run ... ToggleLFDParentFrame()'` into invalid Lua - so the panel was never opened unless a later
-phase happened to. It was then retried on a pristine client with the addon's reported centres (item 326,
-slice `cursormode`): the oracle can be walked into the Find Group rect, but the press still sent no
-`CMSG_DF_JOIN` - in-world clicks are dead on this path for the same relative-pointer reason, so do not
-spend a slice re-running them. Note too that item
-321's `CMSG_DF_JOIN` - the only join in this repo - came from that slice's **X11** arm
-(`docs/history/client-shot-speed-2026-10-01.md`: "X11 click/screenshot probing 253 s"), so it is not
-evidence about this path. Frames parented to `UIParent` cannot be shown on the glue screen at all.
-
-**`shot`/`record`/`click` gate on the geometry probe, and it passes here.** The gate (item 244) reads
-sway's own evidence: `border: "none"` plus a
-content box (`window_rect`) that fills the container with an empty `deco_rect` (its `get_tree` has no
-`decorations` key at all - `sway/ipc-json.c`), which is what `default_floating_border none` plus the
-per-window `border none` rules in `etc/sway/config` pin. **The geometry is the proof, not
-`current_border_width`**: sway leaves that at its default 2 while drawing nothing (measured 2026-10-01,
-slice `swaygate`). The missing `GxWindowedResolution` - written only by a *windowed* client - is excused
-while the surface *is* the output at 0,0. Before 2026-10-01 the two checks
-had no sway answer (`swaydef`: `width/size/origin/screen` true, `undecorated_measured` and
-`client_reports_expected` false) and every `shot`/`click` needed `--force`. **Verified end to end
-2026-10-01 (slice `swaygate2`)**: `geometry` reads `exact` with all six checks true and exits 0, and
-`shot` wrote a 1280x720 PNG - no `--force` anywhere. Still refused: a window the
-compositor *does* frame, one that is not the output's size at 0,0, and `border: "csd"` - the app's own
-frame is painted inside the surface, where the probe cannot see it. `--force` remains only for
-deliberately keeping skewed evidence.
+**`shot`/`record`/`read` gate on the geometry probe, and it passes here.** The gate reads sway's own
+evidence: `border: "none"` plus a content box (`window_rect`) that fills the container with an empty
+`deco_rect` (its `get_tree` has no `decorations` key - `sway/ipc-json.c`), pinned by
+`default_floating_border none` plus the per-window `border none` rules in `etc/sway/config`. **The
+geometry is the proof, not `current_border_width`** (sway leaves that at its default 2 while drawing
+nothing). The missing `GxWindowedResolution` - written only by a *windowed* client - is excused while
+the surface *is* the output at 0,0. Verified end to end 2026-10-01 (slice `swaygate2`): the `status`
+geometry verdict reads `exact` with all six checks true, and `shot` writes a 1280x720 PNG with no
+`--force`. Still refused: a window the compositor *does* frame, one that is not the output's size at
+0,0, and `border: "csd"` - the app's own frame is painted inside the surface, where the probe cannot
+see it (a decorated or mis-sized window skews every capture, which is the whole reason the gate
+exists). `--force` keeps that deliberately skewed evidence only; otherwise `shot`/`record`/`read` exit
+non-zero.
 
 | op | what runs | note |
 |---|---|---|
-| `shot` | `grim -o HEADLESS-1` | wlr-screencopy; the whole output *is* the client |
+| `shot` | `grim` (the whole output) | wlr-screencopy; the output *is* the client |
+| `record` | `wf-recorder` | h264 mp4 (74 frames / 5 s), for motion |
 | `read` | `grim -g "$(read-state.py --box)" -t ppm` | only the addon's 30x1 bar. Note `-o` and `-g` do **not** combine (grim 1.10.1 ignores `-g` with `-o` - measured 2026-09-30), so no `-o` here. PPM because it is raw RGB - the magic cells catch a channel swap |
-| `record` | `wf-recorder -o HEADLESS-1` | h264 mp4 (74 frames / 5 s) |
-| `watch` | the container's `wf-recorder -y --muxer=matroska -o HEADLESS-1 -f /state/watch.fifo` writes into a FIFO in the bind-mounted state dir, and the host's `mpv --no-config --vo=wlshm --profile=low-latency --input-terminal=no --input-default-bindings=no <fifo>` reads it | the live view, **inert by construction**: the container has no host input device and mpv handles no input. `watch --stop` kills both ends. Not `-f -`: that is *not* stdout (avio_open gets `-`, and libavformat has no `-`->stdout mapping), it creates a file named `-`; `-f pipe:1` does reach stdout but wf-recorder `printf`s `selected region ...` into it first, and the matroska demuxer rejects the stream. Through the FIFO ffprobe reads `matroska,webm`, h264 1280x720 (measured 2026-10-02) |
-| `click x y [left\|middle\|right]` | writes `move_abs x y` / `frame` / `button 272\|273\|274 1` / `frame` / `sleep 60` / `button … 0` / `frame` into the bind-mounted `/state/input.fifo`, straight from the host | no `docker exec`; client-inputd holds the pointer capability. Evdev codes: 272 left, 273 right, 274 middle |
 | `key`, `type` | `keyinject` inside the container: the compositor's `zwp_virtual_keyboard_v1` with a real evdev/pc105 keymap | true evdev keycodes, plain key names (`key Return`, `key alt+F4`), **any xkb keysym name** (`key parenleft`, `key underscore` - resolved by keyinject and tapped at the level they need) or `k:<evdev>` (`key k:28`); `key a+b` is a chord, `key a b` is two taps; `type` opens the chat box. It needs the capability **client-inputd** holds, and creates no device, so nothing reaches the host |
-| `enter-world` | the same fifo click on Enter World (640,650), else `key Return` via `keyinject` | `characters.online` is the readiness signal; both paths are compositor-scoped |
+| `enter-world` | `key Return` via `keyinject` | `characters.online` is the readiness signal; compositor-scoped |
 
 * **`type` at the glue screen enters the world**: `type` opens the chat box with a Return, and at the
 character list there is no chat box, so that Return hits the screen's default button (Enter World) - a
@@ -157,7 +96,7 @@ or take the oracle in world.
 * **The container is root here** (the compositor's runtime dir and the prefix/state); `client.sh launch` runs the game as `CLIENT_UID` via `setpriv` - agent files are root-owned.
 * **`ss -tnp` names no process as root**: read `ss -tn state established`, not `grep Wow.exe`.
 * **Cold launches can take minutes** (launcher patching); warm ≈25 s - `launch --wait 300`, or `--no-wait` + `status`.
-* `etc/sway/config`: sway 1.10 needs `@60Hz`, not `mode 1280x720@60`; cursor theme matters (invisible pointer); floating + borderless keeps clicks stable.
+* `etc/sway/config`: sway 1.10 needs `@60Hz`, not `mode 1280x720@60`; floating + borderless keeps the surface stable.
 * Requirements + failure modes (the NVIDIA GBM backend via `GBM_BACKENDS_PATH`, `client-inputd`'s capability hold, `keyinject`'s real evdev keymap): `docs/dev-stacks.md` -> *Client slice*.
 
 ## Readiness: do NOT trust the client's Logs

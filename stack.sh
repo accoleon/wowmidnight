@@ -14,20 +14,15 @@
 #                                     it is min(Max, enabled roster entries), and the clone's roster
 #                                     is the live one.
 #                   --max M           the pool cap alone, for a slice whose Min must differ from it
-#                   --with-client     also stand up a game client for this slice (X-free: it renders
-#                                     into a container-local Wayland compositor; see --client-display)
-#                   --client-display sway|wayland
-#                                     how that client is displayed. Default: "sway" - a *container-
-#                                     local* compositor running the headless backend only, so the
-#                                     client renders through winewayland with no X server at all and
-#                                     the agent still gets pixels (grim/wf-recorder) and input
-#                                     (client-inputd/keyinject) for ~13% of a core against Xvfb's
-#                                     ~110%.  It needs nothing from the host's input path.  "wayland"
-#                                     makes a native surface on the host's own compositor - the
-#                                     human's best-quality way to play, with no pixels or input for
-#                                     the agent (it reads state).  See docs/dev-stacks.md -> Client
-#                                     slice, and watch a sway client live with ./client.sh <name>
-#                                     watch
+#                   --with-client     also stand up a game client for this slice: one *container-
+#                                     local, X-free* compositor running the headless backend only -
+#                                     agent-only, with no window and no host compositor involved, so
+#                                     the client renders through winewayland with no X server at
+#                                     all and the agent gets pixels (grim/wf-recorder) and input
+#                                     (client-inputd/keyinject) on the same surface - for ~13% of a
+#                                     core against Xvfb's ~110%.  It needs nothing from the host at
+#                                     all, neither its input path nor its compositor.  See
+#                                     docs/dev-stacks.md -> Client slice.
 #                   --no-wait         do not wait for the worldserver's first boot - the DB is still
 #                                     awaited (the guide checksum and the slice's own SQL need it).
 #                                     Saves the 12 s boot gate of a `new` whose slice is about to be
@@ -35,8 +30,7 @@
 #                                     the end of that build, and that boot is the real gate
 #                   --launch          launch the slice's client in this same call, as one
 #                                     `./stack.sh new` instead of a second `./client.sh <name> launch`.
-#                                     Requires --with-client. Explicit, so it always launches,
-#                                     whatever the display mode
+#                                     Requires --with-client, and is explicit so it always launches.
 #   ./stack.sh list                        every slice stack and its state and age, plus any
 #                                          *unregistered* stack directory under stacks/active/ (a
 #                                          skeleton with no .env, which `list` used to skip and
@@ -292,20 +286,8 @@ usage() { sed -n '3,/^set -euo/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' | s
 stack_dir() { printf '%s/%s' "$ACTIVE" "$1"; }
 env_file()  { printf '%s/.env' "$(stack_dir "$1")"; }
 
-# The display mode a slice records in its .env decides which override file its compose calls need -
-# the client service's environment differs per mode - so every compose call has to carry it, not just
-# the ones client.sh makes.  Only `sway` and `wayland` exist; anything else (a slice whose .env
-# predates the X modes' removal) is read as `sway`, the surviving agent mode, so such a slice can
-# still be recreated/rewritten rather than bricked.
-client_display_mode() { # client_display_mode <name>
-    local f; f="$(env_file "$1")"
-    [ -f "$f" ] || { printf 'sway'; return; }
-    local m; m="$(sed -n 's/^CLIENT_DISPLAY_MODE=//p' "$f" | tail -1)"
-    case "$m" in wayland) printf 'wayland' ;; *) printf 'sway' ;; esac
-}
-
-# A slice's .env is written once by `new` and then owned by the tools (client.sh `display` rewrites it
-# too), so a slice created before the sway config was renamed still points CLIENT_SWAY_CONFIG at the
+# A slice's .env is written once by `new` and then owned by the tools, so a slice created before the
+# sway config was renamed still points CLIENT_SWAY_CONFIG at the
 # deleted `etc/sway/config.headless` - compose would then die on a bind source that does not exist and
 # take the whole stack down with it (a plain `stack.sh up`, or dev-loop.sh --stack's recreate).  The
 # value is one host-relative path, so repair it in place: quiet, idempotent, and it touches nothing
@@ -327,11 +309,10 @@ normalize_client_env() { # normalize_client_env <name>
 compose() { # compose <name> <compose args...>
     local name="$1"; shift
     normalize_client_env "$name"
-    local files=(-f "$ROOT/docker-compose.yml" -f "$STACKS/compose.slice.yml")
-    case "$(client_display_mode "$name")" in
-        wayland) files+=(-f "$STACKS/compose.client-wayland.yml") ;;
-        sway)    files+=(-f "$STACKS/compose.client-sway.yml") ;;
-    esac
+    # The client override is always carried (it is the single display path, and it only defines the
+    # profile-gated client service); a slice's .env keys from the removed display modes are simply
+    # never read again.
+    local files=(-f "$ROOT/docker-compose.yml" -f "$STACKS/compose.slice.yml" -f "$STACKS/compose.client-sway.yml")
     docker compose -p "wow-$name" --env-file "$(env_file "$name")" "${files[@]}" "$@"
 }
 exists() { [ -f "$(env_file "$1")" ]; }
@@ -526,7 +507,7 @@ cmd_new() {
     # `rm` deliberately keeps accepting such a name, because that is the only way to reap one.
     case "$name" in -*) die "a slice name cannot start with '-' ('$name') - for usage run './stack.sh help'";; esac
 
-    local bots=2 max="" branch="slice/$name" from="bots" clone_data=0 with_bnet=0 with_client=0 client_display="" no_wait=0 launch=0
+    local bots=2 max="" branch="slice/$name" from="bots" clone_data=0 with_bnet=0 with_client=0 no_wait=0 launch=0
     while [ $# -gt 0 ]; do
         case "$1" in
             --bots)      bots="${2:?}"; shift ;;
@@ -536,7 +517,6 @@ cmd_new() {
             --clone-data) clone_data=1 ;;
             --with-bnetserver) with_bnet=1 ;;
             --with-client)     with_client=1 ;;
-            --client-display)  client_display="${2:?}"; with_client=1; shift ;;
             --no-wait)         no_wait=1 ;;
             --launch)          launch=1 ;;
             *) die "unknown option for new: $1" ;;
@@ -558,26 +538,11 @@ cmd_new() {
     # online` - docs/history/slice-dev-speed-2026-10-01.md). Min keeps its own meaning (the floor
     # at which the pool *creates* bot characters), and an explicit `--max M` still overrides the cap.
     max="${max:-$bots}"
-    # `--with-client` with no explicit `--client-display` picks the *agent's* mode: `sway` renders
-    # through winewayland into a container-local compositor running the headless backend only -
-    # measured 13 % of a core against Xvfb + X11's 110 % (docs/dev-stacks.md) - and hands the agent
-    # the same surfaces (`grim`/`wf-recorder` for pixels, client-inputd/keyinject for input).  It
-    # needs *nothing* from the host's input path: /dev/input, the `input` group, seatd and uinput are
-    # all gone, because the seat's capabilities come from client-inputd (docker/client-entry.sh).
-    # (User decision 2026-10-01: make sway the default for agent client slices - the digest round in
-    # docs/history/slice-dev-speed-2026-10-01.md.)
-    case "$client_display" in
-        ""|sway) client_display=sway ;;
-        wayland) ;;
-        headless|visible|host) die "--client-display $client_display no longer exists: the X display
-     modes were removed.  Use --client-display sway (container-local, X-free - the agent's mode) or
-     --client-display wayland (the host's compositor, for a human); to watch a sway client live,
-     ./client.sh <name> watch" ;;
-        *) die "--client-display must be sway|wayland (got '$client_display')" ;;
-    esac
-    if [ "$client_display" = wayland ] && [ ! -S "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/${WAYLAND_DISPLAY:-wayland-0}" ]; then
-        die "--client-display wayland needs a Wayland session (no socket at ${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/${WAYLAND_DISPLAY:-wayland-0})"
-    fi
+    # `--with-client` has one display path: a container-local, X-free compositor on the *headless*
+    # backend - agent-only, with no window and no host compositor involved.  The agent gets pixels
+    # and input on the same surface (grim/wf-recorder, client-inputd/keyinject), and nothing from the
+    # host's input path is involved (/dev/input, the `input` group, seatd and uinput are all gone).
+    # Headless needs nothing from the host, so there is no socket to resolve here.
 
     exists "$name" && die "stack '$name' already exists (./stack.sh rm $name first)"
     [ -d "$DB_TEMPLATE/mysql" ] || die "no DB template; run ./stack.sh template first"
@@ -661,18 +626,13 @@ cmd_new() {
         done
         slice_client_addressing "$name"
         install_client_addons "$name"
-        if [ "$client_display" = wayland ]; then
-            info "display mode: wayland - a native surface on the host compositor (${WAYLAND_DISPLAY:-wayland-0});"
-            info "               no XWayland hop, so this is the human's mode - the agent has"
-            info "               no pixels/input here (it reads state: status, logs, addon dump)"
-        else
-            info "display mode: sway - X-free and the agent's default: a container-local compositor"
-            info "               running the headless backend only (winewayland, no X server at all,"
-            info "               no /dev/input and no seatd - client-inputd holds the seat's devices)."
-            info "               pixels: ./client.sh shot (grim) / record (wf-recorder); input:"
-            info "               key/type (keyinject) and click (the /state/input.fifo)."
-            info "               ~13% of a core against Xvfb's ~110% (docs/dev-stacks.md)."
-        fi
+        info "display: one container-local compositor (headless, X-free, agent-only - no window and"
+        info "               no host compositor involved; winewayland, no X server at all, no"
+        info "               /dev/input and no seatd - client-inputd holds the seat's keyboard)."
+        info "               The client is invisible by design: a capture is how it is seen"
+        info "               (./client.sh shot -> grim, record -> wf-recorder), and its input comes"
+        info "               from key/type (keyinject).  ~13% of a core against Xvfb's ~110%"
+        info "               (docs/dev-stacks.md)."
     fi
 
     local data_dir="$ROOT/data"
@@ -711,11 +671,8 @@ CLIENT_STATE_DIR=./stacks/active/$name/client-state
 CLIENT_ACCOUNT_NAME=$CLIENT_ACCOUNT_NAME
 CLIENT_ACCOUNT_PASS=$CLIENT_ACCOUNT_PASS
 CLIENT_PORTAL=127.0.0.1
-CLIENT_DISPLAY_MODE=$client_display
-WAYLAND_DISPLAY_NAME=${WAYLAND_DISPLAY:-wayland-0}
-CLIENT_WAYLAND_SOCKET=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/${WAYLAND_DISPLAY:-wayland-0}
 PROTON_TOOL=$PROTON_TOOL
-# --- the X-free "sway" display mode's compositor config (mounted read-only by compose) ---
+# --- the container-local compositor's config (mounted read-only by compose) ---
 CLIENT_SWAY_CONFIG=./etc/sway/config
 EOF
 

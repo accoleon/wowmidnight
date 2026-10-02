@@ -214,7 +214,7 @@ mkdir -p "$CR/stacks/active/$SLOT/client-evidence" \
          "$CR/stacks/active/$SLOT/logs/worldserver" \
          "$CR/stacks/active/$SLOT/client/_retail_/Logs"
 cp "$CLIENT_SH" "$CR/client.sh"; chmod +x "$CR/client.sh"
-printf 'STACK_NAME=%s\nCLIENT_DIR=./stacks/active/%s/client\nCLIENT_STATE_DIR=./stacks/active/%s/client-state\nCLIENT_DISPLAY_MODE=headless\nCLIENT_RESOLUTION=1280x720\nCLIENT_PORTAL=127.0.0.1\n' \
+printf 'STACK_NAME=%s\nCLIENT_DIR=./stacks/active/%s/client\nCLIENT_STATE_DIR=./stacks/active/%s/client-state\nCLIENT_RESOLUTION=1280x720\nCLIENT_PORTAL=127.0.0.1\n' \
     "$SLOT" "$SLOT" "$SLOT" > "$CR/stacks/active/$SLOT/.env"
 printf 'ROUTING-MARKER-9174\n' > "$CR/stacks/active/$SLOT/client/_retail_/Logs/general.log"
 printf 'worldserver-side\n' > "$CR/stacks/active/$SLOT/logs/worldserver/Server.log"

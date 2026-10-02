@@ -761,18 +761,17 @@ WTH.RegisterCommand("queue", "locate the Dungeon Finder controls (names + screen
 		WTH.Print("queue: ScenarioQueueFrameFindGroupButton not found (is the Specific Dungeons list open?)")
 	end
 	WTH.Print("queue: entry-point probe: " .. probeEntryPoints(button))
-	WTH.Print("queue: if the probe shows no callable JoinLFG/OnClick, click a reported centre with './client.sh <slice> click <x> <y>' (screen space, 1:1 with a capture; the bottom crop is bottom-only). factor= is this client's UI->screen conversion - factor=? means it could not be read and every coordinate above is UI units, not screen pixels")
+	WTH.Print("queue: if the probe shows no callable JoinLFG/OnClick there is no way in from here: the client is headless and agent-driven, so its only input is the keyboard ('./client.sh <slice> key|type') and there is no pointer to click with. factor= is this client's UI->screen conversion - factor=? means it could not be read and every coordinate above is UI units, not screen pixels")
 	-- Repeat the conversion LAST (a live run lost the first copy when it scrolled out of the chat frame
-	-- before the screenshot), and cross-check it against the client's OWN oracle: GetCursorPosition()
-	-- is in the same UI units the rects are, so after `./client.sh <slice> click <X> <Y>` the line below must
-	-- read ui = (X, Y) / factor. One screenshot then both shows the factor and proves it - which is the
-	-- acceptance for the conversion, on any client, without a click.
+	-- before the screenshot). The conversion is now informational: the client is headless and has no
+	-- pointer the agent can move, so nothing clicks, and the only way into this UI from here is a
+	-- callable entry point (the probe above) driven over the keyboard.
 	local okc, cline = pcall(function()
 		local px, py = GetCursorPosition()
 		-- The UI's y is BOTTOM-up and the screen's is top-down - the same inversion `screenRect` applies
 		-- to a frame's top - so the screen y is (uiH - py) * factor, NOT py * factor. Proved by the
 		-- recorded pair X(437,229) -> UI(466,524): 437/0.9375 = 466 and 768 - 229/0.9375 = 524.
-		return string.format("queue: cursor oracle: GetCursorPosition()=%.1f,%.1f UI -> %.1f,%.1f screen; move the pointer to a known point and re-run - the two must agree (the y is flipped: UI y is bottom-up)",
+		return string.format("queue: cursor oracle: GetCursorPosition()=%.1f,%.1f UI -> %.1f,%.1f screen (informational only - the client is headless and agent-driven, so nothing moves this pointer; the y is flipped, UI y is bottom-up)",
 			px, py, px * factor, (uiH - py) * factor)
 	end)
 	if factor then

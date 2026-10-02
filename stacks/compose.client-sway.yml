@@ -1,41 +1,27 @@
-# X-free display mode: "sway" (see docs/dev-stacks.md -> Client slice).
+# The game client's display override - the SINGLE client override (see docs/dev-stacks.md ->
+# Client slice).  There is one display path: a container-local sway on the *headless* backend
+# (`WLR_BACKENDS=headless`, docker/client-entry.sh) - agent-only, with no window and no host
+# compositor involved.
 #
-# The client renders through wine's `winewayland.drv` into a **container-local, headless-only sway
-# compositor** - no X server, no Xwayland, no VNC encode/decode - and the agent captures it with
-# `grim`, records with `wf-recorder` and injects input through `client-inputd` (which holds the seat's
-# pointer+keyboard capabilities for the whole session) and `keyinject` (the keys).  Measured on the
-# character-select screen: 13 % of a core against Xvfb + X11's 110 %.
+#   * the client is invisible by design: a `grim`/`wf-recorder` capture is how anything is seen;
+#   * the agent gets its pixels and input on the same surface: `grim`/`wf-recorder` over the
+#     container-local seat, `client-inputd` (one persistent virtual keyboard, holding the seat's
+#     keyboard capability for the session) and `keyinject` (the keys).  No /dev/input, /run/udev,
+#     uinput, `input` group or seatd is involved - measured in slices `virtseat`/`clickseat`, see
+#     docs/client-input-isolation.md.
 #
-# What this file (together with docker/client-entry.sh) has to get right:
-#
-#  1. GPU-backed renderer - the one host capability this mode still needs.  wlroots must render on the
-#     GPU: with its pixman fallback the client cannot present at all (`vkd3d-proton … Surface is not
-#     supported for presentation`, 493x, 0 under Xvfb).  That needs the NVIDIA GBM backend, which the
-#     container runtime installs at the *host's* path (`/usr/lib/gbm/nvidia-drm_gbm.so`) while Mesa's
-#     libgbm searches Debian's `/usr/lib/x86_64-linux-gnu/gbm/`.  No mount is needed for that: Mesa's
-#     libgbm honours `GBM_BACKENDS_PATH` (which *replaces* its compiled-in default), so the entrypoint
-#     lists both directories and the backend is found wherever the runtime put it.
-#  2. The seat's input comes from `client-inputd`, *not* from the host.  The compositor runs
-#     `WLR_BACKENDS=headless` only - no libinput backend, so no seat provider (no seatd, no logind, no
-#     VT), nothing holding an /dev/input node, and no /dev/input, /run/udev, device cgroup rule or
-#     `input` group here at all (measured 2026-10-01, slices `virtseat`/`clickseat`).  winewayland
-#     binds wl_keyboard/wl_pointer from the seat's capability *bit* and never re-binds once it clears
-#     (dlls/winewayland.drv/wayland.c), so client-inputd holds one persistent virtual keyboard and one
-#     persistent virtual pointer for the session, and `keyinject` sends the keys over the capability
-#     it holds.  There is deliberately **no uinput device**: uinput is kernel-global, so the events of
-#     the old dotoold device also reached the HOST's compositor and followed the host's focus and
-#     typed into the user's own windows (2026-09-29 incident, docs/client-input-isolation.md).
-#
-#   ./client.sh <slice> display sway     # switch to this mode (recreates the client container)
+# One socket, one name: the compositor's own wayland-1.  docker/client-entry.sh starts sway with
+# exactly that name and the game, grim, wf-recorder, keyinject and client-inputd all talk to it;
+# nothing in the container discovers it and no host socket is involved.
 services:
   client:
     # root: the prefix/state and the compositor's runtime dir are root-owned here, and the *game* is
-    # dropped back to CLIENT_UID by client.sh's launch (see docs).  Nothing input-related needs root
-    # any more.
+    # dropped back to CLIENT_UID by client.sh's launch (see docs).  Nothing input-related needs root.
     user: "0:0"
     environment:
+      # the container-local compositor's socket, which is where the game talks (docker/client-entry.sh
+      # starts sway with exactly this name)
       WAYLAND_DISPLAY: "wayland-1"
-      CLIENT_SWAY: "1"
       PROTON_ENABLE_WAYLAND: "1"
       # the Proton script would set this; we invoke wine directly, so the driver is pinned explicitly
       WINEDLLOVERRIDES: "winex11.drv=d;d3d12,d3d12core,dxgi,d3d11,d3d9=n,b"

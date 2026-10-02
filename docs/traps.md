@@ -18,14 +18,10 @@ accumulated ones were deleted (see *Slice layout* in [`AGENTS.md`](../AGENTS.md)
 and marks its `SourceDirectory`-mirror companion obsolete: a slice now reads its **own** tree's `sql/`,
 so the updater applies what the slice authors (the measurements, the `db binlog` change and the db
 health gate are in [`docs/history/slice-dev-speed-2026-10-01.md`](history/slice-dev-speed-2026-10-01.md)).
-A **seventh** edit (2026-10-01, the X-free client slice) rewrites the *client-slice input* trap — the
-pointer no longer goes through `wlrctl`, `client-inputd` holds the seat's capabilities from inside the
-container and `click` writes its fifo, and the host's `/dev/input` is no longer kept — and adds the
-`wf-recorder -f -` trap the live view paid for.
-An **eighth** edit (2026-10-01, item 325's acceptance run and the verification slice that followed it)
-appends the two traps that run paid for (the fifo a root daemon creates on a host bind mount, and
-`keyinject`'s keysym lookup) to the *client-slice input* bullet, and adds the *freshly drawn screen is
-pointer-inert* / UI-space-vs-surface-space bullet beside the `wf-recorder -f -` one.
+A **seventh** edit (2026-10-01, the X-free client slice) rewrote the *client-slice input* trap, and an
+**eighth** (item 325's acceptance run) appended the fifo and `keyinject` keysym notes to it; the fifo
+and pointer-oracle halves were **removed on 2026-10-02** with the pointer path itself (item 326, the
+*there is no pointer op* trap below), so that trap is now keyboard-only.
 Everything else — every date, measurement and trap — is the original text. Exact pre-move bytes:
 [`docs/history/agents-verbatim-2026-09-30.md`](history/agents-verbatim-2026-09-30.md).
 
@@ -307,89 +303,56 @@ Everything else — every date, measurement and trap — is the original text. E
   `framework/work.sh promote --check` print the drift).
 - **PCH blast radius:** `WorldSession.h` is in `gamePCH.h`, so touching it forces a near-full rebuild
   of `game` + scripts. Expected here, but makes core-header tweaks expensive.
-- **Client-slice input is compositor-scoped, and the seat's capability has to be *held*.** The `sway`
-  mode injects keys with **`keyinject`** (built into `trinitycore/wowclient:local`:
+- **Client-slice input is compositor-scoped, keyboard only, and the seat's capability has to be
+  *held*.**  Keys go in with **`keyinject`** (built into `trinitycore/wowclient:local`:
   `zwp_virtual_keyboard_v1` with a real `evdev`/`pc105` keymap, sending **true evdev keycodes** — the
-  number wine's `key2scan()` wants) and the pointer with **`client-inputd`**, a resident daemon that
-  keeps one persistent `zwlr_virtual_pointer_v1` (and one persistent `zwp_virtual_keyboard_v1`) alive
-  and serves `move_abs|move|button|frame|sleep|sync|key|quit` on `/state/input.fifo`, which
-  `./client.sh click`/`enter-world` write from the host.  The residency is not a preference:
-  `winewayland.drv` binds `wl_keyboard`/`wl_pointer` from the seat's capability **bit** alone and
-  destroys them for good when the bit clears (`wl_seat_handle_capabilities`), so a *transient* injector
-  cannot bring input back — by the time its device exists, wine has already dropped the object.
-  `wlrctl`'s create-and-destroy-per-request churn is exactly that shape, and a client whose seat reads
-  capabilities 0 while the game runs cannot be fixed by sending more input: restart it.  It must not
-  use `/dev/uinput` either: uinput is **kernel-global** (Linux has no input namespace), so the
-  `dotoold` device was also read by the host's KWin and its keystrokes followed the host's focus into
-  the user's own terminal (2026-09-29).  The image no longer builds `dotool`, the sway compose override
-  passes no `/dev/uinput` and no `c 10:223` rule, and `keyinject` creates no device at all — and the
-  host's `/dev/input` is **gone too** (no mount, no `c 13:* rwm`, no `input` group, no `seatd`): the
-  seat's two devices are the container's own.  `wtype` is not a substitute — its synthetic keymap
-  renumbers keys positionally, so `wtype -k Up` reaches wine as scancode 0x01 (Escape).  Mechanism,
-  option tree and validation recipes: `docs/client-input-isolation.md`.
-  Two traps live on that path. **The fifo is created by a *root* daemon on a *host* bind mount:**
-  `client-inputd` runs as root in a `user: "0:0"` container, so a bare `mkfifo(fifo, 0600)` leaves
-  `/state/input.fifo` as `root:root` on the host, where the agent's own `printf > fifo` cannot open it
-  at all — the run's `enter-world` and `queue-shot` both died with `Permission denied` and no
-  `CMSG_DF_JOIN`, which reads exactly like a broken client. It is now chowned to the owner of the
-  directory it sits in (whoever runs `client.sh`), keeping 0600. **A write into that fifo with no
-  reader blocks forever** - and `/state` is a persistent bind mount, so the fifo (and the daemon's
-  `ready` line in `inputd.log`) outlive the container that made them and go on looking healthy after
-  the daemon is gone.  A `client.sh click` or a `queue-shot` in that state hangs until the slice's cap
-  kills it, which reads like a hung client.  Both drivers now ask the container for the process
-  (`pgrep -x client-inputd`) and open the fifo `O_RDWR` (`exec 9<>fifo`), which succeeds with no reader
-  at all - verified: the `>` form times out at 3 s with no reader, the `<>` form returns at once and
-  still delivers whole lines to a real reader; and on a slice with the client stopped and that stale
-  `ready` line still in place, `client.sh <slice> click 640 650 --force` now returns rc=1 in 0.047 s
-  naming `client-inputd` instead of hanging (its own message quotes the stale `(ready)`, which is the
-  proof the log-only gate was the trap).  **A character is resolved to the
-  first keycode ascending, not to the lowest level:** the evdev/`pc105` keymap carries the keypad's
-  paren keys (`<KPRN>`/`<KPPR>`, evdev 179/180 — a key no real keyboard has) at level 0 with the same
-  `parenleft`/`parenright` keysyms the main row holds at level 1 of `9`/`0`, and wine has no scancode
-  for them, so `type 'aaa(bbb)ccc'` arrived as `aaabbbccc` with no error — a whole
-  `type '/run SetLFGRoles(2)'` line lost its parentheses and became a Lua error. A keysym spec also
-  taps at the level it needs now (`tap_hit`: hold that level's modifiers, tap, release).
-- **`wf-recorder -f -` is not stdout.** In the client image `-f -` goes straight to `avio_open()` and
-  libavformat's file protocol has no `-`→stdout mapping (only the *ffmpeg CLI* has one), so it writes a
-  **file named `-`** and stdout stays empty; `-f pipe:1` does reach stdout but prefixes the stream with
-  wf-recorder's own `printf` ("selected region ..."), which the matroska demuxer then rejects.  The live
-  view (`./client.sh watch`) therefore has the **host** create `/state/watch.fifo` and lets
-  `wf-recorder -y --muxer=matroska -f /state/watch.fifo` write into it; through the FIFO ffprobe reads
-  `format_name=matroska,webm`, h264 1280x720 (the `watch` comment in `client.sh`).  Stopping it is its
-  own two-signal problem: SIGINT is what finalizes the muxer, but a `wf-recorder` blocked in `write()`
-  on a FIFO whose reader just left ignores it — `watch --stop` sends SIGINT and then sweeps `pkill -9`.
-* **An absolute `click` cannot place the cursor on this path — settled 2026-10-02 (item 326, parked;
-  slices `xfreeinput`, `keyparens`, `inputgate`, `clicktrace`, `cursormode`).** The click *is* delivered —
-  `WAYLAND_DEBUG=1` on the game's own wine process shows `click 640 650` arriving as
-  `wl_pointer.motion(40392984, 640.0, 650.0)` plus `.button(..., 272, 1)`/`(..., 272, 0)` — but
-  winewayland binds `zwp_relative_pointer_manager_v1` and creates a `zwp_relative_pointer_v1` on that
-  pointer (`confine_pointer`/`lock_pointer`: 0 hits), so wine feeds the app **relative deltas** and never
-  applies an absolute position: repeating the same `move_abs` three times moves nothing, a 1-px change
-  jumps, and the addon's `cursor oracle` will *not* read back a clicked point. Wine pointer acceleration
-  is not the cause (`MouseSpeed`/thresholds = 0 plus flat `SmoothMouse*Curve` left four oracle arms
-  byte-identical), and a closed-loop relative placement reaches a control's rect but the gain varies
-  0.1-6.6 UI px per injected px and a press reported *inside* the rect still sent no `CMSG_DF_JOIN`. So on
-  a `sway` slice drive the client by **keyboard** (`key`/`type`; `enter-world`'s `key Return` fallback is
-  what actually enters the world) and do not sweep click coordinates — evidence, the falsified early
-  headline and the recipe are in `docs/history/xfree-click-delivery-2026-10-02.md`. When the *in-world*
-  UI is the target the
-  spaces differ — the client's UI is **1365.33×768** against a 1280×720 surface (ratio **0.9375**) and
-  in-world `GetCursorPosition()` is *relative* and does not track `move_abs` — but do not hand-compute
-  the conversion: the addon's `/wth queue` probe reports every candidate frame's `screen=`/`centre=` in
-  the space `client.sh click` takes, its `factor=`, its `cursor oracle` read-back (`GetCursorPosition()`
-  as UI → screen, y flipped, `LFG.lua:776-781`) and an
-  entry-point probe of whether a callable `JoinLFG`/`OnClick` exists (`:706-726`) - all in
-  `tools/client-testing/addons/WowTestHarness/Modules/LFG.lua`; slice `queuepath` measured naive UI-unit
-  reading 6.7 % off. The in-world driver's earlier negative proved nothing (its first phase could not
-  even write the fifo and `type` dropped `(` throughout), but it was retried on a pristine client and
-  failed for the same reason as everything else. The camera drag stays the cheap *pointer* oracle —
-  relative motion is the one pointer interaction this path has proven. Slice `keyparens`'s two entries
-  into the world remain the only click positives and have not reproduced since, pristine client
-  included, so treat them as unreproduced rather than as a rule.
-  A captured cursor sprite is not evidence either: a Wayland client
-  supplies a cursor *surface* and the compositor draws it at the compositor's pointer position, so the
-  sprite only restates where the injection put the pointer. `client.sh key k:42 k:10` is **two taps**,
-  not a chord: the chord form is `key shift+9` (one `keyinject` spec, `k:42+k:10`).
+  number wine's `key2scan()` wants), and **`client-inputd`** holds the seat's keyboard capability for
+  the session with one persistent `zwp_virtual_keyboard_v1`.  There is **no pointer object**: the
+  pointer half of the protocol, and the `/state/input.fifo` the deleted `click` op wrote into, are
+  gone with the pointer op itself (item 326, below).  The residency is not a preference:
+  `winewayland.drv` binds `wl_keyboard` from the seat's capability **bit** alone and destroys it for
+  good when the bit clears (`wl_seat_handle_capabilities`), so a *transient* injector cannot bring
+  input back — by the time its device exists, wine has already dropped the object.  `wlrctl`'s
+  create-and-destroy-per-request churn is exactly that shape, and a client whose seat reads no
+  capabilities while the game runs cannot be fixed by sending more input: restart it.  It must not use
+  `/dev/uinput` either: uinput is **kernel-global** (Linux has no input namespace), so the `dotoold`
+  device was also read by the host's KWin and its keystrokes followed the host's focus into the user's
+  own terminal (2026-09-29).  The image no longer builds `dotool`, the compose override passes no
+  `/dev/uinput` and no `c 10:223` rule, and `keyinject` creates no device at all — and the host's
+  `/dev/input` is **gone too** (no mount, no `c 13:* rwm`, no `input` group, no `seatd`): the seat's
+  device is the container's own.  `wtype` is not a substitute — its synthetic keymap renumbers keys
+  positionally, so `wtype -k Up` reaches wine as scancode 0x01 (Escape).  Mechanism, option tree and
+  validation recipes: `docs/client-input-isolation.md`.
+  **What the deleted fifo taught still applies to the daemon (historical):** the host-side hazards — a
+  root-owned `0600` node the host could not open, a write with no reader blocking forever, and a
+  persistent `/state` whose stale `ready` line outlived its container — died with the fifo, but the
+  gate they forced survives: `client.sh` refuses `key`/`type`/`addon dump` unless the daemon's `ready`
+  line is present **and** `pgrep -x client-inputd` shows it alive, because the log alone is not enough
+  on a persistent `/state` — a stale `ready` with the daemon gone looks healthy while every key
+  silently vanishes.
+  **A character is resolved to the first keycode ascending, not to the lowest level:** the evdev/`pc105`
+  keymap carries the keypad's paren keys (`<KPRN>`/`<KPPR>`, evdev 179/180 — a key no real keyboard
+  has) at level 0 with the same `parenleft`/`parenright` keysyms the main row holds at level 1 of
+  `9`/`0`, and wine has no scancode for them, so `type 'aaa(bbb)ccc'` arrived as `aaabbbccc` with no
+  error — a whole `type '/run SetLFGRoles(2)'` line lost its parentheses and became a Lua error.  A
+  keysym spec also taps at the level it needs now (`tap_hit`: hold that level's modifiers, tap,
+  release).
+* **There is no pointer op — an absolute `click` could never place the cursor on this path, settled
+  2026-10-02 (item 326; slices `xfreeinput`/`keyparens`/`inputgate`/`clicktrace`/`cursormode`).**  The
+  click *is* delivered — `WAYLAND_DEBUG=1` on the game's own wine process shows `click 640 650`
+  arriving as `wl_pointer.motion(40392984, 640.0, 650.0)` plus `.button(..., 272, 1)`/`(..., 272, 0)`
+  — but winewayland binds `zwp_relative_pointer_manager_v1` and creates a `zwp_relative_pointer_v1` on
+  that pointer, so wine feeds the app **relative deltas** and never applies an absolute position
+  (repeating the same `move_abs` three times moved nothing; a 1-px change jumped).  Wine's pointer
+  acceleration was ruled out (thresholds 0 + flat `SmoothMouse*Curve` left four oracle arms
+  byte-identical), and a closed-loop relative placement reaches a control's rect but a press reported
+  inside it still sent no `CMSG_DF_JOIN`.  So the pointer protocol file and the `click`/`queue-shot`
+  ops were **deleted** rather than left broken — drive the client by **keyboard** (`key`/`type`;
+  `enter-world`'s `key Return` is what actually enters the world).  A captured cursor sprite was never
+  evidence anyway: a Wayland client supplies a cursor *surface* and the compositor draws it at the
+  compositor's own pointer position.  Evidence, the falsified early headline and the recipe:
+  `docs/history/xfree-click-delivery-2026-10-02.md`.  `client.sh key k:42 k:10` is **two taps**, not a
+  chord: the chord form is `key shift+9` (one `keyinject` spec, `k:42+k:10`).
 - **Packet noise is suppressed, not absent:** bot sessions never receive packets, so code depending on
   a client ack (the `SMSG_CONNECT_TO`/`CMSG_RESUME_COMMS` handshake) is bypassed — the login path is
   the post-handshake `HandlePlayerLogin`.

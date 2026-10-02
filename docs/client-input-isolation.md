@@ -22,19 +22,18 @@ break it, and both are gone:
 
 ## What the client container runs now
 
-| mode | seat | who can drive it |
-|---|---|---|
-| `sway` (**default**) | container-local: `WLR_BACKENDS=headless` only, **no libinput backend**, no `seatd`, no `/dev/input`, no `/run/udev`, no device-cgroup rule, no `input` group | only the agent, through the compositor's own virtual-device protocols |
-| `wayland` | the host compositor, through the mounted host socket | the human (their own devices); the agent has no pixels and no input there |
+The client has exactly one display path - a **container-local, headless** compositor
+(`WLR_BACKENDS=headless` only, **no libinput backend**, no `seatd`, no `/dev/input`, no `/run/udev`, no
+device-cgroup rule, no `input` group) with **no window anywhere**. Its seat gets its capability from a
+device **inside the container**, created by `client-inputd` (`docker/client-inputd.c`):
 
-`sway`'s seat gets its capabilities from two devices **inside the container**, both created by
-`client-inputd` (`docker/client-inputd.c`) and both **held for the whole session**:
+* one persistent `zwp_virtual_keyboard_v1` - asserts the seat's **KEYBOARD** capability, uploads a real
+  `evdev`/`pc105`/`us` keymap so wine's key handling is configured from the start, and is held for the
+  whole session.
 
-* one persistent `zwp_virtual_keyboard_v1` - asserts the seat's **KEYBOARD** capability, and uploads a
-  real `evdev`/`pc105`/`us` keymap so wine's key handling is configured from the start;
-* one persistent `zwlr_virtual_pointer_v1` - asserts **POINTER**, and serves the pointer commands
-  (`move_abs`, `move`, `button`, `frame`, `sleep`, `sync`) that `./client.sh click` writes into
-  `/state/input.fifo` from the host.
+There is **no pointer object**: an absolute click cannot land on this path (item 326 - winewayland
+binds `zwp_relative_pointer_manager_v1` and feeds the app relative deltas), so the pointer protocol,
+the fifo it was driven through and the `click` op were **deleted**, not left broken.
 
 Keys stay on `keyinject` (`docker/keyinject.c`), which is per-invocation by design: it re-uploads the
 same real keymap over `zwp_virtual_keyboard_v1` and sends **true evdev keycodes** (`key2scan(keycode -
@@ -43,53 +42,43 @@ which sends the wrong numbers).
 
 ## Why the capability has to be *held*, and why a transient injector cannot work
 
-`winewayland.drv` binds and tears down its `wl_keyboard`/`wl_pointer` from the `wl_seat`
-**capability bit alone** (`dlls/winewayland.drv/wayland.c`, `wl_seat_handle_capabilities` →
+`winewayland.drv` binds and tears down its `wl_keyboard` from the `wl_seat` **capability bit alone**
+(`dlls/winewayland.drv/wayland.c`, `wl_seat_handle_capabilities` →
 `process_seat_capabilities`), and once a capability disappears the object is **destroyed for good - it
 is never re-bound**. So:
 
 * a *transient* device (one process, one device, then exit - what `wlrctl` does, and what `keyinject`
-  does for keys) cannot bring input back by itself: by the time its device exists, wine has already
-  dropped its object, and the client acts on nothing;
+  does per invocation) cannot hold the capability by itself: by the time its device exists, wine has
+  already dropped its object, and the client acts on nothing;
 * the capability holder must outlive the game. Hence the daemon, and hence `client.sh` waiting for its
   `ready` line before treating the seat as usable.
 
-Measured on slice `clickseat` (2026-10-01, seatless: `swaymsg -t get_inputs` → `[]`, `get_seats` →
-capabilities `0`, `fuser -v /dev/input/event*` empty, `seatd` killed): with both devices alive the seat
-reports **capabilities 3**, wine's own `WAYLAND_DEBUG` shows `wl_seat#21.capabilities(1)` then
-`capabilities(3)` and never a drop, and the game acts on a button - a held right button plus a motion
-from the **same** pointer rotates the camera (**12.49 %** of pixels changed against a **0.43-0.61 %**
-ambient floor; the identical motion with no button held changes **0.82 %**), against **12.47 %** in the
-libinput-present state. Keys enter the world (`characters.online = 1`) through the persistent
-keyboard + `keyinject`.
-
-## The human's live view is inert by construction
-
-`./client.sh <slice> watch` pipes `wf-recorder` from the container into the host's
-`mpv --vo=wlshm` with `--input-terminal=no --input-default-bindings=no`. It is inert twice over: no
-host input device is on the seat at all, and the player handles no input. (The retired `visible` mode
-was the opposite - Xvfb + `x11vnc` published the *same* display the agent screenshotted, so the viewer
-could drive the run.)
+Measured on slice `clickseat` (2026-10-01, seatless: `swaymsg -t get_inputs` → `[]`, `get_seats`
+capabilities `0`, `fuser -v /dev/input/event*` empty, `seatd` killed): with the keyboard device alive
+the seat reports the keyboard capability, wine's own `WAYLAND_DEBUG` shows `wl_seat#21.capabilities(1)`
+and never a drop, and keys enter the world (`characters.online = 1`) through the persistent keyboard +
+`keyinject`.
 
 ## Oracles: what to check when "the client ignores input"
 
 Run in this order; the first one that disagrees is the answer.
 
 ```bash
-# 1. is the holder alive and are the capabilities held? (inside the client container)
-docker exec <slice>-client swaymsg -t get_seats        # expect capabilities 3, devices [wlr_virtual_keyboard_v1, wlr_virtual_pointer_v1]
-docker exec <slice>-client swaymsg -t get_inputs       # expect ONLY wlr_virtual_* - never a host device
+# 1. is the holder alive and is the capability held? (inside the client container)
+docker exec <slice>-client swaymsg -t get_seats        # expect the keyboard capability, device wlr_virtual_keyboard_v1
+docker exec <slice>-client swaymsg -t get_inputs       # expect ONLY wlr_virtual_keyboard_v1 - never a host device
 # 2. is the container touching any input node?  (expect no output, exit 1)
 docker exec <slice>-client sh -c 'fuser -v /dev/input/event* 2>&1 || true'
 # 3. is the slice's own view of the seat ready?
-./client.sh <slice> status                              # shows client-inputd and the holder's ready line
+./client.sh <slice> status                              # shows client-inputd and its ready line
 ```
 
-* **Capabilities 0 while `client-inputd` should be running** means wine has already destroyed its
-  objects (the holder died, or the game started before it). **Restart the client** - sending more keys
+* **No capability while `client-inputd` should be running** means wine has already destroyed its
+  object (the holder died, or the game started before it). **Restart the client** - sending more keys
   cannot recover it.
-* `/dev/input/event*` non-empty inside the container means the compose override was not the `sway` one.
-* A key that does nothing while the capabilities read 3 is a *game* problem (focus, the chat box, a
+* `/dev/input/event*` non-empty inside the container means the compose override was not the headless
+  one.
+* A key that does nothing while the capability reads held is a *game* problem (focus, the chat box, a
   loading screen), not an injection problem.
 
 ## Traps
@@ -104,5 +93,5 @@ docker exec <slice>-client sh -c 'fuser -v /dev/input/event* 2>&1 || true'
   action (`sudo rm … && sudo udevadm control --reload`).
 * `wtype` is not a substitute for `keyinject`: it uploads a synthetic, positionally renumbered keymap,
   so wine's `key2scan` reads the wrong numbers.
-* A windowed client that never gets a frame is a *renderer* problem (`GBM_BACKENDS_PATH`), not input -
+* A client that never gets a frame is a *renderer* problem (`GBM_BACKENDS_PATH`), not input -
   see [`dev-stacks.md`](dev-stacks.md) → *Client slice*.

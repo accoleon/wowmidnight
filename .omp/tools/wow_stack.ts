@@ -53,11 +53,7 @@ const factory: CustomToolFactory = (pi) => ({
     from: pi.zod.string().optional().describe("new: revision the new branch starts from (default: bots)"),
     cloneData: pi.zod.boolean().optional().describe("new: private reflink of data/ instead of sharing it"),
     withBnetserver: pi.zod.boolean().optional().describe("new: also run the slice's bnetserver"),
-    withClient: pi.zod.boolean().optional().describe("new: also stand up an X-free game client (wow_client)"),
-    clientDisplay: pi.zod
-      .enum(["sway", "wayland"])
-      .optional()
-      .describe("new: client display mode (default sway: container-local, X-free, the agent's mode; wayland = a native surface on the host's compositor for a human; see skill wow-client-slice)"),
+    withClient: pi.zod.boolean().optional().describe("new: also stand up an X-free, headless game client (agent-only; wow_client)"),
     noWait: pi.zod
       .boolean()
       .optional()
@@ -70,7 +66,7 @@ const factory: CustomToolFactory = (pi) => ({
       .optional()
       .describe(
         "new: with withClient, launch the slice's client in this same call instead of a second " +
-          "`./client.sh <slice> launch`; explicit, so it always launches, whatever the display mode",
+          "`./client.sh <slice> launch`; explicit, so it always launches",
       ),
     // build
     force: pi.zod.boolean().optional().describe("build: rebuild even with no source change"),
@@ -163,7 +159,6 @@ const factory: CustomToolFactory = (pi) => ({
         if (params.cloneData) argv.push("--clone-data");
         if (params.withBnetserver) argv.push("--with-bnetserver");
         if (params.withClient) argv.push("--with-client");
-        if (params.clientDisplay) argv.push("--client-display", params.clientDisplay);
         if (params.noWait) argv.push("--no-wait");
         if (params.launch) argv.push("--launch");
         res = await run("./stack.sh", argv);
