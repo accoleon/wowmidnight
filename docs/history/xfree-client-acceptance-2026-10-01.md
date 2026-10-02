@@ -1,0 +1,98 @@
+# The X-free client slice: what was measured, and the two defects it exposed
+
+2026-10-01. Item 325 (`ROADMAP.md`) asked whether the project's tools still use Xvfb; the answer was "one
+live fallback mode, one dead knob, one orphaned X11-only script" - and the client slice was then made
+**X-free and input-isolated** in the same landing. This file is the acceptance record for that change:
+what the run proved, what it broke, and what it left open. `docs/client-input-isolation.md` is the
+mechanism; `.omp/skills/wow-client-slice/SKILL.md` is the operating recipe; this is the evidence.
+
+## The change under test
+
+Two display modes, and only two:
+
+| mode | compositor | who it is for |
+|---|---|---|
+| `sway` (default) | container-local sway, `WLR_BACKENDS=headless` only | the agent: pixels via `grim`/`wf-recorder`, input via `client-inputd` (the seat's held capabilities) and `keyinject` |
+| `wayland` | a native surface on the host's own compositor | the human, at full quality, with no pixels or input for the agent |
+
+`headless`/`visible`/`host`, `xvfb-run`, `x11vnc`, `dotool` and `wlrctl` are gone; `vnc` became `watch`
+(a container-side `wf-recorder` piped into a host-side `mpv`: a human can watch, nobody can act). The
+container mounts **no host input device at all** - no `/dev/input`, no `/run/udev`, no device cgroup
+rule, no `input` group, no `seatd`, no uinput - and `AGENTS.md` rule 5 now says so.
+
+## Acceptance (slice `xfree`, no `--client-display` flag: the default path)
+
+**Isolation: PASS.** `CLIENT_DISPLAY_MODE=sway`; `docker inspect` shows `DeviceCgroupRules=null`,
+`Devices=null`, `GroupAdd=null`; the seat reports `capabilities: 3` from exactly the two
+`wlr_virtual_*` devices, both owned by `client-inputd`; `/dev/input` does not exist in the container
+(`fuser -v /dev/input/event*` -> "does not exist"); no `input` group; no `seatd`; no X process;
+`DISPLAY` empty. On the host, `fuser -v /dev/input/event*` found **no holder** while the slice ran.
+`geometry` -> `verdict: exact` (1280x720 at 0,0, `border none`, no decorations); a screenshot was
+readable; `watch` opened the inert live view; `display headless` died with the replacement named.
+
+**Input: delivery proven, and two defects found.** Motion and buttons reach wine - a `WAYLAND_DEBUG=1`
+trace shows `wl_pointer.motion` with the commanded coordinates and `wl_pointer.button`, and the client
+answers a press+motion with `zwp_pointer_constraints_v1.confine_pointer` - the compositor's virtual
+keyboard types, `key Return` enters the world, and a right-button drag rotates the camera (1.34% of
+pixels against a 0.125% ambient floor). Two things did **not** work, both now fixed:
+
+1. **`/state/input.fifo` was unwritable from the host.** `client-inputd` runs as root inside a
+   `user: "0:0"` container and created the node with `mkfifo(fifo, 0600)`, so the host saw
+   `prw------- root root` on the bind mount and every write died with `Permission denied`:
+   `enter-world` returned rc=1 without entering the world, and `queue-shot` failed 12 times with no
+   `CMSG_DF_JOIN`. Fixed by chowning the node to the owner of the directory it sits in (the host user
+   who runs `client.sh`), keeping 0600 - the daemon holds the read end as root, so the mode only
+   decides who may write. Verified live: `prw------- accoleon accoleon`, every write lands, and
+   `enter-world` returns rc=0 with the character online.
+
+2. **`keyinject type` silently dropped every `(` and `)`.** `key_for_keysym` preferred the *lowest
+   level* over the lowest keycode, and the evdev/pc105 keymap gives the **keypad's** paren keys
+   (`<KPRN>`/`<KPPR>`, evdev 179/180 - a key no real keyboard has) `parenleft`/`parenright` at level 0,
+   while the main row carries those same keysyms at level 1 of `9`/`0`. `(` therefore resolved to evdev
+   179, wine has no scancode for it, and the character vanished with no error: `type 'aaa(bbb)ccc'`
+   arrived as `aaabbbccc`, and `type '/run SetLFGRoles(2)'` as `/run SetLFGRoles2` - so the LFG driver's
+   whole `/run ...` line was a no-op. Controls: `type 'aaa9bbb0ccc'` arrived intact, `type 'hello'`
+   fine, and an explicit held chord (`key shift+9`) *did* produce `(`. The rule is now the first
+   keycode ascending (main keyboard before keypad), a keysym spec taps at the level it needs
+   (`tap_hit`), and `press_mods_for` will not press a modifier a chord already holds. Verified without a
+   compositor by running the mapping logic over a real `evdev/pc105/us` keymap: `(` -> evdev 10, level
+   1, `need=Shift`, and pressing Shift yields `parenleft` (before: evdev 179, level 0).
+
+Also fixed in the same pass: `client.sh <slice> key k:28` - the form its own error message advertises -
+was rejected by `evdev_key`'s digit-only fallback. `k:` is now accepted.
+
+## What is still open (item 326)
+
+The documented click coordinates do not activate their controls. At character select the drawn Enter
+World rectangle measures ~(527,618)-(755,672) from the pixels, and a click inside it does nothing -
+while a click at (680,380), *outside* it, changed the selected character (19.7% of the frame), and
+another at (1100,432) changed it again; in-world, Find Group at (383,496) sent no `CMSG_DF_JOIN` and a
+1.5 s action-bar hover produced a 0 px tooltip region. Both pointer *placements* were tried: the shipped
+`move_abs` and a relative-motion emulation (`move -100000 -100000` to clamp into the corner, then
+`move <x> <y>`); the client's own cursor lands exactly on the target with either. So the open question is
+the coordinate space - the drawn rectangle and the hit-test disagree (a CEF-rendered overlay with its own
+origin or scale), or the driver's documented 1280x720 defaults are stale for this client's UI scale.
+Until it is settled, the LFG family's click oracles (items 243/321/322) cannot be re-run on the X-free
+path. `./client.sh <slice> enter-world` is unaffected in practice: it falls back to `key Return`, which
+works.
+
+Two traps worth knowing:
+
+* `grim` never requests the overlay cursor, so a captured frame shows the **client's own** cursor, not
+  sway's - which is exactly what makes it a usable oracle for where the game thinks the pointer is.
+* `client.sh <slice> key k:42 k:10` is **two taps**, not a chord: each argument is one key. The chord
+  form is `key shift+9` (inside one `keyinject` invocation that is `k:42+k:10`).
+
+## Item 323's residual live observations (item 327)
+
+A second arm on the same day (slice `kiteobs`, the fix commit `f18060acb2` built and run against its
+parent `6a1f5f7705` on one slice) obtained neither of the two observations the fix needs, and each is
+blocked one step *upstream* of the code: the frost ladder's bolt step is refused at the core gate
+(`SPELL_FAILED_LINE_OF_SIGHT (71)` pre-fix, `unmapped result (172)` = `SPELL_FAILED_PREVENTED_BY_MECHANIC`
+post-fix) and the only offensive step the core accepts (205021 Ray of Frost) is Speed 0, so no
+`Speed > 0` cast ever reaches `QueueCastVerification`; and the caster retreat fires only with the mob at
+0.0-1.1 yd, where the two angle formulas are origin-degenerate and `.bots position` cannot read the mob's
+orientation. The fix itself was reviewed against the core before running (`MissileTravelMs` mirrors
+`Spell::AddUnitTarget`'s own `TimeDelay` term - `hitDelay = m_spellInfo->LaunchDelay + max(max(dist,5)/
+Speed, MinDuration)`, `Spell.cpp:2489` - and the retreat's relative bearing matches
+`ChaseMovementGenerator.cpp:191`). The recipe for closing both live observations is item 327.
