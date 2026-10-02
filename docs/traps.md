@@ -358,28 +358,35 @@ Everything else — every date, measurement and trap — is the original text. E
   `format_name=matroska,webm`, h264 1280x720 (the `watch` comment in `client.sh`).  Stopping it is its
   own two-signal problem: SIGINT is what finalizes the muxer, but a `wf-recorder` blocked in `write()`
   on a FIFO whose reader just left ignores it — `watch --stop` sends SIGINT and then sweeps `pkill -9`.
-* **A `click` reaches the compositor, but no game-side reaction has been produced on this path — and
-  the client's UI space is not the surface space (2026-10-01, slices `xfreeinput`, `keyparens`,
-  `inputgate`).** On a clean slice with every known defect fixed the injected sequence *is* consumed
-  (the client's cursor surface is drawn at the commanded point: `click 200 200` → sprite ~(204,203)),
-  yet `click 640 650` at the character list left `characters.online` 0, a row click changed no
-  selection, two Create Character clicks opened nothing, and the addon's `cursor oracle` read
-  `1180.0,719.0 screen` instead of the clicked point. Slice `keyparens` did record that click entering
-  the world twice — the only positive control this path has, and it has not reproduced since, pristine
-  client included. So a dead click is evidence about *delivery*, not about a wrong coordinate: take a
-  `shot`, read the addon's `cursor oracle` (`/wth queue`) and go to item 326 rather than sweeping
-  coordinates. When the *in-world* UI is the target the
+* **An absolute `click` cannot place the cursor on this path — settled 2026-10-02 (item 326, parked;
+  slices `xfreeinput`, `keyparens`, `inputgate`, `clicktrace`, `cursormode`).** The click *is* delivered —
+  `WAYLAND_DEBUG=1` on the game's own wine process shows `click 640 650` arriving as
+  `wl_pointer.motion(40392984, 640.0, 650.0)` plus `.button(..., 272, 1)`/`(..., 272, 0)` — but
+  winewayland binds `zwp_relative_pointer_manager_v1` and creates a `zwp_relative_pointer_v1` on that
+  pointer (`confine_pointer`/`lock_pointer`: 0 hits), so wine feeds the app **relative deltas** and never
+  applies an absolute position: repeating the same `move_abs` three times moves nothing, a 1-px change
+  jumps, and the addon's `cursor oracle` will *not* read back a clicked point. Wine pointer acceleration
+  is not the cause (`MouseSpeed`/thresholds = 0 plus flat `SmoothMouse*Curve` left four oracle arms
+  byte-identical), and a closed-loop relative placement reaches a control's rect but the gain varies
+  0.1-6.6 UI px per injected px and a press reported *inside* the rect still sent no `CMSG_DF_JOIN`. So on
+  a `sway` slice drive the client by **keyboard** (`key`/`type`; `enter-world`'s `key Return` fallback is
+  what actually enters the world) and do not sweep click coordinates — evidence, the falsified early
+  headline and the recipe are in `docs/history/xfree-click-delivery-2026-10-02.md`. When the *in-world*
+  UI is the target the
   spaces differ — the client's UI is **1365.33×768** against a 1280×720 surface (ratio **0.9375**) and
   in-world `GetCursorPosition()` is *relative* and does not track `move_abs` — but do not hand-compute
   the conversion: the addon's `/wth queue` probe reports every candidate frame's `screen=`/`centre=` in
   the space `client.sh click` takes, its `factor=`, its `cursor oracle` read-back (`GetCursorPosition()`
-  as UI → screen, y flipped: after a `click X Y` the line must read (X,Y), `LFG.lua:776-781`) and an
+  as UI → screen, y flipped, `LFG.lua:776-781`) and an
   entry-point probe of whether a callable `JoinLFG`/`OnClick` exists (`:706-726`) - all in
   `tools/client-testing/addons/WowTestHarness/Modules/LFG.lua`; slice `queuepath` measured naive UI-unit
-  reading 6.7 % off. And the in-world *negative* on this path proved nothing: its first phase could not
-  even write the fifo, and `type` dropped `(` in every phase, so the same driver's panel-opening
-  `/run ... ToggleLFDParentFrame()` never opened the panel the click was aimed at — item 326 is that
-  retry. A captured cursor sprite is not evidence either: a Wayland client
+  reading 6.7 % off. The in-world driver's earlier negative proved nothing (its first phase could not
+  even write the fifo and `type` dropped `(` throughout), but it was retried on a pristine client and
+  failed for the same reason as everything else. The camera drag stays the cheap *pointer* oracle —
+  relative motion is the one pointer interaction this path has proven. Slice `keyparens`'s two entries
+  into the world remain the only click positives and have not reproduced since, pristine client
+  included, so treat them as unreproduced rather than as a rule.
+  A captured cursor sprite is not evidence either: a Wayland client
   supplies a cursor *surface* and the compositor draws it at the compositor's pointer position, so the
   sprite only restates where the injection put the pointer. `client.sh key k:42 k:10` is **two taps**,
   not a chord: the chord form is `key shift+9` (one `keyinject` spec, `k:42+k:10`).

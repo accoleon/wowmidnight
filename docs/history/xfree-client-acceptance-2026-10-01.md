@@ -66,6 +66,11 @@ was rejected by `evdev_key`'s digit-only fallback. `k:` is now accepted.
 
 ## What is still open (item 326)
 
+**Superseded 2026-10-02:** the question this section opens was settled by slices `clicktrace` +
+`cursormode` — the click is delivered, and winewayland feeds the client *relative* pointer motion
+(`zwp_relative_pointer_v1`), so an absolute `click X Y` cannot place the cursor and no control activates.
+Item 326 is parked; see `xfree-click-delivery-2026-10-02.md`.
+
 The documented click coordinates do not activate their controls. At character select the drawn Enter
 World rectangle measures ~(527,618)-(755,672) from the pixels, and a click inside it does nothing -
 while a click at (680,380), *outside* it, changed the selected character (19.7% of the frame), and

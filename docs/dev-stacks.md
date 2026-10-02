@@ -454,18 +454,21 @@ are in `docs/client-input-isolation.md`.
 | `wtype` | the slice's compositor | reaches the compositor, wrong keys for wine (above) - do not use for the game |
 | `wlrctl` | - | **retired**: a device per request cannot hold the capability wine binds against |
 
-**Clicks do activate UI on this seat; the in-world case is open.** The earlier reading — that UI-
-*element* activation (Enter World / minimap / backpack) was never observed here in *either* seat state
-— was refuted 2026-10-01: a click at the drawn Enter World rectangle's centre enters the world with no
-`key Return` fallback, and what that run *had* measured (five targets at the ambient frame delta) is a
-*state* a freshly put-up character list is in, not a property of the seat - the same clicks work after
-any world round trip. Camera rotation stays the cheap *pointer* oracle. The one `CMSG_DF_JOIN` this
+**An absolute `click` cannot activate UI on this seat — settled 2026-10-02 (item 326, parked).** The
+click *is* delivered (the game's `WAYLAND_DEBUG` trace shows the motion and both button events), but
+winewayland binds `zwp_relative_pointer_manager_v1` and feeds the client **relative deltas**, so the
+cursor never follows the commanded point and no control activates; wine's pointer acceleration was ruled
+out by a byte-identical oracle A/B. The earlier readings stand as readings, not as a rule: a click at the
+drawn Enter World centre was seen entering the world on slice `keyparens`, and a fresh character list's
+clicks sit at the ambient frame delta, but neither reproduced on a pristine client. So drive a `sway`
+client by **keyboard** (`enter-world`'s `key Return` fallback is what actually enters the world) and keep
+**camera rotation** as the cheap *pointer* oracle — relative motion is the one pointer interaction this
+path has proven. The one `CMSG_DF_JOIN` this
 repo has came from the **X11** arm of item 321's slice (`docs/history/client-shot-speed-2026-10-01.md`:
-"X11 click/screenshot probing 253 s"), so the in-world UI on this X-free path - `queue-shot`'s Find
-Group - is item 326, and its single negative attempt is confounded: it ran while the fifo was
-unwritable and while `type` dropped the `(`/`)` of the driver's own panel-opening `/run` line (the
-skill has the recipe). Runs: `docs/history/client-seatless-input-2026-10-01.md`,
-`docs/history/xfree-client-acceptance-2026-10-01.md`.
+"X11 click/screenshot probing 253 s"), so it is not evidence about this path. Runs:
+`docs/history/client-seatless-input-2026-10-01.md`,
+`docs/history/xfree-client-acceptance-2026-10-01.md`,
+`docs/history/xfree-click-delivery-2026-10-02.md`.
 
 ##### Traps this mode added
 
