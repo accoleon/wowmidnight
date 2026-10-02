@@ -1,41 +1,39 @@
 # X-free display mode: "sway" (see docs/dev-stacks.md -> Client slice).
 #
-# The client renders through wine's `winewayland.drv` into a **headless sway compositor inside this
-# container** - no X server, no Xwayland, no VNC encode/decode - and the agent captures it with `grim`,
-# records with `wf-recorder` and injects input over the compositor's virtual-input protocols
-# (`wlrctl` for the pointer, the image's `keyinject` for keys).  Measured on the character-select
-# screen: 13 % of a core against Xvfb + X11's 110 %.
+# The client renders through wine's `winewayland.drv` into a **container-local, headless-only sway
+# compositor** - no X server, no Xwayland, no VNC encode/decode - and the agent captures it with
+# `grim`, records with `wf-recorder` and injects input through `client-inputd` (which holds the seat's
+# pointer+keyboard capabilities for the whole session) and `keyinject` (the keys).  Measured on the
+# character-select screen: 13 % of a core against Xvfb + X11's 110 %.
 #
-# Three things this file (together with docker/client-entry.sh) has to get right - each cost a round
-# when the mode was probed in 2026-09-28 and each looks exactly like "the client ignores input":
+# What this file (together with docker/client-entry.sh) has to get right:
 #
-#  1. GPU-backed renderer.  wlroots must render on the GPU: with its pixman fallback the client cannot
-#     present at all (`vkd3d-proton … Surface is not supported for presentation`, 493x, 0 under Xvfb).
-#     That needs the NVIDIA GBM backend, which the container runtime installs at the *host's* path
-#     (`/usr/lib/gbm/nvidia-drm_gbm.so`) while Mesa's libgbm searches Debian's
-#     `/usr/lib/x86_64-linux-gnu/gbm/`.  No mount is needed for that: Mesa's libgbm honours
-#     `GBM_BACKENDS_PATH` (which *replaces* its compiled-in default), so the entrypoint lists both
-#     directories and the backend is found wherever the runtime put it.
-#  2. A libseat session for libinput.  seatd with SEATD_VTBOUND=0 (see the entrypoint): logind is
-#     absent in a container and plain seatd wants a VT, so without the switch the session never
-#     activates and wlroots refuses to add its libinput backend.
-#  3. Devices on the seat.  The seat's keyboards and pointers are the *host's*, seen through the
-#     mounted /dev/input + /run/udev, and winewayland binds the seat's input only if something is
-#     there - that is what makes the virtual keyboard (`keyinject`) and virtual pointer (`wlrctl`)
-#     reach the game.  There is deliberately **no uinput device**: the image used to carry `dotoold`
-#     for one, but uinput is kernel-global, so its keystrokes also reached the HOST's compositor and
-#     followed the host's focus and typed into the user's own windows (2026-09-29 incident,
-#     docs/client-input-isolation.md).  `c 13:* rwm` is what lets the container's libinput open those
-#     host input nodes; uinput's cgroup rule and device are gone with it.
+#  1. GPU-backed renderer - the one host capability this mode still needs.  wlroots must render on the
+#     GPU: with its pixman fallback the client cannot present at all (`vkd3d-proton … Surface is not
+#     supported for presentation`, 493x, 0 under Xvfb).  That needs the NVIDIA GBM backend, which the
+#     container runtime installs at the *host's* path (`/usr/lib/gbm/nvidia-drm_gbm.so`) while Mesa's
+#     libgbm searches Debian's `/usr/lib/x86_64-linux-gnu/gbm/`.  No mount is needed for that: Mesa's
+#     libgbm honours `GBM_BACKENDS_PATH` (which *replaces* its compiled-in default), so the entrypoint
+#     lists both directories and the backend is found wherever the runtime put it.
+#  2. The seat's input comes from `client-inputd`, *not* from the host.  The compositor runs
+#     `WLR_BACKENDS=headless` only - no libinput backend, so no seat provider (no seatd, no logind, no
+#     VT), nothing holding an /dev/input node, and no /dev/input, /run/udev, device cgroup rule or
+#     `input` group here at all (measured 2026-10-01, slices `virtseat`/`clickseat`).  winewayland
+#     binds wl_keyboard/wl_pointer from the seat's capability *bit* and never re-binds once it clears
+#     (dlls/winewayland.drv/wayland.c), so client-inputd holds one persistent virtual keyboard and one
+#     persistent virtual pointer for the session, and `keyinject` sends the keys over the capability
+#     it holds.  There is deliberately **no uinput device**: uinput is kernel-global, so the events of
+#     the old dotoold device also reached the HOST's compositor and followed the host's focus and
+#     typed into the user's own windows (2026-09-29 incident, docs/client-input-isolation.md).
 #
 #   ./client.sh <slice> display sway     # switch to this mode (recreates the client container)
 services:
   client:
-    # root: seatd needs to open the seat and sway must open the input devices; the *game* is dropped
-    # back to CLIENT_UID by client.sh's launch (see docs).
+    # root: the prefix/state and the compositor's runtime dir are root-owned here, and the *game* is
+    # dropped back to CLIENT_UID by client.sh's launch (see docs).  Nothing input-related needs root
+    # any more.
     user: "0:0"
     environment:
-      DISPLAY: ""                     # no X server anywhere - wine must not look for one
       WAYLAND_DISPLAY: "wayland-1"
       CLIENT_SWAY: "1"
       PROTON_ENABLE_WAYLAND: "1"
@@ -43,16 +41,11 @@ services:
       WINEDLLOVERRIDES: "winex11.drv=d;d3d12,d3d12core,dxgi,d3d11,d3d9=n,b"
     devices: !override
       - "nvidia.com/gpu=all"
-    device_cgroup_rules: !override
-      - "c 13:* rwm"                  # the host's /dev/input nodes the container's libinput opens
-    group_add: !override
-      - "${CLIENT_INPUT_GID:-0}"      # the host's `input` group, so those nodes are readable
     volumes: !override
       - ${CLIENT_DIR}:/game
       - ${CLIENT_PREFIX_DIR}:/prefix
       - ${CLIENT_STATE_DIR}:/state
       - ${PROTON_TOOL}:/usr/share/steam/compatibilitytools.d/proton-cachyos-slr:ro
-      # 1. the input nodes themselves, 2. libinput's udev data, 3. the compositor config
-      - /dev/input:/dev/input
-      - /run/udev:/run/udev:ro
-      - ${CLIENT_SWAY_CONFIG:-./etc/sway/config.headless}:/etc/sway/config.headless:ro
+      # the compositor config, mounted read-only: the entrypoint rewrites CLIENT_RESOLUTION into a
+      # copy under /state so the output mode and the pinned window size cannot drift from it
+      - ${CLIENT_SWAY_CONFIG:-./etc/sway/config}:/etc/sway/config:ro

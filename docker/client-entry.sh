@@ -1,20 +1,19 @@
 #!/usr/bin/env bash
-# Entrypoint of the headless game-client container: bring up Xvfb on $DISPLAY, then exec whatever
-# the caller asked for (`sleep infinity` when the client is driven with `docker exec`).
+# Entrypoint of the game-client container: bring up the display the chosen mode needs, then exec
+# whatever the caller asked for (`sleep infinity` when the client is driven with `docker exec`).
 #
-# Two traps, both measured on this stack:
+# There is no X server and no Xvfb anywhere in this image or container.  The two display modes are:
+#   * `wayland` (CLIENT_WAYLAND=1) - the client presents into the *host's* compositor through the
+#     socket stacks/compose.client-wayland.yml binds in; the human plays it directly;
+#   * `sway` (CLIENT_SWAY=1) - a *container-local*, X-free compositor running the headless backend
+#     only; this is the agent's mode (grim/wf-recorder pixels, client-inputd/keyinject input).
+#
+# One trap, measured on this stack and still true:
 #   * never pipe into `head`/`grep -q` under `set -o pipefail` - the reader exits early, the writer
 #     takes SIGPIPE and the pipeline reports 141, which kills this container (the same failure mode
-#     stack.sh documents for its boot-line gate);
-#   * a previous run leaves /tmp/.X99-lock in the container's writable layer, and Xvfb then refuses
-#     to start with "Server is already active for display 99" - so a plain `docker restart` of a
-#     client container would exit immediately. Clear the stale lock/socket first.
+#     stack.sh documents for its boot-line gate).  The readiness waits below use `grep -q` on a *file*
+#     argument, never on a pipe.
 set -euo pipefail
-: "${DISPLAY:=:99}"
-export DISPLAY
-W="${XVFB_W:-1280x720}"
-D="${XVFB_D:-24}"
-NUM="${DISPLAY#:}"; NUM="${NUM%%.*}"
 
 # "wayland" display mode: no X server in this container at all - the client presents straight into the
 # host compositor through /state/xdg/<WAYLAND_DISPLAY> (bound in by stacks/compose.client-wayland.yml).
@@ -31,45 +30,49 @@ if [ "${CLIENT_WAYLAND:-0}" = "1" ]; then
     exec "$@"
 fi
 
-# "sway" display mode: no X server, no Xwayland - a *container-local* headless compositor.  The
-# client renders through wine's winewayland.drv into it; the agent captures with `grim` and injects
-# with `wlrctl` (virtual pointer) and `keyinject` (virtual keyboard, a real evdev keymap over
-# zwp_virtual_keyboard_v1).  Two things have to start in this order, and each of them is the reason a
-# whole class of "the client ignores input" symptoms exists (docs/dev-stacks.md -> Client slice, with
-# the measurements):
-#   1. seatd with SEATD_VTBOUND=0 - the seat provider libseat needs.  Without a session wlroots never
-#      creates its libinput backend at all (logind is absent in a container, and plain seatd wants a
-#      VT the container has not got: "Could not open tty0 to update VT").  libseat looks for the
-#      socket at $XDG_RUNTIME_DIR/seatd.sock first, Debian's seatd serves /run/seatd.sock.
-#      The seat's *devices* come from the mounted /dev/input and /run/udev - the host's real
-#      keyboards and pointers, which is what makes winewayland bind the seat's input at all (it binds
-#      only if the seat carries a keyboard), and therefore what lets `keyinject`'s virtual keyboard
-#      and `wlrctl`'s virtual pointer reach the game.  There is deliberately no uinput device: the
-#      image used to run `dotoold` for one, but uinput is kernel-global, so its events also reached
-#      the host's compositor and followed the host's focus (2026-09-29 incident, see
-#      docs/client-input-isolation.md).
-#   2. sway - GPU-backed (GBM_BACKEND=nvidia-drm + the GBM backend mounted on Mesa's search path),
-#      headless + libinput.  umask 000 so the game's uid can connect to the compositor's socket.
+# "sway" display mode: no X server, no Xwayland, no Xvfb - a *container-local* compositor running the
+# headless backend ONLY.  The client renders through wine's winewayland.drv into it; the agent
+# captures with `grim`/`wf-recorder` and injects with `client-inputd` (one persistent virtual keyboard
+# + one persistent virtual pointer, which is what *holds* the seat's capabilities) and `keyinject`
+# (keys, a real evdev/pc105 keymap over zwp_virtual_keyboard_v1).  Nothing of the host's input path is
+# involved, and this is measured, not assumed (2026-09-28/10-01, slices `virtseat`/`clickseat`; see
+# docs/client-input-isolation.md for the runs and docs/dev-stacks.md -> Client slice):
+#
+#   * WLR_BACKENDS=headless only - no libinput backend.  There is then no seat provider at all (no
+#     seatd, no logind, no VT), nothing holds an /dev/input node, `swaymsg -t get_inputs` is [],
+#     `fuser -v /dev/input/event*` is empty and `get_seats` reports capabilities 0 - and the client
+#     still renders.  So the container needs no /dev/input, no /run/udev, no device cgroup rule, no
+#     `input` group, no seatd and no uinput device.
+#   * the seat's input is winewayland's own switch: `wl_seat_handle_capabilities`
+#     (dlls/winewayland.drv/wayland.c) binds wl_keyboard/wl_pointer from the capability *bit* alone
+#     and, when the bit disappears, tears the object down for good.  A per-invocation injector
+#     (wlrctl, wtype) therefore cannot bring input back - by the time its device exists wine has
+#     already dropped its object and never re-binds.  `client-inputd` holds one persistent
+#     zwp_virtual_keyboard_v1 and one persistent zwlr_virtual_pointer_v1 for the whole session, so
+#     the seat reports capabilities 3 and injection reaches the game: Return entered the world, and a
+#     held button plus a motion from the same pointer rotates the camera (12.49%/15.40% of pixels
+#     changed against a 0.43-0.61% ambient floor; the same motion with no button held changes 0.82%),
+#     behaviourally identical to the old libinput-present state (12.47%).  `keyinject` stays
+#     per-invocation by design and only needs the capability client-inputd holds.
+#   * the GPU renderer is the one host capability this mode does need: with wlroots' pixman fallback
+#     the client cannot present at all.  See the GBM_BACKENDS_PATH note below.
 if [ "${CLIENT_SWAY:-0}" = "1" ]; then
     export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/state/xdg}"
-    export LIBSEAT_BACKEND=seatd SEATD_SOCK=/run/seatd.sock
     mkdir -p "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"
     rm -f "$XDG_RUNTIME_DIR"/wayland-1* "$XDG_RUNTIME_DIR"/sway-ipc.* 2>/dev/null || true
 
-    echo "[client-entry] seatd (SEATD_VTBOUND=0: no VT in a container)"
-    SEATD_VTBOUND=0 seatd -u root -g root > /state/seatd.log 2>&1 &
-    for _ in $(seq 1 50); do [ -S /run/seatd.sock ] && break; sleep 0.2; done
-
-    echo "[client-entry] sway (headless + libinput, GPU-backed, no X server)"
-    CFG=/etc/sway/config.headless
-    [ -f "$CFG" ] || CFG=/dev/null
+    echo "[client-entry] sway (headless backend only: no libinput, no seat provider, no X server)"
+    CFG=/etc/sway/config
+    [ -f "$CFG" ] || { echo "[client-entry] ERROR: no sway config at $CFG (etc/sway/config, mounted by" >&2
+                       echo "[client-entry]        stacks/compose.client-sway.yml)" >&2
+                       exit 1; }
     # The output mode and the game window's pinned size follow CLIENT_RESOLUTION - the same value the
-    # client's Config.wtf carries as gxResolution and the size the agent's absolute clicks assume.  The
-    # mounted config is read-only, so the two lines that carry it are rewritten into a copy; a rendered
-    # config that sway rejects falls back to the mounted one with a warning rather than leaving the
-    # container with no compositor at all.
+    # client's Config.wtf carries as gxResolution, the size the agent's absolute clicks assume, and
+    # (below) the extent client-inputd measures its absolute pointer positions against.  The mounted
+    # config is read-only, so the two lines that carry it are rewritten into a copy.
     RES="${CLIENT_RESOLUTION:-1280x720}"
-    if [ -f "$CFG" ]; then
+    EXT_X="${RES%x*}"; EXT_Y="${RES#*x}"
+    {
         RENDERED=/state/sway.conf
         sed -E -e "s|^set \$res .*|set \$res ${RES}|" \
                -e "s|^output HEADLESS-1 .*|output HEADLESS-1 mode ${RES}@60Hz position 0 0|" \
@@ -89,7 +92,7 @@ if [ "${CLIENT_SWAY:-0}" = "1" ]; then
             echo "[client-entry] ERROR: refusing to start with an output size that is not CLIENT_RESOLUTION" >&2
             exit 1
         fi
-    fi
+    }
     # The GPU renderer needs Mesa's libgbm to find the NVIDIA GBM backend.  Mesa consults only
     # GBM_BACKENDS_PATH (it *replaces* the compiled-in $libdir/gbm), and the container runtime installs
     # nvidia-drm_gbm.so relative to the directory it mounted libnvidia-allocator from - the *host's*
@@ -106,7 +109,7 @@ if [ "${CLIENT_SWAY:-0}" = "1" ]; then
     fi
     ( umask 000
       GBM_BACKENDS_PATH="$GBM_PATH" GBM_BACKEND=nvidia-drm WLR_DRM_NO_MODIFIERS=1 \
-      WLR_BACKENDS=headless,libinput WLR_HEADLESS_OUTPUTS=1 \
+      WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=1 \
       WLR_RENDERER=vulkan WLR_RENDER_DRM_DEVICE=/dev/dri/renderD128 \
       sway --unsupported-gpu -c "$CFG" > /state/sway.log 2>&1 ) &
     for _ in $(seq 1 100); do ls "$XDG_RUNTIME_DIR"/sway-ipc.* >/dev/null 2>&1 && break; sleep 0.2; done
@@ -115,37 +118,31 @@ if [ "${CLIENT_SWAY:-0}" = "1" ]; then
     else
         echo "[client-entry] ERROR: sway did not start - see /state/sway.log" >&2
         tail -5 /state/sway.log >&2 || true
+        exit 1
+    fi
+
+    # The seat's capabilities have to be *held* for the whole session (winewayland never re-binds the
+    # input objects), so this daemon runs as long as the container does.  It creates /state/input.fifo
+    # (bind-mounted back to the slice's client-state dir, so the host can write click sequences into it
+    # without a `docker exec`) and prints one `ready` line once both devices exist; the extents are the
+    # output size, which absolute pointer positions are measured against.
+    echo "[client-entry] client-inputd (holds the seat's keyboard+pointer capabilities for the session)"
+    rm -f /state/input.fifo
+    client-inputd /state/input.fifo "$EXT_X" "$EXT_Y" > /state/inputd.log 2>&1 &
+    for _ in $(seq 1 100); do grep -q '^ready' /state/inputd.log 2>/dev/null && break; sleep 0.1; done
+    if grep -q '^ready' /state/inputd.log 2>/dev/null; then
+        echo "[client-entry] input up: client-inputd ready on ${EXT_X}x${EXT_Y} (/state/input.fifo)"
+    else
+        echo "[client-entry] ERROR: client-inputd did not report ready - see /state/inputd.log" >&2
+        tail -5 /state/inputd.log >&2 || true
+        exit 1
     fi
     if [ "$#" -eq 0 ]; then exec sleep infinity; fi
     exec "$@"
 fi
 
-if ! xdpyinfo -display "$DISPLAY" >/dev/null 2>&1; then
-    rm -f "/tmp/.X${NUM}-lock" "/tmp/.X11-unix/X${NUM}" 2>/dev/null || true
-    mkdir -p /tmp/.X11-unix 2>/dev/null || true
-    echo "[client-entry] starting Xvfb $DISPLAY ${W}x${D}"
-    Xvfb "$DISPLAY" -screen 0 "${W}x${D}" -nolisten tcp -ac +extension GLX +render -noreset &
-    for _ in $(seq 1 50); do
-        xdpyinfo -display "$DISPLAY" >/dev/null 2>&1 && break
-        sleep 0.2
-    done
-fi
-if xdpyinfo -display "$DISPLAY" >/dev/null 2>&1; then
-    echo "[client-entry] display $DISPLAY ready (${W}x${D})"
-else
-    echo "[client-entry] ERROR: display $DISPLAY not reachable" >&2
-    exit 1
-fi
-
-# "visible" display mode: expose the same display over VNC, so a human can watch and *drive* the
-# client while the agent keeps screenshotting/scripting the identical screen. Binds inside the
-# container; the slice publishes it to 127.0.0.1 only (see stacks/compose.client-vnc.yml).
-if [ "${CLIENT_VNC:-0}" = "1" ]; then
-    echo "[client-entry] x11vnc on $DISPLAY (rfbport ${CLIENT_VNC_PORT:-5900})"
-    x11vnc -display "$DISPLAY" -rfbport "${CLIENT_VNC_PORT:-5900}" -forever -shared -nopw \
-        -quiet -bg -o /tmp/x11vnc.log >/dev/null 2>&1 || \
-        echo "[client-entry] warning: x11vnc did not start (see /tmp/x11vnc.log)" >&2
-fi
-
-if [ "$#" -eq 0 ]; then exec sleep infinity; fi
-exec "$@"
+# Neither display mode was asked for: this image has no third path (the Xvfb one is gone), so fail
+# loudly instead of exec'ing a client with no compositor at all.
+echo "[client-entry] ERROR: set CLIENT_WAYLAND=1 (the host's compositor) or CLIENT_SWAY=1 (container-local," >&2
+echo "[client-entry]        X-free).  These are set by stacks/compose.client-wayland.yml / -sway.yml." >&2
+exit 1

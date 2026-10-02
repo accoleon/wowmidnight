@@ -123,7 +123,7 @@ check(
 check(find("centre=383,495") ~= nil, "and the same converted centre", find("ScenarioQueueFrameFindGroupButton"))
 
 -- case 4 (THE ONE THAT MATTERS): both APIs report, and they disagree - the real client. The physical
--- display says 720, `GetScreenHeight()` says 768 (UIParent's own UI-units height on Wine/X11). Reading
+-- display says 720, `GetScreenHeight()` says 768 (UIParent's own UI-units height under Wine). Reading
 -- `GetScreenHeight()` first makes the factor 1.0 and silently reproduces the original 6.7% error, so this
 -- case is the regression guard the other three cannot provide (they make the two APIs interchangeable).
 loadWith({ physical = { 1280, 720 }, screenHeight = 768 })

@@ -5,7 +5,8 @@ description: Headless game client in a slice stack - create it, drive it with ./
 
 # The client slice, from an agent's seat
 
-A client slice runs a **whole game client in a container** (Xvfb 1280x720, its own Wine/Proton prefix, a
+A client slice runs a **whole game client in a container** (X-free: a container-local, headless-only
+Wayland compositor for the agent, or the host's compositor for a human; its own Wine/Proton prefix, a
 reflinked 126 GB tree, its own bnetserver/worldserver): describe a bug, then *observe* it.
 
 ## Create and drive
@@ -24,8 +25,8 @@ reflinked 126 GB tree, its own bnetserver/worldserver): describe a bug, then *ob
 ./client.sh <name> read --wait-for lfg_role_drawn=3 # poll the bar until the ready popup's drawn role reads 3
 ./client.sh <name> queue-shot --role tank|healer|dps # queue + photograph the ready popup (item 321)
 ./client.sh <name> evidence <label> # shot + log digest + server hints
-./client.sh <name> display visible # human watches/drives over VNC
-./client.sh <name> vnc # viewer command (127.0.0.1:5901+)
+./client.sh <name> display sway|wayland # which compositor the client renders into (recreates it)
+./client.sh <name> watch # inert live view: the container's wf-recorder -> the host's mpv (--stop ends it)
 ./client.sh <name> record --seconds 20 # .mp4, for motion
 ./stack.sh client <name> <op...> # same driver, via stack.sh
 ```
@@ -35,28 +36,35 @@ Screenshots/clips are images **you can read** while the slice lives
 `client-evidence/` (and `logs/`) with it, so copy the evidence out or commit it **before**
 `./stack.sh rm`. Against the **live** stack: `./client.sh <name> launch --portal 192.168.1.120`.
 
-Display modes (`./client.sh <name> display headless|visible|host|wayland|sway`; switching recreates the game containers):
+Display modes (`./client.sh <name> display sway|wayland`; switching recreates the game containers):
 
 | mode | what it is | use |
 |---|---|---|
-| `headless` | Xvfb only - the fallback when the host cannot seat `sway` | `shot`, `record`, `key/type/click`, `enter-world` |
-| `visible` | Xvfb **+ x11vnc** on `127.0.0.1:5901+` | agent drives, human watches over VNC - not for playing |
-| `host` | a window on the host's X display (`:0`) | human plays via XWayland; agent can screenshot/inject |
-| `wayland` | **native surface on the host compositor**, no X server; `winewayland.drv` presents to KWin | the human's mode (no VNC, no XWayland hop - the human presses Enter World); the agent gets no pixels/input - `shot\|record\|key\|type\|click\|enter-world` refuse |
-| `sway` (**the default for `--with-client`** when `/dev/input` and the `input` group exist) | headless sway compositor in the container (no X, no XWayland), game through `winewayland.drv` | the agent's cheap X-free mode: `shot`=`grim`, `record`=`wf-recorder`, `click`=`wlrctl`, `key`/`type`=`keyinject` (compositor-scoped, real evdev keymap), `read`=the addon's bar, `enter-world`=a `wlrctl` click. ~8x less CPU than Xvfb. See below |
+| `sway` (**the default**) | a **container-local, headless-only** sway compositor - no X server, no XWayland, `WLR_BACKENDS=headless` (so no libinput, no seatd, no `/dev/input`, no uinput); game through `winewayland.drv` | the agent's mode: `shot`=`grim`, `record`=`wf-recorder`, `watch`=wf-recorder+host mpv, `click`/`enter-world`=the input fifo, `key`/`type`=`keyinject` (compositor-scoped, real evdev keymap), `read`=the addon's bar. ~13 % of a core against Xvfb+X11's 110 %. See below |
+| `wayland` | **native surface on the host compositor**, no X server; `winewayland.drv` presents to KWin | the human's mode (no XWayland hop - the human presses Enter World); the agent gets no pixels/input - `shot\|record\|watch\|key\|type\|click\|enter-world` refuse |
 
 ### The `sway` mode
 
-`./stack.sh new <name> --bots 2 --with-client` picks it by default (user decision 2026-10-01; pass `--client-display headless` for Xvfb, or `./client.sh <name> display sway` to switch a stack). Same verbs as the X11 modes, different tools:
+`./stack.sh new <name> --bots 2 --with-client` picks it by default (user decision 2026-10-01; `./client.sh <name> display sway` switches an existing stack). Same verbs as before, different tools:
+
+**Input comes from the container itself, never from the host.** The seat's capabilities have to be
+*held* for the session: winewayland binds `wl_keyboard`/`wl_pointer` from the capability bit and tears
+the object down for good when it clears (`dlls/winewayland.drv/wayland.c`), so a per-invocation
+injector cannot bring input back. `client-inputd` (started by the entrypoint) holds one persistent
+`zwp_virtual_keyboard_v1` + one persistent `zwlr_virtual_pointer_v1`, and the seat then reports
+capabilities **3**, with an empty `swaymsg -t get_inputs`, no `/dev/input` node held, no seatd and
+capabilities 0 before it starts (measured 2026-10-01, slices `virtseat`/`clickseat`). A held pointer
+button plus a motion rotates the camera (12.49 %/15.40 % of pixels changed against a 0.43-0.61 %
+ambient floor; the same motion with no button held: 0.82 %).
 
 **`shot`/`record`/`click` gate on the geometry probe, and it passes here.** The gate (item 244) reads
-each backend's own evidence instead of one oracle: sway reports its frame as `border: "none"` plus a
+sway's own evidence: `border: "none"` plus a
 content box (`window_rect`) that fills the container with an empty `deco_rect` (its `get_tree` has no
 `decorations` key at all - `sway/ipc-json.c`), which is what `default_floating_border none` plus the
-per-window `border none` rules in `etc/sway/config.headless` pin. **The geometry is the proof, not
+per-window `border none` rules in `etc/sway/config` pin. **The geometry is the proof, not
 `current_border_width`**: sway leaves that at its default 2 while drawing nothing (measured 2026-10-01,
 slice `swaygate`). The missing `GxWindowedResolution` - written only by a *windowed* client - is excused
-while the surface *is* the output at 0,0, the shape X11-without-a-WM already had. Before 2026-10-01 the two checks
+while the surface *is* the output at 0,0. Before 2026-10-01 the two checks
 had no sway answer (`swaydef`: `width/size/origin/screen` true, `undecorated_measured` and
 `client_reports_expected` false) and every `shot`/`click` needed `--force`. **Verified end to end
 2026-10-01 (slice `swaygate2`)**: `geometry` reads `exact` with all six checks true and exits 0, and
@@ -67,20 +75,21 @@ deliberately keeping skewed evidence.
 
 | op | what runs | note |
 |---|---|---|
-| `shot` | `grim -o HEADLESS-1` | wlr-screencopy (`import -window root`) |
-| `read` | `grim -g "$(read-state.py --box)" -t ppm` | only the addon's 30x1 bar. Note `-o` and `-g` do **not** combine (grim 1.10.1 ignores `-g` with `-o` - measured 2026-09-30), so no `-o` here; the X11 modes crop the same box with `import -crop "$(read-state.py --box im)"`. PPM because it is raw RGB - the magic cells catch a channel swap |
+| `shot` | `grim -o HEADLESS-1` | wlr-screencopy; the whole output *is* the client |
+| `read` | `grim -g "$(read-state.py --box)" -t ppm` | only the addon's 30x1 bar. Note `-o` and `-g` do **not** combine (grim 1.10.1 ignores `-g` with `-o` - measured 2026-09-30), so no `-o` here. PPM because it is raw RGB - the magic cells catch a channel swap |
 | `record` | `wf-recorder -o HEADLESS-1` | h264 mp4 (74 frames / 5 s) |
-| `click x y` | `wlrctl pointer move -10000 -10000; move x y; click left\|middle\|right` | rootless relative pointer: homes to 0,0 first |
-| `key`, `type` | `keyinject` inside the container: the compositor's `zwp_virtual_keyboard_v1` with a real evdev/pc105 keymap | true evdev keycodes, xdotool-style names (`key Return`, `key alt+F4`); `type` opens the chat box. Creates no device, so nothing reaches the host |
-| `enter-world` | a `wlrctl` click on Enter World (640,650), else `key Return` via `keyinject` | `characters.online` is the readiness signal; both paths are compositor-scoped |
+| `watch` | the container's `wf-recorder -y --muxer=matroska -o HEADLESS-1 -f /state/watch.fifo` writes into a FIFO in the bind-mounted state dir, and the host's `mpv --no-config --vo=wlshm --profile=low-latency --input-terminal=no --input-default-bindings=no <fifo>` reads it | the live view, **inert by construction**: the container has no host input device and mpv handles no input. `watch --stop` kills both ends. Not `-f -`: that is *not* stdout (avio_open gets `-`, and libavformat has no `-`->stdout mapping), it creates a file named `-`; `-f pipe:1` does reach stdout but wf-recorder `printf`s `selected region ...` into it first, and the matroska demuxer rejects the stream. Through the FIFO ffprobe reads `matroska,webm`, h264 1280x720 (measured 2026-10-02) |
+| `click x y [left\|middle\|right]` | writes `move_abs x y` / `frame` / `button 272\|273\|274 1` / `frame` / `sleep 60` / `button … 0` / `frame` into the bind-mounted `/state/input.fifo`, straight from the host | no `docker exec`; client-inputd holds the pointer capability. Evdev codes: 272 left, 273 right, 274 middle |
+| `key`, `type` | `keyinject` inside the container: the compositor's `zwp_virtual_keyboard_v1` with a real evdev/pc105 keymap | true evdev keycodes, plain key names (`key Return`, `key alt+F4`); `type` opens the chat box. It needs the capability **client-inputd** holds, and creates no device, so nothing reaches the host |
+| `enter-world` | the same fifo click on Enter World (640,650), else `key Return` via `keyinject` | `characters.online` is the readiness signal; both paths are compositor-scoped |
 
-* **`wtype`/`wlrctl keyboard type` do not work for the game**: `key2scan()` reads their renumbered keycodes - `wtype -k Up` sends key 1 = **Escape**. `keyinject` sends real evdev keycodes over the *same* protocol with the standard keymap instead (`docs/dev-stacks.md`).
-* **Never inject through `/dev/uinput`** (the image used to carry `dotool` for it): a uinput device is **kernel-global**, so its keystrokes also reach the HOST's compositor and follow its **focus** - 2026-09-29 an agent's `type`/`addon dump` typed into the user's own terminal. The image no longer builds `dotool`, the compose override no longer passes `/dev/uinput`, and `keyinject`/`wlrctl`/`grim`/`wayvnc` are all compositor-scoped (`docs/client-input-isolation.md`).
-* **The container is root here** (the seat, the input nodes); `client.sh launch` runs the game as `CLIENT_UID` via `setpriv` - agent files are root-owned.
+* **`wtype` does not work for the game**: `key2scan()` reads its renumbered keycodes - `wtype -k Up` sends key 1 = **Escape**. `keyinject` sends real evdev keycodes over the *same* protocol with the standard keymap instead (`docs/dev-stacks.md`).
+* **Never inject through `/dev/uinput`** (the image used to carry `dotool` for it): a uinput device is **kernel-global**, so its keystrokes also reach the HOST's compositor and follow its **focus** - 2026-09-29 an agent's `type`/`addon dump` typed into the user's own terminal. The image no longer builds `dotool`, and `client-inputd`/`keyinject`/`grim`/`wf-recorder` are all compositor-scoped (`docs/client-input-isolation.md`).
+* **The container is root here** (the compositor's runtime dir and the prefix/state); `client.sh launch` runs the game as `CLIENT_UID` via `setpriv` - agent files are root-owned.
 * **`ss -tnp` names no process as root**: read `ss -tn state established`, not `grep Wow.exe`.
 * **Cold launches can take minutes** (launcher patching); warm ≈25 s - `launch --wait 300`, or `--no-wait` + `status`.
-* `etc/sway/config.headless`: sway 1.10 needs `@60Hz`, not `mode 1280x720@60`; cursor theme matters (invisible pointer); floating + borderless keeps clicks stable.
-* Requirements + failure modes (`GBM_BACKENDS_PATH`, `seatd` + `SEATD_VTBOUND=0`, the host's devices on the seat, `keyinject`/`wlrctl`): `docs/dev-stacks.md` -> *Client slice*.
+* `etc/sway/config`: sway 1.10 needs `@60Hz`, not `mode 1280x720@60`; cursor theme matters (invisible pointer); floating + borderless keeps clicks stable.
+* Requirements + failure modes (the NVIDIA GBM backend via `GBM_BACKENDS_PATH`, `client-inputd`'s capability hold, `keyinject`'s real evdev keymap): `docs/dev-stacks.md` -> *Client slice*.
 
 ## Readiness: do NOT trust the client's Logs
 

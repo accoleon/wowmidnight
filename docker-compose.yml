@@ -197,7 +197,8 @@ services:
       NVIDIA_VISIBLE_DEVICES: all
       HOME: /state/home
       XDG_RUNTIME_DIR: /state/xdg
-      XVFB_W: "${CLIENT_RESOLUTION:-1280x720}"
+      # the entrypoint reads this for the output mode/window pin, and client-inputd for its extents
+      CLIENT_RESOLUTION: "${CLIENT_RESOLUTION:-1280x720}"
       WINEPREFIX: /prefix/pfx
       # the prefix's native vkd3d-proton/DXVK DLLs are what give the client a working D3D12 device
       # (the Proton setup script that normally installs them is not in the loop here)

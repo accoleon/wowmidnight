@@ -12,20 +12,22 @@
 #   ./client.sh <slice> record [--seconds N] [--fps N]
 #   ./client.sh <slice> key <chord...>
 #   ./client.sh <slice> type <text...>
-#   ./client.sh <slice> click <x> <y> [--button N]
+#   ./client.sh <slice> click <x> <y> [left|middle|right]
 #   ./client.sh <slice> enter-world [--wait SECS]
 #   ./client.sh <slice> read [--raw] [--force] [--wait-for NAME=VALUE] [--timeout SECS]   # decode the addon's encoded state bar (item 243)
 #   ./client.sh <slice> queue-shot --role tank|healer|dps [--out PATH] [--timeout S] [--leave expire|click] [--dry-run] [--type-xy X,Y] [--dungeon-xy X,Y] [--find-xy X,Y] [--leave-xy X,Y]
 #   ./client.sh <slice> logs [--which aurora|connection|general|client|launcher|all] [--grep RE] [--lines N]
 #   ./client.sh <slice> addon install | dump
-#   ./client.sh <slice> display headless|visible|host|wayland|sway
-#   ./client.sh <slice> vnc                 # the viewer command for the visible mode
+#   ./client.sh <slice> display sway|wayland
+#   ./client.sh <slice> watch [--stop]      # inert live view: the container's wf-recorder -> host mpv
 #   ./client.sh <slice> evidence <label> [--grep RE]
 #   ./client.sh <slice> exec <command...>
 #
-# The client is a container (wow-<slice>-client) that renders into a virtual X display (Xvfb) on the
-# shared GPU, on the slice's own docker network. It never touches the live stack: its game tree and
-# its Wine prefix are btrfs reflink copies (0 new bytes) and it publishes no port.
+# The client is a container (wow-<slice>-client) that renders either into a *container-local, X-free*
+# Wayland compositor (the `sway` mode - the agent's) or into the host's own compositor (the `wayland`
+# mode - the human's), on the slice's own docker network.  There is no X server anywhere.  It never
+# touches the live stack: its game tree and its Wine prefix are btrfs reflink copies (0 new bytes)
+# and it publishes no port.
 #
 # Two hard rules this script encodes, both measured the hard way:
 #   * every docker exec uses -i. Without it stdin is /dev/null and wine's spawned helpers segfault
@@ -65,31 +67,34 @@ EDIR="$ACTIVE/$slice/client-evidence"         # screenshots, clips, dumps
 LOGS="$CDIR/_retail_/Logs"
 RES="${CLIENT_RESOLUTION:-1280x720}"
 PORTAL="${CLIENT_PORTAL:-127.0.0.1}"
-MODE="${CLIENT_DISPLAY_MODE:-headless}"          # headless | visible | host | wayland | sway (stack.sh --client-display)
-VNC_PORT="${CLIENT_VNC_PORT:-5900}"
+MODE="${CLIENT_DISPLAY_MODE:-sway}"              # sway | wayland (stack.sh --client-display)
 FILES="$CDIR/_retail_"
 
 # Which override files compose needs: the base slice file always, plus the display mode's file.
 compose_files() {
     printf '%s\n' -f "$ROOT/docker-compose.yml" -f "$STACKS/compose.slice.yml"
     case "$MODE" in
-        visible) printf '%s\n' -f "$STACKS/compose.client-vnc.yml" ;;
-        host)    printf '%s\n' -f "$STACKS/compose.client-hostx.yml" ;;
         wayland) printf '%s\n' -f "$STACKS/compose.client-wayland.yml" ;;
         sway)    printf '%s\n' -f "$STACKS/compose.client-sway.yml" ;;
+        # Only printed for a slice whose .env survives from the X11 era ('headless'/'visible'/'host');
+        # name the replacement, do not just refuse.
+        *)       die "unknown display mode '$MODE' in $ENVF - the X11 display modes are gone:
+  ./client.sh $slice display sway       container-local and X-free (the agent's mode: pixels + input)
+  ./client.sh $slice display wayland    the host's compositor (for you; the agent gets nothing)
+  ./client.sh $slice watch              the inert live view of a sway client" ;;
     esac
 }
 
-# Wayland's security model: a client cannot read another window (no screenshot) and cannot inject
-# synthetic input without a virtual-keyboard protocol, so the pixel/input ops only exist in the X11
-# modes.  Say so instead of failing obscurely.
+# Wayland's security model: a client on the *host's* compositor cannot read another surface (no
+# screenshot) and cannot inject input.  The agent's pixels/input therefore only exist in the `sway`
+# mode; say so instead of failing obscurely.
 require_observable_mode() {
     [ "$MODE" = wayland ] || return 0
-    die "'$1' is not available in the '$MODE' display mode: a Wayland client can neither capture
-  another surface nor inject input.  The client is on the host compositor for the *human* - the agent
-  reads state instead (./client.sh <slice> status|logs|addon dump, ./stack.sh db|logs).
-  For pixels use: ./client.sh <slice> display headless   (agent: screenshots + input)
-                  ./client.sh <slice> display visible    (agent: same, human watches over VNC)"
+    die "'$1' is not available in the '$MODE' display mode: the client is on the host's compositor for
+  the *human*, and a Wayland client can neither capture another surface nor inject input.  Read state
+  instead (./client.sh <slice> status|logs|addon dump, ./stack.sh db|logs).
+  For pixels use: ./client.sh <slice> display sway   (agent: screenshots + input, X-free)
+                  ./client.sh <slice> watch          (the same, and a human can watch it live)"
 }
 
 compose() {
@@ -98,19 +103,21 @@ compose() {
     docker compose -p "wow-$slice" --env-file "$ENVF" "${files[@]}" "$@"
 }
 
-# Everything inside the container runs as this host user (or as root in "sway" mode, where seatd and
-# the compositor need the seat and the input nodes), and `docker exec` does not inherit the service's
-# run-time environment - so HOME/XDG_RUNTIME_DIR/WINEPREFIX and the mode's own display variables have
-# to be passed every time.
+# Everything inside the container runs as this host user (or as root in "sway" mode, where the
+# compositor's runtime dir and the prefix/state are root-owned), and `docker exec` does not inherit
+# the service's run-time environment - so HOME/XDG_RUNTIME_DIR/WINEPREFIX and the mode's own display
+# variables have to be passed every time.  DISPLAY is set *empty*: there is no X server in either
+# mode and wine must not go looking for one (winewayland.drv is pinned by WINEDLLOVERRIDES).
 cx() {
     local envs=(-e HOME=/state/home -e XDG_RUNTIME_DIR=/state/xdg \
-                -e WINEPREFIX=/prefix/pfx -e WINEDEBUG=-all)
+                -e WINEPREFIX=/prefix/pfx -e WINEDEBUG=-all -e DISPLAY=)
     if [ "$MODE" = sway ]; then
-        # no X server anywhere: DISPLAY must be empty or wine looks for one, and the compositor's own
-        # variables have to be set for every exec (grim, wlrctl, keyinject, swaymsg)
-        envs+=(-e DISPLAY= -e WAYLAND_DISPLAY=wayland-1)
+        # the container-local compositor's socket; every exec needs it (grim, wf-recorder, keyinject,
+        # swaymsg, wayland-info)
+        envs+=(-e WAYLAND_DISPLAY=wayland-1)
     else
-        envs+=(-e DISPLAY=:99)
+        # the host compositor's socket, bound in as /state/xdg/<WAYLAND_DISPLAY_NAME>
+        envs+=(-e WAYLAND_DISPLAY="${WAYLAND_DISPLAY_NAME:-wayland-0}")
     fi
     docker exec -i "${envs[@]}" "$CONTAINER" bash -lc "$*"
 }
@@ -184,13 +191,8 @@ harness_warning() { # harness_warning <verb>
 # poll below keeps trying).
 bar_capture() { # bar_capture <decoder> <out.ppm>
     local decoder="$1" out="$2" box
-    if [ "$MODE" = sway ]; then
-        box="$(python3 "$decoder" --box)"
-        cx "rm -f /tmp/bar.ppm && grim -g '$box' -t ppm /tmp/bar.ppm && echo captured" >/dev/null 2>&1 || return 1
-    else
-        box="$(python3 "$decoder" --box im)"
-        cx "rm -f /tmp/bar.ppm && import -window root -crop '$box' +repage -depth 8 ppm:/tmp/bar.ppm && echo captured" >/dev/null 2>&1 || return 1
-    fi
+    box="$(python3 "$decoder" --box)"
+    cx "rm -f /tmp/bar.ppm && grim -g '$box' -t ppm /tmp/bar.ppm && echo captured" >/dev/null 2>&1 || return 1
     rm -f "$out"
     docker cp "$CONTAINER:/tmp/bar.ppm" "$out" >/dev/null 2>&1
 }
@@ -220,25 +222,23 @@ state() { docker inspect -f '{{.State.Status}}' "$CONTAINER" 2>/dev/null || echo
 
 # Geometry gate (roadmap item 244).  Every capture and every click this script issues is expressed in
 # *client-area* coordinates, so both are only trustworthy while the game window is undecorated and
-# exactly $RES at 0,0.  The X11 modes cannot decorate (Xvfb has no window manager); the sway mode can,
-# and did: winewayland asks the compositor for decorations and sway draws them for a floating view
-# according to `default_floating_border`, while the rule meant to suppress them matched the X11 `class`
-# that a Wayland toplevel does not carry.  This probes the live window and is a gate, not a policy: a
-# decorated window is still evidence, so --force proceeds and prints the skew.
+# exactly $RES at 0,0.  The `sway` compositor can decorate a floating view, and did: winewayland asks
+# for decorations and sway draws them according to `default_floating_border`, while the rule meant to
+# suppress them matched the X11 `class` that a Wayland toplevel does not carry.  This probes the live
+# window and is a gate, not a policy: a decorated window is still evidence, so --force proceeds and
+# prints the skew.
 #
-# Each backend is asked for the proof it actually has (tools/client-testing/window-probe.py): the X11
-# modes have no WM that could draw a frame, while the sway mode proves it from the node's own geometry -
-# `border: "none"` with the content box filling the container and no decoration box, since sway's
-# `get_tree` has no `decorations` key - and a *missing*
-# `GxWindowedResolution` is excused while the surface is the output at 0,0, because the maximized sway
-# client writes none.  So the gate can pass in sway mode; `border: "csd"` still refuses, since the
-# app's own frame is painted inside the surface.
+# The probe is asked for the proof the compositor actually has
+# (tools/client-testing/window-probe.py): the node's own geometry - `border: "none"` with the content
+# box filling the container and no decoration box, since sway's `get_tree` has no `decorations` key -
+# and a *missing* `GxWindowedResolution` is excused while the surface is the output at 0,0, because
+# the maximized sway client writes none.  `border: "csd"` still refuses, since the app's own frame is
+# painted inside the surface.
 GEOM_JSON=""
 geometry_probe() { # 0 exact · 1 not exact (GEOM_JSON has the detail) · 2 no window
     [ "$(state)" = running ] || return 2
     docker cp "$ROOT/tools/client-testing/window-probe.py" "$CONTAINER:/tmp/window-probe.py" >/dev/null 2>&1 || return 2
-    local mode="x11"; [ "$MODE" = sway ] && mode="sway"
-    GEOM_JSON="$(cx "python3 /tmp/window-probe.py --mode $mode --expected $RES 2>/dev/null" 2>/dev/null || true)"
+    GEOM_JSON="$(cx "python3 /tmp/window-probe.py --mode sway --expected $RES 2>/dev/null" 2>/dev/null || true)"
     [ -n "$GEOM_JSON" ] || return 2
     case "$GEOM_JSON" in *'"exact": true'*) return 0 ;; *) return 1 ;; esac
 }
@@ -262,25 +262,45 @@ geometry_gate() { # geometry_gate <verb> <force:0|1>
     die "$verb refused: the client area is not $RES at 0,0 undecorated, so every coordinate would be off (see ./client.sh $slice geometry).  Fix the window, or pass --force to keep skewed evidence."
 }
 
-# The VNC port for "visible" mode: the first free listener port on the host (kept in sync with
-# stack.sh's next_vnc_port - read the listeners into a variable rather than piping into an
-# early-exiting `grep -q`, which under `set -o pipefail` reports 141).
-free_vnc_port() {
-    local used p
-    used="$(ss -ltnH 2>/dev/null | awk '{print $4}' | sed -E 's/.*[:.]//' | sort -un | tr '\n' ' ')"
-    for p in $(seq 5901 5999); do
-        case " $used " in *" $p "*) continue ;; esac
-        printf '%s' "$p"; return 0
-    done
-    die "no free VNC port in 5901..5999"
-}
-processes() { cx 'ps -e -o comm= | grep -iE "^(Wow|Burralis|wineserver|Xvfb|sway|seatd)" | sort -u | tr "\n" " "'; }
+processes() { cx 'ps -e -o comm= | grep -iE "^(Wow|Burralis|wineserver|sway|client-inputd)" | sort -u | tr "\n" " "'; }
 
-# --- keyboard and pointer for the X-free mode ------------------------------------------------------
-# The X11 modes inject with xdotool (keysyms, XTEST - container-scoped, and there is no X server in
-# the "sway" mode).  Keys in sway go through **keyinject**, the image's own tool: it drives the
-# compositor's zwp_virtual_keyboard_v1 with a real evdev/pc105 keymap uploaded, so the keycodes wine
-# receives are the true evdev ones.  The alternatives and why they are not used:
+# The seat's capabilities are held by the resident client-inputd, not by a per-invocation injector:
+# winewayland binds wl_keyboard/wl_pointer from the capability bit and never re-binds once it clears
+# (dlls/winewayland.drv/wayland.c), so an injection issued while the daemon is down silently vanishes.
+# The daemon prints one `ready` line and then serves /state/input.fifo; both the log and the fifo sit
+# in the slice's client-state dir, which compose binds at /state, so the host reads and writes them
+# directly.
+inputd_ready() { grep -q '^ready' "$SDIR/inputd.log" 2>/dev/null; }
+inputd_state() { tail -1 "$SDIR/inputd.log" 2>/dev/null || printf 'no inputd log'; }
+
+# The pointer sequence goes straight into that fifo, from the host - no `docker exec` needed, because
+# /state is the slice's bind-mounted client-state dir.  client-inputd holds the seat's pointer
+# capability, so the button press actually reaches wine; the old wlrctl path created and destroyed a
+# device per click, which is exactly the capability churn wine does not survive.  Button codes are
+# evdev's (272 left, 273 right, 274 middle).
+input_click() { # input_click <x> <y> <left|middle|right>
+    local x="$1" y="$2" name="$3" btn
+    case "$name" in
+        left)   btn=272 ;;
+        middle) btn=274 ;;
+        right)  btn=273 ;;
+        *) die "click button must be left|middle|right (got '$name')" ;;
+    esac
+    inputd_ready || die "client-inputd is not up ($(inputd_state)) - in the 'sway' mode it holds the
+  seat's pointer capability, so a click cannot reach the game without it.  Recreate the client
+  container: ./client.sh $slice restart"
+    printf 'move_abs %s %s\nframe\nbutton %s 1\nframe\nsleep 60\nbutton %s 0\nframe\n' \
+        "$x" "$y" "$btn" "$btn" > "$SDIR/input.fifo"
+    printf 'clicked %s,%s button %s\n' "$x" "$y" "$name"
+}
+
+# --- keyboard -------------------------------------------------------------------------------------
+# Keys go through **keyinject**, the image's own tool: it drives the compositor's
+# zwp_virtual_keyboard_v1 with a real evdev/pc105 keymap uploaded, so the keycodes wine receives are
+# the true evdev ones.  It stays per-invocation, which is fine: it re-uploads the keymap each run and
+# only needs the *capability*, which the resident `client-inputd` holds (a per-invocation device
+# cannot keep it - winewayland tears the keyboard object down for good once the capability bit
+# clears).  The alternatives and why they are not used:
 #   * `wtype` uploads a synthetic, positionally renumbered keymap, so its numbers arrive at wine as
 #     the wrong keys (`wtype -k Up` sends key 1 = scancode 0x01 = Escape) - and winewayland.drv ignores
 #     keysyms for key events anyway: it derives the Windows scancode from the keycode number
@@ -291,11 +311,13 @@ processes() { cx 'ps -e -o comm= | grep -iE "^(Wow|Burralis|wineserver|Xvfb|sway
 #     terminal running this session).  docs/client-input-isolation.md has the mechanism and the
 #     measurements; keyinject creates no device at all - its events exist only inside this container.
 keyinject_do() { # keyinject_do <action>... e.g. keyinject_do key k:28 sleep 300 type "/wth dump" key k:28
+    inputd_ready || die "client-inputd is not up ($(inputd_state)) - it holds the seat's keyboard
+  capability, so keyinject's keys would vanish.  Recreate the client: ./client.sh $slice restart"
     cx "keyinject $(printf '%q ' "$@") && echo injected"
 }
 # Linux evdev keycodes, which is what wine and keyinject's k: prefix both speak
 
-evdev_key() { # evdev_key <xdotool-style name> -> keycode, or nothing when unknown
+evdev_key() { # evdev_key <key name> -> keycode, or nothing when unknown
     local k="${1,,}"
     case "$k" in
         escape|esc) echo 1 ;; return|enter) echo 28 ;; space) echo 57 ;; tab) echo 15 ;;
@@ -319,8 +341,8 @@ evdev_key() { # evdev_key <xdotool-style name> -> keycode, or nothing when unkno
 }
 inject_key() { # inject_key Return | Down | k:103
     local kc
-    kc="$(evdev_key "$1")" || die "unknown key '$1' - name an xdotool-style key or k:<evdev keycode>"
-    [ -n "$kc" ] || die "unknown key '$1' - name an xdotool-style key or k:<evdev keycode>"
+    kc="$(evdev_key "$1")" || die "unknown key '$1' - name a key (Return, alt+F4, a) or k:<evdev keycode>"
+    [ -n "$kc" ] || die "unknown key '$1' - name a key (Return, alt+F4, a) or k:<evdev keycode>"
     keyinject_do key "k:$kc"
 }
 inject_chord() { # inject_chord alt+F4 -> one keyinject chord of evdev keycodes
@@ -343,9 +365,9 @@ inject_chord() { # inject_chord alt+F4 -> one keyinject chord of evdev keycodes
 # Aurora.log/General.log/Client.log, which is exactly what made the first version of this script
 # report "did not reach character select" for a client that had. Readiness therefore comes from the
 # sockets the client holds, from the servers' logs, and from the DB - all of which do flush.
-# `ss -tnp` attributes sockets to processes only for the *caller's own* processes: in the X11 modes
-# every exec runs as CLIENT_UID, which is also the game's uid, so `grep Wow.exe` worked - in "sway" mode
-# the container is root (seatd/sway need it) and `-p` prints no users at all (measured).  So
+# `ss -tnp` attributes sockets to processes only for the *caller's own* processes: in "sway" mode the
+# container runs as root (the compositor's runtime dir and the prefix/state are root-owned) and `-p`
+# prints no users at all (measured).  So
 # the predicates read the *connection state* instead, which is uid-independent: an ESTABLISHED socket
 # to 8185 is the client's world session (a LISTEN on 8185 is the server's).
 sockets() {
@@ -374,16 +396,16 @@ client_failure_lines() { # the launcher's own words when the login did not happe
 }
 screen_now() { [ -f "$LOGS/General.log" ] && grep -oE 'Switching to screen="[^"]+"' "$LOGS/General.log" | tail -1 || true; }
 
-# Ops that need pixels or synthetic input: only the X11 modes have them (see require_observable_mode).
+# Ops that need pixels or synthetic input: only the `sway` mode has them (see require_observable_mode).
 case "${1:-status}" in
-    shot|record|key|type|click|enter-world|geometry|queue-shot) require_observable_mode "$1" ;;
+    shot|record|watch|key|type|click|enter-world|geometry|queue-shot) require_observable_mode "$1" ;;
 esac
 
 case "${1:-status}" in
 status)
     shift || true
     log "client '$slice'"
-    info "container: $(state)   portal: $PORTAL   display: $MODE$([ "$MODE" = visible ] && printf " (vnc 127.0.0.1:%s)" "$VNC_PORT")"
+    info "container: $(state)   portal: $PORTAL   display: $MODE"
     info "tree     : $CDIR"
     info "prefix   : $ROOT/${CLIENT_PREFIX_DIR#./}"
     info "evidence : $EDIR"
@@ -394,9 +416,8 @@ status)
         elif [ "$MODE" = sway ]; then
             info "compositor: $(sway_cx 'wayland-info 2>/dev/null | grep -c "^interface:" || true') globals, $(sway_cx '[ -n "$SWAYSOCK" ] && echo "ipc ok" || echo "IPC MISSING"')"
             info "seat     : $(sway_cx "swaymsg -t get_seats 2>/dev/null | tr -d ' \n' | cut -c1-120")"
-            info "inputs   : $(sway_cx "swaymsg -t get_inputs 2>/dev/null | grep -c '\"identifier\"' || true") device(s)  $RES"
-        else
-            info "display  : $(cx 'xdpyinfo | /usr/bin/sed -n "1p"')  $RES"
+            info "inputs   : $(sway_cx "swaymsg -t get_inputs 2>/dev/null | grep -c '\"identifier\"' || true") device(s) - no /dev/input; client-inputd holds the seat"
+            info "inputd   : $(inputd_ready && echo ready || echo "NOT READY - $(inputd_state)")  $RES"
         fi
         info "processes: $(processes)"
         info "sockets  : $(sockets)  (1119 bnet, 8181 LoginREST, 8185 world - a live 8185 means the character list)"
@@ -454,43 +475,30 @@ up|down|restart)
     ;;
 
 display)
-    # Show or switch how the client is displayed (headless | visible | host) - see docs/dev-stacks.md.
-    # Switching recreates the stack's game containers, because the display mode decides both the
-    # client's environment and (for VNC) which service publishes the port: the namespace owner is the
+    # Show or switch how the client is displayed (sway | wayland) - see docs/dev-stacks.md.
+    # Switching recreates the stack's game containers, because the display mode decides the client's
+    # environment *and* which override file the compose calls carry: the namespace owner is the
     # worldserver, so all three are recreated together.
     shift || true
     if [ $# -eq 0 ]; then
-        log "display mode: $MODE$([ "$MODE" = visible ] && printf " (VNC on 127.0.0.1:%s)" "$VNC_PORT")"
+        log "display mode: $MODE"
         case "$MODE" in
-            wayland)  info "the client is a native window on your own compositor (${WAYLAND_DISPLAY_NAME:-wayland-0}) - best quality, no VNC, no XWayland hop"
-                      info "the agent has no pixels or input here (Wayland forbids it); it reads state via status/logs/addon dump" ;;
-            visible)  info "agent-driven on Xvfb; watch over VNC: vncviewer 127.0.0.1:$VNC_PORT (fine for watching, poor for playing - prefer 'wayland' to play)" ;;
-            host)     info "the client draws into a window on ${CLIENT_DISPLAY_TARGET:-:0} through XWayland; the agent can screenshot that window" ;;
-            sway)     info "X-free: the client renders through winewayland into a headless sway inside the container; the agent uses grim/wf-recorder/wlrctl (+keyinject keys) and there is no X server at all" ;;
-            headless) info "agent-only: screenshots and input come from ./client.sh; to play it yourself: ./client.sh $slice display wayland" ;;
+            wayland) info "the client is a native window on your own compositor (${WAYLAND_DISPLAY_NAME:-wayland-0}) - best quality, no XWayland hop"
+                     info "the agent has no pixels or input here (Wayland forbids it); it reads state via status/logs/addon dump"
+                     info "to watch or drive: ./client.sh $slice display sway" ;;
+            sway)    info "X-free: the client renders through winewayland into a container-local, headless-only sway; the agent uses grim/wf-recorder (pixels), click (the input fifo) and keyinject (keys) - no X server at all" ;;
         esac
         exit 0
     fi
     new="$1"; shift || true
-    case "$new" in headless|visible|host|wayland|sway) ;; *) die "display must be headless|visible|host|wayland|sway" ;; esac
-    if [ "$new" = host ] && [ ! -r "${CLIENT_XAUTHORITY:-/nonexistent}" ]; then
-        info "warning: X cookie ${CLIENT_XAUTHORITY:-unset} is not readable - host mode needs it (set XAUTHORITY and retry)"
-    fi
+    case "$new" in sway|wayland) ;; *) die "display must be sway|wayland - the X modes are gone ('visible' became: ./client.sh $slice watch)" ;; esac
     if [ "$new" = wayland ] && [ ! -S "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/${WAYLAND_DISPLAY:-wayland-0}" ]; then
         die "no Wayland socket at ${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/${WAYLAND_DISPLAY:-wayland-0} - is this shell in the Wayland session?"
     fi
-    if [ "$new" = sway ]; then
-        # The host prerequisites, resolved on the switch as well (a slice created in another mode has
-        # no values yet) - the same ones stack.sh new resolves for --client-display sway, and
-        # stacks/compose.client-sway.yml explains what each is for.  The GBM backend needs no value:
-        # the entrypoint finds it with GBM_BACKENDS_PATH.  The seat's devices are the host's, so
-        # /dev/input must exist and be readable through the `input` group; no uinput device is used.
-        [ -d /dev/input ] || die "the 'sway' mode needs /dev/input on the host (the seat's devices are the host's - winewayland binds input only if the seat carries a keyboard)"
-        CLIENT_INPUT_GID="$(getent group input 2>/dev/null | cut -d: -f3 || true)"
-        info "sway prerequisites: /dev/input ok, input group ${CLIENT_INPUT_GID:-unknown}"
-    fi
     log "Switching display mode: $MODE -> $new (this recreates the stack's game containers)"
-    for k in CLIENT_DISPLAY_MODE CLIENT_VNC_PORT CLIENT_DISPLAY_TARGET CLIENT_XAUTHORITY \
+    # the keys after the first are X-mode leftovers: a slice created before those modes were removed
+    # still carries them, and switching scrubs them here
+    for k in CLIENT_DISPLAY_MODE CLIENT_VNC_PORT CLIENT_DISPLAY_TARGET CLIENT_XAUTHORITY CLIENT_X11_SOCK \
              WAYLAND_DISPLAY_NAME CLIENT_WAYLAND_SOCKET CLIENT_SWAY_CONFIG \
              CLIENT_INPUT_GID; do
         # grep's exit 1 ("no line selected") is the normal case and must be tolerated; a *failing*
@@ -504,13 +512,9 @@ display)
     done
     {
         printf 'CLIENT_DISPLAY_MODE=%s\n'   "$new"
-        printf 'CLIENT_VNC_PORT=%s\n'       "$([ "$new" = visible ] && free_vnc_port || printf '%s' "${VNC_PORT:-5900}")"
-        printf 'CLIENT_DISPLAY_TARGET=%s\n' "${DISPLAY:-:0}"
-        printf 'CLIENT_XAUTHORITY=%s\n'     "${XAUTHORITY:-$HOME/.Xauthority}"
         printf 'WAYLAND_DISPLAY_NAME=%s\n'  "${WAYLAND_DISPLAY:-wayland-0}"
         printf 'CLIENT_WAYLAND_SOCKET=%s\n' "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/${WAYLAND_DISPLAY:-wayland-0}"
-        printf 'CLIENT_SWAY_CONFIG=%s\n'   "./etc/sway/config.headless"
-        printf 'CLIENT_INPUT_GID=%s\n'     "${CLIENT_INPUT_GID:-}"
+        printf 'CLIENT_SWAY_CONFIG=%s\n'   "./etc/sway/config"
     } >> "$ENVF"
     # Two passes on purpose: this process read the mode from the .env before the rewrite, so the
     # recreate must happen in a process that *starts* with the new value (compose picks the extra
@@ -520,25 +524,6 @@ display)
     fi
     compose up -d --force-recreate worldserver bnetserver client >/dev/null
     info "recreated for display mode: $new"
-    ;;
-
-vnc)
-    shift || true
-    if [ "$MODE" = sway ]; then
-        die "the 'sway' display mode publishes no VNC port.  The compositor the client renders into is
-  inside the slice, so a viewer would have to be 'wayvnc' started in the container plus a published
-  port - see docs/dev-stacks.md -> Client slice (the recipe lists wayvnc; it speaks the same
-  virtual-input protocols, so a human can watch *and* drive).  For a human at the keyboard use
-  ./client.sh $slice display wayland, which is better quality anyway."
-    fi
-    [ "$MODE" = visible ] || die "this slice is in '$MODE' display mode (./client.sh $slice display visible)"
-    if docker exec -i "$CONTAINER" bash -lc 'pgrep -x x11vnc >/dev/null'; then
-        info "x11vnc is running inside the container"
-    else
-        info "warning: x11vnc is not running - recreate with ./client.sh $slice display visible"
-    fi
-    printf 'vncviewer 127.0.0.1:%s\n' "$VNC_PORT"
-    printf 'krdc vnc://127.0.0.1:%s\n' "$VNC_PORT"
     ;;
 
 launch)
@@ -556,8 +541,8 @@ launch)
     done
     [ "$(state)" = "running" ] || { compose up -d client >/dev/null; sleep 3; }
     log "Launching the game client -> $portal"
-    # In "sway" mode the container runs as root (seatd/sway need the seat and the input nodes) while
-    # the game must own its Wine prefix, so it is dropped back to CLIENT_UID here.
+    # In "sway" mode the container runs as root (the compositor's runtime dir and the prefix/state are
+    # root-owned) while the game must own its Wine prefix, so it is dropped back to CLIENT_UID here.
     launch_as=""
     if [ "$MODE" = sway ]; then
         launch_as="setpriv --reuid=${CLIENT_UID:-1000} --regid=${CLIENT_GID:-1000} --clear-groups"
@@ -605,17 +590,9 @@ shot)
     geometry_gate shot "$force"
     harness_warning shot
     mkdir -p "$EDIR"
-    if [ "$MODE" = sway ]; then
-        # grim speaks wlr-screencopy: the Wayland counterpart of `import -window root`, and the whole
-        # output *is* the client (the game window is the only toplevel)
-        cx 'grim -o HEADLESS-1 /tmp/shot.png'
-    else
-        # In "host" display mode the X display is the human's own desktop, so capture the game window
-        # rather than the whole screen; in headless/VNC mode the display *is* the client.
-        cx 'if [ -n "$(xdotool search --name "World of Warcraft" 2>/dev/null | head -1)" ]; then \
-                xdotool search --name "World of Warcraft" | tail -1 | xargs -r -I{} import -window {} /tmp/shot.png; \
-            else import -window root /tmp/shot.png; fi'
-    fi
+    # grim speaks wlr-screencopy, and the whole output *is* the client (the game window is its only
+    # toplevel), so the output grab and the client-area grab are the same rectangle
+    cx 'grim -o HEADLESS-1 /tmp/shot.png'
     out="$EDIR/$(date +%Y%m%d-%H%M%S)-$label.png"
     docker cp "$CONTAINER:/tmp/shot.png" "$out" >/dev/null
     printf '%s  (%s)\n' "$out" "$(identify -format '%wx%h %b' "$out" 2>/dev/null || echo 'size unknown')"
@@ -629,14 +606,9 @@ record)
     harness_warning record
     mkdir -p "$EDIR"
     log "Recording ${secs}s of the client display at ${fps} fps"
-    if [ "$MODE" = sway ]; then
-        # wf-recorder is grim's recording sibling (wlr-screencopy + ffmpeg); it finalizes on SIGINT,
-        # which is what `timeout -s INT` sends
-        cx "timeout -s INT $secs wf-recorder -o HEADLESS-1 -f /tmp/rec.mp4 -c libx264 -r $fps >/tmp/wf-recorder.log 2>&1; echo recorded"
-    else
-        cx "ffmpeg -hide_banner -loglevel error -y -f x11grab -video_size $RES -framerate $fps -i :99 -t $secs \
-            -c:v libx264 -preset veryfast -crf 28 -pix_fmt yuv420p /tmp/rec.mp4 && echo recorded"
-    fi
+    # wf-recorder is grim's recording sibling (wlr-screencopy + libav); it finalizes on SIGINT, which
+    # is what `timeout -s INT` sends
+    cx "timeout -s INT $secs wf-recorder -o HEADLESS-1 -f /tmp/rec.mp4 -c libx264 -r $fps >/tmp/wf-recorder.log 2>&1; echo recorded"
     out="$EDIR/$(date +%Y%m%d-%H%M%S)-recording.mp4"
     docker cp "$CONTAINER:/tmp/rec.mp4" "$out" >/dev/null
     printf '%s  (%s)\n' "$out" "$(du -h "$out" | cut -f1)"
@@ -645,74 +617,55 @@ record)
 key)
     shift || true
     [ $# -gt 0 ] || die "usage: client.sh <slice> key <chord...>  (e.g. Return, 'alt+F4', space)"
-    if [ "$MODE" = sway ]; then
-        # compositor-scoped: keyinject uploads a real evdev keymap over zwp_virtual_keyboard_v1 and
-        # creates no kernel device, so nothing here can reach the host (see the block above).
-        for chord in "$@"; do
-            case "$chord" in
-                *+*) inject_chord "$chord" ;;
-                *)   inject_key "$chord" ;;
-            esac
-        done
-        echo "sent (sway, evdev keycodes through keyinject): $*"
-    else
-        # xdotool sends keys to the *focused* window, and this client loses the X input focus silently
-        # (clicks keep working, so the loss is invisible - three probe batches were lost to it on
-        # 2026-09-29). Focus the game window first, the way `shot` does for `import -window`; no
-        # --sync here, because there is no window manager to arbitrate focus and --sync can wait.
-        cx "win=\$(DISPLAY=:99 xdotool search --name 'World of Warcraft' 2>/dev/null | tail -1); [ -n \"\$win\" ] && DISPLAY=:99 xdotool windowfocus \"\$win\" 2>/dev/null; DISPLAY=:99 xdotool key --delay 200 $(printf '%q ' "$@") && echo sent: $*"
-    fi
+    # compositor-scoped: keyinject uploads a real evdev keymap over zwp_virtual_keyboard_v1 (over the
+    # capability client-inputd holds) and creates no kernel device, so nothing here can reach the host
+    # (see the block above).
+    for chord in "$@"; do
+        case "$chord" in
+            *+*) inject_chord "$chord" ;;
+            *)   inject_key "$chord" ;;
+        esac
+    done
+    echo "sent (evdev keycodes through keyinject): $*"
     ;;
 
 type)
     shift || true
     [ $# -gt 0 ] || die "usage: client.sh <slice> type <text...>"
     text="$*"
-    if [ "$MODE" = sway ]; then
-        # the same shape as the X11 path (open the chat box, type, send), through keyinject; the
-        # settle before the text is deliberate - an unpaced command loses its command word
-        keyinject_do key k:28 sleep 600 type "$text" sleep 250 key k:28
-        echo typed
-    else
-        # typing into the game needs the chat box open: Enter, type, Enter
-        # Focus first: see the note in the `key` op - an unfocused client still takes clicks, so a lost
-        # focus reads as "the command was ignored".
-        cx "win=\$(DISPLAY=:99 xdotool search --name 'World of Warcraft' 2>/dev/null | tail -1); [ -n \"\$win\" ] && DISPLAY=:99 xdotool windowfocus \"\$win\" 2>/dev/null; DISPLAY=:99 xdotool key --delay 200 Return; sleep 0.6; DISPLAY=:99 xdotool type --delay 25 $(printf '%q' "$text"); sleep 0.25; DISPLAY=:99 xdotool key Return; echo typed"
-    fi
+    # the chat box has to be opened around the text, through keyinject; the settle before the text is
+    # deliberate - an unpaced command loses its command word
+    keyinject_do key k:28 sleep 600 type "$text" sleep 250 key k:28
+    echo typed
     ;;
 
 click)
     shift || true
-    [ $# -ge 2 ] || die "usage: client.sh <slice> click <x> <y> [--button N]"
-    x="$1"; y="$2"; shift 2; button=1; force=0
-    while [ $# -gt 0 ]; do case "$1" in --button) button="${2:?}"; shift ;; --force) force=1 ;; *) die "unknown option for click: $1" ;; esac; shift; done
+    [ $# -ge 2 ] || die "usage: client.sh <slice> click <x> <y> [left|middle|right]"
+    x="$1"; y="$2"; shift 2; button=left; force=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --force) force=1 ;;
+            left|middle|right) button="$1" ;;
+            *) die "unknown option for click: $1 (buttons are left|middle|right)" ;;
+        esac; shift
+    done
+    case "$x$y" in *[!0-9]*) die "click coordinates must be non-negative integers (got '$x' '$y')" ;; esac
     geometry_gate click "$force"
-    if [ "$MODE" = sway ]; then
-        # wlrctl's virtual pointer is *relative* and rootless, so the click homes to the top-left corner
-        # first (`move -10000 -10000` clamps to 0,0) and then moves by the requested absolute
-        # coordinates.  It is scoped to this compositor, like keyinject's keys.
-        case "$button" in 1) b=left ;; 2) b=middle ;; 3) b=right ;; *) die "sway click takes --button 1|2|3" ;; esac
-        cx "wlrctl pointer move -10000 -10000; wlrctl pointer move $x $y; wlrctl pointer click $b && echo clicked $x,$y button $button"
-    else
-        cx "DISPLAY=:99 xdotool mousemove $x $y click $button && echo clicked $x,$y button $button"
-    fi
+    input_click "$x" "$y" "$button"
     ;;
 
 enter-world)
     shift || true
     wait_s=90; while [ $# -gt 0 ]; do case "$1" in --wait) wait_s="${2:?}"; shift ;; *) die "unknown option for enter-world: $1" ;; esac; shift; done
     log "Enter World"
-    if [ "$MODE" = sway ]; then
-        # Click first: `wlrctl` injects through the compositor's virtual pointer.  The Return fallback
-        # is `keyinject`, which is equally compositor-scoped, so it needs no opt-in.
-        info "clicking the Enter World button (640,650) - wlrctl, compositor-scoped"
-        cx "wlrctl pointer move -10000 -10000; wlrctl pointer move 640 650; wlrctl pointer click left"
-        if ! wait_until 20 in_world; then
-            info "the click did not enter the world - sending Return (keyinject, compositor-scoped)"
-            inject_key Return
-        fi
-    else
-        cx 'DISPLAY=:99 xdotool key --delay 300 Return; echo sent Return'
+    # Click first, through client-inputd's held pointer capability; the Return fallback is keyinject,
+    # over the keyboard capability the same daemon holds.
+    info "clicking the Enter World button (640,650) - client-inputd, via /state/input.fifo"
+    input_click 640 650 left
+    if ! wait_until 20 in_world; then
+        info "the click did not enter the world - sending Return (keyinject, compositor-scoped)"
+        inject_key Return
     fi
     # The client's Client.log would say "Active Player Created", but it only flushes at exit - so the
     # signal is authoritative server state instead: a character on the client's own game account is
@@ -796,16 +749,13 @@ addon)
             if [ "$MODE" = wayland ]; then
                 log "World of Warcraft is on your screen: type  /wth dump  then  /reload  in the game"
                 info "waiting up to 120 s for the SavedVariables file to change ..."
-            elif [ "$MODE" = sway ]; then
+            else
                 log "Asking the addon for a dump (/wth dump) and reloading the UI (through keyinject)"
                 # the settles are longer than the once-used 300/200 ms: the chat box has to be up
                 # before the text arrives, or the game loses the command word (same measurement)
                 keyinject_do key k:28 sleep 600 type "/wth dump" sleep 250 key k:28 >/dev/null 2>&1 || true
                 sleep 0.5
                 keyinject_do key k:28 sleep 600 type "/reload" sleep 250 key k:28 >/dev/null 2>&1 || true
-            else
-                log "Asking the addon for a dump (/wth dump) and reloading the UI"
-                cx 'DISPLAY=:99 xdotool key --delay 200 Return; sleep 0.6; DISPLAY=:99 xdotool type --delay 25 "/wth dump"; sleep 0.25; DISPLAY=:99 xdotool key Return; sleep 0.5; DISPLAY=:99 xdotool key --delay 200 Return; sleep 0.6; DISPLAY=:99 xdotool type --delay 25 "/reload"; sleep 0.25; DISPLAY=:99 xdotool key Return; echo asked' >/dev/null 2>&1 || true
             fi
             asked_at="$(date +%s)"
             for i in $(seq 1 120); do
@@ -921,6 +871,69 @@ queue-shot)
     # reaches it too.
     shift || true
     exec bash "$ROOT/tools/client-testing/lfg-queue-shot.sh" "$slice" "$@"
+    ;;
+
+watch)
+    # The live view (the old VNC op's replacement): a *passive* window into the slice's compositor.
+    # The container's `wf-recorder` writes matroska into a FIFO in the (bind-mounted) slice state dir,
+    # and the host's `mpv` reads that FIFO - no `docker exec` byte pipe at all.
+    #
+    # Why a FIFO and not `-f -`: measured in this image 2026-10-02, `wf-recorder -f -` does **not**
+    # mean stdout (the value goes straight to avio_open(), and libavformat's file protocol has no "-"
+    # -> stdout mapping - only the ffmpeg CLI does), so it creates a *file* named `-` and stdout stays
+    # empty; `-f pipe:1` does reach stdout but prefixes the stream with wf-recorder's own `printf`
+    # ("selected region ..."), which the matroska demuxer then rejects.  Through the FIFO the stream is
+    # byte-exact: ffprobe reads `format_name=matroska,webm`, h264 1280x720 (same day).
+    #
+    # It is inert **by construction**, not by policy: the container has no host input device at all
+    # (the seat's devices are client-inputd's virtual ones and nothing routes the host's input into the
+    # slice), and mpv is started with `--input-terminal=no --input-default-bindings=no`, so it consumes
+    # no keyboard or pointer.  A human can therefore watch without being able to act on the game.
+    shift || true
+    stop=0
+    while [ $# -gt 0 ]; do case "$1" in --stop) stop=1 ;; *) die "unknown option for watch: $1" ;; esac; shift; done
+    [ "$MODE" = sway ] || die "'watch' needs the 'sway' display mode - in '$MODE' the client is on your
+  own compositor already, so there is no container-local surface to record.  Switch with:
+  ./client.sh $slice display sway"
+    mkdir -p "$EDIR"
+    pidf="$EDIR/watch.pid"; logf="$EDIR/watch.log"
+    fifo="$SDIR/watch.fifo"
+    if [ "$stop" = 1 ]; then
+        [ -f "$pidf" ] && { kill "$(cat "$pidf")" 2>/dev/null || true; rm -f "$pidf"; }
+        # the far end: this side's `docker exec`, and wf-recorder inside the container (killing the exec
+        # does not reliably kill the process it started, so sweep both)
+        pkill -f "docker exec -i $CONTAINER wf-recorder" 2>/dev/null || true
+        if [ "$(state)" = "running" ]; then
+            # SIGINT first (that is what finalizes an ffmpeg muxer - the same signal `record` uses),
+            # then a hard sweep: a wf-recorder blocked in write() on a fifo whose reader just left
+            # ignores the graceful signal (measured 2026-10-02).
+            cx "pkill -INT -x wf-recorder 2>/dev/null; sleep 0.5; pkill -9 -x wf-recorder 2>/dev/null; true" >/dev/null 2>&1 || true
+        fi
+        rm -f "$fifo"
+        info "stopped the live view for '$slice'"
+        exit 0
+    fi
+    if [ -f "$pidf" ] && kill -0 "$(cat "$pidf")" 2>/dev/null; then
+        die "already watching (pid $(cat "$pidf")); stop it with ./client.sh $slice watch --stop"
+    fi
+    [ "$(state)" = "running" ] || die "the client container is not running (./client.sh $slice up)"
+    command -v mpv >/dev/null 2>&1 || die "the live view needs the host's mpv"
+    command -v mkfifo >/dev/null 2>&1 || die "the live view needs mkfifo"
+    inputd_ready || info "warning: client-inputd is not ready ($(inputd_state)) - the picture will work, input will not"
+    : > "$logf"
+    # The FIFO is made here, by this (host) user, so mpv can open it: a FIFO the container's root made
+    # would be mode 600 root and unreadable here.  Both ends block in open() until the other arrives,
+    # so the order below does not matter.
+    rm -f "$fifo"; mkfifo -m 600 "$fifo"
+    cx "exec wf-recorder -y --muxer=matroska -o HEADLESS-1 -f /state/watch.fifo" >>"$logf" 2>&1 &
+    recpid=$!
+    mpv --no-config --vo=wlshm --profile=low-latency --input-terminal=no \
+        --input-default-bindings=no --title="$slice (inert live view)" "$fifo" >>"$logf" 2>&1 &
+    echo $! > "$pidf"
+    info "container end: docker exec pid $recpid (wf-recorder -> $fifo)"
+    info "live view started (mpv pid $(cat "$pidf")): a window titled '$slice (inert live view)'"
+    info "input-inert by construction: no host input device is in the container, and mpv handles no input"
+    info "log: $logf    stop: ./client.sh $slice watch --stop"
     ;;
 
 evidence)

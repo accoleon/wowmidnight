@@ -60,8 +60,6 @@ HEADER_CELLS = 6
 BAR_ORIGIN = (0, 0)
 BAR_CELLS = HEADER_CELLS + 24  # the 24 fields of the broad catalog
 BAR_BOX = f"{BAR_ORIGIN[0]},{BAR_ORIGIN[1]} {BAR_CELLS}x1"
-# the same rectangle in ImageMagick's `-crop` syntax, for the X11 client modes (there is no grim there)
-BOX_IM = f"{BAR_CELLS}x1+{BAR_ORIGIN[0]}+{BAR_ORIGIN[1]}"
 
 # The catalog (decided 2026-09-29: broad telemetry — player, position, target, auras, cooldowns, bags).
 # One cell is 16 bits, so it carries **magnitudes, never ids**: a spell id does not fit (470057 > 65535),
@@ -305,12 +303,9 @@ def main() -> int:
     if "--selftest" in argv:
         return 0 if selftest() == 0 else 1
     if "--box" in argv:
-        # the geometry, from the one place that defines it: `--box` for grim -g, `--box im` for
-        # ImageMagick's -crop (the X11 client modes).  client.sh imports this rather than
-        # repeating the numbers, so the encoder, the decoder and the capture cannot drift apart.
-        i = argv.index("--box") + 1
-        which = argv[i] if len(argv) > i and not argv[i].startswith("--") else "grim"
-        print(BOX_IM if which == "im" else BAR_BOX)
+        # the geometry, from the one place that defines it (`grim -g`).  client.sh imports this rather
+        # than repeating the numbers, so the encoder, the decoder and the capture cannot drift apart.
+        print(BAR_BOX)
         return 0
     data = b""
     catalog = None

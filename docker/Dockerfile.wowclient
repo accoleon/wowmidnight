@@ -1,8 +1,12 @@
 # Headless game client for automated, agent-driven verification (roadmap item 58 / the client slice).
 #
-# What it provides: Xvfb (a virtual 1280x720 X display), screenshot capture (imagemagick `import`,
-# ffmpeg `x11grab`), input injection (`xdotool`), a Vulkan loader, and the host-side deps a
-# Wine/Proton tree needs. The GPU arrives with `devices: ["nvidia.com/gpu=all"]` (CDI); the Wine
+# What it provides: an **X-free** container-local Wayland compositor (sway), screenshot capture
+# (`grim`), recording (`wf-recorder`), input injection over the compositor's own virtual-device
+# protocols (`client-inputd` holds the seat's pointer+keyboard capabilities for the session and
+# injects the pointer; `keyinject` sends the keys), a Vulkan loader, and the host-side deps
+# a Wine/Proton tree needs. There is no X server in this image and no Xvfb: the client's display
+# modes are all Wayland (`sway` container-local, `wayland` on the host compositor). The GPU arrives
+# with `devices: ["nvidia.com/gpu=all"]` (CDI); the Wine
 # tool, the game tree and the Wine prefix are mounted at run time, so this image stays ~1 GB and no
 # client data (126 GB) ever enters a layer.
 #
@@ -12,8 +16,10 @@
 #
 # Run it through ./client.sh (a slice) - see docs/dev-stacks.md "Client slice".
 #
-# Two build stages. The final image carries the *X-free* stack (sway + seatd + grim + wlrctl + wayvnc
-# + wf-recorder) plus `keyinject`, the key-injection tool the "sway" mode uses.
+# Two build stages. The final image carries the *X-free* stack (sway + grim + wf-recorder) plus the
+# two input tools the "sway" mode uses. Neither `seatd` nor `wlrctl` is needed: the compositor runs
+# the headless backend only (no libinput, no /dev/input, so no session manager), and wlrctl's
+# per-invocation devices are exactly the capability churn wine does not survive (client-inputd.c).
 #
 # Why keys do NOT go through /dev/uinput any more: the image used to carry `dotool` for that, because
 # winewayland.drv derives the Windows scancode from the raw keycode number and ignores keysyms for key
@@ -25,20 +31,28 @@
 # events never leave the slice and wine still receives true evdev keycodes. wtype stays in the image
 # for scratch use but must not drive the game: it uploads a synthetic, positionally renumbered keymap
 # and therefore sends the wrong numbers to wine.
-FROM debian:trixie-slim AS keyinject
+FROM debian:trixie-slim AS inputtools
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
         gcc libc6-dev pkg-config libwayland-dev libxkbcommon-dev ca-certificates \
     && rm -rf /var/lib/apt/lists/*
-# virtual-keyboard-unstable-v1.xml is vendored: the protocol belongs to wlr-protocols (not
-# wayland-protocols), so no Debian package ships it.  The file is verbatim, with its own licence.
-COPY keyinject.c virtual-keyboard-unstable-v1.xml /src/
+# Both XMLs are vendored: the protocols belong to wlr-protocols (not wayland-protocols), so no
+# Debian package ships them.  The files are verbatim, each with its own licence.
+COPY keyinject.c client-inputd.c virtual-keyboard-unstable-v1.xml \
+     wlr-virtual-pointer-unstable-v1.xml /src/
 RUN cd /src \
     && wayland-scanner client-header virtual-keyboard-unstable-v1.xml \
            virtual-keyboard-unstable-v1-client-protocol.h \
     && wayland-scanner private-code  virtual-keyboard-unstable-v1.xml \
            virtual-keyboard-unstable-v1-protocol.c \
+    && wayland-scanner client-header wlr-virtual-pointer-unstable-v1.xml \
+           wlr-virtual-pointer-unstable-v1-client-protocol.h \
+    && wayland-scanner private-code  wlr-virtual-pointer-unstable-v1.xml \
+           wlr-virtual-pointer-unstable-v1-protocol.c \
     && gcc -O2 -Wall -Wextra -o keyinject keyinject.c virtual-keyboard-unstable-v1-protocol.c \
+           $(pkg-config --cflags --libs wayland-client xkbcommon) \
+    && gcc -O2 -Wall -Wextra -o client-inputd client-inputd.c \
+           virtual-keyboard-unstable-v1-protocol.c wlr-virtual-pointer-unstable-v1-protocol.c \
            $(pkg-config --cflags --libs wayland-client xkbcommon)
 
 FROM debian:trixie-slim
@@ -47,7 +61,6 @@ ENV DEBIAN_FRONTEND=noninteractive \
     NVIDIA_DRIVER_CAPABILITIES=all \
     NVIDIA_VISIBLE_DEVICES=all \
     WINEDEBUG=-all \
-    DISPLAY=:99 \
     LANG=C.UTF-8
 
 # One apt pass for this stage. `dpkg --add-architecture i386` must precede the single `apt-get
@@ -57,23 +70,20 @@ ENV DEBIAN_FRONTEND=noninteractive \
 # 64-bit game - without it every wine invocation dies with `/lib/ld-linux.so.2: could not open`
 # before doing anything.
 RUN dpkg --add-architecture i386 && apt-get update && apt-get install -y --no-install-recommends \
-    # X server, screenshot capture, input injection; x11vnc is only started in "visible" display mode
-    # (the human drives the same Xvfb the agent screenshots - see docs/dev-stacks.md)
-    xvfb x11-utils x11-xserver-utils x11-apps xauth xdotool imagemagick ffmpeg x11vnc \
     # Wayland: the client's "wayland" display mode presents straight into the host compositor, so the
     # image needs a Wayland client stack plus wayland-info and, for verification/headless-compositor
     # work, weston's clients (weston-simple-egl is the GPU test).  libxkbregistry0 is not optional:
     # wine's winewayland.so links it, and without it the Wayland driver cannot load at all - with
     # winex11.drv disabled (which this mode does) the client then has no display driver and dies.
     libwayland-bin wayland-utils weston libgles2 libxkbregistry0 \
-    # The X-free "sway" display mode: a container-local headless compositor.  sway renders with
-    # wlroots (headless + libinput), grim captures over wlr-screencopy, wf-recorder records, wtype and
-    # wlrctl inject over the compositor's virtual-keyboard/pointer protocols, wayvnc is the human's
-    # viewer (same protocols, so it needs no uinput either), udev gives libinput the device properties
-    # it needs, and seatd is the seat provider libseat talks to (logind is absent in a container and
-    # plain seatd wants a VT, hence SEATD_VTBOUND=0 in the entrypoint).  xcursor themes: the virtual
-    # pointer is invisible without one.
-    sway grim wf-recorder wtype wlrctl wayvnc udev seatd xcursor-themes \
+    # The X-free "sway" display mode: a container-local compositor running the headless backend only.
+    # sway renders with wlroots (no libinput backend, hence no seatd, no udev device properties and no
+    # /dev/input at all - see docker/client-entry.sh), grim captures over wlr-screencopy, wf-recorder
+    # records, and client-inputd/keyinject inject over the compositor's own virtual-device protocols.
+    # wtype stays for scratch use but must not drive the game (see the header).  An xcursor theme is
+    # not optional: the virtual pointer is invisible without one.  ffmpeg stays for encode/convert
+    # work inside a slice - wf-recorder links libav itself, and there is no X11 grab any more.
+    sway grim wf-recorder ffmpeg wtype xcursor-themes \
     # Vulkan loader + tools (the NVIDIA ICD is injected by CDI; mesa-vulkan-drivers is the
     # llvmpipe fallback and makes `vulkaninfo` usable inside the container for diagnosis)
     libvulkan1 vulkan-tools mesa-vulkan-drivers \
@@ -92,14 +102,14 @@ RUN dpkg --add-architecture i386 && apt-get update && apt-get install -y --no-in
     && (apt-get install -y --no-install-recommends libasound2t64 libpulse0 || true) \
     && rm -rf /var/lib/apt/lists/*
 
-COPY --from=keyinject /src/keyinject /usr/local/bin/
+COPY --from=inputtools /src/keyinject /src/client-inputd /usr/local/bin/
 
-# The compositor config is *not* baked in: `etc/sway/config.headless` is mounted read-only by
+# The compositor config is *not* baked in: `etc/sway/config` is mounted read-only by
 # stacks/compose.client-sway.yml, so it stays editable in the repository.
 
-# keyinject links libwayland-client and libxkbcommon - both already present for wine's
-# winewayland.drv.  It creates no device on the seat; the seat's keyboard (a real one, via the
-# mounted /dev/input) is what winewayland binds, and the virtual keyboard is what carries our keys.
+# keyinject and client-inputd link libwayland-client and libxkbcommon - both already present for
+# wine's winewayland.drv.  They create the seat's virtual devices; the compositor runs the headless
+# backend only, so no real input device is on the seat at all (docs/client-input-isolation.md).
 
 COPY client-entry.sh /usr/local/bin/client-entry.sh
 RUN chmod +x /usr/local/bin/client-entry.sh

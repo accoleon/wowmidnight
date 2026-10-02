@@ -5,7 +5,7 @@ import type { CustomToolFactory } from "@oh-my-pi/pi-coding-agent";
  *
  * A thin, structured wrapper over ./client.sh, so an agent (or a subagent) can exercise the client
  * side of a bug - the LFG ready popup's role line is the motivating one - without learning the
- * docker/ssh/xdotool incantations or pasting log noise into the conversation.
+ * docker/ssh incantations or pasting log noise into the conversation.
  *
  * Screenshots and recordings come back as *paths*: `read` them to actually see the screen (the read
  * tool renders images), and `read` a `.mp4` for a bare preview grid plus metadata.
@@ -16,26 +16,26 @@ const factory: CustomToolFactory = (pi) => ({
   description:
     "Drive a slice stack's headless WoW client. Ops: status | up | down | restart | launch | " +
     "enter-world | shot | record | " +
-    "key | type | click | geometry | logs | addon | display | vnc | exec. `launch` starts the launcher (auto-login " +
-    "from login.txt) and waits until the client holds the world socket (~20 s); `enter-world` presses " +
-    "Return and waits for characters.online; `geometry` reports whether the game window is undecorated " +
-    "and exactly $CLIENT_RESOLUTION at 0,0 (the `shot`/`record`/`click` verbs refuse with a non-zero " +
-    "exit when it is not, since a decorated or mis-sized window skews every coordinate - `--force` " +
-    "proceeds and prints the skew). Each backend is asked for the proof it actually has: X11 has no " +
-    "window manager, and sway reports its own frame as `border none` plus a content box that fills " +
-    "the container with no decoration box (its tree has no `decorations` key at all; the geometry is the " +
-    "proof, not `current_border_width`, which sway leaves at 2 while drawing nothing), with a missing " +
-    "`GxWindowedResolution` - written only by a *windowed* " +
-    "client - excused while the surface *is* the output at 0,0, which is what `etc/sway/config.headless` " +
-    "pins. So `geometry` passes on a real full-output client area in **every** display mode, `sway` " +
-    "included, with no `--force`; `shot` returns a PNG path (read it to see the screen); " +
+    "key | type | click | geometry | logs | addon | display | watch | exec. `launch` starts the launcher (auto-login " +
+    "from login.txt) and waits until the client holds the world socket (~20 s); `enter-world` clicks " +
+    "Enter World (through the input fifo) and waits for characters.online; `geometry` reports whether " +
+    "the game window is undecorated and exactly $CLIENT_RESOLUTION at 0,0 (the `shot`/`record`/`click` " +
+    "verbs refuse with a non-zero exit when it is not, since a decorated or mis-sized window skews every " +
+    "coordinate - `--force` proceeds and prints the skew). The proof is sway's own report: `border none` " +
+    "plus a content box that fills the container with no decoration box (its tree has no `decorations` " +
+    "key at all; the geometry is the proof, not `current_border_width`, which sway leaves at 2 while " +
+    "drawing nothing), with a missing `GxWindowedResolution` - written only by a *windowed* client - " +
+    "excused while the surface *is* the output at 0,0, which is what `etc/sway/config` pins. So " +
+    "`geometry` passes on a real full-output client area with no `--force`; `shot` returns a PNG path " +
+    "(read it to see the screen); " +
     "`addon dump` prints the in-game test addon's JSON (drawn popup text vs queued roles); " +
-    "`display visible` lets a human watch and drive the same screen over VNC. The slice must have been " +
+    "`watch` opens an *inert* live view (the container's wf-recorder piped into the host's mpv: a human " +
+    "can watch, but cannot act). The slice must have been " +
     "created with `./stack.sh new <name> --with-client` (./stack.sh list shows the CLIENT column).",
   parameters: pi.zod.object({
     slice: pi.zod.string().describe("slice name, as in `./stack.sh list`"),
     op: pi.zod
-      .enum(["status", "up", "down", "restart", "launch", "enter-world", "shot", "record", "geometry", "key", "type", "click", "logs", "addon", "display", "vnc", "exec"])
+      .enum(["status", "up", "down", "restart", "launch", "enter-world", "shot", "record", "geometry", "key", "type", "click", "logs", "addon", "display", "watch", "exec"])
       .describe("which client.sh op to run"),
     args: pi.zod
       .array(pi.zod.string())

@@ -1,23 +1,22 @@
 # Native-Wayland display mode: "wayland" (see docs/dev-stacks.md -> Client slice).
 #
-# The client presents straight into the **host's own compositor**: no Xvfb framebuffer, no XWayland
-# hop, no VNC encode/decode - the game's Vulkan swapchain (vkd3d-proton) is handed to KWin as a real
-# surface.  That is the low-latency, full-quality way for the human to play a slice's client.
+# The client presents straight into the **host's own compositor**: no X server, no XWayland hop, no
+# VNC encode/decode - the game's Vulkan swapchain (vkd3d-proton) is handed to KWin as a real surface.
+# That is the low-latency, full-quality way for the human to play a slice's client.
 #
 # What it costs: Wayland's security model gives a client no way to read another window or inject
-# synthetic input, so in this mode `./client.sh <slice> shot|record|key|type|click` are unavailable.
+# synthetic input, so in this mode `./client.sh <slice> shot|record|key|type|click` are unavailable
+# (the `watch` live view is unavailable too - there is no container-local compositor to record).
 # The agent still sees the *state*: `launch`/`enter-world` (the client's sockets and
 # `characters.online`), the servers' logs and DB, and the test addon's JSON dump - which is what most
-# verifications actually assert on.  Use `headless` (agent drives, screenshots) or `visible` (agent
-# drives, human watches over VNC) when pixels are needed.
+# verifications actually assert on.  Use `sway` (agent drives, screenshots, watches) when pixels are
+# needed.
 #
 # Applied on top of docker-compose.yml + stacks/compose.slice.yml only when the slice's .env has
 # CLIENT_DISPLAY_MODE=wayland; stack.sh and client.sh add it automatically.
 services:
   client:
     environment:
-      # no X server at all, and wine must not try to fall back to one
-      DISPLAY: ""
       WAYLAND_DISPLAY: "${WAYLAND_DISPLAY_NAME:-wayland-0}"
       CLIENT_WAYLAND: "1"
       # PROTON_ENABLE_WAYLAND is what the Proton *script* would set; we invoke wine directly, so the

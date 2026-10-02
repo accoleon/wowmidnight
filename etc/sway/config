@@ -1,11 +1,11 @@
-# sway config for the headless, X-free game client (roadmap item 192) - verified 2026-09-28.
+# sway config for the X-free game client (roadmap item 192; headless-only since 2026-10-01).
 #
-# Used by a container-local sway (`WLR_BACKENDS=headless,libinput`, no X server in the container, no
-# Xwayland): the client renders through wine's `winewayland.drv`, the agent captures with `grim`
-# (wlr-screencopy) and records with `wf-recorder`, input goes in over the compositor's virtual
-# pointer/keyboard protocols (`wlrctl`, `wtype`) or over `ydotool`, and a human can watch and drive
-# the same compositor with `wayvnc`.  The whole setup, its four gotchas and its caveats are in
-# docs/dev-stacks.md -> *Client slice*.
+# Used by a container-local sway running `WLR_BACKENDS=headless` (no X server anywhere, no Xwayland,
+# no libinput backend): the client renders through wine's `winewayland.drv`, the agent captures with
+# `grim` and records with `wf-recorder`, and input arrives from the container's own `client-inputd`
+# (one persistent virtual pointer + keyboard, so the seat keeps its capabilities for the session) and
+# `keyinject` (the keys).  The setup is in docs/dev-stacks.md -> *Client slice*; the input-isolation
+# measurements are in docs/client-input-isolation.md.
 #
 # Syntax note: sway 1.10 rejects `mode 1280x720@60` ("Invalid mode refresh rate") - the rate needs the
 # `Hz` suffix (or use `resolution 1280x720`).
@@ -14,9 +14,8 @@
 # BORDERLESS IS LOAD-BEARING (roadmap item 244), and this file got it wrong once.
 #
 # The agent's clicks are absolute client-area coordinates and every capture is cropped in the same
-# space, so a decorated or mis-sized window skews both silently.  In the X11 modes there was never a
-# decoration to worry about: Xvfb has **no window manager** at all, so nothing draws a frame.  Moving
-# the client to sway *introduced* decorations, because:
+# space, so a decorated or mis-sized window skews both silently.  Xvfb (which has **no window manager**
+# at all) could never decorate, so moving the client to sway *introduced* decorations, because:
 #   * winewayland asks the compositor for decorations, and sway draws them for a **floating** view
 #     according to `default_floating_border` - a fixed-size game window is always floating, so it never
 #     took the `default_border none` path;

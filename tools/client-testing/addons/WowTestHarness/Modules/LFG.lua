@@ -585,7 +585,7 @@ end)
 -- 1:1 (`GetCursorPosition()` at X(900,600) returned UI(960,128) with UIParent 1365.3x768) - with
 --   screen_x = ui_left / scale            (scale = UIParent:GetEffectiveScale())
 --   screen_y_top = (UIParent:GetHeight() - ui_top) / scale
--- and a bottom crop of the window (1280x705 on a 1280x720 screen in x11) cannot move a coordinate.
+-- and a bottom crop of the window (1280x705 on a 1280x720 screen) cannot move a coordinate.
 -- NOTE: every string operation below is the `string.*` function form on purpose - this client gives
 -- string *values* no methods at all (measured: `("AB"):find` raises "attempt to call a nil value").
 --
@@ -594,14 +594,14 @@ end)
 local QUEUE_ROOTS = { "ScenarioQueueFrame", "LFGQueueFrame", "GroupFinderFrame", "PVEFrame" }
 
 -- The screen-space rect of a frame: x1, y1 (top), x2, y2 (bottom) plus the conversion factor used,
--- or nil when it has no geometry. UI units -> the X screen pixels `client.sh click` takes. MEASURED 2026-09-29 (slice `leashverify`):
--- this client lays UIParent out at 768 UI units while the X screen is 720 px tall, so the old
+-- or nil when it has no geometry. UI units -> the output pixels `client.sh click` takes. MEASURED 2026-09-29 (slice `leashverify`):
+-- this client lays UIParent out at 768 UI units while the output is 720 px tall, so the old
 -- `ui / uiScale()` (uiScale() = 1, so it divided by 1) reported every centre **6.7% too far right and
 -- down** - it named the Find Group button at (409,528) where `IsMouseOver()` was true at (383,495),
 -- exactly x0.9375 = 720/768, and a slice lost its join to that. The factor is the physical screen
 -- height over UIParent's, READ rather than assumed, and it is printed beside every coordinate so a
--- driver can tell a real factor of 1 from an unreadable one. Verified on this Xvfb setup, where the
--- game window fills the screen; a windowed client would need the factor re-measured.
+-- driver can tell a real factor of 1 from an unreadable one. Verified on this headless setup, where the
+-- game window fills the output; a windowed client would need the factor re-measured.
 -- A taint-safe positive number from an API getter: a 12.1 client value can be *secret*, and even
 -- comparing one throws once execution is tainted, so the test lives inside the pcall as well.
 local function positiveNumber(fn)
@@ -612,9 +612,9 @@ local function positiveNumber(fn)
 	return nil
 end
 
--- The screen the client actually renders, which is what `client.sh click`/xdotool address.
+-- The screen the client actually renders, which is what `client.sh click` addresses.
 -- **MEASURED TWICE, and the first order was wrong.** `GetScreenHeight()` is NOT the render here: on this
--- project's headless Wine/X11 client it returns 768 - UIParent's own size in UI units (`GetScreenWidth()`
+-- project's headless client it returns 768 - UIParent's own size in UI units (`GetScreenWidth()`
 -- = 1365.333 = physical/0.9375, i.e. the UI space), so reading it first made the factor 1.0 and silently
 -- reproduced the original 6.7% error; `GetPhysicalScreenSize()` = 1280x720 IS the render. The cursor
 -- oracle below is what caught it (`X(900,600)` -> the oracle claimed (960.0,640.0)). So the invariant is
@@ -764,7 +764,7 @@ WTH.RegisterCommand("queue", "locate the Dungeon Finder controls (names + screen
 	WTH.Print("queue: if the probe shows no callable JoinLFG/OnClick, click a reported centre with './client.sh <slice> click <x> <y>' (screen space, 1:1 with a capture; the bottom crop is bottom-only). factor= is this client's UI->screen conversion - factor=? means it could not be read and every coordinate above is UI units, not screen pixels")
 	-- Repeat the conversion LAST (a live run lost the first copy when it scrolled out of the chat frame
 	-- before the screenshot), and cross-check it against the client's OWN oracle: GetCursorPosition()
-	-- is in the same UI units the rects are, so after `xdotool mousemove <X> <Y>` the line below must
+	-- is in the same UI units the rects are, so after `./client.sh <slice> click <X> <Y>` the line below must
 	-- read ui = (X, Y) / factor. One screenshot then both shows the factor and proves it - which is the
 	-- acceptance for the conversion, on any client, without a click.
 	local okc, cline = pcall(function()

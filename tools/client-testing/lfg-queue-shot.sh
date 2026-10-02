@@ -73,10 +73,11 @@ ENVF="$ACTIVE/$slice/.env"
 [ -f "$ENVF" ] || die "no slice '$slice' (./stack.sh list)"
 # shellcheck disable=SC1090
 set -a; . "$ENVF"; set +a
-MODE="${CLIENT_DISPLAY_MODE:-headless}"
+MODE="${CLIENT_DISPLAY_MODE:-sway}"
 CONTAINER="wow-$slice-client"
 LOG="$ACTIVE/$slice/logs/worldserver/Server.log"
 EVID="$ACTIVE/$slice/client-evidence"
+SDIR="$ROOT/${CLIENT_STATE_DIR#./}"           # /state in the container: input.fifo + inputd.log live here
 [ -n "$out" ] || out="$EVID/$(date +%Y%m%d-%H%M%S)-lfg-ready-$role.png"
 
 # SetLFGRoles' four booleans are (leader, tank, healer, damage): measured 2026-10-01 - the tank arm's
@@ -112,7 +113,7 @@ plan() {
 # --dry-run resolves the plan and touches nothing: no docker, no file writes, no directory creation.
 if [ "$dry" = 1 ]; then plan; exit 0; fi
 
-[ "$MODE" = wayland ] && die "the '$MODE' display mode gives a driver neither pixels nor input: a Wayland client can be captured by no one and injected into by no one.  Use ./client.sh $slice display headless (or sway), or read state instead (./client.sh $slice status|logs)."
+[ "$MODE" = sway ] || die "the '$MODE' display mode gives this driver neither pixels nor input: the client is on the host's compositor, where no one can capture a surface or inject input.  Switch with ./client.sh $slice display sway (container-local and X-free), or read state instead (./client.sh $slice status|logs)."
 docker inspect "$CONTAINER" >/dev/null 2>&1 || die "slice '$slice' has no client container (create it with ./stack.sh new $slice --with-client)"
 [ -f "$LOG" ] || die "no worldserver log at $LOG - has the slice booted? (./stack.sh logs $slice)"
 
@@ -131,37 +132,25 @@ plan
 # The same `docker exec -i` idiom as client.sh's `cx` (and for the same reason: without -i wine's
 # spawned helpers segfault), with the mode's own display variables - `docker exec` does not inherit
 # the service's environment, so HOME/XDG_RUNTIME_DIR/WINEPREFIX and DISPLAY/WAYLAND_DISPLAY are passed
-# on every call.
+# on every call.  DISPLAY is set *empty*: there is no X server and wine must not look for one.
 cx() {
-    local envs=(-e HOME=/state/home -e XDG_RUNTIME_DIR=/state/xdg -e WINEPREFIX=/prefix/pfx -e WINEDEBUG=-all)
-    if [ "$MODE" = sway ]; then
-        envs+=(-e DISPLAY= -e WAYLAND_DISPLAY=wayland-1)
-    else
-        envs+=(-e DISPLAY=:99)
-    fi
+    local envs=(-e HOME=/state/home -e XDG_RUNTIME_DIR=/state/xdg -e WINEPREFIX=/prefix/pfx \
+                -e WINEDEBUG=-all -e DISPLAY= -e WAYLAND_DISPLAY=wayland-1)
     docker exec -i "${envs[@]}" "$CONTAINER" bash -lc "$*"
 }
 
-# X11 injects with xdotool (XTEST); sway has no X server at all and goes through wlrctl's virtual
-# pointer, which is rootless and *relative* - the move homes to the top-left corner first and then by
-# the absolute coordinate (the shape client.sh's `click` op uses).  Either way the coordinates are
-# client-area, so the window must be exactly 1280x720 at 0,0 (./client.sh <slice> geometry).
+# The click goes straight into the container's input fifo (/state is the slice's client-state dir, so
+# the host writes it - the same sequence client.sh's `click` op uses): client-inputd holds the seat's
+# pointer capability and replays it.  The coordinates are client-area, so the window must be exactly
+# 1280x720 at 0,0 (./client.sh <slice> geometry).
 click_at() { # click_at <x> <y>
-    if [ "$MODE" = sway ]; then
-        cx "wlrctl pointer move -10000 -10000; wlrctl pointer move $1 $2; wlrctl pointer click left" >/dev/null 2>&1
-    else
-        cx "xdotool mousemove --sync $1 $2; sleep 0.3; xdotool click 1" >/dev/null 2>&1
-    fi
+    [ -p "$SDIR/input.fifo" ] || die "no input fifo at $SDIR/input.fifo - client-inputd is not up (is this slice in 'sway' mode with its client container running?)"
+    printf 'move_abs %s %s\nframe\nbutton 272 1\nframe\nsleep 60\nbutton 272 0\nframe\n' "$1" "$2" > "$SDIR/input.fifo"
 }
 
-# The whole output *is* the client: grim speaks wlr-screencopy in sway, `import -window root` is its
-# X11 counterpart (the game window is undecorated and the only thing at 0,0 in both modes).
+# The whole output *is* the client: grim speaks wlr-screencopy and the game window is its only toplevel.
 capture() { # capture <container-path.png>
-    if [ "$MODE" = sway ]; then
-        cx "rm -f $1 && grim -o HEADLESS-1 $1" >/dev/null 2>&1
-    else
-        cx "rm -f $1 && import -window root $1" >/dev/null 2>&1
-    fi
+    cx "rm -f $1 && grim -o HEADLESS-1 $1" >/dev/null 2>&1
 }
 
 count() { # count <grep-pattern> - matching lines in the worldserver log, 0 when there is none

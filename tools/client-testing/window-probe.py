@@ -8,15 +8,14 @@ lands on the wrong widget and a crop reads the wrong pixels.  The compositor con
 pins the window borderless at the configured size; this probe is how a caller *checks* that instead of
 assuming it, and `client.sh`'s capture/click verbs gate on it.
 
-Two of the six checks are answered by different oracles in the two backends, because neither oracle
-exists in the other's world.  X11 has no window manager (nothing *can* decorate, and the
-maximize-on-launch hint is ignored) while sway draws the frame itself and reports it as `border` plus the
-content/decoration boxes - never as a `decorations` key, which sway's IPC JSON does not have.  (The
-drawn *geometry* is the proof, not the thickness: sway leaves `current_border_width` at its default 2
-when it sets the type to `none`, and draws none of it.)
-And `GxWindowedResolution` is written only by a *windowed* client, so X11-without-a-WM and the sway
-client (maximized at the output's size) both legitimately have none.  The verdict takes each side's own
-proof and fails closed everywhere else.
+The proof comes from sway's own report (sway's IPC JSON has no `decorations` key at all): the border
+type `none` together with the geometry - a content box that fills the container and an empty
+`deco_rect`.  The drawn *geometry* is the proof, not the thickness: sway leaves `current_border_width`
+at its default 2 when it sets the type to `none` and draws none of it, and `border: "csd"` (the app
+painted its own frame inside the surface) is refused.
+`GxWindowedResolution` is written only by a *windowed* client, so a maximized sway client legitimately
+has none; that allowance is granted only when the surface *is* the output at 0,0.  The verdict fails
+closed everywhere else.
 
 What no oracle here can see is Wine painting its *own* caption inside the surface (item 244's arm B1: a
 windowed client renders 1220x686 inside a 1280x720 output while the compositor reports `border none`).
@@ -27,8 +26,7 @@ again - 1220x686 against a 1280x720 expectation - and is refused.
 Run inside the client container:
 
     python3 /tmp/window-probe.py --mode sway  --expected 1280x720   # sway tree + outputs over IPC
-    python3 /tmp/window-probe.py --mode x11   --expected 1280x720   # xdotool + xwininfo + xdpyinfo
-    python3 /tmp/window-probe.py --selftest                         # the parsers against canned input
+    python3 /tmp/window-probe.py --selftest                         # the parser against canned input
 
 It prints one JSON object on stdout and exits 0 when the geometry is exact, 1 otherwise (so a caller
 can gate on the exit code), 2 when the window cannot be found at all (the client is not up yet).
@@ -105,7 +103,7 @@ def parse_sway(outputs: list, tree: dict):
             "decorations": best.get("decorations"),
             # A sway view's frame is `border` ("none"/"pixel"/"normal"/"csd"), the thickness
             # (`current_border_width`) and the two geometry boxes; there is no `decorations` key
-            # anywhere in sway's IPC JSON (sway/ipc-json.c).  What etc/sway/config.headless pins
+            # anywhere in sway's IPC JSON (sway/ipc-json.c).  What etc/sway/config pins
             # (`default_floating_border none` plus the per-window `border none` rules) shows up as the
             # *geometry* - `border: "none"`, a content box that fills the container and an empty
             # `deco_rect` - and the geometry is what the verdict reads, because setting the border
@@ -127,25 +125,6 @@ def parse_sway(outputs: list, tree: dict):
     }
 
 
-def parse_x11(window_geometry: dict, screen: dict, frame: dict | None):
-    """`xdotool getwindowgeometry --shell` output plus the screen size and the WM frame, if any."""
-    x, y = int(window_geometry.get("X", 0)), int(window_geometry.get("Y", 0))
-    w, h = int(window_geometry.get("WIDTH", 0)), int(window_geometry.get("HEIGHT", 0))
-    f = frame or {}
-    decorated = bool(f) and (
-        int(f.get("abs_x", x)) != x or int(f.get("abs_y", y)) != y
-        and int(f.get("width", w)) != w
-    )
-    return {
-        "window": {
-            "x": x, "y": y, "width": w, "height": h,
-            "decorations": decorated,
-            "floating": "", "title": str(window_geometry.get("WINDOW", "")),
-        },
-        "screen": {"width": int(screen.get("width", 0)), "height": int(screen.get("height", 0))},
-    }
-
-
 def client_area_from_config(path: str = "/game/_retail_/WTF/Config.wtf"):
     """The client's OWN record of its client area, or None.
 
@@ -163,13 +142,11 @@ def client_area_from_config(path: str = "/game/_retail_/WTF/Config.wtf"):
     return (int(m.group(1)), int(m.group(2))) if m else None
 
 
-def verdict(parsed: dict, expected: str, client_area=None, mode: str = "sway"):
+def verdict(parsed: dict, expected: str, client_area=None):
     if parsed is None:
         return {"found": False, "exact": False}
     want_w, want_h = (int(v) for v in expected.lower().split("x"))
     win, scr = parsed["window"], parsed["screen"]
-    x11 = mode == "x11"
-    sway = mode == "sway"
     # sway's own frame proof (see `parse_sway`): its IPC JSON carries no `decorations` key, so the
     # tri-state alone would fail every sway window even when the compositor draws nothing.  The proof is
     # the border *type* `none` together with the geometry that shows nothing was drawn - the content box
@@ -182,25 +159,14 @@ def verdict(parsed: dict, expected: str, client_area=None, mode: str = "sway"):
     content_fills = (int(wr.get("x", 0)), int(wr.get("y", 0)), int(wr.get("width", 0)),
                      int(wr.get("height", 0))) == (0, 0, win["width"], win["height"])
     no_deco_box = int(dr.get("width", 0)) * int(dr.get("height", 0)) == 0
-    sway_borderless = sway and win.get("border") == "none" and content_fills and no_deco_box
+    sway_borderless = win.get("border") == "none" and content_fills and no_deco_box
     undecorated = win["decorations"] is False or sway_borderless   # absent is not False, by design
-    # X11 with no window manager (the `headless`/`visible` modes) is a special case, measured in slice
-    # `queuepath` on 2026-09-30: the game sizes its *windowed* window to the screen minus its own
-    # caption allowance (1280x705 on a 1280x720 Xvfb), and because the capture is **1:1** - a real
-    # cursor at X(900,600) maps to UI(960,128) with UIParent 1365.3x768, i.e. screen == image - the
-    # missing 15 rows are a *bottom crop*, not a scale: they cannot move a coordinate, and a click at
-    # the button's measured centre queues on the first try (`CMSG_DF_JOIN ... Dungeons: 1`).  `GxMaximize`
-    # cannot help here (there is no WM to honour it) and the client writes no `GxWindowedResolution`, so
-    # the old rule called a truthful measurement a failure and every `shot`/`click` needed `--force`.
-    crop_bottom = max(0, want_h - win["height"]) if win["width"] == want_w else 0
     # The client's own oracle, `GxWindowedResolution`, exists only while the client is *windowed* under
-    # a window manager, so two truthful cases have none: X11 with no WM at all (the 15-row caption
-    # allowance above) and a sway client that is maximized (`GxMaximize 1`) and pinned to the output.
-    # The sway case is excused only when the surface *is* the output at 0,0 - there is no frame for it
+    # a window manager, so a maximized sway client (`GxMaximize 1`, pinned to the output) legitimately
+    # has none.  That allowance needs the surface to *be* the output at 0,0 - there is no frame for it
     # to be short of, and a wrong size is still refused by `size_is_expected`/`screen_is_expected`.
     surface_is_output = (win["x"], win["y"], win["width"], win["height"]) == (0, 0, scr["width"], scr["height"])
-    client_ok = client_area == (want_w, want_h) or (client_area is None and (
-        (x11 and win["width"] == want_w) or (sway and surface_is_output)))
+    client_ok = client_area == (want_w, want_h) or (client_area is None and surface_is_output)
     checks = {
         "width_is_expected": win["width"] == want_w,
         "size_is_expected": win["width"] == want_w and win["height"] == want_h,
@@ -209,20 +175,15 @@ def verdict(parsed: dict, expected: str, client_area=None, mode: str = "sway"):
         "screen_is_expected": scr["width"] == want_w and scr["height"] == want_h,
         "client_reports_expected": client_ok,
     }
-    # `size_is_expected` keeps its old meaning (exact width *and* height); the verdict adds the one
-    # case where a shorter window is harmless, and only in x11, only at the origin, and only ever a
-    # bottom crop.
-    # The crop is *bounded*: 15 rows is the measured benign one (the game's own caption allowance), and
-    # anything larger is a genuinely mis-sized client - exactly what this gate exists to refuse, since
-    # the window's bottom rows would then be unreachable while every capture and click trusted them.
-    benign_crop = 0 < crop_bottom <= 16
-    exact = all(checks[k] for k in ("width_is_expected", "origin_is_0_0", "undecorated_measured",
-                                    "screen_is_expected", "client_reports_expected")) and (
-        checks["size_is_expected"] or (x11 and benign_crop))
+    # `size_is_expected` (exact width *and* height) is required: a shorter window is a genuinely
+    # mis-sized client - exactly what this gate exists to refuse, since the window's bottom rows would
+    # then be unreachable while every capture and click trusted them.
+    exact = all(checks[k] for k in ("width_is_expected", "size_is_expected", "origin_is_0_0",
+                                    "undecorated_measured", "screen_is_expected",
+                                    "client_reports_expected"))
     return {
         "found": True,
         "exact": exact,
-        "crop_bottom": crop_bottom,
         "expected": f"{want_w}x{want_h}",
         "client_reports": list(client_area) if client_area else None,
         "decoration_skew": [win["x"], win["y"]],
@@ -240,10 +201,6 @@ def _sway(*args: str) -> str:
                           check=False).stdout
 
 
-def _run(*cmd: str) -> str:
-    return subprocess.run(cmd, capture_output=True, text=True, check=False).stdout
-
-
 def probe_sway():
     try:
         outputs = json.loads(_sway("get_outputs") or "[]")
@@ -251,25 +208,6 @@ def probe_sway():
     except json.JSONDecodeError:
         return None
     return parse_sway(outputs, tree)
-
-
-def probe_x11():
-    ids = [i for i in _run("xdotool", "search", "--name", "World of Warcraft").split() if i.strip()]
-    if not ids:
-        return None
-    wid = ids[-1]
-    geom = dict(re.findall(r"^(\w+)=(.*)$", _run("xdotool", "getwindowgeometry", "--shell", wid), re.M))
-    dims = re.search(r"dimensions:\s+(\d+)x(\d+)", _run("xdpyinfo"))
-    screen = {"width": int(dims.group(1)), "height": int(dims.group(2))} if dims else {}
-    xw = {}
-    for line in _run("xwininfo", "-id", wid, "-frame").splitlines():
-        m = re.match(r"\s+Absolute upper-left (X|Y):\s+(\d+)", line)
-        if m:
-            xw["abs_" + m.group(1).lower()] = int(m.group(2))
-        m = re.match(r"\s+(Width|Height):\s+(\d+)", line)
-        if m:
-            xw[m.group(1).lower()] = int(m.group(2))
-    return parse_x11(geom, screen, xw)
 
 
 SELFTEST_TREE = {
@@ -310,12 +248,7 @@ def selftest() -> int:
     if v_cap["exact"] or v_cap["checks"]["client_reports_expected"]:
         fails.append(f"a client reporting 1220x686 must not pass against 1280x720: {v_cap}")
     # a missing client oracle is an *allowance*, not a blanket pass: it needs the surface to be the
-    # output at 0,0 (x11 with no WM, or a sway window maximized and pinned - both asserted below), so a
-    # window that is not the output still fails closed
-    narrow = parse_x11({"X": "0", "Y": "0", "WIDTH": "1024", "HEIGHT": "720"},
-                       {"width": 1280, "height": 720}, None)
-    if verdict(narrow, "1280x720", None, "x11")["exact"]:
-        fails.append("an unknown client area on a non-output surface must not pass (fail closed)")
+    # output at 0,0 (asserted below), so a window that is not the output still fails closed
 
     # a 1px decoration on top must be caught, and reported as the skew the caller has to add
     deco = json.loads(json.dumps(SELFTEST_TREE))
@@ -341,33 +274,6 @@ def selftest() -> int:
     if verdict(parse_sway(SELFTEST_OUTPUTS, titled), "1280x720")["found"]:
         fails.append("a launcher titled 'World of Warcraft Launcher' must not be taken for the game")
 
-    # X11: same window rectangle with the WM's frame offset by the titlebar
-    x = parse_x11({"X": "0", "Y": "24", "WIDTH": "1280", "HEIGHT": "720"},
-                  {"width": 1280, "height": 720}, {"abs_x": 0, "abs_y": 0, "width": 1280, "height": 744})
-    v3 = verdict(x, "1280x720")
-    if v3["exact"] or v3["decoration_skew"] != [0, 24]:
-        fails.append(f"X11 titlebar should fail with skew [0,24], got {v3}")
-
-    # X11 crop (slice queuepath's measurement): 1280x705 at 0,0, undecorated, screen 1280x720 and no
-    # GxWindowedResolution is exact *in x11* and reports the crop; the same window with a titlebar
-    # offset, or in sway mode, must still fail.
-    crop = parse_x11({"X": "0", "Y": "0", "WIDTH": "1280", "HEIGHT": "705"},
-                     {"width": 1280, "height": 720}, {"abs_x": 0, "abs_y": 0, "width": 1280, "height": 705})
-    v_crop = verdict(crop, "1280x720", None, "x11")
-    if not v_crop["exact"] or v_crop["crop_bottom"] != 15:
-        fails.append(f"an x11 bottom crop must be exact with crop_bottom 15, got {v_crop}")
-    if verdict(crop, "1280x720", None, "sway")["exact"]:
-        fails.append("a 1280x705 window must not be exact in sway mode")
-    if verdict(crop, "1280x720", (1220, 686), "x11")["exact"]:
-        fails.append("a crop must not excuse a client that reports a different area")
-    # ... and the crop is bounded: a 1280x650 window on a 1280x720 screen is a mis-sized client, not the
-    # benign 15-row caption allowance (the negative the first version of this rule lacked).
-    big = parse_x11({"X": "0", "Y": "0", "WIDTH": "1280", "HEIGHT": "650"},
-                    {"width": 1280, "height": 720}, {"abs_x": 0, "abs_y": 0, "width": 1280, "height": 650})
-    v_big = verdict(big, "1280x720", None, "x11")
-    if v_big["exact"] or v_big["crop_bottom"] != 70:
-        fails.append(f"a 70-row crop must not be exact, got {v_big}")
-
     # sway's real shape (measured 2026-10-01 on slice `swaygate`, pristine client): no `decorations`
     # key at all, `border none` with the thickness left at sway's default 2, an empty `deco_rect`, a
     # content box filling the container, and no client oracle - the maximized game writes no
@@ -380,13 +286,9 @@ def selftest() -> int:
     sway_game["current_border_width"] = 2      # sway's default - not drawn, so not part of the proof
     sway_game["window_rect"] = {"x": 0, "y": 0, "width": 1280, "height": 720}
     sway_game["deco_rect"] = {"x": 0, "y": 0, "width": 0, "height": 0}
-    v_sway = verdict(parse_sway(SELFTEST_OUTPUTS, sway_ok), "1280x720", None, "sway")
+    v_sway = verdict(parse_sway(SELFTEST_OUTPUTS, sway_ok), "1280x720", None)
     if not (v_sway["found"] and v_sway["exact"] and v_sway["checks"]["undecorated_measured"]):
         fails.append(f"a borderless sway window filling the output with no oracle should be exact, got {v_sway}")
-    # ... but `border none` is sway's vocabulary only: the same absent-`decorations` tree must not pass
-    # outside sway (the X11 path has no border report to stand in for the missing key)
-    if verdict(parse_sway(SELFTEST_OUTPUTS, sway_ok), "1280x720", None, "x11")["exact"]:
-        fails.append("a missing decorations key must not be excused outside sway mode")
 
     # the *geometry* is what proves it, not the border type: a frame the compositor actually draws -
     # either as an inset content box or as a decoration box - fails while `border` still reads `none`
@@ -401,7 +303,7 @@ def selftest() -> int:
     ):
         bad = json.loads(json.dumps(sway_ok))
         bad["nodes"][0]["nodes"][0]["nodes"][0].update(patch)
-        v_bad = verdict(parse_sway(SELFTEST_OUTPUTS, bad), "1280x720", None, "sway")
+        v_bad = verdict(parse_sway(SELFTEST_OUTPUTS, bad), "1280x720", None)
         if v_bad["exact"]:
             fails.append(f"{what} must not be exact in sway, got {v_bad}")
 
@@ -411,10 +313,10 @@ def selftest() -> int:
     sway_small["nodes"][0]["nodes"][0]["nodes"][0].update({
         "rect": {"x": 0, "y": 0, "width": 1220, "height": 686},
         "window_rect": {"x": 0, "y": 0, "width": 1220, "height": 686}})
-    if verdict(parse_sway(SELFTEST_OUTPUTS, sway_small), "1280x720", None, "sway")["exact"]:
+    if verdict(parse_sway(SELFTEST_OUTPUTS, sway_small), "1280x720", None)["exact"]:
         fails.append("a borderless sway window smaller than the output must not be exact")
     # ... and an oracle the client *does* write stays authoritative in sway
-    if verdict(parse_sway(SELFTEST_OUTPUTS, sway_ok), "1280x720", (1220, 686), "sway")["exact"]:
+    if verdict(parse_sway(SELFTEST_OUTPUTS, sway_ok), "1280x720", (1220, 686))["exact"]:
         fails.append("a sway client reporting 1220x686 must not pass against 1280x720")
 
     for f in fails:
@@ -427,11 +329,15 @@ def main() -> int:
     args = sys.argv[1:]
     if "--selftest" in args:
         return selftest()
+    # `sway` is the only backend: the X11 probe went with the X display modes.
     mode = "sway" if "--mode" not in args else args[args.index("--mode") + 1]
+    if mode != "sway":
+        print(f"unknown --mode '{mode}' (only 'sway' exists)", file=sys.stderr)
+        return 2
     expected = "1280x720" if "--expected" not in args else args[args.index("--expected") + 1]
     cfg = "/game/_retail_/WTF/Config.wtf" if "--config" not in args else args[args.index("--config") + 1]
-    parsed = probe_sway() if mode == "sway" else probe_x11()
-    out = verdict(parsed, expected, client_area_from_config(cfg), mode)
+    parsed = probe_sway()
+    out = verdict(parsed, expected, client_area_from_config(cfg))
     out["mode"] = mode
     if parsed:
         out["window"] = parsed["window"]

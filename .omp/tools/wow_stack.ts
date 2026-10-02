@@ -53,11 +53,11 @@ const factory: CustomToolFactory = (pi) => ({
     from: pi.zod.string().optional().describe("new: base revision"),
     cloneData: pi.zod.boolean().optional().describe("new: private reflink of data/ instead of sharing it"),
     withBnetserver: pi.zod.boolean().optional().describe("new: also run the slice's bnetserver"),
-    withClient: pi.zod.boolean().optional().describe("new: also stand up a headless game client (wow_client)"),
+    withClient: pi.zod.boolean().optional().describe("new: also stand up an X-free game client (wow_client)"),
     clientDisplay: pi.zod
-      .enum(["headless", "visible", "host", "wayland", "sway"])
+      .enum(["sway", "wayland"])
       .optional()
-      .describe("new: client display mode (default sway when the host has /dev/input + the input group, else headless; see skill wow-client-slice)"),
+      .describe("new: client display mode (default sway: container-local, X-free, the agent's mode; wayland = a native surface on the host's compositor for a human; see skill wow-client-slice)"),
     noWait: pi.zod
       .boolean()
       .optional()
