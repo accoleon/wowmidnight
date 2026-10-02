@@ -119,7 +119,12 @@ relative motion ~3x scaled) and never adopts the absolute surface coordinate. Th
 
 The first candidate is in the slice's own prefix (`stacks/active/cursormode/client-prefix/pfx/user.reg`):
 **wine's pointer acceleration is on** - `"MouseSpeed"="1"`, `"MouseThreshold1"="6"`,
-`"MouseThreshold2"="10"`, `"MouseSensitivity"="10"`. That is the setting that scales relative motion, and
-whether it is also why the absolute coordinate is ignored is the next test: `MouseSpeed=0` with zeroed
-thresholds and flat `SmoothMouse*Curve`, then the same oracle probe. If the client's cursor then lands on
-the injected target, that is the fix the harness is missing.
+`"MouseThreshold2"="10"`, `"MouseSensitivity"="10"`. It scales relative motion, which fits the ~3x, but it
+is **not on its own a sufficient explanation**: the anomaly to explain is that the app *integrates deltas
+at all*, and a plain acceleration curve would still let an absolute-positioned pointer land on the target.
+So the test reports both arms - `MouseSpeed=0` with zeroed thresholds and flat `SmoothMouse*Curve`, then the
+same oracle probe, plus the payoff check (a bare `click 640 650` at the character list) - and the outcome
+stays open until it does. A second arm answers the alternative: a closed-loop *relative* placement
+(`move dx dy`, re-reading the oracle until it reports the control's centre, then a bare press) - if that
+activates the control, the only defect is `click`'s absolute form and a closed-loop relative driver is the
+working one.
