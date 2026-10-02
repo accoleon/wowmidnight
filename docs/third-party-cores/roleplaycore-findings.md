@@ -494,7 +494,7 @@ our own tree while writing this report, because they are the ones worth acting o
 
 | # | What is wrong upstream | Change | Cost |
 |---|---|---|---|
-| 1 **[v]** | **`GetRedirectedContentTuningId` tests the wrong operand.** `DB2Stores.cpp:2193-2198` (ours): `flag = RedirectEnum % 32; if (flag & redirectFlag[block])` — i.e. it treats the *bit index* as a *mask*. The fork: `if (redirectFlag[block] & (1u << flag))`. | 1 line | 1 hunk |
+| 1 **[v]** | **`GetRedirectedContentTuningId` tests the wrong operand.** `DB2Stores.cpp:2193-2198` (ours): `flag = RedirectEnum % 32; if (flag & redirectFlag[block])` — i.e. it treats the *bit index* as a *mask*. The fork: `if (redirectFlag[block] & (1u << flag))`. **Re-measured 2026-10-02 (item 237): it is not a pure gain.** (a) *Reachability:* `block >= redirectFlag.size()` and the player's `ConditionalFlags` is a **one-word** vector (only `Player::SetChromieTimeConditionalFlags` writes it, index 0), so all 834 rows at `RedirectEnum >= 32` are skipped by **both** tests; the reachable sets are 638 rows firing only under the fix (`RedirectEnum == 0`) vs 835 firing only under the bug (odd indices), overlap 0 — not 875 vs 657. (b) *It changes shipped behaviour:* bit 0 is the timeline flag (all 129 rows targeting a Chromie-Time expansion tuning, `UIChromieTimeExpansionInfo` 1700-1705/2570, are `RedirectEnum == 0`), and patch 0073's measured fixture (entry 701, tuning 18, `flags[0] = 1`) resolves `3011`/band 10..90 today and `1796`/band 10..81 after — the A/B must re-run `.bots scaling <bot> 701` (roadmap item 237). | 1 line | 1 hunk |
 | 2 **[v]** | **A -100 % cast-time modifier becomes a 500 ms cast**: `SpellInfo.cpp:4015` adds the ranged-slot penalty after modifiers. The fork prepends `castTime > 0 &&`. | 1 line | 1 hunk |
 | 3 **[v]** | **Allied races never learn flight-master nodes**: `PlayerTaxi.cpp:50-70`/`:79-99` switch on the 7 original races per side with **no `default:`**. The fork adds the 8 alliance and 8 horde allied races (`RACE_VOID_ELF … RACE_HARANIR_*`) to the same node sets. | 16 `case` labels × 2 | 2 hunks |
 | 4 **[v]** | **Stealth removal leaves Vanish up**: `SpellAuras.cpp` (ours, no `115191` anywhere) only removes 1784 when 1784 is removed. Fork: `if (GetId() == 1784 \|\| GetId() == 115191)`. | 1 line | 1 hunk |
@@ -565,7 +565,11 @@ nothing is applied.
    standout: it is a real scaling bug on the path our own per-viewer scaling (roadmap item 45), quest XP,
    LFG and Chromie Time all read, and the client data proves the fork's reading (bit index) rather than
    upstream's (mask) — 1 717/2 554 `ConditionalContentTuning` rows encode `RedirectFlag == 1<<(Enum%32)`,
-   and with the Chromie flag mask the two tests disagree on 875 vs 657 rows. Then `castTime > 0` for the
+   and with the Chromie flag mask the two tests disagree on 875 vs 657 rows — **but only 638 vs 835 of
+   those are reachable** (`ConditionalFlags` is one word here, so every `RedirectEnum >= 32` row is
+   skipped by both tests), and the fix is a *behaviour change* on already-shipped work: bit 0 is the
+   timeline flag and patch 0073's measured campaign band (`3011`, 10..90) is the bug's output (entry 701
+   resolves `1796`, 10..81, after the fix) — A/B `.bots scaling <bot> 701` before landing. Then `castTime > 0` for the
    ranged penalty, the allied-race taxi switch, the `115191` Vanish fix, and `Quest::XPValue`'s redirect.
    Cost: 5 files, ~6 hunks, **no conflict with our series**.
 2. **The remaining portable fix list (§8.1 #5-#21)** — area-trigger null/re-entrancy guards, the

@@ -2267,6 +2267,22 @@ The questing controller also prints the projection in its own flow:
   stay shared, and only the per-target multipliers make combat correct. Do not "fix" the health bar
   by sending a per-viewer `MaxHealth`.
 
+**Correction 2026-10-02 (roadmap item 237) — the resolved tuning in the table above is the BUG's
+output, not the declared one.** `DB2Manager::GetRedirectedContentTuningId` tests
+`flag & redirectFlag[block]` with `flag = RedirectEnum % 32` — the *bit index* used as a *mask* — so
+an index-0 row can never fire (`0 & x == 0`) while an odd index fires whenever any of its bits is set.
+The index-0 rows are exactly the ones that target a Chromie-Time expansion tuning: all **129** rows
+whose target is `UIChromieTimeExpansionInfo`'s content tuning (1700-1705 TBC→Legion, 2570 Shadowlands)
+carry `RedirectEnum == 0`. **Bit 0 is the timeline flag** — the bit `SetChromieTimeConditionalFlags`
+writes — and today it selects nothing; entry 701's `df timeline` row above resolved `3011` only because
+its index-13 child is odd. After the one-line fix (RoleplayCore's `redirectFlag[block] & (1u << flag)`)
+that viewer resolves `1796`, band **10..81** at `Expansion = 11` instead of 10..90, so the per-target
+multipliers and the base kill XP recorded above **move**; the mechanism (`GetViewerScalingLevels`,
+the per-viewer projection) is unaffected. The rows the server sets are also **one word**
+(`ConditionalFlags`, index 0, is this function's only writer), so the 834 `ConditionalContentTuning`
+rows at `RedirectEnum >= 32` are unreachable in either branch — the reachable divergence is 638 vs 835
+rows, not the 875 vs 657 the whole-table counts give. Full A/B in item 237.
+
 ### Quest-defect triage ledger (`bot_problematic_quests`, patch 0036)
 
 A bot that hits a *content* defect - a quest the guide names but the server cannot run -
