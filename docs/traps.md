@@ -332,7 +332,14 @@ Everything else — every date, measurement and trap — is the original text. E
   `/state/input.fifo` as `root:root` on the host, where the agent's own `printf > fifo` cannot open it
   at all — the run's `enter-world` and `queue-shot` both died with `Permission denied` and no
   `CMSG_DF_JOIN`, which reads exactly like a broken client. It is now chowned to the owner of the
-  directory it sits in (whoever runs `client.sh`), keeping 0600. **A character is resolved to the
+  directory it sits in (whoever runs `client.sh`), keeping 0600. **A write into that fifo with no
+  reader blocks forever** - and `/state` is a persistent bind mount, so the fifo (and the daemon's
+  `ready` line in `inputd.log`) outlive the container that made them and go on looking healthy after
+  the daemon is gone.  A `client.sh click` or a `queue-shot` in that state hangs until the slice's cap
+  kills it, which reads like a hung client.  Both drivers now ask the container for the process
+  (`pgrep -x client-inputd`) and open the fifo `O_RDWR` (`exec 9<>fifo`), which succeeds with no reader
+  at all - verified: the `>` form times out at 3 s with no reader, the `<>` form returns at once and
+  still delivers whole lines to a real reader.  **A character is resolved to the
   first keycode ascending, not to the lowest level:** the evdev/`pc105` keymap carries the keypad's
   paren keys (`<KPRN>`/`<KPPR>`, evdev 179/180 — a key no real keyboard has) at level 0 with the same
   `parenleft`/`parenright` keysyms the main row holds at level 1 of `9`/`0`, and wine has no scancode
@@ -353,16 +360,21 @@ Everything else — every date, measurement and trap — is the original text. E
   seat: the drawn Enter World rectangle measures (525,622)-(760,672) on the glue screen and a click at
   its centre enters the world with no `key Return` fallback. What fails is a *state* — right after the
   client has put a character list up, every click (buttons, list rows, arrows) sits at the no-input
-  ambient frame delta while the client's own cursor sprite is still drawn exactly at the commanded
-  point, and `key a`/`Escape` first does not change it; the same clicks work after **any world round
-  trip** (log in via the fallback, `/camp` out). So a dead click is not proof of a wrong coordinate:
-  take a `shot` and check the screen's state first. When the *in-world* UI is the target, remember the
-  spaces differ — the client's UI is **1365.33×768** against a 1280×720 surface (ratio **0.9375**), and
-  in-world `GetCursorPosition()` is *relative* and does not track `move_abs`, so aim at where a control
-  is **drawn** (UI × 0.9375) and expect a ~6 % error from UI-unit coordinates. `grim` never requests the
-  overlay cursor, which makes a capture show the *client's own* cursor — the oracle for where the game
-  thinks the pointer is. And note `client.sh key k:42 k:10` is **two taps**, not a chord: the chord form
-  is `key shift+9` (one `keyinject` spec, `k:42+k:10`).
+  ambient frame delta and `key a`/`Escape` first does not change it; the same clicks work after **any
+  world round trip** (log in via the fallback, `/camp` out). So a dead click is not proof of a wrong
+  coordinate: take a `shot` and check the screen's state first. When the *in-world* UI is the target the
+  spaces differ — the client's UI is **1365.33×768** against a 1280×720 surface (ratio **0.9375**) and
+  in-world `GetCursorPosition()` is *relative* and does not track `move_abs` — but do not hand-compute
+  the conversion: the addon's `/wth queue` probe reports every candidate frame's `screen=`/`centre=` in
+  the space `client.sh click` takes, its `factor=`, `IsMouseOver()`, and whether a callable
+  `JoinLFG`/`OnClick` exists (`tools/client-testing/addons/WowTestHarness/Modules/LFG.lua`; slice
+  `queuepath` measured naive UI-unit reading 6.7 % off). And the in-world *negative* on this path proved
+  nothing: the one `queue-shot` arm that clicked Find Group (383,496) ran while the fifo was unwritable
+  **and** while `type` dropped `(`, so its own panel-opening `/run ... ToggleLFDParentFrame()` never
+  ran — item 326 is that retry. A captured cursor sprite is not evidence either: a Wayland client
+  supplies a cursor *surface* and the compositor draws it at the compositor's pointer position, so the
+  sprite only restates where the injection put the pointer. `client.sh key k:42 k:10` is **two taps**,
+  not a chord: the chord form is `key shift+9` (one `keyinject` spec, `k:42+k:10`).
 - **Packet noise is suppressed, not absent:** bot sessions never receive packets, so code depending on
   a client ack (the `SMSG_CONNECT_TO`/`CMSG_RESUME_COMMS` handshake) is bypassed — the login path is
   the post-handshake `HandlePlayerLogin`.

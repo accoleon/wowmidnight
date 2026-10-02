@@ -270,7 +270,10 @@ processes() { cx 'ps -e -o comm= | grep -iE "^(Wow|Burralis|wineserver|sway|clie
 # The daemon prints one `ready` line and then serves /state/input.fifo; both the log and the fifo sit
 # in the slice's client-state dir, which compose binds at /state, so the host reads and writes them
 # directly.
-inputd_ready() { grep -q '^ready' "$SDIR/inputd.log" 2>/dev/null; }
+# The log's `ready` line is a *fact about the start*, not about now: /state is a persistent bind mount,
+# so a fifo (and that log) outlives the container it came from and a daemon that died leaves both
+# looking healthy.  Confirm the process too - a write nobody reads is not just lost, it blocks.
+inputd_ready() { grep -q '^ready' "$SDIR/inputd.log" 2>/dev/null && cx 'pgrep -x client-inputd' >/dev/null 2>&1; }
 inputd_state() { tail -1 "$SDIR/inputd.log" 2>/dev/null || printf 'no inputd log'; }
 
 # The pointer sequence goes straight into that fifo, from the host - no `docker exec` needed, because
@@ -289,8 +292,14 @@ input_click() { # input_click <x> <y> <left|middle|right>
     inputd_ready || die "client-inputd is not up ($(inputd_state)) - in the 'sway' mode it holds the
   seat's pointer capability, so a click cannot reach the game without it.  Recreate the client
   container: ./client.sh $slice restart"
+    # O_RDWR (`<>`), not `>`: opening a fifo for *write* blocks until a reader arrives, so if the
+    # daemon is gone (or the fifo is a leftover from an earlier container) the `>` form hangs here
+    # forever and the slice dies of its own cap.  This open always succeeds; the sequence is dropped
+    # instead, which `inputd_ready` above has already reported.
+    exec 9<>"$SDIR/input.fifo" || die "cannot open $SDIR/input.fifo"
     printf 'move_abs %s %s\nframe\nbutton %s 1\nframe\nsleep 60\nbutton %s 0\nframe\n' \
-        "$x" "$y" "$btn" "$btn" > "$SDIR/input.fifo"
+        "$x" "$y" "$btn" "$btn" >&9
+    exec 9>&-
     printf 'clicked %s,%s button %s\n' "$x" "$y" "$name"
 }
 

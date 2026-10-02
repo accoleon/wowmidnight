@@ -450,14 +450,18 @@ are in `docs/client-input-isolation.md`.
 | `wtype` | the slice's compositor | reaches the compositor, wrong keys for wine (above) - do not use for the game |
 | `wlrctl` | - | **retired**: a device per request cannot hold the capability wine binds against |
 
-**The caveat that is not a bug**: UI-*element* activation (Enter World / minimap / backpack clicks) was
-**not** observed working on the seatless seat in *either* state - seatless or with libinput present,
-with the held pointer or with `wlrctl` - so the failure is not a property of the seat (the absolute
-position the WoW UI hit-tests, as opposed to the relative motion the camera uses, was not isolated).
-Camera rotation is the measured *pointer* oracle, and the one measured *UI-click* oracle is item 321's
-Dungeon Finder flow (`queue-shot --role tank` → `CMSG_DF_JOIN … roles: 2`, which is why `click` is
-driven for that flow and not for character-select buttons); `enter-world` keeps its `key Return`
-fallback.  Run: `docs/history/client-seatless-input-2026-10-01.md`.
+**Clicks do activate UI on this seat; the in-world case is open.** The earlier reading — that UI-
+*element* activation (Enter World / minimap / backpack) was never observed here in *either* seat state
+— was refuted 2026-10-01: a click at the drawn Enter World rectangle's centre enters the world with no
+`key Return` fallback, and what that run *had* measured (five targets at the ambient frame delta) is a
+*state* a freshly put-up character list is in, not a property of the seat - the same clicks work after
+any world round trip. Camera rotation stays the cheap *pointer* oracle. The one `CMSG_DF_JOIN` this
+repo has came from the **X11** arm of item 321's slice (`docs/history/client-shot-speed-2026-10-01.md`:
+"X11 click/screenshot probing 253 s"), so the in-world UI on this X-free path - `queue-shot`'s Find
+Group - is item 326, and its single negative attempt is confounded: it ran while the fifo was
+unwritable and while `type` dropped the `(`/`)` of the driver's own panel-opening `/run` line (the
+skill has the recipe). Runs: `docs/history/client-seatless-input-2026-10-01.md`,
+`docs/history/xfree-client-acceptance-2026-10-01.md`.
 
 ##### Traps this mode added
 

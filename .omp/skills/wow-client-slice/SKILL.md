@@ -62,28 +62,46 @@ the libinput-present control 12.47 %; the same motion with no button held: 0.82 
 
 **`inputd ready` is the precondition for every input verb.** `client.sh` refuses `click`/`enter-world`
 (which write the fifo) and `key`/`type`/`addon dump` (keyinject) unless the daemon's log holds its one
-`ready` line - without the holder a click sequence goes into a fifo nobody reads and a sent key
-vanishes, and the failure is silent at the game end. The oracle is `inputd.log` in the slice's state
-dir (`./client.sh <name> status` prints `inputd : ready` or `NOT READY - <last line>`); a client whose
-seat is already dead must be recreated (`./client.sh <name> restart`), not sent more input.
+`ready` line **and** the process is still alive (`pgrep -x client-inputd` in the container) - without
+the holder a click sequence goes into a fifo nobody reads and a sent key vanishes, and the failure is
+silent at the game end. The log alone is not enough: `/state` is a persistent bind mount, so the fifo
+and the log outlive the container that made them, and a write into a fifo with no reader *blocks
+forever* (the drivers now open it `O_RDWR`, which never blocks). The oracle is `inputd.log` in the
+slice's state dir (`./client.sh <name> status` prints `inputd : ready` or `NOT READY - <last line>`); a
+client whose seat is already dead must be recreated (`./client.sh <name> restart`), not sent more input.
 
 **`click` does activate UI elements - but a freshly drawn screen is pointer-inert.** Measured
 2026-10-01 (slice `keyparens`): the drawn Enter World rectangle is **(525,622)-(760,672)** on the glue
 screen and `click 640 650` enters the world with **no** `key Return` fallback - the hit-test and the
-drawing agree. What does not work is the *state*: a character list the client has just put up ignores
-every click (buttons, list rows, arrows - all at the no-input ambient frame delta) while its own cursor
-sprite is still drawn exactly at the commanded point, and `key a`/`Escape` first does not change it.
-The same clicks work after **any world round trip** - log in via the `key Return` fallback, `/camp`
-out, and then a click enters the world. So a click that does nothing is not proof the coordinate is
-wrong; check the screen's state first (`./client.sh <name> shot`). `enter-world` therefore keeps its
+drawing agree, so on the glue screen the commanded point *is* the app's hit point. What does not work
+is the *state*: a character list the client has just put up ignores every click (buttons, list rows,
+arrows - all at the no-input ambient frame delta), and `key a`/`Escape` first does not change it. The
+same clicks work after **any world round trip** - log in via the `key Return` fallback, `/camp` out,
+and then a click enters the world. So a click that does nothing is not proof the coordinate is wrong;
+check the screen's state first (`./client.sh <name> shot`). `enter-world` therefore keeps its
 `key Return` fallback, and the camera drag stays the cheap *pointer* oracle
 (`docs/history/client-seatless-input-2026-10-01.md`, `docs/history/xfree-client-acceptance-2026-10-01.md`).
+A captured cursor sprite is **not** the app's cursor: a Wayland client supplies a cursor *surface*
+(`wl_pointer.set_cursor`) and the compositor draws it at the compositor's own pointer position, so
+`grim`'s sprite only restates where `client-inputd` put the pointer. The app-side oracle is the addon's
+`/wth` probes (`GetCursorPosition()`, `IsMouseOver()`).
 
-**In-world, the UI space is not the surface space.** The client's UI is **1365.33×768** while the
-surface is 1280×720 (ratio **0.9375**), and in-world `GetCursorPosition()` is *relative* and does not
-track `move_abs` - so to hit an in-world control, aim at where it is **drawn** (UI × 0.9375), not at its
-UI coordinate. A driver whose click coordinates were measured in UI units misses by ~6%. Frames
-parented to `UIParent` cannot be shown on the glue screen at all.
+**In the world the UI space is not the surface space - and the in-world case has not been cleanly
+tested.** The client's UI is **1365.33×768** against a 1280×720 surface (ratio **0.9375**), and in-world
+`GetCursorPosition()` is *relative* and does not track `move_abs`. That conversion is already
+implemented and self-reporting: the addon's `queue` probe prints every candidate frame as
+`screen=x1,y1-x2,y2 centre=..,.. factor=..` in the space `client.sh click` takes, plus `IsMouseOver()`
+and whether a callable `JoinLFG`/`OnClick` exists (`tools/client-testing/addons/WowTestHarness/
+Modules/LFG.lua`) - read its numbers instead of recomputing the factor by hand (slice `queuepath`
+measured the naive UI-unit reading 6.7% off: Find Group "at (409,528)" where `IsMouseOver()` was true
+at (383,495), exactly ×0.9375). The last in-world attempt proved nothing: `queue-shot` on the sway path
+(Find Group (383,496)) ran before **both** fixed defects - the unwritable fifo made every click a
+no-op, and `type` dropped the `(`/`)` of the driver's own panel-opening
+`lua '/run ... ToggleLFDParentFrame()'` - so the panel may never have opened. Retry the driver with the
+addon's reported centres (item 326) before concluding anything about in-world clicks; note too that item
+321's `CMSG_DF_JOIN` - the only join in this repo - came from that slice's **X11** arm
+(`docs/history/client-shot-speed-2026-10-01.md`: "X11 click/screenshot probing 253 s"), so it is not
+evidence about this path. Frames parented to `UIParent` cannot be shown on the glue screen at all.
 
 **`shot`/`record`/`click` gate on the geometry probe, and it passes here.** The gate (item 244) reads
 sway's own evidence: `border: "none"` plus a

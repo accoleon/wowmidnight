@@ -144,8 +144,15 @@ cx() {
 # pointer capability and replays it.  The coordinates are client-area, so the window must be exactly
 # 1280x720 at 0,0 (./client.sh <slice> geometry).
 click_at() { # click_at <x> <y>
-    [ -p "$SDIR/input.fifo" ] || die "no input fifo at $SDIR/input.fifo - client-inputd is not up (is this slice in 'sway' mode with its client container running?)"
-    printf 'move_abs %s %s\nframe\nbutton 272 1\nframe\nsleep 60\nbutton 272 0\nframe\n' "$1" "$2" > "$SDIR/input.fifo"
+    # `-p` alone is not a readiness check: /state is a persistent bind mount, so the fifo (and the
+    # `ready` line in inputd.log) outlive the container, and a write into a fifo nobody reads blocks
+    # *forever* - which burns a slice's whole cap.  Ask the container for the process, and open
+    # O_RDWR (`<>`, never blocks) instead of `>` (blocks until a reader arrives).
+    cx 'pgrep -x client-inputd' >/dev/null 2>&1 \
+        || die "client-inputd is not running in $CONTAINER - it holds the seat's pointer capability, so a click cannot reach the game (is this slice in 'sway' mode with its client up?)"
+    exec 9<>"$SDIR/input.fifo" || die "cannot open $SDIR/input.fifo"
+    printf 'move_abs %s %s\nframe\nbutton 272 1\nframe\nsleep 60\nbutton 272 0\nframe\n' "$1" "$2" >&9
+    exec 9>&-
 }
 
 # The whole output *is* the client: grim speaks wlr-screencopy and the game window is its only toplevel.

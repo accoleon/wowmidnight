@@ -28,7 +28,10 @@ rule, no `input` group, no `seatd`, no uinput - and `AGENTS.md` rule 5 now says 
 (`fuser -v /dev/input/event*` -> "does not exist"); no `input` group; no `seatd`; no X process;
 `DISPLAY` empty. On the host, `fuser -v /dev/input/event*` found **no holder** while the slice ran.
 `geometry` -> `verdict: exact` (1280x720 at 0,0, `border none`, no decorations); a screenshot was
-readable; `watch` opened the inert live view; `display headless` died with the replacement named.
+readable; `watch` opened the inert live view - verified as a *stream* (ffprobe over the FIFO:
+matroska/webm, h264 1280x720) and as two processes that start and stop together, not as the host
+player's decoded output, which was not separately observed; `display headless` died with the
+replacement named.
 
 **Input: delivery proven, and two defects found.** Motion and buttons reach wine - a `WAYLAND_DEBUG=1`
 trace shows `wl_pointer.motion` with the commanded coordinates and `wl_pointer.button`, and the client
@@ -69,7 +72,8 @@ while a click at (680,380), *outside* it, changed the selected character (19.7% 
 another at (1100,432) changed it again; in-world, Find Group at (383,496) sent no `CMSG_DF_JOIN` and a
 1.5 s action-bar hover produced a 0 px tooltip region. Both pointer *placements* were tried: the shipped
 `move_abs` and a relative-motion emulation (`move -100000 -100000` to clamp into the corner, then
-`move <x> <y>`); the client's own cursor lands exactly on the target with either. So the open question is
+`move <x> <y>`); with either, the compositor draws the client's cursor *surface* at the commanded point
+(which says nothing about the app's own cursor - see the trap below). So the open question looked like
 the coordinate space - the drawn rectangle and the hit-test disagree (a CEF-rendered overlay with its own
 origin or scale), or the driver's documented 1280x720 defaults are stale for this client's UI scale.
 Until it is settled, the LFG family's click oracles (items 243/321/322) cannot be re-run on the X-free
@@ -80,10 +84,22 @@ works.
 activate the drawn button, and what failed was the screen's state. The measurements above stand; the
 conclusion drawn from them does not.*
 
+*And the in-world negative in the paragraph above - Find Group at (383,496), no `CMSG_DF_JOIN` - carries
+no information either, because it was taken before **both** defects were fixed: the fifo was
+`root:root 0600` (so that click ran with `Permission denied`), and `type` dropped every `(`/`)` (so the
+driver's own `lua '/run if not PVEFrame:IsShown() then ToggleLFDParentFrame() end'` -
+`tools/client-testing/lfg-queue-shot.sh:169`, its first action - never opened the panel, and the click
+went into the world). Item 326 owns the retry, with the addon's `screen=`/`centre=`/`IsMouseOver()`
+report as the coordinate oracle rather than this file's hand-measured defaults. Nor is item 321's
+`CMSG_DF_JOIN` a counter-oracle for this path: that slice's LFG arm is booked as X11 probing
+(`docs/history/client-shot-speed-2026-10-01.md:21`, "X11 click/screenshot probing 253 s").*
+
 Two traps worth knowing:
 
-* `grim` never requests the overlay cursor, so a captured frame shows the **client's own** cursor, not
-  sway's - which is exactly what makes it a usable oracle for where the game thinks the pointer is.
+* A captured cursor sprite is **not** the app's cursor. A Wayland client supplies a cursor *surface*
+  (`wl_pointer.set_cursor`) and the compositor draws it wherever the compositor's pointer is, so the
+  sprite only restates where the injection put the pointer; the app-side oracle is the addon's
+  (`GetCursorPosition()`, `IsMouseOver()`).
 * `client.sh <slice> key k:42 k:10` is **two taps**, not a chord: each argument is one key. The chord
   form is `key shift+9` (inside one `keyinject` invocation that is `k:42+k:10`).
 
@@ -117,12 +133,15 @@ first.
 
 The same run also measured the coordinate spaces, which is what the in-world case was really missing:
 the client's UI is **1365.33x768** against a **1280x720** surface (ratio **0.9375**), and in-world
-`GetCursorPosition()` is *relative* and does not track `move_abs` - so an in-world control has to be
-aimed at where it is *drawn* (UI x 0.9375), and a driver whose coordinates were measured in UI units
-misses by ~6%. Addon frames parented to `UIParent` cannot be shown on the glue screen at all. Item 326
-is therefore narrowed to the in-world UI (the LFG panel), which has not yet been driven successfully;
-the glue-screen click is proven, `enter-world`'s fallback is unaffected, and the camera drag remains
-the cheap pointer oracle.
+`GetCursorPosition()` is *relative* and does not track `move_abs`. That conversion already exists in
+the addon: `LFG.lua`'s `queue` probe prints each candidate frame as `screen=x1,y1-x2,y2 centre=..,.. 
+factor=..` in the space `client.sh click` takes, plus `IsMouseOver()` and whether a callable
+`JoinLFG`/`OnClick` exists (`:596-604` records the slice `queuepath` measurement: the naive UI-unit
+reading named Find Group "at (409,528)" where `IsMouseOver()` was true at (383,495), exactly x0.9375) -
+so the in-world arm should read those numbers, not a hand-computed factor. Addon frames parented to
+`UIParent` cannot be shown on the glue screen at all. Item 326 is therefore narrowed to the in-world UI
+(the LFG panel), which has never been driven on this path with both defects fixed; the glue-screen click
+is proven, `enter-world`'s fallback is unaffected, and the camera drag remains the cheap pointer oracle.
 
 ## Item 323's residual live observations (item 327)
 
