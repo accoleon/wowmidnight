@@ -1,19 +1,15 @@
 /**
  * wow_roadmap - the roadmap item index, answered by the ONE implementation.
  *
- * `ROADMAP.md` and `ROADMAP-done.md` are no longer the record. `roadmap/items.jsonl` is the master
- * (one JSON record per item: a closed `lifecycle` enum, an orthogonal `verified` flag, an explicit
- * `rank`), and only the sentinel-marked regions of the two markdown files are generated from it. That
- * exists so the answer to "show me the open items" is the *same table every time*: before it, 68 rows
- * carried 22 free-text status spellings, the id column held annotations and duplicates, six rows broke
- * their own table with an unescaped `|`, and 36 rows were already delivered but still in the open index.
+ * `roadmap/items.jsonl` is the master (one JSON record per item: a closed `lifecycle` enum, an
+ * orthogonal `verified` flag, an explicit `rank`); only the sentinel-marked regions of `ROADMAP.md` and
+ * `ROADMAP-done.md` are generated from it, so "show me the open items" is the *same table every time*.
  *
- * `tools/roadmap/roadmap` is the ONE implementation (`list`, `show`, `done`, `check`, `render`,
- * `next-id`, `stats`); this tool shells out to it, so the model, a `check` in CI and any script read the
- * same answer. Two slices of live usage: `list` for "what is open, ranked" (default: actionable =
- * open + partial, in `rank` order), and `done <key> --evidence "…"` to retire an item - which removes
- * the row from the open index and appends the delivered record in one operation, then re-renders and
- * re-checks. `docs/roadmap-format.md` is the full vocabulary contract.
+ * `tools/roadmap/roadmap` is the ONE implementation; this tool shells out to it, so the model, the
+ * pre-commit gate and any script read the same answer. Reading is token-priced: `list` defaults to
+ * `--brief` (the four short columns) and `--json` is a compact projection (`--json --fields all` is the
+ * whole record), while `search <regex>` and `ids` answer "where is it" and "what exists" without prose.
+ * `docs/roadmap-format.md` is the full vocabulary contract.
  *
  * Exit 1 is a legitimate answer from `check` (findings, not a tool failure) and is returned, not thrown.
  * Exit 2 (usage / master unreadable) and 3 (a sentinel region is missing) throw.
@@ -23,26 +19,36 @@ import type { CustomToolFactory } from "@oh-my-pi/pi-coding-agent";
 
 const CLI = "tools/roadmap/roadmap";
 
+// The commands whose output is a record projection (`--fields` / `--width`). `ids` is already the
+// cheapest index and `--brief` applies only where a `delivered` column is dropped.
+const PROJECTING: Record<string, true> = { list: true, search: true, show: true };
+const BRIEFABLE: Record<string, true> = { list: true, search: true };
+
 const factory: CustomToolFactory = (pi) => ({
   name: "wow_roadmap",
   label: "WoW roadmap",
   description:
     "The roadmap item index, from the ONE implementation (`tools/roadmap/roadmap`, master " +
     "`roadmap/items.jsonl`). Ops: `list` (default: the actionable items - lifecycle open + partial - " +
-    "ranked, printed as the fixed 5-column table; `--all` adds parked/deferred, `--status` takes any " +
-    "lifecycle subset, `--limit`, `--json`) · `show <key>` (one record, all fields) · `done <key> " +
+    "ranked; the four short columns unless `brief:false`; `--all` adds parked/deferred, `--status` any " +
+    "lifecycle subset, `--limit`, `--json`) · `search <pattern>` (regex over key/id/what/delivered/" +
+    "artifact, across ALL regions, so a delivered item is findable) · `ids` (key, id, lifecycle - one " +
+    "line each, the cheapest complete index) · `show <key>` (one record) · `done <key> " +
     "--evidence \"verbatim excerpt\" [--date YYYY-MM-DD] [--artifact \"patch 0253\"] [--verified yes]` " +
     "(marks an item delivered: the row leaves the open index and joins the delivered index, then the " +
     "regions re-render and re-check; --evidence is required) · `check` (validate the master AND that the " +
     "generated regions match it; exit 1 = findings) · `render` (rewrite the sentinel regions; `--check` " +
-    "verifies only) · `next-id` · `stats`. Vocabulary (lifecycle enum, verified flag, columns) is " +
-    "`docs/roadmap-format.md`; the enums are closed, so an item can never take a new free-text status.",
+    "verifies only) · `next-id` · `stats`. Output control: `fields` projection (`all` = the default set), " +
+    "`width`/`full` cell cap; `json` is a compact projection unless `fields:\"all\"`. Vocabulary " +
+    "(lifecycle enum, verified flag, columns) is `docs/roadmap-format.md`; the enums are closed, so an " +
+    "item can never take a new free-text status.",
   loadMode: "discoverable",
   parameters: pi.zod.object({
     command: pi.zod
-      .enum(["list", "show", "done", "check", "render", "next-id", "stats"])
+      .enum(["list", "search", "ids", "show", "done", "check", "render", "next-id", "stats"])
       .describe(
-        "list: the ranked actionable items (open + partial) · show: one record by key/id/number · " +
+        "list: the ranked actionable items (open + partial) · search: a regex over all regions · " +
+          "ids: key/id/lifecycle, one line per record · show: one record by key/id/number · " +
           "done: retire an item (needs --evidence) · check: validate master + regions (exit 1 = findings) · " +
           "render: regenerate the regions from the master · next-id · stats",
       ),
@@ -50,19 +56,40 @@ const factory: CustomToolFactory = (pi) => ({
       .string()
       .optional()
       .describe("show/done: the item key (`234-first-half`), id, or number. Ambiguous ids print the keys."),
+    pattern: pi.zod
+      .string()
+      .optional()
+      .describe("search: case-insensitive regex over key/id/what/delivered/artifact (all regions)"),
     status: pi.zod
       .string()
       .optional()
       .describe(
-        "list: comma-separated lifecycles to include - open, partial, blocked, parked, deferred, " +
+        "list/search/ids: comma-separated lifecycles - open, partial, blocked, parked, deferred, " +
           "delivered, closed, gap (overrides the default open + partial)",
       ),
-    all: pi.zod.boolean().optional().describe("list: every non-delivered item (adds parked + deferred)"),
+    all: pi.zod.boolean().optional().describe("list/search: every non-delivered item (adds parked + deferred)"),
     part: pi.zod
       .enum(["open", "deferred", "done", "all"])
       .optional()
-      .describe("list: restrict to one region (default all)"),
-    limit: pi.zod.number().optional().describe("list: keep the first N after ranking"),
+      .describe("list/search: restrict to one region (default all)"),
+    limit: pi.zod.number().optional().describe("list/search/ids: keep the first N after ranking"),
+    brief: pi.zod
+      .boolean()
+      .optional()
+      .describe(
+        "list/search: the four short columns (#, status, what, L) - already the default here, the " +
+          "token-cheap view; `false` prints the full cells",
+      ),
+    fields: pi.zod
+      .string()
+      .optional()
+      .describe(
+        "list/search/show: comma-separated columns to project (`id,status,what,delivered,L`; `all` = the " +
+          "default set). A bad name is a usage error",
+      ),
+    width: pi.zod.number().optional().describe("list/search/show: cap each cell at N characters (0 = no cap)"),
+    full: pi.zod.boolean().optional().describe("list/search/show: no cell cap (same as width 0)"),
+    quiet: pi.zod.boolean().optional().describe("check: drop the warning block (findings still print)"),
     evidence: pi.zod
       .string()
       .optional()
@@ -83,8 +110,29 @@ const factory: CustomToolFactory = (pi) => ({
     const args: string[] = [params.command];
     if (params.json) args.push("--json");
     if (params.root) args.push("--root", params.root);
+    // Reading commands share the output controls; the model gets the cheap view unless it asks.
+    if (PROJECTING[params.command] === true) {
+      if (params.fields) args.push("--fields", params.fields);
+      else if (params.brief !== false && BRIEFABLE[params.command] === true) args.push("--brief");
+      if (params.full) args.push("--full");
+      else if (params.width !== undefined) args.push("--width", String(params.width));
+    }
     switch (params.command) {
       case "list":
+        if (params.status) args.push("--status", params.status);
+        if (params.all) args.push("--all");
+        if (params.part) args.push("--part", params.part);
+        if (params.limit !== undefined) args.push("--limit", String(params.limit));
+        break;
+      case "search":
+        if (!params.pattern) throw new Error("wow_roadmap search: `pattern` is required");
+        args.push(params.pattern);
+        if (params.status) args.push("--status", params.status);
+        if (params.all) args.push("--all");
+        if (params.part) args.push("--part", params.part);
+        if (params.limit !== undefined) args.push("--limit", String(params.limit));
+        break;
+      case "ids":
         if (params.status) args.push("--status", params.status);
         if (params.all) args.push("--all");
         if (params.part) args.push("--part", params.part);
@@ -94,6 +142,9 @@ const factory: CustomToolFactory = (pi) => ({
       case "done":
         if (!params.key) throw new Error(`wow_roadmap ${params.command}: \`key\` is required`);
         args.push(params.key);
+        break;
+      case "check":
+        if (params.quiet) args.push("--quiet");
         break;
     }
     if (params.command === "done") {

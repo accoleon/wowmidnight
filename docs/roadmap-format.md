@@ -9,7 +9,7 @@ table the repo shows is rendered from those records by `tools/roadmap/roadmap`.
 | `roadmap/items.jsonl` | **the master** — one JSON record per line; the only thing to edit |
 | `ROADMAP.md` | `roadmap:open` + `roadmap:deferred` regions are **generated**; the rest is hand-authored prose |
 | `ROADMAP-done.md` | the `roadmap:done` region is **generated**; the rest is hand-authored prose |
-| `tools/roadmap/roadmap` | the one implementation: `list`, `show`, `done`, `check`, `render`, `next-id`, `stats` |
+| `tools/roadmap/roadmap` | the one implementation: `list`, `search`, `ids`, `show`, `done`, `check`, `render`, `next-id`, `stats` |
 | `wow_roadmap` (`.omp/tools/wow_roadmap.ts`) | the omp device that shells out to that CLI |
 
 A generated region is delimited by `<!-- BEGIN roadmap:<name> … -->` / `<!-- END roadmap:<name> -->`.
@@ -31,11 +31,28 @@ overwrites it. Edit the master, then `roadmap render`.
 | `what` | string | open regions: what is left to do |
 | `delivered` | string | open regions: what shipped so far · done region: the delivered excerpt |
 | `artifact` | string | the thing that carries it (patch/branch/SQL/slice), or `—` |
-| `pointer` | string | `L<n>` into the frozen verbatim archive, or `—` |
+| `pointer` | string | `L<n>` / `D<n>`: line n of the frozen **open** / **delivered** archive, or `—` |
 | `date` | string / null | `YYYY-MM-DD`; required on a `roadmap done`, informational otherwise |
 
 `key` is the address. `id`/`num` are what prose says and may repeat across records (the legacy really
 does number two different `178` rows); `roadmap done 178` refuses an ambiguous id and prints the keys.
+
+## `pointer` — the frozen archives
+
+The two pre-master markdown files are kept verbatim and addressable by line:
+
+| token | file | what it was |
+|---|---|---|
+| `L<n>` | `docs/history/roadmap-verbatim-2026-09-30.md` | the open index (`ROADMAP.md`) |
+| `D<n>` | `docs/history/roadmap-done-verbatim-2026-09-30.md` | the delivered index (`ROADMAP-done.md`) |
+| `—` | — | no archived line (every record minted after the seed) |
+
+`check` resolves a pointer **where its archive is present**: the line must exist, and it must name the item
+— its own table row, or a number of it in backticks, because a line of the archives' decision prose names
+several items. The seed's bare `L<n>` values were line numbers of the *delivered* archive for 206 of the
+251 they annotated; they were disambiguated on 2026-10-02 (item 199's re-points and the two that named
+nothing anywhere became `—` are in that day's diff). A tree without the archives (a slice worktree, the
+fixtures) validates the token's shape only — the same "not gated" stance as a tree with no master.
 
 ## `lifecycle` — the closed set
 
@@ -88,11 +105,27 @@ Rules that hold for every row, asserted by `roadmap check`:
 * empty `delivered` / `artifact` / `pointer` render as `—`;
 * regions are ordered by `rank`; `roadmap list` prints the same five columns, ranked.
 
-## `roadmap list` defaults
+## Reading the index
 
-Default output is the **actionable** set: `lifecycle ∈ {open, partial}`, ranked by `rank`. `--all` adds
-`parked` and `deferred`; `--status` takes an explicit list; `--part` restricts to a region; `--json`
-emits the machine form (`framework`-style consumers read this).
+`list` (the default command) prints the **actionable** set: `lifecycle ∈ {open, partial}`, ranked by
+`rank`. `--all` adds `parked` and `deferred`; `--status` takes an explicit list; `--part` restricts to a
+region; `--limit N` keeps the first N.
+
+| command | what it answers |
+|---|---|
+| `list` | the ranked actionable items (the fixed five-column table) |
+| `search <regex>` | every record whose `key` / `id` / `what` / `delivered` / `artifact` matches, **across all regions** — a delivered item stays findable without reading `items.jsonl`. Its table is the open-index shape, so a done row's `what is left` cell is `—` |
+| `ids` | `key`, `id`, `lifecycle`, one line per record (~18 B a row) — the cheapest complete index |
+| `show <key>` | one record, every field |
+
+All four take the same output controls: `--fields a,b,c` projects columns (names are the record fields;
+`--fields all` is the default set), `--brief` is the four short columns (`#`, `status`, `what`, `L`),
+`--width N` caps each cell at N characters with a trailing `…` (`0` / `--full` disables the cap; tables
+default to 120, `show` is uncapped). `--json` is the **compact projection** (`key`, `id`, `lifecycle`,
+`verified`, `rank`, `region`) — `--json --fields all` is the whole record — so a consumer that only ranks
+and filters never carries the prose. `check --quiet` keeps the exit code and the findings but drops the
+warning block. A bad field name, a negative `--width` / `--limit` and a bad `search` regex are usage
+errors (exit `2`).
 
 ## Marking an item done
 
@@ -114,7 +147,9 @@ sentinel is missing):
 
 * a `lifecycle`/`verified` outside the closed set;
 * a duplicate `key`, a non-slug key, a duplicate `rank` within a region;
-* a malformed `pointer`, a newline inside a field;
+* a `pointer` not shaped `L<n>` / `D<n>` / `—`, one its archive cannot resolve (a line past the end of the
+  file, or a line that does not name the item — both only where that archive is present), a newline inside
+  a field;
 * a terminal record with no `delivered` excerpt, or a bad `date`;
 * an open-side record with no `what`;
 * a generated region that differs byte-for-byte from what `render` would write.

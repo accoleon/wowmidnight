@@ -22,14 +22,32 @@ The rendered status cell is the lifecycle word, plus `` v`` (ASCII) when verifie
 
 Commands:
 
-  list      the ranked open items (default: lifecycle open + partial), a fixed 5-column table
-  show      one record, all fields
+  list      the ranked open items (default: lifecycle open + partial); every cell is capped at
+            --width characters (default 120) so the table stays an index - `show` carries the text
+  search    every record whose key/id/what/delivered/artifact matches a regex, across ALL regions
+  show      one record, all fields (or --fields a,b; no cell cap unless --width is given)
+  ids       one line per record: key, id, lifecycle - the cheapest complete index
   done      move a record to the delivered index (removes it from the open index) and re-render
   check     validate the master and the generated regions (exit 1 on findings)
   render    rewrite the generated regions from the master
   next-id   the next free item number
   stats     counts per region/lifecycle
   import-legacy   one-time seed of the master from the pre-master markdown (refuses if the master exists)
+
+Display. `--fields a,b` projects columns - id, key, status, lifecycle, region, num, rank, verified,
+note, qualifier, what, delivered, artifact, L, date (aliases: `#` = id, `pointer` = L); `--fields all`
+is every column. `--brief` = `--fields id,status,what,L`. `--width N` caps each cell at N characters
+(0 = no cap), `--full` = `--width 0`. `--json` in `list`/`search` defaults to a compact projection
+(key, id, lifecycle, verified, rank, region) with `--fields all` for every record field; `show --json`
+keeps every field. So the cheap reads are `list --brief`, `list --fields id,status,L`, `ids`, and
+`search <re> --brief`, while `show <key> --fields what` is the one-record view.
+
+Pointers. `L<n>` is line n of `docs/history/roadmap-verbatim-2026-09-30.md` (the frozen open index) and
+`D<n>` line n of `docs/history/roadmap-done-verbatim-2026-09-30.md` (the frozen delivered index) - the
+pre-master `ROADMAP.md` / `ROADMAP-done.md`. `check` resolves each one where its archive is present: the
+line must exist and must name the item (its own row, or a backticked mention - a decision-prose line names
+several items). `show` prints the archive beside the token. A tree without the archives checks the
+pointer's shape only, so the slices and the fixtures are not gated on them.
 
 Exit codes: 0 ok, 1 check found findings, 2 usage / master unreadable, 3 cannot render (region missing).
 """
@@ -154,6 +172,130 @@ def slugify(text):
     return s or "item"
 
 
+# ---------------------------------------------------------------- display
+#
+# One column map serves the table, `--fields` and `--json`, so a projection cannot drift from the
+# table it projects. Cells are capped by `--width` (default 120) in `list`/`search` only: those are
+# indexes, and the full text lives in `show` (uncapped) and in the `L<n>` archive. The rendered
+# regions of ROADMAP.md / ROADMAP-done.md are NOT capped - `render_region` writes the stored text.
+COLUMNS = {
+    "id":        ("#", lambda r: r["id"]),
+    "key":       ("key", lambda r: key_of(r)),
+    "status":    ("status", lambda r: status_cell(r)),
+    "lifecycle": ("lifecycle", lambda r: r["lifecycle"]),
+    "region":    ("region", lambda r: region_of(r)),
+    "num":       ("num", lambda r: r["num"]),
+    "rank":      ("rank", lambda r: r["rank"]),
+    "verified":  ("verified", lambda r: r["verified"]),
+    "note":      ("note", lambda r: r["note"]),
+    "qualifier": ("qualifier", lambda r: r["qualifier"]),
+    "what":      ("what is left", lambda r: r["what"]),
+    "delivered": ("delivered so far", lambda r: r["delivered"]),
+    "artifact":  ("artifact", lambda r: r["artifact"]),
+    "L":         ("L", lambda r: r["pointer"]),
+    "date":      ("date", lambda r: r["date"]),
+}
+COLUMN_ALIASES = {"#": "id", "pointer": "L", "ptr": "L"}
+DEFAULT_COLUMNS = ("id", "status", "what", "delivered", "L")
+BRIEF_COLUMNS = ("id", "status", "what", "L")
+DEFAULT_WIDTH = 120
+JSON_DEFAULT_COLUMNS = ("key", "id", "lifecycle", "verified", "rank", "region")
+SEARCH_FIELDS = ("key", "id", "what", "delivered", "artifact")
+# What a `pointer` addresses: `L<n>` = line n of the open index's archive, `D<n>` = line n of the
+# delivered index's archive. Both are the pre-master markdown, frozen at the seed.
+ARCHIVE_REL = {
+    "L": "docs/history/roadmap-verbatim-2026-09-30.md",
+    "D": "docs/history/roadmap-done-verbatim-2026-09-30.md",
+}
+
+
+def column_list():
+    names = list(COLUMNS)
+    return ", ".join(names) + " (aliases: " + ", ".join(COLUMN_ALIASES) + ")"
+
+
+def parse_columns(spec, default):
+    """`--fields` -> column names. Empty/absent -> `default`; `all` -> `default` too (the full set)."""
+    if not spec or not spec.strip():
+        return list(default)
+    names = []
+    for raw in spec.split(","):
+        name = COLUMN_ALIASES.get(raw.strip(), raw.strip())
+        if not name:
+            continue
+        if name == "all":
+            return list(default)
+        if name not in COLUMNS:
+            raise UsageError(f"unknown field {raw.strip()!r}; choose from {column_list()}")
+        if name not in names:
+            names.append(name)
+    return names or list(default)
+
+
+def cell_text(rec, name, width):
+    val = COLUMNS[name][1](rec)
+    if val is None or (isinstance(val, str) and not val.strip()):
+        return "—"
+    text = str(val)
+    if width and len(text) > width:
+        text = text[:width].rstrip() + "…"
+    return text
+
+
+def table_lines(recs, cols, width):
+    out = ["| " + " | ".join(COLUMNS[c][0] for c in cols) + " |",
+           "|" + "|".join("---" for _ in cols) + "|"]
+    for r in recs:
+        out.append("| " + " | ".join(escape_cell(cell_text(r, c, width)) for c in cols) + " |")
+    return out
+
+
+def resolve_width(args, default=DEFAULT_WIDTH):
+    if getattr(args, "full", False):
+        return 0
+    w = getattr(args, "width", None)
+    if w is None:
+        return default
+    if w < 0:
+        raise UsageError("--width must be >= 0 (0 = no cap)")
+    return w
+
+
+def record_columns(args, default=DEFAULT_COLUMNS):
+    if getattr(args, "brief", False) and not getattr(args, "fields", None):
+        return list(BRIEF_COLUMNS)
+    return parse_columns(getattr(args, "fields", None), default)
+
+
+def emit_table(recs, args, label, default=DEFAULT_COLUMNS):
+    cols = record_columns(args, default)   # resolve before the label: a bad --fields must not half-print
+    width = resolve_width(args)
+    say(label)
+    for line in table_lines(recs, cols, width):
+        say(line)
+
+
+def json_all(rec, with_key=False):
+    """The record shape `--json` has always printed (every field), not a projection."""
+    out = {k: rec.get(k) for k in FIELDS}
+    out["region"] = region_of(rec)
+    if with_key:
+        out["key"] = key_of(rec)
+    return out
+
+
+def emit_json(recs, args, default_columns, legacy):
+    """`--fields a,b` projects; `--fields all` and (when default_columns is None) no `--fields` use
+    `legacy`, the every-field record shape."""
+    spec = (getattr(args, "fields", None) or "").strip()
+    if spec == "all" or (not spec and default_columns is None):
+        print(json.dumps([legacy(r) for r in recs], ensure_ascii=False, indent=2))
+        return
+    cols = parse_columns(spec, default_columns)
+    print(json.dumps([{c: COLUMNS[c][1](r) for c in cols} for r in recs],
+                     ensure_ascii=False, indent=2))
+
+
 def master_path(root):
     return os.path.join(root, MASTER_REL)
 
@@ -273,9 +415,50 @@ def apply_render(root, records, check_only=False):
 
 # ---------------------------------------------------------------- check
 
-def check_records(records):
+def pointer_numbers(rec):
+    """The numbers that address a record: `num` plus the leading number run of `id` - never a date inside
+    a parenthetical annotation, which would match far too much archive prose."""
+    numbers = set()
+    if isinstance(rec.get("num"), int):
+        numbers.add(rec["num"])
+    numbers |= {int(n) for n in re.findall(r"\d+", str(rec.get("id") or "").split("(")[0])}
+    return numbers
+
+
+def pointer_names(line, numbers):
+    """True when the archive `line` addresses the item: it is the item's own table row, or it names one of
+    its numbers in backticks (the legacy pointers point at both)."""
+    m = re.match(r"\|\s*(\d+)(?:\s*/\s*(\d+))?\s*\|", line.strip())
+    if m:
+        row = {int(m.group(1))} | ({int(m.group(2))} if m.group(2) else set())
+        if row & numbers:
+            return True
+    return any(re.search(rf"`{n}`", line) for n in numbers)
+
+
+def pointer_target(pointer):
+    """`L190` -> the archive path it addresses, else None."""
+    m = re.fullmatch(r"([LD])\d+", str(pointer or ""))
+    return ARCHIVE_REL[m.group(1)] if m else None
+
+
+def load_archives(root):
+    """The files a pointer can address, keyed by prefix: {prefix: (rel, lines)}. Only those present - a
+    tree without them (a slice worktree, the fixtures) validates the pointer's shape alone."""
+    archives = {}
+    for prefix, rel in ARCHIVE_REL.items():
+        try:
+            with open(os.path.join(root, rel), encoding="utf-8") as fh:
+                archives[prefix] = (rel, fh.read().split("\n"))
+        except OSError:
+            pass
+    return archives
+
+
+def check_records(records, archives=None):
     """Return (findings, warnings); findings fail `check`, warnings do not."""
     findings, warnings = [], []
+    archives = archives or {}
     seen_key = {}
     seen_rank = {}
     for rec in records:
@@ -301,9 +484,18 @@ def check_records(records):
         seen_rank[rk] = True
         if not isinstance(rec.get("rank"), int):
             findings.append(f"item {label}: rank must be an integer")
-        ptr = rec.get("pointer") or "—"
-        if ptr not in ("—", "-") and not re.fullmatch(r"L\d+", ptr):
-            findings.append(f"item {label}: pointer {ptr!r} must be L<digits> or —")
+        ptr = str(rec.get("pointer") or "—")
+        if ptr not in ("—", "-", ""):
+            pm = re.fullmatch(r"([LD])(\d+)", ptr)
+            if not pm:
+                findings.append(f"item {label}: pointer {ptr!r} must be L<digits>, D<digits> or —")
+            elif pm.group(1) in archives:
+                rel, lines = archives[pm.group(1)]
+                n = int(pm.group(2))
+                if not 1 <= n <= len(lines):
+                    findings.append(f"item {label}: pointer {ptr} is past the end of {rel} ({len(lines)} lines)")
+                elif not pointer_names(lines[n - 1], pointer_numbers(rec)):
+                    findings.append(f"item {label}: pointer {ptr} ({rel}) does not name the item")
         for f in FIELDS:
             if isinstance(rec.get(f), str) and "\n" in rec[f]:
                 findings.append(f"item {label}: field {f} contains a newline")
@@ -336,43 +528,77 @@ def match_records(records, want):
 
 def cmd_list(args):
     records = load_master(_root)
-    if args.status:
+    recs = select_records(records, args)
+    if args.json:
+        emit_json(recs, args, JSON_DEFAULT_COLUMNS, lambda r: json_all(r, with_key=True))
+        return EXIT_OK
+    if not recs:
+        say("(no items)")
+        return EXIT_OK
+    emit_table(recs, args,
+               f"{len(recs)} open item(s), ranked (lifecycle: open + partial unless overridden)")
+    say("")
+    say("detail: `roadmap show <#>`   ·   vocabulary: docs/roadmap-format.md")
+    return EXIT_OK
+
+
+def select_records(records, args, default=("open", "partial")):
+    """The shared row filter: --status, else --all, else `default`; then --part, then --limit."""
+    if getattr(args, "status", None):
         want = [s.strip() for s in args.status.split(",") if s.strip()]
         for s in want:
             if s not in LIFECYCLES:
                 raise UsageError(f"unknown lifecycle {s!r}; choose from {', '.join(LIFECYCLES)}")
         recs = [r for r in records if r["lifecycle"] in want]
-    elif args.all:
+    elif getattr(args, "all", False):
         recs = [r for r in records if region_of(r) != "done"]
     else:
-        recs = [r for r in records if r["lifecycle"] in ("open", "partial")]
-    if args.part and args.part != "all":
-        recs = [r for r in recs if region_of(r) == args.part]
+        recs = [r for r in records if r["lifecycle"] in default]
+    part = getattr(args, "part", None)
+    if part and part != "all":
+        recs = [r for r in recs if region_of(r) == part]
     recs.sort(key=lambda r: (REGION_ORDER[region_of(r)], r["rank"]))
-    if args.limit:
-        recs = recs[: args.limit]
+    limit = getattr(args, "limit", None)
+    if limit is not None:
+        if limit < 0:
+            raise UsageError("--limit must be >= 0")
+        recs = recs[:limit]
+    return recs
+
+
+def cmd_search(args):
+    """Every record whose key/id/what/delivered/artifact matches - ALL regions, so a delivered item is
+    findable too. The alternative this replaces was dumping the table, or grepping items.jsonl (whose
+    every hit is a whole record, mean 419 B, up to 3.7 KB)."""
+    records = load_master(_root)
+    try:
+        rx = re.compile(args.pattern, re.IGNORECASE)
+    except re.error as exc:
+        raise UsageError(f"bad regex {args.pattern!r}: {exc}")
+    recs = select_records(records, args, default=tuple(LIFECYCLES))
+    hits = [r for r in recs if any(rx.search(str(r.get(f) or "")) for f in SEARCH_FIELDS)]
     if args.json:
-        print(json.dumps([{k: r[k] for k in FIELDS} | {"key": slugify(r["id"]),
-                                                       "region": region_of(r)} for r in recs],
-                         ensure_ascii=False, indent=2))
+        emit_json(hits, args, JSON_DEFAULT_COLUMNS, lambda r: json_all(r, with_key=True))
         return EXIT_OK
-    if not recs:
+    label = f"{len(hits)} match(es) for /{args.pattern}/"
+    if not hits:
+        say(label)
         say("(no items)")
         return EXIT_OK
-    cols = REGIONS["open"][1]
-    say(f"{len(recs)} open item(s), ranked (lifecycle: open + partial unless overridden)")
-    say("| # | status | what is left | delivered so far | L |")
-    say("|---|---|---|---|---|")
+    emit_table(hits, args, label)
+    return EXIT_OK
+
+
+def cmd_ids(args):
+    """key, id, lifecycle - one line per record (the cheapest complete index)."""
+    records = load_master(_root)
+    recs = select_records(records, args, default=tuple(LIFECYCLES))
+    if args.json:
+        print(json.dumps([{"key": key_of(r), "id": r["id"], "lifecycle": r["lifecycle"],
+                           "verified": r["verified"]} for r in recs], ensure_ascii=False, indent=2))
+        return EXIT_OK
     for r in recs:
-        cells = []
-        for _, src in cols:
-            val = status_cell(r) if src == "_status" else r.get(src, "")
-            if src in ("delivered", "artifact", "pointer") and not str(val).strip():
-                val = "—"
-            cells.append(escape_cell(val))
-        say("| " + " | ".join(cells) + " |")
-    say("")
-    say("detail: `roadmap show <#>`   ·   vocabulary: docs/roadmap-format.md")
+        say(f"{key_of(r)}\t{r['id']}\t{r['lifecycle']}")
     return EXIT_OK
 
 
@@ -383,20 +609,27 @@ def cmd_show(args):
     if not hits:
         die_usage(f"no item matches {want!r}")
     if args.json:
-        print(json.dumps([{k: r[k] for k in FIELDS} | {"region": region_of(r)} for r in hits],
-                         ensure_ascii=False, indent=2))
+        emit_json(hits, args, None, json_all)
         return EXIT_OK
+    spec = (getattr(args, "fields", None) or "").strip()
+    projected = parse_columns(spec, ()) if spec and spec != "all" else None
+    width = resolve_width(args, default=0)  # `show` is the detail view: no cap unless asked
     for r in hits:
         say(f"# {r['id']}  (key {key_of(r)})  [{r['lifecycle']}{' verified' if r['verified'] == 'yes' else ''}]"
             f"  region={region_of(r)}  rank={r['rank']}")
-        if r.get("qualifier"):
-            say(f"  qualifier : {r['qualifier']}")
-        if r.get("date"):
-            say(f"  date      : {r['date']}")
-        say(f"  what      : {r['what']}")
-        say(f"  delivered : {r['delivered']}")
-        say(f"  artifact  : {r['artifact']}")
-        say(f"  L         : {r['pointer']}")
+        if projected:
+            for c in projected:
+                say(f"  {COLUMNS[c][0]:<9} : {cell_text(r, c, width)}")
+        else:
+            if r.get("qualifier"):
+                say(f"  qualifier : {r['qualifier']}")
+            if r.get("date"):
+                say(f"  date      : {r['date']}")
+            say(f"  what      : {r['what']}")
+            say(f"  delivered : {r['delivered']}")
+            say(f"  artifact  : {r['artifact']}")
+            target = pointer_target(r.get("pointer"))
+            say(f"  L         : {r['pointer']}" + (f"  ({target})" if target else ""))
         say("")
     return EXIT_OK
 
@@ -446,7 +679,7 @@ def cmd_done(args):
 
 def cmd_check(args):
     records = load_master(_root)
-    findings, warnings = check_records(records)
+    findings, warnings = check_records(records, load_archives(_root))
     try:
         findings += apply_render(_root, records, check_only=True)
     except RenderError as exc:
@@ -460,10 +693,11 @@ def cmd_check(args):
         for f in findings:
             say(f"  - {f}")
         return EXIT_FINDINGS
-    for w in warnings[:5]:
-        say(f"warning: {w}")
-    if len(warnings) > 5:
-        say(f"warning: … and {len(warnings) - 5} more (--json for the full list)")
+    if not getattr(args, "quiet", False):
+        for w in warnings[:5]:
+            say(f"warning: {w}")
+        if len(warnings) > 5:
+            say(f"warning: … and {len(warnings) - 5} more (--json for the full list)")
     say(f"ok: {len(records)} records, {len(REGIONS)} generated regions in sync"
         + (f", {len(warnings)} warning(s)" if warnings else ""))
     return EXIT_OK
@@ -838,18 +1072,38 @@ def build_parser():
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--root", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
     common.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
+    # Which rows: shared by list / search / ids.
+    select = argparse.ArgumentParser(add_help=False)
+    select.add_argument("--status", help="comma-separated lifecycles to include")
+    select.add_argument("--all", action="store_true", help="every non-delivered item (adds parked/deferred)")
+    select.add_argument("--part", choices=["open", "deferred", "done", "all"], default="all")
+    select.add_argument("--limit", type=int, help="keep the first N rows after ranking")
+    # How a row is printed: shared by list / search / show.
+    render = argparse.ArgumentParser(add_help=False)
+    render.add_argument("--fields", help="comma-separated columns; `all` = the default set ("
+                       + column_list() + ")")
+    render.add_argument("--width", type=int,
+                        help=f"cap each cell at N characters (default {DEFAULT_WIDTH}; 0 = no cap)")
+    render.add_argument("--full", action="store_true", help="no cell cap (same as --width 0)")
+    brief = argparse.ArgumentParser(add_help=False)
+    brief.add_argument("--brief", action="store_true", help="short columns: " + ",".join(BRIEF_COLUMNS))
     p.add_argument("--root", default=None, help="repo root (default: $ROADMAP_ROOT or cwd)")
     p.add_argument("--json", action="store_true", help="machine-readable output")
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    s = sub.add_parser("list", parents=[common], help="the ranked open items (default: open + partial)")
-    s.add_argument("--status", help="comma-separated lifecycles to include")
-    s.add_argument("--all", action="store_true", help="every non-delivered item (adds parked/deferred)")
-    s.add_argument("--part", choices=["open", "deferred", "done", "all"], default="all")
-    s.add_argument("--limit", type=int)
+    s = sub.add_parser("list", parents=[common, select, render, brief],
+                       help="the ranked open items (default: open + partial)")
     s.set_defaults(fn=cmd_list)
 
-    s = sub.add_parser("show", parents=[common], help="one record, all fields")
+    s = sub.add_parser("search", parents=[common, select, render, brief],
+                       help="records matching a regex, across ALL regions")
+    s.add_argument("pattern", help="case-insensitive regex over " + "/".join(SEARCH_FIELDS))
+    s.set_defaults(fn=cmd_search)
+
+    s = sub.add_parser("ids", parents=[common, select], help="one line per record: key, id, lifecycle")
+    s.set_defaults(fn=cmd_ids)
+
+    s = sub.add_parser("show", parents=[common, render], help="one record, all fields")
     s.add_argument("key", help="item id, slug, or number")
     s.set_defaults(fn=cmd_show)
 
@@ -865,6 +1119,7 @@ def build_parser():
     s.set_defaults(fn=cmd_done)
 
     s = sub.add_parser("check", parents=[common], help="validate the master and the generated regions")
+    s.add_argument("--quiet", action="store_true", help="suppress the warning block (findings still print)")
     s.set_defaults(fn=cmd_check)
 
     s = sub.add_parser("render", parents=[common], help="rewrite the generated regions from the master")

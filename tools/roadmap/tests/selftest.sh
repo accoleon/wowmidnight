@@ -10,10 +10,17 @@
 #   render               -> rewrites the region; check green again
 #   list                 -> default = open + partial only; --all adds parked/deferred
 #   list --json          -> parseable, records carry `key`
+#   list --brief/--fields/--width/--full/--limit -> column projection, cell cap, row cap
+#   search               -> matches key/id/what/delivered/artifact across ALL regions; bad regex = 2
+#   ids                  -> one line per record: key, id, lifecycle
+#   show --fields        -> projects a record; the unasked fields are absent
+#   list --json          -> compact projection; `--fields all` is the every-field record shape
+#   check --quiet        -> green without the warning block
 #   done                 -> leaves the open index, enters the done region, date recorded, check green
 #   done without --evidence / on a delivered row -> exit 2
 #   next-id              -> max num + 1
 #   import-legacy twice  -> exit 2, --force allowed
+#   pointers             -> L<n>/D<n> resolve in the frozen archives; a line that names nothing = finding
 #   --root before and after the subcommand -> both resolve (regression: subparser default clobber)
 #   every rendered row has exactly five cells, pipes escaped
 #
@@ -148,6 +155,82 @@ contains "the displaced row's region is deferred" "region=deferred" "$OUT"
 run "${R[@]}" list --status nope
 exit_is "an unknown lifecycle is a usage error" 2 "$RC"
 
+# ------------------------------------------------------------------ display: --brief / --fields / --width
+run "${R[@]}" list --brief
+contains "--brief drops the delivered column" "| # | status | what is left | L |" "$OUT"
+absent "--brief has no delivered header" "delivered so far" "$OUT"
+
+run "${R[@]}" list --fields id,status,L
+contains "--fields projects the header" "| # | status | L |" "$OUT"
+absent "--fields drops the unasked columns" "delivered so far" "$OUT"
+
+run "${R[@]}" list --fields all
+contains "--fields all is the default set" "| # | status | what is left | delivered so far | L |" "$OUT"
+
+run "${R[@]}" list --fields nope
+exit_is "an unknown field is a usage error" 2 "$RC"
+
+run "${R[@]}" list --width 3
+contains "--width caps a cell" "fir…" "$OUT"
+
+run "${R[@]}" list --full
+contains "--full restores the cell" "first thing" "$OUT"
+absent "--full leaves no cap" "fir…" "$OUT"
+
+run "${R[@]}" list --limit 1
+N="$(printf '%s' "$OUT" | grep -c '^| [0-9]')"
+check "--limit keeps one row" "1" "$N"
+run "${R[@]}" list --limit 0
+contains "--limit 0 renders nothing" "(no items)" "$OUT"
+run "${R[@]}" list --width -1
+exit_is "a negative --width is a usage error" 2 "$RC"
+
+# ------------------------------------------------------------------ search / ids
+run "${R[@]}" search 'first thing'
+contains "search matches the what column" "| 10 | open |" "$OUT"
+contains "search labels the count" "1 match(es) for /first thing/" "$OUT"
+
+run "${R[@]}" search 'seventeen'
+contains "search reaches the delivered region" "| 17 | delivered |" "$OUT"
+
+run "${R[@]}" search 'nothing-matches-this-at-all'
+contains "a search miss is not an error" "(no items)" "$OUT"
+
+run "${R[@]}" search '('
+exit_is "a bad regex is a usage error" 2 "$RC"
+
+run "${R[@]}" search 'first thing' --brief
+contains "search takes --brief" "| # | status | what is left | L |" "$OUT"
+
+# `$(...)` strips the trailing newline, so count with grep -c '' rather than wc -l.
+run "${R[@]}" ids
+N="$(printf '%s' "$OUT" | grep -c '')"
+check "ids lists every record" "11" "$N"
+contains "ids is tab separated" "$(printf '10\t10\topen')" "$OUT"
+run "${R[@]}" ids --status partial
+N="$(printf '%s' "$OUT" | grep -c '')"
+check "ids takes --status" "1" "$N"
+
+# ------------------------------------------------------------------ show --fields
+run "${R[@]}" show 10 --fields what
+contains "show --fields prints the asked field" "first thing" "$OUT"
+absent "show --fields omits the others" "artifact" "$OUT"
+
+# ------------------------------------------------------------------ --json projection
+run "${R[@]}" list --json
+contains "list --json carries a region" '"region"' "$OUT"
+absent "list --json is a projection" '"what"' "$OUT"
+run "${R[@]}" list --json --fields all
+contains "list --json --fields all is the record shape" '"what"' "$OUT"
+run "${R[@]}" list --json --fields id,lifecycle
+contains "list --json projects" '"lifecycle"' "$OUT"
+absent "the list --json projection is narrow" '"rank"' "$OUT"
+
+# ------------------------------------------------------------------ check --quiet
+run "${R[@]}" check --quiet
+exit_is "check --quiet is green" 0 "$RC"
+absent "check --quiet suppresses the warning block" "warning:" "$OUT"
+
 # ------------------------------------------------------------------ pipe hazard
 run "${R[@]}" show 12
 contains "stored text keeps the pipe" "a|b" "$OUT"
@@ -206,6 +289,64 @@ contains "root before is honoured" '"key"' "$OUT"
 OUT="$("$TOOL" list --json --root "$F" 2>&1)" && RC=0 || RC=$?
 exit_is "root after the subcommand" 0 "$RC"
 contains "root after is honoured" '"key"' "$OUT"
+
+# ------------------------------------------------------------------ pointers: the frozen archives (L<n>/D<n>)
+ARCH="$F/docs/history"
+mkdir -p "$ARCH"
+{   # the open archive: lines 10..20 are the fixture items' own rows
+    for i in $(seq 1 9); do printf 'prose line %s\n' "$i"; done
+    for i in $(seq 10 20); do printf '| %s | the row for item %s |\n' "$i" "$i"; done
+} > "$ARCH/roadmap-verbatim-2026-09-30.md"
+printf '%s\n' "prose" "| 12 | twelve was delivered |" "| 17 | seventeen was delivered |" \
+    > "$ARCH/roadmap-done-verbatim-2026-09-30.md"
+
+run "${R[@]}" check --quiet
+exit_is "with the archive present every bare L<n> must resolve" 0 "$RC"
+
+pointer() { # pointer <key> <value> - set one record's pointer in the fixture master
+    python3 - "$F/roadmap/items.jsonl" "$1" "$2" <<'PY'
+import json, sys
+path, key, value = sys.argv[1:4]
+records = []
+for line in open(path, encoding="utf-8"):
+    if not line.strip():
+        continue
+    rec = json.loads(line)
+    if rec.get("key") == key:
+        rec["pointer"] = value
+    records.append(json.dumps(rec, ensure_ascii=False))
+open(path, "w", encoding="utf-8").write("\n".join(records) + "\n")
+PY
+}
+
+pointer 12 D2
+pointer 17 D3
+run "${R[@]}" render
+run "${R[@]}" check --quiet
+exit_is "a D<n> landing on the item's own row resolves" 0 "$RC"
+run "${R[@]}" show 12
+contains "show names the archive a pointer addresses" "roadmap-done-verbatim-2026-09-30.md" "$OUT"
+
+sed -i '2s/| 12 |/| 99 |/' "$ARCH/roadmap-done-verbatim-2026-09-30.md"
+run "${R[@]}" check
+exit_is "a pointer whose line names another item is a finding" 1 "$RC"
+contains "the finding is the naming one" "does not name the item" "$OUT"
+sed -i '2s/| 99 |/| 12 |/' "$ARCH/roadmap-done-verbatim-2026-09-30.md"
+
+pointer 12 D99
+run "${R[@]}" check
+exit_is "a pointer past the end of its archive is a finding" 1 "$RC"
+contains "the finding is the range one" "past the end of" "$OUT"
+
+pointer 12 X2
+run "${R[@]}" check
+exit_is "an unknown pointer prefix is a finding" 1 "$RC"
+contains "the shape finding lists both prefixes" "must be L<digits>, D<digits> or —" "$OUT"
+
+pointer 12 L12
+run "${R[@]}" render
+run "${R[@]}" check --quiet
+exit_is "the repaired pointer is green again" 0 "$RC"
 
 # ------------------------------------------------------------------ every rendered row is five cells
 BAD=0

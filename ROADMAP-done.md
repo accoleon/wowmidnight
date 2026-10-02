@@ -38,214 +38,214 @@ never paraphrases.
 <!-- BEGIN roadmap:done (generated from roadmap/items.jsonl; edit the master, not this block) -->
 | # | status | delivered (verbatim excerpt) | artifact | L |
 |---|---|---|---|---|
-| 1 / 26 | delivered | a running DoT is not re-applied every tick | patch 0037 | L25 |
-| 2 / 40 | delivered | ClassCodex condition rows: the placement, situation, stack and timer halves (the codex'… | — | L26 |
-| 3 / 27 | delivered | the M4 utility layer: one interrupt + one defensive injected into every spec of all 13… | patch 0038 | L27 |
-| 4 / 38 | delivered | the `BotGearMgr` autogear runtime (Zygor weights per spec, validation, the core's own e… | patches 0041, 0054 | L28 |
-| 5 / 35 | delivered | the travel executors | patches 0043, 0051, 0057, 0058, 0… | L29 |
-| 6 / 31 | delivered | objective types: ITEM, GAMEOBJECT and TALKTO credited or collected; `CRITERIA_TREE` is… | patches 0046, 0047, 0048, 0055 | L30 |
-| 7 / 25 | delivered | the quest-defect triage ledger `characters.bot_problematic_quests` | patch 0036 | L31 |
-| 8 / 29 | delivered | the guide's item id carried in the compiled route (`bot_guide_step.item_id`, preferred… | patch 0040 | L32 |
-| 9 / 39 | delivered | Victory Rush's kill gate | — | L33 |
-| 10 / 34 / 41 | delivered | phase-aware targets: the phase-blocked class quantified into `target_phased`, and the b… | patches 0050, 0056 | L34 |
-| 11 | delivered | the runtime `.bots` commands and per-bot game accounts (several bots online at once) | patches 0002, 0004, 0005 | L35 |
-| 12 / 42 | delivered | Chromie Time: the DB2 store, `SetChromieTime` + the 10..69 band, `characters.chromieTim…` | — | L36 |
-| 13 | delivered | bot goals + the questing controller (M1 route, then DB-driven Zygor routes) and the bot… | patches 0007–0010 | L37 |
-| 14 | delivered | looting + the simulated vendor sale | patch 0011 | L38 |
-| 15 | delivered | ground-effect avoidance while questing | patch 0012 | L39 |
-| 16 | delivered | class ability rotations: the SBA lists compiled into `bot_rotation`, `BotRotationMgr`,… | patches 0013, 0014; characters SQ… | L40 |
-| 17 | delivered | default gates for a rotation step with no condition row (no re-cast while its own aura… | patch 0022 | L41 |
-| 18 | delivered | item objectives (M3) resolve their drop source and are hunted | patches 0027, 0029, 0030 | L42 |
-| 19 | delivered | the route pre-filter (`SkipSatisfiedSteps`) | patch 0033 | L43 |
-| 20 | delivered | the persisted route cursor `characters.character_bot_route` | patch 0034 | L44 |
-| 21 | delivered | the persisted bot roster `characters.character_bot_roster` | patch 0035 | L45 |
-| 22 | delivered | the auto-login pool and the relogin-on-disconnect reconcile (`BotPoolMgr`) | patch 0035 | L46 |
-| 23 | delivered | packaging: the out-of-tree series, the `bots` branch workflow and `framework/work.sh publish` | patches 0001–0189 (the series) | L47 |
-| 24 | delivered | the roadmap split out of `AGENTS.md` | this file + `ROADMAP.md` | L48 |
-| 28 | delivered | `.bots problems` | patch 0039 | L49 |
-| 30 | delivered | the NokrebCore repack mined: per-file portability verdicts and the config/feature diff | deleted 2026-09-29 (a prebuilt Wi… | L50 |
-| 32 | delivered | the rotation-skip log throttle (one line per bot+spell) and the idle pool bot's derived… | patches 0044, 0045 | L51 |
-| 33 | delivered | map-aware route selection (the stranded bots) | patch 0049 | L52 |
-| 36 | delivered | the bot transport helper (`.bots teleport` / `position` / `save`) and the synthetic tel… | patch 0053 | L53 |
-| 37 | delivered | gameobject quest givers and enders | patch 0052 | L54 |
-| 43 | delivered | sell what the gear advisor does not wear (`BotLootMgr::SellSurplus`) | patch 0062 | L55 |
-| 44 | delivered | every compiled guide is a selectable route (band-driven candidates) | patch 0064 | L56 |
-| 45 | delivered | per-viewer creature level scaling (retail semantics) | patch 0073 | L57 |
-| 46 | delivered | quest 26209's spawn-less MONSTER objectives credited by the homeless NPCs' 2-copper gos… | world SQL `2026_09_26_02`; patch… | L58 |
-| 47 | delivered | the auto-push weekly 55660 (the `AUTO_PUSH` flag, plus the rows it had already written) | world SQL `2026_09_26_09`; charac… | L59 |
-| 48 | delivered | `quest_declined`: a structural decline is not a defect, and is skipped as a unit | patch 0067 | L60 |
-| 49 | delivered | Dungeon Finder for bots: the queue slice, the derived role→spec, and the fill of a wait… | patches 0080, 0091, 0123; world S… | L61 |
-| 50 | delivered | a declined prerequisite's successors are skipped too | patch 0068 | L62 |
-| 51 | delivered | `dev-tools/wowdb2` and the `wow_db2` oh-my-pi tool | `dev-tools/wowdb2/` | L63 |
-| 52 | delivered | the LFG random pool restored, with the lock-map guard it needs | patch 0075 | L64 |
-| 53 | delivered | the Voidspark mine (a full LFG/dungeon bot system, read for design) | — | L65 |
-| 54 | delivered | item-sourced quests (accept from an item, hunt the item) | patch 0077 | L66 |
-| 55 | delivered | the stefalwow `FollowshipBots` mine | `third-party-cores/stefalwow/` (g… | L67 |
-| 56 | delivered | the ledger's write path, gate naming, row kind and the auto-push guard | patch 0074 | L68 |
-| 57 | delivered | the collapsed / near-coincident spline fix | patch 0076 | L69 |
-| 58 | delivered | per-slice stacks (`stack.sh`, `dev-loop.sh --stack`, `framework/work.sh integrate / promote`) | — | L70 |
-| 58 (build loop) | delivered | the compile loop is PCH-reproducible, the shared cache sized and the jobs budgeted (dec… | — | L71 |
-| 190 | delivered | the client slice: a slice runs a real headless client on its own server (Xvfb 1280x720,… | — | L72 |
-| 59 | delivered | quest reward selection by Zygor's rule (upgrade, else the biggest sell), with the reaso… | patch 0082 | L73 |
-| 60 | delivered | the reward goes to the quest's own ender, never a stale `LastInteractNpcId` | patch 0079 | L74 |
-| 61 | delivered | the ledger's `Decision` column and `.bots problems decide` | patch 0078 | L75 |
-| 62 | delivered | the controller half of an unobtainable quest item (a `use` step's quest is the item's q… | patch 0105 | L76 |
-| 63 | delivered | the Trader's Gilded Brutosaur's vehicle, seats, passengers and npcflags | world SQL `2026_09_26_03` | L77 |
-| 64 | delivered | a refused LFG teleport names what it observed and rolls a bot out of the group | patches 0098, 0099 | L78 |
-| 65 | delivered | the passenger-mount recipe applied (mammoth, yak, brutosaur seat their vendors and desp… | world SQL `2026_09_26_05` | L79 |
-| 66 | delivered | a worldserver shutdown with bots in the world asserts in `Object.h:411 GetMap` | patch 0161; slice `slice-item66` | L80 |
-| 67 | delivered | Chromie Time's confirmation packets reach the client, and the selection casts both the… | patches 0084, 0085, 0087, 0090, 0… | L81 |
-| 68 | delivered | the LFG era mask: the finder refuses a member whose timeline does not cover the dungeon… | patches 0075, 0129 | L82 |
-| 70 | delivered | the `wowdb2` localized-string offset fix, with a test that fails against the pre-fix re… | — | L83 |
-| 71 | delivered | a Chromie Time selection hands over the era's intro quest, and cleans up the other eras… | — | L84 |
-| 72 | delivered | `prereq_missing` mechanics: a coordinate-less guide step walks to its giver/ender's nea… | patches 0086, 0092, 0094; world S… | L85 |
-| 73 | delivered | the controller's ten function-static caches each got a mutex (a real data race: maps up… | patch 0096 | L86 |
-| 74 | delivered (read half) | the Group Finder list: the read half | patch 0104 | L87 |
-| 75 | delivered | a prerequisite may not narrow a quest's own declared availability | patches 0092, 0094 | L88 |
-| 76 | delivered | a fill's bots are not stranded when its wait ends | patch 0102 | L89 |
-| 77 | delivered | a kill step with no creature of its own hunts the item source | patch 0097 | L90 |
-| 78 | delivered | a weapon imbue is gated by its weapon enchant, so it stops re-casting every GCD | patch 0106 | L91 |
-| 79 | delivered | a route is loaded for the bot's own faction copy only | patch 0103 | L92 |
-| 80 | delivered | the group fill's party and human-role resolution | patch 0107 (superseded) | L93 |
-| 81 | delivered | the fill release no longer dissolves the party it just completed | patch 0109 | L94 |
-| 82 | delivered | a bot inside an instance holds its route and follows its human | patch 0108 | L95 |
-| 83 | delivered | a give-up no longer burns the next quest's first step | patch 0110 | L96 |
-| 86 | delivered | a guide step without a coordinate walks to its giver/ender's nearest spawn | patch 0086 | L97 |
-| 87 | delivered | an in-instance party follower assists the party it follows | patch 0120 | L98 |
-| 88 | delivered | the proposal popup draws the role the server sends: `SMSG_LFG_PROPOSAL_UPDATE`'s three… | patch 0189; slice `wlprobe` | L99 |
-| 90 | delivered | dying at a step counts, so a death loop ends | patch 0119 | L100 |
-| 91 | delivered | a party's role check answers with the role the party needs | patch 0121 | L101 |
-| 92 | delivered | the stuck LFG dungeon claim is cleared (the `lfg_data` resurrection at boot) | patch 0150 | L102 |
-| 94 | delivered | a queued role takes the specialization it needs, and learns that spec's kit | patch 0123 | L103 |
-| 95 | delivered | how `mod-playerbots` gears its bots | narrative (`docs/history/`) | L104 |
-| 96 | delivered | the heal steps adopted into the compiled rotations (and the mod-playerbots strategy rea… | characters SQL `2026_09_27_00`; p… | L105 |
-| 97 | delivered | route selection respects the content's real level | patch 0124 | L106 |
-| 98 | delivered | the give-up set survives a relog (`character_bot_route.giveups`) | patch 0130 | L107 |
-| 99 | delivered | a spawn-less MONSTER objective credited by a scripted gameobject click (quest 26736) | — | L108 |
-| 100 | delivered | the fill matches a wait's era per bot (pool home era `Bot.ChromieTime.Expansion`): a bo… | patches 0129, 0171 | L109 |
-| 101 | delivered | a step whose targets the core resolves above the bot is refused | patch 0132 | L110 |
-| 103 | delivered | a Zygor `click <gameobject>##<id>` step is walked to and used | patch 0131 | L111 |
-| 104 | delivered | a quest item created by a spell rather than loot (the summoned caster) | world SQL `2026_09_27_02`; patch… | L112 |
-| 105 | delivered | the `no_starter` bucket triaged, its reachable cases fixed (and the ledger's own triage… | world SQL `2026_09_27_03`; charac… | L113 |
-| 106 | delivered | the `step_kills_bot` rows measured as a pack-threat problem, not a level problem | narrative; items 107 / 126 | L114 |
-| 107 | delivered | a losing fight is not started (the engagement gate) | patches 0134, 0136 | L115 |
-| 108 | delivered | `prereq_missing` heads enumerated, classified and closed with proof | — | L116 |
-| 109 | delivered | the level guard sees a `collect` step's resolved target | patch 0138 | L117 |
-| 110 | delivered | a step's walk is charged to a travel budget | patch 0139 | L118 |
-| 112 | delivered | the `prereq_missing` cascade closed per chain head | `dev-tools/quest-ledger/item112-*` | L119 |
-| 113 | delivered | `objective_no_credit` aged, then closed | `dev-tools/quest-ledger/item113-*` | L120 |
-| 114 | delivered | the stealthed-target fix verified before promotion | slice `StealthFixVerify` | L121 |
-| 115 | delivered | a bot is no longer routed into content above its level | patch 0124 | L122 |
-| 116 | delivered | the series re-published to match the branch (it had drifted 31 commits) | `framework/work.sh publish`; the patch-0162… | L123 |
-| 117 | delivered | the two follow-ups item 114 opened | slice `InteractFixes` | L124 |
-| 118 | delivered | a route the ledger records as killing bots is left, not just refused at selection | patches 0142, 0145 | L125 |
-| 119 | delivered | the ledger's tail closed with proof | `dev-tools/quest-ledger/item119-*` | L126 |
-| 120 | delivered | the `LootID = 0` family: the 287 fixable (item, quest) pairs | world SQL `2026_09_27_04` | L127 |
-| 121 | delivered | item 112's residue triaged (the `needs_recheck` rows) | `dev-tools/quest-ledger/item121-*` | L128 |
-| 122 | delivered | the ledger's own write path: three defects (the exempt prerequisite, the key, the silen… | patches 0146, 0147 | L129 |
-| 123 | delivered | the live stack sees branch migrations (the `sql/` mount) after the crash-loop on a dupl… | `docker-compose.yml`; patch 0147 | L130 |
-| 124 | delivered | the route-leave is persisted (`character_bot_route.giveups`) | patch 0130 | L131 |
-| 125 | delivered | a full quest log is swept before an accept (the two abandon sweeps) | patch 0148 | L132 |
-| 126 | delivered | the residual deaths measured and both levers shipped (the engagement gate, the retreat) | patches 0149, 0167, 0168 | L133 |
-| 127 | delivered | the LFG fills a human's group with no manual invites | patch 0151 | L134 |
-| 128 | delivered | what level a viewer sees on instance creatures, and the guard verdict re-derived | world SQL `2026_09_27_06` | L135 |
-| 129 | delivered | the LFG group lifecycle when a human leaves | patch 0151 | L136 |
-| 131 | delivered | the assist's own-victim hypothesis refuted: the anchor-scoped resolution it describes w… | patch 0152; slice `assistgate` | L137 |
-| 132 | delivered | the live pressure (one zone) triaged | world SQL `2026_09_27_07`; charac… | L138 |
-| 133 | delivered | the assist fix verified on a human-anchored party | slice `AssistLiveVerify`; patch 0… | L139 |
-| 134 | delivered | `Leymor`'s binding data (the 3D arena boundary) | patch 0153 | L140 |
-| 135 | delivered | a role-specced bot is armed: a spec's own weapon slots | patch 0154 | L141 |
-| 136 | delivered | retention is per role, not per spec | patch 0154 | L142 |
-| 137 | delivered | every bot is given four 38-slot bags, and the bag pass retries until the items fit | patches 0155, 0156, 0157 | L143 |
-| 138 | delivered | `Telash Greywing`'s binding id | patch 0158 | L144 |
-| 139 | delivered | the in-instance assist steps out of ground and front-arc hazards | patch 0159 | L145 |
-| 140 | delivered | the Azure Vault's passive trash (the hidden infinite-stun spawn aura, and the faction) | — | L146 |
-| 141 | delivered | the `Book of Translocation` prop teleports | world SQL `2026_09_27_09` | L147 |
-| 142 | delivered | the Azure Vault swept as one audit (267-line inventory) | — | L148 |
-| 144 | delivered | the hazard detector sees area triggers | patch 0160 | L149 |
-| 145 | delivered | the Azure Vault trash's missing casts | world SQL `2026_09_27_12` | L150 |
-| 147 | delivered | the `stack.sh` readiness gate that could not read its own boot line | `stack.sh` | L151 |
-| 148 | delivered | bots log out before the maps do (the shutdown crash) | patch 0161 | L152 |
-| 150 | delivered | the death route's three levers (the retreat to a safe place, the blocked-line re-choice… | patches 0167, 0168 | L153 |
-| 151 | delivered | the quest log keeps only what the current route can use | patch 0163 | L154 |
-| 152 | delivered | the fight's posture is the party role's | patch 0162 | L155 |
-| 153 | delivered | the Azure Vault's untargetable props: the rune becomes a trap, `Errant Pages` an animat… | world SQL `2026_09_27_13` | L156 |
-| 154 | delivered | the Azure Vault's bosses drop loot | world SQL `2026_09_27_14` | L157 |
-| 155 | delivered | a drop is scaled to the receiving player | patches 0165, 0166 | L158 |
-| 156 | delivered | transmog: a character with no chosen outfit wears the default-equipped one | patch 0164 | L159 |
-| 157 | delivered | the four remaining `Book of Translocation` props teleport | world SQL `2026_09_27_15` | L160 |
-| 169 / 170 | delivered | the config drift closed: every `Bot.*` the code reads is documented in the dist and the… | patches 0169, 0170 | L161 |
-| 171 | delivered | the Polymorphic Rune is a one-shot per spawn: using it consumes that spawn (the cast re… | world SQL `2026_09_29_00`; slice… | L162 |
-| 172 | delivered | a queued bot whose finder entry intersects no live wait is left (the forgotten fill bot… | patch 0172 | L163 |
-| 173 / 174 | delivered | a human wait creates bots for uncovered level/role slots, selecting a role-capable unde… | patch 0173; slice `genfill` | L164 |
-| 175 / 177 | delivered | persisted dungeon runs with no human are torn down before a new fill can inherit them,… | — | L165 |
-| 176 | delivered | rogue poison selection retains the first usable lethal and the first usable non-lethal… | — | L166 |
-| 178 | delivered | a bot that never chose a specialization takes a real damage spec, picking the class's l… | patch 0187; slice `specpolicy` | L167 |
-| 179 | delivered | dungeon tanks peel attackers off healers first, then other members, taunt when threat b… | — | L168 |
-| 178 | delivered | a role-specced bot selects the compiled Zygor leveling talent build for its spec and ke… | — | L169 |
-| 192 | delivered | an X-free client slice: `--client-display sway` runs a headless sway compositor inside… | — | L170 |
-| 193 | delivered | a wait the pool cannot cover is served at the cap: `BotPoolMgr` gained a *held* set (`S…` | patch 0192; slice `lfgcap` | L171 |
-| 194 | delivered | the healer ladder reaches the runtime: `HEALER_STEPS` re-imported into `bot_rotation` (… | — | L172 |
-| 195 | delivered | the hazard detector no longer makes the tank abandon its own victim: `BotAI::UpdateComb…` | patch 0190; slice `dungeonguide` | L173 |
-| 197 | delivered | the LFG janitor decides on evidence it can recompute, and runs whatever `Bot.Dungeon.En…` | — | L174 |
-| 198 | delivered | the all-bot self-queue no longer drafts bots the finder will refuse, and names the real… | patch 0192; slice `lfgcap` | L175 |
-| 200 | delivered | a run this process drives is no longer torn down as an abandoned persisted one: `BotLfg…` | patch 0193 | L176 |
-| 201 | delivered | a guided dungeon run acts on the actionable step of its order, and never parks on one i… | — | L177 |
-| 202 | delivered | a `click` guide row with no resolvable object is skipped and logged, never walked and h… | — | L194 |
-| 203 | delivered | a guided dungeon run speaks the compiled guide into the party's chat: the new `Bot.Dung…` | — | L195 |
-| 204 | delivered | a dungeon guide kill row resolves its creature entry from the boss's name: Zygor names… | — | L196 |
-| 207 | delivered | the holy-paladin healer heals: the compiler carried a two-button paladin ladder (Flash… | — | L197 |
-| 208 | delivered | the healer's target gates read the picked member, not the enemy victim | patch 0198; slice `crashloop`; co… | L198 |
-| 205 | delivered | the run's completion handshake | patch 0199; slice `dungeonend`; v… | L199 |
-| 209 | delivered | leaving the finder group is leaving the instance (the item was open; delivered by 0201… | — | L201 |
-| 212 | delivered | the dungeon pack cap defaults to 5 (was 3): `BOT_DUNGEON_MAX_PACK` + `worldserver.conf.…` | patch 0200 | L202 |
-| 213 | delivered | never start a teleport while one is pending (the teardown abort): the first version of… | — | L203 |
-| 214 | delivered | a ranged stand-off the enemy walked inside is re-issued: a chase generator owns the mov… | — | L204 |
-| 215 | delivered | the puller waits out a member's corpse recovery: `SyncRun` records the death transition… | — | L205 |
-| 216 | delivered | the tank's threat discipline | — | L206 |
-| 217 | delivered | the threat ceiling's reference is the enemy's top threat | patches 0205, 0206, 0207; slices… | L207 |
-| 220 | delivered | the LFG fill's offline-pool reuse and the send-time proposal hook (roadmap item 220(a))… | — | L208 |
-| 149 | closed (no-go) | follower dungeons / creature-follower party AI: no-go (decision, not a delivery) | — | L209 |
-| 126 | closed v | the residual solo deaths: closed as measured | patches 0149/0167/0168 (the mecha… | L210 |
-| 69 | gap | the Dragon Isles instances' empty spawns: recorded gap, not work | the measurement in the item's row | L211 |
-| 53 | closed (by decision) | the mine analyses' remaining candidates closed/deferred by decision: Eluna no-go (31k l… | — | L214 |
-| 218 | delivered | the wipe cascade's delivered half (roadmap item 218): `0210` R4's revive-away-from-camp… | — | L215 |
-| 225 | delivered | `LootID` assignment (item 120's decided work, roadmap item 225): `2026_09_29_60_world_l…` | world SQL `2026_09_29_60` | L216 |
-| 154 | delivered | the modern bosses' quest-item loot (roadmap item 154): nine per-dungeon files (Ruby Lif… | — | L217 |
-| 224 | delivered | the offline nav-link validator (roadmap item 224, decision r15's report-mode-first half… | `dev-tools/nav-links/`; the task'… | L218 |
-| 2 | delivered | the proc stream, all four stages (roadmap item 2, decisions r20/r23): A+B the elemental… | patches 0216, 0217, 0232, 0233, 0… | L219 |
-| 228 | delivered | the heal guard + the holy-paladin ladder rows (roadmap item 228, decision r16; item 207… | — | L220 |
-| 230 | delivered | the `Cosmetic Barrier Stalker` (196211) made truly cosmetic (roadmap item 230, decision… | — | L221 |
-| 231 | delivered | the dead `Bot.Heal.Enabled` switch is wired (roadmap item 231, decision r17): the in-in… | — | L222 |
-| 234 (first half) | delivered | the modern/delve Dungeon Finder entrances (roadmap item 234, round E's answer): 75 dung… | — | L223 |
-| 246 | delivered | a capped point path is kept, not discarded (item 246, slice `pathbudget246`): `BuildPoi…` | patch 0244; slice `pathbudget246`… | L224 |
-| 247 | delivered | bots resurrect a dead groupmate, in and out of combat, and answer the request themselve… | — | L225 |
-| 248 | delivered | dungeon-guide zone coordinates resolve through the guide's own instance map, and the pr… | — | L226 |
-| 249 | delivered | a dungeon run never walks to a guide step outside its own instance (item 249, slice `gu…` | — | L227 |
-| 221 | delivered | the strategy seam over the rotation tables, and the tank A/B it exists for (patch 0215… | — | L228 |
-| 254 | delivered | client input isolation: the slice's keys reach the game without a kernel device (root-r… | — | L229 |
-| 226 | delivered | the density-paced pull over both paths (item 226, slice `pull226`, patch 0253): `BotDun…` | — | L230 |
-| 227 | delivered | the bounded gather hold (item 227, slice `pull226`, patch 0253): `Bot.Dungeon.GatherTim…` | — | L231 |
-| 221 (metrics) | delivered | the gated damage/threat metrics logger (patches 0255-0257, slice `combatmetrics`, evide… | — | L232 |
-| 256 | delivered | the human-visible demo run: Amelia (test account) as damage in Stormwind Stockade with… | — | L233 |
-| 252 | delivered | the guide compiler drops the guide's human-facing sentences (root-tree tooling: `tools/…` | — | L234 |
-| 265 | delivered | an LFG teleport joins the instance of the member it is sent to (patch 0260, slice `anch…` | — | L235 |
-| 250 | delivered | a guide route must fit the bot's class *and* its level band (patch 0262, slice `routefi…` | — | L236 |
-| 251 | delivered | a corpse waits only while a resurrection is actually possible (patches 0263 + 0264 | — | L237 |
-| 232 | delivered | the heal swap policy | — | L238 |
-| 235 | delivered | leaving an instance group lands the human | — | L239 |
-| 236 | delivered | a re-queued run carries its own dungeon set, and the proposal completes (branch `slice/…` | — | L240 |
-| 261 | delivered | the human leash (patches 0280-0287; branch `slice/leashverify @ 205f854737`, evidence `…` | — | L241 |
-| 263 | delivered | the entry settle (patches 0280-0287; same branch and evidence): the gate ran in both li… | — | L242 |
-| 267 | delivered | the rotation DSL: format, C++ parser/evaluator, and the cutover to one loader (patches… | — | L243 |
-| 268 | delivered | the rotation DSL's *name* and *arity* checks (patches 0294/0295; branches `slice/rotati…` | — | L244 |
-| 269 | delivered | the last two hard-coded combat spell tables, and the DSL's first derived-spell token (p… | — | L245 |
-| 300 | delivered | the patch series is replaced by a branch published as a thin git bundle, because the nu… | — | L246 |
-| 301 | delivered | the retired numbering is frozen rather than rewritten, and resolves through one table (… | — | L247 |
-| 304 | delivered | the branch history loses its add-then-remove churn, net-zero by construction (branch re… | `bots` `5fe36f9f6ae8` (308 commit… | L248 |
-| 302 | delivered | the tree keeps the conclusion of every evidence set and the raw windows leave it (branc… | — | L249 |
-| 303 | delivered | the framework stops owning upstream files, in the three places it actually did (branch… | — | L250 |
-| 311 | delivered | the ccache's durability was probed, not guessed (root-tree tooling: `docker/Dockerfile.…` | `docker/Dockerfile.trinitycore`;… | L251 |
+| 1 / 26 | delivered | a running DoT is not re-applied every tick | patch 0037 | D25 |
+| 2 / 40 | delivered | ClassCodex condition rows: the placement, situation, stack and timer halves (the codex'… | — | D26 |
+| 3 / 27 | delivered | the M4 utility layer: one interrupt + one defensive injected into every spec of all 13… | patch 0038 | D27 |
+| 4 / 38 | delivered | the `BotGearMgr` autogear runtime (Zygor weights per spec, validation, the core's own e… | patches 0041, 0054 | D28 |
+| 5 / 35 | delivered | the travel executors | patches 0043, 0051, 0057, 0058, 0… | D29 |
+| 6 / 31 | delivered | objective types: ITEM, GAMEOBJECT and TALKTO credited or collected; `CRITERIA_TREE` is… | patches 0046, 0047, 0048, 0055 | D30 |
+| 7 / 25 | delivered | the quest-defect triage ledger `characters.bot_problematic_quests` | patch 0036 | D31 |
+| 8 / 29 | delivered | the guide's item id carried in the compiled route (`bot_guide_step.item_id`, preferred… | patch 0040 | D32 |
+| 9 / 39 | delivered | Victory Rush's kill gate | — | D33 |
+| 10 / 34 / 41 | delivered | phase-aware targets: the phase-blocked class quantified into `target_phased`, and the b… | patches 0050, 0056 | — |
+| 11 | delivered | the runtime `.bots` commands and per-bot game accounts (several bots online at once) | patches 0002, 0004, 0005 | D35 |
+| 12 / 42 | delivered | Chromie Time: the DB2 store, `SetChromieTime` + the 10..69 band, `characters.chromieTim…` | — | D36 |
+| 13 | delivered | bot goals + the questing controller (M1 route, then DB-driven Zygor routes) and the bot… | patches 0007–0010 | D37 |
+| 14 | delivered | looting + the simulated vendor sale | patch 0011 | D38 |
+| 15 | delivered | ground-effect avoidance while questing | patch 0012 | D39 |
+| 16 | delivered | class ability rotations: the SBA lists compiled into `bot_rotation`, `BotRotationMgr`,… | patches 0013, 0014; characters SQ… | D40 |
+| 17 | delivered | default gates for a rotation step with no condition row (no re-cast while its own aura… | patch 0022 | D41 |
+| 18 | delivered | item objectives (M3) resolve their drop source and are hunted | patches 0027, 0029, 0030 | D42 |
+| 19 | delivered | the route pre-filter (`SkipSatisfiedSteps`) | patch 0033 | D43 |
+| 20 | delivered | the persisted route cursor `characters.character_bot_route` | patch 0034 | D44 |
+| 21 | delivered | the persisted bot roster `characters.character_bot_roster` | patch 0035 | D45 |
+| 22 | delivered | the auto-login pool and the relogin-on-disconnect reconcile (`BotPoolMgr`) | patch 0035 | D46 |
+| 23 | delivered | packaging: the out-of-tree series, the `bots` branch workflow and `framework/work.sh publish` | patches 0001–0189 (the series) | D47 |
+| 24 | delivered | the roadmap split out of `AGENTS.md` | this file + `ROADMAP.md` | D48 |
+| 28 | delivered | `.bots problems` | patch 0039 | D49 |
+| 30 | delivered | the NokrebCore repack mined: per-file portability verdicts and the config/feature diff | deleted 2026-09-29 (a prebuilt Wi… | D50 |
+| 32 | delivered | the rotation-skip log throttle (one line per bot+spell) and the idle pool bot's derived… | patches 0044, 0045 | D51 |
+| 33 | delivered | map-aware route selection (the stranded bots) | patch 0049 | D52 |
+| 36 | delivered | the bot transport helper (`.bots teleport` / `position` / `save`) and the synthetic tel… | patch 0053 | D53 |
+| 37 | delivered | gameobject quest givers and enders | patch 0052 | D54 |
+| 43 | delivered | sell what the gear advisor does not wear (`BotLootMgr::SellSurplus`) | patch 0062 | D55 |
+| 44 | delivered | every compiled guide is a selectable route (band-driven candidates) | patch 0064 | D56 |
+| 45 | delivered | per-viewer creature level scaling (retail semantics) | patch 0073 | D57 |
+| 46 | delivered | quest 26209's spawn-less MONSTER objectives credited by the homeless NPCs' 2-copper gos… | world SQL `2026_09_26_02`; patch… | D58 |
+| 47 | delivered | the auto-push weekly 55660 (the `AUTO_PUSH` flag, plus the rows it had already written) | world SQL `2026_09_26_09`; charac… | D59 |
+| 48 | delivered | `quest_declined`: a structural decline is not a defect, and is skipped as a unit | patch 0067 | D60 |
+| 49 | delivered | Dungeon Finder for bots: the queue slice, the derived role→spec, and the fill of a wait… | patches 0080, 0091, 0123; world S… | D61 |
+| 50 | delivered | a declined prerequisite's successors are skipped too | patch 0068 | D62 |
+| 51 | delivered | `dev-tools/wowdb2` and the `wow_db2` oh-my-pi tool | `dev-tools/wowdb2/` | D63 |
+| 52 | delivered | the LFG random pool restored, with the lock-map guard it needs | patch 0075 | D64 |
+| 53 | delivered | the Voidspark mine (a full LFG/dungeon bot system, read for design) | — | D65 |
+| 54 | delivered | item-sourced quests (accept from an item, hunt the item) | patch 0077 | D66 |
+| 55 | delivered | the stefalwow `FollowshipBots` mine | `third-party-cores/stefalwow/` (g… | D67 |
+| 56 | delivered | the ledger's write path, gate naming, row kind and the auto-push guard | patch 0074 | D68 |
+| 57 | delivered | the collapsed / near-coincident spline fix | patch 0076 | D69 |
+| 58 | delivered | per-slice stacks (`stack.sh`, `dev-loop.sh --stack`, `framework/work.sh integrate / promote`) | — | D70 |
+| 58 (build loop) | delivered | the compile loop is PCH-reproducible, the shared cache sized and the jobs budgeted (dec… | — | D70 |
+| 190 | delivered | the client slice: a slice runs a real headless client on its own server (Xvfb 1280x720,… | — | D72 |
+| 59 | delivered | quest reward selection by Zygor's rule (upgrade, else the biggest sell), with the reaso… | patch 0082 | D73 |
+| 60 | delivered | the reward goes to the quest's own ender, never a stale `LastInteractNpcId` | patch 0079 | D74 |
+| 61 | delivered | the ledger's `Decision` column and `.bots problems decide` | patch 0078 | D75 |
+| 62 | delivered | the controller half of an unobtainable quest item (a `use` step's quest is the item's q… | patch 0105 | D76 |
+| 63 | delivered | the Trader's Gilded Brutosaur's vehicle, seats, passengers and npcflags | world SQL `2026_09_26_03` | D77 |
+| 64 | delivered | a refused LFG teleport names what it observed and rolls a bot out of the group | patches 0098, 0099 | D78 |
+| 65 | delivered | the passenger-mount recipe applied (mammoth, yak, brutosaur seat their vendors and desp… | world SQL `2026_09_26_05` | D79 |
+| 66 | delivered | a worldserver shutdown with bots in the world asserts in `Object.h:411 GetMap` | patch 0161; slice `slice-item66` | D80 |
+| 67 | delivered | Chromie Time's confirmation packets reach the client, and the selection casts both the… | patches 0084, 0085, 0087, 0090, 0… | D81 |
+| 68 | delivered | the LFG era mask: the finder refuses a member whose timeline does not cover the dungeon… | patches 0075, 0129 | D82 |
+| 70 | delivered | the `wowdb2` localized-string offset fix, with a test that fails against the pre-fix re… | — | D83 |
+| 71 | delivered | a Chromie Time selection hands over the era's intro quest, and cleans up the other eras… | — | D84 |
+| 72 | delivered | `prereq_missing` mechanics: a coordinate-less guide step walks to its giver/ender's nea… | patches 0086, 0092, 0094; world S… | D85 |
+| 73 | delivered | the controller's ten function-static caches each got a mutex (a real data race: maps up… | patch 0096 | D86 |
+| 74 | delivered (read half) | the Group Finder list: the read half | patch 0104 | D87 |
+| 75 | delivered | a prerequisite may not narrow a quest's own declared availability | patches 0092, 0094 | D88 |
+| 76 | delivered | a fill's bots are not stranded when its wait ends | patch 0102 | D89 |
+| 77 | delivered | a kill step with no creature of its own hunts the item source | patch 0097 | D90 |
+| 78 | delivered | a weapon imbue is gated by its weapon enchant, so it stops re-casting every GCD | patch 0106 | D91 |
+| 79 | delivered | a route is loaded for the bot's own faction copy only | patch 0103 | D92 |
+| 80 | delivered | the group fill's party and human-role resolution | patch 0107 (superseded) | D93 |
+| 81 | delivered | the fill release no longer dissolves the party it just completed | patch 0109 | D94 |
+| 82 | delivered | a bot inside an instance holds its route and follows its human | patch 0108 | D95 |
+| 83 | delivered | a give-up no longer burns the next quest's first step | patch 0110 | D96 |
+| 86 | delivered | a guide step without a coordinate walks to its giver/ender's nearest spawn | patch 0086 | D97 |
+| 87 | delivered | an in-instance party follower assists the party it follows | patch 0120 | D98 |
+| 88 | delivered | the proposal popup draws the role the server sends: `SMSG_LFG_PROPOSAL_UPDATE`'s three… | patch 0189; slice `wlprobe` | D99 |
+| 90 | delivered | dying at a step counts, so a death loop ends | patch 0119 | D100 |
+| 91 | delivered | a party's role check answers with the role the party needs | patch 0121 | D101 |
+| 92 | delivered | the stuck LFG dungeon claim is cleared (the `lfg_data` resurrection at boot) | patch 0150 | D102 |
+| 94 | delivered | a queued role takes the specialization it needs, and learns that spec's kit | patch 0123 | D103 |
+| 95 | delivered | how `mod-playerbots` gears its bots | narrative (`docs/history/`) | D104 |
+| 96 | delivered | the heal steps adopted into the compiled rotations (and the mod-playerbots strategy rea… | characters SQL `2026_09_27_00`; p… | D105 |
+| 97 | delivered | route selection respects the content's real level | patch 0124 | D106 |
+| 98 | delivered | the give-up set survives a relog (`character_bot_route.giveups`) | patch 0130 | D107 |
+| 99 | delivered | a spawn-less MONSTER objective credited by a scripted gameobject click (quest 26736) | — | D108 |
+| 100 | delivered | the fill matches a wait's era per bot (pool home era `Bot.ChromieTime.Expansion`): a bo… | patches 0129, 0171 | D109 |
+| 101 | delivered | a step whose targets the core resolves above the bot is refused | patch 0132 | D110 |
+| 103 | delivered | a Zygor `click <gameobject>##<id>` step is walked to and used | patch 0131 | D111 |
+| 104 | delivered | a quest item created by a spell rather than loot (the summoned caster) | world SQL `2026_09_27_02`; patch… | D112 |
+| 105 | delivered | the `no_starter` bucket triaged, its reachable cases fixed (and the ledger's own triage… | world SQL `2026_09_27_03`; charac… | D113 |
+| 106 | delivered | the `step_kills_bot` rows measured as a pack-threat problem, not a level problem | narrative; items 107 / 126 | D114 |
+| 107 | delivered | a losing fight is not started (the engagement gate) | patches 0134, 0136 | D115 |
+| 108 | delivered | `prereq_missing` heads enumerated, classified and closed with proof | — | D116 |
+| 109 | delivered | the level guard sees a `collect` step's resolved target | patch 0138 | D117 |
+| 110 | delivered | a step's walk is charged to a travel budget | patch 0139 | D118 |
+| 112 | delivered | the `prereq_missing` cascade closed per chain head | `dev-tools/quest-ledger/item112-*` | D119 |
+| 113 | delivered | `objective_no_credit` aged, then closed | `dev-tools/quest-ledger/item113-*` | D120 |
+| 114 | delivered | the stealthed-target fix verified before promotion | slice `StealthFixVerify` | D121 |
+| 115 | delivered | a bot is no longer routed into content above its level | patch 0124 | D122 |
+| 116 | delivered | the series re-published to match the branch (it had drifted 31 commits) | `framework/work.sh publish`; the patch-0162… | D123 |
+| 117 | delivered | the two follow-ups item 114 opened | slice `InteractFixes` | D124 |
+| 118 | delivered | a route the ledger records as killing bots is left, not just refused at selection | patches 0142, 0145 | D125 |
+| 119 | delivered | the ledger's tail closed with proof | `dev-tools/quest-ledger/item119-*` | D126 |
+| 120 | delivered | the `LootID = 0` family: the 287 fixable (item, quest) pairs | world SQL `2026_09_27_04` | D127 |
+| 121 | delivered | item 112's residue triaged (the `needs_recheck` rows) | `dev-tools/quest-ledger/item121-*` | D128 |
+| 122 | delivered | the ledger's own write path: three defects (the exempt prerequisite, the key, the silen… | patches 0146, 0147 | D129 |
+| 123 | delivered | the live stack sees branch migrations (the `sql/` mount) after the crash-loop on a dupl… | `docker-compose.yml`; patch 0147 | D130 |
+| 124 | delivered | the route-leave is persisted (`character_bot_route.giveups`) | patch 0130 | D131 |
+| 125 | delivered | a full quest log is swept before an accept (the two abandon sweeps) | patch 0148 | D132 |
+| 126 | delivered | the residual deaths measured and both levers shipped (the engagement gate, the retreat) | patches 0149, 0167, 0168 | D133 |
+| 127 | delivered | the LFG fills a human's group with no manual invites | patch 0151 | D134 |
+| 128 | delivered | what level a viewer sees on instance creatures, and the guard verdict re-derived | world SQL `2026_09_27_06` | D135 |
+| 129 | delivered | the LFG group lifecycle when a human leaves | patch 0151 | D136 |
+| 131 | delivered | the assist's own-victim hypothesis refuted: the anchor-scoped resolution it describes w… | patch 0152; slice `assistgate` | D137 |
+| 132 | delivered | the live pressure (one zone) triaged | world SQL `2026_09_27_07`; charac… | D138 |
+| 133 | delivered | the assist fix verified on a human-anchored party | slice `AssistLiveVerify`; patch 0… | D139 |
+| 134 | delivered | `Leymor`'s binding data (the 3D arena boundary) | patch 0153 | D140 |
+| 135 | delivered | a role-specced bot is armed: a spec's own weapon slots | patch 0154 | D141 |
+| 136 | delivered | retention is per role, not per spec | patch 0154 | D142 |
+| 137 | delivered | every bot is given four 38-slot bags, and the bag pass retries until the items fit | patches 0155, 0156, 0157 | D143 |
+| 138 | delivered | `Telash Greywing`'s binding id | patch 0158 | D144 |
+| 139 | delivered | the in-instance assist steps out of ground and front-arc hazards | patch 0159 | D145 |
+| 140 | delivered | the Azure Vault's passive trash (the hidden infinite-stun spawn aura, and the faction) | — | D146 |
+| 141 | delivered | the `Book of Translocation` prop teleports | world SQL `2026_09_27_09` | D147 |
+| 142 | delivered | the Azure Vault swept as one audit (267-line inventory) | — | D148 |
+| 144 | delivered | the hazard detector sees area triggers | patch 0160 | D149 |
+| 145 | delivered | the Azure Vault trash's missing casts | world SQL `2026_09_27_12` | D150 |
+| 147 | delivered | the `stack.sh` readiness gate that could not read its own boot line | `stack.sh` | D151 |
+| 148 | delivered | bots log out before the maps do (the shutdown crash) | patch 0161 | D152 |
+| 150 | delivered | the death route's three levers (the retreat to a safe place, the blocked-line re-choice… | patches 0167, 0168 | D153 |
+| 151 | delivered | the quest log keeps only what the current route can use | patch 0163 | D154 |
+| 152 | delivered | the fight's posture is the party role's | patch 0162 | D155 |
+| 153 | delivered | the Azure Vault's untargetable props: the rune becomes a trap, `Errant Pages` an animat… | world SQL `2026_09_27_13` | D156 |
+| 154 | delivered | the Azure Vault's bosses drop loot | world SQL `2026_09_27_14` | D157 |
+| 155 | delivered | a drop is scaled to the receiving player | patches 0165, 0166 | D158 |
+| 156 | delivered | transmog: a character with no chosen outfit wears the default-equipped one | patch 0164 | D159 |
+| 157 | delivered | the four remaining `Book of Translocation` props teleport | world SQL `2026_09_27_15` | D160 |
+| 169 / 170 | delivered | the config drift closed: every `Bot.*` the code reads is documented in the dist and the… | patches 0169, 0170 | D161 |
+| 171 | delivered | the Polymorphic Rune is a one-shot per spawn: using it consumes that spawn (the cast re… | world SQL `2026_09_29_00`; slice… | D162 |
+| 172 | delivered | a queued bot whose finder entry intersects no live wait is left (the forgotten fill bot… | patch 0172 | D163 |
+| 173 / 174 | delivered | a human wait creates bots for uncovered level/role slots, selecting a role-capable unde… | patch 0173; slice `genfill` | D164 |
+| 175 / 177 | delivered | persisted dungeon runs with no human are torn down before a new fill can inherit them,… | — | D165 |
+| 176 | delivered | rogue poison selection retains the first usable lethal and the first usable non-lethal… | — | D166 |
+| 178 | delivered | a bot that never chose a specialization takes a real damage spec, picking the class's l… | patch 0187; slice `specpolicy` | D167 |
+| 179 | delivered | dungeon tanks peel attackers off healers first, then other members, taunt when threat b… | — | D168 |
+| 178 | delivered | a role-specced bot selects the compiled Zygor leveling talent build for its spec and ke… | — | D169 |
+| 192 | delivered | an X-free client slice: `--client-display sway` runs a headless sway compositor inside… | — | D170 |
+| 193 | delivered | a wait the pool cannot cover is served at the cap: `BotPoolMgr` gained a *held* set (`S…` | patch 0192; slice `lfgcap` | D171 |
+| 194 | delivered | the healer ladder reaches the runtime: `HEALER_STEPS` re-imported into `bot_rotation` (… | — | D172 |
+| 195 | delivered | the hazard detector no longer makes the tank abandon its own victim: `BotAI::UpdateComb…` | patch 0190; slice `dungeonguide` | D173 |
+| 197 | delivered | the LFG janitor decides on evidence it can recompute, and runs whatever `Bot.Dungeon.En…` | — | D174 |
+| 198 | delivered | the all-bot self-queue no longer drafts bots the finder will refuse, and names the real… | patch 0192; slice `lfgcap` | D175 |
+| 200 | delivered | a run this process drives is no longer torn down as an abandoned persisted one: `BotLfg…` | patch 0193 | D176 |
+| 201 | delivered | a guided dungeon run acts on the actionable step of its order, and never parks on one i… | — | D177 |
+| 202 | delivered | a `click` guide row with no resolvable object is skipped and logged, never walked and h… | — | D194 |
+| 203 | delivered | a guided dungeon run speaks the compiled guide into the party's chat: the new `Bot.Dung…` | — | D195 |
+| 204 | delivered | a dungeon guide kill row resolves its creature entry from the boss's name: Zygor names… | — | D196 |
+| 207 | delivered | the holy-paladin healer heals: the compiler carried a two-button paladin ladder (Flash… | — | D197 |
+| 208 | delivered | the healer's target gates read the picked member, not the enemy victim | patch 0198; slice `crashloop`; co… | D198 |
+| 205 | delivered | the run's completion handshake | patch 0199; slice `dungeonend`; v… | D199 |
+| 209 | delivered | leaving the finder group is leaving the instance (the item was open; delivered by 0201… | — | D201 |
+| 212 | delivered | the dungeon pack cap defaults to 5 (was 3): `BOT_DUNGEON_MAX_PACK` + `worldserver.conf.…` | patch 0200 | D202 |
+| 213 | delivered | never start a teleport while one is pending (the teardown abort): the first version of… | — | D203 |
+| 214 | delivered | a ranged stand-off the enemy walked inside is re-issued: a chase generator owns the mov… | — | D204 |
+| 215 | delivered | the puller waits out a member's corpse recovery: `SyncRun` records the death transition… | — | D205 |
+| 216 | delivered | the tank's threat discipline | — | D206 |
+| 217 | delivered | the threat ceiling's reference is the enemy's top threat | patches 0205, 0206, 0207; slices… | D207 |
+| 220 | delivered | the LFG fill's offline-pool reuse and the send-time proposal hook (roadmap item 220(a))… | — | D208 |
+| 149 | closed (no-go) | follower dungeons / creature-follower party AI: no-go (decision, not a delivery) | — | D209 |
+| 126 | closed v | the residual solo deaths: closed as measured | patches 0149/0167/0168 (the mecha… | D210 |
+| 69 | gap | the Dragon Isles instances' empty spawns: recorded gap, not work | the measurement in the item's row | D211 |
+| 53 | closed (by decision) | the mine analyses' remaining candidates closed/deferred by decision: Eluna no-go (31k l… | — | D214 |
+| 218 | delivered | the wipe cascade's delivered half (roadmap item 218): `0210` R4's revive-away-from-camp… | — | D215 |
+| 225 | delivered | `LootID` assignment (item 120's decided work, roadmap item 225): `2026_09_29_60_world_l…` | world SQL `2026_09_29_60` | D216 |
+| 154 | delivered | the modern bosses' quest-item loot (roadmap item 154): nine per-dungeon files (Ruby Lif… | — | D217 |
+| 224 | delivered | the offline nav-link validator (roadmap item 224, decision r15's report-mode-first half… | `dev-tools/nav-links/`; the task'… | D218 |
+| 2 | delivered | the proc stream, all four stages (roadmap item 2, decisions r20/r23): A+B the elemental… | patches 0216, 0217, 0232, 0233, 0… | D219 |
+| 228 | delivered | the heal guard + the holy-paladin ladder rows (roadmap item 228, decision r16; item 207… | — | D220 |
+| 230 | delivered | the `Cosmetic Barrier Stalker` (196211) made truly cosmetic (roadmap item 230, decision… | — | D221 |
+| 231 | delivered | the dead `Bot.Heal.Enabled` switch is wired (roadmap item 231, decision r17): the in-in… | — | D222 |
+| 234 (first half) | delivered | the modern/delve Dungeon Finder entrances (roadmap item 234, round E's answer): 75 dung… | — | L213 |
+| 246 | delivered | a capped point path is kept, not discarded (item 246, slice `pathbudget246`): `BuildPoi…` | patch 0244; slice `pathbudget246`… | D224 |
+| 247 | delivered | bots resurrect a dead groupmate, in and out of combat, and answer the request themselve… | — | D225 |
+| 248 | delivered | dungeon-guide zone coordinates resolve through the guide's own instance map, and the pr… | — | D226 |
+| 249 | delivered | a dungeon run never walks to a guide step outside its own instance (item 249, slice `gu…` | — | D227 |
+| 221 | delivered | the strategy seam over the rotation tables, and the tank A/B it exists for (patch 0215… | — | D228 |
+| 254 | delivered | client input isolation: the slice's keys reach the game without a kernel device (root-r… | — | D229 |
+| 226 | delivered | the density-paced pull over both paths (item 226, slice `pull226`, patch 0253): `BotDun…` | — | D230 |
+| 227 | delivered | the bounded gather hold (item 227, slice `pull226`, patch 0253): `Bot.Dungeon.GatherTim…` | — | D231 |
+| 221 (metrics) | delivered | the gated damage/threat metrics logger (patches 0255-0257, slice `combatmetrics`, evide… | — | D228 |
+| 256 | delivered | the human-visible demo run: Amelia (test account) as damage in Stormwind Stockade with… | — | D233 |
+| 252 | delivered | the guide compiler drops the guide's human-facing sentences (root-tree tooling: `tools/…` | — | D234 |
+| 265 | delivered | an LFG teleport joins the instance of the member it is sent to (patch 0260, slice `anch…` | — | D235 |
+| 250 | delivered | a guide route must fit the bot's class *and* its level band (patch 0262, slice `routefi…` | — | D236 |
+| 251 | delivered | a corpse waits only while a resurrection is actually possible (patches 0263 + 0264 | — | D237 |
+| 232 | delivered | the heal swap policy | — | D238 |
+| 235 | delivered | leaving an instance group lands the human | — | D239 |
+| 236 | delivered | a re-queued run carries its own dungeon set, and the proposal completes (branch `slice/…` | — | D240 |
+| 261 | delivered | the human leash (patches 0280-0287; branch `slice/leashverify @ 205f854737`, evidence `…` | — | D241 |
+| 263 | delivered | the entry settle (patches 0280-0287; same branch and evidence): the gate ran in both li… | — | D242 |
+| 267 | delivered | the rotation DSL: format, C++ parser/evaluator, and the cutover to one loader (patches… | — | D243 |
+| 268 | delivered | the rotation DSL's *name* and *arity* checks (patches 0294/0295; branches `slice/rotati…` | — | D244 |
+| 269 | delivered | the last two hard-coded combat spell tables, and the DSL's first derived-spell token (p… | — | D245 |
+| 300 | delivered | the patch series is replaced by a branch published as a thin git bundle, because the nu… | — | D246 |
+| 301 | delivered | the retired numbering is frozen rather than rewritten, and resolves through one table (… | — | D247 |
+| 304 | delivered | the branch history loses its add-then-remove churn, net-zero by construction (branch re… | `bots` `5fe36f9f6ae8` (308 commit… | D248 |
+| 302 | delivered | the tree keeps the conclusion of every evidence set and the raw windows leave it (branc… | — | D249 |
+| 303 | delivered | the framework stops owning upstream files, in the three places it actually did (branch… | — | D250 |
+| 311 | delivered | the ccache's durability was probed, not guessed (root-tree tooling: `docker/Dockerfile.…` | `docker/Dockerfile.trinitycore`;… | D251 |
 | 318 | delivered | the build-tooling audit's applied half (2026-10-01, root-tree tooling + config, no framework patch; two rounds of answers — ledger `local://dockerfiles-audit-decisions.md`): four framework tools merged into **one** `wow_framework` (`op=<concern>.<verb>`; implementations kept one-per-subsystem under `.omp/tools/lib/framework/`, which is not a discovery location so they gained no second catalogue entry; every doc/skill/config mention swept — 24 of them — and `framework/lib/guards.mjs` untouched, so the affordance boundary is one statement again instead of four); a new `wow_isolate` (a `git worktree` of this repo at `.omp/worktrees/<slug>` — 30 ms / 13 MB / 355 tracked files — for a worker that must not touch the shared checkout, since omp's `isolated: true` walks ~165 GB of ignored trees); `.omp/hooks/pre/stack-reaper.ts` reaps >2 h stacks at session start (the hand rule alone lost 32 % of the 2026-09-29..10-01 slices); `dev-loop.sh` builds the missing builder image itself; `docker/Dockerfile.wowclient`'s three `apt-get update` passes became one (rebuilt in 39 s). Measured, no change: the build context is 1.32 GB and 95 % of it is `trinitycore/.git` (**1.9 s cold / 0.0–0.1 s warm** — the transport is not the cost; a warm rebuild is 2.2 s / `build-action=incremental` / 0 compile units); mold links the worldserver in **0.116 s** against lld's **0.178 s** (~60 ms, ≈1 % of a 16.6 s cycle) so **lld stays**; and `--no-framework` stays too — its `.dockerignore` + `context-excludes.txt` + skip-worktree machinery is not dead code (a vanilla build stages `origin/master`, which still carries `sql/old`: 20,224 files / 4.2 GB) | `.omp/tools/wow_framework.ts`, `.omp/tools/lib/framework/*`, `.omp/tools/wow_isolate.ts`, `.omp/hooks/pre/stack-reaper.ts`, `dev-loop.sh`, `docker/Dockerfile.wowclient`, `docs/build-tooling.md`, `.dockerignore`, `AGENTS.md` | — |
 | 318 (runtime trees) | delivered | **the open residual of item 318** (2026-10-01, root-tree tooling; no framework patch): the ~285 GB of ignored runtime trees (`client/` 128 GB, `stacks/client-template/` 128 GB, `data/` 29 GB, `mysql/`, `tdb/`, `logs/`, `stacks/{active,db-template}`) moved *out* of the checkout behind **absolute symlinks** into `/home/accoleon/wowmidnight-runtime/` — a same-filesystem rename, so no byte was copied and the running containers kept their bind mounts (a mount holds the inode, not the name; the next container create resolves the link, so **no restart**). `tools/stack/runtime-relocate.sh --check\|--apply\|--undo` performs and reverses it (refuses to run while a stack is up; asserts every move kept the moved tree's **own** inode); `tools/stack/runtime-trees.sh` gives `runtime_root`/`runtime_dir` to `stack.sh` + `update-tdb.sh` so a *replacement* of a whole tree targets the real path instead of replacing the link. **The trajectory that proved it also produced the incident**: the first apply copied `stacks/db-template/mysql` (GNU `cp -a` copies a symlink and `--reflink=always` still prints the success line), so the slice and the live stack shared one `ibdata1` — InnoDB `Page … log sequence number … is in the future!`, the live mysqld gone, the worldserver's `Lost connection to MySQL server`, every bot frozen — recovered with `FLUSH TABLES` before shutdown + a restart (`mysqlcheck` OK, 227633 `creature_template` unchanged, no data loss), after which the slice's clone was verified independent. Copier fix at both call sites (host + root helper): **`cp -RH --preserve=all --reflink=always`** — proven by a probe (`-a` → SYMLINK; `-RH` → REALDIR with the inner link kept) and by a `wow_slice` acceptance run (`stack.sh new` → datadir inode 53576251 ≠ live 53569940, same device, 30 MiB gained, DB booted with 227633 templates; reap left no directory, worktree, branch or container). Three traps recorded in `docs/traps.md`; `git clean -xdn` fell from walking 285 GB to **0.027 s**. | `tools/stack/runtime-relocate.sh`, `tools/stack/runtime-trees.sh`, `stack.sh`, `update-tdb.sh`, `docs/dev-stacks.md`, `docs/traps.md`, `AGENTS.md` | — |
 | 319 | delivered | **the tooling/token audit's applied half** (2026-10-01, root-tree tooling + config, no framework patch; the digest round answered 5/5): a new **`wow_live`** tool, because the live stack was the only surface with no tool — measured over the 3,887 main-session bash calls of 2026-09-29..10-01: **335** live-DB `docker exec wowmidnight-db mysql … 2>&1 \| grep -v Warning`, **173** `logs/worldserver/Server.log` reads, **54** `docker attach` console calls (each re-inventing the per-session `q()`/`tc()` shell helpers inside the same command), **26** `docker logs` ≈ **15%** of that session's bash. Ops `db \| console \| logs \| ready`: `console` is refused from a subagent session through the same `subagent_guard` signal that guards `integrate`/`promote` (a console line mutates live game state and logs every live bot out), while `db \| logs \| ready` stay open because subagents already read the live DB by hand (**357** such calls in the same window) and refusing them only pushes that traffic back into bash; `ready` is `tools/stack/readiness.sh`'s `wait_for_marker` rather than a fourth poll loop. Verified against the live stack in a fresh `omp -p` process: `ready (boot line, 0s)` · `online 23` with **no** mysql warning line · frame-stripped `server info` banner. **`.omp/tools/lib/observe.ts`** holds the pty console idiom, the whole-file log scan and the two output cleanups as ONE implementation shared by `wow_stack` and `wow_live` (direct `bun` smoke: tail/head/count, a no-match count printing `0`, one count per top-level alternative, console `server info` in 1.51 s against the live container vs the 10.0 s median of the naive `timeout` shape; and a fresh-process `wow_slice` run on slice `toolsmoke` proved the refactored call sites end to end — `server info`, a two-statement `op=db` with **no** warning line, a whole-file `op=logs` grep — then reaped it); `wow_stack op=db` stops carrying mysql's password warning (**818 of the 851** recorded results did, 68 chars each) and its `query` documents multi-statement and cross-database SQL; `noise-guard` resolves path args against a leading `cd <dir> &&` — **7 of the 229** recorded scope-blocks were that shape (e.g. `cd trinitycore/src/server && grep -rn pat game/Entities/ --include=*.cpp`), verified by driving the hook directly over 19 cases (6 newly allowed, 6 still blocked, 7 unchanged; the first cut's "15" came from a loose heuristic and is corrected here); `edit.mode: apply_patch` set and measured (one call, two files, three hunks, exact — and the flip took effect in the *running* session, unlike the tool modules); the `wow-patch-review` skill is the review gate the record lacked (`reviewer` spawned **4** times across 395 recorded spawns) | `.omp/tools/wow_live.ts`, `.omp/tools/lib/observe.ts`, `.omp/tools/lib/subagent_guard.ts`, `.omp/tools/wow_stack.ts`, `.omp/hooks/pre/noise-guard.ts`, `.omp/config.yml`, `.omp/skills/wow-patch-review/SKILL.md` | — |
@@ -271,13 +271,13 @@ never paraphrases.
 | 325 | delivered | **the Xvfb residue audit** (created 2026-10-01; the user's ask, verbatim: *"investigate if the project's tools still use or reference xvfb, because it shouldn't - we should be using wayland in the client containers now"*). The audit's verdict: the client container's **default** path is Wayland — container-local headless `sway` + `winewayland.drv`, picked by `stack.sh new --with-client` when the host can seat sway (`stack.sh:570-575`; `wayland` = the host compositor, for a human) — but Xvfb was still **live** as an explicit fallback mode at audit time: `headless` (also `client.sh`'s default when a slice `.env` carries no `CLIENT_DISPLAY_MODE`, `client.sh:68`) and `visible` (Xvfb + `x11vnc`). All of it funnels through **one** start site, `docker/client-entry.sh:127` — the only Xvfb invocation in the repo (`xvfb-run`/wrappers: zero hits); `host` is the host's own X (XWayland), no Xvfb. Residue found: `XVFB_D` is read (`docker/client-entry.sh:16`) and never written (dead knob); `tools/client-testing/lfg-role-probe.sh` is X11-only (`export DISPLAY=:99`, xdotool, `import`) and has **no in-repo caller**; `client.sh`'s `cx()` pins `-e DISPLAY=:99` for *every* non-sway mode including `host`, whose display is `CLIENT_DISPLAY_TARGET` (default `:0`) — `shot`/`key`/`type`/`click`/`status` then exec against a display that mode never starts (`client.sh:108-114`); stale prose at `.omp/skills/wow-client-slice/SKILL.md:8` ("Xvfb 1280x720") and `docs/client-input-isolation.md:277,391-394`. **Implemented the same day, and accepted live 2026-10-01.** The client slice is now **X-free and input-isolated**: exactly two modes - `sway` (container-local, headless backend, the agent's: pixels via `grim`/`wf-recorder`, input via the resident `client-inputd` and `keyinject`) and `wayland` (a native surface on the host's compositor, for a human) - with `headless`/`visible`/`host`, the whole `xvfb-run` path and `x11vnc` deleted; `watch` replaces `vnc`; `AGENTS.md` rule 5 now forbids `/dev/input`, `/run/udev`, a device cgroup rule, the `input` group, `seatd` and uinput in the container. **Acceptance (slice `xfree`, no `--client-display` flag): ISOLATION PASS** - `CLIENT_DISPLAY_MODE=sway` with `DeviceCgroupRules=null`, `Devices=null`, `GroupAdd=null`; the seat reports `capabilities: 3` from exactly the two `wlr_virtual_*` devices (both owned by `client-inputd`); `/dev/input` absent in the container, no `input` group, no `seatd`, no X process, `DISPLAY` empty; no holder of the host's `/dev/input` while the slice ran; `geometry` `verdict: exact` (1280x720 at 0,0, undecorated); a readable screenshot; an inert `watch`; and `display headless` dying with the replacement named. **Input half: delivery PROVEN** (wine receives `wl_pointer.motion`/`button` and the compositor's virtual keyboard; camera drag, chat typing and `key Return` all work) **with two defects found and fixed in the same landing**: `/state/input.fifo` was created root-owned by the root-in-container daemon so the host could not write it at all (`enter-world`/`queue-shot` died with EACCES; it is now chowned to the fifo's directory owner) and `keyinject type` resolved `(`/`)` to the keypad's `<KPRN>`/`<KPPR>` keys, which wine has no scancode for, so a whole `/run SetLFGRoles(...)` line lost its parentheses silently (the mapping now prefers the lowest *keycode* and taps a keysym at the level it needs). Both fixes were then verified against a live client (slice `keyparens`: `aaa(bbb)ccc` arrives intact, a `/run print("PAREN(OK) underscore=A_B quote=D\"E")` echoes back character for character, `key k:28` is accepted, and `key parenleft` now reaches keyinject's fixed keysym path). What remains is item 326. | — | — |
 | 196 | delivered | an all-bot dungeon run driven by the compiled Zygor *dungeon* guides: `BotGuideMgr` loads `bot_dungeon_guide` and serves `GetDungeonRoute`, and `BotDungeonMgr::ResolveGuide` drives the run along it (verbatim L191 opens '**Delivered**') | `BotGuideMgr.cpp:408,428`; `BotDungeonMgr.cpp:2270-2272` | L191 |
 | 199 | delivered | an accepted proposal that produces no teleport: `MakeNewGroup` decides the teleport by the member's own map (`needsTeleport = proposal.isNew \\|\\| GetGroup(guid) != proposal.group`) | patch 0218; `LFGMgr.cpp:1063` | L193 |
-| 199 (follow-ons) | delivered | a re-queued run carries its own dungeon set: `RequeueDungeonRun` passes a non-empty `LfgDungeonSet` to `JoinLfg` (the row's second follow-on; the first is row 236) | `BotLfgMgr.cpp:1442-1446` | L192 |
+| 199 (follow-ons) | delivered | a re-queued run carries its own dungeon set: `RequeueDungeonRun` passes a non-empty `LfgDungeonSet` to `JoinLfg` (the row's second follow-on; the first is row 236) | `BotLfgMgr.cpp:1442-1446` | L193 |
 | 238 | delivered | a fresh slice reproduces live behaviour: `stack.sh new` imports the compiled guides via a checksum-gated `ensure_slice_guides`; rotations need no import since item 267 | `stack.sh:709-710,923-986` | L217 |
 | 206 | delivered | the dungeon pack *cluster* is the knob, not the cap: `PullDensity`/`MeasurePullDensity` + `MaxPackSize` now bound the committed pack instead of refusing the pull | patch 0253; `BotDungeonMgr.cpp:1977-2089,2104-2112` | L195 |
 | 210 | delivered | the run's kill book is no longer pack-scoped: `ScanKillBook`/`CreditKillBook` credit a boss the assist picked up (was `run.Pack` alone) | patch 0220; `BotDungeonMgr.cpp:944-953,1008,1065` | L197 |
 | 211 | delivered | the party gather has a timeout: `Bot.Dungeon.GatherTimeoutSeconds` bounds the hold and the pull opens without the straggler | patch 0253; `BotDungeonMgr.cpp:2989-3020` | L198 |
 | 240 | closed (measurement) | the vanished 47-map `lfg_dungeon_template` file is unnecessary: the `areatrigger_teleport` rows (patch 0225) cover the same maps and the loader falls back per-map | patch 0225; `LFGMgr.cpp:300-341` | L219 |
-| 264 / 266 | delivered | the Voidspark strategy pipeline's decisions and contract, realized by the DSL: one row per (strategy, spec) in `bot_rotation_strategies` (PK `(name, spec_id)`), content-as-data with no per-strategy C++ (covers the 264 decisions+contract/verified and 266 consequences/shape/round-2/steering residual rows; the pipeline delivery itself is row 267) | `2026_09_30_22..26`; `BotRotationMgr.h:116-123` | L176 |
+| 264 / 266 | delivered | the Voidspark strategy pipeline's decisions and contract, realized by the DSL: one row per (strategy, spec) in `bot_rotation_strategies` (PK `(name, spec_id)`), content-as-data with no per-strategy C++ (covers the 264 decisions+contract/verified and 266 consequences/shape/round-2/steering residual rows; the pipeline delivery itself is row 267) | `2026_09_30_22..26`; `BotRotationMgr.h:116-123` | L172 |
 <!-- END roadmap:done -->
 
 **Capabilities removed after delivery.** Item 328 (2026-10-02) deleted the pointer surface that rows 243,
