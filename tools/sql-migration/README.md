@@ -31,10 +31,11 @@ Consequences the tool enforces:
 * **A new *framework-authored* id must be free and newer than the newest applied
   row.** A non-newer name is skipped *silently* and the server crash-loops on the
   missing column (`AGENTS.md`, safety contract rule 2). This rule is about the ids
-  *this fork* authors. A file the fork **inherits** from upstream (present in the
-  tree's `origin/master`) is applied by basename regardless of where it sorts, so a
-  rebase that lands upstream SQL dated before the fork's applied stream is not a
-  hazard: `check` reports those as `upstreamStale` (a note) and never blocks on them.
+  *this fork* authors. A file the fork **inherits** from upstream (present at the
+  same tree-relative path in the tree's `origin/master`) is applied by basename
+  regardless of where it sorts, so a rebase that lands upstream SQL dated before the
+  fork's applied stream is not a hazard: `check` reports those as `upstreamStale`
+  (a note) and never blocks on them.
   An upstream file the fork merely carries is not renumbered (upstream has priority);
   when a fork-authored migration collides with an upstream id, *ours* is re-homed.
 * **The NN field is two digits and load-bearing:** the updater orders by basename,
@@ -60,7 +61,7 @@ Common flags:
 | `--stack live\|NAME` | – | container sugar: `live` → `wowmidnight-db`, `NAME` → `wow-<NAME>-db` |
 | `--json` | off | one JSON document on stdout; human text on stderr |
 | `--upstream-ref REF` | `origin/master` | branch whose tree defines inherited (upstream-authored) migrations, exempt from `stale`; empty disables the exemption |
-| `--upstream-file PATH` | – | offline list of upstream-authored basenames (one per line, `#` comments); overrides `--upstream-ref` |
+| `--upstream-file PATH` | – | offline list of upstream-authored **tree-relative paths** (one per line, `#` comments); overrides `--upstream-ref` |
 
 `--db-container` wins over `--stack` when both are given.
 
@@ -101,10 +102,12 @@ Per database, over the whole scan set, recursively, only `*.sql`
 
 * **blockers** — `duplicate`: a basename occurring ≥2 times anywhere (every path
   is listed); `stale`: a **framework-authored** pending file (in tree+local, not
-  applied, and *not* present in the upstream ref) whose basename is `<=` the newest
-  applied name (plain string compare — the silent-skip class). An inherited
-  (upstream-authored) pending file below the applied stream is an `upstreamStale`
-  note, never a blocker: the updater applies it by basename.
+  applied, and *not* present at the same tree-relative path in the upstream ref)
+  whose basename is `<=` the newest applied name (plain string compare — the
+  silent-skip class). An inherited (upstream-authored) pending **tree** file below
+  the applied stream is an `upstreamStale` note, never a blocker: the updater
+  applies it by basename. Identity is the tree-relative path, so a local file that
+  merely shares a name is not exempted.
 * **warnings** — `drift`: an applied row whose file is present but whose recorded
   hash differs from `sha1(file)` (the updater re-applies a changed file next boot);
   `orphan`: an applied row whose file is gone from every stream;
@@ -192,7 +195,7 @@ The live query is exactly
 $ bash tools/sql-migration/tests/selftest.sh
 ```
 
-Offline (fixture directories and ledger files, no docker): 82 assertions covering
+Offline (fixture directories and ledger files, no docker): 83 assertions covering
 clean, both stale classes, the upstream-authored stale exemption (alone and mixed
 with a still-blocking framework file), both duplicate classes, drift (and
 `--strict`), orphan, rename-collision, `next` (max+1 across streams and ledger,

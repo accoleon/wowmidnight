@@ -130,7 +130,11 @@ Everything else — every date, measurement and trap — is the original text. E
   database (`SELECT name FROM updates ORDER BY name DESC LIMIT 1`). A non-newer id is **skipped
   silently**; if the new binary prepares a statement using its column, the worldserver
   **crash-loops** with `Could not prepare statements of the Character database` / `Unknown column …
-  in 'field list'`. Found 2026-09-27: item 122's proof migration first used `2026_09_27_01`, already
+  in 'field list'`. **This binds the ids *this fork* authors**: a file inherited from upstream (present
+  at the same tree-relative path in the tree's `origin/master`) is applied by basename and is exempt
+  (`check` reports it as `upstreamStale`), and **upstream's ids take priority** - when a fork migration
+  collides with an upstream id, the fork's file is the one re-homed (`tools/sql-migration next`;
+  2026-10-02, item 314). Found 2026-09-27: item 122's proof migration first used `2026_09_27_01`, already
   held by `2026_09_27_01_characters_no_starter_triage.sql`. Both the live stack and a slice must mount
   the tree's `sql/` it builds from (the live stack: `./trinitycore/sql:/home/circleci/project/sql:ro`;
   a slice since 2026-10-01: `${STACK_DIR}/tree/sql` - see the bullet on a slice reading its own tree,

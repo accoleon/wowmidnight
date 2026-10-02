@@ -14,11 +14,11 @@ per database, every ``.sql`` under the mounted include dirs (the tree's
     newest applied row (a non-newer name is skipped silently) and why the NN field
     is two digits (``_100_`` sorts before ``_99_``).
 
-A pending file that is *upstream-authored* (present in the tree's upstream ref)
-is not held to the newer-than rule: the updater applies it by basename, so a file
-the fork merely inherits may legitimately sort at or below the newest applied row.
-``check`` reports those separately (``upstreamStale``) and blocks only on files
-this fork authored.
+A pending *tree* file that is *upstream-authored* (present, at the same
+tree-relative path, in the tree's upstream ref) is not held to the newer-than
+rule: the updater applies it by basename, so a file the fork merely inherits may
+legitimately sort at or below the newest applied row. ``check`` reports those
+separately (``upstreamStale``) and blocks only on files this fork authored.
 
 This tool answers the two questions that follow from that, without touching
 anything but the read-only ``updates`` table:
@@ -175,16 +175,18 @@ def sha1_hex(path):
 # --------------------------------------------------------------------------- #
 
 def upstream_names(args, db):
-    """Basenames of the tree's migrations that come from the upstream ref.
+    """Tree-relative paths of the tree's migrations that come from the upstream ref.
 
     A pending file the fork inherited is not the "a new id must be newer than the
     newest applied row" class: the updater applies it by basename regardless of
     where it sorts. Only framework-authored pending files are held to that rule.
 
-    Sources, in order: an explicit ``--upstream-file`` (offline; one basename per
-    line, ``#`` comments allowed), else ``git ls-tree`` of ``--upstream-ref`` in
-    the ``--tree`` clone. A missing repo/ref yields the empty set, which keeps the
-    check strict (fail-closed) rather than silently exempting anything.
+    Sources, in order: an explicit ``--upstream-file`` (offline; one tree-relative
+    path per line, ``#`` comments allowed), else ``git ls-tree`` of
+    ``--upstream-ref`` in the ``--tree`` clone. A missing repo/ref yields the empty
+    set, which keeps the check strict (fail-closed) rather than silently exempting
+    anything. Identity is the tree-relative *path*, not the basename, so a local
+    file that merely shares a name is never exempted.
     """
     names = set()
     if args.upstream_file:
@@ -193,7 +195,7 @@ def upstream_names(args, db):
                 for line in handle:
                     stripped = line.strip()
                     if stripped and not stripped.startswith("#"):
-                        names.add(os.path.basename(stripped.split("\t")[0].strip()))
+                        names.add(os.path.normpath(stripped.split("\t")[0].strip()))
         except OSError as exc:
             raise UsageError("upstream file %s: %s" % (args.upstream_file, exc.strerror or exc))
         return names
@@ -212,8 +214,19 @@ def upstream_names(args, db):
     for line in proc.stdout.splitlines():
         line = line.strip()
         if line.endswith(SQL_SUFFIX):
-            names.add(os.path.basename(line))
+            names.add(os.path.normpath(line))
     return names
+
+
+def tree_relative(tree, path):
+    """``path`` relative to the tree root, or None when it lies outside it."""
+    try:
+        rel = os.path.relpath(path, tree)
+    except ValueError:
+        return None
+    if rel == os.pardir or rel.startswith(os.pardir + os.sep):
+        return None
+    return os.path.normpath(rel)
 
 
 # --------------------------------------------------------------------------- #
@@ -448,14 +461,16 @@ def cmd_check(args):
 
         upstream = upstream_names(args, db)
         for name in pending_names:
-            if newest and name <= newest:
-                # An inherited (upstream-authored) file is applied by basename regardless
-                # of where it sorts; only a framework-authored id below the applied stream
-                # is the silent-skip class this blocks on.
-                if name in upstream:
-                    report["upstreamStale"].append(name)
-                else:
-                    report["stale"].append(name)
+            if not (newest and name <= newest):
+                continue
+            # An inherited (upstream-authored) *tree* file is applied by basename
+            # regardless of where it sorts; only a framework-authored id below the
+            # applied stream is the silent-skip class. Keyed on the tree-relative
+            # path, so a local file that merely shares a name is not exempted.
+            inherited = any(
+                st == "tree" and tree_relative(args.tree, path) in upstream
+                for st, path in by_name[name])
+            (report["upstreamStale"] if inherited else report["stale"]).append(name)
         if report["stale"]:
             for name in report["stale"][:10]:
                 findings.append("BLOCKER stale %s (not newer than %s)" % (name, newest))

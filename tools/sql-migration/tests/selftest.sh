@@ -124,7 +124,7 @@ sqlfile "$TREE/sql/updates/world/master/2026_01_01_00_world_base.sql" "SELECT 1;
 sqlfile "$TREE/sql/updates/world/master/2025_12_31_00_world_up.sql" "SELECT 2;"
 printf '%s\t%s\tA\n' "2026_01_01_00_world_base.sql" \
     "$(sha1 "$TREE/sql/updates/world/master/2026_01_01_00_world_base.sql")" > "$LEDGER"
-printf '# inherited files\n2025_12_31_00_world_up.sql\n' > "$TMP/upstream.txt"
+printf '# inherited files (tree-relative paths)\nsql/updates/world/master/2025_12_31_00_world_up.sql\n' > "$TMP/upstream.txt"
 run "${CHK[@]}" --db world --upstream-file "$TMP/upstream.txt"
 check "3b upstream stale -> exit 0" 0 "$RC"
 absent "3b upstream stale is not a blocker" "BLOCKER stale" "$OUT"
@@ -140,17 +140,19 @@ assert db["stale"] == [], db
 assert db["upstreamStale"] == ["2025_12_31_00_world_up.sql"], db
 assert d["verdict"] == "ok", d'
 
-# --- 3c. upstream stale exempt, a framework stale file still blocks ---------
+# --- 3c. upstream stale exempt, framework tree + local stale still block ----
 fixture
 sqlfile "$TREE/sql/updates/world/master/2026_01_01_00_world_base.sql" "SELECT 1;"
 sqlfile "$TREE/sql/updates/world/master/2025_12_31_00_world_up.sql" "SELECT 2;"
-sqlfile "$LOCAL/world/2025_12_30_00_world_ours.sql" "SELECT 3;"
+sqlfile "$TREE/sql/updates/world/master/2025_12_30_00_world_treeours.sql" "SELECT 3;"
+sqlfile "$LOCAL/world/2025_12_29_00_world_localours.sql" "SELECT 4;"
 printf '%s\t%s\tA\n' "2026_01_01_00_world_base.sql" \
     "$(sha1 "$TREE/sql/updates/world/master/2026_01_01_00_world_base.sql")" > "$LEDGER"
-printf '2025_12_31_00_world_up.sql\n' > "$TMP/upstream.txt"
+printf 'sql/updates/world/master/2025_12_31_00_world_up.sql\n' > "$TMP/upstream.txt"
 run "${CHK[@]}" --db world --upstream-file "$TMP/upstream.txt"
 check "3c framework stale still blocks -> exit 1" 1 "$RC"
-contains "3c blocks the framework file" "BLOCKER stale 2025_12_30_00_world_ours.sql" "$OUT"
+contains "3c blocks the framework tree file" "BLOCKER stale 2025_12_30_00_world_treeours.sql" "$OUT"
+contains "3c blocks the framework local file" "BLOCKER stale 2025_12_29_00_world_localours.sql" "$OUT"
 absent "3c exempts the upstream file" "BLOCKER stale 2025_12_31_00_world_up.sql" "$OUT"
 
 # --- 3d. a missing --upstream-file is a usage error (exit 2) ----------------

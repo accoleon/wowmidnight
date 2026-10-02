@@ -71,7 +71,11 @@ killed once; `docs/traps.md`). `tools/stack/runtime-relocate.sh --check|--apply|
    stack must report the same commit (`docker exec wowmidnight-worldserver /usr/local/bin/worldserver
    --version`). Image == live == branch tip, or the drift is fixed before anything is measured.
 2. **Migrations.** An id must be **free and newer** than the newest applied row; a non-newer id is
-   skipped *silently* and the server crash-loops on the missing column. A migration name must exist in
+   skipped *silently* and the server crash-loops on the missing column. This binds the ids **this fork
+   authors**; a file **inherited from upstream** (present at the same tree-relative path in the tree's
+   `origin/master`) is applied by basename and is exempt (`check` reports it as `upstreamStale`), and
+   **upstream's ids take priority** — when a fork migration collides with an upstream id, the fork's
+   file is the one re-homed (`tools/sql-migration next`). A migration name must exist in
    **exactly one** mounted stream (the tree's `sql/updates/<db>/master/` or `local_sql_fixes/<db>/`) —
    the updater aborts the whole update on a duplicate. **Editing an already-applied migration re-runs
    it** (the updater compares the recorded content hash), so an edit to an applied file must ship with a
