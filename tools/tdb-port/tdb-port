@@ -1,0 +1,709 @@
+#!/usr/bin/env python3
+"""tdb-port - port the BalticCore/LoreWalker TDB's spawn layer into a migration for THIS core.
+
+The source DB is a third-party "TDB RetailCore" dump (release asset `LoreWalkerTDB.rar` of
+coreretail6/TrinityCore, tag `RetailCoreTDP1207`) whose spawn layer is a machine-imported pack in a
+collision-free guid space (every imported `creature.guid` is >= 100000000).  `docs/third-party-cores/
+coreretail6-trinitycore-findings.md` measures it; the pilot (`local_sql_fixes/world/2026_10_03_03_...`)
+ported one zone and this tool is that pipeline, generalised.
+
+What a port is, and is not
+--------------------------
+A port is scoped by **guid**: it copies `creature` + `creature_addon` rows for ONE map into a fresh
+guid block above our reserved custom space, normalised to exactly what `ObjectMgr::LoadCreatures`
+writes when it repairs such a row, so the worldserver boots with zero new DBErrors lines.  It touches
+NOTHING entry-level (`smart_scripts`, loot, `npc_vendor`, quest starters): those tables are keyed by
+creature *entry*, so importing "a zone's" rows would silently mutate every existing spawn of the same
+entries we already have.  That question stays open (roadmap item 335).
+
+The pipeline (all proven against the shipped pilot, see `verify`)
+----------------------------------------------------------------
+  1. base      the mine's rows on MAP with guid >= 100000000
+  2. minus rows whose entry has no `creature_template` row in OUR db        (engine: skipped at load)
+  3. minus rows at the map origin (|x| < 2 and |y| < 2)                     (unset placeholder)
+  4. minus rows whose entry+position we already spawn on that map           (duplicate placement)
+  5. minus intra-set duplicates at the same entry+position                  (keep the lowest guid)
+  6. minus entries above 0x7FFFFF                                           (23-bit guid packing)
+  7. renumber into [base, base+n): base+rank(old guid) = deterministic, and stable across runs
+  8. normalise to the engine's own load-time autofix (see PREDICATES)
+  9. assert every predicate is 0, dump with mysqldump, prepend the exact-range DELETEs + a header
+
+Usage
+-----
+  tdb-port mine up|down|status|import-world --dump PATH
+  tdb-port plan  --map N [--json] [--base B]        # builds the staging tables, prints the report
+  tdb-port emit  --map N --out PATH [--label NAME]  # plan + normalise + assert + write the .sql
+  tdb-port check --map N                            # the assertions alone (post-emit gate)
+  tdb-port verify --map 2444 [--expect-pilot]       # re-derive and diff against the pilot's frozen set
+
+Live data is read with SELECT only; the tool never writes the live stack.  The emitted file is
+installed by the caller (`tools/sql-migration next` for a free, newer id, then the file into
+`local_sql_fixes/world/`); acceptance belongs to a `wow_slice` stack, never to this tool.
+
+Options:  --mine CONTAINER (default $TDB_PORT_MINE or lorewalker-mysql)
+          --volume NAME     (default $TDB_PORT_VOLUME, else tdb-port-mine, else the 2026-10-03 mine)
+          --live CONTAINER  (default $TDB_PORT_LIVE or wowmidnight-db)
+          --diagnostics     print every SQL statement sent
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+# ---------------------------------------------------------------- constants (one implementation)
+
+# ObjectGuid packs the entry into 23 bits: ObjectGuid::GetEntry() = (_data[1] >> 6) & 0x7FFFFF
+ENTRY_MAX = 0x7FFFFF
+# our reserved custom-guid space starts here (99 000 001 is the pit fix 2026_09_18_01)
+CUSTOM_GUID_MIN = 99_000_000
+# the imported pack's guid space in the mine
+MINE_GUID_MIN = 100_000_000
+# UNIT_FLAG_ALLOWED / UNIT_FLAG2_ALLOWED (src/server/game/Entities/Unit/UnitDefines.h)
+UNIT_FLAG_ALLOWED = 0x2002340
+UNIT_FLAG2_ALLOWED = 0x4034823
+# UNIT_FLAG_IMMUNE_TO_PC | UNIT_FLAG_IMMUNE_TO_NPC, UNIT_FLAG2_FEIGN_DEATH
+IMMUNITY_FLAGS = 0x300
+FEIGN_DEATH = 0x1
+# the loaded mine from the 2026-10-03 analysis (kept so the 957 MB import is not repeated)
+MINE_VOLUME_LEGACY = "893c564326a4c067cb104ed2d9219079cdddbc1f19ae70f86e71065f7d15ea21"
+MINE_VOLUME_DEFAULT = "tdb-port-mine"
+MYSQL_IMAGE = "mysql:8.2"
+MYSQL_FLAGS = [
+    "--skip-log-bin", "--lower-case-table-names=1",
+    "--max-allowed-packet=1G", "--skip-ssl", "--mysqlx=0",
+    "--innodb-buffer-pool-size=1G",
+]
+
+CREATURE_COLS = [
+    "guid", "id", "map", "zoneId", "areaId", "spawnDifficulties", "phaseUseFlags", "PhaseId",
+    "PhaseGroup", "terrainSwapMap", "modelid", "equipment_id", "position_x", "position_y",
+    "position_z", "orientation", "spawntimesecs", "wander_distance", "currentwaypoint",
+    "curHealthPct", "MovementType", "npcflag", "unit_flags", "unit_flags2", "unit_flags3",
+    "ScriptName", "StringId", "VerifiedBuild",
+]
+ADDON_COLS = [
+    "guid", "PathId", "mount", "MountCreatureID", "StandState", "AnimTier", "VisFlags",
+    "SheathState", "PvPFlags", "emote", "aiAnimKit", "movementAnimKit", "meleeAnimKit",
+    "visibilityDistanceType", "auras",
+]
+
+DIAG = False
+
+
+def log(msg: str) -> None:
+    print(msg, file=sys.stderr)
+
+
+# ---------------------------------------------------------------- process plumbing
+
+def sh(cmd: list[str], stdin: str | None = None, check: bool = True) -> str:
+    if DIAG and cmd[:2] != ["docker", "exec"]:
+        log("  $ " + " ".join(cmd))
+    r = subprocess.run(cmd, input=stdin, capture_output=True, text=True)
+    if check and r.returncode != 0:
+        raise SystemExit(f"command failed ({r.returncode}): {' '.join(cmd)}\n{r.stdout}{r.stderr}")
+    return r.stdout + ("" if r.returncode == 0 else r.stderr)
+
+
+class Db:
+    """A mysql client inside a container.  `read_only` refuses anything but SELECT/SHOW."""
+
+    def __init__(self, container: str, user: str, password: str, read_only: bool = False,
+                 database: str | None = None):
+        self.container, self.user, self.password = container, user, password
+        self.read_only, self.database = read_only, database
+
+    def sql(self, statement: str) -> str:
+        if self.read_only:
+            head = statement.lstrip().split(None, 1)[0].lower() if statement.strip() else ""
+            if head not in ("select", "show", "set"):
+                raise SystemExit(f"refusing a non-read statement on {self.container}: {statement[:60]}")
+        argv = ["docker", "exec", "-i", "-e", f"MYSQL_PWD={self.password}", self.container,
+                "mysql", f"-u{self.user}", "-N", "-B", "--connect-timeout=15"]
+        if self.database:
+            argv += ["-D", self.database]
+        if DIAG:
+            log(f"  # {self.container}: " + " ".join(statement.split())[:110])
+        r = subprocess.run(argv, input=statement, capture_output=True, text=True)
+        if r.returncode != 0:
+            raise SystemExit(f"{self.container} sql failed:\n{statement[:300]}\n{r.stderr.strip()}")
+        return r.stdout
+
+    def rows(self, statement: str) -> list[list[str]]:
+        out = self.sql(statement).rstrip("\n")
+        return [line.split("\t") for line in out.split("\n")] if out else []
+
+    def scalar(self, statement: str) -> str:
+        r = self.rows(statement)
+        return r[0][0] if r else ""
+
+    def num(self, statement: str) -> int:
+        v = self.scalar(statement)
+        return int(v) if v not in ("", "NULL") else 0
+
+    def load(self, table_ddl: str, table: str, header: str, tsv: str, chunk: int = 5000) -> None:
+        """(Re)create `table` and fill it from TSV text (tab-separated, \\N = NULL)."""
+        self.sql(f"DROP TABLE IF EXISTS `{table}`;\nCREATE TABLE `{table}` ({table_ddl});")
+        lines = [l for l in tsv.split("\n") if l]
+        for i in range(0, len(lines), chunk):
+            values = ",".join("(" + ",".join(quote_tsv_field(f) for f in l.split("\t")) + ")"
+                              for l in lines[i:i + chunk])
+            self.sql(f"INSERT INTO `{table}` ({header}) VALUES {values};")
+
+
+def quote_tsv_field(field: str) -> str:
+    # mysql's batch output writes NULL as the bare token `NULL`; every reference set loaded here is
+    # numeric, so the token is unambiguous.
+    if field in ("\\N", "NULL"):
+        return "NULL"
+    return "'" + field.replace("\\", "\\\\").replace("'", "''") + "'"
+
+
+# ---------------------------------------------------------------- the mine
+
+def volume_exists(name: str) -> bool:
+    return bool(sh(["docker", "volume", "ls", "-q", "--filter", f"name=^{re.escape(name)}$"]).strip())
+
+
+def coerce_volume(requested: str | None) -> str:
+    if requested:
+        return requested
+    if volume_exists(MINE_VOLUME_DEFAULT):
+        return MINE_VOLUME_DEFAULT
+    if volume_exists(MINE_VOLUME_LEGACY):
+        return MINE_VOLUME_LEGACY
+    return MINE_VOLUME_DEFAULT
+
+
+def mine_container(args) -> str:
+    return args.mine or os.environ.get("TDB_PORT_MINE", "lorewalker-mysql")
+
+
+def mine_is_up(container: str) -> bool:
+    r = subprocess.run(["docker", "exec", container, "mysqladmin", "-uroot", "-px", "ping"],
+                       capture_output=True, text=True)
+    return r.returncode == 0
+
+
+def mine_up(args) -> None:
+    container = mine_container(args)
+    if mine_is_up(container):
+        log(f"mine {container}: already up")
+        return
+    volume = coerce_volume(args.volume)
+    if not volume_exists(volume):
+        raise SystemExit(
+            f"volume {volume!r} does not exist - create the mine first:\n"
+            f"  tdb-port mine import-world --volume {volume} --dump /var/tmp/lorewalker/LoreWalkerTDB/world.sql")
+    sh(["docker", "rm", "-f", container], check=False)
+    sh(["docker", "run", "-d", "--name", container, "-e", "MYSQL_ROOT_PASSWORD=x",
+        "-p", "127.0.0.1:33124:3306", "-v", f"{volume}:/var/lib/mysql", MYSQL_IMAGE] + MYSQL_FLAGS)
+    for _ in range(60):
+        if mine_is_up(container):
+            break
+        subprocess.run(["sleep", "1"])
+    if not mine_is_up(container):
+        raise SystemExit(f"mine {container} did not become ready - docker logs {container}")
+    log(f"mine {container} up (volume {volume})")
+
+
+def mine_down(args) -> None:
+    container = mine_container(args)
+    out = sh(["docker", "rm", "-f", container], check=False)
+    log(f"mine {container} removed (volume kept)" if "No such container" not in out
+        else f"mine {container}: already gone (volume kept)")
+
+
+def mine_import_world(args) -> None:
+    """Load a mysqldump of the mine's world DB into a fresh volume (the 957 MB bootstrap)."""
+    if not args.dump:
+        raise SystemExit("mine import-world needs --dump PATH/to/world.sql")
+    volume = coerce_volume(args.volume)
+    container = mine_container(args)
+    sh(["docker", "volume", "create", volume], check=False)
+    sh(["docker", "rm", "-f", container], check=False)
+    sh(["docker", "run", "-d", "--name", container, "-e", "MYSQL_ROOT_PASSWORD=x",
+        "-p", "127.0.0.1:33124:3306", "-v", f"{volume}:/var/lib/mysql", MYSQL_IMAGE] + MYSQL_FLAGS)
+    for _ in range(60):
+        if mine_is_up(container):
+            break
+        subprocess.run(["sleep", "1"])
+    mine = Db(container, "root", "x")
+    mine.sql("CREATE DATABASE IF NOT EXISTS world;")
+    with open(args.dump, "rb") as fh:
+        r = subprocess.run(["docker", "exec", "-i", "-e", "MYSQL_PWD=x", container, "mysql", "-uroot",
+                            "--max_allowed_packet=1G", "-D", "world"], stdin=fh, capture_output=True)
+    if r.returncode != 0:
+        raise SystemExit(f"import failed: {r.stderr.decode()[:400]}")
+    log(f"mine {container}: world imported from {args.dump}")
+
+
+# ---------------------------------------------------------------- the port itself
+
+PLAN_SQL = """
+DROP TABLE IF EXISTS _base, _k1, _k2, _k3, _port_map;
+CREATE TABLE _base AS
+  SELECT guid, id, ROUND(position_x,1) rx, ROUND(position_y,1) ry, ROUND(position_z,1) rz
+  FROM creature WHERE map = {map} AND guid >= {mine_guid_min};
+-- 2. entry must exist in OUR creature_template (else the engine skips the spawn every boot)
+CREATE TABLE _k1 AS SELECT b.* FROM _base b
+  WHERE b.id <= {entry_max} AND EXISTS (SELECT 1 FROM _our_tpl t WHERE t.entry = b.id);
+-- 3. the map origin is an unset placeholder, not a spawn site
+CREATE TABLE _k2 AS SELECT k.* FROM _k1 k WHERE NOT (ABS(k.rx) < 2 AND ABS(k.ry) < 2);
+-- 4. already spawned by us there
+CREATE TABLE _k3 AS SELECT k.* FROM _k2 k
+  WHERE NOT EXISTS (SELECT 1 FROM _our_pos s
+                    WHERE s.id = k.id AND s.x = k.rx AND s.y = k.ry AND s.z = k.rz);
+-- 5. intra-set duplicates (same entry+position): keep the lowest guid
+CREATE TABLE _port_map (old_guid bigint unsigned NOT NULL PRIMARY KEY,
+                        new_guid bigint unsigned NOT NULL UNIQUE) AS
+  SELECT guid AS old_guid, {base} - 1 + ROW_NUMBER() OVER (ORDER BY guid) AS new_guid
+  FROM (SELECT k.*, ROW_NUMBER() OVER (PARTITION BY k.id, k.rx, k.ry, k.rz ORDER BY k.guid) rn
+        FROM _k3 k) d WHERE d.rn = 1;
+"""
+
+# The normalisation: exactly what ObjectMgr::LoadCreatures writes when it repairs a row.
+# (predicate, update) - predicate counts what will change, update applies it.
+NORMALISATIONS = [
+    ("spawnDifficulties", "`spawnDifficulties` <> '0'",
+     "UPDATE _port_c SET `spawnDifficulties` = '0'"),
+    ("phase", "NOT (`PhaseId` <=> 0) OR NOT (`PhaseGroup` <=> 0)",
+     "UPDATE _port_c SET `PhaseId` = 0, `PhaseGroup` = 0"),
+    ("wander", "`MovementType` = 0 AND NOT (`wander_distance` <=> 0)",
+     "UPDATE _port_c SET `wander_distance` = 0 WHERE `MovementType` = 0"),
+    ("movement", "`MovementType` = 1 AND `wander_distance` = 0",
+     "UPDATE _port_c SET `MovementType` = 0 WHERE `MovementType` = 1 AND `wander_distance` = 0"),
+    ("terrainSwapMap", "NOT (`terrainSwapMap` <=> -1)",
+     "UPDATE _port_c SET `terrainSwapMap` = -1"),
+    ("modelid", "`modelid` <> 0 AND `modelid` NOT IN (SELECT id FROM _our_model)",
+     "UPDATE _port_c SET `modelid` = 0"
+     " WHERE `modelid` <> 0 AND `modelid` NOT IN (SELECT id FROM _our_model)"),
+    ("equipment_id", "`equipment_id` <> 0 AND NOT EXISTS"
+     " (SELECT 1 FROM _our_equip e WHERE e.entry = _port_c.id AND e.id = _port_c.equipment_id)",
+     "UPDATE _port_c SET `equipment_id` = 0 WHERE `equipment_id` <> 0 AND NOT EXISTS"
+     " (SELECT 1 FROM _our_equip e WHERE e.entry = _port_c.id AND e.id = _port_c.equipment_id)"),
+    ("curHealthPct", "`curHealthPct` IS NOT NULL AND EXISTS"
+     " (SELECT 1 FROM _our_tpl t WHERE t.entry = _port_c.id AND t.RegenHealth <> 0)",
+     "UPDATE _port_c SET `curHealthPct` = NULL WHERE `curHealthPct` IS NOT NULL AND EXISTS"
+     " (SELECT 1 FROM _our_tpl t WHERE t.entry = _port_c.id AND t.RegenHealth <> 0)"),
+    ("unit_flags", "`unit_flags` IS NOT NULL AND (`unit_flags` & ~{uf_allowed}) <> 0",
+     "UPDATE _port_c SET `unit_flags` = `unit_flags` & {uf_allowed} WHERE `unit_flags` IS NOT NULL"),
+    ("unit_flags2", "`unit_flags2` IS NOT NULL AND (`unit_flags2` & ~{uf2_allowed}) <> 0",
+     "UPDATE _port_c SET `unit_flags2` = `unit_flags2` & {uf2_allowed} WHERE `unit_flags2` IS NOT NULL"),
+    # ObjectMgr.cpp: a NULL row flag counts as "no immunity" (only the template then blocks the clear)
+    ("feign_death", "(`unit_flags2` & {feign}) <> 0"
+     " AND (`unit_flags` IS NULL OR (`unit_flags` & {immunity}) = 0)"
+     " AND NOT EXISTS (SELECT 1 FROM _our_tpl t WHERE t.entry = _port_c.id"
+     "                 AND (t.unit_flags & {immunity}) <> 0)",
+     "UPDATE _port_c SET `unit_flags2` = `unit_flags2` & ~{feign}"
+     " WHERE (`unit_flags2` & {feign}) <> 0"
+     "   AND (`unit_flags` IS NULL OR (`unit_flags` & {immunity}) = 0)"
+     "   AND NOT EXISTS (SELECT 1 FROM _our_tpl t WHERE t.entry = _port_c.id"
+     "                   AND (t.unit_flags & {immunity}) <> 0)"),
+]
+
+# Post-state assertions: each must be 0.  (label, predicate on _port_c, predicate on _port_a)
+CHECKS = [
+    ("spawnDifficulties", "`spawnDifficulties` <> '0'", None),
+    ("phase", "NOT (`PhaseId` <=> 0) OR NOT (`PhaseGroup` <=> 0)", None),
+    ("movement_wander", "(`MovementType` = 1 AND `wander_distance` = 0)"
+                        " OR (`MovementType` = 0 AND NOT (`wander_distance` <=> 0))", None),
+    ("terrainSwapMap", "NOT (`terrainSwapMap` <=> -1)", None),
+    ("modelid", "`modelid` <> 0 AND `modelid` NOT IN (SELECT id FROM _our_model)", None),
+    ("equipment_id", "`equipment_id` <> 0 AND NOT EXISTS"
+     " (SELECT 1 FROM _our_equip e WHERE e.entry = _port_c.id AND e.id = _port_c.equipment_id)", None),
+    ("curHealthPct", "`curHealthPct` IS NOT NULL AND EXISTS"
+     " (SELECT 1 FROM _our_tpl t WHERE t.entry = _port_c.id AND t.RegenHealth <> 0)", None),
+    ("unit_flags_allowed", "`unit_flags` IS NOT NULL AND (`unit_flags` & ~{uf_allowed}) <> 0", None),
+    ("unit_flags2_allowed", "`unit_flags2` IS NOT NULL AND (`unit_flags2` & ~{uf2_allowed}) <> 0", None),
+    ("feign_death", "(`unit_flags2` & {feign}) <> 0"
+     " AND (`unit_flags` IS NULL OR (`unit_flags` & {immunity}) = 0)"
+     " AND NOT EXISTS (SELECT 1 FROM _our_tpl t WHERE t.entry = _port_c.id"
+     "                 AND (t.unit_flags & {immunity}) <> 0)", None),
+    ("entry_known", "NOT EXISTS (SELECT 1 FROM _our_tpl t WHERE t.entry = _port_c.id)", None),
+    ("entry_fits_guid", "`id` > {entry_max}", None),
+    ("map_origin", "ABS(ROUND(`position_x`,1)) < 2 AND ABS(ROUND(`position_y`,1)) < 2", None),
+    ("guid_range", "`guid` < {base} OR `guid` > {last}", None),
+    ("guid_unique", "(SELECT COUNT(*) FROM _port_c) <> (SELECT COUNT(DISTINCT `guid`) FROM _port_c)", None),
+    ("placement_unique", "(SELECT COUNT(*) FROM (SELECT id, ROUND(position_x,1), ROUND(position_y,1),"
+     " ROUND(position_z,1) FROM _port_c GROUP BY 1,2,3,4 HAVING COUNT(*) > 1) d) <> 0", None),
+]
+
+
+class Port:
+    def __init__(self, mine: Db, live: Db, map_id: int, base: int | None, diagnostics: bool = False):
+        self.mine, self.live, self.map = mine, live, map_id
+        self.base = base
+        self.report: dict = {"map": map_id}
+
+    # ---- reference sets from OUR db (read-only) -------------------------------------------------
+    def load_reference(self, entries: list[str]) -> None:
+        mine = self.mine
+        mine.load("entry int unsigned NOT NULL PRIMARY KEY, unit_flags int unsigned NULL,"
+                  " RegenHealth tinyint NULL", "_our_tpl", "entry, unit_flags, RegenHealth",
+                  self.live.sql("SELECT entry, unit_flags, RegenHealth"
+                                " FROM creature_template WHERE entry IN (%s)" % ",".join(entries)))
+        # The engine's effective display-id store is `creature_model_info` UNION the ids that
+        # `creature_template_model` references (ObjectMgr.cpp:697 synthesises a store entry for the
+        # latter), so that union is the membership test for a spawn's `modelid`.  Only the ids the
+        # candidate rows actually use are needed for a per-row membership test.
+        used_models = [r[0] for r in mine.rows(
+            f"SELECT DISTINCT modelid FROM creature WHERE map = {self.map}"
+            f" AND guid >= {MINE_GUID_MIN} AND modelid <> 0")]
+        if used_models:
+            inlist = ",".join(used_models)
+            mine.load("id int unsigned NOT NULL PRIMARY KEY", "_our_model", "id",
+                      self.live.sql(f"SELECT DisplayID FROM creature_model_info"
+                                    f" WHERE DisplayID IN ({inlist})"
+                                    f" UNION SELECT DISTINCT CreatureDisplayID"
+                                    f" FROM creature_template_model"
+                                    f" WHERE CreatureDisplayID IN ({inlist})"))
+        else:
+            mine.load("id int unsigned NOT NULL PRIMARY KEY", "_our_model", "id", "")
+        mine.load("entry int unsigned NOT NULL, id tinyint unsigned NOT NULL,"
+                  " PRIMARY KEY (entry, id)", "_our_equip", "entry, id",
+                  self.live.sql("SELECT CreatureID, ID FROM creature_equip_template"
+                                " WHERE CreatureID IN (%s)" % ",".join(entries)))
+        mine.load("id int unsigned NOT NULL, x decimal(20,1) NOT NULL, y decimal(20,1) NOT NULL,"
+                  " z decimal(20,1) NOT NULL, KEY (id)", "_our_pos", "id, x, y, z",
+                  self.live.sql("SELECT id, ROUND(position_x,1), ROUND(position_y,1), ROUND(position_z,1)"
+                                f" FROM creature WHERE map = {self.map}"))
+
+    # ---- the plan -------------------------------------------------------------------------------
+    def plan(self) -> dict:
+        mine = self.mine
+        if self.base is None:
+            # the block starts above our highest custom guid (never inside the pit fix's row)
+            self.base = max(CUSTOM_GUID_MIN + 1,
+                            self.live.num(f"SELECT IFNULL(MAX(guid),0) FROM creature"
+                                          f" WHERE guid >= {CUSTOM_GUID_MIN}") + 1)
+        n_base = mine.num(f"SELECT COUNT(*) FROM creature WHERE map = {self.map}"
+                          f" AND guid >= {MINE_GUID_MIN}")
+        entries = [r[0] for r in mine.rows(
+            f"SELECT DISTINCT id FROM creature WHERE map = {self.map} AND guid >= {MINE_GUID_MIN}"
+            " ORDER BY id")]
+        self.load_reference(entries or ["0"])
+        mine.sql(PLAN_SQL.format(map=self.map, mine_guid_min=MINE_GUID_MIN, entry_max=ENTRY_MAX,
+                                 base=self.base))
+        n_k1 = mine.num("SELECT COUNT(*) FROM _k1")
+        n_k2 = mine.num("SELECT COUNT(*) FROM _k2")
+        n_k3 = mine.num("SELECT COUNT(*) FROM _k3")
+        n_port = mine.num("SELECT COUNT(*) FROM _port_map")
+        self.report.update({
+            "base": self.base,
+            "rows_base": n_base,
+            "drop_no_template": n_base - n_k1,
+            "drop_origin": n_k1 - n_k2,
+            "drop_live_overlap": n_k2 - n_k3,
+            "drop_intra_dup": n_k3 - n_port,
+            "rows_ported": n_port,
+            "entries": len(entries),
+            "guid_last": self.base + n_port - 1,
+        })
+        return self.report
+
+    # ---- staging + normalisation ----------------------------------------------------------------
+    def stage(self) -> dict:
+        if "rows_ported" not in self.report:
+            self.plan()
+        mine = self.mine
+        ccols = ",".join(f"c.`{c}`" for c in CREATURE_COLS if c != "guid")
+        acols = ",".join(f"a.`{c}`" for c in ADDON_COLS if c != "guid")
+        mine.sql(f"""
+DROP TABLE IF EXISTS _port_c, _port_a;
+CREATE TABLE _port_c LIKE creature;
+CREATE TABLE _port_a LIKE creature_addon;
+INSERT INTO _port_c SELECT m.new_guid, {ccols} FROM creature c JOIN _port_map m ON m.old_guid = c.guid;
+INSERT INTO _port_a SELECT m.new_guid, {acols}
+  FROM creature_addon a JOIN _port_map m ON m.old_guid = a.guid;
+""")
+        norm = {}
+        for label, predicate, update in NORMALISATIONS:
+            pred = predicate.format(uf_allowed=UNIT_FLAG_ALLOWED, uf2_allowed=UNIT_FLAG2_ALLOWED,
+                                    immunity=IMMUNITY_FLAGS, feign=FEIGN_DEATH)
+            norm[label] = mine.num(f"SELECT COUNT(*) FROM _port_c WHERE {pred}")
+            mine.sql(update.format(uf_allowed=UNIT_FLAG_ALLOWED, uf2_allowed=UNIT_FLAG2_ALLOWED,
+                                   immunity=IMMUNITY_FLAGS, feign=FEIGN_DEATH) + ";")
+        self.report["normalised"] = norm
+        self.report["addon_rows"] = mine.num("SELECT COUNT(*) FROM _port_a")
+        self.report["addon_pathid"] = mine.num("SELECT COUNT(*) FROM _port_a WHERE `PathId` <> 0")
+        # addon paths we would reference but do not ship: a PathId the core cannot resolve
+        self.report["pathid_unresolved"] = mine.num(
+            "SELECT COUNT(*) FROM _port_a a WHERE a.`PathId` <> 0 AND NOT EXISTS"
+            " (SELECT 1 FROM waypoint_path w WHERE w.PathId = a.`PathId`)"
+            if self._mine_has("waypoint_path") else "SELECT 0")
+        return self.report
+
+    def _mine_has(self, table: str) -> bool:
+        return self.mine.num("SELECT COUNT(*) FROM information_schema.tables"
+                             f" WHERE table_schema = DATABASE() AND table_name = '{table}'") > 0
+
+    # ---- assertions -----------------------------------------------------------------------------
+    def check(self) -> list[tuple[str, int]]:
+        mine = self.mine
+        findings: list[tuple[str, int]] = []
+        n = mine.num("SELECT COUNT(*) FROM _port_c")
+        last = self.base + n - 1
+        for label, predicate, _ in CHECKS:
+            pred = predicate.format(uf_allowed=UNIT_FLAG_ALLOWED, uf2_allowed=UNIT_FLAG2_ALLOWED,
+                                    immunity=IMMUNITY_FLAGS, feign=FEIGN_DEATH,
+                                    entry_max=ENTRY_MAX, base=self.base, last=last)
+            bad = mine.num(f"SELECT COUNT(*) FROM _port_c WHERE {pred}")
+            if bad:
+                findings.append((label, bad))
+        # guid collisions with the live block
+        collisions = self.live.num(f"SELECT COUNT(*) FROM creature WHERE guid BETWEEN {self.base} AND {last}")
+        if collisions:
+            findings.append(("live_guid_collision", collisions))
+        # addon guids must all be creature guids of the same block
+        stray = mine.num("SELECT COUNT(*) FROM _port_a a WHERE NOT EXISTS"
+                         " (SELECT 1 FROM _port_c c WHERE c.guid = a.guid)")
+        if stray:
+            findings.append(("addon_without_spawn", stray))
+        # a path we do not ship the waypoints for would be a load-time repair in the target db
+        if self.report.get("pathid_unresolved"):
+            findings.append(("pathid_unresolved", self.report["pathid_unresolved"]))
+        self.report["checks"] = {"assertions": len(CHECKS) + 2, "findings": findings, "guid_last": last}
+        return findings
+
+    # ---- emission -------------------------------------------------------------------------------
+    def emit(self, out_path: str, label: str) -> dict:
+        if "checks" not in self.report:
+            self.stage()
+            findings = self.check()
+            if findings:
+                raise SystemExit("refusing to emit: " + ", ".join(f"{k}={v}" for k, v in findings))
+        groups = split_dump(sh(self._dump_cmd()), {"_port_c": "creature", "_port_a": "creature_addon"})
+        header = self.header(label)
+        with open(out_path, "w") as fh:
+            fh.write(header)
+            fh.write("\n".join(groups.get("creature", [])) + "\n")
+            last = self.base + self.report["rows_ported"] - 1
+            if groups.get("creature_addon"):
+                fh.write(f"DELETE FROM `creature_addon` WHERE `guid` BETWEEN {self.base} AND {last};\n")
+                fh.write("\n".join(groups["creature_addon"]) + "\n")
+        self.report["out"] = out_path
+        self.report["bytes"] = os.path.getsize(out_path)
+        return self.report
+
+    def _dump_cmd(self) -> list[str]:
+        return ["docker", "exec", "-i", "-e", "MYSQL_PWD=x", self.mine.container, "mysqldump",
+                "-uroot", "--no-create-info", "--compact", "--skip-comments", "--complete-insert",
+                "--net-buffer-length=65536", "--skip-set-charset", "--no-tablespaces", "world",
+                "_port_c", "_port_a"]
+
+    def header(self, label: str) -> str:
+        r = self.report
+        norm = r.get("normalised", {})
+        def n(key: str) -> int:
+            return norm.get(key, 0)
+        lines = [
+            f"-- {label} (map {self.map}) spawn pack, ported from the BalticCore/LoreWalker TDB",
+            "--",
+            "-- Generated by tools/tdb-port (read tools/tdb-port/README.md). Source: coreretail6/TrinityCore",
+            "-- release `RetailCoreTDP1207`, asset `LoreWalkerTDB.rar` -> `world.sql` (a \"TDB RetailCore\"",
+            "-- dump); analysed in docs/third-party-cores/coreretail6-trinitycore-findings.md.",
+            "--",
+            "-- Derivation (frozen here; regenerate with `tdb-port plan --map %d`):" % self.map,
+            f"--   * the mine's `creature` rows on map {self.map} with guid >= {MINE_GUID_MIN}: {r['rows_base']}",
+            f"--   * MINUS {r['drop_no_template']} rows whose entry has no `creature_template` row in our DB",
+            f"--   * MINUS {r['drop_origin']} rows at the map origin (|x| < 2 and |y| < 2 - an unset placeholder)",
+            f"--   * MINUS {r['drop_live_overlap']} rows whose entry+position is already spawned by our DB",
+            f"--   * MINUS {r['drop_intra_dup']} rows duplicating another row of the set at the same entry+position",
+            f"--   => {r['rows_ported']} spawns, plus the {r.get('addon_rows', 0)} `creature_addon` rows belonging to them",
+            "--",
+            "-- Normalised to our core's own load-time autofix (each value is what `ObjectMgr::LoadCreatures`",
+            "-- itself writes when it repairs such a row, so the port adds no DBErrors lines):",
+        ]
+        labels = [
+            ("spawnDifficulties", "`spawnDifficulties` -> '0'"),
+            ("phase", "`PhaseId`/`PhaseGroup` -> 0"),
+            ("movement", "`MovementType` 1 -> 0 where `wander_distance` = 0"),
+            ("wander", "`wander_distance` -> 0 where `MovementType` = 0"),
+            ("terrainSwapMap", "`terrainSwapMap` -> -1"),
+            ("modelid", "`modelid` -> 0 (display id absent from our store)"),
+            ("equipment_id", "`equipment_id` -> 0 (absent from our `creature_equip_template`)"),
+            ("curHealthPct", "`curHealthPct` -> NULL (our template sets `RegenHealth`)"),
+            ("unit_flags", "`unit_flags` masked with UNIT_FLAG_ALLOWED (0x%X)" % UNIT_FLAG_ALLOWED),
+            ("unit_flags2", "`unit_flags2` masked with UNIT_FLAG2_ALLOWED (0x%X)" % UNIT_FLAG2_ALLOWED),
+            ("feign_death", "UNIT_FLAG2_FEIGN_DEATH cleared without IMMUNE_TO_PC|IMMUNE_TO_NPC"),
+        ]
+        for key, text in labels:
+            lines.append(f"--   * {n(key):>5}  {text}")
+        lines += [
+            "--",
+            f"-- Guid block: {self.base}..{self.base + r['rows_ported'] - 1} (our custom space starts at",
+            f"-- {CUSTOM_GUID_MIN + 1}). The block is reserved to this file; a later port allocates its own.",
+            "--",
+            "-- Deliberately NOT ported (entry-level tables are global, not per-spawn): smart_scripts,",
+            "--   creature_loot_template, npc_vendor, creature_queststarter for the same entries.",
+            "--",
+            "-- Acceptance: a `wow_slice` stack applies this through the real updater from `sql/custom/world`,",
+            "--   boots twice (idempotency), and confirms the load line count and a clean DBErrors log.",
+            "--",
+            f"DELETE FROM `creature` WHERE `guid` BETWEEN {self.base} AND {self.base + r['rows_ported'] - 1};",
+        ]
+        if r.get("addon_rows"):
+            lines.append(f"DELETE FROM `creature_addon` WHERE `guid` BETWEEN {self.base}"
+                         f" AND {self.base + r['rows_ported'] - 1};")
+        return "\n".join(lines) + "\n"
+
+
+DUMP_INSERT_RE = re.compile(r"^INSERT INTO `([^`]+)` \((.*)\) VALUES (.*);$")
+
+
+def split_dump(dump: str, table_map: dict[str, str] | None = None) -> dict[str, list[str]]:
+    """Re-shape mysqldump's one-line extended inserts into the 3-line form this repo's files use."""
+    out: dict[str, list[str]] = {}
+    for line in dump.rstrip("\n").split("\n"):
+        if not line.startswith("INSERT INTO"):
+            continue
+        m = DUMP_INSERT_RE.match(line)
+        if not m:
+            log("unrecognised dump line: " + line[:80])
+            continue
+        table, cols, values = m.groups()
+        table = (table_map or {}).get(table, table)
+        out.setdefault(table, []).extend([f"INSERT INTO `{table}`", f"({cols})", f"VALUES {values};"])
+    return out
+
+
+# ---------------------------------------------------------------- verbs
+
+def make_dbs(args) -> tuple[Db, Db]:
+    mine = Db(mine_container(args), "root", "x", database="world")
+    live = Db(args.live or os.environ.get("TDB_PORT_LIVE", "wowmidnight-db"), "trinity", "trinity",
+              read_only=True, database="world")
+    return mine, live
+
+
+def verb_mine(args) -> None:
+    if args.action in (None, "status"):
+        container = mine_container(args)
+        up = mine_is_up(container)
+        print(json.dumps({"container": container, "up": up,
+                          "volume": coerce_volume(args.volume)}, indent=2))
+    elif args.action == "up":
+        mine_up(args)
+    elif args.action == "down":
+        mine_down(args)
+    elif args.action == "import-world":
+        mine_import_world(args)
+    else:
+        raise SystemExit(f"unknown mine action {args.action}")
+
+
+def verb_plan(args) -> None:
+    mine, live = make_dbs(args)
+    p = Port(mine, live, args.map, args.base, args.diagnostics)
+    report = p.plan()
+    if args.json:
+        print(json.dumps(report, indent=2))
+    else:
+        print(f"map {report['map']}: {report['rows_base']} candidate rows -> {report['rows_ported']} ported"
+              f" ({report['entries']} entries), guid block {report['base']}..{report['guid_last']}")
+        print(f"  dropped: {report['drop_no_template']} no template, {report['drop_origin']} origin,"
+              f" {report['drop_live_overlap']} already spawned, {report['drop_intra_dup']} duplicates")
+
+
+def verb_emit(args) -> None:
+    mine, live = make_dbs(args)
+    p = Port(mine, live, args.map, args.base, args.diagnostics)
+    p.plan()
+    p.stage()
+    findings = p.check()
+    if findings:
+        raise SystemExit("refusing to emit: " + ", ".join(f"{k}={v}" for k, v in findings))
+    report = p.emit(args.out, args.label or f"map {args.map}")
+    print(f"wrote {args.out} ({report['bytes']} bytes): {report['rows_ported']} spawns +"
+          f" {report['addon_rows']} addons, guid block {report['base']}..{report['guid_last']}")
+    print("checks: " + json.dumps(report["checks"]))
+
+
+def verb_check(args) -> None:
+    mine, live = make_dbs(args)
+    p = Port(mine, live, args.map, args.base, args.diagnostics)
+    p.plan()
+    p.stage()
+    findings = p.check()
+    print(json.dumps({"map": args.map, "base": p.base, "findings": findings,
+                      "normalised": p.report.get("normalised", {}),
+                      "addon_rows": p.report.get("addon_rows"),
+                      "rows_ported": p.report.get("rows_ported")}, indent=2))
+    if findings:
+        raise SystemExit(1)
+
+
+def verb_verify(args) -> None:
+    """Re-derive the plan and diff the staged rows against the pilot's frozen tables, when present."""
+    mine, live = make_dbs(args)
+    p = Port(mine, live, args.map, args.base, args.diagnostics)
+    p.plan()
+    p.stage()
+    findings = p.check()
+    result = {"map": args.map, "base": p.base, "rows_ported": p.report["rows_ported"],
+              "normalised": p.report["normalised"], "checks": findings}
+    if mine.num("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE()"
+                " AND table_name = '_newc'"):
+        diff = {}
+        for col in CREATURE_COLS:
+            n = mine.num(f"SELECT COUNT(*) FROM _port_c a JOIN _newc b ON a.guid = b.guid"
+                         f" WHERE NOT (a.`{col}` <=> b.`{col}`)")
+            if n:
+                diff[f"creature.{col}"] = n
+        if mine.num("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE()"
+                    " AND table_name = '_newa'"):
+            for col in ADDON_COLS:
+                n = mine.num(f"SELECT COUNT(*) FROM _port_a a JOIN _newa b ON a.guid = b.guid"
+                             f" WHERE NOT (a.`{col}` <=> b.`{col}`)")
+                if n:
+                    diff[f"creature_addon.{col}"] = n
+        result["diff_vs_pilot"] = diff
+    print(json.dumps(result, indent=2))
+    if findings or result.get("diff_vs_pilot"):
+        raise SystemExit(1)
+
+
+def main() -> None:
+    global DIAG
+    ap = argparse.ArgumentParser(prog="tdb-port", description=__doc__.split("\n")[0])
+    ap.add_argument("--mine", help="mine container name (default $TDB_PORT_MINE or lorewalker-mysql)")
+    ap.add_argument("--volume", help="docker volume holding the mine's datadir")
+    ap.add_argument("--live", help="container with OUR world db (default $TDB_PORT_LIVE or wowmidnight-db)")
+    ap.add_argument("--diagnostics", action="store_true")
+    sub = ap.add_subparsers(dest="verb", required=True)
+
+    m = sub.add_parser("mine", help="attach/remove the mine, or bootstrap it from a dump")
+    m.add_argument("action", nargs="?", choices=["up", "down", "status", "import-world"])
+    m.add_argument("--dump", help="import-world: path to the mine's world.sql")
+    m.set_defaults(func=verb_mine)
+
+    for name, fn in (("plan", verb_plan), ("check", verb_check), ("verify", verb_verify)):
+        s = sub.add_parser(name)
+        s.add_argument("--map", type=int, required=True, help="map id to port")
+        s.add_argument("--base", type=int, help="first guid of the block (default: above our custom space)")
+        s.add_argument("--json", action="store_true", help="plan: machine-readable report")
+        s.set_defaults(func=fn)
+
+    e = sub.add_parser("emit")
+    e.add_argument("--map", type=int, required=True)
+    e.add_argument("--out", required=True, help="path of the .sql to write")
+    e.add_argument("--base", type=int)
+    e.add_argument("--label", help="human zone name for the header, e.g. 'Khaz Algar'")
+    e.set_defaults(func=verb_emit)
+
+    args = ap.parse_args()
+    DIAG = args.diagnostics
+    if not shutil.which("docker"):
+        raise SystemExit("docker is required")
+    args.func(args)
+
+
+if __name__ == "__main__":
+    main()

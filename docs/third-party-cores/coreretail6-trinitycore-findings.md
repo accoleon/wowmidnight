@@ -261,6 +261,55 @@ see roadmap item 335.
 
 ---
 
+### 3.3 The spawn port is now a tool (`tools/tdb-port`), and it reproduces the pilot exactly
+
+The pilot's pipeline was hand-run; it is now one implementation, `tools/tdb-port/tdb-port` (+
+`README.md`, `tests/selftest.sh`), with the mine as the only state:
+
+| verb | what it does |
+|---|---|
+| `mine up\|down\|status\|import-world --dump P` | attach the loaded mine (the kept 2026-10-03 volume, else `tdb-port-mine`), or bootstrap a fresh one from the release asset's `world.sql` |
+| `plan --map N [--json]` | builds the row set in the mine and reports the derivation (counts per exclusion class, entries, guid block) |
+| `emit --map N --out P [--label L]` | plan + normalise + assert + `mysqldump` + header; **refuses** on any failed assertion |
+| `check --map N` | the assertions alone |
+| `verify --map N` | plan + stage, then diff against the pilot's frozen tables when the mine still has them |
+
+It encrypts nothing: what the pilot established by hand, the tool re-derives and asserts.  Every
+number below is this session's re-run.
+
+| map | base rows | − no template | − origin | − already spawned | − intra-set dup | **ported** | entries | block |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| 2444 Dragon Isles | 38 248 | 115 | 139 | 408 | 324 | **37 262** | 5 229 | 99000002..99037263 |
+| 2601 Khaz Algar | 12 132 | 96 | 0 | 0 | 148 | **11 888** | 1 888 | 99037264..99049151 (after the 2444 port lands) |
+
+`verify --map 2444` → **`diff_vs_pilot: {}`** and no assertion findings: all 28 `creature` columns over
+37 262 rows and all 15 `creature_addon` columns over 4 341 rows are identical to the accepted file's
+staging tables, and the four derivation counts are 115/139/408/324 exactly.  `emit --map 2444` writes
+5 108 570 B (79 inserts + 2 exact-range DELETEs) which, loaded into a scratch schema beside the shipped
+`local_sql_fixes/world/2026_10_03_03_world_dragon_isles_spawn_pack.sql`, differs in **0 rows of both
+tables** and 0 guids (the 629 extra bytes are the header's own derivation lines and mysqldump chunk
+rounding).  The emitted header prints the *rewrite* counts, which are larger than the run-1 `DBErrors`
+counts the pilot's header quotes (`spawnDifficulties` 25 871 vs 189, `PhaseId` 2 835 vs 2 936): those
+were the lines the engine logged, these are the rows changed.
+
+Three traps the tool now encodes, each found by a wrong intermediate result in this session:
+
+* **`unit_flags` NULL means "no immunity."**  `ObjectMgr.cpp:2407` is
+  `!data.unit_flags.has_value() || !(*data.unit_flags & IMMUNE_TO_PC|IMMUNE_TO_NPC)`, so the SQL must be
+  `unit_flags IS NULL OR (unit_flags & 0x300) = 0`; the plain form is NULL for every row and left the
+  22 FEIGN_DEATH rows un-normalised.
+* **A `row_number()` inside `INSERT … SELECT … JOIN` numbers the *joined result*.**  Doing that while
+  copying `creature_addon` re-ranks the 4 341 addon rows within their own subset and attaches
+  mounts/auras/emotes to the wrong creatures (silent, and invisible to DBErrors).  The tool builds one
+  explicit `(old_guid, new_guid)` map from the spawn set and joins *both* tables through it.
+* **The block's first guid is `base`, so the window is `base - 1 + row_number()`** — the header's
+  `DELETE … BETWEEN base AND base+n-1` is asserted against the plan rather than typed twice.
+
+Also pinned: the `modelid` membership test is the **union** of `creature_model_info.DisplayID` and the
+display ids `creature_template_model` references (`ObjectMgr.cpp:697` synthesises a store entry for
+each, so both count), and an entry above `0x7FFFFF` would be truncated by the 23-bit creature-guid
+packing and is excluded rather than ported.
+
 ## 4. Re-mine recipe
 
 ```bash
@@ -316,9 +365,45 @@ comm -23 /tmp/pdb-src.txt /tmp/fork-src.txt                # only the generated 
 a reference mine and is `.gitignore`d (`/third-party-cores/coreretail6-TrinityCore/`). Nothing else was
 created.
 
-After the §3.2 pilot the `lorewalker-mysql` container was removed (no long-running service left); its
-**loaded DB volume** is kept under the hash named in §4 together with `/var/tmp/lorewalker/`
-(`LoreWalkerTDB.rar` + the extracted dumps + the derivation scratch SQL), so the item-335 Khaz Algar
-extension starts from the loaded mine instead of re-importing 957 MB. Drop both with
+The mine is attached on demand, not left running: `tools/tdb-port mine up` (re-attaches whichever of
+`tdb-port-mine` / the 2026-10-03 volume named in §4 exists) and `tools/tdb-port mine down`.  Its
+**loaded DB volume** is kept together with `/var/tmp/lorewalker/` (`LoreWalkerTDB.rar` + the extracted
+dumps + the derivation scratch SQL), so a port — or `tdb-port verify --map 2444`, which diffs against
+the pilot's frozen `_newc`/`_newa` tables — starts from the loaded mine instead of re-importing
+957 MB.  Drop both with
 `docker volume rm 893c564326a4c067cb104ed2d9219079cdddbc1f19ae70f86e71065f7d15ea21 && rm -rf /var/tmp/lorewalker`
-if the space is wanted back.
+if the space is wanted back; `mine import-world --dump /var/tmp/lorewalker/LoreWalkerTDB/world.sql`
+rebuilds it.
+
+---
+
+## 6. What is worth keeping (asked 2026-10-03)
+
+**`third-party-cores/coreretail6-TrinityCore/` — the clone buys the tags, not the code.** Its `master`
+is upstream's own commit, byte for byte, with 0 coreretail6-authored commits and every fork-side commit
+a "Sync fork" merge (§1), so the 4.8 GB checkout contains no source we do not already have.  The TDB is
+not in git at all — it is a **release asset** (`RetailCoreTDP1207` → `LoreWalkerTDB.rar`; older
+lineages `LoreWalkerTDB1127` = 11.2.7, `LoreWalkerTDB1105`, both for clients we do not run).  What the
+clone does carry that the release page does not is the **tag → upstream revision** mapping (which core
+revision each TDB was authored against) and the orphaned 2024 AdvancedFlying lineage, which upstream
+has anyway.  Keep it as that index or drop it — it is `.gitignore`d and re-creatable in seconds when a
+new release appears (`git clone --filter=blob:none --no-checkout`), and deleting it must **not** lose
+the dump: `/var/tmp/lorewalker/LoreWalkerTDB/world.sql` (or the asset itself) is the payload, and
+`tools/tdb-port mine import-world` reloads it into a fresh volume.
+
+**`third-party-cores/BalticCore-12.1.0.69587/` (33 GB) — its SQL is the same TDB, one generation
+behind: nothing extra to mine.**  The repack's `UniServerZ/core/mysql/data/` datadir is the same "TDB
+RetailCore" snapshot the release asset ships: the per-map spawn counts match the mine's *to the row*
+(map 2444 = 386 low-guid + 38 248 high-guid, map 2601 = 14 + 12 132 — exactly what `tools/tdb-port`
+counts today), both carry the same client build (max `VerifiedBuild` 69497), and the totals agree
+within one row (694 399 in the datadir, against our live 262 654 + the mine's 431 746 = 694 400).
+Measured against ours it is the *older* side: a legacy `creature_loot_template.Reference` column, 7
+`areatrigger_create_properties` columns missing, and four tables (`player_factionchange_items`,
+`spell_scripts`, `ui_map_quests`, `ui_map_quest_lines`) our binary has no reader for; its `hotfixes`
+DB is 16 client builds of accumulation whose counts at the build we run already match ours
+(`balticcore-findings.md` §4.1–4.2).  Its non-SQL content is the client data of build **69587**
+(`dbc/`, `maps/`, `vmaps/`, `mmaps/`, ~30 GB) — older than the 69933 client this stack runs.  Its
+core is stock upstream master (§1), so there is no fork fix in it either.  **Verdict: delete the
+repack** (the ~30 GB of client data is the bulk, and the SQL is a copy of an older asset).  Deletion
+is a human call — nothing in this repo reads it; `balticcore-findings.md` §3/§4/§5 keeps the mount
+recipe if it is ever wanted back.
