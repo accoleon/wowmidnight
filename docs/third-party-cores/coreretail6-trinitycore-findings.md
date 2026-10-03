@@ -202,6 +202,65 @@ Suramar).
 
 ---
 
+### 3.2 Pilot executed — the Dragon Isles spawn pack (2026-10-03)
+
+Recommendation 2 above was run end to end. The artifact is
+`local_sql_fixes/world/2026_10_03_03_world_dragon_isles_spawn_pack.sql` — **5,107,941 bytes, sha1
+`f252fe0cba42ddaacfc244a445bf5d2b4f06e2a8`, 79 statements**, 37,262 `creature` rows + 4,341
+`creature_addon` rows in the guid block **99000002..99037263**, all map 2444. Nothing entry-level is
+touched, so no existing spawn changes behaviour, and the file's own exact-range DELETE is the rollback.
+
+**Derivation** (all numbers measured against the loaded mine, then frozen in the file's header):
+
+| step | rows |
+|---|---:|
+| `creature` rows with map = 2444 and guid ≥ 100000000 in the mine | 38 248 |
+| − 13 entries with **no `creature_template` row in our DB** (197830, dropped by the official TDB, plus the fork-custom 9000004, 9100131, 9100206, 9100331, 9100337, 9100341, 9100348, 9100349, 9100350, 9100351, 9100533, 191379) | −115 |
+| − position = the map origin (`\|x\|,\|y\| < 2` — an unset placeholder; 35 entries, and our own map-2444 rows have none) | −139 |
+| − entry + position already spawned by our DB | −408 |
+| − duplicates of another row of the same set at the same entry + position | −324 |
+| **= ported spawns** (plus the 4,341 `creature_addon` rows of those guids) | **37 262** |
+
+**Normalisation — to the engine's own load-time autofix.** A foreign set trips our LOAD ERROR rules, and
+the engine's answer to each is to *repair the value in memory and log a line*. The pilot measured every
+line and pre-applied exactly the repair the engine writes, so the port adds zero `DBErrors` lines:
+
+| rule (`ObjectMgr::LoadCreatures`) | rows | value written into the file |
+|---|---:|---|
+| `MovementType`=1 with `wander_distance`=0 | 79 | `MovementType`=0 (`replace by idle movement type`) |
+| `unit_flags` / `unit_flags2` outside `UNIT_FLAG_ALLOWED` (`0x2002340`) / `UNIT_FLAG2_ALLOWED` (`0x4034823`) | 194 / 32 | masked (the fork's bits are not in our allowed set) |
+| `UNIT_FLAG2_FEIGN_DEATH` with no `IMMUNE_TO_PC\|IMMUNE_TO_NPC` on the row *or our template* | 22 | flag cleared |
+| `terrainSwapMap` 0 (`cannot be used on spawn map` for 2444) | 24 | −1 |
+| `modelid` absent from our `creature_model_info` ∪ `creature_template_model` store | 15 | 0 |
+| `equipment_id` absent from our `creature_equip_template` for that entry | 15 | 0 |
+| `curHealthPct` with `RegenHealth` set on our template | 2 | NULL (100 does **not** silence it — the branch logs again) |
+| (run 1 only) `spawnDifficulties` naming difficulties map 2444 lacks; foreign `PhaseId`/`PhaseGroup`; `MovementType`=0 with `wander_distance`≠0 | 189 / 2 936 / 1 | `'0'`; 0; 0 |
+
+The recipe is reusable and now a skill: `skill://wow-spawn-port-normalization` (mask derivation, the
+predicate table, the trap that the template side must be read from *our* DB — it changed 4 of the 22
+FEIGN_DEATH rows).
+
+**Acceptance — three fresh `wow_slice` stacks, the file applied by the real updater** (`sql/custom/world`):
+
+| run | stack | result |
+|---|---|---|
+| 1 | `spawnpack-acc` | v1: applied, but 300,071 table rows → `Loaded 299958 creatures` — **113 silently skipped** (entries we lack) + 4 error classes |
+| 2 | `spawnpack-acc2` | v2: `Loaded 299916 creatures`, no subtraction; the run-1 classes gone; 368 further autofix lines in 7 classes (+15 `equipment_id`, whose message names the Entry, so a guid grep cannot see it) |
+| 3 | `spawnpack-acc3` | v4: `>> Applying update "2026_10_03_03_world_dragon_isles_spawn_pack.sql" 'F252FE0'`; the recorded hash `F252FE0CBA42DDAACFC244A445BF5D2B4F06E2A8` equals the file's sha1; `>> Loaded 299916 creatures in 724 ms`; **all nine class predicates 0**, on both boots; `grep "GUID: 99[0-9]{6}"` → **0**; the only 99xxxxxx line in `DBErrors` is the pre-existing pit-fix row 99000001, outside the block; second boot (`down`/`up`) re-applies nothing and the counts stay 37,262 / 4,341 / 40,099 / 299,916 |
+
+**In-client (run 2).** Screenshots at the densest cluster (−1858.5 6960.8 167: 97 rows within 60 yards —
+Grasstail Butterfly ×22, Slumberous Nymph ×18, Butterfly ×15) show the critter swarm plus
+`Scaleswarm Guardian` nameplates with the chat line `Changed Channel: [1. General - Bel'ameth]`; guid
+99000002 shows the zone text `The Azure Span / Upper Frostlands`. So the positions are real places.
+
+**Verdict.** The spawn layer of this TDB is **portable data** — the pilot cost one 5 MB file, one
+offline normalisation pass, and three slice runs (~23 min of stack time); nothing existing changes, and
+the entry-level tables (scripts/loot/vendors) keep their `needs validation` verdict untouched. The
+extension is 2601 Khaz Algar (12,132 high-guid spawns, 1,888 entries, only 66 `creature_addon` rows) —
+see roadmap item 335.
+
+---
+
 ## 4. Re-mine recipe
 
 ```bash
@@ -231,6 +290,13 @@ docker exec -i lorewalker-mysql mysql -uroot -px -e 'CREATE DATABASE world; CREA
 docker exec -i lorewalker-mysql mysql -uroot -px --max_allowed_packet=1G world    < LoreWalkerTDB/world.sql
 docker exec -i lorewalker-mysql mysql -uroot -px --max_allowed_packet=1G hotfixes < LoreWalkerTDB/hotfixes.sql
 
+# Fast path (2026-10-03, after the §3.2 pilot): that loaded DB is still on disk in the volume
+# `893c564326a4c067cb104ed2d9219079cdddbc1f19ae70f86e71065f7d15ea21`; the container was removed, so
+# re-attaching it costs seconds and skips the 957 MB import (the dumps stay in /var/tmp/lorewalker/):
+#   docker run -d --name lorewalker-mysql -e MYSQL_ROOT_PASSWORD=x -p 127.0.0.1:33124:3306 \
+#     -v 893c564326a4c067cb104ed2d9219079cdddbc1f19ae70f86e71065f7d15ea21:/var/lib/mysql mysql:8.2 \
+#     --skip-log-bin --lower-case-table-names=1 --max-allowed-packet=1G --skip-ssl --mysqlx=0 --innodb-buffer-pool-size=1G
+
 # compare against the live DB (read-only; creds/port from configs/worldserver.conf)
 docker exec wowmidnight-db mysql -utrinity -ptrinity -N -B -e \
   'select map, count(*), sum(guid>=100000000) from world.creature group by 1 order by 2 desc'
@@ -249,3 +315,10 @@ comm -23 /tmp/pdb-src.txt /tmp/fork-src.txt                # only the generated 
 `/var/tmp/baltic/LoreWalkerTDB.rar` (the downloaded asset) was deleted after the analysis; the clone stays as
 a reference mine and is `.gitignore`d (`/third-party-cores/coreretail6-TrinityCore/`). Nothing else was
 created.
+
+After the §3.2 pilot the `lorewalker-mysql` container was removed (no long-running service left); its
+**loaded DB volume** is kept under the hash named in §4 together with `/var/tmp/lorewalker/`
+(`LoreWalkerTDB.rar` + the extracted dumps + the derivation scratch SQL), so the item-335 Khaz Algar
+extension starts from the loaded mine instead of re-importing 957 MB. Drop both with
+`docker volume rm 893c564326a4c067cb104ed2d9219079cdddbc1f19ae70f86e71065f7d15ea21 && rm -rf /var/tmp/lorewalker`
+if the space is wanted back.
