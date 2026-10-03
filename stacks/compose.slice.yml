@@ -35,7 +35,13 @@ services:
       - --max_allowed_packet=64M
       - --innodb-buffer-pool-size=${DB_BUFFER_POOL:-512M}
       - --innodb-flush-log-at-trx-commit=2
-      - --innodb-log-file-size=256M
+      # No redo-log key here on purpose: this was `--innodb-log-file-size=256M`, which MySQL 8.0.30+
+      # deprecates (`MY-013907`) and *ignores at server start* - measured 2026-10-03, a real slice and
+      # a fresh `mysql:8.0` container both report MySQL's default `@@innodb_redo_log_capacity =
+      # 104857600` with the old key and without it, so the line configured nothing and only warned.
+      # The default is right for a disposable slice (its whole working set is ~876 MiB of data). If a
+      # capacity is ever needed, use `--innodb-redo-log-capacity`, not the old key.
+      # docs/history/db-memory-2026-10-03.md.
       # MySQL 8's default is `log_bin=ON` + `sync_binlog=1`, and the binary log exists for
       # replication and point-in-time recovery - neither of which this repo has (nothing reads one:
       # no replica, no `mysqlbinlog`, no backup). It costs a *disposable* slice database twice:
