@@ -128,6 +128,7 @@ const routes: Array<[string, string, string]> = [
   ["/roadmap search lfg", "search lfg", "search lfg"],
   ["/roadmap done 234 --evidence x", "done 234 --evidence x", "done 234 --evidence x"],
   ["/roadmap record 234 --rank 5 passes through (not show)", "record 234 --rank 5", "record 234 --rank 5"],
+  ["/roadmap vocab passes through (not show)", "vocab", "vocab"],
   ["/roadmap import-legacy passes through", "import-legacy", "import-legacy"],
   ["/roadmap nosuchverb 7 falls back to show", "nosuchverb 7", "show nosuchverb 7"],
 ];

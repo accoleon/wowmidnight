@@ -11,7 +11,7 @@ Where a directory has its own `README.md`, that is the full command set; the tab
 | `gear-compiler/` | `tools/gear-compiler/import-gear.sh` | Zygor gear advisor stat weights -> `characters.bot_gear*` |
 | `guide-compiler/` | `tools/guide-compiler/import-routes.sh --compile` | Zygor leveling guides -> `bot_guide_step` quest routes |
 | `log-retention/` | `tools/log-retention/prune-logs.sh` | dedupe + prune rotated runtime logs |
-| `roadmap/` | `tools/roadmap/roadmap list` | the roadmap item master: validate, render, list, search, done |
+| `roadmap/` | `tools/roadmap/roadmap list` | the roadmap item master: validate, render, list, search, done, `vocab` (the closed enums as data) |
 | `rotation-compiler/` | `python3 tools/rotation-compiler/compile_rotations.py` | no longer imports rotation rows; emits the `build/rotation/` cross-check artifact — the live rotation path is `tools/rotation-dsl/compile_dsl.py` |
 | `rotation-dsl/` | `python3 tools/rotation-dsl/compile_dsl.py` | `bot_rotations_dsl/*.dsl` -> `bot_rotation_strategies` rows |
 | `sql-migration/` | `tools/sql-migration/wow-sql-migration next` | the repo's SQL migration id + stream-safety rules |

@@ -1,7 +1,8 @@
 # tools/roadmap — the roadmap item index
 
-One master, two generated indexes, one implementation. See [`docs/roadmap-format.md`](../../docs/roadmap-format.md)
-for the vocabulary (record fields, the `lifecycle` and `verified` enums, the fixed table columns).
+One master, two generated indexes, one implementation. The **vocabulary** (record fields, the `lifecycle`
+and `verified` enums, the per-region table columns) is `roadmap vocab`; [`docs/roadmap-format.md`](../../docs/roadmap-format.md)
+is the rationale (the pointer scheme, the legacy-status mapping, the gates).
 
 ```bash
 tools/roadmap/roadmap list                 # the ranked actionable items (open + partial)
@@ -13,10 +14,12 @@ tools/roadmap/roadmap ids                  # key, id, lifecycle - one line each;
 tools/roadmap/roadmap show 234-first-half  # one record by key (id or number also work)
 tools/roadmap/roadmap show 234 --fields what,delivered
 tools/roadmap/roadmap done 260 --evidence "…" --artifact "patch 0253"
+tools/roadmap/roadmap record 234 --lifecycle partial --note "in review"  # edit ONE record's fields
 tools/roadmap/roadmap check                # validate the master AND the rendered regions
 tools/roadmap/roadmap render               # rewrite the sentinel regions from the master
 tools/roadmap/roadmap next-id              # the next free item number
 tools/roadmap/roadmap stats                # counts per region/lifecycle
+tools/roadmap/roadmap vocab                # the closed enums, record fields and table columns, as data
 ```
 
 `--root <dir>` (or `$ROADMAP_ROOT`) selects the repo root; the default is the current directory. The

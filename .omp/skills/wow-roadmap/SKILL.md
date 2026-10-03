@@ -21,6 +21,7 @@ tools/roadmap/roadmap check                   # master + rendered regions; exit 
 tools/roadmap/roadmap render                  # rewrite the sentinel regions
 tools/roadmap/roadmap next-id                 # next free item number
 tools/roadmap/roadmap stats                   # counts per region / lifecycle
+tools/roadmap/roadmap vocab                   # the closed enums, record fields and columns, as data
 ```
 
 The omp device for the same CLI is `wow_roadmap` (`read xd://wow_roadmap`).

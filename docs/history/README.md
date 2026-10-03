@@ -8,7 +8,7 @@ in this directory is current guidance — for that read
 
 | file | what it is |
 |---|---|
-| [`dev-stacks-narrative-2026-10-03.md`](dev-stacks-narrative-2026-10-03.md) | the relocation/topology/reap rationale and the `wow_slice` hand-off prose moved out of `docs/dev-stacks.md` on 2026-10-03 (54 162 B → 35 652 B); the operational reference keeps the layout, commands, workflow, client driving and traps |
+| [`dev-stacks-narrative-2026-10-03.md`](dev-stacks-narrative-2026-10-03.md) | the relocation/topology/reap rationale and the `wow_slice` hand-off prose moved out of `docs/dev-stacks.md` on 2026-10-03 (54 162 B → 35 268 B); the operational reference keeps the layout, commands, workflow, client driving and traps |
 | [`client-slice-design-2026-10-03.md`](client-slice-design-2026-10-03.md) | the client display/input design moved out of `docs/dev-stacks.md` on 2026-10-03 — the container-local X-free compositor, the GPU/GBM requirement, the `client-inputd` seat and why the compositor's virtual keyboard is the key path (`docs/client-input-isolation.md` is the live mechanism doc) |
 | [`streamline-2026-10-03-decisions.md`](streamline-2026-10-03-decisions.md) | the 2026-10-03 streamlining audit's ten decisions, verbatim, with the byte/commit measurements each rested on |
 | [`tooling-simplification-2026-10-03.md`](tooling-simplification-2026-10-03.md) | the second 2026-10-03 streamlining pass (root libs, the Python compilers, the rotation-compiler retirement, the OMP tool/hook layer, config) — what each of the ten decisions changed, and the `--help`-launches-the-work trap it paid for and then guarded |
