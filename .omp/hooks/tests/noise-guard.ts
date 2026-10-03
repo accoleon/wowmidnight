@@ -18,7 +18,7 @@ import hook from "../pre/noise-guard.ts";
 type Handler = (event: {
   toolName: string;
   input: Record<string, unknown>;
-}) => Promise<{ block?: boolean; reason?: string } | undefined>;
+}) => Promise<{ block?: boolean; reason?: string; additionalContext?: string } | undefined>;
 
 const registered: Handler[] = [];
 (hook as unknown as (pi: unknown) => void)({
@@ -74,6 +74,26 @@ const READ_CASES: [string, boolean][] = [
   ["skill://wow-packaging", false],
 ];
 
+/**
+ * The read WARN (added 2026-10-03): a whole-file read of a known-big working document is guided
+ * (`additionalContext`, no `block`), never refused - a ranged read of it is silent, and a document
+ * over the 100 KB block threshold still blocks (so it is not also warned about). The third column
+ * is the suggestion the warn must carry.
+ */
+const READ_WARN: [string, boolean, string?][] = [
+  ["ROADMAP.md", true, "roadmap list --brief"],
+  ["ROADMAP-done.md", true, "roadmap list --brief"],
+  ["docs/dev-stacks.md", true, ":N-M"],
+  ["docs/traps.md", true, ":N-M"],
+  ["docs/build-tooling.md", true, ":N-M"],
+  ["docs/operations.md", true, ":N-M"],
+  ["ROADMAP.md:120-140", false],
+  ["docs/traps.md:400-440", false],
+  ["docs/history/framework-log.md", false], // >100 KB: blocks, so not a warn
+  ["docs/history/README.md", false],
+  ["skill://wow-packaging", false],
+];
+
 let failures = 0;
 
 for (const [cmd, want] of [
@@ -91,6 +111,15 @@ for (const [path, want] of READ_CASES) {
   const blocked = r?.block === true;
   if (blocked !== want) failures++;
   console.log(`${blocked === want ? "ok  " : "FAIL"} read ${blocked ? "block" : "allow"} (want ${want ? "block" : "allow"}) :: ${path}`);
+}
+
+for (const [path, want, hint] of READ_WARN) {
+  const r = await handler({ toolName: "read", input: { path } });
+  const warned = r?.block !== true && typeof r?.additionalContext === "string";
+  const hintOk = hint === undefined || (r?.additionalContext ?? "").includes(hint);
+  const ok = warned === want && hintOk;
+  if (!ok) failures++;
+  console.log(`${ok ? "ok  " : "FAIL"} read ${warned ? "warn" : "no-warn"} (want ${want ? "warn" : "no-warn"}) :: ${path}`);
 }
 
 console.log(failures === 0 ? "noise-guard selftest: ALL OK" : `noise-guard selftest: ${failures} FAILURES`);

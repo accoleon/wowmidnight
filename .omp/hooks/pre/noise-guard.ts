@@ -6,8 +6,11 @@ import type { HookAPI } from "@oh-my-pi/pi-coding-agent/extensibility/hooks";
  * noise-guard - block the handful of commands that burn a context window on this project, and say
  * what to run instead. Read-only posture: it only refuses; it never rewrites a command.
  *
- * Two families: the bash rules below (five of them) and the `read` rule that follows them, which
- * refuses a whole-file read of a >100 KB record (`docs/history/`'s archives) without a range.
+ * Two families: the bash rules below (five of them) and the `read` rules that follow them: one
+ * refuses a whole-file read of a >100 KB record (`docs/history/`'s archives) without a range, and
+ * one warns (never blocks) on a whole-file read of a known-big working document that has a cheaper
+ * entry point - `ROADMAP.md`/`ROADMAP-done.md` and `docs/{dev-stacks,traps,build-tooling,
+ * operations}.md` - see `BIG_DOC_HINTS`.
  *
  * Selftest: `.omp/hooks/tests/noise-guard.ts` - `bun run .omp/hooks/tests/noise-guard.ts` from the
  * repository root. It drives this hook directly (stub `pi`, captured handler, no session, no model)
@@ -155,20 +158,59 @@ function tooBigToReadWhole(path: string): number | undefined {
   return size > BIG_FILE_BYTES ? size : undefined;
 }
 
+/**
+ * Whole-file reads the guard *warns* about instead of refusing (added 2026-10-03). These are working
+ * documents, not the `docs/history/` record: a change may legitimately need one in full, so a block
+ * would refuse honest work - but `ROADMAP.md` (35 KB) / `ROADMAP-done.md` (80 KB) have a 3.7 KB
+ * `roadmap list --brief`, and the four 13-53 KB `docs/*.md` guides are usually wanted one section at
+ * a time. The warn is one line of `additionalContext` on the `read` tool call (the HookAPI's
+ * non-blocking guidance channel); it never sets `block`.
+ */
+const BIG_DOC_HINTS: { match: RegExp; hint: string }[] = [
+  {
+    match: /(?:^|\/)ROADMAP(?:-done)?\.md$/,
+    hint: "`python3 tools/roadmap/roadmap list --brief` (3.7 KB) or `show <#>` for one item",
+  },
+  {
+    match: /(?:^|\/)docs\/(?:dev-stacks|traps|build-tooling|operations)\.md$/,
+    hint: "read the section (`:N-M`)",
+  },
+];
+
+/** The cheaper entry point for a whole-file read of a known-big working document, or undefined. */
+function bigDocHint(path: string): string | undefined {
+  for (const { match, hint } of BIG_DOC_HINTS) if (match.test(path)) return hint;
+  return undefined;
+}
+
 export default function hook(pi: HookAPI): void {
   pi.on("tool_call", async (event) => {
     if (event.toolName === "read") {
-      const size = tooBigToReadWhole(String(event.input.path ?? ""));
-      if (size === undefined) return;
-      return {
-        block: true,
-        reason:
-          `noise-guard: ${Math.round(size / 1024)} KB. A whole-file read of a record this size spends ` +
-          `thousands of tokens on history. Read a range (\`path:120-140\`, \`path:raw:120-140\`, ` +
-          `\`path:-60\`), grep for the fact you want, or start at \`docs/history/README.md\` - it ` +
-          `lists every file here with what it is. The Ln pointers in ROADMAP.md/ROADMAP-done.md name ` +
-          `the line to read.`,
-      };
+      const path = String(event.input.path ?? "");
+      const size = tooBigToReadWhole(path);
+      if (size !== undefined) {
+        return {
+          block: true,
+          reason:
+            `noise-guard: ${Math.round(size / 1024)} KB. A whole-file read of a record this size spends ` +
+            `thousands of tokens on history. Read a range (\`path:120-140\`, \`path:raw:120-140\`, ` +
+            `\`path:-60\`), grep for the fact you want, or start at \`docs/history/README.md\` - it ` +
+            `lists every file here with what it is. The Ln pointers in ROADMAP.md/ROADMAP-done.md name ` +
+            `the line to read.`,
+        };
+      }
+      // Not a record too big to read whole, but a whole-file read of a known-big *working* document
+      // still has a cheaper entry point: warn (no `block`) with the one line that names it.
+      const hint =
+        path !== "" && !NOT_A_FILE.test(path) && !HAS_RANGE.test(path) ? bigDocHint(path) : undefined;
+      if (hint !== undefined) {
+        return {
+          additionalContext:
+            `noise-guard: a whole-file read of ${path} spends tokens on a document with a cheaper ` +
+            `entry point. Cheaper: ${hint}.`,
+        };
+      }
+      return;
     }
     if (event.toolName !== "bash") return;
     const cmd = String(event.input.command ?? "");

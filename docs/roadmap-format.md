@@ -9,7 +9,7 @@ table the repo shows is rendered from those records by `tools/roadmap/roadmap`.
 | `roadmap/items.jsonl` | **the master** — one JSON record per line; the only thing to edit |
 | `ROADMAP.md` | `roadmap:open` + `roadmap:deferred` regions are **generated**; the rest is hand-authored prose |
 | `ROADMAP-done.md` | the `roadmap:done` region is **generated**; the rest is hand-authored prose |
-| `tools/roadmap/roadmap` | the one implementation: `list`, `search`, `ids`, `show`, `done`, `check`, `render`, `next-id`, `stats` |
+| `tools/roadmap/roadmap` | the one implementation: `list`, `search`, `ids`, `show`, `done`, `record`, `check`, `render`, `next-id`, `stats` |
 | `wow_roadmap` (`.omp/tools/wow_roadmap.ts`) | the omp device that shells out to that CLI |
 | `/roadmap` (`.omp/extensions/roadmap.ts`) | the composer command over the same CLI — **the human's view**: a `context` hook keeps its output out of the model's context |
 
@@ -140,13 +140,36 @@ errors (exit `2`).
 ```
 roadmap done <key> --evidence "the verbatim excerpt of what shipped" [--date YYYY-MM-DD]
                    [--artifact "patch 0253; slice pull226"] [--verified yes] [--note "…"]
-                   [--pointer L<n>] [--no-render]
+                   [--pointer L<n>] [--no-render] [--commit] [--json]
 ```
 
 It sets `lifecycle=delivered`, records the date (**today** unless given), re-ranks into the done region
 and re-renders. The row leaves the open index in the same operation — there is no tombstone and no
 second place to forget. `--evidence` and the date are required; a delivery with no recorded excerpt is
-what `ROADMAP-done.md` exists to prevent.
+what `ROADMAP-done.md` exists to prevent. `--commit` commits the move (`--json` prints the record, the
+move and the commit outcome as one document).
+
+## Updating a record
+
+```
+roadmap record <key> [--lifecycle <enum>] [--verified yes|no|n/a] [--note TEXT | --clear-note]
+                     [--evidence TEXT | --append-evidence TEXT | --clear-evidence]
+                     [--qualifier TEXT] [--what TEXT] [--artifact TEXT]
+                     [--pointer L<n>|D<n>|—] [--rank N] [--date YYYY-MM-DD]
+                     [--commit] [--json]
+```
+
+One call replaces "edit `roadmap/items.jsonl` → `roadmap render` → `git add` + `git commit`". Only the
+flags given change; the record is addressed by the same rule as `done` (the unique `key`, or an
+unambiguous id / number). `--evidence` replaces `delivered` — the same field `done --evidence` writes —
+and `--append-evidence` extends it, joined with `; `; an empty string clears a text field. A mutation
+that would introduce new `check` findings is refused **before** the master is written (a lifecycle that
+needs a `delivered` excerpt is what `roadmap done` is for). Both indexes are then re-rendered.
+`--json` prints the updated record, the changed fields and the commit outcome as one document.
+
+## Committing from the CLI
+
+`done --commit` and `record --commit` `git add` exactly `ROADMAP.md`, `ROADMAP-done.md` and `roadmap/`
 
 ## Checking
 

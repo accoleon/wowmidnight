@@ -28,6 +28,10 @@ Commands:
   show      one record, all fields (or --fields a,b; no cell cap unless --width is given)
   ids       one line per record: key, id, lifecycle - the cheapest complete index
   done      move a record to the delivered index (removes it from the open index) and re-render
+  record    update ONE existing record by key/id without hand-editing the jsonl - the
+            edit -> render -> commit cycle as one call (--lifecycle, --verified, --note/--clear-note,
+            --evidence/--append-evidence/--clear-evidence, --qualifier, --what, --artifact,
+            --pointer, --rank, --date), then re-render; --commit commits (see Committing below)
   check     validate the master and the generated regions (exit 1 on findings)
   render    rewrite the generated regions from the master
   next-id   the next free item number
@@ -49,6 +53,12 @@ line must exist and must name the item (its own row, or a backticked mention - a
 several items). `show` prints the archive beside the token. A tree without the archives checks the
 pointer's shape only, so the slices and the fixtures are not gated on them.
 
+Committing. `done --commit` and `record --commit` stage exactly `ROADMAP.md`, `ROADMAP-done.md` and
+`roadmap/` in the repo root (`git add`, then `git commit` with that pathspec so a concurrent agent's
+staged edits can never be swept in) and commit only when the staged set differs from HEAD - otherwise
+they print why nothing was committed. Both render before committing, so the pre-commit region guard
+never sees a stale region, and both skip the commit when the master has findings.
+
 Exit codes: 0 ok, 1 check found findings, 2 usage / master unreadable, 3 cannot render (region missing).
 """
 
@@ -59,6 +69,7 @@ import json
 import os
 import re
 import signal
+import subprocess
 import sys
 from datetime import date as _date
 
@@ -413,6 +424,46 @@ def apply_render(root, records, check_only=False):
     return findings
 
 
+# ---------------------------------------------------------------- commit
+#
+# The three paths a roadmap commit owns, always as an explicit pathspec: a bare `git commit` would
+# sweep a concurrent agent's staged edits into this commit.
+COMMIT_PATHS = (OPEN_DOC_REL, DONE_DOC_REL, "roadmap/")
+
+
+def _git(root, *args):
+    return subprocess.run(("git", "-C", root, *args), capture_output=True, text=True)
+
+
+def one_line(text, limit=60):
+    """A commit-subject-safe single line from arbitrary record text."""
+    flat = " ".join(str(text or "").split())
+    return flat if len(flat) <= limit else flat[:limit].rstrip() + "…"
+
+
+def commit_roadmap(root, message):
+    """Stage exactly the roadmap paths and commit IFF they differ from HEAD.
+
+    Returns the one-line outcome: the new commit's subject, or why nothing was committed. A git failure
+    raises UsageError carrying git's own stderr - never a silent success. Callers render first, so the
+    pre-commit region guard never sees a stale region.
+    """
+    proc = _git(root, "add", "--", *COMMIT_PATHS)
+    if proc.returncode != 0:
+        raise UsageError(f"git add failed: {proc.stderr.strip() or proc.stdout.strip()}")
+    if _git(root, "rev-parse", "--verify", "--quiet", "HEAD").returncode == 0:
+        diff = _git(root, "diff", "--cached", "--quiet", "HEAD", "--", *COMMIT_PATHS)
+        if diff.returncode == 0:
+            return f"no-op: nothing under {' '.join(COMMIT_PATHS)} differs from HEAD"
+        if diff.returncode != 1:
+            raise UsageError(f"git diff failed: {diff.stderr.strip() or diff.stdout.strip()}")
+    proc = _git(root, "commit", "-m", message, "--", *COMMIT_PATHS)
+    if proc.returncode != 0:
+        raise UsageError(f"git commit failed: {proc.stderr.strip() or proc.stdout.strip()}")
+    out = (proc.stdout or "").strip().splitlines()
+    return "committed: " + (out[0] if out else message)
+
+
 # ---------------------------------------------------------------- check
 
 def pointer_numbers(rec):
@@ -665,15 +716,125 @@ def cmd_done(args):
         rec["note"] = args.note
     path = dump_master(_root, records)
     say(f"done: {rec['id']} -> delivered ({when}); master written to {MASTER_REL}")
+    findings = []
     if not args.no_render:
         apply_render(_root, records)
         say("rendered ROADMAP.md + ROADMAP-done.md")
         findings, _warnings = check_records(records)
+    commit = None
+    if args.commit:
         if findings:
-            for f in findings:
-                say(f"  finding: {f}")
-            return EXIT_FINDINGS
+            say("commit skipped: the master has findings (fix them, then commit by hand)")
+        else:
+            commit = commit_roadmap(
+                _root,
+                f"roadmap: item {rec['id']} -> done ({one_line(args.note or rec['delivered'])})")
+            say(commit)
+    if args.json:
+        print(json.dumps({"ok": not findings, "item": json_all(rec), "key": key_of(rec),
+                          "region": region_of(rec), "date": rec["date"], "commit": commit,
+                          "findings": findings}, ensure_ascii=False, indent=2))
+    if findings:
+        for f in findings:
+            say(f"  finding: {f}")
+        return EXIT_FINDINGS
     del path
+    return EXIT_OK
+
+
+def cmd_record(args):
+    """Update ONE existing record by key/id - "edit the master -> render -> commit" as one call.
+
+    Only the fields named on the command line change. A mutation that would introduce *new* `check`
+    findings is refused before anything is written (so `--lifecycle delivered` on a record with no
+    delivered excerpt fails loudly instead of corrupting the master). `--evidence` replaces `delivered`
+    (the same field `done --evidence` writes); `--append-evidence` extends it, joined with "; "; an
+    empty string clears a text field. Then both indexes are re-rendered and `--commit` stages exactly
+    ROADMAP.md, ROADMAP-done.md and roadmap/.
+    """
+    records = load_master(_root)
+    want = args.key.strip()
+    hits = match_records(records, want)
+    if not hits:
+        die_usage(f"no item matches {want!r}")
+    if len(hits) > 1:
+        die_usage(f"{want!r} matches {len(hits)} items "
+                  f"({', '.join(h['id'] for h in hits)}); use the unique key "
+                  f"({', '.join(key_of(h) for h in hits)})")
+    rec = hits[0]
+    if args.note is not None and args.clear_note:
+        die_usage("--note and --clear-note are mutually exclusive")
+    given_evidence = [x for x in (args.evidence, args.append_evidence) if x is not None]
+    if len(given_evidence) > 1:
+        die_usage("--evidence and --append-evidence are mutually exclusive")
+    if given_evidence and args.clear_evidence:
+        die_usage("--evidence/--append-evidence and --clear-evidence are mutually exclusive")
+    if args.date is not None and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", args.date):
+        die_usage("--date must be YYYY-MM-DD")
+
+    edits = {}
+    if args.lifecycle is not None:
+        edits["lifecycle"] = args.lifecycle
+    if args.verified is not None:
+        edits["verified"] = args.verified
+    if args.clear_note:
+        edits["note"] = ""
+    elif args.note is not None:
+        edits["note"] = args.note.strip()
+    if args.clear_evidence:
+        edits["delivered"] = ""
+    elif args.evidence is not None:
+        edits["delivered"] = args.evidence.strip()
+    elif args.append_evidence is not None:
+        extra = args.append_evidence.strip()
+        old = str(rec.get("delivered") or "").strip()
+        edits["delivered"] = f"{old}; {extra}" if (old and extra) else (old or extra)
+    for field in ("qualifier", "what", "artifact", "pointer", "date", "rank"):
+        val = getattr(args, field)
+        if val is None:
+            continue
+        edits[field] = val.strip() if isinstance(val, str) else val
+    if not edits:
+        die_usage("record needs at least one field flag "
+                  "(--lifecycle, --verified, --note, --evidence, …); see --help")
+    for field, val in edits.items():
+        if isinstance(val, str) and "\n" in val:
+            die_usage(f"--{field} must be a single line")
+
+    changes = {f: v for f, v in edits.items() if rec.get(f) != v}
+    if not changes:
+        say(f"record: {rec['id']} unchanged (nothing to write)")
+        if args.json:
+            print(json.dumps({"ok": True, "record": json_all(rec), "changed": {},
+                              "commit": None, "written": False}, ensure_ascii=False, indent=2))
+        return EXIT_OK
+    archives = load_archives(_root)
+    baseline = set(check_records(records, archives)[0])
+    for f, v in changes.items():
+        rec[f] = v
+    new_findings = [f for f in check_records(records, archives)[0] if f not in baseline]
+    if new_findings:
+        die_usage("refusing a master with new findings:\n  - " + "\n  - ".join(new_findings))
+
+    dump_master(_root, records)
+    summary = ", ".join(f"{f}={one_line(v, 40) if isinstance(v, str) else v}"
+                        for f, v in changes.items())
+    say(f"record: {rec['id']} ({key_of(rec)}) <- {summary}")
+    say(f"master written to {MASTER_REL}")
+    try:
+        apply_render(_root, records)
+    except RenderError as exc:
+        print(f"{PROG}: {exc}", file=sys.stderr)
+        return EXIT_RENDER
+    say("rendered ROADMAP.md + ROADMAP-done.md")
+    commit = None
+    if args.commit:
+        commit = commit_roadmap(_root, f"roadmap: record {rec['id']} ({one_line(summary)})")
+        say(commit)
+    if args.json:
+        print(json.dumps({"ok": True, "record": json_all(rec),
+                          "changed": {f: rec.get(f) for f in changes},
+                          "commit": commit, "written": True}, ensure_ascii=False, indent=2))
     return EXIT_OK
 
 
@@ -1116,7 +1277,29 @@ def build_parser():
     s.add_argument("--verified", choices=["yes", "no", "n/a"], default="")
     s.add_argument("--note", help="short status qualifier")
     s.add_argument("--no-render", action="store_true", help="write the master only")
+    s.add_argument("--commit", action="store_true",
+                   help="commit ROADMAP.md + ROADMAP-done.md + roadmap/ (pathspec; no-op when unchanged)")
     s.set_defaults(fn=cmd_done)
+
+    s = sub.add_parser("record", parents=[common],
+                       help="update one record's fields by key/id, re-render, optionally commit")
+    s.add_argument("key", help="item id, slug, or number (must address exactly one record)")
+    s.add_argument("--lifecycle", choices=list(LIFECYCLES), help="set the lifecycle")
+    s.add_argument("--verified", choices=list(VERIFIED), help="set the verified axis")
+    s.add_argument("--note", help="set the status qualifier ('' clears it)")
+    s.add_argument("--clear-note", action="store_true", help="drop the status qualifier")
+    s.add_argument("--evidence", help="replace `delivered` with this excerpt")
+    s.add_argument("--append-evidence", help="append to `delivered`, joined with '; '")
+    s.add_argument("--clear-evidence", action="store_true", help="empty `delivered`")
+    s.add_argument("--qualifier", help="set the parenthetical part of the id")
+    s.add_argument("--what", help="set what is left to do")
+    s.add_argument("--artifact", help="set the carrying artifact")
+    s.add_argument("--pointer", help="set L<n> / D<n> / — (the frozen-archive line)")
+    s.add_argument("--rank", type=int, help="set the rank within the region")
+    s.add_argument("--date", help="set YYYY-MM-DD")
+    s.add_argument("--commit", action="store_true",
+                   help="commit ROADMAP.md + ROADMAP-done.md + roadmap/ (pathspec; no-op when unchanged)")
+    s.set_defaults(fn=cmd_record)
 
     s = sub.add_parser("check", parents=[common], help="validate the master and the generated regions")
     s.add_argument("--quiet", action="store_true", help="suppress the warning block (findings still print)")
