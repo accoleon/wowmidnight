@@ -6,10 +6,13 @@ framework**), kept as **two artifacts that must never drift apart**:
 |Artifact|Role|
 |---|---|
 |a committed, clean **`bots` revision** in `trinitycore/`|**The release authority.** A build always names one; nothing uncommitted is built or promoted.|
-|`framework/bots.bundle`|**The tracked export of that revision** — a *thin* git bundle (5.1 MB) of `origin/master..bots`, version-controlled so the revision can be distributed, fetched and recovered by anyone with this repo. `./framework/work.sh publish` refreshes it; it is not what a build reads.|
+|`framework/bots.bundle`|**The tracked export of that revision** — a *thin* git bundle (5.1 MB) of `origin/master..bots`, version-controlled so the revision can be distributed, fetched and recovered by anyone with this repo. `./framework/work.sh publish` refreshes it *and commits the refreshed file to this repo* (path-scoped, so no other staged path rides along; `publish --no-commit` / `BUNDLE_COMMIT=0` opts out); it is not what a build reads.|
 
 A bare build therefore does **not** require a publish first: it selects an explicit committed `bots`
-revision. The bundle is the export/recovery artifact, and `publish` is what re-exports it.
+revision. The bundle is the export/recovery artifact; `publish` re-exports it **and records the
+re-export in this repo**, so the tracked copy cannot silently lag the branch. Before 2026-10-03 that
+commit was a manual step (29 commits since 2026-09-24, 25 of them titled `framework: re-export
+bots.bundle @ <sha>`), and it is now part of the verb that produces the file.
 
 ## Why the bundle is what ships
 
@@ -55,7 +58,8 @@ revision. The bundle is the export/recovery artifact, and `publish` is what re-e
 The bundle is not a second source of truth, it is the branch, exported:
 `./framework/work.sh start` re-creates the branch from the bundle (`git bundle
 verify`, then `refs/heads/bots` out of the bundle) and `./framework/work.sh
-publish` writes it back. The direction is one-way — branch → bundle — so
+publish` writes it back *and commits it to this repo*. The direction is one-way —
+branch → bundle → commit — so
 re-seeding a lost branch reproduces it exactly, and the only thing a branch holds
 that the bundle does not is the commits you have not published yet.
 `./framework/work.sh status` prints the one comparison that decides whether they
@@ -65,7 +69,8 @@ have drifted: the sha of the ref the bundle carries against the branch tip (and
 Working on a branch is therefore not an alternative to the shipped form, it is
 the only way to produce it, and it is where normal git lives (`log -p`, `blame`,
 `cherry-pick`, `revert`) along with one `git rebase` for upstream churn. A
-`publish` of an unchanged branch is a no-op and says so.
+`publish` of an unchanged branch is a no-op and says so — and it still commits the file if the copy
+this repo tracks lags behind.
 
 ## Layout
 
@@ -82,7 +87,8 @@ framework/
 `./framework/work.sh help` prints the workflow and the verb list: `start`,
 `status`, `check`, `rebase`, `publish`, `integrate`, `promote`, `finish`, `log`.
 Environment overrides: `SRC` (the checkout), `BRANCH` (`bots`), `UPSTREAM`
-(`origin/master`), `BUNDLE` (`framework/bots.bundle`).
+(`origin/master`), `BUNDLE` (`framework/bots.bundle`), `BUNDLE_COMMIT` (`1`; set it to `0` to
+export without committing the re-export).
 
 ### The guards, and why there is only one of them
 
@@ -172,7 +178,7 @@ New work is cited by commit subject or sha — never by a new number.
 git -C trinitycore add -A
 git -C trinitycore commit -m "Bots: whatever changed"
 
-# export to the bundle (clean tree required; verifies against origin/master)
+# export to the bundle and commit it here (clean tree required; verifies against origin/master)
 ./framework/work.sh publish
 
 # build and run
@@ -198,12 +204,17 @@ The other verbs in the loop:
   throwaway-worktree replay for when REF has genuinely moved.
 - `./framework/work.sh rebase [--continue|--abort|--skip]` — fetch and rebase the
   branch onto `origin/master`; the three flags pass straight through to `git rebase`.
-- `./framework/work.sh publish [--dry-run]` — re-export the bundle from the branch.
-  `--dry-run` reports what would be written and stops. Before it replaces the file
-  it re-checks that the branch still contains `origin/master`, so a bundle built on
-  a stale base cannot be written at all.
+- `./framework/work.sh publish [--dry-run] [--no-commit]` — re-export the bundle from the branch
+  and commit the re-export in this repo: it stages only `framework/bots.bundle` and commits it (with
+  the message `framework: re-export bots.bundle @ <sha of the exported ref>`) when the file differs
+  from `HEAD`, and prints a no-op line when it already matches. The commit is path-scoped, never
+  `git add -A`, so nothing else staged in the root repo is swept in. `--no-commit` (or
+  `BUNDLE_COMMIT=0`) exports without committing; `--dry-run` reports what would be written and
+  stops, and never commits. Before it replaces the file it re-checks that the branch still contains
+  `origin/master`, so a bundle built on a stale base cannot be written at all.
 - `./framework/work.sh integrate [branch...]` — replay slice branches onto `bots`
-  and publish. With no names it replays the **ready** branches only (never every
+  and publish (which commits the re-export; `integrate` calls the commit again afterwards to cover
+  a publish that exited early). With no names it replays the **ready** branches only (never every
   `slice/*`); a named branch that is in flight, already integrated or stale is
   refused, because re-applying an integrated branch stops on the first empty pick
   and leaves the tree mid-`cherry-pick` — and a stale branch replays the whole
@@ -211,7 +222,8 @@ The other verbs in the loop:
   refusal prints the exact `git rebase --onto`).
 - `./framework/work.sh promote [--check]` — rebuild the image and re-stand the
   live stack, after the promotion gates above pass (and re-checked immediately
-  before the rebuild).
+  before the rebuild). Once the re-stand succeeded it commits the re-export too (normally a no-op:
+  the promotion gate already refuses a bundle that is out of sync with `bots`).
 - `./framework/work.sh log [args...]` — `git log --oneline` of the framework commits.
 - `./framework/work.sh finish` — back to `master`, branch kept.
 

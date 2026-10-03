@@ -26,15 +26,20 @@
 #                                  --rebase adds the distinct rebase check for a moved upstream)
 #   ./framework/work.sh rebase [args...]    fetch + rebase the branch onto origin/master
 #                                 (--continue/--abort/--skip pass straight through)
-#   ./framework/work.sh publish [--dry-run] re-export bots.bundle from the branch
+#   ./framework/work.sh publish [--dry-run] [--no-commit]
+#                                 re-export bots.bundle from the branch and commit the re-export
+#                                 in THIS repo (the file alone; never another staged path).
+#                                 --no-commit, or BUNDLE_COMMIT=0, exports without committing.
 #   ./framework/work.sh integrate [branch...]   replay slice branches onto `bots` in order,
-#                                 then publish - parallel implementation, serial integration.
+#                                 then publish (and commit the re-export) - parallel
+#                                 implementation, serial integration.
 #                                 Default: the READY branches only (never every slice/*); a named
 #                                 branch that is in flight or already integrated is refused.
 #   ./framework/work.sh promote [--check]   rebuild the local image and re-stand the LIVE
 #                                 stack (the only one publishing ports) so the game client
 #                                 runs the committed framework. Refuses on the conf-key,
 #                                 migration id/name, sql-mount and live-surface hazards.
+#                                 Once the re-stand succeeded: commit the re-export too.
 #                                 Last step: prune the log directories (tools/log-retention).
 #   ./framework/work.sh finish              go back to master (branch kept)
 #   ./framework/work.sh log [args...]       git log --oneline of the framework commits
@@ -50,6 +55,7 @@
 #   BRANCH     Working branch name (default: bots)
 #   UPSTREAM   Upstream ref to rebase onto (default: origin/master)
 #   BUNDLE     Published bundle (default: <this dir>/bots.bundle)
+#   BUNDLE_COMMIT=0  publish/integrate/promote export without committing the re-export
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -58,6 +64,7 @@ SRC="${SRC:-$ROOT/trinitycore}"
 BRANCH="${BRANCH:-bots}"
 UPSTREAM="${UPSTREAM:-origin/master}"
 BUNDLE="${BUNDLE:-$SCRIPT_DIR/bots.bundle}"
+BUNDLE_COMMIT="${BUNDLE_COMMIT:-1}"
 GUARDS="$SCRIPT_DIR/lib/guards.mjs"
 
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
@@ -130,6 +137,32 @@ bundle_head() {
 bundle_in_sync() {
     local head; head="$(bundle_head || true)"
     [ -n "$head" ] && [ "$head" = "$(gitc rev-parse "$BRANCH" 2>/dev/null || true)" ]
+}
+
+# The bundle is the shipped artifact, but THIS repo is not the tree it is exported from: the re-export
+# used to be committed by hand (29 commits since 2026-09-24, 25 of them titled `framework: re-export
+# bots.bundle @ <sha>`), which is a step a publish can forget - leaving the tracked export stale. This
+# is the one implementation of that commit: only framework/bots.bundle is ever staged, the commit is
+# PATH-SCOPED (`git commit -m MSG -- framework/bots.bundle`) so a concurrently staged edit to any other
+# path can never ride along, and a file that already matches HEAD is a printed no-op. The message names
+# the revision the bundle itself carries (12 hex chars, as the hand-made ones did), not $BRANCH: the
+# file is what is committed, and this runs even where the checkout is not the clone that exported it.
+commit_bundle() { # commit_bundle [root-repo-dir]
+    local root="${1:-$ROOT}" sha
+    case "${BUNDLE_COMMIT:-1}" in
+    0|false|no|off) info "not committing the re-export (BUNDLE_COMMIT=$BUNDLE_COMMIT)"; return 0 ;;
+    esac
+    git -C "$root" rev-parse --git-dir >/dev/null 2>&1 \
+        || { info "no git repo at $root; the re-export is not committed"; return 0; }
+    git -C "$root" add -- framework/bots.bundle
+    if git -C "$root" diff --cached --quiet -- framework/bots.bundle; then
+        info "$(basename "$root"): framework/bots.bundle already matches HEAD; nothing to commit"
+        return 0
+    fi
+    sha="$(bundle_head)" || die "the bundle at $BUNDLE carries no refs/heads/ line to name the commit with"
+    sha="${sha:0:12}"
+    git -C "$root" commit -q -m "framework: re-export bots.bundle @ $sha" -- framework/bots.bundle
+    info "$(basename "$root"): committed framework/bots.bundle @ $sha"
 }
 
 # Does the published bundle sit on $1 (default $UPSTREAM) and replay onto it? The gate is the shared
@@ -345,9 +378,15 @@ EOF
 publish)
     require_repo
     dry=0
+    do_commit=1
     for arg in "$@"; do
-        if [ "$arg" = "--dry-run" ]; then dry=1; fi
+        case "$arg" in
+        --dry-run) dry=1 ;;
+        --no-commit) do_commit=0 ;;
+        esac
     done
+    # A dry run must not write anything at all, so it never reaches the commit either.
+    [ "$dry" = 1 ] && do_commit=0
 
     has_branch || die "no '$BRANCH' branch to publish (run: ./work.sh start)"
     branch_head="$(gitc rev-parse "$BRANCH")"
@@ -358,6 +397,9 @@ publish)
 
     if bundle_in_sync; then
         log "Bundle already up to date ($count commit(s), tip $(gitc rev-parse --short=12 "$branch_head"))"
+        # The ref already matches, but the FILE this repo tracks may still be behind HEAD (an earlier
+        # export that was never committed, or a byte-different repack of the same commits).
+        if [ "$do_commit" = 1 ]; then commit_bundle; fi
         exit 0
     fi
 
@@ -388,6 +430,7 @@ publish)
 
     info "published $(basename "$BUNDLE"): $(du -h "$BUNDLE" | cut -f1), tip $(gitc rev-parse --short=12 "$branch_head")"
     info "base        : $UPSTREAM $(gitc rev-parse --short=12 "$UPSTREAM")"
+    if [ "$do_commit" = 1 ]; then commit_bundle; fi
     info "next: ./build-trinitycore.sh"
     ;;
 
@@ -461,6 +504,9 @@ integrate)
 
     log "Publishing the bundle"
     "$0" publish
+    # publish commits the re-export already; this covers the paths where it exits early (an
+    # already-in-sync bundle) and reports the state plainly when there is nothing to commit.
+    commit_bundle
     info "next: ./work.sh promote   (rebuild the image + re-stand the live stack;"
     info "      slice stacks keep running their own binaries and are unaffected)"
     ;;
@@ -506,6 +552,10 @@ promote)
     info "binary now   : $(docker exec wowmidnight-worldserver /usr/local/bin/worldserver --version 2>/dev/null | head -1)"
     info "ports now    : $(docker port wowmidnight-worldserver 2>/dev/null | tr '\n' ' ')$(docker port wowmidnight-bnetserver 2>/dev/null | tr '\n' ' ')"
     info "live bots    : $(docker exec wowmidnight-db mysql -uroot -ptrinitycore -N -B characters -e 'SELECT COUNT(*) FROM characters WHERE online=1' 2>/dev/null) online"
+
+    # The revision is now live: the export this repo tracks names it too (the promotion gate refuses an
+    # export that is not in sync, so this is a commit only when the file differs from HEAD's copy).
+    commit_bundle
 
     # Bound the log directories at the one moment the live stack is already being rebuilt (user
     # decision 2026-10-01): `Appender.DBErrors` rotates every 10 MiB and never prunes, and nothing
