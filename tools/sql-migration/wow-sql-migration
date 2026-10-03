@@ -644,7 +644,7 @@ def add_common_flags(parser):
                              "migrations, exempt from the stale rule (default: %s; empty disables)"
                              % DEFAULT_UPSTREAM_REF)
     parser.add_argument("--upstream-file", default=None, metavar="PATH",
-                        help="offline list of upstream-authored basenames, one per line; "
+                        help="offline list of upstream-authored tree-relative paths, one per line; "
                              "overrides --upstream-ref")
 
 

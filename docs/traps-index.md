@@ -5,7 +5,7 @@ The narrative for each trap is in [`traps.md`](traps.md); this is which guard en
 test proves the guard (`enforced`), which has a guard but no test yet (`guard`), which has no in-repo
 signal to guard and stays prose (`advisory`), and which is kept only for the record (`obsolete`).
 
-47 records: 14 guard, 2 obsolete, 17 advisory, 14 enforced.
+51 records: 14 guard, 4 obsolete, 18 advisory, 15 enforced.
 
 | trap | section | enforcement | guard | test |
 |---|---|---|---|---|
@@ -17,6 +17,7 @@ signal to guard and stays prose (`advisory`), and which is kept only for the rec
 | `scope-home-absolute-false-block` | Log-reading guardrails and work.sh integration | enforced | `.omp/hooks/pre/noise-guard.ts:expandHome` | `.omp/hooks/tests/noise-guard.ts` |
 | `streaming-logs` | Log-reading guardrails and work.sh integration | enforced | `.omp/hooks/pre/noise-guard.ts` | `.omp/hooks/tests/noise-guard.ts` |
 | `dberrors-log-noise` | Reading server state, logs and character rows | enforced | `.omp/hooks/pre/noise-guard.ts:DBErrors` | `.omp/hooks/tests/noise-guard.ts` |
+| `root-script-arg-guard` | Runtime trees, symlinks and relocation | enforced | `tools/tests/arg-guard.sh` | `tools/tests/arg-guard.sh` |
 | `slice-branch-before-rename` | Slice ownership, replays and worktree git | enforced | `framework/lib/guards.mjs:integrationGuards` | `framework/tests/guards-fixes.sh` |
 | `slice-worktree-git-C` | Slice ownership, replays and worktree git | enforced | `framework/lib/guards.mjs` | `framework/tests/guards-fixes.sh` |
 | `migration-duplicate-name` | SQL migration ids, streams and re-apply rules | enforced | `tools/sql-migration/wow-sql-migration` | `tools/sql-migration/tests/selftest.sh` |
@@ -38,6 +39,7 @@ signal to guard and stays prose (`advisory`), and which is kept only for the rec
 | `tooling-not-slice-owned` | Slice ownership, replays and worktree git | guard | `.omp/tools/lib/subagent_guard.ts` | — |
 | `slice-own-tree-sql` | Slice SQL mounts and the updater | guard | `dev-loop.sh` | — |
 | `dungeon-era-chromietime` | Bot rotation ladders and the dungeon finder | advisory | — | — |
+| `bot-sessions-packet-noise` | Bot sessions and packet noise | advisory | — | — |
 | `bots-saved-characters` | Bots as saved characters | advisory | — | — |
 | `client-paren-keysym` | Client slice input and rendering | advisory | — | — |
 | `agent-registry-loss` | Container, stack and agent lifecycle | advisory | — | — |
@@ -55,4 +57,6 @@ signal to guard and stays prose (`advisory`), and which is kept only for the rec
 | `stub-maxbuffer` | Tool authoring in .omp and stub hosts | advisory | — | — |
 | `tool-module-in-lib` | Tool authoring in .omp and stub hosts | advisory | — | — |
 | `bot-rotation-importer-removed` | Bot rotation ladders and the dungeon finder | obsolete | — | — |
+| `classcodex-drafter-archived` | Bot rotation ladders and the dungeon finder | obsolete | — | — |
+| `native-dsl-importer-archived` | Bot rotation ladders and the dungeon finder | obsolete | — | — |
 | `source-directory-mirror` | Obsolete SourceDirectory mirror | obsolete | — | — |

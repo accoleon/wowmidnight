@@ -60,7 +60,7 @@ behaviour and keeps `DBErrors` (a tracked metric) clean:
 
 ```bash
 # one-time: the mine (a mysql:8.2 container over a copied datadir of the dump)
-tools/tdb-port/tdb-port mine import-world --volume tdb-port-mine --dump /var/tmp/lorewalker/LoreWalkerTDB/world.sql
+tools/tdb-port/tdb-port --volume tdb-port-mine mine import-world --dump /var/tmp/lorewalker/LoreWalkerTDB/world.sql
 tools/tdb-port/tdb-port mine up
 
 # inspect a zone before writing anything

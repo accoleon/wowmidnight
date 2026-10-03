@@ -36,7 +36,7 @@ Usage
   tdb-port emit  --map N --out PATH [--label NAME] [--source REPO --source-ref REF]
                                                     # plan + normalise + assert + write the .sql
   tdb-port check --map N                            # the assertions alone (post-emit gate)
-  tdb-port verify --map 2444 [--expect-pilot]       # re-derive and diff against the pilot's frozen set
+  tdb-port verify --map 2444                        # re-derive and diff against the pilot's frozen set
 
 Live data is read with SELECT only; the tool never writes the live stack.  The emitted file is
 installed by the caller (`tools/sql-migration next` for a free, newer id, then the file into
@@ -211,7 +211,7 @@ def mine_up(args) -> None:
     if not volume_exists(volume):
         raise SystemExit(
             f"volume {volume!r} does not exist - create the mine first:\n"
-            f"  tdb-port mine import-world --volume {volume} --dump /var/tmp/lorewalker/LoreWalkerTDB/world.sql")
+            f"  tdb-port --volume {volume} mine import-world --dump /var/tmp/lorewalker/LoreWalkerTDB/world.sql")
     sh(["docker", "rm", "-f", container], check=False)
     sh(["docker", "run", "-d", "--name", container, "-e", "MYSQL_ROOT_PASSWORD=x",
         "-p", "127.0.0.1:33124:3306", "-v", f"{volume}:/var/lib/mysql", MYSQL_IMAGE] + MYSQL_FLAGS)

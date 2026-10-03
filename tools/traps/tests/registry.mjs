@@ -6,15 +6,18 @@
 // its machine-readable companion: one record per trap, naming the guard that enforces it and the test
 // that proves the guard. The rules that make it worth having:
 //
-//   * `enforced` needs a guard *and* a test, and the test must be listed in tools/tests/run-all.sh —
-//     so a guard cannot be quietly deleted, and an enforced claim cannot point at a test nobody runs;
+//   * `enforced` needs a guard *and* a test, and the test must be listed in the always-run
+//     SH_ALL/BUN_ALL arrays of tools/tests/run-all.sh — so a guard cannot be quietly deleted, and an
+//     enforced claim cannot point at a test nobody runs (a path left in a comment or only in the
+//     `--fast` tier is not proof);
 //   * `guard`     needs a guard (a code path that removes the hazard) but no test yet;
 //   * `advisory`  needs a `why` (no in-repo signal to guard);
 //   * `obsolete`  needs a `note` (kept for the record).
 //
 // Every record's `anchor` must be a `## ` heading in docs/traps.md, so a record cannot drift to a
-// section that no longer exists. `--write` regenerates the index; without it the index is checked for
-// drift (what run-all runs).
+// section that no longer exists — and every `## ` section must be claimed by a record, so a new
+// section cannot be silently omitted from the index. `--write` regenerates the index; without it the
+// index is checked for drift (what run-all runs).
 //
 // Usage: bun tools/traps/tests/registry.mjs [--write]
 
@@ -51,6 +54,25 @@ const anchors = new Set(
 );
 const runAllText = readFileSync(RUN_ALL, "utf8");
 
+// The always-run arrays are the authority for "this test is part of the guard suite". A path that
+// survives only in a comment, or only in the `--fast` tier, is not proof: the full run could drop the
+// suite and an `enforced` claim would still look satisfied.
+const suiteEntries = (name) => {
+  const block = runAllText.match(new RegExp(`^${name}=\\(\\n([\\s\\S]*?)^\\)$`, "m"));
+  return block ? block[1].split("\n").map((l) => l.replace(/#.*$/, "").trim()).filter(Boolean) : [];
+};
+const listedTests = new Set([...suiteEntries("SH_ALL"), ...suiteEntries("BUN_ALL")]);
+
+// Reverse anchor direction: only registry -> docs was checked, so a section added to docs/traps.md
+// with no record stayed invisible in the index (that is how `Bot sessions and packet noise` was
+// missing). `Contents` is the table of contents, not a trap section.
+const claimedAnchors = new Set(records.map((r) => r.anchor));
+for (const anchor of anchors) {
+  if (anchor !== "Contents" && !claimedAnchors.has(anchor)) {
+    bad(`docs/traps.md section '${anchor}' has no registry record`);
+  }
+}
+
 const seen = new Set();
 for (const r of records) {
   const id = r.id ?? "<no id>";
@@ -84,7 +106,9 @@ for (const r of records) {
     } else {
       if (!existsSync(`${ROOT}${r.test}`)) bad(`${id}: test file missing: ${r.test}`);
       else if (!statSync(`${ROOT}${r.test}`).isFile()) bad(`${id}: test is not a file: ${r.test}`);
-      if (!runAllText.includes(r.test)) bad(`${id}: test not listed in tools/tests/run-all.sh: ${r.test}`);
+      if (!listedTests.has(r.test)) {
+        bad(`${id}: test not in the always-run arrays (SH_ALL/BUN_ALL) of tools/tests/run-all.sh: ${r.test}`);
+      }
     }
   }
   if (r.status === "advisory" && !r.why) bad(`${id}: status 'advisory' needs a why`);

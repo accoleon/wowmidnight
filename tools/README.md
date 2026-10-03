@@ -11,10 +11,12 @@ Where a directory has its own `README.md`, that is the full command set; the tab
 | `guide-compiler/` | `tools/guide-compiler/import-routes.sh --compile` | Zygor leveling guides -> `bot_guide_step` quest routes |
 | `log-retention/` | `tools/log-retention/prune-logs.sh` | dedupe + prune rotated runtime logs |
 | `roadmap/` | `tools/roadmap/roadmap list` | the roadmap item master: validate, render, list, search, done |
-| `rotation-compiler/` | `python3 tools/rotation-compiler/compile_rotations.py` | SBA `AssistedCombat*.db2` -> `characters.bot_rotation` |
+| `rotation-compiler/` | `python3 tools/rotation-compiler/compile_rotations.py` | no longer imports rotation rows; emits the `build/rotation/` cross-check artifact — the live rotation path is `tools/rotation-dsl/compile_dsl.py` |
 | `rotation-dsl/` | `python3 tools/rotation-dsl/compile_dsl.py` | `bot_rotations_dsl/*.dsl` -> `bot_rotation_strategies` rows |
 | `sql-migration/` | `tools/sql-migration/wow-sql-migration next` | the repo's SQL migration id + stream-safety rules |
 | `stack/` | `tools/stack/runtime-relocate.sh --check` | runtime-tree relocation + the shared readiness gate (the rest is sourced by `stack.sh`/`dev-loop.sh`) |
 | `talent-compiler/` | `tools/talent-compiler/import-talents.sh` | Zygor talent builds -> `characters.bot_talent_build` |
 | `tdb-port/` | `tools/tdb-port/tdb-port emit --map N --out PATH` | port a third-party TDB spawn layer into a migration |
+| `tests/` | `./check.sh` | the guard suite (`tools/tests/run-all.sh`); `--list` prints the suites, `--fast` is the pre-commit tier |
+| `traps/` | `bun tools/traps/tests/registry.mjs --write` | the trap registry (`registry.jsonl`) + generated `docs/traps-index.md`; validates every trap -> guard -> test link |
 | `voidspark-compiler/` | `python3 tools/voidspark-compiler/compile_voidspark.py` | Voidspark APLs -> the first-revision rotation DSL |

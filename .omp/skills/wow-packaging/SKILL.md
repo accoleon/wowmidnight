@@ -117,8 +117,9 @@ wowmidnight/
 ├── tdb/ # TDB_full_{world,hotfixes}_1210.26091_*.sql
 ├── framework/ # work.sh, bots.bundle, patch-map.tsv, README.md (the publishing machinery)
 ├── local_sql_fixes/ # DB fixes (world/characters) - the framework no longer lives here
-├── tools/ # 13 dirs - build, client-testing, tdb-port, roadmap, sql-migration, stack, log-retention,
-│          #   and the five compilers (gear/guide/rotation-*/talent/voidspark); index: tools/README.md
+├── tools/ # 15 dirs - build, client-testing, gear-compiler, guide-compiler, log-retention, roadmap,
+│          #   rotation-compiler, rotation-dsl, sql-migration, stack, talent-compiler, tdb-port,
+│          #   tests, traps, voidspark-compiler; index: tools/README.md
 ├── dev-tools/wowdb2/ # DB2/WDC5 reader + CLI (item 51)
 ├── .omp/tools/wow_db2.ts # same reader for oh-my-pi
 ├── docs/ # designs + guides
