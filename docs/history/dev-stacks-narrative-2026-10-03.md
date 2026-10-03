@@ -176,18 +176,26 @@ Consequences worth knowing:
 
 ## The runtime-tree relocation — why (2026-10-01, item 318)
 
-Moved out of `docs/dev-stacks.md` on 2026-10-03; the symlink layout block, the three operational rules
-and the reap rule stayed there.
+Moved here verbatim on 2026-10-03 (only the link path in the last paragraph was repaired); the symlink
+layout block, the three operational rules and the reap rule stayed in `docs/dev-stacks.md`.
 
-Every copy of the checkout paid for the ~285 GB of runtime data - a `cp -a` of the root was 165 GB, and
-omp's own `isolated: true` worker copies walk git-*ignored* trees (the recorded failure was
+Why: every copy of the checkout paid for them - a `cp -a` of the root was 165 GB, and omp's own
+`isolated: true` worker copies walk git-*ignored* trees (the recorded failure was
 `FICLONE …/mysql/auto.cnf: Permission denied`). Moved behind symlinks, a copy carries links.
+`stacks/*.yml`, `stacks/README.md`, `stacks/evidence-archive-*/` and `initdb/` deliberately stay in the
+checkout.
 
 Evidence (2026-10-01): the live db container's `/var/lib/mysql` and the worldserver's `/trinity/data`
 inodes equal the relocated directories'; a `stack.sh new` slice cloned an **independent** datadir
 (different inode, same device, 30 MiB gained) and booted it with 227,633 `creature_template` rows; and
 `git clean -xdn` fell from walking 285 GB to **0.027 s**.
 
-The reaped-log archive: 232 `stacks/<slice>-logs-<stamp>/` directories reached **17 GB**, **87% of it
-capped `DBErrors.log` rotations** that `AGENTS.md` says never to read — for a question the committed
-slice branch and the roadmap item's own evidence lines already answer.
+**A reaped stack leaves no log archive** (user, 2026-10-01). `stack.sh rm` used to `mv` the slice's
+`logs/` (and its `client-evidence/`) to `stacks/<slice>-logs-<stamp>/` and keep it forever; 232 such
+directories reached **17 GB**, **87% of it capped `DBErrors.log` rotations** that `AGENTS.md` says never
+to read — for a question the committed slice branch and the roadmap item's own evidence lines already
+answer. They were deleted and no new one is created: **write the evidence you want to keep into the
+slice's committed branch or the roadmap item, because the reap takes the logs.** A recipe citing
+`stacks/<slice>-logs-<stamp>/` is therefore **pre-2026-10-01**: the measurement stands, its log source is
+gone (noted at the citation, never falsified — the rule in
+[`docs/history/README.md`](README.md)).
