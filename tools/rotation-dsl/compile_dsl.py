@@ -33,17 +33,19 @@ absent `comment` is the empty string.
 
 from __future__ import annotations
 
-import argparse
 import difflib
 import os
 import re
 import sys
 import tempfile
 
-_REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from pycommon import atomic_write, parser, repo_root, sql_literal  # noqa: E402
 
 import dslcheck  # noqa: E402  (the executable grammar - the DSL's specification)
+
+_REPO = str(repo_root())
 
 TABLE = "bot_rotation_strategies"
 
@@ -126,23 +128,6 @@ class _Problems(list):
             print(f"{where}: {message}")
             if line:
                 print(f"    {line}")
-
-
-def _sql_escape(text):
-    """MySQL string-literal escaping for the SERVER's default sql_mode (backslash escapes)."""
-    return (text.replace("\\", "\\\\")
-                .replace("'", "\\'")
-                .replace("\n", "\\n")
-                .replace("\r", "\\r")
-                .replace("\x00", "\\0"))
-
-
-def _sql_literal(value):
-    if value is None:
-        return "NULL"
-    if isinstance(value, int):
-        return str(value)
-    return "'" + _sql_escape(value) + "'"
 
 
 def _load_file(path, problems):
@@ -233,7 +218,7 @@ def _load_file(path, problems):
 
 def _insert_statement(values):
     columns = ", ".join(f"`{c}`" for c in COLUMNS)
-    literals = ", ".join(_sql_literal(v) for v in values)
+    literals = ", ".join(sql_literal(v, mode="mysql") for v in values)
     return f"INSERT INTO `{TABLE}`\n  ({columns}) VALUES\n({literals});"
 
 
@@ -251,7 +236,7 @@ def render(rows, srcdir):
     for row in rows:
         out.append("")
         out.append(f"-- {_repo_rel(row['path'])} ({len(row['rules'])} rules)")
-        out.append(f"DELETE FROM `{TABLE}` WHERE `name` = {_sql_literal(row['name'])} "
+        out.append(f"DELETE FROM `{TABLE}` WHERE `name` = {sql_literal(row['name'], mode='mysql')} "
                    f"AND `spec_id` = {row['spec']};")
         out.append(_insert_statement(row["values"]))
     return "\n".join(out) + "\n"
@@ -260,8 +245,8 @@ def render(rows, srcdir):
 def _parse_insert_values(statement):
     """The emitted INSERT -> its VALUES as Python values: a genuine re-read of the SQL text.
 
-    Inverse of `_sql_literal` for the literals this tool emits; anything it cannot read raises
-    ValueError, which `--check` turns into a refusal rather than a green verdict.
+    Inverse of the `mysql`-mode literal this tool emits; anything it cannot read raises ValueError,
+    which `--check` turns into a refusal rather than a green verdict.
     """
     i = statement.index("VALUES")
     i = statement.index("(", i) + 1
@@ -352,7 +337,7 @@ def self_check(rows, sql):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(
+    ap = parser(
         prog="compile_dsl.py",
         description="Compile bot_rotations_dsl/**/*.dsl into bot_rotation_strategies rows (SQL). "
                     "Reports by default; --write writes, --check diffs.")
@@ -463,9 +448,7 @@ def main(argv=None):
             os.unlink(tmp)
 
     if args.write:
-        os.makedirs(os.path.dirname(out), exist_ok=True)
-        with open(out, "w", encoding="utf-8", newline="\n") as fh:
-            fh.write(sql)
+        atomic_write(out, sql, newline="\n")
         print(f"wrote {_rel(out)} ({len(rows)} row(s))")
     else:
         print(f"out   : {_rel(out)} not written (report only - pass --write)")

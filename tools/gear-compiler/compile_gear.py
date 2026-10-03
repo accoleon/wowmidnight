@@ -37,28 +37,23 @@ Defaults: --lua <repo>/client/_retail_/Interface/AddOns/ZygorGuidesViewer,
           --dbc <repo>/data/dbc/enUS, --out <repo>/build/gear
 """
 
-import argparse
 import json
 import os
 import re
 import sys
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
+from pycommon import CLASS_IDS, add_wowdb2, atomic_write, parser, repo_root, sql_literal  # noqa: E402
+
 # --- the shared client-data reader (roadmap item 51) --------------------------
 
-_HERE = os.path.dirname(os.path.abspath(__file__))
-_REPO = os.path.dirname(os.path.dirname(_HERE))
-sys.path.insert(0, os.path.join(_REPO, "dev-tools", "wowdb2"))
+_REPO = str(repo_root())
+add_wowdb2()
 from wowdb2 import open_table  # noqa: E402
 
 # --- constants mirrored by local_sql_fixes/characters/..._bot_gear.sql --------
 
 PRE_SPEC_SPEC_BASE = 100000
-
-CLASS_IDS = {
-    "WARRIOR": 1, "PALADIN": 2, "HUNTER": 3, "ROGUE": 4, "PRIEST": 5,
-    "DEATHKNIGHT": 6, "SHAMAN": 7, "MAGE": 8, "WARLOCK": 9, "MONK": 10,
-    "DRUID": 11, "DEMONHUNTER": 12, "EVOKER": 13,
-}
 
 PRIMARY_STATS = {"STRENGTH": 1, "AGILITY": 2, "INTELLECT": 3}
 
@@ -254,20 +249,19 @@ def emit_sql(rulesets, stat_rows, item_rows, out_path):
         lines.append(
             "INSERT INTO `bot_gear_ruleset` (`spec_id`, `class`, `spec_index`, "
             "`spec_name`, `primary_stat`, `white_score_weight`, `enabled`) "
-            "VALUES (%d, %d, %d, '%s', %d, %s, 1);"
-            % (spec_id, r["class"], r["spec_index"], r["spec_name"].replace("'", "''"),
+            "VALUES (%d, %d, %d, %s, %d, %s, 1);"
+            % (spec_id, r["class"], r["spec_index"], sql_literal(r["spec_name"], mode="quote"),
                r["primary_stat"], _f(r["white_score_weight"])))
     for spec_id, key, weight in stat_rows:
         lines.append(
             "INSERT INTO `bot_gear_stat_weight` (`spec_id`, `stat_key`, `weight`) "
-            "VALUES (%d, '%s', %s);" % (spec_id, key, _f(weight)))
+            "VALUES (%d, %s, %s);" % (spec_id, sql_literal(key, mode="quote"), _f(weight)))
     for spec_id, key, weight in item_rows:
         lines.append(
             "INSERT INTO `bot_gear_itemtype_weight` (`spec_id`, `item_key`, `weight`) "
-            "VALUES (%d, '%s', %s);" % (spec_id, key, _f(weight)))
+            "VALUES (%d, %s, %s);" % (spec_id, sql_literal(key, mode="quote"), _f(weight)))
     lines.append("")
-    with open(out_path, "w", encoding="utf-8") as f:
-        f.write("\n".join(lines))
+    atomic_write(out_path, "\n".join(lines))
 
 
 def emit_json(rulesets, stat_rows, item_rows, out_path):
@@ -278,23 +272,22 @@ def emit_json(rulesets, stat_rows, item_rows, out_path):
         "itemtype_weights": [{"spec_id": s, "item_key": k, "weight": w}
                              for s, k, w in item_rows],
     }
-    with open(out_path, "w", encoding="utf-8") as f:
-        json.dump(payload, f, indent=1)
+    atomic_write(out_path, json.dumps(payload, indent=1))
 
 
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--lua", default=os.path.join(
+    ap = parser(__doc__)
+    ap.add_argument("--lua", default=os.path.join(
         _REPO, "client", "_retail_", "Interface", "AddOns", "ZygorGuidesViewer",
         "Data-Retail"))
-    parser.add_argument("--dbc", default=os.path.join(_REPO, "data", "dbc", "enUS"))
-    parser.add_argument("--out", default=os.path.join(_REPO, "build", "gear"))
-    parser.add_argument("--sql", action="store_true", help="write gear.sql")
-    parser.add_argument("--json", action="store_true", help="write gear.json")
-    parser.add_argument("--check", action="store_true", help="report only")
-    parser.add_argument("--coverage", action="store_true",
-                        help="report how many items each item key matches")
-    args = parser.parse_args()
+    ap.add_argument("--dbc", default=os.path.join(_REPO, "data", "dbc", "enUS"))
+    ap.add_argument("--out", default=os.path.join(_REPO, "build", "gear"))
+    ap.add_argument("--sql", action="store_true", help="write gear.sql")
+    ap.add_argument("--json", action="store_true", help="write gear.json")
+    ap.add_argument("--check", action="store_true", help="report only")
+    ap.add_argument("--coverage", action="store_true",
+                    help="report how many items each item key matches")
+    args = ap.parse_args()
 
     statweights = os.path.join(args.lua, "Item-Statweights.lua")
     if not os.path.isfile(statweights):

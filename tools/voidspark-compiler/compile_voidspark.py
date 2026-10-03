@@ -16,9 +16,10 @@ per-class baselines at spec 0 (159 rules) = 52 rule tables / 1 245 rules**
 degrades quadratically; the *gates* are a small enumerable vocabulary, so the mapping is per rule,
 not per file (some rules are ordinary C++ with multi-branch `if` ladders and must be **refused**).
 
-Architecture copied from `tools/rotation-compiler/compile_classcodex.py`: a per-spec **refusal
-report** (rules seen, rows drafted, every refusal with its reason), all-or-nothing per spec;
-**nothing is applied automatically**.
+The refusal-report architecture came from the now-retired
+`tools/rotation-compiler/compile_classcodex.py`: a per-spec **refusal report** (rules seen, rows
+drafted, every refusal with its reason), all-or-nothing per spec; **nothing is applied
+automatically**.
 
 The sources live inside Voidspark's 11.7 MB packaging patch, not on disk (see AGENTS.md: that repo
 has no `src/` tree, and a `grep` over the patch stops at ~4 MB while its core hunks sit past line
@@ -38,15 +39,17 @@ ids) and is the only supported producer of the file item 264's answer 5 validate
 
 from __future__ import annotations
 
-import argparse
 import os
 import re
 import sys
 from collections import Counter
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
-REPO = os.path.dirname(os.path.dirname(_HERE))
-sys.path.insert(0, os.path.join(REPO, "tools", "rotation-dsl"))
+sys.path.insert(0, os.path.join(_HERE, "..", "lib"))
+from pycommon import add_sys_path, add_wowdb2, atomic_write, class_id, parser, repo_root  # noqa: E402
+
+REPO = str(repo_root())
+add_sys_path(os.path.join("tools", "rotation-dsl"))
 import dslcheck  # noqa: E402  (the reference parser: the emitted text must be covered by its grammar)
 sys.path.insert(0, _HERE)
 from aplmap import (Refusal, collect_gates, render, split_args, strip_comments, translate_action, translate_body)  # noqa: E402
@@ -172,18 +175,6 @@ def iter_functions(text):
         out[m.group("name")] = (m.group(3), text[i:j - 1])
     return out
 
-CLASS_IDS = {
-    "WARRIOR": 1, "PALADIN": 2, "HUNTER": 3, "ROGUE": 4, "PRIEST": 5,
-    "DEATHKNIGHT": 6, "SHAMAN": 7, "MAGE": 8, "WARLOCK": 9,
-    "MONK": 10, "DRUID": 11, "DEMONHUNTER": 12, "EVOKER": 13,
-}
-
-
-def class_id(enum_name: str):
-    """`CLASS_DEATH_KNIGHT` and `CLASS_DEATHKNIGHT` are the same class."""
-    return CLASS_IDS.get(enum_name.replace("CLASS_", "").replace("_", ""))
-
-
 class HelperMap(dict):
     """Lazy, memoised, cycle-guarded translation of the unit's own `bool Helper(ctx)` functions."""
 
@@ -308,8 +299,7 @@ def emit_spec(out_dir, m, source, spell_names):
     m["dsl_errors"] = dslcheck.parse(text)
     if m["dsl_errors"]:
         return False, label
-    with open(os.path.join(out_dir, label + ".dsl"), "w") as fh:
-        fh.write(text)
+    atomic_write(os.path.join(out_dir, label + ".dsl"), text)
     return True, label
 
 
@@ -324,26 +314,26 @@ def dump_spell_names(path, dbc_dir):
     DB2's own record list, and the server resolves every one of them. Reading the record list here
     is the trap: that TSV lacks those ids and every spec refuses for unknown spell ids.
     """
-    sys.path.insert(0, os.path.join(REPO, "dev-tools", "wowdb2"))
+    add_wowdb2()
     from wowdb2 import open_table  # noqa: E402
 
     db2 = open_table(SPELL_NAME_DBC, directory=dbc_dir)
-    parent = os.path.dirname(os.path.abspath(path))
-    if parent:
-        os.makedirs(parent, exist_ok=True)
     count = 0
-    with open(path, "w") as fh:
+
+    def lines():
+        nonlocal count
         for spell_id, record in db2.by_id.items():
             if spell_id is None:
                 continue
-            fh.write(f"{spell_id}\t{record.get('Name') or ''}\n")
             count += 1
+            yield f"{spell_id}\t{record.get('Name') or ''}\n"
+
+    atomic_write(path, lines())
     return count
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__,
-                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = parser(__doc__)
     ap.add_argument("--patch", default=DEFAULT_PATCH)
     ap.add_argument("--out", default=os.path.join(REPO, "build", "voidspark"))
     ap.add_argument("--inventory", action="store_true",
@@ -421,43 +411,44 @@ def main():
         rep.append((label, m))
         (ported if ok else refused).append((label, m))
 
-    with open(os.path.join(args.out, "spell-ids.txt"), "w") as fh:
-        for s in sorted(all_spells):
-            fh.write(f"{s}\t{spell_names.get(s, '?') if spell_names else '?'}\n")
+    atomic_write(os.path.join(args.out, "spell-ids.txt"),
+                 (f"{s}\t{spell_names.get(s, '?') if spell_names else '?'}\n"
+                  for s in sorted(all_spells)))
 
-    with open(os.path.join(args.out, "refusals.md"), "w") as fh:
-        fh.write("# Voidspark -> rotation DSL: refusal report (roadmap item 264, stage 2)\n\n")
-        if spell_names is None:
-            fh.write("**Spell ids were NOT validated** (no --spell-names): a spec's ids are "
-                     "unchecked, so `missing` is empty by construction.\n\n")
-        fh.write(f"mapped (all-or-nothing: **published**): {len(ported)}\n\n")
-        fh.write(f"refused (nothing written): {len(refused)}\n\n")
-        for label, m in refused:
-            if isinstance(m, str):
-                fh.write(f"## {label}\n\n{m}\n\n")
-                continue
-            ff = fidelity_failures(m)
-            fh.write(f"## {label}\n\nrules={len(m['rules'])} refused={len(m['refusals'])}"
-                     f" mapped+refused={len(m['rules']) + len(m['refusals'])}"
-                     f" missing_spells={m['missing'] or '-'}\n\n")
-            for fn, want, got in ff:
-                fh.write(f"- **FIDELITY** `{fn}`: {want} true-returning path(s) in the source, "
-                         f"{got} disjunct(s) emitted\n")
-            if ff:
-                fh.write("\n")
-            for lineno, line, err in m.get("dsl_errors") or ():
-                fh.write(f"- **DSL CONFORMANCE** line {lineno}: {err}\n    `{line}`\n")
-            if m.get("dsl_errors"):
-                fh.write("\n")
-            for should, do, lbl, why, _ in m["refusals"]:
-                fh.write(f"- `{should}` -> `{do}` ({lbl!r}): {why}\n")
-            if m["missing"]:
-                fh.write(f"- unknown spell ids: {m['missing']}\n")
-            fh.write("\n")
-        fh.write("## mapped specs\n\n")
-        for label, m in ported:
-            fh.write(f"- {label}: spec={m['spec']} class={m['cls']} rules={len(m['rules'])}"
-                     f" spells={len(m['spells'])}\n")
+    report = []
+    report.append("# Voidspark -> rotation DSL: refusal report (roadmap item 264, stage 2)\n\n")
+    if spell_names is None:
+        report.append("**Spell ids were NOT validated** (no --spell-names): a spec's ids are "
+                      "unchecked, so `missing` is empty by construction.\n\n")
+    report.append(f"mapped (all-or-nothing: **published**): {len(ported)}\n\n")
+    report.append(f"refused (nothing written): {len(refused)}\n\n")
+    for label, m in refused:
+        if isinstance(m, str):
+            report.append(f"## {label}\n\n{m}\n\n")
+            continue
+        ff = fidelity_failures(m)
+        report.append(f"## {label}\n\nrules={len(m['rules'])} refused={len(m['refusals'])}"
+                      f" mapped+refused={len(m['rules']) + len(m['refusals'])}"
+                      f" missing_spells={m['missing'] or '-'}\n\n")
+        for fn, want, got in ff:
+            report.append(f"- **FIDELITY** `{fn}`: {want} true-returning path(s) in the source, "
+                          f"{got} disjunct(s) emitted\n")
+        if ff:
+            report.append("\n")
+        for lineno, line, err in m.get("dsl_errors") or ():
+            report.append(f"- **DSL CONFORMANCE** line {lineno}: {err}\n    `{line}`\n")
+        if m.get("dsl_errors"):
+            report.append("\n")
+        for should, do, lbl, why, _ in m["refusals"]:
+            report.append(f"- `{should}` -> `{do}` ({lbl!r}): {why}\n")
+        if m["missing"]:
+            report.append(f"- unknown spell ids: {m['missing']}\n")
+        report.append("\n")
+    report.append("## mapped specs\n\n")
+    for label, m in ported:
+        report.append(f"- {label}: spec={m['spec']} class={m['cls']} rules={len(m['rules'])}"
+                      f" spells={len(m['spells'])}\n")
+    atomic_write(os.path.join(args.out, "refusals.md"), "".join(report))
 
     print(f"apl units with rules : {len(aps)}")
     print(f"specs published      : {len(ported)}")

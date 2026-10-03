@@ -4,23 +4,19 @@
 No licensed addon content is checked in. Unresolvable builds are refused atomically
 (per specialization); the generated SQL contains only complete, unambiguous builds.
 """
-import argparse
 from collections import Counter, defaultdict
 import json
 from pathlib import Path
 import subprocess
 import sys
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "dev-tools" / "wowdb2"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from pycommon import CLASS_IDS, add_wowdb2, atomic_write, parser, repo_root  # noqa: E402
+
+ROOT = repo_root()
+add_wowdb2()
 from wowdb2 import open_table  # noqa: E402
 
-CLASS_IDS = {
-    "WARRIOR": 1, "PALADIN": 2, "HUNTER": 3, "ROGUE": 4,
-    "PRIEST": 5, "DEATHKNIGHT": 6, "SHAMAN": 7, "MAGE": 8,
-    "WARLOCK": 9, "MONK": 10, "DRUID": 11, "DEMONHUNTER": 12,
-    "EVOKER": 13,
-}
 SECTIONS = ("classtalents", "spectalents", "herolefttalents", "herorighttalents")
 
 
@@ -246,11 +242,11 @@ def compile_build(build, specs, trees, positions, selectors, starter):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--addon", type=Path, default=ROOT / "client/_retail_/Interface/AddOns/ZygorGuidesViewer")
-    parser.add_argument("--dbc", type=Path, default=ROOT / "data/dbc/enUS")
-    parser.add_argument("--out", type=Path, default=ROOT / "build/talents/talents.sql")
-    args = parser.parse_args()
+    ap = parser(__doc__)
+    ap.add_argument("--addon", type=Path, default=ROOT / "client/_retail_/Interface/AddOns/ZygorGuidesViewer")
+    ap.add_argument("--dbc", type=Path, default=ROOT / "data/dbc/enUS")
+    ap.add_argument("--out", type=Path, default=ROOT / "build/talents/talents.sql")
+    args = ap.parse_args()
     builds = extract(args.addon)
     specs, trees, positions, selectors, starter = client_index(args.dbc)
     rows = []
@@ -274,15 +270,12 @@ def main():
         print("UNMAPPED " + failure, file=sys.stderr)
     if not rows:
         return 1
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    temp = args.out.with_suffix(".sql.tmp")
-    with temp.open("w") as out:
-        out.write("-- Derived from locally installed licensed Zygor data; do not commit.\n"
-                  "DELETE FROM `bot_talent_build`;\n"
-                  "INSERT INTO `bot_talent_build` "
-                  "(`spec_id`, `step_order`, `trait_node_id`, `trait_node_entry_id`) VALUES\n")
-        out.write(",\n".join("(%d,%d,%d,%d)" % row for row in rows) + ";\n")
-    temp.replace(args.out)
+    atomic_write(args.out,
+                 "-- Derived from locally installed licensed Zygor data; do not commit.\n"
+                 "DELETE FROM `bot_talent_build`;\n"
+                 "INSERT INTO `bot_talent_build` "
+                 "(`spec_id`, `step_order`, `trait_node_id`, `trait_node_entry_id`) VALUES\n"
+                 + ",\n".join("(%d,%d,%d,%d)" % row for row in rows) + ";\n")
     print(f"Wrote {args.out}")
     return 0
 

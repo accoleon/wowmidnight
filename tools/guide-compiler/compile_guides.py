@@ -10,7 +10,7 @@ which quests to accept/turn in, at whom, in what order, and where.
 
 The guide data is proprietary (Zygor is commercial, RestedXP is paid/freemium),
 so this tool is run locally and its OUTPUT MUST NOT be committed to the repo.
-It writes to --out (default ./build/guide-routes, git-ignored).
+It writes to --out (default <repo>/build/guide-routes, git-ignored).
 
 Usage:
     tools/guide-compiler/compile_guides.py \
@@ -29,7 +29,6 @@ Output:
 
 from __future__ import annotations
 
-import argparse
 import glob
 import json
 import os
@@ -39,6 +38,9 @@ import shutil
 import subprocess
 import sys
 from collections import Counter, defaultdict
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
+from pycommon import atomic_write, parser, repo_root, sql_literal  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Generic helpers
@@ -415,7 +417,7 @@ def load_creature_names(db_cmd, names):
     """
     if not names:
         return {}
-    listing = ",".join("'" + n.replace("'", "''") + "'" for n in sorted(names))
+    listing = ",".join(sql_literal(n, mode="quote") for n in sorted(names))
     sql = f"SELECT entry, LOWER(name) FROM creature_template WHERE LOWER(name) IN ({listing});"
     try:
         out = subprocess.run(shlex.split(db_cmd) + [sql], capture_output=True, text=True, timeout=300)
@@ -1031,7 +1033,7 @@ def load_uimap_index(dbc_dir):
     rectangle, which is what `DB2Manager::GetUiMapPosition` converts with).
     Read through the project's own reader (dev-tools/wowdb2), never a new one.
     """
-    repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    repo = str(repo_root())
     reader = os.path.join(repo, "dev-tools", "wowdb2")
     if not os.path.isdir(reader) or not os.path.isdir(dbc_dir):
         return None
@@ -1621,8 +1623,7 @@ def load_ids(cmd, table_sql):
 def coverage_report(db_cmd, records, out_path):
     db_quests_raw = load_ids(db_cmd, "SELECT ID FROM quest_template;")
     if db_quests_raw is None:
-        with open(out_path, "w") as f:
-            f.write("coverage skipped: could not query the database\n")
+        atomic_write(out_path, "coverage skipped: could not query the database\n")
         return "coverage skipped (db query failed)"
     db_quests = db_quests_raw
     db_starters = load_ids(db_cmd, "SELECT DISTINCT quest FROM creature_queststarter;") or set()
@@ -1689,19 +1690,17 @@ def coverage_report(db_cmd, records, out_path):
                  + (": " + ", ".join(flag_names[:20]) + (" …" if len(flag_names) > 20 else "")
                     if flag_names else ""))
     text = "\n".join(lines) + "\n"
-    with open(out_path, "w") as f:
-        f.write(text)
+    atomic_write(out_path, text)
     return text
 
 
 # ---------------------------------------------------------------------------
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__,
-                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--client", default="client/_retail_",
+    ap = parser(__doc__)
+    ap.add_argument("--client", default=str(repo_root() / "client" / "_retail_"),
                     help="path to the _retail_ client dir containing Interface/AddOns")
-    ap.add_argument("--out", default="build/guide-routes",
+    ap.add_argument("--out", default=str(repo_root() / "build" / "guide-routes"),
                     help="output directory (git-ignored)")
     ap.add_argument("--coverage", action="store_true",
                     help="cross-check quest/NPC ids against the live world DB")
@@ -1715,7 +1714,7 @@ def main():
                          "one); routes = the guides the bot runtime consumes - the leveling "
                          "routes and every dungeon body - which is what import-routes.sh "
                          "imports; all = every guide file, parsed the way its kind needs")
-    ap.add_argument("--dbc", default="data/dbc/enUS",
+    ap.add_argument("--dbc", default=str(repo_root() / "data" / "dbc" / "enUS"),
                     help="client DB2 directory, read through dev-tools/wowdb2 for the dungeon "
                          "guides' UiMap floors and their world coordinates")
     ap.add_argument("--source", choices=("zygor", "rxp", "all"), default="zygor",
@@ -1941,9 +1940,7 @@ def derive_guide_classes(records):
 
 def finish(args, records, guide_count, stats=None, dungeon_guides=None):
     jsonl = os.path.join(args.out, "routes.jsonl")
-    with open(jsonl, "w") as f:
-        for r in records:
-            f.write(json.dumps(r, ensure_ascii=False) + "\n")
+    atomic_write(jsonl, (json.dumps(r, ensure_ascii=False) + "\n" for r in records))
 
     by_action = Counter(r["action"] for r in records)
     by_source = Counter(r["source"] for r in records)
@@ -1957,8 +1954,7 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None):
         # this world has, which keep the meaning they had before (`objective`).
         "click": dict(stats or {}),
     }
-    with open(os.path.join(args.out, "summary.json"), "w") as f:
-        json.dump(summary, f, indent=2)
+    atomic_write(os.path.join(args.out, "summary.json"), json.dumps(summary, indent=2))
 
     print(f"parsed {guide_count} guides / {len(records)} steps -> {jsonl}")
     print("top actions:", ", ".join(f"{k}={v}" for k, v in by_action.most_common(12)))
@@ -2046,18 +2042,19 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None):
 
     if args.sql:
         sql_path = os.path.join(args.out, "routes.sql")
-        with open(sql_path, "w") as f:
-            f.write("-- generated by tools/guide-compiler/compile_guides.py\n")
+
+        def sql_lines():
+            yield "-- generated by tools/guide-compiler/compile_guides.py\n"
             # Empty the tables first so routes.sql is safe to re-import (the
             # explicit `id` values would otherwise collide on a second run).
-            f.write("TRUNCATE TABLE bot_guide_step;\n")
-            f.write("TRUNCATE TABLE bot_guide_next;\n")
-            f.write("TRUNCATE TABLE bot_dungeon_guide;\n")
-            f.write("TRUNCATE TABLE bot_guide_class;\n")
+            yield "TRUNCATE TABLE bot_guide_step;\n"
+            yield "TRUNCATE TABLE bot_guide_next;\n"
+            yield "TRUNCATE TABLE bot_dungeon_guide;\n"
+            yield "TRUNCATE TABLE bot_guide_class;\n"
             seen_next = set()
             for i, r in enumerate(records):
                 coords = r.get("coords") or {}
-                f.write(
+                yield (
                     "INSERT INTO bot_guide_step (id,source,guide,faction,level_min,level_max,"
                     "step_order,action,quest_id,objective_index,item_id,gameobject_id,npc_id,npc_name,"
                     "coord_frame,coord_map,x,y,no_walk,"
@@ -2088,7 +2085,7 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None):
                 )
             # The instance-map key: which guide belongs to which instance map.
             for row in (dungeon_guides or {}).values():
-                f.write(
+                yield (
                     "INSERT INTO bot_dungeon_guide (instance_map,source,guide,map_name,ui_maps,floors,"
                     "faction,level_min,level_max,boss_count) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
                     "ON DUPLICATE KEY UPDATE map_name=VALUES(map_name), ui_maps=VALUES(ui_maps), "
@@ -2106,7 +2103,7 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None):
             # same or a slightly different `next`; keep the first).
             # Item 250: the class each guide is locked to, if any (the rule at the top of this module).
             for guide, cls, marker in class_rows:
-                f.write(
+                yield (
                     "INSERT INTO bot_guide_class (guide, class, source) VALUES (%s,%d,%s);\n"
                     % (sqlq(guide), cls, sqlq(marker))
                 )
@@ -2118,19 +2115,17 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None):
                 if key in seen_next:
                     continue
                 seen_next.add(key)
-                f.write(
+                yield (
                     "INSERT INTO bot_guide_next (source,guide,next_guide) VALUES (%s,%s,%s);\n"
                     % (sqlq(r["source"]), sqlq(r["guide"]), sqlq(next_guide))
                 )
+        atomic_write(sql_path, sql_lines())
         print(f"wrote {sql_path}")
 
 
 def sqlq(v):
-    if v is None:
-        return "NULL"
-    if isinstance(v, (int, float)):
-        return str(v)
-    return "'" + str(v).replace("\\", "\\\\").replace("'", "''") + "'"
+    """A `bot_guide_step` column: the shared literal, with a number kept bare."""
+    return sql_literal(v, numeric=(int, float))
 
 
 if __name__ == "__main__":
