@@ -256,13 +256,19 @@ geometry_verdict() {
 
 processes() { cx 'ps -e -o comm= | grep -iE "^(Wow|Burralis|wineserver|sway|client-inputd)" | sort -u | tr "\n" " "'; }
 
-# The seat's keyboard capability is held by the resident client-inputd, not by a per-invocation
-# injector: winewayland binds wl_keyboard from the capability *bit* and never re-binds once it clears
-# (dlls/winewayland.drv/wayland.c), so an injection issued while the daemon is down simply vanishes.
-# `keyinject` stays per-invocation and only needs the capability this daemon holds, so readiness is
-# liveness: the daemon is alive or it is not.  (`/state/inputd.log` carries its one `ready` line, but
-# /state is a persistent bind mount, so that line outlives the container it came from.)
-inputd_ready() { cx 'pgrep -x client-inputd' >/dev/null 2>&1; }
+# The seat's keyboard capability is meant to be held by the resident client-inputd: winewayland binds
+# wl_keyboard from the capability *bit* and never re-binds once it clears
+# (dlls/winewayland.drv/wayland.c).  Measured 2026-10-03 on a fresh client, though: with the holder
+# SIGKILLed (seat capabilities 0, `swaymsg -t get_inputs` empty, no device) a *per-invocation*
+# keyinject still delivered - the typed line landed in chat and the client answered - so "an injection
+# issued while the daemon is down simply vanishes" is not what this image does, and the holder's jobs
+# are the documented seat shape and surviving the session, not gating each injection.  Readiness is
+# therefore liveness - but a SIGKILLed daemon stays a **zombie** and `pgrep -x` still matches it, which
+# is exactly how this guard failed to fire: it reported ready while injection had silently stopped.
+# Liveness = a pid whose /proc state is not Z, the same rule build-marker.sh applies.  (`/state/inputd.log`
+# carries its one `ready` line, but /state is a persistent bind mount, so that line outlives the
+# container it came from.)
+inputd_ready() { cx 'ps -e -o comm=,state= | grep -qE "^client-inputd[[:space:]]+[^Z]"' >/dev/null 2>&1; }
 inputd_state() { tail -1 "$SDIR/inputd.log" 2>/dev/null || printf 'no inputd log'; }
 
 # --- keyboard -------------------------------------------------------------------------------------
@@ -284,7 +290,19 @@ inputd_state() { tail -1 "$SDIR/inputd.log" 2>/dev/null || printf 'no inputd log
 keyinject_do() { # keyinject_do <action>... e.g. keyinject_do key k:28 sleep 300 type "/wth dump" key k:28
     inputd_ready || die "client-inputd is not up ($(inputd_state)) - it holds the seat's keyboard
   capability, so keyinject's keys would vanish.  Recreate the client: ./client.sh $slice restart"
-    cx "keyinject $(printf '%q ' "$@") && echo injected"
+    # Serialize: two concurrent invocations create two virtual keyboards whose events interleave, and
+    # the text is silently garbled rather than queued (measured 2026-10-03: two overlapping `type`
+    # calls produced "--the demon" for "-- ... das demon", and a third pair produced no chat line at
+    # all).  flock's fd is released when this process exits, so a killed caller leaves no stale lock.
+    local lock="/tmp/keyinject-${slice:-client}.lock"
+    exec {KEYINJECT_LOCK}>"$lock" || die "cannot open $lock"
+    flock -w 120 "$KEYINJECT_LOCK" || die "another keyinject has held $lock for 120s"
+    cx "keyinject $(printf '%q ' "$@") && echo injected" || {
+        local rc=$?
+        flock -u "$KEYINJECT_LOCK" 2>/dev/null || true
+        return $rc
+    }
+    flock -u "$KEYINJECT_LOCK" 2>/dev/null || true
 }
 # Linux evdev keycodes, which is what wine and keyinject's k: prefix both speak
 

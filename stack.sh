@@ -500,6 +500,10 @@ cmd_template() {
 # ---------------------------------------------------------------------------
 cmd_new() {
     local name="${1:-}"; shift || true
+    # docker compose project names must be lowercase, and docker only says so ("invalid project name
+    # \"wow-HubFinish\"") at `up`, i.e. after the worktree and the DB clone exist - a slice agent that
+    # capitalised its stack name burned a cycle on that (2026-10-03).  Fail here, with the fix.
+    case "$name" in *[A-Z]*) printf 'stack name must be lowercase (docker compose project names): use "%s"\n' "${name,,}" >&2; exit 1 ;; esac
     [ -n "$name" ] || die "usage: stack.sh new <name> [--bots N] [--max M] [--branch B] [--from REV] [--clone-data] [--with-bnetserver] [--with-client] [--no-wait] [--launch]"
     case "$name" in wowmidnight|wow-*) die "pick a slice name that is not the main stack ('$name')";; esac
     # A flag is not a name. Without this, `stack.sh new --help` (a usage probe) creates a slice

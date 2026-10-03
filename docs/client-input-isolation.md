@@ -59,6 +59,16 @@ the seat reports the keyboard capability, wine's own `WAYLAND_DEBUG` shows `wl_s
 and never a drop, and keys enter the world (`characters.online = 1`) through the persistent keyboard +
 `keyinject`.
 
+**Measured correction (2026-10-03, slice `hub-probe`).** The absolute half of the above is wrong for
+this image: with the holder **SIGKILLed** (`swaymsg -t get_seats` → capabilities `0`,
+`swaymsg -t get_inputs` → `[]`) a *per-invocation* `keyinject` still delivered - the typed line landed
+in chat and the client answered it.  So the capability loss was **not** permanent here; whether wine
+re-binds for every new device, or the drop simply never happened, is unresolved, and what *is* settled
+is that the daemon is not required to gate each injection.  Two hazards are what the oracles below must
+actually cover: (a) `client.sh`'s readiness check was plain `pgrep -x client-inputd`, which matches a
+SIGKILLed **zombie** - it kept reporting "ready" while injection had silently stopped (fixed
+2026-10-03: liveness is a pid whose `/proc` state is not `Z`); (b) **UI focus**, oracle 4/5.
+
 ## Oracles: what to check when "the client ignores input"
 
 Run in this order; the first one that disagrees is the answer.
@@ -71,6 +81,27 @@ docker exec <slice>-client swaymsg -t get_inputs       # expect ONLY wlr_virtual
 docker exec <slice>-client sh -c 'fuser -v /dev/input/event* 2>&1 || true'
 # 3. is the slice's own view of the seat ready?
 ./client.sh <slice> status                              # shows client-inputd and its ready line
+# 4. did a typed command do nothing?  Two measured traps, most likely first:
+#    (a) THE MAP-LOAD SCREEN after a teleport swallows the next `type`.  This is what silently killed a
+#        whole column of the first probe walk (2026-10-03, slice `hubwalk` re-measured it): the command
+#        sent during the post-`.go xyz` load is lost, with no error.  After every teleport, confirm the
+#        world is drawn - `./client.sh <slice> shot --name state`, then READ the png - before typing.
+#        `key` chords land even during that window; a typed string does not.
+#    (b) A fall can KILL the character (a z=100 probe: `FloorZ` is fine, but the fall damage is not):
+#        the Release Spirit dialog then blocks every typed command until it is dismissed.
+#    The ESC Game Menu is NOT a blocker - measured in the same 5-arm experiment: a say line landed with
+#    the menu visibly open (`docs/evidence/332-hub-spawns/probe-b/arm2-type-lands-with-menu-open.jpg`),
+#    and `keyinject`'s defaults (press 20 ms, inter-key 12 ms) mean pacing was never at fault either.
+#    Escape does TOGGLE that menu, though, so never send an odd count expecting it closed.
+#    Never run two `type` calls at once (they interleave and garble; client.sh serializes them with flock).
+#    Text oracle that costs nothing: open the chat with `key Return` + the slash key + `c h a t l o g`
+#    (named keys always land), then verify each typed line in `Logs/WoWChatLog.txt` - it APPENDS across
+#    sessions in a snapshotted prefix, so take a line count at session start and read only new lines.
+# 5. the position oracle is the `.gps` CHAT LINE - `.gps`, not `/gps` (not a verb in 12.1), and not
+#    `client.sh read` (the state bar cannot carry x/y/z: 12.x drops secret values).  In a probe recipe
+#    pair it with `.go xyz <x> <y> <z> <mapId>` - the map id is REQUIRED from inside an instance:
+#    without it cs_go.cpp bounds-checks against the player's current map and the command silently does
+#    nothing (this is what a first reading recorded as "z omitted is a no-op").
 ```
 
 * **No capability while `client-inputd` should be running** means wine has already destroyed its
