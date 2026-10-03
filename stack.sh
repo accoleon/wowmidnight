@@ -159,7 +159,7 @@ source "$ROOT/tools/stack/readiness.sh"
 # of copying bytes.
 COPY_IMAGE="${COPY_IMAGE:-trinitycore/circle-ci:debian-13-runner}"
 require_copy_image() {
-    docker image inspect "$COPY_IMAGE" >/dev/null 2>&1 || die \
+    image_exists "$COPY_IMAGE" || die \
         "helper image '$COPY_IMAGE' is missing (it is built by ./build-trinitycore.sh); set COPY_IMAGE=<a Debian-based image with GNU cp>"
 }
 root_run() {
@@ -222,26 +222,16 @@ datadir_size() { # datadir_size <stack> - reported from inside the stack's db co
 # The game tree and the Wine prefix are host-user owned, so they reflink without a helper container.
 copy_reflink_user() { # copy_reflink_user <src> <dst>
     rm -rf "$2"
-    # `-RH --preserve=all` for the reason in copy_reflink above: the client tree's source is one of
-    # the relocated names.
-    cp -RH --preserve=all --reflink=always "$1" "$2" 2>/dev/null \
-        || cp -RH --preserve=all --reflink=auto "$1" "$2"
+    # The same `-RH --preserve=all` + `--reflink=always`-then-`auto` copy as the helpers in lib.sh
+    # (the client tree's source is one of the relocated names, so the top-level link is dereferenced).
+    reflink_copy "$1" "$2"
 }
 
 require_client_image() {
-    docker image inspect "$CLIENT_IMAGE" >/dev/null 2>&1 && return 0
+    image_exists "$CLIENT_IMAGE" && return 0
     log "Building the headless client image ($CLIENT_IMAGE)"
     docker build -f "$ROOT/docker/Dockerfile.wowclient" -t "$CLIENT_IMAGE" "$ROOT/docker" \
         || die "client image build failed (docker/Dockerfile.wowclient)"
-}
-
-# The client's own config: exactly one `SET portal` line (the launcher refuses duplicates) and a
-# modest window, so the container renders 1280x720 at a capped frame rate on the shared GPU.
-wtf_set() { # wtf_set <Config.wtf> <KEY> <VALUE>
-    local f="$1" k="$2" v="$3"
-    [ -f "$f" ] || die "no $f (is the client tree complete?)"
-    sed -i -E "/^SET ${k} /d" "$f"
-    printf 'SET %s "%s"\n' "$k" "$v" >> "$f"
 }
 
 client_template_ready() { [ -d "$CLIENT_TEMPLATE/client/_retail_" ] && [ -d "$CLIENT_TEMPLATE/prefix/pfx" ]; }
@@ -297,10 +287,7 @@ install_client_addons() { # install_client_addons <name> - the agent-facing test
     cp -a "$CLIENT_ADDONS_SRC/." "$dst/" && info "test addons installed in $dst"
 }
 
-usage() { sed -n '3,/^set -euo/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' | sed '$d'; }
-
-stack_dir() { printf '%s/%s' "$ACTIVE" "$1"; }
-env_file()  { printf '%s/.env' "$(stack_dir "$1")"; }
+usage() { usage_from 3 "${BASH_SOURCE[0]}"; }
 
 # A slice's .env is written once by `new` and then owned by the tools, so a slice created before the
 # sway config was renamed still points CLIENT_SWAY_CONFIG at the
@@ -322,14 +309,9 @@ normalize_client_env() { # normalize_client_env <name>
     info "client env: CLIENT_SWAY_CONFIG '$cfg' is gone -> ./etc/sway/config"
 }
 
-compose() { # compose <name> <compose args...>
-    local name="$1"; shift
-    normalize_client_env "$name"
-    # The client override is always carried (it is the single display path, and it only defines the
-    # profile-gated client service); a slice's .env keys from the removed display modes are simply
-    # never read again.
-    local files=(-f "$ROOT/docker-compose.yml" -f "$STACKS/compose.slice.yml" -f "$STACKS/compose.client-sway.yml")
-    docker compose -p "wow-$name" --env-file "$(env_file "$name")" "${files[@]}" "$@"
+compose() { # compose <name> <compose args...> - the stack tool's slice compose, with the .env repair
+    normalize_client_env "$1"
+    compose_slice "$@"
 }
 exists() { [ -f "$(env_file "$1")" ]; }
 require_stack() { exists "$1" || die "no stack '$1' (./stack.sh list)"; }
@@ -814,8 +796,7 @@ cmd_live() {
     info "image  : $img"
     info "live   : $live"
     [ "$img" = "$live" ] || info "drift  : the live stack runs a dev-loop artifact, not the image - ./framework/work.sh promote fixes it"
-    info "bots   : $(dbq wowmidnight-db -N -B characters \
-        -e 'SELECT COUNT(*) FROM characters WHERE online=1' 2>/dev/null || echo '?') online"
+    info "bots   : $(online_bots wowmidnight-db 2>/dev/null || echo '?') online"
     info "logs   : logs/worldserver/Server.log"
     info "promote: ./framework/work.sh promote   (rebuild the image + re-stand the live stack after committing to main)"
 }
@@ -841,8 +822,7 @@ cmd_list() {
         local br state bots client created cs age
         br="$(git -C "$d/tree" rev-parse --abbrev-ref HEAD 2>/dev/null || echo -)"
         state="$(docker inspect -f '{{.State.Status}}' "wow-$n-worldserver" 2>/dev/null || echo stopped)"
-        bots="$(dbq "wow-$n-db" -N -B characters \
-                -e 'SELECT COUNT(*) FROM characters WHERE online=1' 2>/dev/null || echo -)"
+        bots="$(online_bots "wow-$n-db" 2>/dev/null || echo -)"
         client="$(docker inspect -f '{{.State.Status}}' "wow-$n-client" 2>/dev/null || echo -)"
         created="$(sed -n 's/.* at \([0-9T:+-]*\)\.$/\1/p' "$d/README.md" 2>/dev/null | tail -1)"
         age="-"
@@ -910,10 +890,9 @@ cmd_status() {
     compose "$name" ps --format '  {{.Name}}  {{.Status}}' 2>/dev/null || true
     local bins; bins="$(docker exec "wow-$name-worldserver" /usr/local/bin/worldserver --version 2>/dev/null | head -1 || true)"
     [ -n "$bins" ] && info "binary   : $bins"
-    local bots; bots="$(dbq "wow-$name-db" -N -B characters \
-        -e 'SELECT COUNT(*) FROM characters WHERE online=1' 2>/dev/null || echo '?')"
+    local bots; bots="$(online_bots "wow-$name-db" 2>/dev/null || echo '?')"
     info "bots online: $bots"
-    if docker inspect "wow-$name-client" >/dev/null 2>&1; then
+    if container_exists "wow-$name-client"; then
         info "client   : $(docker inspect -f '{{.State.Status}}' "wow-$name-client") on $(sed -n 's/^CLIENT_PORTAL=//p' "$dir/.env") - drive it with ./client.sh $name"
     fi
 }
@@ -1100,7 +1079,7 @@ reap_stale_stacks() {
         cs="$(date -d "$created" +%s 2>/dev/null)" || continue
         age_h=$(( ( $(date +%s) - cs ) / 3600 ))
         [ "$age_h" -lt "$stale_h" ] && continue
-        online="$(dbq "wow-$n-db" -N -B characters -e 'SELECT COUNT(*) FROM characters WHERE online=1' 2>/dev/null || echo 0)"
+        online="$(online_bots "wow-$n-db" 2>/dev/null || echo 0)"
         if [ "${online:-0}" != "0" ]; then
             info "keeping '$n' (${age_h}h old, but $online bot(s) online) - ./stack.sh rm $n when the run is over"
             kept=$(( kept + 1 )); continue

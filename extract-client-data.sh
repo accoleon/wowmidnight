@@ -1,10 +1,13 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Extract client data (dbc/db2, maps, vmaps, cameras, gt) from the WoW 12.x client.
 # The client is a writable btrfs reflink (CoW) copy at ./client because CascLib
 # opens .build.info with O_RDWR and fails on a read-only bind mount.
 set -euo pipefail
 
-ROOT="/home/accoleon/wowmidnight"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# log/info/die and the shared calls: tools/stack/lib.sh (one definition, shared with stack.sh).
+# shellcheck source=tools/stack/lib.sh
+source "$ROOT/tools/stack/lib.sh"
 CLIENT="$ROOT/client"
 DATA="$ROOT/data"
 # Locally built image (see ./build-trinitycore.sh). Set IMAGE to a Docker Hub tag
@@ -12,10 +15,16 @@ DATA="$ROOT/data"
 IMAGE="${IMAGE:-trinitycore/trinitycore:local}"
 THREADS="$(nproc)"
 
-if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
-  echo "ERROR: Docker image '$IMAGE' not found. Build it first with ./build-trinitycore.sh" >&2
-  exit 1
-fi
+# Argument guard: this script takes no arguments, and without this an unrecognized flag (including
+# `--help`) silently launches the whole 4-stage extraction (~30+ min) against the shared data/ tree.
+case "${1:-}" in
+    -h|--help) usage_from 2 "${BASH_SOURCE[0]}"; exit 0 ;;
+    "") ;;
+    *) die "unknown argument: $1 (this script takes none; try --help)" ;;
+esac
+
+image_exists "$IMAGE" \
+  || die "Docker image '$IMAGE' not found. Build it first with ./build-trinitycore.sh"
 
 echo "### [$(date -Is)] Stage 1/4: mapextractor (dbc + maps + cameras + gt) ###"
 docker run --rm --name wow-mapextractor \

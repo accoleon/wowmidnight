@@ -50,14 +50,14 @@ CLIENT_LIB="$ROOT/tools/stack/lib.sh"
 # shellcheck source=tools/stack/lib.sh
 source "$CLIENT_LIB"
 
-usage() { /usr/bin/sed -n '3,/^set -euo/p' "${BASH_SOURCE[0]}" | /usr/bin/sed 's/^# \{0,1\}//' | /usr/bin/sed '$d'; }
+usage() { usage_from 3 "${BASH_SOURCE[0]}"; }
 
 slice="${1:-}"; shift || true
 case "$slice" in ""|-h|--help|help) usage; exit 0;; esac
-ENVF="$(printf '%s/%s/.env' "$ACTIVE" "$slice")"
+ENVF="$(env_file "$slice")"
 [ -f "$ENVF" ] || die "no slice '$slice' (./stack.sh list)"
 CONTAINER="wow-$slice-client"
-docker inspect "$CONTAINER" >/dev/null 2>&1 || die "slice '$slice' has no client container (create it with ./stack.sh new $slice --with-client)"
+container_exists "$CONTAINER" || die "slice '$slice' has no client container (create it with ./stack.sh new $slice --with-client)"
 
 # shellcheck disable=SC1090
 set -a; . "$ENVF"; set +a
@@ -69,17 +69,7 @@ RES="${CLIENT_RESOLUTION:-1280x720}"
 PORTAL="${CLIENT_PORTAL:-127.0.0.1}"
 FILES="$CDIR/_retail_"
 
-# Which override files compose needs: the base slice file, plus the single client override.
-compose_files() {
-    printf '%s\n' -f "$ROOT/docker-compose.yml" -f "$STACKS/compose.slice.yml"
-    printf '%s\n' -f "$STACKS/compose.client-sway.yml"
-}
-
-compose() {
-    local files=()
-    while IFS= read -r x; do files+=("$x"); done < <(compose_files)
-    docker compose -p "wow-$slice" --env-file "$ENVF" "${files[@]}" "$@"
-}
+compose() { compose_slice "$slice" "$@"; }
 
 # Everything inside the container runs as root (the compositor's runtime dir and the prefix/state are
 # root-owned), and `docker exec` does not inherit the service's run-time environment - so
@@ -95,12 +85,6 @@ cx() {
 
 # sway's IPC socket is per-process (sway-ipc.<uid>.<pid>), so it is discovered inside the container.
 sway_cx() { cx "export SWAYSOCK=\$(ls -t /state/xdg/sway-ipc.* 2>/dev/null | head -1); $*"; }
-
-wtf_set() { # wtf_set <KEY> <VALUE> - exactly one line per key
-    local f="$FILES/WTF/Config.wtf" k="$1" v="$2"
-    /usr/bin/sed -i -E "/^SET ${k} /d" "$f"
-    printf 'SET %s "%s"\n' "$k" "$v" >> "$f"
-}
 
 # The harness client runs a DEFAULT UI (user, 2026-09-30): every third-party addon in the slice's
 # own tree is parked in Interface/AddOns.disabled, leaving WowTestHarness (and Blizzard's own
@@ -396,8 +380,7 @@ logged_in() { [ "$(world_socket | tr -dc 0-9)" -gt 0 ] 2>/dev/null; }
 in_world() { # a character on the client's own game account is *in the world* (characters.online)
     [ "${CLIENT_ACCOUNT_ID:-0}" != "0" ] || return 1
     local n
-    n="$(dbq "wow-$slice-db" -N -B characters \
-        -e "SELECT COUNT(*) FROM characters WHERE account=${CLIENT_ACCOUNT_ID} AND online=1" 2>/dev/null | tr -dc 0-9)"
+    n="$(online_bots "wow-$slice-db" "$CLIENT_ACCOUNT_ID" 2>/dev/null | tr -dc 0-9)"
     [ "${n:-0}" -gt 0 ] 2>/dev/null
 }
 wait_until() { # wait_until <seconds> <shell-command> - poll a predicate
@@ -428,8 +411,7 @@ status)
         info "sockets  : $(sockets)  (1119 bnet, 8181 LoginREST, 8185 world - a live 8185 means the character list)"
     fi
     if [ "${CLIENT_ACCOUNT_ID:-0}" != "0" ]; then
-        online="$(dbq "wow-$slice-db" -N -B characters \
-            -e "SELECT GROUP_CONCAT(CONCAT(name,'/',level)) FROM characters WHERE account=${CLIENT_ACCOUNT_ID} AND online=1" 2>/dev/null)"
+        online="$(online_names "wow-$slice-db" "$CLIENT_ACCOUNT_ID" "CONCAT(name,'/',level)" 2>/dev/null)"
         info "in world : ${online:-none of account ${CLIENT_ACCOUNT_ID} is online}"
     fi
     info "screen   : $(screen_now)   launcher log: $SDIR/launcher.log"
@@ -464,7 +446,7 @@ launch)
     # The container runs as root (the compositor's runtime dir and the prefix/state are root-owned)
     # while the game must own its Wine prefix, so it is dropped back to CLIENT_UID here.
     launch_as="setpriv --reuid=${CLIENT_UID:-1000} --regid=${CLIENT_GID:-1000} --clear-groups"
-    wtf_set portal "$portal"
+    wtf_set "$FILES/WTF/Config.wtf" portal "$portal"
     # The window must be *maximized*: with `gxWindow 1` and maximize off, WoW asks Wine for a captioned
     # window and Wine paints its own nonclient caption **inside** the toplevel (measured 2026-09-29: a
     # 1228x720 surface holding a 1220x686 client area, 30 caption rows and a 52 px black band), which
@@ -474,14 +456,14 @@ launch)
     # swapchain (slice `borderless`, arm G - the same value the human's own live client carries).  Set
     # here as well as in `stack.sh new`, so a slice created before this landed is repaired by its next
     # launch.
-    wtf_set GxMaximize 1
+    wtf_set "$FILES/WTF/Config.wtf" GxMaximize 1
     # The client must also render *neutrally*.  WoW's `Contrast` is a contrast expansion about mid-grey,
     # and the base trees carry the non-neutral 60: measured 2026-10-02 (slice `bargamma`) a 17-point grey
     # ramp is `out = 1.0345*in - 4.20` at 60 (so 1 -> 0 and 24 -> 20) and the exact identity at 50.  That
     # silently corrupts every *pixel* oracle - item 243's encoded state bar cannot decode at all, because
     # its version byte 1 arrives as 0 - so it is forced here for every launch, exactly as `GxMaximize` is,
     # which also repairs a slice whose client tree predates this.
-    wtf_set Contrast 50
+    wtf_set "$FILES/WTF/Config.wtf" Contrast 50
     addons_isolate "$harness"
     # Which UI this launch left behind, for the pixel verbs to warn from: `shot`/`record` read this
     # file (never the addon tree) to say when a frame carries the harness overlay.
@@ -580,8 +562,7 @@ enter-world)
     # signal is authoritative server state instead: a character on the client's own game account is
     # online (characters.online is set when the player *enters the world*, not at the character list).
     if wait_until "$wait_s" in_world; then
-        info "in world: $(dbq "wow-$slice-db" -N -B characters \
-            -e "SELECT GROUP_CONCAT(name) FROM characters WHERE account=${CLIENT_ACCOUNT_ID} AND online=1" 2>/dev/null) is online"
+        info "in world: $(online_names "wow-$slice-db" "$CLIENT_ACCOUNT_ID" 2>/dev/null) is online"
         info "screenshot: ./client.sh $slice shot --name in-world"
     else
         info "world entry not confirmed in ${wait_s}s - characters.online is still 0 for the client's account"

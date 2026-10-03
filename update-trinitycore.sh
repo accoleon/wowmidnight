@@ -18,6 +18,7 @@
 #   ./update-trinitycore.sh --skip-build # only fetch source, don't rebuild
 #   ./update-trinitycore.sh --no-framework # build vanilla upstream instead of the framework branch
 #   ./update-trinitycore.sh --rebase-bots # also rebase the local dev branch
+#   ./update-trinitycore.sh --help        # show this help
 #
 # Env overrides:
 #   IMAGE=trinitycore/trinitycore:local
@@ -31,6 +32,9 @@ IMAGE="${IMAGE:-trinitycore/trinitycore:local}"
 BRANCH="${BRANCH:-master}"
 RESOLVER="$ROOT/tools/build/release-source.sh"
 BUNDLE="$ROOT/framework/bots.bundle"
+# log/info/die and the shared calls: tools/stack/lib.sh (one definition, shared with stack.sh).
+# shellcheck source=tools/stack/lib.sh
+source "$ROOT/tools/stack/lib.sh"
 RESTART=0
 SKIP_BUILD=0
 APPLY_FRAMEWORK=1
@@ -42,13 +46,12 @@ for arg in "$@"; do
         --skip-build) SKIP_BUILD=1 ;;
         --no-framework) APPLY_FRAMEWORK=0 ;;
         --rebase-bots) REBASE_BOTS=1 ;;
+        -h|--help)    usage_from 2 "${BASH_SOURCE[0]}"; exit 0 ;;
         *) echo "Unknown option: $arg" >&2; exit 2 ;;
     esac
 done
 
-log() { printf '\n=== %s ===\n' "$*"; }
-
-[ -d "$SRC/.git" ] || { echo "No git clone at $SRC"; exit 1; }
+[ -d "$SRC/.git" ] || die "No git clone at $SRC"
 current_branch="$(git -C "$SRC" symbolic-ref -q --short HEAD || true)"
 if [ "$current_branch" != "$BRANCH" ]; then
     echo "trinitycore/ is on '${current_branch:-detached HEAD}', expected '$BRANCH'." >&2
@@ -125,7 +128,7 @@ if [ "$SKIP_BUILD" = 0 ]; then
 fi
 
 log "Verifying image"
-if docker image inspect "$IMAGE" >/dev/null 2>&1; then
+if image_exists "$IMAGE"; then
     mode=framework
     [ "$APPLY_FRAMEWORK" = 1 ] || mode=vanilla
     expected_branch=bots

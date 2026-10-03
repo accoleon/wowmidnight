@@ -10,7 +10,8 @@
 # guarded, this proves the guards still run.
 #
 #   ./check.sh            every suite
-#   ./check.sh --fast     the ~3 s tier (git/bun only) — what the pre-commit hook runs
+#   ./check.sh --fast     the ~1.8 s tier (no docker, no runtime trees) — what the pre-commit
+#                         hook runs
 #   ./check.sh --list     print the suites and exit
 #
 # Run from anywhere; suites run with the repo root as cwd. Each suite gets a 300 s cap and the run
@@ -44,25 +45,33 @@ SH_ALL=(
     tools/stack/tests/selftest.sh
     tools/stack/tests/rm-guard.sh
     tools/tdb-port/tests/selftest.sh
+    tools/tests/arg-guard.sh
     tools/tests/tool-load-smoke.sh
     framework/tests/guards-fixture.sh
     framework/tests/guards-drift.sh
     framework/tests/guards-fixes.sh
+    "python3 tools/rotation-dsl/dslcheck.py --check-engine"
+    "python3 tools/rotation-dsl/compile_dsl.py --check"
 )
 BUN_ALL=(
     .omp/hooks/tests/noise-guard.ts
     .omp/hooks/tests/roadmap-drift.ts
+    .omp/hooks/tests/stack-reaper.ts
+    .omp/hooks/tests/wt-reaper.ts
     .omp/extensions/tests/roadmap.ts
     tools/traps/tests/registry.mjs
 )
-# The fast tier: git/bun only, ~1 s each. The docker-free but slower suites (build, roadmap,
-# sql-migration, stack readiness, guards-fixes) stay in the full run.
+# The fast tier: no docker, no runtime trees, ~1.8 s for the whole tier. The docker-free but
+# slower suites (build, roadmap, sql-migration, stack readiness, guards-fixes) stay in the full run.
 SH_FAST=(
     tools/stack/tests/rm-guard.sh
     tools/tdb-port/tests/selftest.sh
+    tools/tests/arg-guard.sh
     tools/tests/tool-load-smoke.sh
     framework/tests/guards-fixture.sh
     framework/tests/guards-drift.sh
+    "python3 tools/rotation-dsl/dslcheck.py --check-engine"
+    "python3 tools/rotation-dsl/compile_dsl.py --check"
 )
 BUN_FAST=(
     .omp/hooks/tests/noise-guard.ts
@@ -126,8 +135,16 @@ run_suite() { # run_suite <file> <interpreter...>
 printf 'guard suite (%s tier), repo=%s\n' "$([ "$fast" = 1 ] && echo fast || echo full)" "$ROOT"
 
 for f in "${SH_SUITES[@]}"; do
-    [ -f "$f" ] || { report 0 "$f" 0 "missing"; continue; }
-    run_suite "$f" bash "$f"
+    case "$f" in
+        *.sh)
+            [ -f "$f" ] || { report 0 "$f" 0 "missing"; continue; }
+            run_suite "$f" bash "$f"
+            ;;
+        # A command line rather than a suite file (the docker-free python selftests). `bash -c`
+        # keeps the word splitting and makes a missing interpreter/repo file a failure, never a
+        # silent skip.
+        *) run_suite "$f" bash -c "$f" ;;
+    esac
 done
 
 if [ -z "$BUN" ]; then

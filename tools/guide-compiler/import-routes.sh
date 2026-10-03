@@ -13,15 +13,16 @@
 #   tools/guide-compiler/import-routes.sh --compile    # recompile, then import
 #   tools/guide-compiler/import-routes.sh --check      # just report row counts
 #
-# Env overrides: DB_CONTAINER, DB_NAME, DB_USER, DB_PASS, GUIDE_OUT, DBC_DIR
+# Env overrides: DB_CONTAINER, DB_NAME, GUIDE_OUT, DBC_DIR
 set -euo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# log/die, container_exists and dbq (the shared MySQL call): tools/stack/lib.sh.
+# shellcheck source=tools/stack/lib.sh
+source "$repo/tools/stack/lib.sh"
 out="${GUIDE_OUT:-$repo/build/guide-routes}"
 container="${DB_CONTAINER:-wowmidnight-db}"
 db="${DB_NAME:-characters}"
-user="${DB_USER:-root}"
-pass="${DB_PASS:-trinitycore}"
 routes="$out/routes.sql"
 
 do_compile=0
@@ -35,15 +36,10 @@ for arg in "$@"; do
     esac
 done
 
-if ! docker inspect -f '{{.State.Running}}' "$container" >/dev/null 2>&1; then
-    echo "error: container '$container' is not running" >&2
-    exit 1
-fi
-
-mdb() { docker exec -i "$container" mysql -u"$user" -p"$pass" "$@"; }
+container_exists "$container" || die "container '$container' is not running"
 
 count_rows() {
-    mdb -N -e "SELECT COUNT(*) FROM \`$db\`.\`bot_guide_step\`;" 2>/dev/null || echo 0
+    dbq "$container" -N -e "SELECT COUNT(*) FROM \`$db\`.\`bot_guide_step\`;" 2>/dev/null || echo 0
 }
 
 if [ "$do_check" = 1 ]; then
@@ -54,7 +50,7 @@ fi
 # 1. Apply the guide schemas (idempotent; also applied by the worldserver updater).
 for guideSchema in "$repo"/local_sql_fixes/characters/*characters_bot_guide*.sql; do
     echo "applying schema $(basename "$guideSchema")..."
-    mdb "$db" < "$guideSchema"
+    dbq -i "$container" "$db" < "$guideSchema"
 done
 
 # 2. (Re)compile if requested.
@@ -83,7 +79,7 @@ echo "importing $(basename "$routes") ($(du -h "$routes" | cut -f1))..."
     echo "SET autocommit=0; SET unique_checks=0; SET foreign_key_checks=0;"
     cat "$routes"
     echo "COMMIT;"
-} | mdb "$db"
+} | dbq -i "$container" "$db"
 
 # 4. Derive the guide *selection* rows from the steps just imported: one row per
 #    compiled guide, with the band and faction its own steps carry. This is what
@@ -93,7 +89,7 @@ echo "importing $(basename "$routes") ($(du -h "$routes" | cut -f1))..."
 bands="$repo/local_sql_fixes/characters/2026_09_25_05_characters_bot_guide_map_bands.sql"
 if [ -s "$bands" ]; then
     echo "deriving guide selection rows ($(basename "$bands"))..."
-    mdb "$db" < "$bands"
+    dbq -i "$container" "$db" < "$bands"
 fi
 
-echo "done. bot_guide_step rows: $(count_rows), bot_guide_map rows: $(mdb -N -e "SELECT COUNT(*) FROM \`$db\`.\`bot_guide_map\`;" 2>/dev/null || echo 0)"
+echo "done. bot_guide_step rows: $(count_rows), bot_guide_map rows: $(dbq "$container" -N -e "SELECT COUNT(*) FROM \`$db\`.\`bot_guide_map\`;" 2>/dev/null || echo 0)"

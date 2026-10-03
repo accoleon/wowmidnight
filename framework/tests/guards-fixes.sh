@@ -272,7 +272,9 @@ has   "a missing slice points at ./stack.sh list" "$ERR" "./stack.sh list"
 
 # The exact path-computation lines, evaluated with the REAL repo as ROOT (client.sh takes ROOT from
 # its own location, so this is the only way to read the live values without standing a stack up).
-( ROOT="$REPO"; slice="$SLOT"
+( ROOT="$REPO"; slice="$SLOT"; STACKS="$ROOT/stacks"; ACTIVE="$STACKS/active"
+  # ENVF delegates to the shared env_file (tools/stack/lib.sh), so the function must exist here too.
+  source "$REPO/tools/stack/lib.sh"
   eval "$(grep -E '^(STACKS|ACTIVE|ENVF|EDIR)=' "$CLIENT_SH")"
   printf 'ROOT=%s\nSTACKS=%s\nACTIVE=%s\nENVF=%s\nEDIR=%s\n' "$ROOT" "$STACKS" "$ACTIVE" "$ENVF" "$EDIR" ) > "$FIX/C/paths.txt"
 cat "$FIX/C/paths.txt" | sed 's/^/      /'

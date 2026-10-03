@@ -189,6 +189,15 @@ BUILD_MARKER_LIB="$ROOT/tools/build/build-marker.sh"
 # shellcheck source=tools/build/build-marker.sh
 source "$BUILD_MARKER_LIB"
 
+# The build guard (the three rules behind a persistent object directory, plus the source-file
+# membership hash), one implementation shared with tools/build/release-build.sh - the file the
+# builder runs. It lives under tools/build/ because docker/Dockerfile.trinitycore copies that
+# directory into the builder and tools/stack/ it does not.
+BUILD_GUARD_LIB="$ROOT/tools/build/build-guard.sh"
+[ -f "$BUILD_GUARD_LIB" ] || die "missing $BUILD_GUARD_LIB (the build guard)"
+# shellcheck source=tools/build/build-guard.sh
+source "$BUILD_GUARD_LIB"
+
 # The knobs cmake-common.sh reads. The dev loop builds a Release tree with ccache
 # and with a build-tree RUNPATH, because it deploys build-tree binaries (see the
 # RUNPATH trap below). TRINITY_PCH_FLAGS needs the container's compiler, so it is
@@ -199,7 +208,7 @@ TRINITY_USE_CCACHE=1
 TRINITY_BUILD_RPATH=1
 TRINITY_PCH_FLAGS=""
 
-usage() { sed -n '2,/^set -euo/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' | sed '$d'; }
+usage() { usage_from 2 "${BASH_SOURCE[0]}"; }
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -249,7 +258,7 @@ ensure_builder() {
     local -a mounts=(-v "$SRC":/src:ro)
     [ -n "$common" ] && mounts+=(-v "$common":"$common":ro)
 
-    if docker inspect "$BUILDER" >/dev/null 2>&1; then
+    if container_exists "$BUILDER"; then
         # A builder is only reusable when it runs *this* run's base image and mounts *this* run's
         # source and build directory - and a worktree also needs its git dir, or the revision stamp
         # silently reads "unknown (Archived)". One inspect answers the question, and a mismatch
@@ -282,7 +291,7 @@ ensure_builder() {
     # block ./build-trinitycore.sh runs (it resolves to the same tag). Before this, a fresh clone's
     # first cycle died with an instruction while the release path self-healed, which is the wrong
     # asymmetry: both paths need the same image.
-    if ! docker image inspect "$BUILDER_IMAGE" >/dev/null 2>&1; then
+    if ! image_exists "$BUILDER_IMAGE"; then
         log "Building the builder base image $BUILDER_IMAGE (docker/Dockerfile.builder)"
         docker build -f "$ROOT/docker/Dockerfile.builder" -t "$BUILDER_IMAGE" "$ROOT" \
             || die "could not build $BUILDER_IMAGE - build it by hand: docker build -f docker/Dockerfile.builder -t $BUILDER_IMAGE ."
@@ -365,15 +374,6 @@ cached_pch_flags() {
     printf '%s' "$flags"
 }
 
-# The name-set fingerprint of the globbed trees, computed on the HOST: the source tree is bind-mounted
-# read-only at /src and every path in the hash is relative to it, so `cd "$SRC"` + the same `find`
-# produces exactly the container's bytes. `LC_ALL=C` so the sort is locale-independent (this is the
-# host's value on both sides of the comparison from now on). One exec per cycle saved.
-source_fingerprint() {
-    ( cd "$SRC" && find src cmake CMakeLists.txt -type f -printf '%p\n' 2>/dev/null \
-        | LC_ALL=C sort | sha256sum | cut -d' ' -f1 )
-}
-
 # Where cmake puts each binary in the build tree (RUNTIME_OUTPUT_DIRECTORY is
 # <build>/bin/<config>/bin, so resolve the config directory instead of assuming
 # Release). The dev loop intentionally does not run `cmake --install` (that would
@@ -450,27 +450,28 @@ configure_if_needed() {
     # is worse than rebuilding. The wipe is deliberately NOT behind the `--configure` guard: that
     # flag says "run cmake again", not "keep objects compiled by a different argv" (a mismatch it
     # would otherwise skip straight past).
-    local sources fingerprint recorded recorded_argv have_cache=0
-    fingerprint="$(source_fingerprint)"
-    recorded="$(cat "$BUILD_DIR/.dev-loop-source-files" 2>/dev/null || true)"
-    recorded_argv="$(cat "$BUILD_DIR/.dev-loop-argv-sha" 2>/dev/null || true)"
-    if [ -f "$BUILD_DIR/CMakeCache.txt" ]; then have_cache=1; fi
+    # The decision is tools/build/build-guard.sh's - the same three rules the image build applies:
+    # a changed configure identity (the linker, the PCH flags, the argv) wipes the objects, a changed
+    # source-file membership reconfigures without wiping, and a stamp that matches means no configure.
+    # The membership hash is the guard's too, so both paths hash exactly the same bytes.
+    local fingerprint decision action reason fresh=no force=no
+    fingerprint="$(guard_membership "$SRC")"
+    if [ ! -f "$BUILD_DIR/CMakeCache.txt" ]; then fresh=yes; fi
+    if [ "$CONFIGURE" = 1 ]; then force=yes; fi
+    decision="$(guard_decide "$fresh" "$force" \
+        "$BUILD_DIR/.dev-loop-source-files" "$BUILD_DIR/.dev-loop-argv-sha" -- \
+        source-files-sha256="$fingerprint" cmake-args-sha256="$ARGV_SHA")"
+    action="${decision%% *}"; reason="${decision#* }"
 
-    if [ "$have_cache" = 1 ] && [ "$ARGV_SHA" != "$recorded_argv" ]; then
-        sources="configure identity changed (objects wiped)"
-        log "wipe  /build objects: the configure argv is not the one they were built with"
-        bexec sh -c 'find /build -mindepth 1 -maxdepth 1 ! -name ".dev-loop-*" -exec rm -rf {} +'
-    elif [ "$have_cache" != 1 ]; then
-        sources=first
-    elif [ "$CONFIGURE" = 1 ]; then
-        sources="forced (--configure)"
-    elif [ "$fingerprint" != "$recorded" ]; then
-        sources=changed
-    else
-        return 0
-    fi
+    case "$action" in
+        skip) return 0 ;;
+        wipe)
+            log "wipe  /build objects: the configure identity is not the one they were built with"
+            bexec sh -c 'find /build -mindepth 1 -maxdepth 1 ! -name ".dev-loop-*" -exec rm -rf {} +'
+            ;;
+    esac
 
-    log "cmake configure ($sources; ~3 s; --configure forces, --reset wipes)"
+    log "cmake configure ($reason; ~3 s; --configure forces, --reset wipes)"
 
     # The argv below is tools/build/cmake-common.sh, the same file the image
     # builder configures with; the dev loop only adds the build-tree RUNPATH,
@@ -480,9 +481,11 @@ configure_if_needed() {
     bexec cmake -S /src -B /build "${cmake_args[@]}" >/dev/null
     # Written from inside the container on purpose: the build directory's contents are root-owned
     # (cmake runs as root in the builder), so the host user can read a marker but not rewrite one.
-    # Only the reads are on the per-cycle path; these two writes happen on a configure.
-    bexec sh -c "printf '%s\n' '$fingerprint' > /build/.dev-loop-source-files"
-    bexec sh -c "printf '%s\n' '$ARGV_SHA' > /build/.dev-loop-argv-sha"
+    # Only the reads are on the per-cycle path; these two writes happen on a configure. Each file is
+    # the guard's own key=value stamp (tools/build/build-guard.sh), so the decision reads it exactly
+    # as release-build.sh reads its .build-identity.
+    bexec sh -c "printf '%s\n' 'source-files-sha256=$fingerprint' > /build/.dev-loop-source-files"
+    bexec sh -c "printf '%s\n' 'cmake-args-sha256=$ARGV_SHA' > /build/.dev-loop-argv-sha"
 
     # A (re)configure means the build directory was just created, or its objects were wiped - either
     # way nothing in it can answer the "no source change since the last cycle" question any more.
@@ -645,10 +648,10 @@ preflight_fingerprint() {
 migration_preflight() {
     local ws dbc db newest newest_id f id dups bad=0 applied
     ws="$(target_container worldserver)"
-    docker inspect "$ws" >/dev/null 2>&1 || return 0
+    container_exists "$ws" || return 0
     dbc="${DB_CONTAINER:-wowmidnight-db}"
     [ -n "${STACK:-}" ] && dbc="wow-$STACK-db"
-    docker inspect "$dbc" >/dev/null 2>&1 || return 0
+    container_exists "$dbc" || return 0
 
     # Memoized against those inputs: when nothing has changed since the last *successful* preflight in
     # this tree, the same report would be produced again, and producing it costs two `docker inspect`
@@ -728,7 +731,7 @@ deploy() {
 
     for bin in worldserver bnetserver; do
         target="$(target_container "$bin")"
-        if ! docker inspect "$target" >/dev/null 2>&1; then
+        if ! container_exists "$target"; then
             printf '%s: no container %s (skipped)\n' "$bin" "$target"
             continue
         fi
@@ -896,7 +899,7 @@ if [ "${STATUS:-0}" = 1 ]; then
         printf 'linker   : %s\n' "${STATUS_LINKER:-bfd (the builder image has neither ld.mold nor ld.lld)}"
         printf 'config   : %s\n' "$(TRINITY_PCH_FLAGS="$(trinity_pch_flags "$(bexec c++ --version 2>/dev/null | head -1)")" TRINITY_LINKER="$STATUS_LINKER" trinity_cmake_args_sha256)"
         bexec sh -c 'BIN=$(ls -1d /build/bin/*/bin 2>/dev/null | head -1); test -n "$BIN" && test -f "$BIN/worldserver" && { printf "artifact : %s/worldserver (%s)\n" "$BIN" "$(stat -c%s "$BIN/worldserver")"; stat -c "built    : %y" "$BIN/worldserver"; } || echo "artifact : none"'
-    elif docker inspect "$BUILDER" >/dev/null 2>&1; then
+    elif container_exists "$BUILDER"; then
         # The builder exists but is stopped: not its normal state since 2026-10-01 (a cycle no longer
         # parks it - `ensure_builder` starts it and leaves it up), but a container stopped by hand or
         # left over from the park era still answers here. Probe it with `docker exec` and every line

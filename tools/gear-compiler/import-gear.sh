@@ -12,18 +12,18 @@
 #   tools/gear-compiler/import-gear.sh            # compile + import
 #   tools/gear-compiler/import-gear.sh --check    # report row counts + coverage
 #
-# Env overrides: DB_CONTAINER, DB_NAME, DB_USER, DB_PASS, GEAR_OUT, DBC_DIR,
-#                ZY_GUIDES (addon dir)
+# Env overrides: DB_CONTAINER, DB_NAME, GEAR_OUT, DBC_DIR, ZY_GUIDES (addon dir)
 set -euo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# log/die, container_exists and dbq (the shared MySQL call): tools/stack/lib.sh.
+# shellcheck source=tools/stack/lib.sh
+source "$repo/tools/stack/lib.sh"
 out="${GEAR_OUT:-$repo/build/gear}"
 dbc="${DBC_DIR:-$repo/data/dbc/enUS}"
 zy="${ZY_GUIDES:-$repo/client/_retail_/Interface/AddOns/ZygorGuidesViewer}"
 container="${DB_CONTAINER:-wowmidnight-db}"
 db="${DB_NAME:-characters}"
-user="${DB_USER:-root}"
-pass="${DB_PASS:-trinitycore}"
 sql="$out/gear.sql"
 
 do_check=0
@@ -35,17 +35,12 @@ for arg in "$@"; do
     esac
 done
 
-if ! docker inspect -f '{{.State.Running}}' "$container" >/dev/null 2>&1; then
-    echo "error: container '$container' is not running" >&2
-    exit 1
-fi
-
-mdb() { docker exec -i "$container" mysql -u"$user" -p"$pass" "$@"; }
+container_exists "$container" || die "container '$container' is not running"
 
 if [ "$do_check" = 1 ]; then
-    mdb -N -e "SELECT CONCAT('bot_gear_ruleset rows: ', COUNT(*)) FROM \`$db\`.\`bot_gear_ruleset\`;" 2>/dev/null || echo "bot_gear_ruleset rows: 0"
-    mdb -N -e "SELECT CONCAT('bot_gear_stat_weight rows: ', COUNT(*)) FROM \`$db\`.\`bot_gear_stat_weight\`;" 2>/dev/null || echo "bot_gear_stat_weight rows: 0"
-    mdb -N -e "SELECT CONCAT('bot_gear_itemtype_weight rows: ', COUNT(*)) FROM \`$db\`.\`bot_gear_itemtype_weight\`;" 2>/dev/null || echo "bot_gear_itemtype_weight rows: 0"
+    dbq "$container" -N -e "SELECT CONCAT('bot_gear_ruleset rows: ', COUNT(*)) FROM \`$db\`.\`bot_gear_ruleset\`;" 2>/dev/null || echo "bot_gear_ruleset rows: 0"
+    dbq "$container" -N -e "SELECT CONCAT('bot_gear_stat_weight rows: ', COUNT(*)) FROM \`$db\`.\`bot_gear_stat_weight\`;" 2>/dev/null || echo "bot_gear_stat_weight rows: 0"
+    dbq "$container" -N -e "SELECT CONCAT('bot_gear_itemtype_weight rows: ', COUNT(*)) FROM \`$db\`.\`bot_gear_itemtype_weight\`;" 2>/dev/null || echo "bot_gear_itemtype_weight rows: 0"
     exit 0
 fi
 
@@ -53,7 +48,7 @@ fi
 #    worldserver auto-updater).
 for gearSchema in "$repo"/local_sql_fixes/characters/*characters_bot_gear*.sql; do
     echo "applying schema $(basename "$gearSchema")..."
-    mdb "$db" < "$gearSchema"
+    dbq -i "$container" "$db" < "$gearSchema"
 done
 
 # 2. Compile the stat weights from the addon data.
@@ -72,9 +67,9 @@ echo "importing $(basename "$sql")..."
     echo "SET autocommit=0;"
     cat "$sql"
     echo "COMMIT;"
-} | mdb "$db"
+} | dbq -i "$container" "$db"
 
-mdb -N -e "SELECT CONCAT('imported ', COUNT(*), ' bot_gear_ruleset row(s)') FROM \`$db\`.\`bot_gear_ruleset\`;"
+dbq "$container" -N -e "SELECT CONCAT('imported ', COUNT(*), ' bot_gear_ruleset row(s)') FROM \`$db\`.\`bot_gear_ruleset\`;"
 
 # 4. Coverage sanity check: every mapped item key must match real client items
 #    (Item.db2 is the authoritative source; item data is not in the world DB).

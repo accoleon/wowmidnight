@@ -57,10 +57,13 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SRC="$ROOT/trinitycore"
 DOCKERFILE="$ROOT/docker/Dockerfile.trinitycore"
 RESOLVER="$ROOT/tools/build/release-source.sh"
+# log/info/die and the shared calls: tools/stack/lib.sh (one definition, shared with stack.sh).
+# shellcheck source=tools/stack/lib.sh
+source "$ROOT/tools/stack/lib.sh"
 # The build-marker protocol, shared with dev-loop.sh: this build announces itself with the same marker
 # so the dev loops divide the host's compile budget by it too.
 MARKER_LIB="$ROOT/tools/build/build-marker.sh"
-[ -f "$MARKER_LIB" ] || { echo "error: missing $MARKER_LIB (the build-marker protocol)" >&2; exit 1; }
+[ -f "$MARKER_LIB" ] || die "missing $MARKER_LIB (the build-marker protocol)"
 # shellcheck source=tools/build/build-marker.sh
 source "$MARKER_LIB"
 BUNDLE="$ROOT/framework/bots.bundle"
@@ -81,9 +84,7 @@ PRINT_PLAN=0
 AS_JSON=0
 REQUESTED_REV=""
 
-log() { printf '\n=== %s ===\n' "$*"; }
-
-usage() { sed -n '2,/^set -euo/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' | sed '$d'; }
+usage() { usage_from 2 "${BASH_SOURCE[0]}"; }
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -104,9 +105,9 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-[ -d "$SRC/.git" ] || { echo "No source clone at $SRC (run ./update-trinitycore.sh)" >&2; exit 1; }
-[ -f "$DOCKERFILE" ] || { echo "Missing $DOCKERFILE" >&2; exit 1; }
-[ -x "$RESOLVER" ] || { echo "Missing $RESOLVER" >&2; exit 1; }
+[ -d "$SRC/.git" ] || die "No source clone at $SRC (run ./update-trinitycore.sh)"
+[ -f "$DOCKERFILE" ] || die "Missing $DOCKERFILE"
+[ -x "$RESOLVER" ] || die "Missing $RESOLVER"
 
 MODE=framework
 [ "$APPLY_FRAMEWORK" = 1 ] || MODE=vanilla
@@ -127,16 +128,14 @@ BUNDLE_SYNC="$(rs BUNDLE_SYNC)"
 
 if [ -n "$REQUESTED_REV" ]; then
     if ! git -C "$SRC" cat-file -e "${REQUESTED_REV}^{commit}" 2>/dev/null; then
-        echo "ERROR: --rev $REQUESTED_REV is not a commit in $SRC" >&2
-        exit 1
+        die "--rev $REQUESTED_REV is not a commit in $SRC"
     fi
     # An explicit revision must still be the selected one, not an unrelated commit:
     # a framework image is the bots branch, a vanilla image is upstream.
     if [ "$MODE" = "framework" ]; then
         if ! git -C "$SRC" merge-base --is-ancestor "$REQUESTED_REV" "$BOTS_TIP" 2>/dev/null; then
-            echo "ERROR: --rev $REQUESTED_REV is not on refs/heads/bots ($BOTS_TIP)." >&2
-            echo "       A framework image is built from that branch; commit and pick a revision on it." >&2
-            exit 1
+            die "--rev $REQUESTED_REV is not on refs/heads/bots ($BOTS_TIP).
+       A framework image is built from that branch; commit and pick a revision on it."
         fi
     else
         UPSTREAM_REV="$(git -C "$SRC" rev-parse "${REQUESTED_REV}^{commit}")"
@@ -248,7 +247,7 @@ fi
 # docker/Dockerfile.trinitycore FROMs the derived base image, which is not on any registry: on a fresh
 # host, or after `docker image prune`, the build would die at its FROM line ("not found"). Build it here
 # (a three-second layer) so the documented one-command path keeps working.
-if ! docker image inspect "$BUILDER_BASE_IMAGE" >/dev/null 2>&1; then
+if ! image_exists "$BUILDER_BASE_IMAGE"; then
     log "Building the builder base image $BUILDER_BASE_IMAGE (docker/Dockerfile.builder)"
     docker build -f "$ROOT/docker/Dockerfile.builder" -t "$BUILDER_BASE_IMAGE" "$ROOT"
 fi
@@ -268,7 +267,7 @@ if docker buildx version >/dev/null 2>&1; then
         "${build_args[@]}" \
         "$ROOT"
 else
-    [ "$FORCE_RUN" = 1 ] && { echo "ERROR: --force-run needs BuildKit (docker buildx is not available)" >&2; exit 1; }
+    [ "$FORCE_RUN" = 1 ] && die "--force-run needs BuildKit (docker buildx is not available)"
     echo "docker buildx not available; falling back to plain docker build" >&2
     DOCKER_BUILDKIT=0 docker build "${build_args[@]}" "$ROOT"
 fi

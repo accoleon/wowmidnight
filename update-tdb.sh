@@ -7,6 +7,7 @@
 #   ./update-tdb.sh              # fetch + extract + update compose mounts
 #   ./update-tdb.sh --reset-db   # ... then wipe ./mysql and auto-populate from
 #                                #     the new TDB baseline (DESTROYS all data)
+#   ./update-tdb.sh --help       # show this help
 #
 # Notes:
 #  * The full TDB is only imported when a database is empty, so a normal
@@ -30,12 +31,17 @@ COMPOSE="$ROOT/docker-compose.yml"
 # which the shell and `docker` resolve.
 # shellcheck source=tools/stack/runtime-trees.sh
 source "$ROOT/tools/stack/runtime-trees.sh"
+# log/info/die and the shared calls: tools/stack/lib.sh (one definition, shared with stack.sh).
+# shellcheck source=tools/stack/lib.sh
+source "$ROOT/tools/stack/lib.sh"
 API="https://api.github.com/repos/TrinityCore/TrinityCore/releases"
 RESET_DB=0
-[ "${1:-}" = "--reset-db" ] && RESET_DB=1
-
-log() { printf '\n=== %s ===\n' "$*"; }
-die() { echo "ERROR: $*" >&2; exit 1; }
+case "${1:-}" in
+    -h|--help)  usage_from 2 "${BASH_SOURCE[0]}"; exit 0 ;;
+    --reset-db) RESET_DB=1 ;;
+    "") ;;
+    *) die "unknown option: $1 (try --help)" ;;
+esac
 
 command -v 7z >/dev/null || die "7z not found (install p7zip)"
 command -v jq >/dev/null || die "jq not found (install jq)"

@@ -12,18 +12,18 @@
 #   tools/talent-compiler/import-talents.sh            # compile + import
 #   tools/talent-compiler/import-talents.sh --check    # report row counts
 #
-# Env overrides: DB_CONTAINER, DB_NAME, DB_USER, DB_PASS, TALENT_OUT, DBC_DIR,
-#                ADDON_DIR
+# Env overrides: DB_CONTAINER, DB_NAME, TALENT_OUT, DBC_DIR, ADDON_DIR
 set -euo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# log/die, container_exists and dbq (the shared MySQL call): tools/stack/lib.sh.
+# shellcheck source=tools/stack/lib.sh
+source "$repo/tools/stack/lib.sh"
 out="${TALENT_OUT:-$repo/build/talents}"
 dbc="${DBC_DIR:-$repo/data/dbc/enUS}"
 addon="${ADDON_DIR:-$repo/client/_retail_/Interface/AddOns/ZygorGuidesViewer}"
 container="${DB_CONTAINER:-wowmidnight-db}"
 db="${DB_NAME:-characters}"
-user="${DB_USER:-root}"
-pass="${DB_PASS:-trinitycore}"
 sql="$out/talents.sql"
 
 do_check=0
@@ -35,23 +35,18 @@ for arg in "$@"; do
     esac
 done
 
-if ! docker inspect -f '{{.State.Running}}' "$container" >/dev/null 2>&1; then
-    echo "error: container '$container' is not running" >&2
-    exit 1
-fi
-
-mdb() { docker exec -i "$container" mysql -u"$user" -p"$pass" "$@"; }
+container_exists "$container" || die "container '$container' is not running"
 
 if [ "$do_check" = 1 ]; then
-    mdb -N -e "SELECT CONCAT('bot_talent_build rows: ', COUNT(*)) FROM \`$db\`.\`bot_talent_build\`;" 2>/dev/null || echo "bot_talent_build rows: 0"
-    mdb -N -e "SELECT CONCAT('bot_talent_build specs: ', COUNT(DISTINCT spec_id), ' (ranks per spec at most ', MAX(step_order), ')') FROM \`$db\`.\`bot_talent_build\`;" 2>/dev/null || echo "bot_talent_build specs: 0"
+    dbq "$container" -N -e "SELECT CONCAT('bot_talent_build rows: ', COUNT(*)) FROM \`$db\`.\`bot_talent_build\`;" 2>/dev/null || echo "bot_talent_build rows: 0"
+    dbq "$container" -N -e "SELECT CONCAT('bot_talent_build specs: ', COUNT(DISTINCT spec_id), ' (ranks per spec at most ', MAX(step_order), ')') FROM \`$db\`.\`bot_talent_build\`;" 2>/dev/null || echo "bot_talent_build specs: 0"
     exit 0
 fi
 
 # 1. Apply the schema (idempotent; the worldserver auto-updater applies it too).
 for schema in "$repo"/local_sql_fixes/characters/*characters_bot_talent_build*.sql; do
     echo "applying schema $(basename "$schema")..."
-    mdb "$db" < "$schema"
+    dbq -i "$container" "$db" < "$schema"
 done
 
 # 2. Compile the builds from the local addon + the extracted client DB2 tables.
@@ -71,6 +66,6 @@ echo "importing $(basename "$sql")..."
     echo "SET autocommit=0;"
     cat "$sql"
     echo "COMMIT;"
-} | mdb "$db"
+} | dbq -i "$container" "$db"
 
-mdb -N -e "SELECT CONCAT('imported ', COUNT(*), ' bot_talent_build row(s) for ', COUNT(DISTINCT spec_id), ' spec(s)') FROM \`$db\`.\`bot_talent_build\`;"
+dbq "$container" -N -e "SELECT CONCAT('imported ', COUNT(*), ' bot_talent_build row(s) for ', COUNT(DISTINCT spec_id), ' spec(s)') FROM \`$db\`.\`bot_talent_build\`;"

@@ -37,6 +37,10 @@ DEST="$ROOT/client"
 PREFIX_ID="${PREFIX_ID:-3138993175}"
 DEFAULT_SRC="$HOME/.steam/steam/steamapps/compatdata/$PREFIX_ID/pfx/drive_c/Program Files (x86)/World of Warcraft"
 IMAGE="${IMAGE:-trinitycore/trinitycore:local}"
+# log/die and the reflink helpers: tools/stack/lib.sh (one definition, shared with stack.sh, whose
+# snapshot path makes the same copies).
+# shellcheck source=tools/stack/lib.sh
+source "$ROOT/tools/stack/lib.sh"
 
 SRC="${WOW_CLIENT_SRC:-$DEFAULT_SRC}"
 CHECK_ONLY=0
@@ -51,36 +55,11 @@ for arg in "$@"; do
     esac
 done
 
-log()  { printf '\n=== %s ===\n' "$*"; }
-die()  { echo "ERROR: $*" >&2; exit 1; }
-
 # Client build from `.build.info` (Version is field 13 of 15).
 build_of() {
     local f="$1/.build.info"
     [ -f "$f" ] || { echo '?'; return; }
     awk -F'|' 'NR==2 { print $(NF-2) }' "$f"
-}
-
-# Reflink a whole directory into place, atomically-ish: build the copy next to
-# the target first (sharing extents), then swap it in.
-reflink_dir() {
-    local src="$1" dst="$2" tmp
-    mkdir -p -- "$(dirname "$dst")"
-    tmp="$(dirname "$dst")/.$(basename "$dst").cow.$$"
-    rm -rf -- "$tmp"
-    cp -a --reflink=always -- "$src" "$tmp"
-    rm -rf -- "$dst"
-    mv -T -- "$tmp" "$dst"
-}
-
-# Reflink a single file into place.
-reflink_file() {
-    local src="$1" dst="$2" tmp
-    [ -f "$src" ] || die "missing source file: $src"
-    mkdir -p -- "$(dirname "$dst")"
-    tmp="$dst.cow.$$"
-    cp -f --reflink=always -- "$src" "$tmp"
-    mv -fT -- "$tmp" "$dst"
 }
 
 # Addon-set delta for --check: "+<would be added> -<would be removed>". The copy mirrors the source

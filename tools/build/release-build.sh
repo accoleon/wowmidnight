@@ -93,6 +93,11 @@ fi
 # shellcheck source=tools/build/cmake-common.sh
 source "$CMAKE_COMMON"
 
+# The build-guard decision (the three rules behind a persistent object directory, plus the
+# source-file membership hash), shared with dev-loop.sh: tools/build/build-guard.sh.
+# shellcheck source=tools/build/build-guard.sh
+source "$(dirname "${BASH_SOURCE[0]}")/build-guard.sh"
+
 # The image exports it as ENV; a mismatch here would mean the two ccaches were
 # configured differently, which is exactly the drift the shared file exists to
 # prevent.
@@ -114,32 +119,28 @@ dirty="$(git -C "$SRC" status --porcelain --untracked-files=no)"
 [ "$revision" = "$expected_revision" ] || die 5 "the staged tree is at $revision but the source identity says $expected_revision"
 [ "$branch" = "$expected_branch" ] || die 5 "the staged tree is on '$branch' but the source identity says '$expected_branch'"
 
-membership="$(cd "$SRC" && find src cmake CMakeLists.txt -type f -printf '%p\n' 2>/dev/null | sort | sha256sum | cut -d' ' -f1)"
+membership="$(guard_membership "$SRC")"
 args_sha="$(trinity_cmake_args_sha256)"
 common_sha="$(sha256sum "$CMAKE_COMMON" | cut -d' ' -f1)"
 toolchain="${TRINITY_TOOLCHAIN_ID:-$(c++ --version 2>/dev/null | head -1)}"
 cmake_id="${TRINITY_CMAKE_ID:-$(cmake --version 2>/dev/null | head -1)}"
 
 stamp="$BUILD/.build-identity"
-prev() { [ -f "$stamp" ] && { sed -n "s/^$1=//p" "$stamp" | head -1; } || true; }
-prev_revision="$(prev revision)"
-prev_membership="$(prev source-files-sha256)"
-prev_args="$(prev cmake-args-sha256)"
-prev_common="$(prev cmake-common-sha256)"
-prev_toolchain="$(prev compiler)"
-prev_cmake="$(prev cmake)"
-
-action=incremental
-reason=up-to-date
-wipe=no
-if [ -z "$prev_revision" ]; then
-    action=reconfigure; reason=first-build
-elif [ "$toolchain" != "$prev_toolchain" ] || [ "$cmake_id" != "$prev_cmake" ] \
-     || [ "$args_sha" != "$prev_args" ] || [ "$common_sha" != "$prev_common" ]; then
-    action=reconfigure; reason=toolchain-or-config-changed; wipe=yes
-elif [ "$revision" != "$prev_revision" ] || [ "$membership" != "$prev_membership" ]; then
-    action=reconfigure; reason=source-changed
-fi
+# The decision itself is tools/build/build-guard.sh's, the same three rules dev-loop.sh applies.
+# `fresh` is "the stamp records no revision yet" - a build directory this path has never configured;
+# the identity keys and the source keys are the arguments, so the stamp stays a plain key=value file
+# that is also the image's /etc/wowmidnight-build-identity.
+fresh=no
+if [ -z "$(guard_stamp_get "$stamp" revision)" ]; then fresh=yes; fi
+decision="$(guard_decide "$fresh" no "$stamp" -- \
+    revision="$revision" source-files-sha256="$membership" \
+    compiler="$toolchain" cmake="$cmake_id" \
+    cmake-args-sha256="$args_sha" cmake-common-sha256="$common_sha")"
+action=incremental; reason="${decision#* }"; wipe=no
+case "${decision%% *}" in
+    wipe)        action=reconfigure; wipe=yes ;;
+    reconfigure) action=reconfigure ;;
+esac
 
 if [ "$PRINT_INPUTS" = 1 ]; then
     cat <<EOF
