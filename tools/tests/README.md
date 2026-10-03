@@ -1,0 +1,33 @@
+# tools/tests — the guard suite
+
+The executable half of [`docs/traps.md`](../../docs/traps.md). A trap is a failure this repo paid for;
+each guard has a selftest that proves the guard still runs.
+
+## Entry points
+
+| command | what it runs |
+|---|---|
+| `./check.sh` | every suite (shell + bun) |
+| `./check.sh --fast` | the ~3 s tier (git/bun only) — what the pre-commit hook runs |
+| `./check.sh --list` | the suites, and which tier runs them |
+| `tools/tests/install-git-hooks.sh` | set `core.hooksPath=.githooks` (tracked `pre-commit` → `./check.sh --fast`) |
+
+A suite that cannot run (missing `bun`) **fails**; it never passes silently. The run continues past a
+failure so one broken suite reports all of them.
+
+The commit hook is the tracked `.githooks/pre-commit`; bypass a commit that is itself the fix with
+`git commit --no-verify`. Automated path-scoped commits that must never be gated (the bundle re-export
+in `framework/work.sh`) pass `--no-verify` themselves.
+
+## Suites
+
+Shell: `tools/{build,roadmap,sql-migration,stack,tdb-port}/tests/*.sh`, `framework/tests/guards-*.sh`,
+`tools/tests/tool-load-smoke.sh`.
+Bun: `.omp/hooks/tests/*.ts`, `.omp/extensions/tests/*.ts`, `tools/traps/tests/registry.mjs`.
+
+## The trap registry
+
+`tools/traps/registry.jsonl` is one record per trap: `enforced` (guard + test, the test must be in
+`run-all.sh`), `guard` (a code path removes the hazard, no test yet), `advisory` (no in-repo signal to
+guard — stays prose), `obsolete` (kept for the record). `tools/traps/tests/registry.mjs` validates it
+and renders [`docs/traps-index.md`](../../docs/traps-index.md); `--write` regenerates the index.

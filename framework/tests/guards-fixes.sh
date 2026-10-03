@@ -63,7 +63,12 @@ make_root() { # make_root <dir> [with-work-sh]
     # fixture root carries the real file (its functions are only *called* where this suite stubs
     # docker). Without it every integrate/publish assertion in sections B and E fails on
     # "missing .../tools/stack/readiness.sh", which is a fixture gap, not a guard finding.
+    # Every shell vocabulary a copied CLI sources must be present too: `stack.sh` (and the portless
+    # routing assertions in section D) die on "missing .../tools/stack/lib.sh" without these, and
+    # `framework/work.sh` needs readiness.sh. A missing one is a fixture gap, not a guard finding.
     cp "$REPO/tools/stack/readiness.sh" "$root/tools/stack/readiness.sh"
+    cp "$REPO/tools/stack/lib.sh" "$root/tools/stack/lib.sh"
+    cp "$REPO/tools/stack/runtime-trees.sh" "$root/tools/stack/runtime-trees.sh"
     [ "$with_ws" = 1 ] && { cp "$REPO/framework/work.sh" "$root/framework/work.sh"; chmod +x "$root/framework/work.sh"; }
     ( cd "$root" || exit 1
       git init -q . && git config user.email t@t && git config user.name t
@@ -220,6 +225,7 @@ check "the bundle carries the new bots tip" "$(git -C "$BR/trinitycore" bundle l
 echo "================ C. client.sh routing through stacks/active/<slice> ================"
 bash -n "$CLIENT_SH" && ok "bash -n client.sh" || bad "bash -n client.sh"
 CR="$FIX/C/root"; SLOT=zzroute
+mkdir -p "$CR/tools/stack"; cp "$REPO/tools/stack/lib.sh" "$CR/tools/stack/lib.sh"
 mkdir -p "$CR/stacks/active/$SLOT/client-evidence" \
          "$CR/stacks/active/$SLOT/logs/worldserver" \
          "$CR/stacks/active/$SLOT/client/_retail_/Logs"

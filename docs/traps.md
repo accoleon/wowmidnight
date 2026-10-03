@@ -12,6 +12,12 @@
 Every trap here was paid for — with a crash-loop, a wrong theory or a lost session. Read the ones for
 the subsystem you are about to touch, and add one when you find a new class.
 
+> Enforcement status is generated into [`traps-index.md`](traps-index.md) from
+> `tools/traps/registry.jsonl`: each trap is `enforced` (a guard *and* a test), `guard` (a code path
+> removes the hazard, no test yet), `advisory` (no in-repo signal — prose only) or `obsolete`. The
+> guard tests are the suite `./check.sh` runs (`tools/tests/`), so a rule whose guard is deleted
+> shows up as a red suite rather than as prose only a careful reader remembers.
+
 Extracted verbatim from the pre-compaction [`AGENTS.md`](../AGENTS.md) on 2026-09-30 (lines 447-711 of [`docs/history/agents-verbatim-2026-09-30.md`](history/agents-verbatim-2026-09-30.md)), as the on-demand
 home for detail the compact contract links to. Four edits, all on 2026-09-30: the publishing path
 (`local_sql_fixes/cpp/` -> `framework/`); the recreate trap's build-source sentence (a release build

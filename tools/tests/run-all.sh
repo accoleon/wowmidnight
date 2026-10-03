@@ -1,0 +1,146 @@
+#!/usr/bin/env bash
+#
+# run-all.sh — the ONE entry point that runs this repository's guard suite.
+#
+# Why it exists: every guard in this repo already has a selftest (readiness, sql-migration, build
+# source-identity, the `.omp` hooks, the `guards.mjs` fixtures), but nothing ran them together, so a
+# guard could be deleted or a fixture could go stale without anyone seeing it — measured 2026-10-03:
+# `framework/tests/guards-fixes.sh` had been failing 5 assertions since `stack.sh` gained a `lib.sh`
+# source, invisibly. This is the deterministic counterpart to `docs/traps.md`: the prose says what is
+# guarded, this proves the guards still run.
+#
+#   ./check.sh            every suite
+#   ./check.sh --fast     the ~3 s tier (git/bun only) — what the pre-commit hook runs
+#   ./check.sh --list     print the suites and exit
+#
+# Run from anywhere; suites run with the repo root as cwd. Each suite gets a 300 s cap and the run
+# continues past a failure, so one broken suite reports all of them. Exit 1 if any suite failed.
+set -uo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd "$HERE/../.." && pwd)"
+cd "$ROOT" || exit 1
+
+# A suite that makes its own git repos must not inherit this repo's git environment. When run from a
+# git hook, git exports GIT_INDEX_FILE (a pathspec-limited `git commit -- <paths>` builds a temporary
+# index and hands it to the hook) and sometimes GIT_DIR/GIT_WORK_TREE; leaked into `git init`/`commit`
+# in a scratch root they corrupt it - measured 2026-10-03: the hook failed with `invalid object 100755
+# <sha> for '.githooks/pre-commit'` and guards-fixture.sh lost 6 assertions. Scrub before any suite.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES \
+      GIT_COMMON_DIR GIT_PREFIX GIT_CEILING_DIRECTORIES
+
+# bun runs the `.ts`/`.mjs` suites and `guards.mjs`; a missing one is a hard failure, never a silent
+# pass (AGENTS.md: a check that cannot run must not look like one that passed).
+BUN="${BUN:-}"
+if [ -z "$BUN" ]; then
+    BUN="$(command -v bun 2>/dev/null || true)"
+    if [ -z "$BUN" ] && [ -x "$HOME/.bun/bin/bun" ]; then BUN="$HOME/.bun/bin/bun"; fi
+fi
+
+SH_ALL=(
+    tools/build/tests/selftest.sh
+    tools/roadmap/tests/selftest.sh
+    tools/sql-migration/tests/selftest.sh
+    tools/stack/tests/selftest.sh
+    tools/stack/tests/rm-guard.sh
+    tools/tdb-port/tests/selftest.sh
+    tools/tests/tool-load-smoke.sh
+    framework/tests/guards-fixture.sh
+    framework/tests/guards-drift.sh
+    framework/tests/guards-fixes.sh
+)
+BUN_ALL=(
+    .omp/hooks/tests/noise-guard.ts
+    .omp/hooks/tests/roadmap-drift.ts
+    .omp/extensions/tests/roadmap.ts
+    tools/traps/tests/registry.mjs
+)
+# The fast tier: git/bun only, ~1 s each. The docker-free but slower suites (build, roadmap,
+# sql-migration, stack readiness, guards-fixes) stay in the full run.
+SH_FAST=(
+    tools/stack/tests/rm-guard.sh
+    tools/tdb-port/tests/selftest.sh
+    tools/tests/tool-load-smoke.sh
+    framework/tests/guards-fixture.sh
+    framework/tests/guards-drift.sh
+)
+BUN_FAST=(
+    .omp/hooks/tests/noise-guard.ts
+    .omp/hooks/tests/roadmap-drift.ts
+    .omp/extensions/tests/roadmap.ts
+    tools/traps/tests/registry.mjs
+)
+
+fast=0
+case "${1:-}" in
+    ""|--all) ;;
+    --fast) fast=1 ;;
+    --list)
+        printf 'shell suites (%s):\n' "${#SH_ALL[@]}"
+        printf '  %s\n' "${SH_ALL[@]}"
+        printf 'bun suites (%s):\n' "${#BUN_ALL[@]}"
+        printf '  %s\n' "${BUN_ALL[@]}"
+        printf '\n--fast runs: %s\n' "${SH_FAST[*]} ${BUN_FAST[*]}"
+        exit 0
+        ;;
+    -h|--help) sed -n '2,/^set -uo/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' | sed '$d'; exit 0 ;;
+    *) printf 'error: unknown option %s (try --fast, --list, --help)\n' "$1" >&2; exit 2 ;;
+esac
+
+if [ "$fast" = 1 ]; then
+    SH_SUITES=("${SH_FAST[@]}")
+    BUN_SUITES=("${BUN_FAST[@]}")
+else
+    SH_SUITES=("${SH_ALL[@]}")
+    BUN_SUITES=("${BUN_ALL[@]}")
+fi
+
+pass=0
+failed=0
+failed_names=()
+
+report() { # report <ok?> <name> <elapsed-ms> <tail>
+    if [ "$1" = 1 ]; then
+        pass=$(( pass + 1 ))
+        printf 'ok    %-44s %5sms  %s\n' "$2" "$3" "$4"
+    else
+        failed=$(( failed + 1 ))
+        failed_names+=("$2")
+        printf 'FAIL  %-44s %5sms  %s\n' "$2" "$3" "$4"
+    fi
+}
+
+run_suite() { # run_suite <file> <interpreter...>
+    local file="$1"; shift
+    local start ms out rc
+    start="$(date +%s%N)"
+    out="$(timeout 300 "$@" 2>&1)"; rc=$?
+    ms=$(( ( $(date +%s%N) - start ) / 1000000 ))
+    local tail_line; tail_line="$(printf '%s\n' "$out" | grep -v '^$' | tail -1 | cut -c1-90)"
+    if [ "$rc" != 0 ]; then
+        printf '\n----- %s (exit %s) -----\n%s\n-----\n' "$file" "$rc" "$out"
+    fi
+    report "$([ "$rc" = 0 ] && echo 1 || echo 0)" "$file" "$ms" "$tail_line"
+}
+
+printf 'guard suite (%s tier), repo=%s\n' "$([ "$fast" = 1 ] && echo fast || echo full)" "$ROOT"
+
+for f in "${SH_SUITES[@]}"; do
+    [ -f "$f" ] || { report 0 "$f" 0 "missing"; continue; }
+    run_suite "$f" bash "$f"
+done
+
+if [ -z "$BUN" ]; then
+    for f in "${BUN_SUITES[@]}"; do report 0 "$f" 0 "bun not found (set BUN=…) - a suite that cannot run must not pass"; done
+else
+    for f in "${BUN_SUITES[@]}"; do
+        [ -f "$f" ] || { report 0 "$f" 0 "missing"; continue; }
+        run_suite "$f" "$BUN" "$f"
+    done
+fi
+
+printf '\n%s: %d passed, %d failed\n' "$([ "$failed" = 0 ] && echo 'ALL OK' || echo 'FAILURES')" "$pass" "$failed"
+if [ "$failed" != 0 ]; then
+    printf 'failed: %s\n' "${failed_names[*]}"
+    exit 1
+fi

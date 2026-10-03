@@ -1,5 +1,6 @@
 import { statSync } from "node:fs";
-import { resolve } from "node:path";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
 import type { HookAPI } from "@oh-my-pi/pi-coding-agent/extensibility/hooks";
 
 /**
@@ -56,6 +57,10 @@ function hasExplicitPathArg(cmd: string): boolean {
       if (dirs.length > 1) return true;
       continue;
     }
+    // Absolute tokens stay refused on purpose (reconsidered 2026-10-03): counting them let
+    // `grep -rn pat /home/accoleon` pass, a walk of the repo's *parent* that includes the 126 GB
+    // runtime trees. The recorded `cd "$HOME"` false block is fixed by the `$HOME`/`~` expansion in
+    // `scopedDirs`, whose following path tokens are relative to the expanded directory.
     if (!token.includes("/") || token.startsWith("/") || token.startsWith("-")) continue;
     for (const dir of dirs) {
       try {
@@ -88,10 +93,57 @@ function scopedDirs(cmd: string): string[] {
     last = m[1].replace(/^['"]|['"]$/g, "");
   }
   if (last !== undefined && last.length > 0) {
-    const target = resolve(process.cwd(), last);
+    const target = resolve(process.cwd(), expandHome(last));
     if (target !== process.cwd()) dirs.push(target);
   }
   return dirs;
+}
+
+/**
+ * `~`/`$HOME`/`${HOME}` expanded the way a shell would, for the `cd` target the scope rule resolves.
+ * Added 2026-10-03: the recorded false block was `cd "$HOME" && grep -rln rtk .omp/agent …`, refused
+ * because the literal `$HOME` did not resolve and the paths after it could not either.
+ */
+function expandHome(p: string): string {
+  if (p === "~") return homedir();
+  if (p.startsWith("~/")) return join(homedir(), p.slice(2));
+  return p.replace(/^\$\{?HOME\}?/, homedir());
+}
+
+/**
+ * The *effective* command, with the user-global rtk extension's rewrite undone (added 2026-10-03).
+ *
+ * `~/.omp/agent/extensions/rtk.ts` ("rust token killer") is a `tool_call` handler that mutates a
+ * `bash` command to an `rtk <sub>` form before this hook sees it - measured: `cat DBErrors.log`
+ * arrives as `rtk read DBErrors.log` and `head -3 f` as `rtk read f --head-lines 3`. A rule keyed on
+ * the reader verb (`cat|head|tail|…`) then stops matching, so the verdict depended on whether rtk was
+ * installed - the same command was refused without rtk and allowed with it. Matching rules against
+ * the denoised native command removes that dependence; rtk's own filtering is unaffected.
+ *
+ * Only a leading `rtk <sub>` is unwrapped, and only for subs whose name is the native command (rtk
+ * declines to rewrite compound commands itself, and those arrive here unchanged).
+ */
+function denoise(cmd: string): string {
+  const m = /^rtk\s+([a-z-]+)\s*([\s\S]*)$/.exec(cmd.trim());
+  if (m === null) return cmd;
+  const sub = m[1];
+  const rest = m[2];
+  if (sub === "read") {
+    const ranged = /^(.*?)\s*--(head|tail)-lines\s+(\d+)\s*$/.exec(rest);
+    if (ranged !== null) return `${ranged[2]} -n ${ranged[3]} ${ranged[1]}`;
+    return `cat ${rest.replace(/\s+--(?:head|tail)-lines\s+\d+/g, "").trim()}`;
+  }
+  // The wrappers whose sub name is the native command: `rtk grep -rn pat .` is `grep -rn pat .`, with
+  // rtk only filtering the output. A sub with no such native command (`rtk log`, `rtk json`) is left
+  // alone - unwrapping it would invent a command the rules could misread.
+  if (
+    /^(?:grep|egrep|fgrep|rg|ag|find|ls|tree|git|docker|wc|diff|cat|head|tail|less|more|bat|sed|awk|strings|od|xxd)$/.test(
+      sub,
+    )
+  ) {
+    return `${sub} ${rest}`.trim();
+  }
+  return cmd;
 }
 
 const RULES: { test: (cmd: string) => boolean; why: string }[] = [
@@ -115,7 +167,7 @@ const RULES: { test: (cmd: string) => boolean; why: string }[] = [
   },
   {
     test: (c) =>
-      /\b(?:cat|less|more|head|tail|bat)\b[^|]*DBErrors\.log/.test(c) &&
+      /\b(?:cat|less|more|head|tail|bat|strings|xxd|od|rtk\s+read)\b[^|]*DBErrors\.log/.test(c) &&
       // ... unless the command redirects or writes a heredoc: appending a doc block that merely
       // quotes the filename is not a read of the firehose.
       !/(?:>>?|<<)/.test(c),
@@ -215,8 +267,10 @@ export default function hook(pi: HookAPI): void {
     if (event.toolName !== "bash") return;
     const cmd = String(event.input.command ?? "");
     if (!cmd) return;
+    // Match the effective (rtk-unwrapped) command, so a rewrite cannot route around a rule.
+    const effective = denoise(cmd);
     for (const rule of RULES) {
-      if (!rule.test(cmd)) continue;
+      if (!rule.test(effective)) continue;
       return {
         block: true,
         reason:

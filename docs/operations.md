@@ -177,6 +177,13 @@ build guard + install + identity), `tools/build/cmake-common.sh` (the shared con
 "wait until a container logs its startup marker" gate, used by `stack.sh`, `dev-loop.sh` and
 `framework/work.sh`, with its own `tools/stack/tests/selftest.sh` — 5 assertions against a fake
 `docker`, including the `grep -q` + SIGPIPE trap that made a healthy container read as "not ready").
+`tools/stack/tests/rm-guard.sh` (6 assertions, also against a fake `docker`) holds the other stack
+guard: `stack.sh rm` refuses a worktree with uncommitted work, `--force` discards it, and the
+`--stale` sweep keeps such a stack rather than destroying it (docs/traps.md, *a slice must commit
+before it reaps*).
+All of them are run by one entry point, `./check.sh` (`--fast` is the ~3 s git/bun tier the installed
+pre-commit hook runs; `tools/tests/README.md` lists the suites). `docs/traps-index.md` is the
+generated trap -> guard -> test map.
 
 **Prerequisites:** `trinitycore/` **with its git objects** — the committed branch is the source and
 `cmake/genrev.cmake` stamps the revision from `.git`; `.dockerignore` is an allowlist of **two** trees,

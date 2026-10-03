@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+#
+# pre-commit — run the fast guard tier before a hand-made commit.
+#
+# Tracked, and wired by `git config core.hooksPath .githooks` (tools/tests/install-git-hooks.sh sets it).
+# Bypass a commit that is itself the fix with `git commit --no-verify`; automated commits that must never
+# be gated (the bundle re-export in framework/work.sh) already pass `--no-verify`.
+#
+# Fast tier = ~1.5 s, git/bun only, no docker and no runtime trees. A missing `bun` fails the tier rather
+# than passing it (tools/tests/run-all.sh).
+exec "$(git rev-parse --show-toplevel)/check.sh" --fast

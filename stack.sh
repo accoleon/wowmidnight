@@ -53,14 +53,17 @@
 #   ./stack.sh db    <name> "<sql>"        mysql query against the stack's DB
 #   ./stack.sh bots  <name>                the stack's online bots
 #   ./stack.sh up|down <name>              start/stop without destroying
-#   ./stack.sh rm    <name> [--keep-branch] [--keep-db] [--drop-branch]   tear down cleanly
+#   ./stack.sh rm    <name> [--keep-branch] [--keep-db] [--drop-branch] [--force]   tear down cleanly
 #                                          (an un-integrated branch is KEPT by default - the slice's
 #                                          work is the point; --drop-branch deletes it, losing it)
+#                                          (a worktree with uncommitted changes is NOT reaped unless
+#                                          --force: the reap keeps no log archive, so that work is lost)
 #   ./stack.sh rm --all                    every registered stack *and* every unregistered stack
 #                                          directory
 #   ./stack.sh rm --stale <hours>          every stack whose `new` stamp is older than <hours> -
 #                                          what an agent the 50-minute cap killed leaves behind;
-#                                          a stack with bots online is reported and kept
+#                                          a stack with bots online is reported and kept, and so is
+#                                          one whose worktree has uncommitted changes
 #   ./stack.sh rm -- <name>                a name beginning with '-'. Option parsing would read it
 #                                          as a flag, so `--` ends it and the rest is the name - the
 #                                          same form works for every command that takes a name.
@@ -1066,6 +1069,18 @@ reap_slice_processes() { # reap_slice_processes <name>
 }
 
 # ---------------------------------------------------------------------------
+# worktree_dirty <stack-dir> - uncommitted work in the stack's worktree.
+#
+# `rm` deletes the worktree and, since 2026-10-01, keeps no log archive, so uncommitted work is gone
+# without a trace (docs/traps.md, "a slice must commit before it reaps"). The branch is kept, but a
+# dirty worktree is by definition work that never reached it. `rm <name>` refuses on one (--force
+# discards); `--all` and the stale sweep keep the stack and report it, because a silent reap of
+# uncommitted work is the loss the guard exists to prevent.
+worktree_dirty() { # worktree_dirty <stack-dir>
+    [ -n "$(git -C "$1/tree" status --porcelain 2>/dev/null || true)" ]
+}
+
+# ---------------------------------------------------------------------------
 # reap_stale_stacks <hours> [keep_branch] [keep_db] - the left-over sweep, shared by `rm --stale`
 # and `new` (which calls it before creating, so a stack leaked inside the session is gone before the
 # next slice needs the host). `new` writes the creation time into the stack's README, so this is the
@@ -1090,6 +1105,10 @@ reap_stale_stacks() {
             info "keeping '$n' (${age_h}h old, but $online bot(s) online) - ./stack.sh rm $n when the run is over"
             kept=$(( kept + 1 )); continue
         fi
+        if worktree_dirty "$d"; then
+            info "keeping '$n' (${age_h}h old, but uncommitted changes in its worktree) - commit, then ./stack.sh rm $n"
+            kept=$(( kept + 1 )); continue
+        fi
         info "reaping '$n' (${age_h}h old)"
         local -a sargs=()
         [ "${2:-0}" = 1 ] && sargs+=(--keep-branch)
@@ -1104,7 +1123,7 @@ reap_stale_stacks() {
 
 # ---------------------------------------------------------------------------
 cmd_rm() {
-    local name="" keep_branch=0 keep_db=0 drop_branch=0 all=0 literal=0 stale_h=""
+    local name="" keep_branch=0 keep_db=0 drop_branch=0 all=0 literal=0 stale_h="" force=0
     while [ $# -gt 0 ]; do
         if [ "$literal" = 1 ]; then
             [ -n "$name" ] && die "rm takes one name (got '$name' and '$1')"
@@ -1117,6 +1136,7 @@ cmd_rm() {
             --keep-branch) keep_branch=1 ;;
             --keep-db) keep_db=1 ;;
             --drop-branch) drop_branch=1 ;;
+            --force) force=1 ;;
             -*) die "unknown option for rm: $1
      a stack whose name begins with '-' is addressed as: ./stack.sh rm -- $1" ;;
             *) name="$1" ;;
@@ -1136,9 +1156,14 @@ cmd_rm() {
             if [ ! -f "$d/.env" ] && [ ! -d "$d/configs" ] && [ ! -d "$d/mysql" ]; then
                 continue
             fi
+            if [ "$force" = 0 ] && worktree_dirty "$d"; then
+                info "keeping '$n' - uncommitted changes in its worktree (commit, then rm it; --force discards)"
+                continue
+            fi
             args=()
             [ "$keep_branch" = 1 ] && args+=(--keep-branch)
             [ "$keep_db" = 1 ] && args+=(--keep-db)
+            [ "$force" = 1 ] && args+=(--force)
             # `--` ends option parsing, so it may only precede a name that begins with '-'; handing it
             # the keep flags instead made `rm --all --keep-branch` die as "got '--keep-branch' and
             # '--keep-db'" (the literal branch reads the first flag as the name).
@@ -1160,6 +1185,14 @@ cmd_rm() {
     local dir; dir="$(stack_dir "$name")"
     [ -d "$dir" ] || die "no stack '$name' (./stack.sh list)"
     [ -f "$dir/.env" ] || info "'$name' is an unregistered stack directory (no .env) - reaping it anyway"
+
+    if worktree_dirty "$dir"; then
+        if [ "$force" = 1 ]; then
+            info "WARNING: '$name' has uncommitted work in its worktree - --force discards it"
+        else
+            die "'$name' has uncommitted work in $dir/tree. The reap deletes the worktree and keeps no log archive, so commit it first - or ./stack.sh rm --force $name to discard it"
+        fi
+    fi
 
     log "Tearing down stack '$name'"
     compose "$name" down --remove-orphans >/dev/null 2>&1 || true

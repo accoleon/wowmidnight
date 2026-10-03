@@ -19,7 +19,7 @@ detail lives. The long-form version it replaced is verbatim in
 | how a decision was reached — narrative, measurements, verbatim answers | [`docs/history/`](docs/history/) |
 | build/run/verify, GM console | [`docs/operations.md`](docs/operations.md) |
 | the decision-digest format (user preference) | [`docs/decision-digest.md`](docs/decision-digest.md) |
-| traps, by subsystem | [`docs/traps.md`](docs/traps.md) |
+|traps, by subsystem|[`docs/traps.md`](docs/traps.md) — enforcement status in [`docs/traps-index.md`](docs/traps-index.md); the guards run with `./check.sh`|
 | per-slice stacks + the `wow_slice` contract | [`docs/dev-stacks.md`](docs/dev-stacks.md) |
 | packaging: `bots` branch, bundle, `work.sh` | [`framework/README.md`](framework/README.md), `skill://wow-packaging` |
 | build tooling / Docker image | [`docs/build-tooling.md`](docs/build-tooling.md) |

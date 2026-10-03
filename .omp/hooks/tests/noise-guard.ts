@@ -50,6 +50,13 @@ const SCOPED: string[] = [
   'grep -rn "bots" docs/',
   'grep -rn "bots" trinitycore/src/server/game/Bots',
   "docker logs --tail 50 wowmidnight-worldserver",
+  // rtk rewrites (2026-10-03): rtk's bash rewrite is undone before matching, so a rewritten command is
+  // judged as its native form - a scoped grep stays allowed, a root walk is still refused (below).
+  'rtk grep -rn "bots" docs/',
+  // scope resolution (2026-10-03): `$HOME`/`~` in the `cd` used to be refused wrongly
+  // (`cd "$HOME" && grep -rln rtk .omp/agent …` was the recorded false block); the path tokens after
+  // it are relative to the expanded directory.
+  'cd "$HOME" && grep -rln "rtk" .omp/agent | head',
 ];
 
 /** The commands the rule exists for: the repo root (or the whole FS) is the walk. */
@@ -64,6 +71,17 @@ const REFUSED: string[] = [
   "docker logs wowmidnight-worldserver",
   "find / -name wow.exe",
   "cat logs/worldserver/DBErrors.log",
+  // rtk-rewritten forms (2026-10-03): the reader-verb rule (DBErrors) is the one a rewrite used to
+  // defeat (`cat f` -> `rtk read f` dropped the `cat` the rule keyed on). It no longer can.
+  'rtk grep -rn "bots" .',
+  "rtk docker logs wowmidnight-worldserver",
+  "rtk find / -name wow.exe",
+  "rtk read logs/worldserver/DBErrors.log",
+  "rtk read logs/worldserver/DBErrors.log --head-lines 3",
+  // An absolute token is still refused on purpose: `/home/accoleon` resolves to a directory and would
+  // be counted, but its walk includes the 126 GB runtime trees - the `$HOME`/`~` expansion handles the
+  // recorded false block without opening that.
+  'grep -rn "bots" /home/accoleon/wowmidnight/docs',
 ];
 
 /** The read rule: a whole-file read of a >100 KB record is refused, a ranged one is not. */
