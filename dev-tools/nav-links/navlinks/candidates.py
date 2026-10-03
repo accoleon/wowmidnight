@@ -4,7 +4,7 @@ Two shapes, both file-only — the tool never opens a database connection:
 
 * **link candidates** — rows in the shape of the reference's
   `playerbot_nav_links` table
-  (`docs/third-party-cores/voidspark-findings.md` §4 "DB traversal links";
+  (`docs/history/third-party-cores-voidspark-findings.md` §4 "DB traversal links";
   `third-party-cores/Voidspark/sql/playerbot_v2/auxiliary/0003_nav_links.sql`):
   `(map_id, from_x, from_y, from_z, to_x, to_y, to_z, radius, bidirectional,
   kind, comment, verified, created_by)`. A `.sql` file (an INSERT dump) or a

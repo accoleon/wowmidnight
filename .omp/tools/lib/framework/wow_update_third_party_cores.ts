@@ -34,7 +34,7 @@
  *     `./update-trinitycore.sh`, which preflights the series against origin/master first.
  *   * the deleted `NokrebCore` repack (a Windows binary tree with no source): nothing to pull.
  *
- * A pull moves a core's HEAD, and the findings under `docs/third-party-cores/` quote the HEAD
+ * A pull moves a core's HEAD, and the findings under `docs/history/third-party-cores-*.md` quote the HEAD
  * they were read at - so an update reports which of those documents still name the old sha.
  */
 
@@ -81,7 +81,7 @@ const CORES = [
 ] as const;
 
 /// Where the findings live, so an update can name the documents that pin the old HEAD.
-const FINDINGS_DIR = "docs/third-party-cores";
+const FINDINGS_DIR = "docs/history";
 const MAX_SUBJECTS = 5;
 const MAX_DIRTY_PATHS = 3;
 

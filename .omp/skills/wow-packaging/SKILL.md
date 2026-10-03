@@ -117,13 +117,14 @@ wowmidnight/
 ├── tdb/ # TDB_full_{world,hotfixes}_1210.26091_*.sql
 ├── framework/ # work.sh, bots.bundle, patch-map.tsv, README.md (the publishing machinery)
 ├── local_sql_fixes/ # DB fixes (world/characters) - the framework no longer lives here
-├── tools/ # build/ + guide-compiler + rotation-dsl + rotation-compiler + gear-compiler
+├── tools/ # 13 dirs - build, client-testing, tdb-port, roadmap, sql-migration, stack, log-retention,
+│          #   and the five compilers (gear/guide/rotation-*/talent/voidspark); index: tools/README.md
 ├── dev-tools/wowdb2/ # DB2/WDC5 reader + CLI (item 51)
 ├── .omp/tools/wow_db2.ts # same reader for oh-my-pi
 ├── docs/ # designs + guides
-│   ├── history/ # append-only (framework-log.md, roadmap-handoffs.md)
-│   ├── reference/ # vendored upstream (gm-commands.md)
-│   └── third-party-cores/ # the mines' findings (voidspark/roleplaycore; nokrebcore deleted 2026-09-29)
+│   ├── history/ # append-only (framework-log.md, roadmap-handoffs.md, third-party-cores-*.md,
+│   │            #   gm-commands-vendored-upstream.md)
+│   └── reference/ # audit notes (azure-vault-audit.md, follower-dungeons.md)
 ├── third-party-cores/ # read-only reference checkouts (gitignored; never built or shipped; the
 │                     #  wow_framework op=cores.pull fetches/updates all five)
 │   ├── RoleplayCore/ # same upstream base

@@ -41,7 +41,7 @@ when (((in_combat and knows(2565)) and ready(2565)) and power(1) >= 20) and not 
 ## Why a compiler rather than hand-authored rows
 
 The mine ships **39 per-spec APLs (1 086 rules) plus 13 per-class baselines at spec 0 (159 rules) =
-52 rule tables / 1 245 rules** (`docs/third-party-cores/voidspark-findings.md`). One spec by hand is
+52 rule tables / 1 245 rules** (`docs/history/third-party-cores-voidspark-findings.md`). One spec by hand is
 one roadmap item (~24 rotation rows + ~20 condition rows + spell-id verification), so the family is
 ~39 such items and degrades quadratically; the *gates* are a small enumerable vocabulary, so the
 mapping is **per rule, not per file**. A rule the translator cannot express is **refused with its

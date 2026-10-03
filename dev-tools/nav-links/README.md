@@ -5,7 +5,7 @@
 is written, the only question that matters: **can a unit actually walk from one
 candidate point to the next on this mesh?**
 
-The shape is the reference's (`docs/third-party-cores/voidspark-findings.md` §4,
+The shape is the reference's (`docs/history/third-party-cores-voidspark-findings.md` §4,
 "Dungeon route generator": `tools/gen_dungeon_routes.py` + an external
 `mmap_probe.exe`): snap the mouths, chain the points, **validate every consecutive
 pair is followable**, and only then write. The decision this implements
@@ -71,7 +71,7 @@ topology check cannot observe, and the reference hit all of them:
 * **The poly cap must never be raised.** `PathGenerator.h:37`
   `#define MAX_PATH_LENGTH 74`; the reference tried 256 and **froze the world
   thread** (a per-node travel-graph probe at 256 polys per A* exceeded the 60s
-  freeze detector — `docs/third-party-cores/voidspark-findings.md` §4, "Do NOT
+  freeze detector — `docs/history/third-party-cores-voidspark-findings.md` §4, "Do NOT
   raise `MAX_PATH_LENGTH`"). This tool mirrors 74 and *refuses* a bigger cap
   instead of honouring it.
 

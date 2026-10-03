@@ -1,6 +1,6 @@
 # MidnightBotAI 4.8 vs our framework — the head-to-head frames
 
-Evidence for the analysis in [`../../third-party-cores/midnightbotai-findings.md`](../../third-party-cores/midnightbotai-findings.md)
+Evidence for the analysis in [`../../history/third-party-cores-midnightbotai-findings.md`](../../history/third-party-cores-midnightbotai-findings.md)
 §7 (the measured head-to-head) and item 323's origin. Two arms, one camp — Fargodeep Mine,
 Elwynn Forest (map 0), entries **Kobold Miner 40** / **Kobold Tunneler 475**, one real human owner
 grouped with the bots, driven only by `wow_client`.

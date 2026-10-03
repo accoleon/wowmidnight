@@ -97,7 +97,7 @@ measurement and trap — is the original text. Exact pre-move bytes:
 
 ## GM / console
 
-The command list is upstream (local copy [`docs/reference/gm-commands.md`](reference/gm-commands.md),
+The command list is upstream (local copy [`docs/history/gm-commands-vendored-upstream.md`](history/gm-commands-vendored-upstream.md),
 fetched 2026-09-24 from `TrinityCore/tc-wiki` @ `9bc42dab`); who may call one is the `Console::Yes|No`
 flag in `src/server/scripts/Commands/*.cpp` plus the caller's RBAC permission. Verification here runs
 without a game client, so every console-capable check is cheaper than logging the Burralis client in.
