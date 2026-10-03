@@ -157,12 +157,16 @@ the record of the trim — 312 rows in the retired application order, columns
 Four numbers are **tombstoned** — `new_sha` is `-` and the note begins
 "refactored away": **0069, 0100, 0191, 0198**. Each one added lines that a later
 patch removed again in full, so the commit had nothing left to contribute; the
-trim dropped it, and its removal patches no longer remove anything. Every other
-row names the commit that replaced the patch, so both directions work:
+trim dropped it, and its removal patches no longer remove anything.
+
+Every other row names, in `old_sha`/`subject`, the commit that replaced the patch under the retired
+lineage. **`new_sha` is historical only** (2026-10-03): the post-trim rebase rewrote every commit
+sha, so the `new_sha` column points at commits no longer reachable from `bots` — resolve a
+`patch NNNN` citation through `old_sha`/`subject`, never `new_sha`:
 
 ```bash
-# the number a doc cites -> what it was and which commit it is now
-awk -F'\t' '$1=="0191" {print $1"\t"$3"\t"$4" -> "$5}' framework/patch-map.tsv
+# the number a doc cites -> what it was (subject) and its pre-trim sha
+awk -F'\t' '$1=="0191" {print $1"\t"$3"\t"$4}' framework/patch-map.tsv
 # a commit subject or file name back to its number (skip the header)
 awk -F'\t' 'NR>1 && tolower($0) ~ /lfgmgr/ {print $1"\t"$3}' framework/patch-map.tsv
 ```

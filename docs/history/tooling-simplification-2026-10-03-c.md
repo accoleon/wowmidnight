@@ -33,3 +33,16 @@ harnesses — plus local measurements; every headline was re-verified before edi
   without `bun`, and merging would force the gate runtime onto the ungated verbs.
 - The `.omp` concern modules keep their unreachable registration metadata (`name`/`label`/…): the
   2026-10-01 merge kept that shape deliberately.
+
+## The four answered decisions (this round)
+
+| decision | answer | landed |
+|---|---|---|
+| AGENTS.md *Slice layout* is 2026-10-01 history | offload it, keep the live trap + pointers | the 232-logs story and the "recipe is historical" rule are gone from AGENTS.md (they were already verbatim in `docs/dev-stacks.md`); a one-line pointer replaces them. ~600 B off every always-loaded prompt |
+| `<concern>.<verb>` declared in `wow_framework.ts` **and** in each module | derive the wrapper's list from the modules | each concern exports its `OPS`; `wow_framework.ts` builds `CONCERNS` from them. One source — a module-only verb can no longer be unreachable |
+| `patch-map.tsv` `new_sha` no longer resolves after the 2026-09-30 rebase | annotate as pre-rebase historical | `framework/README.md` *Reading the retired numbering* now says `new_sha` is historical only and the resolution path is `old_sha`/`subject`; the awk example drops the dead `-> new_sha` |
+| prune and cores concerns had no test | add one each | `.omp/tools/tests/wow_prune_slices.ts` (report deletes nothing, prune `git branch -D`s exactly the prunable names, a guards failure is `isError`) and `.omp/tools/tests/wow_update_third_party_cores.ts` (clean+behind → ff, `core=` narrows, a dirty/wrong-remote checkout is never merged, `status` writes nothing). Both wired into `run-all.sh`, full **and** fast tiers |
+
+## Verification (this round, all)
+
+`./check.sh` full tier: **26 suites, 0 failed**. `--fast`: 17 suites, **2.7 s**.

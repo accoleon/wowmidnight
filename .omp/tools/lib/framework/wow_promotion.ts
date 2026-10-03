@@ -37,6 +37,9 @@ import type { CustomToolFactory } from "@oh-my-pi/pi-coding-agent";
 import { subagentLiveRefusal } from "../subagent_guard.ts";
 import { runGuards as guardsRun } from "./guards.ts";
 
+/// This concern's op vocabulary; `wow_framework.ts` derives its `<concern>.<verb>` list from it.
+export const OPS = ["report", "check", "promote"] as const;
+
 const WORK_SH = "./framework/work.sh";
 const LIVE_WORLDSERVER = "wowmidnight-worldserver";
 const IMAGE = "trinitycore/trinitycore:local";
@@ -106,7 +109,7 @@ const factory: CustomToolFactory = (pi) => {
       "Reports are concise by default; set `diagnostics` for the full scan.",
     parameters: pi.zod.object({
       op: pi.zod
-        .enum(["report", "check", "promote"])
+        .enum([...OPS])
         .optional()
         .describe("report (default): print every check, write nothing · check: the same with a verdict · promote: refuse if a check fails, then rebuild + re-stand the live stack"),
       diagnostics: pi.zod

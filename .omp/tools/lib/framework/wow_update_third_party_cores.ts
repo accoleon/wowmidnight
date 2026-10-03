@@ -39,6 +39,9 @@
 
 import type { CustomToolFactory } from "@oh-my-pi/pi-coding-agent";
 
+/// This concern's op vocabulary; `wow_framework.ts` derives its `<concern>.<verb>` list from it.
+export const OPS = ["pull", "status"] as const;
+
 /// The project's cores, as this repository knows them: path, upstream URL and branch.
 /// `depth1` is how the three mirrors were cloned (a depth-1 clone cannot fast-forward).
 const CORES = [
@@ -131,7 +134,7 @@ const factory: CustomToolFactory = (pi) => {
       "them. Not for `trinitycore/` (use ./update-trinitycore.sh).",
     parameters: pi.zod.object({
       op: pi.zod
-        .enum(["pull", "status"])
+        .enum([...OPS])
         .optional()
         .describe("pull (default): fetch, then update what is behind, clean and expected · status: fetch and report only"),
       core: pi.zod

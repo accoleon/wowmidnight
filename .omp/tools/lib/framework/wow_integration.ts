@@ -43,6 +43,10 @@ import type { CustomToolFactory } from "@oh-my-pi/pi-coding-agent";
 import { subagentLiveRefusal } from "../subagent_guard.ts";
 import { runGuards as guardsRun } from "./guards.ts";
 
+/// This concern's op vocabulary; `wow_framework.ts` derives its `<concern>.<verb>` list from it, so
+/// a verb added here is reachable through the wrapper without a second edit.
+export const OPS = ["report", "check", "integrate"] as const;
+
 const WORK_SH = "./framework/work.sh";
 const MAX_LIST = 20;
 
@@ -89,7 +93,7 @@ const factory: CustomToolFactory = (pi) => {
       "by default; set `diagnostics` for the full scan.",
     parameters: pi.zod.object({
       op: pi.zod
-        .enum(["report", "check", "integrate"])
+        .enum([...OPS])
         .optional()
         .describe("report (default): classify and print only · check: the same checks with a verdict · integrate: replay and verify"),
       branches: pi.zod

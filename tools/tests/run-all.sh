@@ -61,6 +61,8 @@ SH_ALL=(
     "python3 tools/rotation-dsl/compile_dsl.py --check"
 )
 BUN_ALL=(
+    .omp/tools/tests/wow_prune_slices.ts
+    .omp/tools/tests/wow_update_third_party_cores.ts
     .omp/hooks/tests/noise-guard.ts
     .omp/hooks/tests/roadmap-drift.ts
     .omp/hooks/tests/stack-reaper.ts
@@ -84,6 +86,8 @@ SH_FAST=(
     "python3 tools/rotation-dsl/compile_dsl.py --check"
 )
 BUN_FAST=(
+    .omp/tools/tests/wow_prune_slices.ts
+    .omp/tools/tests/wow_update_third_party_cores.ts
     .omp/hooks/tests/noise-guard.ts
     .omp/hooks/tests/roadmap-drift.ts
     .omp/extensions/tests/roadmap.ts

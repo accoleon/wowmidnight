@@ -30,6 +30,9 @@
 import type { CustomToolFactory } from "@oh-my-pi/pi-coding-agent";
 import { runGuards as guardsRun } from "./guards.ts";
 
+/// This concern's op vocabulary; `wow_framework.ts` derives its `<concern>.<verb>` list from it.
+export const OPS = ["report", "prune"] as const;
+
 type PruneBranch = {
   name: string;
   short: string;
@@ -75,7 +78,7 @@ const factory: CustomToolFactory = (pi) => {
       "deletes. Stacks themselves are `./stack.sh rm`'s job - this reports the exited ones.",
     parameters: pi.zod.object({
       op: pi.zod
-        .enum(["report", "prune"])
+        .enum([...OPS])
         .optional()
         .describe("report (default): classify and list only · prune: delete the branches that passed"),
     }),

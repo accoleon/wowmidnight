@@ -1,9 +1,9 @@
 import type { CustomToolFactory } from "@oh-my-pi/pi-coding-agent";
 
-import coresConcern from "./lib/framework/wow_update_third_party_cores.ts";
-import integrationConcern from "./lib/framework/wow_integration.ts";
-import promotionConcern from "./lib/framework/wow_promotion.ts";
-import pruneConcern from "./lib/framework/wow_prune_slices.ts";
+import coresConcern, { OPS as CORES_OPS } from "./lib/framework/wow_update_third_party_cores.ts";
+import integrationConcern, { OPS as INTEGRATION_OPS } from "./lib/framework/wow_integration.ts";
+import promotionConcern, { OPS as PROMOTION_OPS } from "./lib/framework/wow_promotion.ts";
+import pruneConcern, { OPS as PRUNE_OPS } from "./lib/framework/wow_prune_slices.ts";
 
 /**
  * wow_framework - the ONE tool surface for the framework hand-off workflow.
@@ -37,17 +37,22 @@ type ConcernTool = {
   ) => unknown;
 };
 
-const CONCERNS = [
-  { key: "integration", ops: ["report", "check", "integrate"], tool: integrationConcern },
-  { key: "promotion", ops: ["report", "check", "promote"], tool: promotionConcern },
-  { key: "prune", ops: ["report", "prune"], tool: pruneConcern },
-  { key: "cores", ops: ["pull", "status"], tool: coresConcern },
-] as const;
+type Concern = { key: string; ops: readonly string[]; tool: CustomToolFactory };
+
+/// The `<concern>.<verb>` vocabulary comes FROM each module (its exported `OPS`) - one source, so a
+/// verb added to a module is reachable through this wrapper without a second edit (before this, the
+/// list was declared here AND in each module's zod enum, and a module-only verb was unreachable).
+const CONCERNS: Concern[] = [
+  { key: "integration", ops: INTEGRATION_OPS, tool: integrationConcern },
+  { key: "promotion", ops: PROMOTION_OPS, tool: promotionConcern },
+  { key: "prune", ops: PRUNE_OPS, tool: pruneConcern },
+  { key: "cores", ops: CORES_OPS, tool: coresConcern },
+];
 
 const factory: CustomToolFactory = (pi) => {
   const built = CONCERNS.map((c) => ({
     key: c.key,
-    ops: c.ops as readonly string[],
+    ops: c.ops,
     tool: (c.tool as CustomToolFactory)(pi) as ConcernTool,
   }));
   const ops = built.flatMap((b) => b.ops.map((o) => `${b.key}.${o}`));

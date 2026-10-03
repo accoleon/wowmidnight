@@ -41,21 +41,14 @@ gate** is a C++ change.
 An **active** slice stack lives at **`stacks/active/<name>/`** (`tree/`, `logs/`, `configs/`, `mysql/`);
 `./stack.sh new|list|rm` and the `wow_stack` tool address it by name. Templates stay
 `stacks/db-template` / `stacks/client-template`, beside the one curated evidence set
-`stacks/evidence-archive-20260930/` (23 raw windows, kept because committed files in the release tree
-cite them by path and hash).
+`stacks/evidence-archive-20260930/`. **A reaped stack keeps no log archive**: a slice's record is its
+**committed branch** plus the roadmap item's own evidence lines — never a log dump. An older recipe
+citing `stacks/<name>/tree` means `stacks/active/<name>/tree`; one citing `stacks/<slice>-logs-<stamp>/`
+is pre-2026-10-01. The full layout, and its history, is [`docs/dev-stacks.md`](docs/dev-stacks.md).
 
-**A reaped stack keeps no log archive** (user, 2026-10-01). `stack.sh rm` takes the stack's `logs/` and
-`client-evidence/` with it, so a slice's record is its **committed branch** plus the roadmap item's own
-evidence lines — never a log dump. 232 `stacks/<slice>-logs-<stamp>/` directories had accumulated
-(17 GB, 87% of it capped `DBErrors.log` rotations that this file says never to read) and were deleted.
-
-So a recipe is **historical** if it cites `stacks/<name>/tree` (the **pre-2026-09-30 layout** — read it
-as `stacks/active/<name>/tree`) or `stacks/<slice>-logs-<stamp>/` (**pre-2026-10-01**: the measurement
-stands, its log source is gone). If `stacks/active/<name>/` is absent the slice is gone.
-
-**The runtime trees no longer live in the checkout** (2026-10-01, item 318). `client/`, `data/`,
-`mysql/`, `tdb/`, `logs/` and `stacks/{active,db-template,client-template}` are **absolute symlinks**
-into `/home/accoleon/wowmidnight-runtime/` - a same-filesystem rename, so nothing was copied and no
+**The runtime trees do not live in the checkout** (item 318). `client/`, `data/`, `mysql/`, `tdb/`,
+`logs/` and `stacks/{active,db-template,client-template}` are **absolute symlinks** into
+`/home/accoleon/wowmidnight-runtime/` - a same-filesystem rename, so nothing was copied and no
 container restarted (a bind mount holds the inode, not the name). Reading and writing *through* the
 checkout path is always right; **replacing a whole tree must target the real path**
 ([`tools/stack/runtime-trees.sh`](tools/stack/runtime-trees.sh)'s `runtime_dir`), and **a copy whose
