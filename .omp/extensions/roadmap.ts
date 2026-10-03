@@ -35,10 +35,12 @@ const COMMANDS: Record<string, true> = {
   ids: true,
   show: true,
   done: true,
+  record: true,
   check: true,
   render: true,
   "next-id": true,
   stats: true,
+  "import-legacy": true,
 };
 
 export default function roadmapExtension(pi: ExtensionAPI): void {
@@ -65,7 +67,8 @@ export default function roadmapExtension(pi: ExtensionAPI): void {
 
   pi.registerCommand("roadmap", {
     description:
-      "Query the roadmap master: list | search <regex> | ids | show <key> | stats | check | render | next-id | done <key>",
+      "Query the roadmap master: list | search <regex> | ids | show <key> | stats | check | render | " +
+      "next-id | done <key> | record <key> [--rank N …] | import-legacy",
     handler: async (args, ctx) => {
       // Bare `/roadmap` is the common case: the ranked open index.
       const argv = args.trim() ? args.trim().split(/\s+/) : ["list"];

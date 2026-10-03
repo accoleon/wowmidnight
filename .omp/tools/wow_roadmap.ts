@@ -36,21 +36,29 @@ const factory: CustomToolFactory = (pi) => ({
     "line each, the cheapest complete index) · `show <key>` (one record) · `done <key> " +
     "--evidence \"verbatim excerpt\" [--date YYYY-MM-DD] [--artifact \"patch 0253\"] [--verified yes]` " +
     "(marks an item delivered: the row leaves the open index and joins the delivered index, then the " +
-    "regions re-render and re-check; --evidence is required) · `check` (validate the master AND that the " +
+    "regions re-render and re-check; --evidence is required) · `record <key> [--lifecycle …] [--verified …] " +
+    "[--note …] [--evidence …] [--append-evidence …] [--qualifier …] [--what …] [--artifact …] [--rank N] " +
+    "[--date …] [--commit]` (edit ONE existing record's named fields by key, then re-render and re-check; " +
+    "no --evidence required) · `check` (validate the master AND that the " +
     "generated regions match it; exit 1 = findings) · `render` (rewrite the sentinel regions; `--check` " +
-    "verifies only) · `next-id` · `stats`. Output control: `fields` projection (`all` = the default set), " +
+    "verifies only) · `next-id` · `stats` · `import-legacy` (one-time seed of the master from the " +
+    "pre-master markdown; refuses when the master exists). Output control: `fields` projection (`all` = the default set), " +
     "`width`/`full` cell cap; `json` is a compact projection unless `fields:\"all\"`. Vocabulary " +
     "(lifecycle enum, verified flag, columns) is `docs/roadmap-format.md`; the enums are closed, so an " +
     "item can never take a new free-text status.",
   loadMode: "discoverable",
   parameters: pi.zod.object({
     command: pi.zod
-      .enum(["list", "search", "ids", "show", "done", "check", "render", "next-id", "stats"])
+      .enum([
+        "list", "search", "ids", "show", "done", "record", "check", "render", "next-id", "stats",
+        "import-legacy",
+      ])
       .describe(
         "list: the ranked actionable items (open + partial) · search: a regex over all regions · " +
           "ids: key/id/lifecycle, one line per record · show: one record by key/id/number · " +
-          "done: retire an item (needs --evidence) · check: validate master + regions (exit 1 = findings) · " +
-          "render: regenerate the regions from the master · next-id · stats",
+          "done: retire an item (needs --evidence) · record: edit ONE existing record's fields by key · " +
+          "check: validate master + regions (exit 1 = findings) · render: regenerate the regions from the " +
+          "master · next-id · stats · import-legacy: one-time seed from the pre-master markdown",
       ),
     key: pi.zod
       .string()
@@ -93,15 +101,42 @@ const factory: CustomToolFactory = (pi) => ({
     evidence: pi.zod
       .string()
       .optional()
-      .describe("done: the verbatim excerpt of what shipped - required, it is what ROADMAP-done.md records"),
-    date: pi.zod.string().optional().describe("done: YYYY-MM-DD (default: today)"),
-    artifact: pi.zod.string().optional().describe("done: patch / branch / slice / SQL file that carries it"),
+      .describe(
+        "done: the verbatim excerpt of what shipped - required, it is what ROADMAP-done.md records; " +
+          "record: replaces `delivered` with this excerpt",
+      ),
+    date: pi.zod.string().optional().describe("done/record: YYYY-MM-DD (done defaults to today)"),
+    artifact: pi.zod
+      .string()
+      .optional()
+      .describe("done/record: patch / branch / slice / SQL file that carries it"),
     verified: pi.zod
       .enum(["yes", "no", "n/a"])
       .optional()
-      .describe("done: the orthogonal verification flag; `yes` renders a `v` after the lifecycle"),
-    note: pi.zod.string().optional().describe("done: short status qualifier rendered beside the lifecycle"),
-    pointer: pi.zod.string().optional().describe("done: L<n> into the frozen verbatim archive"),
+      .describe("done/record: the orthogonal verification flag; `yes` renders a `v` after the lifecycle"),
+    note: pi.zod.string().optional().describe("done/record: short status qualifier rendered beside the lifecycle"),
+    lifecycle: pi.zod
+      .enum(["open", "partial", "blocked", "parked", "deferred", "delivered", "closed", "gap"])
+      .optional()
+      .describe("record: set the lifecycle (the enum is closed - never a free-text status)"),
+    appendEvidence: pi.zod
+      .string()
+      .optional()
+      .describe("record: append this excerpt to `delivered`, joined with '; ' (not with `evidence`)"),
+    clearEvidence: pi.zod.boolean().optional().describe("record: empty `delivered`"),
+    qualifier: pi.zod.string().optional().describe("record: set the parenthetical part of the id"),
+    what: pi.zod.string().optional().describe("record: set what is left to do"),
+    rank: pi.zod.number().optional().describe("record: set the rank within the region"),
+    clearNote: pi.zod.boolean().optional().describe("record: drop the status qualifier"),
+    commit: pi.zod
+      .boolean()
+      .optional()
+      .describe("record: commit ROADMAP.md + ROADMAP-done.md + roadmap/ when the render changed them"),
+    force: pi.zod.boolean().optional().describe("import-legacy: seed even when the master already exists"),
+    pointer: pi.zod
+      .string()
+      .optional()
+      .describe("done/record: L<n> / D<n> / — into the frozen verbatim archive"),
     json: pi.zod.boolean().optional().describe("machine-readable output"),
     root: pi.zod.string().optional().describe("repo root (default: cwd)"),
   }),
@@ -140,6 +175,7 @@ const factory: CustomToolFactory = (pi) => ({
         break;
       case "show":
       case "done":
+      case "record":
         if (!params.key) throw new Error(`wow_roadmap ${params.command}: \`key\` is required`);
         args.push(params.key);
         break;
@@ -156,6 +192,23 @@ const factory: CustomToolFactory = (pi) => ({
       if (params.note) args.push("--note", params.note);
       if (params.pointer) args.push("--pointer", params.pointer);
     }
+    if (params.command === "record") {
+      if (params.lifecycle) args.push("--lifecycle", params.lifecycle);
+      if (params.verified) args.push("--verified", params.verified);
+      if (params.note) args.push("--note", params.note);
+      if (params.clearNote) args.push("--clear-note");
+      if (params.evidence) args.push("--evidence", params.evidence);
+      if (params.appendEvidence) args.push("--append-evidence", params.appendEvidence);
+      if (params.clearEvidence) args.push("--clear-evidence");
+      if (params.qualifier) args.push("--qualifier", params.qualifier);
+      if (params.what) args.push("--what", params.what);
+      if (params.artifact) args.push("--artifact", params.artifact);
+      if (params.rank !== undefined) args.push("--rank", String(params.rank));
+      if (params.pointer) args.push("--pointer", params.pointer);
+      if (params.date) args.push("--date", params.date);
+      if (params.commit) args.push("--commit");
+    }
+    if (params.command === "import-legacy" && params.force) args.push("--force");
     if (params.command === "render" && params.json) args.push("--check");
 
     const command = `roadmap ${args.join(" ")}`;

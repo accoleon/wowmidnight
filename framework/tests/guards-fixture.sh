@@ -125,7 +125,7 @@ check "--rebase reports a conflicting move" "$(gz rebase)" "false"
 
 echo "--- 10. pure decisions (the fixture-testable half) ---"
 "$BUN" --input-type=module -e '
-import { classifyStrays, confScanVerdict, stackRowsFrom, worktreesFrom, cherriesFrom } from "'"$GUARDS"'";
+import { classifyStrays, confScanVerdict, stackRowsFrom, worktreesFrom, cherriesFrom, stackTableSuspect } from "'"$GUARDS"'";
 const assert = (c, m) => { if (!c) { console.error("FAIL " + m); process.exit(1); } };
 const s = classifyStrays([" M configs/worldserver.conf", "?? notes.md", " M framework/bots.bundle", " M local_sql_fixes/world/x.sql", " M local_sql_fixes/auth/y.sql", "?? stacks/active/s/tree/x"], { bundle: "framework/bots.bundle" });
 assert(s.length === 5, "stacks/ active scratch is filtered, got " + s.length);
@@ -139,6 +139,9 @@ const wt = worktreesFrom("worktree /a\nHEAD x\nbranch refs/heads/main\n\nworktre
 assert(wt.get("slice/x") === "/b", "worktrees");
 const ch = cherriesFrom("+ abc123 subject one\n- def456 subject two\n");
 assert(ch.rows === 2 && ch.subjects.join() === "subject one", "cherries");
+assert(!stackTableSuspect("SLICE BRANCH STATE BOTS AGE CLIENT\ns slice/x running 1 2h -\n"), "the expected stack table is not suspect");
+assert(stackTableSuspect("SLICE STATE BRANCH\nalive running slice/x\n"), "a moved STATE column is suspect");
+assert(!stackTableSuspect(""), "no output is not suspect");
 console.log("pure decisions OK");
 ' && ok "pure decisions" || bad "pure decisions"
 
@@ -149,6 +152,59 @@ g integration --root "$ROOT" --check >/dev/null 2>&1; a=$?
 printf 'Bot.Y = 1\n' >> configs/worldserver.conf
 g integration --root "$ROOT" --check >/dev/null 2>&1; b=$?
 check "condition changed between two gate runs (ok -> blocked)" "$a/$b" "0/1"
+
+echo "--- 12. prune: reaped vs kept (running stack, worktree, pending work, subjects in bots) ---"
+# The extra branches are cut here, after the integration cases, so those keep their exact sets.
+(cd trinitycore && git checkout -q -b slice/subject-in-bots bots \
+  && printf 'a different patch carrying an already-integrated subject\n' > sub.txt && git add -A \
+  && git commit -qm "bots: framework" \
+  && git checkout -q -b slice/online bots && git checkout -q -b slice/reorder bots && git checkout -q bots)
+# A registry the parser reads: `online` is running (its branch must be kept even with nothing to replay),
+# `idle` is exited (reported, never removed).
+cat > "$ROOT/stack.sh" <<'STACK'
+#!/usr/bin/env bash
+cat <<'LIST'
+SLICE              BRANCH                       STATE      BOTS  AGE     CLIENT
+online             slice/online                 running    3     2h      -
+idle               slice/idle                   exited     -     40h     -
+LIST
+STACK
+chmod +x "$ROOT/stack.sh"
+g prune --root "$ROOT" --json > "$FIX/out.json"; rc=$?
+check "prune exit 0 (a report is never strict)" "$rc" "0"
+check "prune verdict" "$(gz verdict)" '"ok"'
+check "reaped: no commits / delivered subjects, no owner" "$(gz prunable)" '["slice/nowork","slice/reorder","slice/subject-in-bots"]'
+"$BUN" -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const b=(p.branches||[]).find(x=>x.name==="slice/subject-in-bots");process.exit(b&&b.verdict==="prune"&&b.pending===1&&b.subjects[0]==="bots: framework"?0:1)' "$FIX/out.json" \
+  && ok "a branch whose only pending subject is in bots is reaped" || bad "a branch whose only pending subject is in bots is reaped ($(gz branches))"
+check "kept: in flight (worktree), running stack, pending work" "$(gz kept)" '["slice/inflight: checked out in a worktree (a slice in flight)","slice/online: stack online is running","slice/ready: pending work: slice: r1 | slice: r2"]'
+check "stale stacks are the non-running rows" "$(gz stale)" '["idle (exited)"]'
+# The fail-open this op closes: a `list` whose STATE column moved parses to zero rows, which is
+# indistinguishable from "nothing is running". `slice/reorder` is reaped with the good table above, so
+# only the moved-table rule can keep it - and it must, because its stack may in fact be up.
+cat > "$ROOT/stack.sh" <<'STACK'
+#!/usr/bin/env bash
+cat <<'LIST'
+SLICE              STATE      BRANCH                       BOTS  AGE
+reorder            running    slice/reorder                3     2h
+LIST
+STACK
+chmod +x "$ROOT/stack.sh"
+g prune --root "$ROOT" --json > "$FIX/out.json"; rc=$?
+check "prune still exits 0 on a moved table" "$rc" "0"
+check "a moved STATE column reaps nothing" "$(gz prunable)" '[]'
+check "the moved table is flagged" "$(gz stackSuspect)" "true"
+"$BUN" -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit((p.branches||[]).length>0&&(p.branches||[]).every(b=>b.verdict==="keep")?0:1)' "$FIX/out.json" \
+  && ok "every branch is kept while the registry is unreadable" || bad "every branch is kept while the registry is unreadable ($(gz kept))"
+has "the moved STATE column is warned about" "STATE column"
+rm -f "$ROOT/stack.sh"
+# A `list` that cannot run at all is the same unknown, and must not prune either (it would otherwise
+# look exactly like "no stack is running").
+g prune --root "$ROOT" --json > "$FIX/out.json"; rc=$?
+check "prune exits 0 with no stack.sh at all" "$rc" "0"
+check "a failed registry reaps nothing" "$(gz prunable)" '[]'
+"$BUN" -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit(typeof p.stackError==="string"&&/list failed/.test(p.registryUnknown||"")&&(p.branches||[]).every(b=>b.verdict==="keep")?0:1)' "$FIX/out.json" \
+  && ok "the failed registry is named and every branch is kept" || bad "the failed registry is named and every branch is kept ($(gz registryUnknown))"
+has "the failed registry is warned about" "list failed"
 
 echo
 echo "=== $pass passed, $fail failed (fixture $FIX) ==="

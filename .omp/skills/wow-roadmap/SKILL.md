@@ -16,6 +16,7 @@ tools/roadmap/roadmap search lfg              # regex over key/id/what/delivered
 tools/roadmap/roadmap ids                     # key, id, lifecycle - one line each, ~18 B a row
 tools/roadmap/roadmap show 234-first-half     # one record by key/id/number
 tools/roadmap/roadmap done 260 --evidence "…" --artifact "patch 0253" --verified yes
+tools/roadmap/roadmap record 234 --lifecycle partial --note "in review"   # edit ONE record's fields
 tools/roadmap/roadmap check                   # master + rendered regions; exit 1 = findings
 tools/roadmap/roadmap render                  # rewrite the sentinel regions
 tools/roadmap/roadmap next-id                 # next free item number
@@ -52,7 +53,8 @@ a separate axis. Region is derived: `deferred → deferred`, `open|partial|block
 | only some columns | `roadmap list`/`show` `--fields a,b,c` (`--brief` = the four short columns) |
 | one item in full | `roadmap show <key>` |
 | retire an item | `roadmap done <key> --evidence "verbatim excerpt"` — removes it from the open index and appends it to the delivered index, then re-renders and re-checks. `--evidence` and a date are required |
-| add an item | append a record to `roadmap/items.jsonl` with a free `key`, `rank = max(region)+10`, then `roadmap render` |
+| add an item | no CLI verb creates one: append a JSON record to `roadmap/items.jsonl` with a free `key` and `rank = max(region)+10`, then `roadmap render` |
+| edit an existing item | `roadmap record <key> --lifecycle <l> --rank N --note "…"` (the `wow_roadmap` tool's `record`) — sets only the named fields, then re-renders and re-checks; it refuses when nothing matches or a change would add findings |
 | edit prose / decision blocks | free — they are outside the sentinels |
 | before committing a roadmap change | `roadmap check` (exit 1 = fix it) |
 

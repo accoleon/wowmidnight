@@ -100,6 +100,17 @@
  *     (stale ids, duplicate names, changed applied files, orphaned rows, archived-changed counts),
  *     and the commands that produced them.
  *
+ *   prune        [--json]
+ *     Which `slice/*` branches are delivered and may be deleted, which are in flight, and which
+ *     registered stacks are down. A branch is PRUNABLE when it is not checked out in a worktree, no
+ *     stack the registry calls running owns it, and every commit `git cherry -v bots <branch>` marks
+ *     `+` has its subject in `bots`' own log (the integration rewrites shas, so subject containment,
+ *     not patch-id equality, is the signal - exactly what `wow_prune_slices` documents). READ-ONLY:
+ *     the `git branch -D` stays in that tool, which re-runs this snapshot from `guards prune --json`
+ *     immediately before it deletes. `./stack.sh list` whose STATE column is not where it was is
+ *     treated as an unreadable registry and EVERY branch is kept (failing closed instead of deleting a
+ *     branch whose stack is still up).
+ *
  * Exit codes: 0 = ok, 1 = blocked (only the strict forms - `--check`/`--targets`; a plain report always
  * exits 0 and states its verdict), 2 = usage error, 3 = environment error (no checkout).
  *
@@ -148,6 +159,7 @@ const DEFAULTS = {
   slicePrefix: "slice/",
   maxSubjects: 12,
   maxBranches: 20,
+  maxPruneListed: 12,
   maxMissingKeys: 40,
 };
 
@@ -306,6 +318,23 @@ export function cherriesFrom(out) {
     pending: pending.length,
     subjects: pending.map((l) => l.split(/\s+/).slice(2).join(" ").trim()),
   };
+}
+
+/**
+ * Is `./stack.sh list`'s table the shape `stackRowsFrom` reads - SLICE BRANCH STATE …? `stackRowsFrom`
+ * only trusts a row whose THIRD column is a known state, so a table whose STATE column moved parses to
+ * zero rows - indistinguishable from "no stack is running" - and a prune driven by it would delete a
+ * branch whose stack is still up (the fail-open `wow_prune_slices`' own `cols[2] === "running"` had, and
+ * this module inherits). `cmd_list` always prints its header first, so a non-empty output whose header is
+ * not that table, or that carries STATE anywhere but third, is treated as UNKNOWN and the prune side
+ * keeps every branch. An empty output is NOT suspect (a failed `list` is reported through its exit code).
+ */
+export function stackTableSuspect(out) {
+  const header = lines(out)[0];
+  if (!header) return false;
+  const cols = header.trim().split(/\s+/).map((c) => c.toUpperCase());
+  if (!cols.includes("SLICE") || !cols.includes("STATE")) return true;
+  return cols.indexOf("STATE") !== 2;
 }
 
 /** Which keys the code reads are unset in the live conf (the `Missing name …` WARN trap). */
@@ -752,6 +781,113 @@ export function renderIntegration(d, guards, { diagnostics = false, targets = nu
       : `verdict  : ok - ${ready.length} ready branch(es); the bundle contains ${cfg.upstream}; ${liveStrays.length ? `${liveStrays.length} live-surface stray write(s)` : "no live-surface strays"}`,
   );
   for (const w of guards.warnings) out.push(`warning  : ${w}`);
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// prune snapshot: which `slice/*` branches are delivered, and which stacks nobody owns
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Classify every `slice/*` branch with the workflow's own prunability test (the one `wow_prune_slices`
+ * documents): a branch is PRUNABLE when it is not checked out in a worktree, no stack the registry calls
+ * running owns it, and every commit `git cherry -v bots <branch>` marks `+` has its subject in `bots`'s
+ * own log. Read-only - the delete stays in the tool, which re-runs this immediately before it acts.
+ */
+export async function pruneSnapshot(runner) {
+  const cfg = runner.cfg;
+  // The subjects `bots` carries: the integration rewrites a slice commit's sha (and can amend it), so
+  // the subject is the stable thing to test a kept branch against.
+  const botsLog = runner.gitc(["log", "--format=%s", cfg.branch]);
+  if (botsLog.code !== 0)
+    return { error: `cannot read \`${cfg.branch}\` (${botsLog.err || botsLog.code})`, snapshot: null };
+  const botsSubjects = new Set(lines(botsLog.out));
+
+  const worktrees = worktreesFrom(runner.gitc(["worktree", "list", "--porcelain"]).out);
+
+  const list = runner.run(cfg.stackSh, ["list"]);
+  const stackRows = stackRowsFrom(list.out);
+  const stackError = list.code === 0 ? null : list.err || `${cfg.stackSh} list exited ${list.code}`;
+  // Fail closed: a `list` that failed, or whose table moved, is a registry that cannot be read - and an
+  // unreadable registry parses to zero rows, indistinguishable from "no stack is running". Keep every
+  // branch rather than delete one whose stack may still be up.
+  const stackSuspect = stackTableSuspect(list.out);
+  const registryUnknown = stackError
+    ? `${cfg.stackSh} list failed (${stackError})`
+    : stackSuspect
+      ? `${cfg.stackSh} list's STATE column is not where this module reads it`
+      : null;
+
+  const names = lines(runner.gitc(["branch", "--list", `${cfg.slicePrefix}*`]).out)
+    .map((raw) => raw.replace(/^[*+]\s*/, "").trim())
+    .filter(Boolean);
+  // The same `git cherry -v` per branch as `integrationSnapshot`, and the same bounded fan-out (each call
+  // buffers a whole divergence in memory - see `cherryConcurrency`).
+  const cherries = await mapPool(names, cherryConcurrency(), async (name) =>
+    cherriesFrom((await runner.gitcAsync(["cherry", "-v", cfg.branch, name])).out),
+  );
+
+  const branches = [];
+  for (const [i, name] of names.entries()) {
+    const short = name.startsWith(cfg.slicePrefix) ? name.slice(cfg.slicePrefix.length) : name;
+    const worktree = worktrees.get(name) ?? null;
+    const row =
+      stackRows.find((r) => r.branch === name) ?? stackRows.find((r) => r.slice === short) ?? null;
+    const running = row?.state === "running";
+    const cherry = cherries[i];
+    const missing = cherry.subjects.filter((subject) => !botsSubjects.has(subject));
+
+    let why = "";
+    if (worktree) why = "checked out in a worktree (a slice in flight)";
+    else if (running) why = `stack ${row.slice} is running`;
+    else if (registryUnknown) why = `${registryUnknown} - failing closed`;
+    else if (missing.length) why = `pending work: ${missing.slice(0, 2).join(" | ")}`;
+
+    branches.push({
+      name,
+      short,
+      worktree,
+      stack: row ? row.slice : null,
+      pending: cherry.pending,
+      subjects: cherry.subjects,
+      missing: missing.length,
+      verdict: why ? "keep" : "prune",
+      why,
+    });
+  }
+
+  const prunable = branches.filter((b) => b.verdict === "prune");
+  const kept = branches.filter((b) => b.verdict === "keep");
+  // Stacks nobody owns: reported, never removed here (an exited container still holds its datadir).
+  const stale = stackRows.filter((r) => r.state !== "running").map((r) => `${r.slice} (${r.state})`);
+
+  return {
+    error: null,
+    snapshot: { branches, prunable, kept, stale, stackRows, stackError, stackSuspect, registryUnknown },
+  };
+}
+
+export function renderPrune(d, cfg = DEFAULTS) {
+  const out = [
+    `${d.branches.length} slice branch(es): ${d.prunable.length} prunable, ${d.kept.length} kept`,
+  ];
+  for (const b of d.prunable.slice(0, cfg.maxPruneListed))
+    out.push(
+      `  prune  ${b.name}${b.pending ? ` (${b.pending} commit(s), all subjects in ${cfg.branch})` : ` (patch-id-identical to ${cfg.branch})`}`,
+    );
+  if (d.prunable.length > cfg.maxPruneListed)
+    out.push(`  ... and ${d.prunable.length - cfg.maxPruneListed} more`);
+  for (const b of d.kept) out.push(`  keep   ${b.name}: ${b.why}`);
+  out.push(
+    "",
+    d.stackError
+      ? `stacks: ${cfg.stackSh} list failed (${d.stackError}) - every slice branch is kept`
+      : d.stackSuspect
+        ? `stacks: ${cfg.stackSh} list's STATE column is not where it was - every slice branch is kept`
+        : d.stale.length
+          ? `stacks not running (${cfg.stackSh} rm <name> reaps one): ${d.stale.join(", ")}`
+          : "no registered stack is down",
+  );
   return out;
 }
 
@@ -1343,10 +1479,11 @@ export function renderPromotion(d, guards, { diagnostics = false } = {}) {
 // CLI
 // ---------------------------------------------------------------------------------------------
 
-const USAGE = `usage: bun framework/lib/guards.mjs <check|integration|promotion> [flags]
+const USAGE = `usage: bun framework/lib/guards.mjs <check|integration|prune|promotion> [flags]
 
   check        [--ref REF] [--of bundle|branch] [--rebase] [--json] [--diagnostics]
   integration  [--check|--targets] [--branches a,b] [--json] [--diagnostics]
+  prune        [--json]
   promotion    [--check] [--json] [--diagnostics]
 
   --root DIR   run against DIR instead of the cwd (fixture tests, worktrees)
@@ -1358,7 +1495,7 @@ function parseArgs(argv) {
   const opts = { op: null, json: false, diagnostics: false, check: false, targets: false, quiet: false, rebase: false, ref: null, of: null, root: null, branches: [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === "check" || a === "integration" || a === "promotion") opts.op = a;
+    if (a === "check" || a === "integration" || a === "prune" || a === "promotion") opts.op = a;
     else if (a === "--json") opts.json = true;
     else if (a === "--diagnostics") opts.diagnostics = true;
     else if (a === "--check") opts.check = true;
@@ -1538,6 +1675,39 @@ async function main(argv) {
     );
   }
 
+  if (opts.op === "prune") {
+    const gathered = await pruneSnapshot(runner);
+    if (gathered.error) {
+      process.stderr.write(`guards: ${gathered.error}\n`);
+      return 3;
+    }
+    const d = gathered.snapshot;
+    const warnings = d.registryUnknown
+      ? [`${d.registryUnknown} - refusing to call any slice branch prunable (fail closed)`]
+      : [];
+    // Read-only: a plain report, so it always exits 0 (the only strict forms are `--check`/`--targets`).
+    const text = renderPrune(d);
+    return emit(
+      {
+        op: "prune",
+        verdict: "ok",
+        blockers: [],
+        warnings,
+        branches: d.branches,
+        prunable: d.prunable.map((b) => b.name),
+        kept: d.kept.map((b) => `${b.name}: ${b.why}`),
+        stale: d.stale,
+        stackRows: d.stackRows,
+        stackError: d.stackError,
+        stackSuspect: d.stackSuspect,
+        registryUnknown: d.registryUnknown,
+        commands: runner.commands,
+      },
+      text,
+      0,
+    );
+  }
+
   if (opts.op === "promotion") {
     const gathered = await promotionSnapshot(runner);
     if (gathered.error) {
@@ -1610,4 +1780,4 @@ if (invokedAsProgram()) {
   process.exitCode = await main(process.argv.slice(2));
 }
 
-export default { main, DEFAULTS, frameworkCheck, integrationSnapshot, promotionSnapshot, integrationGuards, promotionGuards, renderIntegration, renderPromotion, renderFrameworkCheck };
+export default { main, DEFAULTS, frameworkCheck, integrationSnapshot, pruneSnapshot, promotionSnapshot, integrationGuards, promotionGuards, renderIntegration, renderPrune, renderPromotion, renderFrameworkCheck };

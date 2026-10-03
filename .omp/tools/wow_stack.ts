@@ -32,8 +32,9 @@ const factory: CustomToolFactory = (pi) => ({
     "stack (read-only; never build/deploy there), `template` re-snapshots the slice DB template " +
     "and quiesces the live stack ~20 s (only when asked). Slices are portless and isolated; the " +
     "client side is the `wow_client` tool.",
-  // discoverable: only the slice agent's tool list pulls it in, so its schema stays out of every
-  // other prompt (same reasoning as wow_db2).
+  // discoverable, but inlined into the main session's prompt via `tools.xdevInlineDevices` (with
+  // wow_live) - the two main-session workhorses; other agents reach it through the `xd://` catalog,
+  // and the slice agent names it in its own tool list.
   loadMode: "discoverable",
   parameters: pi.zod.object({
     op: pi.zod
@@ -68,8 +69,26 @@ const factory: CustomToolFactory = (pi) => ({
         "new: with withClient, launch the slice's client in this same call instead of a second " +
           "`./client.sh <slice> launch`; explicit, so it always launches",
       ),
-    // build
-    force: pi.zod.boolean().optional().describe("build: rebuild even with no source change"),
+    reuse: pi.zod
+      .boolean()
+      .optional()
+      .describe(
+        "new: when the slice branch already exists with work not yet in `bots` (a `rm` left it), " +
+          "attach the new worktree to that branch instead of dying - the default, accepted for symmetry with fresh",
+      ),
+    fresh: pi.zod
+      .boolean()
+      .optional()
+      .describe("new: the opposite of reuse - die instead of reusing an un-integrated branch"),
+    noSweep: pi.zod
+      .boolean()
+      .optional()
+      .describe("new: skip the pre-create sweep of stacks older than STACK_STALE_HOURS (default 3)"),
+    // build; `force` is shared with `rm`, where it discards a dirty worktree's uncommitted work
+    force: pi.zod
+      .boolean()
+      .optional()
+      .describe("build: rebuild even with no source change; rm: discard a dirty worktree's uncommitted work"),
     buildOnly: pi.zod.boolean().optional().describe("build: stop after the build (no deploy/restart)"),
     noRestart: pi.zod.boolean().optional().describe("build: deploy but do not restart the container"),
     sqlOnly: pi.zod.boolean().optional().describe("build: only sql/ changed - apply migrations and restart"),
@@ -122,6 +141,7 @@ const factory: CustomToolFactory = (pi) => ({
         "rm: also delete the slice branch when its work never reached `bots` (normally it is kept - the " +
           "slice's work is the point). This is the only form that discards un-integrated commits.",
       ),
+    all: pi.zod.boolean().optional().describe("rm: every registered stack + orphan dirs"),
     staleHours: pi.zod
       .number()
       .optional()
@@ -135,7 +155,13 @@ const factory: CustomToolFactory = (pi) => ({
   async execute(toolCallId, params, _onUpdate, _ctx, signal) {
     const op = params.op;
     const slice = params.slice;
-    if (op !== "list" && op !== "live" && op !== "template" && !slice && !(op === "rm" && params.staleHours != null)) {
+    if (
+      op !== "list" &&
+      op !== "live" &&
+      op !== "template" &&
+      !slice &&
+      !(op === "rm" && (params.staleHours != null || params.all))
+    ) {
       throw new Error(`wow_stack ${op} needs a slice name (use op 'list')`);
     }
 
@@ -168,6 +194,9 @@ const factory: CustomToolFactory = (pi) => ({
         if (params.withClient) argv.push("--with-client");
         if (params.noWait) argv.push("--no-wait");
         if (params.launch) argv.push("--launch");
+        if (params.reuse) argv.push("--reuse");
+        if (params.fresh) argv.push("--fresh");
+        if (params.noSweep) argv.push("--no-sweep");
         res = await run("./stack.sh", argv);
         break;
       }
@@ -194,11 +223,17 @@ const factory: CustomToolFactory = (pi) => ({
         const argv = ["rm"];
         if (params.staleHours != null) {
           argv.push("--stale", String(params.staleHours));
+        } else if (params.all) {
+          argv.push("--all");
+          if (params.keepBranch) argv.push("--keep-branch");
+          if (params.keepDb) argv.push("--keep-db");
+          if (params.force) argv.push("--force");
         } else {
           argv.push(slice!);
           if (params.keepBranch) argv.push("--keep-branch");
           if (params.keepDb) argv.push("--keep-db");
           if (params.dropBranch) argv.push("--drop-branch");
+          if (params.force) argv.push("--force");
         }
         res = await run("./stack.sh", argv);
         break;

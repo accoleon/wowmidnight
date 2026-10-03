@@ -127,6 +127,9 @@ const routes: Array<[string, string, string]> = [
   ["/roadmap --status closed is list", "--status closed", "list --status closed"],
   ["/roadmap search lfg", "search lfg", "search lfg"],
   ["/roadmap done 234 --evidence x", "done 234 --evidence x", "done 234 --evidence x"],
+  ["/roadmap record 234 --rank 5 passes through (not show)", "record 234 --rank 5", "record 234 --rank 5"],
+  ["/roadmap import-legacy passes through", "import-legacy", "import-legacy"],
+  ["/roadmap nosuchverb 7 falls back to show", "nosuchverb 7", "show nosuchverb 7"],
 ];
 for (const [name, args, expected] of routes) {
   if (!commandHandler) break;

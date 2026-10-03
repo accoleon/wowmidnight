@@ -50,9 +50,9 @@ const factory: CustomToolFactory = (pi) => ({
     "`tools/stack/readiness.sh`, then report the bots online; use it after any live restart instead of " +
     "a hand-rolled `for i in $(seq …); do … sleep` loop). It never builds, deploys or restarts: " +
     "`framework/work.sh promote` is the only path that changes the live binaries.",
-  // discoverable, like the other project tools: the schema stays out of every prompt and the tool is
-  // reached through the `xd://` catalog (or inlined for the main session via
-  // `tools.xdevInlineDevices`, where it replaces ~15% of that session's bash).
+  // discoverable, but inlined into the main session's system prompt via `tools.xdevInlineDevices`
+  // (where it replaces ~15% of that session's bash); every other session reaches it through the
+  // `xd://` catalog.
   loadMode: "discoverable",
   parameters: pi.zod.object({
     op: pi.zod.enum(["db", "console", "logs", "ready"]).describe("what to do on the live stack"),

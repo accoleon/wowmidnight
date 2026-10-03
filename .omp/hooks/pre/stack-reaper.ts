@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { HookAPI } from "@oh-my-pi/pi-coding-agent/extensibility/hooks";
@@ -19,6 +19,9 @@ import type { HookAPI } from "@oh-my-pi/pi-coding-agent/extensibility/hooks";
  *
  * It fails open and quiet: it speaks only when it actually reaped something, because a reaper that
  * blocks a session start, or that reports every time it does nothing, is worse than the leftovers.
+ * The sweep is therefore detached (a `session_start` handler that awaited it could stall a session
+ * for the full `TIMEOUT_MS`): the start returns at once and the report is delivered, from the
+ * background, only if and when the sweep actually reaped something.
  */
 
 /** Far beyond the 50-minute slice cap; see the header. */
@@ -26,35 +29,58 @@ const STALE_HOURS = "2";
 /** A reap is a worktree, a 5.5 GiB datadir and three containers (~4.4 s each); bounded, not tight. */
 const TIMEOUT_MS = 180_000;
 
-/** Run the sweep; resolve its report only when it actually reaped something. */
-function sweep(cwd: string): Promise<string | undefined> {
-  const { promise, resolve } = Promise.withResolvers<string | undefined>();
-  execFile(
-    "bash",
-    ["-lc", `./stack.sh rm --stale ${STALE_HOURS}`],
-    { cwd, timeout: TIMEOUT_MS, maxBuffer: 1 << 20 },
-    (err, stdout, stderr) => {
-      const out = `${stdout}${stderr}`.trim();
-      if (err !== null || out.length === 0) return resolve(undefined);
+/**
+ * Fire the sweep detached and return immediately. `stack.sh rm --stale` removes a worktree, a 5.5 GiB
+ * reflinked datadir and three containers per stack, so it can run for minutes; the child is unref'd,
+ * its output is collected in the background and the report is sent only when the sweep reaped
+ * something. The kill timer is the only bound on a sweep that hangs (`-lc` + detached keeps it alive
+ * past this session if it must).
+ */
+function sweepDetached(cwd: string, pi: HookAPI): void {
+  const child = spawn("bash", ["-lc", `./stack.sh rm --stale ${STALE_HOURS}`], {
+    cwd,
+    detached: true,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  const chunks: string[] = [];
+  child.stdout?.on("data", (chunk: unknown) => chunks.push(String(chunk)));
+  child.stderr?.on("data", (chunk: unknown) => chunks.push(String(chunk)));
+  const timer = setTimeout(() => {
+    try {
+      child.kill("SIGKILL");
+    } catch {
+      // The sweep already exited; nothing left to bound.
+    }
+  }, TIMEOUT_MS);
+  timer.unref?.();
+  const report = () => {
+    clearTimeout(timer);
+    try {
+      const out = chunks.join("").trim();
+      if (out.length === 0) return;
       const reaped = /reaped\s+(\d+)/.exec(out);
-      resolve(reaped !== null && reaped[1] !== "0" ? out : undefined);
-    },
-  );
-  return promise;
+      if (reaped === null || reaped[1] === "0") return;
+      pi.logger?.info?.(`stack-reaper: ${out.replace(/\n+/g, " | ")}`);
+      // Idle delivery appends without starting a turn; `display` renders it straight away.
+      pi.sendMessage({ customType: "stack-reaper", content: out, display: true });
+    } catch {
+      // Fail open: a report that cannot be delivered must never surface as an error.
+    }
+  };
+  child.on("close", report);
+  child.on("error", () => clearTimeout(timer));
+  child.unref();
 }
 
 export default function hook(pi: HookAPI): void {
-  pi.on("session_start", async () => {
+  // Deliberately synchronous: the sweep is detached, so a session start never waits on it.
+  pi.on("session_start", () => {
     try {
       const cwd = process.cwd();
       // The hook is project-scoped, but it is loaded by path resolution: stay inert anywhere that is
       // not this repository.
       if (!existsSync(join(cwd, "stack.sh"))) return;
-      const report = await sweep(cwd);
-      if (report === undefined) return;
-      pi.logger?.info?.(`stack-reaper: ${report.replace(/\n+/g, " | ")}`);
-      // Idle delivery appends without starting a turn; `display` renders it straight away.
-      pi.sendMessage({ customType: "stack-reaper", content: report, display: true });
+      sweepDetached(cwd, pi);
     } catch {
       // Fail open: a sweep that cannot run must never keep a session from starting.
     }
