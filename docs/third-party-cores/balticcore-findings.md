@@ -123,6 +123,11 @@ fork columns (`ForceDontShowChoicesAsList`, `RTComment`) are C++ features, not d
 > (archived, never applied by the updater) — our `bots` branch prunes `sql/old`, which is why the
 > working-tree grep missed them. "Not portable" still holds: nothing the updater applies creates those
 > columns/tables, and our core has no reader for them.
+> (3) The map labels in §4.1 are heuristic guesses; four are wrong, per the client's `Map.db2`:
+> **2444 = Dragon Isles** (Dragonflight, `ExpansionID 9`), not Isle of Dorn; **2222 = The Shadowlands**
+> (SL), not Argus; **1643 = Kul Tiras** (BfA), not Tiragarde Sound; **1220 = Broken Isles** (Legion), not
+> Suramar. 1116 = Draenor, 870 = Pandaria, 2601 = Khaz Algar, 2552 = Khaz Algar (Surface), 1642 = Zandalar
+> are right. The deltas themselves stand.
 
 **Content: the same current-build template rows, plus a much larger spawn layer.**
 The template tables carry our schema (no column diff) and comparable counts — `creature_template`

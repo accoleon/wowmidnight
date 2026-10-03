@@ -33,10 +33,15 @@ with homepage `http://www.trinitycore.org /BalticCore: Discord was hacked and de
 - Reachable from `master`: **0 commits authored by coreretail6**, and 0 *non-merge* commits by them anywhere
   in the repo; every fork-side commit is a GitHub "Sync fork" merge (*"Merge branch 'TrinityCore:master' into
   master"*).
-- The only content-bearing non-upstream series in the whole repo is a third-party PR branch — **Advanced
-  Flying** (Traesh, PR 30199, 12 non-merge commits) — merged into the fork's `master` in **Oct 2024**, and
-  **not in `master` today** (reachable only from the `LoreWalkerTDB1105` tag). So the fork once carried a
-  feature and later dropped it; the current `master` is pure upstream.
+- The only non-upstream *commits* in the whole repo are a 2024 lineage reachable solely from the
+  `LoreWalkerTDB1105` tag (12 non-merge commits: Traesh's PR-30199 **Advanced Flying** implementation, a
+  separate `spell_advanced_flying.cpp`) that the fork merged in Oct 2024 and that is not an ancestor of
+  today's `master`. That is a **duplicate lineage, not a dropped fork feature**: advanced flying *is* in
+  the current `master` as upstream's own implementation (`git grep -c ADV_FLY` over `src/` gives identical
+  counts in fork `master` and our upstream `origin/master`; `SPELL_AURA_ADV_FLYING = 446` at
+  `SpellAuraDefines.h:533`), and the PR's file exists in neither. `[INFERENCE]` the fork's `master` was
+  eventually reset onto upstream, orphaning the older lineage. The decisive fact remains the hash identity;
+  symbol/filename greps are not needed to settle it.
 
 So "the coreretail6 fork of trinitycore master" is trinitycore master — no fork code. The repo adds **tags**
 and **release assets**, not source.
@@ -110,6 +115,93 @@ lines **inside `world.sql`** (verified). They are TDB payload, *not* fork C++.
 
 ---
 
+## 3.1 Mining the TDB itself (loaded 2026-10-03)
+
+The release's `world.sql` (957 MB) and `hotfixes.sql` (365 MB) were loaded into a throwaway `mysql:8.2`
+(§4) and compared with the live `wowmidnight-db` (TDB **1210.26091**). Both sides are at
+`VerifiedBuild 69497`.
+
+**Headline deltas — the mine is a spawn/content DB, not a quest DB:**
+
+| table | mine | live | delta |
+|---|---:|---:|---:|
+| `creature` | 694 400 | 262 654 | **+431 746** |
+| `gameobject` | 197 116 | 103 960 | +93 156 |
+| `smart_scripts` | 802 049 | 55 319 | +746 730 |
+| `creature_loot_template` | 3 084 290 | 311 417 | +2 772 873 |
+| `gameobject_loot_template` | 124 437 | 18 793 | +105 644 |
+| `npc_vendor` | 170 098 | 49 887 | +120 211 |
+| `conditions` | 30 058 | 17 417 | +12 641 |
+| `creature_queststarter` | 27 785 | 12 815 | +14 970 |
+| `creature_template` | 231 125 | 227 633 | +3 492 (old-build rows) |
+| `quest_template` | 48 848 | 48 464 | +384 |
+| `quest_template_addon` | 104 806 | 15 616 | +89 190 (fan-out, not content) |
+
+**The live DB is not trimmed — the surplus is genuinely private.** The official dump
+(`tdb/TDB_full_world_1210.26091_2026_09_09.sql`) holds **262 623** `creature` rows; live has 262 654
+(TDB + our 31 fixes). The mine's 694 400 therefore is its author's own aggregation, not a restoration of
+anything our import step dropped.
+
+**Guid space (the mechanical obstacle).** 284 922 rows are ≥ 1e8 (max guid **3 000 234 513**); 409 478 are
+below 1e8, of which **231 943 share a guid with ours** — a naive import collides, so every low-guid row
+needs a fresh guid. The ≥ 1e8 subset never collides (our max is 99 000 001) but is off-convention (TDB's
+space ends at 99 000 000).
+
+**Templates.** The mine's spawns reference 79 713 distinct `creature_template` entries (ours: 28 979).
+Only **442** of them have no `creature_template` row in our DB, so a spawn port is overwhelmingly
+"place templates we already have" — 51 561 of the mine's spawned entries exist in our DB and are simply
+never placed.
+
+**Where it is dense** (names from the client's `Map.db2`, not from guessing):
+
+| map | name (expansion) | mine | live | delta |
+|---|---|---:|---:|---:|
+| 2444 | **Dragon Isles** (DF) | 38 634 | 2 837 | +35 797 |
+| 1116 | Draenor (WoD) | 46 626 | 1 361 | +45 265 |
+| 2222 | The Shadowlands (SL) | 45 185 | 893 | +44 292 |
+| 870 | Pandaria (MoP) | 36 842 | ≲559 | ≈+36 300 |
+| 1642 | Zandalar (BfA) | 33 599 | 3 | +33 596 |
+| 1643 | Kul Tiras (BfA) | 35 836 | 2 595 | +33 241 |
+| 1220 | Broken Isles (Legion) | 33 189 | 868 | +32 321 |
+| 2601 | Khaz Algar (TWW) | 12 146 | 43 | +12 103 |
+| 2548 | (TWW-era) | 7 345 | 0 | +7 345 |
+| 2552 | Khaz Algar, Surface (TWW) | 5 800 | 3 153 | +2 647 |
+| 2454 | (TWW-era) | 4 321 | 347 | +3 974 |
+| 2570 | (TWW-era) | 3 294 | 49 | +3 245 |
+
+**A port's real footprint is not just the spawn rows** — the entry-level tables are global, so porting
+them changes every existing spawn of that entry too. Measured for the collision-free (≥ 1e8) subset:
+
+| zone | spawns | templates | `creature_addon` | `smart_scripts` (by entry) | `creature_loot` (by entry) | `creature_queststarter` | `npc_vendor` |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 2444 Dragon Isles | 38 248 | 5 229 | 4 390 | 10 877 | 72 107 | 918 | 4 708 |
+| 2601 Khaz Algar | 12 132 | 1 888 | 66 | 1 079 | 39 184 | 627 | 1 529 |
+
+**Provenance caveat.** 229 004 of the 284 922 high-guid rows carry `VerifiedBuild = 0` (ours: 189 980 of
+262 654 are also 0, so that alone is not proof of bad data — but it is consistent with a machine import).
+Positions have never been checked against build 69933.
+
+**Note.** `balticcore-findings.md` identified its maps "by their top creatures"; four of those labels are
+wrong and are corrected here from the client's `Map.db2`: 2444 = Dragon Isles (not Isle of Dorn),
+2222 = The Shadowlands (not Argus), 1643 = Kul Tiras (not Tiragarde Sound), 1220 = Broken Isles (not
+Suramar).
+
+### Next steps (recommendation)
+
+1. **Do not bulk-import.** 431 k spawns of unknown provenance plus 2.8 M loot rows would rewrite our
+   world DB and cannot be validated by reading.
+2. **Pilot: spawns + `creature_addon` only, one zone, high-guid subset** — 2444 Dragon Isles (38 248 rows,
+   collision-free, no entry-level tables touched, so nothing existing changes behaviour). Ship it as a
+   `local_sql_fixes/world/` migration (new id from `tools/sql-migration next`) and let a `wow_slice` stack
+   own the acceptance run: spawns visible in-client, `DBErrors.log` clean, no guid collisions with our
+   low-guid space. If the zone reads correctly, extend to 2601 Khaz Algar; only then consider the
+   entry-level tables (scripts/loot/vendors), which need a per-entry diff first.
+3. **Skip `hotfixes.sql` and the quest tables.** The hotfix dump is 16 client builds of accumulation
+   (identical counts at 69497, see `balticcore-findings.md` §4.2); `quest_template` is +384 rows and
+   `quest_template_addon` is a legacy fan-out.
+
+---
+
 ## 4. Re-mine recipe
 
 ```bash
@@ -130,6 +222,18 @@ curl -sSL -o LoreWalkerTDB.rar \
   https://github.com/coreretail6/TrinityCore/releases/download/RetailCoreTDP1207/LoreWalkerTDB.rar
 7z l LoreWalkerTDB.rar                                   # world.sql / hotfixes.sql / *_trigger_events.sql / README.txt
 7z e -so LoreWalkerTDB.rar LoreWalkerTDB/world.sql | grep -a -m1 -E 'INSERT INTO .version.'
+
+# load the dump for mining (mysql:8.2 = the version in the dump's header)
+7z x -y -oLoreWalkerTDB LoreWalkerTDB.rar
+docker run -d --name lorewalker-mysql -e MYSQL_ROOT_PASSWORD=x -p 127.0.0.1:33124:3306 mysql:8.2 \
+  --skip-log-bin --lower-case-table-names=1 --max-allowed-packet=1G --skip-ssl --mysqlx=0 --innodb-buffer-pool-size=1G
+docker exec -i lorewalker-mysql mysql -uroot -px -e 'CREATE DATABASE world; CREATE DATABASE hotfixes;'
+docker exec -i lorewalker-mysql mysql -uroot -px --max_allowed_packet=1G world    < LoreWalkerTDB/world.sql
+docker exec -i lorewalker-mysql mysql -uroot -px --max_allowed_packet=1G hotfixes < LoreWalkerTDB/hotfixes.sql
+
+# compare against the live DB (read-only; creds/port from configs/worldserver.conf)
+docker exec wowmidnight-db mysql -utrinity -ptrinity -N -B -e \
+  'select map, count(*), sum(guid>=100000000) from world.creature group by 1 order by 2 desc'
 
 # binary provenance: which source tree built the repack's worldserver.exe?
 strings -n 6 BalticCore-12.1.0.69587/worldserver.pdb \
