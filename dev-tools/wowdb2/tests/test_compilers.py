@@ -87,7 +87,7 @@ class CompilerRunTest(unittest.TestCase):
             self.assertTrue(os.path.isfile(os.path.join(out, "rotations.json")))
             with open(sql_path) as handle:
                 sql = handle.read()
-            for spec in ("(72, 0, 6552", "(71, 0, 6552", "(100013, 0, 357208"):
+            for spec in ("'native', 72, 0, 6552", "'native', 71, 0, 6552", "'native', 100013, 0, 357208"):
                 self.assertIn(spec, sql)
             self.assertIn("compiled 12 class baseline rotation(s)", result.stdout)
 

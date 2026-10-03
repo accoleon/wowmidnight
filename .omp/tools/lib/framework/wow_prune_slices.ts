@@ -28,12 +28,7 @@
  */
 
 import type { CustomToolFactory } from "@oh-my-pi/pi-coding-agent";
-
-/// The shared implementation - the same file `framework/work.sh` runs. It is plain ESM with no omp
-/// imports, so it is invoked as a subprocess (bun) rather than imported: one implementation, two
-/// consumers, no module-resolution coupling to this sandbox.
-const GUARDS = "framework/lib/guards.mjs";
-const BUN = "bun";
+import { runGuards as guardsRun } from "./guards.ts";
 
 type PruneBranch = {
   name: string;
@@ -61,30 +56,7 @@ type GuardPayload = {
   commands?: string[];
 };
 
-type GuardsRun = { code: number; payload: GuardPayload | null; raw: string; err: string; error: string | null };
-
 const factory: CustomToolFactory = (pi) => {
-  async function runGuards(signal?: AbortSignal): Promise<GuardsRun> {
-    const r = await pi.exec(BUN, [GUARDS, "prune", "--json"], { cwd: pi.cwd, signal });
-    const raw = (r.stdout ?? "").trim();
-    const err = (r.stderr ?? "").trim();
-    if (!raw)
-      return {
-        code: r.code,
-        payload: null,
-        raw,
-        err,
-        error:
-          err ||
-          `${BUN} ${GUARDS} prune printed nothing (exit ${r.code}) - is bun installed and on PATH? (curl -fsSL https://bun.sh/install | bash)`,
-      };
-    try {
-      return { code: r.code, payload: JSON.parse(raw) as GuardPayload, raw, err, error: null };
-    } catch (e) {
-      return { code: r.code, payload: null, raw, err, error: `cannot parse the guards module's JSON output: ${e}` };
-    }
-  }
-
   async function git(args: string[], signal?: AbortSignal) {
     const r = await pi.exec("git", ["-C", "trinitycore", ...args], { cwd: pi.cwd, signal });
     return { code: r.code, out: (r.stdout || "").trimEnd(), err: (r.stderr || "").trim() };
@@ -113,7 +85,7 @@ const factory: CustomToolFactory = (pi) => {
 
       onUpdate?.({ content: [{ type: "text", text: `framework prune ${op}` }], details: { phase: "scan" } });
 
-      const g = await runGuards(signal);
+      const g = await guardsRun<GuardPayload>(pi, ["prune"], signal);
       if (!g.payload) {
         return {
           content: [{ type: "text", text: `framework prune: ${g.error}` }],

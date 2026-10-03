@@ -40,27 +40,10 @@ TREE="$TMP/tree"
 LOCAL="$TMP/local"
 LEDGER="$TMP/ledger.tsv"
 
-FAILED=0
-check() { # name expected actual
-    if [ "$2" = "$3" ]; then
-        printf 'PASS  %s\n' "$1"
-    else
-        printf 'FAIL  %s\n      expected: %s\n      actual  : %s\n' "$1" "$2" "$3" >&2
-        FAILED=1
-    fi
-}
-contains() { # name needle haystack
-    case "$3" in
-        *"$2"*) printf 'PASS  %s\n' "$1" ;;
-        *) printf 'FAIL  %s\n      missing: %s\n      in     : %s\n' "$1" "$2" "$3" >&2; FAILED=1 ;;
-    esac
-}
-absent() { # name needle haystack
-    case "$3" in
-        *"$2"*) printf 'FAIL  %s\n      unexpected: %s\n' "$1" "$2" >&2; FAILED=1 ;;
-        *) printf 'PASS  %s\n' "$1" ;;
-    esac
-}
+# check/contains/absent/exit_is and the FAILED counter: tools/tests/harness.sh. `run` below is
+# sql-migration's own (it fixes the tool and separates stderr) and redefines the harness default.
+# shellcheck source=tools/tests/harness.sh
+source "$HERE/../../tests/harness.sh"
 run() { # args... -> $RC (stdout) $OUT, (stderr) $ERR
     RC=0
     OUT="$("$TOOL" "$@" 2>"$TMP/stderr")" || RC=$?

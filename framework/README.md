@@ -6,7 +6,7 @@ framework**), kept as **two artifacts that must never drift apart**:
 |Artifact|Role|
 |---|---|
 |a committed, clean **`bots` revision** in `trinitycore/`|**The release authority.** A build always names one; nothing uncommitted is built or promoted.|
-|`framework/bots.bundle`|**The tracked export of that revision** — a *thin* git bundle (5.1 MB) of `origin/master..bots`, version-controlled so the revision can be distributed, fetched and recovered by anyone with this repo. `./framework/work.sh publish` refreshes it *and commits the refreshed file to this repo* (path-scoped, so no other staged path rides along; `publish --no-commit` / `BUNDLE_COMMIT=0` opts out); it is not what a build reads.|
+|`framework/bots.bundle`|**The tracked export of that revision** — a *thin* git bundle of `origin/master..bots`, version-controlled so the revision can be distributed, fetched and recovered by anyone with this repo. `./framework/work.sh publish` refreshes it *and commits the refreshed file to this repo* (path-scoped, so no other staged path rides along; `publish --no-commit` / `BUNDLE_COMMIT=0` opts out); it is not what a build reads.|
 
 A bare build therefore does **not** require a publish first: it selects an explicit committed `bots`
 revision. The bundle is the export/recovery artifact; `publish` re-exports it **and records the
@@ -77,7 +77,7 @@ this repo tracks lags behind.
 ```
 framework/
 ├── README.md          # this file
-├── work.sh            # branch workflow: start / status / check / rebase / publish / finish
+├── work.sh            # branch workflow: start / status / check / rebase / publish / integrate / promote / finish / log
 ├── lib/guards.mjs     # the ONE implementation of the workflow safeguards (bun, no omp imports)
 ├── tests/             # the fixture harnesses over guards.mjs + work.sh (see "The fixtures")
 ├── patch-map.tsv      # frozen map of the retired patch numbering (see below)
@@ -96,8 +96,8 @@ export without committing the re-export).
 three consumers run *it* rather than a copy:
 
 - the direct CLI (`./framework/work.sh check|integrate|publish|promote`),
-- the `.omp` agent tool `wow_framework` (`integration` / `promotion` ops are thin adapters that
-  run it as a subprocess and render its verdict),
+- the `.omp` agent tool `wow_framework` (the `integration` / `promotion` / `prune` ops are thin
+  adapters that run it as a subprocess and render its verdict),
 - a human or agent typing `bun framework/lib/guards.mjs <check|integration|promotion>`. The migration classes are delegated the same way: ids not newer than the newest applied row, duplicate filenames, edited applied files and orphaned rows are implemented once in `tools/sql-migration/wow-sql-migration`, and the promotion gate runs its `check --json` instead of re-scanning.
 
 It imports nothing from omp and never mutates anything: it reads, decides and
@@ -111,8 +111,9 @@ it writes. What it refuses, on both entry points:
 |tree|`trinitycore/` has uncommitted changes (the build and the merge read it)|
 |live surface|`configs/*.conf`, `docker-compose.yml`, `trinitycore/` or `local_sql_fixes/{world,characters}/` are dirty — every other stray is warned, not refused|
 |slice (integration)|a target branch is in flight (a worktree, a dirty worktree, or a running stack), already integrated (`git cherry` shows nothing ahead), stale (some commits already in `bots` by patch-id — cut before a rebase of `bots`, so a replay of `git rev-list bots..<branch>` would re-apply the old lineage; a blocker when named, a warning otherwise), or unknown|
-|conf|a config key the code reads is unset in `configs/worldserver.conf` (the `Missing name …` per-read WARN) — the scan prints the lines, never edits the file|
+|conf|a config key the code reads is unset in the live conf the worldserver mounts (`configs/worldserver.conf` or `configs/bots.d/bots.conf`; the `Missing name …` per-read WARN) — the scan prints the lines, never edits the file|
 |migrations|a `sql/updates/<db>/master` (or `sql/custom/<db>`) id is not newer than the newest applied row — the updater skips it *silently* and it can crash-loop the worldserver|
+|roadmap|`roadmap/items.jsonl` and the generated `ROADMAP.md` / `ROADMAP-done.md` regions disagree (or the check cannot run) — a release that cites a stale index is a record defect|
 |mount|`docker-compose.yml` does not mount `./trinitycore/sql` at `/home/circleci/project/sql`|
 
 **`bun` (2026-10-01 — it was `node`) — and `python3` for `promote`, whose gate spawns `tools/sql-migration/wow-sql-migration` — is therefore a hard prerequisite** of the *gated* verbs —

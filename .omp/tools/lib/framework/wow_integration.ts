@@ -41,12 +41,8 @@
 import type { CustomToolFactory } from "@oh-my-pi/pi-coding-agent";
 
 import { subagentLiveRefusal } from "../subagent_guard.ts";
+import { runGuards as guardsRun } from "./guards.ts";
 
-/// The shared implementation - the same file `framework/work.sh` runs. It is plain ESM with no omp
-/// imports, so it is invoked as a subprocess (bun, 2026-10-01 - it was node) rather than imported: one
-/// implementation, two consumers, no module-resolution coupling to this sandbox.
-const GUARDS = "framework/lib/guards.mjs";
-const BUN = "bun";
 const WORK_SH = "./framework/work.sh";
 const MAX_LIST = 20;
 
@@ -71,22 +67,7 @@ type GuardPayload = {
   tree?: { branch: string; sha: string; dirty: string[]; cherryPick?: string };
 };
 
-type GuardsRun = { code: number; payload: GuardPayload | null; raw: string; err: string; error: string | null };
-
 const factory: CustomToolFactory = (pi) => {
-  async function runGuards(args: string[], signal?: AbortSignal): Promise<GuardsRun> {
-    const r = await pi.exec(BUN, [GUARDS, ...args, "--json"], { cwd: pi.cwd, signal });
-    const raw = (r.stdout ?? "").trim();
-    const err = (r.stderr ?? "").trim();
-    if (!raw)
-      return { code: r.code, payload: null, raw, err, error: err || `${BUN} ${GUARDS} ${args.join(" ")} printed nothing (exit ${r.code}) - is bun installed and on PATH? (curl -fsSL https://bun.sh/install | bash)` };
-    try {
-      return { code: r.code, payload: JSON.parse(raw) as GuardPayload, raw, err, error: null };
-    } catch (e) {
-      return { code: r.code, payload: null, raw, err, error: `cannot parse the guards module's JSON output: ${e}` };
-    }
-  }
-
   return {
     name: "wow_integration",
     label: "Integrate slices",
@@ -143,7 +124,7 @@ const factory: CustomToolFactory = (pi) => {
       if (branches.length) flags.push("--branches", branches.join(","));
       if (op === "check") flags.push("--check");
 
-      const g = await runGuards(flags, signal);
+      const g = await guardsRun<GuardPayload>(pi, flags, signal);
       if (!g.payload) {
         return {
           content: [{ type: "text", text: `framework integration: ${g.error}` }],
@@ -220,7 +201,7 @@ const factory: CustomToolFactory = (pi) => {
         verbatim || "(no output)",
       );
 
-      const after = await runGuards(["integration"], signal);
+      const after = await guardsRun<GuardPayload>(pi, ["integration"], signal);
       if (!after.payload) {
         lines.push("", `postflight failed: ${after.error}`);
         return {

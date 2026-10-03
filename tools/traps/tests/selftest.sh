@@ -44,28 +44,8 @@ cat >"$F/docs/traps.md" <<'MD'
 - **the third hazard.** narrative line three.
 MD
 
-FAILED=0
-check() { # name expected actual
-    if [ "$2" = "$3" ]; then printf 'PASS  %s\n' "$1"
-    else printf 'FAIL  %s\n      expected: %s\n      actual  : %s\n' "$1" "$2" "$3" >&2; FAILED=1; fi
-}
-contains() { # name needle haystack
-    case "$3" in
-        *"$2"*) printf 'PASS  %s\n' "$1" ;;
-        *) printf 'FAIL  %s\n      missing: %s\n      in     : %s\n' "$1" "$2" "$3" >&2; FAILED=1 ;;
-    esac
-}
-absent() { # name needle haystack
-    case "$3" in
-        *"$2"*) printf 'FAIL  %s\n      unexpected: %s\n' "$1" "$2" >&2; FAILED=1 ;;
-        *) printf 'PASS  %s\n' "$1" ;;
-    esac
-}
-exit_is() { # name expected actual
-    if [ "$2" = "$3" ]; then printf 'PASS  %s\n' "$1"
-    else printf 'FAIL  %s\n      expected exit %s, got %s\n' "$1" "$2" "$3" >&2; FAILED=1; fi
-}
-run() { OUT="$("$@" 2>&1)" && RC=0 || RC=$?; }
+# shellcheck source=tools/tests/harness.sh
+source "$HERE/../../tests/harness.sh"
 R=("$TOOL" --root "$F")
 
 # ------------------------------------------------------------------ list
@@ -137,5 +117,4 @@ mkdir -p "$TMP/empty"
 run "$TOOL" --root "$TMP/empty" list
 exit_is "a missing registry is a usage error" 2 "$RC"
 
-if [ "$FAILED" = "0" ]; then echo "selftest OK"; else echo "selftest FAILED" >&2; fi
-exit "$FAILED"
+finish

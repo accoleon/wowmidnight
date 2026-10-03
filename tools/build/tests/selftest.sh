@@ -56,15 +56,9 @@ done
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-FAILED=0
-check() { # name expected actual
-    if [ "$2" = "$3" ]; then
-        printf 'PASS  %s\n' "$1"
-    else
-        printf 'FAIL  %s\n      expected: %s\n      actual  : %s\n' "$1" "$2" "$3" >&2
-        FAILED=1
-    fi
-}
+# check() and the FAILED counter: tools/tests/harness.sh.
+# shellcheck source=tools/tests/harness.sh
+source "$HERE/../../tests/harness.sh"
 field() { printf '%s\n' "$1" | sed -n "s/^$2=//p"; }
 gitc() { git -c user.email=t@t -c user.name=t "$@"; }
 

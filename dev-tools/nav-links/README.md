@@ -22,6 +22,9 @@ dev-tools/nav-links/bin/nav-links --links FILE.sql --json         # machine-read
 dev-tools/nav-links/bin/nav-links --routes FILE.jsonl --validate  # exit 1 on a bad pair
 ```
 
+`FILE.jsonl` for `--routes` is the shape of `samples/authored-mouths.jsonl` (the 3-pair route
+sample the cost table below reports on).
+
 | option | meaning |
 |---|---|
 | `--links FILE` | candidate link rows: a `.sql` `INSERT` dump or a `.json` array in the shape of the reference's `playerbot_nav_links` (`third-party-cores/Voidspark/sql/playerbot_v2/auxiliary/0003_nav_links.sql`): `map_id, from_x/y/z, to_x/y/z, radius, bidirectional, kind, comment, verified, created_by` |

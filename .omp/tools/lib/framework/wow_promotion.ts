@@ -35,12 +35,8 @@
 import type { CustomToolFactory } from "@oh-my-pi/pi-coding-agent";
 
 import { subagentLiveRefusal } from "../subagent_guard.ts";
+import { runGuards as guardsRun } from "./guards.ts";
 
-const GUARDS = "framework/lib/guards.mjs";
-// The guards' runtime (2026-10-01 - it was node): `framework/work.sh` resolves bun through PATH and then
-// bun's own install dir, because a non-interactive shell sources no rc file. Here PATH is enough - this
-// tool runs inside the harness, which inherits the shell that launched it.
-const BUN = "bun";
 const WORK_SH = "./framework/work.sh";
 const LIVE_WORLDSERVER = "wowmidnight-worldserver";
 const IMAGE = "trinitycore/trinitycore:local";
@@ -84,22 +80,7 @@ type GuardPayload = {
   commands?: string[];
 };
 
-type GuardsRun = { code: number; payload: GuardPayload | null; raw: string; err: string; error: string | null };
-
 const factory: CustomToolFactory = (pi) => {
-  async function runGuards(args: string[], signal?: AbortSignal): Promise<GuardsRun> {
-    const r = await pi.exec(BUN, [GUARDS, ...args, "--json"], { cwd: pi.cwd, signal });
-    const raw = (r.stdout ?? "").trim();
-    const err = (r.stderr ?? "").trim();
-    if (!raw)
-      return { code: r.code, payload: null, raw, err, error: err || `${BUN} ${GUARDS} ${args.join(" ")} printed nothing (exit ${r.code}) - is bun installed and on PATH? (curl -fsSL https://bun.sh/install | bash)` };
-    try {
-      return { code: r.code, payload: JSON.parse(raw) as GuardPayload, raw, err, error: null };
-    } catch (e) {
-      return { code: r.code, payload: null, raw, err, error: `cannot parse the guards module's JSON output: ${e}` };
-    }
-  }
-
   const restartsText = (p: GuardPayload) => (p.restarts ?? []).map((r) => `${r.name} ${r.count}`).join(", ");
 
   return {
@@ -152,7 +133,7 @@ const factory: CustomToolFactory = (pi) => {
       if (params.diagnostics) flags.push("--diagnostics");
       if (op === "check") flags.push("--check");
 
-      const g = await runGuards(flags, signal);
+      const g = await guardsRun<GuardPayload>(pi, flags, signal);
       if (!g.payload) {
         return {
           content: [{ type: "text", text: `framework promotion: ${g.error}` }],
@@ -233,7 +214,7 @@ const factory: CustomToolFactory = (pi) => {
       const verbatim = `${run.stdout ?? ""}${run.stderr ? `\n${run.stderr}` : ""}`.trim();
       lines.push("", `=== ${WORK_SH} promote (exit ${run.code}) ===`, "", verbatim || "(no output)");
 
-      const after = await runGuards(["promotion"], signal);
+      const after = await guardsRun<GuardPayload>(pi, ["promotion"], signal);
       if (!after.payload) {
         lines.push("", `postflight failed: ${after.error}`);
         return {

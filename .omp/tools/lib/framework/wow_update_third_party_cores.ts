@@ -29,10 +29,9 @@
  * different remote is reported and left alone - a human put that there, and discarding it is not
  * this tool's business.
  *
- * Two things it does NOT touch, both deliberately:
- *   * `trinitycore/` - the tree the patch series is developed on; it has its own updater,
- *     `./update-trinitycore.sh`, which preflights the series against origin/master first.
- *   * the deleted `NokrebCore` repack (a Windows binary tree with no source): nothing to pull.
+ * One thing it does NOT touch, deliberately: `trinitycore/`, the framework's own source tree, which
+ * has its own updater, `./update-trinitycore.sh` (it fast-forwards `master` and reports the `bots`
+ * branch's distance from it).
  *
  * A pull moves a core's HEAD, and the findings under `docs/history/third-party-cores-*.md` quote the HEAD
  * they were read at - so an update reports which of those documents still name the old sha.

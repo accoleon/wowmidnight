@@ -53,6 +53,10 @@ SH_ALL=(
     framework/tests/guards-fixture.sh
     framework/tests/guards-drift.sh
     framework/tests/guards-fixes.sh
+    # The client-data (DB2) reader + the compilers that read through it, and the offline nav-link
+    # validator's own suite. Both docker-free but slow (~33 s / ~2 s), so full tier only.
+    "python3 -m unittest discover -s dev-tools/wowdb2/tests"
+    "python3 -m unittest discover -s dev-tools/nav-links/tests"
     "python3 tools/rotation-dsl/dslcheck.py --check-engine"
     "python3 tools/rotation-dsl/compile_dsl.py --check"
 )

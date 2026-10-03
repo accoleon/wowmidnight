@@ -10,7 +10,7 @@ authority is the clone's **committed `refs/heads/bots`** — an image is built f
 revision, never from the working tree. `trinitycore/` is a nested clone this repo ignores
 (`.gitignore: /trinitycore/`) whose only remote is upstream, so a branch there cannot be pushed or
 backed up; `framework/work.sh publish` therefore exports the branch as the thin git bundle
-`framework/bots.bundle` (`origin/master..bots`, 5.1 MB, 308 commits at `5fe36f9f6ae8`), which carries it
+`framework/bots.bundle` (`origin/master..bots`), which carries it
 in *this* repo's history. The bundle is **distribution and recovery only** — a bare build never reads it,
 a lagging bundle is *reported* (`bundle_sync: behind`) rather than refused, and no `publish` is needed to
 build an already-committed revision. **Thin** = it needs the `origin/master` commit it was exported
