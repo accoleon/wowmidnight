@@ -1,0 +1,357 @@
+#!/usr/bin/env python3
+"""traps - the query surface over the trap registry, the machine form of ``docs/traps.md``.
+
+``tools/traps/registry.jsonl`` is the master: one record per trap with a closed ``status``, the ``##``
+section it lives in (``anchor``), the code path that removes the hazard (``guard``) and the test that
+proves the guard (``test``), plus a one-line ``why``. ``docs/traps-index.md`` is generated from it and
+``docs/traps.md`` is the narrative. This CLI answers "what traps guard subsystem X" and "show me trap Y"
+without reading the 58 KB narrative.
+
+It does **not** re-implement the registry's rules: validation and rendering stay in the ONE validator,
+``tools/traps/tests/registry.mjs`` (``run-all.sh`` runs it), and ``check``/``render`` here just delegate
+to it. A record cannot drift to a missing section, an ``enforced`` claim cannot point at a test nobody
+runs, and a section cannot be omitted from the index - the validator is the authority for all three.
+
+Commands:
+
+  list    the records as a table (default: id, status, anchor), ranked enforced > guard > advisory >
+          obsolete, then section; --status / --anchor filter, --fields projects, --json is compact
+  search  records whose id / anchor / why / guard / test match a regex, across every section
+  show    one record plus its narrative section, sliced out of docs/traps.md by ``anchor``
+  vocab   the closed status enum, what each status means, and the record fields
+  check   run the validator (delegates to the bun script; exit 1 = findings)
+  render  regenerate docs/traps-index.md (the validator's --write)
+
+Exit codes: 0 ok, 1 check found findings, 2 usage / unreadable registry, 3 render failed.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+
+PROG = "traps"
+
+REGISTRY_REL = "tools/traps/registry.jsonl"
+TRAPS_REL = "docs/traps.md"
+VALIDATOR_REL = "tools/traps/tests/registry.mjs"
+
+STATUSES = ("enforced", "guard", "advisory", "obsolete")
+STATUS_RANK = {"enforced": 0, "guard": 1, "advisory": 2, "obsolete": 3}
+STATUS_MEANING = {
+    "enforced": "a guard *and* a test listed in run-all.sh (the test must be in the always-run arrays)",
+    "guard": "a code path removes the hazard, but no test proves it yet",
+    "advisory": "no in-repo signal to guard - stays prose",
+    "obsolete": "kept only for the record",
+}
+FIELDS = ("id", "anchor", "status", "guard", "test", "why", "note")
+DEFAULT_COLUMNS = ("id", "status", "anchor", "guard")
+SEARCH_FIELDS = ("id", "anchor", "why", "guard", "test", "note")
+JSON_COLUMNS = ("id", "status", "anchor", "guard", "test")
+
+EXIT_OK, EXIT_FINDINGS, EXIT_USAGE, EXIT_RENDER = 0, 1, 2, 3
+
+_json = False
+_root = "."
+
+
+class UsageError(Exception):
+    """Bad invocation -> exit 2."""
+
+
+def say(text=""):
+    print(text)
+
+
+def load_registry(root):
+    path = os.path.join(root, REGISTRY_REL)
+    if not os.path.exists(path):
+        raise UsageError(f"{REGISTRY_REL} not found under {root}")
+    records = []
+    with open(path, "r", encoding="utf-8") as fh:
+        for n, line in enumerate(fh, 1):
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                rec = json.loads(line)
+            except json.JSONDecodeError as exc:
+                raise UsageError(f"{REGISTRY_REL}:{n}: {exc}")
+            if not isinstance(rec, dict) or "id" not in rec:
+                raise UsageError(f"{REGISTRY_REL}:{n}: a record needs at least an `id`")
+            records.append(rec)
+    return records
+
+
+def rank(rec):
+    return (STATUS_RANK.get(rec.get("status"), 9), rec.get("anchor", ""), rec.get("id", ""))
+
+
+def column_choices():
+    return ", ".join(FIELDS)
+
+
+def parse_columns(spec, default):
+    if not spec or not spec.strip():
+        return list(default)
+    names = []
+    for raw in spec.split(","):
+        name = raw.strip()
+        if not name:
+            continue
+        if name == "all":
+            return list(default)
+        if name not in FIELDS:
+            raise UsageError(f"unknown field {name!r}; choose from {column_choices()}")
+        if name not in names:
+            names.append(name)
+    return names or list(default)
+
+
+def cell(rec, name, width):
+    val = rec.get(name, "")
+    if val is None or (isinstance(val, str) and not val.strip()):
+        return "—"
+    text = str(val)
+    if width and len(text) > width:
+        text = text[:width].rstrip() + "…"
+    return text.replace("|", "\\|")
+
+
+def emit_table(recs, cols, width):
+    out = ["| " + " | ".join(cols) + " |", "|" + "|".join("---" for _ in cols) + "|"]
+    for r in recs:
+        out.append("| " + " | ".join(cell(r, c, width) for c in cols) + " |")
+    say("\n".join(out))
+
+
+def compact(rec):
+    return {k: rec.get(k, "") for k in JSON_COLUMNS}
+
+
+def cmd_list(args):
+    records = sorted(load_registry(_root), key=rank)
+    if args.status:
+        want = {s.strip() for s in args.status.split(",") if s.strip()}
+        bad = want - set(STATUSES)
+        if bad:
+            raise UsageError(f"unknown status {', '.join(sorted(bad))}; choose from {', '.join(STATUSES)}")
+        records = [r for r in records if r.get("status") in want]
+    if args.anchor:
+        records = [r for r in records if args.anchor.lower() in str(r.get("anchor", "")).lower()]
+    if args.limit is not None:
+        records = records[:args.limit]
+    cols = parse_columns(args.fields, DEFAULT_COLUMNS)
+    if args.json:
+        if args.fields:
+            payload = [{c: r.get(c, "") for c in parse_columns(args.fields, JSON_COLUMNS)} for r in records]
+        else:
+            payload = [compact(r) for r in records]
+        say(json.dumps(payload, ensure_ascii=False, indent=2))
+        return EXIT_OK
+    emit_table(records, cols, args.width)
+    say(f"\n{len(records)} trap(s)   ·   show <id> for one record + its narrative")
+    return EXIT_OK
+
+
+def cmd_search(args):
+    try:
+        rx = re.compile(args.pattern, re.IGNORECASE)
+    except re.error as exc:
+        raise UsageError(f"bad regex: {exc}")
+    records = [r for r in sorted(load_registry(_root), key=rank)
+               if any(rx.search(str(r.get(f, ""))) for f in SEARCH_FIELDS)]
+    if args.status:
+        want = {s.strip() for s in args.status.split(",") if s.strip()}
+        records = [r for r in records if r.get("status") in want]
+    if args.limit is not None:
+        records = records[:args.limit]
+    cols = parse_columns(args.fields, DEFAULT_COLUMNS)
+    if args.json:
+        say(json.dumps([compact(r) for r in records], ensure_ascii=False, indent=2))
+        return EXIT_OK
+    emit_table(records, cols, args.width)
+    say(f"\n{len(records)} match(es) for {args.pattern!r}")
+    return EXIT_OK
+
+
+def read_section(root, anchor):
+    """The narrative section for ``anchor`` - from its ``## `` heading to the next one. The registry
+    validator guarantees the heading exists (it fails when a record's anchor is not a section)."""
+    path = os.path.join(root, TRAPS_REL)
+    if not os.path.exists(path):
+        raise UsageError(f"{TRAPS_REL} not found under {root}")
+    with open(path, "r", encoding="utf-8") as fh:
+        lines = fh.read().split("\n")
+    start = None
+    for i, line in enumerate(lines):
+        if line.strip() == f"## {anchor}":
+            start = i
+            break
+    if start is None:
+        raise UsageError(f"no `## {anchor}` section in {TRAPS_REL} (run `traps check`)")
+    end = len(lines)
+    for j in range(start + 1, len(lines)):
+        if lines[j].startswith("## "):
+            end = j
+            break
+    body = lines[start:end]
+    while body and body[-1].strip() in ("", "---"):
+        body.pop()
+    return "\n".join(body)
+
+
+def cmd_show(args):
+    records = [r for r in load_registry(_root) if r.get("id") == args.id]
+    if not records:
+        raise UsageError(f"no trap with id {args.id!r} (run `traps list`)")
+    rec = records[0]
+    section = None if args.no_narrative else read_section(_root, rec.get("anchor", ""))
+    if args.json:
+        payload = {"record": rec}
+        if section is not None:
+            payload["section"] = {"anchor": rec.get("anchor", ""), "text": section}
+        say(json.dumps(payload, ensure_ascii=False, indent=2))
+        return EXIT_OK
+    say(f"# {rec['id']}  [{rec.get('status', '?')}]  — {rec.get('anchor', '')}")
+    for field in FIELDS:
+        if field in ("id", "anchor", "status"):
+            continue
+        val = rec.get(field, "")
+        if str(val).strip():
+            say(f"  {field:<6}: {val}")
+    if section:
+        say()
+        say(f"--- narrative ({TRAPS_REL}) ---")
+        say(section)
+    else:
+        say()
+        say(f"(narrative omitted; section: {rec.get('anchor', '')} in {TRAPS_REL})")
+    return EXIT_OK
+
+
+def cmd_vocab(args):
+    data = {
+        "status": list(STATUSES),
+        "status_meaning": dict(STATUS_MEANING),
+        "fields": list(FIELDS),
+        "search_fields": list(SEARCH_FIELDS),
+        "default_columns": list(DEFAULT_COLUMNS),
+        "registry": REGISTRY_REL,
+        "narrative": TRAPS_REL,
+        "validator": VALIDATOR_REL,
+    }
+    if args.json:
+        say(json.dumps(data, ensure_ascii=False, indent=2))
+        return EXIT_OK
+    say("trap vocabulary - the closed status enum (docs/traps.md is the narrative)")
+    say()
+    for s in STATUSES:
+        say(f"  {s:<9} {STATUS_MEANING[s]}")
+    say()
+    say("fields: " + ", ".join(FIELDS))
+    say("default columns: " + ", ".join(DEFAULT_COLUMNS))
+    say(f"master: {REGISTRY_REL}   narrative: {TRAPS_REL}   validator: {VALIDATOR_REL}")
+    return EXIT_OK
+
+
+def run_validator(root, write):
+    """Delegate validation/rendering to the ONE implementation (the bun script run-all also runs)."""
+    if not os.path.exists(os.path.join(root, VALIDATOR_REL)):
+        raise UsageError(f"{VALIDATOR_REL} not found under {root} (the registry validator)")
+    bun = os.environ.get("BUN") or shutil.which("bun")
+    if not bun and os.path.exists(os.path.expanduser("~/.bun/bin/bun")):
+        bun = os.path.expanduser("~/.bun/bin/bun")
+    if not bun:
+        raise UsageError("bun not found - the registry validator is a bun script (set BUN=…)")
+    cmd = [bun, VALIDATOR_REL] + (["--write"] if write else [])
+    result = subprocess.run(cmd, cwd=root, capture_output=True, text=True)
+    sys.stdout.write(result.stdout)
+    sys.stderr.write(result.stderr)
+    if write:
+        return EXIT_OK if result.returncode == 0 else EXIT_RENDER
+    # 0 = valid + index in sync; 1 = findings (drift/invalid). Anything else is not a verdict.
+    if result.returncode in (0, 1):
+        return result.returncode
+    raise UsageError(f"{VALIDATOR_REL} failed (exit {result.returncode})")
+
+
+def cmd_check(args):
+    return run_validator(_root, write=False)
+
+
+def cmd_render(args):
+    return run_validator(_root, write=True)
+
+
+def build_parser():
+    p = argparse.ArgumentParser(prog=PROG, description=__doc__.splitlines()[0])
+    # The subparsers carry --root/--json too (default=SUPPRESS) so the flag works before *or* after the
+    # subcommand, exactly as the roadmap CLI does - a bare top-level flag only parses before the verb.
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--root", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
+    common.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
+    p.add_argument("--root", default=None, help="repo root (default: $TRAPS_ROOT or cwd)")
+    p.add_argument("--json", action="store_true", help="machine-readable output")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    sel = argparse.ArgumentParser(add_help=False)
+    sel.add_argument("--status", help="comma-separated statuses (" + ", ".join(STATUSES) + ")")
+    sel.add_argument("--limit", type=int, help="keep the first N after ranking")
+
+    render = argparse.ArgumentParser(add_help=False)
+    render.add_argument("--fields", help="comma-separated fields (" + column_choices() + "; `all` = default)")
+    render.add_argument("--width", type=int, default=0, help="cap each cell at N characters (0 = no cap)")
+
+    s = sub.add_parser("list", parents=[common, sel, render],
+                       help="the records, ranked by status then section")
+    s.add_argument("--anchor", help="only records whose `anchor` contains this text")
+    s.set_defaults(fn=cmd_list)
+
+    s = sub.add_parser("search", parents=[common, sel, render], help="records matching a regex")
+    s.add_argument("pattern", help="case-insensitive regex over " + "/".join(SEARCH_FIELDS))
+    s.set_defaults(fn=cmd_search)
+
+    s = sub.add_parser("show", parents=[common, render], help="one record plus its narrative section")
+    s.add_argument("id", help="the trap id (e.g. `symlink-copy-H`)")
+    s.add_argument("--no-narrative", action="store_true", help="print the record only")
+    s.set_defaults(fn=cmd_show)
+
+    s = sub.add_parser("vocab", parents=[common],
+                       help="the closed status enum, its meaning, and the record fields")
+    s.set_defaults(fn=cmd_vocab)
+
+    s = sub.add_parser("check", parents=[common], help="run the registry validator (exit 1 = findings)")
+    s.set_defaults(fn=cmd_check)
+
+    s = sub.add_parser("render", parents=[common],
+                       help="regenerate docs/traps-index.md from the registry")
+    s.set_defaults(fn=cmd_render)
+    return p
+
+
+def main(argv=None):
+    global _json, _root
+    try:
+        signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+    except (AttributeError, ValueError):
+        pass
+    args = build_parser().parse_args(argv)
+    _json = bool(getattr(args, "json", False))
+    root = getattr(args, "root", None) or os.environ.get("TRAPS_ROOT") or os.getcwd()
+    _root = os.path.abspath(root)
+    try:
+        return args.fn(args)
+    except UsageError as exc:
+        print(f"{PROG}: {exc}", file=sys.stderr)
+        return EXIT_USAGE
+
+
+if __name__ == "__main__":
+    sys.exit(main())

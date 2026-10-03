@@ -5,6 +5,7 @@ Where a directory has its own `README.md`, that is the full command set; the tab
 
 | directory | command | what it does |
 |---|---|---|
+| `bot-config/` | `tools/bot-config/wow-bot-config show Bot.AutoLogin.Max` | a `Bot.*` option from its home `configs/bots.d/bots.conf` (the key's own comment block + value); `where <Key>` finds the C++ read sites |
 | `build/` | `./build-trinitycore.sh` (drives `build/release-source.sh`) | image/dev-loop build plumbing: source staging, persistent build dir, build-marker protocol |
 | `client-testing/` | `python3 tools/client-testing/read-state.py` | decode the addon's encoded state bar (`window-probe.py` checks the client window geometry) |
 | `gear-compiler/` | `tools/gear-compiler/import-gear.sh` | Zygor gear advisor stat weights -> `characters.bot_gear*` |
@@ -15,8 +16,9 @@ Where a directory has its own `README.md`, that is the full command set; the tab
 | `rotation-dsl/` | `python3 tools/rotation-dsl/compile_dsl.py` | `bot_rotations_dsl/*.dsl` -> `bot_rotation_strategies` rows |
 | `sql-migration/` | `tools/sql-migration/wow-sql-migration next` | the repo's SQL migration id + stream-safety rules |
 | `stack/` | `tools/stack/runtime-relocate.sh --check` | runtime-tree relocation + the shared readiness gate (the rest is sourced by `stack.sh`/`dev-loop.sh`) |
+| `status/` | `tools/status/status.sh` | one labelled status/drift snapshot: compose ps, `work.sh status`/`check`, the live `--version`, `stack.sh list`/`live`, `dev-loop --status`; `--quick` drops the bundle replay |
 | `talent-compiler/` | `tools/talent-compiler/import-talents.sh` | Zygor talent builds -> `characters.bot_talent_build` |
 | `tdb-port/` | `tools/tdb-port/tdb-port emit --map N --out PATH` | port a third-party TDB spawn layer into a migration |
 | `tests/` | `./check.sh` | the guard suite (`tools/tests/run-all.sh`); `--list` prints the suites, `--fast` is the pre-commit tier |
-| `traps/` | `bun tools/traps/tests/registry.mjs --write` | the trap registry (`registry.jsonl`) + generated `docs/traps-index.md`; validates every trap -> guard -> test link |
+| `traps/` | `tools/traps/traps show <id>` | the trap registry (`registry.jsonl`) + generated `docs/traps-index.md`; query it (`list`/`search`/`show`/`vocab`) without reading `docs/traps.md`; `check`/`render` delegate to the validator `bun tools/traps/tests/registry.mjs [--write]` |
 | `voidspark-compiler/` | `python3 tools/voidspark-compiler/compile_voidspark.py` | Voidspark APLs -> the first-revision rotation DSL |

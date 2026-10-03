@@ -1,0 +1,272 @@
+#!/usr/bin/env python3
+"""wow-bot-config - answer a ``Bot.*`` worldserver option from its home.
+
+The framework's keys live in **one** file, ``configs/bots.d/bots.conf`` (moved there from
+``worldserver.conf.dist`` on 2026-09-30, item 303), and each key's own comment block in that file is
+the reference: description, default, and the behaviour the value drives. This CLI reads that block back
+(``show``), finds the C++ read sites (``where``), and searches (``search``) - so a question about one
+option does not start by reading the 98 KB file or a hand-maintained duplicate of it.
+
+It never invents a rule: the conf is the source, and ``where`` greps the tree for the literal key
+(a key the code reads but the conf omits floods ``Missing name`` once per read, which is the trap this
+answers).
+
+Commands:
+
+  list    every ``Key = value`` in the conf (or --grep a regex over the keys)
+  show    one key's comment block + its value line (+ whether the .dist carries it)
+  where   the C++ read sites of a key under trinitycore/src (grep -F)
+  search  keys whose name or comment block matches a regex
+  files   the files this CLI reads
+
+Exit codes: 0 ok, 2 usage / no such key / conf unreadable.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+
+PROG = "wow-bot-config"
+
+CONF_REL = "configs/bots.d/bots.conf"
+DIST_REL = "trinitycore/src/server/worldserver/worldserver.conf.dist"
+SRC_REL = "trinitycore/src"
+KEY_RE = re.compile(r"^([A-Za-z_][\w.]*)\s*=\s*(.*)$")
+WHERE_LIMIT = 40
+
+EXIT_OK, EXIT_USAGE = 0, 2
+
+_json = False
+_root = "."
+_conf = None
+
+
+class UsageError(Exception):
+    """Bad invocation -> exit 2."""
+
+
+def say(text=""):
+    print(text)
+
+
+def conf_path():
+    return _conf or os.path.join(_root, CONF_REL)
+
+
+def read_lines(path):
+    if not os.path.exists(path):
+        raise UsageError(f"{path} not found (pass --conf or check the repo root)")
+    with open(path, "r", encoding="utf-8") as fh:
+        return fh.read().split("\n")
+
+
+def parse_keys(lines):
+    """`[(index, key, value)]` for every assignment line, in file order."""
+    out = []
+    for i, line in enumerate(lines):
+        if line.lstrip().startswith("#"):
+            continue
+        m = KEY_RE.match(line.strip())
+        if m:
+            out.append((i, m.group(1), m.group(2).strip()))
+    return out
+
+
+def doc_block(lines, idx):
+    """The comment block above the key at ``idx``. A block can document several contiguous keys, so
+    walk up to the first key of the run before collecting the `#` lines."""
+    j = idx
+    while j > 0:
+        prev = lines[j - 1].strip()
+        if prev and KEY_RE.match(prev):
+            j -= 1
+        else:
+            break
+    k = j
+    while k > 0 and (lines[k - 1].lstrip().startswith("#") or lines[k - 1].strip() == ""):
+        k -= 1
+    block = lines[k:j]
+    while block and block[0].strip() == "":
+        block.pop(0)
+    while block and block[-1].strip() == "":
+        block.pop()
+    return block
+
+
+def resolve_key(keys, name):
+    exact = [k for k in keys if k[1] == name]
+    if exact:
+        return exact[0]
+    ci = [k for k in keys if k[1].lower() == name.lower()]
+    if len(ci) == 1:
+        return ci[0]
+    if len(ci) > 1:
+        raise UsageError(f"{name!r} matches {len(ci)} keys: " + ", ".join(k[1] for k in ci))
+    raise UsageError(f"no key {name!r} in {CONF_REL} (run `list`)")
+
+
+def dist_line(key):
+    path = os.path.join(_root, DIST_REL)
+    if not os.path.exists(path):
+        return None
+    for line in read_lines(path):
+        if line.strip().startswith("#"):
+            continue
+        m = KEY_RE.match(line.strip())
+        if m and m.group(1) == key:
+            return m.group(2).strip()
+    return None
+
+
+def cmd_list(args):
+    keys = parse_keys(read_lines(conf_path()))
+    if args.grep:
+        rx = re.compile(args.grep, re.IGNORECASE)
+        keys = [k for k in keys if rx.search(k[1])]
+    if args.json:
+        say(json.dumps([{"key": k[1], "value": k[2]} for k in keys], ensure_ascii=False, indent=2))
+        return EXIT_OK
+    for _, key, val in keys:
+        say(f"{key} = {val}")
+    say(f"\n{len(keys)} key(s) in {os.path.relpath(conf_path(), _root)}   ·   show <Key> for its block")
+    return EXIT_OK
+
+
+def cmd_show(args):
+    lines = read_lines(conf_path())
+    keys = parse_keys(lines)
+    idx, key, value = resolve_key(keys, args.key)
+    block = doc_block(lines, idx)
+    dist = dist_line(key)
+    if args.json:
+        say(json.dumps({
+            "key": key, "value": value, "conf": os.path.relpath(conf_path(), _root),
+            "block": "\n".join(block), "dist": dist,
+        }, ensure_ascii=False, indent=2))
+        return EXIT_OK
+    say(f"# {key} = {value}    ({os.path.relpath(conf_path(), _root)})")
+    if block:
+        say()
+        say("\n".join(block))
+    say()
+    if dist is None:
+        say(f"(.dist: not present - Bot.* live only in {CONF_REL} since item 303)")
+    else:
+        say(f"(.dist: {key} = {dist})")
+    return EXIT_OK
+
+
+def cmd_search(args):
+    try:
+        rx = re.compile(args.pattern, re.IGNORECASE)
+    except re.error as exc:
+        raise UsageError(f"bad regex: {exc}")
+    lines = read_lines(conf_path())
+    hits = []
+    for idx, key, value in parse_keys(lines):
+        if rx.search(key) or rx.search("\n".join(doc_block(lines, idx))):
+            hits.append((key, value))
+    if args.json:
+        say(json.dumps([{"key": k, "value": v} for k, v in hits], ensure_ascii=False, indent=2))
+        return EXIT_OK
+    for key, value in hits:
+        say(f"{key} = {value}")
+    say(f"\n{len(hits)} match(es) for {args.pattern!r}")
+    return EXIT_OK
+
+
+def cmd_where(args):
+    """The C++ read sites: grep -F the literal key, because `ConfigMgr` is a string lookup. Bounded,
+    because a key read on the hot path appears many times."""
+    src = os.path.join(_root, SRC_REL)
+    if not os.path.isdir(src):
+        raise UsageError(f"{SRC_REL} not found under {_root}")
+    if shutil.which("rg"):
+        cmd = ["rg", "-n", "--no-heading", "--color", "never", "-F", args.key, src]
+    else:
+        cmd = ["grep", "-rnF", "--include=*.cpp", "--include=*.h", args.key, src]
+    result = subprocess.run(cmd, capture_output=True, text=True)
+    if result.returncode not in (0, 1):
+        raise UsageError(f"grep failed: {result.stderr.strip()}")
+    lines = [l for l in result.stdout.split("\n") if l.strip()]
+    if args.json:
+        say(json.dumps({"key": args.key, "sites": lines[:WHERE_LIMIT], "total": len(lines)},
+                       ensure_ascii=False, indent=2))
+        return EXIT_OK
+    for line in lines[:WHERE_LIMIT]:
+        say(line.replace(src + "/", ""))
+    if len(lines) > WHERE_LIMIT:
+        say(f"… and {len(lines) - WHERE_LIMIT} more site(s)")
+    say(f"\n{len(lines)} read site(s) for {args.key!r}")
+    return EXIT_OK
+
+
+def cmd_files(args):
+    paths = [CONF_REL, DIST_REL, SRC_REL]
+    if args.json:
+        say(json.dumps(paths))
+        return EXIT_OK
+    for p in paths:
+        say(("exists  " if os.path.exists(os.path.join(_root, p)) else "missing ") + p)
+    return EXIT_OK
+
+
+def build_parser():
+    p = argparse.ArgumentParser(prog=PROG, description=__doc__.splitlines()[0])
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--root", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
+    common.add_argument("--conf", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
+    common.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
+    p.add_argument("--root", default=None, help="repo root (default: cwd)")
+    p.add_argument("--conf", default=None, help=f"the conf to read (default: {CONF_REL})")
+    p.add_argument("--json", action="store_true", help="machine-readable output")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    s = sub.add_parser("list", parents=[common], help="every Key = value in the conf")
+    s.add_argument("--grep", help="only keys matching this regex")
+    s.set_defaults(fn=cmd_list)
+
+    s = sub.add_parser("show", parents=[common], help="one key's comment block + value line")
+    s.add_argument("key", help="the exact key (e.g. Bot.AutoLogin.Max)")
+    s.set_defaults(fn=cmd_show)
+
+    s = sub.add_parser("search", parents=[common], help="keys whose name or block matches a regex")
+    s.add_argument("pattern")
+    s.set_defaults(fn=cmd_search)
+
+    s = sub.add_parser("where", parents=[common], help="the C++ read sites of a key")
+    s.add_argument("key")
+    s.set_defaults(fn=cmd_where)
+
+    s = sub.add_parser("files", parents=[common], help="the files this CLI reads")
+    s.set_defaults(fn=cmd_files)
+    return p
+
+
+def main(argv=None):
+    global _json, _root, _conf
+    try:
+        signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+    except (AttributeError, ValueError):
+        pass
+    args = build_parser().parse_args(argv)
+    _json = bool(getattr(args, "json", False))
+    _root = os.path.abspath(getattr(args, "root", None) or os.environ.get("BOT_CONFIG_ROOT") or os.getcwd())
+    conf = getattr(args, "conf", None)
+    _conf = os.path.abspath(conf) if conf else None
+    try:
+        return args.fn(args)
+    except UsageError as exc:
+        print(f"{PROG}: {exc}", file=sys.stderr)
+        return EXIT_USAGE
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -45,20 +45,22 @@ const factory: CustomToolFactory = (pi) => ({
     "pre-master markdown; refuses when the master exists). Output control: `fields` projection (`all` = the default set), " +
     "`width`/`full` cell cap; `json` is a compact projection unless `fields:\"all\"`. Vocabulary " +
     "(lifecycle enum, verified flag, columns) is `docs/roadmap-format.md`; the enums are closed, so an " +
-    "item can never take a new free-text status.",
+    "item can never take a new free-text status; `vocab` prints them, so the doc is the rationale.",
   loadMode: "discoverable",
   parameters: pi.zod.object({
     command: pi.zod
       .enum([
         "list", "search", "ids", "show", "done", "record", "check", "render", "next-id", "stats",
-        "import-legacy",
+        "vocab", "import-legacy",
       ])
       .describe(
         "list: the ranked actionable items (open + partial) · search: a regex over all regions · " +
           "ids: key/id/lifecycle, one line per record · show: one record by key/id/number · " +
           "done: retire an item (needs --evidence) · record: edit ONE existing record's fields by key · " +
           "check: validate master + regions (exit 1 = findings) · render: regenerate the regions from the " +
-          "master · next-id · stats · import-legacy: one-time seed from the pre-master markdown",
+          "master · next-id · stats · vocab: the closed lifecycle/verified enums, record fields and " +
+          "table columns as data (this replaces reading docs/roadmap-format.md for the vocabulary) · " +
+          "import-legacy: one-time seed from the pre-master markdown",
       ),
     key: pi.zod
       .string()

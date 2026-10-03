@@ -5,6 +5,9 @@ The narrative for each trap is in [`traps.md`](traps.md); this is which guard en
 test proves the guard (`enforced`), which has a guard but no test yet (`guard`), which has no in-repo
 signal to guard and stays prose (`advisory`), and which is kept only for the record (`obsolete`).
 
+Query it with `tools/traps/traps list|search|show <id>|vocab` (or the `wow_traps` device);
+`show` slices one record's narrative section out of `traps.md`, so the narrative is read on demand.
+
 51 records: 14 guard, 4 obsolete, 18 advisory, 15 enforced.
 
 | trap | section | enforcement | guard | test |

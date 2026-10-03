@@ -36,6 +36,8 @@ Commands:
   render    rewrite the generated regions from the master
   next-id   the next free item number
   stats     counts per region/lifecycle
+  vocab     the closed vocabulary (lifecycle/verified enums, record fields, table columns) as data -
+            the cheap read that lets docs/roadmap-format.md carry only the rationale
   import-legacy   one-time seed of the master from the pre-master markdown (refuses if the master exists)
 
 Display. `--fields a,b` projects columns - id, key, status, lifecycle, region, num, rank, verified,
@@ -912,6 +914,51 @@ def cmd_stats(args):
     return EXIT_OK
 
 
+def cmd_vocab(args):
+    """The closed vocabulary as data - the prompt-cheap read a consumer answers from instead of the
+    12 KB ``docs/roadmap-format.md`` (which keeps the design rationale). Needs no master, so it also
+    answers in a slice worktree or a fixture tree."""
+    columns = {name: [h for h, _ in cols] for name, (_, cols) in REGIONS.items()}
+    data = {
+        "lifecycle": list(LIFECYCLES),
+        "verified": list(VERIFIED),
+        "region_map": {
+            "open": list(OPEN_LIFECYCLES),
+            "deferred": ["deferred"],
+            "done": list(TERMINAL_LIFECYCLES),
+        },
+        "fields": list(FIELDS),
+        "default_projection": list(DEFAULT_COLUMNS),
+        "brief_projection": list(BRIEF_COLUMNS),
+        "search_fields": list(SEARCH_FIELDS),
+        "columns": columns,
+        "pointer_archives": dict(ARCHIVE_REL),
+        "status_cell": "lifecycle + (<note>) + ' v' when verified == yes",
+    }
+    if args.json:
+        print(json.dumps(data, ensure_ascii=False, indent=2))
+        return EXIT_OK
+    say("roadmap vocabulary - the closed sets (docs/roadmap-format.md is the rationale)")
+    say()
+    say("lifecycle (closed): " + " | ".join(LIFECYCLES))
+    say("region (derived)  : open|partial|blocked|parked -> open; deferred -> deferred; "
+        "delivered|closed|gap -> done")
+    say("verified (closed) : " + " | ".join(VERIFIED) + "   (a separate axis; `yes` renders ` v`)")
+    say()
+    say("records: " + ", ".join(FIELDS))
+    say("default projection: " + ", ".join(DEFAULT_COLUMNS))
+    say("brief projection  : " + ", ".join(BRIEF_COLUMNS))
+    say("search fields     : " + ", ".join(SEARCH_FIELDS))
+    say()
+    say("columns (fixed five-cell rows):")
+    for name in REGION_ORDER:
+        say(f"  {name:<8} | " + " | ".join(columns[name]) + " |")
+    say()
+    say("pointer: " + "   ".join(f"{k}<n> = {v}" for k, v in ARCHIVE_REL.items())
+        + "   — = no archived line")
+    return EXIT_OK
+
+
 # ---------------------------------------------------------------- import
 
 def split_legacy_row(line):
@@ -1314,6 +1361,10 @@ def build_parser():
 
     s = sub.add_parser("stats", parents=[common], help="counts per region/lifecycle")
     s.set_defaults(fn=cmd_stats)
+
+    s = sub.add_parser("vocab", parents=[common],
+                       help="the closed lifecycle/verified enums, record fields and table columns")
+    s.set_defaults(fn=cmd_vocab)
 
     s = sub.add_parser("import-legacy", parents=[common], help="one-time seed of the master from the markdown")
     s.add_argument("--force", action="store_true")

@@ -40,11 +40,14 @@ fi
 
 SH_ALL=(
     tools/build/tests/selftest.sh
+    tools/bot-config/tests/selftest.sh
     tools/roadmap/tests/selftest.sh
     tools/sql-migration/tests/selftest.sh
     tools/stack/tests/selftest.sh
     tools/stack/tests/rm-guard.sh
+    tools/status/tests/selftest.sh
     tools/tdb-port/tests/selftest.sh
+    tools/traps/tests/selftest.sh
     tools/tests/arg-guard.sh
     tools/tests/tool-load-smoke.sh
     framework/tests/guards-fixture.sh
@@ -64,8 +67,11 @@ BUN_ALL=(
 # The fast tier: no docker, no runtime trees, ~1.8 s for the whole tier. The docker-free but
 # slower suites (build, roadmap, sql-migration, stack readiness, guards-fixes) stay in the full run.
 SH_FAST=(
+    tools/bot-config/tests/selftest.sh
     tools/stack/tests/rm-guard.sh
+    tools/status/tests/selftest.sh
     tools/tdb-port/tests/selftest.sh
+    tools/traps/tests/selftest.sh
     tools/tests/arg-guard.sh
     tools/tests/tool-load-smoke.sh
     framework/tests/guards-fixture.sh

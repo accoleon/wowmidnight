@@ -1,13 +1,9 @@
 # Per-slice stacks (`stack.sh`) — parallel work without shared-resource queues
 
-Roadmap item 58. Read this before running anything on a slice.
-
-## Why this exists
-
-On 2026-09-26 three **independent** slices (0075 LFG random pool, 0076 path-spline fix, 0077
-item-sourced quests) had to be serialized by four shared resources: the single `trinitycore/`
-working tree, the single dev-loop builder container, the single live `worldserver` (with its 20-bot
-pool and its `characters` DB), and the single `framework/work.sh publish`. A slice stack removes all four.
+Roadmap item 58. Read this before running anything on a slice. (Why a slice stack exists, the
+`wow_slice` handoff narrative, the workflow-backend notes and the runtime-tree relocation rationale moved
+2026-10-03 to
+[`docs/history/dev-stacks-narrative-2026-10-03.md`](history/dev-stacks-narrative-2026-10-03.md).)
 
 ## Layout (2026-10-01 — the current paths)
 
@@ -37,9 +33,9 @@ name is now an **absolute symlink** into it:
 /home/accoleon/wowmidnight/{client,data,mysql,tdb,logs,stacks/active,...}  # 8 absolute symlinks
 ```
 
-Why: every copy of the checkout paid for them - a `cp -a` of the root was 165 GB, and omp's own
-`isolated: true` worker copies walk git-*ignored* trees (the recorded failure was
-`FICLONE …/mysql/auto.cnf: Permission denied`). Moved behind symlinks, a copy carries links.
+Moved behind symlinks a copy of the checkout carries links instead of the trees; why that was forced
+(the 165 GB `cp -a` and omp's `isolated: true` walk) is in
+[`docs/history/dev-stacks-narrative-2026-10-03.md`](history/dev-stacks-narrative-2026-10-03.md).
 `stacks/*.yml`, `stacks/README.md`, `stacks/evidence-archive-*/` and `initdb/` deliberately stay in the
 checkout.
 
@@ -60,20 +56,14 @@ anything that touches these names:
   the slice's `mysql/` a second link to the **live** datadir and killed the live mysqld
   (`docs/traps.md`).
 
-Evidence (2026-10-01): the live db container's `/var/lib/mysql` and the worldserver's `/trinity/data`
-inodes equal the relocated directories'; a `stack.sh new` slice cloned an **independent** datadir
-(different inode, same device, 30 MiB gained) and booted it with 227,633 `creature_template` rows; and
-`git clean -xdn` fell from walking 285 GB to **0.027 s**.
-
 **A reaped stack leaves no log archive** (user, 2026-10-01). `stack.sh rm` used to `mv` the slice's
-`logs/` (and its `client-evidence/`) to `stacks/<slice>-logs-<stamp>/` and keep it forever; 232 such
-directories reached **17 GB**, **87% of it capped `DBErrors.log` rotations** that `AGENTS.md` says never
-to read — for a question the committed slice branch and the roadmap item's own evidence lines already
-answer. They were deleted and no new one is created: **write the evidence you want to keep into the
-slice's committed branch or the roadmap item, because the reap takes the logs.** A recipe citing
-`stacks/<slice>-logs-<stamp>/` is therefore **pre-2026-10-01**: the measurement stands, its log source is
-gone (noted at the citation, never falsified — the rule in
-[`docs/history/README.md`](history/README.md)).
+`logs/` (and its `client-evidence/`) to `stacks/<slice>-logs-<stamp>/` and keep it forever; that archive
+is gone (the 232 directories, 17 GB and 87% of it capped `DBErrors.log` rotations are in
+[`docs/history/dev-stacks-narrative-2026-10-03.md`](history/dev-stacks-narrative-2026-10-03.md)) and no
+new one is created: **write the evidence you want to keep into the slice's committed branch or the
+roadmap item, because the reap takes the logs.** A recipe citing `stacks/<slice>-logs-<stamp>/` is
+therefore **pre-2026-10-01**: the measurement stands, its log source is gone (noted at the citation,
+never falsified — the rule in [`docs/history/README.md`](history/README.md)).
 
 The one `stacks/evidence-archive-20260930/` set is kept: it is 23 files / 8 MB, and eight committed
 files under `trinitycore/docs/evidence/*/RAW-WINDOWS.md` cite it by exact path and sha256, so deleting
@@ -209,55 +199,11 @@ under a second).
    `framework/work.sh promote` rebuilds the image and re-stands the **live** stack (the only port-publishing
    one) so the game client runs the committed branch.
 
-### Handing a slice to the `wow_slice` agent (one slice per agent)
+### Handing a slice to the `wow_slice` agent
 
-The workflow above is what the project **`wow_slice` agent** (`.omp/agents/wow_slice.md`) encodes, so a
-slice is a *handoff* instead of a checklist. Its tools (`wow_stack`, `wow_client`, `wow_db2`), the
-`modelRoles.wow_slice` role and its prompt live in that agent definition — model+effort is
-`deepseek/deepseek-flash:low` in `.omp/config.yml`, the tool `.omp/tools/wow_stack.ts` — and the
-contract the slice works under is `AGENTS.md` itself (*Slice layout*, *Safety contract*, *Work routing*).
-
-**Spawning it: leave `effort` unset.** The agent's own `thinkingLevel` is `low` and that is what an
-omitted `effort` resolves to (measured 2026-10-01: from one `high` parent, three identical spawns with
-`effort` omitted / `"lo"` / `"hi"` ran `low` / `low` / `high`). So `modelRoles.wow_slice` and that
-frontmatter field already carry the cheap default, and the *caller* is the only lever — `effort: "hi"`
-is a deliberate escalation for a debugging brief, not a habit. 76 of the 88 recorded spawns ran `high`
-because the caller asked for it, and thinking is ~32% of the context re-sent on every one of a slice's
-~155 model calls (`docs/history/slice-agent-audit-2026-10-01.md`); `task.maxEffort` stays `high` so a
-debugging slice can still escalate.
-
-**The two live-surface mutations are refused from a slice.** `wow_framework op=integration.integrate` and
-`wow_framework op=promotion.promote` write `bots` and re-stand the **live** stack, so `wow_framework`
-refuses those two ops when it detects it is running inside a subagent session (`.omp/tools/lib/subagent_guard.ts`,
-which reads the session's own `session_init` record); `report`/`check` stay available to a slice. This
-is an affordance guard, not a sandbox — a slice also holds `bash`, so its prompt still carries the
-boundary — and it exists because an agent's `tools:` list cannot express it: project custom tools are
-auto-enabled into every unrestricted session whatever that list says.
-
-Three things the tool exists to prevent, all measured: `stack.sh logs`/`console` never return
-(`tail -f` / `docker attach`), `stack.sh exec` is `-it` and dies on any non-tty caller, and
-`./dev-loop.sh` **without** `--stack` deploys into the live stack. The agent therefore never runs
-`framework/work.sh`, never `docker compose` against `docker-compose.yml`, and uses `template` only when the
-task asks (it stops the live worldserver for ~20 s). A task's new `Bot.*` key goes into the slice's own
-`configs/worldserver.conf` **and** the slice tree's `worldserver.conf.dist`, never the live pair — a key
-the code reads and the conf lacks floods `Missing name …` (2026-09-29: a slice's `Bot.Dungeon.Wipe*`
-keys were written into the live conf and swept into a records commit by a blind `git add -A`; they were
-reverted).
-
-Two facts from the 2026-10-01 audit of the **97 recorded slice agents** (2026-09-29 → 10-01) shape that
-prompt, and both are worth re-checking before the next one — the full census, the tool/context tables
-and the decisions are in [`docs/history/slice-agent-audit-2026-10-01.md`](history/slice-agent-audit-2026-10-01.md):
-
-* **AGENTS.md is not delivered to a task subagent** - the harness drops any inherited context file named
-  `agents.md` - so the four rules a slice can actually break are repeated in the agent's own `<contract>`
-  block. Slice agents almost never read it otherwise (8 reads in 97 spawns).
-* **Half of a slice's wall clock is model round trips**: 39.2 h of agent time over 97 spawns, 21.1 h in
-  tools (4.6 h of that the live A/B arms' own waits) and 18.1 h in 155 model calls at 4.70 s each - and
-  only 24% of turns carried more than one tool call. The loop section therefore requires independent
-  calls to be **batched into one turn**, and `wow_stack logs grep=…` is a whole-file `grep -a` with
-  `match=tail|head|count` rather than the bounded 20k-line window it used to scan (the slice
-  `Server.log` has measured 63k-1.3M lines; 1,077 of the recorded `bash` calls were hand-rolled
-  log greps, and 9% of `logs` calls came back empty).
+The project `wow_slice` agent (`.omp/agents/wow_slice.md`) encodes this workflow. The handoff details —
+the `effort` default, the two live-surface refusals, and the 2026-10-01 audit that shaped the prompt —
+are in [`docs/history/dev-stacks-narrative-2026-10-03.md`](history/dev-stacks-narrative-2026-10-03.md).
 
 ## Client slice: a headless game client inside the stack
 
@@ -333,106 +279,13 @@ probe), the `vnc` op, the `watch` live view and the X-era `.env` keys (`CLIENT_V
 
 #### Container-local, headless, X-free
 
-Wine renders through `winewayland.drv` into that compositor; there is **no X server anywhere**.
-Commands and the op→tool mapping are in `skill://wow-client-slice`; what it *had* to get right is
-below.
-
-The container runs as **root** here (the compositor's runtime dir and the prefix/state are
-root-owned) and the game is dropped back to `CLIENT_UID` by `client.sh launch` via `setpriv`, because
-the Wine prefix belongs to that uid.
-
-##### The one requirement that survived (of the 2026-09-28 trio)
-
-| # | requirement | the failure without it |
-|---|---|---|
-| 1 | **GPU-backed renderer.** Mesa's `libgbm` consults **only** `GBM_BACKENDS_PATH` (it *replaces* the compiled-in `$libdir/gbm`), and the NVIDIA runtime writes `gbm/nvidia-drm_gbm.so` next to the `libnvidia-allocator.so.<ver>` it mounted - `/usr/lib/gbm` on an Arch host, while Debian's `libgbm` looks in `/usr/lib/x86_64-linux-gnu/gbm`.  The entrypoint therefore sets `GBM_BACKENDS_PATH=/usr/lib/x86_64-linux-gnu/gbm:/usr/lib/gbm:/usr/lib64/gbm`; **no mount is needed** (`nvidia-ctk cdi generate` has no GBM directory option, and `MESA_LOADER_DRIVER_OVERRIDE`/`LIBGL_DRIVERS_PATH`/`__EGL_VENDOR_LIBRARY_FILENAMES` cannot redirect it) | with the pixman fallback the client cannot present at all: `vkd3d-proton … Surface is not supported for presentation` **493x** |
-
-The other two entries of that trio are **gone with the X era**: a `seatd`/libseat session so wlroots
-could build its libinput backend, and the host's own devices on the seat (`-v /dev/input:/dev/input`,
-`-v /run/udev:/run/udev:ro`, `--device-cgroup-rule 'c 13:* rwm'`, `--group-add <input gid>`).  What
-replaced them is one *container-local* virtual device - the persistent keyboard (next); the
-measurements that retired the pair (the seatless compositor, and the capability that has to be held)
-are in `docs/history/client-seatless-input-2026-10-01.md`.
-
-##### The seat is held from inside the container: `client-inputd`
-
-The seat's capabilities are asserted by the container itself.  What makes a *resident* daemon
-load-bearing is wine's own binding rule: `winewayland.drv` binds `wl_keyboard` from the `wl_seat`
-capability **bit** alone and destroys the object for good when the bit clears
-(`dlls/winewayland.drv/wayland.c`, `wl_seat_handle_capabilities`), so a per-invocation injector cannot
-bring input back - by the time its device exists, wine has already dropped its object.  `wlrctl`'s
-create-and-destroy-per-request churn is exactly that shape, which is why it is gone.
-
-`docker/client-inputd.c` (started by the entrypoint, which waits for its one `ready` line) holds one
-persistent `zwp_virtual_keyboard_v1` for the whole session and uploads a real evdev/pc105 keymap - the
-seat then reports the keyboard capability, which wine binds and keeps.  **There is no pointer
-object**: an absolute click could never land (item 326 - winewayland binds
-`zwp_relative_pointer_manager_v1` and feeds the app relative deltas), so the pointer half of the
-protocol, the `click`/`queue-shot` ops and the `/state/input.fifo` they wrote into were deleted
-rather than left broken.  `keyinject` stays per-invocation and only needs the capability the daemon
-holds: keys enter the world (Return, then `characters.online = 1`).  Measured on a seatless compositor
-(`swaymsg -t get_inputs` → `[]`, nothing holding an `/dev/input` node, no `seatd`): `get_seats`
-capabilities **0** before the daemon and keyboard-only while it runs, wine's own `WAYLAND_DEBUG`
-`wl_seat.capabilities(1)` and never a drop.  Run, mechanism and oracles:
-`docs/client-input-isolation.md`.
-
-##### "Undecorated" here means the client is *maximized*, not that sway draws no frame
-
-Item 244's A/B (`trinitycore/doc/client-slice/borderless-window-ab.md`, plus
-`config-wtf-gxmaximize.md`) settled what "undecorated" can mean here, and the answer is not the
-obvious one: **sway draws no frame at all** - every arm's tree dump shows `border none`, `deco_rect 0x0`
-and no `decorations` key whatsoever - while a **windowed** client still shows a 30-row caption with
-minimize/maximize/close buttons *inside its own toplevel*, because that caption is Wine's nonclient area
-painted inside the surface, not a compositor decoration (the same widget appears under X11 as Wine's own
-X11 child window, 23 rows tall). A windowed client therefore renders 1220x686 of game inside a 1280x720
-output, and **no compositor-side field can see it**.
-
-The lever is the client's own maximized-window mode: `GxMaximize "1"` (`stack.sh:658` writes it for every
-`--with-client` slice; `stacks/client-template`'s `Config.wtf` carries it too). Maximized, the client
-makes its client area the whole surface, the caption hangs off the screen edges, and - the part the
-geometry gate leans on - the client **stops persisting `GxWindowedResolution`**, which it writes only
-while windowed. `tools/client-testing/window-probe.py` uses both halves here: the tree's own geometry -
-`border: "none"` with a `window_rect` that fills the container and an empty `deco_rect` - stands in for
-the `decorations` key sway does not emit (`current_border_width` is deliberately *not* part of that
-proof: sway leaves it at the default 2 while drawing nothing), and
-the missing `GxWindowedResolution` is excused **only** while the surface *is* the output at 0,0. A client
-that goes back to windowed writes the oracle again (1220x686 vs 1280x720) and the gate refuses - so the
-allowance is tied to the measurement that produced it rather than to an assumption.
-
-##### Why the compositor's virtual keyboard *is* the key path now (and what was wrong before)
-
-`winewayland.drv` **ignores keysyms for key events** - it derives the Windows scancode from the raw
-keycode number (`UINT scan = key2scan(key)` in
-[`dlls/winewayland.drv/wayland_keyboard.c`](https://gitlab.winehq.org/wine/wine/-/raw/master/dlls/winewayland.drv/wayland_keyboard.c)) -
-so what matters is the *number*, not the keymap's symbols.  That is what made `wtype` look like a dead
-end: it uploads a **synthetic keymap that renumbers keys positionally** (`<K1> = 9, <K2> = 10, …`) and
-then sends those small numbers, so `wtype -k Up` sends key **1**, which `key2scan()` maps to scancode
-0x01 = **Escape** (the "shifted keysyms" the first X-free arm showed; no layout setting changes it, and the
-same symptom is reported for `xfreerdp`).
-
-The dead end was **wtype, not the protocol**.  The number on the wire is the **evdev keycode**: wlroots
-passes the virtual keyboard's `key` through unchanged into the seat's event
-(`types/wlr_virtual_keyboard_v1.c`), and its libinput backend likewise passes
-`libinput_event_keyboard_get_key()` through (`backend/libinput/keyboard.c`) - the `+ 8` in
-`wlr_keyboard_notify_key` is applied **only** to the compositor's internal xkb state
-(`types/wlr_keyboard.c`), never to the event clients receive.  `key2scan`'s own fallback paths confirm
-it (`key2scan(keyc - 8)`, where `keyc` comes from iterating the xkb keymap, whose codes are evdev+8).
-
-So `keyinject` (`docker/keyinject.c`, built into the client image) uploads a real `evdev`/`pc105`
-keymap over `zwp_virtual_keyboard_v1` and sends **true evdev keycodes**, which is exactly the number
-wine wants.  It also has to send the protocol's `modifiers` request itself: wlroots sets
-`update_state = false` for a virtual keyboard, so the compositor's xkb state does not follow the keys
-by itself (the tool serializes the mask out of its own `xkb_state`).  Real keycodes mean `client.sh`'s
-key table is key *names* → evdev keycodes (`evdev_key`: `key Return`, `key alt+F4`), the numbers wine's
-`key2scan` wants.
-
-**What used to be here, and why it is gone: `dotool` over `/dev/uinput`.** The image used to inject
-keys through a `dotoold` uinput device; uinput is **kernel-global** (Linux has no input namespace), so
-its events also reached the host's compositor and followed the host's focus - the 2026-09-29 incident,
-where an agent's keystrokes were typed into the user's own terminal.  `keyinject` creates no device at
-all.  The incident, the mechanism, the rejected option tree (a host udev rule + a private `/run/udev`,
-KWin's per-device `Enabled`, `EVIOCGRAB`, the portal, a VM) and the keystroke-free validation recipes
-are in `docs/client-input-isolation.md`.
+Wine renders through `winewayland.drv` into that compositor; there is **no X server anywhere**. The
+container runs as **root** (the compositor's runtime dir and the prefix/state are root-owned) and the
+game is dropped back to `CLIENT_UID` by `client.sh launch` via `setpriv`, because the Wine prefix
+belongs to that uid. The mechanism — the GPU/GBM requirement, the `client-inputd` seat, and why the
+compositor's virtual keyboard is the key path — is [`docs/client-input-isolation.md`](client-input-isolation.md)
+and [`docs/history/client-slice-design-2026-10-03.md`](history/client-slice-design-2026-10-03.md); the
+commands are in `skill://wow-client-slice`.
 
 ##### Input
 
@@ -595,105 +448,31 @@ prompt, `enter-world`, the `WINEDLLOVERRIDES`/`DXVK_ENABLE_NVAPI` pinning - are 
   against it. `./stack.sh live` and `framework/work.sh promote --check` print that drift explicitly; `promote`
   fixes it.
 
-## The `wow_slice` agent contract lives in `AGENTS.md`
+## Slice details worth knowing
 
-The contract is [`AGENTS.md`](../AGENTS.md) — *Slice layout*, *Safety contract* (items 3 and 6), *Work
-routing* — and the pre-compaction bytes it replaced are kept verbatim in
-[`docs/history/agents-verbatim-2026-09-30.md`](history/agents-verbatim-2026-09-30.md) (lines 293-446,
-plus the two same-day path moves). This file carried a third, 165-line copy (extracted here 2026-09-30);
-it was removed so each rule has one owner — `AGENTS.md` for the contract, `docs/history/` for its
-verbatim early wording, `.omp/tools/*` for each tool's own report. Four details that existed only in
-that copy are kept here (two more — the `modelRoles`/tool pointer and the slice `Bot.*` key rule — sit
-in *Handing a slice to the `wow_slice` agent* above):
+(Four facts that had no other home; the long form is
+[`docs/history/dev-stacks-narrative-2026-10-03.md`](history/dev-stacks-narrative-2026-10-03.md).)
 
-* **`rm` also reaps the slice's stray processes** — reader-shaped commands (`tail`/`grep`/`watch`/`docker logs`/…)
-  whose working directory is inside the slice, which otherwise survive the teardown holding a handle on a
-  live log (2026-09-29: two from `slice-dungeonend`, PPID 1, cwd a deleted directory, still up hours
-  later). It leaves anything that is not a reader alone, so a shell parked in the directory is safe.
-  `list` counts a slice dir without `.env` as *unregistered* rather than as inventory, `rm --all` walks
-  every registered one, and the live stack, `wowmidnight-builder` and any slice in flight are the only
-  things `docker ps` should show besides BuildKit. The reap is not optional: 2026-09-29 found four
-  orphaned slices up for 3-16 h with `stacks/` at 303 GB.
-* **The promotion conf-key scan's vocabulary** is the branch's *own* `worldserver.conf.dist` — a dotted
-  literal is a config key when the dist documents it, or when it is in our `Bot.*` namespace — which is
-  what keeps logger names, DB2 filenames and DLLs out without a caller allow-list, and what lets a core
-  key a `Bot.*`-scoped sweep could not see through (`Death.DungeonReviveAtEntrance`, patch 0214; its
-  default resolves against the same dist, and a default that is a C++ symbol is reported as unresolved
-  rather than as a value to paste). **Known blind spot, measured 2026-09-30:** both passes pattern-match
-  a *call* carrying a quoted literal, so a key read from a **config table** (`.Name = "…"sv` in an array,
-  as in `World.cpp:620-621`) is invisible to both — `ExtendedAccountNameLengthLimit` is the example
-  (upstream's, documented at `worldserver.conf.dist:634-638`, its per-read WARN showing up in a boot the
-  scan calls `missing: none`). Widening the scan to the table style is the durable fix; until then a boot
-  WARN is the only oracle for that class.
-* **The runtime cap is a config value, not a convention** — `task.maxRuntimeMs` = 3000000 in
-  `.omp/config.yml` (the 50-minute hard kill of `AGENTS.md` *Safety contract* 6): the agent stops
-  mid-sentence, so commit early and often. A brief that needs a full dungeon run is timeboxed and its
-  unfinished half handed over as a named follow-up (2026-09-29: `DungeonEnd` was killed after
-  committing 205/210 but before a run completed; a continuation resumed it on the *running* stack —
-  `wow_stack op=status`, never `op=new` — with its findings carried in the brief).
-* **A fresh slice's cloned `characters` DB carries the compiled guides, and `stack.sh new` refreshes
-  them *before* the slice's first boot** (roadmap item 238; the ordering changed 2026-09-30). It dumps
-  `bot_dungeon_guide`, `bot_guide_map`, `bot_guide_next` and `bot_guide_step` from the live
-  `wowmidnight-db` into the slice as soon as the DB is healthy, so `BotGuideMgr` reads them in the
-  single boot that follows. It used to run *after* the first boot plus a restart, because the guide
-  tables "do not exist in the DB template at all" and an import before the boot failed with
-  `ERROR 1146 Table 'characters.bot_dungeon_guide' doesn't exist` (measured 2026-09-29, slice
-  `entrance242`, where only a hand run after the boot worked). That premise is now false: the template
-  is a reflink snapshot of the live datadir, it carries all five `bot_guide_*` tables, and their `.ibd`
-  files are **byte-identical to the live DB's** (verified 2026-09-30: `bot_guide_step` 83,886,080 B
-  md5 `f85a6096cc09`, `bot_dungeon_guide` `d1f337b08b89`, `bot_guide_map` `6b8b6549b292`,
-  `bot_guide_next` `1717534edfbe`, `bot_guide_class` `84a7c6dc1818`) — so the import is a refresh of
-  rows that already exist, not a schema-creating migration, and the slice boots once (measured:
-  `./stack.sh new` **31.8 s → 19.0 s**). `import_slice_data` still prints its `WARNING:` line (and the
-  run then uses the proximity pack finder) when the template really has no `bot_guide_*` table, which is
-  what it did before, minus the second boot.
-  Confirm on the slice's first boot with `Bot guide content levels: 808 guide(s) resolved from 32262
-  step row(s)` (2026-09-30, slice `slice-gatecheck`); if the import failed, the recipe that repairs it by
-  hand is `docker exec wowmidnight-db mysqldump -uroot -ptrinitycore --no-create-info --insert-ignore
-  --single-transaction characters bot_dungeon_guide bot_guide_map bot_guide_next bot_guide_step |
-  docker exec -i <slice-db> mysql -uroot -ptrinitycore characters`, then a worldserver restart so
-  `BotGuideMgr::Load` reads them. The guides are what the *live* DB — not the framework branch — carries:
-  before the import existed, a fresh slice booted `549 step(s)` and `0 dungeon guide(s)` until
-  `tools/guide-compiler/import-routes.sh` (172,510 `bot_guide_step` rows, 289 `bot_dungeon_guide` rows
-  over 198 maps) was run against the *slice's* DB (2026-09-29). Without them a run silently uses the
-  proximity pack finder and is not the live stack's behaviour.
-  `./stack.sh template` is what refreshes the snapshot; the guides move with the rest of the DB.
+* **`rm` reaps the slice's stray reader processes** (`tail`/`grep`/`watch`/`docker logs` whose cwd is
+  inside the slice), so a teardown does not leave a handle on a live log. `list` counts a dir without
+  `.env` as *unregistered*, `rm --all` walks every registered one, and the reap is not optional
+  (2026-09-29: four orphans up 3-16 h, `stacks/` at 303 GB).
+* **The promotion conf-key scan's vocabulary** is the branch's *own* `worldserver.conf.dist` (a dotted
+  literal is a key when the dist documents it, or when it is in our `Bot.*` namespace). **Known blind
+  spot:** a key read from a *config table* (`.Name = "…"sv` in an array) is invisible to both passes, so
+  a boot `WARN` is the only oracle for that class.
+* **The runtime cap is `task.maxRuntimeMs` = 3000000** in `.omp/config.yml` (the 50-minute hard kill):
+  the agent stops mid-sentence — commit early, and a brief that needs a full run is timeboxed and handed
+  over as a named follow-up.
+* **A fresh slice's cloned `characters` DB carries the compiled guides**, and `stack.sh new` refreshes
+  them *before* the first boot (checksum-compared against the live DB), so the slice boots once:
+  `./stack.sh new` **31.8 s → 19.0 s** (roadmap item 238).
 
-## The workflow backend: `framework/work.sh` + `framework/lib/guards.mjs` (2026-09-30)
-
-`framework/work.sh` is the direct CLI — `start`, `status`, `check`, `rebase`, `log`, `integrate`,
-`publish`, `promote` (the full story is [`framework/README.md`](../framework/README.md)).
+## The workflow backend (`framework/work.sh` + `framework/lib/guards.mjs`)
 
 Every gate in front of `integrate` / `publish` / `promote`, and the whole `check` op, live in **one
-implementation**: `framework/lib/guards.mjs` — *the ONE implementation of the workflow safeguards*:
-bundle integrity + ancestry (`check`), the integration gates (`integration`) and the promotion gates
-(`promotion`). `framework/work.sh` runs it as a subprocess for its own gates, and the `.omp`
-integration/promotion tools are thin adapters over it, so the direct CLI and the tools refuse exactly
-the same things: an in-flight or already-integrated slice branch, a dirty live surface
-(`configs/*.conf`, `docker-compose.yml`, `trinitycore/`, `local_sql_fixes/{world,characters}/`), a
-dirty tree, a bundle not based on `origin/master`, an unset live conf key, the migration check
-(stale ids, duplicate names, changed applied files) implemented by `tools/sql-migration`, and a
-missing `./trinitycore/sql` mount. CLI:
-`bun framework/lib/guards.mjs <check|integration|promotion> [--check|--targets] [--json]
-[--diagnostics]` (`--diagnostics` prints the full scan; reports are concise by default).
-
-Consequences worth knowing:
-
-* **One implementation, no drift.** A check cannot exist in one entry point and be missing from another.
-  **`bun` is a hard requirement of `framework/work.sh`** (2026-10-01 — it was `node`) — a missing bun
-  fails the check loudly instead of silently passing it. `work.sh` resolves bun through `PATH` and then
-  through bun's own install directory (`$BUN_INSTALL/bin`, default `~/.bun/bin`), so a non-interactive
-  shell — cron, a hook, `bash -c` — works on a host where bun is installed but no rc file was sourced.
-  (The host's node lives inside nvm and is never activated, which is why the node requirement failed
-  every gated command until this change.)
-* **The module never mutates.** It reads, decides and reports; the mutating commands stay in
-  `framework/work.sh`, which re-runs the *mutable half* of the gates immediately before it writes — a
-  tree, a slice or the live surface can change between a report and an act (the mutable-condition rule).
-* **It imports nothing outside the Node standard library** (and nothing from omp), so it runs anywhere
-  the host `bun` does — bun implements the same `node:child_process`/`node:fs`/`node:url` builtins this
-  module uses, and the whole fixture suite (169 assertions across the three harnesses) passes under it.
-* **The `.omp` adapters**: `wow_framework`'s `integration` (`report|check|integrate`) and `promotion`
-  (`report|check|promote`) ops keep their ops and gain one optional `diagnostics: boolean`
-  parameter (concise by default, full scan when set); the mutation still goes through
-  `framework/work.sh`. `wow_stack`, `wow_client` and `wow_framework`'s `prune` op are unchanged in surface and
-  address active slices under `stacks/active/<name>/`.
+implementation**, `framework/lib/guards.mjs`; `framework/work.sh` runs it and the `.omp`
+integration/promotion tools are thin adapters over it, so the CLI and the tools refuse exactly the same
+things. The command surface is [`framework/README.md`](../framework/README.md); the narrative (the
+safeguard list, the bun requirement, the adapters) moved to
+[`docs/history/dev-stacks-narrative-2026-10-03.md`](history/dev-stacks-narrative-2026-10-03.md).

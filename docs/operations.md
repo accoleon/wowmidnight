@@ -1,9 +1,10 @@
 # Operations — build, run, verify, GM console
 
 Extracted verbatim from the pre-compaction [`AGENTS.md`](../AGENTS.md) on 2026-09-30 (lines 227-292 of [`docs/history/agents-verbatim-2026-09-30.md`](history/agents-verbatim-2026-09-30.md)), as the on-demand
-home for detail the compact contract links to. The only edit is the publishing path, which
-moved the same day (`local_sql_fixes/cpp/` -> `framework/`); everything else — every date,
-measurement and trap — is the original text. Exact pre-move bytes:
+home for detail the compact contract links to. The edits are the publishing path, which moved the same
+day (`local_sql_fixes/cpp/` -> `framework/`), and (2026-10-03) the status/drift block, which now points
+at `tools/status/status.sh`; everything else — every date, measurement and trap — is the original text.
+Exact pre-move bytes:
 [`docs/history/agents-verbatim-2026-09-30.md`](history/agents-verbatim-2026-09-30.md).
 
 ---
@@ -14,12 +15,10 @@ measurement and trap — is the original text. Exact pre-move bytes:
 cd /home/accoleon/wowmidnight
 
 # --- status / drift -------------------------------------------------------
-docker compose ps
-framework/work.sh status                # branch tip / bundle drift / upstream drift
-framework/work.sh check                 # the bundle replays onto origin/master
+tools/status/status.sh  # the whole status set in one call (compose ps, work.sh status/check, the
+                        # live --version, stack.sh list/live, dev-loop --status) — the wow_status device
 # the shipped artifact is framework/bots.bundle (thin, origin/master..bots, ~5.1 MB);
 # `framework/work.sh publish` regenerates it from the branch, and `framework/work.sh status` reports the bundle drift
-docker exec wowmidnight-worldserver /usr/local/bin/worldserver --version   # which commit is LIVE
 
 # --- build / deploy -------------------------------------------------------
 ./build-trinitycore.sh              # rebuild the local image (PCH change => effectively full build)

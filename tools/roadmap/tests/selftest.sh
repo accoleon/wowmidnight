@@ -19,6 +19,7 @@
 #   done                 -> leaves the open index, enters the done region, date recorded, check green
 #   done without --evidence / on a delivered row -> exit 2
 #   next-id              -> max num + 1
+#   vocab                -> the closed enums/fields/columns; --json is a document; needs no master
 #   import-legacy twice  -> exit 2, --force allowed
 #   pointers             -> L<n>/D<n> resolve in the frozen archives; a line that names nothing = finding
 #   --root before and after the subcommand -> both resolve (regression: subparser default clobber)
@@ -275,6 +276,16 @@ exit_is "done on an unknown item is a usage error" 2 "$RC"
 
 run "${R[@]}" next-id
 check "next-id is max+1" "$(( $(grep -o '"num": [0-9]*' "$F/roadmap/items.jsonl" | grep -o '[0-9]*' | sort -n | tail -1) + 1 ))" "$OUT"
+
+# ------------------------------------------------------------------ vocab
+run "${R[@]}" vocab
+contains "vocab prints the closed lifecycle enum" "open | partial | blocked | parked | deferred | delivered | closed | gap" "$OUT"
+contains "vocab prints the five done columns" "delivered (verbatim excerpt)" "$OUT"
+run "${R[@]}" vocab --json
+contains "vocab --json is one document" '"lifecycle"' "$OUT"
+contains "vocab --json carries the region map" '"region_map"' "$OUT"
+run "${R[@]}" vocab --root "$TMP"
+exit_is "vocab needs no master" 0 "$RC"
 
 # ------------------------------------------------------------------ re-seed guard
 run "${R[@]}" import-legacy

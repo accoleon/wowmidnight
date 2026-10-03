@@ -19,7 +19,8 @@ detail lives. The long-form version it replaced is verbatim in
 | how a decision was reached — narrative, measurements, verbatim answers | [`docs/history/`](docs/history/) |
 | build/run/verify, GM console | [`docs/operations.md`](docs/operations.md) |
 | the decision-digest format (user preference) | [`docs/decision-digest.md`](docs/decision-digest.md) |
-|traps, by subsystem|[`docs/traps.md`](docs/traps.md) — enforcement status in [`docs/traps-index.md`](docs/traps-index.md); the guards run with `./check.sh`|
+|traps, by subsystem|`wow_traps` (`show <id>` = one trap + its section; `list`/`search`/`vocab`) over `tools/traps/registry.jsonl`; the narrative is [`docs/traps.md`](docs/traps.md), enforcement in [`docs/traps-index.md`](docs/traps-index.md), the guards run with `./check.sh`|
+|bot config (`Bot.*` options)|`wow_bot_config show <Key>` (the key's comment block + value) / `where <Key>` (C++ read sites), over `configs/bots.d/bots.conf` — the conf is the reference, not a table in a skill|
 | per-slice stacks + the `wow_slice` contract | [`docs/dev-stacks.md`](docs/dev-stacks.md) |
 | packaging: `bots` branch, bundle, `work.sh` | [`framework/README.md`](framework/README.md), `skill://wow-packaging` |
 | build tooling / Docker image | [`docs/build-tooling.md`](docs/build-tooling.md) |
@@ -111,18 +112,11 @@ killed once; `docs/traps.md`). `tools/stack/runtime-relocate.sh --check|--apply|
 ## Current status (run these; never trust a snapshot)
 
 ```bash
-cd /home/accoleon/wowmidnight
-docker compose ps
-framework/work.sh status      # branch tip / bundle drift / upstream drift
-framework/work.sh check       # the bundle replays onto origin/master
-docker exec wowmidnight-worldserver /usr/local/bin/worldserver --version   # which commit is LIVE
-./stack.sh list               # every slice stack (and the templates)
-./stack.sh live               # the live stack's drift vs the image
-./dev-loop.sh --status        # builder container + artifact state
-tail -f logs/worldserver/Server.log        # info log; DBErrors.log is capped - never cat it
+tools/status/status.sh        # one call: compose ps, work.sh status/check, the live --version,
+                              # stack.sh list/live, dev-loop --status   (device: wow_status)
 ```
-
-Full set (build/deploy, DB, bot state, the quest-defect ledger, GM console):
+It cannot tail a log; the info log is `logs/worldserver/Server.log` (`DBErrors.log` is capped — never
+cat it). Full set (build/deploy, DB, bot state, the quest-defect ledger, GM console):
 [`docs/operations.md`](docs/operations.md).
 
 ## Work routing

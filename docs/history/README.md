@@ -8,6 +8,8 @@ in this directory is current guidance — for that read
 
 | file | what it is |
 |---|---|
+| [`dev-stacks-narrative-2026-10-03.md`](dev-stacks-narrative-2026-10-03.md) | the relocation/topology/reap rationale and the `wow_slice` hand-off prose moved out of `docs/dev-stacks.md` on 2026-10-03 (54 162 B → 35 652 B); the operational reference keeps the layout, commands, workflow, client driving and traps |
+| [`client-slice-design-2026-10-03.md`](client-slice-design-2026-10-03.md) | the client display/input design moved out of `docs/dev-stacks.md` on 2026-10-03 — the container-local X-free compositor, the GPU/GBM requirement, the `client-inputd` seat and why the compositor's virtual keyboard is the key path (`docs/client-input-isolation.md` is the live mechanism doc) |
 | [`streamline-2026-10-03-decisions.md`](streamline-2026-10-03-decisions.md) | the 2026-10-03 streamlining audit's ten decisions, verbatim, with the byte/commit measurements each rested on |
 | [`tooling-simplification-2026-10-03.md`](tooling-simplification-2026-10-03.md) | the second 2026-10-03 streamlining pass (root libs, the Python compilers, the rotation-compiler retirement, the OMP tool/hook layer, config) — what each of the ten decisions changed, and the `--help`-launches-the-work trap it paid for and then guarded |
 | [`omp-config-notes-2026-10-03.md`](omp-config-notes-2026-10-03.md) | the measurements and alternatives behind `.omp/config.yml`, moved verbatim out of the config on 2026-10-03 (the config became values-only); includes the three generations of the `isolated: true` decision, the advisor-volume measurement and the DeepInfra rejection |
@@ -35,7 +37,7 @@ in this directory is current guidance — for that read
 | [`client-seatless-input-2026-10-01.md`](client-seatless-input-2026-10-01.md) | the measurements that closed it: the seatless compositor (`get_seats` capabilities 0 → **3**, wine's `capabilities(1)` → `capabilities(3)`, no `/dev/input` holder), a held right button + motion rotating the camera **12.49 %** of pixels against **12.47 %** with libinput present, Return → `characters.online = 1` — and the honest UI-click limit (item 321's Dungeon Finder flow is the only measured click oracle) |
 | [`xfree-client-acceptance-2026-10-01.md`](xfree-client-acceptance-2026-10-01.md) | the acceptance run for item 325's X-free, input-isolated client: the isolation measurements (seat capabilities **3** from the two `wlr_virtual_*` devices, `DeviceCgroupRules=null`, no `/dev/input` in the container, no holder on the host, `geometry` `verdict: exact`), the proof that motion and buttons reach wine, and the two defects the run exposed and fixed — the root-owned `/state/input.fifo` the host could not write at all, and `keyinject type` resolving `(`/`)` to the keypad's `<KPRN>`/`<KPPR>` keys so a whole `/run SetLFGRoles(...)` line lost its parentheses — plus the click-coordinate question (item 326, settled by `xfree-click-delivery-2026-10-02.md`: winewayland's relative pointer) and item 323's two scenario-blocked observations (item 327) |
 
-**Read these with a range, not whole.** The directory is 2.8 MB over 38 files; the biggest are
+**Read these with a range, not whole.** The directory is 3.0 MB over 44 markdown files; the biggest are
 `framework-log.md` 629 KB, `roadmap-narrative.md` 505 KB, `roadmap-done-narrative.md` 336 KB,
 `gm-commands-vendored-upstream.md` 303 KB and `roadmap-verbatim-2026-09-30.md` 208 KB. Every `Ln` pointer in
 [`ROADMAP.md`](../../ROADMAP.md) and `ROADMAP-done.md` names the line that answers a question, so read

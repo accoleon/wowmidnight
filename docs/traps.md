@@ -17,6 +17,9 @@ the subsystem you are about to touch, and add one when you find a new class.
 > removes the hazard, no test yet), `advisory` (no in-repo signal — prose only) or `obsolete`. The
 > guard tests are the suite `./check.sh` runs (`tools/tests/`), so a rule whose guard is deleted
 > shows up as a red suite rather than as prose only a careful reader remembers.
+> **Query it instead of reading this whole file:** `tools/traps/traps list|search <re>|show <id>|vocab`
+> (the `wow_traps` device). `show <id>` returns one record plus the narrative section below that its
+> `anchor` names, so a subsystem task reads one trap (~1 KB), not 58 KB.
 
 Extracted verbatim from the pre-compaction [`AGENTS.md`](../AGENTS.md) on 2026-09-30 (lines 447-711 of [`docs/history/agents-verbatim-2026-09-30.md`](history/agents-verbatim-2026-09-30.md)), as the on-demand
 home for detail the compact contract links to. Four edits, all on 2026-09-30: the publishing path
@@ -40,6 +43,9 @@ and pointer-oracle halves were **removed on 2026-10-02** with the pointer path i
 A **ninth** edit (2026-10-03) adds the archive pointer to the *slice ownership* trap's
 `compile_classcodex.py` mention, which retired to `docs/history/retired-rotation-compiler-2026-10-03/`
 the same day.
+A **tenth** edit (2026-10-03) adds the query-tool pointer to the enforcement note above: the registry is
+now readable through `tools/traps/traps` / the `wow_traps` device, so this narrative is read by section
+on demand rather than whole (no trap text changed).
 Everything else — every date, measurement and trap — is the original text. Exact pre-move bytes:
 [`docs/history/agents-verbatim-2026-09-30.md`](history/agents-verbatim-2026-09-30.md).
 
