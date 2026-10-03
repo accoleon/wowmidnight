@@ -1,0 +1,20 @@
+# tools/
+
+One directory per tool; each is a self-contained script or script set, run from the repo root.
+Where a directory has its own `README.md`, that is the full command set; the table is the index.
+
+| directory | command | what it does |
+|---|---|---|
+| `build/` | `./build-trinitycore.sh` (drives `build/release-source.sh`) | image/dev-loop build plumbing: source staging, persistent build dir, build-marker protocol |
+| `client-testing/` | `python3 tools/client-testing/read-state.py` | decode the addon's encoded state bar (`window-probe.py` checks the client window geometry) |
+| `gear-compiler/` | `tools/gear-compiler/import-gear.sh` | Zygor gear advisor stat weights -> `characters.bot_gear*` |
+| `guide-compiler/` | `tools/guide-compiler/import-routes.sh --compile` | Zygor leveling guides -> `bot_guide_step` quest routes |
+| `log-retention/` | `tools/log-retention/prune-logs.sh` | dedupe + prune rotated runtime logs |
+| `roadmap/` | `tools/roadmap/roadmap list` | the roadmap item master: validate, render, list, search, done |
+| `rotation-compiler/` | `python3 tools/rotation-compiler/compile_rotations.py` | SBA `AssistedCombat*.db2` -> `characters.bot_rotation` |
+| `rotation-dsl/` | `python3 tools/rotation-dsl/compile_dsl.py` | `bot_rotations_dsl/*.dsl` -> `bot_rotation_strategies` rows |
+| `sql-migration/` | `tools/sql-migration/wow-sql-migration next` | the repo's SQL migration id + stream-safety rules |
+| `stack/` | `tools/stack/runtime-relocate.sh --check` | runtime-tree relocation + the shared readiness gate (the rest is sourced by `stack.sh`/`dev-loop.sh`) |
+| `talent-compiler/` | `tools/talent-compiler/import-talents.sh` | Zygor talent builds -> `characters.bot_talent_build` |
+| `tdb-port/` | `tools/tdb-port/tdb-port emit --map N --out PATH` | port a third-party TDB spawn layer into a migration |
+| `voidspark-compiler/` | `python3 tools/voidspark-compiler/compile_voidspark.py` | Voidspark APLs -> the first-revision rotation DSL |

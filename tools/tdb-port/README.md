@@ -8,7 +8,7 @@ worldserver boots it with **zero new `DBErrors` lines**.
 Source: `coreretail6/TrinityCore` release **`RetailCoreTDP1207`**, asset **`LoreWalkerTDB.rar`**
 (206 MB → `world.sql`, a mysqldump of "TDB RetailCore", `cache_id` 22111).  The fork's `master` is
 byte-identical to upstream TrinityCore, so the DB is the whole product; the analysis, the pilot and
-the numbers are in [`docs/third-party-cores/coreretail6-trinitycore-findings.md`](../../docs/third-party-cores/coreretail6-trinitycore-findings.md).
+the numbers are in [`docs/history/third-party-cores-coreretail6-trinitycore-findings.md`](../../docs/history/third-party-cores-coreretail6-trinitycore-findings.md).
 
 ## What a port is — and is not
 
@@ -68,6 +68,11 @@ tools/tdb-port/tdb-port plan --map 2601 --json
 
 # write the migration (it refuses on any assertion failure)
 tools/tdb-port/tdb-port emit --map 2601 --out /tmp/2601.sql --label "Khaz Algar"
+
+# a port from another dump stamps its own identity into the header; --source / --source-ref default
+# to the coreretail6/LoreWalker pair above, and both refuse a blank value
+tools/tdb-port/tdb-port emit --map 2601 --out /tmp/2601.sql --label "Khaz Algar" \
+  --source other/fork --source-ref SomeTag
 
 # install: a free, newer id from the one implementation of the id rules, then the file
 tools/sql-migration/wow-sql-migration next
