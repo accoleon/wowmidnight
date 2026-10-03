@@ -73,8 +73,6 @@ python3 dev-tools/wowdb2/gen_tables.py && python3 dev-tools/wowdb2/gen_tables.py
 
 * `tools/rotation-compiler/compile_rotations.py` — the SBA rotation data;
 * `tools/gear-compiler/compile_gear.py` — the Zygor stat weights' item coverage;
-* `tools/rotation-compiler/compile_classcodex.py` — consumes the compiled rotations; never
-  decoded DB2;
 * `.omp/tools/wow_db2.ts` — the oh-my-pi tool.
 
 ## Tests
@@ -92,7 +90,7 @@ python3 -m unittest discover -s dev-tools/wowdb2/tests -v
   `gen_tables.py --check`.
 * `test_answer_lfg_random_pool.py` — `find LFGDungeons --where TypeID=6` is 67 rows, every one
   `MapID=-1`.
-* `test_compilers.py` — the client-data values the compilers read, and all three compilers end
+* `test_compilers.py` — the client-data values the compilers read, and both compilers end
   to end.
 
 ## What the reader mirrors

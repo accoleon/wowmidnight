@@ -5,18 +5,18 @@ step**: it loads every `.dsl` under that tree, validates each file against the e
 (`tools/rotation-dsl/dslcheck.py`) *and* against its own name, and emits the SQL that adds or
 updates one `characters.bot_rotation_strategies` row per file.
 
-It is not an importer. `tools/voidspark-compiler` (Voidspark's APLs) and
-`tools/rotation-compiler/emit_native_dsl.py` (our native/SBA ladders) are the one-shot importers
-that produced the first revision of these files; from then on **a tuning edit is a `.dsl` edit**
+It is not an importer. `tools/voidspark-compiler` (Voidspark's APLs) is the one-shot importer live
+today; the native/SBA ladders were imported once by a tool retired on 2026-10-03 and archived under
+`docs/history/retired-rotation-compiler-2026-10-03/`. From then on **a tuning edit is a `.dsl` edit**
 and this tool is what turns it into a row.
 
 ## The grammar
 
 This directory is the DSL's home. `dslcheck.py` **is** the specification - an executable reference
-parser, not prose - and `dsl_vocab.py` declares the gate vocabulary both importers emit against.
-The compiler here and the two one-shot importers (`tools/voidspark-compiler/compile_voidspark.py`,
-`tools/rotation-compiler/emit_native_dsl.py`) run every published file through it, and the C++
-evaluator implements the same productions. One rule per line, first match wins, `#` starts a comment:
+parser, not prose - and `dsl_vocab.py` declares the gate vocabulary the importers emit against.
+The compiler here and the one-shot importer (`tools/voidspark-compiler/compile_voidspark.py`) run
+every published file through it, and the C++ evaluator implements the same productions. One rule per
+line, first match wins, `#` starts a comment:
 
 ```
 when <expr> -> <action>
@@ -58,11 +58,10 @@ target  := 'victim' | 'current_target' | 'untaunted' | 'interruptible' | 'kick'
   (`BotRotationMgr.cpp`'s `DERIVED_SPELLS[]`, e.g. `taunt`); it is legal wherever an id is, as an
   action's id and as an expression atom (`ready(taunt)`).
 * **The gate vocabulary** is `dsl_vocab.py`'s `GATES` (`name -> (kind, arity)`) - the one declared
-  table both importers emit against. A gate an importer emits that is not declared there is reported
+  table the importers emit against. A gate an importer emits that is not declared there is reported
   as engine surface to add; a genuinely new gate is a `dsl_vocab.py` entry *plus* one predicate in
   the evaluator's `GATES[]` (C++), never a ladder-local invention. The mapper's own `ctx.*` → gate
-  mapping stays with its importer (`tools/voidspark-compiler/aplmap.py`,
-  `tools/rotation-compiler/emit_native_dsl.py`).
+  mapping stays with its importer (`tools/voidspark-compiler/aplmap.py`).
 * `dslcheck.py` also refuses a gate, symbol or quantifier set the **engine** does not carry, because
   the loader (`BotRotationMgr::Load` → `BotRotationDsl::Parse`) refuses such a ladder all-or-nothing
   per `(strategy, spec)` — a typo that got past the parser therefore cost a spec its whole rotation

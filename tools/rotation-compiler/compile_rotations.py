@@ -25,16 +25,17 @@ Usage:
 Defaults: --dbc <repo>/data/dbc/enUS, --out <repo>/build/rotation
 """
 
-import argparse
 import json
 import os
 import sys
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
+from pycommon import add_wowdb2, atomic_write, parser, repo_root  # noqa: E402
+
 # The client-data reader lives in dev-tools/wowdb2 (roadmap item 51): one
 # implementation, whose layouts are generated from TrinityCore's own
 # DB2Metadata.h/DB2LoadInfo.h and validated against every file it opens.
-_REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
-sys.path.insert(0, os.path.join(_REPO, "dev-tools", "wowdb2"))
+add_wowdb2()
 
 from wowdb2 import open_table  # noqa: E402
 
@@ -458,8 +459,7 @@ def emit_sql(rotations, min_levels, baseline, baseline_levels, out_path):
     if values:
         lines.append("INSERT INTO `bot_rotation` (`strategy`, `spec_id`, `step_index`, `spell_id`, `min_level`) VALUES")
         lines.append(",\n".join(values) + ";")
-    with open(out_path, "w") as f:
-        f.write("\n".join(lines) + "\n")
+    atomic_write(out_path, "\n".join(lines) + "\n")
 
 
 def inject_heal_steps(rotations):
@@ -553,27 +553,24 @@ def emit_utility_sql(utility, out_path):
         lines.append("   `target_aura`, `target_aura_missing`, `target_hp_max`, `target_hp_min`, `self_hp_max`, `self_hp_min`,")
         lines.append("   `min_power`, `max_power`, `target_casting`, `in_combat`) VALUES")
         lines.append(",\n".join(values) + ";")
-    with open(out_path, "w") as f:
-        f.write("\n".join(lines) + "\n")
+    atomic_write(out_path, "\n".join(lines) + "\n")
 
 
 def emit_json(rotations, out_path):
-    with open(out_path, "w") as f:
-        json.dump({str(k): v for k, v in sorted(rotations.items())}, f, indent=2)
-        f.write("\n")
+    payload = {str(k): v for k, v in sorted(rotations.items())}
+    atomic_write(out_path, json.dumps(payload, indent=2) + "\n")
 
 
 def main():
-    repo = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-    parser = argparse.ArgumentParser(description=__doc__,
-                                     formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--dbc", default=os.path.join(repo, "data", "dbc", "enUS"),
-                        help="directory containing AssistedCombat*.db2 (default: data/dbc/enUS)")
-    parser.add_argument("--out", default=os.path.join(repo, "build", "rotation"),
-                        help="output directory (default: build/rotation)")
-    parser.add_argument("--sql", action="store_true", help="write rotations.sql")
-    parser.add_argument("--json", action="store_true", help="write rotations.json")
-    args = parser.parse_args()
+    repo = str(repo_root())
+    ap = parser(__doc__)
+    ap.add_argument("--dbc", default=os.path.join(repo, "data", "dbc", "enUS"),
+                    help="directory containing AssistedCombat*.db2 (default: data/dbc/enUS)")
+    ap.add_argument("--out", default=os.path.join(repo, "build", "rotation"),
+                    help="output directory (default: build/rotation)")
+    ap.add_argument("--sql", action="store_true", help="write rotations.sql")
+    ap.add_argument("--json", action="store_true", help="write rotations.json")
+    args = ap.parse_args()
 
     if not os.path.isdir(args.dbc):
         print("error: DB2 directory not found: %s" % args.dbc, file=sys.stderr)
@@ -631,9 +628,10 @@ def main():
         for spell in warrior:
             print("  %6d @ level %d" % (spell, min_levels.get((72, spell), 1)))
 
-    # Always write the SQL: it is the local artifact `emit_native_dsl.py --check` cross-checks the
-    # committed DSL against (item 266's drift report), not something that gets imported any more -
-    # the engine plays `bot_rotation_strategies`, compiled from `bot_rotations_dsl/`.
+    # Always write the SQL: it is the local artifact the retired `emit_native_dsl.py --check`
+    # cross-checked the committed DSL against (item 266's drift report), not something that gets
+    # imported any more - the engine plays `bot_rotation_strategies`, compiled from
+    # `bot_rotations_dsl/`.
     sql_path = os.path.join(args.out, "rotations.sql")
     emit_sql(rotations, min_levels, baseline, baseline_levels, sql_path)
     print("wrote %s" % sql_path)

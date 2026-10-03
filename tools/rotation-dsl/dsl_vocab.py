@@ -5,9 +5,10 @@ One home for the gate table both importers emit against and `dslcheck.py` valida
 `GATES[]` in `BotRotationMgr.cpp` is, and `dslcheck.py --check-engine` re-reads it and reports
 every name the two sides disagree about, so this table cannot drift silently.
 
-Both importers depend on this module (`tools/voidspark-compiler/compile_voidspark.py` for the
-Voidspark APL family, `tools/rotation-compiler/emit_native_dsl.py` for the native SBA rows);
-this module depends on nothing but the standard library, and in particular never on an importer.
+`tools/voidspark-compiler/compile_voidspark.py` depends on this module for the Voidspark APL family;
+the native SBA rows were imported once by a tool retired on 2026-10-03 and archived under
+`docs/history/retired-rotation-compiler-2026-10-03/`. This module depends on nothing but the standard
+library, and in particular never on an importer.
 """
 
 from __future__ import annotations
@@ -74,9 +75,10 @@ GATES: dict[str, tuple[str, int]] = {
     # ---------------------------------------------------------------------------------------
     # The `native` ladder's own surface (roadmap item 266, follow-on 2: `bot_rotation` +
     # `bot_rotation_condition` re-expressed as DSL rows).  One gate per native column - the
-    # emitter (`tools/rotation-compiler/emit_native_dsl.py`) refuses rather than emitting a
-    # predicate this table does not declare.  The comparing gates are value gates: the
-    # emitter always spells the comparison out (`self_hp_pct <= 35`), never a bare boolean.
+    # emitter (retired 2026-10-03; archived under `docs/history/retired-rotation-compiler-2026-10-03/`)
+    # refused rather than emitting a predicate this table does not declare.  The comparing gates are
+    # value gates: the emitter always spells the comparison out (`self_hp_pct <= 35`), never a bare
+    # boolean.
     # ---------------------------------------------------------------------------------------
     "self_level": ("int", 0),                 # `bot_rotation`.`min_level`
     "self_aura_remaining": ("int", 1),        # `self_aura_remaining_max_ms` (ms on the bot's aura)

@@ -116,9 +116,11 @@ restarts.
 * `tools/voidspark-compiler/compile_voidspark.py --dump-spell-names <tsv> --dsl …` — Voidspark's APL family
   → DSL. Rerun only when `third-party-cores/Voidspark` updates; the `--dump-spell-names` producer is the
   only supported id oracle (a raw DB2 record scan misses the WDC5 copy ids and refuses every spec).
-* `tools/rotation-compiler/emit_native_dsl.py --write-dsl` — native's SBA ladder + the live condition rows →
-  `bot_rotations_dsl/native/*.dsl`. It **never overwrites a hand-tuned file**: the fresh import lands as a
-  `.reimport` sibling and the difference is named.
+* the native SBA-ladder importer — **retired 2026-10-03** (its target tables were dropped), kept
+  byte-verbatim under `docs/history/retired-rotation-compiler-2026-10-03/` — do not run it. It wrote
+  `bot_rotations_dsl/native/*.dsl` once from native's SBA ladder + the live condition rows, and it
+  **never overwrote a hand-tuned file**: the fresh import landed as a `.reimport` sibling and the
+  difference was named.
 
 ### Traps
 

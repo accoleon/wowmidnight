@@ -5,7 +5,7 @@ The byte-identity proof is the before/after diff recorded in the roadmap entry
 `gear.json`, and each compiler's stdout: all identical).  A diff against deleted
 code cannot run again, so this test pins what the compilers *read* from the
 client data - the values the pre-re-point reader produced - plus the end-to-end
-runs of all three compilers.
+runs of the remaining compilers.
 
 Recorded before the re-point (original `DB2` class) and after: identical.
 """
@@ -25,13 +25,8 @@ sys.path.insert(0, PACKAGE_DIR)
 DATA_DIR = os.path.join(REPO, "data", "dbc", "enUS")
 ROTATION_COMPILER = os.path.join(REPO, "tools", "rotation-compiler", "compile_rotations.py")
 GEAR_COMPILER = os.path.join(REPO, "tools", "gear-compiler", "compile_gear.py")
-CLASSDEX_COMPILER = os.path.join(REPO, "tools", "rotation-compiler", "compile_classcodex.py")
 GEAR_LUA = os.path.join(REPO, "client", "_retail_", "Interface", "AddOns", "ZygorGuidesViewer",
                         "Data-Retail")
-CLASSDEX_LUA = os.path.join(REPO, "client", "_retail_", "Interface", "AddOns", "ClassCodex",
-                            "Data", "db_icyveins.lua")
-SPECS_SQL = os.path.join(REPO, "local_sql_fixes", "characters",
-                         "2026_09_25_00_characters_bot_rotation.sql")
 
 # values the pre-re-point reader produced (see wowdb2 tests/test_answer_*.py)
 SPELL_LEVELS_COUNT = 34356
@@ -78,7 +73,7 @@ class CompilerDataTest(unittest.TestCase):
 
 
 class CompilerRunTest(unittest.TestCase):
-    """All three compilers still run and produce their expected output."""
+    """The compilers still run and produce their expected output."""
 
     def test_rotation_compiler(self):
         with tempfile.TemporaryDirectory() as out:
@@ -109,25 +104,6 @@ class CompilerRunTest(unittest.TestCase):
                                    capture_output=True, text=True)
             self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
             self.assertIn(GEAR_SUMMARY, check.stdout)
-
-    def test_classcodex_compiler(self):
-        """compile_classcodex consumes the rotation compiler's output; it has no
-        reader of its own (the pre-item-51 'three readers' were one reader with
-        two consumers)."""
-        if not os.path.isfile(CLASSDEX_LUA):
-            self.skipTest("ClassCodex addon data is not in this checkout")
-        with tempfile.TemporaryDirectory() as out:
-            rotations = subprocess.run([sys.executable, ROTATION_COMPILER, "--dbc", DATA_DIR,
-                                        "--out", out, "--sql"], capture_output=True, text=True)
-            self.assertEqual(rotations.returncode, 0, rotations.stdout + rotations.stderr)
-            result = subprocess.run([sys.executable, CLASSDEX_COMPILER, "--addon", CLASSDEX_LUA,
-                                     "--specs-sql", SPECS_SQL,
-                                     "--rotations", os.path.join(out, "rotations.sql"),
-                                     "--out", out], capture_output=True, text=True)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertIn("draft rows: 18", result.stdout)
-            self.assertTrue(os.path.isfile(os.path.join(out, "classcodex_report.txt")))
-
 
 if __name__ == "__main__":
     unittest.main()
