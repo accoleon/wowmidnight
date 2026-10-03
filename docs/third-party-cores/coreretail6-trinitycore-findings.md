@@ -407,3 +407,12 @@ core is stock upstream master (§1), so there is no fork fix in it either.  **Ve
 repack** (the ~30 GB of client data is the bulk, and the SQL is a copy of an older asset).  Deletion
 is a human call — nothing in this repo reads it; `balticcore-findings.md` §3/§4/§5 keeps the mount
 recipe if it is ever wanted back.
+
+**The releases' other asset, `dev-enviroment.rar` (669 MB on `RetailCoreTDP1207`, 1.16 GB on
+`LoreWalkerTDB1127`), is another prebuilt Windows server bundle, not source or SQL.**  A ranged fetch of
+its first 3 MB (`curl -r 0-3000000`) lists its leading entries — `dev-enviroment/bnetserver.exe`,
+`bnetserver.conf`, `bnetserver.pdb`, the client binaries and the same `Account Creation.txt` the repack
+ships — i.e. the same distribution tree as `BalticCore-12.1.0.69587/`, and it holds no `sql/` (the repo
+has no source tree in git either, §1).  Nothing there is newer than our core (their build is
+`12.1.0.69587`; the stack runs 69933), so it adds no fix.  Recorded so a future session does not spend
+669 MB finding that out again.
