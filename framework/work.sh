@@ -303,13 +303,18 @@ status)
 
 rebase)
     require_repo
-    [ "$(current_branch)" = "$BRANCH" ] || die "not on '$BRANCH' (run: ./work.sh start)"
 
     case "${1:-}" in
     --continue|--abort|--skip)
+        # A stopped rebase leaves HEAD detached, so the on-branch check cannot
+        # hold for these: they drive the rebase state itself. `require_repo`
+        # still ran, and git refuses a --continue/--abort/--skip with no rebase
+        # in progress on its own.
         exec git -C "$SRC" rebase "$@"
         ;;
     esac
+
+    [ "$(current_branch)" = "$BRANCH" ] || die "not on '$BRANCH' (run: ./work.sh start)"
 
     log "Fetching origin"
     gitc fetch --prune origin master
