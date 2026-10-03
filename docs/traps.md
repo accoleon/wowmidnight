@@ -1,5 +1,14 @@
 # Traps
 
+## Contents
+- [Runtime trees, symlinks and relocation](#runtime-trees-symlinks-and-relocation) · [Bot rotation ladders and the dungeon finder](#bot-rotation-ladders-and-the-dungeon-finder) · [Editing workflow tools](#editing-workflow-tools)
+- [Container, stack and agent lifecycle](#container-stack-and-agent-lifecycle) · [Slice SQL mounts and the updater](#slice-sql-mounts-and-the-updater) · [Reading server state, logs and character rows](#reading-server-state-logs-and-character-rows)
+- [SQL migration ids, streams and re-apply rules](#sql-migration-ids-streams-and-re-apply-rules) · [Slice ownership, replays and worktree git](#slice-ownership-replays-and-worktree-git) · [Packaging and retired path vocabulary](#packaging-and-retired-path-vocabulary)
+- [Obsolete SourceDirectory mirror](#obsolete-sourcedirectory-mirror) · [Framework config and RBAC](#framework-config-and-rbac) · [Evidence archive and reap predicates](#evidence-archive-and-reap-predicates)
+- [Image builds, recreate and rebuild cost](#image-builds-recreate-and-rebuild-cost) · [Client slice input and rendering](#client-slice-input-and-rendering) · [Bot sessions and packet noise](#bot-sessions-and-packet-noise)
+- [Extraction masks and tile ids](#extraction-masks-and-tile-ids) · [Bots as saved characters](#bots-as-saved-characters) · [Log-reading guardrails and work.sh integration](#log-reading-guardrails-and-worksh-integration)
+- [Tool authoring in .omp and stub hosts](#tool-authoring-in-omp-and-stub-hosts)
+
 Every trap here was paid for — with a crash-loop, a wrong theory or a lost session. Read the ones for
 the subsystem you are about to touch, and add one when you find a new class.
 
@@ -36,7 +45,8 @@ Everything else — every date, measurement and trap — is the original text. E
 
 ---
 
-## Traps
+## Runtime trees, symlinks and relocation
+
 - **A directory that is now a symlink must be copied with `-H`, never `cp -a` (2026-10-01, item 318).**
   `cp -a` copies *the link*, and with `--reflink=always` it still prints `Successfully cloned
   (reflink)`, so a slice's `mysql/`, `logs/` and `client/` end up being the live ones'. This fired for
@@ -65,12 +75,17 @@ Everything else — every date, measurement and trap — is the original text. E
   --check` (idempotent). The relocation did buy the speed: that dry run went from walking 285 GB to
   **0.027 s**.
 
+## Bot rotation ladders and the dungeon finder
+
 - **The rotation ladder has no row importer any more (item 267, 2026-09-30).** `bot_rotation`/`bot_rotation_condition` are dropped; the ladders live in `characters.bot_rotation_strategies`, generated from the committed `bot_rotations_dsl/**` tree by `tools/rotation-dsl/compile_dsl.py` and reaching a slice through its **own tree's** mounted migrations (`2026_09_30_22` + `_23` - the slice's worktree is a branch off `bots`, so it carries them and its boot applies them; until 2026-10-01 the mount named the *live* tree instead, which happened to hold the same files). The old importer (`tools/rotation-compiler/import-rotations.sh`) is **deleted** and `stack.sh`'s slice-data import now imports the guide tables only, so a session that still reaches for the importer will not find it — **tuning a rotation is a `bot_rotations_dsl/` edit + a DSL compile** (`skill://wow-rotation-dsl`).
 - **A self-queued bot run only forms if the pool's Chromie Time era covers the dungeon's.** The finder's own lock
   map applies to the self-queue candidate filter (item 198), so a pool in era `df` asking for a Classic dungeon
   (The Stockade, LFG id 12) answers `Only 0/5 bots could be seated for the dungeon 12 queue: … 5 outside its era`.
   `.bots chromietime <bot> classic` is **refused** — no Chromie record's own era is classic; `cata` (record 5,
   mask `0x9`) is the timeline that covers it (2026-09-29).
+
+## Editing workflow tools
+
 - **After editing a workflow tool, load it.** An unparseable `.omp/tools/*.ts` file does not error at the call
   site — it simply **disappears from the `xd://` device list** while its siblings stay, and every `integrate`/
   `check` invocation then fails with something that reads like a mistake in the caller. 2026-09-29: a backtick
@@ -81,6 +96,9 @@ Everything else — every date, measurement and trap — is the original text. E
   `import` of a tool only works while the kernel still has the harness package — after a kernel loss it fails
   with `Cannot find package '@oh-my-pi/pi-coding-agent'`. So verify a tool edit in the session that made it, and
   when that is no longer possible say plainly that the change is unverified rather than pointing at a stale run.
+
+## Container, stack and agent lifecycle
+
 - **A host upgrade can SIGKILL dockerd and neither `restart: unless-stopped` nor compose brings the
   worldserver back.** 2026-09-29 17:39-17:43: `pacman -Syu` (glibc, firefox, …) started a system upgrade
   and logind a suspend; systemd ran `Stopping Docker Application Container Engine...`, its stop-sigterm
@@ -110,7 +128,13 @@ Everything else — every date, measurement and trap — is the original text. E
   the bot count and `StartedAt` after a minute before concluding an outage.
 - **A slice must commit before it reaps — and since 2026-10-01 an uncommitted slice leaves *nothing*.** `stack.sh rm` removes the containers, the datadir *and the worktree* and keeps only the branch; it used to also keep a log archive (`stacks/<slice>-logs-<stamp>/`), which is where an uncommitted slice's work was once recovered from (2026-09-29: the eight dungeons' 51-row entrance migration was reaped uncommitted at 16:47 and had to be recovered verbatim from `…-logs-20260929-164716/worldserver/apply-entrances.sql`, md5 `0e5816481893017594095dfe5a4a30f7`, into `local_sql_fixes/world/2026_09_29_98_…`). **That safety net is gone** (user decision 2026-10-01: no archive is created and the 232 accumulated ones were deleted), so the copy above no longer resolves and a reap of an uncommitted slice is now unrecoverable. Commit in the slice *before* the reap; when recovering from a surviving copy, verify it by md5, row count and the applied-id rule before shipping it.
 - **`Not found` on `agent://<id>` does not mean dead — check `history://<id>` for growth before re-spawning a resume agent.** Found the hard way twice on 2026-09-29: a host restart dropped two agents' *registry* entries while their processes kept working, so `DungeonEnd` and `EntranceRows` were re-spawned as "...Resume" agents onto slices their originals still owned — two writers per worktree, two clients driven on one slice, and a rebuild by one that killed the other's in-flight run. `history://<id>` still grows for a live agent, its tool calls are visible there, and its `git log`/file mtimes show up in the slice; the deliverable is also recoverable from the files even when the result message can never be delivered (an unregistered agent's report never arrives - read its transcript instead). The enforceable split when it happens: the *reachable* agent stands down to read-only, because the unreachable one cannot be told anything.
+
+## Slice SQL mounts and the updater
+
 - **Fixed 2026-10-01 - a slice's updater now reads the slice's own tree, so a slice *does* exercise the migration path.** `stacks/compose.slice.yml` mounts `${STACK_DIR}/tree/sql` at `/home/circleci/project/sql` (`:ro`), and `--sql`/`sqlOnly=true` means "restart so the updater applies it": nothing is copied (the daemon refuses to write into any `:ro` bind - `mounted volume is marked read-only`), and `migration_preflight` compares the mount's **source** with the loop's own tree, so a stack created before the fix is refused rather than deployed into. Until that date the same line named `./trinitycore/sql` - the *live* tree - so `sqlOnly=true` always died on the `docker cp` and a migration authored in `stacks/active/<slice>/tree/sql/updates/world/master/` had to be hand-applied inside the slice to be observed; the measurement and the narrative are in `docs/history/slice-dev-speed-2026-10-01.md`. "The rows are live in the slice" therefore does not mean "the migration path is verified"; both entrance/auth and 205/210 hit this on 2026-09-29, and each report should say which path produced its numbers. Two other routes read a **chosen** tree (still useful when the point is the updater's own scan, or to hide one directory), and both were used on 2026-09-30 by the `sqlold` slice: point the slice conf's own `SourceDirectory` at the `/logs` mirror (next bullet), or run the image **directly** — `docker run --rm --network container:wow-<slice>-db --entrypoint worldserver -v $PWD/stacks/active/<slice>/configs:/configs:ro -v $PWD/stacks/active/<slice>/tree/sql:/home/circleci/project/sql:ro -v $PWD/local_sql_fixes/world:/home/circleci/project/sql/custom/world:ro -v $PWD/local_sql_fixes/characters:/home/circleci/project/sql/custom/characters:ro trinitycore/trinitycore:local --update-databases-only -c /configs/worldserver.conf --config-dir /configs/bots.d` — with the slice's own worldserver stopped first, because two updaters must not race on the clone's database. The one-off form is also the only way to hide **one** directory from the scan: bind an *empty* directory over `…/sql/old`, which is what made the `sql/old` cleanup's "files absent, rows present" arm observable at all (28 include-directory warnings + 11,208 orphan warnings + 4 `Cleanup is disabled!`; `Cleanup is disabled!` goes to **stderr**, everything else to stdout, so capture the streams separately — merging them with `2>&1` interleaves mid-line and miscounted 11,208 as 11,207 in the first arm). `--update-databases-only` (`src/server/worldserver/Main.cpp:298`) runs `StartDB()` — the whole updater — and returns before any map or session work, so an arm costs seconds of stdout instead of a boot. Which tree a slice's container reads is visible without starting anything: `docker compose -f docker-compose.yml -f stacks/compose.slice.yml config` resolves that bind's source to `<root>/stacks/active/<stack>/tree/sql` with `read_only: true` (since the 2026-10-01 fix; before it, to `<root>/trinitycore/sql`), and `./dev-loop.sh`'s preflight reads the same source out of `docker inspect`.
+
+## Reading server state, logs and character rows
+
 - **`logs/worldserver/DBErrors.log` accumulates across boots**, so a count taken from it is cumulative unless the parse is cut at the last startup banner. For a *current* verdict, either parse only the newest boot's block or query the DB directly - and when the question is "which dungeons are still locked out", the loader's own line in the *newest* boot is the authority, not the file's total.
 
 - **A `characters` row is a snapshot, not live state.** TrinityCore writes it at specific points: the
@@ -126,6 +150,9 @@ Everything else — every date, measurement and trap — is the original text. E
   `DiagStep` distances). For persistent state, flush first (`.bots save [<botname>]` also *reads* the
   live coordinates; otherwise `printf 'saveall\n' | timeout 5 script -qec "docker attach
   wowmidnight-worldserver" /dev/null`) and read the row after that.
+
+## SQL migration ids, streams and re-apply rules
+
 - **`sql/updates` migration ids must be free *and* newer than the newest applied row** in that
   database (`SELECT name FROM updates ORDER BY name DESC LIMIT 1`). A non-newer id is **skipped
   silently**; if the new binary prepares a statement using its column, the worldserver
@@ -187,9 +214,15 @@ Everything else — every date, measurement and trap — is the original text. E
   through the tree's `sql/updates/`), both workflow tools now refuse on an uncommitted change there, and a
   slice's SQL belongs in its own tree's `sql/updates/<db>/master/` so it travels with the branch. Run `tools/sql-migration/wow-sql-migration check` (the `wow_sql_migration` omp tool) before committing: it flags duplicate names, non-newer ids, edited applied files, orphaned rows and rename collisions; `next` allocates a free, newer id (exit 3 past NN 99).
   - **A migration's *file name* must be unique across both mounted directories** - the updater throws, regardless of DB state, and the worldserver crash-loops. `UpdateFetcher::FillFileListRecursively` (`UpdateFetcher.cpp:83`) answers a name seen twice with `Duplicate filename "…" occurred. Because updates are ordered by their filenames, every name needs to be unique!` + `Could not update the World database`, and the container restarts forever. Both the tree's `sql/` (bind-mounted at `/home/circleci/project/sql` - for the live stack `./trinitycore/sql`, for a slice `${STACK_DIR}/tree/sql` since 2026-10-01) and `local_sql_fixes/` (`sql/custom/<db>`) feed the same scan, so **one migration must exist in exactly one of them**. 2026-09-29: the eight Khaz Algar entrances were committed by one writer as `trinitycore/sql/updates/world/master/2026_09_29_98_world_khaz_algar_lfg_entrances.sql` while another recovered the same bytes (md5 `0e5816481893017594095dfe5a4a30f7`) to `local_sql_fixes/world/2026_09_29_98_world_khaz_algar_lfg_entrances.sql`; the pair took the *live* stack down to a crash loop (13 restarts in the exercising slice). The tree copy is the one that applies and travels with the branch - `local_sql_fixes/{world,characters}/` is only for a fix no branch carries. A slice reads its own tree's `sql/` (since 2026-10-01) so it now sees a duplicate inside its tree - but not one in `local_sql_fixes/`, which is a shared read-only mount: check the name exists in neither directory before adding a file.
+
+## Slice ownership, replays and worktree git
+
 - **`tools/` and `dev-tools/` are not slice-owned, so a tooling change is never a slice job.** A slice owns `stacks/active/<slice>/`, and that tree is a worktree of the **`trinitycore/`** repo - which does not contain this repo's `tools/`. A slice writing `tools/rotation-compiler/*.py`, `dev-tools/**` or `.omp/**` is a live-surface write of the same class as writing the live `configs/`: one shared file in the root working copy, so two concurrent slices clobber each other's hunks and the emitted data ends up reflecting a compiler nobody verified. 2026-09-29: a slice brief (mine) told an agent to add rotation-ladder rows and it edited `tools/rotation-compiler/{compile_rotations,compile_classcodex}.py` in the root to do it, while another live agent held a hunk in the same file. The rule: a slice **reads** `tools/` (and may run the compilers), and a task that genuinely needs a change there is either done by the main session or handed back as a unified diff - and the owner of a dirty shared file is named before any record commit.
 - **A slice branched before a rename re-adds the old file name at integration.** An integration replays branches in **creation order** (`--sort=creatordate`, which is `framework/work.sh integrate`'s own default - oldest branch first, not name order), so if `slice-a` renames a migration and `slice-b` was created before that rename, replaying `a` then `b` puts the *old* name back in `bots`. That matters most when the old name has a three-digit suffix: it is not only refused by `dev-loop.sh`'s preflight, it sorts *below* the applied stream, so the updater skips it **silently** and the worldserver crash-loops on whatever column the skipped file would have added. 2026-09-29: `slice-icicles` renamed `2026_09_29_110_world_frost_spell_script_bindings.sql` to `2026_09_30_00_…`, and `slice-icicles-ladder` - branched earlier - still carried the `_110_` name and would have re-added it. Fix it at the source (drop the stale file on the older branch, or make the older branch the base the renamer is rebased onto); the promote's id scan catches it, but only once it is in `bots`.
 - **A slice worktree is a worktree of the `trinitycore` repo, so every git query about a slice branch runs with `-C stacks/active/<slice>/tree`.** `git cherry -v bots slice/<name>`, `git log --oneline bots..HEAD` and `git status --porcelain` all fail from the repo root (`fatal: unknown commit slice/<name>` - the branch lives in the tree's repo, not this one); the correct form is `git -C stacks/active/<slice>/tree cherry -v bots slice/<name>`. A `+` line means a commit *not* in `bots` by patch-id (unintegrated); `-` means integrated. The workflow tools already do it this way - this is the manual form, and getting it wrong reads as "nothing to integrate" or as a fatal error that looks like a typo.
+
+## Packaging and retired path vocabulary
+
 - **Two packaging consequences a future session must know (2026-09-30).** (a) `patch NNNN` is now a
   **frozen historical vocabulary**: the 312-patch series is retired, and every such number in this repo
   (and in the framework's own in-tree comments) resolves through `framework/patch-map.tsv`
@@ -245,7 +278,13 @@ Everything else — every date, measurement and trap — is the original text. E
   (`dslcheck.py --check-engine` reads `BotRotationMgr.cpp`), never by resolving a path at build or run
   time — so they stay until a C++ change is authorized for some other reason. The truth for them is
   here.
+
+## Obsolete SourceDirectory mirror
+
 - **OBSOLETE since 2026-10-01, kept for the record: the `SourceDirectory`-mirror workaround.** A slice reads its **own** tree's `sql/` now (`${STACK_DIR}/tree/sql`) and `--sql` applies it with no copy, so a slice that must exercise the *real* `UpdateFetcher` (an applied migration, an `updates` row, the loader's own reading of it) needs no mirror at all. While the mount still named the live tree the workaround was: `docker cp` into `./trinitycore/sql` failed (`mounted volume is marked read-only`) and a slice could not write `local_sql_fixes/`, so the slice set its conf's own `SourceDirectory` to a mirror it built in its writable `/logs`: `sql/updates/<db>/master` as a real directory of **symlinks** to the live tree's files (the fetcher follows directory symlinks; file symlinks into a read-only mount are fine). Verified 2026-09-29 in `slice-entrance-data`, where both cycles ran the real updater that way and recorded `updates` rows - a slice cannot otherwise prove a migration applies, only that it parses. (The one-off-container route in the *slice cannot apply its own tree's SQL* bullet above is the cheaper alternative when the point is the updater's own scan rather than a full boot: it needs no `SourceDirectory` edit, and it can hide a single directory by binding an empty one over it.)
+
+## Framework config and RBAC
+
 - **The framework's config keys live in `configs/bots.d/bots.conf`, and three traps guard that move
   (2026-09-30, roadmap item 303).** The keys left `worldserver.conf.dist` for a file of our own that
   `ConfigMgr` loads through its config-*directory* pass, so `docker-compose.yml` runs the worldserver
@@ -308,6 +347,9 @@ Everything else — every date, measurement and trap — is the original text. E
     on: `WorldSession::HasPermission` logs neither the permission id nor its **result**
     (`WorldSession.cpp:1504`), so `Logger.rbac=2` answers "what is the set" but not "which check
     decided", and it flooded ~6 000 lines in ~15 min.
+
+## Evidence archive and reap predicates
+
 - **The evidence archive survives `stack.sh rm --all` by a predicate, not by its name** (2026-09-30).
   `stacks/evidence-archive-20260930/` is skipped by both `orphan_stack_dirs` and the `rm --all` walk
   because it has **no top-level `.env`, `configs/` or `mysql/`** — those two predicates are the whole
@@ -316,6 +358,9 @@ Everything else — every date, measurement and trap — is the original text. E
   (the 6 duplicates live in real slice archives). So keep the shape: an archive that grows a top-level
   `configs/` or a `.env` becomes reapable, and a rename to match `*-logs-[0-9]*` would make it explicit
   (it costs a tree commit + promote, so the predicate is the thing to preserve).
+
+## Image builds, recreate and rebuild cost
+
 - **`docker compose up -d --force-recreate worldserver` restores the image's binaries**, silently
   reverting a dev-loop-deployed build. The image is built from the clone's **committed** `bots` branch
   (the working tree is never the source), so what recreate restores is the committed branch as of the
@@ -326,6 +371,9 @@ Everything else — every date, measurement and trap — is the original text. E
   `framework/work.sh promote --check` print the drift).
 - **PCH blast radius:** `WorldSession.h` is in `gamePCH.h`, so touching it forces a near-full rebuild
   of `game` + scripts. Expected here, but makes core-header tweaks expensive.
+
+## Client slice input and rendering
+
 - **Client-slice input is compositor-scoped, keyboard only, and the seat's capability has to be
   *held*.**  Keys go in with **`keyinject`** (built into `trinitycore/wowclient:local`:
   `zwp_virtual_keyboard_v1` with a real `evdev`/`pc105` keymap, sending **true evdev keycodes** — the
@@ -398,9 +446,15 @@ Everything else — every date, measurement and trap — is the original text. E
   raised `Contrast` as drift a *running* client can re-acquire (a slice is immune: its launch parks
   third-party addons), never as a setting to preserve.  Evidence: `docs/history/state-bar-contrast-2026-10-02.md`; branch `slice/bargamma`
   (`evidence/state-bar-contrast-2026-10-02/README.md` + the 30×1 PPM strips).
+
+## Bot sessions and packet noise
+
 - **Packet noise is suppressed, not absent:** bot sessions never receive packets, so code depending on
   a client ack (the `SMSG_CONNECT_TO`/`CMSG_RESUME_COMMS` handshake) is bypassed — the login path is
   the post-handshake `HandlePlayerLogin`.
+
+## Extraction masks and tile ids
+
 - **Extraction mask:** use `mapextractor … -e 15` (dbc + maps + cameras + gt). `-e 13` extracts
   **cameras and gt only** and leaves `data/dbc` empty — after any manual extraction check
   `find data/dbc -type f | wc -l` (expect 1125) before restarting the server.
@@ -420,9 +474,15 @@ Everything else — every date, measurement and trap — is the original text. E
   (both give 31 for the Stockade's x≈103). Verified landings: map 34's spawns and the failing point
   `(56.7, 0.6)` → `0034_31_31` (82 988 B, real) · Gnomeregan → `0090_33_32` (17 332 B) · Azure Vault →
   `2515_42_30` (293 576 B) · The Rookery → `2648_26_35` (2 029 976 B).
+
+## Bots as saved characters
+
 - **Bots are ordinary saved characters** with their own game account (`<bnetId>#1`, `#2`, … under the
   shared `Bot.Test.Email` bnet account; `EnsureBotGameAccount` reuses an existing/empty one), so they
   survive restarts; only the in-memory sessions are recreated when `Bot.Enabled` starts.
+
+## Log-reading guardrails and work.sh integration
+
 - **Recursive greps, `tail -f` and `cat DBErrors.log` are blocked by `.omp/hooks/pre/noise-guard.ts`**
   (they walk `client/` 126 GB, `data/` 30 GB, ~134 archived slice log dirs). Use an explicit
   directory, `--since`/`--tail`, `./stack.sh logs`, or the `wow_stack` tool.
@@ -433,6 +493,9 @@ Everything else — every date, measurement and trap — is the original text. E
   a scratch repo, 2026-09-29; `git cherry-pick --skip` recovers). Integrate only *ready* branches:
   `wow_framework op=integration.report` classifies them, its default replays only those, and a named
   already-integrated branch is now refused by name.
+
+## Tool authoring in .omp and stub hosts
+
 - **A `.omp/tools/*.ts` syntax error is silent except for the missing mount.** The harness drops a
   tool that does not parse, so its `xd://` device simply is not in the list (2026-09-29: an unescaped
   `` `Bot.Dungeon.Wipe*` `` inside a template literal at `lib/framework/wow_integration.ts:371` — the stray-classification
