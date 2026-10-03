@@ -114,6 +114,16 @@ for them. `ui_map_quests`/`ui_map_quest_lines` (plural) sit *beside* the singula
 `_retpos` and `instance_event_summoned` (both ours). **Verdict: not portable** — no reader, and the
 fork columns (`ForceDontShowChoicesAsList`, `RTComment`) are C++ features, not data.
 
+> **Correction, 2026-10-03 (later the same day; `coreretail6-trinitycore-findings.md`).** Two evidence
+> lines above are wrong, the verdict is not. (1) The repack's *core* is stock upstream TrinityCore
+> master — `coreretail6/TrinityCore`'s `master` is byte-identical to upstream, so
+> `ForceDontShowChoicesAsList` / `RTComment` are **not** C++ features of a fork; they are payload of the
+> shipped TDB dump (both appear as `CREATE TABLE` lines inside the release's `world.sql`). (2)
+> `ForceDontShowChoicesAsList` and `player_factionchange_items` **do** exist upstream, in `sql/old/…`
+> (archived, never applied by the updater) — our `bots` branch prunes `sql/old`, which is why the
+> working-tree grep missed them. "Not portable" still holds: nothing the updater applies creates those
+> columns/tables, and our core has no reader for them.
+
 **Content: the same current-build template rows, plus a much larger spawn layer.**
 The template tables carry our schema (no column diff) and comparable counts — `creature_template`
 231 125 vs our 227 633, `gameobject_template` 89 960 vs 83 006 — and `creature_template` is dominated

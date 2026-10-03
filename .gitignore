@@ -76,6 +76,10 @@ bot_rotations_dsl/**/*.reimport
 # datadir under UniServerZ/core/mysql/data/, read 2026-10-03 by mounting a copy in mysql:8.2
 # (docs/third-party-cores/balticcore-findings.md). Globbed because the directory carries the client build.
 /third-party-cores/BalticCore-*/
+# The repack's upstream: coreretail6/TrinityCore, the "BalticCore" project. Its master is a byte-identical
+# copy of upstream TrinityCore master and its TDB ships as release assets, not git content - read
+# 2026-10-03 (docs/third-party-cores/coreretail6-trinitycore-findings.md).
+/third-party-cores/coreretail6-TrinityCore/
 
 # Per-slice stacks (stack.sh / docs/dev-stacks.md): worktrees, DB clones, logs.
 # stacks/compose.slice.yml and stacks/README.md stay tracked.
