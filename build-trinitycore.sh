@@ -66,9 +66,9 @@ source "$MARKER_LIB"
 BUNDLE="$ROOT/framework/bots.bundle"
 IMAGE="${IMAGE:-trinitycore/trinitycore:local}"
 CACHE_ID="wowmidnight-trinity-images"
-# The release build's base image: the upstream builder image *plus lld*, produced by
+# The release build's base image: the upstream builder image *plus mold*, produced by
 # docker/Dockerfile.builder and on no registry. Built below when absent.
-BUILDER_BASE_IMAGE="${BUILDER_BASE_IMAGE:-trinitycore/circle-ci:debian-13-builder-lld}"
+BUILDER_BASE_IMAGE="${BUILDER_BASE_IMAGE:-trinitycore/circle-ci:debian-13-builder-mold}"
 JOBS=0
 BUILD_TYPE="Release"
 APPLY_FRAMEWORK=1

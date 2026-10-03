@@ -38,14 +38,14 @@
 
 # ---------------------------------------------------------------------------
 # Stage 1: compile
-# Base image: the one CircleCI's pch job runs in, plus lld (docker/Dockerfile.builder).
+# Base image: the one CircleCI's pch job runs in, plus mold (docker/Dockerfile.builder).
 # ---------------------------------------------------------------------------
-# The base is the upstream builder image *plus lld* (docker/Dockerfile.builder): upstream carries
-# binutils' bfd only, and both build paths link with lld. TRINITY_LINKER is read by
+# The base is the upstream builder image *plus mold* (docker/Dockerfile.builder): upstream carries
+# binutils' bfd only, and both build paths link with mold. TRINITY_LINKER is read by
 # tools/build/cmake-common.sh; dev-loop.sh probes for the same binary instead of setting it blindly,
 # and it is part of the configure identity (`arg_sha` in BUILD-IDENTITY).
-FROM trinitycore/circle-ci:debian-13-builder-lld AS builder
-ENV TRINITY_LINKER=lld
+FROM trinitycore/circle-ci:debian-13-builder-mold AS builder
+ENV TRINITY_LINKER=mold
 
 # The build steps are tools/build/*.sh, which need bash; the image has it.
 SHELL ["/bin/bash", "-c"]

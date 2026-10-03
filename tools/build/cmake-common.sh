@@ -26,9 +26,9 @@
 #                           loop deploys build-tree binaries, which need it; the
 #                           image only ships installed ones)
 #   TRINITY_INSTALL_PREFIX  bin/check_install (default)
-#   TRINITY_LINKER          empty (default) | lld -> -fuse-ld=lld for executables and shared
-#                           libraries. The environment must provide the linker; asserting it is
-#                           wrong fails the link, which is why the callers probe for the binary.
+#   TRINITY_LINKER          empty (default) | mold | lld -> -fuse-ld=<name> for executables and
+#                           shared libraries. The environment must provide the linker; asserting it
+#                           is wrong fails the link, which is why the callers probe for the binary.
 #   TRINITY_EXTRA_CMAKE_ARGS  extra argv, word-split (nothing sets it today)
 
 # ccache configuration. The image build exports the sloppiness as ENV and checks
@@ -87,12 +87,13 @@ trinity_cmake_args() {
         printf '%s\n' "-DCMAKE_BUILD_RPATH=$TRINITY_INSTALL_RPATH"
     fi
 
-    # The linker (TRINITY_LINKER=lld). It is an environment property, not a flag this file may
-    # assume: the builder base image ships binutils' bfd only, so `docker/Dockerfile.builder` adds lld
-    # and the two callers say so - dev-loop.sh probes for `ld.lld` in the container (an older builder
-    # image keeps linking with bfd instead of failing on an unknown linker name), and the image path
-    # sets the variable right after its FROM. Linking is the largest single step of a one-TU dev cycle
-    # after the boot gate (2.44 s of 16.6 s, measured 2026-10-01).
+    # The linker (TRINITY_LINKER=mold). It is an environment property, not a flag this file may
+    # assume: the builder base image ships binutils' bfd only, so `docker/Dockerfile.builder` adds
+    # mold and the two callers say so - dev-loop.sh probes for `ld.mold` then `ld.lld` in the
+    # container (an older builder image keeps linking with bfd instead of failing on an unknown
+    # linker name), and the image path sets the variable right after its FROM. Linking is the largest
+    # single step of a one-TU dev cycle after the boot gate (2.44 s of 16.6 s under bfd, measured
+    # 2026-10-01; mold links worldserver in 0.087 s vs lld's 0.180 s, measured 2026-10-03).
     if [ -n "${TRINITY_LINKER:-}" ]; then
         printf '%s\n' \
             "-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=$TRINITY_LINKER" \

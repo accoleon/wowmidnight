@@ -192,20 +192,29 @@ want.
 ## The dev loop (`./dev-loop.sh`)
 
 ```
-builder container: trinitycore/circle-ci:debian-13-builder-lld, `sleep infinity`
+builder container: trinitycore/circle-ci:debian-13-builder-mold, `sleep infinity`
   /src   <- ./trinitycore, read-only
   /build <- build/dev-loop (live) or stacks/active/<name>/build (a slice)   (cmake cache + objects)
   /ccache<- named volume wowmidnight-builder-ccache  (ccache)
   cpus   <- --cpuset-cpus 0-23  (all but the last 8 hyperthreads; the live stack's budget)
 ```
 
-* The image is the upstream `trinitycore/circle-ci:debian-13-builder` plus lld, built from
+* The image is the upstream `trinitycore/circle-ci:debian-13-builder` plus mold, built from
   [`docker/Dockerfile.builder`](../docker/Dockerfile.builder) (2026-10-01: the upstream image carries
   binutils' bfd only - no `ld.lld`, `ld.gold` or `mold` - and linking is the largest single step of a
-  one-TU cycle after the boot gate, 2.44 s of 16.6 s). Both paths link with lld through
-  `TRINITY_LINKER=lld` -> `-fuse-ld=lld` in `tools/build/cmake-common.sh`; the dev loop probes for the
-  binary first, so an image built before the change keeps linking with bfd. `BUILDER_CPUSET` overrides
-  the cpuset (empty disables it).
+  one-TU cycle after the boot gate, 2.44 s of 16.6 s under bfd). Both paths link with mold through
+  `TRINITY_LINKER=mold` -> `-fuse-ld=mold` in `tools/build/cmake-common.sh`; the dev loop probes for
+  `ld.mold` then `ld.lld`, so an image built before the change keeps linking with lld or bfd.
+  `BUILDER_CPUSET` overrides the cpuset (empty disables it).
+
+  mold replaced lld on 2026-10-03, measured on the live dev-loop objects with the exact link commands
+  (`docs/history/mold-linker-2026-10-03.md`): **worldserver wall 0.087 s vs 0.180 s, bnetserver
+  0.035 s vs 0.044 s**; peak RSS 434 vs 383 MiB and 169 vs 121 MiB (mold's figure is its
+  `-Wl,--no-fork` arm - the default `--fork` makes `time` report the parent's constant ~72 MiB, not
+  the link's). The linked binaries run (`--version` reports the same revision); mold's output is ~4%
+  larger (worldserver 51.0 -> 53.0 MB) and it peaks ~13-40% higher. In a one-TU cycle the whole win
+  is ~0.1 s of 16.6 s - the case for mold is the ~2x smaller link step, not a dramatic cycle change
+  (lld had already removed bfd's 2.4 s).
 
 * The compile budget is announced, not guessed: each build writes a marker
   (`tools/build/build-marker.sh` — `<build dir>/.dev-loop-building.<pid>`, carrying the pid and its

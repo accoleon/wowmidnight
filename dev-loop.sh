@@ -80,10 +80,10 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SRC="${SRC:-$ROOT/trinitycore}"
 BUILDER="${BUILDER:-wowmidnight-builder}"
-# The base builder image plus lld (docker/Dockerfile.builder; the upstream one carries bfd only, and
+# The base builder image plus mold (docker/Dockerfile.builder; the upstream one carries bfd only, and
 # linking is the second-largest step of a cycle after the boot gate). `detect_linker` still probes for
-# the binary, so a stale image keeps working with bfd rather than failing on `-fuse-ld=lld`.
-BUILDER_IMAGE="${BUILDER_IMAGE:-trinitycore/circle-ci:debian-13-builder-lld}"
+# the binary, so a stale image keeps working with bfd rather than failing on `-fuse-ld=mold`.
+BUILDER_IMAGE="${BUILDER_IMAGE:-trinitycore/circle-ci:debian-13-builder-mold}"
 # The cmake build directory is a HOST directory bind-mounted at /build, not a docker named volume:
 # a volume lives under /var/lib/docker (a *different* btrfs filesystem on this host), so nothing on
 # the repo side can reflink it, and a volume does not leave with the stack directory the way every
@@ -250,16 +250,24 @@ ensure_builder() {
     [ -n "$common" ] && mounts+=(-v "$common":"$common":ro)
 
     if docker inspect "$BUILDER" >/dev/null 2>&1; then
-        # A builder is only reusable when it mounts *this* run's source and build directory - and a
-        # worktree also needs its git dir, or the revision stamp silently reads "unknown (Archived)".
-        # One inspect answers the question, and a mismatch recreates it: the old shape checked the
-        # git dir only, so a container left over from the named-volume era kept mounting the volume
-        # while the loop wrote to the host directory (the mounts are fixed at create time).
-        local mounted_build mounted_git
+        # A builder is only reusable when it runs *this* run's base image and mounts *this* run's
+        # source and build directory - and a worktree also needs its git dir, or the revision stamp
+        # silently reads "unknown (Archived)". One inspect answers the question, and a mismatch
+        # recreates it: the old shape checked the git dir only, so a container left over from the
+        # named-volume era kept mounting the volume while the loop wrote to the host directory (the
+        # mounts are fixed at create time), and a container left over from the lld image kept the lld
+        # *binary* after `detect_linker` learned to prefer mold (the image is fixed at create time
+        # too, so without this the live loop would silently link with lld while the release path
+        # linked with mold).
+        local mounted_build mounted_git mounted_image
         mounted_build="$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/build"}}{{.Source}}{{end}}{{end}}' "$BUILDER" 2>/dev/null)"
         mounted_git="$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/src"}}{{.Source}}{{end}}{{end}}' "$BUILDER" 2>/dev/null)"
+        mounted_image="$(docker inspect -f '{{.Config.Image}}' "$BUILDER" 2>/dev/null)"
         if [ "$mounted_build" != "$BUILD_DIR" ] || [ "$mounted_git" != "$SRC" ]; then
             log "Recreating builder $BUILDER (it mounts /build=$mounted_build /src=$mounted_git; this run needs $BUILD_DIR and $SRC)"
+            docker rm -f "$BUILDER" >/dev/null
+        elif [ "$mounted_image" != "$BUILDER_IMAGE" ]; then
+            log "Recreating builder $BUILDER (it runs $mounted_image; this run needs $BUILDER_IMAGE)"
             docker rm -f "$BUILDER" >/dev/null
         elif [ -n "$common" ] && ! docker inspect -f '{{range .Mounts}}{{.Source}} {{end}}' "$BUILDER" | grep -qF "$common"; then
             log "Recreating builder $BUILDER (created before the worktree git mount)"
@@ -321,14 +329,18 @@ git_extra_mount() {
 # ever touch /build and /ccache, never the (read-only) source mount.
 bexec() { docker exec -u 0 -w / "$BUILDER" "$@"; }
 
-# "lld" when the builder image provides it, empty otherwise (the upstream base image has bfd only;
-# docker/Dockerfile.builder adds lld). Probed rather than assumed, so an image built before that
-# change keeps linking with bfd instead of dying on `invalid linker name in argument '-fuse-ld=lld'`.
-# `|| true`: the callers assign the result directly (`TRINITY_LINKER="$(detect_linker)"`), and a bare
-# assignment whose command substitution exits non-zero aborts the script under `set -e` - the exact
-# case this fallback exists for (an image without ld.lld must keep linking with bfd, not kill the
-# cycle). Verified against the upstream image that has no lld.
-detect_linker() { bexec sh -c 'command -v ld.lld >/dev/null 2>&1' && printf 'lld' || true; }
+# "mold" when the builder image provides it, else "lld", else empty (the upstream base image has bfd
+# only; docker/Dockerfile.builder adds mold). Probed rather than assumed, so an image built before
+# that change keeps linking with lld or bfd instead of dying on `invalid linker name in argument
+# '-fuse-ld=mold'`. `|| true`: the callers assign the result directly
+# (`TRINITY_LINKER="$(detect_linker)"`), and a bare assignment whose command substitution exits
+# non-zero aborts the script under `set -e` - the exact case this fallback exists for (an image with
+# neither linker must keep linking with bfd, not kill the cycle).
+detect_linker() {
+    bexec sh -c 'command -v ld.mold >/dev/null 2>&1' && printf 'mold' && return 0
+    bexec sh -c 'command -v ld.lld >/dev/null 2>&1' && printf 'lld'
+    return 0
+}
 
 # The builder container's id: the identity the per-container caches in the build directory are keyed
 # on (`safe.directory`'s git config and the compiler's PCH flags both live *inside* the container, so
@@ -411,7 +423,7 @@ configure_if_needed() {
     # before anything is compared against the build directory. Cached against the container id, since
     # the compiler cannot change without the container being replaced.
     TRINITY_PCH_FLAGS="$(cached_pch_flags "$container_id")"
-    # The linker is part of the configure identity too: switching to the lld builder image changes
+    # The linker is part of the configure identity too: switching to the mold builder image changes
     # ARGV_SHA, and that is deliberate - it reconfigures (and wipes) once instead of silently
     # building a tree whose LINKER_FLAGS are not the ones recorded.
     TRINITY_LINKER="$(detect_linker)"
@@ -471,6 +483,15 @@ configure_if_needed() {
     # Only the reads are on the per-cycle path; these two writes happen on a configure.
     bexec sh -c "printf '%s\n' '$fingerprint' > /build/.dev-loop-source-files"
     bexec sh -c "printf '%s\n' '$ARGV_SHA' > /build/.dev-loop-argv-sha"
+
+    # A (re)configure means the build directory was just created, or its objects were wiped - either
+    # way nothing in it can answer the "no source change since the last cycle" question any more.
+    # Clear the cycle stamp, or the next plain run exits on that check and never builds the tree it
+    # just emptied: the guard is a *source* mtime test, and a configure-identity change (the linker,
+    # the PCH flags, the argv) moves no source file. Hit 2026-10-03 switching the linker to mold -
+    # the wipe ran, the guard skipped the build, and /build/bin stayed empty with the loop reporting
+    # "no source change".
+    rm -f "$STAMP"
 }
 
 # --- build ------------------------------------------------------------------
@@ -872,7 +893,7 @@ if [ "${STATUS:-0}" = 1 ]; then
         printf 'builder  : %s (running)\n' "$BUILDER"
         printf 'cmake    : %s\n' "$(bexec sh -c 'test -f /build/CMakeCache.txt && echo configured || echo "not configured"')"
         STATUS_LINKER="$(detect_linker)"
-        printf 'linker   : %s\n' "${STATUS_LINKER:-bfd (the builder image has no ld.lld)}"
+        printf 'linker   : %s\n' "${STATUS_LINKER:-bfd (the builder image has neither ld.mold nor ld.lld)}"
         printf 'config   : %s\n' "$(TRINITY_PCH_FLAGS="$(trinity_pch_flags "$(bexec c++ --version 2>/dev/null | head -1)")" TRINITY_LINKER="$STATUS_LINKER" trinity_cmake_args_sha256)"
         bexec sh -c 'BIN=$(ls -1d /build/bin/*/bin 2>/dev/null | head -1); test -n "$BIN" && test -f "$BIN/worldserver" && { printf "artifact : %s/worldserver (%s)\n" "$BIN" "$(stat -c%s "$BIN/worldserver")"; stat -c "built    : %y" "$BIN/worldserver"; } || echo "artifact : none"'
     elif docker inspect "$BUILDER" >/dev/null 2>&1; then
