@@ -117,19 +117,25 @@ slice worktrees  ──framework/work.sh integrate──▶  bots  ──framewo
                                     # list in the same call (one call instead of two; ~21-23 s
                                     # is what the second `client.sh launch` used to cost)
 ./stack.sh new slice-bar --from slice/slice-foo        # base the NEW branch slice/slice-bar on an
-                                    # existing one (a WIP tip).  `--branch B` *names* the new
-                                    # branch and refuses one that already exists - it is not
-                                    # "base on B"; `wow_stack`'s `from=` is the base.
+                                    # existing one (a WIP tip).  `--branch B` *names* the branch and
+                                    # is not "base on B"; `wow_stack`'s `from=` is the base. An
+                                    # existing branch of that name with work not yet in `bots` is
+                                    # REUSED (the leftover a reaped slice leaves) - `--fresh` to
+                                    # refuse instead; a branch already in `bots` is recreated fresh.
 ./dev-loop.sh --stack slice-foo     # build THAT tree, deploy into THAT container, restart it
 ./stack.sh status slice-foo         # worktree branch/rev, containers, binary, bots online
 ./stack.sh logs slice-foo           # tail stacks/active/slice-foo/logs/worldserver/Server.log
 ./stack.sh db slice-foo "SELECT ..." # mysql inside the stack
 ./stack.sh bots slice-foo           # online bots + their route cursors
 ./stack.sh rm slice-foo             # tear down: containers, datadir, worktree; branch kept
-                                    # unless it is already an ancestor of bots
+                                    # unless it is already an ancestor of bots (or `--drop-branch`)
 ./stack.sh rm --stale 6             # every stack whose `new` stamp is older than 6 h - the leftovers
                                     # a 50-minute agent cap leaves; one with bots online is kept
 ```
+
+`new` also **sweeps before it creates**: stacks older than `STACK_STALE_HOURS` (3) are reaped first
+(same bots-online guard; `--no-sweep` opts out), so a stack leaked *inside* a session - the case the
+session-start reaper cannot see - is gone before the next slice needs the host.
 
 `./stack.sh list` prints each stack's **age** (the `new` stamp in its README), flags the ones older than
 `STALE_HOURS` (6 by default) and names any orphaned `wow-<slice>-builder`, so a leftover is visible

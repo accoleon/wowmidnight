@@ -70,7 +70,9 @@ killed once; `docs/traps.md`). `tools/stack/runtime-relocate.sh --check|--apply|
    build an already-committed revision, and a lagging bundle is *reported* (`bundle_sync: behind`),
    never refused. `framework/work.sh status|check` reports the branch/bundle/upstream state, and the live
    stack must report the same commit (`docker exec wowmidnight-worldserver /usr/local/bin/worldserver
-   --version`). Image == live == branch tip, or the drift is fixed before anything is measured.
+   --version`). `integrate` and `promote` stage and commit the re-export themselves (pathspec-scoped;
+   `BUNDLE_COMMIT=0` opts out). Image == live == branch tip, or the drift is fixed before anything is
+   measured.
 2. **Migrations.** An id must be **free and newer** than the newest applied row; a non-newer id is
    skipped *silently* and the server crash-loops on the missing column. This binds the ids **this fork
    authors**; a file **inherited from upstream** (present at the same tree-relative path in the tree's
@@ -135,7 +137,9 @@ Full set (build/deploy, DB, bot state, the quest-defect ledger, GM console):
   and flags the stale ones, `./stack.sh rm --stale <hours>` sweeps them (a stack with bots online is
   kept). A session-start hook (`.omp/hooks/pre/stack-reaper.ts`) sweeps older than **2 h** by itself —
   far outside the 50-minute slice cap, with the same bots-online guard — because the rule alone did not
-  hold. Leftovers are not free — each holds a datadir, three containers and, before 2026-10-01, a
+  hold, and `stack.sh new` sweeps older than `STACK_STALE_HOURS` (3 h) before it creates, catching the
+  leak a session-start hook cannot see (`--no-sweep` opts out). Leftovers are not free — each holds a
+  datadir, three containers and, before 2026-10-01, a
   builder that shrank every other build's `-j` — and 32% of the slices created 2026-09-29..10-01 were
   never reaped.
 - **Root-repo tooling is not slice work** (`tools/**`, `dev-tools/**`, `docs/**`, `.omp/**`) — the main

@@ -7,7 +7,7 @@
 #                                          also snapshots the game client + Wine prefix
 #   ./stack.sh new  <name> [options]       worktree + branch + stack, up and ready
 #          options: --bots N --max M --branch B --from REV --clone-data --with-bnetserver
-#                   --no-wait --launch
+#                   --no-wait --launch --reuse --fresh --no-sweep
 #                   --bots N          how many bots the slice runs (default 2): sets
 #                                     Bot.AutoLogin.Min, and Bot.AutoLogin.Max too unless --max
 #                                     overrides it. The pool's online count is Min/Max-independent:
@@ -31,6 +31,14 @@
 #                   --launch          launch the slice's client in this same call, as one
 #                                     `./stack.sh new` instead of a second `./client.sh <name> launch`.
 #                                     Requires --with-client, and is explicit so it always launches.
+#                   --reuse           (the default) when the slice branch already exists with work
+#                                     not yet in `bots` - a slice `rm` reaped left it - attach the new
+#                                     worktree to that branch instead of dying: the collision that
+#                                     cost 22% of `new` calls a second spawn (2026-10-03).
+#                   --fresh           the opposite: die instead of reusing an un-integrated branch.
+#                   --no-sweep        skip the pre-create sweep of stacks older than
+#                                     STACK_STALE_HOURS (default 3) - what a session-start reaper
+#                                     cannot catch because the leak happened inside the session.
 #   ./stack.sh list                        every slice stack and its state and age, plus any
 #                                          *unregistered* stack directory under stacks/active/ (a
 #                                          skeleton with no .env, which `list` used to skip and
@@ -45,7 +53,9 @@
 #   ./stack.sh db    <name> "<sql>"        mysql query against the stack's DB
 #   ./stack.sh bots  <name>                the stack's online bots
 #   ./stack.sh up|down <name>              start/stop without destroying
-#   ./stack.sh rm    <name> [--keep-branch] [--keep-db]   tear down cleanly
+#   ./stack.sh rm    <name> [--keep-branch] [--keep-db] [--drop-branch]   tear down cleanly
+#                                          (an un-integrated branch is KEPT by default - the slice's
+#                                          work is the point; --drop-branch deletes it, losing it)
 #   ./stack.sh rm --all                    every registered stack *and* every unregistered stack
 #                                          directory
 #   ./stack.sh rm --stale <hours>          every stack whose `new` stamp is older than <hours> -
@@ -122,9 +132,12 @@ CLIENT_ACCOUNT_PASS="${CLIENT_ACCOUNT_PASS:-test}"
 CLIENT_RESOLUTION="${CLIENT_RESOLUTION:-1280x720}"
 CLIENT_ADDONS_SRC="${CLIENT_ADDONS_SRC:-$ROOT/tools/client-testing/addons}"
 
-log()  { printf '\n=== %s ===\n' "$*"; }
-info() { printf '  %s\n' "$*"; }
-die()  { printf 'error: %s\n' "$*" >&2; exit 1; }
+# log/info/die (and dbq, the shared MySQL call) are ONE definition, shared with client.sh and
+# dev-loop.sh: tools/stack/lib.sh.
+STACK_LIB="$ROOT/tools/stack/lib.sh"
+[ -f "$STACK_LIB" ] || { printf 'error: missing %s (the shared shell vocabulary)\n' "$STACK_LIB" >&2; exit 1; }
+# shellcheck source=tools/stack/lib.sh
+source "$STACK_LIB"
 
 # The readiness gate ("wait until a container's startup marker appears") is ONE implementation,
 # shared with dev-loop.sh and framework/work.sh: tools/stack/readiness.sh. It carries the two
@@ -270,7 +283,7 @@ slice_realmlist() { # slice_realmlist <name> - the realm the bnetserver advertis
     # 127.0.0.1, not the worldserver's container name: the client is in the same namespace, and the
     # address the *client* is handed should read exactly like the live stack's.
     local name="$1"
-    docker exec "wow-$name-db" mysql -uroot -ptrinitycore auth -e \
+    dbq "wow-$name-db" auth -e \
         "UPDATE realmlist SET address='127.0.0.1', port=8185 WHERE id=1;" 2>/dev/null
 }
 
@@ -504,7 +517,7 @@ cmd_new() {
     # \"wow-HubFinish\"") at `up`, i.e. after the worktree and the DB clone exist - a slice agent that
     # capitalised its stack name burned a cycle on that (2026-10-03).  Fail here, with the fix.
     case "$name" in *[A-Z]*) printf 'stack name must be lowercase (docker compose project names): use "%s"\n' "${name,,}" >&2; exit 1 ;; esac
-    [ -n "$name" ] || die "usage: stack.sh new <name> [--bots N] [--max M] [--branch B] [--from REV] [--clone-data] [--with-bnetserver] [--with-client] [--no-wait] [--launch]"
+    [ -n "$name" ] || die "usage: stack.sh new <name> [--bots N] [--max M] [--branch B] [--from REV] [--clone-data] [--with-bnetserver] [--with-client] [--no-wait] [--launch] [--reuse|--fresh] [--no-sweep]"
     case "$name" in wowmidnight|wow-*) die "pick a slice name that is not the main stack ('$name')";; esac
     # A flag is not a name. Without this, `stack.sh new --help` (a usage probe) creates a slice
     # literally named '--help' and boots a worldserver and a db for it - one did on 2026-09-30.
@@ -512,6 +525,7 @@ cmd_new() {
     case "$name" in -*) die "a slice name cannot start with '-' ('$name') - for usage run './stack.sh help'";; esac
 
     local bots=2 max="" branch="slice/$name" from="bots" clone_data=0 with_bnet=0 with_client=0 no_wait=0 launch=0
+    local fresh=0 do_sweep=1
     while [ $# -gt 0 ]; do
         case "$1" in
             --bots)      bots="${2:?}"; shift ;;
@@ -523,6 +537,9 @@ cmd_new() {
             --with-client)     with_client=1 ;;
             --no-wait)         no_wait=1 ;;
             --launch)          launch=1 ;;
+            --reuse)           fresh=0 ;;   # the default; accepted for symmetry with --fresh
+            --fresh)           fresh=1 ;;
+            --no-sweep)        do_sweep=0 ;;
             *) die "unknown option for new: $1" ;;
         esac; shift
     done
@@ -548,20 +565,37 @@ cmd_new() {
     # host's input path is involved (/dev/input, the `input` group, seatd and uinput are all gone).
     # Headless needs nothing from the host, so there is no socket to resolve here.
 
+    # Left-overs the session-start reaper cannot catch: a slice killed at the 50-minute cap inside
+    # this session leaves its stack behind, and the next `new` in the session starts on a host that
+    # still holds it (32% of stacks leaked, measured 2026-10-03). Sweep first; a stack with bots
+    # online is a live run and is kept. STACK_STALE_HOURS tunes it, --no-sweep opts out.
+    if [ "$do_sweep" = 1 ]; then reap_stale_stacks "${STACK_STALE_HOURS:-3}" 0 0; fi
+
     exists "$name" && die "stack '$name' already exists (./stack.sh rm $name first)"
     [ -d "$DB_TEMPLATE/mysql" ] || die "no DB template; run ./stack.sh template first"
     report_template_age "$from"
     require_copy_image
-    # A name is one-shot per branch: `rm` keeps a branch whose work never reached `bots`, so a second
-    # slice under the same name hits this. 26 of 117 `new` calls in the 2026-09-29..10-01 record died
-    # here with a one-line error that said neither where the branch came from nor how to proceed
-    # (measured 2026-10-01, 22% of `new` calls). Say all three ways out instead.
+    # A name is one-shot per branch, and `rm` keeps a branch whose work never reached `bots` - so a
+    # second slice under the same name used to die here (26 of 117 `new` calls, 22%, measured
+    # 2026-10-01), costing a second spawn plus a hand `git branch -D`. Now:
+    #   * branch already contained in `bots` -> it carries no work of its own; drop the stale ref
+    #     (lossless) and start fresh;
+    #   * branch with work not in `bots`     -> REUSE it (the default): the slice agent's earlier run
+    #     left real commits, and continuing them is exactly what the name means. `--fresh` dies.
+    git -C "$TREE" worktree prune
     if git -C "$TREE" show-ref --verify --quiet "refs/heads/$branch"; then
-        die "branch '$branch' already exists - an earlier slice of this name left it (rm keeps a branch whose
-     work never reached 'bots'). Three ways out:
+        if git -C "$TREE" merge-base --is-ancestor "$branch" bots 2>/dev/null; then
+            git -C "$TREE" branch -D "$branch" >/dev/null 2>&1 \
+                || die "branch '$branch' is already in bots but could not be dropped (checked out elsewhere?)"
+            info "branch '$branch' was already integrated into bots - recreating it fresh"
+        elif [ "$fresh" = 1 ]; then
+            die "branch '$branch' already exists with work not yet in 'bots' (--fresh). Three ways out:
+       reuse it (the default)        : ./stack.sh new $name
        another name                  : ./stack.sh new ${name}2 ...
-       continue the old branch's work: git -C $TREE log --oneline -1 $branch
        drop it and start over        : git -C $TREE branch -D $branch   (loses its commits)"
+        else
+            info "reusing branch '$branch' ($(git -C "$TREE" rev-list --count "bots..$branch" 2>/dev/null || echo '?') commit(s) not yet in bots)"
+        fi
     fi
 
     local dir; dir="$(stack_dir "$name")"
@@ -576,7 +610,11 @@ cmd_new() {
     # 1. the code: a worktree on its own branch, so the slice can edit and
     #    build without touching the main tree the other slices use.
     log "git worktree + branch $branch (from $from)"
-    git -C "$TREE" worktree add "$dir/tree" -b "$branch" "$from" >/dev/null
+    if git -C "$TREE" show-ref --verify --quiet "refs/heads/$branch"; then
+        git -C "$TREE" worktree add "$dir/tree" "$branch" >/dev/null
+    else
+        git -C "$TREE" worktree add "$dir/tree" -b "$branch" "$from" >/dev/null
+    fi
     info "worktree: $dir/tree"
 
     # 2. the data: a reflink clone of the DB template (~1 s, no extra bytes)
@@ -722,7 +760,7 @@ EOF
         # The game account the client logs in with (from login.txt): client.sh needs it to answer
         # "is the client in the world" from characters.online, without knowing a character name.
         local acct_id
-        acct_id="$(docker exec "wow-$name-db" mysql -uroot -ptrinitycore -N -B auth -e \
+        acct_id="$(dbq "wow-$name-db" -N -B auth -e \
             "SELECT a.id FROM account a JOIN battlenet_accounts b ON a.battlenet_account=b.id
              WHERE LOWER(b.email)=LOWER('${CLIENT_ACCOUNT_NAME}') ORDER BY a.id LIMIT 1;" 2>/dev/null | tr -dc 0-9)"
         if [ -n "$acct_id" ]; then
@@ -773,7 +811,7 @@ cmd_live() {
     info "image  : $img"
     info "live   : $live"
     [ "$img" = "$live" ] || info "drift  : the live stack runs a dev-loop artifact, not the image - ./framework/work.sh promote fixes it"
-    info "bots   : $(docker exec wowmidnight-db mysql -uroot -ptrinitycore -N -B characters \
+    info "bots   : $(dbq wowmidnight-db -N -B characters \
         -e 'SELECT COUNT(*) FROM characters WHERE online=1' 2>/dev/null || echo '?') online"
     info "logs   : logs/worldserver/Server.log"
     info "promote: ./framework/work.sh promote   (rebuild the image + re-stand the live stack after committing to main)"
@@ -800,7 +838,7 @@ cmd_list() {
         local br state bots client created cs age
         br="$(git -C "$d/tree" rev-parse --abbrev-ref HEAD 2>/dev/null || echo -)"
         state="$(docker inspect -f '{{.State.Status}}' "wow-$n-worldserver" 2>/dev/null || echo stopped)"
-        bots="$(docker exec "wow-$n-db" mysql -uroot -ptrinitycore -N -B characters \
+        bots="$(dbq "wow-$n-db" -N -B characters \
                 -e 'SELECT COUNT(*) FROM characters WHERE online=1' 2>/dev/null || echo -)"
         client="$(docker inspect -f '{{.State.Status}}' "wow-$n-client" 2>/dev/null || echo -)"
         created="$(sed -n 's/.* at \([0-9T:+-]*\)\.$/\1/p' "$d/README.md" 2>/dev/null | tail -1)"
@@ -869,7 +907,7 @@ cmd_status() {
     compose "$name" ps --format '  {{.Name}}  {{.Status}}' 2>/dev/null || true
     local bins; bins="$(docker exec "wow-$name-worldserver" /usr/local/bin/worldserver --version 2>/dev/null | head -1 || true)"
     [ -n "$bins" ] && info "binary   : $bins"
-    local bots; bots="$(docker exec "wow-$name-db" mysql -uroot -ptrinitycore -N -B characters \
+    local bots; bots="$(dbq "wow-$name-db" -N -B characters \
         -e 'SELECT COUNT(*) FROM characters WHERE online=1' 2>/dev/null || echo '?')"
     info "bots online: $bots"
     if docker inspect "wow-$name-client" >/dev/null 2>&1; then
@@ -879,7 +917,7 @@ cmd_status() {
 
 cmd_bots() {
     local name="$1"; require_stack "$name"
-    docker exec "wow-$name-db" mysql -uroot -ptrinitycore characters \
+    dbq "wow-$name-db" characters \
         -e "SELECT c.name, c.level, c.online, r.guide_key, r.step FROM characters c \
             LEFT JOIN character_bot_route r ON r.guid = c.guid WHERE c.online = 1 ORDER BY c.level DESC;"
 }
@@ -906,7 +944,7 @@ cmd_exec() {
 
 cmd_db() {
     local name="$1"; shift; require_stack "$name"
-    docker exec "wow-$name-db" mysql -uroot -ptrinitycore -e "$*"
+    dbq "wow-$name-db" -e "$*"
 }
 
 cmd_up()   { local n="$1"; require_stack "$n"; compose "$n" up -d >/dev/null; wait_healthy "$n"; wait_world_ready "$n"; }
@@ -939,7 +977,7 @@ cmd_client() { # cmd_client <name> <op...>
 GUIDE_TABLES=(bot_guide_step bot_dungeon_guide bot_guide_map bot_guide_next bot_guide_class)
 
 guide_fingerprint() { # guide_fingerprint <container>  -> "<sum>,<sum>,..." or "" when unreadable
-    docker exec "$1" mysql -uroot -ptrinitycore -N -B characters \
+    dbq "$1" -N -B characters \
         -e "CHECKSUM TABLE $(IFS=,; echo "${GUIDE_TABLES[*]}");" 2>/dev/null \
         | awk -F'\t' '{printf "%s,", $2}' || true
 }
@@ -966,7 +1004,7 @@ import_slice_data() { # import_slice_data <name>  -> 0 imported, 1 nothing impor
     # after a boot has run.  Measured 2026-09-29: an import placed before the first boot failed with
     # `ERROR 1146 Table 'characters.bot_dungeon_guide' doesn't exist` and left a slice whose runs would
     # silently use the proximity pack finder.
-    have="$(docker exec "$db" mysql -uroot -ptrinitycore -N -B characters \
+    have="$(dbq "$db" -N -B characters \
         -e "SHOW TABLES LIKE 'bot_guide%'; SHOW TABLES LIKE 'bot_dungeon%'" 2>/dev/null | wc -l | tr -d ' ')"
     if [ "${have:-0}" -lt 4 ]; then
         info "WARNING: the slice's characters DB has ${have:-0}/4 guide tables - the worldserver's updater"
@@ -974,7 +1012,7 @@ import_slice_data() { # import_slice_data <name>  -> 0 imported, 1 nothing impor
         info "WARNING:   re-run it.  Until then a run in this slice uses the proximity pack finder, not the guide."
         return 1
     fi
-    guides="$(docker exec wowmidnight-db mysql -uroot -ptrinitycore -N -B characters \
+    guides="$(dbq wowmidnight-db -N -B characters \
         -e 'SELECT COUNT(*) FROM bot_guide_step' 2>/dev/null || true)"
     if [ -z "$guides" ]; then
         info "WARNING: live db (wowmidnight-db) not answering - the guide import was skipped"
@@ -983,7 +1021,7 @@ import_slice_data() { # import_slice_data <name>  -> 0 imported, 1 nothing impor
     fi
     if docker exec wowmidnight-db mysqldump -uroot -ptrinitycore --no-create-info --insert-ignore \
             --single-transaction characters bot_dungeon_guide bot_guide_map bot_guide_next bot_guide_step \
-            | docker exec -i "$db" mysql -uroot -ptrinitycore characters; then
+            | dbq -i "$db" characters; then
         info "guides imported from the live DB ($guides live bot_guide_step rows)"
     else
         info "WARNING: guide import FAILED - runs in this slice would fall back to the proximity pack finder"
@@ -1028,8 +1066,45 @@ reap_slice_processes() { # reap_slice_processes <name>
 }
 
 # ---------------------------------------------------------------------------
+# reap_stale_stacks <hours> [keep_branch] [keep_db] - the left-over sweep, shared by `rm --stale`
+# and `new` (which calls it before creating, so a stack leaked inside the session is gone before the
+# next slice needs the host). `new` writes the creation time into the stack's README, so this is the
+# same datum `list` prints. A stack with bots online is somebody's live run (the 50-minute agent cap
+# bounds how long that can be) - it is reported and skipped, never destroyed.
+reap_stale_stacks() {
+    local stale_h="$1"
+    case "$stale_h" in ''|*[!0-9]*) die "stale sweep takes whole hours (got '$stale_h')" ;; esac
+    shopt -s nullglob; local sdirs=("$ACTIVE"/*/); shopt -u nullglob
+    local d n created cs age_h reaped=0 kept=0 online
+    for d in "${sdirs[@]}"; do
+        n="$(basename "$d")"
+        case "$n" in db-template|client-template|*-logs-[0-9]*) continue ;; esac
+        [ -f "$d/.env" ] || continue
+        created="$(sed -n 's/.* at \([0-9T:+-]*\)\.$/\1/p' "$d/README.md" 2>/dev/null | tail -1)"
+        [ -n "$created" ] || continue
+        cs="$(date -d "$created" +%s 2>/dev/null)" || continue
+        age_h=$(( ( $(date +%s) - cs ) / 3600 ))
+        [ "$age_h" -lt "$stale_h" ] && continue
+        online="$(dbq "wow-$n-db" -N -B characters -e 'SELECT COUNT(*) FROM characters WHERE online=1' 2>/dev/null || echo 0)"
+        if [ "${online:-0}" != "0" ]; then
+            info "keeping '$n' (${age_h}h old, but $online bot(s) online) - ./stack.sh rm $n when the run is over"
+            kept=$(( kept + 1 )); continue
+        fi
+        info "reaping '$n' (${age_h}h old)"
+        local -a sargs=()
+        [ "${2:-0}" = 1 ] && sargs+=(--keep-branch)
+        [ "${3:-0}" = 1 ] && sargs+=(--keep-db)
+        sargs+=("$n")
+        cmd_rm "${sargs[@]}"
+        reaped=$(( reaped + 1 ))
+    done
+    [ "$reaped" = 0 ] && [ "$kept" = 0 ] && return 0
+    info "stale sweep (${stale_h}h): reaped $reaped, kept $kept"
+}
+
+# ---------------------------------------------------------------------------
 cmd_rm() {
-    local name="" keep_branch=0 keep_db=0 all=0 literal=0 stale_h=""
+    local name="" keep_branch=0 keep_db=0 drop_branch=0 all=0 literal=0 stale_h=""
     while [ $# -gt 0 ]; do
         if [ "$literal" = 1 ]; then
             [ -n "$name" ] && die "rm takes one name (got '$name' and '$1')"
@@ -1041,6 +1116,7 @@ cmd_rm() {
             --stale) stale_h="${2:-}"; [ -n "$stale_h" ] || die "--stale needs an hour count (./stack.sh rm --stale 6)"; shift ;;
             --keep-branch) keep_branch=1 ;;
             --keep-db) keep_db=1 ;;
+            --drop-branch) drop_branch=1 ;;
             -*) die "unknown option for rm: $1
      a stack whose name begins with '-' is addressed as: ./stack.sh rm -- $1" ;;
             *) name="$1" ;;
@@ -1074,40 +1150,12 @@ cmd_rm() {
     fi
 
     if [ -n "$stale_h" ]; then
-        # Leftovers, by age: `new` writes the creation time into the stack's README, so this is the
-        # same datum `list` prints. A stack with bots online is somebody's live run (the 50-minute
-        # agent cap bounds how long that can be) - it is reported and skipped, never destroyed.
         case "$stale_h" in ''|*[!0-9]*) die "--stale takes whole hours (./stack.sh rm --stale 6)" ;; esac
-        shopt -s nullglob; local sdirs=("$ACTIVE"/*/); shopt -u nullglob
-        local d n created cs age_h reaped=0 kept=0 online
-        for d in "${sdirs[@]}"; do
-            n="$(basename "$d")"
-            case "$n" in db-template|client-template|*-logs-[0-9]*) continue ;; esac
-            [ -f "$d/.env" ] || continue
-            created="$(sed -n 's/.* at \([0-9T:+-]*\)\.$/\1/p' "$d/README.md" 2>/dev/null | tail -1)"
-            [ -n "$created" ] || continue
-            cs="$(date -d "$created" +%s 2>/dev/null)" || continue
-            age_h=$(( ( $(date +%s) - cs ) / 3600 ))
-            [ "$age_h" -lt "$stale_h" ] && continue
-            online="$(docker exec "wow-$n-db" mysql -uroot -ptrinitycore -N -B characters \
-                    -e 'SELECT COUNT(*) FROM characters WHERE online=1' 2>/dev/null || echo 0)"
-            if [ "${online:-0}" != "0" ]; then
-                info "keeping '$n' (${age_h}h old, but $online bot(s) online) - ./stack.sh rm $n when the run is over"
-                kept=$(( kept + 1 )); continue
-            fi
-            info "reaping '$n' (${age_h}h old)"
-            local -a sargs=()
-            [ "$keep_branch" = 1 ] && sargs+=(--keep-branch)
-            [ "$keep_db" = 1 ] && sargs+=(--keep-db)
-            sargs+=("$n")
-            cmd_rm "${sargs[@]}"
-            reaped=$(( reaped + 1 ))
-        done
-        info "rm --stale ${stale_h}h: reaped $reaped, kept $kept"
+        reap_stale_stacks "$stale_h" "$keep_branch" "$keep_db"
         return
     fi
 
-    [ -n "$name" ] || die "usage: stack.sh rm <name>|--all|--stale <hours> [--keep-branch] [--keep-db]"
+    [ -n "$name" ] || die "usage: stack.sh rm <name>|--all|--stale <hours> [--keep-branch] [--keep-db] [--drop-branch]"
     valid_stack_name "$name" || die "not a stack name: '$name' (one path component, no '/')"
     local dir; dir="$(stack_dir "$name")"
     [ -d "$dir" ] || die "no stack '$name' (./stack.sh list)"
@@ -1125,11 +1173,14 @@ cmd_rm() {
     git -C "$TREE" worktree prune
     if [ "$keep_branch" = 0 ] && [ -n "$br" ] && [ "$br" != "bots" ]; then
         # Keep the commits if the branch is not merged anywhere: the slice's work
-        # is the point of the stack, so only delete a branch already integrated.
+        # is the point of the stack, so only delete a branch already integrated - or one the caller
+        # explicitly gives up with --drop-branch (there is no silent data loss).
         if git -C "$TREE" merge-base --is-ancestor "$br" bots 2>/dev/null; then
             git -C "$TREE" branch -D "$br" >/dev/null && info "branch $br deleted (already in bots)"
+        elif [ "$drop_branch" = 1 ]; then
+            git -C "$TREE" branch -D "$br" >/dev/null && info "branch $br deleted (--drop-branch; its un-integrated commits are gone)"
         else
-            info "branch $br kept (not integrated into bots yet - ./stack.sh rm --keep-branch to silence this)"
+            info "branch $br kept (not integrated into bots yet) - integrate it, or ./stack.sh rm --drop-branch $name to delete it"
         fi
     fi
 
@@ -1138,16 +1189,9 @@ cmd_rm() {
     # disposable: they leave with the stack directory at the bottom of this function.
     rm -rf "$dir/client" "$dir/client-prefix" "$dir/client-state"
     reap_slice_processes "$name"
-    # NO LOG ARCHIVE (user decision, 2026-10-01). This step used to `mv "$dir/logs"` to
-    # "$STACKS/$name-logs-<stamp>/" and keep it forever, for the reason the comment here used to
-    # give: a reaped slice's debug-level Server.log was wanted *after* the stack was gone. 232 such
-    # directories had accumulated - 17 GB, 87% of it capped `DBErrors.log` rotations that AGENTS.md
-    # says never to read - to answer a question the committed slice branch and the roadmap item's own
-    # evidence lines already answer. Nothing here creates a `stacks/*-logs-*` directory any more.
-    # An old archive restored from a backup is still protected from `list` and `rm --all` by the
-    # name patterns in orphan_stack_dirs.
-    # (The absolute-path bug this block's comment used to record is moot with the `mv` gone; the same
-    # `$STACKS`-vs-`./stacks` rule still governs every path added here.)
+    # NO LOG ARCHIVE (user decision, 2026-10-01): nothing here moves `$dir/logs` to a
+    # `stacks/<name>-logs-<stamp>/` that outlives the stack. A restored old archive is still
+    # protected from `list`/`rm --all` by the name patterns in orphan_stack_dirs.
     # The daemon creates a stack's bind-mount targets (configs/, logs/, mysql/) as root, so a
     # skeleton is not always removable as this user. Retry through the helper container, and if even
     # that fails, fail: reporting a stack removed while its directory survives is how a leftover

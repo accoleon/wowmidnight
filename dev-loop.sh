@@ -159,8 +159,11 @@ DEPLOY=1
 RESTART=1
 SQL_ONLY=0
 
-log() { printf '\n=== %s ===\n' "$*"; }
-die() { printf 'error: %s\n' "$*" >&2; exit 1; }
+# log/info/die and dbq are ONE definition, shared with stack.sh and client.sh.
+DEVLOOP_LIB="$ROOT/tools/stack/lib.sh"
+[ -f "$DEVLOOP_LIB" ] || { printf 'error: missing %s (the shared shell vocabulary)\n' "$DEVLOOP_LIB" >&2; exit 1; }
+# shellcheck source=tools/stack/lib.sh
+source "$DEVLOOP_LIB"
 
 # The configure flags live in exactly one place, shared with the image build.
 CMAKE_COMMON="$ROOT/tools/build/cmake-common.sh"
@@ -669,7 +672,7 @@ migration_preflight() {
         # The membership test becomes an exact, case-sensitive string match (`grep -Fqx`), which is
         # what `WHERE name = '<f>'` was. A failed query now skips the database explicitly via
         # `|| continue` instead of silently answering "not applied" and raising a false refusal.
-        applied="$(docker exec "$dbc" mysql -uroot -ptrinitycore "$db" -N \
+        applied="$(dbq "$dbc" "$db" -N \
                    -e 'SELECT name FROM updates ORDER BY name DESC' 2>/dev/null)" || continue
         [ -n "$applied" ] || continue
         newest="$(printf '%s\n' "$applied" | head -1)"

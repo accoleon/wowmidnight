@@ -44,9 +44,11 @@ ACTIVE="$STACKS/active"
 # The bnet client always talks to BattlenetPort 1119; the world port and the LoginREST URL come from
 # the server's own answers (auth.realmlist / LoginREST.*), which stack.sh points at the same stack.
 
-log()  { printf '\n=== %s ===\n' "$*"; }
-info() { printf '  %s\n' "$*"; }
-die()  { printf 'error: %s\n' "$*" >&2; exit 1; }
+# log/info/die and dbq are ONE definition, shared with stack.sh and dev-loop.sh.
+CLIENT_LIB="$ROOT/tools/stack/lib.sh"
+[ -f "$CLIENT_LIB" ] || { printf 'error: missing %s (the shared shell vocabulary)\n' "$CLIENT_LIB" >&2; exit 1; }
+# shellcheck source=tools/stack/lib.sh
+source "$CLIENT_LIB"
 
 usage() { /usr/bin/sed -n '3,/^set -euo/p' "${BASH_SOURCE[0]}" | /usr/bin/sed 's/^# \{0,1\}//' | /usr/bin/sed '$d'; }
 
@@ -394,7 +396,7 @@ logged_in() { [ "$(world_socket | tr -dc 0-9)" -gt 0 ] 2>/dev/null; }
 in_world() { # a character on the client's own game account is *in the world* (characters.online)
     [ "${CLIENT_ACCOUNT_ID:-0}" != "0" ] || return 1
     local n
-    n="$(docker exec "wow-$slice-db" mysql -uroot -ptrinitycore -N -B characters \
+    n="$(dbq "wow-$slice-db" -N -B characters \
         -e "SELECT COUNT(*) FROM characters WHERE account=${CLIENT_ACCOUNT_ID} AND online=1" 2>/dev/null | tr -dc 0-9)"
     [ "${n:-0}" -gt 0 ] 2>/dev/null
 }
@@ -426,7 +428,7 @@ status)
         info "sockets  : $(sockets)  (1119 bnet, 8181 LoginREST, 8185 world - a live 8185 means the character list)"
     fi
     if [ "${CLIENT_ACCOUNT_ID:-0}" != "0" ]; then
-        online="$(docker exec "wow-$slice-db" mysql -uroot -ptrinitycore -N -B characters \
+        online="$(dbq "wow-$slice-db" -N -B characters \
             -e "SELECT GROUP_CONCAT(CONCAT(name,'/',level)) FROM characters WHERE account=${CLIENT_ACCOUNT_ID} AND online=1" 2>/dev/null)"
         info "in world : ${online:-none of account ${CLIENT_ACCOUNT_ID} is online}"
     fi
@@ -578,7 +580,7 @@ enter-world)
     # signal is authoritative server state instead: a character on the client's own game account is
     # online (characters.online is set when the player *enters the world*, not at the character list).
     if wait_until "$wait_s" in_world; then
-        info "in world: $(docker exec "wow-$slice-db" mysql -uroot -ptrinitycore -N -B characters \
+        info "in world: $(dbq "wow-$slice-db" -N -B characters \
             -e "SELECT GROUP_CONCAT(name) FROM characters WHERE account=${CLIENT_ACCOUNT_ID} AND online=1" 2>/dev/null) is online"
         info "screenshot: ./client.sh $slice shot --name in-world"
     else

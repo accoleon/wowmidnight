@@ -115,6 +115,13 @@ const factory: CustomToolFactory = (pi) => ({
     // rm / template
     keepBranch: pi.zod.boolean().optional().describe("rm: keep the slice branch"),
     keepDb: pi.zod.boolean().optional().describe("rm: keep the reflinked datadir"),
+    dropBranch: pi.zod
+      .boolean()
+      .optional()
+      .describe(
+        "rm: also delete the slice branch when its work never reached `bots` (normally it is kept - the " +
+          "slice's work is the point). This is the only form that discards un-integrated commits.",
+      ),
     staleHours: pi.zod
       .number()
       .optional()
@@ -191,6 +198,7 @@ const factory: CustomToolFactory = (pi) => ({
           argv.push(slice!);
           if (params.keepBranch) argv.push("--keep-branch");
           if (params.keepDb) argv.push("--keep-db");
+          if (params.dropBranch) argv.push("--drop-branch");
         }
         res = await run("./stack.sh", argv);
         break;
