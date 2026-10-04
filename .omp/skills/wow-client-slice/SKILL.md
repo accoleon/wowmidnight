@@ -156,14 +156,14 @@ To read it on the client:
 
 1. `.bots dungeon plan` / `status` -> the finder's role and the byte sent (`lfg` logger: `SMSG_LFG_PROPOSAL_UPDATE[...] roles: finder 0x.., sent 0x..`).
 2. `./client.sh <name> launch && ./client.sh <name> enter-world`.
-3. In-game: open the Dungeon Finder (or let a bot queue you); wait for the popup.
+3. In-game: `key i` opens the Dungeon Finder (or let a bot queue you); wait for the popup.
 4. `addon dump` -> `GetLFGProposal()`'s roles per member beside the **drawn** fontstring text; `shot` shows the popup.
 5. Compare queued role <-> packet byte <-> drawn string.
 
-A UI-free route to *queue* (not just observe): the harness's `QueueProbe` module
-(`Modules/QueueProbe.lua`, installed by the `.toc`) adds `/wth qsettype <dungeonId>`
-(`LFDQueueFrame_SetType`) and `/wth qjoin2` (`LFDQueueFrame_Join` -> `JoinLFG`), which emits
-`CMSG_DF_JOIN` without touching the UI (proven on branch `slice/deadmines-queuefix`).
+Queueing is a plain click flow now that the pointer works: `key i` opens the Group Finder, then
+`./client.sh <name> click <x> <y>` on a dungeon row and on the Find Group button (which emits
+`CMSG_DF_JOIN` - measured on slice `mouse-verify`, 2026-10-04). Locate the controls first with the
+harness's own `/wth queue` locator, which prints their names and screen-space rects/centres to click.
 
 `/wth overlay` (`Modules/Overlay.lua`) shows the proposal tuple, every member's role string and the drawn
 label in one screenshot - the drawn text alone cannot tell `NONE` from `DAMAGER`. A throwaway server-side

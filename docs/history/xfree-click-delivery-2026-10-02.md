@@ -204,10 +204,11 @@ Measured on branch `slice/mouse-verify` (`docs/evidence/mouse-verify/EVIDENCE.md
 * a **right-drag turns the camera** (11.7x-31.5x frame diff);
 * **isolation probes unchanged**: no `/dev/input`, no `/run/udev`, no uinput, no host socket/device.
 
-The `QueueProbe` harness module (`tools/client-testing/addons/WowTestHarness/Modules/QueueProbe.lua`,
-installed by the `.toc`) adds a UI-free queue route - `/wth qsettype <dungeonId>`
-(`LFDQueueFrame_SetType`) and `/wth qjoin2` (`LFDQueueFrame_Join` -> `JoinLFG`) - proven on branch
-`slice/deadmines-queuefix` to emit `CMSG_DF_JOIN`. The `WINEDEBUG=+message` instrument parked at the
-end of the original narrative was not needed. An LD_PRELOAD shim hiding
+The `WINEDEBUG=+message` instrument parked at the end of the original narrative was not needed, and
+neither was the `QueueProbe` addon a slice built while the pointer was still missing - it exposed a
+UI-free queue route (`/wth qsettype` + `/wth qjoin2`), but joining a group is simply a click, so it
+was **removed as a needless workaround** (user, 2026-10-04): `key i` opens the Group Finder, then
+`./client.sh <slice> click <x> <y>` clicks the dungeon row and the Find Group button. An LD_PRELOAD
+shim hiding
 `zwp_relative_pointer_manager_v1` (`docker/no-relptr.c`) was tried and is **deleted as unnecessary**:
 the warp is adopted under the relative pointer, so no shim is part of the supported path.

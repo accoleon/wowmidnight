@@ -367,9 +367,10 @@ two `FIELDS` tables drifting apart fails the test instead of silently mis-decodi
 ### The harness flags (item 321 residue)
 
 The old `queue-shot` driver and `tools/client-testing/lfg-queue-shot.sh` stay **deleted**; with the
-pointer restored the LFG popup can be clicked directly (`click`), and the UI-free queue route is the
-harness's `QueueProbe` (`/wth qsettype <dungeonId>` -> `LFDQueueFrame_SetType`, `/wth qjoin2` ->
-`LFDQueueFrame_Join` -> `JoinLFG`, which emits `CMSG_DF_JOIN`; branch `slice/deadmines-queuefix`).
+pointer restored, queueing is a plain click flow: `key i` opens the Group Finder, then
+`./client.sh <slice> click <x> <y>` clicks a dungeon row and the Find Group button (which emits
+`CMSG_DF_JOIN` - measured on slice `mouse-verify`, 2026-10-04). Locate the controls first with the
+harness's `/wth queue` locator, which prints their names and screen-space rects/centres.
 Two flags from that round survive and are useful: `launch
 --no-harness` parks the `WowTestHarness` overlay (a 1180x300 black box at TOOLTIP strata that would
 otherwise sit over the Dungeon Ready dialog), and `shot`/`record` warn when the frame came from a

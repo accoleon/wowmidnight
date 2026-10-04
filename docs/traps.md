@@ -443,9 +443,11 @@ Everything else — every date, measurement and trap — is the original text. E
   property of the *deleted* fifo `motion_absolute` path — `zwlr_virtual_pointer_v1_motion_absolute`
   events reached wine as deltas — **not** of the compositor; the original investigation and its
   falsified early headline are `docs/history/xfree-click-delivery-2026-10-02.md`, whose RESOLUTION
-  section is the correction.  The old `queue-shot` driver stays deleted; the UI-free queue route is the
-  harness's `QueueProbe` (`/wth qsettype <dungeonId>` -> `LFDQueueFrame_SetType`, `/wth qjoin2` ->
-  `LFDQueueFrame_Join` -> `JoinLFG`).  `client.sh key k:42 k:10` is **two taps**, not a chord: the
+  section is the correction.  The old `queue-shot` driver stays deleted; queueing is a plain click
+  flow now that the pointer works: `key i` opens the Group Finder, then `./client.sh <slice> click
+  <x> <y>` on a dungeon row and on the Find Group button (locate them first with the harness's
+  `/wth queue` locator, which prints their screen rects/centres).  `client.sh key k:42 k:10` is
+  **two taps**, not a chord: the
   chord form is `key shift+9` (one `keyinject` spec, `k:42+k:10`).
 - **The client must render *neutrally*: WoW's `Contrast` is 50, and 60 breaks every pixel oracle
   (measured 2026-10-02, item 330; slice `bargamma`).**  The base client tree and
