@@ -98,3 +98,23 @@ Patch 0004: bots answer group invites clientlessly (`/invite <botname>` in-game)
 - `.bots invite <botname>` (patch 0004) wraps a `PartyInviteClient` + `HandlePartyInviteOpcode` for
   the invoking player (group leader, group full, level checks), then accepts. In-game only
   (`Console::No`).
+
+### Dungeon Finder and the character's Chromie Time era (item 257)
+
+A character in Chromie Time may only queue the expansions its era's mask covers: `LFGMgr::GetLockedDungeons`
+marks every dungeon outside it `LFG_LOCKSTATUS_HAS_RESTRICTION`, the client greys it out, and the dungeon
+list "will not accept a selection" - with no other symptom. The fix is an era whose record mask includes
+the dungeon's expansion, then a relog (`/camp`) so the client rebuilds the list:
+
+```
+.chromietime list                     # the timeline records + masks this client ships
+.chromietime cata                     # set it on the selected player; `off` leaves the timeline
+.bots chromietime <botname> cata      # same for a bot / pool character (RBAC 1013)
+```
+
+An era's coverage is its `ExpansionMask` (`chromietime list` prints it): in this client the Cataclysm
+record (id 5, `0x009`) is the **only** record carrying the Classic bit, so a Classic dungeon needs `cata`
+- `classic` is not a shipped record. `.chromietime` (RBAC 1012) is level-3 GM only. The worldserver also
+logs the reason: when a real player's lock list is built and their era locks dungeons, an INFO line on the
+`lfg` logger names the player, the era and the locked dungeons, and points at `.chromietime list` for the
+timeline that covers the dungeon you want.

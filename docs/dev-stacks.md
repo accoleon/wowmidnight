@@ -468,6 +468,23 @@ prompt, `enter-world`, the `WINEDLLOVERRIDES`/`DXVK_ENABLE_NVAPI` pinning - are 
   them *before* the first boot (checksum-compared against the live DB), so the slice boots once:
   `./stack.sh new` **31.8 s → 19.0 s** (roadmap item 238).
 
+## The Dungeon Finder and the character's Chromie Time era
+
+A character in Chromie Time may only queue the expansions its era's mask covers: `LFGMgr::GetLockedDungeons`
+marks every dungeon outside it locked, the client greys it out, and the dungeon list "will not accept a
+selection" - no error anywhere else. Set an era whose record mask includes the dungeon's expansion and
+relog (`/camp`):
+
+    .chromietime list                 # the timeline records + masks this client ships
+    .chromietime cata                 # on the selected player; `off` leaves the timeline
+    .bots chromietime <bot> cata      # same for a bot / pool character
+
+An era's coverage is its `ExpansionMask` (`chromietime list` prints it); in this client the Cataclysm
+record (id 5, `0x009`) is the only one carrying the Classic bit, so a Classic dungeon needs `cata`.
+The worldserver also logs the reason: when a real player's lock list is built and their era locks dungeons,
+an INFO line on the `lfg` logger names the player, the era and the locked dungeons, so a slice's
+`Server.log` says why a selection was refused.
+
 ## The workflow backend (`framework/work.sh` + `framework/lib/guards.mjs`)
 
 Every gate in front of `integrate` / `publish` / `promote`, and the whole `check` op, live in **one
