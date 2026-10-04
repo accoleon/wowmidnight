@@ -2,12 +2,12 @@
 #
 # selftest.sh - the roadmap CLI contract, offline. No docker, no network, no database.
 #
-#   import-legacy        -> master built; terminal rows already in the done index are dropped;
-#                           the rest moved; unescaped pipes re-joined; sentinels spliced in
+# The fixture IS the master: `roadmap/items.jsonl` is hand-authored JSONL (one record per line, every
+# field present), so the suite never seeds through the removed `import-legacy` and never renders
+# markdown. `check` validates the master alone.
+#
 #   stats --json         -> one JSON document with the expected region counts
-#   check                -> exit 0 on a clean seed
-#   check (tampered row) -> exit 1, "out of date"
-#   render               -> rewrites the region; check green again
+#   check                -> exit 0 on a clean master; --quiet drops the warning block
 #   list                 -> default = open + partial only; --all adds parked/deferred
 #   list --json          -> parseable, records carry `key`
 #   list --brief/--fields/--width/--full/--limit -> column projection, cell cap, row cap
@@ -15,15 +15,14 @@
 #   ids                  -> one line per record: key, id, lifecycle
 #   show --fields        -> projects a record; the unasked fields are absent
 #   list --json          -> compact projection; `--fields all` is the every-field record shape
-#   check --quiet        -> green without the warning block
-#   done                 -> leaves the open index, enters the done region, date recorded, check green
-#   done without --evidence / on a delivered row -> exit 2
+#   done                 -> leaves the open region, enters done, date recorded, check green
+#   done without --evidence / on a delivered row / --no-render -> exit 2
 #   next-id              -> max num + 1
-#   vocab                -> the closed enums/fields/columns; --json is a document; needs no master
-#   import-legacy twice  -> exit 2, --force allowed
+#   vocab                -> the closed enums/fields; --json is a document; needs no master
+#   render/import-legacy -> gone: unknown subcommands, exit 2
 #   pointers             -> L<n>/D<n> resolve in the frozen archives; a line that names nothing = finding
 #   --root before and after the subcommand -> both resolve (regression: subparser default clobber)
-#   every rendered row has exactly five cells, pipes escaped
+#   the list table escapes a stored pipe, and its row still has exactly five cells
 #
 set -euo pipefail
 
@@ -39,74 +38,40 @@ mkdir -p "$F"
 # shellcheck source=tools/tests/harness.sh
 source "$HERE/../../tests/harness.sh"
 
-# ---- fixture: a tiny pre-master ROADMAP pair, including the two legacy hazards
-cat > "$F/ROADMAP.md" <<'EOF'
-# fixture: open work (index)
-
-## Waiting on you
-
-nothing.
-
-## Open items (by priority)
-
-Some prose before the table.
-
-| # | status | what is left | delivered so far | L |
-|---|---|---|---|---|
-| 10 | open | first thing | — | L10 |
-| 11 | open (partial) | second thing | the logger | L11 |
-
-| 12 | open | a row with a pipe a|b in it | — | L12 |
-| 13 | DELIVERED | DELIVERED 2026-01-02 (patch 0001) | — | L13 |
-| 14 | DELIVERED | DELIVERED 2026-01-03 (patch 0002) | — | L14 |
-| 15 | PARKED 2026-01-04 (user call) | a parked thing | — | L15 |
-
-## Deferred / no-op controls (tracked, not open work)
-
-| # | status | why it is not work |
-|---|---|---|
-| 16 | deferred (negative control) | a negative control |
-
-## Numbers with no surviving record
-
-none
-EOF
-
-cat > "$F/ROADMAP-done.md" <<'EOF'
-# fixture: delivered items (index)
-
-Some prose.
-
-| # | status | delivered (verbatim excerpt) | artifact | L |
-|---|---|---|---|---|
-| 14 | delivered | the delivered half of fourteen | patch 0002 | L14 |
-| 17 | delivered | seventeen shipped with a pipe a|b inside | — | L17 |
-| 18 | recorded gap, not work | eighteen is a recorded gap, not work | — | L18 |
-| 19 | no-go (decision, not a delivery) | nineteen is a no-go | — | L19 |
-| 20 | deferred (authoring, not a port) | twenty is deferred | — | L20 |
+# ---- fixture: the master itself - hand-authored JSONL, one record per line, every field present.
+# Region counts it encodes: open 4 (10,11,12,15), deferred 2 (16,20), done 4 (13,17,18,19).
+mkdir -p "$F/roadmap"
+cat > "$F/roadmap/items.jsonl" <<'EOF'
+{"key": "first-thing", "num": 10, "id": "10", "qualifier": "", "lifecycle": "open", "verified": "no", "note": "", "rank": 10, "what": "first thing", "delivered": "", "artifact": "", "pointer": "—", "date": null}
+{"key": "second-thing", "num": 11, "id": "11", "qualifier": "", "lifecycle": "partial", "verified": "no", "note": "", "rank": 20, "what": "second thing", "delivered": "the logger", "artifact": "", "pointer": "—", "date": null}
+{"key": "pipe-thing", "num": 12, "id": "12", "qualifier": "", "lifecycle": "open", "verified": "no", "note": "", "rank": 30, "what": "a|b", "delivered": "", "artifact": "", "pointer": "—", "date": null}
+{"key": "thirteen-thing", "num": 13, "id": "13", "qualifier": "", "lifecycle": "delivered", "verified": "yes", "note": "", "rank": 10, "what": "", "delivered": "thirteen shipped", "artifact": "patch 0001", "pointer": "—", "date": "2026-01-02"}
+{"key": "fifteen-thing", "num": 15, "id": "15", "qualifier": "", "lifecycle": "parked", "verified": "no", "note": "user call", "rank": 40, "what": "a parked thing", "delivered": "", "artifact": "", "pointer": "—", "date": null}
+{"key": "sixteen-thing", "num": 16, "id": "16", "qualifier": "", "lifecycle": "deferred", "verified": "no", "note": "negative control", "rank": 10, "what": "a negative control", "delivered": "", "artifact": "", "pointer": "—", "date": null}
+{"key": "seventeen-thing", "num": 17, "id": "17", "qualifier": "", "lifecycle": "delivered", "verified": "no", "note": "", "rank": 20, "what": "seventeen is delivered", "delivered": "seventeen shipped", "artifact": "patch 0017", "pointer": "—", "date": "2026-01-03"}
+{"key": "eighteen-thing", "num": 18, "id": "18", "qualifier": "", "lifecycle": "gap", "verified": "n/a", "note": "", "rank": 30, "what": "", "delivered": "eighteen is a recorded gap", "artifact": "—", "pointer": "—", "date": "2026-01-04"}
+{"key": "nineteen-thing", "num": 19, "id": "19", "qualifier": "", "lifecycle": "closed", "verified": "no", "note": "decision, not a delivery", "rank": 40, "what": "", "delivered": "nineteen is a no-go", "artifact": "—", "pointer": "—", "date": "2026-01-05"}
+{"key": "twenty-thing", "num": 20, "id": "20", "qualifier": "", "lifecycle": "deferred", "verified": "no", "note": "authoring, not a port", "rank": 20, "what": "authoring work, not a port", "delivered": "", "artifact": "", "pointer": "—", "date": null}
 EOF
 
 R=("$TOOL" --root "$F")
 
-# ------------------------------------------------------------------ import
-run "${R[@]}" import-legacy
-exit_is "import-legacy seeds the master" 0 "$RC"
+# ------------------------------------------------------------------ master sanity / stats / check
 [ -f "$F/roadmap/items.jsonl" ] && printf 'PASS  master written\n' || { printf 'FAIL  master missing\n' >&2; FAILED=1; }
 
 run "${R[@]}" stats --json
 contains "stats is one JSON document" '"records"' "$OUT"
 STATS="$(printf '%s' "$OUT" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["records"], d["by_region"]["open"], d["by_region"]["deferred"], d["by_region"]["done"])')"
-check "record/region counts" "11 4 2 5" "$STATS"
+check "record/region counts" "10 4 2 4" "$STATS"
 
-# The delivered index's own rule: a row carrying a non-delivery marker keeps it (never flattened to
-# `delivered`), and because the region is derived, such a row leaves the done index for its own region.
-contains "a recorded gap stays a gap" "| 18 | gap |" "$(cat "$F/ROADMAP-done.md")"
-contains "a no-go closes with its marker" "| 19 | closed (decision, not a delivery) |" "$(cat "$F/ROADMAP-done.md")"
-contains "a deferred row leaves the done index" "| 20 | deferred (authoring, not a port) |" "$(cat "$F/ROADMAP.md")"
-contains "the move is reported" "moved out of the done index: 20" "$(cat "$F/roadmap/migration-report.md")"
+# The region is derived, not stored: a gap/closed row lands in `done`, and the counts say so.
+run "${R[@]}" stats
+contains "stats counts the open region" "open=4" "$OUT"
+contains "stats counts the deferred region" "deferred=2" "$OUT"
+contains "stats counts the done region" "done=4" "$OUT"
 
 run "${R[@]}" check
-exit_is "check green after import" 0 "$RC"
+exit_is "check green on the hand-written master" 0 "$RC"
 
 # ------------------------------------------------------------------ list
 run "${R[@]}" list
@@ -184,8 +149,8 @@ contains "search takes --brief" "| # | status | what is left | L |" "$OUT"
 # `$(...)` strips the trailing newline, so count with grep -c '' rather than wc -l.
 run "${R[@]}" ids
 N="$(printf '%s' "$OUT" | grep -c '')"
-check "ids lists every record" "11" "$N"
-contains "ids is tab separated" "$(printf '10\t10\topen')" "$OUT"
+check "ids lists every record" "10" "$N"
+contains "ids is tab separated" "$(printf 'first-thing\t10\topen')" "$OUT"
 run "${R[@]}" ids --status partial
 N="$(printf '%s' "$OUT" | grep -c '')"
 check "ids takes --status" "1" "$N"
@@ -210,40 +175,32 @@ run "${R[@]}" check --quiet
 exit_is "check --quiet is green" 0 "$RC"
 absent "check --quiet suppresses the warning block" "warning:" "$OUT"
 
-# ------------------------------------------------------------------ pipe hazard
+# ------------------------------------------------------------------ pipe hazard (asserted on the table)
 run "${R[@]}" show 12
-contains "stored text keeps the pipe" "a|b" "$OUT"
-ROW="$(grep -m1 '^| 12 ' "$F/ROADMAP.md")"
-contains "rendered pipe is escaped" 'a\|b' "$ROW"
+contains "the detail view keeps the stored pipe" "a|b" "$OUT"
+run "${R[@]}" list
+ROW="$(printf '%s\n' "$OUT" | grep -m1 '^| 12 ')"
+contains "the table escapes the stored pipe" 'a\|b' "$ROW"
 CELLS="$(printf '%s' "$ROW" | sed 's/\\|//g' | tr -cd '|' | wc -c)"
-check "rendered row has five cells" "6" "$CELLS"
-
-# ------------------------------------------------------------------ drift
-sed -i 's/| 10 | open |/| 10 | open (tampered) |/' "$F/ROADMAP.md"
-run "${R[@]}" check
-exit_is "check fails on rendered drift" 1 "$RC"
-contains "drift names the region" "roadmap:open is out of date" "$OUT"
-run "${R[@]}" render
-exit_is "render rewrites the region" 0 "$RC"
-run "${R[@]}" check
-exit_is "check green after render" 0 "$RC"
-run "${R[@]}" render --check
-exit_is "render --check green" 0 "$RC"
+check "the rendered row has five cells" "6" "$CELLS"
 
 # ------------------------------------------------------------------ done
 run "${R[@]}" done 12 --evidence "twelve shipped" --artifact "patch 0009" --verified yes
 exit_is "done succeeds" 0 "$RC"
 run "${R[@]}" list
-absent "done removes the row from the open index" "| 12 |" "$OUT"
+absent "done removes the row from the open region" "| 12 |" "$OUT"
 run "${R[@]}" show 12
 contains "done moved the row to the done region" "region=done" "$OUT"
 contains "done marked it verified" "[delivered verified]" "$OUT"
-contains "done recorded today's date" "$(date +%F)" "$OUT"
+contains "done recorded today's date" "date      : $(date +%F)" "$OUT"
+contains "done row carries the evidence" "delivered : twelve shipped" "$OUT"
+contains "done row carries the artifact" "artifact  : patch 0009" "$OUT"
 run "${R[@]}" check
 exit_is "check green after done" 0 "$RC"
-DONE_ROW="$(grep -m1 '^| 12 ' "$F/ROADMAP-done.md")"
-contains "done row carries the evidence" "twelve shipped" "$DONE_ROW"
-contains "done row carries the artifact" "patch 0009" "$DONE_ROW"
+MASTER="$(cat "$F/roadmap/items.jsonl")"
+contains "the master carries the evidence" "twelve shipped" "$MASTER"
+contains "the master carries the artifact" "patch 0009" "$MASTER"
+contains "the master carries today's date" "\"date\": \"$(date +%F)\"" "$MASTER"
 
 run "${R[@]}" done 10
 exit_is "done without --evidence is a usage error" 2 "$RC"
@@ -251,25 +208,28 @@ run "${R[@]}" done 13 --evidence "again"
 exit_is "done on a delivered row is a usage error" 2 "$RC"
 run "${R[@]}" done 999 --evidence "nothing"
 exit_is "done on an unknown item is a usage error" 2 "$RC"
+run "${R[@]}" done 12 --evidence "again" --no-render
+exit_is "done --no-render is unknown (removed flag)" 2 "$RC"
 
 run "${R[@]}" next-id
-check "next-id is max+1" "$(( $(grep -o '"num": [0-9]*' "$F/roadmap/items.jsonl" | grep -o '[0-9]*' | sort -n | tail -1) + 1 ))" "$OUT"
+MAX="$(python3 -c 'import json,sys; print(max(json.loads(l)["num"] for l in open(sys.argv[1], encoding="utf-8") if l.strip()))' "$F/roadmap/items.jsonl")"
+check "next-id is max+1" "$(( MAX + 1 ))" "$OUT"
 
 # ------------------------------------------------------------------ vocab
 run "${R[@]}" vocab
 contains "vocab prints the closed lifecycle enum" "open | partial | blocked | parked | deferred | delivered | closed | gap" "$OUT"
-contains "vocab prints the five done columns" "delivered (verbatim excerpt)" "$OUT"
+contains "vocab prints the record fields" "records: key, num, id, qualifier, lifecycle" "$OUT"
 run "${R[@]}" vocab --json
 contains "vocab --json is one document" '"lifecycle"' "$OUT"
 contains "vocab --json carries the region map" '"region_map"' "$OUT"
 run "${R[@]}" vocab --root "$TMP"
 exit_is "vocab needs no master" 0 "$RC"
 
-# ------------------------------------------------------------------ re-seed guard
+# ------------------------------------------------------------------ removed subcommands
+run "${R[@]}" render
+exit_is "render is no longer a subcommand" 2 "$RC"
 run "${R[@]}" import-legacy
-exit_is "import-legacy refuses to re-run" 2 "$RC"
-run "${R[@]}" import-legacy --force
-exit_is "import-legacy --force is allowed" 0 "$RC"
+exit_is "import-legacy is no longer a subcommand" 2 "$RC"
 
 # ------------------------------------------------------------------ root flag placement
 OUT="$("$TOOL" --root "$F" list --json 2>&1)" && RC=0 || RC=$?
@@ -290,18 +250,18 @@ printf '%s\n' "prose" "| 12 | twelve was delivered |" "| 17 | seventeen was deli
     > "$ARCH/roadmap-done-verbatim-2026-09-30.md"
 
 run "${R[@]}" check --quiet
-exit_is "with the archive present every bare L<n> must resolve" 0 "$RC"
+exit_is "with the archives present check stays green" 0 "$RC"
 
-pointer() { # pointer <key> <value> - set one record's pointer in the fixture master
+pointer() { # pointer <id> <value> - rewrite one record's pointer in the fixture master
     python3 - "$F/roadmap/items.jsonl" "$1" "$2" <<'PY'
 import json, sys
-path, key, value = sys.argv[1:4]
+path, ident, value = sys.argv[1:4]
 records = []
 for line in open(path, encoding="utf-8"):
     if not line.strip():
         continue
     rec = json.loads(line)
-    if rec.get("key") == key:
+    if str(rec.get("id")) == ident:
         rec["pointer"] = value
     records.append(json.dumps(rec, ensure_ascii=False))
 open(path, "w", encoding="utf-8").write("\n".join(records) + "\n")
@@ -310,7 +270,6 @@ PY
 
 pointer 12 D2
 pointer 17 D3
-run "${R[@]}" render
 run "${R[@]}" check --quiet
 exit_is "a D<n> landing on the item's own row resolves" 0 "$RC"
 run "${R[@]}" show 12
@@ -333,24 +292,8 @@ exit_is "an unknown pointer prefix is a finding" 1 "$RC"
 contains "the shape finding lists both prefixes" "must be L<digits>, D<digits> or —" "$OUT"
 
 pointer 12 L12
-run "${R[@]}" render
 run "${R[@]}" check --quiet
 exit_is "the repaired pointer is green again" 0 "$RC"
-
-# ------------------------------------------------------------------ every rendered row is five cells
-BAD=0
-for doc in "$F/ROADMAP.md" "$F/ROADMAP-done.md"; do
-    while IFS= read -r line; do
-        case "$line" in
-            '|'*) ;;
-            *) continue ;;
-        esac
-        case "$line" in '| #'*|'|---'*) continue ;; esac
-        n="$(printf '%s' "$line" | sed 's/\\|//g' | tr -cd '|' | wc -c)"
-        [ "$n" = "6" ] || { BAD=$((BAD + 1)); printf 'FAIL  %s: %s cells in %s\n' "$doc" "$n" "$line" >&2; }
-    done < "$doc"
-done
-check "every rendered data row has five cells" "0" "$BAD"
 
 if [ "$FAILED" = "0" ]; then echo "selftest OK"; else echo "selftest FAILED" >&2; fi
 exit "$FAILED"

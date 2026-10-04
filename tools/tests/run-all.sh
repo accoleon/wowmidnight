@@ -64,7 +64,6 @@ BUN_ALL=(
     .omp/tools/tests/wow_prune_slices.ts
     .omp/tools/tests/wow_update_third_party_cores.ts
     .omp/hooks/tests/noise-guard.ts
-    .omp/hooks/tests/roadmap-drift.ts
     .omp/hooks/tests/stack-reaper.ts
     .omp/hooks/tests/wt-reaper.ts
     .omp/extensions/tests/roadmap.ts
@@ -89,7 +88,6 @@ BUN_FAST=(
     .omp/tools/tests/wow_prune_slices.ts
     .omp/tools/tests/wow_update_third_party_cores.ts
     .omp/hooks/tests/noise-guard.ts
-    .omp/hooks/tests/roadmap-drift.ts
     .omp/extensions/tests/roadmap.ts
     tools/traps/tests/registry.mjs
 )

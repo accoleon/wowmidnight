@@ -99,13 +99,10 @@ const READ_CASES: [string, boolean][] = [
  * is the suggestion the warn must carry.
  */
 const READ_WARN: [string, boolean, string?][] = [
-  ["ROADMAP.md", true, "roadmap list --brief"],
-  ["ROADMAP-done.md", true, "roadmap list --brief"],
   ["docs/dev-stacks.md", true, ":N-M"],
   ["docs/traps.md", true, ":N-M"],
   ["docs/build-tooling.md", true, ":N-M"],
   ["docs/operations.md", true, ":N-M"],
-  ["ROADMAP.md:120-140", false],
   ["docs/traps.md:400-440", false],
   ["docs/history/framework-log.md", false], // >100 KB: blocks, so not a warn
   ["docs/history/README.md", false],

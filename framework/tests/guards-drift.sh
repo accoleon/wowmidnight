@@ -115,12 +115,12 @@ g --check > "$FIX/out5.json" 2>/dev/null; rc=$?
 cat > "$ROOT/tools/roadmap/roadmap" <<'STUB'
 #!/usr/bin/env python3
 import json, sys
-print(json.dumps({"ok": False, "records": 273, "findings": ["ROADMAP.md: region roadmap:open is out of date (render to fix)"], "warnings": []}))
+print(json.dumps({"ok": False, "records": 273, "findings": ["item 300: rank 10 already used in region open"], "warnings": []}))
 sys.exit(1)
 STUB
 g --check > "$FIX/out6.json" 2>/dev/null; rc=$?
 [ "$rc" = 1 ] && ok "roadmap drift refuses promotion" || bad "roadmap drift refuses (got $rc)"
-case "$(blockers "$FIX/out6.json")" in *"roadmap: ROADMAP.md: region roadmap:open"*) ok "the roadmap blocker names the region";; *) bad "roadmap blocker: $(blockers "$FIX/out6.json")";; esac
+case "$(blockers "$FIX/out6.json")" in *"roadmap: item 300"*) ok "the roadmap blocker names the offending item";; *) bad "roadmap blocker: $(blockers "$FIX/out6.json")";; esac
 # applicable but silent (exit 2, no document): the gate did not run, so promotion must not proceed
 cat > "$ROOT/tools/roadmap/roadmap" <<'STUB'
 #!/usr/bin/env python3

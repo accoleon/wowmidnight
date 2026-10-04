@@ -13,8 +13,8 @@ detail lives. The long-form version it replaced is verbatim in
 
 | need | read |
 |---|---|
-| open work + the decisions waiting on you | [`ROADMAP.md`](ROADMAP.md) — generated from the master |
-| delivered items (same item numbers) | [`ROADMAP-done.md`](ROADMAP-done.md) — generated |
+| open work + the decisions waiting on you | `roadmap list` (the `wow_roadmap` device) — the master is `roadmap/items.jsonl` |
+| delivered items (same item numbers) | `roadmap search <re>` / `roadmap show <id>` |
 | the roadmap master, its vocabulary and the one `roadmap` CLI | [`docs/roadmap-format.md`](docs/roadmap-format.md), `roadmap/items.jsonl`, `tools/roadmap/` |
 | how a decision was reached — narrative, measurements, verbatim answers | [`docs/history/`](docs/history/) |
 | build/run/verify, GM console | [`docs/operations.md`](docs/operations.md) |
@@ -135,6 +135,6 @@ cat it). Full set (build/deploy, DB, bot state, the quest-defect ledger, GM cons
 - **Ask the user with the decision digest**: every choice needing their call is a batched question
   digest (10 per round, options with the tradeoff, recommended marked, answers recorded **verbatim**
   immediately), never prose buried in a report — [`docs/decision-digest.md`](docs/decision-digest.md).
-- **Reading order for a new task:** this contract → `roadmap list` (or the generated `ROADMAP.md`) for
+- **Reading order for a new task:** this contract → `roadmap list` for
   what is open → the skill for the subsystem → `docs/operations.md` / `docs/traps.md` when running or
   debugging.

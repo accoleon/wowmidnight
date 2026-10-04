@@ -4132,3 +4132,5 @@ enchant spell (the imbue, where the data has no relation to discover), the 23-la
 full `peel_taunt` retirement. Worth recording *why* the digest was needed at all: two of the five are
 places where the instruction ("discover it, like Resurrect"; "discover from spell effect") and the
 client data disagreed, and the measurement - not preference - is what decided them.
+
+> **2026-10-04:** `ROADMAP-done.md` was removed; this archive and [`roadmap-index-intros-2026-10-04.md`](roadmap-index-intros-2026-10-04.md) are where its prose lives now.

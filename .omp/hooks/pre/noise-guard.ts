@@ -10,8 +10,7 @@ import type { HookAPI } from "@oh-my-pi/pi-coding-agent/extensibility/hooks";
  * Two families: the bash rules below (five of them) and the `read` rules that follow them: one
  * refuses a whole-file read of a >100 KB record (`docs/history/`'s archives) without a range, and
  * one warns (never blocks) on a whole-file read of a known-big working document that has a cheaper
- * entry point - `ROADMAP.md`/`ROADMAP-done.md` and `docs/{dev-stacks,traps,build-tooling,
- * operations}.md` - see `BIG_DOC_HINTS`.
+ * entry point - `docs/{dev-stacks,traps,build-tooling,operations}.md` - see `BIG_DOC_HINTS`.
  *
  * Selftest: `.omp/hooks/tests/noise-guard.ts` - `bun run .omp/hooks/tests/noise-guard.ts` from the
  * repository root. It drives this hook directly (stub `pi`, captured handler, no session, no model)
@@ -187,9 +186,9 @@ const RULES: { test: (cmd: string) => boolean; why: string }[] = [
  * 106 KB to 628 KB (`framework-log.md` 628 KB, `roadmap-narrative.md` 508 KB,
  * `roadmap-done-narrative.md` 336 KB, `roadmap-verbatim-2026-09-30.md` 212 KB). The reader's own cap
  * (3000 lines / 50 KB per call) bounds any single call, but a whole-file read still spends thousands
- * of tokens on pure history - and nothing in the repo points *at* a line to want, while every `Ln`
- * pointer in ROADMAP.md names the line that answers a question. So: over this size, read with a range
- * (`:120-140`, `:raw:120-140`, `:-60`) or grep it. The per-file index is `docs/history/README.md`.
+ * of tokens on pure history - and a roadmap record's `L<n>`/`D<n>` pointer names the archive line
+ * that answers a question. So: over this size, read with a range (`:120-140`, `:raw:120-140`, `:-60`)
+ * or grep it. The per-file index is `docs/history/README.md`.
  */
 const BIG_FILE_BYTES = 100 * 1024;
 // A reader range selector at the end of the path: `:50`, `:50-200`, `:-60`, `:5-16,960-973`, `:raw`,
@@ -213,16 +212,11 @@ function tooBigToReadWhole(path: string): number | undefined {
 /**
  * Whole-file reads the guard *warns* about instead of refusing (added 2026-10-03). These are working
  * documents, not the `docs/history/` record: a change may legitimately need one in full, so a block
- * would refuse honest work - but `ROADMAP.md` (35 KB) / `ROADMAP-done.md` (80 KB) have a 3.7 KB
- * `roadmap list --brief`, and the four 13-53 KB `docs/*.md` guides are usually wanted one section at
- * a time. The warn is one line of `additionalContext` on the `read` tool call (the HookAPI's
+ * would refuse honest work - but the four 13-53 KB `docs/*.md` guides are usually wanted one section
+ * at a time. The warn is one line of `additionalContext` on the `read` tool call (the HookAPI's
  * non-blocking guidance channel); it never sets `block`.
  */
 const BIG_DOC_HINTS: { match: RegExp; hint: string }[] = [
-  {
-    match: /(?:^|\/)ROADMAP(?:-done)?\.md$/,
-    hint: "`python3 tools/roadmap/roadmap list --brief` (3.7 KB) or `show <#>` for one item",
-  },
   {
     match: /(?:^|\/)docs\/(?:dev-stacks|traps|build-tooling|operations)\.md$/,
     hint: "read the section (`:N-M`)",
@@ -247,8 +241,8 @@ export default function hook(pi: HookAPI): void {
             `noise-guard: ${Math.round(size / 1024)} KB. A whole-file read of a record this size spends ` +
             `thousands of tokens on history. Read a range (\`path:120-140\`, \`path:raw:120-140\`, ` +
             `\`path:-60\`), grep for the fact you want, or start at \`docs/history/README.md\` - it ` +
-            `lists every file here with what it is. The Ln pointers in ROADMAP.md/ROADMAP-done.md name ` +
-            `the line to read.`,
+            `lists every file here with what it is. A roadmap record's \`L<n>\`/\`D<n>\` pointer names ` +
+            `the archive line to read (\`roadmap show <#>\`).`,
         };
       }
       // Not a record too big to read whole, but a whole-file read of a known-big *working* document

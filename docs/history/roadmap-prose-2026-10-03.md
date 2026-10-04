@@ -112,3 +112,5 @@ framework/work.sh status         # branch / bundle / upstream drift
 [`framework/patch-map.tsv`](framework/patch-map.tsv); new work is cited by commit subject or sha. The
 pre-compaction text of this file — every row above in full — is
 [`docs/history/roadmap-verbatim-2026-09-30.md`](docs/history/roadmap-verbatim-2026-09-30.md).
+
+> **2026-10-04:** `ROADMAP.md` was removed; this archive and [`roadmap-index-intros-2026-10-04.md`](roadmap-index-intros-2026-10-04.md) are where its prose lives now.

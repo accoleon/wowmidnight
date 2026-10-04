@@ -2,8 +2,8 @@
  * wow_roadmap - the roadmap item index, answered by the ONE implementation.
  *
  * `roadmap/items.jsonl` is the master (one JSON record per item: a closed `lifecycle` enum, an
- * orthogonal `verified` flag, an explicit `rank`); only the sentinel-marked regions of `ROADMAP.md` and
- * `ROADMAP-done.md` are generated from it, so "show me the open items" is the *same table every time*.
+ * orthogonal `verified` flag, an explicit `rank`) and the ONLY roadmap artifact - no markdown copy of
+ * it exists, so "show me the open items" is the *same table every time*.
  *
  * `tools/roadmap/roadmap` is the ONE implementation; this tool shells out to it, so the model, the
  * pre-commit gate and any script read the same answer. Reading is token-priced: `list` defaults to
@@ -12,7 +12,7 @@
  * `docs/roadmap-format.md` is the full vocabulary contract.
  *
  * Exit 1 is a legitimate answer from `check` (findings, not a tool failure) and is returned, not thrown.
- * Exit 2 (usage / master unreadable) and 3 (a sentinel region is missing) throw.
+ * Exit 2 (usage / master unreadable) throws.
  */
 
 import type { CustomToolFactory } from "@oh-my-pi/pi-coding-agent";
@@ -32,17 +32,15 @@ const factory: CustomToolFactory = (pi) => ({
     "`roadmap/items.jsonl`). Ops: `list` (default: the actionable items - lifecycle open + partial - " +
     "ranked; the four short columns unless `brief:false`; `--all` adds parked/deferred, `--status` any " +
     "lifecycle subset, `--limit`, `--json`) · `search <pattern>` (regex over key/id/what/delivered/" +
-    "artifact, across ALL regions, so a delivered item is findable) · `ids` (key, id, lifecycle - one " +
+    "artifact, across every record, so a delivered item is findable) · `ids` (key, id, lifecycle - one " +
     "line each, the cheapest complete index) · `show <key>` (one record) · `done <key> " +
     "--evidence \"verbatim excerpt\" [--date YYYY-MM-DD] [--artifact \"patch 0253\"] [--verified yes]` " +
-    "(marks an item delivered: the row leaves the open index and joins the delivered index, then the " +
-    "regions re-render and re-check; --evidence is required) · `record <key> [--lifecycle …] [--verified …] " +
+    "(marks an item delivered: the row leaves the open index and joins the delivered index; " +
+    "--evidence is required) · `record <key> [--lifecycle …] [--verified …] " +
     "[--note …] [--evidence …] [--append-evidence …] [--qualifier …] [--what …] [--artifact …] [--rank N] " +
-    "[--date …] [--commit]` (edit ONE existing record's named fields by key, then re-render and re-check; " +
-    "no --evidence required) · `check` (validate the master AND that the " +
-    "generated regions match it; exit 1 = findings) · `render` (rewrite the sentinel regions; `--check` " +
-    "verifies only) · `next-id` · `stats` · `import-legacy` (one-time seed of the master from the " +
-    "pre-master markdown; refuses when the master exists). Output control: `fields` projection (`all` = the default set), " +
+    "[--date …] [--commit]` (edit ONE existing record's named fields by key; " +
+    "no --evidence required) · `check` (validate the master; exit 1 = findings) · `next-id` · `stats`. " +
+    "Output control: `fields` projection (`all` = the default set), " +
     "`width`/`full` cell cap; `json` is a compact projection unless `fields:\"all\"`. Vocabulary " +
     "(lifecycle enum, verified flag, columns) is `docs/roadmap-format.md`; the enums are closed, so an " +
     "item can never take a new free-text status; `vocab` prints them, so the doc is the rationale.",
@@ -50,17 +48,15 @@ const factory: CustomToolFactory = (pi) => ({
   parameters: pi.zod.object({
     command: pi.zod
       .enum([
-        "list", "search", "ids", "show", "done", "record", "check", "render", "next-id", "stats",
-        "vocab", "import-legacy",
+        "list", "search", "ids", "show", "done", "record", "check", "next-id", "stats", "vocab",
       ])
       .describe(
-        "list: the ranked actionable items (open + partial) · search: a regex over all regions · " +
+        "list: the ranked actionable items (open + partial) · search: a regex over every record · " +
           "ids: key/id/lifecycle, one line per record · show: one record by key/id/number · " +
           "done: retire an item (needs --evidence) · record: edit ONE existing record's fields by key · " +
-          "check: validate master + regions (exit 1 = findings) · render: regenerate the regions from the " +
-          "master · next-id · stats · vocab: the closed lifecycle/verified enums, record fields and " +
-          "table columns as data (this replaces reading docs/roadmap-format.md for the vocabulary) · " +
-          "import-legacy: one-time seed from the pre-master markdown",
+          "check: validate the master (exit 1 = findings) · next-id · stats · vocab: the closed " +
+          "lifecycle/verified enums, record fields and table columns as data (this replaces reading " +
+          "docs/roadmap-format.md for the vocabulary)",
       ),
     key: pi.zod
       .string()
@@ -104,7 +100,7 @@ const factory: CustomToolFactory = (pi) => ({
       .string()
       .optional()
       .describe(
-        "done: the verbatim excerpt of what shipped - required, it is what ROADMAP-done.md records; " +
+        "done: the verbatim excerpt of what shipped - required; " +
           "record: replaces `delivered` with this excerpt",
       ),
     date: pi.zod.string().optional().describe("done/record: YYYY-MM-DD (done defaults to today)"),
@@ -115,8 +111,8 @@ const factory: CustomToolFactory = (pi) => ({
     verified: pi.zod
       .enum(["yes", "no", "n/a"])
       .optional()
-      .describe("done/record: the orthogonal verification flag; `yes` renders a `v` after the lifecycle"),
-    note: pi.zod.string().optional().describe("done/record: short status qualifier rendered beside the lifecycle"),
+      .describe("done/record: the orthogonal verification flag; `yes` prints a `v` after the lifecycle"),
+    note: pi.zod.string().optional().describe("done/record: short status qualifier shown beside the lifecycle"),
     lifecycle: pi.zod
       .enum(["open", "partial", "blocked", "parked", "deferred", "delivered", "closed", "gap"])
       .optional()
@@ -133,8 +129,7 @@ const factory: CustomToolFactory = (pi) => ({
     commit: pi.zod
       .boolean()
       .optional()
-      .describe("record: commit ROADMAP.md + ROADMAP-done.md + roadmap/ when the render changed them"),
-    force: pi.zod.boolean().optional().describe("import-legacy: seed even when the master already exists"),
+      .describe("record: commit `roadmap/`"),
     pointer: pi.zod
       .string()
       .optional()
@@ -210,9 +205,6 @@ const factory: CustomToolFactory = (pi) => ({
       if (params.date) args.push("--date", params.date);
       if (params.commit) args.push("--commit");
     }
-    if (params.command === "import-legacy" && params.force) args.push("--force");
-    if (params.command === "render" && params.json) args.push("--check");
-
     const command = `roadmap ${args.join(" ")}`;
     onUpdate?.({
       content: [{ type: "text", text: command }],
@@ -232,7 +224,7 @@ const factory: CustomToolFactory = (pi) => ({
         details: result.code === 1 ? { ...details, verdict: "findings" } : details,
       };
     }
-    // 2 = usage or the master is unreadable; 3 = a sentinel region is missing. Neither is a usable answer.
+    // 2 = usage or the master is unreadable. Not a usable answer.
     throw new Error(stderr || stdout || `${command} failed (exit ${result.code})`);
   },
 });

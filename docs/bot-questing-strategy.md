@@ -10,7 +10,7 @@ implement a real `leveling`/`questing` goal from the **RestedXP (`RXPGuides`)** 
 > (§3.5a) later features depend on; patch 0010 adds `BotGuideMgr` (route per race/class/level
 > from `bot_guide_map`) + the route-executing `BotQuestMgr`. RestedXP is no longer used;
 > `tools/guide-compiler/import-routes.sh [--compile]` recompiles + imports; verified runs in
-> `ROADMAP-done.md` (items 13/16) and `docs/history/framework-log.md`.
+> roadmap items 13/16 (`roadmap show 13`) and `docs/history/framework-log.md`.
 
 Install locations (in the extraction client):
 
@@ -377,7 +377,8 @@ to selection).
 `BotGoal::Questing` + `Bot.Questing.Enabled` + `.bots goal ... questing`, and M2's
 `bot_guide*` schema/importer/runtime
 (`local_sql_fixes/characters/2026_09_24_01_characters_bot_guide_step.sql`,
-`...02..._bot_guide_map.sql`, `import-routes.sh --compile`); §4, `ROADMAP-done.md`.
+`...02..._bot_guide_map.sql`, `import-routes.sh --compile`); §4, roadmap items 13/16
+(`roadmap show 13`).
 6. **Looting for item objectives (highest priority).** Open the corpse, auto-store quest
    items (`Player::SendLoot` + `Loot::AutoStore`, or `QUEST_OBJECTIVE_ITEM` credit);
    *Blackrock Invasion* (8× `Blackrock Orc Weapon`) stalls.

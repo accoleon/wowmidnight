@@ -108,8 +108,7 @@ wowmidnight/
 ├── stack.sh # per-slice stacks (docs/dev-stacks.md)
 ├── stacks/ # per-slice state: active/<name> (gitignored except compose.slice.yml); templates + evidence-archive-20260930 stay here
 ├── AGENTS.md
-├── ROADMAP.md
-├── ROADMAP-done.md
+├── roadmap/ # items.jsonl — the roadmap master (the only artifact; views via tools/roadmap/roadmap)
 ├── configs/ # bnetserver.conf, worldserver.conf
 ├── data/ # dbc, maps, vmaps, mmaps, cameras, gt
 ├── initdb/01-create-databases.sh # mysql first-boot init (DBs + trinity user)

@@ -1,16 +1,8 @@
 #!/usr/bin/env python3
 """roadmap - the ONE implementation of this repo's roadmap item rules.
 
-The roadmap has a machine-readable master and two generated indexes:
-
-  * ``roadmap/items.jsonl``            - the master: one JSON record per item (this file is the record);
-  * ``ROADMAP.md``                     - the open index (regions ``roadmap:open`` and ``roadmap:deferred``);
-  * ``ROADMAP-done.md``                - the delivered index (region ``roadmap:done``).
-
-Only the marked regions are generated; every other line of the two markdown files is hand-authored prose
-(the decision blocks, the "Numbers with no surviving record" section, the narrative around the tables).
-``render`` rewrites the regions from the master, ``check`` verifies the master is valid *and* that the
-regions on disk are byte-identical to what ``render`` would write (drift is a finding).
+``roadmap/items.jsonl`` is the roadmap's only artifact: one JSON record per item, the master every view
+reads and the only file the two mutations (``done``, ``record``) edit. The CLI prints views of the master.
 
 Vocabulary (closed sets - see docs/roadmap-format.md):
 
@@ -18,7 +10,7 @@ Vocabulary (closed sets - see docs/roadmap-format.md):
   verified   yes  | no      | n/a
   region     open | deferred | done          (derived from lifecycle, not stored)
 
-The rendered status cell is the lifecycle word, plus `` v`` (ASCII) when verified == "yes".
+The status cell is the lifecycle word, plus `` v`` (ASCII) when verified == "yes".
 
 Commands:
 
@@ -27,18 +19,15 @@ Commands:
   search    every record whose key/id/what/delivered/artifact matches a regex, across ALL regions
   show      one record, all fields (or --fields a,b; no cell cap unless --width is given)
   ids       one line per record: key, id, lifecycle - the cheapest complete index
-  done      move a record to the delivered index (removes it from the open index) and re-render
-  record    update ONE existing record by key/id without hand-editing the jsonl - the
-            edit -> render -> commit cycle as one call (--lifecycle, --verified, --note/--clear-note,
-            --evidence/--append-evidence/--clear-evidence, --qualifier, --what, --artifact,
-            --pointer, --rank, --date), then re-render; --commit commits (see Committing below)
-  check     validate the master and the generated regions (exit 1 on findings)
-  render    rewrite the generated regions from the master
+  done      mark a record delivered in the master
+  record    update ONE existing record by key/id without hand-editing the jsonl (--lifecycle,
+            --verified, --note/--clear-note, --evidence/--append-evidence/--clear-evidence,
+            --qualifier, --what, --artifact, --pointer, --rank, --date); --commit commits
+  check     validate the master (exit 1 on findings)
   next-id   the next free item number
   stats     counts per region/lifecycle
   vocab     the closed vocabulary (lifecycle/verified enums, record fields, table columns) as data -
             the cheap read that lets docs/roadmap-format.md carry only the rationale
-  import-legacy   one-time seed of the master from the pre-master markdown (refuses if the master exists)
 
 Display. `--fields a,b` projects columns - id, key, status, lifecycle, region, num, rank, verified,
 note, qualifier, what, delivered, artifact, L, date (aliases: `#` = id, `pointer` = L); `--fields all`
@@ -49,19 +38,18 @@ keeps every field. So the cheap reads are `list --brief`, `list --fields id,stat
 `search <re> --brief`, while `show <key> --fields what` is the one-record view.
 
 Pointers. `L<n>` is line n of `docs/history/roadmap-verbatim-2026-09-30.md` (the frozen open index) and
-`D<n>` line n of `docs/history/roadmap-done-verbatim-2026-09-30.md` (the frozen delivered index) - the
-pre-master `ROADMAP.md` / `ROADMAP-done.md`. `check` resolves each one where its archive is present: the
-line must exist and must name the item (its own row, or a backticked mention - a decision-prose line names
-several items). `show` prints the archive beside the token. A tree without the archives checks the
-pointer's shape only, so the slices and the fixtures are not gated on them.
+`D<n>` line n of `docs/history/roadmap-done-verbatim-2026-09-30.md` (the frozen delivered index). `check`
+resolves each one where its archive is present: the line must exist and must name the item (its own row,
+or a backticked mention - a decision-prose line names several items). `show` prints the archive beside the
+token. A tree without the archives checks the pointer's shape only, so the slices and the fixtures are not
+gated on them.
 
-Committing. `done --commit` and `record --commit` stage exactly `ROADMAP.md`, `ROADMAP-done.md` and
-`roadmap/` in the repo root (`git add`, then `git commit` with that pathspec so a concurrent agent's
-staged edits can never be swept in) and commit only when the staged set differs from HEAD - otherwise
-they print why nothing was committed. Both render before committing, so the pre-commit region guard
-never sees a stale region, and both skip the commit when the master has findings.
+Committing. `done --commit` and `record --commit` stage exactly `roadmap/` in the repo root (`git add`,
+then `git commit` with that pathspec so a concurrent agent's staged edits can never be swept in) and
+commit only when the staged set differs from HEAD - otherwise they print why nothing was committed. Both
+skip the commit when the master has findings.
 
-Exit codes: 0 ok, 1 check found findings, 2 usage / master unreadable, 3 cannot render (region missing).
+Exit codes: 0 ok, 1 check found findings, 2 usage / master unreadable.
 """
 
 from __future__ import annotations
@@ -78,51 +66,35 @@ from datetime import date as _date
 PROG = "roadmap"
 
 MASTER_REL = "roadmap/items.jsonl"
-REPORT_REL = "roadmap/migration-report.md"
-OPEN_DOC_REL = "ROADMAP.md"
-DONE_DOC_REL = "ROADMAP-done.md"
-
-BEGIN = "<!-- BEGIN roadmap:{name}"
-END = "<!-- END roadmap:{name} -->"
-SENTINEL_HINT = "generated from roadmap/items.jsonl; edit the master, not this block"
 
 LIFECYCLES = ("open", "partial", "blocked", "parked", "deferred", "delivered", "closed", "gap")
 VERIFIED = ("yes", "no", "n/a")
 OPEN_LIFECYCLES = ("open", "partial", "blocked", "parked")
 TERMINAL_LIFECYCLES = ("delivered", "closed", "gap")
 
-# region -> (doc file, header cells, [(column header, record field)])
-REGIONS = {
-    "open": (
-        OPEN_DOC_REL,
-        [
-            ("#", "id"),
-            ("status", "_status"),
-            ("what is left", "what"),
-            ("delivered so far", "delivered"),
-            ("L", "pointer"),
-        ],
-    ),
-    "deferred": (
-        OPEN_DOC_REL,
-        [
-            ("#", "id"),
-            ("status", "_status"),
-            ("why it is not work", "what"),
-            ("delivered so far", "delivered"),
-            ("L", "pointer"),
-        ],
-    ),
-    "done": (
-        DONE_DOC_REL,
-        [
-            ("#", "id"),
-            ("status", "_status"),
-            ("delivered (verbatim excerpt)", "delivered"),
-            ("artifact", "artifact"),
-            ("L", "pointer"),
-        ],
-    ),
+# region -> [(column header, record field)] - the fixed five-column shape of each region's row
+REGION_COLUMNS = {
+    "open": [
+        ("#", "id"),
+        ("status", "_status"),
+        ("what is left", "what"),
+        ("delivered so far", "delivered"),
+        ("L", "pointer"),
+    ],
+    "deferred": [
+        ("#", "id"),
+        ("status", "_status"),
+        ("why it is not work", "what"),
+        ("delivered so far", "delivered"),
+        ("L", "pointer"),
+    ],
+    "done": [
+        ("#", "id"),
+        ("status", "_status"),
+        ("delivered (verbatim excerpt)", "delivered"),
+        ("artifact", "artifact"),
+        ("L", "pointer"),
+    ],
 }
 
 REGION_ORDER = {"open": 0, "deferred": 1, "done": 2}
@@ -130,7 +102,7 @@ REGION_ORDER = {"open": 0, "deferred": 1, "done": 2}
 FIELDS = ("key", "num", "id", "qualifier", "lifecycle", "verified", "note", "rank",
           "what", "delivered", "artifact", "pointer", "date")
 
-EXIT_OK, EXIT_FINDINGS, EXIT_USAGE, EXIT_RENDER = 0, 1, 2, 3
+EXIT_OK, EXIT_FINDINGS, EXIT_USAGE = 0, 1, 2
 
 _json = False
 _root = "."
@@ -138,10 +110,6 @@ _root = "."
 
 class UsageError(Exception):
     """Bad invocation -> exit 2."""
-
-
-class RenderError(Exception):
-    """A generated region is missing or malformed -> exit 3."""
 
 
 def say(text=""):
@@ -189,8 +157,8 @@ def slugify(text):
 #
 # One column map serves the table, `--fields` and `--json`, so a projection cannot drift from the
 # table it projects. Cells are capped by `--width` (default 120) in `list`/`search` only: those are
-# indexes, and the full text lives in `show` (uncapped) and in the `L<n>` archive. The rendered
-# regions of ROADMAP.md / ROADMAP-done.md are NOT capped - `render_region` writes the stored text.
+# indexes, and the full text lives in `show` (uncapped) and in the `L<n>` archive. There is no
+# separate table artifact: the master is the only artifact.
 COLUMNS = {
     "id":        ("#", lambda r: r["id"]),
     "key":       ("key", lambda r: key_of(r)),
@@ -316,7 +284,7 @@ def master_path(root):
 def load_master(root):
     path = master_path(root)
     if not os.path.exists(path):
-        die_usage(f"master not found: {MASTER_REL} (seed it with `{PROG} import-legacy`)")
+        die_usage(f"master not found: {MASTER_REL} (restore it from git history)")
     records = []
     with open(path, "r", encoding="utf-8") as fh:
         for n, line in enumerate(fh, 1):
@@ -356,81 +324,17 @@ def dump_master(root, records):
     return path
 
 
-# ---------------------------------------------------------------- render
+# ---------------------------------------------------------------- cells
 
 def escape_cell(text):
     return str(text).replace("|", "\\|").replace("\n", " ").strip()
 
 
-def render_region(name, records):
-    _, cols = REGIONS[name]
-    recs = [r for r in records if region_of(r) == name]
-    recs.sort(key=lambda r: (r["rank"], r["num"] if r["num"] is not None else 0))
-    out = [BEGIN.format(name=name) + f" ({SENTINEL_HINT}) -->"]
-    out.append("| " + " | ".join(h for h, _ in cols) + " |")
-    out.append("|" + "|".join("---" for _ in cols) + "|")
-    for rec in recs:
-        cells = []
-        for _, src in cols:
-            val = status_cell(rec) if src == "_status" else rec.get(src, "")
-            if src in ("delivered", "artifact", "pointer") and not str(val).strip():
-                val = "—"
-            cells.append(escape_cell(val))
-        out.append("| " + " | ".join(cells) + " |")
-    out.append(END.format(name=name))
-    return out
-
-
-def region_bounds(lines, name):
-    begin = BEGIN.format(name=name)
-    end = END.format(name=name)
-    b = e = None
-    for i, line in enumerate(lines):
-        if line.strip().startswith(begin):
-            b = i
-        elif b is not None and line.strip() == end:
-            e = i
-            break
-    if b is None or e is None:
-        raise RenderError(f"region roadmap:{name} has no BEGIN/END sentinel")
-    return b, e
-
-
-def apply_render(root, records, check_only=False):
-    findings = []
-    by_file = {}
-    for name in REGIONS:
-        by_file.setdefault(REGIONS[name][0], []).append(name)
-    for rel, names in by_file.items():
-        path = os.path.join(root, rel)
-        if not os.path.exists(path):
-            raise RenderError(f"{rel} not found")
-        with open(path, "r", encoding="utf-8") as fh:
-            lines = fh.read().split("\n")
-        for name in names:
-            try:
-                b, e = region_bounds(lines, name)
-            except RenderError as exc:
-                findings.append(str(exc))
-                continue
-            want = render_region(name, records)
-            have = lines[b:e + 1]
-            if have != want:
-                if check_only:
-                    findings.append(f"{rel}: region roadmap:{name} is out of date (render to fix)")
-                else:
-                    lines[b:e + 1] = want
-        if not check_only:
-            with open(path, "w", encoding="utf-8") as fh:
-                fh.write("\n".join(lines))
-    return findings
-
-
 # ---------------------------------------------------------------- commit
 #
-# The three paths a roadmap commit owns, always as an explicit pathspec: a bare `git commit` would
+# The one path a roadmap commit owns, always as an explicit pathspec: a bare `git commit` would
 # sweep a concurrent agent's staged edits into this commit.
-COMMIT_PATHS = (OPEN_DOC_REL, DONE_DOC_REL, "roadmap/")
+COMMIT_PATHS = ("roadmap/",)
 
 
 def _git(root, *args):
@@ -447,8 +351,7 @@ def commit_roadmap(root, message):
     """Stage exactly the roadmap paths and commit IFF they differ from HEAD.
 
     Returns the one-line outcome: the new commit's subject, or why nothing was committed. A git failure
-    raises UsageError carrying git's own stderr - never a silent success. Callers render first, so the
-    pre-commit region guard never sees a stale region.
+    raises UsageError carrying git's own stderr - never a silent success.
     """
     proc = _git(root, "add", "--", *COMMIT_PATHS)
     if proc.returncode != 0:
@@ -716,13 +619,9 @@ def cmd_done(args):
     rec["rank"] = (max(done_ranks) + 10) if done_ranks else 10
     if args.note:
         rec["note"] = args.note
-    path = dump_master(_root, records)
+    dump_master(_root, records)
     say(f"done: {rec['id']} -> delivered ({when}); master written to {MASTER_REL}")
-    findings = []
-    if not args.no_render:
-        apply_render(_root, records)
-        say("rendered ROADMAP.md + ROADMAP-done.md")
-        findings, _warnings = check_records(records)
+    findings, _warnings = check_records(records)
     commit = None
     if args.commit:
         if findings:
@@ -740,19 +639,17 @@ def cmd_done(args):
         for f in findings:
             say(f"  finding: {f}")
         return EXIT_FINDINGS
-    del path
     return EXIT_OK
 
 
 def cmd_record(args):
-    """Update ONE existing record by key/id - "edit the master -> render -> commit" as one call.
+    """Update ONE existing record by key/id - "edit the master -> commit" as one call.
 
     Only the fields named on the command line change. A mutation that would introduce *new* `check`
     findings is refused before anything is written (so `--lifecycle delivered` on a record with no
     delivered excerpt fails loudly instead of corrupting the master). `--evidence` replaces `delivered`
     (the same field `done --evidence` writes); `--append-evidence` extends it, joined with "; "; an
-    empty string clears a text field. Then both indexes are re-rendered and `--commit` stages exactly
-    ROADMAP.md, ROADMAP-done.md and roadmap/.
+    empty string clears a text field. `--commit` stages exactly roadmap/.
     """
     records = load_master(_root)
     want = args.key.strip()
@@ -823,12 +720,6 @@ def cmd_record(args):
                         for f, v in changes.items())
     say(f"record: {rec['id']} ({key_of(rec)}) <- {summary}")
     say(f"master written to {MASTER_REL}")
-    try:
-        apply_render(_root, records)
-    except RenderError as exc:
-        print(f"{PROG}: {exc}", file=sys.stderr)
-        return EXIT_RENDER
-    say("rendered ROADMAP.md + ROADMAP-done.md")
     commit = None
     if args.commit:
         commit = commit_roadmap(_root, f"roadmap: record {rec['id']} ({one_line(summary)})")
@@ -843,10 +734,6 @@ def cmd_record(args):
 def cmd_check(args):
     records = load_master(_root)
     findings, warnings = check_records(records, load_archives(_root))
-    try:
-        findings += apply_render(_root, records, check_only=True)
-    except RenderError as exc:
-        findings.append(str(exc))
     if args.json:
         print(json.dumps({"ok": not findings, "records": len(records), "findings": findings, "warnings": warnings},
                          ensure_ascii=False, indent=2))
@@ -861,26 +748,8 @@ def cmd_check(args):
             say(f"warning: {w}")
         if len(warnings) > 5:
             say(f"warning: … and {len(warnings) - 5} more (--json for the full list)")
-    say(f"ok: {len(records)} records, {len(REGIONS)} generated regions in sync"
+    say(f"ok: {len(records)} record(s)"
         + (f", {len(warnings)} warning(s)" if warnings else ""))
-    return EXIT_OK
-
-
-def cmd_render(args):
-    records = load_master(_root)
-    try:
-        findings = apply_render(_root, records, check_only=args.check)
-    except RenderError as exc:
-        print(f"{PROG}: {exc}", file=sys.stderr)
-        return EXIT_RENDER
-    if args.check:
-        if findings:
-            for f in findings:
-                say(f"- {f}")
-            return EXIT_FINDINGS
-        say("ok: regions in sync")
-        return EXIT_OK
-    say("rendered: " + ", ".join(sorted({REGIONS[n][0] for n in REGIONS})))
     return EXIT_OK
 
 
@@ -918,7 +787,7 @@ def cmd_vocab(args):
     """The closed vocabulary as data - the prompt-cheap read a consumer answers from instead of the
     12 KB ``docs/roadmap-format.md`` (which keeps the design rationale). Needs no master, so it also
     answers in a slice worktree or a fixture tree."""
-    columns = {name: [h for h, _ in cols] for name, (_, cols) in REGIONS.items()}
+    columns = {name: [h for h, _ in cols] for name, cols in REGION_COLUMNS.items()}
     data = {
         "lifecycle": list(LIFECYCLES),
         "verified": list(VERIFIED),
@@ -943,7 +812,7 @@ def cmd_vocab(args):
     say("lifecycle (closed): " + " | ".join(LIFECYCLES))
     say("region (derived)  : open|partial|blocked|parked -> open; deferred -> deferred; "
         "delivered|closed|gap -> done")
-    say("verified (closed) : " + " | ".join(VERIFIED) + "   (a separate axis; `yes` renders ` v`)")
+    say("verified (closed) : " + " | ".join(VERIFIED) + "   (a separate axis; `yes` adds ` v`)")
     say()
     say("records: " + ", ".join(FIELDS))
     say("default projection: " + ", ".join(DEFAULT_COLUMNS))
@@ -956,318 +825,6 @@ def cmd_vocab(args):
     say()
     say("pointer: " + "   ".join(f"{k}<n> = {v}" for k, v in ARCHIVE_REL.items())
         + "   — = no archived line")
-    return EXIT_OK
-
-
-# ---------------------------------------------------------------- import
-
-def split_legacy_row(line):
-    body = line.strip()
-    cells, cur, k = [], "", 1
-    while k < len(body):
-        ch = body[k]
-        if ch == "\\" and k + 1 < len(body) and body[k + 1] == "|":
-            cur += "|"
-            k += 2
-            continue
-        if ch == "|":
-            cells.append(cur.strip())
-            cur = ""
-            k += 1
-            continue
-        cur += ch
-        k += 1
-    cells.append(cur.strip())
-    while cells and cells[-1] == "":
-        cells.pop()
-    return cells
-
-
-HEADER_KINDS = (("what is left", "open"), ("why it is not work", "deferred"),
-                ("delivered (verbatim excerpt)", "done"))
-
-
-def legacy_scan(lines):
-    """Group the legacy document into (kind, start_idx, end_idx, rows) tables.
-
-    A blank line does NOT end a table: the legacy files split one logical table into several pipe
-    blocks separated by blank lines (the open table alone is five blocks). A `#`-headed row opens a
-    table, every later pipe row belongs to it, and a non-blank non-pipe line closes it. Rows are
-    (line_idx, cells) with header and separator lines dropped.
-    """
-    tables, cur = [], None
-    for i, line in enumerate(lines):
-        if line.startswith("|"):
-            cells = split_legacy_row(line)
-            if cells and cells[0] == "#":
-                if cur:
-                    tables.append(cur)
-                cur = None
-                joined = " ".join(cells[:6])
-                for marker, kind in HEADER_KINDS:
-                    if marker in joined:
-                        cur = {"kind": kind, "start": i, "end": i, "rows": []}
-                        break
-                continue
-            if cur is None or set("".join(cells)) <= set("-: "):
-                continue
-            cur["rows"].append((i, cells))
-            cur["end"] = i
-        elif line.strip():
-            if cur:
-                tables.append(cur)
-                cur = None
-    if cur:
-        tables.append(cur)
-    return tables
-
-
-def find_table(tables, kind):
-    for t in tables:
-        if t["kind"] == kind:
-            return t
-    return None
-
-
-def parse_legacy_status(status):
-    t = status.strip()
-    low = t.lower()
-    verified = "n/a"
-    note = ""
-    m = re.search(r"\(([^)]*)\)", t)
-    if m and len(m.group(1)) <= 40:
-        note = m.group(1).strip()
-    if re.match(r"^open\s*\(partial\)", low):
-        note = ""  # "(partial)" is the lifecycle itself, not a note
-        return "partial", "no", note
-    life = None
-    if low.startswith("delivered"):
-        verified = "yes" if "verified" in low else "no"
-        life = "delivered"
-    elif low.startswith("fixed and verified"):
-        life, verified = "delivered", "yes"
-    elif low.startswith("verified unreachable"):
-        life, verified = "closed", "yes"
-    elif low.startswith("solved"):
-        life, verified = "delivered", "yes"
-    elif low.startswith("closed"):
-        life, verified = "closed", "yes"
-    elif low.startswith("corrected"):
-        life, verified = "closed", "no"
-    elif low.startswith(("pending-hunk", "acceptance caveat")):
-        life, verified = "partial", "no"
-    elif low.startswith("verified"):
-        life, verified = "delivered", "yes"
-    elif low.startswith("decided"):
-        life = "open"
-    elif low.startswith("parked"):
-        life = "parked"
-    elif low.startswith("deferred"):
-        life = "deferred"
-    # The markers the pre-master delivered index used for a row that is *not* a completion (its header:
-    # "a partial, deferred, no-go, recorded gap or refuted outcome is never silently read as a
-    # completion"). They arrive in the status cell like any other marker.
-    elif low.startswith("recorded gap"):
-        life = "gap"  # the lifecycle says it; no note restates it
-    elif low.startswith("no-go"):
-        life, note = "closed", note or "no-go"
-    elif low.startswith("refuted"):
-        life, verified = "closed", "yes"
-    elif low.startswith("read half"):
-        life, note = "partial", note or "read half"
-    elif low.startswith("gap"):
-        life = "gap"
-    else:
-        life = "open"
-    if note.lower() in (life, "partial"):
-        note = ""  # the parenthetical only restates the lifecycle
-    return life, verified, note
-
-
-def parse_legacy_id(label):
-    label = label.strip()
-    m = re.match(r"^(\d+)\s*(.*)$", label)
-    num = int(m.group(1)) if m else None
-    qual = ""
-    if m and m.group(2):
-        q = m.group(2).strip()
-        q = q[1:-1] if q.startswith("(") and q.endswith(")") else q
-        qual = q.strip()
-    return num, label, qual
-
-
-def iso_from(text):
-    m = re.search(r"(20\d{2}-\d{2}-\d{2})", text)
-    return m.group(1) if m else None
-
-
-def _remember_num(done_nums, num, label):
-    """Record which item numbers the delivered index already carries (its ids are not all numbers)."""
-    if num is not None:
-        done_nums.add(num)
-    else:
-        done_nums.update(int(x) for x in re.findall(r"\d+", label))
-
-
-def read_doc(path):
-    with open(os.path.join(_root, path), "r", encoding="utf-8") as fh:
-        return fh.read().split("\n")
-
-
-def split_legacy_body(cells):
-    """Return (text_column, tail_column, pointer) from a legacy row's cells.
-
-    ``cells`` is [id, status, …]. The pointer is the last ``L<n>`` cell (or "—"); then the first cell
-    of the body is the row's text column and the second is the trailing column (``delivered so far``).
-    An unescaped ``|`` splits the text column into several cells: re-join them and return ``extra``=True
-    so the caller can log the row.
-    """
-    while cells and cells[-1].strip() in ("", "-", "--", "—"):
-        cells.pop()
-    pointer = "—"
-    if cells and re.fullmatch(r"L\d+", cells[-1]):
-        pointer = cells.pop()
-    body = cells[2:]
-    extra = len(body) > 2
-    text_col = "|".join(body[:-1]) if extra else (body[0] if body else "")
-    tail = body[-1] if len(body) > 1 else "—"
-    tail_col = tail if tail.strip() not in ("", "-", "—") else "—"
-    return text_col, tail_col, pointer, extra
-
-
-def cmd_import_legacy(args):
-    if os.path.exists(master_path(_root)) and not args.force:
-        die_usage(f"{MASTER_REL} already exists; import-legacy is one-time (use --force to overwrite)")
-    report = []
-    records = []
-
-    # ---- delivered index (ROADMAP-done.md)
-    done_lines = read_doc(DONE_DOC_REL)
-    done_tab = find_table(legacy_scan(done_lines), "done")
-    if not done_tab:
-        die_usage(f"{DONE_DOC_REL}: delivered table not found")
-    # A row of the delivered index whose own marker is not terminal keeps that marker: the region is
-    # derived from the lifecycle, so such a row *leaves* the done index for the region its marker names.
-    # It is reported, never coerced to `delivered` - that coercion is exactly what the index's header
-    # forbids ("a partial, deferred, no-go, recorded gap or refuted outcome is never silently read as a
-    # completion"), and `check` cannot catch it, because `delivered` is itself a valid lifecycle.
-    done_nums, rank = set(), 0
-    displaced = []
-    for _idx, cells in done_tab["rows"]:
-        num, label, qual = parse_legacy_id(cells[0])
-        life, ver, note = parse_legacy_status(cells[1])
-        delivered, artifact, pointer, extra = split_legacy_body(list(cells))
-        if extra:
-            report.append(f"note: delivered row {label} had an unescaped pipe in its text; re-joined")
-        if life not in TERMINAL_LIFECYCLES:
-            displaced.append(dict(num=num, id=label, qualifier=qual, lifecycle=life, verified=ver,
-                                  note=note, text=delivered, artifact=artifact, pointer=pointer))
-            report.append(f"moved out of the done index: {label} is a {life} row, not a delivery")
-            _remember_num(done_nums, num, label)
-            continue
-        rank += 10
-        records.append(dict(num=num, id=label, qualifier=qual, lifecycle=life, verified=ver,
-                            note=note, rank=rank, what="", delivered=delivered,
-                            artifact=artifact or "—", pointer=pointer, date=iso_from(delivered)))
-        _remember_num(done_nums, num, label)
-    report.append(
-        f"imported {rank // 10} delivered records from {DONE_DOC_REL}"
-        + (f"; {len(displaced)} non-delivery row(s) kept as their own lifecycle" if displaced else "")
-    )
-
-    # ---- open + deferred index (ROADMAP.md)
-    open_lines = read_doc(OPEN_DOC_REL)
-    tables = legacy_scan(open_lines)
-    open_tab = find_table(tables, "open")
-    defer_tab = find_table(tables, "deferred")
-    if not open_tab:
-        die_usage(f"{OPEN_DOC_REL}: open-items table not found")
-
-    moved = dropped = kept = 0
-    orank = 0
-    for _idx, cells in open_tab["rows"]:
-        num, label, qual = parse_legacy_id(cells[0])
-        life, ver, note = parse_legacy_status(cells[1])
-        text_col, tail_col, pointer, extra = split_legacy_body(list(cells))
-        if extra:
-            report.append(f"note: item {label} had an unescaped pipe in its text; cells re-joined")
-        if life in TERMINAL_LIFECYCLES and num is not None and num in done_nums:
-            dropped += 1
-            report.append(f"dropped (already in {DONE_DOC_REL}) item {label}")
-            continue
-        if life in TERMINAL_LIFECYCLES:
-            moved += 1
-            rank += 10
-            records.append(dict(num=num, id=label, qualifier=qual, lifecycle=life, verified=ver,
-                                note=note, rank=rank, what="", delivered=text_col,
-                                artifact=tail_col, pointer=pointer, date=iso_from(text_col)))
-            report.append(f"moved to delivered: {label}")
-            continue
-        kept += 1
-        orank += 10
-        records.append(dict(num=num, id=label, qualifier=qual, lifecycle=life, verified=ver,
-                            note=note, rank=orank, what=text_col or "(unspecified)",
-                            delivered="" if tail_col == "—" else tail_col,
-                            artifact="—", pointer=pointer, date=None))
-
-    drank = 0
-    if defer_tab:
-        for _idx, cells in defer_tab["rows"]:
-            num, label, qual = parse_legacy_id(cells[0])
-            life, ver, note = parse_legacy_status(cells[1])
-            drank += 10
-            records.append(dict(num=num, id=label, qualifier=qual,
-                                lifecycle="deferred" if life not in TERMINAL_LIFECYCLES else life,
-                                verified=ver, note=note, rank=drank,
-                                what=cells[2] if len(cells) > 2 else "",
-                                delivered="", artifact="—", pointer="—", date=None))
-        report.append(f"imported {drank // 10} deferred records")
-
-    # The rows the delivered index carried under a non-delivery marker: they belong to the region their
-    # lifecycle names, ranked with it (the deferred ones beside the deferred table's, the rest beside the
-    # open table's). The legacy text column becomes `what` - it is the row's own statement of what it is -
-    # and `delivered` stays empty, so each region's columns keep their meaning.
-    for row in displaced:
-        if row["lifecycle"] == "deferred":
-            drank += 10
-            rank_ = drank
-        else:
-            orank += 10
-            rank_ = orank
-        records.append(dict(num=row["num"], id=row["id"], qualifier=row["qualifier"],
-                            lifecycle=row["lifecycle"], verified=row["verified"], note=row["note"],
-                            rank=rank_, what=row["text"] or "(unspecified)", delivered="",
-                            artifact=row["artifact"] or "—", pointer=row["pointer"], date=None))
-    if displaced:
-        report.append("placed the marker row(s) in their own region: "
-                      + ", ".join(f"{r['id']} ({r['lifecycle']})" for r in displaced))
-
-    report.append(f"kept open: {kept}, moved: {moved}, dropped as duplicates: {dropped}")
-
-    # ---- splice the sentinel regions in, bottom-up so earlier offsets stay valid
-    def splice(lines, targets):
-        for tab, name in sorted(targets, key=lambda t: -t[0]["start"]):
-            lines = lines[:tab["start"]] + render_region(name, records) + lines[tab["end"] + 1:]
-        return lines
-
-    open_lines = splice(open_lines, [(open_tab, "open")] + ([(defer_tab, "deferred")] if defer_tab else []))
-    done_lines = splice(done_lines, [(done_tab, "done")])
-    with open(os.path.join(_root, OPEN_DOC_REL), "w", encoding="utf-8") as fh:
-        fh.write("\n".join(open_lines))
-    with open(os.path.join(_root, DONE_DOC_REL), "w", encoding="utf-8") as fh:
-        fh.write("\n".join(done_lines))
-
-    dump_master(_root, records)
-    report_path = os.path.join(_root, REPORT_REL)
-    os.makedirs(os.path.dirname(report_path), exist_ok=True)
-    with open(report_path, "w", encoding="utf-8") as fh:
-        fh.write("# roadmap/items.jsonl seed report (one-time import, "
-                 + _date.today().isoformat() + ")\n\n")
-        fh.write("Every line below is a decision the seeder made while reading the pre-master "
-                 "markdown. The pre-master text is in git history.\n\n")
-        for line in report:
-            fh.write(f"- {line}\n")
-    say(f"seeded {MASTER_REL} ({len(records)} records); report: {REPORT_REL}")
     return EXIT_OK
 
 
@@ -1287,23 +844,23 @@ def build_parser():
     select.add_argument("--part", choices=["open", "deferred", "done", "all"], default="all")
     select.add_argument("--limit", type=int, help="keep the first N rows after ranking")
     # How a row is printed: shared by list / search / show.
-    render = argparse.ArgumentParser(add_help=False)
-    render.add_argument("--fields", help="comma-separated columns; `all` = the default set ("
-                       + column_list() + ")")
-    render.add_argument("--width", type=int,
-                        help=f"cap each cell at N characters (default {DEFAULT_WIDTH}; 0 = no cap)")
-    render.add_argument("--full", action="store_true", help="no cell cap (same as --width 0)")
+    display = argparse.ArgumentParser(add_help=False)
+    display.add_argument("--fields", help="comma-separated columns; `all` = the default set ("
+                         + column_list() + ")")
+    display.add_argument("--width", type=int,
+                         help=f"cap each cell at N characters (default {DEFAULT_WIDTH}; 0 = no cap)")
+    display.add_argument("--full", action="store_true", help="no cell cap (same as --width 0)")
     brief = argparse.ArgumentParser(add_help=False)
     brief.add_argument("--brief", action="store_true", help="short columns: " + ",".join(BRIEF_COLUMNS))
     p.add_argument("--root", default=None, help="repo root (default: $ROADMAP_ROOT or cwd)")
     p.add_argument("--json", action="store_true", help="machine-readable output")
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    s = sub.add_parser("list", parents=[common, select, render, brief],
+    s = sub.add_parser("list", parents=[common, select, display, brief],
                        help="the ranked open items (default: open + partial)")
     s.set_defaults(fn=cmd_list)
 
-    s = sub.add_parser("search", parents=[common, select, render, brief],
+    s = sub.add_parser("search", parents=[common, select, display, brief],
                        help="records matching a regex, across ALL regions")
     s.add_argument("pattern", help="case-insensitive regex over " + "/".join(SEARCH_FIELDS))
     s.set_defaults(fn=cmd_search)
@@ -1311,11 +868,11 @@ def build_parser():
     s = sub.add_parser("ids", parents=[common, select], help="one line per record: key, id, lifecycle")
     s.set_defaults(fn=cmd_ids)
 
-    s = sub.add_parser("show", parents=[common, render], help="one record, all fields")
+    s = sub.add_parser("show", parents=[common, display], help="one record, all fields")
     s.add_argument("key", help="item id, slug, or number")
     s.set_defaults(fn=cmd_show)
 
-    s = sub.add_parser("done", parents=[common], help="move an item to the delivered index and re-render")
+    s = sub.add_parser("done", parents=[common], help="mark an item delivered in the master")
     s.add_argument("key")
     s.add_argument("--evidence", help="verbatim excerpt of what shipped (required)")
     s.add_argument("--date", help="YYYY-MM-DD (default: today)")
@@ -1323,13 +880,12 @@ def build_parser():
     s.add_argument("--pointer", help="L<n> into the verbatim archive (default: unchanged)")
     s.add_argument("--verified", choices=["yes", "no", "n/a"], default="")
     s.add_argument("--note", help="short status qualifier")
-    s.add_argument("--no-render", action="store_true", help="write the master only")
     s.add_argument("--commit", action="store_true",
-                   help="commit ROADMAP.md + ROADMAP-done.md + roadmap/ (pathspec; no-op when unchanged)")
+                   help="commit roadmap/ (pathspec; no-op when unchanged)")
     s.set_defaults(fn=cmd_done)
 
     s = sub.add_parser("record", parents=[common],
-                       help="update one record's fields by key/id, re-render, optionally commit")
+                       help="update one record's fields by key/id, optionally commit")
     s.add_argument("key", help="item id, slug, or number (must address exactly one record)")
     s.add_argument("--lifecycle", choices=list(LIFECYCLES), help="set the lifecycle")
     s.add_argument("--verified", choices=list(VERIFIED), help="set the verified axis")
@@ -1345,16 +901,12 @@ def build_parser():
     s.add_argument("--rank", type=int, help="set the rank within the region")
     s.add_argument("--date", help="set YYYY-MM-DD")
     s.add_argument("--commit", action="store_true",
-                   help="commit ROADMAP.md + ROADMAP-done.md + roadmap/ (pathspec; no-op when unchanged)")
+                   help="commit roadmap/ (pathspec; no-op when unchanged)")
     s.set_defaults(fn=cmd_record)
 
-    s = sub.add_parser("check", parents=[common], help="validate the master and the generated regions")
+    s = sub.add_parser("check", parents=[common], help="validate the master")
     s.add_argument("--quiet", action="store_true", help="suppress the warning block (findings still print)")
     s.set_defaults(fn=cmd_check)
-
-    s = sub.add_parser("render", parents=[common], help="rewrite the generated regions from the master")
-    s.add_argument("--check", action="store_true", help="verify the regions match, write nothing")
-    s.set_defaults(fn=cmd_render)
 
     s = sub.add_parser("next-id", parents=[common], help="the next free item number")
     s.set_defaults(fn=cmd_next_id)
@@ -1366,9 +918,6 @@ def build_parser():
                        help="the closed lifecycle/verified enums, record fields and table columns")
     s.set_defaults(fn=cmd_vocab)
 
-    s = sub.add_parser("import-legacy", parents=[common], help="one-time seed of the master from the markdown")
-    s.add_argument("--force", action="store_true")
-    s.set_defaults(fn=cmd_import_legacy)
     return p
 
 

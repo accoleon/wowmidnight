@@ -1037,13 +1037,13 @@ export async function promotionSnapshot(runner, cfg = runner.cfg) {
       : `unparsable --json output (${err.message})`;
   }
 
-  // ---- the roadmap master vs its generated regions (the ONE implementation is tools/roadmap) ----
-  // `ROADMAP.md` / `ROADMAP-done.md` are *generated* from `roadmap/items.jsonl`: a hand-edited table, or
-  // a master edit nobody re-rendered, means the record a release cites is not the record the master
-  // holds. The class is APPLICABLE only where the tool and the master both exist - a guard fixture, a
-  // slice worktree or any tree without the roadmap is not gated on it - and where it is applicable a
-  // document that cannot be parsed is a blocker, exactly like the migration class (a gate that did not
-  // run must not look like one that passed).
+  // ---- the roadmap master (the ONE implementation is tools/roadmap) ----
+  // `roadmap/items.jsonl` is the single roadmap artifact; the class runs `tools/roadmap/roadmap check
+  // --json`, whose findings mean the master itself is inconsistent (a rank used twice, a dangling
+  // depends-on, an unknown vocab term). The class is APPLICABLE only where the tool and the master both
+  // exist - a guard fixture, a slice worktree or any tree without the roadmap is not gated on it - and
+  // where it is applicable a document that cannot be parsed is a blocker, exactly like the migration
+  // class (a gate that did not run must not look like one that passed).
   const roadmap = { applicable: false, verdict: "ok", records: null, findings: [], warnings: [], error: null };
   if (existsSync(`${runner.root}/${cfg.roadmap}`) && existsSync(`${runner.root}/${cfg.roadmapMaster}`)) {
     roadmap.applicable = true;
@@ -1241,13 +1241,13 @@ export function promotionGuards(d, cfg = DEFAULTS) {
     );
   for (const b of d.sql.blockers) blockers.push(`migrations: ${b}`);
   for (const w of d.sql.warnings) warnings.push(`migrations: ${w}`);
-  // The roadmap class: the master vs the generated regions, from `tools/roadmap/roadmap check --json`.
-  // Its findings are blockers (a release that cites last week's index is a record defect); its warnings
-  // are the legacy import's undated deliveries - one line, not 210.
+  // The roadmap class: `roadmap/items.jsonl` (the master) via `tools/roadmap/roadmap check --json`.
+  // Its findings are blockers (a release that cites an inconsistent index is a record defect); its
+  // warnings are the legacy import's undated deliveries - one line, not 210.
   if (d.roadmap.applicable) {
     if (d.roadmap.error)
       blockers.push(
-        `the roadmap check could not run (${cfg.roadmap} check --json: ${d.roadmap.error}) - the master/region drift cannot be verified; fix the tool or its input, then retry`,
+        `the roadmap check could not run (${cfg.roadmap} check --json: ${d.roadmap.error}) - the master's consistency cannot be verified; fix the tool or its input, then retry`,
       );
     for (const f of d.roadmap.findings) blockers.push(`roadmap: ${f}`);
     if (d.roadmap.warnings.length)
@@ -1436,14 +1436,14 @@ export function renderPromotion(d, guards, { diagnostics = false } = {}) {
     else if (d.roadmap.error) out.push(`  the check could not run: ${d.roadmap.error}`);
     else if (!d.roadmap.findings.length)
       out.push(
-        `  ${d.roadmap.records ?? "?"} record(s) in the master; the generated regions are in sync (${d.roadmap.warnings.length} warning(s), all the legacy import's undated deliveries)`,
+        `  the master holds ${d.roadmap.records ?? "?"} record(s) (${d.roadmap.warnings.length} warning(s), all the legacy import's undated deliveries)`,
       );
     else {
       out.push(
         `  ${d.roadmap.findings.length} finding(s) in ${d.roadmap.records ?? "?"} record(s) - run \`tools/roadmap/roadmap check\`:`,
       );
       for (const f of d.roadmap.findings.slice(0, 10)) out.push(`    ${f}`);
-      out.push("    fix: `tools/roadmap/roadmap render` (a hand-edited sentinel region) or edit the master");
+      out.push("    fix: edit `roadmap/items.jsonl` (the check names the field)");
     }
 
     out.push("", "=== live stack ===");

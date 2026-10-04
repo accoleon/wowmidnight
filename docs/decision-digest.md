@@ -28,14 +28,14 @@ The shape:
   "turn Voidspark's tank ladders into a `VoidSparkStrategy`" did) scope it with follow-up questions in
   the next round instead of guessing at the implementation.
 * **Record every answer immediately and verbatim** in a durable place — the running ledger during the
-  session, then `ROADMAP.md` / `ROADMAP-done.md` (and the matching `docs/history/` narrative) when the
-  round closes. Stopping mid-loop must never lose what was already chosen; a deferred item stays in
-  the digest with its reason attached.
+  session, then the roadmap master (`roadmap/items.jsonl`, via `roadmap done`/`record`) and the matching
+  `docs/history/` narrative when the round closes. Stopping mid-loop must never lose what was already
+  chosen; a deferred item stays in the digest with its reason attached.
 * Ask **after** the current work item is finished (or when it is genuinely blocked on the answer), not
   mid-implementation, and never ask for anything the repo, the config or the tools can answer.
 
 The first use of the format is item 220's round: ledger `local://lfg220-decisions.md`, answers folded
-into `ROADMAP.md` when the round closes.
+into the roadmap master when the round closes.
 
 **The digest is the channel, not a ceremony.** Every choice that needs the user's call is posed in the
 question UI (chip header, 2-5 options with the tradeoff and the recommendation marked) at the moment it

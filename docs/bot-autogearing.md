@@ -2,9 +2,9 @@
 
 **Status:** data path implemented + verified 2026-09-25 (`tools/gear-compiler/`,
 `local_sql_fixes/characters/2026_09_25_03_characters_bot_gear.sql`); the runtime shipped as
-**patch 0041** (weapon-slot / off-hand / quest-reward rules: 0054) — `ROADMAP-done.md` items 4 and
-38, `docs/history/framework-log.md` *bot gear run*. This file owns the data contract and the rules
-the advisor implements.
+**patch 0041** (weapon-slot / off-hand / quest-reward rules: 0054) — roadmap items 4 and 38
+(`roadmap show 4`), `docs/history/framework-log.md` *bot gear run*. This file owns the data contract
+and the rules the advisor implements.
 **Companion:** [`bot-questing-strategy.md`](bot-questing-strategy.md) — the levelling route work this
 feeds loot into.
 
@@ -120,8 +120,8 @@ untouched.
 
 ## 7. Roadmap
 
-**G0–G3 delivered** (patches 0041, 0054 — `ROADMAP-done.md` items 4 and 38): the compiled data, the
-scoring/usability C++ (`.bots gear <botname>` prints a bag item's score), the equip hooks and the
-weapon-slot rules. Open: **G4**'s greed/need half on group loot (the quest-reward half shipped as
+**G0–G3 delivered** (patches 0041, 0054 — roadmap items 4 and 38 (`roadmap show 4`)): the compiled
+data, the scoring/usability C++ (`.bots gear <botname>` prints a bag item's score), the equip hooks and
+the weapon-slot rules. Open: **G4**'s greed/need half on group loot (the quest-reward half shipped as
 patch 0082, item 59) and **G5**, the protected list — per-item/per-set protection
 (`ItemScore.ProtectedGear` equivalent) plus a per-bot opt-out.

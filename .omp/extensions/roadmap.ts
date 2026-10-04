@@ -2,7 +2,7 @@
  * `/roadmap` — the project's roadmap master, invoked directly from the composer.
  *
  * `/roadmap` prints the ranked open index; `search <regex>`, `ids`, `show <key>`, `stats`,
- * `check`, `render`, `next-id` and `done <key> --evidence "…"` work the same way.
+ * `check`, `next-id` and `done <key> --evidence "…"` work the same way.
  * `/roadmap 234` reads as `show 234` and `/roadmap --status closed` as `list --status closed`.
  * A pure shell-out to the ONE implementation, `tools/roadmap/roadmap`
  * (`docs/roadmap-format.md`): this extension owns no roadmap rule, only the
@@ -37,11 +37,9 @@ const COMMANDS: Record<string, true> = {
   done: true,
   record: true,
   check: true,
-  render: true,
   "next-id": true,
   stats: true,
   vocab: true,
-  "import-legacy": true,
 };
 
 export default function roadmapExtension(pi: ExtensionAPI): void {
@@ -69,7 +67,7 @@ export default function roadmapExtension(pi: ExtensionAPI): void {
   pi.registerCommand("roadmap", {
     description:
       "Query the roadmap master: list | search <regex> | ids | show <key> | stats | vocab | check | " +
-      "render | next-id | done <key> | record <key> [--rank N …] | import-legacy",
+      "next-id | done <key> | record <key> [--rank N …]",
     handler: async (args, ctx) => {
       // Bare `/roadmap` is the common case: the ranked open index.
       const argv = args.trim() ? args.trim().split(/\s+/) : ["list"];
@@ -96,7 +94,7 @@ export default function roadmapExtension(pi: ExtensionAPI): void {
 
       pi.sendMessage(
         { customType: ROADMAP_CUSTOM_TYPE, content: text, display: true, attribution: "user" },
-        // Rendering only: never start a turn. While a run is live, queue it behind that run.
+        // Display only: never start a turn. While a run is live, queue it behind that run.
         ctx.isIdle() ? { triggerTurn: false } : { deliverAs: "followUp", triggerTurn: false },
       );
     },
