@@ -26,18 +26,12 @@
 # involved, so a capture is how anything is seen.  The agent drives the client's own surface on the
 # slice's own docker network: grim/wf-recorder pixels, keyinject keys, and the pointer (item 328).  A
 # click warps the seat cursor absolutely through sway's own IPC (`swaymsg seat - cursor set X Y`) and
-# sends the button through the seat's held virtual pointer in client-inputd.  Wine 11.0 discards
-# absolute motion while a `zwp_relative_pointer_v1` exists (item 326), so the absolute click only
-# lands with the shim below.  There is no X server anywhere.  The client never touches the live
+# sends the button through the seat's held virtual pointer in client-inputd.  The client adopts the
+# warp as an absolute `GetCursorPosition` even while wine is in relative mode (mouse-verify,
+# 2026-10-04 - both buttons and camera drags land), so the compositor-side warp needs no wine-side
+# workaround.  There is no X server anywhere.  The client never touches the live
 # stack: its game tree and its Wine prefix are btrfs reflink copies (0 new bytes) and it publishes no
 # port.
-#
-# Pointer switches (default OFF; set them on the *host* and they reach the wine launch through cx):
-#   CLIENT_NO_RELPTR=1              LD_PRELOAD no-relptr.so into the wine process, hiding
-#                                   zwp_relative_pointer_manager_v1 so wine keeps adopting absolute
-#                                   wl_pointer.motion
-#   CLIENT_NO_RELPTR_CONSTRAINTS=1  with CLIENT_NO_RELPTR, also hide zwp_pointer_constraints_v1 so
-#                                   wine never locks/confines the pointer and the warp lands
 #
 # Two hard rules this script encodes, both measured the hard way:
 #   * every docker exec uses -i. Without it stdin is /dev/null and wine's spawned helpers segfault
@@ -80,9 +74,6 @@ LOGS="$CDIR/_retail_/Logs"
 RES="${CLIENT_RESOLUTION:-1280x720}"
 PORTAL="${CLIENT_PORTAL:-127.0.0.1}"
 FILES="$CDIR/_retail_"
-# Built into trinitycore/wowclient:local (docker/Dockerfile.wowclient) and loaded into the wine
-# launch only when CLIENT_NO_RELPTR=1 - see the pointer switches in the header and `cx` below.
-NO_RELPTR_SO=/usr/lib/x86_64-linux-gnu/no-relptr.so
 
 compose() { compose_slice "$slice" "$@"; }
 
@@ -95,15 +86,6 @@ cx() {
     local envs=(-e HOME=/state/home -e XDG_RUNTIME_DIR=/state/xdg \
                 -e WINEPREFIX=/prefix/pfx -e WINEDEBUG=-all -e DISPLAY= \
                 -e WAYLAND_DISPLAY=wayland-1)
-    # The pointer shim is opt-in (default OFF): when CLIENT_NO_RELPTR=1 it is LD_PRELOADed into
-    # every exec, which is how the wine launch gets it (docker exec does not inherit the service's
-    # environment, so the container's own variables cannot carry it here).
-    if [ "${CLIENT_NO_RELPTR:-0}" = "1" ]; then
-        envs+=(-e LD_PRELOAD="$NO_RELPTR_SO" -e CLIENT_NO_RELPTR=1)
-        if [ "${CLIENT_NO_RELPTR_CONSTRAINTS:-0}" = "1" ]; then
-            envs+=(-e CLIENT_NO_RELPTR_CONSTRAINTS=1)
-        fi
-    fi
     docker exec -i "${envs[@]}" "$CONTAINER" bash -lc "$*"
 }
 
