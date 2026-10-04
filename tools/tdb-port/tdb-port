@@ -646,6 +646,7 @@ def verb_check(args) -> None:
     p.stage()
     findings = p.check()
     print(json.dumps({"map": args.map, "base": p.base, "findings": findings,
+                      "assertions": p.report["checks"]["assertions"],
                       "normalised": p.report.get("normalised", {}),
                       "addon_rows": p.report.get("addon_rows"),
                       "rows_ported": p.report.get("rows_ported")}, indent=2))
