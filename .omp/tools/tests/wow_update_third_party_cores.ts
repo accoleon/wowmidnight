@@ -121,4 +121,20 @@ const CLEAN: CoreState = { branch: "main", head: "abc1234", remote: VOIDSPARK_UR
   ok("an unknown core is refused, listing the real ones", res.details.cores.length === 0 && res.content[0].text.includes("not one of this project's cores"));
 }
 
+{
+  // The mine registry is the one place a new core must be added; lock the newest entry so a
+  // future edit cannot drop it while the doc comment still lists it.
+  const FCR = "third-party-cores/FoundryCoreRepack";
+  const FCR_URL = "https://github.com/stevebone/FoundryCoreRepack.git";
+  const { pi, gitDirs } = stubCores({
+    [FCR]: { branch: "main", head: "cb2784a", remote: FCR_URL, dirty: [], behind: 1, shallow: true },
+  });
+  const res = await build(pi).execute("t", { op: "status", core: "FoundryCoreRepack" });
+  ok(
+    "FoundryCoreRepack is a registered core",
+    res.details.cores.length === 1 && res.details.cores[0].name === "FoundryCoreRepack",
+  );
+  ok("core=FoundryCoreRepack touches only that checkout", JSON.stringify(gitDirs()) === JSON.stringify([FCR]));
+}
+
 process.exit(failed);
