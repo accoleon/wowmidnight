@@ -6,10 +6,11 @@
 # sway running the **headless backend only** (`WLR_BACKENDS=headless`).  The client is invisible by
 # design - there is no window anywhere and no host compositor is involved, and a `grim`/`wf-recorder`
 # capture is how anything is seen.  Input arrives from `client-inputd` (one persistent virtual
-# keyboard, which is what *holds* the seat's keyboard capability for the session) and `keyinject`
-# (the keys, a real evdev/pc105 keymap over zwp_virtual_keyboard_v1), so no /dev/input, no /run/udev,
-# no uinput, no `input` group, no seatd and no XWayland is involved (measured in slices
-# `virtseat`/`clickseat`; see docs/client-input-isolation.md).
+# keyboard + one persistent virtual pointer, which is what *holds* the seat's keyboard/pointer
+# capabilities for the session; it also serves /state/input.fifo for absolute pointer motion and
+# buttons) and `keyinject` (the keys, a real evdev/pc105 keymap over zwp_virtual_keyboard_v1), so no
+# /dev/input, no /run/udev, no uinput, no `input` group, no seatd and no XWayland is involved
+# (measured in slices `virtseat`/`clickseat`; see docs/client-input-isolation.md).
 #
 # One socket, one name: the compositor's own `wayland-1`, which is also the display the game, grim,
 # wf-recorder, keyinject and client-inputd are told to use (`WAYLAND_DISPLAY` in
@@ -31,6 +32,9 @@ GAME_DISPLAY=wayland-1
 # host expects.  An unusable value stops at the render check below rather than producing a client
 # whose coordinates lie.
 RES="${CLIENT_RESOLUTION:-1280x720}"
+# The extent client-inputd measures absolute pointer positions against - the same output size the
+# config's two $res lines are rewritten to below.
+EXT_X="${RES%x*}"; EXT_Y="${RES#*x}"
 
 echo "[client-entry] headless sway (WLR_BACKENDS=headless): no libinput, no seat provider, no X server, no window"
 CFG=/etc/sway/config
@@ -99,16 +103,19 @@ if [ ! -S "$XDG_RUNTIME_DIR/$GAME_DISPLAY" ] || ! ls "$XDG_RUNTIME_DIR"/sway-ipc
 fi
 echo "[client-entry] sway up ($GAME_DISPLAY, $(wc -l < /state/sway.log) log lines)"
 
-# The seat's keyboard capability has to be *held* for the whole session: winewayland.drv binds
-# wl_keyboard from the seat capability *bit* and tears the object down for good once it clears
-# (dlls/winewayland.drv/wayland.c), so a per-invocation injector cannot bring input back.  This
-# daemon creates one persistent virtual keyboard, uploads the real evdev/pc105 keymap and prints one
-# `ready` line; `keyinject` sends the actual keys over that capability, one process per invocation.
-echo "[client-entry] client-inputd (holds the seat's keyboard capability for the session)"
-client-inputd > /state/inputd.log 2>&1 &
+# The seat's keyboard and pointer capabilities have to be *held* for the whole session: winewayland
+# binds wl_keyboard/wl_pointer from the seat capability *bit* and tears the object down for good once
+# it clears (dlls/winewayland.drv/wayland.c), so a per-invocation injector cannot bring input back.
+# This daemon creates one persistent virtual keyboard (uploads the real evdev/pc105 keymap) and one
+# persistent virtual pointer, serves /state/input.fifo (absolute pointer motion / buttons; the host
+# writes it directly - /state is the bind-mounted client-state dir) and prints one `ready` line;
+# `keyinject` sends the keys over the capability it holds, one process per invocation.
+echo "[client-entry] client-inputd (holds the seat's keyboard+pointer capabilities for the session)"
+rm -f /state/input.fifo
+client-inputd /state/input.fifo "$EXT_X" "$EXT_Y" > /state/inputd.log 2>&1 &
 for _ in $(seq 1 100); do grep -q '^ready' /state/inputd.log 2>/dev/null && break; sleep 0.1; done
 if grep -q '^ready' /state/inputd.log 2>/dev/null; then
-    echo "[client-entry] input up: client-inputd ready"
+    echo "[client-entry] input up: client-inputd ready on ${EXT_X}x${EXT_Y} (/state/input.fifo)"
 else
     echo "[client-entry] ERROR: client-inputd did not report ready - see /state/inputd.log" >&2
     tail -5 /state/inputd.log >&2 || true

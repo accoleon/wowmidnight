@@ -3,9 +3,11 @@
 # Used by a container-local sway running `WLR_BACKENDS=headless` (no X server anywhere, no Xwayland,
 # no libinput backend, no window and no host compositor): the client renders through wine's
 # `winewayland.drv`, the agent captures with `grim` and records with `wf-recorder`, and input arrives
-# from the container's own `client-inputd` (one persistent virtual keyboard, so the seat keeps its
-# keyboard capability for the session) and `keyinject` (the keys).  The setup is in docs/dev-stacks.md
-# -> *Client slice*; the input-isolation measurements are in docs/client-input-isolation.md.
+# from the container's own `client-inputd` (one persistent virtual keyboard + one persistent virtual
+# pointer, so the seat keeps its keyboard/pointer capabilities for the session; it also serves
+# /state/input.fifo for absolute pointer motion and buttons) and `keyinject` (the keys).  The setup
+# is in docs/dev-stacks.md -> *Client slice*; the input-isolation measurements are in
+# docs/client-input-isolation.md.
 #
 # Syntax note: sway 1.10 rejects `mode 1280x720@60` ("Invalid mode refresh rate") - the rate needs the
 # `Hz` suffix (or use `resolution 1280x720`).

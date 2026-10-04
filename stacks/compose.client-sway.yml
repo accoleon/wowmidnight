@@ -5,10 +5,11 @@
 #
 #   * the client is invisible by design: a `grim`/`wf-recorder` capture is how anything is seen;
 #   * the agent gets its pixels and input on the same surface: `grim`/`wf-recorder` over the
-#     container-local seat, `client-inputd` (one persistent virtual keyboard, holding the seat's
-#     keyboard capability for the session) and `keyinject` (the keys).  No /dev/input, /run/udev,
-#     uinput, `input` group or seatd is involved - measured in slices `virtseat`/`clickseat`, see
-#     docs/client-input-isolation.md.
+#     container-local seat, `client-inputd` (one persistent virtual keyboard + one persistent virtual
+#     pointer, holding the seat's keyboard/pointer capabilities for the session and serving
+#     /state/input.fifo for absolute pointer motion/buttons) and `keyinject` (the keys).  No
+#     /dev/input, /run/udev, uinput, `input` group or seatd is involved - measured in slices
+#     `virtseat`/`clickseat`, see docs/client-input-isolation.md.
 #
 # One socket, one name: the compositor's own wayland-1.  docker/client-entry.sh starts sway with
 # exactly that name and the game, grim, wf-recorder, keyinject and client-inputd all talk to it;

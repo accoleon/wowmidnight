@@ -11,6 +11,9 @@
 #   ./client.sh <slice> record [--seconds N] [--fps N] [--force]
 #   ./client.sh <slice> key <chord...>
 #   ./client.sh <slice> type <text...>
+#   ./client.sh <slice> click <x> <y> [left|middle|right]
+#   ./client.sh <slice> move <x> <y>
+#   ./client.sh <slice> button <left|middle|right> <press|release>
 #   ./client.sh <slice> enter-world [--wait SECS]
 #   ./client.sh <slice> read [--raw] [--force] [--wait-for NAME=VALUE] [--timeout SECS]   # decode the addon's encoded state bar (item 243)
 #   ./client.sh <slice> logs [--which aurora|connection|general|client|launcher|all] [--grep RE] [--lines N]
@@ -20,12 +23,21 @@
 #
 # The client is a container (wow-<slice>-client) with ONE display path: a *container-local, X-free*
 # sway running the headless backend only - agent-only, with no window anywhere and no host compositor
-# involved, so a capture is how anything is seen.  The agent drives the client's own surface
-# (grim/wf-recorder pixels, keyinject keys), on the slice's own docker network.  There is no X server
-# anywhere, and no pointer path at all: an absolute click never lands on this compositor (item 326),
-# so world entry and in-game actions are keyboard/state-driven.  The client never touches the live
+# involved, so a capture is how anything is seen.  The agent drives the client's own surface on the
+# slice's own docker network: grim/wf-recorder pixels, keyinject keys, and the pointer (item 328).  A
+# click warps the seat cursor absolutely through sway's own IPC (`swaymsg seat - cursor set X Y`) and
+# sends the button through the seat's held virtual pointer in client-inputd.  Wine 11.0 discards
+# absolute motion while a `zwp_relative_pointer_v1` exists (item 326), so the absolute click only
+# lands with the shim below.  There is no X server anywhere.  The client never touches the live
 # stack: its game tree and its Wine prefix are btrfs reflink copies (0 new bytes) and it publishes no
 # port.
+#
+# Pointer switches (default OFF; set them on the *host* and they reach the wine launch through cx):
+#   CLIENT_NO_RELPTR=1              LD_PRELOAD no-relptr.so into the wine process, hiding
+#                                   zwp_relative_pointer_manager_v1 so wine keeps adopting absolute
+#                                   wl_pointer.motion
+#   CLIENT_NO_RELPTR_CONSTRAINTS=1  with CLIENT_NO_RELPTR, also hide zwp_pointer_constraints_v1 so
+#                                   wine never locks/confines the pointer and the warp lands
 #
 # Two hard rules this script encodes, both measured the hard way:
 #   * every docker exec uses -i. Without it stdin is /dev/null and wine's spawned helpers segfault
@@ -68,6 +80,9 @@ LOGS="$CDIR/_retail_/Logs"
 RES="${CLIENT_RESOLUTION:-1280x720}"
 PORTAL="${CLIENT_PORTAL:-127.0.0.1}"
 FILES="$CDIR/_retail_"
+# Built into trinitycore/wowclient:local (docker/Dockerfile.wowclient) and loaded into the wine
+# launch only when CLIENT_NO_RELPTR=1 - see the pointer switches in the header and `cx` below.
+NO_RELPTR_SO=/usr/lib/x86_64-linux-gnu/no-relptr.so
 
 compose() { compose_slice "$slice" "$@"; }
 
@@ -80,6 +95,15 @@ cx() {
     local envs=(-e HOME=/state/home -e XDG_RUNTIME_DIR=/state/xdg \
                 -e WINEPREFIX=/prefix/pfx -e WINEDEBUG=-all -e DISPLAY= \
                 -e WAYLAND_DISPLAY=wayland-1)
+    # The pointer shim is opt-in (default OFF): when CLIENT_NO_RELPTR=1 it is LD_PRELOADed into
+    # every exec, which is how the wine launch gets it (docker exec does not inherit the service's
+    # environment, so the container's own variables cannot carry it here).
+    if [ "${CLIENT_NO_RELPTR:-0}" = "1" ]; then
+        envs+=(-e LD_PRELOAD="$NO_RELPTR_SO" -e CLIENT_NO_RELPTR=1)
+        if [ "${CLIENT_NO_RELPTR_CONSTRAINTS:-0}" = "1" ]; then
+            envs+=(-e CLIENT_NO_RELPTR_CONSTRAINTS=1)
+        fi
+    fi
     docker exec -i "${envs[@]}" "$CONTAINER" bash -lc "$*"
 }
 
@@ -257,6 +281,49 @@ processes() { cx 'ps -e -o comm= | grep -iE "^(Wow|Burralis|wineserver|sway|clie
 inputd_ready() { cx 'ps -e -o comm=,state= | grep -qE "^client-inputd[[:space:]]+[^Z]"' >/dev/null 2>&1; }
 inputd_state() { tail -1 "$SDIR/inputd.log" 2>/dev/null || printf 'no inputd log'; }
 
+# --- pointer --------------------------------------------------------------------------------------
+# The seat's pointer capability is held by the same resident client-inputd (item 328 restored the
+# pointer path item 326's work removed).  Motion is an *absolute* warp of the seat cursor through
+# sway's own IPC - the compositor moves the cursor and turns that into a wl_pointer.motion wine can
+# read - and buttons go through client-inputd's /state/input.fifo, which the host writes directly
+# (/state is the bind-mounted client-state dir, so no `docker exec` is needed).  The fifo is the same
+# one the deleted daemon served, with the same vocabulary (move / move_abs / button / frame); the
+# virtual pointer's own absolute motion stays available for callers that want it.
+pointer_warp() { # pointer_warp <x> <y> - absolute seat-cursor warp through sway's IPC
+    sway_cx "swaymsg seat - cursor set $1 $2" >/dev/null 2>&1 \
+        || die "sway refused the seat-cursor warp to $1,$2 - is client-inputd holding the seat's pointer capability? (./client.sh $slice status)"
+}
+
+pointer_seq() { # pointer_seq <line>... - write each line into client-inputd's fifo
+    inputd_ready || die "client-inputd is not up ($(inputd_state)) - in the 'sway' mode it holds the
+  seat's pointer capability, so a button cannot reach the game without it.  Recreate the client
+  container: ./client.sh $slice restart"
+    # O_RDWR (`<>`), not `>`: opening a fifo for *write* blocks until a reader arrives, so if the
+    # daemon is gone (or the fifo is a leftover from an earlier container) the `>` form hangs here
+    # forever.  This open always succeeds; a sequence with no reader is dropped instead, which
+    # `inputd_ready` above has already reported.
+    exec 9<>"$SDIR/input.fifo" || die "cannot open $SDIR/input.fifo"
+    printf '%s\n' "$@" >&9
+    exec 9>&-
+}
+
+pointer_button_code() { # pointer_button_code <left|middle|right>
+    case "$1" in
+        left)   printf '272' ;;
+        middle) printf '274' ;;
+        right)  printf '273' ;;
+        *) die "pointer button must be left|middle|right (got '$1')" ;;
+    esac
+}
+
+input_click() { # input_click <x> <y> [left|middle|right]
+    local x="$1" y="$2" name="${3:-left}" btn
+    btn="$(pointer_button_code "$name")"
+    pointer_warp "$x" "$y"
+    pointer_seq "frame" "button $btn 1" "frame" "sleep 60" "button $btn 0" "frame"
+    printf 'clicked %s,%s button %s\n' "$x" "$y" "$name"
+}
+
 # --- keyboard -------------------------------------------------------------------------------------
 # Keys go through **keyinject**, the image's own tool: it drives the compositor's
 # zwp_virtual_keyboard_v1 with a real evdev/pc105 keymap uploaded, so the keycodes wine receives are
@@ -404,8 +471,8 @@ status)
     if [ "$(state)" = "running" ]; then
         info "compositor: $(sway_cx 'wayland-info 2>/dev/null | grep -c "^interface:" || true') globals, $(sway_cx '[ -n "$SWAYSOCK" ] && echo "ipc ok" || echo "IPC MISSING"') - headless, socket wayland-1"
         info "seat     : $(sway_cx "swaymsg -t get_seats 2>/dev/null | tr -d ' \n' | cut -c1-120")"
-        info "inputs   : $(sway_cx "swaymsg -t get_inputs 2>/dev/null | grep -c '\"identifier\"' || true") device(s) - no /dev/input; client-inputd holds the keyboard capability"
-        info "inputd   : $(inputd_ready && echo ready || echo "NOT READY - $(inputd_state)")  $RES"
+        info "inputs   : $(sway_cx "swaymsg -t get_inputs 2>/dev/null | grep -c '\"identifier\"' || true") device(s) - no /dev/input; client-inputd holds the keyboard+pointer capabilities"
+        info "inputd   : $(inputd_ready && echo ready || echo "NOT READY - $(inputd_state)")  ${RES} (pointer fifo: $SDIR/input.fifo)"
         info "geometry : $(geometry_verdict)"
         info "processes: $(processes)"
         info "sockets  : $(sockets)  (1119 bnet, 8181 LoginREST, 8185 world - a live 8185 means the character list)"
@@ -549,10 +616,10 @@ enter-world)
     shift || true
     wait_s=90; while [ $# -gt 0 ]; do case "$1" in --wait) wait_s="${2:?}"; shift ;; *) die "unknown option for enter-world: $1" ;; esac; shift; done
     log "Enter World"
-    # The Enter World button cannot be clicked from here: an absolute click never lands on this
-    # compositor (item 326 - the pointer path is gone), so the keyboard does it.  Return activates the
-    # default dialog button, and keyinject_do refuses while client-inputd is not holding the seat's
-    # keyboard capability (so the keystroke cannot silently vanish).
+    # Enter World is driven by Return, not by a click: the keyboard is deterministic here and needs no
+    # coordinates, while a click additionally needs the pointer shim (item 326/328).  Return activates
+    # the default dialog button, and keyinject_do refuses while client-inputd is not holding the
+    # seat's keyboard capability (so the keystroke cannot silently vanish).
     inject_key Return
     if ! wait_until 20 in_world; then
         info "Return did not enter the world yet - sending it again (keyinject, compositor-scoped)"
@@ -772,6 +839,35 @@ evidence)
         printf -- '- the byte the server sent: grep "SMSG_LFG_PROPOSAL_UPDATE" stacks/active/%s/logs/worldserver/Server.log\n' "$slice"
     } >> "$out"
     printf '%s\n' "$out"
+    ;;
+
+click)
+    shift || true
+    [ $# -ge 2 ] || die "usage: client.sh <slice> click <x> <y> [left|middle|right]"
+    geometry_gate click 0
+    input_click "$1" "$2" "${3:-left}"
+    ;;
+
+move)
+    shift || true
+    [ $# -ge 2 ] || die "usage: client.sh <slice> move <x> <y>"
+    geometry_gate move 0
+    pointer_warp "$1" "$2"
+    printf 'moved to %s,%s\n' "$1" "$2"
+    ;;
+
+button)
+    shift || true
+    [ $# -ge 2 ] || die "usage: client.sh <slice> button <left|middle|right> <press|release>"
+    pname="$1"; paction="$2"
+    pbtn="$(pointer_button_code "$pname")"
+    case "$paction" in
+        press|down|1) pstate=1 ;;
+        release|up|0) pstate=0 ;;
+        *) die "button state must be press|release (got '$paction')" ;;
+    esac
+    pointer_seq "frame" "button $pbtn $pstate" "frame"
+    printf 'button %s %s\n' "$pname" "$paction"
     ;;
 
 exec)
