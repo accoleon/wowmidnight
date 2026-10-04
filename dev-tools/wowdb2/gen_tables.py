@@ -54,7 +54,8 @@ STORE_RE = re.compile(r'"([A-Za-z0-9_]+)\.db2"\s*,\s*&(\w+)::Instance')
 #   AssistedCombat[_Step]    - read by the rotation compiler, not by the core
 # Their layout is still transcribed from <Name>Meta; Spell's columns have no
 # names anywhere in this fork, so they are positional `FieldN`.
-EXTRA_FILES = ["Spell", "AssistedCombat", "AssistedCombatStep"]
+EXTRA_FILES = ["Spell", "AssistedCombat", "AssistedCombatStep",
+               "JournalInstanceEntrance", "JournalInstanceQueueLoc", "AreaPOI"]
 
 FIELD_RE = re.compile(
     r"\{\s*\.Type\s*=\s*(FT_\w+)\s*,\s*\.ArraySize\s*=\s*(\d+)\s*,\s*\.IsSigned\s*=\s*(true|false)\s*\}")
