@@ -1,0 +1,138 @@
+# syntax=docker/dockerfile:1
+#
+# stefalwow (TrinityCore fork with FollowshipBots creature hirelings)
+# worldserver + bnetserver image.
+#
+# Build context is the fork source tree itself (third-party-cores/stefalwow),
+# staged by tools/build-stefalwow.sh without `sql/` and `.git/`:
+#
+#   docker build -f docker/Dockerfile.stefalwow -t stefalwow-worldserver:local <staged-tree>
+#
+# Builder: trinitycore/circle-ci:debian-13-builder already carries the fork's
+# full CI dependency set (boost 1.83, openssl 3, readline, zlib, bzip2, icu,
+# MySQL 8.4 client + headers, cmake/ninja/ccache, clang-19). The only thing it
+# lacks versus the CI matrix is a C++ gcc driver (gcc-14 without g++), so the
+# fork is compiled with the pre-installed clang-19 (CI: gcc-13 / clang-17).
+
+ARG BUILDER_IMAGE=trinitycore/circle-ci:debian-13-builder
+ARG RUNTIME_IMAGE=debian:13-slim
+
+##### builder #################################################################
+FROM ${BUILDER_IMAGE} AS builder
+USER root
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
+ENV CC=clang \
+    CXX=clang++ \
+    CCACHE_DIR=/ccache \
+    CCACHE_MAXSIZE=5G
+
+WORKDIR /src
+COPY . /src
+
+# -DSCRIPTS=static  : FollowshipBots is a Custom script module -> linked in.
+# -DTOOLS=0         : map/vmap/mmap extraction not needed in-image (data/ is mounted).
+# -DWITHOUT_GIT=1   : context has no .git (staged); revision -> "unknown".
+# -DWITH_WARNINGS_AS_ERRORS=0 : CI pins gcc-13/clang-17; clang-19 is newer.
+RUN --mount=type=cache,target=/ccache \
+    cmake -GNinja -S /src -B /build \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_C_COMPILER=clang \
+        -DCMAKE_CXX_COMPILER=clang++ \
+        -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+        -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+        -DCMAKE_INSTALL_PREFIX=/usr/local \
+        -DSCRIPTS=static \
+        -DTOOLS=0 \
+        -DSERVERS=1 \
+        -DNOJEM=0 \
+        -DUSE_COREPCH=1 \
+        -DUSE_SCRIPTPCH=1 \
+        -DWITH_WARNINGS=0 \
+        -DWITH_WARNINGS_AS_ERRORS=0 \
+        -DWITH_COREDEBUG=0 \
+        -DWITHOUT_GIT=1 \
+        -DBUILD_TESTING=0 \
+    && cmake --build /build --parallel "$(nproc)" \
+    && ccache -s
+
+RUN DESTDIR=/install cmake --install /build \
+    && ls -l /install/usr/local/bin/worldserver /install/usr/local/bin/bnetserver \
+    && for bin in worldserver bnetserver; do \
+         if LD_LIBRARY_PATH=/install/usr/local/lib ldd "/install/usr/local/bin/${bin}" | grep -q 'not found'; then \
+           echo "ERROR: missing shared library for ${bin}:"; \
+           LD_LIBRARY_PATH=/install/usr/local/lib ldd "/install/usr/local/bin/${bin}"; exit 1; \
+         fi; \
+       done
+
+##### runtime #################################################################
+FROM ${RUNTIME_IMAGE} AS runtime
+USER root
+ARG DEBIAN_FRONTEND=noninteractive
+
+# Runtime shared libraries matching the builder's sonames (boost 1.83, not the
+# trixie-default 1.88).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        libboost-filesystem1.83.0 \
+        libboost-locale1.83.0 \
+        libboost-program-options1.83.0 \
+        libboost-regex1.83.0 \
+        libboost-thread1.83.0 \
+        libboost-chrono1.83.0 \
+        libboost-atomic1.83.0 \
+        libboost-system1.83.0 \
+        libssl3t64 \
+        libreadline8t64 \
+        libicu76 \
+        zlib1g \
+        libbz2-1.0 \
+        libzstd1 \
+        libstdc++6 \
+        ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+# MySQL 8.4 client library the fork linked against; it is not in trixie's
+# default repos (the builder image installs it from repo.mysql.com).
+COPY --from=builder /usr/lib/x86_64-linux-gnu/libmysqlclient.so.24.0.6 /usr/lib/x86_64-linux-gnu/
+RUN ln -sf libmysqlclient.so.24.0.6 /usr/lib/x86_64-linux-gnu/libmysqlclient.so.24 \
+    && ldconfig
+
+# The fork's DBUpdater shells out to the `mysql` CLI to apply update files
+# (DBUpdater::ApplyFile -> MYSQL_EXECUTABLE, baked as /usr/bin/mysql). Ship the
+# builder's MySQL 8.4 client; its only non-trivial runtime dep (libtinfo6)
+# arrives with libreadline8t64 above.
+COPY --from=builder /usr/bin/mysql /usr/bin/mysql
+
+# Binaries plus the fork's internal shared lib (libopenssl_ed25519.so, resolved
+# by the binaries' /usr/local/lib RPATH) and the generated bnetserver certs.
+COPY --from=builder /install/usr/local/bin/ /usr/local/bin/
+COPY --from=builder /install/usr/local/lib/ /usr/local/lib/
+
+# The fork's DBUpdater shells out to the `mysql` CLI to apply update files
+# (DBUpdater.cpp: Trinity::SearchExecutableInPath("mysql")), so the client
+# binary must be present at runtime, not just libmysqlclient.
+COPY --from=builder /usr/bin/mysql /usr/bin/mysql
+
+COPY --from=builder /install/usr/local/etc/worldserver.conf.dist /etc/stefalwow/worldserver.conf.dist
+COPY --from=builder /install/usr/local/etc/profanity_filters.conf.dist /etc/stefalwow/profanity_filters.conf.dist
+COPY --from=builder /install/usr/local/etc/bnetserver.conf.dist /etc/stefalwow/bnetserver.conf.dist
+
+RUN chmod +x /usr/local/bin/worldserver /usr/local/bin/bnetserver /usr/bin/mysql \
+    && ldconfig \
+    && for bin in worldserver bnetserver; do \
+         if ldd "/usr/local/bin/${bin}" | grep -q 'not found'; then \
+           echo "ERROR: missing shared library for ${bin}:"; \
+           ldd "/usr/local/bin/${bin}"; exit 1; \
+         fi; \
+       done \
+    && if ldd /usr/bin/mysql | grep -q 'not found'; then \
+         echo "ERROR: missing shared library for mysql:"; ldd /usr/bin/mysql; exit 1; \
+       fi \
+    && /usr/bin/mysql --version \
+    && /usr/local/bin/worldserver --version \
+    && /usr/local/bin/bnetserver --version
+
+EXPOSE 8085 1119
+WORKDIR /etc/stefalwow
+CMD ["/usr/local/bin/worldserver"]

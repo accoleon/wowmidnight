@@ -1,0 +1,100 @@
+# Standalone comparison stack for stefalwow (the TrinityCore fork with
+# FollowshipBots creature hirelings), driven through Deadmines independently of
+# the wowmidnight framework's own db/worldserver/bnetserver.
+#
+# The image (stefalwow-worldserver:local) is built by tools/build-stefalwow.sh
+# from docker/Dockerfile.stefalwow. Everything here is namespaced `stefalwow`
+# (project name, container names, network, datadir, host ports) so it cannot
+# collide with the live wowmidnight stack.
+name: stefalwow
+
+services:
+  db:
+    image: mysql:8.0
+    container_name: stefalwow-db
+    restart: unless-stopped
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --max-allowed-packet=256M
+      - --skip-log-bin
+    environment:
+      MYSQL_ROOT_PASSWORD: trinity
+      MYSQL_DATABASE: auth
+      MYSQL_USER: trinity
+      MYSQL_PASSWORD: trinity
+    ports:
+      - "13306:3306"
+    volumes:
+      - /home/accoleon/wowmidnight-runtime/stefalwow/mysql:/var/lib/mysql
+    networks:
+      - stefalwow
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-ptrinity"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_interval: 1s
+      start_period: 60s
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  worldserver:
+    image: stefalwow-worldserver:local
+    container_name: stefalwow-worldserver
+    restart: unless-stopped
+    # docker/Dockerfile.stefalwow sets no ENTRYPOINT, only CMD worldserver. Pin both
+    # here so the bnetserver service can reuse the same image unambiguously.
+    entrypoint: ["/usr/local/bin/worldserver"]
+    command: ["-c", "/etc/stefalwow/worldserver.conf"]
+    # console access (docker attach stefalwow-worldserver)
+    stdin_open: true
+    tty: true
+    volumes:
+      - ./data:/trinity/data:ro
+      - /home/accoleon/wowmidnight-runtime/stefalwow/configs:/etc/stefalwow:ro
+      - /home/accoleon/wowmidnight-runtime/stefalwow/logs:/logs
+      # The fork's own sql/ tree (base/, custom/world incl. FSB/, updates/*), mounted
+      # at the compile-time source directory baked into the binaries by
+      # docker/Dockerfile.stefalwow (`cmake -S /src` -> TRINITY_BUILD_CMAKE_SOURCE_DIRECTORY
+      # = "/src"), so the boot-time auto-updater resolves the `$/sql/custom/world` and
+      # `$/sql/updates/world` rows of updates_include. Read-only: updates are applied to
+      # the DB, never written back to the tree.
+      - ./third-party-cores/stefalwow/sql:/src/sql:ro
+    ports:
+      - "18085:8085"
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - stefalwow
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  bnetserver:
+    image: stefalwow-worldserver:local
+    container_name: stefalwow-bnetserver
+    restart: unless-stopped
+    entrypoint: ["/usr/local/bin/bnetserver"]
+    command: ["-c", "/etc/stefalwow/bnetserver.conf"]
+    volumes:
+      - /home/accoleon/wowmidnight-runtime/stefalwow/configs:/etc/stefalwow:ro
+      - /home/accoleon/wowmidnight-runtime/stefalwow/logs:/logs
+    ports:
+      - "18086:1119"
+    depends_on:
+      db:
+        condition: service_healthy
+      worldserver:
+        condition: service_started
+    networks:
+      - stefalwow
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+networks:
+  stefalwow:
+    name: stefalwow
