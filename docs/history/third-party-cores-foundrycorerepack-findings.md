@@ -212,3 +212,18 @@ not legal advice.
 exists to port. Each is a `local_sql_fixes/` migration authored from the FCR file + a `wow_slice` acceptance
 run, exactly like the TDB spawn-port pipeline (`tools/tdb-port`). Nothing here is scheduled until the user
 picks a target.
+
+---
+
+## 8. Outcome — the mine was dropped (2026-10-04)
+
+The follow-up audit the same day found the §7 reading was *stale in FCR's favour*: the `stefalwow`
+mirror was fast-forwarded `def0367395 -> 33d5265bc037` (the revision FCR's `worldserver.exe` embeds),
+so the held mine now carries FCR's entire 16-file "new" delta — the four Motherlode SQL files *and* the
+Motherlode boss/instance C++ (`src/server/scripts/Custom/Zandalar/TheMotherlode/`) — and every config key
+FCR's overlay names (`Warband.StarterScenes.*`, `Club.StreamHistory.*`, `Guild.Rename.*`) is defined in
+stefalwow's own `worldserver.conf.dist`. FCR therefore has **no unique content at all**: its `SqlBase` is
+stefalwow's `sql/`, its binaries carry no source, and its launcher is Windows-bound (superseded by our
+Docker flow). The read-only mine was deleted and dropped from `wow_framework`'s `cores` registry the same
+day; the port source for roadmap item 342 is the **`stefalwow` mine**, and this file stays as the record
+of the dropped mine and its §5.3 candidate map.

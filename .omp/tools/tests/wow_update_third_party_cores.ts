@@ -122,19 +122,15 @@ const CLEAN: CoreState = { branch: "main", head: "abc1234", remote: VOIDSPARK_UR
 }
 
 {
-  // The mine registry is the one place a new core must be added; lock the newest entry so a
-  // future edit cannot drop it while the doc comment still lists it.
-  const FCR = "third-party-cores/FoundryCoreRepack";
-  const FCR_URL = "https://github.com/stevebone/FoundryCoreRepack.git";
-  const { pi, gitDirs } = stubCores({
-    [FCR]: { branch: "main", head: "cb2784a", remote: FCR_URL, dirty: [], behind: 1, shallow: true },
-  });
+  // FoundryCoreRepack was dropped 2026-10-04: it is the stefalwow author's Windows
+  // launcher + prebuilt binaries + SqlBase for the same fork, and every byte of its
+  // SQL/C++/conf is in the stefalwow checkout we already hold. Lock the removal.
+  const { pi } = stubCores({});
   const res = await build(pi).execute("t", { op: "status", core: "FoundryCoreRepack" });
   ok(
-    "FoundryCoreRepack is a registered core",
-    res.details.cores.length === 1 && res.details.cores[0].name === "FoundryCoreRepack",
+    "FoundryCoreRepack is no longer a registered core",
+    res.details.cores.length === 0 && res.content[0].text.includes("not one of this project's cores"),
   );
-  ok("core=FoundryCoreRepack touches only that checkout", JSON.stringify(gitDirs()) === JSON.stringify([FCR]));
 }
 
 process.exit(failed);

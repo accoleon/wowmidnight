@@ -58,10 +58,6 @@ __pycache__/
 # gitignored; their findings are in docs/third-party-cores/ (the NokrebCore repack
 # was deleted 2026-09-29 - a prebuilt Windows binary tree with no source of its own).
 /third-party-cores/stefalwow/
-# The FoundryCore repack (stevebone/FoundryCoreRepack) - the stefalwow author's Windows launcher +
-# prebuilt binaries + SqlBase for the same fork ("together they are one core"). Read 2026-10-04;
-# findings in docs/history/third-party-cores-foundrycorerepack-findings.md.
-/third-party-cores/FoundryCoreRepack/
 /third-party-cores/Voidspark/
 /third-party-cores/RoleplayCore/
 /third-party-cores/RoleplayCore-12.1-ulatek/

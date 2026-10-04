@@ -71,7 +71,7 @@ const factory: CustomToolFactory = (pi) => {
       "report the stacks nobody owns): a branch is prunable when every commit `git cherry -v bots " +
       "slice/<name>` marks `+` has its subject in `bots`' log; worktree/running-stack branches are " +
       "`cores.pull|status` - update the read-only third-party reference checkouts " +
-      "(RoleplayCore, Voidspark, stefalwow, FoundryCoreRepack, azerothcore-wotlk, mod-playerbots); `core=` limits it to " +
+      "(RoleplayCore, Voidspark, stefalwow, azerothcore-wotlk, mod-playerbots); `core=` limits it to " +
       "one. " +
       "Integration and promotion mutate the live surface and belong to the MAIN session - a subagent " +
       "session gets a refusal and must hand work back with `yield` instead. Every gate is implemented " +
@@ -101,7 +101,7 @@ const factory: CustomToolFactory = (pi) => {
         .string()
         .optional()
         .describe(
-          "cores only: limit the update to one checkout - a name or part of one (RoleplayCore, Voidspark, stefalwow, FoundryCoreRepack, azerothcore-wotlk, mod-playerbots)",
+          "cores only: limit the update to one checkout - a name or part of one (RoleplayCore, Voidspark, stefalwow, azerothcore-wotlk, mod-playerbots)",
         ),
     }),
     async execute(toolCallId, params, onUpdate, ctx, signal) {

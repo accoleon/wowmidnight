@@ -127,11 +127,10 @@ wowmidnight/
 │   │            #   gm-commands-vendored-upstream.md)
 │   └── reference/ # audit notes (azure-vault-audit.md, follower-dungeons.md)
 ├── third-party-cores/ # read-only reference checkouts (gitignored; never built or shipped; the
-│                     #  wow_framework op=cores.pull fetches/updates all six)
+│                     #  wow_framework op=cores.pull fetches/updates all five)
 │   ├── RoleplayCore/ # same upstream base
 │   ├── Voidspark/ # Playerbot V2 port
 │   ├── stefalwow/ # Chromie Time port source
-│   ├── FoundryCoreRepack/ # the same author's Windows launcher + prebuilt binaries + SqlBase
 │   └── azerothcore-wotlk/ # the mod-playerbots AzerothCore 3.3.5a fork (branch Playerbot)
 │       └── modules/mod-playerbots/ # the playerbots module, checked out where the fork loads it
 ├── client/ # btrfs reflink of the 12.x client
