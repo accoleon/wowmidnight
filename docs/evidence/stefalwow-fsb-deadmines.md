@@ -456,6 +456,11 @@ owner dead). Rate settings in force: `Followship.Bots.DamageRate = 1`, `HealthRa
   (AT 6350/6508/6353 foundry workers; the IronClad Door / `SummonCreaturesModern` tunnel), which a
   teleport-driven traversal does not fire. To finish them the owner must **walk** the same route the instance
   expects (Mast Room → foundry box at -284.5/-521.1 → tunnel), not `.go xyz` hop into the fight.
+  The pointer mechanism for that — **not used in this run**, where every move was `.go xyz` — is: open
+  Options (`Esc` → Options → **Controls**; that screen has no tabs, "Mouse" is a subsection header inside it),
+  tick **Click-to-Move** (and the camera "Only when moving" option), then **right-click terrain**
+  (`/state/input.fifo` `button 273`) to move — a left click does not move the character. Obstructions block,
+  so re-click a step ahead to route around them.
 * The 30-minute cap was not the limiting factor in either attempt.
 
 ## 7. Artifacts
