@@ -29,11 +29,24 @@ device **inside the container**, created by `client-inputd` (`docker/client-inpu
 
 * one persistent `zwp_virtual_keyboard_v1` - asserts the seat's **KEYBOARD** capability, uploads a real
   `evdev`/`pc105`/`us` keymap so wine's key handling is configured from the start, and is held for the
-  whole session.
+  whole session;
+* one persistent `zwlr_virtual_pointer_v1` (protocol `docker/wlr-virtual-pointer-unstable-v1.xml`, deleted by
+  item 328 and restored as item 343) - asserts the seat's **POINTER** capability and keeps it for the session, and
+  serves `/state/input.fifo` for button events (the same `move`/`move_abs`/`button`/`frame` vocabulary
+  the pre-326 daemon spoke).
 
-There is **no pointer object**: an absolute click cannot land on this path (item 326 - winewayland
-binds `zwp_relative_pointer_manager_v1` and feeds the app relative deltas), so the pointer protocol,
-the fifo it was driven through and the `click` op were **deleted**, not left broken.
+Pointer motion is an **absolute seat-cursor warp** through the compositor's own IPC
+(`swaymsg seat - cursor set X Y`); a click is that warp followed by a press/release pair written into
+the daemon's fifo. `client.sh` exposes it as `click <x> <y> [left|middle|right]`, `move <x> <y>` and
+`button <left|middle|right> <press|release>`.
+
+**Mechanism correction (2026-10-04).** Item 326's "an absolute click can never land" was a property of
+the *deleted* fifo path - `zwlr_virtual_pointer_v1_motion_absolute` events reached wine as deltas - and
+**not** of the compositor. The sway warp is an absolute cursor set the compositor turns into a
+surface-local `wl_pointer.motion`, and wine adopts it to the pixel even while it holds a
+`zwp_relative_pointer_v1` (relative mode): 7/7 warps landed exactly on slice `mouse-verify`
+(2026-10-04), and clicking Enter World and the Dungeon Finder's Find Group both took effect. Evidence:
+`docs/evidence/mouse-verify/EVIDENCE.md` on branch `slice/mouse-verify`.
 
 Keys stay on `keyinject` (`docker/keyinject.c`), which is per-invocation by design: it re-uploads the
 same real keymap over `zwp_virtual_keyboard_v1` and sends **true evdev keycodes** (`key2scan(keycode -
@@ -74,9 +87,9 @@ SIGKILLed **zombie** - it kept reporting "ready" while injection had silently st
 Run in this order; the first one that disagrees is the answer.
 
 ```bash
-# 1. is the holder alive and is the capability held? (inside the client container)
-docker exec <slice>-client swaymsg -t get_seats        # expect the keyboard capability, device wlr_virtual_keyboard_v1
-docker exec <slice>-client swaymsg -t get_inputs       # expect ONLY wlr_virtual_keyboard_v1 - never a host device
+# 1. is the holder alive and are the capabilities held? (inside the client container)
+docker exec <slice>-client swaymsg -t get_seats        # expect keyboard + pointer, devices wlr_virtual_keyboard_v1 + wlr_virtual_pointer_v1
+docker exec <slice>-client swaymsg -t get_inputs       # expect ONLY those two - never a host device
 # 2. is the container touching any input node?  (expect no output, exit 1)
 docker exec <slice>-client sh -c 'fuser -v /dev/input/event* 2>&1 || true'
 # 3. is the slice's own view of the seat ready?

@@ -28,6 +28,7 @@ its ops:
 ./client.sh <name> read # decode the addon's encoded state bar (30x1 at 0,0) -> JSON (item 243)
 ./client.sh <name> read --wait-for lfg_role_drawn=3 # poll the bar until that field reads 3
 ./client.sh <name> key Return | type hello # keyinject: real evdev keycodes through the held keyboard
+./client.sh <name> click 640 650 | move 100 200 | button left press # absolute seat-cursor warp + fifo button
 ./client.sh <name> evidence <label> # shot + log digest + server hints
 ./client.sh <name> exec <command...> # one shell line inside the container (docker exec -i is baked in)
 ./stack.sh client <name> <op...> # same driver, via stack.sh
@@ -48,14 +49,17 @@ Wayland socket). Wine renders through `winewayland.drv`; `grim` (`shot`) and `wf
 are the only eyes. The X11-era modes (`wayland`, `headless`, `visible`, `host`), the
 `CLIENT_DISPLAY_MODE` knob and `stack.sh --client-display` are **deleted**.
 
-**Input is keyboard only.** `client-inputd` (started by the entrypoint) holds ONE persistent
-`zwp_virtual_keyboard_v1` - which is what keeps wine's `wl_keyboard` bound - uploads a real
-evdev/pc105 keymap, and prints one `ready` line; `keyinject` sends keys on that capability. **There is
-no pointer op at all**: an absolute click could never land (settled 2026-10-02, item 326 -
-winewayland binds `zwp_relative_pointer_manager_v1` and feeds the app relative deltas, so the cursor
-never adopts the commanded point), so the pointer protocol file and the `click`/`queue-shot` ops were
-deleted rather than left broken. Drive the client with `key`/`type`/`addon`; `enter-world` is one
-`key Return`.
+**Input is keyboard and pointer.** `client-inputd` (started by the entrypoint) holds ONE persistent
+`zwp_virtual_keyboard_v1` - which is what keeps wine's `wl_keyboard` bound - plus ONE persistent
+`zwlr_virtual_pointer_v1` (item 328 restored the pointer: the seat reports a POINTER capability and
+`/state/input.fifo` is back), uploads a real evdev/pc105 keymap, and prints one `ready` line;
+`keyinject` sends keys on that capability. Pointer ops: `click <x> <y> [left|middle|right]`,
+`move <x> <y>`, `button <left|middle|right> <press|release>` - motion is an **absolute seat-cursor
+warp** through sway's own IPC (`swaymsg seat - cursor set X Y`), the press/release goes over the fifo.
+Item 326's "an absolute click can never land" was a property of the *deleted* fifo `motion_absolute`
+path, not of the compositor: wine adopts the warp to the pixel even while it holds a
+`zwp_relative_pointer_v1` (relative mode) - 7/7 warps exact on slice `mouse-verify` (2026-10-04).
+`enter-world` is still one `key Return`.
 
 **`inputd ready` is the precondition for every key.** Without the holder - the daemon's `ready` line
 in `inputd.log` **and** its process alive (`pgrep -x client-inputd` in the container) - a sent key
@@ -155,6 +159,11 @@ To read it on the client:
 3. In-game: open the Dungeon Finder (or let a bot queue you); wait for the popup.
 4. `addon dump` -> `GetLFGProposal()`'s roles per member beside the **drawn** fontstring text; `shot` shows the popup.
 5. Compare queued role <-> packet byte <-> drawn string.
+
+A UI-free route to *queue* (not just observe): the harness's `QueueProbe` module
+(`Modules/QueueProbe.lua`, installed by the `.toc`) adds `/wth qsettype <dungeonId>`
+(`LFDQueueFrame_SetType`) and `/wth qjoin2` (`LFDQueueFrame_Join` -> `JoinLFG`), which emits
+`CMSG_DF_JOIN` without touching the UI (proven on branch `slice/deadmines-queuefix`).
 
 `/wth overlay` (`Modules/Overlay.lua`) shows the proposal tuple, every member's role string and the drawn
 label in one screenshot - the drawn text alone cannot tell `NONE` from `DAMAGER`. A throwaway server-side

@@ -183,3 +183,31 @@ path, `enter-world`'s `key Return` fallback, screenshots, recording and the live
 unavailable is injecting an **absolute** pointer position, so the click-driven oracles (the LFG family,
 items 243/321/322) stay off this path. If it is ever resumed, the next instrument is `WINEDEBUG=+message`
 on one click - wine's win32 message queue is the last unread layer.
+
+## RESOLUTION (2026-10-04): the absolute warp works; the delta result belonged to the deleted fifo path
+
+Item 328 reopened what item 326 parked, and the finding above turned out to be a property of the
+**deleted fifo path**, not of the compositor. The `move_abs` form measured here was the old
+`zwlr_virtual_pointer_v1_motion_absolute` written into `/state/input.fifo`, and winewayland collapsed
+that into the relative-pointer deltas it had already bound. The restored path does not use it: motion
+is an **absolute seat-cursor warp** through sway's own IPC (`swaymsg seat - cursor set X Y`), which the
+compositor turns into a surface-local `wl_pointer.motion`, and wine adopts it to the pixel **even while
+it holds a `zwp_relative_pointer_v1`** (relative mode). A press/release still goes over
+`/state/input.fifo`; `client.sh` exposes the whole thing as `click`/`move`/`button`.
+
+Measured on branch `slice/mouse-verify` (`docs/evidence/mouse-verify/EVIDENCE.md`):
+
+* **7/7 warps adopted exactly** - the warp lands on the commanded pixel, with no delta integration;
+* clicking **Enter World** enters the world (no `key Return` fallback);
+* clicking the Dungeon Finder's **Find Group** emits **`CMSG_DF_JOIN`** - the control the closed-loop
+  relative placement above could never activate;
+* a **right-drag turns the camera** (11.7x-31.5x frame diff);
+* **isolation probes unchanged**: no `/dev/input`, no `/run/udev`, no uinput, no host socket/device.
+
+The `QueueProbe` harness module (`tools/client-testing/addons/WowTestHarness/Modules/QueueProbe.lua`,
+installed by the `.toc`) adds a UI-free queue route - `/wth qsettype <dungeonId>`
+(`LFDQueueFrame_SetType`) and `/wth qjoin2` (`LFDQueueFrame_Join` -> `JoinLFG`) - proven on branch
+`slice/deadmines-queuefix` to emit `CMSG_DF_JOIN`. The `WINEDEBUG=+message` instrument parked at the
+end of the original narrative was not needed. An LD_PRELOAD shim hiding
+`zwp_relative_pointer_manager_v1` (`docker/no-relptr.c`) was tried and is **deleted as unnecessary**:
+the warp is adopted under the relative pointer, so no shim is part of the supported path.

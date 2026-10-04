@@ -38,14 +38,18 @@ so the updater applies what the slice authors (the measurements, the `db binlog`
 health gate are in [`docs/history/slice-dev-speed-2026-10-01.md`](history/slice-dev-speed-2026-10-01.md)).
 A **seventh** edit (2026-10-01, the X-free client slice) rewrote the *client-slice input* trap, and an
 **eighth** (item 325's acceptance run) appended the fifo and `keyinject` keysym notes to it; the fifo
-and pointer-oracle halves were **removed on 2026-10-02** with the pointer path itself (item 326, the
-*there is no pointer op* trap below), so that trap is now keyboard-only.
+and pointer-oracle halves were **removed on 2026-10-02** with the pointer path itself (item 326), so the
+trap read as keyboard-only until item 328 (the eleventh edit below).
 A **ninth** edit (2026-10-03) adds the archive pointer to the *slice ownership* trap's
 `compile_classcodex.py` mention, which retired to `docs/history/retired-rotation-compiler-2026-10-03/`
 the same day.
 A **tenth** edit (2026-10-03) adds the query-tool pointer to the enforcement note above: the registry is
 now readable through `tools/traps/traps` / the `wow_traps` device, so this narrative is read by section
 on demand rather than whole (no trap text changed).
+An **eleventh** edit (2026-10-04, item 328) restores the pointer to the *client-slice input* trap: the
+pointer capability and `/state/input.fifo` are back and the `click`/`move`/`button` ops work, because
+item 326's "an absolute click can never land" was a property of the *deleted* fifo `motion_absolute`
+path, not of the compositor (the absolute sway warp is adopted even in wine's relative mode).
 Everything else — every date, measurement and trap — is the original text. Exact pre-move bytes:
 [`docs/history/agents-verbatim-2026-09-30.md`](history/agents-verbatim-2026-09-30.md).
 
@@ -390,13 +394,18 @@ Everything else — every date, measurement and trap — is the original text. E
 
 ## Client slice input and rendering
 
-- **Client-slice input is compositor-scoped, keyboard only, and the seat's capability has to be
+- **Client-slice input is compositor-scoped, keyboard and pointer, and the seat's capability has to be
   *held*.**  Keys go in with **`keyinject`** (built into `trinitycore/wowclient:local`:
   `zwp_virtual_keyboard_v1` with a real `evdev`/`pc105` keymap, sending **true evdev keycodes** — the
   number wine's `key2scan()` wants), and **`client-inputd`** holds the seat's keyboard capability for
-  the session with one persistent `zwp_virtual_keyboard_v1`.  There is **no pointer object**: the
-  pointer half of the protocol, and the `/state/input.fifo` the deleted `click` op wrote into, are
-  gone with the pointer op itself (item 326, below).  The residency is not a preference:
+  the session with one persistent `zwp_virtual_keyboard_v1`, and (item 328) the seat's **pointer**
+  capability with one persistent `zwlr_virtual_pointer_v1`.  Pointer motion is an **absolute
+  seat-cursor warp** through sway's own IPC (`swaymsg seat - cursor set X Y`) and the press/release
+  goes into the daemon's `/state/input.fifo` (`click <x> <y> [left|middle|right]`, `move <x> <y>`,
+  `button <left|middle|right> <press|release>`); wine adopts the warp to the pixel even while it holds
+  a `zwp_relative_pointer_v1` — item 326's delta reading was a property of the deleted fifo
+  `motion_absolute` path, not of the compositor (see the pointer trap below).  The residency is not a
+  preference:
   `winewayland.drv` binds `wl_keyboard` from the seat's capability **bit** alone and destroys it for
   good when the bit clears (`wl_seat_handle_capabilities`), so a *transient* injector cannot bring
   input back — by the time its device exists, wine has already dropped the object.  `wlrctl`'s
@@ -410,13 +419,12 @@ Everything else — every date, measurement and trap — is the original text. E
   device is the container's own.  `wtype` is not a substitute — its synthetic keymap renumbers keys
   positionally, so `wtype -k Up` reaches wine as scancode 0x01 (Escape).  Mechanism, option tree and
   validation recipes: `docs/client-input-isolation.md`.
-  **What the deleted fifo taught still applies to the daemon (historical):** the host-side hazards — a
-  root-owned `0600` node the host could not open, a write with no reader blocking forever, and a
-  persistent `/state` whose stale `ready` line outlived its container — died with the fifo, but the
-  gate they forced survives: `client.sh` refuses `key`/`type`/`addon dump` unless the daemon's `ready`
-  line is present **and** `pgrep -x client-inputd` shows it alive, because the log alone is not enough
-  on a persistent `/state` — a stale `ready` with the daemon gone looks healthy while every key
-  silently vanishes.
+  **The fifo's host-side hazards still apply to the restored path:** a root-owned `0600` node the host
+  could not open and a write with no reader blocking forever are why `client.sh` opens the fifo `<>`
+  (O_RDWR) and gates on the daemon, and a persistent `/state` whose stale `ready` line outlives its
+  container is why `client.sh` refuses `key`/`type`/`addon dump` unless the daemon's `ready` line is
+  present **and** `pgrep -x client-inputd` shows it alive — the log alone is not enough on a persistent
+  `/state`, where a stale `ready` with the daemon gone looks healthy while every key silently vanishes.
   **A character is resolved to the first keycode ascending, not to the lowest level:** the evdev/`pc105`
   keymap carries the keypad's paren keys (`<KPRN>`/`<KPPR>`, evdev 179/180 — a key no real keyboard
   has) at level 0 with the same `parenleft`/`parenright` keysyms the main row holds at level 1 of
@@ -424,22 +432,21 @@ Everything else — every date, measurement and trap — is the original text. E
   error — a whole `type '/run SetLFGRoles(2)'` line lost its parentheses and became a Lua error.  A
   keysym spec also taps at the level it needs now (`tap_hit`: hold that level's modifiers, tap,
   release).
-* **There is no pointer op — an absolute `click` could never place the cursor on this path, settled
-  2026-10-02 (item 326; slices `xfreeinput`/`keyparens`/`inputgate`/`clicktrace`/`cursormode`).**  The
-  click *is* delivered — `WAYLAND_DEBUG=1` on the game's own wine process shows `click 640 650`
-  arriving as `wl_pointer.motion(40392984, 640.0, 650.0)` plus `.button(..., 272, 1)`/`(..., 272, 0)`
-  — but winewayland binds `zwp_relative_pointer_manager_v1` and creates a `zwp_relative_pointer_v1` on
-  that pointer, so wine feeds the app **relative deltas** and never applies an absolute position
-  (repeating the same `move_abs` three times moved nothing; a 1-px change jumped).  Wine's pointer
-  acceleration was ruled out (thresholds 0 + flat `SmoothMouse*Curve` left four oracle arms
-  byte-identical), and a closed-loop relative placement reaches a control's rect but a press reported
-  inside it still sent no `CMSG_DF_JOIN`.  So the pointer protocol file and the `click`/`queue-shot`
-  ops were **deleted** rather than left broken — drive the client by **keyboard** (`key`/`type`;
-  `enter-world`'s `key Return` is what actually enters the world).  A captured cursor sprite was never
-  evidence anyway: a Wayland client supplies a cursor *surface* and the compositor draws it at the
-  compositor's own pointer position.  Evidence, the falsified early headline and the recipe:
-  `docs/history/xfree-click-delivery-2026-10-02.md`.  `client.sh key k:42 k:10` is **two taps**, not a
-  chord: the chord form is `key shift+9` (one `keyinject` spec, `k:42+k:10`).
+* **The pointer works again — an absolute `click` lands (item 328, 2026-10-04).**  `client-inputd` holds
+  a persistent `zwlr_virtual_pointer_v1`, `docker/wlr-virtual-pointer-unstable-v1.xml` is restored, and
+  the seat reports a POINTER capability.  `click <x> <y> [left|middle|right]` is an **absolute
+  seat-cursor warp** (`swaymsg seat - cursor set X Y`) followed by a press/release into
+  `/state/input.fifo`; `move` and `button` are the other two ops.  Wine adopts the warp to the pixel
+  even while it holds a `zwp_relative_pointer_v1` (relative mode): 7/7 warps exact on slice
+  `mouse-verify`, and clicking Enter World and the Dungeon Finder's Find Group both take effect
+  (`CMSG_DF_JOIN`).  **The item-326 correction:** its "an absolute click could never land" was a
+  property of the *deleted* fifo `motion_absolute` path — `zwlr_virtual_pointer_v1_motion_absolute`
+  events reached wine as deltas — **not** of the compositor; the original investigation and its
+  falsified early headline are `docs/history/xfree-click-delivery-2026-10-02.md`, whose RESOLUTION
+  section is the correction.  The old `queue-shot` driver stays deleted; the UI-free queue route is the
+  harness's `QueueProbe` (`/wth qsettype <dungeonId>` -> `LFDQueueFrame_SetType`, `/wth qjoin2` ->
+  `LFDQueueFrame_Join` -> `JoinLFG`).  `client.sh key k:42 k:10` is **two taps**, not a chord: the
+  chord form is `key shift+9` (one `keyinject` spec, `k:42+k:10`).
 - **The client must render *neutrally*: WoW's `Contrast` is 50, and 60 breaks every pixel oracle
   (measured 2026-10-02, item 330; slice `bargamma`).**  The base client tree and
   `stacks/client-template/client` both carry `SET Contrast "60"`, which is a contrast expansion about

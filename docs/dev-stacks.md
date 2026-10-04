@@ -291,20 +291,22 @@ commands are in `skill://wow-client-slice`.
 
 | path | scope | verdict |
 |---|---|---|
-| `client-inputd` (one held `zwp_virtual_keyboard_v1`, real evdev/pc105 keymap) | the slice's compositor | holds the seat's keyboard capability - wine binds `wl_keyboard` to it and keeps it; **no kernel device, nothing reaches the host** |
+| `client-inputd` (one held `zwp_virtual_keyboard_v1` + one held `zwlr_virtual_pointer_v1`, real evdev/pc105 keymap) | the slice's compositor | holds the seat's keyboard **and pointer** capabilities - wine binds `wl_keyboard` to it and keeps it; **no kernel device, nothing reaches the host** |
 | `keyinject` (per-invocation virtual keyboard) | the slice's compositor | correct keys for wine (`key`/`type`, `addon dump`, `enter-world`'s Return); needs the capability `client-inputd` holds |
+| seat-cursor warp (`swaymsg seat - cursor set X Y`) + `client-inputd`'s `/state/input.fifo` | the slice's compositor | `click`/`move`/`button`: an absolute warp through sway's own IPC, the button over the fifo; wine adopts the warp even while it holds a `zwp_relative_pointer_v1` (item 328) |
 | `wtype` | the slice's compositor | reaches the compositor, wrong keys for wine (above) - do not use for the game |
 | `wlrctl` | - | **retired**: a device per request cannot hold the capability wine binds against |
 
-**There is no pointer op.**  An absolute click cannot land on this path - settled 2026-10-02 (item
-326): the click *is* delivered (the game's `WAYLAND_DEBUG` trace shows the motion and both button
-events), but winewayland binds `zwp_relative_pointer_manager_v1` and feeds the client **relative
-deltas**, so the cursor never follows the commanded point and no control activates (wine's pointer
-acceleration was ruled out by a byte-identical oracle A/B).  The pointer protocol file and the
-`click`/`queue-shot` ops were therefore **deleted**, not left broken; a captured cursor sprite was
-never the app's cursor anyway (a Wayland client supplies a cursor *surface* the compositor draws at
-its own pointer position).  Drive the client by **keyboard** (`enter-world`'s `key Return` is what
-actually enters the world).  Evidence: `docs/history/xfree-click-delivery-2026-10-02.md`.
+**The pointer is back (item 328).**  `client-inputd` again holds a `zwlr_virtual_pointer_v1` beside the
+keyboard, `docker/wlr-virtual-pointer-unstable-v1.xml` is restored, and the seat reports a POINTER
+capability.  Motion is an **absolute seat-cursor warp** through sway's own IPC
+(`swaymsg seat - cursor set X Y`); a press/release goes into the daemon's `/state/input.fifo`.  Wine
+adopts the warp to the pixel even while it holds a `zwp_relative_pointer_v1` (relative mode) - which
+corrects item 326: its "an absolute click can never land" was a property of the *deleted* fifo
+`motion_absolute` path, not of the compositor.  The ops are `click <x> <y> [left|middle|right]`,
+`move <x> <y>` and `button <left|middle|right> <press|release>`.  Measured 2026-10-04 on slice
+`mouse-verify` (7/7 warps exact; clicking Enter World and the Dungeon Finder's Find Group both take
+effect) - evidence `docs/evidence/mouse-verify/EVIDENCE.md`.
 
 ##### Traps
 
@@ -318,8 +320,8 @@ historical record in `docs/history/framework-log.md`, under *Moved out of docs/d
 ### Driving it: `./client.sh`
 
 The verbs (`status`, `up|down|restart`, `launch [--no-harness]`, `enter-world`, `shot`, `record`,
-`read [--wait-for NAME=VALUE]`, `key|type`, `logs`, `addon install|dump`, `evidence`, `exec`) are in
-`skill://wow-client-slice`.
+`read [--wait-for NAME=VALUE]`, `key|type`, `click|move|button`, `logs`, `addon install|dump`,
+`evidence`, `exec`) are in `skill://wow-client-slice`.
 Screenshots and clips land in `client-evidence/`, which goes with the stack on `stack.sh rm` (2026-10-01:
 nothing is archived — copy out or commit what you must keep, see *Layout*); the 126 GB reflinked tree and
 the prefix are deleted. The addon's on-screen readout (`/wth overlay`,
@@ -364,8 +366,11 @@ two `FIELDS` tables drifting apart fails the test instead of silently mis-decodi
 
 ### The harness flags (item 321 residue)
 
-`queue-shot` and `tools/client-testing/lfg-queue-shot.sh` are **deleted** with the pointer path (the
-LFG popup cannot be clicked on this seat).  Two flags from that round survive and are useful: `launch
+The old `queue-shot` driver and `tools/client-testing/lfg-queue-shot.sh` stay **deleted**; with the
+pointer restored the LFG popup can be clicked directly (`click`), and the UI-free queue route is the
+harness's `QueueProbe` (`/wth qsettype <dungeonId>` -> `LFDQueueFrame_SetType`, `/wth qjoin2` ->
+`LFDQueueFrame_Join` -> `JoinLFG`, which emits `CMSG_DF_JOIN`; branch `slice/deadmines-queuefix`).
+Two flags from that round survive and are useful: `launch
 --no-harness` parks the `WowTestHarness` overlay (a 1180x300 black box at TOOLTIP strata that would
 otherwise sit over the Dungeon Ready dialog), and `shot`/`record` warn when the frame came from a
 harness-loaded client.  `read --wait-for NAME=VALUE [--timeout S]` polls the pixel bar until a field

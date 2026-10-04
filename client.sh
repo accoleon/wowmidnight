@@ -599,9 +599,9 @@ enter-world)
     wait_s=90; while [ $# -gt 0 ]; do case "$1" in --wait) wait_s="${2:?}"; shift ;; *) die "unknown option for enter-world: $1" ;; esac; shift; done
     log "Enter World"
     # Enter World is driven by Return, not by a click: the keyboard is deterministic here and needs no
-    # coordinates, while a click additionally needs the pointer shim (item 326/328).  Return activates
-    # the default dialog button, and keyinject_do refuses while client-inputd is not holding the
-    # seat's keyboard capability (so the keystroke cannot silently vanish).
+    # coordinates, while a click depends on the window's exact geometry.  Return activates the
+    # default dialog button, and keyinject_do refuses while client-inputd is not holding the seat's
+    # keyboard capability (so the keystroke cannot silently vanish).
     inject_key Return
     if ! wait_until 20 in_world; then
         info "Return did not enter the world yet - sending it again (keyinject, compositor-scoped)"
