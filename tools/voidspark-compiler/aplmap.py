@@ -96,6 +96,13 @@ PTR_FIELDS = {
     ("victim", "max_hp"): "victim_max_hp",
     ("group_tank", "hp_pct"): "group_tank_hp_pct",
     ("lowest_hp_on_map", "hp_pct"): "lowest_hp_on_map_hp_pct",
+    # `tank->online` / `lowest_mana_caster->online`: the pointer gate's own `UnitFor` already
+    # requires the member alive and on the bot's map (`BotRotationMgr.cpp` `TargetKind::GroupTank`
+    # / `LowestManaAlly`), so the truthiness of the gate *is* "online". Mapping the field onto the
+    # declared pointer gate keeps the comparison without inventing `_online` names the vocabulary
+    # does not declare.
+    ("group_tank", "online"): "group_tank",
+    ("lowest_mana_caster", "online"): "lowest_mana_caster",
 }
 
 # The postfix methods the family calls on a snapshot pointer.
@@ -142,8 +149,19 @@ ACTION_TARGETS = {
     "ctx.group.lowest_mana_caster": "lowest_mana_ally",
     "ctx.group.tank": "group_tank",
     "self": "self",
+    "ctx.bot.guid": "self",
     "ctx.bot.raw().guid": "self",
 }
+
+# Scalar (`C`-style) casts the family writes as calls: `int64_t(t->hp)`, `uint32_t(x)`. They are
+# identity on the value for our purposes (the DSL has one numeric domain), so they must not become
+# snapshot calls (`int64_t()` read as an accessor was a refusal). `static_cast<T>(x)` is already
+# peeled in `P.atom`.
+SCALAR_CASTS = frozenset((
+    "int8_t", "uint8_t", "int16_t", "uint16_t", "int32_t", "uint32_t", "int64_t", "uint64_t",
+    "size_t", "int8", "uint8", "int16", "uint16", "int32", "uint32", "int64", "uint64",
+    "int", "unsigned", "float", "double", "bool",
+))
 
 
 # Power indexes and other globals the family names but does not declare per translation unit.
@@ -156,6 +174,14 @@ GLOBAL_ENUMS = {
     "true": 1, "false": 0,
 }
 
+# `DispelType::Magic` and friends, as the engine's `DISPEL_*` values. The dispel gates
+# (`self_dispellable`, `target_dispellable`, `dispel_candidate`) resolve their own debuff/candidate
+# and ignore the argument entirely (BotRotationMgr.cpp `G_SelfDispellable`/`G_TargetDispellable`/
+# `G_DispelCandidate` read no args), but the DSL's atom rule needs a *number*, not the bare name
+# `magic` the qualified enum would otherwise render as. Mapping by name keeps the spelling faithful.
+DISPEL_TYPES = {"none": 0, "magic": 1, "curse": 2, "disease": 3, "poison": 4, "stealth": 5,
+                "invisibility": 6, "all": 7, "enrage": 9}
+
 
 class Refusal(Exception):
     """A construct the mapper will not translate. Carries its reason for the report."""
@@ -166,7 +192,7 @@ class Refusal(Exception):
 # --------------------------------------------------------------------------------------------
 TOKEN_RE = re.compile(r"""
       (?P<ws>\s+)
-    | (?P<num>[0-9][0-9']*(?:\.[0-9]+)?[fF]?)
+    | (?P<num>[0-9][0-9']*(?:\.[0-9]*)?[fF]?)
     | (?P<str>"(?:[^"\\]|\\.)*")
     | (?P<op>->|::|&&|\|\||<=|>=|==|!=|\+\+|--|[-+*/%<>!&|^~()\[\]{},.;=?:])
     | (?P<id>[A-Za-z_][A-Za-z_0-9]*)
@@ -248,6 +274,14 @@ class P:
         if self.peek() in ("<=", ">=", "<", ">", "==", "!="):
             op = self.next()
             right = self.add()
+            # `ptr == ObjectGuid::Empty` / `ptr != nullptr`: the DSL spells the null test as the
+            # pointer gate's own truthiness, so it must not render `victim == empty` (a name the
+            # grammar does not know).
+            def is_null(n):
+                return n == ("null",) or n == ("sym", "empty") or n == ("sym", "nullptr")
+            if op in ("==", "!=") and (is_null(left) or is_null(right)):
+                other = right if is_null(left) else left
+                return ("not", other) if op == "==" else other
             return ("cmp", op, left, right)
         return left
 
@@ -275,11 +309,27 @@ class P:
         if tok == "-":
             self.next()
             return ("neg", self.atom())
-        if tok is not None and re.fullmatch(r"[0-9][0-9']*(?:\.[0-9]+)?[fF]?", tok):
+        if tok is not None and re.fullmatch(r"[0-9][0-9']*(?:\.[0-9]*)?[fF]?", tok):
             return ("num", int(float(self.next().replace("'", "").rstrip("fF"))))
         if tok == "nullptr":
             self.next()
             return ("null",)
+        if tok == "{":
+            # A braced `std::initializer_list` argument - the family's `PickKnownAndReady(ctx,
+            # {A, B, C})` picks the first of A/B/C the bot knows and can cast. Parsed here as a
+            # constant list; an `initializer_list` helper then unrolls its `for (id : list)` at
+            # translation time (see `Walker.run`), so the picked id is known at translation time.
+            self.next()
+            items = []
+            if self.peek() != "}":
+                items.append(self.expr())
+                while self.peek() == ",":
+                    self.next()
+                    if self.peek() == "}":
+                        break
+                    items.append(self.expr())
+            self.eat("}")
+            return ("list", items)
         if tok in ("true", "false"):
             self.next()
             return ("num", 1 if tok == "true" else 0)
@@ -313,7 +363,7 @@ class P:
                 break
             path += sep + name
         if field is not None:
-            return self.field(path, field)
+            return self.arrow(path, field)
         if self.peek() == "(":
             self.next()
             args = []
@@ -344,7 +394,12 @@ class P:
         if path == "ctx":
             return ("ctxarg",)
         if "::" in path:
-            return ("sym", path.split("::")[-1].lower())
+            tail = path.split("::")[-1].lower()
+            if "DispelType" in path and tail in DISPEL_TYPES:
+                return ("num", DISPEL_TYPES[tail])
+            if "ObjectGuid" in path and tail in ("empty", "null"):
+                return ("null",)
+            return ("sym", tail)
         if path in self.consts:
             return ("num", self.consts[path])
         if path in self.aliases:
@@ -388,16 +443,63 @@ class P:
             return ("num", self.consts[base])
         raise Refusal(f"unknown field base {base!r}->{name}")
 
+    # The `AuraEntry const* a = ctx.bot.find_aura(S [, T]);` alias: its members are the declared
+    # aura gates, not the generic `<gate>_<field>` the rest of the family gets. The alias's own
+    # node carries the id (and the target-ness), so `a->remaining.count()` becomes
+    # `self_aura_remaining(S)` / `target_aura_remaining(S)` and `a->stacks` becomes
+    # `aura_stacks(S)` / `target_aura_stacks(S)` - no new gate, and no `find_aura_remaining` name
+    # the engine does not have. `arrow()` runs for every `->` member, so a non-aura alias falls
+    # through to `field()` unchanged.
+    AURA_GATES = ("find_aura", "target_aura")
+    AURA_MEMBERS = {"remaining": ("self_aura_remaining", "target_aura_remaining"),
+                    "stacks": ("aura_stacks", "target_aura_stacks")}
+
+    def arrow(self, base, name):
+        counts = self.peek() == "." and self.peek(1) == "count"
+        if counts:
+            self.next()
+            self.next()
+            self.eat("(")
+            self.eat(")")
+        node = self.aliases.get(base)
+        if (node is not None and node[0] == "gate" and node[1] in self.AURA_GATES
+                and len(node) > 2):
+            target = node[1] == "target_aura"
+            pair = self.AURA_MEMBERS.get(name)
+            if pair is None:
+                raise Refusal(f"unmapped aura member {name!r} on {base!r}")
+            if name == "remaining" and not counts:
+                raise Refusal(f"aura remaining read without .count() on {base!r}")
+            return ("gate", pair[1] if target else pair[0], [node[2][0]])
+        if counts:
+            raise Refusal(f".count() on a non-aura member {base}->{name}")
+        return self.field(base, name)
+
     def call(self, path, args):
         if path == "ctx":
             return ("ctxarg",)
         args = [a for a in args if a != ("ctxarg",)]
+        if path.rsplit("::", 1)[-1] in SCALAR_CASTS and len(args) == 1:
+            # `int64_t(t->hp)`: an identity cast, not an accessor.
+            return args[0]
         if path in self.helpers:
-            return self.helpers[path]
+            resolve = getattr(self.helpers, "resolve", None)
+            return resolve(path, args) if resolve is not None else self.helpers[path]
         if "::" in path:
-            return ("sym", path.split("::")[-1].lower())
+            tail = path.split("::")[-1].lower()
+            if "DispelType" in path and tail in DISPEL_TYPES:
+                return ("num", DISPEL_TYPES[tail])
+            return ("sym", tail)
         if path == "Rage":
             return ("gate", "power", [("num", 1)])
+        if path in ("ctx.bot.find_aura", "ctx.bot.has_aura") and len(args) >= 2:
+            # `find_aura(id, target)` / `has_aura(id, target)`: the engine's `find_aura`/`has_aura`
+            # read the bot's own aura only (they ignore any second argument), so a target-side read
+            # must become the declared `target_aura(id)` gate. The alias keeps the id, which the
+            # `->` member mapping then turns into the target-side stacks/remaining gate. Placed
+            # before the SNAPSHOT lookup, which would otherwise bind the two-argument call as a
+            # bare `find_aura(id, target)`.
+            return ("gate", "target_aura", [args[0]])
         if path in SNAPSHOT:
             gate = SNAPSHOT[path]
             return ("gate", gate, args) if args else ("gate", gate)
@@ -417,6 +519,38 @@ class P:
             raise Refusal("bare IsEmpty() with no receiver")
         raise Refusal(f"unknown snapshot call {path}()")
 
+    @staticmethod
+    def call_parts(text, consts, aliases, unit, helpers):
+        """`NAME(args)` (and nothing else) -> `(NAME, [arg nodes])`, else None.
+
+        The action path needs the *call*, not its evaluated node: a value helper's returns are
+        enumerated (`HelperMap.arms`) before any boolean folding happens.
+        """
+        try:
+            toks = tokenize(text)
+        except Refusal:
+            return None
+        p = P(toks, consts, aliases, unit, helpers)
+        if p.peek() is None or not re.fullmatch(r"[A-Za-z_]\w*", p.peek()):
+            return None
+        path = p.next()
+        if p.peek() != "(":
+            return None
+        p.next()
+        args = []
+        try:
+            if p.peek() != ")":
+                args.append(p.expr())
+                while p.peek() == ",":
+                    p.next()
+                    args.append(p.expr())
+            p.eat(")")
+        except Refusal:
+            return None
+        if p.peek() is not None:
+            return None
+        return path, [a for a in args if a != ("ctxarg",)]
+
 
 # --------------------------------------------------------------------------------------------
 # Statements -> expression. Early-return style: guards AND, `if (C) return true` ORs.
@@ -427,9 +561,34 @@ DECL_RE = re.compile(
     r"\s*(?:const)?\s*&{0,2}\s*\*{0,2})\s+(?P<name>\w+)\s*=\s*(?P<rhs>.+)$", re.S)
 FOR_HEAD_RE = re.compile(r"^for\s*\(\s*auto\s+const&\s+(?P<var>\w+)\s*:\s*(?P<container>.+?)\s*\)\s*(?P<body>.+)$", re.S)
 
+# A C++17 `if (init; cond)`: the init half may itself be a declaration, whose name the condition
+# (and the body) then read - `if (auto const* c = ctx.bot.interruptible_caster()) ...`,
+# `if (auto const* mg = ctx.group.dispel_candidate(...); mg && can_magic) ...`. The declaration's
+# pointer is bound as an alias and the effective condition is the `;`-separated one, or the
+# pointer's own truthiness when there is none.
+IF_DECL_RE = re.compile(
+    r"^(?:(?:constexpr|const|static|inline)\s+)*"
+    r"(?P<ty>[A-Za-z_][\w:]*(?:\s*<[^;{}()]*>)?(?:\s*,\s*[A-Za-z_]\w*)*"
+    r"\s*(?:const)?\s*&{0,2}\s*\*{0,2})\s+(?P<name>\w+)\s*=\s*(?P<rhs>[^;].*)$", re.S)
+
+
+def split_init(cond: str):
+    """`init; cond` -> (init, cond); a bare expression -> (None, cond); depth-aware on the `;`."""
+    depth = 0
+    for k, ch in enumerate(cond):
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+        elif ch == ";" and depth == 0:
+            return cond[:k].strip(), cond[k + 1:].strip()
+    return None, cond.strip()
+
 
 def parse_for_loop(s: str):
-    """`for (auto const& v : CONTAINER) BODY` -> (var, container, body) by matching parens."""
+    """`for (auto const& v : CONTAINER) BODY` / `for (Type v : CONTAINER) BODY` -> (var,
+    container, body) by matching parens. The element is `auto const&` throughout the family's
+    aggregate loops; `Type v` is the `initializer_list` unroll (`for (uint32 id : ids)`)."""
     if not s.startswith("for"):
         return None
     open_ = s.index("(")
@@ -441,14 +600,16 @@ def parse_for_loop(s: str):
             depth -= 1
             if depth == 0:
                 head, body = s[open_ + 1:k], s[k + 1:].strip()
-                if ":" not in head or "auto" not in head:
+                if ":" not in head:
                     return None
-                var = re.search(r"auto\s+const&\s+(\w+)", head)
+                decl, container = head.split(":", 1)
+                var = re.search(r"(\w+)\s*$", decl.strip())
                 if not var:
                     return None
-                container = head.split(":", 1)[1].strip()
-                return var.group(1), container, body
+                return var.group(1), container.strip(), body
     return None
+
+
 COUNT_INIT_RE = re.compile(r"^(?:const\s+)?(?:int|int32|size_t|uint32)\s+(?P<name>\w+)\s*=\s*0$")
 COUNT_RET_RE = re.compile(r"^return\s+(?P<var>\w+)\s*(?P<op>>=|>|==)\s*(?P<n>\d+)$")
 
@@ -473,7 +634,10 @@ def split_statements(body: str) -> list[str]:
             if buf.strip(" ;"):
                 out.append(buf.strip().rstrip(";").strip())
             buf = ""
-        if depth == 0 and ch == "}" and buf.strip():
+        # A `{...}` group at statement level (paren == 0) is one statement. A brace-init inside a
+        # call - `if (PickKnownAndReady(ctx, { A, B }) == 0) ...` - is *not*: it closes while the
+        # call's parentheses are still open, and flushing there split the condition in two.
+        if depth == 0 and paren == 0 and ch == "}" and buf.strip():
             out.append(buf.strip())
             buf = ""
         i += 1
@@ -509,6 +673,17 @@ def split_block(tail: str):
     raise Refusal(f"unbalanced block in {tail[:60]!r}")
 
 
+def unbrace(text: str):
+    """`{ body } [trailing]` -> body; a non-brace text is returned as-is (its own statements)."""
+    text = text.strip()
+    if not text.startswith("{"):
+        return text
+    inner, after = split_block(text)
+    if after:
+        raise Refusal(f"statements after a block: {after[:50]!r}")
+    return inner
+
+
 class Walker:
     """Statement-level translation: guards AND onto `running`, `return true` ORs into `out`."""
 
@@ -522,6 +697,79 @@ class Walker:
             raise Refusal(f"trailing tokens in {text.strip()[:60]!r}")
         return simplify(node)
 
+    def run_if(self, cond_raw, tail, stmts, i, running, out):
+        """One `if (...)` statement -> (running, out, next statement index).
+
+        Handles the C++17 init-statement (a declaration whose name the condition and body then
+        read) by binding the declared pointer as an alias for the duration of the branch, and
+        recurses into `else` instead of refusing a chain deeper than one - the grammar of the
+        source is fully recursive and so is the emitted predicate.
+        """
+        init, cond = split_init(cond_raw)
+        inject = {}
+        if init is not None:
+            dm = IF_DECL_RE.match(init)
+            if not dm:
+                raise Refusal(f"if init-statement is not a local binding: {init[:60]!r}")
+            inject[dm.group("name")] = self.parse(dm.group("rhs"))
+            if not cond:
+                cond = dm.group("rhs")
+        else:
+            dm = IF_DECL_RE.match(cond)
+            if dm:
+                inject[dm.group("name")] = self.parse(dm.group("rhs"))
+                cond = dm.group("rhs")
+        missing = object()
+        saved = {k: self.aliases.get(k, missing) for k in inject}
+        self.aliases.update(inject)
+        try:
+            return self._run_if(self.parse(cond), tail.strip(), stmts, i, running, out)
+        finally:
+            for k, v in saved.items():
+                if v is missing:
+                    self.aliases.pop(k, None)
+                else:
+                    self.aliases[k] = v
+
+    def _run_if(self, cnode, tail, stmts, i, running, out):
+        if tail.startswith("{"):
+            block, rest = split_block(tail)
+            if not rest and i + 1 < len(stmts) and stmts[i + 1].startswith("else"):
+                rest = stmts[i + 1]
+                i += 1
+            if rest.startswith("else"):
+                other = unbrace(rest[len("else"):].strip())
+                r1, o1 = self.run(block, ("and", running, cnode), out)
+                r2, o2 = self.run(other, ("and", running, ("not", cnode)), o1)
+                return ("or", r1, r2), o2, i + 1
+            running, out = self.run(block, ("and", running, cnode), out)
+            if rest:
+                raise Refusal(f"statements after a block: {rest[:50]!r}")
+            return running, out, i + 1
+        if tail.startswith("else"):
+            raise Refusal("else on a brace-less if")
+        if i + 1 < len(stmts) and stmts[i + 1].startswith("else"):
+            other = unbrace(stmts[i + 1][len("else"):].strip())
+            r1, o1 = self.run(tail.rstrip(";").strip(), ("and", running, cnode), out, inline=True)
+            r2, o2 = self.run(other, ("and", running, ("not", cnode)), o1)
+            return ("or", r1, r2), o2, i + 2
+        tail = tail.rstrip(";").strip()
+        if tail.startswith("return"):
+            rest = tail[len("return"):].strip()
+            rnode = self.parse(rest) if rest else ("num", 0)
+            if rnode == ("num", 0):
+                running = ("and", running, ("not", cnode))
+            else:
+                taken = ("and", running, cnode) if rnode == ("num", 1) \
+                    else ("and", running, ("and", cnode, rnode))
+                out = ("or", out, taken)
+                running = ("and", running, ("not", cnode))
+        elif tail == "":
+            running = ("and", running, cnode)
+        else:
+            raise Refusal(f"if-statement body not a return: {tail[:60]!r}")
+        return running, out, i + 1
+
     def run(self, body, running=None, out=None, inline=False):
         running = ("num", 1) if running is None else running
         out = ("num", 0) if out is None else out
@@ -534,6 +782,20 @@ class Walker:
             lp = parse_for_loop(s)
             if lp:
                 var, container, body_txt = lp
+                items = self.aliases.get(container)
+                if items is not None and items[0] == "list":
+                    # A `for (id : {A, B, C})` over a *constant* list (the family's
+                    # `initializer_list` helpers): unroll at translation time, one iteration per
+                    # element, so the picked id is a constant this compiler knows. `return id`
+                    # folds each arm into `and(cond, id)`, which is exactly `!= 0` on the OR.
+                    inner = strip_comments(body_txt).strip()
+                    for item in items[1]:
+                        elem = dict(self.aliases)
+                        elem[var] = item
+                        running, out = Walker(self.consts, elem, self.unit, self.helpers).run(
+                            inner, running, out)
+                    i += 1
+                    continue
                 if not container.startswith("ctx.bot."):
                     raise Refusal(f"loop over {container[:40]!r}")
                 raw = container[len("ctx.bot."):].strip()
@@ -567,61 +829,7 @@ class Walker:
                 continue
             if s.startswith("if"):
                 cond, tail = cond_and_tail(s)
-                cnode = self.parse(cond)
-                tail = tail.strip()
-                if tail.startswith("{"):
-                    block, rest = split_block(tail)
-                    if not rest and i + 1 < len(stmts) and stmts[i + 1].startswith("else"):
-                        rest = stmts[i + 1]
-                        i += 1
-                    if rest.startswith("else"):
-                        other = rest[len("else"):].strip()
-                        if other.startswith("{"):
-                            other, after = split_block(other)
-                            if after:
-                                raise Refusal(f"statements after else block: {after[:40]!r}")
-                        if other.startswith("else"):
-                            raise Refusal(f"else-if chain too deep: {rest[:50]!r}")
-                        r1, o1 = self.run(block, ("and", running, cnode), out)
-                        r2, o2 = self.run(other, ("and", running, ("not", cnode)), o1)
-                        running, out = ("or", r1, r2), o2
-                        i += 1
-                        continue
-                    running, out = self.run(block, ("and", running, cnode), out)
-                    if rest:
-                        raise Refusal(f"statements after a block: {rest[:50]!r}")
-                    i += 1
-                    continue
-                if tail.startswith("else"):
-                    raise Refusal("else on a brace-less if")
-                if i + 1 < len(stmts) and stmts[i + 1].startswith("else"):
-                    other = stmts[i + 1][len("else"):].strip()
-                    if other.startswith("if "):
-                        cond2, tail2 = cond_and_tail(other)
-                        c2 = self.parse(cond2)
-                        r1, o1 = self.run(tail.rstrip(";").strip(), ("and", running, cnode), out,
-                                          inline=True)
-                        r2, o2 = self.run(tail2.rstrip(";").strip(),
-                                          ("and", running, ("not", cnode), c2), o1, inline=True)
-                        running, out = ("or", r1, r2), o2
-                        i += 2
-                        continue
-                tail = tail.rstrip(";").strip()
-                if tail.startswith("return"):
-                    rest = tail[len("return"):].strip()
-                    rnode = self.parse(rest) if rest else ("num", 0)
-                    if rnode == ("num", 0):
-                        running = ("and", running, ("not", cnode))
-                    else:
-                        taken = ("and", running, cnode) if rnode == ("num", 1) \
-                            else ("and", running, ("and", cnode, rnode))
-                        out = ("or", out, taken)
-                        running = ("and", running, ("not", cnode))
-                elif tail == "":
-                    running = ("and", running, cnode)
-                else:
-                    raise Refusal(f"if-statement body not a return: {tail[:60]!r}")
-                i += 1
+                running, out, i = self.run_if(cond, tail, stmts, i, running, out)
                 continue
             if s.startswith("return"):
                 rest = s[len("return"):].strip().rstrip(";").strip()
@@ -638,10 +846,123 @@ class Walker:
         running, out = self.run(body)
         return simplify(("or", out, running))
 
+    # -----------------------------------------------------------------------------------------
+    # The *value* view of the same walk: one `(guard, value)` per `return`, kept separate instead
+    # of ORed into a boolean. This is what a picked spell id / selected pointer needs - the
+    # caller emits one DSL rule per arm, guarded by that arm (and the negations of the earlier
+    # ones), which is exactly first-match-wins. `None` (not enumerable) is never guessed.
+    # -----------------------------------------------------------------------------------------
+    def arms(self, body):
+        stmts = split_statements(strip_comments(body))
+        out, running, i = [], ("num", 1), 0
+        while i < len(stmts):
+            s = stmts[i]
+            lp = parse_for_loop(s)
+            if lp:
+                var, container, body_txt = lp
+                items = self.aliases.get(container)
+                if items is None or items[0] != "list":
+                    raise Refusal(f"arms: loop over {container[:40]!r}")
+                for item in items[1]:
+                    elem = dict(self.aliases)
+                    elem[var] = item
+                    for g, v in Walker(self.consts, elem, self.unit, self.helpers).arms(body_txt):
+                        out.append((simplify(("and", running, g)), v))
+                i += 1
+                continue
+            if s.startswith(("if", "return", "for", "while", "switch")) is False and DECL_RE.match(s):
+                dm = DECL_RE.match(s)
+                self.aliases[dm.group("name")] = self.parse(dm.group("rhs"))
+                i += 1
+                continue
+            if s.startswith("return"):
+                rest = s[len("return"):].strip().rstrip(";").strip()
+                out.append((running, self.parse(rest) if rest else ("num", 0)))
+                running = ("num", 0)
+                i += 1
+                continue
+            if not s.startswith("if"):
+                raise Refusal(f"arms: unhandled statement {s[:60]!r}")
+            cond_raw, tail = cond_and_tail(s)
+            init, cond = split_init(cond_raw)
+            inject = {}
+            if init is not None:
+                dm = IF_DECL_RE.match(init)
+                if not dm:
+                    raise Refusal(f"arms: if init-statement is not a local binding: {init[:60]!r}")
+                inject[dm.group("name")] = self.parse(dm.group("rhs"))
+                cond = cond or dm.group("rhs")
+            else:
+                dm = IF_DECL_RE.match(cond)
+                if dm:
+                    inject[dm.group("name")] = self.parse(dm.group("rhs"))
+                    cond = dm.group("rhs")
+            missing = object()
+            saved = {k: self.aliases.get(k, missing) for k in inject}
+            self.aliases.update(inject)
+            try:
+                cnode = self.parse(cond)
+                tail = tail.strip()
+                if tail.startswith("{"):
+                    block, rest = split_block(tail)
+                    if not rest and i + 1 < len(stmts) and stmts[i + 1].startswith("else"):
+                        rest = stmts[i + 1]
+                        i += 1
+                    if rest.startswith("else"):
+                        other = unbrace(rest[len("else"):].strip())
+                        for g, v in Walker(self.consts, dict(self.aliases), self.unit,
+                                           self.helpers).arms(block):
+                            out.append((simplify(("and", running, ("and", cnode, g))), v))
+                        for g, v in Walker(self.consts, dict(self.aliases), self.unit,
+                                           self.helpers).arms(other):
+                            out.append((simplify(("and", running, ("and", ("not", cnode), g))), v))
+                        running = ("num", 0)
+                        i += 1
+                        continue
+                    for g, v in Walker(self.consts, dict(self.aliases), self.unit,
+                                       self.helpers).arms(block):
+                        out.append((simplify(("and", running, ("and", cnode, g))), v))
+                    running = simplify(("and", running, ("not", cnode)))
+                    i += 1
+                    continue
+                if tail.startswith("else"):
+                    raise Refusal("arms: else on a brace-less if")
+                tail = tail.rstrip(";").strip()
+                if not tail.startswith("return"):
+                    raise Refusal(f"arms: if-statement body not a return: {tail[:60]!r}")
+                rest = tail[len("return"):].strip()
+                out.append((simplify(("and", running, cnode)), self.parse(rest) if rest else ("num", 0)))
+                running = simplify(("and", running, ("not", cnode)))
+                i += 1
+            finally:
+                for k, v in saved.items():
+                    if v is missing:
+                        self.aliases.pop(k, None)
+                    else:
+                        self.aliases[k] = v
+        return out
+
 
 def translate_body(body: str, consts: dict, aliases: dict, unit: str, helpers=None):
     """Guards-AND / early-return-true-ORs translation of one predicate body."""
     return Walker(consts, dict(aliases), unit, helpers if helpers is not None else {}).result(body)
+
+
+def value_arms(text, consts, aliases, unit, helpers):
+    """A *value* helper call written as `text` -> `[(guard, value)]`, or None.
+
+    None means "not a value-helper call, or its returns cannot all be enumerated"; the caller then
+    falls back to the single-action translation (or refuses) - never a guess.
+    """
+    if helpers is None:
+        return None
+    parts = P.call_parts(text, consts, aliases, unit, helpers)
+    if parts is None:
+        return None
+    getter = getattr(helpers, "arms", None)
+    if getter is None:
+        return None
+    return getter(parts[0], parts[1])
 
 
 def translate_loop(inner: str, consts, aliases, unit, helpers):
@@ -761,6 +1082,13 @@ def collect_gates(node, out: set):
 # Actions.
 # --------------------------------------------------------------------------------------------
 ACTION_RE = re.compile(r"e\s*\.\s*(cast_at|cast|pet_cast|start_attack)\s*\((.*)\)\s*$", re.S)
+
+# The family's ground-target idiom: `float bx, by, bz; ctx.bot.position(bx, by, bz);
+# e.cast_at(S, bx, by, bz);` casts at the bot's own position, which the DSL spells `cast_at S at
+# self` (the engine's `self` target resolves to the bot, and a position-form cast on it places the
+# spell where the bot stands).
+POS_DECL_RE = re.compile(r"^(?:float|double)\s+(\w+)\s*,\s*(\w+)\s*,\s*(\w+)$")
+POS_SET_RE = re.compile(r"^ctx\s*\.\s*bot\s*\.\s*position\s*\(\s*(\w+)\s*,\s*(\w+)\s*,\s*(\w+)\s*\)$")
 
 
 CHAIN_TOKENS = {"victim": "victim", "current_target": "current_target", "target": "victim",
@@ -898,6 +1226,7 @@ def translate_action(body: str, consts: dict, aliases: dict, unit: str, helpers=
     if not stmts:
         raise Refusal("empty action body")
     aliases = dict(aliases)
+    pos_args = []
     chain = target_chain(stmts, unit)
     if chain:
         return chain
@@ -910,6 +1239,13 @@ def translate_action(body: str, consts: dict, aliases: dict, unit: str, helpers=
         if dm and not st.startswith(("if", "for", "return", "while")):
             aliases[dm.group("name")] = P(tokenize(dm.group("rhs")), consts, aliases, unit,
                                           helpers).expr()
+            continue
+        pm = POS_DECL_RE.match(st)
+        if pm:
+            pos_args = list(pm.groups())
+            continue
+        ps = POS_SET_RE.match(st)
+        if ps and list(ps.groups()) == pos_args:
             continue
         raise Refusal(f"action statement is not a local binding: {st[:60]!r}")
     body = stmts[-1].strip()
@@ -935,6 +1271,8 @@ def translate_action(body: str, consts: dict, aliases: dict, unit: str, helpers=
     spell = P(tokenize(args[0]), consts, aliases, unit, helpers).expr()
     if spell[0] != "num":
         raise Refusal(f"spell argument not a constant: {args[0]!r}")
+    if verb == "cast_at" and pos_args and args[1:] == pos_args:
+        return f"cast_at {spell[1]} at self"
     target = ""
     if len(args) > 1:
         rawkey = re.sub(r"\s+", "", args[1])
@@ -952,13 +1290,88 @@ def translate_action(body: str, consts: dict, aliases: dict, unit: str, helpers=
             except Refusal:
                 node = None
             if node and node[0] == "gate":
-                name = node[1][:-5] if node[1].endswith("_guid") else node[1]
+                # A `cast_at` position argument (`c->x`) resolves to the *field* gate
+                # (`kick_target_x`); the DSL target is its owner, so the axis suffix comes off
+                # (as `two_arm_action` already does for the two-arm form) before the lookup.
+                name = re.sub(r"_(x|y|z)$", "", node[1])
+                name = name[:-5] if name.endswith("_guid") else name
                 target = TARGET_ALIASES.get(name, name)
             elif node is not None and node[0] == "sym":
                 target = node[1]
             else:
                 raise Refusal(f"unknown cast target {args[1]!r}")
+    if verb == "cast_at":
+        # The grammar's `cast_at <id> at <target>`: a resolved position's *owner* is the target.
+        if not target:
+            raise Refusal(f"cast_at target not resolvable: {args[1:]!r}")
+        return f"cast_at {spell[1]} at {target}"
     return f"{verb} {spell[1]}" + (f" {target}" if target else "")
+
+
+def translate_action_arms(body: str, consts: dict, aliases: dict, unit: str, helpers=None):
+    """One source action -> `[(guard_or_None, action_string)]`, in source order.
+
+    A *picked* action - the spell id or the target comes from a value helper (`BestShadowstepSpell`,
+    `PickKnownAndReady`, `PickHamstringTarget`, `PickHammerOfJusticeTarget`, ...) - is emitted as
+    one DSL rule per return branch of that helper, the branch's own guard conjuncted with the rule's
+    predicate and the negations of the earlier branches. That is exactly the source's
+    first-match-wins pick. A helper whose returns cannot all be enumerated refuses the action
+    (`value_arms` -> None), never guesses. An ordinary action yields one arm with `guard=None`.
+    """
+    helpers = helpers if helpers is not None else {}
+    stmts = split_statements(strip_comments(body))
+    if not stmts:
+        raise Refusal("empty action body")
+    aliases = dict(aliases)
+    sel = None
+    i = 0
+    while i < len(stmts) - 1:
+        st = stmts[i]
+        if st.startswith(("if", "for", "return", "while", "switch")):
+            break
+        dm = DECL_RE.match(st)
+        if not dm:
+            break
+        arms = value_arms(dm.group("rhs"), consts, aliases, unit, helpers)
+        if arms is not None:
+            sel = (dm.group("name"), arms)
+        else:
+            aliases[dm.group("name")] = P(tokenize(dm.group("rhs")), consts, aliases, unit,
+                                          helpers).expr()
+        i += 1
+    tail = " ".join(stmts[i:]).strip()
+    # `if (auto const* t = H(...)) e.cast(S, t->guid);` - one arm per H branch, target per arm.
+    m = re.match(r"^if\s*\(\s*auto\s+const\s*\*\s*(\w+)\s*=\s*(.+?)\s*\)\s*(e\s*\..*)$", tail, re.S)
+    if m:
+        arms = value_arms(m.group(2), consts, aliases, unit, helpers)
+        if arms is None:
+            return [(None, translate_action(body, consts, aliases, unit, helpers))]
+        out = []
+        for guard, value in arms:
+            if guard == ("num", 0):
+                continue
+            a2 = dict(aliases)
+            a2[m.group(1)] = value
+            out.append((guard, translate_action(m.group(3).strip(), consts, a2, unit, helpers)))
+        if not out:
+            raise Refusal(f"picked action has no live branch: {body[:70]!r}")
+        return out
+    # `id = H(...); if (id) e.cast(id, T);` (also `if (id != 0)`).
+    if sel is not None:
+        m2 = re.match(r"^if\s*\(\s*(\w+)\s*(?:!=\s*0\s*)?\)\s*(e\s*\..*)$", tail, re.S)
+        if not (m2 and m2.group(1) == sel[0]):
+            raise Refusal(f"action body not an emitter verb: {tail[:70]!r}")
+        out = []
+        for guard, value in sel[1]:
+            if guard == ("num", 0) or value == ("num", 0):
+                continue
+            a2 = dict(aliases)
+            a2[sel[0]] = value
+            out.append((guard, translate_action(m2.group(2).strip(), consts, a2, unit, helpers)))
+        if not out:
+            raise Refusal(f"picked action has no live branch: {body[:70]!r}")
+        return out
+    return [(None, translate_action(body, consts, aliases, unit, helpers))]
 
 
 def split_args(raw: str) -> list[str]:

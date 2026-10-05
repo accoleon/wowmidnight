@@ -102,22 +102,39 @@ by grep (AGENTS.md's mining trap). Each `Apl_*.cpp` is a file-static
    copy ids — a TSV built from the DB2's own record list lacks them and **publishes 0 of 52 specs**
    (231 of 510 emitted ids read as unknown). Through `dev-tools/wowdb2`'s `by_id` the run reproduces
    the numbers below exactly.
-   Measured on the family: **39 spec units, 1 086 rules seen (the inventory's own total - the two
-   agree), 771 mapped / 315 refused**; the template `Apl_Warrior_Protection` maps **all 31** rules
-   and is the one spec published. (`CLASS_DEATH_KNIGHT`/`CLASS_DEMON_HUNTER` are spelled with an
+   Measured on the family (2026-10-04): **39 spec units, 1 086 source rules seen (the inventory's own
+   total - the two agree), 774 mapped / 302 hard-refused / 10 harmless**; the mapped source rules
+   emit **786 DSL rules**, because a *picked* action (its spell id or target comes from a value
+   helper) is split into one rule per return branch. The template `Apl_Warrior_Protection` maps
+   **all 31** rules and is the one spec published. (A *harmless* rule is one whose only spell id is
+   absent from this build - dead weight the ladder may drop - so it neither blocks its spec nor
+   counts as a refusal.) (`CLASS_DEATH_KNIGHT`/`CLASS_DEMON_HUNTER` are spelled with an
    underscore where the other eleven are not - five spec units were silently absent from the report
    until the class lookup normalised that.) The id validator reproduces the mine's own claim
    (401150, the bogus Avatar id, is absent) and finds **five more ids absent from 69933**
    (121411, 152173, 152262, 196937, 203538 — each confirmed by the server's own `.lookup spell id`
    answering `No spells found!`), which is exactly the drift answer 5 anticipated.
-3. **The policy per spec** — a **new** migration keying the strategy row by `(name, spec_id)` with a
+3. **`--publish [DIR]`** — *built 2026-10-04*: after `--dsl`, write each **clean** spec into the
+   committed tree (default `bot_rotations_dsl/voidspark`) as `<spec>_<slug>.dsl` - the row file
+   `compile_dsl.py` reads. The header is the family's policy (`strategy voidspark`, `spec <id>`,
+   a one-line `comment`, `hold_tank_swing 0`, `wait_for_attack_ms 0`, `out_of_melee_ladder 1`),
+   then a provenance comment block, then the ladder (one rule per line). The slug mirrors
+   `bot_rotations_dsl/native/<spec>_<slug>.dsl` when that exists (spec 73 → `protection`), else the
+   APL identifier lowercased (`Apl_Warrior_Arms` → `warrior_arms`). Two safety rules: **every file
+   is validated before any is written** (`dslcheck.parse_document` plus `compile_dsl.py`'s
+   name/dir agreement - the `strategy` directive is the directory, the filename's leading number is
+   the `spec`; any problem aborts *all* writes and is printed instead), and a destination that
+   exists and differs is **never overwritten** - the new text lands beside it as
+   `<dest>.reimport`. With the family as it stands the only published spec is 73, whose committed
+   row is hand-tuned, so `--publish` writes `73_protection.dsl.reimport` and reports it.
+4. **The policy per spec** — a **new** migration keying the strategy row by `(name, spec_id)` with a
    **spec-0 “any” row** and the `spec → 0 → refuse` fallback (answer 2); an *edit* to an applied
    migration never re-runs, so this cannot be bolted onto an existing file. It creates
    `bot_rotation_strategies` — the DDL and the resolution rule are in **The target row** above.
-4. **The C++ evaluator** (item 267) — the recursive-descent parser over the grammar above plus one
+5. **The C++ evaluator** (item 267) — the recursive-descent parser over the grammar above plus one
    predicate per gate, and the per-spec `bot_strategy` resolution. A slice job: the DSL is the frozen
    interface, and it ships with this tool's refusal report as its specification.
-5. **Fidelity review and the A/B** — regenerate Protection from `Apl_Warrior_Protection.cpp`, diff it
+6. **Fidelity review and the A/B** — regenerate Protection from `Apl_Warrior_Protection.cpp`, diff it
    against our 24 live `voidspark` rows (the 6 documented drops must appear as explicit refusals, the
    4 silent re-expressions as diffs), then A/B native-vs-voidspark with the metrics logger
    (patches 0255-0257). **Item 221's earlier A/B is confounded, not established**: its null verdict
@@ -156,16 +173,67 @@ an unknown action, target, gate, symbol or quantifier set is a refusal, so a typ
 `bot_rotation_strategies` row (`--check-engine` re-reads the engine's own tables and reports any name
 where this parser and `BotRotationMgr.cpp` disagree).
 
-## Refusal classes still open (measured 2026-09-30)
+## Refusal classes still open (measured 2026-10-04)
 
-| class | rules | what it needs |
-|---|---|---|
-| parameterised helper predicates (`TargetExecuteRange(ctx, 35)`, 76×) | 76 | inline the helper at the call site with its arguments substituted |
-| two-arm actions (`if (v) e.cast_at(S, v->pos); else e.cast(S, victim)`) | 34 | a DSL decision (see the round's digest) |
-| struct locals (`HealTarget t{ ctx.bot.raw().guid, … }`, 39×) | 39 | named-field binding for the family's local structs |
-| `Duration::count()` on an aura (`a->remaining.count() <= 4500`, 31×) | 31 | an aura-remaining gate in seconds |
-| the `AlwaysInCombat -> DoAutoAttack` target-resolution chain | 19 | a DSL decision (see the round's digest) |
-| brace/array initialisers, `else if` chains deeper than one, action bodies that mutate a target | rest | per-rule refusal, reported |
+The table is read straight out of `build/voidspark/refusals.md` (every refused rule carries its
+reason last). **Mapper-side** is this tool's to close; **vocabulary** needs a token, gate or target
+`dsl_vocab.py`/`dslcheck.py` do not declare and stays refused under item 266's scope rule.
+
+| class | rules | side | what it needs |
+|---|---|---|---|
+| value helper that `return`s through a branch (`PickOffTargetCC()`, `PickHealTarget()`, `WoundedFriendCount()`, `KnownSoulstone()`) | 157 | mapper-side (blocked) | a **value** context: the DSL has no expression naming a picked spell id, pointer or count, so folding the helper's early returns into `and`/`or` would rewrite `K() != 0` as `(knows(a) and 200) != 0`. The helper bodies are the blocker (a heal/CC target picker walks a set, a count loops); a real fix needs a value-passing form (or the caller splitting the branch). |
+| rendered DSL, undeclared **name** (a gate) | 43 | **vocabulary** | gates for `<group_tank｜lowest_mana_caster>_hp`/`_max_hp`/`_guid`, `is_casting`, `cd_remaining`, `movement`, `is_harmful`, `is_in_instance`, `group_has_mechanic`, `interruptible_caster_guid`, the hunter/pet family (`pet_guid`, `pet_hp_pct`, `find_pet_aura`, `pet_can_bloodlust`, `melee_attackers_within`), self `max_hp`, `lowest_hp_on_map_role` |
+| rendered DSL, undeclared action **target** | 26 | **vocabulary** | action targets for the declared gates `dead_member`/`dead_member_priority`/`enemy_without_my_aura` (the gates exist, the grammar has no target token that spells them) |
+| undeclared snapshot call (`ctx.bot.pet_guid()`, `ctx.bot.max_hp()`, `is_in_instance()`, `melee_attackers_within()`, `group_has_mechanic()`, …) | 24 | **out of scope** | item 266 fixes what the *existing* vocabulary covers; these are new demand and stay refused |
+| action/predicate statement shapes (`if (auto const* c = …) { … }`, `if (id) e.cast(id, …)` after a picked id, a `for (m : *members)` body) | 18 | mapper-side | more statement-level translation (the picked-id action wants the per-candidate split) |
+| empty action body (`DoNothing`) | 15 | mapper-side | the trailing idle rule - the ladder has no `noop` step (an emptied `when` would be a rule that always fires nothing) |
+| undeclared member on `ctx.bot.raw()` (`movement`) | 5 | **vocabulary** | a raw-member gate |
+| brace/array initialiser (`*arr`, `arr[i]`) | 5 | mapper-side | pointer/array element reads (`DoHarpoon`, `DoCleanseSpirit`) |
+| aggregate loop over an unsupported set (`for (auto const& m : *members)`) | 5 | **vocabulary** | a party-member quantifier set - the engine's `SETS[]` has `attackers`/`own_auras`/… but no member set (`group_members` is only a count gate) |
+| spell argument not a constant (`sid`) | 2 | mapper-side (per rule) | the action's id comes from a variable the mapper will not fold |
+| trailing tokens / cast target the grammar has no token for | 2 | mapper-side | per-rule (a ternary target selector; a stray token) |
+
+The classes the first pass *expected* are **not** in the measured histogram, because they were
+closed (or measured differently) in this pass:
+
+* helper call-arguments bind at the call site (`HelperMap.resolve` binds the caller's
+  expression/constant into the helper's parameters, so `TargetExecuteRange(ctx, 35)` and friends
+  inline correctly);
+* an aura alias's `.count()` reads map to the declared `self_aura_remaining`/`target_aura_remaining`
+  (`P.arrow`; the family's `.count()` is seconds, the gate is milliseconds, so the compared constant
+  is scaled ×1000);
+* a braced `std::initializer_list` argument (`PickKnownAndReady(ctx, {A, B, C})`) is parsed as a
+  constant list and the helper's `for (id : ids)` is unrolled at translation time (`P.atom`'s `{`,
+  `Walker.run`'s list branch), so the *predicate* side of every Paladin `PickKnownAndReady` rule
+  maps. What is left of those rules is the action, which re-picks the id (`if (id) e.cast(id, …)`)
+  and needs the per-candidate split;
+* the **two-arm action** (`if (auto const* v = P) e.cast_at(S, …); else e.cast(S, T);`) no longer
+  blocks its rule: `translate_action_arms` emits **one guarded DSL rule per arm** (arm 1 keeps the
+  rule's own predicate *and* the arm guard, arm 2 its negation), which is sound because the DSL
+  ladder is first-match-wins; the same mechanism splits a *picked-id* action (a local bound to a
+  dispatched helper) into one rule per return branch;
+* `AlwaysInCombat -> DoAutoAttack` **does** cross a shared header: the helpers live in
+  `Apl_Baseline_Common.h`, `ApHealHelpers.h`, `ApDispelHelpers.h`, `ApCrowdControl.h`, which
+  `shared_tables` parses into one table (`iter_functions` now tolerates a leading `[[nodiscard]]`,
+  without which `ApInPvp`/`CanBeCCd`/`PickOffTargetCC` were invisible and surfaced as "unknown
+  snapshot call ApInPvp()"); the chain shape itself is `target_chain`;
+* `else if` chains are handled recursively by `Walker.run_if`, any depth;
+* the struct-local initialisers (`HealTarget t{ … }`, `ObjectGuid const a[2] = {…}`) and the
+  `int64_t(…)` cast are understood by the decl/`P.atom` paths;
+* a `ctx.bot.guid()` cast target reads as `self`, `ObjectGuid::Empty`/`nullptr` as the pointer gate's
+  own truthiness (`P.cmp`), and `cause -> interruptible` is in `TARGET_ALIASES`.
+
+### What the next (vocabulary) step needs
+
+Read the 302 hard refusals as two asks the mapper cannot supply; everything else in the histogram is
+statement translation or the value-helper context above. The **18 gate names** asked for, deduped
+across the whole family: `cd_remaining`, `find_pet_aura`, `group_has_mechanic`, `group_tank_guid`,
+`group_tank_hp`, `group_tank_max_hp`, `interruptible_caster_guid`, `is_casting`, `is_harmful`,
+`is_in_instance`, `lowest_hp_on_map_role`, `lowest_mana_caster_hp`, `max_hp` (the bot's own),
+`melee_attackers_within`, `movement`, `pet_can_bloodlust`, `pet_guid`, `pet_hp_pct`. The **3 action
+targets** the grammar must spell for gates it *already declares*: `dead_member`,
+`dead_member_priority`, `enemy_without_my_aura`. The **1 set**: a party-member set (above). No
+refusal names an undeclared verb or an undeclared element field.
 
 Usage:
 
@@ -173,6 +241,10 @@ Usage:
 compile_voidspark.py --inventory                                      # the family, no files written
 compile_voidspark.py --dump-spell-names build/voidspark/ids.tsv       # the id oracle (by_id)
 compile_voidspark.py --dsl --spell-names build/voidspark/ids.tsv [--out build/voidspark]
+compile_voidspark.py --dsl --spell-names build/voidspark/ids.tsv --publish [DIR]
 ```
 
 `--dbc <dir>` overrides the DB2 directory for `--dump-spell-names` (default `data/dbc/enUS`).
+`--publish` takes an optional directory (default `bot_rotations_dsl/voidspark`); it is the
+committed-tree writer described in **Stages** above, and it refuses (writing nothing) if any file
+it would write fails `dslcheck.py`.

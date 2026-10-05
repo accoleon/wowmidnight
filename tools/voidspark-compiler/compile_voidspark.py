@@ -29,12 +29,18 @@ Usage:
     compile_voidspark.py --inventory                            # the family: files, rules, verbs
     compile_voidspark.py --dump-spell-names build/vs-ids.tsv    # the id oracle (see below)
     compile_voidspark.py --dsl --spell-names build/vs-ids.tsv --out build/voidspark
+    compile_voidspark.py --dsl --spell-names build/vs-ids.tsv --publish   # + the committed tree
 
 The id oracle is the **server's** spell data, which is the client's `SpellName` DB2 *including the
 WDC5 copy table*: 974 (Earth Shield), 23922 (Shield Slam) and 12294 (Mortal Strike) exist only as
 copy ids, so a TSV built from the DB2's own record list alone is missing them and refuses all 52
 specs for unknown ids. `--dump-spell-names` reads through `dev-tools/wowdb2`'s `by_id` (414 004
 ids) and is the only supported producer of the file item 264's answer 5 validates against.
+
+`--publish` turns the `--dsl` drafts into committed rows: one
+`bot_rotations_dsl/voidspark/<spec>_<slug>.dsl` per clean spec, with the header directives
+`compile_dsl.py` reads. It validates every file *before* writing any (never a half-written tree) and
+never overwrites a differing row - the new text lands beside it as `<dest>.reimport`.
 """
 
 from __future__ import annotations
@@ -52,7 +58,8 @@ REPO = str(repo_root())
 add_sys_path(os.path.join("tools", "rotation-dsl"))
 import dslcheck  # noqa: E402  (the reference parser: the emitted text must be covered by its grammar)
 sys.path.insert(0, _HERE)
-from aplmap import (Refusal, collect_gates, render, split_args, strip_comments, translate_action, translate_body)  # noqa: E402
+from aplmap import (Refusal, Walker, collect_gates, render, simplify, split_args, strip_comments,  # noqa: E402
+                    translate_action, translate_action_arms, translate_body)
 DEFAULT_PATCH = os.path.join(
     REPO, "third-party-cores", "Voidspark", "patches",
     "0001-Port-Playerbot-V2-to-TrinityCore-12.1.0.69404.patch",
@@ -63,6 +70,19 @@ DEFAULT_PATCH = os.path.join(
 # anything else cannot be expressed as one of our steps.
 EMITTER_VERBS = ("cast_at", "cast", "start_attack", "pet_cast")
 VERB_RE = re.compile(r"\b(" + "|".join(EMITTER_VERBS) + r")\s*\(")
+
+# The spell ids the family names that build 69933 does not carry (verified against the client's
+# `SpellName` DB2 by `--dump-spell-names`): a `knows(id)` gate for any of them is false and the
+# matching cast can never happen, so a rule refused for one is dead, not unmappable. The names are
+# hard-coded so the refusal report does not depend on the client data being present at run time.
+HARMLESS_SPELL_NAMES = {
+    121411: "Crimson Tempest",
+    152173: "Serenity",
+    152262: "Seraphim",
+    196937: "Ghostly Strike",
+    203538: "Blessing of Kings",
+    205385: "Shadow Crash",
+}
 
 APL_FILE_RE = re.compile(r"^[+ ]*\+\+\+ b/(?P<path>\S+)")
 RULE_ARRAY_RE = re.compile(
@@ -152,7 +172,10 @@ def inventory(files):
 # item 264, user-decided): a spec is published only when every rule translated.
 # ---------------------------------------------------------------------------------------------
 FUNC_HEAD_RE = re.compile(
-    r"(?:^|\n)(?:(?:static|inline)\s+)*"
+    # A leading attribute (`[[nodiscard]]` in the shared `ApCrowdControl.h`) must not hide the
+    # definition: without this the header-only `ApInPvp`/`CanBeCCd`/`PickOffTargetCC` were
+    # invisible to the shared table and surfaced as "unknown snapshot call ApInPvp()".
+    r"(?:^|\n)(?:(?:\[\[[^\]]*\]\]|static|inline|constexpr)\s+)*"
     r"(?P<ret>[A-Za-z_][\w:]*(?:\s*<[^;{}()]*>)?(?:\s+const)?\s*\*{0,2})\s+"
     r"(?P<name>\w+)\s*\(([^()]*)\)\s*\{")
 CONST_RE = re.compile(r"constexpr\s+[A-Za-z_][\w:]*\s+(\w+)\s*=\s*([0-9']+)\s*;")
@@ -160,7 +183,7 @@ REGISTER_ROT_RE = re.compile(r"RegisterRotation\s*\(\s*(CLASS_\w+)\s*,\s*(\w+)\s
 
 
 def iter_functions(text):
-    """{name: body} for every function whose body is brace-matched (the family's own layout)."""
+    """{name: (return type, params, body)} for every brace-matched function in the unit."""
     out = {}
     for m in FUNC_HEAD_RE.finditer(text):
         i, depth, j = m.end(), 1, m.end()
@@ -172,45 +195,145 @@ def iter_functions(text):
             j += 1
         if depth:
             continue
-        out[m.group("name")] = (m.group(3), text[i:j - 1])
+        out[m.group("name")] = (m.group("ret").strip(), m.group(3), text[i:j - 1])
     return out
 
 class HelperMap(dict):
-    """Lazy, memoised, cycle-guarded translation of the unit's own `bool Helper(ctx)` functions."""
+    """Lazy, memoised, cycle-guarded translation of the unit's own `bool Helper(ctx)` functions.
+
+    A call is inlined *with its arguments bound*: `WoundedFriendCount(ctx, 50)` translates the
+    helper's body with `below_pct = 50`, not with the definition's own default. A numeric argument
+    binds into `consts` (so it folds like any other constant), anything else into `aliases` (so a
+    helper passing a caller's expression through composes). A helper whose return type is not
+    `bool` is a *value* - a picked spell id, a pointer, a count - not a predicate: inlining it as
+    a boolean would render a rule like `ready((knows(A) or knows(B)))` that compares a selection
+    to a number, so it is refused instead.
+    """
 
     def __init__(self, funcs, consts, unit):
         super().__init__()
         self.funcs, self.consts, self.unit, self.busy = funcs, consts, unit, set()
+        self.cache = {}
 
     def __contains__(self, key):
         return key in self.funcs
 
     def __getitem__(self, key):
-        if dict.__contains__(self, key):
-            return dict.__getitem__(self, key)
+        return self.resolve(key, [])
+
+    def resolve(self, key, args):
+        # `repr` (not `render`): a braced `initializer_list` argument is a `("list", [...])` node
+        # no expression renderer knows, and the cache key only has to be stable within the run.
+        sig = (key, tuple(repr(a) for a in args))
+        if sig in self.cache:
+            return self.cache[sig]
         if key in self.busy:
             raise Refusal(f"helper {key}() recurses")
+        ret, params, body = self.funcs[key]
+        is_bool = ret.replace("inline ", "").replace("static ", "").strip() == "bool"
+        # An `initializer_list` helper (`PickKnownAndReady(ctx, {A, B, C})`) is the one non-bool
+        # helper that inlines soundly: the braced list is constant and the body's
+        # `for (id : ids) if (knows(id) && ready(id)) return id;` unrolls to a pure OR chain (see
+        # `aplmap.Walker.run`), so `PickKnownAndReady(...) != 0` renders the right predicate. Used
+        # as a *value* (`e.cast(sid)`) it still refuses - a spell id is not a constant then.
+        if not is_bool and "initializer_list" not in params:
+            # A *value* helper (a picked id, a count, a resource) inlines soundly only when its
+            # body is one expression: the early-return machinery folds a multi-`return` body into
+            # boolean `and`/`or`, which the DSL evaluates as 0/1, so `PickKnown(...)` would render
+            # `ready((knows(a) and 200) or ...)` - the id is gone. One `return`, no branch keyword,
+            # and the body is a plain value expression (`Rage(ctx)` -> `power(1)`).
+            plain = strip_comments(body)
+            if len(TRUE_RETURN_RE.findall(plain)) != 1 or re.search(r"\b(if|for|while|switch)\b", plain):
+                raise Refusal(f"helper {key}() returns {ret} through a branch (a value, not a "
+                              f"predicate, and not a single expression)")
         self.busy.add(key)
         try:
-            params, body = self.funcs[key]
-            consts = dict(self.consts)
-            for prm in split_args(params):
+            consts, aliases = self.bind(params, args)
+            node = translate_body(body, consts, aliases, self.unit, self)
+        finally:
+            self.busy.discard(key)
+        self.cache[sig] = node
+        if not args:
+            dict.__setitem__(self, key, node)
+        return node
+
+    def bind(self, params, args):
+        """A helper call's `(consts, aliases)`: the call site's arguments bound into the helper's
+        parameters (numeric -> constant, anything else -> alias, `ctx` dropped), falling back to
+        the definition's own default when the caller omits one."""
+        consts = dict(self.consts)
+        aliases = {}
+        passed = list(args)
+        ctxarg = ("ctxarg",)
+        for prm in split_args(params):
+            prm = prm.strip()
+            if not prm:
+                continue
+            pname = prm.split("=")[0].strip().split()[-1]
+            if pname == "ctx":
+                continue
+            if not passed:
                 if "=" in prm:
-                    pname = prm.split("=")[0].strip().split()[-1]
                     try:
                         consts[pname] = int(prm.split("=", 1)[1].strip().rstrip("uU"))
                     except ValueError:
                         pass
-            node = translate_body(body, consts, {}, self.unit, self)
+                continue
+            node = passed.pop(0)
+            if node == ctxarg:
+                continue
+            if node[0] == "num":
+                consts[pname] = node[1]
+            else:
+                aliases[pname] = node
+        return consts, aliases
+
+    def arms(self, key, args):
+        """A *value* helper's `(guard, value)` arms, or None when they cannot be enumerated.
+
+        This is the action side of the same walk `resolve` does for predicates: `PickKnownAndReady`,
+        `BestShadowstepSpell`, `PickHamstringTarget`, `PickHammerOfJusticeTarget`, ... Each arm is
+        one return with its guard; the caller emits one DSL rule per arm. A bool helper is never a
+        value (None), and a body the walker cannot reduce also refuses (None) - never a guess.
+        """
+        if key not in self.funcs:
+            return None
+        ret, params, body = self.funcs[key]
+        if ret.replace("inline ", "").replace("static ", "").strip() == "bool":
+            return None
+        if key in self.busy:
+            return None
+        consts, aliases = self.bind(params, args)
+        self.busy.add(key)
+        try:
+            return Walker(consts, aliases, self.unit, self).arms(body)
+        except Refusal:
+            return None
         finally:
             self.busy.discard(key)
-        dict.__setitem__(self, key, node)
-        return node
 
 
 def unit_tables(text):
     consts = {m.group(1): int(m.group(2).replace("'", "")) for m in CONST_RE.finditer(text)}
     return consts, iter_functions(text)
+
+
+def shared_tables(files):
+    """The `Combat/Apl/*.h` helpers every spec unit may call but does not define.
+
+    `ApHealHelpers.h` (`ShouldCancelHealForSwapImpl`/`DoCancelHealForSwap`), `ApDispelHelpers.h`
+    (`DispelTargetWithPriority`) and `ApCrowdControl.h` (`CanBeCCd`) are header-only shared
+    helpers; the per-unit scan cannot see them. Merged as a fallback - a unit's own definition of
+    a name wins (`Apl_Baseline_Common.h`'s helpers are also duplicated into every spec unit).
+    """
+    consts, funcs = {}, {}
+    for path, text in files.items():
+        if "Combat/Apl/" not in path or not path.endswith((".h", ".hpp")):
+            continue
+        c, f = unit_tables(text)
+        consts.update(c)
+        funcs.update(f)
+    return consts, funcs
 
 
 TRUE_RETURN_RE = re.compile(r"\breturn\b[^;]*")
@@ -234,38 +357,93 @@ def count_ors(node) -> int:
     return 1
 
 
-def map_unit(path, text, spell_names=None):
-    """One translation unit -> {spec, class, rules, refusals, spells, missing, fidelity}."""
+def map_unit(path, text, spell_names=None, shared=None):
+    """One translation unit -> {spec, class, rules, refusals, harmless, spells, fidelity}.
+
+    A rule refused *only* because its spell id is absent from the `--spell-names` oracle is
+    `harmless`, not hard: `knows(id)` is false on this build and the cast can never happen, so the
+    rule is dead weight the ladder may drop. It is not emitted and is reported separately. Any
+    other refusal stays hard and blocks the whole spec (all-or-nothing).
+    """
     consts, funcs = unit_tables(text)
+    if shared is not None:
+        # The header-only helpers (`ApHealHelpers.h`'s `ShouldCancelHealForSwapImpl`,
+        # `ApDispelHelpers.h`'s `DispelTargetWithPriority`, `ApCrowdControl.h`'s `CanBeCCd`)
+        # resolve here; the unit's own definitions win when a name exists in both
+        # (`Apl_Baseline_Common.h`'s helpers are also duplicated into every spec unit).
+        consts = {**shared[0], **consts}
+        funcs = {**shared[1], **funcs}
     helpers = HelperMap(funcs, consts, path)
     reg = REGISTER_ROT_RE.search(text)
     spec = consts.get(reg.group(2)) if reg else None
     cls = class_id(reg.group(1)) if reg else None
-    rules, refusals, spells, gates, fidelity = [], [], [], set(), []
+    rules, refusals, harmless, spells, gates, fidelity = [], [], [], [], set(), []
+    source_rules = mapped_sources = harmless_sources = 0
     for _arr, triples in parse_rules(text):
         for should, do, label in triples:
+            source_rules += 1
             try:
-                expr = translate_body(funcs[should][1], consts, {}, path, helpers)
-                action = translate_action(funcs[do][1], consts, {}, path, helpers)
+                expr = translate_body(funcs[should][2], consts, {}, path, helpers)
+                arms = translate_action_arms(funcs[do][2], consts, {}, path, helpers)
             except Refusal as e:
                 refusals.append((should, do, label, str(e), ""))
                 continue
             except KeyError as e:
                 refusals.append((should, do, label, f"no definition for {e}", ""))
                 continue
-            src = funcs[should][1] if should in funcs else ""
+            # The mapper renders a rule per source rule; the fourth invariant is that every
+            # *mapped* rule parses under the executable grammar. A mapping that produced a name
+            # the DSL does not declare (an inferable cast target the grammar has no token for, a
+            # `<gate>_<field>` spelling no gate answers) is a refusal here, not a rule that fails
+            # in the evaluator: the conformance error would otherwise sit in a refused spec's
+            # report and look like a tree-wide defect instead of "this rule did not map".
+            # One source action can be several DSL rules: a *picked* action (its spell id or target
+            # comes from a value helper) emits one rule per return branch, each with that branch's
+            # guard (see `translate_action_arms`). Every arm must parse or the whole source rule is
+            # refused - the arms are validated as a set before any is kept.
+            emitted, bad = [], None
+            for guard, action in arms:
+                expr2 = expr if guard is None else simplify(("and", expr, guard))
+                line = f"when {render(expr2)} -> {action}"
+                try:
+                    dslcheck.parse_rule(line)
+                except SyntaxError as exc:
+                    bad = (f"rendered DSL is not conformant: {exc}", line)
+                    break
+                emitted.append((line, action, expr2))
+            if bad is not None:
+                refusals.append((should, do, label, bad[0], bad[1]))
+                continue
+            src = funcs[should][2] if should in funcs else ""
             want, got = true_returns(src), count_ors(expr)
             fidelity.append((should, want, got))
-            line = f"when {render(expr)} -> {action}"
-            rules.append((label, line, should, expr))
-            collect_gates(expr, gates)
-            for tok in action.split()[1:2]:
-                if tok.isdigit():
-                    spells.append(int(tok))
+            kept_before = len(rules)
+            for line, action, expr2 in emitted:
+                rule_spell = None
+                toks = action.split()
+                if len(toks) > 1 and toks[1].isdigit():
+                    rule_spell = int(toks[1])
+                    spells.append(rule_spell)
+                if spell_names is not None and rule_spell is not None and rule_spell not in spell_names:
+                    # The id is absent from this build's spell data: the arm is dead, not
+                    # unmappable. Dropping it keeps the ladder honest (a cast the bot can never
+                    # take) and lets a spec whose only losses are such arms publish.
+                    harmless.append((should, do, label, rule_spell))
+                    continue
+                rules.append((label, line, should, expr2))
+                collect_gates(expr2, gates)
+            if len(rules) == kept_before:
+                # Every arm of this source rule was dead weight (spell id absent from the build).
+                harmless_sources += 1
+    # Source-rule accounting: each source rule is exactly one of mapped / hard-refused / harmless.
+    # `len(m["rules"])` is the *emitted DSL rule* count (a picked action can yield several), so the
+    # report prints the source-rule numbers here and the emitted count as `arms=`.
+    mapped_sources = source_rules - len(refusals) - harmless_sources
     missing = sorted({s for s in spells if spell_names is not None and s not in spell_names})
     return dict(path=path, spec=spec, cls=cls, rules=rules, refusals=refusals,
-                spells=sorted(set(spells)), missing=missing, gates=sorted(gates),
-                fidelity=fidelity, dsl_errors=[])
+                harmless=harmless, spells=sorted(set(spells)), missing=missing, gates=sorted(gates),
+                fidelity=fidelity, source_rules=source_rules, mapped_sources=mapped_sources,
+                harmless_sources=harmless_sources, dsl_errors=[])
 
 
 def fidelity_failures(m):
@@ -283,13 +461,17 @@ def emit_spec(out_dir, m, source, spell_names):
     documented grammar would have failed on the artifact rather than on its own code.
     """
     label = f"{os.path.basename(source).rsplit('.', 1)[0]}"
-    ok = (not m["refusals"] and not m["missing"] and m["spec"] and m["cls"]
-          and not fidelity_failures(m))
+    # A spec publishes when every rule either mapped or is `harmless` (its spell id is absent from
+    # this build, so the rule is dead); only a *hard* refusal blocks it. `m["missing"]` is
+    # informational - every id in it belongs to a harmless rule, never to a mapped one.
+    ok = (not m["refusals"] and m["spec"] and m["cls"] and not fidelity_failures(m))
     if not ok:
         return False, label
     lines = [
         f"# voidspark <- {os.path.basename(source)}   (roadmap item 264, stage 2 draft)",
-        f"# class={m['cls']} spec={m['spec']} rules={len(m['rules'])}",
+        f"# class={m['cls']} spec={m['spec']} rules={m['source_rules']}"
+        + (f" arms={len(m['rules'])}" if len(m["rules"]) != m["source_rules"] else "")
+        + (f" (harmless omitted: {len(m['harmless'])})" if m.get("harmless") else ""),
         f"# first match wins; the grammar is tools/rotation-dsl/dslcheck.py (it parses this file)",
     ]
     for lbl, line, _fn, _ast in m["rules"]:
@@ -301,6 +483,110 @@ def emit_spec(out_dir, m, source, spell_names):
         return False, label
     atomic_write(os.path.join(out_dir, label + ".dsl"), text)
     return True, label
+
+
+# ---------------------------------------------------------------------------------------------
+# `--publish`: the committed tree. `emit_spec` writes a *draft* (a bare ladder, no header); a
+# published spec is the row file `bot_rotations_dsl/voidspark/<spec>_<slug>.dsl` that
+# `compile_dsl.py` reads. The slug mirrors `bot_rotations_dsl/native/` (spec 73 -> `protection`),
+# so a Voidspark row lines up with the hand-authored native row for the same spec.
+# ---------------------------------------------------------------------------------------------
+PUBLISH_DIR = os.path.join(REPO, "bot_rotations_dsl", "voidspark")
+NATIVE_DIR = os.path.join(REPO, "bot_rotations_dsl", "native")
+PUBLISH_FILENAME_RE = re.compile(r"^(\d+)_(.+)\.dsl$")
+
+
+def publish_slug(spec, source):
+    """The committed slug: the native row's when one exists, else the APL name's.
+
+    `Apl_Warrior_Protection.cpp` -> `warrior_protection`; spec 73 -> `protection` (its native row).
+    """
+    if os.path.isdir(NATIVE_DIR):
+        hits = sorted(f for f in os.listdir(NATIVE_DIR)
+                      if f.startswith(f"{spec}_") and f.endswith(".dsl"))
+        if hits:
+            return hits[0][len(str(spec)) + 1:-len(".dsl")]
+    base = os.path.basename(source).rsplit(".", 1)[0]
+    if base.startswith("Apl_"):
+        base = base[len("Apl_"):]
+    return base.lower() or "spec"
+
+
+def publish_document(source, m):
+    """One published spec's committed row file: the family's policy header, a provenance block,
+    then the mapped ladder (the draft's rule lines, unchanged)."""
+    comment = (f"Voidspark {os.path.basename(source).rsplit('.', 1)[0]} "
+               f"(spec {m['spec']}, class {m['cls']}): imported ladder")
+    lines = [
+        "strategy voidspark",
+        f"spec {m['spec']}",
+        f"comment {comment}",
+        # The family's tank-shaped policy, exactly the committed 73 row's header. The engine reads
+        # `out_of_melee_ladder` only for the party tank (`BotRotationMgr.cpp`), so it is inert for
+        # a non-tank spec.
+        "hold_tank_swing 0",
+        "wait_for_attack_ms 0",
+        "out_of_melee_ladder 1",
+        "",
+        f"# Imported from Voidspark's {os.path.basename(source)} (spec {m['spec']}, class "
+        f"{m['cls']}) by",
+        f"# `tools/voidspark-compiler --dsl --publish` ({len(m['rules'])} rules, all mapped; see",
+        "# build/voidspark/refusals.md for the family). From here this FILE is the source: tune it",
+        "# directly, then run the DSL compiler to regenerate the SQL. Re-import only when",
+        "# third-party-cores/Voidspark is updated.",
+        "",
+    ]
+    for label, line, _should, _expr in m["rules"]:
+        lines.append(f"# {label}")
+        lines.append(line)
+    return "\n".join(lines) + "\n"
+
+
+def publish_specs(published, directory):
+    """Validate every file, then write them - never a half-written tree.
+
+    The validation is `dslcheck.parse_document` (the executable grammar) plus the name/dir
+    agreement `compile_dsl.py` enforces (the `strategy` directive is the directory, the filename's
+    leading number is the `spec`). Any problem aborts *all* writes and is returned instead. A
+    destination that exists and differs is a hand-tuned row: it is never overwritten - the new text
+    lands beside it as `<dest>.reimport`.
+    """
+    want_dir = os.path.basename(os.path.normpath(directory))
+    plan, problems = [], []
+    for _label, m in published:
+        slug = publish_slug(m["spec"], m["path"])
+        filename = f"{m['spec']}_{slug}.dsl"
+        dest = os.path.join(directory, filename)
+        text = publish_document(m["path"], m)
+        directives, errors = dslcheck.parse_document(text)
+        for lineno, line, err in errors:
+            problems.append(f"{dest}:{lineno}: {err}\n    {line}" if line else f"{dest}: {err}")
+        if errors:
+            continue
+        if directives.get("strategy") != want_dir:
+            problems.append(f"{dest}: `strategy {directives.get('strategy')}` disagrees with "
+                            f"directory {want_dir!r}")
+        match = PUBLISH_FILENAME_RE.match(filename)
+        if not match or int(match.group(1)) != directives.get("spec"):
+            problems.append(f"{dest}: filename {filename!r} disagrees with "
+                            f"`spec {directives.get('spec')}`")
+        plan.append((dest, text))
+    if problems:
+        return None, problems
+    os.makedirs(directory, exist_ok=True)
+    written, kept = [], []
+    for dest, text in plan:
+        if os.path.exists(dest):
+            with open(dest, encoding="utf-8") as fh:
+                if fh.read() == text:
+                    kept.append((dest, "up to date"))
+                    continue
+            atomic_write(dest + ".reimport", text)
+            kept.append((dest + ".reimport", "destination differs - never overwritten"))
+            continue
+        atomic_write(dest, text)
+        written.append((dest, "new"))
+    return (written, kept), []
 
 
 SPELL_NAME_DBC = "SpellName"
@@ -341,6 +627,14 @@ def main():
     ap.add_argument("--dsl", action="store_true",
                     help="map every rule to the rotation DSL; write one .dsl per clean spec plus "
                          "the refusal report (all-or-nothing per spec)")
+    ap.add_argument("--publish", nargs="?", const=PUBLISH_DIR, default=None, metavar="DIR",
+                    help="after --dsl, also write each clean spec into the committed tree "
+                         f"(default {os.path.relpath(PUBLISH_DIR, REPO)}) as <spec>_<slug>.dsl, the "
+                         "row file compile_dsl.py reads: the family policy header, a provenance "
+                         "block, then the ladder. Every file is validated first (dslcheck "
+                         "parse_document + the name/dir agreement) and nothing is written if any "
+                         "fails; a differing destination is kept and the new text lands beside it "
+                         "as <dest>.reimport, never overwriting a hand-tuned row")
     ap.add_argument("--spell-names", default=None,
                     help="TSV of '<id>\\t<name>' from the server's spell data; every emitted "
                          "spell id is checked against it and an unknown id refuses its spec. "
@@ -400,8 +694,9 @@ def main():
            if os.path.basename(p).startswith("Apl_") and "kRules" in t}
     ported, refused, rep = [], [], []
     all_spells = set()
+    shared = shared_tables(files)
     for path, text in sorted(aps.items()):
-        m = map_unit(path, text, spell_names)
+        m = map_unit(path, text, spell_names, shared)
         all_spells.update(m["spells"])
         is_spec = os.path.basename(path).startswith("Apl_") and "Baseline" not in path
         if not m["spec"] or not m["cls"]:
@@ -427,8 +722,14 @@ def main():
             report.append(f"## {label}\n\n{m}\n\n")
             continue
         ff = fidelity_failures(m)
-        report.append(f"## {label}\n\nrules={len(m['rules'])} refused={len(m['refusals'])}"
-                      f" mapped+refused={len(m['rules']) + len(m['refusals'])}"
+        # Source-rule terms: `rules` counts the APL's own rules, `arms` the emitted DSL rules a
+        # picked action expands to. The fidelity invariant is per source rule, so this header
+        # keeps `rules == mapped + hard_refused + harmless` in those terms.
+        report.append(f"## {label}\n\nrules={m['source_rules']}"
+                      f" mapped={m['mapped_sources']} hard_refused={len(m['refusals'])}"
+                      f" harmless={m['harmless_sources']}"
+                      f" (mapped+hard+harmless={m['mapped_sources'] + len(m['refusals']) + m['harmless_sources']})"
+                      f" arms={len(m['rules'])}"
                       f" missing_spells={m['missing'] or '-'}\n\n")
         for fn, want, got in ff:
             report.append(f"- **FIDELITY** `{fn}`: {want} true-returning path(s) in the source, "
@@ -441,18 +742,24 @@ def main():
             report.append("\n")
         for should, do, lbl, why, _ in m["refusals"]:
             report.append(f"- `{should}` -> `{do}` ({lbl!r}): {why}\n")
-        if m["missing"]:
-            report.append(f"- unknown spell ids: {m['missing']}\n")
+        for should, do, lbl, spell_id in m.get("harmless") or ():
+            report.append(f"- harmless `{should}` -> `{do}` ({lbl!r}): spell {spell_id} "
+                          f"({HARMLESS_SPELL_NAMES.get(spell_id, 'absent from this build')}) is not "
+                          f"in this build - rule omitted, not a refusal\n")
         report.append("\n")
     report.append("## mapped specs\n\n")
     for label, m in ported:
-        report.append(f"- {label}: spec={m['spec']} class={m['cls']} rules={len(m['rules'])}"
-                      f" spells={len(m['spells'])}\n")
+        report.append(f"- {label}: spec={m['spec']} class={m['cls']} rules={m['source_rules']}"
+                      + (f" arms={len(m['rules'])}" if len(m["rules"]) != m["source_rules"] else "")
+                      + f" spells={len(m['spells'])}"
+                      + (f" harmless={len(m['harmless'])}" if m.get("harmless") else "") + "\n")
     atomic_write(os.path.join(args.out, "refusals.md"), "".join(report))
 
     print(f"apl units with rules : {len(aps)}")
     print(f"specs published      : {len(ported)}")
     print(f"specs refused        : {len(refused)}")
+    harmless_total = sum(m["harmless_sources"] for _l, m in ported + refused if isinstance(m, dict))
+    print(f"harmless rule(s)     : {harmless_total} (spell id absent from this build; rule omitted)")
     print(f"spell ids emitted    : {len(all_spells)}"
           + ("" if spell_names is None else f" (unknown: {sorted({s for s in all_spells if s not in spell_names})})"))
     conform = sum(len(m["rules"]) for _l, m in ported)
@@ -462,7 +769,21 @@ def main():
           f" ({conform_errs} error(s))")
     print(f"wrote {args.out}/{{*.dsl, refusals.md, spell-ids.txt}}")
     for label, m in ported:
-        print(f"  published {label:<34} spec={m['spec']:<6} rules={len(m['rules'])}")
+        print(f"  published {label:<34} spec={m['spec']:<6} rules={m['source_rules']}"
+              + (f" arms={len(m['rules'])}" if len(m["rules"]) != m["source_rules"] else "")
+              + (f" harmless={len(m['harmless'])}" if m.get("harmless") else ""))
+
+    if args.publish is not None:
+        result, problems = publish_specs(ported, args.publish)
+        if result is None:
+            print(f"publish: REFUSED - nothing written, {len(problems)} problem(s):")
+            for p in problems:
+                print(f"  {p}")
+        else:
+            written, kept = result
+            print(f"publish: {len(written)} new, {len(kept)} kept -> {args.publish}")
+            for path, note in written + kept:
+                print(f"  {note:<42} {path}")
 
 
 if __name__ == "__main__":
