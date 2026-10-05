@@ -86,6 +86,27 @@ SNAPSHOT = {
     "ctx.pvp.in_battleground": "in_battleground",
     "ctx.pvp.in_arena": "in_arena",
     "ctx.pvp.under_player_attack": "under_player_attack",
+    # ---- item 266: the demanded snapshot surface (gates declared in dsl_vocab.GATES) ----
+    "ctx.bot.is_casting": "is_casting",
+    "ctx.bot.cd_remaining": "cd_remaining",
+    "ctx.bot.max_hp": "max_hp",
+    "ctx.bot.is_in_instance": "is_in_instance",
+    "ctx.bot.melee_attackers_within": "melee_attackers_within",
+    "ctx.bot.pet_guid": "pet_guid",
+    "ctx.bot.pet_hp_pct": "pet_hp_pct",
+    "ctx.bot.find_pet_aura": "find_pet_aura",
+    "ctx.bot.pet_can_bloodlust": "pet_can_bloodlust",
+    "ctx.bot.charges": "charges",
+    "ctx.group.group_has_mechanic": "group_has_mechanic",
+    # `ShouldCancelHealForSwapImpl`'s cast-swap probe (7 specs wrap it).
+    "ctx.bot.current_cast_remaining": "current_cast_remaining",
+    "ctx.bot.current_cast_spell_id": "current_cast_spell_id",
+    "ctx.bot.current_cast_target": "current_cast_target",
+    # `PickHamstringTarget`'s peel predicate reads the friendly flag carrier's guid; the DSL's
+    # vocabulary has no flag-carrier gate, so it folds onto the rule's own `in_battleground`
+    # term (the FC-peel branch is already gated by `in_battleground`, so the fold drops only that
+    # branch - a documented simplification).
+    "ctx.pvp.friendly_flag_carrier": "in_battleground",
 }
 
 # Pointer fields with a value meaning of their own (everything else renders `<ptr>_<field>`).
@@ -115,6 +136,11 @@ RAW_FIELDS = {
     "ctx.bot.raw().position.y": "self_pos_y",
     "ctx.bot.raw().position.z": "self_pos_z",
     "ctx.bot.raw().hp_pct": "self_hp_pct",
+    # The movement chain (class 8: `CanShapeshiftNow`'s five callers). `P.field` then renders the
+    # two derived bools off the bound `movement` gate (`movement_is_mounted` / `_is_flying`).
+    "ctx.bot.raw().movement": "movement",
+    "ctx.bot.raw().movement.is_mounted": "movement_is_mounted",
+    "ctx.bot.raw().movement.is_flying": "movement_is_flying",
 }
 
 # Aggregates over `ctx.bot.raw()`: the loop shapes the family uses, named rather than inlined.
@@ -137,6 +163,9 @@ TARGET_ALIASES = {
     # owner is the spell's target: the DSL's `victim` is the thing the evaluator reads a position
     # from, so the field suffix is stripped before this table is consulted (`two_arm_action`).
     "victim_info": "victim",
+    # A resolved position from the bot itself (`float bx, by, bz; ctx.bot.position(bx, by, bz);`)
+    # names the bot's own position; the DSL's target is `self`.
+    "self_pos": "self",
 }
 
 ACTION_TARGETS = {
@@ -151,6 +180,14 @@ ACTION_TARGETS = {
     "self": "self",
     "ctx.bot.guid": "self",
     "ctx.bot.raw().guid": "self",
+}
+
+# `ctx.group.members()` / its bound alias (`*members`) is the party-member set, not a
+# `ctx.bot.raw().*` aggregate (§3.9). Consulted where `RAW_AGGREGATES` is.
+SET_ALIASES = {
+    "ctx.group.members": "party_members",
+    "members": "party_members",
+    "*members": "party_members",
 }
 
 # Scalar (`C`-style) casts the family writes as calls: `int64_t(t->hp)`, `uint32_t(x)`. They are
@@ -172,6 +209,9 @@ GLOBAL_ENUMS = {
     "POWER_CHI": 12, "POWER_INSANITY": 13, "POWER_ARCANE_CHARGES": 16, "POWER_FURY": 17,
     "POWER_PAIN": 18, "POWER_ESSENCE": 19,
     "true": 1, "false": 0,
+    # `int64_t shortest_ms = INT64_MAX;` (ShouldRollTheBones): the sentinel initial value; the
+    # loop below rebinds the name to the aura-set minimum before it is read.
+    "INT64_MAX": 9223372036854775807,
 }
 
 # `DispelType::Magic` and friends, as the engine's `DISPEL_*` values. The dispel gates
@@ -181,6 +221,225 @@ GLOBAL_ENUMS = {
 # `magic` the qualified enum would otherwise render as. Mapping by name keeps the spelling faithful.
 DISPEL_TYPES = {"none": 0, "magic": 1, "curse": 2, "disease": 3, "poison": 4, "stealth": 5,
                 "invisibility": 6, "all": 7, "enrage": 9}
+
+
+# --------------------------------------------------------------------------------------------
+# item 266: the family's *value* helpers (roadmap item 264's class 1). A non-bool helper whose
+# body branches was refused before; these declared nodes let the same helper resolve to a node
+# of the existing vocabulary (`count(party_members, …)`, a pointer gate, or a new derived spell
+# name). `HelperMap.resolve` consults `VALUE_HELPERS` before the branch refusal, so the mapping
+# lives beside the rest of the mapper's tables.
+# --------------------------------------------------------------------------------------------
+# `PickKnown(ctx, modern, legacy)` picks one of five pairs; one derived name per purpose, keyed
+# by the constant *names* (resolved to the unit's values at call time).
+PICK_KNOWN_DERIVED = {
+    ("DEMON_SPIKES_V", "DEMON_SPIKES"): "demon_spikes",
+    ("FIERY_BRAND_V", "FIERY_BRAND"): "fiery_brand",
+    ("FEL_DEVASTATION_V", "FEL_DEVASTATION"): "fel_devastation",
+    ("SIGIL_OF_FLAME_V", "SIGIL_OF_FLAME"): "sigil_of_flame",
+    ("THROW_GLAIVE_V", "THROW_GLAIVE"): "throw_glaive",
+}
+
+# `knows(A) ? A : HEROISM` / the nested `… ? … : 0` form -> the engine's derived spell.
+DERIVED_TERNARY = {
+    ("BLOODLUST", "HEROISM"): "bloodlust",
+}
+
+# `if (…) e.cast(A); else e.cast(B);` where A/B are one ability's own variants.
+DERIVED_ACTION_PAIRS = {
+    ("BLADE_DANCE_HAVOC", "BLADE_DANCE"): "blade_dance",
+}
+
+# The ordered `dispel_candidate(DispelType::X)` walk -> the selector gate (§1.2.1). Keyed by the
+# walk, not the helper name: every translation unit defines `DispelTarget` with its own order.
+DISPEL_WALKS = {
+    ("magic", "curse", "poison"): "dispel_target",
+    ("curse", "poison"): "dispel_curse_poison",
+    ("disease", "poison"): "dispel_disease_poison",
+    ("magic", "poison"): "dispel_magic_poison",
+    ("magic", "disease", "poison"): "dispel_magic_disease_poison",
+    ("magic", "curse"): "dispel_magic_curse",
+    ("curse",): "dispel_curse",
+}
+_DISPEL_CAND_RE = re.compile(r"dispel_candidate\s*\(\s*(?:[A-Za-z_]\w*::)*DispelType::(\w+)\s*\)")
+
+
+def dispel_walk_selector(body: str):
+    """The selector an ordered `dispel_candidate` walk names, or None when the walk is unknown."""
+    names = tuple(m.group(1).lower() for m in _DISPEL_CAND_RE.finditer(body))
+    return DISPEL_WALKS.get(names)
+
+
+def aura_id_disjunction(ids):
+    """`spell_id == A or spell_id == B or …` over the given constant aura ids."""
+    terms = [("cmp", "==", ("gate", "spell_id"), ("num", v)) for v in _num_values(ids)]
+    node = terms[0]
+    for t in terms[1:]:
+        node = ("or", node, t)
+    return node
+
+
+def _num_values(ids):
+    """The ids as plain ints (the list branch binds `("num", x)` nodes)."""
+    return [i[1] if isinstance(i, tuple) and i and i[0] == "num" else int(i) for i in ids]
+
+
+def aura_min_under(ids, op, k):
+    """`min(remaining of the aura-id set) <op> k` -> `any(own_auras, <in set> and remaining_ms <op> k)`."""
+    return ("gate", "any", [("gate", "own_auras"),
+                            ("and", aura_id_disjunction(ids),
+                             ("cmp", op, ("gate", "remaining_ms"), ("num", int(k))))])
+
+
+# `for (uint32 bid : kRtbBuffs) { if (AuraEntry const* a = ctx.bot.find_aura(bid)) { ++active;
+# if (a->remaining.count() < shortest_ms) shortest_ms = a->remaining.count(); } }` - the one
+# accumulator loop over a *constant* aura-id array (ShouldRollTheBones): `active` becomes a
+# `count(own_auras, …)` and `shortest_ms` an aura-set minimum (`aura_min_under`, applied where the
+# name is compared).
+AURA_SET_LOOP_RE = re.compile(
+    r"^\{?\s*if\s*\(\s*(?:AuraEntry|auto)\s+const\s*\*\s*(\w+)\s*=\s*"
+    r"ctx\s*\.\s*bot\s*\.\s*find_aura\s*\(\s*(\w+)\s*\)\s*\)\s*\{?\s*\+\+\s*(\w+)\s*;\s*"
+    r"if\s*\(\s*\1\s*->\s*remaining\s*\.\s*count\s*\(\s*\)\s*<\s*(\w+)\s*\)\s*"
+    r"\4\s*=\s*\1\s*->\s*remaining\s*\.\s*count\s*\(\s*\)\s*;?\s*\}?\s*\}?\s*$", re.S)
+
+
+def aura_set_accumulator(body, var):
+    """The `(count_name, min_name)` a `for (v : ids)` accumulator body binds, or None."""
+    m = AURA_SET_LOOP_RE.match(strip_comments(body).strip())
+    if not m or m.group(2) != var:
+        return None
+    return m.group(3), m.group(4)
+
+
+# `constexpr uint32 NAME[] = { … };` - a constant id array (ShouldRollTheBones's `kRtbBuffs`).
+CONSTEXPR_LIST_RE = re.compile(
+    r"^(?:static\s+)?constexpr\s+[\w:]+\s+(\w+)\s*\[\s*\]\s*=\s*\{(.*)\}\s*;?\s*$", re.S)
+
+
+def _count_wounded(args):
+    """`WoundedFriendCount(ctx, N)` -> `count(party_members, hp_pct <= N)`."""
+    below = args[0] if args else ("num", 45)
+    return ("count", "party_members", ("cmp", "<=", ("gate", "hp_pct"), below))
+
+
+VALUE_HELPERS = {
+    # count helpers -> the party-member aggregate set
+    "WoundedFriendCount": _count_wounded,
+    "MagicAfflictedAllyCount": ("count", "party_members", ("gate", "dispellable", [("num", 1)])),
+    # pointer pickers -> a declared pointer gate (also an action target, §5)
+    "LowestFriendOrSelf": ("gate", "lowest_friend"),
+    "PickHealTarget": ("gate", "lowest_friend"),
+    "PickOffTargetCC": ("gate", "cc_target"),
+    "PrescienceTarget": ("gate", "prescience_target"),
+    "PickHammerOfJusticeTarget": ("gate", "hammer_of_justice_target"),
+    "PickHamstringTarget": ("gate", "hamstring_target"),
+    "DispelTargetCursePoison": ("gate", "dispel_curse_poison"),
+    "DispelTargetCleanseDPB": ("gate", "dispel_disease_poison"),
+    "PoisonDiseaseTarget": ("gate", "dispel_disease_poison"),
+    "CurseDispelTarget": ("gate", "dispel_curse"),
+    # `OffensivePIBeneficiary` picks the first non-self DPS: the declared `prescience_target`
+    # selection (first non-self DPS, else tank) is the vocabulary's own name for that pick.
+    "OffensivePIBeneficiary": ("gate", "prescience_target"),
+    # picked spell ids -> a declared derived name (the engine resolves the ordered variant list)
+    "KnownCorruption": ("derived", "corruption"),
+    "KnownSoulstone": ("derived", "soulstone"),
+    "KnownImmolate": ("derived", "immolate"),
+    "BestShadowstepSpell": ("derived", "shadowstep"),
+    "BestRollTheBonesSpell": ("derived", "roll_the_bones"),
+    "BestShurikenStormSpell": ("derived", "shuriken_storm"),
+    # `TargetDistSq(ctx, *t)` is the squared distance to the victim: the DSL's numeric domain has
+    # one `target_distance` gate, so the square is the gate multiplied by itself.
+    "TargetDistSq": ("arith", "*", ("gate", "target_distance"), ("gate", "target_distance")),
+}
+
+# Helpers whose selector comes from their own body (the ordered dispel walk), not their name.
+DISPEL_BODY_HELPERS = frozenset(("DispelTarget",))
+
+# Element reads the family spells differently from the declared element fields.
+ELEM_FIELD_ALIASES = {"casting_spell": "spell_id", "online": "alive",
+                      # The family's aura member is `remaining` (an `Ms`), the aura-set element
+                      # field the engine declares is `remaining_ms` (BotRotationMgr.cpp:1473).
+                      "remaining": "remaining_ms"}
+
+# `.count()` on a duration gate is the identity (the family's `Ms::count()` -> milliseconds).
+NOOP_METHODS = frozenset(("count",))
+
+# `LowestFriendOrSelf(ctx).hp_pct` / `PickHealTarget(ctx).hp_pct`: the declared read of the
+# value helper's picked pointer (the same `<gate>_hp_pct` `P.field` would emit off a bound alias).
+VALUE_HELPER_FIELDS = {
+    ("lowest_friend", "hp_pct"): "lowest_friend_hp_pct",
+}
+
+
+def value_helper_node(name, args, consts, body=None):
+    """The AST node for a declared value helper, or None when the name is not one of them."""
+    if name in DISPEL_BODY_HELPERS:
+        sel = dispel_walk_selector(body or "")
+        return ("gate", sel) if sel else None
+    if name == "PickKnown":
+        vals = tuple(a[1] for a in args if a and a[0] == "num")
+        if len(vals) != 2:
+            return None
+        for (modern, legacy), derived in PICK_KNOWN_DERIVED.items():
+            if (consts.get(modern), consts.get(legacy)) == vals:
+                return ("derived", derived)
+        return None
+    spec = VALUE_HELPERS.get(name)
+    if spec is None:
+        return None
+    return spec(args) if callable(spec) else spec
+
+
+def derive_ternary(node, consts):
+    """`knows(A) ? A : knows(B) ? B : 0` (and the two-arm form) -> the declared derived spell."""
+    if node[0] != "ternary" or node[2][0] != "num":
+        return node
+    legacy = node[3]
+    while legacy[0] == "ternary" and legacy[3] == ("num", 0):
+        legacy = legacy[2]
+    if legacy[0] != "num":
+        return node
+    for (modern, old), derived in DERIVED_TERNARY.items():
+        if (consts.get(modern), consts.get(old)) == (node[2][1], legacy[1]):
+            return ("derived", derived)
+    return node
+
+
+def derive_action_pair(action_body, consts):
+    """`if (knows(A) && ready(A)) e.cast(A); else e.cast(B);` -> the derived name, or None."""
+    m = re.fullmatch(
+        r"if\s*\(\s*ctx\.bot\.knows_spell\(\s*(\w+)\s*\)\s*&&\s*ctx\.bot\.is_ready\(\s*\1\s*\)\s*\)"
+        r"\s*e\s*\.\s*cast\(\s*(\w+)\s*\)\s*;?\s*else\s*e\s*\.\s*cast\(\s*(\w+)\s*\)\s*;?", action_body, re.S)
+    if not m or m.group(1) != m.group(2):
+        return None
+    for (modern, old), derived in DERIVED_ACTION_PAIRS.items():
+        if (consts.get(modern), consts.get(old)) == (consts.get(m.group(2)), consts.get(m.group(3))):
+            return derived
+    return None
+
+
+# The family's `ctx.group.lowest_hp_on_map(map_id, role, x, y, z, yards)` selection probe. The DSL
+# gate keeps the family's positional args minus the `x, y, z` triple (which the engine derives from
+# the bot itself): the engine reads Args[0] = map id, Args[1] = role filter, Args[2] = yard range,
+# and stays valid bare (arity is a minimum).
+ROLE_TOKENS = {"tank": "tank", "healer": "healer", "dps": "damage", "damage": "damage",
+               "unknown": "unknown", "none": "unknown"}
+
+
+def lowest_hp_on_map_node(args):
+    """`lowest_hp_on_map(map_id[, role][, x, y, z][, yards])` -> the DSL gate call."""
+    dsl_args = [args[0]] if args else []
+    role = yards = None
+    for node in args[1:]:
+        if node[0] == "sym" and node[1] in ROLE_TOKENS:
+            role = ("sym", ROLE_TOKENS[node[1]])
+        elif role is not None and node[0] == "num":
+            yards = node
+    if role is not None:
+        dsl_args.append(role)
+        if yards is not None:
+            dsl_args.append(yards)
+    return ("gate", "lowest_hp_on_map", dsl_args) if dsl_args else ("gate", "lowest_hp_on_map")
 
 
 class Refusal(Exception):
@@ -246,7 +505,7 @@ class P:
             yes = self.expr()
             self.eat(":")
             no = self.expr()
-            return ("ternary", node, yes, no)
+            return derive_ternary(("ternary", node, yes, no), self.consts)
         return node
 
     def or_(self):
@@ -309,6 +568,20 @@ class P:
         if tok == "-":
             self.next()
             return ("neg", self.atom())
+        if tok == "*":
+            # Unary deref of a pointer (`TargetDistSq(ctx, *t)`): the DSL's one numeric domain
+            # has no pointer-vs-value distinction, so the deref is the identity.
+            self.next()
+            return self.atom()
+        if tok == "&":
+            # Address-of an out-parameter (`MagicAfflictedAllyCount(ctx, &cx, &cy, &cz)`): the
+            # position is not read by the mapped helper, so the operator is the identity too.
+            self.next()
+            return self.atom()
+        if tok == "[":
+            # The family's inlined dispel walk (`DispelTargetWithPriority(ctx, [](…) {…})`):
+            # captured as one string and mapped through `DISPEL_WALKS` by `call()`.
+            return ("lambda", self.lambda_body())
         if tok is not None and re.fullmatch(r"[0-9][0-9']*(?:\.[0-9]*)?[fF]?", tok):
             return ("num", int(float(self.next().replace("'", "").rstrip("fF"))))
         if tok == "nullptr":
@@ -351,6 +624,33 @@ class P:
             return self.ident()
         raise Refusal(f"unexpected token {tok!r}")
 
+    def lambda_body(self):
+        """`[](PARAMS) { BODY }` (the inlined dispel walk) -> the body as one token string."""
+        self.eat("[")
+        while self.peek() not in ("]", None):
+            self.next()
+        self.eat("]")
+        if self.peek() == "(":
+            self.next()
+            while self.peek() not in (")", None):
+                self.next()
+            self.eat(")")
+        while self.peek() not in ("{", None):
+            # The lambda's trailing return type (`-> GroupMemberSummary const*`).
+            self.next()
+        self.eat("{")
+        depth, toks = 1, []
+        while depth:
+            t = self.next()
+            if t == "{":
+                depth += 1
+            elif t == "}":
+                depth -= 1
+                if depth == 0:
+                    break
+            toks.append(t)
+        return "".join(toks)
+
     def ident(self):
         parts = [self.next()]
         path = parts[0]
@@ -382,6 +682,13 @@ class P:
                 full = f"{path}().{'.'.join(chain)}"
                 if full in RAW_FIELDS:
                     node = ("gate", RAW_FIELDS[full])
+                elif len(chain) == 1 and node[0] == "gate" and self.peek() != "(":
+                    # `PickHealTarget(ctx).guid` / `LowestFriendOrSelf(ctx).hp_pct`: the
+                    # generic `<gate>_<field>` read of the picked pointer (the same name a bound
+                    # alias renders through `field()`), or the declared special case.
+                    node = ("gate", VALUE_HELPER_FIELDS.get(
+                        (node[1], chain[0]), PTR_FIELDS.get(
+                            (node[1], chain[0]), f"{node[1]}_{chain[0]}")))
                 elif self.peek() == "(" and len(chain) == 1:
                     self.eat("(")
                     self.eat(")")
@@ -409,8 +716,13 @@ class P:
         if "." in path:
             base, _, rest = path.partition(".")
             if base in self.aliases and self.aliases[base][0] == "elem":
-                return ("gate", rest.replace(".", "_"))
+                rest = rest.replace(".", "_")
+                return ("gate", ELEM_FIELD_ALIASES.get(rest, rest))
             if base in self.aliases and self.aliases[base][0] == "gate":
+                if rest in PTR_METHODS:
+                    # `t.IsEmpty()` / `c.online()` on a bound gate alias: a pointer method, not a
+                    # `<gate>_<method>` field read.
+                    return self.method(self.aliases[base], rest, base)
                 return self.field(base, rest.split(".")[0])
         if path in GLOBAL_ENUMS:
             return ("num", GLOBAL_ENUMS[path])
@@ -421,6 +733,9 @@ class P:
     def method(self, node, meth, path):
         if node[0] != "gate":
             raise Refusal(f"{meth}() on a non-gate ({path}())")
+        if meth in NOOP_METHODS:
+            # `.count()` on a duration gate is its millisecond int (identity).
+            return node
         kind = PTR_METHODS.get(meth)
         if kind is None:
             raise Refusal(f"unmapped pointer method {meth}()")
@@ -431,7 +746,7 @@ class P:
     def field(self, base, name):
         """`t->hp`, `tank->online`: `t`/`tank` a local alias for a snapshot pointer."""
         if base in self.aliases and self.aliases[base][0] == "elem":
-            return ("gate", name)
+            return ("gate", ELEM_FIELD_ALIASES.get(name, name))
         if base in self.aliases and self.aliases[base][0] == "gate":
             gate = self.aliases[base][1]
             if (gate, name) in PTR_FIELDS:
@@ -450,7 +765,7 @@ class P:
     # `aura_stacks(S)` / `target_aura_stacks(S)` - no new gate, and no `find_aura_remaining` name
     # the engine does not have. `arrow()` runs for every `->` member, so a non-aura alias falls
     # through to `field()` unchanged.
-    AURA_GATES = ("find_aura", "target_aura")
+    AURA_GATES = ("find_aura", "target_aura", "find_pet_aura")
     AURA_MEMBERS = {"remaining": ("self_aura_remaining", "target_aura_remaining"),
                     "stacks": ("aura_stacks", "target_aura_stacks")}
 
@@ -464,6 +779,10 @@ class P:
         node = self.aliases.get(base)
         if (node is not None and node[0] == "gate" and node[1] in self.AURA_GATES
                 and len(node) > 2):
+            if node[1] == "find_pet_aura":
+                if name == "remaining" and counts:
+                    return ("gate", "pet_aura_remaining", [node[2][0]])
+                raise Refusal(f"unmapped pet-aura member {name!r} on {base!r}")
             target = node[1] == "target_aura"
             pair = self.AURA_MEMBERS.get(name)
             if pair is None:
@@ -473,12 +792,28 @@ class P:
             return ("gate", pair[1] if target else pair[0], [node[2][0]])
         if counts:
             raise Refusal(f".count() on a non-aura member {base}->{name}")
-        return self.field(base, name)
+        node = self.field(base, name)
+        if self.peek() == "." and self.peek(1) in PTR_METHODS:
+            # `c->guid.IsEmpty()` / `t->guid.online`: the field read keeps its postfix method.
+            self.next()
+            meth = self.next()
+            self.eat("(")
+            self.eat(")")
+            node = self.method(node, meth, base)
+        return node
 
     def call(self, path, args):
         if path == "ctx":
             return ("ctxarg",)
         args = [a for a in args if a != ("ctxarg",)]
+        for a in args:
+            if isinstance(a, tuple) and a and a[0] == "lambda":
+                # `DispelTargetWithPriority(ctx, [](…){…})`: the inlined ordered walk maps through
+                # `DISPEL_WALKS` to its selector gate (§3.6). No lambda grammar is added.
+                sel = dispel_walk_selector(a[1])
+                if sel:
+                    return ("gate", sel)
+                raise Refusal("unrecognized dispel-priority lambda")
         if path.rsplit("::", 1)[-1] in SCALAR_CASTS and len(args) == 1:
             # `int64_t(t->hp)`: an identity cast, not an accessor.
             return args[0]
@@ -500,15 +835,30 @@ class P:
             # before the SNAPSHOT lookup, which would otherwise bind the two-argument call as a
             # bare `find_aura(id, target)`.
             return ("gate", "target_aura", [args[0]])
+        if path == "ctx.group.lowest_hp_on_map" and args:
+            # The family's selection probe: keep the map id, role filter and yard range as the
+            # gate's positional args, dropping the `x, y, z` probe (see `lowest_hp_on_map_node`).
+            return lowest_hp_on_map_node(args)
         if path in SNAPSHOT:
             gate = SNAPSHOT[path]
             return ("gate", gate, args) if args else ("gate", gate)
+        base_path, _, meth = path.rpartition(".")
+        if meth in PTR_METHODS and base_path in SNAPSHOT and not args:
+            # `ctx.pvp.friendly_flag_carrier.IsEmpty()`: a pointer method on a snapshot field
+            # (the field's gate folds the fact; the method is applied to it).
+            return self.method(("gate", SNAPSHOT[base_path]), meth, base_path)
         if "." in path:
             base, _, rest = path.partition(".")
             if base in self.aliases and self.aliases[base][0] == "elem":
-                return ("gate", rest.replace(".", "_"))
+                rest = rest.replace(".", "_")
+                return ("gate", ELEM_FIELD_ALIASES.get(rest, rest))
             if base in self.aliases and self.aliases[base][0] == "gate":
-                return self.field(base, rest.split(".")[0])
+                head, _, _tail = rest.partition(".")
+                if head in PTR_METHODS and not args:
+                    # `t.IsEmpty()` on a bound pointer-typed alias: a pointer method on the
+                    # alias's gate, not a `<gate>_<method>` field read.
+                    return self.method(self.aliases[base], head, base)
+                return self.field(base, head)
         if path in GLOBAL_ENUMS:
             return ("num", GLOBAL_ENUMS[path])
         if path == "ctx.bot.raw":
@@ -570,6 +920,36 @@ IF_DECL_RE = re.compile(
     r"^(?:(?:constexpr|const|static|inline)\s+)*"
     r"(?P<ty>[A-Za-z_][\w:]*(?:\s*<[^;{}()]*>)?(?:\s*,\s*[A-Za-z_]\w*)*"
     r"\s*(?:const)?\s*&{0,2}\s*\*{0,2})\s+(?P<name>\w+)\s*=\s*(?P<rhs>[^;].*)$", re.S)
+
+# A type-less assignment statement (`spell = METAMORPHOSIS_V2;`).
+BARE_ASSIGN_RE = re.compile(r"^(?P<name>[A-Za-z_]\w*)\s*=\s*(?P<rhs>.+)$", re.S)
+
+
+def collect_declarators(name: str, rhs: str):
+    """`dx = A, dy = B, dz = C` -> `[("dx", A), ("dy", B), ("dz", C)]`, else None.
+
+    The family's distance preambles (`const float dx = v->x - bx, dy = v->y - by;`) declare
+    several names in one statement; each RHS binds like a single declaration's.
+    """
+    segs, depth, buf = [], 0, ""
+    for ch in rhs:
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+        if ch == "," and depth == 0:
+            segs.append(buf)
+            buf = ""
+        else:
+            buf += ch
+    segs.append(buf)
+    out = [(name, segs[0].strip())]
+    for seg in segs[1:]:
+        m = re.match(r"^\s*([A-Za-z_]\w*)\s*=\s*(.+)$", seg, re.S)
+        if m is None:
+            return None
+        out.append((m.group(1), m.group(2).strip()))
+    return out
 
 
 def split_init(cond: str):
@@ -739,9 +1119,11 @@ class Walker:
                 i += 1
             if rest.startswith("else"):
                 other = unbrace(rest[len("else"):].strip())
-                r1, o1 = self.run(block, ("and", running, cnode), out)
-                r2, o2 = self.run(other, ("and", running, ("not", cnode)), o1)
-                return ("or", r1, r2), o2, i + 1
+                # The `else` runs first so the `then` branch's alias bindings win (first-match
+                # semantics; a counter alias of the `then` block is the one later reads see).
+                r2, o2 = self.run(other, ("and", running, ("not", cnode)), out)
+                r1, o1 = self.run(block, ("and", running, cnode), o2)
+                return ("or", r1, r2), o1, i + 1
             running, out = self.run(block, ("and", running, cnode), out)
             if rest:
                 raise Refusal(f"statements after a block: {rest[:50]!r}")
@@ -749,10 +1131,18 @@ class Walker:
         if tail.startswith("else"):
             raise Refusal("else on a brace-less if")
         if i + 1 < len(stmts) and stmts[i + 1].startswith("else"):
-            other = unbrace(stmts[i + 1][len("else"):].strip())
-            r1, o1 = self.run(tail.rstrip(";").strip(), ("and", running, cnode), out, inline=True)
-            r2, o2 = self.run(other, ("and", running, ("not", cnode)), o1)
-            return ("or", r1, r2), o2, i + 2
+            # An `else if (…) …; else if (…) …;` chain is several statements, each after the
+            # first starting with `else`; re-join them (dropping the first `else` only) so the
+            # recursive run sees the whole chain. The `else` runs first so the `then` branch's
+            # alias bindings win (first-match semantics).
+            parts, j = [], i + 1
+            while j < len(stmts) and stmts[j].startswith("else"):
+                parts.append(unbrace(stmts[j][len("else"):].strip()).rstrip(";").strip())
+                j += 1
+            other = "; ".join(parts)
+            r2, o2 = self.run(other, ("and", running, ("not", cnode)), out)
+            r1, o1 = self.run(tail.rstrip(";").strip(), ("and", running, cnode), o2, inline=True)
+            return ("or", r1, r2), o1, j
         tail = tail.rstrip(";").strip()
         if tail.startswith("return"):
             rest = tail[len("return"):].strip()
@@ -767,7 +1157,10 @@ class Walker:
         elif tail == "":
             running = ("and", running, cnode)
         else:
-            raise Refusal(f"if-statement body not a return: {tail[:60]!r}")
+            # A brace-less tail that is itself `if`/`for` statements (ShouldManaTideTotem's
+            # `if (…) if (…) return true;`, ShouldInnervate's nested conditions): recurse through
+            # the same machinery, exactly as the `{…}` branch already does.
+            running, out = self.run(tail, ("and", running, cnode), out)
         return running, out, i + 1
 
     def run(self, body, running=None, out=None, inline=False):
@@ -784,6 +1177,16 @@ class Walker:
                 var, container, body_txt = lp
                 items = self.aliases.get(container)
                 if items is not None and items[0] == "list":
+                    acc = aura_set_accumulator(body_txt, var)
+                    if acc is not None:
+                        # The aura-set accumulator loop (ShouldRollTheBones): the two names it
+                        # fills become the declared aura-set aggregate reads, so the predicate's
+                        # `active == 0` / `active < 2` / `shortest_ms <= 6000` fold onto
+                        # `count(own_auras, …)` / `any(own_auras, … and remaining_ms <= …)`.
+                        self.aliases[acc[0]] = ("count", "own_auras", aura_id_disjunction(items[1]))
+                        self.aliases[acc[1]] = ("min_remaining", tuple(items[1]))
+                        i += 1
+                        continue
                     # A `for (id : {A, B, C})` over a *constant* list (the family's
                     # `initializer_list` helpers): unroll at translation time, one iteration per
                     # element, so the picked id is a constant this compiler knows. `return id`
@@ -796,35 +1199,86 @@ class Walker:
                             inner, running, out)
                     i += 1
                     continue
-                if not container.startswith("ctx.bot."):
+                setname = SET_ALIASES.get(container)
+                if setname is not None:
+                    agg = setname
+                elif container.startswith("ctx.bot."):
+                    raw = container[len("ctx.bot."):].strip()
+                    raw = raw[:-2] if raw.endswith("()") else raw
+                    raw = raw[len("raw()."):] if raw.startswith("raw().") else raw
+                    agg = RAW_AGGREGATES.get(raw)
+                    if agg is None:
+                        raise Refusal(f"raw aggregate over ctx.bot.{container[:40]}")
+                else:
                     raise Refusal(f"loop over {container[:40]!r}")
-                raw = container[len("ctx.bot."):].strip()
-                raw = raw[:-2] if raw.endswith("()") else raw
-                raw = raw[len("raw()."):] if raw.startswith("raw().") else raw
-                agg = RAW_AGGREGATES.get(raw)
-                if agg is None:
-                    raise Refusal(f"raw aggregate over ctx.bot.{container[:40]}")
                 elem = dict(self.aliases)
                 elem[var] = ("elem",)
                 inner = strip_comments(body_txt).strip()
                 aq = translate_loop(inner, self.consts, elem, self.unit, self.helpers)
                 if aq is None:
                     raise Refusal(f"raw loop body not a supported shape: {inner[:60]!r}")
-                kind, cond = aq
+                kind, cond = aq[0], aq[1]
+                term = ("gate", "any", [("gate", agg), cond])
                 if kind == "exists":
-                    out = ("or", out, ("and", running, ("gate", "any", [("gate", agg), cond])))
-                    running, i = ("num", 0), i + 1
-                    continue
-                ret = COUNT_RET_RE.match(stmts[i + 1]) if i + 1 < len(stmts) else None
-                if not ret:
-                    raise Refusal(f"counted raw loop with no count return: {s[:60]!r}")
-                out = ("or", out, ("and", running, ("cmp", ret.group("op"),
-                           ("gate", "count", [("gate", agg), cond]), ("num", int(ret.group("n"))))))
-                running, i = ("num", 0), i + 2
+                    # `for (…) if (c) return true;` - a disjunct; when no element matches, the
+                    # continuation is still reachable.
+                    out = ("or", out, ("and", running, term))
+                    running = simplify(("and", running, ("not", term)))
+                elif kind == "exists_not":
+                    # `for (…) if (c) return false;` - a conjunct on the continuation.
+                    running = simplify(("and", running, ("not", term)))
+                elif kind == "count_ge":
+                    term = ("cmp", ">=", ("gate", "count", [("gate", agg), cond]),
+                            ("num", aq[2]))
+                    out = ("or", out, ("and", running, term))
+                    running = simplify(("and", running, ("not", term)))
+                else:  # `count`: binds the counter name to the aggregate for later reads.
+                    self.aliases[aq[2]] = ("count", agg, cond)
+                i += 1
+                continue
+            pm = POS_DECL_RE.match(s)
+            if pm:
+                # The family's distance preamble inside a *predicate*
+                # (`float bx, by, bz; ctx.bot.position(bx, by, bz);`): the three names become the
+                # bot's own position, so the arithmetic folds through the `self_pos_*` gates (§3.8).
+                for axis, nm in zip(("x", "y", "z"), pm.groups()):
+                    self.aliases[nm] = ("gate", f"self_pos_{axis}")
+                i += 1
+                continue
+            if POS_SET_RE.match(s):
+                i += 1
+                continue
+            if s in ("break", "continue"):
+                # An unrolled `for (uint32 a : allowlist)`'s `break`/`continue` (a pure
+                # translation-time unroll: every element is visited).
+                i += 1
+                continue
+            cl = CONSTEXPR_LIST_RE.match(s)
+            if cl:
+                # `constexpr uint32 kRtbBuffs[] = { A, B, … };` - a constant id array, bound as a
+                # list so `for (bid : kRtbBuffs)` resolves it (the unroll branch, or the aura-set
+                # accumulator above).
+                try:
+                    vals = [self.parse(x.strip()) for x in split_args(cl.group(2)) if x.strip()]
+                except Refusal:
+                    raise Refusal(f"non-constant array element in {cl.group(1)}") from None
+                if not all(v[0] == "num" for v in vals):
+                    raise Refusal(f"non-constant array element in {cl.group(1)}")
+                self.aliases[cl.group(1)] = ("list", vals)
+                i += 1
                 continue
             if s.startswith(("if", "return", "for", "while", "switch")) is False and DECL_RE.match(s):
                 dm = DECL_RE.match(s)
-                self.aliases[dm.group("name")] = self.parse(dm.group("rhs"))
+                pairs = collect_declarators(dm.group("name"), dm.group("rhs"))
+                if pairs is None:
+                    raise Refusal(f"unhandled declaration {s[:70]!r}")
+                for nm, ex in pairs:
+                    self.aliases[nm] = self.parse(ex)
+                i += 1
+                continue
+            if s.startswith(("if", "return", "for", "while", "switch")) is False and BARE_ASSIGN_RE.match(s):
+                bm = BARE_ASSIGN_RE.match(s)
+                self.aliases[bm.group("name")] = self.parse(bm.group("rhs"))
                 i += 1
                 continue
             if s.startswith("if"):
@@ -966,63 +1420,205 @@ def value_arms(text, consts, aliases, unit, helpers):
 
 
 def translate_loop(inner: str, consts, aliases, unit, helpers):
-    """The body of an aggregate loop -> ('exists', cond) | ('count', cond) | None."""
+    """The body of an aggregate loop -> one of the shapes the walker folds into the set
+    aggregate:
+
+    * `('exists', cond)`    - `for (…) if (cond) return true;` -> `any(set, cond)`
+    * `('exists_not', cond)`- `for (…) if (cond) return false;` -> `not any(set, cond)`
+    * `('count', cond, n)`  - `for (…) if (cond) ++n;` -> binds `n = count(set, cond)`
+    * `('count_ge', cond, k)`- `for (…) if (cond) if (++n >= k) return true;`
+
+    `if (cond) continue;` is a per-element guard (ANDed into every later condition). A scalar
+    assigned from an element inside the loop (`cur_pct = (m.hp*100)/m.max_hp`) is a search result
+    the boolean walker cannot carry, so it is not bound here; the name keeps its pre-loop value
+    (documented in README).
+    """
+    inner = strip_comments(inner).strip()
+    if inner.startswith("{"):
+        inner = unbrace(inner)
     stmts = split_statements(inner)
-    acc = None
+    exists, nots, counter, guard = [], [], None, ("num", 1)
     for s in stmts:
         s = s.strip()
         if s.startswith("if"):
             cond, tail = cond_and_tail(s)
-            p = P(tokenize(cond), consts, aliases, unit, helpers)
-            cnode = simplify(p.expr())
+            tail = tail.strip()
+            if tail.startswith("{"):
+                # `if (C) { BODY }` groups like a brace-less body for the loop's purpose.
+                tail = unbrace(tail).strip()
+            # `if (A) if (B) …` -> `if ((A) && (B)) …` (ShouldDarkness's nested counter test).
+            while tail.startswith("if"):
+                cm = re.match(r"if\s*\(\s*\+\+\s*(\w+)\s*(>=|>|<=|<|==|!=)\s*(\d+)\s*\)\s*", tail)
+                if cm:
+                    # `if (…) if (++wounded >= 3) return true;` - the nested counter test the
+                    # tokenizer cannot parse as an expression; folded to `count(set, cond) >= 3`.
+                    gnode = simplify(P(tokenize(cond), consts, aliases, unit, helpers).expr())
+                    tail = tail[cm.end():].strip().rstrip(";").strip()
+                    if tail == "return true":
+                        return ("count_ge", simplify(("and", guard, gnode)), int(cm.group(3)))
+                    return None
+                c2, tail = cond_and_tail(tail)
+                tail = tail.strip()
+                if tail.startswith("{"):
+                    tail = unbrace(tail).strip()
+                cond = f"({cond}) && ({c2})"
+            cnode = simplify(P(tokenize(cond), consts, aliases, unit, helpers).expr())
             tail = tail.rstrip(";").strip()
+            if tail == "continue":
+                guard = simplify(("and", guard, ("not", cnode)))
+                continue
+            m = re.search(r"\+\+\s*(\w+)\s*>=\s*(\d+)", cond)
+            if tail == "return true" and m:
+                base = re.sub(r"\s*&&\s*\(?\s*$", "", cond[:m.start()])
+                gnode = simplify(P(tokenize(base), consts, aliases, unit, helpers).expr()) \
+                    if base.strip() else ("num", 1)
+                return ("count_ge", simplify(("and", guard, gnode)), int(m.group(2)))
             if tail == "return true":
-                acc = cnode if acc is None else ("or", acc, cnode)
+                exists.append(simplify(("and", guard, cnode)))
                 continue
-            if tail.startswith("return") and tail != "return false":
-                rnode = simplify(P(tokenize(tail[len("return"):].strip()), consts, aliases, unit, helpers).expr())
-                term = ("and", cnode, rnode)
-                acc = term if acc is None else ("or", acc, term)
+            if tail == "return false":
+                nots.append(simplify(("and", guard, cnode)))
                 continue
-            if re.fullmatch(r"\+\+\w+", tail):
-                acc = cnode if acc is None else ("or", acc, cnode)
-                return ("count", acc)
+            if tail.startswith("return"):
+                rnode = simplify(P(tokenize(tail[len("return"):].strip()), consts, aliases, unit,
+                                    helpers).expr())
+                exists.append(simplify(("and", guard, cnode, rnode)))
+                continue
+            cm = re.fullmatch(r"\+\+(\w+)", tail)
+            if cm:
+                counter = (cm.group(1), simplify(("and", guard, cnode)))
+                continue
             return None
-        if s in ("break", "continue"):
+        if s in ("break", "continue", "", "}"):
             continue
+        if POS_DECL_RE.match(s) or POS_SET_RE.match(s):
+            continue
+        if not s.startswith(("if", "return", "for", "while", "switch")):
+            dm = DECL_RE.match(s)
+            if dm:
+                pairs = collect_declarators(dm.group("name"), dm.group("rhs"))
+                if pairs is None:
+                    return None
+                for nm, ex in pairs:
+                    aliases[nm] = simplify(P(tokenize(ex), consts, aliases, unit, helpers).expr())
+                continue
+            if BARE_ASSIGN_RE.match(s):
+                # `cur_pct = (m.hp * 100) / m.max_hp`: a search result the boolean walker cannot
+                # carry; the name keeps its pre-loop value (see the docstring).
+                continue
         return None
-    if acc is None:
-        return None
-    return ("exists", acc)
+    if counter is not None and not exists and not nots:
+        return ("count", counter[1], counter[0])
+    if exists and not nots:
+        return ("exists", exists[0] if len(exists) == 1 else
+                ("or", exists[0], exists[1]) if len(exists) == 2 else
+                ("or", ("or", exists[0], exists[1]), exists[2]))
+    if nots and not exists:
+        return ("exists_not", nots[0] if len(nots) == 1 else
+                ("or", nots[0], nots[1]) if len(nots) == 2 else
+                ("or", ("or", nots[0], nots[1]), nots[2]))
+    return None
+
+
+def chain_operands(kind, node, out=None):
+    """The operands of one `and`/`or` chain, left to right (order preserving)."""
+    if out is None:
+        out = []
+    if node[0] == kind:
+        chain_operands(kind, node[1], out)
+        chain_operands(kind, node[2], out)
+    else:
+        out.append(node)
+    return out
+
+
+def same_operand(a, b):
+    """Two already-simplified operands render the same text (node equality first, then render)."""
+    if a == b:
+        return True
+    try:
+        return render(a) == render(b)
+    except Exception:
+        return False
+
+
+def negated_atoms(node, out):
+    """Every `not` operand inside an or-chain (`not ((not A or …) or …)` -> [A, …])."""
+    if node[0] == "not":
+        out.append(node[1])
+    elif node[0] == "or":
+        negated_atoms(node[1], out)
+        negated_atoms(node[2], out)
+    return out
+
+
+def implied_by_negation(i, ops):
+    """`not (not op or R)` implies `op`: a positive gate conjunct is redundant beside it."""
+    op = ops[i]
+    if op[0] != "gate":
+        return False
+    for j, other in enumerate(ops):
+        if j == i or other[0] != "not":
+            continue
+        for a in negated_atoms(other[1], []):
+            if same_operand(a, op):
+                return True
+    return False
 
 
 def simplify(node):
     k = node[0]
     if k == "cmp":
         a, b = simplify(node[2]), simplify(node[3])
+        if a[0] == "min_remaining" and b[0] == "num" and node[1] in ("<=", "<"):
+            # `shortest_ms <= 6000` (ShouldRollTheBones): the minimum remaining of a fixed aura-id
+            # set is under the bound exactly when *some* present aura of the set is.
+            return aura_min_under(a[1], node[1], b[1])
+        if b[0] == "min_remaining" and a[0] == "num" and node[1] in (">=", ">"):
+            return aura_min_under(b[1], "<=" if node[1] == ">=" else "<", a[1])
         if b == ("null",) and a[0] == "gate":
             return a if node[1] == "!=" else ("not", a)
         if a == ("null",) and b[0] == "gate":
             return b if node[1] == "!=" else ("not", b)
         return ("cmp", node[1], a, b)
-    if k == "and":
+    if k in ("and", "or"):
         a, b = simplify(node[1]), simplify(node[2])
-        if a == ("num", 0) or b == ("num", 0):
-            return ("num", 0)
-        if a == ("num", 1):
-            return b
-        if b == ("num", 1):
-            return a
-        return ("and", a, b)
-    if k == "or":
-        a, b = simplify(node[1]), simplify(node[2])
-        if a == ("num", 1) or b == ("num", 1):
-            return ("num", 1)
-        if a == ("num", 0):
-            return b
-        if b == ("num", 0):
-            return a
-        return ("or", a, b)
+        if k == "and":
+            if a == ("num", 0) or b == ("num", 0):
+                return ("num", 0)
+            if a == ("num", 1):
+                return b
+            if b == ("num", 1):
+                return a
+        else:
+            if a == ("num", 1) or b == ("num", 1):
+                return ("num", 1)
+            if a == ("num", 0):
+                return b
+            if b == ("num", 0):
+                return a
+        base = (k, a, b)
+        # Dedupe the *whole* chain, not only the immediate siblings: the mapper emits the same
+        # pointer gate from a predicate and from the action's `if`-binding, and those copies can
+        # sit under several `and` levels (`((A and B) and C) and C`). One operand is kept (its
+        # first occurrence); the arguments of the survivors are never touched. `not (not op or R)`
+        # also implies `op` - that is the redundant trailing guard the committed ladders dropped.
+        ops = chain_operands(k, base)
+        kept, dropped = [], False
+        for i, op in enumerate(ops):
+            if any(same_operand(op, p) for p in kept):
+                dropped = True
+                continue
+            if k == "and" and implied_by_negation(i, ops):
+                dropped = True
+                continue
+            kept.append(op)
+        if not dropped:
+            return base
+        res = kept[0]
+        for op in kept[1:]:
+            res = (k, res, op)
+        return res
     if k == "not":
         a = simplify(node[1])
         if a == ("num", 0):
@@ -1044,6 +1640,12 @@ def render(node) -> str:
         return str(node[1])
     if k == "sym":
         return node[1]
+    if k == "derived":
+        # A declared derived spell name (the engine resolves the family's variant list).
+        return node[1]
+    if k == "count":
+        # `count(<set>, <cond>)`: the declared aggregate (the set is a bare name, not a gate).
+        return f"count({node[1]}, {render(node[2])})"
     if k == "gate":
         return node[1] + ("(" + ", ".join(render(a) for a in node[2]) + ")" if len(node) > 2 else "")
     if k == "not":
@@ -1082,6 +1684,11 @@ def collect_gates(node, out: set):
 # Actions.
 # --------------------------------------------------------------------------------------------
 ACTION_RE = re.compile(r"e\s*\.\s*(cast_at|cast|pet_cast|start_attack)\s*\((.*)\)\s*$", re.S)
+
+# `e.cancel_cast()` - `DoCancelHealForSwap`, the heal-swap cancel. The DSL action verb
+# `cancel_cast` is the declared counterpart the engine adds as `ActionKind::CancelCast`; until that
+# verb is in `dslcheck.ACTIONS` the rule stays refused with the grammar's `unknown action` reason.
+CANCEL_CAST_RE = re.compile(r"^e\s*\.\s*cancel_cast\s*\(\s*\)\s*;?\s*$")
 
 # The family's ground-target idiom: `float bx, by, bz; ctx.bot.position(bx, by, bz);
 # e.cast_at(S, bx, by, bz);` casts at the bot's own position, which the DSL spells `cast_at S at
@@ -1220,11 +1827,266 @@ def two_arm_action(body, consts, aliases, unit, helpers):
     return f"cast_at {out[0][1]} at {target}"
 
 
+PET_TWO_EMITTER_REASON = (
+    "two pet emitters (Spell Lock + Axe Toss) in one action; the ladder carries one action "
+    "per rule and first-match-wins")
+
+# The family's two-emitter pet idiom (`DoPetSpellLock`, `DoPetInterrupt`): one action body emits
+# *both* pet interrupts "so whichever pet is out lands the matching one". The DSL ladder is
+# first-match-wins with one emitter per rule, so it closes as two mutually exclusive rules guarded
+# by the pet's own spellbook: `pet_has_spell(PET_SPELL_LOCK)` picks Spell Lock, its negation picks
+# Axe Toss (`dsl_vocab.GATES` declares the gate). Both constants come from the mapper's const table
+# (the unit's own `constexpr`), never hard-coded.
+PET_INTERRUPTS = ("PET_SPELL_LOCK", "PET_AXE_TOSS")
+
+
+def pet_two_emitter_arms(stmts, consts, aliases, unit, helpers, guard):
+    """The two-emitter pet idiom -> `[(guard, action)]`, or None when the tail is not that shape."""
+    if len(stmts) != 2:
+        return None
+    by_const = {}
+    for raw in stmts:
+        m = ACTION_RE.match(raw.strip().rstrip(";").strip())
+        if not m or m.group(1) != "pet_cast":
+            return None
+        args = [a.strip() for a in split_args(m.group(2))]
+        if len(args) != 2 or args[0] not in consts:
+            return None
+        by_const[args[0]] = raw.strip().rstrip(";").strip()
+    if set(by_const) != set(PET_INTERRUPTS):
+        return None
+    lock_id = consts[PET_INTERRUPTS[0]]
+    gate = ("gate", "pet_has_spell", [("num", lock_id)])
+    out = []
+    for name, gnode in ((PET_INTERRUPTS[0], gate), (PET_INTERRUPTS[1], ("not", gate))):
+        act = translate_action(by_const[name], consts, dict(aliases), unit, helpers)
+        out.append((simplify(("and", guard, gnode)), act))
+    return out
+
+
+# The family's member-selecting action loop (`DoBeaconOfFaith`): scan `*members` for the first
+# member that does *not* already carry the action's own spell and cast it there. The DSL's
+# `first(<set>, <expr>)` target names exactly that pick, and the loop's other filters are the
+# rule's own predicate (`ShouldBeaconOfFaith`), which the ladder evaluates before the action.
+_FIRST_MEMBER_CAST_RE = re.compile(r"e\s*\.\s*cast\s*\(\s*(\w+)\s*,\s*\w+\s*\.\s*guid\s*\)", re.S)
+
+
+def first_member_action(body, consts):
+    """`DoBeaconOfFaith`'s member loop -> `cast <id> first(party_members, not has_aura(<id>))`."""
+    if "ctx.group.members()" not in body:
+        return None
+    if not re.search(r"for\s*\(\s*auto\s+const&\s+\w+\s*:\s*\*?\w+\s*\)", body):
+        return None
+    casts = _FIRST_MEMBER_CAST_RE.findall(body)
+    if len(casts) != 1:
+        return None
+    name = casts[0]
+    if not re.search(r"has_aura\s*\(\s*" + re.escape(name) + r"\s*,", body):
+        return None
+    sid = consts.get(name)
+    if sid is None:
+        if not name.isdigit():
+            return None
+        sid = int(name)
+    return f"cast {sid} first(party_members, not has_aura({sid}))"
+
+
+def _target_ternary_arms(stmts, consts, aliases, unit, helpers):
+    """`ObjectGuid target = G ? A : B; e.cast(S, target);` -> two guarded arms, else None.
+
+    `G ? A : B` is first-match-wins on the ladder, so the true branch is the rule guarded by `G`
+    and the false branch the rule guarded by `not G` (§3.11).
+    """
+    al = dict(aliases)
+    for s in stmts[:-1]:
+        s = s.strip()
+        if s in ("", "break", "continue", "return"):
+            continue
+        if s.startswith(("if", "for", "while", "switch")):
+            return None
+        dm = DECL_RE.match(s)
+        if not dm:
+            return None
+        try:
+            al[dm.group("name")] = P(tokenize(dm.group("rhs")), consts, al, unit, helpers).expr()
+        except Refusal:
+            return None
+    m = ACTION_RE.match(stmts[-1].strip())
+    if not m:
+        return None
+    verb, raw = m.group(1), m.group(2).strip()
+    args = [a.strip() for a in split_args(raw)]
+    if len(args) != 2 or args[1] not in al:
+        return None
+    node = al[args[1]]
+    if node[0] != "ternary":
+        return None
+    out = []
+    for guard_node, branch in ((node[1], node[2]), (("not", node[1]), node[3])):
+        a2 = dict(al)
+        a2[args[1]] = branch
+        try:
+            act = translate_action(f"e.{verb}({args[0]}, {args[1]})", consts, a2, unit, helpers)
+        except Refusal:
+            return None
+        out.append((simplify(guard_node), act))
+    return out
+
+
+def action_arms(stmts, consts, aliases, unit, helpers, guard=("num", 1), depth=0):
+    """An if/else emitter ladder over locals -> `[(guard, action)]`, or None when not that shape.
+
+    Handles the family's guarded emitters (`DoMightyBash`, `DoBonedustBrew`, `DoPurify`,
+    `DoCleanseSpirit`): leading `if (COND) return;` guards, `if (auto const* x = PTR)` bindings,
+    `{ … return; }` and `if/else` emitter arms. Two emitters in one action are not expressible on
+    a first-match-wins ladder and refuse with §3.13's reason.
+    """
+    if depth > 12:
+        return None
+    out, i = [], 0
+    while i < len(stmts):
+        s = stmts[i].strip()
+        if s in ("", "break", "continue", "return"):
+            i += 1
+            continue
+        if s.startswith(("for", "while", "switch")):
+            return None
+        if s.startswith("if"):
+            try:
+                cond, tail = cond_and_tail(s)
+            except Refusal:
+                return None
+            init, cond = split_init(cond)
+            inject = {}
+            try:
+                if init is not None:
+                    im = IF_DECL_RE.match(init)
+                    if not im:
+                        return None
+                    inject[im.group("name")] = P(tokenize(im.group("rhs")), consts, aliases,
+                                                 unit, helpers).expr()
+                    cond = cond or im.group("rhs")
+                else:
+                    im = IF_DECL_RE.match(cond)
+                    if im:
+                        inject[im.group("name")] = P(tokenize(im.group("rhs")), consts, aliases,
+                                                     unit, helpers).expr()
+                        cond = im.group("rhs")
+                cnode = simplify(P(tokenize(cond), consts, aliases, unit, helpers).expr())
+            except Refusal:
+                return None
+            branch_aliases = dict(aliases)
+            branch_aliases.update(inject)
+            pos_guard = ("and", guard, cnode)
+            neg_guard = simplify(("and", guard, ("not", cnode)))
+            if tail.startswith("{"):
+                block, rest = split_block(tail)
+                if not rest and i + 1 < len(stmts) and stmts[i + 1].strip().startswith("else"):
+                    rest = stmts[i + 1].strip()
+                    i += 1
+                if rest.startswith("else"):
+                    other = unbrace(rest[len("else"):].strip())
+                    j = i + 1
+                    while j + 1 < len(stmts) and stmts[j + 1].strip().startswith("else"):
+                        j += 1
+                        other += "; " + unbrace(stmts[j].strip()[len("else"):].strip())
+                    i = j
+                    a1 = action_arms(split_statements(block), consts, dict(branch_aliases), unit,
+                                     helpers, pos_guard, depth + 1)
+                    a2 = action_arms(split_statements(other), consts, dict(branch_aliases), unit,
+                                     helpers, neg_guard, depth + 1)
+                    if a1 is None or a2 is None:
+                        return None
+                    out += a1 + a2
+                    guard = ("num", 0)
+                else:
+                    a1 = action_arms(split_statements(block), consts, dict(branch_aliases), unit,
+                                     helpers, pos_guard, depth + 1)
+                    if a1 is None:
+                        return None
+                    out += a1
+                    guard = neg_guard
+                i += 1
+                continue
+            if tail.strip().startswith("else"):
+                return None
+            if i + 1 < len(stmts) and stmts[i + 1].strip().startswith("else"):
+                parts, j = [], i + 1
+                while j < len(stmts) and stmts[j].strip().startswith("else"):
+                    parts.append(stmts[j].strip()[len("else"):].strip())
+                    j += 1
+                other = "; ".join(parts)
+                a1 = action_arms(split_statements(tail), consts, dict(branch_aliases), unit,
+                                 helpers, pos_guard, depth + 1)
+                a2 = action_arms(split_statements(other), consts, dict(branch_aliases), unit,
+                                 helpers, neg_guard, depth + 1)
+                if a1 is None or a2 is None:
+                    return None
+                out += a1 + a2
+                guard, i = ("num", 0), j
+                continue
+            a1 = action_arms(split_statements(tail), consts, dict(branch_aliases), unit,
+                             helpers, pos_guard, depth + 1)
+            if a1 is None:
+                return None
+            out += a1
+            guard = neg_guard
+            i += 1
+            continue
+        dm = DECL_RE.match(s)
+        if dm:
+            pairs = collect_declarators(dm.group("name"), dm.group("rhs"))
+            if pairs is None:
+                return None
+            try:
+                for nm, ex in pairs:
+                    aliases[nm] = P(tokenize(ex), consts, aliases, unit, helpers).expr()
+            except Refusal:
+                return None
+            i += 1
+            continue
+        bm = BARE_ASSIGN_RE.match(s)
+        if bm:
+            try:
+                aliases[bm.group("name")] = P(tokenize(bm.group("rhs")), consts, aliases,
+                                              unit, helpers).expr()
+            except Refusal:
+                return None
+            i += 1
+            continue
+        # The emitter tail: everything from here (a position preamble and the emitter) runs as one
+        # action. Two emit statements in one tick are §3.13's inexpressible idiom.
+        tail = [t for t in stmts[i:] if t.strip() not in ("return", "continue", "break", "")]
+        emitters = [t for t in tail if re.match(r"^e\s*\.", t.strip())]
+        if len(emitters) > 1:
+            pet = pet_two_emitter_arms(tail, consts, aliases, unit, helpers, guard)
+            if pet is None:
+                raise Refusal(PET_TWO_EMITTER_REASON)
+            out += pet
+            return out
+        if not emitters:
+            return None
+        try:
+            # `"; ".join` (not `" "`) keeps the statement boundaries: a position preamble
+            # (`float bx, by, bz` + `ctx.bot.position(…)`) must reach `translate_action` as two
+            # statements, or its POS_DECL/POS_SET pair is never seen.
+            act = translate_action("; ".join(tail), consts, dict(aliases), unit, helpers)
+        except Refusal:
+            return None
+        out.append((guard, act))
+        return out
+    return out
+
+
 def translate_action(body: str, consts: dict, aliases: dict, unit: str, helpers=None) -> str:
     helpers = helpers if helpers is not None else {}
     stmts = split_statements(strip_comments(body))
     if not stmts:
-        raise Refusal("empty action body")
+        # `DoNothing` (the family's idle rule): an explicit `noop` rung terminates the ladder.
+        return "noop"
+    if len(stmts) == 1 and CANCEL_CAST_RE.match(stmts[0].strip()):
+        # `e.cancel_cast()`, the heal-swap cancel: the declared `cancel_cast` action.
+        return "cancel_cast"
     aliases = dict(aliases)
     pos_args = []
     chain = target_chain(stmts, unit)
@@ -1269,7 +2131,7 @@ def translate_action(body: str, consts: dict, aliases: dict, unit: str, helpers=
     if not args:
         raise Refusal("emitter with no spell argument")
     spell = P(tokenize(args[0]), consts, aliases, unit, helpers).expr()
-    if spell[0] != "num":
+    if spell[0] not in ("num", "derived"):
         raise Refusal(f"spell argument not a constant: {args[0]!r}")
     if verb == "cast_at" and pos_args and args[1:] == pos_args:
         return f"cast_at {spell[1]} at self"
@@ -1299,7 +2161,13 @@ def translate_action(body: str, consts: dict, aliases: dict, unit: str, helpers=
             elif node is not None and node[0] == "sym":
                 target = node[1]
             else:
-                raise Refusal(f"unknown cast target {args[1]!r}")
+                if verb == "cast_at" and len(args) >= 4:
+                    # A ground cast whose position came from locals/out-params
+                    # (`MagicAfflictedAllyCount(ctx, &cx, &cy, &cz)`): the DSL's only representable
+                    # position form is the bot's own, so the centroid folds to `at self`.
+                    target = "self"
+                else:
+                    raise Refusal(f"unknown cast target {args[1]!r}")
     if verb == "cast_at":
         # The grammar's `cast_at <id> at <target>`: a resolved position's *owner* is the target.
         if not target:
@@ -1321,8 +2189,27 @@ def translate_action_arms(body: str, consts: dict, aliases: dict, unit: str, hel
     helpers = helpers if helpers is not None else {}
     stmts = split_statements(strip_comments(body))
     if not stmts:
-        raise Refusal("empty action body")
+        # `DoNothing`: one idle rung (kept, so the ladder terminates explicitly).
+        return [(None, "noop")]
     aliases = dict(aliases)
+    # The member-selecting action loop (`DoBeaconOfFaith`): the generic `first(<set>, <expr>)`
+    # target (checked first - it is a whole-body shape, not a prefix of the emitter ladder).
+    first_member = first_member_action(" ".join(stmts), consts)
+    if first_member is not None:
+        return [(None, first_member)]
+    # `if (knows(A) && ready(A)) e.cast(A); else e.cast(B);` -> the declared derived name.
+    dp = derive_action_pair(" ".join(stmts), consts)
+    if dp is not None:
+        return [(None, f"cast {dp}")]
+    # `ObjectGuid target = G ? A : B; e.cast(S, target);` -> two first-match-wins arms.
+    tern = _target_ternary_arms(stmts, consts, aliases, unit, helpers)
+    if tern is not None:
+        return tern
+    # The general guarded-emitter ladder (leading guards, `if (auto const* x = PTR)`, if/else
+    # arms). Falls through to the picked-value machinery when the shape is a value selection.
+    gen = action_arms(stmts, consts, dict(aliases), unit, helpers)
+    if gen:
+        return gen
     sel = None
     i = 0
     while i < len(stmts) - 1:

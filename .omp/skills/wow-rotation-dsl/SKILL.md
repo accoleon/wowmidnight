@@ -33,11 +33,12 @@ when <expr> -> <action>          # one rule per line, first match wins, '#' star
 expr  := ternary / or / and / not / cmp / add / mul / atom      # see the file for the exact BNF
 atom  := '(' expr ')' | gate | number | symbol
 gate  := NAME [ '(' expr {',' expr} ')' ]        # args are expressions: kick_target(in_battleground or in_arena, 5)
-quant := ('any' | 'count') '(' set ',' expr ')'
+quant := ('any' | 'count' | 'first') '(' set ',' expr ')'   # `first` returns the matching element (a unit)
 action:= 'cast' id [target] | 'pet_cast' id [target] | 'cast_at' id 'at' target
        | 'start_attack' target ('else' target)*
 target:= victim | current_target | untaunted | interruptible | kick | lowest_ally
        | lowest_mana_ally | group_tank | attacker | nearby_enemy | self | focus | party_member
+       | first '(' set ',' expr ')'                 # the aggregate's element: a unit, so also a target
 ```
 
 * A bare gate in a boolean position is truthiness (`in_combat`, `knows(871)`).

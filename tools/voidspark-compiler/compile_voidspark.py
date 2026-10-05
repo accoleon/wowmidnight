@@ -59,7 +59,7 @@ add_sys_path(os.path.join("tools", "rotation-dsl"))
 import dslcheck  # noqa: E402  (the reference parser: the emitted text must be covered by its grammar)
 sys.path.insert(0, _HERE)
 from aplmap import (Refusal, Walker, collect_gates, render, simplify, split_args, strip_comments,  # noqa: E402
-                    translate_action, translate_action_arms, translate_body)
+                    translate_action, translate_action_arms, translate_body, value_helper_node)
 DEFAULT_PATCH = os.path.join(
     REPO, "third-party-cores", "Voidspark", "patches",
     "0001-Port-Playerbot-V2-to-TrinityCore-12.1.0.69404.patch",
@@ -237,6 +237,15 @@ class HelperMap(dict):
         # `aplmap.Walker.run`), so `PickKnownAndReady(...) != 0` renders the right predicate. Used
         # as a *value* (`e.cast(sid)`) it still refuses - a spell id is not a constant then.
         if not is_bool and "initializer_list" not in params:
+            # item 266: a helper the mapper declares as a value node (a count over party members,
+            # a pointer selector, a derived spell pick, the squared target distance) resolves to
+            # that node instead of the branch refusal.
+            declared = value_helper_node(key, args, self.consts, body)
+            if declared is not None:
+                if not args:
+                    dict.__setitem__(self, key, declared)
+                self.cache[sig] = declared
+                return declared
             # A *value* helper (a picked id, a count, a resource) inlines soundly only when its
             # body is one expression: the early-return machinery folds a multi-`return` body into
             # boolean `and`/`or`, which the DSL evaluates as 0/1, so `PickKnown(...)` would render
@@ -303,6 +312,11 @@ class HelperMap(dict):
             return None
         if key in self.busy:
             return None
+        declared = value_helper_node(key, args, self.consts, body)
+        if declared is not None:
+            # A declared value helper (`PickHealTarget` -> the `lowest_friend` gate,
+            # `BestShadowstepSpell` -> the `shadowstep` derived pick): one unguarded arm.
+            return [(("num", 1), declared)]
         consts, aliases = self.bind(params, args)
         self.busy.add(key)
         try:

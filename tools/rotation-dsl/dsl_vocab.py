@@ -53,7 +53,9 @@ GATES: dict[str, tuple[str, int]] = {
     "alive_nearby_enemies": ("int", 0),
     "alive_attackers": ("int", 0),
     "attacker_max_hp": ("int", 0),
-    "enemy_without_my_aura": ("bool", 1),
+    # item 266: a unit *selection* as well as a predicate, so the `at <ptr-gate>` action target
+    # production (dslcheck.py) accepts it; as a predicate it is its own truthiness.
+    "enemy_without_my_aura": ("ptr", 1),
     # target
     "victim": ("ptr", 0),
     "victim_info": ("ptr", 0),
@@ -106,3 +108,70 @@ GATES: dict[str, tuple[str, int]] = {
     "in_arena": ("bool", 0),
     "under_player_attack": ("bool", 0),
 }
+
+# ---- item 266: Voidspark's demanded gate surface (mapper emits; engine answers) ----
+GATES.update({
+    # self / bot
+    "is_casting":                  ("bool", 0),
+    "is_in_instance":              ("bool", 0),
+    "max_hp":                      ("int",  0),   # the bot's own max health
+    "cd_remaining":                ("int",  1),   # ms, arg = spell id
+    "movement":                    ("int",  0),   # raw MovementState bitmask
+    "movement_is_mounted":         ("bool", 0),   # derived off `movement`
+    "movement_is_flying":          ("bool", 0),   # derived off `movement`
+    # group / party
+    "group_tank_guid":             ("int",  0),
+    "group_tank_hp":               ("int",  0),
+    "group_tank_max_hp":           ("int",  0),
+    "group_has_mechanic":          ("bool", 1),
+    "lowest_mana_caster_hp":       ("int",  0),
+    "lowest_hp_on_map_role":       ("int",  0),   # bare field read: the picked member's role,
+                                                  # compared against tank/healer/damage/unknown
+    # enemies
+    "interruptible_caster_guid":   ("int",  0),
+    "melee_attackers_within":      ("int",  1),   # arg = yards
+    "enemy_without_my_aura":       ("ptr",  1),   # reclassified from ("bool",1): also a target
+    # pet
+    "pet_guid":                    ("int",  0),
+    "pet_hp_pct":                  ("int",  0),
+    "find_pet_aura":               ("bool", 1),
+    "pet_can_bloodlust":           ("bool", 0),
+    "pet_aura_remaining":          ("int",  1),   # local://voidspark266-undeclared-names.txt - arg = spell id; find_pet_aura(id)->remaining.count() (ShouldBarbedShot / ShouldWildThrash)
+    "pet_has_spell":               ("bool", 1),   # local://voidspark266-undeclared-names.txt - arg = spell id; closes the two-emitter pet idiom (does the pet's own spellbook have it?)
+    "charges":                     ("int",  1),   # local://voidspark266-undeclared-names.txt - arg = spell id; the bot's banked charges (BARBED_SHOT >= 2, ShouldBarbedShot)
+    # value-helper selectors (pointer gates; action targets via `at`, §5)
+    "lowest_friend":               ("ptr",  0),
+    "lowest_friend_hp_pct":        ("int",  0),
+    "cc_target":                   ("ptr",  0),
+    "prescience_target":           ("ptr",  0),
+    "hammer_of_justice_target":    ("ptr",  0),
+    "hamstring_target":            ("ptr",  0),
+    "dispel_target":               ("ptr",  0),
+    "dispel_curse_poison":         ("ptr",  0),
+    "dispel_disease_poison":       ("ptr",  0),
+    "dispel_magic_poison":         ("ptr",  0),
+    "dispel_magic_disease_poison": ("ptr",  0),
+    "dispel_magic_curse":          ("ptr",  0),
+    "dispel_curse":                ("ptr",  0),
+    # `<selector>_<field>` reads of a pointer gate (mapper spec §2.3): the family reads one field
+    # off the unit its own selector picked.  Provenance: local://voidspark266-undeclared-names.txt.
+    "kick_target_guid":            ("int",  0),   # local://voidspark266-undeclared-names.txt - ctx.bot.kick_target().guid (ShouldSolarBeam)
+    "hamstring_target_hp":         ("int",  0),   # local://voidspark266-undeclared-names.txt - PickHamstringTarget(ctx).hp (Warrior ShouldHamstring x2)
+    "lowest_mana_caster_guid":     ("int",  0),   # local://voidspark266-undeclared-names.txt - the picked caster's guid (ShouldInnervate / ShouldSourceOfMagic / ShouldSymbolOfHope)
+    "lowest_mana_caster_mana":     ("int",  0),   # local://voidspark266-undeclared-names.txt - the picked caster's CURRENT mana - its own row, NOT an alias of `_max_mana`: the family's fraction is `mana * 100 / max_mana` (ShouldInnervate / ShouldSymbolOfHope / ShouldManaTideTotem)
+    "lowest_mana_caster_max_mana": ("int",  0),   # local://voidspark266-undeclared-names.txt - the picked caster's max mana (ShouldInnervate / ShouldSymbolOfHope / ShouldManaTideTotem)
+    "lowest_friend_guid":          ("int",  0),   # local://voidspark266-undeclared-names.txt - PickHealTarget(ctx).guid (ShouldLayOnHands / ShouldBindingHeal)
+    "lowest_friend_valid":         ("bool", 0),   # local://voidspark266-undeclared-names.txt - PickHealTarget(ctx).valid (ShouldBlessingOfProtection)
+    "victim_info_x":               ("int",  0),   # local://voidspark266-undeclared-names.txt - victim_info->x, the bot's own end is `self_pos_x` (ShouldDeathsCaress / ShouldFeralLunge)
+    "victim_info_y":               ("int",  0),   # local://voidspark266-undeclared-names.txt - victim_info->y
+    "victim_info_z":               ("int",  0),   # local://voidspark266-undeclared-names.txt - victim_info->z
+    # element fields for `party_members` (ElementField=true in the engine; declare here so the
+    # grammar's name check passes inside `count(party_members, …)`)
+    "mana":                        ("int",  0),
+    "max_mana":                    ("int",  0),
+    "mana_pct":                    ("int",  0),
+    "is_self":                     ("bool", 0),
+    "is_harmful":                  ("bool", 0),
+    "dispel_type":                 ("int",  0),   # local://voidspark266-undeclared-names.txt - the element aura's own dispel class (`GetSpellInfo()->Dispel`)
+    "dispellable":                 ("bool", 1),
+})

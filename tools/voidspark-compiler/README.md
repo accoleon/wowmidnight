@@ -173,25 +173,74 @@ an unknown action, target, gate, symbol or quantifier set is a refusal, so a typ
 `bot_rotation_strategies` row (`--check-engine` re-reads the engine's own tables and reports any name
 where this parser and `BotRotationMgr.cpp` disagree).
 
-## Refusal classes still open (measured 2026-10-04)
+## Item 266: the declared value vocabulary and the residue
 
-The table is read straight out of `build/voidspark/refusals.md` (every refused rule carries its
-reason last). **Mapper-side** is this tool's to close; **vocabulary** needs a token, gate or target
-`dsl_vocab.py`/`dslcheck.py` do not declare and stays refused under item 266's scope rule.
+The 302 hard refusals of the 2026-10-04 census are closed by the *declared* value vocabulary, not
+by a caller split. `aplmap.VALUE_HELPERS` names every non-bool helper the family branches on
+(`WoundedFriendCount` → `count(party_members, hp_pct <= N)`, `MagicAfflictedAllyCount` → the
+`dispellable` count, the pointer pickers → their selector gate, `Known*`/`Best*` → a **derived**
+spell name, `TargetDistSq` → `target_distance * target_distance`); `HelperMap.resolve` consults it
+*before* the `helper … through a branch` refusal. `PickKnown` is keyed by its constant **pair**
+(`consts.get(modern), consts.get(legacy)`), so one derived name covers the five variant pairs.
+`DISPEL_WALKS` + `dispel_walk_selector` read the ordered `dispel_candidate(DispelType::X)` walk out
+of a helper body (including the inlined lambda form) and name its selector gate.
 
-| class | rules | side | what it needs |
-|---|---|---|---|
-| value helper that `return`s through a branch (`PickOffTargetCC()`, `PickHealTarget()`, `WoundedFriendCount()`, `KnownSoulstone()`) | 157 | mapper-side (blocked) | a **value** context: the DSL has no expression naming a picked spell id, pointer or count, so folding the helper's early returns into `and`/`or` would rewrite `K() != 0` as `(knows(a) and 200) != 0`. The helper bodies are the blocker (a heal/CC target picker walks a set, a count loops); a real fix needs a value-passing form (or the caller splitting the branch). |
-| rendered DSL, undeclared **name** (a gate) | 43 | **vocabulary** | gates for `<group_tank｜lowest_mana_caster>_hp`/`_max_hp`/`_guid`, `is_casting`, `cd_remaining`, `movement`, `is_harmful`, `is_in_instance`, `group_has_mechanic`, `interruptible_caster_guid`, the hunter/pet family (`pet_guid`, `pet_hp_pct`, `find_pet_aura`, `pet_can_bloodlust`, `melee_attackers_within`), self `max_hp`, `lowest_hp_on_map_role` |
-| rendered DSL, undeclared action **target** | 26 | **vocabulary** | action targets for the declared gates `dead_member`/`dead_member_priority`/`enemy_without_my_aura` (the gates exist, the grammar has no target token that spells them) |
-| undeclared snapshot call (`ctx.bot.pet_guid()`, `ctx.bot.max_hp()`, `is_in_instance()`, `melee_attackers_within()`, `group_has_mechanic()`, …) | 24 | **out of scope** | item 266 fixes what the *existing* vocabulary covers; these are new demand and stay refused |
-| action/predicate statement shapes (`if (auto const* c = …) { … }`, `if (id) e.cast(id, …)` after a picked id, a `for (m : *members)` body) | 18 | mapper-side | more statement-level translation (the picked-id action wants the per-candidate split) |
-| empty action body (`DoNothing`) | 15 | mapper-side | the trailing idle rule - the ladder has no `noop` step (an emptied `when` would be a rule that always fires nothing) |
-| undeclared member on `ctx.bot.raw()` (`movement`) | 5 | **vocabulary** | a raw-member gate |
-| brace/array initialiser (`*arr`, `arr[i]`) | 5 | mapper-side | pointer/array element reads (`DoHarpoon`, `DoCleanseSpirit`) |
-| aggregate loop over an unsupported set (`for (auto const& m : *members)`) | 5 | **vocabulary** | a party-member quantifier set - the engine's `SETS[]` has `attackers`/`own_auras`/… but no member set (`group_members` is only a count gate) |
-| spell argument not a constant (`sid`) | 2 | mapper-side (per rule) | the action's id comes from a variable the mapper will not fold |
-| trailing tokens / cast target the grammar has no token for | 2 | mapper-side | per-rule (a ternary target selector; a stray token) |
+`ctx.group.lowest_hp_on_map(map_id, role, x, y, z, yards)` keeps the family's positional args minus
+the `x, y, z` triple (the engine derives the position from the bot itself): the engine reads
+Args[0] = map id, Args[1] = role filter, Args[2] = yard range, e.g.
+`lowest_hp_on_map(map_id, healer, 45)`. The role is the existing symbol token
+`tank`/`healer`/`damage`/`unknown` (the family's `Role::Dps` normalises to `damage`); a call passing
+neither role nor range stays valid (arity is the engine's minimum).
+
+`("derived", name)` is one node through the whole mapper: `render` prints the bare name,
+`collect_gates` skips it, `P.call` returns it for the picked-id helpers, and `translate_action`
+accepts it in spell position. Its 13 names (`taunt` + the twelve picked abilities) sit in
+`dslcheck.ENGINE_DERIVED_SPELLS`; the engine resolves each per bot.
+
+Vocabulary the mapper also needed and hands to the vocabulary step
+(`local://voidspark266-undeclared-names.txt`): `kick_target_guid`, `hamstring_target_hp`,
+`lowest_mana_caster_guid`/`_max_mana`, `lowest_friend_guid`/`_valid`, `victim_info_x/y/z`, the
+`dispel_type` element field, `pet_aura_remaining`. Three names the refusal text once listed need
+**no** row: `online` folds to `alive` and `casting_spell` to `spell_id` (`ELEM_FIELD_ALIASES`),
+and `self_pos_x/y/z` is already declared by `dsl_vocab.py` and answered by the engine's
+`G_SelfPosX/Y/Z`.
+
+### The residue
+
+Empty: the two classes the 2026-10-04 census refused are both closed, and every other class maps.
+
+* **the two-emitter pet idiom** (3 rules: `ShouldPetSpellLock -> DoPetSpellLock` and
+  `ShouldPetInterrupt -> DoPetInterrupt` ×2) — one source action emitted **both** `pet_cast` Lock
+  and Axe Toss "so whichever pet is out lands the matching one". The DSL ladder is one emitter per
+  rule and first-match-wins, so it closes as **two mutually exclusive rules** guarded by the
+  declared `pet_has_spell(id)` gate: `… and pet_has_spell(<lock id>) -> pet_cast <lock id> <target>`
+  and `… and not pet_has_spell(<lock id>) -> pet_cast <axe id> <target>`, both constants resolved
+  through the mapper's const table. The rule's own predicate is unchanged, so exactly one arm can
+  fire per tick.
+* **`DoBeaconOfFaith`** (1 rule) — the action's inline member-selecting loop now maps to the generic
+  `first(<set>, <expr>)` target: `cast <id> first(party_members, not has_aura(<id>))`. The loop's
+  other filters (`online && hp > 0`, not self, no Beacon of Light, `role == Tank || Dps`) are the
+  rule's own predicate — `ShouldBeaconOfFaith`'s member scan, emitted as the existing
+  `any(party_members, …)` aggregate — which the ladder evaluates before the action.
+
+Two classes that looked structural above are **closed**, not refused: `e.cancel_cast()` maps to the
+declared `cancel_cast` action verb (the grammar's `ACTIONS`/production and the engine's
+`ActionKind::CancelCast` land together), and `ShouldRollTheBones`'s six-id accumulator loop maps to
+the declared aura set — `count(own_auras, spell_id == A or … )` plus
+`any(own_auras, (spell_id == A or …) and remaining_ms <= k)` (`AURA_SET_LOOP_RE` +
+`aura_min_under`; the family's `remaining` is the engine's `remaining_ms`).
+
+The last vocabulary set the mapper emits and does not yet resolve (engine `GATES[]` rows in
+flight, `local://voidspark266-undeclared-names.txt`) is 22 rules: `kick_target_guid`,
+`hamstring_target_hp`, `lowest_mana_caster_guid`/`_max_mana`, `lowest_friend_guid`/`_valid`,
+`victim_info_x/y/z`, the `dispel_type` element field, `pet_aura_remaining` (and the
+`charges` engine-API gap, one rule).
+
+`ShouldMetamorphosis`'s `spell = …; else if …` chain, `ShouldDarkness`'s `if (++wounded >= 3)`
+counter and the `else { float bx, by, bz; … }` action arm are **not** in the residue: the
+brace-less `else` chain is joined and recursed (the `else` runs first so the `then` branch's alias
+bindings win), `if (++n >= k)` is read textually, and `action_arms` joins its emitter tail with
+`"; "` so a position preamble reaches `translate_action` as separate statements.
 
 The classes the first pass *expected* are **not** in the measured histogram, because they were
 closed (or measured differently) in this pass:
@@ -223,17 +272,13 @@ closed (or measured differently) in this pass:
 * a `ctx.bot.guid()` cast target reads as `self`, `ObjectGuid::Empty`/`nullptr` as the pointer gate's
   own truthiness (`P.cmp`), and `cause -> interruptible` is in `TARGET_ALIASES`.
 
-### What the next (vocabulary) step needs
+### What the next step needs
 
-Read the 302 hard refusals as two asks the mapper cannot supply; everything else in the histogram is
-statement translation or the value-helper context above. The **18 gate names** asked for, deduped
-across the whole family: `cd_remaining`, `find_pet_aura`, `group_has_mechanic`, `group_tank_guid`,
-`group_tank_hp`, `group_tank_max_hp`, `interruptible_caster_guid`, `is_casting`, `is_harmful`,
-`is_in_instance`, `lowest_hp_on_map_role`, `lowest_mana_caster_hp`, `max_hp` (the bot's own),
-`melee_attackers_within`, `movement`, `pet_can_bloodlust`, `pet_guid`, `pet_hp_pct`. The **3 action
-targets** the grammar must spell for gates it *already declares*: `dead_member`,
-`dead_member_priority`, `enemy_without_my_aura`. The **1 set**: a party-member set (above). No
-refusal names an undeclared verb or an undeclared element field.
+The 18 demanded gates of the parallel engine spec (§`local://voidspark266-gates-spec.md`) plus the
+nine mapper names above; the `at <pointer-gate>` production (any gate declared `"ptr"` is an action
+target, so no per-token list); `noop` as the `DoNothing` rung. The residue is now empty: the
+two-emitter pet idiom closes on the declared `pet_has_spell` gate and `DoBeaconOfFaith` on the
+generic `first(<set>, <expr>)` target (see **The residue** above).
 
 Usage:
 

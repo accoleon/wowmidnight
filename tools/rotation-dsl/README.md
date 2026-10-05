@@ -31,14 +31,22 @@ add     := mul ( ('+' | '-') mul )*
 mul     := atom ( ('*' | '/') atom )*
 atom    := '(' expr ')' | gate | number | symbol
 gate    := NAME [ '(' expr {',' expr} ')' ]        # args are expressions, not only numbers
-quant   := ('any' | 'count') '(' set ',' expr ')'
+quant   := ('any' | 'count' | 'first') '(' set ',' expr ')'
+                                                   # `first` returns the first matching element (a unit)
 action  := 'cast' id [target] | 'pet_cast' id [target]
          | 'cast_at' id 'at' target                 # the position form; the evaluator
                                                     # falls back to 'cast' with no position
          | 'start_attack' target ('else' target)*    # an ordered chain; the first available wins
+         | 'noop'                                    # fire nothing (an explicit idle rung)
+         | 'cancel_cast'                             # interrupt the bot's in-flight cast
+                                                     # (no id, no target)
 target  := 'victim' | 'current_target' | 'untaunted' | 'interruptible' | 'kick'
          | 'lowest_ally' | 'lowest_mana_ally' | 'group_tank' | 'attacker'
          | 'nearby_enemy' | 'self' | 'focus' | 'party_member'
+         | first '(' set ',' expr ')'                # the aggregate's element is a unit, so a target too
+         # … or any *pointer gate*: a `dsl_vocab.GATES` name declared `kind == 'ptr'`
+         # (`lowest_friend`, `cc_target`, the `dispel_*` walks, …) - one production, no
+         # per-token list, so `at <pointer-gate>` names the family's own unit picks.
 ```
 
 * **`party_member`** (added 2026-09-30 for native's `target_type = 3`) is the one target whose
@@ -53,10 +61,46 @@ target  := 'victim' | 'current_target' | 'untaunted' | 'interruptible' | 'kick'
 * **Aggregates**: `any(<set>, <expr>)` and `count(<set>, <expr>)` over the family's loop shapes
   (`for (auto const& a : ctx.bot.raw().combat.attackers) if (… ) return true`), where the element's
   fields are unqualified inside the quantifier (`any(attackers, max_hp >= 5000000)`).
+  `party_members` (item 266) iterates the bot's group members **plus the bot itself**, so
+  `count(party_members, hp_pct <= 60) >= 2` reads the family's `WoundedFriendCount` and
+  `any(party_members, dispellable(1))` its `MagicAfflictedAllyCount`; the element carries
+  `hp`/`max_hp`/`hp_pct`, `mana`/`max_mana`/`mana_pct`, `role`, `map_id`, `spell_id`, `is_casting`,
+  `is_self`, `is_harmful`, `dispel_type` and `dispellable(<dispel type>)`. **`is_harmful` and
+  `dispel_type` are element fields**, not standalone gates: they name anything only unqualified
+  inside a quantifier, over the element's own unit.
+* **`first(<set>, <expr>)`** (item 266) is the third aggregate form. Where `any` answers a bool and
+  `count` a number, `first` **returns the first element** of the set whose expr holds - a unit, so
+  it is accepted in *target* position as well as in an expression atom:
+  `cast 20473 first(party_members, not has_aura(53563))` is the family's `DoBeaconOfFaith` (the
+  first member lacking the beacon aura). The set name is validated by the same `SETS[]` check as
+  `any`/`count`.
+* **Spell-id gates.** `pet_has_spell(<spell id>)` and `charges(<spell id>)` take a spell id, like
+  `cd_remaining`/`find_pet_aura`: `pet_has_spell` closes the family's two-emitter pet idiom (two
+  mutually exclusive guarded rules, one per emitter) and `charges` reads the bot's banked charges
+  for that spell (the family's `BARBED_SHOT >= 2`).
+* **`noop`** (item 266) is an action that fires nothing: `when is_alive -> noop` is the family's
+  `AlwaysAlive -> DoNothing`, kept so a ladder ends with an explicit idle rung instead of "no rule
+  matched". It takes no spell id and no target.
+* **`cancel_cast`** (item 266 follow-on) is an action that interrupts the bot's in-flight cast and
+  emits nothing, with no spell id and no target - the counterpart of the family's `e.cancel_cast()`
+  (`DoCancelHealForSwap` in 7 specs: Disc/Holy Priest, Mistweaver, Holy Paladin, Resto Druid, …).
+  The engine implements it as `ActionKind::CancelCast` (an engine-slice addition, exactly like
+  `noop`'s `ActionKind::Noop`); the declared side lives here.
+* **A pointer gate is a target.** A gate `dsl_vocab.GATES` declares `kind == 'ptr'` is both an
+  expression atom (its truthiness, e.g. `lowest_friend`) and a valid action target - `cast 774
+  lowest_friend` is the same production as `cast 774 victim`. The parser derives the target set
+  from the gate table (`dslcheck.POINTER_GATES`), so a new pointer gate is declared once and both
+  positions accept it; `enemy_without_my_aura` was reclassified `("ptr", 1)` for exactly this.
+  `first(<set>, <expr>)` is the one other non-name target (the aggregate bullet above): a fixed
+  production, not a table row.
 * `symbol` is an enum constant the family compares against (`role == tank`).
 * **A derived spell** is a bare name whose value the engine resolves off the bot itself
   (`BotRotationMgr.cpp`'s `DERIVED_SPELLS[]`, e.g. `taunt`); it is legal wherever an id is, as an
-  action's id and as an expression atom (`ready(taunt)`).
+  action's id and as an expression atom (`ready(taunt)`). The Voidspark value-helper picks
+  (item 266) add one name per purpose - `corruption`, `soulstone`, `immolate`, `shadowstep`,
+  `roll_the_bones`, `shuriken_storm`, `bloodlust`, `blade_dance`, `demon_spikes`, `fiery_brand`,
+  `fel_devastation`, `sigil_of_flame`, `throw_glaive` - each resolved to the known variant, and
+  where the source requires it, only while `ready`.
 * **The gate vocabulary** is `dsl_vocab.py`'s `GATES` (`name -> (kind, arity)`) - the one declared
   table the importers emit against. A gate an importer emits that is not declared there is reported
   as engine surface to add; a genuinely new gate is a `dsl_vocab.py` entry *plus* one predicate in
@@ -69,8 +113,10 @@ target  := 'victim' | 'current_target' | 'untaunted' | 'interruptible' | 'kick'
   (`ENGINE_GATES`/`ENGINE_SYMBOLS`/`ENGINE_SETS`, from `dsl_vocab.GATES` plus the mapper's derived
   names and the quantifier element fields) and
   `python3 tools/rotation-dsl/dslcheck.py --check-engine` re-reads `BotRotationMgr.cpp`'s own
-  `GATES[]`/`SYMBOLS[]`/`SETS[]` and reports any name the two sides disagree about. `--check-engine
-  [<BotRotationMgr.cpp>]` accepts a path, so a slice can check its own worktree's copy.
+  `GATES[]`/`SYMBOLS[]`/`SETS[]`/`DERIVED_SPELLS[]` **and `TARGET_TABLE`** (the pointer gates the
+  parser accepts as targets, so a gate name must also resolve as an engine target) and reports any
+  name the two sides disagree about. `--check-engine [<BotRotationMgr.cpp>]` accepts a path, so a
+  slice can check its own worktree's copy.
 * **Arity is read from the engine, not declared here.** `GATES[]` rows carry an optional fourth
   column (the minimum arguments the gate's body reads); `dslcheck` loads it and refuses a call with
   fewer — a call like `has_aura()` otherwise parses and the body answers `Args.empty() ? 0`, i.e. a
@@ -194,7 +240,7 @@ one refusal refuses the *whole* run - nothing is written. The classes:
 
 | what | example message |
 |---|---|
-| the grammar rejects a rule or a header value | `…/73_x.dsl:3: unknown action 'nuke' (expected one of ['cast', 'cast_at', 'pet_cast', 'start_attack']) (fix: correct the rule; …)` |
+| the grammar rejects a rule or a header value | `…/73_x.dsl:3: unknown action 'nuke' (expected one of ['cast', 'cancel_cast', 'cast_at', 'noop', 'pet_cast', 'start_attack']) (fix: correct the rule; …)` |
 | a required directive is missing | `…/73_x.dsl:1: missing required directive 'spec' (fix: add the directive to the header, …)` |
 | the directory disagrees with `strategy` | `…/wrongdir/73_x.dsl:1: directory 'wrongdir' disagrees with `strategy voidspark` … (fix: move the file under voidspark/ or change the directive …)` |
 | the filename disagrees with `spec` | `…/73_x.dsl:2: filename says spec 73 but the file says `spec 74` (fix: rename it to 74_protection.dsl, …)` |

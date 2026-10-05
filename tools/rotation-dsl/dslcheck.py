@@ -27,7 +27,11 @@ rotation at the next boot (measured 2026-09-30).
     mul     := atom ( ('*' | '/') atom )*
     atom    := '(' expr ')' | gate | number | symbol | derived
     gate    := NAME [ '(' expr {',' expr} ')' ]
-    quant   := ('any' | 'count') '(' set ',' expr ')'      # a set name, then an expr over its fields
+    quant   := ('any' | 'count' | 'first') '(' set ',' expr ')'
+                                                           # a set name, then an expr over its
+                                                           # fields; `first` returns the first
+                                                           # matching element (a unit), so it is
+                                                           # legal in target position too
     symbol  := NAME                                        # a constant the engine's SYMBOLS[] holds
     derived := NAME                                        # a *derived spell*: its value is the
                                                            # bot's own (`taunt` today), so no
@@ -37,9 +41,19 @@ rotation at the next boot (measured 2026-09-30).
     action  := 'cast' id [target] | 'pet_cast' id [target]
              | 'cast_at' id 'at' target
              | 'start_attack' target ('else' target)*
+             | 'noop'                                   # fire nothing (an explicit idle rung)
+             | 'cancel_cast'                            # interrupt the bot's in-flight cast;
+                                                        # an engine verb (no id, no target)
     target  := 'victim' | 'current_target' | 'untaunted' | 'interruptible' | 'kick'
              | 'lowest_ally' | 'lowest_mana_ally' | 'group_tank' | 'attacker'
              | 'nearby_enemy' | 'self' | 'focus' | 'party_member'
+             | first '(' set ',' expr ')'               # the aggregate element is a unit, so
+                                                        # `first` is a target as well as an atom
+                                                        # (`DoBeaconOfFaith`: the first member
+                                                        # without the beacon aura)
+             # … or any gate `dsl_vocab.GATES` declares with kind 'ptr' (`POINTER_GATES`): a
+             # pointer-returning gate *names a unit selection*, so one production covers the
+             # family's own picks (`lowest_friend`, `cc_target`, the `dispel_*` walks, …)
              # 'party_member' is native's `bot_rotation_condition.target_type = 3`: the party member
              # that most needs the step's spell - the party's *tank* whenever it is inside the
              # rule's band, else the lowest-health member - skipping anyone not actually hurt, who
@@ -82,8 +96,14 @@ TARGETS = frozenset((
     # the production comment above; `lowest_ally` is a different selection.
     "party_member",
 ))
-ACTIONS = frozenset(("cast", "pet_cast", "cast_at", "start_attack"))
-QUANTIFIERS = frozenset(("any", "count"))
+# A gate whose declared kind is "ptr" names a unit selection, so it is both an expression atom
+# (its truthiness) and an action target. `dsl_vocab.GATES` is the single source: a new pointer
+# gate is added once and both positions accept it. One rule, no per-token list.
+POINTER_GATES = frozenset(name for name, (kind, _arity) in GATES.items() if kind == "ptr")
+ACTIONS = frozenset(("cast", "pet_cast", "cast_at", "start_attack", "noop", "cancel_cast"))
+# The aggregate forms: `any` / `count` reduce to a bool / an int, while `first` *returns* the first
+# element of the set matching the expr (a unit) - which is why it is legal in target position too.
+QUANTIFIERS = frozenset(("any", "count", "first"))
 KEYWORDS = frozenset(("when", "and", "or", "not", "else", "at")) | QUANTIFIERS | TARGETS
 
 # ------------------------------------------------------------------------------------------------
@@ -129,6 +149,7 @@ ENGINE_SYMBOLS = frozenset((
 ENGINE_SETS = frozenset((
     "attackers", "alive_attackers", "fightable_attackers", "alive_nearby_enemies",
     "nearby_enemies", "own_auras", "target_auras",
+    "party_members",                      # item 266: the member aggregate (group + self)
 ))
 
 # The **derived spells** a bare name may be (`BotRotationMgr.cpp`'s `DERIVED_SPELLS[]`). A derived
@@ -138,6 +159,11 @@ ENGINE_SETS = frozenset((
 # instead of six ids pasted into every ladder.
 ENGINE_DERIVED_SPELLS = frozenset((
     "taunt",
+    # item 266 value-helper picks (one derived name per purpose; the engine resolves the
+    # ordered variant list per bot, like `taunt`)
+    "demon_spikes", "fiery_brand", "fel_devastation", "sigil_of_flame", "throw_glaive",
+    "corruption", "soulstone", "immolate", "shadowstep", "roll_the_bones", "shuriken_storm",
+    "bloodlust", "blade_dance",
 ))
 
 _ENGINE_TABLES = (
@@ -154,6 +180,12 @@ _ENGINE_TABLES = (
     ("DERIVED_SPELLS", "DERIVED_SPELLS[] =",
      re.compile(r'\{\s*"([A-Za-z0-9_]+)"\s*,\s*(?:[A-Za-z_][A-Za-z0-9_]*::)*DerivedSpell::[A-Za-z_]+\s*\}'),
      ENGINE_DERIVED_SPELLS),
+    # The parser's `target()` accepts `TARGETS | POINTER_GATES`, so a pointer gate name must also
+    # resolve as an engine target (`ParseTarget` consults `TARGET_TABLE`). `TARGET_TABLE` names
+    # the explicit grammar targets; the engine promotes its pointer gates to `TARGET_TABLE` rows.
+    ("TARGET_TABLE", "TARGET_TABLE[] =",
+     re.compile(r'\{\s*"([A-Za-z0-9_]+)"\s*,\s*(?:[A-Za-z_][A-Za-z0-9_]*::)*TargetKind::[A-Za-z0-9_]+\s*\}'),
+     frozenset(TARGETS | POINTER_GATES)),
 )
 
 # `GATES[]`'s optional fourth column: the minimum number of arguments the gate's body reads (the
@@ -222,8 +254,8 @@ def engine_arity_summary(path=None):
 def engine_table_disagreements(path=None):
     """The declared vocabulary vs the engine's own tables -> [(table, side, names), ...].
 
-    The C++ tables are the authority, so this is the drift alarm for the three declarations above:
-    an empty list means they agree. `path=None` resolves `_ENGINE_TABLE` against the repo root; a
+    The C++ tables are the authority, so this is the drift alarm for the declarations above: an
+    empty list means they agree. `path=None` resolves `_ENGINE_TABLE` against the repo root; a
     checkout that carries the tools without the tree returns None (nothing to compare).
     """
     resolved = _resolve_engine_table(path)
@@ -336,6 +368,21 @@ class _Parser:
         while self.text() in ("*", "/"):
             self.take(); self.atom()
 
+    def quantifier(self, name):
+        """`<name>(<set>, <expr>)` - the aggregate production (`any` / `count` / `first`). The set
+        is a bare name from the engine's `SETS[]`; the rest is an expression over the element's
+        fields. `first` is the only one whose *value* is an element, so `target()` reuses this."""
+        self.take("(")
+        if self.kind() != "name":
+            raise SyntaxError(f"{name}() needs a set name, got {self.text()!r}")
+        set_name = self.take()[1]
+        if set_name not in ENGINE_SETS:
+            raise SyntaxError(f"unknown set {set_name!r} in {name}() "
+                              f"(expected one of {sorted(ENGINE_SETS)})")
+        self.take(",")
+        self.expr()
+        self.take(")")
+
     def atom(self):
         if self.at_end():
             raise SyntaxError("unexpected end of rule in an expression")
@@ -347,17 +394,8 @@ class _Parser:
             raise SyntaxError(f"unexpected {self.text()!r} in an expression")
         name = self.take()[1]
         if name in QUANTIFIERS and self.text() == "(":
-            # any(<set>, <expr>) / count(<set>, <expr>): the set is a bare name, the rest an expr.
-            self.take("(")
-            if self.kind() != "name":
-                raise SyntaxError(f"{name}() needs a set name, got {self.text()!r}")
-            set_name = self.take()[1]
-            if set_name not in ENGINE_SETS:
-                raise SyntaxError(f"unknown set {set_name!r} in {name}() "
-                                  f"(expected one of {sorted(ENGINE_SETS)})")
-            self.take(",")
-            self.expr()
-            self.take(")")
+            # any(<set>, <expr>) / count(<set>, <expr>) / first(<set>, <expr>).
+            self.quantifier(name)
             return
         if self.text() == "(":
             if name not in ENGINE_GATES:
@@ -387,6 +425,10 @@ class _Parser:
         verb = self.take()[1]
         if verb not in ACTIONS:
             raise SyntaxError(f"unknown action {verb!r} (expected one of {sorted(ACTIONS)})")
+        if verb in ("noop", "cancel_cast"):
+            # Both are no-argument verbs: `noop` fires nothing (an explicit idle rung), and
+            # `cancel_cast` interrupts the bot's in-flight cast - neither takes an id or a target.
+            return
         if verb == "start_attack":
             self.target()
             while self.text() == "else":
@@ -408,8 +450,14 @@ class _Parser:
         if self.kind() != "name":
             raise SyntaxError(f"expected a target, got {self.text()!r}")
         name = self.take()[1]
-        if name not in TARGETS:
-            raise SyntaxError(f"unknown target {name!r} (expected one of {sorted(TARGETS)})")
+        if name == "first" and self.text() == "(":
+            # `first(<set>, <expr>)` *is* an element (a unit), so the aggregate is also a target -
+            # `cast 20473 first(party_members, not has_aura(53563))` (DoBeaconOfFaith).
+            self.quantifier(name)
+            return
+        if name not in TARGETS and name not in POINTER_GATES:
+            raise SyntaxError(f"unknown target {name!r} (expected one of "
+                              f"{sorted(TARGETS | POINTER_GATES)})")
 
 
 def parse_rule(text):
