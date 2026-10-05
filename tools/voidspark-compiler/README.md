@@ -293,3 +293,32 @@ compile_voidspark.py --dsl --spell-names build/voidspark/ids.tsv --publish [DIR]
 `--publish` takes an optional directory (default `bot_rotations_dsl/voidspark`); it is the
 committed-tree writer described in **Stages** above, and it refuses (writing nothing) if any file
 it would write fails `dslcheck.py`.
+
+## Contradictions in the emitted ladder (roadmap item 345)
+
+`dslcheck.py` proves each published rule *parses* and that every name in it exists; neither it nor
+`--publish`'s name/dir check can see that a rule's **predicate is unsatisfiable**. Twenty-six of the
+1761 committed rules are, and the pass that finds them is `contradictions.py`:
+
+```
+$ python3 tools/voidspark-compiler/contradictions.py
+  DEAD  bot_rotations_dsl/voidspark/105_restoration.dsl:39  alts=2 unsat=2  witness=lowest_mana_caster
+  DEAD  bot_rotations_dsl/voidspark/268_brewmaster.dsl:43   alts=1 unsat=1  witness=dispel_candidate(3)
+  DEAD  bot_rotations_dsl/voidspark/581_vengeance.dsl:31    alts=2 unsat=2  witness=knows(321068)
+  … 23 more, each with one dead `or`-branch
+  94 file(s), 1761 rule(s): 3 dead, 23 with a dead branch
+```
+
+The three `DEAD` rules can never fire (Detox; Innervate; a Metamorphosis arm); the other 23 keep a
+live branch and lose one case — for every AoE picker that branches on `victim_info`, the
+single-target/boss arm. One cause: the mapper merges an `else`-branch guard into its neighbour and
+leaves the sibling's condition referring to the branch's own variable, so the emitted predicate
+reads `A or (not A and B)` beside `… and not A` (or `X` / `not X` one conjunct apart). The rule is
+well-formed, the names are declared, the engine loads it all-or-nothing, and the ability silently
+never casts in that case.
+
+The pass is text-level and needs no engine or DB: it consumes `dslcheck.tokenize` and
+`dslcheck.split_document`, walks each predicate into its conjunctive-normal-form alternatives, and
+reports the ones demanding two literals that cannot both hold (`--json`, `--dead-only`; exit 1 on a
+finding). It is deliberately **not** wired into `./check.sh` - the family ships red until the
+mapper's branch merge is fixed (item 345) - and it runs over any directory of `.dsl` files.
