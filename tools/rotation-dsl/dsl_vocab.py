@@ -175,3 +175,28 @@ GATES.update({
     "dispel_type":                 ("int",  0),   # local://voidspark266-undeclared-names.txt - the element aura's own dispel class (`GetSpellInfo()->Dispel`)
     "dispellable":                 ("bool", 1),
 })
+
+# --------------------------------------------------------------------------------------------
+# The names a quantifier element is *read* through: inside `any(<set>, expr)` / `count(<set>,
+# expr)` / `first(<set>, expr)` a bare name in this set answers the element's own value
+# (`BotRotationMgr.cpp`'s `ElementField`, reached before the scalar path by `Evaluate`); every
+# other bare name falls through to the bot (`self_guid` inside a member quantifier is the bot's
+# own guid, which is why this cannot be checked from the grammar - a scope-aware refusal would
+# refuse `any(party_members, guid != self_guid)`, which is correct).
+#
+# That asymmetry is exactly why the set is declared here and cross-checked: when the family reads
+# a *member* field the engine has no element case for, the mapper emits a bare name that looks
+# like the bot's own gate and the rule silently reads the bot. `role` (party member role) and
+# `is_casting` (party member casting) were that defect - the Holy Paladin's Blessing of Sacrifice
+# rung and the Shaman's Bloodlust double-cast guard both read the bot instead of the member, and
+# no surface said so. `dslcheck.py --check-engine` compares this set against the engine's own
+# `GATES[]` rows whose third column is `true`, so a name declared here that the engine does not
+# answer (or an element field the engine grows that this file does not declare) is reported.
+# --------------------------------------------------------------------------------------------
+ELEMENT_FIELDS: frozenset[str] = frozenset((
+    # the element's own unit
+    "hp", "max_hp", "hp_pct", "guid", "alive", "mana", "max_mana", "mana_pct",
+    "is_self", "is_harmful", "role", "is_casting",
+    # the element's aura / cast
+    "spell_id", "stacks", "remaining_ms", "duration_ms", "dispel_type", "dispellable",
+))

@@ -87,7 +87,7 @@ from __future__ import annotations
 import os
 import re
 
-from dsl_vocab import GATES
+from dsl_vocab import ELEMENT_FIELDS, GATES
 
 TARGETS = frozenset((
     "victim", "current_target", "untaunted", "interruptible", "kick", "lowest_ally",
@@ -152,6 +152,14 @@ ENGINE_SETS = frozenset((
     "party_members",                      # item 266: the member aggregate (group + self)
 ))
 
+# The names read off a quantifier **element** rather than the bot (`GATES[]`'s rows whose third
+# column is `true`, reached by `Evaluate`'s `ElementField` dispatch before the scalar path). The
+# two sides are compared like the tables above: a name the vocabulary declares an element field
+# that the engine has no element case for is the silent-misread class - the mapper emits a bare
+# name the family read off the member, and the rule reads the bot instead (`role` and
+# `is_casting`, 2026-10-05).
+ENGINE_ELEMENT_FIELDS = frozenset(ELEMENT_FIELDS)
+
 # The **derived spells** a bare name may be (`BotRotationMgr.cpp`'s `DERIVED_SPELLS[]`). A derived
 # spell is not a constant - its value is resolved from the bot itself (roadmap item 269), which is
 # why it is a vocabulary of its own and not a `SYMBOLS[]` row. `taunt` is the class's own taunt
@@ -177,6 +185,11 @@ _ENGINE_TABLES = (
      ENGINE_SYMBOLS),
     ("SETS", "SETS[] =", re.compile(r'\{\s*"([A-Za-z0-9_]+)"\s*,\s*Set::[A-Za-z]+\s*\}'),
      ENGINE_SETS),
+    # The element fields are `GATES[]`'s `true` rows - the same table read through the third
+    # column, so the two declarations above cannot drift apart.
+    ("ELEMENT_FIELDS", "GATES[] =",
+     re.compile(r'\{\s*"([A-Za-z0-9_]+)"\s*,\s*G_[A-Za-z0-9_]+\s*,\s*true\s*(?:,\s*\d+\s*)?\}'),
+     ENGINE_ELEMENT_FIELDS),
     ("DERIVED_SPELLS", "DERIVED_SPELLS[] =",
      re.compile(r'\{\s*"([A-Za-z0-9_]+)"\s*,\s*(?:[A-Za-z_][A-Za-z0-9_]*::)*DerivedSpell::[A-Za-z_]+\s*\}'),
      ENGINE_DERIVED_SPELLS),

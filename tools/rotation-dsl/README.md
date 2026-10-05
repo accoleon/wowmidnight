@@ -64,10 +64,20 @@ target  := 'victim' | 'current_target' | 'untaunted' | 'interruptible' | 'kick'
   `party_members` (item 266) iterates the bot's group members **plus the bot itself**, so
   `count(party_members, hp_pct <= 60) >= 2` reads the family's `WoundedFriendCount` and
   `any(party_members, dispellable(1))` its `MagicAfflictedAllyCount`; the element carries
-  `hp`/`max_hp`/`hp_pct`, `mana`/`max_mana`/`mana_pct`, `role`, `map_id`, `spell_id`, `is_casting`,
-  `is_self`, `is_harmful`, `dispel_type` and `dispellable(<dispel type>)`. **`is_harmful` and
-  `dispel_type` are element fields**, not standalone gates: they name anything only unqualified
-  inside a quantifier, over the element's own unit.
+  `hp`/`max_hp`/`hp_pct`, `mana`/`max_mana`/`mana_pct`, `role`, `spell_id`, `is_casting`,
+  `is_self`, `is_harmful`, `dispel_type` and `dispellable(<dispel type>)`. **Those are element
+  fields**, not standalone gates: they name anything only unqualified inside a quantifier, over
+  the element's own unit. `map_id` is *not* one - it is the bot's own map, the same map every
+  member of the group is on.
+
+  Every element field is declared in `dsl_vocab.ELEMENT_FIELDS` and `dslcheck.py --check-engine`
+  compares that set against the engine's `GATES[]` rows whose third column is `true` (the
+  `ElementField` dispatch `Evaluate` reaches before the scalar path). The declaration is not
+  cosmetic: a bare name inside `any`/`count`/`first` is read off the element **only when the
+  engine answers it there**, so a name the family read off a member but the engine has no element
+  case for silently reads the *bot* instead - which is how `role` (a Holy Paladin's Blessing of
+  Sacrifice rung) and `is_casting` (a Shaman's Bloodlust double-cast guard) were dead in two
+  published rungs, and why the cross-check is an invariant rather than a comment.
 * **`first(<set>, <expr>)`** (item 266) is the third aggregate form. Where `any` answers a bool and
   `count` a number, `first` **returns the first element** of the set whose expr holds - a unit, so
   it is accepted in *target* position as well as in an expression atom:
