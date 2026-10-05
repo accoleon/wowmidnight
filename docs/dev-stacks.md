@@ -134,8 +134,9 @@ instead of silently holding a datadir, three containers and a builder - **32% of
 
 `new` closes with the two lines a caller actually needs (`stack '<name>' is up - containers: …` and
 `next : edit <dir>/tree, …`) instead of a full `status` probe, and it checks the compiled guides before
-the worldserver's first boot: the slice's five `bot_guide_*` tables are compared with the live DB's by
-`CHECKSUM TABLE` (0.23 s, exact) and the 83 MB dump+import only runs when they differ.
+the worldserver's first boot: the slice's six guide tables (the five `bot_guide_*` / `bot_dungeon_guide`
+tables and roadmap item 49's `bot_instance_route`) are compared with the live DB's by `CHECKSUM TABLE`
+(0.23 s, exact) and the 83 MB dump+import only runs when they differ.
 
 `--no-wait` and `--launch` are the two trims the 2026-10-01 screenshot A/B's round asked for
 ([`docs/history/client-shot-speed-2026-10-01.md`](history/client-shot-speed-2026-10-01.md), roadmap item

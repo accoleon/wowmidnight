@@ -953,10 +953,10 @@ cmd_client() { # cmd_client <name> <op...>
 # boot applies because the repo tree is at the tip), and tuning one is a `bot_rotations_dsl/` edit
 # compiled by `tools/rotation-dsl/compile_dsl.py`. The row importer this used to call is gone with
 # the `bot_rotation`/`bot_rotation_condition` tables it wrote.
-# The five tables the guide compiler writes. `CHECKSUM TABLE` over all five is one statement and
+# The six tables the guide compiler writes. `CHECKSUM TABLE` over all six is one statement and
 # 0.23 s on this host's DB (measured 2026-10-01) - exact, and cheap enough to run on both sides of
 # every `new`. Row counts alone would miss a recompile that changed coordinates in place.
-GUIDE_TABLES=(bot_guide_step bot_dungeon_guide bot_guide_map bot_guide_next bot_guide_class)
+GUIDE_TABLES=(bot_guide_step bot_dungeon_guide bot_guide_map bot_guide_next bot_guide_class bot_instance_route)
 
 guide_fingerprint() { # guide_fingerprint <container>  -> "<sum>,<sum>,..." or "" when unreadable
     dbq "$1" -N -B characters \
@@ -981,15 +981,16 @@ ensure_slice_guides() { # -> the return of import_slice_data when it had to run
 
 import_slice_data() { # import_slice_data <name>  -> 0 imported, 1 nothing imported
     local name="$1" db="wow-$name-db" guides have
-    # The four guide tables are created by the *worldserver's* DBUpdater, not by the DB template the
-    # slice clones (`stacks/db-template/mysql/characters/` has none of them), so this import only works
-    # after a boot has run.  Measured 2026-09-29: an import placed before the first boot failed with
+    # The six guide tables are created by the *worldserver's* DBUpdater (or, for `bot_instance_route`,
+    # the migration that ships it - roadmap item 49), not by the DB template the slice clones
+    # (`stacks/db-template/mysql/characters/` has none of them), so this import only works after a boot
+    # has run.  Measured 2026-09-29: an import placed before the first boot failed with
     # `ERROR 1146 Table 'characters.bot_dungeon_guide' doesn't exist` and left a slice whose runs would
     # silently use the proximity pack finder.
     have="$(dbq "$db" -N -B characters \
-        -e "SHOW TABLES LIKE 'bot_guide%'; SHOW TABLES LIKE 'bot_dungeon%'" 2>/dev/null | wc -l | tr -d ' ')"
-    if [ "${have:-0}" -lt 4 ]; then
-        info "WARNING: the slice's characters DB has ${have:-0}/4 guide tables - the worldserver's updater"
+        -e "SHOW TABLES LIKE 'bot_guide%'; SHOW TABLES LIKE 'bot_dungeon%'; SHOW TABLES LIKE 'bot_instance_route'" 2>/dev/null | wc -l | tr -d ' ')"
+    if [ "${have:-0}" -lt 6 ]; then
+        info "WARNING: the slice's characters DB has ${have:-0}/6 guide tables - the worldserver's updater"
         info "WARNING:   creates them at boot, so this import has to run after one: ./stack.sh up $name, then"
         info "WARNING:   re-run it.  Until then a run in this slice uses the proximity pack finder, not the guide."
         return 1
@@ -1003,6 +1004,7 @@ import_slice_data() { # import_slice_data <name>  -> 0 imported, 1 nothing impor
     fi
     if docker exec wowmidnight-db mysqldump -uroot -ptrinitycore --no-create-info --insert-ignore \
             --single-transaction characters bot_dungeon_guide bot_guide_map bot_guide_next bot_guide_step \
+            bot_guide_class bot_instance_route \
             | dbq -i "$db" characters; then
         info "guides imported from the live DB ($guides live bot_guide_step rows)"
     else

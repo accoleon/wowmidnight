@@ -34,7 +34,7 @@ bots; Zygor gives explicit NPC/quest/objective ids that the runtime needs.
 | `--kind leveling\|all` | `leveling` parses only leveling routes (default); `all` parses every guide file |
 | `--coverage` | cross-check extracted quest/NPC ids against the live `world` DB |
 | `--db CMD` | mysql command prefix used by `--coverage` |
-| `--sql` | also emit an importable `routes.sql` (`bot_guide_step`) |
+| `--sql` | also emit an importable `routes.sql` (`bot_guide_step`, `bot_dungeon_guide`, `bot_instance_route`) |
 | `--limit N` | stop after N guides (debug) |
 
 Outputs:
@@ -48,6 +48,16 @@ Outputs:
   which the runtime prefers over scanning bags; a `cast` step's `##` is a
   *spell* id, deliberately not mapped (roadmap item 8); a `click` step's `##<id>`
   (`click Kurzen Cage##4154`) is `gameobject_id` — see below.
+
+Roadmap item 49's **instance route skeleton** rides in the same file: with `--sql`
+the compiler also emits `bot_instance_route`, one ordered waypoint list per instance
+map — the map's `world_safe_locs` entrance anchor (source `entrance`), the guide's
+own positioned steps (source `compiled`) and each boss it names at that boss's spawn
+on the map from `world.creature` (source `boss`), in the guide's boss order.
+Consecutive points within 5 yd collapse; a map several guides share (Maraudon's 349
+carries three wings) keeps all of them, in guide order. This is the skeleton the
+runtime walks when the compiled guide has no actionable order left, or the map has
+no compiled guide at all.
 
 Step record fields:
 
@@ -87,7 +97,11 @@ check is the only one.
 The compiled route is loaded into the live `characters` database, where the runtime
 `BotQuestMgr` (M2) reads it. The schema is committed
 (`local_sql_fixes/characters/2026_09_24_01_characters_bot_guide_step.sql`, also
-applied by the worldserver auto-updater); the **data is not**.
+applied by the worldserver auto-updater); the **data is not**. Item 49's route table
+is the exception to the script's `*characters_bot_guide*.sql` schema glob — its name
+does not match it, so `import-routes.sh` applies
+`local_sql_fixes/characters/2026_10_04_01_characters_bot_instance_route.sql`
+explicitly; its rows then arrive inside `routes.sql` with every other table's.
 
 ```bash
 # recompile + apply schema + import (one shot)

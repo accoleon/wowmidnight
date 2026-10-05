@@ -5,8 +5,10 @@
 # The compiled route data is derived from the licensed Zygor / RestedXP guide
 # addons and must never be committed. This script imports it into the live
 # `characters` database (and can recompile it first). The schema
-# (bot_guide_step) is the only committed part; see
-# local_sql_fixes/characters/2026_09_24_01_characters_bot_guide_step.sql.
+# (bot_guide_step, bot_dungeon_guide and roadmap item 49's bot_instance_route) is
+# the only committed part; see
+# local_sql_fixes/characters/2026_09_24_01_characters_bot_guide_step.sql and
+# local_sql_fixes/characters/2026_10_04_01_characters_bot_instance_route.sql.
 #
 # Usage:
 #   tools/guide-compiler/import-routes.sh              # import existing build
@@ -39,11 +41,12 @@ done
 container_exists "$container" || die "container '$container' is not running"
 
 count_rows() {
-    dbq "$container" -N -e "SELECT COUNT(*) FROM \`$db\`.\`bot_guide_step\`;" 2>/dev/null || echo 0
+    dbq "$container" -N -e "SELECT COUNT(*) FROM \`$db\`.\`$1\`;" 2>/dev/null || echo 0
 }
 
 if [ "$do_check" = 1 ]; then
-    echo "bot_guide_step rows: $(count_rows)"
+    echo "bot_guide_step rows: $(count_rows bot_guide_step)"
+    echo "bot_instance_route rows: $(count_rows bot_instance_route)"
     exit 0
 fi
 
@@ -52,6 +55,14 @@ for guideSchema in "$repo"/local_sql_fixes/characters/*characters_bot_guide*.sql
     echo "applying schema $(basename "$guideSchema")..."
     dbq -i "$container" "$db" < "$guideSchema"
 done
+
+# Item 49's route table does not match the `*characters_bot_guide*` glob above, so
+# its schema is applied explicitly. Its rows arrive inside routes.sql with the rest.
+routeSchema="$repo/local_sql_fixes/characters/2026_10_04_01_characters_bot_instance_route.sql"
+if [ -s "$routeSchema" ]; then
+    echo "applying schema $(basename "$routeSchema")..."
+    dbq -i "$container" "$db" < "$routeSchema"
+fi
 
 # 2. (Re)compile if requested.
 if [ "$do_compile" = 1 ]; then
@@ -92,4 +103,4 @@ if [ -s "$bands" ]; then
     dbq -i "$container" "$db" < "$bands"
 fi
 
-echo "done. bot_guide_step rows: $(count_rows), bot_guide_map rows: $(dbq "$container" -N -e "SELECT COUNT(*) FROM \`$db\`.\`bot_guide_map\`;" 2>/dev/null || echo 0)"
+echo "done. bot_guide_step rows: $(count_rows bot_guide_step), bot_guide_map rows: $(count_rows bot_guide_map), bot_instance_route rows: $(count_rows bot_instance_route)"
