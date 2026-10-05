@@ -65,8 +65,15 @@ Step record fields:
 source, guide, guide_group, guide_subgroup, display_name, next,
 level_min, level_max, faction, file,
 order, action, quest_id, objective_index, npc_id, npc_name, item_id,
-gameobject_id, coords
+gameobject_id, coords, no_walk, in_vehicle
 ```
+
+**Zygor's travel markers survive compilation (roadmap items 103 and 84).** `|noway`
+(the leg is a flight path, portal or boat) becomes `no_walk`, and `|invehicle` (the
+leg is a vehicle or client scene — `Begin the Mind Vision |invehicle`, `Begin Flying
+to Suramar |invehicle`) becomes `in_vehicle`. Both are `bot_guide_step` columns the
+runtime reads: the controller refuses the walk mode for a `|noway` hop and *skips* an
+`|invehicle` step outright, because the framework drives no vehicle and runs no scene.
 
 **`click <gameobject>##<id>` is carried as its own step (roadmap item 103).** The
 parser maps `click` to the `click` action (`talk|speak|clicknpc` stay the creature

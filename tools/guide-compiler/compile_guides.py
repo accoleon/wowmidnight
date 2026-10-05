@@ -885,6 +885,13 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None):
                 # refuses the walk mode for such a step and needs an actionable one
                 # (`BotTravelMgr`), so the marker has to survive compilation.
                 "no_walk": 1 if "|noway" in s else 0,
+                # Zygor's `|invehicle` marker (roadmap item 84): the guide expects a
+                # vehicle or a client scene to carry the bot (`Begin the Mind Vision
+                # |invehicle`, `Begin Flying to Suramar |invehicle`). The framework
+                # drives no vehicle and runs no scene, so the controller *skips* such
+                # a step instead of walking its point; the marker must survive
+                # compilation for the controller to tell the two apart.
+                "in_vehicle": 1 if "|invehicle" in s else 0,
             })
             if gameobject_name is not None:
                 # Not a column: the name Zygor gave the object, kept in routes.jsonl
@@ -1477,6 +1484,7 @@ def parse_zygor_dungeon_steps(guide, body, uimap_index, go_index=None, stats=Non
                     "gameobject_id": None,
                     "coords": None,
                     "no_walk": 0,
+                    "in_vehicle": 0,
                     "role": line_roles(s) or None,
                     "tip": tip,
                     "guide_text": tip,
@@ -1548,6 +1556,7 @@ def parse_zygor_dungeon_steps(guide, body, uimap_index, go_index=None, stats=Non
                 "gameobject_id": gameobject_id,
                 "coords": coords,
                 "no_walk": 1 if "|noway" in s else 0,
+                "in_vehicle": 1 if "|invehicle" in s else 0,
                 "role": None,
                 "tip": None,
                 "guide_text": spoken_text,
@@ -2224,9 +2233,9 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None):
                 yield (
                     "INSERT INTO bot_guide_step (id,source,guide,faction,level_min,level_max,"
                     "step_order,action,quest_id,objective_index,item_id,gameobject_id,npc_id,npc_name,"
-                    "coord_frame,coord_map,x,y,no_walk,"
+                    "coord_frame,coord_map,x,y,no_walk,in_vehicle,"
                     "instance_map,floor,world_x,world_y,arrive_radius,role,tip,outcome_id,guide_text) "
-                    "VALUES (%d,%s,%s,%s,%s,%s,%d,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%d,"
+                    "VALUES (%d,%s,%s,%s,%s,%s,%d,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%d,%d,"
                     "%s,%s,%s,%s,%s,%s,%s,%s,%s);\n"
                     % (
                         i,
@@ -2239,6 +2248,7 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None):
                         sqlq(coords.get("frame")), sqlq(coords.get("map") or coords.get("zone")),
                         sqlq(coords.get("x")), sqlq(coords.get("y")),
                         1 if r.get("no_walk") else 0,
+                        1 if r.get("in_vehicle") else 0,
                         # The dungeon half (roadmap item 49's guide slice). A
                         # leveling step carries none of it.
                         sqlq(r.get("instance_map")), sqlq(r.get("floor")),

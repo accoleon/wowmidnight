@@ -40,6 +40,14 @@ CREATE TABLE IF NOT EXISTS `bot_guide_step` (
   -- flight path, portal or boat to cover it). The controller refuses the walk
   -- mode for such a step and demands an actionable one from `BotTravelMgr`.
   `no_walk`         TINYINT(1)       NOT NULL DEFAULT 0,
+  -- Zygor's `|invehicle` marker (roadmap item 84): the guide expects a vehicle
+  -- or a client scene to carry the bot (`Begin the Mind Vision |invehicle`,
+  -- `Begin Flying to Suramar |invehicle`). The framework drives no vehicle and
+  -- runs no scene, so the controller *skips* such a step instead of walking its
+  -- point - walking a leg the guide meant to be ridden is what spent a whole
+  -- travel budget on it. The marker survives compilation so the controller can
+  -- tell the two apart.
+  `in_vehicle`      TINYINT(1)       NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
   KEY `idx_bot_guide_step_guide` (`source`, `guide`, `step_order`),
   KEY `idx_bot_guide_step_quest` (`quest_id`),
@@ -77,6 +85,17 @@ SET @bot_guide_step_gameobject_id := (
   WHERE table_schema = DATABASE() AND table_name = 'bot_guide_step' AND column_name = 'gameobject_id');
 SET @bot_guide_step_alter := IF(@bot_guide_step_gameobject_id = 0,
   'ALTER TABLE `bot_guide_step` ADD COLUMN `gameobject_id` INT UNSIGNED NULL AFTER `item_id`',
+  'SELECT 1');
+PREPARE bot_guide_step_stmt FROM @bot_guide_step_alter;
+EXECUTE bot_guide_step_stmt;
+DEALLOCATE PREPARE bot_guide_step_stmt;
+
+-- Same for Zygor's `|invehicle` vehicle/scene marker (roadmap item 84).
+SET @bot_guide_step_in_vehicle := (
+  SELECT COUNT(*) FROM information_schema.columns
+  WHERE table_schema = DATABASE() AND table_name = 'bot_guide_step' AND column_name = 'in_vehicle');
+SET @bot_guide_step_alter := IF(@bot_guide_step_in_vehicle = 0,
+  'ALTER TABLE `bot_guide_step` ADD COLUMN `in_vehicle` TINYINT(1) NOT NULL DEFAULT 0 AFTER `no_walk`',
   'SELECT 1');
 PREPARE bot_guide_step_stmt FROM @bot_guide_step_alter;
 EXECUTE bot_guide_step_stmt;
