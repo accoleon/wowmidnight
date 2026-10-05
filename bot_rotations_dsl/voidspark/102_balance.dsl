@@ -30,7 +30,7 @@ when ((knows(78675) and ready(78675)) and kick_target(in_battleground or in_aren
 # Mighty Bash (interrupt fb)
 when ((((victim and knows(5211)) and ready(5211)) and not (ready(78675) and knows(78675))) and (interruptible_caster or enemies_within(8) >= 1)) and interruptible_caster -> cast 5211 interruptible
 # Mighty Bash (interrupt fb)
-when ((((victim and knows(5211)) and ready(5211)) and not (ready(78675) and knows(78675))) and (interruptible_caster or enemies_within(8) >= 1)) and not interruptible_caster -> cast 5211 victim
+when (((victim and knows(5211)) and ready(5211)) and not (ready(78675) and knows(78675))) and (interruptible_caster or enemies_within(8) >= 1) -> cast 5211 victim
 # Soothe (enrage)
 when ((victim and knows(2908)) and ready(2908)) and target_dispellable(9) -> cast 2908 victim
 # Innervate (healer mana)
@@ -46,11 +46,11 @@ when ((victim and knows(202425)) and ready(202425)) and not has_aura(202425) -> 
 # Force of Nature (treants)
 when ((victim and knows(205636)) and ready(205636)) and victim_info -> cast_at 205636 at victim
 # Force of Nature (treants)
-when ((victim and knows(205636)) and ready(205636)) and not victim_info -> cast 205636 victim
+when (victim and knows(205636)) and ready(205636) -> cast 205636 victim
 # Fury of Elune
 when ((victim and knows(202770)) and ready(202770)) and victim_info -> cast_at 202770 at victim
 # Fury of Elune
-when ((victim and knows(202770)) and ready(202770)) and not victim_info -> cast 202770 victim
+when (victim and knows(202770)) and ready(202770) -> cast 202770 victim
 # Starfall (2+ AoE)
 when (((victim and knows(191034)) and ready(191034)) and power(8) >= 50) and (aoe_preference or enemies_within(40) >= 2) -> cast 191034
 # Stellar Flare (DoT)

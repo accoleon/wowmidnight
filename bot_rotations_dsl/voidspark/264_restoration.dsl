@@ -48,11 +48,11 @@ when (knows(198838) and ready(198838)) and count(party_members, hp_pct <= 80) >=
 # Purify Spirit (dispel)
 when ((knows(77130) and ready(77130)) and (dispel_magic_curse or (self_dispellable(1) or self_dispellable(2)))) and dispel_magic_curse -> cast 77130 dispel_magic_curse
 # Purify Spirit (dispel)
-when ((knows(77130) and ready(77130)) and (dispel_magic_curse or (self_dispellable(1) or self_dispellable(2)))) and (not dispel_magic_curse and (self_dispellable(1) or self_dispellable(2))) -> cast 77130 self
+when ((knows(77130) and ready(77130)) and (dispel_magic_curse or (self_dispellable(1) or self_dispellable(2)))) and (self_dispellable(1) or self_dispellable(2)) -> cast 77130 self
 # Cleanse Spirit (curse, fallback)
 when (((knows(440012) and not knows(77130)) and ready(440012)) and (dispel_curse or self_dispellable(2))) and dispel_curse -> cast 440012 dispel_curse
 # Cleanse Spirit (curse, fallback)
-when (((knows(440012) and not knows(77130)) and ready(440012)) and (dispel_curse or self_dispellable(2))) and (not dispel_curse and self_dispellable(2)) -> cast 440012 self
+when (((knows(440012) and not knows(77130)) and ready(440012)) and (dispel_curse or self_dispellable(2))) and self_dispellable(2) -> cast 440012 self
 # Water Shield (self-buff)
 when knows(52127) and not has_aura(52127) -> cast 52127 self
 # Healing Surge (<=50%)

@@ -32,19 +32,19 @@ when (soulstone != 0 and ready(soulstone)) and dead_member(map_id) -> cast souls
 # Shadowfury (3+ surround stun)
 when ((((in_combat and victim) and knows(30283)) and ready(30283)) and (enemies_within(8) >= 3 and self_hp_pct <= 70)) and victim_info -> cast_at 30283 at victim
 # Shadowfury (3+ surround stun)
-when ((((in_combat and victim) and knows(30283)) and ready(30283)) and (enemies_within(8) >= 3 and self_hp_pct <= 70)) and not victim_info -> cast 30283
+when (((in_combat and victim) and knows(30283)) and ready(30283)) and (enemies_within(8) >= 3 and self_hp_pct <= 70) -> cast 30283
 # Summon Infernal
 when ((((in_combat and victim) and knows(1122)) and ready(1122)) and (((victim_info and victim_max_hp >= 5000000) or (not (victim_info and victim_max_hp >= 5000000) and any(attackers, max_hp >= 5000000))) or enemies_within(10) >= 3)) and victim_info -> cast_at 1122 at victim
 # Summon Infernal
-when ((((in_combat and victim) and knows(1122)) and ready(1122)) and (((victim_info and victim_max_hp >= 5000000) or (not (victim_info and victim_max_hp >= 5000000) and any(attackers, max_hp >= 5000000))) or enemies_within(10) >= 3)) and not victim_info -> cast 1122
+when (((in_combat and victim) and knows(1122)) and ready(1122)) and (((victim_info and victim_max_hp >= 5000000) or (not (victim_info and victim_max_hp >= 5000000) and any(attackers, max_hp >= 5000000))) or enemies_within(10) >= 3) -> cast 1122
 # Cataclysm (AoE + Immolate)
 when ((((in_combat and victim) and knows(152108)) and ready(152108)) and (enemies_within(8) >= 2 or ((victim_info and victim_max_hp >= 5000000) or (not (victim_info and victim_max_hp >= 5000000) and any(attackers, max_hp >= 5000000))))) and victim_info -> cast_at 152108 at victim
 # Cataclysm (AoE + Immolate)
-when ((((in_combat and victim) and knows(152108)) and ready(152108)) and (enemies_within(8) >= 2 or ((victim_info and victim_max_hp >= 5000000) or (not (victim_info and victim_max_hp >= 5000000) and any(attackers, max_hp >= 5000000))))) and not victim_info -> cast 152108
+when (((in_combat and victim) and knows(152108)) and ready(152108)) and (enemies_within(8) >= 2 or ((victim_info and victim_max_hp >= 5000000) or (not (victim_info and victim_max_hp >= 5000000) and any(attackers, max_hp >= 5000000)))) -> cast 152108
 # Havoc (cleave secondary)
 when (((in_combat and victim) and knows(80240)) and ready(80240)) and enemy_without_my_aura(80240, 30) -> cast 80240 enemy_without_my_aura
 # Immolate (refresh)
-when (((((in_combat and victim) and immolate != 0) and ready(immolate)) and not target_aura(157736)) and (not target_aura(immolate) or target_aura_remaining(immolate) <= 4500)) and immolate -> cast immolate victim
+when ((((in_combat and victim) and immolate != 0) and ready(immolate)) and (not (target_aura(157736) or target_aura(immolate)) or target_aura_remaining(immolate) <= 4500)) and immolate -> cast immolate victim
 # Channel Demonfire
 when (((in_combat and victim) and knows(196447)) and ready(196447)) and ((target_aura(157736) or (not target_aura(157736) and target_aura(193541))) or ((not target_aura(157736) and not target_aura(193541)) and target_aura(348))) -> cast 196447 victim
 # Dimensional Rift (talent)
@@ -54,7 +54,7 @@ when (((in_combat and victim) and knows(17877)) and ready(17877)) and (not ((not
 # Rain of Fire (3+ AoE)
 when ((((in_combat and victim) and knows(5740)) and power(7) >= 3) and (aoe_preference or enemies_within(20) >= 3)) and victim_info -> cast_at 5740 at victim
 # Rain of Fire (3+ AoE)
-when ((((in_combat and victim) and knows(5740)) and power(7) >= 3) and (aoe_preference or enemies_within(20) >= 3)) and not victim_info -> cast 5740
+when (((in_combat and victim) and knows(5740)) and power(7) >= 3) and (aoe_preference or enemies_within(20) >= 3) -> cast 5740
 # Chaos Bolt (2-shard spend)
 when (((in_combat and victim) and knows(116858)) and ready(116858)) and power(7) >= 2 -> cast 116858 victim
 # Conflagrate (apply Backdraft)

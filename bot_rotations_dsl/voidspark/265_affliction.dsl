@@ -38,11 +38,11 @@ when ((victim and knows(236235)) and ready(236235)) and (((victim_info and victi
 # Vile Taint (3+ AoE)
 when ((((victim and knows(278350)) and ready(278350)) and power(7) >= 1) and enemies_within(10) >= 3) and victim_info -> cast_at 278350 at victim
 # Vile Taint (3+ AoE)
-when ((((victim and knows(278350)) and ready(278350)) and power(7) >= 1) and enemies_within(10) >= 3) and not victim_info -> cast 278350
+when (((victim and knows(278350)) and ready(278350)) and power(7) >= 1) and enemies_within(10) >= 3 -> cast 278350
 # Phantom Singularity
 when (((victim and knows(205179)) and ready(205179)) and (((victim_info and victim_max_hp >= 5000000) or (not (victim_info and victim_max_hp >= 5000000) and any(attackers, max_hp >= 5000000))) or enemies_within(15) >= 2)) and victim_info -> cast_at 205179 at victim
 # Phantom Singularity
-when (((victim and knows(205179)) and ready(205179)) and (((victim_info and victim_max_hp >= 5000000) or (not (victim_info and victim_max_hp >= 5000000) and any(attackers, max_hp >= 5000000))) or enemies_within(15) >= 2)) and not victim_info -> cast 205179
+when ((victim and knows(205179)) and ready(205179)) and (((victim_info and victim_max_hp >= 5000000) or (not (victim_info and victim_max_hp >= 5000000) and any(attackers, max_hp >= 5000000))) or enemies_within(15) >= 2) -> cast 205179
 # Haunt (cooldown burst)
 when ((((victim and knows(48181)) and ready(48181)) and ((victim_info and victim_max_hp >= 5000000) or (not (victim_info and victim_max_hp >= 5000000) and any(attackers, max_hp >= 5000000)))) and corruption != 0) and (not (not target_aura(980) or target_aura_remaining(980) <= 4000) and not (not target_aura(corruption) or target_aura_remaining(corruption) <= 4000)) -> cast 48181 victim
 # Agony primary (refresh)

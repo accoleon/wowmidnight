@@ -26,17 +26,17 @@ when ((knows(102342) and ready(102342)) and not ((not group_tank or group_tank_m
 # Nature's Cure (dispel)
 when ((knows(88423) and ready(88423)) and (dispel_target or ((self_dispellable(1) or self_dispellable(2)) or self_dispellable(4)))) and dispel_target -> cast 88423 dispel_target
 # Nature's Cure (dispel)
-when ((knows(88423) and ready(88423)) and (dispel_target or ((self_dispellable(1) or self_dispellable(2)) or self_dispellable(4)))) and (not dispel_target and ((self_dispellable(1) or self_dispellable(2)) or self_dispellable(4))) -> cast 88423 self
+when ((knows(88423) and ready(88423)) and (dispel_target or ((self_dispellable(1) or self_dispellable(2)) or self_dispellable(4)))) and ((self_dispellable(1) or self_dispellable(2)) or self_dispellable(4)) -> cast 88423 self
 # Remove Corruption (fb)
 when (((knows(440015) and ready(440015)) and not (knows(88423) and ready(88423))) and (dispel_curse_poison or (self_dispellable(2) or self_dispellable(4)))) and dispel_curse_poison -> cast 440015 dispel_curse_poison
 # Remove Corruption (fb)
-when (((knows(440015) and ready(440015)) and not (knows(88423) and ready(88423))) and (dispel_curse_poison or (self_dispellable(2) or self_dispellable(4)))) and (not dispel_curse_poison and (self_dispellable(2) or self_dispellable(4))) -> cast 440015 self
+when (((knows(440015) and ready(440015)) and not (knows(88423) and ready(88423))) and (dispel_curse_poison or (self_dispellable(2) or self_dispellable(4)))) and (self_dispellable(2) or self_dispellable(4)) -> cast 440015 self
 # Soothe (enrage)
 when (((in_combat and knows(2908)) and ready(2908)) and victim) and target_dispellable(9) -> cast 2908 victim
 # Innervate
-when ((((knows(29166) and ready(29166)) and lowest_mana_caster) and (lowest_mana_caster_max_mana > 0 and ((lowest_mana_caster_mana * 100) / lowest_mana_caster_max_mana) <= 30)) or ((((knows(29166) and ready(29166)) and lowest_mana_caster) and not (lowest_mana_caster_max_mana > 0 and ((lowest_mana_caster_mana * 100) / lowest_mana_caster_max_mana) <= 30)) and (max_power(0) > 0 and power_pct(0) <= 30))) and (lowest_mana_caster and (lowest_mana_caster_max_mana > 0 and ((lowest_mana_caster_mana * 100) / lowest_mana_caster_max_mana) <= 30)) -> cast 29166 lowest_mana_ally
+when (((knows(29166) and ready(29166)) and lowest_mana_caster) and lowest_mana_caster_max_mana > 0) and ((lowest_mana_caster_mana * 100) / lowest_mana_caster_max_mana) <= 30 -> cast 29166 lowest_mana_ally
 # Innervate
-when ((((knows(29166) and ready(29166)) and lowest_mana_caster) and (lowest_mana_caster_max_mana > 0 and ((lowest_mana_caster_mana * 100) / lowest_mana_caster_max_mana) <= 30)) or ((((knows(29166) and ready(29166)) and lowest_mana_caster) and not (lowest_mana_caster_max_mana > 0 and ((lowest_mana_caster_mana * 100) / lowest_mana_caster_max_mana) <= 30)) and (max_power(0) > 0 and power_pct(0) <= 30))) and not lowest_mana_caster -> cast 29166 self
+when (((knows(29166) and ready(29166)) and lowest_mana_caster) and (lowest_mana_caster_max_mana > 0 and ((lowest_mana_caster_mana * 100) / lowest_mana_caster_max_mana) <= 30)) or ((((knows(29166) and ready(29166)) and not lowest_mana_caster) or (((knows(29166) and ready(29166)) and lowest_mana_caster) and not (lowest_mana_caster_max_mana > 0 and ((lowest_mana_caster_mana * 100) / lowest_mana_caster_max_mana) <= 30))) and (max_power(0) > 0 and power_pct(0) <= 30)) -> cast 29166 self
 # Tranquility (3+ at <=50%)
 when (knows(740) and ready(740)) and count(party_members, hp_pct <= 50) >= 3 -> cast 740
 # Flourish (extend HoTs)

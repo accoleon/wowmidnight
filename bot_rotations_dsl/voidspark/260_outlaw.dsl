@@ -38,7 +38,7 @@ when ((victim and knows(76577)) and ready(76577)) and attackers >= 3 -> cast 765
 # Grappling Hook (gap close)
 when (((victim and knows(195457)) and ready(195457)) and enemies_within(8) == 0) and victim_info -> cast_at 195457 at victim
 # Grappling Hook (gap close)
-when (((victim and knows(195457)) and ready(195457)) and enemies_within(8) == 0) and not victim_info -> cast 195457
+when ((victim and knows(195457)) and ready(195457)) and enemies_within(8) == 0 -> cast 195457
 # Adrenaline Rush
 when ((victim and knows(13750)) and ready(13750)) and (((victim_info and victim_max_hp >= 5000000) or (not (victim_info and victim_max_hp >= 5000000) and any(attackers, max_hp >= 5000000))) or enemies_within(10) >= 3) -> cast 13750
 # Killing Spree

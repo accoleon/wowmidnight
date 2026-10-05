@@ -59,6 +59,9 @@ SH_ALL=(
     "python3 -m unittest discover -s dev-tools/nav-links/tests"
     "python3 tools/rotation-dsl/dslcheck.py --check-engine"
     "python3 tools/rotation-dsl/compile_dsl.py --check"
+    # The ladder's *predicates*, which the two above cannot see: no rule may demand two literals
+    # that cannot both hold (roadmap item 345). Text-level, ~0.2 s, the whole `bot_rotations_dsl`.
+    "python3 tools/voidspark-compiler/contradictions.py"
 )
 BUN_ALL=(
     .omp/tools/tests/wow_prune_slices.ts
@@ -83,6 +86,7 @@ SH_FAST=(
     framework/tests/guards-drift.sh
     "python3 tools/rotation-dsl/dslcheck.py --check-engine"
     "python3 tools/rotation-dsl/compile_dsl.py --check"
+    "python3 tools/voidspark-compiler/contradictions.py"
 )
 BUN_FAST=(
     .omp/tools/tests/wow_prune_slices.ts

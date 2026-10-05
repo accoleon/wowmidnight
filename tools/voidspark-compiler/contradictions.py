@@ -18,8 +18,8 @@ alternative and loses only that branch's case. Text-level only - no engine, no D
     contradictions.py --json
     contradictions.py --dead-only       # exit 1 only on a rule that can never fire
 
-Exit 1 when it finds a contradiction (0 when clean). It is deliberately *not* wired into
-`./check.sh`: the family ships red until the mapper's branch merge is fixed (item 345).
+Exit 1 when it finds a contradiction (0 when clean). It is wired into `./check.sh`'s fast tier
+(`tools/tests/run-all.sh`); the family is green since item 345 fixed the mapper's branch merge.
 """
 
 from __future__ import annotations

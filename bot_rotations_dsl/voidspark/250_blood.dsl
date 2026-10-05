@@ -20,7 +20,7 @@ when (knows(49576) and ready(49576)) and untaunted_enemy(40) -> cast 49576 untau
 # Gorefiend's Grasp (4+ AoE)
 when ((knows(108199) and ready(108199)) and enemies_within(20) >= 4) and victim_info -> cast_at 108199 at victim
 # Gorefiend's Grasp (4+ AoE)
-when ((knows(108199) and ready(108199)) and enemies_within(20) >= 4) and not victim_info -> cast 108199
+when (knows(108199) and ready(108199)) and enemies_within(20) >= 4 -> cast 108199
 # Mind Freeze (interrupt)
 when (knows(47528) and ready(47528)) and kick_target(in_battleground or in_arena, 15) -> cast 47528 kick
 # Asphyxiate (interrupt fb)
@@ -54,7 +54,7 @@ when (((victim and knows(195182)) and ready(195182)) and not find_aura(195181)) 
 # Death and Decay (2+ AoE)
 when (((victim and knows(43265)) and ready(43265)) and ((aoe_preference or attackers >= 2) or enemies_within(8) >= 2)) and victim_info -> cast_at 43265 at victim
 # Death and Decay (2+ AoE)
-when (((victim and knows(43265)) and ready(43265)) and ((aoe_preference or attackers >= 2) or enemies_within(8) >= 2)) and not victim_info -> cast 43265
+when ((victim and knows(43265)) and ready(43265)) and ((aoe_preference or attackers >= 2) or enemies_within(8) >= 2) -> cast 43265
 # Blood Boil (refresh disease)
 when ((victim and knows(50842)) and ready(50842)) and (not target_aura(195621) or target_aura_remaining(195621) <= 4000) -> cast 50842
 # Blood Boil

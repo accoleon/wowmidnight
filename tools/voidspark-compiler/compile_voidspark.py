@@ -58,7 +58,7 @@ REPO = str(repo_root())
 add_sys_path(os.path.join("tools", "rotation-dsl"))
 import dslcheck  # noqa: E402  (the reference parser: the emitted text must be covered by its grammar)
 sys.path.insert(0, _HERE)
-from aplmap import (Refusal, Walker, collect_gates, render, simplify, split_args, strip_comments,  # noqa: E402
+from aplmap import (Refusal, Walker, collect_gates, drop_conflicting, render, simplify, split_args, strip_comments,  # noqa: E402
                     translate_action, translate_action_arms, translate_body, value_helper_node)
 DEFAULT_PATCH = os.path.join(
     REPO, "third-party-cores", "Voidspark", "patches",
@@ -417,7 +417,7 @@ def map_unit(path, text, spell_names=None, shared=None):
             # refused - the arms are validated as a set before any is kept.
             emitted, bad = [], None
             for guard, action in arms:
-                expr2 = expr if guard is None else simplify(("and", expr, guard))
+                expr2 = expr if guard is None else simplify(("and", drop_conflicting(expr, guard), guard))
                 line = f"when {render(expr2)} -> {action}"
                 try:
                     dslcheck.parse_rule(line)

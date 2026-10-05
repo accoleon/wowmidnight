@@ -28,7 +28,7 @@ when (((knows(122) and ready(122)) and attackers >= 1) and enemies_within(8) >= 
 # Ring of Frost (3+ approaching)
 when (((victim and knows(113724)) and ready(113724)) and (enemies_within(20) >= 3 and enemies_within(8) == 0)) and victim_info -> cast_at 113724 at victim
 # Ring of Frost (3+ approaching)
-when (((victim and knows(113724)) and ready(113724)) and (enemies_within(20) >= 3 and enemies_within(8) == 0)) and not victim_info -> cast 113724
+when ((victim and knows(113724)) and ready(113724)) and (enemies_within(20) >= 3 and enemies_within(8) == 0) -> cast 113724
 # Cone of Cold (3+ melee)
 when ((victim and knows(120)) and ready(120)) and enemies_within(8) >= 3 -> cast 120
 # Polymorph (off-target CC, healer-pref)
@@ -42,11 +42,11 @@ when (((in_combat and knows(12472)) and ready(12472)) and victim) and (((victim_
 # Frozen Orb (cooldown)
 when ((victim and knows(84714)) and ready(84714)) and victim_info -> cast_at 84714 at victim
 # Frozen Orb (cooldown)
-when ((victim and knows(84714)) and ready(84714)) and not victim_info -> cast 84714
+when (victim and knows(84714)) and ready(84714) -> cast 84714
 # Comet Storm
 when ((victim and knows(153595)) and ready(153595)) and victim_info -> cast_at 153595 at victim
 # Comet Storm
-when ((victim and knows(153595)) and ready(153595)) and not victim_info -> cast 153595
+when (victim and knows(153595)) and ready(153595) -> cast 153595
 # Ray of Frost (boss channel)
 when ((victim and knows(205021)) and ready(205021)) and ((victim_info and victim_max_hp >= 5000000) or (not (victim_info and victim_max_hp >= 5000000) and any(attackers, max_hp >= 5000000))) -> cast 205021 victim
 # Flurry (Brain Freeze)
@@ -60,7 +60,7 @@ when ((victim and knows(257537)) and ready(257537)) and not has_aura(190446) -> 
 # Blizzard (3+ targets)
 when (((victim and knows(190356)) and ready(190356)) and (enemies_within(20) >= 3 or (aoe_preference and enemies_within(20) >= 2))) and victim_info -> cast_at 190356 at victim
 # Blizzard (3+ targets)
-when (((victim and knows(190356)) and ready(190356)) and (enemies_within(20) >= 3 or (aoe_preference and enemies_within(20) >= 2))) and not victim_info -> cast 190356
+when ((victim and knows(190356)) and ready(190356)) and (enemies_within(20) >= 3 or (aoe_preference and enemies_within(20) >= 2)) -> cast 190356
 # Frostbolt (filler)
 when (victim and knows(116)) and not (is_moving and not can_cast_while_moving(116)) -> cast 116 victim
 # Engage auto attack

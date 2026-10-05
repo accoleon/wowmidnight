@@ -56,11 +56,11 @@ when ((knows(200025) and ready(200025)) and power(9) >= 3) and count(party_membe
 # Cleanse Toxins (poison/disease)
 when ((knows(440013) and ready(440013)) and (dispel_disease_poison or (self_dispellable(3) or self_dispellable(4)))) and dispel_disease_poison -> cast 440013 dispel_disease_poison
 # Cleanse Toxins (poison/disease)
-when ((knows(440013) and ready(440013)) and (dispel_disease_poison or (self_dispellable(3) or self_dispellable(4)))) and (not dispel_disease_poison and (self_dispellable(3) or self_dispellable(4))) -> cast 440013 self
+when ((knows(440013) and ready(440013)) and (dispel_disease_poison or (self_dispellable(3) or self_dispellable(4)))) and (self_dispellable(3) or self_dispellable(4)) -> cast 440013 self
 # Cleanse (dispel)
 when ((knows(4987) and ready(4987)) and (dispel_magic_disease_poison or ((self_dispellable(1) or self_dispellable(3)) or self_dispellable(4)))) and dispel_magic_disease_poison -> cast 4987 dispel_magic_disease_poison
 # Cleanse (dispel)
-when ((knows(4987) and ready(4987)) and (dispel_magic_disease_poison or ((self_dispellable(1) or self_dispellable(3)) or self_dispellable(4)))) and (not dispel_magic_disease_poison and ((self_dispellable(1) or self_dispellable(3)) or self_dispellable(4))) -> cast 4987 self
+when ((knows(4987) and ready(4987)) and (dispel_magic_disease_poison or ((self_dispellable(1) or self_dispellable(3)) or self_dispellable(4)))) and ((self_dispellable(1) or self_dispellable(3)) or self_dispellable(4)) -> cast 4987 self
 # Light of Dawn (2+ wounded)
 when ((knows(85222) and ready(85222)) and power(9) >= 3) and count(party_members, hp_pct <= 75) >= 2 -> cast 85222
 # Holy Shock (heal)

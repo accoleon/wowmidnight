@@ -34,7 +34,7 @@ when (victim and knows(370)) and target_dispellable(1) -> cast 370 victim
 # Cleanse Spirit
 when ((((knows(51886) and ready(51886)) and dispel_candidate(1)) or (((knows(51886) and ready(51886)) and not dispel_candidate(1)) and dispel_candidate(2))) or ((((knows(51886) and ready(51886)) and not dispel_candidate(1)) and not dispel_candidate(2)) and (self_dispellable(1) or self_dispellable(2)))) and dispel_magic_curse -> cast 51886 dispel_magic_curse
 # Cleanse Spirit
-when ((((knows(51886) and ready(51886)) and dispel_candidate(1)) or (((knows(51886) and ready(51886)) and not dispel_candidate(1)) and dispel_candidate(2))) or ((((knows(51886) and ready(51886)) and not dispel_candidate(1)) and not dispel_candidate(2)) and (self_dispellable(1) or self_dispellable(2)))) and not dispel_magic_curse -> cast 51886 self
+when (((knows(51886) and ready(51886)) and dispel_candidate(1)) or (((knows(51886) and ready(51886)) and not dispel_candidate(1)) and dispel_candidate(2))) or ((((knows(51886) and ready(51886)) and not dispel_candidate(1)) and not dispel_candidate(2)) and (self_dispellable(1) or self_dispellable(2))) -> cast 51886 self
 # Spirit Link Totem
 when ((knows(98008) and ready(98008)) and not ((not lowest_hp_on_map(map_id, unknown, 45) or not lowest_hp_on_map_online) or lowest_hp_on_map_hp <= 0)) and ((lowest_hp_on_map_hp * 100) / lowest_hp_on_map_max_hp) <= 30 -> cast 98008
 # Healing Stream Totem
@@ -42,7 +42,7 @@ when ((knows(5394) and ready(5394)) and not has_aura(5394)) and in_combat -> cas
 # Spiritwalker's Grace
 when ((in_combat and knows(79206)) and ready(79206)) and is_moving -> cast 79206
 # Bloodlust/Heroism (boss)
-when (((((in_combat and bloodlust) and ready(bloodlust)) and not (((has_aura(57724) or has_aura(80354)) or has_aura(95809)) or has_aura(264689))) and group_members) and not any(party_members, (guid != self_guid and is_casting) and ((((spell_id == 2825 or spell_id == 32182) or spell_id == 80353) or spell_id == 264667) or spell_id == 178207))) and ((victim_info and victim_max_hp >= 5000000) or (not (victim_info and victim_max_hp >= 5000000) and any(attackers, max_hp >= 5000000))) -> cast bloodlust
+when (((((in_combat and bloodlust) and ready(bloodlust)) and not (((has_aura(57724) or has_aura(80354)) or has_aura(95809)) or has_aura(264689))) and not group_members) or (((((in_combat and bloodlust) and ready(bloodlust)) and not (((has_aura(57724) or has_aura(80354)) or has_aura(95809)) or has_aura(264689))) and group_members) and not any(party_members, (guid != self_guid and is_casting) and ((((spell_id == 2825 or spell_id == 32182) or spell_id == 80353) or spell_id == 264667) or spell_id == 178207)))) and ((victim_info and victim_max_hp >= 5000000) or (not (victim_info and victim_max_hp >= 5000000) and any(attackers, max_hp >= 5000000))) -> cast bloodlust
 # Fire Elemental
 when (((victim and knows(198067)) and not knows(192249)) and ready(198067)) and ((victim_info and victim_max_hp >= 5000000) or (not (victim_info and victim_max_hp >= 5000000) and any(attackers, max_hp >= 5000000))) -> cast 198067
 # Storm Elemental
@@ -68,7 +68,7 @@ when ((victim and knows(188443)) and not (is_moving and not can_cast_while_movin
 # Earthquake (3+ AoE)
 when ((((victim and knows(61882)) and ready(61882)) and power(11) >= 60) and (aoe_preference or enemies_within(20) >= 3)) and victim_info -> cast_at 61882 at victim
 # Earthquake (3+ AoE)
-when ((((victim and knows(61882)) and ready(61882)) and power(11) >= 60) and (aoe_preference or enemies_within(20) >= 3)) and not victim_info -> cast 61882 victim
+when (((victim and knows(61882)) and ready(61882)) and power(11) >= 60) and (aoe_preference or enemies_within(20) >= 3) -> cast 61882 victim
 # Earth Shock (60 maelstr)
 when ((victim and knows(8042)) and ready(8042)) and power(11) >= 60 -> cast 8042 victim
 # Lava Burst (hardcast)

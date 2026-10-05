@@ -34,7 +34,7 @@ when ((knows(19577) and ready(19577)) and not ready(147362)) and kick_target(in_
 # Binding Shot (3+ AoE)
 when ((knows(109248) and ready(109248)) and enemies_within(15) >= 3) and victim_info -> cast_at 109248 at victim
 # Binding Shot (3+ AoE)
-when ((knows(109248) and ready(109248)) and enemies_within(15) >= 3) and not victim_info -> cast 109248
+when (knows(109248) and ready(109248)) and enemies_within(15) >= 3 -> cast 109248
 # Primal Rage (Bloodlust)
 when (((victim and has_pet) and pet_can_bloodlust) and not (((has_aura(57724) or has_aura(80354)) or has_aura(95809)) or has_aura(264689))) and ((victim_info and victim_max_hp >= 5000000) or (not (victim_info and victim_max_hp >= 5000000) and any(attackers, max_hp >= 5000000))) -> pet_cast 264667
 # Bestial Wrath

@@ -42,7 +42,7 @@ when (((victim and knows(342817)) and ready(342817)) and power(17) >= 30) and en
 # Sigil of Flame (2+ AoE)
 when (((victim and knows(204596)) and ready(204596)) and enemies_within(10) >= 2) and victim_info -> cast_at 204596 at victim
 # Sigil of Flame (2+ AoE)
-when (((victim and knows(204596)) and ready(204596)) and enemies_within(10) >= 2) and not victim_info -> cast 204596
+when ((victim and knows(204596)) and ready(204596)) and enemies_within(10) >= 2 -> cast 204596
 # Immolation Aura
 when (victim and knows(258920)) and ready(258920) -> cast 258920
 # Death Sweep (Meta)

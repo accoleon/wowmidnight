@@ -56,11 +56,11 @@ when (((in_combat and victim) and knows(107574)) and ready(107574)) and (((victi
 # Ravager
 when ((((in_combat and victim) and knows(228920)) and ready(228920)) and (enemies_within(10) >= 2 or ((victim_info and victim_max_hp >= 5000000) or (not (victim_info and victim_max_hp >= 5000000) and any(attackers, max_hp >= 5000000))))) and victim_info -> cast_at 228920 at victim
 # Ravager
-when ((((in_combat and victim) and knows(228920)) and ready(228920)) and (enemies_within(10) >= 2 or ((victim_info and victim_max_hp >= 5000000) or (not (victim_info and victim_max_hp >= 5000000) and any(attackers, max_hp >= 5000000))))) and not victim_info -> cast 228920 victim
+when (((in_combat and victim) and knows(228920)) and ready(228920)) and (enemies_within(10) >= 2 or ((victim_info and victim_max_hp >= 5000000) or (not (victim_info and victim_max_hp >= 5000000) and any(attackers, max_hp >= 5000000)))) -> cast 228920 victim
 # Champion's Spear
 when ((((in_combat and victim) and knows(376079)) and ready(376079)) and (((victim_info and victim_max_hp >= 5000000) or (not (victim_info and victim_max_hp >= 5000000) and any(attackers, max_hp >= 5000000))) or enemies_within(8) >= 2)) and victim_info -> cast_at 376079 at victim
 # Champion's Spear
-when ((((in_combat and victim) and knows(376079)) and ready(376079)) and (((victim_info and victim_max_hp >= 5000000) or (not (victim_info and victim_max_hp >= 5000000) and any(attackers, max_hp >= 5000000))) or enemies_within(8) >= 2)) and not victim_info -> cast 376079 victim
+when (((in_combat and victim) and knows(376079)) and ready(376079)) and (((victim_info and victim_max_hp >= 5000000) or (not (victim_info and victim_max_hp >= 5000000) and any(attackers, max_hp >= 5000000))) or enemies_within(8) >= 2) -> cast 376079 victim
 # Shield Charge (gap close)
 when (((in_combat and victim) and knows(385952)) and ready(385952)) and enemies_within(8) == 0 -> cast 385952 victim
 # Execute (<=20%)

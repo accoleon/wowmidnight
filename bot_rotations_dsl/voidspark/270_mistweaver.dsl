@@ -42,7 +42,7 @@ when ((in_combat and knows(119381)) and ready(119381)) and attackers >= 3 -> cas
 # Detox (dispel)
 when ((knows(115450) and ready(115450)) and (dispel_magic_disease_poison or ((self_dispellable(1) or self_dispellable(3)) or self_dispellable(4)))) and dispel_magic_disease_poison -> cast 115450 dispel_magic_disease_poison
 # Detox (dispel)
-when ((knows(115450) and ready(115450)) and (dispel_magic_disease_poison or ((self_dispellable(1) or self_dispellable(3)) or self_dispellable(4)))) and (not dispel_magic_disease_poison and ((self_dispellable(1) or self_dispellable(3)) or self_dispellable(4))) -> cast 115450 self
+when ((knows(115450) and ready(115450)) and (dispel_magic_disease_poison or ((self_dispellable(1) or self_dispellable(3)) or self_dispellable(4)))) and ((self_dispellable(1) or self_dispellable(3)) or self_dispellable(4)) -> cast 115450 self
 # Mana Tea (mana economy)
 when (((knows(197908) and ready(197908)) and not has_aura(197908)) and (max_power(0) > 0 and power_pct(0) <= 70)) or ((((knows(197908) and ready(197908)) and not has_aura(197908)) and not (max_power(0) > 0 and power_pct(0) <= 70)) and count(party_members, hp_pct <= 70) >= 3) -> cast 197908
 # Thunder Focus Tea (empower)

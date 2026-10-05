@@ -40,7 +40,7 @@ when ((in_combat and knows(116844)) and ready(116844)) and (attackers >= 4 and s
 # Leg Sweep (3+ AoE stun)
 when ((in_combat and knows(119381)) and ready(119381)) and attackers >= 3 -> cast 119381
 # Detox (cleanse)
-when ((((knows(218164) and ready(218164)) and not dispel_candidate(3)) and not dispel_candidate(4)) and dispel_candidate(1)) and dispel_candidate(3) -> cast 218164 dispel_candidate
+when (knows(218164) and ready(218164)) and ((dispel_candidate(3) or dispel_candidate(4)) or dispel_candidate(1)) -> cast 218164 dispel_candidate
 # Invoke Niuzao (boss/4+)
 when ((victim and knows(132578)) and ready(132578)) and (((victim_info and victim_max_hp >= 5000000) or (not (victim_info and victim_max_hp >= 5000000) and any(attackers, max_hp >= 5000000))) or attackers >= 4) -> cast 132578
 # Weapons of Order (CD)
@@ -50,11 +50,11 @@ when ((victim and knows(123904)) and ready(123904)) and ((victim_info and victim
 # Exploding Keg (3+/boss AoE)
 when (((victim and knows(325153)) and ready(325153)) and (attackers >= 3 or ((victim_info and victim_max_hp >= 5000000) or (not (victim_info and victim_max_hp >= 5000000) and any(attackers, max_hp >= 5000000))))) and victim_info -> cast_at 325153 at victim
 # Exploding Keg (3+/boss AoE)
-when (((victim and knows(325153)) and ready(325153)) and (attackers >= 3 or ((victim_info and victim_max_hp >= 5000000) or (not (victim_info and victim_max_hp >= 5000000) and any(attackers, max_hp >= 5000000))))) and not victim_info -> cast 325153 victim
+when ((victim and knows(325153)) and ready(325153)) and (attackers >= 3 or ((victim_info and victim_max_hp >= 5000000) or (not (victim_info and victim_max_hp >= 5000000) and any(attackers, max_hp >= 5000000)))) -> cast 325153 victim
 # Bonedust Brew (cleave)
 when (((victim and knows(386276)) and ready(386276)) and (attackers >= 2 or ((victim_info and victim_max_hp >= 5000000) or (not (victim_info and victim_max_hp >= 5000000) and any(attackers, max_hp >= 5000000))))) and victim_info -> cast_at 386276 at victim
 # Bonedust Brew (cleave)
-when (((victim and knows(386276)) and ready(386276)) and (attackers >= 2 or ((victim_info and victim_max_hp >= 5000000) or (not (victim_info and victim_max_hp >= 5000000) and any(attackers, max_hp >= 5000000))))) and not victim_info -> cast_at 386276 at self
+when ((victim and knows(386276)) and ready(386276)) and (attackers >= 2 or ((victim_info and victim_max_hp >= 5000000) or (not (victim_info and victim_max_hp >= 5000000) and any(attackers, max_hp >= 5000000)))) -> cast_at 386276 at self
 # Touch of Death (<=15% or HP-cap)
 when ((((victim and knows(322109)) and ready(322109)) and not (not victim_info or victim_max_hp <= 0)) and ((victim_hp * 100) / victim_max_hp) <= 15) or (((((victim and knows(322109)) and ready(322109)) and not (not victim_info or victim_max_hp <= 0)) and ((victim_hp * 100) / victim_max_hp) > 15) and victim_max_hp <= max_hp) -> cast 322109 victim
 # Keg Smash (priority + threat)

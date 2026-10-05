@@ -40,7 +40,7 @@ when ((((victim and knows(22570)) and ready(22570)) and power(4) >= 1) and not (
 # Mighty Bash
 when ((((victim and knows(5211)) and ready(5211)) and not (ready(106839) and knows(106839))) and (interruptible_caster or enemies_within(8) >= 1)) and interruptible_caster -> cast 5211 interruptible
 # Mighty Bash
-when ((((victim and knows(5211)) and ready(5211)) and not (ready(106839) and knows(106839))) and (interruptible_caster or enemies_within(8) >= 1)) and not interruptible_caster -> cast 5211 victim
+when (((victim and knows(5211)) and ready(5211)) and not (ready(106839) and knows(106839))) and (interruptible_caster or enemies_within(8) >= 1) -> cast 5211 victim
 # Soothe (enrage)
 when ((victim and knows(2908)) and ready(2908)) and target_dispellable(9) -> cast 2908 victim
 # Innervate (healer mana)

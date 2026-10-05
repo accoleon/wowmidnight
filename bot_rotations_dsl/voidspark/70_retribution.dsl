@@ -52,7 +52,7 @@ when ((victim and knows(231895)) and ready(231895)) and (((victim_info and victi
 # Final Reckoning
 when (((victim and knows(343721)) and ready(343721)) and power(9) >= 3) and victim_info -> cast_at 343721 at victim
 # Final Reckoning
-when (((victim and knows(343721)) and ready(343721)) and power(9) >= 3) and not victim_info -> cast 343721 victim
+when ((victim and knows(343721)) and ready(343721)) and power(9) >= 3 -> cast 343721 victim
 # Execution Sentence
 when ((victim and knows(343527)) and ready(343527)) and power(9) >= 3 -> cast 343527 victim
 # Hammer of Wrath

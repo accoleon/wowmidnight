@@ -36,15 +36,15 @@ when ((victim and knows(190319)) and ready(190319)) and (((victim_info and victi
 # Meteor (boss / 2+ AoE)
 when (((victim and knows(153561)) and ready(153561)) and (((victim_info and victim_max_hp >= 5000000) or (not (victim_info and victim_max_hp >= 5000000) and any(attackers, max_hp >= 5000000))) or enemies_within(8) >= 2)) and victim_info -> cast_at 153561 at victim
 # Meteor (boss / 2+ AoE)
-when (((victim and knows(153561)) and ready(153561)) and (((victim_info and victim_max_hp >= 5000000) or (not (victim_info and victim_max_hp >= 5000000) and any(attackers, max_hp >= 5000000))) or enemies_within(8) >= 2)) and not victim_info -> cast 153561
+when ((victim and knows(153561)) and ready(153561)) and (((victim_info and victim_max_hp >= 5000000) or (not (victim_info and victim_max_hp >= 5000000) and any(attackers, max_hp >= 5000000))) or enemies_within(8) >= 2) -> cast 153561
 # Flamestrike (HS + 3 AoE)
 when (((victim and knows(2120)) and has_aura(48108)) and (enemies_within(8) >= 3 or (aoe_preference and enemies_within(8) >= 2))) and victim_info -> cast_at 2120 at victim
 # Flamestrike (HS + 3 AoE)
-when (((victim and knows(2120)) and has_aura(48108)) and (enemies_within(8) >= 3 or (aoe_preference and enemies_within(8) >= 2))) and not victim_info -> cast 2120
+when ((victim and knows(2120)) and has_aura(48108)) and (enemies_within(8) >= 3 or (aoe_preference and enemies_within(8) >= 2)) -> cast 2120
 # Pyroblast (Hot Streak)
 when (victim and knows(11366)) and has_aura(48108) -> cast 11366 victim
 # Fire Blast (HU -> HS)
-when (((((victim and knows(108853)) and ready(108853)) and not has_aura(48108)) and (knows(190319) and not has_aura(190319))) and not (cd_remaining(190319) > 0 and cd_remaining(190319) <= 20000)) and has_aura(48107) -> cast 108853 victim
+when (((((victim and knows(108853)) and ready(108853)) and not has_aura(48108)) and not (knows(190319) and not has_aura(190319))) or (((((victim and knows(108853)) and ready(108853)) and not has_aura(48108)) and (knows(190319) and not has_aura(190319))) and not (cd_remaining(190319) > 0 and cd_remaining(190319) <= 20000))) and has_aura(48107) -> cast 108853 victim
 # Phoenix Flames (build HU)
 when ((victim and knows(257541)) and ready(257541)) and not has_aura(48108) -> cast 257541 victim
 # Living Bomb (DoT refresh)

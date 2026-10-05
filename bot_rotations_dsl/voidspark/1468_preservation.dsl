@@ -32,7 +32,7 @@ when (((in_combat and knows(360806)) and ready(360806)) and not (not interruptib
 # Naturalize (dispel)
 when ((knows(360823) and ready(360823)) and (dispel_magic_poison or (self_dispellable(1) or self_dispellable(4)))) and dispel_magic_poison -> cast 360823 dispel_magic_poison
 # Naturalize (dispel)
-when ((knows(360823) and ready(360823)) and (dispel_magic_poison or (self_dispellable(1) or self_dispellable(4)))) and (not dispel_magic_poison and (self_dispellable(1) or self_dispellable(4))) -> cast 360823 self
+when ((knows(360823) and ready(360823)) and (dispel_magic_poison or (self_dispellable(1) or self_dispellable(4)))) and (self_dispellable(1) or self_dispellable(4)) -> cast 360823 self
 # Cauterizing Flame (cleanse)
 when (knows(374251) and ready(374251)) and dispel_disease_poison -> cast 374251 dispel_disease_poison
 # Time Dilation (tank <=45%)

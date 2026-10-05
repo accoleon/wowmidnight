@@ -32,7 +32,7 @@ when ((victim and knows(370)) and aura_stacks(344179) >= 5) and target_dispellab
 # Cleanse Spirit (Curse)
 when (((knows(51886) and ready(51886)) and dispel_candidate(2)) or (((knows(51886) and ready(51886)) and not dispel_candidate(2)) and self_dispellable(2))) and dispel_curse -> cast 51886 dispel_curse
 # Cleanse Spirit (Curse)
-when (((knows(51886) and ready(51886)) and dispel_candidate(2)) or (((knows(51886) and ready(51886)) and not dispel_candidate(2)) and self_dispellable(2))) and not dispel_curse -> cast 51886 self
+when ((knows(51886) and ready(51886)) and dispel_candidate(2)) or (((knows(51886) and ready(51886)) and not dispel_candidate(2)) and self_dispellable(2)) -> cast 51886 self
 # Spirit Link Totem
 when ((knows(98008) and ready(98008)) and not ((not lowest_hp_on_map(map_id, unknown, 45) or not lowest_hp_on_map_online) or lowest_hp_on_map_hp <= 0)) and ((lowest_hp_on_map_hp * 100) / lowest_hp_on_map_max_hp) <= 30 -> cast 98008
 # Healing Stream Totem

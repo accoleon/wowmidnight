@@ -54,11 +54,11 @@ when (victim and knows(382266)) and ready(382266) -> cast 382266
 # Firestorm (2+ AoE)
 when (((victim and knows(368847)) and ready(368847)) and enemies_within(15) >= 2) and victim_info -> cast_at 368847 at victim
 # Firestorm (2+ AoE)
-when (((victim and knows(368847)) and ready(368847)) and enemies_within(15) >= 2) and not victim_info -> cast 368847 victim
+when ((victim and knows(368847)) and ready(368847)) and enemies_within(15) >= 2 -> cast 368847 victim
 # Deep Breath (3+ AoE)
 when (((victim and knows(357210)) and ready(357210)) and enemies_within(15) >= 3) and victim_info -> cast_at 357210 at victim
 # Deep Breath (3+ AoE)
-when (((victim and knows(357210)) and ready(357210)) and enemies_within(15) >= 3) and not victim_info -> cast 357210 victim
+when ((victim and knows(357210)) and ready(357210)) and enemies_within(15) >= 3 -> cast 357210 victim
 # Pyre (3+ AoE spend)
 when ((victim and knows(357211)) and power(19) >= 2) and (enemies_within(15) >= 3 or (aoe_preference and enemies_within(15) >= 2)) -> cast 357211 victim
 # Shattering Star

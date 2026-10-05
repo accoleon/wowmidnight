@@ -54,7 +54,7 @@ when (in_combat and knows(77575)) and enemy_without_my_aura(191587, 30) -> cast 
 # Death and Decay (3+ AoE)
 when (((victim and knows(43265)) and ready(43265)) and (enemies_within(10) >= 3 or (aoe_preference and enemies_within(10) >= 2))) and victim_info -> cast_at 43265 at victim
 # Death and Decay (3+ AoE)
-when (((victim and knows(43265)) and ready(43265)) and (enemies_within(10) >= 3 or (aoe_preference and enemies_within(10) >= 2))) and not victim_info -> cast 43265
+when ((victim and knows(43265)) and ready(43265)) and (enemies_within(10) >= 3 or (aoe_preference and enemies_within(10) >= 2)) -> cast 43265
 # Epidemic (3+ AoE)
 when ((victim and knows(207317)) and power(6) >= 30) and (enemies_within(20) >= 3 or (aoe_preference and enemies_within(20) >= 2)) -> cast 207317 victim
 # Death Coil (Sudden Doom)

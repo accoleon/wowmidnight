@@ -46,7 +46,7 @@ when (((in_combat and victim) and knows(107574)) and ready(107574)) and (((victi
 # Ravager
 when ((((in_combat and victim) and knows(228920)) and ready(228920)) and (((victim_info and victim_max_hp >= 5000000) or (not (victim_info and victim_max_hp >= 5000000) and any(attackers, max_hp >= 5000000))) or enemies_within(10) >= 2)) and victim_info -> cast_at 228920 at victim
 # Ravager
-when ((((in_combat and victim) and knows(228920)) and ready(228920)) and (((victim_info and victim_max_hp >= 5000000) or (not (victim_info and victim_max_hp >= 5000000) and any(attackers, max_hp >= 5000000))) or enemies_within(10) >= 2)) and not victim_info -> cast 228920 victim
+when (((in_combat and victim) and knows(228920)) and ready(228920)) and (((victim_info and victim_max_hp >= 5000000) or (not (victim_info and victim_max_hp >= 5000000) and any(attackers, max_hp >= 5000000))) or enemies_within(10) >= 2) -> cast 228920 victim
 # Odyn's Fury
 when ((in_combat and victim) and knows(385059)) and ready(385059) -> cast 385059
 # Bladestorm (3+ AoE)

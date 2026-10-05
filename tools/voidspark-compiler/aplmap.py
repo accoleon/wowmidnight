@@ -745,14 +745,24 @@ class P:
 
     def field(self, base, name):
         """`t->hp`, `tank->online`: `t`/`tank` a local alias for a snapshot pointer."""
-        if base in self.aliases and self.aliases[base][0] == "elem":
+        node = self.aliases.get(base)
+        if node is not None and node[0] == "pick":
+            # A member read of a "first non-null" picker takes the last branch (the pre-fold
+            # behaviour); only its truthiness is the disjunction (`simplify`).
+            node = node[1][-1]
+        if node is not None and node[0] == "elem":
             return ("gate", ELEM_FIELD_ALIASES.get(name, name))
-        if base in self.aliases and self.aliases[base][0] == "gate":
-            gate = self.aliases[base][1]
+        if node is not None and node[0] == "gate":
+            gate = node[1]
             if (gate, name) in PTR_FIELDS:
                 return ("gate", PTR_FIELDS[(gate, name)])
             return ("gate", f"{gate}_{name}")
-        if base in self.aliases:
+        if node is not None:
+            # A local folded to `A or B` by the `if (!x) x = Y;` picker (Detox): every branch
+            # names the same selector gate, so `m->guid` is that gate, not a per-branch field.
+            common = _common_gate(node)
+            if common is not None:
+                return ("gate", common)
             raise Refusal(f"field {name!r} on a non-snapshot local {base!r}")
         if base in self.consts:
             return ("num", self.consts[base])
@@ -777,6 +787,8 @@ class P:
             self.eat("(")
             self.eat(")")
         node = self.aliases.get(base)
+        if node is not None and node[0] == "pick":
+            node = node[1][-1]
         if (node is not None and node[0] == "gate" and node[1] in self.AURA_GATES
                 and len(node) > 2):
             if node[1] == "find_pet_aura":
@@ -923,6 +935,33 @@ IF_DECL_RE = re.compile(
 
 # A type-less assignment statement (`spell = METAMORPHOSIS_V2;`).
 BARE_ASSIGN_RE = re.compile(r"^(?P<name>[A-Za-z_]\w*)\s*=\s*(?P<rhs>.+)$", re.S)
+
+# The family's "default if unset" pick: `if (!m) m = ctx.group.dispel_candidate(...);` (also the
+# `m == nullptr` spelling). It is a *value* reassignment (`m = m ? m : Y`), not a guard on the
+# continuation, so the walker folds it to `m or Y` and the ladder's target is the selector gate.
+IF_NOT_ASSIGN_RE = re.compile(
+    r"^if\s*\(\s*(?:!\s*(?P<neg>\w+)|(?P<eq>\w+)\s*==\s*(?:nullptr|0))\s*\)\s*"
+    r"(?P<name>\w+)\s*=\s*(?P<rhs>.+?)\s*;?$", re.S)
+
+
+def if_not_assign(stmt: str):
+    """`if (!x) x = Y;` -> `("x", "Y")`, else None (the two names must agree)."""
+    m = IF_NOT_ASSIGN_RE.match(stmt.strip())
+    if not m:
+        return None
+    name = m.group("neg") or m.group("eq")
+    if m.group("name") != name:
+        return None
+    return name, m.group("rhs").strip()
+
+
+def _pick_branches(node):
+    """The branches of a `("pick", […])` alias, or `[node]` for anything else."""
+    if node[0] == "pick":
+        return list(node[1])
+    if node[0] == "or":
+        return chain_operands("or", node)
+    return [node]
 
 
 def collect_declarators(name: str, rhs: str):
@@ -1124,10 +1163,16 @@ class Walker:
                 r2, o2 = self.run(other, ("and", running, ("not", cnode)), out)
                 r1, o1 = self.run(block, ("and", running, cnode), o2)
                 return ("or", r1, r2), o1, i + 1
-            running, out = self.run(block, ("and", running, cnode), out)
+            prior = running
+            body_running, out = self.run(block, ("and", prior, cnode), out)
             if rest:
                 raise Refusal(f"statements after a block: {rest[:50]!r}")
-            return running, out, i + 1
+            # A body that does not always `return` leaves a live continuation on the *false*
+            # side of the condition too: `if (c) { … }` continues either when `c` is false or
+            # when it is true and the body fell through. Without the `not c` arm a nested
+            # condition (`if (c) { if (d) return true; }`) made the continuation require `c`,
+            # which the early-return style never means.
+            return simplify(("or", ("and", prior, ("not", cnode)), body_running)), out, i + 1
         if tail.startswith("else"):
             raise Refusal("else on a brace-less if")
         if i + 1 < len(stmts) and stmts[i + 1].startswith("else"):
@@ -1159,8 +1204,11 @@ class Walker:
         else:
             # A brace-less tail that is itself `if`/`for` statements (ShouldManaTideTotem's
             # `if (…) if (…) return true;`, ShouldInnervate's nested conditions): recurse through
-            # the same machinery, exactly as the `{…}` branch already does.
-            running, out = self.run(tail, ("and", running, cnode), out)
+            # the same machinery, exactly as the `{…}` branch already does. As there, the
+            # continuation includes the condition-false side (`not c`).
+            prior = running
+            body_running, out = self.run(tail, ("and", prior, cnode), out)
+            return simplify(("or", ("and", prior, ("not", cnode)), body_running)), out, i + 1
         return running, out, i + 1
 
     def run(self, body, running=None, out=None, inline=False):
@@ -1279,6 +1327,15 @@ class Walker:
             if s.startswith(("if", "return", "for", "while", "switch")) is False and BARE_ASSIGN_RE.match(s):
                 bm = BARE_ASSIGN_RE.match(s)
                 self.aliases[bm.group("name")] = self.parse(bm.group("rhs"))
+                i += 1
+                continue
+            na = if_not_assign(s)
+            if na is not None and na[0] in self.aliases:
+                # `if (!m) m = Y;` is a value reassignment (`m = m ? m : Y`), not a guard on the
+                # continuation: `m` becomes the selector `m or Y` and execution falls through
+                # either way. The `m != nullptr` read then renders the whole chain.
+                name, rhs = na
+                self.aliases[name] = ("pick", _pick_branches(self.aliases[name]) + [self.parse(rhs)])
                 i += 1
                 continue
             if s.startswith("if"):
@@ -1520,6 +1577,17 @@ def translate_loop(inner: str, consts, aliases, unit, helpers):
     return None
 
 
+def _common_gate(node):
+    """The one gate name shared by every leaf of an `and`/`or` of gates, else None."""
+    if node[0] == "gate":
+        return node[1]
+    if node[0] in ("and", "or"):
+        a = _common_gate(node[1])
+        b = _common_gate(node[2])
+        return a if a is not None and a == b else None
+    return None
+
+
 def chain_operands(kind, node, out=None):
     """The operands of one `and`/`or` chain, left to right (order preserving)."""
     if out is None:
@@ -1568,6 +1636,14 @@ def implied_by_negation(i, ops):
 
 def simplify(node):
     k = node[0]
+    if k == "pick":
+        # A "first non-null" picker (`x = A; if (!x) x = B; …`): in a boolean position it is the
+        # disjunction of its branches; a member read takes the last branch (see `field`/`arrow`).
+        gates = node[1]
+        res = gates[0]
+        for g in gates[1:]:
+            res = ("or", res, g)
+        return simplify(res)
     if k == "cmp":
         a, b = simplify(node[2]), simplify(node[3])
         if a[0] == "min_remaining" and b[0] == "num" and node[1] in ("<=", "<"):
@@ -1576,9 +1652,11 @@ def simplify(node):
             return aura_min_under(a[1], node[1], b[1])
         if b[0] == "min_remaining" and a[0] == "num" and node[1] in (">=", ">"):
             return aura_min_under(b[1], "<=" if node[1] == ">=" else "<", a[1])
-        if b == ("null",) and a[0] == "gate":
+        if b == ("null",) and a[0] in ("gate", "and", "or"):
+            # `m != nullptr` on a pointer alias folded to `A or B` (the `if (!x) x = Y;` picker)
+            # is the selector's truthiness.
             return a if node[1] == "!=" else ("not", a)
-        if a == ("null",) and b[0] == "gate":
+        if a == ("null",) and b[0] in ("gate", "and", "or"):
             return b if node[1] == "!=" else ("not", b)
         return ("cmp", node[1], a, b)
     if k in ("and", "or"):
@@ -1590,6 +1668,9 @@ def simplify(node):
                 return b
             if b == ("num", 1):
                 return a
+            if (a[0] == "not" and same_operand(a[1], b)) or \
+                    (b[0] == "not" and same_operand(b[1], a)):
+                return ("num", 0)
         else:
             if a == ("num", 1) or b == ("num", 1):
                 return ("num", 1)
@@ -1597,6 +1678,9 @@ def simplify(node):
                 return b
             if b == ("num", 0):
                 return a
+            if (a[0] == "not" and same_operand(a[1], b)) or \
+                    (b[0] == "not" and same_operand(b[1], a)):
+                return ("num", 1)
         base = (k, a, b)
         # Dedupe the *whole* chain, not only the immediate siblings: the mapper emits the same
         # pointer gate from a predicate and from the action's `if`-binding, and those copies can
@@ -1632,6 +1716,63 @@ def simplify(node):
             return ("cmp", flip[a[1]], a[2], a[3])
         return ("not", a)
     return node
+
+
+_DROPPED = object()
+
+
+def _conflicts_guard(lit, guard_conjuncts):
+    """True when `lit` cannot hold beside every conjunct of the guard."""
+    if lit[0] != "not":
+        # A positive literal beside the guard's own `not M` (rare, but symmetric).
+        return any(g[0] == "not" and same_operand(g[1], lit) for g in guard_conjuncts)
+    inner = lit[1]
+    if inner[0] == "and":
+        # `not (X and Y)` needs X or Y; it is dead beside a guard carrying both.
+        parts = chain_operands("and", inner)
+        return bool(parts) and all(
+            any(same_operand(p, g) for g in guard_conjuncts) for p in parts)
+    if inner[0] == "or":
+        # `not (X or Y)` = `not X and not Y`; it is dead beside a guard carrying X or Y.
+        parts = chain_operands("or", inner)
+        return any(any(same_operand(p, g) for g in guard_conjuncts) for p in parts)
+    return any(same_operand(inner, g) for g in guard_conjuncts)
+
+
+def _drop_conflicts(node, guard_conjuncts):
+    """`node` with every disjunct that contradicts the guard removed (`_DROPPED` = false)."""
+    if node[0] == "or":
+        a = _drop_conflicts(node[1], guard_conjuncts)
+        b = _drop_conflicts(node[2], guard_conjuncts)
+        if a is _DROPPED:
+            return b
+        if b is _DROPPED:
+            return a
+        return ("or", a, b)
+    if node[0] == "and":
+        a = _drop_conflicts(node[1], guard_conjuncts)
+        b = _drop_conflicts(node[2], guard_conjuncts)
+        if a is _DROPPED or b is _DROPPED:
+            return _DROPPED
+        return ("and", a, b)
+    return _DROPPED if _conflicts_guard(node, guard_conjuncts) else node
+
+
+def drop_conflicting(expr, guard):
+    """`expr` with the disjuncts the appended `guard` makes unsatisfiable removed.
+
+    An action's branch guard is conjoined onto the rule's own predicate. When the predicate
+    already branches on the same gate - `A or (not A and B)` beside `… and not A` - one
+    disjunct can never hold: the rule is well-formed and the engine loads it, but the ability
+    silently never casts in that case (`tools/voidspark-compiler/contradictions.py`). Only the
+    conflicting disjuncts are dropped; a predicate the guard does not contradict is returned
+    unchanged, so the committed text moves only where the guard actually conflicted.
+    """
+    if guard in (("num", 1), ("num", 0)):
+        return expr
+    conjuncts = chain_operands("and", guard) if guard[0] == "and" else [guard]
+    out = _drop_conflicts(expr, conjuncts)
+    return ("num", 0) if out is _DROPPED else out
 
 
 def render(node) -> str:
@@ -1940,6 +2081,13 @@ def action_arms(stmts, consts, aliases, unit, helpers, guard=("num", 1), depth=0
     `DoCleanseSpirit`): leading `if (COND) return;` guards, `if (auto const* x = PTR)` bindings,
     `{ … return; }` and `if/else` emitter arms. Two emitters in one action are not expressible on
     a first-match-wins ladder and refuse with §3.13's reason.
+
+    An arm carries *its own* condition, never a negation of a sibling's: the ladder is
+    first-match-wins (`BotRotationDsl.h`), so the earlier arm decides that case and a negated
+    guard only risks contradicting the rule's own predicate (roadmap item 345 - the `… and not
+    victim_info` beside a `victim_info` disjunct, the `… and not interruptible_caster` beside
+    `interruptible_caster or …`). The one exception is `Walker.arms()`, the *value* view, where a
+    picker's branches are genuinely exclusive and the negation is what makes them so.
     """
     if depth > 12:
         return None
@@ -1951,6 +2099,18 @@ def action_arms(stmts, consts, aliases, unit, helpers, guard=("num", 1), depth=0
             continue
         if s.startswith(("for", "while", "switch")):
             return None
+        na = if_not_assign(s)
+        if na is not None and na[0] in aliases:
+            # `if (!m) m = Y;` - a value reassignment, not an action guard: `m` becomes the
+            # selector `m or Y` (the target of the emitter below), and the fall-through is
+            # unchanged. The picked pointer stays one selector gate, so the action is one arm.
+            try:
+                aliases[na[0]] = ("pick", _pick_branches(aliases[na[0]]) + [
+                    P(tokenize(na[1]), consts, aliases, unit, helpers).expr()])
+            except Refusal:
+                return None
+            i += 1
+            continue
         if s.startswith("if"):
             try:
                 cond, tail = cond_and_tail(s)
@@ -1978,7 +2138,6 @@ def action_arms(stmts, consts, aliases, unit, helpers, guard=("num", 1), depth=0
             branch_aliases = dict(aliases)
             branch_aliases.update(inject)
             pos_guard = ("and", guard, cnode)
-            neg_guard = simplify(("and", guard, ("not", cnode)))
             if tail.startswith("{"):
                 block, rest = split_block(tail)
                 if not rest and i + 1 < len(stmts) and stmts[i + 1].strip().startswith("else"):
@@ -1994,7 +2153,7 @@ def action_arms(stmts, consts, aliases, unit, helpers, guard=("num", 1), depth=0
                     a1 = action_arms(split_statements(block), consts, dict(branch_aliases), unit,
                                      helpers, pos_guard, depth + 1)
                     a2 = action_arms(split_statements(other), consts, dict(branch_aliases), unit,
-                                     helpers, neg_guard, depth + 1)
+                                     helpers, ("num", 1), depth + 1)
                     if a1 is None or a2 is None:
                         return None
                     out += a1 + a2
@@ -2005,7 +2164,7 @@ def action_arms(stmts, consts, aliases, unit, helpers, guard=("num", 1), depth=0
                     if a1 is None:
                         return None
                     out += a1
-                    guard = neg_guard
+                    guard = ("num", 1)
                 i += 1
                 continue
             if tail.strip().startswith("else"):
@@ -2019,7 +2178,7 @@ def action_arms(stmts, consts, aliases, unit, helpers, guard=("num", 1), depth=0
                 a1 = action_arms(split_statements(tail), consts, dict(branch_aliases), unit,
                                  helpers, pos_guard, depth + 1)
                 a2 = action_arms(split_statements(other), consts, dict(branch_aliases), unit,
-                                 helpers, neg_guard, depth + 1)
+                                 helpers, ("num", 1), depth + 1)
                 if a1 is None or a2 is None:
                     return None
                 out += a1 + a2
@@ -2030,7 +2189,7 @@ def action_arms(stmts, consts, aliases, unit, helpers, guard=("num", 1), depth=0
             if a1 is None:
                 return None
             out += a1
-            guard = neg_guard
+            guard = ("num", 1)
             i += 1
             continue
         dm = DECL_RE.match(s)

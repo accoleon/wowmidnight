@@ -20,9 +20,9 @@ when ((in_combat and knows(5484)) and ready(5484)) and (enemies_within(10) >= 2 
 # Felhunter Devour Magic
 when (in_combat and has_pet) and self_dispellable(1) -> pet_cast 17012 self
 # Pet interrupt (Axe Toss/Spell Lock)
-when (((in_combat and has_pet) and ((in_battleground or in_arena) and kick_target(1, 40))) or (((in_combat and has_pet) and not (in_battleground or in_arena)) and (interruptible_caster and interruptible_caster_guid == victim))) and (kick_target(in_battleground or in_arena, 40) and pet_has_spell(19647)) -> pet_cast 19647 kick
+when (((in_combat and has_pet) and ((in_battleground or in_arena) and kick_target(1, 40))) or (((in_combat and has_pet) and not (in_battleground or in_arena)) and (interruptible_caster and interruptible_caster_guid == victim))) and pet_has_spell(19647) -> pet_cast 19647 kick
 # Pet interrupt (Axe Toss/Spell Lock)
-when (((in_combat and has_pet) and ((in_battleground or in_arena) and kick_target(1, 40))) or (((in_combat and has_pet) and not (in_battleground or in_arena)) and (interruptible_caster and interruptible_caster_guid == victim))) and (kick_target(in_battleground or in_arena, 40) and not pet_has_spell(19647)) -> pet_cast 89766 kick
+when (((in_combat and has_pet) and ((in_battleground or in_arena) and kick_target(1, 40))) or (((in_combat and has_pet) and not (in_battleground or in_arena)) and (interruptible_caster and interruptible_caster_guid == victim))) and not pet_has_spell(19647) -> pet_cast 89766 kick
 # Mortal Coil (heal+horror)
 when (((in_combat and knows(6789)) and ready(6789)) and victim) and self_hp_pct <= 40 -> cast 6789 victim
 # Dark Pact (absorb 30-75%)
@@ -32,11 +32,11 @@ when (soulstone != 0 and ready(soulstone)) and dead_member_priority(map_id) -> c
 # Shadowfury (3+ surround stun)
 when (((victim and knows(30283)) and ready(30283)) and (enemies_within(8) >= 3 and self_hp_pct <= 70)) and victim_info -> cast_at 30283 at victim
 # Shadowfury (3+ surround stun)
-when (((victim and knows(30283)) and ready(30283)) and (enemies_within(8) >= 3 and self_hp_pct <= 70)) and not victim_info -> cast 30283
+when ((victim and knows(30283)) and ready(30283)) and (enemies_within(8) >= 3 and self_hp_pct <= 70) -> cast 30283
 # Nether Portal (boss CD)
 when ((((victim and knows(267217)) and ready(267217)) and power(7) >= 1) and ((victim_info and victim_max_hp >= 5000000) or (not (victim_info and victim_max_hp >= 5000000) and any(attackers, max_hp >= 5000000)))) and victim_info -> cast_at 267217 at victim
 # Nether Portal (boss CD)
-when ((((victim and knows(267217)) and ready(267217)) and power(7) >= 1) and ((victim_info and victim_max_hp >= 5000000) or (not (victim_info and victim_max_hp >= 5000000) and any(attackers, max_hp >= 5000000)))) and not victim_info -> cast 267217
+when (((victim and knows(267217)) and ready(267217)) and power(7) >= 1) and ((victim_info and victim_max_hp >= 5000000) or (not (victim_info and victim_max_hp >= 5000000) and any(attackers, max_hp >= 5000000))) -> cast 267217
 # Summon Demonic Tyrant
 when (victim and knows(265187)) and ready(265187) -> cast 265187 victim
 # Grimoire: Felguard
@@ -50,7 +50,7 @@ when ((victim and knows(267171)) and ready(267171)) and has_pet -> cast 267171 v
 # Bilescourge Bombers
 when ((((victim and knows(267211)) and ready(267211)) and power(7) >= 2) and (enemies_within(10) >= 2 or ((victim_info and victim_max_hp >= 5000000) or (not (victim_info and victim_max_hp >= 5000000) and any(attackers, max_hp >= 5000000))))) and victim_info -> cast_at 267211 at victim
 # Bilescourge Bombers
-when ((((victim and knows(267211)) and ready(267211)) and power(7) >= 2) and (enemies_within(10) >= 2 or ((victim_info and victim_max_hp >= 5000000) or (not (victim_info and victim_max_hp >= 5000000) and any(attackers, max_hp >= 5000000))))) and not victim_info -> cast 267211
+when (((victim and knows(267211)) and ready(267211)) and power(7) >= 2) and (enemies_within(10) >= 2 or ((victim_info and victim_max_hp >= 5000000) or (not (victim_info and victim_max_hp >= 5000000) and any(attackers, max_hp >= 5000000)))) -> cast 267211
 # Implosion (3+ AoE)
 when ((victim and knows(196277)) and ready(196277)) and (aoe_preference or enemies_within(8) >= 3) -> cast 196277 victim
 # Doom (talent refresh)

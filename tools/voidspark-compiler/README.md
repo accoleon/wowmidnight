@@ -297,28 +297,41 @@ it would write fails `dslcheck.py`.
 ## Contradictions in the emitted ladder (roadmap item 345)
 
 `dslcheck.py` proves each published rule *parses* and that every name in it exists; neither it nor
-`--publish`'s name/dir check can see that a rule's **predicate is unsatisfiable**. Twenty-six of the
-1761 committed rules are, and the pass that finds them is `contradictions.py`:
+`--publish`'s name/dir check can see that a rule's **predicate is unsatisfiable**. The pass that
+finds them is `contradictions.py`; it is clean over the whole tree and wired into `./check.sh`:
 
 ```
 $ python3 tools/voidspark-compiler/contradictions.py
-  DEAD  bot_rotations_dsl/voidspark/105_restoration.dsl:39  alts=2 unsat=2  witness=lowest_mana_caster
-  DEAD  bot_rotations_dsl/voidspark/268_brewmaster.dsl:43   alts=1 unsat=1  witness=dispel_candidate(3)
-  DEAD  bot_rotations_dsl/voidspark/581_vengeance.dsl:31    alts=2 unsat=2  witness=knows(321068)
-  … 23 more, each with one dead `or`-branch
-  94 file(s), 1761 rule(s): 3 dead, 23 with a dead branch
+  94 file(s), 1761 rule(s): 0 dead, 0 with a dead branch
 ```
 
-The three `DEAD` rules can never fire (Detox; Innervate; a Metamorphosis arm); the other 23 keep a
-live branch and lose one case — for every AoE picker that branches on `victim_info`, the
-single-target/boss arm. One cause: the mapper merges an `else`-branch guard into its neighbour and
-leaves the sibling's condition referring to the branch's own variable, so the emitted predicate
-reads `A or (not A and B)` beside `… and not A` (or `X` / `not X` one conjunct apart). The rule is
-well-formed, the names are declared, the engine loads it all-or-nothing, and the ability silently
-never casts in that case.
+The 2026-10-05 publish was not: 26 of the then-1761 committed rules demanded two literals that
+cannot both hold — 3 could never fire (`105_restoration.dsl:39` Innervate, `268_brewmaster.dsl:43`
+Detox, `581_vengeance.dsl:31` a Metamorphosis arm) and 23 more kept a live branch while losing one
+case (the single-target/boss arm of every `victim_info` picker, the interrupt arm of the two Mighty
+Bash ladders, one dispel-class arm in each of the six resto/holy/mistweaver/preservation ladders).
+
+The cause was the emission, and item 345 fixed it in `aplmap.py`:
+
+* `action_arms` no longer merges a sibling's negation into an arm's guard. An arm carries *its own*
+  condition; the ladder is first-match-wins (`BotRotationDsl.h`), so the earlier arm already decides
+  that case and the negated guard only risked contradicting the rule's own predicate (`… and not
+  victim_info` beside a `victim_info` disjunct).
+* `Walker._run_if` gives a no-`else` body that falls through a live continuation on *both* sides of
+  the condition (`not c` as well as `c`), so a predicate like `ShouldBloodlust`'s
+  `if (members) { … return false; } return …` no longer loses the `not members` case.
+* `if (!m) m = Y;` is modelled as a *picker* (`("pick", [A, B])`): the disjunction `A or B` in a
+  boolean position (so Detox's three `dispel_candidate` arms and Immolate's two `find_aura` arms are
+  the chain the source builds), the last branch for a member read.
+* `drop_conflicting` drops, at emission, only the `or`-disjuncts an appended guard makes
+  unsatisfiable — so the committed text moves only where the guard actually conflicted.
 
 The pass is text-level and needs no engine or DB: it consumes `dslcheck.tokenize` and
 `dslcheck.split_document`, walks each predicate into its conjunctive-normal-form alternatives, and
 reports the ones demanding two literals that cannot both hold (`--json`, `--dead-only`; exit 1 on a
-finding). It is deliberately **not** wired into `./check.sh` - the family ships red until the
-mapper's branch merge is fixed (item 345) - and it runs over any directory of `.dsl` files.
+finding). It runs over any directory of `.dsl` files (default `bot_rotations_dsl`) and is part of
+the fast tier in `tools/tests/run-all.sh`.
+
+It sees a rule in isolation, not the ladder: a rule an *earlier* rule shadows is still "satisfiable"
+and is not reported. That is why the fix keeps each arm's predicate distinct rather than dropping
+guards wholesale - see item 345's decision record.

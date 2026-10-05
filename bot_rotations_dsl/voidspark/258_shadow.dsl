@@ -28,7 +28,7 @@ when (((in_combat and knows(15286)) and ready(15286)) and (lowest_hp_on_map(map_
 # Mass Dispel
 when ((knows(32375) and ready(32375)) and target_dispellable(1)) and victim_info -> cast_at 32375 at victim
 # Mass Dispel
-when ((knows(32375) and ready(32375)) and target_dispellable(1)) and not victim_info -> cast 32375 victim
+when (knows(32375) and ready(32375)) and target_dispellable(1) -> cast 32375 victim
 # Silence (interrupt)
 when (knows(15487) and ready(15487)) and kick_target(in_battleground or in_arena, 30) -> cast 15487 kick
 # Power Infusion (boss)
@@ -62,7 +62,7 @@ when (victim and knows(120517)) and ready(120517) -> cast 120517
 # Divine Star
 when ((victim and knows(122121)) and ready(122121)) and victim_info -> cast_at 122121 at victim
 # Divine Star
-when ((victim and knows(122121)) and ready(122121)) and not victim_info -> cast 122121
+when (victim and knows(122121)) and ready(122121) -> cast 122121
 # Mindgames
 when (victim and knows(375901)) and ready(375901) -> cast 375901 victim
 # Mind Spike (instant filler)

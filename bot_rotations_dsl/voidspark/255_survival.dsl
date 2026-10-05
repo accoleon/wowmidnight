@@ -34,11 +34,11 @@ when (knows(19577) and ready(19577)) and kick_target(in_battleground or in_arena
 # Binding Shot (3+ AoE)
 when ((knows(109248) and ready(109248)) and enemies_within(15) >= 3) and victim_info -> cast_at 109248 at victim
 # Binding Shot (3+ AoE)
-when ((knows(109248) and ready(109248)) and enemies_within(15) >= 3) and not victim_info -> cast 109248
+when (knows(109248) and ready(109248)) and enemies_within(15) >= 3 -> cast 109248
 # Tar Trap (slow)
 when ((knows(187698) and ready(187698)) and (enemies_within(20) >= 2 and self_hp_pct <= 50)) and victim_info -> cast_at 187698 at victim
 # Tar Trap (slow)
-when ((knows(187698) and ready(187698)) and (enemies_within(20) >= 2 and self_hp_pct <= 50)) and not victim_info -> cast 187698
+when (knows(187698) and ready(187698)) and (enemies_within(20) >= 2 and self_hp_pct <= 50) -> cast 187698
 # Aspect of the Wild (boss)
 when ((victim and knows(193530)) and ready(193530)) and ((victim_info and victim_max_hp >= 5000000) or (not (victim_info and victim_max_hp >= 5000000) and any(attackers, max_hp >= 5000000))) -> cast 193530
 # Primal Rage (Bloodlust)
@@ -62,11 +62,11 @@ when ((victim and knows(53351)) and ready(53351)) and (not ((not victim_info or 
 # Wildfire Bomb
 when ((victim and knows(259495)) and ready(259495)) and victim_info -> cast_at 259495 at victim
 # Wildfire Bomb
-when ((victim and knows(259495)) and ready(259495)) and not victim_info -> cast 259495 victim
+when (victim and knows(259495)) and ready(259495) -> cast 259495 victim
 # Steel Trap
 when ((victim and knows(162488)) and ready(162488)) and victim_info -> cast_at 162488 at victim
 # Steel Trap
-when ((victim and knows(162488)) and ready(162488)) and not victim_info -> cast 162488
+when (victim and knows(162488)) and ready(162488) -> cast 162488
 # Serpent Sting (primary)
 when (victim and knows(259491)) and (not target_aura(259491) or target_aura_remaining(259491) <= 4500) -> cast 259491 victim
 # Serpent Sting (expand)
