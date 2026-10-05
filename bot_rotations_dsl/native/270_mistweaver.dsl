@@ -25,8 +25,9 @@ when knows(116849) and self_level >= 10 and ready(116849) and target_hp_pct <= 3
 when knows(115151) and self_level >= 10 and ready(115151) and not target_aura(115151) and target_hp_pct <= 95 -> cast 115151 party_member
 # step 4: 124682 Enveloping Mist
 when knows(124682) and self_level >= 10 and ready(124682) and in_combat and not own_aura_up(124682) and not weapon_imbued(124682) and not poison_class_up(124682) and not heal_not_needed(124682) and not dot_still_running(124682) -> cast 124682
-# step 5: 116670 Vivify
-when knows(116670) and self_level >= 4 and ready(116670) and in_combat and not own_aura_up(116670) and not weapon_imbued(116670) and not poison_class_up(116670) and not heal_not_needed(116670) and not dot_still_running(116670) -> cast 116670
+# step 5 (item 207): 116670 Vivify - the AoE/cleave heal (Essence Font is not castable in this
+# build), 2+ party members at <= 80%, on the party (was a self-cast filler before item 207).
+when knows(116670) and self_level >= 4 and ready(116670) and count(party_members, hp_pct <= 80) >= 2 -> cast 116670 party_member
 # step 6: 322109 Touch of Death
 when knows(322109) and self_level >= 10 and ready(322109) and in_combat and not own_aura_up(322109) and not weapon_imbued(322109) and not poison_class_up(322109) and not heal_not_needed(322109) and not dot_still_running(322109) -> cast 322109
 # step 7: 117952 Crackling Jade Lightning

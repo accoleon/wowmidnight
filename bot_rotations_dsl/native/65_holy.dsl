@@ -29,6 +29,8 @@ when knows(375576) and self_level >= 10 and ready(375576) and victim and in_comb
 when knows(216331) and self_level >= 10 and ready(216331) and in_combat and not has_aura(216331) -> cast 216331 self
 # step 6: 20473 Holy Shock
 when knows(20473) and self_level >= 10 and ready(20473) and target_hp_pct <= 85 -> cast 20473 party_member
+# step 6b (item 207): Light of Dawn - the AoE heal, 2+ party members at <= 75% (Voidspark's gate).
+when knows(85222) and self_level >= 10 and ready(85222) and self_power >= 3 and count(party_members, hp_pct <= 75) >= 2 -> cast 85222
 # step 7: 85673 Word of Glory
 when knows(85673) and self_level >= 7 and ready(85673) and self_power >= 3 and target_hp_pct <= 60 -> cast 85673 party_member
 # step 8: 19750 Flash of Light
