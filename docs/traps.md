@@ -472,19 +472,22 @@ Everything else — every date, measurement and trap — is the original text. E
   third-party addons), never as a setting to preserve.  Evidence: `docs/history/state-bar-contrast-2026-10-02.md`; branch `slice/bargamma`
   (`evidence/state-bar-contrast-2026-10-02/README.md` + the 30×1 PPM strips).
 
-- **A fresh slice's Wine prefix makes the client launcher refuse (Windows build 22000).**  The reflinked
-  prefix starts at the client template's build (19045), but the first `wine` start stamps wine's own
-  default (`win11` → build 22000) into the prefix's `system.reg`, and the Burralis launcher then exits
-  with `Unsupported (End of Service) Windows version: Microsoft Windows 11, 22000` and "Closing in 10
-  seconds…" — no window, no character screen, and nothing in the server logs, so it reads like a broken
-  build.  Clear it **in the slice prefix**: set `CurrentBuild` and `CurrentBuildNumber` = `26100`,
-  `ProductName` = `Microsoft Windows 11`, `DisplayVersion` = `24H2` on **both**
-  `HKLM\Software\Microsoft\Windows NT\CurrentVersion` and
-  `HKLM\Software\Wow6432Node\Microsoft\Windows NT\CurrentVersion`, then `wineserver -k`; `launch` then
-  reaches the character screen and nothing else about the client changes.  Item 346's session 3 paid
-  ~3 minutes for it with a script it wrote into the slice's (uncommitted) `client-state/` and lost with
-  the reaped stack — expect it on every fresh slice until `client.sh` or the client template stamps the
-  keys itself.  The verbatim launcher message is `docs/evidence/346-bank/EVIDENCE.md` §7.6.
+- **A fresh slice's Wine prefix makes the client launcher refuse (Windows build 22000) — `launch` now
+  repairs it itself.**  The reflinked prefix starts at the client template's build (19045), but the
+  first `wine` start stamps wine's own default (`win11` → build 22000) into the prefix's `system.reg`,
+  and the Burralis launcher then exits with `Unsupported (End of Service) Windows version: Microsoft
+  Windows 11, 22000` and "Closing in 10 seconds…" — no window, no character screen, and nothing in the
+  server logs, so it reads like a broken build.  `client.sh launch` now polls for exactly that line,
+  kills the prefix's wineserver (a live one writes its own registry back over the file), rewrites
+  `CurrentBuild` and `CurrentBuildNumber` = `26100`, `ProductName` = `Microsoft Windows 11`,
+  `DisplayVersion` = `24H2` on **both** `HKLM\Software\Microsoft\Windows NT\CurrentVersion` and
+  `HKLM\Software\Wow6432Node\Microsoft\Windows NT\CurrentVersion` (the `Wine Mono` and Installer-UserData
+  stanzas carry `ProductName`/`DisplayVersion` too, so the rewrite is scoped to those two headers), and
+  starts the launcher once more (`stamp_win_build`).  The order is forced: this proton tool ships no
+  `wineboot`, so a stamp applied *before* that first start would be overwritten by wine's own prefix
+  update.  By hand the recipe is the same four keys plus `wineserver -k`, then relaunch — item 346's
+  session 3 paid ~3 minutes for it with a script it lost with the reaped stack, and the verbatim
+  launcher message is `docs/evidence/346-bank/EVIDENCE.md` §7.6.
 
 ## Bot sessions and packet noise
 

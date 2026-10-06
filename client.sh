@@ -440,6 +440,53 @@ wait_until() { # wait_until <seconds> <shell-command> - poll a predicate
 client_failure_lines() { # the launcher's own words when the login did not happen
     grep -hE 'Fatal error|failed|error|ERROR|Exception' "$SDIR/launcher.log" 2>/dev/null | tail -4 || true
 }
+launcher_refused() { # the launcher exited over the prefix's Windows build identity
+    grep -qhF 'Unsupported (End of Service) Windows version' "$SDIR/launcher.log" 2>/dev/null
+}
+wait_login() { # wait_login <seconds> - the character list (0), the launcher's refusal (2), or timeout (1)
+    local t="$1" i
+    for i in $(seq 1 "$t"); do
+        logged_in && return 0
+        launcher_refused && return 2
+        sleep 1
+    done
+    return 1
+}
+win_build_reg() { # the prefix's registry file, as the host sees it
+    printf '%s\n' "$ROOT/${CLIENT_PREFIX_DIR#./}/pfx/system.reg"
+}
+# The Burralis launcher reads the Windows build identity out of the prefix, and a fresh slice's
+# reflinked prefix gets wine's own win11 default stamped into it by its *first* wine start (Windows
+# build 22000): the launcher then refuses with "Unsupported (End of Service) Windows version: Microsoft
+# Windows 11, 22000", closes in 10 s and draws nothing - which reads like a broken build, not a Wine
+# version trap (trap `client-prefix-win-build`; every fresh client slice has paid minutes for it).
+# The four keys live in the prefix's system.reg, in the two `Microsoft\Windows NT\CurrentVersion`
+# stanzas (the 64-bit one and its `Wow6432Node` twin) - `Wine Mono` and the Installer's UserData
+# stanzas carry `ProductName`/`DisplayVersion` as well, so the rewrite is scoped to those two headers.
+# This proton tool ships no `wineboot`, so the stamp cannot be applied *before* that first start
+# (wine's prefix update would overwrite it) - `launch` applies it after the refusal instead, which is
+# the order the manual recipe proved: kill the prefix's wineserver (a live one writes its own registry
+# back over the file), stamp, start the launcher again.
+stamp_win_build() {
+    local reg; reg="$(win_build_reg)"
+    [ -f "$reg" ] || { info "no prefix registry at $reg"; return 1; }
+    awk '
+        /^\[/ { sec = (index($0, "[Software\\\\Microsoft\\\\Windows NT\\\\CurrentVersion]") == 1) \
+                     || (index($0, "[Software\\\\Wow6432Node\\\\Microsoft\\\\Windows NT\\\\CurrentVersion]") == 1) }
+        sec && /^"CurrentBuild"/       { print "\"CurrentBuild\"=\"26100\"";                n++; next }
+        sec && /^"CurrentBuildNumber"/ { print "\"CurrentBuildNumber\"=\"26100\"";          n++; next }
+        sec && /^"ProductName"/        { print "\"ProductName\"=\"Microsoft Windows 11\"";  n++; next }
+        sec && /^"DisplayVersion"/     { print "\"DisplayVersion\"=\"24H2\"";               n++; next }
+        { print }
+        END { exit (n >= 8 ? 0 : 1) }
+    ' "$reg" > "$reg.stamp" || { rm -f "$reg.stamp"; return 1; }
+    chmod --reference="$reg" "$reg.stamp" 2>/dev/null || true
+    mv "$reg.stamp" "$reg"
+}
+start_launcher() { # start the Burralis launcher on the slice's client, logging to /state/launcher.log
+    cx "cd /game/_retail_ && nohup ${launch_as} /usr/share/steam/compatibilitytools.d/proton-cachyos-slr/files/bin/wine \
+        'Burralis Game Launcher.exe' --portal $portal </dev/null >/state/launcher.log 2>&1 & echo started"
+}
 screen_now() { [ -f "$LOGS/General.log" ] && grep -oE 'Switching to screen="[^"]+"' "$LOGS/General.log" | tail -1 || true; }
 
 case "${1:-status}" in
@@ -521,11 +568,25 @@ launch)
     printf '%s\n%s\n' "$CLIENT_ACCOUNT_NAME" "$CLIENT_ACCOUNT_PASS" > "$FILES/login.txt"
     mkdir -p "$EDIR"
     rm -f "$LOGS"/*.log "$LOGS"/*.log.old           # a stale log must not satisfy the readiness wait
-    cx "cd /game/_retail_ && nohup ${launch_as} /usr/share/steam/compatibilitytools.d/proton-cachyos-slr/files/bin/wine \
-        'Burralis Game Launcher.exe' --portal $portal </dev/null >/state/launcher.log 2>&1 & echo started"
+    wr=0
+    start_launcher
     if [ "$wait_s" = 0 ]; then info "not waiting (--no-wait); watch with: ./client.sh $slice logs --which general"; exit 0; fi
     log "Waiting up to ${wait_s}s for the character screen"
-    if wait_until "$wait_s" logged_in; then
+    wait_login "$wait_s" || wr=$?
+    if [ "$wr" = 2 ]; then
+        # A fresh slice's prefix carries the template's Windows build until wine's own prefix update
+        # runs on the first start, which stamps win11/build 22000 over it - and the Burralis launcher
+        # then refuses before it draws anything (`stamp_win_build` above, trap client-prefix-win-build).
+        # Kill the prefix's wineserver first: a live one writes its own registry back over the stamp.
+        info "the launcher refused the prefix's Windows build - stamping $(win_build_reg)"
+        cx "wineserver -k" >/dev/null 2>&1 || true
+        stamp_win_build || info "could not stamp the prefix registry - the launcher may refuse again"
+        rm -f "$LOGS"/*.log "$LOGS"/*.log.old
+        start_launcher
+        log "Waiting up to ${wait_s}s for the character screen (after the build stamp)"
+        wait_login "$wait_s" || wr=$?
+    fi
+    if [ "$wr" = 0 ]; then
         info "logged in - the client holds a world socket (:8185), i.e. it is at the character list"
         info "sockets: $(sockets)"
         info "next: ./client.sh $slice enter-world   (or shot / addon dump)"
