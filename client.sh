@@ -56,7 +56,7 @@ CLIENT_OPS=(
     "restart||restart the client container"
     "launch|[--portal HOST] [--account EMAIL:PASS] [--wait SECS] [--no-wait] [--no-harness]|start the launcher (auto-login) and wait until the client holds the world socket"
     "enter-world|[--wait SECS]|press Return and wait until the character is in world (characters.online)"
-    "shot|[--name LABEL] [--force]|screenshot the client area; prints the PNG path (read it to see the screen)"
+    "shot|[--name LABEL] [--force] [--tmp]|screenshot the client area; prints the PNG path (--tmp keeps it out of the evidence dir)"
     "record|[--seconds N] [--fps N] [--force]|record a clip; prints the mp4 path"
     "read|[--raw] [--force] [--wait-for NAME=VALUE] [--timeout SECS]|decode the addon's encoded state bar (item 243) into one JSON line"
     "screen|[--wait-for STATE] [--timeout SECS] [--no-shot] [--force] [--json]|name the client's screen state from a frame (in-world, character-list, loading, unknown)"
@@ -679,15 +679,22 @@ launch)
 
 shot)
     shift || true
-    label=client; force=0
-    while [ $# -gt 0 ]; do case "$1" in --name) label="${2:?}"; shift ;; --force) force=1 ;; *) die "unknown option for shot: $1" ;; esac; shift; done
+    label=client; force=0; tmp=0
+    while [ $# -gt 0 ]; do case "$1" in --name) label="${2:?}"; shift ;; --force) force=1 ;; --tmp) tmp=1 ;; *) die "unknown option for shot: $1" ;; esac; shift; done
     geometry_gate shot "$force"
     harness_warning shot
-    mkdir -p "$EDIR"
+    # --tmp keeps a *polled* frame out of the evidence dir: `screen --wait-for` shoots once a second,
+    # and a 60 s wait is 60 x ~1.2 MB of the same screen.  The reader takes the same route
+    # (`read` captures the bar to ${TMPDIR:-/tmp}) for the same reason.
+    if [ "$tmp" = 1 ]; then
+        out="${TMPDIR:-/tmp}/wth-shot-$$-$label.png"
+    else
+        mkdir -p "$EDIR"
+        out="$EDIR/$(date +%Y%m%d-%H%M%S)-$label.png"
+    fi
     # grim speaks wlr-screencopy, and the whole output *is* the client (the game window is its only
     # toplevel), so the output grab and the client-area grab are the same rectangle.
     cx 'grim -o HEADLESS-1 /tmp/shot.png'
-    out="$EDIR/$(date +%Y%m%d-%H%M%S)-$label.png"
     docker cp "$CONTAINER:/tmp/shot.png" "$out" >/dev/null
     printf '%s  (%s)\n' "$out" "$(identify -format '%wx%h %b' "$out" 2>/dev/null || echo 'size unknown')"
     ;;
@@ -956,32 +963,59 @@ screen)
     [ -z "$want" ] || [ "$take" = 1 ] || die "--no-shot cannot be combined with --wait-for (it would re-read one still frame)"
     classifier="$ROOT/tools/client-testing/screen-state.py"
     [ -f "$classifier" ] || die "no screen classifier at $classifier"
-    # one frame: a fresh shot (the path `shot` prints first) or the newest PNG already in EDIR
+    # One frame: a fresh shot, or the newest PNG already in EDIR.
+    #
+    # `shot` prints the geometry gate's `info` line BEFORE the path, so the path is the LAST line -
+    # cutting `${line%% *}` into the whole multi-line output found that info line's first space and
+    # returned nothing (slice-screencap, 2026-10-06).  A polled frame goes to ${TMPDIR} (`shot --tmp`):
+    # a 60-second wait is otherwise 60 x ~1.2 MB of the same screen in the evidence dir.
+    #
+    # Both branches are pure bash on purpose.  This script sets `pipefail`, and the obvious
+    # `ls -t ... | head -1` dies with SIGPIPE (141) the moment `head` closes the pipe: the assignment
+    # reads as a failure, so the caller exits 1 with no message at all (measured 9 of 10 iterations).
     screen_frame() {
+        local line f newest=''
         if [ "$take" = 1 ]; then
-            local line
-            line="$("$0" "$slice" shot --name screen $([ "$force" = 1 ] && printf -- '--force'))" || return 1
-            printf '%s\n' "${line%% *}"
+            line="$("$0" "$slice" shot --tmp --name screen $([ "$force" = 1 ] && printf -- '--force'))" || return 1
+            line="${line##*$'\n'}"                 # the path line is the LAST line `shot` prints ...
+            line="${line%% *}"                     # ... and the path is its first field
+            case "$line" in *.png) printf '%s\n' "$line" ;; *) return 1 ;; esac
         else
-            ls -t "$EDIR"/*.png 2>/dev/null | head -1
+            for f in "$EDIR"/*.png; do
+                [ -e "$f" ] || return 1            # no match: the glob stayed literal
+                if [ -z "$newest" ] || [ "$f" -nt "$newest" ]; then newest="$f"; fi
+            done
+            printf '%s\n' "$newest"
         fi
     }
     if [ -z "$want" ]; then
-        frame="$(screen_frame)" || exit 1
+        frame="$(screen_frame)" || die "screen: no frame (the shot's own error is above)"
         [ -n "$frame" ] || die "screen --no-shot: no frame in $EDIR yet"
         if [ "$json" = 1 ]; then python3 "$classifier" --json "$frame"; else python3 "$classifier" "$frame"; fi
+        rc=$?
+        # This op answers a question; `shot` is the evidence producer.  Drop the frame it took, so a
+        # session of `screen` calls leaves TMPDIR no fuller than it leaves the evidence dir.  An
+        # existing frame (`--no-shot`) is the caller's and is never removed.
+        [ "$take" = 0 ] || rm -f "$frame"
+        exit "$rc"
     else
-        i=0; last=''
+        i=0; last=''; prev=''
         while :; do
             # a failed capture is a tick, not an error: the client may be mid-transition
             frame="$(screen_frame 2>/dev/null || true)"
-            if [ -n "$frame" ]; then last="$(python3 "$classifier" "$frame" 2>/dev/null || true)"; fi
+            if [ -n "$frame" ] && [ "$frame" != "$prev" ]; then
+                [ -z "$prev" ] || rm -f "$prev"     # keep this tick's frame, never the trail
+                prev="$frame"
+                last="$(python3 "$classifier" "$frame" 2>/dev/null || true)"
+            fi
             if [ "$last" = "$want" ]; then
                 printf '%s\n' "$last"
+                [ -z "$prev" ] || rm -f "$prev"
                 break
             fi
             if [ "$i" -ge "$timeout" ]; then
                 [ -n "$last" ] && printf '%s\n' "$last"
+                [ -z "$prev" ] || rm -f "$prev"
                 printf 'screen --wait-for %s timed out after %ss\n' "$want" "$timeout" >&2
                 exit 1
             fi

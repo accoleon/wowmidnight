@@ -66,9 +66,10 @@ at centre (1175,135) radius 90, the fraction of the 360-degree arc where the rin
 inner (r-9) and outer (r+11) neighbours by more than 15 grey levels.  It needs no template, no colour
 and no scene model.
 
-Measured over 21 in-world frames (the 10 above plus the 11 pre-existing `docs/evidence/mbai-h2h/`
-cave/snow frames) and every non-world frame: **in-world 0.51..0.67, not-world 0.01..0.08**, so the
-threshold 0.30 sits in a 6x gap and is not a tuned edge.
+Measured over 21 frames - the corpus's five in-world ones plus the 11 pre-existing
+`docs/evidence/mbai-h2h/` cave/snow frames (16 in-world in all), against the corpus's five non-world
+ones: **in-world 0.51..0.67, not-world 0.01..0.08**, so the threshold 0.30 sits in a 6x gap and is not
+a tuned edge.
 
 Inside the not-world bucket the vote has already answered, so the two remaining states are told apart
 by their own affordances, never by the ring:

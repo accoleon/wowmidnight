@@ -164,8 +164,8 @@ its own row there with the shot it was read from.
   the *server* side too (`db <sql>` runs SQL in the slice's `characters` DB - say `USE world; ...` for
   another schema; `assert-db` reads it in batch form, `stack.sh db --batch`, because mysql prints its
   column header first and that header *is* "the first cell").  Prefer them to `sleep`, which only ever
-  makes a run slower and never fails a broken one - the one honest exception is a wait for a screen the
-  harness cannot see (a login screen), and it belongs next to the click it protects.
+  makes a run slower and never fails a broken one - and for a screen the pixel bar cannot see (a login
+  screen) the wait is `wait-screen <state>`, which *names* the frame instead of guessing at a delay.
 * **A click's effect reaches the server a moment later, so the verdict WAITS.**  `assert-db` straight
   after a click can read the pre-click state and fail on a send that did happen: the `mail` row commits
   ~0.23 s after `click @mail-send` while the assert's query ran at ~0.1 s (347-mail2, 2026-10-06, two
