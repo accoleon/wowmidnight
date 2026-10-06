@@ -210,6 +210,11 @@ services:
       - ${CLIENT_DIR:-./.client-slice/client}:/game
       - ${CLIENT_PREFIX_DIR:-./.client-slice/prefix}:/prefix
       - ${CLIENT_STATE_DIR:-./.client-slice/state}:/state
+      # The launcher reads /etc/machine-id as its machine identity and the image ships none (there is
+      # no systemd in the container), so the same shared, stable file the slice stacks mount goes here
+      # too - client.sh seeds it for a slice, and for the live client it is already on disk once any
+      # client stack has been created (trap client-container-machine-id).
+      - ${CLIENT_MACHINE_ID:-./stacks/client-template/machine-id}:/etc/machine-id
       - ${PROTON_TOOL:-/usr/share/steam/compatibilitytools.d/proton-cachyos-slr}:/usr/share/steam/compatibilitytools.d/proton-cachyos-slr:ro
     networks:
       - trinitycore

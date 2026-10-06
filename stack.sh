@@ -695,6 +695,10 @@ CLIENT_RESOLUTION=$CLIENT_RESOLUTION
 CLIENT_DIR=./stacks/active/$name/client
 CLIENT_PREFIX_DIR=./stacks/active/$name/client-prefix
 CLIENT_STATE_DIR=./stacks/active/$name/client-state
+# The machine identity the client launcher reads (mounted at /etc/machine-id). Deliberately NOT per
+# stack: the file lives in the shared client template, so every stack reports the same machine, and
+# client.sh seeds it when it is missing (trap client-container-machine-id).
+CLIENT_MACHINE_ID=./stacks/client-template/machine-id
 CLIENT_ACCOUNT_NAME=$CLIENT_ACCOUNT_NAME
 CLIENT_ACCOUNT_PASS=$CLIENT_ACCOUNT_PASS
 CLIENT_PORTAL=127.0.0.1

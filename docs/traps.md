@@ -472,6 +472,23 @@ Everything else — every date, measurement and trap — is the original text. E
   third-party addons), never as a setting to preserve.  Evidence: `docs/history/state-bar-contrast-2026-10-02.md`; branch `slice/bargamma`
   (`evidence/state-bar-contrast-2026-10-02/README.md` + the 30×1 PPM strips).
 
+- **The client container has no `/etc/machine-id`** — the Burralis launcher reads it as its machine
+  identity and exits before drawing anything, and the client image ships none (there is no systemd
+  inside it; the container is recreated per slice, so it is missing every time).  `client.sh` now seeds
+  one stable file (`stacks/client-template/machine-id`, taken from the host's own `/etc/machine-id`
+  when it has one, else the kernel uuid) and every client service mounts it at `/etc/machine-id` —
+  shared by every stack on purpose, since a machine identity belongs to the host rather than to a
+  slice (traps `client-container-machine-id`).  Docker turns a bind mount of a **missing** file into a
+  directory, and `/etc/machine-id` as a directory fails the launcher exactly like no file at all,
+  which is why the seeding happens before `up`, `restart` and launch's auto-up.  Before this, three
+  slices in item 346 paid the manual `docker exec … touch` step separately.
+
+- **A bank/auction/mail frame needs an `INTERACTTARGET` keybind first** — the slice's client account
+  carries no such binding, so the step is `bind <KEY> INTERACTTARGET` plus `/reload` (best written into
+  the slice's own `bindings-cache.wtf` before the launch), then a **single** key press: a modified key
+  only works written as a chord (trap `client-input-chord-syntax`), which cost item 346 a whole
+  deposit round before it was noticed.
+
 - **A fresh slice's Wine prefix makes the client launcher refuse (Windows build 22000) — `launch` now
   repairs it itself.**  The reflinked prefix starts at the client template's build (19045), but the
   first `wine` start stamps wine's own default (`win11` → build 22000) into the prefix's `system.reg`,

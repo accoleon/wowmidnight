@@ -32,6 +32,12 @@ services:
       - ${CLIENT_DIR}:/game
       - ${CLIENT_PREFIX_DIR}:/prefix
       - ${CLIENT_STATE_DIR}:/state
+      # The Burralis launcher reads /etc/machine-id as its machine identity and dies before drawing
+      # anything without one, and the client image ships none (there is no systemd in the container).
+      # One stable file is mounted over it - shared by every stack, because a machine identity belongs
+      # to the host rather than to a slice; client.sh seeds it before it creates the container (trap
+      # client-container-machine-id). This list is the effective one: it !override-s the base files'.
+      - ${CLIENT_MACHINE_ID:-./stacks/client-template/machine-id}:/etc/machine-id
       - ${PROTON_TOOL}:/usr/share/steam/compatibilitytools.d/proton-cachyos-slr:ro
       # the compositor config, mounted read-only: the entrypoint rewrites CLIENT_RESOLUTION into a
       # copy under /state so the output mode and the pinned window size cannot drift from it
