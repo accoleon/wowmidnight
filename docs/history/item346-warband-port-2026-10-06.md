@@ -71,7 +71,7 @@ byte-for-byte (`entry.Money = fields[fieldCount-1]`).
 | 2 | warband groups | auth tables + login statements + `WarbandGroups` in the enum + the `Favorites` default + `CMSG_SETUP_WARBAND_GROUPS` + the `Player::DeleteFromDB` member cleanup | **DELIVERED** — `slice/slice346-groups` → `bots` `d43edcb12053`; evidence `docs/evidence/346-groups/` |
 | 3 | account-wide warband bank | auth tables, DB layer, `Player` load/save + coinage, `BankHandler` account ops, `BankPackets` money, opcodes, `UpdateFields` `FlushBits`, the banker `npcflag` world row; then the auto-deposit path | **DELIVERED** — 3a: `slice/slice346-bank-core` → `bots` `c9d064379b56` (evidence `docs/evidence/346-bank/`); 3b: `slice/slice346-bank-3b` → `bots` `eeea482688ea` (evidence `docs/evidence/346-bank-3b/`) |
 | 4 | warband taxi mask | `warband_taxi_mask` (characters) + `CHAR_SEL/REP_WARBAND_TAXI_MASK` + `PLAYER_LOGIN_QUERY_LOAD_WARBAND_TAXI_MASK` + `PlayerTaxi::MergeAccountTaxiMask` + `TaxiHandler` persists (`:152-158,174-181`) | **DELIVERED** — `slice/slice346-taxi` → `bots` `b087c688a133`; evidence `docs/evidence/346-taxi/` |
-| 5 | warband alt-XP + warbound items | `GetWarbandMaxLevelCharCount` (`Player.h:3025,3593`, `Player.cpp:19255-19256`) + `CHAR_SEL_WARBAND_MAX_LEVEL_CHARS` + `KillRewarder.cpp:162-164` + `Player.cpp:15440-15443`; `Item::IsWarbandBound`/`ConvertToSoulbound`/`IsAccountBound` (`Item.cpp:1769-1792`, `Item.h:236-237`) + `MailHandler.cpp:166,218-220` + `TradeHandler.cpp:765-769` | **DELIVERED** — `slice/slice346-altxp` → `bots` `787b33f68171`; evidence `docs/evidence/346-altxp/`; alt-XP proven, the warbound mail/trade round trip **NOT driven** (§4c) |
+| 5 | warband alt-XP + warbound items | `GetWarbandMaxLevelCharCount` (`Player.h:3025,3593`, `Player.cpp:19255-19256`) + `CHAR_SEL_WARBAND_MAX_LEVEL_CHARS` + `KillRewarder.cpp:162-164` + `Player.cpp:15440-15443`; `Item::IsWarbandBound`/`ConvertToSoulbound`/`IsAccountBound` (`Item.cpp:1769-1792`, `Item.h:236-237`) + `MailHandler.cpp:166,218-220` + `TradeHandler.cpp:765-769` | **DELIVERED** — `slice/slice346-altxp` → `bots` `787b33f68171`, evidence `docs/evidence/346-altxp/`; alt-XP **proven** live, the warbound half closed as ported + predicate-verified + **data-limited** (`docs/evidence/346-warbound/`, harness gap = item 347) (§4c) |
 | 6 | scene data plumbing | — | **DROPPED** (round 2) |
 
 **Sequential, not parallel**: every phase but 6 edits `Player.{h,cpp}` and/or `CharacterHandler.cpp` /
@@ -263,7 +263,7 @@ Also worth keeping: the flight-master NPC flag is `UNIT_NPC_FLAG_FLIGHTMASTER = 
 (`UnitDefines.h:333`) — `0x20000` is the *banker* (what phase 3 read). Stormwind's is Dungar Longdrink
 (entry 352, spawn guid 314136, map 0 at -8835.3, 490.4, 109.7).
 
-## 4c. Phase 5 — the warband alt-XP bonus and the warbound binding (landed; half proven)
+## 4c. Phase 5 — the warband alt-XP bonus and the warbound binding (landed; warbound closed as data-limited)
 
 Branch `slice/slice346-altxp` (`4c803349e9`, 8 files +56/-5, **no migration**), replayed onto `bots`
 `787b33f68171`; evidence `docs/evidence/346-altxp/`. The last phase: every phase-1…5 commit is now in
@@ -286,12 +286,31 @@ Branch `slice/slice346-altxp` (`4c803349e9`, 8 files +56/-5, **no migration**), 
   same level-30 creature gained `xp 17 → 21` at `alt=5` (exactly `17 + 17*5*5/100`) against `19 → 19`
   controls at `alt=0`. The probe printed the values `GiveXP` receives, not a `characters.xp` column delta —
   exploration/rest XP made a raw column delta impractical in the session.
-* **NOT proven** — the warbound half was never driven end to end: no mail, no trade, so no
-  `item_instance.flags` / `mail_items` before-and-after and no screenshot of a conversion or a refusal.
-  What exists is the fork's behaviour read at the cited lines plus a probe-free build and boot. The client
-  could not hold a target after the `/camp` → relog the re-login query needed, and the server-side kill path
-  (bots) cannot reach `MailHandler`/`TradeHandler`. **Also unexercised**: the quest-XP hook. Fixture item
-  for a retry: entry **197795** (`Hoard of Draconic Delicacies`, DB2 `Bonding 8` = `BIND_BNET_ACCOUNT`).
+* **Closed 2026-10-06 as ported + predicate-verified + data-limited** (`bots` `df0caa40f3e4`, evidence
+  `docs/evidence/346-warbound/`). No mail or trade was ever driven — four rounds, and no `CMSG_SEND_MAIL`
+  ever left the client (`Server.log` count 0, `characters.mail` max id unchanged): the compose frame's
+  `Send` button stays disabled when the recipient is only set by `EditBox:SetText`, `SendMail()` from the
+  chat box is taint-blocked, and an addon-created macro is tainted too. **The harness gap is item 347**;
+  what these rounds did establish, and which is worth more than the verdict:
+  a working SavedVariables read channel out of the headless client (a probe module inside the slice's own
+  copy of `tools/client-testing/addons/WowTestHarness/`, read from the host at
+  `WTF/Account/<ACCOUNT>/SavedVariables/WowTestHarness.lua`); the client's own calibration
+  (`pixel = cursorUI*0.9375`, `pixel_y = 720 - cursorUI_y*0.9375`), which kills the earlier aiming misses;
+  the mail frames have nil `GetLeft/GetTop/GetCenter` but a working `GetBoundsRect`;
+  `SetBinding("F9","MACRO 121")` is a real binding action and a hardware `key F9` executes the macro (the
+  untried untainted route is `macros-cache.txt` + `bind <KEY> MACRO <n>` seeded while logged out); and
+  `ShowUIPanel(showmail)` is not enough because `MailHandler.cpp:72` refuses when
+  `CanOpenMailBox(packet.Mailbox)` fails.
+* **Two data findings that make the warbound half inert in *this* build** — not port defects, and the
+  reason a verdict would have been cheap to misread: (1) there is **no equippable Bonding-9 item**
+  (`wow_db2 find ItemSparse --where Bonding=9` → exactly 247776 / 253455 / 253473, all `InventoryType 0`),
+  and `ConvertToSoulbound`'s only caller is `Player::VisualizeItem`, so the conversion — and every
+  soulbound-warbound state — is unreachable in gameplay; entry **197795** (`Hoard of Draconic Delicacies`)
+  is Bonding **8**, so it can only ever exercise the mail/trade gate, never convert. (2) The `:166`
+  cross-faction arm is short-circuited for any account holding `RBAC_PERM_TWO_SIDE_INTERACTION_MAIL`, so a
+  *successful* cross-faction send proves nothing unless the sender is a non-GM — the slice client's account
+  had to have its `account_access` row deleted for that case to mean anything.
+* **Also unexercised**: the quest-XP hook (`Player::GetQuestXPReward`).
 
 ## 5. Hazards and notes for the next session
 
