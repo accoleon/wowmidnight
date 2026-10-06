@@ -45,7 +45,7 @@ Query it with `tools/traps/traps list|search|show <id>|vocab` (or the `wow_traps
 | `bot-sessions-packet-noise` | Bot sessions and packet noise | advisory | — | — |
 | `bots-saved-characters` | Bots as saved characters | advisory | — | — |
 | `client-container-machine-id` | Client slice input and rendering | advisory | — | — |
-| `client-input-no-chords` | Client slice input and rendering | advisory | — | — |
+| `client-input-chord-syntax` | Client slice input and rendering | advisory | — | — |
 | `client-paren-keysym` | Client slice input and rendering | advisory | — | — |
 | `client-prefix-win-build` | Client slice input and rendering | advisory | — | — |
 | `agent-registry-loss` | Container, stack and agent lifecycle | advisory | — | — |
