@@ -483,11 +483,15 @@ Everything else — every date, measurement and trap — is the original text. E
   `DisplayVersion` = `24H2` on **both** `HKLM\Software\Microsoft\Windows NT\CurrentVersion` and
   `HKLM\Software\Wow6432Node\Microsoft\Windows NT\CurrentVersion` (the `Wine Mono` and Installer-UserData
   stanzas carry `ProductName`/`DisplayVersion` too, so the rewrite is scoped to those two headers), and
-  starts the launcher once more (`stamp_win_build`).  The order is forced: this proton tool ships no
-  `wineboot`, so a stamp applied *before* that first start would be overwritten by wine's own prefix
-  update.  By hand the recipe is the same four keys plus `wineserver -k`, then relaunch — item 346's
-  session 3 paid ~3 minutes for it with a script it lost with the reaped stack, and the verbatim
-  launcher message is `docs/evidence/346-bank/EVIDENCE.md` §7.6.
+  starts the launcher once more (`stamp_win_build`).  Three details are load-bearing, all three paid
+  for by slice `slice346-d3`: `wineserver` is **not on the container's PATH** (a bare `wineserver -k`
+  runs nothing, exits 1, and reads as a successful kill under `|| true` — the proton tool's absolute
+  path is the only way), the kill has to be **waited** for (`wineserver -w` under a `timeout` — a live
+  server writes its in-memory registry back over the stamp as it exits), and the order is forced: this
+  proton tool ships no `wineboot`, so a stamp applied *before* that first start would be overwritten by
+  wine's own prefix update.  By hand the recipe is the same four keys with no wineserver running, then
+  relaunch — item 346's session 3 paid ~3 minutes for it with a script it lost with the reaped stack,
+  and the verbatim launcher message is `docs/evidence/346-bank/EVIDENCE.md` §7.6.
 
 ## Bot sessions and packet noise
 

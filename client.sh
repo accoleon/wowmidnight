@@ -74,6 +74,10 @@ LOGS="$CDIR/_retail_/Logs"
 RES="${CLIENT_RESOLUTION:-1280x720}"
 PORTAL="${CLIENT_PORTAL:-127.0.0.1}"
 FILES="$CDIR/_retail_"
+# The proton tool's own `bin/`: `wine` (what `launch` starts) and `wineserver` (which caches the
+# prefix's registry in memory) live there and are NOT on the container's PATH - a bare
+# `wineserver -k` executes nothing, exits 1, and reads as a successful kill under `|| true`.
+PROTON_BIN="${PROTON_TOOL:-/usr/share/steam/compatibilitytools.d/proton-cachyos-slr}/files/bin"
 
 compose() { compose_slice "$slice" "$@"; }
 
@@ -483,8 +487,9 @@ stamp_win_build() {
     chmod --reference="$reg" "$reg.stamp" 2>/dev/null || true
     mv "$reg.stamp" "$reg"
 }
-start_launcher() { # start the Burralis launcher on the slice's client, logging to /state/launcher.log
-    cx "cd /game/_retail_ && nohup ${launch_as} /usr/share/steam/compatibilitytools.d/proton-cachyos-slr/files/bin/wine \
+start_launcher() { # start the Burralis launcher; a stale launcher log must not satisfy wait_login
+    rm -f "$SDIR/launcher.log"
+    cx "cd /game/_retail_ && nohup ${launch_as} $PROTON_BIN/wine \
         'Burralis Game Launcher.exe' --portal $portal </dev/null >/state/launcher.log 2>&1 & echo started"
 }
 screen_now() { [ -f "$LOGS/General.log" ] && grep -oE 'Switching to screen="[^"]+"' "$LOGS/General.log" | tail -1 || true; }
@@ -579,7 +584,13 @@ launch)
         # then refuses before it draws anything (`stamp_win_build` above, trap client-prefix-win-build).
         # Kill the prefix's wineserver first: a live one writes its own registry back over the stamp.
         info "the launcher refused the prefix's Windows build - stamping $(win_build_reg)"
-        cx "wineserver -k" >/dev/null 2>&1 || true
+        # Speak the absolute path and wait for the server to be gone before stamping: it is not on the
+        # container's PATH (so a bare `wineserver -k` was a silent no-op) and it writes its in-memory
+        # registry back over the file as it exits - which is how the first version of this retry kept
+        # refusing with build 22000 after a stamp that was correct on disk.
+        cx "$PROTON_BIN/wineserver -k" >/dev/null 2>&1 || true
+        cx "timeout 15 $PROTON_BIN/wineserver -w" >/dev/null 2>&1 \
+            || info "the prefix's wineserver would not stop - the stamp may not stick"
         stamp_win_build || info "could not stamp the prefix registry - the launcher may refuse again"
         rm -f "$LOGS"/*.log "$LOGS"/*.log.old
         start_launcher
