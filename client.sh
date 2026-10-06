@@ -584,13 +584,17 @@ launch)
         # then refuses before it draws anything (`stamp_win_build` above, trap client-prefix-win-build).
         # Kill the prefix's wineserver first: a live one writes its own registry back over the stamp.
         info "the launcher refused the prefix's Windows build - stamping $(win_build_reg)"
-        # Speak the absolute path and wait for the server to be gone before stamping: it is not on the
-        # container's PATH (so a bare `wineserver -k` was a silent no-op) and it writes its in-memory
-        # registry back over the file as it exits - which is how the first version of this retry kept
-        # refusing with build 22000 after a stamp that was correct on disk.
-        cx "$PROTON_BIN/wineserver -k" >/dev/null 2>&1 || true
-        cx "timeout 15 $PROTON_BIN/wineserver -w" >/dev/null 2>&1 \
+        # The kill needs two things, each of which cost a slice before it was right: the absolute path
+        # (`wineserver` is not on the container's PATH, so a bare call runs nothing) and the prefix
+        # OWNER's uid (`docker exec` is root, and wineserver answers "wineserver: <prefix> is not owned
+        # by you" and exits 1 for anyone else).  Either way `|| true` read it as a successful kill while
+        # server kept the old build cached and wrote it back over the stamp as it exited, so the retry
+        # refused again on a stamp that was correct on disk.  Run both as the game's own uid (the same
+        # `launch_as` the launcher uses), wait for the server to be gone, and print what it said
+        # instead of discarding it.
+        ws_msg="$(cx "${launch_as} $PROTON_BIN/wineserver -k; ${launch_as} timeout 15 $PROTON_BIN/wineserver -w" 2>&1)" \
             || info "the prefix's wineserver would not stop - the stamp may not stick"
+        [ -z "$ws_msg" ] || info "$ws_msg"   # its own message already starts with "wineserver:"
         stamp_win_build || info "could not stamp the prefix registry - the launcher may refuse again"
         rm -f "$LOGS"/*.log "$LOGS"/*.log.old
         start_launcher

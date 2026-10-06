@@ -483,15 +483,21 @@ Everything else — every date, measurement and trap — is the original text. E
   `DisplayVersion` = `24H2` on **both** `HKLM\Software\Microsoft\Windows NT\CurrentVersion` and
   `HKLM\Software\Wow6432Node\Microsoft\Windows NT\CurrentVersion` (the `Wine Mono` and Installer-UserData
   stanzas carry `ProductName`/`DisplayVersion` too, so the rewrite is scoped to those two headers), and
-  starts the launcher once more (`stamp_win_build`).  Three details are load-bearing, all three paid
-  for by slice `slice346-d3`: `wineserver` is **not on the container's PATH** (a bare `wineserver -k`
-  runs nothing, exits 1, and reads as a successful kill under `|| true` — the proton tool's absolute
-  path is the only way), the kill has to be **waited** for (`wineserver -w` under a `timeout` — a live
-  server writes its in-memory registry back over the stamp as it exits), and the order is forced: this
-  proton tool ships no `wineboot`, so a stamp applied *before* that first start would be overwritten by
-  wine's own prefix update.  By hand the recipe is the same four keys with no wineserver running, then
-  relaunch — item 346's session 3 paid ~3 minutes for it with a script it lost with the reaped stack,
-  and the verbatim launcher message is `docs/evidence/346-bank/EVIDENCE.md` §7.6.
+  starts the launcher once more (`stamp_win_build`).  Four details are load-bearing, and **each one was
+  shipped wrong before a slice caught it**: `wineserver` is **not on the container's PATH** (a bare
+  `wineserver -k` runs nothing, exits 1, and reads as a successful kill under `|| true` — the proton
+  tool's absolute path is the only way; slice `slice346-d3` found it), the kill must run as the
+  prefix's **owner** (`docker exec` is root, and wineserver answers `wineserver: <prefix> is not owned
+  by you` and exits 1 for anyone else — again indistinguishable from a healthy "no server running"
+  under `|| true`; both the kill and its wait now go through the same `setpriv --reuid=<uid>` wrapper
+  the launcher uses, and the output is no longer discarded, so the next failure prints its own reason;
+  slice `slice346-deposit2` found it), the kill has to be **waited** for (`wineserver -w` under a
+  `timeout` — a live server writes its in-memory registry back over the stamp as it exits), and the
+  order is forced: this proton tool ships no `wineboot`, so a stamp applied *before* that first start
+  would be overwritten by wine's own prefix update.  By hand the recipe is the same four keys with no
+  wineserver running (as its owner), then relaunch — item 346's session 3 paid ~3 minutes for it with a
+  script it lost with the reaped stack, and the verbatim launcher message is
+  `docs/evidence/346-bank/EVIDENCE.md` §7.6.
 
 ## Bot sessions and packet noise
 
