@@ -20,7 +20,7 @@ when knows(366155) and self_level >= 10 and ready(366155) and in_combat and not 
 # step 2b (item 207): Dream Breath - the AoE cone heal, 3+ party members at <= 80%.
 when knows(355936) and self_level >= 10 and ready(355936) and count(party_members, hp_pct <= 80) >= 3 -> cast 355936
 # step 2c (item 207): Emerald Blossom - the AoE HoT, 2+ party members at <= 80%.
-when knows(355913) and self_level >= 10 and ready(355913) and count(party_members, hp_pct <= 80) >= 2 -> cast 355913 party_member
+when knows(355913) and self_level >= 10 and ready(355913) and count(party_members, hp_pct <= 80) >= 2 and target_hp_pct <= 80 -> cast 355913 party_member
 # step 3: 360995 Verdant Embrace
 when knows(360995) and self_level >= 10 and ready(360995) and target_hp_pct <= 60 -> cast 360995 party_member
 # step 4: 364342 Blessing of the Bronze

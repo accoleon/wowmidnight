@@ -18,7 +18,7 @@ when knows(108271) and self_level >= 42 and ready(108271) and in_combat and self
 # step 2: 61295 Riptide
 when knows(61295) and self_level >= 10 and ready(61295) and not target_aura(61295) and target_hp_pct <= 85 -> cast 61295 party_member
 # step 2b (item 207): Chain Heal - the AoE heal, 2+ party members at <= 75%.
-when knows(1064) and self_level >= 10 and ready(1064) and count(party_members, hp_pct <= 75) >= 2 -> cast 1064 party_member
+when knows(1064) and self_level >= 10 and ready(1064) and count(party_members, hp_pct <= 75) >= 2 and target_hp_pct <= 75 -> cast 1064 party_member
 # step 3: 8004 Healing Surge
 when knows(8004) and self_level >= 4 and ready(8004) and target_hp_pct <= 60 -> cast 8004 party_member
 # step 4: 462854 Skyfury

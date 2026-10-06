@@ -24,7 +24,7 @@ when knows(774) and self_level >= 10 and ready(774) and not target_aura(774) and
 # step 3: 33763 Lifebloom
 when knows(33763) and self_level >= 21 and ready(33763) and not target_aura(33763) and target_hp_pct <= 85 -> cast 33763 party_member
 # step 3b (item 207): Wild Growth - the AoE HoT, 3+ party members at <= 80%.
-when knows(48438) and self_level >= 10 and ready(48438) and count(party_members, hp_pct <= 80) >= 3 -> cast 48438 party_member
+when knows(48438) and self_level >= 10 and ready(48438) and count(party_members, hp_pct <= 80) >= 3 and target_hp_pct <= 80 -> cast 48438 party_member
 # step 4: 8936 Regrowth
 when knows(8936) and self_level >= 10 and ready(8936) and not target_aura(8936) and target_hp_pct <= 70 -> cast 8936 party_member
 # step 5: 18562 Swiftmend
