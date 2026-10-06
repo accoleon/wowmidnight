@@ -50,6 +50,9 @@ byte-for-byte (`entry.Money = fields[fieldCount-1]`).
   writes as the enUS literal `Favorites`.
 * **Dropped**: `Warband.StarterScenes.Enable/List` (fork `CollectionMgr.cpp:81-127`) — it needs a **live**
   `configs/worldserver.conf` edit and only grants starter camp scenes.
+* **Deviation from the fork (phase 5)**: `CHAR_SEL_WARBAND_MAX_LEVEL_CHARS` is bound to **`m_accountId`**,
+  not the fork's `m_battlenetAccountId`. The predicate compares `characters.account`, so binding a
+  battlenet id counts the wrong characters (or none); see §4c. Do not "restore parity" here.
 * Migrations go in the **slice's own tree** (`<tree>/sql/updates/<db>/master/`): that is the only stream a
   slice mounts. The outer `local_sql_fixes/` is mounted for `world` + `characters` only, so auth and
   hotfixes have no local stream, and a slice cannot write the outer repo at all. Allocate every id with
@@ -63,7 +66,7 @@ byte-for-byte (`entry.Money = fields[fieldCount-1]`).
 | 2 | warband groups | auth tables + login statements + `WarbandGroups` in the enum + the `Favorites` default + `CMSG_SETUP_WARBAND_GROUPS` + the `Player::DeleteFromDB` member cleanup | **DELIVERED** — `slice/slice346-groups` → `bots` `d43edcb12053`; evidence `docs/evidence/346-groups/` |
 | 3 | account-wide warband bank | auth tables, DB layer, `Player` load/save + coinage, `BankHandler` account ops, `BankPackets` money, opcodes, `UpdateFields` `FlushBits`, the banker `npcflag` world row; then the auto-deposit path | **DELIVERED** — 3a: `slice/slice346-bank-core` → `bots` `c9d064379b56` (evidence `docs/evidence/346-bank/`); 3b: `slice/slice346-bank-3b` → `bots` `eeea482688ea` (evidence `docs/evidence/346-bank-3b/`) |
 | 4 | warband taxi mask | `warband_taxi_mask` (characters) + `CHAR_SEL/REP_WARBAND_TAXI_MASK` + `PLAYER_LOGIN_QUERY_LOAD_WARBAND_TAXI_MASK` + `PlayerTaxi::MergeAccountTaxiMask` + `TaxiHandler` persists (`:152-158,174-181`) | **DELIVERED** — `slice/slice346-taxi` → `bots` `b087c688a133`; evidence `docs/evidence/346-taxi/` |
-| 5 | warband alt-XP + warbound items | `GetWarbandMaxLevelCharCount` (`Player.h:3025,3593`, `Player.cpp:19255-19256`) + `CHAR_SEL_WARBAND_MAX_LEVEL_CHARS` + `KillRewarder.cpp:162-164` + `Player.cpp:15440-15443`; `Item::IsWarbandBound`/`ConvertToSoulbound`/`IsAccountBound` (`Item.cpp:1769-1792`, `Item.h:236-237`) + `MailHandler.cpp:166,218-220` + `TradeHandler.cpp:765-769` | open |
+| 5 | warband alt-XP + warbound items | `GetWarbandMaxLevelCharCount` (`Player.h:3025,3593`, `Player.cpp:19255-19256`) + `CHAR_SEL_WARBAND_MAX_LEVEL_CHARS` + `KillRewarder.cpp:162-164` + `Player.cpp:15440-15443`; `Item::IsWarbandBound`/`ConvertToSoulbound`/`IsAccountBound` (`Item.cpp:1769-1792`, `Item.h:236-237`) + `MailHandler.cpp:166,218-220` + `TradeHandler.cpp:765-769` | **DELIVERED** — `slice/slice346-altxp` → `bots` `787b33f68171`; evidence `docs/evidence/346-altxp/`; alt-XP proven, the warbound mail/trade round trip **NOT driven** (§4c) |
 | 6 | scene data plumbing | — | **DROPPED** (round 2) |
 
 **Sequential, not parallel**: every phase but 6 edits `Player.{h,cpp}` and/or `CharacterHandler.cpp` /
@@ -255,6 +258,36 @@ Also worth keeping: the flight-master NPC flag is `UNIT_NPC_FLAG_FLIGHTMASTER = 
 (`UnitDefines.h:333`) — `0x20000` is the *banker* (what phase 3 read). Stormwind's is Dungar Longdrink
 (entry 352, spawn guid 314136, map 0 at -8835.3, 490.4, 109.7).
 
+## 4c. Phase 5 — the warband alt-XP bonus and the warbound binding (landed; half proven)
+
+Branch `slice/slice346-altxp` (`4c803349e9`, 8 files +56/-5, **no migration**), replayed onto `bots`
+`787b33f68171`; evidence `docs/evidence/346-altxp/`. The last phase: every phase-1…5 commit is now in
+`bots`.
+
+* **Alt-XP** — `CHAR_SEL_WARBAND_MAX_LEVEL_CHARS` (the fork's `SELECT COUNT(*) FROM characters WHERE
+  account = ? AND level = ? AND guid != ? AND deleteDate IS NULL`), queued as
+  `PLAYER_LOGIN_QUERY_LOAD_WARBAND_MAX_LEVEL_COUNT` from the `LoginQueryHolder` and cached by
+  `Player::GetWarbandMaxLevelCharCount()` (clamped to **5**); the bonus is `xp += xp*altCount*5/100`,
+  applied in `KillRewarder::_RewardXP` *and* `Player::GetQuestXPReward`.
+* **Warbound binding** — `Item::ConvertToSoulbound()` (fork verbatim: bonding **9**
+  (`BIND_BNET_ACCOUNT_UNTIL_EQUIPPED`) only, skips when `ITEM_FIELD_FLAG_CONVERTED_WARBOUND`),
+  `IsBindedNotWith` switched to `IsAccountBound()`, the `MailHandler` warbound arms (the faction exemption
+  at `:166`, the `EQUIP_ERR_NOT_SAME_ACCOUNT` gate at `:218-220`) and the `TRADE_STATUS_NOT_ON_TAPLIST`
+  refusal in `TradeHandler` (`:765-769`), plus the `Player::VisualizeItem` equip block — the fork's **only**
+  `ConvertToSoulbound` caller (fork `Player.cpp:12348`). The behaviour is therefore: **mail and trade
+  *gate*, they do not convert**; the conversion happens on equip.
+* **Proven** — alt-XP, from the running server (temporary ERROR probe, reverted; `grep WARBANDPROBE` = 0):
+  the login count moved `0 → 1 → 5` as level-90 rows were added to account 4, and the same bot killing the
+  same level-30 creature gained `xp 17 → 21` at `alt=5` (exactly `17 + 17*5*5/100`) against `19 → 19`
+  controls at `alt=0`. The probe printed the values `GiveXP` receives, not a `characters.xp` column delta —
+  exploration/rest XP made a raw column delta impractical in the session.
+* **NOT proven** — the warbound half was never driven end to end: no mail, no trade, so no
+  `item_instance.flags` / `mail_items` before-and-after and no screenshot of a conversion or a refusal.
+  What exists is the fork's behaviour read at the cited lines plus a probe-free build and boot. The client
+  could not hold a target after the `/camp` → relog the re-login query needed, and the server-side kill path
+  (bots) cannot reach `MailHandler`/`TradeHandler`. **Also unexercised**: the quest-XP hook. Fixture item
+  for a retry: entry **197795** (`Hoard of Draconic Delicacies`, DB2 `Bonding 8` = `BIND_BNET_ACCOUNT`).
+
 ## 5. Hazards and notes for the next session
 
 1. **The phase-2 auth migration carries `DROP TABLE IF EXISTS`** (`sql/updates/auth/master/2026_10_06_01_auth_warband_groups.sql:8-9`,
@@ -269,10 +302,13 @@ Also worth keeping: the flight-master NPC flag is `UNIT_NPC_FLAG_FLIGHTMASTER = 
    Burralis launcher then refuses with *"Unsupported (End of Service) Windows version: Microsoft Windows
    11, 22000"* and closes in 10 s. Clearing it is registry-only: set `CurrentBuild`/`CurrentBuildNumber`
    = `26100` plus `ProductName`/`DisplayVersion` on both `HKLM\Software\Microsoft\Windows NT\CurrentVersion`
-   and `…\Wow6432Node\…`, then `wineserver -k`. Session 3 did this with a slice-local, uncommitted
+   `…\Wow6432Node\…`, then `wineserver -k`. Session 3 did this with a slice-local, uncommitted
    `client-state/fixwin.sh` and lost ~3 minutes; §7.6 of the evidence has the verbatim launcher message.
    **Fold it into the client-prefix template or record it as a trap** — it costs every fresh slice
    otherwise, and the fix script died with the reaped stack.
+   Session 5 also hit two more launch traps: the client container had **no `/etc/machine-id`** (the
+   launcher dies on it until one is created), and the slice's **builder must finish before the client is
+   launched** if the client's login is to see the new binary.
 3. **Do not "fix" `IsAccountBankPos(uint16)`**: in our tree it aliases `IsBankPos(pos >> 8, pos & 255)`, not
    the fork's `(bag, slot)`; its only reachable effect is in `TradeHandler.cpp:328/352`, which passes
    `(GetSlot(), GetBagSlot())` in that order. Preserve it.
@@ -288,13 +324,35 @@ Also worth keeping: the flight-master NPC flag is `UNIT_NPC_FLAG_FLIGHTMASTER = 
 8. The `--version` banner embeds `revision_data.h` from cmake-configure time, so an incremental dev-loop
    relink does not regenerate it; prove the running code functionally, never from the banner (phase 2 hit
    exactly this).
+9. **3b rewrote the *character* bank auto-deposit into a regression — found by review, not by the port.**
+   Upstream (and our tree before 3b) `HandleAutoDepositCharacterBank` = deposit crafting reagents into the
+   **reagent bank**: `CanBankItem(NULL_BAG, NULL_SLOT, dest, item, false, true, true)` (7th arg
+   `reagentBankOnly`), reporting `EQUIP_ERR_REAGENT_BANK_FULL`, needing only
+   `PLAYER_FLAGS_EX_REAGENT_BANK_UNLOCKED` — upstream's own log string for the packet is
+   `HandleReagentBankDepositOpcode`. The fork's rewrite (ported as-is in `eeea482688ea`, `BankHandler.cpp`
+   `HandleAutoDepositCharacterBank`) instead requires `GetCharacterBankTabCount() != 0` — else
+   `SendEquipError(EQUIP_ERR_BANK_FULL)` and *nothing happens* — and routes reagents through
+   `TryAutoDepositItem(BankType::Character)` into `BANK_SLOT_BAG_START..69` (the ≤6 purchasable tabs). With
+   the reagent bank unlocked and **no purchased tabs**, the common case, the button became a no-op, and
+   reagents that belong in the reagent bank would fill general tabs. Fix = restore the upstream body (keep
+   the fork's `CanUseBank` guard); `TryAutoDepositItem`/`GetItemsForBankAutoDeposit`/`PickAutoDepositTab`
+   stay for the **account** path. Verify with the client's bank button plus `character_inventory`
+   before/after **on a character with 0 tabs** — that is the discriminating case, since the removed code
+   returns early on exactly that.
+10. **A login-time proof does not need a teleport.** The headless client never completes a cross-map
+   `.tele` (§4b), but a character can be *moved while offline* by SQL
+   (`UPDATE characters.characters SET map=0, zone=1519, position_x=-8835.3, position_y=490.4,
+   position_z=109.7 WHERE guid=<guid>`) and then logged in beside Dungar Longdrink — the worldport
+   handshake that blocks the live `.tele` never runs on a login. That is the cheap way to re-prove an
+   account→character login merge (the taxi mask, the alt-XP count) on screen.
 
 ## 6. Pointers
 
 * Roadmap: item **346** (`roadmap show 346`) — `what` carries the phases; `delivered` carries the phase
   evidence lines; `artifact` names the fork revision.
 * Evidence in-tree: `docs/evidence/346-charsel/`, `docs/evidence/346-probe/`, `docs/evidence/346-groups/`,
-  `docs/evidence/346-bank/`, `docs/evidence/346-bank-3b/`, `docs/evidence/346-taxi/`.
+  `docs/evidence/346-bank/`, `docs/evidence/346-bank-3b/`, `docs/evidence/346-taxi/`,
+  `docs/evidence/346-altxp/`.
 * The fork's own SQL: `sql/custom/auth/Warband/Warband_{groups,bank}_auth.sql`,
   `sql/custom/characters/Warband/Warband_{base,taxi}_characters.sql`,
   `sql/custom/hotfixes/Warband/warband_base_hotfixes.sql`,
