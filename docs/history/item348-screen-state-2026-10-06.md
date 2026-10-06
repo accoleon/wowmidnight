@@ -112,4 +112,6 @@ One deliberate divergence from the digest answer, and one gap:
   dir unchanged and leaks no frame (a polled frame goes to `${TMPDIR}` via the new `shot --tmp`).
   The same slice also cost one launch 150 s to an *environmental* fault worth remembering: sway had
   segfaulted, so the container stayed Up reporting `compositor: 0 globals` with `ipc ok` and nothing
-  could draw - `./client.sh <slice> restart` re-runs the entrypoint and is the cure.
+  could draw - `./client.sh <slice> restart` re-runs the entrypoint and is the cure.  The gap that let
+  it happen (a dead compositor is indistinguishable from a slow login to anything but a human reading
+  `0 globals`) is minted as roadmap item **349** (`client compositor liveness`).
