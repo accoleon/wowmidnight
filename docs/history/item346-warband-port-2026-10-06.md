@@ -61,7 +61,7 @@ byte-for-byte (`entry.Money = fields[fieldCount-1]`).
 |---|---|---|---|
 | 1 | character-selection extras | realmless list + `c.money` + `ProfessionIds` + the two regionwide packets/handler | **DELIVERED** — `slice/slice346-charsel` → `bots` `14deb3acf393`; evidence `docs/evidence/346-charsel/` + `docs/evidence/346-probe/` |
 | 2 | warband groups | auth tables + login statements + `WarbandGroups` in the enum + the `Favorites` default + `CMSG_SETUP_WARBAND_GROUPS` + the `Player::DeleteFromDB` member cleanup | **DELIVERED** — `slice/slice346-groups` → `bots` `d43edcb12053`; evidence `docs/evidence/346-groups/` |
-| 3 | account-wide warband bank | auth tables, DB layer, `Player` load/save + coinage, `BankHandler` account ops, `BankPackets` money, opcodes, `UpdateFields` `FlushBits`, the banker `npcflag` world row | **3a DELIVERED** — `slice/slice346-bank-core` → `bots` `c9d064379b56`; evidence `docs/evidence/346-bank/` (tabs, item move, relog, D1/D2, the gold round trip). 3b (auto-deposit) not started |
+| 3 | account-wide warband bank | auth tables, DB layer, `Player` load/save + coinage, `BankHandler` account ops, `BankPackets` money, opcodes, `UpdateFields` `FlushBits`, the banker `npcflag` world row; then the auto-deposit path | **DELIVERED** — 3a: `slice/slice346-bank-core` → `bots` `c9d064379b56` (evidence `docs/evidence/346-bank/`); 3b: `slice/slice346-bank-3b` → `bots` `eeea482688ea` (evidence `docs/evidence/346-bank-3b/`) |
 | 4 | warband taxi mask | `warband_taxi_mask` (characters) + `CHAR_SEL/REP_WARBAND_TAXI_MASK` + `PLAYER_LOGIN_QUERY_LOAD_WARBAND_TAXI_MASK` + `PlayerTaxi::MergeAccountTaxiMask` + `TaxiHandler` persists (`:152-158,174-181`) | open |
 | 5 | warband alt-XP + warbound items | `GetWarbandMaxLevelCharCount` (`Player.h:3025,3593`, `Player.cpp:19255-19256`) + `CHAR_SEL_WARBAND_MAX_LEVEL_CHARS` + `KillRewarder.cpp:162-164` + `Player.cpp:15440-15443`; `Item::IsWarbandBound`/`ConvertToSoulbound`/`IsAccountBound` (`Item.cpp:1769-1792`, `Item.h:236-237`) + `MailHandler.cpp:166,218-220` + `TradeHandler.cpp:765-769` | open |
 | 6 | scene data plumbing | — | **DROPPED** (round 2) |
@@ -186,6 +186,39 @@ surfaced):
   `CanStoreItem`/`CanBankItem`/`SwapItem` and the guild-bank/ItemHandler gates. The tab bag now restores
   under a stable guid and the per-login orphan is gone.
 
+### Phase 3b — the auto-deposit path (landed and integrated)
+
+Branch `slice/slice346-bank-3b` (`fde6319a76`, 5 files +309/-15 on top of `c9d064379b56`), replayed onto
+`bots` `eeea482688ea`; evidence `docs/evidence/346-bank-3b/`.
+
+* `Handlers/BankHandler.cpp` — the file-local `TryAutoDepositItem(Player*, BankType, Item*)` (fork
+  `:298-333`: pick the tab with `PickAutoDepositTab`, try it first, then scan every tab; each attempt goes
+  through `CanAccountBankItem`/`CanBankItem` with `swap = false` and refuses the no-op). The
+  character-bank handler is rewritten to the fork's body, and the **new** `HandleAutoDepositAccountBank`
+  (`CanUseBank` → account-tab-count guard → `GetItemsForBankAutoDeposit(BankType::Account,
+  IncludeReagents)`) is what `CMSG_AUTO_DEPOSIT_ACCOUNT_BANK` now reaches.
+* `Entities/Player/Player.{h,cpp}` — `GetItemAutoDepositCategory`, `AllPriorityFlags`, `PickAutoDepositTab`,
+  `GetItemsForBankAutoDeposit`. The fork's `GetWarboundItemsToDeposit` (`:9766-9782`) is **dead in the
+  fork** (no caller anywhere) and was deliberately not ported.
+* `Opcodes.cpp` — `CMSG_AUTO_DEPOSIT_ACCOUNT_BANK` (`Opcodes.h:90` = `0x3D02EA`) rebound from
+  `STATUS_UNHANDLED`/`Handle_NULL` to `STATUS_LOGGEDIN`, `PROCESS_THREADUNSAFE`.
+  `AutoDepositAccountBank::Read()` was already byte-identical to the fork (`Bits<1>(IncludeReagents)` then
+  `GUID Banker`) and is unchanged.
+
+Client acceptance: the Warband Bank frame's **"Deposit All Warbound Items"** emits the packet (ERROR probe
+`DBGAUTO inbox opcode=0x3D02EA … includeReagents=true accountTabs=1`, then
+`DBGAUTO item entry=197795 … deposited=true`; the probe was reverted, the committed tree is probe-free).
+The warbound candidate (item entry 197795, `ItemSparse.Bonding = 8 = BIND_BNET_ACCOUNT`, backpack slot 39)
+lands in `auth.account_bank_item (1,0,0,9000001,1)` with **no** per-character `character_inventory`
+position and its `item_instance` row kept; a soulbound non-account control (entry 34652) does not move; the
+account tab bag stays stable (`822454`). Not exercised: the `DisableAutoSort` ("Cleanup: Ignore this tab")
+opt-out and the `PickAutoDepositTab` priority-category branches — the fixture had only a `depositFlags = 0`
+tab, i.e. the fallback branch.
+
+Fixture gotcha found while seeding: in this tree `INVENTORY_SLOT_ITEM_START = 35`, so bag 0 slots 0…34 are
+equipment/profession slots; an item parked at slot 3 is the *shirt* slot, and `_LoadInventory` mails it
+back with `EQUIP_ERR_NOT_EQUIPPABLE` (20).
+
 ## 5. Hazards and notes for the next session
 
 1. **The phase-2 auth migration carries `DROP TABLE IF EXISTS`** (`sql/updates/auth/master/2026_10_06_01_auth_warband_groups.sql:8-9`,
@@ -225,7 +258,7 @@ surfaced):
 * Roadmap: item **346** (`roadmap show 346`) — `what` carries the phases; `delivered` carries the phase
   evidence lines; `artifact` names the fork revision.
 * Evidence in-tree: `docs/evidence/346-charsel/`, `docs/evidence/346-probe/`, `docs/evidence/346-groups/`,
-  `docs/evidence/346-bank/`.
+  `docs/evidence/346-bank/`, `docs/evidence/346-bank-3b/`.
 * The fork's own SQL: `sql/custom/auth/Warband/Warband_{groups,bank}_auth.sql`,
   `sql/custom/characters/Warband/Warband_{base,taxi}_characters.sql`,
   `sql/custom/hotfixes/Warband/warband_base_hotfixes.sql`,
