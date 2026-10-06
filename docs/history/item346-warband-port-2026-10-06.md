@@ -62,7 +62,7 @@ byte-for-byte (`entry.Money = fields[fieldCount-1]`).
 | 1 | character-selection extras | realmless list + `c.money` + `ProfessionIds` + the two regionwide packets/handler | **DELIVERED** — `slice/slice346-charsel` → `bots` `14deb3acf393`; evidence `docs/evidence/346-charsel/` + `docs/evidence/346-probe/` |
 | 2 | warband groups | auth tables + login statements + `WarbandGroups` in the enum + the `Favorites` default + `CMSG_SETUP_WARBAND_GROUPS` + the `Player::DeleteFromDB` member cleanup | **DELIVERED** — `slice/slice346-groups` → `bots` `d43edcb12053`; evidence `docs/evidence/346-groups/` |
 | 3 | account-wide warband bank | auth tables, DB layer, `Player` load/save + coinage, `BankHandler` account ops, `BankPackets` money, opcodes, `UpdateFields` `FlushBits`, the banker `npcflag` world row; then the auto-deposit path | **DELIVERED** — 3a: `slice/slice346-bank-core` → `bots` `c9d064379b56` (evidence `docs/evidence/346-bank/`); 3b: `slice/slice346-bank-3b` → `bots` `eeea482688ea` (evidence `docs/evidence/346-bank-3b/`) |
-| 4 | warband taxi mask | `warband_taxi_mask` (characters) + `CHAR_SEL/REP_WARBAND_TAXI_MASK` + `PLAYER_LOGIN_QUERY_LOAD_WARBAND_TAXI_MASK` + `PlayerTaxi::MergeAccountTaxiMask` + `TaxiHandler` persists (`:152-158,174-181`) | open |
+| 4 | warband taxi mask | `warband_taxi_mask` (characters) + `CHAR_SEL/REP_WARBAND_TAXI_MASK` + `PLAYER_LOGIN_QUERY_LOAD_WARBAND_TAXI_MASK` + `PlayerTaxi::MergeAccountTaxiMask` + `TaxiHandler` persists (`:152-158,174-181`) | **DELIVERED** — `slice/slice346-taxi` → `bots` `b087c688a133`; evidence `docs/evidence/346-taxi/` |
 | 5 | warband alt-XP + warbound items | `GetWarbandMaxLevelCharCount` (`Player.h:3025,3593`, `Player.cpp:19255-19256`) + `CHAR_SEL_WARBAND_MAX_LEVEL_CHARS` + `KillRewarder.cpp:162-164` + `Player.cpp:15440-15443`; `Item::IsWarbandBound`/`ConvertToSoulbound`/`IsAccountBound` (`Item.cpp:1769-1792`, `Item.h:236-237`) + `MailHandler.cpp:166,218-220` + `TradeHandler.cpp:765-769` | open |
 | 6 | scene data plumbing | — | **DROPPED** (round 2) |
 
@@ -219,6 +219,42 @@ Fixture gotcha found while seeding: in this tree `INVENTORY_SLOT_ITEM_START = 35
 equipment/profession slots; an item parked at slot 3 is the *shirt* slot, and `_LoadInventory` mails it
 back with `EQUIP_ERR_NOT_EQUIPPABLE` (20).
 
+## 4b. Phase 4 — the warband taxi mask (landed and integrated)
+
+Branch `slice/slice346-taxi` (`967a13d23f`, 8 files +256/-4 on top of `eeea482688ea`), replayed onto
+`bots` `b087c688a133`; evidence `docs/evidence/346-taxi/`.
+
+* **Storage** — the account-scoped mask lives in the **characters** DB: `warband_taxi_mask`
+  (PK `battlenetAccountId`, `taximask` text), migration
+  `sql/updates/characters/master/2026_10_06_01_characters_warband_taxi_mask.sql`. It is the one table in
+  this port that is account-scoped *inside* `characters` rather than in `auth` — the fork's shape, kept.
+* `CharacterDatabase.{h,cpp}` — `CHAR_SEL_WARBAND_TAXI_MASK` / `CHAR_REP_WARBAND_TAXI_MASK` under the
+  fork's names and SQL.
+* `PlayerTaxi.{h,cpp}` — `LoadTaxiMaskFromString` + `MergeAccountTaxiMask` (OR the account mask into the
+  character's own).
+* `Player.{h,cpp}` — the `PLAYER_LOGIN_QUERY_LOAD_WARBAND_TAXI_MASK` entry and the merge in `LoadFromDB`;
+  `_SaveAccountTaxiMask` writes the account row from `SaveToDB`.
+* `TaxiHandler.cpp` — both persistence arms, with the fork's `NotAccountWide` skip.
+* `CharacterHandler.cpp` — the `LoginQueryHolder` carries the account's battlenet id and the prepared
+  query.
+
+Acceptance, all three driven in the slice: **A** = Andra (guid 4, map 0) is teleported same-map to Thor
+(Sentinel Hill, Westfall) and *learns node 4 through the flight master's gossip*; both her
+`characters.taximask` and `warband_taxi_mask` for battlenet account 1 move `34 …` → `42 …`
+byte-for-byte (learn → persist). **B** = Chana (same battlenet account, map 609, never near a flight
+master) gains node 4 on login, `34` → `42`, through the login merge alone (merge). Negative controls: the
+**bnet-2** row stays `58 8 0 6 …` (the `REPLACE` targets one battlenet id) and the pre-save same-account
+character Amelia (guid 2) stays `34` — a character's own stored mask only converges at *its* next save.
+
+**The merge proof is server-side, not client-side — a fixture limitation, not a port one.** The headless
+client on this stack never completes a cross-map teleport, and the second same-account character was on
+map 609, so no flight map could be opened with a merged mask. A screen proof needs a same-account
+character parked in map 0 whose own mask lacks the node.
+
+Also worth keeping: the flight-master NPC flag is `UNIT_NPC_FLAG_FLIGHTMASTER = 0x2000`
+(`UnitDefines.h:333`) — `0x20000` is the *banker* (what phase 3 read). Stormwind's is Dungar Longdrink
+(entry 352, spawn guid 314136, map 0 at -8835.3, 490.4, 109.7).
+
 ## 5. Hazards and notes for the next session
 
 1. **The phase-2 auth migration carries `DROP TABLE IF EXISTS`** (`sql/updates/auth/master/2026_10_06_01_auth_warband_groups.sql:8-9`,
@@ -258,7 +294,7 @@ back with `EQUIP_ERR_NOT_EQUIPPABLE` (20).
 * Roadmap: item **346** (`roadmap show 346`) — `what` carries the phases; `delivered` carries the phase
   evidence lines; `artifact` names the fork revision.
 * Evidence in-tree: `docs/evidence/346-charsel/`, `docs/evidence/346-probe/`, `docs/evidence/346-groups/`,
-  `docs/evidence/346-bank/`, `docs/evidence/346-bank-3b/`.
+  `docs/evidence/346-bank/`, `docs/evidence/346-bank-3b/`, `docs/evidence/346-taxi/`.
 * The fork's own SQL: `sql/custom/auth/Warband/Warband_{groups,bank}_auth.sql`,
   `sql/custom/characters/Warband/Warband_{base,taxi}_characters.sql`,
   `sql/custom/hotfixes/Warband/warband_base_hotfixes.sql`,
