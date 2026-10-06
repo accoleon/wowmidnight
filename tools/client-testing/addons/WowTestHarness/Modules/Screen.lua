@@ -1,13 +1,13 @@
 -------------------------------------------------------------------------------
 -- WowTestHarness / Modules/Screen.lua
 --
--- The addon half of the pixel bridge (roadmap item 243): a static, ONE-row bar of
--- 30 one-pixel textures at the client window's top-left corner, whose colors are
--- the state.  The loop the user specified is
--- 36 cells since item 347 added the selected-frame group (ids 25-30: the frame's screen rect plus
--- IsEnabled and mouse focus, so a driver can aim at a protected control and know if it is clickable).
+-- The addon half of the pixel bridge (roadmap item 243): a static, ONE-row bar of 36 one-pixel
+-- textures at the client window's top-left corner, whose colors are the state.  The loop the user
+-- specified is (the bar grew from 30 cells to 36 in item 347, which added the selected-frame group,
+-- ids 25-30: the frame's screen rect, IsEnabled and mouse focus, so a driver can aim at a protected
+-- control and know whether it is clickable).
 --
---     addon paints the matrix  ->  grim -g "0,0 30x1" -t ppm  ->  read-state.py  ->  JSON
+--     addon paints the matrix  ->  grim -g "0,0 36x1" -t ppm  ->  read-state.py  ->  JSON
 --
 -- so nothing here ever moves or resizes: the width is fixed and the origin is
 -- (0,0), which is what lets the reader's crop be a constant.  A field this client

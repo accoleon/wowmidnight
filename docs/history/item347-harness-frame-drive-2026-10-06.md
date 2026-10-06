@@ -1,6 +1,6 @@
 # Item 347 — the client harness can read and drive a protected UI frame (2026-10-06)
 
-Five live passes against the headless client, five defects, and the recorded flow that came out of it:
+Five live passes against the headless client, eight defects, and the recorded flow that came out of it:
 `run-test mail-send` now sends a real mail, opens and composes the frame by *clicking it*, and proves the
 send with the **server's** own answer.  This is the narrative — what was measured, which decisions were
 taken, and the hazards a later session must not rediscover.  Current guidance lives in
@@ -80,7 +80,7 @@ SavedVariables) and a proven key-binding route (`SetBinding("F9","MACRO 121")` i
 | the same assert read the column **name** back as the value | `stack.sh db --batch` = mysql `-N -B` (`cmd_db`, `stack.sh:942`); measured on the live db container: `name\nRayna` vs `Rayna` |
 | `enters-world` exited 0 as the wrong character | the row click moved out of `enters-world` into `character-pick-rayna` (bound wait + twice) and into the new `character-pick` test, whose verdict is the server's |
 | `mail-send` never reached a game object (`GAMEOBJ_USE`: 0) | `spots.txt` gains `news-close` (646,541), read off the run's own shot; the test clicks it before the mailbox (harmless when no panel is drawn) |
-| the setup SQL was overwritten by the previous session's logout save | `wait-db "SELECT online FROM characters WHERE guid=8" == 0 60` before the setup (`online=0` is written by that same save) |
+| the setup SQL was overwritten by the previous session's logout save | `wait-db "SELECT online FROM characters WHERE guid=8" == 0 180` before the setup (`online=0` is written by that same save; the bound is 180 s, not 60 - see the hazards) |
 | the post-send assert raced the commit (0.23 s) and failed on a real send | `wait-db "SELECT COUNT(*) FROM mail WHERE subject='wbtest'" > 0 30`, then the receiver as an assert, then `wait-db … money < 100000 30` for the postage |
 | `GetMouseFocus()` returns nil on 12.1 — `ui_sel_hover` could never be set | `Modules/UIFrame.lua` asks `GetMouseFoci()` first, walks up from a child region, and leaves the cell *absent* when neither answers; `ui-frame-selftest.lua` pins it |
 | `/wth ui select <unknown>` kept the previous pin | it clears the pin (and the fact line says `pin CLEARED`) |
@@ -92,9 +92,12 @@ SavedVariables) and a proven key-binding route (`SetBinding("F9","MACRO 121")` i
   `stack-db-no-schema-no-machine-output` (the two ways `stack.sh db`'s output lies to a parser),
   `client-input-chord-syntax` (a chord is written with a plus), `tool-vocabulary-from-the-cli`.
 - **Prose-only, documented where the flow lives**: a fresh client's "What's New" panel occludes the
-  mailbox pixel; `client.sh down` is not the end of the session; a click's consequence arrives ~0.2 s
-  later; the harness overlay covers a dialog (`launch --no-harness` parks it); `Logs/General.log` has no
-  live screen line, so `client.sh status`'s `screen` field is a *previous* run's answer.
+  mailbox pixel; `client.sh down` is not the end of the session - the worldserver's own logout save can
+  take the better part of a minute (347-mail3: ~108 of that run's 138 commands were the opening
+  `wait-db`'s polls, ≥0.5 s apart, against a 60 s bound that therefore sat at its limit; it is 180 s
+  now); a click's consequence arrives ~0.2 s later; the harness overlay covers a dialog
+  (`launch --no-harness` parks it); `Logs/General.log` has no live screen line, so `client.sh status`'s
+  `screen` field is a *previous* run's answer.
 - **The two read surfaces of a frame are different on purpose.**  The *bar* carries the six
   `ui_sel_*` cells (x, y, w, h, `enabled`, `hover`) as pixels, refreshed every paint, so a test can
   `wait-for`/`assert` them; `/wth ui info` prints the rest as *text* for a human or a shot — the
@@ -119,10 +122,11 @@ screen, printed by `status`).
 
 ## Evidence
 
-- Root repo (the tooling): `7c795db` (the DSL + the op table + the device), `2dc290c`, `1d21155`,
-  `33e38e2` (the frame fixes + the Lua selftest + the first tests), `78fb492` (the three live defects),
-  `e27b18c` (the two traps), `ed50b0c` (the popup + the logout gate + the mailbox button), `865e551`
-  (the commit-latency gates), `0111deb`.
+- Root repo (the tooling): `4bb7e41` (the DSL + the op table + the device surface; `7c795db` on top of
+  it holds the device's discovery fixes), `1d21155` (the device-vocabulary trap), `2dc290c`
+  (dev-stacks stops re-listing the ops), `33e38e2` (the frame fixes + the Lua selftest + the first
+  tests), `78fb492` (the three live defects), `e27b18c` (the two traps), `ed50b0c` (the popup + the
+  logout gate + the mailbox button), `865e551` (the commit-latency gates), `0111deb` (the docs).
 - The slice branches (in the `trinitycore` clone, each with `docs/evidence/<slice>/EVIDENCE.md` and its
   shots): `slice/347-mail`, `slice/347-verify`, `slice/347-reverify`, `slice/slice-347-mail2`,
   `slice/347-mail3`.  Every slice was reaped; the branch is the record.

@@ -182,7 +182,7 @@ logout/reload), it **paints** thirty fields into a static, one-row bar of 36 one
 window's top-left corner, and the compositor's own grabber reads it back:
 
 ```
-addon paints the matrix  ->  grim -g "0,0 30x1" -t ppm  ->  read-state.py  ->  JSON
+addon paints the matrix  ->  grim -g "0,0 36x1" -t ppm  ->  read-state.py  ->  JSON
 ```
 
 `tools/client-testing/read-state.py` is the **spec and the decoder**: the cell layout (three magic

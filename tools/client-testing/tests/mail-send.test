@@ -12,11 +12,13 @@
 # guid 8 rather than counting online rows, so a slice that happens to run bots still passes them.
 #
 # The setup runs while the client is DOWN, and it waits for the previous session to be *gone* first:
-# `client.sh down` stops the container, but the worldserver still holds the character for a few
-# seconds and then writes its own logout save - which overwrites the parking and the money this test
-# grants (measured, 347-reverify: the character stood 30 yards away with money 0 again, and the run
-# failed for that reason).  `wait-db` on `characters.online` is the server's own "the session has
-# ended", so nothing has to be slept through.  `money` is granted while logged out because a grant
+# `client.sh down` stops the container, but the worldserver still holds the character and then writes
+# its own logout save - which overwrites the parking and the money this test grants (measured,
+# 347-reverify: the character stood 30 yards away with money 0 again, and the run failed for that
+# reason).  `wait-db` on `characters.online` is the server's own "the session has ended", so nothing has
+# to be slept through - and its bound is 180 s, not 60: on 347-mail3 (2026-10-06) ~108 of that run's 138
+# commands were this gate's polls (each >=0.5 s apart), i.e. the logout save took the better part of a
+# minute and a 60 s bound stood next to its limit.  `money` is granted while logged out because a grant
 # made to a logged-in character is overwritten by the same save, and the subject is cleared so the
 # last assert cannot pass on an older row.
 #
@@ -30,7 +32,7 @@
 # commits ~0.23 s after the Send click while the first query runs at ~0.1 s, so a bare assert read 0 in
 # two consecutive runs (347-mail2, 2026-10-06) on a send that had in fact happened.  `wait-db ... > 0`
 # is the gate; after it the row's fields are stable facts and can be asserted.
-wait-db "SELECT online FROM characters WHERE guid=8" == 0 60
+wait-db "SELECT online FROM characters WHERE guid=8" == 0 180
 assert-db "SELECT name FROM characters WHERE guid=8" == Rayna
 db "UPDATE characters SET position_x=-8351.0, position_y=645.5, position_z=95.4, orientation=4.537, map=0, online=0 WHERE guid=8"
 db "UPDATE characters SET money=100000 WHERE guid=8"
