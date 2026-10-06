@@ -8,7 +8,8 @@
 #
 # What this file ASSUMES, and asserts so a wrong slice fails loudly instead of mailing a stranger:
 # guid 8 is Rayna on the template's account-1, the world's mailbox gobject 220465 stands at
-# -8353.33,645.087,95.317, and the slice's DB is a clone of the template's.
+# -8353.33,645.087,95.317, and the slice's DB is a clone of the template's.  The character checks name
+# guid 8 rather than counting online rows, so a slice that happens to run bots still passes them.
 #
 # The setup runs while the client is DOWN, and it waits for the previous session to be *gone* first:
 # `client.sh down` stops the container, but the worldserver still holds the character for a few
@@ -19,13 +20,16 @@
 # made to a logged-in character is overwritten by the same save, and the subject is cleared so the
 # last assert cannot pass on an older row.
 #
-# A click is a REQUEST, not an action: one in three-to-five was silently swallowed on the way to this
-# file (the compositor-side warp and the press race, and nothing is logged), the Warband row click is
-# lost outright if it is issued before the list is drawn, and a fresh client draws its "What's New"
-# panel over the mailbox the moment the character enters the world (347-reverify: three runs, no
-# `GAMEOBJ_USE` at all until the panel was dismissed).  So the login is confirmed with the server
-# (`characters.online`) before any mail is composed, the panel is closed, the gobject is clicked twice,
-# and every claim below ends in an `assert-db` - if any of that was swallowed, this test fails there.
+# A click is a REQUEST, not an action, and the SERVER answers it a moment later: one click in
+# three-to-five was silently swallowed on the way to this file (the compositor-side warp and the press
+# race, nothing logged), the Warband row click is lost outright if it is issued before the list is
+# drawn, and a fresh client draws its "What's New" panel over the mailbox the moment the character
+# enters the world (347-reverify: three runs, no `GAMEOBJ_USE` at all until the panel was dismissed).
+# So the login is confirmed with the server before any mail is composed, the panel is closed, the
+# gobject is clicked twice - and the post-send verdicts *wait* rather than assert once: the `mail` row
+# commits ~0.23 s after the Send click while the first query runs at ~0.1 s, so a bare assert read 0 in
+# two consecutive runs (347-mail2, 2026-10-06) on a send that had in fact happened.  `wait-db ... > 0`
+# is the gate; after it the row's fields are stable facts and can be asserted.
 wait-db "SELECT online FROM characters WHERE guid=8" == 0 60
 assert-db "SELECT name FROM characters WHERE guid=8" == Rayna
 db "UPDATE characters SET position_x=-8351.0, position_y=645.5, position_z=95.4, orientation=4.537, map=0, online=0 WHERE guid=8"
@@ -35,7 +39,7 @@ launch
 character-pick-rayna
 enter-world
 wait-bar 30
-assert-db "SELECT name FROM characters WHERE online=1" == Rayna
+assert-db "SELECT name FROM characters WHERE guid=8 AND online=1" == Rayna
 sleep 1
 click @news-close
 click @mail-mailbox
@@ -49,7 +53,7 @@ key H a v o c t e s t
 click @mail-subject
 key w b t e s t
 click @mail-send
-assert-db "SELECT COUNT(*) FROM mail WHERE subject='wbtest'" > 0
+wait-db "SELECT COUNT(*) FROM mail WHERE subject='wbtest'" > 0 30
 assert-db "SELECT receiver FROM mail WHERE subject='wbtest'" == 20
-assert-db "SELECT money FROM characters WHERE guid=8" < 100000
+wait-db "SELECT money FROM characters WHERE guid=8" < 100000 30
 shot mail-send

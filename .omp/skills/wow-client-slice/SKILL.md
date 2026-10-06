@@ -133,7 +133,7 @@ that**: a click issued then lands on a blank Warband list and is silently lost (
 `run-test enters-world` exited **0** as "in world: Chana is online" - the client's last-played default -
 instead of the Rayna row it had clicked).  So a click on a login screen is followed by a *bound* wait
 and repeated (`actions/character-pick-rayna.txt`), and its verdict is the **server's**
-(`assert-db "SELECT name FROM characters WHERE online=1" == Rayna`): the harness cannot see a
+(`assert-db "SELECT name FROM characters WHERE guid=8 AND online=1" == Rayna`): the harness cannot see a
 highlight.  `enters-world` therefore claims only "be in the world", whoever the client had selected.
 
 Two things a *fresh* client does to a flow (347-reverify, 2026-10-06, measured): it draws its **"What's

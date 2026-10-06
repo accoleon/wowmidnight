@@ -54,7 +54,8 @@ A **twelfth** edit (2026-10-06, item 347's live verification) **adds two bullets
 *client slice* section gets `launch`-returns-before-the-login-screens (a click then is lost on a blank
 panel and the flow exits **0** with the wrong character — server verdict required), and *reading server
 state* gets `stack.sh db`'s missing default schema and its column header (the two ways its output lies
-to a parser, both measured that day; `stack.sh db --batch` is the machine form).
+to a parser, both measured that day; `stack.sh db --batch` is the machine form).  Amended the same day,
+same subject: the client bullet's verdict query is the guid-qualified one the tests actually run.
 Everything else — every date, measurement and trap — is the original text. Exact pre-move bytes:
 [`docs/history/agents-verbatim-2026-09-30.md`](history/agents-verbatim-2026-09-30.md).
 
@@ -544,7 +545,7 @@ Everything else — every date, measurement and trap — is the original text. E
   list, and the same click from an idle list does select Rayna).  So bind the wait and repeat the click
   (`actions/character-pick-rayna.txt`: `sleep 3`, click, `sleep 1`, click — the second is idempotent)
   and take the verdict from the **server**, never from the screen: `assert-db "SELECT name FROM
-  characters WHERE online=1" == Rayna` — a highlight is invisible to everything but an eye.  Every
+  characters WHERE guid=8 AND online=1" == Rayna` — a highlight is invisible to everything but an eye.  Every
   login-screen step has this shape (`first-login`'s licence picker included); `enters-world` therefore
   claims only "be in the world", and `character-pick` is the character claim.
 

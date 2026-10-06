@@ -16,7 +16,8 @@
 # then exited 0 with "in world: Chana is online", the client's last-played default, not Rayna.  The
 # `sleep` is a bound, not a measurement; the second click is idempotent (the row is already
 # selected); and the *verdict* is the server's - a test that needs a specific character must follow
-# this action with `assert-db "SELECT name FROM characters WHERE online=1" == <that character>`.
+# this action with `assert-db "SELECT name FROM characters WHERE guid=<n> AND online=1" == <name>`
+# (the guid qualification keeps the claim exact on a slice that also runs bots).
 sleep 3
 click @char-list-rayna
 sleep 1
