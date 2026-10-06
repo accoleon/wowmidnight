@@ -1,0 +1,226 @@
+# Item 346 · the stefalwow Warband port — durable record (2026-10-06)
+
+Roadmap item **346** ("stefalwow Warband port", rank 340, region open), spun out of item **342** the same
+day. This file is the durable copy of what lived in session-scoped artifacts while the work was done
+(`local://item342-warband-decisions.md`, `local://item346-warband-port-design.md`,
+`local://item346-phase3-map.md`): the decisions verbatim, the phase design, the fork `file:line`
+pointers, the client probe's finding, and the hazards a later session must not rediscover.
+
+**Port source**: `third-party-cores/stefalwow/` (git-ignored) @ `33d5265bc037`, fork commits
+`336ec79122` ("Core/Player: refactor and move Warband (groups, bank) to auth/account level", 31 files,
++1174/-514), `085bb16ac8` (review fixes), `f9a0fc3f54`, `98ce24bf50` (BtW binding), `40b6023e5f` (taxi +
+alt-XP). The `FoundryCoreRepack` mine was dropped 2026-10-04 — same fork, Windows repack, no source of
+its own. Since the mine is git-ignored, the `file:line` pointers below are the durable index to it.
+
+## 1. Decisions (verbatim)
+
+Round 1 (six-question digest; all recorded verbatim):
+
+| # | chip | question (short) | answer (verbatim) |
+|---|---|---|---|
+| 1 | `342 · port scope` | what of the fork's Warband commit to port | **Whole Warband subsystem** |
+| 2 | `342 · professions` | how far to go on `ProfessionIds` (unimplemented even in the fork; no live profession data) | **Implement the field now** |
+| 3 | `342 · realm scope` | single realm, the `ExtraRealms` config, or the full cross-realm + login redirect | **Single realm only** |
+| 4 | `342 · port fidelity` | faithful port of the fork's code shape, or the smallest equivalent on our handler | **Minimal reimplementation** |
+| 5 | `342 · acceptance` | what proves it on screen (63 unread mail rows, 35 characters with money) | **Client-slice screenshots** |
+| 6 | `342 · bookkeeping` | new item, or 342's Warband half | **File it as its own item** |
+
+Round 2 (same day): the scene-data plumbing is dropped — user, verbatim: **"Skip it entirely"** (see §4).
+Round 3 (during phase 3, 2026-10-06): **"Promote now"** (phases 1-2 to the live stack),
+**"Continue with phase 3 (the warband bank)"**, **"Every banker gets it (the fork's behaviour)"** (the
+banker `npcflag` world row applies to every template that already has `UNIT_NPC_FLAG_BANKER`).
+
+Fidelity note on decision 2: the fork never actually fills `ProfessionIds` — in its tree the field is
+declared (`CharacterPackets.h:269`, upstream, `///< @todo`), zeroed in the `CharacterInfoBasic` ctor
+(`CharacterPackets.cpp:259-260`) and written to the wire (`:343-344`), and nothing assigns it. Our port
+therefore *leads* the fork here (`ProfessionIds[2]` = the character's `SkillLine.CategoryID == 11` lines,
+first two by skill id). Money is the only char-select field where the fork's data equals ours
+byte-for-byte (`entry.Money = fields[fieldCount-1]`).
+
+## 2. Scope (do not relitigate)
+
+* **Single realm.** The whole cross-realm carrier is out: `RealmRegistryEntry`, `GetRealmRegistry`,
+  `CrossRealmSchema`, `GetCrossRealmSchemas`, `realm_character_schemas`, `_crossRealmCharacters`, the
+  `AuthHandler` `VirtualRealms` loop, the cross-realm mail loop, and `worldserver.conf.dist`'s 14-line
+  block. **The port adds no config key at all** (not a `Warband.*`, not a `CharacterSelect.*`).
+* **Dropped 2026-10-06 (round 2)**: the 8 `WarbandScene*` DB2 stores + `DB2Manager::GetWarbandScenePlacements`
+  + their 11 hotfixes tables. Measured: in the fork every one of those stores is referenced **only from
+  `src/server/game/DataStores/`** — the fork loads rows nothing reads, and the client draws the camp from
+  its own DB2s. `sGlobalStringsStore`'s single user is the default group's localized name, which this port
+  writes as the enUS literal `Favorites`.
+* **Dropped**: `Warband.StarterScenes.Enable/List` (fork `CollectionMgr.cpp:81-127`) — it needs a **live**
+  `configs/worldserver.conf` edit and only grants starter camp scenes.
+* Migrations go in the **slice's own tree** (`<tree>/sql/updates/<db>/master/`): that is the only stream a
+  slice mounts. The outer `local_sql_fixes/` is mounted for `world` + `characters` only, so auth and
+  hotfixes have no local stream, and a slice cannot write the outer repo at all. Allocate every id with
+  `tools/sql-migration/wow-sql-migration next --db <db> --stream tree`.
+
+## 3. The phases
+
+| # | phase | content | state |
+|---|---|---|---|
+| 1 | character-selection extras | realmless list + `c.money` + `ProfessionIds` + the two regionwide packets/handler | **DELIVERED** — `slice/slice346-charsel` → `bots` `14deb3acf393`; evidence `docs/evidence/346-charsel/` + `docs/evidence/346-probe/` |
+| 2 | warband groups | auth tables + login statements + `WarbandGroups` in the enum + the `Favorites` default + `CMSG_SETUP_WARBAND_GROUPS` + the `Player::DeleteFromDB` member cleanup | **DELIVERED** — `slice/slice346-groups` → `bots` `d43edcb12053`; evidence `docs/evidence/346-groups/` |
+| 3 | account-wide warband bank | auth tables, DB layer, `Player` load/save + coinage, `BankHandler` account ops, `BankPackets` money, opcodes, `UpdateFields` `FlushBits`, the banker `npcflag` world row | **3a landed on `slice/slice346-bank-core` (4 commits, not integrated)** — tabs, item move and the relog round trip verified; the money opcodes are open (below); 3b (auto-deposit) not started |
+| 4 | warband taxi mask | `warband_taxi_mask` (characters) + `CHAR_SEL/REP_WARBAND_TAXI_MASK` + `PLAYER_LOGIN_QUERY_LOAD_WARBAND_TAXI_MASK` + `PlayerTaxi::MergeAccountTaxiMask` + `TaxiHandler` persists (`:152-158,174-181`) | open |
+| 5 | warband alt-XP + warbound items | `GetWarbandMaxLevelCharCount` (`Player.h:3025,3593`, `Player.cpp:19255-19256`) + `CHAR_SEL_WARBAND_MAX_LEVEL_CHARS` + `KillRewarder.cpp:162-164` + `Player.cpp:15440-15443`; `Item::IsWarbandBound`/`ConvertToSoulbound`/`IsAccountBound` (`Item.cpp:1769-1792`, `Item.h:236-237`) + `MailHandler.cpp:166,218-220` + `TradeHandler.cpp:765-769` | open |
+| 6 | scene data plumbing | — | **DROPPED** (round 2) |
+
+**Sequential, not parallel**: every phase but 6 edits `Player.{h,cpp}` and/or `CharacterHandler.cpp` /
+`CharacterPackets.*` / `Opcodes.cpp`, so concurrent branches would conflict on replay. One slice at a
+time, each on its own `slice/*` branch, integrated serially.
+
+### Where the client draws what (measured 2026-10-06, `docs/evidence/346-probe/`, `bots` `14deb3acf393`)
+
+The warband character-select screen has two surfaces and they show **different** fields. The
+character-list **ROW** carries the unread-**mail** badge (a brown envelope off the row's left edge); the
+3D camp **character HOVER CARD** (hover a character standing in the scene, nothing else) carries the
+per-character **gold, exact to the copper**, and the **two primary professions** as two icons plus their
+names. No list row, nameplate, bottom bar or tooltip shows gold or professions — which is how phase 1's
+first run mistook them for undrawn. So any acceptance that says "the client shows X" must hover the camp
+character, and any **negative** result needs the mail badge as a positive control; a same-state
+re-capture 24 s apart gives the noise floor (~70 AE on the list panel, ~1.5 AE on a badge box — anything
+above ~100 AE is signal). Unrelated and unfixed: the client intermittently renders only a subset of the
+rows the server sent (the fork's known issue; our port carries the fork's `ListPosition = 0` fix and still
+sees it). Caveat on professions: live `characters` has **0** `SkillLine.CategoryID == 11` rows, so the
+profession icons only appear for a character that actually has one.
+
+### Phase 2 finding
+
+The client's member→group layout is **client-derived**, not the server's rows: the evidence shows three
+fixtures (including clearing all server-side group state) producing the same layout, and this client
+rewrites `warbandSceneId` on its own (it wrote `29` for one group and `1` for the default). Residual worth
+keeping: `HandleSetupWarbandGroups` deletes every row for the account and only *then* re-inserts the
+groups whose scene id the store knows (`CharacterHandler.cpp:793-798`, after the delete-all at `:780`), so
+a future client patch whose scene ids we have not extracted would silently lose groups on any save —
+storing the id unvalidated, or clamping an unknown one to 0, degrades gracefully instead.
+
+## 4. Phase 3 — what our tree already had (measured before the port)
+
+Upstream 12.x ships most of the account bank's **presentation** but guards it off and has **no storage**:
+
+| surface | our tree @ `d43edcb12053` |
+|---|---|
+| `UNIT_NPC_FLAG_ACCOUNT_BANKER` | `=` `0x4` (`UnitDefines.h:322`); `UNIT_NPC_FLAG_BANKER` `0x20000` (`:337`) |
+| `PlayerInteractionType::AccountBanker` | present (`DBCEnums.h:2295`) |
+| update fields | `NumAccountBankTabs`, `AccountBankTabSettings`, `AccountBankCoinage` all present |
+| `BankerActivate` / `BuyBankTab` | `BankHandler.cpp:66-68` early-returns unless Banker/CharacterBanker (its switch *has* an `AccountBanker` case); `:157` returns unless `BankType::Character` (its switch *has* a `BankType::Account` case) |
+| `HandleUpdateBankTabSettings` | the `AccountBank` case is live (`:228-263`) |
+| `HandleSortAccountBankBags` | a deliberate TODO stub in **both** trees (`ItemHandler.cpp:1224`) — not implemented anywhere |
+| opcodes | `CMSG_ACCOUNT_BANK_DEPOSIT_MONEY` (`Opcodes.h:44`), `CMSG_ACCOUNT_BANK_WITHDRAW_MONEY` (`:45`), `CMSG_AUTO_DEPOSIT_ACCOUNT_BANK` (`:90`) all `STATUS_UNHANDLED` |
+| storage | **missing entirely**: no `account_bank*` SQL anywhere, no Login/Character DB statements, no `_LoadAccountBank*`/`_SaveAccountBank*`/`CanAccountBankItem`/`AccountBankCoinage` |
+| `UpdateFields.cpp` | `BankTabSettings::WriteUpdate` (`:4754`) lacks the leading `data.FlushBits()` the fork added (fork `:4757`) — needed for the client to parse the nested tab-settings updates |
+
+Storage design (fork's, kept): account-global in **auth**, keyed by `battlenetAccountId` —
+`account_bank_tab_settings` (PK `bnet,tabId`), `account_bank_item` (PK `bnet,bag,slot` → item guid +
+`sourceRealm`), `account_bank_coinage` (PK `bnet`). Item **rows** stay realm-local in
+`characters.item_instance`; the slot map joins through `auth.account_bank_item`
+(`CharacterDatabase::GetAccountBankItemsQuery`). At login, `Player` loads tabs+coinage synchronously,
+pre-creates one `ITEM_ACCOUNT_BANK_TAB_BAG` (208392) bag per purchased tab into inventory bag slots
+100..104, then stores the banked items into those bags — they are ordinary `m_items` entries, so the
+client receives them in the normal item update stream. There is **no dedicated SMSG** for bank contents
+and none exists in the fork.
+
+### Phase 3a — landed, not integrated
+
+Branch `slice/slice346-bank-core` (4 commits on `d43edcb120`, not yet integrated):
+
+* `596b6bec37` — the port: `sql/updates/auth/master/2026_10_06_02_auth_warband_bank.sql` (3 `CREATE TABLE
+  IF NOT EXISTS`), `sql/updates/world/master/2026_10_06_01_world_warband_bank_npcflag.sql` (the verbatim
+  `UPDATE creature_template SET npcflag = npcflag | 0x4 WHERE npcflag & 0x20000;`), the Login/Character
+  DB layer, the `Item` predicates (`IsWarbandBound`/`IsAccountBound` + the template flag — the minimum
+  the bank code needs to compile; `ConvertToSoulbound` and the Mail/Trade gating stay in phase 5),
+  `Player` load/save/coinage/slot-accessors/`CanAccountBankItem`/item-movement arms, `BankPackets` (3
+  packets), `BankHandler` (the two gates, the auto-bank dispatch, the account stores, the money
+  handlers), the 3 opcode rebinds, the `FlushBits()`.
+* `68bb9bccb8` — evidence, the account-bank lock, and the D1 fix.
+* `623e1ede45` — D2 fixed: a dedicated account-bank-tab-bag branch in `_LoadInventory`'s not-in-bag path,
+  so the tab bag now restores under a **stable guid** and no `item_instance` row is orphaned per login.
+  The position-test predicates were deliberately **not** widened: `IsBankPos`/`IsInventoryPos` are shared
+  by `CanStoreItem`/`CanBankItem`/`SwapItem` and the guild-bank/ItemHandler gates, and their `(uint16)`
+  overload is what `IsAccountBankPos` delegates to.
+* `09d981cb24` — evidence: D1/D2 re-fired live (bag guid stable, no stale row) and the money popup driven.
+
+Verified end to end in the slice (evidence `docs/evidence/346-bank/`): the migrations apply through the
+real updater; the client reaches the world as **Chana** at *Kirsten Westmill &lt;Banker&gt;*, Trade
+District; the Bank frame offers **Bank / Warband Bank** and the Warband Bank tab opens with its purchase
+prompt; buying tab 1 writes `auth.account_bank_tab_settings (bnet 1, tabId 0, 'Tab 1')` and drops
+`characters.money` 200000000 → 190000000 (the 1,000g cost); right-clicking item 41751 sends
+`CMSG_AUTOBANK_ITEM` with `BankType::Account`, landing it in Tab 1 slot 0, and after `saveall`
+`auth.account_bank_item` = `(1,0,0,34,1)` with `item_instance` guid 34 still present; after a relog the
+item is still in the bank.
+
+**Open — the money opcodes.** Acceptance step 4 (gold deposit/withdraw) does not work. The client's own
+popup was located and driven in both directions (Deposit -> "Amount to deposit:" -> the gold coin sets 1
+-> Accept closes it; and Withdraw with the coinage pre-seeded to 10000) and nothing moved:
+`auth.account_bank_coinage` stayed 0 and `characters.money` stayed 190000000 — while the coinage *load*
+path is proven (pre-seeding the auth row and relogging renders "1 0 0" with Withdraw enabled). The two
+handlers are byte-identical to the port source, the opcodes are bound (`CMSG_ACCOUNT_BANK_DEPOSIT_MONEY`
+0x3D02E0, `CMSG_ACCOUNT_BANK_WITHDRAW_MONEY` 0x3D02E1), and every silent guard in them logs at
+`TC_LOG_DEBUG` — invisible at this stack's log level, so "a guard returned" and "the client never sent
+the packet" are still indistinguishable. Only remaining unverified piece: the packet `Read()` order
+(`Banker` then `Money`), which **two** forks agree on (`third-party-cores/stefalwow` and
+`third-party-cores/RoleplayCore`, the latter binding the same ids with the same `Read()`) but which
+nothing has checked against the 12.1.0.69933 client.
+
+Also not fired: the auto-deposit path (3b) and `HandleSortAccountBankBags` (a stub in every tree).
+
+Two defects found in the fork's save/load pair (both inherited, so this port is the first place they
+surfaced):
+
+* **D1** (fixed in `68bb9bccb8`, **re-verified live**): the fork's `_SaveInventory` guard *skips* the
+  `character_inventory` write for items inside an account-bank tab bag. Right for a new item, wrong for an
+  item **moved** from the backpack — its old row survives, and because `_LoadInventory` runs before
+  `_LoadAccountBankItems` the next login loads it into the backpack *and* the bank (observed: bag 0 slot
+  35 item 34 in `character_inventory` together with `(bag 0, slot 0, item 34)` in `auth.account_bank_item`).
+  The branch now emits `CHAR_DEL_CHAR_INVENTORY_BY_ITEM` for account-bank items instead of skipping.
+* **D2** (fixed in `623e1ede45`, **re-verified live**): the tab bag could never be restored from `character_inventory`.
+  `_LoadInventory`'s not-in-bag branch needs `IsInventoryPos`/`IsEquipmentPos`/`IsBankPos` to match, and
+  none covers slots 100-104 (`IsBankPos` stops at 63..69, `IsInventoryPos` at 63, `IsEquipmentPos` at 30).
+  The row is orphaned, `_LoadAccountBankItems`'s pre-creation loop builds a fresh bag every login (probe:
+  `bagfound false`), and one orphaned `item_instance` row (entry 208392) leaks per login. The fork has the
+  identical code. Fixed with the dedicated branch in `_LoadInventory`'s not-in-bag path — deliberately
+  **not** by extending `IsBankPos`/`IsInventoryPos`/`IsEquipmentPos`, which are shared by
+  `CanStoreItem`/`CanBankItem`/`SwapItem` and the guild-bank/ItemHandler gates. The tab bag now restores
+  under a stable guid and the per-login orphan is gone.
+
+## 5. Hazards and notes for the next session
+
+1. **The phase-2 auth migration carries `DROP TABLE IF EXISTS`** (`sql/updates/auth/master/2026_10_06_01_auth_warband_groups.sql:8-9`,
+   applied on live, hash `483C8E35…`). An edit to an applied migration re-runs the whole file, so any later
+   touch of that file would drop `account_warband_groups` and `account_warband_group_members` (FK
+   `ON DELETE CASCADE`) and every account's groups with them. The framework's own tables use `CREATE TABLE
+   IF NOT EXISTS` for this reason. The tables were empty at the time of writing, and the promote guard
+   reports a changed applied file as a hazard, so the fix (make it `IF NOT EXISTS`) is free at the next
+   landing — do not edit it casually. The phase-3 auth file already uses `IF NOT EXISTS`.
+2. **Client-launch tax (reported by review, not independently verified here)**: the reflinked Wine prefix
+   reports Windows build 22000 and refuses to start until `CurrentBuild`/`CurrentBuildNumber` are set to
+   `26100` under both `HKLM\Software\Microsoft\Windows NT\CurrentVersion` and `…\Wow6432Node\…` in the
+   slice prefix's `system.reg` (~10-20 min per slice, uncommitted both times). Worth folding into the
+   client-prefix template or recording as a trap at land time.
+3. **Do not "fix" `IsAccountBankPos(uint16)`**: in our tree it aliases `IsBankPos(pos >> 8, pos & 255)`, not
+   the fork's `(bag, slot)`; its only reachable effect is in `TradeHandler.cpp:328/352`, which passes
+   `(GetSlot(), GetBagSlot())` in that order. Preserve it.
+4. **The tab bag is saved through `character_inventory`; the items inside it must not be** — getting this
+   backwards duplicates positions across characters (this is what D1 is).
+5. **`_LoadAccountBankItems` must run after `_LoadInventory`** with the tab-bag pre-creation loop *before*
+   the item loop, or the empty-tab bug returns.
+6. No `PLAYER_LOGIN_QUERY_*` entry is needed for phase 3 (the account-bank loads are synchronous); the
+   fork's new login-query ids belong to phases 4/5.
+7. `BankTab.db2` must carry the `BankType::Account` rows `sBankTabStore` is scanned for, and the world DB
+   the banker templates: live `creature_template` has **130** rows with `npcflag & 0x20000`, 3 of them
+   already flagged `0x4`.
+8. The `--version` banner embeds `revision_data.h` from cmake-configure time, so an incremental dev-loop
+   relink does not regenerate it; prove the running code functionally, never from the banner (phase 2 hit
+   exactly this).
+
+## 6. Pointers
+
+* Roadmap: item **346** (`roadmap show 346`) — `what` carries the phases; `delivered` carries the phase
+  evidence lines; `artifact` names the fork revision.
+* Evidence in-tree: `docs/evidence/346-charsel/`, `docs/evidence/346-probe/`, `docs/evidence/346-groups/`,
+  `docs/evidence/346-bank/`.
+* The fork's own SQL: `sql/custom/auth/Warband/Warband_{groups,bank}_auth.sql`,
+  `sql/custom/characters/Warband/Warband_{base,taxi}_characters.sql`,
+  `sql/custom/hotfixes/Warband/warband_base_hotfixes.sql`,
+  `sql/custom/world/Systems/Warband/Warband_bank_world.sql`.
