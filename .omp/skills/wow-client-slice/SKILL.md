@@ -111,11 +111,20 @@ form lives in `tools/client-testing/` and is run through `client.sh`:
 
 ```bash
 ./client.sh <name> client-actions                 # --list the actions and tests, with their spots
-./client.sh <name> client-actions character-select Amelia   # one recorded action
+./client.sh <name> client-actions character-pick-rayna      # one recorded action
 ./client.sh <name> run-test enters-world --dry-run # print the client.sh commands, no stack needed
-./client.sh <name> run-test enters-world          # launch -> character-select Amelia -> enter-world
+./client.sh <name> run-test enters-world          # launch -> character-pick-rayna -> enter-world
                                                   # -> wait-bar 30 -> assert checksum_ok -> shot
+./client.sh <name> run-test mail-send             # that, plus a mailbox open and a real CMSG_SEND_MAIL
+                                                  # (asserted in the slice's DB, not on screen)
 ```
+
+Which login flow a client shows is a property of its **prefix**, not of the harness, and the two are
+separate actions/tests on purpose: `enters-world` is the template client's (character list only) and
+`first-login` is a *fresh* prefix's (licence picker -> realm dialog -> character list).  The picker's
+`key Down` on a client that never draws it lands on the character list and **changes the character** -
+measured, 347-mail, where `character-select Amelia` logged in as Andra.  Check with a `shot` if a
+login behaves oddly; the numbers are in `spots.txt`/`licence-rows.txt`, each with its provenance.
 
 * One line = one verb.  The first word is a verb - `launch`, `enter-world`, `key`, `type`,
   `list-pick`, `move`/`click`/`button`, `read`/`wait-bar`/`wait-for`/`assert`, `db`/`assert-db`,
@@ -132,7 +141,8 @@ form lives in `tools/client-testing/` and is run through `client.sh`:
 * `spot <name> <x> <y> [button]` records a pixel for the rest of the run (`/wth ui info` or
   `/wth mail where` is how you find it); adding the line to `spots.txt` makes it permanent.
 * Tables are data and they are checked in: `spots.txt` (a named pixel + which button),
-  `licence-rows.txt` (character-select row index -> licence name), `actions/*.txt`, `tests/*.test`.
+  `licence-rows.txt` (the licence picker's row index -> account name), `actions/*.txt`,
+  `tests/*.test`.
 * **Every number in them is a measurement, never a guess.**  A coordinate is a fact about a screen
   somebody looked at; if one is wrong, the fix is a fresh measurement on a live client (and a
   `y=0`/`?` row raises instead of clicking the top edge).  Each file's `# reads:` header records where
@@ -212,10 +222,12 @@ override of the per-member `Roles`/flag bytes (one byte per seat) pinned the byt
 ## Aiming at a protected frame (item 347): read it, then click it
 
 The seat pointer works (item 328), so "click the control" is a real option - what was missing was
-knowing *where* the control is and whether a click can do anything.  Both are now one read:
+knowing *where* the control is and whether a click can do anything.  Both are now one read (measured
+end to end on slice `347-mail`, 2026-10-06 - the rect table, the bar-vs-fact-line agreement and the
+mail send are in `docs/evidence/347-mail/EVIDENCE.md` of that slice's branch):
 
 ```bash
-./client.sh <name> type '/wth ui select <frame name>'   # or /wth ui mouse: follow GetMouseFocus()
+./client.sh <name> type '/wth ui select <frame name>'   # pin it (or /wth ui mouse: follow the cursor)
 ./client.sh <name> read                                 # -> ui_sel_x, ui_sel_y, ui_sel_w, ui_sel_h, ui_sel_enabled, ui_sel_hover
 ./client.sh <name> move <cx> <cy>                       # cx = x + w/2, cy = y + h/2
 ./client.sh <name> read --wait-for ui_sel_hover=1 --timeout 20   # the pointer is over it, now
@@ -228,15 +240,38 @@ knowing *where* the control is and whether a click can do anything.  Both are no
   conversion could not be read: **do not click then** (a 6.7%-out click lands on the neighbouring
   row - the bug `lfg-rect-selftest.lua` pins).
 * `ui_sel_enabled=0` explains a click that "did nothing" with no server-side mystery: item 346's Send
-  button was disabled because the compose frame had no recipient.
+  button was disabled because the compose frame had no recipient, and on 347-mail the same cell went
+  `0 -> 1 -> 0` and *steered* the whole compose flow.
+* **`ui_sel_hover` needs a focus API that answers, and 12.1's `GetMouseFocus()` does not** (measured
+  347-mail: `focus=nil` in every sample, and `/wth ui clear` + `read` emitted no `ui_sel_*` field at
+  all).  The module now asks the plural `GetMouseFoci()` first and keeps the singular as a fallback,
+  and an unknown answer is written as an **absent** field rather than a `0` ("the cursor is
+  elsewhere").  So: read `ui_sel_hover`; if the field is absent your build has neither call - the
+  pinned rect and `ui_sel_enabled` still work, and verify a click by its *consequence* instead (a
+  server-side `assert-db`, a screenshot, the client's own refusal text).
+* **A click is a request, not an action.**  One click in three-to-five was silently swallowed on
+  347-mail (the compositor-side warp and the press race; nothing is logged, and the same command
+  worked again later from the identical state).  Verify then retry - never assume the frame opened or
+  the packet left.
 * Find the frame first: `/wth ui find mail`, `/wth ui walk MailFrame 3`, `/wth ui info`.  A pin does
-  not survive `/reload`; with no pin the group describes whatever is under the cursor.
+  not survive `/reload`; with no pin the group describes whatever is under the cursor.  `/wth ui
+  select <name>` on a name that is not in `_G` **clears** the pin (it used to keep the previous one,
+  so a mistyped name read the previous frame's rect - a plausible number for the wrong frame).
 * A mailbox opens only by interacting with the gameobject: right-click the pixel `/wth mail scan on`
   + a pointer sweep + `/wth mail where` reports (`mailbox=yes`).  `ShowUIPanel(MailFrame)` leaves the
-  packet with no mailbox guid, and `MailHandler.cpp:72`'s `CanOpenMailBox` drops it silently.
+  packet with no mailbox guid, and `MailHandler.cpp:72`'s `CanOpenMailBox` drops it silently.  Both
+  buttons open it, and the pixel the tooltip poller names is inside the click box (347-mail:
+  `@mail-mailbox` = 772,372); what varies is whether the click lands, per the bullet above.  A send
+  from there really reaches the server: `CMSG_SEND_MAIL` produced a `mail` row (`receiver` = the
+  typed name, the sender's copper minus the 30 c postage), and the client itself refuses when the
+  sender has no money (`You don't have enough money.`) - which is also how you prove a click reached
+  the button.  `tests/mail-send.test` is the recorded version.
 * An addon-created macro is **tainted** - its first restricted call is blocked and the popup names the
   addon - even though `MACRO <n>` *is* a valid binding action a hardware key press executes
   (`SetBinding("F9","MACRO 121")` + `key F9` runs the body, measured on slice346-warbound).  The
   untried route is the client's own file, written while the client is stopped:
   `WTF/Account/<ACCT>/<realm>/<char>/macros-cache.txt` (`VER 3 <id> "<name>" "<icon>"`, body lines,
-  `END`) plus `bind <KEY> MACRO <n>` in `bindings-cache.wtf`.
+  `END`) plus `bind <KEY> MACRO <n>` in `bindings-cache.wtf`.  **347-mail made the file route
+  unnecessary for a mail send**: the pointer route above produced `CMSG_SEND_MAIL` with no macro at
+  all, so nothing about taint was needed - the file route stays untried, and is only worth the trip if
+  a *restricted action* (not a click) has to be driven.

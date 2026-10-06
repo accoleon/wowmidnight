@@ -332,13 +332,22 @@ output; both run in `./check.sh`.
 
 **The recorded client-action DSL (item 347)** turns a hand-driven flow into a named, re-runnable
 thing: `tools/client-testing/actions/*.txt` and `tests/*.test` hold one verb per line
-(`click`, `key`, `type`, `move`, `button`, `wait`, `wait-bar`, `assert`, `shot`, `spot`, `focus`,
-`exec`, ...), `spots.txt`/`licence-rows.txt` the measured pixels and row indices, and
-`./client.sh <slice> client-actions <name>` (one action) or `run-test <name>` (a whole
-`launch -> character-select -> enter-world` login; ``--dry-run`` prints the commands with no stack)
-run them.  The numbers in those tables are **measurements with their provenance in a `# reads:`
-header**, not guesses: a wrong one is fixed by re-measuring on a live client, and an unrecorded
-coordinate raises rather than resolving to the screen's top edge.
+(`launch`, `click`/`move`/`button`, `key`, `type`, `list-pick`, `read`/`wait-bar`/`wait-for`/`assert`,
+`db`/`assert-db`, `server-log`/`assert-log`, `shot`/`record`, `spot`, `exec`, `sleep`, and
+`action`/`test` composition - `client-actions --list` prints them all with their arguments),
+`spots.txt`/`licence-rows.txt` the measured pixels and row indices, and `./client.sh <slice>
+client-actions <name>` (one action) or `run-test <name>` (a whole flow; `--dry-run` prints the
+commands with no stack) run them.  The numbers in those tables are **measurements with their
+provenance in a `# reads:` header**, not guesses: a wrong one is fixed by re-measuring on a live
+client, and an unrecorded coordinate raises rather than resolving to the screen's top edge.
+
+Two rules the recorded flows encode, both measured on slice `347-mail` (2026-10-06, evidence
+`docs/evidence/347-mail/EVIDENCE.md` of its branch): which login flow a client shows is a property of
+its **prefix**, so `enters-world` (the template's: character list only) and `first-login` (a fresh
+prefix's: licence picker + realm dialog) are separate tests - the picker's `key Down` on a client that
+never draws it moves the *character* selection; and **a click is a request, not an action** - one in
+three-to-five was silently swallowed (nothing logged, the same command working later from the same
+state), so a test verifies the consequence (`assert-db`, a shot) instead of assuming it.
 Screenshots and clips land in `client-evidence/`, which goes with the stack on `stack.sh rm` (2026-10-01:
 nothing is archived — copy out or commit what you must keep, see *Layout*); the 126 GB reflinked tree and
 the prefix are deleted. The addon's on-screen readout (`/wth overlay`,

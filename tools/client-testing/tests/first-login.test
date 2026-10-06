@@ -1,0 +1,16 @@
+# first-login - be in the world on a client whose prefix is FRESH (licence picker + realm dialog).
+#
+# Measured on slice346-warbound (2026-10-06): the launcher, the battle.net licence picker (row 2 =
+# Amelia, see licence-rows.txt), the Realm Selection dialog (spots.txt -> @realm-row/@realm-okay),
+# then Enter World.  The template's client never shows those two screens, so this file's `key Down`
+# and realm clicks would land on the character list - use `enters-world.test` there.
+#
+# A fresh prefix is the one case a client cannot be reasoned about from its tree: whether the licence
+# picker appears depends on state inside the prefix (which is why `shot` is the first thing to reach
+# for when a login flow behaves oddly).
+launch
+first-login Amelia
+enter-world
+wait-bar 30
+assert checksum_ok == true
+shot first-login

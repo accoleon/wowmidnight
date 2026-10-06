@@ -52,7 +52,7 @@ client's AddOns list (a fresh copy is on by default); `/wth status` proves it is
 | `/wth bar` / `/wth bar on\|off` | toggle the encoded state bar (`Modules/Screen.lua`, item 243); on from login |
 | `/wth bar once` | paint one frame now and print its cells as hex plus the fields this client could not supply |
 | `/wth bar rate <sec>` / `/wth bar info` | refresh interval (0 = only on demand) / geometry, UI scale and the last frame's gaps |
-| `/wth ui mouse\|select <name>\|clear` | the frame group (`Modules/UIFrame.lua`, item 347): follow `GetMouseFocus()` / pin a widget by its `_G` name / drop the pin. The bar's `ui_sel_*` cells then describe that frame - its rect in the pixels `client.sh click` takes, `IsEnabled`, mouse focus |
+| `/wth ui mouse\|select <name>\|clear` | the frame group (`Modules/UIFrame.lua`, item 347): follow the cursor (`GetMouseFoci()`, else `GetMouseFocus()`) / pin a widget by its `_G` name - an unknown name **clears** the pin rather than leaving the previous frame pinned, whose rect would look right / drop the pin. The bar's `ui_sel_*` cells then describe that frame - its rect in the pixels `client.sh click` takes, `IsEnabled`, mouse focus |
 | `/wth ui info` | the selected frame's fact line: type, text, checked/enabled/shown/protected, screen rect + centre, and the UI->screen factor it converted with |
 | `/wth ui find <substr>` / `/wth ui walk <name> [n]` | `_G` widget names containing a substring, with their fact lines / a breadth-first walk of one frame's children (default 3 levels) |
 | `/wth mail scan on\|off` / `/wth mail mark` | the mailbox locator (`Modules/Mail.lua`, item 347): one sample per tooltip change while the pointer sweeps / record one now |
@@ -204,7 +204,15 @@ Ids 25-30 add the **aiming** group (roadmap item 347): the screen rect of the fr
 the frame under the pointer.  The frame is the module's choice, not the reader's, so the six values
 are one snapshot taken per paint (`WTH.UIFrame.Sample()`), and a frame with no geometry, no
 `IsEnabled`, or an unreadable UI->screen factor simply writes **nothing** for that cell - an absent
-coordinate, never one 6.7% out (`WTH.PixelRect` refuses that conversion).  The loop it exists for:
+coordinate, never one 6.7% out (`WTH.PixelRect` refuses that conversion).
+
+`ui_sel_hover` additionally needs a focus API that **answers**: 12.1's `GetMouseFocus()` returns nil
+(measured on slice 347-mail, 2026-10-06 - every `/wth mail` sample recorded `focus=nil`), so the module
+asks the plural `GetMouseFoci()` first, falls back to the singular call, and treats a cursor over a
+*child* of the selected frame (a button's own label) as hovering it.  When neither call answers, the
+cell is **absent** - not a `0`, which a driver would read as "the cursor is elsewhere" - and
+`unavailableApis` in the dump names the missing calls so the question "is it absent because nothing is
+there or because this client cannot be asked?" is answerable.  The loop it exists for:
 
 ```
 ./client.sh <slice> type '/wth ui select <frame name>'      # pin it (or /wth ui clear + move the pointer)

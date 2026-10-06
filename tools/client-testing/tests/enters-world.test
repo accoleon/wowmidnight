@@ -1,15 +1,17 @@
 # enters-world - be in the world, from a stopped client, and prove it.
 #
-# Measured sequence (slice346-warbound, 2026-10-06): launcher -> licence picker -> Realm Selection ->
-# the character screen -> Enter World.  The parts that are pixel or key facts live in the tables
-# (spots.txt, licence-rows.txt) and in the actions this file names; what is left here is the order.
+# Measured end to end on slice 347-mail (2026-10-06, harness bf9aab8, `run-test enters-world` exit 0):
+# launcher -> the character list (this client draws NO licence picker and no realm dialog - it is a
+# clone of the current client-template; `tests/first-login.test` is the fresh-prefix flow) -> the
+# Rayna row -> Enter World.  The pixel facts live in the tables and in the actions this file names;
+# what is left here is the order.
 #
 # `wait-bar` is the readiness signal that needs no addon guesswork beyond the bar itself: the client's
 # pixel row only decodes once the client is in world *and* the test addon is loaded, and
 # `checksum_ok` is the bar's own promise that the capture was not torn or scaled.  A screenshot is
 # the human-readable half of the same claim.
 launch
-character-select Amelia
+character-pick-rayna
 enter-world
 wait-bar 30
 assert checksum_ok == true

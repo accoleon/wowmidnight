@@ -23,12 +23,18 @@ python3 tools/client-testing/client-actions.py --selftest >/dev/null 2>&1 \
     && note "client-actions.py --selftest (the DSL parser, tables and expansion)" \
     || { bad "client-actions.py --selftest"; python3 tools/client-testing/client-actions.py --selftest; }
 
+# The two addon-side selftests: the UI->screen conversion (the 6.7%-out click) and the frame reader's
+# focus/pin state (347's two defects).  Both load the REAL Core.lua against a stub client, so they run
+# without a game client - and each one takes a path argument, which is how its own failing direction is
+# proved (`git show <rev>:<module> > /tmp/old.lua; lua5.1 <selftest>.lua /tmp/old.lua`).
 if LUA="$(command -v lua5.1 || command -v lua)"; then
-    out="$("$LUA" tools/client-testing/lfg-rect-selftest.lua 2>&1)"; rc=$?
-    [ $rc -eq 0 ] && note "lfg-rect-selftest.lua ($(printf '%s' "$out" | grep -c '^ok') assertions)" \
-                  || { bad "lfg-rect-selftest.lua"; printf '%s\n' "$out" | tail -20; }
+    for t in lfg-rect-selftest ui-frame-selftest; do
+        out="$("$LUA" "tools/client-testing/$t.lua" 2>&1)"; rc=$?
+        [ $rc -eq 0 ] && note "$t.lua ($(printf '%s' "$out" | grep -c '^ok') assertions)" \
+                      || { bad "$t.lua"; printf '%s\n' "$out" | grep '^FAIL' | head -5; }
+    done
 else
-    printf 'note  no lua5.1/lua on PATH - the UI->screen selftest was not exercised\n'
+    printf 'note  no lua5.1/lua on PATH - the two addon selftests were not exercised\n'
 fi
 
 out="$(python3 tools/client-testing/read-state.py --selftest 2>&1)"; rc=$?
@@ -45,6 +51,17 @@ if out="$(python3 tools/client-testing/client-actions.py --slice selftest --dry-
                    || bad "run-test --dry-run expanded to only $n command(s)"
 else
     bad "run-test --dry-run test enters-world"; printf '%s\n' "$out" | tail -10
+fi
+# The mail test is the one that carries quoted SQL and @spots, and the one whose clicks are a live
+# request: its *expansion* is checkable here (a typo in a table, a spot name or a quote is a failure
+# in front of a live client otherwise - the worst place, and the reason this file exists).
+if out="$(python3 tools/client-testing/client-actions.py --slice selftest --dry-run test mail-send 2>&1)"; then
+    n="$(printf '%s\n' "$out" | grep -c '^+ ')"
+    grep -q "UPDATE characters SET position_x" <<<"$out" \
+        && note "run-test --dry-run expands mail-send ($n commands incl. its setup SQL, no stack)" \
+        || bad "mail-send's dry run lost the character-parking SQL"
+else
+    bad "run-test --dry-run test mail-send"; printf '%s\n' "$out" | tail -10
 fi
 python3 tools/client-testing/client-actions.py --schema >/dev/null 2>&1 \
     && note "client-actions.py --schema (the inventory the tool devices read)" \

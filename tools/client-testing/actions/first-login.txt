@@ -1,0 +1,12 @@
+# first-login - get from a launched client to the character list when the prefix is FRESH.
+#
+# args: <row|name> - which game account ("licence") to enter with; see actions/licence-pick.txt.
+#
+# Measured end to end on slice346-warbound (2026-10-06): launcher -> licence picker -> Realm
+# Selection -> the character list.  A client cloned from the current client-template has the licence
+# accepted and exactly one realm, so it shows *neither* screen - `first-login`'s Down and its realm
+# clicks are then at best no-ops and at worst harmful (the Down moves the character-list selection).
+# Use this flow only when the licence picker is actually up (a `shot` settles it); otherwise the
+# plain `launch` -> character-pick -> `enter-world` of `tests/enters-world.test`.
+licence-pick $1
+action realm-select

@@ -1,0 +1,11 @@
+# character-pick-rayna - select Rayna on the template's character list.
+#
+# Measured on slice 347-mail (2026-10-06): `click 1056 300 left` on the character list highlights the
+# Rayna row (guid 8, the template's account-1 female human warrior), and the following `enter-world`
+# logs her in.  The row is a *spot* (spots.txt -> @char-list-rayna) because the character list is a
+# stable UI screen.
+#
+# One action per character on purpose: the row pixel is per-character and only Rayna's is measured.
+# Add a sibling file for another row rather than guessing a y - and prefer this to `key Down`, which
+# on this list moves the selection off whatever the client had last played.
+click @char-list-rayna

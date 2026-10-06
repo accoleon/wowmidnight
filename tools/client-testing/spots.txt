@@ -10,3 +10,17 @@
 # name        x     y    button   # what it is, and where the number came from
 realm-row     648   186  left     # Realm Selection: the realm list row (slice346-warbound, 2026-10-06)
 realm-okay    741   568  left     # Realm Selection: the Okay button (same run)
+
+# --- the template client's character list, and the mail frame (slice 347-mail, 2026-10-06) --------
+# The rows below are UI pixels of a *login* screen and the mail frame, both of which a slice's client
+# draws at the same place every time; the mailbox one is the exception - it is a world pixel and its
+# test parks the character next to the gobject (`mail-send.test`'s first SQL, gobject 220465 at
+# -8353.33,645.087,95.317) before it is clicked.
+char-list-rayna 1056  300 left    # the character list: the Rayna row (guid 8).  A *click*, not the
+                                  # keyboard: `key Down` on this list moves the selection off Rayna,
+                                  # and the licence-picker flow's Down is a different screen entirely
+mail-mailbox    772  372 right    # the mailbox gobject 220465's own pixel (either button opens it)
+mail-tab-send   132  519 left     # MailFrameTab2 "Send Mail" (rect 98,504 68x30, centre 132,519)
+mail-to         150  148 left     # SendMailNameEditBox "To:" (rect 99,137 102x23, centre 150,148)
+mail-subject    202  169 left     # SendMailSubjectEditBox (rect 99,160 206x19, centre 202,169)
+mail-send       212  492 left     # SendMailMailButton "Send" (rect 175,482 75x21, centre 212,492)

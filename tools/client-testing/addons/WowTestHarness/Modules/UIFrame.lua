@@ -12,11 +12,14 @@
 --   * the live half is the bar's `ui_sel_*` group (Screen.lua ids 25-30): `./client.sh <slice> read`
 --     decodes the rect, IsEnabled and mouse-focus state of the frame under the cursor - or of a pinned
 --     frame - at 4 Hz, with no /reload and no chat round-trip.  This is the aim -> read -> click loop.
+--     `ui_sel_hover` needs a focus API that answers: 12.1's `GetMouseFocus()` returns nil (measured on
+--     slice 347-mail, 2026-10-06), so the plural `GetMouseFoci()` is asked first and the singular one
+--     is the fallback - a build without the plural call simply keeps the old, absent-field behavior.
 --   * the textual half is the commands below, for finding the frame in the first place.
 --
 --   /wth ui                  -> info (same as below)
---   /wth ui mouse            follow GetMouseFocus() - the default
---   /wth ui select <name>    pin a widget looked up in _G by name
+--   /wth ui mouse            follow the cursor (GetMouseFoci, else GetMouseFocus) - the default
+--   /wth ui select <name>    pin a widget in _G; an unknown name clears the pin
 --   /wth ui clear            drop the pin and follow the cursor again
 --   /wth ui info             the selected frame's fact line + the bar cells it feeds
 --   /wth ui find <substr>    widget globals whose name contains <substr>, with screen rects
@@ -60,6 +63,53 @@ local function widgetAt(name)
 end
 UI.WidgetAt = widgetAt
 
+-- Which focus call this build has, for the dump: `unavailableApis` is the harness's channel for
+-- exactly that (LFG.lua fills it from its own probe list), and "no widget under the cursor" is a very
+-- different answer from "this client cannot be asked".
+for _, api in ipairs({ "GetMouseFoci", "GetMouseFocus" }) do
+	if WTH.ResolveGlobal(api) == nil then WTH.AddUnavailableApi(api) end
+end
+
+-- The regions under the cursor, topmost first.  `GetMouseFoci()` is the plural call modern clients
+-- answer with, and 12.1's singular one returns nil (measured 347-mail, 2026-10-06: every /wth mail
+-- sample recorded focus=nil and `/wth ui clear` + `read` emitted no ui_sel_* field at all, which left
+-- the aim -> read loop with no oracle).  Ask the plural form first, fall back to the singular, and
+-- return an empty list when neither answers - "unknown", not "nothing is here".
+function UI.Foci()
+	local out = {}
+	local plural = WTH.ResolveGlobal("GetMouseFoci")
+	if plural then
+		local ok, foci = pcall(plural)
+		if ok and type(foci) == "table" then
+			for i = 1, #foci do
+				if WTH.IsWidget(foci[i]) then out[#out + 1] = foci[i] end
+			end
+			if #out > 0 then return out end
+		end
+	end
+	local singular = WTH.ResolveGlobal("GetMouseFocus")
+	if singular then
+		local ok, f = pcall(singular)
+		if ok and WTH.IsWidget(f) then out[1] = f end
+	end
+	return out
+end
+
+-- Is `candidate` (or one of its ancestors) the frame `target`?  A focus answer names the *region*
+-- under the cursor - a button's label is a FontString, not the button - so hovering a pinned button
+-- has to walk up, or `ui_sel_hover` would read 0 with the cursor sitting on the button's own text.
+local function under(candidate, target)
+	local node, depth = candidate, 0
+	while node ~= nil and depth < 32 do
+		if node == target then return true end
+		local ok, parent = pcall(function() return node:GetParent() end)
+		if not ok or not WTH.IsWidget(parent) then return false end
+		node, depth = parent, depth + 1
+	end
+	return false
+end
+UI.Under = under
+
 local function describe(f)
 	if f == nil then return nil end
 	local ok, name = pcall(function() return f:GetName() end)
@@ -73,9 +123,9 @@ UI.Describe = describe
 -- The frame the group describes: the pin while it is set, else whatever holds the mouse focus.
 function UI.Target()
 	if UI.mode == "pinned" and WTH.IsWidget(UI.frame) then return UI.frame end
-	local ok, f = pcall(GetMouseFocus)
-	if not ok or not WTH.IsWidget(f) then return nil end
-	return f
+	local foci = UI.Foci()
+	if #foci == 0 then return nil end
+	return foci[1]
 end
 
 -- The frame's rect in the pixels `client.sh move|click x y` takes: x, y (top-left), w, h - or nil
@@ -102,8 +152,14 @@ function UI.Sample()
 	end
 	local enabled = boolAt(f, "IsEnabled")
 	if enabled ~= nil then out.ui_sel_enabled = enabled and 1 or 0 end
-	local ok, focus = pcall(GetMouseFocus)
-	if ok and focus ~= nil then out.ui_sel_hover = (focus == f) and 1 or 0 end
+	local foci = UI.Foci()
+	if #foci > 0 then
+		local hovered = false
+		for i = 1, #foci do
+			if under(foci[i], f) then hovered = true break end
+		end
+		out.ui_sel_hover = hovered and 1 or 0
+	end
 	UI.sample = out
 	return out
 end
@@ -196,7 +252,15 @@ WTH.RegisterCommand("ui", "mouse|select <name>|clear|info|find <substr>|walk <na
 		if not name then WTH.Print("usage: /wth ui select <globalName>") return end
 		local f = widgetAt(name)
 		if f == nil then
-			WTH.Print("ui: no widget named '" .. name .. "' in _G - find it with /wth ui find <substr>")
+			-- Clear rather than keep the old pin.  A driver that mistyped a name then read the bar and got
+			-- the PREVIOUS frame's rect - a plausible number describing the wrong frame, which cost a whole
+			-- wrong reading on slice 347-mail (2026-10-06: `SendMailSendButton` does not exist in this build
+			-- and reported the name box's rect).  An absent target is honest; a stale one is not.
+			local was = UI.name
+			UI.mode, UI.frame, UI.name = "mouse", nil, nil
+			WTH.Print("ui: no widget named '" .. name .. "' in _G - pin CLEARED"
+				.. (was and (" (it was pinned to " .. tostring(was) .. ", whose rect would have looked right)") or "")
+				.. "; find names with /wth ui find <substr>")
 			return
 		end
 		UI.mode, UI.frame, UI.name = "pinned", f, name
@@ -219,3 +283,4 @@ WTH.RegisterCommand("ui", "mouse|select <name>|clear|info|find <substr>|walk <na
 		WTH.Print("usage: /wth ui mouse|select <name>|clear|info|find <substr>|walk <name> [depth]")
 	end
 end)
+

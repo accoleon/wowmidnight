@@ -1,0 +1,14 @@
+# licence-pick - land on a game account on the battle.net LICENCE PICKER.
+#
+# args: <row|name> - the licence row to land on.  A name is resolved through
+# tools/client-testing/licence-rows.txt, so `licence-pick Amelia` reads as itself.
+#
+# Measured on slice346-warbound (2026-10-06): the picker needs Down + Return for the second account.
+# `list-pick` is the semantic verb for that (Down to the row, then Return).
+#
+# ONLY WHILE THE PICKER IS ON SCREEN.  A client whose prefix already has the licence accepted - the
+# template's, and so every slice made from it - never draws this screen (measured 347-mail,
+# 2026-10-06): the same `key Down` then lands on the CHARACTER LIST and moves the selection one row
+# down, which is how `character-select Amelia` once logged in as Andra instead.  `first-login.test`
+# is the flow that includes this screen; the template's client goes straight to the list.
+list-pick $1
