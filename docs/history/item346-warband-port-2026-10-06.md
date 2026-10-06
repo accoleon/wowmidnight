@@ -30,6 +30,18 @@ Round 3 (during phase 3, 2026-10-06): **"Promote now"** (phases 1-2 to the live 
 **"Continue with phase 3 (the warband bank)"**, **"Every banker gets it (the fork's behaviour)"** (the
 banker `npcflag` world row applies to every template that already has `UNIT_NPC_FLAG_BANKER`).
 
+Round 4 (end of the port, 2026-10-06, after all five phases landed): the character bank's
+`Deposit All Reagents` — **"Keep upstream's filtered semantics"** (reagents only into tabs the player
+flagged `PriorityReagents`; the fork's fall back to any tab is not kept — §5.9, already integrated at
+`bots` `a4522d3e7840`); the promotion — **"Promote now"** (phases 3a/3b/4/5 + the revert to the live
+stack). Second question in the same digest: the warbound half's mail/trade verdicts stay unpublished —
+the harness gap is filed as item **347**.
+
+Round 4's promotion ran the same day: `framework/work.sh promote` rebuilt the image from the clean tree
+and re-stood the live stack, so **image == live == `bots` == `df0caa40f3e4`** (the image's
+`BUILD-IDENTITY` and both banners `TrinityCore rev. df0caa40f3e4 … (bots branch)`, worldserver ready in
+9 s, the bundle already in sync, logs pruned). Phase-2 drift is gone; every 346 landing is live.
+
 Fidelity note on decision 2: the fork never actually fills `ProfessionIds` — in its tree the field is
 declared (`CharacterPackets.h:269`, upstream, `///< @todo`), zeroed in the `CharacterInfoBasic` ctor
 (`CharacterPackets.cpp:259-260`) and written to the wire (`:343-344`), and nothing assigns it. Our port
