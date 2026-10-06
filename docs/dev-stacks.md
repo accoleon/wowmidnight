@@ -320,14 +320,15 @@ historical record in `docs/history/framework-log.md`, under *Moved out of docs/d
 
 ### Driving it: `./client.sh`
 
-The verbs (`status`, `up|down|restart`, `launch [--no-harness]`, `enter-world`, `shot`, `record`,
-`read [--wait-for NAME=VALUE]`, `key|type`, `click|move|button`, `logs`, `addon install|dump`,
-`evidence`, `exec`) are in `skill://wow-client-slice`.
-`client.sh` holds that list **once** (`CLIENT_OPS`): `--help` prints it, `--ops` publishes it as JSON
-with the client-action DSL's inventory, and the `wow_client` tool device builds its parameter enum
-from `--ops` - so the device cannot drift from the script it drives (it used to keep its own copy and
-did: the DSL's ops were unreachable until someone edited TypeScript).  `tools/client-testing/tests/`
-checks that table against the dispatch arms and the DSL tables in `./check.sh`.
+The ops are **the script's own table** - `./client.sh --help` prints it and
+`skill://wow-client-slice` says how to use them - because a list copied into prose rots: the
+`wow_client` device used to carry a hand-written one, and at `bf9aab8` it named 15 ops while
+`client.sh` dispatched 18 (item 328's `click`/`move`/`button` were in no place the model reads).
+`CLIENT_OPS` is now the one source: `--help` prints it, `--ops` prints it as JSON with the
+client-action DSL's inventory attached, and the device builds its parameter *enum* from `--ops`.
+`tools/client-testing/tests/selftest.sh` checks that table against the dispatch arms in both
+directions and `.omp/tools/tests/wow_client_surface.ts` builds the device from the real `--ops`
+output; both run in `./check.sh`.
 
 **The recorded client-action DSL (item 347)** turns a hand-driven flow into a named, re-runnable
 thing: `tools/client-testing/actions/*.txt` and `tests/*.test` hold one verb per line
