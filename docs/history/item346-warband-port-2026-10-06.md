@@ -42,6 +42,15 @@ and re-stood the live stack, so **image == live == `bots` == `df0caa40f3e4`** (t
 `BUILD-IDENTITY` and both banners `TrinityCore rev. df0caa40f3e4 … (bots branch)`, worldserver ready in
 9 s, the bundle already in sync, logs pruned). Phase-2 drift is gone; every 346 landing is live.
 
+Round 5 (2026-10-06, after the two closing slices): **D3** — the ported account-bank auto-deposit's
+fallback `TryAutoDepositItem` scans every tab with no flag check, so with all tabs flagged *Cleanup:
+Ignore this tab* `PickAutoDepositTab` returns -1 and the scan deposits into an ignored tab anyway
+(read from the code, then observed live). The call, verbatim: **"Honour the filters in the fallback"**
+(the scan skips `DisableAutoSort`, as the function's own comment promises; the stricter "also skip
+priority-flagged non-matching tabs" and "keep fork parity" were the alternatives). Second question in
+that digest: the fresh-prefix Wine build trap — **"Stamp the keys in client.sh launch"** — so
+`client.sh` now repairs the prefix itself instead of every slice paying ~3 min for it.
+
 Fidelity note on decision 2: the fork never actually fills `ProfessionIds` — in its tree the field is
 declared (`CharacterPackets.h:269`, upstream, `///< @todo`), zeroed in the `CharacterInfoBasic` ctor
 (`CharacterPackets.cpp:259-260`) and written to the wire (`:343-344`), and nothing assigns it. Our port
@@ -340,8 +349,11 @@ Branch `slice/slice346-altxp` (`4c803349e9`, 8 files +56/-5, **no migration**), 
    = `26100` plus `ProductName`/`DisplayVersion` on both `HKLM\Software\Microsoft\Windows NT\CurrentVersion`
    `…\Wow6432Node\…`, then `wineserver -k`. Session 3 did this with a slice-local, uncommitted
    `client-state/fixwin.sh` and lost ~3 minutes; §7.6 of the evidence has the verbatim launcher message.
-   **Fold it into the client-prefix template or record it as a trap** — it costs every fresh slice
-   otherwise, and the fix script died with the reaped stack.
+   **Resolved 2026-10-06**: recorded as the trap `client-prefix-win-build` and then automated in
+   `client.sh launch` (`stamp_win_build` — detect the refusal, stop the prefix's wineserver by its
+   absolute path, wait for it to be gone, rewrite the four keys, relaunch once). `slice346-d3` paid
+   for the two details that make it work: `wineserver` is not on the client container's PATH, and a
+   live server writes its in-memory registry back over the stamp as it exits.
    Session 5 also hit two more launch traps: the client container had **no `/etc/machine-id`** (the
    launcher dies on it until one is created), and the slice's **builder must finish before the client is
    launched** if the client's login is to see the new binary.
