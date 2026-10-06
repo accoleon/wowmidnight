@@ -8,7 +8,7 @@ signal to guard and stays prose (`advisory`), and which is kept only for the rec
 Query it with `tools/traps/traps list|search|show <id>|vocab` (or the `wow_traps` device);
 `show` slices one record's narrative section out of `traps.md`, so the narrative is read on demand.
 
-56 records: 15 guard, 4 obsolete, 20 advisory, 17 enforced.
+58 records: 15 guard, 4 obsolete, 22 advisory, 17 enforced.
 
 | trap | section | enforcement | guard | test |
 |---|---|---|---|---|
@@ -49,6 +49,7 @@ Query it with `tools/traps/traps list|search|show <id>|vocab` (or the `wow_traps
 | `bots-saved-characters` | Bots as saved characters | advisory | — | — |
 | `client-bindings-no-interacttarget` | Client slice input and rendering | advisory | — | — |
 | `client-input-chord-syntax` | Client slice input and rendering | advisory | — | — |
+| `client-launch-precedes-ui` | Client slice input and rendering | advisory | — | — |
 | `client-paren-keysym` | Client slice input and rendering | advisory | — | — |
 | `agent-registry-loss` | Container, stack and agent lifecycle | advisory | — | — |
 | `compose-restand-race` | Container, stack and agent lifecycle | advisory | — | — |
@@ -61,6 +62,7 @@ Query it with `tools/traps/traps list|search|show <id>|vocab` (or the `wow_traps
 | `cpp-comments-stale-paths` | Packaging and retired path vocabulary | advisory | — | — |
 | `characters-row-snapshot` | Reading server state, logs and character rows | advisory | — | — |
 | `dberrors-cumulative` | Reading server state, logs and character rows | advisory | — | — |
+| `stack-db-no-schema-no-machine-output` | Reading server state, logs and character rows | advisory | — | — |
 | `migration-retirement-home` | SQL migration ids, streams and re-apply rules | advisory | — | — |
 | `stub-maxbuffer` | Tool authoring in .omp and stub hosts | advisory | — | — |
 | `tool-module-in-lib` | Tool authoring in .omp and stub hosts | advisory | — | — |

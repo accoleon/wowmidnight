@@ -50,6 +50,11 @@ An **eleventh** edit (2026-10-04, item 328) restores the pointer to the *client-
 pointer capability and `/state/input.fifo` are back and the `click`/`move`/`button` ops work, because
 item 326's "an absolute click can never land" was a property of the *deleted* fifo `motion_absolute`
 path, not of the compositor (the absolute sway warp is adopted even in wine's relative mode).
+A **twelfth** edit (2026-10-06, item 347's live verification) **adds two bullets** and no rewriting: the
+*client slice* section gets `launch`-returns-before-the-login-screens (a click then is lost on a blank
+panel and the flow exits **0** with the wrong character — server verdict required), and *reading server
+state* gets `stack.sh db`'s missing default schema and its column header (the two ways its output lies
+to a parser, both measured that day; `stack.sh db --batch` is the machine form).
 Everything else — every date, measurement and trap — is the original text. Exact pre-move bytes:
 [`docs/history/agents-verbatim-2026-09-30.md`](history/agents-verbatim-2026-09-30.md).
 
@@ -170,6 +175,15 @@ Everything else — every date, measurement and trap — is the original text. E
   `DiagStep` distances). For persistent state, flush first (`.bots save [<botname>]` also *reads* the
   live coordinates; otherwise `printf 'saveall\n' | timeout 5 script -qec "docker attach
   wowmidnight-worldserver" /dev/null`) and read the row after that.
+
+- **`stack.sh db` selects no database and answers in mysql's *human* form.**  `<name> "<sql>"` runs
+  mysql with no default schema and without `-N -B`, so an unqualified table name dies with `ERROR 1046
+  (3D000) No database selected` — how `run-test mail-send`'s first live run never reached the server
+  (`347-verify`, 2026-10-06) — and the first line of the answer is the column **header**: a caller
+  parsing "the first cell" reads the column *name* back as the value (measured against the live db
+  container: `name\nRayna` against `Rayna`).  `stack.sh db --batch` is the machine form (mysql
+  `-N -B`), and the client-action DSL's `db`/`assert-db` both select `characters` first and use it; a
+  query that wants another schema says `USE world;` itself, and the last `USE` wins.
 
 ## SQL migration ids, streams and re-apply rules
 
@@ -520,6 +534,19 @@ Everything else — every date, measurement and trap — is the original text. E
   wineserver running (as its owner), then relaunch — item 346's session 3 paid ~3 minutes for it with a
   script it lost with the reaped stack, and the verbatim launcher message is
   `docs/evidence/346-bank/EVIDENCE.md` §7.6.
+
+- **`launch` returns before the login screens are drawn, and a click then is lost *silently*.**  Its
+  readiness is the client's **world socket** (`client.sh`'s `wait_login` polls `:8185` on a one-second
+  cadence), and the Warband list is fetched and drawn after that: a click issued the instant `launch`
+  returns lands on a blank panel, the client keeps its **last-played** character, and the flow still
+  *succeeds* — `run-test enters-world` exited 0 as `in world: Chana is online` (guid 1) instead of the
+  Rayna row (guid 8) it had just clicked (slice `347-verify`, 2026-10-06; only a `shot` showed the blank
+  list, and the same click from an idle list does select Rayna).  So bind the wait and repeat the click
+  (`actions/character-pick-rayna.txt`: `sleep 3`, click, `sleep 1`, click — the second is idempotent)
+  and take the verdict from the **server**, never from the screen: `assert-db "SELECT name FROM
+  characters WHERE online=1" == Rayna` — a highlight is invisible to everything but an eye.  Every
+  login-screen step has this shape (`first-login`'s licence picker included); `enters-world` therefore
+  claims only "be in the world", and `character-pick` is the character claim.
 
 ## Bot sessions and packet noise
 
