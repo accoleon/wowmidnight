@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+#
+# selftest.sh - the client-testing toolbox's own guard: the pixel bridge, the client-action DSL, and
+# the one cross-file contract that ties the DSL to the CLI (client.sh's op table).
+#
+# Why a suite and not just the files' own selftests: they were *written* but wired into nothing -
+# `python3 read-state.py --selftest` and `lua5.1 lfg-rect-selftest.lua` are cited in prose all over
+# the client docs and were run by no suite, so a change that broke the wire format or the UI->screen
+# conversion would have gone unnoticed until a slice failed for an unrelated-looking reason (this
+# suite found exactly that: LFG.lua's selftest stopped passing when the conversion moved into
+# Core.lua - roadmap item 347).
+#
+# Docker-free, ~0.3 s, so it belongs in the fast tier.
+set -uo pipefail
+cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)" || exit 1
+
+fail=0
+note() { printf 'ok    %s\n' "$*"; }
+bad() { printf 'FAIL  %s\n' "$*"; fail=1; }
+
+# --- the toolbox's own selftests ------------------------------------------------------------
+python3 tools/client-testing/client-actions.py --selftest >/dev/null 2>&1 \
+    && note "client-actions.py --selftest (the DSL parser, tables and expansion)" \
+    || { bad "client-actions.py --selftest"; python3 tools/client-testing/client-actions.py --selftest; }
+
+if LUA="$(command -v lua5.1 || command -v lua)"; then
+    out="$("$LUA" tools/client-testing/lfg-rect-selftest.lua 2>&1)"; rc=$?
+    [ $rc -eq 0 ] && note "lfg-rect-selftest.lua ($(printf '%s' "$out" | grep -c '^ok') assertions)" \
+                  || { bad "lfg-rect-selftest.lua"; printf '%s\n' "$out" | tail -20; }
+else
+    printf 'note  no lua5.1/lua on PATH - the UI->screen selftest was not exercised\n'
+fi
+
+out="$(python3 tools/client-testing/read-state.py --selftest 2>&1)"; rc=$?
+[ $rc -eq 0 ] && note "read-state.py --selftest (the encoder/decoder pair)" \
+              || { bad "read-state.py --selftest"; printf '%s\n' "$out" | tail -20; }
+
+# --- the DSL against the real tables and the seeded test -------------------------------------
+# spots.txt / licence-rows.txt / tests/enters-world.test are data: a typo in a table, or a test that
+# names a verb that does not exist, fails the moment a slice is in front of an agent - the worst
+# time.  The dry run expands the real files through the real tables and needs no stack.
+if out="$(python3 tools/client-testing/client-actions.py --slice selftest --dry-run test enters-world 2>&1)"; then
+    n="$(printf '%s\n' "$out" | grep -c '^+ ')"
+    [ "$n" -ge 6 ] && note "run-test --dry-run expands the seeded test ($n commands, no stack)" \
+                   || bad "run-test --dry-run expanded to only $n command(s)"
+else
+    bad "run-test --dry-run test enters-world"; printf '%s\n' "$out" | tail -10
+fi
+python3 tools/client-testing/client-actions.py --schema >/dev/null 2>&1 \
+    && note "client-actions.py --schema (the inventory the tool devices read)" \
+    || bad "client-actions.py --schema"
+
+# --- client.sh: the op table, the dispatch arms and the DSL surface --------------------------
+# The table is what `--help` prints, what `--ops` publishes, and what the `wow_client` device builds
+# its parameter enum from; an op with an arm but no entry is invisible to the model, an entry with
+# no arm is a promise the script does not keep.  The arms are the *column-0* case labels only - the
+# `up|down|restart` group's inner arms are indented, so a naive grep would list them as top-level.
+out="$(python3 tools/client-testing/tests/op-table-check.py 2>&1)"; rc=$?
+printf '%s\n' "$out"
+[ $rc -eq 0 ] || fail=1
+
+printf '%s\n' "$([ "$fail" = 0 ] && echo 'client-testing selftest: OK' || echo 'client-testing selftest: FAILURES')"
+exit "$fail"

@@ -1,0 +1,825 @@
+#!/usr/bin/env python3
+"""client-actions.py - the client-action DSL: named, replayable client actions and tests.
+
+Driving the headless client is a sequence of *measurements*: the licence picker's second row is two
+Down taps, the Realm Selection Okay is at 741,568, the mailbox gobject sat under (190,145) on
+slice346-warbound.  Those numbers were derived once and painfully; a test that re-derives them is a
+test that fails for the wrong reason, and a test that hard-codes them all over again is the same
+error twice.  So they live in two tables in this directory and everything else *names* them:
+
+    tools/client-testing/spots.txt         name x y [button]     the recorded pixels
+    tools/client-testing/licence-rows.txt  name row              the recorded picker order
+    tools/client-testing/actions/<n>.txt   one verb per line      a named, replayable step
+    tools/client-testing/tests/<n>.test    one verb per line      a named sequence = a test
+
+    ./client.sh <slice> client-actions <name> [args...]   # one action, with its arguments
+    ./client.sh <slice> run-test <name> [args...]         # the whole test, line by line
+    ./client.sh --ops                                     # this surface as JSON (what the tool
+                                                          # devices auto-discover - never a copy)
+
+The grammar.  One line = one verb; blank lines and `#` comments are skipped (`#` is a comment when it
+starts a token, so `type "a # b"` keeps its `#`).  Tokens are shell-split, so quote what must stay
+one token:
+
+    key Return                  # a tap; `key shift+i` is a chord (`key a b` would be two taps)
+    type "/wth mail where"      # one token wins; `type hello world` joins the rest
+    character-select Amelia     # a bare name is an action file - actions/character-select.txt, $1=Amelia
+    list-pick Amelia            # a semantic verb: Down to that row, then Return
+    click @mailbox              # a recorded pixel, with the button the spot recorded
+    click @realm-row            # ... or an explicit button: `click @realm-row right`
+    wait-for ui_sel_hover=1 20  # poll the client's pixel bar until a field reaches a value
+    assert ui_sel_enabled == 1  # read the bar and compare; a failure stops the test (exit 1)
+    assert-db "SELECT MAX(id) FROM mail" '>' 63   # server-side: the addon-free proof
+    assert-log 'sending mail to' '>' 0            # the slice's Server.log, counted
+    action realm-select         # compose: run actions/realm-select.txt with no arguments
+    $1, $2, ...                 # the arguments `client-actions`/`run-test` were given
+
+Why the assertions are on the *server* where possible: a client-side read is a measurement of the
+client (the pixel bar is genuinely useful for aiming - `ui_sel_*`), but "the mail was sent" is a
+database row and the server log is the authority.  A test that proves a packet left is a `mail` row,
+never a screenshot.
+
+Verification of THIS file is offline: `--dry-run` prints every command the file would issue (no
+docker, no slice), `--selftest` proves the parser, the tables and the expansion, and
+`tools/client-testing/tests/selftest.sh` runs both plus the Lua/pixel-bridge selftests.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent            # tools/client-testing
+ROOT = HERE.parents[1]                            # the repo root
+ACTIONS = HERE / "actions"
+TESTS = HERE / "tests"
+SPOTS = HERE / "spots.txt"
+LICENCE_ROWS = HERE / "licence-rows.txt"
+
+LAYERS = ("client", "stack", "host")              # which tool a step runs: ./client.sh, ./stack.sh, us
+
+
+class Fail(Exception):
+    """A test failure with a message a driver can act on."""
+
+
+# ------------------------------------------------------------------------------------------------
+# the vocabulary: ONE table, used by the parser, by --list and by --schema (the tool devices read
+# --schema through `client.sh --ops`, so this list is never copied into TypeScript).
+#
+# `args` is the usage shape shown to a reader; the handler returns the steps to run.  A handler may
+# also *do* something (sleep, define a spot) - see Ctx.step/ctx.shell.
+# ------------------------------------------------------------------------------------------------
+VERBS: list[dict] = []
+
+
+def verb(name: str, args: str, summary: str):
+    def deco(fn):
+        VERBS.append({"name": name, "args": args, "summary": summary, "fn": fn})
+        return fn
+
+    return deco
+
+
+def vget(name: str) -> dict | None:
+    for v in VERBS:
+        if v["name"] == name:
+            return v
+    return None
+
+
+# ------------------------------------------------------------------------------------------------
+# tables
+# ------------------------------------------------------------------------------------------------
+def read_table(path: Path) -> list[dict]:
+    """One record per line: `name field...` then an optional `# doc`.  Comments and blanks skip."""
+    out = []
+    if not path.exists():
+        return out
+    for raw in path.read_text().splitlines():
+        try:
+            toks = shlex.split(raw, comments=True)
+        except ValueError as exc:                 # an unbalanced quote in a hand-edited table
+            raise Fail(f"{path}: cannot parse line {raw!r}: {exc}")
+        if not toks:
+            continue
+        doc = ""
+        m = re.search(r"#\s*(.*)$", raw)
+        if m and not raw.lstrip().startswith("#"):
+            doc = m.group(1).strip()
+        out.append({"name": toks[0], "fields": toks[1:], "doc": doc})
+    return out
+
+
+def load_spots(path: Path) -> dict:
+    spots = {}
+    for rec in read_table(path):
+        f = rec["fields"]
+        if len(f) < 2:
+            raise Fail(f"{path}: spot '{rec['name']}' needs <x> <y> [button]")
+        try:
+            x, y = int(float(f[0])), int(float(f[1]))
+        except ValueError:
+            raise Fail(f"{path}: spot '{rec['name']}' has a non-numeric pixel ({f[0]} {f[1]})")
+        spots[rec["name"]] = {"x": x, "y": y, "button": f[2] if len(f) > 2 else "left", "doc": rec["doc"]}
+    return spots
+
+
+def load_rows(path: Path) -> dict:
+    rows = {}
+    for rec in read_table(path):
+        if not rec["fields"]:
+            raise Fail(f"{path}: '{rec['name']}' needs a row number")
+        try:
+            rows[rec["name"]] = int(rec["fields"][0])
+        except ValueError:
+            raise Fail(f"{path}: '{rec['name']}' has a non-numeric row ({rec['fields'][0]})")
+    return rows
+
+
+# ------------------------------------------------------------------------------------------------
+# the run
+# ------------------------------------------------------------------------------------------------
+class Ctx:
+    def __init__(self, *, slice: str, dry_run: bool, quiet: bool, root: Path = ROOT):
+        self.slice = slice
+        self.dry_run = dry_run
+        self.quiet = quiet
+        self.root = root
+        self.spots = load_spots(root / "tools/client-testing/spots.txt")
+        self.rows = load_rows(root / "tools/client-testing/licence-rows.txt")
+        self.actions_dir = root / "tools/client-testing/actions"
+        self.tests_dir = root / "tools/client-testing/tests"
+        self.depth = 0                            # how deep the action/test nesting is right now
+        self.trace: list[str] = []                # every command, in order (the test's own record)
+
+    # ---- running -------------------------------------------------------------------------------
+    def argv_for(self, layer: str, argv: list[str]) -> list[str]:
+        if layer == "client":
+            return [str(self.root / "client.sh"), self.slice] + argv
+        if layer == "stack":
+            return [str(self.root / "stack.sh")] + argv
+        raise Fail(f"internal: unknown layer {layer!r}")
+
+    def shell(self, argv: list[str], capture: bool = False) -> str | None:
+        """Run one command (client.sh/stack.sh already expanded) and return its stdout if asked."""
+        self.trace.append(list(argv))
+        if not self.quiet or capture:
+            print("+ " + " ".join(shlex.quote(a) for a in argv), flush=True)
+        if self.dry_run:
+            return None
+        proc = subprocess.run(argv, cwd=str(self.root), capture_output=capture, text=True)
+        if capture:
+            if proc.returncode != 0:
+                raise Fail(f"command failed ({proc.returncode}): {' '.join(argv)}\n{proc.stderr.strip()}")
+            return proc.stdout
+        if proc.returncode != 0:
+            raise Fail(f"command failed ({proc.returncode}): {' '.join(argv)}")
+        return None
+
+    def client(self, argv: list[str], capture: bool = False) -> str | None:
+        return self.shell(self.argv_for("client", argv), capture)
+
+    def stack(self, argv: list[str], capture: bool = False) -> str | None:
+        return self.shell(self.argv_for("stack", argv), capture)
+
+    # ---- reads the assertions share ------------------------------------------------------------
+    def bar(self) -> dict:
+        """The client's pixel bar, decoded.  `read` prints one JSON line (read-state.py)."""
+        out = self.client(["read"], capture=True)
+        if out is None:                            # dry run
+            return {}
+        for line in reversed(out.strip().splitlines()):
+            line = line.strip()
+            if line.startswith("{"):
+                try:
+                    return json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+        raise Fail("read did not print a decode (is the client in world with the addon loaded?)")
+
+    def server_log(self) -> Path:
+        return self.root / "stacks/active" / self.slice / "logs/worldserver/Server.log"
+
+    def host_sleep(self, secs: float) -> None:
+        self.trace.append(["sleep", str(secs)])
+        print(f"+ sleep {secs}", flush=True)
+        if not self.dry_run:
+            time.sleep(secs)
+
+    def note(self, text: str) -> None:
+        print(f"  {text}", flush=True)
+
+
+# ------------------------------------------------------------------------------------------------
+# comparison (shared by assert, assert-db and assert-log)
+# ------------------------------------------------------------------------------------------------
+OPS = {
+    "==": lambda a, b: a == b,
+    "!=": lambda a, b: a != b,
+    ">": lambda a, b: a > b,
+    "<": lambda a, b: a < b,
+    ">=": lambda a, b: a >= b,
+    "<=": lambda a, b: a <= b,
+}
+
+
+def compare(left, op: str, right: str) -> bool:
+    # A JSON boolean is a Lua-less True/False in Python and comes back as "True"/"False" from str(),
+    # while the test file writes `true`/`false` the way the decode prints it - normalize both, or
+    # `assert checksum_ok == true` fails on a decode that is perfectly good.
+    if isinstance(left, bool):
+        left = "true" if left else "false"
+    if op == "~=":
+        return re.search(right, str(left)) is not None
+    if op not in OPS:
+        raise Fail(f"unknown operator {op!r} (use == != < <= > >= ~=)")
+    try:                                           # numeric when both sides look numeric
+        a, b = float(left), float(right)
+    except (TypeError, ValueError):
+        a, b = str(left), str(right)
+        if op not in ("==", "!=", "~="):
+            raise Fail(f"cannot compare {left!r} {op} {right!r} non-numerically")
+    if op == "~=":
+        return re.search(right, str(left)) is not None
+    return OPS[op](a, b)
+
+
+def where(args: list[str], n: int, usage: str) -> None:
+    if len(args) < n:
+        raise Fail(f"needs {usage}")
+
+
+def valid_op(op: str) -> str:
+    """Reject a misspelled comparison before a command runs - not after a capture or an SQL query."""
+    if op not in OPS and op != "~=":
+        raise Fail(f"unknown operator {op!r} (use == != < <= > >= ~=)")
+    return op
+
+
+# ------------------------------------------------------------------------------------------------
+# argument and spot expansion
+# ------------------------------------------------------------------------------------------------
+ARG_RE = re.compile(r"^\$(?:\{(\d+)\}|(\d+)|(\*))$")
+
+
+def substitute(tokens: list[str], args: list[str]) -> list[str]:
+    """`$1`..`$9` and `$*` from the command line.  A token that is exactly a reference is replaced by
+    the argument as ONE token (so spaces survive); anything else is left alone."""
+    out = []
+    for tok in tokens:
+        m = ARG_RE.match(tok)
+        if not m:
+            out.append(tok)
+            continue
+        if m.group(3):
+            out.append(" ".join(args))
+            continue
+        idx = int(m.group(1) or m.group(2))
+        if idx < 1 or idx > len(args):
+            raise Fail(f"${idx} was referenced but only {len(args)} argument(s) were given")
+        out.append(args[idx - 1])
+    return out
+
+
+def point(ctx: Ctx, tok: str) -> dict:
+    """A pixel or a spot: `642` -> {x: 642, y: None, button: None}; `@realm-row` -> both axes and the
+    button the table recorded, so `move @spot` and `click @spot` need no second token."""
+    if not tok.startswith("@"):
+        try:
+            return {"x": int(float(tok)), "y": None, "button": None}
+        except ValueError:
+            raise Fail(f"{tok!r} is neither a pixel nor a @spot")
+    name = tok[1:]
+    if name not in ctx.spots:
+        known = ", ".join(sorted(ctx.spots)) or "(none recorded)"
+        raise Fail(f"unknown spot @{name} - spots.txt has: {known}")
+    s = dict(ctx.spots[name])
+    s["spot"] = name
+    return s
+
+
+# ------------------------------------------------------------------------------------------------
+# the verbs
+# ------------------------------------------------------------------------------------------------
+@verb("launch", "[--wait N]", "start the launcher and wait for the world socket")
+def _launch(ctx, a):
+    ctx.client(["launch"] + (["--wait", a[0]] if a and a[0] != "--wait" else a))
+
+
+@verb("enter-world", "[--wait N]", "press Return and wait for characters.online")
+def _enter_world(ctx, a):
+    ctx.client(["enter-world"] + a)
+
+
+@verb("up", "", "start the client container")
+def _up(ctx, a):
+    ctx.client(["up"])
+
+
+@verb("down", "", "stop the client container")
+def _down(ctx, a):
+    ctx.client(["down"])
+
+
+@verb("restart", "", "restart the client container")
+def _restart(ctx, a):
+    ctx.client(["restart"])
+
+
+@verb("key", "<chord...>", "tap a key or chord (`key Return`, `key shift+i`, `key a b` = two taps)")
+def _key(ctx, a):
+    where(a, 1, "<chord...>")
+    ctx.client(["key"] + a)
+
+
+@verb("list-pick", "<row|name>", "in a focused list: Down to that row, then Return (a semantic verb)")
+def _list_pick(ctx, a):
+    where(a, 1, "<row|name>")
+    want = a[0]
+    if want.isdigit():
+        row = int(want)
+    elif want in ctx.rows:
+        row = ctx.rows[want]
+    else:
+        known = ", ".join(f"{k}={v}" for k, v in sorted(ctx.rows.items())) or "(none recorded)"
+        raise Fail(f"list-pick: {want!r} is neither a row number nor a recorded name ({known})")
+    if row < 1:
+        raise Fail(f"list-pick: row {row} is not 1-based")
+    for _ in range(row - 1):
+        ctx.client(["key", "Down"])
+    ctx.client(["key", "Return"])
+
+
+@verb("type", "<text...>", "type text into the focused control (opens the chat box)")
+def _type(ctx, a):
+    where(a, 1, "<text...>")
+    ctx.client(["type", " ".join(a)])
+
+
+@verb("move", "<x> <y> | @spot", "warp the seat pointer (a spot gives both axes)")
+def _move(ctx, a):
+    where(a, 1, "<x> <y> or @spot")
+    p = point(ctx, a[0])
+    if p["y"] is None:
+        where(a, 2, "<x> <y>")
+        second = point(ctx, a[1])
+        if second["y"] is not None:
+            raise Fail("move needs two coordinates, or one @spot that has both")
+        p["y"] = second["x"]
+    ctx.client(["move", str(p["x"]), str(p["y"])])
+
+
+@verb("click", "<x> <y> [button] | @spot [button]", "warp and click; a spot brings its own button")
+def _click(ctx, a):
+    where(a, 1, "<x> <y> [button] or @spot [button]")
+    p = point(ctx, a[0])
+    if p["y"] is None:
+        where(a, 2, "<x> <y> [button]")
+        second = point(ctx, a[1])
+        if second["y"] is not None:
+            raise Fail("click needs two coordinates, or one @spot that has both")
+        ctx.client(["click", str(p["x"]), str(second["x"]), a[2] if len(a) > 2 else "left"])
+        return
+    ctx.client(["click", str(p["x"]), str(p["y"]), a[1] if len(a) > 1 else (p["button"] or "left")])
+
+
+@verb("button", "<left|middle|right> <press|release>", "send a bare button event (press/release)")
+def _button(ctx, a):
+    where(a, 2, "<button> <press|release>")
+    ctx.client(["button", a[0], a[1]])
+
+
+@verb("read", "[--raw]", "decode the client's pixel bar (one JSON line)")
+def _read(ctx, a):
+    ctx.client(["read"] + a)
+
+
+@verb("wait-bar", "[timeout]", "wait until the bar answers - the client is in world and the addon loaded")
+def _wait_bar(ctx, a):
+    ctx.client(["read", "--wait-for", "version=1"] + (["--timeout", a[0]] if a else []))
+
+
+@verb("wait-for", "<field>=<value> [timeout]", "poll the bar until that field decodes to that value")
+def _wait_for(ctx, a):
+    where(a, 1, "<field>=<value> [timeout]")
+    ctx.client(["read", "--wait-for", a[0]] + (["--timeout", a[1]] if len(a) > 1 else []))
+
+
+@verb("assert", "<field> <op> <value>", "read the bar and compare (a failure stops the test)")
+def _assert(ctx, a):
+    where(a, 3, "<field> <op> <value>")
+    field, op, want = a[0], valid_op(a[1]), a[2]
+    doc = ctx.bar()
+    if not doc:
+        ctx.note(f"would assert {field} {op} {want} (dry run: not read)")
+        return
+    got = doc.get("fields", {}).get(field, doc.get(field))
+    if got is None:
+        raise Fail(f"assert {field} {op} {want}: the decode has no field '{field}'")
+    if not compare(got, op, want):
+        raise Fail(f"assert failed: {field} {op} {want} (got {got!r})")
+    ctx.note(f"ok assert {field} {op} {want}")
+
+
+@verb("shot", "[label]", "screenshot (prints the PNG path; read it to see the screen)")
+def _shot(ctx, a):
+    ctx.client(["shot"] + (["--name", a[0]] if a else []))
+
+
+@verb("record", "[seconds]", "record the screen to a clip")
+def _record(ctx, a):
+    ctx.client(["record"] + (["--seconds", a[0]] if a else []))
+
+
+@verb("addon", "<install|dump>", "install the test addon, or print its SavedVariables dump")
+def _addon(ctx, a):
+    where(a, 1, "<install|dump>")
+    ctx.client(["addon", a[0]])
+
+
+@verb("client-logs", "[--grep RE] [--lines N]", "the client's own logs")
+def _client_logs(ctx, a):
+    ctx.client(["logs"] + a)
+
+
+@verb("exec", "<cmd...>", "run a command inside the client container")
+def _exec(ctx, a):
+    where(a, 1, "<cmd...>")
+    ctx.client(["exec", " ".join(a)])
+
+
+@verb("db", "<sql>", "run one SQL statement against the slice's DB (quote it)")
+def _db(ctx, a):
+    where(a, 1, "<sql>")
+    ctx.stack(["db", ctx.slice, a[0]])
+
+
+@verb("assert-db", "<sql> <op> <value>", "assert the first cell of an SQL result - the addon-free proof")
+def _assert_db(ctx, a):
+    where(a, 3, "<sql> <op> <value>")
+    valid_op(a[1])
+    out = ctx.stack(["db", ctx.slice, a[0]], capture=True)
+    if out is None:
+        ctx.note(f"would assert db({a[0]}) {a[1]} {a[2]} (dry run: not run)")
+        return
+    cell = None
+    for line in out.splitlines():
+        if not line.strip():
+            continue
+        cell = line.split("\t")[0].strip()
+        break
+    if cell is None:
+        raise Fail(f"assert-db: no rows for {a[0]!r}")
+    if not compare(cell, a[1], a[2]):
+        raise Fail(f"assert-db failed: {a[0]!r} -> {cell!r} {a[1]} {a[2]}")
+    ctx.note(f"ok assert-db {a[0]!r} -> {cell} {a[1]} {a[2]}")
+
+
+@verb("server-log", "<regex> [lines]", "grep the slice's worldserver Server.log (no tail -f)")
+def _server_log(ctx, a):
+    where(a, 1, "<regex> [lines]")
+    n = int(a[1]) if len(a) > 1 else 20
+    path = ctx.server_log()
+    if not path.exists():
+        raise Fail(f"no server log at {path} (is the slice up?)")
+    hits = [ln for ln in path.read_text(errors="replace").splitlines() if re.search(a[0], ln)]
+    for ln in hits[-n:]:
+        print(ln, flush=True)
+    ctx.note(f"server-log: {len(hits)} match(es) for {a[0]!r}")
+
+
+@verb("assert-log", "<regex> <op> <n>", "count matches in the slice's Server.log and compare")
+def _assert_log(ctx, a):
+    where(a, 3, "<regex> <op> <n>")
+    valid_op(a[1])
+    path = ctx.server_log()
+    if not path.exists():
+        raise Fail(f"no server log at {path} (is the slice up?)")
+    n = sum(1 for ln in path.read_text(errors="replace").splitlines() if re.search(a[0], ln))
+    if not compare(n, a[1], a[2]):
+        raise Fail(f"assert-log failed: {a[0]!r} matched {n} line(s), wanted {a[1]} {a[2]}")
+    ctx.note(f"ok assert-log {a[0]!r} -> {n} {a[1]} {a[2]}")
+
+
+@verb("sleep", "<seconds>", "wait on the host (the client keeps running)")
+def _sleep(ctx, a):
+    where(a, 1, "<seconds>")
+    ctx.host_sleep(float(a[0]))
+
+
+@verb("spot", "<name> <x> <y> [button]", "record a pixel for the rest of this run (add it to spots.txt to keep)")
+def _spot(ctx, a):
+    where(a, 3, "<name> <x> <y> [button]")
+    ctx.spots[a[0]] = {"x": int(float(a[1])), "y": int(float(a[2])),
+                       "button": a[3] if len(a) > 3 else "left", "doc": "recorded in this run"}
+    ctx.note(f"spot @{a[0]} = {int(float(a[1]))},{int(float(a[2]))}")
+
+
+@verb("action", "<name> [args...]", "run another action file (composition) with these arguments")
+def _action(ctx, a):
+    where(a, 1, "<name> [args...]")
+    run_file(ctx, action_path(ctx.actions_dir, a[0]), a[1:], depth=ctx.depth + 1)
+
+
+@verb("test", "<name> [args...]", "run another test file (composition) with these arguments")
+def _test(ctx, a):
+    where(a, 1, "<name> [args...]")
+    run_file(ctx, action_path(ctx.tests_dir, a[0]), a[1:], depth=ctx.depth + 1)
+
+
+def dispatch(ctx: Ctx, tokens: list[str], args: list[str], depth: int) -> None:
+    name = tokens[0]
+    v = vget(name)
+    if depth > 8:
+        raise Fail(f"action nesting is too deep at {name!r} (a cycle?)")
+    ctx.depth = depth
+    if v is not None:
+        v["fn"](ctx, substitute(tokens[1:], args))
+        return
+    # Not a verb: a bare action name, which is the normal form of a line in a test - the test reads
+    # `character-select Amelia`, not `action character-select Amelia`.  The rest of the line is the
+    # action's arguments, so `$1` inside it is what was written here.
+    path = ctx.actions_dir / f"{name}.txt"
+    if path.exists():
+        run_file(ctx, path, substitute(tokens[1:], args), depth=depth + 1)
+        return
+    verbs = ", ".join(x["name"] for x in VERBS)
+    raise Fail(f"unknown verb or action {name!r} - verbs: {verbs}; "
+               f"actions: {', '.join(p.stem for p in sorted(ctx.actions_dir.glob('*.txt'))) or '(none)'}")
+
+
+# ------------------------------------------------------------------------------------------------
+# files
+# ------------------------------------------------------------------------------------------------
+def action_path(directory: Path, name: str) -> Path:
+    """`character-select` -> actions/character-select.txt (also accepts a name that already has it)."""
+    if (directory / name).exists():
+        return directory / name
+    for ext in (".txt", ".test"):
+        if (directory / f"{name}{ext}").exists():
+            return directory / f"{name}{ext}"
+    raise Fail(f"no such file: {directory / name} (or .txt/.test beside it)")
+
+
+def read_lines(path: Path) -> list[str]:
+    if not path.exists():
+        raise Fail(f"no such file: {path}")
+    out = []
+    for raw in path.read_text().splitlines():
+        try:
+            toks = shlex.split(raw, comments=True)
+        except ValueError as exc:
+            raise Fail(f"{path}: cannot parse {raw!r}: {exc}")
+        if toks:
+            out.append(raw)
+    return out
+
+
+def doc_of(path: Path) -> str:
+    """The leading comment block of an action/test, stripped of `#` - what --list and --ops show."""
+    lines = []
+    for raw in path.read_text().splitlines():
+        s = raw.strip()
+        if s.startswith("#"):
+            lines.append(s[1:].strip())
+        elif s:
+            break
+    return " ".join(lines)
+
+
+def run_file(ctx: Ctx, path: Path, args: list[str], depth: int = 0) -> None:
+    for raw in read_lines(path):
+        tokens = shlex.split(raw, comments=True)
+        if not tokens:
+            continue
+        try:
+            dispatch(ctx, tokens, args, depth)
+        except Fail as exc:
+            raise Fail(f"{path.name}:{raw.strip()}\n      {exc}")
+
+
+# ------------------------------------------------------------------------------------------------
+# discovery: what this DSL can do, as data (client.sh --ops forwards it; the TS layer reads it)
+# ------------------------------------------------------------------------------------------------
+def inventory() -> dict:
+    def files(directory: Path, ext: str) -> list[dict]:
+        out = []
+        if directory.exists():
+            for p in sorted(directory.glob(f"*{ext}")):
+                out.append({"name": p.stem, "path": str(p.relative_to(ROOT)),
+                            "doc": doc_of(p), "lines": len(read_lines(p))})
+        return out
+
+    return {
+        "program": "client-actions.py",
+        "verbs": [{"name": v["name"], "args": v["args"], "summary": v["summary"]} for v in VERBS],
+        "actions": files(ACTIONS, ".txt"),
+        "tests": files(TESTS, ".test"),
+        "spots": [{"name": n, "x": s["x"], "y": s["y"], "button": s["button"], "doc": s["doc"]}
+                  for n, s in sorted(load_spots(SPOTS).items())],
+        "licence_rows": load_rows(LICENCE_ROWS),
+        "tables": {"spots": str(SPOTS.relative_to(ROOT)), "licence_rows": str(LICENCE_ROWS.relative_to(ROOT))},
+    }
+
+
+# ------------------------------------------------------------------------------------------------
+# selftest: the parser, the tables and the expansion, with no docker and no slice
+# ------------------------------------------------------------------------------------------------
+def selftest() -> int:
+    fails: list[str] = []
+    sandbox = Path(tempfile.mkdtemp(prefix="client-actions-selftest."))
+    (sandbox / "tools/client-testing/actions").mkdir(parents=True)
+    (sandbox / "tools/client-testing/tests").mkdir(parents=True)
+    (sandbox / "tools/client-testing/spots.txt").write_text(
+        "# name     x    y    button   # doc\n"
+        "realm-row   648  186  left     # the realm list row\n"
+        "mailbox     190  145  right    # the mailbox gobject\n")
+    (sandbox / "tools/client-testing/licence-rows.txt").write_text(
+        "# name   row\nKath     1\nAmelia   2\n")
+    (sandbox / "tools/client-testing/actions/character-select.txt").write_text(
+        "# args: <row|name> - the licence picker row to land on\n"
+        "list-pick $1\n"
+        "action realm-select\n")
+    (sandbox / "tools/client-testing/actions/realm-select.txt").write_text(
+        "click @realm-row\n"
+        "click @realm-row\n"
+        'type "ok"   # the doc comment must not reach the command\n'
+        "click @realm-row right\n")
+    (sandbox / "tools/client-testing/tests/enters-world.test").write_text(
+        "# enters-world - the login flow\n"
+        "launch\n"
+        "character-select Amelia\n"
+        "wait-bar 30\n")
+
+    def plan(lines: list[str], args: list[str]) -> list[list[str]]:
+        """Expand and return the argv of every command, without the script's own path (so a case reads
+        as ["<slice>", "<op>", ...] and the expectation does not depend on where the sandbox is)."""
+        ctx = Ctx(slice="selftest", dry_run=True, quiet=True, root=sandbox)
+        for raw in lines:
+            run_file(ctx, sandbox / "tools/client-testing/tests" / raw, args) if raw.endswith(".test") \
+                else dispatch(ctx, shlex.split(raw, comments=True), args, 0)
+        return [[a.replace(str(sandbox) + "/", "") for a in argv] for argv in ctx.trace]
+
+    def expect(got, want, what):
+        if got != want:
+            fails.append(f"{what}\n      got:  {got}\n      want: {want}")
+
+    # the test file, end to end: launch, the action it names (with its argument), the bar wait, the
+    # assert and the shot - the whole recorded login flow, in order
+    expect(plan(["enters-world.test"], []), [
+        ["client.sh", "selftest", "launch"],
+        ["client.sh", "selftest", "key", "Down"],
+        ["client.sh", "selftest", "key", "Return"],
+        ["client.sh", "selftest", "click", "648", "186", "left"],
+        ["client.sh", "selftest", "click", "648", "186", "left"],
+        ["client.sh", "selftest", "type", "ok"],
+        ["client.sh", "selftest", "click", "648", "186", "right"],
+        ["client.sh", "selftest", "read", "--wait-for", "version=1", "--timeout", "30"],
+    ], "the seeded login flow expands to the recorded taps and clicks")
+
+    # the raw verbs, the tables and the error paths
+    expect(plan(["click @mailbox"], []), [["client.sh", "selftest", "click", "190", "145", "right"]],
+           "a spot brings its recorded button")
+    expect(plan(["click @mailbox left"], []), [["client.sh", "selftest", "click", "190", "145", "left"]],
+           "an explicit button overrides the spot's")
+    expect(plan(["click 10 20"], []), [["client.sh", "selftest", "click", "10", "20", "left"]],
+           "a pixel pair clicks left by default")
+    expect(plan(["move @mailbox"], []), [["client.sh", "selftest", "move", "190", "145"]], "move takes a spot")
+    expect(plan(["key shift+i"], []), [["client.sh", "selftest", "key", "shift+i"]], "a chord stays one chord")
+    expect(plan(["key a b"], []), [["client.sh", "selftest", "key", "a", "b"]],
+           "two keys are two taps in one call (client.sh's own rule)")
+    expect(plan(['type "/wth ui select MailFrame"'], []),
+           [["client.sh", "selftest", "type", "/wth ui select MailFrame"]], "a quoted text is one command")
+    expect(plan(["list-pick Kath"], []), [["client.sh", "selftest", "key", "Return"]],
+           "list-pick resolves a recorded name to its row")
+    expect(plan(["list-pick 2"], []), [["client.sh", "selftest", "key", "Down"], ["client.sh", "selftest", "key", "Return"]],
+           "list-pick counts Down from the top")
+    expect(plan(["action realm-select"], []), [
+        ["client.sh", "selftest", "click", "648", "186", "left"],
+        ["client.sh", "selftest", "click", "648", "186", "left"],
+        ["client.sh", "selftest", "type", "ok"],
+        ["client.sh", "selftest", "click", "648", "186", "right"],
+    ], "`action` composes another file, whose own lines are traced")
+    expect(plan(["spot tmp 5 6 right", "click @tmp"], []),
+           [["client.sh", "selftest", "click", "5", "6", "right"]], "a spot defined in the run is usable at once")
+    expect(plan(['assert-db "SELECT 1" == 1'], []), [["stack.sh", "db", "selftest", "SELECT 1"]],
+           "assert-db runs its query (the comparison is a dry-run pass)")
+    expect(plan(["sleep 2"], []), [["sleep", "2.0"]], "sleep is a host step")
+
+    def must_fail(line: str, needle: str) -> None:
+        try:
+            plan([line], [])
+        except Fail as exc:
+            if needle not in str(exc):
+                fails.append(f"{line!r} failed with the wrong message: {exc}")
+            return
+        fails.append(f"{line!r} should have failed ({needle})")
+
+    must_fail("fly 3", "unknown verb")
+    must_fail("click @nowhere", "unknown spot")
+    must_fail("list-pick Nobody", "neither a row number nor a recorded name")
+    must_fail("key", "needs <chord...>")
+    must_fail("wait-for", "needs <field>=<value>")
+    must_fail("assert ui_sel_enabled = 1", "unknown operator")
+    must_fail("action realm-select $1", "referenced but only")   # the argument check, not the action
+    must_fail("no-such-action", "unknown verb or action")
+
+    # the inventory the tool devices read: every verb documented, the tables and the files present
+    inv = inventory()
+    if not inv["verbs"] or any(not v["summary"] for v in inv["verbs"]):
+        fails.append("inventory: a verb has no summary (it is what the tool devices show)")
+    if {a["name"] for a in inv["actions"]} < {"character-select", "realm-select"}:
+        fails.append("inventory: the seeded actions are missing from --schema")
+    if {t["name"] for t in inv["tests"]} < {"enters-world"}:
+        fails.append("inventory: the seeded tests are missing from --schema")
+    if not os.environ.get("CLIENT_ACTIONS_SELFTEST_KEEP"):
+        for p in sorted(sandbox.rglob("*"), reverse=True):
+            p.unlink() if p.is_file() else p.rmdir()
+        sandbox.rmdir()
+
+    for f in fails:
+        print("FAIL:", f, file=sys.stderr)
+    print("selftest:", "ok" if not fails else f"{len(fails)} failure(s)")
+    return 0 if not fails else 1
+
+
+# ------------------------------------------------------------------------------------------------
+def main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(prog="client-actions.py", add_help=True)
+    ap.add_argument("--slice", default="")
+    ap.add_argument("--dry-run", action="store_true", help="print the commands instead of running them")
+    ap.add_argument("--quiet", action="store_true", help="only the commands' own output")
+    ap.add_argument("--list", action="store_true", help="list the actions and tests")
+    ap.add_argument("--schema", action="store_true", help="this DSL as JSON (what client.sh --ops forwards)")
+    ap.add_argument("--selftest", action="store_true")
+    ap.add_argument("mode", nargs="?", default="")
+    ap.add_argument("name", nargs="?", default="")
+    ap.add_argument("args", nargs="*")
+    opts, extra = ap.parse_known_args(argv)
+    opts.args += extra
+
+    if opts.selftest:
+        return selftest()
+    if opts.schema:
+        print(json.dumps(inventory(), indent=2))
+        return 0
+    if opts.list or not opts.mode:
+        inv = inventory()
+        print("actions (./client.sh <slice> client-actions <name> [args]):")
+        for a in inv["actions"]:
+            print(f"  {a['name']:<24} {a['doc']}")
+        print("tests (./client.sh <slice> run-test <name>):")
+        for t in inv["tests"]:
+            print(f"  {t['name']:<24} {t['doc']}")
+        print("verbs (one per line inside an action or test):")
+        for v in inv["verbs"]:
+            print(f"  {v['name']:<12} {v['args']:<34} {v['summary']}")
+        print("\nspots (recorded pixels, spots.txt):")
+        for s in inv["spots"]:
+            print(f"  @{s['name']:<16} {s['x']:>5},{s['y']:<5} {s['button']:<6} {s['doc']}")
+        return 0
+
+    if opts.mode not in ("action", "test"):
+        print(f"error: mode must be action|test (got {opts.mode!r})", file=sys.stderr)
+        return 2
+    if not opts.slice:
+        print("error: --slice is required (or run me through ./client.sh <slice> ...)", file=sys.stderr)
+        return 2
+    if opts.mode == "action":
+        directory = ACTIONS
+    else:
+        directory = TESTS
+    try:
+        path = action_path(directory, opts.name)
+    except Fail as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+
+    ctx = Ctx(slice=opts.slice, dry_run=opts.dry_run, quiet=opts.quiet)
+    print(f"=== {opts.mode} {opts.name}"
+          + (f" {' '.join(shlex.quote(a) for a in opts.args)}" if opts.args else "")
+          + f" (slice {opts.slice}{', dry run' if opts.dry_run else ''}) ===")
+    try:
+        run_file(ctx, path, opts.args)
+    except Fail as exc:
+        print(f"\nFAIL {opts.name}: {exc}", file=sys.stderr)
+        return 1
+    print(f"\nok {opts.mode} {opts.name}: {len(ctx.trace)} command(s)")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except Fail as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        sys.exit(1)

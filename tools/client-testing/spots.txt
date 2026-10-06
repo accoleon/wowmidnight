@@ -1,0 +1,12 @@
+# The recorded pixels client tests point at (tools/client-testing/client-actions.py -> `@name`).
+#
+# A spot is a MEASUREMENT, not a fact.  The client's output is fixed (1280x720, undecorated, at 0,0 -
+# `client.sh`'s geometry gate refuses a capture from anything else), so a *UI* pixel is stable across
+# slices and sessions, and that is exactly why it is worth recording once.  A pixel that addresses
+# the WORLD (a mailbox gobject, a corpse, a herb) moves with the character: it belongs here only when
+# the test also puts the character where it was when the number was taken, and it must be re-measured
+# when that anchor changes - a stale spot clicks something else, silently.
+#
+# name        x     y    button   # what it is, and where the number came from
+realm-row     648   186  left     # Realm Selection: the realm list row (slice346-warbound, 2026-10-06)
+realm-okay    741   568  left     # Realm Selection: the Okay button (same run)

@@ -323,6 +323,21 @@ historical record in `docs/history/framework-log.md`, under *Moved out of docs/d
 The verbs (`status`, `up|down|restart`, `launch [--no-harness]`, `enter-world`, `shot`, `record`,
 `read [--wait-for NAME=VALUE]`, `key|type`, `click|move|button`, `logs`, `addon install|dump`,
 `evidence`, `exec`) are in `skill://wow-client-slice`.
+`client.sh` holds that list **once** (`CLIENT_OPS`): `--help` prints it, `--ops` publishes it as JSON
+with the client-action DSL's inventory, and the `wow_client` tool device builds its parameter enum
+from `--ops` - so the device cannot drift from the script it drives (it used to keep its own copy and
+did: the DSL's ops were unreachable until someone edited TypeScript).  `tools/client-testing/tests/`
+checks that table against the dispatch arms and the DSL tables in `./check.sh`.
+
+**The recorded client-action DSL (item 347)** turns a hand-driven flow into a named, re-runnable
+thing: `tools/client-testing/actions/*.txt` and `tests/*.test` hold one verb per line
+(`click`, `key`, `type`, `move`, `button`, `wait`, `wait-bar`, `assert`, `shot`, `spot`, `focus`,
+`exec`, ...), `spots.txt`/`licence-rows.txt` the measured pixels and row indices, and
+`./client.sh <slice> client-actions <name>` (one action) or `run-test <name>` (a whole
+`launch -> character-select -> enter-world` login; ``--dry-run`` prints the commands with no stack)
+run them.  The numbers in those tables are **measurements with their provenance in a `# reads:`
+header**, not guesses: a wrong one is fixed by re-measuring on a live client, and an unrecorded
+coordinate raises rather than resolving to the screen's top edge.
 Screenshots and clips land in `client-evidence/`, which goes with the stack on `stack.sh rm` (2026-10-01:
 nothing is archived — copy out or commit what you must keep, see *Layout*); the 126 GB reflinked tree and
 the prefix are deleted. The addon's on-screen readout (`/wth overlay`,
@@ -332,17 +347,17 @@ the prefix are deleted. The addon's on-screen readout (`/wth overlay`,
 ### Reading state out of the client: the encoded pixel bar (item 243)
 
 `./client.sh <slice> read` answers "what does the *client* think right now?" from pixels instead of
-logs. `Modules/Screen.lua` paints a **static, one-row bar of 30 one-pixel textures at the window's
+logs. `Modules/Screen.lua` paints a **static, one-row bar of 36 one-pixel textures at the window's
 top-left corner**, each cell a `(R,G,B)` triple: three magic cells, version + field count, a rolling
 sequence, a checksum, then one cell per field packed as `(value_hi, value_lo, field_id)`. The reader
 crops only that box and decodes it:
 
-    ./client.sh <slice> read                  # JSON: sequence, checksum_ok, and the 24 fields
+    ./client.sh <slice> read                  # JSON: sequence, checksum_ok, and the 30 fields
     ./client.sh <slice> read --raw            # keep the PPM instead
     grim -g "$(python3 tools/client-testing/read-state.py --box)" -t ppm - \
         | python3 tools/client-testing/read-state.py     # the same loop by hand
 
-Why a bar and not a screenshot: `grim` copies 30x1 pixels (a region capture - no PNG encoder, no
+Why a bar and not a screenshot: `grim` copies 36x1 pixels (a region capture - no PNG encoder, no
 `docker cp` of a frame), PPM is a header plus raw RGB so there is **no channel-order ambiguity**, and
 the magic cells make the read *self-checking* - a channel swap, a scaled bar or a torn paint is
 reported as a bad capture rather than decoded into plausible numbers. The affine convention
@@ -351,6 +366,9 @@ reported as a bad capture rather than decoded into plausible numbers. The affine
 supply is written as **field id 0** and skipped, so the bar's geometry never depends on the client's
 API surface. The crop has exactly one definition - `read-state.py`'s `BAR_BOX`, which `client.sh`
 imports for its `grim -g` - so the Lua encoder, the capture box and the decoder cannot drift apart.
+The bar also carries the **aiming** group (ids 25-30, item 347): the screen rect, `IsEnabled` and
+mouse focus of the frame `/wth ui` selected, which is how a driver aims a click at a protected
+control and knows in advance whether the click can do anything (`skill://wow-client-slice`).
 
 Two properties the two halves must keep, both learned by a check failing:
 * **one cell = one screen pixel whatever the UI scale is** - the bar sets `ignoreParentScale` and a

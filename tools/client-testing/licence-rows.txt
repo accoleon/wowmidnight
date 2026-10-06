@@ -1,0 +1,12 @@
+# The game-account ("licence") picker's rows, in the order the client draws them for battle.net
+# account 1 - the keyboard half of what spots.txt records for the pointer.  `list-pick <name>` presses
+# Down until that row is highlighted and then Return.
+#
+# Measured 2026-10-06 (slice346-warbound): the SECOND row is the account directory `1#2` (Amelia's),
+# the first is `1#1`.  The picker's *highlighted* default was not stable between launches - which is
+# why the row is recorded and selected explicitly instead of assumed, and why `enter-world.test` names
+# the row it lands on.
+#
+# name   row
+Rayna    1
+Amelia   2

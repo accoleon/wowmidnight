@@ -1,0 +1,11 @@
+# character-select - land on a game account and get through the Realm Selection dialog.
+#
+# args: <row|name> - the licence-picker row to land on.  A name is resolved through
+# tools/client-testing/licence-rows.txt, so `character-select Amelia` reads as itself.
+#
+# Measured end to end on slice346-warbound (2026-10-06): the licence picker needed Down + Return for
+# the second account, and the second account then got a Realm Selection dialog.  `list-pick` is the
+# semantic verb for the first half; the dialog is its own file because it is also what a
+# `wow_client op=launch` that skipped the picker would need.
+list-pick $1
+action realm-select

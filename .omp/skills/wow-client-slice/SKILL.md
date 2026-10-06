@@ -104,6 +104,45 @@ or take the oracle in world.
 * `etc/sway/config`: sway 1.10 needs `@60Hz`, not `mode 1280x720@60`; floating + borderless keeps the surface stable.
 * Requirements + failure modes (the NVIDIA GBM backend via `GBM_BACKENDS_PATH`, `client-inputd`'s capability hold, `keyinject`'s real evdev keymap): `docs/dev-stacks.md` -> *Client slice*.
 
+## Drive it by name: the recorded client-action DSL (item 347)
+
+Hand-driving a login is a dozen ops, two of them raw pixels somebody found by trial.  The recorded
+form lives in `tools/client-testing/` and is run through `client.sh`:
+
+```bash
+./client.sh <name> client-actions                 # --list the actions and tests, with their spots
+./client.sh <name> client-actions character-select Amelia   # one recorded action
+./client.sh <name> run-test enters-world --dry-run # print the client.sh commands, no stack needed
+./client.sh <name> run-test enters-world          # launch -> character-select Amelia -> enter-world
+                                                  # -> wait-bar 30 -> assert checksum_ok -> shot
+```
+
+* One line = one verb.  The first word is a verb - `launch`, `enter-world`, `key`, `type`,
+  `list-pick`, `move`/`click`/`button`, `read`/`wait-bar`/`wait-for`/`assert`, `db`/`assert-db`,
+  `server-log`/`assert-log`, `shot`/`record`, `addon`, `exec`, `sleep`, `spot` - or the name of an
+  action/test, which is expanded inline.  `client-actions --list` prints all of them with their
+  arguments; `--dry-run` checks an edit with no client at all.
+* **The verdict verbs are the point** - they turn "it looked right" into an exit code, and each one
+  fails the test with the line's number: `wait-bar [timeout]` (the item-243 bar answers at all ⇒ the
+  client is in world *and* the addon is loaded), `wait-for <field>=<value>` (poll one decoded field,
+  e.g. a frame's `ui_sel_enabled`), `assert <field> <op> <value>` (compare a field now), and the
+  **addon-free** pair `assert-db <sql> <op> <value>` / `assert-log <regex> <op> <n>` - a test can pin
+  the *server* side too (`db <sql>` runs one statement against the slice's DB).  Prefer them to
+  `sleep`, which only ever makes a run slower and never fails a broken one.
+* `spot <name> <x> <y> [button]` records a pixel for the rest of the run (`/wth ui info` or
+  `/wth mail where` is how you find it); adding the line to `spots.txt` makes it permanent.
+* Tables are data and they are checked in: `spots.txt` (a named pixel + which button),
+  `licence-rows.txt` (character-select row index -> licence name), `actions/*.txt`, `tests/*.test`.
+* **Every number in them is a measurement, never a guess.**  A coordinate is a fact about a screen
+  somebody looked at; if one is wrong, the fix is a fresh measurement on a live client (and a
+  `y=0`/`?` row raises instead of clicking the top edge).  Each file's `# reads:` header records where
+  its numbers came from - keep it true, and report "recorded X, measured Y" rather than editing a
+  table mid-slice (`tools/**` is not a slice's to write).
+* The `wow_client` device builds its op enum *and* this DSL's vocabulary from `./client.sh --ops`, so
+  a table edit is enough for the model to see it; `./check.sh` runs
+  `tools/client-testing/tests/selftest.sh` (the toolbox's own selftests, the tables', and the
+  op-table-vs-dispatch-arm contract).
+
 ## Readiness: do NOT trust the client's Logs
 
 Most `Logs/*.log` stay **0 bytes** while the client runs - only `gx.log`, `Hotfix.log`, `cpu.log` are
@@ -169,3 +208,35 @@ harness's own `/wth queue` locator, which prints their names and screen-space re
 label in one screenshot - the drawn text alone cannot tell `NONE` from `DAMAGER`. A throwaway server-side
 override of the per-member `Roles`/flag bytes (one byte per seat) pinned the byte -> string map.
 `tools/client-testing/addons/WowTestHarness/README.md` documents the dump's JSON schema.
+
+## Aiming at a protected frame (item 347): read it, then click it
+
+The seat pointer works (item 328), so "click the control" is a real option - what was missing was
+knowing *where* the control is and whether a click can do anything.  Both are now one read:
+
+```bash
+./client.sh <name> type '/wth ui select <frame name>'   # or /wth ui mouse: follow GetMouseFocus()
+./client.sh <name> read                                 # -> ui_sel_x, ui_sel_y, ui_sel_w, ui_sel_h, ui_sel_enabled, ui_sel_hover
+./client.sh <name> move <cx> <cy>                       # cx = x + w/2, cy = y + h/2
+./client.sh <name> read --wait-for ui_sel_hover=1 --timeout 20   # the pointer is over it, now
+./client.sh <name> click <cx> <cy>
+```
+
+* The rect is already in the pixels `move`/`click` take, through the ONE UI->screen conversion
+  (`WTH.ScreenRect`), and it falls back to `Region:GetBoundsRect()` when `GetLeft`/`GetTop` are nil -
+  which is every mail frame (they are anchored point-to-point).  `factor=?` or absent cells mean the
+  conversion could not be read: **do not click then** (a 6.7%-out click lands on the neighbouring
+  row - the bug `lfg-rect-selftest.lua` pins).
+* `ui_sel_enabled=0` explains a click that "did nothing" with no server-side mystery: item 346's Send
+  button was disabled because the compose frame had no recipient.
+* Find the frame first: `/wth ui find mail`, `/wth ui walk MailFrame 3`, `/wth ui info`.  A pin does
+  not survive `/reload`; with no pin the group describes whatever is under the cursor.
+* A mailbox opens only by interacting with the gameobject: right-click the pixel `/wth mail scan on`
+  + a pointer sweep + `/wth mail where` reports (`mailbox=yes`).  `ShowUIPanel(MailFrame)` leaves the
+  packet with no mailbox guid, and `MailHandler.cpp:72`'s `CanOpenMailBox` drops it silently.
+* An addon-created macro is **tainted** - its first restricted call is blocked and the popup names the
+  addon - even though `MACRO <n>` *is* a valid binding action a hardware key press executes
+  (`SetBinding("F9","MACRO 121")` + `key F9` runs the body, measured on slice346-warbound).  The
+  untried route is the client's own file, written while the client is stopped:
+  `WTF/Account/<ACCT>/<realm>/<char>/macros-cache.txt` (`VER 3 <id> "<name>" "<icon>"`, body lines,
+  `END`) plus `bind <KEY> MACRO <n>` in `bindings-cache.wtf`.

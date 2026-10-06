@@ -4,22 +4,11 @@
 # See docs/dev-stacks.md -> "Client slice" for the whole picture, and `./stack.sh new <name>
 # --with-client` to create a stack that has one.
 #
-#   ./client.sh <slice> status
-#   ./client.sh <slice> up | down | restart
-#   ./client.sh <slice> launch [--portal HOST] [--account EMAIL:PASS] [--wait SECS] [--no-wait] [--no-harness]
-#   ./client.sh <slice> shot  [--name LABEL] [--force]
-#   ./client.sh <slice> record [--seconds N] [--fps N] [--force]
-#   ./client.sh <slice> key <chord...>
-#   ./client.sh <slice> type <text...>
-#   ./client.sh <slice> click <x> <y> [left|middle|right]
-#   ./client.sh <slice> move <x> <y>
-#   ./client.sh <slice> button <left|middle|right> <press|release>
-#   ./client.sh <slice> enter-world [--wait SECS]
-#   ./client.sh <slice> read [--raw] [--force] [--wait-for NAME=VALUE] [--timeout SECS]   # decode the addon's encoded state bar (item 243)
-#   ./client.sh <slice> logs [--which aurora|connection|general|client|launcher|all] [--grep RE] [--lines N]
-#   ./client.sh <slice> addon install | dump
-#   ./client.sh <slice> evidence <label> [--grep RE]
-#   ./client.sh <slice> exec <command...>
+# The ops are `CLIENT_OPS` below - ONE table on purpose.  `./client.sh --help` prints it, `./client.sh
+# --ops` prints it as JSON (with the client-action DSL's vocabulary and its actions/tests/spots
+# attached), and the `wow_client` tool device reads that JSON at load instead of keeping a second copy
+# of the list - which it used to, and drifted.  `./client.sh <slice> client-actions <name> [args]` and
+# `./client.sh <slice> run-test <name>` run the recorded action DSL (tools/client-testing/).
 #
 # The client is a container (wow-<slice>-client) with ONE display path: a *container-local, X-free*
 # sway running the headless backend only - agent-only, with no window anywhere and no host compositor
@@ -56,10 +45,77 @@ CLIENT_LIB="$ROOT/tools/stack/lib.sh"
 # shellcheck source=tools/stack/lib.sh
 source "$CLIENT_LIB"
 
-usage() { usage_from 3 "${BASH_SOURCE[0]}"; }
+# The op vocabulary: ONE table (`op|args|summary`), the source for --help, for --ops and for the tool
+# device's parameter enum.  A new op needs an arm in the dispatch below as well - tool-load's
+# selftest diffs the two, so a table entry with no arm (or an arm with no entry) fails a guard
+# instead of going quietly undocumented.
+CLIENT_OPS=(
+    "status||container, portal, tree, geometry, seat, inputd, sockets, screen"
+    "up||start the client container"
+    "down||stop the client container"
+    "restart||restart the client container"
+    "launch|[--portal HOST] [--account EMAIL:PASS] [--wait SECS] [--no-wait] [--no-harness]|start the launcher (auto-login) and wait until the client holds the world socket"
+    "enter-world|[--wait SECS]|press Return and wait until the character is in world (characters.online)"
+    "shot|[--name LABEL] [--force]|screenshot the client area; prints the PNG path (read it to see the screen)"
+    "record|[--seconds N] [--fps N] [--force]|record a clip; prints the mp4 path"
+    "read|[--raw] [--force] [--wait-for NAME=VALUE] [--timeout SECS]|decode the addon's encoded state bar (item 243) into one JSON line"
+    "key|<chord...>|tap a key or chord through keyinject (key shift+i is a chord, key a b is two taps)"
+    "type|<text...>|type text (opens the chat box around it, so an in-game /wth command can be run)"
+    "click|<x> <y> [left, middle, right]|warp the seat pointer to a pixel and send the button"
+    "move|<x> <y>|warp the seat pointer to a pixel"
+    "button|<left, middle, right> <press, release>|send a bare button event at the current position"
+    "client-actions|<name> [args...]|run one recorded client action (tools/client-testing/actions; --list shows them)"
+    "run-test|<name> [args...]|run a .test file of client actions line by line (tools/client-testing/tests)"
+    "addon|[install, dump]|install the test addon into this slice's client tree, or print its SavedVariables dump"
+    "logs|[--which aurora,connection,general,client,launcher,all] [--grep RE] [--lines N]|read the client's own logs"
+    "evidence|<label> [--grep RE]|one file: screenshot + the matched log lines + where the server-side answers live"
+    "exec|<command...>|run a command inside the client container"
+)
+
+usage() {
+    printf "drive a slice stack's headless game client (docs/dev-stacks.md -> Client slice)\n\n"
+    printf '  ./client.sh <slice> <op> [args...]\n\n'
+    local rec op cargs summary
+    for rec in "${CLIENT_OPS[@]}"; do
+        IFS='|' read -r op cargs summary <<< "$rec"
+        printf '  %-15s %-52s %s\n' "$op" "$cargs" "$summary"
+    done
+    printf '\n'
+    usage_from 3 "${BASH_SOURCE[0]}"     # the prose in this file's header, below the table
+}
+
+# ops_json - the whole surface as JSON: this table, plus the client-action DSL's vocabulary, actions,
+# tests and recorded spots (client-actions.py --schema).  A consumer (the wow_client tool device)
+# reads THIS instead of re-listing the ops, so a new op or action is reachable without a second edit.
+ops_json() {
+    python3 - "$ROOT" "${CLIENT_OPS[@]}" <<'PY'
+import json, subprocess, sys
+
+root, rows = sys.argv[1], sys.argv[2:]
+ops = []
+for row in rows:
+    parts = (row.split("|", 2) + ["", ""])[:3]
+    ops.append({"op": parts[0], "args": parts[1], "summary": parts[2]})
+
+dsl = None
+try:
+    run = subprocess.run(
+        [sys.executable, f"{root}/tools/client-testing/client-actions.py", "--schema"],
+        capture_output=True, text=True, check=True)
+    dsl = json.loads(run.stdout)
+except Exception as exc:                                  # a consumer must still get the ops
+    dsl = {"error": f"{type(exc).__name__}: {exc}"}
+
+dsl.pop("program", None)
+print(json.dumps({"program": "client.sh", "ops": ops, "dsl": dsl}, indent=2))
+PY
+}
 
 slice="${1:-}"; shift || true
-case "$slice" in ""|-h|--help|help) usage; exit 0;; esac
+case "$slice" in
+    ""|-h|--help|help) usage; exit 0 ;;
+    --ops|ops)         ops_json; exit 0 ;;
+esac
 ENVF="$(env_file "$slice")"
 [ -f "$ENVF" ] || die "no slice '$slice' (./stack.sh list)"
 CONTAINER="wow-$slice-client"
@@ -932,6 +988,23 @@ button)
     esac
     pointer_seq "frame" "button $pbtn $pstate" "frame"
     printf 'button %s %s\n' "$pname" "$paction"
+    ;;
+
+client-actions)
+    # One recorded action (tools/client-testing/actions/<name>.txt).  The DSL's own runner does the
+    # arithmetic a recording should not: `--list` shows the actions, the verbs and the recorded spots,
+    # and `--dry-run` prints the client.sh commands a file would issue without touching the stack.
+    shift || true
+    [ $# -gt 0 ] || die "usage: client.sh <slice> client-actions <name> [args...]   (--list shows them)"
+    exec python3 "$ROOT/tools/client-testing/client-actions.py" --slice "$slice" action "$@"
+    ;;
+
+run-test)
+    # One .test file (tools/client-testing/tests/<name>.test), line by line: each line is a client
+    # action or an assertion, and the first failure stops it with a non-zero exit.
+    shift || true
+    [ $# -gt 0 ] || die "usage: client.sh <slice> run-test <name> [args...] [--dry-run]"
+    exec python3 "$ROOT/tools/client-testing/client-actions.py" --slice "$slice" test "$@"
     ;;
 
 exec)

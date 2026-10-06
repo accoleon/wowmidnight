@@ -19,13 +19,17 @@ WowTestHarnessDB = {
 }
 ```
 
+This addon is the **read** half (`/wth ...` + the state bar); the **drive** half is the recorded
+client-action DSL - `./client.sh <slice> client-actions --list`, one verb per line, in
+`tools/client-testing/{actions,tests}/` (`skill://wow-client-slice`, `docs/dev-stacks.md`).
+
 ## Install / enable
 
 `./client.sh <slice> addon install` copies the addon in —
 `cp -a tools/client-testing/addons/. <files>/Interface/AddOns/`. Required layout there:
 
 ```
-_retail_/Interface/AddOns/WowTestHarness/{WowTestHarness.toc, Core.lua, Modules/LFG.lua, Modules/Overlay.lua, Modules/Screen.lua, README.md (not loaded)}
+`_retail_/Interface/AddOns/WowTestHarness/{WowTestHarness.toc, Core.lua, Modules/{LFG,Overlay,Screen,UIFrame,Mail}.lua, README.md (not loaded)}`
 ```
 
 Directory, `.toc` and SavedVariables names are all `WowTestHarness`; the client writes
@@ -48,6 +52,11 @@ client's AddOns list (a fresh copy is on by default); `/wth status` proves it is
 | `/wth bar` / `/wth bar on\|off` | toggle the encoded state bar (`Modules/Screen.lua`, item 243); on from login |
 | `/wth bar once` | paint one frame now and print its cells as hex plus the fields this client could not supply |
 | `/wth bar rate <sec>` / `/wth bar info` | refresh interval (0 = only on demand) / geometry, UI scale and the last frame's gaps |
+| `/wth ui mouse\|select <name>\|clear` | the frame group (`Modules/UIFrame.lua`, item 347): follow `GetMouseFocus()` / pin a widget by its `_G` name / drop the pin. The bar's `ui_sel_*` cells then describe that frame - its rect in the pixels `client.sh click` takes, `IsEnabled`, mouse focus |
+| `/wth ui info` | the selected frame's fact line: type, text, checked/enabled/shown/protected, screen rect + centre, and the UI->screen factor it converted with |
+| `/wth ui find <substr>` / `/wth ui walk <name> [n]` | `_G` widget names containing a substring, with their fact lines / a breadth-first walk of one frame's children (default 3 levels) |
+| `/wth mail scan on\|off` / `/wth mail mark` | the mailbox locator (`Modules/Mail.lua`, item 347): one sample per tooltip change while the pointer sweeps / record one now |
+| `/wth mail where` / `/wth mail open` / `/wth mail clear` | print + persist the samples / record one and report whether `MailFrame` is visible / drop them |
 | `/wth` / `/wth help` | list commands |
 
 `/wth dump` is what `client.sh <slice> addon dump` types before `/reload`.
@@ -84,6 +93,7 @@ Top level:
 | `events` | record[] | event captures, newest last, cap 400 |
 | `probes` | record[] | login/entering-world/manual probes, cap 30 |
 | `notes` | string[] | schema/role-mapping self-documentation |
+| `mailSamples` | record[] | `/wth mail` samples, cap 64: `{why, at, cursor:{x,y}, pixel:{x,y}\|null, tip, mailbox, mailFrame, focus}` |
 
 `timestamp` = `{unix, serverTime?, uptime, date}` (`date` `"YYYY-MM-DD HH:MM:SS"`, `uptime`
 `GetTime()`, `serverTime` `GetServerTime()`).
@@ -168,7 +178,7 @@ The client call chain mirrored by `Blizzard_GroupFinder`'s `LFGDungeonReadyPopup
 ## The encoded state bar (`Modules/Screen.lua`, roadmap item 243)
 
 The addon's second output path: instead of SavedVariables (which the client only writes on
-logout/reload), it **paints** twenty-four fields into a static, one-row bar of 30 one-pixel textures at the
+logout/reload), it **paints** thirty fields into a static, one-row bar of 36 one-pixel textures at the
 window's top-left corner, and the compositor's own grabber reads it back:
 
 ```
@@ -189,6 +199,21 @@ mask from `GetLFGRoles()`, the popup's **drawn** "Your Role:" label (1 Tank / 2 
 the assertion that the client draws the role the server sent), the 40 s proposal countdown, and the
 party's LFG id.
 
+Ids 25-30 add the **aiming** group (roadmap item 347): the screen rect of the frame the
+`/wth ui` command selected (or of whatever holds the mouse focus), its `IsEnabled`, and whether it is
+the frame under the pointer.  The frame is the module's choice, not the reader's, so the six values
+are one snapshot taken per paint (`WTH.UIFrame.Sample()`), and a frame with no geometry, no
+`IsEnabled`, or an unreadable UI->screen factor simply writes **nothing** for that cell - an absent
+coordinate, never one 6.7% out (`WTH.PixelRect` refuses that conversion).  The loop it exists for:
+
+```
+./client.sh <slice> type '/wth ui select <frame name>'      # pin it (or /wth ui clear + move the pointer)
+./client.sh <slice> read                                    # the whole decode; ui_sel_* carries x,y,w,h
+./client.sh <slice> move <cx> <cy>                          # cx = x + w/2, cy = y + h/2
+./client.sh <slice> read --wait-for ui_sel_hover=1 --timeout 20          # the pointer is over it, now
+./client.sh <slice> click <cx> <cy>                         # and only now is the click aimed
+```
+
 Rules the encoder keeps:
 
 * a field the client cannot supply is written as **field id 0** and skipped by the decoder, so the
@@ -200,6 +225,39 @@ Rules the encoder keeps:
   write the file every frame).
 
 Read it with `./client.sh <slice> read` (see `docs/dev-stacks.md` → Client slice).
+
+## Aiming at a protected frame, and the mailbox (roadmap item 347)
+
+Four rounds of the warbound-mail acceptance (item 346) never produced a `CMSG_SEND_MAIL`, and the
+cause was never the server.  The driver could not *aim*.  Three measured facts:
+
+* **`GetLeft`/`GetTop` are nil on the mail frames** - they are anchored point-to-point, so the old
+  conversion reported "no geometry" for exactly the frames the acceptance needs.
+  `WTH.ScreenRect` falls back to `Region:GetBoundsRect()` (`left, bottom, width, height`, bottom-up)
+  and y-flips it, and it refuses to convert at all when the UI->screen factor is unreadable: a
+  coordinate is either right or absent.
+* **A protected button can be disabled without looking it.**  Whether a click *can* work is a
+  different question from where the button is, which is why `ui_sel_enabled` and `ui_sel_hover` sit
+  beside the rect - `click` is only worth issuing once `enabled=1` has been read back.
+* **`ShowUIPanel(MailFrame)` is not a mailbox.**  `MailHandler.cpp:72` is
+  `if (!CanOpenMailBox(sendMail.Info.Mailbox)) return;`, and the packet's `Mailbox` guid only comes
+  from a real interaction with a mailbox gameobject, so the frame has to be opened by right-clicking
+  that object: `./client.sh <slice> click <x> <y> right` on a pixel `/wth mail` reported.
+
+`Modules/Mail.lua` finds that pixel.  The client has no "where is a mailbox" API, so the module
+polls the tooltip the object raises under the cursor (`GameTooltipTextLeft1..4`), keeps one sample per
+change (the cursor in UI and in pixel space, the tip text, `MailFrame:IsVisible()`) and stores them in
+the journal (`mailSamples`, read with `./client.sh <slice> addon dump`).  `/wth mail scan on` + a
+pointer sweep + `/wth mail where` leaves a map of what is where, with `mailbox=yes` marking the
+object to right-click.
+
+**Driving a protected action is a different problem from reading one.**  A macro *created by* an
+addon is tainted: the popup names the addon and the first restricted call is blocked, even though a
+hardware key press does execute the macro (`MACRO <n>` is a real binding action - `SetBinding("F9",
+"MACRO 121")` + `key F9` runs the body, measured on slice346-warbound).  The untried route is the
+client's own file: `WTF/Account/<ACCT>/<realm>/<char>/macros-cache.txt` (`VER 3 <id> "<name>"
+"<icon>"`, then the body lines, then `END`) plus `bind <KEY> MACRO <n>` in `bindings-cache.wtf`,
+written while the client is stopped.
 
 ## Robustness notes
 

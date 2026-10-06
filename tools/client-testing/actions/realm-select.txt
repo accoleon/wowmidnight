@@ -1,0 +1,10 @@
+# realm-select - the Realm Selection dialog.
+#
+# args: none.
+#
+# Measured on slice346-warbound (2026-10-06): the row was clicked TWICE - the first click selects it
+# in the list, the second enters - and then Okay.  Both clicks are kept verbatim: this file is a
+# recording, not an inference, and "one of them must be redundant" is not a measurement.
+click @realm-row
+click @realm-row
+click @realm-okay

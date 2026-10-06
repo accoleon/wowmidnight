@@ -41,6 +41,7 @@ fi
 SH_ALL=(
     tools/build/tests/selftest.sh
     tools/bot-config/tests/selftest.sh
+    tools/client-testing/tests/selftest.sh
     tools/roadmap/tests/selftest.sh
     tools/sql-migration/tests/selftest.sh
     tools/stack/tests/selftest.sh
@@ -66,6 +67,7 @@ SH_ALL=(
 BUN_ALL=(
     .omp/tools/tests/wow_prune_slices.ts
     .omp/tools/tests/wow_update_third_party_cores.ts
+    .omp/tools/tests/wow_client_surface.ts
     .omp/hooks/tests/noise-guard.ts
     .omp/hooks/tests/stack-reaper.ts
     .omp/hooks/tests/wt-reaper.ts
@@ -76,6 +78,7 @@ BUN_ALL=(
 # slower suites (build, roadmap, sql-migration, stack readiness, guards-fixes) stay in the full run.
 SH_FAST=(
     tools/bot-config/tests/selftest.sh
+    tools/client-testing/tests/selftest.sh
     tools/stack/tests/rm-guard.sh
     tools/status/tests/selftest.sh
     tools/tdb-port/tests/selftest.sh
@@ -91,6 +94,7 @@ SH_FAST=(
 BUN_FAST=(
     .omp/tools/tests/wow_prune_slices.ts
     .omp/tools/tests/wow_update_third_party_cores.ts
+    .omp/tools/tests/wow_client_surface.ts
     .omp/hooks/tests/noise-guard.ts
     .omp/extensions/tests/roadmap.ts
     tools/traps/tests/registry.mjs
