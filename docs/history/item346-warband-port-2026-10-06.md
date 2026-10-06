@@ -61,7 +61,7 @@ byte-for-byte (`entry.Money = fields[fieldCount-1]`).
 |---|---|---|---|
 | 1 | character-selection extras | realmless list + `c.money` + `ProfessionIds` + the two regionwide packets/handler | **DELIVERED** — `slice/slice346-charsel` → `bots` `14deb3acf393`; evidence `docs/evidence/346-charsel/` + `docs/evidence/346-probe/` |
 | 2 | warband groups | auth tables + login statements + `WarbandGroups` in the enum + the `Favorites` default + `CMSG_SETUP_WARBAND_GROUPS` + the `Player::DeleteFromDB` member cleanup | **DELIVERED** — `slice/slice346-groups` → `bots` `d43edcb12053`; evidence `docs/evidence/346-groups/` |
-| 3 | account-wide warband bank | auth tables, DB layer, `Player` load/save + coinage, `BankHandler` account ops, `BankPackets` money, opcodes, `UpdateFields` `FlushBits`, the banker `npcflag` world row | **3a landed on `slice/slice346-bank-core` (4 commits, not integrated)** — tabs, item move and the relog round trip verified; the money opcodes are open (below); 3b (auto-deposit) not started |
+| 3 | account-wide warband bank | auth tables, DB layer, `Player` load/save + coinage, `BankHandler` account ops, `BankPackets` money, opcodes, `UpdateFields` `FlushBits`, the banker `npcflag` world row | **3a DELIVERED** — `slice/slice346-bank-core` → `bots` `c9d064379b56`; evidence `docs/evidence/346-bank/` (tabs, item move, relog, D1/D2, the gold round trip). 3b (auto-deposit) not started |
 | 4 | warband taxi mask | `warband_taxi_mask` (characters) + `CHAR_SEL/REP_WARBAND_TAXI_MASK` + `PLAYER_LOGIN_QUERY_LOAD_WARBAND_TAXI_MASK` + `PlayerTaxi::MergeAccountTaxiMask` + `TaxiHandler` persists (`:152-158,174-181`) | open |
 | 5 | warband alt-XP + warbound items | `GetWarbandMaxLevelCharCount` (`Player.h:3025,3593`, `Player.cpp:19255-19256`) + `CHAR_SEL_WARBAND_MAX_LEVEL_CHARS` + `KillRewarder.cpp:162-164` + `Player.cpp:15440-15443`; `Item::IsWarbandBound`/`ConvertToSoulbound`/`IsAccountBound` (`Item.cpp:1769-1792`, `Item.h:236-237`) + `MailHandler.cpp:166,218-220` + `TradeHandler.cpp:765-769` | open |
 | 6 | scene data plumbing | — | **DROPPED** (round 2) |
@@ -121,9 +121,9 @@ pre-creates one `ITEM_ACCOUNT_BANK_TAB_BAG` (208392) bag per purchased tab into 
 client receives them in the normal item update stream. There is **no dedicated SMSG** for bank contents
 and none exists in the fork.
 
-### Phase 3a — landed, not integrated
+### Phase 3a — landed and integrated
 
-Branch `slice/slice346-bank-core` (4 commits on `d43edcb120`, not yet integrated):
+Branch `slice/slice346-bank-core` (5 commits on `d43edcb120`, replayed onto `bots` `c9d064379b56`):
 
 * `596b6bec37` — the port: `sql/updates/auth/master/2026_10_06_02_auth_warband_bank.sql` (3 `CREATE TABLE
   IF NOT EXISTS`), `sql/updates/world/master/2026_10_06_01_world_warband_bank_npcflag.sql` (the verbatim
@@ -140,6 +140,8 @@ Branch `slice/slice346-bank-core` (4 commits on `d43edcb120`, not yet integrated
   by `CanStoreItem`/`CanBankItem`/`SwapItem` and the guild-bank/ItemHandler gates, and their `(uint16)`
   overload is what `IsAccountBankPos` delegates to.
 * `09d981cb24` — evidence: D1/D2 re-fired live (bag guid stable, no stale row) and the money popup driven.
+* `423b54f372` — evidence: the account-bank gold deposit/withdraw round trip verified end to end
+  (section 7 of `docs/evidence/346-bank/EVIDENCE.md`), and the two money opcodes proven on the wire.
 
 Verified end to end in the slice (evidence `docs/evidence/346-bank/`): the migrations apply through the
 real updater; the client reaches the world as **Chana** at *Kirsten Westmill &lt;Banker&gt;*, Trade
@@ -150,18 +152,18 @@ prompt; buying tab 1 writes `auth.account_bank_tab_settings (bnet 1, tabId 0, 'T
 `auth.account_bank_item` = `(1,0,0,34,1)` with `item_instance` guid 34 still present; after a relog the
 item is still in the bank.
 
-**Open — the money opcodes.** Acceptance step 4 (gold deposit/withdraw) does not work. The client's own
-popup was located and driven in both directions (Deposit -> "Amount to deposit:" -> the gold coin sets 1
--> Accept closes it; and Withdraw with the coinage pre-seeded to 10000) and nothing moved:
-`auth.account_bank_coinage` stayed 0 and `characters.money` stayed 190000000 — while the coinage *load*
-path is proven (pre-seeding the auth row and relogging renders "1 0 0" with Withdraw enabled). The two
-handlers are byte-identical to the port source, the opcodes are bound (`CMSG_ACCOUNT_BANK_DEPOSIT_MONEY`
-0x3D02E0, `CMSG_ACCOUNT_BANK_WITHDRAW_MONEY` 0x3D02E1), and every silent guard in them logs at
-`TC_LOG_DEBUG` — invisible at this stack's log level, so "a guard returned" and "the client never sent
-the packet" are still indistinguishable. Only remaining unverified piece: the packet `Read()` order
-(`Banker` then `Money`), which **two** forks agree on (`third-party-cores/stefalwow` and
-`third-party-cores/RoleplayCore`, the latter binding the same ids with the same `Read()`) but which
-nothing has checked against the 12.1.0.69933 client.
+**The money opcodes work** (session 3, `423b54f372`). Acceptance step 4 passes end to end and the packet
+`Read()` order (`Banker` then `Money`) is now verified against the 12.1.0.69933 client — the two forks
+only asserted it. Why the first two sessions saw nothing: the "Amount to deposit:" popup is **one edit box
+plus three coin icons**, and the icons are a *denomination selector*, not a value — clicking the gold coin
+only highlights the gold column, and an empty box makes the client send **no packet** at all. The working
+gesture is click `Deposit` → click into the box and *type* the amount (`client.sh exec keyinject type
+<digits>`, without the chat-opening Return that `client.sh type` wraps around the text) → `Accept`; with
+the gold column selected, `1` moves 1g (10,000 copper). Measured: `auth.account_bank_coinage` 0 → 10000 →
+0 with `characters.money` 190000000 → 189990000 → 190000000, plus a 0 → 100000000 → 0 cycle, the panel's
+own row following (`1 0 0` / `0` / `10,000 0 0`). The probes (an inbound-opcode logger plus the two parsed
+handler prints, ERROR-level because this stack runs `Logger.root=5`) were reverted — the integrated tree
+is probe-free.
 
 Also not fired: the auto-deposit path (3b) and `HandleSortAccountBankBags` (a stub in every tree).
 
@@ -193,11 +195,15 @@ surfaced):
    IF NOT EXISTS` for this reason. The tables were empty at the time of writing, and the promote guard
    reports a changed applied file as a hazard, so the fix (make it `IF NOT EXISTS`) is free at the next
    landing — do not edit it casually. The phase-3 auth file already uses `IF NOT EXISTS`.
-2. **Client-launch tax (reported by review, not independently verified here)**: the reflinked Wine prefix
-   reports Windows build 22000 and refuses to start until `CurrentBuild`/`CurrentBuildNumber` are set to
-   `26100` under both `HKLM\Software\Microsoft\Windows NT\CurrentVersion` and `…\Wow6432Node\…` in the
-   slice prefix's `system.reg` (~10-20 min per slice, uncommitted both times). Worth folding into the
-   client-prefix template or recording as a trap at land time.
+2. **Client-launch tax (hit for real in session 3, not just reported)**: the reflinked Wine prefix ends up
+   reporting Windows build 22000 (wine's `win11` default stamps over the template's 19045), and the
+   Burralis launcher then refuses with *"Unsupported (End of Service) Windows version: Microsoft Windows
+   11, 22000"* and closes in 10 s. Clearing it is registry-only: set `CurrentBuild`/`CurrentBuildNumber`
+   = `26100` plus `ProductName`/`DisplayVersion` on both `HKLM\Software\Microsoft\Windows NT\CurrentVersion`
+   and `…\Wow6432Node\…`, then `wineserver -k`. Session 3 did this with a slice-local, uncommitted
+   `client-state/fixwin.sh` and lost ~3 minutes; §7.6 of the evidence has the verbatim launcher message.
+   **Fold it into the client-prefix template or record it as a trap** — it costs every fresh slice
+   otherwise, and the fix script died with the reaped stack.
 3. **Do not "fix" `IsAccountBankPos(uint16)`**: in our tree it aliases `IsBankPos(pos >> 8, pos & 255)`, not
    the fork's `(bag, slot)`; its only reachable effect is in `TradeHandler.cpp:328/352`, which passes
    `(GetSlot(), GetBagSlot())` in that order. Preserve it.
