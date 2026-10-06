@@ -51,6 +51,11 @@
 #   ./stack.sh console <name>              attach the worldserver pty console
 #   ./stack.sh exec  <name> <cmd...>       docker exec inside the worldserver
 #   ./stack.sh db    <name> "<sql>"        mysql query against the stack's DB
+#   ./stack.sh db --batch <name> "<sql>"   the same as machine-readable rows (mysql -N -B: tab
+#                                          separated, no column header).  A caller that parses the
+#                                          result needs it: the default output's first line is the
+#                                          column header, so "the first cell" is the column NAME
+#                                          (client-actions.py's assert-db, 2026-10-06).
 #   ./stack.sh bots  <name>                the stack's online bots
 #   ./stack.sh up|down <name>              start/stop without destroying
 #   ./stack.sh rm    <name> [--keep-branch] [--keep-db] [--drop-branch] [--force]   tear down cleanly
@@ -935,8 +940,12 @@ cmd_exec() {
 }
 
 cmd_db() {
-    local name="$1"; shift; require_stack "$name"
-    dbq "wow-$name-db" -e "$*"
+    local batch="$1" name="$2"; shift 2; require_stack "$name"
+    # `--batch` is for a caller that parses the result (`client-actions.py`'s assert-db): without it
+    # mysql prints its column header first, so "the first cell" is the column NAME, not the value.
+    local opt=()
+    if [ "$batch" = 1 ]; then opt=(-N -B); fi
+    dbq "wow-$name-db" "${opt[@]}" -e "$*"
 }
 
 cmd_up()   { local n="$1"; require_stack "$n"; seed_client_machine_id "$n"; compose "$n" up -d >/dev/null; wait_healthy "$n"; wait_world_ready "$n"; }
@@ -1248,7 +1257,9 @@ case "${1:-}" in
     logs)     shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_logs "${1:?usage: stack.sh logs <name> [worldserver|db]}" "${2:-worldserver}" ;;
     console)  shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_console "${1:?usage: stack.sh console <name>}" ;;
     exec)     shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_exec "${1:?usage: stack.sh exec <name> <cmd...>}" "${@:2}" ;;
-    db)       shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_db "${1:?usage: stack.sh db <name> \"<sql>\"}" "${@:2}" ;;
+    db)       shift; batch=0
+              while :; do case "${1:-}" in --) shift ;; --batch) batch=1; shift ;; *) break ;; esac; done
+              cmd_db "$batch" "${1:?usage: stack.sh db [--batch] <name> \"<sql>\"}" "${@:2}" ;;
     up)       shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_up "${1:?usage: stack.sh up <name>}" ;;
     down)     shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_down "${1:?usage: stack.sh down <name>}" ;;
     client)   shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_client "$@" ;;

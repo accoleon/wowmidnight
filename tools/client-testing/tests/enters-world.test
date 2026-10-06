@@ -1,17 +1,23 @@
 # enters-world - be in the world, from a stopped client, and prove it.
 #
-# Measured end to end on slice 347-mail (2026-10-06, harness bf9aab8, `run-test enters-world` exit 0):
-# launcher -> the character list (this client draws NO licence picker and no realm dialog - it is a
-# clone of the current client-template; `tests/first-login.test` is the fresh-prefix flow) -> the
-# Rayna row -> Enter World.  The pixel facts live in the tables and in the actions this file names;
-# what is left here is the order.
+# Measured end to end on slice 347-mail (2026-10-06, `run-test enters-world` exit 0) and re-verified on
+# slice 347-verify: launcher -> the character list (this client draws NO licence picker and no realm
+# dialog - it is a clone of the current client-template; `tests/first-login.test` is the fresh-prefix
+# flow) -> Enter World.  The pixel facts live in the tables and in the actions this file names; what is
+# left here is the order.
+#
+# This file deliberately does NOT click a character row (it did until 2026-10-06): `launch` returns
+# when the client holds the world socket, and the Warband list is drawn after that, so a click issued
+# now is lost on a blank panel and the client enters its last-played default - the run exited 0 as
+# "in world: Chana is online" (slice 347-verify, 2026-10-06).  The claim here is "be in the world",
+# whoever the client had selected; `tests/character-pick.test` is the claim that the row click picks
+# Rayna, and it takes the server as its verdict.
 #
 # `wait-bar` is the readiness signal that needs no addon guesswork beyond the bar itself: the client's
 # pixel row only decodes once the client is in world *and* the test addon is loaded, and
 # `checksum_ok` is the bar's own promise that the capture was not torn or scaled.  A screenshot is
 # the human-readable half of the same claim.
 launch
-character-pick-rayna
 enter-world
 wait-bar 30
 assert checksum_ok == true

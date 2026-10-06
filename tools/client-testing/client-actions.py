@@ -30,6 +30,8 @@ one token:
     wait-for ui_sel_hover=1 20  # poll the client's pixel bar until a field reaches a value
     assert ui_sel_enabled == 1  # read the bar and compare; a failure stops the test (exit 1)
     assert-db "SELECT MAX(id) FROM mail" '>' 63   # server-side: the addon-free proof
+                                                  # `db`/`assert-db` run in `characters` (a query that
+                                                  # needs another schema says `USE world;` itself)
     assert-log 'sending mail to' '>' 0            # the slice's Server.log, counted
     action realm-select         # compose: run actions/realm-select.txt with no arguments
     $1, $2, ...                 # the arguments `client-actions`/`run-test` were given
@@ -38,6 +40,13 @@ Why the assertions are on the *server* where possible: a client-side read is a m
 client (the pixel bar is genuinely useful for aiming - `ui_sel_*`), but "the mail was sent" is a
 database row and the server log is the authority.  A test that proves a packet left is a `mail` row,
 never a screenshot.
+
+Two timing facts no verb can hide.  `launch` returns when the client holds its world socket, and the
+login screens are drawn after that: a click issued then lands on a blank panel and is silently lost,
+which is how `run-test enters-world` once exited 0 as the wrong character (347-verify, 2026-10-06).
+So a login-screen click is repeated after a bound wait (`actions/character-pick-rayna.txt`) and its
+verdict is a server row, because a highlight is invisible to everything but an eye.  In world, the
+bar is the readiness signal (`wait-bar`) and an assertion should name a field.
 
 Verification of THIS file is offline: `--dry-run` prints every command the file would issue (no
 docker, no slice), `--selftest` proves the parser, the tables and the expansion, and
@@ -63,6 +72,13 @@ ACTIONS = HERE / "actions"
 TESTS = HERE / "tests"
 SPOTS = HERE / "spots.txt"
 LICENCE_ROWS = HERE / "licence-rows.txt"
+
+# `stack.sh db` runs `mysql -e <sql>` with NO default database, so an unqualified table name dies with
+# "ERROR 1046 (3D000) No database selected" - measured on slice 347-verify (2026-10-06), where
+# `run-test mail-send` failed at its first `assert-db` and the server never saw the send.  The verbs
+# below therefore select a schema first, exactly as `wow_stack`'s db op does ("select one first").  A
+# statement that needs another schema says `USE world;` itself and wins, since statements run in order.
+DEFAULT_DB = "characters"
 
 LAYERS = ("client", "stack", "host")              # which tool a step runs: ./client.sh, ./stack.sh, us
 
@@ -256,6 +272,11 @@ def compare(left, op: str, right: str) -> bool:
 def where(args: list[str], n: int, usage: str) -> None:
     if len(args) < n:
         raise Fail(f"needs {usage}")
+
+
+def schema_sql(sql: str, database: str = DEFAULT_DB) -> str:
+    """Prefix a query with the schema to run it in (`stack.sh db` selects none; see DEFAULT_DB)."""
+    return f"USE `{database}`; {sql}"
 
 
 def valid_op(op: str) -> str:
@@ -457,17 +478,19 @@ def _exec(ctx, a):
     ctx.client(["exec", " ".join(a)])
 
 
-@verb("db", "<sql>", "run one SQL statement against the slice's DB (quote it)")
+@verb("db", "<sql>", "run SQL in the slice's `characters` DB (quote it; `USE <db>; ...` for another)")
 def _db(ctx, a):
     where(a, 1, "<sql>")
-    ctx.stack(["db", ctx.slice, a[0]])
+    ctx.stack(["db", ctx.slice, schema_sql(a[0])])
 
 
-@verb("assert-db", "<sql> <op> <value>", "assert the first cell of an SQL result - the addon-free proof")
+@verb("assert-db", "<sql> <op> <value>", "assert the first cell of an SQL result in `characters` - the addon-free proof")
 def _assert_db(ctx, a):
     where(a, 3, "<sql> <op> <value>")
     valid_op(a[1])
-    out = ctx.stack(["db", ctx.slice, a[0]], capture=True)
+    # `--batch` = mysql -N -B: without it the first line of the capture is the column header, and "the
+    # first cell" would be the column NAME (measured 2026-10-06, the live db container).
+    out = ctx.stack(["db", "--batch", ctx.slice, schema_sql(a[0])], capture=True)
     if out is None:
         ctx.note(f"would assert db({a[0]}) {a[1]} {a[2]} (dry run: not run)")
         return
@@ -711,8 +734,15 @@ def selftest() -> int:
     ], "`action` composes another file, whose own lines are traced")
     expect(plan(["spot tmp 5 6 right", "click @tmp"], []),
            [["client.sh", "selftest", "click", "5", "6", "right"]], "a spot defined in the run is usable at once")
-    expect(plan(['assert-db "SELECT 1" == 1'], []), [["stack.sh", "db", "selftest", "SELECT 1"]],
-           "assert-db runs its query (the comparison is a dry-run pass)")
+    # stack.sh's db op starts mysql with no default schema, so the verbs select one; a query that needs
+    # another schema says `USE <db>;` itself and wins (the statements run in order).  assert-db also
+    # asks for batch output, because mysql prints the column header before the value otherwise.
+    expect(plan(['assert-db "SELECT 1" == 1'], []),
+           [["stack.sh", "db", "--batch", "selftest", "USE `characters`; SELECT 1"]],
+           "assert-db runs its query in the characters schema (the comparison is a dry-run pass)")
+    expect(plan(['db "USE world; SELECT 1"'], []),
+           [["stack.sh", "db", "selftest", "USE `characters`; USE world; SELECT 1"]],
+           "a query can pick its own schema")
     expect(plan(["sleep 2"], []), [["sleep", "2.0"]], "sleep is a host step")
 
     def must_fail(line: str, needle: str) -> None:

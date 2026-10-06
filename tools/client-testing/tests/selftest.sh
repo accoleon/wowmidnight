@@ -45,21 +45,49 @@ out="$(python3 tools/client-testing/read-state.py --selftest 2>&1)"; rc=$?
 # spots.txt / licence-rows.txt / tests/enters-world.test are data: a typo in a table, or a test that
 # names a verb that does not exist, fails the moment a slice is in front of an agent - the worst
 # time.  The dry run expands the real files through the real tables and needs no stack.
+# What is checked is the *flow*, not a command count: a count breaks whenever the flow legitimately
+# changes (it did when the character-row click moved out of enters-world into the character-pick test,
+# 2026-10-06), while a missing verb is the defect this check exists for.
 if out="$(python3 tools/client-testing/client-actions.py --slice selftest --dry-run test enters-world 2>&1)"; then
-    n="$(printf '%s\n' "$out" | grep -c '^+ ')"
-    [ "$n" -ge 6 ] && note "run-test --dry-run expands the seeded test ($n commands, no stack)" \
-                   || bad "run-test --dry-run expanded to only $n command(s)"
+    missing=""
+    grep -qF -- "client.sh selftest launch" <<<"$out"                || missing="$missing launch"
+    grep -qF -- "client.sh selftest enter-world" <<<"$out"           || missing="$missing enter-world"
+    grep -qF -- "client.sh selftest read --wait-for version=1" <<<"$out" || missing="$missing wait-bar"
+    grep -qF -- "client.sh selftest shot" <<<"$out"                  || missing="$missing shot"
+    [ -z "$missing" ] && note "run-test --dry-run expands the login flow ($(printf '%s\n' "$out" | grep -c '^+ ') commands, no stack)" \
+                      || bad "enters-world's dry run lost:$missing"
 else
     bad "run-test --dry-run test enters-world"; printf '%s\n' "$out" | tail -10
+fi
+# The character pick is the flow whose click is a *request* the server has to confirm: the row must be
+# clicked twice (the Warband list is drawn after `launch` returns, so the first click can be lost), and
+# the verdict must be the batch-schema `assert-db` (`stack.sh db --batch`, or the capture's first line
+# is mysql's column header).
+if out="$(python3 tools/client-testing/client-actions.py --slice selftest --dry-run test character-pick 2>&1)"; then
+    missing=""
+    [ "$(printf '%s\n' "$out" | grep -c 'client.sh selftest click 1056 300 left')" -ge 2 ] \
+        || missing="$missing the row click twice"
+    # the batch capture (mysql -N -B) and the online-character query, as two facts: the trace quotes
+    # the SQL as one argument, so a single pattern across both would have to guess the quoting
+    grep -qF -- "stack.sh db --batch selftest" <<<"$out" || missing="$missing the batch capture"
+    grep -qF -- "SELECT name FROM characters WHERE online=1" <<<"$out" \
+        || missing="$missing the online-character verdict"
+    [ -z "$missing" ] && note "run-test --dry-run expands the character pick (row click x2 + the server's verdict)" \
+                      || bad "character-pick's dry run lost:$missing"
+else
+    bad "run-test --dry-run test character-pick"; printf '%s\n' "$out" | tail -10
 fi
 # The mail test is the one that carries quoted SQL and @spots, and the one whose clicks are a live
 # request: its *expansion* is checkable here (a typo in a table, a spot name or a quote is a failure
 # in front of a live client otherwise - the worst place, and the reason this file exists).
 if out="$(python3 tools/client-testing/client-actions.py --slice selftest --dry-run test mail-send 2>&1)"; then
     n="$(printf '%s\n' "$out" | grep -c '^+ ')"
-    grep -q "UPDATE characters SET position_x" <<<"$out" \
-        && note "run-test --dry-run expands mail-send ($n commands incl. its setup SQL, no stack)" \
-        || bad "mail-send's dry run lost the character-parking SQL"
+    missing=""
+    grep -q "UPDATE characters SET position_x" <<<"$out" || missing="$missing the character-parking SQL"
+    # ... and the character is confirmed with the server before a stranger could be mailed
+    grep -qF -- "SELECT name FROM characters WHERE online=1" <<<"$out" || missing="$missing its pre-mail character guard"
+    [ -z "$missing" ] && note "run-test --dry-run expands mail-send ($n commands incl. its setup SQL, no stack)" \
+                      || bad "mail-send's dry run lost:$missing"
 else
     bad "run-test --dry-run test mail-send"; printf '%s\n' "$out" | tail -10
 fi

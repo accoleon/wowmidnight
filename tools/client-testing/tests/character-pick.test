@@ -1,0 +1,16 @@
+# character-pick - the row click picks Rayna, and the SERVER says so.
+#
+# The Warband list is drawn after `launch` returns (see actions/character-pick-rayna.txt for the
+# measurement), so the action's click is a REQUEST; this file is its verdict, and the verdict is
+# addon-free: the worldserver itself reports which of the account's characters is online.
+#
+# Run it on a slice with no bots (`stack.sh new <name> --bots 0`) - "the online character" is one row
+# then - and on a clone of the template, because the row pixel in spots.txt is the template's list:
+# asserting the guid first makes a different list fail here instead of clicking at a stranger's row.
+assert-db "SELECT name FROM characters WHERE guid=8" == Rayna
+launch
+character-pick-rayna
+enter-world
+wait-bar 30
+assert-db "SELECT name FROM characters WHERE online=1" == Rayna
+shot character-pick

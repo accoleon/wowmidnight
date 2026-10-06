@@ -8,4 +8,16 @@
 # One action per character on purpose: the row pixel is per-character and only Rayna's is measured.
 # Add a sibling file for another row rather than guessing a y - and prefer this to `key Down`, which
 # on this list moves the selection off whatever the client had last played.
+#
+# The click cannot be the only one, and the first one cannot be trusted (slice 347-verify,
+# 2026-10-06): `launch` returns when the client holds the world socket (`client.sh`'s `wait_login`
+# polls :8185, one-second cadence) and the Warband list is drawn AFTER that, so a click issued the
+# instant launch returns lands on a still-blank panel and is silently lost - `run-test enters-world`
+# then exited 0 with "in world: Chana is online", the client's last-played default, not Rayna.  The
+# `sleep` is a bound, not a measurement; the second click is idempotent (the row is already
+# selected); and the *verdict* is the server's - a test that needs a specific character must follow
+# this action with `assert-db "SELECT name FROM characters WHERE online=1" == <that character>`.
+sleep 3
+click @char-list-rayna
+sleep 1
 click @char-list-rayna

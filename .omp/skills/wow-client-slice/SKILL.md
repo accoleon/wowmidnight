@@ -113,8 +113,10 @@ form lives in `tools/client-testing/` and is run through `client.sh`:
 ./client.sh <name> client-actions                 # --list the actions and tests, with their spots
 ./client.sh <name> client-actions character-pick-rayna      # one recorded action
 ./client.sh <name> run-test enters-world --dry-run # print the client.sh commands, no stack needed
-./client.sh <name> run-test enters-world          # launch -> character-pick-rayna -> enter-world
-                                                  # -> wait-bar 30 -> assert checksum_ok -> shot
+./client.sh <name> run-test enters-world          # launch -> enter-world -> wait-bar 30 -> assert
+                                                  # checksum_ok -> shot (no row click: see below)
+./client.sh <name> run-test character-pick        # ... and the row click picks Rayna - verdict is
+                                                  # the server's, `characters.online`, not a highlight
 ./client.sh <name> run-test mail-send             # that, plus a mailbox open and a real CMSG_SEND_MAIL
                                                   # (asserted in the slice's DB, not on screen)
 ```
@@ -126,6 +128,14 @@ separate actions/tests on purpose: `enters-world` is the template client's (char
 measured, 347-mail, where `character-select Amelia` logged in as Andra.  Check with a `shot` if a
 login behaves oddly; the numbers are in `spots.txt`/`licence-rows.txt`, each with its provenance.
 
+`launch` returns when the client holds its world socket, and **the login screens are drawn after
+that**: a click issued then lands on a blank Warband list and is silently lost (347-verify, 2026-10-06:
+`run-test enters-world` exited **0** as "in world: Chana is online" - the client's last-played default -
+instead of the Rayna row it had clicked).  So a click on a login screen is followed by a *bound* wait
+and repeated (`actions/character-pick-rayna.txt`), and its verdict is the **server's**
+(`assert-db "SELECT name FROM characters WHERE online=1" == Rayna`): the harness cannot see a
+highlight.  `enters-world` therefore claims only "be in the world", whoever the client had selected.
+
 * One line = one verb.  The first word is a verb - `launch`, `enter-world`, `key`, `type`,
   `list-pick`, `move`/`click`/`button`, `read`/`wait-bar`/`wait-for`/`assert`, `db`/`assert-db`,
   `server-log`/`assert-log`, `shot`/`record`, `addon`, `exec`, `sleep`, `spot` - or the name of an
@@ -136,8 +146,11 @@ login behaves oddly; the numbers are in `spots.txt`/`licence-rows.txt`, each wit
   client is in world *and* the addon is loaded), `wait-for <field>=<value>` (poll one decoded field,
   e.g. a frame's `ui_sel_enabled`), `assert <field> <op> <value>` (compare a field now), and the
   **addon-free** pair `assert-db <sql> <op> <value>` / `assert-log <regex> <op> <n>` - a test can pin
-  the *server* side too (`db <sql>` runs one statement against the slice's DB).  Prefer them to
-  `sleep`, which only ever makes a run slower and never fails a broken one.
+  the *server* side too (`db <sql>` runs SQL in the slice's `characters` DB - say `USE world; ...` for
+  another schema; `assert-db` reads it in batch form, `stack.sh db --batch`, because mysql prints its
+  column header first and that header *is* "the first cell").  Prefer them to `sleep`, which only ever
+  makes a run slower and never fails a broken one - the one honest exception is a wait for a screen the
+  harness cannot see (a login screen), and it belongs next to the click it protects.
 * `spot <name> <x> <y> [button]` records a pixel for the rest of the run (`/wth ui info` or
   `/wth mail where` is how you find it); adding the line to `spots.txt` makes it permanent.
 * Tables are data and they are checked in: `spots.txt` (a named pixel + which button),

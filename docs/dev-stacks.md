@@ -341,13 +341,26 @@ commands with no stack) run them.  The numbers in those tables are **measurement
 provenance in a `# reads:` header**, not guesses: a wrong one is fixed by re-measuring on a live
 client, and an unrecorded coordinate raises rather than resolving to the screen's top edge.
 
-Two rules the recorded flows encode, both measured on slice `347-mail` (2026-10-06, evidence
-`docs/evidence/347-mail/EVIDENCE.md` of its branch): which login flow a client shows is a property of
-its **prefix**, so `enters-world` (the template's: character list only) and `first-login` (a fresh
-prefix's: licence picker + realm dialog) are separate tests - the picker's `key Down` on a client that
-never draws it moves the *character* selection; and **a click is a request, not an action** - one in
-three-to-five was silently swallowed (nothing logged, the same command working later from the same
-state), so a test verifies the consequence (`assert-db`, a shot) instead of assuming it.
+Three rules the recorded flows encode, all measured 2026-10-06 (slice `347-mail`, evidence
+`docs/evidence/347-mail/EVIDENCE.md` of its branch, and slice `347-verify`): which login flow a client
+shows is a property of its **prefix**, so `enters-world` (the template's: character list only) and
+`first-login` (a fresh prefix's: licence picker + realm dialog) are separate tests - the picker's `key
+Down` on a client that never draws it moves the *character* selection; **a click is a request, not an
+action** - one in three-to-five was silently swallowed (nothing logged, the same command working later
+from the same state), so a test verifies the consequence (`assert-db`, a shot) instead of assuming it;
+and **the login screens are drawn after `launch` returns** - `launch`'s readiness is the client's world
+socket (`client.sh`'s `wait_login` polls :8185, one-second cadence), so a click issued then lands on a
+blank Warband list and is lost, which is how `run-test enters-world` exited **0** as the wrong
+character ("in world: Chana is online", the last-played default, instead of the row it clicked).  The
+row click now lives in `character-pick-rayna` (a bound `sleep`, then the click twice - idempotent) and
+its verdict is the server's, `assert-db ... characters.online`: the harness cannot see a highlight.
+
+Two hidden rules of `db`/`assert-db`, both fixed 2026-10-06: their SQL runs in `characters` (a query
+that needs another schema says `USE world;` itself, and wins), and `assert-db` captures through
+`stack.sh db --batch` (mysql `-N -B`).  Without the first, an unqualified table name dies with `ERROR
+1046 (3D000) No database selected` - the first live `mail-send` run never reached the server; without
+the second, the first line of the capture is mysql's *column header*, so "the first cell" is the column
+name, which is exactly what an assertion compares (measured against the live db container).
 Screenshots and clips land in `client-evidence/`, which goes with the stack on `stack.sh rm` (2026-10-01:
 nothing is archived — copy out or commit what you must keep, see *Layout*); the 126 GB reflinked tree and
 the prefix are deleted. The addon's on-screen readout (`/wth overlay`,
