@@ -600,4 +600,17 @@ Everything else — every date, measurement and trap — is the original text. E
   imports but not for tools (`omp://custom-tools.md`, *Discovery locations*). A module left in
   `tools/` would keep its own `xd://` device and defeat the merge — and, like any tool, would be
   auto-enabled into every unrestricted subagent session.
+- **A tool device that re-lists a CLI's ops rots; read the CLI's own surface.** `wow_client` opened
+  its description with a hand-written "Ops: status | up | down | …" and a free-string `op`, so the
+  copy could rot with nothing failing: at `bf9aab8` it named **15** ops while `client.sh` dispatched
+  **18** — item 328's `click`/`move`/`button` were in no place the model reads — and the
+  client-action DSL's ops reached the script without ever reaching the description. `client.sh` now
+  holds its list once (`CLIENT_OPS`, `op|args|summary`) and publishes it as JSON
+  (`./client.sh --ops`, with the DSL's vocabulary/actions/tests/spots attached); the device reads
+  *that* at load — walking up to four ancestors for the script, because a factory runs with its own
+  session's cwd and a slice agent's is `stacks/active/<name>/tree` (four levels down, no
+  `client.sh` in it) — and degrades to a plain-string `op` instead of inventing a list when the
+  script cannot answer. Enforced by `tools/client-testing/tests/selftest.sh` (every row is
+  `op|args|summary`, and the table and the dispatch arms are the same set in both directions) and
+  `.omp/tools/tests/wow_client_surface.ts` (the device is built from the real `--ops` output).
 
