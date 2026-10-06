@@ -572,7 +572,7 @@ launch)
     start_launcher
     if [ "$wait_s" = 0 ]; then info "not waiting (--no-wait); watch with: ./client.sh $slice logs --which general"; exit 0; fi
     log "Waiting up to ${wait_s}s for the character screen"
-    wait_login "$wait_s" || wr=$?
+    if wait_login "$wait_s"; then wr=0; else wr=$?; fi
     if [ "$wr" = 2 ]; then
         # A fresh slice's prefix carries the template's Windows build until wine's own prefix update
         # runs on the first start, which stamps win11/build 22000 over it - and the Burralis launcher
@@ -584,7 +584,7 @@ launch)
         rm -f "$LOGS"/*.log "$LOGS"/*.log.old
         start_launcher
         log "Waiting up to ${wait_s}s for the character screen (after the build stamp)"
-        wait_login "$wait_s" || wr=$?
+        if wait_login "$wait_s"; then wr=0; else wr=$?; fi
     fi
     if [ "$wr" = 0 ]; then
         info "logged in - the client holds a world socket (:8185), i.e. it is at the character list"
