@@ -19,6 +19,10 @@ when knows(19236) and self_level >= 10 and ready(19236) and in_combat and self_h
 when knows(17) and self_level >= 10 and ready(17) and not target_aura(17) and target_hp_pct <= 85 -> cast 17 party_member
 # step 3: 139 Renew
 when knows(139) and self_level >= 10 and ready(139) and not target_aura(139) and target_hp_pct <= 90 -> cast 139 party_member
+# step 3b (item 207): Power Word: Radiance - the AoE heal, 3+ party members at <= 80%.
+# (194509 is the spec's canonical AoE heal; a bot whose spellbook does not yet carry it - the
+# level-39 roster has Renew and Holy Nova but not Radiance - skips the rung on `knows`.)
+when knows(194509) and self_level >= 10 and ready(194509) and count(party_members, hp_pct <= 80) >= 3 and target_hp_pct <= 80 -> cast 194509 party_member
 # step 4: 2061 Flash Heal
 when knows(2061) and self_level >= 10 and ready(2061) and target_hp_pct <= 60 -> cast 2061 party_member
 # step 5: 21562 Power Word: Fortitude
