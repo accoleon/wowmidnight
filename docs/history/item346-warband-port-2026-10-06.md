@@ -352,6 +352,15 @@ Branch `slice/slice346-altxp` (`4c803349e9`, 8 files +56/-5, **no migration**), 
      `TryAutoDepositItem`/`GetItemsForBankAutoDeposit`/`PickAutoDepositTab` stay for the **account** path
      only — their `BankType::Character` arms are unused by design. Evidence
      `docs/evidence/346-bankreagent/`.
+     Integrated at `bots` `a4522d3e7840`. Two facts the round produced and that are worth keeping:
+     a tab bought through the client is written with `DepositFlags = BagSlotFlags::None`
+     (`BankHandler.cpp:240`), so `PriorityReagents` only ever arrives through
+     `CMSG_UPDATE_BANK_TAB_SETTINGS` (`Player.cpp:20749`) — the "reagent bank" is a *user-declared* tab.
+     Verified live: one tab with `depositFlags = 0` → the packet arrives and the server answers
+     `EQUIP_ERR_REAGENT_BANK_FULL` with nothing moved (the new filter is live). **Not proven**: a positive
+     deposit into a `PriorityReagents`-flagged tab — the client would not re-open the bank frame in that
+     round, because `SHIFT-I` cannot be delivered as a chord (the injector presses shift and `i`
+     separately, so the client sees a bare `i`).
 10. **A login-time proof does not need a teleport.** The headless client never completes a cross-map
    `.tele` (§4b), but a character can be *moved while offline* by SQL
    (`UPDATE characters.characters SET map=0, zone=1519, position_x=-8835.3, position_y=490.4,
