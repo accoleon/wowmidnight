@@ -4,10 +4,11 @@ import factory from "../wow_client.ts";
 /**
  * Selftest for the `wow_client` device's DISCOVERY - the part that must not become a copy again.
  *
- * The device used to carry its own op list, and it drifted: `client-actions`/`run-test` landed in
- * `client.sh` and were unreachable through the device until someone remembered to edit TypeScript.
- * Now the factory reads `./client.sh --ops` (the CLI's ONE table, plus the client-action DSL's
- * vocabulary/actions/tests/spots) and builds its description and its `op` enum from it.
+ * The device used to carry its own op list in its description, and that copy had already rotted: at
+ * `bf9aab8` it named 15 ops while `client.sh` dispatched 18 (the pointer ops `click`/`move`/`button`
+ * of item 328 were in no place the model reads).  Now the factory reads `./client.sh --ops` (the
+ * CLI's ONE table, plus the client-action DSL's vocabulary/actions/tests/spots) and builds its
+ * description and its `op` enum from it.
  *
  * This runs the REAL `client.sh --ops` (no docker, no slice - `--ops` only prints the table) and then
  * the factory, so a script that stops answering, a table row that loses its shape, or a device that

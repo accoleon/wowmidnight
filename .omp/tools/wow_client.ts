@@ -5,10 +5,11 @@ import type { CustomToolFactory } from "@oh-my-pi/pi-coding-agent";
  *
  * A thin, structured wrapper over ./client.sh - and the op list is NOT written here: the CLI prints
  * its own surface (`./client.sh --ops`), and this factory reads it at load to build the description
- * and the `op` enum.  The copy that used to live in this file drifted from the script (the DSL ops
- * `client-actions`/`run-test` landed in client.sh and were unreachable through the device until
- * someone remembered to edit TypeScript).  `client.sh --ops` also carries the client-action DSL's
- * vocabulary, its actions, its tests and the recorded pixels, so `wow_client` can name them:
+ * and the `op` enum.  The hand-written list this file used to carry had already rotted: at `bf9aab8`
+ * it named 15 ops while `client.sh` dispatched 18 (item 328's `click`/`move`/`button` were nowhere in
+ * the one place the model reads the vocabulary), and the client-action DSL's own ops reached the
+ * script without ever reaching it.  `client.sh --ops` also carries that DSL's vocabulary, its
+ * actions, its tests and the recorded pixels, so `wow_client` can name them:
  *
  *   wow_client op=run-test        args=["enters-world"]
  *   wow_client op=client-actions  args=["character-select", "Amelia"]
