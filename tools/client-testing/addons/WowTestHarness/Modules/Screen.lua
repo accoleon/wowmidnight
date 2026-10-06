@@ -4,6 +4,8 @@
 -- The addon half of the pixel bridge (roadmap item 243): a static, ONE-row bar of
 -- 30 one-pixel textures at the client window's top-left corner, whose colors are
 -- the state.  The loop the user specified is
+-- 36 cells since item 347 added the selected-frame group (ids 25-30: the frame's screen rect plus
+-- IsEnabled and mouse focus, so a driver can aim at a protected control and know if it is clickable).
 --
 --     addon paints the matrix  ->  grim -g "0,0 30x1" -t ppm  ->  read-state.py  ->  JSON
 --
@@ -35,10 +37,10 @@ local ADDON_NAME, WTH = ...
 local Screen = {}
 WTH.Screen = Screen
 
--- One row of 30 cells = 6 header + the 24 fields below.  Mirrors
+-- One row of 36 cells = 6 header + the 30 fields below.  Mirrors
 -- read-state.py's BAR_CELLS/BAR_ORIGIN; the decoder checks the magic and the
 -- declared field count, so a mismatch is reported as a bad bar, not as values.
-Screen.cells = 30
+Screen.cells = 36
 Screen.origin = { 0, 0 }
 
 local VERSION = 1
@@ -76,6 +78,19 @@ local FIELDS = {
 	{ 22, "lfg_role_drawn",    0,      1    },
 	{ 23, "lfg_seconds_left",  0,      1    },
 	{ 24, "lfg_dungeon_id",    0,      1    },
+	-- The selected-frame group (added for the 2026-10-06 mail hunt, roadmap item 347).  It answers the
+	-- two questions a headless driver has to ask before it can *aim* at a protected control: where is the
+	-- frame in the pixels `./client.sh move|click x y` takes, and is it enabled / under the cursor.  The
+	-- frame is the one Modules/UIFrame.lua selects (`/wth ui mouse|select <name>`), which is why these
+	-- six readers are a snapshot rather than six independent probes - Screen.Paint calls UIFrame.Sample()
+	-- once per frame and they read it.  A frame with no geometry, no IsEnabled, or no readable UI->screen
+	-- factor writes field id 0 here, never a 6.7%-out coordinate (`WTH.PixelRect` refuses that).
+	{ 25, "ui_sel_x",          0,      1    },
+	{ 26, "ui_sel_y",          0,      1    },
+	{ 27, "ui_sel_w",          0,      1    },
+	{ 28, "ui_sel_h",          0,      1    },
+	{ 29, "ui_sel_enabled",    0,      1    },
+	{ 30, "ui_sel_hover",      0,      1    },
 }
 Screen.fields = FIELDS
 
@@ -200,6 +215,15 @@ local function lfgState()
 	return 0
 end
 
+-- One value from the frame snapshot Modules/UIFrame.lua just took, or nil (field id 0) when the module
+-- is not loaded - the offline encoder selftest loads this file alone, and a missing frame probe must
+-- leave the geometry of the bar untouched rather than fail a paint.
+local function frameSample(name)
+	local UI = WTH.UIFrame
+	if type(UI) ~= "table" or type(UI.sample) ~= "table" then return nil end
+	return UI.sample[name]
+end
+
 Screen.Readers = {
 	health = function() return num(api("UnitHealth", "player")[1]) end,
 	health_max = function() return num(api("UnitHealthMax", "player")[1]) end,
@@ -262,6 +286,16 @@ Screen.Readers = {
 		return rem
 	end,
 	lfg_dungeon_id = function() return num(api("GetPartyLFGID")[1]) end,
+	-- The selected-frame group: one snapshot per paint (Screen.Paint calls UIFrame.Sample() below), so
+	-- these six readers are lookups, not six rect computations.  Guarded by the module check because
+	-- this file must also load under the offline encoder selftest, where UIFrame.lua is not loaded and
+	-- the fields must simply come through as id 0.
+	ui_sel_x = function() return frameSample("ui_sel_x") end,
+	ui_sel_y = function() return frameSample("ui_sel_y") end,
+	ui_sel_w = function() return frameSample("ui_sel_w") end,
+	ui_sel_h = function() return frameSample("ui_sel_h") end,
+	ui_sel_enabled = function() return frameSample("ui_sel_enabled") end,
+	ui_sel_hover = function() return frameSample("ui_sel_hover") end,
 }
 
 -------------------------------------------------------------------------------
@@ -331,6 +365,10 @@ end
 function Screen.Paint()
 	local f = ensureBar()
 	if not f then return nil end
+	-- The frame group (ids 25-30) is ONE probe per paint, not six: UIFrame.Sample() snapshots the
+	-- selected frame's rect and state into its own table and the six readers above just read it.
+	-- Guarded because this file also loads under the offline encoder selftest (no UIFrame there).
+	if type(WTH.UIFrame) == "table" and type(WTH.UIFrame.Sample) == "function" then pcall(WTH.UIFrame.Sample) end
 	local valueCells, unavailable = {}, {}
 	for i = 1, #FIELDS do
 		local id, name, offset, scale = FIELDS[i][1], FIELDS[i][2], FIELDS[i][3], FIELDS[i][4]

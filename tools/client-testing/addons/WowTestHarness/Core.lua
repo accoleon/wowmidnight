@@ -46,6 +46,9 @@ local state = {
 	session = {},
 	events = {},
 	probes = {},
+	-- The mailbox search (Modules/Mail.lua, item 347): a ring of tooltip/cursor samples, kept in the
+	-- journal rather than only in the chat frame because the driver reads them with `addon dump`.
+	mailSamples = {},
 	errors = {},
 	unavailableEvents = {},
 	unavailableApis = {},
@@ -408,6 +411,7 @@ function WTH.BuildDocument(generatedBy)
 		errors = WTH.Arr(state.errors, #state.errors),
 		events = WTH.Arr(state.events, #state.events),
 		probes = WTH.Arr(state.probes, #state.probes),
+		mailSamples = WTH.Arr(state.mailSamples, #state.mailSamples),
 		notes = WTH.Arr(NOTES, #NOTES),
 	}
 end
@@ -536,6 +540,135 @@ function WTH.IsWidget(obj)
 	if tv ~= "table" and tv ~= "userdata" then return false end
 	return type(obj.GetObjectType) == "function"
 end
+
+-------------------------------------------------------------------------------
+-- UI geometry -> screen pixels (ONE conversion)
+--
+-- `client.sh click|move` takes pixels of the compositor's output, the client lays its UI out in its
+-- own units, and the two are not equal - so every frame rect this harness reports goes through here.
+-- It was first written for `/wth queue` (measured in slice `leashverify`), and it is shared now that
+-- the frame probe (Modules/UIFrame.lua, item 347) reads rects the queue flow never touched; a second
+-- copy of this arithmetic is exactly what the 6.7% aiming error of 2026-09-29 was.
+-------------------------------------------------------------------------------
+
+-- A taint-safe positive number from an API getter: a 12.1 client value can be *secret*, and even
+-- comparing one throws once execution is tainted, so the test lives inside the pcall as well.
+local function positiveNumber(fn)
+	local ok, v = pcall(fn)
+	if not ok then return nil end
+	local ok2, good = pcall(function() return type(v) == "number" and v > 0 end)
+	if ok2 and good then return v end
+	return nil
+end
+WTH.PositiveNumber = positiveNumber
+
+-- The screen the client actually renders, which is what `client.sh click` addresses.
+-- **MEASURED TWICE, and the first order was wrong.** `GetScreenHeight()` is NOT the render here: on this
+-- project's headless client it returns 768 - UIParent's own size in UI units (`GetScreenWidth()`
+-- = 1365.333 = physical/0.9375, i.e. the UI space), so reading it first made the factor 1.0 and silently
+-- reproduced the original 6.7% error; `GetPhysicalScreenSize()` = 1280x720 IS the render. The cursor
+-- oracle in `/wth queue` is what caught it (`X(900,600)` -> the oracle claimed (960.0,640.0)). So the
+-- invariant is **physical / UIParent** - the same ratio `Screen.lua:pixelStep()` derives from
+-- `GetScreenWidth()` vs the physical width - and `GetScreenHeight()` is only the FALLBACK, for a client
+-- where the display API is unusable (under sway/Wayland it can name the host monitor; bar243b measured
+-- height -1 there, which `positiveNumber` rejects, so the fallback takes over).
+-- Returns factor, screen height, UIParent height, the source of the height (nil factor when unreadable).
+local function screenScale()
+	local uiH = select(2, pcall(function() return UIParent:GetHeight() end)) or 0
+	local sh = positiveNumber(function() return select(2, GetPhysicalScreenSize()) end)
+	local src = "GetPhysicalScreenSize()"
+	if not sh then
+		sh = positiveNumber(function() return GetScreenHeight() end)
+		src = "GetScreenHeight()"
+	end
+	local ok, factor = pcall(function() return sh / uiH end)
+	if ok then
+		local ok2, good = pcall(function() return type(factor) == "number" and factor > 0 end)
+		if ok2 and good then return factor, sh, uiH, src end
+	end
+	return nil, sh, uiH, nil
+end
+WTH.ScreenScale = screenScale
+
+-- The screen-space rect of a frame: x1, y1 (top), x2, y2 (bottom) plus the conversion factor used,
+-- or nil when it has no geometry. UI units -> the output pixels `client.sh click` takes. MEASURED 2026-09-29 (slice `leashverify`):
+-- this client lays UIParent out at 768 UI units while the output is 720 px tall, so the old
+-- `ui / uiScale()` (uiScale() = 1, so it divided by 1) reported every centre **6.7% too far right and
+-- down** - it named the Find Group button at (409,528) where `IsMouseOver()` was true at (383,495),
+-- exactly x0.9375 = 720/768, and a slice lost its join to that. The factor is the physical screen
+-- height over UIParent's, READ rather than assumed, and it is printed beside every coordinate so a
+-- driver can tell a real factor of 1 from an unreadable one. Verified on this headless setup, where the
+-- game window fills the output; a windowed client would need the factor re-measured.
+local function screenRect(f)
+	local ok, l, t, w, h = pcall(function() return f:GetLeft(), f:GetTop(), f:GetWidth(), f:GetHeight() end)
+	if not ok then l, t, w, h = nil, nil, nil, nil end
+	if not l or not t or not w or not h then
+		-- A frame anchored point-to-point answers nil to GetLeft/GetTop while Region:GetBoundsRect()
+		-- still returns left, bottom, width, height - the mail frames are exactly this shape (measured on
+		-- slice346-warbound, 2026-10-06: `GetLeft/GetTop/GetCenter` nil, `GetBoundsRect` = 27,188,83,42
+		-- for MailFrameTab1), which is why the aiming in that item's rounds never landed. `bottom` is
+		-- bottom-up from UIParent's bottom, so the top-down inset is bottom + height.
+		local ok2, bl, bb, bw, bh = pcall(function() return f:GetBoundsRect() end)
+		if ok2 and bl and bb and bw and bh then
+			l, t, w, h = bl, bb + bh, bw, bh
+		end
+	end
+	if not l or not t or not w or not h then return nil end
+	local factor, _screenH, uiH = screenScale()
+	local yTop = uiH - t
+	if not factor then
+		-- No screen size to convert with: report UI coordinates and say so, never a
+		-- clickable-looking number that is 6.7% out.
+		return l, yTop, l + w, yTop + h, nil
+	end
+	return l * factor, yTop * factor, (l + w) * factor, (yTop + h) * factor, factor
+end
+WTH.ScreenRect = screenRect
+
+-- The frame's rect in the pixels `./client.sh click|move x y` takes: x, y (top-left edge), w, h and
+-- the factor used, or nil when the frame has no geometry *or* the factor is unreadable.  A caller that
+-- must aim at the frame takes the nil case as "do not click" - that is the whole point of returning
+-- the factor rather than a coordinate that is 6.7% out.
+function WTH.PixelRect(f)
+	local x1, y1, x2, y2, factor = screenRect(f)
+	if not x1 or not factor then return nil end
+	return x1, y1, x2 - x1, y2 - y1, factor
+end
+
+-- UI units -> the pixels `client.sh move|click` takes, for a *point* rather than a frame - the
+-- cursor (`GetCursorPosition()` is UI units, bottom-up: see `/wth queue`'s cursor oracle).  Same
+-- factor as `screenRect`, so a driver can compare a cursor pixel with a frame rect directly.
+function WTH.UItoPixel(x, y)
+	local factor, _screenH, uiH = screenScale()
+	if not factor or type(x) ~= "number" or type(y) ~= "number" then return nil end
+	return x * factor, (uiH - y) * factor
+end
+
+-- One line describing a frame: name, type, text, checked/enabled/shown and the screen rect/centre.
+-- Every read is pcall-guarded (a FontString has no GetChecked, a Region no IsEnabled) so the line is
+-- best-effort rather than a crash, and the factor is always printed beside the coordinates.
+local function frameFact(f)
+	local name = (pcall(function() return f:GetName() end) and f:GetName()) or "?"
+	local kind = (pcall(function() return f:GetObjectType() end) and f:GetObjectType()) or "?"
+	local text = ""
+	local ok, t = pcall(function() return f:GetText() end)
+	if ok and type(t) == "string" then text = t end
+	local checked, enabled = "", ""
+	local okc, c = pcall(function() return f:GetChecked() end)
+	if okc then checked = tostring(c) end
+	local oke, e = pcall(function() return f:IsEnabled() end)
+	if oke then enabled = tostring(e) end
+	local shown = ""
+	local oks, sh = pcall(function() return f:IsShown() end)
+	if oks then shown = tostring(sh) end
+	local x1, y1, x2, y2, factor = screenRect(f)
+	if not x1 then return nil end
+	return string.format("%s [%s] text=%q checked=%s enabled=%s shown=%s screen=%d,%d-%d,%d  centre=%d,%d factor=%s",
+		name, kind, text, checked, enabled, shown, math.floor(x1), math.floor(y1), math.floor(x2), math.floor(y2),
+		math.floor((x1 + x2) / 2), math.floor((y1 + y2) / 2),
+		factor and string.format("%.4f", factor) or "?")
+end
+WTH.FrameFact = frameFact
 
 -- Depth-first dump of a frame: its own text, its regions (FontStrings and
 -- textures) and its children. `frames` collects flat frame records,
@@ -735,6 +868,7 @@ end)
 WTH.RegisterCommand("clear", "forget everything recorded so far", function()
 	state.events = {}
 	state.probes = {}
+	state.mailSamples = {}
 	state.errors = {}
 	state.seq = 0
 	state.dropped = 0

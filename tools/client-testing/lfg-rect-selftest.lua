@@ -16,6 +16,7 @@
 -- proved: `git show <rev>:…/LFG.lua > /tmp/old.lua; lua5.1 lfg-rect-selftest.lua /tmp/old.lua`
 
 local MODULE = (arg and arg[1]) or "tools/client-testing/addons/WowTestHarness/Modules/LFG.lua"
+local CORE = "tools/client-testing/addons/WowTestHarness/Core.lua"
 local printed, commands = {}, {}
 
 local function find(pat)
@@ -35,6 +36,23 @@ local function loadWith(opts)
 		Call = function() return { ok = false, error = "not present" } end,
 		AddUnavailableApi = function() end,
 	}
+	-- The conversion and the frame-fact line moved into Core.lua (roadmap item 347), so the stub loads
+	-- the real Core and borrows them back.  This file exists to pin the conversion that SHIPS: a copy of
+	-- it here would stop testing anything the day the two drifted, which is the failure this whole
+	-- harness is built to make impossible.
+	do
+		local C = {
+			Print = WTH.Print,
+			RegisterCommand = WTH.RegisterCommand,
+			AddHandler = WTH.AddHandler,
+			Call = WTH.Call,
+			AddUnavailableApi = WTH.AddUnavailableApi,
+		}
+		_G.SlashCmdList = {}   -- Core.lua assigns SlashCmdList["WOWTESTHARNESS"]
+		local core = assert(loadfile(CORE), "cannot load " .. CORE)
+		core("WowTestHarness", C)
+		WTH.ScreenScale, WTH.FrameFact = C.ScreenScale, C.FrameFact
+	end
 	_G.UIParent = { GetHeight = function() return 768 end }
 	_G.GetCursorPosition = function() return 409, 528 end -- the same UI units the rect is in
 	if opts.screenHeight then
@@ -63,6 +81,14 @@ local function loadWith(opts)
 		IsProtected = function() return false end,
 		GetScript = function() return nil end,
 	}
+	-- opts.boundsRect: the shape a mail frame has (measured 2026-10-06) - anchored point-to-point, so
+	-- there is no GetLeft/GetTop to read and Region:GetBoundsRect() is all the geometry there is.
+	if opts.boundsRect then
+		local b = opts.boundsRect
+		local button = _G.ScenarioQueueFrameFindGroupButton
+		button.GetLeft, button.GetTop = nil, nil
+		button.GetBoundsRect = function() return b[1], b[2], b[3], b[4] end
+	end
 	local chunk = assert(loadfile(MODULE))
 	chunk("WowTestHarness", WTH) -- the module takes (addonName, WTH) as varargs
 	assert(type(commands.queue) == "function", "the module did not register /wth queue")
@@ -144,6 +170,19 @@ check(find("factor=?") ~= nil, "an unreadable screen height says so", find("UI->
 check(
 	find("centre=409,528") ~= nil,
 	"and then prints UI coordinates - exactly the pair the measurement recorded as wrong",
+	find("ScenarioQueueFrameFindGroupButton")
+)
+
+-- case 5 (the mail-frame shape, item 347): a frame anchored point-to-point has NO GetLeft/GetTop, and
+-- Region:GetBoundsRect() is then the only geometry a probe can get - the shape every frame of the mail
+-- window has (2026-10-06, slice346-warbound: GetLeft/GetTop nil, GetBoundsRect working).  The SAME
+-- physical button, its GetBoundsRect rect being this stub's GetTop top edge minus the height
+-- (251 - 22 = 229), must convert to the same verified centre: if the bounds-rect fallback were out by
+-- the mirror, a driver aiming at a protected control would click the wrong pixel and never know.
+loadWith({ physical = { 1280, 720 }, boundsRect = { 341, 229, 136, 22 } })
+check(
+	find("centre=383,495") ~= nil,
+	"a point-anchored frame (GetBoundsRect only) lands on the same verified centre",
 	find("ScenarioQueueFrameFindGroupButton")
 )
 

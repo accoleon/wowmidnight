@@ -122,6 +122,31 @@ _G.GetLFGProposal = function() return nil end
 _G.GetLFGMode = function() return nil end
 _G.IsInInstance = function() return false, "none" end
 
+-- The client geometry the frame group converts with: UIParent is 768 UI units tall on a 720-px
+-- output, i.e. the measured leashverify factor 0.9375 - the same numbers lfg-rect-selftest.lua pins,
+-- so the two tests hold the one conversion from both ends.
+_G.UIParent.GetHeight = function() return 768 end
+_G.GetPhysicalScreenSize = function() return 1280, 720 end
+
+-- A Button shaped the way the mail frames are (measured on slice346-warbound, 2026-10-06): anchored
+-- point-to-point, so GetLeft/GetTop/GetCenter are nil and Region:GetBoundsRect() is the only geometry
+-- a probe can get.  Its rect is lfg-rect-selftest's verified Find-Group button, expressed the way
+-- GetBoundsRect does (left, bottom, width, height - bottom-up, so `bottom` 229 is that stub's
+-- `GetTop()` 251 minus the height); the two tests therefore convert the SAME physical button through
+-- two different geometry sources, and both must land on the measured centre (383,495).  `GetMouseFocus()`
+-- returns it so `ui_sel_hover` has something to be 1 about.
+_G.WthTestButton = {
+	GetName = function() return "WthTestButton" end,
+	GetObjectType = function() return "Button" end,
+	GetBoundsRect = function() return 341, 229, 136, 22 end,
+	IsEnabled = function() return true end,
+	IsShown = function() return true end,
+	IsVisible = function() return true end,
+	IsProtected = function() return false end,
+	GetText = function() return "Send" end,
+}
+_G.GetMouseFocus = function() return _G.WthTestButton end
+
 -- ---------------- the harness Core.lua provides -------------------------------
 local WTH = {}
 WTH.commands = {}
@@ -143,8 +168,48 @@ function WTH.ResolveGlobal(name)
 end
 _G.WowTestHarness = WTH
 
+-- ---------------- the real Core.lua and Modules/UIFrame.lua -------------------------------
+-- The bar's selected-frame group (item 347) needs Core's UI->screen conversion and UIFrame.lua, and
+-- hand-stubbing those here would test the stub rather than the harness.  Core.lua is loadable without
+-- a real client (its frame creation is `pcall`-guarded and this stub has CreateFrame), so it is loaded
+-- into THIS WTH; the capturing Print/RegisterCommand/AddHandler above are then put back, so the
+-- modules register into the tables this file drives instead of Core's own.
+_G.SlashCmdList = {}   -- Core.lua assigns SlashCmdList["WOWTESTHARNESS"]
+local captured = { Print = WTH.Print, RegisterCommand = WTH.RegisterCommand, AddHandler = WTH.AddHandler }
+local coreChunk = assert(loadfile(HERE .. "/addons/WowTestHarness/Core.lua"), "cannot load Core.lua")
+coreChunk("WowTestHarness", WTH)
+WTH.Print, WTH.RegisterCommand, WTH.AddHandler = captured.Print, captured.RegisterCommand, captured.AddHandler
+
 local chunk = assert(loadfile(ENCODER), "cannot load " .. ENCODER)
 chunk("WowTestHarness", WTH)
+
+local uiChunk = assert(loadfile(HERE .. "/addons/WowTestHarness/Modules/UIFrame.lua"), "cannot load UIFrame.lua")
+uiChunk("WowTestHarness", WTH)
+assert(type(WTH.commands.ui) == "function", "UIFrame.lua did not register /wth ui")
+-- Pin the stub button, the way a driver pins the compose frame's Send button before reading the bar.
+WTH.commands.ui("select WthTestButton")
+
+-- Mail.lua (item 347's mailbox locator) must load here too, and its sample path is worth driving: it
+-- is the second caller of the UI->screen conversion, and "which tooltip means a mailbox" is a rule a
+-- stub can get silently wrong.  Driving it offline is not a substitute for the live sweep, but every
+-- live round costs a client launch and a mailbox hunt.
+local mailChunk = assert(loadfile(HERE .. "/addons/WowTestHarness/Modules/Mail.lua"), "cannot load Mail.lua")
+mailChunk("WowTestHarness", WTH)
+assert(type(WTH.commands.mail) == "function", "Mail.lua did not register /wth mail")
+_G.GetCursorPosition = function() return 409, 528 end   -- UI units, bottom-up (the cursor oracle's pair)
+_G.GameTooltipTextLeft1 = { GetText = function() return "Mailbox" end }
+_G.GameTooltipTextLeft2 = { GetText = function() return "Level 1" end }
+WTH.state.mailSamples = {}
+WTH.commands.mail("mark")
+local mailSample = WTH.state.mailSamples[1]
+assert(mailSample ~= nil, "`/wth mail mark` recorded no sample")
+assert(mailSample.mailbox == true, "the Mailbox tooltip was not recognised: " .. tostring(mailSample.tip))
+assert(mailSample.tip == "Mailbox | Level 1", "the tooltip lines were not joined: " .. tostring(mailSample.tip))
+assert(
+	mailSample.pixel.x and math.abs(mailSample.pixel.x - 383.4375) < 0.001
+		and math.abs(mailSample.pixel.y - 225) < 0.001,
+	string.format("the sample's pixel is wrong (want 383.4,225 = UI 409,528 through factor 0.9375): %s,%s",
+		tostring(mailSample.pixel.x), tostring(mailSample.pixel.y)))
 
 -- A reader that *raises*: the shape a secret-value comparison has inside a reader (or the affine
 -- arithmetic on a secret number, which raises just as well). One raising field must cost that field

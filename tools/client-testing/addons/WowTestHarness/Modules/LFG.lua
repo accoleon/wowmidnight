@@ -593,6 +593,13 @@ end)
 -- Group.  Nothing here is protected, so it is safe to run at any time.
 local QUEUE_ROOTS = { "ScenarioQueueFrame", "LFGQueueFrame", "GroupFinderFrame", "PVEFrame" }
 
+-- ---- measurement record ----
+-- The UI->screen conversion and the frame-fact line live in Core.lua now (WTH.ScreenScale /
+-- WTH.ScreenRect / WTH.PositiveNumber / WTH.FrameFact - item 347 moved them out of here so the frame
+-- probe and the bar's selected-frame group read the same rects); this module aliases them below.  What
+-- follows is the record they were measured from - leashverify 2026-09-29 and bar243b 2026-09-30 - so
+-- read the tense as history, not as "the function right below".  Keeping it next to the aliases is
+-- deliberate: prose that carries a measurement is worth more than the tidiness of deleting it.
 -- The screen-space rect of a frame: x1, y1 (top), x2, y2 (bottom) plus the conversion factor used,
 -- or nil when it has no geometry. UI units -> the output pixels `client.sh click` takes. MEASURED 2026-09-29 (slice `leashverify`):
 -- this client lays UIParent out at 768 UI units while the output is 720 px tall, so the old
@@ -604,14 +611,6 @@ local QUEUE_ROOTS = { "ScenarioQueueFrame", "LFGQueueFrame", "GroupFinderFrame",
 -- game window fills the output; a windowed client would need the factor re-measured.
 -- A taint-safe positive number from an API getter: a 12.1 client value can be *secret*, and even
 -- comparing one throws once execution is tainted, so the test lives inside the pcall as well.
-local function positiveNumber(fn)
-	local ok, v = pcall(fn)
-	if not ok then return nil end
-	local ok2, good = pcall(function() return type(v) == "number" and v > 0 end)
-	if ok2 and good then return v end
-	return nil
-end
-
 -- The screen the client actually renders, which is what `client.sh click` addresses.
 -- **MEASURED TWICE, and the first order was wrong.** `GetScreenHeight()` is NOT the render here: on this
 -- project's headless client it returns 768 - UIParent's own size in UI units (`GetScreenWidth()`
@@ -622,56 +621,9 @@ end
 -- physical width - and `GetScreenHeight()` is only the FALLBACK, for a client where the display API is
 -- unusable (under sway/Wayland it can name the host monitor; bar243b measured height -1 there, which
 -- `positiveNumber` rejects, so the fallback takes over).
-local function screenScale()
-	local uiH = select(2, pcall(function() return UIParent:GetHeight() end)) or 0
-	local sh = positiveNumber(function() return select(2, GetPhysicalScreenSize()) end)
-	local src = "GetPhysicalScreenSize()"
-	if not sh then
-		sh = positiveNumber(function() return GetScreenHeight() end)
-		src = "GetScreenHeight()"
-	end
-	local ok, factor = pcall(function() return sh / uiH end)
-	if ok then
-		local ok2, good = pcall(function() return type(factor) == "number" and factor > 0 end)
-		if ok2 and good then return factor, sh, uiH, src end
-	end
-	return nil, sh, uiH, nil
-end
+local screenScale = WTH.ScreenScale
 
-local function screenRect(f)
-	local ok, l, t, w, h = pcall(function() return f:GetLeft(), f:GetTop(), f:GetWidth(), f:GetHeight() end)
-	if not ok or not l or not t or not w or not h then return nil end
-	local factor, _screenH, uiH = screenScale()
-	local yTop = uiH - t
-	if not factor then
-		-- No screen size to convert with: report UI coordinates and say so, never a
-		-- clickable-looking number that is 6.7% out.
-		return l, yTop, l + w, yTop + h, nil
-	end
-	return l * factor, yTop * factor, (l + w) * factor, (yTop + h) * factor, factor
-end
-
-local function frameFact(f)
-	local name = (pcall(function() return f:GetName() end) and f:GetName()) or "?"
-	local kind = (pcall(function() return f:GetObjectType() end) and f:GetObjectType()) or "?"
-	local text = ""
-	local ok, t = pcall(function() return f:GetText() end)
-	if ok and type(t) == "string" then text = t end
-	local checked, enabled = "", ""
-	local okc, c = pcall(function() return f:GetChecked() end)
-	if okc then checked = tostring(c) end
-	local oke, e = pcall(function() return f:IsEnabled() end)
-	if oke then enabled = tostring(e) end
-	local shown = ""
-	local oks, sh = pcall(function() return f:IsShown() end)
-	if oks then shown = tostring(sh) end
-	local x1, y1, x2, y2, factor = screenRect(f)
-	if not x1 then return nil end
-	return string.format("%s [%s] text=%q checked=%s enabled=%s shown=%s screen=%d,%d-%d,%d  centre=%d,%d factor=%s",
-		name, kind, text, checked, enabled, shown, math.floor(x1), math.floor(y1), math.floor(x2), math.floor(y2),
-		math.floor((x1 + x2) / 2), math.floor((y1 + y2) / 2),
-		factor and string.format("%.4f", factor) or "?")
-end
+local frameFact = WTH.FrameFact
 
 -- Walk a frame tree breadth-first and print what a click could land on.  Bounded on purpose: a
 -- depth-first walk of the whole UI is slow and noisy, and every control this workflow needs (the

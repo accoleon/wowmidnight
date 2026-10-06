@@ -58,7 +58,7 @@ HEADER_CELLS = 6
 # catalog below; `BAR_BOX` is the single source for the `grim -g` box (the client.sh verb imports it).
 # The addon must also keep UI scale at 1 and draw on the topmost strata, or the cells blend.
 BAR_ORIGIN = (0, 0)
-BAR_CELLS = HEADER_CELLS + 24  # the 24 fields of the broad catalog
+BAR_CELLS = HEADER_CELLS + 30  # the 30 fields of the broad catalog
 BAR_BOX = f"{BAR_ORIGIN[0]},{BAR_ORIGIN[1]} {BAR_CELLS}x1"
 
 # The catalog (decided 2026-09-29: broad telemetry — player, position, target, auras, cooldowns, bags).
@@ -92,6 +92,18 @@ FIELDS = {
     22: ("lfg_role_drawn",  0.0,    1.0),
     23: ("lfg_seconds_left", 0.0,   1.0),
     24: ("lfg_dungeon_id",  0.0,    1.0),
+    # The selected-frame group (roadmap item 347).  The frame is the one Modules/UIFrame.lua selects
+    # (`/wth ui mouse|select <name>`): its rect in the pixels `client.sh move|click x y` takes, plus the
+    # two answers that decide whether a click can possibly work - IsEnabled, and whether the frame is
+    # the one holding the mouse focus.  All five magnitudes are 0..1280 / 0..720 / 0..1, so the affine
+    # convention is the identity; a frame with no geometry (or an unreadable UI->screen factor) writes
+    # field id 0, so `--wait-for ui_sel_enabled=1` can never be satisfied by a 6.7%-out coordinate.
+    25: ("ui_sel_x",       0.0,    1.0),
+    26: ("ui_sel_y",       0.0,    1.0),
+    27: ("ui_sel_w",       0.0,    1.0),
+    28: ("ui_sel_h",       0.0,    1.0),
+    29: ("ui_sel_enabled", 0.0,    1.0),
+    30: ("ui_sel_hover",   0.0,    1.0),
 }
 DEFAULT_CATALOG = {fid: name for fid, (name, _o, _s) in FIELDS.items()}
 
@@ -108,6 +120,14 @@ LUA_EXPECTED = {
     "aura_count": 2, "aura_remaining": 3.5,
     "cooldown_a": 12.0, "cooldown_b": 0.0, "cooldown_c": 1.5,
     "bag_free": 41, "bag_items": 59, "lfg_state": 0,
+    # The selected-frame group (item 347): encoder-selftest.lua loads the real Core.lua + UIFrame.lua,
+    # pins a stub Button whose GetLeft/GetTop are nil and whose GetBoundsRect is 341,229,136,22 (the
+    # mail-frame shape), and GetMouseFocus() returns it.  UIParent 768 / physical 720 -> factor 0.9375,
+    # so x=341*0.9375=319.69, y=(768-(229+22))*0.9375=484.69, w=127.5, h=20.63 round to the values
+    # below - and (383,495) is exactly the centre lfg-rect-selftest.lua verifies through GetTop, which
+    # is the point: two geometry sources, one conversion.  The two flags are 1 (enabled, focus frame).
+    "ui_sel_x": 320, "ui_sel_y": 485, "ui_sel_w": 128, "ui_sel_h": 21,
+    "ui_sel_enabled": 1, "ui_sel_hover": 1,
 }
 
 
@@ -216,7 +236,7 @@ def selftest() -> int:
         fails.append(f"round-trip mismatch: {decoded['fields']}")
     if decoded["sequence"] != 7:
         fails.append(f"sequence mismatch: {decoded['sequence']}")
-    if BAR_BOX != "0,0 30x1":
+    if BAR_BOX != "0,0 36x1":
         fails.append(f"the grim box must stay the constant the addon draws into: {BAR_BOX}")
 
     # the affine conventions: a coordinate comes back in yards (x carries the +17067 bias at 1 yd,
