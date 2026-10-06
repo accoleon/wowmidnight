@@ -372,6 +372,12 @@ seconds and then writes its own logout save *over* any setup SQL, so one run log
 the mailbox with `money` back at 0.  `wait-db "SELECT online FROM characters WHERE guid=8" == 0 60`
 is that gate (the row's `online=0` is written by the same save), and it costs nothing when the character
 is already offline.
+
+The same shape applies to a *click's consequence*: the server answers ~0.2 s later, so an `assert-db`
+straight after a click reads the pre-click state.  `run-test mail-send` failed twice on a send that had
+happened because its first post-send assert ran at ~0.1 s while the `mail` row commits at ~0.23 s
+(347-mail2, measured by replicating the test's tail and polling); the gate is `wait-db ... > 0 30`, and
+after it the row's fields are stable enough to assert.
 Screenshots and clips land in `client-evidence/`, which goes with the stack on `stack.sh rm` (2026-10-01:
 nothing is archived — copy out or commit what you must keep, see *Layout*); the 126 GB reflinked tree and
 the prefix are deleted. The addon's on-screen readout (`/wth overlay`,
