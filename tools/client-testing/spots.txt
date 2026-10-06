@@ -19,8 +19,20 @@ realm-okay    741   568  left     # Realm Selection: the Okay button (same run)
 char-list-rayna 1056  300 left    # the character list: the Rayna row (guid 8).  A *click*, not the
                                   # keyboard: `key Down` on this list moves the selection off Rayna,
                                   # and the licence-picker flow's Down is a different screen entirely
-mail-mailbox    772  372 right    # the mailbox gobject 220465's own pixel (either button opens it)
+mail-mailbox    772  372 left     # the mailbox gobject 220465's pixel: a LEFT click here opened the
+                                  # frame (347-mail); the button matters less than the click landing -
+                                  # one in three-to-five is swallowed, so the test clicks twice.  A
+                                  # right click on the gobject's tooltip pixel (680,380) needed three
+                                  # tries, and a right click *here* was never the measured one
 mail-tab-send   132  519 left     # MailFrameTab2 "Send Mail" (rect 98,504 68x30, centre 132,519)
 mail-to         150  148 left     # SendMailNameEditBox "To:" (rect 99,137 102x23, centre 150,148)
 mail-subject    202  169 left     # SendMailSubjectEditBox (rect 99,160 206x19, centre 202,169)
 mail-send       212  492 left     # SendMailMailButton "Send" (rect 175,482 75x21, centre 212,492)
+
+# --- the login popups a fresh client draws (slice 347-reverify, 2026-10-06) ----------------------
+# The "What's New" panel is drawn as soon as the character enters the world and it covers the mailbox
+# pixel above (measured: `mail-send` failed three times because the gobject was never reachable, and
+# the worldserver saw 0 GAMEOBJ_USE).  Its Close button, read off that run's shot
+# `mailbox-occluded-after-enter-world.png`, centres here; with no panel drawn the click lands on the
+# empty world, which is harmless - which is why a test can dismiss it unconditionally.
+news-close      646  541 left     # the What's New panel's Close button (a fresh login draws it)

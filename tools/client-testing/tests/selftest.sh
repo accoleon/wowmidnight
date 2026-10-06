@@ -86,6 +86,11 @@ if out="$(python3 tools/client-testing/client-actions.py --slice selftest --dry-
     grep -q "UPDATE characters SET position_x" <<<"$out" || missing="$missing the character-parking SQL"
     # ... and the character is confirmed with the server before a stranger could be mailed
     grep -qF -- "SELECT name FROM characters WHERE online=1" <<<"$out" || missing="$missing its pre-mail character guard"
+    # ... the setup waits for the previous session's logout save (which overwrites the parking),
+    # the login popup is dismissed before the mailbox, and the gobject is clicked twice
+    grep -qF -- "wait-db" <<<"$out" || missing="$missing the logout-save gate"
+    grep -qF -- "click 646 541 left" <<<"$out" || missing="$missing the What's New dismissal"
+    [ "$(printf '%s\n' "$out" | grep -c 'click 772 372 left')" -ge 2 ] || missing="$missing the mailbox clicked twice"
     [ -z "$missing" ] && note "run-test --dry-run expands mail-send ($n commands incl. its setup SQL, no stack)" \
                       || bad "mail-send's dry run lost:$missing"
 else

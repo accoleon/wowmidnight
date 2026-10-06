@@ -32,6 +32,7 @@ one token:
     assert-db "SELECT MAX(id) FROM mail" '>' 63   # server-side: the addon-free proof
                                                   # `db`/`assert-db` run in `characters` (a query that
                                                   # needs another schema says `USE world;` itself)
+    wait-db "SELECT online FROM characters WHERE guid=8" == 0 60   # poll the server instead of sleeping
     assert-log 'sending mail to' '>' 0            # the slice's Server.log, counted
     action realm-select         # compose: run actions/realm-select.txt with no arguments
     $1, $2, ...                 # the arguments `client-actions`/`run-test` were given
@@ -488,23 +489,54 @@ def _db(ctx, a):
 def _assert_db(ctx, a):
     where(a, 3, "<sql> <op> <value>")
     valid_op(a[1])
-    # `--batch` = mysql -N -B: without it the first line of the capture is the column header, and "the
-    # first cell" would be the column NAME (measured 2026-10-06, the live db container).
-    out = ctx.stack(["db", "--batch", ctx.slice, schema_sql(a[0])], capture=True)
+    out = db_capture(ctx, a[0])
     if out is None:
-        ctx.note(f"would assert db({a[0]}) {a[1]} {a[2]} (dry run: not run)")
+        ctx.note(f"would assert-db {a[0]!r} {a[1]} {a[2]} (dry run: not run)")
         return
-    cell = None
-    for line in out.splitlines():
-        if not line.strip():
-            continue
-        cell = line.split("\t")[0].strip()
-        break
+    cell = first_cell(out)
     if cell is None:
         raise Fail(f"assert-db: no rows for {a[0]!r}")
     if not compare(cell, a[1], a[2]):
         raise Fail(f"assert-db failed: {a[0]!r} -> {cell!r} {a[1]} {a[2]}")
     ctx.note(f"ok assert-db {a[0]!r} -> {cell} {a[1]} {a[2]}")
+
+
+@verb("wait-db", "<sql> <op> <value> [timeout]",
+      "poll the slice's DB until the first cell compares - the server's own readiness")
+def _wait_db(ctx, a):
+    where(a, 3, "<sql> <op> <value> [timeout]")
+    valid_op(a[1])
+    timeout = float(a[3]) if len(a) > 3 else 60.0
+    deadline = time.monotonic() + timeout
+    while True:
+        out = db_capture(ctx, a[0])
+        if out is None:                                   # dry run
+            ctx.note(f"would wait-db {a[0]!r} {a[1]} {a[2]}")
+            return
+        cell = first_cell(out)
+        if cell is not None and compare(cell, a[1], a[2]):
+            ctx.note(f"ok wait-db {a[0]!r} -> {cell} {a[1]} {a[2]}")
+            return
+        if time.monotonic() >= deadline:
+            raise Fail(f"wait-db: {a[0]!r} -> {cell!r} never became {a[1]} {a[2]} within {timeout:g}s")
+        time.sleep(0.5)
+
+
+def db_capture(ctx: Ctx, sql: str):
+    """The slice's answer in batch form, or None on a dry run.
+
+    `--batch` = mysql -N -B: without it the first line of the capture is the column header, and "the
+    first cell" would be the column NAME (measured 2026-10-06, the live db container).
+    """
+    return ctx.stack(["db", "--batch", ctx.slice, schema_sql(sql)], capture=True)
+
+
+def first_cell(out: str):
+    """The first non-empty line's first tab-separated cell - the value a batch capture answers with."""
+    for line in out.splitlines():
+        if line.strip():
+            return line.split("\t")[0].strip()
+    return None
 
 
 @verb("server-log", "<regex> [lines]", "grep the slice's worldserver Server.log (no tail -f)")
@@ -743,6 +775,9 @@ def selftest() -> int:
     expect(plan(['db "USE world; SELECT 1"'], []),
            [["stack.sh", "db", "selftest", "USE `characters`; USE world; SELECT 1"]],
            "a query can pick its own schema")
+    expect(plan(['wait-db "SELECT online FROM characters WHERE guid=8" == 0 60'], []),
+           [["stack.sh", "db", "--batch", "selftest", "USE `characters`; SELECT online FROM characters WHERE guid=8"]],
+           "wait-db reads the same batch capture (its poll is a dry-run pass)")
     expect(plan(["sleep 2"], []), [["sleep", "2.0"]], "sleep is a host step")
 
     def must_fail(line: str, needle: str) -> None:

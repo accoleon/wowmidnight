@@ -10,19 +10,23 @@
 # guid 8 is Rayna on the template's account-1, the world's mailbox gobject 220465 stands at
 # -8353.33,645.087,95.317, and the slice's DB is a clone of the template's.
 #
-# The first three lines are setup, and they run while the client is DOWN: the character must be parked
-# at the mailbox before it logs in, `money` is granted while logged out (a grant made to a logged-in
-# character is overwritten by the logout save - measured, the client refused the send with "You don't
-# have enough money." at `money=0`), and the subject is cleared so the last assert cannot pass on an
-# older row - the test cleans up its own evidence and then demands its own.
+# The setup runs while the client is DOWN, and it waits for the previous session to be *gone* first:
+# `client.sh down` stops the container, but the worldserver still holds the character for a few
+# seconds and then writes its own logout save - which overwrites the parking and the money this test
+# grants (measured, 347-reverify: the character stood 30 yards away with money 0 again, and the run
+# failed for that reason).  `wait-db` on `characters.online` is the server's own "the session has
+# ended", so nothing has to be slept through.  `money` is granted while logged out because a grant
+# made to a logged-in character is overwritten by the same save, and the subject is cleared so the
+# last assert cannot pass on an older row.
 #
-# A click is a REQUEST, not an action: one click in three-to-five was silently swallowed on the way to
-# this file (the compositor-side warp and the press race, and nothing is logged), and the Warband row
-# click is lost outright if it is issued before the list is drawn (slice 347-verify: `enters-world`
-# exited 0 as the wrong character).  So the character pick is followed by the server's own answer
-# (`characters.online`) BEFORE any mail is composed, and every claim below ends in an `assert-db` -
-# if the mailbox, the character or the Send click was swallowed, the test fails there, and that is the
-# point of it.
+# A click is a REQUEST, not an action: one in three-to-five was silently swallowed on the way to this
+# file (the compositor-side warp and the press race, and nothing is logged), the Warband row click is
+# lost outright if it is issued before the list is drawn, and a fresh client draws its "What's New"
+# panel over the mailbox the moment the character enters the world (347-reverify: three runs, no
+# `GAMEOBJ_USE` at all until the panel was dismissed).  So the login is confirmed with the server
+# (`characters.online`) before any mail is composed, the panel is closed, the gobject is clicked twice,
+# and every claim below ends in an `assert-db` - if any of that was swallowed, this test fails there.
+wait-db "SELECT online FROM characters WHERE guid=8" == 0 60
 assert-db "SELECT name FROM characters WHERE guid=8" == Rayna
 db "UPDATE characters SET position_x=-8351.0, position_y=645.5, position_z=95.4, orientation=4.537, map=0, online=0 WHERE guid=8"
 db "UPDATE characters SET money=100000 WHERE guid=8"
@@ -32,6 +36,10 @@ character-pick-rayna
 enter-world
 wait-bar 30
 assert-db "SELECT name FROM characters WHERE online=1" == Rayna
+sleep 1
+click @news-close
+click @mail-mailbox
+sleep 1
 click @mail-mailbox
 click @mail-tab-send
 click @mail-to

@@ -333,7 +333,7 @@ output; both run in `./check.sh`.
 **The recorded client-action DSL (item 347)** turns a hand-driven flow into a named, re-runnable
 thing: `tools/client-testing/actions/*.txt` and `tests/*.test` hold one verb per line
 (`launch`, `click`/`move`/`button`, `key`, `type`, `list-pick`, `read`/`wait-bar`/`wait-for`/`assert`,
-`db`/`assert-db`, `server-log`/`assert-log`, `shot`/`record`, `spot`, `exec`, `sleep`, and
+`db`/`assert-db`/`wait-db`, `server-log`/`assert-log`, `shot`/`record`, `spot`, `exec`, `sleep`, and
 `action`/`test` composition - `client-actions --list` prints them all with their arguments),
 `spots.txt`/`licence-rows.txt` the measured pixels and row indices, and `./client.sh <slice>
 client-actions <name>` (one action) or `run-test <name>` (a whole flow; `--dry-run` prints the
@@ -361,6 +361,17 @@ that needs another schema says `USE world;` itself, and wins), and `assert-db` c
 1046 (3D000) No database selected` - the first live `mail-send` run never reached the server; without
 the second, the first line of the capture is mysql's *column header*, so "the first cell" is the column
 name, which is exactly what an assertion compares (measured against the live db container).
+
+Two things a *fresh* client does to a flow, both measured on slice `347-reverify` (2026-10-06): it draws
+its **"What's New" panel the moment the character enters the world**, and that panel sits over the
+mailbox pixel (`772,372`) - three `mail-send` runs never reached a game object (`GAMEOBJ_USE`: 0 in the
+worldserver log) until `click @news-close` was added before it (the panel's Close button, read off the
+run's own shot; the click is harmless when no panel is drawn, which is why it is unconditional); and
+**`client.sh down` is not the end of the session** - the worldserver holds the character for a few
+seconds and then writes its own logout save *over* any setup SQL, so one run logged in 30 yards from
+the mailbox with `money` back at 0.  `wait-db "SELECT online FROM characters WHERE guid=8" == 0 60`
+is that gate (the row's `online=0` is written by the same save), and it costs nothing when the character
+is already offline.
 Screenshots and clips land in `client-evidence/`, which goes with the stack on `stack.sh rm` (2026-10-01:
 nothing is archived — copy out or commit what you must keep, see *Layout*); the 126 GB reflinked tree and
 the prefix are deleted. The addon's on-screen readout (`/wth overlay`,

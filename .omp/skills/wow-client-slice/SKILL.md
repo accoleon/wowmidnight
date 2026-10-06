@@ -136,9 +136,19 @@ and repeated (`actions/character-pick-rayna.txt`), and its verdict is the **serv
 (`assert-db "SELECT name FROM characters WHERE online=1" == Rayna`): the harness cannot see a
 highlight.  `enters-world` therefore claims only "be in the world", whoever the client had selected.
 
+Two things a *fresh* client does to a flow (347-reverify, 2026-10-06, measured): it draws its **"What's
+New" panel the moment the character enters the world**, and that panel covers the mailbox pixel - three
+`run-test mail-send` runs never reached a game object (`GAMEOBJ_USE`: 0) until `click @news-close` went
+in before it (the panel's Close button off the run's own shot; the click is harmless with no panel up,
+so it is unconditional); and **`client.sh down` is not the end of the session** - the worldserver holds
+the character a few seconds and then writes its own logout save *over* any setup SQL (one run logged in
+30 yards away with `money` back at 0), so a test gates its setup with `wait-db "SELECT online FROM
+characters WHERE guid=8" == 0 60` rather than sleeping.  `news-close` is in `spots.txt` - the panel has
+its own row there with the shot it was read from.
+
 * One line = one verb.  The first word is a verb - `launch`, `enter-world`, `key`, `type`,
   `list-pick`, `move`/`click`/`button`, `read`/`wait-bar`/`wait-for`/`assert`, `db`/`assert-db`,
-  `server-log`/`assert-log`, `shot`/`record`, `addon`, `exec`, `sleep`, `spot` - or the name of an
+  `wait-db`, `server-log`/`assert-log`, `shot`/`record`, `addon`, `exec`, `sleep`, `spot` - or the name of an
   action/test, which is expanded inline.  `client-actions --list` prints all of them with their
   arguments; `--dry-run` checks an edit with no client at all.
 * **The verdict verbs are the point** - they turn "it looked right" into an exit code, and each one
