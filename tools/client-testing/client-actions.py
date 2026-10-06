@@ -29,6 +29,7 @@ one token:
     click @realm-row            # ... or an explicit button: `click @realm-row right`
     wait-for ui_sel_hover=1 20  # poll the client's pixel bar until a field reaches a value
     assert ui_sel_enabled == 1  # read the bar and compare; a failure stops the test (exit 1)
+    wait-screen character-list 30   # poll the FRAME's state until the Warband list is drawn
     assert-db "SELECT MAX(id) FROM mail" '>' 63   # server-side: the addon-free proof
                                                   # `db`/`assert-db` run in `characters` (a query that
                                                   # needs another schema says `USE world;` itself)
@@ -45,9 +46,10 @@ never a screenshot.
 Two timing facts no verb can hide.  `launch` returns when the client holds its world socket, and the
 login screens are drawn after that: a click issued then lands on a blank panel and is silently lost,
 which is how `run-test enters-world` once exited 0 as the wrong character (347-verify, 2026-10-06).
-So a login-screen click is repeated after a bound wait (`actions/character-pick-rayna.txt`) and its
-verdict is a server row, because a highlight is invisible to everything but an eye.  In world, the
-bar is the readiness signal (`wait-bar`) and an assertion should name a field.
+`wait-screen character-list` is the measurement that closes that hole - it polls the captured frame,
+not a sleep - and the click is still repeated, because a click is a request.  Its verdict is a server
+row either way, because a highlight is invisible to everything but an eye.  In world, the bar is the
+readiness signal (`wait-bar`) and an assertion should name a field.
 
 Verification of THIS file is offline: `--dry-run` prints every command the file would issue (no
 docker, no slice), `--selftest` proves the parser, the tables and the expansion, and
@@ -450,6 +452,41 @@ def _assert(ctx, a):
     if not compare(got, op, want):
         raise Fail(f"assert failed: {field} {op} {want} (got {got!r})")
     ctx.note(f"ok assert {field} {op} {want}")
+
+
+SCREEN_STATES = ("in-world", "character-list", "loading", "unknown")
+
+
+def _screen_state(a: list[str], i: int = 0) -> str:
+    """The state a verb is asking for, validated - a typo must fail here, not as a 20 s timeout."""
+    where(a, i + 1, "<state>")
+    if a[i] not in SCREEN_STATES:
+        raise Fail(f"unknown screen state {a[i]!r} (one of: {', '.join(SCREEN_STATES)})")
+    return a[i]
+
+
+@verb("screen", "[--json]", "name the client's screen state (in-world, character-list, loading, unknown)")
+def _screen(ctx, a):
+    ctx.client(["screen"] + a)
+
+
+@verb("wait-screen", "<state> [timeout]", "shoot until the screen is that state - the client-side readiness clock")
+def _wait_screen(ctx, a):
+    state = _screen_state(a)
+    ctx.client(["screen", "--wait-for", state] + (["--timeout", a[1]] if len(a) > 1 else []))
+
+
+@verb("assert-screen", "<state>", "name the screen and compare (a failure stops the test)")
+def _assert_screen(ctx, a):
+    state = _screen_state(a)
+    out = ctx.client(["screen"], capture=True)
+    if out is None:                              # dry run
+        ctx.note(f"would assert the screen is {state} (dry run: not shot)")
+        return
+    got = next((ln.strip() for ln in reversed(out.strip().splitlines()) if ln.strip()), "")
+    if got != state:
+        raise Fail(f"assert-screen failed: wanted {state}, the frame reads {got or '(nothing)'}")
+    ctx.note(f"ok assert-screen {state}")
 
 
 @verb("shot", "[label]", "screenshot (prints the PNG path; read it to see the screen)")

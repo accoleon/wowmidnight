@@ -59,6 +59,7 @@ CLIENT_OPS=(
     "shot|[--name LABEL] [--force]|screenshot the client area; prints the PNG path (read it to see the screen)"
     "record|[--seconds N] [--fps N] [--force]|record a clip; prints the mp4 path"
     "read|[--raw] [--force] [--wait-for NAME=VALUE] [--timeout SECS]|decode the addon's encoded state bar (item 243) into one JSON line"
+    "screen|[--wait-for STATE] [--timeout SECS] [--no-shot] [--force] [--json]|name the client's screen state from a frame (in-world, character-list, loading, unknown)"
     "key|<chord...>|tap a key or chord through keyinject (key shift+i is a chord, key a b is two taps)"
     "type|<text...>|type text (opens the chat box around it, so an in-game /wth command can be run)"
     "click|<x> <y> [left, middle, right]|warp the seat pointer to a pixel and send the button"
@@ -924,6 +925,64 @@ read)
             if [ "$i" -ge "$timeout" ]; then
                 [ -n "$last" ] && printf '%s\n' "$last"
                 printf 'read --wait-for %s=%s timed out after %ss\n' "$name" "$val" "$timeout" >&2
+                exit 1
+            fi
+            i=$((i + 1))
+            sleep 1
+        done
+    fi
+    ;;
+
+screen)
+    # The screen-state classifier (tools/client-testing/screen-state.py): the client-side readiness
+    # signal `read` cannot give - the addon's bar exists only in world, and the login screens have no
+    # bar at all, which is why the recorded flows waited on sleeps.  One frame in, one state name out,
+    # taken by this op's own `shot` (or the newest frame with --no-shot).  `--wait-for STATE`
+    # re-shoots until the classifier names that state - the same polling shape `read --wait-for` has,
+    # so a DSL verb is a composition and never a second implementation (see `wait-screen`).
+    shift || true
+    force=0; take=1; json=0; want=''; timeout=20
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --force)    force=1 ;;
+            --no-shot)  take=0 ;;
+            --json)     json=1 ;;
+            --wait-for) want="${2:?}"; shift ;;
+            --timeout)  timeout="${2:?}"; shift ;;
+            *) die "unknown option for screen: $1" ;;
+        esac; shift
+    done
+    case "$timeout" in ''|*[!0-9]*) die "--timeout must be a non-negative integer (got '$timeout')" ;; esac
+    [ -z "$want" ] || [ "$take" = 1 ] || die "--no-shot cannot be combined with --wait-for (it would re-read one still frame)"
+    classifier="$ROOT/tools/client-testing/screen-state.py"
+    [ -f "$classifier" ] || die "no screen classifier at $classifier"
+    # one frame: a fresh shot (the path `shot` prints first) or the newest PNG already in EDIR
+    screen_frame() {
+        if [ "$take" = 1 ]; then
+            local line
+            line="$("$0" "$slice" shot --name screen $([ "$force" = 1 ] && printf -- '--force'))" || return 1
+            printf '%s\n' "${line%% *}"
+        else
+            ls -t "$EDIR"/*.png 2>/dev/null | head -1
+        fi
+    }
+    if [ -z "$want" ]; then
+        frame="$(screen_frame)" || exit 1
+        [ -n "$frame" ] || die "screen --no-shot: no frame in $EDIR yet"
+        if [ "$json" = 1 ]; then python3 "$classifier" --json "$frame"; else python3 "$classifier" "$frame"; fi
+    else
+        i=0; last=''
+        while :; do
+            # a failed capture is a tick, not an error: the client may be mid-transition
+            frame="$(screen_frame 2>/dev/null || true)"
+            if [ -n "$frame" ]; then last="$(python3 "$classifier" "$frame" 2>/dev/null || true)"; fi
+            if [ "$last" = "$want" ]; then
+                printf '%s\n' "$last"
+                break
+            fi
+            if [ "$i" -ge "$timeout" ]; then
+                [ -n "$last" ] && printf '%s\n' "$last"
+                printf 'screen --wait-for %s timed out after %ss\n' "$want" "$timeout" >&2
                 exit 1
             fi
             i=$((i + 1))

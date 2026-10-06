@@ -1,0 +1,15 @@
+# screen-state fixture: <path><TAB><state><TAB><note>; paths are relative to tools/client-testing/
+fixtures/screencap/01-list-blank.jpg	character-list	the Warband list over a not-yet-drawn world
+fixtures/screencap/02-list-drawn.jpg	character-list	the Warband list, world drawn behind
+fixtures/screencap/03-loading.jpg	loading	an entry loading screen (letterboxed art)
+fixtures/screencap/04-inworld-overlay.jpg	in-world	in world, harness overlay up
+fixtures/screencap/05-inworld-noharness.jpg	in-world	in world, no overlay
+fixtures/screencap/06-inworld-bright.jpg	in-world	in world, daylight Stormwind
+fixtures/screencap/07-inworld-aimed-fargodeep.jpg	in-world	in world; aimed at Fargodeep Mine, rendered Stormwind
+fixtures/screencap/08-inworld-panel.jpg	in-world	in world, the Whats New panel over the frame
+fixtures/screencap/09-glue-licence-attempt.jpg	character-list	the licence-picker attempt: the launcher skipped glue, the list drew
+fixtures/screencap/10-glue-realm-attempt.jpg	character-list	the realm-dialog attempt: same
+../../docs/evidence/mbai-h2h/ours-01-both-bots-at-camp.png	in-world	mbai-h2h cave/snow frame (the older corpus)
+../../docs/evidence/mbai-h2h/ours-02-owner-and-bots.png	in-world	mbai-h2h cave/snow frame (the older corpus)
+../../docs/evidence/mbai-h2h/ours-03-loot-and-talents.png	in-world	mbai-h2h cave/snow frame (the older corpus)
+fixtures/screencap/00-not-mapped-black.jpg	unknown	SYNTHETIC: pure black, the window-not-mapped case

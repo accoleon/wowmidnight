@@ -18,6 +18,7 @@
 # `checksum_ok` is the bar's own promise that the capture was not torn or scaled.  A screenshot is
 # the human-readable half of the same claim.
 launch
+wait-screen character-list 30
 enter-world
 wait-bar 30
 assert checksum_ok == true

@@ -113,8 +113,9 @@ form lives in `tools/client-testing/` and is run through `client.sh`:
 ./client.sh <name> client-actions                 # --list the actions and tests, with their spots
 ./client.sh <name> client-actions character-pick-rayna      # one recorded action
 ./client.sh <name> run-test enters-world --dry-run # print the client.sh commands, no stack needed
-./client.sh <name> run-test enters-world          # launch -> enter-world -> wait-bar 30 -> assert
-                                                  # checksum_ok -> shot (no row click: see below)
+./client.sh <name> run-test enters-world          # launch -> wait-screen character-list ->
+                                                  # enter-world -> wait-bar 30 -> assert checksum_ok
+                                                  # -> shot (no row click: see below)
 ./client.sh <name> run-test character-pick        # ... and the row click picks Rayna - verdict is
                                                   # the server's, `characters.online`, not a highlight
 ./client.sh <name> run-test mail-send             # that, plus a mailbox open and a real CMSG_SEND_MAIL
@@ -147,14 +148,18 @@ characters WHERE guid=8" == 0 60` rather than sleeping.  `news-close` is in `spo
 its own row there with the shot it was read from.
 
 * One line = one verb.  The first word is a verb - `launch`, `enter-world`, `key`, `type`,
-  `list-pick`, `move`/`click`/`button`, `read`/`wait-bar`/`wait-for`/`assert`, `db`/`assert-db`,
+  `list-pick`, `move`/`click`/`button`, `read`/`wait-bar`/`wait-for`/`assert`,
+  `screen`/`wait-screen`/`assert-screen` (name the client's screen state), `db`/`assert-db`,
   `wait-db`, `server-log`/`assert-log`, `shot`/`record`, `addon`, `exec`, `sleep`, `spot` - or the name of an
   action/test, which is expanded inline.  `client-actions --list` prints all of them with their
   arguments; `--dry-run` checks an edit with no client at all.
 * **The verdict verbs are the point** - they turn "it looked right" into an exit code, and each one
   fails the test with the line's number: `wait-bar [timeout]` (the item-243 bar answers at all ⇒ the
   client is in world *and* the addon is loaded), `wait-for <field>=<value>` (poll one decoded field,
-  e.g. a frame's `ui_sel_enabled`), `assert <field> <op> <value>` (compare a field now), and the
+  e.g. a frame's `ui_sel_enabled`), `assert <field> <op> <value>` (compare a field now),
+  `screen`/`wait-screen <state> [timeout]`/`assert-screen <state>` (name the *frame's* state -
+  in-world, character-list, loading, unknown - via `screen-state.py`; this is the gate for a login
+  screen the bar cannot see, and it is what the character pick now waits on instead of a sleep), and the
   **addon-free** pair `assert-db <sql> <op> <value>` / `assert-log <regex> <op> <n>` - a test can pin
   the *server* side too (`db <sql>` runs SQL in the slice's `characters` DB - say `USE world; ...` for
   another schema; `assert-db` reads it in batch form, `stack.sh db --batch`, because mysql prints its

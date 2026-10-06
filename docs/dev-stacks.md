@@ -333,7 +333,8 @@ output; both run in `./check.sh`.
 **The recorded client-action DSL (item 347)** turns a hand-driven flow into a named, re-runnable
 thing: `tools/client-testing/actions/*.txt` and `tests/*.test` hold one verb per line
 (`launch`, `click`/`move`/`button`, `key`, `type`, `list-pick`, `read`/`wait-bar`/`wait-for`/`assert`,
-`db`/`assert-db`/`wait-db`, `server-log`/`assert-log`, `shot`/`record`, `spot`, `exec`, `sleep`, and
+`screen`/`wait-screen`/`assert-screen` (the captured frame's state), `db`/`assert-db`/`wait-db`,
+`server-log`/`assert-log`, `shot`/`record`, `spot`, `exec`, `sleep`, and
 `action`/`test` composition - `client-actions --list` prints them all with their arguments),
 `spots.txt`/`licence-rows.txt` the measured pixels and row indices, and `./client.sh <slice>
 client-actions <name>` (one action) or `run-test <name>` (a whole flow; `--dry-run` prints the

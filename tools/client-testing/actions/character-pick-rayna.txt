@@ -13,12 +13,17 @@
 # 2026-10-06): `launch` returns when the client holds the world socket (`client.sh`'s `wait_login`
 # polls :8185, one-second cadence) and the Warband list is drawn AFTER that, so a click issued the
 # instant launch returns lands on a still-blank panel and is silently lost - `run-test enters-world`
-# then exited 0 with "in world: Chana is online", the client's last-played default, not Rayna.  The
-# `sleep` is a bound, not a measurement; the second click is idempotent (the row is already
-# selected); and the *verdict* is the server's - a test that needs a specific character must follow
-# this action with `assert-db "SELECT name FROM characters WHERE guid=<n> AND online=1" == <name>`
-# (the guid qualification keeps the claim exact on a slice that also runs bots).
-sleep 3
+# then exited 0 with "in world: Chana is online", the client's last-played default, not Rayna.
+#
+# The two `sleep`s that used to stand here were a bound, not a measurement (the file said so itself).
+# `wait-screen character-list` is the measurement: it shoots until the classifier names the Warband
+# list (`client.sh screen --wait-for`, screen-state.py), so the click is issued to a drawn list.  The
+# second click stays - the row is already selected, so it is idempotent, and it covers a list that is
+# drawn but still settling.  The *verdict* is still the server's: a test that needs a specific
+# character must follow this action with
+# `assert-db "SELECT name FROM characters WHERE guid=<n> AND online=1" == <name>` (the guid
+# qualification keeps the claim exact on a slice that also runs bots).
+wait-screen character-list 30
 click @char-list-rayna
 sleep 1
 click @char-list-rayna

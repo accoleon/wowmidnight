@@ -41,6 +41,12 @@ out="$(python3 tools/client-testing/read-state.py --selftest 2>&1)"; rc=$?
 [ $rc -eq 0 ] && note "read-state.py --selftest (the encoder/decoder pair)" \
               || { bad "read-state.py --selftest"; printf '%s\n' "$out" | tail -20; }
 
+# The screen-state classifier over its labelled fixture: the ring vote, the list's Back button and
+# the loading frame's letterbox, each against the labels a human gave one frame at a time.
+out="$(python3 tools/client-testing/screen-state.py --selftest 2>&1)"; rc=$?
+[ $rc -eq 0 ] && note "screen-state.py --selftest (the classifier over the labelled fixture)" \
+              || { bad "screen-state.py --selftest"; printf '%s\n' "$out" | tail -20; }
+
 # --- the DSL against the real tables and the seeded test -------------------------------------
 # spots.txt / licence-rows.txt / tests/enters-world.test are data: a typo in a table, or a test that
 # names a verb that does not exist, fails the moment a slice is in front of an agent - the worst
