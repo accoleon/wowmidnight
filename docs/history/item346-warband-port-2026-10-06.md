@@ -53,6 +53,11 @@ byte-for-byte (`entry.Money = fields[fieldCount-1]`).
 * **Deviation from the fork (phase 5)**: `CHAR_SEL_WARBAND_MAX_LEVEL_CHARS` is bound to **`m_accountId`**,
   not the fork's `m_battlenetAccountId`. The predicate compares `characters.account`, so binding a
   battlenet id counts the wrong characters (or none); see §4c. Do not "restore parity" here.
+* **Deviation from the fork (phase 3b, corrected 2026-10-06)**: the fork's `HandleAutoDepositCharacterBank`
+  rewrite is **not** kept. Its only effect on that opcode was `TryAutoDepositItem`'s fall back to *any* tab,
+  which let a character-bank deposit override the player's per-tab deposit filters; the upstream body is
+  restored instead (slice `slice346-bankreagent`, §5.9), with the fork's helpers kept for the **account**
+  path only.
 * Migrations go in the **slice's own tree** (`<tree>/sql/updates/<db>/master/`): that is the only stream a
   slice mounts. The outer `local_sql_fixes/` is mounted for `world` + `characters` only, so auth and
   hotfixes have no local stream, and a slice cannot write the outer repo at all. Allocate every id with
@@ -324,21 +329,29 @@ Branch `slice/slice346-altxp` (`4c803349e9`, 8 files +56/-5, **no migration**), 
 8. The `--version` banner embeds `revision_data.h` from cmake-configure time, so an incremental dev-loop
    relink does not regenerate it; prove the running code functionally, never from the banner (phase 2 hit
    exactly this).
-9. **3b rewrote the *character* bank auto-deposit into a regression — found by review, not by the port.**
-   Upstream (and our tree before 3b) `HandleAutoDepositCharacterBank` = deposit crafting reagents into the
-   **reagent bank**: `CanBankItem(NULL_BAG, NULL_SLOT, dest, item, false, true, true)` (7th arg
-   `reagentBankOnly`), reporting `EQUIP_ERR_REAGENT_BANK_FULL`, needing only
-   `PLAYER_FLAGS_EX_REAGENT_BANK_UNLOCKED` — upstream's own log string for the packet is
-   `HandleReagentBankDepositOpcode`. The fork's rewrite (ported as-is in `eeea482688ea`, `BankHandler.cpp`
-   `HandleAutoDepositCharacterBank`) instead requires `GetCharacterBankTabCount() != 0` — else
-   `SendEquipError(EQUIP_ERR_BANK_FULL)` and *nothing happens* — and routes reagents through
-   `TryAutoDepositItem(BankType::Character)` into `BANK_SLOT_BAG_START..69` (the ≤6 purchasable tabs). With
-   the reagent bank unlocked and **no purchased tabs**, the common case, the button became a no-op, and
-   reagents that belong in the reagent bank would fill general tabs. Fix = restore the upstream body (keep
-   the fork's `CanUseBank` guard); `TryAutoDepositItem`/`GetItemsForBankAutoDeposit`/`PickAutoDepositTab`
-   stay for the **account** path. Verify with the client's bank button plus `character_inventory`
-   before/after **on a character with 0 tabs** — that is the discriminating case, since the removed code
-   returns early on exactly that.
+9. **The character bank's "Deposit All Reagents" is upstream's, and 3b's rewrite of it was reverted
+   (2026-10-06).** What this core actually does — read it before theorising, an earlier note of this file
+   got it wrong and the slice had to falsify it:
+   * The separate reagent-bank slot range is **gone**: upstream commit `5cf0c6c8bb` ("Core: Updated to
+     11.2.0") deleted the pre-11.2 `IsReagentBankUnlocked()`/`REAGENT_SLOT` model. `CanBankItem(…,
+     reagentBankOnly = true)` (`Player.cpp:11233-11260`) stores only into the character bank tab bags
+     `BANK_SLOT_BAG_START … 68` whose `CharacterBankTabSettings[i].DepositFlags` carries
+     `BagSlotFlags::PriorityReagents`. The unlock flag
+     (`characters.playerFlagsEx & PLAYER_FLAGS_EX_REAGENT_BANK_UNLOCKED`, `Player.h:556`) is **not
+     consulted** any more; the tab count is `characters.bankTabs`.
+   * With **0 purchased tabs** the client's bank frame shows only the purchase prompt — there is **no**
+     deposit button, so no `CMSG_AUTO_DEPOSIT_CHARACTER_BANK` is ever sent. A "no-op because
+     `tabCount == 0`" is therefore *not* client-reachable; the first note in this file claiming a
+     regression from it was wrong.
+   * The fork's rewrite (ported as-is in `eeea482688ea`) made the real change through
+     `TryAutoDepositItem`: after the priority pick it **falls back to any tab without `DisableAutoSort`**,
+     so a character bank deposit could land in a *general* tab, overriding the player's per-tab deposit
+     filters. That is the divergence, and it was not what the warband port needed.
+   * Fix (slice `slice346-bankreagent`): the upstream body is restored below the existing `CanUseBank`
+     guard, so reagents go only to `PriorityReagents`-flagged tabs, else `EQUIP_ERR_REAGENT_BANK_FULL`.
+     `TryAutoDepositItem`/`GetItemsForBankAutoDeposit`/`PickAutoDepositTab` stay for the **account** path
+     only — their `BankType::Character` arms are unused by design. Evidence
+     `docs/evidence/346-bankreagent/`.
 10. **A login-time proof does not need a teleport.** The headless client never completes a cross-map
    `.tele` (§4b), but a character can be *moved while offline* by SQL
    (`UPDATE characters.characters SET map=0, zone=1519, position_x=-8835.3, position_y=490.4,
