@@ -99,7 +99,17 @@ One deliberate divergence from the digest answer, and one gap:
   is a guess, and the launcher makes glue unreachable in this workflow (the user's own answer above).
   A glue frame — or an unmapped window — reads `unknown`; the rule can be added the day a capture
   exists.
-* the **live half was not yet run when this narrative was written**: the corpus that trained and tested
-  the classifier is a real client, but `./client.sh <slice> screen` taking its own shot and
-  `wait-screen character-list` polling at launch are proved by the recorded commands and the dry runs
-  until a live acceptance lands (item 348's open remainder).
+* the **live acceptance** found two defects in the op's own frame fetch, both fixed (commit
+  `b784e00`): `shot` prints the geometry gate's `info` line *before* the path, so cutting `${line%% *}`
+  into the whole multi-line output landed inside that line and returned nothing - `screen`, `--json`
+  and the poll all reported "no frame in .../client-evidence yet" while a valid 1280x720 frame had
+  just been written; and `--no-shot`'s `ls -t ... | head -1` dies with SIGPIPE (141) under this
+  script's `pipefail`, which reads as a failed assignment and exits 1 **in silence** (measured 9 of 10
+  iterations).  A re-acceptance then passed all eight steps: `screen` names `character-list` before
+  Enter World in all three forms, the negative control prints the real state and exits 1,
+  `run-test enters-world` runs to completion - its `wait-screen character-list 30` line replaces the
+  sleep - and exits 0, `screen` names `in-world` afterwards, and a 30-second poll leaves the evidence
+  dir unchanged and leaks no frame (a polled frame goes to `${TMPDIR}` via the new `shot --tmp`).
+  The same slice also cost one launch 150 s to an *environmental* fault worth remembering: sway had
+  segfaulted, so the container stayed Up reporting `compositor: 0 globals` with `ipc ok` and nothing
+  could draw - `./client.sh <slice> restart` re-runs the entrypoint and is the cure.
