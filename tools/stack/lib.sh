@@ -111,3 +111,41 @@ compose_slice() {
     while IFS= read -r x; do files+=("$x"); done < <(compose_files)
     docker compose -p "wow-$name" --env-file "$(env_file "$name")" "${files[@]}" "$@"
 }
+
+# --- the client container's machine identity ----------------------------------------------------
+# The client image ships no /etc/machine-id (there is no systemd inside it) and the Burralis launcher
+# reads it as its machine identity, exiting before it draws anything without one.  Every client service
+# mounts this ONE shared file over it (compose key CLIENT_MACHINE_ID), shared on purpose: a machine
+# identity belongs to the host, not to a slice.  It must exist before the first container create,
+# because docker turns a bind mount of a MISSING file into a *directory* - and /etc/machine-id as a
+# directory fails the launcher exactly like no file at all (trap client-container-machine-id).
+machine_id_path() { printf '%s/client-template/machine-id' "$STACKS"; }
+
+# ensure_machine_id [path] - seed it once (host id if there is one, else the kernel uuid) and repair
+# the directory a previous missing-file mount may have left in its place.  Idempotent.
+ensure_machine_id() {
+    local p="${1:-$(machine_id_path)}"
+    if [ -f "$p" ] && [ -s "$p" ]; then return 0; fi
+    if [ -d "$p" ]; then
+        # An empty directory is what docker creates for a missing bind source - and `-s` alone would
+        # accept it, since a directory's size is non-zero.  Heal it; refuse only if it holds something.
+        rmdir "$p" 2>/dev/null \
+            || die "$p is a directory with content in it - remove it (the client's /etc/machine-id is mounted from it)"
+        info "replacing the directory at $p (a missing-file mount created it) with the machine-id file"
+    elif [ -e "$p" ] && [ ! -f "$p" ]; then
+        die "$p is not a regular file - remove it (the client's /etc/machine-id is mounted from it)"
+    fi
+    # an EMPTY regular file falls through to the seeding below: a truncated id is not a usable one
+    mkdir -p "$(dirname "$p")"
+    if [ -s /etc/machine-id ]; then head -1 /etc/machine-id > "$p"
+    else tr -d '-' < /proc/sys/kernel/random/uuid > "$p"; fi
+    info "seeded the client machine-id ($p, mounted at /etc/machine-id)"
+}
+
+# seed_client_machine_id <slice> - the same, for a stack addressed by name, and only when that stack's
+# own profiles actually carry the client (the one service that mounts the file).
+seed_client_machine_id() {
+    case "$(sed -n 's/^COMPOSE_PROFILES=//p' "$(env_file "$1")" 2>/dev/null | tail -1)" in
+        *client*) ensure_machine_id "$(machine_id_path)";;
+    esac
+}

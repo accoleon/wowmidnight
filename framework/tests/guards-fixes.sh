@@ -282,6 +282,33 @@ has "ENVF (real ROOT) is under stacks/active/<slice>" "$(cat "$FIX/C/paths.txt")
 has "EDIR (real ROOT) is under stacks/active/<slice>" "$(cat "$FIX/C/paths.txt")" "EDIR=$REPO/stacks/active/$SLOT/client-evidence"
 has "ACTIVE (real ROOT) is stacks/active" "$(cat "$FIX/C/paths.txt")" "ACTIVE=$REPO/stacks/active"
 
+# --- the client's machine identity (trap client-container-machine-id) ---------------------------
+# The .env §C writes carries no CLIENT_MACHINE_ID, i.e. this is the legacy-env path too: the file the
+# seeder writes has to be the one compose's own default names.
+echo "--- the client's machine-id: seeded before any container create, and a stray directory heals ---"
+MID="$CR/stacks/client-template/machine-id"
+run env "PATH=$BIN:$PATH" bash -c "cd '$CR' && ./client.sh '$SLOT' up"
+check "client.sh up -> exit 0" "$RC" "0"
+check "up seeded the shared machine-id file" "$([ -f "$MID" ] && [ -s "$MID" ] && echo file || echo missing)" "file"
+check "the seeded id is 32 hex" "$(tr -d '\n' < "$MID" 2>/dev/null | grep -cE '^[0-9a-f]{32}$')" "1"
+# docker creates a *directory* when a bind source is missing; the seeder must heal that rather than
+# accept it (`-s` alone would: a directory's size is non-zero) - /etc/machine-id as a directory fails
+# the launcher exactly like no file at all.
+rm -f "$MID"; mkdir -p "$MID"
+run env "PATH=$BIN:$PATH" bash -c "cd '$CR' && ./client.sh '$SLOT' up"
+check "an empty directory at the path is healed into the file" "$([ -f "$MID" ] && echo file || echo dir)" "file"
+rm -f "$MID"; mkdir -p "$MID"; : > "$MID/keep"
+run env "PATH=$BIN:$PATH" bash -c "cd '$CR' && ./client.sh '$SLOT' up"
+check "a non-empty directory at the path is refused (exit 1)" "$RC" "1"
+has   "the refusal says what to remove" "$ERR" "remove it (the client's /etc/machine-id is mounted from it)"
+# a truncated (empty) id file is not a usable one either - it is re-seeded, not accepted
+rm -rf "$MID"
+: > "$MID"
+run env "PATH=$BIN:$PATH" bash -c "cd '$CR' && ./client.sh '$SLOT' up"
+check "an empty id file is re-seeded (exit 0)" "$RC" "0"
+check "the re-seeded id is 32 hex" "$(tr -d '\n' < "$MID" 2>/dev/null | grep -cE '^[0-9a-f]{32}$')" "1"
+rm -rf "$MID"
+
 echo "================ D. invocation robustness (space, '#', '%', symlink, import) ================"
 DR="$FIX/D/root"; make_root "$DR"
 mkdir -p "$FIX/D/cwd space" "$FIX/D/cwd#hash" "$FIX/D/cwd%pct"

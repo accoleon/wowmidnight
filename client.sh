@@ -82,22 +82,10 @@ PROTON_BIN="${PROTON_TOOL:-/usr/share/steam/compatibilitytools.d/proton-cachyos-
 # /etc/machine-id - there is no systemd in the container - and the Burralis launcher reads it as its
 # machine identity and dies before it draws anything without one.  Shared by every stack on purpose
 # (a machine identity belongs to the host, not to a slice), so old .env files fall back to the same
-# path compose's default names (trap client-container-machine-id).
+# path compose's default names.  The seeder itself is shared with stack.sh (tools/stack/lib.sh).
 MACHINE_ID="$ROOT/${CLIENT_MACHINE_ID:-./stacks/client-template/machine-id}"
 
 compose() { compose_slice "$slice" "$@"; }
-
-# One stable 32-hex machine identity, seeded from the host's own /etc/machine-id when it has one (a
-# real value, stable across reboots) and from the kernel's uuid otherwise.  Idempotent, and called
-# before every `compose up` of the client: a bind mount of a *missing* file becomes a directory, so
-# the file has to exist first.
-ensure_machine_id() {
-    [ -s "$MACHINE_ID" ] && return 0
-    mkdir -p "$(dirname "$MACHINE_ID")"
-    if [ -s /etc/machine-id ]; then head -1 /etc/machine-id > "$MACHINE_ID"
-    else tr -d '-' < /proc/sys/kernel/random/uuid > "$MACHINE_ID"; fi
-    info "seeded the client machine-id ($MACHINE_ID, mounted at /etc/machine-id)"
-}
 
 # Everything inside the container runs as root (the compositor's runtime dir and the prefix/state are
 # root-owned), and `docker exec` does not inherit the service's run-time environment - so
@@ -539,9 +527,9 @@ status)
 up|down|restart)
     op="$1"; shift || true
     case "$op" in
-        up)      ensure_machine_id; compose up -d client >/dev/null ;;
+        up)      ensure_machine_id "$MACHINE_ID"; compose up -d client >/dev/null ;;
         down)    compose stop client >/dev/null ;;
-        restart) ensure_machine_id; compose restart client >/dev/null ;;
+        restart) ensure_machine_id "$MACHINE_ID"; compose restart client >/dev/null ;;
     esac
     sleep 2
     log "client $op: $(state)"
@@ -560,7 +548,7 @@ launch)
             *) die "unknown option for launch: $1" ;;
         esac; shift
     done
-    [ "$(state)" = "running" ] || { ensure_machine_id; compose up -d client >/dev/null; sleep 3; }
+    [ "$(state)" = "running" ] || { ensure_machine_id "$MACHINE_ID"; compose up -d client >/dev/null; sleep 3; }
     log "Launching the game client -> $portal"
     # The container runs as root (the compositor's runtime dir and the prefix/state are root-owned)
     # while the game must own its Wine prefix, so it is dropped back to CLIENT_UID here.

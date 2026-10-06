@@ -474,14 +474,19 @@ Everything else — every date, measurement and trap — is the original text. E
 
 - **The client container has no `/etc/machine-id`** — the Burralis launcher reads it as its machine
   identity and exits before drawing anything, and the client image ships none (there is no systemd
-  inside it; the container is recreated per slice, so it is missing every time).  `client.sh` now seeds
-  one stable file (`stacks/client-template/machine-id`, taken from the host's own `/etc/machine-id`
-  when it has one, else the kernel uuid) and every client service mounts it at `/etc/machine-id` —
-  shared by every stack on purpose, since a machine identity belongs to the host rather than to a
-  slice (traps `client-container-machine-id`).  Docker turns a bind mount of a **missing** file into a
-  directory, and `/etc/machine-id` as a directory fails the launcher exactly like no file at all,
-  which is why the seeding happens before `up`, `restart` and launch's auto-up.  Before this, three
-  slices in item 346 paid the manual `docker exec … touch` step separately.
+  inside it; the container is recreated per slice, so it is missing every time).  One stable file
+  (`stacks/client-template/machine-id`, taken from the host's own `/etc/machine-id` when it has one,
+  else the kernel uuid) is seeded by `tools/stack/lib.sh:ensure_machine_id` and mounted at
+  `/etc/machine-id` by every client service — shared by every stack on purpose, since a machine
+  identity belongs to the host rather than to a slice (trap `client-container-machine-id`).  The
+  seeder runs before **every** container create: `stack.sh new --with-client` (the first `up` of a
+  fresh host, where nothing has seeded it yet) and `stack.sh up` for a client stack, plus `client.sh`'s
+  `up`/`restart`/launch auto-up.  It has to, because docker turns a bind mount of a **missing** file
+  into a directory and `/etc/machine-id` as a directory fails the launcher exactly like no file at all
+  — so an empty directory found at that path is repaired into the file, a directory *with* content is
+  refused by name, and an empty (truncated) id file is re-seeded rather than accepted.  Before this,
+  three slices in item 346 paid the manual `docker exec … touch` step separately;
+  `framework/tests/guards-fixes.sh` §C holds the guard.
 
 - **A bank/auction/mail frame needs an `INTERACTTARGET` keybind first** — the slice's client account
   carries no such binding, so the step is `bind <KEY> INTERACTTARGET` plus `/reload` (best written into

@@ -717,6 +717,12 @@ no published ports. Manage it with \`./stack.sh\` from the repo root; the subage
 EOF
 
     log "Starting the stack"
+    if [ "$with_client" = 1 ]; then
+        # The client container mounts this shared file at /etc/machine-id, and docker turns a *missing*
+        # bind source into a directory - so it has to exist before anything creates the container
+        # (client.sh seeds it too, but the first `up` of a fresh host is this one).
+        ensure_machine_id "$(machine_id_path)"
+    fi
     compose "$name" up -d >/dev/null
     wait_healthy "$name"
 
@@ -933,7 +939,7 @@ cmd_db() {
     dbq "wow-$name-db" -e "$*"
 }
 
-cmd_up()   { local n="$1"; require_stack "$n"; compose "$n" up -d >/dev/null; wait_healthy "$n"; wait_world_ready "$n"; }
+cmd_up()   { local n="$1"; require_stack "$n"; seed_client_machine_id "$n"; compose "$n" up -d >/dev/null; wait_healthy "$n"; wait_world_ready "$n"; }
 cmd_down() { local n="$1"; require_stack "$n"; compose "$n" stop; }
 
 # The client is driven by ./client.sh (a separate script: stack.sh owns the stack lifecycle, the
