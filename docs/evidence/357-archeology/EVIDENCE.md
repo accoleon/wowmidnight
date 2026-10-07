@@ -30,17 +30,23 @@ too ("taint") — the addon was removed again.
 
 ## Not delivered (honest gaps, with the measurements)
 
-* **The find's loot.** ~30 aimed right-clicks never granted anything: `autoLootDefault = "1"`,
-  `character_inventory` for guid 1 stayed at 21 rows / the identical item set, `character_currency` had
-  no row, and no loot window ever opened. Three hover probes `(545,333) (570,373) (592,393)`, a 5×5 grid
-  500..620 × 300..420 (the find measured `(548,344)` one cycle earlier) and two repeats — the find was
-  hover-named by the client at `(548,344)` while every click produced nothing. Each attempt sent both
-  pointer paths (`client.sh move` warps sway's seat cursor; the fifo `move_abs` + `button` drives
-  client-inputd's own virtual pointer).
-  Cause NOT settled. The one check made is recorded here so nobody repeats it as a cause: the client's
-  own `GameObjects.db2` (31736 rows) has no row for 207190 — but a control of 40 random ids from that
-  same table found only **9** present in the world DB's 83006 `gameobject_template` rows, so that DB2 is
-  not the world's template source and its absence proves nothing.
+* **The find's loot — RESOLVED 2026-10-07: the port is correct; the headless slice client's right-click
+  was not.** From the *container's* client ~30 aimed right-clicks never granted anything:
+  `autoLootDefault = "1"`, `character_inventory` for guid 1 stayed at 21 rows / the identical item set,
+  `character_currency` had no row, and no loot window opened — three hover probes `(545,333) (570,373)
+  (592,393)`, a 5×5 grid 500..620 × 300..420 (the find hover-named by the client at `(548,344)` one
+  cycle earlier) and two repeats, each attempt sending both pointer paths (`client.sh move` warps sway's
+  seat cursor; the fifo `move_abs` + `button` drives client-inputd's own virtual pointer).
+  **The same action from the human's own client on the live realm looted it first try** (2026-10-07:
+  *"right clicking it loots me Tol'vir Archeology Fragment x6"* → `character_currency (4,401) = 6`,
+  skill 794 `1 → 2`, and a project rolled into `character_research_project (4,345)` = *Sketch of a Desert
+  Palace*, `ResearchBranchID 7`, `RequiredWeight 45`, `NumSockets 2`). So the GO's loot path, the private
+  object, and the client's own interaction data are all correct; what failed was the **container's
+  synthetic right-click**, which is the tooling question item **364** now owns. The one control made
+  here stays worthless — do not reuse it as a cause: the client's `GameObjects.db2` (31736 rows) has no
+  row for 207190, but only **9** of 40 random ids from that same table appear in the world DB's 83006
+  `gameobject_template` rows, so that DB2 is not the world's template source and its absence proves
+  nothing.
 * **The solved project — not driven; the driving UI was not located.** Measured with the harness addon:
   `/wth ui find "Arch"` → 1 widget, `ArchaeologyDigsiteProgressBar [Frame] … shown=false screen=0,0
   187,28`; `find "rchaeo"` → 0 with geometry; `find "olve"` → **0**; `find "roject"` → 0;
@@ -58,6 +64,12 @@ too ("taint") — the addon was removed again.
   **untested route is opening the archaeology profession/recipe pane and using its Craft action** — not
   an action-button bind. The fixture for the attempt was in place: `character_currency (1, 401) = 45`,
   project 339.
+  **The UI exists (2026-10-07, live).** The live test drove the Survey from the **archaeology pane's own
+  button** — *"I use the Survey skill on my archeology pane, and i see a piece of dig in the digsite,
+  1/6"* — so the 0-widget probe was the lazy-widget-tree artifact it looked like, and the pane is where
+  the solve's Craft/Combine action should be. 45 fragments (`character_currency (4,401) = 45`) and an
+  active project (`character_research_project (4,345)`) are staged on that live character for exactly
+  that test; the server-side fallback is being built in parallel (slice `ArchSolve361`).
 
 The solve's numbers (read from the client DB2 with the repo's reader, which item 357 taught these tables
 — commit `206ab1e`): branch 7 Tol'vir currency **401** (SpellWeight 1), keystone item **64397**

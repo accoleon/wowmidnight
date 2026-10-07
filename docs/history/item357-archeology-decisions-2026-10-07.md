@@ -270,6 +270,39 @@ client**: right-click a revealed find (the loot arm, which also closes the untri
 server-side fallback is the chosen approach if the client route stays out of reach). Item 363 (the
 archaeology BotGoal) depends on 361's fallback.
 
+### The live loot test (2026-10-07, the human's own client on the live realm)
+
+Round 2's answer 1 ("seed my live character, I test") executed as an in-game test right after the
+promote. Staging was two live DB writes on **Andra** (account 1, guid 4, level 90 — the highest of the
+human's five characters, offline at the time): `character_skills (4,794) = 1/450`,
+`character_spell (4,80451)`, a `character_research_site` row for site 497 with the hidden find at the
+character's feet (`-8747.5, 280.041`), and the position moved to that point (map 1). All read back; the
+login seeding keeps a persisted site and fills the other continents, so the staged find survived.
+
+Verbatim: *"i am in uldum as Andra. I use the Survey skill on my archeology pane, and i see a piece of dig
+in the digsite, 1/6. right clicking it loots me Tol'vir Archeology Fragment x6."*
+
+Server side after it (live characters DB): `character_currency (4,401) = 6`; `character_skills (4,794) =
+2/450` (was `1/450` — **the loot's skill-up grant fired**); a project rolled into
+`character_research_project (4,345)` = *Sketch of a Desert Palace*, `ResearchBranchID 7`,
+`RequiredWeight 45`, `NumSockets 2`; `character_research_history` still empty; `character_research_site
+(4,497)` at progress 1 with the next hidden find at `-8700.55, 225.253`, the other 35 sites (4 × 9
+continents) intact.
+
+Three things this settles, each recorded in its item's own text:
+
+1. **Item 361's loot arm is CLOSED** — the find is lootable and the port's loot path is correct. What
+   failed in phase 3 was the **headless container's synthetic right-click**, which is not an archaeology
+   question: minted as item **364** (a click is a request, not an action — item 328's own rule).
+2. **Item 362's real-loot arm is CLOSED** — the one arm that had to be argued rather than observed. The
+   new discriminator (`GetLootForPlayer(owner)` present AND `Loot::isLooted()`) does fire on a genuine
+   loot: the skill moved 1 → 2 and a project was rolled.
+3. **The archaeology UI exists** — the Survey was cast from the **pane's own button**, so the earlier
+   "this build ships no research/solve frame" reading is dead for good and the pane's Craft/Combine
+   action is the untested solve route (45 fragments — `character_currency (4,401) = 45` — and the active
+   project 345 are staged on that character for it; the server-side fallback is being built in parallel
+   as slice `ArchSolve361`).
+
 ## Round 2 — answers (verbatim, 2026-10-07, at the phase-3 close)
 
 Presentation: 10-question `ask` digest (chip header `<item> · <topic>`), options with the tradeoff and
