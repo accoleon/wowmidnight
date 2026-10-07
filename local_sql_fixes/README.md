@@ -1,7 +1,7 @@
 # local_sql_fixes
 
-Custom TrinityCore world/characters DB fixes that are **not** in TDB. They are
-applied automatically by the worldserver's built-in DB updater.
+Custom TrinityCore world/characters/hotfixes DB fixes that are **not** in TDB. They
+are applied automatically by the worldserver's built-in DB updater.
 
 ## How it works
 
@@ -9,14 +9,16 @@ TrinityCore's updater reads `updates_include` from each database. Those tables
 already contain:
 
 ```
-$/sql/custom/world        RELEASED
-$/sql/custom/characters   RELEASED
+`$/sql/custom/world        RELEASED`
+`$/sql/custom/characters   RELEASED`
+`$/sql/custom/hotfixes     RELEASED`
 ```
 
 `$` is replaced with `SourceDirectory` from `worldserver.conf`
 (`/home/circleci/project`), so the updater scans
-`/home/circleci/project/sql/custom/world` and
-`/home/circleci/project/sql/custom/characters`.
+`/home/circleci/project/sql/custom/world`,
+`/home/circleci/project/sql/custom/characters` and
+`/home/circleci/project/sql/custom/hotfixes`.
 
 `docker-compose.yml` bind-mounts this repo's matching subdirectories to exactly
 those paths:
@@ -24,7 +26,12 @@ those paths:
 ```yaml
 - ./local_sql_fixes/world:/home/circleci/project/sql/custom/world:ro
 - ./local_sql_fixes/characters:/home/circleci/project/sql/custom/characters:ro
+- ./local_sql_fixes/hotfixes:/home/circleci/project/sql/custom/hotfixes:ro
 ```
+
+(The third mount, and this directory, were added 2026-10-07 for roadmap item 357:
+the fork's Archeology ships 8 `research_*` hotfix tables and the hotfixes database
+was the one stream with no root-repo directory.)
 
 On every worldserver start the updater:
 
@@ -37,8 +44,8 @@ changes its hash and causes it to be re-applied on the next restart.
 
 ## Adding a fix
 
-1. Drop a `YYYY_MM_DD_NN_world.sql` (or `..._characters.sql`) file in the
-   matching `local_sql_fixes/<db>/` directory.
+1. Drop a `YYYY_MM_DD_NN_world.sql` (or `..._characters.sql`,
+   `..._hotfixes.sql`) file in the matching `local_sql_fixes/<db>/` directory.
 2. Make it **idempotent** (it may be re-applied after a DB reset or after an
    edit), e.g. use `DELETE`+`INSERT`, `ON DUPLICATE KEY UPDATE`, or
    `INSERT ... WHERE NOT EXISTS`.
@@ -56,6 +63,7 @@ row), edit the file or delete its row:
 ```sql
 DELETE FROM world.updates      WHERE name = 'YYYY_MM_DD_NN_world.sql';
 DELETE FROM characters.updates WHERE name = 'YYYY_MM_DD_NN_characters.sql';
+DELETE FROM hotfixes.updates   WHERE name = 'YYYY_MM_DD_NN_hotfixes.sql';
 ```
 
 ## Current fixes

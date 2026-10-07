@@ -122,6 +122,7 @@ services:
       - ${STACK_DIR}/tree/sql:/home/circleci/project/sql:ro
       - ./local_sql_fixes/world:/home/circleci/project/sql/custom/world:ro
       - ./local_sql_fixes/characters:/home/circleci/project/sql/custom/characters:ro
+      - ./local_sql_fixes/hotfixes:/home/circleci/project/sql/custom/hotfixes:ro
       - ./tdb/TDB_full_world_1210.26091_2026_09_09.sql:/home/circleci/TDB_full_world_1210.26091_2026_09_09.sql:ro
       - ./tdb/TDB_full_hotfixes_1210.26091_2026_09_09.sql:/home/circleci/TDB_full_hotfixes_1210.26091_2026_09_09.sql:ro
       - ${LOGS_DIR}/worldserver:/logs

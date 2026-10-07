@@ -1,0 +1,133 @@
+# Item 357 · stefalwow Archeology port — running decision ledger (2026-10-07)
+
+Roadmap item **357** (key 357, qualifier `archeology`, date 2026-10-07, rank 1290), carved out of item 342
+the same day (its strongest remaining candidate). Port source: `third-party-cores/stefalwow/` (git-ignored)
+@ `33d5265bc037`, `sql/custom/world/Systems/Archeology/` (17 files) + `sql/custom/characters/Archeology_characters.sql`
++ `sql/custom/hotfixes/Archeology_hotfixes.sql` + the fork's core/script C++ (the `feature/archaeology` /
+`evry/master-track/archaeology` merge).
+
+## Round 1 — answers (verbatim, 2026-10-07)
+
+Presentation: 8-question `ask` digest (chip header `357 · <topic>`), options with the tradeoff and the
+recommendation marked. Answers as selected:
+
+| # | chip | question (short) | answer (verbatim) |
+|---|---|---|---|
+| 1 | `357 · port scope` | what of the fork's Archeology to port | **Whole subsystem, fork-faithful** |
+| 2 | `357 · hotfixes stream` | where `Archeology_hotfixes.sql` lands (no root-repo hotfixes stream today) | **Root repo: add local_sql_fixes/hotfixes/ + a mount** |
+| 3 | `357 · delivery shape` | how to split a ~2,500-line, 19-file port over 50-minute slices | **3 phases** |
+| 4 | `357 · acceptance` | what proves it on screen | **Client-slice screenshots** |
+| 5 | `357 · content breadth` | all 17 world files, only the Cataclysm core, or drop the inferred rows | **All 17 files (every continent)** |
+| 6 | `357 · provisional constants` | the fork's PROVISIONAL-FROM-FORK gameplay numbers | **Port verbatim, provenance kept** |
+| 7 | `357 · loot-keying blast radius` | the shared `LootMgr`/`SpellEffects` CREATE_LOOT re-keying | **Fork-verbatim (global)** |
+| 8 | `357 · enablement` | no config key in the fork; data-driven activation | **No gate (fork parity)** |
+
+Phase plan (decision 3): **P1** core + DB2 stores + db layer + the SQL data (lands inert),
+**P2** the Player gameplay loop + spell scripts, **P3** the client acceptance run (decision 4).
+
+Root-repo work (this session, `local_sql_fixes/**` + `docker-compose.yml`/`stacks/compose.slice.yml`):
+the three SQL streams and the hotfixes mount. Code phases are `wow_slice` jobs.
+
+## Measured scoping (2026-10-07, before the port)
+
+* New core: `Archaeology/ArchaeologyMgr.{h,cpp}` (152+495 L), `Server/Packets/ArchaeologyPackets.{h,cpp}` (73 L),
+  `scripts/Custom/Spells/spell_archaeology.cpp` (147 L: `go_archaeology_find` GameObjectAI +
+  `spell_archaeology_survey` + `spell_archaeology_solve`).
+* `Player.{h,cpp}`: ~630 new lines (research site/project/history load+save, survey handling, find owner
+  checks, solve-plan validate/consume/complete, tool spawn).
+* DB2: 4 stores (`ResearchSite`/`ResearchProject`/`ResearchBranch`/`ResearchField`). Our tree has the
+  `*Meta` structs in `DB2Metadata.h` but **no** `DB2Structure.h` entries, no `DB2LoadInfo.h` load infos,
+  no store decls/loads in `DB2Stores.{h,cpp}`, and no `HOTFIX_SEL_RESEARCH_*` prepared statements
+  (`HotfixDatabase.{h,cpp}`) — the fork's own SQL header notes the loaders shipped with no table SQL.
+* db layer: `CharacterDatabase` 9 statements + 3 login queries (`PLAYER_LOGIN_QUERY_LOAD_RESEARCH_{SITES,PROJECTS,HISTORY}`,
+  `CharacterHandler` `LoginQueryHolder`); `HotfixDatabase` ~12 statements.
+* shared code: `Loot/LootMgr.cpp` + `Spells/SpellEffects.cpp` re-key `spell_loot_template` by the
+  `SPELL_EFFECT_CREATE_LOOT` MiscValue (affects every CREATE_LOOT spell — decision 7 keeps it global);
+  `Opcodes.cpp` `SMSG_ARCHAEOLOGY_SURVERY_CAST` UNHANDLED→NEVER; `World.cpp` 4 load calls; `Player`
+  forwards `CastRequest.Weight` into `m_customArg`.
+* SQL: 17 world files → `archaeology_dig_site`, `archaeology_dig_site_point`, `archaeology_research_branch`
+  (new) + UPDATEs on `gameobject_template` and inserts into `gameobject_loot_template`,
+  `spell_loot_template`, `spell_script_names`, `achievement_reward`; 1 characters file → `character_research_site`,
+  `character_research_project`, `character_research_history`; 1 hotfixes file → 8 `research_*` tables
+  (data comes from the client DB2 files; the tables exist because `LoadFromDB` queries them).
+
+Live-stack facts (measured): 0 `archaeology_*` / `research_*` / `character_research_*` tables; the 6 find
+GameObjects already exist in `world.gameobject_template` (type 3, `data0=1859`; 3 carry a loot id);
+`gameobject_loot_template` / `spell_loot_template` / `spell_script_names` archaeology rows: 0;
+`achievement_reward` already has 2 of the 3 rows. `updates_include` scans `$/sql/custom/{world,characters,hotfixes}`
++ `$/sql/updates/{world,characters,hotfixes}`; `local_sql_fixes/` has only `world/` and `characters/`, mounted
+over exactly those two tree paths in both `docker-compose.yml` and `stacks/compose.slice.yml`.
+
+Client data: `Spell.db2`, `ResearchSite.db2`, `ResearchProject.db2`, `ResearchBranch.db2`, `ResearchField.db2`
+all present in `data/dbc/enUS/`; `SMSG_ARCHAEOLOGY_SURVERY_CAST = 0x45001D` exists in our `Opcodes.h`.
+The Blizzard Lua UI is **not** extracted (`client/_retail_/Interface/` holds only `AddOns`), so the client's
+archaeology journal is unverified — the acceptance risk carried into P3.
+
+Landing-order check (measured): an unresolvable `ScriptName` is inert — `ObjectMgr::GetScriptId()` only
+inserts a name→id mapping, `ScriptMgr::AddScript` never validates the DB side, and `CreateSpellScripts`
+simply finds no script — so the SQL may land before the code without a boot failure.
+
+## The SQL landing (root repo, 2026-10-07)
+
+The 17 world files were re-dated to `2026_10_07_01..17` (the fork's `2026_08_15_NN` / `2026_09_17_NN`
+ids are **older than the newest applied row**, and a non-newer id is skipped *silently* — the rule-2
+trap), keeping the fork's file granularity, headers and content byte-for-byte:
+
+| local file | from the fork |
+|---|---|
+| `local_sql_fixes/world/2026_10_07_01_world_archaeology_dig_site_branch_ek_kalimdor.sql` | `2026_08_15_00` |
+| `local_sql_fixes/world/2026_10_07_02_world_archaeology_dig_site_polygons_ek_kalimdor.sql` | `2026_08_15_01` |
+| `local_sql_fixes/world/2026_10_07_03_world_archaeology_branch_find_objects_cataclysm.sql` | `2026_08_15_02` |
+| `local_sql_fixes/world/2026_10_07_04_world_archaeology_survey_spell_script.sql` | `2026_08_15_03` |
+| `local_sql_fixes/world/2026_10_07_05_world_archaeology_solve_spell_scripts.sql` | `2026_08_15_04` |
+| `local_sql_fixes/world/2026_10_07_06_world_archaeology_keystone_loot_cataclysm.sql` | `2026_08_15_05` |
+| `local_sql_fixes/world/2026_10_07_07_world_archaeology_branch_find_objects_draenei_orc_vrykul.sql` | `2026_08_15_06` |
+| `local_sql_fixes/world/2026_10_07_08_world_archaeology_keystone_loot_draenei_orc_vrykul.sql` | `2026_08_15_07` |
+| `local_sql_fixes/world/2026_10_07_09_world_archaeology_dig_site_branch_outland_northrend.sql` | `2026_08_15_08` |
+| `local_sql_fixes/world/2026_10_07_10_world_archaeology_dig_site_polygons_outland_northrend.sql` | `2026_08_15_09` |
+| `local_sql_fixes/world/2026_10_07_11_world_archaeology_branch_find_objects_pandaria.sql` | `2026_08_15_10` |
+| `local_sql_fixes/world/2026_10_07_12_world_archaeology_dig_site_branch_pandaria.sql` | `2026_08_15_11` |
+| `local_sql_fixes/world/2026_10_07_13_world_archaeology_dig_site_polygons_pandaria.sql` | `2026_08_15_12` |
+| `local_sql_fixes/world/2026_10_07_14_world_archaeology_dig_site_branch_draenor_legion_bfa.sql` | `2026_09_17_00` |
+| `local_sql_fixes/world/2026_10_07_15_world_archaeology_solve_reward_loot.sql` | `2026_09_17_01` |
+| `local_sql_fixes/world/2026_10_07_16_world_archaeology_branch_find_objects_draenor_legion_bfa.sql` | `2026_09_17_02` |
+| `local_sql_fixes/world/2026_10_07_17_world_archaeology_achievement_rewards.sql` | `2026_09_17_03` |
+| `local_sql_fixes/characters/2026_10_07_01_characters_archaeology_research.sql` | `characters/Archeology_characters.sql` |
+| `local_sql_fixes/hotfixes/2026_10_07_01_hotfixes_archaeology_research.sql` | `hotfixes/Archeology_hotfixes.sql` |
+
+`docker-compose.yml` and `stacks/compose.slice.yml` each gained
+`./local_sql_fixes/hotfixes:/home/circleci/project/sql/custom/hotfixes:ro` (the hotfixes database was the
+one stream with no root-repo directory; `local_sql_fixes/README.md` documents the third dir/mount).
+`tools/sql-migration/wow-sql-migration check` → `verdict: ok`, world pending 17 / characters pending 1 /
+hotfixes pending 1, no duplicate name, no non-newer id. Copies verified byte-identical to the mine
+(`cmp`).
+
+## The code port map
+
+Two slice phases (decision 3). **P1 — core, inert** (no gameplay): the new
+`game/Archaeology/ArchaeologyMgr.{h,cpp}`; the 4 `Research*Entry` structs in `DB2Structure.h`, the 4
+`Research*LoadInfo` in `DB2LoadInfo.h`, the 4 store decls/definitions/`LOAD_DB2` in `DB2Stores.{h,cpp}`
+(our tree already has the `*Meta` structs in `DB2Metadata.h`); the 12 `HOTFIX_SEL_RESEARCH_*` statements
+in `HotfixDatabase.{h,cpp}`; the 9 `CHAR_*_CHARACTER_RESEARCH_*` statements in `CharacterDatabase.{h,cpp}`;
+`World.cpp`'s 4 `sArchaeologyMgr->Load*()` calls; the `SMSG_ARCHAEOLOGY_SURVERY_CAST`
+`STATUS_UNHANDLED → STATUS_NEVER` rebind; and the Player research **load/save** subset only —
+`_LoadResearchSites`, `_EnsureResearchSiteFindLocation`, `_LoadResearchProjects`, `_LoadResearchHistory`,
+`_SaveResearchSites`, `_SaveResearchProjects`, `_SaveResearchHistory`, the three
+`PLAYER_LOGIN_QUERY_LOAD_RESEARCH_*` login queries and the `CharacterHandler` `LoginQueryHolder` wiring.
+No seeding call, so nothing gameplay-visible happens.
+
+**P2 — the loop**: `Player.cpp`'s `HandleArchaeologySurvey`, `CanUseArchaeologyFind`,
+`OnArchaeologyFindLooted`, `_UpdateArchaeologySurveyIndicator`, `ReplaceResearchSite`,
+`InitializeResearchSites`, `GetCurrentResearchProject`, `EnsureResearchProject`,
+`InitializeResearchProjects`, `CanCastResearchProjectSpell`, `CanSolveResearchProject`,
+`ConsumeResearchProjectSolveResources`, `CompleteResearchProjectSolve`, `RecordCompletedProject`,
+`AdvanceResearchProject` + `_pendingArchaeologyFind`/`PendingArchaeologyFind`; the seeding calls
+(`LoadFromDB`, `SetSkill`, `UpdatePosition`); the `CastRequest.Weight → m_customArg` forwarding;
+`Server/Packets/ArchaeologyPackets.{h,cpp}`; `scripts/Custom/Spells/spell_archaeology.cpp` +
+`custom_script_loader.cpp`; and the `LootMgr.cpp` / `SpellEffects.cpp` `CREATE_LOOT`-MiscValue keying
+(decision 7 keeps it global).
+
+Measured non-changes: `DBCEnums.h`, `SharedDefines.h`, `GameObjectData.h`, `ItemTemplate.{h,cpp}` and
+`ScriptedGossip.h` carry the same archaeology lines as ours already (upstream scaffolding) — nothing to
+port there; the `GenAI_conversation_prompts.h` hit is an unrelated word list. `UpdateFields.h` already
+has `ResearchSites`/`ResearchSiteProgress`/`Research`, and `Spells/SpellInfo.cpp` is identical to ours.
