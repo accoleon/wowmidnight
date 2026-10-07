@@ -131,3 +131,41 @@ Measured non-changes: `DBCEnums.h`, `SharedDefines.h`, `GameObjectData.h`, `Item
 `ScriptedGossip.h` carry the same archaeology lines as ours already (upstream scaffolding) — nothing to
 port there; the `GenAI_conversation_prompts.h` hit is an unrelated word list. `UpdateFields.h` already
 has `ResearchSites`/`ResearchSiteProgress`/`Research`, and `Spells/SpellInfo.cpp` is identical to ours.
+
+## Delivery so far
+
+### Phase 1 — core, inert (slice `arch-p1`, commit `8b4021e114b9`, replayed onto `bots` `a37214a945dd`)
+
+New verbatim `game/Archaeology/ArchaeologyMgr.{h,cpp}` (md5 `24719ff2d89d` / `c9703ef8395f` = the mine);
+the 4 `Research*Entry` structs, the 4 `Research*LoadInfo`, the 4 `sResearch*Store`
+(decl/def/`LOAD_DB2`), the 12 `HOTFIX_SEL_RESEARCH_*` and the 9 `CHAR_*_CHARACTER_RESEARCH_*`
+statements, the 3 `PLAYER_LOGIN_QUERY_LOAD_RESEARCH_*` enums + the `CharacterHandler` holder wiring,
+`World.cpp`'s 4 load calls, the opcode rebind, and `Player`'s 7 research load/save functions (the
+`InitializeResearch*()` calls deliberately omitted).
+
+Boot (`Server.log:15199-15203`): `Loading Archaeology research data...` then
+`>> Loaded 453 archaeology research sites across 9 maps`, `>> Loaded 441 archaeology dig-site branch
+mappings`, `>> Loaded 20 archaeology research-branch policies`, `>> Loaded 441 archaeology dig-site
+polygons (5292 points)`. The 19 migrations applied (`world` 17 rows in `updates`, `characters` 1,
+`hotfixes` 1); `world.archaeology_dig_site` = 441, `_dig_site_point` = 5292,
+`_research_branch` = 20; `hotfixes.research_{branch,field,project,site}` and
+`characters.character_research_{site,project,history}` exist; bots log in with no research errors.
+
+### Phase 2 — the loop (slice `arch-p2`, commit `7a2be90a5470`, replayed onto `bots` `031c75e42259`)
+
+New `Server/Packets/ArchaeologyPackets.{h,cpp}` and `scripts/Custom/Spells/spell_archaeology.cpp`
+(md5 `1182f4a5b038`) + its `custom_script_loader.cpp` registration; `Player.cpp`'s 16 loop functions, the
+`SPELL_ARCHAEOLOGY_STANDING_ON_IT` enum entry, the `CastRequest.Weight → m_customArg` forwarding, the
+seeding call sites (`LoadFromDB`, `SetSkill`, `UpdatePosition`); `Player.h`'s declarations +
+`PendingArchaeologyFind`/`_pendingArchaeologyFind`; `LootMgr.cpp` + `SpellEffects.cpp`'s
+`CREATE_LOOT`-MiscValue keying (global, decision 7); plus one hunk outside the brief's list that the
+ported code requires: `WorldObject::SummonGameObject` gained the `privateObjectOwner` parameter
+(defaulted, symmetric with `SummonCreature`'s) and the `SetPrivateObjectOwner` line, so the find object is
+private.
+
+Proof in the slice: build + boot clean; the three `Script '…' is referenced by the database, but does not
+exist in the core!` warnings are GONE (0 occurrences, whole log); giving guid 6 the Archaeology skill and
+relogging writes 36 rows to `character_research_site` (9 surveyable continents × 4, each with a generated
+`findX`/`findY`); no new archaeology DBErrors. **Not** driven in phase 2: the survey cast itself — the
+slice console is RBAC-restricted and has no `.cast`/`.setskill`/`.go`, so phase 3 (the client) is where
+the cast is exercised; the phase-2 slice did not fake it.
