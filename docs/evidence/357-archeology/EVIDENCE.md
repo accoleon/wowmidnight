@@ -194,3 +194,18 @@ DB followed: `character_currency (4,401)` 45 -> **0**, `character_research_histo
 **7** of 75, and a new item **64658** in bag 0 slot 38. The client showed the cast bar, the skill-up
 and "You create: [Sketch of a Desert Palace]". The live realm now carries the same revision; the
 acceptance is the same click there, which is exactly what the `1fe5300f06c1` run above was refused on.
+
+**Live acceptance passed (2026-10-07, image == live == bots `aecbbbcfa057`).** The human clicked Solve
+in the archaeology pane on the live realm as Andra, with nothing staged: cast bar, sounds and
+animation, the skill-up and "You create: [Sketch of a Desert Palace]". After `.saveall` the DB agreed -
+`character_currency (4,401)` 45 -> **0**, `character_research_history` **(4, 345, 1791401073, 1)**,
+`character_research_project (4)` 345 -> **331**, `character_skills (4,794)` 2 -> **7** of 700 (the live
+max, not the slice's 75), and a full `character_inventory` re-read: the 17 pre-existing rows are
+unchanged and exactly one was added, **item 64658 in bag 0 slot 37** - so nothing was silently lost and
+no keystone was spent (this character never held one, and the client's plan
+`weights=[type=1 id=401 qty=45]` names fragments only and equals `RequiredWeight`). The item-loss
+question raised in review came from my earlier *post-click slice* query, which filtered
+6948/2070/64397 out by design - the keystone was never missing. The second arm, `/cast 91792` after the
+fragments were spent, was silent and changed nothing (the unaffordable refusal); the live server's
+logger levels do not carry the fork's refusal line, so that arm's evidence is the unchanged state plus
+the silence.
