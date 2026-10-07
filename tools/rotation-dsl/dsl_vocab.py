@@ -162,6 +162,10 @@ GATES.update({
     "dispel_target":               ("ptr",  0),
     "dispel_curse_poison":         ("ptr",  0),
     "dispel_disease_poison":       ("ptr",  0),
+    # Item 353: Detox's ordered three-type walk (disease, poison, magic) - the family's `if (!m)
+    # m = dispel_candidate(Disease); …` chain has no single-argument spelling, so the ordered
+    # selector is its own gate (the engine's `FindDispelTarget` with the family's own order).
+    "dispel_disease_poison_magic": ("ptr",  0),
     "dispel_magic_poison":         ("ptr",  0),
     "dispel_magic_disease_poison": ("ptr",  0),
     "dispel_magic_curse":          ("ptr",  0),

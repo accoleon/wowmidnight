@@ -40,7 +40,7 @@ when ((in_combat and knows(116844)) and ready(116844)) and (attackers >= 4 and s
 # Leg Sweep (3+ AoE stun)
 when ((in_combat and knows(119381)) and ready(119381)) and attackers >= 3 -> cast 119381
 # Detox (cleanse)
-when (knows(218164) and ready(218164)) and ((dispel_candidate(3) or dispel_candidate(4)) or dispel_candidate(1)) -> cast 218164 dispel_candidate
+when (knows(218164) and ready(218164)) and ((dispel_candidate(3) or dispel_candidate(4)) or dispel_candidate(1)) -> cast 218164 dispel_disease_poison_magic
 # Invoke Niuzao (boss/4+)
 when ((victim and knows(132578)) and ready(132578)) and (((victim_info and victim_max_hp >= 5000000) or (not (victim_info and victim_max_hp >= 5000000) and any(attackers, max_hp >= 5000000))) or attackers >= 4) -> cast 132578
 # Weapons of Order (CD)

@@ -272,18 +272,45 @@ DISPEL_WALKS = {
     ("magic", "curse", "poison"): "dispel_target",
     ("curse", "poison"): "dispel_curse_poison",
     ("disease", "poison"): "dispel_disease_poison",
+    ("disease", "poison", "magic"): "dispel_disease_poison_magic",
     ("magic", "poison"): "dispel_magic_poison",
     ("magic", "disease", "poison"): "dispel_magic_disease_poison",
     ("magic", "curse"): "dispel_magic_curse",
     ("curse",): "dispel_curse",
 }
 _DISPEL_CAND_RE = re.compile(r"dispel_candidate\s*\(\s*(?:[A-Za-z_]\w*::)*DispelType::(\w+)\s*\)")
+_DISPEL_TYPE_NAMES = {v: k for k, v in DISPEL_TYPES.items()}
 
 
 def dispel_walk_selector(body: str):
     """The selector an ordered `dispel_candidate` walk names, or None when the walk is unknown."""
     names = tuple(m.group(1).lower() for m in _DISPEL_CAND_RE.finditer(body))
     return DISPEL_WALKS.get(names)
+
+
+def dispel_pick_selector(node):
+    """The ordered selector a `dispel_candidate(<DispelType>)` *picker* names, else None.
+
+    Detox's `m = dispel_candidate(Disease); if (!m) m = dispel_candidate(Poison); if (!m) m =
+    dispel_candidate(Magic);` folds to a `("pick", […])` alias whose branches are the typed
+    `dispel_candidate` gates. The branch order is the family's own dispel walk, so the member read
+    (`m->guid`) is the selector that walk names (`DISPEL_WALKS`), not the bare `dispel_candidate`
+    whose any-debuff scan would spend the rung on a curse-only member (roadmap item 353).
+    """
+    if node[0] != "pick":
+        return None
+    walk = []
+    for branch in node[1]:
+        if branch[0] != "gate" or branch[1] != "dispel_candidate" or len(branch) < 3:
+            return None
+        args = branch[2]
+        if len(args) != 1 or args[0][0] != "num":
+            return None
+        name = _DISPEL_TYPE_NAMES.get(args[0][1])
+        if name is None:
+            return None
+        walk.append(name)
+    return DISPEL_WALKS.get(tuple(walk))
 
 
 def aura_id_disjunction(ids):
@@ -763,6 +790,12 @@ class P:
         """`t->hp`, `tank->online`: `t`/`tank` a local alias for a snapshot pointer."""
         node = self.aliases.get(base)
         if node is not None and node[0] == "pick":
+            # Detox's ordered `dispel_candidate` chain (item 353): the member read is the ordered
+            # selector its branch order names (`DISPEL_WALKS`), not the argument-less gate whose
+            # any-debuff scan could spend the rung on a member it cannot dispel.
+            selector = dispel_pick_selector(node)
+            if selector is not None:
+                return ("gate", selector)
             # A member read of a "first non-null" picker takes the last branch (the pre-fold
             # behaviour); only its truthiness is the disjunction (`simplify`).
             node = node[1][-1]
