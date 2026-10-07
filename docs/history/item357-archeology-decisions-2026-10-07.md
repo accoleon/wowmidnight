@@ -247,6 +247,29 @@ Two by-products worth keeping: the **trigger** for anything archaeology on a sli
 action-bar coordinate is UI-dependent: it produced no `CMSG_CAST_SPELL` in this run), and the slice's
 auth `realmlist` read `1 127.0.0.1 8185` after `new` — the repoint fix holding on a fresh slice.
 
+### Promotion — 357 + 362 live (2026-10-07 10:10)
+
+The user's answer 1/9 ("fix 362 first, then promote both") executed in that order: `slice/archfind362`
+was the only branch integrated (`integration.integrate branches=slice/archfind362` → `bots`
+`031c75e422` → **`1fe5300f06c1`**, bundle re-exported in sync), then `promotion.check` (verdict ok, 0
+hazards, 0 migration findings, roadmap in sync) and `promotion.promote`, which rebuilt
+`trinitycore/trinitycore:local` from the tree (`verdict: image ... is framework source 1fe5300f06c1`) and
+recreated the live worldserver + bnetserver. Live state after: `binary now TrinityCore rev.
+1fe5300f06c1 ... (bots branch)`, ports unchanged, `RestartCount` 0, 15 bots back online, image == live ==
+branch tip.
+
+The **recreation** is the load-bearing part (see the review correction above): the brand-new
+`local_sql_fixes/hotfixes` mount attached with it, and the ported SQL is live —
+`world.archaeology_dig_site` **441** rows, `archaeology_dig_site_point` **5292**, `archaeology_research_branch`
+**20**, `gameobject_loot_template` entry 36056 **2** rows (the fragments + keystone), and
+`hotfixes` carries all **8** `research_*` tables. Item 362's fix is in the same image.
+
+What is left is item 361, and its decisive test now runs on this live realm from the **user's own
+client**: right-click a revealed find (the loot arm, which also closes the untriggered real-loot half of
+362's discriminator) and try the archaeology profession pane's Craft action (the solve arm, whose
+server-side fallback is the chosen approach if the client route stays out of reach). Item 363 (the
+archaeology BotGoal) depends on 361's fallback.
+
 ## Round 2 — answers (verbatim, 2026-10-07, at the phase-3 close)
 
 Presentation: 10-question `ask` digest (chip header `<item> · <topic>`), options with the tradeoff and
