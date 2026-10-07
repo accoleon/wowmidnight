@@ -17,7 +17,9 @@ The slice's FIRST run drove the seeded pre-port binary `be69c5135cc6` and proved
 | 6 | the revealed find is a real object, rendered and named by the client | `20261007-083036-p3-find-revealed.png` (the chest on the ground beside the character, before/after frames otherwise identical) and `20261007-085545-p3-g-hover-chest.png` — the client's own tooltip **"Tol'vir Archaeology Find"**, i.e. the server-spawned, private GO is a first-class client object |
 | 7 | the find's identity | `SELECT entry,type,displayId,name,size FROM gameobject_template WHERE entry=207190` → `207190 | 3 | 10492 | Tol'vir Archaeology Find | 0.5`; `data1 = 36056` and `world.gameobject_loot_template` 36056 = `64397 7% 'Tol'vir Hieroglyphic'` + `401 100% 'Tol'vir Archaeology Fragments'` |
 
-The trigger that works in the world is the client's **own chat line**: `wow_client op=type
+Two triggers work in the world: the client's **archaeology pane** (the Survey skill button there — the
+route the human used live, 2026-10-07: *"I use the Survey skill on my archeology pane"*), and the
+client's **own chat line**: `wow_client op=type
 args=['/cast Survey']` (spell 80451's `SpellName.db2` row is `Survey`). Item 362's slice verified it
 (`character_research_site 497 5 -8747.5 280.041` → `497 6 …` on the cast) and it needs no coordinates.
 P3 used an **action-bar click** instead — `./client.sh arch-p3 move 398 697` plus the fifo sequence
