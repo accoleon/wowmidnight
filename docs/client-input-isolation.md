@@ -22,10 +22,17 @@ break it, and both are gone:
 
 ## What the client container runs now
 
-The client has exactly one display path - a **container-local, headless** compositor
+The client's **default** display path is a **container-local, headless** compositor
 (`WLR_BACKENDS=headless` only, **no libinput backend**, no `seatd`, no `/dev/input`, no `/run/udev`, no
 device-cgroup rule, no `input` group) with **no window anywhere**. Its seat gets its capability from a
 device **inside the container**, created by `client-inputd` (`docker/client-inputd.c`):
+
+(The opt-in `wayland` display mode - `./client.sh <slice> display wayland`, `CLIENT_WAYLAND=1` - is
+the one deliberate exception to "no window anywhere": the client binds the **host compositor's
+socket** into the slice's own runtime dir and presents there for a human.  It still adds **no input
+device** and none of the grants above: the human's own keyboard reaches the game through the host's
+compositor, never through this container, and the agent gets no pixels or input in that mode.
+`sway` remains the agent's mode.)
 
 * one persistent `zwp_virtual_keyboard_v1` - asserts the seat's **KEYBOARD** capability, uploads a real
   `evdev`/`pc105`/`us` keymap so wine's key handling is configured from the start, and is held for the

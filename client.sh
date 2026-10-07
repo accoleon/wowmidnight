@@ -10,17 +10,25 @@
 # of the list - which it used to, and drifted.  `./client.sh <slice> client-actions <name> [args]` and
 # `./client.sh <slice> run-test <name>` run the recorded action DSL (tools/client-testing/).
 #
-# The client is a container (wow-<slice>-client) with ONE display path: a *container-local, X-free*
-# sway running the headless backend only - agent-only, with no window anywhere and no host compositor
-# involved, so a capture is how anything is seen.  The agent drives the client's own surface on the
-# slice's own docker network: grim/wf-recorder pixels, keyinject keys, and the pointer (item 328).  A
-# click warps the seat cursor absolutely through sway's own IPC (`swaymsg seat - cursor set X Y`) and
-# sends the button through the seat's held virtual pointer in client-inputd.  The client adopts the
-# warp as an absolute `GetCursorPosition` even while wine is in relative mode (mouse-verify,
+# The client is a container (wow-<slice>-client).  Its default display path is a *container-local,
+# X-free* sway running the headless backend only - agent-only, with no window anywhere and no host
+# compositor involved, so a capture is how anything is seen.  The agent drives the client's own
+# surface on the slice's own docker network: grim/wf-recorder pixels, keyinject keys, and the pointer
+# (item 328).  A click warps the seat cursor absolutely through sway's own IPC (`swaymsg seat - cursor
+# set X Y`) and sends the button through the seat's held virtual pointer in client-inputd.  The client
+# adopts the warp as an absolute `GetCursorPosition` even while wine is in relative mode (mouse-verify,
 # 2026-10-04 - both buttons and camera drags land), so the compositor-side warp needs no wine-side
-# workaround.  There is no X server anywhere.  The client never touches the live
-# stack: its game tree and its Wine prefix are btrfs reflink copies (0 new bytes) and it publishes no
-# port.
+# workaround.  There is no X server anywhere.  The client never touches the live stack: its game tree
+# and its Wine prefix are btrfs reflink copies (0 new bytes) and it publishes no port.
+#
+# The *opt-in* second mode (`./client.sh <slice> display wayland`, per-run: it is written into the
+# slice's .env as CLIENT_DISPLAY_MODE=wayland) skips that compositor entirely - the game presents
+# straight into the HOST's compositor through a socket bound into the slice's own runtime dir, so a
+# human can play it directly at full quality.  Wayland gives a client no way to read another surface
+# or inject input, so the pixel/input verbs refuse there (see `require_sway`); the agent keeps the
+# state - `launch`/`enter-world` (sockets, characters.online), `status`, the servers' logs and DB, and
+# the addon dump.  docs/dev-stacks.md -> Client slice has the costs, and the measured reason there is
+# no nested-compositor or streaming path.
 #
 # Two hard rules this script encodes, both measured the hard way:
 #   * every docker exec uses -i. Without it stdin is /dev/null and wine's spawned helpers segfault
@@ -54,6 +62,7 @@ CLIENT_OPS=(
     "up||start the client container"
     "down||stop the client container"
     "restart||restart the client container"
+    "display|[sway, wayland]|show or switch how the client is displayed (sway: container-local, agent-only; wayland: a window on your own compositor, opt-in per run)"
     "launch|[--portal HOST] [--account EMAIL:PASS] [--wait SECS] [--no-wait] [--no-harness]|start the launcher (auto-login) and wait until the client holds the world socket"
     "enter-world|[--wait SECS]|press Return and wait until the character is in world (characters.online)"
     "shot|[--name LABEL] [--force] [--tmp]|screenshot the client area; prints the PNG path (--tmp keeps it out of the evidence dir)"
@@ -131,6 +140,10 @@ LOGS="$CDIR/_retail_/Logs"
 RES="${CLIENT_RESOLUTION:-1280x720}"
 PORTAL="${CLIENT_PORTAL:-127.0.0.1}"
 FILES="$CDIR/_retail_"
+# The display mode, read from the slice's own .env: `sway` (default - container-local, X-free,
+# agent-only) or `wayland` (opt-in - the client is a window on the HOST compositor, for a human).
+# Only `./client.sh <slice> display wayland` writes the .env key; a slice without it is `sway`.
+MODE="${CLIENT_DISPLAY_MODE:-sway}"
 # The proton tool's own `bin/`: `wine` (what `launch` starts) and `wineserver` (which caches the
 # prefix's registry in memory) live there and are NOT on the container's PATH - a bare
 # `wineserver -k` executes nothing, exits 1, and reads as a successful kill under `|| true`.
@@ -146,18 +159,36 @@ compose() { compose_slice "$slice" "$@"; }
 
 # Everything inside the container runs as root (the compositor's runtime dir and the prefix/state are
 # root-owned), and `docker exec` does not inherit the service's run-time environment - so
-# HOME/XDG_RUNTIME_DIR/WINEPREFIX and the compositor's display have to be passed every time.  DISPLAY
-# is set *empty*: there is no X server at all and wine must not go looking for one (winewayland.drv
-# is pinned by WINEDLLOVERRIDES).
+# HOME/XDG_RUNTIME_DIR/WINEPREFIX and the mode's own display have to be passed every time.  DISPLAY
+# is set *empty* in BOTH modes: there is no X server at all, and with DISPLAY set wine would look for
+# one and the client would die windowless (winewayland.drv is pinned by WINEDLLOVERRIDES).
 cx() {
     local envs=(-e HOME=/state/home -e XDG_RUNTIME_DIR=/state/xdg \
-                -e WINEPREFIX=/prefix/pfx -e WINEDEBUG=-all -e DISPLAY= \
-                -e WAYLAND_DISPLAY=wayland-1)
+                -e WINEPREFIX=/prefix/pfx -e WINEDEBUG=-all -e DISPLAY=)
+    if [ "$MODE" = wayland ]; then
+        # the host compositor's socket, bound in at /state/xdg/<WAYLAND_DISPLAY_NAME>
+        envs+=(-e WAYLAND_DISPLAY="${WAYLAND_DISPLAY_NAME:-wayland-0}")
+    else
+        # the container-local compositor's socket (docker/client-entry.sh starts sway with this name)
+        envs+=(-e WAYLAND_DISPLAY=wayland-1)
+    fi
     docker exec -i "${envs[@]}" "$CONTAINER" bash -lc "$*"
 }
 
 # sway's IPC socket is per-process (sway-ipc.<uid>.<pid>), so it is discovered inside the container.
 sway_cx() { cx "export SWAYSOCK=\$(ls -t /state/xdg/sway-ipc.* 2>/dev/null | head -1); $*"; }
+
+# Wayland's security model: a client on the *host's* compositor can neither read another surface (no
+# screenshot) nor inject synthetic input.  The agent's pixels and input exist only in `sway` mode, so
+# the verbs that need them refuse with an explanation instead of failing obscurely - or, worse,
+# letting grim/VNC reach the host's own desktop (docs/client-input-isolation.md).
+require_sway() { # require_sway <op>
+    [ "$MODE" = wayland ] || return 0
+    die "'$1' needs the 'sway' display mode: in 'wayland' the client is a window on the HOST's own
+  compositor for a human, and a Wayland client can neither capture another surface nor inject input.
+  Read the state instead: ./client.sh $slice status|logs, ./client.sh $slice addon dump, ./stack.sh logs $slice.
+  For pixels and input: ./client.sh $slice display sway"
+}
 
 # --- compositor liveness (item 349) --------------------------------------------------------------
 # The compositor's socket files live in the bind-mounted runtime dir, so they OUTLIVE it: after sway
@@ -536,8 +567,9 @@ wait_login() { # wait_login <seconds> - the character list (0), the launcher's r
         launcher_refused && return 2
         # Item 349: a compositor that dies *during* the wait can never finish the login, so the rest
         # of the window would only be burnt.  Probed every 5 s, and a single miss is confirmed 2 s
-        # later, so a transient hiccup cannot abort a healthy wait.
-        if [ $((i % 5)) = 0 ] && ! compositor_alive; then
+        # later, so a transient hiccup cannot abort a healthy wait.  Only `sway` has a container
+        # compositor to probe; in `wayland` the compositor is the host's own.
+        if [ "$MODE" = sway ] && [ $((i % 5)) = 0 ] && ! compositor_alive; then
             sleep 2
             compositor_alive || return 3
         fi
@@ -583,15 +615,29 @@ start_launcher() { # start the Burralis launcher; a stale launcher log must not 
 }
 screen_now() { [ -f "$LOGS/General.log" ] && grep -oE 'Switching to screen="[^"]+"' "$LOGS/General.log" | tail -1 || true; }
 
+# Ops that need the container-local compositor's pixels or synthetic input: only `sway` has them
+# (require_sway above).  Checked once here, before the dispatch, so each such op refuses identically
+# rather than failing obscurely (or reaching for the host's own compositor).
+case "${1:-}" in
+    shot|record|read|screen|key|type|click|move|button|evidence) require_sway "$1" ;;
+esac
+
 case "${1:-status}" in
 status)
     shift || true
     log "client '$slice'"
-    info "container: $(state)   portal: $PORTAL"
+    info "container: $(state)   portal: $PORTAL   display: $MODE"
     info "tree     : $CDIR"
     info "prefix   : $ROOT/${CLIENT_PREFIX_DIR#./}"
     info "evidence : $EDIR"
-    if [ "$(state)" = "running" ]; then
+    if [ "$(state)" = "running" ] && [ "$MODE" = wayland ]; then
+        # No container-local compositor in this mode: the window is owned by the host's own
+        # compositor, which the agent can neither capture nor probe (geometry is not readable from
+        # here).  Report the state the agent *can* read - the client's sockets.
+        info "display  : wayland - a window on the HOST compositor (${WAYLAND_DISPLAY_NAME:-wayland-0}); the agent has no pixels or input here (./client.sh $slice display sway)"
+        info "processes: $(processes)"
+        info "sockets  : $(sockets)  (1119 bnet, 8181 LoginREST, 8185 world - a live 8185 means the character list)"
+    elif [ "$(state)" = "running" ]; then
         # Item 349: the socket files outlive the compositor, so "the file exists" is not liveness -
         # ask the compositor itself, and say so in the same breath as the cure.
         if compositor_alive; then
@@ -625,16 +671,70 @@ up|down|restart)
     log "client $op: $(state)"
     # `restart` is the cure for a dead compositor (item 349), so say whether the entrypoint brought a
     # live one back.  Docker reports the container running *before* the entrypoint has finished
-    # bringing sway up, so this waits for a round-trip instead of reading a file.
-    case "$op" in
-        up|restart)
-            if wait_compositor 20; then
-                info "compositor: alive - $(compositor_globals) globals, ipc ok - headless, socket wayland-1"
-            else
-                info "compositor: DEAD - $(compositor_globals) globals, no sway IPC round-trip (see /state/sway.log in the container)"
-            fi
-            ;;
-    esac
+    # bringing sway up, so this waits for a round-trip instead of reading a file.  The opt-in
+    # `wayland` mode has no container compositor; there the client presents on the host's.
+    if [ "$MODE" = sway ]; then
+        case "$op" in
+            up|restart)
+                if wait_compositor 20; then
+                    info "compositor: alive - $(compositor_globals) globals, ipc ok - headless, socket wayland-1"
+                else
+                    info "compositor: DEAD - $(compositor_globals) globals, no sway IPC round-trip (see /state/sway.log in the container)"
+                fi
+                ;;
+        esac
+    else
+        case "$op" in
+            up|restart) info "display  : wayland - the client presents on the HOST compositor (${WAYLAND_DISPLAY_NAME:-wayland-0})" ;;
+        esac
+    fi
+    ;;
+
+display)
+    # Show or switch how the client is displayed: `sway` (default; container-local, X-free, agent-only)
+    # or `wayland` (opt-in; a window on the HOST compositor, for a human).  Switching rewrites the
+    # slice's .env - the ONE record of the mode, which compose_files reads - and recreates the client
+    # container, because the mode decides both the client's environment and the override files.  Only
+    # the client is recreated: the stack's shared network namespace is owned by `db`, not by it.
+    shift || true
+    if [ $# -eq 0 ]; then
+        log "display mode: $MODE"
+        case "$MODE" in
+            sway)    info "container-local, X-free sway (headless backend) - agent-only: grim/wf-recorder pixels, keyinject keys, click the pointer; the game never sees a host socket" ;;
+            wayland) info "a window on YOUR compositor (${WAYLAND_DISPLAY_NAME:-wayland-0}) - best quality, no compositor hop; the agent has no pixels or input here and reads state via status/logs/db" ;;
+            *)       info "unknown mode '$MODE' in the slice's .env" ;;
+        esac
+        exit 0
+    fi
+    new="$1"; shift || true
+    case "$new" in sway|wayland) ;; *) die "display must be sway|wayland (got '$new')" ;; esac
+    if [ "$new" = wayland ]; then
+        [ -n "${WAYLAND_DISPLAY:-}" ] || die "WAYLAND_DISPLAY is unset - run this from the host's Wayland session, or use 'display sway'"
+        [ -n "${XDG_RUNTIME_DIR:-}" ] || die "XDG_RUNTIME_DIR is unset - run this from the host's Wayland session"
+        [ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ] \
+            || die "no Wayland socket at $XDG_RUNTIME_DIR/$WAYLAND_DISPLAY - is this shell in the Wayland session?"
+    fi
+    # Rewrite the mode keys in place, preserving the rest of the .env (the whole compose interpolation
+    # for this stack).  grep's exit 1 ("nothing filtered", the first-time case) is tolerated; a failing
+    # grep is not, or an empty temp file would silently replace the .env.  In `sway` mode the wayland
+    # keys are stripped, so a stale socket path cannot linger.
+    rc=0
+    grep -vE '^(CLIENT_DISPLAY_MODE|WAYLAND_DISPLAY_NAME|CLIENT_WAYLAND_SOCKET)=' "$ENVF" > "$ENVF.tmp" 2>/dev/null || rc=$?
+    [ "$rc" -le 1 ] || { rm -f "$ENVF.tmp"; die "refusing to rewrite $ENVF: filtering the display keys failed (grep exit $rc)"; }
+    {
+        printf 'CLIENT_DISPLAY_MODE=%s\n' "$new"
+        if [ "$new" = wayland ]; then
+            printf 'WAYLAND_DISPLAY_NAME=%s\n' "$WAYLAND_DISPLAY"
+            printf 'CLIENT_WAYLAND_SOCKET=%s\n' "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
+        fi
+    } >> "$ENVF.tmp"
+    mv "$ENVF.tmp" "$ENVF"
+    ensure_machine_id "$MACHINE_ID"
+    log "Switching display mode: $MODE -> $new (recreates the client container)"
+    # compose_files reads the .env just written, so this call already carries the new override set -
+    # no second pass is needed.
+    compose up -d --force-recreate client >/dev/null
+    info "display mode: $new (client container recreated)"
     ;;
 
 launch)
@@ -665,10 +765,15 @@ launch)
     # 150 s).  Ask the compositor itself and name the cure.  A container this launch had to start gets
     # the entrypoint's own startup budget; one that was already running gets a short grace, so a dead
     # compositor is refused in seconds.
-    grace=3; [ "$fresh" = 0 ] || grace=20
-    if ! wait_compositor "$grace"; then
-        info "compositor: DEAD - $(compositor_globals) globals, no sway IPC round-trip - the container is $([ "$fresh" = 0 ] && echo up || echo starting) but it can draw nothing"
-        die "refusing to launch into a dead compositor: the launcher cannot log in.  Cure: $(compositor_cure)"
+    # Only `sway` has a container-local compositor to await; in `wayland` the client presents on the
+    # host's compositor, which this container cannot read (and must not).  The launch itself and the
+    # login wait (sockets, characters.online) are the same in both modes.
+    if [ "$MODE" = sway ]; then
+        grace=3; [ "$fresh" = 0 ] || grace=20
+        if ! wait_compositor "$grace"; then
+            info "compositor: DEAD - $(compositor_globals) globals, no sway IPC round-trip - the container is $([ "$fresh" = 0 ] && echo up || echo starting) but it can draw nothing"
+            die "refusing to launch into a dead compositor: the launcher cannot log in.  Cure: $(compositor_cure)"
+        fi
     fi
     log "Launching the game client -> $portal"
     # The container runs as root (the compositor's runtime dir and the prefix/state are root-owned)
@@ -812,14 +917,21 @@ enter-world)
     shift || true
     wait_s=90; while [ $# -gt 0 ]; do case "$1" in --wait) wait_s="${2:?}"; shift ;; *) die "unknown option for enter-world: $1" ;; esac; shift; done
     log "Enter World"
-    # Enter World is driven by Return, not by a click: the keyboard is deterministic here and needs no
-    # coordinates, while a click depends on the window's exact geometry.  Return activates the
-    # default dialog button, and keyinject_do refuses while client-inputd is not holding the seat's
-    # keyboard capability (so the keystroke cannot silently vanish).
-    inject_key Return
-    if ! wait_until 20 in_world; then
-        info "Return did not enter the world yet - sending it again (keyinject, compositor-scoped)"
+    if [ "$MODE" = wayland ]; then
+        # No synthetic input on the host's compositor, so the human presses Enter World in the window.
+        # What this op then confirms is the same server-side fact the sway path waits on: a character
+        # on the client's own account is online (characters.online).
+        info "wayland mode: press Enter World in the client window - waiting for characters.online"
+    else
+        # Enter World is driven by Return, not by a click: the keyboard is deterministic here and
+        # needs no coordinates, while a click depends on the window's exact geometry.  Return activates
+        # the default dialog button, and keyinject_do refuses while client-inputd is not holding the
+        # seat's keyboard capability (so the keystroke cannot silently vanish).
         inject_key Return
+        if ! wait_until 20 in_world; then
+            info "Return did not enter the world yet - sending it again (keyinject, compositor-scoped)"
+            inject_key Return
+        fi
     fi
     # The client's Client.log would say "Active Player Created", but it only flushes at exit - so the
     # signal is authoritative server state instead: a character on the client's own game account is
@@ -897,13 +1009,22 @@ addon)
             if [ ! -f "$sv" ]; then
                 sv="$(ls -t "$svdir"/*/SavedVariables/WowTestHarness.lua 2>/dev/null | head -1 || true)"
             fi
-            log "Asking the addon for a dump (/wth dump) and reloading the UI (through keyinject)"
-            # the settles are longer than the once-used 300/200 ms: the chat box has to be up before
-            # the text arrives, or the game loses the command word (same measurement)
-            keyinject_do key k:28 sleep 600 type "/wth dump" sleep 250 key k:28 >/dev/null 2>&1 || true
-            sleep 0.5
-            keyinject_do key k:28 sleep 600 type "/reload" sleep 250 key k:28 >/dev/null 2>&1 || true
-            asked_at="$(date +%s)"
+            if [ "$MODE" = sway ]; then
+                log "Asking the addon for a dump (/wth dump) and reloading the UI (through keyinject)"
+                # the settles are longer than the once-used 300/200 ms: the chat box has to be up
+                # before the text arrives, or the game loses the command word (same measurement)
+                keyinject_do key k:28 sleep 600 type "/wth dump" sleep 250 key k:28 >/dev/null 2>&1 || true
+                sleep 0.5
+                keyinject_do key k:28 sleep 600 type "/reload" sleep 250 key k:28 >/dev/null 2>&1 || true
+                asked_at="$(date +%s)"
+            else
+                # wayland: no synthetic input on the host's compositor, so the human drives the UI -
+                # ask them and wait for the SavedVariables file ("you observe while I drive",
+                # docs/dev-stacks.md -> Client slice).
+                asked_at="$(date +%s)"
+                log "wayland mode: ask the human to type '/wth dump' then '/reload' in the client window"
+                info "waiting up to 120s for the SavedVariables file to be refreshed"
+            fi
             for i in $(seq 1 120); do
                 if [ -f "$sv" ] && [ "$(stat -c %Y "$sv")" -ge "$asked_at" ]; then break; fi
                 cand="$(ls -t "$svdir"/*/SavedVariables/WowTestHarness.lua 2>/dev/null | head -1 || true)"
@@ -911,7 +1032,11 @@ addon)
                 sleep 1
             done
             if [ ! -f "$sv" ] || [ "$(stat -c %Y "$sv")" -lt "$asked_at" ]; then
-                die "the dump was not refreshed (newest WowTestHarness.lua under $svdir is $( [ -f "$sv" ] && stat -c %Y "$sv" || echo 'absent' ), asked at $asked_at) - the typed command did not reach the game, or /reload did not fire; check './client.sh $slice type ...' by hand and the chat box contents in a shot"
+                if [ "$MODE" = sway ]; then
+                    die "the dump was not refreshed (newest WowTestHarness.lua under $svdir is $( [ -f "$sv" ] && stat -c %Y "$sv" || echo 'absent' ), asked at $asked_at) - the typed command did not reach the game, or /reload did not fire; check './client.sh $slice type ...' by hand and the chat box contents in a shot"
+                else
+                    die "the dump was not refreshed (newest WowTestHarness.lua under $svdir is $( [ -f "$sv" ] && stat -c %Y "$sv" || echo 'absent' ), asked at $asked_at) - in 'wayland' mode the human has to type '/wth dump' then '/reload' in the client window; confirm they did"
+                fi
             fi
             mkdir -p "$EDIR"
             out="$EDIR/$(date +%Y%m%d-%H%M%S)-addon-dump.json"

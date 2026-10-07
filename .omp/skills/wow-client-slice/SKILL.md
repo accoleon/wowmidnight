@@ -5,8 +5,9 @@ description: Headless game client in a slice stack - create it, drive it with ./
 
 # The client slice, from an agent's seat
 
-A client slice runs a **whole game client in a container** (a container-local, headless-only Wayland
-compositor with no window anywhere - X-free, agent-only; its own Wine/Proton prefix, a reflinked
+A client slice runs a **whole game client in a container** (by default a container-local,
+headless-only Wayland compositor with no window anywhere - X-free, agent-only; the opt-in `wayland`
+mode instead puts the client on the human's own compositor; its own Wine/Proton prefix, a reflinked
 126 GB tree, its own bnetserver/worldserver): describe a bug, then *observe* it.
 
 ## Create and drive
@@ -17,6 +18,7 @@ its ops:
 ```bash
 ./stack.sh new <name> --bots 2 --with-client # worktree + DB clone + client (≈30 s, 0 new bytes; template snapshots itself once)
 ./client.sh <name> status      # container, compositor, seat, inputd state, geometry verdict, sockets, screen
+./client.sh <name> display [sway|wayland] # print or switch the display mode (sway: agent-only default; wayland: on YOUR compositor, for a human)
 ./client.sh <name> launch      # portal + login.txt, launcher, waits for the world socket (≈20 s)
 ./client.sh <name> up | down | restart # the client container alone (no other service is touched)
 ./client.sh <name> enter-world # key Return via keyinject; waits for characters.online (the DB)
@@ -40,14 +42,33 @@ Screenshots/clips are images **you can read** while the slice lives
 `./stack.sh rm`. Against the **live** stack: `./client.sh <name> launch --portal 192.168.1.120` (the
 portal must be an IP literal - a hostname sends SNI and the TLS handshake drops).
 
-### One mode: container-local, headless, agent-only
+### Two display modes: `sway` (default) and `wayland` (opt-in)
 
-The client has exactly one display path - there is no mode to pick. `docker/client-entry.sh` starts a
-**container-local sway with `WLR_BACKENDS=headless` only**: no X server, no XWayland, no libinput
-backend, no seatd, no `/dev/input`, no uinput, and **no window anywhere** (nothing binds a host
-Wayland socket). Wine renders through `winewayland.drv`; `grim` (`shot`) and `wf-recorder` (`record`)
-are the only eyes. The X11-era modes (`wayland`, `headless`, `visible`, `host`), the
-`CLIENT_DISPLAY_MODE` knob and `stack.sh --client-display` are **deleted**.
+`docker/client-entry.sh` starts a **container-local sway with `WLR_BACKENDS=headless` only**: no X
+server, no XWayland, no libinput backend, no seatd, no `/dev/input`, no uinput, and **no window
+anywhere** (nothing binds a host Wayland socket). Wine renders through `winewayland.drv`; `grim`
+(`shot`) and `wf-recorder` (`record`) are the only eyes. That is the agent's mode and the default.
+
+The opt-in mode is for a **human**: `./client.sh <name> display wayland` writes
+`CLIENT_DISPLAY_MODE=wayland` into the slice's `.env` and recreates the client so it presents
+**straight into the HOST's compositor** through a socket bound into the slice's own runtime dir
+(`stacks/compose.client-wayland.yml`; `CLIENT_WAYLAND=1` starts no compositor in the container).
+Wayland gives a client no way to read another surface or inject input, so there `shot`, `record`,
+`read`, `screen`, `key`, `type`, `click`, `move`, `button` and `evidence` **refuse with an
+explanation**; the agent keeps `launch`/`enter-world` (`enter-world` waits for the human's own Enter
+World), `status`, `logs`, `addon dump` (ask the human to type `/wth dump` + `/reload`, then wait for
+the SavedVariables file) and the servers' logs/DB. `./client.sh <name> display` prints the current
+mode; `display sway` switches back. The X11-era modes (`headless`, `visible`, `host`),
+`--client-display` and the X-era `.env` keys are **deleted** (the opt-in `wayland` is not - it is the
+human's mode).
+
+**The human-driven loop** (why `wayland` exists): a client-side scenario is tested in a slice with no
+integration or promotion gate - the human drives and reports, the agent reads the slice's server log
+and DB, and only a proven scenario is promoted. Only the slice's own agent writes the slice tree and
+runs `./dev-loop.sh --stack <name>` (which rebuilds and restarts the worldserver); the human is at the
+keyboard of the `wayland` client. A worldserver restart drops the client, so the human re-logs in
+(~15 s), but **SQL-only staging needs no restart** (currency/project rows are read live). On the
+client side an addon change is a `/reload`.
 
 **Input is keyboard and pointer.** `client-inputd` (started by the entrypoint) holds ONE persistent
 `zwp_virtual_keyboard_v1` - which is what keeps wine's `wl_keyboard` bound - plus ONE persistent

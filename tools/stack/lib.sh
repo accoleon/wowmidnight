@@ -96,10 +96,17 @@ wtf_set() { # wtf_set <Config.wtf> <KEY> <VALUE>
 }
 
 # The compose override files a slice runs with, in order. The client override is always carried (it
-# is the single display path, and it only defines the profile-gated client service); a slice's .env
-# keys from the removed display modes are simply never read again.
-compose_files() {
+# defines the profile-gated client service and the default display path). The client's *opt-in*
+# second display mode - the game presenting straight into the HOST compositor, docs/dev-stacks.md ->
+# Client slice - adds one more file, and it is read from the slice's own .env (CLIENT_DISPLAY_MODE=
+# wayland, which only client.sh writes): every compose call for that slice must then carry it too,
+# or a plain `stack.sh up` would recreate the client back into the default mode.
+compose_files() { # compose_files <name>
+    local mode
     printf '%s\n' -f "$ROOT/docker-compose.yml" -f "$STACKS/compose.slice.yml" -f "$STACKS/compose.client-sway.yml"
+    mode="$(sed -n 's/^CLIENT_DISPLAY_MODE=//p' "$(env_file "$1")" 2>/dev/null | tail -1 || true)"
+    [ "$mode" = wayland ] && printf '%s\n' -f "$STACKS/compose.client-wayland.yml"
+    return 0
 }
 
 # compose_slice <name> <compose args...> - docker compose for a slice, addressed through its .env.
@@ -108,7 +115,7 @@ compose_files() {
 compose_slice() {
     local name="$1"; shift
     local -a files=(); local x
-    while IFS= read -r x; do files+=("$x"); done < <(compose_files)
+    while IFS= read -r x; do files+=("$x"); done < <(compose_files "$name")
     docker compose -p "wow-$name" --env-file "$(env_file "$name")" "${files[@]}" "$@"
 }
 

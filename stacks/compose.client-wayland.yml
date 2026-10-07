@@ -1,0 +1,42 @@
+# Native-Wayland display mode: "wayland" (opt-in; see docs/dev-stacks.md -> Client slice).
+#
+# The client presents straight into the **host's own compositor** (KWin/Plasma here): no X server, no
+# XWayland hop, no VNC encode/decode - the game's Vulkan swapchain (vkd3d-proton) is handed to the
+# compositor as a real surface.  This is the low-latency, full-quality way for the *human* to play a
+# slice's client, and it is applied on top of docker-compose.yml + stacks/compose.slice.yml +
+# stacks/compose.client-sway.yml only when the slice's .env says CLIENT_DISPLAY_MODE=wayland
+# (tools/stack/lib.sh:compose_files reads it, so every compose call for that slice carries it).
+#
+# What it costs: Wayland's security model gives a client no way to read another surface or inject
+# synthetic input, so in this mode `./client.sh <slice> shot|record|read|screen|key|type|click|move|
+# button|evidence` refuse (there is no container-local compositor to capture, and the host's own
+# compositor would refuse a foreign client anyway).  The agent still sees the *state*:
+# `launch`/`enter-world` (the client's sockets and `characters.online`), `status`, the servers' logs
+# and DB, and the test addon's dump.  Use the default `sway` mode (agent drives, screenshots, injects)
+# when pixels are needed.  There is deliberately no streaming or nested-compositor path: measured
+# 2026-09-28 (commit 1239f50, item 190/192) direct-to-host cost 35/55/50 % of a core while a headless
+# Xvfb path cost 114-117 %, and Xvfb + one ZRLE viewer added x11vnc at 42 % of a core plus
+# 15.6 MiB/s (131 Mbit/s) on the wire.
+services:
+  client:
+    environment:
+      WAYLAND_DISPLAY: "${WAYLAND_DISPLAY_NAME:-wayland-0}"
+      CLIENT_WAYLAND: "1"
+      # PROTON_ENABLE_WAYLAND is what the Proton *script* would set; we invoke wine directly, so the
+      # driver is pinned explicitly (an empty DISPLAY is not enough - winex11.drv is still the default)
+      PROTON_ENABLE_WAYLAND: "1"
+      WINEDLLOVERRIDES: "winex11.drv=d;d3d12,d3d12core,dxgi,d3d11,d3d9=n,b"
+    volumes: !override
+      - ${CLIENT_DIR}:/game
+      - ${CLIENT_PREFIX_DIR}:/prefix
+      - ${CLIENT_STATE_DIR}:/state
+      # The Burralis launcher reads /etc/machine-id as its machine identity and dies before drawing
+      # anything without one; the client image ships none (no systemd in the container).  Same shared
+      # stable file the base override mounts (client.sh/stack.sh seed it).
+      - ${CLIENT_MACHINE_ID:-./stacks/client-template/machine-id}:/etc/machine-id
+      - ${PROTON_TOOL}:/usr/share/steam/compatibilitytools.d/proton-cachyos-slr:ro
+      # The host compositor's socket, bound *inside* the slice's own XDG_RUNTIME_DIR (which the base
+      # service sets to /state/xdg) so wine's runtime files stay in the slice and never touch the
+      # host's /run/user/<uid>.  A bind of a unix socket is a bind like any other file.  This is the
+      # game's ONLY new link to the host in this mode - in `sway` mode nothing of the host is visible.
+      - ${CLIENT_WAYLAND_SOCKET}:/state/xdg/${WAYLAND_DISPLAY_NAME:-wayland-0}

@@ -263,20 +263,81 @@ realm row into a restarted bnetserver). To point the client at the **live** stac
 `./client.sh <slice> launch --portal 192.168.1.120` (the container reaches the host's published
 ports over the docker bridge; detail in `skill://wow-client-slice`).
 
-### One mode: container-local, headless, agent-only
+### Two display modes: `sway` (default) and `wayland` (opt-in)
 
-The client has exactly one display path.  `docker/client-entry.sh` starts a **container-local sway
-with `WLR_BACKENDS=headless` only** - no X server, no XWayland, no libinput backend, no seatd, no
-`/dev/input`, no uinput, and **no window anywhere** (no host Wayland socket is bound) - and wine
-renders through `winewayland.drv` into it, while `grim`/`wf-recorder` capture it and `client-inputd`
-+ `keyinject` inject the input.  It asks *nothing* of the host's input path (no `/dev/input`, no
-`input` group, no `seatd`, no uinput; see `docs/client-input-isolation.md`).
+The client has two display paths, and the slice's `.env` records which one it is on
+(`CLIENT_DISPLAY_MODE`); `./client.sh <slice> display [sway|wayland]` prints or switches it.
 
-The mode picker is **deleted, not deprecated**: `--client-display` / `CLIENT_DISPLAY_MODE` /
-`./client.sh <slice> display`, the `wayland` mode (a native surface on the host compositor via the
-mounted host socket), the X-era `headless`/`visible`/`host` modes (Xvfb, x11vnc, the seatability
-probe), the `vnc` op, the `watch` live view and the X-era `.env` keys (`CLIENT_VNC_PORT`,
-`CLIENT_XAUTHORITY`, `CLIENT_X11_SOCK`, `CLIENT_INPUT_GID`, …) are all gone.
+* **`sway` (default; agent-only)** - `docker/client-entry.sh` starts a **container-local sway with
+  `WLR_BACKENDS=headless` only**: no X server, no XWayland, no libinput backend, no seatd, no
+  `/dev/input`, no uinput, and **no window anywhere** (no host Wayland socket is bound).  Wine
+  renders through `winewayland.drv` into it; `grim`/`wf-recorder` capture it and `client-inputd` +
+  `keyinject` inject the input, so the agent can both see and drive the client.  The game never sees a
+  host socket, and it asks *nothing* of the host's input path (see `docs/client-input-isolation.md`).
+* **`wayland` (opt-in per run; for a human)** - the client presents **straight into the host's own
+  compositor** through that compositor's socket, bound into the slice's own runtime dir
+  (`stacks/compose.client-wayland.yml`, `${CLIENT_WAYLAND_SOCKET}:/state/xdg/${WAYLAND_DISPLAY_NAME}`)
+  with `CLIENT_WAYLAND=1`, so the entrypoint starts **no compositor at all**.  Wine's driver is pinned
+  hard (`PROTON_ENABLE_WAYLAND=1`, `WINEDLLOVERRIDES=winex11.drv=d;…`, and `DISPLAY` never reaching
+  wine - with `DISPLAY` set wine looks for an X server and the client dies windowless).  The win is
+  latency and quality: the game's Vulkan swapchain (vkd3d-proton) becomes a real surface, with no
+  compositor hop and nothing on the wire.
+
+**Why there is no nested compositor and no streaming path** (measured 2026-09-28, commit `1239f50`,
+item 190/192): on one slice, one scene, one 30 fps cap, direct-to-host `wayland` used **35 / 55 /
+50 %** of a core and nothing on the wire; a headless Xvfb path used **114 / 117 / 114 %**; Xvfb plus
+one ZRLE viewer was ~**109 %** *plus* `x11vnc` at **42 % of a core** and **15.6 MiB/s (131 Mbit/s)**
+on the wire.  A nested compositor (a wayland-backend sway inside the container) adds a compositor hop
+and destroys exactly the property that makes this the human's mode.  Hence: `wayland` is the human's
+mode, `sway` is the agent's.
+
+**What `wayland` costs the agent.**  Wayland's security model gives a client no way to read another
+surface or inject synthetic input, so `shot`/`record`/`read`/`screen`/`key`/`type`/`click`/`move`/
+`button`/`evidence` **refuse with an explanation** (there is no container-local compositor to capture,
+and the host's compositor would refuse a foreign client anyway - streaming is not a workaround, see
+above).  The agent keeps the *state*: `launch` and `enter-world` (the client's sockets and
+`characters.online`; `enter-world` waits for the human's own Enter World instead of pressing Return),
+`status` (sockets), the servers' logs and DB, and the addon dump.  For the addon dump the agent asks
+the human to type `/wth dump` then `/reload` in the client window, then waits for the SavedVariables
+file - the "you observe while I drive" contract.  To get pixels back, `./client.sh <slice> display
+sway`.
+
+`CLIENT_DISPLAY_MODE` is the ONE record of the mode: `tools/stack/lib.sh:compose_files` reads it, so
+every compose call for that slice (`./client.sh ... display`, `stack.sh up`/`down`/`restart`) carries
+the same override files and a plain `stack.sh up` cannot silently recreate the client back into
+`sway`.  (`dev-loop.sh --stack` restarts the worldserver with `docker restart`, not compose, so it
+never touches the client container.)  `stack.sh --with-client` needs nothing from the host and takes
+no display flag.
+
+The X-era modes are still **deleted, not deprecated**: the X-era `headless`/`visible`/`host` modes
+(Xvfb, x11vnc, the seatability probe), the `vnc` op, the `watch` live view and the X-era `.env` keys
+(`CLIENT_VNC_PORT`, `CLIENT_XAUTHORITY`, `CLIENT_X11_SOCK`, `CLIENT_INPUT_GID`, …) are all gone.
+
+### The human-driven loop (what `wayland` is for)
+
+`wayland` exists so a **client-side scenario can be tested inside a slice with no integration or
+promotion gate**: the human drives and reports, the agent reads the slice's server log and DB, and
+only a *proven* scenario is promoted.  Item 361's archaeology frame is the shape of it - the Solve
+button is the only thing that sends `ExtraCurrencyCosts`/`CraftingReagents`, and a headless client
+cannot press it.
+
+The division of labour is strict:
+
+* **only the slice's own agent** writes the slice tree and runs its build/restart
+  (`./dev-loop.sh --stack <slice>` rebuilds and restarts the worldserver) - no other worktree touches
+  it;
+* **the human is at the keyboard of the `wayland`-mode client**, driving the UI and reporting what
+  they see.
+
+A worldserver restart drops the client's connection, so after a code deploy the human re-logs in
+(~15 s).  **SQL-only staging needs no restart at all** - currency/project rows are read live - which
+is the fast iteration path for scenarios like the archaeology one.  On the client side an addon change
+is a `/reload`, and UI evidence while the human drives comes from them typing `/wth dump` while the
+agent waits for the SavedVariables file (the human-in-the-loop dump above).
+
+`sway` stays the mode for **agent-driven pixel work** (`shot`/`record`); `wayland` is for the human's
+eyes - the split `1239f50` measured (35-55 % CPU, nothing on the wire, vs ~109 % plus 15.6 MiB/s for
+X+VNC).
 
 #### Container-local, headless, X-free
 

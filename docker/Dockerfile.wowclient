@@ -5,8 +5,10 @@
 # protocols (`client-inputd` holds the seat's keyboard+pointer capabilities for the session and
 # serves the absolute-pointer/button fifo; `keyinject` sends the keys), a Vulkan loader, and the
 # host-side deps a Wine/Proton tree needs. There is no X server in this image and no Xvfb: the
-# client has ONE display path - a container-local sway on the *headless* backend, agent-only (no
-# window, no host compositor; a capture is how anything is seen). The GPU arrives
+# client's default display path is a container-local sway on the *headless* backend, agent-only (no
+# window, no host compositor; a capture is how anything is seen), and the opt-in per-run `wayland`
+# mode presents straight into the HOST compositor with no compositor in here
+# (stacks/compose.client-wayland.yml) - which needs nothing extra in this image. The GPU arrives
 # with `devices: ["nvidia.com/gpu=all"]` (CDI); the Wine
 # tool, the game tree and the Wine prefix are mounted at run time, so this image stays ~1 GB and no
 # client data (126 GB) ever enters a layer.

@@ -104,9 +104,10 @@ fix, then re-run the same command to prove the change.
      input, `shot` (read the PNG path), `key`/`type`, `addon dump` for what the client
      actually queued. Use `launch --no-harness` to keep the WowTestHarness overlay out of the frame,
      and `read [--wait-for NAME=VALUE]` to decode the 30-cell pixel bar (24 fields; ids 21-24 are the
-     LFG quartet). The client has ONE display path - a container-local, headless compositor
-     (agent-only: no window, nothing on the host) you drive with the keyboard - so there is no
-     pointer op, and `shot` is how you see it.
+     LFG quartet). The client's default display mode is a container-local, headless compositor
+     (agent-only: no window, nothing on the host) you drive with `key`/`type`/`click`/`move`/`button`
+     and see with `shot`. An opt-in `display wayland` mode hands the client to a human's own
+     compositor; in that mode those pixel/input verbs refuse, so use it only when a human is driving.
    - Client data questions (items, spells, quest starts): `wow_db2`, not a new reader.
 3. Commit inside the worktree - the slice's work is the deliverable:
    `git -C stacks/active/<slice>/tree add -A && git -C stacks/active/<slice>/tree commit -m "<why>"`

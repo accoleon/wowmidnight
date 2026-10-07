@@ -98,7 +98,11 @@ killed once; `docs/traps.md`). `tools/stack/runtime-relocate.sh --check|--apply|
    the button over `/state/input.fifo`). **Never** add any of those grants back, and never `/dev/uinput`/
    `dotool`: uinput is kernel-global and its keystrokes follow the *host's* focus (2026-09-29), and a
    mounted `/dev/input` puts the human's own keyboard on the seat. `wtype` is not a substitute
-   (positional keymap). Mechanism and oracles: [`docs/client-input-isolation.md`](docs/client-input-isolation.md).
+   (positional keymap). The one deliberate exception is the opt-in `wayland` display mode
+   (`./client.sh <slice> display wayland`), where the human is at that client's keyboard **on purpose**
+   for the human-driven loop in `docs/dev-stacks.md`: it binds the host **compositor's socket**, never
+   an input device, so every grant above stays out. Mechanism and oracles:
+   [`docs/client-input-isolation.md`](docs/client-input-isolation.md).
 6. **One slice per item owns its acceptance** (user, 2026-09-30): the live acceptance run ships inside
    the same slice that writes the code, never as a later verification pass. A slice agent's runtime cap
    is 50 minutes and it is a hard kill — commit early, keep evidence in a file inside the slice.

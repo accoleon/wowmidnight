@@ -2,19 +2,28 @@
 # Entrypoint of the game-client container: bring up the display, then exec whatever the caller asked
 # for (`sleep infinity` when the client is driven with `docker exec`).
 #
-# ONE display path, and no X server / Xvfb anywhere in this image or container: a *container-local*
-# sway running the **headless backend only** (`WLR_BACKENDS=headless`).  The client is invisible by
-# design - there is no window anywhere and no host compositor is involved, and a `grim`/`wf-recorder`
-# capture is how anything is seen.  Input arrives from `client-inputd` (one persistent virtual
-# keyboard + one persistent virtual pointer, which is what *holds* the seat's keyboard/pointer
-# capabilities for the session; it also serves /state/input.fifo for absolute pointer motion and
-# buttons) and `keyinject` (the keys, a real evdev/pc105 keymap over zwp_virtual_keyboard_v1), so no
-# /dev/input, no /run/udev, no uinput, no `input` group, no seatd and no XWayland is involved
-# (measured in slices `virtseat`/`clickseat`; see docs/client-input-isolation.md).
+# The default mode is the *container-local* one, and there is no X server / Xvfb anywhere in this
+# image or container: a sway running the **headless backend only** (`WLR_BACKENDS=headless`).  The
+# client is then invisible by design - there is no window anywhere and no host compositor is
+# involved, and a `grim`/`wf-recorder` capture is how anything is seen.  Input arrives from
+# `client-inputd` (one persistent virtual keyboard + one persistent virtual pointer, which is what
+# *holds* the seat's keyboard/pointer capabilities for the session; it also serves /state/input.fifo
+# for absolute pointer motion and buttons) and `keyinject` (the keys, a real evdev/pc105 keymap over
+# zwp_virtual_keyboard_v1), so no /dev/input, no /run/udev, no uinput, no `input` group, no seatd and
+# no XWayland is involved (measured in slices `virtseat`/`clickseat`; see
+# docs/client-input-isolation.md).
 #
-# One socket, one name: the compositor's own `wayland-1`, which is also the display the game, grim,
-# wf-recorder, keyinject and client-inputd are told to use (`WAYLAND_DISPLAY` in
-# stacks/compose.client-sway.yml and client.sh).  There is no host socket and nothing to discover.
+# The opt-in second mode (`CLIENT_WAYLAND=1`, set by stacks/compose.client-wayland.yml from the
+# slice's .env, written by `./client.sh <slice> display wayland`) starts **no compositor at all**:
+# the game presents straight into the HOST's compositor through the socket that file binds into
+# $XDG_RUNTIME_DIR.  That is the human's mode (best quality, no compositor hop); no client-inputd and
+# no grim/wf-recorder are involved, and there is nothing here to capture.  The bound socket is
+# required - this fails loudly rather than starting a client that cannot present.
+#
+# In the default (sway) mode it is one socket, one name: the compositor's own `wayland-1`, which is
+# also the display the game, grim, wf-recorder, keyinject and client-inputd are told to use
+# (`WAYLAND_DISPLAY` in stacks/compose.client-sway.yml and client.sh).  There is then no host socket
+# and nothing to discover.
 #
 # One trap, measured on this stack and still true:
 #   * never pipe into `head`/`grep -q` under `set -o pipefail` - the reader exits early, the writer
@@ -22,6 +31,25 @@
 #     stack.sh documents for its boot-line gate).  The readiness waits below use `grep -q` on a *file*
 #     argument, never on a pipe.
 set -euo pipefail
+
+# "wayland" display mode (opt-in): no compositor in this container at all - the client presents
+# straight into the HOST compositor through $XDG_RUNTIME_DIR/$WAYLAND_DISPLAY (bound in by
+# stacks/compose.client-wayland.yml; client.sh writes WAYLAND_DISPLAY_NAME/CLIENT_WAYLAND_SOCKET into
+# the slice's .env).  Fail loudly when the bound socket is absent, so a client that cannot present is
+# never started.  This branch is skipped entirely in the default mode, whose path below is unchanged.
+if [ "${CLIENT_WAYLAND:-0}" = "1" ]; then
+    sock="${XDG_RUNTIME_DIR:-/state/xdg}/${WAYLAND_DISPLAY:-wayland-0}"
+    if [ -S "$sock" ]; then
+        echo "[client-entry] wayland: $WAYLAND_DISPLAY (${XDG_RUNTIME_DIR:-/state/xdg}), no X server, no container compositor"
+    else
+        echo "[client-entry] ERROR: no Wayland socket at $sock" >&2
+        echo "[client-entry]        (the host must be on a Wayland session, and the socket bind-mounted" >&2
+        echo "[client-entry]         by stacks/compose.client-wayland.yml - run ./client.sh <slice> display wayland)" >&2
+        exit 1
+    fi
+    if [ "$#" -eq 0 ]; then exec sleep infinity; fi
+    exec "$@"
+fi
 
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/state/xdg}"
 mkdir -p "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"
