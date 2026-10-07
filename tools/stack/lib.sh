@@ -149,3 +149,46 @@ seed_client_machine_id() {
         *client*) ensure_machine_id "$(machine_id_path)";;
     esac
 }
+
+# --- the running binary vs the slice's own tree (trap slice-stale-seeded-build) ---------------
+#
+# `stack.sh new` seeds a slice's build/deploy dir from the HOST build - deliberately, so a slice
+# starts in seconds instead of paying a ~40-minute full build. But when the slice's worktree is
+# AHEAD of the host's revision, the seeded binary is the OLD code and nothing looks wrong: the
+# worldserver boots, the mounted SQL applies, characters work, and the feature the slice is about
+# is simply absent (item 357's phase 3 lost 19 minutes and blamed the empty hotfix tables for it,
+# because the slice's first run drove the pre-port binary be69c5135cc6). The one fact that tells
+# the two apart is the binary's own revision, so every entry point that hands a slice to a driver
+# compares it with the tree's HEAD.
+
+# slice_tree_rev <slice> - the worktree's HEAD, short form (the length the --version banner prints).
+# The `|| true` is load-bearing: a reader that FAILS (a missing worktree, a down container) must come
+# back as the empty string so the caller can say which of the two it could not read - without it the
+# failing command substitution trips the script's `set -e` and the stack tools die with no message at
+# all (found by tools/stack/tests/slice-rev-guard.sh, which drives exactly that shape).
+slice_tree_rev() {
+    git -C "$(stack_dir "$1")/tree" rev-parse HEAD 2>/dev/null | cut -c1-12 || true
+}
+
+# slice_running_rev <slice> - the revision the RUNNING worldserver reports, or "" when it cannot be read.
+slice_running_rev() {
+    docker exec "wow-$1-worldserver" /usr/local/bin/worldserver --version 2>/dev/null \
+        | sed -n 's/^TrinityCore rev\. \([0-9a-f]\{7,40\}\) .*/\1/p' | head -1 | cut -c1-12 || true
+}
+
+# ensure_slice_rev <slice> - return 1 (with the remedy) when the running binary is not the tree's HEAD.
+ensure_slice_rev() {
+    local name="$1" want got
+    want="$(slice_tree_rev "$name")"
+    [ -n "$want" ] || die "cannot read the tree revision of stack '$name' (is $(stack_dir "$name")/tree a git worktree?)"
+    got="$(slice_running_rev "$name")"
+    [ -n "$got" ] || die "cannot read the running worldserver's revision on stack '$name' (is it up?)"
+    if [ "$got" != "$want" ]; then
+        printf 'error: stack %s runs %s but its tree is %s\n' "$name" "$got" "$want" >&2
+        printf '       the deploy dir was seeded from the HOST build (stack.sh new), so this stack is\n' >&2
+        printf '       running other code than its tree holds - build it before driving it:\n' >&2
+        printf '         ./dev-loop.sh --stack %s        (or: wow_stack op=build slice=%s)\n' "$name" "$name" >&2
+        return 1
+    fi
+    printf 'rev ok: %s runs %s (its tree HEAD)\n' "$name" "$got"
+}

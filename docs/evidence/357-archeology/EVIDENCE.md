@@ -83,6 +83,12 @@ root cause (it blamed the empty hotfix tables) because of this.
    request: open /usr/lib/libnvidia-egl-wayland.so.1.1.23: no such file or directory`. Root fix (needs
    root): `sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml`. Workaround used (slice-local,
    `stacks/active/arch-p3/compose.client-gpu.yml`): `devices: !reset []` + the legacy `runtime: nvidia`.
+   The workaround file is reaped with this slice, so its whole content is three lines - a
+   `services: client:` block with `devices: !reset []` and `runtime: nvidia` - and it has to be passed
+   explicitly (`docker compose -f docker-compose.yml -f stacks/compose.slice.yml -f <that file> up -d
+   client`): a slice's `.env` lists no `COMPOSE_FILE`, so **a plain `stack.sh up` recreates the client
+   with the base files and the CDI failure comes straight back** (measured 2026-10-07, after P3 had
+   closed: the `up` that verified the new revision guard also recreated the client and lost it).
 2. **`stack.sh new` aborted before `slice_realmlist`.** With the client container failing to start,
    `stack.sh` never reached line ~758, so the clone kept the template's `realmlist.address =
    192.168.1.120` — the **live** portal — and the slice client's world socket went to the human's

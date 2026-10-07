@@ -8,13 +8,14 @@ signal to guard and stays prose (`advisory`), and which is kept only for the rec
 Query it with `tools/traps/traps list|search|show <id>|vocab` (or the `wow_traps` device);
 `show` slices one record's narrative section out of `traps.md`, so the narrative is read on demand.
 
-60 records: 15 guard, 4 obsolete, 23 advisory, 18 enforced.
+61 records: 15 guard, 4 obsolete, 23 advisory, 19 enforced.
 
 | trap | section | enforcement | guard | test |
 |---|---|---|---|---|
 | `client-compositor-liveness` | Client slice input and rendering | enforced | `client.sh:compositor_alive` | `tools/client-testing/tests/compositor-liveness.sh` |
 | `client-container-machine-id` | Client slice input and rendering | enforced | `tools/stack/lib.sh:ensure_machine_id` | `framework/tests/guards-fixes.sh` |
 | `commit-before-reap` | Container, stack and agent lifecycle | enforced | `stack.sh:worktree_dirty` | `tools/stack/tests/rm-guard.sh` |
+| `slice-stale-seeded-build` | Container, stack and agent lifecycle | enforced | `tools/stack/lib.sh:ensure_slice_rev` | `tools/stack/tests/slice-rev-guard.sh` |
 | `workflow-tool-load` | Editing workflow tools | enforced | `tools/tests/tool-load-smoke.sh` | `tools/tests/tool-load-smoke.sh` |
 | `integrate-named-integrated` | Log-reading guardrails and work.sh integration | enforced | `framework/lib/guards.mjs:integrationGuards` | `framework/tests/guards-fixes.sh` |
 | `recursive-grep-noise` | Log-reading guardrails and work.sh integration | enforced | `.omp/hooks/pre/noise-guard.ts` | `.omp/hooks/tests/noise-guard.ts` |

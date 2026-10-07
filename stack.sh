@@ -57,7 +57,10 @@
 #                                          column header, so "the first cell" is the column NAME
 #                                          (client-actions.py's assert-db, 2026-10-06).
 #   ./stack.sh bots  <name>                the stack's online bots
-#   ./stack.sh up|down <name>              start/stop without destroying
+#   ./stack.sh up|down <name>              start/stop without destroying (`up` refuses a stack whose
+#                                          running worldserver is not its tree's HEAD - the seeded
+#                                          host build; trap slice-stale-seeded-build)
+#   ./stack.sh rev <name>                  the running worldserver's revision vs the tree's HEAD
 #   ./stack.sh rm    <name> [--keep-branch] [--keep-db] [--drop-branch] [--force]   tear down cleanly
 #                                          (an un-integrated branch is KEPT by default - the slice's
 #                                          work is the point; --drop-branch deletes it, losing it)
@@ -728,7 +731,7 @@ EOF
         # (client.sh seeds it too, but the first `up` of a fresh host is this one).
         ensure_machine_id "$(machine_id_path)"
     fi
-    compose "$name" up -d >/dev/null
+    compose_up_tolerant "$name"
     wait_healthy "$name"
 
     # The compiled guides (roadmap item 238) go in BEFORE the worldserver's first boot, not after it.
@@ -781,6 +784,19 @@ EOF
         info "worldserver: first boot not awaited (--no-wait) - the next ./dev-loop.sh --stack $name boot is the gate"
     else
         wait_world_ready "$name"
+    fi
+
+    # The deploy dir this stack just booted is the HOST build's, seeded by `new`; when this slice's
+    # tree is ahead of it the running code is not the tree's code and nothing looks wrong (item 357's
+    # phase 3 drove the pre-port binary for 19 minutes). `new` cannot fix that - building is the
+    # caller's next step - but it can say so, and `stack.sh up` refuses outright
+    # (trap slice-stale-seeded-build).
+    local tree_rev run_rev
+    tree_rev="$(slice_tree_rev "$name")"
+    run_rev="$(slice_running_rev "$name")"
+    if [ -n "$run_rev" ] && [ -n "$tree_rev" ] && [ "$run_rev" != "$tree_rev" ]; then
+        info "warning: this stack RUNS $run_rev (the host build it was seeded with) but its tree is $tree_rev"
+        info "         build it before driving it:  ./dev-loop.sh --stack $name"
     fi
 
     # `--launch` (explicit, always honored - see the header) starts the client the caller just
@@ -948,8 +964,29 @@ cmd_db() {
     dbq "wow-$name-db" "${opt[@]}" -e "$*"
 }
 
-cmd_up()   { local n="$1"; require_stack "$n"; seed_client_machine_id "$n"; compose "$n" up -d >/dev/null; wait_healthy "$n"; wait_world_ready "$n"; }
+# `compose up -d` that REPORTS a failure instead of aborting the verb. The container that fails in
+# practice is the client's (a stale NVIDIA CDI spec, say: measured 2026-10-07, the client's create
+# died on `open /usr/lib/libnvidia-egl-wayland.so.1.1.23`, while db/bnetserver/worldserver were
+# fine) - and aborting skips whatever the verb was going to do next. For `new` that is
+# `slice_realmlist`, so its client silently joins the LIVE realm (arch-p3 was left pointing at
+# 192.168.1.120); for `up` it is the revision guard. The gates that follow keep the hard verdicts:
+# a missing db or worldserver fails wait_healthy/wait_world_ready, a missing client does not.
+compose_up_tolerant() {
+    local name="$1"
+    if compose "$name" up -d >/dev/null; then return 0; fi
+    info "warning: docker compose up reported a failure - containers that are up:"
+    docker ps --filter "name=^wow-$name-" --format '  {{.Names}}' 2>/dev/null || true
+    info "         (a missing db/worldserver still fails the gates below; a missing client container"
+    info "          does not - see docs/traps.md -> Client slice input and rendering)"
+}
+
+cmd_up()   { local n="$1"; require_stack "$n"; seed_client_machine_id "$n"; compose_up_tolerant "$n"; wait_healthy "$n"; wait_world_ready "$n"; ensure_slice_rev "$n"; }
 cmd_down() { local n="$1"; require_stack "$n"; compose "$n" stop; }
+
+# rev <name> - the running worldserver's revision against the tree's HEAD (trap
+# slice-stale-seeded-build). `up` runs the same check; this is the standalone form, and the shape the
+# test drives (a stub docker reports the revision, so both verdicts are provable without a build).
+cmd_rev()  { local n="$1"; require_stack "$n"; ensure_slice_rev "$n"; }
 
 # The client is driven by ./client.sh (a separate script: stack.sh owns the stack lifecycle, the
 # driver owns the client's session - launch, screenshot, input, log and addon queries).
@@ -1262,6 +1299,7 @@ case "${1:-}" in
               cmd_db "$batch" "${1:?usage: stack.sh db [--batch] <name> \"<sql>\"}" "${@:2}" ;;
     up)       shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_up "${1:?usage: stack.sh up <name>}" ;;
     down)     shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_down "${1:?usage: stack.sh down <name>}" ;;
+    rev)      shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_rev "${1:?usage: stack.sh rev <name>}" ;;
     client)   shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_client "$@" ;;
     rm)       shift; cmd_rm "$@" ;;
     ""|-h|--help|help) usage ;;
