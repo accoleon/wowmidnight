@@ -26,7 +26,11 @@ GATES: dict[str, tuple[str, int]] = {
     "self_hp_pct": ("int", 0),
     "is_moving": ("bool", 0),
     "has_pet": ("bool", 0),
-    "self_dispellable": ("bool", 0),
+    # Item 344: the body reads `Args[0]` as a core `DispelType` and narrows the scan to it
+    # (`HasDebuffOfType(bot, type)`) - the family filters its own *harmful* auras by type, so a bare
+    # call could only answer "any debuff at all", which is what made the typed dispel ladder pick
+    # its highest-priority dispel spell for a debuff it cannot remove.
+    "self_dispellable": ("bool", 1),
     "map_id": ("int", 0),
     "aoe_preference": ("int", 0),
     "role": ("int", 0),
@@ -61,7 +65,10 @@ GATES: dict[str, tuple[str, int]] = {
     "victim_info": ("ptr", 0),
     "victim_hp": ("int", 0),
     "victim_max_hp": ("int", 0),
-    "target_dispellable": ("bool", 0),
+    # Item 344, the target half: `Args[0]` filters the victim's harmful auras by `DispelType`
+    # (`target_dispellable(9)` is the Soothe/Tranquilizing Shot enrage check of 102/103/104/105 -
+    # without the filter it fired on any dispellable debuff, spending the rung on a non-enrage).
+    "target_dispellable": ("bool", 1),
     "interruptible_caster": ("ptr", 0),
     # Item 344: the body reads `Args[0]` (in-pvp, prefer an enemy healer) and defaults the range, so
     # the minimum is one; a bare `kick_target` still parses as a *target* (a gate is only checked

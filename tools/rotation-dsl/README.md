@@ -110,6 +110,11 @@ target  := 'victim' | 'current_target' | 'untaunted' | 'interruptible' | 'kick'
   the predicate and the cast - so the cast lands on the member the rule's predicate picked, instead
   of an argument-less alias that could only answer a coarser pick. A gate whose selection reads
   nothing (`victim`, `untaunted_enemy` with no argument) is still spelled bare.
+* **The typed dispel gates read their argument too** (roadmap item 344). `self_dispellable(1|2|3|4)`
+  and `target_dispellable(1|9)` filter the *harmful*-aura scan by the core `DispelType`
+  (`HasDebuffOfType`, the same predicate the family's `is_harmful && dispel_type == type` applies),
+  so a rung guarded by `target_dispellable(9)` fires on an enrage rather than on any dispellable
+  debuff. Both declare arity 1, and every published call carries its type.
 * `symbol` is an enum constant the family compares against (`role == tank`).
 * **A derived spell** is a bare name whose value the engine resolves off the bot itself
   (`BotRotationMgr.cpp`'s `DERIVED_SPELLS[]`, e.g. `taunt`); it is legal wherever an id is, as an

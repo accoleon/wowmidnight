@@ -229,11 +229,12 @@ GLOBAL_ENUMS = {
     "INT64_MAX": 9223372036854775807,
 }
 
-# `DispelType::Magic` and friends, as the engine's `DISPEL_*` values. The dispel gates
-# (`self_dispellable`, `target_dispellable`, `dispel_candidate`) resolve their own debuff/candidate
-# and ignore the argument entirely (BotRotationMgr.cpp `G_SelfDispellable`/`G_TargetDispellable`/
-# `G_DispelCandidate` read no args), but the DSL's atom rule needs a *number*, not the bare name
-# `magic` the qualified enum would otherwise render as. Mapping by name keeps the spelling faithful.
+# `DispelType::Magic` and friends, as the engine's `DISPEL_*` values. The three dispel gates read
+# the argument as a filter (roadmap item 344): `self_dispellable`/`target_dispellable` narrow the
+# harmful-aura scan to that type (`HasDebuffOfType`; the bodies read `Args[0]`) and
+# `dispel_candidate` narrows the ordered member scan. The DSL's atom rule needs a *number*, not the
+# bare name `magic` the qualified enum would otherwise render as; mapping by name keeps the
+# spelling faithful.
 DISPEL_TYPES = {"none": 0, "magic": 1, "curse": 2, "disease": 3, "poison": 4, "stealth": 5,
                 "invisibility": 6, "all": 7, "enrage": 9}
 
