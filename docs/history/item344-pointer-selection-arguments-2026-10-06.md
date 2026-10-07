@@ -277,3 +277,26 @@ battleground or arena), `lowest_hp_on_map`'s map id (needs two maps) and the two
 (need a debuffed party member). A client-free slice cannot stage them by construction — `.bots invite`
 is `Console::No` and there is no player to `/invite` — so a **client slice** (a real party, `.aura`
 for a typed debuff, `.die` for the corpse order) is the only path left to them.
+
+## The closing round (the two calls this landing left open)
+
+Posed as a digest once the work was otherwise finished (`docs/decision-digest.md`); answers verbatim:
+
+| question (chip) | answer |
+|---|---|
+| `344 · promotion` | **Promote now** |
+| `344 · residual` | **Mint a verification item, leave 344 partial** |
+
+The promotion rebuilt the image from `dc257819b1eb` and re-stood the live stack (boot line in 9 s, 13
+bots back online), and the live `Bots.log` then carries the same structural proof the slice boot did:
+
+```
+Bot rotation manager loaded 2 strategy(ies), 91 spec ladder(s), 1680 step(s), 13 class default(s);
+91 DSL ladder(s) of 1769 rule(s) and 0 refused; default strategy 'native'
+```
+
+with the live migration row `2026_10_06_02_characters_bot_rotation_pointer_selection_args.sql` and the
+40 live `voidspark` rows carrying the new text (38 of them with a `kick_target(` call). The residual
+went to **354** — the client-slice recipe (a real party, `.aura` a magic debuff on one member and a
+curse-only on another, `.die` a tank and a dps, `Bot.Rotation.Debug=1` to name a pick) — so 344 stays
+`partial` with its remaining observation named rather than closed on a hopeful note.
