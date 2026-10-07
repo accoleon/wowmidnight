@@ -37,6 +37,11 @@
 #     reflinked prefix already carries - do NOT point this at a fresh prefix, the launcher then
 #     blocks on "Do you accept these license agreement?" and exits on a closed stdin.
 #
+# `launch` REPLACES a client that is already running in the container: it closes the launcher and the
+# game first (SIGTERM, a brief wait, SIGKILL; `close` is that same reap without a launch behind it),
+# because a re-launch during a test otherwise left the human with two clients - and two windows on
+# their own desktop in `wayland`.  `launch --keep-existing` is the explicit opt-out.
+#
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -63,7 +68,8 @@ CLIENT_OPS=(
     "down||stop the client container"
     "restart||restart the client container"
     "display|[sway, wayland]|show or switch how the client is displayed (sway: container-local, agent-only; wayland: a window on your own compositor, opt-in per run)"
-    "launch|[--portal HOST] [--account EMAIL:PASS] [--wait SECS] [--no-wait] [--no-harness]|start the launcher (auto-login) and wait until the client holds the world socket"
+    "launch|[--portal HOST] [--account EMAIL:PASS] [--wait SECS] [--no-wait] [--no-harness] [--keep-existing]|close any client already running in the container (replace; --keep-existing skips it), then start the launcher (auto-login) and wait until the client holds the world socket"
+    "close|[--wait SECS]|stop the launcher and the game already running in the container (SIGTERM, then SIGKILL after --wait SECS, default 5) - a no-op with a message when none is running"
     "enter-world|[--wait SECS]|press Return and wait until the character is in world (characters.online)"
     "shot|[--name LABEL] [--force] [--tmp]|screenshot the client area; prints the PNG path (--tmp keeps it out of the evidence dir)"
     "record|[--seconds N] [--fps N] [--force]|record a clip; prints the mp4 path"
@@ -154,6 +160,12 @@ PROTON_BIN="${PROTON_TOOL:-/usr/share/steam/compatibilitytools.d/proton-cachyos-
 # (a machine identity belongs to the host, not to a slice), so old .env files fall back to the same
 # path compose's default names.  The seeder itself is shared with stack.sh (tools/stack/lib.sh).
 MACHINE_ID="$ROOT/${CLIENT_MACHINE_ID:-./stacks/client-template/machine-id}"
+# The container runs as root (the compositor's runtime dir and the prefix/state are root-owned) while
+# the game must own its Wine prefix, so `launch` and the wineserver it stops are dropped back to
+# CLIENT_UID here.  ONE definition: `close`/`client_stop` needs the same uid, or wineserver answers
+# "wineserver: <prefix> is not owned by you" and the prefix keeps its cached registry (measured -
+# see the build-stamp retry in `launch`).
+launch_as="setpriv --reuid=${CLIENT_UID:-1000} --regid=${CLIENT_GID:-1000} --clear-groups"
 
 compose() { compose_slice "$slice" "$@"; }
 
@@ -364,6 +376,92 @@ geometry_verdict() {
 }
 
 processes() { cx 'ps -e -o comm= | grep -iE "^(Wow|Burralis|wineserver|sway|client-inputd)" | sort -u | tr "\n" " "'; }
+
+# --- the client already running, and how to stop it -----------------------------------------------
+# `launch` REPLACES a client, it does not add one (user, 2026-10-07: a re-launch during a test left
+# the human with two clients, i.e. two windows on their own desktop in `wayland`).  Nothing keeps a
+# pidfile - and the launcher is not even long-lived (it exits ~3 s after spawning `Wow.exe`) - so the
+# container's process table is the record of "a client is up".
+#
+# Detection is deliberately compositor-free (`pgrep -f`, `ps`/`/proc` when the image has no pgrep) and
+# socket-free: a check that asked sway would answer *wrong* right after a compositor segfault (its
+# socket file outlives it, item 349) and would not exist at all in `wayland`, where the client is a
+# window on the HOST's compositor.  `launch` and `close` must behave identically in both modes.
+# The pattern names the two processes that ARE the client: `Burralis Game Launcher.exe` and `Wow.exe`.
+# `wineserver` is the prefix's shared session server (it also serves winedevice.exe) and not a client,
+# so it is not part of the detection - `client_stop` takes it down last, once its client is gone.
+# ZOMBIES are dropped: a signal to one both "succeeds" and never reaps it, so counting it would make
+# "nothing is running" unreachable (pid 1 is the entrypoint script, not a reaper, so they do appear -
+# the same trap `inputd_ready` documents).
+CLIENT_PROCS_SH='
+{
+    if command -v pgrep >/dev/null 2>&1; then
+        pgrep -f "Wow\.exe|Burralis Game Launcher\.exe" 2>/dev/null || true
+    else
+        ps -eo pid=,comm=,args= 2>/dev/null | grep -E "Wow\.exe|Burralis Game Launcher\.exe" \
+            | grep -vE "^ *[0-9]+ +(ps|grep|awk|bash|sh)( |$)" | awk "{print \$1}" || true
+    fi
+} | while read -r p; do
+    [ -n "$p" ] || continue
+    st="$(awk "{print \$3}" "/proc/$p/stat" 2>/dev/null)" || continue
+    [ "$st" = Z ] && continue
+    # the kernel pads the argv area with NULs - `tr` turns each into a space, so trailing spaces are
+    # the padding, not the command line: strip them, then bound the line
+    args="$(tr "\0" " " < "/proc/$p/cmdline" 2>/dev/null)"
+    args="${args%"${args##*[! ]}"}"
+    printf "%s %s\n" "$p" "${args:0:160}"
+done
+exit 0
+'
+client_procs() { cx "$CLIENT_PROCS_SH"; }                 # "<pid> <argv>" per live launcher/game
+proc_pids()   { printf '%s\n' "$1" | awk 'NF { print $1 }' | tr '\n' ' '; }
+
+# Stop what `client_procs` found: SIGTERM the launcher and the game, wait up to <secs> (polled at 0.2 s
+# so a fast exit costs 0.2 s, not <secs>), SIGKILL whatever is left, then take the prefix's wineserver
+# down (`-k`, then `-w` to wait for it) so no wine session survives - a live one would write its
+# cached registry back over the prefix and the next launch would meet two sessions in one prefix.
+# Called by `launch` before anything is started, and by the `close` op.  Prints every pid it acted on;
+# returns 0 once the container has no client left, 1 when something outlived SIGKILL.
+client_stop() { # client_stop <secs>
+    local secs="${1:-5}" pids left i
+    case "$secs" in ''|*[!0-9]*) die "--wait must be a non-negative integer (got '$secs')" ;; esac
+    if [ "$(state)" != running ]; then
+        log "no client to close: container $CONTAINER is $(state)"
+        return 0
+    fi
+    pids="$(client_procs)"
+    if [ -z "$pids" ]; then
+        log "no client running in $CONTAINER (nothing to close)"
+        return 0
+    fi
+    log "closing the client already running in $CONTAINER:"
+    printf '%s\n' "$pids" | sed 's/^/    pid /' >&2
+    cx "kill -TERM $(proc_pids "$pids")" >/dev/null 2>&1 || true
+    left="$pids"
+    for i in $(seq 1 $((secs * 5))); do
+        left="$(client_procs)"
+        [ -n "$left" ] || break
+        sleep 0.2
+    done
+    if [ -n "$left" ]; then
+        log "  still up after ${secs}s - SIGKILL:"
+        printf '%s\n' "$left" | sed 's/^/    pid /' >&2
+        cx "kill -KILL $(proc_pids "$left")" >/dev/null 2>&1 || true
+        sleep 1
+        left="$(client_procs)"
+    fi
+    # `wineserver` is not on the container's PATH and only the prefix's own uid may kill it, so it is
+    # called by absolute path as `launch_as` (the same two traps the build-stamp retry documents).
+    if cx "test -x '$PROTON_BIN/wineserver'" >/dev/null 2>&1; then
+        cx "$launch_as '$PROTON_BIN/wineserver' -k >/dev/null 2>&1; $launch_as timeout 15 '$PROTON_BIN/wineserver' -w" >/dev/null 2>&1 || true
+    fi
+    if [ -n "$left" ]; then
+        log "  WARNING: still running after SIGKILL: $(proc_pids "$left")"
+        return 1
+    fi
+    log "client closed"
+    return 0
+}
 
 # The seat's keyboard capability is meant to be held by the resident client-inputd: winewayland binds
 # wl_keyboard from the capability *bit* and never re-binds once it clears
@@ -739,7 +837,7 @@ display)
 
 launch)
     shift || true
-    portal="$PORTAL"; wait_s=150; harness=on
+    portal="$PORTAL"; wait_s=150; harness=on; replace=1
     while [ $# -gt 0 ]; do
         case "$1" in
             --portal)  portal="${2:?}"; shift ;;
@@ -747,6 +845,7 @@ launch)
             --wait)    wait_s="${2:?}"; shift ;;
             --no-wait) wait_s=0 ;;
             --no-harness) harness=off ;;
+            --keep-existing) replace=0 ;;
             *) die "unknown option for launch: $1" ;;
         esac; shift
     done
@@ -756,6 +855,15 @@ launch)
     # before the container starts (trap slice-stale-seeded-build). A warning, not a refusal: `new
     # --with-client --launch` legitimately reaches the character list on a seeded binary.
     warn_slice_rev "$slice"
+    # REPLACE, do not add (user, 2026-10-07): close whatever client is already up BEFORE anything is
+    # started, so a re-launch during a test cannot leave the human with two clients.  `--keep-existing`
+    # is the explicit opt-out; if a previous client outlived SIGKILL, refuse rather than stack a second
+    # one on it.  Same helper as the `close` op.
+    if [ "$replace" = 1 ]; then
+        client_stop 5 || die "refusing to launch: a client in $CONTAINER outlived SIGKILL (see ./client.sh $slice status)"
+    else
+        info "launch --keep-existing: leaving any client already running in $CONTAINER alone"
+    fi
     if [ "$(state)" != "running" ]; then
         ensure_machine_id "$MACHINE_ID"; compose up -d client >/dev/null; sleep 3; fresh=1
     fi
@@ -776,9 +884,7 @@ launch)
         fi
     fi
     log "Launching the game client -> $portal"
-    # The container runs as root (the compositor's runtime dir and the prefix/state are root-owned)
-    # while the game must own its Wine prefix, so it is dropped back to CLIENT_UID here.
-    launch_as="setpriv --reuid=${CLIENT_UID:-1000} --regid=${CLIENT_GID:-1000} --clear-groups"
+    info "starting: wine 'Burralis Game Launcher.exe' --portal $portal   (uid CLIENT_UID, display: $MODE, harness: $harness)"
     wtf_set "$FILES/WTF/Config.wtf" portal "$portal"
     # The window must be *maximized*: with `gxWindow 1` and maximize off, WoW asks Wine for a captioned
     # window and Wine paints its own nonclient caption **inside** the toplevel (measured 2026-09-29: a
@@ -848,6 +954,21 @@ launch)
         info "full launcher log: $SDIR/launcher.log   (screenshot: ./client.sh $slice shot)"
         exit 1
     fi
+    ;;
+
+close)
+    # Stop the client running in the container - the reap `launch` does before it starts, on its own.
+    # Mode-independent on purpose (the process table, never sway), so it also works in `wayland`,
+    # where the client is a window on the human's own compositor.
+    shift || true
+    wait_s=5
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --wait) wait_s="${2:?}"; shift ;;
+            *) die "unknown option for close: $1" ;;
+        esac; shift
+    done
+    client_stop "$wait_s"
     ;;
 
 shot)

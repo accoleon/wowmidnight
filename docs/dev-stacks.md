@@ -400,6 +400,17 @@ client-action DSL's inventory attached, and the device builds its parameter *enu
 directions and `.omp/tools/tests/wow_client_surface.ts` builds the device from the real `--ops`
 output; both run in `./check.sh`.
 
+**A `launch` replaces a client that is already running.** `launch` closes the launcher and the game
+first, then starts its own - because a re-launch during a test used to leave the human with two
+clients, i.e. two windows on their own desktop in `wayland` (user, 2026-10-07).  It prints what it
+closed (pids + argv) and what it is starting; `launch --keep-existing` is the explicit opt-out.
+`close [--wait SECS]` is that same reap on its own (SIGTERM, a polled wait, SIGKILL after `--wait`,
+default `5`; then the prefix's `wineserver`), and is a no-op with a message when nothing is running.
+The detection is a **process-table** one - `pgrep -f "Wow\.exe|Burralis Game Launcher\.exe"` inside
+the container, `ps`/`/proc` if the image ever loses `pgrep`, zombies skipped - so it is the same in
+both display modes and never asks sway (whose socket file outlives a crashed compositor, item 349)
+or the host's compositor.
+
 **The recorded client-action DSL (item 347)** turns a hand-driven flow into a named, re-runnable
 thing: `tools/client-testing/actions/*.txt` and `tests/*.test` hold one verb per line
 (`launch`, `click`/`move`/`button`, `key`, `type`, `list-pick`, `read`/`wait-bar`/`wait-for`/`assert`,

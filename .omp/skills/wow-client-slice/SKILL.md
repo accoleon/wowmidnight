@@ -20,6 +20,7 @@ its ops:
 ./client.sh <name> status      # container, compositor, seat, inputd state, geometry verdict, sockets, screen
 ./client.sh <name> display [sway|wayland] # print or switch the display mode (sway: agent-only default; wayland: on YOUR compositor, for a human)
 ./client.sh <name> launch      # portal + login.txt, launcher, waits for the world socket (≈20 s)
+./client.sh <name> close       # stop the launcher/game in the container (launch replaces one anyway)
 ./client.sh <name> up | down | restart # the client container alone (no other service is touched)
 ./client.sh <name> enter-world # key Return via keyinject; waits for characters.online (the DB)
 ./client.sh <name> shot --name lfg-open # -> stacks/active/<name>/client-evidence/*.png
@@ -41,6 +42,16 @@ Screenshots/clips are images **you can read** while the slice lives
 `client-evidence/` (and `logs/`) with it, so copy the evidence out or commit it **before**
 `./stack.sh rm`. Against the **live** stack: `./client.sh <name> launch --portal 192.168.1.120` (the
 portal must be an IP literal - a hostname sends SNI and the TLS handshake drops).
+
+`launch` **replaces** a client that is already running: it closes the launcher and the game first,
+prints the pids it closed and the command it starts, then launches (user, 2026-10-07 - before this, a
+re-launch during a test left two clients, i.e. two windows on the human's own desktop in `wayland`).
+`close [--wait SECS]` is the same reap without a launch behind it (SIGTERM, a polled wait, SIGKILL
+after `--wait`, default 5, then the prefix's `wineserver`), and says so when nothing is running;
+`launch --keep-existing` is the explicit opt-out.  The check is a **process-table** one inside the
+container (`pgrep -f "Wow\.exe|Burralis Game Launcher\.exe"`, `ps`/`/proc` if `pgrep` is ever gone,
+zombies skipped) - deliberately not sway and not a socket, so it reads the same in `sway` and
+`wayland` and survives a crashed compositor.
 
 ### Two display modes: `sway` (default) and `wayland` (opt-in)
 
