@@ -283,9 +283,15 @@ slice_client_addressing() { # slice_client_addressing <name>
 slice_realmlist() { # slice_realmlist <name> - the realm the bnetserver advertises to the client
     # 127.0.0.1, not the worldserver's container name: the client is in the same namespace, and the
     # address the *client* is handed should read exactly like the live stack's.
-    local name="$1"
-    dbq "wow-$name-db" auth -e \
-        "UPDATE realmlist SET address='127.0.0.1', port=8185 WHERE id=1;" 2>/dev/null
+    # The UPDATE is read back: `2>/dev/null` used to hide a failure, and the row *is* the whole point -
+    # a clone that keeps the template's live address (192.168.1.120) sends this slice's client to the
+    # LIVE realm (measured 2026-10-07 on arch-p3, when `new` died before this ran).
+    local name="$1" row
+    row="$(dbq "wow-$name-db" -N -B auth -e \
+        "UPDATE realmlist SET address='127.0.0.1', port=8185 WHERE id=1;
+         SELECT CONCAT(address, ':', port) FROM realmlist WHERE id=1;" 2>/dev/null)" || true
+    [ "$row" = "127.0.0.1:8185" ] \
+        || die "stack '$name': the auth realmlist is '${row:-unreadable}' after the repoint, expected 127.0.0.1:8185 - this slice's client would join whatever realm that names"
 }
 
 install_client_addons() { # install_client_addons <name> - the agent-facing test addons
@@ -789,15 +795,9 @@ EOF
     # The deploy dir this stack just booted is the HOST build's, seeded by `new`; when this slice's
     # tree is ahead of it the running code is not the tree's code and nothing looks wrong (item 357's
     # phase 3 drove the pre-port binary for 19 minutes). `new` cannot fix that - building is the
-    # caller's next step - but it can say so, and `stack.sh up` refuses outright
-    # (trap slice-stale-seeded-build).
-    local tree_rev run_rev
-    tree_rev="$(slice_tree_rev "$name")"
-    run_rev="$(slice_running_rev "$name")"
-    if [ -n "$run_rev" ] && [ -n "$tree_rev" ] && [ "$run_rev" != "$tree_rev" ]; then
-        info "warning: this stack RUNS $run_rev (the host build it was seeded with) but its tree is $tree_rev"
-        info "         build it before driving it:  ./dev-loop.sh --stack $name"
-    fi
+    # caller's next step - but it says so, and `stack.sh up` refuses outright (trap
+    # slice-stale-seeded-build).
+    warn_slice_rev "$name"
 
     # `--launch` (explicit, always honored - see the header) starts the client the caller just
     # stood up, so a slice is drivable in one `stack.sh new` instead of a second `client.sh launch`.

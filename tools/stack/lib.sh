@@ -160,6 +160,11 @@ seed_client_machine_id() {
 # because the slice's first run drove the pre-port binary be69c5135cc6). The one fact that tells
 # the two apart is the binary's own revision, so every entry point that hands a slice to a driver
 # compares it with the tree's HEAD.
+#
+# The oracle is the --version STAMP (CMake's revision_data.h), not the binary's bytes: a rebuild in
+# place can keep the revision it was configured with (item 150 measured that), so a match says "not a
+# seeded other revision" rather than "this is the tree's code exactly" - enough for this trap, because
+# the seed carries the host's own stamp. A `rev ok` is not a licence to skip a rebuild after an edit.
 
 # slice_tree_rev <slice> - the worktree's HEAD, short form (the length the --version banner prints).
 # The `|| true` is load-bearing: a reader that FAILS (a missing worktree, a down container) must come
@@ -191,4 +196,19 @@ ensure_slice_rev() {
         return 1
     fi
     printf 'rev ok: %s runs %s (its tree HEAD)\n' "$name" "$got"
+}
+
+# warn_slice_rev <slice> - the same comparison as a WARNING, for the two entry points that cannot
+# refuse: `new` (a seeded build is the documented state of a fresh slice - the caller is about to
+# build) and `client.sh launch` (a launch is how you look at the slice; `new --launch` legitimately
+# reaches the character list on a seeded binary). It never fails; the point is that the driver of a
+# seeded slice is TOLD, because the trap's whole danger is that everything looks fine.
+warn_slice_rev() {
+    local name="$1" want got
+    want="$(slice_tree_rev "$name")"; got="$(slice_running_rev "$name")"
+    if [ -n "$want" ] && [ -n "$got" ] && [ "$got" = "$want" ]; then return 0; fi
+    printf 'warning: stack %s runs %s but its tree is %s\n' "$name" "${got:-<unreadable>}" "${want:-<no worktree>}" >&2
+    printf '         the deploy dir is seeded from the HOST build, so this slice is not running its own\n' >&2
+    printf '         code - build it first:  ./dev-loop.sh --stack %s   (or: wow_stack op=build slice=%s)\n' "$name" "$name" >&2
+    return 0
 }

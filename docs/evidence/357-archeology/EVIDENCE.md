@@ -35,14 +35,23 @@ addon was installed the same click stopped casting too ("taint") — the addon w
   own `GameObjects.db2` (31736 rows) has no row for 207190 — but a control of 40 random ids from that
   same table found only **9** present in the world DB's 83006 `gameobject_template` rows, so that DB2 is
   not the world's template source and its absence proves nothing.
-* **The solved project.** Blocked by the client build, measured with the harness addon:
+* **The solved project — not driven; the driving UI was not located.** Measured with the harness addon:
   `/wth ui find "Arch"` → 1 widget, `ArchaeologyDigsiteProgressBar [Frame] … shown=false screen=0,0
   187,28`; `find "rchaeo"` → 0 with geometry; `find "olve"` → **0**; `find "roject"` → 0;
-  `find "rofess"` → 2 (a professions frame with no archaeology tab). So this 12.1 build ships **no
-  archaeology research/solve frame**, and `spell_archaeology_solve::CheckCast` reads its resource plan
-  from `m_spell->m_customArg` — the `CMSG_SPELL_CLICK` weight list only that UI would send — so a bare
-  cast of a project spell can never pass (`CheckCast` returns `SPELL_FAILED_DONT_REPORT`). The fixture
-  for the attempt was in place: `character_currency (1, 401) = 45`, project 339.
+  `find "rofess"` → 2 (a professions frame with no archaeology tab).
+  **What that does and does not establish** (corrected 2026-10-07 after review): `/wth ui find` walks
+  the *current* widget tree, and WoW builds frames lazily — Blizzard's archaeology journal would not
+  exist before it is opened — so **0 widgets named "olve" is not proof of absence**, and the earlier
+  wording here ("this build ships no research/solve frame") overclaimed. What *is* grounded:
+  `spell_archaeology_solve::CheckCast` refuses unless `m_spell->m_customArg` holds a
+  `std::vector<SpellWeight>`, and `Player` only sets that when `_pendingSpellCastRequest->CastRequest.Weight`
+  is non-empty — the **crafting** payload (`SpellPackets.h:256`, beside `CraftingReagents` /
+  `RemovedReagents` / `ExtraCurrencyCosts`), which in the retail UI comes from the profession journal's
+  Craft/Combine action (the keystone is modelled as a socket reagent in `BuildSolvePlan`). So a bare
+  action-bar cast of the project's spell can never pass (it returns `SPELL_FAILED_DONT_REPORT`), and the
+  **untested route is opening the archaeology profession/recipe pane and using its Craft action** — not
+  an action-button bind. The fixture for the attempt was in place: `character_currency (1, 401) = 45`,
+  project 339.
 
 The solve's numbers (read from the client DB2 with the repo's reader, which item 357 taught these tables
 — commit `206ab1e`): branch 7 Tol'vir currency **401** (SpellWeight 1), keystone item **64397**
@@ -81,7 +90,13 @@ root cause (it blamed the empty hotfix tables) because of this.
    still mounts `/usr/lib/libnvidia-egl-wayland.so.1.1.23`; the 2026-10-06 driver update replaced it with
    `.1.1.24`, so any `nvidia.com/gpu=all` client container dies at create with `failed to fulfil mount
    request: open /usr/lib/libnvidia-egl-wayland.so.1.1.23: no such file or directory`. Root fix (needs
-   root): `sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml`. Workaround used (slice-local,
+   root): `sudo nvidia-ctk cdi generate --output=/var/run/cdi/nvidia.yaml` — **that path is the one**:
+   the stale file lives at `/var/run/cdi/nvidia.yaml` and `/etc/cdi/` holds no spec at all, so
+   generating a second one into `/etc/cdi` would leave the broken spec in place beside it. Done by the
+   user 2026-10-07 09:38; verified here: the spec now names `libnvidia-egl-wayland.so.1.1.24` (the
+   library the host ships), it is still the only spec, and
+   `docker run --rm --device nvidia.com/gpu=all trinitycore/wowclient:local true` **starts** instead of
+   dying at `failed to fulfil mount request`. Workaround used while it was stale (slice-local,
    `stacks/active/arch-p3/compose.client-gpu.yml`): `devices: !reset []` + the legacy `runtime: nvidia`.
    The workaround file is reaped with this slice, so its whole content is three lines - a
    `services: client:` block with `devices: !reset []` and `runtime: nvidia` - and it has to be passed

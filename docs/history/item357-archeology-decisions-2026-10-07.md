@@ -186,10 +186,13 @@ hover-named *by the client* **"Tol'vir Archaeology Find"**, and its loot table i
 **Not delivered, measured, not faked**: the find's **loot** (~30 aimed right-clicks on both pointer
 devices with auto-loot on granted nothing; the cause is unsettled — the one control made, the client's
 `GameObjects.db2` lacking 207190, is worthless because only 9 of 40 random ids from that DB2 exist in the
-world's 83006 `gameobject_template` rows) and the **solved project** (this 12.1 client ships no
-archaeology research/solve frame at all — `/wth ui find "olve"` → 0 widgets — and the solve script's
-resource plan can only come from that frame's `CMSG_SPELL_CLICK` weights, so a bare cast of a project's
-spell can never pass `CheckCast`).
+world's 83006 `gameobject_template` rows) and the **solved project** (not driven: the driving UI was not
+located. `/wth ui find "olve"` → 0 widgets, but that walks the *current* widget tree and WoW builds
+frames lazily — the earlier "this build ships no research/solve frame" reading overclaimed, corrected
+2026-10-07 after review. What is grounded: `CheckCast` refuses unless `m_spell->m_customArg` holds a
+`std::vector<SpellWeight>`, `Player` only sets it from `CastRequest.Weight` — the **crafting** payload
+(`SpellPackets.h:256`) — and that comes from the profession journal's Craft action, so a bare
+action-bar cast can never pass. The untested route is opening the archaeology profession pane).
 
 **Two defects found in the ported code** (both inherited from the fork): the last find of a completed dig
 site is orphaned — `HandleArchaeologySurvey` swaps the site the moment `progress` reaches `FindCount`
@@ -199,9 +202,12 @@ site is orphaned — `HandleArchaeologySurvey` swaps the site the moment `progre
 `character_research_project` useless as a loot oracle.
 
 **Two host findings** (both also break the live client): the NVIDIA CDI spec at
-`/var/run/cdi/nvidia.yaml` is stale since the 2026-10-06 driver update (`libnvidia-egl-wayland.so.1.1.23`
-→ `.1.1.24`), so no `nvidia.com/gpu=all` client container can start until
-`sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml`; and `stack.sh new` aborts before
+`/var/run/cdi/nvidia.yaml` was stale since the 2026-10-06 driver update (`libnvidia-egl-wayland.so.1.1.23`
+→ `.1.1.24`), so no `nvidia.com/gpu=all` client container could start until
+`sudo nvidia-ctk cdi generate --output=/var/run/cdi/nvidia.yaml` — that exact path, because `/etc/cdi/`
+holds no spec and a second one there would leave the broken file in place. Done by the user 2026-10-07
+09:38 and verified (a real `nvidia.com/gpu=all` container start, and the spec now names `.1.1.24`); and
+`stack.sh new` aborts before
 `slice_realmlist` when the client container fails, leaving a slice whose client joins the **live** realm
 (the slice's own auth DB had to be repointed). A third finding is a trap: a fresh slice's build/deploy dir
 is seeded from the **host** build, so a slice whose tree is ahead of the live revision boots stale code —
@@ -237,3 +243,35 @@ and the stale-seed trap added to the registry with its guard (answer 5); the sli
 the user, then a client container start verified (answer 6); the promote of 357 + 362 once 362 lands
 (answers 1/9); and item 361's implementation left for after the promote, with the loot cause to be
 settled on the live realm from the user's own client (answers 2/3).
+
+### Review corrections (2026-10-07, after an external review of this landing)
+
+Four things this record had wrong or too strong, corrected in place:
+
+1. **The CDI path.** The command was written as `--output=/etc/cdi/nvidia.yaml`; the stale spec lives at
+   **`/var/run/cdi/nvidia.yaml`** and `/etc/cdi/` holds none, so generating into `/etc/cdi` would have
+   left a second `nvidia.com/gpu` spec beside the broken one. The user regenerated the right path
+   (09:38) and it verifies: the spec now names `libnvidia-egl-wayland.so.1.1.24`, and
+   `docker run --rm --device nvidia.com/gpu=all trinitycore/wowclient:local true` starts.
+2. **"This 12.1 build ships no archaeology research/solve frame" overclaimed.** `/wth ui find` walks the
+   *current* widget tree and WoW builds frames lazily, so 0 widgets named `olve` is not proof of
+   absence. The grounded half stands (`CheckCast` needs `m_customArg`, which only the crafting payload
+   `SpellCastRequest.Weight` fills, and that comes from the profession journal), so the honest state is
+   **"not driven; the driving UI was not located"**, with opening the profession pane as the untested
+   route. Item 361's text carries the same correction.
+3. **The guard's oracle is a *stamp*, not the binary's bytes.** `ensure_slice_rev` compares the
+   `--version` rev; item 150 already measured that a rebuild in place can keep a stale
+   `revision_data.h`, so a match proves "not a seeded other revision", not "byte-for-byte this tree".
+   Both the trap's narrative and the guard's own comment now say so — a `rev ok` is not a licence to
+   skip a rebuild after an edit.
+4. **The promote must *recreate*, not restart.** The new `local_sql_fixes/hotfixes` mount is attached
+   only at container create, so a bare `docker restart` would leave the archaeology hotfixes SQL
+   unmounted (the migrations apply at a boot, but the mount does not appear on one). The image rebuild a
+   promote already performs forces the recreate, so `docker compose up -d` is the landing step; item
+   357's and 361's roadmap text now say recreate.
+
+Two review points were **not** acted on, with reasons: the suggestion to *additionally* refuse a launch
+in `client.sh launch` — a refusal there would break the sanctioned `new --with-client --launch` flow, so
+that entry point warns (`warn_slice_rev`, covered by the guard test's case 6) while `up` refuses; and the
+push to reword the registry record's `why` field itself, since the machine summary is the hazard and the
+caveat lives in the narrative `traps show` prints with it.

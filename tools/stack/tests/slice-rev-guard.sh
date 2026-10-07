@@ -95,4 +95,21 @@ set +e; OUT="$(FAKE_REV="$HEAD_REV" "$TMP/repo/stack.sh" rev p2 2>&1)"; RC=$?; s
 printf '%s' "$OUT" | grep -q "cannot read the tree revision" || fail "wrong error: $OUT"
 ok "a stack with no worktree is an error, not a pass"
 
+# 6. warn_slice_rev - the two entry points that cannot refuse (`new`, `client.sh launch`) - never
+#    fails, in either verdict. It is the fail-open half of the same comparison, so a non-zero here
+#    would abort a launch or a standup that is supposed to only print a warning.
+for rev in "$HEAD_REV" be69c5135cc6; do
+    set +e
+    OUT="$(ROOT="$TMP/repo" STACKS="$TMP/repo/stacks" ACTIVE="$TMP/repo/stacks/active" \
+           bash -c "source '$REAL/tools/stack/lib.sh'; FAKE_REV=$rev warn_slice_rev p1" 2>&1)"
+    RC=$?; set -e
+    [ "$RC" = 0 ] || fail "warn_slice_rev exited $RC on rev '$rev': $OUT"
+    if [ "$rev" = "$HEAD_REV" ]; then
+        [ -z "$OUT" ] || fail "warn_slice_rev spoke on a matching rev: $OUT"
+    else
+        printf '%s' "$OUT" | grep -q "runs be69c5135cc6 but its tree is $HEAD_REV" || fail "the warning did not name both revs: $OUT"
+    fi
+done
+ok "warn_slice_rev warns on a mismatch, stays silent on a match, and never fails"
+
 printf '\nslice-rev-guard: %d assertions passed\n' "$pass"

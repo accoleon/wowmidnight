@@ -651,6 +651,11 @@ launch)
         esac; shift
     done
     fresh=0
+    # A slice whose deploy dir is still the HOST build (seeded by `new`, never rebuilt) would be
+    # watched running other code than its tree holds - the launch is when that matters most, so say so
+    # before the container starts (trap slice-stale-seeded-build). A warning, not a refusal: `new
+    # --with-client --launch` legitimately reaches the character list on a seeded binary.
+    warn_slice_rev "$slice"
     if [ "$(state)" != "running" ]; then
         ensure_machine_id "$MACHINE_ID"; compose up -d client >/dev/null; sleep 3; fresh=1
     fi
