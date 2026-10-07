@@ -20,7 +20,7 @@ when ((in_combat and knows(342245)) and ready(342245)) and (self_hp_pct >= 80 an
 # Blink (escape melee)
 when (knows(1953) and ready(1953)) and (self_hp_pct <= 35 and enemies_within(8) >= 1) -> cast 1953
 # Counterspell (interrupt)
-when (knows(2139) and ready(2139)) and kick_target(in_battleground or in_arena, 40) -> cast 2139 kick
+when (knows(2139) and ready(2139)) and kick_target(in_battleground or in_arena, 40) -> cast 2139 kick_target(in_battleground or in_arena, 40)
 # Frost Nova (kite melee)
 when (knows(122) and ready(122)) and enemies_within(8) >= 1 -> cast 122
 # Polymorph (off-target CC)

@@ -18,7 +18,7 @@ when ((in_combat and knows(55342)) and ready(55342)) and (self_hp_pct <= 70 or (
 # Alter Time (snapshot HP)
 when ((in_combat and knows(342245)) and ready(342245)) and (self_hp_pct >= 80 and not has_aura(342245)) -> cast 342245
 # Counterspell (interrupt)
-when (knows(2139) and ready(2139)) and kick_target(in_battleground or in_arena, 40) -> cast 2139 kick
+when (knows(2139) and ready(2139)) and kick_target(in_battleground or in_arena, 40) -> cast 2139 kick_target(in_battleground or in_arena, 40)
 # Frost Nova (kite melee)
 when (knows(122) and ready(122)) and enemies_within(8) >= 1 -> cast 122
 # Dragon's Breath (2+ AoE)

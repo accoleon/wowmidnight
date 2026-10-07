@@ -20,15 +20,15 @@ when ((in_combat and knows(5484)) and ready(5484)) and (enemies_within(10) >= 2 
 # Felhunter Devour Magic
 when (in_combat and has_pet) and self_dispellable(1) -> pet_cast 17012 self
 # Pet interrupt (Axe Toss/Spell Lock)
-when (((in_combat and has_pet) and ((in_battleground or in_arena) and kick_target(1, 40))) or (((in_combat and has_pet) and not (in_battleground or in_arena)) and (interruptible_caster and interruptible_caster_guid == victim))) and pet_has_spell(19647) -> pet_cast 19647 kick
+when (((in_combat and has_pet) and ((in_battleground or in_arena) and kick_target(1, 40))) or (((in_combat and has_pet) and not (in_battleground or in_arena)) and (interruptible_caster and interruptible_caster_guid == victim))) and pet_has_spell(19647) -> pet_cast 19647 kick_target(in_battleground or in_arena, 40)
 # Pet interrupt (Axe Toss/Spell Lock)
-when (((in_combat and has_pet) and ((in_battleground or in_arena) and kick_target(1, 40))) or (((in_combat and has_pet) and not (in_battleground or in_arena)) and (interruptible_caster and interruptible_caster_guid == victim))) and not pet_has_spell(19647) -> pet_cast 89766 kick
+when (((in_combat and has_pet) and ((in_battleground or in_arena) and kick_target(1, 40))) or (((in_combat and has_pet) and not (in_battleground or in_arena)) and (interruptible_caster and interruptible_caster_guid == victim))) and not pet_has_spell(19647) -> pet_cast 89766 kick_target(in_battleground or in_arena, 40)
 # Mortal Coil (heal+horror)
 when (((in_combat and knows(6789)) and ready(6789)) and victim) and self_hp_pct <= 40 -> cast 6789 victim
 # Dark Pact (absorb 30-75%)
 when (((in_combat and knows(108416)) and ready(108416)) and not (self_hp_pct < 30 or self_hp_pct > 75)) and attackers >= 1 -> cast 108416
 # Soulstone (battle rez)
-when (soulstone != 0 and ready(soulstone)) and dead_member_priority(map_id) -> cast soulstone dead_member_priority
+when (soulstone != 0 and ready(soulstone)) and dead_member_priority(map_id) -> cast soulstone dead_member_priority(map_id)
 # Shadowfury (3+ surround stun)
 when (((victim and knows(30283)) and ready(30283)) and (enemies_within(8) >= 3 and self_hp_pct <= 70)) and victim_info -> cast_at 30283 at victim
 # Shadowfury (3+ surround stun)

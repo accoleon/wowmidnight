@@ -12,7 +12,7 @@ out_of_melee_ladder 1
 # third-party-cores/Voidspark is updated.
 
 # Rebirth (battle rez)
-when (knows(20484) and ready(20484)) and dead_member_priority(map_id) -> cast 20484 dead_member_priority
+when (knows(20484) and ready(20484)) and dead_member_priority(map_id) -> cast 20484 dead_member_priority(map_id)
 # Barkskin (<=50%)
 when ((in_combat and knows(22812)) and ready(22812)) and self_hp_pct <= 50 -> cast 22812
 # Renewal (<=40%)
@@ -60,9 +60,9 @@ when (victim and knows(93402)) and (not target_aura(93402) or target_aura_remain
 # Moonfire (primary)
 when (victim and knows(8921)) and (not target_aura(8921) or target_aura_remaining(8921) <= 4000) -> cast 8921 victim
 # Sunfire (expand off-tgt)
-when (in_combat and knows(93402)) and enemy_without_my_aura(93402, 40) -> cast 93402 enemy_without_my_aura
+when (in_combat and knows(93402)) and enemy_without_my_aura(93402, 40) -> cast 93402 enemy_without_my_aura(93402, 40)
 # Moonfire (expand off-tgt)
-when (in_combat and knows(8921)) and enemy_without_my_aura(8921, 40) -> cast 8921 enemy_without_my_aura
+when (in_combat and knows(8921)) and enemy_without_my_aura(8921, 40) -> cast 8921 enemy_without_my_aura(8921, 40)
 # Full Moon
 when (victim and knows(274283)) and ready(274283) -> cast 274283 victim
 # Half Moon

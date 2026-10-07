@@ -36,7 +36,7 @@ when ((in_combat and knows(263648)) and ready(263648)) and self_hp_pct <= 60 -> 
 # Bulk Extraction (<=60%)
 when ((in_combat and knows(320341)) and ready(320341)) and self_hp_pct <= 60 -> cast 320341
 # Disrupt (interrupt)
-when (knows(183752) and ready(183752)) and kick_target(in_battleground or in_arena, 10) -> cast 183752 kick
+when (knows(183752) and ready(183752)) and kick_target(in_battleground or in_arena, 10) -> cast 183752 kick_target(in_battleground or in_arena, 10)
 # Sigil of Silence (interrupt fb)
 when ((knows(202137) and ready(202137)) and not ready(183752)) and kick_target(in_battleground or in_arena, 30) -> cast_at 202137 at kick
 # Sigil of Misery (panic)

@@ -30,7 +30,7 @@ when ((knows(32375) and ready(32375)) and target_dispellable(1)) and victim_info
 # Mass Dispel
 when (knows(32375) and ready(32375)) and target_dispellable(1) -> cast 32375 victim
 # Silence (interrupt)
-when (knows(15487) and ready(15487)) and kick_target(in_battleground or in_arena, 30) -> cast 15487 kick
+when (knows(15487) and ready(15487)) and kick_target(in_battleground or in_arena, 30) -> cast 15487 kick_target(in_battleground or in_arena, 30)
 # Power Infusion (boss)
 when ((victim and knows(10060)) and ready(10060)) and ((victim_info and victim_max_hp >= 5000000) or (not (victim_info and victim_max_hp >= 5000000) and any(attackers, max_hp >= 5000000))) -> cast 10060
 # Void Eruption (228361)
@@ -52,9 +52,9 @@ when (victim and knows(34914)) and (not target_aura(34914) or target_aura_remain
 # SW: Pain (primary refresh)
 when (victim and knows(589)) and (not target_aura(589) or target_aura_remaining(589) <= 3000) -> cast 589 victim
 # Vampiric Touch (expand)
-when (in_combat and knows(34914)) and enemy_without_my_aura(34914, 40) -> cast 34914 enemy_without_my_aura
+when (in_combat and knows(34914)) and enemy_without_my_aura(34914, 40) -> cast 34914 enemy_without_my_aura(34914, 40)
 # SW: Pain (expand off-target)
-when (in_combat and knows(589)) and enemy_without_my_aura(589, 40) -> cast 589 enemy_without_my_aura
+when (in_combat and knows(589)) and enemy_without_my_aura(589, 40) -> cast 589 enemy_without_my_aura(589, 40)
 # Mind Blast
 when (victim and knows(8092)) and ready(8092) -> cast 8092 victim
 # Halo

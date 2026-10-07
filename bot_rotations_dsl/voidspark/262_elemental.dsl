@@ -12,7 +12,7 @@ out_of_melee_ladder 1
 # third-party-cores/Voidspark is updated.
 
 # Ancestral Spirit (rez OOC)
-when (not in_combat and knows(2008)) and dead_member(map_id) -> cast 2008 dead_member
+when (not in_combat and knows(2008)) and dead_member(map_id) -> cast 2008 dead_member(map_id)
 # Earth Shield (self)
 when knows(974) and not has_aura(974) -> cast 974 self
 # Astral Shift (<=40%)
@@ -24,7 +24,7 @@ when knows(8004) and self_hp_pct <= 40 -> cast 8004 self
 # Thunderstorm (panic peel)
 when (((victim and knows(51490)) and ready(51490)) and not is_in_instance) and (enemies_within(10) >= 2 and self_hp_pct <= 55) -> cast 51490
 # Wind Shear (interrupt)
-when (knows(57994) and ready(57994)) and kick_target(in_battleground or in_arena, 30) -> cast 57994 kick
+when (knows(57994) and ready(57994)) and kick_target(in_battleground or in_arena, 30) -> cast 57994 kick_target(in_battleground or in_arena, 30)
 # Capacitor Totem (3+ AoE)
 when (knows(192058) and ready(192058)) and enemies_within(8) >= 3 -> cast 192058
 # Hex (off-target CC)

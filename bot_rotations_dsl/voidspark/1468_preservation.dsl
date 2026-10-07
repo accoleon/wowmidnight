@@ -14,9 +14,9 @@ out_of_melee_ladder 1
 # Cancel heal — swap to lower target
 when 0 -> cancel_cast
 # Resurrection (OOC)
-when ((not in_combat and knows(361227)) and ready(361227)) and dead_member(map_id) -> cast 361227 dead_member
+when ((not in_combat and knows(361227)) and ready(361227)) and dead_member(map_id) -> cast 361227 dead_member(map_id)
 # Mass Return (combat rez)
-when ((in_combat and knows(361178)) and ready(361178)) and dead_member(map_id) -> cast 361178 dead_member
+when ((in_combat and knows(361178)) and ready(361178)) and dead_member(map_id) -> cast 361178 dead_member(map_id)
 # Renewing Blaze (<=60%)
 when ((in_combat and knows(374348)) and ready(374348)) and self_hp_pct <= 60 -> cast 374348
 # Obsidian Scales (<=50%)
@@ -26,7 +26,7 @@ when (((in_combat and knows(358267)) and ready(358267)) and not has_aura(358267)
 # Emerald Communion (OOC)
 when (((knows(370960) and ready(370960)) and not in_combat) and max_power(0) > 0) and (power_pct(0) <= 35 or self_hp_pct <= 50) -> cast 370960
 # Quell (interrupt)
-when (((knows(351338) and ready(351338)) and ((in_battleground or in_arena) and kick_target(1, 30))) or (((knows(351338) and ready(351338)) and not (in_battleground or in_arena)) and (interruptible_caster and interruptible_caster_guid == victim))) and kick_target(in_battleground or in_arena, 30) -> cast 351338 kick
+when (((knows(351338) and ready(351338)) and ((in_battleground or in_arena) and kick_target(1, 30))) or (((knows(351338) and ready(351338)) and not (in_battleground or in_arena)) and (interruptible_caster and interruptible_caster_guid == victim))) and kick_target(in_battleground or in_arena, 30) -> cast 351338 kick_target(in_battleground or in_arena, 30)
 # Sleep Walk (off-target)
 when (((in_combat and knows(360806)) and ready(360806)) and not (not interruptible_caster or interruptible_caster_guid == victim)) and not ready(351338) -> cast 360806 interruptible
 # Naturalize (dispel)
@@ -38,7 +38,7 @@ when (knows(374251) and ready(374251)) and dispel_disease_poison -> cast 374251 
 # Time Dilation (tank <=45%)
 when (((knows(357170) and ready(357170)) and not (not group_tank or group_tank_hp <= 0)) and group_tank_max_hp > 0) and ((group_tank_hp * 100) / group_tank_max_hp) <= 45 -> cast 357170 group_tank
 # Rescue (peel ally <=25%)
-when ((((knows(370665) and ready(370665)) and not ((not lowest_hp_on_map(map_id, unknown, 45) or not lowest_hp_on_map_online) or lowest_hp_on_map_hp <= 0)) and lowest_hp_on_map_max_hp > 0) and lowest_hp_on_map_guid != self_guid) and ((lowest_hp_on_map_hp * 100) / lowest_hp_on_map_max_hp) <= 25 -> cast 370665 lowest_ally
+when ((((knows(370665) and ready(370665)) and not ((not lowest_hp_on_map(map_id, unknown, 45) or not lowest_hp_on_map_online) or lowest_hp_on_map_hp <= 0)) and lowest_hp_on_map_max_hp > 0) and lowest_hp_on_map_guid != self_guid) and ((lowest_hp_on_map_hp * 100) / lowest_hp_on_map_max_hp) <= 25 -> cast 370665 lowest_hp_on_map(map_id, unknown, 45)
 # Blessing of the Bronze (buff)
 when knows(364342) and not has_aura(364342) -> cast 364342
 # Zephyr (group magic DR)

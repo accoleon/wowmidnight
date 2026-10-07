@@ -12,7 +12,7 @@ out_of_melee_ladder 1
 # third-party-cores/Voidspark is updated.
 
 # Rebirth (battle rez)
-when (knows(20484) and ready(20484)) and dead_member_priority(map_id) -> cast 20484 dead_member_priority
+when (knows(20484) and ready(20484)) and dead_member_priority(map_id) -> cast 20484 dead_member_priority(map_id)
 # Bear Form
 when (knows(5487) and not has_aura(5487)) and (not movement_is_mounted and not movement_is_flying) -> cast 5487
 # Mark of the Wild
@@ -20,7 +20,7 @@ when (knows(1126) and not in_combat) and not has_aura(1126) -> cast 1126 self
 # Growl (taunt)
 when ((in_combat and knows(6795)) and ready(6795)) and untaunted_enemy -> cast 6795 untaunted
 # Skull Bash (interrupt)
-when (knows(106839) and ready(106839)) and kick_target(in_battleground or in_arena, 13) -> cast 106839 kick
+when (knows(106839) and ready(106839)) and kick_target(in_battleground or in_arena, 13) -> cast 106839 kick_target(in_battleground or in_arena, 13)
 # Mighty Bash (interrupt fb)
 when (((victim and knows(5211)) and ready(5211)) and not (ready(106839) and knows(106839))) and interruptible_caster -> cast 5211 interruptible
 # Soothe (enrage)

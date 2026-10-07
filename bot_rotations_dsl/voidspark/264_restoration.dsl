@@ -14,7 +14,7 @@ out_of_melee_ladder 1
 # Cancel heal — swap to lower target
 when 0 -> cancel_cast
 # Ancestral Spirit (rez OOC)
-when (not in_combat and knows(2008)) and dead_member(map_id) -> cast 2008 dead_member
+when (not in_combat and knows(2008)) and dead_member(map_id) -> cast 2008 dead_member(map_id)
 # Bloodlust/Heroism (boss)
 when (((in_combat and bloodlust) and ready(bloodlust)) and not (((has_aura(57724) or has_aura(80354)) or has_aura(95809)) or has_aura(264689))) and ((victim_info and victim_max_hp >= 5000000) or (not (victim_info and victim_max_hp >= 5000000) and any(attackers, max_hp >= 5000000))) -> cast bloodlust
 # Earth Shield (tank buff)
@@ -26,7 +26,7 @@ when ((in_combat and knows(108270)) and ready(108270)) and self_hp_pct <= 70 -> 
 # Spiritwalker's Grace
 when ((in_combat and knows(79206)) and ready(79206)) and (is_moving and count(party_members, hp_pct <= 75) >= 1) -> cast 79206
 # Wind Shear (interrupt)
-when (knows(57994) and ready(57994)) and kick_target(in_battleground or in_arena, 30) -> cast 57994 kick
+when (knows(57994) and ready(57994)) and kick_target(in_battleground or in_arena, 30) -> cast 57994 kick_target(in_battleground or in_arena, 30)
 # Capacitor Totem (3+ AoE)
 when (knows(192058) and ready(192058)) and enemies_within(8) >= 3 -> cast 192058
 # Hex (off-target CC)

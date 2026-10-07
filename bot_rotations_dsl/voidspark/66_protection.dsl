@@ -24,9 +24,9 @@ when ((power(9) >= 3 and self_hp_pct <= 35) and ((knows(315921) and ready(315921
 # Hand of Reckoning (taunt)
 when ((in_combat and knows(62124)) and ready(62124)) and untaunted_enemy -> cast 62124 untaunted
 # Rebuke (interrupt)
-when (knows(96231) and ready(96231)) and kick_target(in_battleground or in_arena, 5) -> cast 96231 kick
+when (knows(96231) and ready(96231)) and kick_target(in_battleground or in_arena, 5) -> cast 96231 kick_target(in_battleground or in_arena, 5)
 # Hammer of Justice (fb)
-when (((victim and knows(853)) and ready(853)) and not ready(96231)) and kick_target(in_battleground or in_arena, 10) -> cast 853 kick
+when (((victim and knows(853)) and ready(853)) and not ready(96231)) and kick_target(in_battleground or in_arena, 10) -> cast 853 kick_target(in_battleground or in_arena, 10)
 # Ardent Defender (<=30%)
 when ((in_combat and knows(31850)) and ready(31850)) and self_hp_pct <= 30 -> cast 31850
 # Guardian of Ancient Kings
@@ -40,9 +40,9 @@ when ((((in_combat and ((knows(353367) and ready(353367)) and 353367) or (not (k
 # Aura Mastery
 when ((in_combat and knows(31821)) and ready(31821)) and (((victim_info and victim_max_hp >= 5000000) or (not (victim_info and victim_max_hp >= 5000000) and any(attackers, max_hp >= 5000000))) and self_hp_pct <= 70) -> cast 31821
 # BoSac (low ally)
-when ((((((knows(6940) and ready(6940)) and self_hp_pct > 70) and lowest_hp_on_map(map_id, unknown, 45)) and lowest_hp_on_map_online) and lowest_hp_on_map_max_hp > 0) and ((lowest_hp_on_map_hp * 100) / lowest_hp_on_map_max_hp) <= 30) and lowest_hp_on_map_guid != self_guid -> cast 6940 lowest_ally
+when ((((((knows(6940) and ready(6940)) and self_hp_pct > 70) and lowest_hp_on_map(map_id, unknown, 45)) and lowest_hp_on_map_online) and lowest_hp_on_map_max_hp > 0) and ((lowest_hp_on_map_hp * 100) / lowest_hp_on_map_max_hp) <= 30) and lowest_hp_on_map_guid != self_guid -> cast 6940 lowest_hp_on_map(map_id, unknown, 45)
 # Blessing of Protection
-when ((((((knows(1022) and ready(1022)) and lowest_hp_on_map(map_id, unknown, 45)) and lowest_hp_on_map_role != tank) and lowest_hp_on_map_online) and lowest_hp_on_map_hp > 0) and ((lowest_hp_on_map_hp * 100) / lowest_hp_on_map_max_hp) <= 25) and not target_aura(25771) -> cast 1022 lowest_ally
+when ((((((knows(1022) and ready(1022)) and lowest_hp_on_map(map_id, unknown, 45)) and lowest_hp_on_map_role != tank) and lowest_hp_on_map_online) and lowest_hp_on_map_hp > 0) and ((lowest_hp_on_map_hp * 100) / lowest_hp_on_map_max_hp) <= 25) and not target_aura(25771) -> cast 1022 lowest_hp_on_map(map_id, unknown, 45)
 # Avenging Wrath
 when ((victim and ((knows(384376) and ready(384376)) and 384376) or (not (knows(384376) and ready(384376)) and ((knows(31884) and ready(31884)) and 31884)) != 0) and (((victim_info and victim_max_hp >= 5000000) or (not (victim_info and victim_max_hp >= 5000000) and any(attackers, max_hp >= 5000000))) or attackers >= 3)) and (knows(384376) and ready(384376)) -> cast 384376
 # Avenging Wrath

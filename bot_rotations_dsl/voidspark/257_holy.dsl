@@ -16,9 +16,9 @@ when 0 -> cancel_cast
 # Mass Resurrection (OOC)
 when (((not in_combat and knows(212036)) and ready(212036)) and group_members) and count(party_members, alive and hp <= 0) >= 2 -> cast 212036
 # Resurrection (OOC)
-when ((not in_combat and knows(2006)) and ready(2006)) and dead_member(map_id) -> cast 2006 dead_member
+when ((not in_combat and knows(2006)) and ready(2006)) and dead_member(map_id) -> cast 2006 dead_member(map_id)
 # HW: Chastise (interrupt)
-when (knows(88625) and ready(88625)) and kick_target(in_battleground or in_arena, 30) -> cast 88625 kick
+when (knows(88625) and ready(88625)) and kick_target(in_battleground or in_arena, 30) -> cast 88625 kick_target(in_battleground or in_arena, 30)
 # Psychic Scream (panic AoE)
 when ((in_combat and knows(8122)) and ready(8122)) and (attackers >= 3 and self_hp_pct <= 50) -> cast 8122
 # Leap of Faith (peel tank)
@@ -30,9 +30,9 @@ when (knows(19236) and ready(19236)) and self_hp_pct <= 40 -> cast 19236
 # PW: Shield self (<=55%)
 when ((((in_combat and knows(17)) and ready(17)) and self_hp_pct <= 55) and enemies_within(40) != 0) and not target_aura(6788) -> cast 17 self
 # Purify / Purify Disease
-when ((not (not (knows(527) and ready(527)) and not (knows(440006) and ready(440006))) and dispel_candidate(1)) and knows(527)) and ready(527) -> cast 527 dispel_candidate
+when ((not (not (knows(527) and ready(527)) and not (knows(440006) and ready(440006))) and dispel_candidate(1)) and knows(527)) and ready(527) -> cast 527 dispel_candidate(1)
 # Purify / Purify Disease
-when ((not (not (knows(527) and ready(527)) and not (knows(440006) and ready(440006))) and (dispel_candidate(1) and (knows(527) and ready(527)))) or ((not (not (knows(527) and ready(527)) and not (knows(440006) and ready(440006))) and not (dispel_candidate(1) and (knows(527) and ready(527)))) and (dispel_candidate(3) and (knows(440006) and ready(440006))))) and ((knows(440006) and ready(440006)) and dispel_candidate(3)) -> cast 440006 dispel_candidate
+when ((not (not (knows(527) and ready(527)) and not (knows(440006) and ready(440006))) and (dispel_candidate(1) and (knows(527) and ready(527)))) or ((not (not (knows(527) and ready(527)) and not (knows(440006) and ready(440006))) and not (dispel_candidate(1) and (knows(527) and ready(527)))) and (dispel_candidate(3) and (knows(440006) and ready(440006))))) and ((knows(440006) and ready(440006)) and dispel_candidate(3)) -> cast 440006 dispel_candidate(3)
 # Purify / Purify Disease
 when (((not (not (knows(527) and ready(527)) and not (knows(440006) and ready(440006))) and (dispel_candidate(1) and (knows(527) and ready(527)))) or ((not (not (knows(527) and ready(527)) and not (knows(440006) and ready(440006))) and not (dispel_candidate(1) and (knows(527) and ready(527)))) and (dispel_candidate(3) and (knows(440006) and ready(440006))))) or (((not (not (knows(527) and ready(527)) and not (knows(440006) and ready(440006))) and not (dispel_candidate(1) and (knows(527) and ready(527)))) and not (dispel_candidate(3) and (knows(440006) and ready(440006)))) and ((knows(527) and ready(527)) and self_dispellable(1)))) and ((knows(527) and ready(527)) and self_dispellable(1)) -> cast 527 self
 # Purify / Purify Disease

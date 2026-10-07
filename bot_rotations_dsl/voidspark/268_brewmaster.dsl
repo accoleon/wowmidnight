@@ -32,7 +32,7 @@ when ((knows(322101) and ready(322101)) and power(3) >= 15) and self_hp_pct <= 8
 # Provoke (taunt)
 when ((in_combat and knows(115546)) and ready(115546)) and untaunted_enemy -> cast 115546 untaunted
 # Spear Hand Strike (interrupt)
-when (((knows(116705) and ready(116705)) and ((in_battleground or in_arena) and kick_target(1, 5))) or (((knows(116705) and ready(116705)) and not (in_battleground or in_arena)) and (interruptible_caster and interruptible_caster_guid == victim))) and kick_target(in_battleground or in_arena, 5) -> cast 116705 kick
+when (((knows(116705) and ready(116705)) and ((in_battleground or in_arena) and kick_target(1, 5))) or (((knows(116705) and ready(116705)) and not (in_battleground or in_arena)) and (interruptible_caster and interruptible_caster_guid == victim))) and kick_target(in_battleground or in_arena, 5) -> cast 116705 kick_target(in_battleground or in_arena, 5)
 # Paralysis (off-target caster)
 when (((in_combat and knows(115078)) and ready(115078)) and not (not interruptible_caster or interruptible_caster_guid == victim)) and not ready(116705) -> cast 115078 interruptible
 # Ring of Peace (panic peel)

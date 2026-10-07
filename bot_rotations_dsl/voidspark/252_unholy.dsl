@@ -12,7 +12,7 @@ out_of_melee_ladder 1
 # third-party-cores/Voidspark is updated.
 
 # Raise Ally (battle rez)
-when (knows(61999) and ready(61999)) and dead_member_priority(map_id) -> cast 61999 dead_member_priority
+when (knows(61999) and ready(61999)) and dead_member_priority(map_id) -> cast 61999 dead_member_priority(map_id)
 # Icebound Fortitude (<=35%)
 when ((in_combat and knows(48792)) and ready(48792)) and self_hp_pct <= 35 -> cast 48792
 # AMS (incoming cast)
@@ -26,7 +26,7 @@ when (((victim and knows(49998)) and ready(49998)) and power(6) >= 45) and self_
 # Raise Dead (ghoul)
 when (knows(46584) and not has_pet) and ready(46584) -> cast 46584
 # Mind Freeze (interrupt)
-when (knows(47528) and ready(47528)) and kick_target(in_battleground or in_arena, 15) -> cast 47528 kick
+when (knows(47528) and ready(47528)) and kick_target(in_battleground or in_arena, 15) -> cast 47528 kick_target(in_battleground or in_arena, 15)
 # Asphyxiate (interrupt fb)
 when (((victim and knows(108194)) and ready(108194)) and not ready(47528)) and interruptible_caster -> cast 108194 interruptible
 # Strangulate (silence fb)
@@ -50,7 +50,7 @@ when (victim and knows(49206)) and ready(49206) -> cast 49206 victim
 # Outbreak (primary)
 when (victim and knows(77575)) and (not target_aura(191587) or target_aura_remaining(191587) <= 4000) -> cast 77575 victim
 # Outbreak (expand off-target)
-when (in_combat and knows(77575)) and enemy_without_my_aura(191587, 30) -> cast 77575 enemy_without_my_aura
+when (in_combat and knows(77575)) and enemy_without_my_aura(191587, 30) -> cast 77575 enemy_without_my_aura(191587, 30)
 # Death and Decay (3+ AoE)
 when (((victim and knows(43265)) and ready(43265)) and (enemies_within(10) >= 3 or (aoe_preference and enemies_within(10) >= 2))) and victim_info -> cast_at 43265 at victim
 # Death and Decay (3+ AoE)

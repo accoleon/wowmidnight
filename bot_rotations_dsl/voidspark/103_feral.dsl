@@ -12,7 +12,7 @@ out_of_melee_ladder 1
 # third-party-cores/Voidspark is updated.
 
 # Rebirth (battle rez)
-when (knows(20484) and ready(20484)) and dead_member_priority(map_id) -> cast 20484 dead_member_priority
+when (knows(20484) and ready(20484)) and dead_member_priority(map_id) -> cast 20484 dead_member_priority(map_id)
 # Survival Instincts (<=30%)
 when ((in_combat and knows(61336)) and ready(61336)) and self_hp_pct <= 30 -> cast 61336
 # Barkskin (<=60%)
@@ -34,9 +34,9 @@ when (((knows(5215) and not in_combat) and not has_aura(5215)) and (not movement
 # Rake (stealth opener)
 when (victim and knows(1822)) and has_aura(5215) -> cast 1822 victim
 # Skull Bash (interrupt)
-when (knows(106839) and ready(106839)) and kick_target(in_battleground or in_arena, 13) -> cast 106839 kick
+when (knows(106839) and ready(106839)) and kick_target(in_battleground or in_arena, 13) -> cast 106839 kick_target(in_battleground or in_arena, 13)
 # Maim (interrupt fallback)
-when ((((victim and knows(22570)) and ready(22570)) and power(4) >= 1) and not (ready(106839) and knows(106839))) and kick_target(in_battleground or in_arena, 5) -> cast 22570 kick
+when ((((victim and knows(22570)) and ready(22570)) and power(4) >= 1) and not (ready(106839) and knows(106839))) and kick_target(in_battleground or in_arena, 5) -> cast 22570 kick_target(in_battleground or in_arena, 5)
 # Mighty Bash
 when ((((victim and knows(5211)) and ready(5211)) and not (ready(106839) and knows(106839))) and (interruptible_caster or enemies_within(8) >= 1)) and interruptible_caster -> cast 5211 interruptible
 # Mighty Bash
@@ -68,11 +68,11 @@ when (((victim and knows(1079)) and has_aura(768)) and power(4) >= 5) and (not t
 # Rake (primary)
 when ((victim and knows(1822)) and has_aura(768)) and (not target_aura(155722) or target_aura_remaining(155722) <= 4500) -> cast 1822 victim
 # Rake (expand off-target)
-when ((in_combat and knows(1822)) and has_aura(768)) and enemy_without_my_aura(155722, 8) -> cast 1822 enemy_without_my_aura
+when ((in_combat and knows(1822)) and has_aura(768)) and enemy_without_my_aura(155722, 8) -> cast 1822 enemy_without_my_aura(155722, 8)
 # Moonfire (primary)
 when ((victim and knows(155625)) and has_aura(768)) and (not target_aura(155625) or target_aura_remaining(155625) <= 4500) -> cast 155625 victim
 # Moonfire (expand off-target)
-when ((in_combat and knows(155625)) and has_aura(768)) and enemy_without_my_aura(155625, 30) -> cast 155625 enemy_without_my_aura
+when ((in_combat and knows(155625)) and has_aura(768)) and enemy_without_my_aura(155625, 30) -> cast 155625 enemy_without_my_aura(155625, 30)
 # Ferocious Bite (5 CP spend)
 when ((((victim and knows(22568)) and ready(22568)) and has_aura(768)) and power(4) >= 5) and not (not target_aura(1079) or target_aura_remaining(1079) <= 4500) -> cast 22568 victim
 # Shred (filler)

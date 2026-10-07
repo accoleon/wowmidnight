@@ -28,7 +28,7 @@ when ((in_combat and knows(5384)) and ready(5384)) and (self_hp_pct <= 30 and at
 # Misdirection (tank threat)
 when ((knows(34477) and ready(34477)) and group_tank) and group_tank_guid != self_guid -> cast 34477 group_tank
 # Counter Shot (interrupt)
-when (knows(147362) and ready(147362)) and kick_target(in_battleground or in_arena, 40) -> cast 147362 kick
+when (knows(147362) and ready(147362)) and kick_target(in_battleground or in_arena, 40) -> cast 147362 kick_target(in_battleground or in_arena, 40)
 # Binding Shot (3+ AoE)
 when ((knows(109248) and ready(109248)) and enemies_within(15) >= 3) and victim_info -> cast_at 109248 at victim
 # Binding Shot (3+ AoE)

@@ -12,17 +12,17 @@ out_of_melee_ladder 1
 # third-party-cores/Voidspark is updated.
 
 # Raise Ally (battle rez)
-when (knows(61999) and ready(61999)) and dead_member_priority(map_id) -> cast 61999 dead_member_priority
+when (knows(61999) and ready(61999)) and dead_member_priority(map_id) -> cast 61999 dead_member_priority(map_id)
 # Dark Command (taunt)
 when ((in_combat and knows(56222)) and ready(56222)) and untaunted_enemy -> cast 56222 untaunted
 # Death Grip (pull add)
-when (knows(49576) and ready(49576)) and untaunted_enemy(40) -> cast 49576 untaunted
+when (knows(49576) and ready(49576)) and untaunted_enemy(40) -> cast 49576 untaunted_enemy(40)
 # Gorefiend's Grasp (4+ AoE)
 when ((knows(108199) and ready(108199)) and enemies_within(20) >= 4) and victim_info -> cast_at 108199 at victim
 # Gorefiend's Grasp (4+ AoE)
 when (knows(108199) and ready(108199)) and enemies_within(20) >= 4 -> cast 108199
 # Mind Freeze (interrupt)
-when (knows(47528) and ready(47528)) and kick_target(in_battleground or in_arena, 15) -> cast 47528 kick
+when (knows(47528) and ready(47528)) and kick_target(in_battleground or in_arena, 15) -> cast 47528 kick_target(in_battleground or in_arena, 15)
 # Asphyxiate (interrupt fb)
 when (((victim and knows(108194)) and ready(108194)) and not ready(47528)) and interruptible_caster -> cast 108194 interruptible
 # Icebound Fortitude (<=35%)

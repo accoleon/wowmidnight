@@ -26,7 +26,7 @@ when (((in_combat and knows(374227)) and ready(374227)) and self_hp_pct <= 55) a
 # Emerald Communion (OOC heal)
 when (((knows(370960) and ready(370960)) and not in_combat) and max_power(0) > 0) and (power_pct(0) <= 30 or self_hp_pct <= 50) -> cast 370960
 # Quell (interrupt)
-when (((knows(351338) and ready(351338)) and ((in_battleground or in_arena) and kick_target(1, 30))) or (((knows(351338) and ready(351338)) and not (in_battleground or in_arena)) and (interruptible_caster and interruptible_caster_guid == victim))) and kick_target(in_battleground or in_arena, 30) -> cast 351338 kick
+when (((knows(351338) and ready(351338)) and ((in_battleground or in_arena) and kick_target(1, 30))) or (((knows(351338) and ready(351338)) and not (in_battleground or in_arena)) and (interruptible_caster and interruptible_caster_guid == victim))) and kick_target(in_battleground or in_arena, 30) -> cast 351338 kick_target(in_battleground or in_arena, 30)
 # Sleep Walk (off-target CC)
 when (((in_combat and knows(360806)) and ready(360806)) and not (not interruptible_caster or interruptible_caster_guid == victim)) and not ready(351338) -> cast 360806 interruptible
 # Tail Swipe (3+ knockback)
@@ -34,7 +34,7 @@ when ((in_combat and knows(368970)) and ready(368970)) and (attackers >= 3 and s
 # Wing Buffet (2+ knockback)
 when (((in_combat and knows(357214)) and ready(357214)) and not ready(368970)) and (attackers >= 2 and self_hp_pct <= 60) -> cast 357214
 # Rescue (peel ally <=25%)
-when ((((knows(370665) and ready(370665)) and not ((not lowest_hp_on_map(map_id, unknown, 45) or not lowest_hp_on_map_online) or lowest_hp_on_map_hp <= 0)) and lowest_hp_on_map_max_hp > 0) and lowest_hp_on_map_guid != self_guid) and ((lowest_hp_on_map_hp * 100) / lowest_hp_on_map_max_hp) <= 25 -> cast 370665 lowest_ally
+when ((((knows(370665) and ready(370665)) and not ((not lowest_hp_on_map(map_id, unknown, 45) or not lowest_hp_on_map_online) or lowest_hp_on_map_hp <= 0)) and lowest_hp_on_map_max_hp > 0) and lowest_hp_on_map_guid != self_guid) and ((lowest_hp_on_map_hp * 100) / lowest_hp_on_map_max_hp) <= 25 -> cast 370665 lowest_hp_on_map(map_id, unknown, 45)
 # Cauterizing Flame (cleanse)
 when (knows(374251) and ready(374251)) and dispel_disease_poison -> cast 374251 dispel_disease_poison
 # Source of Magic (caster)

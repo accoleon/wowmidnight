@@ -471,6 +471,27 @@ class _Parser:
         if name not in TARGETS and name not in POINTER_GATES:
             raise SyntaxError(f"unknown target {name!r} (expected one of "
                               f"{sorted(TARGETS | POINTER_GATES)})")
+        if name in POINTER_GATES and self.text() == "(":
+            # Item 344: a pointer gate in target position carries the same arguments as in
+            # expression position (`cast 96231 kick_target(in_battleground or in_arena, 5)`,
+            # `cast 527 dispel_candidate(1)`, `cast 8921 enemy_without_my_aura(8921, 40)`): the
+            # engine's `ParseTarget` parses the call with `ParseExpr`, so one gate body answers both
+            # positions and the cast lands on the member the predicate picked. The engine's declared
+            # arity applies here exactly as it does in an expression.
+            self.take("(")
+            args = 0
+            if self.text() != ")":
+                self.expr()
+                args = 1
+                while self.text() == ",":
+                    self.take(); self.expr()
+                    args += 1
+            self.take(")")
+            minimum = ENGINE_ARITY.get(name, 0)
+            if args < minimum:
+                raise SyntaxError(f"gate {name!r} takes at least {minimum} argument(s), got {args} "
+                                  f"(the engine's body reads {minimum}; the loader refuses a ladder "
+                                  f"whose gate reads fewer)")
 
 
 def parse_rule(text):

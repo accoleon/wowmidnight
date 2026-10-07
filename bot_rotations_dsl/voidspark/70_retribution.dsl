@@ -20,9 +20,9 @@ when (((in_combat and knows(642)) and ready(642)) and not has_aura(25771)) and (
 # Word of Glory (self heal)
 when (knows(85673) and power(9) >= 3) and self_hp_pct <= 50 -> cast 85673 self
 # Hand of Reckoning (peel)
-when (((knows(62124) and ready(62124)) and not ((not lowest_hp_on_map(map_id, healer, 45) or not lowest_hp_on_map_online) or lowest_hp_on_map_hp <= 0)) and ((lowest_hp_on_map_hp * 100) / lowest_hp_on_map_max_hp) <= 50) and untaunted_enemy(40) -> cast 62124 untaunted
+when (((knows(62124) and ready(62124)) and not ((not lowest_hp_on_map(map_id, healer, 45) or not lowest_hp_on_map_online) or lowest_hp_on_map_hp <= 0)) and ((lowest_hp_on_map_hp * 100) / lowest_hp_on_map_max_hp) <= 50) and untaunted_enemy(40) -> cast 62124 untaunted_enemy(40)
 # Rebuke (interrupt)
-when (knows(96231) and ready(96231)) and kick_target(in_battleground or in_arena, 5) -> cast 96231 kick
+when (knows(96231) and ready(96231)) and kick_target(in_battleground or in_arena, 5) -> cast 96231 kick_target(in_battleground or in_arena, 5)
 # Hammer of Justice (fb)
 when (((victim and knows(853)) and ready(853)) and not ready(96231)) and hammer_of_justice_target -> cast 853 hammer_of_justice_target
 # Blinding Light (3+ AoE)
@@ -36,7 +36,7 @@ when (((in_combat and ((knows(403876) and ready(403876)) and 403876) or (not (kn
 # Blessing of Sacrifice (tank)
 when ((((knows(6940) and ready(6940)) and self_hp_pct > 50) and group_tank) and group_tank_hp > 0) and ((group_tank_hp * 100) / group_tank_max_hp) <= 35 -> cast 6940 group_tank
 # Blessing of Protection
-when ((((((knows(1022) and ready(1022)) and lowest_hp_on_map(map_id, unknown, 45)) and lowest_hp_on_map_online) and lowest_hp_on_map_hp > 0) and lowest_hp_on_map_role != tank) and ((lowest_hp_on_map_hp * 100) / lowest_hp_on_map_max_hp) <= 25) and not target_aura(25771) -> cast 1022 lowest_ally
+when ((((((knows(1022) and ready(1022)) and lowest_hp_on_map(map_id, unknown, 45)) and lowest_hp_on_map_online) and lowest_hp_on_map_hp > 0) and lowest_hp_on_map_role != tank) and ((lowest_hp_on_map_hp * 100) / lowest_hp_on_map_max_hp) <= 25) and not target_aura(25771) -> cast 1022 lowest_hp_on_map(map_id, unknown, 45)
 # Judgment
 when (victim and (((knows(315867) and ready(315867)) and 315867) or (not (knows(315867) and ready(315867)) and ((knows(275773) and ready(275773)) and 275773))) or ((not (knows(315867) and ready(315867)) and not (knows(275773) and ready(275773))) and ((knows(20271) and ready(20271)) and 20271)) != 0) and (knows(315867) and ready(315867)) -> cast 315867 victim
 # Judgment

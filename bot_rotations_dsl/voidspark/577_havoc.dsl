@@ -18,7 +18,7 @@ when ((in_combat and knows(198589)) and ready(198589)) and self_hp_pct <= 50 -> 
 # Darkness (3+ wounded)
 when ((knows(196718) and ready(196718)) and group_members) and count(party_members, (alive and max_hp > 0) and ((hp * 100) / max_hp) <= 60) >= 3 -> cast 196718
 # Disrupt (interrupt)
-when (knows(183752) and ready(183752)) and kick_target(in_battleground or in_arena, 10) -> cast 183752 kick
+when (knows(183752) and ready(183752)) and kick_target(in_battleground or in_arena, 10) -> cast 183752 kick_target(in_battleground or in_arena, 10)
 # Fel Eruption (interrupt fb)
 when (((victim and knows(211881)) and ready(211881)) and not ready(183752)) and interruptible_caster -> cast 211881 interruptible
 # Chaos Nova (3+ AoE stun)

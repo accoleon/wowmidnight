@@ -168,6 +168,21 @@ TARGET_ALIASES = {
     "self_pos": "self",
 }
 
+# The pointer gates whose *selection* reads its arguments (roadmap item 344). Where the family's
+# action target is one of these - a local bound to the call - the port keeps the call, arguments
+# and all, instead of folding it to the engine's argument-less alias: the cast then lands on the
+# member the rule's predicate picked. Two of them matter beyond fidelity. A bare
+# `enemy_without_my_aura` target answers 0 (`G_EnemyWithoutMyAura` reads `Args[0]`, and an empty
+# argument list is `Value::Num(0)`), the evaluator reads a resolved null as "no target" and skips
+# the rule, so the ten off-target-DoT rungs never cast at all; and `lowest_hp_on_map` /
+# `dispel_candidate` re-discard the role and the dispel class their predicates just filtered on.
+# `dslcheck.py`'s `target()` accepts the call form and the engine's `ParseTarget` already parses it
+# with `ParseExpr`, so the same gate body answers both positions.
+ARG_TARGET_GATES = frozenset((
+    "kick_target", "untaunted_enemy", "lowest_hp_on_map", "dispel_candidate",
+    "dead_member", "dead_member_priority", "enemy_without_my_aura",
+))
+
 ACTION_TARGETS = {
     "ctx.bot.victim": "victim",
     "ctx.bot.untaunted_enemy": "untaunted",
@@ -1809,6 +1824,23 @@ def render_operand(node) -> str:
     return f"({s})" if node[0] in ("and", "or", "ternary") else s
 
 
+def gate_target(node) -> str:
+    """A gate node in *target* position -> the DSL text of the target.
+
+    The axis / `_guid` suffix of a position field comes off (its owner is the target), exactly as
+    before. A gate that names an argument-reading unit selection keeps its call (item 344) - the
+    engine's `G_*` body is the same one the predicate reached, so the cast lands on the member the
+    predicate picked; everything else folds to the engine's own alias (`kick_target` -> `kick`,
+    `lowest_hp_on_map` -> `lowest_ally`) or to its name.
+    """
+    name = re.sub(r"_(x|y|z)$", "", node[1])
+    name = name[:-5] if name.endswith("_guid") else name
+    args = node[2] if len(node) > 2 else ()
+    if name in ARG_TARGET_GATES and args:
+        return name + "(" + ", ".join(render(a) for a in args) + ")"
+    return TARGET_ALIASES.get(name, name)
+
+
 def collect_gates(node, out: set):
     k = node[0]
     if k == "gate":
@@ -1958,9 +1990,7 @@ def two_arm_action(body, consts, aliases, unit, helpers):
             # A position argument (`v->x`) resolves to the *field* gate (`victim_info_x`); the DSL
             # target is its owner, so the axis suffix comes off before the lookup. Without this the
             # port emitted `cast_at <id> at victim_info_x`, a target the grammar has no token for.
-            name = re.sub(r"_(x|y|z)$", "", n[1])
-            name = name[:-5] if name.endswith("_guid") else name
-            target = TARGET_ALIASES.get(name, name)
+            target = gate_target(n)
         if target:
             break
     if not target:
@@ -2306,17 +2336,27 @@ def translate_action(body: str, consts: dict, aliases: dict, unit: str, helpers=
                 target = ACTION_TARGETS[c]
                 break
         if not target:
-            try:
-                node = P(tokenize(args[1]), consts, aliases, unit, helpers).expr()
-            except Refusal:
-                node = None
+            # A picked unit is emitted as `<local>->guid` (also `<local>` or `<local>()`): the local
+            # holds the *selector call* - its arguments included - while the `_guid` field read drops
+            # them. Prefer the local's own node, so `cast 8921 enemy_without_my_aura(8921, 40)` keeps
+            # the selection its predicate made (item 344); otherwise parse the raw text.
+            node = None
+            for local in (key, key.replace(".guid", "")):
+                candidate = aliases.get(local)
+                if candidate is not None and candidate[0] == "gate":
+                    node = candidate
+                    break
+            if node is None:
+                try:
+                    node = P(tokenize(args[1]), consts, aliases, unit, helpers).expr()
+                except Refusal:
+                    node = None
             if node and node[0] == "gate":
                 # A `cast_at` position argument (`c->x`) resolves to the *field* gate
                 # (`kick_target_x`); the DSL target is its owner, so the axis suffix comes off
-                # (as `two_arm_action` already does for the two-arm form) before the lookup.
-                name = re.sub(r"_(x|y|z)$", "", node[1])
-                name = name[:-5] if name.endswith("_guid") else name
-                target = TARGET_ALIASES.get(name, name)
+                # (as `two_arm_action` already does for the two-arm form) before the lookup. A
+                # gate whose selection reads its arguments keeps the call (`gate_target`).
+                target = gate_target(node)
             elif node is not None and node[0] == "sym":
                 target = node[1]
             else:

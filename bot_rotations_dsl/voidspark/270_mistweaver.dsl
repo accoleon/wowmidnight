@@ -14,9 +14,9 @@ out_of_melee_ladder 1
 # Cancel heal — swap to lower target
 when 0 -> cancel_cast
 # Reawaken (in-combat battle rez)
-when ((in_combat and knows(212051)) and ready(212051)) and dead_member(map_id) -> cast 212051 dead_member
+when ((in_combat and knows(212051)) and ready(212051)) and dead_member(map_id) -> cast 212051 dead_member(map_id)
 # Resuscitate (OOC rez)
-when ((not in_combat and knows(115178)) and ready(115178)) and dead_member(map_id) -> cast 115178 dead_member
+when ((not in_combat and knows(115178)) and ready(115178)) and dead_member(map_id) -> cast 115178 dead_member(map_id)
 # Revival (3+ at <=50%)
 when (knows(115310) and ready(115310)) and count(party_members, hp_pct <= 50) >= 3 -> cast 115310
 # Restoral (3+ at <=55%)
@@ -32,7 +32,7 @@ when (((in_combat and knows(115176)) and ready(115176)) and self_hp_pct <= 50) a
 # Dampen Harm (<=60%)
 when ((in_combat and knows(122278)) and ready(122278)) and self_hp_pct <= 60 -> cast 122278
 # Spear Hand Strike (interrupt)
-when (((knows(116705) and ready(116705)) and ((in_battleground or in_arena) and kick_target(1, 5))) or (((knows(116705) and ready(116705)) and not (in_battleground or in_arena)) and (interruptible_caster and interruptible_caster_guid == victim))) and kick_target(in_battleground or in_arena, 5) -> cast 116705 kick
+when (((knows(116705) and ready(116705)) and ((in_battleground or in_arena) and kick_target(1, 5))) or (((knows(116705) and ready(116705)) and not (in_battleground or in_arena)) and (interruptible_caster and interruptible_caster_guid == victim))) and kick_target(in_battleground or in_arena, 5) -> cast 116705 kick_target(in_battleground or in_arena, 5)
 # Paralysis (off-target caster)
 when (((in_combat and knows(115078)) and ready(115078)) and not (not interruptible_caster or interruptible_caster_guid == victim)) and not ready(116705) -> cast 115078 interruptible
 # Ring of Peace (panic peel)

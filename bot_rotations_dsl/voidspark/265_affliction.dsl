@@ -22,13 +22,13 @@ when ((in_combat and knows(5484)) and ready(5484)) and (enemies_within(10) >= 2 
 # Felhunter Devour Magic
 when (in_combat and has_pet) and self_dispellable(1) -> pet_cast 17012 self
 # Felhunter Spell Lock
-when (((in_combat and has_pet) and ((in_battleground or in_arena) and kick_target(1, 40))) or (((in_combat and has_pet) and not (in_battleground or in_arena)) and (interruptible_caster and interruptible_caster_guid == victim))) and (kick_target(in_battleground or in_arena, 40) and pet_has_spell(19647)) -> pet_cast 19647 kick
+when (((in_combat and has_pet) and ((in_battleground or in_arena) and kick_target(1, 40))) or (((in_combat and has_pet) and not (in_battleground or in_arena)) and (interruptible_caster and interruptible_caster_guid == victim))) and (kick_target(in_battleground or in_arena, 40) and pet_has_spell(19647)) -> pet_cast 19647 kick_target(in_battleground or in_arena, 40)
 # Felhunter Spell Lock
-when (((in_combat and has_pet) and ((in_battleground or in_arena) and kick_target(1, 40))) or (((in_combat and has_pet) and not (in_battleground or in_arena)) and (interruptible_caster and interruptible_caster_guid == victim))) and (kick_target(in_battleground or in_arena, 40) and not pet_has_spell(19647)) -> pet_cast 89766 kick
+when (((in_combat and has_pet) and ((in_battleground or in_arena) and kick_target(1, 40))) or (((in_combat and has_pet) and not (in_battleground or in_arena)) and (interruptible_caster and interruptible_caster_guid == victim))) and (kick_target(in_battleground or in_arena, 40) and not pet_has_spell(19647)) -> pet_cast 89766 kick_target(in_battleground or in_arena, 40)
 # Dark Pact (absorb 30-75%)
 when (((in_combat and knows(108416)) and ready(108416)) and not (self_hp_pct < 30 or self_hp_pct > 75)) and attackers >= 1 -> cast 108416
 # Soulstone (battle rez)
-when (soulstone != 0 and ready(soulstone)) and dead_member(map_id) -> cast soulstone dead_member
+when (soulstone != 0 and ready(soulstone)) and dead_member(map_id) -> cast soulstone dead_member(map_id)
 # Dark Soul: Misery (burst CD)
 when (((victim and knows(113860)) and ready(113860)) and ((victim_info and victim_max_hp >= 5000000) or (not (victim_info and victim_max_hp >= 5000000) and any(attackers, max_hp >= 5000000)))) and (not (not target_aura(980) or target_aura_remaining(980) <= 4000) and (corruption and not (not target_aura(corruption) or target_aura_remaining(corruption) <= 4000))) -> cast 113860
 # Summon Darkglare (boss+dots)
@@ -50,9 +50,9 @@ when (victim and knows(980)) and (not target_aura(980) or target_aura_remaining(
 # Corruption primary (refresh)
 when ((victim and corruption != 0) and (not target_aura(corruption) or target_aura_remaining(corruption) <= 4000)) and corruption -> cast corruption victim
 # Agony off-target spread
-when (victim and knows(980)) and enemy_without_my_aura(980, 40) -> cast 980 enemy_without_my_aura
+when (victim and knows(980)) and enemy_without_my_aura(980, 40) -> cast 980 enemy_without_my_aura(980, 40)
 # Corruption off-target spread
-when (victim and corruption != 0) and enemy_without_my_aura(corruption, 40) -> cast corruption enemy_without_my_aura
+when (victim and corruption != 0) and enemy_without_my_aura(corruption, 40) -> cast corruption enemy_without_my_aura(corruption, 40)
 # Seed of Corruption (3+ AoE)
 when ((victim and knows(27243)) and power(7) >= 1) and (aoe_preference or enemies_within(20) >= 3) -> cast 27243 victim
 # Malefic Rapture (3+ shards)

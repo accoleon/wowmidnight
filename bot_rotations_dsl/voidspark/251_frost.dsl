@@ -12,7 +12,7 @@ out_of_melee_ladder 1
 # third-party-cores/Voidspark is updated.
 
 # Raise Ally (battle rez)
-when (knows(61999) and ready(61999)) and dead_member_priority(map_id) -> cast 61999 dead_member_priority
+when (knows(61999) and ready(61999)) and dead_member_priority(map_id) -> cast 61999 dead_member_priority(map_id)
 # Icebound Fortitude (<=35%)
 when ((in_combat and knows(48792)) and ready(48792)) and self_hp_pct <= 35 -> cast 48792
 # AMS (incoming cast)
@@ -24,7 +24,7 @@ when (((victim and knows(49998)) and ready(49998)) and has_aura(178819)) and sel
 # Death Strike (<=70% heal)
 when (((victim and knows(49998)) and ready(49998)) and power(6) >= 45) and self_hp_pct <= 70 -> cast 49998 victim
 # Mind Freeze (interrupt)
-when (knows(47528) and ready(47528)) and kick_target(in_battleground or in_arena, 15) -> cast 47528 kick
+when (knows(47528) and ready(47528)) and kick_target(in_battleground or in_arena, 15) -> cast 47528 kick_target(in_battleground or in_arena, 15)
 # Asphyxiate (interrupt fb)
 when (((victim and knows(108194)) and ready(108194)) and not ready(47528)) and interruptible_caster -> cast 108194 interruptible
 # Death Grip (peel)

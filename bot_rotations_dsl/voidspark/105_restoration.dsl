@@ -14,7 +14,7 @@ out_of_melee_ladder 1
 # Cancel heal — swap to lower target
 when 0 -> cancel_cast
 # Rebirth (battle rez)
-when (knows(20484) and ready(20484)) and dead_member_priority(map_id) -> cast 20484 dead_member_priority
+when (knows(20484) and ready(20484)) and dead_member_priority(map_id) -> cast 20484 dead_member_priority(map_id)
 # Mark of the Wild
 when (knows(1126) and not in_combat) and not has_aura(1126) -> cast 1126 self
 # Barkskin (<=50% self)

@@ -20,7 +20,7 @@ when ((in_combat and knows(122783)) and ready(122783)) and any(own_auras, is_har
 # Expel Harm (<=60%)
 when ((in_combat and knows(322101)) and ready(322101)) and self_hp_pct <= 60 -> cast 322101
 # Spear Hand Strike (interrupt)
-when (knows(116705) and ready(116705)) and kick_target(in_battleground or in_arena, 5) -> cast 116705 kick
+when (knows(116705) and ready(116705)) and kick_target(in_battleground or in_arena, 5) -> cast 116705 kick_target(in_battleground or in_arena, 5)
 # Leg Sweep (3+ AoE stun)
 when (knows(119381) and ready(119381)) and enemies_within(5) >= 3 -> cast 119381
 # Ring of Peace (panic)

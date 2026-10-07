@@ -26,11 +26,11 @@ when ((in_combat and knows(5384)) and ready(5384)) and (self_hp_pct <= 30 and at
 # Misdirection (tank threat)
 when ((knows(34477) and ready(34477)) and group_tank) and group_tank_guid != self_guid -> cast 34477 group_tank
 # Muzzle (interrupt)
-when (knows(187707) and ready(187707)) and kick_target(in_battleground or in_arena, 5) -> cast 187707 kick
+when (knows(187707) and ready(187707)) and kick_target(in_battleground or in_arena, 5) -> cast 187707 kick_target(in_battleground or in_arena, 5)
 # Counter Shot (interrupt fb)
-when ((knows(147362) and ready(147362)) and not ready(187707)) and kick_target(in_battleground or in_arena, 40) -> cast 147362 kick
+when ((knows(147362) and ready(147362)) and not ready(187707)) and kick_target(in_battleground or in_arena, 40) -> cast 147362 kick_target(in_battleground or in_arena, 40)
 # Intimidation (pet stun)
-when (knows(19577) and ready(19577)) and kick_target(in_battleground or in_arena, 40) -> cast 19577 kick
+when (knows(19577) and ready(19577)) and kick_target(in_battleground or in_arena, 40) -> cast 19577 kick_target(in_battleground or in_arena, 40)
 # Binding Shot (3+ AoE)
 when ((knows(109248) and ready(109248)) and enemies_within(15) >= 3) and victim_info -> cast_at 109248 at victim
 # Binding Shot (3+ AoE)
@@ -70,7 +70,7 @@ when (victim and knows(162488)) and ready(162488) -> cast 162488
 # Serpent Sting (primary)
 when (victim and knows(259491)) and (not target_aura(259491) or target_aura_remaining(259491) <= 4500) -> cast 259491 victim
 # Serpent Sting (expand)
-when (in_combat and knows(259491)) and enemy_without_my_aura(259491, 30) -> cast 259491 enemy_without_my_aura
+when (in_combat and knows(259491)) and enemy_without_my_aura(259491, 30) -> cast 259491 enemy_without_my_aura(259491, 30)
 # Kill Command
 when ((victim and has_pet) and knows(259489)) and ready(259489) -> cast 259489 victim
 # Butchery (2+ AoE)

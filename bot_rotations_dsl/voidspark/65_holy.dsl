@@ -22,11 +22,11 @@ when ((((in_combat and knows(642)) and ready(642)) and not has_aura(25771)) and 
 # Word of Glory self (<=50%)
 when ((knows(85673) and ready(85673)) and power(9) >= 3) and self_hp_pct <= 50 -> cast 85673 self
 # Hand of Reckoning (peel)
-when (((in_combat and knows(62124)) and ready(62124)) and self_hp_pct <= 40) and untaunted_enemy(40) -> cast 62124 untaunted
+when (((in_combat and knows(62124)) and ready(62124)) and self_hp_pct <= 40) and untaunted_enemy(40) -> cast 62124 untaunted_enemy(40)
 # Rebuke (interrupt)
-when (knows(96231) and ready(96231)) and kick_target(in_battleground or in_arena, 5) -> cast 96231 kick
+when (knows(96231) and ready(96231)) and kick_target(in_battleground or in_arena, 5) -> cast 96231 kick_target(in_battleground or in_arena, 5)
 # Hammer of Justice (fb)
-when ((knows(853) and ready(853)) and not ready(96231)) and kick_target(in_battleground or in_arena, 10) -> cast 853 kick
+when ((knows(853) and ready(853)) and not ready(96231)) and kick_target(in_battleground or in_arena, 10) -> cast 853 kick_target(in_battleground or in_arena, 10)
 # Blinding Light (3+ AoE)
 when (knows(115750) and ready(115750)) and (enemies_within(10) >= 3 and self_hp_pct <= 50) -> cast 115750
 # Divine Protection (<=45%)

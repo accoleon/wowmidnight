@@ -18,7 +18,7 @@ when ((((in_combat and knows(871)) and ready(871)) and self_hp_pct <= 20) or (((
 # Last Stand (<=40%)
 when (((in_combat and knows(12975)) and ready(12975)) and ((not has_aura(871) and fightable_attackers >= 4) and self_hp_pct <= 75)) or ((((in_combat and knows(12975)) and ready(12975)) and not ((not has_aura(871) and fightable_attackers >= 4) and self_hp_pct <= 75)) and self_hp_pct <= 40) -> cast 12975
 # Pummel (interrupt)
-when (knows(6552) and ready(6552)) and kick_target(in_battleground or in_arena, 5) -> cast 6552 kick
+when (knows(6552) and ready(6552)) and kick_target(in_battleground or in_arena, 5) -> cast 6552 kick_target(in_battleground or in_arena, 5)
 # Storm Bolt (interrupt fb)
 when ((((in_combat and victim) and knows(107570)) and ready(107570)) and not ready(6552)) and interruptible_caster -> cast 107570 interruptible
 # Spell Reflection
@@ -30,7 +30,7 @@ when ((in_combat and knows(355)) and ready(355)) and untaunted_enemy -> cast 355
 # Challenging Shout (4+)
 when ((in_combat and knows(1161)) and ready(1161)) and count(alive_nearby_enemies, hp > 0) >= 4 -> cast 1161
 # Intervene (peel low ally)
-when (((knows(3411) and ready(3411)) and not ((not lowest_hp_on_map(map_id, unknown, 45) or not lowest_hp_on_map_online) or lowest_hp_on_map_hp <= 0)) and lowest_hp_on_map_guid != self_guid) and ((lowest_hp_on_map_hp * 100) / lowest_hp_on_map_max_hp) <= 30 -> cast 3411 lowest_ally
+when (((knows(3411) and ready(3411)) and not ((not lowest_hp_on_map(map_id, unknown, 45) or not lowest_hp_on_map_online) or lowest_hp_on_map_hp <= 0)) and lowest_hp_on_map_guid != self_guid) and ((lowest_hp_on_map_hp * 100) / lowest_hp_on_map_max_hp) <= 30 -> cast 3411 lowest_hp_on_map(map_id, unknown, 45)
 # Intercept (gap close)
 when (((in_combat and victim) and knows(198304)) and ready(198304)) and enemies_within(8) == 0 -> cast 198304 victim
 # Shield Block (mitigate)

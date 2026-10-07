@@ -18,7 +18,7 @@ when ((in_combat and knows(184364)) and ready(184364)) and self_hp_pct <= 35 -> 
 # Die by the Sword (<=45%)
 when ((((in_combat and knows(118038)) and ready(118038)) and self_hp_pct <= 45) and not target_aura(184364)) and not target_aura(97462) -> cast 118038
 # Pummel (interrupt)
-when (knows(6552) and ready(6552)) and kick_target(in_battleground or in_arena, 5) -> cast 6552 kick
+when (knows(6552) and ready(6552)) and kick_target(in_battleground or in_arena, 5) -> cast 6552 kick_target(in_battleground or in_arena, 5)
 # Storm Bolt (interrupt fb)
 when ((((in_combat and victim) and knows(107570)) and ready(107570)) and not ready(6552)) and interruptible_caster -> cast 107570 interruptible
 # Spell Reflection
@@ -32,7 +32,7 @@ when knows(6673) and not has_aura(6673) -> cast 6673
 # Rallying Cry
 when ((knows(97462) and ready(97462)) and (((lowest_hp_on_map(map_id, unknown, 45) and lowest_hp_on_map_online) and lowest_hp_on_map_hp > 0) and ((lowest_hp_on_map_hp * 100) / lowest_hp_on_map_max_hp) <= 35)) or (((knows(97462) and ready(97462)) and not ((lowest_hp_on_map(map_id, unknown, 45) and lowest_hp_on_map_online) and lowest_hp_on_map_hp > 0)) and self_hp_pct <= 50) -> cast 97462
 # Intervene
-when (((knows(3411) and ready(3411)) and not ((not lowest_hp_on_map(map_id, unknown, 45) or not lowest_hp_on_map_online) or lowest_hp_on_map_hp <= 0)) and lowest_hp_on_map_guid != self_guid) and ((lowest_hp_on_map_hp * 100) / lowest_hp_on_map_max_hp) <= 30 -> cast 3411 lowest_ally
+when (((knows(3411) and ready(3411)) and not ((not lowest_hp_on_map(map_id, unknown, 45) or not lowest_hp_on_map_online) or lowest_hp_on_map_hp <= 0)) and lowest_hp_on_map_guid != self_guid) and ((lowest_hp_on_map_hp * 100) / lowest_hp_on_map_max_hp) <= 30 -> cast 3411 lowest_hp_on_map(map_id, unknown, 45)
 # Ignore Pain
 when (((in_combat and knows(190456)) and power(1) >= 40) and not has_aura(190456)) and self_hp_pct <= 60 -> cast 190456
 # Victory Rush

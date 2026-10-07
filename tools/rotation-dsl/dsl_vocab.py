@@ -63,7 +63,10 @@ GATES: dict[str, tuple[str, int]] = {
     "victim_max_hp": ("int", 0),
     "target_dispellable": ("bool", 0),
     "interruptible_caster": ("ptr", 0),
-    "kick_target": ("ptr", 0),
+    # Item 344: the body reads `Args[0]` (in-pvp, prefer an enemy healer) and defaults the range, so
+    # the minimum is one; a bare `kick_target` still parses as a *target* (a gate is only checked
+    # for arity when it is *called*) and then means the engine's argument-less pick.
+    "kick_target": ("ptr", 1),
     "untaunted_enemy": ("ptr", 0),
     # group
     "group_tank": ("ptr", 0),
@@ -72,7 +75,10 @@ GATES: dict[str, tuple[str, int]] = {
     "lowest_hp_on_map": ("ptr", 0),
     "dead_member": ("ptr", 0),
     "dead_member_priority": ("ptr", 0),
-    "dispel_candidate": ("ptr", 0),
+    # Item 344: the body reads `Args[0]` as the debuff's `DispelType` (1 magic, 2 curse, 3 disease,
+    # 4 poison) - without it the gate can only answer "any dispellable debuff", the coarse pick the
+    # typed scan exists to avoid.
+    "dispel_candidate": ("ptr", 1),
     "lowest_mana_caster": ("ptr", 0),
     # ---------------------------------------------------------------------------------------
     # The `native` ladder's own surface (roadmap item 266, follow-on 2: `bot_rotation` +

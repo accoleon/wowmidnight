@@ -22,7 +22,7 @@ when ((in_combat and knows(185311)) and ready(185311)) and self_hp_pct <= 60 -> 
 # Feint (<=60% DR)
 when ((in_combat and knows(1966)) and ready(1966)) and self_hp_pct <= 60 -> cast 1966
 # Kick (interrupt)
-when (knows(1766) and ready(1766)) and kick_target(in_battleground or in_arena, 5) -> cast 1766 kick
+when (knows(1766) and ready(1766)) and kick_target(in_battleground or in_arena, 5) -> cast 1766 kick_target(in_battleground or in_arena, 5)
 # Kidney Shot (interrupt fb)
 when ((((victim and knows(408)) and ready(408)) and power(4) >= 5) and not ready(1766)) and interruptible_caster -> cast 408 victim
 # Blind (panic CC)

@@ -22,7 +22,7 @@ when ((in_combat and knows(342245)) and ready(342245)) and (self_hp_pct >= 80 an
 # Ice Barrier (defensive)
 when ((knows(11426) and ready(11426)) and not has_aura(11426)) and (in_combat and self_hp_pct <= 90) -> cast 11426
 # Counterspell (interrupt)
-when (knows(2139) and ready(2139)) and kick_target(in_battleground or in_arena, 40) -> cast 2139 kick
+when (knows(2139) and ready(2139)) and kick_target(in_battleground or in_arena, 40) -> cast 2139 kick_target(in_battleground or in_arena, 40)
 # Frost Nova (root attackers)
 when (((knows(122) and ready(122)) and attackers >= 1) and enemies_within(8) >= 1) and not (group_tank and group_tank_hp > 0) -> cast 122
 # Ring of Frost (3+ approaching)
