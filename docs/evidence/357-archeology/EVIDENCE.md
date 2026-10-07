@@ -151,3 +151,24 @@ Scorpion`, `Sidewinder`, all map 1, z ≈ 329) give the map and the ground Z. Br
 object 207190. The rest of the raw evidence (47 screenshots, `launcher.log`, the harness
 SavedVariables dump, and the full NOTES.md) was written to `/tmp/357-evidence/` before the stack was
 reaped; the five load-bearing frames are committed beside this file.
+
+**Client-side staging: the archaeology *frame* needs the trainer.** The seeded `character_skills
+(…,794,1,1,0)` row plus the Survey spell is enough for the *pane* (the Survey button), but the
+archaeology frame — `Current Artifacts` / `Completed Artifacts` and its **Solve** button — appears only
+once the profession is *trained* at a trainer. On the live realm that was Harrison Jones (Apprentice
+Archaeology): before training the pane showed only Survey; after it, `Current Artifacts → Tol'vir`
+showed 45/45 and `Sketch of a Desert Palace` offered Solve. A client-side acceptance of this item must
+include the trainer step.
+
+**The Solve button was clicked on the live realm (2026-10-07, image == live == bots `1fe5300f06c1`) and
+the server refused it silently** — the craft sound plays, there is no animation and no error, and nothing
+changes (`character_currency (4,401)` stays 45, `character_research_project (4,345)` stays active,
+`character_research_history` stays empty). `CheckCast`'s only refusal is `SPELL_FAILED_DONT_REPORT`, and
+its third gate is measured clean (skill 794, branch 7 enabled, project 345, 45 of currency 401 ==
+`RequiredWeight` 45; the skill *tier* is not a gate — `HasSkill` only). The lead is that the plan never
+reaches the code: `Player.cpp:33060-33061` feeds `m_customArg` from `CastRequest.Weight` **only**, while
+`SpellPackets.cpp:249-257` decodes `ExtraCurrencyCosts` (≤5 currency costs) and `CraftingReagents` (≤6
+slot reagents) that **nothing in the tree consumes** — and the fragments are a *currency* while
+`BuildSolvePlan` already models the keystone as a socket reagent, so the plan most likely arrives as
+`ExtraCurrencyCosts[{401,45}]`. Item 361 reads the client's real payload and keeps a server-chosen
+fallback for bots and plain casts; the re-test is one Solve click after the next promote.

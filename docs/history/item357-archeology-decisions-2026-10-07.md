@@ -360,3 +360,38 @@ in `client.sh launch` — a refusal there would break the sanctioned `new --with
 that entry point warns (`warn_slice_rev`, covered by the guard test's case 6) while `up` refuses; and the
 push to reword the registry record's `why` field itself, since the machine summary is the hazard and the
 caveat lives in the narrative `traps show` prints with it.
+
+### The live client test: the Solve button, and the packet-field finding (2026-10-07, after the review)
+
+The human ran the P3 acceptance **on the live realm** against image == live == bots `1fe5300f06c1` (a fresh
+character, beside the older one):
+
+- **P2 held up live**: the profession trainer's gossip works and the learned skills read back
+  (`character_skills` 794 / 186 / 755 / 773, `character_spell` 80451 + 80664). The *tier* matters to the
+  **client**: with only a seeded `character_skills` row the pane shows just the Survey button; after
+  Apprentice Archaeology at Harrison Jones the archaeology **frame** appears — `Current Artifacts →
+  Tol'vir` 45/45, `Sketch of a Desert Palace` with a **Solve** button. (Recorded on the item and in
+  `docs/evidence/357-archeology/EVIDENCE.md`'s Reproduce: the trainer step belongs in any client-side
+  acceptance.)
+- **The Solve button plays the craft sound and changes nothing** — no animation, no error message; and
+  `character_currency (4,401)` stays 45, `character_research_project (4,345)` stays active,
+  `character_research_history` stays empty. That is a *silent* refusal: `spell_archaeology_solve::CheckCast`
+  returns `SPELL_FAILED_DONT_REPORT` at three points, and the only one measurable from the DB — the third,
+  `Player::CanSolveResearchProject` — is **clean** (skill 794, branch 7 enabled, current project 345, 45 of
+  currency 401 == `RequiredWeight` 45). The skill tier is not a gate in code (`HasSkill` only).
+- **The finding, and it corrects the review correction's "grounded half"**: the plan most likely never
+  reaches the script. `Player.cpp:33060-33061` is the *only* place a cast request feeds the spell, and it
+  does so from `CastRequest.Weight` and only when that list is non-empty; `SpellPackets.cpp:249-257` shows
+  this client also sends `ExtraCurrencyCosts` (up to 5 × `{CurrencyID, Count}`) and `CraftingReagents`
+  (up to 6 slot reagents), and **nothing in the tree consumes either**. The fragments are a *currency*
+  (401) and `BuildSolvePlan` already models the keystone as a socket reagent (item 64397) — so the
+  crafting-shaped payload that carries an archaeology plan is most likely the currency-cost list, and
+  `Weight` is the wrong field for this client's Solve. (Consequence: stefalwow's solve very likely never
+  worked against a real 12.1 client either — a merged feature with no client evidence.)
+- **The decision that follows**: not a second validator and not a rewrite. Read the client's real payload
+  (fragments from the currency costs, keystones from the crafting reagents), keep `Weight` authoritative
+  when non-empty, keep `BuildSolvePlan` / `CanSolveResearchProject` as the only validator, **and** keep
+  the server-chosen fallback for the case where the client sent nothing at all (bots, a plain `/cast`).
+  One `TC_LOG_DEBUG` at each silent refusal names the gate and what the request carried — that line is
+  what turns the hypothesis into a measurement on the next live attempt. Slice `ArchSolve361` was
+  redirected with exactly this (message sent to `agent://ArchSolve361`, evidence line on item 361).
