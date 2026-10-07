@@ -549,6 +549,21 @@ Everything else — every date, measurement and trap — is the original text. E
   login-screen step has this shape (`first-login`'s licence picker included); `enters-world` therefore
   claims only "be in the world", and `character-pick` is the character claim.
 
+- **A client sitting at the licence picker never opens its world socket, so `launch` can only time
+  out.**  The picker is drawn *before* the realm connection, so `client.sh launch`'s readiness wait (an
+  ESTABLISHED socket to :8185) cannot succeed while it is up — measured 2026-10-06 on slice `glue-cap`,
+  `launch --wait 45` ended `NOT logged in` with the picker on screen — and a client stopped at the realm
+  dialog is the same shape while the realm is OFFLINE (`realmlist.flag = 2`).  The wait that works is on
+  the **frame**: `launch --no-wait`, then `wait-screen login-glue <timeout>` — `screen-state.py` names the
+  account-login screen the picker is drawn over, and `tests/first-login.test` + `actions/first-login.txt`
+  are the recorded shape.  Two facts decide whether those screens are there at all: the picker draws
+  when the client's battlenet **account carries more than one licence** (the template's `TEST@TEST` has
+  one, so every slice cloned from it logs straight past — one `auth.account` row (`1#2`) made it draw,
+  with no `Config.wtf` edit and no bnetserver restart, which falsified "the cached licence suppresses
+  it"), and the **realm dialog draws only while the realm is OFFLINE** — with the worldserver up the
+  client goes `login` → `charselect` and never shows it (item 348; evidence `docs/evidence/glue-cap/`
+  of branch `slice/glue-cap`).
+
 - **A dead compositor is not a slow login, and its socket file outlives it.**  sway's `wayland-1` and
   `sway-ipc.<uid>.<pid>` live in the bind-mounted runtime dir (`/state/xdg`), so a segfaulted sway
   leaves both behind, the container stays **Up**, and every probe that asked "does the socket file

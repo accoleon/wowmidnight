@@ -8,7 +8,11 @@
 # A fresh prefix is the one case a client cannot be reasoned about from its tree: whether the licence
 # picker appears depends on state inside the prefix (which is why `shot` is the first thing to reach
 # for when a login flow behaves oddly).
-launch
+#
+# `launch --no-wait`, not `launch`: the picker has not opened the world socket, so `launch`'s wait
+# could only time out (measured 2026-10-06, slice glue-cap).  The wait that matters is the first line
+# of `first-login` itself - `wait-screen login-glue`, a measurement of the frame.
+launch --no-wait
 first-login Amelia
 enter-world
 wait-bar 30

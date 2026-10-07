@@ -59,7 +59,7 @@ CLIENT_OPS=(
     "shot|[--name LABEL] [--force] [--tmp]|screenshot the client area; prints the PNG path (--tmp keeps it out of the evidence dir)"
     "record|[--seconds N] [--fps N] [--force]|record a clip; prints the mp4 path"
     "read|[--raw] [--force] [--wait-for NAME=VALUE] [--timeout SECS]|decode the addon's encoded state bar (item 243) into one JSON line"
-    "screen|[--wait-for STATE] [--timeout SECS] [--no-shot] [--force] [--json]|name the client's screen state from a frame (in-world, character-list, loading, unknown)"
+    "screen|[--wait-for STATE] [--timeout SECS] [--no-shot] [--force] [--json]|name the client's screen state from a frame (in-world, character-list, login-glue, loading, unknown)"
     "key|<chord...>|tap a key or chord through keyinject (key shift+i is a chord, key a b is two taps)"
     "type|<text...>|type text (opens the chat box around it, so an in-game /wth command can be run)"
     "click|<x> <y> [left, middle, right]|warp the seat pointer to a pixel and send the button"

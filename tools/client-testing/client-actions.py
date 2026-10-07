@@ -334,9 +334,11 @@ def point(ctx: Ctx, tok: str) -> dict:
 # ------------------------------------------------------------------------------------------------
 # the verbs
 # ------------------------------------------------------------------------------------------------
-@verb("launch", "[--wait N]", "start the launcher and wait for the world socket")
+@verb("launch", "[--wait N|--no-wait]", "start the launcher and wait for the world socket")
 def _launch(ctx, a):
-    ctx.client(["launch"] + (["--wait", a[0]] if a and a[0] != "--wait" else a))
+    # a bare number is the wait; anything `--`-prefixed is client.sh's own option and passes through
+    # (`launch --no-wait` is the launch a glue client needs - see tests/first-login.test)
+    ctx.client(["launch"] + (a if not a or a[0].startswith("--") else ["--wait", a[0]]))
 
 
 @verb("enter-world", "[--wait N]", "press Return and wait for characters.online")
@@ -454,7 +456,7 @@ def _assert(ctx, a):
     ctx.note(f"ok assert {field} {op} {want}")
 
 
-SCREEN_STATES = ("in-world", "character-list", "loading", "unknown")
+SCREEN_STATES = ("in-world", "character-list", "login-glue", "loading", "unknown")
 
 
 def _screen_state(a: list[str], i: int = 0) -> str:
@@ -465,7 +467,7 @@ def _screen_state(a: list[str], i: int = 0) -> str:
     return a[i]
 
 
-@verb("screen", "[--json]", "name the client's screen state (in-world, character-list, loading, unknown)")
+@verb("screen", "[--json]", "name the client's screen state (in-world, character-list, login-glue, loading, unknown)")
 def _screen(ctx, a):
     ctx.client(["screen"] + a)
 
@@ -786,6 +788,13 @@ def selftest() -> int:
     expect(plan(["click 10 20"], []), [["client.sh", "selftest", "click", "10", "20", "left"]],
            "a pixel pair clicks left by default")
     expect(plan(["move @mailbox"], []), [["client.sh", "selftest", "move", "190", "145"]], "move takes a spot")
+    expect(plan(["launch --no-wait"], []), [["client.sh", "selftest", "launch", "--no-wait"]],
+           "launch --no-wait passes through (the glue client's launch - it reaches no world socket)")
+    expect(plan(["launch 40"], []), [["client.sh", "selftest", "launch", "--wait", "40"]],
+           "a bare launch argument is the wait in seconds")
+    expect(plan(["wait-screen login-glue 60"], []),
+           [["client.sh", "selftest", "screen", "--wait-for", "login-glue", "--timeout", "60"]],
+           "wait-screen names a login-glue frame instead of sleeping")
     expect(plan(["key shift+i"], []), [["client.sh", "selftest", "key", "shift+i"]], "a chord stays one chord")
     expect(plan(["key a b"], []), [["client.sh", "selftest", "key", "a", "b"]],
            "two keys are two taps in one call (client.sh's own rule)")
@@ -831,6 +840,7 @@ def selftest() -> int:
     must_fail("list-pick Nobody", "neither a row number nor a recorded name")
     must_fail("key", "needs <chord...>")
     must_fail("wait-for", "needs <field>=<value>")
+    must_fail("wait-screen nowhere", "unknown screen state")
     must_fail("assert ui_sel_enabled = 1", "unknown operator")
     must_fail("action realm-select $1", "referenced but only")   # the argument check, not the action
     must_fail("no-such-action", "unknown verb or action")

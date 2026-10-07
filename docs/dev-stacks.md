@@ -342,7 +342,8 @@ output; both run in `./check.sh`.
 **The recorded client-action DSL (item 347)** turns a hand-driven flow into a named, re-runnable
 thing: `tools/client-testing/actions/*.txt` and `tests/*.test` hold one verb per line
 (`launch`, `click`/`move`/`button`, `key`, `type`, `list-pick`, `read`/`wait-bar`/`wait-for`/`assert`,
-`screen`/`wait-screen`/`assert-screen` (the captured frame's state), `db`/`assert-db`/`wait-db`,
+`screen`/`wait-screen`/`assert-screen` (the captured frame's state: in-world / character-list /
+login-glue / loading / unknown), `db`/`assert-db`/`wait-db`,
 `server-log`/`assert-log`, `shot`/`record`, `spot`, `exec`, `sleep`, and
 `action`/`test` composition - `client-actions --list` prints them all with their arguments),
 `spots.txt`/`licence-rows.txt` the measured pixels and row indices, and `./client.sh <slice>
@@ -364,6 +365,19 @@ blank Warband list and is lost, which is how `run-test enters-world` exited **0*
 character ("in world: Chana is online", the last-played default, instead of the row it clicked).  The
 row click now lives in `character-pick-rayna` (a bound `sleep`, then the click twice - idempotent) and
 its verdict is the server's, `assert-db ... characters.online`: the harness cannot see a highlight.
+
+**The `login-glue` state closes the last screen the flows could only guess at (item 348).**  A flow
+that must wait for a login screen has no bar to read, so it waited on `launch`'s bound or on a
+`sleep`; `screen-state.py` now names the account-login screens too - the licence picker (a popup over
+the client's `AccountLogin` state, so the same painting) and the realm dialog (`RealmListUI`) - from
+the frame.  Measured on slice `glue-cap` (2026-10-06, `docs/evidence/glue-cap/` of branch
+`slice/glue-cap`): the picker draws as soon as the client's battlenet account carries a **second
+licence** (the template's `TEST@TEST` has one, so slices cloned from it log straight past; one
+`auth.account` row was enough, no `Config.wtf` edit), and the realm dialog draws only while the realm
+is **OFFLINE** (`realmlist.flag = 2`; with the worldserver up the client goes `login` -> `charselect`
+and never shows it).  The picker has not opened the world socket, so `launch` cannot succeed on such a
+client (`launch --wait 45` -> NOT logged in): `tests/first-login.test` launches with `--no-wait` and
+`actions/first-login.txt` gates on `wait-screen login-glue 60` - the bound becomes a measurement.
 
 Two hidden rules of `db`/`assert-db`, both fixed 2026-10-06: their SQL runs in `characters` (a query
 that needs another schema says `USE world;` itself, and wins), and `assert-db` captures through

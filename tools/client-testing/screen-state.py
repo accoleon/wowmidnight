@@ -14,14 +14,20 @@ The vocabulary is the user's (2026-10-06):
 
     in-world        the client holds its world socket and the world is drawn
     character-list  the Warband character list (glue, before Enter World)
+    login-glue      the account-login screens before character select: the battle.net licence
+                    picker (a popup over the client's `AccountLogin` state) and the realm dialog
+                    (`RealmListUI`) - the screens the launcher otherwise logs straight past
     loading         an entry loading screen
     unknown         anything else - including a window that is not mapped yet
 
-`login-glue` was chosen as a state and is deliberately NOT detected.  The launcher fills the
-credentials from the slice's login.txt, so the licence picker and the realm dialog never draw
-(user, 2026-10-06: "it automatically launches past the user/password screen"); a rule with no
-fixture would be a guess.  A glue frame is reported `unknown` - the same bucket a bare black
-frame lands in, which is honest, because both are "not one of the states we can prove".
+`login-glue` was the one state shipped with no fixture (2026-10-06): every "glue attempt" frame in
+the corpus was a Warband list, because the template client's battle.net account carries a single
+licence and the launcher fills the credentials from the slice's login.txt.  A slice that adds a
+*second* licence to the client's account makes the picker draw (slice `glue-cap`,
+`docs/evidence/glue-cap/` on branch `slice/glue-cap`), and the realm dialog draws while the realm is
+OFFLINE - the three `login-glue` frames below are those screens, their state named by the client's
+own `Logs/General.log` (`Switching to screen="AccountLogin"` covers the picker, which is a popup and
+not a screen of its own; `"RealmListUI"` is the realm dialog).
 
 Why the minimap ring is the in-world signal.  Every in-world frame draws the minimap in the
 top-right of the 1280x720 client area, and no non-world screen does.  The ring's *brightness* is
@@ -33,16 +39,21 @@ fraction of the 360-degree arc that wins both comparisons.  It needs no scene mo
 no colour.
 
 Measured 2026-10-06 (slice slice-screencap; corpus docs/evidence/slice-screencap, human-labelled one
-frame per question):
+frame per question; the glue frames from slice glue-cap):
 
     in-world    0.51 .. 0.62    (11 further cave/snow frames, the mbai-h2h corpus: 0.67)
     not-world   0.01 .. 0.08
 
 so VOTE_MIN = 0.30 sits in a 6x gap and is not a tuned edge.  Inside the not-world bucket the vote
-has already answered, so the two remaining states are told apart by their own affordances, never by
-the ring: the Warband list draws a saturated-red Back button at the bottom-left (0.074 of that box
-on all five list frames, <= 0.001 on every other frame), and a loading screen is the only frame whose
-centre is bright while all four corners are black (centre 146, corners 0.0 - the art is letterboxed).
+has already answered, so the remaining states are told apart by their own affordances, never by the
+ring: the Warband list draws a saturated-red Back button at the bottom-left (0.074 of that box on all
+five list frames, <= 0.001 on every other frame), a loading screen is the only frame whose centre is
+bright while all four corners are black (centre 146, corners 0.0 - the art is letterboxed), and the
+account-login screens light the frame's LEFT margin (the login painting is full-bleed, where the
+Warband list is a right-hand panel over black and the letterbox leaves the margin black) - 9.0..12.8
+grey over the four glue frames against 0.0 everywhere else that reaches the check.  Because a Warband
+list with the world drawn behind it lights that margin too, glue is named only while the list's own
+gold tab bar is absent (0.051..0.053 of it on all five list frames, 0.000 on the glue frames).
 
 Dependencies: Pillow and numpy, both of which this repo's host tooling already carries (the
 stdlib-only scripts beside this one run inside the client container; this one runs host-side, like
@@ -81,7 +92,17 @@ BACK_BOX = (8, 655, 110, 705)    # x0,y0,x1,y1 - the list's Back affordance
 CENTRE_BOX = (520, 280, 760, 440)
 CORNER = 40                      # the corner sample is CORNER x CORNER at each of the four corners
 
-STATES = ("in-world", "character-list", "loading", "unknown")
+# --- login-glue: the account-login painting, over which the licence picker and the realm dialog are
+# --- drawn.  The ring vote has already answered "not world", and the list and loading checks run
+# --- first, so this check only has to separate the login screens from the unmapped frame - but the
+# --- list's own bar keeps it from depending on that order (a Warband list with the world drawn
+# --- behind it lights the left margin too).
+GLUE_LEFT_BOX = (150, 650, 0, 160)   # y0,y1,x0,x1 - the login painting's left margin
+GLUE_LEFT_MIN = 5.0                  # glue 9.0..12.8 vs 0.0 (list over black, letterbox, unmapped)
+GLUE_BAR_BOX = (5, 40, 300, 950)     # y0,y1,x0,x1 - the Warband list's gold tab bar, top-centre
+GLUE_BAR_MAX = 0.03                  # list 0.051..0.053 vs 0.000 (glue); in-world <= 0.019
+
+STATES = ("in-world", "character-list", "loading", "login-glue", "unknown")
 
 
 def _rgb(path: str | Path):
@@ -141,6 +162,21 @@ def _centre_and_corners(rgb):
     return centre, corners
 
 
+def login_art(rgb) -> float:
+    """Mean grey of the account-login painting's left margin - lit on the login screens only."""
+    y0, y1, x0, x1 = GLUE_LEFT_BOX
+    return float(_grey(rgb)[y0:y1, x0:x1].mean())
+
+
+def warband_bar(rgb) -> float:
+    """Fraction of the Warband list's gold tab bar (top-centre) - absent on every other screen."""
+    import numpy as np
+    y0, y1, x0, x1 = GLUE_BAR_BOX
+    b = rgb[y0:y1, x0:x1].astype(np.int16)
+    r, g, bl = b[:, :, 0], b[:, :, 1], b[:, :, 2]
+    return float((((r > 120) & (g > 90) & (bl < 80))).mean())
+
+
 def classify(rgb):
     """Return (state, facts).  facts carries every measurement the verdict rests on."""
     vote = ring_vote(rgb)
@@ -156,6 +192,11 @@ def classify(rgb):
     facts["corners"] = round(corners, 1)
     if centre >= LOAD_CENTRE_MIN and corners <= LOAD_CORNER_MAX:
         return "loading", facts
+    art, bar = login_art(rgb), warband_bar(rgb)
+    facts["login_art"] = round(art, 1)
+    facts["warband_bar"] = round(bar, 3)
+    if art >= GLUE_LEFT_MIN and bar < GLUE_BAR_MAX:
+        return "login-glue", facts
     return "unknown", facts
 
 

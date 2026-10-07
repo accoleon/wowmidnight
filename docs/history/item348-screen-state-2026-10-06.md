@@ -115,3 +115,79 @@ One deliberate divergence from the digest answer, and one gap:
   could draw - `./client.sh <slice> restart` re-runs the entrypoint and is the cure.  The gap that let
   it happen (a dead compositor is indistinguishable from a slow login to anything but a human reading
   `0 globals`) is minted as roadmap item **349** (`client compositor liveness`).
+
+## The follow-up: `login-glue` detected, and the `first-login` gate (item 348's own `what`, same day)
+
+The item was recorded `partial` with its remaining work in the `what` field: *the login-glue state is
+chosen but not detected (no fixture exists, and the launcher auto-logins past it, so a glue frame reads
+`unknown`); and the licence picker's `first-login` flow still gates on a bound wait rather than
+`wait-screen`*.  Both halves landed the same evening — but the two clauses contradicted the round
+above, whose glue answer was **"Skip"**, so the conflict went back to the user as a four-question
+digest before any work started.  The answers, verbatim:
+
+| question | answer |
+|---|---|
+| glue scope | *"licence picker + realm dialog, as one `login-glue` state"* |
+| fixture | *"A slice gives the client's bnet account a 2nd licence, clears the cached choice, launches"* |
+| channel | *"A pixel statistic in `screen-state.py`, like the other four states"* |
+| first-login gate | *"`wait-screen login-glue 30` before `licence-pick`, then the flow as-is"* |
+
+### The capture (slice `glue-cap`, evidence `docs/evidence/glue-cap/` of branch `slice/glue-cap`)
+
+The corpus had no glue frame because the template client never draws the screens.  Two measured facts
+make them draw:
+
+* **the licence picker draws when the client's battle.net account carries more than one licence.**
+  `auth.account` gives `TEST@TEST` (battle.net account 1, what the slice client logs in as) exactly one
+  game account (`1#1`); one inserted row — `1#2`, id 38 — made the picker draw with **no `Config.wtf`
+  edit and no bnetserver restart** (the account list is read per login).  Falsified on the way: "the
+  cached licence choice suppresses the picker" — moving `WTF/Account/1#1` aside changed nothing.
+* **the realm dialog draws only while the realm is OFFLINE.**  With the worldserver up the client goes
+  `login` -> `charselect` and never shows it; `docker stop wow-glue-cap-worldserver` leaves
+  `realmlist.flag = 2` and the client draws `Realm Selection` after the licence is accepted.
+
+The client names the states itself (the logs flush at exit, so a graceful `key alt+F4` was the read):
+`Switching to screen="AccountLogin"` — the picker is a **popup over that screen, not a screen of its
+own** — `"RealmListUI"` for the realm dialog and `"CharacterSelect"` for the list.
+
+### The statistic
+
+The ring vote already answers "not world", the list's red Back button answers `character-list` and the
+letterbox answers `loading`, so the glue check only had to separate the login screens from what is
+left.  What is left is the account-login painting, and it is **full-bleed**: the frame's left margin
+(x 0..160, y 150..650) reads 9.0..12.8 grey over the four glue frames, where the Warband list over
+black, the letterboxed loading screen and the unmapped frame leave it **0.0**.  A Warband list with the
+world drawn behind it lights that margin too (33.8), so glue is named only while the list's own gold
+tab bar is absent — 0.051..0.053 of the top-centre band on all five list frames against 0.000 on the
+glue frames.
+
+### Fixture, vocabulary, flow
+
+`fixtures/screencap/` gains `11-glue-licence-picker.jpg`, `12-glue-licence-picker-row2.jpg`,
+`13-glue-realm.jpg` (all `login-glue`) and `14-list-fresh-prefix.jpg` (`character-list` — that fresh
+prefix's own list, as a control), and `screen-state.py`'s selftest now checks 18 frames.  `login-glue`
+went into `client-actions.py`'s `SCREEN_STATES` and its `screen` help, into `client.sh`'s op table
+(hence the `wow_client` device's enum), and into the skill and `docs/dev-stacks.md`.
+
+The flow change is the second clause: `tests/first-login.test` now launches with **`--no-wait`** and
+`actions/first-login.txt`'s first line is its gate, `wait-screen login-glue 60`.  `--no-wait` is not a
+style choice — the picker has not opened the world socket, so `launch`'s wait **cannot** succeed on
+such a client (measured: `launch --wait 45` -> `NOT logged in` with the picker up), which is minted as
+the advisory trap `client-glue-no-world-socket`.  One deliberate deviation: the digest said
+`login-glue 30`, the flow ships **60** — this gate covers the whole launcher+client start, where
+`enters-world.test`'s 30 sits *after* a `launch` that already waited for the socket.  Still a
+measurement with a ceiling, not a sleep.
+
+### The live verification (slice `glue-cap`, `docs/evidence/glue-cap/VERIFY.md` on `slice/glue-cap`)
+
+`launch --no-wait` returned in 2 s (rc 0); `screen --wait-for login-glue --timeout 60` printed
+`login-glue` (rc 0) with `login_art 10.1 / warband_bar 0.0 / ring_vote 0.0`; the negative control
+`--wait-for character-list --timeout 5` printed the real state and exited 1; `run-test first-login` ran
+all 11 commands and exited 0 (`in world: Chana is online`, `checksum_ok: true`); `screen` read
+`in-world` afterwards.  The row finding is the one worth keeping: the picker's **default highlight is
+row 1** (`WoW2` = battle.net index 2 = account 38, **no characters**), while the recorded `list-pick`'s
+single `Down` lands on **row 2** (`WoW1` = account 1, five characters) — the recorded explicit row, not
+the highlight, is what makes the flow work, and the worldserver confirms the session authenticated as
+account 1 with no `Account: 38` anywhere.  One CLI note, not a defect: `screen --wait-for login-glue 60`
+(a positional timeout) is refused by `client.sh` (`unknown option for screen: 60`) — it wants
+`--timeout 60`, which is exactly what the DSL's `wait-screen login-glue 60` expands to.

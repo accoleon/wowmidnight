@@ -8,7 +8,7 @@ signal to guard and stays prose (`advisory`), and which is kept only for the rec
 Query it with `tools/traps/traps list|search|show <id>|vocab` (or the `wow_traps` device);
 `show` slices one record's narrative section out of `traps.md`, so the narrative is read on demand.
 
-59 records: 15 guard, 4 obsolete, 22 advisory, 18 enforced.
+60 records: 15 guard, 4 obsolete, 23 advisory, 18 enforced.
 
 | trap | section | enforcement | guard | test |
 |---|---|---|---|---|
@@ -49,6 +49,7 @@ Query it with `tools/traps/traps list|search|show <id>|vocab` (or the `wow_traps
 | `bot-sessions-packet-noise` | Bot sessions and packet noise | advisory | — | — |
 | `bots-saved-characters` | Bots as saved characters | advisory | — | — |
 | `client-bindings-no-interacttarget` | Client slice input and rendering | advisory | — | — |
+| `client-glue-no-world-socket` | Client slice input and rendering | advisory | — | — |
 | `client-input-chord-syntax` | Client slice input and rendering | advisory | — | — |
 | `client-launch-precedes-ui` | Client slice input and rendering | advisory | — | — |
 | `client-paren-keysym` | Client slice input and rendering | advisory | — | — |

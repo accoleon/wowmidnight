@@ -6,7 +6,16 @@
 # Selection -> the character list.  A client cloned from the current client-template has the licence
 # accepted and exactly one realm, so it shows *neither* screen - `first-login`'s Down and its realm
 # clicks are then at best no-ops and at worst harmful (the Down moves the character-list selection).
-# Use this flow only when the licence picker is actually up (a `shot` settles it); otherwise the
+# Run it only when the licence picker is actually up (a `shot` settles it); otherwise the
 # plain `launch` -> character-pick -> `enter-world` of `tests/enters-world.test`.
+#
+# The first line is this flow's gate, and it is a *measurement*: `client.sh launch` waits for the
+# client's world socket (:8185), which the licence picker has not opened yet, so on a glue client
+# that wait can only time out (measured 2026-10-06, slice glue-cap: `launch --wait 45` -> NOT logged
+# in, with the picker up).  `tests/first-login.test` therefore launches with `--no-wait` and waits
+# HERE, on the frame: `wait-screen login-glue` names the account-login screen the picker is drawn
+# over (`screen-state.py`), so the `list-pick` below is issued to a drawn picker instead of to a
+# bound.  The picker is a popup and not a screen of its own - the client calls the state `login`.
+wait-screen login-glue 60
 licence-pick $1
 action realm-select

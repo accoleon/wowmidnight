@@ -9,6 +9,10 @@ fixtures/screencap/07-inworld-aimed-fargodeep.jpg	in-world	in world; aimed at Fa
 fixtures/screencap/08-inworld-panel.jpg	in-world	in world, the Whats New panel over the frame
 fixtures/screencap/09-glue-licence-attempt.jpg	character-list	the licence-picker attempt: the launcher skipped glue, the list drew
 fixtures/screencap/10-glue-realm-attempt.jpg	character-list	the realm-dialog attempt: same
+fixtures/screencap/11-glue-licence-picker.jpg	login-glue	the battle.net licence picker, a popup over the client's AccountLogin screen (slice glue-cap)
+fixtures/screencap/12-glue-licence-picker-row2.jpg	login-glue	the same picker after one Down, the selection bar on row 2
+fixtures/screencap/13-glue-realm.jpg	login-glue	the Realm Selection dialog (RealmListUI), drawn while the realm is OFFLINE
+fixtures/screencap/14-list-fresh-prefix.jpg	character-list	the Warband list of the fresh prefix that drew the glue frames - the control
 ../../docs/evidence/mbai-h2h/ours-01-both-bots-at-camp.png	in-world	mbai-h2h cave/snow frame (the older corpus)
 ../../docs/evidence/mbai-h2h/ours-02-owner-and-bots.png	in-world	mbai-h2h cave/snow frame (the older corpus)
 ../../docs/evidence/mbai-h2h/ours-03-loot-and-talents.png	in-world	mbai-h2h cave/snow frame (the older corpus)

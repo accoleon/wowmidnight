@@ -144,6 +144,22 @@ and repeated (`actions/character-pick-rayna.txt`), and its verdict is the **serv
 (`assert-db "SELECT name FROM characters WHERE guid=8 AND online=1" == Rayna`): the harness cannot see a
 highlight.  `enters-world` therefore claims only "be in the world", whoever the client had selected.
 
+**`login-glue` names those login screens, and the flow gates on it (item 348).**  The licence picker
+is a *popup over the client's `AccountLogin` screen* - its own `General.log` says
+`Switching to screen="AccountLogin"`, i.e. the picker is not a screen of its own - and the realm
+dialog is `Switching to screen="RealmListUI"`.  `screen-state.py` names either `login-glue` (the
+account-login painting lights the frame's left margin; the Warband list's gold tab bar excludes the
+list).  Two measured facts change the driving (slice `glue-cap`, 2026-10-06, `docs/evidence/glue-cap/`
+of branch `slice/glue-cap`): **the picker draws when the client's battlenet account has more than one
+licence** - the template's `TEST@TEST` has one, so every slice cloned from it logs straight past, and
+adding a second `auth.account` row (`1#2`) made it draw with no `Config.wtf` edit and no bnetserver
+restart; and **the realm dialog draws only while the realm is OFFLINE** (`realmlist.flag = 2`) - with
+the worldserver up the client goes `login` -> `charselect` and never shows it.  Because the picker has
+not opened the world socket, `launch` **cannot** succeed on such a client (measured: `launch --wait 45`
+-> NOT logged in, picker up), so `tests/first-login.test` launches with `--no-wait` and
+`actions/first-login.txt`'s first line is its gate: `wait-screen login-glue 60` - a measurement of the
+frame, where the flow used to ride `launch`'s bound.
+
 Two things a *fresh* client does to a flow (347-reverify, 2026-10-06, measured): it draws its **"What's
 New" panel the moment the character enters the world**, and that panel covers the mailbox pixel - three
 `run-test mail-send` runs never reached a game object (`GAMEOBJ_USE`: 0) until `click @news-close` went
@@ -165,7 +181,7 @@ its own row there with the shot it was read from.
   client is in world *and* the addon is loaded), `wait-for <field>=<value>` (poll one decoded field,
   e.g. a frame's `ui_sel_enabled`), `assert <field> <op> <value>` (compare a field now),
   `screen`/`wait-screen <state> [timeout]`/`assert-screen <state>` (name the *frame's* state -
-  in-world, character-list, loading, unknown - via `screen-state.py`; this is the gate for a login
+  in-world, character-list, login-glue, loading, unknown - via `screen-state.py`; this is the gate for a login
   screen the bar cannot see, and it is what the character pick now waits on instead of a sleep), and the
   **addon-free** pair `assert-db <sql> <op> <value>` / `assert-log <regex> <op> <n>` - a test can pin
   the *server* side too (`db <sql>` runs SQL in the slice's `characters` DB - say `USE world; ...` for
