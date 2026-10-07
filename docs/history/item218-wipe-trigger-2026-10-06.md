@@ -46,3 +46,20 @@ third wipe, and R8's out-of-time bound still ends a party that can never re-form
   new `BOT_DUNGEON_WIPE_WINDOW_SECONDS = 30`. Acceptance is a live run **with the shipped revive-on
   config** that produces `wipe detection` and a completed regroup (the pre-change binary produced no
   wipe in that config).
+
+## Outcome (2026-10-06)
+
+Branch `slice/slice-wipe218` implemented it and the acceptance passed live on the shipped revive-on
+config: a 469 s all-bot LFG Stockade run (9 deaths, full clear) emitted **two** `wipe detection` lines —
+`3 of 5 member(s) are dead on map 34, and 3 died within Bot.Dungeon.WipeWindowSeconds = 30 s` — one
+`wipe disengage` (encounter in progress) and one regroup, and **both** wipes recovered (`is over after
+8 s` / `after 6 s`) with 0 `stood down on its wipe policy`; `RestartCount 0`, 0 assertions. The
+pre-change binary produced zero detections in that config.
+
+One addition beyond the brief was forced by a live flap and kept: `run.DeathTimes.clear()` in the
+latch-close block, because the deaths that opened the latch stayed in the window and re-opened it the
+tick it closed (3726 wipes in ~3 min → R8 out-of-wipes ended the run). Consuming the window on close
+makes a new cluster of deaths start a fresh window.
+
+Integrated (`bots` `dc257819b1` → `93c0068719`, bundle re-exported) and promoted live — image and live
+`worldserver --version` = `93c0068719fe`.
