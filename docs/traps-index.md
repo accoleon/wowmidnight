@@ -8,7 +8,7 @@ signal to guard and stays prose (`advisory`), and which is kept only for the rec
 Query it with `tools/traps/traps list|search|show <id>|vocab` (or the `wow_traps` device);
 `show` slices one record's narrative section out of `traps.md`, so the narrative is read on demand.
 
-61 records: 15 guard, 4 obsolete, 23 advisory, 19 enforced.
+65 records: 15 guard, 4 obsolete, 27 advisory, 19 enforced.
 
 | trap | section | enforcement | guard | test |
 |---|---|---|---|---|
@@ -58,6 +58,10 @@ Query it with `tools/traps/traps list|search|show <id>|vocab` (or the `wow_traps
 | `compose-restand-race` | Container, stack and agent lifecycle | advisory | — | — |
 | `db-template-redo` | Container, stack and agent lifecycle | advisory | — | — |
 | `dockerd-sigkill` | Container, stack and agent lifecycle | advisory | — | — |
+| `client-image-bakes-the-entrypoint` | Diagnosing a slice test with a human at the keyboard | advisory | — | — |
+| `server-log-truncated-on-restart` | Diagnosing a slice test with a human at the keyboard | advisory | — | — |
+| `staging-item-bag-slot-shirt` | Diagnosing a slice test with a human at the keyboard | advisory | — | — |
+| `tc-log-trace-compiled-out` | Diagnosing a slice test with a human at the keyboard | advisory | — | — |
 | `workflow-tool-snapshot` | Editing workflow tools | advisory | — | — |
 | `tile-name-formula` | Extraction masks and tile ids | advisory | — | — |
 | `rbac-ids-header` | Framework config and RBAC | advisory | — | — |

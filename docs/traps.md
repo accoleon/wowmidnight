@@ -651,6 +651,41 @@ Everything else — every date, measurement and trap — is the original text. E
   `wow_framework op=integration.report` classifies them, its default replays only those, and a named
   already-integrated branch is now refused by name.
 
+## Diagnosing a slice test with a human at the keyboard
+
+- **The client image bakes the entrypoint, and nothing detects a stale one.** `trinitycore/wowclient:local`
+  ships `/usr/local/bin/client-entry.sh` (plus sway, grim, wf-recorder), so after any
+  `docker/client-entry.sh` or `Dockerfile.wowclient` change every slice keeps running the *old* code
+  until the image is rebuilt with `docker build -f docker/Dockerfile.wowclient -t
+  trinitycore/wowclient:local docker` (the command `stack.sh` itself uses). The failure is silent and
+  misleading: measured 2026-10-07, the restored `wayland` display mode restart-looped on the sway path -
+  the wayland override removes the `/etc/sway/config` mount, and the baked entrypoint had no
+  `CLIENT_WAYLAND` branch to skip sway - which reads as "the mode is not implemented", not "the image is
+  old". `docker/client-entry.sh` is the file to watch; a guard could hash it into an image label.
+
+- **`TC_LOG_TRACE` never emits in this release build.** `Logger.network.opcode=1` with an appender whose
+  minimum severity is Trace produced **zero** `C->S:`/`S->C:` lines across a real socket handshake
+  (2026-10-07), while other lines under that same logger did appear - `Player::SendInitWorldStates:
+  Sending SMSG_INIT_WORLD_STATES`, the `Tried to override client handler of …` warnings - so the logger
+  looks alive and TRACE's silence reads as "no traffic". Packet-level diagnosis therefore needs a
+  `TC_LOG_DEBUG`/`TC_LOG_INFO` line on a logger whose delivery is *proven* in that deployment: the
+  `scripts` logger with `Logger.scripts=2,Console Server` delivered the archaeology refusal line in one
+  slice and the `ARCHGUI-DIAG` opcode/payload lines in another.
+
+- **`Server.log` is truncated at every worldserver start.** `Appender.Server=2,2,0,/logs/Server.log,w`
+  opens it in write mode with no size argument, so lines from a previous boot are gone (measured
+  2026-10-07: a `Player: Andra` login that had been in the file vanished after the next restart, which
+  read as "the human never logged in"). Read the log *before* restarting, and never restart between the
+  event and the read. Also read the **file**, not the console: `Appender.Console`'s minimum severity is
+  Info, so Debug-level diagnostics never reach the container's stdout.
+
+- **A staged item can land in an equipment slot.** `character_inventory` bag 0 slots 0-18 are equipment
+  slots, so a staging insert at bag 0 slot 3 puts the item in the **shirt** slot; the server refuses it
+  with `EQUIP_ERR_NOT_EQUIPPABLE` (20) and mails it back, so the item a test depends on quietly never
+  arrived (measured 2026-10-07: the archaeology keystone 64397). Use a backpack slot (bag 0 slot 37
+  worked; `INVENTORY_SLOT_ITEM_START` is 35 in this fork, `Player.h:778`) and read the item's bag/slot
+  back after staging.
+
 ## Tool authoring in .omp and stub hosts
 
 - **A `.omp/tools/*.ts` syntax error is silent except for the missing mount.** The harness drops a
