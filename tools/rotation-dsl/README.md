@@ -103,6 +103,13 @@ target  := 'victim' | 'current_target' | 'untaunted' | 'interruptible' | 'kick'
   positions accept it; `enemy_without_my_aura` was reclassified `("ptr", 1)` for exactly this.
   `first(<set>, <expr>)` is the one other non-name target (the aggregate bullet above): a fixed
   production, not a table row.
+* **… and it takes its arguments there too** (roadmap item 344). `cast 527 dispel_candidate(1)`,
+  `cast 96231 kick_target(in_battleground or in_arena, 5)` and `cast 8921
+  enemy_without_my_aura(8921, 40)` are one production: the engine's `ParseTarget` parses the call
+  with `ParseExpr`, the declared arity applies in both positions, and the *same* gate body answers
+  the predicate and the cast - so the cast lands on the member the rule's predicate picked, instead
+  of an argument-less alias that could only answer a coarser pick. A gate whose selection reads
+  nothing (`victim`, `untaunted_enemy` with no argument) is still spelled bare.
 * `symbol` is an enum constant the family compares against (`role == tank`).
 * **A derived spell** is a bare name whose value the engine resolves off the bot itself
   (`BotRotationMgr.cpp`'s `DERIVED_SPELLS[]`, e.g. `taunt`); it is legal wherever an id is, as an

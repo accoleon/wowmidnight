@@ -161,8 +161,15 @@ pass as a mapped rule (the all-or-nothing gate alone could not see either):
   *field* rather than its owner) in the published spec, a token the documented grammar had no
   production for — it had passed both other invariants and the id validator, and would have failed
   in the evaluator as "the DSL is wrong" rather than "the mapper is". The fix is in
-  `aplmap.py`'s `TARGET_ALIASES`/`two_arm_action` (an axis suffix comes off before the target
-  lookup, and `victim_info -> victim`); the detector re-runs on every `--dsl`.
+  `aplmap.py`'s `gate_target()` - the one place a gate node becomes target text, reached from both
+  `translate_action` and `two_arm_action`: an axis / `_guid` suffix comes off before the target
+  lookup (`victim_info_x -> victim_info`, and the alias folds `victim_info -> victim`), and a gate
+  whose *selection* reads its arguments keeps the call instead (roadmap item 344 - `cast 96231
+  kick_target(in_battleground or in_arena, 5)`, `cast 8921 enemy_without_my_aura(8921, 40)`, `cast
+  3411 lowest_hp_on_map(map_id, unknown, 45)`), because a picked unit is emitted as
+  `<local>->guid` and the local's own node is the selector call the `_guid` field read would drop.
+  A bare `enemy_without_my_aura` target - which reads `Args[0]` and answered `0` - is gone with it;
+  the detector re-runs on every `--dsl`.
 
 Measured 2026-09-30 across all 39 spec units: **0 fidelity failures, 0 `mapped+refused` mismatches,
 0 conformance errors in the published text**.
