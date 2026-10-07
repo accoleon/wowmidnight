@@ -1023,12 +1023,17 @@ def _norm_lfg_name(name):
     """A dungeon name in a form the two spellings agree on.
 
     The guide and the client's finder punctuate differently ("Maraudon: Foulspore
-    Cavern" against "Maraudon - Foulspore Cavern"), so the lookup keeps only the
-    letters, digits and single spaces.
+    Cavern" against "Maraudon - Foulspore Cavern"), and a guide often carries a
+    leading article the finder's own row drops ("The Violet Hold" against "Violet
+    Hold" - roadmap item 219), so the lookup keeps only the letters, digits and
+    single spaces and strips a leading `the`/`a`/`an`. When a name then maps onto
+    two maps, the caller keeps the row with the lowest `DifficultyID` below, which
+    is the original instance over its Timewalking clone (608 over 1494).
     """
     if not name:
         return ""
-    return " ".join(re.sub(r"[^0-9a-z]+", " ", str(name).strip().lower()).split())
+    key = " ".join(re.sub(r"[^0-9a-z]+", " ", str(name).strip().lower()).split())
+    return re.sub(r"^(?:the|a|an) ", "", key)
 
 
 def load_uimap_index(dbc_dir):
@@ -1103,12 +1108,17 @@ def load_uimap_index(dbc_dir):
         by_map[a[0]].add(uid)
 
     # The *instance* map of a dungeon, by the name the guide calls it: the client's
-    # own finder table is the authority (`LFGDungeons.Name` -> `MapID`, and only a
-    # `TypeID = 1` row is a place - a random category carries `MapID = -1`). The
-    # UI-map path above answers "which world map does this coordinate live on",
-    # which for a dungeon whose UI map hangs off a continent is the *continent*:
-    # measured live 2026-09-29, Wailing Caverns compiled to map 1 and several MoP
-    # dungeons to map 870, and a guide keyed to a continent can never drive a run.
+    # own finder table is the authority (`LFGDungeons.Name` -> `MapID`). A place is
+    # a dungeon (`TypeID = 1`) **or a raid (`TypeID = 2`)** - a random category
+    # carries `MapID = -1` and is already dropped by the mapid guard. The raid half
+    # is not optional (roadmap item 219): `Icecrown Citadel`'s only finder rows are
+    # TypeID 2 on 631, so excluding them left every raid guide keyed to a continent,
+    # and `The Eye of Eternity`'s only TypeID 1 row is the mage class-mount scenario
+    # on 1729 - 103 yd outside the raid's own rectangle on 616. The UI-map path
+    # below answers "which world map does this coordinate live on", which for a
+    # dungeon whose UI map hangs off a continent is the *continent*: measured live
+    # 2026-09-29, Wailing Caverns compiled to map 1 and several MoP dungeons to map
+    # 870, and a guide keyed to a continent can never drive a run.
     lfg_by_name = {}
     lfg_by_id = {}
     if lfg is not None:
@@ -1117,7 +1127,7 @@ def load_uimap_index(dbc_dir):
             mapid = int(row.get("MapID") or 0)
             if mapid <= 0:
                 continue
-            if int(row.get("TypeID") or 0) != 1:
+            if int(row.get("TypeID") or 0) not in (1, 2):
                 continue
             difficulty = int(row.get("DifficultyID") or 0)
             if name:

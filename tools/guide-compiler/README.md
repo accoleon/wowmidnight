@@ -144,6 +144,31 @@ tools/guide-compiler/import-routes.sh --compile
   objectives) plus a grinding fallback; M4 - class combat and travel, which the
   current auto-attack-only bot needs to survive higher-level mobs.
 
+**A dungeon or raid body is keyed to its *instance* map from the client's own
+finder row (roadmap items 248 and 219).** `bot_dungeon_guide.instance_map` is the
+map the run is handed to (`GetDungeonRoute` looks up the instance map), so the
+compiler reads it from `LFGDungeons` rather than from the UI-map's world map — for
+a dungeon whose UI map hangs off a continent that world map *is* the continent
+(Wailing Caverns compiled to map 1, several MoP dungeons to 870, and every
+Northrend raid to 571). The lookup is: the guide's own `lfgid=` when it carries
+one, else a `_norm_lfg_name` match on the guide's display name and its `|goto`
+zone, over the finder rows that are a **place** — `TypeID = 1` (dungeon) **or
+`TypeID = 2` (raid)**, both with `MapID > 0`. Two details each fixed a measured
+defect (item 219):
+
+* **the raid rows are admitted.** `Icecrown Citadel`'s only finder rows are
+  `TypeID = 2` on 631, so excluding them left every raid guide keyed to a
+  continent; `The Eye of Eternity`'s only `TypeID = 1` row is the mage
+  class-mount scenario on 1729, so it keyed there and its steps read 103 yd
+  outside the raid's own rectangle on 616.
+* **a leading article is dropped** (`The Violet Hold` -> `violet hold`), so the
+  guide reaches the `Violet Hold` finder entries on 608 instead of only the
+  `The Violet Hold` Timewalking rows on 1494. When a name spans two maps the row
+  with the lowest `DifficultyID` wins — the original instance over its clone.
+
+The UI-map world map is still the fallback when the finder names nothing (and the
+only source for a floor's coordinate rectangle either way).
+
 **A dungeon body's boss rows resolve their creature entry from the name (roadmap
 item 204).** The dungeon parser keeps `##<entry>` where Zygor writes it
 (`kill 1 Viscous Fallout##7079`), but the outcome line it writes after the bosses
