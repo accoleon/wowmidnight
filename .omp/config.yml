@@ -54,7 +54,7 @@ autolearn:
 
 compaction:
   handoffSaveToDisk: true
-  thresholdTokens: 250000                 # a ~1M window otherwise never compacted before ~750k
+  thresholdTokens: 350000                 # user 2026-10-06: 250k was too small for this codebase
 
 retry:
   fallbackChains:
