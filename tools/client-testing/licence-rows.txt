@@ -2,10 +2,20 @@
 # account 1 - the keyboard half of what spots.txt records for the pointer.  `list-pick <name>` presses
 # Down until that row is highlighted and then Return.
 #
-# Measured 2026-10-06 (slice346-warbound): the SECOND row is the account directory `1#2` (Amelia's),
-# the first is `1#1`.  The picker's *highlighted* default was not stable between launches - which is
-# why the row is recorded and selected explicitly instead of assumed, and why `first-login.test` names
-# the row it lands on.
+# Measured 2026-10-06 on TWO slices, and the second reading corrects the first about *which* account a
+# row is - so re-measure (`shot` the picker, then read the worldserver's own session line: it prints
+# `Account: <id>`) before trusting this table on a client you have not driven yourself:
+#   slice346-warbound: the row carrying the template's characters is the SECOND.
+#   slice glue-cap, from the picker crop AND the worldserver log: row 2 is the account whose username
+#     is `1#1` (battlenet_index 1 - the five template characters, Amelia among them), row 1 is the
+#     licence the slice INJECTED (`1#2`, index 2, **no characters**) and row 1 is also where the
+#     client's own default highlight sat.  The first reading's "the second row is `1#2`" read the row
+#     number as the licence suffix.
+# The live `auth.account` gives battle.net account 1 exactly ONE licence (`1#1`), so a second row
+# exists only because a slice inserted one - and it is the row that HAS the characters (2) that a flow
+# anchored to "land in the world" must select; the injected one is a dead end for `enter-world`.
+# The picker's *highlighted* default was not stable between launches - which is why the row is recorded
+# and selected explicitly instead of assumed, and why `first-login.test` names the row it lands on.
 #
 # ONLY WHEN THE PICKER IS ON SCREEN.  A client whose prefix already has this licence accepted (the
 # client-template's, and so every slice cloned from it) never draws the picker: measured 347-mail,

@@ -562,7 +562,9 @@ Everything else — every date, measurement and trap — is the original text. E
   with no `Config.wtf` edit and no bnetserver restart, which falsified "the cached licence suppresses
   it"), and the **realm dialog draws only while the realm is OFFLINE** — with the worldserver up the
   client goes `login` → `charselect` and never shows it (item 348; evidence `docs/evidence/glue-cap/`
-  of branch `slice/glue-cap`).
+  of branch `slice/glue-cap`).  That is the **converse of the bullet above** (`client-launch-precedes-ui`,
+  where the socket opens and the screens are drawn only afterwards): there the wait is right and the
+  click is early; here the wait can never be satisfied, and the frame is the only clock.
 
 - **A dead compositor is not a slow login, and its socket file outlives it.**  sway's `wayland-1` and
   `sway-ipc.<uid>.<pid>` live in the bind-mounted runtime dir (`/state/xdg`), so a segfaulted sway
