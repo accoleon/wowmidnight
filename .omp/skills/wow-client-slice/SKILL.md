@@ -69,6 +69,13 @@ the container that wrote it. The oracle is `./client.sh <name> status` (`inputd 
 `NOT READY - <last line>`); a client whose seat is already dead must be recreated
 (`./client.sh <name> restart`), not sent more input.
 
+**The compositor is the other precondition, and its socket files outlive it.** After sway segfaults,
+`wayland-1` and `sway-ipc.<uid>.<pid>` are still on disk, so the container stays Up and nothing can
+draw. `status` asks the compositor for an IPC round-trip and prints `compositor: alive - <n> globals,
+ipc ok` (48 globals on a healthy client) or `compositor: DEAD ... cure: ./client.sh <name> restart`;
+`launch` refuses a dead one in seconds instead of burning its whole wait to say `NOT logged in`
+(item 349, measured 2026-10-06 - a launch spent its full 150 s on it).
+
 **`shot`/`record`/`read` gate on the geometry probe, and it passes here.** The gate reads sway's own
 evidence: `border: "none"` plus a content box (`window_rect`) that fills the container with an empty
 `deco_rect` (its `get_tree` has no `decorations` key - `sway/ipc-json.c`), pinned by

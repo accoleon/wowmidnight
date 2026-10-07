@@ -50,7 +50,7 @@ source "$CLIENT_LIB"
 # selftest diffs the two, so a table entry with no arm (or an arm with no entry) fails a guard
 # instead of going quietly undocumented.
 CLIENT_OPS=(
-    "status||container, portal, tree, geometry, seat, inputd, sockets, screen"
+    "status||container, compositor, portal, tree, geometry, seat, inputd, sockets, screen"
     "up||start the client container"
     "down||stop the client container"
     "restart||restart the client container"
@@ -158,6 +158,25 @@ cx() {
 
 # sway's IPC socket is per-process (sway-ipc.<uid>.<pid>), so it is discovered inside the container.
 sway_cx() { cx "export SWAYSOCK=\$(ls -t /state/xdg/sway-ipc.* 2>/dev/null | head -1); $*"; }
+
+# --- compositor liveness (item 349) --------------------------------------------------------------
+# The compositor's socket files live in the bind-mounted runtime dir, so they OUTLIVE it: after sway
+# segfaults, /state/xdg/wayland-1 and sway-ipc.<uid>.<pid> are still on disk.  "Does the file exist"
+# therefore answered `ipc ok` for a container that could draw nothing, and `launch` then burnt its
+# whole wait to report only "NOT logged in" - measured 2026-10-06 during item 348's acceptance (slice
+# slice-screencap), where a launch spent its full 150 s on a sway that had already crashed.  Liveness
+# is what only a RUNNING compositor answers: an IPC round-trip over its own socket (`swaymsg -t
+# get_version`; on a stale socket it prints "Unable to connect to ..." and exits non-zero) and the
+# Wayland registry it advertises (`wayland-info`'s globals - 48 on a healthy client, 0 on a dead one,
+# the same count `status` prints).
+compositor_globals() { sway_cx 'wayland-info 2>/dev/null | grep -c "^interface:" || true'; }
+compositor_alive()   { sway_cx 'swaymsg -t get_version >/dev/null 2>&1'; }
+compositor_cure()    { printf './client.sh %s restart  (re-runs the entrypoint: new sway + client-inputd)' "$slice"; }
+wait_compositor() { # wait_compositor <seconds> - 0 once a running compositor answers
+    local i
+    for i in $(seq 1 "$1"); do compositor_alive && return 0; sleep 1; done
+    return 1
+}
 
 # The harness client runs a DEFAULT UI (user, 2026-09-30): every third-party addon in the slice's
 # own tree is parked in Interface/AddOns.disabled, leaving WowTestHarness (and Blizzard's own
@@ -510,11 +529,18 @@ client_failure_lines() { # the launcher's own words when the login did not happe
 launcher_refused() { # the launcher exited over the prefix's Windows build identity
     grep -qhF 'Unsupported (End of Service) Windows version' "$SDIR/launcher.log" 2>/dev/null
 }
-wait_login() { # wait_login <seconds> - the character list (0), the launcher's refusal (2), or timeout (1)
+wait_login() { # wait_login <seconds> - the character list (0), the launcher's refusal (2), a lost compositor (3), or timeout (1)
     local t="$1" i
     for i in $(seq 1 "$t"); do
         logged_in && return 0
         launcher_refused && return 2
+        # Item 349: a compositor that dies *during* the wait can never finish the login, so the rest
+        # of the window would only be burnt.  Probed every 5 s, and a single miss is confirmed 2 s
+        # later, so a transient hiccup cannot abort a healthy wait.
+        if [ $((i % 5)) = 0 ] && ! compositor_alive; then
+            sleep 2
+            compositor_alive || return 3
+        fi
         sleep 1
     done
     return 1
@@ -566,7 +592,14 @@ status)
     info "prefix   : $ROOT/${CLIENT_PREFIX_DIR#./}"
     info "evidence : $EDIR"
     if [ "$(state)" = "running" ]; then
-        info "compositor: $(sway_cx 'wayland-info 2>/dev/null | grep -c "^interface:" || true') globals, $(sway_cx '[ -n "$SWAYSOCK" ] && echo "ipc ok" || echo "IPC MISSING"') - headless, socket wayland-1"
+        # Item 349: the socket files outlive the compositor, so "the file exists" is not liveness -
+        # ask the compositor itself, and say so in the same breath as the cure.
+        if compositor_alive; then
+            info "compositor: alive - $(compositor_globals) globals, ipc ok - headless, socket wayland-1"
+        else
+            info "compositor: DEAD - $(compositor_globals) globals, no sway IPC round-trip - headless, socket wayland-1"
+            info "            the socket file outlives a segfaulted sway, so it says nothing; cure: $(compositor_cure)"
+        fi
         info "seat     : $(sway_cx "swaymsg -t get_seats 2>/dev/null | tr -d ' \n' | cut -c1-120")"
         info "inputs   : $(sway_cx "swaymsg -t get_inputs 2>/dev/null | grep -c '\"identifier\"' || true") device(s) - no /dev/input; client-inputd holds the keyboard+pointer capabilities"
         info "inputd   : $(inputd_ready && echo ready || echo "NOT READY - $(inputd_state)")  ${RES} (pointer fifo: $SDIR/input.fifo)"
@@ -590,6 +623,18 @@ up|down|restart)
     esac
     sleep 2
     log "client $op: $(state)"
+    # `restart` is the cure for a dead compositor (item 349), so say whether the entrypoint brought a
+    # live one back.  Docker reports the container running *before* the entrypoint has finished
+    # bringing sway up, so this waits for a round-trip instead of reading a file.
+    case "$op" in
+        up|restart)
+            if wait_compositor 20; then
+                info "compositor: alive - $(compositor_globals) globals, ipc ok - headless, socket wayland-1"
+            else
+                info "compositor: DEAD - $(compositor_globals) globals, no sway IPC round-trip (see /state/sway.log in the container)"
+            fi
+            ;;
+    esac
     ;;
 
 launch)
@@ -605,7 +650,21 @@ launch)
             *) die "unknown option for launch: $1" ;;
         esac; shift
     done
-    [ "$(state)" = "running" ] || { ensure_machine_id "$MACHINE_ID"; compose up -d client >/dev/null; sleep 3; }
+    fresh=0
+    if [ "$(state)" != "running" ]; then
+        ensure_machine_id "$MACHINE_ID"; compose up -d client >/dev/null; sleep 3; fresh=1
+    fi
+    # Item 349: the container can be Up with a DEAD compositor - sway's sockets live in the
+    # bind-mounted runtime dir and outlive a segfault, so nothing else here would notice and the wait
+    # below would burn its whole window only to report "NOT logged in" (measured 2026-10-06: a full
+    # 150 s).  Ask the compositor itself and name the cure.  A container this launch had to start gets
+    # the entrypoint's own startup budget; one that was already running gets a short grace, so a dead
+    # compositor is refused in seconds.
+    grace=3; [ "$fresh" = 0 ] || grace=20
+    if ! wait_compositor "$grace"; then
+        info "compositor: DEAD - $(compositor_globals) globals, no sway IPC round-trip - the container is $([ "$fresh" = 0 ] && echo up || echo starting) but it can draw nothing"
+        die "refusing to launch into a dead compositor: the launcher cannot log in.  Cure: $(compositor_cure)"
+    fi
     log "Launching the game client -> $portal"
     # The container runs as root (the compositor's runtime dir and the prefix/state are root-owned)
     # while the game must own its Wine prefix, so it is dropped back to CLIENT_UID here.
@@ -669,6 +728,10 @@ launch)
         info "sockets: $(sockets)"
         info "next: ./client.sh $slice enter-world   (or shot / addon dump)"
     else
+        if [ "$wr" = 3 ]; then
+            info "compositor: DEAD - sway stopped answering during the wait, so no login was possible ($(compositor_globals) globals, no IPC round-trip)"
+            info "cure: $(compositor_cure)"
+        fi
         info "NOT logged in after ${wait_s}s; the client's sockets: $(sockets)"
         info "launcher said:"
         client_failure_lines | /usr/bin/sed 's/^/    /'

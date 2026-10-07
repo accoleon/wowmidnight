@@ -313,6 +313,15 @@ effect) - evidence `docs/evidence/mouse-verify/EVIDENCE.md`.
 
 * `sway`'s IPC socket is per-process (`sway-ipc.<uid>.<pid>`): `client.sh` discovers it inside the
   container rather than passing a path.
+* The compositor's socket files **outlive it**: after sway segfaults, `wayland-1` and
+  `sway-ipc.<uid>.<pid>` are still on disk, so "the file exists" is not liveness.  Measured
+  2026-10-06 (item 349): a client whose sway had crashed still read `compositor: 0 globals, ipc ok`
+  while nothing could draw, and a `launch` spent its whole 150 s to report only `NOT logged in`.
+  `status` now asks the compositor itself - an IPC round-trip plus the registry count (48 globals
+  when alive, 0 when dead) - and prints `compositor: DEAD` with the cure; `launch` refuses a dead one
+  in seconds instead of starting a launcher into a display that cannot draw.  `./client.sh <slice>
+  restart` re-runs the entrypoint (new sway + `client-inputd`) and now reports the compositor it
+  brought back.
 
 The X-era modes' end-to-end checks (`visible`/`host`/`wayland`) and their cost measurements are the
 historical record in `docs/history/framework-log.md`, under *Moved out of docs/dev-stacks.md

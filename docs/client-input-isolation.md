@@ -94,6 +94,8 @@ docker exec <slice>-client swaymsg -t get_inputs       # expect ONLY those two -
 docker exec <slice>-client sh -c 'fuser -v /dev/input/event* 2>&1 || true'
 # 3. is the slice's own view of the seat ready?
 ./client.sh <slice> status                              # shows client-inputd and its ready line
+#    (and `compositor: alive|DEAD` - a segfaulted sway leaves its socket file behind, so `status`
+#     asks the compositor for an IPC round-trip instead of reading the file; item 349)
 # 4. did a typed command do nothing?  Two measured traps, most likely first:
 #    (a) THE MAP-LOAD SCREEN after a teleport swallows the next `type`.  This is what silently killed a
 #        whole column of the first probe walk (2026-10-03, slice `hubwalk` re-measured it): the command

@@ -42,6 +42,9 @@ SH_ALL=(
     tools/build/tests/selftest.sh
     tools/bot-config/tests/selftest.sh
     tools/client-testing/tests/selftest.sh
+    # The compositor verdict and `launch`'s refusal of a dead one (item 349), against a stub docker -
+    # docker-free, but ~3 s (it waits out the launch gate's grace), so full tier only.
+    tools/client-testing/tests/compositor-liveness.sh
     tools/roadmap/tests/selftest.sh
     tools/sql-migration/tests/selftest.sh
     tools/stack/tests/selftest.sh
