@@ -549,6 +549,22 @@ Everything else — every date, measurement and trap — is the original text. E
   login-screen step has this shape (`first-login`'s licence picker included); `enters-world` therefore
   claims only "be in the world", and `character-pick` is the character claim.
 
+- **A dead compositor is not a slow login, and its socket file outlives it.**  sway's `wayland-1` and
+  `sway-ipc.<uid>.<pid>` live in the bind-mounted runtime dir (`/state/xdg`), so a segfaulted sway
+  leaves both behind, the container stays **Up**, and every probe that asked "does the socket file
+  exist" answered yes.  Measured 2026-10-06 (item 348's acceptance, slice `slice-screencap`):
+  `./client.sh <slice> status` printed `compositor: 0 globals, ipc ok` for a client that could draw
+  nothing, and the `launch` that followed burnt its whole 150 s wait to report only `NOT logged in`.
+  The oracle is a round-trip only a *running* compositor answers — `swaymsg -t get_version` over its
+  own socket (a stale socket gives `Unable to connect to …` and exit 1) plus the registry
+  `wayland-info` advertises (48 globals alive, 0 dead).  `status` now prints `compositor: alive - <n>
+  globals, ipc ok` or `compositor: DEAD …` with the cure, `launch` refuses a dead one in seconds
+  instead of starting a launcher into a display that cannot draw (and ends the wait if the compositor
+  dies mid-wait), and `up`/`restart` wait for the round-trip, so the cure — `./client.sh <slice>
+  restart`, which re-runs the entrypoint with a new sway and `client-inputd` — verifies itself
+  (item 349; guard `client.sh:compositor_alive`, test
+  `tools/client-testing/tests/compositor-liveness.sh`).
+
 ## Bot sessions and packet noise
 
 - **Packet noise is suppressed, not absent:** bot sessions never receive packets, so code depending on

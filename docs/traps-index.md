@@ -8,10 +8,11 @@ signal to guard and stays prose (`advisory`), and which is kept only for the rec
 Query it with `tools/traps/traps list|search|show <id>|vocab` (or the `wow_traps` device);
 `show` slices one record's narrative section out of `traps.md`, so the narrative is read on demand.
 
-58 records: 15 guard, 4 obsolete, 22 advisory, 17 enforced.
+59 records: 15 guard, 4 obsolete, 22 advisory, 18 enforced.
 
 | trap | section | enforcement | guard | test |
 |---|---|---|---|---|
+| `client-compositor-liveness` | Client slice input and rendering | enforced | `client.sh:compositor_alive` | `tools/client-testing/tests/compositor-liveness.sh` |
 | `client-container-machine-id` | Client slice input and rendering | enforced | `tools/stack/lib.sh:ensure_machine_id` | `framework/tests/guards-fixes.sh` |
 | `commit-before-reap` | Container, stack and agent lifecycle | enforced | `stack.sh:worktree_dirty` | `tools/stack/tests/rm-guard.sh` |
 | `workflow-tool-load` | Editing workflow tools | enforced | `tools/tests/tool-load-smoke.sh` | `tools/tests/tool-load-smoke.sh` |
