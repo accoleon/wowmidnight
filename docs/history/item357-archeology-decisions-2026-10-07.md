@@ -218,6 +218,35 @@ Also in this landing: `dev-tools/wowdb2` regenerated (commit `206ab1e`) — the 
 DB2 stores readable, so the reader's generated layouts gained them (377 → 381 tables; its drift suite
 passes), which is what answered the solve path's numbers (currency 401, keystone 64397, spell 91782).
 
+### Item 362 — the two find-lifecycle defects fixed (slice `archfind362`, integrated as `bots` `1fe5300f06c1`)
+
+Ran as a slice after round 2's answer 1/4/9 ("fix 362 first, then promote both"). The slice commit is
+`33239c3d7f`; **both** defects are fixed and both *measured* arms pass on a real server:
+
+* **D1** — `HandleArchaeologySurvey` no longer swaps the site when a reveal reaches `FindCount`; the
+  completing site is recorded in `_archaeologySitePendingSwap` and `_TrySwapCompletedResearchSite` swaps it
+  only once the pending find is really gone (from the real-loot path, from the new
+  `OnArchaeologyFindExpired`, and from the two lazy pending-find resets). Measured: after the completing
+  reveal, before any loot, the row is still `497 6 -8747.5 280.041` with the find on screen; with that find
+  gone and unlooted a further cast leaves `497` absent from the 36-row set, so a completed site still swaps.
+* **D2** — `go_archaeology_find::OnLootStateChanged` no longer calls `OnArchaeologyFindLooted` on the bare
+  `GO_JUST_DEACTIVATED`; it grants only when the find's own loot object exists **and** is emptied
+  (`GetLootForPlayer` + `Loot::isLooted`), else calls the new `OnArchaeologyFindExpired` (releases the
+  token, may swap a completed site, grants nothing). Measured: standing still past
+  `ARCHAEOLOGY_FIND_DURATION`, `character_research_project` for guid 1 had **0 rows** and skill 794 stayed
+  `1` — pre-fix that is the state item 357 measured as project 339 with nothing looted.
+
+**The gap, stated plainly**: the **positive** half of D2's discriminator — a *real* loot granting the
+project and the skill-up — was **not** exercised, because looting a find is item 361's open question. The
+condition is therefore argued from the code and the measured absence of a loot object on a despawn
+(`m_loot` is created only on the first `Use`), not observed on a genuine loot. That is the one arm that
+still rides on item 361's live-realm test, and it is recorded in item 362's own text.
+
+Two by-products worth keeping: the **trigger** for anything archaeology on a slice is the client's typed
+`/cast Survey` (the console refuses every cast — `cs_cast.cpp` marks them `Console::No` — and P3's
+action-bar coordinate is UI-dependent: it produced no `CMSG_CAST_SPELL` in this run), and the slice's
+auth `realmlist` read `1 127.0.0.1 8185` after `new` — the repoint fix holding on a fresh slice.
+
 ## Round 2 — answers (verbatim, 2026-10-07, at the phase-3 close)
 
 Presentation: 10-question `ask` digest (chip header `<item> · <topic>`), options with the tradeoff and

@@ -17,10 +17,16 @@ The slice's FIRST run drove the seeded pre-port binary `be69c5135cc6` and proved
 | 6 | the revealed find is a real object, rendered and named by the client | `20261007-083036-p3-find-revealed.png` (the chest on the ground beside the character, before/after frames otherwise identical) and `20261007-085545-p3-g-hover-chest.png` — the client's own tooltip **"Tol'vir Archaeology Find"**, i.e. the server-spawned, private GO is a first-class client object |
 | 7 | the find's identity | `SELECT entry,type,displayId,name,size FROM gameobject_template WHERE entry=207190` → `207190 | 3 | 10492 | Tol'vir Archaeology Find | 0.5`; `data1 = 36056` and `world.gameobject_loot_template` 36056 = `64397 7% 'Tol'vir Hieroglyphic'` + `401 100% 'Tol'vir Archaeology Fragments'` |
 
-The cast that works in the world is an **action-bar click**, not a keypress: `./client.sh arch-p3 move
-398 697` plus the fifo sequence `move_abs 398 697 / frame / sync / button 272 1 / frame / sync / button
-272 0`. `key 1` alone never cast in four tries (`key Return` does enter the world), and after the harness
-addon was installed the same click stopped casting too ("taint") — the addon was removed again.
+The trigger that works in the world is the client's **own chat line**: `wow_client op=type
+args=['/cast Survey']` (spell 80451's `SpellName.db2` row is `Survey`). Item 362's slice verified it
+(`character_research_site 497 5 -8747.5 280.041` → `497 6 …` on the cast) and it needs no coordinates.
+P3 used an **action-bar click** instead — `./client.sh arch-p3 move 398 697` plus the fifo sequence
+`move_abs 398 697 / frame / sync / button 272 1 / frame / sync / button 272 0`, which did cast in that
+run — but the follow-up measured that the same coordinate produces **no `CMSG_CAST_SPELL`** in its client
+(398,697 lands on the blue Digsite Progress bar; the action button renders at ≈344,657 there), so that
+recipe is **UI-dependent and not portable**: prefer `/cast Survey`. `key 1` never cast in five tries
+(`key Return` does enter the world), and after the harness addon was installed the click stopped casting
+too ("taint") — the addon was removed again.
 
 ## Not delivered (honest gaps, with the measurements)
 
