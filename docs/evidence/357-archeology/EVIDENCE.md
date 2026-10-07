@@ -172,3 +172,25 @@ slot reagents) that **nothing in the tree consumes** — and the fragments are a
 `BuildSolvePlan` already models the keystone as a socket reagent, so the plan most likely arrives as
 `ExtraCurrencyCosts[{401,45}]`. Item 361 reads the client's real payload and keeps a server-chosen
 fallback for bots and plain casts; the re-test is one Solve click after the next promote.
+
+## The solve works: the gate was the known-spell check (2026-10-07)
+
+Item 361 closed on slice `archgui` with the human's own client (display mode `wayland`). The Solve
+click did send the plan - `ARCHGUI-DIAG CMSG_CAST_SPELL spell=91792 ... weights=[type=1 id=401 qty=45]
+currencyCosts=[] reagents=[] orderId=-` - and the cast was then refused one gate *earlier* than
+`CheckCast`: `Player::ExecutePendingSpellCastRequest`'s known-spell allow-block drops a cast whose
+spell the player does not know, and 91792 is a client-side project spell that nothing in this fork or
+the port ever grants. The fix, commit `1aab8a3cdf` (integrated into `bots` as `aecbbbcfa057`, image ==
+live == bots tip), exempts `HasSkill(SKILL_ARCHAEOLOGY)` x `ArchaeologyMgr::IsArchaeologyClientSpell`
+- the survey constant plus every project spell via `GetProjectBySpellId`, no id list - so the
+profession is the licence and a staged `character_spell` row is not needed. The server-side plan
+fallback stays behind the client path for bots and for plain casts.
+
+Measured after the click (slice, `.saveall` first - a `characters` row is a snapshot): the trace ran
+`PENDING queued` -> `PENDING execute` -> `PENDING allow ... reason=archaeology-client-spell` ->
+`Spell::prepare: spell id 91792` -> `PENDING executed` with **0** cancels and **0** refusals, and the
+DB followed: `character_currency (4,401)` 45 -> **0**, `character_research_history` **(4, 345,
+1791398393, 1)**, `character_research_project (4)` 345 -> **339**, `character_skills (4,794)` 2 ->
+**7** of 75, and a new item **64658** in bag 0 slot 38. The client showed the cast bar, the skill-up
+and "You create: [Sketch of a Desert Palace]". The live realm now carries the same revision; the
+acceptance is the same click there, which is exactly what the `1fe5300f06c1` run above was refused on.
