@@ -1,26 +1,31 @@
 #!/usr/bin/env bash
 #
-# selftest.sh - the roadmap CLI contract, offline. No docker, no network, no database.
+# selftest.sh - the roadmap CLI contract, offline. No docker, no network, no database server.
 #
-# The fixture IS the master: `roadmap/items.jsonl` is hand-authored JSONL (one record per line, every
-# field present), so the suite never seeds through the removed `import-legacy` and never renders
-# markdown. `check` validates the master alone.
+# The master is `roadmap/items.sqlite`, a three-table database (items content, numbers, ordering).
+# It is a TOOL-ONLY artifact: nothing here (and nothing anywhere) hand-edits it - the fixture is
+# built with `roadmap import` from a JSONL heredoc, every mutation goes through the CLI, and the
+# pointer cases that used to be written into the master are now asserted as refusals (the tool never
+# writes a finding). `dump` prints the canonical JSONL, so the text form stays checkable.
 #
+#   import               -> builds the master from JSONL (the migration/recovery path)
+#   dump / import        -> round-trips byte for byte; the git textconv reads the same JSONL
 #   stats --json         -> one JSON document with the expected region counts
 #   check                -> exit 0 on a clean master; --quiet drops the warning block
 #   list                 -> default = open + partial only; --all adds parked/deferred
-#   list --json          -> parseable, records carry `key`
 #   list --brief/--fields/--width/--full/--limit -> column projection, cell cap, row cap
 #   search               -> matches key/id/what/delivered/artifact across ALL regions; bad regex = 2
 #   ids                  -> one line per record: key, id, lifecycle
 #   show --fields        -> projects a record; the unasked fields are absent
-#   list --json          -> compact projection; `--fields all` is the every-field record shape
+#   add                  -> mints an item (region max + 10 rank); refuses a taken rank or no `what`
 #   done                 -> leaves the open region, enters done, date recorded, check green
-#   done without --evidence / on a delivered row / --no-render -> exit 2
+#   done without --evidence / on a delivered row -> exit 2
+#   record               -> edits named fields; a bad pointer is refused before the write
 #   next-id              -> max num + 1
 #   vocab                -> the closed enums/fields; --json is a document; needs no master
+#   setup-git            -> installs the diff.sqlite.textconv driver; the textconv renders JSONL
 #   render/import-legacy -> gone: unknown subcommands, exit 2
-#   pointers             -> L<n>/D<n> resolve in the frozen archives; a line that names nothing = finding
+#   pointers             -> L<n>/D<n> resolve; an archive line that names nothing is a check finding
 #   --root before and after the subcommand -> both resolve (regression: subparser default clobber)
 #   the list table escapes a stored pipe, and its row still has exactly five cells
 #
@@ -33,15 +38,14 @@ TOOL="$HERE/../roadmap"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 F="$TMP/fixture"
-mkdir -p "$F"
 
 # shellcheck source=tools/tests/harness.sh
 source "$HERE/../../tests/harness.sh"
 
-# ---- fixture: the master itself - hand-authored JSONL, one record per line, every field present.
+# ---- fixture: the master, built BY THE TOOL from canonical JSONL (`import`), never written directly.
 # Region counts it encodes: open 4 (10,11,12,15), deferred 2 (16,20), done 4 (13,17,18,19).
-mkdir -p "$F/roadmap"
-cat > "$F/roadmap/items.jsonl" <<'EOF'
+mkdir -p "$F"
+"$TOOL" --root "$F" import - >/dev/null <<'EOF'
 {"key": "first-thing", "num": 10, "id": "10", "qualifier": "", "lifecycle": "open", "verified": "no", "note": "", "rank": 10, "what": "first thing", "delivered": "", "artifact": "", "pointer": "—", "date": null}
 {"key": "second-thing", "num": 11, "id": "11", "qualifier": "", "lifecycle": "partial", "verified": "no", "note": "", "rank": 20, "what": "second thing", "delivered": "the logger", "artifact": "", "pointer": "—", "date": null}
 {"key": "pipe-thing", "num": 12, "id": "12", "qualifier": "", "lifecycle": "open", "verified": "no", "note": "", "rank": 30, "what": "a|b", "delivered": "", "artifact": "", "pointer": "—", "date": null}
@@ -56,8 +60,16 @@ EOF
 
 R=("$TOOL" --root "$F")
 
-# ------------------------------------------------------------------ master sanity / stats / check
-[ -f "$F/roadmap/items.jsonl" ] && printf 'PASS  master written\n' || { printf 'FAIL  master missing\n' >&2; FAILED=1; }
+# ------------------------------------------------------------------ master sanity / import / dump
+[ -f "$F/roadmap/items.sqlite" ] && printf 'PASS  master written\n' || { printf 'FAIL  master missing\n' >&2; FAILED=1; }
+# The master is a tool-only artifact: the JSONL is only a projection.
+[ -f "$F/roadmap/items.jsonl" ] && { printf 'FAIL  a JSONL master exists (it must not)\n' >&2; FAILED=1; } || printf 'PASS  no JSONL master\n'
+
+"$TOOL" --root "$F" dump > "$TMP/d1.jsonl"
+"$TOOL" --root "$TMP/rt" import "$TMP/d1.jsonl" >/dev/null
+"$TOOL" --root "$TMP/rt" dump > "$TMP/d2.jsonl"
+check "dump/import round-trips byte for byte" "$(cat "$TMP/d1.jsonl")" "$(cat "$TMP/d2.jsonl")"
+contains "dump prints canonical JSONL" '"key": "first-thing"' "$(cat "$TMP/d1.jsonl")"
 
 run "${R[@]}" stats --json
 contains "stats is one JSON document" '"records"' "$OUT"
@@ -71,7 +83,7 @@ contains "stats counts the deferred region" "deferred=2" "$OUT"
 contains "stats counts the done region" "done=4" "$OUT"
 
 run "${R[@]}" check
-exit_is "check green on the hand-written master" 0 "$RC"
+exit_is "check green on the imported master" 0 "$RC"
 
 # ------------------------------------------------------------------ list
 run "${R[@]}" list
@@ -184,6 +196,26 @@ contains "the table escapes the stored pipe" 'a\|b' "$ROW"
 CELLS="$(printf '%s' "$ROW" | sed 's/\\|//g' | tr -cd '|' | wc -c)"
 check "the rendered row has five cells" "6" "$CELLS"
 
+# ------------------------------------------------------------------ add: the one create verb
+run "${R[@]}" add --what "a minted item" --qualifier "minted"
+exit_is "add mints an item" 0 "$RC"
+contains "add reports the next-id key" "add: 21 (key 21)" "$OUT"
+run "${R[@]}" show 21
+contains "the minted item is open" "[open]" "$OUT"
+contains "the minted item carries what" "a minted item" "$OUT"
+contains "add allocates the region's next rank" "rank=50" "$OUT"
+contains "add defaults the pointer to —" "L         : —" "$OUT"
+run "${R[@]}" list
+contains "the minted item joins the open index" "| 21 | open |" "$OUT"
+
+run "${R[@]}" add --what "collides" --rank 10
+exit_is "add refuses a rank already used in the region" 2 "$RC"
+contains "the refusal names the collision" "already used in region open" "$OUT"
+run "${R[@]}" add
+exit_is "add without --what is refused (open needs what)" 2 "$RC"
+run "${R[@]}" add --lifecycle delivered
+exit_is "add without evidence is refused (delivered needs a excerpt)" 2 "$RC"
+
 # ------------------------------------------------------------------ done
 run "${R[@]}" done 12 --evidence "twelve shipped" --artifact "patch 0009" --verified yes
 exit_is "done succeeds" 0 "$RC"
@@ -197,7 +229,7 @@ contains "done row carries the evidence" "delivered : twelve shipped" "$OUT"
 contains "done row carries the artifact" "artifact  : patch 0009" "$OUT"
 run "${R[@]}" check
 exit_is "check green after done" 0 "$RC"
-MASTER="$(cat "$F/roadmap/items.jsonl")"
+MASTER="$("$TOOL" --root "$F" dump)"
 contains "the master carries the evidence" "twelve shipped" "$MASTER"
 contains "the master carries the artifact" "patch 0009" "$MASTER"
 contains "the master carries today's date" "\"date\": \"$(date +%F)\"" "$MASTER"
@@ -212,8 +244,18 @@ run "${R[@]}" done 12 --evidence "again" --no-render
 exit_is "done --no-render is unknown (removed flag)" 2 "$RC"
 
 run "${R[@]}" next-id
-MAX="$(python3 -c 'import json,sys; print(max(json.loads(l)["num"] for l in open(sys.argv[1], encoding="utf-8") if l.strip()))' "$F/roadmap/items.jsonl")"
+MAX="$(printf '%s' "$MASTER" | python3 -c 'import json,sys; print(max(json.loads(l)["num"] for l in sys.stdin if l.strip()))')"
 check "next-id is max+1" "$(( MAX + 1 ))" "$OUT"
+
+# ------------------------------------------------------------------ record: named fields only
+run "${R[@]}" record 10 --lifecycle partial --note "in review"
+exit_is "record edits a record" 0 "$RC"
+run "${R[@]}" show 10 --fields status
+contains "record set the lifecycle" "status    : partial (in review)" "$OUT"
+run "${R[@]}" record 10
+exit_is "record with no field flag is a usage error" 2 "$RC"
+run "${R[@]}" record 10 --rank 20
+exit_is "record refuses a rank already used in the region" 2 "$RC"
 
 # ------------------------------------------------------------------ vocab
 run "${R[@]}" vocab
@@ -224,6 +266,18 @@ contains "vocab --json is one document" '"lifecycle"' "$OUT"
 contains "vocab --json carries the region map" '"region_map"' "$OUT"
 run "${R[@]}" vocab --root "$TMP"
 exit_is "vocab needs no master" 0 "$RC"
+
+# ------------------------------------------------------------------ setup-git + the textconv
+G="$TMP/gitroot"
+mkdir -p "$G" && git -C "$G" init -q
+run "$TOOL" --root "$G" setup-git
+exit_is "setup-git exits 0" 0 "$RC"
+check "setup-git installs the diff driver" \
+    "$(cd "$(dirname "$TOOL")" && pwd)/sqlite-textconv" \
+    "$(git -C "$G" config diff.sqlite.textconv)"
+run "$HERE/../sqlite-textconv" "$F/roadmap/items.sqlite"
+exit_is "the textconv runs on a database path" 0 "$RC"
+contains "the textconv prints canonical JSONL" '"key": "first-thing"' "$OUT"
 
 # ------------------------------------------------------------------ removed subcommands
 run "${R[@]}" render
@@ -252,48 +306,32 @@ printf '%s\n' "prose" "| 12 | twelve was delivered |" "| 17 | seventeen was deli
 run "${R[@]}" check --quiet
 exit_is "with the archives present check stays green" 0 "$RC"
 
-pointer() { # pointer <id> <value> - rewrite one record's pointer in the fixture master
-    python3 - "$F/roadmap/items.jsonl" "$1" "$2" <<'PY'
-import json, sys
-path, ident, value = sys.argv[1:4]
-records = []
-for line in open(path, encoding="utf-8"):
-    if not line.strip():
-        continue
-    rec = json.loads(line)
-    if str(rec.get("id")) == ident:
-        rec["pointer"] = value
-    records.append(json.dumps(rec, ensure_ascii=False))
-open(path, "w", encoding="utf-8").write("\n".join(records) + "\n")
-PY
-}
-
-pointer 12 D2
-pointer 17 D3
-run "${R[@]}" check --quiet
-exit_is "a D<n> landing on the item's own row resolves" 0 "$RC"
+run "${R[@]}" record 12 --pointer D2
+exit_is "a D<n> landing on the item's own row is recorded" 0 "$RC"
+run "${R[@]}" record 17 --pointer D3
+exit_is "a second D<n> resolves" 0 "$RC"
 run "${R[@]}" show 12
 contains "show names the archive a pointer addresses" "roadmap-done-verbatim-2026-09-30.md" "$OUT"
 
+# The tool refuses any write that would introduce a finding, so a pointer its archive cannot resolve
+# never reaches the master - the check finding is proven by moving the ARCHIVE under a fixed pointer.
 sed -i '2s/| 12 |/| 99 |/' "$ARCH/roadmap-done-verbatim-2026-09-30.md"
 run "${R[@]}" check
 exit_is "a pointer whose line names another item is a finding" 1 "$RC"
 contains "the finding is the naming one" "does not name the item" "$OUT"
 sed -i '2s/| 99 |/| 12 |/' "$ARCH/roadmap-done-verbatim-2026-09-30.md"
 
-pointer 12 D99
-run "${R[@]}" check
-exit_is "a pointer past the end of its archive is a finding" 1 "$RC"
-contains "the finding is the range one" "past the end of" "$OUT"
+run "${R[@]}" record 12 --pointer D99
+exit_is "a pointer past the end of its archive is refused before the write" 2 "$RC"
+contains "the refusal is the range one" "past the end of" "$OUT"
 
-pointer 12 X2
-run "${R[@]}" check
-exit_is "an unknown pointer prefix is a finding" 1 "$RC"
-contains "the shape finding lists both prefixes" "must be L<digits>, D<digits> or —" "$OUT"
+run "${R[@]}" record 12 --pointer X2
+exit_is "an unknown pointer prefix is refused" 2 "$RC"
+contains "the refusal lists both prefixes" "must be L<digits>, D<digits> or —" "$OUT"
 
-pointer 12 L12
-run "${R[@]}" check --quiet
+run "${R[@]}" record 12 --pointer L12
 exit_is "the repaired pointer is green again" 0 "$RC"
+run "${R[@]}" check --quiet
+exit_is "the master is green after the repair" 0 "$RC"
 
-if [ "$FAILED" = "0" ]; then echo "selftest OK"; else echo "selftest FAILED" >&2; fi
-exit "$FAILED"
+finish "selftest"

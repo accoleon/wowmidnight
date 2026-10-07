@@ -113,7 +113,7 @@ it writes. What it refuses, on both entry points:
 |slice (integration)|a target branch is in flight (a worktree, a dirty worktree, or a running stack), already integrated (`git cherry` shows nothing ahead), stale (some commits already in `bots` by patch-id — cut before a rebase of `bots`, so a replay of `git rev-list bots..<branch>` would re-apply the old lineage; a blocker when named, a warning otherwise), or unknown|
 |conf|a config key the code reads is unset in the live conf the worldserver mounts (`configs/worldserver.conf` or `configs/bots.d/bots.conf`; the `Missing name …` per-read WARN) — the scan prints the lines, never edits the file|
 |migrations|a `sql/updates/<db>/master` (or `sql/custom/<db>`) id is not newer than the newest applied row — the updater skips it *silently* and it can crash-loop the worldserver|
-|roadmap|`roadmap/items.jsonl` has a finding (or the check cannot run) — a release that cites an inconsistent index is a record defect|
+|roadmap|`roadmap/items.sqlite` has a finding (or the check cannot run) — a release that cites an inconsistent index is a record defect|
 |mount|`docker-compose.yml` does not mount `./trinitycore/sql` at `/home/circleci/project/sql`|
 
 **`bun` (2026-10-01 — it was `node`) — and `python3` for `promote`, whose gate spawns `tools/sql-migration/wow-sql-migration` — is therefore a hard prerequisite** of the *gated* verbs —

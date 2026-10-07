@@ -1,13 +1,15 @@
 ---
 name: wow-roadmap
-description: The roadmap item index — `roadmap/items.jsonl` is the single master and the only artifact. Read before listing open work, marking an item done, or recording any roadmap change.
+description: The roadmap item index — `roadmap/items.sqlite` is the single master (tool-only) and the only artifact. Read before listing open work, minting an item, marking one done, or recording any roadmap change.
 ---
 
 ### The roadmap index: one master, no rendered markdown
 
-**`roadmap/items.jsonl` is the single artifact** — there is no generated markdown anywhere, and nothing
-to hand-edit. Every view is printed on demand by `tools/roadmap/roadmap`
-(`tools/roadmap/README.md`, `docs/roadmap-format.md`).
+**`roadmap/items.sqlite` is the single artifact** — a tool-only SQLite database, with no generated
+markdown anywhere and **nothing to hand-edit**: every change goes through `tools/roadmap/roadmap`
+(`tools/roadmap/README.md`, `docs/roadmap-format.md`). Its three tables keep the record's content
+(`items`), its **number** (`numbers`) and its place in a region's **order** (`ordering`) apart; the CLI
+prints every view on demand.
 
 ```bash
 tools/roadmap/roadmap list                    # ranked actionable items (lifecycle open + partial)
@@ -15,12 +17,16 @@ tools/roadmap/roadmap list --all              # adds parked + deferred
 tools/roadmap/roadmap search lfg              # regex over key/id/what/delivered/artifact, ALL lifecycles
 tools/roadmap/roadmap ids                     # key, id, lifecycle - one line each, ~18 B a row
 tools/roadmap/roadmap show 234-first-half     # one record by key/id/number
+tools/roadmap/roadmap add --what "what is left" --qualifier "descriptor"   # mint an item (the ONLY create verb)
 tools/roadmap/roadmap done 260 --evidence "…" --artifact "patch 0253" --verified yes
 tools/roadmap/roadmap record 234 --lifecycle partial --note "in review"   # edit ONE record's fields
+tools/roadmap/roadmap record 234 --rank 135                               # re-rank within its region
 tools/roadmap/roadmap check                   # validate the master; exit 1 = findings
 tools/roadmap/roadmap next-id                 # next free item number
 tools/roadmap/roadmap stats                   # counts per region / lifecycle
 tools/roadmap/roadmap vocab                   # the closed enums, record fields and columns, as data
+tools/roadmap/roadmap dump                    # the master as canonical JSONL (the text projection)
+tools/roadmap/roadmap import file.jsonl       # rebuild the master from canonical JSONL (migration/recovery)
 ```
 
 The omp device for the same CLI is `wow_roadmap` (`read xd://wow_roadmap`).
@@ -52,13 +58,16 @@ a separate axis. Region is derived: `deferred → deferred`, `open|partial|block
 | the complete index, cheaply | `roadmap ids` (key, id, lifecycle) |
 | only some columns | `roadmap list`/`show` `--fields a,b,c` (`--brief` = the four short columns) |
 | one item in full | `roadmap show <key>` |
-| retire an item | `roadmap done <key> --evidence "verbatim excerpt"` — appends the delivery to the master, runs `check` and reports findings. `--evidence` and a date are required; `--commit` stages only `roadmap/` and is skipped while findings exist |
-| add an item | no CLI verb creates one: append a JSONL record to `roadmap/items.jsonl` with a free `key` and `rank = region max + 10` — no render step |
-| edit an existing item | `roadmap record <key> --lifecycle <l> --rank N --note "…"` (the `wow_roadmap` tool's `record`) — sets only the named fields, runs `check` and reports findings; `--commit` stages only `roadmap/` and is skipped while findings exist |
+| **add an item** | `roadmap add --what "…" [--qualifier …] [--lifecycle open] …` — the ONE create verb; it allocates `key`/`num`/`id` from `next-id` and the region's next rank, and refuses a finding. Never hand-edit the master |
+| retire an item | `roadmap done <key> --evidence "verbatim excerpt"` — appends the delivery, runs `check` and reports findings. `--evidence` and a date are required; `--commit` stages only `roadmap/` and is skipped while findings exist |
+| edit an existing item | `roadmap record <key> --lifecycle <l> --rank N --note "…"` (the `wow_roadmap` tool's `record`) — sets only the named fields, refuses a change that would introduce a finding; `--commit` stages only `roadmap/` |
 | before committing a roadmap change | `roadmap check` (exit 1 = fix it) |
 
 **Rules that bite.** `key` is the stable address; `id`/`num` may repeat across records. A terminal
-(`delivered`/`closed`/`gap`) record needs a `delivered` excerpt; a new one needs a `date` too.
+(`delivered`/`closed`/`gap`) record needs a `delivered` excerpt; a new one needs a `date` too. The master
+is **tool-only** — never edit it by hand; `dump`/`import` are the JSONL text round trip (migration and
+recovery), and `setup-git` installs the `diff.sqlite.textconv` driver so `git diff`/`git log -p` on the
+database print that JSONL.
 
 **One gate runs `check` for you.** `framework/lib/guards.mjs promotion` refuses a promote on a
 `roadmap:` blocker (a tree with no master is not gated). So before committing a roadmap change, run

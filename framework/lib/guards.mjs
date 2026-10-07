@@ -147,7 +147,7 @@ const DEFAULTS = {
   distConf: "trinitycore/src/server/worldserver/worldserver.conf.dist",
   sqlMigration: "tools/sql-migration/wow-sql-migration",
   roadmap: "tools/roadmap/roadmap",
-  roadmapMaster: "roadmap/items.jsonl",
+  roadmapMaster: "roadmap/items.sqlite",
   python: "python3",
   live: { world: "wowmidnight-worldserver", bnet: "wowmidnight-bnetserver", db: "wowmidnight-db" },
   dbUser: ["-uroot", "-ptrinitycore"],
@@ -1038,7 +1038,8 @@ export async function promotionSnapshot(runner, cfg = runner.cfg) {
   }
 
   // ---- the roadmap master (the ONE implementation is tools/roadmap) ----
-  // `roadmap/items.jsonl` is the single roadmap artifact; the class runs `tools/roadmap/roadmap check
+  // `roadmap/items.sqlite` is the single roadmap artifact (tool-only; `dump` is its text projection);
+  // the class runs `tools/roadmap/roadmap check
   // --json`, whose findings mean the master itself is inconsistent (a rank used twice, a dangling
   // depends-on, an unknown vocab term). The class is APPLICABLE only where the tool and the master both
   // exist - a guard fixture, a slice worktree or any tree without the roadmap is not gated on it - and
@@ -1241,7 +1242,7 @@ export function promotionGuards(d, cfg = DEFAULTS) {
     );
   for (const b of d.sql.blockers) blockers.push(`migrations: ${b}`);
   for (const w of d.sql.warnings) warnings.push(`migrations: ${w}`);
-  // The roadmap class: `roadmap/items.jsonl` (the master) via `tools/roadmap/roadmap check --json`.
+  // The roadmap class: `roadmap/items.sqlite` (the master) via `tools/roadmap/roadmap check --json`.
   // Its findings are blockers (a release that cites an inconsistent index is a record defect); its
   // warnings are the legacy import's undated deliveries - one line, not 210.
   if (d.roadmap.applicable) {
@@ -1443,7 +1444,7 @@ export function renderPromotion(d, guards, { diagnostics = false } = {}) {
         `  ${d.roadmap.findings.length} finding(s) in ${d.roadmap.records ?? "?"} record(s) - run \`tools/roadmap/roadmap check\`:`,
       );
       for (const f of d.roadmap.findings.slice(0, 10)) out.push(`    ${f}`);
-      out.push("    fix: edit `roadmap/items.jsonl` (the check names the field)");
+      out.push("    fix: the master is tool-only - `tools/roadmap/roadmap record <key> …` (the check names the field)");
     }
 
     out.push("", "=== live stack ===");

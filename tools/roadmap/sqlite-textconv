@@ -1,0 +1,8 @@
+#!/bin/sh
+# git textconv for the roadmap master (roadmap/items.sqlite).
+#
+# Renders the committed database blob as the canonical JSONL that `roadmap dump` prints, so
+# `git diff` / `git log -p` on the master stay human-reviewable even though the file is binary.
+# Installed by `tools/roadmap/roadmap setup-git` as the `diff.sqlite.textconv` driver, which
+# `.gitattributes` points the master at. Reads only: the master is written by the tool, never by hand.
+exec "$(dirname "$0")/roadmap" dump --db "$1"

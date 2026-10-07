@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 """roadmap - the ONE implementation of this repo's roadmap item rules.
 
-``roadmap/items.jsonl`` is the roadmap's only artifact: one JSON record per item, the master every view
-reads and the only file the two mutations (``done``, ``record``) edit. The CLI prints views of the master.
+``roadmap/items.sqlite`` is the roadmap's master: a three-table database - ``items`` (the record's
+content), ``numbers`` (the item number) and ``ordering`` (the per-region ``rank``) - so a number and a
+place in the order are not entangled in one line, and the region's order is a query. The CLI prints views
+of the master; the mutations are ``add``, ``done`` and ``record``. ``dump`` prints the canonical JSONL
+(the pre-migration file format) and ``import`` reads it back, so the master stays diffable through
+``tools/roadmap/sqlite-textconv`` (the ``diff.sqlite.textconv`` driver ``setup-git`` installs).
 
 Vocabulary (closed sets - see docs/roadmap-format.md):
 
@@ -19,10 +23,17 @@ Commands:
   search    every record whose key/id/what/delivered/artifact matches a regex, across ALL regions
   show      one record, all fields (or --fields a,b; no cell cap unless --width is given)
   ids       one line per record: key, id, lifecycle - the cheapest complete index
+  add       mint a new item (the one create verb): --num (default next-id), --qualifier, --lifecycle
+            (default open), --verified, --note, --what, --evidence, --artifact, --rank (default region
+            max + 10), --date (default today), --pointer (default —); refuses a record that would
+            introduce new findings
   done      mark a record delivered in the master
-  record    update ONE existing record by key/id without hand-editing the jsonl (--lifecycle,
+  record    update ONE existing record by key/id without hand-editing the master (--lifecycle,
             --verified, --note/--clear-note, --evidence/--append-evidence/--clear-evidence,
             --qualifier, --what, --artifact, --pointer, --rank, --date); --commit commits
+  import    replace the master from a canonical JSONL stream (migration / recovery)
+  dump      the master as canonical JSONL (the pre-migration format; also the git textconv)
+  setup-git install the `diff.sqlite.textconv` git driver so the master diffs as JSONL
   check     validate the master (exit 1 on findings)
   next-id   the next free item number
   stats     counts per region/lifecycle
@@ -59,13 +70,14 @@ import json
 import os
 import re
 import signal
+import sqlite3
 import subprocess
 import sys
 from datetime import date as _date
 
 PROG = "roadmap"
 
-MASTER_REL = "roadmap/items.jsonl"
+MASTER_REL = "roadmap/items.sqlite"
 
 LIFECYCLES = ("open", "partial", "blocked", "parked", "deferred", "delivered", "closed", "gap")
 VERIFIED = ("yes", "no", "n/a")
@@ -102,10 +114,48 @@ REGION_ORDER = {"open": 0, "deferred": 1, "done": 2}
 FIELDS = ("key", "num", "id", "qualifier", "lifecycle", "verified", "note", "rank",
           "what", "delivered", "artifact", "pointer", "date")
 
+# The master's schema. The three tables keep the record's content, its number and its region order
+# apart; the `records` view rejoins them, so `load_master` hands every other function the same flat
+# record the JSONL master did and no view changes. The engine enforces what `check` used to only
+# report: a closed `lifecycle`/`verified`, a unique `key`, and a unique `rank` within a region.
+SCHEMA_STATEMENTS = (
+    "PRAGMA user_version = 1",
+    "DROP VIEW IF EXISTS records",
+    "DROP TABLE IF EXISTS ordering",
+    "DROP TABLE IF EXISTS numbers",
+    "DROP TABLE IF EXISTS items",
+    "CREATE TABLE items ("
+    " key TEXT PRIMARY KEY,"
+    " id TEXT NOT NULL,"
+    " qualifier TEXT NOT NULL DEFAULT '',"
+    " lifecycle TEXT NOT NULL CHECK (lifecycle IN"
+    " ('open','partial','blocked','parked','deferred','delivered','closed','gap')),"
+    " verified TEXT NOT NULL CHECK (verified IN ('yes','no','n/a')),"
+    " note TEXT NOT NULL DEFAULT '',"
+    " what TEXT NOT NULL DEFAULT '',"
+    " delivered TEXT NOT NULL DEFAULT '',"
+    " artifact TEXT NOT NULL DEFAULT '',"
+    " pointer TEXT NOT NULL DEFAULT '',"
+    " date TEXT)",
+    "CREATE TABLE numbers ("
+    " key TEXT PRIMARY KEY REFERENCES items(key) ON DELETE CASCADE,"
+    " num INTEGER)",
+    "CREATE TABLE ordering ("
+    " key TEXT PRIMARY KEY REFERENCES items(key) ON DELETE CASCADE,"
+    " region TEXT NOT NULL CHECK (region IN ('open','deferred','done')),"
+    " rank INTEGER NOT NULL,"
+    " UNIQUE (region, rank))",
+    "CREATE VIEW records AS"
+    " SELECT i.key, n.num, i.id, i.qualifier, i.lifecycle, i.verified, i.note,"
+    " o.rank, o.region, i.what, i.delivered, i.artifact, i.pointer, i.date"
+    " FROM items i JOIN numbers n ON n.key = i.key JOIN ordering o ON o.key = i.key",
+)
+
 EXIT_OK, EXIT_FINDINGS, EXIT_USAGE = 0, 1, 2
 
 _json = False
 _root = "."
+_master_file = None   # `--db`: read this database instead of <root>/roadmap/items.sqlite
 
 
 class UsageError(Exception):
@@ -281,31 +331,25 @@ def master_path(root):
     return os.path.join(root, MASTER_REL)
 
 
-def load_master(root):
-    path = master_path(root)
+def db_path(root):
+    """The master database: `--db` if given, else <root>/roadmap/items.sqlite."""
+    return _master_file or master_path(root)
+
+
+def connect_db(path):
     if not os.path.exists(path):
-        die_usage(f"master not found: {MASTER_REL} (restore it from git history)")
-    records = []
-    with open(path, "r", encoding="utf-8") as fh:
-        for n, line in enumerate(fh, 1):
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                rec = json.loads(line)
-            except json.JSONDecodeError as exc:
-                raise UsageError(f"{MASTER_REL}:{n}: not JSON ({exc})")
-            for f in FIELDS:
-                rec.setdefault(f, "" if f not in ("num", "rank", "date") else None)
-            if not rec.get("key"):
-                rec["key"] = slugify(rec["id"])
-            records.append(rec)
-    return records
+        die_usage(f"master not found: {MASTER_REL} "
+                  f"(rebuild it with `roadmap import <file>`, or restore it from git history)")
+    con = sqlite3.connect(path)
+    con.row_factory = sqlite3.Row
+    con.execute("PRAGMA foreign_keys = ON")
+    con.execute("PRAGMA journal_mode = DELETE")   # no -wal/-shm sidecar files to commit
+    return con
 
 
-def dump_master(root, records):
-    path = master_path(root)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
+def canonical_records(records):
+    """The one normalization both the database writer and `dump` use: keys assigned, rows sorted by
+    (region, rank, num) exactly as the JSONL master was."""
     recs = sorted(records, key=lambda r: (REGION_ORDER[region_of(r)], r["rank"],
                                              r["num"] if r["num"] is not None else 0))
     used = {r["key"] for r in recs if r.get("key")}
@@ -318,10 +362,130 @@ def dump_master(root, records):
                 key = f"{base}-{n}"
             rec["key"] = key
             used.add(key)
-    with open(path, "w", encoding="utf-8") as fh:
-        for rec in recs:
-            fh.write(json.dumps({k: rec.get(k) for k in FIELDS}, ensure_ascii=False, sort_keys=False) + "\n")
+    return recs
+
+
+def jsonl_text(records):
+    """The canonical JSONL: one record per line in `FIELDS` order - byte-for-byte the format the master
+    used before the SQLite migration, so `dump` is the round trip and the git textconv."""
+    lines = [json.dumps({k: rec.get(k) for k in FIELDS}, ensure_ascii=False, sort_keys=False)
+             for rec in canonical_records(records)]
+    return ("\n".join(lines) + "\n") if lines else ""
+
+
+def parse_jsonl(text, where=MASTER_REL):
+    """JSONL -> records, the reader `import` and the (removed) JSONL master shared: one record per
+    non-empty line, every field defaulted."""
+    records = []
+    for n, line in enumerate(text.splitlines(), 1):
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            rec = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise UsageError(f"{where}:{n}: not JSON ({exc})")
+        for f in FIELDS:
+            rec.setdefault(f, "" if f not in ("num", "rank", "date") else None)
+        if not rec.get("key"):
+            rec["key"] = slugify(rec["id"])
+        records.append(rec)
+    return records
+
+
+def insert_records(con, recs):
+    """One transaction's worth of row inserts - the whole master is rewritten on every save (291 rows,
+    sub-millisecond), so a mutation can never leave the three tables disagreeing."""
+    for rec in recs:
+        con.execute(
+            "INSERT INTO items (key,id,qualifier,lifecycle,verified,note,what,delivered,artifact,pointer,date)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            (rec["key"], rec["id"], rec.get("qualifier") or "", rec["lifecycle"], rec["verified"],
+             rec.get("note") or "", rec.get("what") or "", rec.get("delivered") or "",
+             rec.get("artifact") or "", rec.get("pointer") or "", rec.get("date")))
+        con.execute("INSERT INTO numbers (key,num) VALUES (?,?)", (rec["key"], rec.get("num")))
+        con.execute("INSERT INTO ordering (key,region,rank) VALUES (?,?,?)",
+                    (rec["key"], region_of(rec), int(rec["rank"])))
+
+
+def load_master(root):
+    """The master's records as the flat dict every view prints. `_region` is the denormalized
+    `ordering.region`, carried only for `check` to compare against the lifecycle."""
+    con = connect_db(db_path(root))
+    try:
+        version = con.execute("PRAGMA user_version").fetchone()[0]
+        if version != 1:
+            die_usage(f"{MASTER_REL}: schema version {version}, expected 1 "
+                      f"(rebuild it with `roadmap import <file>`)")
+        rows = con.execute(
+            "SELECT i.key, n.num, i.id, i.qualifier, i.lifecycle, i.verified, i.note,"
+            " o.rank, o.region AS _region, i.what, i.delivered, i.artifact, i.pointer, i.date"
+            " FROM items i JOIN numbers n ON n.key = i.key JOIN ordering o ON o.key = i.key").fetchall()
+    except sqlite3.DatabaseError as exc:
+        die_usage(f"{MASTER_REL}: not a readable roadmap database ({exc})")
+    finally:
+        con.close()
+    records = []
+    for row in rows:
+        rec = dict(row)
+        for f in FIELDS:
+            rec.setdefault(f, "" if f not in ("num", "rank", "date") else None)
+        records.append(rec)
+    return records
+
+
+def save_master(root, records):
+    """Rewrite the three tables from `records` in one transaction. Constraint violations (a duplicate
+    key or a rank already used in a region) surface as a usage error, never a half-written master."""
+    recs = canonical_records(records)
+    con = connect_db(db_path(root))
+    try:
+        with con:
+            con.execute("DELETE FROM ordering")
+            con.execute("DELETE FROM numbers")
+            con.execute("DELETE FROM items")
+            insert_records(con, recs)
+    except sqlite3.IntegrityError as exc:
+        raise UsageError(f"refusing an inconsistent master: {exc}")
+    finally:
+        con.close()
+    return master_path(root)
+
+
+def create_master(root, records):
+    """`import`: rebuild the database from scratch (the schema drops and recreates every table)."""
+    recs = canonical_records(records)
+    path = master_path(root)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    con = sqlite3.connect(path)
+    con.execute("PRAGMA journal_mode = DELETE")
+    try:
+        with con:
+            for stmt in SCHEMA_STATEMENTS:
+                con.execute(stmt)
+            insert_records(con, recs)
+        con.execute("VACUUM")
+    except sqlite3.DatabaseError as exc:
+        raise UsageError(f"cannot write {MASTER_REL}: {exc}")
+    finally:
+        con.close()
     return path
+
+
+def db_region_findings(root):
+    """A hand-edited `ordering.region` that disagrees with its item's lifecycle: unreachable through
+    the CLI (every save recomputes it), so it is a check-time warning about the database itself."""
+    con = connect_db(db_path(root))
+    try:
+        rows = con.execute("SELECT o.key, o.region, i.lifecycle"
+                           " FROM ordering o JOIN items i ON i.key = o.key").fetchall()
+    except sqlite3.DatabaseError as exc:
+        die_usage(f"{MASTER_REL}: {exc}")
+    finally:
+        con.close()
+    return [f"key {key}: stored region {reg!r} disagrees with lifecycle {lc!r}"
+            for key, reg, lc in rows
+            if lc in LIFECYCLES and reg != region_of({"lifecycle": lc})]
 
 
 # ---------------------------------------------------------------- cells
@@ -619,7 +783,7 @@ def cmd_done(args):
     rec["rank"] = (max(done_ranks) + 10) if done_ranks else 10
     if args.note:
         rec["note"] = args.note
-    dump_master(_root, records)
+    save_master(_root, records)
     say(f"done: {rec['id']} -> delivered ({when}); master written to {MASTER_REL}")
     findings, _warnings = check_records(records)
     commit = None
@@ -715,7 +879,7 @@ def cmd_record(args):
     if new_findings:
         die_usage("refusing a master with new findings:\n  - " + "\n  - ".join(new_findings))
 
-    dump_master(_root, records)
+    save_master(_root, records)
     summary = ", ".join(f"{f}={one_line(v, 40) if isinstance(v, str) else v}"
                         for f, v in changes.items())
     say(f"record: {rec['id']} ({key_of(rec)}) <- {summary}")
@@ -734,6 +898,7 @@ def cmd_record(args):
 def cmd_check(args):
     records = load_master(_root)
     findings, warnings = check_records(records, load_archives(_root))
+    findings = db_region_findings(_root) + findings
     if args.json:
         print(json.dumps({"ok": not findings, "records": len(records), "findings": findings, "warnings": warnings},
                          ensure_ascii=False, indent=2))
@@ -828,6 +993,103 @@ def cmd_vocab(args):
     return EXIT_OK
 
 
+def next_rank(records, lifecycle):
+    """The next free rank in the region a lifecycle names: max + 10, or 10 for an empty region."""
+    region = region_of({"lifecycle": lifecycle})
+    ranks = [r["rank"] for r in records
+             if region_of(r) == region and isinstance(r.get("rank"), int)]
+    return (max(ranks) + 10) if ranks else 10
+
+
+def cmd_add(args):
+    """`add` - the one create verb. Allocates key/num/id from `next-id` (or `--num`), the region's next
+    rank when `--rank` is omitted, defaults `pointer` to — and `date` to today, and refuses - before
+    the master is written - a record that would introduce new `check` findings."""
+    records = load_master(_root)
+    lifecycle = args.lifecycle or "open"
+    nums = [r["num"] for r in records if isinstance(r.get("num"), int)]
+    num = args.num if args.num is not None else ((max(nums) + 1) if nums else 1)
+    key = str(num)
+    if any(key_of(r) == key for r in records):
+        die_usage(f"key {key!r} already exists; choose a free --num")
+    if args.rank is not None and args.rank < 0:
+        die_usage("--rank must be >= 0")
+    if args.date is not None and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", args.date):
+        die_usage("--date must be YYYY-MM-DD")
+    rank = args.rank if args.rank is not None else next_rank(records, lifecycle)
+    rec = {
+        "key": key, "num": num, "id": str(num), "qualifier": (args.qualifier or "").strip(),
+        "lifecycle": lifecycle, "verified": args.verified or "n/a", "note": (args.note or "").strip(),
+        "rank": rank, "what": (args.what or "").strip(), "delivered": (args.evidence or "").strip(),
+        "artifact": (args.artifact or "").strip(), "pointer": (args.pointer or "—").strip(),
+        "date": args.date or _date.today().isoformat(),
+    }
+    for f, v in rec.items():
+        if isinstance(v, str) and "\n" in v:
+            die_usage(f"--{f} must be a single line")
+    archives = load_archives(_root)
+    baseline = set(check_records(records, archives)[0])
+    records.append(rec)
+    new_findings = [f for f in check_records(records, archives)[0] if f not in baseline]
+    if new_findings:
+        die_usage("refusing a master with new findings:\n  - " + "\n  - ".join(new_findings))
+    save_master(_root, records)
+    say(f"add: {rec['id']} (key {key}) [{lifecycle}] rank={rank} -> {MASTER_REL}")
+    commit = None
+    if args.commit:
+        commit = commit_roadmap(_root, f"roadmap: add {rec['id']} ({one_line(rec['what'] or rec['id'])})")
+        say(commit)
+    if args.json:
+        print(json.dumps({"ok": True, "item": json_all(rec), "key": key, "region": region_of(rec),
+                          "commit": commit}, ensure_ascii=False, indent=2))
+    return EXIT_OK
+
+
+def cmd_import(args):
+    """`import` - replace the master from a canonical JSONL stream (the migration path, and how the
+    fixture and a recovery rebuild the database). Findings are refused: the schema, not `check`, is
+    what guarantees them once imported."""
+    src = args.source
+    if src in (None, "-"):
+        text, where = sys.stdin.read(), "<stdin>"
+    else:
+        try:
+            with open(src, encoding="utf-8") as fh:
+                text = fh.read()
+        except OSError as exc:
+            die_usage(f"cannot read {src}: {exc}")
+        where = src
+    records = parse_jsonl(text, where)
+    if not records:
+        die_usage(f"{where}: no records")
+    findings, _warnings = check_records(records, load_archives(_root))
+    if findings:
+        die_usage("refusing to import a master with findings:\n  - " + "\n  - ".join(findings))
+    create_master(_root, records)
+    say(f"import: {len(records)} record(s) from {where} -> {MASTER_REL}")
+    if args.json:
+        print(json.dumps({"ok": True, "records": len(records), "master": MASTER_REL}, indent=2))
+    return EXIT_OK
+
+
+def cmd_dump(args):
+    """`dump` - the master as canonical JSONL. `--db` lets the git textconv read a blob directly."""
+    sys.stdout.write(jsonl_text(load_master(_root)))
+    return EXIT_OK
+
+
+def cmd_setup_git(args):
+    """`setup-git` - install the diff driver that renders `roadmap/items.sqlite` as the JSONL `dump`
+    prints, so `git diff` / `git log -p` stay reviewable after the binary master."""
+    textconv = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sqlite-textconv")
+    proc = _git(_root, "config", "diff.sqlite.textconv", textconv)
+    if proc.returncode != 0:
+        die_usage(f"git config failed: {proc.stderr.strip() or proc.stdout.strip()}")
+    say(f"git diff driver set: diff.sqlite.textconv -> {textconv}")
+    say("`git diff` / `git log -p` on the master now print the canonical JSONL")
+    return EXIT_OK
+
+
 # ---------------------------------------------------------------- main
 
 def build_parser():
@@ -836,6 +1098,7 @@ def build_parser():
     # the caller already gave before the subcommand (argparse would otherwise clobber it to the default).
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--root", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
+    common.add_argument("--db", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
     common.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
     # Which rows: shared by list / search / ids.
     select = argparse.ArgumentParser(add_help=False)
@@ -853,6 +1116,8 @@ def build_parser():
     brief = argparse.ArgumentParser(add_help=False)
     brief.add_argument("--brief", action="store_true", help="short columns: " + ",".join(BRIEF_COLUMNS))
     p.add_argument("--root", default=None, help="repo root (default: $ROADMAP_ROOT or cwd)")
+    p.add_argument("--db", default=None,
+                   help="read this database instead of <root>/roadmap/items.sqlite (for `dump`/textconv)")
     p.add_argument("--json", action="store_true", help="machine-readable output")
     sub = p.add_subparsers(dest="cmd", required=True)
 
@@ -871,6 +1136,22 @@ def build_parser():
     s = sub.add_parser("show", parents=[common, display], help="one record, all fields")
     s.add_argument("key", help="item id, slug, or number")
     s.set_defaults(fn=cmd_show)
+
+    s = sub.add_parser("add", parents=[common], help="mint a new item (the one create verb)")
+    s.add_argument("--num", type=int, help="the item number (default: next-id)")
+    s.add_argument("--qualifier", help="the parenthetical part of the id ('' for none)")
+    s.add_argument("--lifecycle", choices=list(LIFECYCLES), help="the lifecycle (default: open)")
+    s.add_argument("--verified", choices=list(VERIFIED), help="the verified axis (default: n/a)")
+    s.add_argument("--note", help="short status qualifier")
+    s.add_argument("--what", help="what is left to do (required for a non-terminal lifecycle)")
+    s.add_argument("--evidence", help="verbatim excerpt of what shipped (sets `delivered`)")
+    s.add_argument("--artifact", help="what carries it")
+    s.add_argument("--pointer", help="L<n> / D<n> / — (default: —)")
+    s.add_argument("--rank", type=int, help="the rank within the region (default: region max + 10)")
+    s.add_argument("--date", help="YYYY-MM-DD (default: today)")
+    s.add_argument("--commit", action="store_true",
+                   help="commit roadmap/ (pathspec; no-op when unchanged)")
+    s.set_defaults(fn=cmd_add)
 
     s = sub.add_parser("done", parents=[common], help="mark an item delivered in the master")
     s.add_argument("key")
@@ -904,6 +1185,19 @@ def build_parser():
                    help="commit roadmap/ (pathspec; no-op when unchanged)")
     s.set_defaults(fn=cmd_record)
 
+    s = sub.add_parser("import", parents=[common],
+                       help="replace the master from a canonical JSONL stream (migration/recovery)")
+    s.add_argument("source", nargs="?", default="-", help="JSONL file, or - for stdin (default)")
+    s.set_defaults(fn=cmd_import)
+
+    s = sub.add_parser("dump", parents=[common],
+                       help="the master as canonical JSONL (the pre-migration format; the git textconv)")
+    s.set_defaults(fn=cmd_dump)
+
+    s = sub.add_parser("setup-git", parents=[common],
+                       help="install the diff.sqlite.textconv git driver (readable master diffs)")
+    s.set_defaults(fn=cmd_setup_git)
+
     s = sub.add_parser("check", parents=[common], help="validate the master")
     s.add_argument("--quiet", action="store_true", help="suppress the warning block (findings still print)")
     s.set_defaults(fn=cmd_check)
@@ -922,7 +1216,7 @@ def build_parser():
 
 
 def main(argv=None):
-    global _json, _root
+    global _json, _root, _master_file
     try:
         signal.signal(signal.SIGPIPE, signal.SIG_DFL)
     except (AttributeError, ValueError):  # no SIGPIPE on some platforms
@@ -931,6 +1225,8 @@ def main(argv=None):
     _json = bool(getattr(args, "json", False))
     root = getattr(args, "root", None) or os.environ.get("ROADMAP_ROOT") or os.getcwd()
     _root = os.path.abspath(root)
+    db = getattr(args, "db", None)
+    _master_file = os.path.abspath(db) if db else None
     try:
         return args.fn(args)
     except UsageError as exc:

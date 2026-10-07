@@ -1,8 +1,13 @@
 # tools/roadmap — the roadmap item index
 
-One master, one implementation. The **vocabulary** (record fields, the `lifecycle` and `verified` enums,
-the per-region table columns) is `roadmap vocab`; [`docs/roadmap-format.md`](../../docs/roadmap-format.md)
-is the rationale (the pointer scheme, the legacy-status mapping, the gates).
+One master, one implementation, **one mutation path**. The master is `roadmap/items.sqlite`, a
+three-table SQLite database — `items` (the record's content), `numbers` (the item number) and
+`ordering` (the per-region `rank`) — so a number and a place in the order are not entangled in a line.
+It is a **tool-only artifact: never hand-edited**; every change goes through the CLI (`add`, `record`,
+`done`), which refuses any write that would introduce a `check` finding. The **vocabulary** (record
+fields, the `lifecycle` and `verified` enums, the per-region table columns) is `roadmap vocab`;
+[`docs/roadmap-format.md`](../../docs/roadmap-format.md) is the rationale (the pointer scheme, the
+legacy-status mapping, the gates).
 
 ```bash
 tools/roadmap/roadmap list                 # the ranked actionable items (open + partial)
@@ -13,16 +18,22 @@ tools/roadmap/roadmap search lfg           # regex over key/id/what/delivered/ar
 tools/roadmap/roadmap ids                  # key, id, lifecycle - one line each; the cheapest complete index
 tools/roadmap/roadmap show 234-first-half  # one record by key (id or number also work)
 tools/roadmap/roadmap show 234 --fields what,delivered
+tools/roadmap/roadmap add --what "what is left" --qualifier "descriptor"   # mint an item (the one create verb)
 tools/roadmap/roadmap done 260 --evidence "…" --artifact "patch 0253"
 tools/roadmap/roadmap record 234 --lifecycle partial --note "in review"  # edit ONE record's fields
+tools/roadmap/roadmap record 234 --rank 135                              # re-rank within the region
 tools/roadmap/roadmap check                # validate the master
 tools/roadmap/roadmap next-id              # the next free item number
 tools/roadmap/roadmap stats                # counts per region/lifecycle
 tools/roadmap/roadmap vocab                # the closed enums, record fields and table columns, as data
+tools/roadmap/roadmap dump                 # the master as canonical JSONL (the pre-migration text)
+tools/roadmap/roadmap import file.jsonl    # rebuild the master from canonical JSONL (migration/recovery)
+tools/roadmap/roadmap setup-git            # install the git driver that diffs the master as JSONL
 ```
 
 `--root <dir>` (or `$ROADMAP_ROOT`) selects the repo root; the default is the current directory. The
-flag is accepted before or after the subcommand.
+flag is accepted before or after the subcommand. `--db <path>` reads that database instead of
+`<root>/roadmap/items.sqlite` (for `dump` / the textconv).
 
 ## Reading output: `--fields`, `--brief`, `--width`, `--json`
 
@@ -43,9 +54,31 @@ only ranks and filters does not carry them. A bad field name, a negative `--widt
 `search` regex are usage errors (exit 2) that print nothing above the message.
 
 `search <regex>` matches `key`/`id`/`what`/`delivered`/`artifact` case-insensitively across **all**
-regions, so a delivered item is findable without dumping `items.jsonl`; its table is the open-index
+regions, so a delivered item is findable without dumping the master; its table is the open-index
 shape, so a done row's `what is left` cell is `—`. `ids` is one `key`, `id`, `lifecycle` line per record
 (~18 B a row) for callers that need the complete index and nothing else.
+
+## Adding and editing
+
+`add` is the **only create verb**: it takes `--num` (default `next-id`), `--qualifier`, `--lifecycle`
+(default `open`), `--verified`, `--note`, `--what`, `--evidence`, `--artifact`, `--pointer` (default `—`)
+and `--date` (default today), allocates the region's next free rank (`max + 10`) when `--rank` is
+omitted, and refuses — before the master is written — any record that would introduce a finding.
+`record <key>` sets only the named fields of one record; `done <key>` retires one. Both refuse a
+change that would introduce a new finding (a rank already used in the region, a bad pointer, a
+terminal lifecycle with no `delivered` excerpt).
+
+## The text form: `dump` / `import`, and reviewing the binary master
+
+The master is binary, so none of it is hand-editable. `dump` prints the **canonical JSONL** (one record
+per line, sorted by region/rank) — the exact text format the master used before it became a database —
+and `import` reads that text back, which is how the one-time migration built the database, how the
+fixtures are built, and how to recover. `import` refuses a stream with findings.
+
+To make `git diff` / `git log -p` on the master readable, `setup-git` installs a `diff.sqlite.textconv`
+driver pointing at `tools/roadmap/sqlite-textconv` (which runs `dump --db`), and `.gitattributes` routes
+`roadmap/items.sqlite` through it. Without the driver git shows "Binary files differ"; it never attempts
+a text merge.
 
 ## The `L` cell: `L<n>` / `D<n>`
 
@@ -61,9 +94,10 @@ fixtures) checks the token's shape only.
 
 | path | role |
 |---|---|
-| `roadmap/items.jsonl` | the master — the only artifact, and the only thing to edit |
-| `roadmap/migration-report.md` | the frozen one-time seed report (the provenance of the master's records); no longer regenerable |
-| `tools/roadmap/roadmap` | this CLI (Python 3, stdlib only) |
+| `roadmap/items.sqlite` | the master — the only artifact, tool-only (never hand-edit) |
+| `roadmap/migration-report.md` | the frozen one-time seed report (the provenance of the master's records) |
+| `tools/roadmap/roadmap` | this CLI (Python 3, stdlib only — `sqlite3` is stdlib) |
+| `tools/roadmap/sqlite-textconv` | the git textconv that renders the master as canonical JSONL |
 | `tools/roadmap/tests/selftest.sh` | the contract, offline (no docker, no network) |
 
 ## Where `check` runs by itself

@@ -1,0 +1,5 @@
+# The roadmap master is a SQLite database, never a text file: `-text` keeps git from munging bytes and
+# `diff=sqlite` routes it through the `diff.sqlite.textconv` driver (tools/roadmap/sqlite-textconv,
+# installed by `tools/roadmap/roadmap setup-git`) so `git diff`/`git log -p` print the canonical JSONL.
+# Without the driver git shows "Binary files differ"; a merge is never attempted.
+roadmap/items.sqlite binary diff=sqlite

@@ -11,14 +11,20 @@ the legacy-status mapping, and the gates.
 
 | surface | what it is |
 |---|---|
-| `roadmap/items.jsonl` | **the master** — one JSON record per line; the only artifact, and the only thing to edit |
+| `roadmap/items.sqlite` | **the master** — a tool-only SQLite database (`items` content, `numbers`, `ordering`); the only artifact, and never hand-edited |
 | `tools/roadmap/roadmap` | the one implementation every other surface shells out to |
 | `wow_roadmap` (`.omp/tools/wow_roadmap.ts`) | the **model's** path: compact, token-priced (`list` defaults to `--brief`, `show <id>` pulls one record) |
 | `/roadmap` (`.omp/extensions/roadmap.ts`) | the **human's** path: prints the tables into the transcript, and a `context` hook strips them from every provider request (zero model tokens) |
 
-The master is the only artifact: the CLI's `list` / `search` / `show` / `ids` / `stats` print the tables on
-demand, and there is nothing to render. The index markdown files were removed 2026-10-04; their
-hand-written intros are archived in `docs/history/roadmap-index-intros-2026-10-04.md`.
+The master is the only artifact and it is **tool-only**: the CLI's `list` / `search` / `show` / `ids` /
+`stats` print the tables on demand, and every change goes through the CLI (`add`, `record`, `done`) —
+nothing hand-edits the database, and each mutation refuses a change that would introduce a finding. The
+database's three tables keep the record's content, its **number** (`numbers`) and its place in a
+region's **order** (`ordering`, `UNIQUE(region, rank)`) apart, so re-ranking touches neither the record
+nor its number and the engine enforces what was once only checked. `roadmap dump` prints the canonical
+JSONL (the pre-migration format, and the git textconv's text); `roadmap import` reads it back (the
+migration and recovery path). The index markdown files were removed 2026-10-04; their hand-written
+intros are archived in `docs/history/roadmap-index-intros-2026-10-04.md`.
 
 ## The record, and where the addressing bites
 
@@ -74,12 +80,14 @@ ordered by `rank` (and `roadmap list` prints the same five columns, ranked).
 ## Reading and mutating
 
 `list`/`search`/`ids`/`show` and their output controls (`--fields`, `--brief`, `--width`/`--full`,
-`--limit`, `--json` compact projection) are the README's. The two mutations carry rules worth stating:
-`done` requires `--evidence` (a verbatim excerpt) and a date, and removes the row from the open index in
-the same operation — there is no tombstone and no second place to forget; `record` changes only the named
-fields and is refused **before** the master is written if the change would introduce new `check` findings.
-`done --commit` / `record --commit` `git add` exactly `roadmap/` (a pathspec, so a concurrent agent's staged
-edits can never be swept in), and skip the commit while the master has findings.
+`--limit`, `--json` compact projection) are the README's. The mutations carry rules worth stating:
+`add` is the **only** create verb (it allocates `key`/`num`/`id` from `next-id` and the region's next
+rank, defaults `pointer` to `—` and `date` to today); `done` requires `--evidence` (a verbatim excerpt)
+and a date and removes the row from the open index in the same operation — there is no tombstone and no
+second place to forget; `record` changes only the named fields. All three refuse **before** the master
+is written if the change would introduce new `check` findings. `add --commit` / `done --commit` /
+`record --commit` `git add` exactly `roadmap/` (a pathspec, so a concurrent agent's staged edits can
+never be swept in), and skip the commit while the master has findings.
 
 ## Checking
 
@@ -93,5 +101,5 @@ a field; a terminal record with no `delivered` excerpt, or a bad `date`; an open
 `warnings`). One gate runs it against the same document: **`framework/lib/guards.mjs promotion`** (a
 `roadmap:` blocker refuses a promote; an unparseable document *while the master and the tool are present*
 fails closed — a gate that did not run must not look like one that passed; a tree without
-`roadmap/items.jsonl` is not gated, so the fixtures and slice worktrees are unaffected). The pre-commit
+`roadmap/items.sqlite` is not gated, so the fixtures and slice worktrees are unaffected). The pre-commit
 hook `.omp/hooks/pre/roadmap-drift.ts` was removed with the generated regions on 2026-10-04.

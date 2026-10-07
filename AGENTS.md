@@ -13,9 +13,9 @@ detail lives. The long-form version it replaced is verbatim in
 
 | need | read |
 |---|---|
-| open work + the decisions waiting on you | `roadmap list` (the `wow_roadmap` device) — the master is `roadmap/items.jsonl` |
+|open work + the decisions waiting on you|`roadmap list` (the `wow_roadmap` device) — the master is `roadmap/items.sqlite` (tool-only; `roadmap dump` is its JSONL)|
 | delivered items (same item numbers) | `roadmap search <re>` / `roadmap show <id>` |
-| the roadmap master, its vocabulary and the one `roadmap` CLI | [`docs/roadmap-format.md`](docs/roadmap-format.md), `roadmap/items.jsonl`, `tools/roadmap/` |
+|the roadmap master, its vocabulary and the one `roadmap` CLI|[`docs/roadmap-format.md`](docs/roadmap-format.md), `roadmap/items.sqlite` (tool-only), `tools/roadmap/`|
 | how a decision was reached — narrative, measurements, verbatim answers | [`docs/history/`](docs/history/) |
 | build/run/verify, GM console | [`docs/operations.md`](docs/operations.md) |
 | the decision-digest format (user preference) | [`docs/decision-digest.md`](docs/decision-digest.md) |

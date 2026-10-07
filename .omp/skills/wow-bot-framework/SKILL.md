@@ -18,7 +18,7 @@ the branch only — it used to leave the teardown's logs in `stacks/<name>-logs-
 was integrated and torn down - no slice runs (only the live stack has containers). `stacks/db-template`
 re-snapshotted 2026-09-28 after the master pull (`REVISION`; prior `e0574a5767`, 183 patches).
 
-Open work: `roadmap list` (master `roadmap/items.jsonl`); delivered: `roadmap search`/`show` (same item numbers);
+Open work: `roadmap list` (master `roadmap/items.sqlite`, tool-only); delivered: `roadmap search`/`show` (same item numbers);
 evidence: `docs/history/`. If a patch number and a roadmap item disagree, the roadmap master owns the
 *item*, `framework/patch-map.tsv` (or the `bots` log) the *patch*.
 

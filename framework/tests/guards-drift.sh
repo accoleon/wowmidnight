@@ -102,7 +102,7 @@ echo "--- 5. the roadmap class (tools/roadmap/roadmap check --json) ---"
 # Section 1 ran without a master and asserted drift was the ONLY blocker: that is the class's
 # not-applicable arm (a tree with no roadmap is not gated). Now give it one.
 mkdir -p "$ROOT/tools/roadmap" "$ROOT/roadmap"
-printf '{}\n' > "$ROOT/roadmap/items.jsonl"
+: > "$ROOT/roadmap/items.sqlite"
 cat > "$ROOT/tools/roadmap/roadmap" <<'STUB'
 #!/usr/bin/env python3
 import json

@@ -34,12 +34,16 @@ const COMMANDS: Record<string, true> = {
   search: true,
   ids: true,
   show: true,
+  add: true,
   done: true,
   record: true,
+  import: true,
+  dump: true,
   check: true,
   "next-id": true,
   stats: true,
   vocab: true,
+  "setup-git": true,
 };
 
 export default function roadmapExtension(pi: ExtensionAPI): void {
@@ -66,8 +70,8 @@ export default function roadmapExtension(pi: ExtensionAPI): void {
 
   pi.registerCommand("roadmap", {
     description:
-      "Query the roadmap master: list | search <regex> | ids | show <key> | stats | vocab | check | " +
-      "next-id | done <key> | record <key> [--rank N …]",
+      "Query the roadmap master (a tool-only SQLite database): list | search <regex> | ids | show <key> | " +
+      "stats | vocab | check | next-id | dump | add | done <key> | record <key> [--rank N …]",
     handler: async (args, ctx) => {
       // Bare `/roadmap` is the common case: the ranked open index.
       const argv = args.trim() ? args.trim().split(/\s+/) : ["list"];

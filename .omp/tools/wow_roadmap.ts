@@ -1,9 +1,10 @@
 /**
  * wow_roadmap - the roadmap item index, answered by the ONE implementation.
  *
- * `roadmap/items.jsonl` is the master (one JSON record per item: a closed `lifecycle` enum, an
- * orthogonal `verified` flag, an explicit `rank`) and the ONLY roadmap artifact - no markdown copy of
- * it exists, so "show me the open items" is the *same table every time*.
+ * `roadmap/items.sqlite` is the master: a three-table SQLite database (`items` content, `numbers` the
+ * item number, `ordering` the per-region rank) and the ONLY roadmap artifact - no markdown copy of it
+ * exists, so "show me the open items" is the *same table every time*. It is TOOL-ONLY: every change
+ * goes through this CLI (`add`, `record`, `done`), never a hand-edit; `dump` prints the canonical JSONL.
  *
  * `tools/roadmap/roadmap` is the ONE implementation; this tool shells out to it, so the model, the
  * pre-commit gate and any script read the same answer. Reading is token-priced: `list` defaults to
@@ -29,17 +30,21 @@ const factory: CustomToolFactory = (pi) => ({
   label: "WoW roadmap",
   description:
     "The roadmap item index, from the ONE implementation (`tools/roadmap/roadmap`, master " +
-    "`roadmap/items.jsonl`). Ops: `list` (default: the actionable items - lifecycle open + partial - " +
+    "`roadmap/items.sqlite`, a tool-only SQLite database). Ops: `list` (default: the actionable items - lifecycle open + partial - " +
     "ranked; the four short columns unless `brief:false`; `--all` adds parked/deferred, `--status` any " +
     "lifecycle subset, `--limit`, `--json`) · `search <pattern>` (regex over key/id/what/delivered/" +
     "artifact, across every record, so a delivered item is findable) · `ids` (key, id, lifecycle - one " +
-    "line each, the cheapest complete index) · `show <key>` (one record) · `done <key> " +
+    "line each, the cheapest complete index) · `show <key>` (one record) · `add` (mint an item: " +
+    "`--num`, `--qualifier`, `--lifecycle`, `--verified`, `--note`, `--what`, `--rank`, `--date`, " +
+    "`--artifact`, `--pointer`; the one create verb) · `done <key> " +
     "--evidence \"verbatim excerpt\" [--date YYYY-MM-DD] [--artifact \"patch 0253\"] [--verified yes]` " +
     "(marks an item delivered: the row leaves the open index and joins the delivered index; " +
     "--evidence is required) · `record <key> [--lifecycle …] [--verified …] " +
     "[--note …] [--evidence …] [--append-evidence …] [--qualifier …] [--what …] [--artifact …] [--rank N] " +
     "[--date …] [--commit]` (edit ONE existing record's named fields by key; " +
-    "no --evidence required) · `check` (validate the master; exit 1 = findings) · `next-id` · `stats`. " +
+    "no --evidence required) · `import [file]` (rebuild the master from canonical JSONL - migration/" +
+    "recovery) · `dump` (the master as canonical JSONL) · `check` (validate the master; exit 1 = " +
+    "findings) · `next-id` · `stats`. " +
     "Output control: `fields` projection (`all` = the default set), " +
     "`width`/`full` cell cap; `json` is a compact projection unless `fields:\"all\"`. Vocabulary " +
     "(lifecycle enum, verified flag, columns) is `docs/roadmap-format.md`; the enums are closed, so an " +
@@ -48,15 +53,18 @@ const factory: CustomToolFactory = (pi) => ({
   parameters: pi.zod.object({
     command: pi.zod
       .enum([
-        "list", "search", "ids", "show", "done", "record", "check", "next-id", "stats", "vocab",
+        "list", "search", "ids", "show", "add", "done", "record", "import", "dump", "check",
+        "next-id", "stats", "vocab", "setup-git",
       ])
       .describe(
         "list: the ranked actionable items (open + partial) · search: a regex over every record · " +
           "ids: key/id/lifecycle, one line per record · show: one record by key/id/number · " +
+          "add: mint a new item (the one create verb) · " +
           "done: retire an item (needs --evidence) · record: edit ONE existing record's fields by key · " +
+          "import: rebuild the master from canonical JSONL · dump: the master as canonical JSONL · " +
           "check: validate the master (exit 1 = findings) · next-id · stats · vocab: the closed " +
-          "lifecycle/verified enums, record fields and table columns as data (this replaces reading " +
-          "docs/roadmap-format.md for the vocabulary)",
+          "lifecycle/verified enums, record fields and table columns as data · setup-git: install the " +
+          "diff.sqlite.textconv git driver",
       ),
     key: pi.zod
       .string()
@@ -125,6 +133,11 @@ const factory: CustomToolFactory = (pi) => ({
     qualifier: pi.zod.string().optional().describe("record: set the parenthetical part of the id"),
     what: pi.zod.string().optional().describe("record: set what is left to do"),
     rank: pi.zod.number().optional().describe("record: set the rank within the region"),
+    num: pi.zod.number().optional().describe("add: the item number (default: next-id)"),
+    source: pi.zod
+      .string()
+      .optional()
+      .describe("import: the canonical JSONL file to read (default: stdin)"),
     clearNote: pi.zod.boolean().optional().describe("record: drop the status qualifier"),
     commit: pi.zod
       .boolean()
@@ -176,9 +189,26 @@ const factory: CustomToolFactory = (pi) => ({
         if (!params.key) throw new Error(`wow_roadmap ${params.command}: \`key\` is required`);
         args.push(params.key);
         break;
+      case "import":
+        args.push(params.source && params.source !== "-" ? params.source : "-");
+        break;
       case "check":
         if (params.quiet) args.push("--quiet");
         break;
+    }
+    if (params.command === "add") {
+      if (params.num !== undefined) args.push("--num", String(params.num));
+      if (params.qualifier) args.push("--qualifier", params.qualifier);
+      if (params.lifecycle) args.push("--lifecycle", params.lifecycle);
+      if (params.verified) args.push("--verified", params.verified);
+      if (params.note) args.push("--note", params.note);
+      if (params.what) args.push("--what", params.what);
+      if (params.evidence) args.push("--evidence", params.evidence);
+      if (params.artifact) args.push("--artifact", params.artifact);
+      if (params.pointer) args.push("--pointer", params.pointer);
+      if (params.rank !== undefined) args.push("--rank", String(params.rank));
+      if (params.date) args.push("--date", params.date);
+      if (params.commit) args.push("--commit");
     }
     if (params.command === "done") {
       if (!params.evidence) throw new Error("wow_roadmap done: `evidence` is required");
