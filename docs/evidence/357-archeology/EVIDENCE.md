@@ -1,0 +1,112 @@
+# Item 357 — stefalwow Archeology port: phase-3 client acceptance
+
+Slice `arch-p3`, worktree `slice/arch-p3` @ `031c75e422` (no commits: the acceptance needed no code
+change). Binary actually driven: `TrinityCore rev. 031c75e42259 2026-10-07 07:59:04 -0700
+(slice/arch-p3 branch) (Linux, x86_64, Release, Static)` — after `wow_stack op=build slice=arch-p3`.
+The slice's FIRST run drove the seeded pre-port binary `be69c5135cc6` and proved nothing (see Trap).
+
+## Proven, on screen and server-side
+
+| # | fact | evidence |
+|---|---|---|
+| 1 | the ported code ran | boot log, right after `Loading Quest POI`: `Loading Archaeology research data...` / `>> Loaded 453 archaeology research sites across 9 maps in 0 ms` / `>> Loaded 441 archaeology dig-site branch mappings in 1 ms` / `>> Loaded 20 archaeology research-branch policies in 0 ms` / `>> Loaded 441 archaeology dig-site polygons (5292 points) in 1 ms` |
+| 2 | the profession + seeding | `character_research_site` for guid 1 went from 1 hand-inserted row to **36 rows** on the first save after login (`InitializeResearchSites()`, 4 per surveyable continent × 9) |
+| 3 | the character stood on the hidden find | row `497 0 -8747.5 280.041` while parked at `-8747.5 / 280.04 / 329.22`, i.e. dist 0 < the 8.0 reveal radius |
+| 4 | **survey cast → reveal, progress advances** | after `saveall`: `497  1  -8775.55  271.781` (0 → 1, with the next hidden find generated at the new random point); later cycles drove it to `5`, and to `497  1  -8677.6  187.2` after the action-bar-click cast |
+| 5 | the client draws the archaeology surface | `20261007-082632-p3-survey-live.png` — the **Digsite Progress** bar under the action bar (1/6 filled) plus the archaeology reward-quest tracker; `20261007-085519-p3-f-castclick.png` — the client's **"Digsite Complete / Tol'vir"** banner |
+| 6 | the revealed find is a real object, rendered and named by the client | `20261007-083036-p3-find-revealed.png` (the chest on the ground beside the character, before/after frames otherwise identical) and `20261007-085545-p3-g-hover-chest.png` — the client's own tooltip **"Tol'vir Archaeology Find"**, i.e. the server-spawned, private GO is a first-class client object |
+| 7 | the find's identity | `SELECT entry,type,displayId,name,size FROM gameobject_template WHERE entry=207190` → `207190 | 3 | 10492 | Tol'vir Archaeology Find | 0.5`; `data1 = 36056` and `world.gameobject_loot_template` 36056 = `64397 7% 'Tol'vir Hieroglyphic'` + `401 100% 'Tol'vir Archaeology Fragments'` |
+
+The cast that works in the world is an **action-bar click**, not a keypress: `./client.sh arch-p3 move
+398 697` plus the fifo sequence `move_abs 398 697 / frame / sync / button 272 1 / frame / sync / button
+272 0`. `key 1` alone never cast in four tries (`key Return` does enter the world), and after the harness
+addon was installed the same click stopped casting too ("taint") — the addon was removed again.
+
+## Not delivered (honest gaps, with the measurements)
+
+* **The find's loot.** ~30 aimed right-clicks never granted anything: `autoLootDefault = "1"`,
+  `character_inventory` for guid 1 stayed at 21 rows / the identical item set, `character_currency` had
+  no row, and no loot window ever opened. Three hover probes `(545,333) (570,373) (592,393)`, a 5×5 grid
+  500..620 × 300..420 (the find measured `(548,344)` one cycle earlier) and two repeats — the find was
+  hover-named by the client at `(548,344)` while every click produced nothing. Each attempt sent both
+  pointer paths (`client.sh move` warps sway's seat cursor; the fifo `move_abs` + `button` drives
+  client-inputd's own virtual pointer).
+  Cause NOT settled. The one check made is recorded here so nobody repeats it as a cause: the client's
+  own `GameObjects.db2` (31736 rows) has no row for 207190 — but a control of 40 random ids from that
+  same table found only **9** present in the world DB's 83006 `gameobject_template` rows, so that DB2 is
+  not the world's template source and its absence proves nothing.
+* **The solved project.** Blocked by the client build, measured with the harness addon:
+  `/wth ui find "Arch"` → 1 widget, `ArchaeologyDigsiteProgressBar [Frame] … shown=false screen=0,0
+  187,28`; `find "rchaeo"` → 0 with geometry; `find "olve"` → **0**; `find "roject"` → 0;
+  `find "rofess"` → 2 (a professions frame with no archaeology tab). So this 12.1 build ships **no
+  archaeology research/solve frame**, and `spell_archaeology_solve::CheckCast` reads its resource plan
+  from `m_spell->m_customArg` — the `CMSG_SPELL_CLICK` weight list only that UI would send — so a bare
+  cast of a project spell can never pass (`CheckCast` returns `SPELL_FAILED_DONT_REPORT`). The fixture
+  for the attempt was in place: `character_currency (1, 401) = 45`, project 339.
+
+The solve's numbers (read from the client DB2 with the repo's reader, which item 357 taught these tables
+— commit `206ab1e`): branch 7 Tol'vir currency **401** (SpellWeight 1), keystone item **64397**
+(SpellWeight 12), project **339 "Tiny Oasis Mosaic"** → solve spell **91782**, RequiredWeight 45,
+NumSockets 2; `spell_script_names` binds 91782 to `spell_archaeology_solve` (verified). A valid plan is
+45 fragments, or 33 + 1 keystone, or 21 + 2 keystones.
+
+## Two real defects found in the ported code (fork-inherited, not introduced here)
+
+1. **The last find of a completed dig site is orphaned.** `Player::HandleArchaeologySurvey`'s tail calls
+   `ReplaceResearchSite(siteIndex, mapId)` the moment a reveal brings `progress` to `info->FindCount`
+   (`Player.cpp:28149-28154`), swapping the slot for a random same-map site while neither consuming nor
+   clearing `_pendingArchaeologyFind` (`ReplaceResearchSite`, `Player.cpp:28270-28295`). Measured: the
+   fresh find at `(-8770,277)` was on screen and tooltip-proven at 08:55:48 and **gone by 08:56:28**
+   with no loot in between; the site had been swapped 497 → 489, whose find is 1300 yd away.
+2. **An expired find fires the loot hook.** `go_archaeology_find::OnLootStateChanged` calls
+   `Player::OnArchaeologyFindLooted` on `GO_JUST_DEACTIVATED`, and `GameObject.cpp` sets that state on
+   despawn/removal too (`:1437-1442`, `:1461-1462`, `:3044-3045`), not only when a chest is looted empty.
+   So the 2-minute `ARCHAEOLOGY_FIND_DURATION` expiry grants the project (+ the skill-up) as if looted —
+   which is why `character_research_project` read 339 for guid 1 with nothing ever looted. **The project
+   row is therefore not an oracle for a loot**; only the fragments are.
+
+## Trap this acceptance walked into
+
+`wow_stack op=new --with-client` seeds the slice's build/deploy dir from the **host** build, which was
+the pre-port `bots` tip (`be69c5135cc6`). The worktree was already at the right revision, so nothing
+looked wrong: the worldserver booted, the mounted SQL applied, the characters worked — but `World.cpp`'s
+archaeology block and `Player::HandleArchaeologySurvey` were not in the running binary, so the Survey
+silently did nothing and seeding seeded nothing. **Always `wow_stack op=build` and check
+`/usr/local/bin/worldserver --version` before driving a fresh slice** — a 19-minute run produced a wrong
+root cause (it blamed the empty hotfix tables) because of this.
+
+## Two host-level findings (both also hit the LIVE client stack)
+
+1. **A stale CDI spec blocks every client container.** `/var/run/cdi/nvidia.yaml` (generated 2026-10-04)
+   still mounts `/usr/lib/libnvidia-egl-wayland.so.1.1.23`; the 2026-10-06 driver update replaced it with
+   `.1.1.24`, so any `nvidia.com/gpu=all` client container dies at create with `failed to fulfil mount
+   request: open /usr/lib/libnvidia-egl-wayland.so.1.1.23: no such file or directory`. Root fix (needs
+   root): `sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml`. Workaround used (slice-local,
+   `stacks/active/arch-p3/compose.client-gpu.yml`): `devices: !reset []` + the legacy `runtime: nvidia`.
+2. **`stack.sh new` aborted before `slice_realmlist`.** With the client container failing to start,
+   `stack.sh` never reached line ~758, so the clone kept the template's `realmlist.address =
+   192.168.1.120` — the **live** portal — and the slice client's world socket went to the human's
+   worldserver and was dropped (`WOW51900319`). `slice_realmlist` should run even when the client block
+   fails; otherwise a slice client silently joins the live realm.
+
+## Reproduce
+
+```bash
+wow_stack op=new slice=<name> withClient=true        # + the GPU workaround above
+wow_stack op=build slice=<name>                      # MANDATORY: the seeded binary may be stale
+docker exec wow-<name>-worldserver /usr/local/bin/worldserver --version   # must be the slice tree's rev
+# character OFFLINE, on the slice's characters DB:
+#   character_skills (guid,794,1,1,0); character_spell (guid,80451,1,0);
+#   character_action button 0 -> 80451 in EVERY spec row;
+#   UPDATE characters SET map=1,position_x=-8747.5,position_y=280.041,position_z=329.341,orientation=0 WHERE guid=1;
+#   INSERT INTO character_research_site (guid,researchSiteId,progress,findX,findY) VALUES (1,497,0,-8747.5,280.041);
+# then launch -> login -> Return (enter world) -> cast the Survey (action-bar click at 398,697 + the fifo
+# move_abs/button pair, NOT `key 1`) -> wow_stack op=console command="saveall" -> read the row back.
+```
+
+Site 497's polygon (12 vertices in `world.archaeology_dig_site_point`) covers x −8926..−8527 /
+y 97..456; the nearby Uldum creatures (`Temple of Uldum Sensor`, `Obsidian Colossus`, `Leopard
+Scorpion`, `Sidewinder`, all map 1, z ≈ 329) give the map and the ground Z. Branch 7 = Tol'vir → find
+object 207190. The rest of the raw evidence (47 screenshots, `launcher.log`, the harness
+SavedVariables dump, and the full NOTES.md) was written to `/tmp/357-evidence/` before the stack was
+reaped; the five load-bearing frames are committed beside this file.

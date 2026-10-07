@@ -169,3 +169,45 @@ relogging writes 36 rows to `character_research_site` (9 surveyable continents �
 `findX`/`findY`); no new archaeology DBErrors. **Not** driven in phase 2: the survey cast itself — the
 slice console is RBAC-restricted and has no `.cast`/`.setskill`/`.go`, so phase 3 (the client) is where
 the cast is exercised; the phase-2 slice did not fake it.
+
+### Phase 3 — the client acceptance (slice `arch-p3`, binary `031c75e42259`, no commits needed)
+
+Full record and the five load-bearing screenshots:
+[`docs/evidence/357-archeology/`](../evidence/357-archeology/).
+
+**Proven on screen**: the ported code ran (453 research sites / 441 dig-site mappings / 20 branch
+policies / 441 polygons in the boot log, right after `Loading Quest POI`); a skill-794 character seeds
+36 dig sites (4 × 9 continents); the Survey cast advances `character_research_site.progress` 0 → 1 → 5
+with a fresh hidden find each time; the client draws the **Digsite Progress** bar and the **"Digsite
+Complete / Tol'vir"** banner; and the revealed find (entry 207190, displayId 10492) is rendered,
+hover-named *by the client* **"Tol'vir Archaeology Find"**, and its loot table is the ported row
+(`36056` → fragments `401` 100%, keystone `64397` 7%).
+
+**Not delivered, measured, not faked**: the find's **loot** (~30 aimed right-clicks on both pointer
+devices with auto-loot on granted nothing; the cause is unsettled — the one control made, the client's
+`GameObjects.db2` lacking 207190, is worthless because only 9 of 40 random ids from that DB2 exist in the
+world's 83006 `gameobject_template` rows) and the **solved project** (this 12.1 client ships no
+archaeology research/solve frame at all — `/wth ui find "olve"` → 0 widgets — and the solve script's
+resource plan can only come from that frame's `CMSG_SPELL_CLICK` weights, so a bare cast of a project's
+spell can never pass `CheckCast`).
+
+**Two defects found in the ported code** (both inherited from the fork): the last find of a completed dig
+site is orphaned — `HandleArchaeologySurvey` swaps the site the moment `progress` reaches `FindCount`
+(`Player.cpp:28149-28154`) and `ReplaceResearchSite` neither consumes nor clears `_pendingArchaeologyFind`
+— and an **expired** find fires the loot hook, because `go_archaeology_find::OnLootStateChanged` treats
+`GO_JUST_DEACTIVATED` as a loot while `GameObject.cpp` sets that state on despawn too. The second makes
+`character_research_project` useless as a loot oracle.
+
+**Two host findings** (both also break the live client): the NVIDIA CDI spec at
+`/var/run/cdi/nvidia.yaml` is stale since the 2026-10-06 driver update (`libnvidia-egl-wayland.so.1.1.23`
+→ `.1.1.24`), so no `nvidia.com/gpu=all` client container can start until
+`sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml`; and `stack.sh new` aborts before
+`slice_realmlist` when the client container fails, leaving a slice whose client joins the **live** realm
+(the slice's own auth DB had to be repointed). A third finding is a trap: a fresh slice's build/deploy dir
+is seeded from the **host** build, so a slice whose tree is ahead of the live revision boots stale code —
+the first phase-3 run drove `be69c5135cc6` and proved nothing. Recorded in the managed skill
+`wow-slice-build-seed`.
+
+Also in this landing: `dev-tools/wowdb2` regenerated (commit `206ab1e`) — the port made the four Research
+DB2 stores readable, so the reader's generated layouts gained them (377 → 381 tables; its drift suite
+passes), which is what answered the solve path's numbers (currency 401, keystone 64397, spell 91782).
