@@ -717,11 +717,16 @@ export function integrationGuards(d, targets, cfg = DEFAULTS) {
     else if (s.state === "stale")
       // The guard and the replay disagreed here (2026-10-02): the guard counted 1 patch-unique commit
       // while `work.sh integrate`'s `git rev-list bots..<branch>` held 322, and the replay died on
-      // `Bots: server-side player bot framework (initial login milestone)`. `git rebase` drops the commits
-      // whose patch is already in the new base, so `--onto` from the merge-base rebases exactly the
-      // slice's own work onto `bots` - the same move that unblocked the 11 branches.
+      // `Bots: server-side player bot framework (initial login milestone)`. The base must be the branch's
+      // OWN `~<un-landed count>`, never `$(merge-base bots <branch>)`: `git rebase` only drops a commit
+      // whose PATCH is already in the new base, so the merge-base form replays every lineage commit whose
+      // patch moved with an upstream rebase of `bots` (verified in a canary, 2026-10-08: it replayed
+      // `0d43278de3`, the old framework lineage). The count form isolates by what the report already
+      // measures, and the printed `log` line is the check that the count really was the top N.
       blockers.push(
-        `${s.name} has a stale base: ${s.why} - rebase it onto ${cfg.branch} before integrating, because a replay as-is would re-apply the old lineage and die mid-\`cherry-pick\`: \`git -C ${cfg.tree} rebase --onto ${cfg.branch} $(git -C ${cfg.tree} merge-base ${cfg.branch} ${s.name}) ${s.name}\`, then retry`,
+        s.unlanded
+          ? `${s.name} has a stale base: ${s.why} - a replay as-is would re-apply the old lineage and die mid-\`cherry-pick\`. Isolate the branch's own work in a THROWAWAY worktree (a rebase checks out, so it must never be the live ${cfg.tree}/) and retry:\n      git -C ${cfg.tree} worktree add --detach /tmp/wow-rb ${s.name}\n      git -C /tmp/wow-rb rebase --onto ${cfg.branch} ${s.name}~${s.unlanded} ${s.name}\n      git -C /tmp/wow-rb log --oneline ${cfg.branch}..${s.name}   # MUST list only the slice's own ${s.unlanded} commit(s)\n      git -C ${cfg.tree} worktree remove /tmp/wow-rb\n    The base is the branch's own ~${s.unlanded}, the parent of its oldest un-landed commit. If that log still shows the old lineage, the un-landed commits are not the top ${s.unlanded}: cherry-pick the ${s.unlanded} commit(s) whose subject is not in ${cfg.branch} onto a fresh branch off ${cfg.branch} instead.`
+          : `${s.name} has a stale base but nothing un-landed (${s.why}) - every commit it carries is in ${cfg.branch} by subject, so \`prune\` clears it (nothing is lost); rebase it onto ${cfg.branch} and retry only if you actually want the branch replayed`,
       );
     else if (s.state === "held")
       // A warning, not a refusal: naming a `hold/*` branch explicitly IS the override (item 236's patch
@@ -774,7 +779,16 @@ export function renderIntegration(d, guards, { diagnostics = false, targets = nu
   // output said so - this is the surfacing half of that fix, the `hold/*` prefix is the other half.
   if (ready.length || staleUnlanded.length)
     out.push(
-      `attention: ${ready.length} ready branch(es) not integrated${staleUnlanded.length ? `; ${staleUnlanded.length} stale branch(es) hold un-landed commits - the branch is the only copy (${staleUnlanded.map((s) => s.name).join(", ")})` : ""} - land or prune them before the session ends`,
+      `attention: ${ready.length} ready branch(es) not integrated${staleUnlanded.length ? `; ${staleUnlanded.length} stale branch(es) hold un-landed commits - the branch is the only copy (${staleUnlanded.map((s) => s.name).join(", ")})` : ""} - land them before the session ends (a stale base needs its rebase first; to decline the work, move the branch to ${cfg.holdPrefix}* and delete it deliberately - \`prune\` KEEPS a branch that carries un-landed work)`,
+    );
+  // The other stale class, which `prune` DOES clear: its verdict is `missing.length ? keep : prune` and
+  // `missing` filters `git cherry`'s `+` subjects - for a stale branch those are its own commits only,
+  // the lineage rows are `-`. Saying nothing about it left the refs to linger (28 of them had, by
+  // 2026-10-08); saying "prune keeps them" about it would be false.
+  const stalePrunable = stale.filter((s) => s.unlanded === 0);
+  if (stalePrunable.length)
+    out.push(
+      `           ${stalePrunable.length} stale branch(es) carry nothing un-landed (${stalePrunable.map((s) => s.name).join(", ")}) - \`prune\` clears those, so nothing is lost by it; they are ref leftovers, not a deadlock`,
     );
   if (held.length) out.push(`           held: ${held.map((s) => `${s.name} (${s.why})`).join("; ")}`);
   if (stale.length)

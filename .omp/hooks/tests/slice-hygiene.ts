@@ -17,7 +17,9 @@ type StartHandler = () => unknown;
 type Message = { customType?: string; content?: string; display?: boolean };
 
 let failures = 0;
+let cases = 0;
 const check = (what: string, cond: boolean, detail = "") => {
+  cases++;
   if (cond) console.log(`PASS  ${what}`);
   else {
     failures++;
@@ -45,10 +47,14 @@ const waitFor = async (cond: () => boolean, ms = 8000) => {
 
 /** Byte-for-byte what `framework/work.sh hygiene` prints, since that is what the hook parses. */
 const NOISY = `slices   : 9 (1 ready, 1 stale, 0 in flight, 7 integrated)
-attention: 1 ready branch(es) not integrated; 1 stale branch(es) hold un-landed commits - the branch is the only copy (slice/x) - land or prune them before the session ends
+attention: 1 ready branch(es) not integrated; 1 stale branch(es) hold un-landed commits - the branch is the only copy (slice/x) - land them before the session ends (a stale base needs its rebase first; to decline the work, move the branch to hold/* and delete it deliberately - \`prune\` KEEPS a branch that carries un-landed work)
            held: hold/y (a hold/ branch - deliberately not in bots, so an unqualified integrate never replays it; 4 commit(s) would replay only if named explicitly)
 `;
 const STALE_ONLY = `slices   : 9 (0 ready, 2 stale, 0 in flight, 7 integrated)
+`;
+const MIXED = `slices   : 9 (1 ready, 3 stale, 0 in flight, 5 integrated)
+attention: 1 ready branch(es) not integrated; 1 stale branch(es) hold un-landed commits - the branch is the only copy (slice/only) - land them before the session ends (a stale base needs its rebase first; to decline the work, move the branch to hold/* and delete it deliberately - \`prune\` KEEPS a branch that carries un-landed work)
+           stale: slice/only (1 commit(s) ahead, but 2 of its 3 commits are already in bots by patch-id - ...); slice/left-a (1 commit(s) ahead, but 2 of its 3 commits are already in bots by patch-id - ...); slice/left-b (...)
 `;
 const HELD_ONLY = `slices   : 3 (0 ready, 0 stale, 0 in flight, 1 integrated, 2 held)
            held: hold/y (a hold/ branch - deliberately not in bots, so an unqualified integrate never replays it; 4 commit(s) would replay only if named explicitly)
@@ -60,7 +66,16 @@ check(
   (hygieneSignal(NOISY) ?? "").includes("the branch is the only copy"),
   String(hygieneSignal(NOISY)),
 );
-check("a stale branch with no attention line still speaks", /stale base/.test(hygieneSignal(STALE_ONLY) ?? ""), String(hygieneSignal(STALE_ONLY)));
+check(
+  "a stale branch with nothing un-landed names prune, not a rebase",
+  /prune` clears those/.test(hygieneSignal(STALE_ONLY) ?? "") && !/only copy/.test(hygieneSignal(STALE_ONLY) ?? ""),
+  String(hygieneSignal(STALE_ONLY)),
+);
+check(
+  "a mixed set carries both remedies and keeps the names",
+  /only copy \(slice\/only\)/.test(hygieneSignal(MIXED) ?? "") && /2 stale branch\(es\) carry nothing un-landed/.test(hygieneSignal(MIXED) ?? ""),
+  String(hygieneSignal(MIXED)),
+);
 check("a held-only set stays silent", hygieneSignal(HELD_ONLY) === null, String(hygieneSignal(HELD_ONLY)));
 check(
   "a failed or moved scan stays silent",
@@ -144,5 +159,5 @@ try {
   for (const dir of cleanup) rmSync(dir, { recursive: true, force: true });
 }
 
-console.log(failures === 0 ? "OK slice-hygiene: 16 cases" : `FAIL slice-hygiene: ${failures} case(s) failed`);
+console.log(failures === 0 ? `OK slice-hygiene: ${cases} cases` : `FAIL slice-hygiene: ${failures} case(s) failed`);
 process.exit(failures === 0 ? 0 : 1);

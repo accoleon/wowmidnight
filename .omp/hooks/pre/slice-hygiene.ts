@@ -17,8 +17,9 @@ import type { HookAPI } from "@oh-my-pi/pi-coding-agent/extensibility/hooks";
  *
  *   * `attention:` - a ready branch nobody replayed, or a stale branch carrying commits that landed
  *     nowhere else (the branch is then the only copy, and `prune` will not touch it), or
- *   * any stale branch at all - `integrate` refuses it and `prune` keeps it, so nothing clears it but a
- *     rebase or a delete.
+ *   * any stale branch at all - `integrate` refuses a stale base, and the remedy splits by class: one
+ *     whose own commits landed nowhere else is the only copy (`prune` keeps it), one whose work is all
+ *     in `bots` is a ref leftover `prune` clears.
  *
  * A `hold/*` branch and an integrated leftover are deliberately silent: both are documented end states,
  * and a hook that reports every session is one nobody reads.
@@ -39,12 +40,26 @@ const CMD = "./framework/work.sh hygiene";
  * scan did not actually produce (a failed spawn, a moved format - fail quiet, never guess).
  */
 export function hygieneSignal(text: string): string | null {
+  const slices = /^slices\s*:\s*\d+\s*\((\d+) ready, (\d+) stale, /.exec(text);
+  if (!slices) return null;
+  const ready = Number(slices[1]);
+  const stale = Number(slices[2]);
+  if (ready === 0 && stale === 0) return null;
+  // A stale branch with nothing un-landed is a ref leftover `prune` CLEARS (its verdict is
+  // `missing.length ? keep : prune`, and `missing` filters `git cherry`'s `+` subjects - for a stale
+  // branch those are its own commits only, since the lineage rows are `-`). The only-copy class is the
+  // one `prune` refuses and the one the report's `attention:` line names, so the two need different
+  // remedies - "prune keeps them" was true of one and false of the other.
+  const onlyCopy = Number(/;\s*(\d+) stale branch\(es\) hold un-landed commits/.exec(text)?.[1] ?? 0);
+  const lines: string[] = [];
   const attention = /^attention: .*$/m.exec(text)?.[0];
-  if (attention) return attention.replace(/^attention:\s*/, "");
-  const slices = /^slices\s*:\s*\d+\s*\((\d+) ready, (\d+) stale/.exec(text);
-  if (slices && Number(slices[2]) > 0)
-    return `${slices[2]} slice branch(es) have a stale base - prune keeps them and integrate refuses them, so only a rebase onto bots or a delete clears them`;
-  return null;
+  if (attention) lines.push(attention);
+  const prunable = stale - onlyCopy;
+  if (prunable > 0)
+    lines.push(
+      `${prunable} stale branch(es) carry nothing un-landed - \`prune\` clears those (nothing is lost; they are ref leftovers, not a deadlock)`,
+    );
+  return lines.length ? lines.join("\n") : null;
 }
 
 /** Run the scan detached and deliver the report only if it has something to say; see the header. */

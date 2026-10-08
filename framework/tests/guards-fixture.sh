@@ -40,6 +40,11 @@ git checkout -q -b bots && printf 'base-bots\n' > src.txt && printf 'framework\n
 # this branch keeps the old base while every branch created after it starts ready.
 git checkout -q -b slice/stale-unlanded bots
 printf 'x\n' > x.txt && git add -A && git commit -qm "slice: own un-landed work"
+# The OTHER stale shape: cut before the rewrite too, but carrying nothing un-landed (its own commit's
+# subject is already in `bots`), which `prune` reaps. Both must be cut before the amend to keep the old
+# base, and the report has to give them different remedies.
+git checkout -q -b slice/stale-landed bots
+printf 'y\n' > y.txt && git add -A && git commit -qm "bots: framework"
 git checkout -q bots
 GIT_COMMITTER_DATE='2020-01-01T00:00:00' git commit -q --amend --no-edit
 git checkout -q -b slice/ready && printf 'r1\n' > r1.txt && git add -A && git commit -qm "slice: r1"
@@ -82,8 +87,14 @@ g integration --root "$ROOT" --json > "$FIX/out.json"; rc=$?
 check "report exit 0 with a hold + a stale branch" "$rc" "0"
 check "held set" "$(gz held)" '["hold/held-item"]'
 check "ready set unchanged by hold/* and by a stale base" "$(gz ready)" '["slice/ready"]'
-"$BUN" -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit(p.stale.length===1&&/^slice\/stale-unlanded: 1 commit\(s\) ahead, but 1 of its 2 commits are already in bots by patch-id/.test(p.stale[0])?0:1)' "$FIX/out.json" \
+"$BUN" -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const s=p.stale.find(x=>/^slice\/stale-unlanded: 1 commit\(s\) ahead, but 1 of its 2 commits are already in bots by patch-id/.test(x));process.exit(p.stale.length===2&&s?0:1)' "$FIX/out.json" \
   && ok "the stale branch is classified stale, with the rebase remedy in the why" || bad "the stale branch is classified stale ($(gz stale))"
+"$BUN" -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const s=p.slices.find(x=>x.name==="slice/stale-landed");process.exit(s&&s.state==="stale"&&s.unlanded===0?0:1)' "$FIX/out.json" \
+  && ok "the second stale shape classifies stale with nothing un-landed" || bad "the second stale shape ($(gz stale))"
+case "$(g integration --root "$ROOT")" in
+  *"stale branch(es) carry nothing un-landed (slice/stale-landed)"*) ok "the report names prune as that one's remedy, not a rebase" ;;
+  *) bad "the report names prune as that one's remedy" ;;
+esac
 check "targets = ready only (hold/ and stale are not targets)" "$(gz targets)" '["slice/ready"]'
 "$BUN" -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit(p.slices.find(s=>s.name==="slice/stale-unlanded").unlanded===1?0:1)' "$FIX/out.json" && ok "the stale branch reports 1 un-landed commit" || bad "the un-landed count on a stale branch"
 "$BUN" -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit(p.slices.find(s=>s.name==="hold/held-item").unlanded===1?0:1)' "$FIX/out.json" && ok "the hold branch reports its own un-landed count" || bad "the hold branch reports its own un-landed count"
@@ -108,7 +119,54 @@ fi
 g integration --root "$ROOT" --check --branches hold/held-item --json > "$FIX/out.json"; rc=$?
 check "naming a hold branch is not a blocker (the explicit name is the override)" "$rc" "0"
 has "naming a hold branch warns" "is a hold/"
-(cd trinitycore && git branch -qD hold/held-item slice/stale-unlanded)
+# The remedy the blocker prints, on both stale classes: the only-copy one gets the worktree + ~N recipe
+# (whose property the next section proves), the prune one gets told nothing is missing.
+g integration --root "$ROOT" --check --branches slice/stale-unlanded --json > "$FIX/out.json"; rc=$?
+check "check exit 1 on a stale branch" "$rc" "1"
+has "the stale blocker bases the rebase on the branch's own ~N" "stale-unlanded~1"
+has "the stale blocker sends the rebase to a throwaway worktree" "worktree add --detach"
+has "the stale blocker prints the verification log line" "MUST list only the slice's own 1 commit"
+g integration --root "$ROOT" --check --branches slice/stale-landed --json > "$FIX/out.json"; rc=$?
+check "check exit 1 on a stale branch with nothing un-landed" "$rc" "1"
+has "that one is told prune clears it" "prune\` clears it"
+(cd trinitycore && git branch -qD hold/held-item slice/stale-unlanded slice/stale-landed)
+
+echo "--- 2c. the stale remedy: the merge-base form replays the lineage, the ~N form does not ---"
+# The counterexample the blocker's printed remedy is written against, as an experiment rather than a
+# comment. `git rebase --onto <newbase> <merge-base>` drops only a commit whose PATCH is already in
+# <newbase>, so a lineage whose patches MOVED (an upstream rebase of `bots` rewrites the same files - the
+# 2026-10-03/04/06 rebases) is replayed along with the slice's work. The branch's own `~<un-landed count>`
+# isolates it, which is what the blocker prints. Scratch repo of its own, outside $ROOT.
+RB="$FIX/rb"
+mkdir -p "$RB" && cd "$RB" && git init -q . && git config user.email t@t && git config user.name t
+printf 'base\n' > base.txt && git add -A && git commit -qm "base"
+git checkout -q -b bots
+printf 'l1\n' > a.txt && git add -A && git commit -qm "lineage L1"
+printf 'l2\n' > b.txt && git add -A && git commit -qm "lineage L2"
+git checkout -q -b slice/S
+printf 'own\n' > own.txt && git add -A && git commit -qm "slice: own work"
+# rewrite the lineage on `bots` so its patches differ - same subjects, different trees
+git checkout -q bots
+printf 'l1-moved\n' >> a.txt && git add -A && git commit -q --amend --no-edit
+printf 'l2-moved\n' >> b.txt && git add -A && git commit -q --amend --no-edit
+git checkout -q slice/S
+mb="$(git merge-base bots slice/S)"
+# The amend rewrites `bots`' own top commit (L2) and leaves L1 alone, so the merge-base is L1: the
+# merge-base form's candidates are L2 + the slice's commit. L2's patch MOVED with the rewrite, so
+# `git cherry` marks it `+` - patch-unique, exactly like the slice's own work - which is why patch-id
+# dropping cannot separate them and why the subject-based un-landed count is the base the blocker prints.
+case "$(git cherry -v bots slice/S)" in
+  *"+ "*"lineage L2"*) ok "a moved lineage commit is patch-unique (+, like the slice's work)" ;;
+  *) bad "a moved lineage commit is patch-unique ($(git cherry -v bots slice/S))" ;;
+esac
+check "the merge-base set still covers that lineage commit" "$(git rev-list --count "$mb"..slice/S)" "2"
+check "the ~N set is the slice's own commit alone" "$(git rev-list --count slice/S~1..slice/S)" "1"
+git checkout -q bots
+git rebase --onto bots slice/S~1 slice/S >/dev/null 2>&1; rc=$?
+check "the ~N form rebases onto bots" "$rc" "0"
+check "the ~N form leaves exactly the slice's own commit" "$(git rev-list --count bots..slice/S)" "1"
+check "and it is the slice's commit" "$(git log -1 --format=%s bots..slice/S)" "slice: own work"
+cd "$ROOT"
 
 echo "--- 3. named in-flight branch refuses ---"
 g integration --root "$ROOT" --check --branches slice/inflight --json > "$FIX/out.json"; rc=$?
