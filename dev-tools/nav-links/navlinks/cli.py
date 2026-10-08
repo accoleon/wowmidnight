@@ -1,21 +1,24 @@
-"""`nav-links` CLI: report mode over a set of candidate pairs.
+"""`nav-links` CLI: validate a candidate pair set, and (item 224's other half)
+write a fully validated link set into the DB as a SQL migration.
 
-Report mode is the whole tool right now: it validates every pair against the
-shipped `data/mmaps` and prints the verdict, then stops. It writes nothing —
-no DB, no files, no mmap mutation — which is exactly the r15 decision
-(`local://lfg220-decisions.md`, r15 = roadmap item 224): "report mode first,
-writes nothing until a whole set validates".
+Report mode (`--report`/`--json`/`--validate`) writes nothing — no DB, no files,
+no mmap mutation — which is the r15 decision's first half (`local://
+lfg220-decisions.md`, r15 = roadmap item 224): "report mode first, writes
+nothing until a whole set validates". `--write FILE` is the second half: the
+rendered migration exists only if *every* pair in the set validated, so a
+partially validated set can never reach the database.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence
 
-from . import candidates, mesh
+from . import candidates, mesh, sql
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -39,6 +42,15 @@ ROUTE_VERDICTS = {
     "FARFROMPOLY_BOTH": "UNANCHORED",
 }
 
+# What `--write` refuses to write a link row for. A mouth the core could not
+# snap to the mesh can never be entered, and NO_MMAP means nothing was measured
+# at all. NEEDED / NEEDED_OVER_CAP are the mesh-cannot-route-it cases (the row
+# is the point of the table); REDUNDANT is the author's own spline/stepper
+# reason — allowed by default (the reference ships two such rows), refused by
+# `--strict`, which writes only what topology requires.
+LINK_WRITE_REFUSED = frozenset({"UNANCHORED", "NO_MMAP"})
+LINK_WRITE_REFUSED_STRICT = frozenset({"UNANCHORED", "NO_MMAP", "REDUNDANT"})
+
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
@@ -46,7 +58,8 @@ def _build_parser() -> argparse.ArgumentParser:
         description=(
             "Validate proposed route pairs / nav-link candidates against the "
             "shipped data/mmaps files. Offline: no Detour, no server, no DB. "
-            "Report mode writes nothing."
+            "Report mode writes nothing; --write emits a fully validated "
+            "link set as a SQL migration."
         ),
         epilog=(
             "examples:\n"
@@ -54,6 +67,10 @@ def _build_parser() -> argparse.ArgumentParser:
             "auxiliary/0005_nav_links_data.sql --report\n"
             "  nav-links --routes build/guide-routes/world-points.jsonl "
             "--map 0 --limit 200 --validate\n"
+            "  NAME=$(tools/sql-migration/wow-sql-migration next --db characters "
+            "--stream local --slug bot_nav_link | head -1)\n"
+            "  nav-links --links authored.json --write "
+            "local_sql_fixes/characters/$NAME\n"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -80,10 +97,27 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="report and exit non-zero when a pair is not usable",
     )
+    modes.add_argument(
+        "--write",
+        metavar="FILE",
+        help=(
+            "validate the whole link set and write it as a SQL migration "
+            "(refuses, writing nothing, unless every pair validated)"
+        ),
+    )
     parser.add_argument(
         "--strict",
         action="store_true",
-        help="with --validate, also fail on a redundant link / over-cap route pair",
+        help=(
+            "with --validate, also fail on a redundant link / over-cap route "
+            "pair; with --write, refuse a redundant link (write only what "
+            "topology requires)"
+        ),
+    )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="with --write, overwrite an existing target file",
     )
     parser.add_argument("--mmaps", metavar="DIR", default=str(REPO_ROOT / "data" / "mmaps"))
     parser.add_argument("--map", type=int, default=None, help="only this map id")
@@ -141,7 +175,7 @@ def _format_point(point: Sequence[float]) -> str:
 def _verdict_row(
     pair: candidates.Pair, verdict: mesh.Verdict, rollup: Dict[str, str]
 ) -> Dict[str, object]:
-    return {
+    row: Dict[str, object] = {
         "kind": pair.kind,
         "map_id": pair.map_id,
         "label": pair.label,
@@ -178,6 +212,75 @@ def _verdict_row(
             + (verdict.end.ambiguous if verdict.end else 0)
         ),
     }
+    if pair.kind == "link":
+        # The authored row columns a `--write` must carry through unchanged.
+        row["candidate"] = {
+            "radius": pair.radius,
+            "bidirectional": pair.bidirectional,
+            "kind": pair.link_kind,
+            "comment": pair.comment,
+            "verified": pair.verified,
+            "created_by": pair.created_by,
+        }
+    return row
+
+
+def _write_set(rows: List[Dict[str, object]], args: argparse.Namespace) -> int:
+    """Write the whole validated link set, or nothing at all."""
+    refused = LINK_WRITE_REFUSED_STRICT if args.strict else LINK_WRITE_REFUSED
+    failures = [row for row in rows if str(row["rollup"]) in refused]
+    if failures:
+        for row in failures:
+            print(
+                f"  map {int(row['map_id'])}: {row['rollup']} "
+                f"({row['verdict']}) - {row['label']}",
+                file=sys.stderr,
+            )
+        print(
+            f"refused: {len(failures)} of {len(rows)} pair(s) are not writable"
+            + (" (--strict: only what topology requires)" if args.strict else "")
+            + "; a set is written whole or not at all. Nothing was written.",
+            file=sys.stderr,
+        )
+        return 1
+
+    target = Path(args.write)
+    if not target.parent.is_dir():
+        print(f"refused: {target.parent} is not a directory", file=sys.stderr)
+        return 1
+    if target.exists() and not args.force:
+        print(
+            f"refused: {target} exists - a migration id is never reused (take the "
+            "next one with `tools/sql-migration next`); --force overwrites it",
+            file=sys.stderr,
+        )
+        return 1
+
+    text = sql.render(
+        rows,
+        source=str(args.links),
+        mmaps=str(args.mmaps),
+        cap=args.cap,
+        tolerance=args.tolerance,
+    )
+    # Write beside the target and rename: a half-written migration is never left
+    # where the updater can see it.
+    temporary = target.with_name(target.name + ".tmp")
+    temporary.write_text(text, encoding="utf-8")
+    os.replace(temporary, target)
+
+    counts: Dict[str, int] = {}
+    for row in rows:
+        counts[str(row["rollup"])] = counts.get(str(row["rollup"]), 0) + 1
+    summary = ", ".join(f"{key}={value}" for key, value in sorted(counts.items()))
+    print("")
+    print(f"wrote {target}: {len(rows)} link row(s) ({summary})")
+    print(
+        f"it upserts into `{sql.TABLE}` (schema {sql.SCHEMA_MIGRATION}) and "
+        "applies at the next worldserver boot - only if its id is free and "
+        "newer than the newest applied row."
+    )
+    return 0
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
@@ -188,6 +291,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             f"--cap {args.cap} exceeds the core's MAX_PATH_LENGTH "
             f"{mesh.CORE_POLY_CAP}; raising it is the world-thread freeze the "
             "reference implementation hit"
+        )
+    if args.force and not args.write:
+        parser.error("--force is only meaningful with --write")
+    if args.write and args.routes:
+        parser.error(
+            "--write emits a link set into `bot_nav_link`; a route pair has no "
+            "table here (routes are validation-only, --validate)"
         )
     pairs = _load_pairs(args)
     if not pairs:
@@ -254,12 +364,19 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         )
     else:
         kind = pairs[0].kind
+        mode = "write" if args.write else ("validate" if args.validate else "report")
         print(
-            f"nav-links report mode: {len(rows)} {kind} pair(s), "
+            f"nav-links {mode} mode: {len(rows)} {kind} pair(s), "
             f"cap {args.cap} polygons, tolerance {args.tolerance:g}y, "
             f"mmaps {args.mmaps}"
         )
-        print("nothing was written: no DB, no file, no mmap change")
+        if args.write:
+            print(
+                f"write target {args.write}: nothing is written unless the "
+                "whole set validates"
+            )
+        else:
+            print("nothing was written: no DB, no file, no mmap change")
         print("")
         shown = rows if args.report_limit == 0 else rows[: args.report_limit]
         if not args.quiet:
@@ -296,6 +413,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             f"cost: tiles loaded {tiles_loaded}, portal edges unresolved "
             f"{unresolved}, portal edges matched by fallback direction {mismatched}"
         )
+
+    if args.write:
+        return _write_set(rows, args)
 
     if not args.validate:
         return 0

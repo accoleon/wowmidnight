@@ -8,10 +8,12 @@ candidate point to the next on this mesh?**
 The shape is the reference's (`docs/history/third-party-cores-voidspark-findings.md` §4,
 "Dungeon route generator": `tools/gen_dungeon_routes.py` + an external
 `mmap_probe.exe`): snap the mouths, chain the points, **validate every consecutive
-pair is followable**, and only then write. The decision this implements
-(`local://lfg220-decisions.md`, r15 = roadmap item 224) is the first half:
-**report mode first** — the tool prints what it would write and a verdict per pair,
-and writes **nothing** to any database, file or mmap.
+pair is followable**, and only then write. The decision it implements
+(`local://lfg220-decisions.md`, r15 = roadmap item 224) has two halves, both landed:
+**report mode first** — the tool prints what it would write and a verdict per pair
+and writes **nothing** to any database, file or mmap — and then `--write`, which
+emits a *fully validated* link set as a SQL migration. A set that does not validate
+whole is written not at all.
 
 ## Using it
 
@@ -20,6 +22,9 @@ dev-tools/nav-links/bin/nav-links --links FILE.sql|FILE.json --report
 dev-tools/nav-links/bin/nav-links --routes FILE.jsonl --report
 dev-tools/nav-links/bin/nav-links --links FILE.sql --json         # machine-readable
 dev-tools/nav-links/bin/nav-links --routes FILE.jsonl --validate  # exit 1 on a bad pair
+# the write half: a validated set -> a characters-DB data migration
+NAME=$(tools/sql-migration/wow-sql-migration next --db characters --stream local --slug bot_nav_link | head -1)
+dev-tools/nav-links/bin/nav-links --links FILE.sql --write local_sql_fixes/characters/$NAME
 ```
 
 `FILE.jsonl` for `--routes` is the shape of `samples/authored-mouths.jsonl` (the 3-pair route
@@ -34,7 +39,8 @@ sample the cost table below reports on).
 | `--cap N` | polygon cap per pair; **the maximum is 74**, and a larger value is refused (see below) |
 | `--tolerance Y` | how far a mouth may sit off the mesh before it is `FARFROMPOLY` (default 7, the core's own rule) |
 | `--budget N` | polygon budget per pair before a search is called truncated |
-| `--report` / `--json` / `--validate` | modes; `--report` is the default, `--strict` also fails on redundant/over-cap pairs |
+| `--report` / `--json` / `--validate` | read-only modes; `--report` is the default, `--strict` also fails on redundant/over-cap pairs |
+| `--write FILE` | write the whole set as a SQL migration (below); refuses, writing nothing, unless every pair validated. `--force` overwrites an existing target |
 | `--report-limit N` | rows printed (default 50, 0 = all) |
 
 Run the tests: `python3 -m unittest discover -s dev-tools/nav-links/tests`
@@ -56,6 +62,36 @@ Rolled up for a **link** candidate: `NEEDED` (`NOPATH`), `NEEDED_OVER_CAP`
 (`INCOMPLETE`), `REDUNDANT` (`NORMAL` — the mesh already routes it, so the row is
 not needed *for topology*), `UNANCHORED` (a mouth the core could not snap).
 For a **route** pair: `FOLLOWABLE`, `OVER_CAP`, `BLOCKED`, `UNANCHORED`.
+
+## Writing a validated set (`--write`)
+
+`--write FILE` is the DB half of the item-224 decision: it renders the candidate
+set as a **data migration** for `characters.bot_nav_link` (the table is the schema
+migration `local_sql_fixes/characters/2026_10_07_02_characters_bot_nav_link.sql`,
+so a re-emit can never redefine it). Two rules hold:
+
+* **The gate — a set is written whole or not at all.** Any pair whose rollup is
+  `UNANCHORED` or `NO_MMAP` refuses the entire file (a mouth the core cannot snap
+  can never be entered; `NO_MMAP` means nothing was measured), because a partially
+  validated set is exactly what the decision forbids shipping. `--strict` narrows
+  further: it also refuses `REDUNDANT`, writing only what topology requires. The
+  reference ships two `REDUNDANT` rows deliberately (a straight/raycast path exists
+  where the polygon corridor does not, or the stepper lip-truncates) — those are an
+  author's call, so they are written by default and refused under `--strict`.
+* **Idempotency.** Rows upsert on the link's own key (`map_id` + both mouths), so
+  re-applying an edited file *updates* the rows it names instead of duplicating
+  them. A link the file later drops is not deleted by re-applying it: scope a
+  `DELETE` in a newer migration. The file's header carries the per-pair verdict
+  table — the evidence that it was validated, on which mesh rule and when.
+
+The authored columns (`radius`, `bidirectional`, `kind`, `comment`, `verified`,
+`created_by`) are carried through unchanged: `verified` is the *author's* in-game
+confirmation, and the offline validator proves polygon topology only. The written
+file is also a valid `--links` input, so a set round-trips.
+
+The filename is a migration id: take it from the one implementation of that rule
+(`tools/sql-migration/wow-sql-migration next --db characters --stream local`), as
+the example above does. Routes have no table here — `--write` refuses `--routes`.
 
 ## What this reader cannot see — read before trusting a verdict
 
@@ -116,7 +152,7 @@ when that swap happens.
 
 | work | wall | user CPU | notes |
 |---|---|---|---|
-| whole test suite (14 tests, maps 33/47/0) | 1.2s | 1.1s | ~237 MB peak RSS (map 0's 844-tile index) |
+| whole test suite (20 tests, maps 33/47/0) | 2.0s | — | re-measured 2026-10-07; was 1.2s at 14 tests. ~237 MB peak RSS (map 0's 844-tile index) |
 | `--report` on the 3 shipped link rows (maps 43/33/47) | 0.30s | 0.28s | 8 tiles loaded |
 | `--report` on the 3-pair route sample | 0.27s | 0.28s | 8 tiles loaded |
 | one pair on a small instance map | ~5 ms | — | index = 120 bytes read per tile; bodies lazy |
@@ -140,13 +176,21 @@ of the item-224 work).
 | map 43 WC Serpentis cliff-walk jump-split (`0003`) | "owner-verified … far vertex = owner's standing position on the ledge" | `FARFROMPOLY_START`: the `from` mouth has **no polygon within 60y**; the nearest navmesh vertex is 0.27y away in X/Y but the surface there is **41.96y below** the authored `z`, so the core's own snapping can never place a unit at that mouth |
 
 That last row is a defect worth fixing in the data (a mouth 42y off the mesh
-cannot be entered), and it is precisely the class of thing report mode is for.
+cannot be entered), and it is precisely what the write gate is for: `--write` on
+the `0003` file **refuses the whole set** (`UNANCHORED`), while the three `0005`
+rows write. Neither set is committed as data — nothing consumes `bot_nav_link`
+yet, and a row should be authored from a split a run actually hit.
 
 ## Not implemented here
 
-* No write path at all: there is no `--write`, no DB client, no DML in the
-  package. Adding one is the *second* half of item 224 and is gated on a whole
-  set validating.
+* **No runtime consumer.** The `--write` half emits the rows and the schema
+  migration defines the table, but nothing loads `bot_nav_link` yet: the
+  hot-reloadable loader and the crossing that commits the hop on the
+  `NOPATH`/`INCOMPLETE` path are the roadmap item minted from item 224's residual
+  (the reference's `DungeonNavLinkHop`/`DungeonHonorCross`).
+* **No DB client.** The tool never opens a connection — not even to read. It emits
+  SQL that the characters-DB updater applies, which is also what keeps a tooling
+  run from writing to the live database.
 * Guide-route coordinates are **not** converted. `characters.bot_guide_step`
   stores Zygor-zone `x`,`y` (0-100) and the runtime converts them with
   `sDB2Manager.Zone2MapCoordinates` (`Bots/BotGuideMgr.cpp:652-667`); a route file

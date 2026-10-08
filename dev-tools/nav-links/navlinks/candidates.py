@@ -42,6 +42,15 @@ class Pair:
     end_z_known: bool = True
     label: str = ""
     source: str = ""  # file (and line, for jsonl) the pair came from
+    # The authored link-row metadata a write must carry through unchanged (a
+    # route pair has none): the columns of `bot_nav_link` that are not the two
+    # mouths. Defaults mirror the table's own defaults.
+    radius: float = 12.0
+    bidirectional: int = 1
+    link_kind: str = "jump"
+    comment: str = ""
+    verified: int = 0
+    created_by: str = ""
 
 
 def _coerce(token: str) -> object:
@@ -122,6 +131,46 @@ def _strip_sql_comments(text: str) -> str:
     return "\n".join(lines)
 
 
+def _values_rows(body: str) -> List[str]:
+    """The `(...)` row tuples of a `VALUES` clause, quotes and nesting respected.
+
+    Only the top-level groups are rows, so everything a statement carries after
+    them is ignored: a row alias (`AS \\`new\\``), an `ON DUPLICATE KEY UPDATE`
+    list (whose own commas are not row separators), a trailing `;`. A comment
+    inside a row may hold both a comma and a parenthesis.
+    """
+    rows: List[str] = []
+    quote: Optional[str] = None
+    depth = 0
+    current: List[str] = []
+    for index, character in enumerate(body):
+        if quote:
+            current.append(character)
+            if character == quote and body[index - 1] != "\\":
+                quote = None
+            continue
+        if character in ("'", '"'):
+            quote = character
+            current.append(character)
+            continue
+        if character == "(":
+            depth += 1
+            if depth == 1:
+                current = ["("]
+                continue
+        elif character == ")":
+            depth -= 1
+            if depth == 0:
+                rows.append("".join(current) + ")")
+                current = []
+                continue
+            if depth < 0:
+                break
+        if depth >= 1:
+            current.append(character)
+    return rows
+
+
 def load_links_sql(path: str) -> List[Pair]:
     """Parse `INSERT INTO ... VALUES (...), (...)` link rows from a `.sql` dump."""
     with open(path, "r", encoding="utf-8", errors="replace") as handle:
@@ -144,10 +193,7 @@ def load_links_sql(path: str) -> List[Pair]:
                 ]
         if not columns:
             continue
-        for row in _split_top_level(body.strip().rstrip(")")):
-            row = row.strip()
-            if not row.startswith("("):
-                continue
+        for row in _values_rows(body):
             values = [_coerce(value) for value in _split_top_level(row[1:-1])]
             record = dict(zip(columns, values))
             if "map_id" not in record or "from_x" not in record:
@@ -172,6 +218,12 @@ def load_links_sql(path: str) -> List[Pair]:
                     ),
                     label=label,
                     source=path,
+                    radius=float(record.get("radius", 12.0) or 0.0),
+                    bidirectional=int(record.get("bidirectional", 1) or 0),
+                    link_kind=str(record.get("kind", "jump") or "jump"),
+                    comment=str(record.get("comment", "") or ""),
+                    verified=int(verified or 0),
+                    created_by=str(record.get("created_by", "") or ""),
                 )
             )
     return pairs
@@ -202,6 +254,12 @@ def load_links_json(path: str) -> List[Pair]:
                 end=end[:3],
                 label=str(row.get("comment") or row.get("kind") or ""),
                 source=path,
+                radius=float(row.get("radius", 12.0) or 0.0),
+                bidirectional=int(row.get("bidirectional", 1) or 0),
+                link_kind=str(row.get("kind", "jump") or "jump"),
+                comment=str(row.get("comment", "") or ""),
+                verified=int(row.get("verified", 0) or 0),
+                created_by=str(row.get("created_by", "") or ""),
             )
         )
     return pairs

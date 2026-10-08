@@ -32,8 +32,22 @@ LINKS_SQL = (
     / "auxiliary"
     / "0005_nav_links_data.sql"
 )
+# The 0003 file carries one link whose `from` mouth sits 42y below the mesh: the
+# row the write gate exists for.
+LINKS_SQL_0003 = (
+    REPO_ROOT
+    / "third-party-cores"
+    / "Voidspark"
+    / "sql"
+    / "playerbot_v2"
+    / "auxiliary"
+    / "0003_nav_links.sql"
+)
 # A shipped, owner-verified Shadowfang Keep link mouth (0005_nav_links_data.sql).
 SFK_MOUTH = (-253.7, 2130.9, 75.3)
+ROUTES_SAMPLE = (
+    REPO_ROOT / "dev-tools" / "nav-links" / "samples" / "authored-mouths.jsonl"
+)
 
 
 class TileLayoutTest(unittest.TestCase):
@@ -307,6 +321,161 @@ class CandidatesTest(unittest.TestCase):
         self.assertFalse(pairs[1].end_z_known)
 
 
+class WriteSetTest(unittest.TestCase):
+    """`--write` (item 224's authoring half): a set is written whole, or not at all."""
+
+    def _run(self, argv):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = main(argv)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_an_unanchored_mouth_refuses_the_whole_set(self):
+        if not LINKS_SQL_0003.exists():
+            self.skipTest(f"{LINKS_SQL_0003} is a gitignored reference checkout")
+        with tempfile.TemporaryDirectory() as tmp:
+            target = os.path.join(tmp, "a.sql")
+            code, _, err = self._run(
+                [
+                    "--links",
+                    str(LINKS_SQL_0003),
+                    "--mmaps",
+                    str(MMAPS),
+                    "--write",
+                    target,
+                ]
+            )
+            self.assertEqual(code, 1)
+            self.assertIn("UNANCHORED", err)
+            self.assertIn("Nothing was written", err)
+            # neither the target nor the temporary file beside it may survive
+            self.assertEqual(os.listdir(tmp), [])
+
+    def test_a_validated_set_is_written_and_reads_back_identically(self):
+        if not LINKS_SQL.exists():
+            self.skipTest(f"{LINKS_SQL} is a gitignored reference checkout")
+        with tempfile.TemporaryDirectory() as tmp:
+            target = os.path.join(tmp, "c.sql")
+            code, out, _ = self._run(
+                [
+                    "--links",
+                    str(LINKS_SQL),
+                    "--mmaps",
+                    str(MMAPS),
+                    "--write",
+                    target,
+                    "--quiet",
+                ]
+            )
+            self.assertEqual(code, 0)
+            self.assertIn(f"wrote {target}", out)
+            text = Path(target).read_text(encoding="utf-8")
+            self.assertIn("INSERT INTO `bot_nav_link`", text)
+            self.assertIn("ON DUPLICATE KEY UPDATE", text)
+            self.assertIn("AS `new`", text)
+            # The file is a candidate set of the same shape it reads: every
+            # authored column survives the write.
+            source = candidates.load_links(str(LINKS_SQL))
+            emitted = candidates.load_links(target)
+            self.assertEqual(len(emitted), len(source))
+            self.assertGreater(len(emitted), 1)
+            fields = ("map_id", "start", "end", "radius", "bidirectional",
+                      "link_kind", "comment", "verified", "created_by")
+            self.assertEqual(
+                [tuple(getattr(pair, field) for field in fields) for pair in emitted],
+                [tuple(getattr(pair, field) for field in fields) for pair in source],
+            )
+
+    def test_write_refuses_to_reuse_a_file(self):
+        if not LINKS_SQL.exists():
+            self.skipTest(f"{LINKS_SQL} is a gitignored reference checkout")
+        with tempfile.TemporaryDirectory() as tmp:
+            target = os.path.join(tmp, "c.sql")
+            argv = [
+                "--links",
+                str(LINKS_SQL),
+                "--mmaps",
+                str(MMAPS),
+                "--write",
+                target,
+                "--quiet",
+            ]
+            self.assertEqual(self._run(argv)[0], 0)
+            first = Path(target).read_text(encoding="utf-8")
+            code, _, err = self._run(argv)
+            self.assertEqual(code, 1)
+            self.assertIn("is never reused", err)
+            self.assertEqual(Path(target).read_text(encoding="utf-8"), first)
+
+    def test_strict_writes_only_what_topology_requires(self):
+        """The shipped map-43 row is REDUNDANT: the mesh already routes it."""
+        if not LINKS_SQL.exists():
+            self.skipTest(f"{LINKS_SQL} is a gitignored reference checkout")
+        with tempfile.TemporaryDirectory() as tmp:
+            loose = os.path.join(tmp, "loose.sql")
+            strict = os.path.join(tmp, "strict.sql")
+            self.assertEqual(
+                self._run(
+                    ["--links", str(LINKS_SQL), "--map", "43", "--mmaps", str(MMAPS),
+                     "--write", loose, "--quiet"]
+                )[0],
+                0,
+            )
+            code, _, err = self._run(
+                ["--links", str(LINKS_SQL), "--map", "43", "--mmaps", str(MMAPS),
+                 "--write", strict, "--strict", "--quiet"]
+            )
+            self.assertEqual(code, 1)
+            self.assertIn("REDUNDANT", err)
+            self.assertFalse(os.path.exists(strict))
+
+    def test_a_route_pair_has_no_table_to_write(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = os.path.join(tmp, "routes.sql")
+            with self.assertRaises(SystemExit) as raised:
+                self._run(
+                    ["--routes", str(ROUTES_SAMPLE), "--mmaps", str(MMAPS),
+                     "--write", target]
+                )
+            self.assertEqual(raised.exception.code, 2)
+            self.assertEqual(os.listdir(tmp), [])
+
+    def test_a_quote_in_an_authored_comment_is_escaped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            candidate = os.path.join(tmp, "candidate.json")
+            Path(candidate).write_text(
+                json.dumps(
+                    [
+                        {
+                            "map_id": SFK,
+                            "from_x": -253.7,
+                            "from_y": 2130.9,
+                            "from_z": 75.3,
+                            "to_x": -256.1,
+                            "to_y": 2117.1,
+                            "to_z": 81.3,
+                            "radius": 10,
+                            "bidirectional": 1,
+                            "kind": "climb",
+                            "comment": "bot's SFK climb",
+                            "verified": 1,
+                            "created_by": "owner",
+                        }
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            target = os.path.join(tmp, "d.sql")
+            code, _, _ = self._run(
+                ["--links", candidate, "--mmaps", str(MMAPS), "--write", target]
+            )
+            self.assertEqual(code, 0)
+            text = Path(target).read_text(encoding="utf-8")
+            self.assertIn("'bot''s SFK climb'", text)
+            # numbers stay numbers (an index on a quoted '1' would be a defect)
+            self.assertIn(", 10, 1, 'climb',", text)
+
+
 class ReportWritesNothingTest(unittest.TestCase):
     def test_report_mode_creates_no_file(self):
         if not LINKS_SQL.exists():
@@ -329,7 +498,8 @@ class ReportWritesNothingTest(unittest.TestCase):
                         ]
                     )
                 self.assertEqual(os.listdir(tmp), [])
-                self.assertIn("nav-links report mode", buffer.getvalue())
+                self.assertIn("nav-links validate mode", buffer.getvalue())
+                self.assertIn("nothing was written", buffer.getvalue())
                 self.assertEqual(code, 0)
             finally:
                 os.chdir(previous)
