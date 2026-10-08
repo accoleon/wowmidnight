@@ -634,12 +634,21 @@ Everything else — every date, measurement and trap — is the original text. E
   swallowed, so retry ≥5 times, re-hovering before each press.  Evidence:
   `docs/evidence/364-wobj-click/EVIDENCE.md`.
 
-- **A second `client.sh launch` in the same client container can die silently (item 364's by-product).**
-  Wow.exe exits right after `D3d12 Device Create Successful` — no crash dump, the launcher log just
-  stops — so `launch` reports only `NOT logged in` and the failure reads like a login or pixel problem
-  (measured twice on slice `wobjclick364`, 2026-10-07; cured every time by `wow_stack op=restart`
-  before the launch).  `launch` is documented to *replace* a client already running in the container,
-  so this is a real gap: roadmap item **366** owns pinning it.
+- **A client container's world can only present ONCE (item 366).**  Once a client has *rendered* in a
+  client container, the next Wow.exe there creates its D3D12 device and then exits ~13 s in, before its
+  first present — vkd3d-proton logs `dxgi_vk_swap_chain_init: Creating swapchain` and never the
+  `Got 3 swapchain images` every healthy launch logs — so `launch` reports only `NOT logged in` and the
+  failure reads like a login, pixel or tooltip problem.  Nothing points at it: no crash dump, no `err:`
+  line, no wine process left, an **empty** `/dev/shm`, nothing in the compositor's log, `oom_kill` 0 and
+  no cgroup limit; deleting the one file that does move (`wine-<hash>-fsync`, which `wineserver -k`
+  already removes, or `/tmp/.wine-1000`) does **not** cure it.  It does not heal either — the next
+  launch in the same container, with no reap at all, dies the same way minutes later — and only a
+  container restart clears it (all measured 2026-10-07 on slice `launch366`; the by-product of item 364,
+  which lost launches to it).  So `client.sh` records a used world in the state dir
+  (`client-state/client-world-used`, written by `start_launcher`, the one place a client starts) and
+  `launch` restarts the container when that marker is set or when it just reaped a client; `close`
+  leaves the marker set, so the next launch acts on it.  A launch that fails anyway names the swapchain
+  signature and the cure instead of reading as a login problem.
 
 ## Bot sessions and packet noise
 

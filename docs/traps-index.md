@@ -8,12 +8,13 @@ signal to guard and stays prose (`advisory`), and which is kept only for the rec
 Query it with `tools/traps/traps list|search|show <id>|vocab` (or the `wow_traps` device);
 `show` slices one record's narrative section out of `traps.md`, so the narrative is read on demand.
 
-67 records: 15 guard, 4 obsolete, 29 advisory, 19 enforced.
+67 records: 15 guard, 4 obsolete, 28 advisory, 20 enforced.
 
 | trap | section | enforcement | guard | test |
 |---|---|---|---|---|
 | `client-compositor-liveness` | Client slice input and rendering | enforced | `client.sh:compositor_alive` | `tools/client-testing/tests/compositor-liveness.sh` |
 | `client-container-machine-id` | Client slice input and rendering | enforced | `tools/stack/lib.sh:ensure_machine_id` | `framework/tests/guards-fixes.sh` |
+| `client-second-launch-dies` | Client slice input and rendering | enforced | `client.sh:WORLD_USED` | `tools/client-testing/tests/launch-world-used.sh` |
 | `commit-before-reap` | Container, stack and agent lifecycle | enforced | `stack.sh:worktree_dirty` | `tools/stack/tests/rm-guard.sh` |
 | `slice-stale-seeded-build` | Container, stack and agent lifecycle | enforced | `tools/stack/lib.sh:ensure_slice_rev` | `tools/stack/tests/slice-rev-guard.sh` |
 | `workflow-tool-load` | Editing workflow tools | enforced | `tools/tests/tool-load-smoke.sh` | `tools/tests/tool-load-smoke.sh` |
@@ -55,7 +56,6 @@ Query it with `tools/traps/traps list|search|show <id>|vocab` (or the `wow_traps
 | `client-input-chord-syntax` | Client slice input and rendering | advisory | — | — |
 | `client-launch-precedes-ui` | Client slice input and rendering | advisory | — | — |
 | `client-paren-keysym` | Client slice input and rendering | advisory | — | — |
-| `client-second-launch-dies` | Client slice input and rendering | advisory | — | — |
 | `agent-registry-loss` | Container, stack and agent lifecycle | advisory | — | — |
 | `compose-restand-race` | Container, stack and agent lifecycle | advisory | — | — |
 | `db-template-redo` | Container, stack and agent lifecycle | advisory | — | — |

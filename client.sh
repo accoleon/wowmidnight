@@ -40,7 +40,9 @@
 # `launch` REPLACES a client that is already running in the container: it closes the launcher and the
 # game first (SIGTERM, a brief wait, SIGKILL; `close` is that same reap without a launch behind it),
 # because a re-launch during a test otherwise left the human with two clients - and two windows on
-# their own desktop in `wayland`.  `launch --keep-existing` is the explicit opt-out.
+# their own desktop in `wayland`.  `launch --keep-existing` is the explicit opt-out.  And because a
+# container's client world can only present ONCE (item 366 - see `world_used` below), a `launch` in a
+# container whose world has already been used restarts the container before it starts the launcher.
 #
 set -euo pipefail
 
@@ -68,8 +70,8 @@ CLIENT_OPS=(
     "down||stop the client container"
     "restart||restart the client container"
     "display|[sway, wayland]|show or switch how the client is displayed (sway: container-local, agent-only; wayland: a window on your own compositor, opt-in per run)"
-    "launch|[--portal HOST] [--account EMAIL:PASS] [--wait SECS] [--no-wait] [--no-harness] [--keep-existing]|close any client already running in the container (replace; --keep-existing skips it), then start the launcher (auto-login) and wait until the client holds the world socket"
-    "close|[--wait SECS]|stop the launcher and the game already running in the container (SIGTERM, then SIGKILL after --wait SECS, default 5) - a no-op with a message when none is running"
+    "launch|[--portal HOST] [--account EMAIL:PASS] [--wait SECS] [--no-wait] [--no-harness] [--keep-existing]|close any client already running in the container (replace; --keep-existing skips it) and restart the container when its client world has already been used (item 366), then start the launcher (auto-login) and wait until the client holds the world socket"
+    "close|[--wait SECS]|stop the launcher and the game already running in the container (SIGTERM, then SIGKILL after --wait SECS, default 5) - a no-op with a message when none is running; the world stays used, so the next launch restarts the container (item 366)"
     "enter-world|[--wait SECS]|press Return and wait until the character is in world (characters.online)"
     "shot|[--name LABEL] [--force] [--tmp]|screenshot the client area; prints the PNG path (--tmp keeps it out of the evidence dir)"
     "record|[--seconds N] [--fps N] [--force]|record a clip; prints the mp4 path"
@@ -141,6 +143,9 @@ container_exists "$CONTAINER" || die "slice '$slice' has no client container (cr
 set -a; . "$ENVF"; set +a
 CDIR="$ROOT/${CLIENT_DIR#./}"                 # the slice's game tree, as the host sees it
 SDIR="$ROOT/${CLIENT_STATE_DIR#./}"           # launcher log + wine state
+# The record of a USED client world (item 366): written by `start_launcher`, read by `launch`.  It
+# lives in the bind-mounted state dir on purpose, so a container restart does not clear it.
+WORLD_USED="$SDIR/client-world-used"
 EDIR="$ACTIVE/$slice/client-evidence"         # screenshots, clips, dumps
 LOGS="$CDIR/_retail_/Logs"
 RES="${CLIENT_RESOLUTION:-1280x720}"
@@ -415,6 +420,30 @@ exit 0
 '
 client_procs() { cx "$CLIENT_PROCS_SH"; }                 # "<pid> <argv>" per live launcher/game
 proc_pids()   { printf '%s\n' "$1" | awk 'NF { print $1 }' | tr '\n' ' '; }
+
+# --- a container's client world is used ONCE (item 366) -------------------------------------------
+# Measured 2026-10-07 on slice launch366 (the by-product of item 364, which lost launches to it): once
+# a client has RENDERED in a container, that container's client world is dead - the next Wow.exe
+# creates its D3D12 device and then exits ~13 s in, before its first present (vkd3d-proton logs
+# `dxgi_vk_swap_chain_init: Creating swapchain` and never the `Got 3 swapchain images` every healthy
+# launch logs), and there is nothing to point at: no crash dump, no `err:` line, no wine process left,
+# an EMPTY /dev/shm, nothing in the compositor's log, and `oom_kill` 0 with no cgroup limit.  It does
+# not heal - the next launch in the same container, with no reap at all, dies the same way minutes
+# later - and a container restart cured it every time.  So `launch` starts a client only in a
+# container whose world has never been used: `start_launcher` writes the marker (the ONE place a
+# client starts, so the build-stamp retry writes it too), it deliberately survives a container restart
+# because it is in the bind-mounted state dir, and `launch` removes it only once the container IS
+# fresh.  `close` leaves it set and the next `launch` restarts the container, so the reap and the
+# launch cannot disagree about who resets the container.
+world_used() { [ -e "$WORLD_USED" ]; }
+
+# The signature of a launch that died in its GPU/present init (item 366): the swapchain was created and
+# no image ever came back.  A login that failed AFTER a successful present logged `Got N swapchain
+# images`, so a login problem cannot be reported as a used client world.
+client_never_presented() {
+    grep -q 'dxgi_vk_swap_chain_init: Creating swapchain' "$SDIR/launcher.log" 2>/dev/null &&
+        ! grep -q 'Got [0-9]* swapchain images' "$SDIR/launcher.log" 2>/dev/null
+}
 
 # Stop what `client_procs` found: SIGTERM the launcher and the game, wait up to <secs> (polled at 0.2 s
 # so a fast exit costs 0.2 s, not <secs>), SIGKILL whatever is left, then take the prefix's wineserver
@@ -708,6 +737,10 @@ stamp_win_build() {
 }
 start_launcher() { # start the Burralis launcher; a stale launcher log must not satisfy wait_login
     rm -f "$SDIR/launcher.log"
+    # The world is now used (item 366, `world_used` above): record it here, because this is the ONE
+    # place a client is started - the build-stamp retry calls this a second time in a launch, and the
+    # marker must already be set by then.
+    mkdir -p "$SDIR"; : > "$WORLD_USED"
     cx "cd /game/_retail_ && nohup ${launch_as} $PROTON_BIN/wine \
         'Burralis Game Launcher.exe' --portal $portal </dev/null >/state/launcher.log 2>&1 & echo started"
 }
@@ -857,10 +890,23 @@ launch)
     warn_slice_rev "$slice"
     # REPLACE, do not add (user, 2026-10-07): close whatever client is already up BEFORE anything is
     # started, so a re-launch during a test cannot leave the human with two clients.  `--keep-existing`
-    # is the explicit opt-out; if a previous client outlived SIGKILL, refuse rather than stack a second
-    # one on it.  Same helper as the `close` op.
+    # is the explicit opt-out.  Same helper as the `close` op.
+    #
+    # And a used world cannot present again (item 366, `world_used` above): when this container's
+    # client world has already been used - the marker from any earlier launch here, or a client this
+    # call just reaped - the container is restarted first.  A reap that could not finish (it printed
+    # "still running after SIGKILL") is the same verdict, not a refusal: the restart takes the whole
+    # PID namespace, so nothing survives it, and the container comes back fresh for this launch.
     if [ "$replace" = 1 ]; then
-        client_stop 5 || die "refusing to launch: a client in $CONTAINER outlived SIGKILL (see ./client.sh $slice status)"
+        if [ -n "$(client_procs)" ]; then used=1; else used=0; fi
+        client_stop 5 || used=1
+        if [ "$used" = 1 ] || world_used; then
+            log "restarting $CONTAINER: its client world has been used (item 366 - only a fresh container presents again)"
+            ensure_machine_id "$MACHINE_ID"
+            compose restart client >/dev/null
+            fresh=1
+        fi
+        rm -f "$WORLD_USED"          # the container is fresh from here; start_launcher writes it again
     else
         info "launch --keep-existing: leaving any client already running in $CONTAINER alone"
     fi
@@ -949,6 +995,10 @@ launch)
             info "cure: $(compositor_cure)"
         fi
         info "NOT logged in after ${wait_s}s; the client's sockets: $(sockets)"
+        if client_never_presented; then
+            info "the game created its D3D12 device but never presented a frame (vkd3d-proton created the"
+            info "swapchain and no image came back) - a used client world (item 366).  Cure: $(compositor_cure)"
+        fi
         info "launcher said:"
         client_failure_lines | /usr/bin/sed 's/^/    /'
         info "full launcher log: $SDIR/launcher.log   (screenshot: ./client.sh $slice shot)"
@@ -959,7 +1009,8 @@ launch)
 close)
     # Stop the client running in the container - the reap `launch` does before it starts, on its own.
     # Mode-independent on purpose (the process table, never sway), so it also works in `wayland`,
-    # where the client is a window on the human's own compositor.
+    # where the client is a window on the human's own compositor.  It does NOT reset the container: the
+    # world stays used (item 366), the next `launch` restarts the container, and the note below says so.
     shift || true
     wait_s=5
     while [ $# -gt 0 ]; do
@@ -968,7 +1019,12 @@ close)
             *) die "unknown option for close: $1" ;;
         esac; shift
     done
-    client_stop "$wait_s"
+    rc=0
+    client_stop "$wait_s" || rc=$?
+    if [ "$rc" = 0 ] && world_used && [ "$(state)" = running ]; then
+        info "note: this container's client world is used - the next launch restarts the container (item 366)"
+    fi
+    exit "$rc"
     ;;
 
 shot)

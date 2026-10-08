@@ -20,7 +20,7 @@ its ops:
 ./client.sh <name> status      # container, compositor, seat, inputd state, geometry verdict, sockets, screen
 ./client.sh <name> display [sway|wayland] # print or switch the display mode (sway: agent-only default; wayland: on YOUR compositor, for a human)
 ./client.sh <name> launch      # portal + login.txt, launcher, waits for the world socket (≈20 s)
-./client.sh <name> close       # stop the launcher/game in the container (launch replaces one anyway)
+./client.sh <name> close       # stop the launcher/game in the container (launch replaces one anyway; a used world needs a container restart, which the next launch does itself - item 366)
 ./client.sh <name> up | down | restart # the client container alone (no other service is touched)
 ./client.sh <name> enter-world # key Return via keyinject; waits for characters.online (the DB)
 ./client.sh <name> shot --name lfg-open # -> stacks/active/<name>/client-evidence/*.png
@@ -52,6 +52,12 @@ after `--wait`, default 5, then the prefix's `wineserver`), and says so when not
 container (`pgrep -f "Wow\.exe|Burralis Game Launcher\.exe"`, `ps`/`/proc` if `pgrep` is ever gone,
 zombies skipped) - deliberately not sway and not a socket, so it reads the same in `sway` and
 `wayland` and survives a crashed compositor.
+
+And a container's client world **presents once** (item 366): `start_launcher` writes
+`<state>/client-world-used`, and a `launch` that finds it - or that just reaped a client - restarts the
+container before starting the launcher (`close` leaves the marker, so the next `launch` acts on it).
+The reason is measured and there is no file to delete: after a client has rendered, the next Wow.exe
+creates its D3D12 device and then exits before its first present, and only a container restart clears it.
 
 ### Two display modes: `sway` (default) and `wayland` (opt-in)
 
@@ -111,7 +117,10 @@ find is a **locked** chest, so the interact is an open-lock **cast** (`Spell::Ef
 `configs/worldserver.conf` (logger *and* appender gate by level), proven with any chat line. One click
 in 3-5 is silently swallowed (`spots.txt`), so retry >=5 times and re-hover before each press. A second
 `launch` in the same client container can also die silently (Wow.exe exits after `D3d12 Device Create
-Successful`): `restart` first.
+successful`). Since item 366 that failure is named: `client.sh` records a used client world in the
+slice's state dir and `launch` restarts the container itself when a client has already run in it, so a
+replacement client starts in a fresh container (and `close` tells you the next launch will do that).
+Only a container **restart** clears the state - a used world does not heal, and no file removal cures it.
 
 **`inputd ready` is the precondition for every key.** Without the holder - the daemon's `ready` line
 in `inputd.log` **and** its process alive (`pgrep -x client-inputd` in the container) - a sent key

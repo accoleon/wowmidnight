@@ -411,6 +411,16 @@ the container, `ps`/`/proc` if the image ever loses `pgrep`, zombies skipped - s
 both display modes and never asks sway (whose socket file outlives a crashed compositor, item 349)
 or the host's compositor.
 
+**And a container's client world presents only once** (item 366, measured 2026-10-07): after a client
+has *rendered* in a client container, the next `Wow.exe` there creates its D3D12 device and then exits
+before its first present - no dump, nothing in any log, no wine process left, an empty `/dev/shm` - and
+nothing but a container restart clears it (a `close`d client, a reaped one and a client that died on
+its own leave the same state).  `client.sh` records this: `start_launcher` writes
+`<state>/client-world-used`, `launch` restarts the container when that marker is set or when it just
+reaped a client, and clears it once the container is fresh; `close` leaves it set and says the next
+launch will restart the container.  A launch that fails without ever presenting prints that signature
+and the cure, instead of reading like a login or pixel problem.
+
 **The recorded client-action DSL (item 347)** turns a hand-driven flow into a named, re-runnable
 thing: `tools/client-testing/actions/*.txt` and `tests/*.test` hold one verb per line
 (`launch`, `click`/`move`/`button`, `key`, `type`, `list-pick`, `read`/`wait-bar`/`wait-for`/`assert`,

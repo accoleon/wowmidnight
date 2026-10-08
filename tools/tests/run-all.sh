@@ -45,6 +45,10 @@ SH_ALL=(
     # The compositor verdict and `launch`'s refusal of a dead one (item 349), against a stub docker -
     # docker-free, but ~3 s (it waits out the launch gate's grace), so full tier only.
     tools/client-testing/tests/compositor-liveness.sh
+    # A container's client world is used ONCE (item 366): the used-world marker makes `launch` restart
+    # the container, and a launch that never presents says so instead of reading as a login problem -
+    # against a stub docker that records the compose calls, docker-free, ~2 s, so full tier only.
+    tools/client-testing/tests/launch-world-used.sh
     tools/roadmap/tests/selftest.sh
     tools/sql-migration/tests/selftest.sh
     tools/stack/tests/selftest.sh
