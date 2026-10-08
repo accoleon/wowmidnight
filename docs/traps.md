@@ -254,6 +254,26 @@ step with no victim is silent. Its registry record is `bot-postcast-check`.
   `-N -B`), and the client-action DSL's `db`/`assert-db` both select `characters` first and use it; a
   query that wants another schema says `USE world;` itself, and the last `USE` wins.
 
+- **A server-side `z` is not a floor, and a landing is not the pin's `z` — either one makes a row no
+  player can reach (item 332, 2026-10-08).**  `GetStaticHeight(MAX_HEIGHT)` — what `.bots teleport
+  <bot> <x> <y>` prints (`src/server/game/Bots/BotCommands.cpp`) — is the **topmost collidable**
+  surface, so in the Silvermoon hub it hands back **roofs**: measured 94.8 at `8564.36 -4817.12` and
+  124.4 at `8553.13 -4811.50`, where the walkable terrace reads `45.650917` / `45.546204`.  A client
+  landing is no better by itself: a character dropped from above **drifts while falling** (0.9-2.3 yd
+  at those pins), so a landing's z pasted into a pin's x,y leaves the row hovering *off an edge*.  That
+  is exactly how `261304` Archmage Celindra shipped — standing at z `71.7624` over a hole, where a
+  player teleported in fell 26 yd, `INTERACTTARGET` did nothing while her nameplate still drew, and
+  `UnitIsVisible` read nil — and it cost a migration to repair
+  (`2026_10_08_11_world_silvermoon_celindra_ground.sql`, retail x,y kept, z -> `45.650917`).  The
+  workable recipe: drop a *client* character from above at the **exact** x,y and read the settled
+  position from the **next** command's line in the server's own `GM.log` (the command's own line prints
+  the *previous* teleport's result), then prove the row from somewhere a player can stand — the
+  character standing **and** the object or NPC usable (an Inbox that opens, a gossip frame that draws).
+  **Standing is not proof**: a roof holds a character as well as a plaza does, so a stand-only pass
+  cannot see the roof case, and one of 35 probed rows silently lost its `.go` keystroke — count
+  verdicts per row, never by batch.  Evidence: `docs/evidence/332-celindra-placement/README.md` and
+  `docs/evidence/332-hub-reachability/README.md` (both in `bots`).
+
 ## SQL migration ids, streams and re-apply rules
 
 - **`sql/updates` migration ids must be free *and* newer than the newest applied row** in that
