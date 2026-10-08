@@ -161,3 +161,7 @@ ranged fight beyond 60 yd is reported as a wedge (read-only noise in a diagnosti
 
 - `split` has no quoted live line (above).
 - The widened gate's distinguishing state is untriggered (above).
+
+**Both residuals accepted by the user, 2026-10-08, verbatim: *"Keep it live as-is"* (the widened
+gate) and *"Accept as recorded"* (the `split` quote gap).** So the widened gate stays live with the
+false-positive risk named above, and no further slice is spent on either.
