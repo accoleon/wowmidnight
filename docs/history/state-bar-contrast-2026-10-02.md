@@ -1,9 +1,10 @@
 # Item 330 — the state-bar decode failure was the client's `Contrast` CVar (60, not neutral 50)
 
-2026-10-02. Found on slice `simpcli`, root-caused and fixed on slice `bargamma` (whose own 155-line
-record, the raw PPM strips and the sha256s are committed at
-`evidence/state-bar-contrast-2026-10-02/` on branch **`slice/bargamma`**, tip `beb01cb48a`), then
-landed in the root-repo tooling and accepted on a fresh slice.
+2026-10-02. Found on slice `simpcli`, root-caused and fixed on slice `bargamma`, whose own 155-line
+record is now this repo's evidence set **`docs/evidence/state-bar-contrast/`** — raised out of the
+release tree's top level on 2026-10-08 (item 373), after the branch that carried it (**`slice/bargamma`**
+@ `beb01cb48a`) had been pruned; the raw PPM strips and full-frame captures its sha256 table names were
+reaped with the stack — then landed in the root-repo tooling and accepted on a fresh slice.
 
 ## Symptom
 

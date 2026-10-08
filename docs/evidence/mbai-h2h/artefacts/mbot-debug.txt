@@ -1,0 +1,83 @@
+MidnightBotAI 4.8 debug dump
+generated: 2026-10-02 02:17:17, issuer: auto
+config: enabled=1 spawning=1 autospawn=1 summonOnSpawn=0 autoParty=0 combatLog=1 debugFile='mbot-debug.txt'
+active bots: 3
+roster (3): Mbaitank Mbaheal Mbadps
+
+=== Bot 'Mbaitank' (guid 42) ===
+role: tank
+follow: on, assist: on
+owner: Player-1-00000002 ('Amelia'), owner found: yes
+bot inWorld: yes
+map: 0 instance: 0 zone: 12
+position: -9740.0 96.0 12.6
+dist to owner: 3.0 yd
+InSamePhase(owner): yes
+bot phases: []
+owner phases: []
+victim: (none)
+in combat: no
+motion: follow(follow)
+AI log (last 10):
+  02:17:11 threat: bot=3508.2 victim=0.0 mobVictim='Mbaitank' dist=0.1 reach=3.0 meleeRange=5.0
+  02:17:12 cast-check 'Kobold Tunneler' spell 355: hp 911 -> 633 (delta 278)
+  02:17:12 DMG BOT 'Mbaitank' -> 'Kobold Tunneler' 56 (melee)
+  02:17:12 took ~185 (hp 3113 -> 2928)
+  02:17:12 DMG BOT 'Mbaitank' -> 'Kobold Tunneler' 56 (melee)
+  02:17:12 Mbaitank(tank): swing 'Kobold Tunneler': hp 577 -> 521 (delta 56)
+  02:17:14 took ~169 (hp 2928 -> 2759)
+  02:17:14 DMG BOT 'Mbaitank' -> 'Kobold Tunneler' 59 (melee)
+  02:17:14 Mbaitank(tank): swing 'Kobold Tunneler': hp 288 -> 229 (delta 59)
+  02:17:16 Mbaitank(tank): no target (party/owner/self)
+
+=== Bot 'Mbaheal' (guid 43) ===
+role: healer
+follow: on, assist: on
+owner: Player-1-00000002 ('Amelia'), owner found: yes
+bot inWorld: yes
+map: 0 instance: 0 zone: 12
+position: -9743.7 99.9 12.8
+dist to owner: 4.0 yd
+InSamePhase(owner): yes
+bot phases: []
+owner phases: []
+victim: (none)
+in combat: no
+motion: follow(follow)
+AI log (last 10):
+  02:17:14 heal 'Mbaitank' done: hp 2759 -> 3945 (+1186) (immediate)
+  02:17:14 Mbaheal(healer): heal 'Mbaitank' (69%) spell 2061 => SPELL_CAST_OK
+  02:17:15 cast 'Kobold Tunneler' done: NO DAMAGE (0) (immediate)
+  02:17:15 Mbaheal(healer): nuke 'Kobold Tunneler' spell 585 => SPELL_CAST_OK
+  02:17:15 Mbaheal(healer): nuke blocked (pacing) spell 585
+  02:17:16 heal-check 'Mbaitank' spell 2061: hp 2759 -> 3945 (+1186)
+  02:17:16 Mbaheal(healer): nuke blocked (pacing) spell 585
+  02:17:16 DMG BOT 'Mbaheal' -> 'Kobold Tunneler' 236 (spell 585)
+  02:17:16 cast-check 'Kobold Tunneler' spell 585: hp 229 -> 0 (delta 229)
+  02:17:16 Mbaheal(healer): no heal target (all >= 70%)
+
+=== Bot 'Mbadps' (guid 44) ===
+role: dps
+follow: on, assist: on
+owner: Player-1-00000002 ('Amelia'), owner found: yes
+bot inWorld: yes
+map: 0 instance: 0 zone: 12
+position: -9743.1 92.6 12.7
+dist to owner: 3.4 yd
+InSamePhase(owner): yes
+bot phases: []
+owner phases: []
+victim: (none)
+in combat: no
+motion: point
+AI log (last 10):
+  02:17:13 Mbadps(dps): nuke blocked (cooldown/mana/range/casting) spell 133
+  02:17:13 Mbadps(dps): nuke blocked (pacing) spell 133
+  02:17:14 cast 'Kobold Tunneler' done: NO DAMAGE (0) (immediate)
+  02:17:14 Mbadps(dps): nuke 'Kobold Tunneler' spell 133 => SPELL_CAST_OK
+  02:17:15 Mbadps(dps): nuke blocked (pacing) spell 133
+  02:17:16 cast-check 'Kobold Tunneler' spell 133: hp 229 -> 229 (delta 0)
+  02:17:16 Mbadps(dps): nuke blocked (cooldown/mana/range/casting) spell 133
+  02:17:16 Mbadps(dps): dps waiting for tank threat
+  02:17:16 Mbadps(dps): no target (owner victim/self attacks)
+  02:17:16 Mbadps(dps): spacing: unstacking from 'Mbaitank'

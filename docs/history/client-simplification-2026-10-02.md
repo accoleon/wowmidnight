@@ -1,9 +1,12 @@
 # The client, ruthlessly simplified: one headless agent-only path (item 328, 2026-10-02)
 
-Runtime evidence is slice `simpcli` — its stack is reaped, so the numbers below are the record. The raw
-artifacts travel on the kept branch `slice/simpcli` @ `ef6b1dbf0f` under `verify-evidence/`:
-`CLIENT-HEADLESS-VERIFY.md`, `1-character-list.png`, `5-in-world.png`, `6-addon-dump.json`,
-`7-recording.mp4`.
+Runtime evidence is slice `simpcli` — its stack is reaped, so the numbers below are the record. The
+artifacts travelled on branch `slice/simpcli` @ `ef6b1dbf0f` under `verify-evidence/`; that branch has
+since been pruned, and 2026-10-08 (item 373) raised what the release tree's top level still carried into
+this repo: the prose is now `docs/evidence/simpcli-verify/EVIDENCE.md`, and `6-addon-dump.json` is
+archived at `stacks/evidence-archive-20261008-treedocs/docs/evidence/simpcli-verify/6-addon-dump.json`
+(`76adcec722397556f7fb832c9fdc4789`). `1-character-list.png`, `5-in-world.png` and `7-recording.mp4` were
+never committed anywhere and are gone.
 
 ## The call
 

@@ -91,14 +91,16 @@ grep -aE 'wl_pointer#[0-9]+\.(motion|button|enter|leave)' stacks/active/clicktra
 ```
 
 The slice was left running (the user was watching the live view) and then reaped; its state dir and its raw
-7.6 MB trace went with it. The **branch survives** (`slice/clicktrace` @ `e8bca047c2`; its
-`MBI-326-EVIDENCE.txt` holds the excerpts) - which is why this file and ROADMAP row 326 carry the readings.
+7.6 MB trace went with it. The excerpts survived on branch `slice/clicktrace` @ `e8bca047c2`, **which has
+since been pruned too**: `MBI-326-EVIDENCE.txt` was raised out of the release tree's top level on
+2026-10-08 (item 373) to `docs/evidence/mbai-h2h/`, which is why this file and ROADMAP row 326 now carry
+the readings as well.
 
 ## The follow-up probe (slice `cursormode`): the app's cursor is delta-driven, not absolute
 
 The question the trace above left open: does the client's own cursor follow a *relative* injection but not
 an absolute one? Read in world through the addon's `GetCursorPosition()` oracle (branch `slice/cursormode`
-@ `344ded8a0e`, `MBI-326-CURSOR.txt`):
+@ `344ded8a0e`, pruned since; `MBI-326-CURSOR.txt`, now `docs/evidence/mbai-h2h/MBI-326-CURSOR.txt`):
 
 | injection | `GetCursorPosition()` read-back |
 |---|---|

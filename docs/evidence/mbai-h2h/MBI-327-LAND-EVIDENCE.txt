@@ -1,0 +1,202 @@
+MBI-327-LAND-EVIDENCE.txt - roadmap item 327 observation (1): a landed `Speed > 0` rotation cast
+slice `missile327land`, branch `slice/missile327land`, base `bots` @ 936ed8d4e4f9
+====================================================================================
+
+Item 327 observation (1), verbatim: "*The missile-travel half of the post-cast verification has no
+live trigger with the current four-bot pool* ... Route: ... a bot whose opening step *is* a
+projectile ... and the pre-fix binary must log `applied nothing measurable` for a cast that did
+land while the post-fix logs `verified`."
+
+Observation (2) (the retreat's bearing line) is a different slice's deliverable
+(`slice/missile327`, `MBI-327-EVIDENCE.txt`); `BotAI.cpp` is NOT touched here.
+
+--------------------------------------------------------------------------------
+0. WHAT THIS SLICE ESTABLISHED, IN ONE PARAGRAPH
+--------------------------------------------------------------------------------
+The scaffold works (the mage's ladder IS 116 and only 116: `Bot 'Everard' [native] rotation spell
+116 REFUSED ... (ladder line 1)` proves the single rule is loaded, reached and attempted), and the
+(1) pair is still NOT obtained - the blocker is now named precisely, and it is a `SpellCastResult`
+this item has never seen before: **`SPELL_FAILED_MOVING (75)`**. 116 is a 1750 ms cast-time
+projectile, so the core's `CheckCast` refuses it whenever the caster is moving; and with the pool's
+own machinery the caster is *always* moving at range: the rotation's victim acquisition issues
+`bot->GetMotionMaster()->MoveChase(victim)` (`BotRotationMgr.cpp`), and the quest route walker walks
+him too (the route is the `Leveling` goal). A caster stands only where its chase has ARRIVED - at
+melee range (distance 0 yd, so `MissileTravelMs` floors to 5 yd = 143 ms < the 300 ms slack, which
+is why both binaries read `verified` there - the item's own paradox) or at the ranged band the
+item-323 retreat demands, which this run also could not make stand still.
+
+The register below is per arm. Everything quoted is verbatim from the slice's own
+`logs/worldserver/Bots.log` (the `bots` logger), the console replies, or the DB2/DB.
+
+--------------------------------------------------------------------------------
+1. THE SCAFFOLD (slice characters DB, uncommitted)
+--------------------------------------------------------------------------------
+   UPDATE bot_rotation_strategies SET ladder = 'when (victim) -> cast 116 victim'
+     WHERE name='native' AND spec_id=64;
+   -- read back:
+   name    spec_id  ladder
+   native  64       when (victim) -> cast 116 victim
+
+Load proof, from Bots.log after the restart (the ladders load once, at boot):
+
+   91 DSL ladder(s) of 1760 rule(s) and 0 refused; default strategy 'native'
+   
+and the live attempt itself, `(ladder line 1)` - rule 1 of the scaffold is the rule being walked:
+
+   Bot 'Everard' [native] rotation spell 116 REFUSED by the core: SPELL_FAILED_MOVING (75) from
+   Spell::CheckCast (Spell.cpp:5745 via WorldObject::CastSpell, Object.cpp:2222) at site
+   BotRotationMgr.cpp:5218 (ladder line 1)
+
+116's own range, from the client data (`wow_db2`):
+
+   SpellMisc SpellID=116 DifficultyID=0 -> RangeIndex 5, CastingTimeIndex 213, Speed 35.0
+   SpellRange ID=5 "Long Range" -> RangeMin1 0.0, RangeMax1 40.0 (RangeMin2 0.0, RangeMax2 40.0)
+   SpellCooldowns SpellID=116 -> StartRecoveryTime 1500, RecoveryTime 0, CategoryRecoveryTime 0
+
+So 116 is castable out to 40 yd, needs a standstill (cast time 1750 ms), and its missile needs
+`dist/35 * 1000 > 300 ms` -> `dist > 10.5 yd` for the pre-fix arm to be able to show the defect
+(the 300 ms slack is `QueueCastVerification`'s; `MissileTravelMs` floors the distance at 5 yd, so
+inside ~5 yd the travel is 143 ms and both binaries read `verified`).
+
+
+--------------------------------------------------------------------------------
+2. ARM 1 (PRE-FIX BINARY, `936ed8d4e4f9+`) - ATTEMPT 1a: THE MOVING REFUSAL
+--------------------------------------------------------------------------------
+The one-file scratch revert (UNCOMMITTED) that makes the binary pre-fix - the delay term loses the
+missile-travel half:
+
+  $ git -C stacks/active/missile327land/tree status --short
+   M src/server/game/Bots/BotRotationMgr.cpp
+  $ git -C stacks/active/missile327land/tree diff -- src/server/game/Bots/BotRotationMgr.cpp | grep '^[-+]uint32 const delay'
+  -    uint32 const delay = castMs + MissileTravelMs(bot, target, spellInfo) + 300;
+  +    uint32 const delay = castMs + 300;
+  (the function then has no caller and `-Wunused-function` is an error in this tree, so arm 1 also
+  carries `[[maybe_unused]]` on `MissileTravelMs`'s own line - scratch, same file, same reason as
+  the item-323 slice's arm 1.)
+
+  $ docker exec wow-missile327land-worldserver /usr/local/bin/worldserver --version
+  TrinityCore rev. 936ed8d4e4f9+ 2026-10-07 23:00:44 -0700 (slice/missile327land branch) (Linux, x86_64, Release, Static)
+
+Config (the slice's OWN `configs/bots.d/bots.conf`; the `+` above is this dirty tree):
+
+  $ grep -nE '^Bot\.Spacing\.Unstack|^Bot\.Combat\.RangedDistance' stacks/active/missile327land/configs/bots.d/bots.conf
+  175:Bot.Spacing.Unstack = 0
+  1861:Bot.Combat.RangedDistance = 25.0
+
+`reload config` on the console (one `docker attach` pty stream per phase), the worldserver's own
+reply, verbatim:
+
+  TC> reload config
+
+  TC> Using enUS DBC Locale
+  WorldServerPort 0 must be >= 1. Using 1 instead.
+  Will clear `logs` table of entries older than 1209600 seconds every 10 minutes.
+  Client cache version set to: 26091
+  WORLD: MMap data directory is: /trinity/data/mmaps
+  VMap support included. LineOfSight: true, getHeight: true, indoorCheck: true
+  VMap data directory is: /trinity/data/vmaps
+
+Commands (all through that one stream):
+
+  bots logout Trailbot ; bots logout Furybot ; bots logout Levelbot
+  bots teleport Everard 185.8 -2343.8              # 6 yd from spawn 279412 of 'Mangy Silvermane' (2923)
+  bots teleport Everard 185.8 -2334.8              # then this / (185.8, -2364.8) alternating, every 4 s
+
+  (a finding of its own: the pool has EIGHT enabled roster rows, `Bot.AutoLogin.Min = Max = 4`, so
+  every `bots logout` is immediately refilled - the console shows 'Hadrian', 'Nolen' and 'Morlune'
+  logging in on accounts 8/9/10 as the three are parked. The three non-Everard bots online in this
+  phase are therefore strangers on other continents (Vashj'ir), not the item-323 pool.)
+
+The teleports landed (the 2-argument form, the core's own ground height):
+
+  Bot 'Everard' teleported to (185.8, -2343.8, 119.9) map 0
+  Bot 'Everard' teleported to (185.8, -2334.8, 114.8) map 0
+  Bot 'Everard' teleported to (185.8, -2364.8, 122.5) map 0
+
+WHAT THE PREFIX BINARY'S `Bots.log` HELD (292 lines for the phase; `grep -c`):
+  `rotation cast verification FAILED` 0 | `rotation cast verified` 0 | any line naming 116: 1
+  `[spacing] retreats from` 0 (expected: `Bot.Spacing.Unstack = 0` returns from `UpdateSpacing`
+  before the retreat block) | `REFUSED by the core` 1
+
+... and the one 116 line is the whole result of the attempt:
+
+  Bot 'Everard' [native] rotation spell 116 REFUSED by the core: SPELL_FAILED_MOVING (75) from Spell::CheckCast (Spell.cpp:5745 via WorldObject::CastSpell, Object.cpp:2222) at site BotRotationMgr.cpp:5218 (ladder line 1)
+
+`ladder line 1` is the scaffold's single rule, so the scaffold is loaded, matched and reached; the
+cast itself never starts. `SpellCastResult 75` is `SPELL_FAILED_MOVING` (the name is the core's own,
+from `SpellCastResultName`, so this is the core's mapping, not a reading of the number). It is the
+state the item-327 text calls the missing one - "a standing caster facing its victim" - and this
+phase is the reason it is missing: the caster is never standing.
+
+
+--------------------------------------------------------------------------------
+3. ARM 1 (PRE-FIX BINARY) - ATTEMPT 1b: THE RETREAT BAND, AND WHY IT DID NOT RUN
+--------------------------------------------------------------------------------
+The second phase of the same arm-1 binary (no rebuild), aimed at the item's Arm B - the retreat's
+band instead of the standing hold. Config flipped live in the slice's own conf and reloaded:
+
+  $ grep -nE '^Bot\.Spacing\.Unstack|^Bot\.Combat\.RangedDistance' stacks/active/missile327land/configs/bots.d/bots.conf
+  175:Bot.Spacing.Unstack = 1
+  1861:Bot.Combat.RangedDistance = 35.0
+
+  TC> reload config          # the same reply block as section 2, verbatim
+  TC> Bot 'Everard' goal set to 'none'
+  TC> bots list              # (the pool line; 4 online)
+
+Commands: `bots goal Everard none`, then `bots teleport Everard 185.8 -2343.8` three times, 30 s
+apart, with `bots position Everard` between them.
+
+WHAT HAPPENED: the bot does not stay at the camp with its route switched off. 30 s after every
+teleport onto the mob, `bots position Everard` names a point ~1000 yd away:
+
+  TC> Bot 'Everard' teleported to (185.8, -2343.8, 119.9) map 0
+  TC> Bot 'Everard' is online at (-784.9, -2548.7, 93.9) map 0, orientation 3.34.
+  TC> Bot 'Everard' teleported to (185.8, -2343.8, 119.9) map 0
+  TC> Bot 'Everard' is online at (-785.2, -2548.8, 93.9) map 0, orientation 3.34.
+  TC> Bot 'Everard' teleported to (185.8, -2343.8, 119.9) map 0
+  TC> Bot 'Everard' is online at (-785.0, -2548.7, 93.9) map 0, orientation 3.34.
+
+(A 1000 yd move in <=30 s is the travel layer, not a walk: the earlier boot's `Bots.log` for this
+character carries `Bot 'Everard' step 166 travelling by taxi: 368 s vs walk 823 s`, and the
+`bots goal Everard none` reply is the goal line quoted above. Its route is what holds Everard at a
+camp; with the route off it leaves.) The phase's `Bots.log` is 162 lines with
+`rotation cast` 0, `verification FAILED` 0, `rotation cast verified` 0, `[spacing] retreats from` 0,
+`REFUSED by the core` 0 - there was no fight at all, so the retreat never fired and no 116 was ever
+attempted. No evidence is claimed from this phase.
+
+
+--------------------------------------------------------------------------------
+4. WHAT IS LEFT FOR (1), EXACTLY (the hand-off)
+--------------------------------------------------------------------------------
+The scaffold and the geometry are no longer the blocker; the *motion state* is. In order, the facts
+this slice added to the item:
+
+1. `when (victim) -> cast 116 victim` loads and is walked - `(ladder line 1)` on the refusal line.
+2. The core refuses that cast with `SPELL_FAILED_MOVING (75)`. 116 is a 1750 ms cast-time spell
+   (SpellMisc: CastingTimeIndex 213, Speed 35.0, RangeIndex 5 -> 0-40 yd), and the core's
+   `CheckCast` refuses a cast-time spell while the caster moves. The mage pool's Speed-0 spells do
+   not have this problem, which is why every prior phase of this item only ever saw those land.
+3. The caster is never standing where the defect is visible:
+   * the rotation issues `bot->GetMotionMaster()->MoveChase(victim)` when it acquires a victim
+     (`BotRotationMgr::UpdateBot`, the `inCombat && !victim` block) - a no-range chase, so the bot
+     runs to melee and stands only there, at 0 yd, where `MissileTravelMs` floors the distance at
+     5 yd (143 ms < the 300 ms slack) and both binaries read `verified`;
+   * the item-323 retreat's travel is a *ranged* chase, and `ChaseMovementGenerator` only stops at
+     the band while `PositionOkay(minRange, maxRange)` holds - as the mob closes, the generator
+     moves the owner out again, so the bot keeps moving;
+   * the quest route walks the bot when it is not in the chase.
+4. Turning the route off (`bots goal Everard none`) does not leave the bot parked at the camp: it
+   leaves (section 3).
+
+The item's own named route - "give the pool a hunter (Auto Shot 75 - instant, Speed 60) or warlock
+(Shadow Bolt 686, Speed 20) bot, whose opening step *is* a projectile" - is the one that avoids 2:
+an INSTANT projectile is castable while moving, so the walking/chasing caster no longer matters, and
+Auto Shot's travel (20 yd / 60 = 333 ms) is still past the 300 ms slack. This slice's pool has one
+hunter rostered (`characters` guid 35, `Quiver`, class 3, level 17, `character_bot_roster.enabled=1`)
+whose native step 0 is `cast 75` (`bot_rotations_dsl/native/100003_hunter_baseline.dsl`), and its
+ranged auto-repeat interval (~2.4 s) also leaves every check window clean - the recipe the next
+slice should run, on the same two-binary A/B (the item's own text asks for it).
+
+ARM 2 (the post-fix binary) was NOT built in this slice: arm 1 never produced a `QueueCastVerification`
+for a Speed>0 spell (no accepted 116 cast), so the pair cannot exist yet and a second build would
+have added a banner and nothing else.

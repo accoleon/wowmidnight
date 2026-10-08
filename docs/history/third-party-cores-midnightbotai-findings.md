@@ -196,8 +196,9 @@ target model whose only reason for existing is that the bot cannot see what its 
 the camp is scaled per viewer, so that model has nothing to buy. Three things in it are genuinely
 better and are now approved ports (§8, item 323); the outdoor assist gap is item 324.
 
-**Corrections to the ours arm's own report** (`MBI-H2H-OURS.md`, branch `slice/mbai-probe-ours`), which
-the main session re-read before recording:
+**Corrections to the ours arm's own report** (`MBI-H2H-OURS.md` — raised out of the release tree's top
+level into the `docs/evidence/mbai-h2h/` set on 2026-10-08, item 373; its branch `slice/mbai-probe-ours`
+is pruned), which the main session re-read before recording:
 
 * Its §2.3 concludes our bots did no combat in the camp on the strength of a whole-file `Server.log`
   grep returning zero. The combat is real and lives in **`Bots.log`** — the `Logger.bots` appender item

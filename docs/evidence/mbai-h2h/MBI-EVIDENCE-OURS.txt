@@ -1,0 +1,99 @@
+Raw artefacts for MBI-H2H-OURS.md (slice mbai-probe-ours, our `bots` tree).
+Every block below is a verbatim worldserver-console or SQL read from this slice, 2026-10-01 ~19:26-19:36 local.
+
+== console: bots teleport Furybot -9743 96 13 ==
+Bot 'Furybot' teleported from (339.5, -3689.2) map 0 to (-9743.0, 96.0, 13.0) map 0 (the given coordinates).
+
+== console: bots teleport Trailbot -9743 96 13 ==
+Bot 'Trailbot' teleported from (3094.9, 1062.6) map 1107 to (-9743.0, 96.0, 13.0) map 1107 (the given coordinates).
+
+== console: bots teleport Trailbot -9743 96 13 0 ==
+Bot 'Trailbot' teleported from (-9743.0, 96.0) map 1107 to (-9743.0, 96.0, 13.0) map 0 (the given coordinates).
+
+== console: bots goal Trailbot none / bots goal Furybot none ==
+Bot 'Trailbot' goal set to 'none'.      Bot 'Furybot' goal set to 'none'.
+
+== console: bots position Trailbot ==
+Bot 'Trailbot' is online at (-9743.0, 96.0, 13.0) map 0, orientation 4.26.
+
+== console: bots position Furybot ==
+Bot 'Furybot' is online at (-9745.0, 99.8, 12.7) map 0, orientation 2.06.
+
+== console: revive Amelia ==
+(no output; the owner was resurrected after the kobolds had killed her, level 17 -> 18 over the run)
+
+== console: bots scaling Trailbot Amelia 40 ==
+Creature 'Kobold Miner' (entry 40, guid Creature-0-1-0-0-40-0000000A69): spawn level 30, content tuning 73 of the spawn, and per viewer:
+  'Trailbot' level 30, Chromie Time df (record 16, mask 0x200), flags[0] 1, sees the spawn: yes, attacking it: no
+    spawn tuning 73 -> viewer tuning 3011, band [10..90] -> level 30, hp x1.000, dmg x1.000, armor x1.000, base kill XP 165
+  block for 'Trailbot' (25 bytes): 02 00 00 3b 01 1e 00 00 00 1e 00 00 00 0a 00 00 00 5a 00 00 00 00 00 00 00
+    decoded: Level 30, EffectiveLevel 30, ScalingLevelMin 10, ScalingLevelMax 90, ScalingLevelDelta 0
+  'Amelia' level 18, Chromie Time cata (record 5, mask 0x9), flags[0] 1, sees the spawn: yes, attacking it: no
+    spawn tuning 73 -> viewer tuning 3011, band [10..90] -> level 17, hp x0.369, dmg x0.372, armor x0.787, base kill XP 89
+  block for 'Amelia' (25 bytes): 02 00 00 3b 01 11 00 00 00 11 00 00 00 0a 00 00 00 5a 00 00 00 00 00 00 00
+    decoded: Level 17, EffectiveLevel 17, ScalingLevelMin 10, ScalingLevelMax 90, ScalingLevelDelta 0
+
+== console: bots scaling Furybot Amelia 475 ==
+Creature 'Kobold Tunneler' (entry 475, guid Creature-0-1-0-0-475-0000000367): spawn level 30, content tuning 73 of the spawn, and per viewer:
+  'Furybot' level 34, Chromie Time df (record 16, mask 0x200), flags[0] 1, sees the spawn: yes, attacking it: no
+    spawn tuning 73 -> viewer tuning 3011, band [10..90] -> level 33, hp x1.089, dmg x1.110, armor x1.039, base kill XP 165
+  block for 'Furybot' (25 bytes): 02 00 00 3b 01 21 00 00 00 21 00 00 00 0a 00 00 00 5a 00 00 00 00 00 00 00
+    decoded: Level 33, EffectiveLevel 33, ScalingLevelMin 10, ScalingLevelMax 90, ScalingLevelDelta 0
+  'Amelia' level 18, Chromie Time cata (record 5, mask 0x9), flags[0] 1, sees the spawn: yes, attacking it: no
+    spawn tuning 73 -> viewer tuning 3011, band [10..90] -> level 17, hp x0.369, dmg x0.372, armor x0.787, base kill XP 89
+  block for 'Amelia' (25 bytes): 02 00 00 3b 01 11 00 00 00 11 00 00 00 0a 00 00 00 5a 00 00 00 00 00 00 00
+    decoded: Level 17, EffectiveLevel 17, ScalingLevelMin 10, ScalingLevelMax 90, ScalingLevelDelta 0
+
+== console: bots gear Trailbot (bags/upgrade view, NOT equipped ilvl) ==
+Bot 'Trailbot' gear (spec 73): 12 item(s) in the bags, 0 usable, 0 upgrade(s)
+item 240161 (Sunfire Silk Backpack) ... not equippable [surplus] (x4)
+item 6948 (Hearthstone), 8392 (Blasted Boar Lung), 2744 (Green Hills of Stranglethorn - Page 20),
+item 159 (Refreshing Spring Water), 8394 (Basilisk Brain), 16882 (Battered Junkbox),
+item 57178 (Nightstalker Leg), 2732 (Green Hills of Stranglethorn - Page 8) - all [surplus]
+
+== characters DB: equipped items of Trailbot (bag 0; slots 0..18 are the equipment slots) ==
+slot  item     itemEntry
+0     752654   8317     (head)
+2     752655   14860    (shoulder)
+4     752656   10368    (chest)
+5     752657   14856    (waist)
+6     752658   14859    (legs)
+7     752659   14799    (feet)
+8     752660   8311     (wrist)
+9     752661   14855    (hands)
+14    752662   25038    (back)
+15    5894     2079     (main hand)
+16    44213    14812    (off hand)
+
+== world DB2 (ItemSparse, via dev-tools/wowdb2): item levels of the sampled slots ==
+8317  Alabaster Plate Helmet   ilvl 27  quality 2  requiredLevel 21  ContentTuningID 0  ExpansionID 0
+10368 Imbued Plate Armor      ilvl 29  quality 2  requiredLevel 24  ContentTuningID 0  ExpansionID 0
+14856 Vanguard Girdle         ilvl 27  quality 2  requiredLevel 21  ContentTuningID 0  ExpansionID 0
+25038 Forest Shroud           ilvl 31  quality 2  requiredLevel 26  ContentTuningID 0  ExpansionID 1
+2079  Sergeant's Warhammer    ilvl 10  quality 2  requiredLevel  6  ContentTuningID 0  ExpansionID 0
+
+== world DB: kobold spawns of the camp (the camp and its entries) ==
+entry name             guid     position_x position_y position_z
+475   Kobold Tunneler  280128   -9733.05   118.649    24.913
+40    Kobold Miner     280252   -9737.85   135.755    19.1896
+40    Kobold Miner     280130   -9743.12    95.9555   12.6398   <- the spawn the two bots were teleported onto
+475   Kobold Tunneler  280137   -9751.98   121.997    16.173
+40    Kobold Miner     280132   -9747.83   111.125    25.6517
+475   Kobold Tunneler  280131   -9759.5     87.6692   12.5207
+...
+
+== worldserver Server.log: whole-file greps over the run ==
+pattern 'Kobold Miner|Kobold Tunneler|rotation cast spell|combatmetrics|direct queued|died' (count per alternative):
+  0 Kobold Miner | 0 Kobold Tunneler | 0 rotation cast spell | 0 combatmetrics | 0 direct queued | 0 died
+pattern 'closed on|out of melee|rotation|heals|Bot ' (tail 12): only the login-time lines
+  ("Player::_LoadSkills: Player 'Furybot' ... has forbidden skill 118 ..."), i.e. no bot combat lines.
+
+== client (headless, sway) chat/log evidence read from grim frames ==
+- "You have invited Trailbot to join your group." / "Trailbot joined the party."
+- "You invite Furybot." then later "Cannot find player 'Furybot' to do a busy invite."
+- "Congratulations, you have reached level 18!" ; "You loot 16 Copper" ; "[Lunar Coin]" ; "New Talent Points available ..."
+- "Kobold Miner says: You no take candle!" ; "Kobold Tunneler says: Yipeee! Me run!"
+- ".bots position" console output echoed in-game:
+  "Bot 'Trailbot' is online at (-9743.0, 96.0, 13.0) map 0, orientation 4.26."
+  "Bot 'Furybot' is online at (-9745.0, 99.8, 12.7) map 0, orientation 2.06."
+- the mangled long typed line: "[Amelia] says: he pla .gyo xyez -9 743 9a6 13c 0tual"

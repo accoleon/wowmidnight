@@ -34,3 +34,25 @@ that arm's controlled window both bots were parked under `.bots goal none` while
 * `ours-04-furybot-in-frame.png` — Furybot in frame.
 * `ours-05-party-invite-chat.png` — the party invite in the client chat.
 * `ours-06-kobold-targeted.png` — a kobold targeted.
+
+## The probe's own files, raised here (2026-10-08, item 373)
+
+These twelve used to sit at the **top level of the release tree** (`trinitycore/MBI-*.txt`,
+`MBI-H2H-OURS.md`, `MBI-PROBE.md`) and were raised here byte-identical — this set is where the
+head-to-head's record belongs, and the tree's top level is upstream's plus `docs/` and nothing else.
+
+| file | what it is |
+|---|---|
+| `MBI-PROBE.md` | the probe's own log — MidnightBotAI 4.8 compiled and measured on the bots core |
+| `MBI-H2H-OURS.md` | the ours arm's report (branch `slice/mbai-probe-ours`, pruned since); its corrections are in `../../history/third-party-cores-midnightbotai-findings.md` §7 |
+| `MBI-EVIDENCE-OURS.txt` | the ours arm's raw excerpts |
+| `MBI-323-EVIDENCE.txt`, `MBI-323-KITE-EVIDENCE.txt` | item 323 — the three ported capabilities |
+| `MBI-326-CURSOR.txt`, `MBI-326-EVIDENCE.txt`, `MBI-326-MOUSE.txt` | item 326 — the pointer half |
+| `MBI-327-EVIDENCE.txt`, `MBI-327-LAND*.txt` | item 327 — the post-cast check A/B, including the delivered pair `docs/traps.md` cites |
+| `artefacts/MidnightBotAI.conf`, `artefacts/mbot-debug.txt` | their build's conf and the probe's debug output |
+| `artefacts/module-boot.log`, `artefacts/server-ai-window.log` | their build's boot log and a 400-line AI window — **archived, not here** (`RAW-WINDOWS.md`) |
+
+`MBI-SHOTS/CAPTIONS.md` and `MBI-SHOTS/SCENE.md` were byte-identical (`de7742b48a8245bf952e32192757ad47`,
+`a4904a502cca8efed27a6e923222bf23`) to this set's own `their-CAPTIONS.md` / `their-SCENE.md` above, so
+they were **deleted** from the tree rather than archived again — the call item 302 made for its six
+duplicates.
