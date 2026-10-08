@@ -604,28 +604,35 @@ Everything else — every date, measurement and trap — is the original text. E
   (item 349; guard `client.sh:compositor_alive`, test
   `tools/client-testing/tests/compositor-liveness.sh`).
 
-- **Looting a world GameObject needs three aims, and the oracle needs the right opcode name (item 364).**
-  All three were wrong at once in item 357's phase-3 measurement, which is why a *working* path looked
-  broken: (a) **the button** — `client.sh click <x> <y> right` (evdev **273**; **272 is LEFT**,
-  `docker/client-inputd.c:38`, `client.sh:507-512`), and a *left* click at the object sends no
-  interaction at all; (b) **the pixel** — it must be where the client's *own tooltip* names that object,
-  which is what the mailbox locator gives you for any world object (`/wth mail scan on` + a sweep +
-  `/wth mail where` + `client.sh addon dump` → `mailSamples[].tip/pixel`, capped at 64 samples), not a
-  grid step: item 357's 5×5 grid at a 30 px step left its nearest point 18-23 px from a `size 0.5`
-  chest, and its recorded `(548,344)` is a *different* object (`Schnottz Supply Chopper`); the find's
-  real pixel is `(640,380)`; (c) **the opcode** — the interaction arrives as
-  **`CMSG_GAME_OBJ_REPORT_USE`** (0x3E008A) and **never** as `CMSG_GAME_OBJ_USE` (0x3E0089), because
-  an archaeology find is a **locked chest** (`gameobject_template.chest.open = 1859`, the value
+- **Looting a world GameObject needs three aims, and only the first was ever measured (item 364).**
+  Item 357's phase-3 measurement missed all three, which is why a *working* path looked broken:
+  (a) **the pixel — this is the operative defect.**  It must be where the client's *own tooltip* names
+  that object, which is what the mailbox locator gives you for any world object (`/wth mail scan on` +
+  a sweep + `/wth mail where` + `client.sh addon dump` → `mailSamples[].tip/pixel`, capped at 64
+  samples); prefer its exact sample to a grid step.  Item 357's recorded `(548,344)` is a *different*
+  object (its own hover frame reads `Schnottz Supply Chopper`) and **32 right-button presses there sent
+  nothing**, while the find's real pixel `(640,380)` — the sampler's
+  `tip="Tol'vir Archaeology Find | Archaeology"` — looted it.  Its 5×5 grid at a 30 px step also left
+  every point 18-23 px from a `size 0.5` model; (b) **the button** — use the **right** one
+  (`client.sh click <x> <y> right`, evdev **273**; **272 is LEFT**, `docker/client-inputd.c:38`,
+  `client.sh:507-512`).  Every recorded attempt sent `272`, so a left click at the *correct* pixel is
+  **untested, not disproven** — the right button is the rule to follow because it is the one that
+  looted, and because item 347 independently opened a mailbox gobject with `click 680 380 right`;
+  (c) **the oracle — do not trust one opcode name.**  The session that looted counted
+  **`CMSG_GAME_OBJ_REPORT_USE`** (0x3E008A) ×8 and `CMSG_GAME_OBJ_USE` (0x3E0089) ×0, but REPORT_USE is
+  a *correlation*, not the loot's carrier: `HandleGameobjectReportUse` never calls `obj->Use`, and an
+  archaeology find is a **locked chest** (`gameobject_template.chest.open = 1859`, the value
   `ArchaeologyMgr::LoadResearchBranchData` itself requires), so the client's interact is an open-lock
   **cast** (`Spell::EffectOpenLock` → `gameObjTarget->Use(player, true)`, `SpellEffects.cpp:1709`) and
-  the loot window follows.  A measurement that greps `CMSG_GAME_OBJ_USE` alone therefore reads **0** on
-  a session that looted — which is exactly how item 357 concluded the interaction never left the
-  client.  The trace itself needs **both** `Appender.Opcode=2,1,0,/logs/Opcode.log,w` **and**
-  `Logger.network.opcode=1,Opcode` in the slice's own `configs/worldserver.conf` (logger *and* appender
-  gate by level — either alone logs nothing), proven by any chat line (`C->S … CMSG_MESSAGECHAT`), and
-  the reward oracle is the server's own state, never a pixel: `character_currency`,
-  `character_skills`, `character_research_project`.  One click in 3-5 is silently swallowed, so retry
-  ≥5 times, re-hovering before each press.  Evidence: `docs/evidence/364-wobj-click/EVIDENCE.md`.
+  the loot window follows.  So grep `GAME_OBJ` (both names) plus `CAST_SPELL`/`LOOT`, never
+  `CMSG_GAME_OBJ_USE` alone — item 357 counted 0 there and concluded the interaction never left the
+  client — and prove a loot by the server's own state, never a pixel or an opcode name:
+  `character_currency`, `character_skills`, `character_research_project`.  The trace itself needs
+  **both** `Appender.Opcode=2,1,0,/logs/Opcode.log,w` **and** `Logger.network.opcode=1,Opcode` in the
+  slice's own `configs/worldserver.conf` (logger *and* appender gate by level — either alone logs
+  nothing), proven by any chat line (`C->S … CMSG_MESSAGECHAT`).  One click in 3-5 is silently
+  swallowed, so retry ≥5 times, re-hovering before each press.  Evidence:
+  `docs/evidence/364-wobj-click/EVIDENCE.md`.
 
 - **A second `client.sh launch` in the same client container can die silently (item 364's by-product).**
   Wow.exe exits right after `D3d12 Device Create Successful` — no crash dump, the launcher log just
