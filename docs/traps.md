@@ -1,7 +1,7 @@
 # Traps
 
 ## Contents
-- [Runtime trees, symlinks and relocation](#runtime-trees-symlinks-and-relocation) · [Bot rotation ladders and the dungeon finder](#bot-rotation-ladders-and-the-dungeon-finder) · [Editing workflow tools](#editing-workflow-tools)
+- [Runtime trees, symlinks and relocation](#runtime-trees-symlinks-and-relocation) · [Bot rotation ladders and the dungeon finder](#bot-rotation-ladders-and-the-dungeon-finder) · [Measuring the bot's rotation from a live run](#measuring-the-bots-rotation-from-a-live-run) · [Editing workflow tools](#editing-workflow-tools)
 - [Container, stack and agent lifecycle](#container-stack-and-agent-lifecycle) · [Slice SQL mounts and the updater](#slice-sql-mounts-and-the-updater) · [Reading server state, logs and character rows](#reading-server-state-logs-and-character-rows)
 - [SQL migration ids, streams and re-apply rules](#sql-migration-ids-streams-and-re-apply-rules) · [Slice ownership, replays and worktree git](#slice-ownership-replays-and-worktree-git) · [Packaging and retired path vocabulary](#packaging-and-retired-path-vocabulary)
 - [Obsolete SourceDirectory mirror](#obsolete-sourcedirectory-mirror) · [Framework config and RBAC](#framework-config-and-rbac) · [Evidence archive and reap predicates](#evidence-archive-and-reap-predicates)
@@ -59,6 +59,12 @@ same subject: the client bullet's verdict query is the guid-qualified one the te
 Everything else — every date, measurement and trap — is the original text. Exact pre-move bytes:
 [`docs/history/agents-verbatim-2026-09-30.md`](history/agents-verbatim-2026-09-30.md).
 
+A **thirteenth** edit (2026-10-08, item 327) **adds** a section (four bullets, a new anchor) and no
+rewriting: *measuring the bot's rotation from a live run* records what four live attempts on item 323's
+post-cast verification cost — the check exists only for a spell whose effect it can observe, the
+missile-travel half needs an instant `Speed > 0` cast beyond the 300 ms slack, and a `cast <id> victim`
+step with no victim is silent. Its registry record is `bot-postcast-check`.
+
 > Two references in this section deliberately keep the **retired** path *as an address*: the
 > `local_sql_fixes/cpp/patches/` name inside the quoted header of an *already-applied* migration
 > (editing it re-runs that migration — see the migration trap), and the
@@ -108,6 +114,46 @@ Everything else — every date, measurement and trap — is the original text. E
   (The Stockade, LFG id 12) answers `Only 0/5 bots could be seated for the dungeon 12 queue: … 5 outside its era`.
   `.bots chromietime <bot> classic` is **refused** — no Chromie record's own era is classic; `cata` (record 5,
   mask `0x9`) is the timeline that covers it (2026-09-29).
+
+## Measuring the bot's rotation from a live run
+
+- **The post-cast check exists only for a spell whose effect it can observe (2026-10-08, item 327).**
+  `BotRotationMgr::QueueCastVerification` returns *before* queueing anything when the spell fails
+  `SpellEffectIsObservable` (`BotRotationMgr.cpp:195`), which admits only an effect with
+  `ApplyAuraName != SPELL_AURA_NONE` or a `SPELL_EFFECT_SCHOOL_DAMAGE` / `HEAL` / `HEAL_MAX_HEALTH` /
+  `HEALTH_LEECH` / `INSTAKILL` effect. So a spell can be cast, land and move health and still produce
+  **no** `rotation cast verified` and **no** `verification FAILED` line on either binary: `30455 Ice
+  Lance` (the frost ladder's instant filler) carries only `SPELL_EFFECT_SCRIPT_EFFECT` (77), and
+  `75 Auto Shot` (effect 31), `44614 Flurry` and `199786 Glacial Spike` (effect 3, `DUMMY`) are in the
+  same class. Read the client data before choosing the spell —
+  `dev-tools/wowdb2/bin/wowdb2 find SpellEffect --where SpellID=<id> --where DifficultyID=0` — because
+  a run that names an unobservable spell is measuring the absence of a line, not the defect.
+- **The missile-travel half needs an INSTANT `Speed > 0` cast beyond the 300 ms slack (2026-10-08, item
+  327).** The check's pre-fix delay is `castTime + 300` (`QueueCastVerification`), so the *travel* has to
+  exceed 300 ms: `max(dist, 5) / Speed > 0.3`, i.e. **`dist > 0.3 * Speed` yards** — and at the core's
+  5-yd floor a melee cast travels `5/35 = 143 ms` for Frostbolt 116, under the slack, so a melee cast
+  reads `verified` on *both* binaries and proves nothing. `116` (1750 ms cast) and `133 Fireball` are
+  refused `SPELL_FAILED_MOVING (75)` whenever the caster moves, and the bot always moves (victim
+  acquisition issues `MoveChase(victim)` with no range, so it runs to melee; the retreat's band chase
+  re-moves it; the quest route walks it). A landed observation therefore needs an **instant** projectile:
+  `44425 Arcane Barrage` (instant, Speed 24, `SPELL_EFFECT_SCHOOL_DAMAGE`) at 14-35 yd gives 583-1450 ms
+  of travel. Three spells and four sessions went into that one line; the delivered pair is
+  `MBI-327-LAND3-EVIDENCE.txt` in the `bots` tree.
+- **A ladder's `cast <id> victim` skips *silently* when the bot has no victim, and `.bots teleport` is
+  what empties it (2026-10-08, item 327).** The action's target is resolved **before** its guard
+  (`BotRotationMgr.cpp:5096-5105`) and an empty `bot->GetVictim()` takes a plain `continue` — no refusal
+  line, no cast line, no idle line. A phase that logs nothing for that bot is therefore *not* evidence
+  that the ladder did nothing. `Player::TeleportTo` stops combat, and the victim is re-taken only by
+  `FindNearbyAttacker` over `bot->getAttackers()` (`:4575-4596`), so a `.bots teleport` campaign needs the
+  ladder to carry a `start_attack nearby_enemy` rule (or the mob to re-engage) for its casts to reappear.
+- **A rotation scaffold is a DB row, and its lines have two loggers (2026-10-08, item 327).** The engine's
+  only rotation representation is `characters.bot_rotation_strategies`, loaded **once at bot-boot**, so a
+  scratch ladder is an `UPDATE` in the slice's own `characters` DB plus a restart — never an edit to the
+  root repo's `bot_rotations_dsl/**` (a slice cannot write it). `EnsureSpellsKnown` learns the ladder's own
+  spells, so the row also supplies `HasSpell`. The accepted-cast line is `TC_LOG_INFO` behind
+  `Bot.Rotation.Debug=1`; the `verified` line is `TC_LOG_DEBUG`, so a missing one means the bots logger's
+  level, not the defect. `Appender.Bots` runs with mode `w`: a `.reload config` mid-phase **truncates** the
+  file, which silently cuts the lines a parser is about to read.
 
 ## Editing workflow tools
 
