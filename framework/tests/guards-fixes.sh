@@ -79,9 +79,12 @@ make_root() { # make_root <dir> [with-work-sh]
       git init -q . && git config user.email t@t && git config user.name t && git config commit.gpgsign false
       printf 'base\n' > src.txt && git add -A && git commit -qm base
       git branch -M origin/master
-      git checkout -q -b bots && printf 'fw\n' > fw.txt && git add -A && git commit -qm "bots: framework"
-      git checkout -q -b slice/ready && printf 'r1\n' > r1.txt && git add -A && git commit -qm "slice: r1"
-      printf 'r2\n' >> r1.txt && git add -A && git commit -qm "slice: r2"
+      # Everything the fixture commits goes under `docs/`, never at the root: the tree's top level is
+      # upstream's plus `docs/`, and `annotateTreeAdds` refuses a landing that adds any other entry
+      # (item 373) - a synthetic `r1.txt` at the root would make this suite prove that refusal instead.
+      git checkout -q -b bots && mkdir -p docs && printf 'fw\n' > docs/fw.txt && git add -A && git commit -qm "bots: framework"
+      git checkout -q -b slice/ready && printf 'r1\n' > docs/r1.txt && git add -A && git commit -qm "slice: r1"
+      printf 'r2\n' >> docs/r1.txt && git add -A && git commit -qm "slice: r2"
       git checkout -q -b slice/nowork bots
       git worktree add -q "$root/wt-inflight" -b slice/inflight bots
       git checkout -q bots
@@ -172,7 +175,7 @@ echo "--- mid-replay: a tree already in a cherry-pick must refuse too ---"
 M="$FIX/B5/root"; make_root "$M" 1
 ( cd "$M/trinitycore"
   git checkout -q bots
-  printf 'conflict\n' > r1.txt && git add r1.txt && git commit -qm "bots: conflicting r1"
+  printf 'conflict\n' > docs/r1.txt && git add docs/r1.txt && git commit -qm "bots: conflicting r1"
   git cherry-pick slice/ready~1 >/dev/null 2>&1 || true )   # add/add conflict -> CHERRY_PICK_HEAD
 m_before="$(snap "$M")"
 if git -C "$M/trinitycore" rev-parse -q --verify CHERRY_PICK_HEAD >/dev/null; then ok "the fixture is mid-cherry-pick (conflict) before the run"; else bad "the fixture is mid-cherry-pick (conflict) before the run"; fi
@@ -216,7 +219,7 @@ check "a second integrate -> exit 0" "$RC" "0"
 has   "a second integrate reports nothing to do" "$OUT" "Nothing to integrate"
 
 echo "--- publish: a commit straight on bots is exported and verified ---"
-( cd "$BR/trinitycore" && printf 'p1\n' > pub.txt && git add pub.txt && git commit -qm "bots: publish me" )
+( cd "$BR/trinitycore" && printf 'p1\n' > docs/pub.txt && git add docs/pub.txt && git commit -qm "bots: publish me" )
 run wsh "$BR" publish
 check "publish -> exit 0" "$RC" "0"
 has   "publish reports the export" "$OUT" "published bots.bundle"
