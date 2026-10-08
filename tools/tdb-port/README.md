@@ -1,9 +1,17 @@
 # tdb-port — porting the BalticCore/LoreWalker TDB's spawn layer into our DB
 
 `tools/tdb-port/tdb-port` turns one map of a third-party "TDB RetailCore" dump into a migration this
-core can apply: `creature` + `creature_addon` rows, renumbered into our custom guid space and
-normalised to exactly what `ObjectMgr::LoadCreatures` writes when it repairs such a row, so the
-worldserver boots it with **zero new `DBErrors` lines**.
+core can apply.  It has two halves:
+
+* **spawn** (`plan`/`emit`/`check`/`verify`) — `creature` + `creature_addon` rows, renumbered into our
+  custom guid space and normalised to exactly what `ObjectMgr::LoadCreatures` writes when it repairs
+  such a row;
+* **entry-level** (`entries plan` / `entries emit`) — the tables that are keyed by creature *entry*
+  (`creature_loot_template`, `npc_vendor`, `creature_queststarter`, `creature_text`, `smart_scripts`)
+  for the entries a spawn port actually placed, restricted to the keys our DB lacks and filtered to
+  the rows our core will load.
+
+Both are built so the worldserver boots them with **zero new `DBErrors` lines**.
 
 Source: `coreretail6/TrinityCore` release **`RetailCoreTDP1207`**, asset **`LoreWalkerTDB.rar`**
 (206 MB → `world.sql`, a mysqldump of "TDB RetailCore", `cache_id` 22111).  The fork's `master` is
@@ -12,13 +20,18 @@ the numbers are in [`docs/history/third-party-cores-coreretail6-trinitycore-find
 
 ## What a port is — and is not
 
-* **Scoped by guid.**  Every row the dump imports above `guid >= 100000000` is collision-free with our
-  low-guid TDB set, so a port can be carved by map and dropped into an exact, self-deleting guid block
+* **Scoped by guid, in one of two scopes.**  `--guid-scope hi` (default; the accepted Dragon Isles
+  pilot) takes only the dump's `guid >= 100000000` rows, which are collision-free with our low-guid TDB
+  set.  `--guid-scope hi+low` also takes its low-guid rows, minus the ones that are the very row we
+  already have (same guid + entry on that map) — measured 2026-10-08, that is ~3x the spawns
+  (225 268 vs 87 228 for the six maps named in item 335) and every guid the two DBs share on those maps
+  is the identical row, but the low-guid half is the mine's own TDB *snapshot*, older than ours.
+  Either way a port is carved by map and dropped into an exact, self-deleting guid block
   (`local_sql_fixes/world/`'s usual stream, one file, `tools/sql-migration next` for the id).
-* **Never entry-level.**  `smart_scripts`, `creature_loot_template`, `npc_vendor`,
+* **Never entry-level in the spawn half.**  `smart_scripts`, `creature_loot_template`, `npc_vendor`,
   `creature_queststarter` are keyed by creature *entry*, so importing "a zone's" rows would also change
-  every existing spawn of every entry we already have (~96 % of a zone's entries).  Item 335 keeps that
-  question open; this tool deliberately does not touch those tables.
+  every existing spawn of every entry we already have (~96 % of a zone's entries).  Those tables are
+  the *entry-level* half (`entries`), which is restricted as described below.
 * **Nothing existing changes behaviour.**  The only writes are inserts into a fresh guid block plus the
   file's own exact-range `DELETE`, which is also the rollback.
 
@@ -77,6 +90,11 @@ tools/tdb-port/tdb-port emit --map 2601 --out /tmp/2601.sql --label "Khaz Algar"
 # install: a free, newer id from the one implementation of the id rules, then the file
 tools/sql-migration/wow-sql-migration next
 cp /tmp/2601.sql local_sql_fixes/world/<id>_world_khaz_algar_spawn_pack.sql
+
+# the entry-level half, for the entries a spawn port placed (live-stack reads are fine)
+tools/tdb-port/tdb-port entries plan --maps 2444,2601
+tools/tdb-port/tdb-port entries emit --maps 2444,2601 --out /tmp/2444_2601_entries.sql \
+  --label "Dragon Isles + Khaz Algar"
 ```
 
 `mine up` re-attaches an existing volume — the 2026-10-03 mine lives in
@@ -87,6 +105,70 @@ the 957 MB import is done once.
 the real updater on a fresh stack and check, on two boots — `>> Loaded N creatures` matching
 `before + rows`, the nine predicate groups at 0, no `DBErrors` line naming a guid in the block, and a
 second boot that re-applies nothing.  Then reap the stack.
+
+## The entry-level half (`entries`)
+
+The spawn half inserts creatures; without this half they stand there mute — no loot, no vendor list, no
+quest offer, no script.  The trap is that those five tables are keyed by *entry*, and 96 % of the
+entries in a zone's rows are entries we already spawn elsewhere: appending their rows would silently
+change the behaviour of the whole world.  `entries` therefore:
+
+1. takes the **placed set** — the entries our `creature` table has on those maps *inside the ported
+   guid block* (so a map portered twice, or an entry spawned outside the block, is never touched);
+2. reads the live world DB for **what we have**: every existing row of the five tables for those
+   entries, plus the reference sets those rows point at (`item_template`, `creature_template`,
+   `quest_template`, `gameobject_template`, `scene_template`, `conditions`, `creature_template_model`);
+3. writes **only the keys we lack** (the tables' primary keys, read from
+   `information_schema.STATISTICS`), de-duplicated onto our own PK when the mine has two rows for one
+   key (highest `VerifiedBuild` wins);
+4. **drops every row our core would reject at load**, counted by reason in the emitted header:
+   `SmartScriptMgr::IsEventValid` (`action_creature` with no creature, `action_scene` with no scene,
+   `action_spell` with a spell the core does not have, `action_text` with no `creature_text`,
+   `target_creature_guid` with no guid, `target_invoker` outside an event) and
+   `SmartAIMgr::IsSpellValid`; missing `item_template`, `quest_template`, `conditions`,
+   `creature_template_difficulty.ExtendedCost` / `PlayerConditionID` for vendors;
+5. **repairs `creature_text`**: no statement may leave all four broadcast columns at 0
+   (`ObjectMgr::LoadCreatureText` fails the row), so 0/0/0/0 becomes 0/0/0/1;
+6. **flags the templates** the new content needs to load without an ERROR line:
+   `creature_template.AIName = 'SmartAI'` for scripted entries, `npcflag |= 2` (QUESTGIVER) for
+   queststarters, `npcflag |= 128` (VENDOR) for vendors, and
+   `creature_template_difficulty.LootID = Entry` for looted entries (a loot row keyed by an entry whose
+   difficulty row has `LootID = 0` is dead weight).
+
+Every statement is idempotent: each `INSERT` is preceded by an exact-key `DELETE` of exactly the rows
+it inserts, and each `UPDATE … JOIN` is a no-op on a second apply.  `entries plan` prints the counts and
+the drop reasons *without writing anything*; `entries emit` refuses to write under
+`local_sql_fixes/` unless every assertion holds (block membership, no key both dropped and inserted,
+every inserted row counted, no `DELETE` outside the inserted key set).
+
+### `smart_scripts` is not in that list yet (`--skip-smart-scripts`)
+
+The first acceptance run (2026-10-08, `wow_slice`) booted the five-table package and falsified the
+"zero DBErrors" claim: 8 067 `SmartAIMgr` ERROR lines came from the mine's `smart_scripts` rows, which
+are written for a different validator.  Two of the families are now fixed *in the tool*, from the
+core's own source:
+
+* **the item store is not `item_template`.** `ObjectMgr::LoadItemTemplates` (ObjectMgr.cpp:3358) builds
+  `GetItemTemplate`'s store from the client's `ItemSparse` DB2 **and drops every id `Item` does not
+  also have**, so `item 2003` (in `Item.db2`, absent from `ItemSparse.db2`) made the server log
+  `Table 'creature_loot_template' Entry N Item M: item does not exist - skipped` for 763 loot rows.
+  The filter is now `Item ∩ ItemSparse` (plus the `hotfixes` merge), which drops 878 more loot rows and
+  10 more vendor rows.
+* **a `link` must name a `SMART_EVENT_LINK` row.** `SmartAIMgr::LoadSmartAIFromDB`
+  (SmartScriptMgr.cpp:435-449) logs `Link Event N not found or invalid` for every row whose `link`
+  does not name a row of its own `(entryorguid, source_type)` group with `event_type = 61`
+  (`FindLinkedEvent`), and `Link Source Event not found` for a LINK row with no source.  7 196 of the
+  mine's 11 479 rows pointed at an ordinary event row; the port now prunes both directions to a fixed
+  point (`link_dangling` 7 151, `link_orphan` 22), leaving 3 832 rows — and those rows were dead
+  anyway, because `SmartScript::ProcessAction` logs and skips an unresolvable link at runtime.
+
+What remains is not a data fault but a *migration*: the core deliberately nags on rows it still
+executes (`SMART_ACTION_CALL_KILLEDMONSTER` whose target entry has a killcredit spell, 831 lines;
+`SPELL_EFFECT_KILL_CREDIT` with a target the effect can't use, 498) and rejects a long tail for
+reasons that need the DB2 stores and the `SMART_SCRIPT_TYPE_MASK` table.  Until a filter equivalent to
+`SmartAIMgr::IsEventValid` / `IsActionValid` / `IsTargetValid` exists, `entries` emits the four content
+tables **plus their template flags** and leaves the scripts (and `AIName`) alone — `--skip-smart-scripts`
+is the default stance for a landing, and the emitter says so in its own header.
 
 ## Verification of the tool itself
 
@@ -117,3 +199,17 @@ second boot that re-applies nothing.  Then reap the stack.
    test, is the union of both.
 5. **The mine needs `--lower-case-table-names=1`** (its datadir was built on Windows) and quoted
    mixed-case columns (`PathId`, `StandState`, …) or the queries fail or silently miss.
+6. **A reference set must be the store the engine actually reads.**  The item store is
+   `ItemSparse ∩ Item` (both DB2), *not* `item_template`; a spawn's `modelid` and a `creature_addon.mount`
+   are DB2 display stores; a vendor's `ExtendedCost`/`PlayerConditionID` are DB2 + `hotfixes`.  Using a
+   broader SQL source leaves rows the server then skips with an ERROR (the first acceptance: 878 loot
+   rows for items like `2003` present in `Item.db2` alone).
+7. **`Db.rows` returns strings.**  Intersecting one of its columns with a set of `int` is *silently*
+   empty - the port's `mount` store was empty for exactly that reason and would have zeroed 15 real
+   mounts that the server accepts.  Convert at the boundary, and prefer an assertion that the loaded
+   set is non-empty when the input set is.
+8. **Mirror *every* in-memory repair the loaders do, not the ones the pilot hit.**  the Dragon Isles
+   pilot never tripped `unit_flags3`, but the six later maps did: `ObjectMgr.cpp:2431` masks
+   `unit_flags3` with `UNIT_FLAG3_ALLOWED` (0x014DE0B6) and `LoadCreatureAddons` zeroes
+   `standState >= 10`, `animTier >= 5` and `sheathState >= 3` - each an ERROR line per row, found only
+   by the acceptance boot (27 `unit_flags3` + 1 `animTier` lines).

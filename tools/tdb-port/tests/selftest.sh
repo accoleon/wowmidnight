@@ -101,17 +101,35 @@ for bad in ("", "   ", "\t"):
 
 # 4. every template formats (a missing format key is a runtime failure on emit)
 consts = dict(uf_allowed=tp.UNIT_FLAG_ALLOWED, uf2_allowed=tp.UNIT_FLAG2_ALLOWED,
-              immunity=tp.IMMUNITY_FLAGS, feign=tp.FEIGN_DEATH, entry_max=tp.ENTRY_MAX,
-              base=1, last=2)
+              uf3_allowed=tp.UNIT_FLAG3_ALLOWED, immunity=tp.IMMUNITY_FLAGS, feign=tp.FEIGN_DEATH,
+              max_stand=tp.MAX_UNIT_STAND_STATE, anim_max=tp.ANIM_TIER_MAX,
+              max_sheath=tp.MAX_SHEATH_STATE, entry_max=tp.ENTRY_MAX, base=1, last=2)
 for label, pred, upd in tp.NORMALISATIONS:
     pred.format(**consts); upd.format(**consts)
-for label, pred, _ in tp.CHECKS:
+for label, pred, upd in tp.ADDON_NORMALISATIONS:
+    pred.format(**consts); upd.format(**consts)
+for label, pred, addon_pred in tp.CHECKS:
     if pred:
         pred.format(**consts)
-tp.PLAN_SQL.format(map=1, mine_guid_min=1, entry_max=1, base=1)
+    if addon_pred:
+        addon_pred.format(**consts)
+tp.PLAN_SQL.format(map=1, mine_guid_min=1, entry_max=1, base=1, low_guid="")
 
-# 5. the constants that came from the engine headers stay pinned to them
+# 6. the guid scope: `hi` is the pilot's rule, `hi+low` adds the low-guid rows we do not already have
+p.low_guid = False
+eq("scope hi", p._scope_sql("creature"), "(creature.`guid` >= 100000000)")
+p.low_guid = True
+eq("scope hi+low", p._scope_sql("creature"),
+   "(creature.`guid` >= 100000000 OR NOT EXISTS (SELECT 1 FROM _our_pos s"
+   " WHERE s.`guid` = creature.`guid` AND s.`id` = creature.`id`))")
+
+# 7. the constants that came from the engine headers stay pinned to them
 eq("entry fits 23 bits", tp.ENTRY_MAX, 0x7FFFFF)
+eq("unit_flags3 allowed", tp.UNIT_FLAG3_ALLOWED, 0x014DE0B6)
+eq("stand state max", tp.MAX_UNIT_STAND_STATE, 10)
+eq("anim tier max", tp.ANIM_TIER_MAX, 5)
+eq("sheath state max", tp.MAX_SHEATH_STATE, 3)
+eq("smart event link", tp.SMART_EVENT_LINK, 61)
 eq("custom guid space", tp.CUSTOM_GUID_MIN, 99_000_000)
 
 if failures:

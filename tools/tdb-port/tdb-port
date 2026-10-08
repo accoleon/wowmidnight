@@ -69,9 +69,18 @@ ENTRY_MAX = 0x7FFFFF
 CUSTOM_GUID_MIN = 99_000_000
 # the imported pack's guid space in the mine
 MINE_GUID_MIN = 100_000_000
-# UNIT_FLAG_ALLOWED / UNIT_FLAG2_ALLOWED (src/server/game/Entities/Unit/UnitDefines.h)
+# SMART_EVENT_LINK (SmartScriptMgr.h:164) - the only `event_type` a `link` may name
+SMART_EVENT_LINK = 61
+# UNIT_FLAG_ALLOWED / UNIT_FLAG2_ALLOWED / UNIT_FLAG3_ALLOWED (Entities/Unit/UnitDefines.h)
 UNIT_FLAG_ALLOWED = 0x2002340
 UNIT_FLAG2_ALLOWED = 0x4034823
+# UNIT_FLAG3_ALLOWED = 0xFFFFFFFF & ~UNIT_FLAG3_DISALLOWED, computed from the enum's flags
+UNIT_FLAG3_ALLOWED = 0x014DE0B6
+# MAX_UNIT_STAND_STATE (UnitStandStateType, UnitDefines.h) = 10, AnimTier::Max = 5,
+# MAX_SHEATH_STATE (SheathState) = 3 - the bounds ObjectMgr::LoadCreatureAddons truncates at
+MAX_UNIT_STAND_STATE = 10
+ANIM_TIER_MAX = 5
+MAX_SHEATH_STATE = 3
 # UNIT_FLAG_IMMUNE_TO_PC | UNIT_FLAG_IMMUNE_TO_NPC, UNIT_FLAG2_FEIGN_DEATH
 IMMUNITY_FLAGS = 0x300
 FEIGN_DEATH = 0x1
@@ -136,7 +145,8 @@ class Db:
             if head not in ("select", "show", "set"):
                 raise SystemExit(f"refusing a non-read statement on {self.container}: {statement[:60]}")
         argv = ["docker", "exec", "-i", "-e", f"MYSQL_PWD={self.password}", self.container,
-                "mysql", f"-u{self.user}", "-N", "-B", "--connect-timeout=15"]
+                "mysql", f"-u{self.user}", "-N", "-B", "--connect-timeout=15",
+                "--default-character-set=utf8mb4"]
         if self.database:
             argv += ["-D", self.database]
         if DIAG:
@@ -261,7 +271,7 @@ PLAN_SQL = """
 DROP TABLE IF EXISTS _base, _k1, _k2, _k3, _port_map;
 CREATE TABLE _base AS
   SELECT guid, id, ROUND(position_x,1) rx, ROUND(position_y,1) ry, ROUND(position_z,1) rz
-  FROM creature WHERE map = {map} AND guid >= {mine_guid_min};
+  FROM creature WHERE map = {map} AND (guid >= {mine_guid_min}{low_guid});
 -- 2. entry must exist in OUR creature_template (else the engine skips the spawn every boot)
 CREATE TABLE _k1 AS SELECT b.* FROM _base b
   WHERE b.id <= {entry_max} AND EXISTS (SELECT 1 FROM _our_tpl t WHERE t.entry = b.id);
@@ -281,6 +291,14 @@ CREATE TABLE _port_map (old_guid bigint unsigned NOT NULL PRIMARY KEY,
 
 # The normalisation: exactly what ObjectMgr::LoadCreatures writes when it repairs a row.
 # (predicate, update) - predicate counts what will change, update applies it.
+def fmt_all(text: str, **extra) -> str:
+    """Every template below formats through one place, so a missing constant is a startup error."""
+    return text.format(uf_allowed=UNIT_FLAG_ALLOWED, uf2_allowed=UNIT_FLAG2_ALLOWED,
+                       uf3_allowed=UNIT_FLAG3_ALLOWED, immunity=IMMUNITY_FLAGS, feign=FEIGN_DEATH,
+                       max_stand=MAX_UNIT_STAND_STATE, anim_max=ANIM_TIER_MAX,
+                       max_sheath=MAX_SHEATH_STATE, **extra)
+
+
 NORMALISATIONS = [
     ("spawnDifficulties", "`spawnDifficulties` <> '0'",
      "UPDATE _port_c SET `spawnDifficulties` = '0'"),
@@ -307,6 +325,9 @@ NORMALISATIONS = [
      "UPDATE _port_c SET `unit_flags` = `unit_flags` & {uf_allowed} WHERE `unit_flags` IS NOT NULL"),
     ("unit_flags2", "`unit_flags2` IS NOT NULL AND (`unit_flags2` & ~{uf2_allowed}) <> 0",
      "UPDATE _port_c SET `unit_flags2` = `unit_flags2` & {uf2_allowed} WHERE `unit_flags2` IS NOT NULL"),
+    ("unit_flags3", "`unit_flags3` IS NOT NULL AND (`unit_flags3` & ~{uf3_allowed}) <> 0",
+     "UPDATE _port_c SET `unit_flags3` = `unit_flags3` & {uf3_allowed}"
+     " WHERE `unit_flags3` IS NOT NULL"),
     # ObjectMgr.cpp: a NULL row flag counts as "no immunity" (only the template then blocks the clear)
     ("feign_death", "(`unit_flags2` & {feign}) <> 0"
      " AND (`unit_flags` IS NULL OR (`unit_flags` & {immunity}) = 0)"
@@ -317,6 +338,20 @@ NORMALISATIONS = [
      "   AND (`unit_flags` IS NULL OR (`unit_flags` & {immunity}) = 0)"
      "   AND NOT EXISTS (SELECT 1 FROM _our_tpl t WHERE t.entry = _port_c.id"
      "                   AND (t.unit_flags & {immunity}) <> 0)"),
+]
+
+# The same for `creature_addon`: ObjectMgr::LoadCreatureAddons repairs these in memory, and the
+# acceptance run of 2026-10-08 measured one `creature_addon` row with an out-of-range `AnimTier`.
+ADDON_NORMALISATIONS = [
+    ("addon_mount", "`mount` <> 0 AND `mount` NOT IN (SELECT id FROM _our_display)",
+     "UPDATE _port_a SET `mount` = 0 WHERE `mount` <> 0"
+     " AND `mount` NOT IN (SELECT id FROM _our_display)"),
+    ("addon_stand_state", "`StandState` >= {max_stand}",
+     "UPDATE _port_a SET `StandState` = 0 WHERE `StandState` >= {max_stand}"),
+    ("addon_anim_tier", "`AnimTier` >= {anim_max}",
+     "UPDATE _port_a SET `AnimTier` = 0 WHERE `AnimTier` >= {anim_max}"),
+    ("addon_sheath_state", "`SheathState` >= {max_sheath}",
+     "UPDATE _port_a SET `SheathState` = 0 WHERE `SheathState` >= {max_sheath}"),
 ]
 
 # Post-state assertions: each must be 0.  (label, predicate on _port_c, predicate on _port_a)
@@ -333,6 +368,11 @@ CHECKS = [
      " (SELECT 1 FROM _our_tpl t WHERE t.entry = _port_c.id AND t.RegenHealth <> 0)", None),
     ("unit_flags_allowed", "`unit_flags` IS NOT NULL AND (`unit_flags` & ~{uf_allowed}) <> 0", None),
     ("unit_flags2_allowed", "`unit_flags2` IS NOT NULL AND (`unit_flags2` & ~{uf2_allowed}) <> 0", None),
+    ("unit_flags3_allowed", "`unit_flags3` IS NOT NULL AND (`unit_flags3` & ~{uf3_allowed}) <> 0", None),
+    ("addon_mount", None, "`mount` <> 0 AND `mount` NOT IN (SELECT id FROM _our_display)"),
+    ("addon_stand_state", None, "`StandState` >= {max_stand}"),
+    ("addon_anim_tier", None, "`AnimTier` >= {anim_max}"),
+    ("addon_sheath_state", None, "`SheathState` >= {max_sheath}"),
     ("feign_death", "(`unit_flags2` & {feign}) <> 0"
      " AND (`unit_flags` IS NULL OR (`unit_flags` & {immunity}) = 0)"
      " AND NOT EXISTS (SELECT 1 FROM _our_tpl t WHERE t.entry = _port_c.id"
@@ -349,11 +389,23 @@ CHECKS = [
 
 class Port:
     def __init__(self, mine: Db, live: Db, map_id: int, base: int | None, diagnostics: bool = False,
-                 source: str = DEFAULT_SOURCE, source_ref: str = DEFAULT_SOURCE_REF):
+                 source: str = DEFAULT_SOURCE, source_ref: str = DEFAULT_SOURCE_REF,
+                 guid_scope: str = "hi"):
         self.mine, self.live, self.map = mine, live, map_id
         self.base = base
         self.source, self.source_ref = source, source_ref
+        self.guid_scope = guid_scope
+        self.low_guid = guid_scope == "hi+low"
         self.report: dict = {"map": map_id}
+
+    def _scope_sql(self, alias: str = "creature") -> str:
+        """The guid-scope predicate.  `hi` is the accepted pilot's rule (guid >= 1e8); `hi+low` also
+        takes the mine's low-guid rows, minus the ones that are the very row we already have."""
+        if not self.low_guid:
+            return f"({alias}.`guid` >= {MINE_GUID_MIN})"
+        return (f"({alias}.`guid` >= {MINE_GUID_MIN} OR NOT EXISTS"
+                f" (SELECT 1 FROM _our_pos s WHERE s.`guid` = {alias}.`guid`"
+                f" AND s.`id` = {alias}.`id`))")
 
     # ---- reference sets from OUR db (read-only) -------------------------------------------------
     def load_reference(self, entries: list[str]) -> None:
@@ -368,7 +420,7 @@ class Port:
         # candidate rows actually use are needed for a per-row membership test.
         used_models = [r[0] for r in mine.rows(
             f"SELECT DISTINCT modelid FROM creature WHERE map = {self.map}"
-            f" AND guid >= {MINE_GUID_MIN} AND modelid <> 0")]
+            f" AND {self._scope_sql('creature')} AND modelid <> 0")]
         if used_models:
             inlist = ",".join(used_models)
             mine.load("id int unsigned NOT NULL PRIMARY KEY", "_our_model", "id",
@@ -383,27 +435,44 @@ class Port:
                   " PRIMARY KEY (entry, id)", "_our_equip", "entry, id",
                   self.live.sql("SELECT CreatureID, ID FROM creature_equip_template"
                                 " WHERE CreatureID IN (%s)" % ",".join(entries)))
-        mine.load("id int unsigned NOT NULL, x decimal(20,1) NOT NULL, y decimal(20,1) NOT NULL,"
-                  " z decimal(20,1) NOT NULL, KEY (id)", "_our_pos", "id, x, y, z",
-                  self.live.sql("SELECT id, ROUND(position_x,1), ROUND(position_y,1), ROUND(position_z,1)"
-                                f" FROM creature WHERE map = {self.map}"))
+        # `sCreatureDisplayInfoStore` (ObjectMgr.cpp:1332) is the DB2 store a `creature_addon.mount`
+        # must be in; only the ids the candidate addons use are loaded.
+        used_mounts = [int(r[0]) for r in mine.rows(      # int: the intersection below is by value
+            "SELECT DISTINCT a.mount FROM creature_addon a JOIN creature c ON c.guid = a.guid"
+            f" WHERE c.map = {self.map} AND {self._scope_sql('c')} AND a.mount <> 0")]
+        displays = _db2_ids("CreatureDisplayInfo") | hotfix_ids(self.live, "creature_display_info")
+        mine.load("id int unsigned NOT NULL PRIMARY KEY", "_our_display", "id",
+                  "\n".join(str(i) for i in sorted(set(used_mounts) & displays)))
+
+    def load_our_pos(self) -> None:
+        """Our rows on this map - the guid-scope and duplicate-placement tests both read it."""
+        self.mine.load("guid bigint unsigned NOT NULL PRIMARY KEY, id int unsigned NOT NULL,"
+                       " x decimal(20,1) NOT NULL, y decimal(20,1) NOT NULL, z decimal(20,1) NOT NULL,"
+                       " KEY (id)", "_our_pos", "guid, id, x, y, z",
+                       self.live.sql("SELECT guid, id, ROUND(position_x,1), ROUND(position_y,1),"
+                                     f" ROUND(position_z,1) FROM creature WHERE map = {self.map}"))
 
     # ---- the plan -------------------------------------------------------------------------------
     def plan(self) -> dict:
         mine = self.mine
+        self.load_our_pos()          # the guid-scope and duplicate-placement tests both read it
         if self.base is None:
             # the block starts above our highest custom guid (never inside the pit fix's row)
             self.base = max(CUSTOM_GUID_MIN + 1,
                             self.live.num(f"SELECT IFNULL(MAX(guid),0) FROM creature"
                                           f" WHERE guid >= {CUSTOM_GUID_MIN}") + 1)
         n_base = mine.num(f"SELECT COUNT(*) FROM creature WHERE map = {self.map}"
-                          f" AND guid >= {MINE_GUID_MIN}")
+                          f" AND {self._scope_sql('creature')}")
         entries = [r[0] for r in mine.rows(
-            f"SELECT DISTINCT id FROM creature WHERE map = {self.map} AND guid >= {MINE_GUID_MIN}"
+            f"SELECT DISTINCT id FROM creature WHERE map = {self.map}"
+            f" AND {self._scope_sql('creature')}"
             " ORDER BY id")]
         self.load_reference(entries or ["0"])
         mine.sql(PLAN_SQL.format(map=self.map, mine_guid_min=MINE_GUID_MIN, entry_max=ENTRY_MAX,
-                                 base=self.base))
+                                 base=self.base,
+                                 low_guid="" if not self.low_guid else
+                                 " OR NOT EXISTS (SELECT 1 FROM _our_pos s"
+                                 " WHERE s.`guid` = creature.`guid` AND s.`id` = creature.`id`)"))
         n_k1 = mine.num("SELECT COUNT(*) FROM _k1")
         n_k2 = mine.num("SELECT COUNT(*) FROM _k2")
         n_k3 = mine.num("SELECT COUNT(*) FROM _k3")
@@ -418,6 +487,9 @@ class Port:
             "rows_ported": n_port,
             "entries": len(entries),
             "guid_last": self.base + n_port - 1,
+            "guid_scope": self.guid_scope,
+            "rows_low_guid": mine.num(
+                f"SELECT COUNT(*) FROM _base WHERE guid < {MINE_GUID_MIN}"),
         })
         return self.report
 
@@ -438,11 +510,11 @@ INSERT INTO _port_a SELECT m.new_guid, {acols}
 """)
         norm = {}
         for label, predicate, update in NORMALISATIONS:
-            pred = predicate.format(uf_allowed=UNIT_FLAG_ALLOWED, uf2_allowed=UNIT_FLAG2_ALLOWED,
-                                    immunity=IMMUNITY_FLAGS, feign=FEIGN_DEATH)
-            norm[label] = mine.num(f"SELECT COUNT(*) FROM _port_c WHERE {pred}")
-            mine.sql(update.format(uf_allowed=UNIT_FLAG_ALLOWED, uf2_allowed=UNIT_FLAG2_ALLOWED,
-                                   immunity=IMMUNITY_FLAGS, feign=FEIGN_DEATH) + ";")
+            norm[label] = mine.num(f"SELECT COUNT(*) FROM _port_c WHERE {fmt_all(predicate)}")
+            mine.sql(fmt_all(update) + ";")
+        for label, predicate, update in ADDON_NORMALISATIONS:
+            norm[label] = mine.num(f"SELECT COUNT(*) FROM _port_a WHERE {fmt_all(predicate)}")
+            mine.sql(fmt_all(update) + ";")
         self.report["normalised"] = norm
         self.report["addon_rows"] = mine.num("SELECT COUNT(*) FROM _port_a")
         self.report["addon_pathid"] = mine.num("SELECT COUNT(*) FROM _port_a WHERE `PathId` <> 0")
@@ -463,13 +535,16 @@ INSERT INTO _port_a SELECT m.new_guid, {acols}
         findings: list[tuple[str, int]] = []
         n = mine.num("SELECT COUNT(*) FROM _port_c")
         last = self.base + n - 1
-        for label, predicate, _ in CHECKS:
-            pred = predicate.format(uf_allowed=UNIT_FLAG_ALLOWED, uf2_allowed=UNIT_FLAG2_ALLOWED,
-                                    immunity=IMMUNITY_FLAGS, feign=FEIGN_DEATH,
-                                    entry_max=ENTRY_MAX, base=self.base, last=last)
-            bad = mine.num(f"SELECT COUNT(*) FROM _port_c WHERE {pred}")
-            if bad:
-                findings.append((label, bad))
+        for label, predicate, addon_predicate in CHECKS:
+            if predicate:
+                bad = mine.num(f"SELECT COUNT(*) FROM _port_c WHERE"
+                               f" {fmt_all(predicate, entry_max=ENTRY_MAX, base=self.base, last=last)}")
+                if bad:
+                    findings.append((label, bad))
+            if addon_predicate:
+                bad = mine.num(f"SELECT COUNT(*) FROM _port_a WHERE {fmt_all(addon_predicate)}")
+                if bad:
+                    findings.append((label, bad))
         # guid collisions with the live block
         collisions = self.live.num(f"SELECT COUNT(*) FROM creature WHERE guid BETWEEN {self.base} AND {last}")
         if collisions:
@@ -523,8 +598,12 @@ INSERT INTO _port_a SELECT m.new_guid, {acols}
             f"-- release `{self.source_ref}`, asset `LoreWalkerTDB.rar` -> `world.sql` (a \"TDB RetailCore\"",
             "-- dump); analysed in docs/history/third-party-cores-coreretail6-trinitycore-findings.md.",
             "--",
-            "-- Derivation (frozen here; regenerate with `tdb-port plan --map %d`):" % self.map,
-            f"--   * the mine's `creature` rows on map {self.map} with guid >= {MINE_GUID_MIN}: {r['rows_base']}",
+            f"-- Derivation (frozen here; regenerate with `tdb-port plan --map %d`):" % self.map,
+            f"--   * guid scope `{r.get('guid_scope', 'hi')}`: the mine's rows on map {self.map} with"
+            f" guid >= {MINE_GUID_MIN} ({r['rows_base'] - r.get('rows_low_guid', 0)}), plus"
+            f" {r.get('rows_low_guid', 0)} low-guid rows renumbered into the block",
+            "--     (the low-guid half is the mine's own TDB snapshot, older than ours: item 335"
+            " decision 2026-10-08)",
             f"--   * MINUS {r['drop_no_template']} rows whose entry has no `creature_template` row in our DB",
             f"--   * MINUS {r['drop_origin']} rows at the map origin (|x| < 2 and |y| < 2 - an unset placeholder)",
             f"--   * MINUS {r['drop_live_overlap']} rows whose entry+position is already spawned by our DB",
@@ -545,7 +624,12 @@ INSERT INTO _port_a SELECT m.new_guid, {acols}
             ("curHealthPct", "`curHealthPct` -> NULL (our template sets `RegenHealth`)"),
             ("unit_flags", "`unit_flags` masked with UNIT_FLAG_ALLOWED (0x%X)" % UNIT_FLAG_ALLOWED),
             ("unit_flags2", "`unit_flags2` masked with UNIT_FLAG2_ALLOWED (0x%X)" % UNIT_FLAG2_ALLOWED),
+            ("unit_flags3", "`unit_flags3` masked with UNIT_FLAG3_ALLOWED (0x%X)" % UNIT_FLAG3_ALLOWED),
             ("feign_death", "UNIT_FLAG2_FEIGN_DEATH cleared without IMMUNE_TO_PC|IMMUNE_TO_NPC"),
+            ("addon_mount", "`creature_addon.mount` -> 0 (display id absent from our store)"),
+            ("addon_stand_state", "`creature_addon.StandState` -> 0 (>= MAX_UNIT_STAND_STATE)"),
+            ("addon_anim_tier", "`creature_addon.AnimTier` -> 0 (>= AnimTier::Max)"),
+            ("addon_sheath_state", "`creature_addon.SheathState` -> 0 (>= MAX_SHEATH_STATE)"),
         ]
         for key, text in labels:
             lines.append(f"--   * {n(key):>5}  {text}")
@@ -587,13 +671,728 @@ def split_dump(dump: str, table_map: dict[str, str] | None = None) -> dict[str, 
     return out
 
 
-# ---------------------------------------------------------------- verbs
+# ---------------------------------------------------------------- entry-level port (item 335b)
+#
+# A spawn port is scoped by guid.  The entry-level tables (`creature_loot_template`, `npc_vendor`,
+# `creature_queststarter`, `creature_text`, `smart_scripts`) are keyed by creature ENTRY, so importing
+# "a zone's" rows would also change every existing spawn of every entry we already have.  This half
+# ports them for the entries a spawn port actually placed, restricted to the keys our DB lacks, and
+# drops every row our engine would reject at load (`SmartScriptMgr.cpp` / `ObjectMgr.cpp`) - the port
+# then adds no DBErrors lines.
+#
+# The entry set is read back from OUR db: the rows of the ported guid block (guid >= PORT_GUID_MIN) on
+# the ported maps.  An entry our DB also spawns OUTSIDE that block keeps its own loot/vendor/quest
+# rows: those are shared with content we already had.
+
+PORT_GUID_MIN = CUSTOM_GUID_MIN + 2        # 99 000 002 - the first guid a spawn port allocates
+
+# (table, key columns, entry column, staging table)
+ENTRY_TABLES = [
+    ("creature_loot_template", ["Entry", "ItemType", "Item"], "Entry", "_ent_loot"),
+    ("npc_vendor", ["entry", "item", "ExtendedCost", "type"], "entry", "_ent_vendor"),
+    ("creature_queststarter", ["id", "quest"], "id", "_ent_quest"),
+    ("creature_text", ["CreatureID", "GroupID", "ID"], "CreatureID", "_ent_text"),
+]
+# the columns each validator reads (never the free-text ones: a TSV fetch of a `mediumtext` with an
+# embedded tab or newline splits into extra fields).  `has_bonus` is an expression, not a column.
+ENTRY_SELECT = {
+    "creature_loot_template": "`Entry`, `ItemType`, `Item`, `Chance`, `GroupId`, `MinCount`, `MaxCount`",
+    "npc_vendor": ("`entry`, `item`, `type`, `ExtendedCost`, `PlayerConditionID`, `maxcount`,"
+                   " `incrtime`, IF(`BonusListIDs` IS NULL OR `BonusListIDs` = '', 0, 1) AS `has_bonus`"),
+    "creature_queststarter": "`id`, `quest`, `VerifiedBuild`",
+    "creature_text": ("`CreatureID`, `GroupID`, `ID`, `Emote`, `Sound`, `BroadcastTextId`"),
+}
+ENTRY_SELECT_COLS = {
+    "creature_loot_template": ["Entry", "ItemType", "Item", "Chance", "GroupId", "MinCount", "MaxCount"],
+    "npc_vendor": ["entry", "item", "type", "ExtendedCost", "PlayerConditionID", "maxcount",
+                   "incrtime", "has_bonus"],
+    "creature_queststarter": ["id", "quest", "VerifiedBuild"],
+    "creature_text": ["CreatureID", "GroupID", "ID", "Emote", "Sound", "BroadcastTextId"],
+}
+SAI_STAGE = "_ent_sai"
+
+# SmartScriptMgr.cpp IsEventValid: action types with no case, or a case that only logs "Unused".
+SAI_UNUSED_ACTIONS = {15, 18, 19, 26, 58, 61, 75, 76, 77, 93, 94, 95, 96, 104, 105, 106, 119, 120,
+                      121, 122, 126}
+# SmartAIMgr::EventHasInvoker - the events that actually pass an invoker to their actions.
+SAI_INVOKER_EVENTS = {4, 5, 6, 8, 9, 10, 13, 15, 16, 17, 19, 20, 22, 24, 26, 27, 28, 31, 32, 33, 35,
+                      38, 42, 45, 46, 47, 48, 49, 50, 51, 53, 54, 62, 64, 65, 70, 72, 73, 74, 75, 78,
+                      79, 80, 81, 82, 87, 88}
+SMART_TARGET_END = 31                      # IsTargetValid's switch ends here; above it is "not handled"
+
+
+def hotfix_ids(live: Db, table: str) -> set[int]:
+    """The ids a client store also gets from the `hotfixes` db (`DB2Storage::LoadFromDB`)."""
+    col = live.rows("SELECT `COLUMN_NAME` FROM `information_schema`.`columns`"
+                    f" WHERE `TABLE_SCHEMA` = 'hotfixes' AND `TABLE_NAME` = '{table}'"
+                    " AND `COLUMN_NAME` IN ('ID', 'Id', 'id')")
+    if not col:
+        return set()
+    return {int(r[0]) for r in live.rows(f"SELECT `{col[0][0]}` FROM `hotfixes`.`{table}`")}
+
+
+def _db2_ids(table: str, field: str | None = None) -> set[int]:
+    """The id set of one client DB2 table, through the repo's one DB2 reader (dev-tools/wowdb2)."""
+    repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    path = os.path.join(repo, "dev-tools", "wowdb2")
+    if path not in sys.path:
+        sys.path.insert(0, path)
+    try:
+        import wowdb2                                              # noqa: PLC0415
+    except ImportError as e:                                       # pragma: no cover
+        raise SystemExit(f"the entry-level port needs the DB2 reader at {path}: {e}")
+    db = wowdb2.open_table(table)
+    # `by_id` is keyed by the record's own id; a table whose row id is not its identity (SpellEffect)
+    # needs the named field instead.
+    return {int(row[field]) if field else int(key)
+            for key, row in db.by_id.items() if key is not None}
+
+
+class EntryPort:
+    """Ports the entry-level tables for the entries one or more spawn ports placed."""
+
+    def __init__(self, mine: Db, live: Db, maps: list[int], diagnostics: bool = False,
+                 skip_sai: bool = False):
+        self.mine, self.live, self.maps = mine, live, maps
+        self.skip_sai = skip_sai
+        self.report: dict = {"maps": maps}
+
+    # ---- the entry set --------------------------------------------------------------------------
+    def _entry_set(self) -> None:
+        maps = ",".join(str(m) for m in self.maps)
+        self.placed = sorted(int(r[0]) for r in self.live.rows(
+            f"SELECT DISTINCT `id` FROM `creature` WHERE `map` IN ({maps}) AND `guid` >= {PORT_GUID_MIN}"))
+        inlist = ",".join(str(e) for e in self.placed) or "0"
+        self.excluded = sorted(int(r[0]) for r in self.live.rows(
+            f"SELECT DISTINCT `id` FROM `creature` WHERE `id` IN ({inlist})"
+            f" AND `guid` < {PORT_GUID_MIN}"))
+        ex = set(self.excluded)
+        self.kept = [e for e in self.placed if e not in ex]
+        self.report.update({"placed_entries": len(self.placed), "excluded_entries": len(self.excluded),
+                            "kept_entries": len(self.kept)})
+
+    # ---- reference sets (ours, read-only) -------------------------------------------------------
+    def _hotfix_ids(self, table: str) -> set[int]:
+        return hotfix_ids(self.live, table)
+
+    def _load_reference(self) -> None:
+        mine, kept = self.mine, self.kept
+        inlist = ",".join(str(e) for e in kept) or "0"
+        refs: dict[str, set] = {}
+        # ---- schema: the mine is a different dump of the same core, and carries columns we do not
+        # have (`creature_loot_template.Reference`); only the intersection is ever emitted.
+        self.columns: dict[str, list[str]] = {}
+        mine_only: dict[str, list[str]] = {}
+        self.mine_pk: dict[str, list[str]] = {}
+        for table in [t for t, _k, _c, _s in ENTRY_TABLES] + ["smart_scripts"]:
+            ours = [r[0] for r in self.live.rows(
+                "SELECT `COLUMN_NAME` FROM `information_schema`.`columns`"
+                f" WHERE `TABLE_SCHEMA` = 'world' AND `TABLE_NAME` = '{table}'"
+                " ORDER BY `ORDINAL_POSITION`")]
+            theirs = [r[0] for r in mine.rows(f"SHOW COLUMNS FROM `{table}`")]
+            if [c for c in ours if c not in set(theirs)]:
+                raise SystemExit(f"{table}: our column(s)"
+                                 f" {[c for c in ours if c not in set(theirs)]} are absent from the mine")
+            self.columns[table] = [c for c in ours if c in set(theirs)]
+            extra = [c for c in theirs if c not in set(ours)]
+            if extra:
+                mine_only[table] = extra
+            # the mine's own primary key: it can be finer than ours (`creature_queststarter` adds
+            # `VerifiedBuild`), and it is what identifies a row in the INSERT ... SELECT
+            self.mine_pk[table] = [r[0] for r in mine.rows(
+                "SELECT `COLUMN_NAME` FROM `information_schema`.`columns`"
+                f" WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = '{table}'"
+                " AND `COLUMN_KEY` = 'PRI' ORDER BY `ORDINAL_POSITION`")]
+        self.report["mine_only_columns"] = mine_only
+        refs["creature"] = {int(r[0]) for r in self.live.rows("SELECT `entry` FROM `creature_template`")}
+        refs["go"] = {int(r[0]) for r in self.live.rows("SELECT `entry` FROM `gameobject_template`")}
+        refs["quest"] = {int(r[0]) for r in self.live.rows("SELECT `ID` FROM `quest_template`")}
+        refs["scene"] = {int(r[0]) for r in self.live.rows("SELECT `SceneId` FROM `scene_template`")}
+        refs["difficulty"] = _db2_ids("Difficulty") | self._hotfix_ids("difficulty")
+        refs["text"] = {(int(r[0]), int(r[1])) for r in self.live.rows(
+            f"SELECT `CreatureID`, `GroupID` FROM `creature_text` WHERE `CreatureID` IN ({inlist})")}
+        # a TALK row's text may be one we are porting in this same file, so it counts as present
+        refs["text"] |= {(int(r[0]), int(r[1])) for r in mine.rows(
+            f"SELECT `CreatureID`, `GroupID` FROM `creature_text` WHERE `CreatureID` IN ({inlist})")}
+        refs["spell"] = _db2_ids("SpellEffect", "SpellID") | self._hotfix_ids("spell_effect")
+        # `ObjectMgr::LoadItemTemplates` (ObjectMgr.cpp:3358) builds the runtime item store from
+        # `sItemSparseStore` and drops every id `sItemStore` does not also have, so an item id is
+        # loadable only if *both* DB2 tables have it - `Item.db2` alone is not the store
+        # (item 2003 is in `Item.db2` but not in `ItemSparse.db2`, and the server skips its loot row).
+        refs["item"] = ((_db2_ids("Item") & _db2_ids("ItemSparse"))
+                        | (self._hotfix_ids("item") & self._hotfix_ids("item_sparse")))
+        refs["currency"] = _db2_ids("CurrencyTypes") | self._hotfix_ids("currency_types")
+        refs["extendedcost"] = _db2_ids("ItemExtendedCost") | self._hotfix_ids("item_extended_cost")
+        refs["playercondition"] = _db2_ids("PlayerCondition") | self._hotfix_ids("player_condition")
+        refs["emote"] = _db2_ids("Emotes") | self._hotfix_ids("emotes")
+        refs["sound"] = _db2_ids("SoundKit") | self._hotfix_ids("sound_kit")
+        refs["broadcasttext"] = _db2_ids("BroadcastText") | self._hotfix_ids("broadcast_text")
+        refs["faction"] = _db2_ids("FactionTemplate") | self._hotfix_ids("faction_template")
+        refs["map"] = _db2_ids("Map") | self._hotfix_ids("map")
+        refs["area"] = _db2_ids("AreaTable") | self._hotfix_ids("area_table")
+        refs["reference"] = {int(r[0]) for r in self.live.rows("SELECT `Entry` FROM `reference_loot_template`")}
+        refs["pc_with_conditions"] = {int(r[0]) for r in self.live.rows(
+            "SELECT DISTINCT `SourceGroup` FROM `conditions`"
+            " WHERE `SourceTypeOrReferenceId` = 25")}     # CONDITION_SOURCE_TYPE_PLAYER_CONDITION
+        # per-entry template state we may have to change (a vendor without the vendor flag is an ERROR)
+        tpl = {int(r[0]): (int(r[1]), r[2]) for r in self.live.rows(
+            f"SELECT `entry`, `npcflag`, `AIName` FROM `creature_template` WHERE `entry` IN ({inlist})")}
+        self.npcflag = {e: v[0] for e, v in tpl.items()}
+        self.refs = refs
+        # the keys our DB already has, for the four tables (kept entries only)
+        self.our_keys: dict[str, set] = {}
+        for table, keys, entry_col, _stage in ENTRY_TABLES:
+            cols = ",".join(f"`{c}`" for c in keys)
+            self.our_keys[table] = {tuple(r) for r in self.live.rows(
+                f"SELECT {cols} FROM `{table}` WHERE `{entry_col}` IN ({inlist})")}
+        self.our_sai = {tuple(r) for r in self.live.rows(
+            f"SELECT `entryorguid`, `source_type`, `id`, `link` FROM `smart_scripts`"
+            f" WHERE `source_type` = 0 AND `entryorguid` IN ({inlist})")}
+        rows = self.live.rows(
+            f"SELECT `guid`, `id`, ROUND(`position_x`,1), ROUND(`position_y`,1), ROUND(`position_z`,1),"
+            f" `map` FROM `creature` WHERE `map` IN ({','.join(str(m) for m in self.maps)})"
+            f" AND `guid` >= {PORT_GUID_MIN}")
+        self.new_by_key = {(r[5], r[1], r[2], r[3], r[4]): int(r[0]) for r in rows}
+
+    def _remap_guid(self, old_guid: int) -> int | None:
+        return self._old_guid_map.get(old_guid)
+
+    # ---- the candidate rows ---------------------------------------------------------------------
+    def _load_old_guids(self) -> None:
+        """old (mine) guid -> new (our) guid, matched on map+entry+position (the port keeps positions)."""
+        maps = ",".join(str(m) for m in self.maps)
+        old = self.mine.rows(
+            f"SELECT `guid`, `id`, `map`, ROUND(`position_x`,1), ROUND(`position_y`,1),"
+            f" ROUND(`position_z`,1) FROM `creature` WHERE `map` IN ({maps})")
+        # lowest old guid per (map, entry, position) - the spawn port's intra-set dedup rule
+        best: dict[tuple, int] = {}
+        for guid, entry, mp, x, y, z in old:
+            key = (mp, entry, x, y, z)
+            g = int(guid)
+            if key not in best or g < best[key]:
+                best[key] = g
+        self._old_guid_map = {g: self.new_by_key[k] for k, g in best.items() if k in self.new_by_key}
+        self.report["old_guid_map"] = len(self._old_guid_map)
+
+    # ---- smart_scripts validation ---------------------------------------------------------------
+    @staticmethod
+    def _ints(row: dict, prefix: str, n: int) -> list[int]:
+        out = []
+        for i in range(1, n + 1):
+            v = row.get(f"{prefix}{i}")
+            out.append(0 if v in (None, "", "NULL") else int(v))
+        return out
+
+    def _sai_ok(self, row: dict) -> tuple[bool, str]:
+        refs = self.refs
+        st = int(row["source_type"])
+        et = int(row["event_type"])
+        at = int(row["action_type"])
+        tt = int(row["target_type"])
+        ep = self._ints(row, "event_param", 5)
+        ap = self._ints(row, "action_param", 7)
+        tp = self._ints(row, "target_param", 4)
+        if at in SAI_UNUSED_ACTIONS:
+            return False, "unused_action"
+        if tt > SMART_TARGET_END:
+            return False, "unknown_target"
+        if row.get("Difficulties") and not all(
+                int(t) in refs["difficulty"] for t in str(row["Difficulties"]).split(",") if t.strip()):
+            return False, "difficulty"
+        # events that reference something
+        if et in (19, 20) and ep[0] and ep[0] not in refs["quest"]:
+            return False, "event_quest"
+        if et in (8, 31) and ep[0] and ep[0] not in refs["spell"]:
+            return False, "event_spell"
+        if et == 11:
+            if ep[0] == 1 and ep[1] not in refs["map"]:
+                return False, "event_map"
+            if ep[0] == 2 and ep[1] not in refs["area"]:
+                return False, "event_area"
+        # actions that reference something
+        if at in (11, 85, 134, 86) and ap[0] not in refs["spell"]:
+            return False, "action_spell"
+        if at in (33, 12, 36) and ap[0] not in refs["creature"]:
+            return False, "action_creature"
+        if at in (50, 70) and ap[0] not in refs["go"]:
+            return False, "action_go"
+        if at in (7, 6, 152) and ap[0] and ap[0] not in refs["quest"]:
+            return False, "action_quest"
+        if at in (56, 57) and (ap[0] not in refs["item"] or not ap[1]):
+            return False, "action_item"
+        if at == 1 and st == 0 and (int(row["entryorguid"]), ap[0]) not in refs["text"]:
+            return False, "action_text"
+        if at in (129, 130) and ap[0] not in refs["scene"]:
+            return False, "action_scene"
+        if at == 2 and ap[0] and ap[0] not in refs["faction"]:
+            return False, "action_faction"
+        if at == 62 and ap[0] not in refs["map"]:
+            return False, "action_map"
+        # targets that reference something
+        if tt == 10:
+            new = self._remap_guid(tp[0])
+            if new is None or (tp[1] and tp[1] not in refs["creature"]):
+                return False, "target_creature_guid"
+            row["target_param1"] = str(new)
+        elif tt in (8, 16) and tp[0] not in refs["map"]:
+            return False, "target_map"
+        # IsTargetValid exempts LINK events and timed actionlists from the invoker requirement
+        if tt == 7 and et not in SAI_INVOKER_EVENTS and et != 61 and st != 9:
+            return False, "target_invoker"
+        if tt == 18 and tp[0] == 0:
+            return False, "target_player_distance"
+        return True, ""
+
+    # ---- plan -----------------------------------------------------------------------------------
+    def plan(self) -> dict:
+        self._entry_set()
+        self._load_reference()
+        self._load_old_guids()
+        inlist = ",".join(str(e) for e in self.kept) or "0"
+        self.kept_keys: dict[str, list[tuple]] = {}
+        self.kept_mine_keys: dict[str, list[tuple]] = {}
+        self.text_rewrite: dict[tuple, dict] = {}
+        self.text_drops: dict[str, int] = {}
+        tables = {}
+        for table, keys, entry_col, _stage in ENTRY_TABLES:
+            cols = ENTRY_SELECT_COLS[table]
+            rows = [dict(zip(cols, r)) for r in self.mine.rows(
+                f"SELECT {ENTRY_SELECT[table]} FROM `{table}` WHERE `{entry_col}` IN ({inlist})")]
+            have = self.our_keys[table]
+            dropped: dict[str, int] = {}
+            kept: list[tuple] = []
+            kept_mine: list[tuple] = []
+            seen: dict[tuple, int] = {}      # our key -> VerifiedBuild of the row kept for it
+            for row in rows:
+                key = tuple(row[k] for k in keys)
+                if key in have:
+                    dropped["key_we_have"] = dropped.get("key_we_have", 0) + 1
+                    continue
+                ok, why = self._row_valid(table, row)
+                if not ok:
+                    dropped[why] = dropped.get(why, 0) + 1
+                    continue
+                # the mine's primary key can be finer than ours (`creature_queststarter` adds
+                # `VerifiedBuild`); our key wins, and the mine's identifies the row to copy
+                vb = int(row.get("VerifiedBuild") or 0)
+                if key in seen:
+                    dropped["duplicate_key"] = dropped.get("duplicate_key", 0) + 1
+                    if vb > seen[key]:
+                        seen[key] = vb
+                        kept_mine[kept.index(key)] = tuple(row[c] for c in self.mine_pk[table])
+                    continue
+                seen[key] = vb
+                kept.append(key)
+                kept_mine.append(tuple(row[c] for c in self.mine_pk[table]))
+            self.kept_keys[table] = kept
+            self.kept_mine_keys[table] = kept_mine
+            tables[table] = {"mine_rows": len(rows), "keys_we_lack": len(kept), "dropped": dropped}
+        tables["creature_text"]["dropped"].update(self.text_drops)
+        self.report["tables"] = tables
+        self.report["smart_scripts"] = (self._skip_sai_report() if self.skip_sai
+                                        else self._plan_smart_scripts(inlist))
+        return self.report
+
+    def _row_valid(self, table: str, row: dict) -> tuple[bool, str]:
+        """The load-time checks our core applies to one entry-level row (LootMgr / ObjectMgr)."""
+        refs = self.refs
+        if table == "creature_loot_template":
+            it, item = int(row["ItemType"]), int(row["Item"])
+            chance, group = float(row["Chance"]), int(row["GroupId"])
+            minc, maxc = int(row["MinCount"]), int(row["MaxCount"])
+            if minc == 0:
+                return False, "loot_mincount_zero"
+            if it == 0 and item not in refs["item"]:
+                return False, "loot_item_missing"
+            if it == 1 and (chance == 0 or item not in refs["reference"]):
+                return False, "loot_reference_missing"
+            if it == 2 and item not in refs["currency"]:
+                return False, "loot_currency_missing"
+            if it == 3 and item not in refs["quest"]:
+                return False, "loot_tracking_quest_missing"
+            if it not in (0, 1, 2, 3):
+                return False, "loot_invalid_type"
+            if it != 1:
+                if chance == 0 and group == 0:                     # zero chance needs a group
+                    return False, "loot_zero_chance_ungrouped"
+                if chance != 0 and chance < 0.0001:
+                    return False, "loot_low_chance"
+                if maxc < minc:
+                    return False, "loot_max_lt_min"
+            return True, ""
+        if table == "npc_vendor":
+            typ, item = int(row["type"]), int(row["item"])
+            if typ not in (1, 2):
+                return False, "vendor_invalid_type"
+            if (typ == 1 and item not in refs["item"]) or (typ == 2 and item not in refs["currency"]):
+                return False, "vendor_item_missing"
+            if int(row["has_bonus"]):
+                return False, "vendor_bonus_list_unvalidated"
+            if int(row["ExtendedCost"]) and int(row["ExtendedCost"]) not in refs["extendedcost"]:
+                return False, "vendor_extendedcost_missing"
+            pc = int(row["PlayerConditionID"])
+            if pc and pc not in refs["playercondition"] and pc not in refs["pc_with_conditions"]:
+                return False, "vendor_playercondition_missing"
+            if typ == 1 and (int(row["maxcount"]) > 0) != (int(row["incrtime"]) > 0):
+                return False, "vendor_maxcount_incrtime"
+            return True, ""
+        if table == "creature_queststarter":
+            return (True, "") if int(row["quest"]) in refs["quest"] else (False, "quest_missing")
+        if table == "creature_text":
+            # `CreatureTextMgr::LoadFromDB` keeps the row and prints an ERROR per bad decoration; the
+            # port zeroes the decoration instead (the text itself is the content, and zero is the
+            # engine's own fallback for BroadcastTextId).
+            for col, family, why in (("Emote", "emote", "text_emote_zeroed"),
+                                     ("Sound", "sound", "text_sound_zeroed"),
+                                     ("BroadcastTextId", "broadcasttext", "text_broadcast_zeroed")):
+                if int(row[col]) and int(row[col]) not in refs[family]:
+                    self.text_rewrite[tuple(row[k] for k in ("CreatureID", "GroupID", "ID"))] = \
+                        self.text_rewrite.get(tuple(row[k] for k in ("CreatureID", "GroupID", "ID")),
+                                              {}) | {col: 0}
+                    self.text_drops[why] = self.text_drops.get(why, 0) + 1
+                    row[col] = "0"
+            return True, ""
+        return True, ""
+
+    def _plan_smart_scripts(self, inlist: str) -> dict:
+        cols = [r[0] for r in self.mine.rows("SHOW COLUMNS FROM `smart_scripts`")]
+        collist = ",".join(f"`{c}`" for c in cols)
+        rows = [dict(zip(cols, r)) for r in self.mine.rows(
+            f"SELECT {collist} FROM `smart_scripts` WHERE `source_type` = 0"
+            f" AND `entryorguid` IN ({inlist})")]
+        rows += [dict(zip(cols, r)) for r in self.mine.rows(
+            f"SELECT {collist} FROM `smart_scripts` WHERE `source_type` = 9"
+            f" AND `entryorguid` % 100 = 0 AND `entryorguid` / 100 IN ({inlist})")]
+        dropped: dict[str, int] = {}
+        kept, rewrite = [], []
+        for row in rows:
+            key = tuple(row[c] for c in ("entryorguid", "source_type", "id", "link"))
+            if key in self.our_sai:
+                dropped["key_we_have"] = dropped.get("key_we_have", 0) + 1
+                continue
+            before = row["target_param1"]
+            ok, why = self._sai_ok(row)
+            if not ok:
+                dropped[why] = dropped.get(why, 0) + 1
+                continue
+            kept.append(key)
+            if row["target_param1"] != before:
+                rewrite.append((key, int(row["target_param1"])))
+        kept = self._prune_links(rows, kept, dropped)
+        kept_set = set(kept)
+        self.kept_keys["smart_scripts"] = kept
+        self.sai_rewrite = [rw for rw in rewrite if rw[0] in kept_set]
+        self.sai_entries = sorted({int(r["entryorguid"]) for r in rows
+                                   if tuple(r[c] for c in ("entryorguid", "source_type", "id", "link"))
+                                   in kept_set})
+        return {"mine_rows": len(rows), "keys_to_add": len(kept), "dropped": dropped,
+                "templates_to_flag_smartai": len(self.sai_entries)}
+
+    def _skip_sai_report(self) -> dict:
+        """`--skip-smart-scripts`: the four content tables only (§ the README's smart_scripts note)."""
+        self.kept_keys["smart_scripts"] = []
+        self.kept_mine_keys["smart_scripts"] = []
+        self.sai_rewrite = []
+        self.sai_entries = []
+        return {"mine_rows": 0, "keys_to_add": 0, "dropped": {}, "templates_to_flag_smartai": 0,
+                "skipped": True}
+
+    def _prune_links(self, rows: list[dict], kept: list[tuple], dropped: dict) -> list[tuple]:
+        """Keep only the link graph the core accepts.
+
+        `SmartAIMgr::LoadSmartAIFromDB` (SmartScriptMgr.cpp:435-449) walks every loaded row of one
+        (entryorguid, source_type) group and logs an ERROR when a row's `link` does not name a row of
+        that group whose `event_type` is `SMART_EVENT_LINK` (61) - `FindLinkedEvent` - or when a LINK
+        row has no row pointing at it (`FindLinkedSourceEvent`).  The mine's rows are written for a
+        different validator and 7 196 of them point at an ordinary event row, so each such row is a
+        guaranteed ERROR line (and, at runtime, a dead action: `ProcessAction` logs and skips it).
+        Prune both directions to a fixed point - dropping a LINK row orphans its sources.
+        """
+        key_of = {tuple(r[c] for c in ("entryorguid", "source_type", "id", "link")): r for r in rows}
+        live = set(kept)
+        while True:
+            groups: dict[tuple, list[tuple]] = {}
+            for k in live:
+                r = key_of[k]
+                groups.setdefault((r["entryorguid"], r["source_type"]), []).append(k)
+            gone = []
+            for keys in groups.values():
+                link_ids = {int(key_of[k]["id"]) for k in keys
+                            if int(key_of[k]["event_type"] or 0) == SMART_EVENT_LINK}
+                sources = {int(key_of[k]["link"] or 0) for k in keys}
+                for k in keys:
+                    r = key_of[k]
+                    link, et = int(r["link"] or 0), int(r["event_type"] or 0)
+                    if link and link not in link_ids:
+                        gone.append((k, "link_dangling"))
+                    elif et == SMART_EVENT_LINK and int(r["id"]) not in sources:
+                        gone.append((k, "link_orphan"))
+            if not gone:
+                return [k for k in kept if k in live]
+            for k, why in gone:
+                live.discard(k)
+                dropped[why] = dropped.get(why, 0) + 1
+
+    # ---- staging --------------------------------------------------------------------------------
+    def stage(self) -> dict:
+        if not hasattr(self, "kept_keys"):
+            self.plan()
+        mine = self.mine
+        for table, keys, entry_col, stage in ENTRY_TABLES:
+            cols = ",".join(f"`{c}`" for c in self.columns[table])
+            keylist = ",".join(f"`{c}`" for c in self.mine_pk[table])
+            mine.sql(f"DROP TABLE IF EXISTS `{stage}`;\n"
+                     f"CREATE TABLE `{stage}` AS SELECT {cols} FROM `{table}` WHERE 1 = 0;")
+            rows = self.kept_mine_keys[table]
+            for i in range(0, len(rows), 2000):
+                values = ",".join("(" + ",".join(quote_tsv_field(f) for f in r) + ")"
+                                  for r in rows[i:i + 2000])
+                mine.sql(f"INSERT INTO `{stage}` SELECT {cols} FROM `{table}`"
+                         f" WHERE ({keylist}) IN ({values});")
+        if self.skip_sai:
+            pass
+        else:
+            self._stage_sai(mine)
+        for (cid, group, tid), sets in getattr(self, "text_rewrite", {}).items():
+            assignments = ", ".join(f"`{c}` = {int(v)}" for c, v in sets.items())
+            mine.sql(f"UPDATE `_ent_text` SET {assignments} WHERE `CreatureID` = {int(cid)}"
+                     f" AND `GroupID` = {int(group)} AND `ID` = {int(tid)};")
+        self.report["staged"] = {stage: mine.num(f"SELECT COUNT(*) FROM `{stage}`")
+                                 for _t, _k, _c, stage in ENTRY_TABLES}
+        if not self.skip_sai:
+            self.report["staged"]["_ent_sai"] = mine.num("SELECT COUNT(*) FROM `_ent_sai`")
+        return self.report
+
+    def _stage_sai(self, mine: Db) -> None:
+        mine.sql("DROP TABLE IF EXISTS `_ent_sai_tmp`;\n"
+                 "CREATE TABLE `_ent_sai_tmp` (`entryorguid` bigint NOT NULL,"
+                 " `source_type` tinyint NOT NULL, `id` smallint NOT NULL,"
+                 " `link` smallint NOT NULL);\n"
+                 "DROP TABLE IF EXISTS `_ent_sai`;")
+        sais = ",".join(f"`{c}`" for c in self.columns["smart_scripts"])
+        mine.sql(f"CREATE TABLE `_ent_sai` AS SELECT {sais} FROM `smart_scripts` WHERE 1 = 0;")
+        rows = self.kept_keys["smart_scripts"]
+        for i in range(0, len(rows), 2000):
+            values = ",".join("(" + ",".join(str(int(f)) for f in r) + ")" for r in rows[i:i + 2000])
+            mine.sql(f"INSERT INTO `_ent_sai_tmp` VALUES {values};")
+        mine.sql(f"INSERT INTO `_ent_sai` SELECT {','.join('s.' + f'`{c}`' for c in self.columns['smart_scripts'])}"
+                 " FROM `smart_scripts` s"
+                 " JOIN `_ent_sai_tmp` k ON k.`entryorguid` = s.`entryorguid`"
+                 " AND k.`source_type` = s.`source_type` AND k.`id` = s.`id` AND k.`link` = s.`link`;")
+        for (entryorguid, source_type, sid, link), new_guid in self.sai_rewrite:
+            mine.sql(f"UPDATE `_ent_sai` SET `target_param1` = {int(new_guid)}"
+                     f" WHERE `entryorguid` = {int(entryorguid)} AND `source_type` = {int(source_type)}"
+                     f" AND `id` = {int(sid)} AND `link` = {int(link)};")
+        for (cid, group, tid), sets in getattr(self, "text_rewrite", {}).items():
+            assignments = ", ".join(f"`{c}` = {int(v)}" for c, v in sets.items())
+            mine.sql(f"UPDATE `_ent_text` SET {assignments} WHERE `CreatureID` = {int(cid)}"
+                     f" AND `GroupID` = {int(group)} AND `ID` = {int(tid)};")
+        self.report["staged"] = {stage: mine.num(f"SELECT COUNT(*) FROM `{stage}`")
+                                 for _t, _k, _c, stage in ENTRY_TABLES} | {
+                                     "_ent_sai": mine.num("SELECT COUNT(*) FROM `_ent_sai`")}
+        return self.report
+
+    # ---- assertions -----------------------------------------------------------------------------
+    def check(self) -> list[tuple[str, int]]:
+        mine = self.mine
+        findings = []
+        for _t, _k, _c, stage in ENTRY_TABLES:
+            n = mine.num(f"SELECT COUNT(*) FROM `{stage}`")
+            want = len(self.kept_keys[_t])
+            if n != want:
+                findings.append((f"staged_{stage}", want - n))
+        if not self.skip_sai:
+            n = mine.num("SELECT COUNT(*) FROM `_ent_sai`")
+            if n != len(self.kept_keys["smart_scripts"]):
+                findings.append(("staged__ent_sai", len(self.kept_keys["smart_scripts"]) - n))
+            # smart_scripts whose entry is not one we are porting (a link/dedup mistake shows here)
+            stray = mine.num(
+                "SELECT COUNT(*) FROM `_ent_sai` s WHERE s.`source_type` = 0"
+                " AND s.`entryorguid` NOT IN (%s)"
+                % (",".join(str(e) for e in self.kept) or "0"))
+            if stray:
+                findings.append(("sai_entry_not_kept", stray))
+        return findings
+
+    # ---- emission -------------------------------------------------------------------------------
+    def emit(self, out_path: str, label: str) -> dict:
+        self.stage()
+        findings = self.check()
+        if findings:
+            raise SystemExit("refusing to emit: " + ", ".join(f"{k}={v}" for k, v in findings))
+        plan = [("_ent_loot", "creature_loot_template"), ("_ent_vendor", "npc_vendor"),
+                ("_ent_quest", "creature_queststarter"), ("_ent_text", "creature_text")]
+        if not self.skip_sai:
+            plan.append(("_ent_sai", "smart_scripts"))
+        groups = split_dump(sh(self._dump_cmd()), {s: t for s, t in plan})
+        key_of = {t: k for t, k, _c, _s in ENTRY_TABLES}
+        loot_entries = sorted({int(r[0]) for r in self.kept_keys["creature_loot_template"]})
+        sai_entries = self.sai_entries
+        vendor_entries = sorted({int(r[0]) for r in self.kept_keys["npc_vendor"]})
+        quest_entries = sorted({int(r[0]) for r in self.kept_keys["creature_queststarter"]})
+        self.report["smart_scripts"].update({"loot_entries": len(loot_entries),
+                                             "vendor_entries": len(vendor_entries),
+                                             "quest_entries": len(quest_entries)})
+        with open(out_path, "w") as fh:
+            fh.write(self.header(label))
+            if sai_entries:
+                fh.write("\n" + self._chunked_update("creature_template", "AIName", "'SmartAI'",
+                                                     "entry", sai_entries,
+                                                     "AND `AIName` <> 'SmartAI'"))
+            if quest_entries:
+                fh.write("\n" + self._chunked_update("creature_template", "npcflag", "`npcflag` | 2",
+                                                     "entry", quest_entries,
+                                                     "AND (`npcflag` & 2) = 0"))
+            if vendor_entries:
+                fh.write("\n" + self._chunked_update("creature_template", "npcflag", "`npcflag` | 128",
+                                                     "entry", vendor_entries,
+                                                     "AND (`npcflag` & 128) = 0"))
+            if loot_entries:
+                fh.write("\n" + self._chunked_update("creature_template_difficulty", "LootID",
+                                                     "`Entry`", "Entry", loot_entries,
+                                                     "AND `LootID` = 0"))
+            for stage, table in plan:
+                rows = groups.get(table, [])
+                if not rows:
+                    continue
+                keys = key_of.get(table, ["entryorguid", "source_type", "id", "link"])
+                fh.write(f"\n-- {table}\n")
+                for chunk in self._chunks(self.kept_keys[table], 2000):
+                    tuples = ",".join("(" + ",".join(quote_tsv_field(f) for f in r) + ")"
+                                      for r in chunk)
+                    fh.write(f"DELETE FROM `{table}` WHERE"
+                             f" ({','.join('`' + k + '`' for k in keys)}) IN ({tuples});\n")
+                fh.write("\n".join(rows) + "\n")
+        self.report["out"] = out_path
+        self.report["bytes"] = os.path.getsize(out_path)
+        return self.report
+
+    @staticmethod
+    def _chunks(seq: list, size: int):
+        for i in range(0, len(seq), size):
+            yield seq[i:i + size]
+
+    def _chunked_update(self, table: str, column: str, value: str, key: str, ids: list[int],
+                        extra: str) -> str:
+        out = ""
+        for chunk in self._chunks(ids, 1000):
+            out += (f"UPDATE `{table}` SET `{column}` = {value}"
+                    f" WHERE `{key}` IN ({','.join(str(i) for i in chunk)}) {extra};\n")
+        return out
+
+    def _dump_cmd(self) -> list[str]:
+        tables = ["_ent_loot", "_ent_vendor", "_ent_quest", "_ent_text"]
+        if not self.skip_sai:
+            tables.append("_ent_sai")
+        return ["docker", "exec", "-i", "-e", "MYSQL_PWD=x", self.mine.container, "mysqldump",
+                "-uroot", "--no-create-info", "--compact", "--skip-comments", "--complete-insert",
+                "--net-buffer-length=65536", "--skip-set-charset", "--no-tablespaces", "world"] + tables
+
+    def header(self, label: str) -> str:
+        r = self.report
+        t = r["tables"]
+        s = r["smart_scripts"]
+        lines = [
+            f"-- {label} - entry-level content for the spawns ported from the BalticCore/LoreWalker TDB",
+            "--",
+            "-- Generated by tools/tdb-port (read tools/tdb-port/README.md). Source: coreretail6/TrinityCore",
+            "-- release `RetailCoreTDP1207`, asset `LoreWalkerTDB.rar` -> `world.sql`; analysed in",
+            "-- docs/history/third-party-cores-coreretail6-trinitycore-findings.md.",
+            "--",
+            "-- WHY THIS FILE IS ENTRY-LEVEL AND WHY THAT IS SAFE",
+            "--   `creature_loot_template`, `npc_vendor`, `creature_queststarter`, `creature_text` and",
+            "--   `smart_scripts` are keyed by creature ENTRY, so a by-entry import changes every spawn of",
+            "--   that entry.  This file is therefore restricted to the entries the spawn port placed, and",
+            "--   only to the keys our DB does not already have.  An entry our DB also spawns OUTSIDE the",
+            "--   ported block is excluded entirely, so no existing spawn changes behaviour.",
+            "--",
+            f"-- Maps: {', '.join(str(m) for m in r['maps'])}.  Entries placed by the port:"
+            f" {r['placed_entries']}; excluded (also spawned outside the block): {r['excluded_entries']};"
+            f" kept: {r['kept_entries']}.",
+            "--",
+            "-- Derivation (regenerate with `tdb-port entries plan --maps ...`):",
+        ]
+        for table, _keys, _entry, _stage in ENTRY_TABLES:
+            d = t[table]
+            dropped = ", ".join(f"{k}={v}" for k, v in sorted(d["dropped"].items())) or "none"
+            lines.append(f"--   * `{table}`: {d['mine_rows']} rows for the kept entries ->"
+                         f" {d['keys_we_lack']} inserted; dropped {dropped}.")
+        dropped = ", ".join(f"{k}={v}" for k, v in sorted(s["dropped"].items())) or "none"
+        if s.get("skipped"):
+            lines += [
+                "--   * `smart_scripts`: NOT PORTED (`--skip-smart-scripts`).  The mine's rows are"
+                " written for a",
+                "--     different validator and the first acceptance run measured 8 067 SmartAIMgr ERROR"
+                " lines",
+                "--     from them (link chains whose target is not a SMART_EVENT_LINK row, kill-credit /",
+                "--     summon / create-item nags, `SPELL_EFFECT_KILL_CREDIT` target faults, a waypoint"
+                " path",
+                "--     that does not exist, deprecated event flags and event types the script type does"
+                " not allow).",
+                "--     Porting them needs a filter equivalent to `SmartAIMgr::IsEventValid` /"
+                " `IsActionValid` /",
+                "--     `IsTargetValid`; until then the creature keeps its template and its content"
+                " tables and",
+                "--     its script is left to us.  `templates_to_flag_smartai` is therefore 0 and no",
+                "--     `AIName` is set.",
+            ]
+        else:
+            lines += [
+                f"--   * `smart_scripts`: {s['mine_rows']} rows for the kept entries ->"
+                f" {s['keys_to_add']} inserted; dropped {dropped}.",
+                "--     Each drop is a row our core would reject at load (`SmartScriptMgr.cpp`"
+                " IsEventValid /",
+                "--     `SmartAIMgr::IsSpellValid`), so the port adds no DBErrors lines.",
+            ]
+        lines += [
+            f"--   * template flags a creature needs before its new content loads without an ERROR line:",
+            f"--     `AIName` = 'SmartAI' for {s['templates_to_flag_smartai']} scripted entries,",
+            f"--     `npcflag` |= 2 (QUESTGIVER) for {s.get('quest_entries', 0)} queststarters,",
+            f"--     `npcflag` |= 128 (VENDOR) for {s.get('vendor_entries', 0)} vendors,",
+            f"--     `creature_template_difficulty.LootID` = `Entry` for {s.get('loot_entries', 0)} looted entries.",
+            "--",
+            "-- Every statement is idempotent: each INSERT is preceded by an exact-key DELETE of exactly",
+            "-- the rows it inserts.",
+        ]
+        if r.get("mine_only_columns"):
+            lines.insert(len(lines) - 3,
+                         f"-- Columns the mine has and we do not (never emitted):"
+                         f" {', '.join(f'{t}.{c}' for t, cols in r['mine_only_columns'].items() for c in cols)}.")
+        return "\n".join(lines) + "\n"
+
 
 def make_dbs(args) -> tuple[Db, Db]:
     mine = Db(mine_container(args), "root", "x", database="world")
     live = Db(args.live or os.environ.get("TDB_PORT_LIVE", "wowmidnight-db"), "trinity", "trinity",
               read_only=True, database="world")
     return mine, live
+
+
+def verb_entries(args) -> None:
+    mine, live = make_dbs(args)
+    maps = [int(m) for m in args.maps.split(",") if m.strip()]
+    ep = EntryPort(mine, live, maps, args.diagnostics, skip_sai=args.skip_smart_scripts)
+    if args.action == "emit":
+        if not args.out:
+            raise SystemExit("entries emit needs --out")
+        report = ep.emit(args.out, args.label or f"maps {','.join(map(str, maps))}")
+        print(f"wrote {report['out']} ({report['bytes']} bytes)")
+        print("staged: " + json.dumps(report["staged"]))
+        return
+    report = ep.plan()
+    if getattr(args, "json", False):
+        print(json.dumps(report, indent=2))
+        return
+    print(f"maps {report['maps']}: {report['placed_entries']} placed entries,"
+          f" {report['excluded_entries']} excluded (already spawned outside the block),"
+          f" {report['kept_entries']} kept")
+    for table, d in report["tables"].items():
+        print(f"  {table}: {d['mine_rows']} rows in the mine, {d['keys_we_lack']} to insert,"
+              f" dropped {json.dumps(d['dropped'])}")
+    s = report["smart_scripts"]
+    print(f"  smart_scripts: {s['mine_rows']} rows -> {s['keys_to_add']} inserted,"
+          f" {s['templates_to_flag_smartai']} templates flagged SmartAI,"
+          f" dropped {json.dumps(s['dropped'])}")
 
 
 def verb_mine(args) -> None:
@@ -614,7 +1413,7 @@ def verb_mine(args) -> None:
 
 def verb_plan(args) -> None:
     mine, live = make_dbs(args)
-    p = Port(mine, live, args.map, args.base, args.diagnostics)
+    p = Port(mine, live, args.map, args.base, args.diagnostics, guid_scope=args.guid_scope)
     report = p.plan()
     if args.json:
         print(json.dumps(report, indent=2))
@@ -627,7 +1426,8 @@ def verb_plan(args) -> None:
 
 def verb_emit(args) -> None:
     mine, live = make_dbs(args)
-    p = Port(mine, live, args.map, args.base, args.diagnostics, args.source, args.source_ref)
+    p = Port(mine, live, args.map, args.base, args.diagnostics, args.source, args.source_ref,
+             guid_scope=args.guid_scope)
     p.plan()
     p.stage()
     findings = p.check()
@@ -641,7 +1441,7 @@ def verb_emit(args) -> None:
 
 def verb_check(args) -> None:
     mine, live = make_dbs(args)
-    p = Port(mine, live, args.map, args.base, args.diagnostics)
+    p = Port(mine, live, args.map, args.base, args.diagnostics, guid_scope=args.guid_scope)
     p.plan()
     p.stage()
     findings = p.check()
@@ -657,7 +1457,7 @@ def verb_check(args) -> None:
 def verb_verify(args) -> None:
     """Re-derive the plan and diff the staged rows against the pilot's frozen tables, when present."""
     mine, live = make_dbs(args)
-    p = Port(mine, live, args.map, args.base, args.diagnostics)
+    p = Port(mine, live, args.map, args.base, args.diagnostics, guid_scope=args.guid_scope)
     p.plan()
     p.stage()
     findings = p.check()
@@ -709,6 +1509,9 @@ def main() -> None:
         s = sub.add_parser(name)
         s.add_argument("--map", type=int, required=True, help="map id to port")
         s.add_argument("--base", type=int, help="first guid of the block (default: above our custom space)")
+        s.add_argument("--guid-scope", choices=["hi", "hi+low"], default="hi",
+                       help="hi: the mine's guid >= 1e8 rows only (the accepted pilot);"
+                            " hi+low: also its low-guid rows, renumbered (item 335 decision 2026-10-08)")
         s.add_argument("--json", action="store_true", help="plan: machine-readable report")
         s.set_defaults(func=fn)
 
@@ -716,12 +1519,25 @@ def main() -> None:
     e.add_argument("--map", type=int, required=True)
     e.add_argument("--out", required=True, help="path of the .sql to write")
     e.add_argument("--base", type=int)
+    e.add_argument("--guid-scope", choices=["hi", "hi+low"], default="hi",
+                   help="as for plan; the emitted header records the scope")
     e.add_argument("--label", help="human zone name for the header, e.g. 'Khaz Algar'")
     e.add_argument("--source", type=nonblank, default=DEFAULT_SOURCE,
                    help="source identity in the emitted header (default: %(default)s)")
     e.add_argument("--source-ref", type=nonblank, default=DEFAULT_SOURCE_REF,
                    help="source release/tag in the emitted header (default: %(default)s)")
     e.set_defaults(func=verb_emit)
+
+    en = sub.add_parser("entries", help="port the entry-level tables for the entries a port placed")
+    en.add_argument("action", nargs="?", choices=["plan", "emit"], default="plan")
+    en.add_argument("--maps", required=True, help="comma-separated map ids, e.g. 2444,2601")
+    en.add_argument("--out", help="emit: path of the .sql to write")
+    en.add_argument("--label", help="emit: human label for the header")
+    en.add_argument("--json", action="store_true", help="plan: machine-readable report")
+    en.add_argument("--skip-smart-scripts", action="store_true",
+                    help="emit the four content tables + the template flags only; the TDB's"
+                         " smart_scripts need the core's own validator before they load clean")
+    en.set_defaults(func=verb_entries)
 
     args = ap.parse_args()
     DIAG = args.diagnostics

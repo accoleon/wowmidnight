@@ -273,6 +273,8 @@ The pilot's pipeline was hand-run; it is now one implementation, `tools/tdb-port
 | `emit --map N --out P [--label L]` | plan + normalise + assert + `mysqldump` + header; **refuses** on any failed assertion |
 | `check --map N` | the assertions alone |
 | `verify --map N` | plan + stage, then diff against the pilot's frozen tables when the mine still has them |
+| `entries plan\|emit --maps N,M [--label L]` | the entry-level half (§3.4): the loot/vendor/queststarter/text/smart_scripts content of the entries a spawn port *placed*, restricted to the keys our DB lacks; `plan` writes nothing |
+| `--guid-scope hi\|hi+low` | `hi` (default) = the dump's `guid >= 1e8` rows, the pilot's rule; `hi+low` = also its low-guid rows, renumbered (§3.4) |
 
 It encrypts nothing: what the pilot established by hand, the tool re-derives and asserts.  Every
 number below is this session's re-run.
@@ -309,6 +311,101 @@ Also pinned: the `modelid` membership test is the **union** of `creature_model_i
 display ids `creature_template_model` references (`ObjectMgr.cpp:697` synthesises a store entry for
 each, so both count), and an entry above `0x7FFFFF` would be truncated by the 23-bit creature-guid
 packing and is excluded rather than ported.
+
+### 3.4 The entry-level half and the guid scope (2026-10-08)
+
+The spawn pack alone leaves the ported creatures mute.  The five tables that give them loot, a vendor
+list, a quest offer, text and a script are keyed by creature **entry**, and 96 % of the entries in a
+zone's rows are entries we already spawn elsewhere (measured in §3.1) — appending them would silently
+change the world.  The tool gained a second half, `entries`, whose scope is the *placed* set: the
+entries our `creature` table has on those maps **inside the ported guid block** (an entry spawned
+outside the block is never touched).  Applied to the live zones 2444 + 2601 it emits
+`local_sql_fixes/world/2026_10_08_01_world_dragon_isles_khaz_algar_entry_content.sql`
+(8 974 252 B, 175 statements) — and the counts are the whole argument for the "keys we lack" rule:
+
+| table | rows for the placed entries | inserted | dropped (reason) |
+|---|---:|---:|---|
+| `creature_loot_template` | 107 393 | **106 943** | `loot_item_missing` 450 |
+| `npc_vendor` | 5 842 | **4 419** | `vendor_extendedcost_missing` 1 398, `vendor_playercondition_missing` 12, `key_we_have` 11, `vendor_item_missing` 2 |
+| `creature_queststarter` | 1 521 | **1 459** | `duplicate_key` 37, `key_we_have` 21, `quest_missing` 4 |
+| `creature_text` | 137 | **136** | `key_we_have` 1 (`text_broadcast_zeroed` 66 repaired to 0/0/0/1) |
+| `smart_scripts` | 11 479 | **11 008** | `action_spell` 356, `action_creature` 48, `target_creature_guid` 31, `action_text` 30, `key_we_have` 2, `action_scene` 1, `target_invoker` 1, `unknown_target` 1, `unused_action` 1 |
+
+Every drop is a row the core rejects or mis-loads at load time (`SmartScriptMgr::IsEventValid`,
+`SmartAIMgr::IsSpellValid`, `ObjectMgr::LoadCreatureText`), so the port adds no `DBErrors` line.  The
+same file carries the template repairs the new content needs to load clean — `AIName = 'SmartAI'` for
+3 158 scripted entries, `npcflag |= 2` for 668 queststarters, `npcflag |= 128` for 229 vendors,
+`creature_template_difficulty.LootID = Entry` for 2 691 looted entries — as idempotent
+`UPDATE … JOIN`s, and every `INSERT` is preceded by an exact-key `DELETE` of exactly the rows it
+inserts (verified: a second apply on the scratch schema leaves all five counts unchanged).
+
+The second decision, `--guid-scope hi+low`, widens the spawn half from the dump's `guid >= 1e8` rows to
+its low-guid rows too.  On the six maps item 335 names, every guid the two DBs share on a map is the
+identical row (same entry, same position — the mine's TDB is a snapshot of, or successor to, ours), so
+the scope is implemented as "take a low-guid row unless we already have that exact row", and it is
+~3× the spawns:
+
+| map | candidates | − no template | − origin | − already spawned | − intra-set dup | **ported** | entries |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 1642 Zandalar | 33 598 | 43 | 0 | 1 | 191 | **33 363** | 3 675 |
+| 1643 Kul Tiras | 35 813 | 28 | 23 | 1 037 | 577 | **34 148** | 3 519 |
+| 1220 Broken Isles | 32 834 | 297 | 14 | 344 | 90 | **32 089** | 4 808 |
+| 1116 Draenor | 46 365 | 95 | 0 | 661 | 295 | **45 314** | 5 126 |
+| 2222 Shadowlands | 45 142 | 236 | 12 | 322 | 352 | **44 220** | 4 820 |
+| 870 Pandaria | 36 331 | 146 | 15 | 4 | 32 | **36 134** | 3 729 |
+
+**225 268** spawns (vs 87 228 for the same six maps under `hi`), which is the whole
+"later maps" backlog of item 335 in one measured batch.  The 845 rows whose entry has no
+`creature_template` row here are still dropped rather than ported: porting `creature_template` (and the
+`creature_template_difficulty` / `creature_template_model` rows it needs to be visible) is the one
+piece of the 2026-10-08 decision set not yet implemented.
+
+#### The acceptance run, and what it changed (2026-10-08, `wow_slice` `EntryAccept`)
+
+The first version of that file included `smart_scripts` and was falsified by the boot it was supposed
+to pass: the updater applied it (sha1 `e223e16c…` in `updates`), the server reached `World
+initialized`, every row count was present, the second boot re-applied nothing and the DB-error profile
+was byte-identical — but `DBErrors.log` carried **9 795 lines** matching the acceptance regex, of
+which 8 870 named entries the file itself had inserted (7 992 `SmartAIMgr`, 878
+`creature_loot_template`).  Two causes, both now fixed in the tool:
+
+| defect | the core's rule | what the port does now |
+|---|---|---|
+| 763 loot rows + more named items that do not exist (e.g. `Item 2003`, then `19707-19715`) | `ObjectMgr::LoadItemTemplates` (ObjectMgr.cpp:3358) builds the runtime store from `ItemSparse` **∩** `Item` (both DB2, plus the `hotfixes` merge) — `Item.db2` alone is not the store | the item filter is the intersection: `loot_item_missing` 450 → **1 328** rows dropped, `vendor_item_missing` 2 → 12 |
+| 7 203 `Link Event N not found or invalid` | `FindLinkedEvent` (SmartScriptMgr.cpp:487) requires the linked row's `event_type` to be `SMART_EVENT_LINK` (61); `FindLinkedSourceEvent` requires a LINK row to have a source | a fixed-point prune of the link graph: `link_dangling` **7 151**, `link_orphan` 22, leaving 3 832 of 11 479 rows — rows that `ProcessAction` would have skipped at runtime anyway |
+
+What is left over is the core's *nag* families (an executed row that still logs, e.g.
+`SMART_ACTION_CALL_KILLEDMONSTER` whose target entry has a killcredit spell: 831 lines) and rules that
+need the DB2 stores plus `SMART_SCRIPT_TYPE_MASK` (`SPELL_EFFECT_KILL_CREDIT` target faults, 498;
+waypoint paths, deprecated event flags, event types the script type does not allow).  Matching the
+port's "zero new DBErrors" standard for `smart_scripts` therefore means re-implementing
+`SmartAIMgr::IsEventValid` / `IsActionValid` / `IsTargetValid` — so the landing ships the four content
+tables plus their template flags (`npcflag |= 2` for 668, `|= 128` for 229, `difficulty.LootID = Entry`
+for 2 691) and leaves `smart_scripts` to a follow-up item, with `--skip-smart-scripts` in the tool so
+the omission is explicit and self-documented in the emitted header.
+
+#### The second acceptance round: the repairs the pilot never hit (2026-10-08, `LandAccept`)
+
+With `smart_scripts` out of the package the same slice run re-checked the rest and came back with four
+PASS and a 29-line partial: **27 × `disallowed unit_flags3 …, removing incorrect flag`**
+(`ObjectMgr.cpp:2431` masks the column with `UNIT_FLAG3_ALLOWED` = 0x014DE0B6; the mine's Draenor and
+Pandaria rows carried 0x100000, i.e. `UNIT_FLAG3_ALLOW_INTERACTION_WHILE_IN_COMBAT`), **1 ×
+`invalid animation tier (7)`** (`LoadCreatureAddons` zeroes `animTier >= AnimTier::Max` = 5), and one
+`equipment_id 1 not found in table creature_equip_template` for entry 101097 that is **pre-existing** —
+our own live row (guid 397135, map 1107) carries `equipment_id 1` and live has no
+`creature_equip_template` row for that entry, while the mine's 101097 rows carry `equipment_id 0`, so
+the port had nothing to repair and the line appears with or without it.
+
+The emitter now mirrors the rest of the `creature`/`creature_addon` autofix set — `unit_flags3` masked,
+`mount`, `StandState`, `AnimTier`, `SheathState` — behind the same assertion mechanism (23 assertions
+per pack, the profile and the addon columns each checked to be 0 after the UPDATEs).  Adding the
+`mount` rule immediately caught a second, worse bug in the tool itself: the display-id store
+(`sCreatureDisplayInfoStore`, the `CreatureDisplayInfo` DB2) was intersected with the *string* column
+values `Db.rows` returns, so the set was silently empty and the rule zeroed 15 real mounts the server
+accepts.  That is the failure mode the acceptance exists to catch: an over-normalisation is invisible
+in `DBErrors.log`, and only the file-versus-database comparison ("the pack's own non-zero `mount` rows
+must still be non-zero in the DB") surfaces it — which is why claim 4 of the re-run is written that
+way.
 
 ## 4. Re-mine recipe
 
