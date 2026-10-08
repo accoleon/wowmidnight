@@ -30,6 +30,28 @@ recipe is **UI-dependent and not portable**: prefer `/cast Survey`. `key 1` neve
 (`key Return` does enter the world), and after the harness addon was installed the click stopped casting
 too ("taint") — the addon was removed again.
 
+## CORRECTION 2026-10-07 (item 364 measured it)
+
+Two claims in this file are wrong, both reported by item 364's measurement
+(`docs/evidence/364-wobj-click/EVIDENCE.md`, slice `wobjclick364`):
+
+* **Row 6's tooltip is not the find.** `20261007-085545-p3-g-hover-chest.png` reads **"Schnottz Supply
+  Chopper"** — a static Uldum scenery object — so the pixel this file records, `(548,344)`, is not the
+  find. The find's own tooltip sample is `"Tol'vir Archaeology Find | Archaeology"` at **(640,380)**,
+  taken with the mailbox locator used as a generic tooltip sampler (`/wth mail scan on` + a sweep +
+  `/wth mail where` + `client.sh addon dump`).
+* **"the headless slice client's right-click was not [correct]" is wrong.** A right click (evdev 273)
+  at (640,380) *loots* the find and the server accepts it: `CMSG_GAME_OBJ_REPORT_USE` ×8 and the loot
+  window traffic (`CMSG_LOOT_ITEM`, `SMSG_SET_CURRENCY`, `SMSG_LOOT_REMOVED`), then
+  `character_currency (1,401)` 0 → 16, `character_skills (1,794)` 1 → 3 and a project row. What failed
+  here was the **aim**: the recorded attempts sent `button 272` = **LEFT**, and this file's 5×5 grid at
+  a 30 px step left its nearest point 18-23 px from a `size 0.5` model. The interaction never shows as
+  `CMSG_GAME_OBJ_USE` (0x3E0089) because the find is a **locked** chest
+  (`gameobject_template.chest.open = 1859`) and the client therefore *casts* the open-lock spell
+  (`Spell::EffectOpenLock` → `gameObjTarget->Use(player, true)`, `SpellEffects.cpp:1709`) — so this
+  file's "0 GAMEOBJ_USE" reading was blind, not evidence. See `docs/traps.md` → *Client slice input and
+  rendering*.
+
 ## Not delivered (honest gaps, with the measurements)
 
 * **The find's loot — RESOLVED 2026-10-07: the port is correct; the headless slice client's right-click

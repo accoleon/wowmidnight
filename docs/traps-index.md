@@ -8,7 +8,7 @@ signal to guard and stays prose (`advisory`), and which is kept only for the rec
 Query it with `tools/traps/traps list|search|show <id>|vocab` (or the `wow_traps` device);
 `show` slices one record's narrative section out of `traps.md`, so the narrative is read on demand.
 
-65 records: 15 guard, 4 obsolete, 27 advisory, 19 enforced.
+67 records: 15 guard, 4 obsolete, 29 advisory, 19 enforced.
 
 | trap | section | enforcement | guard | test |
 |---|---|---|---|---|
@@ -51,9 +51,11 @@ Query it with `tools/traps/traps list|search|show <id>|vocab` (or the `wow_traps
 | `bots-saved-characters` | Bots as saved characters | advisory | — | — |
 | `client-bindings-no-interacttarget` | Client slice input and rendering | advisory | — | — |
 | `client-glue-no-world-socket` | Client slice input and rendering | advisory | — | — |
+| `client-go-interaction-aim` | Client slice input and rendering | advisory | — | — |
 | `client-input-chord-syntax` | Client slice input and rendering | advisory | — | — |
 | `client-launch-precedes-ui` | Client slice input and rendering | advisory | — | — |
 | `client-paren-keysym` | Client slice input and rendering | advisory | — | — |
+| `client-second-launch-dies` | Client slice input and rendering | advisory | — | — |
 | `agent-registry-loss` | Container, stack and agent lifecycle | advisory | — | — |
 | `compose-restand-race` | Container, stack and agent lifecycle | advisory | — | — |
 | `db-template-redo` | Container, stack and agent lifecycle | advisory | — | — |

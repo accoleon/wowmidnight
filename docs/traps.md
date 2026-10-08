@@ -604,6 +604,36 @@ Everything else — every date, measurement and trap — is the original text. E
   (item 349; guard `client.sh:compositor_alive`, test
   `tools/client-testing/tests/compositor-liveness.sh`).
 
+- **Looting a world GameObject needs three aims, and the oracle needs the right opcode name (item 364).**
+  All three were wrong at once in item 357's phase-3 measurement, which is why a *working* path looked
+  broken: (a) **the button** — `client.sh click <x> <y> right` (evdev **273**; **272 is LEFT**,
+  `docker/client-inputd.c:38`, `client.sh:507-512`), and a *left* click at the object sends no
+  interaction at all; (b) **the pixel** — it must be where the client's *own tooltip* names that object,
+  which is what the mailbox locator gives you for any world object (`/wth mail scan on` + a sweep +
+  `/wth mail where` + `client.sh addon dump` → `mailSamples[].tip/pixel`, capped at 64 samples), not a
+  grid step: item 357's 5×5 grid at a 30 px step left its nearest point 18-23 px from a `size 0.5`
+  chest, and its recorded `(548,344)` is a *different* object (`Schnottz Supply Chopper`); the find's
+  real pixel is `(640,380)`; (c) **the opcode** — the interaction arrives as
+  **`CMSG_GAME_OBJ_REPORT_USE`** (0x3E008A) and **never** as `CMSG_GAME_OBJ_USE` (0x3E0089), because
+  an archaeology find is a **locked chest** (`gameobject_template.chest.open = 1859`, the value
+  `ArchaeologyMgr::LoadResearchBranchData` itself requires), so the client's interact is an open-lock
+  **cast** (`Spell::EffectOpenLock` → `gameObjTarget->Use(player, true)`, `SpellEffects.cpp:1709`) and
+  the loot window follows.  A measurement that greps `CMSG_GAME_OBJ_USE` alone therefore reads **0** on
+  a session that looted — which is exactly how item 357 concluded the interaction never left the
+  client.  The trace itself needs **both** `Appender.Opcode=2,1,0,/logs/Opcode.log,w` **and**
+  `Logger.network.opcode=1,Opcode` in the slice's own `configs/worldserver.conf` (logger *and* appender
+  gate by level — either alone logs nothing), proven by any chat line (`C->S … CMSG_MESSAGECHAT`), and
+  the reward oracle is the server's own state, never a pixel: `character_currency`,
+  `character_skills`, `character_research_project`.  One click in 3-5 is silently swallowed, so retry
+  ≥5 times, re-hovering before each press.  Evidence: `docs/evidence/364-wobj-click/EVIDENCE.md`.
+
+- **A second `client.sh launch` in the same client container can die silently (item 364's by-product).**
+  Wow.exe exits right after `D3d12 Device Create Successful` — no crash dump, the launcher log just
+  stops — so `launch` reports only `NOT logged in` and the failure reads like a login or pixel problem
+  (measured twice on slice `wobjclick364`, 2026-10-07; cured every time by `wow_stack op=restart`
+  before the launch).  `launch` is documented to *replace* a client already running in the container,
+  so this is a real gap: roadmap item **366** owns pinning it.
+
 ## Bot sessions and packet noise
 
 - **Packet noise is suppressed, not absent:** bot sessions never receive packets, so code depending on

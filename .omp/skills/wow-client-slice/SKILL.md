@@ -93,6 +93,24 @@ path, not of the compositor: wine adopts the warp to the pixel even while it hol
 `zwp_relative_pointer_v1` (relative mode) - 7/7 warps exact on slice `mouse-verify` (2026-10-04).
 `enter-world` is still one `key Return`.
 
+**Interacting with a world GameObject (item 364): the button and the pixel both matter, and the oracle
+is the server, not an opcode name you guessed.** A loot needs a **right** click (`click <x> <y> right`
+or a fifo `button 273` pair) at the pixel where the client's *own tooltip* names that object - `272` is
+LEFT, so a left click at a chest sends nothing at all, and a coarse grid misses a small model (item
+357's 5x5 grid at a 30 px step left every point 18-23 px from a `size 0.5` chest, and its recorded
+`(548,344)` was a *different* object). Use the mailbox locator as a generic world-object finder -
+`type '/wth mail scan on'`, sweep with `move`, `type '/wth mail where'`, `addon dump` - and read
+`mailSamples[].tip`/`pixel` (it keeps the last 64 samples). Then judge by the server's own delta
+(`character_currency`, `character_inventory`, `character_skills`, the loot's project row): an
+archaeology find is a **locked** chest, so the client's interact is an open-lock **cast**
+(`Spell::EffectOpenLock` -> `GameObject::Use`) and the trace shows `CMSG_GAME_OBJ_REPORT_USE`
+(0x3E008A) - `CMSG_GAME_OBJ_USE` (0x3E0089) reads **0** on a session that looted. Trace both if you
+want it on the wire: `Appender.Opcode=2,1,0,/logs/Opcode.log,w` **and**
+`Logger.network.opcode=1,Opcode` in the slice's own `configs/worldserver.conf` (logger *and* appender
+gate by level), proven with any chat line. One click in 3-5 is silently swallowed (`spots.txt`), so
+retry >=5 times and re-hover before each press. A second `launch` in the same client container can
+also die silently (Wow.exe exits after `D3d12 Device Create Successful`): `restart` first.
+
 **`inputd ready` is the precondition for every key.** Without the holder - the daemon's `ready` line
 in `inputd.log` **and** its process alive (`pgrep -x client-inputd` in the container) - a sent key
 vanishes, and the failure is silent at the game end; `client.sh` refuses `key`/`type`/`addon dump`
