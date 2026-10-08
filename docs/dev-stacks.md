@@ -14,6 +14,7 @@ stacks/
   client-template/           # the client + Wine prefix snapshot    (./stack.sh template --with-client)
   compose.slice.yml          # the portless compose file
   evidence-archive-20260930/ # 23 curated raw windows — NOT a stack, never reaped
+  evidence-archive-20261008/ # 117 raw windows moved out of the tree (item 302's rule) — NOT a stack
 ```
 
 Only `stacks/active/` is a stack inventory: `stack.sh list|rm` and the orphan sweeps are confined to
@@ -69,6 +70,15 @@ The one `stacks/evidence-archive-20260930/` set is kept: it is 23 files / 8 MB, 
 files under `trinitycore/docs/evidence/*/RAW-WINDOWS.md` cite it by exact path and sha256, so deleting
 it would break the release tree's own evidence manifests (`docs/traps.md` records that this directory
 survives `rm --all` by a predicate, not by name).
+
+`stacks/evidence-archive-20261008/` is the second such set (117 files / 93 MB, the same predicate shape -
+a bare `docs/` at its top level, so `rm --all` skips it).  It holds the raw windows that **thirteen
+un-replayable slice branches** had kept as their only copy, harvested 2026-10-08: the six
+`deadmines*` / `mouse-verify` branches (their conclusions integrated as `bots` `12cacb930347`, with the
+`trinitycore/docs/evidence/*/RAW-WINDOWS.md` manifests committed alongside them) and the seven `347-*` /
+`glue-cap` / `slice-screencap` ones (conclusions in this repo's `docs/evidence/`, same manifest
+convention).  Those branch refs are deleted, so the archive is the only home of the raw windows - the
+reason its top level must keep the no-`.env`/`configs`/`mysql` shape.
 
 ## Topology
 

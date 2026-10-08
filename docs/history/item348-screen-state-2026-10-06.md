@@ -34,6 +34,10 @@ state with no detector rather than a guess.
 
 ## The corpus and the labels
 
+*(Retired 2026-10-08: `slice/slice-screencap` is deleted; `MANIFEST.txt` and a new `RAW-WINDOWS.md` live
+in the root repo at `docs/evidence/slice-screencap/`, and the 31 PNGs are archived at
+`stacks/evidence-archive-20261008/docs/evidence/slice-screencap/`.)*
+
 Captured in slice `slice-screencap` (branch `slice/slice-screencap` @ `dfdb9ed157`, committed at
 `docs/evidence/slice-screencap/`, 31 PNGs + MANIFEST), as the state the client was driven into, not as
 a hunt for pictures.  The human labels (one frame per question) and the statistic that was later
@@ -134,6 +138,10 @@ digest before any work started.  The answers, verbatim:
 
 ### The capture (slice `glue-cap`, evidence `docs/evidence/glue-cap/` of branch `slice/glue-cap`)
 
+*(Retired 2026-10-08: the branch is deleted; `EVIDENCE.md` and `VERIFY.md` are in the root repo at
+`docs/evidence/glue-cap/`, with a `RAW-WINDOWS.md` mapping the 10 frames/logs to
+`stacks/evidence-archive-20261008/docs/evidence/glue-cap/`.)*
+
 The corpus had no glue frame because the template client never draws the screens.  Two measured facts
 make them draw:
 
@@ -179,6 +187,9 @@ the advisory trap `client-glue-no-world-socket`.  One deliberate deviation: the 
 measurement with a ceiling, not a sleep.
 
 ### The live verification (slice `glue-cap`, `docs/evidence/glue-cap/VERIFY.md` on `slice/glue-cap`)
+
+*(See the retirement note above: `VERIFY.md` now lives at `docs/evidence/glue-cap/VERIFY.md` in the root
+repo.)*
 
 `launch --no-wait` returned in 2 s (rc 0); `screen --wait-for login-glue --timeout 60` printed
 `login-glue` (rc 0) with `login_art 10.1 / warband_bar 0.0 / ring_vote 0.0`; the negative control

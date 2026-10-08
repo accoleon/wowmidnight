@@ -1,0 +1,118 @@
+SCREEN-STATE CAPTURE CORPUS - slice-slice-screencap
+===================================================
+Captured 2026-10-06 on slice `slice-screencap` (worktree branch slice/slice-screencap).
+Client account: test@test (game account id 1 / CLIENT_ACCOUNT_ID=1).
+Character: Rayna (guid 8, Human Warrior, map 0 = Eastern Kingdoms) except where noted.
+Client: headless container-local compositor, 1280x720 at 0,0 undecorated (geometry gate "exact").
+
+Raw tool output (timestamp-prefixed, unmodified) stays in
+  stacks/active/slice-screencap/client-evidence/
+Canonical NN-<state>.png copies are in this directory and in client-evidence/.
+The client is driven through the `wow_client` device, which wraps:
+  ./client.sh slice-screencap <op> ...
+
+The 25 raw PNGs in this directory are the whole run; the canonical set is the 7 below
+plus the extras listed at the end.
+
+STATE MAP
+---------
+01-list-blank      MISSING. The game window is not mapped when `launch`/`launch --no-wait`
+                   returns (the composite gate answered "no game window yet" for every shot
+                   issued in the first seconds), and once the window maps the Warband rows are
+                   already drawn. A fast in-container grim burst was attempted but the bare
+                   `grim` invocation failed (it needs `grim -o HEADLESS-1`, which `client.sh
+                   shot` supplies); no blank-list frame was obtained.
+02-list-drawn      20261006-153850-seqB.png  (= 02-list-drawn.png)
+                   ./client.sh slice-screencap shot --name 02-list-drawn
+                   Reading: geometry exact; `status` "in world: NULL" (character list reached).
+                   Content: Warband Character List fully drawn over the camp scene.
+03-loading         20261006-153905-L3.png    (= 03-loading.png)
+                   ./client.sh slice-screencap key Return ; ./client.sh slice-screencap shot --name L3
+                   (four more frames L1/L2/L4/L5 taken in the same second; all identical)
+                   Reading: the loading screen for the world entry (progress bar) - between the
+                   character list and the world. `characters` later: Chana (guid 1) online.
+04-inworld-overlay 20261006-154103-04-inworld-overlay.png (= 04-inworld-overlay.png)
+                   ./client.sh slice-screencap launch
+                   ./client.sh slice-screencap client-actions character-pick-rayna
+                   ./client.sh slice-screencap enter-world
+                   ./client.sh slice-screencap shot --name 04-inworld-overlay
+                   Reading: "in world: Rayna is online"; shot warning "launched WITH the harness
+                   (harness=on)" - the WowTestHarness TOPLEFT 4,-26 1180x300 overlay is visible.
+                   Content: in world, harness overlay + the "What's New" panel over the frame.
+05-inworld-noharness 20261006-154554-05-inworld-noharness.png (= 05-inworld-noharness.png)
+                   ./client.sh slice-screencap down ; sleep 8
+                   ./client.sh slice-screencap launch --no-harness
+                   ./client.sh slice-screencap client-actions character-pick-rayna
+                   ./client.sh slice-screencap enter-world ; sleep 12
+                   ./client.sh slice-screencap click 646 541 left        # dismiss "What's New"
+                   ./client.sh slice-screencap shot --name 05-inworld-noharness
+                   Reading: "in world: Rayna is online"; no harness warning (harness=off).
+                   Content: in world, no overlay - a DARK twilight scene (the shaded platform).
+                   This is the corpus's dark in-world frame.
+06-inworld-bright  20261006-155756-06-inworld-bright.png (= 06-inworld-bright.png)
+                   ./client.sh slice-screencap down ; (wait guid 8 online=0) ; sleep 5
+                   ./client.sh slice-screencap db <slice> "UPDATE characters.characters SET
+                     position_x=-8842,position_y=626,position_z=94,map=0 WHERE guid=8"   # Stormwind
+                   ./client.sh slice-screencap launch --no-harness
+                   ./client.sh slice-screencap client-actions character-pick-rayna
+                   ./client.sh slice-screencap enter-world ; sleep 12
+                   ./client.sh slice-screencap click 646 541 left ; sleep 3
+                   ./client.sh slice-screencap shot --name 06-inworld-bright
+                   Reading: "in world: Rayna is online"; DB position read back -8842,626,94.
+                   Content: in world, BRIGHT daytime Stormwind plaza (the brightness-test breaker).
+07-inworld-dark    20261006-155929-07-inworld-dark.png (= 07-inworld-dark.png)
+                   Same flow as 06 with
+                     UPDATE ... position_x=-8353,position_y=645,position_z=95,map=0 WHERE guid=8
+                   Reading: "in world: Rayna is online".
+                   Content: in world - but the supplied "Fargodeep" coordinate renders a BRIGHT
+                   daylight Stormwind plaza, not a dark/interior spot (spot record: this is the
+                   mailbox gobject 220465 at -8353.33,645.087,95.317). So this file is an in-world
+                   frame at a second location, NOT a dark one; the corpus's dark in-world frame is
+                   05. A further attempt to place Rayna at the shaded platform (-8320,660,97, the
+                   position of 05) failed because the cold relaunch did not reach the character
+                   list within 150 s.
+08-inworld-panel   20261006-154423-08-inworld-panel-mail.png (= 08-inworld-panel.png)
+                   same flow as 06, then, in world:
+                   ./client.sh slice-screencap click 772 372 left   (x2, mailbox pixel)
+                   ./client.sh slice-screencap shot --name 08-inworld-panel-mail
+                   Reading: "in world: Rayna is online".
+                   Content: in world with a UI panel over the frame - the "What's New" panel
+                   (also shot right after entry as 04). The mailbox pixel at Stormwind did not
+                   open MailFrame; the panel is the "What's New" one.
+
+MISSING
+-------
+09-glue-licence  and  10-glue-realm  - no glue screen appeared. Attempt (<=10 min budget):
+  mv client/_retail_/WTF/Account/1#1  client/_retail_/WTF/Account/1#1.bak
+  remove `SET accountName "test@test"` and `SET accountList "!WoW1|"` from
+       client/_retail_/WTF/Config.wtf
+  ./client.sh slice-screencap down ; ./client.sh slice-screencap restart
+  ./client.sh slice-screencap launch --no-wait --no-harness ; sleep 60
+  ./client.sh slice-screencap shot --name 09-glue-licence ; sleep 15
+  ./client.sh slice-screencap shot --name 10-glue-realm
+  Result: the client went STRAIGHT to the Warband Character List - both 20261006-160206-09-glue-licence.png
+  and 20261006-160221-10-glue-realm.png are character-list frames ("Warband Character List", Rayna
+  selected, Enter World), `status` sockets 8181 8185, in world NULL. The licence picker / realm
+  dialog did not appear, so the glue states were not captured. Config.wtf and
+  WTF/Account/1#1 were restored afterwards.
+
+EXTRA FRAMES (kept as evidence, in this directory)
+--------------------------------------------------
+20261006-153758-01-list-blank.png  character list drawn over a BLACK background (world scene not
+                                   yet loaded) - a transition frame, not the true blank list.
+20261006-153905-L1/L2/L4/L5.png    further loading-screen frames (identical to L3).
+20261006-153850-seqA.png           truncated/corrupt PNG (captured while grim was still writing).
+20261006-153915-nowA.png           in world as Chana (guid 1, the client's last-played default),
+                                   harness overlay + default UI (map 609, Scarlet Monastery).
+20261006-154200/154243/154328-*    first 05/06/07 attempt - LOADING screens (enter-world returns
+                                   before the world renders; a sleep is required after it).
+20261006-154653/154753-*           second attempt - identical Stormwind frames (the position
+                                   UPDATE had been overwritten by the worldserver's logout save).
+20261006-154425-08b-panel-mail-rclick.png, 20261006-154428-08c-panel-charsheet.png
+                                   the 08 sequence's right-click and `key c` follow-ups.
+
+ACCOUNT / CHARACTER
+-------------------
+Client account test@test (game account id 1). Character logged in for 04-08: Rayna (guid 8).
+The 03 loading transition and the 153915 frame used Chana (guid 1, map 609), the client's
+last-played default at that point. Bots Furybot (guid 7) and Trailbot (guid 6) were also online.

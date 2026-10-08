@@ -130,6 +130,11 @@ screen, printed by `status`).
 - The slice branches (in the `trinitycore` clone, each with `docs/evidence/<slice>/EVIDENCE.md` and its
   shots): `slice/347-mail`, `slice/347-verify`, `slice/347-reverify`, `slice/slice-347-mail2`,
   `slice/347-mail3`.  Every slice was reaped; the branch is the record.
+- *(Retired 2026-10-08: those five branch refs are deleted.  Each `EVIDENCE.md` - and `347-mail`'s
+  `mail-samples.json` and `347-verify`'s `B-addon-dump.json` - now lives in the root repo under
+  `docs/evidence/347-{mail,verify,reverify,mail2,mail3}/`, and every screenshot the five sets produced is
+  archived at `stacks/evidence-archive-20261008/`, each set with a sibling `RAW-WINDOWS.md` giving the
+  name, path, md5, line count and size.  The branch is no longer the record.)*
 - The warbound-mail payoff this unblocks is item 346's: `MailHandler.cpp:166` (the cross-faction
   allowance for a non-GM sender) and `:218-220` (the battlenet gate) can now be driven end to end, as
   can the missing positive character-bank deposit (`key shift+i`, a tab flagged `PriorityReagents`,

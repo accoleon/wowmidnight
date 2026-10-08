@@ -40,8 +40,8 @@ gate** is a C++ change.
 
 An **active** slice stack lives at **`stacks/active/<name>/`** (`tree/`, `logs/`, `configs/`, `mysql/`);
 `./stack.sh new|list|rm` and the `wow_stack` tool address it by name. Templates stay
-`stacks/db-template` / `stacks/client-template`, beside the one curated evidence set
-`stacks/evidence-archive-20260930/`. **A reaped stack keeps no log archive**: a slice's record is its
+`stacks/db-template` / `stacks/client-template`, beside the curated evidence sets
+`stacks/evidence-archive-<date>/` (`20260930`, `20261008`). **A reaped stack keeps no log archive**: a slice's record is its
 **committed branch** plus the roadmap item's own evidence lines — never a log dump. An older recipe
 citing `stacks/<name>/tree` means `stacks/active/<name>/tree`; one citing `stacks/<slice>-logs-<stamp>/`
 is pre-2026-10-01. The full layout, and its history, is [`docs/dev-stacks.md`](docs/dev-stacks.md).

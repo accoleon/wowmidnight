@@ -1,0 +1,46 @@
+{
+ "source": "20261006-131639-addon-dump.json",
+ "note": "tooltip-poller samples from the mailbox sweep; mailbox=true marks a tooltip that names a mailbox, mailframe=true marks a real mailbox open",
+ "mailSamples": [
+  {
+   "at": {
+    "date": "2026-10-06 20:16:21",
+    "serverTime": 1791317781,
+    "unix": 1791317781,
+    "uptime": 259473.217
+   },
+   "cursor": {
+    "x": 725.33331298828,
+    "y": 426.66668701172
+   },
+   "mailFrame": false,
+   "mailbox": false,
+   "pixel": {
+    "x": 679.99998092651,
+    "y": 319.99998092651
+   },
+   "tip": "",
+   "why": "scan"
+  },
+  {
+   "at": {
+    "date": "2026-10-06 20:16:22",
+    "serverTime": 1791317782,
+    "unix": 1791317782,
+    "uptime": 259474.217
+   },
+   "cursor": {
+    "x": 725.33331298828,
+    "y": 362.66662597656
+   },
+   "mailFrame": false,
+   "mailbox": true,
+   "pixel": {
+    "x": 679.99998092651,
+    "y": 380.00003814697
+   },
+   "tip": "Mailbox",
+   "why": "scan"
+  }
+ ]
+}
