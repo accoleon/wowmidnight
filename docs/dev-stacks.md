@@ -15,6 +15,7 @@ stacks/
   compose.slice.yml          # the portless compose file
   evidence-archive-20260930/ # 23 curated raw windows — NOT a stack, never reaped
   evidence-archive-20261008/ # 117 raw windows moved out of the tree (item 302's rule) — NOT a stack
+  evidence-archive-20261008-treedocs/ # the tree's own 226 windows (item 371) + item 373's strays — NOT a stack
 ```
 
 Only `stacks/active/` is a stack inventory: `stack.sh list|rm` and the orphan sweeps are confined to
@@ -79,6 +80,12 @@ un-replayable slice branches** had kept as their only copy, harvested 2026-10-08
 `glue-cap` / `slice-screencap` ones (conclusions in this repo's `docs/evidence/`, same manifest
 convention).  Those branch refs are deleted, so the archive is the only home of the raw windows - the
 reason its top level must keep the no-`.env`/`configs`/`mysql` shape.
+
+`stacks/evidence-archive-20261008-treedocs/` is the third (same bare-`docs/` predicate shape). It was
+opened by item 371 for the 226 windows / 183 MB the TREE's own `docs/evidence/` still carried, and item
+373 added three more files on 2026-10-08: the two `*.log` of the MBI probe's artefacts and item 328's
+367 KB addon dump, each cited from a `RAW-WINDOWS.md` in the set that owns it (the root repo's
+`docs/evidence/mbai-h2h/` and `docs/evidence/simpcli-verify/`).
 
 ## Topology
 

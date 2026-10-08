@@ -32,23 +32,30 @@ mkdir -p trinitycore && cd trinitycore
 git init -q . && git config user.email t@t && git config user.name t
 printf 'base\n' > src.txt && git add -A && git commit -qm "base"
 git branch -M origin/master
-git checkout -q -b bots && printf 'base-bots\n' > src.txt && printf 'framework\n' > fw.txt && git add -A && git commit -qm "bots: framework"
+# `docs/` is in the base because the real tree carries it: it is the only top-level entry the fork adds,
+# and `annotateTreeAdds` refuses a landing that adds any OTHER one (item 373). The framework file the
+# following sections build on therefore goes INSIDE it - a fixture that invented a top-level `fw.txt`
+# would make every later report carry the committed-stray warning this fixture also has to prove.
+git checkout -q -b bots && printf 'base-bots\n' > src.txt \
+  && mkdir -p docs/evidence/seed && printf '# seed\n' > docs/evidence/seed/EVIDENCE.md \
+  && printf 'framework\n' > docs/framework.txt \
+  && git add -A && git commit -qm "bots: framework"
 # A branch cut BEFORE a rewrite of `bots` is the "stale" shape (the real cause: the three 2026-10-03/04/06
 # rebases onto upstream).  The amend keeps the tree and the message, so the commit's patch-id is unchanged
 # and `git cherry` marks it `-` while the branch's own commit stays `+`; GIT_COMMITTER_DATE is what makes it
 # a NEW sha (an amend in the same second is a no-op - measured 2026-10-08).  Cut here, before the amend, so
 # this branch keeps the old base while every branch created after it starts ready.
 git checkout -q -b slice/stale-unlanded bots
-printf 'x\n' > x.txt && git add -A && git commit -qm "slice: own un-landed work"
+printf 'x\n' > docs/x.txt && git add -A && git commit -qm "slice: own un-landed work"
 # The OTHER stale shape: cut before the rewrite too, but carrying nothing un-landed (its own commit's
 # subject is already in `bots`), which `prune` reaps. Both must be cut before the amend to keep the old
 # base, and the report has to give them different remedies.
 git checkout -q -b slice/stale-landed bots
-printf 'y\n' > y.txt && git add -A && git commit -qm "bots: framework"
+printf 'y\n' > docs/y.txt && git add -A && git commit -qm "bots: framework"
 git checkout -q bots
 GIT_COMMITTER_DATE='2020-01-01T00:00:00' git commit -q --amend --no-edit
-git checkout -q -b slice/ready && printf 'r1\n' > r1.txt && git add -A && git commit -qm "slice: r1"
-printf 'r2\n' >> r1.txt && git add -A && git commit -qm "slice: r2"
+git checkout -q -b slice/ready && printf 'r1\n' > docs/r1.txt && git add -A && git commit -qm "slice: r1"
+printf 'r2\n' >> docs/r1.txt && git add -A && git commit -qm "slice: r2"
 git checkout -q -b slice/nowork bots
 git worktree add -q "$ROOT/wt-inflight" -b slice/inflight bots
 git checkout -q bots
@@ -81,7 +88,7 @@ echo "--- 2b. hold/* is listed but never ready; a stale branch with un-landed wo
 # which used to sit in the ready set where an unqualified integrate would re-land it.  Stale (set up above,
 # before the rewrite of `bots`): `prune` keeps it, `integrate` refuses it, and the branch is the only copy -
 # the report must say so.  Both branches are removed again below, so the later sections keep their sets.
-(cd trinitycore && git checkout -q -b hold/held-item bots && printf 'held\n' > held.txt && git add -A && git commit -qm "held: out of bots on purpose" && git checkout -q bots)
+(cd trinitycore && git checkout -q -b hold/held-item bots && printf 'held\n' > docs/held.txt && git add -A && git commit -qm "held: out of bots on purpose" && git checkout -q bots)
 
 g integration --root "$ROOT" --json > "$FIX/out.json"; rc=$?
 check "report exit 0 with a hold + a stale branch" "$rc" "0"
@@ -241,6 +248,46 @@ g integration --root "$ROOT" --check --branches slice/conclusion-only --json > "
 check "check exit 0 for a conclusion + manifest and no window" "$rc" "0"
 (cd trinitycore && git branch -qD slice/rawwindow slice/conclusion-only)
 
+echo "--- 8c. a landing that adds a TOP-LEVEL tree entry refuses (item 373) ---"
+# The tree's top level is upstream's plus `docs/`, so a landing may never add an entry there. Both shapes
+# are the ones that actually happened: the doubled `trinitycore/` prefix (2026-10-03, bd123000b4: item
+# 334's BATCH5.md + 3 PNGs *inside* the tree, 3.7 MB the raw-window guard could not see) and the older
+# top-level sets (`MBI-SHOTS/`, `MBI-ARTEFACTS/`, `evidence/`, `verify-evidence/`, root `*.txt`).
+(cd trinitycore && git checkout -q -b slice/doubled bots \
+  && mkdir -p trinitycore/docs/evidence/334-gossip-content \
+  && printf 'PNG bytes\n' > trinitycore/docs/evidence/334-gossip-content/shot.png \
+  && git add -A && git commit -qm "evidence: under a doubled trinitycore/ prefix" \
+  && git checkout -q -b slice/toplevel bots \
+  && mkdir -p MBI-SHOTS \
+  && printf 'a note\n' > MBI-SHOTS/CAPTIONS.md \
+  && git add -A && git commit -qm "MBI-SHOTS: a note at the tree root" \
+  && git checkout -q bots)
+g integration --root "$ROOT" --check --branches slice/doubled --json > "$FIX/out.json"; rc=$?
+check "check exit 1 on a doubled trinitycore/ prefix" "$rc" "1"
+has "the doubled prefix blocks as a top-level add" "top-level entr"
+has "the doubled prefix ALSO blocks as a raw window" "docs/evidence/334-gossip-content/shot.png"
+g integration --root "$ROOT" --check --branches slice/toplevel --json > "$FIX/out.json"; rc=$?
+check "check exit 1 on a top-level file" "$rc" "1"
+has "the top-level blocker names the entry" "MBI-SHOTS"
+has "the top-level blocker names the tree-relative remedy" "docs/evidence/<set>"
+out="$(g integration --root "$ROOT" --targets --branches slice/toplevel 2>/dev/null)"; rc=$?
+check "--targets exits 1 on a top-level add" "$rc" "1"
+check "--targets prints nothing for a top-level add" "$out" ""
+(cd trinitycore && git branch -qD slice/doubled slice/toplevel)
+
+# The detection half: a stray that reached `bots` WITHOUT the gate (a direct commit, or a landing from
+# before it) is reported - `topStrays` compares the tree's own top level with upstream's - and the report
+# still exits 0, because that is the tree's history, not this replay's doing. Reset afterwards so the
+# bundle/ancestry sections below keep their own `bots` tip.
+top_sha="$(git -C trinitycore rev-parse bots)"
+(cd trinitycore && printf 'a stray note\n' > EVIDENCE-waitfor.md && git add -A \
+  && git commit -qm "a top-level note, committed straight onto bots")
+g integration --root "$ROOT" --check --json > "$FIX/out.json"; rc=$?
+check "a committed top-level stray is a warning, not a refusal" "$rc" "0"
+has "the committed-stray warning names the entry" "EVIDENCE-waitfor.md"
+has "the committed-stray warning names the archive" "evidence-archive"
+git -C trinitycore reset -q --hard "$top_sha"
+
 echo "--- 9. upstream moved: behind refuses; --rebase is the distinct real check ---"
 (cd trinitycore && git checkout -q origin/master && printf 'up\n' > up.txt && git add -A && git commit -qm "upstream moves" && git checkout -q bots)
 g check --root "$ROOT" --json > "$FIX/out.json"; rc=$?
@@ -259,7 +306,7 @@ check "--rebase reports a conflicting move" "$(gz rebase)" "false"
 
 echo "--- 10. pure decisions (the fixture-testable half) ---"
 "$BUN" --input-type=module -e '
-import { classifyStrays, confScanVerdict, stackRowsFrom, worktreesFrom, cherriesFrom, stackTableSuspect, isRawWindow } from "'"$GUARDS"'";
+import { classifyStrays, confScanVerdict, stackRowsFrom, worktreesFrom, cherriesFrom, stackTableSuspect, isRawWindow, topLevelStrays } from "'"$GUARDS"'";
 const assert = (c, m) => { if (!c) { console.error("FAIL " + m); process.exit(1); } };
 const s = classifyStrays([" M configs/worldserver.conf", "?? notes.md", " M framework/bots.bundle", " M local_sql_fixes/world/x.sql", " M local_sql_fixes/auth/y.sql", "?? stacks/active/s/tree/x"], { bundle: "framework/bots.bundle" });
 assert(s.length === 5, "stacks/ active scratch is filtered, got " + s.length);
@@ -277,7 +324,14 @@ assert(!stackTableSuspect("SLICE BRANCH STATE BOTS AGE CLIENT\ns slice/x running
 assert(stackTableSuspect("SLICE STATE BRANCH\nalive running slice/x\n"), "a moved STATE column is suspect");
 assert(!stackTableSuspect(""), "no output is not suspect");
 assert(isRawWindow("docs/evidence/set-a/shot.png") && isRawWindow("docs/evidence/a/deep/x.LOG") && isRawWindow("docs/evidence/a/b.zip"), "a window is any heavy artifact under docs/evidence");
-assert(!isRawWindow("docs/evidence/a/EVIDENCE.md") && !isRawWindow("docs/evidence/a/recipe.sh") && !isRawWindow("docs/evidence/a/keys.txt") && !isRawWindow("trinitycore/docs/evidence/a/shot.png"), "prose, recipes and the tree prefix are not windows");
+// The DOUBLED prefix is a window too (item 373): the anchored `docs/evidence/` prefix this predicate used
+// to require is exactly what let the three PNGs of item 334 into the tree at a doubled path.
+assert(isRawWindow("trinitycore/docs/evidence/a/shot.png") && isRawWindow("trinitycore/trinitycore/docs/evidence/a/x.png"), "a window is any heavy artifact under ANY docs/evidence/ component, at any depth");
+assert(!isRawWindow("docs/evidence/a/EVIDENCE.md") && !isRawWindow("docs/evidence/a/recipe.sh") && !isRawWindow("docs/evidence/a/keys.txt") && !isRawWindow("docs/a/shot.png") && !isRawWindow("src/server/x.log"), "prose, recipes and a non-evidence path are not windows");
+const tops = topLevelStrays(["docs", "src", "MBI-SHOTS", "evidence", "README.md", "cmake", "verify-evidence"], ["src", "README.md", "cmake"]);
+assert(tops.join(",") === "MBI-SHOTS,evidence,verify-evidence", "top-level strays: " + tops);
+assert(topLevelStrays(["docs", "src", "README.md"], ["src", "README.md"]).length === 0, "docs/ (the fork addition) is not a stray");
+assert(topLevelStrays([], ["src"]).length === 0, "an unreadable tree (no entries) is not a stray");
 console.log("pure decisions OK");
 ' && ok "pure decisions" || bad "pure decisions"
 
@@ -292,7 +346,7 @@ check "condition changed between two gate runs (ok -> blocked)" "$a/$b" "0/1"
 echo "--- 12. prune: reaped vs kept (running stack, worktree, pending work, subjects in bots) ---"
 # The extra branches are cut here, after the integration cases, so those keep their exact sets.
 (cd trinitycore && git checkout -q -b slice/subject-in-bots bots \
-  && printf 'a different patch carrying an already-integrated subject\n' > sub.txt && git add -A \
+  && printf 'a different patch carrying an already-integrated subject\n' > docs/sub.txt && git add -A \
   && git commit -qm "bots: framework" \
   && git checkout -q -b slice/online bots && git checkout -q -b slice/reorder bots && git checkout -q bots)
 # A registry the parser reads: `online` is running (its branch must be kept even with nothing to replay),

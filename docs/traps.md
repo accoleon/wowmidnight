@@ -138,7 +138,8 @@ step with no victim is silent. Its registry record is `bot-postcast-check`.
   re-moves it; the quest route walks it). A landed observation therefore needs an **instant** projectile:
   `44425 Arcane Barrage` (instant, Speed 24, `SPELL_EFFECT_SCHOOL_DAMAGE`) at 14-35 yd gives 583-1450 ms
   of travel. Three spells and four sessions went into that one line; the delivered pair is
-  `MBI-327-LAND3-EVIDENCE.txt` in the `bots` tree.
+  `MBI-327-LAND3-EVIDENCE.txt`, raised out of the `bots` tree to the root repo's
+  `docs/evidence/mbai-h2h/` on 2026-10-08 (item 373).
 - **A ladder's `cast <id> victim` skips *silently* when the bot has no victim, and `.bots teleport` is
   what empties it (2026-10-08, item 327).** The action's target is resolved **before** its guard
   (`BotRotationMgr.cpp:5096-5105`) and an empty `bot->GetVictim()` takes a plain `continue` — no refusal
@@ -481,6 +482,24 @@ step with no victim is silent. Its registry record is `bot-postcast-check`.
   (the 6 duplicates live in real slice archives). So keep the shape: an archive that grows a top-level
   `configs/` or a `.env` becomes reapable, and a rename to match `*-logs-[0-9]*` would make it explicit
   (it costs a tree commit + promote, so the predicate is the thing to preserve).
+- **A landing may never add a TOP-LEVEL entry to the tree, and every evidence stray had**
+  (2026-10-08, item 373). The tree's top level is upstream's plus exactly one fork addition, `docs/` —
+  where the tree keeps its own evidence sets — and nothing else. What the item found was all of that one
+  shape: a **doubly-prefixed `trinitycore/` directory inside the tree** (2026-10-03, `bd123000b4`: item
+  334 batch 5's `BATCH5.md` and three PNGs, 3.7 MB of raw windows, at
+  `trinitycore/trinitycore/docs/evidence/334-gossip-content/` from the repo root — a slice read this
+  repo's `trinitycore/docs/evidence/...` idiom while its worktree root *was* the tree), and the older
+  top-level sets `MBI-SHOTS/`, `MBI-ARTEFACTS/`, `evidence/`, `evidence-keyparens/`,
+  `evidence-xfreeinput/`, `verify-evidence/` plus `.md`/`.txt` notes at the root (~500 KB, two of them
+  `*.log`). `annotateTreeAdds` now refuses a replay target that ADDS an entry the tree does not own, and
+  the report's `topStrays` warning (two `ls-tree`s) names the ones already committed — a stray that
+  reached `bots` without the gate is history to fix, not a reason to refuse the next replay.
+- **The raw-window predicate is a path COMPONENT, not a prefix** (2026-10-08, item 373). `isRawWindow`
+  required the path to *start* with `docs/evidence/`, which is exactly the shape item 334's landing walked
+  past while it put 3.7 MB of PNGs into the tree: the one guard written for that class did not fire. Any
+  `docs/evidence/` component at any depth is a window path now; what keeps the outer repo's sets out of the
+  predicate is the CALL SITE (it is fed only `git -C trinitycore diff` of a replay target's range), never a
+  prefix (item 372).
 
 ## Image builds, recreate and rebuild cost
 
@@ -572,8 +591,10 @@ step with no victim is silent. Its registry record is `bot-postcast-check`.
   `SetCVar("contrast", savedContrast + 14)` while its dim-lights mode is on and restores the saved value on
   exit, and the account's own saved variables carry `["Contrast"] = "60"` — one consistent origin.  Treat a
   raised `Contrast` as drift a *running* client can re-acquire (a slice is immune: its launch parks
-  third-party addons), never as a setting to preserve.  Evidence: `docs/history/state-bar-contrast-2026-10-02.md`; branch `slice/bargamma`
-  (`evidence/state-bar-contrast-2026-10-02/README.md` + the 30×1 PPM strips).
+  third-party addons), never as a setting to preserve.  Evidence: `docs/history/state-bar-contrast-2026-10-02.md`
+  and the set `docs/evidence/state-bar-contrast/` — raised out of the release tree's top level on
+  2026-10-08 (item 373); its original branch `slice/bargamma` is pruned, and the 30×1 PPM strips the set
+  names were reaped with the stack, so its sha256 table is their record.
 
 - **The client container has no `/etc/machine-id`** — the Burralis launcher reads it as its machine
   identity and exits before drawing anything, and the client image ships none (there is no systemd

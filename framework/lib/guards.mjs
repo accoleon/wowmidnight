@@ -160,6 +160,13 @@ const DEFAULTS = {
   // un-replayable ones accumulated), but keeps it out of the ready set, out of `resolveTargets`' default
   // and out of `prune`'s reach; only an explicit `--branches hold/<name>` replays it.
   holdPrefix: "hold/",
+  // The tree's top level IS upstream's plus this. `docs/` is the fork's own: `docs/evidence/` is where
+  // the TREE keeps its evidence sets, so `docs` is in `bots`' top level and absent from `origin/master`'s.
+  // Every stray item 373 found was a landing that added a top-level entry the tree does not own (a
+  // doubled `trinitycore/` prefix, `MBI-SHOTS/`, `MBI-ARTEFACTS/`, `evidence/`, `evidence-keyparens/`,
+  // `evidence-xfreeinput/`, `verify-evidence/`, a dozen `*.txt`/`*.md` at the root) - `annotateTreeAdds`
+  // refuses the next one and `topLevelStrays` reports the committed ones.
+  treeExtraTop: ["docs"],
   maxSubjects: 12,
   maxPruneListed: 12,
   maxMissingKeys: 40,
@@ -299,13 +306,36 @@ export function classifyStrays(porcelainLines, cfg = DEFAULTS) {
 const RAW_WINDOW = /\.(png|jpe?g|gif|log|log\.full|zip|gz|mp4|webm|pdf)$/i;
 
 /**
+ * Any `docs/evidence/` path COMPONENT, at any depth: a set's own `docs/evidence/<set>/` and a doubly
+ * prefixed `trinitycore/docs/evidence/<set>/` alike.
+ */
+const EVIDENCE_PATH = /(^|\/)docs\/evidence\//;
+
+/**
  * Is `path` (relative to the TREE's own root) a raw window an evidence landing must archive instead?
- * The tree-relative prefix is load-bearing: `annotateRawWindows` feeds this only the tree's own diff, and
- * the outer repo's `docs/evidence/` is deliberately exempt (item 372) - a `trinitycore/docs/evidence/...`
- * path handed to this returns false.
+ *
+ * The predicate is tree-relative by CONSTRUCTION at its one call site - `annotateTreeAdds` feeds it only
+ * `git -C <tree> diff` of a replay target's own range - and THAT, not a prefix, is what keeps the outer
+ * repo's `docs/evidence/` out of it (item 372: the root repo has no upstream and nothing clones it for
+ * its bytes, so its sets MAY commit windows). The anchored `docs/evidence/` prefix this used to require
+ * is exactly what the doubled prefix walked past: 2026-10-03 (bd123000b4) item 334's `BATCH5.md` and
+ * three PNGs landed at `<tree>/trinitycore/docs/evidence/334-gossip-content/` - 3.7 MB of raw windows
+ * the guard never saw - found and moved out 2026-10-08 (item 373). Any depth is therefore a window path.
  */
 export function isRawWindow(path) {
-  return path.startsWith("docs/evidence/") && RAW_WINDOW.test(path);
+  return EVIDENCE_PATH.test(path) && RAW_WINDOW.test(path);
+}
+
+/**
+ * The top-level entries `treeTop` carries that neither upstream nor the fork's own additions explain.
+ * The tree's top level IS upstream's plus `cfg.treeExtraTop` (`docs`, the tree's evidence home), so any
+ * other entry is the evidence-stray class of item 373 - a landing (or a direct commit) that put a set,
+ * a dump or a note somewhere the tree does not own. `integrationSnapshot` computes it for the report;
+ * `integrationGuards` refuses a landing that would ADD one. Pure, so the fixture drives it directly.
+ */
+export function topLevelStrays(treeTop, upstreamTop, cfg = DEFAULTS) {
+  const known = new Set([...upstreamTop, ...cfg.treeExtraTop]);
+  return treeTop.filter((entry) => !known.has(entry));
 }
 
 /** `./stack.sh list` output -> the slice rows it printed. */
@@ -540,6 +570,16 @@ export async function integrationSnapshot(runner) {
   if (head.code !== 0)
     return { error: `cannot read the ${cfg.tree}/ checkout (${head.err || head.code})`, snapshot: null };
 
+  // The tree's own top level vs upstream's, once: the fork adds exactly `cfg.treeExtraTop` there, so an
+  // entry neither carries is a committed stray (item 373). Two `ls-tree`s; null (not `[]`) when either
+  // cannot be read, so "I could not read it" never renders as "nothing to see".
+  const treeTop = runner.gitc(["ls-tree", "--name-only", cfg.branch]);
+  const upstreamTop = runner.gitc(["ls-tree", "--name-only", cfg.upstream]);
+  const topStrays =
+    treeTop.code === 0 && upstreamTop.code === 0
+      ? topLevelStrays(lines(treeTop.out), lines(upstreamTop.out), cfg)
+      : null;
+
   const tree = {
     branch: head.out,
     sha: runner.gitc(["rev-parse", "--short=12", "HEAD"]).out,
@@ -549,6 +589,7 @@ export async function integrationSnapshot(runner) {
     // `require_clean` cannot see it (measured 2026-09-30: a stopped pick let integrate start a second
     // replay and clobber CHERRY_PICK_HEAD). The tree must BE a commit before anything is replayed onto it.
     cherryPick: runner.gitc(["rev-parse", "--verify", "-q", "CHERRY_PICK_HEAD"]).out.trim(),
+    topStrays,
   };
 
   const list = runner.run(cfg.stackSh, ["list"]);
@@ -663,20 +704,28 @@ function cherryPickBlocker(tree, cfg, why) {
 }
 
 /**
- * Attach the raw windows each replay TARGET would ADD, for `integrationGuards` to refuse. Only the
- * targets: `git diff` across a branch cut before a rebase of `bots` walks that whole old lineage (the
- * 351 commits, `sql/old` deletion included, that make `git cherry` cost 25 s), and the guard can only
- * ever apply to what is about to be replayed. Everything after this is pure, so the fixture drives
- * `integrationGuards` with a hand-built `rawWindows` list instead.
+ * Attach what each replay TARGET would ADD to the tree, for `integrationGuards` to refuse: the raw
+ * windows (any `docs/evidence/` path + a heavy extension, item 302) and the top-level entries the tree
+ * does not own (item 373 - the tree's top level is upstream's plus `cfg.treeExtraTop`). Only the targets:
+ * `git diff` across a branch cut before a rebase of `bots` walks that whole old lineage, and the guard can
+ * only ever apply to what is about to be replayed. Everything after this is pure, so the fixture drives
+ * `integrationGuards` with hand-built `rawWindows`/`topAdds` lists instead.
+ *
+ * `git diff <merge-base>..<branch>` is bounded by the branch's OWN work, which is what makes this one
+ * whole-tree `--name-only` diff affordable (the 25 s case is a diff against `bots` itself, never the
+ * merge-base). An `ls-tree` that fails leaves `topAdds` empty: "the tree's top level is unreadable" is not
+ * evidence that every added path is a stray - the request/HEAD guards already refuse that case.
  */
-export function annotateRawWindows(runner, targets, cfg = runner.cfg) {
+export function annotateTreeAdds(runner, targets, cfg = runner.cfg) {
+  const ls = runner.gitc(["ls-tree", "--name-only", cfg.branch]);
+  const treeTop = ls.code === 0 ? new Set(lines(ls.out)) : null;
   for (const t of targets) {
     const base = runner.gitc(["merge-base", cfg.branch, t.name]).out.trim();
-    t.rawWindows = base
-      ? lines(
-          runner.gitc(["diff", "--name-only", "--diff-filter=A", `${base}..${t.name}`, "--", "docs/evidence"]).out,
-        ).filter(isRawWindow)
+    const added = base
+      ? lines(runner.gitc(["diff", "--name-only", "--diff-filter=A", `${base}..${t.name}`]).out)
       : [];
+    t.rawWindows = added.filter(isRawWindow);
+    t.topAdds = treeTop ? added.filter((p) => !treeTop.has(p.split("/")[0])) : [];
   }
   return targets;
 }
@@ -752,7 +801,30 @@ export function integrationGuards(d, targets, cfg = DEFAULTS) {
           .slice(0, 3)
           .join(", ")}${s.rawWindows.length > 3 ? ", …" : ""}) - the tree keeps the conclusion, the recipe and the curated excerpts, never the window: move each one to \`stacks/evidence-archive-<date>/docs/evidence/<set>/\`, leave the set a RAW-WINDOWS.md citing path + md5, and land the conclusion (\`${cfg.tree}/docs/evidence/README.md\`)`,
       );
+
+    // The same "cannot be taken back" class, one level up: the tree's top level is upstream's plus
+    // `cfg.treeExtraTop` (its evidence home), so a landing may never ADD an entry there. 2026-10-03
+    // (bd123000b4) a slice landed a doubly-prefixed `trinitycore/docs/evidence/334-gossip-content/`
+    // *inside* the tree - 3.7 MB of windows the raw-window guard above could not see, because its
+    // predicate was anchored at `docs/evidence/` - and the older top-level sets got in the same way
+    // (item 373, 2026-10-08).
+    if (s.topAdds?.length)
+      blockers.push(
+        `${s.name} would add ${s.topAdds.length} top-level entr(ies) to ${cfg.tree}/ that the tree does not own (${s.topAdds
+          .slice(0, 3)
+          .join(", ")}${s.topAdds.length > 3 ? ", …" : ""}) - ${cfg.tree}/'s top level is ${cfg.upstream}'s plus ${cfg.treeExtraTop.join(", ")} (the tree's evidence home): land prose at \`${cfg.tree}/docs/evidence/<set>/\` (TREE-relative - never a second \`trinitycore/\` directory inside the tree, your worktree root already IS the tree), put a raw window in \`stacks/evidence-archive-<date>/\` with a RAW-WINDOWS.md row, and read \`${cfg.tree}/docs/evidence/README.md\``,
+      );
   }
+
+  // What is already committed: a stray that reached `bots` without passing this gate (a direct commit, or
+  // a landing from before the guard). A warning, not a refusal - it is the tree's history, not this
+  // replay's doing - but a session that is about to build and measure from the tree has to see it.
+  if (d.tree.topStrays?.length)
+    warnings.push(
+      `${cfg.tree}/'s own top level carries ${d.tree.topStrays.length} entr(ies) ${cfg.upstream} does not (${d.tree.topStrays
+        .slice(0, 6)
+        .join(", ")}${d.tree.topStrays.length > 6 ? ", …" : ""}) - only ${cfg.treeExtraTop.join(", ")} belongs there (the tree's evidence home): each is an evidence stray from a landing or a direct commit, so land it at its real path or archive it under \`stacks/evidence-archive-<date>/\`, never delete it`,
+    );
 
   const other = d.strays.filter((s) => !s.live);
   if (other.length)
@@ -1715,7 +1787,7 @@ async function main(argv) {
     const { targets, unknown } = resolveTargets(d, opts.branches);
     // What the replay would ADD, read from the targets' own range - the last piece `integrationGuards`
     // needs and the only one that costs a git call, so it is asked only about what would be replayed.
-    annotateRawWindows(runner, targets);
+    annotateTreeAdds(runner, targets);
     // The per-branch refusals (dirty worktree, in-flight, already integrated) apply to the RESOLVED
     // TARGETS in every mode, including `--targets` - that is the gate `work.sh integrate` runs before it
     // cherry-picks, so passing an empty list here would leave the documented CHERRY_PICK_HEAD trap open
@@ -1890,4 +1962,4 @@ if (invokedAsProgram()) {
   process.exitCode = await main(process.argv.slice(2));
 }
 
-export default { main, DEFAULTS, frameworkCheck, integrationSnapshot, pruneSnapshot, promotionSnapshot, integrationGuards, promotionGuards, renderIntegration, renderPrune, renderPromotion, renderFrameworkCheck, isRawWindow, annotateRawWindows };
+export default { main, DEFAULTS, frameworkCheck, integrationSnapshot, pruneSnapshot, promotionSnapshot, integrationGuards, promotionGuards, renderIntegration, renderPrune, renderPromotion, renderFrameworkCheck, isRawWindow, topLevelStrays, annotateTreeAdds };
