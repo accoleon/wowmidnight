@@ -67,6 +67,15 @@ roadmap item, because the reap takes the logs.** A recipe citing `stacks/<slice>
 therefore **pre-2026-10-01**: the measurement stands, its log source is gone (noted at the citation,
 never falsified — the rule in [`docs/history/README.md`](history/README.md)).
 
+Where in the commit matters, and it is the one place a slice can get it wrong (item 373, 2026-10-08): a
+slice's worktree root **is** the release tree, so an evidence set is `docs/evidence/<set>/` *inside the
+worktree* — never `trinitycore/docs/evidence/<set>/`, which lands a second `trinitycore/` directory
+inside the tree. Raw `*.log`s and `*.png`s do not go in the tree at all: archive them under
+`stacks/evidence-archive-<date>/docs/evidence/<set>/` and leave the set a `RAW-WINDOWS.md` citing path +
+md5 ([`trinitycore/docs/evidence/README.md`](../trinitycore/docs/evidence/README.md) is the rule;
+`work.sh integrate` refuses a landing that adds a window at any depth or a top-level tree entry — traps
+`evidence-raw-window-R`, `evidence-tree-top-R`).
+
 The one `stacks/evidence-archive-20260930/` set is kept: it is 23 files / 8 MB, and eight committed
 files under `trinitycore/docs/evidence/*/RAW-WINDOWS.md` cite it by exact path and sha256, so deleting
 it would break the release tree's own evidence manifests (`docs/traps.md` records that this directory

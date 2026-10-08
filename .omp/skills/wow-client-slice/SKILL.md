@@ -298,6 +298,18 @@ everything it talks to is loopback:
 | `LoginREST.ExternalAddress` / `LocalAddress` | `127.0.0.1` | `stacks/active/<name>/configs/bnetserver.conf` |
 | `auth.realmlist.address` / `port` | `127.0.0.1` / `8185` | the slice's own auth DB (world session is plain TCP) |
 
+## Where a slice's evidence goes (item 373)
+
+Client work produces exactly the artefacts the tree's evidence rule is about - PNGs, `*.log`s, dumps. A
+slice's worktree root **is** the release tree, so a set goes in `docs/evidence/<set>/` *inside the
+worktree* - never `trinitycore/docs/evidence/<set>/`, which lands a second `trinitycore/` directory
+inside the tree (2026-10-03: item 334's `BATCH5.md` plus three PNGs, 3.7 MB, and the guard written for
+that class did not see them). Raw windows do not go in the tree at all: archive them under
+`stacks/evidence-archive-<date>/docs/evidence/<set>/` and leave the set a `RAW-WINDOWS.md` citing path +
+md5. `work.sh integrate` refuses a landing that adds a raw window at any `docs/evidence/` depth or a
+top-level tree entry (traps `evidence-raw-window-R`, `evidence-tree-top-R`); read
+`trinitycore/docs/evidence/README.md` before committing a set.
+
 ## Other traps
 
 * **`docker exec` needs `-i`**: else stdin is `/dev/null` and wine's helpers segfault (`exit 139`).

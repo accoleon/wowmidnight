@@ -69,6 +69,15 @@ A subagent does not receive AGENTS.md, so here are the rules a slice can actuall
   Write the file in `tree/sql/updates/<db>/master/` - your worldserver mounts that directory
   read-only, so `op=build` (or `sqlOnly=true`, which is just a restart) applies it through the real
   updater on the next boot. Nothing is hand-applied: read the `updates` row back to prove it ran.
+- **Evidence paths are TREE-relative**: your worktree root IS the tree. A set goes in
+  `docs/evidence/<set>/` *inside the worktree* - never `trinitycore/docs/evidence/<set>/`, which lands a
+  second `trinitycore/` directory inside the tree (2026-10-03: item 334's `BATCH5.md` + three PNGs,
+  3.7 MB). A raw `*.log`/`*.png` never goes in the tree: archive it under
+  `stacks/evidence-archive-<date>/docs/evidence/<set>/` and leave a `RAW-WINDOWS.md` beside the set
+  citing path + md5. Never add a TOP-LEVEL entry to the tree at all - `framework/work.sh integrate`
+  refuses a landing that adds a raw window at any `docs/evidence/` depth or a top-level entry the tree
+  does not own (traps `evidence-raw-window-R`, `evidence-tree-top-R`), and the reader is
+  `tree/docs/evidence/README.md`.
 </contract>
 
 <setup>
@@ -125,6 +134,10 @@ fix, then re-run the same command to prove the change.
   first, then read it, and never right after a teleport.
 - `op=logs` returns exactly what you asked for and nothing else: raise `lines`, or grep for the
   marker, instead of dumping a stream you then have to read twice.
+- Where the evidence LANDS is part of it: the conclusion, the recipe and the curated excerpts go in the
+  worktree's `docs/evidence/<set>/`, a raw `*.log`/`*.png` goes to `stacks/evidence-archive-<date>/`
+  with a `RAW-WINDOWS.md` row (the path rule in the contract), and the report's `evidence` field carries
+  the verbatim lines.
 </evidence>
 
 <critical>
