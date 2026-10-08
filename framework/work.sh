@@ -21,6 +21,9 @@
 # Usage (this script lives at framework/work.sh; run it from the repo root):
 #   ./framework/work.sh start [--force]     create (seed from the bundle) or attach the branch
 #   ./framework/work.sh status              branch vs origin/master, local edits, bundle drift
+#   ./framework/work.sh hygiene             the slice-branch hygiene line (ready / stale-with-un-landed
+#                                 work / held) - what tools/status/status.sh prints, so a session that is
+#                                 about to end sees work nobody replayed. Read-only.
 #   ./framework/work.sh check [--ref REF]   preflight: is the bundle usable AND based on REF?
 #                                 (default origin/master; integrity + ancestry, no worktree.
 #                                  --rebase adds the distinct rebase check for a moved upstream)
@@ -336,6 +339,17 @@ status)
     else
         info "branch '$BRANCH' : does not exist -> ./work.sh start"
     fi
+    ;;
+
+hygiene)
+    # The one-line slice-hygiene answer `tools/status/status.sh` prints, from the SAME guards module the
+    # integration report runs - one implementation, so the counts cannot disagree. It is the surfacing
+    # half of the 2026-10-08 fix: thirteen un-replayable `slice/*` branches had accumulated (work whose
+    # only copy they were) and no status output said so. Read-only; `hold/*` branches are listed but are
+    # never targets, and never pruned.
+    require_repo
+    guards integration --root "$ROOT" 2>/dev/null |
+        grep -E '^(slices|attention)[[:space:]]*:|^[[:space:]]+held:' || true
     ;;
 
 rebase)

@@ -216,6 +216,34 @@ The project `wow_slice` agent (`.omp/agents/wow_slice.md`) encodes this workflow
 the `effort` default, the two live-surface refusals, and the 2026-10-01 audit that shaped the prompt —
 are in [`docs/history/dev-stacks-narrative-2026-10-03.md`](history/dev-stacks-narrative-2026-10-03.md).
 
+### A branch that must not be integrated goes to `hold/*`
+
+`framework/work.sh integrate` with no argument replays **every ready `slice/*` branch**, so a branch whose
+work an item deliberately left OUT of `bots` must be **renamed out of `slice/*` into `hold/<name>`**.  The
+classifier still lists it (it is work someone chose not to ship), but it is never in the ready set, `prune`
+never deletes it, and only an explicit `--branches hold/<name>` replays it - which warns, because the
+item's own record says the patch was declined.  The rule exists because item 236's closed LFG patch sat in
+`slice/lfgpending236`, indistinguishable from ready work, where an unqualified `integrate` would have
+re-landed it.
+
+`framework/work.sh hygiene` (the `slice-hygiene` block of `tools/status/status.sh`) prints the one line
+that keeps this honest - item 370:
+
+    slices   : 5 (1 ready, 1 stale, 1 in flight, 1 integrated, 1 held)
+    attention: 1 ready branch(es) not integrated; 1 stale branch(es) hold un-landed commits - the branch is
+               the only copy (slice/stale-unlanded) - land or prune them before the session ends
+
+A **stale** branch is one cut before a rebase of `bots` onto upstream: `git cherry -v bots <branch>` marks
+some of its commits `+` and some `-`, so a replay of `git rev-list bots..<branch>` would re-apply the whole
+old lineage.  Measured 2026-10-08: **31 such branches** (340-410 already-present commits each) because
+`work.sh rebase` ran three times inside four days (2026-10-03 09:59, 2026-10-04 11:15, 2026-10-06 01:03).
+`prune` reclaims the ones whose own commits are already in `bots` by subject; the ones it *keeps* are work
+whose only copy is that branch, which is why the `attention:` line names them.  Fix one with
+`git -C trinitycore rebase --onto bots $(git -C trinitycore merge-base bots <branch>) <branch>` **from a
+throwaway worktree** (never in `trinitycore/`, which is the live surface) - with the caveat that the
+`--onto <merge-base>` form replays the whole range, so use the parent of the branch's own first commit as
+the base instead, or cherry-pick the `+` commits onto a branch off `bots`.
+
 ## Client slice: a headless game client inside the stack
 
 `./stack.sh new <name> --with-client` adds a **real game client** to a slice: a container that

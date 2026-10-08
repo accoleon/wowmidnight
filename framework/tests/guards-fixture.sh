@@ -33,6 +33,15 @@ git init -q . && git config user.email t@t && git config user.name t
 printf 'base\n' > src.txt && git add -A && git commit -qm "base"
 git branch -M origin/master
 git checkout -q -b bots && printf 'base-bots\n' > src.txt && printf 'framework\n' > fw.txt && git add -A && git commit -qm "bots: framework"
+# A branch cut BEFORE a rewrite of `bots` is the "stale" shape (the real cause: the three 2026-10-03/04/06
+# rebases onto upstream).  The amend keeps the tree and the message, so the commit's patch-id is unchanged
+# and `git cherry` marks it `-` while the branch's own commit stays `+`; GIT_COMMITTER_DATE is what makes it
+# a NEW sha (an amend in the same second is a no-op - measured 2026-10-08).  Cut here, before the amend, so
+# this branch keeps the old base while every branch created after it starts ready.
+git checkout -q -b slice/stale-unlanded bots
+printf 'x\n' > x.txt && git add -A && git commit -qm "slice: own un-landed work"
+git checkout -q bots
+GIT_COMMITTER_DATE='2020-01-01T00:00:00' git commit -q --amend --no-edit
 git checkout -q -b slice/ready && printf 'r1\n' > r1.txt && git add -A && git commit -qm "slice: r1"
 printf 'r2\n' >> r1.txt && git add -A && git commit -qm "slice: r2"
 git checkout -q -b slice/nowork bots
@@ -61,6 +70,45 @@ check "ready set" "$(gz ready)" '["slice/ready"]'
 check "integrated set" "$(gz integrated)" '["slice/nowork"]'
 check "targets = ready only" "$(gz targets)" '["slice/ready"]'
 check "verdict ok" "$(gz verdict)" '"ok"'
+
+echo "--- 2b. hold/* is listed but never ready; a stale branch with un-landed work is named ---"
+# The two shapes the 2026-10-08 cleanup had to find by hand.  `hold/*`: work an item accepted OUT of bots,
+# which used to sit in the ready set where an unqualified integrate would re-land it.  Stale (set up above,
+# before the rewrite of `bots`): `prune` keeps it, `integrate` refuses it, and the branch is the only copy -
+# the report must say so.  Both branches are removed again below, so the later sections keep their sets.
+(cd trinitycore && git checkout -q -b hold/held-item bots && printf 'held\n' > held.txt && git add -A && git commit -qm "held: out of bots on purpose" && git checkout -q bots)
+
+g integration --root "$ROOT" --json > "$FIX/out.json"; rc=$?
+check "report exit 0 with a hold + a stale branch" "$rc" "0"
+check "held set" "$(gz held)" '["hold/held-item"]'
+check "ready set unchanged by hold/* and by a stale base" "$(gz ready)" '["slice/ready"]'
+"$BUN" -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit(p.stale.length===1&&/^slice\/stale-unlanded: 1 commit\(s\) ahead, but 1 of its 2 commits are already in bots by patch-id/.test(p.stale[0])?0:1)' "$FIX/out.json" \
+  && ok "the stale branch is classified stale, with the rebase remedy in the why" || bad "the stale branch is classified stale ($(gz stale))"
+check "targets = ready only (hold/ and stale are not targets)" "$(gz targets)" '["slice/ready"]'
+"$BUN" -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit(p.slices.find(s=>s.name==="slice/stale-unlanded").unlanded===1?0:1)' "$FIX/out.json" && ok "the stale branch reports 1 un-landed commit" || bad "the un-landed count on a stale branch"
+"$BUN" -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit(p.slices.find(s=>s.name==="hold/held-item").unlanded===1?0:1)' "$FIX/out.json" && ok "the hold branch reports its own un-landed count" || bad "the hold branch reports its own un-landed count"
+out="$(g integration --root "$ROOT" --targets)"; rc=$?
+check "--targets stdout is the ready branch alone" "$out" "slice/ready"
+report="$(g integration --root "$ROOT")"
+case "$report" in
+  *"attention: 1 ready branch(es) not integrated; 1 stale branch(es) hold un-landed commits"*"slice/stale-unlanded"*) ok "the attention line names the ready work and the branch that is the only copy" ;;
+  *) bad "the attention line ($(printf '%s' "$report" | grep -m1 attention))" ;;
+esac
+case "$report" in
+  *"held: hold/held-item"*) ok "the held branch is named in the report" ;;
+  *) bad "the held branch is named in the report" ;;
+esac
+case "$report" in
+  *"1 integrated, 1 held"*) ok "the headline counts the held branch" ;;
+  *) bad "the headline counts the held branch ($(printf '%s' "$report" | head -1))" ;;
+esac
+if g prune --root "$ROOT" --json > "$FIX/out.json" 2>/dev/null; then
+  "$BUN" -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit(JSON.stringify(p.branches||[]).includes("hold/")?1:0)' "$FIX/out.json" && ok "prune never lists a hold/* branch" || bad "prune never lists a hold/* branch"
+fi
+g integration --root "$ROOT" --check --branches hold/held-item --json > "$FIX/out.json"; rc=$?
+check "naming a hold branch is not a blocker (the explicit name is the override)" "$rc" "0"
+has "naming a hold branch warns" "is a hold/"
+(cd trinitycore && git branch -qD hold/held-item slice/stale-unlanded)
 
 echo "--- 3. named in-flight branch refuses ---"
 g integration --root "$ROOT" --check --branches slice/inflight --json > "$FIX/out.json"; rc=$?

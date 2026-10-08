@@ -39,6 +39,7 @@ add() { LABELS+=("$1"); CMDS+=("$2"); }
 add compose      "docker compose ps"
 add branch       "framework/work.sh status"
 [ "$QUICK" = 0 ] && add bundle "framework/work.sh check"
+[ "$QUICK" = 0 ] && add slice-hygiene "framework/work.sh hygiene"
 add live-version "docker exec wowmidnight-worldserver /usr/local/bin/worldserver --version"
 add slices       "./stack.sh list"
 add live-drift   "./stack.sh live"

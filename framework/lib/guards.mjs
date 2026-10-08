@@ -154,6 +154,12 @@ const DEFAULTS = {
   image: "trinitycore/trinitycore:local",
   expectedPorts: ["1119", "8181", "8185", "8086"],
   slicePrefix: "slice/",
+  // A branch whose work an item deliberately left OUT of `bots` - item 236's closed LFG patch on
+  // 2026-10-08 sat in `ready` for a day, so an unqualified `integrate` would have re-landed it - is
+  // renamed from `slice/*` into `hold/*`. The classifier still LISTS it (a hidden branch is how thirteen
+  // un-replayable ones accumulated), but keeps it out of the ready set, out of `resolveTargets`' default
+  // and out of `prune`'s reach; only an explicit `--branches hold/<name>` replays it.
+  holdPrefix: "hold/",
   maxSubjects: 12,
   maxPruneListed: 12,
   maxMissingKeys: 40,
@@ -529,10 +535,16 @@ export async function integrationSnapshot(runner) {
   const worktrees = worktreesFrom(runner.gitc(["worktree", "list", "--porcelain"]).out);
 
   const slices = [];
-  // `--sort=creatordate` is the workflow's own integration order (oldest branch first).
-  const names = lines(runner.gitc(["branch", "--list", "--sort=creatordate", "slice/*"]).out).map((raw) =>
-    raw.replace(/^[*+]\s*/, "").trim(),
-  );
+  // `--sort=creatordate` is the workflow's own integration order (oldest branch first). `hold/*` is
+  // listed too, so a deliberately-held branch stays VISIBLE in the report even though it is never a
+  // target (2026-10-08: `slice/lfgpending236` was indistinguishable from real ready work).
+  const names = lines(
+    runner.gitc(["branch", "--list", "--sort=creatordate", `${cfg.slicePrefix}*`, `${cfg.holdPrefix}*`]).out,
+  ).map((raw) => raw.replace(/^[*+]\s*/, "").trim());
+  // `bots`' own subjects, once. `prune`'s test (is every `+` commit's subject already in `bots`?) is also
+  // the test for "does this branch still hold work that is nowhere else" - the number a session about to
+  // end has to see, because for such a branch the branch IS the only copy.
+  const botsSubjects = new Set(lines(runner.gitc(["log", "--format=%s", cfg.branch]).out));
   // The SAME `git cherry -v` per branch as before, only run CONCURRENTLY. Each call patch-ids its
   // branch's whole divergence, and for every branch cut before the item-304 `bots` history rewrite that
   // divergence is ~330 commits including the 20k-file `sql/old` deletion - 25.4 s and 4.8 GB of buffered
@@ -575,11 +587,20 @@ export async function integrationSnapshot(runner) {
         ? `no commit ahead of ${cfg.branch} (${cherry.rows} already contained by patch-id)`
         : `no commit ahead of ${cfg.branch} (the branch is an ancestor of ${cfg.branch})`;
     }
+    else if (name.startsWith(cfg.holdPrefix)) {
+      // Held BEFORE stale: both may be true, and "do not replay this" is the useful answer. The prefix,
+      // not a roadmap read, is the signal - the branch name is the one thing every tool sees.
+      state = "held";
+      why = `a ${cfg.holdPrefix} branch - deliberately not in ${cfg.branch}, so an unqualified integrate never replays it; ${pending} commit(s) would replay only if named explicitly`;
+    }
     else if (alreadyPresent > 0) {
       state = "stale";
       why = `${pending} commit(s) ahead, but ${alreadyPresent} of its ${cherry.rows} commits are already in ${cfg.branch} by patch-id - it was cut before a rebase of ${cfg.branch}, so a replay of git rev-list ${cfg.branch}..${name} would re-apply that whole lineage`;
     }
-    slices.push({ name, short, pending, alreadyPresent, subjects: cherry.subjects, worktree, worktreeDirty, stack, state, why });
+    // Did any commit this branch carries never reach `bots` under any sha? That is the difference between
+    // "prune it" (content is in, the ref is a leftover) and "the branch is the only copy".
+    const unlanded = cherry.subjects.filter((s) => !botsSubjects.has(s)).length;
+    slices.push({ name, short, pending, alreadyPresent, unlanded, held: name.startsWith(cfg.holdPrefix), subjects: cherry.subjects, worktree, worktreeDirty, stack, state, why });
   }
 
   const framework = {
@@ -669,6 +690,12 @@ export function integrationGuards(d, targets, cfg = DEFAULTS) {
       blockers.push(
         `${s.name} has a stale base: ${s.why} - rebase it onto ${cfg.branch} before integrating, because a replay as-is would re-apply the old lineage and die mid-\`cherry-pick\`: \`git -C ${cfg.tree} rebase --onto ${cfg.branch} $(git -C ${cfg.tree} merge-base ${cfg.branch} ${s.name}) ${s.name}\`, then retry`,
       );
+    else if (s.state === "held")
+      // A warning, not a refusal: naming a `hold/*` branch explicitly IS the override (item 236's patch
+      // may be wanted later), but the record has to say the item chose to leave it out.
+      warnings.push(
+        `${s.name} is a hold/* branch (${s.why}) - an explicit name replays it anyway, so make the commit say why the item that owns it is getting the patch after all`,
+      );
   }
 
   const other = d.strays.filter((s) => !s.live);
@@ -691,12 +718,23 @@ export function renderIntegration(d, guards, { diagnostics = false, targets = nu
   const stale = d.slices.filter((s) => s.state === "stale");
   const inFlight = d.slices.filter((s) => s.state === "in-flight");
   const integrated = d.slices.filter((s) => s.state === "integrated");
+  const held = d.slices.filter((s) => s.state === "held");
   const liveStrays = d.strays.filter((s) => s.live);
   const out = [];
 
+  const staleUnlanded = stale.filter((s) => s.unlanded > 0);
   out.push(
-    `slices   : ${d.slices.length} (${ready.length} ready, ${stale.length} stale, ${inFlight.length} in flight, ${integrated.length} integrated)`,
+    `slices   : ${d.slices.length} (${ready.length} ready, ${stale.length} stale, ${inFlight.length} in flight, ${integrated.length} integrated${held.length ? `, ${held.length} held` : ""})`,
   );
+  // The line a session that is about to end must not miss. A ready branch is work nobody replayed; a
+  // stale branch with un-landed commits is work whose ONLY copy is that branch (`prune` will not touch it
+  // and `integrate` refuses it). 2026-10-08: thirteen such branches had accumulated, and no status
+  // output said so - this is the surfacing half of that fix, the `hold/*` prefix is the other half.
+  if (ready.length || staleUnlanded.length)
+    out.push(
+      `attention: ${ready.length} ready branch(es) not integrated${staleUnlanded.length ? `; ${staleUnlanded.length} stale branch(es) hold un-landed commits - the branch is the only copy (${staleUnlanded.map((s) => s.name).join(", ")})` : ""} - land or prune them before the session ends`,
+    );
+  if (held.length) out.push(`           held: ${held.map((s) => `${s.name} (${s.why})`).join("; ")}`);
   if (stale.length)
     out.push(`           stale: ${stale.map((s) => `${s.name} (${s.why})`).join("; ")}`);
   if (inFlight.length)
@@ -715,7 +753,7 @@ export function renderIntegration(d, guards, { diagnostics = false, targets = nu
   if (diagnostics) {
     out.push("", "=== slice branches ===");
     if (!d.slices.length) out.push("  (none - no slice/* branch exists)");
-    for (const s of [...ready, ...stale, ...inFlight, ...integrated]) {
+    for (const s of [...ready, ...stale, ...inFlight, ...held, ...integrated]) {
       const tag =
         s.state === "ready"
           ? "ready     "
@@ -723,10 +761,12 @@ export function renderIntegration(d, guards, { diagnostics = false, targets = nu
             ? "stale     "
             : s.state === "in-flight"
               ? "in-flight "
-              : "integrated";
+              : s.state === "held"
+                ? "held      "
+                : "integrated";
       out.push(`  ${tag} ${s.name.padEnd(28)} ${s.state === "ready" ? `${s.pending} commit(s) to replay` : s.why}`);
     }
-    for (const s of [...ready, ...stale, ...inFlight]) {
+    for (const s of [...ready, ...stale, ...inFlight, ...held]) {
       if (s.pending === 0) continue;
       out.push(`      ${s.name}: ${s.pending} commit(s) to replay`);
       for (const subject of s.subjects.slice(0, cfg.maxSubjects)) out.push(`        + ${subject}`);
@@ -814,6 +854,8 @@ export async function pruneSnapshot(runner) {
       ? `${cfg.stackSh} list's STATE column is not where this module reads it`
       : null;
 
+  // Deliberately `slice/*` ONLY: a `hold/*` branch is work an item chose to leave un-integrated, so
+  // deleting it is never this workflow's call (the prune tool re-runs this snapshot before it deletes).
   const names = lines(runner.gitc(["branch", "--list", `${cfg.slicePrefix}*`]).out)
     .map((raw) => raw.replace(/^[*+]\s*/, "").trim())
     .filter(Boolean);
@@ -1516,7 +1558,9 @@ export function resolveTargets(d, names, cfg = DEFAULTS) {
   const unknown = [];
   if (names.length) {
     for (const raw of names) {
-      const full = raw.startsWith(cfg.slicePrefix) ? raw : `${cfg.slicePrefix}${raw}`;
+      // `hold/<name>` is accepted as written - naming it IS the override that replays a held branch.
+      const full =
+        raw.startsWith(cfg.slicePrefix) || raw.startsWith(cfg.holdPrefix) ? raw : `${cfg.slicePrefix}${raw}`;
       const found = d.slices.find((s) => s.name === raw || s.name === full);
       if (found) targets.push(found);
       else unknown.push(raw);
@@ -1658,6 +1702,7 @@ async function main(argv) {
         ready: d.slices.filter((s) => s.state === "ready").map((s) => s.name),
         stale: d.slices.filter((s) => s.state === "stale").map((s) => `${s.name}: ${s.why}`),
         inFlight: d.slices.filter((s) => s.state === "in-flight").map((s) => `${s.name}: ${s.why}`),
+        held: d.slices.filter((s) => s.state === "held").map((s) => s.name),
         integrated: d.slices.filter((s) => s.state === "integrated").map((s) => s.name),
         slices: d.slices,
         framework: d.framework,

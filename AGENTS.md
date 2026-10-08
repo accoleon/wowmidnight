@@ -136,6 +136,11 @@ cat it). Full set (build/deploy, DB, bot state, the quest-defect ledger, GM cons
   never reaped.
 - **Root-repo tooling is not slice work** (`tools/**`, `dev-tools/**`, `docs/**`, `.omp/**`) — the main
   session owns it, and a slice cannot write it.
+- **A branch an item deliberately left un-integrated is renamed `hold/<name>`, never left in `slice/*`
+  and never deleted.** The classifier lists it but keeps it out of the ready set (2026-10-08: item 236's
+  closed patch sat in `slice/lfgpending236` for a day, so an unqualified `integrate` would have re-landed
+  it), and `prune` never touches it; only `--branches hold/<name>` replays it. `slice/*` branches that
+  can neither be replayed nor pruned are the leak `work.sh hygiene` now surfaces.
 - **Ask the user with the decision digest**: every choice needing their call is a batched question
   digest (10 per round, options with the tradeoff, recommended marked, answers recorded **verbatim**
   immediately), never prose buried in a report — [`docs/decision-digest.md`](docs/decision-digest.md).
