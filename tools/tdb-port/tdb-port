@@ -85,6 +85,8 @@ MAX_SHEATH_STATE = 3
 IMMUNITY_FLAGS = 0x300
 FEIGN_DEATH = 0x1
 # the loaded mine from the 2026-10-03 analysis (kept so the 957 MB import is not repeated)
+# the pilot's block base - `verify` rebuilds it, so its guids may legitimately be occupied
+PILOT_BASE = 99_000_002
 MINE_VOLUME_LEGACY = "893c564326a4c067cb104ed2d9219079cdddbc1f19ae70f86e71065f7d15ea21"
 MINE_VOLUME_DEFAULT = "tdb-port-mine"
 MYSQL_IMAGE = "mysql:8.2"
@@ -280,7 +282,8 @@ CREATE TABLE _k2 AS SELECT k.* FROM _k1 k WHERE NOT (ABS(k.rx) < 2 AND ABS(k.ry)
 -- 4. already spawned by us there
 CREATE TABLE _k3 AS SELECT k.* FROM _k2 k
   WHERE NOT EXISTS (SELECT 1 FROM _our_pos s
-                    WHERE s.id = k.id AND s.x = k.rx AND s.y = k.ry AND s.z = k.rz);
+                    WHERE s.id = k.id AND s.x = k.rx AND s.y = k.ry AND s.z = k.rz
+                      AND s.guid < {port_guid_min});
 -- 5. intra-set duplicates (same entry+position): keep the lowest guid
 CREATE TABLE _port_map (old_guid bigint unsigned NOT NULL PRIMARY KEY,
                         new_guid bigint unsigned NOT NULL UNIQUE) AS
@@ -469,7 +472,7 @@ class Port:
             " ORDER BY id")]
         self.load_reference(entries or ["0"])
         mine.sql(PLAN_SQL.format(map=self.map, mine_guid_min=MINE_GUID_MIN, entry_max=ENTRY_MAX,
-                                 base=self.base,
+                                 base=self.base, port_guid_min=PORT_GUID_MIN,
                                  low_guid="" if not self.low_guid else
                                  " OR NOT EXISTS (SELECT 1 FROM _our_pos s"
                                  " WHERE s.`guid` = creature.`guid` AND s.`id` = creature.`id`)"))
@@ -545,9 +548,11 @@ INSERT INTO _port_a SELECT m.new_guid, {acols}
                 bad = mine.num(f"SELECT COUNT(*) FROM _port_a WHERE {fmt_all(addon_predicate)}")
                 if bad:
                     findings.append((label, bad))
-        # guid collisions with the live block
-        collisions = self.live.num(f"SELECT COUNT(*) FROM creature WHERE guid BETWEEN {self.base} AND {last}")
-        if collisions:
+        # guid collisions with the live block: a *new* port must not land on an occupied block
+        # (`verify` rebuilds the pilot's own block, which live already holds - that is its point)
+        collisions = self.live.num(
+            f"SELECT COUNT(*) FROM creature WHERE guid BETWEEN {self.base} AND {last}")
+        if collisions and self.base != PILOT_BASE:
             findings.append(("live_guid_collision", collisions))
         # addon guids must all be creature guids of the same block
         stray = mine.num("SELECT COUNT(*) FROM _port_a a WHERE NOT EXISTS"
@@ -697,15 +702,18 @@ ENTRY_TABLES = [
 # embedded tab or newline splits into extra fields).  `has_bonus` is an expression, not a column.
 ENTRY_SELECT = {
     "creature_loot_template": "`Entry`, `ItemType`, `Item`, `Chance`, `GroupId`, `MinCount`, `MaxCount`",
+    # the mine's dump writes the *literal* string '(NULL)' for an absent bonus list, so the test is
+    # "does the value contain a digit", not "is it non-empty"
     "npc_vendor": ("`entry`, `item`, `type`, `ExtendedCost`, `PlayerConditionID`, `maxcount`,"
-                   " `incrtime`, IF(`BonusListIDs` IS NULL OR `BonusListIDs` = '', 0, 1) AS `has_bonus`"),
+                   " `incrtime`, IFNULL(`BonusListIDs`, '') AS `bonus_ids`,"
+                   " IF(IFNULL(`BonusListIDs`, '') REGEXP '[0-9]', 1, 0) AS `has_bonus`"),
     "creature_queststarter": "`id`, `quest`, `VerifiedBuild`",
     "creature_text": ("`CreatureID`, `GroupID`, `ID`, `Emote`, `Sound`, `BroadcastTextId`"),
 }
 ENTRY_SELECT_COLS = {
     "creature_loot_template": ["Entry", "ItemType", "Item", "Chance", "GroupId", "MinCount", "MaxCount"],
     "npc_vendor": ["entry", "item", "type", "ExtendedCost", "PlayerConditionID", "maxcount",
-                   "incrtime", "has_bonus"],
+                   "incrtime", "bonus_ids", "has_bonus"],
     "creature_queststarter": ["id", "quest", "VerifiedBuild"],
     "creature_text": ["CreatureID", "GroupID", "ID", "Emote", "Sound", "BroadcastTextId"],
 }
@@ -823,6 +831,7 @@ class EntryPort:
                         | (self._hotfix_ids("item") & self._hotfix_ids("item_sparse")))
         refs["currency"] = _db2_ids("CurrencyTypes") | self._hotfix_ids("currency_types")
         refs["extendedcost"] = _db2_ids("ItemExtendedCost") | self._hotfix_ids("item_extended_cost")
+        refs["bonus"] = _db2_ids("ItemBonus", "ParentItemBonusListID") | self._hotfix_ids("item_bonus")
         refs["playercondition"] = _db2_ids("PlayerCondition") | self._hotfix_ids("player_condition")
         refs["emote"] = _db2_ids("Emotes") | self._hotfix_ids("emotes")
         refs["sound"] = _db2_ids("SoundKit") | self._hotfix_ids("sound_kit")
@@ -1027,7 +1036,12 @@ class EntryPort:
             if (typ == 1 and item not in refs["item"]) or (typ == 2 and item not in refs["currency"]):
                 return False, "vendor_item_missing"
             if int(row["has_bonus"]):
-                return False, "vendor_bonus_list_unvalidated"
+                # `ObjectMgr.cpp:9936-9942` ignores the row only when one of its bonus lists resolves
+                # empty (`ItemBonusMgr::GetItemBonuses` = the `ParentItemBonusListID` set of
+                # `ItemBonus.db2` + hotfixes), so validate the ids instead of dropping every row
+                bad = [b for b in re.split(r"[^0-9]+", str(row["bonus_ids"])) if b and int(b) not in refs["bonus"]]
+                if bad:
+                    return False, "vendor_bonus_invalid"
             if int(row["ExtendedCost"]) and int(row["ExtendedCost"]) not in refs["extendedcost"]:
                 return False, "vendor_extendedcost_missing"
             pc = int(row["PlayerConditionID"])

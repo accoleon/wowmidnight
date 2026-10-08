@@ -113,7 +113,7 @@ for label, pred, addon_pred in tp.CHECKS:
         pred.format(**consts)
     if addon_pred:
         addon_pred.format(**consts)
-tp.PLAN_SQL.format(map=1, mine_guid_min=1, entry_max=1, base=1, low_guid="")
+tp.PLAN_SQL.format(map=1, mine_guid_min=1, entry_max=1, base=1, low_guid="", port_guid_min=1)
 
 # 6. the guid scope: `hi` is the pilot's rule, `hi+low` adds the low-guid rows we do not already have
 p.low_guid = False
@@ -130,6 +130,7 @@ eq("stand state max", tp.MAX_UNIT_STAND_STATE, 10)
 eq("anim tier max", tp.ANIM_TIER_MAX, 5)
 eq("sheath state max", tp.MAX_SHEATH_STATE, 3)
 eq("smart event link", tp.SMART_EVENT_LINK, 61)
+eq("pilot block base", tp.PILOT_BASE, 99_000_002)
 eq("custom guid space", tp.CUSTOM_GUID_MIN, 99_000_000)
 
 if failures:

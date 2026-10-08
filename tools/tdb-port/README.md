@@ -175,7 +175,11 @@ is the default stance for a landing, and the emitter says so in its own header.
 * `tools/tdb-port/tests/selftest.sh` — the pure half (dump reshaping, quoting, the block arithmetic in
   the generated header).
 * `tools/tdb-port/tdb-port verify --map 2444` — rebuilds the plan and diffs it against the pilot's own
-  frozen tables (`_newc`/`_newa`, still in the mine) column by column.  Expected: `diff_vs_pilot: {}`,
+  frozen tables (`_newc`/`_newa`, still in the mine) column by column.  **This is only a check because
+  the plan's "already spawned by us" exclusion counts our *pre-existing* rows** (`guid <
+  PORT_GUID_MIN`), not the custom-guid blocks a previous port added: the pilot has been live since
+  2026-10-03, so a filter that counted block guids would drop all 37 262 rows and report a vacuous
+  `diff_vs_pilot: {}` over 0 rows.  Expected: `diff_vs_pilot: {}`,
   i.e. all 28 `creature` columns × 37 262 rows and all 15 `creature_addon` columns × 4 341 rows
   identical, and the same derivation counts (115/139/408/324 → 37 262).  Also expects that
   `emit`'s output loads to the same rows as the shipped
@@ -208,7 +212,14 @@ is the default stance for a landing, and the emitter says so in its own header.
    empty - the port's `mount` store was empty for exactly that reason and would have zeroed 15 real
    mounts that the server accepts.  Convert at the boundary, and prefer an assertion that the loaded
    set is non-empty when the input set is.
-8. **Mirror *every* in-memory repair the loaders do, not the ones the pilot hit.**  the Dragon Isles
+8. **The mine's dump writes `(NULL)` as text.**  `npc_vendor.BonusListIDs` is a `mediumtext` holding
+   either SQL `NULL`, the empty string, or the literal six-character string `(NULL)`; a
+   `IS NULL OR = ''` test therefore reads 77 644 ordinary rows as "has a bonus list" (24 306 of them
+   inside one port's entry set).  Match on *content* (`REGEXP '[0-9]'`), and validate the ids against
+   the core's own oracle (`ItemBonusMgr::GetItemBonuses` = the `ParentItemBonusListID` set of
+   `ItemBonus.db2`), because the core ignores a vendor row only when one of its bonus lists resolves
+   empty (`ObjectMgr.cpp:9936-9942`) - it does not refuse a row for having one.
+9. **Mirror *every* in-memory repair the loaders do, not the ones the pilot hit.**  the Dragon Isles
    pilot never tripped `unit_flags3`, but the six later maps did: `ObjectMgr.cpp:2431` masks
    `unit_flags3` with `UNIT_FLAG3_ALLOWED` (0x014DE0B6) and `LoadCreatureAddons` zeroes
    `standState >= 10`, `animTier >= 5` and `sheathState >= 3` - each an ERROR line per row, found only

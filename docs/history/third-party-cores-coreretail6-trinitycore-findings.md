@@ -407,6 +407,23 @@ in `DBErrors.log`, and only the file-versus-database comparison ("the pack's own
 must still be non-zero in the DB") surfaces it — which is why claim 4 of the re-run is written that
 way.
 
+Two corrections came out of reviewing the tool against its own claims, not from a boot:
+
+* **`verify --map 2444` had become vacuous.**  The plan excludes a candidate whose entry+position our DB
+  already spawns, and since the pilot went live on 2026-10-03 that set includes the pilot's own 37 262
+  rows - so `verify` diffed 0 rows against 0 and its `diff_vs_pilot: {}` proved nothing (it was cited as
+  a regression check for the normalisations added later, which it was not).  The exclusion now counts
+  only *pre-existing* rows (`guid < PORT_GUID_MIN`): `verify --map 2444` reports 37 262 rows again and
+  still `diff_vs_pilot: {}`.
+* **The vendor bonus rule was blanket where the core is per-id.**  `npc_vendor.BonusListIDs` in the mine
+  is a `mediumtext` holding SQL `NULL`, `''` or the literal string `(NULL)`, so a "non-empty means it
+  has a bonus list" test read 77 644 ordinary rows as bonus rows, and the six-map plan dropped **24 306
+  of 28 322** vendor rows with nothing in `DBErrors` to show for it (the live zones never had such a
+  row, so the rule had never been exercised).  The core ignores a vendor row only when one of its bonus
+  lists resolves empty (`ItemBonusMgr::GetItemBonuses` = `ItemBonus.db2`'s `ParentItemBonusListID` set,
+  `ObjectMgr.cpp:9936-9942`), so the port validates the ids instead: the six maps keep **27 192** vendor
+  rows and the residual drops are ordinary reference failures.
+
 ## 4. Re-mine recipe
 
 ```bash
