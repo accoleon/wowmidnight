@@ -84,6 +84,12 @@ killed once; `docs/traps.md`). `tools/stack/runtime-relocate.sh --check|--apply|
    those are one shared working copy and concurrent writers clobber each other. Commit **before**
    `stack.sh rm`: the reap deletes the worktree, and since 2026-10-01 it keeps **no log archive** either,
    so an uncommitted slice leaves nothing at all.
+   **Inside its own worktree an evidence set is TREE-relative** — `docs/evidence/<set>/`, because the
+   worktree root *is* the tree; `trinitycore/docs/evidence/<set>/` lands a second `trinitycore/`
+   directory inside it, and a raw `*.log`/`*.png` belongs in `stacks/evidence-archive-<date>/` with a
+   `RAW-WINDOWS.md` row, never in the tree (traps `evidence-raw-window-R`, `evidence-tree-top-R`; the
+   rule is [`trinitycore/docs/evidence/README.md`](trinitycore/docs/evidence/README.md)). No landing may
+   add a top-level entry to the tree at all — its top level is upstream's plus `docs/`.
 4. **No live writes from tooling work.** Docs/tools/refactor work never touches the live stack: no
    `docker compose` against the live compose file, no writes to a live DB, no edits to applied
    migrations, and no `work.sh integrate|promote` as a side effect of another task. Stray writes are classified:
