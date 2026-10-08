@@ -650,6 +650,24 @@ Everything else — every date, measurement and trap — is the original text. E
   leaves the marker set, so the next launch acts on it.  A launch that fails anyway names the swapchain
   signature and the cure instead of reading as a login problem.
 
+- **A GM teleport out of a starting-zone leash silently reverts, and the capture you then take is the
+  OLD map (item 358, 2026-10-08).**  `.go xyz 593.956 -3581.68 0.984246 1594` issued by a level-9 Human
+  Death Knight still inside Acherus **did not leave map 609**: `GM.log` records it as
+  `Command: go xyz 593.956 -3581.68 0.984246 1594 [Player: Chana … Map: 609 (Ebon Hold) Area: 4342
+  (Acherus: The Ebon Hold) …]` and the `.gps` that followed read the same `Map: 609`, while the client
+  printed *"Until you've escaped The Lich King's grasp, you cannot leave this place!"*.  Nothing about
+  the result looks wrong: the command is accepted, the client renders an interior, and Acherus's own
+  area text reads **`Hall of Command`** — so item 358's phase-B screenshots were filed as "the map-1594
+  instance interior" and stayed misattributed for a day; what exposed it was the room text, that
+  character's Death-Knight quest log (`Report To Scourge Commander Thalanor`, `The Emblazoned
+  Runeblade`, `Into the Realm of Shadows`) and a second, unattached character's `.go`/`.gps` on the same
+  coordinate (`Rayna` → `X: 593.956 Y: -3581.68 Z: 0.9607629 Map: 1594 (The MOTHERLOLE!!) Area: 9729
+  (Platinum Sands) Zone: The MOTHERLOLE!!`).  **The oracle is the command's own `Map`, read back** — run
+  `.gps` immediately after every `.go` and never take "the command was accepted" for arrival, or use a
+  character that no leash holds.  A sibling hazard: `slice-stale-seeded-build` (observing another tree's
+  binary).  Evidence: `docs/evidence/358-motherlode-observation/EVIDENCE.md` and the CORRECTION section
+  of `docs/evidence/358-motherlode/EVIDENCE.md`.
+
 ## Bot sessions and packet noise
 
 - **Packet noise is suppressed, not absent:** bot sessions never receive packets, so code depending on
