@@ -219,7 +219,18 @@ is the default stance for a landing, and the emitter says so in its own header.
    the core's own oracle (`ItemBonusMgr::GetItemBonuses` = the `ParentItemBonusListID` set of
    `ItemBonus.db2`), because the core ignores a vendor row only when one of its bonus lists resolves
    empty (`ObjectMgr.cpp:9936-9942`) - it does not refuse a row for having one.
-9. **Mirror *every* in-memory repair the loaders do, not the ones the pilot hit.**  the Dragon Isles
+9. **`creature_text` carries raw enum sentinels the engine silently resets.**  `CreatureTextMgr`
+   (`:90-129`) resets `SoundPlayType >= SoundKitPlayType::Max` (2), `TextRange > TEXT_RANGE_PERSONAL` (5),
+   `Type >= MAX_CHAT_MSG_TYPE` (0x45) and a `Language` the `Languages` store does not have, and *keeps*
+   the row - so a port that copies the raw TDB values produces 1 052 ERROR lines for one six-map batch
+   (457 PlayType + 584 TextRange + 11 Language).  Write the engine's own reset value.  And read those
+   columns in the row projection, or the rewrite silently never runs (it did not, the first time).
+10. **A loot group's explicit chances must total <= 101 %.**  `LootMgr.cpp:576-586` logs per group, and
+   the grouping condition is `groupid > 0 && type != Reference` (`LootTemplate::AddEntry`,
+   `LootMgr.cpp:623`): grouping every row by `(Entry, GroupId)` instead flags 88 groups in the *live* DB
+   whose log has none, while the exact condition gives 0 there and exactly the 5 groups the boot
+   complained about for the six maps (1 012 rows).
+11. **Mirror *every* in-memory repair the loaders do, not the ones the pilot hit.**  the Dragon Isles
    pilot never tripped `unit_flags3`, but the six later maps did: `ObjectMgr.cpp:2431` masks
    `unit_flags3` with `UNIT_FLAG3_ALLOWED` (0x014DE0B6) and `LoadCreatureAddons` zeroes
    `standState >= 10`, `animTier >= 5` and `sheathState >= 3` - each an ERROR line per row, found only

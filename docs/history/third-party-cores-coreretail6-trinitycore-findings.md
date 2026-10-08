@@ -424,6 +424,29 @@ Two corrections came out of reviewing the tool against its own claims, not from 
   `ObjectMgr.cpp:9936-9942`), so the port validates the ids instead: the six maps keep **27 192** vendor
   rows and the residual drops are ordinary reference failures.
 
+#### The six maps' entry content, and two more repairs the boot taught (2026-10-08)
+
+With the spawn packs live, `entries --maps 1642,1643,1220,1116,2222,870` produces the six maps' own
+entry-level package: **557 506** loot, **27 192** vendor, **5 373** queststarter and **10 110**
+`creature_text` rows plus the template flags (file 08, 38.9 MB, 601 193 statements' worth of rows).
+Two more rounds of the same lesson - the engine repairs in memory and the port must write what it
+writes - came out of its two acceptance runs:
+
+* **raw enum sentinels in `creature_text`.**  The mine's rows carry `SoundPlayType = 255` and
+  `TextRange = 255` (and eleven `Language` ids that are not in `Languages.db2`); `CreatureTextMgr`
+  (`:90-129`) resets each and *keeps* the row, so the first emission produced 1 057 ERROR lines
+  (457 PlayType + 584 TextRange + 11 Language + 5 loot).  The port now writes the engine's own reset
+  value - and reads those columns in its projection, which the first fix forgot to do, so the rewrite
+  silently never ran until the file-level check caught it.
+* **a loot group's explicit chances must total <= 101 %.**  `LootGroup::Verify` (`LootMgr.cpp:576-586`)
+  logs per group, and a group only exists when `groupid > 0 && type != Reference`
+  (`LootTemplate::AddEntry`, `:623`).  Grouping every row by `(Entry, GroupId)` instead flags 88 groups
+  in the *live* DB whose log has none; the exact condition gives 0 there and exactly the 5 groups the
+  six maps tripped (1 012 rows), which the port now drops rather than emit.
+
+The re-run is clean: 3 514 DBErrors lines, 611 shapes, **0 attributable** to file 08 - and the diff
+against the previous run's census removes exactly the 1 057 lines and adds none.  Both files are live.
+
 ## 4. Re-mine recipe
 
 ```bash

@@ -71,6 +71,8 @@ CUSTOM_GUID_MIN = 99_000_000
 MINE_GUID_MIN = 100_000_000
 # SMART_EVENT_LINK (SmartScriptMgr.h:164) - the only `event_type` a `link` may name
 SMART_EVENT_LINK = 61
+# MAX_CHAT_MSG_TYPE (SharedDefines.h:6546) - ChatMsgType's enum end, the bound CreatureTextMgr checks
+MAX_CHAT_MSG_TYPE = 0x45
 # UNIT_FLAG_ALLOWED / UNIT_FLAG2_ALLOWED / UNIT_FLAG3_ALLOWED (Entities/Unit/UnitDefines.h)
 UNIT_FLAG_ALLOWED = 0x2002340
 UNIT_FLAG2_ALLOWED = 0x4034823
@@ -701,21 +703,26 @@ ENTRY_TABLES = [
 # the columns each validator reads (never the free-text ones: a TSV fetch of a `mediumtext` with an
 # embedded tab or newline splits into extra fields).  `has_bonus` is an expression, not a column.
 ENTRY_SELECT = {
-    "creature_loot_template": "`Entry`, `ItemType`, `Item`, `Chance`, `GroupId`, `MinCount`, `MaxCount`",
+    "creature_loot_template": ("`Entry`, `ItemType`, `Item`, `Chance`, `GroupId`, `MinCount`, `MaxCount`,"
+                               " `QuestRequired`"),
     # the mine's dump writes the *literal* string '(NULL)' for an absent bonus list, so the test is
     # "does the value contain a digit", not "is it non-empty"
     "npc_vendor": ("`entry`, `item`, `type`, `ExtendedCost`, `PlayerConditionID`, `maxcount`,"
                    " `incrtime`, IFNULL(`BonusListIDs`, '') AS `bonus_ids`,"
                    " IF(IFNULL(`BonusListIDs`, '') REGEXP '[0-9]', 1, 0) AS `has_bonus`"),
     "creature_queststarter": "`id`, `quest`, `VerifiedBuild`",
-    "creature_text": ("`CreatureID`, `GroupID`, `ID`, `Emote`, `Sound`, `BroadcastTextId`"),
+    # the raw enum columns the engine resets are read too (`CreatureTextMgr.cpp:90-129`)
+    "creature_text": ("`CreatureID`, `GroupID`, `ID`, `Emote`, `Sound`, `BroadcastTextId`, `Type`,"
+                      " `Language`, `SoundPlayType`, `TextRange`"),
 }
 ENTRY_SELECT_COLS = {
-    "creature_loot_template": ["Entry", "ItemType", "Item", "Chance", "GroupId", "MinCount", "MaxCount"],
+    "creature_loot_template": ["Entry", "ItemType", "Item", "Chance", "GroupId", "MinCount", "MaxCount",
+                               "QuestRequired"],
     "npc_vendor": ["entry", "item", "type", "ExtendedCost", "PlayerConditionID", "maxcount",
                    "incrtime", "bonus_ids", "has_bonus"],
     "creature_queststarter": ["id", "quest", "VerifiedBuild"],
-    "creature_text": ["CreatureID", "GroupID", "ID", "Emote", "Sound", "BroadcastTextId"],
+    "creature_text": ["CreatureID", "GroupID", "ID", "Emote", "Sound", "BroadcastTextId", "Type",
+                      "Language", "SoundPlayType", "TextRange"],
 }
 SAI_STAGE = "_ent_sai"
 
@@ -832,6 +839,7 @@ class EntryPort:
         refs["currency"] = _db2_ids("CurrencyTypes") | self._hotfix_ids("currency_types")
         refs["extendedcost"] = _db2_ids("ItemExtendedCost") | self._hotfix_ids("item_extended_cost")
         refs["bonus"] = _db2_ids("ItemBonus", "ParentItemBonusListID") | self._hotfix_ids("item_bonus")
+        refs["language"] = _db2_ids("Languages") | self._hotfix_ids("languages")
         refs["playercondition"] = _db2_ids("PlayerCondition") | self._hotfix_ids("player_condition")
         refs["emote"] = _db2_ids("Emotes") | self._hotfix_ids("emotes")
         refs["sound"] = _db2_ids("SoundKit") | self._hotfix_ids("sound_kit")
@@ -993,6 +1001,29 @@ class EntryPort:
                 seen[key] = vb
                 kept.append(key)
                 kept_mine.append(tuple(row[c] for c in self.mine_pk[table]))
+            if table == "creature_loot_template":
+                # `LootTemplate::LootGroup::Verify` logs when a group's explicit chances exceed 101%
+                # (`RawTotalChance` = the non-quest-required rows only); the core keeps the rows, so a
+                # port that wants no DBErrors line cannot emit such a group.
+                keyed = {tuple(r[k] for k in keys): r for r in rows}
+                totals: dict[tuple, float] = {}
+                for k in kept:
+                    r = keyed[k]
+                    # `LootTemplate::AddEntry` (LootMgr.cpp:623) puts a row in a LootGroup only when
+                    # `groupid > 0 && type != Reference`; everything else lives in `Entries` and is
+                    # never seen by `LootGroup::Verify`.  Measured against the live DB: this condition
+                    # gives 0 groups (its log has 0 such lines) where the naive one gave 88.
+                    if (int(r.get("QuestRequired") or 0) == 0 and int(r.get("GroupId") or 0) > 0
+                            and int(r.get("ItemType") or 0) != 1):
+                        g = (r["Entry"], r["GroupId"])
+                        totals[g] = totals.get(g, 0.0) + float(r["Chance"] or 0)
+                over = {g for g, c in totals.items() if c > 101.0}
+                if over:
+                    bad = {i for i, k in enumerate(kept)
+                           if (keyed[k]["Entry"], keyed[k]["GroupId"]) in over}
+                    dropped["loot_group_over_100"] = len(bad)
+                    kept = [k for i, k in enumerate(kept) if i not in bad]
+                    kept_mine = [k for i, k in enumerate(kept_mine) if i not in bad]
             self.kept_keys[table] = kept
             self.kept_mine_keys[table] = kept_mine
             tables[table] = {"mine_rows": len(rows), "keys_we_lack": len(kept), "dropped": dropped}
@@ -1063,6 +1094,19 @@ class EntryPort:
                     self.text_rewrite[tuple(row[k] for k in ("CreatureID", "GroupID", "ID"))] = \
                         self.text_rewrite.get(tuple(row[k] for k in ("CreatureID", "GroupID", "ID")),
                                               {}) | {col: 0}
+                    self.text_drops[why] = self.text_drops.get(why, 0) + 1
+                    row[col] = "0"
+            # The TDB also carries raw sentinels in three enum columns; the engine resets each to the
+            # first enum value and *keeps* the row (`CreatureTextMgr.cpp:90-129`), so the port writes the
+            # reset value rather than dropping the text.
+            for col, why, bad in (("SoundPlayType", "text_playtype_zeroed", lambda v: v >= 2),
+                                  ("TextRange", "text_range_zeroed", lambda v: v > 5),
+                                  ("Type", "text_type_zeroed", lambda v: v >= MAX_CHAT_MSG_TYPE),
+                                  ("Language", "text_language_zeroed",
+                                   lambda v: v != 0 and v not in refs["language"])):
+                if int(row.get(col) or 0) and bad(int(row[col])):
+                    key = tuple(row[k] for k in ("CreatureID", "GroupID", "ID"))
+                    self.text_rewrite[key] = self.text_rewrite.get(key, {}) | {col: 0}
                     self.text_drops[why] = self.text_drops.get(why, 0) + 1
                     row[col] = "0"
             return True, ""
