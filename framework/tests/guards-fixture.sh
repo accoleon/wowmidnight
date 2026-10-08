@@ -155,6 +155,34 @@ check "targets exit 1 when blocked" "$rc" "1"
 check "targets prints nothing when blocked" "$out" ""
 git -C "$ROOT" checkout -q -- configs/worldserver.conf
 
+echo "--- 8b. a raw window in docs/evidence refuses; the conclusion alone does not ---"
+# `trinitycore/docs/evidence/README.md` (item 302, and the 72 747-line 0255/0256 add-then-remove the rule
+# was written for): a landing keeps the conclusion, the recipe and the curated excerpts and ARCHIVES the
+# window. These two branches are the two halves of that rule - a `*.png` refuses, an `EVIDENCE.md` plus a
+# `RAW-WINDOWS.md` citing the archived copy does not - and both are deleted again so the later sections
+# keep their own branch sets.
+(cd trinitycore && git checkout -q -b slice/rawwindow bots \
+  && mkdir -p docs/evidence/set-a \
+  && printf 'PNG bytes\n' > docs/evidence/set-a/shot.png \
+  && printf '# the finding\n' > docs/evidence/set-a/EVIDENCE.md \
+  && git add -A && git commit -qm "evidence: set-a finding" \
+  && git checkout -q -b slice/conclusion-only bots \
+  && mkdir -p docs/evidence/set-b \
+  && printf '# the finding\n' > docs/evidence/set-b/EVIDENCE.md \
+  && printf '| window | archive path | md5 |\n' > docs/evidence/set-b/RAW-WINDOWS.md \
+  && git add -A && git commit -qm "evidence: set-b conclusion + manifest" \
+  && git checkout -q bots)
+g integration --root "$ROOT" --check --branches slice/rawwindow --json > "$FIX/out.json"; rc=$?
+check "check exit 1 on a raw window" "$rc" "1"
+has "the raw-window blocker names the window" "docs/evidence/set-a/shot.png"
+has "the raw-window blocker names the remedy" "evidence-archive"
+out="$(g integration --root "$ROOT" --targets --branches slice/rawwindow 2>/dev/null)"; rc=$?
+check "--targets exits 1 on a raw window" "$rc" "1"
+check "--targets prints nothing for a refused branch" "$out" ""
+g integration --root "$ROOT" --check --branches slice/conclusion-only --json > "$FIX/out.json"; rc=$?
+check "check exit 0 for a conclusion + manifest and no window" "$rc" "0"
+(cd trinitycore && git branch -qD slice/rawwindow slice/conclusion-only)
+
 echo "--- 9. upstream moved: behind refuses; --rebase is the distinct real check ---"
 (cd trinitycore && git checkout -q origin/master && printf 'up\n' > up.txt && git add -A && git commit -qm "upstream moves" && git checkout -q bots)
 g check --root "$ROOT" --json > "$FIX/out.json"; rc=$?
@@ -173,7 +201,7 @@ check "--rebase reports a conflicting move" "$(gz rebase)" "false"
 
 echo "--- 10. pure decisions (the fixture-testable half) ---"
 "$BUN" --input-type=module -e '
-import { classifyStrays, confScanVerdict, stackRowsFrom, worktreesFrom, cherriesFrom, stackTableSuspect } from "'"$GUARDS"'";
+import { classifyStrays, confScanVerdict, stackRowsFrom, worktreesFrom, cherriesFrom, stackTableSuspect, isRawWindow } from "'"$GUARDS"'";
 const assert = (c, m) => { if (!c) { console.error("FAIL " + m); process.exit(1); } };
 const s = classifyStrays([" M configs/worldserver.conf", "?? notes.md", " M framework/bots.bundle", " M local_sql_fixes/world/x.sql", " M local_sql_fixes/auth/y.sql", "?? stacks/active/s/tree/x"], { bundle: "framework/bots.bundle" });
 assert(s.length === 5, "stacks/ active scratch is filtered, got " + s.length);
@@ -190,6 +218,8 @@ assert(ch.rows === 2 && ch.subjects.join() === "subject one", "cherries");
 assert(!stackTableSuspect("SLICE BRANCH STATE BOTS AGE CLIENT\ns slice/x running 1 2h -\n"), "the expected stack table is not suspect");
 assert(stackTableSuspect("SLICE STATE BRANCH\nalive running slice/x\n"), "a moved STATE column is suspect");
 assert(!stackTableSuspect(""), "no output is not suspect");
+assert(isRawWindow("docs/evidence/set-a/shot.png") && isRawWindow("docs/evidence/a/deep/x.LOG") && isRawWindow("docs/evidence/a/b.zip"), "a window is any heavy artifact under docs/evidence");
+assert(!isRawWindow("docs/evidence/a/EVIDENCE.md") && !isRawWindow("docs/evidence/a/recipe.sh") && !isRawWindow("docs/evidence/a/keys.txt") && !isRawWindow("trinitycore/docs/evidence/a/shot.png"), "prose, recipes and the tree prefix are not windows");
 console.log("pure decisions OK");
 ' && ok "pure decisions" || bad "pure decisions"
 

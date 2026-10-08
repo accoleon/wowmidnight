@@ -285,6 +285,20 @@ export function classifyStrays(porcelainLines, cfg = DEFAULTS) {
     .filter((s) => !(s.path.startsWith("stacks/") && s.code.trim() === "??"));
 }
 
+/// A raw window is a heavy artifact, not evidence prose. `trinitycore/docs/evidence/README.md` states the
+/// rule this predicate enforces: a landing keeps the `EVIDENCE.md`, the recipe and the curated key-line
+/// excerpts (each roughly 10 KB or smaller) and archives the `*.log`/`*.png` outside git, citing the copy
+/// by path + md5. The cost of leaving it unenforced was measured twice - the retired 0255/0256 pair
+/// committed **72 747 lines** of `*.log` into `docs/evidence/` and deleted them again
+/// (`docs/history/framework-log.md`, 2026-09-30), and the corpus that predates the rule still carried
+/// 226 windows / 183 MB on 2026-10-08, in a tree every clone and every build context pays for.
+const RAW_WINDOW = /\.(png|jpe?g|gif|log|log\.full|zip|gz|mp4|webm|pdf)$/i;
+
+/** Is `path` (relative to the tree's own root) a raw window an evidence landing must archive instead? */
+export function isRawWindow(path) {
+  return path.startsWith("docs/evidence/") && RAW_WINDOW.test(path);
+}
+
 /** `./stack.sh list` output -> the slice rows it printed. */
 export function stackRowsFrom(out) {
   const rows = [];
@@ -639,6 +653,25 @@ function cherryPickBlocker(tree, cfg, why) {
   return `${cfg.tree}/ has a cherry-pick in progress (CHERRY_PICK_HEAD ${tree.cherryPick.slice(0, 12)}) - the tree is not a commit (${why}): finish it with \`git -C ${cfg.tree} cherry-pick --continue\` or throw it away with \`git -C ${cfg.tree} cherry-pick --abort\`, then retry`;
 }
 
+/**
+ * Attach the raw windows each replay TARGET would ADD, for `integrationGuards` to refuse. Only the
+ * targets: `git diff` across a branch cut before a rebase of `bots` walks that whole old lineage (the
+ * 351 commits, `sql/old` deletion included, that make `git cherry` cost 25 s), and the guard can only
+ * ever apply to what is about to be replayed. Everything after this is pure, so the fixture drives
+ * `integrationGuards` with a hand-built `rawWindows` list instead.
+ */
+export function annotateRawWindows(runner, targets, cfg = runner.cfg) {
+  for (const t of targets) {
+    const base = runner.gitc(["merge-base", cfg.branch, t.name]).out.trim();
+    t.rawWindows = base
+      ? lines(
+          runner.gitc(["diff", "--name-only", "--diff-filter=A", `${base}..${t.name}`, "--", "docs/evidence"]).out,
+        ).filter(isRawWindow)
+      : [];
+  }
+  return targets;
+}
+
 /** Every reason integrating now would be wrong, loudest first. `targets` = the branches to replay. */
 export function integrationGuards(d, targets, cfg = DEFAULTS) {
   const blockers = [];
@@ -695,6 +728,15 @@ export function integrationGuards(d, targets, cfg = DEFAULTS) {
       // may be wanted later), but the record has to say the item chose to leave it out.
       warnings.push(
         `${s.name} is a hold/* branch (${s.why}) - an explicit name replays it anyway, so make the commit say why the item that owns it is getting the patch after all`,
+      );
+
+    // Independent of the state above: an in-flight or stale branch can also carry a window, and the
+    // window is the part that cannot be taken back once it is in `bots`' history.
+    if (s.rawWindows?.length)
+      blockers.push(
+        `${s.name} would commit ${s.rawWindows.length} raw window(s) into ${cfg.tree}/docs/evidence/ (${s.rawWindows
+          .slice(0, 3)
+          .join(", ")}${s.rawWindows.length > 3 ? ", …" : ""}) - the tree keeps the conclusion, the recipe and the curated excerpts, never the window: move each one to \`stacks/evidence-archive-<date>/docs/evidence/<set>/\`, leave the set a RAW-WINDOWS.md citing path + md5, and land the conclusion (\`${cfg.tree}/docs/evidence/README.md\`)`,
       );
   }
 
@@ -1648,6 +1690,9 @@ async function main(argv) {
     }
     const d = gathered.snapshot;
     const { targets, unknown } = resolveTargets(d, opts.branches);
+    // What the replay would ADD, read from the targets' own range - the last piece `integrationGuards`
+    // needs and the only one that costs a git call, so it is asked only about what would be replayed.
+    annotateRawWindows(runner, targets);
     // The per-branch refusals (dirty worktree, in-flight, already integrated) apply to the RESOLVED
     // TARGETS in every mode, including `--targets` - that is the gate `work.sh integrate` runs before it
     // cherry-picks, so passing an empty list here would leave the documented CHERRY_PICK_HEAD trap open
@@ -1822,4 +1867,4 @@ if (invokedAsProgram()) {
   process.exitCode = await main(process.argv.slice(2));
 }
 
-export default { main, DEFAULTS, frameworkCheck, integrationSnapshot, pruneSnapshot, promotionSnapshot, integrationGuards, promotionGuards, renderIntegration, renderPrune, renderPromotion, renderFrameworkCheck };
+export default { main, DEFAULTS, frameworkCheck, integrationSnapshot, pruneSnapshot, promotionSnapshot, integrationGuards, promotionGuards, renderIntegration, renderPrune, renderPromotion, renderFrameworkCheck, isRawWindow, annotateRawWindows };

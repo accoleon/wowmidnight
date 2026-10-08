@@ -81,6 +81,7 @@ BUN_ALL=(
     .omp/hooks/tests/noise-guard.ts
     .omp/hooks/tests/stack-reaper.ts
     .omp/hooks/tests/wt-reaper.ts
+    .omp/hooks/tests/slice-hygiene.ts
     .omp/extensions/tests/roadmap.ts
     tools/traps/tests/registry.mjs
 )
