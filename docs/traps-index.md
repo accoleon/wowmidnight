@@ -8,7 +8,7 @@ signal to guard and stays prose (`advisory`), and which is kept only for the rec
 Query it with `tools/traps/traps list|search|show <id>|vocab` (or the `wow_traps` device);
 `show` slices one record's narrative section out of `traps.md`, so the narrative is read on demand.
 
-68 records: 15 guard, 4 obsolete, 29 advisory, 20 enforced.
+69 records: 15 guard, 5 obsolete, 29 advisory, 20 enforced.
 
 | trap | section | enforcement | guard | test |
 |---|---|---|---|---|
@@ -71,7 +71,7 @@ Query it with `tools/traps/traps list|search|show <id>|vocab` (or the `wow_traps
 | `pch-blast-radius` | Image builds, recreate and rebuild cost | advisory | — | — |
 | `cpp-comments-stale-paths` | Packaging and retired path vocabulary | advisory | — | — |
 | `characters-row-snapshot` | Reading server state, logs and character rows | advisory | — | — |
-| `dberrors-cumulative` | Reading server state, logs and character rows | advisory | — | — |
+| `dberrors-one-boot` | Reading server state, logs and character rows | advisory | — | — |
 | `stack-db-no-schema-no-machine-output` | Reading server state, logs and character rows | advisory | — | — |
 | `migration-retirement-home` | SQL migration ids, streams and re-apply rules | advisory | — | — |
 | `stub-maxbuffer` | Tool authoring in .omp and stub hosts | advisory | — | — |
@@ -80,3 +80,4 @@ Query it with `tools/traps/traps list|search|show <id>|vocab` (or the `wow_traps
 | `classcodex-drafter-archived` | Bot rotation ladders and the dungeon finder | obsolete | — | — |
 | `native-dsl-importer-archived` | Bot rotation ladders and the dungeon finder | obsolete | — | — |
 | `source-directory-mirror` | Obsolete SourceDirectory mirror | obsolete | — | — |
+| `dberrors-cumulative` | Reading server state, logs and character rows | obsolete | — | — |

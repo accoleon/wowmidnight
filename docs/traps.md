@@ -183,7 +183,7 @@ Everything else — every date, measurement and trap — is the original text. E
 
 ## Reading server state, logs and character rows
 
-- **`logs/worldserver/DBErrors.log` accumulates across boots**, so a count taken from it is cumulative unless the parse is cut at the last startup banner. For a *current* verdict, either parse only the newest boot's block or query the DB directly - and when the question is "which dungeons are still locked out", the loader's own line in the *newest* boot is the authority, not the file's total.
+- **`logs/worldserver/DBErrors.log` holds exactly one boot.** `Appender.DBErrors` is mode `w` with no backup flag (`configs/worldserver.conf:4131`), so `AppenderFile::OpenFile` calls `fopen(..., "w")` at every worldserver start and truncates it (`src/common/Logging/AppenderFile.cpp:61,115`) - a count taken from it is a count **for that boot**, not a cumulative one. A 10 MiB mid-run rotation renames the part written so far to `DBErrors.log.<stamp>` and reopens fresh (`AppenderFile.cpp:89-90`), so only a whole long run spans the rotations. And a `sql.sql` line is written to **this** file, not `Server.log` (`Logger.sql.sql=2,DBErrors SqlDetail`, `configs/worldserver.conf:4166`; the appender's level 5 keeps just its errors), so a `wow_stack op=logs what=worldserver` count of 0 for a `sql.sql` pattern is expected and proves only that `Server.log` does not carry it - when the question is "which dungeons are still locked out", the loader's own line in the newest boot is the authority.
 
 - **A `characters` row is a snapshot, not live state.** TrinityCore writes it at specific points: the
   periodic save (`Player::Update` → `SaveToDB()`, `Player.cpp:1035`; interval `PlayerSaveInterval`,
