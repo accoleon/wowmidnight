@@ -292,9 +292,18 @@ export function classifyStrays(porcelainLines, cfg = DEFAULTS) {
 /// committed **72 747 lines** of `*.log` into `docs/evidence/` and deleted them again
 /// (`docs/history/framework-log.md`, 2026-09-30), and the corpus that predates the rule still carried
 /// 226 windows / 183 MB on 2026-10-08, in a tree every clone and every build context pays for.
+/// Scope, by decision (item 372, 2026-10-08): the rule is the TREE's, because the tree is a fork with an
+/// upstream and every clone/build context pays for its bytes. The OUTER repo has no upstream and nothing
+/// clones it for its bytes, so its `docs/evidence/` may commit raw windows on purpose and this predicate
+/// must never grow to cover it - `docs/evidence/README.md` (outer) states the same thing for a reader.
 const RAW_WINDOW = /\.(png|jpe?g|gif|log|log\.full|zip|gz|mp4|webm|pdf)$/i;
 
-/** Is `path` (relative to the tree's own root) a raw window an evidence landing must archive instead? */
+/**
+ * Is `path` (relative to the TREE's own root) a raw window an evidence landing must archive instead?
+ * The tree-relative prefix is load-bearing: `annotateRawWindows` feeds this only the tree's own diff, and
+ * the outer repo's `docs/evidence/` is deliberately exempt (item 372) - a `trinitycore/docs/evidence/...`
+ * path handed to this returns false.
+ */
 export function isRawWindow(path) {
   return path.startsWith("docs/evidence/") && RAW_WINDOW.test(path);
 }

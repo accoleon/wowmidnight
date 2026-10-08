@@ -18,6 +18,7 @@ detail lives. The long-form version it replaced is verbatim in
 |the roadmap master, its vocabulary and the one `roadmap` CLI|[`docs/roadmap-format.md`](docs/roadmap-format.md), `roadmap/items.sqlite` (tool-only), `tools/roadmap/`|
 | how a decision was reached — narrative, measurements, verbatim answers | [`docs/history/`](docs/history/) |
 | build/run/verify, GM console | [`docs/operations.md`](docs/operations.md) |
+| the root repo's evidence sets, and why the raw-window rule is the tree's only | [`docs/evidence/README.md`](docs/evidence/README.md) |
 | the decision-digest format (user preference) | [`docs/decision-digest.md`](docs/decision-digest.md) |
 |traps, by subsystem|`wow_traps` (`show <id>` = one trap + its section; `list`/`search`/`vocab`) over `tools/traps/registry.jsonl`; the narrative is [`docs/traps.md`](docs/traps.md), enforcement in [`docs/traps-index.md`](docs/traps-index.md), the guards run with `./check.sh`|
 |bot config (`Bot.*` options)|`wow_bot_config show <Key>` (the key's comment block + value) / `where <Key>` (C++ read sites), over `configs/bots.d/bots.conf` — the conf is the reference, not a table in a skill|
