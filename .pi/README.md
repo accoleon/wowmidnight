@@ -22,6 +22,7 @@ answer.
 | `extensions/lib/observe.ts` | the pty console idiom + whole-file log scan, shared by `wow_stack`/`wow_live` |
 | `extensions/lib/subagent_guard.ts` | refuses the live-surface routes inside a subagent |
 | `extensions/task/` | the `task` delegation (single/parallel/chain), from pi's subagent example |
+| `extensions/task/supervisor.ts` | the subprocess supervisor: TERM->KILL on actual exit, POSIX process-group kill, per-child timeout/cancel/spawn failures |
 | `agents/wow_slice.md` | the slice agent: owns `stacks/active/<slice>/` and nothing else |
 | `agents/wow_tooling.md` | source-only implementer pinned to `deepseek/deepseek-flash`, low thinking; requires an assigned isolated root-tooling worktree |
 | `extensions/tests/` | bun selftests, wired into `./check.sh` (both tiers) |
@@ -40,8 +41,22 @@ policy: the two tools that replaced ~15% of main-session bash load eagerly, the 
 own system prompt, model/thinking level and `--tools` allowlist. Project agents load from
 `.pi/agents/`; the one here is `wow_slice`. The child is marked `WOW_SUBAGENT=<agent>`, which
 `lib/subagent_guard.ts` reads to refuse `wow_live console` (and any future integration/promotion
-route) from inside a slice. A child that exceeds the runtime cap (default 50 min, the omp
-`task.maxRuntimeMs` policy) is killed rather than left to wedge the next caller.
+route) from inside a slice.
+
+A child that exceeds the runtime cap (default 50 min, the omp `task.maxRuntimeMs` policy) is
+terminated by `task/supervisor.ts`: a group `SIGTERM`, then a `SIGKILL` after a 5 s grace only if the
+process has **actually exited** (never `proc.killed`, which flips on signal send). On POSIX the child
+is spawned detached, so the group kill reaches same-group descendants (a wrapper script, a `tail -f`)
+even after the leader exits; a descendant that deliberately escapes the group (`setsid`/`detached`)
+is not sandboxed. On Windows there are no process groups here, so only the direct child is signalled
+and a detached descendant can outlive it.
+
+Timeout, cancellation and spawn failure are **per-child `SingleResult` failures**, not thrown errors:
+a parallel batch still reports every successful sibling (`isError` is true if any child failed) and a
+chain stops at the failed step. Unknown agents and invalid request shapes are errors too. Partial
+output/usage accumulated before a kill is preserved in the result. The offline supervisor behaviour
+(TERM-ignoring child and descendant, leader-exit, aborts, malformed JSONL, mixed batches) is pinned in
+`.pi/extensions/tests/task.ts` against a fake child executable — no model or live stack.
 
 Differences from the omp agent to keep in mind:
 

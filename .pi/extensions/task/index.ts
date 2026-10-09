@@ -16,7 +16,6 @@
  * Supports single, parallel and chain modes; JSON mode captures the child's structured output.
  */
 
-import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -33,6 +32,7 @@ import {
 import { Container, Markdown, Spacer, Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { type AgentConfig, type AgentScope, discoverAgents } from "./agents.ts";
+import { superviseProcess } from "./supervisor.ts";
 
 const MAX_PARALLEL_TASKS = 8;
 const MAX_CONCURRENCY = 4;
@@ -253,7 +253,7 @@ async function writePromptToTempFile(agentName: string, prompt: string): Promise
 	return { dir: tmpDir, filePath };
 }
 
-function getPiInvocation(args: string[]): { command: string; args: string[] } {
+export function getPiInvocation(args: string[]): { command: string; args: string[] } {
 	const currentScript = process.argv[1];
 	const isBunVirtualScript = currentScript?.startsWith("/$bunfs/root/");
 	if (currentScript && !isBunVirtualScript && fs.existsSync(currentScript)) {
@@ -267,6 +267,36 @@ function getPiInvocation(args: string[]): { command: string; args: string[] } {
 	}
 
 	return { command: "pi", args };
+}
+
+type PiInvocation = { command: string; args: string[] };
+type InvocationFactory = (args: string[]) => PiInvocation;
+
+let invocationFactory: InvocationFactory = getPiInvocation;
+
+/**
+ * Narrow test seam (roadmap 379): replace the `pi` child invocation so the offline suite can drive
+ * the registered `task` tool against fake executables with no model or API call. Call with no
+ * argument to restore the real `getPiInvocation`.
+ */
+export function __setTaskInvocationFactory(factory?: InvocationFactory): void {
+	invocationFactory = factory ?? getPiInvocation;
+}
+
+/**
+ * Narrow test seam (roadmap 379): short grace/kill-wait/poll timings for the offline supervisor
+ * suite. Production passes nothing, so `superviseProcess` keeps its 5 s SIGTERM->SIGKILL grace.
+ */
+export interface TaskTestTimings {
+	graceMs?: number;
+	killWaitMs?: number;
+	pollMs?: number;
+}
+
+let testTimings: TaskTestTimings = {};
+
+export function __setTaskTestTimings(timings?: TaskTestTimings): void {
+	testTimings = timings ?? {};
 }
 
 type OnUpdateCallback = (partial: AgentToolResult<SubagentDetails>) => void;
@@ -345,104 +375,92 @@ async function runSingleAgent(
 		}
 
 		args.push(`Task: ${task}`);
-		let wasAborted = false;
-		let timedOut = false;
+		let buffer = "";
 
-		const exitCode = await new Promise<number>((resolve) => {
-			const invocation = getPiInvocation(args);
-			const proc = spawn(invocation.command, invocation.args, {
-				cwd: cwd ?? defaultCwd,
-				shell: false,
-				stdio: ["ignore", "pipe", "pipe"],
-				// The subagent guard (`.pi/extensions/lib/subagent_guard.ts`) reads this: a child pi
-				// process marked with its agent name refuses the live-surface routes (wow_live console,
-				// integration/promotion) that belong to the main session.
-				env: { ...process.env, WOW_SUBAGENT: agent.name },
-			});
-			let buffer = "";
+		const processLine = (line: string) => {
+			if (!line.trim()) return;
+			let event: any;
+			try {
+				event = JSON.parse(line);
+			} catch {
+				return;
+			}
 
-			const processLine = (line: string) => {
-				if (!line.trim()) return;
-				let event: any;
-				try {
-					event = JSON.parse(line);
-				} catch {
-					return;
-				}
+			if (event.type === "message_end" && event.message) {
+				const msg = event.message as Message;
+				currentResult.messages.push(msg);
 
-				if (event.type === "message_end" && event.message) {
-					const msg = event.message as Message;
-					currentResult.messages.push(msg);
-
-					if (msg.role === "assistant") {
-						currentResult.usage.turns++;
-						const usage = msg.usage;
-						if (usage) {
-							currentResult.usage.input += usage.input || 0;
-							currentResult.usage.output += usage.output || 0;
-							currentResult.usage.cacheRead += usage.cacheRead || 0;
-							currentResult.usage.cacheWrite += usage.cacheWrite || 0;
-							currentResult.usage.cost += usage.cost?.total || 0;
-							currentResult.usage.contextTokens = usage.totalTokens || 0;
-						}
-						if (!currentResult.model && msg.model) currentResult.model = msg.model;
-						if (msg.stopReason) currentResult.stopReason = msg.stopReason;
-						if (msg.errorMessage) currentResult.errorMessage = msg.errorMessage;
+				if (msg.role === "assistant") {
+					currentResult.usage.turns++;
+					const usage = msg.usage;
+					if (usage) {
+						currentResult.usage.input += usage.input || 0;
+						currentResult.usage.output += usage.output || 0;
+						currentResult.usage.cacheRead += usage.cacheRead || 0;
+						currentResult.usage.cacheWrite += usage.cacheWrite || 0;
+						currentResult.usage.cost += usage.cost?.total || 0;
+						currentResult.usage.contextTokens = usage.totalTokens || 0;
 					}
-					emitUpdate();
+					if (!currentResult.model && msg.model) currentResult.model = msg.model;
+					if (msg.stopReason) currentResult.stopReason = msg.stopReason;
+					if (msg.errorMessage) currentResult.errorMessage = msg.errorMessage;
 				}
+				emitUpdate();
+			}
 
-				if (event.type === "tool_result_end" && event.message) {
-					currentResult.messages.push(event.message as Message);
-					emitUpdate();
-				}
-			};
+			if (event.type === "tool_result_end" && event.message) {
+				currentResult.messages.push(event.message as Message);
+				emitUpdate();
+			}
+		};
 
-			proc.stdout.on("data", (data) => {
-				buffer += data.toString();
+		const invocation = invocationFactory(args);
+		const supervised = await superviseProcess({
+			command: invocation.command,
+			args: invocation.args,
+			cwd: cwd ?? defaultCwd,
+			// The subagent guard (`.pi/extensions/lib/subagent_guard.ts`) reads this: a child pi
+			// process marked with its agent name refuses the live-surface routes (wow_live console,
+			// integration/promotion) that belong to the main session.
+			env: { ...process.env, WOW_SUBAGENT: agent.name },
+			timeoutMs: dispatchDefaults.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+			signal,
+			graceMs: testTimings.graceMs,
+			killWaitMs: testTimings.killWaitMs,
+			pollMs: testTimings.pollMs,
+			onStdout: (chunk) => {
+				buffer += chunk;
 				const lines = buffer.split("\n");
 				buffer = lines.pop() || "";
 				for (const line of lines) processLine(line);
-			});
-
-			proc.stderr.on("data", (data) => {
-				currentResult.stderr += data.toString();
-			});
-
-			const killProc = (reason: "abort" | "timeout") => {
-				if (reason === "abort") wasAborted = true;
-				if (reason === "timeout") timedOut = true;
-				proc.kill("SIGTERM");
-				setTimeout(() => {
-					if (!proc.killed) proc.kill("SIGKILL");
-				}, 5000);
-			};
-			// The hard runtime cap: a wedged subagent (a `tail -f`, a boot loop) is killed, not left for
-			// whoever comes next. 50 minutes by default, the omp `task.maxRuntimeMs` policy.
-			const timer = setTimeout(() => killProc("timeout"), dispatchDefaults.timeoutMs ?? DEFAULT_TIMEOUT_MS);
-			proc.on("close", () => clearTimeout(timer));
-
-			proc.on("close", (code) => {
-				if (buffer.trim()) processLine(buffer);
-				resolve(code ?? 0);
-			});
-
-			proc.on("error", () => {
-				resolve(1);
-			});
-
-			if (signal) {
-				if (signal.aborted) killProc("abort");
-				else signal.addEventListener("abort", () => killProc("abort"), { once: true });
-			}
+			},
+			onStderr: (chunk) => {
+				currentResult.stderr += chunk;
+			},
 		});
 
-		currentResult.exitCode = exitCode;
-		currentResult.timedOut = timedOut;
-		if (wasAborted) throw new Error("Subagent was aborted");
-		if (timedOut) throw new Error(
-			`Subagent ${agent.name} exceeded its ${Math.round((dispatchDefaults.timeoutMs ?? DEFAULT_TIMEOUT_MS) / 60000)}-minute runtime cap and was killed.`,
-		);
+		// The supervisor resolves only after `close`, so any trailing partial line (no final newline)
+		// is still in the buffer and must be parsed before the result is reported.
+		if (buffer.trim()) processLine(buffer);
+
+		currentResult.exitCode = supervised.exitCode;
+		currentResult.timedOut = supervised.timedOut;
+		if (supervised.aborted) {
+			currentResult.stopReason = "aborted";
+			currentResult.errorMessage = "Subagent was aborted.";
+		}
+		if (supervised.spawnError) {
+			currentResult.stopReason = "error";
+			currentResult.errorMessage = `Failed to start subagent: ${supervised.spawnError}`;
+		}
+		if (supervised.timedOut) {
+			currentResult.stopReason = "error";
+			currentResult.errorMessage = `Subagent ${agent.name} exceeded its ${Math.round(
+				(dispatchDefaults.timeoutMs ?? DEFAULT_TIMEOUT_MS) / 60000,
+			)}-minute runtime cap and was killed.`;
+		}
+		// Never throw here: a timeout/cancel/spawn failure is this child's failure only, so a parallel
+		// batch keeps its successful siblings and a chain stops at the failed step.
 		return currentResult;
 	} finally {
 		if (tmpPromptPath)
@@ -545,6 +563,7 @@ export default function (pi: ExtensionAPI) {
 						},
 					],
 					details: makeDetails("single")([]),
+					isError: true,
 				};
 			}
 
@@ -642,6 +661,7 @@ export default function (pi: ExtensionAPI) {
 							},
 						],
 						details: makeDetails("parallel")([]),
+						isError: true,
 					};
 
 				// Track all results for streaming updates
@@ -713,6 +733,7 @@ export default function (pi: ExtensionAPI) {
 						},
 					],
 					details: makeDetails("parallel")(results),
+					isError: results.some(isFailedResult),
 				};
 			}
 
@@ -748,6 +769,7 @@ export default function (pi: ExtensionAPI) {
 			return {
 				content: [{ type: "text", text: `Invalid parameters. Available agents: ${available}` }],
 				details: makeDetails("single")([]),
+				isError: true,
 			};
 		},
 
