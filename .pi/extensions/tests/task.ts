@@ -469,6 +469,64 @@ async function main(): Promise<void> {
 	}
 
 	{
+		// A TERM handler can exit before the last pipe data reaches the parent. The vanished
+		// group must not make the supervisor destroy those streams before `close`.
+		const ee = new EventEmitter();
+		const out: any = new EventEmitter();
+		const err: any = new EventEmitter();
+		const signal = new FakeSignal();
+		let exists = true;
+		let stdout = "";
+		let stderr = "";
+		const fakeProc: any = Object.assign(ee, {
+			pid: 9292, stdout: out, stderr: err, kill() { throw new Error("double signal"); },
+		});
+		const promise = superviseProcess({
+			command: "x", args: [], cwd: ROOT, env: {}, timeoutMs: 1000,
+			graceMs: 20, drainMs: 100, signal: signal as unknown as AbortSignal,
+			platform: "linux", spawnFn: (() => fakeProc) as never,
+			killFn: ((_pid: number, sig: NodeJS.Signals | 0) => {
+				if (sig === 0) { if (!exists) throw esrch(); return; }
+				if (sig === "SIGTERM") {
+					exists = false;
+					ee.emit("exit", 0, null);
+					setTimeout(() => {
+						out.emit("data", "last stdout\n");
+						err.emit("data", "last stderr\n");
+						ee.emit("close", 0, null);
+					}, 10);
+				}
+			}) as never,
+			onStdout: (s) => { stdout += s; }, onStderr: (s) => { stderr += s; },
+		});
+		signal.abort();
+		const result = await promise;
+		check("vanished TERM group drains trailing stdout/stderr through close",
+			stdout === "last stdout\n" && stderr === "last stderr\n", `${stdout}/${stderr}`);
+		check("clean TERM exit is still an aborted failure", result.aborted && result.exitCode !== 0, JSON.stringify(result));
+	}
+
+	{
+		// Node may emit an error from proc.kill rather than throwing it. Keep escalating and
+		// do not reclassify that as an immediate spawn failure.
+		const ee = new EventEmitter();
+		const signals: string[] = [];
+		const fakeProc: any = Object.assign(ee, {
+			pid: 9393, stdout: null, stderr: null,
+			kill(sig: string) { signals.push(sig); ee.emit("error", eperm()); return false; },
+		});
+		const result = await superviseProcess({
+			command: "x", args: [], cwd: ROOT, env: {}, timeoutMs: 10,
+			graceMs: 10, killWaitMs: 20, pollMs: 5,
+			platform: "linux", spawnFn: (() => fakeProc) as never,
+			killFn: (() => { throw eperm(); }) as never,
+		});
+		check("signal error events do not short-circuit group KILL escalation", signals.includes("SIGKILL"), JSON.stringify(signals));
+		check("signal error events report cleanup failure, not spawn failure",
+			!!result.terminationError && !result.spawnError && result.timedOut && result.exitCode !== 0, JSON.stringify(result));
+	}
+
+	{
 		// item 2: a denied (EPERM) group signal must not be misread as "the group vanished" — the
 		// group is treated as alive, the failure is reported, and the wait stays bounded.
 		const ee = new EventEmitter();

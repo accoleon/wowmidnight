@@ -15,11 +15,12 @@
  * This module owns the termination state machine. Process exit (`exit`) and stdio closure (`close`)
  * are tracked separately: normal completion waits for `close` so the final stdout/stderr is flushed
  * (bounded, in case a descendant inherited the pipe), while termination escalates on the actual exit
- * and always resolves within `graceMs + killWaitMs` even when a descendant holds the inherited pipe.
+ * is bounded by `graceMs + killWaitMs + drainMs` (plus polling/scheduling delay), even when a
+ * descendant holds the inherited pipe.
  *
- * The child is spawned detached on POSIX so `kill(-pid, sig)` reaches the whole group; **same-group
- * descendants are guaranteed to be killed, deliberately escaped daemons (a child that calls
- * `setsid`/`detached: true` itself) are not sandboxed**. Group liveness distinguishes ESRCH (the
+ * On cancellation/timeout the child is spawned detached on POSIX so `kill(-pid, sig)` targets the
+ * whole group, including same-group descendants after the leader exits. Deliberately escaped
+ * daemons (a child that calls `setsid`/`detached: true` itself) are not sandboxed. Group liveness distinguishes ESRCH (the
  * group is gone) from EPERM/other failures (the group still exists, or we cannot tell) and a failed
  * signal is reported in `terminationError` rather than silently swallowed. On Windows there are no
  * process groups here: only the direct child is signalled (`proc.kill`), so a detached descendant
@@ -121,6 +122,7 @@ export function superviseProcess(options: SuperviseOptions): Promise<SuperviseRe
 		let exitCode = 0;
 		let spawnError: string | undefined;
 		let terminationError: string | undefined;
+		let draining = false;
 		const timers = new Set<NodeJS.Timeout>();
 
 		const addTimer = (fn: () => void, ms: number): void => {
@@ -171,7 +173,7 @@ export function superviseProcess(options: SuperviseOptions): Promise<SuperviseRe
 			resolve({ exitCode, timedOut, aborted, spawnError, terminationError });
 		};
 
-		// The guarantee is per process group: on POSIX the leader is detached into its own group, so
+		// Process-group scope: on POSIX the leader is detached into its own group, so
 		// `-pid` reaches every same-group descendant, even after the leader itself has exited.
 		const groupAlive = (): boolean => {
 			if (!proc || !proc.pid) return !processExited;
@@ -213,10 +215,24 @@ export function superviseProcess(options: SuperviseOptions): Promise<SuperviseRe
 			}
 		};
 
+		// `exit` and a vanished group do not imply buffered stdout/stderr has drained. Keep the
+		// data listeners until `close`, with a single bounded drain timer for inherited pipes.
+		const drainThenFinish = (): void => {
+			if (settled) return;
+			if (streamsClosed) {
+				finish();
+				return;
+			}
+			if (!draining) {
+				draining = true;
+				addTimer(finish, drainMs);
+			}
+		};
+
 		const escalate = (): void => {
 			if (settled) return;
 			if (!groupAlive()) {
-				finish();
+				drainThenFinish();
 				return;
 			}
 			signalGroup("SIGKILL");
@@ -225,7 +241,12 @@ export function superviseProcess(options: SuperviseOptions): Promise<SuperviseRe
 				if (settled) return;
 				// SIGKILL cannot be ignored, but the group may take a moment to be reaped, and a denied
 				// kill may never land: give it a bounded window and then resolve rather than hanging.
-				if (!groupAlive() || Date.now() >= giveUpAt) {
+				if (!groupAlive()) {
+					drainThenFinish();
+					return;
+				}
+				if (Date.now() >= giveUpAt) {
+					recordTerminationError("Process/group still present after SIGKILL wait; cleanup could not be confirmed (may include zombies).");
 					finish();
 					return;
 				}
@@ -241,7 +262,7 @@ export function superviseProcess(options: SuperviseOptions): Promise<SuperviseRe
 			if (kind === "abort") aborted = true;
 			signalGroup("SIGTERM");
 			if (!groupAlive()) {
-				finish();
+				drainThenFinish();
 				return;
 			}
 			addTimer(escalate, graceMs);
@@ -256,14 +277,11 @@ export function superviseProcess(options: SuperviseOptions): Promise<SuperviseRe
 			if (terminating) {
 				// Escalation (if the same-group descendant survived) is already scheduled; otherwise
 				// the group is gone and this can settle now.
-				if (!groupAlive()) finish();
+				if (!groupAlive()) drainThenFinish();
 				return;
 			}
-			// Normal exit: hold briefly for `close` so buffered stdout/stderr is flushed, but bound the
-			// wait in case a descendant inherited the pipe and keeps `close` from ever arriving.
-			addTimer(() => {
-				if (!streamsClosed) finish();
-			}, drainMs);
+			// Normal exit: preserve buffered output, but don't hang on inherited pipes.
+			drainThenFinish();
 		};
 
 		const onClose = (code: number | null, signalName: NodeJS.Signals | null): void => {
@@ -282,6 +300,12 @@ export function superviseProcess(options: SuperviseOptions): Promise<SuperviseRe
 
 		const onError = (err: Error): void => {
 			if (settled) return;
+			// ChildProcess.kill can emit `error` for a denied signal. This is not a spawn
+			// failure and must not bypass the group's escalation/cleanup deadline.
+			if (proc?.pid) {
+				recordTerminationError(`Child process error: ${errMessage(err)}`);
+				return;
+			}
 			spawnError = err?.message || String(err);
 			if (!processExited) {
 				processExited = true;
