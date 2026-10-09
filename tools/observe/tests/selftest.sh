@@ -44,7 +44,7 @@ cp "$SRC" "$ROOT/tools/observe/observe"
 export DOCKER_LOG="$TMP/docker-args.log"
 MARKER="bin-observe381-$$"
 
-# shellcheck source=tools/tests/harness.sh
+# shellcheck source-path=SCRIPTDIR source=../../tests/harness.sh
 source "$HERE/../../tests/harness.sh"
 
 obs() { PATH="$BIN:$PATH" TMPDIR="$TMPF" "$ROOT/tools/observe/observe" "$@"; }
