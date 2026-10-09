@@ -67,6 +67,9 @@ SH_ALL=(
     tools/tests/tool-load-smoke.sh
     # The bounded model-facing output contract (roadmap 384): same vectors for the shell and TS libs.
     tools/tests/bounded-out.sh
+    # The same contract on the trinitycore image build: a stub docker's long failing log keeps the
+    # verdict/first error/tail, names a readable full log and preserves the exit code (roadmap 384).
+    tools/tests/build-bounded.sh
     # The CLI contract (roadmap 383): every named CLI resolves from root/nested/slice-tree cwd, and
     # status.sh reports a timeout honestly - offline and ~1 s, so it runs in both tiers.
     tools/tests/cli-contract.sh
@@ -113,6 +116,7 @@ SH_FAST=(
     tools/tests/arg-guard.sh
     tools/tests/tool-load-smoke.sh
     tools/tests/bounded-out.sh
+    tools/tests/build-bounded.sh
     tools/tests/cli-contract.sh
     framework/tests/guards-fixture.sh
     framework/tests/guards-drift.sh

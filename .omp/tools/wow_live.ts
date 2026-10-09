@@ -13,6 +13,7 @@
 import type { CustomToolFactory } from "@oh-my-pi/pi-coding-agent";
 
 import { runCli } from "./lib/cli.ts";
+import { boundedOut } from "../../tools/lib/bounded-out.ts";
 import { subagentName } from "./lib/subagent_guard.ts";
 
 const CLI = "tools/observe/observe";
@@ -56,7 +57,9 @@ const factory: CustomToolFactory = ((pi: Pi) => ({
       }
     }
     const r = await runCli(pi, CLI, argv, signal);
-    const shown = r.output.length > 4000 ? `${r.output.slice(0, 4000)}\n…(truncated; full text in details.output)` : r.output;
+    // The bounded contract (roadmap item 384): the human text keeps the verdict, the first error
+    // and the tail; `details.output` stays the full, authoritative text.
+    const shown = r.output ? boundedOut(CLI, r.exitCode, r.output) : "";
     return {
       content: [{ type: "text", text: shown || `(no output; exit ${r.exitCode})` }],
       details: { command: `${CLI} ${argv.join(" ")}`, exitCode: r.exitCode, ok: r.ok, timedOut: r.timedOut, output: r.output },

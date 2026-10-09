@@ -23,6 +23,8 @@ import { dirname, join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
+import { boundedOut } from "../../../tools/lib/bounded-out.ts";
+
 export type ExecResult = { code?: number; stdout?: string; stderr?: string; killed?: boolean };
 export type ExecApi = (
   file: string,
@@ -116,8 +118,9 @@ export function registerCliTool(pi: ExtensionAPI, spec: PiCliSpec): void {
         ctx.cwd,
         signal,
       );
-      const shown =
-        r.output.length > 4000 ? `${r.output.slice(0, 4000)}\n…(truncated; full text in details.output)` : r.output;
+      // The bounded contract (roadmap item 384): the human text keeps the verdict, the first error
+      // and the tail; `details.output` stays the full, authoritative text.
+      const shown = r.output ? boundedOut(spec.cli, r.exitCode, r.output) : "";
       return {
         content: [{ type: "text" as const, text: shown || `(no output; exit ${r.exitCode})` }],
         details: {

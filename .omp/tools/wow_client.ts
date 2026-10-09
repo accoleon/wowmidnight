@@ -1,5 +1,6 @@
 import type { CustomToolFactory } from "@oh-my-pi/pi-coding-agent";
 
+import { boundedOut } from "../../tools/lib/bounded-out.ts";
 import { findRepoRoot } from "./lib/cli.ts";
 
 /**
@@ -130,9 +131,9 @@ const factory: CustomToolFactory = async (pi) => {
       const output = `${run.stdout ?? ""}${run.stderr ?? ""}`.trim();
       const ok = run.code === 0;
 
-      // Bound what enters the conversation: the ops that print a lot (logs/addon dump) can be asked to
-      // be terse, and the full text is still in the tool result details for anything that needs it.
-      const shown = output.length > 4000 ? `${output.slice(0, 4000)}\n…(truncated; see details.output)` : output;
+      // Bound what enters the conversation (roadmap item 384): the verdict, the first error and the
+      // tail, with the full text still in `details.output` for anything that needs it.
+      const shown = output ? boundedOut("./client.sh", run.code ?? 0, output) : "";
       return {
         content: [{ type: "text", text: shown || `(no output; exit ${run.code})` }],
         details: {
