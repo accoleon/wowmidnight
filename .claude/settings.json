@@ -42,11 +42,8 @@
       "Bash(docker compose:*)",
       "Bash(./build-trinitycore.sh:*)",
       "Edit(/configs/**)",
-      "Write(/configs/**)",
       "Edit(/docker-compose.yml)",
-      "Write(/docker-compose.yml)",
-      "Edit(/trinitycore/**)",
-      "Write(/trinitycore/**)"
+      "Edit(/trinitycore/**)"
     ]
   },
   "hooks": {
