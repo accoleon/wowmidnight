@@ -15,6 +15,11 @@
  */
 import { clean, shq, stripMysqlNoise, topLevelAlternatives } from "../lib/observe.ts";
 import wowStack from "../wow_stack.ts";
+import wowDb2 from "../wow_db2.ts";
+import wowSql from "../wow_sql_migration.ts";
+import wowStatus from "../wow_status.ts";
+import wowTraps, { buildTrapsArgs } from "../wow_traps.ts";
+import wowClient, { discoverSurface } from "../wow_client.ts";
 
 type ExecResult = { code: number; stdout: string; stderr: string };
 type Call = { cmd: string; args: string[] };
@@ -70,6 +75,24 @@ check(
 check("topLevelAlternatives splits a|b", eq(topLevelAlternatives("a|b"), ["a", "b"]));
 check("topLevelAlternatives keeps a group intact", eq(topLevelAlternatives("(a|b)|c"), ["(a|b)", "c"]));
 check("topLevelAlternatives ignores a trivial pattern", eq(topLevelAlternatives("abc"), []));
+
+// ---- a generic factory driver (sync or async), for the other ported tools ---------------------
+async function buildExt(
+  factory: (pi: unknown) => unknown,
+  respond: (cmd: string, args: string[]) => ExecResult = () => ({ code: 0, stdout: "ok", stderr: "" }),
+): Promise<{ tool: Tool; calls: Call[] }> {
+  const calls: Call[] = [];
+  const registered: Tool[] = [];
+  const pi = {
+    registerTool: (t: Tool) => registered.push(t),
+    exec: async (cmd: string, args: string[]) => {
+      calls.push({ cmd, args });
+      return respond(cmd, args);
+    },
+  };
+  await factory(pi);
+  return { tool: registered[0], calls };
+}
 
 // ---- wow_stack: argv --------------------------------------------------------------------------
 {
@@ -196,6 +219,118 @@ check("topLevelAlternatives ignores a trivial pattern", eq(topLevelAlternatives(
   const tbad = build(() => ({ code: 1, stdout: "", stderr: "no slice 'x'" }));
   const bad = await tbad.tool.execute("10", { op: "status", slice: "x" }, sig, undefined, ctx);
   check("a non-zero exit is isError with the failing evidence", bad.isError === true && bad.content[0].text.includes("no slice 'x'"), JSON.stringify(bad.content));
+}
+
+// ---- wow_client: discovery + argv -------------------------------------------------------------
+{
+  // Discovery walks up to the nearest ancestor that answers `./client.sh --ops`.
+  const repo = CWD.replace(/\/+$/, "");
+  const tried: string[] = [];
+  const surface = await discoverSurface(
+    async (_cmd, _args, opts) => {
+      tried.push(opts?.cwd ?? "");
+      return opts?.cwd === repo
+        ? { code: 0, stdout: JSON.stringify({ ops: [{ op: "status", args: "", summary: "the state" }] }) }
+        : { code: 127, stdout: "", stderr: "no such file" };
+    },
+    `${repo}/stacks/active/347-mail/tree`,
+  );
+  check(
+    "a slice-tree cwd walks up to the repo root and still discovers the op table",
+    surface.ops?.length === 1 && tried.at(-1) === repo,
+    JSON.stringify(tried),
+  );
+
+  // The real factory, in the repo root: discovery runs for real (docker-free), argv is pinned.
+  const ops = { ops: [{ op: "run-test", args: "<name>", summary: "run a test" }] };
+  const real = await buildExt(wowClient, (cmd, args) =>
+    args.includes("--ops") ? { code: 0, stdout: JSON.stringify(ops), stderr: "" } : { code: 0, stdout: "done", stderr: "" },
+  );
+  const wc = await real.tool.execute("c1", { slice: "347-mail", op: "run-test", args: ["enters-world"] }, undefined, undefined, { cwd: CWD });
+  check(
+    "wow_client forwards [slice, op, ...args] to ./client.sh",
+    eq(real.calls.at(-1), { cmd: "./client.sh", args: ["347-mail", "run-test", "enters-world"] }) &&
+      wc.isError !== true &&
+      wc.content[0].text === "done",
+    JSON.stringify(real.calls.at(-1)),
+  );
+  const wc2 = await buildExt(wowClient, (cmd, args) =>
+    args.includes("--ops") ? { code: 0, stdout: JSON.stringify(ops), stderr: "" } : { code: 0, stdout: "", stderr: "" },
+  );
+  await wc2.tool.execute("c2", { slice: "s", op: "run-test", wait: 42 }, undefined, undefined, { cwd: CWD });
+  check("wow_client passes --wait only for launch/enter-world", !wc2.calls.at(-1)?.args.includes("--wait"), JSON.stringify(wc2.calls.at(-1)));
+}
+
+// ---- wow_db2: argv ----------------------------------------------------------------------------
+{
+  const t = await buildExt(wowDb2);
+  await t.tool.execute("d1", { command: "find", table: "ItemEffect", where: ["Effect=150"], limit: 3, json: true }, undefined, undefined, { cwd: CWD });
+  check(
+    "wow_db2 find -> CLI args in order",
+    eq(t.calls.at(-1), {
+      cmd: "dev-tools/wowdb2/bin/wowdb2",
+      args: ["find", "ItemEffect", "--where", "Effect=150", "--limit", "3", "--json"],
+    }),
+    JSON.stringify(t.calls.at(-1)),
+  );
+  const t2 = await buildExt(wowDb2);
+  await t2.tool.execute("d2", { command: "get", table: "SpellEffect", id: 7 }, undefined, undefined, { cwd: CWD });
+  check("wow_db2 get -> --id", eq(t2.calls.at(-1)?.args, ["get", "SpellEffect", "--id", "7"]), JSON.stringify(t2.calls.at(-1)));
+  const t3 = await buildExt(wowDb2);
+  await t3.tool.execute("d3", { command: "item", id: 55 }, undefined, undefined, { cwd: CWD });
+  check("wow_db2 item -> positional id", eq(t3.calls.at(-1)?.args, ["item", "55"]), JSON.stringify(t3.calls.at(-1)));
+}
+
+// ---- wow_sql_migration: argv + exit 1 is an answer -------------------------------------------
+{
+  const t = await buildExt(wowSql, (cmd, args) =>
+    args.includes("check") ? { code: 1, stdout: "BLOCKED", stderr: "" } : { code: 0, stdout: "ok", stderr: "" },
+  );
+  await t.tool.execute("s1", { command: "next", db: "world", stream: "tree", slug: "nav" }, undefined, undefined, { cwd: CWD });
+  check(
+    "wow_sql_migration next -> CLI args",
+    eq(t.calls.at(-1), {
+      cmd: "tools/sql-migration/wow-sql-migration",
+      args: ["next", "--db", "world", "--stream", "tree", "--slug", "nav"],
+    }),
+    JSON.stringify(t.calls.at(-1)),
+  );
+  const blocked = await t.tool.execute("s2", { command: "check", strict: true }, undefined, undefined, { cwd: CWD });
+  check(
+    "wow_sql_migration check exit 1 is returned, not thrown",
+    blocked.isError !== true && blocked.content[0].text === "BLOCKED",
+    JSON.stringify(blocked.content),
+  );
+  const tbad = await buildExt(wowSql, () => ({ code: 2, stdout: "", stderr: "usage" }));
+  let threw = "";
+  try {
+    await tbad.tool.execute("s3", { command: "check" }, undefined, undefined, { cwd: CWD });
+  } catch (e) {
+    threw = (e as Error).message;
+  }
+  check("wow_sql_migration exit 2 throws with the explanation", threw.includes("usage"), threw);
+}
+
+// ---- wow_traps: argv builder ------------------------------------------------------------------
+{
+  const args = buildTrapsArgs({ command: "list", status: "enforced,guard", limit: 5, fields: "id,status" });
+  check("wow_traps list -> --status/--limit/--fields", eq(args, ["list", "--status", "enforced,guard", "--limit", "5", "--fields", "id,status"]), JSON.stringify(args));
+  const show = buildTrapsArgs({ command: "show", id: "symlink-copy-H", noNarrative: true });
+  check("wow_traps show -> id + --no-narrative", eq(show, ["show", "symlink-copy-H", "--no-narrative"]), JSON.stringify(show));
+  let showed = false;
+  try {
+    buildTrapsArgs({ command: "show" });
+  } catch {
+    showed = true;
+  }
+  check("wow_traps show without id throws", showed);
+}
+
+// ---- wow_status: argv -------------------------------------------------------------------------
+{
+  const t = await buildExt(wowStatus);
+  await t.tool.execute("st1", { quick: true }, undefined, undefined, { cwd: CWD });
+  check("wow_status quick -> status.sh --quick", eq(t.calls.at(-1), { cmd: "tools/status/status.sh", args: ["--quick"] }), JSON.stringify(t.calls.at(-1)));
 }
 
 console.log(failures ? `\n${failures} check(s) failed` : "\nall checks passed");
