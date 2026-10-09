@@ -299,31 +299,42 @@ printf 'tags     : %s %s\n' "$IMAGE" "$image_repo:$SOURCE_SHORT"
 log "Verifying image identity"
 identity="$(docker run --rm --entrypoint cat "$IMAGE" /etc/wowmidnight-build-identity 2>/dev/null || true)"
 version="$(docker run --rm --entrypoint worldserver "$IMAGE" --version 2>/dev/null | head -1 || true)"
-printf '%s\n' "${identity:-<no /etc/wowmidnight-build-identity>}"
-printf 'version  : %s\n' "${version:-<worldserver --version produced nothing>}"
 
 fail=0
+ident_errors=""
 ident_mode="$(printf '%s\n' "$identity" | sed -n 's/^source-mode=//p')"
 ident_rev="$(printf '%s\n' "$identity" | sed -n 's/^revision=//p')"
-[ "$ident_mode" = "$MODE" ] || { echo "ERROR: image identity says source-mode=${ident_mode:-?}, expected $MODE" >&2; fail=1; }
-[ "$ident_rev" = "$SOURCE_REV" ] || { echo "ERROR: image identity says revision=${ident_rev:-?}, expected $SOURCE_REV" >&2; fail=1; }
+[ "$ident_mode" = "$MODE" ] || { ident_errors+="ERROR: image identity says source-mode=${ident_mode:-?}, expected $MODE"$'\n'; fail=1; }
+[ "$ident_rev" = "$SOURCE_REV" ] || { ident_errors+="ERROR: image identity says revision=${ident_rev:-?}, expected $SOURCE_REV"$'\n'; fail=1; }
 
 img_rev="$(printf '%s\n' "$version" | awk '{ print $3 }')"
 img_rev="${img_rev%+}"
 if [ -z "$img_rev" ]; then
-    echo "ERROR: worldserver --version did not report a revision" >&2
+    ident_errors+="ERROR: worldserver --version did not report a revision"$'\n'
     fail=1
 elif [ "${#img_rev}" -lt 7 ] || { [ "${img_rev:0:${#SOURCE_SHORT}}" != "$SOURCE_SHORT" ] && [ "${SOURCE_SHORT:0:${#img_rev}}" != "$img_rev" ]; }; then
-    echo "ERROR: worldserver --version reports $img_rev, the source revision is $SOURCE_SHORT" >&2
+    ident_errors+="ERROR: worldserver --version reports $img_rev, the source revision is $SOURCE_SHORT"$'\n'
     fail=1
 fi
 expected_branch=bots
 [ "$MODE" = "framework" ] || expected_branch=master
 case "$version" in
     *"($expected_branch branch)"*) ;;
-    *) echo "ERROR: worldserver --version does not report '($expected_branch branch)': $version" >&2; fail=1 ;;
+    *) ident_errors+="ERROR: worldserver --version does not report '($expected_branch branch)': $version"$'\n'; fail=1 ;;
 esac
-[ "$fail" = 0 ] && printf 'verdict  : image %s is %s source %s\n' "$IMAGE" "$MODE" "$SOURCE_SHORT"
+
+# The identity stamp can be long (a verbose build records many lines): the whole block goes through
+# the bounded contract so it stays small and its full text is one Read away. The ERROR lines and the
+# `verdict  :` line are inside the bounded view, so rc=$fail keeps the first ERROR and the tail keeps
+# the verdict; the printed identity + version text is what was previously dumped unbounded.
+{
+    printf '%s\n' "${identity:-<no /etc/wowmidnight-build-identity>}"
+    printf 'version  : %s\n' "${version:-<worldserver --version produced nothing>}"
+    printf '%s' "$ident_errors"
+    if [ "$fail" = 0 ]; then
+        printf 'verdict  : image %s is %s source %s\n' "$IMAGE" "$MODE" "$SOURCE_SHORT"
+    fi
+} | bounded_out_render "build-trinitycore-identity" "$fail"
 
 if [ "$fail" != 0 ]; then
     echo "ERROR: the built image does not match the source identity it was built from." >&2

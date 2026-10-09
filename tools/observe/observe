@@ -29,6 +29,11 @@ from plumbum import local
 ROOT = Path(__file__).resolve().parents[2]
 os.chdir(ROOT)
 
+# The bounded model-facing output contract (roadmap item 384), the stdlib port. observe sets ROOT
+# above; the shared lib is imported by path, like the other tools/lib helpers.
+sys.path.insert(0, str(ROOT / "tools" / "lib"))
+import bounded_out  # noqa: E402  (imported after ROOT so the sys.path entry can be built)
+
 _ANSI_RE = re.compile(rb"\x1b\[[0-9;?]*[a-zA-Z]")
 _MYSQL_NOISE = b"mysql: [Warning] Using a password on the command line"
 _BLANK_RE = re.compile(rb"^[ \t\v\f\r]*$")
@@ -211,10 +216,11 @@ def filtered_keep(path, re_, match, n):
     return _grep_error_rc(rc, re_, path, match)
 
 
-# cap_output <echoed-line> <max-bytes> <max-lines> - the ONE byte/line cap, shared by `console` and
-# `exec`; takes already-cleaned bytes and is a byte-for-byte port of the bash awk (LC_ALL=C, so
-# `length()` is bytes). A cap hit prints one `observe: truncated` line per cap on stderr, exit 0.
-def cap_output(data, echoed, max_bytes, max_lines):
+# cap_output <echoed-line> <max-bytes> <max-lines> <what> - the ONE byte/line cap, shared by
+# `console` and `exec`; takes already-cleaned bytes and is a byte-for-byte port of the bash awk
+# (LC_ALL=C, so `length()` is bytes). A cap hit prints one `observe: truncated` line per cap on
+# stderr, exit 0, and names the full-output file so the cut is one Read away (roadmap 384).
+def cap_output(data, echoed, max_bytes, max_lines, what):
     records = (data[:-1] if data.endswith(b"\n") else data).split(b"\n") if data else []
     rows = [r for r in records if not _BLANK_RE.match(r)
             and b"Session terminated, killing shell" not in r and b"...killed." not in r]
@@ -243,6 +249,12 @@ def cap_output(data, echoed, max_bytes, max_lines):
             err += b"observe: truncated (%d lines omitted)\n" % omit_lines
         if cut < keep:
             err += b"observe: truncated (%d bytes omitted)\n" % omit_bytes
+        # The full cleaned text is one Read away: the cut names its file (roadmap 384), never drops
+        # it silently.
+        full = bounded_out.store_full_output(what, data)
+        if full:
+            err += b"full output: %s (%d bytes, %d lines)\n" % (
+                full.encode(), len(data), bounded_out.line_count(data))
     return out, err
 
 
@@ -284,7 +296,8 @@ def op_console(prefix, line, wait, max_bytes, max_lines):
         kill_group(proc.pid)
         proc = None
         out, err = cap_output(clean(Path(path).read_bytes()),
-                              line.encode("utf-8", "surrogateescape"), max_bytes, max_lines)
+                              line.encode("utf-8", "surrogateescape"), max_bytes, max_lines,
+                              "observe-console")
         _write(out)
         _werr(err)
     finally:
@@ -305,7 +318,8 @@ def op_exec(prefix, args, timeout_s, max_bytes, max_lines):
             proc = cmd.popen(stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT)
         rc = proc.wait()
         proc = None
-        out, err = cap_output(clean(Path(path).read_bytes()), b"", max_bytes, max_lines)
+        out, err = cap_output(clean(Path(path).read_bytes()), b"", max_bytes, max_lines,
+                              "observe-exec")
         _write(out)
         _werr(err)
         if rc == 124:
@@ -329,6 +343,13 @@ def op_db(target, database, sql_arg):
     sys.exit(proc.returncode)
 
 
+def _bounded_logs(what, data, rc):
+    """Bound a logs read only when it is over the default bound; short reads stay byte-identical."""
+    if bounded_out.is_over_bound(data):
+        return bounded_out.render(what, rc, data)
+    return data
+
+
 def op_logs(target, what, grep, lines, match, window):
     lines = lines or (50 if target.live else 200)
     if grep:
@@ -341,7 +362,8 @@ def op_logs(target, what, grep, lines, match, window):
         if not os.path.isfile(target.logfile):
             die(f"no log at {target.logfile}")
         if not grep:
-            _write(clean(run_bytes(local["tail"]["-n", str(lines), target.logfile])[1]))
+            data = clean(run_bytes(local["tail"]["-n", str(lines), target.logfile])[1])
+            _write(_bounded_logs(f"observe-logs-{target.name}-worldserver", data, 0))
         elif match == "count":
             sys.exit(count_matches(target.logfile, grep))
         else:
@@ -350,7 +372,7 @@ def op_logs(target, what, grep, lines, match, window):
     if not grep:
         rc, out = run_bytes(local["docker"]["logs", "--tail", str(lines), f"{target.prefix}-{what}"],
                             stderr=subprocess.STDOUT)
-        _write(clean(out))
+        _write(_bounded_logs(f"observe-logs-{target.name}-{what}", clean(out), rc))
         sys.exit(rc)
     # Spool the windowed, cleaned container output once (one `docker logs` call, no SIGPIPE on
     # the source); count and filtered reads share it, and the window is always disclosed.

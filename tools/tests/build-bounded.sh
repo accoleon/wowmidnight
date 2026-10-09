@@ -7,7 +7,9 @@
 # build-trinitycore.sh runs its `docker buildx build` through tools/lib/bounded-out.sh's
 # `bounded_run`. This suite runs the real script in a disposable fake root and pins the result:
 # the verdict line, the FIRST error kept, the tail kept, the head cut with an elision marker, a
-# readable full-log path, and the build command's exit code preserved.
+# readable full-log path, and the build command's exit code preserved. A second scenario builds
+# successfully and feeds a long /etc/wowmidnight-build-identity through the post-build identity
+# block, pinning the same bound there (roadmap item 384).
 #
 # Usage: tools/tests/build-bounded.sh
 set -uo pipefail
@@ -85,5 +87,53 @@ else
 fi
 contains "the full log keeps the error" "ERROR: Dockerfile.trinitycore line 42" "$(cat "$path" 2>/dev/null)"
 check "the full log is complete" "101" "$(wc -l < "$path" 2>/dev/null | tr -d ' ')"
+
+# --- a successful build with a long identity stamp ------------------------------------------------
+# The build succeeds, then the post-build identity block (which used to dump the whole
+# /etc/wowmidnight-build-identity unbounded) must obey the same contract: a bounded verdict, the
+# elision marker, a readable full-output file, and the script's own `verdict  :` line still visible.
+cat > "$TMP/bin/docker" <<'STUB'
+#!/usr/bin/env bash
+case "${1:-}" in
+    image) printf '1048576\n'; exit 0 ;;
+    buildx)
+        [ "${2:-}" = version ] && exit 0
+        [ "${2:-}" = build ] && exit 0
+        exit 0
+        ;;
+    run)
+        case "$*" in
+            *"--entrypoint cat"*)
+                printf 'source-mode=framework\n'
+                printf 'revision=0123456789ab0123456789ab0123456789abcd\n'
+                i=0
+                while [ "$i" -lt 100 ]; do printf 'identity padding %02d\n' "$i"; i=$((i + 1)); done
+                ;;
+            *"--entrypoint worldserver"*) printf 'TrinityCore rev 0123456789ab (bots branch)\n' ;;
+        esac
+        exit 0
+        ;;
+esac
+exit 0
+STUB
+chmod +x "$TMP/bin/docker"
+
+OUT="$(PATH="$TMP/bin:$PATH" CLAUDE_SCRATCHPAD="$TMP/scratch" "$FAKE/build-trinitycore.sh" 2>&1)"; RC=$?
+exit_is "a successful build with a long identity exits 0" 0 "$RC"
+contains "the identity block's verdict is bounded" "ok build-trinitycore-identity exit=0" "$OUT"
+contains "the script's verdict line stays visible" "verdict  : image" "$OUT"
+contains "the long identity is elided" "lines elided" "$OUT"
+contains "the full identity is named" "full output:" "$OUT"
+contains "the image is still reported ready" "Local image ready:" "$OUT"
+
+ident_path="$(printf '%s\n' "$OUT" | sed -n "s/^full output: \\([^ ]*\\) .*/\\1/p" | tail -1)"
+if [ -n "$ident_path" ] && [ -r "$ident_path" ]; then
+    check "the named full-identity file is readable" 0 0
+else
+    check "the named full-identity file is readable" 0 1
+fi
+contains "the full identity keeps the mode line" "source-mode=framework" "$(cat "$ident_path" 2>/dev/null)"
+check "the full identity is complete (>=100 lines)" 1 \
+    "$([ "$(wc -l < "$ident_path" 2>/dev/null | tr -d ' ')" -ge 100 ] && echo 1 || echo 0)"
 
 finish "build-bounded"

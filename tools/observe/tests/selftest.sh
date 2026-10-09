@@ -39,9 +39,12 @@ trap 'rm -rf "$TMP"' EXIT
 BIN="$TMP/bin-observe381-$$"
 ROOT="$TMP/root"
 TMPF="$TMP/tmpfiles"
-mkdir -p "$BIN" "$ROOT/tools/observe" "$ROOT/stacks/active/testslice" "$TMPF"
+mkdir -p "$BIN" "$ROOT/tools/observe" "$ROOT/tools/lib" "$ROOT/stacks/active/testslice" "$TMPF"
 cp "$SRC" "$ROOT/tools/observe/observe"
+# observe imports the stdlib bounded-output port by path (roadmap 384).
+cp "$REAL/tools/lib/bounded_out.py" "$ROOT/tools/lib/bounded_out.py"
 export DOCKER_LOG="$TMP/docker-args.log"
+export CLAUDE_SCRATCHPAD="$TMP/scratch"
 MARKER="bin-observe381-$$"
 
 # shellcheck source-path=SCRIPTDIR source=../../tests/harness.sh
@@ -98,6 +101,14 @@ absent "line cap drops the tail" "LINE05" "$OUT"
 check "line cap emits exactly 5 lines" 5 "$(printf '%s\n' "$OUT" | grep -c '^LINE')"
 contains "line cap notices on stderr" "observe: truncated (15 lines omitted)" "$ERR"
 absent "line cap notice is not on stdout" "truncated" "$OUT"
+contains "line cap names the full-output file" "full output:" "$ERR"
+console_full="$(printf '%s\n' "$ERR" | sed -n 's/^full output: \([^ ]*\) .*/\1/p')"
+if [ -n "$console_full" ] && [ -r "$console_full" ]; then
+    check "the console full-output file is readable" 0 0
+else
+    check "the console full-output file is readable" 0 1
+fi
+contains "the console full-output file keeps the whole output" "LINE19" "$(cat "$console_full" 2>/dev/null)"
 
 # ------------------------------------------------------------------ --max-bytes
 fake_docker <<'FAKE'
@@ -260,6 +271,7 @@ exit_is "exec with a line cap still exits 0" 0 "$RC"
 check "exec line cap keeps 5 lines" 5 "$(printf '%s\n' "$OUT" | grep -c '^XLINE')"
 contains "exec line cap notices on stderr" "observe: truncated (15 lines omitted)" "$ERR"
 absent "exec line cap drops the tail" "XLINE05" "$OUT"
+contains "exec line cap names the full-output file" "full output:" "$ERR"
 
 fake_docker <<'FAKE'
 #!/usr/bin/env bash
