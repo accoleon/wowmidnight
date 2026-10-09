@@ -165,6 +165,8 @@ interface SingleResult {
 	errorMessage?: string;
 	step?: number;
 	timedOut?: boolean;
+	/** Set when the supervisor could not signal the child/group (e.g. EPERM). */
+	terminationError?: string;
 }
 
 interface SubagentDetails {
@@ -455,9 +457,16 @@ async function runSingleAgent(
 		}
 		if (supervised.timedOut) {
 			currentResult.stopReason = "error";
-			currentResult.errorMessage = `Subagent ${agent.name} exceeded its ${Math.round(
-				(dispatchDefaults.timeoutMs ?? DEFAULT_TIMEOUT_MS) / 60000,
-			)}-minute runtime cap and was killed.`;
+			const capMinutes = Math.round((dispatchDefaults.timeoutMs ?? DEFAULT_TIMEOUT_MS) / 60000);
+			currentResult.errorMessage = supervised.terminationError
+				? `Subagent ${agent.name} exceeded its ${capMinutes}-minute runtime cap; termination was incomplete.`
+				: `Subagent ${agent.name} exceeded its ${capMinutes}-minute runtime cap and was killed.`;
+		}
+		if (supervised.terminationError) {
+			currentResult.terminationError = supervised.terminationError;
+			currentResult.stopReason = "error";
+			const prefix = currentResult.errorMessage ? `${currentResult.errorMessage} ` : "";
+			currentResult.errorMessage = `${prefix}Cleanup error: ${supervised.terminationError}`;
 		}
 		// Never throw here: a timeout/cancel/spawn failure is this child's failure only, so a parallel
 		// batch keeps its successful siblings and a chain stops at the failed step.

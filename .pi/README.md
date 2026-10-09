@@ -22,7 +22,7 @@ answer.
 | `extensions/lib/observe.ts` | the pty console idiom + whole-file log scan, shared by `wow_stack`/`wow_live` |
 | `extensions/lib/subagent_guard.ts` | refuses the live-surface routes inside a subagent |
 | `extensions/task/` | the `task` delegation (single/parallel/chain), from pi's subagent example |
-| `extensions/task/supervisor.ts` | the subprocess supervisor: TERM->KILL on actual exit, POSIX process-group kill, per-child timeout/cancel/spawn failures |
+| `extensions/task/supervisor.ts` | the subprocess supervisor: bounded TERM->SIGKILL (process exit tracked apart from stream close), POSIX process-group kill, per-child timeout/cancel/spawn failures |
 | `agents/wow_slice.md` | the slice agent: owns `stacks/active/<slice>/` and nothing else |
 | `agents/wow_tooling.md` | source-only implementer pinned to `deepseek/deepseek-flash`, low thinking; requires an assigned isolated root-tooling worktree |
 | `extensions/tests/` | bun selftests, wired into `./check.sh` (both tiers) |
@@ -39,17 +39,24 @@ policy: the two tools that replaced ~15% of main-session bash load eagerly, the 
 
 `task` spawns a separate `pi` process (`--mode json -p --no-session`) per subagent, with the agent's
 own system prompt, model/thinking level and `--tools` allowlist. Project agents load from
-`.pi/agents/`; the one here is `wow_slice`. The child is marked `WOW_SUBAGENT=<agent>`, which
+`.pi/agents/`; the two here are `wow_slice` (owns one slice stack end to end) and `wow_tooling`
+(source-only, pinned to `deepseek/deepseek-flash` at low thinking, for root-repo tooling in an
+assigned isolated worktree). The child is marked `WOW_SUBAGENT=<agent>`, which
 `lib/subagent_guard.ts` reads to refuse `wow_live console` (and any future integration/promotion
 route) from inside a slice.
 
 A child that exceeds the runtime cap (default 50 min, the omp `task.maxRuntimeMs` policy) is
-terminated by `task/supervisor.ts`: a group `SIGTERM`, then a `SIGKILL` after a 5 s grace only if the
-process has **actually exited** (never `proc.killed`, which flips on signal send). On POSIX the child
-is spawned detached, so the group kill reaches same-group descendants (a wrapper script, a `tail -f`)
-even after the leader exits; a descendant that deliberately escapes the group (`setsid`/`detached`)
-is not sandboxed. On Windows there are no process groups here, so only the direct child is signalled
-and a detached descendant can outlive it.
+terminated by `task/supervisor.ts`: a group `SIGTERM`, then a `SIGKILL` after a 5 s grace if the
+group (or, on Windows, the direct child) is **still alive after the grace** — never `proc.killed`,
+which flips on signal send. Process exit (`exit`) is tracked separately from stdio closure (`close`),
+so a leader that exits on SIGTERM still has its same-group descendants escalated, and the wait is
+bounded. On POSIX the child is spawned detached, so the group kill reaches same-group descendants (a
+wrapper script, a `tail -f`) even after the leader exits; a descendant that deliberately escapes the
+group (`setsid`/`detached`) is not sandboxed. Group liveness distinguishes `ESRCH` (the group is
+gone) from `EPERM`/other failures (the group may still exist), and a signal that cannot be delivered
+is reported in the result's `terminationError` rather than silently swallowed. On Windows there are
+no process groups here, so only the direct child is signalled and a detached descendant can outlive
+it.
 
 Timeout, cancellation and spawn failure are **per-child `SingleResult` failures**, not thrown errors:
 a parallel batch still reports every successful sibling (`isError` is true if any child failed) and a

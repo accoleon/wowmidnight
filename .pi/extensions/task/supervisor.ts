@@ -1,21 +1,29 @@
 /**
  * Subprocess supervisor for the `task` tool (roadmap 379).
  *
- * The inline spawn/timeout block in `index.ts` had three defects a real acceptance run paid for:
+ * Source review of the inline spawn/timeout block in `index.ts` found three defects:
  *
  *   1. TERM->KILL escalation tested `proc.killed`, which Node sets as soon as a signal is *sent*,
- *      not when the child *exits* — so a child that ignored SIGTERM was never SIGKILLed.
+ *      not when the child *exits* — so a child that ignored SIGTERM was never SIGKILLed. The same
+ *      confusion read process exit from the stdio `close` event, so a descendant that inherited the
+ *      leader's stdout pipe could keep the supervisor from ever seeing the exit.
  *   2. only the direct child was signalled; a descendant (a `stack.sh`/`docker` wrapper, a `tail -f`)
  *      survived the leader and kept the slot/pipe.
  *   3. timeout and abort were raised as thrown errors, so a parallel batch's `Promise.all` discarded
  *      every successful sibling.
  *
- * This module owns the termination state machine with actual-exit checks and POSIX process-group
- * signalling, and returns a result instead of throwing. The child is spawned detached on POSIX so
- * `kill(-pid, sig)` reaches the whole group; **same-group descendants are guaranteed to be killed,
- * deliberately escaped daemons (a child that calls `setsid`/`detached: true` itself) are not
- * sandboxed**. On Windows there are no process groups here: only the direct child is signalled
- * (`proc.kill`), so a detached descendant can outlive its leader — documented rather than hidden.
+ * This module owns the termination state machine. Process exit (`exit`) and stdio closure (`close`)
+ * are tracked separately: normal completion waits for `close` so the final stdout/stderr is flushed
+ * (bounded, in case a descendant inherited the pipe), while termination escalates on the actual exit
+ * and always resolves within `graceMs + killWaitMs` even when a descendant holds the inherited pipe.
+ *
+ * The child is spawned detached on POSIX so `kill(-pid, sig)` reaches the whole group; **same-group
+ * descendants are guaranteed to be killed, deliberately escaped daemons (a child that calls
+ * `setsid`/`detached: true` itself) are not sandboxed**. Group liveness distinguishes ESRCH (the
+ * group is gone) from EPERM/other failures (the group still exists, or we cannot tell) and a failed
+ * signal is reported in `terminationError` rather than silently swallowed. On Windows there are no
+ * process groups here: only the direct child is signalled (`proc.kill`), so a detached descendant
+ * can outlive its leader — documented rather than hidden.
  *
  * The `spawnFn`/`killFn`/timing options are the narrow test seam the offline suite uses to drive
  * fake executables with no `pi` process and no model call.
@@ -39,6 +47,11 @@ export interface SuperviseOptions {
 	killWaitMs?: number;
 	/** Poll interval used while waiting for a terminated group to disappear. Default 25 ms. */
 	pollMs?: number;
+	/**
+	 * How long a normally-exited child's pipes may stay open before the supervisor gives up on
+	 * `close` and detaches them. Only reached when a descendant inherited the pipe. Default 1000 ms.
+	 */
+	drainMs?: number;
 	signal?: AbortSignal;
 	onStdout?: (chunk: string) => void;
 	onStderr?: (chunk: string) => void;
@@ -55,11 +68,24 @@ export interface SuperviseResult {
 	timedOut: boolean;
 	aborted: boolean;
 	spawnError?: string;
+	/** Set when SIGTERM/SIGKILL could not be delivered (e.g. EPERM); the child may still be alive. */
+	terminationError?: string;
 }
 
 export const DEFAULT_GRACE_MS = 5000;
 const DEFAULT_KILL_WAIT_MS = 1000;
 const DEFAULT_POLL_MS = 25;
+const DEFAULT_DRAIN_MS = 1000;
+
+function errMessage(err: unknown): string {
+	if (err instanceof Error) return err.message;
+	return String(err);
+}
+
+/** A missing process/group (`ESRCH`); any other failure means it may still exist. */
+function isNoSuchProcess(err: unknown): boolean {
+	return typeof err === "object" && err !== null && (err as { code?: unknown }).code === "ESRCH";
+}
 
 export function superviseProcess(options: SuperviseOptions): Promise<SuperviseResult> {
 	const { command, args, cwd, env, timeoutMs, signal, onStdout, onStderr } = options;
@@ -74,6 +100,7 @@ export function superviseProcess(options: SuperviseOptions): Promise<SuperviseRe
 	const graceMs = options.graceMs ?? DEFAULT_GRACE_MS;
 	const killWaitMs = options.killWaitMs ?? DEFAULT_KILL_WAIT_MS;
 	const pollMs = options.pollMs ?? DEFAULT_POLL_MS;
+	const drainMs = options.drainMs ?? DEFAULT_DRAIN_MS;
 
 	// Already-aborted is handled before spawning: there is no child to clean up, and the caller gets
 	// the same per-child failure shape a mid-flight cancel produces.
@@ -84,12 +111,16 @@ export function superviseProcess(options: SuperviseOptions): Promise<SuperviseRe
 	return new Promise<SuperviseResult>((resolve) => {
 		let proc: ChildProcess | undefined;
 		let settled = false;
-		let exited = false;
+		/** The process itself actually exited (`exit`), independent of its stdio streams closing. */
+		let processExited = false;
+		/** `close`: the process exited *and* every stdio stream ended. */
+		let streamsClosed = false;
 		let terminating = false;
 		let timedOut = false;
 		let aborted = false;
 		let exitCode = 0;
 		let spawnError: string | undefined;
+		let terminationError: string | undefined;
 		const timers = new Set<NodeJS.Timeout>();
 
 		const addTimer = (fn: () => void, ms: number): void => {
@@ -105,28 +136,54 @@ export function superviseProcess(options: SuperviseOptions): Promise<SuperviseRe
 			timers.clear();
 		};
 
+		const recordTerminationError = (message: string): void => {
+			if (!terminationError) terminationError = message;
+		};
+
+		const detachStream = (stream: any, handler: (data: Buffer | string) => void): void => {
+			if (!stream) return;
+			try {
+				stream.removeListener?.("data", handler);
+				stream.pause?.();
+				// Swallow a late stream error after the owner is gone, then release the pipe handle.
+				stream.on?.("error", () => {});
+				stream.destroy?.();
+			} catch {
+				/* already destroyed or never opened */
+			}
+		};
+
 		const finish = (): void => {
 			if (settled) return;
 			settled = true;
 			clearTimers();
 			if (signal) signal.removeEventListener("abort", onAbort);
 			if (proc) {
+				proc.removeListener("exit", onExit);
 				proc.removeListener("close", onClose);
 				proc.removeListener("error", onError);
+				detachStream(proc.stdout, onStdoutData);
+				detachStream(proc.stderr, onStderrData);
 			}
-			resolve({ exitCode, timedOut, aborted, spawnError });
+			// A timeout/cancel is a supervised failure even when the leader exited 0 (a child that
+			// traps SIGTERM and exits cleanly must not read as success).
+			if ((timedOut || aborted) && exitCode === 0) exitCode = 1;
+			resolve({ exitCode, timedOut, aborted, spawnError, terminationError });
 		};
 
 		// The guarantee is per process group: on POSIX the leader is detached into its own group, so
 		// `-pid` reaches every same-group descendant, even after the leader itself has exited.
 		const groupAlive = (): boolean => {
-			if (!proc || !proc.pid) return !exited;
-			if (isWindows) return !exited;
+			if (!proc || !proc.pid) return !processExited;
+			if (isWindows) return !processExited;
 			try {
 				killFn(-proc.pid, 0);
 				return true;
-			} catch {
-				return false;
+			} catch (err) {
+				// ESRCH: no process left in the group. EPERM/anything else: the group may still be
+				// alive and we merely cannot signal it — treat as alive so escalation stays bounded
+				// and a denied signal is not misreported as a killed group.
+				return !isNoSuchProcess(err);
 			}
 		};
 
@@ -136,14 +193,23 @@ export function superviseProcess(options: SuperviseOptions): Promise<SuperviseRe
 			if (!isWindows && pid) {
 				try {
 					killFn(-pid, sig);
-				} catch {
-					/* group already gone */
+					// The group signal reached the leader too; never also signal it directly.
+					return;
+				} catch (err) {
+					if (!isNoSuchProcess(err)) {
+						recordTerminationError(`Failed to signal process group ${pid} with ${sig}: ${errMessage(err)}`);
+					}
+					// Group gone (or denied): fall through to a direct signal for the leader only if it
+					// is known to still be alive.
 				}
 			}
+			if (processExited) return;
 			try {
 				proc.kill(sig);
-			} catch {
-				/* already gone */
+			} catch (err) {
+				if (!isNoSuchProcess(err)) {
+					recordTerminationError(`Failed to signal child ${pid ?? "?"} with ${sig}: ${errMessage(err)}`);
+				}
 			}
 		};
 
@@ -157,8 +223,8 @@ export function superviseProcess(options: SuperviseOptions): Promise<SuperviseRe
 			const giveUpAt = Date.now() + killWaitMs;
 			const poll = (): void => {
 				if (settled) return;
-				// SIGKILL cannot be ignored, but the group may take a moment to be reaped; give it a
-				// bounded window and then resolve rather than hanging on a zombie group.
+				// SIGKILL cannot be ignored, but the group may take a moment to be reaped, and a denied
+				// kill may never land: give it a bounded window and then resolve rather than hanging.
 				if (!groupAlive() || Date.now() >= giveUpAt) {
 					finish();
 					return;
@@ -183,19 +249,49 @@ export function superviseProcess(options: SuperviseOptions): Promise<SuperviseRe
 
 		const onAbort = (): void => terminate("abort");
 
+		const onExit = (code: number | null, signalName: NodeJS.Signals | null): void => {
+			if (settled) return;
+			processExited = true;
+			exitCode = code ?? (signalName ? 1 : 0);
+			if (terminating) {
+				// Escalation (if the same-group descendant survived) is already scheduled; otherwise
+				// the group is gone and this can settle now.
+				if (!groupAlive()) finish();
+				return;
+			}
+			// Normal exit: hold briefly for `close` so buffered stdout/stderr is flushed, but bound the
+			// wait in case a descendant inherited the pipe and keeps `close` from ever arriving.
+			addTimer(() => {
+				if (!streamsClosed) finish();
+			}, drainMs);
+		};
+
 		const onClose = (code: number | null, signalName: NodeJS.Signals | null): void => {
-			exited = true;
-			exitCode = code ?? (terminating || signalName ? 1 : 0);
-			if (!terminating || !groupAlive()) finish();
-			// Otherwise a same-group descendant is still alive; `escalate` will SIGKILL the group.
+			if (settled) return;
+			streamsClosed = true;
+			if (!processExited) {
+				processExited = true;
+				exitCode = code ?? (terminating || signalName ? 1 : 0);
+			}
+			if (terminating) {
+				if (!groupAlive()) finish();
+				return;
+			}
+			finish();
 		};
 
 		const onError = (err: Error): void => {
+			if (settled) return;
 			spawnError = err?.message || String(err);
-			exited = true;
-			exitCode = 1;
+			if (!processExited) {
+				processExited = true;
+				exitCode = 1;
+			}
 			finish();
 		};
+
+		const onStdoutData = (data: Buffer | string): void => onStdout?.(data.toString());
+		const onStderrData = (data: Buffer | string): void => onStderr?.(data.toString());
 
 		try {
 			proc = spawnFn(command, args, {
@@ -212,9 +308,10 @@ export function superviseProcess(options: SuperviseOptions): Promise<SuperviseRe
 			return;
 		}
 
-		proc.stdout?.on("data", (data: Buffer | string) => onStdout?.(data.toString()));
-		proc.stderr?.on("data", (data: Buffer | string) => onStderr?.(data.toString()));
+		proc.stdout?.on("data", onStdoutData);
+		proc.stderr?.on("data", onStderrData);
 		proc.on("error", onError);
+		proc.on("exit", onExit);
 		proc.on("close", onClose);
 
 		if (signal) {

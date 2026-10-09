@@ -7,10 +7,20 @@
  *
  *   bun fake-task-child.ts <scenario>[:<tag>]
  *
- * Scenarios: `success`, `nonzero`, `malformed` (garbage + a final line with no trailing newline),
- * `ignore-term` (leader and a same-group descendant ignore SIGTERM), `leader-exit` (the leader dies
- * on SIGTERM while a same-group descendant ignores it). The `:tag` names the pid file the test reads
- * to prove the descendant is gone.
+ * Scenarios:
+ *   `success`          one assistant line, exit 0
+ *   `nonzero`          an assistant error line + stderr, exit 3
+ *   `malformed`        garbage, then a final valid line with no trailing newline
+ *   `malformed-only`   garbage only, exit 0 (no assistant result at all)
+ *   `ignore-term`      leader and a same-group descendant ignore SIGTERM (leader up first)
+ *   `leader-exit`      the leader dies on SIGTERM while a same-group descendant ignores it
+ *
+ * The `:tag` names the scratch files the test reads:
+ *   `wow-task-<tag>.pids`  every process pids, written *after* its SIGTERM handler is installed
+ *   `wow-task-<tag>.ready` a line per process once its setup is complete; the test waits for the
+ *                          expected count instead of a blind sleep (the leader appends its own line
+ *                          only after the descendant is ready, so no TERM races a missing handler)
+ *   `wow-task-<tag>.term`  appended by a handler that received SIGTERM and (deliberately) ignored it
  */
 import { spawn } from "node:child_process";
 import * as fs from "node:fs";
@@ -21,10 +31,41 @@ const raw = process.argv[2] ?? "success";
 const [scenario, tag = "default"] = raw.split(":");
 
 const pidFile = path.join(os.tmpdir(), `wow-task-${tag}.pids`);
+const readyFile = path.join(os.tmpdir(), `wow-task-${tag}.ready`);
+const termFile = path.join(os.tmpdir(), `wow-task-${tag}.term`);
 
 function recordPid(pid: number | undefined): void {
 	if (pid) fs.appendFileSync(pidFile, `${pid}\n`);
 }
+
+function recordReady(): void {
+	fs.appendFileSync(readyFile, `${process.pid}\n`);
+}
+
+function recordTerm(): void {
+	fs.appendFileSync(termFile, `${process.pid}\n`);
+}
+
+/** Install the SIGTERM handler *before* recording the pid/ready, so a TERM cannot race setup. */
+function ignoreTerm(): void {
+	process.on("SIGTERM", recordTerm);
+}
+
+function waitForReadyElsewhere(count: number, cb: () => void): void {
+	const check = (): void => {
+		let n = 0;
+		try {
+			n = fs.readFileSync(readyFile, "utf8").split("\n").filter(Boolean).length;
+		} catch {
+			/* not written yet */
+		}
+		if (n >= count) cb();
+		else setTimeout(check, 5);
+	};
+	check();
+}
+
+const noop = (): void => {};
 
 function assistantLine(text: string, overrides: Record<string, unknown> = {}): string {
 	return JSON.stringify({
@@ -47,8 +88,6 @@ function assistantLine(text: string, overrides: Record<string, unknown> = {}): s
 	});
 }
 
-const ignore = (): void => {};
-
 switch (scenario) {
 	case "success":
 		process.stdout.write(`${assistantLine("fake success")}\n`);
@@ -65,32 +104,40 @@ switch (scenario) {
 		process.stdout.write(assistantLine("survived malformed"));
 		process.exit(0);
 		break;
+	case "malformed-only":
+		process.stdout.write("this is not json\n");
+		process.exit(0);
+		break;
 	case "ignore-term": {
+		// Leader: handler installed first, then spawn a descendant that also ignores TERM, then
+		// announce readiness only after the descendant is ready.
+		ignoreTerm();
 		recordPid(process.pid);
-		process.on("SIGTERM", ignore);
-		// Spawned WITHOUT `detached`, so the descendant stays in the leader's process group.
-		const descendant = spawn(process.execPath, [__filename, `descendant-ignore:${tag}`], {
-			stdio: "ignore",
-		});
+		const descendant = spawn(process.execPath, [__filename, `descendant-ignore:${tag}`], { stdio: "ignore" });
 		recordPid(descendant.pid);
-		setInterval(ignore, 1000);
+		waitForReadyElsewhere(1, () => {
+			recordReady();
+			setInterval(noop, 1000);
+		});
 		break;
 	}
 	case "descendant-ignore": {
+		ignoreTerm();
 		recordPid(process.pid);
-		process.on("SIGTERM", ignore);
-		setInterval(ignore, 1000);
+		recordReady();
+		setInterval(noop, 1000);
 		break;
 	}
 	case "leader-exit": {
 		// No SIGTERM handler: the leader dies on SIGTERM, the descendant ignores it. Only the group
 		// SIGKILL reaches the descendant.
 		recordPid(process.pid);
-		const descendant = spawn(process.execPath, [__filename, `descendant-ignore:${tag}`], {
-			stdio: "ignore",
-		});
+		const descendant = spawn(process.execPath, [__filename, `descendant-ignore:${tag}`], { stdio: "ignore" });
 		recordPid(descendant.pid);
-		setInterval(ignore, 1000);
+		waitForReadyElsewhere(1, () => {
+			recordReady();
+			setInterval(noop, 1000);
+		});
 		break;
 	}
 	default:
