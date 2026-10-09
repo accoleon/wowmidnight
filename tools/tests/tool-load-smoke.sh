@@ -26,7 +26,7 @@ if [ -z "$BUN" ]; then
 fi
 
 shopt -s nullglob
-files=(.omp/tools/*.ts .omp/extensions/*.ts .pi/extensions/*.ts)
+files=(.omp/tools/*.ts .omp/extensions/*.ts .pi/extensions/*.ts .pi/extensions/*/index.ts)
 if [ "${#files[@]}" = 0 ]; then
     printf 'FAIL  no .omp/.pi tools/extensions found — wrong cwd? (repo root expected)\n' >&2
     exit 1

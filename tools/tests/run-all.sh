@@ -85,6 +85,7 @@ BUN_ALL=(
     .omp/extensions/tests/roadmap.ts
     .pi/extensions/tests/roadmap.ts
     .pi/extensions/tests/tools.ts
+    .pi/extensions/tests/task.ts
     tools/traps/tests/registry.mjs
 )
 # The fast tier: no docker, no runtime trees, ~1.8 s for the whole tier. The docker-free but
@@ -113,6 +114,7 @@ BUN_FAST=(
     .omp/extensions/tests/roadmap.ts
     .pi/extensions/tests/roadmap.ts
     .pi/extensions/tests/tools.ts
+    .pi/extensions/tests/task.ts
     tools/traps/tests/registry.mjs
 )
 
