@@ -1937,8 +1937,6 @@ def record_runs_from_usage(num):
         try:
             with con:
                 if route == "deepseek":   # the real $ and calls are the delegate row's; do not double them
-                    delegated = con.execute("SELECT 1 FROM item_runs WHERE num=? AND source LIKE 'delegate:%'",
-                                            (num,)).fetchone()
                     for r in rows:
                         if r["phase"] == "run":
                             # the status line's $ is the main session's: any growth during a pi run means the
@@ -1948,10 +1946,20 @@ def record_runs_from_usage(num):
                                 r["note"] = "; ".join(x for x in (r["note"], f"main session overlapped "
                                                       f"(${r['usd_api']:.2f} api-equiv); quota % includes it") if x)
                             r["usd_api"] = None
-                            if delegated:
-                                r["duration_s"] = None
                 for r in rows:
                     upsert_run(con, r)
+                if route == "deepseek" and d.get("handback_at"):
+                    # One run, two clocks: the mark spans hand-off -> take-back in the main session, the delegate
+                    # row only pi's own process. The mark's is the run's time (user 2026-10-09); the delegate row
+                    # keeps $/calls/tokens and its pi wall clock moves into the note, so time is counted once.
+                    for dr in con.execute("SELECT * FROM item_runs WHERE num=? AND phase='run' AND source LIKE"
+                                          " 'delegate:%' AND duration_s IS NOT NULL AND started_at >= ?"
+                                          " AND started_at <= ?", (num, d["started_at"], d["handback_at"])).fetchall():
+                        dr = dict(dr)
+                        note = "; ".join(x for x in (dr["note"], f"pi wall clock {dr['duration_s']}s; the run's "
+                                                     f"time is the mark row's") if x)
+                        con.execute("UPDATE item_runs SET ended_at=NULL, duration_s=NULL, note=? WHERE id=?",
+                                    (note, dr["id"]))
         finally:
             con.close()
         return len(rows)

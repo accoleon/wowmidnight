@@ -174,7 +174,9 @@ mark's `pro …` segment into a `run` row (mark → handback) and an `orchestrat
 `main`, agent `main`, the status line's model); with no handback yet there is one open `run` row. A deepseek mark's `usd_api`
 is left to the `delegate` row (the status line's cost is the orchestrator's, not the run's); when that cost grew by
 $0.01 or more during the run, the row's note says `main session overlapped ($X api-equiv); quota % includes it`
-(user 2026-10-09: note it, do not split it). `delegate --item N`
+(user 2026-10-09: note it, do not split it). One deepseek run has two clocks; the **mark row's** (main-session
+hand-off -> take-back) is the run's time (user 2026-10-09), so on `record --commit` the delegate row inside the
+mark window keeps `usd_api`/calls/tokens, drops `ended_at`/`duration_s` and notes `pi wall clock Ns`. `delegate --item N`
 writes the pi run itself. Both are fail-soft.
 
 **Backfill.** `roadmap backfill-runs` (dry run; `--apply` writes) parses the `pro 5h a→b% wk c→d%

@@ -195,6 +195,16 @@ run "$ROADMAP" --root "$R" record 13 --append-evidence "no handback" --commit; e
 run "$ROADMAP" --root "$R" run list 13 --json
 check "no handback: one open run row, deepseek usd left to the delegate row" "1,run,None,None" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(len(d),d[0]["phase"],d[0]["ended_at"],d[0]["usd_api"],sep=",")')"
 contains "main-session \$ during a deepseek run is noted as overlap" "main session overlapped (\$0.25 api-equiv)" "$OUT"
+# a deepseek run: the mark (main-session hand-off -> take-back) is the run's time, the delegate row keeps $ only
+"$ROADMAP" --root "$R" add --num 14 --what "fourteen" >/dev/null
+put_full 52 12 6.00 s1 claude-opus-5
+run "$TOOL" mark 14 start --route deepseek --model deepseek-flash --agent wow_tooling
+DS="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+"$ROADMAP" --root "$R" run add 14 --route deepseek --model deepseek-flash --agent wow_tooling --started "$DS" --duration 300 --usd 0.09 --calls 41 --source delegate:t.jsonl >/dev/null
+run "$TOOL" handback 14
+run "$ROADMAP" --root "$R" record 14 --append-evidence "ds" --commit; exit_is "record 14" 0 "$RC"
+run "$ROADMAP" --root "$R" run list 14 --json
+check "deepseek: mark row timed, delegate row keeps \$ with no duration" "True,None,0.09,True" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; d=json.load(sys.stdin); m=[x for x in d if x["phase"]=="run" and x["source"].startswith("mark:")][0]; g=[x for x in d if x["source"].startswith("delegate:")][0]; print(m["duration_s"] is not None, g["duration_s"], g["usd_api"], "pi wall clock 300s" in g["note"], sep=",")')"
 # pi_session_info backs both the backfill and delegate: first user text, tokens, timestamps
 SJ="$TMP/session.jsonl"
 printf '%s\n' '{"type":"session","timestamp":"2026-10-09T10:00:00.000Z"}' \
