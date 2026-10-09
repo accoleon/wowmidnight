@@ -34,6 +34,16 @@ lim=$(printf '%s' "$in" | jq -r --argjson nc "$nc" --argjson now "$(date +%s)" "
   def seg($k; $n): .rate_limits[$k] // empty | lab($n + " ") + pct(.used_percentage|floor) + (if .resets_at then " " + c(36) + "↻" + (.resets_at|tonumber|left) + rs else "" end);
   [seg("five_hour"; "5h"), seg("seven_day"; "wk")] | join(c(2) + " · " + rs)' 2>/dev/null)
 mkdir -p "$STATE"; printf '%s' "$in" >"$STATE/statusline-input.json" 2>/dev/null # last session JSON, for field debugging
+# quota history (roadmap 423): one line per reading, so `usage` can price any past interval (the main-work
+# fallback); trimmed by size to roughly the last week
+hist="$STATE/usage-history.jsonl"
+printf '%s' "$in" | jq -c --argjson now "$(date +%s)" 'select(.rate_limits.five_hour and .rate_limits.seven_day) |
+  {ts: $now, h5: .rate_limits.five_hour.used_percentage, wk: .rate_limits.seven_day.used_percentage,
+   h5_resets_at: (.rate_limits.five_hour.resets_at|tonumber), wk_resets_at: (.rate_limits.seven_day.resets_at|tonumber),
+   usd: .cost.total_cost_usd, session_id, model: (.model.id // "")}' >>"$hist" 2>/dev/null
+if [ "$(stat -c %s "$hist" 2>/dev/null || echo 0)" -gt 4000000 ]; then
+  tail -n 20000 "$hist" >"$hist.tmp" 2>/dev/null && mv -f "$hist.tmp" "$hist"
+fi
 line="wow: status pending…"; [ -f "$cache" ] && line=$(cat "$cache")
 # colour the cached drift/slices/open facts at print time (the cache stays plain text)
 if [ "$nc" = 0 ]; then

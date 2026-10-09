@@ -1214,6 +1214,10 @@ def cmd_record(args):
     # segment, and the mark is consumed only when the item lands, so integrate/promote/close count too.
     usage_line = None
     if args.commit and not args.no_usage:
+        if not os.path.exists(_usage_mark_path(rec["id"])):
+            # main work nobody marked (user 2026-10-09): open the mark at the first prompt of this session's
+            # transcript naming the item, priced from the quota history (fail-soft: no prompt, no mark)
+            _usage_tool("mark", str(rec["id"]), "start", "--route", "main", "--from-transcript")
         usage_line, tag = usage_delta_segment(rec["id"])   # fail-soft: None unless a start mark exists
         if usage_line:
             rec["delivered"] = with_usage_segment(rec.get("delivered"), usage_line, tag)
@@ -1925,7 +1929,12 @@ def record_runs_from_usage(num):
                     "usd_api": part.get("usd"), "pro_5h_pct": part.get("h5"), "pro_wk_pct": part.get("wk"),
                     "source": source, "note": "; ".join(bits)}
 
-        if d.get("run"):
+        if d.get("segments") is not None:   # a main mark: one run row per segment, an open one measured to now
+            for i, sg in enumerate(d["segments"]):   # keyed mark:<first start>#<i>: segments only append
+                rows.append({**row("run", "main", sg.get("model") or d.get("now_model") or "", sg["started_at"],
+                                   sg["ended_at"] or d["now"], sg, "" if sg["ended_at"] else "segment open at record",
+                                   agent="main"), "source": f"{source}#{i}"})
+        elif d.get("run"):
             rows.append(row("run", route, d.get("model") or "", d["started_at"], d["handback_at"], d["run"],
                             agent=d.get("agent") or ""))
             rows.append(row("orchestration", "main", d.get("now_model") or "", d["handback_at"], d["now"],
