@@ -1,0 +1,724 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["plumbum>=2.0,<3", "psutil>=7.2,<8", "click>=8.5,<9"]
+# ///
+"""work - the local TrinityCore player-bot framework workflow.
+
+Work on a local `bots` branch in the TrinityCore checkout (`$SRC`), rebase it onto `$UPSTREAM`, and
+publish it as the thin git bundle `framework/bots.bundle` the image build fetches. Every safeguard
+lives in the shared `framework/lib/guards.mjs` module (run through `bun`); this CLI invokes its gates
+and fails closed when the module's liveness line is missing.
+
+`framework/work.sh` is a two-line shim that execs this file, so every existing caller keeps working.
+
+Environment:
+  SRC        TrinityCore checkout (default: <repo>/trinitycore)
+  BRANCH     Working branch name (default: bots)
+  UPSTREAM   Upstream ref to rebase onto (default: origin/master)
+  BUNDLE     Published bundle (default: <this dir>/bots.bundle)
+  BUNDLE_COMMIT=0  publish/integrate/promote export without committing the re-export
+"""
+
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+import click
+from plumbum import local
+from plumbum.commands.processes import CommandNotFound, ProcessExecutionError
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+ROOT = SCRIPT_DIR.parent
+SRC = Path(os.environ.get("SRC") or ROOT / "trinitycore")
+BRANCH = os.environ.get("BRANCH") or "bots"
+UPSTREAM = os.environ.get("UPSTREAM") or "origin/master"
+BUNDLE = Path(os.environ.get("BUNDLE") or SCRIPT_DIR / "bots.bundle")
+BUNDLE_COMMIT = os.environ.get("BUNDLE_COMMIT") or "1"
+GUARDS = SCRIPT_DIR / "lib" / "guards.mjs"
+READINESS_GATE = ROOT / "tools" / "stack" / "readiness.sh"
+
+# The slice-hygiene filter: the one line tools/status/status.sh prints. Byte-for-byte the bash grep.
+_HYGIENE_RE = re.compile(r"^(slices|attention)[ \t]*:|^[ \t]+held:")
+_LIVENESS = {"check": "guards: check verdict=", "promotion": "guards: promotion verdict=",
+             "integration": "guards: integration verdict="}
+
+
+class WorkError(Exception):
+    """A refused/aborted operation. The top-level handler prints `error: <reason>` and exits 1."""
+
+
+def die(reason):
+    raise WorkError(reason)
+
+
+def log(message):
+    print(f"\n=== {message} ===")
+
+
+def info(message):
+    print(f"  {message}")
+
+
+def flush():
+    sys.stdout.flush()
+    sys.stderr.flush()
+
+
+# --- the guards module --------------------------------------------------------------------------
+
+def _bun():
+    """PATH first, then bun's own default install dir (a non-interactive shell sources no rc file)."""
+    found = shutil.which("bun")
+    if found:
+        return found
+    for cand in (Path(os.environ.get("BUN_INSTALL") or Path.home() / ".bun") / "bin" / "bun",
+                 Path("/usr/local/bin/bun"), Path("/usr/bin/bun")):
+        if os.access(cand, os.X_OK):
+            return str(cand)
+    return None
+
+
+def guards_run(*args, combine=True):
+    """Run `bun guards.mjs <args>`. Returns (rc, combined) or (rc, stdout, stderr)."""
+    if not GUARDS.is_file():
+        die(f"the shared guards module is missing at {GUARDS}")
+    bun = _bun()
+    if not bun:
+        die(f"bun is required for the framework guards ({GUARDS}); install it with: "
+            "curl -fsSL https://bun.sh/install | bash")
+    cmd = local[bun][str(GUARDS), *[str(a) for a in args]]
+    if combine:
+        rc, out, _ = cmd.run(retcode=None, stderr=subprocess.STDOUT)
+        return rc, out
+    rc, out, err = cmd.run(retcode=None)
+    return rc, out, err
+
+
+def _guards_ran(op, text):
+    return re.search(rf"(?m)^{re.escape(_LIVENESS[op])}", text) is not None
+
+
+def preflight_bundle(ref, *extra):
+    """guards check --ref REF [--of branch|--rebase]; True when it passed AND announced itself."""
+    rc, out = guards_run("check", "--ref", ref, *extra)
+    out = out.rstrip("\n")
+    print(out)
+    if rc != 0:
+        return False
+    if not _guards_ran("check", out):
+        sys.stderr.write(f"error: the guards module produced no verdict for check --ref {ref} - "
+                         "the gate did not run\n")
+        return False
+    return True
+
+
+def promote_gate(*extra):
+    """guards promotion --check [--quiet]; True when it passed AND announced itself."""
+    rc, out = guards_run("promotion", "--check", *extra)
+    out = out.rstrip("\n")
+    print(out)
+    if rc != 0:
+        return False
+    if not _guards_ran("promotion", out):
+        sys.stderr.write("error: the promotion gate did not run (no guards liveness line)\n")
+        return False
+    return True
+
+
+# --- git ----------------------------------------------------------------------------------------
+
+def _git(repo, *args):
+    return local["git"]["-C", str(repo), *[str(a) for a in args]]
+
+
+def gitc(*args, retcode=0, **kwargs):
+    """git in $SRC. Default returns stdout; `retcode=None` returns (rc, stdout, stderr)."""
+    cmd = _git(SRC, *args)
+    rc, out, err = cmd.run(retcode=retcode, **kwargs)
+    return (rc, out, err) if retcode is None else out
+
+
+def git_at(repo, *args, retcode=0, **kwargs):
+    cmd = _git(repo, *args)
+    rc, out, err = cmd.run(retcode=retcode, **kwargs)
+    return (rc, out, err) if retcode is None else out
+
+
+def run_fg(cmd):
+    """Run a command with inherited stdio (interactive git); returns its exit code."""
+    flush()
+    try:
+        cmd.run_fg()
+        return 0
+    except ProcessExecutionError as exc:
+        return exc.retcode
+
+
+def require_repo():
+    if not (SRC / ".git").is_dir():
+        die(f"no git clone at {SRC}")
+
+
+def current_branch():
+    rc, out, _ = gitc("symbolic-ref", "-q", "--short", "HEAD", retcode=None, stderr=subprocess.DEVNULL)
+    return out.strip() if rc == 0 else ""
+
+
+def is_dirty():
+    return bool(gitc("status", "--porcelain").strip())
+
+
+def has_branch():
+    rc, _, _ = gitc("show-ref", "--verify", "--quiet", f"refs/heads/{BRANCH}", retcode=None)
+    return rc == 0
+
+
+def rev_verify(ref):
+    rc, out, _ = gitc("rev-parse", "--verify", "-q", ref, retcode=None, stderr=subprocess.DEVNULL)
+    return out.strip() if rc == 0 else ""
+
+
+def rev_list_count(rng):
+    rc, out, _ = gitc("rev-list", "--count", rng, retcode=None, stderr=subprocess.DEVNULL)
+    return out.strip() if rc == 0 else None
+
+
+def short12(rev):
+    if not rev:
+        return ""
+    rc, out, _ = gitc("rev-parse", "--short=12", rev, retcode=None, stderr=subprocess.DEVNULL)
+    return out.strip() if rc == 0 else ""
+
+
+def bundle_head():
+    """The sha of the bundle's first refs/heads/ line, or None when there is no usable bundle."""
+    if not BUNDLE.is_file():
+        return None
+    rc, out, _ = gitc("bundle", "list-heads", str(BUNDLE), retcode=None, stderr=subprocess.DEVNULL)
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) >= 2 and parts[1].startswith("refs/heads/"):
+            return parts[0]
+    return None
+
+
+def bundle_in_sync():
+    head = bundle_head()
+    if not head:
+        return False
+    rc, out, _ = gitc("rev-parse", BRANCH, retcode=None, stderr=subprocess.DEVNULL)
+    return rc == 0 and out.strip() == head
+
+
+def framework_commits():
+    return rev_list_count(f"{UPSTREAM}..{BRANCH}") or "?"
+
+
+def require_clean():
+    if not is_dirty():
+        return
+    sys.stderr.write(gitc("status", "--short"))
+    die(f"trinitycore/ has local changes; commit them on {BRANCH}, or drop them with: "
+        f"git -C {SRC} checkout -- . && git -C {SRC} clean -fd src/server/game/Bots sql/updates")
+
+
+def seed_branch():
+    if not BUNDLE.is_file():
+        die(f"no bundle at {BUNDLE}")
+    rc, _, err = gitc("bundle", "verify", str(BUNDLE), retcode=None)
+    if rc != 0:
+        sys.stderr.write(err)
+        die(f"bundle {BUNDLE} is unusable (a thin bundle needs its {UPSTREAM} prerequisite commit "
+            "in this clone)")
+    rc, _, _ = gitc("fetch", "-q", str(BUNDLE), BRANCH, retcode=None)
+    if rc != 0:
+        die(f"could not fetch refs/heads/{BRANCH} out of {BUNDLE}")
+    rc, _, _ = gitc("checkout", "-q", "-b", BRANCH, "FETCH_HEAD", retcode=None)
+    if rc != 0:
+        die(f"could not create '{BRANCH}'")
+
+
+# The re-export commit: only framework/bots.bundle is ever staged, and the commit is PATH-SCOPED, so
+# a concurrently staged edit can never ride along. `--no-verify` skips the root pre-commit hook: this
+# is an automated re-export of a generated artifact, not a hand-made commit.
+def commit_bundle(root=None):
+    root = Path(root) if root else ROOT
+    if BUNDLE_COMMIT in ("0", "false", "no", "off"):
+        info(f"not committing the re-export (BUNDLE_COMMIT={BUNDLE_COMMIT})")
+        return
+    rc, _, _ = git_at(root, "rev-parse", "--git-dir", retcode=None, stderr=subprocess.DEVNULL)
+    if rc != 0:
+        info(f"no git repo at {root}; the re-export is not committed")
+        return
+    git_at(root, "add", "--", "framework/bots.bundle")
+    rc, _, _ = git_at(root, "diff", "--cached", "--quiet", "--", "framework/bots.bundle", retcode=None)
+    if rc == 0:
+        info(f"{root.name}: framework/bots.bundle already matches HEAD; nothing to commit")
+        return
+    sha = bundle_head()
+    if not sha:
+        die(f"the bundle at {BUNDLE} carries no refs/heads/ line to name the commit with")
+    sha = sha[:12]
+    git_at(root, "commit", "-q", "--no-verify",
+           "-m", f"framework: re-export bots.bundle @ {sha}", "--", "framework/bots.bundle")
+    info(f"{root.name}: committed framework/bots.bundle @ {sha}")
+
+
+# --- verbs --------------------------------------------------------------------------------------
+
+def cmd_start(args):
+    require_repo()
+    force = "--force" in args
+    if current_branch() == BRANCH:
+        log(f"Already on '{BRANCH}'")
+        info(f"framework commits: {framework_commits()}")
+        return
+    if has_branch():
+        if not force:
+            require_clean()
+        run_fg(_git(SRC, "checkout", BRANCH))
+        log(f"Attached to existing '{BRANCH}'")
+    else:
+        if not force:
+            require_clean()
+        log(f"Creating '{BRANCH}' from {BUNDLE.name}")
+        seed_branch()
+    info(f"framework commits: {framework_commits()}")
+    info("work here, then: ./work.sh publish")
+
+
+def cmd_status(_args):
+    require_repo()
+    log("trinitycore/ status")
+    info(f"HEAD        : {short12('HEAD')} ({current_branch()})")
+    rc, out, _ = gitc("rev-parse", "--short=12", UPSTREAM, retcode=None, stderr=subprocess.DEVNULL)
+    info(f"upstream    : {UPSTREAM} {out.strip() if rc == 0 else '<not fetched>'}")
+    if is_dirty():
+        info("working tree: DIRTY")
+        for line in gitc("status", "--short").splitlines():
+            print(f"    {line}")
+    else:
+        info("working tree: clean")
+
+    # framework work belongs on $BRANCH; a local master that moved makes every later build confusing.
+    # Resolve $UPSTREAM itself (item 397): `origin/${UPSTREAM#origin/}` missed every non-origin remote.
+    master_rev = rev_verify("master")
+    upstream_rev = rev_verify(UPSTREAM)
+    if master_rev and upstream_rev and master_rev != upstream_rev:
+        m_behind = rev_list_count(f"master..{UPSTREAM}") or "?"
+        m_ahead = rev_list_count(f"{UPSTREAM}..master") or "?"
+        print()
+        info(f"WARNING: local master is not {UPSTREAM}")
+        info(f"  local master: {short12('master')}  ({m_ahead} ahead, {m_behind} behind)")
+        if m_ahead == "0":
+            info("  upstream moved: ./update-trinitycore.sh will fast-forward it")
+        else:
+            info("  master carries local commits, which it must not; restore it with:")
+            info(f"    git -C {SRC} branch -f master {UPSTREAM}   (while on another branch)")
+
+    if has_branch():
+        ahead = rev_list_count(f"{UPSTREAM}..{BRANCH}") or "0"
+        behind = rev_list_count(f"{BRANCH}..{UPSTREAM}") or "0"
+        info(f"framework       : {ahead} commit(s) ahead of {UPSTREAM}, {behind} behind")
+        if behind != "0":
+            info("  -> ./work.sh rebase   (upstream moved)")
+        if BUNDLE.is_file():
+            if bundle_in_sync():
+                info(f"bundle          : {BUNDLE.name} up to date @ {short12(bundle_head())}")
+            else:
+                info(f"bundle          : DRIFT ({BUNDLE.name} @ {short12(bundle_head())} vs branch "
+                     f"@ {short12(BRANCH)})")
+                info("  -> ./work.sh publish")
+        else:
+            info("bundle          : missing -> ./work.sh publish")
+    else:
+        info(f"branch '{BRANCH}' : does not exist -> ./work.sh start")
+
+
+def cmd_hygiene(_args):
+    require_repo()
+    # Fail-open, exactly the bash pipeline over a subshell: a guards module that cannot run prints
+    # nothing and hygiene still exits 0 (read-only).
+    try:
+        _rc, out, _err = guards_run("integration", "--root", str(ROOT), combine=False)
+    except WorkError:
+        return
+    for line in out.splitlines():
+        if _HYGIENE_RE.match(line):
+            print(line)
+
+
+def cmd_check(args):
+    require_repo()
+    ref, rebase, i = UPSTREAM, False, 0
+    while i < len(args):
+        arg = args[i]
+        if arg == "--ref":
+            if i + 1 >= len(args):
+                die("--ref needs a value")
+            ref, i = args[i + 1], i + 2
+        elif arg == "--rebase":
+            rebase, i = True, i + 1
+        elif arg.startswith("-"):
+            # NOT a silent skip: a mistyped gate flag must never let the cheap check look like a pass.
+            die(f"check: unknown option '{arg}' (known: --ref <rev>, --rebase)")
+        else:
+            i += 1
+    if not preflight_bundle(ref, *(["--rebase"] if rebase else [])):
+        die(f"the bundle does not replay onto {ref} - rebase the branch onto it and "
+            "./framework/work.sh publish")
+
+
+def cmd_rebase(args):
+    require_repo()
+    if args and args[0] in ("--continue", "--abort", "--skip"):
+        # A stopped rebase leaves HEAD detached; these drive the rebase state itself, in the foreground.
+        sys.exit(run_fg(_git(SRC, "rebase", *args)))
+    if current_branch() != BRANCH:
+        die(f"not on '{BRANCH}' (run: ./work.sh start)")
+    log("Fetching origin")
+    gitc("fetch", "--prune", "origin", "master")
+    log(f"Rebasing '{BRANCH}' onto {UPSTREAM}")
+    if run_fg(_git(SRC, "rebase", UPSTREAM)) != 0:
+        bundle_dir = BUNDLE.parent
+        sys.stderr.write(
+            f"\nerror: the rebase stopped with conflicts.\n\n"
+            f"Resolve each file, then:\n"
+            f"  git -C {SRC} add <files>\n"
+            f"  ./work.sh rebase --continue\n\n"
+            f"or throw the rebase away and stay on the last good state:\n"
+            f"  ./work.sh rebase --abort\n"
+            f"  (the published bundle in {bundle_dir} is untouched either way)\n\n")
+        sys.exit(1)
+    log("Rebase clean")
+    info(f"commits: {gitc('rev-list', '--count', f'{UPSTREAM}..{BRANCH}').strip()}")
+    info("next: ./work.sh publish   (then ./build-trinitycore.sh)")
+
+
+def cmd_publish(args):
+    require_repo()
+    dry = "--dry-run" in args
+    do_commit = "--no-commit" not in args and not dry
+    if not has_branch():
+        die(f"no '{BRANCH}' branch to publish (run: ./work.sh start)")
+    branch_head = gitc("rev-parse", BRANCH).strip()
+    require_clean()
+    count = int(gitc("rev-list", "--count", f"{UPSTREAM}..{BRANCH}").strip())
+    if count <= 0:
+        die(f"the branch has no commits ahead of {UPSTREAM}; nothing to publish")
+
+    if bundle_in_sync():
+        log(f"Bundle already up to date ({count} commit(s), tip {short12(branch_head)})")
+        if do_commit:
+            commit_bundle()
+        return
+    if dry:
+        log(f"Dry run: would write {BUNDLE.name} for {count} commit(s) (tip {short12(branch_head)})")
+        return
+
+    # Pre-write gate, immediately before the file is replaced: the export is $UPSTREAM..$BRANCH, so
+    # $UPSTREAM must be contained in the branch or the bundle sits on a base upstream already left.
+    if not preflight_bundle(UPSTREAM, "--of", "branch"):
+        die(f"the branch does not contain {UPSTREAM} - run ./framework/work.sh rebase, then publish")
+
+    log(f"Exporting {UPSTREAM}..{BRANCH} ({count} commit(s)) to {BUNDLE.name}")
+    tmpdir = tempfile.mkdtemp()
+    try:
+        tmp_bundle = Path(tmpdir) / "bots.bundle"
+        rc, _, err = gitc("bundle", "create", str(tmp_bundle), f"{UPSTREAM}..{BRANCH}", retcode=None)
+        if rc != 0:
+            sys.stderr.write(err)
+            die("git bundle create failed")
+        # A bundle that does not verify lacks its $UPSTREAM prerequisite here, i.e. no other host could
+        # fetch it either.
+        rc, _, err = gitc("bundle", "verify", str(tmp_bundle), retcode=None)
+        if rc != 0:
+            sys.stderr.write(err)
+            die("the new bundle failed its own verify")
+        shutil.move(str(tmp_bundle), str(BUNDLE))
+    finally:
+        shutil.rmtree(tmpdir, ignore_errors=True)
+
+    log(f"Verifying the published bundle replays onto {UPSTREAM}")
+    if not preflight_bundle(UPSTREAM):
+        die(f"the new bundle does not replay onto {UPSTREAM}")
+
+    size = local["du"]["-h", str(BUNDLE)]().split("\t")[0]
+    info(f"published {BUNDLE.name}: {size}, tip {short12(branch_head)}")
+    info(f"base        : {UPSTREAM} {short12(UPSTREAM)}")
+    if do_commit:
+        commit_bundle()
+    info("next: ./build-trinitycore.sh")
+
+
+def cmd_integrate(args):
+    require_repo()
+    require_clean()
+    names = ",".join(args)
+    guard_args = ["integration", "--targets"] + (["--branches", names] if names else [])
+    if not GUARDS.is_file():
+        die(f"the shared guards module is missing at {GUARDS}")
+    bun = _bun()
+    if not bun:
+        die(f"bun is required for the framework guards ({GUARDS}); install it with: "
+            "curl -fsSL https://bun.sh/install | bash")
+    rc, out, err = local[bun][str(GUARDS), *guard_args].run(retcode=None)
+    sys.stderr.write(err)
+    # Fail closed before reading the list: without the liveness line the gate never ran, and an empty
+    # list would otherwise be read as "nothing to integrate".
+    if not _guards_ran("integration", err):
+        die("the guards module produced no target list (integration --targets did not run)")
+    if rc != 0:
+        die("refusing to integrate (the reasons are above)")
+    targets = out.splitlines()
+    if not targets:
+        log("Nothing to integrate")
+        info(f"no ready slice/* branch: every branch is stale, in flight or already contained in {BRANCH}")
+        info(f"(a stale base is the warning above - rebase it onto {BRANCH} before integrating)")
+        info("name one explicitly to force it (./framework/work.sh integrate slice/<name>)")
+        return
+
+    # Only now is anything moved: every gate passed, so a refusal left the checkout exactly as it was.
+    rc, _, _ = gitc("checkout", "-q", BRANCH, retcode=None, stderr=subprocess.DEVNULL)
+    if rc != 0:
+        die(f"cannot check out '{BRANCH}'")
+
+    before = gitc("rev-parse", "--short", "HEAD").strip()
+    for br in targets:
+        rc, _, _ = gitc("rev-parse", "--verify", "-q", f"refs/heads/{br}", retcode=None)
+        if rc != 0:
+            die(f"no branch '{br}'")
+        commits = gitc("rev-list", "--reverse", f"{BRANCH}..{br}").strip().splitlines()
+        if not commits:
+            info(f"{br}: nothing to integrate (already contained in {BRANCH})")
+            continue
+        info(f"{br}: replaying {len(commits)} commit(s) onto {BRANCH}")
+        rc, _, err = gitc("cherry-pick", *commits, retcode=None)
+        if rc != 0:
+            sys.stderr.write(err)
+            sys.stderr.write(f"\nconflict while integrating {br} - resolve it in {SRC}, then:\n")
+            sys.stderr.write(f"  git -C {SRC} cherry-pick --continue && ./framework/work.sh integrate\n")
+            sys.exit(1)
+    info(f"{BRANCH}: {before} -> {gitc('rev-parse', '--short', 'HEAD').strip()}")
+
+    log("Publishing the bundle")
+    cmd_publish([])
+    # publish commits the re-export already; this covers the early exits (an in-sync bundle).
+    commit_bundle()
+    info("next: ./work.sh promote   (rebuild the image + re-stand the live stack;")
+    info("      slice stacks keep running their own binaries and are unaffected)")
+
+
+def cmd_promote(args):
+    check = bool(args) and args[0] == "--check"
+    require_repo()
+
+    log("Promotion guards (the live stack is the only one that publishes ports)")
+    if not promote_gate():
+        die("the promotion checks failed - fix what the report above names, then retry")
+    if check:
+        info("--check: nothing rebuilt")
+        return
+    # Mutable-condition recheck, immediately before the write operations.
+    if not promote_gate("--quiet"):
+        die("the promotion checks changed since the report above - fix what it names, then retry")
+
+    log("Rebuilding the local image from the current tree")
+    rc = run_fg(local[str(ROOT / "build-trinitycore.sh")])
+    if rc != 0:
+        sys.exit(rc)
+
+    log("Re-standing the live stack")
+    rc = run_fg(local["docker"]["compose", "-f", str(ROOT / "docker-compose.yml"), "up", "-d",
+                          "--force-recreate", "worldserver", "bnetserver"])
+    if rc != 0:
+        sys.exit(rc)
+
+    sys.stdout.write("  waiting for the live worldserver")
+    sys.stdout.flush()
+    started = int(time.time())
+    gate = ('source tools/stack/readiness.sh && wait_for_marker "$1" "$2" "$3" '
+            '&& printf "%s\\n" "$WAIT_MARKER_REASON"')
+    rc, out, _ = local["bash"]["-c", gate, "_", "wowmidnight-worldserver", "World initialized", "240"].run(
+        retcode=None, cwd=str(ROOT), stderr=subprocess.STDOUT)
+    if rc == 0:
+        reason = out.rstrip("\n")
+        elapsed = int(time.time()) - started
+        print(f" ok ({reason}, {elapsed}s)")
+    else:
+        print()
+        die("live worldserver not ready after 240 s")
+
+    rc, out, _ = local["docker"]["exec", "wowmidnight-worldserver", "/usr/local/bin/worldserver",
+                       "--version"].run(retcode=None, stderr=subprocess.DEVNULL)
+    info(f"binary now   : {out.splitlines()[0] if out.strip() else ''}")
+    ports = ""
+    for container in ("wowmidnight-worldserver", "wowmidnight-bnetserver"):
+        rc, out, _ = local["docker"]["port", container].run(retcode=None, stderr=subprocess.DEVNULL)
+        ports += out.rstrip("\n").replace("\n", " ")
+    info(f"ports now    : {ports}")
+    rc, out, _ = local["docker"]["exec", "wowmidnight-db", "mysql", "-uroot", "-ptrinitycore",
+                       "-N", "-B", "characters", "-e",
+                       "SELECT COUNT(*) FROM characters WHERE online=1"].run(
+        retcode=None, stderr=subprocess.DEVNULL)
+    live_bots = out.rstrip("\n")
+    info(f"live bots    : {live_bots} online")
+
+    # The revision is now live: the tracked export names it too.
+    commit_bundle()
+
+    log("Pruning the log directories")
+    rc = run_fg(local[str(ROOT / "tools/log-retention/prune-logs.sh")])
+    if rc != 0:
+        info("prune-logs failed (not fatal; run it by hand to see why)")
+
+
+def cmd_finish(_args):
+    require_repo()
+    if current_branch() == BRANCH:
+        require_clean()
+        run_fg(_git(SRC, "checkout", "master"))
+        log(f"Back on master (branch '{BRANCH}' kept)")
+    else:
+        log(f"Already on {current_branch()}")
+
+
+def cmd_log(args):
+    require_repo()
+    sys.exit(run_fg(_git(SRC, "log", "--oneline", *args, f"{UPSTREAM}..{BRANCH}")))
+
+
+# --- CLI ----------------------------------------------------------------------------------------
+
+class _WorkGroup(click.Group):
+    def resolve_command(self, ctx, args):
+        name = args[0] if args else None
+        cmd = self.get_command(ctx, name) if name else None
+        if cmd is None:
+            raise WorkError(f"unknown command '{name}' (try: ./work.sh help)")
+        return name, cmd, args[1:]
+
+
+@click.group(cls=_WorkGroup, context_settings={"help_option_names": ["-h", "--help"]},
+             invoke_without_command=True, no_args_is_help=False)
+@click.pass_context
+def cli(ctx):
+    """work - the local TrinityCore player-bot framework workflow.
+
+    Work on a local `bots` branch, rebase it onto the upstream ref, and publish it as the thin git
+    bundle the image build fetches. The gates live in the shared guards module.
+
+    Environment: SRC (the checkout), BRANCH (bots), UPSTREAM (origin/master), BUNDLE (this dir),
+    BUNDLE_COMMIT=0 (skip the re-export commit).
+    """
+    if ctx.invoked_subcommand is None:
+        click.echo(ctx.get_help())
+        ctx.exit(0)
+
+
+_PASSTHROUGH = {"ignore_unknown_options": True}
+_ARG = click.argument("args", nargs=-1, type=click.UNPROCESSED)
+
+
+@cli.command(name="start", help="Create (seed from the bundle) or attach the working branch.",
+             context_settings=_PASSTHROUGH)
+@_ARG
+def _start(args):
+    cmd_start(list(args))
+
+
+@cli.command(name="status", help="Show branch vs upstream, local edits and bundle drift.",
+             context_settings=_PASSTHROUGH)
+@_ARG
+def _status(args):
+    cmd_status(list(args))
+
+
+@cli.command(name="hygiene", help="Print the slice-branch hygiene line (read-only).",
+             context_settings=_PASSTHROUGH)
+@_ARG
+def _hygiene(args):
+    cmd_hygiene(list(args))
+
+
+@cli.command(name="check", help="Preflight: is the bundle usable AND based on REF (default upstream)?",
+             context_settings=_PASSTHROUGH)
+@_ARG
+def _check(args):
+    cmd_check(list(args))
+
+
+@cli.command(name="rebase", help="Fetch and rebase the branch onto upstream (flags pass through).",
+             context_settings=_PASSTHROUGH)
+@_ARG
+def _rebase(args):
+    cmd_rebase(list(args))
+
+
+@cli.command(name="publish", help="Re-export bots.bundle from the branch and commit the re-export.",
+             context_settings=_PASSTHROUGH)
+@_ARG
+def _publish(args):
+    cmd_publish(list(args))
+
+
+@cli.command(name="integrate", help="Replay ready slice branches onto the branch, then publish.",
+             context_settings=_PASSTHROUGH)
+@_ARG
+def _integrate(args):
+    cmd_integrate(list(args))
+
+
+@cli.command(name="promote", help="Rebuild the local image and re-stand the LIVE stack (prunes logs last).",
+             context_settings=_PASSTHROUGH)
+@_ARG
+def _promote(args):
+    cmd_promote(list(args))
+
+
+@cli.command(name="finish", help="Go back to master (branch kept).", context_settings=_PASSTHROUGH)
+@_ARG
+def _finish(args):
+    cmd_finish(list(args))
+
+
+@cli.command(name="log", help="git log --oneline of the framework commits.", context_settings=_PASSTHROUGH)
+@_ARG
+def _log(args):
+    cmd_log(list(args))
+
+
+@cli.command(name="help")
+@click.pass_context
+def _help(ctx):
+    """Show this message and exit."""
+    click.echo(ctx.parent.get_help())
+
+
+def entry():
+    try:
+        if not READINESS_GATE.is_file():
+            die(f"missing {READINESS_GATE} (the shared readiness gate)")
+        cli()
+    except WorkError as exc:
+        sys.stderr.write(f"error: {exc}\n")
+        sys.exit(1)
+    except ProcessExecutionError as exc:
+        if exc.stderr:
+            sys.stderr.write(exc.stderr if exc.stderr.endswith("\n") else exc.stderr + "\n")
+        cmd = exc.argv[0] if exc.argv else "command"
+        sys.stderr.write(f"error: {cmd} failed (exit {exc.retcode})\n")
+        sys.exit(1)
+    except CommandNotFound as exc:
+        sys.stderr.write(f"error: {exc}\n")
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    entry()

@@ -69,7 +69,10 @@ make_root() { # make_root <dir> [with-work-sh]
     cp "$REPO/tools/stack/readiness.sh" "$root/tools/stack/readiness.sh"
     cp "$REPO/tools/stack/lib.sh" "$root/tools/stack/lib.sh"
     cp "$REPO/tools/stack/runtime-trees.sh" "$root/tools/stack/runtime-trees.sh"
-    [ "$with_ws" = 1 ] && { cp "$REPO/framework/work.sh" "$root/framework/work.sh"; chmod +x "$root/framework/work.sh"; }
+    [ "$with_ws" = 1 ] && {
+        cp "$REPO/framework/work.sh" "$root/framework/work.sh"; chmod +x "$root/framework/work.sh"
+        cp "$REPO/framework/work"    "$root/framework/work";    chmod +x "$root/framework/work"
+    }
     ( cd "$root" || exit 1
       git init -q . && git config user.email t@t && git config user.name t
       printf '/trinitycore/\n/stacks/*/\n/wt-inflight/\n' > .gitignore
