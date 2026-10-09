@@ -5,7 +5,7 @@
 The CLIs are the tooling surface (user, 2026-10-09); the docs and skills name them directly, and every
 harness file only calls them. Call them with Bash - the hook in `.claude/settings.json` refuses the
 noisy and live-surface shapes, with the cheaper route in the reason. The main ones:
-`tools/roadmap/roadmap`, `tools/traps/traps`, `tools/status/status.sh`, `tools/observe/observe`
+`tools/roadmap/roadmap`, `tools/traps/traps`, `tools/status/status.sh`, `tools/usage/usage`, `tools/observe/observe`
 (console/db/logs/ready for a slice or live), `./stack.sh`, `./dev-loop.sh --stack`, `./client.sh`,
 `tools/framework/framework` (integration/promotion/prune/cores), `tools/sql-migration/wow-sql-migration`,
 `tools/bot-config/wow-bot-config`, `dev-tools/wowdb2/bin/wowdb2`, `tools/delegate/delegate`.
@@ -35,6 +35,9 @@ The human is on Claude Pro: Claude tokens are the scarce resource, a full day of
 - **Claude subagents are the fallback**, not the default: use one (`wow_slice` = sonnet,
   `wow_tooling` = haiku) only when a delegate run failed twice or the task needs Claude-grade
   judgement. Never fan out Explore/general-purpose agents for a search Grep/Glob answers directly.
+- **Route by quota** (provisional, user 2026-10-09): before delegating, run `tools/usage/usage route <est>`
+  (`tooling`, `followup`, `slice` or a percent) and follow it; run `tools/usage/usage mark <id> start` when
+  a delegated run starts so `roadmap record <id> --commit` appends the `pro 5h a→b% wk c→d%` delta.
 - **One slice at a time** unless the user asks for parallel work.
 - **Read narrow**: `roadmap show <id>` not `list`, `observe … --match count` before a log dump,
   `offset/limit` on the big docs, `--help`/`--ops` instead of reading `stack.sh`/`client.sh`/`dev-loop.sh`

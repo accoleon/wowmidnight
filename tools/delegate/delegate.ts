@@ -138,6 +138,11 @@ async function main(argv: string[]): Promise<number> {
     const why = res.spawnError ?? (res.timedOut ? `timed out after ${timeoutMin} min` : errorMessage || stderr.trim().split("\n").slice(-3).join(" | "));
     console.log(`\n[delegate FAILED: ${why || `exit ${res.exitCode}`}]`);
   }
+  // Roadmap 400: the pi child runs --no-session (no session JSONL exists), so the cost comes from the
+  // same event stream tallied above - the numbers `tools/usage/usage pi <log>` computes from the saved log.
+  console.log(
+    turns > 0 ? `\ndelegate cost: $${cost.toFixed(4)}, ${turns} calls, model ${useModel}` : "\ndelegate cost: unavailable",
+  );
   console.log(
     `\n[delegate: agent=${agentName} model=${useModel}:${useThinking} turns=${turns} tokens=${input}in/${output}out ` +
       `cost=$${cost.toFixed(4)} exit=${res.exitCode} log=${logPath}]`,
