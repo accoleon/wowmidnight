@@ -1,0 +1,172 @@
+#!/usr/bin/env bash
+#
+# observe - look at a running stack (a slice or the live one) from a plain shell: one console line,
+# SQL, a whole-file log scan, the readiness gate. The harness-neutral form of the `wow_stack` /
+# `wow_live` observe ops (`.omp/tools/lib/observe.ts`, whose rationale and measurements are the
+# comments there): a Claude Code session, a script or a human calls this; no harness tool is needed.
+#
+#   observe <live|SLICE> console [--wait S] '<console line>'
+#   observe <live|SLICE> db [--database D] '<sql>'          (default database: characters)
+#   observe <live|SLICE> logs [--what worldserver|db|bnetserver|client] [--grep RE]
+#                                [--lines N] [--match tail|head|count]
+#   observe live ready [--wait S] [--marker TEXT]
+#
+# Read-only by construction except `console` (a console line can be anything - `saveall`, `bots
+# add`). The live console belongs to the main session; a subagent is refused by the PreToolUse hook
+# (`tools/hooks/guard-bash`), not here, because only the harness knows who is calling.
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+cd "$ROOT"
+
+die() { printf 'observe: %s\n' "$*" >&2; exit 2; }
+usage() { sed -n '2,/^set -euo/p' "${BASH_SOURCE[0]}" | sed '$d; s/^# \{0,1\}//'; exit "${1:-0}"; }
+
+# ANSI escapes (the console is a full-screen tty) and CRs.
+clean() { sed -E 's/\x1b\[[0-9;?]*[a-zA-Z]//g; s/\r//g'; }
+# The mysql password warning: 68 chars of noise on 818 of 851 recorded DB answers.
+strip_mysql_noise() { grep -v '^mysql: \[Warning\] Using a password on the command line' || true; }
+
+[ $# -ge 1 ] || usage 2
+case "$1" in -h|--help) usage 0 ;; esac
+[ $# -ge 2 ] || usage 2
+target=$1 op=$2
+shift 2
+
+if [ "$target" = live ]; then
+  prefix=wowmidnight
+  logfile=logs/worldserver/Server.log
+else
+  [[ "$target" =~ ^[A-Za-z0-9_.-]+$ ]] || die "bad slice name: $target"
+  [ -d "stacks/active/$target" ] || die "no slice stack stacks/active/$target (./stack.sh list)"
+  prefix="wow-$target"
+  logfile="stacks/active/$target/logs/worldserver/Server.log"
+fi
+
+wait=8 database=characters what=worldserver grep_re='' lines='' match=tail marker='World initialized'
+args=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --wait) wait=$2; shift 2 ;;
+    --database) database=$2; shift 2 ;;
+    --what) what=$2; shift 2 ;;
+    --grep) grep_re=$2; shift 2 ;;
+    --lines) lines=$2; shift 2 ;;
+    --match) match=$2; shift 2 ;;
+    --marker) marker=$2; shift 2 ;;
+    --) shift; args+=("$@"); break ;;
+    *) args+=("$1"); shift ;;
+  esac
+done
+
+case "$op" in
+  console)
+    [ ${#args[@]} -eq 1 ] || die "console takes one quoted console line"
+    line=${args[0]}
+    [[ "$wait" =~ ^[0-9]+$ ]] && [ "$wait" -ge 1 ] && [ "$wait" -le 300 ] || die "--wait is 1..300 s"
+    # `docker attach` never returns on EOF: watch the pty output and stop once it has been quiet
+    # ~1.2 s (four 0.3 s polls). SIGKILL reaches `script` only - attach proxies other signals to the
+    # container.
+    out=$(mktemp)
+    trap 'rm -f "$out"' EXIT
+    printf '%s\n' "$line" | timeout -s KILL "$wait" script -qec "docker attach $prefix-worldserver" /dev/null >"$out" 2>&1 &
+    pid=$! prev=-1 idle=0
+    while kill -0 "$pid" 2>/dev/null; do
+      sleep 0.3
+      cur=$(stat -c%s "$out" 2>/dev/null || echo 0)
+      if [ "$cur" -gt 0 ]; then
+        if [ "$cur" = "$prev" ]; then idle=$((idle + 1)); else idle=0; fi
+        if [ "$idle" -ge 4 ]; then kill -KILL "$pid" 2>/dev/null || true; break; fi
+      fi
+      prev=$cur
+    done
+    wait "$pid" 2>/dev/null || true
+    # Drop the echoed line (bare or after `TC> `), trailing bare prompts, and the prompt glued to the
+    # first answer line.
+    clean <"$out" | LINE="$line" awk '
+      /^[[:space:]]*$/ || /Session terminated, killing shell|\.\.\.killed\./ { next }
+      { rows[n++] = $0 }
+      END {
+        want = ENVIRON["LINE"]; gsub(/^[ \t]+|[ \t]+$/, "", want)
+        s = 0
+        while (s < n) { r = rows[s]; sub(/^[ \t]*TC>[ \t]*/, "", r); gsub(/^[ \t]+|[ \t]+$/, "", r); if (r != want) break; s++ }
+        e = n - 1
+        while (e >= s && rows[e] ~ /^[ \t]*TC>[ \t]*$/) e--
+        if (s <= e) sub(/^[ \t]*TC>[ \t]?/, "", rows[s])
+        for (i = s; i <= e; i++) print rows[i]
+      }'
+    ;;
+
+  db)
+    [ ${#args[@]} -eq 1 ] || die "db takes one quoted SQL string"
+    [[ "$database" =~ ^[A-Za-z0-9_]+$ ]] || die "bad --database: $database"
+    sql="USE \`$database\`; ${args[0]}"
+    if [ "$target" = live ]; then
+      docker exec wowmidnight-db mysql -uroot -ptrinitycore -e "$sql" 2>&1 | clean | strip_mysql_noise
+    else
+      ./stack.sh db "$target" "$sql" 2>&1 | clean | strip_mysql_noise
+    fi
+    ;;
+
+  logs)
+    [ ${#args[@]} -eq 0 ] || die "logs takes flags only (got: ${args[*]})"
+    [ -n "$lines" ] || { [ "$target" = live ] && lines=50 || lines=200; }
+    [[ "$lines" =~ ^[0-9]+$ ]] && [ "$lines" -ge 1 ] && [ "$lines" -le 5000 ] || die "--lines is 1..5000"
+    case "$match" in tail|head|count) ;; *) die "--match is tail|head|count" ;; esac
+    keep() { if [ "$match" = head ]; then head -n "$lines"; else tail -n "$lines"; fi; }
+    if [ "$what" = worldserver ]; then
+      [ -f "$logfile" ] || die "no log at $logfile"
+      if [ -z "$grep_re" ]; then
+        tail -n "$lines" "$logfile" | clean
+      elif [ "$match" = count ]; then
+        # One count per top-level alternative (`a|b`, not `(a|b)`), at most 10; else the whole pattern.
+        mapfile -t alts < <(RE="$grep_re" awk 'BEGIN {
+          re = ENVIRON["RE"]; depth = 0; esc = 0; start = 1; n = 0
+          for (i = 1; i <= length(re); i++) {
+            c = substr(re, i, 1)
+            if (esc) { esc = 0; continue }
+            if (c == "\\") { esc = 1; continue }
+            if (c == "(") depth++; else if (c == ")") depth--
+            else if (c == "|" && depth == 0) { p = substr(re, start, i - start); if (p != "") parts[n++] = p; start = i + 1 }
+          }
+          p = substr(re, start); if (p != "") parts[n++] = p
+          if (n > 1 && n <= 10) for (i = 0; i < n; i++) print parts[i]
+        }')
+        [ ${#alts[@]} -gt 0 ] || alts=("$grep_re")
+        for p in "${alts[@]}"; do printf '%s\t%s\n' "$(grep -acE -e "$p" "$logfile" || true)" "$p"; done
+      else
+        # The whole file, never a tail window: a slice Server.log reaches millions of lines.
+        { grep -aE -e "$grep_re" "$logfile" || true; } | keep | clean
+      fi
+    else
+      case "$what" in db|bnetserver|client) ;; *) die "--what is worldserver|db|bnetserver|client" ;; esac
+      [ "$match" != count ] || die "--match count reads the worldserver log only"
+      if [ -z "$grep_re" ]; then
+        docker logs --tail "$lines" "$prefix-$what" 2>&1 | clean
+      else
+        docker logs --tail 100000 "$prefix-$what" 2>&1 | clean | { grep -aE -e "$grep_re" || true; } | keep
+      fi
+    fi
+    ;;
+
+  ready)
+    [ "$target" = live ] || die "ready is the live gate; a slice's is ./stack.sh up / dev-loop --stack"
+    [[ "$wait" =~ ^[0-9]+$ ]] && [ "$wait" -ge 1 ] && [ "$wait" -le 1200 ] || die "--wait is 1..1200 s"
+    [ "$wait" != 8 ] || wait=240
+    # shellcheck source=../stack/readiness.sh
+    source tools/stack/readiness.sh
+    t0=$(date +%s)
+    if wait_for_marker wowmidnight-worldserver "$marker" "$wait"; then
+      printf 'ready (%s, %ss)\n' "$WAIT_MARKER_REASON" "$(($(date +%s) - t0))"
+      docker exec wowmidnight-db mysql -uroot -ptrinitycore -N -B characters \
+        -e 'SELECT CONCAT(COUNT(*), " bots online") FROM characters WHERE online = 1;' 2>/dev/null
+    else
+      printf 'not ready: no %s within %ss\n' "$marker" "$wait"
+      docker inspect -f '{{.State.Status}} restarts={{.RestartCount}} started={{.State.StartedAt}}' \
+        wowmidnight-worldserver 2>/dev/null
+      exit 1
+    fi
+    ;;
+
+  *) die "unknown op: $op (console|db|logs|ready)" ;;
+esac

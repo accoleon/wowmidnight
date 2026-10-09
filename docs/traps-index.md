@@ -5,7 +5,7 @@ The narrative for each trap is in [`traps.md`](traps.md); this is which guard en
 test proves the guard (`enforced`), which has a guard but no test yet (`guard`), which has no in-repo
 signal to guard and stays prose (`advisory`), and which is kept only for the record (`obsolete`).
 
-Query it with `tools/traps/traps list|search|show <id>|vocab` (or the `wow_traps` device);
+Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-token view is `/traps`);
 `show` slices one record's narrative section out of `traps.md`, so the narrative is read on demand.
 
 73 records: 15 guard, 5 obsolete, 31 advisory, 22 enforced.
@@ -21,11 +21,11 @@ Query it with `tools/traps/traps list|search|show <id>|vocab` (or the `wow_traps
 | `evidence-raw-window-R` | Evidence archive and reap predicates | enforced | `framework/lib/guards.mjs:annotateTreeAdds` | `framework/tests/guards-fixture.sh` |
 | `evidence-tree-top-R` | Evidence archive and reap predicates | enforced | `framework/lib/guards.mjs:annotateTreeAdds` | `framework/tests/guards-fixture.sh` |
 | `integrate-named-integrated` | Log-reading guardrails and work.sh integration | enforced | `framework/lib/guards.mjs:integrationGuards` | `framework/tests/guards-fixes.sh` |
-| `recursive-grep-noise` | Log-reading guardrails and work.sh integration | enforced | `.omp/hooks/pre/noise-guard.ts` | `.omp/hooks/tests/noise-guard.ts` |
-| `rtk-rewrite-defeats-verb-rule` | Log-reading guardrails and work.sh integration | enforced | `.omp/hooks/pre/noise-guard.ts:denoise` | `.omp/hooks/tests/noise-guard.ts` |
-| `scope-home-absolute-false-block` | Log-reading guardrails and work.sh integration | enforced | `.omp/hooks/pre/noise-guard.ts:expandHome` | `.omp/hooks/tests/noise-guard.ts` |
-| `streaming-logs` | Log-reading guardrails and work.sh integration | enforced | `.omp/hooks/pre/noise-guard.ts` | `.omp/hooks/tests/noise-guard.ts` |
-| `dberrors-log-noise` | Reading server state, logs and character rows | enforced | `.omp/hooks/pre/noise-guard.ts:DBErrors` | `.omp/hooks/tests/noise-guard.ts` |
+| `recursive-grep-noise` | Log-reading guardrails and work.sh integration | enforced | `tools/hooks/noise-rules.ts` | `.omp/hooks/tests/noise-guard.ts` |
+| `rtk-rewrite-defeats-verb-rule` | Log-reading guardrails and work.sh integration | enforced | `tools/hooks/noise-rules.ts:denoise` | `.omp/hooks/tests/noise-guard.ts` |
+| `scope-home-absolute-false-block` | Log-reading guardrails and work.sh integration | enforced | `tools/hooks/noise-rules.ts:expandHome` | `.omp/hooks/tests/noise-guard.ts` |
+| `streaming-logs` | Log-reading guardrails and work.sh integration | enforced | `tools/hooks/noise-rules.ts` | `.omp/hooks/tests/noise-guard.ts` |
+| `dberrors-log-noise` | Reading server state, logs and character rows | enforced | `tools/hooks/noise-rules.ts:DBErrors` | `.omp/hooks/tests/noise-guard.ts` |
 | `root-script-arg-guard` | Runtime trees, symlinks and relocation | enforced | `tools/tests/arg-guard.sh` | `tools/tests/arg-guard.sh` |
 | `slice-branch-before-rename` | Slice ownership, replays and worktree git | enforced | `framework/lib/guards.mjs:integrationGuards` | `framework/tests/guards-fixes.sh` |
 | `slice-worktree-git-C` | Slice ownership, replays and worktree git | enforced | `framework/lib/guards.mjs` | `framework/tests/guards-fixes.sh` |

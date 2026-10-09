@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Bash(tools/roadmap/roadmap:*)",
+      "Bash(tools/traps/traps:*)",
+      "Bash(tools/status/status.sh:*)",
+      "Bash(tools/observe/observe:*)",
+      "Bash(tools/delegate/delegate:*)",
+      "Bash(tools/framework/framework integration report:*)",
+      "Bash(tools/framework/framework integration check:*)",
+      "Bash(tools/framework/framework promotion report:*)",
+      "Bash(tools/framework/framework promotion check:*)",
+      "Bash(tools/framework/framework prune report:*)",
+      "Bash(tools/framework/framework cores:*)",
+      "Bash(tools/bot-config/wow-bot-config:*)",
+      "Bash(tools/sql-migration/wow-sql-migration:*)",
+      "Bash(dev-tools/wowdb2/bin/wowdb2:*)",
+      "Bash(./stack.sh:*)",
+      "Bash(./client.sh:*)",
+      "Bash(./dev-loop.sh --stack:*)",
+      "Bash(./dev-loop.sh --status:*)",
+      "Bash(./framework/work.sh status:*)",
+      "Bash(./framework/work.sh check:*)",
+      "Bash(./framework/work.sh hygiene:*)",
+      "Bash(./framework/work.sh log:*)",
+      "Bash(./check.sh:*)",
+      "Bash(bun run tools/hooks/tests/:*)",
+      "Bash(git status:*)",
+      "Bash(git log:*)",
+      "Bash(git diff:*)",
+      "Bash(git show:*)"
+    ],
+    "ask": [
+      "Bash(./framework/work.sh integrate:*)",
+      "Bash(tools/framework/framework integration integrate:*)",
+      "Bash(tools/framework/framework promotion promote:*)",
+      "Bash(tools/framework/framework prune prune:*)",
+      "Bash(./framework/work.sh promote:*)",
+      "Bash(./framework/work.sh publish:*)",
+      "Bash(./dev-loop.sh)",
+      "Bash(docker compose:*)",
+      "Bash(./build-trinitycore.sh:*)",
+      "Edit(/configs/**)",
+      "Write(/configs/**)",
+      "Edit(/docker-compose.yml)",
+      "Write(/docker-compose.yml)",
+      "Edit(/trinitycore/**)",
+      "Write(/trinitycore/**)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Edit|Write|NotebookEdit|Read",
+        "hooks": [
+          { "type": "command", "command": "bun \"$CLAUDE_PROJECT_DIR\"/tools/hooks/claude-pretooluse.ts", "timeout": 10 }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/tools/hooks/claude-sessionstart.sh", "timeout": 10 }
+        ]
+      }
+    ]
+  },
+  "statusLine": {
+    "type": "command",
+    "command": "\"${CLAUDE_PROJECT_DIR:-.}\"/tools/hooks/statusline.sh"
+  }
+}

@@ -1,0 +1,222 @@
+import { statSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
+
+/**
+ * noise-rules - the ONE implementation of the noise-guard rules, shared by every harness adapter:
+ * `.omp/hooks/pre/noise-guard.ts` (oh-my-pi) and `tools/hooks/claude-pretooluse.ts` (Claude Code).
+ * Pure functions over a command string or a path; the adapters own only the event shapes.
+ * The rules' rationale and measurements are the header of `.omp/hooks/pre/noise-guard.ts`.
+ */
+
+/**
+ * True when a recursive grep names a path argument that exists relative to the working directory
+ * (`grep -rn pat configs/`), i.e. the walk is bounded by that path rather than by the repo root.
+ *
+ * Two rounds of false refusals shaped this. Until 2026-10-01 rule 1 tested only a directory
+ * *allowlist*, so `grep -rn pat configs/` (or `framework/`, `sql/`, `.omp/`) was refused wrongly - hit
+ * three times in the audit session, each time costing a retry with the same command. And a path token
+ * was resolved against the harness cwd (the repo root) only, so the ordinary *scoped* form
+ * `cd trinitycore/src/server && grep -rn pat game/Entities/ --include=*.cpp` was refused although the
+ * named path exists. **15 of the 229** recorded scope-blocks of 2026-09-29..10-01 are the two halves
+ * of that: 7 named a path under the `cd` target, and 8 were `cd <dir> && grep -rn pat .` over a
+ * bounded tree (an addon directory, `dev-tools/quest-ledger`, `.omp/skills`).
+ *
+ * A token must contain `/`, must not be absolute and must not be a flag to count; the `statSync` is
+ * what separates a real path from a pattern that happens to contain a slash. A token that does not
+ * resolve (a glob, a bad path) leaves the rule as it was: blocked.
+ */
+function hasExplicitPathArg(cmd: string): boolean {
+  const dirs = scopedDirs(cmd);
+  for (const raw of cmd.split(/\s+/)) {
+    const token = raw.replace(/^['"]|['"]$/g, "");
+    // `.` is the scope itself. It is the protected repo root (the walk this rule exists to stop) when
+    // the command did not `cd` anywhere, and a bounded tree when it did - `scopedDirs` reports a `cd`
+    // to the root as *not* a scope change, so `cd /repo && grep -rn pat .` stays refused.
+    if (token === "." || token === "./") {
+      if (dirs.length > 1) return true;
+      continue;
+    }
+    // Absolute tokens stay refused on purpose (reconsidered 2026-10-03): counting them let
+    // `grep -rn pat /home/accoleon` pass, a walk of the repo's *parent* that includes the 126 GB
+    // runtime trees. The recorded `cd "$HOME"` false block is fixed by the `$HOME`/`~` expansion in
+    // `scopedDirs`, whose following path tokens are relative to the expanded directory.
+    if (!token.includes("/") || token.startsWith("/") || token.startsWith("-")) continue;
+    for (const dir of dirs) {
+      try {
+        statSync(dir === process.cwd() ? token : `${dir}/${token}`);
+        return true;
+      } catch {
+        // not a path in this scope - keep looking
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * The directories a command's path args are relative to: the harness cwd, plus the target of a `cd`
+ * that precedes the grep.
+ *
+ * Added 2026-10-01; the measurement is in `hasExplicitPathArg`'s doc. Only a `cd` *before* the search
+ * counts (a `cd` after it cannot scope it), and a `cd` to the working directory itself is not a scope
+ * change - that is what keeps the repo-root `.` walk refused.
+ */
+function scopedDirs(cmd: string): string[] {
+  const dirs = [process.cwd()];
+  const searchAt = cmd.search(/\b(?:grep|egrep|fgrep|rg|ag)\b/);
+  const re = /(?:^|[;&|]\s*)cd\s+([^\s&;|]+)\s*&&/g;
+  let m: RegExpExecArray | null;
+  let last: string | undefined;
+  while ((m = re.exec(cmd)) !== null) {
+    if (searchAt !== -1 && m.index > searchAt) break;
+    last = m[1].replace(/^['"]|['"]$/g, "");
+  }
+  if (last !== undefined && last.length > 0) {
+    const target = resolve(process.cwd(), expandHome(last));
+    if (target !== process.cwd()) dirs.push(target);
+  }
+  return dirs;
+}
+
+/**
+ * `~`/`$HOME`/`${HOME}` expanded the way a shell would, for the `cd` target the scope rule resolves.
+ * Added 2026-10-03: the recorded false block was `cd "$HOME" && grep -rln rtk .omp/agent …`, refused
+ * because the literal `$HOME` did not resolve and the paths after it could not either.
+ */
+function expandHome(p: string): string {
+  if (p === "~") return homedir();
+  if (p.startsWith("~/")) return join(homedir(), p.slice(2));
+  return p.replace(/^\$\{?HOME\}?/, homedir());
+}
+
+/**
+ * The *effective* command, with the user-global rtk extension's rewrite undone (added 2026-10-03).
+ *
+ * `~/.omp/agent/extensions/rtk.ts` ("rust token killer") is a `tool_call` handler that mutates a
+ * `bash` command to an `rtk <sub>` form before this hook sees it - measured: `cat DBErrors.log`
+ * arrives as `rtk read DBErrors.log` and `head -3 f` as `rtk read f --head-lines 3`. A rule keyed on
+ * the reader verb (`cat|head|tail|…`) then stops matching, so the verdict depended on whether rtk was
+ * installed - the same command was refused without rtk and allowed with it. Matching rules against
+ * the denoised native command removes that dependence; rtk's own filtering is unaffected.
+ *
+ * Only a leading `rtk <sub>` is unwrapped, and only for subs whose name is the native command (rtk
+ * declines to rewrite compound commands itself, and those arrive here unchanged).
+ */
+function denoise(cmd: string): string {
+  const m = /^rtk\s+([a-z-]+)\s*([\s\S]*)$/.exec(cmd.trim());
+  if (m === null) return cmd;
+  const sub = m[1];
+  const rest = m[2];
+  if (sub === "read") {
+    const ranged = /^(.*?)\s*--(head|tail)-lines\s+(\d+)\s*$/.exec(rest);
+    if (ranged !== null) return `${ranged[2]} -n ${ranged[3]} ${ranged[1]}`;
+    return `cat ${rest.replace(/\s+--(?:head|tail)-lines\s+\d+/g, "").trim()}`;
+  }
+  // The wrappers whose sub name is the native command: `rtk grep -rn pat .` is `grep -rn pat .`, with
+  // rtk only filtering the output. A sub with no such native command (`rtk log`, `rtk json`) is left
+  // alone - unwrapping it would invent a command the rules could misread.
+  if (
+    /^(?:grep|egrep|fgrep|rg|ag|find|ls|tree|git|docker|wc|diff|cat|head|tail|less|more|bat|sed|awk|strings|od|xxd)$/.test(
+      sub,
+    )
+  ) {
+    return `${sub} ${rest}`.trim();
+  }
+  return cmd;
+}
+
+export const RULES: { test: (cmd: string) => boolean; why: string }[] = [
+  {
+    test: (c) =>
+      /\b(?:grep|egrep|fgrep)\s+(?:-[a-zA-Z]*[rR][a-zA-Z]*\b)/.test(c) &&
+      !/(?:^|\s)(?:client|data|logs|stacks|trinitycore|local_sql_fixes|tools|docs|dev-tools|src)\b/.test(c) &&
+      !hasExplicitPathArg(c),
+    why: "recursive grep from the repo root walks client/ (126 GB), data/ (30 GB) and logs/",
+  },
+  {
+    test: (c) => /\b(?:rg|ag)\s+(?:--hidden\s+)?(?:\.\s*)?$/.test(c) || /\brg\s+[^|]*\s\.\s*$/.test(c),
+    why: "a recursive ripgrep over the repo root walks the game client and the extracted maps",
+  },
+  {
+    test: (c) =>
+      /\btail\s+-[a-zA-Z]*f/.test(c) ||
+      /\bdocker\s+logs\s+-f/.test(c) ||
+      (/\bdocker\s+logs\b/.test(c) && !/--since|--tail|--until/.test(c)),
+    why: "streaming/unbounded server logs",
+  },
+  {
+    test: (c) =>
+      /\b(?:cat|less|more|head|tail|bat|strings|xxd|od|rtk\s+read)\b[^|]*DBErrors\.log/.test(c) &&
+      // ... unless the command redirects or writes a heredoc: appending a doc block that merely
+      // quotes the filename is not a read of the firehose.
+      !/(?:>>?|<<)/.test(c),
+    why: "DBErrors.log* is megabytes of repeating world-data validation noise",
+  },
+  {
+    test: (c) => /\bfind\s+\/(?:\s|$)/.test(c),
+    why: "find over /",
+  },
+];
+
+
+/** The `why` of the first rule the (rtk-unwrapped) command trips, or undefined. */
+export function bashRefusal(cmd: string): string | undefined {
+  if (!cmd) return undefined;
+  const effective = denoise(cmd);
+  for (const rule of RULES) if (rule.test(effective)) return rule.why;
+  return undefined;
+}
+
+/** The cheaper-route sentence every refusal ends with (harness-neutral CLIs only). */
+export const CHEAPER =
+  "Cheaper: `grep -rn <pat> <dir>` with an explicit directory (e.g. trinitycore/src/server/game/Bots, " +
+  "docs/, .omp/skills), `grep -c` for a count, `tools/observe/observe <live|slice> logs --grep RE " +
+  "[--match count]` for a whole-file log scan, `./stack.sh logs <slice>` / `--since <epoch>` / " +
+  "`--tail N` for container logs, and a file for anything bulky. Ask the user if you really need the raw stream.";
+
+/**
+ * The `read` counterpart of the rules above (added 2026-10-01; until then this hook was bash-only and
+ * a whole-file read of an archive was one careless call away).
+ *
+ * `docs/history/` is the durable record and it is a *record*: 2.1 MB over 18 files, the four big ones
+ * 106 KB to 628 KB (`framework-log.md` 628 KB, `roadmap-narrative.md` 508 KB,
+ * `roadmap-done-narrative.md` 336 KB, `roadmap-verbatim-2026-09-30.md` 212 KB). The reader's own cap
+ * (3000 lines / 50 KB per call) bounds any single call, but a whole-file read still spends thousands
+ * of tokens on pure history - and a roadmap record's `L<n>`/`D<n>` pointer names the archive line
+ * that answers a question. So: over this size, read with a range (`:120-140`, `:raw:120-140`, `:-60`)
+ * or grep it. The per-file index is `docs/history/README.md`.
+ */
+export const BIG_FILE_BYTES = 100 * 1024;
+
+/** The file's size when it is a local file over BIG_FILE_BYTES, else undefined. */
+export function oversizeBytes(path: string): number | undefined {
+  let size: number;
+  try {
+    size = statSync(path).size;
+  } catch {
+    return undefined; // not a local file: a glob, a directory listing, a missing path
+  }
+  return size > BIG_FILE_BYTES ? size : undefined;
+}
+
+/**
+ * Whole-file reads the guard *warns* about instead of refusing (added 2026-10-03). These are working
+ * documents, not the `docs/history/` record: a change may legitimately need one in full, so a block
+ * would refuse honest work - but the four 13-53 KB `docs/*.md` guides are usually wanted one section
+ * at a time. The warn is one line of `additionalContext` on the `read` tool call (the HookAPI's
+ * non-blocking guidance channel); it never sets `block`.
+ */
+const BIG_DOC_HINTS: { match: RegExp; hint: string }[] = [
+  {
+    match: /(?:^|\/)docs\/(?:dev-stacks|traps|build-tooling|operations)\.md$/,
+    hint: "read the section (`:N-M`)",
+  },
+];
+
+/** The cheaper entry point for a whole-file read of a known-big working document, or undefined. */
+export function bigDocHint(path: string): string | undefined {
+  for (const { match, hint } of BIG_DOC_HINTS) if (match.test(path)) return hint;
+  return undefined;
+}
+

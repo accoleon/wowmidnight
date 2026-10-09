@@ -1,0 +1,148 @@
+#!/usr/bin/env bun
+/**
+ * delegate - run one project agent headless on a cheap model (pi + DeepSeek by default) and print
+ * only its final report. The harness-neutral form of pi's `task` tool: a Claude Code session calls it
+ * through Bash (`run_in_background: true`), so the agent's ~150 model calls are billed to the pi
+ * provider and the calling session reads one report, not the transcript.
+ *
+ *   tools/delegate/delegate <agent> [--model M] [--thinking L] [--timeout-min N] [--cwd DIR] "<task>"
+ *   tools/delegate/delegate <agent> … -            (the task on stdin)
+ *
+ * The agent is `.pi/agents/<agent>.md` (frontmatter `model`, `thinkingLevel`, `tools`; body = the
+ * appended system prompt). Model fallback: the agent's, else `deepseek/deepseek-flash`; thinking: the
+ * agent's, else `low`. The child runs under `.pi/extensions/task/supervisor.ts` (roadmap 379: bounded
+ * TERM->KILL of the whole process group, 50 min cap by default) with `WOW_SUBAGENT=<agent>`, which the
+ * pi tools' subagent guard reads. The full JSONL event stream is kept in the log file the last line
+ * names, for when the report is not enough.
+ *
+ * Exit: 0 the agent finished; 1 it failed, errored, timed out or was aborted; 2 usage.
+ */
+import { createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+import { superviseProcess } from "../../.pi/extensions/task/supervisor.ts";
+
+const ROOT = resolve(import.meta.dir, "../..");
+const DEFAULT_MODEL = "deepseek/deepseek-flash";
+const DEFAULT_THINKING = "low";
+const DEFAULT_TIMEOUT_MIN = 50;
+
+export type AgentDef = { name: string; model?: string; thinking?: string; tools?: string[]; prompt: string };
+
+/** The `.pi/agents/*.md` shape: `key: value` frontmatter lines, then the system prompt. */
+export function parseAgent(name: string, text: string): AgentDef {
+  const m = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/.exec(text);
+  if (!m) return { name, prompt: text };
+  const fm: Record<string, string> = {};
+  for (const line of m[1].split("\n")) {
+    const kv = /^([A-Za-z_]+):\s*(.*)$/.exec(line);
+    if (kv) fm[kv[1]] = kv[2].replace(/^["']|["']$/g, "").trim();
+  }
+  const tools = fm.tools ? fm.tools.split(",").map((t) => t.trim()).filter(Boolean) : undefined;
+  return { name, model: fm.model || undefined, thinking: fm.thinkingLevel || undefined, tools, prompt: m[2] };
+}
+
+function usage(code: number): never {
+  const head = readFileSync(new URL(import.meta.url).pathname, "utf8").split("\n").slice(2, 8);
+  (code ? console.error : console.log)(head.map((l) => l.replace(/^ \* ?/, "")).join("\n"));
+  process.exit(code);
+}
+
+async function main(argv: string[]): Promise<number> {
+  let model: string | undefined, thinking: string | undefined, cwd = ROOT, timeoutMin = DEFAULT_TIMEOUT_MIN;
+  const pos: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === "-h" || a === "--help") usage(0);
+    else if (a === "--model") model = argv[++i];
+    else if (a === "--thinking") thinking = argv[++i];
+    else if (a === "--cwd") cwd = resolve(argv[++i]);
+    else if (a === "--timeout-min") timeoutMin = Number(argv[++i]);
+    else pos.push(a);
+  }
+  if (pos.length !== 2 || !(timeoutMin > 0)) usage(2);
+  const [agentName, taskArg] = pos;
+  const task = taskArg === "-" ? await Bun.stdin.text() : taskArg;
+  const file = join(ROOT, ".pi/agents", `${agentName}.md`);
+  if (!existsSync(file)) {
+    console.error(`delegate: no agent ${file}`);
+    return 2;
+  }
+  const agent = parseAgent(agentName, readFileSync(file, "utf8"));
+  const useModel = model ?? agent.model ?? DEFAULT_MODEL;
+  const useThinking = thinking ?? agent.thinking ?? DEFAULT_THINKING;
+
+  const promptDir = join(tmpdir(), `delegate-${process.pid}`);
+  mkdirSync(promptDir, { recursive: true });
+  const promptFile = join(promptDir, `${agentName}.md`);
+  writeFileSync(promptFile, agent.prompt);
+
+  const args = ["--mode", "json", "-p", "--no-session", "--model", useModel, "--thinking", useThinking];
+  if (agent.tools?.length) args.push("--tools", agent.tools.join(","));
+  args.push("--append-system-prompt", promptFile, `Task: ${task}`);
+
+  const logDir = join(process.env.WOW_STATE_DIR ?? join(homedir(), ".cache/wowmidnight"), "delegate");
+  mkdirSync(logDir, { recursive: true });
+  const logPath = join(logDir, `${new Date().toISOString().replace(/[:.]/g, "-")}-${agentName}.jsonl`);
+  const log = createWriteStream(logPath);
+
+  let final = "", turns = 0, input = 0, output = 0, cost = 0, stopReason = "", errorMessage = "";
+  let buf = "";
+  const onLine = (line: string) => {
+    if (!line.trim()) return;
+    let ev: any;
+    try {
+      ev = JSON.parse(line);
+    } catch {
+      return;
+    }
+    if (ev.type !== "message_end" || ev.message?.role !== "assistant") return;
+    const msg = ev.message;
+    turns++;
+    input += msg.usage?.input ?? 0;
+    output += msg.usage?.output ?? 0;
+    cost += msg.usage?.cost?.total ?? 0;
+    if (msg.stopReason) stopReason = msg.stopReason;
+    if (msg.errorMessage) errorMessage = msg.errorMessage;
+    const text = (msg.content ?? []).find((p: any) => p.type === "text")?.text;
+    if (text) final = text;
+  };
+
+  let stderr = "";
+  const res = await superviseProcess({
+    command: "pi",
+    args,
+    cwd,
+    env: { ...process.env, WOW_SUBAGENT: agentName },
+    timeoutMs: timeoutMin * 60_000,
+    onStdout: (chunk) => {
+      log.write(chunk);
+      buf += chunk;
+      const lines = buf.split("\n");
+      buf = lines.pop() ?? "";
+      lines.forEach(onLine);
+    },
+    onStderr: (chunk) => {
+      stderr += chunk;
+    },
+  });
+  onLine(buf);
+  log.end();
+  rmSync(promptDir, { recursive: true, force: true });
+
+  const failed =
+    res.exitCode !== 0 || res.timedOut || res.aborted || !!res.spawnError || stopReason === "error" || stopReason === "aborted";
+  console.log(final || "(no final report)");
+  if (failed) {
+    const why = res.spawnError ?? (res.timedOut ? `timed out after ${timeoutMin} min` : errorMessage || stderr.trim().split("\n").slice(-3).join(" | "));
+    console.log(`\n[delegate FAILED: ${why || `exit ${res.exitCode}`}]`);
+  }
+  console.log(
+    `\n[delegate: agent=${agentName} model=${useModel}:${useThinking} turns=${turns} tokens=${input}in/${output}out ` +
+      `cost=$${cost.toFixed(4)} exit=${res.exitCode} log=${logPath}]`,
+  );
+  return failed ? 1 : 0;
+}
+
+if (import.meta.main) process.exit(await main(process.argv.slice(2)));

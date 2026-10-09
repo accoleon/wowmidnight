@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+#
+# session-sweep.sh - the session-start sweep, harness-neutral: reap stale slice stacks and scan the
+# slice branches, then write what a human must act on to the report file. Run DETACHED by
+# `claude-sessionstart.sh` (a sweep can take minutes; a session start must not wait for it); the
+# NEXT session start shows the report. The omp hooks `stack-reaper.ts` / `slice-hygiene.ts` are the
+# same two steps for that harness, and their headers are the rationale (2 h = far past the 50-min
+# slice cap; `stack.sh rm --stale` keeps any stack with bots online).
+#
+#   tools/hooks/session-sweep.sh          sweep and write the report
+#   WOW_STATE_DIR=<dir>                   where the report lives (default ~/.cache/wowmidnight)
+set -uo pipefail
+
+ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+cd "$ROOT" || exit 0
+[ -x ./stack.sh ] || exit 0
+
+STATE=${WOW_STATE_DIR:-$HOME/.cache/wowmidnight}
+mkdir -p "$STATE"
+# One sweep at a time: a second session start while one runs is a no-op.
+exec 9>"$STATE/sweep.lock"
+flock -n 9 || exit 0
+
+report=()
+reaped=$(timeout -s KILL 180 ./stack.sh rm --stale 2 2>&1 || true)
+if [[ "$reaped" =~ reaped[[:space:]]+([1-9][0-9]*) ]]; then
+  report+=("stack-reaper: ${reaped//$'\n'/ | }")
+fi
+
+hygiene=$(timeout -s KILL 120 ./framework/work.sh hygiene 2>&1 || true)
+signal=$(printf '%s' "$hygiene" | bun tools/hooks/hygiene-signal.ts 2>/dev/null || true)
+if [ -n "$signal" ]; then
+  headline=$(printf '%s\n' "$hygiene" | grep -m1 '^slices *:' || true)
+  report+=("slice-hygiene: $headline" "$signal" "(framework/work.sh hygiene is the whole line)")
+fi
+
+tmp=$(mktemp "$STATE/report.XXXXXX")
+[ ${#report[@]} -eq 0 ] || printf '%s\n' "${report[@]}" >"$tmp"
+mv -f "$tmp" "$STATE/session-report"

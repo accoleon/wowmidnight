@@ -79,6 +79,8 @@ BUN_ALL=(
     .omp/tools/tests/wow_update_third_party_cores.ts
     .omp/tools/tests/wow_client_surface.ts
     .omp/hooks/tests/noise-guard.ts
+    tools/hooks/tests/claude-pretooluse.ts
+    tools/delegate/tests/delegate.ts
     .omp/hooks/tests/stack-reaper.ts
     .omp/hooks/tests/wt-reaper.ts
     .omp/hooks/tests/slice-hygiene.ts
@@ -111,6 +113,8 @@ BUN_FAST=(
     .omp/tools/tests/wow_update_third_party_cores.ts
     .omp/tools/tests/wow_client_surface.ts
     .omp/hooks/tests/noise-guard.ts
+    tools/hooks/tests/claude-pretooluse.ts
+    tools/delegate/tests/delegate.ts
     .omp/extensions/tests/roadmap.ts
     .pi/extensions/tests/roadmap.ts
     .pi/extensions/tests/tools.ts

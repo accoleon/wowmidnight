@@ -87,3 +87,7 @@ __pycache__/
 # (see AGENTS.md's packaging trap); the rule stays so a future archive cannot be committed by
 # `git add -A`.
 /stacks/*.bundle
+
+# Claude Code: per-user settings and Agent-tool isolation worktrees
+/.claude/settings.local.json
+/.claude/worktrees/
