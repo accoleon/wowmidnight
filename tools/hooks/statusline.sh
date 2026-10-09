@@ -18,5 +18,12 @@ ctx=$(printf '%s' "$in" | jq -r '
   (if $w > 0 and $u > 0 then ($u * 100 / $w | floor) else ($c.used_percentage // empty | floor) end) as $p |
   (if $u > 0 then (($u / 1000 | floor | tostring) + "k") else "?" end) as $uk |
   "ctx " + ($p | tostring) + "% (" + $uk + (if $w > 0 then "/" + (($w / 1000 | floor | tostring) + "k") else "" end) + ")"' 2>/dev/null)
+# subscription limits: 5-hour and weekly use + time to reset (absent for API-key sessions)
+lim=$(printf '%s' "$in" | jq -r --argjson now "$(date +%s)" '
+  def left: (. - $now) as $d | if $d <= 0 then "now" elif $d >= 86400 then "\($d/86400|floor)d\(($d%86400)/3600|floor)h" elif $d >= 3600 then "\($d/3600|floor)h\(($d%3600)/60|floor)m" else "\($d/60|floor)m" end;
+  def seg($k; $n): .rate_limits[$k] // empty | "\($n) \(.used_percentage|floor)%" + (if .resets_at then " ↻" + (.resets_at|tonumber|left) else "" end);
+  [seg("five_hour"; "5h"), seg("seven_day"; "wk")] | join(" · ")' 2>/dev/null)
+mkdir -p "$STATE"; printf '%s' "$in" >"$STATE/statusline-input.json" 2>/dev/null # last session JSON, for field debugging
+[ -n "$lim" ] && ctx="${ctx:+$ctx | }$lim"
 line="wow: status pending…"; [ -f "$cache" ] && line=$(cat "$cache")
 if [ -n "$ctx" ]; then echo "$ctx | $line"; else echo "$line"; fi
