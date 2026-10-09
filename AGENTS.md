@@ -19,7 +19,7 @@ detail lives. The long-form version it replaced is verbatim in
 | how a decision was reached — narrative, measurements, verbatim answers | [`docs/history/`](docs/history/) |
 | build/run/verify, GM console | [`docs/operations.md`](docs/operations.md) |
 | the root repo's evidence sets, and why the raw-window rule is the tree's only | [`docs/evidence/README.md`](docs/evidence/README.md) |
-| the decision-digest format (user preference) | [`docs/decision-digest.md`](docs/decision-digest.md) |
+| the decision-digest format (user preference) + its `ask_user_question` tool | [`docs/decision-digest.md`](docs/decision-digest.md) |
 |traps, by subsystem|`wow_traps` (`show <id>` = one trap + its section; `list`/`search`/`vocab`) over `tools/traps/registry.jsonl`; the narrative is [`docs/traps.md`](docs/traps.md), enforcement in [`docs/traps-index.md`](docs/traps-index.md), the guards run with `./check.sh`|
 |bot config (`Bot.*` options)|`wow_bot_config show <Key>` (the key's comment block + value) / `where <Key>` (C++ read sites), over `configs/bots.d/bots.conf` — the conf is the reference, not a table in a skill|
 | per-slice stacks + the `wow_slice` contract | [`docs/dev-stacks.md`](docs/dev-stacks.md) |
@@ -151,6 +151,11 @@ cat it). Full set (build/deploy, DB, bot state, the quest-defect ledger, GM cons
 - **Ask the user with the decision digest**: every choice needing their call is a batched question
   digest (10 per round, options with the tradeoff, recommended marked, answers recorded **verbatim**
   immediately), never prose buried in a report — [`docs/decision-digest.md`](docs/decision-digest.md).
+- **Always ask for clarifications, never assume** (user preference, 2026-10-08): when a task is
+  ambiguous or a choice exists, pose it in the digest **through the `ask_user_question` tool**
+  (installed from `npm:@juicesharp/rpiv-ask-user-question`; see
+  [`docs/decision-digest.md`](docs/decision-digest.md)) before acting; a guess that needs
+  reversing is more expensive than the question.
 - **Reading order for a new task:** this contract → `roadmap list` for
   what is open → the skill for the subsystem → `docs/operations.md` / `docs/traps.md` when running or
   debugging.
