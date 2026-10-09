@@ -8,9 +8,15 @@
 # a command that fails (docker down, a container gone) is reported, never fatal - a snapshot is an
 # answer, not a verdict.
 #
-#   tools/status/status.sh             every probe
-#   tools/status/status.sh --quick     drop the slow one (`work.sh check` replays the bundle)
-#   tools/status/status.sh --dry-run   print the labelled command list, run nothing
+#   tools/status/status.sh                      every probe
+#   tools/status/status.sh --quick              drop the slow ones (`work.sh check` replays the
+#                                               bundle, `work.sh hygiene` walks branches)
+#   tools/status/status.sh --probe NAME[,NAME]  run only the named probes (names are the labels
+#                                               `--dry-run` lists); an unknown name is exit 2 and
+#                                               prints the valid names
+#   tools/status/status.sh --dry-run            print the labelled command list, run nothing
+#
+# --probe is authoritative: when it is given, --quick does not remove anything the caller named.
 #
 # A probe that hits its $STATUS_TIMEOUT cap prints `[timed out after Ns]` (exit 124 from GNU
 # `timeout`, or 137 from its SIGKILL grace); every other failure prints `[exit N]`. The run always
@@ -37,37 +43,77 @@ source "$ROOT/tools/lib/bounded-out.sh"
 
 DRY=0
 QUICK=0
+PROBE=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --dry-run) DRY=1 ;;
         --quick) QUICK=1 ;;
+        --probe)
+            [ $# -ge 2 ] || { printf 'error: --probe needs a name (try --probe compose,branch)\n' >&2; exit 2; }
+            PROBE="$2"; shift ;;
         -h|--help) sed -n '2,/^set -uo/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' | sed '$d'; exit 0 ;;
-        *) printf 'error: unknown option %s (try --quick, --dry-run, --help)\n' "$1" >&2; exit 2 ;;
+        *) printf 'error: unknown option %s (try --probe, --quick, --dry-run, --help)\n' "$1" >&2; exit 2 ;;
     esac
     shift
 done
 
-LABELS=()
-CMDS=()
-add() { LABELS+=("$1"); CMDS+=("$2"); }
+# The full, declared probe set. Selection (`--probe`) validates against every name here, so a
+# probe is selectable whether or not `--quick` would have dropped it; the filter runs after the
+# offline hook below, which may replace the set with one `extra` probe.
+ALL_LABELS=()
+ALL_CMDS=()
+add() { ALL_LABELS+=("$1"); ALL_CMDS+=("$2"); }
 
 add compose      "docker compose ps"
 add branch       "framework/work.sh status"
-[ "$QUICK" = 0 ] && add bundle "framework/work.sh check"
-[ "$QUICK" = 0 ] && add slice-hygiene "framework/work.sh hygiene"
+add bundle       "framework/work.sh check"
+add slice-hygiene "framework/work.sh hygiene"
 add live-version "docker exec wowmidnight-worldserver /usr/local/bin/worldserver --version"
 add slices       "./stack.sh list"
 add live-drift   "./stack.sh live"
 add builder      "./dev-loop.sh --status"
 
 # The offline hook: one extra probe, and optionally ONLY that probe (no docker, no runtime trees).
+ONLY_EXTRA=0
 if [ -n "${STATUS_EXTRA_PROBE:-}" ]; then
     add extra "$STATUS_EXTRA_PROBE"
-    if [ "${STATUS_ONLY_EXTRA:-0}" = 1 ]; then
-        LABELS=(extra)
-        CMDS=("$STATUS_EXTRA_PROBE")
-    fi
+    if [ "${STATUS_ONLY_EXTRA:-0}" = 1 ]; then ONLY_EXTRA=1; fi
 fi
+
+select_probes() {
+    local i name w found
+    local -a want=()
+    if [ -n "$PROBE" ]; then
+        IFS=',' read -r -a want <<< "$PROBE"
+        for name in "${want[@]}"; do
+            [ -n "$name" ] || continue
+            found=0
+            for i in "${!ALL_LABELS[@]}"; do
+                [ "${ALL_LABELS[$i]}" = "$name" ] && { found=1; break; }
+            done
+            if [ "$found" = 0 ]; then
+                printf 'error: unknown probe %s (valid: %s)\n' "$name" "${ALL_LABELS[*]}" >&2
+                exit 2
+            fi
+        done
+    fi
+    LABELS=(); CMDS=()
+    for i in "${!ALL_LABELS[@]}"; do
+        name="${ALL_LABELS[$i]}"
+        if [ "$ONLY_EXTRA" = 1 ]; then
+            [ "$name" = extra ] || continue
+        elif [ -n "$PROBE" ]; then
+            found=0
+            for w in "${want[@]}"; do [ "$w" = "$name" ] && { found=1; break; }; done
+            [ "$found" = 1 ] || continue
+        elif [ "$QUICK" = 1 ] && { [ "$name" = bundle ] || [ "$name" = slice-hygiene ]; }; then
+            continue
+        fi
+        LABELS+=("$name")
+        CMDS+=("${ALL_CMDS[$i]}")
+    done
+}
+select_probes
 
 TIMEOUT="${STATUS_TIMEOUT:-60}"
 # The old STATUS_LINE_CAP cut with no way back; it now overrides the bounded render's line bound.

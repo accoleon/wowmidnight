@@ -24,7 +24,7 @@ from pathlib import Path
 
 import click
 import psutil
-from plumbum import local
+from plumbum import CommandNotFound, local
 
 ROOT = Path(__file__).resolve().parents[2]
 os.chdir(ROOT)
@@ -40,6 +40,13 @@ _BLANK_RE = re.compile(rb"^[ \t\v\f\r]*$")
 _PROLOGUE_RE = re.compile(rb"^[ \t]*TC>[ \t]*")
 _PROMPT_RE = re.compile(rb"^[ \t]*TC>[ \t]*$")
 _GLUED_RE = re.compile(rb"^[ \t]*TC>[ \t]?")
+
+# Boot boundary (roadmap item 386). The closing `ready...` line also carries the `(worldserver-
+# daemon)` banner text, so `TrinityCore rev.` is NOT a restart marker; `<Ctrl-C> to stop.` is
+# printed exactly once per Banner::Show (Banner.cpp).
+_BOOT_MARKER = b"<Ctrl-C> to stop."
+_READY_MARKER = b"World initialized"
+_MIGRATION_DBS = ("world", "characters", "auth", "hotfixes")
 
 
 class _Stop(BaseException):
@@ -350,8 +357,87 @@ def _bounded_logs(what, data, rc):
     return data
 
 
-def op_logs(target, what, grep, lines, match, window):
+def _capture(argv):
+    """Run argv, never raise: (rc, merged bytes), or (None, why) when the command cannot run."""
+    try:
+        proc = local[argv[0]][argv[1:]].popen(stderr=subprocess.STDOUT)
+        out, _ = proc.communicate()
+        return proc.returncode, out or b""
+    except CommandNotFound:
+        return None, _b(f"{argv[0]} not found")
+    except OSError as e:
+        return None, _b(str(e))
+
+
+def _last_marker_end(path, marker):
+    """Byte offset just past the last line containing `marker`, or None when it is absent."""
+    last = None
+    with open(path, "rb") as f:
+        while True:
+            line = f.readline()
+            if not line:
+                break
+            if marker in line:
+                last = f.tell()
+    return last
+
+
+def _log_has(path, marker, start=0):
+    with open(path, "rb") as f:
+        f.seek(start)
+        return marker in f.read()
+
+
+def _read_cursor(path):
+    try:
+        return int(Path(path).read_text().strip() or "0")
+    except (OSError, ValueError):
+        return 0
+
+
+def _write_cursor(path, offset):
+    try:
+        Path(path).write_text(str(offset))
+    except OSError as e:
+        die(f"cannot write cursor {path}: {e}")
+
+
+def _window_file(target, since_boot, cursor_path):
+    """Slice the worldserver log into a temp file. Returns (path|None, notes, status).
+
+    status is "ok" (path is set) or "no-boot-marker" (the restart boundary is absent, exit 1). A
+    rotated/truncated log (size < cursor offset) resets the cursor to 0 with a note.
+    """
+    path = target.logfile
+    size = os.path.getsize(path)
+    start, notes = 0, b""
+    if cursor_path:
+        prev = _read_cursor(cursor_path)
+        if prev > size:
+            notes += (b"observe: cursor %d > log size %d (rotated/truncated); reset to 0\n"
+                      % (prev, size))
+            prev = 0
+        start = prev
+    if since_boot:
+        boot_end = _last_marker_end(path, _BOOT_MARKER)
+        if boot_end is None:
+            return None, notes, "no-boot-marker"
+        start = max(start, boot_end)
+    with open(path, "rb") as f:
+        f.seek(start)
+        data = f.read()
+    fd, tmp = tempfile.mkstemp(prefix="observe-window.")
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+    if cursor_path:
+        _write_cursor(cursor_path, size)
+    return tmp, notes, "ok"
+
+
+def op_logs(target, what, grep, lines, match, window, since_boot=False, cursor=None):
     lines = lines or (50 if target.live else 200)
+    if (since_boot or cursor) and what != "worldserver":
+        die("--since-boot/--cursor apply to the worldserver log only")
     if grep:
         # Validate the ERE up front: `grep -E` returns 2 on a bad pattern, 0/1 on a valid one.
         rc, _ = run_bytes(local["grep"]["-E", "-e", grep],
@@ -361,14 +447,26 @@ def op_logs(target, what, grep, lines, match, window):
     if what == "worldserver":
         if not os.path.isfile(target.logfile):
             die(f"no log at {target.logfile}")
-        if not grep:
-            data = clean(run_bytes(local["tail"]["-n", str(lines), target.logfile])[1])
-            _write(_bounded_logs(f"observe-logs-{target.name}-worldserver", data, 0))
-        elif match == "count":
-            sys.exit(count_matches(target.logfile, grep))
-        else:
-            sys.exit(filtered_keep(target.logfile, grep, match, lines))
-        return
+        src, tmp = target.logfile, None
+        if since_boot or cursor:
+            tmp, notes, status = _window_file(target, since_boot, cursor)
+            _werr(notes)
+            if status == "no-boot-marker":
+                _werr(b"observe: no boot marker in " + _b(target.logfile) + b"\n")
+                sys.exit(1)
+            src = tmp
+        try:
+            if not grep:
+                data = clean(run_bytes(local["tail"]["-n", str(lines), src])[1])
+                _write(_bounded_logs(f"observe-logs-{target.name}-worldserver", data, 0))
+            elif match == "count":
+                sys.exit(count_matches(src, grep))
+            else:
+                sys.exit(filtered_keep(src, grep, match, lines))
+            return
+        finally:
+            if tmp:
+                _unlink(tmp)
     if not grep:
         rc, out = run_bytes(local["docker"]["logs", "--tail", str(lines), f"{target.prefix}-{what}"],
                             stderr=subprocess.STDOUT)
@@ -392,6 +490,76 @@ def op_logs(target, what, grep, lines, match, window):
         sys.exit(filtered_keep(path, grep, match, lines))
     finally:
         _unlink(path)
+
+
+def _snapshot_readiness(target):
+    path = target.logfile
+    if not os.path.isfile(path):
+        return b"missing: no log at " + _b(path)
+    try:
+        boot_end = _last_marker_end(path, _BOOT_MARKER)
+        if boot_end is None:
+            return b"unknown: no boot marker in " + _b(path)
+        if _log_has(path, _READY_MARKER, boot_end):
+            return b"ready (" + _READY_MARKER + b")"
+        return b"not-ready (no '" + _READY_MARKER + b"' after the last boot marker)"
+    except OSError as e:
+        return b"missing: " + _b(str(e))
+
+
+def _db_scalar(target, database, sql):
+    """(value, None) or (None, why). A failed read is a `missing` field, never fatal."""
+    rc, out = _capture(["docker", "exec", f"{target.prefix}-db", "mysql", "-uroot", "-ptrinitycore",
+                        "-N", "-B", database, "-e", sql])
+    if rc is None:
+        return None, out
+    text = strip_mysql_noise(clean(out)).strip()
+    if rc != 0:
+        return None, b"db query rc=" + str(rc).encode()
+    return text, None
+
+
+def _snapshot_binary(target):
+    rc, out = _capture(["docker", "exec", f"{target.prefix}-worldserver",
+                        "/usr/local/bin/worldserver", "--version"])
+    if rc is None:
+        return b"missing: " + out
+    lines = [l for l in clean(out).split(b"\n") if l.strip()]
+    if rc != 0 or not lines:
+        return b"missing: worldserver --version rc=" + str(rc).encode()
+    return lines[0]
+
+
+def _snapshot_bots(target):
+    value, why = _db_scalar(
+        target, "characters",
+        'SELECT CONCAT(COUNT(*), " bots online") FROM characters WHERE online = 1;')
+    if why is not None:
+        return b"missing: " + (why or b"db query failed")
+    return value or b"missing: no rows"
+
+
+def _snapshot_migrations(target):
+    parts = []
+    for db in _MIGRATION_DBS:
+        value, why = _db_scalar(
+            target, db, "SELECT name FROM updates ORDER BY timestamp DESC, name DESC LIMIT 1;")
+        if why is not None:
+            parts.append(f"{db}=missing:" + (why or b"db query failed").decode("utf-8", "replace"))
+        else:
+            parts.append(f"{db}=" + ((value or b"").decode("utf-8", "replace") or "missing:none applied"))
+    return " ".join(parts).encode()
+
+
+def op_snapshot(target):
+    """One compact block: readiness, binary revision, bots online, latest applied migration."""
+    fields = [
+        b"readiness: " + _snapshot_readiness(target),
+        b"binary: " + _snapshot_binary(target),
+        b"bots: " + _snapshot_bots(target),
+        b"migrations: " + _snapshot_migrations(target),
+    ]
+    _write(bounded_out.render(f"observe snapshot {target.name}", 0, b"\n".join(fields) + b"\n"))
 
 
 def op_ready(marker, wait):
@@ -433,7 +601,8 @@ def resolve_target(target):
 def cli(ctx, target):
     """observe - look at a running stack (a slice or the live one).
 
-    `console` and `exec` are the only mutating ops; `db`, `logs` and `ready` are read-only.
+    `console` and `exec` are the only mutating ops; `db`, `logs`, `snapshot` and `ready` are
+    read-only.
     """
     ctx.obj = resolve_target(target)
 
@@ -484,10 +653,24 @@ def db(target, database, sql):
 @click.option("--match", type=click.Choice(["tail", "head", "count"]), default="tail", show_default=True)
 @click.option("--window", type=click.IntRange(1, 1000000), default=100000, show_default=True,
               help="container read filters the last N lines")
+@click.option("--since-boot", is_flag=True, default=False,
+              help="worldserver only: only lines after the last server start marker in Server.log")
+@click.option("--cursor", type=click.Path(), default=None,
+              help="worldserver only: print only lines after the byte offset in FILE, then save it")
 @click.pass_obj
-def logs(target, what, grep, lines, match, window):
+def logs(target, what, grep, lines, match, window, since_boot, cursor):
     """Scan logs: the target's whole Server.log, or a container's last --window lines."""
-    op_logs(target, what, grep or None, lines, match, window)
+    op_logs(target, what, grep or None, lines, match, window, since_boot, cursor)
+
+
+@cli.command()
+@click.pass_obj
+def snapshot(target):
+    """One compact block: readiness, binary revision, bots online, latest applied migrations.
+
+    Every field reports `missing:<why>` when its evidence is absent; the command still exits 0.
+    """
+    op_snapshot(target)
 
 
 @cli.command()

@@ -21,6 +21,12 @@
 #                     docker logs exit 2, `--window` sets the container tail and is disclosed on
 #                     stderr, `--match head` of 100000 matches exits 0 (no 141 leak), `--window`
 #                     bounds are usage errors
+#   logs --since-boot / --cursor -> boot-scoped and byte-cursor reads (item 386): only lines after
+#                     the last `<Ctrl-C> to stop.` marker; a cursor reads only appended bytes and
+#                     resets to 0 with a note on a rotated/truncated log; no boot marker exits 1,
+#                     a missing log exits 2
+#   snapshot       -> one verdict block (readiness/binary/bots/migrations, item 386): absent
+#                     evidence is a `missing:<why>` field and the command still exits 0
 #   stack.sh       -> a flag delegates to observe logs/console/exec; console with no line and no
 #                     tty is exit 2 (a scratch root with a fake observe, no docker)
 #
@@ -433,6 +439,123 @@ run_split live logs --what db --grep foo --window 1000001
 exit_is "--window 1000001 is a usage error" 2 "$RC"
 run_split live logs --what db --grep foo --window abc
 exit_is "a non-numeric --window is a usage error" 2 "$RC"
+
+# ----------------------------------------------------- logs --since-boot / --cursor (roadmap 386)
+mkdir -p "$ROOT/logs/worldserver"
+cat >"$ROOT/logs/worldserver/Server.log" <<'LOG'
+TrinityCore rev. aaaa (worldserver-daemon)
+<Ctrl-C> to stop.
+old-boot line
+TrinityCore rev. bbbb (worldserver-daemon)
+<Ctrl-C> to stop.
+new-boot line one
+new-boot line two
+LOG
+run_split live logs --since-boot
+exit_is "--since-boot exits 0" 0 "$RC"
+contains "--since-boot keeps lines after the last marker" "new-boot line one" "$OUT"
+contains "--since-boot keeps the last line" "new-boot line two" "$OUT"
+absent "--since-boot drops the previous boot" "old-boot line" "$OUT"
+absent "--since-boot drops the marker itself" "<Ctrl-C> to stop." "$OUT"
+
+run_split live logs --since-boot --grep 'one'
+exit_is "--since-boot --grep exits 0" 0 "$RC"
+contains "--since-boot --grep keeps the match" "new-boot line one" "$OUT"
+absent "--since-boot --grep drops the non-match" "new-boot line two" "$OUT"
+
+# No restart boundary: exit 1, distinct from a missing log's exit 2.
+printf 'no marker here\njust a line\n' >"$ROOT/logs/worldserver/Server.log"
+run_split live logs --since-boot
+exit_is "no boot marker exits 1" 1 "$RC"
+contains "no boot marker is reported" "observe: no boot marker" "$ERR"
+
+rm -f "$ROOT/logs/worldserver/Server.log"
+run_split live logs --since-boot
+exit_is "a missing log exits 2 (distinct from no boot marker)" 2 "$RC"
+contains "a missing log is reported" "observe: no log at" "$ERR"
+
+# --cursor: first read prints the whole file and saves the size...
+printf 'alpha\nbeta\n' >"$ROOT/logs/worldserver/Server.log"
+CURSOR="$TMP/cursor386"
+run_split live logs --cursor "$CURSOR"
+exit_is "--cursor first read exits 0" 0 "$RC"
+contains "--cursor first read prints the file" "alpha" "$OUT"
+check "--cursor saves the log size" "$(wc -c <"$ROOT/logs/worldserver/Server.log")" "$(cat "$CURSOR")"
+
+# ...then only what was appended...
+printf 'gamma\n' >>"$ROOT/logs/worldserver/Server.log"
+run_split live logs --cursor "$CURSOR"
+exit_is "--cursor second read exits 0" 0 "$RC"
+contains "--cursor second read prints only the new line" "gamma" "$OUT"
+absent "--cursor second read drops the old lines" "alpha" "$OUT"
+check "--cursor advances to the new size" "$(wc -c <"$ROOT/logs/worldserver/Server.log")" "$(cat "$CURSOR")"
+
+# ...and a rotated/truncated log resets to 0 and says so.
+printf 'rotated line\n' >"$ROOT/logs/worldserver/Server.log"
+run_split live logs --cursor "$CURSOR"
+exit_is "a truncated log exits 0" 0 "$RC"
+contains "a truncated log prints the new content" "rotated line" "$OUT"
+contains "a truncated log says it reset" "reset to 0" "$ERR"
+check "a truncated log resets the cursor to the new size" "$(wc -c <"$ROOT/logs/worldserver/Server.log")" "$(cat "$CURSOR")"
+
+# The flags are the worldserver log's.
+run_split live logs --what db --since-boot
+exit_is "--since-boot on a container is exit 2" 2 "$RC"
+contains "--since-boot on a container is explained" "worldserver log only" "$ERR"
+
+# --------------------------------------------------------------- snapshot (roadmap 386)
+# A fake docker: a version banner, one bots count and a migration row per db.
+fake_docker <<'FAKE'
+#!/usr/bin/env bash
+printf 'ARGS:%s\n' "$*" >>"$DOCKER_LOG"
+case "$*" in
+  *"--version"*) printf 'TrinityCore rev. deadbeef 2026-10-09 (bots branch) (worldserver-daemon)\n' ;;
+  *"bots online"*) printf '7 bots online\n' ;;
+  *"FROM updates"*) printf '2026_10_09_00_world_x.sql\n' ;;
+  *) exit 0 ;;
+esac
+FAKE
+printf '<Ctrl-C> to stop.\nWorld initialized in 0 minutes 9 seconds\n' >"$ROOT/logs/worldserver/Server.log"
+run_split live snapshot
+exit_is "snapshot exits 0" 0 "$RC"
+contains "snapshot verdict names the target" "ok observe snapshot live" "$OUT"
+contains "snapshot reports readiness" "readiness: ready (World initialized)" "$OUT"
+contains "snapshot reports the binary" "TrinityCore rev. deadbeef" "$OUT"
+contains "snapshot reports the bot count" "7 bots online" "$OUT"
+contains "snapshot reports the world migration" "world=2026_10_09_00_world_x.sql" "$OUT"
+
+# A boot in progress: the marker exists but readiness has not been reached.
+printf '<Ctrl-C> to stop.\nloading...\n' >"$ROOT/logs/worldserver/Server.log"
+run_split live snapshot
+exit_is "a not-ready snapshot exits 0" 0 "$RC"
+contains "a boot in progress is reported as not-ready" "readiness: not-ready" "$OUT"
+
+# Absent evidence: each field says missing:<why>, and the command still exits 0.
+rm -f "$ROOT/logs/worldserver/Server.log"
+fake_docker <<'FAKE'
+#!/usr/bin/env bash
+exit 1
+FAKE
+run_split live snapshot
+exit_is "a snapshot with missing evidence exits 0" 0 "$RC"
+contains "a missing log is a missing readiness field" "readiness: missing:" "$OUT"
+contains "a failed version is a missing binary field" "binary: missing:" "$OUT"
+contains "a failed db query is a missing bots field" "bots: missing:" "$OUT"
+contains "a failed migration query is a missing field" "world=missing:" "$OUT"
+
+# Restore a recording fake for the parser-level tests below (the missing-evidence one exits 1).
+fake_docker <<'FAKE'
+#!/usr/bin/env bash
+printf 'ARGS:%s\n' "$*" >>"$DOCKER_LOG"
+exit 0
+FAKE
+
+# help documents the new options (roadmap 386).
+run_split --help
+contains "top-level help lists snapshot" "snapshot" "$OUT"
+run_split live logs --help
+contains "logs --help documents --since-boot" "--since-boot" "$OUT"
+contains "logs --help documents --cursor" "--cursor" "$OUT"
 
 # ------------------------------------------------------------------ stack.sh delegation
 # stack.sh is a script, not a sourceable library: run it from a scratch root that carries copies of
