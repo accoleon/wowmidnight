@@ -39,7 +39,7 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 F="$TMP/fixture"
 
-# shellcheck source=tools/tests/harness.sh
+# shellcheck source-path=SCRIPTDIR source=../../tests/harness.sh
 source "$HERE/../../tests/harness.sh"
 
 # ---- fixture: the master, built BY THE TOOL from canonical JSONL (`import`), never written directly.
@@ -217,7 +217,7 @@ run "${R[@]}" add --lifecycle delivered
 exit_is "add without evidence is refused (delivered needs a excerpt)" 2 "$RC"
 
 # ------------------------------------------------------------------ done
-run "${R[@]}" done 12 --evidence "twelve shipped" --artifact "patch 0009" --verified yes
+run "${R[@]}" "done" 12 --evidence "twelve shipped" --artifact "patch 0009" --verified yes
 exit_is "done succeeds" 0 "$RC"
 run "${R[@]}" list
 absent "done removes the row from the open region" "| 12 |" "$OUT"
@@ -234,13 +234,13 @@ contains "the master carries the evidence" "twelve shipped" "$MASTER"
 contains "the master carries the artifact" "patch 0009" "$MASTER"
 contains "the master carries today's date" "\"date\": \"$(date +%F)\"" "$MASTER"
 
-run "${R[@]}" done 10
+run "${R[@]}" "done" 10
 exit_is "done without --evidence is a usage error" 2 "$RC"
-run "${R[@]}" done 13 --evidence "again"
+run "${R[@]}" "done" 13 --evidence "again"
 exit_is "done on a delivered row is a usage error" 2 "$RC"
-run "${R[@]}" done 999 --evidence "nothing"
+run "${R[@]}" "done" 999 --evidence "nothing"
 exit_is "done on an unknown item is a usage error" 2 "$RC"
-run "${R[@]}" done 12 --evidence "again" --no-render
+run "${R[@]}" "done" 12 --evidence "again" --no-render
 exit_is "done --no-render is unknown (removed flag)" 2 "$RC"
 
 run "${R[@]}" next-id

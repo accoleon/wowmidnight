@@ -45,7 +45,7 @@ bool f() { return sConfigMgr->GetBoolDefault("Bot.Enabled", false); }
 bool g() { return sConfigMgr->GetBoolDefault("Bot.Class", 1); }
 CPP
 
-# shellcheck source=tools/tests/harness.sh
+# shellcheck source-path=SCRIPTDIR source=../../tests/harness.sh
 source "$HERE/../../tests/harness.sh"
 R=("$TOOL" --root "$F")
 

@@ -42,7 +42,7 @@ LEDGER="$TMP/ledger.tsv"
 
 # check/contains/absent/exit_is and the FAILED counter: tools/tests/harness.sh. `run` below is
 # sql-migration's own (it fixes the tool and separates stderr) and redefines the harness default.
-# shellcheck source=tools/tests/harness.sh
+# shellcheck source-path=SCRIPTDIR source=../../tests/harness.sh
 source "$HERE/../../tests/harness.sh"
 run() { # args... -> $RC (stdout) $OUT, (stderr) $ERR
     RC=0

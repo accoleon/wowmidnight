@@ -44,7 +44,7 @@ cat >"$F/docs/traps.md" <<'MD'
 - **the third hazard.** narrative line three.
 MD
 
-# shellcheck source=tools/tests/harness.sh
+# shellcheck source-path=SCRIPTDIR source=../../tests/harness.sh
 source "$HERE/../../tests/harness.sh"
 R=("$TOOL" --root "$F")
 

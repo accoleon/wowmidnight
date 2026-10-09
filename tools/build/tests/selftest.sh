@@ -57,7 +57,7 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
 # check() and the FAILED counter: tools/tests/harness.sh.
-# shellcheck source=tools/tests/harness.sh
+# shellcheck source-path=SCRIPTDIR source=../../tests/harness.sh
 source "$HERE/../../tests/harness.sh"
 field() { printf '%s\n' "$1" | sed -n "s/^$2=//p"; }
 gitc() { git -c user.email=t@t -c user.name=t "$@"; }
@@ -314,7 +314,6 @@ check "15 first build -> exit 0" 0 "$GUARD_RC"
 plan() { printf '%s\n' "$GUARD_OUT" | grep '^configure=' | awk '{ print $1, $2, $3 }'; }
 check "15 first build reconfigures" "configure=yes reason=first-build wipe=no" "$(plan)"
 INPUTS="$(printf '%s\n' "$GUARD_OUT" | sed -n '/^revision=/,/^stamp=/p' | grep -v '^stamp=')"
-CUR_REVISION="$(printf '%s\n' "$INPUTS" | sed -n 's/^revision=//p')"
 
 printf '%s\n' "$INPUTS" > "$GUARD_BUILD/.build-identity"
 run_build
