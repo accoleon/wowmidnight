@@ -452,9 +452,31 @@ run "$TOOL" --root "$V2" check; exit_is "a schema-2 master still checks" 0 "$RC"
 run "$TOOL" --root "$V2" cost; contains "cost on schema 2 says to migrate" "schema 2" "$OUT"
 run "$TOOL" --root "$V2" run add 7 --route sonnet --started 2026-10-09T10:00:00Z --ended 2026-10-09T11:00:00Z --pro-wk 2
 exit_is "run add upgrades a schema-2 master" 0 "$RC"
-check "user_version is 3 after the write" "3" "$(python3 -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("PRAGMA user_version").fetchone()[0])' "$V2/roadmap/items.sqlite")"
+check "user_version is 4 after the write" "4" "$(python3 -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("PRAGMA user_version").fetchone()[0])' "$V2/roadmap/items.sqlite")"
 run "$TOOL" --root "$V2" run list 7; contains "the run survived the upgrade" "| 7 | run | sonnet |" "$OUT"
 run "$TOOL" --root "$V2" migrate; contains "migrate is idempotent" "already current" "$OUT"
+
+# schema 4 (agent column): a schema-3 master reads with agent='' and upgrades on migrate; route=main -> agent main
+V3="$TMP/v3"; mkdir -p "$V3/roadmap"; cp "$V2/roadmap/items.sqlite" "$V3/roadmap/items.sqlite"
+python3 - "$V3/roadmap/items.sqlite" <<'PY'
+import sqlite3, sys
+c = sqlite3.connect(sys.argv[1])
+c.executescript("""
+DROP VIEW agent_cost; DROP VIEW item_cost; DROP VIEW route_cost;
+ALTER TABLE item_runs DROP COLUMN agent;
+INSERT INTO item_runs (num, phase, route, model, started_at, source) VALUES (7, 'orchestration', 'main', 'm', '2026-10-09T12:00:00Z', 'mark:x');
+PRAGMA user_version = 3;
+""")
+c.commit()
+PY
+run "$TOOL" --root "$V3" run list 7; exit_is "a schema-3 master still lists runs" 0 "$RC"
+run "$TOOL" --root "$V3" cost --by-agent; contains "cost --by-agent on schema 3 says to migrate" "schema 3" "$OUT"
+run "$TOOL" --root "$V3" migrate; contains "migrate upgrades 3 -> 4" "upgraded from 3" "$OUT"
+run "$TOOL" --root "$V3" run list 7 --json
+check "3 -> 4 backfills agent main on route main" "main" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; print([x for x in json.load(sys.stdin) if x["route"]=="main"][0]["agent"])')"
+run "$TOOL" --root "$V3" run add 7 --route haiku --agent wow_tooling --model claude-haiku-5-5 --started 2026-10-09T13:00:00Z --duration 60 --pro-wk 1
+contains "run add --agent echoes the agent" "haiku wow_tooling inserted" "$OUT"
+run "$TOOL" --root "$V3" cost --by-agent; contains "cost --by-agent groups by agent and model" "| wow_tooling | claude-haiku-5-5 | run | 1 |" "$OUT"
 
 # cost view math: sonnet run 1h $1.50 wk 2%, orchestration 30m $0.50 wk 1%, deepseek 1h real $0.25
 run "${R[@]}" run add 10 --route sonnet --model claude-sonnet-5-5 --started 2026-10-09T10:00:00Z --duration 3600 --usd 9 --pro-5h 4 --pro-wk 2 --source mark:t1

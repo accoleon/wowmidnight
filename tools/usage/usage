@@ -8,7 +8,8 @@ absent in an API-key session: the commands then say "unavailable" and exit 3.
   usage now [--json]                  5h / weekly percent, resets, reading age
   usage mark <item> start|show        snapshot to $STATE/usage-marks/<item>.json (local, uncommitted);
                                       start takes --route sonnet|haiku|opus|deepseek|other (default sonnet)
-                                      and --model, which `roadmap record` copies onto the run row (item 423)
+                                      and --model/--agent, which `roadmap record` copies onto the run row (item 423);
+                                      --if-absent keeps an open mark (the hook/delegate auto-marks)
   usage handback [<item>]             add the run-ended snapshot to <item>'s mark (default: every open mark)
   usage delta <item> [--consume]      "pro 5h 26→31% wk 8→9%"; after a handback the split is appended:
                                       "pro 5h 26→33% wk 8→9% (run 5h 26→31% wk 8→9%, after 5h 31→33% wk 9→9%)";
@@ -141,12 +142,15 @@ def cmd_mark(args):
         except OSError:
             print(f"usage: no mark for {args.item}", file=sys.stderr)
             return EXIT_USAGE
+    if args.if_absent and os.path.exists(path):   # an automatic mark never resets a run already open
+        print(f"mark {args.item}: kept the open mark")
+        return EXIT_OK
     q = read_quota()
     if q is None:
         return unavailable()
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w") as f:
-        json.dump({**snapshot(q), "route": args.route, "model": args.model or ""}, f)
+        json.dump({**snapshot(q), "route": args.route, "model": args.model or "", "agent": args.agent or ""}, f)
     print(f"mark {args.item}: 5h {pct(q['h5'])}% wk {pct(q['wk'])}%")
     return EXIT_OK
 
@@ -225,7 +229,7 @@ def delta_data(item, m, q, now=None):
     cur = dict(snapshot(q), ts=now)
     hb = m.get("handback") if isinstance(m.get("handback"), dict) else None
     return {"item": str(item), "route": m.get("route") or "sonnet", "model": m.get("model") or "",
-            "started_at": iso(m["ts"]), "handback_at": iso(hb["ts"]) if hb else None, "now": iso(now),
+            "agent": m.get("agent") or "", "started_at": iso(m["ts"]), "handback_at": iso(hb["ts"]) if hb else None, "now": iso(now),
             "now_model": cur["model"],
             "run": phase_delta(m, hb) if hb else None,
             "after": phase_delta(hb, cur) if hb else None,
@@ -372,6 +376,9 @@ def build_parser():
     s.add_argument("action", choices=("start", "show"))
     s.add_argument("--route", choices=ROUTES, default="sonnet", help="who does the run (default sonnet)")
     s.add_argument("--model", help="model id of the run, for the run row")
+    s.add_argument("--agent", help="agent that does the run (wow_tooling, wow_slice, main, ...), for the run row")
+    s.add_argument("--if-absent", action="store_true",
+                   help="keep an open mark instead of restarting it (the automatic marks use this)")
     s.set_defaults(fn=cmd_mark)
     s = sub.add_parser("handback", help="snapshot the end of a run onto open marks (hooks call it)")
     s.add_argument("item", nargs="?", help="one item's mark (default: every open mark)")

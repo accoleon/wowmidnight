@@ -144,7 +144,9 @@ for k in sys.argv[1].split("."): d=d[k]
 print(d)' "$1"; }
 "$ROADMAP" --root "$R" add --num 12 --what "twelve" >/dev/null
 put_full 40 10 1.00 s1 claude-opus-5
-run "$TOOL" mark 12 start --route sonnet --model claude-sonnet-5-5; exit_is "mark with route and model" 0 "$RC"
+run "$TOOL" mark 12 start --route sonnet --model claude-sonnet-5-5 --agent wow_tooling; exit_is "mark with route, model and agent" 0 "$RC"
+run "$TOOL" mark 12 start --route haiku --if-absent; contains "--if-absent keeps the open mark" "kept the open mark" "$OUT"
+run "$TOOL" mark 12 show; contains "--if-absent left the route alone" '"route": "sonnet"' "$OUT"; contains "mark stores the agent" '"agent": "wow_tooling"' "$OUT"
 run "$TOOL" mark 12 show; contains "mark stores the route" '"route": "sonnet"' "$OUT"; contains "mark stores usd" '"usd": 1.0' "$OUT"
 run "$TOOL" mark 13 start --route gpt; exit_is "unknown route -> 2" 2 "$RC"
 put_full 41 10 1.50 s1 claude-opus-5
@@ -158,6 +160,7 @@ check "after usd delta" "0.3" "$(printf '%s' "$J" | jget after.usd)"
 check "after wk delta" "1.0" "$(printf '%s' "$J" | jget after.wk)"
 check "total h5 delta" "3.0" "$(printf '%s' "$J" | jget total.h5)"
 check "route comes from the mark" "sonnet" "$(printf '%s' "$J" | jget route)"
+check "agent comes from the mark" "wow_tooling" "$(printf '%s' "$J" | jget agent)"
 check "now_model is the status line's" "claude-opus-5" "$(printf '%s' "$J" | jget now_model)"
 run "$TOOL" delta 12; contains "text line unchanged" "pro 5h 40→43% wk 10→11% (run 5h 40→41% wk 10→10%, after 5h 41→43% wk 10→11%)" "$OUT"
 put_full 43 11 0.20 s2 claude-opus-5

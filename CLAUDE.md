@@ -36,9 +36,12 @@ The human is on Claude Pro: Claude tokens are the scarce resource, a full day of
   `wow_tooling` = haiku) only when a delegate run failed twice or the task needs Claude-grade
   judgement. Never fan out Explore/general-purpose agents for a search Grep/Glob answers directly.
 - **Route by quota** (provisional, user 2026-10-09): before delegating, run `tools/usage/usage route <est>`
-  (`tooling`, `followup`, `slice` or a percent) and follow it; run `tools/usage/usage mark <id> start` when
-  a delegated run starts. The run's end is marked automatically (`usage handback`, from the `SubagentStop`
-  hook and `delegate`), and every `roadmap record <id> --commit` rewrites the item's
+  (`tooling`, `followup`, `slice` or a percent) and follow it. **Every delegated run names its item**
+  (user 2026-10-09): `delegate --item N`, and `item N`/`#N` in an Agent call's description - the
+  PreToolUse hook refuses a `delegate` without `--item` and a `wow_*` Agent call without an item. Both open
+  the item's mark themselves (`usage mark N start --if-absent --route/--model/--agent`); a manual
+  `usage mark <id> start --route main --agent main` is only for main-session-only work. The run's end is
+  marked automatically (`usage handback`, from the `SubagentStop` hook and `delegate`), and every `roadmap record <id> --commit` rewrites the item's
   `pro 5h a→c% … (run …, after …) [mark …]` segment, so the orchestration after the run (review,
   integrate, promote) is counted too; the mark is consumed when the item goes delivered/closed.
 - **One slice at a time** unless the user asks for parallel work.

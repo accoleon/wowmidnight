@@ -16,7 +16,9 @@
  * names, for when the report is not enough.
  *
  * `--item N` (roadmap 423) also writes the run to the master: `roadmap run add N --route deepseek …` with the
- * model, wall-clock start/end, calls, tokens and the real $ (source `delegate:<log>`; fail-soft).
+ * agent, model, wall-clock start/end, calls, tokens and the real $ (source `delegate:<log>`; fail-soft), and
+ * opens the item's quota mark itself (`usage mark N start --if-absent`), so `roadmap record --commit` gets
+ * its run/orchestration split with no manual step. The PreToolUse hook refuses a delegate call without it.
  *
  * Exit: 0 the agent finished; 1 it failed, errored, timed out or was aborted; 2 usage.
  */
@@ -47,16 +49,24 @@ export function parseAgent(name: string, text: string): AgentDef {
   return { name, model: fm.model || undefined, thinking: fm.thinkingLevel || undefined, tools, prompt: m[2] };
 }
 
+/** The `usage mark` argv that opens the item's quota mark before a pi run (an open mark is kept). */
+export function markArgs(item: number, agent: string, model: string): string[] {
+  return [
+    "mark", String(item), "start", "--if-absent", "--route", model.startsWith("deepseek/") ? "deepseek" : "other",
+    "--model", model.replace(/^deepseek\//, ""), "--agent", agent,
+  ];
+}
+
 /** The `roadmap run add` argv for one finished pi run (roadmap 423): route deepseek, real $, wall clock. */
 export function runAddArgs(
   item: number,
-  r: { model: string; startedMs: number; endedMs: number; turns: number; tokens: number; cost: number; log: string },
+  r: { agent: string; model: string; startedMs: number; endedMs: number; turns: number; tokens: number; cost: number; log: string },
 ): string[] {
   const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
   const model = r.model.replace(/^deepseek\//, "");
   return [
     "run", "add", String(item), "--phase", "run", "--route", r.model.startsWith("deepseek/") ? "deepseek" : "other",
-    "--model", model, "--started", iso(r.startedMs), "--ended", iso(r.endedMs),
+    "--model", model, "--agent", r.agent, "--started", iso(r.startedMs), "--ended", iso(r.endedMs),
     "--calls", String(r.turns), "--tokens", String(r.tokens), "--usd", r.cost.toFixed(6),
     "--source", `delegate:${basename(r.log)}`,
   ];
@@ -107,6 +117,10 @@ async function main(argv: string[]): Promise<number> {
   mkdirSync(logDir, { recursive: true });
   const logPath = join(logDir, `${new Date().toISOString().replace(/[:.]/g, "-")}-${agentName}.jsonl`);
   const log = createWriteStream(logPath);
+  if (item !== undefined) {   // fail-soft: no quota reading is no mark, never a failed run
+    const mk = spawnSync(join(ROOT, "tools/usage/usage"), markArgs(item, agentName, useModel), { encoding: "utf8", timeout: 10_000 });
+    if (mk.status === 0 && mk.stdout?.trim()) console.log(mk.stdout.trim());
+  }
 
   let final = "", turns = 0, input = 0, output = 0, cost = 0, stopReason = "", errorMessage = "";
   let buf = "";
@@ -170,7 +184,7 @@ async function main(argv: string[]): Promise<number> {
   if (item !== undefined && turns > 0) {
     const ra = spawnSync(
       join(ROOT, "tools/roadmap/roadmap"),
-      runAddArgs(item, { model: useModel, startedMs, endedMs: Date.now(), turns, tokens: input + output, cost, log: logPath }),
+      runAddArgs(item, { agent: agentName, model: useModel, startedMs, endedMs: Date.now(), turns, tokens: input + output, cost, log: logPath }),
       { encoding: "utf8", timeout: 15_000 },
     );
     console.log(ra.status === 0 ? `\n${ra.stdout.trim()}` : `\n[delegate: run row for item ${item} not written: ${(ra.stderr || "").trim().split("\n").pop()}]`);

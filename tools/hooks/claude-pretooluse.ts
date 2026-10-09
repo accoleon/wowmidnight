@@ -13,10 +13,16 @@
  *     promote and the live compose are refused there, and each agent's write scope is enforced.
  *   * the main session is never refused by the guard: its live-surface edits go through the `ask`
  *     permission rules in `.claude/settings.json` instead (a human confirms).
+ *   * the run guard (roadmap 423, user 2026-10-09): every delegated run is attributed to a roadmap item.
+ *     A `tools/delegate/delegate` call without `--item N` and a `wow_*` Agent call whose description (or,
+ *     failing that, prompt) names no `item N`/`#N` are refused; an Agent call that names one opens the
+ *     item's quota mark (`usage mark N start --if-absent --route … --model … --agent …`), so
+ *     `roadmap record --commit` writes the run/orchestration rows with no manual step.
  *
  * Fails open: a parse error or an unexpected input prints nothing (the normal permission flow runs).
  */
-import { realpathSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 
 import { bashRefusal, bigDocHint, CHEAPER, oversizeBytes } from "./noise-rules.ts";
@@ -31,7 +37,65 @@ export type HookInput = {
 export type Decision =
   | { deny: string }
   | { context: string }
+  | { mark: string[] }
   | undefined;
+
+// The model alias an Agent call or an agent file names -> the id a run row records. The one place to
+// bump when the model generation changes; an unknown alias is kept as written.
+const MODEL_IDS: Record<string, string> = {
+  haiku: "claude-haiku-5-5",
+  sonnet: "claude-sonnet-5-5",
+  opus: "claude-opus-5-5",
+  fable: "claude-fable-5-1",
+};
+const MAIN_MODEL = "opus";   // what an Agent call with no model and an `inherit` agent runs on
+
+const ITEM_RE = /\b(?:item|roadmap)\s+#?(\d{2,4})\b|(?:^|[\s(])#(\d{2,4})\b/gi;
+
+/** The one roadmap item a text names (`item 384`, `roadmap 384`, `#384`), or undefined when it names none or several. */
+export function itemOf(text: string): number | undefined {
+  const nums = new Set<number>();
+  for (const m of text.matchAll(ITEM_RE)) nums.add(Number(m[1] ?? m[2]));
+  return nums.size === 1 ? [...nums][0] : undefined;
+}
+
+/** The `model:` frontmatter of `.claude/agents/<type>.md`, or undefined (built-in agent / no file). */
+function agentFileModel(root: string, type: string): string | undefined {
+  const file = join(root, ".claude/agents", `${type}.md`);
+  if (!existsSync(file)) return undefined;
+  const m = readFileSync(file, "utf8").match(/^---\n([\s\S]*?)\n---/);
+  const v = m?.[1].match(/^model:\s*(\S+)/m)?.[1];
+  return v && v !== "inherit" ? v : undefined;
+}
+
+/** The run guard for an Agent call: refuse an unattributed wow_* run; mark an attributed one. */
+export function agentRunDecision(ti: Record<string, unknown>, root: string): Decision {
+  const type = String(ti.subagent_type ?? "general-purpose");
+  const item = itemOf(String(ti.description ?? "")) ?? itemOf(String(ti.prompt ?? ""));
+  if (item === undefined) {
+    if (type.startsWith("wow_"))
+      return {
+        deny:
+          `run-guard: a ${type} run must name its roadmap item (\`item N\` or \`#N\` in the description) so ` +
+          `its cost lands on the item (user 2026-10-09). Mint one with \`tools/roadmap/roadmap add\` if none fits.`,
+      };
+    return undefined;
+  }
+  const alias = String(ti.model ?? "") || (type === "fork" ? "" : agentFileModel(root, type)) || MAIN_MODEL;
+  const route = alias in MODEL_IDS && alias !== "fable" ? alias : "other";
+  return { mark: ["mark", String(item), "start", "--if-absent", "--route", route, "--model", MODEL_IDS[alias] ?? alias, "--agent", type] };
+}
+
+/** A `tools/delegate/delegate` call with no `--item N` (help excepted). */
+export function delegateRefusal(cmd: string): string | undefined {
+  // the delegate as a command word (after env assignments), not a path a `cat`/`grep`/`git show` names
+  if (!/(?:^|[;&|(]|\bthen|\bdo)\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:\S*\/)?tools\/delegate\/delegate(?![\w./-])/.test(cmd)) return undefined;
+  if (/\s(?:-h|--help)\b/.test(cmd) || /\s--item\s+\d+\b/.test(cmd)) return undefined;
+  return (
+    "run-guard: `tools/delegate/delegate` needs `--item N` so the run (and its quota mark) lands on a roadmap " +
+    "item (user 2026-10-09). Mint one with `tools/roadmap/roadmap add` if none fits."
+  );
+}
 
 const SLICE_AGENT = "wow_slice";
 const TOOLING_AGENT = "wow_tooling";
@@ -109,6 +173,8 @@ export function decide(input: HookInput, root = repoRoot()): Decision {
     if (why) return { deny: `noise-guard: ${why}. ${CHEAPER}` };
     const wt = isolateWorktreeRefusal(cmd);
     if (wt) return { deny: wt };
+    const dr = delegateRefusal(cmd);
+    if (dr) return { deny: dr };
     if (agent) {
       for (const r of SUBAGENT_LIVE_ROUTES)
         if (r.re.test(cmd))
@@ -118,6 +184,8 @@ export function decide(input: HookInput, root = repoRoot()): Decision {
     }
     return undefined;
   }
+
+  if (tool === "Agent" || tool === "Task") return agentRunDecision(ti, root);
 
   if (tool === "Edit" || tool === "Write" || tool === "NotebookEdit") {
     if (!agent) return undefined;
@@ -163,7 +231,7 @@ export function decide(input: HookInput, root = repoRoot()): Decision {
 }
 
 export function render(d: Decision): string {
-  if (!d) return "";
+  if (!d || "mark" in d) return "";
   const out =
     "deny" in d
       ? { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: d.deny }
@@ -174,7 +242,10 @@ export function render(d: Decision): string {
 if (import.meta.main) {
   try {
     const raw = await Bun.stdin.text();
-    const text = render(decide(JSON.parse(raw) as HookInput));
+    const d = decide(JSON.parse(raw) as HookInput);
+    if (d && "mark" in d)   // fail-soft: no quota reading is no mark, never a blocked call
+      spawnSync(join(repoRoot(), "tools/usage/usage"), d.mark, { stdio: "ignore", timeout: 8_000 });
+    const text = render(d);
     if (text) process.stdout.write(text);
   } catch {
     // fail open
