@@ -103,7 +103,7 @@ function ok(name: string, cond: boolean, extra = "") {
   ok("execute forwards [slice, op, ...args] to ./client.sh",
      JSON.stringify(calls) === JSON.stringify([{ cmd: "./client.sh", args: ["347-mail", "run-test", "enters-world"] }]),
      JSON.stringify(calls));
-  ok("a successful run is not an error", res.isError !== true && res.content[0].text === "done");
+  ok("a successful run is not an error", res.isError !== true && res.content[0].text.includes("done"), JSON.stringify(res.content));
 
   const waited: string[] = [];
   const waitTool = await build(async (_cmd, args) => {

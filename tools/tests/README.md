@@ -22,8 +22,9 @@ in `framework/work.sh`) pass `--no-verify` themselves.
 ## Suites
 
 Shell: `tools/{build,roadmap,sql-migration,stack,tdb-port}/tests/*.sh`, `framework/tests/guards-*.sh`,
-`tools/tests/tool-load-smoke.sh`.
-Bun: `.omp/hooks/tests/*.ts`, `.omp/extensions/tests/*.ts`, `tools/traps/tests/registry.mjs`.
+`tools/tests/{bounded-out,build-bounded,tool-load-smoke}.sh`.
+Bun: `.omp/hooks/tests/*.ts`, `.omp/extensions/tests/*.ts`, `tools/traps/tests/registry.mjs`,
+`tools/tests/bounded-out.test.ts`.
 
 ## The trap registry
 

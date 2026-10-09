@@ -66,6 +66,13 @@ MARKER_LIB="$ROOT/tools/build/build-marker.sh"
 [ -f "$MARKER_LIB" ] || die "missing $MARKER_LIB (the build-marker protocol)"
 # shellcheck source=tools/build/build-marker.sh
 source "$MARKER_LIB"
+# The bounded output contract (roadmap item 384): the docker build's verbose log stays small (verdict,
+# first error, tail) and its full log is one Read away on the host, instead of the model seeing a wall
+# of BuildKit output (or, on failure, only the first 4000 chars).
+BOUNDED_OUT_LIB="$ROOT/tools/lib/bounded-out.sh"
+[ -f "$BOUNDED_OUT_LIB" ] || die "missing $BOUNDED_OUT_LIB (the bounded output contract)"
+# shellcheck source=tools/lib/bounded-out.sh
+source "$BOUNDED_OUT_LIB"
 BUNDLE="$ROOT/framework/bots.bundle"
 IMAGE="${IMAGE:-trinitycore/trinitycore:local}"
 CACHE_ID="wowmidnight-trinity-images"
@@ -249,7 +256,7 @@ fi
 # (a three-second layer) so the documented one-command path keeps working.
 if ! image_exists "$BUILDER_BASE_IMAGE"; then
     log "Building the builder base image $BUILDER_BASE_IMAGE (docker/Dockerfile.builder)"
-    docker build -f "$ROOT/docker/Dockerfile.builder" -t "$BUILDER_BASE_IMAGE" "$ROOT"
+    bounded_run "build-trinitycore-base" -- docker build -f "$ROOT/docker/Dockerfile.builder" -t "$BUILDER_BASE_IMAGE" "$ROOT"
 fi
 
 # Announce this build to every dev loop (tools/build/build-marker.sh, the same protocol a cycle uses):
@@ -261,7 +268,7 @@ trap 'build_marker_stop "$IMAGE_BUILD_MARKER"' EXIT
 
 log "Building image $IMAGE from $MODE source ${SOURCE_SHORT} (build-type=$BUILD_TYPE, jobs=$JOBS, ccache=$USE_CCACHE)"
 if docker buildx version >/dev/null 2>&1; then
-    DOCKER_BUILDKIT=1 docker buildx build \
+    bounded_run "build-trinitycore" -- env DOCKER_BUILDKIT=1 docker buildx build \
         --load \
         --progress "$PROGRESS" \
         "${build_args[@]}" \
@@ -269,7 +276,7 @@ if docker buildx version >/dev/null 2>&1; then
 else
     [ "$FORCE_RUN" = 1 ] && die "--force-run needs BuildKit (docker buildx is not available)"
     echo "docker buildx not available; falling back to plain docker build" >&2
-    DOCKER_BUILDKIT=0 docker build "${build_args[@]}" "$ROOT"
+    bounded_run "build-trinitycore" -- env DOCKER_BUILDKIT=0 docker build "${build_args[@]}" "$ROOT"
 fi
 # The compile is over; identity verification below is cheap and must not hold a slot in every dev
 # loop's budget (the EXIT trap still covers a failure before this line).

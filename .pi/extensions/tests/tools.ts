@@ -153,7 +153,7 @@ check("the repo root holds client.sh + stack.sh", findRepoRoot(SLICE_TREE) === R
     "wow_client forwards [slice, op, ...args] to ./client.sh",
     eq(real.calls.at(-1), { cmd: "./client.sh", args: ["347-mail", "run-test", "enters-world"] }) &&
       wc.isError !== true &&
-      wc.content[0].text === "done",
+      wc.content[0].text.includes("done"),
     JSON.stringify(real.calls.at(-1)),
   );
   const wc2 = await buildExt(wowClient, (cmd, args) =>
@@ -200,7 +200,7 @@ check("the repo root holds client.sh + stack.sh", findRepoRoot(SLICE_TREE) === R
   const blocked = await t.tool.execute("s2", { command: "check", strict: true }, undefined, undefined, { cwd: CWD });
   check(
     "wow_sql_migration check exit 1 is returned, not thrown",
-    blocked.isError !== true && blocked.content[0].text === "BLOCKED",
+    blocked.isError !== true && blocked.content[0].text.includes("BLOCKED"),
     JSON.stringify(blocked.content),
   );
   const tbad = await buildExt(wowSql, () => ({ code: 2, stdout: "", stderr: "usage" }));

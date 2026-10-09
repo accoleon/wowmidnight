@@ -65,6 +65,11 @@ SH_ALL=(
     tools/traps/tests/selftest.sh
     tools/tests/arg-guard.sh
     tools/tests/tool-load-smoke.sh
+    # The bounded model-facing output contract (roadmap 384): same vectors for the shell and TS libs.
+    tools/tests/bounded-out.sh
+    # The same contract on the trinitycore image build: a stub docker's long failing log keeps the
+    # verdict/first error/tail, names a readable full log and preserves the exit code (roadmap 384).
+    tools/tests/build-bounded.sh
     # The CLI contract (roadmap 383): every named CLI resolves from root/nested/slice-tree cwd, and
     # status.sh reports a timeout honestly - offline and ~1 s, so it runs in both tiers.
     tools/tests/cli-contract.sh
@@ -96,6 +101,7 @@ BUN_ALL=(
     .pi/extensions/tests/tools.ts
     .pi/extensions/tests/task.ts
     tools/traps/tests/registry.mjs
+    tools/tests/bounded-out.test.ts
 )
 # The fast tier: no docker, no runtime trees, ~1.8 s for the whole tier. The docker-free but
 # slower suites (build, roadmap, sql-migration, stack readiness, guards-fixes) stay in the full run.
@@ -109,6 +115,8 @@ SH_FAST=(
     tools/traps/tests/selftest.sh
     tools/tests/arg-guard.sh
     tools/tests/tool-load-smoke.sh
+    tools/tests/bounded-out.sh
+    tools/tests/build-bounded.sh
     tools/tests/cli-contract.sh
     framework/tests/guards-fixture.sh
     framework/tests/guards-drift.sh
@@ -128,6 +136,7 @@ BUN_FAST=(
     .pi/extensions/tests/tools.ts
     .pi/extensions/tests/task.ts
     tools/traps/tests/registry.mjs
+    tools/tests/bounded-out.test.ts
 )
 
 fast=0
@@ -202,7 +211,11 @@ if [ -z "$BUN" ]; then
 else
     for f in "${BUN_SUITES[@]}"; do
         [ -f "$f" ] || { report 0 "$f" 0 "missing"; continue; }
-        run_suite "$f" "$BUN" "$f"
+        # `.test.ts` uses `bun:test` and must go through the test runner, not `bun <file>`.
+        case "$f" in
+            *.test.ts) run_suite "$f" "$BUN" test "$f" ;;
+            *)         run_suite "$f" "$BUN" "$f" ;;
+        esac
     done
 fi
 
