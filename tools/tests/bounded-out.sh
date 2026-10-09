@@ -93,7 +93,7 @@ contains "merged: stderr present" "to-stderr" "$OUT"
 
 # --- 7. no directory is writable -> no path, still bounded ------------------
 : > "$TMP/blocked"   # a file, so mkdir -p of a child under it fails both candidates
-CLAUDE_SCRATCHPAD="$TMP/blocked" XDG_RUNTIME_DIR="$TMP/blocked" OUT="$(bounded_run no-dir -- sh -c 'cat "$1"; exit 1' _ "$TMP/fail.txt" 2>&1)"; RC=$?
+OUT="$(CLAUDE_SCRATCHPAD="$TMP/blocked" XDG_RUNTIME_DIR="$TMP/blocked" bounded_run no-dir -- sh -c 'cat "$1"; exit 1' _ "$TMP/fail.txt" 2>&1)"; RC=$?
 contains "no-dir: still bounded" "lines elided" "$OUT"
 absent "no-dir: no unwritable path" "full output:" "$OUT"
 

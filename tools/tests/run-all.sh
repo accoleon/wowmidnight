@@ -73,6 +73,10 @@ SH_ALL=(
     # The CLI contract (roadmap 383): every named CLI resolves from root/nested/slice-tree cwd, and
     # status.sh reports a timeout honestly - offline and ~1 s, so it runs in both tiers.
     tools/tests/cli-contract.sh
+    # The shellcheck gate: severity>=warning over the root repo's tracked bash (roadmap 389), via the
+    # pinned shellcheck-py wheel through uvx - ~1.3 s, in both tiers so the commit hook catches a
+    # regression. (A comment line must not start with that word: shellcheck reads it as a directive.)
+    tools/tests/shellcheck.sh
     framework/tests/guards-fixture.sh
     framework/tests/guards-drift.sh
     framework/tests/guards-fixes.sh
@@ -118,6 +122,7 @@ SH_FAST=(
     tools/tests/bounded-out.sh
     tools/tests/build-bounded.sh
     tools/tests/cli-contract.sh
+    tools/tests/shellcheck.sh
     framework/tests/guards-fixture.sh
     framework/tests/guards-drift.sh
     "python3 tools/rotation-dsl/dslcheck.py --check-engine"
