@@ -172,7 +172,9 @@ is automatic for every delegated run: `delegate --item N` and the PreToolUse hoo
 `--item` or a `wow_*` Agent call without an item (user 2026-10-09); `record --commit` mirrors the
 mark's `pro …` segment into a `run` row (mark → handback) and an `orchestration` row (handback → now, route
 `main`, agent `main`, the status line's model); with no handback yet there is one open `run` row. A deepseek mark's `usd_api`
-is left to the `delegate` row (the status line's cost is the orchestrator's, not the run's). `delegate --item N`
+is left to the `delegate` row (the status line's cost is the orchestrator's, not the run's); when that cost grew by
+$0.01 or more during the run, the row's note says `main session overlapped ($X api-equiv); quota % includes it`
+(user 2026-10-09: note it, do not split it). `delegate --item N`
 writes the pi run itself. Both are fail-soft.
 
 **Backfill.** `roadmap backfill-runs` (dry run; `--apply` writes) parses the `pro 5h a→b% wk c→d%

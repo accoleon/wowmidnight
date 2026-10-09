@@ -1898,6 +1898,9 @@ def cmd_backfill_runs(args):
 
 # ---- capture: `roadmap record --commit` mirrors the `pro …` segment into item_runs
 
+OVERLAP_USD = 0.01   # main-session $ during a deepseek run above which the run row says it overlapped
+
+
 def record_runs_from_usage(num):
     """Upsert the `run` / `orchestration` rows of the open usage mark for item `num` from
     `usage delta --json`, keyed (num, phase, `mark:<start>`) so a repeated record rewrites them in place.
@@ -1938,6 +1941,12 @@ def record_runs_from_usage(num):
                                             (num,)).fetchone()
                     for r in rows:
                         if r["phase"] == "run":
+                            # the status line's $ is the main session's: any growth during a pi run means the
+                            # main session worked alongside it, and the quota % carries that work too (user
+                            # 2026-10-09: note it, do not split it)
+                            if (r["usd_api"] or 0) >= OVERLAP_USD:
+                                r["note"] = "; ".join(x for x in (r["note"], f"main session overlapped "
+                                                      f"(${r['usd_api']:.2f} api-equiv); quota % includes it") if x)
                             r["usd_api"] = None
                             if delegated:
                                 r["duration_s"] = None

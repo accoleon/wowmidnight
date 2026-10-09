@@ -194,6 +194,7 @@ put_full 51 12 5.25 s1 claude-opus-5
 run "$ROADMAP" --root "$R" record 13 --append-evidence "no handback" --commit; exit_is "record 13" 0 "$RC"
 run "$ROADMAP" --root "$R" run list 13 --json
 check "no handback: one open run row, deepseek usd left to the delegate row" "1,run,None,None" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(len(d),d[0]["phase"],d[0]["ended_at"],d[0]["usd_api"],sep=",")')"
+contains "main-session \$ during a deepseek run is noted as overlap" "main session overlapped (\$0.25 api-equiv)" "$OUT"
 # pi_session_info backs both the backfill and delegate: first user text, tokens, timestamps
 SJ="$TMP/session.jsonl"
 printf '%s\n' '{"type":"session","timestamp":"2026-10-09T10:00:00.000Z"}' \
