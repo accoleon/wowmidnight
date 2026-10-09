@@ -155,7 +155,8 @@ if pgrep -f "$MARKER" >/dev/null 2>&1 || pgrep -f 'docker attach wowmidnight-wor
 else
     printf 'PASS  SIGTERM leaves no script/docker child\n'
 fi
-check "SIGTERM removes the temp file" "" "$(ls -A "$TMPF")"
+# uv leaves one fixed-name uv-<hash>.lock per script in $TMPDIR (not per run, not ours to delete).
+check "SIGTERM removes the temp file" "" "$(find "$TMPF" -mindepth 1 ! -name 'uv-*.lock')"
 
 # ------------------------------------------------------------------ --max-* bounds
 run obs live console --max-bytes 0 'hello'

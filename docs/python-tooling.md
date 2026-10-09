@@ -6,7 +6,7 @@ executable file, `uv` runs it with its own pinned dependencies, no repo imports.
 ## The header to copy
 
 ```python
-#!/usr/bin/env -S uv run --script
+#!/usr/bin/env -S uv run --quiet --script
 # /// script
 # requires-python = ">=3.12"
 # dependencies = ["plumbum>=2.0,<3", "psutil>=7.2,<8", "click>=8.5,<9"]
@@ -53,6 +53,11 @@ May change: generated help and usage text, and usage-error wording (click still 
 
 `uv` is required on every host and in the delegate sandbox. A cold cache needs network once; after
 that, run a script's deps offline with any invocation, e.g. `uv run --script <file> --help` (the
-`--help` exits before the script does anything). `uv run --script` leaves an unlocked
-`uv-<hash>.lock` in `$TMPDIR`; a tool whose test asserts an empty `$TMPDIR` removes the stale,
-unlocked ones on startup.
+`--help` exits before the script does anything). The shebang passes `--quiet`: a cold env
+otherwise prints `Installed N packages` on stderr, which is part of a tool's contract.
+`uv run --script` leaves ONE fixed-name `uv-<hash>.lock` per script in `$TMPDIR` (not per run).
+It is uv's file, not the tool's: a test that asserts an empty `$TMPDIR` excludes `uv-*.lock`;
+a tool never deletes it.
+- click: a command taking a free-form positional (a console line, SQL, an exec argv) sets
+  `context_settings={"ignore_unknown_options": True}`, or `-x`/`--comment` would be parsed as an
+  unknown option where the bash passed it through.

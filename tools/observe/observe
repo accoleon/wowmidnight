@@ -1,4 +1,4 @@
-#!/usr/bin/env -S uv run --script
+#!/usr/bin/env -S uv run --quiet --script
 # /// script
 # requires-python = ">=3.12"
 # dependencies = ["plumbum>=2.0,<3", "psutil>=7.2,<8", "click>=8.5,<9"]
@@ -11,7 +11,6 @@ escapes, CRs and invalid UTF-8, so user regexes stay POSIX ERE run by `grep -aE`
 `re`, and commands are read raw (plumbum's decoded `run()` would drop those bytes).
 """
 
-import fcntl
 import os
 import re
 import signal
@@ -75,18 +74,6 @@ def _unlink(path):
         os.unlink(path)
     except OSError:
         pass
-
-
-def _drop_stale_uv_locks():
-    # `uv run --script` leaves its unlocked environment-lock file in $TMPDIR; drop the stale ones
-    # so a shared temp dir stays clean (the selftest's temp-file check). A held lock is left alone.
-    for lock in Path(tempfile.gettempdir()).glob("uv-*.lock"):
-        with open(lock, "rb") as f:
-            try:
-                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except OSError:
-                continue
-        lock.unlink(missing_ok=True)
 
 
 def _stop_handler(*_):
@@ -429,7 +416,7 @@ def cli(ctx, target):
     ctx.obj = resolve_target(target)
 
 
-@cli.command()
+@cli.command(context_settings={"ignore_unknown_options": True})
 @click.option("--wait", type=click.IntRange(1, 300), default=8, show_default=True,
               help="watch the pty this many seconds (idle cutoff ~1.2 s)")
 @click.option("--max-bytes", type=click.IntRange(1, 1048576), default=65536, show_default=True)
@@ -442,7 +429,7 @@ def console(target, wait, max_bytes, max_lines, line):
     op_console(target.prefix, line, wait, max_bytes, max_lines)
 
 
-@cli.command(name="exec")
+@cli.command(name="exec", context_settings={"ignore_unknown_options": True})
 @click.option("--timeout", type=click.IntRange(1, 600), default=30, show_default=True)
 @click.option("--max-bytes", type=click.IntRange(1, 1048576), default=65536, show_default=True)
 @click.option("--max-lines", type=click.IntRange(1), default=500, show_default=True)
@@ -456,7 +443,7 @@ def exec_(target, timeout, max_bytes, max_lines, cmd):
     op_exec(target.prefix, list(cmd), timeout, max_bytes, max_lines)
 
 
-@cli.command()
+@cli.command(context_settings={"ignore_unknown_options": True})
 @click.option("--database", default="characters", show_default=True)
 @click.argument("sql")
 @click.pass_obj
@@ -493,7 +480,6 @@ def ready(target, wait, marker):
 
 
 def main():
-    _drop_stale_uv_locks()
     try:
         cli()
     except _Stop:
