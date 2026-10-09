@@ -37,25 +37,19 @@ Skills (the Skill tool; files `.omp/skills/*/SKILL.md`, linked from `.claude/ski
 and `tools/rotation-dsl/compile_dsl.py` renders the SQL. A tuning edit is a file edit; only a **new
 gate** is a C++ change.
 
-## Slice layout (2026-10-01 — read this before trusting any older recipe)
+## Slice layout (read [`docs/dev-stacks.md`](docs/dev-stacks.md) before trusting an older recipe)
 
-An **active** slice stack lives at **`stacks/active/<name>/`** (`tree/`, `logs/`, `configs/`, `mysql/`);
-`./stack.sh new|list|rm` and `tools/observe/observe` address it by name. Templates stay
-`stacks/db-template` / `stacks/client-template`, beside the curated evidence sets
-`stacks/evidence-archive-<date>/` (`20260930`, `20261008`). **A reaped stack keeps no log archive**: a slice's record is its
-**committed branch** plus the roadmap item's own evidence lines — never a log dump. An older recipe
-citing `stacks/<name>/tree` means `stacks/active/<name>/tree`; one citing `stacks/<slice>-logs-<stamp>/`
-is pre-2026-10-01. The full layout, and its history, is [`docs/dev-stacks.md`](docs/dev-stacks.md).
+An **active** slice stack lives at `stacks/active/<name>/` (`tree/`, `logs/`, `configs/`, `mysql/`);
+`./stack.sh new|list|rm` and `tools/observe/observe` address it by name. A reaped stack keeps **no log
+archive**: a slice's record is its **committed branch** plus the roadmap item's evidence lines. An older
+recipe citing `stacks/<name>/tree` means `stacks/active/<name>/tree`.
 
-**The runtime trees do not live in the checkout** (item 318). `client/`, `data/`, `mysql/`, `tdb/`,
-`logs/` and `stacks/{active,db-template,client-template}` are **absolute symlinks** into
-`/home/accoleon/wowmidnight-runtime/` - a same-filesystem rename, so nothing was copied and no
-container restarted (a bind mount holds the inode, not the name). Reading and writing *through* the
-checkout path is always right; **replacing a whole tree must target the real path**
-([`tools/stack/runtime-trees.sh`](tools/stack/runtime-trees.sh)'s `runtime_dir`), and **a copy whose
-source is one of those names must dereference it** (`cp -RH --preserve=all`, never `cp -a` - the `-a`
-form turns the destination into a second link to the *live* datadir, which is how the live mysqld was
-killed once; `docs/traps.md`). `tools/stack/runtime-relocate.sh --check|--apply|--undo` moves them.
+**The runtime trees are not in the checkout** (item 318): `client/ data/ mysql/ tdb/ logs/` and
+`stacks/{active,db-template,client-template}` are absolute symlinks into `/home/accoleon/wowmidnight-runtime/`.
+Reading/writing *through* the checkout path is right; **replacing a whole tree must target the real path**
+(`runtime_dir` in `tools/stack/runtime-trees.sh`), and **a copy whose source is one of those names must
+dereference it** (`cp -RH --preserve=all`, never `cp -a` - it links to the *live* datadir and killed the
+live mysqld once; `docs/traps.md`). Relocation: `tools/stack/runtime-relocate.sh --check|--apply|--undo`.
 
 ## Safety contract (never broken)
 
@@ -63,33 +57,24 @@ killed once; `docs/traps.md`). `tools/stack/runtime-relocate.sh --check|--apply|
    be clean — a release build never uses a dirty working tree. The thin `framework/bots.bundle` is that
    revision's **distribution/recovery export**: a bare build never reads it, no `publish` is needed to
    build an already-committed revision, and a lagging bundle is *reported* (`bundle_sync: behind`),
-   never refused. `framework/work.sh status|check` reports the branch/bundle/upstream state, and the live
+   never refused. `framework/work.sh status` reports the branch/bundle/upstream state; `check` is the bundle integrity/ancestry preflight (`check --rebase` is the distinct replay check). The live
    stack must report the same commit (`docker exec wowmidnight-worldserver /usr/local/bin/worldserver
    --version`). `integrate` and `promote` stage and commit the re-export themselves (pathspec-scoped;
    `BUNDLE_COMMIT=0` opts out). Image == live == branch tip, or the drift is fixed before anything is
    measured.
 2. **Migrations.** An id must be **free and newer** than the newest applied row; a non-newer id is
-   skipped *silently* and the server crash-loops on the missing column. This binds the ids **this fork
-   authors**; a file **inherited from upstream** (present at the same tree-relative path in the tree's
-   `origin/master`) is applied by basename and is exempt (`check` reports it as `upstreamStale`), and
-   **upstream's ids take priority** — when a fork migration collides with an upstream id, the fork's
-   file is the one re-homed (`tools/sql-migration next`). A migration name must exist in
-   **exactly one** mounted stream (the tree's `sql/updates/<db>/master/` or `local_sql_fixes/<db>/`) —
-   the updater aborts the whole update on a duplicate. **Editing an already-applied migration re-runs
-   it** (the updater compares the recorded content hash), so an edit to an applied file must ship with a
-   **new drop id in the same landing**; annotate in a newer file instead. A slice's SQL lives in the
-   slice's own tree. The rules have one implementation, `tools/sql-migration/wow-sql-migration` (`next` allocates a free, newer id; `check` flags duplicate names, non-newer ids, edited applied files and orphaned rows) — the promote guard runs the same `check --json`.
-3. **Slice ownership.** A slice owns `stacks/active/<slice>/` only. It never writes the live
-   `configs/*.conf`, the live `trinitycore/` tree, or root-repo `tools/**`, `dev-tools/**`, `.omp/**` —
-   those are one shared working copy and concurrent writers clobber each other. Commit **before**
-   `stack.sh rm`: the reap deletes the worktree, and since 2026-10-01 it keeps **no log archive** either,
-   so an uncommitted slice leaves nothing at all.
-   **Inside its own worktree an evidence set is TREE-relative** — `docs/evidence/<set>/`, because the
-   worktree root *is* the tree; `trinitycore/docs/evidence/<set>/` lands a second `trinitycore/`
-   directory inside it, and a raw `*.log`/`*.png` belongs in `stacks/evidence-archive-<date>/` with a
-   `RAW-WINDOWS.md` row, never in the tree (traps `evidence-raw-window-R`, `evidence-tree-top-R`; the
-   rule is [`trinitycore/docs/evidence/README.md`](trinitycore/docs/evidence/README.md)). No landing may
-   add a top-level entry to the tree at all — its top level is upstream's plus `docs/`.
+   skipped *silently* and the server crash-loops. This binds ids **this fork authors** (an upstream-inherited
+   file is exempt; upstream's ids win and the fork's file is re-homed). A name must exist in **exactly one**
+   mounted stream. **Editing an applied migration re-runs it**: ship a **new drop id in the same landing**
+   instead. A slice's SQL lives in its own tree. One implementation: `tools/sql-migration/wow-sql-migration`
+   (`next` allocates, `check` validates; `--help` for the rest; the promote guard runs `check --json`).
+3. **Slice ownership.** A slice owns `stacks/active/<slice>/` only; it never writes the live
+   `configs/*.conf`, the live `trinitycore/` tree, or root-repo `tools/**`, `dev-tools/**`, `.omp/**`.
+   Commit **before** `stack.sh rm` - the reap deletes the worktree and keeps no log archive.
+   Inside its worktree an evidence set is **TREE-relative** (`docs/evidence/<set>/`, not
+   `trinitycore/docs/...`); a raw `*.log`/`*.png` goes to `stacks/evidence-archive-<date>/` with a
+   `RAW-WINDOWS.md` row, never in the tree; no landing adds a top-level tree entry (traps
+   `evidence-raw-window-R`, `evidence-tree-top-R`; [`trinitycore/docs/evidence/README.md`](trinitycore/docs/evidence/README.md)).
 4. **No live writes from tooling work.** Docs/tools/refactor work never touches the live stack: no
    `docker compose` against the live compose file, no writes to a live DB, no edits to applied
    migrations, and no `work.sh integrate|promote` as a side effect of another task. Stray writes are classified:
@@ -97,18 +82,11 @@ killed once; `docs/traps.md`). `tools/stack/runtime-relocate.sh --check|--apply|
    everything else is warned about by path. Read `git status --short` before a record commit, commit by
    explicit path while subagents run, and read a file's staged diff before committing it if a live
    subagent may hold it.
-5. **No path from the human's input to the game.** The client container holds **no host input device at
-   all** — no `/dev/input`, no `/run/udev`, no device cgroup rule, no `input` group, no `seatd` — and its
-   seat's capabilities are asserted by container-local devices a resident holder keeps alive
-   (`client-inputd`, one virtual keyboard and one virtual pointer; `keyinject` sends the keys on the
-   keyboard capability, real evdev keycodes, and `click`/`move`/`button` warp the seat cursor and send
-   the button over `/state/input.fifo`). **Never** add any of those grants back, and never `/dev/uinput`/
-   `dotool`: uinput is kernel-global and its keystrokes follow the *host's* focus (2026-09-29), and a
-   mounted `/dev/input` puts the human's own keyboard on the seat. `wtype` is not a substitute
-   (positional keymap). The one deliberate exception is the opt-in `wayland` display mode
-   (`./client.sh <slice> display wayland`), where the human is at that client's keyboard **on purpose**
-   for the human-driven loop in `docs/dev-stacks.md`: it binds the host **compositor's socket**, never
-   an input device, so every grant above stays out. Mechanism and oracles:
+5. **No path from the human's input to the game.** The client container holds **no host input device** -
+   no `/dev/input`, `/run/udev`, device cgroup rule, `input` group or `seatd`; its seat is fed by
+   container-local `client-inputd` devices. **Never** add those grants back, never `/dev/uinput`/`dotool`
+   (kernel-global, follows the *host's* focus) and `wtype` is no substitute. The one exception is the opt-in
+   `./client.sh <slice> display wayland` mode (binds the compositor socket, never a device). Mechanism:
    [`docs/client-input-isolation.md`](docs/client-input-isolation.md).
 6. **One slice per item owns its acceptance** (user, 2026-09-30): the live acceptance run ships inside
    the same slice that writes the code, never as a later verification pass. A slice agent's runtime cap
@@ -117,8 +95,7 @@ killed once; `docs/traps.md`). `tools/stack/runtime-relocate.sh --check|--apply|
 ## Current status (run these; never trust a snapshot)
 
 ```bash
-tools/status/status.sh        # one call: compose ps, work.sh status/check, the live --version,
-                              # stack.sh list/live, dev-loop --status   (human view: /wstatus)
+tools/status/status.sh        # one call: compose, work.sh, live --version, stacks   (human view: /wstatus)
 ```
 It cannot tail a log; the info log is `logs/worldserver/Server.log` (`DBErrors.log` is capped — never
 cat it). Full set (build/deploy, DB, bot state, the quest-defect ledger, GM console):
@@ -129,20 +106,12 @@ cat it). Full set (build/deploy, DB, bot state, the quest-defect ledger, GM cons
 - **A task that needs a real server run is a slice job.** Hand it to the `wow_slice` agent through
   `tools/delegate/delegate wow_slice "<brief>"` (pi on DeepSeek, Bash `run_in_background: true`; the
   Claude `wow_slice` subagent is the fallback — `CLAUDE.md` *Cost routing*); it owns the stack,
-  worktree, build, run, commit and teardown. Keep the default `low` thinking; pass `--thinking high`
-  only when the brief is a debugging task, because 76 of the 88 recorded spawns ran `high` purely
-  because the caller asked and thinking is ~32% of the context re-sent on every one of a slice's ~155
-  model calls. The main session may *inspect* a slice (`./stack.sh logs`,
-  `tools/observe/observe <slice> logs|console|db`) but never stands one up,
-  builds it or tears it down. Reap it when the task ends: `./stack.sh list` prints every stack's age
-  and flags the stale ones, `./stack.sh rm --stale <hours>` sweeps them (a stack with bots online is
-  kept). A session-start hook (`tools/hooks/session-sweep.sh`) sweeps older than **2 h** by itself —
-  far outside the 50-minute slice cap, with the same bots-online guard — because the rule alone did not
-  hold, and `stack.sh new` sweeps older than `STACK_STALE_HOURS` (3 h) before it creates, catching the
-  leak a session-start hook cannot see (`--no-sweep` opts out). Leftovers are not free — each holds a
-  datadir, three containers and, before 2026-10-01, a
-  builder that shrank every other build's `-j` — and 32% of the slices created 2026-09-29..10-01 were
-  never reaped.
+  worktree, build, run, commit and teardown. Keep the default `low` thinking; `--thinking high` only for a
+  debugging brief. The main session may *inspect* a slice (`./stack.sh logs`,
+  `tools/observe/observe <slice> logs|console|db`) but never stands one up, builds it or tears it down.
+  Reap it when the task ends: `./stack.sh list` flags stale stacks, `./stack.sh rm --stale <hours>` sweeps
+  them (bots online = kept); the session-start hook (2 h) and `stack.sh new` (3 h) sweep too. Leftovers
+  each hold a datadir and three containers.
 - **Root-repo tooling is not slice work** (`tools/**`, `dev-tools/**`, `docs/**`, `.omp/**`) — the main
   session owns it, and a slice cannot write it.
 - **A tooling landing is not done until the roadmap says so** (user, 2026-10-09: otherwise the roadmap

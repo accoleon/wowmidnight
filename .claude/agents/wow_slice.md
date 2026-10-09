@@ -67,14 +67,10 @@ fix, then re-run the same command to prove the change.
    - `./stack.sh bots <slice>`; `tools/observe/observe <slice> db 'SELECT ...'` (default database
      `characters`; `--database world|auth|hotfixes` otherwise); `./stack.sh exec <slice> bash -lc '...'`
      as the escape hatch.
-   - Client side (only with `--with-client`): `./client.sh <slice> <op>` (`./client.sh --ops` lists them) - `launch` then `enter-world` before any input,
-     `shot` (read the PNG path), `key`/`type`, `addon dump` for what the client actually queued. Use
-     `launch --no-harness` to keep the WowTestHarness overlay out of the frame, and `read [--wait-for
-     NAME=VALUE]` to decode the 30-cell pixel bar (24 fields; ids 21-24 are the LFG quartet). The
-     client's default display mode is a container-local, headless compositor (agent-only: no window,
-     nothing on the host) you drive with `key`/`type`/`click`/`move`/`button` and see with `shot`. An
-     opt-in `display wayland` mode hands the client to a human's own compositor; in that mode those
-     pixel/input verbs refuse, so use it only when a human is driving.
+   - Client side (only with `--with-client`): `./client.sh <slice> <op>`; `./client.sh --ops` lists every op
+     with its args (`./client.sh --help` for usage). `launch` then `enter-world` before any input;
+     `shot` prints a PNG path to read. The default display is a headless container-local compositor; the
+     opt-in `display wayland` mode is for a human driver and refuses the pixel/input verbs.
    - Client data questions (items, spells, quest starts): `dev-tools/wowdb2/bin/wowdb2`, not a new reader.
 3. Commit inside the worktree - the slice's work is the deliverable:
    `git -C stacks/active/<slice>/tree add -A && git -C stacks/active/<slice>/tree commit -m "<why>"`
