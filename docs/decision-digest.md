@@ -18,7 +18,7 @@ lost."*). A finished piece of work therefore ends with the work's evidence **and
 
 The shape:
 
-* **10 questions per round, looping.** Answer a round, the next ten arrive; the user can stop at any
+* **4 questions per round, looping.** Answer a round, the next four arrive; the user can stop at any
   point (and say so), and can also answer in prose.
 * Each question carries a **short chip header naming the item** (e.g. `218 · wipe policy`), one
   sentence of context with the measured evidence, and **2-5 concrete options** whose descriptions
@@ -64,7 +64,7 @@ The schema is the digest one-to-one:
 
 | digest element | tool field |
 |---|---|
-| the round (the "10 per round") | `questions[]`, **max 4 per call** — loop one call per four to cover a ten-question round |
+| the round (the "4 per round") | `questions[]`, **max 4 per call** — one call is one round |
 | chip header naming the item (`218 wipe`) | `header` (≤ 12 chars) |
 | the question text | `question` |
 | 2-5 options, each with its tradeoff | `options[]` (2-4), each an option `label` (1-5 words, ≤ 60 chars) + `description` |

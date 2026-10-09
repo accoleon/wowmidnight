@@ -151,7 +151,7 @@ cat it). Full set (build/deploy, DB, bot state, the quest-defect ledger, GM cons
   it), and `prune` never touches it; only `--branches hold/<name>` replays it. `slice/*` branches that
   can neither be replayed nor pruned are the leak `work.sh hygiene` now surfaces.
 - **Ask the user with the decision digest**: every choice needing their call is a batched question
-  digest (10 per round — AskUserQuestion takes 4 per call, so three calls — options with the tradeoff,
+  digest (4 per round — one AskUserQuestion call, its maximum — options with the tradeoff,
   recommended marked, answers recorded **verbatim** immediately), never prose buried in a report — [`docs/decision-digest.md`](docs/decision-digest.md).
 - **Always ask for clarifications, never assume** (user preference, 2026-10-08): when a task is
   ambiguous or a choice exists, pose it in the digest **through AskUserQuestion** (see
