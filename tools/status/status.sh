@@ -29,6 +29,12 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 cd "$ROOT" || exit 2
 
+# The bounded model-facing output contract (roadmap item 384): a probe that would be cut names
+# its full-output file instead of dropping the rest behind `… (N more lines)`. --json stays
+# unbounded on stdout (status has none).
+# shellcheck source=tools/lib/bounded-out.sh
+source "$ROOT/tools/lib/bounded-out.sh"
+
 DRY=0
 QUICK=0
 while [ $# -gt 0 ]; do
@@ -64,7 +70,8 @@ if [ -n "${STATUS_EXTRA_PROBE:-}" ]; then
 fi
 
 TIMEOUT="${STATUS_TIMEOUT:-60}"
-LINE_CAP="${STATUS_LINE_CAP:-80}"
+# The old STATUS_LINE_CAP cut with no way back; it now overrides the bounded render's line bound.
+[ -n "${STATUS_LINE_CAP:-}" ] && export BOUNDED_OUT_LIMIT="$STATUS_LINE_CAP"
 
 if [ "$DRY" = 1 ]; then
     printf 'status (dry run), repo=%s\n' "$ROOT"
@@ -74,30 +81,40 @@ if [ "$DRY" = 1 ]; then
     exit 0
 fi
 
-printf 'status, repo=%s\n' "$ROOT"
+# Every probe is run once, its bounded block written to a report file, so the verdict can be
+# printed FIRST while the counts it summarises are only known after the loop (no second run).
+REPORT="$(mktemp "${TMPDIR:-/tmp}/status.XXXXXX")"
+trap 'rm -f "$REPORT"' EXIT
 ok=0; failed=0; timed=0
-for i in "${!LABELS[@]}"; do
-    label="${LABELS[$i]}"
-    cmd="${CMDS[$i]}"
-    out="$(timeout "$TIMEOUT" bash -c "$cmd" 2>&1)"; rc=$?
-    printf '\n=== %s ===  $ %s\n' "$label" "$cmd"
-    n="$(printf '%s\n' "$out" | wc -l)"
-    if [ "$n" -gt "$LINE_CAP" ]; then
-        printf '%s\n' "$out" | head -n "$LINE_CAP"
-        printf '… (%s more lines)\n' "$(( n - LINE_CAP ))"
-    else
-        printf '%s\n' "$out"
-    fi
-    if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
-        printf '[timed out after %ss]\n' "$TIMEOUT"
-        timed=$(( timed + 1 ))
-    elif [ "$rc" -ne 0 ]; then
-        printf '[exit %s]\n' "$rc"
-        failed=$(( failed + 1 ))
-    else
-        ok=$(( ok + 1 ))
-    fi
-done
+{
+    for i in "${!LABELS[@]}"; do
+        label="${LABELS[$i]}"
+        cmd="${CMDS[$i]}"
+        out="$(timeout "$TIMEOUT" bash -c "$cmd" 2>&1)"; rc=$?
+        printf '\n=== %s ===  $ %s\n' "$label" "$cmd"
+        printf '%s\n' "$out" | bounded_out_render "status-$label" "$rc"
+        if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
+            printf '[timed out after %ss]\n' "$TIMEOUT"
+            timed=$(( timed + 1 ))
+        elif [ "$rc" -ne 0 ]; then
+            printf '[exit %s]\n' "$rc"
+            failed=$(( failed + 1 ))
+        else
+            ok=$(( ok + 1 ))
+        fi
+    done
+} > "$REPORT"
+
+# The summary line is the verdict: the same numbers, echoed compactly as the FIRST line. A snapshot
+# is still a successful command (exit 0); `fail` here means at least one probe failed or timed out.
+if [ "$failed" -gt 0 ] || [ "$timed" -gt 0 ]; then
+    verdict=fail; vrc=1
+else
+    verdict=ok; vrc=0
+fi
+printf '%s status exit=%s\n' "$verdict" "$vrc"
+printf 'status, repo=%s\n' "$ROOT"
+cat "$REPORT"
 printf '\nfull set: docs/operations.md   ·   log tail: logs/worldserver/Server.log\n'
 printf 'probes: %s ok, %s failed, %s timed out\n' "$ok" "$failed" "$timed"
 exit 0

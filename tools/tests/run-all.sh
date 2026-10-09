@@ -71,6 +71,12 @@ SH_ALL=(
     # The same contract on the trinitycore image build: a stub docker's long failing log keeps the
     # verdict/first error/tail, names a readable full log and preserves the exit code (roadmap 384).
     tools/tests/build-bounded.sh
+    # The stdlib port of the contract (tools/lib/bounded_out.py) for observe's human text, same
+    # vectors as the shell/TS twins: offline, no docker, no model (roadmap 384).
+    tools/tests/bounded-out-py.sh
+    # The contract on status.sh's probes: the verdict line is first, a cut keeps the elision marker
+    # and names a readable full-output file - offline via STATUS_ONLY_EXTRA (roadmap 384).
+    tools/tests/status-bounded.sh
     # The CLI contract (roadmap 383): every named CLI resolves from root/nested/slice-tree cwd, and
     # status.sh reports a timeout honestly - offline and ~1 s, so it runs in both tiers.
     tools/tests/cli-contract.sh
@@ -127,6 +133,8 @@ SH_FAST=(
     tools/tests/tool-load-smoke.sh
     tools/tests/bounded-out.sh
     tools/tests/build-bounded.sh
+    tools/tests/bounded-out-py.sh
+    tools/tests/status-bounded.sh
     tools/tests/cli-contract.sh
     tools/tests/shellcheck.sh
     framework/tests/guards-fixture.sh
