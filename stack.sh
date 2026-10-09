@@ -47,9 +47,14 @@
 #   ./stack.sh status <name>               containers, branch, boss of the tree
 #   ./stack.sh client <name> <op...>       the slice's headless game client (forwards to ./client.sh;
 #                                          `./client.sh --help` lists the ops - see docs/dev-stacks.md)
-#   ./stack.sh logs  <name> [worldserver|db|client]   follow the stack's log
-#   ./stack.sh console <name>              attach the worldserver pty console
-#   ./stack.sh exec  <name> <cmd...>       docker exec inside the worldserver
+#   ./stack.sh logs  <name> [worldserver|db|client] [--no-follow|--lines N|--grep RE]
+#                                          follow the stack's log; any of those flags turns the follow
+#                                          off and delegates to
+#                                          tools/observe/observe <name> logs --what <what>
+#   ./stack.sh console <name> [ "<line>" ] attach the worldserver pty console; with a line it goes
+#                                          through tools/observe/observe <name> console instead
+#   ./stack.sh exec  <name> <cmd...>       docker exec inside the worldserver (a tty only when the
+#                                          caller has one; otherwise tools/observe/observe exec)
 #   ./stack.sh db    <name> "<sql>"        mysql query against the stack's DB
 #   ./stack.sh db --batch <name> "<sql>"   the same as machine-readable rows (mysql -N -B: tab
 #                                          separated, no column header).  A caller that parses the
@@ -936,7 +941,26 @@ cmd_bots() {
 }
 
 cmd_logs() {
-    local name="$1" what="${2:-worldserver}"; require_stack "$name"
+    local name="$1"; shift
+    local what=worldserver
+    # The optional log selector is the first argument that is not a flag (`logs x db`, `logs x
+    # --lines 5`).
+    if [ $# -gt 0 ] && [ "${1#--}" = "$1" ]; then what="$1"; shift; fi
+    require_stack "$name"
+    # A flag turns the follow off: the machine-friendly observe path answers it, and observe's
+    # `logs` never follows. `--no-follow` is stack.sh's word for that and is dropped before the
+    # delegate (observe has no such flag - not following IS its default).
+    if [ $# -gt 0 ]; then
+        local -a rest=()
+        while [ $# -gt 0 ]; do
+            case "$1" in
+                --no-follow) shift ;;
+                --) shift; rest+=("$@"); break ;;
+                *) rest+=("$1"); shift ;;
+            esac
+        done
+        exec "$ROOT/tools/observe/observe" "$name" logs --what "$what" "${rest[@]}"
+    fi
     case "$what" in
         worldserver) tail -f "$(stack_dir "$name")/logs/worldserver/Server.log" ;;
         db)          docker logs -f "wow-$name-db" ;;
@@ -946,13 +970,31 @@ cmd_logs() {
 }
 
 cmd_console() {
-    local name="$1"; require_stack "$name"
+    local name="$1"; shift
+    require_stack "$name"
+    # An extra argument is one console line, which observe runs (it waits for the answer instead of
+    # attaching forever). With no line the pty console is interactive - and without a tty on stdin
+    # the attach would hang, so say so and stop (exit 2, never a hang).
+    if [ $# -ge 1 ]; then
+        exec "$ROOT/tools/observe/observe" "$name" console "$@"
+    fi
+    if [ ! -t 0 ]; then
+        printf 'error: stack.sh console %s: no console line and stdin is not a tty; use: tools/observe/observe %s console "<line>"\n' \
+            "$name" "$name" >&2
+        exit 2
+    fi
     docker attach "wow-$name-worldserver"
 }
 
 cmd_exec() {
     local name="$1"; shift; require_stack "$name"
-    docker exec -it "wow-$name-worldserver" "$@"
+    # An interactive tty gets the -it exec (unchanged); anything else goes through observe exec, which
+    # has no tty, reads stdin from /dev/null and is `timeout`-bounded - so a piped caller cannot hang.
+    if [ -t 0 ] && [ -t 1 ]; then
+        docker exec -it "wow-$name-worldserver" "$@"
+    else
+        exec "$ROOT/tools/observe/observe" "$name" exec -- "$@"
+    fi
 }
 
 cmd_db() {
@@ -1291,8 +1333,8 @@ case "${1:-}" in
     live)     shift; cmd_live "$@" ;;
     status)   shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_status "${1:?usage: stack.sh status <name>}" ;;
     bots)     shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_bots "${1:?usage: stack.sh bots <name>}" ;;
-    logs)     shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_logs "${1:?usage: stack.sh logs <name> [worldserver|db]}" "${2:-worldserver}" ;;
-    console)  shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_console "${1:?usage: stack.sh console <name>}" ;;
+    logs)     shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_logs "${1:?usage: stack.sh logs <name> [worldserver|db|client] [--no-follow|--lines N|--grep RE]}" "${@:2}" ;;
+    console)  shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_console "${1:?usage: stack.sh console <name> [\"<line>\"]}" "${@:2}" ;;
     exec)     shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_exec "${1:?usage: stack.sh exec <name> <cmd...>}" "${@:2}" ;;
     db)       shift; batch=0
               while :; do case "${1:-}" in --) shift ;; --batch) batch=1; shift ;; *) break ;; esac; done
