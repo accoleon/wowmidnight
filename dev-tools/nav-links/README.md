@@ -178,16 +178,48 @@ of the item-224 work).
 That last row is a defect worth fixing in the data (a mouth 42y off the mesh
 cannot be entered), and it is precisely what the write gate is for: `--write` on
 the `0003` file **refuses the whole set** (`UNANCHORED`), while the three `0005`
-rows write. Neither set is committed as data — nothing consumes `bot_nav_link`
-yet, and a row should be authored from a split a run actually hit.
+rows write. Only the SFK row is committed as data —
+`local_sql_fixes/characters/2026_10_08_02_characters_bot_nav_link_sfk.sql`, its
+`verified = 1` carried from Voidspark's own in-game confirmation — because that
+is the one the first live run actually hit (item 367; see the consumer section
+below).
+
+## The runtime consumer (roadmap item 367)
+
+The rows this tool writes are loaded and used by the framework itself:
+`Bots/BotDungeonMgr` reads `bot_nav_link` with **`verified = 1` only**
+(`LoadNavLinks`, called from `BotMgr::Initialize` and re-runnable at runtime with
+`.bots navlinks list|reload`), and commits the hop when a bot standing inside a
+link mouth (3D radius; mouth A always, B only when `bidirectional`) has a target
+its pathfinder refuses — `NOPATH` commits, `INCOMPLETE` only when the truncated
+path makes no net progress toward the target, `NORMAL` never. The hop is a
+straight **no-pathfind** `MovePoint` to the far mouth (the fallback
+`PointMovementGenerator` takes on its own when a path is NOPATH), bounded by a
+per-(bot, link) cooldown (`Bot.Dungeon.NavLink.CooldownSeconds`).
+
+It can fire from three places in a run: the march (`WalkToGuideStep` /
+`AdvanceRoute` / `PickNextPack`), a follower's follow (`BotAI::UpdateInstanceParty`,
+when its anchor is far), and a per-tick stall sample. The last one exists because
+a **chase** across a split does not fall back the way a point move does —
+`ChaseMovementGenerator` stops the owner where it stands on `PATHFIND_NOPATH`
+(`MovementGenerators/ChaseMovementGenerator.cpp:199`), which is how a bot frozen
+in combat at a lip is reached at all. `Bot.Dungeon.NavLink.Enabled = 0` is the
+control arm: every probe is skipped and the march is byte-identical to the
+pre-item-367 behaviour. The keys' reference is `configs/bots.d/bots.conf`.
+
+Measured 2026-10-08 (slice `slice-navlink367`, SFK map 33, the one row above):
+`.bots navlinks list` prints it; insert → `reload` → delete → `reload` reported
+1 → 2 → 1 loads; the live hop
+`[nav_link] Bot 'Furybot' hops link 1 (stalled) (-250.9,2131.3,81.3) -> (-256.1,2117.1,81.3)`
+followed by `crossed link 1: within 3.0 yd of the far mouth`, and the identical
+placement with `Enabled = 0` produced no `[nav_link]` line and no hop. The run
+also hit splits *without* a row (a chase frozen 3–6y short of a creature on the
+ledge above the courtyard, at neither mouth): those are the candidates for the
+next authored rows, and they are what the "a split a run actually hits" rule
+means in practice.
 
 ## Not implemented here
 
-* **No runtime consumer.** The `--write` half emits the rows and the schema
-  migration defines the table, but nothing loads `bot_nav_link` yet: the
-  hot-reloadable loader and the crossing that commits the hop on the
-  `NOPATH`/`INCOMPLETE` path are the roadmap item minted from item 224's residual
-  (the reference's `DungeonNavLinkHop`/`DungeonHonorCross`).
 * **No DB client.** The tool never opens a connection — not even to read. It emits
   SQL that the characters-DB updater applies, which is also what keeps a tooling
   run from writing to the live database.

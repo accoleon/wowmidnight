@@ -16,6 +16,10 @@
 -- this file is the data. `verified` is whatever the candidate carried: the
 -- validator proves polygon topology, not that a crossing survives in-game.
 --
+-- Loaded by: `Bots/BotDungeonMgr::LoadNavLinks` (roadmap item 367) - `verified = 1`
+-- rows only, at worldserver start and on `.bots navlinks list|reload`; the crossing
+-- hops a bot standing in a link mouth whose path to its own target is refused.
+--
 -- Idempotent: rows upsert on (map_id + both mouths), the table's unique key, so
 -- re-applying an edited file updates the rows it names instead of duplicating
 -- them. A link this file later drops is not deleted by re-applying it.
