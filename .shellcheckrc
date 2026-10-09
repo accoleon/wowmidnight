@@ -1,0 +1,5 @@
+# shellcheck config for the root repo's bash (tools/tests/shellcheck.sh, roadmap 389).
+# Resolve `source "$HERE/x.sh"` relative to the sourcing script, and follow it (-x), so a variable
+# a sourced lib reads is not reported unused in the script that sets it.
+source-path=SCRIPTDIR
+external-sources=true

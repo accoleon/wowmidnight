@@ -23,6 +23,13 @@ in `framework/work.sh`) pass `--no-verify` themselves.
 
 Shell: `tools/{build,roadmap,sql-migration,stack,tdb-port}/tests/*.sh`, `framework/tests/guards-*.sh`,
 `tools/tests/{bounded-out,build-bounded,tool-load-smoke}.sh`.
+
+`tools/tests/shellcheck.sh` (both tiers, roadmap 389) runs shellcheck over every tracked bash file
+outside `trinitycore/` and `docs/`, at `--severity=warning`, following sourced files (`-x`; the
+repo-root `.shellcheckrc` resolves `source` paths from the sourcing script). The binary is the pinned
+`shellcheck-py` wheel through `uvx` - no host package; `uv` is required, and the first run needs the
+network to cache it. `SHELLCHECK_SEVERITY=style tools/tests/shellcheck.sh` lists the non-gating notes.
+Silence a finding only with `# shellcheck disable=SCxxxx  # <reason>`.
 Bun: `.omp/hooks/tests/*.ts`, `.omp/extensions/tests/*.ts`, `tools/traps/tests/registry.mjs`,
 `tools/tests/bounded-out.test.ts`.
 
