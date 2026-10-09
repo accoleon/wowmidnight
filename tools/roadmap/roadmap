@@ -155,6 +155,16 @@ EXIT_OK, EXIT_FINDINGS, EXIT_USAGE = 0, 1, 2
 
 _json = False
 _root = "."
+
+
+def _script_repo_root():
+    """The repo root from this script's own path - never cwd.
+
+    ``<root>/tools/roadmap/roadmap`` -> ``<root>``. Resolving from ``__file__`` is what lets the CLI
+    run from a nested directory or a slice worktree; the old cwd default failed with
+    ``master not found: roadmap/items.sqlite`` anywhere but the root.
+    """
+    return os.path.abspath(os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", ".."))
 _master_file = None   # `--db`: read this database instead of <root>/roadmap/items.sqlite
 
 
@@ -1115,7 +1125,8 @@ def build_parser():
     display.add_argument("--full", action="store_true", help="no cell cap (same as --width 0)")
     brief = argparse.ArgumentParser(add_help=False)
     brief.add_argument("--brief", action="store_true", help="short columns: " + ",".join(BRIEF_COLUMNS))
-    p.add_argument("--root", default=None, help="repo root (default: $ROADMAP_ROOT or cwd)")
+    p.add_argument("--root", default=None,
+                   help="repo root (default: $ROADMAP_ROOT or the repo root resolved from this script)")
     p.add_argument("--db", default=None,
                    help="read this database instead of <root>/roadmap/items.sqlite (for `dump`/textconv)")
     p.add_argument("--json", action="store_true", help="machine-readable output")
@@ -1223,7 +1234,7 @@ def main(argv=None):
         pass
     args = build_parser().parse_args(argv)
     _json = bool(getattr(args, "json", False))
-    root = getattr(args, "root", None) or os.environ.get("ROADMAP_ROOT") or os.getcwd()
+    root = getattr(args, "root", None) or os.environ.get("ROADMAP_ROOT") or _script_repo_root()
     _root = os.path.abspath(root)
     db = getattr(args, "db", None)
     _master_file = os.path.abspath(db) if db else None

@@ -61,6 +61,11 @@ _json = False
 _root = "."
 
 
+def _script_repo_root():
+    """The repo root from this script's own path - never cwd (`<root>/tools/traps/traps`)."""
+    return os.path.abspath(os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", ".."))
+
+
 class UsageError(Exception):
     """Bad invocation -> exit 2."""
 
@@ -297,7 +302,8 @@ def build_parser():
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--root", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
     common.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
-    p.add_argument("--root", default=None, help="repo root (default: $TRAPS_ROOT or cwd)")
+    p.add_argument("--root", default=None,
+                   help="repo root (default: $TRAPS_ROOT or the repo root resolved from this script)")
     p.add_argument("--json", action="store_true", help="machine-readable output")
     sub = p.add_subparsers(dest="cmd", required=True)
 
@@ -344,7 +350,7 @@ def main(argv=None):
         pass
     args = build_parser().parse_args(argv)
     _json = bool(getattr(args, "json", False))
-    root = getattr(args, "root", None) or os.environ.get("TRAPS_ROOT") or os.getcwd()
+    root = getattr(args, "root", None) or os.environ.get("TRAPS_ROOT") or _script_repo_root()
     _root = os.path.abspath(root)
     try:
         return args.fn(args)

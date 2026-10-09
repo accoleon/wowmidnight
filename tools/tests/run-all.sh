@@ -65,6 +65,9 @@ SH_ALL=(
     tools/traps/tests/selftest.sh
     tools/tests/arg-guard.sh
     tools/tests/tool-load-smoke.sh
+    # The CLI contract (roadmap 383): every named CLI resolves from root/nested/slice-tree cwd, and
+    # status.sh reports a timeout honestly - offline and ~1 s, so it runs in both tiers.
+    tools/tests/cli-contract.sh
     framework/tests/guards-fixture.sh
     framework/tests/guards-drift.sh
     framework/tests/guards-fixes.sh
@@ -106,6 +109,7 @@ SH_FAST=(
     tools/traps/tests/selftest.sh
     tools/tests/arg-guard.sh
     tools/tests/tool-load-smoke.sh
+    tools/tests/cli-contract.sh
     framework/tests/guards-fixture.sh
     framework/tests/guards-drift.sh
     "python3 tools/rotation-dsl/dslcheck.py --check-engine"
