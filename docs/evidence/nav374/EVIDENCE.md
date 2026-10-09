@@ -50,11 +50,33 @@ regression control and still fires:
 [nav_link] Bot 'Furybot'  crossed link 1: within 3.0 yd of the far mouth (-253.7,2130.9,75.3)
 ```
 
+## Slice #2 — the committed migration end-to-end (fresh slice `nav374b`)
+
+A second slice from the same bots tip, with **no hand INSERT**: the worldserver applied
+`local_sql_fixes/characters/2026_10_08_03_characters_bot_nav_link.sql` through its own updater
+(`characters.updates` has the row, hash `9E6FF205…`), and `.bots navlinks list` then loaded it as
+`link 2: A (-250.0, 2117.8, 81.3) <-> B (-243.9, 2117.8, 87.0)` with `created_by = claude-nav374`.
+
+The same slice then ran the all-bot party and the crossing fired from the committed load — eight
+`[nav_link]` lines, both arms of link 1, and the item's own freeze symptom:
+
+```
+[nav_link] Bot 'Levelbot' hops link 1 (stalled) (-252.3,2131.5,81.8) -> (-256.1,2117.1,81.3)
+[nav_link] Bot 'Levelbot' crossed link 1: within 3.0 yd of the far mouth (-256.1,2117.1,81.3)
+[nav_link] Bot 'Trailbot' hops link 1 (guide)   (-251.4,2131.7,81.0) -> (-256.1,2117.1,81.3)
+[nav_link] Bot 'Trailbot' crossed link 1: within 3.0 yd of the far mouth (-256.1,2117.1,81.3)
+Bot 'Trailbot' gives up the pull after 33 s: it never closed on the pack ('Corpse Eater' is still 31 yd away)
+```
+
+Link 2 itself did **not** hop in slice #2. The selection is "the first link with a clear-cooldown
+mouth containing the bot" (`BotDungeonMgr::TryNavLinkCross`), and `link 1` is `id 1`, the courtyard
+mouths overlap, so link 1 wins unless its 15 s cooldown is live — which is exactly what let slice #1
+pick link 2. The run also kept relocating the anchor across the split before that window could be
+forced. Link 2's own crossing is the slice #1 proof above.
+
 ## What was NOT run
 
-* The committed migration was **not** booted end-to-end in a fresh slice; the proof above inserts the
-  identical row through the DB, which is the same upsert the migration performs. A second slice
-  verifying the committed file is the remaining step.
+* A link-2-specific hop in slice #2 (see above); link 2's crossing is proven in slice #1.
 * The `Bot.Dungeon.NavLink.Enabled = 0` control arm was not re-run here (item 367 already established
   it: 0 `[nav_link]` lines).
 * No `ChaseMovementGenerator` change (scope decision: data-only — 367's per-tick stall probe is what
@@ -67,6 +89,7 @@ regression control and still fires:
 ./dev-loop.sh --stack nav374
 # slice bots.conf: Bot.AutoLogin.Min/Max=5, Bot.Dungeon.QueueWithoutPlayer=1, Bot.Dungeon.DungeonId=8
 # restart, then per bot: .bots chromietime <bot> 5   (cata; mask 0x9 covers expansion 0)
-# insert the candidate row into the slice chars DB, then: .bots navlinks reload
+# slice #1: insert the candidate row into the slice chars DB, then: .bots navlinks reload
+# slice #2 (end-to-end): the committed local_sql_fixes/characters/2026_10_08_03_… applies at boot
 # steer the party into the courtyard near (-250,2117.8,81.3) and read [nav_link] lines
 ```
