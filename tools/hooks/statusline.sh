@@ -10,20 +10,43 @@ cache="$STATE/statusline"
 if [ ! -f "$cache" ] || [ $(( $(date +%s) - $(stat -c %Y "$cache") )) -gt 60 ]; then
   setsid "$ROOT/tools/hooks/statusline-refresh.sh" </dev/null >/dev/null 2>&1 &
 fi
+# Colours: labels dim, percentages green/yellow/red by load, reset times cyan. NO_COLOR=1 turns them off.
+if [ -n "${NO_COLOR:-}" ]; then nc=1; else nc=0; fi
+JQDEF='
+  def esc: "\u001b[";
+  def c($n): if $nc == 1 then "" else esc + ($n|tostring) + "m" end;
+  def rs: c(0);
+  def lab($t): c(2) + $t + rs;
+  def pct($p): (if $p >= 80 then 31 elif $p >= 50 then 33 else 32 end) as $k | c($k) + ($p|tostring) + "%" + rs;
+  def sep: c(2) + " | " + rs;
+'
 # context: used tokens / window and percent, from the session JSON (empty if the fields are absent)
-ctx=$(printf '%s' "$in" | jq -r '
+ctx=$(printf '%s' "$in" | jq -r --argjson nc "$nc" "$JQDEF"'
   .context_window as $c | select($c != null) |
   (($c.current_usage // {}) | (.input_tokens // 0) + (.cache_creation_input_tokens // 0) + (.cache_read_input_tokens // 0)) as $u |
   ($c.context_window_size // 0) as $w |
   (if $w > 0 and $u > 0 then ($u * 100 / $w | floor) else ($c.used_percentage // empty | floor) end) as $p |
   (if $u > 0 then (($u / 1000 | floor | tostring) + "k") else "?" end) as $uk |
-  "ctx " + ($p | tostring) + "% (" + $uk + (if $w > 0 then "/" + (($w / 1000 | floor | tostring) + "k") else "" end) + ")"' 2>/dev/null)
+  lab("ctx ") + pct($p) + lab(" (" + $uk + (if $w > 0 then "/" + (($w / 1000 | floor | tostring) + "k") else "" end) + ")")' 2>/dev/null)
 # subscription limits: 5-hour and weekly use + time to reset (absent for API-key sessions)
-lim=$(printf '%s' "$in" | jq -r --argjson now "$(date +%s)" '
+lim=$(printf '%s' "$in" | jq -r --argjson nc "$nc" --argjson now "$(date +%s)" "$JQDEF"'
   def left: (. - $now) as $d | if $d <= 0 then "now" elif $d >= 86400 then "\($d/86400|floor)d\(($d%86400)/3600|floor)h" elif $d >= 3600 then "\($d/3600|floor)h\(($d%3600)/60|floor)m" else "\($d/60|floor)m" end;
-  def seg($k; $n): .rate_limits[$k] // empty | "\($n) \(.used_percentage|floor)%" + (if .resets_at then " ↻" + (.resets_at|tonumber|left) else "" end);
-  [seg("five_hour"; "5h"), seg("seven_day"; "wk")] | join(" · ")' 2>/dev/null)
+  def seg($k; $n): .rate_limits[$k] // empty | lab($n + " ") + pct(.used_percentage|floor) + (if .resets_at then " " + c(36) + "↻" + (.resets_at|tonumber|left) + rs else "" end);
+  [seg("five_hour"; "5h"), seg("seven_day"; "wk")] | join(c(2) + " · " + rs)' 2>/dev/null)
 mkdir -p "$STATE"; printf '%s' "$in" >"$STATE/statusline-input.json" 2>/dev/null # last session JSON, for field debugging
-[ -n "$lim" ] && ctx="${ctx:+$ctx | }$lim"
 line="wow: status pending…"; [ -f "$cache" ] && line=$(cat "$cache")
-if [ -n "$ctx" ]; then echo "$ctx | $line"; else echo "$line"; fi
+# colour the cached drift/slices/open facts at print time (the cache stays plain text)
+if [ "$nc" = 0 ]; then
+  d=$'\033[2m'; r=$'\033[0m'
+  line=$(printf '%s' "$line" | sed -E \
+    -e "s/^(live=bots) ([0-9a-f]+)/\x1b[32m\1${r} \x1b[36m\2${r}/" \
+    -e "s/^(DRIFT) (live) ([0-9a-f]+) (!=) (bots) ([0-9a-f]+)/\x1b[1;31m\1${r} ${d}\2${r} \x1b[31m\3${r} ${d}\4 \5${r} \x1b[36m\6${r}/" \
+    -e "s/^(live:down)/\x1b[1;31m\1${r}/" \
+    -e "s/\| (slices):([0-9]+)/${d}|${r} ${d}\1:${r}\x1b[36m\2${r}/" \
+    -e "s/\| (open):([0-9?]+)/${d}|${r} ${d}\1:${r}\x1b[35m\2${r}/" \
+    -e "s/(⚠ sweep report)/\x1b[1;33m\1${r}/")
+fi
+if [ "$nc" = 0 ]; then sep=$'\033[2m | \033[0m'; else sep=" | "; fi
+out="$ctx"
+[ -n "$lim" ] && out="${out:+$out$sep}$lim"
+if [ -n "$out" ]; then printf '%s%s%s\n' "$out" "$sep" "$line"; else printf '%s\n' "$line"; fi
