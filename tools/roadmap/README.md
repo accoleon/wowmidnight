@@ -113,3 +113,23 @@ fixtures) checks the token's shape only.
 ## Exit codes
 
 `0` ok · `1` `check` found something · `2` usage or master unreadable.
+
+## Run cost and time (schema 3, item 423)
+
+`item_runs` (one row per run: route, model, wall-clock start/end/duration, calls, tokens, `usd_api`, quota
+percent) and `cost_rates` hold the cost facts; the views `item_cost` and `route_cost` aggregate them.
+Rationale and units: [`docs/roadmap-format.md`](../../docs/roadmap-format.md) (*Schema 3*).
+
+```bash
+tools/roadmap/roadmap run add 423 --phase run --route deepseek --model deepseek-flash --started 2026-10-09T10:00:00Z --ended 2026-10-09T10:40:00Z --usd 0.03 --calls 80
+tools/roadmap/roadmap run list 423         # the rows (all items without a number)
+tools/roadmap/roadmap cost 423             # item_cost: runs, seconds per phase, usd_api, quota points, usd_amortized, $/h
+tools/roadmap/roadmap cost --by-route      # route_cost per route+phase (add a number for one item)
+tools/roadmap/roadmap rate list            # pro_usd_per_month, weeks_per_month
+tools/roadmap/roadmap rate set pro_usd_per_month 100
+tools/roadmap/roadmap backfill-runs        # dry run: rows from `pro …` segments and pi sessions; --apply writes
+tools/roadmap/roadmap migrate              # schema 2 -> 3 (any write does this itself)
+```
+
+`record --commit` mirrors an open `usage mark` into the item's `run` + `orchestration` rows;
+`delegate --item N` writes the pi run. A repeated source rewrites its row, so both are idempotent.

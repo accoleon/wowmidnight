@@ -6,11 +6,16 @@ $WOW_STATE_DIR/statusline-input.json (default ~/.cache/wowmidnight) every <=30 s
 absent in an API-key session: the commands then say "unavailable" and exit 3.
 
   usage now [--json]                  5h / weekly percent, resets, reading age
-  usage mark <item> start|show        snapshot to $STATE/usage-marks/<item>.json (local, uncommitted)
+  usage mark <item> start|show        snapshot to $STATE/usage-marks/<item>.json (local, uncommitted);
+                                      start takes --route sonnet|haiku|opus|deepseek|other (default sonnet)
+                                      and --model, which `roadmap record` copies onto the run row (item 423)
   usage handback [<item>]             add the run-ended snapshot to <item>'s mark (default: every open mark)
   usage delta <item> [--consume]      "pro 5h 26→31% wk 8→9%"; after a handback the split is appended:
                                       "pro 5h 26→33% wk 8→9% (run 5h 26→31% wk 8→9%, after 5h 31→33% wk 9→9%)";
-                                      --consume deletes the mark afterwards
+                                      --consume deletes the mark afterwards; --json prints the same split as data
+                                      (started_at/handback_at/now, per phase: h5/wk deltas, API-equivalent usd
+                                      from the status line's cost.total_cost_usd, duration_s) - roadmap writes it
+                                      into item_runs
   usage route <est%|name> [--json]    sonnet | deepseek | main-only, plus the reason
   usage pi <session.jsonl>            "delegate cost: $X, N calls, model M" from a pi session/event log
 
@@ -25,6 +30,7 @@ import json
 import os
 import sys
 import time
+from datetime import datetime, timezone
 
 # ---- routing constants (PROVISIONAL, user 2026-10-09; tune after a week of `usage delta` data) ----
 FILL = 65            # projected 5h % below this -> sonnet may run it on Pro quota
@@ -42,6 +48,7 @@ ESTIMATES = {        # named estimates, in percent of the 5h window
 WEEK_S = 7 * 86400
 
 EXIT_OK, EXIT_USAGE, EXIT_UNAVAILABLE = 0, 2, 3
+ROUTES = ("deepseek", "sonnet", "haiku", "opus", "main", "other")   # item_runs.route
 
 
 def state_dir():
@@ -66,11 +73,20 @@ def read_quota(now=None):
         age = max(0, now - os.path.getmtime(path))
         rl = data["rate_limits"]
         h5, wk = rl["five_hour"], rl["seven_day"]
-        return {"h5": float(h5["used_percentage"]), "wk": float(wk["used_percentage"]),
-                "h5_resets_at": int(h5["resets_at"]), "wk_resets_at": int(wk["resets_at"]),
-                "age_s": age}
+        out = {"h5": float(h5["used_percentage"]), "wk": float(wk["used_percentage"]),
+               "h5_resets_at": int(h5["resets_at"]), "wk_resets_at": int(wk["resets_at"]),
+               "age_s": age}
     except (OSError, ValueError, KeyError, TypeError):
         return None
+    # cost.total_cost_usd is per Claude Code SESSION, so it is only subtractable inside one session_id.
+    try:
+        out["usd"] = float(data["cost"]["total_cost_usd"])
+    except (KeyError, ValueError, TypeError):
+        out["usd"] = None
+    out["session_id"] = data.get("session_id") if isinstance(data.get("session_id"), str) else None
+    model = data.get("model")
+    out["model"] = model.get("id") if isinstance(model, dict) and isinstance(model.get("id"), str) else ""
+    return out
 
 
 def unavailable():
@@ -112,7 +128,8 @@ def cmd_now(args):
 
 def snapshot(q):
     return {"ts": int(time.time()), "h5": q["h5"], "wk": q["wk"],
-            "h5_resets_at": q["h5_resets_at"], "wk_resets_at": q["wk_resets_at"]}
+            "h5_resets_at": q["h5_resets_at"], "wk_resets_at": q["wk_resets_at"],
+            "usd": q.get("usd"), "session_id": q.get("session_id"), "model": q.get("model") or ""}
 
 
 def cmd_mark(args):
@@ -129,7 +146,7 @@ def cmd_mark(args):
         return unavailable()
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w") as f:
-        json.dump(snapshot(q), f)
+        json.dump({**snapshot(q), "route": args.route, "model": args.model or ""}, f)
     print(f"mark {args.item}: 5h {pct(q['h5'])}% wk {pct(q['wk'])}%")
     return EXIT_OK
 
@@ -176,6 +193,45 @@ def span(a, b):
     return " ".join(parts)
 
 
+def iso(ts):
+    return datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def pct_delta(a, b, key):
+    """b - a of one quota percentage, None when its window reset in between (never subtracted)."""
+    if a.get(f"{key}_resets_at") != b.get(f"{key}_resets_at"):
+        return None
+    return round(b[key] - a[key], 2)
+
+
+def usd_delta(a, b):
+    """-> (usd or None, note): total_cost_usd is per session, so only a same-session pair subtracts."""
+    if a.get("usd") is None or b.get("usd") is None:
+        return None, "usd unavailable"
+    if a.get("session_id") != b.get("session_id"):
+        return None, "session changed"
+    return max(0.0, round(b["usd"] - a["usd"], 6)), ""
+
+
+def phase_delta(a, b):
+    usd, note = usd_delta(a, b)
+    return {"h5": pct_delta(a, b, "h5"), "wk": pct_delta(a, b, "wk"), "usd": usd,
+            "duration_s": max(0, int(b["ts"]) - int(a["ts"])), "note": note}
+
+
+def delta_data(item, m, q, now=None):
+    """The `delta --json` document: the mark -> handback -> now split as data (pure; testable)."""
+    now = int(time.time() if now is None else now)
+    cur = dict(snapshot(q), ts=now)
+    hb = m.get("handback") if isinstance(m.get("handback"), dict) else None
+    return {"item": str(item), "route": m.get("route") or "sonnet", "model": m.get("model") or "",
+            "started_at": iso(m["ts"]), "handback_at": iso(hb["ts"]) if hb else None, "now": iso(now),
+            "now_model": cur["model"],
+            "run": phase_delta(m, hb) if hb else None,
+            "after": phase_delta(hb, cur) if hb else None,
+            "total": phase_delta(m, cur)}
+
+
 def cmd_delta(args):
     path = mark_path(args.item)
     try:
@@ -187,10 +243,13 @@ def cmd_delta(args):
     q = read_quota()
     if q is None:
         return unavailable()
-    line = f"pro {span(m, q)}"
-    if isinstance(m.get("handback"), dict):
-        line += f" (run {span(m, m['handback'])}, after {span(m['handback'], q)})"
-    print(line)
+    if args.json:
+        print(json.dumps(delta_data(args.item, m, q)))
+    else:
+        line = f"pro {span(m, q)}"
+        if isinstance(m.get("handback"), dict):
+            line += f" (run {span(m, m['handback'])}, after {span(m['handback'], q)})"
+        print(line)
     if args.consume:
         try:
             os.remove(path)
@@ -260,6 +319,38 @@ def pi_cost(path):
     return cost, calls, model
 
 
+def pi_session_info(path):
+    """pi_cost plus what a run row needs: tokens, first/last event timestamps (ISO, as logged) and the
+    first user message's text. Reads a pi session JSONL (the event log `delegate` keeps has no
+    timestamps, so its caller supplies them)."""
+    cost, calls, model = pi_cost(path)
+    tokens, first, last, user = 0, None, None, None
+    with open(path) as f:
+        for line in f:
+            try:
+                ev = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(ev, dict):
+                continue
+            ts = ev.get("timestamp")
+            if isinstance(ts, str):
+                first = first or ts
+                last = ts
+            msg = ev.get("message")
+            if not isinstance(msg, dict):
+                continue
+            if isinstance(msg.get("usage"), dict) and ev.get("type") in (None, "message", "message_end"):
+                u = msg["usage"]
+                tokens += int(u.get("totalTokens") or (u.get("input") or 0) + (u.get("output") or 0))
+            if user is None and msg.get("role") == "user":
+                c = msg.get("content")
+                user = c if isinstance(c, str) else " ".join(
+                    p.get("text", "") for p in c or [] if isinstance(p, dict))
+    return {"cost": cost, "calls": calls, "model": model, "tokens": tokens,
+            "first_ts": first, "last_ts": last, "first_user": user or ""}
+
+
 def cmd_pi(args):
     try:
         cost, calls, model = pi_cost(args.session)
@@ -279,6 +370,8 @@ def build_parser():
     s = sub.add_parser("mark", help="snapshot usage at the start of a run")
     s.add_argument("item")
     s.add_argument("action", choices=("start", "show"))
+    s.add_argument("--route", choices=ROUTES, default="sonnet", help="who does the run (default sonnet)")
+    s.add_argument("--model", help="model id of the run, for the run row")
     s.set_defaults(fn=cmd_mark)
     s = sub.add_parser("handback", help="snapshot the end of a run onto open marks (hooks call it)")
     s.add_argument("item", nargs="?", help="one item's mark (default: every open mark)")
@@ -286,6 +379,7 @@ def build_parser():
     s = sub.add_parser("delta", help="usage since the mark")
     s.add_argument("item")
     s.add_argument("--consume", action="store_true", help="delete the mark after printing")
+    s.add_argument("--json", action="store_true", help="the run/after split as a JSON document")
     s.set_defaults(fn=cmd_delta)
     s = sub.add_parser("route", help="sonnet | deepseek | main-only for an estimated 5h cost")
     s.add_argument("estimate", type=parse_estimate, metavar="EST", help="percent, or " + "/".join(ESTIMATES))

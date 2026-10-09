@@ -429,4 +429,122 @@ exit_is "the repaired pointer is green again" 0 "$RC"
 run "${R[@]}" check --quiet
 exit_is "the master is green after the repair" 0 "$RC"
 
+# ------------------------------------------------------------------ schema 3: runs, rates, cost (item 423)
+# A fresh schema-2 master (built the way schema 2 did) reads, says to migrate, and upgrades on the first write.
+V2="$TMP/v2"
+mkdir -p "$V2/roadmap"
+python3 - "$V2/roadmap/items.sqlite" <<'PY'
+import sqlite3, sys
+c = sqlite3.connect(sys.argv[1])
+c.executescript("""
+PRAGMA user_version = 2;
+CREATE TABLE items (num INTEGER PRIMARY KEY, qualifier TEXT NOT NULL DEFAULT '', aliases TEXT NOT NULL DEFAULT '',
+ lifecycle TEXT NOT NULL, verified TEXT NOT NULL, priority INTEGER NOT NULL DEFAULT 3, note TEXT NOT NULL DEFAULT '',
+ what TEXT NOT NULL DEFAULT '', delivered TEXT NOT NULL DEFAULT '', artifact TEXT NOT NULL DEFAULT '',
+ pointer TEXT NOT NULL DEFAULT '', date TEXT);
+CREATE TABLE item_deps (num INTEGER NOT NULL REFERENCES items(num) ON DELETE CASCADE,
+ depends_on INTEGER NOT NULL REFERENCES items(num) ON DELETE RESTRICT, PRIMARY KEY (num, depends_on));
+INSERT INTO items (num, lifecycle, verified, what) VALUES (7, 'open', 'no', 'a v2 item');
+""")
+c.commit()
+PY
+run "$TOOL" --root "$V2" check; exit_is "a schema-2 master still checks" 0 "$RC"
+run "$TOOL" --root "$V2" cost; contains "cost on schema 2 says to migrate" "schema 2" "$OUT"
+run "$TOOL" --root "$V2" run add 7 --route sonnet --started 2026-10-09T10:00:00Z --ended 2026-10-09T11:00:00Z --pro-wk 2
+exit_is "run add upgrades a schema-2 master" 0 "$RC"
+check "user_version is 3 after the write" "3" "$(python3 -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("PRAGMA user_version").fetchone()[0])' "$V2/roadmap/items.sqlite")"
+run "$TOOL" --root "$V2" run list 7; contains "the run survived the upgrade" "| 7 | run | sonnet |" "$OUT"
+run "$TOOL" --root "$V2" migrate; contains "migrate is idempotent" "already current" "$OUT"
+
+# cost view math: sonnet run 1h $1.50 wk 2%, orchestration 30m $0.50 wk 1%, deepseek 1h real $0.25
+run "${R[@]}" run add 10 --route sonnet --model claude-sonnet-5-5 --started 2026-10-09T10:00:00Z --duration 3600 --usd 9 --pro-5h 4 --pro-wk 2 --source mark:t1
+exit_is "run add (sonnet)" 0 "$RC"
+run "${R[@]}" run add 10 --route sonnet --model claude-sonnet-5-5 --started 2026-10-09T10:00:00Z --duration 3600 --usd 1.5 --pro-5h 4 --pro-wk 2 --source mark:t1
+contains "a repeated source rewrites in place" "updated" "$OUT"
+run "${R[@]}" run add 10 --phase orchestration --route main --started 2026-10-09T11:00:00Z --duration 1800 --usd 0.5 --pro-wk 1 --source mark:t1
+exit_is "run add (orchestration)" 0 "$RC"
+run "${R[@]}" run add 10 --route deepseek --model deepseek-flash --started 2026-10-09T09:00:00Z --ended 2026-10-09T10:00:00Z --usd 0.25 --calls 40 --source delegate:x.jsonl
+exit_is "run add (deepseek)" 0 "$RC"
+run "${R[@]}" run list 10 --json
+check "three rows for item 10" "3" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')"
+run "${R[@]}" run add 10 --route sonnet --started 2026-10-09T12:00:00Z --ended 2026-10-09T11:00:00Z
+exit_is "ended before started is refused" 2 "$RC"
+run "${R[@]}" run add 999 --route sonnet
+exit_is "a run on a missing item is refused" 2 "$RC"
+run "${R[@]}" run add 10 --route gpt
+exit_is "an unknown route is refused" 2 "$RC"
+run "${R[@]}" cost 10 --json
+python3 - "$OUT" <<'PY' || FAILED=1
+import json, sys
+d = json.loads(sys.argv[1])[0]
+amort = 3 / 100 * 20 / 4.345 + 0.25
+ok = (d["runs"] == 3 and d["run_s"] == 7200 and d["orch_s"] == 1800 and d["total_s"] == 9000
+      and abs(d["usd_api"] - 2.25) < 1e-9 and abs(d["pro_wk_pct"] - 3) < 1e-9
+      and abs(d["usd_amortized"] - amort) < 1e-9 and abs(d["usd_api_per_hour"] - 2.25 / 2.5) < 1e-9)
+print(("PASS" if ok else "FAIL") + "  cost view: runs, durations, amortized and $/h math")
+if not ok:
+    print(d, file=sys.stderr); sys.exit(1)
+PY
+run "${R[@]}" cost --by-route
+contains "by-route lists deepseek" "| deepseek | run | 1 |" "$OUT"
+contains "by-route lists the main orchestration" "| main | orchestration | 1 |" "$OUT"
+run "${R[@]}" show 10; contains "show carries the cost line" "cost      : 3 run(s), 2h30m" "$OUT"
+run "${R[@]}" show 11; absent "show without runs has no cost line" "cost      :" "$OUT"
+run "${R[@]}" rate set pro_usd_per_month 40 --note "pro max"
+run "${R[@]}" cost 10 --json
+check "the rate changes the amortized figure" "yes" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; d=json.load(sys.stdin)[0]; print("yes" if abs(d["usd_amortized"]-(3/100*40/4.345+0.25))<1e-9 else "no")')"
+run "${R[@]}" rate list; contains "rate list shows the edited rate" "| pro_usd_per_month | 40 | pro max |" "$OUT"
+run "${R[@]}" check; exit_is "check is green with runs" 0 "$RC"
+
+# dump -> import round-trips runs and rates byte for byte; an edited rate and the runs are dump lines
+"$TOOL" --root "$F" dump > "$TMP/d3.jsonl"
+contains "dump carries run lines" '{"kind": "run", "num": 10, "phase": "run", "route": "deepseek"' "$(cat "$TMP/d3.jsonl")"
+contains "dump carries an edited rate" '{"kind": "rate", "key": "pro_usd_per_month", "value": 40.0' "$(cat "$TMP/d3.jsonl")"
+absent "a default rate is not a dump line" 'weeks_per_month' "$(cat "$TMP/d3.jsonl")"
+"$TOOL" --root "$TMP/rt3" import "$TMP/d3.jsonl" >/dev/null
+"$TOOL" --root "$TMP/rt3" dump > "$TMP/d4.jsonl"
+check "dump/import round-trips runs and rates" "$(cat "$TMP/d3.jsonl")" "$(cat "$TMP/d4.jsonl")"
+printf '%s\n' '{"kind":"run","num":999,"phase":"run","route":"sonnet","model":"","started_at":"2026-10-09T10:00:00Z","ended_at":null,"duration_s":null,"tool_calls":null,"tokens":null,"usd_api":null,"pro_5h_pct":null,"pro_wk_pct":null,"source":"","note":""}' | cat "$TMP/d1.jsonl" - > "$TMP/bad.jsonl"
+run "$TOOL" --root "$TMP/rt4" import "$TMP/bad.jsonl"; exit_is "import refuses a run on a missing item" 2 "$RC"
+printf '%s\n' '{"kind":"run","num":10,"phase":"run","route":"sonnet","model":"","started_at":"2026-10-09T10:00:00Z","ended_at":"2026-10-09T11:00:00Z","duration_s":50,"tool_calls":null,"tokens":null,"usd_api":null,"pro_5h_pct":null,"pro_wk_pct":null,"source":"","note":""}' | cat "$TMP/d1.jsonl" - > "$TMP/bad2.jsonl"
+run "$TOOL" --root "$TMP/rt4" import "$TMP/bad2.jsonl"; contains "import refuses an inconsistent duration" "disagrees" "$OUT"
+
+# backfill-runs: segments of the delivered field + pi sessions, matched only on an unambiguous item reference
+B="$TMP/bf"
+"$TOOL" --root "$B" import - >/dev/null <<'EOF'
+{"num": 30, "qualifier": "", "aliases": "", "lifecycle": "delivered", "verified": "no", "priority": 3, "depends_on": [], "note": "", "what": "", "delivered": "did it; pro 5h 26→33% wk 8→9% (run 5h 26→31% wk 8→9%, after 5h 31→33% wk 9→9%) [mark 2026-10-09T13:20]; later pro 5h window reset during run wk 9→10%", "artifact": "—", "pointer": "—", "date": "2026-10-09"}
+{"num": 31, "qualifier": "", "aliases": "", "lifecycle": "open", "verified": "no", "priority": 3, "depends_on": [], "note": "", "what": "w", "delivered": "", "artifact": "", "pointer": "—", "date": null}
+{"num": 32, "qualifier": "", "aliases": "", "lifecycle": "open", "verified": "no", "priority": 3, "depends_on": [], "note": "", "what": "w", "delivered": "", "artifact": "", "pointer": "—", "date": null}
+EOF
+SESS="$TMP/sessions/--home-accoleon-wowmidnight--"
+mkdir -p "$SESS"
+mkses() { # file first-user-text
+    printf '%s\n' '{"type":"session","id":"x","timestamp":"2026-10-09T10:00:00.000Z"}' \
+        "{\"type\":\"message\",\"timestamp\":\"2026-10-09T10:00:05.000Z\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"$2\"}]}}" \
+        '{"type":"message","timestamp":"2026-10-09T10:30:00.000Z","message":{"role":"assistant","model":"deepseek-flash","usage":{"input":100,"output":50,"totalTokens":150,"cost":{"total":0.02}}}}' \
+        '{"type":"message","timestamp":"2026-10-09T10:45:00.000Z","message":{"role":"assistant","model":"deepseek-flash","usage":{"input":10,"output":5,"totalTokens":15,"cost":{"total":0.005}}}}' >"$SESS/$1"
+}
+mkses a.jsonl "implement roadmap 31 please"
+mkses b.jsonl "item 31 and item 32 together"
+mkses c.jsonl "no reference here, item 999 is not real"
+run "$TOOL" --root "$B" backfill-runs --sessions "$TMP/sessions"
+exit_is "backfill dry run" 0 "$RC"
+contains "dry run: the unambiguous session matched" "item 31 run" "$OUT"
+contains "dry run: matched row carries cost and calls" "usd=0.025 calls=2" "$OUT"
+contains "dry run: the split segment gives an orchestration row" "item 30 orchestration" "$OUT"
+contains "dry run: a reset window is NULL, not subtracted" "5h=— wk=1" "$OUT"
+contains "dry run: ambiguous is listed, not guessed" "b.jsonl: ambiguous: #31, #32" "$OUT"
+contains "dry run: no reference is listed" "c.jsonl: no item reference" "$OUT"
+contains "dry run writes nothing" "dry run: nothing written" "$OUT"
+run "$TOOL" --root "$B" cost; contains "nothing applied yet" "no runs" "$OUT"
+run "$TOOL" --root "$B" backfill-runs --sessions "$TMP/sessions" --apply
+contains "apply inserts" "applied: 4 inserted, 0 updated" "$OUT"
+run "$TOOL" --root "$B" backfill-runs --sessions "$TMP/sessions" --apply
+contains "apply is idempotent" "applied: 0 inserted, 4 updated" "$OUT"
+run "$TOOL" --root "$B" run list 30 --json
+check "segment pcts: run 5h delta 5, after 5h delta 2" "5.0,2.0" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; r=[x for x in json.load(sys.stdin) if x["source"].endswith("13:20")]; print(",".join(str(x["pro_5h_pct"]) for x in sorted(r,key=lambda x:x["phase"],reverse=True)))')"
+run "$TOOL" --root "$B" run list 31 --json
+check "session row: deepseek, 45 minutes from the timestamps" "deepseek,2700,165" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; x=json.load(sys.stdin)[0]; print(x["route"], x["duration_s"], x["tokens"], sep=",")')"
+run "$TOOL" --root "$B" check; exit_is "check green after backfill" 0 "$RC"
+
 finish "selftest"

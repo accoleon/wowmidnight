@@ -5,7 +5,7 @@
  * through Bash (`run_in_background: true`), so the agent's ~150 model calls are billed to the pi
  * provider and the calling session reads one report, not the transcript.
  *
- *   tools/delegate/delegate <agent> [--model M] [--thinking L] [--timeout-min N] [--cwd DIR] "<task>"
+ *   tools/delegate/delegate <agent> [--model M] [--thinking L] [--timeout-min N] [--cwd DIR] [--item N] "<task>"
  *   tools/delegate/delegate <agent> … -            (the task on stdin)
  *
  * The agent is `.pi/agents/<agent>.md` (frontmatter `model`, `thinkingLevel`, `tools`; body = the
@@ -15,12 +15,15 @@
  * pi tools' subagent guard reads. The full JSONL event stream is kept in the log file the last line
  * names, for when the report is not enough.
  *
+ * `--item N` (roadmap 423) also writes the run to the master: `roadmap run add N --route deepseek …` with the
+ * model, wall-clock start/end, calls, tokens and the real $ (source `delegate:<log>`; fail-soft).
+ *
  * Exit: 0 the agent finished; 1 it failed, errored, timed out or was aborted; 2 usage.
  */
 import { spawnSync } from "node:child_process";
 import { createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 
 import { superviseProcess } from "../../.pi/extensions/task/supervisor.ts";
 
@@ -44,6 +47,21 @@ export function parseAgent(name: string, text: string): AgentDef {
   return { name, model: fm.model || undefined, thinking: fm.thinkingLevel || undefined, tools, prompt: m[2] };
 }
 
+/** The `roadmap run add` argv for one finished pi run (roadmap 423): route deepseek, real $, wall clock. */
+export function runAddArgs(
+  item: number,
+  r: { model: string; startedMs: number; endedMs: number; turns: number; tokens: number; cost: number; log: string },
+): string[] {
+  const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
+  const model = r.model.replace(/^deepseek\//, "");
+  return [
+    "run", "add", String(item), "--phase", "run", "--route", r.model.startsWith("deepseek/") ? "deepseek" : "other",
+    "--model", model, "--started", iso(r.startedMs), "--ended", iso(r.endedMs),
+    "--calls", String(r.turns), "--tokens", String(r.tokens), "--usd", r.cost.toFixed(6),
+    "--source", `delegate:${basename(r.log)}`,
+  ];
+}
+
 function usage(code: number): never {
   const head = readFileSync(new URL(import.meta.url).pathname, "utf8").split("\n").slice(2, 8);
   (code ? console.error : console.log)(head.map((l) => l.replace(/^ \* ?/, "")).join("\n"));
@@ -52,6 +70,7 @@ function usage(code: number): never {
 
 async function main(argv: string[]): Promise<number> {
   let model: string | undefined, thinking: string | undefined, cwd = ROOT, timeoutMin = DEFAULT_TIMEOUT_MIN;
+  let item: number | undefined;
   const pos: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -60,9 +79,10 @@ async function main(argv: string[]): Promise<number> {
     else if (a === "--thinking") thinking = argv[++i];
     else if (a === "--cwd") cwd = resolve(argv[++i]);
     else if (a === "--timeout-min") timeoutMin = Number(argv[++i]);
+    else if (a === "--item") item = Number(argv[++i]);
     else pos.push(a);
   }
-  if (pos.length !== 2 || !(timeoutMin > 0)) usage(2);
+  if (pos.length !== 2 || !(timeoutMin > 0) || (item !== undefined && !(Number.isInteger(item) && item > 0))) usage(2);
   const [agentName, taskArg] = pos;
   const task = taskArg === "-" ? await Bun.stdin.text() : taskArg;
   const file = join(ROOT, ".pi/agents", `${agentName}.md`);
@@ -111,6 +131,7 @@ async function main(argv: string[]): Promise<number> {
   };
 
   let stderr = "";
+  const startedMs = Date.now();
   const res = await superviseProcess({
     command: "pi",
     args,
@@ -146,6 +167,14 @@ async function main(argv: string[]): Promise<number> {
   );
   // `usage handback` marks the run's end on every open quota mark, so `roadmap record --commit` splits the
   // Pro delta into the run and the orchestration after it. Fail-soft: no mark or no reading is no line.
+  if (item !== undefined && turns > 0) {
+    const ra = spawnSync(
+      join(ROOT, "tools/roadmap/roadmap"),
+      runAddArgs(item, { model: useModel, startedMs, endedMs: Date.now(), turns, tokens: input + output, cost, log: logPath }),
+      { encoding: "utf8", timeout: 15_000 },
+    );
+    console.log(ra.status === 0 ? `\n${ra.stdout.trim()}` : `\n[delegate: run row for item ${item} not written: ${(ra.stderr || "").trim().split("\n").pop()}]`);
+  }
   const hb = spawnSync(join(ROOT, "tools/usage/usage"), ["handback"], { encoding: "utf8", timeout: 10_000 });
   if (hb.status === 0 && hb.stdout?.trim()) console.log(`\n${hb.stdout.trim()}`);
   console.log(
