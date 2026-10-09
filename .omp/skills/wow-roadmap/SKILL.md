@@ -53,7 +53,7 @@ a separate axis. Region is derived: `deferred → deferred`, `open|partial|block
 
 | need | do |
 |---|---|
-| "what's open, by priority" | `roadmap list` (priority, ready before waiting, then num) |
+| "what's open, by priority" | `roadmap list` (dependencies first, then priority, then num) |
 | "where is X / was it delivered" | `roadmap search <regex>` (matches all lifecycles, incl. done) |
 | the complete index, cheaply | `roadmap ids` (num, lifecycle, priority) |
 | only some columns | `roadmap list`/`show` `--fields a,b,c` (`--brief` = the four short columns) |

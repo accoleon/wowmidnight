@@ -41,8 +41,8 @@ intros are archived in `docs/history/roadmap-index-intros-2026-10-04.md`.
 `roadmap vocab` prints the fields; the ones whose meaning is not self-evident: `num` is the key and the
 `#` column (`id` is its display string); `qualifier` is a short descriptor; `aliases` (comma-separated)
 are the legacy labels an item answered to under schema 1 (`234-first-half`, `2 / 40`), and they still
-address it (`show 234-first-half`); `priority` orders the open and deferred regions (1 first, then ready
-before waiting, then num); `depends_on` lists the items it waits on; `note` prints beside the lifecycle;
+address it (`show 234-first-half`); `priority` orders the open and deferred regions (dependencies first, then 1 first,
+then num); `depends_on` lists the items it waits on; `note` prints beside the lifecycle;
 `what` / `delivered` are the open regions' two text cells (on a done row `delivered` is the excerpt);
 `artifact` is what carries it; `date` is `YYYY-MM-DD` (required on `done`, informational otherwise).
 
@@ -88,7 +88,7 @@ three more spellings.
 `|` in stored text is escaped, so a printed row can never break the table), `status` = `lifecycle`, then
 `(<note>)`, then ` v` when verified, then ` waits on #N` for each dependency not yet in a terminal
 lifecycle; empty `delivered` / `artifact` / `pointer` print as `—`. `roadmap list` adds a `P` (priority)
-column and orders by priority, ready before waiting, then num; the done region is by num.
+column and orders dependencies first (an item follows every listed item it waits on), then priority, then num; the done region is by num.
 
 ## Reading and mutating
 

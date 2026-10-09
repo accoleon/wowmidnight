@@ -292,11 +292,12 @@ run "${R[@]}" record 21 --depends-on 10,11
 exit_is "record adds dependencies" 0 "$RC"
 run "${R[@]}" show 21 --fields status
 contains "the status cell names what it waits on" "waits on #10, #11" "$OUT"
-# 10 and 11 are both priority 2; by num 10 lists first, but a waiting 10 lists after the ready 11.
+# 10 and 11 are both priority 2; by num 10 lists first, but a waiting 10 lists after the ready 11, and
+# priority-1 item 21 (waits on 10 and 11) lists after both: dependencies outrank priority.
 run "${R[@]}" record 10 --depends-on 11
 run "${R[@]}" list --fields id,priority
-check "a waiting item sorts after the ready ones of its priority" \
-    "$(printf '| 21 | 1 |\n| 11 | 2 |\n| 10 | 2 |')" "$(printf '%s\n' "$OUT" | grep '^| [0-9]' | head -3)"
+check "an item sorts after its dependencies, even at a better priority" \
+    "$(printf '| 11 | 2 |\n| 10 | 2 |\n| 21 | 1 |')" "$(printf '%s\n' "$OUT" | grep '^| [0-9]' | head -3)"
 run "${R[@]}" record 10 --no-depends-on 11
 run "${R[@]}" record 10 --depends-on 21
 exit_is "a dependency cycle is refused" 2 "$RC"

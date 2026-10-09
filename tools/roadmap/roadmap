@@ -923,7 +923,7 @@ def cmd_list(args):
         say("(no items)")
         return EXIT_OK
     emit_table(recs, args,
-               f"{len(recs)} open item(s) by priority, ready before waiting "
+               f"{len(recs)} open item(s), dependencies first (then priority) "
                f"(lifecycle: open + partial unless overridden)")
     say("")
     say("detail: `roadmap show <#>`   ·   vocabulary: docs/roadmap-format.md")
@@ -931,12 +931,40 @@ def cmd_list(args):
 
 
 def sort_key(r):
-    """region, then priority (1 first), then ready before waiting, then num. A done item's priority
+    """region, then priority (1 first), then ready before waiting, then num (the fallback; `list` uses
+    `dependency_order`). A done item's priority
     no longer orders anything, so the done region is simply by num."""
     reg = region_of(r)
     if reg == "done":
         return (REGION_ORDER[reg], 0, 0, r["num"])
     return (REGION_ORDER[reg], r["priority"], 1 if r.get("_waits") else 0, r["num"])
+
+
+def dependency_order(recs):
+    """Sort for display: region first, then within a region a topological order - an item with no
+    listed dependency comes before the items that wait on it, so every item follows the dependencies
+    that are in the list. Priority (1 first), then num, break ties among the items that are ready at
+    the same time. Dependencies outside the list (done, filtered out) order nothing."""
+    import heapq
+    out = []
+    for reg in sorted({region_of(r) for r in recs}, key=REGION_ORDER.get):
+        group = {r["num"]: r for r in recs if region_of(r) == reg}
+        key = (lambda r: (r["num"],)) if reg == "done" else (lambda r: (r["priority"], r["num"]))
+        pending = {n: {d for d in r.get("depends_on") or [] if d in group} for n, r in group.items()}
+        heap = [(key(group[n]), n) for n, deps in pending.items() if not deps]
+        heapq.heapify(heap)
+        while heap:
+            _, n = heapq.heappop(heap)
+            out.append(group[n])
+            for m, deps in pending.items():
+                if n in deps:
+                    deps.discard(n)
+                    if not deps:
+                        heapq.heappush(heap, (key(group[m]), m))
+        # a cycle is refused by `check`; keep any leftovers visible rather than dropping them
+        out.extend(sorted((group[n] for n, deps in pending.items() if deps and group[n] not in out),
+                          key=sort_key))
+    return out
 
 
 def select_records(records, args, default=("open", "partial")):
@@ -954,7 +982,7 @@ def select_records(records, args, default=("open", "partial")):
     part = getattr(args, "part", None)
     if part and part != "all":
         recs = [r for r in recs if region_of(r) == part]
-    recs.sort(key=sort_key)
+    recs = dependency_order(recs)
     limit = getattr(args, "limit", None)
     if limit is not None:
         if limit < 0:
@@ -1304,7 +1332,7 @@ def cmd_vocab(args):
         "lifecycle": list(LIFECYCLES),
         "verified": list(VERIFIED),
         "priority": {"values": list(PRIORITIES), "highest": 1, "default": DEFAULT_PRIORITY,
-                     "order": "region, priority, ready before waiting, num"},
+                     "order": "region, dependencies first, priority, num"},
         "region_map": {
             "open": list(OPEN_LIFECYCLES),
             "deferred": ["deferred"],
@@ -1334,7 +1362,7 @@ def cmd_vocab(args):
         "delivered|closed|gap -> done")
     say("verified (closed) : " + " | ".join(VERIFIED) + "   (a separate axis; `yes` adds ` v`)")
     say(f"priority          : 1..5, 1 = highest, default {DEFAULT_PRIORITY}; list order = region, "
-        "priority, ready before waiting, num")
+        "dependencies first, priority, num")
     say("depends_on        : item numbers this one waits on (item_deps); `waits on #N` in the status "
         "cell until #N is delivered/closed/gap")
     say()
