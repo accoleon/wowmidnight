@@ -702,7 +702,9 @@ migration_preflight() {
         newest="$(printf '%s\n' "$applied" | head -1)"
         newest_id="${newest:0:13}"
 
-        for f in $(ls "$SRC/sql/updates/$db/master/"); do
+        for f in "$SRC/sql/updates/$db/master/"*; do
+            [ -e "$f" ] || continue
+            f="${f##*/}"
             id="${f:0:13}"
             printf '%s\n' "$applied" | grep -Fqx "$f" && continue
             # Not applied is normal (the updater applies it at startup) *unless*

@@ -28,7 +28,7 @@ printf 'x\n' > configs/worldserver.conf
 git add -A && git commit -qm "outer root"
 
 # ---- the nested clone: origin/master + bots + slice branches ---------------------------------
-mkdir -p trinitycore && cd trinitycore
+mkdir -p trinitycore && cd trinitycore || exit
 git init -q . && git config user.email t@t && git config user.name t
 printf 'base\n' > src.txt && git add -A && git commit -qm "base"
 git branch -M origin/master
@@ -60,7 +60,7 @@ git checkout -q -b slice/nowork bots
 git worktree add -q "$ROOT/wt-inflight" -b slice/inflight bots
 git checkout -q bots
 git bundle create "$ROOT/framework/bots.bundle" origin/master..bots >/dev/null 2>&1
-cd "$ROOT"
+cd "$ROOT" || exit
 
 g() { "$BUN" "$GUARDS" "$@"; }
 gz() { "$BUN" -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log(JSON.stringify(process.argv[2].split(".").reduce((a,c)=>a&&a[c],p)))' "$FIX/out.json" "$1"; }
@@ -173,7 +173,7 @@ git rebase --onto bots slice/S~1 slice/S >/dev/null 2>&1; rc=$?
 check "the ~N form rebases onto bots" "$rc" "0"
 check "the ~N form leaves exactly the slice's own commit" "$(git rev-list --count bots..slice/S)" "1"
 check "and it is the slice's commit" "$(git log -1 --format=%s bots..slice/S)" "slice: own work"
-cd "$ROOT"
+cd "$ROOT" || exit
 
 echo "--- 3. named in-flight branch refuses ---"
 g integration --root "$ROOT" --check --branches slice/inflight --json > "$FIX/out.json"; rc=$?

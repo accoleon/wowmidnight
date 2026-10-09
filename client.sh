@@ -139,8 +139,9 @@ ENVF="$(env_file "$slice")"
 CONTAINER="wow-$slice-client"
 container_exists "$CONTAINER" || die "slice '$slice' has no client container (create it with ./stack.sh new $slice --with-client)"
 
+set -a
 # shellcheck disable=SC1090
-set -a; . "$ENVF"; set +a
+. "$ENVF"; set +a
 CDIR="$ROOT/${CLIENT_DIR#./}"                 # the slice's game tree, as the host sees it
 SDIR="$ROOT/${CLIENT_STATE_DIR#./}"           # launcher log + wine state
 # The record of a USED client world (item 366): written by `start_launcher`, read by `launch`.  It
@@ -1166,7 +1167,7 @@ addon)
             cp -a "$ROOT/tools/client-testing/addons/." "$FILES/Interface/AddOns/" \
                 || die "no test addons at tools/client-testing/addons"
             log "AddOns installed into $FILES/Interface/AddOns"
-            ls "$FILES/Interface/AddOns" | grep -iE 'WowTestHarness|test' | /usr/bin/sed 's/^/  /' || true
+            find "$FILES/Interface/AddOns" -mindepth 1 -maxdepth 1 -printf '%f\n' | grep -iE 'WowTestHarness|test' | /usr/bin/sed 's/^/  /' || true
             ;;
         dump)
             # SavedVariables are only written on logout/reload, and the addon can only *populate*
@@ -1346,7 +1347,9 @@ screen)
     screen_frame() {
         local line f newest=''
         if [ "$take" = 1 ]; then
-            line="$("$0" "$slice" shot --tmp --name screen $([ "$force" = 1 ] && printf -- '--force'))" || return 1
+            shot_args=(--tmp --name screen)
+            if [ "$force" = 1 ]; then shot_args+=(--force); fi
+            line="$("$0" "$slice" shot "${shot_args[@]}")" || return 1
             line="${line##*$'\n'}"                 # the path line is the LAST line `shot` prints ...
             line="${line%% *}"                     # ... and the path is its first field
             case "$line" in *.png) printf '%s\n' "$line" ;; *) return 1 ;; esac

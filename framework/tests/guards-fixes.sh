@@ -75,7 +75,7 @@ make_root() { # make_root <dir> [with-work-sh]
       printf '/trinitycore/\n/stacks/*/\n/wt-inflight/\n' > .gitignore
       printf 'x\n' > configs/worldserver.conf
       git add -A && git commit -qm root
-      mkdir -p trinitycore && cd trinitycore
+      mkdir -p trinitycore && cd trinitycore || exit
       git init -q . && git config user.email t@t && git config user.name t && git config commit.gpgsign false
       printf 'base\n' > src.txt && git add -A && git commit -qm base
       git branch -M origin/master
@@ -141,7 +141,6 @@ unchanged "the module mutated nothing across every --targets case" "$AR" "$a_bef
 
 echo "================ B. work.sh refuses before mutating ================"
 BR="$FIX/B/root"; make_root "$BR" 1
-ws="$BR/framework/work.sh"
 
 printf 'wip\n' > "$BR/wt-inflight/wip.txt"
 b_before="$(snap "$BR")"
@@ -173,7 +172,7 @@ unchanged "no mutation after the unknown-branch refusal" "$BR" "$b_before"
 echo "--- mid-replay: a tree already in a cherry-pick must refuse too ---"
 # (a) a CONFLICTED pick - the tree is dirty, so work.sh's own require_clean must stop it;
 M="$FIX/B5/root"; make_root "$M" 1
-( cd "$M/trinitycore"
+( cd "$M/trinitycore" || exit 1
   git checkout -q bots
   printf 'conflict\n' > docs/r1.txt && git add docs/r1.txt && git commit -qm "bots: conflicting r1"
   git cherry-pick slice/ready~1 >/dev/null 2>&1 || true )   # add/add conflict -> CHERRY_PICK_HEAD
@@ -188,7 +187,7 @@ unchanged "no mutation after the conflicted-pick refusal" "$M" "$m_before"
 # (b) a pick stopped on an EMPTY commit - `git status` is CLEAN, so only the guards' own CHERRY_PICK_HEAD
 # check can catch it (before the fix, integrate walked straight into a second replay over it).
 M2="$FIX/B6/root"; make_root "$M2" 1
-( cd "$M2/trinitycore"
+( cd "$M2/trinitycore" || exit 1
   git checkout -q bots
   git cherry-pick origin/master >/dev/null 2>&1 || true )   # empty pick -> CHERRY_PICK_HEAD, clean tree
 m2_before="$(snap "$M2")"
@@ -275,6 +274,7 @@ has   "a missing slice points at ./stack.sh list" "$ERR" "./stack.sh list"
 
 # The exact path-computation lines, evaluated with the REAL repo as ROOT (client.sh takes ROOT from
 # its own location, so this is the only way to read the live values without standing a stack up).
+# shellcheck disable=SC2034  # slice is read by the eval'd ENVF/EDIR definitions
 ( ROOT="$REPO"; slice="$SLOT"; STACKS="$ROOT/stacks"; ACTIVE="$STACKS/active"
   # ENVF delegates to the shared env_file (tools/stack/lib.sh), so the function must exist here too.
   source "$REPO/tools/stack/lib.sh"
@@ -354,7 +354,7 @@ run "$BUN" "$FIX/D/import-probe.mjs" "$GUARDS"
 check "importing guards.mjs executes nothing (stdout is only the probe's line)" "$OUT" "function function function"
 check "importing guards.mjs writes nothing to stderr" "$ERR" ""
 check "importing guards.mjs exits 0" "$RC" "0"
-run bash -c "cd '$FIX/D/cwd#hash' && exec "$BUN" '$FIX/D/import-probe.mjs' '$GUARDS'"
+run bash -c "cd '$FIX/D/cwd#hash' && exec '$BUN' '$FIX/D/import-probe.mjs' '$GUARDS'"
 check "importing from a '#' cwd still executes nothing" "$OUT" "function function function"
 check "importing from a '#' cwd is quiet on stderr" "$ERR" ""
 

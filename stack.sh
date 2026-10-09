@@ -1078,7 +1078,8 @@ ensure_slice_guides() { # -> the return of import_slice_data when it had to run
 }
 
 import_slice_data() { # import_slice_data <name>  -> 0 imported, 1 nothing imported
-    local name="$1" db="wow-$name-db" guides have
+    local name="$1" guides have
+    local db="wow-$name-db"
     # The six guide tables are created by the *worldserver's* DBUpdater (or, for `bot_instance_route`,
     # the migration that ships it - roadmap item 49), not by the DB template the slice clones
     # (`stacks/db-template/mysql/characters/` has none of them), so this import only works after a boot
