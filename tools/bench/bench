@@ -1,0 +1,387 @@
+#!/usr/bin/env python3
+"""bench - baseline metrics over Claude Code session transcripts (roadmap item 387). Stdlib only.
+
+Input: JSONL session transcripts. Top-level *.jsonl in the transcript dir are main sessions; a
+<sessionId>/subagents/agent-*.jsonl (plus its .meta.json) is one subagent run. Unknown line types are
+ignored and a malformed line is counted, never fatal.
+
+  bench sessions [--dir D] [--json]    one row per main session
+  bench session <id-prefix> [--json]   one session + its subagents as child rows
+  bench delegate [--json]              finished delegate runs recorded in the roadmap item_runs table
+
+Metrics (all defined in README.md): wall_s, assistant_calls, tool_calls, tool_errors, retries,
+start_context_tokens, result_bytes, input_uncached, cache_read, cache_hit_pct, output_tokens, models,
+top_tools. Default transcript dir: ~/.claude-personal/projects/-home-accoleon-wowmidnight/.
+
+Exit: 0 ok, 2 usage or unknown session id.
+"""
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+from datetime import datetime, timezone
+
+DEFAULT_DIR = os.path.expanduser("~/.claude-personal/projects/-home-accoleon-wowmidnight")
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+
+EXIT_OK, EXIT_USAGE = 0, 2
+
+
+def parse_ts(value):
+    """ISO-8601 (Z or offset) -> aware datetime, or None."""
+    if not isinstance(value, str):
+        return None
+    try:
+        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
+def content_bytes(content):
+    """UTF-8 byte count of a tool_result's content (str, or list of {type,text})."""
+    if isinstance(content, str):
+        return len(content.encode("utf-8", "replace"))
+    if isinstance(content, list):
+        total = 0
+        for item in content:
+            if isinstance(item, dict) and isinstance(item.get("text"), str):
+                total += len(item["text"].encode("utf-8", "replace"))
+            elif isinstance(item, str):
+                total += len(item.encode("utf-8", "replace"))
+        return total
+    return 0
+
+
+def parse_file(path):
+    """One transcript file -> the metric dict. Never raises on a bad line."""
+    first = last = None
+    assistant_calls = 0
+    tool_calls = 0
+    tool_errors = 0
+    retries = 0
+    malformed = 0
+    start_context = None
+    input_uncached = 0
+    cache_read = 0
+    output_tokens = 0
+    models = []
+    result_bytes = 0
+    result_bytes_by_tuid = {}
+    tool_names = {}
+    seen_message_ids = set()
+    seen_tool_ids = set()
+    seen_retry_keys = set()
+
+    with open(path, "r", encoding="utf-8", errors="replace") as fh:
+        for raw in fh:
+            raw = raw.strip()
+            if not raw:
+                continue
+            try:
+                line = json.loads(raw)
+            except (ValueError, TypeError):
+                malformed += 1
+                continue
+            if not isinstance(line, dict):
+                continue
+            ts = parse_ts(line.get("timestamp"))
+            if ts is not None:
+                if first is None or ts < first:
+                    first = ts
+                if last is None or ts > last:
+                    last = ts
+
+            kind = line.get("type")
+            message = line.get("message") if isinstance(line.get("message"), dict) else {}
+            content = message.get("content")
+
+            if kind == "assistant":
+                model = message.get("model")
+                if isinstance(model, str) and model and model not in models:
+                    models.append(model)
+                # Claude Code may emit several assistant lines per API message, each carrying a different
+                # content block; every line's tool_use blocks are real, so only the usage is deduped.
+                if isinstance(content, list):
+                    for block in content:
+                        if not isinstance(block, dict) or block.get("type") != "tool_use":
+                            continue
+                        tuid = block.get("id")
+                        if isinstance(tuid, str) and tuid:
+                            if tuid in seen_tool_ids:
+                                continue
+                            seen_tool_ids.add(tuid)
+                            tool_names[tuid] = block.get("name") if isinstance(block.get("name"), str) else ""
+                        tool_calls += 1
+                        name = block.get("name") if isinstance(block.get("name"), str) else ""
+                        key = name + "\x00" + json.dumps(block.get("input"), sort_keys=True, default=str)
+                        if key in seen_retry_keys:
+                            retries += 1
+                        else:
+                            seen_retry_keys.add(key)
+                usage = message.get("usage") if isinstance(message.get("usage"), dict) else None
+                if usage is not None:
+                    mid = message.get("id")
+                    if isinstance(mid, str) and mid:
+                        if mid in seen_message_ids:
+                            continue
+                        seen_message_ids.add(mid)
+                    assistant_calls += 1
+                    inp = usage.get("input_tokens") or 0
+                    cc = usage.get("cache_creation_input_tokens") or 0
+                    cr = usage.get("cache_read_input_tokens") or 0
+                    out = usage.get("output_tokens") or 0
+                    if start_context is None:
+                        start_context = inp + cc + cr
+                    input_uncached += inp + cc
+                    cache_read += cr
+                    output_tokens += out
+            elif kind == "user":
+                if isinstance(content, list):
+                    for block in content:
+                        if not isinstance(block, dict) or block.get("type") != "tool_result":
+                            continue
+                        nbytes = content_bytes(block.get("content"))
+                        result_bytes += nbytes
+                        tuid = block.get("tool_use_id")
+                        if isinstance(tuid, str) and tuid:
+                            result_bytes_by_tuid[tuid] = result_bytes_by_tuid.get(tuid, 0) + nbytes
+                        if block.get("is_error") is True:
+                            tool_errors += 1
+
+    tool_bytes = {}
+    for tuid, nbytes in result_bytes_by_tuid.items():
+        name = tool_names.get(tuid, "(unknown)")
+        tool_bytes[name] = tool_bytes.get(name, 0) + nbytes
+    top_tools = [{"name": name, "bytes": nbytes}
+                 for name, nbytes in sorted(tool_bytes.items(), key=lambda kv: (-kv[1], kv[0]))[:5]]
+
+    denom = cache_read + input_uncached
+    hit = round(cache_read / denom * 100, 2) if denom else None
+    wall = round((last - first).total_seconds(), 1) if first is not None and last is not None else None
+    return {
+        "id": os.path.splitext(os.path.basename(path))[0],
+        "path": path,
+        "start": first.isoformat().replace("+00:00", "Z") if first else None,
+        "end": last.isoformat().replace("+00:00", "Z") if last else None,
+        "wall_s": wall,
+        "assistant_calls": assistant_calls,
+        "tool_calls": tool_calls,
+        "tool_errors": tool_errors,
+        "retries": retries,
+        "start_context_tokens": start_context,
+        "result_bytes": result_bytes,
+        "input_uncached": input_uncached,
+        "cache_read": cache_read,
+        "cache_hit_pct": hit,
+        "output_tokens": output_tokens,
+        "models": models,
+        "top_tools": top_tools,
+        "malformed_lines": malformed,
+    }
+
+
+def session_files(directory):
+    if not os.path.isdir(directory):
+        return []
+    return sorted(name for name in os.listdir(directory)
+                  if name.endswith(".jsonl") and os.path.isfile(os.path.join(directory, name)))
+
+
+def subagent_files(directory, session_id):
+    base = os.path.join(directory, session_id, "subagents")
+    if not os.path.isdir(base):
+        return []
+    return sorted(name for name in os.listdir(base)
+                  if name.startswith("agent-") and name.endswith(".jsonl"))
+
+
+def parse_subagent(path):
+    row = parse_file(path)
+    meta_path = path[:-len(".jsonl")] + ".meta.json"
+    meta = {}
+    if os.path.isfile(meta_path):
+        try:
+            with open(meta_path, "r", encoding="utf-8") as fh:
+                loaded = json.load(fh)
+            if isinstance(loaded, dict):
+                meta = loaded
+        except (OSError, ValueError):
+            meta = {}
+    row["agent_type"] = meta.get("agentType") or ""
+    row["description"] = meta.get("description") or ""
+    if not row["models"] and isinstance(meta.get("model"), str):
+        row["models"] = [meta["model"]] if meta["model"] else []
+    return row
+
+
+def find_session(directory, prefix):
+    stems = [os.path.splitext(name)[0] for name in session_files(directory)]
+    exact = [stem for stem in stems if stem == prefix]
+    if exact:
+        return exact[0]
+    matches = [stem for stem in stems if stem.startswith(prefix)]
+    if len(matches) == 1:
+        return matches[0]
+    return matches
+
+
+def fmt(value):
+    return "-" if value is None else str(value)
+
+
+def fmt_pct(value):
+    return "-" if value is None else f"{value:.2f}"
+
+
+def print_sessions(rows):
+    header = ("id", "wall_s", "asst", "tools", "err", "retry", "ctx_tok", "result_b", "in_unc",
+              "cache_rd", "hit%", "out_tok", "models")
+    table = []
+    for row in rows:
+        table.append((row["id"][:12], fmt(row["wall_s"]), str(row["assistant_calls"]), str(row["tool_calls"]),
+                      str(row["tool_errors"]), str(row["retries"]), fmt(row["start_context_tokens"]),
+                      str(row["result_bytes"]), str(row["input_uncached"]), str(row["cache_read"]),
+                      fmt_pct(row["cache_hit_pct"]), str(row["output_tokens"]),
+                      ",".join(row["models"]) or "-"))
+    widths = [max(len(header[i]), *(len(r[i]) for r in table)) if table else len(header[i])
+              for i in range(len(header))]
+    print("  ".join(header[i].ljust(widths[i]) for i in range(len(header))).rstrip())
+    for row in table:
+        print("  ".join(row[i].ljust(widths[i]) for i in range(len(header))).rstrip())
+
+
+def print_one(row, indent=""):
+    print(f"{indent}id:             {row['id']}")
+    print(f"{indent}start:          {row['start']}")
+    print(f"{indent}wall_s:         {fmt(row['wall_s'])}")
+    print(f"{indent}assistant_calls:{row['assistant_calls']}")
+    print(f"{indent}tool_calls:     {row['tool_calls']}")
+    print(f"{indent}tool_errors:    {row['tool_errors']}")
+    print(f"{indent}retries:        {row['retries']}")
+    print(f"{indent}start_context:  {fmt(row['start_context_tokens'])}")
+    print(f"{indent}result_bytes:   {row['result_bytes']}")
+    print(f"{indent}input_uncached: {row['input_uncached']}")
+    print(f"{indent}cache_read:     {row['cache_read']}")
+    print(f"{indent}cache_hit_pct:  {fmt_pct(row['cache_hit_pct'])}")
+    print(f"{indent}output_tokens:  {row['output_tokens']}")
+    print(f"{indent}models:         {','.join(row['models']) or '-'}")
+    tools = ", ".join(f"{t['name']}={t['bytes']}" for t in row["top_tools"]) or "-"
+    print(f"{indent}top_tools:      {tools}")
+    print(f"{indent}malformed_lines:{row['malformed_lines']}")
+
+
+def print_delegate(rows):
+    header = ("item", "route", "model", "agent", "calls", "usd", "duration_s", "started_at")
+    table = []
+    for run in rows:
+        usd = run.get("usd_api")
+        table.append((str(run.get("num", "")), str(run.get("route", "") or "-"), str(run.get("model", "") or "-"),
+                      str(run.get("agent", "") or "-"), fmt(run.get("tool_calls")),
+                      "-" if usd is None else f"{usd:.4f}", fmt(run.get("duration_s")),
+                      str(run.get("started_at", "") or "-")))
+    widths = [max(len(header[i]), *(len(r[i]) for r in table)) if table else len(header[i])
+              for i in range(len(header))]
+    print("  ".join(header[i].ljust(widths[i]) for i in range(len(header))).rstrip())
+    for row in table:
+        print("  ".join(row[i].ljust(widths[i]) for i in range(len(header))).rstrip())
+
+
+def load_delegate_runs():
+    """Every item_runs row written by a delegate run (source `delegate:*`), with wall time joined
+    from the matching `mark:*` run row when the delegate row itself has no duration."""
+    roadmap = os.path.join(ROOT, "tools", "roadmap", "roadmap")
+    try:
+        proc = subprocess.run([roadmap, "run", "list", "--json"], capture_output=True, text=True, timeout=60)
+        runs = json.loads(proc.stdout) if proc.returncode == 0 and proc.stdout.strip() else []
+    except (OSError, ValueError, subprocess.SubprocessError):
+        runs = []
+    if not isinstance(runs, list):
+        runs = []
+    marks = [r for r in runs if isinstance(r, dict) and str(r.get("source", "")).startswith("mark:")
+             and r.get("phase") == "run"]
+    out = []
+    for run in runs:
+        if not isinstance(run, dict) or not str(run.get("source", "")).startswith("delegate:"):
+            continue
+        if run.get("duration_s") is None:
+            candidates = [m for m in marks if m.get("num") == run.get("num") and m.get("route") == run.get("route")
+                          and str(m.get("started_at", "")) <= str(run.get("started_at", "") or "9999")]
+            pool = candidates or [m for m in marks if m.get("num") == run.get("num") and m.get("route") == run.get("route")]
+            if pool:
+                best = max(pool, key=lambda m: str(m.get("started_at", "")))
+                if best.get("duration_s") is not None:
+                    run = dict(run, duration_s=best["duration_s"])
+        out.append(run)
+    return out
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(prog="bench", description=__doc__.splitlines()[0],
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    p_sessions = sub.add_parser("sessions", help="one row per main session")
+    p_sessions.add_argument("--dir", default=DEFAULT_DIR)
+    p_sessions.add_argument("--json", action="store_true")
+
+    p_session = sub.add_parser("session", help="one session plus its subagents")
+    p_session.add_argument("id_prefix")
+    p_session.add_argument("--dir", default=DEFAULT_DIR)
+    p_session.add_argument("--json", action="store_true")
+
+    p_delegate = sub.add_parser("delegate", help="finished delegate runs (roadmap item_runs)")
+    p_delegate.add_argument("--json", action="store_true")
+
+    args = parser.parse_args(argv)
+    if args.cmd == "sessions":
+        rows = [parse_file(os.path.join(args.dir, name)) for name in session_files(args.dir)]
+        rows.sort(key=lambda r: (r["start"] or "", r["id"]))
+        if args.json:
+            json.dump({"sessions": rows}, sys.stdout, indent=2)
+            sys.stdout.write("\n")
+        else:
+            print_sessions(rows)
+        return EXIT_OK
+    if args.cmd == "session":
+        sid = find_session(args.dir, args.id_prefix)
+        if isinstance(sid, list):
+            if not sid:
+                print(f"bench: no session matching {args.id_prefix!r} in {args.dir}", file=sys.stderr)
+            else:
+                print(f"bench: {args.id_prefix!r} is ambiguous: {', '.join(sid)}", file=sys.stderr)
+            return EXIT_USAGE
+        main_row = parse_file(os.path.join(args.dir, sid + ".jsonl"))
+        subs = [parse_subagent(os.path.join(args.dir, sid, "subagents", name))
+                for name in subagent_files(args.dir, sid)]
+        if args.json:
+            json.dump({"session": main_row, "subagents": subs}, sys.stdout, indent=2)
+            sys.stdout.write("\n")
+        else:
+            print("session:")
+            print_one(main_row, indent="  ")
+            for sub_row in subs:
+                label = sub_row["agent_type"] or sub_row["id"]
+                print(f"subagent {label}:")
+                print_one(sub_row, indent="  ")
+        return EXIT_OK
+    if args.cmd == "delegate":
+        runs = load_delegate_runs()
+        if not runs:
+            print("no persistent delegate run data; see item_runs via `roadmap cost <id>`")
+            return EXIT_OK
+        if args.json:
+            json.dump({"runs": runs}, sys.stdout, indent=2)
+            sys.stdout.write("\n")
+        else:
+            print_delegate(runs)
+        return EXIT_OK
+    return EXIT_USAGE
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
