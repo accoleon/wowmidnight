@@ -29,6 +29,20 @@ check("unbounded docker logs", bash("docker logs wowmidnight-worldserver"), "den
 check("bounded docker logs", bash("docker logs --tail 50 wowmidnight-worldserver"), "allow");
 check("cat DBErrors", bash("cat logs/worldserver/DBErrors.log"), "deny");
 
+// worktree guard (roadmap 380): raw removals of isolation worktrees/branches are refused
+check("guard: worktree remove .claude", bash("git worktree remove .claude/worktrees/foo"), "deny");
+check("guard: worktree remove --force .omp", bash("git worktree remove --force .omp/worktrees/foo"), "deny");
+check("guard: worktree remove absolute", bash("git -C /repo worktree remove /repo/.claude/worktrees/foo"), "deny");
+check("guard: branch -D tooling", bash("git branch -D tooling/foo"), "deny");
+check("guard: branch -d isolate", bash("git branch -d isolate/foo"), "deny");
+check("guard: branch --delete tooling", bash("git branch --delete tooling/foo"), "deny");
+check("guard: branch -D refs/heads/tooling", bash("git branch -D refs/heads/tooling/foo"), "deny");
+check("guard: branch -D slice allowed", bash("git branch -D slice/foo"), "allow");
+check("guard: worktree list allowed", bash("git worktree list"), "allow");
+check("guard: worktree add allowed", bash("git worktree add .claude/worktrees/foo"), "allow");
+check("guard: branch -m tooling allowed", bash("git branch -m tooling/foo hold/foo"), "allow");
+check("guard: isolate CLI allowed", bash("tools/isolate/isolate remove foo"), "allow");
+
 // subagent guard: main session is never refused by it
 check("main: live console", bash("tools/observe/observe live console 'server info'"), "allow");
 check("main: integrate", bash("framework/work.sh integrate"), "allow");

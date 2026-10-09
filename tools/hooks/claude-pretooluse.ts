@@ -56,6 +56,35 @@ const TOOLING_FORBIDDEN =
 // Repo-relative prefixes that are live surfaces for every subagent.
 const LIVE_SURFACE = /^(?:configs\/|docker-compose\.yml$|trinitycore\/|roadmap\/items\.sqlite$|local_sql_fixes\/)/;
 
+/**
+ * Worktree-guard: a raw `git worktree remove` on a `.claude/worktrees/` or `.omp/worktrees/` path,
+ * or a forcing `git branch` delete of a `tooling/*` / `isolate/*` branch, is refused. Those trees and
+ * branches belong to `tools/isolate/isolate`, whose `remove` refuses unintegrated commits (and whose
+ * `hold` keeps them); a bare git removal can drop committed work that exists nowhere else
+ * (roadmap 380). The CLI itself, `slice/*` branches and every other git command stay allowed.
+ */
+export function isolateWorktreeRefusal(cmd: string): string | undefined {
+  // The sanctioned route is never refused (it may run any of these git commands itself).
+  if (/(?:^|[\s;&|`"'(])tools\/isolate\/isolate\b/.test(cmd)) return undefined;
+
+  const why =
+    "worktree-guard: this worktree/branch is managed by `tools/isolate/isolate`. A bare git removal " +
+    "can delete unintegrated commits; use `tools/isolate/isolate remove <name>` (or `hold <name>`) instead.";
+
+  // `git worktree remove` naming one of the two isolation layouts (relative or absolute).
+  if (/\bgit\b[^|;&]*\bworktree\s+remove\b/.test(cmd) && /(?:\.claude|\.omp)\/worktrees\//.test(cmd)) {
+    return why;
+  }
+
+  // `git branch` in a delete/force form naming an owned branch (`tooling/*` or `isolate/*`).
+  if (/\bgit\b[^|;&]*\bbranch\b/.test(cmd)) {
+    const deleting = /(?:^|\s)(?:-D\b|-d\b|--delete\b|--force\b)/.test(cmd);
+    const owned = /(?:^|[\s"'`])(?:refs\/heads\/)?(?:tooling|isolate)\/[A-Za-z0-9._-]+/.test(cmd);
+    if (deleting && owned) return why;
+  }
+  return undefined;
+}
+
 function repoRoot(): string {
   const env = process.env.CLAUDE_PROJECT_DIR;
   return env && env.length ? env : resolve(dirname(new URL(import.meta.url).pathname), "../..");
@@ -78,6 +107,8 @@ export function decide(input: HookInput, root = repoRoot()): Decision {
     const cmd = String(ti.command ?? "");
     const why = bashRefusal(cmd);
     if (why) return { deny: `noise-guard: ${why}. ${CHEAPER}` };
+    const wt = isolateWorktreeRefusal(cmd);
+    if (wt) return { deny: wt };
     if (agent) {
       for (const r of SUBAGENT_LIVE_ROUTES)
         if (r.re.test(cmd))
