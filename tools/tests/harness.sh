@@ -57,6 +57,7 @@ exit_is() { # name expected-exit actual-exit
 }
 
 run() { # args... -> $OUT (both streams), $RC
+# shellcheck disable=SC2034  # OUT and RC are the result variables callers read
     OUT="$("$@" 2>&1)" && RC=0 || RC=$?
 }
 

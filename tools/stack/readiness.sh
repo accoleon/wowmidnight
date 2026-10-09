@@ -78,6 +78,7 @@ wait_for_marker() {
         # binds one does not have to be seen through its log). Optional: slices bind none.
         if [ -n "$port" ] && [ "$port" != 0 ] \
            && docker exec "$container" bash -c "exec 3<>/dev/tcp/127.0.0.1/$port" 2>/dev/null; then
+            # shellcheck disable=SC2034  # read by the caller (observe ready)
             WAIT_MARKER_REASON="port $port"
             return 0
         fi

@@ -69,7 +69,7 @@ is_ancestor() { gitq merge-base --is-ancestor "$1" "$2" 2>/dev/null; }
 DIRTY=no
 [ -n "$(gitq status --porcelain --untracked-files=no)" ] && DIRTY=yes
 
-BOTS_TIP="$(gitq rev-parse --verify --quiet refs/heads/bots^{commit} || true)"
+BOTS_TIP="$(gitq rev-parse --verify --quiet 'refs/heads/bots^{commit}' || true)"
 [ -n "$BOTS_TIP" ] || BOTS_TIP="-"          # '|| true' keeps set -e happy
 
 UPSTREAM_REV="-"

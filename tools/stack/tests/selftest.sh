@@ -47,7 +47,8 @@ ok()   { pass=$(( pass + 1 )); printf 'PASS  %d %s\n' "$pass" "$1"; }
 NOW=$(date +%s)
 : > "$TMP/log"
 printf '%s World initialized in 0 minutes 9 seconds\n' "$(( NOW - 600 ))" >> "$TMP/log"
-export FAKE_STARTED_AT="$(date -u -d "@$(( NOW - 300 ))" +%Y-%m-%dT%H:%M:%SZ)"
+FAKE_STARTED_AT="$(date -u -d "@$(( NOW - 300 ))" +%Y-%m-%dT%H:%M:%SZ)"
+export FAKE_STARTED_AT
 export FAKE_LOG="$TMP/log"
 
 # 6. the 2 s slack is subtracted from StartedAt

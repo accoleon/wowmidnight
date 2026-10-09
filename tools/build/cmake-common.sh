@@ -34,6 +34,7 @@
 # ccache configuration. The image build exports the sloppiness as ENV and checks
 # it against this value; the dev loop puts both on its builder container. They
 # must be identical or the two ccaches behave differently on PCH compiles.
+# shellcheck disable=SC2034  # read by the scripts that source this file
 TRINITY_CCACHE_SLOPPINESS="pch_defines,time_macros"
 TRINITY_CCACHE_MAXSIZE="30G"
 # Installed binaries resolve libtrinity-core.so and libopenssl_ed25519.so out of

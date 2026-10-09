@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # runtime-trees.sh - the ONE definition of where the runtime trees live (ROADMAP item 318) and how a
 # script that *replaces* one reaches it. Sourced by `stack.sh` and `update-tdb.sh`; the mover and
 # verifier is `tools/stack/runtime-relocate.sh`.

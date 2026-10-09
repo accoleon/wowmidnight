@@ -32,7 +32,7 @@ for s in "${scripts[@]}"; do
     if [ ! -f "$s" ]; then
         printf 'FAIL  %s: missing\n' "$s"; fail=1; continue
     fi
-    out="$(timeout 5 bash "$s" --definitely-not-a-flag 2>&1)"; rc=$?
+    timeout 5 bash "$s" --definitely-not-a-flag >/dev/null 2>&1; rc=$?
     case "$rc" in
         0)   printf 'FAIL  %s: exit 0 on an unknown option (it did its real work)\n' "$s"; fail=1 ;;
         124) printf 'FAIL  %s: hung on an unknown option (timeout 5)\n' "$s"; fail=1 ;;

@@ -79,7 +79,7 @@ fi
 
 if [ "$MODE" = "framework" ]; then
     branch=bots
-    tip="$(gitq rev-parse --verify --quiet refs/heads/bots^{commit} || true)"
+    tip="$(gitq rev-parse --verify --quiet 'refs/heads/bots^{commit}' || true)"
     [ -n "$tip" ] || die 2 "$REPO has no refs/heads/bots: reconstruct it with ./framework/work.sh start, then rebuild"
     revision="$tip"
     if [ -n "${BOTS_REV:-}" ]; then
