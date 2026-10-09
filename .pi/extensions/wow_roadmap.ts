@@ -1,8 +1,8 @@
 /**
  * `wow_roadmap` — the roadmap item index, answered by the ONE implementation, as a model tool.
  *
- * `roadmap/items.sqlite` is the master: a three-table SQLite database (`items` content, `numbers` the
- * item number, `ordering` the per-region rank) and the ONLY roadmap artifact - no markdown copy of it
+ * `roadmap/items.sqlite` is the master: a SQLite database (`items` keyed by the item number, with a 1..5
+ * priority; `item_deps` the waits-on relation) and the ONLY roadmap artifact - no markdown copy of it
  * exists, so "show me the open items" is the *same table every time*. It is TOOL-ONLY: every change
  * goes through this CLI (`add`, `record`, `done`), never a hand-edit; `dump` prints the canonical JSONL.
  *
@@ -46,10 +46,10 @@ const PARAMS = Type.Object({
     ] as const,
     {
       description:
-        "list: the ranked actionable items (open + partial) · search: a regex over every record · " +
-        "ids: key/id/lifecycle, one line per record · show: one record by key/id/number · " +
+        "list: the actionable items (open + partial) by priority · search: a regex over every record · " +
+        "ids: num/lifecycle/priority, one line per record · show: one record by number (or legacy alias) · " +
         "add: mint a new item (the one create verb) · " +
-        "done: retire an item (needs --evidence) · record: edit ONE existing record's fields by key · " +
+        "done: retire an item (needs --evidence) · record: edit ONE existing record's fields by number · " +
         "import: rebuild the master from canonical JSONL · dump: the master as canonical JSONL · " +
         "check: validate the master (exit 1 = findings) · next-id · stats · vocab: the closed " +
         "lifecycle/verified enums, record fields and table columns as data · setup-git: install the " +
@@ -79,7 +79,7 @@ const PARAMS = Type.Object({
       description: "list/search: restrict to one region (default all)",
     }),
   ),
-  limit: Type.Optional(Type.Number({ description: "list/search/ids: keep the first N after ranking" })),
+  limit: Type.Optional(Type.Number({ description: "list/search/ids: keep the first N after ordering" })),
   brief: Type.Optional(
     Type.Boolean({
       description:
@@ -128,9 +128,11 @@ const PARAMS = Type.Object({
     }),
   ),
   clearEvidence: Type.Optional(Type.Boolean({ description: "record: empty `delivered`" })),
-  qualifier: Type.Optional(Type.String({ description: "record: set the parenthetical part of the id" })),
+  qualifier: Type.Optional(Type.String({ description: "add/record: a short descriptor of the item" })),
   what: Type.Optional(Type.String({ description: "record: set what is left to do" })),
-  rank: Type.Optional(Type.Number({ description: "record: set the rank within the region" })),
+  priority: Type.Optional(Type.Number({ description: "add/record: 1 (highest) .. 5; list order is priority, ready before waiting, num" })),
+  dependsOn: Type.Optional(Type.String({ description: "add/record: item numbers this one waits on, e.g. \"12,40\" (record adds to the set)" })),
+  noDependsOn: Type.Optional(Type.String({ description: "record: item numbers to drop from the waits-on set" })),
   num: Type.Optional(Type.Number({ description: "add: the item number (default: next-id)" })),
   source: Type.Optional(
     Type.String({ description: "import: the canonical JSONL file to read (default: stdin)" }),
@@ -163,17 +165,17 @@ export default function wowRoadmapExtension(pi: ExtensionAPI): void {
     description:
       "The roadmap item index, from the ONE implementation (`tools/roadmap/roadmap`, master " +
       "`roadmap/items.sqlite`, a tool-only SQLite database). Ops: `list` (default: the actionable items - lifecycle open + partial - " +
-      "ranked; the four short columns unless `brief:false`; `--all` adds parked/deferred, `--status` any " +
-      "lifecycle subset, `--limit`, `--json`) · `search <pattern>` (regex over key/id/what/delivered/" +
-      "artifact, across every record, so a delivered item is findable) · `ids` (key, id, lifecycle - one " +
-      "line each, the cheapest complete index) · `show <key>` (one record) · `add` (mint an item: " +
-      "`--num`, `--qualifier`, `--lifecycle`, `--verified`, `--note`, `--what`, `--rank`, `--date`, " +
-      "`--artifact`, `--pointer`; the one create verb) · `done <key> " +
+      "by priority (1 first, ready before waiting, then num); the four short columns unless `brief:false`; `--all` adds parked/deferred, `--status` any " +
+      "lifecycle subset, `--limit`, `--json`) · `search <pattern>` (regex over id/aliases/qualifier/what/delivered/" +
+      "artifact, across every record, so a delivered item is findable) · `ids` (num, lifecycle, priority - one " +
+      "line each, the cheapest complete index) · `show <num>` (one record) · `add` (mint an item: " +
+      "`--num`, `--qualifier`, `--lifecycle`, `--verified`, `--note`, `--what`, `--priority`, `--depends-on`, `--date`, " +
+      "`--artifact`, `--pointer`; the one create verb) · `done <num> " +
       "--evidence \"verbatim excerpt\" [--date YYYY-MM-DD] [--artifact \"patch 0253\"] [--verified yes]` " +
       "(marks an item delivered: the row leaves the open index and joins the delivered index; " +
-      "--evidence is required) · `record <key> [--lifecycle …] [--verified …] " +
-      "[--note …] [--evidence …] [--append-evidence …] [--qualifier …] [--what …] [--artifact …] [--rank N] " +
-      "[--date …] [--commit]` (edit ONE existing record's named fields by key; " +
+      "--evidence is required) · `record <num> [--lifecycle …] [--verified …] " +
+      "[--note …] [--evidence …] [--append-evidence …] [--qualifier …] [--what …] [--artifact …] [--priority 1-5] [--depends-on N,M] [--no-depends-on N] " +
+      "[--date …] [--commit]` (edit ONE existing record's named fields by number; a lifecycle change never needs an ordering flag; " +
       "no --evidence required) · `import [file]` (rebuild the master from canonical JSONL - migration/" +
       "recovery) · `dump` (the master as canonical JSONL) · `check` (validate the master; exit 1 = " +
       "findings) · `next-id` · `stats`. " +

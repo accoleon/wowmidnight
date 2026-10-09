@@ -1,8 +1,9 @@
 # tools/roadmap — the roadmap item index
 
-One master, one implementation, **one mutation path**. The master is `roadmap/items.sqlite`, a
-three-table SQLite database — `items` (the record's content), `numbers` (the item number) and
-`ordering` (the per-region `rank`) — so a number and a place in the order are not entangled in a line.
+One master, one implementation, **one mutation path**. The master is `roadmap/items.sqlite` (schema 2):
+`items` keyed by the item number (`num INTEGER PRIMARY KEY`) with a `priority` 1..5 attribute, and
+`item_deps`, the many-to-many "waits on" relation. The region is derived from the lifecycle and never
+stored, so changing a lifecycle can never collide with the order. Every mutation is a single-row upsert.
 It is a **tool-only artifact: never hand-edited**; every change goes through the CLI (`add`, `record`,
 `done`), which refuses any write that would introduce a `check` finding. The **vocabulary** (record
 fields, the `lifecycle` and `verified` enums, the per-region table columns) is `roadmap vocab`;
@@ -10,18 +11,19 @@ fields, the `lifecycle` and `verified` enums, the per-region table columns) is `
 legacy-status mapping, the gates).
 
 ```bash
-tools/roadmap/roadmap list                 # the ranked actionable items (open + partial)
+tools/roadmap/roadmap list                 # the actionable items (open + partial) by priority
 tools/roadmap/roadmap list --brief         # the 4 short columns; --fields id,status,L for your own set
 tools/roadmap/roadmap list --all           # adds parked + deferred
 tools/roadmap/roadmap list --status closed # any lifecycle subset
 tools/roadmap/roadmap search lfg           # regex over key/id/what/delivered/artifact, ALL regions
-tools/roadmap/roadmap ids                  # key, id, lifecycle - one line each; the cheapest complete index
-tools/roadmap/roadmap show 234-first-half  # one record by key (id or number also work)
+tools/roadmap/roadmap ids                  # num, lifecycle, priority - one line each; the cheapest complete index
+tools/roadmap/roadmap show 417             # one record by number (a legacy alias like 234-first-half also works)
 tools/roadmap/roadmap show 234 --fields what,delivered
-tools/roadmap/roadmap add --what "what is left" --qualifier "descriptor"   # mint an item (the one create verb)
+tools/roadmap/roadmap add --what "what is left" --qualifier "descriptor" --priority 2 --depends-on 375   # mint an item
 tools/roadmap/roadmap done 260 --evidence "…" --artifact "patch 0253"
 tools/roadmap/roadmap record 234 --lifecycle partial --note "in review"  # edit ONE record's fields
-tools/roadmap/roadmap record 234 --rank 135                              # re-rank within the region
+tools/roadmap/roadmap record 234 --priority 1                            # 1 = highest .. 5; ties by number
+tools/roadmap/roadmap record 234 --depends-on 12,40 --no-depends-on 7    # waits on #12 and #40, no longer on #7
 tools/roadmap/roadmap check                # validate the master
 tools/roadmap/roadmap next-id              # the next free item number
 tools/roadmap/roadmap stats                # counts per region/lifecycle
@@ -42,38 +44,40 @@ same output controls, so a caller pays only for the columns it reads.
 
 | flag | effect |
 |---|---|
-| `--fields a,b,c` | project columns; names are the record fields (`id`, `status`, `what`, `delivered`, `L`, `rank`, …; `#` and `pointer` alias `id`/`L`). `--fields all` = the default set |
+| `--fields a,b,c` | project columns; names are the record fields (`id`, `priority`, `status`, `what`, `delivered`, `L`, `depends_on`, `aliases`, …; `#`, `P`, `deps` and `pointer` alias `id`/`priority`/`depends_on`/`L`). `--fields all` = the default set |
 | `--brief` | the 4 short columns: `#`, `status`, `what`, `L` — the token-cheap view of the open index |
 | `--width N` | cap each cell at N characters (a trailing `…` marks the cut); default 120 for tables, and `0`/`--full` disables the cap |
 | `--full` | no cell cap (same as `--width 0`) |
 | `--limit N` | keep the first N rows after ranking |
 
-`--json` is always the **compact projection** (`key`, `id`, `lifecycle`, `verified`, `rank`, `region`;
+`--json` is always the **compact projection** (`num`, `lifecycle`, `verified`, `priority`, `depends_on`, `region`;
 `list --json --fields all` prints the whole record) — the long prose fields are opt-in so a consumer that
 only ranks and filters does not carry them. A bad field name, a negative `--width`/`--limit` and a bad
 `search` regex are usage errors (exit 2) that print nothing above the message.
 
-`search <regex>` matches `key`/`id`/`what`/`delivered`/`artifact` case-insensitively across **all**
+`search <regex>` matches `id`/`aliases`/`qualifier`/`what`/`delivered`/`artifact` case-insensitively across **all**
 regions, so a delivered item is findable without dumping the master; its table is the open-index
-shape, so a done row's `what is left` cell is `—`. `ids` is one `key`, `id`, `lifecycle` line per record
-(~18 B a row) for callers that need the complete index and nothing else.
+shape, so a done row's `what is left` cell is `—`. `ids` is one `num`, `lifecycle`, `priority` line per
+record (~15 B a row) for callers that need the complete index and nothing else.
 
 ## Adding and editing
 
 `add` is the **only create verb**: it takes `--num` (default `next-id`), `--qualifier`, `--lifecycle`
-(default `open`), `--verified`, `--note`, `--what`, `--evidence`, `--artifact`, `--pointer` (default `—`)
-and `--date` (default today), allocates the region's next free rank (`max + 10`) when `--rank` is
-omitted, and refuses — before the master is written — any record that would introduce a finding.
-`record <key>` sets only the named fields of one record; `done <key>` retires one. Both refuse a
-change that would introduce a new finding (a rank already used in the region, a bad pointer, a
-terminal lifecycle with no `delivered` excerpt).
+(default `open`), `--priority` (default 3), `--depends-on`, `--verified`, `--note`, `--what`, `--evidence`,
+`--artifact`, `--pointer` (default `—`) and `--date` (default today). It refuses, before the master is
+written, any record that would introduce a finding. `record <num>` sets only the named fields of one
+record, and `done <num>` retires one (and prints the items it left with no open dependency). Both refuse a
+change that would introduce a new finding: a dependency on a missing item, on itself or in a cycle, a bad
+pointer, or a terminal lifecycle with no `delivered` excerpt. A lifecycle change needs no ordering flag;
+`--rank` is refused and the error names `--priority`.
 
 ## The text form: `dump` / `import`, and reviewing the binary master
 
 The master is binary, so none of it is hand-editable. `dump` prints the **canonical JSONL** (one record
-per line, sorted by region/rank) — the exact text format the master used before it became a database —
-and `import` reads that text back, which is how the one-time migration built the database, how the
-fixtures are built, and how to recover. `import` refuses a stream with findings.
+per line in `vocab`'s field order, sorted by num, so a mutation's diff is that one line), and `import`
+reads that text back. That is how the fixtures are built and how to recover. `import` refuses a stream
+with findings, or one carrying a schema-1 field (`key`, `id`, `rank`). A schema-1 blob in history still
+dumps, in its own legacy JSONL, so `git log -p` across the 2026-10-09 migration stays readable.
 
 To make `git diff` / `git log -p` on the master readable, `setup-git` installs a `diff.sqlite.textconv`
 driver pointing at `tools/roadmap/sqlite-textconv` (which runs `dump --db`), and `.gitattributes` routes
