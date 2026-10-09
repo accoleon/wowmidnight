@@ -457,6 +457,10 @@ contains "--since-boot keeps lines after the last marker" "new-boot line one" "$
 contains "--since-boot keeps the last line" "new-boot line two" "$OUT"
 absent "--since-boot drops the previous boot" "old-boot line" "$OUT"
 absent "--since-boot drops the marker itself" "<Ctrl-C> to stop." "$OUT"
+run_split live logs --since-boot --match count
+exit_is "--since-boot --match count (no grep) exits 0" 0 "$RC"
+contains "bare --match count prints the count of ^" "	^" "$OUT"
+absent "bare --match count is not a log dump" "new-boot line one" "$OUT"
 
 run_split live logs --since-boot --grep 'one'
 exit_is "--since-boot --grep exits 0" 0 "$RC"

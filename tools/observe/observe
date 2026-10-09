@@ -438,6 +438,8 @@ def op_logs(target, what, grep, lines, match, window, since_boot=False, cursor=N
     lines = lines or (50 if target.live else 200)
     if (since_boot or cursor) and what != "worldserver":
         die("--since-boot/--cursor apply to the worldserver log only")
+    if match == "count" and not grep:
+        grep = "^"  # a bare count is the line count, not a silently ignored flag
     if grep:
         # Validate the ERE up front: `grep -E` returns 2 on a bad pattern, 0/1 on a valid one.
         rc, _ = run_bytes(local["grep"]["-E", "-e", grep],
