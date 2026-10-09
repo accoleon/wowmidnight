@@ -45,6 +45,11 @@ EXIT_OK, EXIT_USAGE = 0, 2
 
 _json = False
 _root = "."
+
+
+def _script_repo_root():
+    """The repo root from this script's own path - never cwd (`<root>/tools/bot-config/...`)."""
+    return os.path.abspath(os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", ".."))
 _conf = None
 
 
@@ -224,7 +229,8 @@ def build_parser():
     common.add_argument("--root", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
     common.add_argument("--conf", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
     common.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
-    p.add_argument("--root", default=None, help="repo root (default: cwd)")
+    p.add_argument("--root", default=None,
+                   help="repo root (default: resolved from this script; $BOT_CONFIG_ROOT overrides)")
     p.add_argument("--conf", default=None, help=f"the conf to read (default: {CONF_REL})")
     p.add_argument("--json", action="store_true", help="machine-readable output")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -258,7 +264,7 @@ def main(argv=None):
         pass
     args = build_parser().parse_args(argv)
     _json = bool(getattr(args, "json", False))
-    _root = os.path.abspath(getattr(args, "root", None) or os.environ.get("BOT_CONFIG_ROOT") or os.getcwd())
+    _root = os.path.abspath(getattr(args, "root", None) or os.environ.get("BOT_CONFIG_ROOT") or _script_repo_root())
     conf = getattr(args, "conf", None)
     _conf = os.path.abspath(conf) if conf else None
     try:

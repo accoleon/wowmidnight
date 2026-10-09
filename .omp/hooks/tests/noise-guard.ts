@@ -1,3 +1,7 @@
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
 import hook from "../pre/noise-guard.ts";
 
 /**
@@ -7,6 +11,11 @@ import hook from "../pre/noise-guard.ts";
  * Run from the repository root, because the path rules resolve tokens against the working directory:
  *
  *     bun run .omp/hooks/tests/noise-guard.ts
+ *
+ * The recorded `cd`-scoped allow cases name real trees (`trinitycore/…`, `third-party-cores/…`). An
+ * isolate worktree (`.claude/worktrees/<name>`) does not carry them, so a case whose `cd` target is
+ * absent here is reported `skip` rather than failing: the rule's statSync cannot resolve it either.
+ * The suite still runs every case in the main checkout.
  *
  * The hook is driven directly (its factory is called with a stub that captures the `tool_call`
  * handler), so no session and no model is involved and every case costs milliseconds. Why it exists:
@@ -19,6 +28,26 @@ type Handler = (event: {
   toolName: string;
   input: Record<string, unknown>;
 }) => Promise<{ block?: boolean; reason?: string; additionalContext?: string } | undefined>;
+
+/**
+ * This checkout's root, from the module's own path - not the canonical literal below. The recorded
+ * command shapes name `/home/accoleon/wowmidnight` (the main checkout); the noise rules resolve
+ * relative scopes against `process.cwd()`, so a worktree run has to test its OWN root or a
+ * `cd <root> && grep .` walk is judged "scoped" and the selftest fails outside the main checkout.
+ */
+const REPO = new URL("../../../", import.meta.url).pathname.replace(/\/+$/, "");
+process.chdir(REPO);
+const at = (cmd: string): string => cmd.replaceAll("/home/accoleon/wowmidnight", REPO);
+
+/** The `cd <dir> &&` target of a recorded shape, expanded enough to check it exists here. */
+function cdTarget(cmd: string): string | undefined {
+  const m = /(?:^|[;&|]\s*)cd\s+([^\s&;|]+)\s*&&/.exec(cmd);
+  if (m === null) return undefined;
+  const raw = m[1].replace(/^['"]|['"]$/g, "");
+  if (raw === "~") return homedir();
+  if (raw.startsWith("~/")) return join(homedir(), raw.slice(2));
+  return raw.replace(/^\$\{?HOME\}?/, homedir());
+}
 
 const registered: Handler[] = [];
 (hook as unknown as (pi: unknown) => void)({
@@ -35,7 +64,7 @@ if (handler === undefined) {
 }
 
 /** A recursive grep whose path argument resolves under the `cd` target (recorded shapes). */
-const SCOPED: string[] = [
+const SCOPED: string[] = ([
   'cd /home/accoleon/wowmidnight/trinitycore/src/server && grep -rn "SameParty\\|MyParty\\|\\.Me = " game/LFG/ game/Server/Packets/LFGPackets.cpp | head -40',
   'cd /home/accoleon/wowmidnight/trinitycore/src/server && grep -rn "void Player::Kill\\|EnvironmentalDamage" game/Entities/ --include=*.cpp | head -20',
   'cd /home/accoleon/wowmidnight/trinitycore/src/server && grep -rn "HandleBotOutgoingPacket" game/ --include=*.cpp | head -50',
@@ -57,10 +86,10 @@ const SCOPED: string[] = [
   // (`cd "$HOME" && grep -rln rtk .omp/agent …` was the recorded false block); the path tokens after
   // it are relative to the expanded directory.
   'cd "$HOME" && grep -rln "rtk" .omp/agent | head',
-];
+] as string[]).map(at);
 
 /** The commands the rule exists for: the repo root (or the whole FS) is the walk. */
-const REFUSED: string[] = [
+const REFUSED: string[] = ([
   'cd /home/accoleon/wowmidnight && grep -rn "bots" . 2>/dev/null | head',
   'cd /home/accoleon/wowmidnight && grep -rl "LFGDungeonReadyPopup" --include=*.lua . | head -20',
   // `cd` to the working directory itself is not a scope change
@@ -82,7 +111,7 @@ const REFUSED: string[] = [
   // be counted, but its walk includes the 126 GB runtime trees - the `$HOME`/`~` expansion handles the
   // recorded false block without opening that.
   'grep -rn "bots" /home/accoleon/wowmidnight/docs',
-];
+] as string[]).map(at);
 
 /** The read rule: a whole-file read of a >100 KB record is refused, a ranged one is not. */
 const READ_CASES: [string, boolean][] = [
@@ -115,6 +144,13 @@ for (const [cmd, want] of [
   ...SCOPED.map((c) => [c, false] as [string, boolean]),
   ...REFUSED.map((c) => [c, true] as [string, boolean]),
 ]) {
+  if (!want) {
+    const dir = cdTarget(cmd);
+    if (dir !== undefined && !existsSync(dir)) {
+      console.log(`skip bash allow (cd target absent here) :: ${cmd.slice(0, 84)}`);
+      continue;
+    }
+  }
   const r = await handler({ toolName: "bash", input: { command: cmd } });
   const blocked = r?.block === true;
   if (blocked !== want) failures++;

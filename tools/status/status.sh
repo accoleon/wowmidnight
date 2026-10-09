@@ -12,6 +12,15 @@
 #   tools/status/status.sh --quick     drop the slow one (`work.sh check` replays the bundle)
 #   tools/status/status.sh --dry-run   print the labelled command list, run nothing
 #
+# A probe that hits its $STATUS_TIMEOUT cap prints `[timed out after Ns]` (exit 124 from GNU
+# `timeout`, or 137 from its SIGKILL grace); every other failure prints `[exit N]`. The run always
+# ends with `probes: N ok, M failed, K timed out`.
+#
+# The root is resolved from this script's own path, so every invocation works from any cwd; the
+# resolved `repo=` line is printed. The hidden `STATUS_EXTRA_PROBE` (with `STATUS_ONLY_EXTRA=1`)
+# appends/o replaces the probe list with one command - the offline hook `tools/tests/cli-contract.sh`
+# uses to prove the timeout reporting without docker.
+#
 # The omp device is `wow_status` (`.omp/tools/wow_status.ts`). Build/deploy/DB/GM console, and the
 # `tail -f logs/worldserver/Server.log` this cannot do, are `docs/operations.md`.
 set -uo pipefail
@@ -45,6 +54,15 @@ add slices       "./stack.sh list"
 add live-drift   "./stack.sh live"
 add builder      "./dev-loop.sh --status"
 
+# The offline hook: one extra probe, and optionally ONLY that probe (no docker, no runtime trees).
+if [ -n "${STATUS_EXTRA_PROBE:-}" ]; then
+    add extra "$STATUS_EXTRA_PROBE"
+    if [ "${STATUS_ONLY_EXTRA:-0}" = 1 ]; then
+        LABELS=(extra)
+        CMDS=("$STATUS_EXTRA_PROBE")
+    fi
+fi
+
 TIMEOUT="${STATUS_TIMEOUT:-60}"
 LINE_CAP="${STATUS_LINE_CAP:-80}"
 
@@ -57,6 +75,7 @@ if [ "$DRY" = 1 ]; then
 fi
 
 printf 'status, repo=%s\n' "$ROOT"
+ok=0; failed=0; timed=0
 for i in "${!LABELS[@]}"; do
     label="${LABELS[$i]}"
     cmd="${CMDS[$i]}"
@@ -69,7 +88,16 @@ for i in "${!LABELS[@]}"; do
     else
         printf '%s\n' "$out"
     fi
-    [ "$rc" -ne 0 ] && printf '[exit %s]\n' "$rc"
+    if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
+        printf '[timed out after %ss]\n' "$TIMEOUT"
+        timed=$(( timed + 1 ))
+    elif [ "$rc" -ne 0 ]; then
+        printf '[exit %s]\n' "$rc"
+        failed=$(( failed + 1 ))
+    else
+        ok=$(( ok + 1 ))
+    fi
 done
 printf '\nfull set: docs/operations.md   ·   log tail: logs/worldserver/Server.log\n'
+printf 'probes: %s ok, %s failed, %s timed out\n' "$ok" "$failed" "$timed"
 exit 0

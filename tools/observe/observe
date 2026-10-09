@@ -30,7 +30,7 @@
 # early, so the upstream's 141 (SIGPIPE) is success only there; every other upstream error is exit 2.
 # Read-only by construction except `console` and `exec` (a console line can be anything - `saveall`,
 # `bots add`; an exec command can be anything). The live console belongs to the main session; a
-# subagent is refused by the PreToolUse hook (`tools/hooks/guard-bash`), not here, because only the
+# subagent is refused by the PreToolUse hook (`tools/hooks/claude-pretooluse.ts`), not here, because only the
 # harness knows who is calling.
 set -euo pipefail
 

@@ -43,8 +43,17 @@ PROG = "wow-sql-migration"
 
 KNOWN_DBS = ("world", "characters", "auth", "hotfixes")
 STREAMS = ("tree", "local", "archived")
-DEFAULT_TREE = "trinitycore"
-DEFAULT_LOCAL = "local_sql_fixes"
+def _script_repo_root():
+    """The repo root from this script's own path - never cwd.
+
+    ``<root>/tools/sql-migration/wow-sql-migration`` -> ``<root>``. The stream roots below are
+    anchored here so ``next``/``check``/``ledger`` scan the same tree from any directory.
+    """
+    return os.path.abspath(os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", ".."))
+
+
+DEFAULT_TREE = os.path.join(_script_repo_root(), "trinitycore")
+DEFAULT_LOCAL = os.path.join(_script_repo_root(), "local_sql_fixes")
 DEFAULT_CONTAINER = "wowmidnight-db"
 DEFAULT_UPSTREAM_REF = "origin/master"
 DEFAULT_NEXT_DB = "world"

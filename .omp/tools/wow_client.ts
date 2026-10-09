@@ -1,5 +1,7 @@
 import type { CustomToolFactory } from "@oh-my-pi/pi-coding-agent";
 
+import { findRepoRoot } from "./lib/cli.ts";
+
 /**
  * wow_client - drive a slice's headless game client (docs/dev-stacks.md -> Client slice).
  *
@@ -35,32 +37,27 @@ type Surface = {
   };
 };
 
-type Exec = (c: string, a: string[], o?: { cwd?: string }) => Promise<{ code?: number; stdout?: string }>;
+type Exec = (c: string, a: string[], o?: { cwd?: string }) => Promise<{ code?: number; stdout?: string; stderr?: string }>;
 
 /**
- * The CLI's own surface, from the nearest ancestor that has the script.  Never fatal: a tool that
- * cannot read its CLI must still say so usefully.  The walk matters because a factory runs once per
- * session with *that session's* cwd - a slice agent works in `stacks/active/<name>/tree` (four levels
- * under the repo root, no `client.sh` in it) and would otherwise get the degraded, list-less device.
+ * The CLI's own surface, from the repo root `findRepoRoot` resolved ONCE.  Never fatal: a tool that
+ * cannot read its CLI must still say so usefully.  Resolution and execution share the same root, so a
+ * slice agent working in `stacks/active/<name>/tree` (four levels under the repo root, no `client.sh`
+ * in it) discovers the table AND runs the op, instead of discovering it and then hitting `ENOENT`.
  */
-async function discover(pi: { cwd: string; exec: Exec }): Promise<Surface> {
-  let dir = pi.cwd;
-  for (let depth = 0; depth <= 4; depth++) {
-    try {
-      const run = await pi.exec("./client.sh", ["--ops"], { cwd: dir });
-      if (run.code === 0) return JSON.parse(run.stdout ?? "") as Surface;
-    } catch {
-      // not here - try the parent
-    }
-    const parent = dir.replace(/\/+$/, "").replace(/\/[^/]+$/, "");
-    if (!parent || parent === dir) break;
-    dir = parent;
+async function discover(pi: { exec: Exec }, root: string): Promise<Surface> {
+  try {
+    const run = await pi.exec("./client.sh", ["--ops"], { cwd: root });
+    if (run.code === 0) return JSON.parse(run.stdout ?? "") as Surface;
+  } catch {
+    // no answer - the degraded device still names `--ops`
   }
   return {};
 }
 
 const factory: CustomToolFactory = async (pi) => {
-  const surface = await discover(pi);
+  const root = findRepoRoot(pi.cwd) ?? pi.cwd;
+  const surface = await discover(pi, root);
   const ops = surface.ops ?? [];
   const dsl = surface.dsl ?? {};
   const verbs = dsl.verbs ?? [];
@@ -129,7 +126,7 @@ const factory: CustomToolFactory = async (pi) => {
       }
       for (const a of params.args ?? []) argv.push(a);
 
-      const run = await pi.exec("./client.sh", argv, { cwd: pi.cwd, signal });
+      const run = await pi.exec("./client.sh", argv, { cwd: root, signal });
       const output = `${run.stdout ?? ""}${run.stderr ?? ""}`.trim();
       const ok = run.code === 0;
 
