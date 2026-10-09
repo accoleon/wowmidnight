@@ -50,7 +50,7 @@ recipe citing `stacks/<name>/tree` means `stacks/active/<name>/tree`.
 Reading/writing *through* the checkout path is right; **replacing a whole tree must target the real path**
 (`runtime_dir` in `tools/stack/runtime-trees.sh`), and **a copy whose source is one of those names must
 dereference it** (`cp -RH --preserve=all`, never `cp -a` - it links to the *live* datadir and killed the
-live mysqld once; `docs/traps.md`). Relocation: `tools/stack/runtime-relocate.sh --check|--apply|--undo`.
+live mysqld once; `docs/traps.md`). Relocation: `tools/stack/runtime-relocate.sh --check|--apply|--undo|--restore`.
 
 ## Safety contract (never broken)
 
