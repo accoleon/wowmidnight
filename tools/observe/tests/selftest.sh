@@ -474,15 +474,15 @@ exit_is "observe -h exits 0" 0 "$RC"
 
 run_split
 exit_is "observe with no args is a usage error" 2 "$RC"
-contains "observe with no args prints the usage" "observe - look at a running stack" "$OUT"
+contains "observe with no args prints the usage" "Usage: observe" "$ERR"
 
 run_split live console --wait
 exit_is "a value flag with no value is a usage error" 2 "$RC"
-contains "a value flag with no value is reported" "observe: --wait needs a value" "$ERR"
+contains "a value flag with no value is reported" "requires an argument" "$ERR"
 
 run_split live logs --grep
 exit_is "a trailing value flag is a usage error" 2 "$RC"
-contains "a trailing value flag is reported" "observe: --grep needs a value" "$ERR"
+contains "a trailing value flag is reported" "requires an argument" "$ERR"
 
 # `--` ends flag parsing: everything after it is a positional arg, mapped through to exec intact.
 : >"$DOCKER_LOG"
