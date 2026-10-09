@@ -46,6 +46,8 @@ May change: generated help and usage text, and usage-error wording (click still 
 - No defensive `try`/`except` around code that cannot fail; one top-level handler turns the known
   failure types into `<tool>: <reason>` + exit 2.
 - One call per line when it fits in 110 columns; no one-argument-per-line formatting.
+- plumbum 2's `run()` always returns `(rc, stdout, stderr)`; with the default `retcode=0` it raises on a
+  nonzero exit, so unpack three and keep the old `(stdout, stderr)` shape out of new code.
 - Keep WHY comments that encode a trap (SIGPIPE, the pty kill order, the whole-file grep); drop
   comments that restate the code.
 

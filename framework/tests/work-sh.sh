@@ -65,6 +65,16 @@ wsh() {
         PATH="$BIN:$PATH" CALLS_LOG="$FIX/calls.log" \
         timeout 60 ./framework/work.sh "$@" )
 }
+# wsh_upstream <root> <upstream> <work.sh args...>: like wsh, but with UPSTREAM overridden - the
+# item 397 case (a non-origin remote-tracking ref), which the old origin/${UPSTREAM#origin/} missed.
+wsh_upstream() {
+    local r="$1" up="$2"; shift 2
+    ( cd "$r" && exec env \
+        SRC="$r/trinitycore" BUNDLE="$r/framework/bots.bundle" \
+        UPSTREAM="$up" BRANCH=bots \
+        PATH="$BIN:$PATH" CALLS_LOG="$FIX/calls.log" \
+        timeout 60 ./framework/work.sh "$@" )
+}
 # snap_repo <dir>: every ref, HEAD and the porcelain status - the tripwire's unit.
 snap_repo() {
     { git -C "$1" for-each-ref --format='%(refname) %(objectname)' 2>&1
@@ -93,20 +103,20 @@ check "fixture: origin/master is a real remote-tracking ref" "$(git -C "$R/trini
 echo "================ help ================"
 run wsh "$R" help
 check "help -> exit 0" "$RC" "0"
-has   "help prints the usage header" "$OUT" "Usage (this script lives at framework/work.sh; run it from the repo root):"
-has   "help lists start" "$OUT" "./framework/work.sh start [--force]"
-has   "help lists promote" "$OUT" "./framework/work.sh promote [--check]"
-has   "help lists the environment" "$OUT" "BUNDLE_COMMIT=0  publish/integrate/promote export without committing the re-export"
+has   "help prints the usage" "$OUT" "Usage:"
+has   "help lists start" "$OUT" "start"
+has   "help lists promote" "$OUT" "promote"
+has   "help lists the environment" "$OUT" "BUNDLE_COMMIT=0"
 hasnt "help runs no command" "$OUT" "=== trinitycore/ status ==="
 run wsh "$R" -h
 check "-h -> exit 0" "$RC" "0"
-has   "-h prints the header" "$OUT" "Usage (this script lives at framework/work.sh"
+has   "-h prints the header" "$OUT" "Usage:"
 run wsh "$R" --help
 check "--help -> exit 0" "$RC" "0"
-has   "--help prints the header" "$OUT" "Usage (this script lives at framework/work.sh"
+has   "--help prints the header" "$OUT" "Usage:"
 run wsh "$R"
 check "no args -> exit 0 (the default is help)" "$RC" "0"
-has   "no args prints the header" "$OUT" "Usage (this script lives at framework/work.sh"
+has   "no args prints the header" "$OUT" "Usage:"
 run wsh "$R" bogus
 check "an unknown command -> exit 1" "$RC" "1"
 has   "an unknown command names it" "$ERR" "unknown command 'bogus' (try: ./work.sh help)"
@@ -187,6 +197,27 @@ git -C "$SS/trinitycore" branch -D bots >/dev/null
 run wsh "$SS" status
 check "status <no branch> -> exit 0" "$RC" "0"
 has   "status reports the missing branch" "$OUT" "branch 'bots' : does not exist -> ./work.sh start"
+
+# item 397: the moved-local-master check must resolve $UPSTREAM itself, not origin/${UPSTREAM#origin/},
+# or a non-origin remote-tracking ref never resolves and the warning never fires.
+S397="$FIX/status397/root"; make_root "$REPO" "$S397" "$BIN"
+git -C "$S397/trinitycore" remote add fork "$S397-upstream.git"
+git -C "$S397/trinitycore" fetch -q fork master
+git -C "$S397/trinitycore" checkout -q master
+printf 'local master\n' >> "$S397/trinitycore/README.md"
+git -C "$S397/trinitycore" add -A
+git -C "$S397/trinitycore" commit -qm "local: moved master"
+git -C "$S397/trinitycore" checkout -q bots
+run wsh_upstream "$S397" fork/master status
+check "status <non-origin UPSTREAM, master moved> -> exit 0" "$RC" "0"
+has   "397: a non-origin UPSTREAM resolves and warns" "$OUT" "WARNING: local master is not fork/master"
+has   "397: the warning names the local commits" "$OUT" "master carries local commits, which it must not"
+S397B="$FIX/status397b/root"; make_root "$REPO" "$S397B" "$BIN"
+git -C "$S397B/trinitycore" remote add fork "$S397B-upstream.git"
+git -C "$S397B/trinitycore" fetch -q fork master
+run wsh_upstream "$S397B" fork/master status
+check "status <non-origin UPSTREAM, master in sync> -> exit 0" "$RC" "0"
+hasnt "397: no warning when local master matches the non-origin UPSTREAM" "$OUT" "WARNING: local master is not"
 
 echo "================ check ================"
 CK="$FIX/check/root"; make_root "$REPO" "$CK" "$BIN"

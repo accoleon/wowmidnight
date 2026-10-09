@@ -91,10 +91,12 @@ make_root() {
              "$root/tools/log-retention" "$root/docs"
 
     # --- the fixture's own copies of the real scripts/CLIs --------------------------------
-    # WORK_SH_SRC lets a mutation check run the suite against a deliberately broken work.sh without
-    # touching the checkout. It is unset in every normal run.
+    # WORK_SH_SRC / WORK_SRC let a mutation check run the suite against a deliberately broken
+    # work.sh shim or Python implementation without touching the checkout. Both are unset normally.
     cp "${WORK_SH_SRC:-$repo/framework/work.sh}" "$root/framework/work.sh"
     chmod +x "$root/framework/work.sh"
+    cp "${WORK_SRC:-$repo/framework/work}" "$root/framework/work"
+    chmod +x "$root/framework/work"
     cp "$repo/framework/lib/guards.mjs" "$root/framework/lib/guards.mjs"
     # work.sh sources this at its top and dies without it (AGENTS.md: the shared readiness gate).
     cp "$repo/tools/stack/readiness.sh" "$root/tools/stack/readiness.sh"
