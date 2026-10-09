@@ -25,6 +25,7 @@ detail lives. The long-form version it replaced is verbatim in
 | per-slice stacks + the `wow_slice` contract | [`docs/dev-stacks.md`](docs/dev-stacks.md) |
 | packaging: `bots` branch, bundle, `work.sh` | [`framework/README.md`](framework/README.md), the `wow-packaging` skill |
 | build tooling / Docker image | [`docs/build-tooling.md`](docs/build-tooling.md) |
+| Python CLI tooling (uv/PEP 723, plumbum/psutil/click house style) | [`docs/python-tooling.md`](docs/python-tooling.md) |
 | client input isolation | [`docs/client-input-isolation.md`](docs/client-input-isolation.md) |
 
 Skills (the Skill tool; files `.omp/skills/*/SKILL.md`, linked from `.claude/skills/`): `wow-bot-framework`, `wow-bot-config`,

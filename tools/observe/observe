@@ -1,42 +1,15 @@
-#!/usr/bin/env python3
-"""\
-observe - look at a running stack (a slice or the live one) from a plain shell: one console line,
-SQL, a whole-file log scan, the readiness gate. The ONE implementation of the `wow_stack` /
-`wow_live` observe ops (the harness tools are thin shims over this CLI, item 383); a Claude Code
-session, a script or a human calls this, and no harness tool is needed.
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["plumbum>=2.0,<3", "psutil>=7.2,<8", "click>=8.5,<9"]
+# ///
+"""observe - look at a running stack (a slice or the live one): console, exec, db, logs, ready.
 
-  observe <live|SLICE> console [--wait S] [--max-bytes N] [--max-lines N] '<console line>'
-  observe <live|SLICE> db [--database D] '<sql>'          (default database: characters)
-  observe <live|SLICE> logs [--what worldserver|db|bnetserver|client] [--grep RE]
-                               [--lines N] [--match tail|head|count] [--window N]
-  observe <live|SLICE> exec [--timeout S] [--max-bytes N] [--max-lines N] -- <cmd...>
-  observe live ready [--wait S] [--marker TEXT]
-
-`exec` is the ONLY command-running op: it runs `docker exec -i` against the target's
-worldserver with NO tty, stdin from /dev/null, bounded by `timeout -k 2 S` (default 30 s, range
-1..600). Its exit status is the command's (124 on timeout, which also prints
-`observe: exec timed out after Ns` on stderr). `console` and `exec` cap the cleaned answer at
---max-lines (default 500) and --max-bytes (default 65536, max 1 MiB): a truncated answer still
-exits 0 and prints `observe: truncated (...)` on stderr.
-`logs --grep RE` has ONE contract for a host read (`--what worldserver`, the target's whole
-Server.log) and a container read (`--what db|bnetserver|client`, `docker logs`): POSIX ERE through
-`grep -aE`; exit 0 = ran and matched (or no --grep), 1 = zero matches (a count whose total is
-zero too), 2 = error (`observe: <reason>` on stderr for an invalid regex, a missing host log, or a
-source command that failed). A container read filters the last `--window` lines (default 100000,
-1..1000000) and prints `observe: container window = last N lines` on stderr; a host read filters
-the WHOLE file, never a tail window, so `--lines`/`--match` only keep the head/tail of the
-matches. `--match count` prints one `<count>\\t<pattern>` line per top-level `|` alternative (at
-most 10; `(a|b)` is one alternative) for a host or container read. `--match head` closes the pipe
-early, so the upstream's 141 (SIGPIPE) is success only there; every other upstream error is exit 2.
-Read-only by construction except `console` and `exec` (a console line can be anything - `saveall`,
-`bots add`; an exec command can be anything). The live console belongs to the main session; a
-subagent is refused by the PreToolUse hook (`tools/hooks/claude-pretooluse.ts`), not here, because only the
-harness knows who is calling.
+`console` and `exec` are the only mutating ops (a console line and an exec command can be
+anything); every other op is read-only. Output is bytes end to end: a Server.log carries ANSI
+escapes, CRs and invalid UTF-8, so user regexes stay POSIX ERE run by `grep -aE`, never Python
+`re`, and commands are read raw (plumbum's decoded `run()` would drop those bytes).
 """
-
-# Stdlib only, and nothing from this repo: the selftest copies this one file into a scratch root.
-# Everything is BYTES end to end, because a Server.log carries ANSI escapes, CRs and invalid
-# UTF-8: user regexes are never translated to `re`, they stay POSIX ERE executed by `grep`.
 
 import os
 import re
@@ -46,48 +19,70 @@ import sys
 import tempfile
 import time
 from collections import deque
+from dataclasses import dataclass
 from pathlib import Path
+
+import click
+import psutil
+from plumbum import local
 
 ROOT = Path(__file__).resolve().parents[2]
 os.chdir(ROOT)
 
 _ANSI_RE = re.compile(rb"\x1b\[[0-9;?]*[a-zA-Z]")
 _MYSQL_NOISE = b"mysql: [Warning] Using a password on the command line"
+_BLANK_RE = re.compile(rb"^[ \t\v\f\r]*$")
+_PROLOGUE_RE = re.compile(rb"^[ \t]*TC>[ \t]*")
+_PROMPT_RE = re.compile(rb"^[ \t]*TC>[ \t]*$")
+_GLUED_RE = re.compile(rb"^[ \t]*TC>[ \t]?")
 
 
 class _Stop(BaseException):
-    """Raised from the SIGINT/SIGTERM handler so `finally` blocks run (the bash traps)."""
+    """Raised from the SIGINT/SIGTERM handler so `finally` blocks run (the bash EXIT trap)."""
 
 
-def _stop_handler(signum, frame):
+@dataclass(frozen=True)
+class Target:
+    name: str
+    prefix: str
+    logfile: str
+    live: bool
+
+
+def _b(x):
+    return x if isinstance(x, bytes) else str(x).encode("utf-8", "surrogateescape")
+
+
+def die(reason):
+    sys.stderr.buffer.write(b"observe: " + _b(reason) + b"\n")
+    sys.stderr.buffer.flush()
+    sys.exit(2)
+
+
+def _write(out):
+    sys.stdout.buffer.write(out)
+    sys.stdout.buffer.flush()
+
+
+def _werr(err):
+    sys.stderr.buffer.write(err)
+    sys.stderr.buffer.flush()
+
+
+def _unlink(path):
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
+
+
+def _stop_handler(*_):
     raise _Stop()
 
 
 def install_stop_handlers():
     signal.signal(signal.SIGINT, _stop_handler)
     signal.signal(signal.SIGTERM, _stop_handler)
-
-
-def _b(x):
-    if isinstance(x, bytes):
-        return x
-    return x.encode("utf-8", "surrogateescape")
-
-
-def die(msg):
-    sys.stderr.buffer.write(b"observe: " + _b(msg) + b"\n")
-    sys.stderr.buffer.flush()
-    sys.exit(2)
-
-
-def usage(code):
-    sys.stdout.buffer.write(__doc__.encode("utf-8"))
-    sys.stdout.buffer.flush()
-    sys.exit(code)
-
-
-def is_uint(s):
-    return re.fullmatch(r"[0-9]+", s) is not None
 
 
 # ANSI escapes (the console is a full-screen tty) and CRs - the bash `clean()` sed.
@@ -97,45 +92,32 @@ def clean(data):
 
 # The mysql password warning: 68 chars of noise on 818 of 851 recorded DB answers (grep -v).
 def strip_mysql_noise(data):
-    out = bytearray()
-    start = 0
-    i = 0
-    n = len(data)
-    while i < n:
-        if data[i] == 0x0A:
-            if not data[start:i].startswith(_MYSQL_NOISE):
-                out += data[start:i]
-                out += b"\n"
-            start = i + 1
-        i += 1
-    if start < n and not data[start:].startswith(_MYSQL_NOISE):
-        out += data[start:]
-    return bytes(out)
+    return b"\n".join(l for l in data.split(b"\n") if not l.startswith(_MYSQL_NOISE))
+
+
+def run_bytes(cmd, **kwargs):
+    """popen + communicate: raw bytes. plumbum's run() decodes utf-8 and drops invalid bytes."""
+    p = cmd.popen(**kwargs)
+    out, _ = p.communicate()
+    return p.returncode, out or b""
 
 
 # kill_tree <pid> - deepest descendant first. `script` runs the console's attach in its OWN
 # session, so killing only the outer process group is not enough; `timeout` gives `docker exec` its
-# own group too. Killing the descendants first (then the process) leaves no survivor of a timeout
-# or a signal. Every error is ignored (a dead pid is fine).
+# own group too. Killing the descendants first (then the process) leaves no survivor.
 def kill_tree(pid):
     try:
-        p = subprocess.run(
-            ["pgrep", "-P", str(pid)],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-        )
-        children = p.stdout.split()
-    except Exception:
-        children = []
-    for tok in children:
+        kids = psutil.Process(pid).children(recursive=True)
+    except psutil.Error:
+        kids = []
+    for p in reversed(kids):
         try:
-            child = int(tok)
-        except ValueError:
-            continue
-        kill_tree(child)
+            p.kill()
+        except psutil.Error:
+            pass
     try:
-        os.kill(pid, signal.SIGKILL)
-    except OSError:
+        psutil.Process(pid).kill()
+    except psutil.Error:
         pass
 
 
@@ -149,35 +131,26 @@ def kill_group(pid):
 
 
 # top_level_alts <re> - one line per top-level `|` alternative (at most 10); a pattern with no
-# top-level `|` (or more than 10 parts, or `|` inside parentheses) is printed whole. This is the ONE
-# splitter behind `--match count`, for host and container reads alike. Bytes in, bytes out.
+# top-level `|` (or more than 10 parts, or `|` inside parentheses) is printed whole. The ONE
+# splitter behind `--match count`, for host and container reads alike.
 def top_level_alts(re_):
-    parts = []
-    depth = 0
-    esc = False
-    start = 0
+    parts, depth, esc, start = [], 0, False, 0
     for i, ch in enumerate(re_):
         if esc:
             esc = False
-            continue
-        if ch == 0x5C:  # backslash
+        elif ch == "\\":
             esc = True
-            continue
-        if ch == 0x28:  # (
+        elif ch == "(":
             depth += 1
-        elif ch == 0x29:  # )
+        elif ch == ")":
             depth -= 1
-        elif ch == 0x7C and depth == 0:  # |
-            p = re_[start:i]
-            if p != b"":
-                parts.append(p)
+        elif ch == "|" and depth == 0:
+            if re_[start:i]:
+                parts.append(re_[start:i])
             start = i + 1
-    p = re_[start:]
-    if p != b"":
-        parts.append(p)
-    if len(parts) > 1 and len(parts) <= 10:
-        return parts
-    return [re_]
+    if re_[start:]:
+        parts.append(re_[start:])
+    return parts if 1 < len(parts) <= 10 else [re_]
 
 
 # count_matches <file> <re> - one `<count>\t<pattern>` line per top-level alternative; returns 1
@@ -185,160 +158,92 @@ def top_level_alts(re_):
 def count_matches(path, re_):
     total = 0
     for p in top_level_alts(re_):
-        proc = subprocess.run(
-            ["grep", "-acE", "-e", p, _b(path)],
-            stdout=subprocess.PIPE,
-        )
-        rc = proc.returncode
+        rc, out = run_bytes(local["grep"]["-acE", "-e", p, path])
         if rc not in (0, 1):
-            die(b"grep failed counting /" + p + b"/ in " + _b(path) + b" (rc=" + str(rc).encode() + b")")
-        c = proc.stdout.strip()
-        cnt = int(c) if c else 0
-        total += cnt
-        sys.stdout.buffer.write(b"%d\t" % cnt + p + b"\n")
+            die(b"grep failed counting /" + _b(p) + b"/ in " + _b(path) + b" (rc=" + str(rc).encode() + b")")
+        c = int(out.strip() or 0)
+        total += c
+        sys.stdout.buffer.write(b"%d\t" % c + _b(p) + b"\n")
     sys.stdout.buffer.flush()
     return 0 if total > 0 else 1
 
 
 def _grep_error_rc(rc, re_, path, match):
-    if rc == 0:
-        return 0
-    if rc == 1:
-        return 1
     if rc == 2:
-        die(b"grep failed matching /" + re_ + b"/ in " + _b(path))
+        die(f"grep failed matching /{re_}/ in {path}")
     if rc == 141:
-        # Python owns the read side, so a real SIGPIPE only happens when grep itself is killed; the
-        # bash's 141-is-success-for-head special case is handled where head closes the pipe.
         if match == "head":
             return 0
-        die(b"grep died with SIGPIPE (rc=141) matching /" + re_ + b"/ with --match " + _b(match))
-    die(b"grep failed (rc=" + str(rc).encode() + b") matching /" + re_ + b"/ in " + _b(path))
+        die(f"grep died with SIGPIPE (rc=141) matching /{re_}/ with --match {match}")
+    if rc in (0, 1):
+        return rc
+    die(f"grep failed (rc={rc}) matching /{re_}/ in {path}")
 
 
-def _write_cleaned(lines):
-    sys.stdout.buffer.write(clean(b"".join(lines)))
-    sys.stdout.buffer.flush()
+def _wait_grep(proc):
+    try:
+        return proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        return proc.wait()
 
 
 # filtered_keep <file> <re> <match> <lines> - grep -aE the file, then the keep step. Returns 1 when
-# the pattern matched nothing; exits 2 (via die) on a grep error. `head` keeps the first N then
-# terminates grep (that is success); `tail` keeps the last N with a bounded deque.
+# the pattern matched nothing; exits 2 (via die) on a grep error. `head` closes grep's pipe early
+# (a SIGPIPE there is success); `tail` keeps the last N with a bounded deque.
 def filtered_keep(path, re_, match, n):
-    proc = subprocess.Popen(
-        ["grep", "-aE", "-e", re_, _b(path)],
-        stdout=subprocess.PIPE,
-    )
+    p = local["grep"]["-aE", "-e", re_, path].popen()
     if match == "head":
-        kept = []
-        got_all = True
-        for _ in range(n):
-            line = proc.stdout.readline()
-            if not line:
-                got_all = False
-                break
-            kept.append(line)
-        if got_all:
-            # N lines read: close grep's pipe and reap it; `head` treats that as success.
-            proc.stdout.close()
-            try:
-                proc.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-                proc.wait()
-            _write_cleaned(kept)
+        kept = [p.stdout.readline() for _ in range(n)]
+        got_all = all(kept)
+        p.stdout.close()
+        rc = _wait_grep(p)
+        if got_all or rc == 0:
+            _write(clean(b"".join(kept)))
             return 0
-        proc.stdout.close()
-        rc = proc.wait()
+    else:
+        kept = deque(p.stdout, maxlen=n)
+        p.stdout.close()
+        rc = _wait_grep(p)
         if rc == 0:
-            _write_cleaned(kept)
+            _write(clean(b"".join(kept)))
             return 0
-        return _grep_error_rc(rc, re_, path, match)
-    dq = deque(maxlen=n)
-    for line in proc.stdout:
-        dq.append(line)
-    proc.stdout.close()
-    rc = proc.wait()
-    if rc == 0:
-        _write_cleaned(dq)
-        return 0
     return _grep_error_rc(rc, re_, path, match)
 
 
 # cap_output <echoed-line> <max-bytes> <max-lines> - the ONE byte/line cap, shared by `console` and
-# `exec`; takes already-cleaned bytes. A cap hit prints one `observe: truncated` line per cap on
-# stderr and leaves the exit status 0. This is a byte-for-byte port of the bash awk (LC_ALL=C, so
-# `length()` is bytes); console passes the echoed console line so its echo/prompt are stripped.
+# `exec`; takes already-cleaned bytes and is a byte-for-byte port of the bash awk (LC_ALL=C, so
+# `length()` is bytes). A cap hit prints one `observe: truncated` line per cap on stderr, exit 0.
 def cap_output(data, echoed, max_bytes, max_lines):
-    if data == b"":
-        records = []
-    elif data.endswith(b"\n"):
-        records = data[:-1].split(b"\n")
-    else:
-        records = data.split(b"\n")
-
-    blank_re = re.compile(rb"^[ \t\v\f\r]*$")
-    prologue_re = re.compile(rb"^[ \t]*TC>[ \t]*")
-    prompt_only_re = re.compile(rb"^[ \t]*TC>[ \t]*$")
-    glued_re = re.compile(rb"^[ \t]*TC>[ \t]?")
-
-    rows = []
-    for rec in records:
-        if blank_re.match(rec):
-            continue
-        if b"Session terminated, killing shell" in rec or b"...killed." in rec:
-            continue
-        rows.append(rec)
-
-    n = len(rows)
+    records = (data[:-1] if data.endswith(b"\n") else data).split(b"\n") if data else []
+    rows = [r for r in records if not _BLANK_RE.match(r)
+            and b"Session terminated, killing shell" not in r and b"...killed." not in r]
     want = echoed.strip(b" \t")
     s = 0
-    while s < n:
-        r = prologue_re.sub(b"", rows[s])
-        r = r.strip(b" \t")
-        if r != want:
-            break
+    while s < len(rows) and _PROLOGUE_RE.sub(b"", rows[s]).strip(b" \t") == want:
         s += 1
-    e = n - 1
-    while e >= s and prompt_only_re.match(rows[e]):
+    e = len(rows) - 1
+    while e >= s and _PROMPT_RE.match(rows[e]):
         e -= 1
     if s <= e:
-        rows[s] = glued_re.sub(b"", rows[s], count=1)
-
-    total = e - s + 1
-    if total < 0:
-        total = 0
-
-    keep = total
-    line_trunc = False
-    if keep > max_lines:
-        keep = max_lines
-        line_trunc = True
-
-    cut = keep
-    byte_trunc = False
-    used = 0
+        rows[s] = _GLUED_RE.sub(b"", rows[s], count=1)
+    total = max(0, e - s + 1)
+    keep = min(total, max_lines)
+    cut, used = keep, 0
     for i in range(keep):
-        length = len(rows[s + i]) + 1
-        if used + length > max_bytes:
+        if used + len(rows[s + i]) + 1 > max_bytes:
             cut = i
-            byte_trunc = True
             break
-        used += length
-
-    out = bytearray()
-    for i in range(cut):
-        out += rows[s + i] + b"\n"
-
-    err = bytearray()
-    if line_trunc or byte_trunc:
-        omit_lines = total - cut
-        if line_trunc:
+        used += len(rows[s + i]) + 1
+    out = b"".join(rows[s + i] + b"\n" for i in range(cut))
+    err = b""
+    if cut < total:
+        omit_lines, omit_bytes = total - cut, sum(len(rows[s + i]) + 1 for i in range(cut, total))
+        if keep < total:
             err += b"observe: truncated (%d lines omitted)\n" % omit_lines
-        if byte_trunc:
-            omit_bytes = sum(len(rows[s + i]) + 1 for i in range(cut, total))
+        if cut < keep:
             err += b"observe: truncated (%d bytes omitted)\n" % omit_bytes
-    return bytes(out), bytes(err)
+    return out, err
 
 
 def op_console(prefix, line, wait, max_bytes, max_lines):
@@ -347,16 +252,11 @@ def op_console(prefix, line, wait, max_bytes, max_lines):
     try:
         with os.fdopen(fd, "wb") as f:
             # No start_new_session=True: `setsid` itself creates the new session (and its group)
-            # and then execs `script`, so proc.pid stays the session/group leader. Passing
-            # start_new_session would make setsid a group leader, fork, and lose the real child.
-            proc = subprocess.Popen(
-                ["setsid", "script", "-qec", f"docker attach {prefix}-worldserver", "/dev/null"],
-                stdin=subprocess.PIPE,
-                stdout=f,
-                stderr=subprocess.STDOUT,
-            )
+            # and then execs `script`, so proc.pid stays the session/group leader.
+            cmd = local["setsid"]["script", "-qec", f"docker attach {prefix}-worldserver", "/dev/null"]
+            proc = cmd.popen(stdin=subprocess.PIPE, stdout=f, stderr=subprocess.STDOUT)
         try:
-            proc.stdin.write(os.fsencode(line) + b"\n")
+            proc.stdin.write(line.encode("utf-8", "surrogateescape") + b"\n")
         except (BrokenPipeError, OSError):
             pass
         finally:
@@ -364,10 +264,7 @@ def op_console(prefix, line, wait, max_bytes, max_lines):
                 proc.stdin.close()
             except (BrokenPipeError, OSError):
                 pass
-
-        prev = -1
-        idle = 0
-        t0 = int(time.time())
+        prev, idle, t0 = -1, 0, int(time.time())
         while proc.poll() is None:
             time.sleep(0.3)
             if int(time.time()) - t0 >= wait:
@@ -378,36 +275,22 @@ def op_console(prefix, line, wait, max_bytes, max_lines):
             except OSError:
                 cur = 0
             if cur > 0:
-                if cur == prev:
-                    idle += 1
-                else:
-                    idle = 0
+                idle = idle + 1 if cur == prev else 0
                 if idle >= 4:
                     kill_group(proc.pid)
                     break
             prev = cur
-        try:
-            proc.wait()
-        except OSError:
-            pass
+        proc.wait()
         kill_group(proc.pid)
         proc = None
-
-        with open(path, "rb") as f:
-            data = f.read()
-        out, err = cap_output(clean(data), os.fsencode(line), max_bytes, max_lines)
-        sys.stdout.buffer.write(out)
-        sys.stdout.buffer.flush()
-        if err:
-            sys.stderr.buffer.write(err)
-            sys.stderr.buffer.flush()
+        out, err = cap_output(clean(Path(path).read_bytes()),
+                              line.encode("utf-8", "surrogateescape"), max_bytes, max_lines)
+        _write(out)
+        _werr(err)
     finally:
         if proc is not None:
             kill_group(proc.pid)
-        try:
-            os.unlink(path)
-        except OSError:
-            pass
+        _unlink(path)
 
 
 def op_exec(prefix, args, timeout_s, max_bytes, max_lines):
@@ -415,287 +298,190 @@ def op_exec(prefix, args, timeout_s, max_bytes, max_lines):
     proc = None
     try:
         with os.fdopen(fd, "wb") as f:
-            proc = subprocess.Popen(
-                ["timeout", "-k", "2", str(timeout_s), "docker", "exec", "-i", f"{prefix}-worldserver", *args],
-                stdin=subprocess.DEVNULL,
-                stdout=f,
-                stderr=subprocess.STDOUT,
-            )
+            # No tty and stdin from /dev/null (a prompt must see EOF); `timeout -k 2` bounds the
+            # docker client's whole process group. The status is the command's, 124 on timeout.
+            cmd = local["timeout"]["-k", "2", str(timeout_s), "docker", "exec", "-i",
+                        f"{prefix}-worldserver", *args]
+            proc = cmd.popen(stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT)
         rc = proc.wait()
         proc = None
-        with open(path, "rb") as f:
-            data = f.read()
-        out, err = cap_output(clean(data), b"", max_bytes, max_lines)
-        sys.stdout.buffer.write(out)
-        sys.stdout.buffer.flush()
-        if err:
-            sys.stderr.buffer.write(err)
-            sys.stderr.buffer.flush()
+        out, err = cap_output(clean(Path(path).read_bytes()), b"", max_bytes, max_lines)
+        _write(out)
+        _werr(err)
         if rc == 124:
-            sys.stderr.buffer.write(b"observe: exec timed out after %ds\n" % timeout_s)
-            sys.stderr.buffer.flush()
+            _werr(b"observe: exec timed out after %ds\n" % timeout_s)
         sys.exit(rc)
     finally:
         if proc is not None:
             kill_tree(proc.pid)
-        try:
-            os.unlink(path)
-        except OSError:
-            pass
+        _unlink(path)
 
 
 def op_db(target, database, sql_arg):
     sql = f"USE `{database}`; {sql_arg}"
-    if target == "live":
-        cmd = ["docker", "exec", "wowmidnight-db", "mysql", "-uroot", "-ptrinitycore", "-e", sql]
+    if target.live:
+        cmd = local["docker"]["exec", "wowmidnight-db", "mysql", "-uroot", "-ptrinitycore", "-e", sql]
     else:
-        cmd = ["./stack.sh", "db", target, sql]
-    try:
-        p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    except FileNotFoundError:
-        die(f"{cmd[0]}: command not found")
-    sys.stdout.buffer.write(strip_mysql_noise(clean(p.stdout)))
-    sys.stdout.buffer.flush()
-    sys.exit(p.returncode)
+        cmd = local["./stack.sh"]["db", target.name, sql]
+    proc = cmd.popen(stderr=subprocess.STDOUT)
+    out, _ = proc.communicate()
+    _write(strip_mysql_noise(clean(out or b"")))
+    sys.exit(proc.returncode)
 
 
-def tail_lines_bytes(path, n):
-    dq = deque(maxlen=n)
-    with open(path, "rb") as f:
-        for line in f:
-            dq.append(line)
-    return b"".join(dq)
-
-
-def op_logs(args, target, prefix, logfile, what, grep_re, lines, match, window):
-    if args:
-        die(b"logs takes flags only (got: " + b" ".join(os.fsencode(a) for a in args) + b")")
-    if not lines:
-        lines = "50" if target == "live" else "200"
-    if not is_uint(lines) or not (1 <= int(lines) <= 5000):
-        die("--lines is 1..5000")
-    if match not in ("tail", "head", "count"):
-        die("--match is tail|head|count")
-    if not is_uint(window) or not (1 <= int(window) <= 1000000):
-        die("--window is 1..1000000")
-    lines_n = int(lines)
-    window_n = int(window)
-
-    if grep_re:
+def op_logs(target, what, grep, lines, match, window):
+    lines = lines or (50 if target.live else 200)
+    if grep:
         # Validate the ERE up front: `grep -E` returns 2 on a bad pattern, 0/1 on a valid one.
-        proc = subprocess.run(
-            ["grep", "-E", "-e", grep_re],
-            input=b"",
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-        if proc.returncode not in (0, 1):
-            die(b"invalid regex: " + grep_re)
-
+        rc, _ = run_bytes(local["grep"]["-E", "-e", grep],
+                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if rc not in (0, 1):
+            die(f"invalid regex: {grep}")
     if what == "worldserver":
-        if not os.path.isfile(logfile):
-            die("no log at " + logfile)
-        if not grep_re:
-            sys.stdout.buffer.write(clean(tail_lines_bytes(logfile, lines_n)))
-            sys.stdout.buffer.flush()
-            return
-        if match == "count":
-            sys.exit(count_matches(logfile, grep_re))
-        sys.exit(filtered_keep(logfile, grep_re, match, lines_n))
-
-    if what not in ("db", "bnetserver", "client"):
-        die("--what is worldserver|db|bnetserver|client")
-
-    if not grep_re:
-        p = subprocess.run(
-            ["docker", "logs", "--tail", str(lines_n), f"{prefix}-{what}"],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-        )
-        sys.stdout.buffer.write(clean(p.stdout))
-        sys.stdout.buffer.flush()
-        sys.exit(p.returncode)
-
+        if not os.path.isfile(target.logfile):
+            die(f"no log at {target.logfile}")
+        if not grep:
+            _write(clean(run_bytes(local["tail"]["-n", str(lines), target.logfile])[1]))
+        elif match == "count":
+            sys.exit(count_matches(target.logfile, grep))
+        else:
+            sys.exit(filtered_keep(target.logfile, grep, match, lines))
+        return
+    if not grep:
+        rc, out = run_bytes(local["docker"]["logs", "--tail", str(lines), f"{target.prefix}-{what}"],
+                            stderr=subprocess.STDOUT)
+        _write(clean(out))
+        sys.exit(rc)
     # Spool the windowed, cleaned container output once (one `docker logs` call, no SIGPIPE on
     # the source); count and filtered reads share it, and the window is always disclosed.
     fd, path = tempfile.mkstemp(prefix="observe-logs.")
     try:
-        p = subprocess.run(
-            ["docker", "logs", "--tail", str(window_n), f"{prefix}-{what}"],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-        )
+        rc, out = run_bytes(local["docker"]["logs", "--tail", str(window), f"{target.prefix}-{what}"],
+                            stderr=subprocess.STDOUT)
         with os.fdopen(fd, "wb") as f:
-            f.write(clean(p.stdout))
-        if p.returncode != 0:
-            die(f"docker logs {prefix}-{what} failed (rc={p.returncode})")
-        with open(path, "rb") as f:
-            data = f.read()
-        sys.stderr.buffer.write(
-            b"observe: container window = last %d lines (source returned %d lines)\n"
-            % (window_n, data.count(b"\n"))
-        )
-        sys.stderr.buffer.flush()
+            f.write(clean(out))
+        if rc != 0:
+            die(f"docker logs {target.prefix}-{what} failed (rc={rc})")
+        data = Path(path).read_bytes()
+        _werr(b"observe: container window = last %d lines (source returned %d lines)\n"
+              % (window, data.count(b"\n")))
         if match == "count":
-            sys.exit(count_matches(path, grep_re))
-        sys.exit(filtered_keep(path, grep_re, match, lines_n))
+            sys.exit(count_matches(path, grep))
+        sys.exit(filtered_keep(path, grep, match, lines))
     finally:
-        try:
-            os.unlink(path)
-        except OSError:
-            pass
+        _unlink(path)
 
 
 def op_ready(marker, wait):
     if wait == 8:
         wait = 240
-    gate = (
-        'source tools/stack/readiness.sh && wait_for_marker "$1" "$2" "$3" '
-        '&& printf "%s\\n" "$WAIT_MARKER_REASON"'
-    )
+    gate = ('source tools/stack/readiness.sh && wait_for_marker "$1" "$2" "$3" '
+            '&& printf "%s\\n" "$WAIT_MARKER_REASON"')
     t0 = int(time.time())
-    p = subprocess.run(
-        ["bash", "-c", gate, "_", "wowmidnight-worldserver", marker, str(wait)],
-        stdout=subprocess.PIPE,
-    )
-    if p.returncode == 0:
-        reason = p.stdout.rstrip(b"\n")
-        elapsed = int(time.time()) - t0
-        sys.stdout.buffer.write(b"ready (" + reason + b", " + str(elapsed).encode() + b"s)\n")
-        sys.stdout.buffer.flush()
-        q = subprocess.run(
-            [
-                "docker", "exec", "wowmidnight-db", "mysql", "-uroot", "-ptrinitycore",
-                "-N", "-B", "characters",
-                "-e", 'SELECT CONCAT(COUNT(*), " bots online") FROM characters WHERE online = 1;',
-            ],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-        )
-        sys.stdout.buffer.write(q.stdout)
-        sys.stdout.buffer.flush()
-        sys.exit(q.returncode)
-    sys.stdout.buffer.write(b"not ready: no " + _b(marker) + b" within " + str(wait).encode() + b"s\n")
-    sys.stdout.buffer.flush()
-    insp = subprocess.run(
-        [
-            "docker", "inspect", "-f",
-            "{{.State.Status}} restarts={{.RestartCount}} started={{.State.StartedAt}}",
-            "wowmidnight-worldserver",
-        ],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-    )
-    sys.stdout.buffer.write(insp.stdout)
-    sys.stdout.buffer.flush()
+    rc, out = run_bytes(local["bash"]["-c", gate, "_", "wowmidnight-worldserver", marker, str(wait)])
+    if rc == 0:
+        _write(b"ready (" + out.rstrip(b"\n") + b", " + str(int(time.time()) - t0).encode() + b"s)\n")
+        rc, out = run_bytes(local["docker"]["exec", "wowmidnight-db", "mysql", "-uroot", "-ptrinitycore",
+                                   "-N", "-B", "characters", "-e",
+                                   'SELECT CONCAT(COUNT(*), " bots online") FROM characters WHERE online = 1;'],
+                            stderr=subprocess.DEVNULL)
+        _write(out)
+        sys.exit(rc)
+    _write(b"not ready: no " + _b(marker) + b" within " + str(wait).encode() + b"s\n")
+    _, out = run_bytes(local["docker"]["inspect", "-f",
+                              "{{.State.Status}} restarts={{.RestartCount}} started={{.State.StartedAt}}",
+                              "wowmidnight-worldserver"], stderr=subprocess.DEVNULL)
+    _write(out)
     sys.exit(1)
 
 
-def main():
-    argv = sys.argv[1:]
-    if len(argv) < 1:
-        usage(2)
-    if argv[0] in ("-h", "--help"):
-        usage(0)
-    if len(argv) < 2:
-        usage(2)
-
-    target = argv[0]
-    op = argv[1]
-    rest = argv[2:]
-
+def resolve_target(target):
     if target == "live":
-        prefix = "wowmidnight"
-        logfile = "logs/worldserver/Server.log"
-    else:
-        if re.fullmatch(r"[A-Za-z0-9_.-]+", target) is None:
-            die(f"bad slice name: {target}")
-        if not os.path.isdir(f"stacks/active/{target}"):
-            die(f"no slice stack stacks/active/{target} (./stack.sh list)")
-        prefix = f"wow-{target}"
-        logfile = f"stacks/active/{target}/logs/worldserver/Server.log"
+        return Target("live", "wowmidnight", "logs/worldserver/Server.log", True)
+    if re.fullmatch(r"[A-Za-z0-9_.-]+", target) is None:
+        die(f"bad slice name: {target}")
+    if not os.path.isdir(f"stacks/active/{target}"):
+        die(f"no slice stack stacks/active/{target} (./stack.sh list)")
+    return Target(target, f"wow-{target}", f"stacks/active/{target}/logs/worldserver/Server.log", False)
 
-    values = {
-        "wait": "8",
-        "timeout": "30",
-        "database": "characters",
-        "what": "worldserver",
-        "grep": "",
-        "lines": "",
-        "match": "tail",
-        "window": "100000",
-        "marker": "World initialized",
-        "max-bytes": "65536",
-        "max-lines": "500",
-    }
-    args = []
-    i = 0
-    while i < len(rest):
-        a = rest[i]
-        if a == "--":
-            args.extend(rest[i + 1:])
-            break
-        key = a[2:] if a.startswith("--") else None
-        if key in values:
-            if i + 1 >= len(rest):
-                die(f"{a} needs a value")
-            values[key] = rest[i + 1]
-            i += 2
-        else:
-            args.append(a)
-            i += 1
 
-    wait_s = values["wait"]
-    timeout_s = values["timeout"]
-    database = values["database"]
-    what = values["what"]
-    grep_re = os.fsencode(values["grep"]) if values["grep"] else None
-    lines = values["lines"]
-    match = values["match"]
-    window = values["window"]
-    marker = values["marker"]
-    max_bytes_s = values["max-bytes"]
-    max_lines_s = values["max-lines"]
+@click.group(context_settings={"help_option_names": ["-h", "--help"]})
+@click.argument("target")
+@click.pass_context
+def cli(ctx, target):
+    """observe - look at a running stack (a slice or the live one).
 
+    `console` and `exec` are the only mutating ops; `db`, `logs` and `ready` are read-only.
+    """
+    ctx.obj = resolve_target(target)
+
+
+@cli.command(context_settings={"ignore_unknown_options": True})
+@click.option("--wait", type=click.IntRange(1, 300), default=8, show_default=True,
+              help="watch the pty this many seconds (idle cutoff ~1.2 s)")
+@click.option("--max-bytes", type=click.IntRange(1, 1048576), default=65536, show_default=True)
+@click.option("--max-lines", type=click.IntRange(1), default=500, show_default=True)
+@click.argument("line")
+@click.pass_obj
+def console(target, wait, max_bytes, max_lines, line):
+    """Send one console line to the target's worldserver and print the answer."""
+    install_stop_handlers()
+    op_console(target.prefix, line, wait, max_bytes, max_lines)
+
+
+@cli.command(name="exec", context_settings={"ignore_unknown_options": True})
+@click.option("--timeout", type=click.IntRange(1, 600), default=30, show_default=True)
+@click.option("--max-bytes", type=click.IntRange(1, 1048576), default=65536, show_default=True)
+@click.option("--max-lines", type=click.IntRange(1), default=500, show_default=True)
+@click.argument("cmd", nargs=-1)
+@click.pass_obj
+def exec_(target, timeout, max_bytes, max_lines, cmd):
+    """Run a command in the target's worldserver (no tty, stdin /dev/null, timeout-bounded)."""
+    if not cmd:
+        die("exec takes a command after --")
+    install_stop_handlers()
+    op_exec(target.prefix, list(cmd), timeout, max_bytes, max_lines)
+
+
+@cli.command(context_settings={"ignore_unknown_options": True})
+@click.option("--database", default="characters", show_default=True)
+@click.argument("sql")
+@click.pass_obj
+def db(target, database, sql):
+    """Run one SQL string (default database: characters)."""
+    if re.fullmatch(r"[A-Za-z0-9_]+", database) is None:
+        die(f"bad --database: {database}")
+    op_db(target, database, sql)
+
+
+@cli.command()
+@click.option("--what", type=click.Choice(["worldserver", "db", "bnetserver", "client"]),
+              default="worldserver", show_default=True)
+@click.option("--grep", help="POSIX ERE through grep -aE")
+@click.option("--lines", type=click.IntRange(1, 5000))
+@click.option("--match", type=click.Choice(["tail", "head", "count"]), default="tail", show_default=True)
+@click.option("--window", type=click.IntRange(1, 1000000), default=100000, show_default=True,
+              help="container read filters the last N lines")
+@click.pass_obj
+def logs(target, what, grep, lines, match, window):
+    """Scan logs: the target's whole Server.log, or a container's last --window lines."""
+    op_logs(target, what, grep or None, lines, match, window)
+
+
+@cli.command()
+@click.option("--wait", type=click.IntRange(1, 1200), default=8, show_default=True)
+@click.option("--marker", default="World initialized", show_default=True)
+@click.pass_obj
+def ready(target, wait, marker):
+    """Wait for the live server's readiness marker (live only)."""
+    if not target.live:
+        die("ready is the live gate; a slice's is ./stack.sh up / dev-loop --stack")
+    op_ready(marker, wait)
+
+
+def main():
     try:
-        if op == "console":
-            if len(args) != 1:
-                die("console takes one quoted console line")
-            if not is_uint(wait_s) or not (1 <= int(wait_s) <= 300):
-                die("--wait is 1..300 s")
-            if not is_uint(max_bytes_s) or not (1 <= int(max_bytes_s) <= 1048576):
-                die("--max-bytes is 1..1048576")
-            if not is_uint(max_lines_s) or int(max_lines_s) < 1:
-                die("--max-lines is a positive integer")
-            install_stop_handlers()
-            op_console(prefix, args[0], int(wait_s), int(max_bytes_s), int(max_lines_s))
-        elif op == "exec":
-            if len(args) < 1:
-                die("exec takes a command after --")
-            if not is_uint(timeout_s) or not (1 <= int(timeout_s) <= 600):
-                die("--timeout is 1..600 s")
-            if not is_uint(max_bytes_s) or not (1 <= int(max_bytes_s) <= 1048576):
-                die("--max-bytes is 1..1048576")
-            if not is_uint(max_lines_s) or int(max_lines_s) < 1:
-                die("--max-lines is a positive integer")
-            install_stop_handlers()
-            op_exec(prefix, args, int(timeout_s), int(max_bytes_s), int(max_lines_s))
-        elif op == "db":
-            if len(args) != 1:
-                die("db takes one quoted SQL string")
-            if re.fullmatch(r"[A-Za-z0-9_]+", database) is None:
-                die(f"bad --database: {database}")
-            op_db(target, database, args[0])
-        elif op == "logs":
-            op_logs(args, target, prefix, logfile, what, grep_re, lines, match, window)
-        elif op == "ready":
-            if target != "live":
-                die("ready is the live gate; a slice's is ./stack.sh up / dev-loop --stack")
-            if not is_uint(wait_s) or not (1 <= int(wait_s) <= 1200):
-                die("--wait is 1..1200 s")
-            op_ready(marker, int(wait_s))
-        else:
-            die(f"unknown op: {op} (console|db|logs|ready|exec)")
+        cli()
     except _Stop:
         sys.exit(130)
 
