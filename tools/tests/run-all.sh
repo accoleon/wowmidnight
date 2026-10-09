@@ -213,7 +213,7 @@ else
         [ -f "$f" ] || { report 0 "$f" 0 "missing"; continue; }
         # `.test.ts` uses `bun:test` and must go through the test runner, not `bun <file>`.
         case "$f" in
-            *.test.ts) run_suite "$f" "$BUN" test "$f" ;;
+            *.test.ts) run_suite "$f" "$BUN" test "./$f" ;; # ./ keeps it a path: bare = a name filter that scans the runtime symlinks (OOM)
             *)         run_suite "$f" "$BUN" "$f" ;;
         esac
     done
