@@ -1,19 +1,23 @@
 /**
- * Selftest for the pi slice tools ported from `.omp/tools/` (item 376):
- *   - `lib/observe.ts`  the pure cleanups and the whole-file-scan helpers;
- *   - `wow_stack.ts`    the argv the tool hands to `./stack.sh` / `./dev-loop.sh` / `docker`.
+ * Selftest for the pi slice tools ported from `.omp/tools/` (item 376; the observe plumbing was
+ * thinned onto the CLIs in item 383):
+ *   - `lib/cli.ts`     the repo-root resolver and the 124/137 timeout mapping;
+ *   - `wow_stack.ts` / `wow_live.ts`  the argv the shim hands to `./stack.sh` /
+ *     `tools/observe/observe` (argv passthrough, the live-console guard);
+ *   - the rest of the ported tools' argv builders (`wow_client`, `wow_db2`, `wow_sql_migration`,
+ *     `wow_traps`, `wow_status`).
  *
  *     bun run .pi/extensions/tests/tools.ts
  *
  * The pi runtime is not needed: the tool factory receives a stub `pi` whose `exec` records the
- * command line and returns a canned result. The contract worth pinning is the ARGV - the omp tools
- * exist precisely because a raw `bash` call gets `stack.sh logs`/`console`/`exec` wrong, so a port
- * that stops building the right argv must fail here, without docker.
+ * command line (and the resolved cwd) and returns a canned result. The contract worth pinning is the
+ * ARGV - the shims exist so a raw `bash` call does not get `stack.sh`/`observe` wrong, so a port that
+ * stops forwarding the right argv must fail here, without docker.
  *
  * `extensions/tests/` is not loaded as an extension (no `index.ts`/manifest), matching the roadmap
  * selftest beside it.
  */
-import { clean, shq, stripMysqlNoise, topLevelAlternatives } from "../lib/observe.ts";
+import { findRepoRoot, isTimeoutCode } from "../lib/cli.ts";
 import wowStack from "../wow_stack.ts";
 import wowDb2 from "../wow_db2.ts";
 import wowSql from "../wow_sql_migration.ts";
@@ -38,26 +42,9 @@ interface Tool {
   ) => Promise<{ content: { type: string; text: string }[]; details: Record<string, unknown>; isError?: boolean }>;
 }
 
-const CWD = "/home/accoleon/wowmidnight";
-
-/**
- * The pi tool factory with a stub `pi`. `respond` decides the result for each recorded call.
- */
-function build(
-  respond: (cmd: string, args: string[]) => ExecResult = () => ({ code: 0, stdout: "ok", stderr: "" }),
-): { tool: Tool; calls: Call[] } {
-  const calls: Call[] = [];
-  const registered: Tool[] = [];
-  const pi = {
-    registerTool: (t: Tool) => registered.push(t),
-    exec: async (cmd: string, args: string[]) => {
-      calls.push({ cmd, args });
-      return respond(cmd, args);
-    },
-  };
-  (wowStack as unknown as (pi: unknown) => void)(pi);
-  return { tool: registered[0], calls };
-}
+const REPO = findRepoRoot(process.cwd()) ?? process.cwd();
+const CWD = REPO;
+const SLICE_TREE = `${REPO}/stacks/active/fixture/tree`;
 
 let failures = 0;
 function check(name: string, ok: boolean, detail = ""): void {
@@ -67,179 +54,92 @@ function check(name: string, ok: boolean, detail = ""): void {
 const eq = (actual: unknown, expected: unknown): boolean =>
   JSON.stringify(actual) === JSON.stringify(expected);
 
-// ---- lib/observe.ts: the pure helpers ---------------------------------------------------------
-check("shq single-quotes and escapes", shq("a'b") === `'a'\\''b'`, shq("a'b"));
-check("clean strips ANSI and CR", clean("\u001b[31mred\u001b[0m\r\nx") === "red\nx", JSON.stringify(clean("\u001b[31mred\u001b[0m\r\nx")));
-check(
-  "stripMysqlNoise drops only the password warning",
-  stripMysqlNoise("mysql: [Warning] Using a password on the command line interface can be insecure.\n5") === "5",
-);
-check("topLevelAlternatives splits a|b", eq(topLevelAlternatives("a|b"), ["a", "b"]));
-check("topLevelAlternatives keeps a group intact", eq(topLevelAlternatives("(a|b)|c"), ["(a|b)", "c"]));
-check("topLevelAlternatives ignores a trivial pattern", eq(topLevelAlternatives("abc"), []));
-
-// ---- a generic factory driver (sync or async), for the other ported tools ---------------------
+/**
+ * The pi tool factory with a stub `pi`. `respond` decides the result for each recorded call; `roots`
+ * records the `cwd` each call resolved to, so the repo-root helper is pinned too.
+ */
 async function buildExt(
   factory: (pi: unknown) => unknown,
   respond: (cmd: string, args: string[]) => ExecResult = () => ({ code: 0, stdout: "ok", stderr: "" }),
-): Promise<{ tool: Tool; calls: Call[] }> {
+): Promise<{ tool: Tool; calls: Call[]; roots: string[] }> {
   const calls: Call[] = [];
+  const roots: string[] = [];
   const registered: Tool[] = [];
   const pi = {
     registerTool: (t: Tool) => registered.push(t),
-    exec: async (cmd: string, args: string[]) => {
+    exec: async (cmd: string, args: string[], options?: { cwd?: string }) => {
       calls.push({ cmd, args });
+      roots.push(options?.cwd ?? "");
       return respond(cmd, args);
     },
   };
   await factory(pi);
-  return { tool: registered[0], calls };
+  return { tool: registered[0], calls, roots };
 }
 
-// ---- wow_stack: argv --------------------------------------------------------------------------
+// ---- lib/cli.ts: the timeout mapping and root resolver ----------------------------------------
+check("exit 124 is timedOut", isTimeoutCode(124));
+check("exit 137 is timedOut", isTimeoutCode(137));
+check("exit 0 is not timedOut", !isTimeoutCode(0));
+check("the repo root holds client.sh + stack.sh", findRepoRoot(SLICE_TREE) === REPO, `${findRepoRoot(SLICE_TREE)}`);
+
+// ---- wow_stack: argv passthrough --------------------------------------------------------------
 {
-  const t = build();
-  const ctx = { cwd: CWD };
-  const sig = undefined;
+  const t = await buildExt(wowStack);
+  check("wow_stack registers the discovery name", t.tool.name === "wow_stack", t.tool.name);
 
-  // list needs no slice
-  await t.tool.execute("1", { op: "list" }, sig, undefined, ctx);
-  check("list -> ./stack.sh list", eq(t.calls.at(-1), { cmd: "./stack.sh", args: ["list"] }), JSON.stringify(t.calls.at(-1)));
-
-  // new, the full flag set
-  await t.tool.execute(
-    "2",
-    {
-      op: "new",
-      slice: "s",
-      bots: 5,
-      max: 6,
-      branch: "slice/manual",
-      from: "bots",
-      cloneData: true,
-      withBnetserver: true,
-      withClient: true,
-      noWait: true,
-      launch: true,
-      noSweep: true,
-    },
-    sig,
-    undefined,
-    ctx,
-  );
+  await t.tool.execute("1", { args: ["list"] }, undefined, undefined, { cwd: CWD });
   check(
-    "new maps every flag to stack.sh",
-    eq(t.calls.at(-1), {
-      cmd: "./stack.sh",
-      args: [
-        "new",
-        "s",
-        "--bots",
-        "5",
-        "--max",
-        "6",
-        "--branch",
-        "slice/manual",
-        "--from",
-        "bots",
-        "--clone-data",
-        "--with-bnetserver",
-        "--with-client",
-        "--no-wait",
-        "--launch",
-        "--no-sweep",
-      ],
-    }),
+    "list -> ./stack.sh list",
+    eq(t.calls.at(-1), { cmd: "./stack.sh", args: ["list"] }) && t.roots.at(-1) === REPO,
     JSON.stringify(t.calls.at(-1)),
   );
 
-  // build goes to dev-loop.sh with --stack (never the live stack)
-  await t.tool.execute("3", { op: "build", slice: "s", sqlOnly: true }, sig, undefined, ctx);
+  await t.tool.execute("2", { args: ["db", "s", "SELECT 1;"] }, undefined, undefined, { cwd: CWD });
   check(
-    "build -> ./dev-loop.sh --stack s --sql",
-    eq(t.calls.at(-1), { cmd: "./dev-loop.sh", args: ["--stack", "s", "--sql"] }),
+    "db -> argv forwarded verbatim, no re-mapping",
+    eq(t.calls.at(-1), { cmd: "./stack.sh", args: ["db", "s", "SELECT 1;"] }),
     JSON.stringify(t.calls.at(-1)),
   );
 
-  // a slice op without a slice is refused before any exec
-  const before = t.calls.length;
-  let threw = "";
-  try {
-    await t.tool.execute("4", { op: "status" }, sig, undefined, ctx);
-  } catch (e) {
-    threw = (e as Error).message;
-  }
-  check("a slice op with no slice throws", threw.includes("needs a slice name") && t.calls.length === before, threw);
-
-  // rm --stale needs no slice
-  await t.tool.execute("5", { op: "rm", staleHours: 2 }, sig, undefined, ctx);
-  check("rm --stale maps to stack.sh rm --stale 2", eq(t.calls.at(-1), { cmd: "./stack.sh", args: ["rm", "--stale", "2"] }), JSON.stringify(t.calls.at(-1)));
-
-  // exec uses docker exec -i (not stack.sh exec, which is -it)
-  await t.tool.execute("6", { op: "exec", slice: "s", args: ["ls", "-la"] }, sig, undefined, ctx);
+  // A slice-tree cwd must resolve to the repo root, or ./stack.sh is not found.
+  await t.tool.execute("3", { args: ["status", "s"] }, undefined, undefined, { cwd: SLICE_TREE });
   check(
-    "exec -> docker exec -i wow-s-worldserver",
-    eq(t.calls.at(-1), { cmd: "docker", args: ["exec", "-i", "wow-s-worldserver", "ls", "-la"] }),
-    JSON.stringify(t.calls.at(-1)),
+    "a slice-tree cwd walks up to the repo root",
+    t.roots.at(-1) === REPO && t.calls.at(-1)?.cmd === "./stack.sh",
+    JSON.stringify({ cwd: t.roots.at(-1), call: t.calls.at(-1) }),
   );
 
-  // logs worldserver without grep is a bounded tail
-  await t.tool.execute("7", { op: "logs", slice: "s", lines: 99 }, sig, undefined, ctx);
-  check(
-    "logs (no grep) -> tail -n 99 Server.log",
-    eq(t.calls.at(-1), {
-      cmd: "tail",
-      args: ["-n", "99", "stacks/active/s/logs/worldserver/Server.log"],
-    }),
-    JSON.stringify(t.calls.at(-1)),
-  );
+  // The result maps 124/137 to timedOut, and a non-zero exit to isError.
+  const to = await buildExt(wowStack, () => ({ code: 124, stdout: "", stderr: "timeout" }));
+  const toRes = await to.tool.execute("4", { args: ["logs", "s"] }, undefined, undefined, { cwd: CWD });
+  check("exit 124 -> timedOut=true, isError=true", toRes.details.timedOut === true && toRes.isError === true, JSON.stringify(toRes.details));
 
-  // logs with grep is a real whole-file scan, through bash
-  await t.tool.execute("8", { op: "logs", slice: "s", grep: "ERROR", match: "count" }, sig, undefined, ctx);
+  const bad = await buildExt(wowStack, () => ({ code: 1, stdout: "", stderr: "no slice 'x'" }));
+  const badRes = await bad.tool.execute("5", { args: ["status", "x"] }, undefined, undefined, { cwd: CWD });
   check(
-    "logs grep= is a whole-file grep -aE, never a tail window",
-    t.calls.at(-1)?.cmd === "bash" && String(t.calls.at(-1)?.args[1]).includes("grep -a") &&
-      String(t.calls.at(-1)?.args[1]).includes("Server.log"),
-    JSON.stringify(t.calls.at(-1)),
+    "a non-zero exit is isError with the CLI's own words",
+    badRes.isError === true && badRes.content[0].text.includes("no slice 'x'"),
+    JSON.stringify(badRes.content),
   );
-
-  // db selects a schema first and strips the mysql warning
-  const tdb = build(() => ({
-    code: 0,
-    stdout: "x\n",
-    stderr: "mysql: [Warning] Using a password on the command line interface can be insecure.\n",
-  }));
-  const dbr = await tdb.tool.execute("9", { op: "db", slice: "s", query: "SELECT 1;" }, sig, undefined, ctx);
-  check(
-    "db -> stack.sh db s 'USE `characters`; …' with the warning stripped",
-    eq(tdb.calls.at(-1), { cmd: "./stack.sh", args: ["db", "s", "USE `characters`; SELECT 1;"] }) &&
-      !String(dbr.content[0].text).includes("Warning"),
-    JSON.stringify(tdb.calls.at(-1)),
-  );
-
-  // a non-zero exit is isError, with the CLI's own words
-  const tbad = build(() => ({ code: 1, stdout: "", stderr: "no slice 'x'" }));
-  const bad = await tbad.tool.execute("10", { op: "status", slice: "x" }, sig, undefined, ctx);
-  check("a non-zero exit is isError with the failing evidence", bad.isError === true && bad.content[0].text.includes("no slice 'x'"), JSON.stringify(bad.content));
 }
 
 // ---- wow_client: discovery + argv -------------------------------------------------------------
 {
   // Discovery walks up to the nearest ancestor that answers `./client.sh --ops`.
-  const repo = CWD.replace(/\/+$/, "");
   const tried: string[] = [];
   const surface = await discoverSurface(
     async (_cmd, _args, opts) => {
       tried.push(opts?.cwd ?? "");
-      return opts?.cwd === repo
+      return opts?.cwd === REPO
         ? { code: 0, stdout: JSON.stringify({ ops: [{ op: "status", args: "", summary: "the state" }] }) }
         : { code: 127, stdout: "", stderr: "no such file" };
     },
-    `${repo}/stacks/active/347-mail/tree`,
+    SLICE_TREE,
   );
   check(
     "a slice-tree cwd walks up to the repo root and still discovers the op table",
-    surface.ops?.length === 1 && tried.at(-1) === repo,
+    surface.ops?.length === 1 && tried.at(-1) === REPO,
     JSON.stringify(tried),
   );
 
@@ -348,23 +248,21 @@ async function buildExt(
   check("promote is refused", subagentLiveRefusal("promote") !== undefined);
 
   const t = await buildExt(wowLive);
+  check("wow_live registers the discovery name", t.tool.name === "wow_live", t.tool.name);
   let refused = "";
   try {
-    await t.tool.execute("l1", { op: "console", command: "server info" }, undefined, undefined, { cwd: CWD });
+    await t.tool.execute("l1", { args: ["console", "server info"] }, undefined, undefined, { cwd: CWD });
   } catch (e) {
     refused = (e as Error).message;
   }
   check("wow_live console is refused in a subagent", refused.includes("wow_slice") && t.calls.length === 0, refused);
 
-  // db is a read and stays open; it goes through docker exec with the warning stripped
+  // The live target is prepended: `observe live db …`.
   const t2 = await buildExt(wowLive, () => ({ code: 0, stdout: "n\n", stderr: "" }));
-  await t2.tool.execute("l2", { op: "db", query: "SELECT 1;" }, undefined, undefined, { cwd: CWD });
+  await t2.tool.execute("l2", { args: ["db", "SELECT 1;"] }, undefined, undefined, { cwd: CWD });
   check(
-    "wow_live db stays available and selects the schema",
-    eq(t2.calls.at(-1), {
-      cmd: "docker",
-      args: ["exec", "wowmidnight-db", "mysql", "-uroot", "-ptrinitycore", "-e", "USE `characters`; SELECT 1;"],
-    }),
+    "wow_live prepends `live` and forwards the rest verbatim",
+    eq(t2.calls.at(-1), { cmd: "tools/observe/observe", args: ["live", "db", "SELECT 1;"] }) && t2.roots.at(-1) === REPO,
     JSON.stringify(t2.calls.at(-1)),
   );
 

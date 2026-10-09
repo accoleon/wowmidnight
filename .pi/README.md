@@ -19,7 +19,7 @@ answer.
 | `extensions/wow_live.ts` | the LIVE stack: `db`/`console`/`logs`/`ready` |
 | `extensions/wow_status.ts` | one-call status/drift snapshot (→ `tools/status/status.sh`) |
 | `extensions/wow_traps.ts` | the trap registry (→ `tools/traps/traps`) |
-| `extensions/lib/observe.ts` | the pty console idiom + whole-file log scan, shared by `wow_stack`/`wow_live` |
+| `extensions/lib/cli.ts` | the one repo-root resolver + 124/137 timeout mapping every `wow_*` shim uses |
 | `extensions/lib/subagent_guard.ts` | refuses the live-surface routes inside a subagent |
 | `extensions/task/` | the `task` delegation (single/parallel/chain), from pi's subagent example |
 | `extensions/task/supervisor.ts` | the subprocess supervisor: bounded TERM->SIGKILL (process exit tracked apart from stream close), POSIX process-group kill, per-child timeout/cancel/spawn failures |

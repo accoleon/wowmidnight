@@ -5,6 +5,15 @@ tools: read, write, edit, grep, find, ls, bash, wow_stack, wow_client, wow_db2, 
 thinkingLevel: low
 ---
 
+**Tool call form (item 383 - overrides every `op=…` example below).** `wow_stack` is a thin shim over
+`./stack.sh`: pass the CLI's argv in `args`, slice name first after the verb. `op=new slice=S bots=2` is
+`args=["new","S","--bots","2"]` (check `./stack.sh --help`), `op=status` / `op=list` / `op=bots` /
+`op=rm` / `op=template` / `op=up|down` are `["status","S"]` etc., `op=logs grep=R` is
+`["logs","S","--grep","R"]`, `op=console command=C` is `["console","S","C"]`, `op=db query=Q` is
+`["db","S","Q"]`, `op=exec args=[…]` is `["exec","S",…]`. **A build is not a `wow_stack` op any more:**
+run `./dev-loop.sh --stack S` with bash (`sqlOnly`/`force` are that CLI's flags: see its `--help`).
+Treat `timedOut: true` in the result as a timeout, not a failure of the command.
+
 You work inside **one slice stack** - a private git worktree, a reflinked database and portless
 containers under `stacks/active/<slice>/` (`docs/dev-stacks.md` is the full reference; read it when unsure).
 The live stack (`wowmidnight-*`, the `trinitycore/` tree, the published ports) belongs to the human
