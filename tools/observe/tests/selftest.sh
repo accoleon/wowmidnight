@@ -462,4 +462,33 @@ OUT="$(bash "$SROOT/stack.sh" console testslice </dev/null 2>&1)" && RC=0 || RC=
 exit_is "stack.sh console with no line and no tty is exit 2" 2 "$RC"
 contains "stack.sh console hints at the observe tool" "tools/observe/observe" "$OUT"
 
+# ------------------------------------------------------------------ Python port: usage + parser
+# These lock the contract the Python rewrite added to (or tightened from) the bash: the header is
+# the usage text, and a value flag with no value is a clean usage error instead of a set -u crash.
+run_split --help
+exit_is "observe --help exits 0" 0 "$RC"
+contains "observe --help prints the observe header" "observe - look at a running stack" "$OUT"
+
+run_split -h
+exit_is "observe -h exits 0" 0 "$RC"
+
+run_split
+exit_is "observe with no args is a usage error" 2 "$RC"
+contains "observe with no args prints the usage" "observe - look at a running stack" "$OUT"
+
+run_split live console --wait
+exit_is "a value flag with no value is a usage error" 2 "$RC"
+contains "a value flag with no value is reported" "observe: --wait needs a value" "$ERR"
+
+run_split live logs --grep
+exit_is "a trailing value flag is a usage error" 2 "$RC"
+contains "a trailing value flag is reported" "observe: --grep needs a value" "$ERR"
+
+# `--` ends flag parsing: everything after it is a positional arg, mapped through to exec intact.
+: >"$DOCKER_LOG"
+run_split live exec -- --max-lines 5
+exit_is "exec after -- exits 0" 0 "$RC"
+contains "exec after -- keeps --max-lines as a command arg" \
+    "ARGS:exec -i wowmidnight-worldserver --max-lines 5" "$(cat "$DOCKER_LOG")"
+
 finish "observe selftest"
