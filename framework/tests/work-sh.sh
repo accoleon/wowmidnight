@@ -398,6 +398,21 @@ has   "hygiene lists the held branch" "$OUT" "held: hold/held"
 has   "hygiene says a hold branch is deliberate" "$OUT" "deliberately not in bots"
 hasnt "hygiene surfaces no raw stale section (only slices/attention/held)" "$OUT" "stale: slice/stale"
 hasnt "hygiene never calls a hold branch ready" "$OUT" "1 ready branch(es) not integrated; 0 stale"
+# item 398: a guards run that fails (or yields no `slices :` line) must fail CLOSED, naming the gate
+# and its rc, instead of printing nothing and exiting 0 (which every consumer read as "no slices").
+cat > "$HY/framework/lib/guards.mjs" <<'GUARDS_BROKEN'
+console.error("integration exploded");
+process.exit(3);
+GUARDS_BROKEN
+run wsh "$HY" hygiene
+check "hygiene <guards failure> -> exit 1" "$RC" "1"
+has   "hygiene names the failed gate and its rc" "$OUT" "slices   : unknown (guards integration failed: rc=3: integration exploded)"
+cat > "$HY/framework/lib/guards.mjs" <<'GUARDS_NOSLICES'
+console.log("nothing to report");
+GUARDS_NOSLICES
+run wsh "$HY" hygiene
+check "hygiene <guards with no slices line> -> exit 1" "$RC" "1"
+has   "hygiene names the missing slices line" "$OUT" "slices   : unknown (guards integration failed: no slices line in the report)"
 
 echo "================ promote ================"
 PR="$FIX/promote/root"; make_root "$REPO" "$PR" "$BIN"
@@ -463,6 +478,22 @@ run wsh "$FL" log
 check "log -> exit 0" "$RC" "0"
 has   "log lists the framework commit" "$OUT" "bots: framework"
 hasnt "log does not list upstream commits" "$OUT" "upstream: base"
+
+echo "================ detached HEAD (item 399) ================"
+DET="$FIX/detached/root"; make_root "$REPO" "$DET" "$BIN"
+git -C "$DET/trinitycore" checkout -q --detach
+run wsh "$DET" status
+check "status <detached HEAD> -> exit 0" "$RC" "0"
+has   "399: status names a detached HEAD" "$OUT" "HEAD        : <SHA> (detached)"
+hasnt "399: status never prints an empty branch" "$OUT" "HEAD        : <SHA> ()"
+run wsh "$DET" finish
+check "finish <detached HEAD> -> exit 0" "$RC" "0"
+has   "399: finish says it is on a detached HEAD" "$OUT" "Already on detached HEAD"
+check "399: finish leaves the detached HEAD in place" "$(git -C "$DET/trinitycore" symbolic-ref -q --short HEAD >/dev/null 2>&1 && echo branch || echo detached)" "detached"
+run wsh "$DET" start
+check "start <detached HEAD> -> exit 0" "$RC" "0"
+has   "399: start attaches the existing branch from a detached HEAD" "$OUT" "Attached to existing 'bots'"
+check "399: start put HEAD back on bots" "$(git -C "$DET/trinitycore" symbolic-ref --short HEAD)" "bots"
 
 echo "================ tripwire: the real repos were never touched ================"
 check "the real repo's refs/HEAD/status are unchanged" "$(snap_repo "$REAL_ROOT")" "$REAL_BEFORE"

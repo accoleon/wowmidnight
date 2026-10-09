@@ -81,6 +81,12 @@ check(
   "a failed or moved scan stays silent",
   hygieneSignal("") === null && hygieneSignal("bash: ./framework/work.sh: No such file or directory\n") === null,
 );
+check(
+  "a fail-closed scan surfaces the unknown line",
+  hygieneSignal("slices   : unknown (guards integration failed: x)\n") ===
+    "slices   : unknown (guards integration failed: x)",
+  String(hygieneSignal("slices   : unknown (guards integration failed: x)\n")),
+);
 check("the headline count alone is not a reason to speak", hygieneSignal("slices   : 9 (0 ready, 0 stale, 0 in flight, 9 integrated)\n") === null);
 
 // ---------------------------------------------------------------------------------------------
