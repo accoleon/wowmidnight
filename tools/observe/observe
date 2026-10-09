@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 #
 # observe - look at a running stack (a slice or the live one) from a plain shell: one console line,
-# SQL, a whole-file log scan, the readiness gate. The harness-neutral form of the `wow_stack` /
-# `wow_live` observe ops (`.omp/tools/lib/observe.ts`, whose rationale and measurements are the
-# comments there): a Claude Code session, a script or a human calls this; no harness tool is needed.
+# SQL, a whole-file log scan, the readiness gate. The ONE implementation of the `wow_stack` /
+# `wow_live` observe ops (the harness tools are thin shims over this CLI, item 383); a Claude Code
+# session, a script or a human calls this, and no harness tool is needed.
 #
 #   observe <live|SLICE> console [--wait S] [--max-bytes N] [--max-lines N] '<console line>'
 #   observe <live|SLICE> db [--database D] '<sql>'          (default database: characters)
