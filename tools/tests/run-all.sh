@@ -80,6 +80,9 @@ SH_ALL=(
     framework/tests/guards-fixture.sh
     framework/tests/guards-drift.sh
     framework/tests/guards-fixes.sh
+    # The framework/work.sh parity suite (roadmap 391): every verb exercised against a disposable
+    # fixture (a real work.sh copy, a stub docker) - offline, ~15 s, so full tier only.
+    framework/tests/work-sh.sh
     # The client-data (DB2) reader + the compilers that read through it, and the offline nav-link
     # validator's own suite. Both docker-free but slow (~33 s / ~2 s), so full tier only.
     "python3 -m unittest discover -s dev-tools/wowdb2/tests"
