@@ -49,6 +49,10 @@ SH_ALL=(
     # the container, and a launch that never presents says so instead of reading as a login problem -
     # against a stub docker that records the compose calls, docker-free, ~2 s, so full tier only.
     tools/client-testing/tests/launch-world-used.sh
+    # The observe console caps + cancellation contract: a fake docker, but a real `script`/`setsid`
+    # so the pty child actually dies; docker-free, ~13 s (it waits out the idle/watchdog deadlines),
+    # so full tier only.
+    tools/observe/tests/selftest.sh
     tools/roadmap/tests/selftest.sh
     tools/sql-migration/tests/selftest.sh
     tools/stack/tests/selftest.sh
