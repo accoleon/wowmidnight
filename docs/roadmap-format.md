@@ -128,7 +128,9 @@ cost and time are two groups of columns of the same row.
 
 **`item_runs`** — one row per stretch of work on an item: `num` (FK, cascade), `phase` (`run` = the delegated
 work, `orchestration` = what the main session spends after it: review, integrate, promote, records), `route`
-(`deepseek|sonnet|haiku|opus|main|other`), `model`, `started_at` / `ended_at` (ISO-8601 UTC, `ended_at` NULL =
+(`deepseek|sonnet|haiku|opus|main|other`, the billing class), `model` (the resolved id: `claude-haiku-5-5`,
+`deepseek-flash`, …), `agent` (schema 4, user 2026-10-09: who ran it - `wow_tooling`, `wow_slice`, `main`,
+`Explore`, `fork`, …; free text, `''` on rows from before it), `started_at` / `ended_at` (ISO-8601 UTC, `ended_at` NULL =
 still open), `duration_s` (wall clock; `check` requires it to agree with the timestamps within a second),
 `tool_calls`, `tokens`, `usd_api`, `pro_5h_pct`, `pro_wk_pct`, `source`, `note`. `source` says where the row came
 from — `mark:<start>` (a `usage mark`, written by `record --commit`), `delegate:<log>` (written by
@@ -147,7 +149,8 @@ contributes its real `usd_api` to the amortized figure, since that money was act
 
 **Views.** `item_cost` (per item: `runs`, `run_s`, `orch_s`, `total_s`, `usd_api`, `pro_5h_pct`, `pro_wk_pct`,
 `usd_amortized`, `usd_api_per_hour` = `usd_api / (total_s / 3600)`, NULL when no duration) and `route_cost`
-(the same aggregates per `route` and `phase`, for steering). `roadmap cost [<num>] [--by-route]` prints them,
+(the same aggregates per `route` and `phase`, for steering) and `agent_cost` (per `agent`, `model`, `phase`).
+`roadmap cost [<num>] [--by-route|--by-agent]` prints them,
 `roadmap show <num>` ends with a one-line summary when the item has runs.
 
 **The metric is cost *and* time**: dollars per hour of wall clock (`usd_api_per_hour`) next to quota points per
@@ -159,12 +162,16 @@ phase, so "cheap but slow" and "fast but burns the week" are both visible.
 line (import seeds it), so a mutation's textconv diff is still its own line. `import` reads them back and
 refuses a run on a missing item, a bad closed value or an inconsistent duration.
 
-**Migration.** A schema-2 master still reads (`list`, `check`, `dump`…); its first *write* (or `roadmap
-migrate`) upgrades it in place — the new tables, the seeded rates and the views, nothing else.
+**Migration.** A schema-2/3 master still reads (`list`, `check`, `dump`…); its first *write* (or `roadmap
+migrate`) upgrades it in place — 2: the new tables, the seeded rates and the views; 3: the `agent` column
+(rows with route `main` get agent `main`) and the `agent_cost` view. Nothing else.
 
-**Capture.** `usage mark <id> start [--route R] [--model M]` records the route; `record --commit` mirrors the
+**Capture.** `usage mark <id> start [--route R] [--model M] [--agent A] [--if-absent]` records who runs it, and
+is automatic for every delegated run: `delegate --item N` and the PreToolUse hook on an Agent call naming
+`item N`/`#N` open it with `--if-absent` (an open mark is kept), and the hook refuses a `delegate` without
+`--item` or a `wow_*` Agent call without an item (user 2026-10-09); `record --commit` mirrors the
 mark's `pro …` segment into a `run` row (mark → handback) and an `orchestration` row (handback → now, route
-`main`, the status line's model); with no handback yet there is one open `run` row. A deepseek mark's `usd_api`
+`main`, agent `main`, the status line's model); with no handback yet there is one open `run` row. A deepseek mark's `usd_api`
 is left to the `delegate` row (the status line's cost is the orchestrator's, not the run's). `delegate --item N`
 writes the pi run itself. Both are fail-soft.
 

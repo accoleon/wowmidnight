@@ -49,7 +49,7 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash|Edit|Write|NotebookEdit|Read",
+        "matcher": "Bash|Edit|Write|NotebookEdit|Read|Agent|Task",
         "hooks": [
           { "type": "command", "command": "bun \"$CLAUDE_PROJECT_DIR\"/tools/hooks/claude-pretooluse.ts", "timeout": 10 }
         ]

@@ -30,10 +30,12 @@ Test: `tools/usage/tests/selftest.sh`.
 
 ## Run rows (item 423)
 
-`usage mark <item> start [--route sonnet|haiku|opus|deepseek|other] [--model M]` also stores the status line's
+`usage mark <item> start [--route sonnet|haiku|opus|deepseek|main|other] [--model M] [--agent A] [--if-absent]` also stores the status line's
 `cost.total_cost_usd`, `session_id` and `model.id`. `usage delta <item> --json` prints the same run/after
 split as data (`started_at`, `handback_at`, `now`; per phase `h5`, `wk`, `usd`, `duration_s`, `note`) - `usd`
 is only a difference inside one `session_id` (else null, note `session changed`) and a quota window that reset
-is null. `roadmap record --commit` writes it into `item_runs` (`roadmap run list <item>`); the text line is
+is null. `--if-absent` keeps an open mark: `delegate --item N` and the PreToolUse hook (an Agent call naming
+`item N`/`#N`) open marks with it, so a delegated run is marked with no manual step (schema 4 adds `agent`).
+`roadmap record --commit` writes it into `item_runs` (`roadmap run list <item>`); the text line is
 unchanged. `usage.pi_session_info(path)` (cost, calls, model, tokens, first/last timestamps, first user text)
 backs `roadmap backfill-runs`.

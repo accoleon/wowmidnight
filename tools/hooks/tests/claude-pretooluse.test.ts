@@ -43,3 +43,42 @@ describe("worktree guard", () => {
     expect(d.deny).toContain("tools/isolate/isolate");
   });
 });
+
+describe("run guard (roadmap 423)", () => {
+  const root = process.cwd();
+  const agent = (ti: Record<string, unknown>) => decide({ cwd: root, tool_name: "Agent", tool_input: ti }, root);
+
+  test("refuses a delegate call without --item; allows one with it, --help and a path mention", () => {
+    expect(verdict('tools/delegate/delegate wow_tooling --cwd x "brief"')).toBe("deny");
+    expect(verdict('cd /r && /r/tools/delegate/delegate wow_slice "brief"')).toBe("deny");
+    expect(verdict('tools/delegate/delegate wow_tooling --item 384 --cwd x "brief"')).toBe("allow");
+    expect(verdict("tools/delegate/delegate --help")).toBe("allow");
+    expect(verdict("sed -n 1,30p tools/delegate/delegate.ts")).toBe("allow");
+    expect(verdict("cat tools/delegate/delegate")).toBe("allow");
+    expect(verdict("bun run tools/delegate/tests/delegate.ts")).toBe("allow");
+  });
+
+  test("refuses a wow_* Agent run that names no item; lets an ad-hoc Explore through unmarked", () => {
+    const d = agent({ subagent_type: "wow_tooling", description: "fix the hook", prompt: "do it" });
+    expect(d !== undefined && "deny" in d).toBe(true);
+    expect(agent({ subagent_type: "Explore", description: "find callers", prompt: "search" })).toBeUndefined();
+  });
+
+  test("an attributed Agent run opens the item's mark with route, model and agent", () => {
+    expect(agent({ subagent_type: "wow_tooling", description: "item 384 observe bounded", prompt: "x" })).toEqual({
+      mark: ["mark", "384", "start", "--if-absent", "--route", "haiku", "--model", "claude-haiku-5-5", "--agent", "wow_tooling"],
+    });
+    expect(agent({ subagent_type: "wow_slice", model: "opus", description: "#412 debug", prompt: "x" })).toEqual({
+      mark: ["mark", "412", "start", "--if-absent", "--route", "opus", "--model", "claude-opus-5-5", "--agent", "wow_slice"],
+    });
+    // no model, built-in agent -> the main model; the item comes from the prompt when the description has none
+    expect(agent({ subagent_type: "general-purpose", description: "research", prompt: "for roadmap 401 only" })).toEqual({
+      mark: ["mark", "401", "start", "--if-absent", "--route", "opus", "--model", "claude-opus-5-5", "--agent", "general-purpose"],
+    });
+  });
+
+  test("a prompt naming several items is not attributed", () => {
+    const d = agent({ subagent_type: "wow_tooling", description: "tooling", prompt: "item 383 then item 384" });
+    expect(d !== undefined && "deny" in d).toBe(true);
+  });
+});

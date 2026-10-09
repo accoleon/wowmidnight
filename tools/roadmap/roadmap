@@ -46,7 +46,7 @@ Commands:
   vocab     the closed vocabulary (lifecycle/verified enums, record fields, table columns) as data -
             the cheap read that lets docs/roadmap-format.md carry only the rationale
   run       `run add <num> --route R …` / `run list [<num>]`: per-run cost + wall-clock facts (item_runs)
-  cost      `cost [<num>] [--by-route]`: item_cost / route_cost (usd_api, quota %, amortized $, $/h)
+  cost      `cost [<num>] [--by-route|--by-agent]`: item_cost / route_cost / agent_cost (usd_api, quota %, amortized $, $/h)
   rate      `rate list` / `rate set <key> <value>`: the cost_rates that turn quota % into dollars
   backfill-runs  runs from `pro …` segments and pi sessions (dry run; --apply); migrate: schema 2 -> 3
 
@@ -134,11 +134,11 @@ TEXT_FIELDS = ("qualifier", "aliases", "note", "what", "delivered", "artifact", 
 # identity; dependencies are a self-referencing relation). One row per item, so every mutation is a
 # single-row write; `region` is a CASE in the view, never a stored column a lifecycle change must
 # keep in step; `item_deps` is many-to-many, so an item may wait on several others.
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 RUN_PHASES = ("run", "orchestration")
 RUN_ROUTES = ("deepseek", "sonnet", "haiku", "opus", "main", "other")
 # item_runs columns after num, in dump order (id is a surrogate, renumbered on import)
-RUN_FIELDS = ("num", "phase", "route", "model", "started_at", "ended_at", "duration_s", "tool_calls",
+RUN_FIELDS = ("num", "phase", "route", "model", "agent", "started_at", "ended_at", "duration_s", "tool_calls",
               "tokens", "usd_api", "pro_5h_pct", "pro_wk_pct", "source", "note")
 RATE_DEFAULTS = (
     ("pro_usd_per_month", 20.0, "Claude Pro subscription price (USD/month); the amortization base"),
@@ -153,16 +153,22 @@ COST_AGG = (
     " CASE WHEN COALESCE(SUM(duration_s),0) > 0 THEN SUM(usd_api) / (SUM(duration_s) / 3600.0) END"
     " AS usd_api_per_hour")
 # Schema 3 (item 423): one run fact per row - cost AND time side by side - plus the rates that turn quota
-# percent into dollars. Nothing about runs lives on `items`. Schema 2 -> 3 is these statements alone.
+# percent into dollars. Nothing about runs lives on `items`. Schema 2 -> 4 is these statements alone.
+# Schema 4 (user 2026-10-09): `agent` names WHO ran it (wow_tooling, wow_slice, main, Explore, ...) beside
+# the route (the billing class) and the model id; 3 -> 4 is RUNS_UPGRADE_3 and then these statements.
+RUNS_UPGRADE_3 = ("ALTER TABLE item_runs ADD COLUMN agent TEXT NOT NULL DEFAULT ''",)
+RUNS_BACKFILL_4 = ("UPDATE item_runs SET agent='main' WHERE route='main' AND agent=''",)
 RUNS_STATEMENTS = (
     "DROP VIEW IF EXISTS item_cost",
     "DROP VIEW IF EXISTS route_cost",
+    "DROP VIEW IF EXISTS agent_cost",
     "CREATE TABLE IF NOT EXISTS item_runs ("
     " id INTEGER PRIMARY KEY,"
     " num INTEGER NOT NULL REFERENCES items(num) ON DELETE CASCADE,"
     " phase TEXT NOT NULL CHECK (phase IN ('run','orchestration')),"
     " route TEXT NOT NULL CHECK (route IN ('deepseek','sonnet','haiku','opus','main','other')),"
     " model TEXT NOT NULL DEFAULT '',"
+    " agent TEXT NOT NULL DEFAULT '',"
     " started_at TEXT NOT NULL,"
     " ended_at TEXT,"
     " duration_s INTEGER CHECK (duration_s IS NULL OR duration_s >= 0),"
@@ -182,9 +188,12 @@ RUNS_STATEMENTS = (
     f" {COST_AGG} FROM item_runs GROUP BY num",
     f"CREATE VIEW route_cost AS SELECT route, phase, COUNT(*) AS runs, {COST_AGG}"
     " FROM item_runs GROUP BY route, phase",
+    f"CREATE VIEW agent_cost AS SELECT agent, model, phase, COUNT(*) AS runs, {COST_AGG}"
+    " FROM item_runs GROUP BY agent, model, phase",
     f"PRAGMA user_version = {SCHEMA_VERSION}",
 )
 SCHEMA_STATEMENTS = (
+    "DROP VIEW IF EXISTS agent_cost",
     "DROP VIEW IF EXISTS item_cost",
     "DROP VIEW IF EXISTS route_cost",
     "DROP TABLE IF EXISTS item_runs",
@@ -567,7 +576,7 @@ def load_master(root):
     con = connect_db(db_path(root))
     try:
         version = con.execute("PRAGMA user_version").fetchone()[0]
-        if version not in (2, SCHEMA_VERSION):   # a schema-2 master reads fine; any write upgrades it
+        if version not in (2, 3, SCHEMA_VERSION):   # an older master reads fine; any write upgrades it
             die_usage(f"{MASTER_REL}: schema version {version}, expected {SCHEMA_VERSION} "
                       f"(rebuild it with `roadmap import <file>`)")
         rows = con.execute("SELECT * FROM items").fetchall()
@@ -602,18 +611,18 @@ def save_master(root, recs):
 
 
 def ensure_schema(con):
-    """Upgrade a schema-2 master in place to schema 3 (the runs tables, the rates and the cost views);
-    refuse any other version. Returns True when it upgraded."""
+    """Upgrade a schema-2/3 master in place to schema 4 (2: the runs tables, the rates and the cost views;
+    3: the `agent` column); refuse any other version. Returns the version it upgraded from, or None."""
     version = con.execute("PRAGMA user_version").fetchone()[0]
     if version == SCHEMA_VERSION:
-        return False
-    if version != 2:
+        return None
+    if version not in (2, 3):
         die_usage(f"{MASTER_REL}: schema version {version}, expected {SCHEMA_VERSION} "
                   f"(rebuild it with `roadmap import <file>`)")
     with con:
-        for stmt in RUNS_STATEMENTS:
+        for stmt in (RUNS_UPGRADE_3 if version == 3 else ()) + RUNS_STATEMENTS + RUNS_BACKFILL_4:
             con.execute(stmt)
-    return True
+    return version
 
 
 def open_rw(root):
@@ -631,10 +640,12 @@ def read_cost_tables(root):
     """(runs, rates) of the master; ([], []) for a schema-2 master (no runs table yet)."""
     con = connect_db(db_path(root))
     try:
-        if con.execute("PRAGMA user_version").fetchone()[0] < 3:
+        version = con.execute("PRAGMA user_version").fetchone()[0]
+        if version < 3:
             return [], []
+        cols = [("'' AS agent" if version == 3 and k == "agent" else k) for k in RUN_FIELDS]   # read-only: no upgrade
         runs = [dict(r) for r in con.execute(
-            "SELECT " + ",".join(RUN_FIELDS) + " FROM item_runs ORDER BY num, started_at, phase, source, id")]
+            "SELECT " + ",".join(cols) + " FROM item_runs ORDER BY num, started_at, phase, source, id")]
         rates = [dict(r) for r in con.execute("SELECT key, value, note FROM cost_rates ORDER BY key")]
     except sqlite3.DatabaseError as exc:
         die_usage(f"{MASTER_REL}: not a readable roadmap database ({exc})")
@@ -1444,7 +1455,7 @@ def cmd_setup_git(args):
 
 # ---------------------------------------------------------------- runs, rates, cost (schema 3, item 423)
 #
-# One `item_runs` row is one fact about a stretch of work on an item: WHO did it (route/model), WHEN
+# One `item_runs` row is one fact about a stretch of work on an item: WHO did it (route/agent/model), WHEN
 # (wall clock) and what it COST (API-equivalent $, quota %, calls, tokens). Units: `usd_api` is real $ for
 # a deepseek run and the API-equivalent $ of the Claude session (cost.total_cost_usd delta) for a Claude
 # one; `pro_*_pct` are quota percentage points; `usd_amortized` (the views) turns the weekly percent into
@@ -1503,6 +1514,7 @@ def normalize_run(row):
     for f in ("usd_api", "pro_5h_pct", "pro_wk_pct"):
         run[f] = _num_or_none(run[f], f, float)
     run["model"] = run["model"] or ""
+    run["agent"] = run["agent"] or ""
     run["source"] = run["source"] or ""
     run["note"] = run["note"] or ""
     return run
@@ -1608,7 +1620,7 @@ def require_item(root, num):
 
 def cmd_run_add(args):
     require_item(_root, args.num)
-    row = {"num": args.num, "phase": args.phase, "route": args.route, "model": args.model,
+    row = {"num": args.num, "phase": args.phase, "route": args.route, "model": args.model, "agent": args.agent,
            "started_at": args.started or now_ts(), "ended_at": args.ended, "duration_s": args.duration,
            "tool_calls": args.calls, "tokens": args.tokens, "usd_api": args.usd,
            "pro_5h_pct": args.pro_5h, "pro_wk_pct": args.pro_wk,
@@ -1622,7 +1634,7 @@ def cmd_run_add(args):
         raise UsageError(f"refusing an inconsistent run: {exc}")
     finally:
         con.close()
-    say(f"run: item {run['num']} {run['phase']} {run['route']} {how} "
+    say(f"run: item {run['num']} {run['phase']} {run['route']} {run['agent'] or '-'} {how} "
         f"({run['started_at']}, {fmt_cell(run['duration_s'])} s, usd {fmt_cell(run['usd_api'])})")
     if args.json:
         print(json.dumps({"ok": True, "run": run, "result": how}, ensure_ascii=False, indent=2))
@@ -1641,7 +1653,7 @@ def cmd_run_list(args):
         return EXIT_OK
     for r in runs:
         r["duration"] = dur_text(r["duration_s"]) if r["duration_s"] is not None else None
-    print_rows(runs, ["num", "phase", "route", "model", "started_at", "duration", "tool_calls",
+    print_rows(runs, ["num", "phase", "route", "agent", "model", "started_at", "duration", "tool_calls",
                       "usd_api", "pro_5h_pct", "pro_wk_pct", "source", "note"])
     return EXIT_OK
 
@@ -1652,7 +1664,18 @@ def cmd_cost(args):
         if con.execute("PRAGMA user_version").fetchone()[0] < 3:
             say("(no runs: schema 2 master; any write or `roadmap migrate` upgrades it)")
             return EXIT_OK
-        if args.by_route:
+        if args.by_agent and con.execute("PRAGMA user_version").fetchone()[0] < 4:
+            say("(no agent_cost: schema 3 master; any write or `roadmap migrate` upgrades it)")
+            return EXIT_OK
+        if args.by_agent:
+            cols = ["agent", "model", "phase", "runs", "total_s", "usd_api", "pro_5h_pct", "pro_wk_pct",
+                    "usd_amortized", "usd_api_per_hour"]
+            rows = (con.execute(f"SELECT agent, model, phase, COUNT(*) AS runs, {COST_AGG} FROM item_runs"
+                                " WHERE num = ? GROUP BY agent, model, phase ORDER BY agent, model, phase",
+                                (args.num,))
+                    if args.num is not None
+                    else con.execute("SELECT * FROM agent_cost ORDER BY agent, model, phase")).fetchall()
+        elif args.by_route:
             cols = ["route", "phase", "runs", "total_s", "usd_api", "pro_5h_pct", "pro_wk_pct",
                     "usd_amortized", "usd_api_per_hour"]
             rows = (con.execute(f"SELECT route, phase, COUNT(*) AS runs, {COST_AGG} FROM item_runs"
@@ -1711,7 +1734,7 @@ def cmd_migrate(args):
         upgraded = ensure_schema(con)
     finally:
         con.close()
-    say(f"migrate: schema {SCHEMA_VERSION} " + ("(upgraded from 2)" if upgraded else "(already current)"))
+    say(f"migrate: schema {SCHEMA_VERSION} " + (f"(upgraded from {upgraded})" if upgraded else "(already current)"))
     return EXIT_OK
 
 
@@ -1889,22 +1912,24 @@ def record_runs_from_usage(num):
         route = d.get("route") or "sonnet"
         rows = []
 
-        def row(phase, route, model, started, ended, part, note=""):
+        def row(phase, route, model, started, ended, part, note="", agent=""):
             bits = [x for x in (part.get("note"), note) if x]
             if part.get("h5") is None or part.get("wk") is None:
                 bits.append("5h/wk window reset")
-            return {"num": num, "phase": phase, "route": route, "model": model, "started_at": started,
+            return {"num": num, "phase": phase, "route": route, "model": model, "agent": agent,
+                    "started_at": started,
                     "ended_at": ended, "duration_s": None if ended is None else part.get("duration_s"),
                     "usd_api": part.get("usd"), "pro_5h_pct": part.get("h5"), "pro_wk_pct": part.get("wk"),
                     "source": source, "note": "; ".join(bits)}
 
         if d.get("run"):
-            rows.append(row("run", route, d.get("model") or "", d["started_at"], d["handback_at"], d["run"]))
+            rows.append(row("run", route, d.get("model") or "", d["started_at"], d["handback_at"], d["run"],
+                            agent=d.get("agent") or ""))
             rows.append(row("orchestration", "main", d.get("now_model") or "", d["handback_at"], d["now"],
-                            d["after"]))
+                            d["after"], agent="main"))
         else:   # no handback yet: one open run row, rewritten once the run ends
             rows.append(row("run", route, d.get("model") or "", d["started_at"], None, d["total"],
-                            "open: no handback yet"))
+                            "open: no handback yet", agent=d.get("agent") or ""))
         con = open_rw(_root)
         try:
             with con:
@@ -2071,6 +2096,7 @@ def build_parser():
     r.add_argument("--phase", choices=RUN_PHASES, default="run", help="run (the work) | orchestration (after)")
     r.add_argument("--route", choices=RUN_ROUTES, required=True)
     r.add_argument("--model", help="model id")
+    r.add_argument("--agent", help="who ran it: wow_tooling | wow_slice | main | Explore | ... (free text)")
     r.add_argument("--started", help="ISO-8601 UTC (default: now)")
     r.add_argument("--ended", help="ISO-8601 UTC (omit = open, unless --duration)")
     r.add_argument("--duration", type=int, help="seconds (derived from --started/--ended when omitted)")
@@ -2090,6 +2116,7 @@ def build_parser():
     s = sub.add_parser("cost", parents=[common], help="item_cost / route_cost: $ and time per item or route")
     s.add_argument("num", nargs="?", type=int, help="one item (default: all)")
     s.add_argument("--by-route", action="store_true", help="group by route and phase (route_cost)")
+    s.add_argument("--by-agent", action="store_true", help="group by agent, model and phase (agent_cost)")
     s.set_defaults(fn=cmd_cost)
 
     s = sub.add_parser("rate", parents=[common], help="the cost_rates table (quota percent -> dollars)")
