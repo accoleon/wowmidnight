@@ -30,7 +30,7 @@ STALE_S = 120        # warn when the reading is older than this
 ESTIMATES = {        # named estimates, in percent of the 5h window
     "tooling": 5,
     "followup": 2,
-    "slice": 20,     # unmeasured guess
+    "slice": 5,      # measured 2% (Sonnet, item 377, small fix + live repro); headroom for longer runs
 }
 WEEK_S = 7 * 86400
 

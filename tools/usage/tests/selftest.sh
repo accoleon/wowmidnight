@@ -56,7 +56,7 @@ put_input 50 9000 50 $WK_HALF; route 15; check "65 -> deepseek" "deepseek" "${OU
 put_input 50 9000 50 $WK_HALF; route 29; check "79 -> deepseek" "deepseek" "${OUT%%:*}"
 put_input 50 9000 50 $WK_HALF; route 30; check "80 -> main-only" "main-only" "${OUT%%:*}"
 put_input 10 9000 50 $WK_HALF; route tooling; contains "named estimate tooling" "est 5%" "$OUT"
-route slice; contains "named estimate slice" "est 20%" "$OUT"
+route slice; contains "named estimate slice" "est 5%" "$OUT"
 route followup; contains "named estimate followup" "est 2%" "$OUT"
 # ahead of pace (wk 70 vs 50): fill 50, so 40+20=60 -> deepseek (sonnet at fill 65)
 put_input 40 9000 70 $WK_HALF; route 20; check "ahead of pace -> fill 50" "deepseek" "${OUT%%:*}"; contains "reason names ahead" "ahead of" "$OUT"
