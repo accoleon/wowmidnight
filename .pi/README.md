@@ -23,6 +23,7 @@ answer.
 | `extensions/lib/subagent_guard.ts` | refuses the live-surface routes inside a subagent |
 | `extensions/task/` | the `task` delegation (single/parallel/chain), from pi's subagent example |
 | `agents/wow_slice.md` | the slice agent: owns `stacks/active/<slice>/` and nothing else |
+| `agents/wow_tooling.md` | source-only implementer pinned to `deepseek/deepseek-flash`, low thinking; requires an assigned isolated root-tooling worktree |
 | `extensions/tests/` | bun selftests, wired into `./check.sh` (both tiers) |
 
 ## Exposure
