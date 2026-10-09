@@ -26,7 +26,7 @@ task:
   maxConcurrency: 10                      # every slice owns its own worldserver container + DB clone
   prewalk: true
   # Per-spawn FS isolation. Routing (decided 2026-10-01): `isolated: true` when the worker must RUN
-  # (the mirror carries the ignored runtime symlinks), `wow_isolate` (30 ms worktree) for a
+  # (the mirror carries the ignored runtime symlinks), `tools/isolate/isolate create` (30 ms worktree) for a
   # source-only edit; never for slice work. Full three-generation measurement in the notes.
   isolation:
     enabled: true
