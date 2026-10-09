@@ -8,7 +8,7 @@
 #   observe <live|SLICE> console [--wait S] [--max-bytes N] [--max-lines N] '<console line>'
 #   observe <live|SLICE> db [--database D] '<sql>'          (default database: characters)
 #   observe <live|SLICE> logs [--what worldserver|db|bnetserver|client] [--grep RE]
-#                                [--lines N] [--match tail|head|count]
+#                                [--lines N] [--match tail|head|count] [--window N]
 #   observe <live|SLICE> exec [--timeout S] [--max-bytes N] [--max-lines N] -- <cmd...>
 #   observe live ready [--wait S] [--marker TEXT]
 #
@@ -18,6 +18,16 @@
 # `observe: exec timed out after Ns` on stderr). `console` and `exec` cap the cleaned answer at
 # --max-lines (default 500) and --max-bytes (default 65536, max 1 MiB): a truncated answer still
 # exits 0 and prints `observe: truncated (...)` on stderr.
+# `logs --grep RE` has ONE contract for a host read (`--what worldserver`, the target's whole
+# Server.log) and a container read (`--what db|bnetserver|client`, `docker logs`): POSIX ERE through
+# `grep -aE`; exit 0 = ran and matched (or no --grep), 1 = zero matches (a count whose total is
+# zero too), 2 = error (`observe: <reason>` on stderr for an invalid regex, a missing host log, or a
+# source command that failed). A container read filters the last `--window` lines (default 100000,
+# 1..1000000) and prints `observe: container window = last N lines` on stderr; a host read filters
+# the WHOLE file, never a tail window, so `--lines`/`--match` only keep the head/tail of the
+# matches. `--match count` prints one `<count>\t<pattern>` line per top-level `|` alternative (at
+# most 10; `(a|b)` is one alternative) for a host or container read. `--match head` closes the pipe
+# early, so the upstream's 141 (SIGPIPE) is success only there; every other upstream error is exit 2.
 # Read-only by construction except `console` and `exec` (a console line can be anything - `saveall`,
 # `bots add`; an exec command can be anything). The live console belongs to the main session; a
 # subagent is refused by the PreToolUse hook (`tools/hooks/guard-bash`), not here, because only the
@@ -79,6 +89,61 @@ cap_output() {
       }'
 }
 
+# keep_lines <match> <lines> - the head/tail keep step shared by host and container log reads.
+keep_lines() { if [ "$1" = head ]; then head -n "$2"; else tail -n "$2"; fi; }
+
+# top_level_alts <re> - one line per top-level `|` alternative (at most 10); a pattern with no
+# top-level `|` (or more than 10 parts, or `|` inside parentheses) is printed whole. This is the ONE
+# splitter behind `--match count`, for host and container reads alike.
+top_level_alts() {
+  RE="$1" awk 'BEGIN {
+    re = ENVIRON["RE"]; depth = 0; esc = 0; start = 1; n = 0
+    for (i = 1; i <= length(re); i++) {
+      c = substr(re, i, 1)
+      if (esc) { esc = 0; continue }
+      if (c == "\\") { esc = 1; continue }
+      if (c == "(") depth++; else if (c == ")") depth--
+      else if (c == "|" && depth == 0) { p = substr(re, start, i - start); if (p != "") parts[n++] = p; start = i + 1 }
+    }
+    p = substr(re, start); if (p != "") parts[n++] = p
+    if (n > 1 && n <= 10) for (i = 0; i < n; i++) print parts[i]
+    else print re
+  }'
+}
+
+# count_matches <file> <re> - one `<count>\t<pattern>` line per top-level alternative; returns 1
+# when the total across alternatives is zero, 2 (via die) on a grep error.
+count_matches() {
+  local f=$1 re=$2 total=0 c rc p
+  while IFS= read -r p; do
+    c=$(grep -acE -e "$p" "$f") && rc=0 || rc=$?
+    case "$rc" in 0|1) ;; *) die "grep failed counting /$p/ in $f (rc=$rc)" ;; esac
+    [ -n "$c" ] || c=0
+    printf '%s\t%s\n' "$c" "$p"
+    total=$((total + c))
+  done < <(top_level_alts "$re")
+  [ "$total" -gt 0 ]
+}
+
+# filtered_keep <file> <re> <match> <lines> - grep -aE the file, then the keep step. Returns 1 when
+# the pattern matched nothing; exits 2 (via die) on a grep error. `head` closes the pipe early, so an
+# upstream 141 (SIGPIPE) is success ONLY for --match head; any other nonzero grep status is an error.
+filtered_keep() {
+  local f=$1 re=$2 m=$3 n=$4 gr
+  set +e
+  grep -aE -e "$re" "$f" | keep_lines "$m" "$n" | clean
+  gr=${PIPESTATUS[0]}
+  set -e
+  case "$gr" in
+    0) return 0 ;;
+    1) return 1 ;;
+    2) die "grep failed matching /$re/ in $f" ;;
+    141) if [ "$m" = head ]; then return 0; fi
+         die "grep died with SIGPIPE (rc=141) matching /$re/ with --match $m" ;;
+    *) die "grep failed (rc=$gr) matching /$re/ in $f" ;;
+  esac
+}
+
 [ $# -ge 1 ] || usage 2
 case "$1" in -h|--help) usage 0 ;; esac
 [ $# -ge 2 ] || usage 2
@@ -95,7 +160,7 @@ else
   logfile="stacks/active/$target/logs/worldserver/Server.log"
 fi
 
-wait=8 database=characters what=worldserver grep_re='' lines='' match=tail marker='World initialized'
+wait=8 database=characters what=worldserver grep_re='' lines='' match=tail window=100000 marker='World initialized'
 max_bytes=65536 max_lines=500 timeout_s=30
 args=()
 while [ $# -gt 0 ]; do
@@ -107,6 +172,7 @@ while [ $# -gt 0 ]; do
     --grep) grep_re=$2; shift 2 ;;
     --lines) lines=$2; shift 2 ;;
     --match) match=$2; shift 2 ;;
+    --window) window=$2; shift 2 ;;
     --marker) marker=$2; shift 2 ;;
     --max-bytes) max_bytes=$2; shift 2 ;;
     --max-lines) max_lines=$2; shift 2 ;;
@@ -198,38 +264,42 @@ case "$op" in
     [ -n "$lines" ] || { [ "$target" = live ] && lines=50 || lines=200; }
     [[ "$lines" =~ ^[0-9]+$ ]] && [ "$lines" -ge 1 ] && [ "$lines" -le 5000 ] || die "--lines is 1..5000"
     case "$match" in tail|head|count) ;; *) die "--match is tail|head|count" ;; esac
-    keep() { if [ "$match" = head ]; then head -n "$lines"; else tail -n "$lines"; fi; }
+    [[ "$window" =~ ^[0-9]+$ ]] && [ "$window" -ge 1 ] && [ "$window" -le 1000000 ] || die "--window is 1..1000000"
+    if [ -n "$grep_re" ]; then
+      # Validate the ERE up front: `grep -E` returns 2 on a bad pattern, 0/1 on a valid one.
+      grep -E -e "$grep_re" </dev/null >/dev/null 2>&1 && vrc=0 || vrc=$?
+      case "$vrc" in 0|1) ;; *) die "invalid regex: $grep_re" ;; esac
+    fi
     if [ "$what" = worldserver ]; then
       [ -f "$logfile" ] || die "no log at $logfile"
       if [ -z "$grep_re" ]; then
         tail -n "$lines" "$logfile" | clean
       elif [ "$match" = count ]; then
-        # One count per top-level alternative (`a|b`, not `(a|b)`), at most 10; else the whole pattern.
-        mapfile -t alts < <(RE="$grep_re" awk 'BEGIN {
-          re = ENVIRON["RE"]; depth = 0; esc = 0; start = 1; n = 0
-          for (i = 1; i <= length(re); i++) {
-            c = substr(re, i, 1)
-            if (esc) { esc = 0; continue }
-            if (c == "\\") { esc = 1; continue }
-            if (c == "(") depth++; else if (c == ")") depth--
-            else if (c == "|" && depth == 0) { p = substr(re, start, i - start); if (p != "") parts[n++] = p; start = i + 1 }
-          }
-          p = substr(re, start); if (p != "") parts[n++] = p
-          if (n > 1 && n <= 10) for (i = 0; i < n; i++) print parts[i]
-        }')
-        [ ${#alts[@]} -gt 0 ] || alts=("$grep_re")
-        for p in "${alts[@]}"; do printf '%s\t%s\n' "$(grep -acE -e "$p" "$logfile" || true)" "$p"; done
+        if count_matches "$logfile" "$grep_re"; then exit 0; else exit 1; fi
       else
         # The whole file, never a tail window: a slice Server.log reaches millions of lines.
-        { grep -aE -e "$grep_re" "$logfile" || true; } | keep | clean
+        if filtered_keep "$logfile" "$grep_re" "$match" "$lines"; then exit 0; else exit 1; fi
       fi
     else
       case "$what" in db|bnetserver|client) ;; *) die "--what is worldserver|db|bnetserver|client" ;; esac
-      [ "$match" != count ] || die "--match count reads the worldserver log only"
       if [ -z "$grep_re" ]; then
         docker logs --tail "$lines" "$prefix-$what" 2>&1 | clean
       else
-        docker logs --tail 100000 "$prefix-$what" 2>&1 | clean | { grep -aE -e "$grep_re" || true; } | keep
+        # Spool the windowed, cleaned container output once (one `docker logs` call, no SIGPIPE on
+        # the source); count and filtered reads share it, and the window is always disclosed.
+        out=$(mktemp)
+        cleanup_logs() { rm -f "$out"; }
+        trap cleanup_logs EXIT
+        drc=0
+        docker logs --tail "$window" "$prefix-$what" 2>&1 | clean >"$out" || drc=$?
+        [ "$drc" -eq 0 ] || die "docker logs $prefix-$what failed (rc=$drc)"
+        ml=$(wc -l <"$out")
+        printf 'observe: container window = last %s lines (source returned %s lines)\n' "$window" "$ml" >&2
+        if [ "$match" = count ]; then
+          if count_matches "$out" "$grep_re"; then exit 0; else exit 1; fi
+        else
+          if filtered_keep "$out" "$grep_re" "$match" "$lines"; then exit 0; else exit 1; fi
+        fi
       fi
     fi
     ;;

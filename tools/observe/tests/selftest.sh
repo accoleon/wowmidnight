@@ -16,6 +16,11 @@
 #   exec           -> `docker exec -i wow-<slice>-worldserver ...`, no -t, stdin /dev/null; the
 #                     command's exit status (124 on timeout) and the same cleaned byte/line caps
 #   exec timeout   -> `timeout -k 2` bounds it, no fake docker survives, `--timeout` is 1..600 s
+#   logs --grep    -> one host/container ERE contract: `foo|bar` / `(foo|bar)baz`, `--match count`
+#                     (top-level vs grouped), zero matches exit 1, invalid regex/missing file/failing
+#                     docker logs exit 2, `--window` sets the container tail and is disclosed on
+#                     stderr, `--match head` of 100000 matches exits 0 (no 141 leak), `--window`
+#                     bounds are usage errors
 #   stack.sh       -> a flag delegates to observe logs/console/exec; console with no line and no
 #                     tty is exit 2 (a scratch root with a fake observe, no docker)
 #
@@ -278,6 +283,144 @@ exit_is "a non-numeric --timeout is a usage error" 2 "$RC"
 run obs live exec --timeout 1 --
 exit_is "exec with no command is a usage error" 2 "$RC"
 
+# ------------------------------------------------------------------ logs --grep contract
+# Fixtures: a small file with top-level (`foo|bar`) and grouped (`(foo|bar)baz`) alternatives, a
+# 100000-line all-matching file for the head/SIGPIPE case, and a late-match file that only a
+# whole-file host read can still see under `--lines 1`.
+mkdir -p "$ROOT/logs/worldserver"
+cat >"$TMP/fixture.log" <<'LOG'
+foobaz
+barbaz
+baz
+plain
+LOG
+awk 'BEGIN { for (i = 0; i < 100000; i++) print "MATCH filler " i }' >"$TMP/many.log"
+{ printf 'MATCH early\n'; i=0; while [ "$i" -lt 5000 ]; do printf 'filler %d\n' "$i"; i=$((i + 1)); done; } >"$TMP/late.log"
+cp "$TMP/fixture.log" "$ROOT/logs/worldserver/Server.log"
+
+# A fake docker that records its args, answers `logs` with $DFIXTURE, and can fail with $DFAIL.
+fake_docker <<'FAKE'
+#!/usr/bin/env bash
+printf 'ARGS:%s\n' "$*" >>"$DOCKER_LOG"
+[ -z "${DFAIL:-}" ] || exit "$DFAIL"
+if [ "${1:-}" = logs ]; then
+  [ -n "${DFIXTURE:-}" ] && cat "$DFIXTURE"
+  exit 0
+fi
+exit 0
+FAKE
+
+# Host: ERE alternation and grouped alternation (filter, then count).
+run_split live logs --grep 'foo|bar' --match tail --lines 10
+exit_is "host --grep alternation exits 0" 0 "$RC"
+check "host alternation keeps two matches" 2 "$(printf '%s\n' "$OUT" | grep -c .)"
+contains "host alternation keeps foobaz" "foobaz" "$OUT"
+contains "host alternation keeps barbaz" "barbaz" "$OUT"
+absent "host alternation drops plain" "plain" "$OUT"
+
+run_split live logs --grep '(foo|bar)baz' --match tail --lines 10
+exit_is "host --grep grouped alternation exits 0" 0 "$RC"
+check "host grouped alternation keeps two matches" 2 "$(printf '%s\n' "$OUT" | grep -c .)"
+
+run_split live logs --grep 'foo|bar' --match count
+exit_is "host count exits 0" 0 "$RC"
+contains "host count prints foo" "$(printf '1\tfoo')" "$OUT"
+contains "host count prints bar" "$(printf '1\tbar')" "$OUT"
+check "top-level alternation is two count lines" 2 "$(printf '%s\n' "$OUT" | grep -c .)"
+
+run_split live logs --grep '(foo|bar)baz' --match count
+exit_is "host grouped count exits 0" 0 "$RC"
+contains "grouped count is one value" "$(printf '2\t(foo|bar)baz')" "$OUT"
+check "grouped alternation is one count line" 1 "$(printf '%s\n' "$OUT" | grep -c .)"
+
+# Host: error paths and the zero-match exit.
+run_split live logs --grep '('
+exit_is "an invalid regex exits 2" 2 "$RC"
+contains "an invalid regex is reported" "observe: invalid regex" "$ERR"
+
+run_split testslice logs --grep foo
+exit_is "a missing host log exits 2" 2 "$RC"
+contains "a missing host log is reported" "observe: no log at" "$ERR"
+
+run_split live logs --grep 'zzz_no_such_match'
+exit_is "host zero matches exits 1" 1 "$RC"
+check "host zero matches has empty stdout" "" "$OUT"
+
+# Host: the whole file is filtered before the keep step (a match 5000 lines up survives --lines 1).
+cp "$TMP/late.log" "$ROOT/logs/worldserver/Server.log"
+run_split live logs --grep 'MATCH' --match tail --lines 1
+exit_is "host filters the whole file before the tail keep" 0 "$RC"
+contains "a match far above --lines survives" "MATCH early" "$OUT"
+
+# Host: --match head closes the pipe early on 100000 matches; the upstream 141 must not leak.
+cp "$TMP/many.log" "$ROOT/logs/worldserver/Server.log"
+run_split live logs --grep 'MATCH' --match head --lines 1
+exit_is "host head of 100000 matches exits 0 (no 141 leak)" 0 "$RC"
+check "host head keeps one line" 1 "$(printf '%s\n' "$OUT" | grep -c .)"
+contains "host head output is a match" "MATCH filler" "$OUT"
+
+# Container: count reads the spooled window, default --tail 100000, disclosure on stderr.
+: >"$DOCKER_LOG"
+export DFIXTURE="$TMP/fixture.log"
+run_split live logs --what db --grep 'foo|bar' --match count
+exit_is "container count exits 0" 0 "$RC"
+contains "container count prints foo" "$(printf '1\tfoo')" "$OUT"
+contains "container count prints bar" "$(printf '1\tbar')" "$OUT"
+contains "container default window is 100000" "observe: container window = last 100000 lines" "$ERR"
+contains "container default --tail 100000" "ARGS:logs --tail 100000 wowmidnight-db" "$(cat "$DOCKER_LOG")"
+
+# Container: --window N moves the tail and the disclosure, and the grouped count is one line.
+: >"$DOCKER_LOG"
+run_split live logs --what db --grep 'foo|bar' --match count --window 7
+exit_is "container --window count exits 0" 0 "$RC"
+contains "container --window disclosure" "observe: container window = last 7 lines" "$ERR"
+contains "container --window uses --tail 7" "ARGS:logs --tail 7 wowmidnight-db" "$(cat "$DOCKER_LOG")"
+
+run_split live logs --what db --grep '(foo|bar)baz' --match count
+exit_is "container grouped count exits 0" 0 "$RC"
+contains "container grouped count is one value" "$(printf '2\t(foo|bar)baz')" "$OUT"
+check "container grouped alternation is one line" 1 "$(printf '%s\n' "$OUT" | grep -c .)"
+
+# Container: filtered read, zero match, and source failure.
+run_split live logs --what db --grep 'foo|bar' --match tail --lines 1
+exit_is "container filtered tail exits 0" 0 "$RC"
+contains "container tail keeps the last match" "barbaz" "$OUT"
+absent "container tail drops the earlier match" "foobaz" "$OUT"
+
+run_split live logs --what db --grep 'zzz_no_such_match'
+exit_is "container zero matches exits 1" 1 "$RC"
+check "container zero matches has empty stdout" "" "$OUT"
+contains "container zero matches still discloses the window" "observe: container window" "$ERR"
+
+export DFAIL=3
+run_split live logs --what db --grep foo
+exit_is "a failing docker logs exits 2" 2 "$RC"
+contains "a failing docker logs is reported" "observe: docker logs" "$ERR"
+contains "a failing docker logs reports its rc" "rc=3" "$ERR"
+unset DFAIL
+
+# Container: --match head on 100000 matches (the source is spooled, so no SIGPIPE escapes).
+export DFIXTURE="$TMP/many.log"
+run_split live logs --what db --grep 'MATCH' --match head --lines 1
+exit_is "container head of 100000 matches exits 0" 0 "$RC"
+check "container head keeps one line" 1 "$(printf '%s\n' "$OUT" | grep -c .)"
+
+# Container: without --grep there is no window and --lines is the tail.
+: >"$DOCKER_LOG"
+unset DFIXTURE
+run_split live logs --what db --lines 7
+exit_is "container without --grep exits 0" 0 "$RC"
+contains "container without --grep uses --lines as the tail" "ARGS:logs --tail 7 wowmidnight-db" "$(cat "$DOCKER_LOG")"
+absent "container without --grep has no window disclosure" "container window" "$ERR"
+
+# --window bounds are usage errors.
+run_split live logs --what db --grep foo --window 0
+exit_is "--window 0 is a usage error" 2 "$RC"
+run_split live logs --what db --grep foo --window 1000001
+exit_is "--window 1000001 is a usage error" 2 "$RC"
+run_split live logs --what db --grep foo --window abc
+exit_is "a non-numeric --window is a usage error" 2 "$RC"
+
 # ------------------------------------------------------------------ stack.sh delegation
 # stack.sh is a script, not a sourceable library: run it from a scratch root that carries copies of
 # the three files it sources plus a fake observe it will exec. No docker, no real stack.
@@ -297,6 +440,10 @@ stack() { ( PATH="$BIN:$PATH" bash "$SROOT/stack.sh" "$@" ); }
 run stack logs testslice --lines 5
 exit_is "stack.sh logs --lines delegates" 0 "$RC"
 contains "stack.sh logs forwards --what worldserver" "OBSERVE:testslice logs --what worldserver --lines 5" "$OUT"
+
+run stack logs testslice --window 7 --grep foo
+exit_is "stack.sh logs forwards --window" 0 "$RC"
+contains "stack.sh logs forwards --window to observe" "OBSERVE:testslice logs --what worldserver --window 7 --grep foo" "$OUT"
 
 run stack logs testslice db --no-follow
 exit_is "stack.sh logs db --no-follow delegates" 0 "$RC"
