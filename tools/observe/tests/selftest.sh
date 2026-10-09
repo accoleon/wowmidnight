@@ -13,6 +13,11 @@
 #   --wait         -> a never-exiting attach is killed by the deadline; no child survives
 #   SIGTERM        -> observe's own signal kills the child and removes the temp file
 #   --max-* bounds -> a bad value is a usage error (exit 2)
+#   exec           -> `docker exec -i wow-<slice>-worldserver ...`, no -t, stdin /dev/null; the
+#                     command's exit status (124 on timeout) and the same cleaned byte/line caps
+#   exec timeout   -> `timeout -k 2` bounds it, no fake docker survives, `--timeout` is 1..600 s
+#   stack.sh       -> a flag delegates to observe logs/console/exec; console with no line and no
+#                     tty is exit 2 (a scratch root with a fake observe, no docker)
 #
 set -euo pipefail
 
@@ -158,5 +163,156 @@ run obs live console --max-lines 0 'hello'
 exit_is "--max-lines 0 is a usage error" 2 "$RC"
 run obs live console --max-lines abc 'hello'
 exit_is "a non-numeric --max-lines is a usage error" 2 "$RC"
+
+# ------------------------------------------------------------------ exec argument mapping
+: >"$DOCKER_LOG"
+fake_docker <<'FAKE'
+#!/usr/bin/env bash
+printf 'ARGS:%s\n' "$*" >>"$DOCKER_LOG"
+if read -r x; then printf 'STDIN:%s\n' "$x"; else printf 'NOSTDIN\n'; fi
+printf 'ANSWER: pong\n'
+exit 0
+FAKE
+run_split live exec -- echo hello
+exit_is "live exec exits 0" 0 "$RC"
+contains "live exec maps to docker exec -i" "ARGS:exec -i wowmidnight-worldserver echo hello" "$(cat "$DOCKER_LOG")"
+absent "live exec has no tty" " -t " "$(cat "$DOCKER_LOG")"
+absent "live exec does not use -it" "-it" "$(cat "$DOCKER_LOG")"
+contains "live exec passes stdout" "ANSWER: pong" "$OUT"
+contains "live exec reads stdin from /dev/null" "NOSTDIN" "$OUT"
+
+: >"$DOCKER_LOG"
+run_split testslice exec -- uptime
+exit_is "slice exec exits 0" 0 "$RC"
+contains "slice exec maps to wow-testslice-worldserver" "ARGS:exec -i wow-testslice-worldserver uptime" "$(cat "$DOCKER_LOG")"
+
+# ------------------------------------------------------------------ exec exit-status passthrough
+fake_docker <<'FAKE'
+#!/usr/bin/env bash
+exit 7
+FAKE
+run_split live exec -- false
+exit_is "exec passes the command's exit status through" 7 "$RC"
+
+# ------------------------------------------------------------------ exec timeout kills the tree
+fake_docker <<'FAKE'
+#!/usr/bin/env bash
+trap 'kill "$sp" 2>/dev/null; exit 0' TERM
+sleep 999 & sp=$!
+wait "$sp"
+FAKE
+start=$(date +%s)
+run_split live exec --timeout 1 -- sleep 999
+elapsed=$(( $(date +%s) - start ))
+exit_is "a hung exec is killed by --timeout, exiting 124" 124 "$RC"
+contains "exec timeout is reported on stderr" "observe: exec timed out after 1s" "$ERR"
+if [ "$elapsed" -le 6 ]; then
+    printf 'PASS  exec timeout deadline returns within 6s (%ss)\n' "$elapsed"
+else
+    printf 'FAIL  exec timeout took %ss (want <= 6s)\n' "$elapsed" >&2
+    FAILED=1
+fi
+sleep 0.5
+if pgrep -f "$MARKER" >/dev/null 2>&1; then
+    printf 'FAIL  no fake docker survives the exec timeout\n' >&2
+    pgrep -af "$MARKER" >&2 || true
+    FAILED=1
+else
+    printf 'PASS  no fake docker survives the exec timeout\n'
+fi
+
+# ------------------------------------------------------------------ exec SIGTERM cleans up
+fake_docker <<'FAKE'
+#!/usr/bin/env bash
+trap 'kill "$sp" 2>/dev/null; exit 0' TERM
+sleep 999 & sp=$!
+wait "$sp"
+FAKE
+"$OBS" live exec --timeout 60 -- sleep 999 >"$TMP/sigexec.out" 2>"$TMP/sigexec.err" &
+obspid=$!
+sleep 1
+kill -TERM "$obspid" 2>/dev/null || true
+wait "$obspid" 2>/dev/null && sigrc=0 || sigrc=$?
+check "SIGTERM to observe exec exits 130" 130 "$sigrc"
+sleep 0.5
+if pgrep -f "$MARKER" >/dev/null 2>&1; then
+    printf 'FAIL  SIGTERM leaves no exec child\n' >&2
+    pgrep -af "$MARKER" >&2 || true
+    FAILED=1
+else
+    printf 'PASS  SIGTERM leaves no exec child\n'
+fi
+
+# ------------------------------------------------------------------ exec output caps
+fake_docker <<'FAKE'
+#!/usr/bin/env bash
+i=0
+while [ "$i" -lt 20 ]; do printf 'XLINE%02d\n' "$i"; i=$((i + 1)); done
+FAKE
+run_split live exec --max-lines 5 -- echo
+exit_is "exec with a line cap still exits 0" 0 "$RC"
+check "exec line cap keeps 5 lines" 5 "$(printf '%s\n' "$OUT" | grep -c '^XLINE')"
+contains "exec line cap notices on stderr" "observe: truncated (15 lines omitted)" "$ERR"
+absent "exec line cap drops the tail" "XLINE05" "$OUT"
+
+fake_docker <<'FAKE'
+#!/usr/bin/env bash
+printf 'ABCDE\n'
+printf 'FGHIJ\n'
+printf 'KLMNO\n'
+FAKE
+run_split live exec --max-bytes 13 -- echo
+exit_is "exec with a byte cap still exits 0" 0 "$RC"
+contains "exec byte cap keeps the head" "ABCDE" "$OUT"
+contains "exec byte cap keeps the second line" "FGHIJ" "$OUT"
+absent "exec byte cap drops the tail" "KLMNO" "$OUT"
+contains "exec byte cap notices on stderr" "observe: truncated (6 bytes omitted)" "$ERR"
+
+# ------------------------------------------------------------------ exec usage bounds
+run obs live exec --timeout 0 -- true
+exit_is "--timeout 0 is a usage error" 2 "$RC"
+run obs live exec --timeout 601 -- true
+exit_is "--timeout 601 is a usage error" 2 "$RC"
+run obs live exec --timeout abc -- true
+exit_is "a non-numeric --timeout is a usage error" 2 "$RC"
+run obs live exec --timeout 1 --
+exit_is "exec with no command is a usage error" 2 "$RC"
+
+# ------------------------------------------------------------------ stack.sh delegation
+# stack.sh is a script, not a sourceable library: run it from a scratch root that carries copies of
+# the three files it sources plus a fake observe it will exec. No docker, no real stack.
+SROOT="$TMP/stackroot"
+mkdir -p "$SROOT/tools/stack" "$SROOT/tools/observe" "$SROOT/stacks/active/testslice"
+cp "$REAL/stack.sh" "$SROOT/stack.sh"
+cp "$REAL/tools/stack/lib.sh" "$REAL/tools/stack/runtime-trees.sh" "$REAL/tools/stack/readiness.sh" "$SROOT/tools/stack/"
+printf 'COMPOSE_PROFILES=\n' >"$SROOT/stacks/active/testslice/.env"
+cat >"$SROOT/tools/observe/observe" <<'FAKE'
+#!/usr/bin/env bash
+printf 'OBSERVE:%s\n' "$*"
+exit 0
+FAKE
+chmod +x "$SROOT/tools/observe/observe"
+stack() { ( PATH="$BIN:$PATH" bash "$SROOT/stack.sh" "$@" ); }
+
+run stack logs testslice --lines 5
+exit_is "stack.sh logs --lines delegates" 0 "$RC"
+contains "stack.sh logs forwards --what worldserver" "OBSERVE:testslice logs --what worldserver --lines 5" "$OUT"
+
+run stack logs testslice db --no-follow
+exit_is "stack.sh logs db --no-follow delegates" 0 "$RC"
+contains "stack.sh logs forwards --what db" "OBSERVE:testslice logs --what db" "$OUT"
+absent "stack.sh logs drops --no-follow" "--no-follow" "$OUT"
+
+run stack console testslice 'hello world'
+exit_is "stack.sh console with a line delegates" 0 "$RC"
+contains "stack.sh console forwards the line" "OBSERVE:testslice console hello world" "$OUT"
+
+run stack exec testslice echo hi
+exit_is "stack.sh exec without a tty delegates" 0 "$RC"
+contains "stack.sh exec forwards -- and the command" "OBSERVE:testslice exec -- echo hi" "$OUT"
+
+OUT="$(bash "$SROOT/stack.sh" console testslice </dev/null 2>&1)" && RC=0 || RC=$?
+exit_is "stack.sh console with no line and no tty is exit 2" 2 "$RC"
+contains "stack.sh console hints at the observe tool" "tools/observe/observe" "$OUT"
 
 finish "observe selftest"
