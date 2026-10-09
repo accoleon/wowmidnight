@@ -18,8 +18,8 @@ export default cliTool({
   description:
     "The roadmap item index, from the ONE implementation (`tools/roadmap/roadmap`, master " +
     "`roadmap/items.sqlite`, a tool-only SQLite database). Pass the CLI's argv in `args`: " +
-    "`list` (default: open + partial, ranked), `search <regex>`, `ids`, `show <key>`, `add`, " +
-    "`done <key> --evidence …`, `record <key> --<field> …`, `import`, `dump`, `check`, `next-id`, " +
+    "`list` (default: open + partial, by priority), `search <regex>`, `ids`, `show <num>`, `add`, " +
+    "`done <num> --evidence …`, `record <num> --<field> …`, `import`, `dump`, `check`, `next-id`, " +
     "`stats`, `vocab`. `tools/roadmap/roadmap --help` lists every flag (`--json`, `--fields`, " +
     "`--brief`, `--status`, `--all`, `--limit`, …). Exit 1 from `check` is a findings answer, not a " +
     "tool failure. `docs/roadmap-format.md` is the vocabulary contract.",

@@ -1,7 +1,7 @@
 /**
  * `/roadmap` — the project's roadmap master, invoked directly from the composer.
  *
- * `/roadmap` prints the ranked open index; `search <regex>`, `ids`, `show <key>`, `stats`,
+ * `/roadmap` prints the open index by priority; `search <regex>`, `ids`, `show <num>`, `stats`,
  * `check`, `next-id` and `done <key> --evidence "…"` work the same way.
  * `/roadmap 234` reads as `show 234` and `/roadmap --status closed` as `list --status closed`.
  * A pure shell-out to the ONE implementation, `tools/roadmap/roadmap`
@@ -70,10 +70,10 @@ export default function roadmapExtension(pi: ExtensionAPI): void {
 
   pi.registerCommand("roadmap", {
     description:
-      "Query the roadmap master (a tool-only SQLite database): list | search <regex> | ids | show <key> | " +
-      "stats | vocab | check | next-id | dump | add | done <key> | record <key> [--rank N …]",
+      "Query the roadmap master (a tool-only SQLite database): list | search <regex> | ids | show <num> | " +
+      "stats | vocab | check | next-id | dump | add | done <num> | record <num> [--priority N --depends-on N …]",
     handler: async (args, ctx) => {
-      // Bare `/roadmap` is the common case: the ranked open index.
+      // Bare `/roadmap` is the common case: the open index by priority.
       const argv = args.trim() ? args.trim().split(/\s+/) : ["list"];
       // `/roadmap --status closed` means the list; `/roadmap 234` means `show 234`.
       if (argv[0].startsWith("-")) argv.unshift("list");

@@ -11,31 +11,43 @@ the legacy-status mapping, and the gates.
 
 | surface | what it is |
 |---|---|
-| `roadmap/items.sqlite` | **the master** — a tool-only SQLite database (`items` content, `numbers`, `ordering`); the only artifact, and never hand-edited |
+| `roadmap/items.sqlite` | **the master** — a tool-only SQLite database (`items` keyed by `num`, `item_deps`); the only artifact, and never hand-edited |
 | `tools/roadmap/roadmap` | the one implementation every other surface shells out to |
 | `tools/roadmap/roadmap` from Bash | the **model's** path: compact, token-priced (`list` defaults to `--brief`, `show <id>` pulls one record) |
 | `/roadmap` (`.omp/extensions/roadmap.ts`) | the **human's** path: prints the tables into the transcript, and a `context` hook strips them from every provider request (zero model tokens) |
 
 The master is the only artifact and it is **tool-only**: the CLI's `list` / `search` / `show` / `ids` /
 `stats` print the tables on demand, and every change goes through the CLI (`add`, `record`, `done`) —
-nothing hand-edits the database, and each mutation refuses a change that would introduce a finding. The
-database's three tables keep the record's content, its **number** (`numbers`) and its place in a
-region's **order** (`ordering`, `UNIQUE(region, rank)`) apart, so re-ranking touches neither the record
-nor its number and the engine enforces what was once only checked. `roadmap dump` prints the canonical
-JSONL (the pre-migration format, and the git textconv's text); `roadmap import` reads it back (the
-migration and recovery path). The index markdown files were removed 2026-10-04; their hand-written
+nothing hand-edits the database, and each mutation refuses a change that would introduce a finding.
+
+**Schema 2 (2026-10-09, item 401).** `items` has one row per item, keyed by the item number
+(`num INTEGER PRIMARY KEY`), and `priority` (1 = highest .. 5, default 3) is an ordinary attribute that
+many items share. `item_deps(num, depends_on)` is the many-to-many "waits on" relation between items (both
+are foreign keys to `items`, a self-dependency is a `CHECK`, and a cycle is a `check` finding). The region
+is a `CASE` on the lifecycle in the `records` view, never a stored column. Every mutation is a single-row
+upsert. Schema 1 stored the region and a `UNIQUE(region, rank)`. That made ordering part of an item's
+identity: `record <n> --lifecycle delivered` carried the item's open rank into the done region and was
+refused whenever a done row already held that rank (`rank 20 already used in region done`, naming the
+*other* item). The schema-2 migration renumbered the 21 rows that shared a number with another row: the
+row whose legacy key was the bare number kept it, and the others got 402-422 with their legacy labels in
+`aliases`. It also mapped the open region's ranks onto priorities 1-5 in their existing order.
+`roadmap dump` prints the canonical JSONL (sorted by num, and the git textconv's text, which still renders
+a schema-1 blob in its own legacy JSONL); `roadmap import` reads it back (the migration and recovery
+path). The index markdown files were removed 2026-10-04; their hand-written
 intros are archived in `docs/history/roadmap-index-intros-2026-10-04.md`.
 
 ## The record, and where the addressing bites
 
-`roadmap vocab` prints the fields; the ones whose meaning is not self-evident: `key` is the stable slug
-address (`178-2`, `234-first-half`, never reused); `num`/`id`/`qualifier` are the number prose uses, the `#`
-column, and its parenthetical part; `note` prints beside the lifecycle; `rank` orders a region in gaps of
-10; `what` / `delivered` are the open regions' two text cells (on a done row `delivered` is the excerpt);
+`roadmap vocab` prints the fields; the ones whose meaning is not self-evident: `num` is the key and the
+`#` column (`id` is its display string); `qualifier` is a short descriptor; `aliases` (comma-separated)
+are the legacy labels an item answered to under schema 1 (`234-first-half`, `2 / 40`), and they still
+address it (`show 234-first-half`); `priority` orders the open and deferred regions (1 first, then ready
+before waiting, then num); `depends_on` lists the items it waits on; `note` prints beside the lifecycle;
+`what` / `delivered` are the open regions' two text cells (on a done row `delivered` is the excerpt);
 `artifact` is what carries it; `date` is `YYYY-MM-DD` (required on `done`, informational otherwise).
 
-`key` is the address. `id`/`num` are what prose says and **may repeat** across records (the legacy really
-does number two different `178` rows); `roadmap done 178` refuses an ambiguous id and prints the keys.
+`num` is the address and it is unique. A bare number always means that item. An alias is unique too,
+and it can never be another item's number.
 
 ## `pointer` — the frozen archives
 
@@ -74,17 +86,20 @@ three more spellings.
 
 `roadmap vocab` prints the five headers of each region; the printer gives every row exactly five cells (a
 `|` in stored text is escaped, so a printed row can never break the table), `status` = `lifecycle`, then
-`(<note>)`, then ` v` when verified; empty `delivered` / `artifact` / `pointer` print as `—`; regions are
-ordered by `rank` (and `roadmap list` prints the same five columns, ranked).
+`(<note>)`, then ` v` when verified, then ` waits on #N` for each dependency not yet in a terminal
+lifecycle; empty `delivered` / `artifact` / `pointer` print as `—`. `roadmap list` adds a `P` (priority)
+column and orders by priority, ready before waiting, then num; the done region is by num.
 
 ## Reading and mutating
 
 `list`/`search`/`ids`/`show` and their output controls (`--fields`, `--brief`, `--width`/`--full`,
 `--limit`, `--json` compact projection) are the README's. The mutations carry rules worth stating:
-`add` is the **only** create verb (it allocates `key`/`num`/`id` from `next-id` and the region's next
-rank, defaults `pointer` to `—` and `date` to today); `done` requires `--evidence` (a verbatim excerpt)
+`add` is the **only** create verb (it allocates `num` from `next-id`, defaults `priority` to 3,
+`pointer` to `—` and `date` to today; `--depends-on 12,40` sets its dependencies); `done` requires `--evidence` (a verbatim excerpt)
 and a date and removes the row from the open index in the same operation — there is no tombstone and no
-second place to forget; `record` changes only the named fields. All three refuse **before** the master
+second place to forget, and it prints the items it left with no open dependency; `record` changes only
+the named fields (`--priority`, `--depends-on` adds, `--no-depends-on` removes). A lifecycle change never
+needs an ordering flag. `--rank` is refused and the error names `--priority`. All three refuse **before** the master
 is written if the change would introduce new `check` findings. `add --commit` / `done --commit` /
 `record --commit` `git add` exactly `roadmap/` (a pathspec, so a concurrent agent's staged edits can
 never be swept in), and skip the commit while the master has findings.
@@ -92,8 +107,9 @@ never be swept in), and skip the commit while the master has findings.
 ## Checking
 
 `roadmap check` exits `1` on findings, `0` otherwise (`2` usage / master unreadable). Findings: a
-`lifecycle`/`verified` outside the closed set; a duplicate `key`, a non-slug key, a duplicate `rank` within
-a region; a `pointer` not shaped `L<n>` / `D<n>` / `—`, one its archive cannot resolve, or a newline inside
+`lifecycle`/`verified` outside the closed set, or a `priority` outside 1..5; a duplicate `num`; an
+alias that is another item's number or another item's alias; a dependency on a missing item, on itself,
+or in a cycle; a `pointer` not shaped `L<n>` / `D<n>` / `—`, one its archive cannot resolve, or a newline inside
 a field; a terminal record with no `delivered` excerpt, or a bad `date`; an open-side record with no
 `what`. Warnings (non-fatal) name terminal records with no `date` — most imported legacy rows have none.
 

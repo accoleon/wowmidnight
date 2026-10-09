@@ -126,7 +126,7 @@ const routes: Array<[string, string, string]> = [
   ["/roadmap --status closed is list", "--status closed", "list --status closed"],
   ["/roadmap search lfg", "search lfg", "search lfg"],
   ["/roadmap done 234 --evidence x", "done 234 --evidence x", "done 234 --evidence x"],
-  ["/roadmap record 234 --rank 5 passes through (not show)", "record 234 --rank 5", "record 234 --rank 5"],
+  ["/roadmap record 234 --priority 1 passes through (not show)", "record 234 --priority 1", "record 234 --priority 1"],
   ["/roadmap vocab passes through (not show)", "vocab", "vocab"],
   ["/roadmap stats passes through (not show)", "stats", "stats"],
   ["/roadmap add passes through (not show)", "add --what x", "add --what x"],
@@ -203,8 +203,8 @@ check(
 );
 check(
   "record edits named fields",
-  argsOf({ command: "record", key: "234", rank: 5, commit: true }) === "record 234 --rank 5 --commit",
-  argsOf({ command: "record", key: "234", rank: 5, commit: true }),
+  argsOf({ command: "record", key: "234", priority: 2, dependsOn: "12,40", commit: true }) === "record 234 --priority 2 --depends-on 12,40 --commit",
+  argsOf({ command: "record", key: "234", priority: 2, dependsOn: "12,40", commit: true }),
 );
 check("json/root are global", argsOf({ command: "stats", json: true, root: "/x" }) === "stats --json --root /x", argsOf({ command: "stats", json: true, root: "/x" }));
 

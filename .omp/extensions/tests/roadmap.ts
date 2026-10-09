@@ -127,7 +127,7 @@ const routes: Array<[string, string, string]> = [
   ["/roadmap --status closed is list", "--status closed", "list --status closed"],
   ["/roadmap search lfg", "search lfg", "search lfg"],
   ["/roadmap done 234 --evidence x", "done 234 --evidence x", "done 234 --evidence x"],
-  ["/roadmap record 234 --rank 5 passes through (not show)", "record 234 --rank 5", "record 234 --rank 5"],
+  ["/roadmap record 234 --priority 1 passes through (not show)", "record 234 --priority 1", "record 234 --priority 1"],
   ["/roadmap vocab passes through (not show)", "vocab", "vocab"],
   ["/roadmap stats passes through (not show)", "stats", "stats"],
   ["/roadmap add passes through (not show)", "add --what x", "add --what x"],

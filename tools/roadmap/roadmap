@@ -1,36 +1,42 @@
 #!/usr/bin/env python3
 """roadmap - the ONE implementation of this repo's roadmap item rules.
 
-``roadmap/items.sqlite`` is the roadmap's master: a three-table database - ``items`` (the record's
-content), ``numbers`` (the item number) and ``ordering`` (the per-region ``rank``) - so a number and a
-place in the order are not entangled in one line, and the region's order is a query. The CLI prints views
-of the master; the mutations are ``add``, ``done`` and ``record``. ``dump`` prints the canonical JSONL
-(the pre-migration file format) and ``import`` reads it back, so the master stays diffable through
+``roadmap/items.sqlite`` is the roadmap's master: ``items`` keyed by the item number (``num INTEGER
+PRIMARY KEY``) with a ``priority`` attribute (1 = highest .. 5), and ``item_deps`` - the many-to-many
+"waits on" relation between items. The region (open/deferred/done) is a function of the lifecycle and
+is never stored, so a lifecycle change can never collide with the order. The CLI prints views of the
+master; the mutations are ``add``, ``done`` and ``record``, each a single-row write. ``dump`` prints the
+canonical JSONL and ``import`` reads it back, so the master stays diffable through
 ``tools/roadmap/sqlite-textconv`` (the ``diff.sqlite.textconv`` driver ``setup-git`` installs).
 
 Vocabulary (closed sets - see docs/roadmap-format.md):
 
   lifecycle  open | partial | blocked | parked | deferred | delivered | closed | gap
   verified   yes  | no      | n/a
+  priority   1 | 2 | 3 | 4 | 5               (1 = highest; ties ordered by num)
   region     open | deferred | done          (derived from lifecycle, not stored)
 
-The status cell is the lifecycle word, plus `` v`` (ASCII) when verified == "yes".
+The status cell is the lifecycle word, plus `` v`` (ASCII) when verified == "yes", plus
+`` waits on #N`` for each dependency that is not yet delivered/closed/gap.
 
 Commands:
 
-  list      the ranked open items (default: lifecycle open + partial); every cell is capped at
-            --width characters (default 120) so the table stays an index - `show` carries the text
-  search    every record whose key/id/what/delivered/artifact matches a regex, across ALL regions
+  list      the open items by priority (default: lifecycle open + partial); within a priority the
+            ready items precede the waiting ones, then by num; every cell is capped at --width
+            characters (default 120) so the table stays an index - `show` carries the text
+  search    every record whose id/aliases/qualifier/what/delivered/artifact matches a regex, across
+            ALL regions
   show      one record, all fields (or --fields a,b; no cell cap unless --width is given)
-  ids       one line per record: key, id, lifecycle - the cheapest complete index
+  ids       one line per record: num, lifecycle, priority - the cheapest complete index
   add       mint a new item (the one create verb): --num (default next-id), --qualifier, --lifecycle
-            (default open), --verified, --note, --what, --evidence, --artifact, --rank (default region
-            max + 10), --date (default today), --pointer (default —); refuses a record that would
-            introduce new findings
+            (default open), --priority (default 3), --depends-on, --verified, --note, --what,
+            --evidence, --artifact, --date (default today), --pointer (default —); refuses a record
+            that would introduce new findings
   done      mark a record delivered in the master
-  record    update ONE existing record by key/id without hand-editing the master (--lifecycle,
-            --verified, --note/--clear-note, --evidence/--append-evidence/--clear-evidence,
-            --qualifier, --what, --artifact, --pointer, --rank, --date); --commit commits
+  record    update ONE existing record by num/alias without hand-editing the master (--lifecycle,
+            --verified, --priority, --depends-on/--no-depends-on, --note/--clear-note,
+            --evidence/--append-evidence/--clear-evidence, --qualifier, --what, --artifact,
+            --pointer, --date); --commit commits
   import    replace the master from a canonical JSONL stream (migration / recovery)
   dump      the master as canonical JSONL (the pre-migration format; also the git textconv)
   setup-git install the `diff.sqlite.textconv` git driver so the master diffs as JSONL
@@ -40,11 +46,12 @@ Commands:
   vocab     the closed vocabulary (lifecycle/verified enums, record fields, table columns) as data -
             the cheap read that lets docs/roadmap-format.md carry only the rationale
 
-Display. `--fields a,b` projects columns - id, key, status, lifecycle, region, num, rank, verified,
-note, qualifier, what, delivered, artifact, L, date (aliases: `#` = id, `pointer` = L); `--fields all`
-is every column. `--brief` = `--fields id,status,what,L`. `--width N` caps each cell at N characters
-(0 = no cap), `--full` = `--width 0`. `--json` in `list`/`search` defaults to a compact projection
-(key, id, lifecycle, verified, rank, region) with `--fields all` for every record field; `show --json`
+Display. `--fields a,b` projects columns - id, status, lifecycle, region, num, priority, depends_on,
+aliases, verified, note, qualifier, what, delivered, artifact, L, date (aliases: `#` = id, `pointer` =
+L); `--fields all` is every column. `--brief` = `--fields id,status,what,L`. `--width N` caps each cell
+at N characters (0 = no cap), `--full` = `--width 0`. `--json` in `list`/`search` defaults to a compact
+projection (num, lifecycle, verified, priority, depends_on, region) with `--fields all` for every
+record field; `show --json`
 keeps every field. So the cheap reads are `list --brief`, `list --fields id,status,L`, `ids`, and
 `search <re> --brief`, while `show <key> --fields what` is the one-record view.
 
@@ -110,45 +117,53 @@ REGION_COLUMNS = {
 }
 
 REGION_ORDER = {"open": 0, "deferred": 1, "done": 2}
+PRIORITIES = (1, 2, 3, 4, 5)
+DEFAULT_PRIORITY = 3
 
-FIELDS = ("key", "num", "id", "qualifier", "lifecycle", "verified", "note", "rank",
+# The record fields `dump` writes and `import` reads, in order. `id` (the display label, str(num)) and
+# `region` are derived, so neither is stored nor dumped.
+FIELDS = ("num", "qualifier", "aliases", "lifecycle", "verified", "priority", "depends_on", "note",
           "what", "delivered", "artifact", "pointer", "date")
+TEXT_FIELDS = ("qualifier", "aliases", "note", "what", "delivered", "artifact", "pointer")
 
-# The master's schema. The three tables keep the record's content, its number and its region order
-# apart; the `records` view rejoins them, so `load_master` hands every other function the same flat
-# record the JSONL master did and no view changes. The engine enforces what `check` used to only
-# report: a closed `lifecycle`/`verified`, a unique `key`, and a unique `rank` within a region.
+# The master's schema (user 2026-10-09: the item number is the key; priority is an attribute, not an
+# identity; dependencies are a self-referencing relation). One row per item, so every mutation is a
+# single-row write; `region` is a CASE in the view, never a stored column a lifecycle change must
+# keep in step; `item_deps` is many-to-many, so an item may wait on several others.
+SCHEMA_VERSION = 2
 SCHEMA_STATEMENTS = (
-    "PRAGMA user_version = 1",
+    f"PRAGMA user_version = {SCHEMA_VERSION}",
     "DROP VIEW IF EXISTS records",
+    "DROP TABLE IF EXISTS item_deps",
     "DROP TABLE IF EXISTS ordering",
     "DROP TABLE IF EXISTS numbers",
     "DROP TABLE IF EXISTS items",
     "CREATE TABLE items ("
-    " key TEXT PRIMARY KEY,"
-    " id TEXT NOT NULL,"
+    " num INTEGER PRIMARY KEY CHECK (num > 0),"
     " qualifier TEXT NOT NULL DEFAULT '',"
+    " aliases TEXT NOT NULL DEFAULT '',"
     " lifecycle TEXT NOT NULL CHECK (lifecycle IN"
     " ('open','partial','blocked','parked','deferred','delivered','closed','gap')),"
     " verified TEXT NOT NULL CHECK (verified IN ('yes','no','n/a')),"
+    " priority INTEGER NOT NULL DEFAULT 3 CHECK (priority BETWEEN 1 AND 5),"
     " note TEXT NOT NULL DEFAULT '',"
     " what TEXT NOT NULL DEFAULT '',"
     " delivered TEXT NOT NULL DEFAULT '',"
     " artifact TEXT NOT NULL DEFAULT '',"
     " pointer TEXT NOT NULL DEFAULT '',"
     " date TEXT)",
-    "CREATE TABLE numbers ("
-    " key TEXT PRIMARY KEY REFERENCES items(key) ON DELETE CASCADE,"
-    " num INTEGER)",
-    "CREATE TABLE ordering ("
-    " key TEXT PRIMARY KEY REFERENCES items(key) ON DELETE CASCADE,"
-    " region TEXT NOT NULL CHECK (region IN ('open','deferred','done')),"
-    " rank INTEGER NOT NULL,"
-    " UNIQUE (region, rank))",
+    "CREATE TABLE item_deps ("
+    " num INTEGER NOT NULL REFERENCES items(num) ON DELETE CASCADE,"
+    " depends_on INTEGER NOT NULL REFERENCES items(num) ON DELETE RESTRICT,"
+    " PRIMARY KEY (num, depends_on),"
+    " CHECK (num <> depends_on))",
+    "CREATE INDEX item_deps_depends_on ON item_deps(depends_on)",
     "CREATE VIEW records AS"
-    " SELECT i.key, n.num, i.id, i.qualifier, i.lifecycle, i.verified, i.note,"
-    " o.rank, o.region, i.what, i.delivered, i.artifact, i.pointer, i.date"
-    " FROM items i JOIN numbers n ON n.key = i.key JOIN ordering o ON o.key = i.key",
+    " SELECT i.*, CASE"
+    " WHEN i.lifecycle = 'deferred' THEN 'deferred'"
+    " WHEN i.lifecycle IN ('open','partial','blocked','parked') THEN 'open'"
+    " ELSE 'done' END AS region"
+    " FROM items i",
 )
 
 EXIT_OK, EXIT_FINDINGS, EXIT_USAGE = 0, 1, 2
@@ -198,11 +213,46 @@ def status_cell(rec):
         cell += f" ({rec['note']})"
     if rec["verified"] == "yes":
         cell += " v"
+    waits = rec.get("_waits") or []
+    if waits and region_of(rec) != "done":
+        cell += " waits on " + ", ".join(f"#{n}" for n in waits)
     return cell
 
 
-def key_of(rec):
-    return rec.get("key") or slugify(rec["id"])
+def alias_list(rec):
+    """`aliases` -> its labels: the legacy keys/ids an item was addressed by before `num` became the
+    key (comma-separated, so a label like `2 / 40` survives)."""
+    return [a.strip() for a in str(rec.get("aliases") or "").split(",") if a.strip()]
+
+
+def parse_nums(spec, flag):
+    """`12,40` / `#12 #40` -> [12, 40]; anything else is a usage error naming `flag`."""
+    out = []
+    for tok in re.split(r"[,\s]+", str(spec or "").strip()):
+        tok = tok.lstrip("#")
+        if not tok:
+            continue
+        if not tok.isdigit() or int(tok) <= 0:
+            raise UsageError(f"{flag}: {tok!r} is not an item number")
+        if int(tok) not in out:
+            out.append(int(tok))
+    return out
+
+
+def annotate(records):
+    """Fill the derived fields every view reads: `id` (str(num)), `_waits` (the dependencies not yet
+    in a terminal lifecycle) and `_blocks` (the items that wait on this one)."""
+    by_num = {r["num"]: r for r in records}
+    for r in records:
+        r["id"] = str(r["num"])
+        r["_waits"] = [d for d in r.get("depends_on") or []
+                       if d not in by_num or by_num[d]["lifecycle"] not in TERMINAL_LIFECYCLES]
+        r["_blocks"] = []
+    for r in records:
+        for d in r.get("depends_on") or []:
+            if d in by_num:
+                by_num[d]["_blocks"].append(r["num"])
+    return records
 
 
 def slugify(text):
@@ -221,12 +271,13 @@ def slugify(text):
 # separate table artifact: the master is the only artifact.
 COLUMNS = {
     "id":        ("#", lambda r: r["id"]),
-    "key":       ("key", lambda r: key_of(r)),
     "status":    ("status", lambda r: status_cell(r)),
     "lifecycle": ("lifecycle", lambda r: r["lifecycle"]),
     "region":    ("region", lambda r: region_of(r)),
     "num":       ("num", lambda r: r["num"]),
-    "rank":      ("rank", lambda r: r["rank"]),
+    "priority":  ("P", lambda r: r["priority"]),
+    "depends_on": ("waits on", lambda r: list(r.get("depends_on") or [])),
+    "aliases":   ("aliases", lambda r: r.get("aliases") or ""),
     "verified":  ("verified", lambda r: r["verified"]),
     "note":      ("note", lambda r: r["note"]),
     "qualifier": ("qualifier", lambda r: r["qualifier"]),
@@ -236,12 +287,12 @@ COLUMNS = {
     "L":         ("L", lambda r: r["pointer"]),
     "date":      ("date", lambda r: r["date"]),
 }
-COLUMN_ALIASES = {"#": "id", "pointer": "L", "ptr": "L"}
-DEFAULT_COLUMNS = ("id", "status", "what", "delivered", "L")
-BRIEF_COLUMNS = ("id", "status", "what", "L")
+COLUMN_ALIASES = {"#": "id", "pointer": "L", "ptr": "L", "P": "priority", "deps": "depends_on"}
+DEFAULT_COLUMNS = ("id", "priority", "status", "what", "delivered", "L")
+BRIEF_COLUMNS = ("id", "priority", "status", "what", "L")
 DEFAULT_WIDTH = 120
-JSON_DEFAULT_COLUMNS = ("key", "id", "lifecycle", "verified", "rank", "region")
-SEARCH_FIELDS = ("key", "id", "what", "delivered", "artifact")
+JSON_DEFAULT_COLUMNS = ("num", "lifecycle", "verified", "priority", "depends_on", "region")
+SEARCH_FIELDS = ("id", "aliases", "qualifier", "what", "delivered", "artifact")
 # What a `pointer` addresses: `L<n>` = line n of the open index's archive, `D<n>` = line n of the
 # delivered index's archive. Both are the pre-master markdown, frozen at the seed.
 ARCHIVE_REL = {
@@ -275,6 +326,8 @@ def parse_columns(spec, default):
 
 def cell_text(rec, name, width):
     val = COLUMNS[name][1](rec)
+    if isinstance(val, list):
+        val = ", ".join(f"#{v}" for v in val)
     if val is None or (isinstance(val, str) and not val.strip()):
         return "—"
     text = str(val)
@@ -316,12 +369,14 @@ def emit_table(recs, args, label, default=DEFAULT_COLUMNS):
         say(line)
 
 
-def json_all(rec, with_key=False):
-    """The record shape `--json` has always printed (every field), not a projection."""
-    out = {k: rec.get(k) for k in FIELDS}
+def json_all(rec):
+    """Every stored field plus the derived ones (`id`, `region`, `waits_on`, `blocks`) - not a
+    projection."""
+    out = {"id": rec["id"]}
+    out.update({k: rec.get(k) for k in FIELDS})
     out["region"] = region_of(rec)
-    if with_key:
-        out["key"] = key_of(rec)
+    out["waits_on"] = list(rec.get("_waits") or [])
+    out["blocks"] = list(rec.get("_blocks") or [])
     return out
 
 
@@ -358,34 +413,29 @@ def connect_db(path):
 
 
 def canonical_records(records):
-    """The one normalization both the database writer and `dump` use: keys assigned, rows sorted by
-    (region, rank, num) exactly as the JSONL master was."""
-    recs = sorted(records, key=lambda r: (REGION_ORDER[region_of(r)], r["rank"],
-                                             r["num"] if r["num"] is not None else 0))
-    used = {r["key"] for r in recs if r.get("key")}
-    for rec in recs:
-        if not rec.get("key"):
-            base = slugify(rec["id"])
-            key, n = base, 1
-            while key in used:
-                n += 1
-                key = f"{base}-{n}"
-            rec["key"] = key
-            used.add(key)
-    return recs
+    """The one normalization both the database writer and `dump` use: every stored field present,
+    rows sorted by num - the key, so a dump's line order never moves when a priority or lifecycle
+    changes and the git diff of a mutation is that one line."""
+    for rec in records:
+        for f in FIELDS:
+            if f not in rec or rec[f] is None:
+                rec[f] = (DEFAULT_PRIORITY if f == "priority" else [] if f == "depends_on"
+                          else None if f in ("num", "date") else "")
+    return sorted(records, key=lambda r: r["num"] if isinstance(r["num"], int) else 0)
 
 
 def jsonl_text(records):
-    """The canonical JSONL: one record per line in `FIELDS` order - byte-for-byte the format the master
-    used before the SQLite migration, so `dump` is the round trip and the git textconv."""
+    """The canonical JSONL: one record per line in `FIELDS` order, sorted by num - `dump`'s output and
+    the git textconv."""
     lines = [json.dumps({k: rec.get(k) for k in FIELDS}, ensure_ascii=False, sort_keys=False)
              for rec in canonical_records(records)]
     return ("\n".join(lines) + "\n") if lines else ""
 
 
 def parse_jsonl(text, where=MASTER_REL):
-    """JSONL -> records, the reader `import` and the (removed) JSONL master shared: one record per
-    non-empty line, every field defaulted."""
+    """JSONL -> records, the reader `import` uses: one record per non-empty line, every field
+    defaulted. A field outside `FIELDS` (the schema-1 `key`/`id`/`rank`) is a usage error, so a stale
+    stream is refused instead of silently losing its ordering."""
     records = []
     for n, line in enumerate(text.splitlines(), 1):
         line = line.strip()
@@ -395,66 +445,67 @@ def parse_jsonl(text, where=MASTER_REL):
             rec = json.loads(line)
         except json.JSONDecodeError as exc:
             raise UsageError(f"{where}:{n}: not JSON ({exc})")
-        for f in FIELDS:
-            rec.setdefault(f, "" if f not in ("num", "rank", "date") else None)
-        if not rec.get("key"):
-            rec["key"] = slugify(rec["id"])
+        extra = sorted(set(rec) - set(FIELDS))
+        if extra:
+            raise UsageError(f"{where}:{n}: unknown field(s) {', '.join(extra)} "
+                             f"(schema {SCHEMA_VERSION} fields: {', '.join(FIELDS)})")
         records.append(rec)
-    return records
+    return canonical_records(records)
 
 
-def insert_records(con, recs):
-    """One transaction's worth of row inserts - the whole master is rewritten on every save (291 rows,
-    sub-millisecond), so a mutation can never leave the three tables disagreeing."""
-    for rec in recs:
-        con.execute(
-            "INSERT INTO items (key,id,qualifier,lifecycle,verified,note,what,delivered,artifact,pointer,date)"
-            " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-            (rec["key"], rec["id"], rec.get("qualifier") or "", rec["lifecycle"], rec["verified"],
-             rec.get("note") or "", rec.get("what") or "", rec.get("delivered") or "",
-             rec.get("artifact") or "", rec.get("pointer") or "", rec.get("date")))
-        con.execute("INSERT INTO numbers (key,num) VALUES (?,?)", (rec["key"], rec.get("num")))
-        con.execute("INSERT INTO ordering (key,region,rank) VALUES (?,?,?)",
-                    (rec["key"], region_of(rec), int(rec["rank"])))
+def write_item(con, rec):
+    """Upsert ONE item row and replace its `item_deps` rows. An upsert, never REPLACE: REPLACE deletes
+    the row first, which would cascade away this item's dependencies and trip the RESTRICT on the items
+    that wait on it."""
+    con.execute(
+        "INSERT INTO items (num,qualifier,aliases,lifecycle,verified,priority,note,what,delivered,"
+        "artifact,pointer,date) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)"
+        " ON CONFLICT(num) DO UPDATE SET qualifier=excluded.qualifier, aliases=excluded.aliases,"
+        " lifecycle=excluded.lifecycle, verified=excluded.verified, priority=excluded.priority,"
+        " note=excluded.note, what=excluded.what, delivered=excluded.delivered,"
+        " artifact=excluded.artifact, pointer=excluded.pointer, date=excluded.date",
+        (rec["num"], rec.get("qualifier") or "", rec.get("aliases") or "", rec["lifecycle"],
+         rec["verified"], rec.get("priority") or DEFAULT_PRIORITY, rec.get("note") or "",
+         rec.get("what") or "", rec.get("delivered") or "", rec.get("artifact") or "",
+         rec.get("pointer") or "", rec.get("date")))
+    con.execute("DELETE FROM item_deps WHERE num = ?", (rec["num"],))
+    con.executemany("INSERT INTO item_deps (num, depends_on) VALUES (?, ?)",
+                    [(rec["num"], d) for d in rec.get("depends_on") or []])
 
 
 def load_master(root):
-    """The master's records as the flat dict every view prints. `_region` is the denormalized
-    `ordering.region`, carried only for `check` to compare against the lifecycle."""
+    """The master's records as the flat dict every view prints, with the derived fields filled
+    (`annotate`)."""
     con = connect_db(db_path(root))
     try:
         version = con.execute("PRAGMA user_version").fetchone()[0]
-        if version != 1:
-            die_usage(f"{MASTER_REL}: schema version {version}, expected 1 "
+        if version != SCHEMA_VERSION:
+            die_usage(f"{MASTER_REL}: schema version {version}, expected {SCHEMA_VERSION} "
                       f"(rebuild it with `roadmap import <file>`)")
-        rows = con.execute(
-            "SELECT i.key, n.num, i.id, i.qualifier, i.lifecycle, i.verified, i.note,"
-            " o.rank, o.region AS _region, i.what, i.delivered, i.artifact, i.pointer, i.date"
-            " FROM items i JOIN numbers n ON n.key = i.key JOIN ordering o ON o.key = i.key").fetchall()
+        rows = con.execute("SELECT * FROM items").fetchall()
+        deps = con.execute("SELECT num, depends_on FROM item_deps ORDER BY num, depends_on").fetchall()
     except sqlite3.DatabaseError as exc:
         die_usage(f"{MASTER_REL}: not a readable roadmap database ({exc})")
     finally:
         con.close()
-    records = []
-    for row in rows:
-        rec = dict(row)
-        for f in FIELDS:
-            rec.setdefault(f, "" if f not in ("num", "rank", "date") else None)
-        records.append(rec)
-    return records
+    records = [dict(row) for row in rows]
+    by_num = {r["num"]: r for r in records}
+    for r in records:
+        r["depends_on"] = []
+    for num, dep in deps:
+        by_num[num]["depends_on"].append(dep)
+    return annotate(canonical_records(records))
 
 
-def save_master(root, records):
-    """Rewrite the three tables from `records` in one transaction. Constraint violations (a duplicate
-    key or a rank already used in a region) surface as a usage error, never a half-written master."""
-    recs = canonical_records(records)
+def save_master(root, recs):
+    """Write the given records - only the ones a mutation touched - in one transaction. A constraint
+    violation (a dependency on a missing item, a priority out of range) surfaces as a usage error and
+    rolls the whole write back."""
     con = connect_db(db_path(root))
     try:
         with con:
-            con.execute("DELETE FROM ordering")
-            con.execute("DELETE FROM numbers")
-            con.execute("DELETE FROM items")
-            insert_records(con, recs)
+            for rec in recs:
+                write_item(con, rec)
     except sqlite3.IntegrityError as exc:
         raise UsageError(f"refusing an inconsistent master: {exc}")
     finally:
@@ -463,17 +514,22 @@ def save_master(root, records):
 
 
 def create_master(root, records):
-    """`import`: rebuild the database from scratch (the schema drops and recreates every table)."""
+    """`import`: rebuild the database from scratch (the schema drops and recreates every table). Items
+    go in before any dependency row, so the foreign keys never see a forward reference."""
     recs = canonical_records(records)
     path = master_path(root)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     con = sqlite3.connect(path)
     con.execute("PRAGMA journal_mode = DELETE")
+    con.execute("PRAGMA foreign_keys = ON")
     try:
         with con:
             for stmt in SCHEMA_STATEMENTS:
                 con.execute(stmt)
-            insert_records(con, recs)
+            for rec in recs:
+                write_item(con, dict(rec, depends_on=[]))
+            con.executemany("INSERT INTO item_deps (num, depends_on) VALUES (?, ?)",
+                            [(r["num"], d) for r in recs for d in r.get("depends_on") or []])
         con.execute("VACUUM")
     except sqlite3.DatabaseError as exc:
         raise UsageError(f"cannot write {MASTER_REL}: {exc}")
@@ -482,20 +538,24 @@ def create_master(root, records):
     return path
 
 
-def db_region_findings(root):
-    """A hand-edited `ordering.region` that disagrees with its item's lifecycle: unreachable through
-    the CLI (every save recomputes it), so it is a check-time warning about the database itself."""
-    con = connect_db(db_path(root))
+def dump_legacy(path):
+    """The schema-1 master (items/numbers/ordering, before 2026-10-09) as its own JSONL, so the git
+    textconv still renders a historical blob. None when `path` is not a schema-1 database."""
+    con = connect_db(path)
     try:
-        rows = con.execute("SELECT o.key, o.region, i.lifecycle"
-                           " FROM ordering o JOIN items i ON i.key = o.key").fetchall()
-    except sqlite3.DatabaseError as exc:
-        die_usage(f"{MASTER_REL}: {exc}")
+        if con.execute("PRAGMA user_version").fetchone()[0] != 1:
+            return None
+        rows = con.execute(
+            "SELECT i.key, n.num, i.id, i.qualifier, i.lifecycle, i.verified, i.note, o.rank,"
+            " i.what, i.delivered, i.artifact, i.pointer, i.date"
+            " FROM items i JOIN numbers n ON n.key = i.key JOIN ordering o ON o.key = i.key"
+            " ORDER BY CASE o.region WHEN 'open' THEN 0 WHEN 'deferred' THEN 1 ELSE 2 END,"
+            " o.rank, n.num").fetchall()
+    except sqlite3.DatabaseError:
+        return None
     finally:
         con.close()
-    return [f"key {key}: stored region {reg!r} disagrees with lifecycle {lc!r}"
-            for key, reg, lc in rows
-            if lc in LIFECYCLES and reg != region_of({"lifecycle": lc})]
+    return "".join(json.dumps(dict(r), ensure_ascii=False) + "\n" for r in rows)
 
 
 # ---------------------------------------------------------------- cells
@@ -551,7 +611,10 @@ def pointer_numbers(rec):
     numbers = set()
     if isinstance(rec.get("num"), int):
         numbers.add(rec["num"])
-    numbers |= {int(n) for n in re.findall(r"\d+", str(rec.get("id") or "").split("(")[0])}
+    # A renumbered item's archive line names its legacy number: the aliases carry it (`2 / 40`, `49-2`;
+    # a digit run after a hyphen is a slug suffix, not a number).
+    for alias in alias_list(rec):
+        numbers |= {int(n) for n in re.findall(r"(?<![-\d])\d+", alias.split("(")[0])}
     return numbers
 
 
@@ -589,31 +652,42 @@ def check_records(records, archives=None):
     """Return (findings, warnings); findings fail `check`, warnings do not."""
     findings, warnings = [], []
     archives = archives or {}
-    seen_key = {}
-    seen_rank = {}
+    nums = [r.get("num") for r in records]
+    known = {n for n in nums if isinstance(n, int)}
+    seen_num = set()
+    seen_alias = {}
     for rec in records:
-        label = rec.get("id") or "<no id>"
+        num = rec.get("num")
+        label = str(num)
+        if isinstance(num, bool) or not isinstance(num, int) or num <= 0:
+            findings.append(f"record with num {num!r}: num must be a positive integer")
+            continue
+        if num in seen_num:
+            findings.append(f"duplicate num {num}")
+        seen_num.add(num)
         lc = rec.get("lifecycle")
         if lc not in LIFECYCLES:
             findings.append(f"item {label}: lifecycle {lc!r} not in {LIFECYCLES}")
             continue
         if rec.get("verified") not in VERIFIED:
             findings.append(f"item {label}: verified {rec.get('verified')!r} not in {VERIFIED}")
-        reg = region_of(rec)
-        if not str(rec.get("id", "")).strip():
-            findings.append("record with no id")
-        k = key_of(rec)
-        if k in seen_key:
-            findings.append(f"duplicate key {k!r} (also at {seen_key[k]})")
-        seen_key[k] = label
-        if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", k):
-            findings.append(f"item {label}: key {k!r} is not a kebab slug")
-        rk = (reg, rec.get("rank"))
-        if rk in seen_rank:
-            findings.append(f"item {label}: rank {rec.get('rank')!r} already used in region {reg}")
-        seen_rank[rk] = True
-        if not isinstance(rec.get("rank"), int):
-            findings.append(f"item {label}: rank must be an integer")
+        if rec.get("priority") not in PRIORITIES or isinstance(rec.get("priority"), bool):
+            findings.append(f"item {label}: priority {rec.get('priority')!r} not in 1..5")
+        for alias in alias_list(rec):
+            if alias.isdigit() and int(alias) in known:
+                findings.append(f"item {label}: alias {alias!r} is another item's number")
+            elif alias in seen_alias and seen_alias[alias] != num:
+                findings.append(f"item {label}: alias {alias!r} is also an alias of {seen_alias[alias]}")
+            seen_alias.setdefault(alias, num)
+        deps = rec.get("depends_on") or []
+        if not isinstance(deps, list) or not all(isinstance(d, int) and not isinstance(d, bool) for d in deps):
+            findings.append(f"item {label}: depends_on must be a list of item numbers")
+            deps = []
+        for d in deps:
+            if d == num:
+                findings.append(f"item {label}: depends on itself")
+            elif d not in known:
+                findings.append(f"item {label}: depends on #{d}, which does not exist")
         ptr = str(rec.get("pointer") or "—")
         if ptr not in ("—", "-", ""):
             pm = re.fullmatch(r"([LD])(\d+)", ptr)
@@ -639,37 +713,84 @@ def check_records(records, archives=None):
         else:
             if not str(rec.get("what", "")).strip():
                 findings.append(f"item {label}: lifecycle {lc} requires `what` (what is left)")
-        if rec.get("num") is not None and not isinstance(rec.get("num"), int):
-            findings.append(f"item {label}: num must be an integer or null")
+    findings += [f"dependency cycle: {' -> '.join(f'#{n}' for n in cyc)}"
+                 for cyc in dependency_cycles(records)]
     return findings, warnings
+
+
+def dependency_cycles(records):
+    """Each cycle in the waits-on graph once, as [a, b, …, a] - an item that (transitively) waits on
+    itself can never become ready."""
+    graph = {r["num"]: [d for d in r.get("depends_on") or [] if isinstance(d, int)]
+             for r in records if isinstance(r.get("num"), int)}
+    state, cycles = {}, []   # state: 1 = on the current path, 2 = finished
+
+    def visit(n, path):
+        state[n] = 1
+        path.append(n)
+        for d in graph.get(n, ()):
+            if state.get(d) == 1:
+                cycles.append(path[path.index(d):] + [d])
+            elif d in graph and d not in state:
+                visit(d, path)
+        path.pop()
+        state[n] = 2
+
+    for n in sorted(graph):
+        if n not in state:
+            visit(n, [])
+    return cycles
 
 
 # ---------------------------------------------------------------- commands
 
 def match_records(records, want):
-    """Address a record by its unique key, or by its display id / number (which may be ambiguous)."""
+    """Address a record by its number (`401`, `#401`) - the key - or by one of its legacy aliases
+    (`234-first-half`, `2 / 40`), which `check` keeps unique."""
     want = want.strip()
-    by_key = [r for r in records if key_of(r) == want]
-    if by_key:
-        return by_key
+    bare = want.lstrip("#")
+    if bare.isdigit():
+        by_num = [r for r in records if r["num"] == int(bare)]
+        if by_num:
+            return by_num
     return [r for r in records
-            if r["id"].strip() == want or slugify(r["id"]) == slugify(want) or str(r.get("num")) == want]
+            if any(a == want or slugify(a) == slugify(want) for a in alias_list(r))]
+
+
+def resolve_one(records, want):
+    hits = match_records(records, want)
+    if not hits:
+        die_usage(f"no item matches {want!r}")
+    if len(hits) > 1:
+        die_usage(f"{want!r} matches {len(hits)} items ({', '.join(h['id'] for h in hits)}); "
+                  f"use the number")
+    return hits[0]
 
 
 def cmd_list(args):
     records = load_master(_root)
     recs = select_records(records, args)
     if args.json:
-        emit_json(recs, args, JSON_DEFAULT_COLUMNS, lambda r: json_all(r, with_key=True))
+        emit_json(recs, args, JSON_DEFAULT_COLUMNS, json_all)
         return EXIT_OK
     if not recs:
         say("(no items)")
         return EXIT_OK
     emit_table(recs, args,
-               f"{len(recs)} open item(s), ranked (lifecycle: open + partial unless overridden)")
+               f"{len(recs)} open item(s) by priority, ready before waiting "
+               f"(lifecycle: open + partial unless overridden)")
     say("")
     say("detail: `roadmap show <#>`   ·   vocabulary: docs/roadmap-format.md")
     return EXIT_OK
+
+
+def sort_key(r):
+    """region, then priority (1 first), then ready before waiting, then num. A done item's priority
+    no longer orders anything, so the done region is simply by num."""
+    reg = region_of(r)
+    if reg == "done":
+        return (REGION_ORDER[reg], 0, 0, r["num"])
+    return (REGION_ORDER[reg], r["priority"], 1 if r.get("_waits") else 0, r["num"])
 
 
 def select_records(records, args, default=("open", "partial")):
@@ -687,7 +808,7 @@ def select_records(records, args, default=("open", "partial")):
     part = getattr(args, "part", None)
     if part and part != "all":
         recs = [r for r in recs if region_of(r) == part]
-    recs.sort(key=lambda r: (REGION_ORDER[region_of(r)], r["rank"]))
+    recs.sort(key=sort_key)
     limit = getattr(args, "limit", None)
     if limit is not None:
         if limit < 0:
@@ -697,7 +818,7 @@ def select_records(records, args, default=("open", "partial")):
 
 
 def cmd_search(args):
-    """Every record whose key/id/what/delivered/artifact matches - ALL regions, so a delivered item is
+    """Every record whose id/aliases/qualifier/what/delivered/artifact matches - ALL regions, so a delivered item is
     findable too. The alternative this replaces was dumping the table, or grepping items.jsonl (whose
     every hit is a whole record, mean 419 B, up to 3.7 KB)."""
     records = load_master(_root)
@@ -708,7 +829,7 @@ def cmd_search(args):
     recs = select_records(records, args, default=tuple(LIFECYCLES))
     hits = [r for r in recs if any(rx.search(str(r.get(f) or "")) for f in SEARCH_FIELDS)]
     if args.json:
-        emit_json(hits, args, JSON_DEFAULT_COLUMNS, lambda r: json_all(r, with_key=True))
+        emit_json(hits, args, JSON_DEFAULT_COLUMNS, json_all)
         return EXIT_OK
     label = f"{len(hits)} match(es) for /{args.pattern}/"
     if not hits:
@@ -720,15 +841,15 @@ def cmd_search(args):
 
 
 def cmd_ids(args):
-    """key, id, lifecycle - one line per record (the cheapest complete index)."""
+    """num, lifecycle, priority - one line per record (the cheapest complete index)."""
     records = load_master(_root)
     recs = select_records(records, args, default=tuple(LIFECYCLES))
     if args.json:
-        print(json.dumps([{"key": key_of(r), "id": r["id"], "lifecycle": r["lifecycle"],
-                           "verified": r["verified"]} for r in recs], ensure_ascii=False, indent=2))
+        print(json.dumps([{"num": r["num"], "lifecycle": r["lifecycle"], "verified": r["verified"],
+                           "priority": r["priority"]} for r in recs], ensure_ascii=False, indent=2))
         return EXIT_OK
     for r in recs:
-        say(f"{key_of(r)}\t{r['id']}\t{r['lifecycle']}")
+        say(f"{r['num']}\t{r['lifecycle']}\tP{r['priority']}")
     return EXIT_OK
 
 
@@ -745,16 +866,25 @@ def cmd_show(args):
     projected = parse_columns(spec, ()) if spec and spec != "all" else None
     width = resolve_width(args, default=0)  # `show` is the detail view: no cap unless asked
     for r in hits:
-        say(f"# {r['id']}  (key {key_of(r)})  [{r['lifecycle']}{' verified' if r['verified'] == 'yes' else ''}]"
-            f"  region={region_of(r)}  rank={r['rank']}")
+        say(f"# {r['id']}  [{r['lifecycle']}{' verified' if r['verified'] == 'yes' else ''}]"
+            f"  region={region_of(r)}  priority={r['priority']}")
         if projected:
             for c in projected:
                 say(f"  {COLUMNS[c][0]:<9} : {cell_text(r, c, width)}")
         else:
             if r.get("qualifier"):
                 say(f"  qualifier : {r['qualifier']}")
+            if r.get("aliases"):
+                say(f"  aliases   : {r['aliases']}")
             if r.get("date"):
                 say(f"  date      : {r['date']}")
+            if r.get("depends_on"):
+                by_num = {x["num"]: x for x in records}
+                say("  waits on  : " + ", ".join(
+                    f"#{d} ({by_num[d]['lifecycle'] if d in by_num else 'missing'})"
+                    for d in r["depends_on"]))
+            if r.get("_blocks"):
+                say("  blocks    : " + ", ".join(f"#{n}" for n in r["_blocks"]))
             say(f"  what      : {r['what']}")
             say(f"  delivered : {r['delivered']}")
             say(f"  artifact  : {r['artifact']}")
@@ -768,21 +898,12 @@ def cmd_done(args):
     if not args.evidence or not args.evidence.strip():
         die_usage("done requires --evidence (the verbatim excerpt of what shipped)")
     records = load_master(_root)
-    want = args.key.strip()
-    hits = match_records(records, want)
-    if not hits:
-        die_usage(f"no item matches {want!r}")
-    if len(hits) > 1:
-        die_usage(f"{want!r} matches {len(hits)} items "
-                  f"({', '.join(h['id'] for h in hits)}); use the unique key "
-                  f"({', '.join(key_of(h) for h in hits)})")
-    rec = hits[0]
+    rec = resolve_one(records, args.key)
     if rec["lifecycle"] in TERMINAL_LIFECYCLES:
         die_usage(f"{rec['id']} is already {rec['lifecycle']}; nothing to do")
     when = args.date or _date.today().isoformat()
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", when):
         die_usage("--date must be YYYY-MM-DD")
-    done_ranks = [r["rank"] for r in records if region_of(r) == "done" and isinstance(r["rank"], int)]
     rec["lifecycle"] = "delivered"
     rec["verified"] = args.verified if args.verified else "n/a"
     rec["delivered"] = args.evidence.strip()
@@ -790,11 +911,16 @@ def cmd_done(args):
     if args.pointer:
         rec["pointer"] = args.pointer
     rec["date"] = when
-    rec["rank"] = (max(done_ranks) + 10) if done_ranks else 10
     if args.note:
         rec["note"] = args.note
-    save_master(_root, records)
+    save_master(_root, [rec])
+    annotate(records)
     say(f"done: {rec['id']} -> delivered ({when}); master written to {MASTER_REL}")
+    if rec["_blocks"]:
+        ready = [n for n in rec["_blocks"]
+                 if not next(r for r in records if r["num"] == n)["_waits"]]
+        if ready:
+            say("now ready (no open dependency left): " + ", ".join(f"#{n}" for n in ready))
     findings, _warnings = check_records(records)
     commit = None
     if args.commit:
@@ -806,7 +932,7 @@ def cmd_done(args):
                 f"roadmap: item {rec['id']} -> done ({one_line(args.note or rec['delivered'])})")
             say(commit)
     if args.json:
-        print(json.dumps({"ok": not findings, "item": json_all(rec), "key": key_of(rec),
+        print(json.dumps({"ok": not findings, "item": json_all(rec), "num": rec["num"],
                           "region": region_of(rec), "date": rec["date"], "commit": commit,
                           "findings": findings}, ensure_ascii=False, indent=2))
     if findings:
@@ -875,15 +1001,7 @@ def cmd_record(args):
     empty string clears a text field. `--commit` stages exactly roadmap/.
     """
     records = load_master(_root)
-    want = args.key.strip()
-    hits = match_records(records, want)
-    if not hits:
-        die_usage(f"no item matches {want!r}")
-    if len(hits) > 1:
-        die_usage(f"{want!r} matches {len(hits)} items "
-                  f"({', '.join(h['id'] for h in hits)}); use the unique key "
-                  f"({', '.join(key_of(h) for h in hits)})")
-    rec = hits[0]
+    rec = resolve_one(records, args.key)
     if args.note is not None and args.clear_note:
         die_usage("--note and --clear-note are mutually exclusive")
     given_evidence = [x for x in (args.evidence, args.append_evidence) if x is not None]
@@ -911,14 +1029,19 @@ def cmd_record(args):
         extra = args.append_evidence.strip()
         old = str(rec.get("delivered") or "").strip()
         edits["delivered"] = f"{old}; {extra}" if (old and extra) else (old or extra)
-    for field in ("qualifier", "what", "artifact", "pointer", "date", "rank"):
+    for field in ("qualifier", "aliases", "what", "artifact", "pointer", "date", "priority"):
         val = getattr(args, field)
         if val is None:
             continue
         edits[field] = val.strip() if isinstance(val, str) else val
+    if args.depends_on is not None or args.no_depends_on is not None:
+        add = parse_nums(args.depends_on, "--depends-on")
+        drop = parse_nums(args.no_depends_on, "--no-depends-on")
+        deps = [d for d in rec.get("depends_on") or [] if d not in drop]
+        edits["depends_on"] = deps + [d for d in add if d not in deps and d not in drop]
     if not edits:
         die_usage("record needs at least one field flag "
-                  "(--lifecycle, --verified, --note, --evidence, …); see --help")
+                  "(--lifecycle, --priority, --depends-on, --note, --evidence, …); see --help")
     for field, val in edits.items():
         if isinstance(val, str) and "\n" in val:
             die_usage(f"--{field} must be a single line")
@@ -945,12 +1068,13 @@ def cmd_record(args):
         usage_line, tag = usage_delta_segment(rec["id"])   # fail-soft: None unless a start mark exists
         if usage_line:
             rec["delivered"] = with_usage_segment(rec.get("delivered"), usage_line, tag)
-    save_master(_root, records)
+    save_master(_root, [rec])
+    annotate(records)
     if usage_line and rec.get("lifecycle") in USAGE_FINAL_LIFECYCLES:
         usage_consume(rec["id"])
     summary = ", ".join(f"{f}={one_line(v, 40) if isinstance(v, str) else v}"
                         for f, v in changes.items())
-    say(f"record: {rec['id']} ({key_of(rec)}) <- {summary}")
+    say(f"record: {rec['id']} <- {summary}")
     say(f"master written to {MASTER_REL}")
     commit = None
     if args.commit:
@@ -966,7 +1090,6 @@ def cmd_record(args):
 def cmd_check(args):
     records = load_master(_root)
     findings, warnings = check_records(records, load_archives(_root))
-    findings = db_region_findings(_root) + findings
     if args.json:
         print(json.dumps({"ok": not findings, "records": len(records), "findings": findings, "warnings": warnings},
                          ensure_ascii=False, indent=2))
@@ -1024,6 +1147,8 @@ def cmd_vocab(args):
     data = {
         "lifecycle": list(LIFECYCLES),
         "verified": list(VERIFIED),
+        "priority": {"values": list(PRIORITIES), "highest": 1, "default": DEFAULT_PRIORITY,
+                     "order": "region, priority, ready before waiting, num"},
         "region_map": {
             "open": list(OPEN_LIFECYCLES),
             "deferred": ["deferred"],
@@ -1046,6 +1171,10 @@ def cmd_vocab(args):
     say("region (derived)  : open|partial|blocked|parked -> open; deferred -> deferred; "
         "delivered|closed|gap -> done")
     say("verified (closed) : " + " | ".join(VERIFIED) + "   (a separate axis; `yes` adds ` v`)")
+    say(f"priority          : 1..5, 1 = highest, default {DEFAULT_PRIORITY}; list order = region, "
+        "priority, ready before waiting, num")
+    say("depends_on        : item numbers this one waits on (item_deps); `waits on #N` in the status "
+        "cell until #N is delivered/closed/gap")
     say()
     say("records: " + ", ".join(FIELDS))
     say("default projection: " + ", ".join(DEFAULT_COLUMNS))
@@ -1061,36 +1190,26 @@ def cmd_vocab(args):
     return EXIT_OK
 
 
-def next_rank(records, lifecycle):
-    """The next free rank in the region a lifecycle names: max + 10, or 10 for an empty region."""
-    region = region_of({"lifecycle": lifecycle})
-    ranks = [r["rank"] for r in records
-             if region_of(r) == region and isinstance(r.get("rank"), int)]
-    return (max(ranks) + 10) if ranks else 10
-
-
 def cmd_add(args):
-    """`add` - the one create verb. Allocates key/num/id from `next-id` (or `--num`), the region's next
-    rank when `--rank` is omitted, defaults `pointer` to — and `date` to today, and refuses - before
-    the master is written - a record that would introduce new `check` findings."""
+    """`add` - the one create verb. Allocates the num from `next-id` (or `--num`), defaults `priority`
+    to 3, `pointer` to — and `date` to today, and refuses - before the master is written - a record
+    that would introduce new `check` findings (a taken num, a dependency on a missing item, a cycle)."""
     records = load_master(_root)
     lifecycle = args.lifecycle or "open"
-    nums = [r["num"] for r in records if isinstance(r.get("num"), int)]
+    nums = [r["num"] for r in records]
     num = args.num if args.num is not None else ((max(nums) + 1) if nums else 1)
-    key = str(num)
-    if any(key_of(r) == key for r in records):
-        die_usage(f"key {key!r} already exists; choose a free --num")
-    if args.rank is not None and args.rank < 0:
-        die_usage("--rank must be >= 0")
+    if num in nums:
+        die_usage(f"item {num} already exists; choose a free --num")
     if args.date is not None and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", args.date):
         die_usage("--date must be YYYY-MM-DD")
-    rank = args.rank if args.rank is not None else next_rank(records, lifecycle)
     rec = {
-        "key": key, "num": num, "id": str(num), "qualifier": (args.qualifier or "").strip(),
-        "lifecycle": lifecycle, "verified": args.verified or "n/a", "note": (args.note or "").strip(),
-        "rank": rank, "what": (args.what or "").strip(), "delivered": (args.evidence or "").strip(),
-        "artifact": (args.artifact or "").strip(), "pointer": (args.pointer or "—").strip(),
-        "date": args.date or _date.today().isoformat(),
+        "num": num, "qualifier": (args.qualifier or "").strip(), "aliases": "",
+        "lifecycle": lifecycle, "verified": args.verified or "n/a",
+        "priority": args.priority or DEFAULT_PRIORITY,
+        "depends_on": parse_nums(args.depends_on, "--depends-on"),
+        "note": (args.note or "").strip(), "what": (args.what or "").strip(),
+        "delivered": (args.evidence or "").strip(), "artifact": (args.artifact or "").strip(),
+        "pointer": (args.pointer or "—").strip(), "date": args.date or _date.today().isoformat(),
     }
     for f, v in rec.items():
         if isinstance(v, str) and "\n" in v:
@@ -1098,17 +1217,20 @@ def cmd_add(args):
     archives = load_archives(_root)
     baseline = set(check_records(records, archives)[0])
     records.append(rec)
+    annotate(records)
     new_findings = [f for f in check_records(records, archives)[0] if f not in baseline]
     if new_findings:
         die_usage("refusing a master with new findings:\n  - " + "\n  - ".join(new_findings))
-    save_master(_root, records)
-    say(f"add: {rec['id']} (key {key}) [{lifecycle}] rank={rank} -> {MASTER_REL}")
+    save_master(_root, [rec])
+    say(f"add: {rec['id']} [{lifecycle}] priority={rec['priority']}"
+        + (f" waits on {', '.join(f'#{d}' for d in rec['depends_on'])}" if rec["depends_on"] else "")
+        + f" -> {MASTER_REL}")
     commit = None
     if args.commit:
         commit = commit_roadmap(_root, f"roadmap: add {rec['id']} ({one_line(rec['what'] or rec['id'])})")
         say(commit)
     if args.json:
-        print(json.dumps({"ok": True, "item": json_all(rec), "key": key, "region": region_of(rec),
+        print(json.dumps({"ok": True, "item": json_all(rec), "num": num, "region": region_of(rec),
                           "commit": commit}, ensure_ascii=False, indent=2))
     return EXIT_OK
 
@@ -1141,8 +1263,10 @@ def cmd_import(args):
 
 
 def cmd_dump(args):
-    """`dump` - the master as canonical JSONL. `--db` lets the git textconv read a blob directly."""
-    sys.stdout.write(jsonl_text(load_master(_root)))
+    """`dump` - the master as canonical JSONL. `--db` lets the git textconv read a blob directly; a
+    schema-1 blob (history before 2026-10-09) prints in its own legacy JSONL."""
+    legacy = dump_legacy(db_path(_root))
+    sys.stdout.write(legacy if legacy is not None else jsonl_text(load_master(_root)))
     return EXIT_OK
 
 
@@ -1159,6 +1283,12 @@ def cmd_setup_git(args):
 
 
 # ---------------------------------------------------------------- main
+
+class _GoneRank(argparse.Action):
+    def __call__(self, parser, namespace, values, option_string=None):
+        parser.error("--rank is gone (schema 2): order is --priority 1..5 (1 = highest), "
+                     "ties by number; a lifecycle change never needs it")
+
 
 def build_parser():
     p = argparse.ArgumentParser(prog=PROG, description=__doc__.splitlines()[0])
@@ -1199,14 +1329,20 @@ def build_parser():
     s.add_argument("pattern", help="case-insensitive regex over " + "/".join(SEARCH_FIELDS))
     s.set_defaults(fn=cmd_search)
 
-    s = sub.add_parser("ids", parents=[common, select], help="one line per record: key, id, lifecycle")
+    s = sub.add_parser("ids", parents=[common, select],
+                       help="one line per record: num, lifecycle, priority")
     s.set_defaults(fn=cmd_ids)
 
     s = sub.add_parser("show", parents=[common, display], help="one record, all fields")
-    s.add_argument("key", help="item id, slug, or number")
+    s.add_argument("key", help="item number (or a legacy alias such as 234-first-half)")
     s.set_defaults(fn=cmd_show)
 
-    s = sub.add_parser("add", parents=[common], help="mint a new item (the one create verb)")
+    # `rank` was replaced by `priority` (schema 2); an old habit gets the new flag named, not argparse's
+    # bare "unrecognized arguments".
+    gone_rank = argparse.ArgumentParser(add_help=False)
+    gone_rank.add_argument("--rank", action=_GoneRank, help=argparse.SUPPRESS)
+
+    s = sub.add_parser("add", parents=[common, gone_rank], help="mint a new item (the one create verb)")
     s.add_argument("--num", type=int, help="the item number (default: next-id)")
     s.add_argument("--qualifier", help="the parenthetical part of the id ('' for none)")
     s.add_argument("--lifecycle", choices=list(LIFECYCLES), help="the lifecycle (default: open)")
@@ -1216,7 +1352,9 @@ def build_parser():
     s.add_argument("--evidence", help="verbatim excerpt of what shipped (sets `delivered`)")
     s.add_argument("--artifact", help="what carries it")
     s.add_argument("--pointer", help="L<n> / D<n> / — (default: —)")
-    s.add_argument("--rank", type=int, help="the rank within the region (default: region max + 10)")
+    s.add_argument("--priority", type=int, choices=PRIORITIES,
+                   help=f"1 (highest) .. 5 (default: {DEFAULT_PRIORITY})")
+    s.add_argument("--depends-on", help="item numbers this one waits on, e.g. 12,40")
     s.add_argument("--date", help="YYYY-MM-DD (default: today)")
     s.add_argument("--commit", action="store_true",
                    help="commit roadmap/ (pathspec; no-op when unchanged)")
@@ -1234,9 +1372,9 @@ def build_parser():
                    help="commit roadmap/ (pathspec; no-op when unchanged)")
     s.set_defaults(fn=cmd_done)
 
-    s = sub.add_parser("record", parents=[common],
-                       help="update one record's fields by key/id, optionally commit")
-    s.add_argument("key", help="item id, slug, or number (must address exactly one record)")
+    s = sub.add_parser("record", parents=[common, gone_rank],
+                       help="update one record's fields by number, optionally commit")
+    s.add_argument("key", help="item number (or a legacy alias such as 234-first-half)")
     s.add_argument("--lifecycle", choices=list(LIFECYCLES), help="set the lifecycle")
     s.add_argument("--verified", choices=list(VERIFIED), help="set the verified axis")
     s.add_argument("--note", help="set the status qualifier ('' clears it)")
@@ -1248,7 +1386,10 @@ def build_parser():
     s.add_argument("--what", help="set what is left to do")
     s.add_argument("--artifact", help="set the carrying artifact")
     s.add_argument("--pointer", help="set L<n> / D<n> / — (the frozen-archive line)")
-    s.add_argument("--rank", type=int, help="set the rank within the region")
+    s.add_argument("--priority", type=int, choices=PRIORITIES, help="set 1 (highest) .. 5")
+    s.add_argument("--depends-on", help="add dependencies: item numbers this one waits on, e.g. 12,40")
+    s.add_argument("--no-depends-on", help="remove dependencies, e.g. 12")
+    s.add_argument("--aliases", help="set the legacy labels (comma-separated)")
     s.add_argument("--date", help="set YYYY-MM-DD")
     s.add_argument("--commit", action="store_true",
                    help="commit roadmap/ (pathspec; no-op when unchanged)")

@@ -101,8 +101,8 @@ git -C "$R" init -q
 git -C "$R" config user.email t@t
 git -C "$R" config user.name t
 "$ROADMAP" --root "$R" import - >/dev/null <<'EOT'
-{"key": "a-thing", "num": 10, "id": "10", "qualifier": "", "lifecycle": "open", "verified": "no", "note": "", "rank": 10, "what": "a thing", "delivered": "", "artifact": "", "pointer": "—", "date": null}
-{"key": "b-thing", "num": 11, "id": "11", "qualifier": "", "lifecycle": "open", "verified": "no", "note": "", "rank": 20, "what": "b thing", "delivered": "", "artifact": "", "pointer": "—", "date": null}
+{"num": 10, "qualifier": "", "aliases": "", "lifecycle": "open", "verified": "no", "priority": 3, "depends_on": [], "note": "", "what": "a thing", "delivered": "", "artifact": "", "pointer": "—", "date": null}
+{"num": 11, "qualifier": "", "aliases": "", "lifecycle": "open", "verified": "no", "priority": 3, "depends_on": [], "note": "", "what": "b thing", "delivered": "", "artifact": "", "pointer": "—", "date": null}
 EOT
 put_input 26 9060 8 $((DAY * 3))
 run "$TOOL" mark 10 start

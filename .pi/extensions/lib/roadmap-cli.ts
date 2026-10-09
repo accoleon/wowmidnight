@@ -80,7 +80,9 @@ export interface RoadmapParams {
   clearEvidence?: boolean;
   qualifier?: string;
   what?: string;
-  rank?: number;
+  priority?: number;
+  dependsOn?: string;
+  noDependsOn?: string;
   num?: number;
   source?: string;
   clearNote?: boolean;
@@ -150,7 +152,8 @@ export function buildRoadmapArgs(params: RoadmapParams): string[] {
     if (params.evidence) args.push("--evidence", params.evidence);
     if (params.artifact) args.push("--artifact", params.artifact);
     if (params.pointer) args.push("--pointer", params.pointer);
-    if (params.rank !== undefined) args.push("--rank", String(params.rank));
+    if (params.priority !== undefined) args.push("--priority", String(params.priority));
+    if (params.dependsOn) args.push("--depends-on", params.dependsOn);
     if (params.date) args.push("--date", params.date);
     if (params.commit) args.push("--commit");
   }
@@ -174,7 +177,9 @@ export function buildRoadmapArgs(params: RoadmapParams): string[] {
     if (params.qualifier) args.push("--qualifier", params.qualifier);
     if (params.what) args.push("--what", params.what);
     if (params.artifact) args.push("--artifact", params.artifact);
-    if (params.rank !== undefined) args.push("--rank", String(params.rank));
+    if (params.priority !== undefined) args.push("--priority", String(params.priority));
+    if (params.dependsOn) args.push("--depends-on", params.dependsOn);
+    if (params.noDependsOn) args.push("--no-depends-on", params.noDependsOn);
     if (params.pointer) args.push("--pointer", params.pointer);
     if (params.date) args.push("--date", params.date);
     if (params.commit) args.push("--commit");

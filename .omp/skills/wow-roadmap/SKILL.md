@@ -7,20 +7,20 @@ description: The roadmap item index — `roadmap/items.sqlite` is the single mas
 
 **`roadmap/items.sqlite` is the single artifact** — a tool-only SQLite database, with no generated
 markdown anywhere and **nothing to hand-edit**: every change goes through `tools/roadmap/roadmap`
-(`tools/roadmap/README.md`, `docs/roadmap-format.md`). Its three tables keep the record's content
-(`items`), its **number** (`numbers`) and its place in a region's **order** (`ordering`) apart; the CLI
-prints every view on demand.
+(`tools/roadmap/README.md`, `docs/roadmap-format.md`). One row per item, keyed by its
+**number** (`num`), with a `priority` 1..5 (1 = highest) and `item_deps`, the "waits on" relation. The region
+is derived from the lifecycle, never stored. The CLI prints every view on demand.
 
 ```bash
-tools/roadmap/roadmap list                    # ranked actionable items (lifecycle open + partial)
+tools/roadmap/roadmap list                    # actionable items (open + partial) by priority, ready first
 tools/roadmap/roadmap list --all              # adds parked + deferred
-tools/roadmap/roadmap search lfg              # regex over key/id/what/delivered/artifact, ALL lifecycles
-tools/roadmap/roadmap ids                     # key, id, lifecycle - one line each, ~18 B a row
-tools/roadmap/roadmap show 234-first-half     # one record by key/id/number
+tools/roadmap/roadmap search lfg              # regex over id/aliases/qualifier/what/delivered/artifact, ALL lifecycles
+tools/roadmap/roadmap ids                     # num, lifecycle, priority - one line each
+tools/roadmap/roadmap show 401                # one record by number (a legacy alias like 234-first-half also works)
 tools/roadmap/roadmap add --what "what is left" --qualifier "descriptor"   # mint an item (the ONLY create verb)
 tools/roadmap/roadmap done 260 --evidence "…" --artifact "patch 0253" --verified yes
 tools/roadmap/roadmap record 234 --lifecycle partial --note "in review"   # edit ONE record's fields
-tools/roadmap/roadmap record 234 --rank 135                               # re-rank within its region
+tools/roadmap/roadmap record 234 --priority 1 --depends-on 12            # priority 1..5; waits on #12
 tools/roadmap/roadmap check                   # validate the master; exit 1 = findings
 tools/roadmap/roadmap next-id                 # next free item number
 tools/roadmap/roadmap stats                   # counts per region / lifecycle
@@ -38,7 +38,7 @@ record, `list`/`ids`/`search` when you need the index.
 
 **Reading is token-priced.** `list` prints the fixed five-column table; `--brief` drops `delivered so
 far` and `--fields a,b,c` projects any column set (`--fields all` = the default; a bad name is exit 2).
-`--json` is a **compact projection** (`key`, `id`, `lifecycle`, `verified`, `rank`, `region`) — `--json
+`--json` is a **compact projection** (`num`, `lifecycle`, `verified`, `priority`, `depends_on`, `region`) — `--json
 --fields all` is the whole record — so a caller that only ranks and filters never carries the prose.
 `search <regex>` finds a delivered item too, `ids` is the cheapest complete index, and `check --quiet`
 keeps the exit code but drops the warning block. Pass `--brief` to `list` for the four short columns.
@@ -46,24 +46,25 @@ keeps the exit code but drops the warning block. Pass `--brief` to `list` for th
 **Vocabulary (closed — never invent a status).** `lifecycle` ∈
 `open | partial | blocked | parked | deferred | delivered | closed | gap`; `verified` ∈ `yes | no | n/a` is
 a separate axis. Region is derived: `deferred → deferred`, `open|partial|blocked|parked → open`,
-`delivered|closed|gap → done`. Rendered status = lifecycle + `(note)` + `v` when verified. `pointer` is
+`delivered|closed|gap → done`. Rendered status = lifecycle + `(note)` + `v` when verified + `waits on #N` per unmet dependency. `pointer` is
 `L<n>` / `D<n>` — line n of the frozen open / delivered archive
 (`docs/history/roadmap-verbatim-2026-09-30.md` / `docs/history/roadmap-done-verbatim-2026-09-30.md`) — or
 `—`; `check` resolves it where the archive is present (`show` prints which archive).
 
 | need | do |
 |---|---|
-| "what's open, ranked" | `roadmap list` (rank order, fixed 5-column table) |
+| "what's open, by priority" | `roadmap list` (priority, ready before waiting, then num) |
 | "where is X / was it delivered" | `roadmap search <regex>` (matches all lifecycles, incl. done) |
-| the complete index, cheaply | `roadmap ids` (key, id, lifecycle) |
+| the complete index, cheaply | `roadmap ids` (num, lifecycle, priority) |
 | only some columns | `roadmap list`/`show` `--fields a,b,c` (`--brief` = the four short columns) |
-| one item in full | `roadmap show <key>` |
-| **add an item** | `roadmap add --what "…" [--qualifier …] [--lifecycle open] …` — the ONE create verb; it allocates `key`/`num`/`id` from `next-id` and the region's next rank, and refuses a finding. Never hand-edit the master |
-| retire an item | `roadmap done <key> --evidence "verbatim excerpt"` — appends the delivery, runs `check` and reports findings. `--evidence` and a date are required; `--commit` stages only `roadmap/` and is skipped while findings exist |
-| edit an existing item | `roadmap record <key> --lifecycle <l> --rank N --note "…"` — sets only the named fields, refuses a change that would introduce a finding; `--commit` stages only `roadmap/` |
+| one item in full | `roadmap show <num>` (shows what it waits on and what it blocks) |
+| **add an item** | `roadmap add --what "…" [--qualifier …] [--lifecycle open] …` — the ONE create verb; it allocates `num` from `next-id` (`--priority`, default 3; `--depends-on 12,40`), and refuses a finding. Never hand-edit the master |
+| retire an item | `roadmap done <num> --evidence "verbatim excerpt"` — appends the delivery, runs `check` and reports findings. `--evidence` and a date are required; `--commit` stages only `roadmap/` and is skipped while findings exist |
+| edit an existing item | `roadmap record <num> --lifecycle <l> --priority N --depends-on 12 --note "…"` — sets only the named fields (a lifecycle change never needs an ordering flag; `--rank` is gone), refuses a change that would introduce a finding; `--commit` stages only `roadmap/` |
 | before committing a roadmap change | `roadmap check` (exit 1 = fix it) |
 
-**Rules that bite.** `key` is the stable address; `id`/`num` may repeat across records. A terminal
+**Rules that bite.** `num` is the address and it is unique. The 21 schema-1 rows that shared a number
+were renumbered to 402-422, and their old labels live in `aliases`. A terminal
 (`delivered`/`closed`/`gap`) record needs a `delivered` excerpt; a new one needs a `date` too. The master
 is **tool-only** — never edit it by hand; `dump`/`import` are the JSONL text round trip (migration and
 recovery), and `setup-git` installs the `diff.sqlite.textconv` driver so `git diff`/`git log -p` on the
