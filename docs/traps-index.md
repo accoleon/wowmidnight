@@ -44,8 +44,8 @@ Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-
 | `config-dir-flag` | Framework config and RBAC | guard | `docker-compose.yml:--config-dir` | — |
 | `force-recreate-restores-image` | Image builds, recreate and rebuild cost | guard | `dev-loop.sh` | — |
 | `patch-number-frozen` | Packaging and retired path vocabulary | guard | `framework/lib/guards.mjs` | — |
-| `bind-mount-mv-exdev` | Runtime trees, symlinks and relocation | guard | `tools/stack/runtime-relocate.sh` | — |
-| `git-clean-deletes-links` | Runtime trees, symlinks and relocation | guard | `tools/stack/runtime-relocate.sh` | — |
+| `bind-mount-mv-exdev` | Runtime trees, symlinks and relocation | guard | `tools/stack/runtime-relocate.py` | — |
+| `git-clean-deletes-links` | Runtime trees, symlinks and relocation | guard | `tools/stack/runtime-relocate.py` | — |
 | `symlink-copy-H` | Runtime trees, symlinks and relocation | guard | `stack.sh:copy_reflink` | — |
 | `tooling-not-slice-owned` | Slice ownership, replays and worktree git | guard | `.omp/tools/lib/subagent_guard.ts` | — |
 | `slice-own-tree-sql` | Slice SQL mounts and the updater | guard | `dev-loop.sh` | — |
