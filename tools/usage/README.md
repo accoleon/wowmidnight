@@ -27,3 +27,13 @@ orchestration after it (review, integrate, promote, records). The last run end w
 status line's, up to 30 s old.
 
 Test: `tools/usage/tests/selftest.sh`.
+
+## Run rows (item 423)
+
+`usage mark <item> start [--route sonnet|haiku|opus|deepseek|other] [--model M]` also stores the status line's
+`cost.total_cost_usd`, `session_id` and `model.id`. `usage delta <item> --json` prints the same run/after
+split as data (`started_at`, `handback_at`, `now`; per phase `h5`, `wk`, `usd`, `duration_s`, `note`) - `usd`
+is only a difference inside one `session_id` (else null, note `session changed`) and a quota window that reset
+is null. `roadmap record --commit` writes it into `item_runs` (`roadmap run list <item>`); the text line is
+unchanged. `usage.pi_session_info(path)` (cost, calls, model, tokens, first/last timestamps, first user text)
+backs `roadmap backfill-runs`.

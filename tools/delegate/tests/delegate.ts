@@ -1,7 +1,7 @@
 /** Selftest for delegate's agent parsing (offline: no pi, no model). `bun run tools/delegate/tests/delegate.ts` */
 import { readFileSync } from "node:fs";
 
-import { parseAgent } from "../delegate.ts";
+import { parseAgent, runAddArgs } from "../delegate.ts";
 
 let failed = 0;
 const eq = (name: string, got: unknown, want: unknown) => {
@@ -21,6 +21,11 @@ eq("slice model falls back", s.model, undefined);
 eq("slice tools include wow_stack", s.tools?.includes("wow_stack"), true);
 
 eq("no frontmatter", parseAgent("x", "just a prompt"), { name: "x", prompt: "just a prompt" });
+
+const ra = runAddArgs(423, { model: "deepseek/deepseek-flash", startedMs: Date.UTC(2026, 9, 9, 13, 20, 0, 500),
+  endedMs: Date.UTC(2026, 9, 9, 13, 45, 7), turns: 12, tokens: 3400, cost: 0.0123456, log: "/x/delegate/2026-wow_tooling.jsonl" });
+eq("run-add argv", ra.join(" "), "run add 423 --phase run --route deepseek --model deepseek-flash --started 2026-10-09T13:20:00Z " +
+  "--ended 2026-10-09T13:45:07Z --calls 12 --tokens 3400 --usd 0.012346 --source delegate:2026-wow_tooling.jsonl");
 
 console.log(failed ? `delegate selftest: ${failed} FAILED` : "delegate selftest: ALL OK");
 process.exit(failed ? 1 : 0);

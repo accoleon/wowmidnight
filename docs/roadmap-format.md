@@ -119,3 +119,57 @@ a field; a terminal record with no `delivered` excerpt, or a bad `date`; an open
 fails closed — a gate that did not run must not look like one that passed; a tree without
 `roadmap/items.sqlite` is not gated, so the fixtures and slice worktrees are unaffected). The pre-commit
 hook `.omp/hooks/pre/roadmap-drift.ts` was removed with the generated regions on 2026-10-04.
+
+## Schema 3 — run cost and time (item 423, 2026-10-09)
+
+User decisions (verbatim): Schema = "item_runs table"; Unit = "Both, via a rates table"; Time = "Wall clock
+per phase"; Backfill = "Parse what exists". Nothing about runs lives on `items`: a run is its own fact, so
+cost and time are two groups of columns of the same row.
+
+**`item_runs`** — one row per stretch of work on an item: `num` (FK, cascade), `phase` (`run` = the delegated
+work, `orchestration` = what the main session spends after it: review, integrate, promote, records), `route`
+(`deepseek|sonnet|haiku|opus|main|other`), `model`, `started_at` / `ended_at` (ISO-8601 UTC, `ended_at` NULL =
+still open), `duration_s` (wall clock; `check` requires it to agree with the timestamps within a second),
+`tool_calls`, `tokens`, `usd_api`, `pro_5h_pct`, `pro_wk_pct`, `source`, `note`. `source` says where the row came
+from — `mark:<start>` (a `usage mark`, written by `record --commit`), `delegate:<log>` (written by
+`delegate --item N`), `backfill:<file|segment>` or `manual` — and a repeated non-manual source for the same
+`(num, phase)` **rewrites its row in place**, which is what keeps `record --commit`, `delegate` and
+`backfill-runs --apply` idempotent.
+
+**Units.** `usd_api` is *real* dollars for a `deepseek` row (pi's own `cost.total`) and the
+**API-equivalent** dollars for a Claude row (the delta of the status line's `cost.total_cost_usd`; that figure
+is per Claude Code *session*, so `usage` subtracts only within one `session_id` and otherwise stores NULL with
+the note `session changed`). `pro_5h_pct` / `pro_wk_pct` are **quota percentage points** of the Pro windows
+(NULL when a window reset in between). Dollars of Pro quota are derived, never stored: **`cost_rates`**
+(`pro_usd_per_month` = 20, `weeks_per_month` = 4.345; edit with `roadmap rate set <key> <value>`) turn the
+weekly percent into `usd_amortized = pro_wk_pct / 100 * pro_usd_per_month / weeks_per_month`; a deepseek row
+contributes its real `usd_api` to the amortized figure, since that money was actually spent.
+
+**Views.** `item_cost` (per item: `runs`, `run_s`, `orch_s`, `total_s`, `usd_api`, `pro_5h_pct`, `pro_wk_pct`,
+`usd_amortized`, `usd_api_per_hour` = `usd_api / (total_s / 3600)`, NULL when no duration) and `route_cost`
+(the same aggregates per `route` and `phase`, for steering). `roadmap cost [<num>] [--by-route]` prints them,
+`roadmap show <num>` ends with a one-line summary when the item has runs.
+
+**The metric is cost *and* time**: dollars per hour of wall clock (`usd_api_per_hour`) next to quota points per
+phase, so "cheap but slow" and "fast but burns the week" are both visible.
+
+**Text form.** `dump` appends the runs and any edited rates *after* the item lines as
+`{"kind": "run", …}` (sorted by num, started_at, phase, source; `id` is not dumped) and
+`{"kind": "rate", "key", "value", "note"}` lines. Item lines keep their shape and a default rate is not a dump
+line (import seeds it), so a mutation's textconv diff is still its own line. `import` reads them back and
+refuses a run on a missing item, a bad closed value or an inconsistent duration.
+
+**Migration.** A schema-2 master still reads (`list`, `check`, `dump`…); its first *write* (or `roadmap
+migrate`) upgrades it in place — the new tables, the seeded rates and the views, nothing else.
+
+**Capture.** `usage mark <id> start [--route R] [--model M]` records the route; `record --commit` mirrors the
+mark's `pro …` segment into a `run` row (mark → handback) and an `orchestration` row (handback → now, route
+`main`, the status line's model); with no handback yet there is one open `run` row. A deepseek mark's `usd_api`
+is left to the `delegate` row (the status line's cost is the orchestrator's, not the run's). `delegate --item N`
+writes the pi run itself. Both are fail-soft.
+
+**Backfill.** `roadmap backfill-runs` (dry run; `--apply` writes) parses the `pro 5h a→b% wk c→d%
+[(run …, after …)] [[mark T]]` segments of every `delivered` field (no mark: the item date at T00:00Z, noted
+`time unknown`) and the pi sessions under `~/.pi/agent/sessions/*wowmidnight*/`. A session is attached to an
+item only when its first user message names exactly one existing item (`item N`, `roadmap N`, `work on N`,
+`#N`); the rest are listed, never guessed.

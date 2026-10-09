@@ -45,6 +45,10 @@ Commands:
   stats     counts per region/lifecycle
   vocab     the closed vocabulary (lifecycle/verified enums, record fields, table columns) as data -
             the cheap read that lets docs/roadmap-format.md carry only the rationale
+  run       `run add <num> --route R …` / `run list [<num>]`: per-run cost + wall-clock facts (item_runs)
+  cost      `cost [<num>] [--by-route]`: item_cost / route_cost (usd_api, quota %, amortized $, $/h)
+  rate      `rate list` / `rate set <key> <value>`: the cost_rates that turn quota % into dollars
+  backfill-runs  runs from `pro …` segments and pi sessions (dry run; --apply); migrate: schema 2 -> 3
 
 Display. `--fields a,b` projects columns - id, status, lifecycle, region, num, priority, depends_on,
 aliases, verified, note, qualifier, what, delivered, artifact, L, date (aliases: `#` = id, `pointer` =
@@ -80,7 +84,7 @@ import signal
 import sqlite3
 import subprocess
 import sys
-from datetime import date as _date, datetime
+from datetime import date as _date, datetime, timedelta, timezone
 
 PROG = "roadmap"
 
@@ -130,9 +134,61 @@ TEXT_FIELDS = ("qualifier", "aliases", "note", "what", "delivered", "artifact", 
 # identity; dependencies are a self-referencing relation). One row per item, so every mutation is a
 # single-row write; `region` is a CASE in the view, never a stored column a lifecycle change must
 # keep in step; `item_deps` is many-to-many, so an item may wait on several others.
-SCHEMA_VERSION = 2
-SCHEMA_STATEMENTS = (
+SCHEMA_VERSION = 3
+RUN_PHASES = ("run", "orchestration")
+RUN_ROUTES = ("deepseek", "sonnet", "haiku", "opus", "main", "other")
+# item_runs columns after num, in dump order (id is a surrogate, renumbered on import)
+RUN_FIELDS = ("num", "phase", "route", "model", "started_at", "ended_at", "duration_s", "tool_calls",
+              "tokens", "usd_api", "pro_5h_pct", "pro_wk_pct", "source", "note")
+RATE_DEFAULTS = (
+    ("pro_usd_per_month", 20.0, "Claude Pro subscription price (USD/month); the amortization base"),
+    ("weeks_per_month", 4.345, "365.25/7/12 weeks: a month of Pro spread over the weekly quota window"),
+)
+COST_AGG = (
+    "COALESCE(SUM(duration_s),0) AS total_s, SUM(usd_api) AS usd_api,"
+    " SUM(pro_5h_pct) AS pro_5h_pct, SUM(pro_wk_pct) AS pro_wk_pct,"
+    " SUM(CASE WHEN route='deepseek' THEN COALESCE(usd_api,0) ELSE COALESCE(pro_wk_pct,0)/100.0"
+    " * (SELECT value FROM cost_rates WHERE key='pro_usd_per_month')"
+    " / (SELECT value FROM cost_rates WHERE key='weeks_per_month') END) AS usd_amortized,"
+    " CASE WHEN COALESCE(SUM(duration_s),0) > 0 THEN SUM(usd_api) / (SUM(duration_s) / 3600.0) END"
+    " AS usd_api_per_hour")
+# Schema 3 (item 423): one run fact per row - cost AND time side by side - plus the rates that turn quota
+# percent into dollars. Nothing about runs lives on `items`. Schema 2 -> 3 is these statements alone.
+RUNS_STATEMENTS = (
+    "DROP VIEW IF EXISTS item_cost",
+    "DROP VIEW IF EXISTS route_cost",
+    "CREATE TABLE IF NOT EXISTS item_runs ("
+    " id INTEGER PRIMARY KEY,"
+    " num INTEGER NOT NULL REFERENCES items(num) ON DELETE CASCADE,"
+    " phase TEXT NOT NULL CHECK (phase IN ('run','orchestration')),"
+    " route TEXT NOT NULL CHECK (route IN ('deepseek','sonnet','haiku','opus','main','other')),"
+    " model TEXT NOT NULL DEFAULT '',"
+    " started_at TEXT NOT NULL,"
+    " ended_at TEXT,"
+    " duration_s INTEGER CHECK (duration_s IS NULL OR duration_s >= 0),"
+    " tool_calls INTEGER, tokens INTEGER, usd_api REAL, pro_5h_pct REAL, pro_wk_pct REAL,"
+    " source TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '')",
+    "CREATE INDEX IF NOT EXISTS item_runs_num ON item_runs(num)",
+    "CREATE UNIQUE INDEX IF NOT EXISTS item_runs_source ON item_runs(num, phase, source)"
+    " WHERE source <> '' AND source <> 'manual'",
+    "CREATE TABLE IF NOT EXISTS cost_rates ("
+    " key TEXT PRIMARY KEY, value REAL NOT NULL, note TEXT NOT NULL DEFAULT '')",
+    *(f"INSERT OR IGNORE INTO cost_rates (key, value, note) VALUES ('{k}', {v}, '{n}')"
+      for k, v, n in RATE_DEFAULTS),
+    # usd_amortized: a Claude row is its weekly-quota share of a month of Pro; a deepseek row is its real $.
+    "CREATE VIEW item_cost AS SELECT num, COUNT(*) AS runs,"
+    " COALESCE(SUM(CASE WHEN phase='run' THEN duration_s END),0) AS run_s,"
+    " COALESCE(SUM(CASE WHEN phase='orchestration' THEN duration_s END),0) AS orch_s,"
+    f" {COST_AGG} FROM item_runs GROUP BY num",
+    f"CREATE VIEW route_cost AS SELECT route, phase, COUNT(*) AS runs, {COST_AGG}"
+    " FROM item_runs GROUP BY route, phase",
     f"PRAGMA user_version = {SCHEMA_VERSION}",
+)
+SCHEMA_STATEMENTS = (
+    "DROP VIEW IF EXISTS item_cost",
+    "DROP VIEW IF EXISTS route_cost",
+    "DROP TABLE IF EXISTS item_runs",
+    "DROP TABLE IF EXISTS cost_rates",
     "DROP VIEW IF EXISTS records",
     "DROP TABLE IF EXISTS item_deps",
     "DROP TABLE IF EXISTS ordering",
@@ -164,7 +220,7 @@ SCHEMA_STATEMENTS = (
     " WHEN i.lifecycle IN ('open','partial','blocked','parked') THEN 'open'"
     " ELSE 'done' END AS region"
     " FROM items i",
-)
+) + RUNS_STATEMENTS
 
 EXIT_OK, EXIT_FINDINGS, EXIT_USAGE = 0, 1, 2
 
@@ -424,19 +480,35 @@ def canonical_records(records):
     return sorted(records, key=lambda r: r["num"] if isinstance(r["num"], int) else 0)
 
 
-def jsonl_text(records):
+def run_sort_key(r):
+    return (r["num"], r.get("started_at") or "", r.get("phase") or "", r.get("source") or "")
+
+
+def jsonl_text(records, runs=(), rates=()):
     """The canonical JSONL: one record per line in `FIELDS` order, sorted by num - `dump`'s output and
-    the git textconv."""
+    the git textconv. Schema 3 appends the run facts and the cost rates as extra kinds AFTER the items
+    (`{"kind":"run",...}` sorted by num/started_at/phase/source, then `{"kind":"rate",...}` by key), so an
+    item line never changes shape and a run's diff is its own line."""
     lines = [json.dumps({k: rec.get(k) for k in FIELDS}, ensure_ascii=False, sort_keys=False)
              for rec in canonical_records(records)]
+    lines += [json.dumps({"kind": "run", **{k: r.get(k) for k in RUN_FIELDS}}, ensure_ascii=False)
+              for r in sorted(runs, key=run_sort_key)]
+    lines += [json.dumps({"kind": "rate", "key": r["key"], "value": r["value"], "note": r.get("note") or ""},
+                         ensure_ascii=False) for r in sorted(rates, key=lambda r: r["key"])]
     return ("\n".join(lines) + "\n") if lines else ""
 
 
 def parse_jsonl(text, where=MASTER_REL):
-    """JSONL -> records, the reader `import` uses: one record per non-empty line, every field
-    defaulted. A field outside `FIELDS` (the schema-1 `key`/`id`/`rank`) is a usage error, so a stale
-    stream is refused instead of silently losing its ordering."""
-    records = []
+    """JSONL -> item records only (see `parse_stream` for the runs and rates of a schema-3 stream)."""
+    return parse_stream(text, where)[0]
+
+
+def parse_stream(text, where=MASTER_REL):
+    """JSONL -> (records, runs, rates), the reader `import` uses: one record per non-empty line, every
+    field defaulted. A field outside `FIELDS` (the schema-1 `key`/`id`/`rank`) is a usage error, so a
+    stale stream is refused instead of silently losing its ordering. Lines with a `kind` of `run` or
+    `rate` are the schema-3 cost facts."""
+    records, runs, rates = [], [], []
     for n, line in enumerate(text.splitlines(), 1):
         line = line.strip()
         if not line:
@@ -445,12 +517,28 @@ def parse_jsonl(text, where=MASTER_REL):
             rec = json.loads(line)
         except json.JSONDecodeError as exc:
             raise UsageError(f"{where}:{n}: not JSON ({exc})")
+        if not isinstance(rec, dict):
+            raise UsageError(f"{where}:{n}: not a JSON object")
+        kind = rec.pop("kind", None)
+        if kind == "run":
+            extra = sorted(set(rec) - set(RUN_FIELDS))
+            if extra:
+                raise UsageError(f"{where}:{n}: unknown run field(s) {', '.join(extra)}")
+            runs.append({k: rec.get(k) for k in RUN_FIELDS})
+            continue
+        if kind == "rate":
+            if set(rec) - {"key", "value", "note"} or "key" not in rec or "value" not in rec:
+                raise UsageError(f"{where}:{n}: a rate line is {{key, value, note}}")
+            rates.append({"key": rec["key"], "value": rec["value"], "note": rec.get("note") or ""})
+            continue
+        if kind is not None:
+            raise UsageError(f"{where}:{n}: unknown record kind {kind!r}")
         extra = sorted(set(rec) - set(FIELDS))
         if extra:
             raise UsageError(f"{where}:{n}: unknown field(s) {', '.join(extra)} "
                              f"(schema {SCHEMA_VERSION} fields: {', '.join(FIELDS)})")
         records.append(rec)
-    return canonical_records(records)
+    return canonical_records(records), runs, rates
 
 
 def write_item(con, rec):
@@ -479,7 +567,7 @@ def load_master(root):
     con = connect_db(db_path(root))
     try:
         version = con.execute("PRAGMA user_version").fetchone()[0]
-        if version != SCHEMA_VERSION:
+        if version not in (2, SCHEMA_VERSION):   # a schema-2 master reads fine; any write upgrades it
             die_usage(f"{MASTER_REL}: schema version {version}, expected {SCHEMA_VERSION} "
                       f"(rebuild it with `roadmap import <file>`)")
         rows = con.execute("SELECT * FROM items").fetchall()
@@ -501,7 +589,7 @@ def save_master(root, recs):
     """Write the given records - only the ones a mutation touched - in one transaction. A constraint
     violation (a dependency on a missing item, a priority out of range) surfaces as a usage error and
     rolls the whole write back."""
-    con = connect_db(db_path(root))
+    con = open_rw(root)
     try:
         with con:
             for rec in recs:
@@ -513,7 +601,49 @@ def save_master(root, recs):
     return master_path(root)
 
 
-def create_master(root, records):
+def ensure_schema(con):
+    """Upgrade a schema-2 master in place to schema 3 (the runs tables, the rates and the cost views);
+    refuse any other version. Returns True when it upgraded."""
+    version = con.execute("PRAGMA user_version").fetchone()[0]
+    if version == SCHEMA_VERSION:
+        return False
+    if version != 2:
+        die_usage(f"{MASTER_REL}: schema version {version}, expected {SCHEMA_VERSION} "
+                  f"(rebuild it with `roadmap import <file>`)")
+    with con:
+        for stmt in RUNS_STATEMENTS:
+            con.execute(stmt)
+    return True
+
+
+def open_rw(root):
+    """The master opened for a write: upgraded to the current schema first (automatic on open-for-write)."""
+    con = connect_db(db_path(root))
+    try:
+        ensure_schema(con)
+    except sqlite3.DatabaseError as exc:
+        con.close()
+        die_usage(f"{MASTER_REL}: not a readable roadmap database ({exc})")
+    return con
+
+
+def read_cost_tables(root):
+    """(runs, rates) of the master; ([], []) for a schema-2 master (no runs table yet)."""
+    con = connect_db(db_path(root))
+    try:
+        if con.execute("PRAGMA user_version").fetchone()[0] < 3:
+            return [], []
+        runs = [dict(r) for r in con.execute(
+            "SELECT " + ",".join(RUN_FIELDS) + " FROM item_runs ORDER BY num, started_at, phase, source, id")]
+        rates = [dict(r) for r in con.execute("SELECT key, value, note FROM cost_rates ORDER BY key")]
+    except sqlite3.DatabaseError as exc:
+        die_usage(f"{MASTER_REL}: not a readable roadmap database ({exc})")
+    finally:
+        con.close()
+    return runs, rates
+
+
+def create_master(root, records, runs=(), rates=()):
     """`import`: rebuild the database from scratch (the schema drops and recreates every table). Items
     go in before any dependency row, so the foreign keys never see a forward reference."""
     recs = canonical_records(records)
@@ -530,6 +660,11 @@ def create_master(root, records):
                 write_item(con, dict(rec, depends_on=[]))
             con.executemany("INSERT INTO item_deps (num, depends_on) VALUES (?, ?)",
                             [(r["num"], d) for r in recs for d in r.get("depends_on") or []])
+            for run in sorted(runs, key=run_sort_key):
+                insert_run(con, run)
+            for rate in rates:
+                con.execute("INSERT OR REPLACE INTO cost_rates (key, value, note) VALUES (?, ?, ?)",
+                            (rate["key"], rate["value"], rate.get("note") or ""))
         con.execute("VACUUM")
     except sqlite3.DatabaseError as exc:
         raise UsageError(f"cannot write {MASTER_REL}: {exc}")
@@ -890,6 +1025,9 @@ def cmd_show(args):
             say(f"  artifact  : {r['artifact']}")
             target = pointer_target(r.get("pointer"))
             say(f"  L         : {r['pointer']}" + (f"  ({target})" if target else ""))
+            cost = cost_summary(_root, r["num"])
+            if cost:
+                say(f"  cost      : {cost}   (`roadmap cost {r['num']}`)")
         say("")
     return EXIT_OK
 
@@ -1070,6 +1208,8 @@ def cmd_record(args):
             rec["delivered"] = with_usage_segment(rec.get("delivered"), usage_line, tag)
     save_master(_root, [rec])
     annotate(records)
+    if usage_line:
+        record_runs_from_usage(rec["num"])   # the same mark as item_runs rows (fail-soft)
     if usage_line and rec.get("lifecycle") in USAGE_FINAL_LIFECYCLES:
         usage_consume(rec["id"])
     summary = ", ".join(f"{f}={one_line(v, 40) if isinstance(v, str) else v}"
@@ -1090,6 +1230,7 @@ def cmd_record(args):
 def cmd_check(args):
     records = load_master(_root)
     findings, warnings = check_records(records, load_archives(_root))
+    findings += check_runs(read_cost_tables(_root)[0], {r["num"] for r in records})
     if args.json:
         print(json.dumps({"ok": not findings, "records": len(records), "findings": findings, "warnings": warnings},
                          ensure_ascii=False, indent=2))
@@ -1160,6 +1301,12 @@ def cmd_vocab(args):
         "search_fields": list(SEARCH_FIELDS),
         "columns": columns,
         "pointer_archives": dict(ARCHIVE_REL),
+        "runs": {"phases": list(RUN_PHASES), "routes": list(RUN_ROUTES), "fields": list(RUN_FIELDS),
+                 "sources": "mark:<start>|delegate:<log>|backfill:<…>|manual",
+                 "units": "usd_api = real $ (deepseek) / API-equivalent $ (Claude); pro_*_pct = quota "
+                          "percentage points; usd_amortized derived from cost_rates",
+                 "rates": [k for k, _v, _n in RATE_DEFAULTS],
+                 "views": ["item_cost", "route_cost"]},
         "status_cell": "lifecycle + (<note>) + ' v' when verified == yes",
     }
     if args.json:
@@ -1184,6 +1331,12 @@ def cmd_vocab(args):
     say("columns (fixed five-cell rows):")
     for name in REGION_ORDER:
         say(f"  {name:<8} | " + " | ".join(columns[name]) + " |")
+    say()
+    say("runs (item_runs): " + ", ".join(RUN_FIELDS))
+    say("  phase " + " | ".join(RUN_PHASES) + "   route " + " | ".join(RUN_ROUTES)
+        + "   rates: " + ", ".join(k for k, _v, _n in RATE_DEFAULTS))
+    say("  usd_api = real $ (deepseek) / API-equivalent $ (Claude); pro_*_pct = quota points; "
+        "views item_cost, route_cost")
     say()
     say("pointer: " + "   ".join(f"{k}<n> = {v}" for k, v in ARCHIVE_REL.items())
         + "   — = no archived line")
@@ -1249,14 +1402,15 @@ def cmd_import(args):
         except OSError as exc:
             die_usage(f"cannot read {src}: {exc}")
         where = src
-    records = parse_jsonl(text, where)
+    records, runs, rates = parse_stream(text, where)
     if not records:
         die_usage(f"{where}: no records")
     findings, _warnings = check_records(records, load_archives(_root))
+    findings += check_runs(runs, {r["num"] for r in records})
     if findings:
         die_usage("refusing to import a master with findings:\n  - " + "\n  - ".join(findings))
-    create_master(_root, records)
-    say(f"import: {len(records)} record(s) from {where} -> {MASTER_REL}")
+    create_master(_root, records, runs, rates)
+    say(f"import: {len(records)} record(s), {len(runs)} run(s), {len(rates)} rate(s) from {where} -> {MASTER_REL}")
     if args.json:
         print(json.dumps({"ok": True, "records": len(records), "master": MASTER_REL}, indent=2))
     return EXIT_OK
@@ -1266,7 +1420,13 @@ def cmd_dump(args):
     """`dump` - the master as canonical JSONL. `--db` lets the git textconv read a blob directly; a
     schema-1 blob (history before 2026-10-09) prints in its own legacy JSONL."""
     legacy = dump_legacy(db_path(_root))
-    sys.stdout.write(legacy if legacy is not None else jsonl_text(load_master(_root)))
+    if legacy is not None:
+        sys.stdout.write(legacy)
+    else:
+        runs, rates = read_cost_tables(_root)
+        # a default rate is implied (import seeds it), so only an edited one is a dump line
+        rates = [r for r in rates if (r["key"], r["value"], r["note"]) not in RATE_DEFAULTS]
+        sys.stdout.write(jsonl_text(load_master(_root), runs, rates))
     return EXIT_OK
 
 
@@ -1280,6 +1440,490 @@ def cmd_setup_git(args):
     say(f"git diff driver set: diff.sqlite.textconv -> {textconv}")
     say("`git diff` / `git log -p` on the master now print the canonical JSONL")
     return EXIT_OK
+
+
+# ---------------------------------------------------------------- runs, rates, cost (schema 3, item 423)
+#
+# One `item_runs` row is one fact about a stretch of work on an item: WHO did it (route/model), WHEN
+# (wall clock) and what it COST (API-equivalent $, quota %, calls, tokens). Units: `usd_api` is real $ for
+# a deepseek run and the API-equivalent $ of the Claude session (cost.total_cost_usd delta) for a Claude
+# one; `pro_*_pct` are quota percentage points; `usd_amortized` (the views) turns the weekly percent into
+# dollars with `cost_rates` and counts a deepseek row's real $ as-is.
+
+def parse_ts(text):
+    """ISO-8601 -> aware UTC datetime (a naive stamp is read as UTC); ValueError when unparseable."""
+    d = datetime.fromisoformat(str(text).strip().replace("Z", "+00:00"))
+    return (d.replace(tzinfo=timezone.utc) if d.tzinfo is None else d).astimezone(timezone.utc)
+
+
+def fmt_ts(d):
+    return d.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def now_ts():
+    return fmt_ts(datetime.now(timezone.utc))
+
+
+def _num_or_none(value, name, cast):
+    if value is None or value == "":
+        return None
+    try:
+        return cast(value)
+    except (TypeError, ValueError):
+        raise UsageError(f"{name}: {value!r} is not a number")
+
+
+def normalize_run(row):
+    """A run row with every field present and typed: timestamps normalized to `YYYY-MM-DDTHH:MM:SSZ`, the
+    duration derived from started/ended (or ended from started+duration) when only one side is given.
+    Raises UsageError on a value the table would refuse."""
+    run = {k: row.get(k) for k in RUN_FIELDS}
+    if isinstance(run["num"], bool) or not isinstance(run["num"], int) or run["num"] <= 0:
+        raise UsageError(f"run: num {run['num']!r} is not an item number")
+    if run["phase"] not in RUN_PHASES:
+        raise UsageError(f"run: phase {run['phase']!r} not in {RUN_PHASES}")
+    if run["route"] not in RUN_ROUTES:
+        raise UsageError(f"run: route {run['route']!r} not in {RUN_ROUTES}")
+    try:
+        started = parse_ts(run["started_at"])
+        ended = parse_ts(run["ended_at"]) if run["ended_at"] else None
+    except (TypeError, ValueError) as exc:
+        raise UsageError(f"run: bad timestamp ({exc}); use ISO-8601, e.g. 2026-10-09T13:20:00Z")
+    if ended is not None and ended < started:
+        raise UsageError("run: ended_at is before started_at")
+    run["duration_s"] = _num_or_none(run["duration_s"], "duration", int)
+    if ended is not None and run["duration_s"] is None:
+        run["duration_s"] = max(0, int((ended - started).total_seconds()))
+    elif ended is None and run["duration_s"] is not None:
+        ended = started + timedelta(seconds=run["duration_s"])
+    run["started_at"] = fmt_ts(started)
+    run["ended_at"] = fmt_ts(ended) if ended else None
+    run["tool_calls"] = _num_or_none(run["tool_calls"], "calls", int)
+    run["tokens"] = _num_or_none(run["tokens"], "tokens", int)
+    for f in ("usd_api", "pro_5h_pct", "pro_wk_pct"):
+        run[f] = _num_or_none(run[f], f, float)
+    run["model"] = run["model"] or ""
+    run["source"] = run["source"] or ""
+    run["note"] = run["note"] or ""
+    return run
+
+
+def insert_run(con, run):
+    run = normalize_run(run)
+    con.execute("INSERT INTO item_runs (" + ",".join(RUN_FIELDS) + ") VALUES ("
+                + ",".join("?" for _ in RUN_FIELDS) + ")", [run[k] for k in RUN_FIELDS])
+
+
+def upsert_run(con, run):
+    """Insert, or rewrite in place the row with the same (num, phase, source) - the key that makes a
+    repeated `record --commit`, a re-run `delegate` and a re-applied backfill idempotent. A row with no
+    source (or `manual`) is always a new fact. Returns "inserted" | "updated"."""
+    run = normalize_run(run)
+    if run["source"] and run["source"] != "manual":
+        hit = con.execute("SELECT id FROM item_runs WHERE num=? AND phase=? AND source=?",
+                          (run["num"], run["phase"], run["source"])).fetchone()
+        if hit:
+            con.execute("UPDATE item_runs SET " + ",".join(f"{k}=?" for k in RUN_FIELDS)
+                        + " WHERE id=?", [run[k] for k in RUN_FIELDS] + [hit[0]])
+            return "updated"
+    insert_run(con, run)
+    return "inserted"
+
+
+def check_runs(runs, known):
+    """Findings for run rows: the item exists, the closed sets, ended >= started, and a duration that
+    agrees (within a second) with the two timestamps when all three are set."""
+    findings = []
+    for i, r in enumerate(runs, 1):
+        label = f"run {i} (item {r.get('num')}, {r.get('phase')}, {r.get('source') or 'no source'})"
+        if r.get("num") not in known:
+            findings.append(f"{label}: item {r.get('num')} does not exist")
+        if r.get("phase") not in RUN_PHASES:
+            findings.append(f"{label}: phase {r.get('phase')!r} not in {RUN_PHASES}")
+        if r.get("route") not in RUN_ROUTES:
+            findings.append(f"{label}: route {r.get('route')!r} not in {RUN_ROUTES}")
+        try:
+            started = parse_ts(r.get("started_at"))
+            ended = parse_ts(r["ended_at"]) if r.get("ended_at") else None
+        except (TypeError, ValueError):
+            findings.append(f"{label}: started_at/ended_at is not ISO-8601")
+            continue
+        if ended is not None and ended < started:
+            findings.append(f"{label}: ended_at is before started_at")
+        elif ended is not None and r.get("duration_s") is not None \
+                and abs((ended - started).total_seconds() - r["duration_s"]) > 1:
+            findings.append(f"{label}: duration_s {r['duration_s']} disagrees with "
+                            f"started_at..ended_at ({int((ended - started).total_seconds())} s)")
+    return findings
+
+
+def fmt_cell(v):
+    if v is None:
+        return "—"
+    if isinstance(v, float):
+        return f"{round(v, 4):g}"
+    return str(v)
+
+
+def print_rows(rows, cols):
+    print("| " + " | ".join(cols) + " |")
+    print("|" + "|".join("---" for _ in cols) + "|")
+    for r in rows:
+        print("| " + " | ".join(escape_cell(fmt_cell(r[c])) for c in cols) + " |")
+
+
+def dur_text(seconds):
+    s = int(seconds or 0)
+    h, rem = divmod(s, 3600)
+    return f"{h}h{rem // 60:02d}m" if h else f"{rem // 60}m{rem % 60:02d}s"
+
+
+def cost_summary(root, num):
+    """The one-line cost of an item for `show`, or None when it has no runs (or the master is schema 2)."""
+    try:
+        con = connect_db(db_path(root))
+        try:
+            if con.execute("PRAGMA user_version").fetchone()[0] < 3:
+                return None
+            row = con.execute("SELECT * FROM item_cost WHERE num = ?", (num,)).fetchone()
+        finally:
+            con.close()
+    except (sqlite3.DatabaseError, SystemExit):
+        return None
+    if not row:
+        return None
+    bits = [f"{row['runs']} run(s)", dur_text(row["total_s"])]
+    if row["usd_api"] is not None:
+        bits.append(f"${row['usd_api']:.2f} api-equiv")
+    if row["pro_wk_pct"] is not None:
+        bits.append(f"wk {row['pro_wk_pct']:g}%")
+    bits.append(f"~${row['usd_amortized']:.2f} amortized")
+    return ", ".join(bits)
+
+
+def require_item(root, num):
+    if num not in {r["num"] for r in load_master(root)}:
+        die_usage(f"no item {num}")
+
+
+def cmd_run_add(args):
+    require_item(_root, args.num)
+    row = {"num": args.num, "phase": args.phase, "route": args.route, "model": args.model,
+           "started_at": args.started or now_ts(), "ended_at": args.ended, "duration_s": args.duration,
+           "tool_calls": args.calls, "tokens": args.tokens, "usd_api": args.usd,
+           "pro_5h_pct": args.pro_5h, "pro_wk_pct": args.pro_wk,
+           "source": args.source or "manual", "note": args.note}
+    run = normalize_run(row)
+    con = open_rw(_root)
+    try:
+        with con:
+            how = upsert_run(con, run)
+    except sqlite3.IntegrityError as exc:
+        raise UsageError(f"refusing an inconsistent run: {exc}")
+    finally:
+        con.close()
+    say(f"run: item {run['num']} {run['phase']} {run['route']} {how} "
+        f"({run['started_at']}, {fmt_cell(run['duration_s'])} s, usd {fmt_cell(run['usd_api'])})")
+    if args.json:
+        print(json.dumps({"ok": True, "run": run, "result": how}, ensure_ascii=False, indent=2))
+    return EXIT_OK
+
+
+def cmd_run_list(args):
+    runs, _rates = read_cost_tables(_root)
+    if args.num is not None:
+        runs = [r for r in runs if r["num"] == args.num]
+    if args.json:
+        print(json.dumps(runs, ensure_ascii=False, indent=2))
+        return EXIT_OK
+    if not runs:
+        say("(no runs)")
+        return EXIT_OK
+    for r in runs:
+        r["duration"] = dur_text(r["duration_s"]) if r["duration_s"] is not None else None
+    print_rows(runs, ["num", "phase", "route", "model", "started_at", "duration", "tool_calls",
+                      "usd_api", "pro_5h_pct", "pro_wk_pct", "source", "note"])
+    return EXIT_OK
+
+
+def cmd_cost(args):
+    con = connect_db(db_path(_root))
+    try:
+        if con.execute("PRAGMA user_version").fetchone()[0] < 3:
+            say("(no runs: schema 2 master; any write or `roadmap migrate` upgrades it)")
+            return EXIT_OK
+        if args.by_route:
+            cols = ["route", "phase", "runs", "total_s", "usd_api", "pro_5h_pct", "pro_wk_pct",
+                    "usd_amortized", "usd_api_per_hour"]
+            rows = (con.execute(f"SELECT route, phase, COUNT(*) AS runs, {COST_AGG} FROM item_runs"
+                                " WHERE num = ? GROUP BY route, phase ORDER BY route, phase", (args.num,))
+                    if args.num is not None
+                    else con.execute("SELECT * FROM route_cost ORDER BY route, phase")).fetchall()
+        else:
+            cols = ["num", "runs", "run_s", "orch_s", "total_s", "usd_api", "pro_5h_pct", "pro_wk_pct",
+                    "usd_amortized", "usd_api_per_hour"]
+            rows = (con.execute("SELECT * FROM item_cost WHERE num = ?", (args.num,))
+                    if args.num is not None
+                    else con.execute("SELECT * FROM item_cost ORDER BY num")).fetchall()
+    except sqlite3.DatabaseError as exc:
+        die_usage(f"{MASTER_REL}: not a readable roadmap database ({exc})")
+    finally:
+        con.close()
+    rows = [dict(r) for r in rows]
+    if args.json:
+        print(json.dumps(rows, ensure_ascii=False, indent=2))
+        return EXIT_OK
+    if not rows:
+        say("(no runs)")
+        return EXIT_OK
+    print_rows(rows, cols)
+    return EXIT_OK
+
+
+def cmd_rate(args):
+    if args.rate_cmd == "set":
+        try:
+            value = float(args.value)
+        except ValueError:
+            raise UsageError(f"rate: {args.value!r} is not a number")
+        con = open_rw(_root)
+        try:
+            with con:
+                con.execute("INSERT INTO cost_rates (key, value, note) VALUES (?, ?, ?)"
+                            " ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+                            + (", note = excluded.note" if args.note is not None else ""),
+                            (args.key, value, args.note or ""))
+        finally:
+            con.close()
+        say(f"rate: {args.key} = {value:g}")
+        return EXIT_OK
+    _runs, rates = read_cost_tables(_root)
+    if args.json:
+        print(json.dumps(rates, ensure_ascii=False, indent=2))
+    else:
+        print_rows(rates, ["key", "value", "note"])
+    return EXIT_OK
+
+
+def cmd_migrate(args):
+    con = connect_db(db_path(_root))
+    try:
+        upgraded = ensure_schema(con)
+    finally:
+        con.close()
+    say(f"migrate: schema {SCHEMA_VERSION} " + ("(upgraded from 2)" if upgraded else "(already current)"))
+    return EXIT_OK
+
+
+# ---- backfill: runs from what already exists (user 2026-10-09: "Parse what exists")
+
+def _span_re(p):
+    return (rf"5h (?:(?P<{p}h5a>\d+)→(?P<{p}h5b>\d+)%|window reset during run)"
+            rf" wk (?:(?P<{p}wka>\d+)→(?P<{p}wkb>\d+)%|window reset during run)")
+
+
+SEGMENT_RE = re.compile(r"pro " + _span_re("t") + r"(?: \(run " + _span_re("r") + ", after " + _span_re("a")
+                        + r"\))?(?: \[mark (?P<mark>[0-9T:-]+)\])?")
+
+
+def _span_delta(m, p):
+    def d(a, b):
+        return float(m.group(b)) - float(m.group(a)) if m.group(a) is not None else None
+    return d(f"{p}h5a", f"{p}h5b"), d(f"{p}wka", f"{p}wkb")
+
+
+def parse_segments(delivered):
+    """Every `pro 5h a→b% wk c→d% [(run …, after …)] [[mark T]]` segment of a delivered field ->
+    [{"total": (h5, wk), "run": (h5, wk)|None, "after": (h5, wk)|None, "mark": str|None}]; a window that
+    reset is None, never a subtraction."""
+    out = []
+    for m in SEGMENT_RE.finditer(str(delivered or "")):
+        split = m.group("rh5a") is not None or "(run " in m.group(0)
+        out.append({"total": _span_delta(m, "t"), "run": _span_delta(m, "r") if split else None,
+                    "after": _span_delta(m, "a") if split else None, "mark": m.group("mark")})
+    return out
+
+
+def segment_runs(rec):
+    """The backfill rows of one item's `pro …` segments; (rows, skipped-reason|None)."""
+    rows = []
+    segs = parse_segments(rec.get("delivered"))
+    for i, seg in enumerate(segs, 1):
+        if seg["mark"]:
+            try:   # the mark is the tool's local clock, minute resolution
+                started = fmt_ts(datetime.strptime(seg["mark"], "%Y-%m-%dT%H:%M").astimezone(timezone.utc))
+                note = "from a delivered-field segment"
+            except ValueError:
+                started, note = None, ""
+        else:
+            started, note = None, ""
+        if started is None:
+            if not rec.get("date"):
+                return [], f"item {rec['num']}: segment with no mark and no date"
+            started, note = f"{rec['date']}T00:00:00Z", "time unknown; from a delivered-field segment"
+        source = f"backfill:segment:{seg['mark'] or '#' + str(i)}"
+        base = {"num": rec["num"], "model": "", "started_at": started, "source": source}
+        phases = ([("run", seg["run"]), ("orchestration", seg["after"])] if seg["run"]
+                  else [("run", seg["total"])])
+        for phase, (h5, wk) in phases:
+            rows.append({**base, "phase": phase, "route": "main" if phase == "orchestration" else "other",
+                         "pro_5h_pct": h5, "pro_wk_pct": wk,
+                         "note": "; ".join(x for x in (note, "route unknown" if phase == "run" else "") if x)})
+    return rows, None
+
+
+REF_RE = re.compile(r"(?:\bitem|\broadmap|\bwork on|#)\s*#?(\d{1,4})\b", re.IGNORECASE)
+
+
+def referenced_items(text, known):
+    """The distinct existing item numbers a prompt names with `item N` / `roadmap N` / `#N`."""
+    return sorted({int(n) for n in REF_RE.findall(text or "") if int(n) in known})
+
+
+def _usage_module():
+    import importlib.util
+    from importlib.machinery import SourceFileLoader
+    path = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "usage", "usage")
+    loader = SourceFileLoader("wow_usage", path)
+    mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("wow_usage", loader))
+    loader.exec_module(mod)
+    return mod
+
+
+def session_run(info, num, source):
+    """A pi session (usage.pi_session_info) -> a run row for item `num`."""
+    started = info["first_ts"] or now_ts()
+    ended = info["last_ts"]
+    model = info["model"] or ""
+    return {"num": num, "phase": "run", "route": "deepseek" if "deepseek" in model.lower() else "other",
+            "model": model, "started_at": started, "ended_at": ended, "duration_s": None,
+            "tool_calls": info["calls"], "tokens": info["tokens"], "usd_api": info["cost"],
+            "source": source, "note": "pi session"}
+
+
+def cmd_backfill_runs(args):
+    records = load_master(_root)
+    known = {r["num"] for r in records}
+    rows, skipped, unmatched = [], [], []
+    for rec in records:
+        got, why = segment_runs(rec)
+        rows += got
+        if why:
+            skipped.append(why)
+    base = args.sessions or os.path.join(os.path.expanduser("~"), ".pi", "agent", "sessions")
+    usage_mod = _usage_module()
+    files = []
+    if os.path.isdir(base):
+        for d in sorted(os.listdir(base)):
+            if "wowmidnight" in d and os.path.isdir(os.path.join(base, d)):
+                files += sorted(os.path.join(base, d, f) for f in os.listdir(os.path.join(base, d))
+                                if f.endswith(".jsonl"))
+    elif args.sessions:
+        die_usage(f"--sessions {args.sessions}: not a directory")
+    if args.sessions and not files:   # a fixture dir holds the files directly
+        files = sorted(os.path.join(base, f) for f in os.listdir(base) if f.endswith(".jsonl"))
+    n_sessions = 0
+    for path in files:
+        name = os.path.basename(path)
+        try:
+            info = usage_mod.pi_session_info(path)
+        except (OSError, ValueError) as exc:
+            unmatched.append((name, f"unreadable ({exc})", ""))
+            continue
+        n_sessions += 1
+        refs = referenced_items(info["first_user"], known)
+        snippet = " ".join(info["first_user"].split())[:70]
+        if not info["calls"]:
+            unmatched.append((name, "no model usage", snippet))
+        elif len(refs) == 1:
+            rows.append(session_run(info, refs[0], f"backfill:{name}"))
+        else:
+            unmatched.append((name, "ambiguous: " + ", ".join(f"#{n}" for n in refs) if refs
+                              else "no item reference", snippet))
+    rows = [normalize_run(r) for r in rows]
+    n_seg = sum(1 for r in rows if r["source"].startswith("backfill:segment"))
+    say(f"backfill-runs ({'APPLY' if args.apply else 'dry run'}): {len(rows)} row(s) "
+        f"({n_seg} from delivered-field segments, {len(rows) - n_seg} from {n_sessions} pi session(s)); "
+        f"{len(unmatched)} session(s) unmatched")
+    for r in rows:
+        say(f"  + item {r['num']} {r['phase']:<13} {r['route']:<8} {r['started_at']} "
+            f"usd={fmt_cell(r['usd_api'])} calls={fmt_cell(r['tool_calls'])} 5h={fmt_cell(r['pro_5h_pct'])} "
+            f"wk={fmt_cell(r['pro_wk_pct'])} {r['source']}")
+    for why in skipped:
+        say(f"  skipped: {why}")
+    if unmatched:
+        say("unmatched pi sessions (never guessed; add the item with `roadmap run add`):")
+        for name, why, snippet in unmatched:
+            say(f"  - {name}: {why}" + (f" | {snippet}" if snippet else ""))
+    if args.apply:
+        con = open_rw(_root)
+        counts = {"inserted": 0, "updated": 0}
+        try:
+            with con:
+                for r in rows:
+                    counts[upsert_run(con, r)] += 1
+        finally:
+            con.close()
+        say(f"applied: {counts['inserted']} inserted, {counts['updated']} updated")
+    else:
+        say("dry run: nothing written (add --apply)")
+    if args.json:
+        print(json.dumps({"rows": rows, "unmatched": [list(u) for u in unmatched],
+                          "applied": bool(args.apply)}, ensure_ascii=False, indent=2))
+    return EXIT_OK
+
+
+# ---- capture: `roadmap record --commit` mirrors the `pro …` segment into item_runs
+
+def record_runs_from_usage(num):
+    """Upsert the `run` / `orchestration` rows of the open usage mark for item `num` from
+    `usage delta --json`, keyed (num, phase, `mark:<start>`) so a repeated record rewrites them in place.
+    Fail-soft like the segment: no mark, no reading or any error is just no rows (a note on stderr for
+    an error). Returns the number of rows written."""
+    proc = _usage_tool("delta", str(num), "--json")
+    if proc is None or proc.returncode != 0 or not proc.stdout.strip():
+        return 0
+    try:
+        d = json.loads(proc.stdout)
+        source = "mark:" + d["started_at"]
+        route = d.get("route") or "sonnet"
+        rows = []
+
+        def row(phase, route, model, started, ended, part, note=""):
+            bits = [x for x in (part.get("note"), note) if x]
+            if part.get("h5") is None or part.get("wk") is None:
+                bits.append("5h/wk window reset")
+            return {"num": num, "phase": phase, "route": route, "model": model, "started_at": started,
+                    "ended_at": ended, "duration_s": None if ended is None else part.get("duration_s"),
+                    "usd_api": part.get("usd"), "pro_5h_pct": part.get("h5"), "pro_wk_pct": part.get("wk"),
+                    "source": source, "note": "; ".join(bits)}
+
+        if d.get("run"):
+            rows.append(row("run", route, d.get("model") or "", d["started_at"], d["handback_at"], d["run"]))
+            rows.append(row("orchestration", "main", d.get("now_model") or "", d["handback_at"], d["now"],
+                            d["after"]))
+        else:   # no handback yet: one open run row, rewritten once the run ends
+            rows.append(row("run", route, d.get("model") or "", d["started_at"], None, d["total"],
+                            "open: no handback yet"))
+        con = open_rw(_root)
+        try:
+            with con:
+                if route == "deepseek":   # the real $ and calls are the delegate row's; do not double them
+                    delegated = con.execute("SELECT 1 FROM item_runs WHERE num=? AND source LIKE 'delegate:%'",
+                                            (num,)).fetchone()
+                    for r in rows:
+                        if r["phase"] == "run":
+                            r["usd_api"] = None
+                            if delegated:
+                                r["duration_s"] = None
+                for r in rows:
+                    upsert_run(con, r)
+        finally:
+            con.close()
+        return len(rows)
+    except (UsageError, SystemExit, sqlite3.Error, ValueError, KeyError, TypeError) as exc:
+        print(f"{PROG}: run rows skipped ({exc})", file=sys.stderr)
+        return 0
 
 
 # ---------------------------------------------------------------- main
@@ -1419,6 +2063,53 @@ def build_parser():
 
     s = sub.add_parser("stats", parents=[common], help="counts per region/lifecycle")
     s.set_defaults(fn=cmd_stats)
+
+    s = sub.add_parser("run", parents=[common], help="per-run cost + time facts (item_runs)")
+    rsub = s.add_subparsers(dest="run_cmd", required=True)
+    r = rsub.add_parser("add", parents=[common], help="record one run (or rewrite it, same source)")
+    r.add_argument("num", type=int, help="the item number")
+    r.add_argument("--phase", choices=RUN_PHASES, default="run", help="run (the work) | orchestration (after)")
+    r.add_argument("--route", choices=RUN_ROUTES, required=True)
+    r.add_argument("--model", help="model id")
+    r.add_argument("--started", help="ISO-8601 UTC (default: now)")
+    r.add_argument("--ended", help="ISO-8601 UTC (omit = open, unless --duration)")
+    r.add_argument("--duration", type=int, help="seconds (derived from --started/--ended when omitted)")
+    r.add_argument("--calls", type=int, help="tool/model calls")
+    r.add_argument("--tokens", type=int)
+    r.add_argument("--usd", type=float, help="usd_api: real $ (deepseek) / API-equivalent $ (Claude)")
+    r.add_argument("--pro-5h", type=float, help="5h quota points used")
+    r.add_argument("--pro-wk", type=float, help="weekly quota points used")
+    r.add_argument("--source", help="mark:<t> | delegate:<log> | backfill:<f> | manual (default manual); "
+                   "a repeated non-manual source rewrites its row")
+    r.add_argument("--note")
+    r.set_defaults(fn=cmd_run_add)
+    r = rsub.add_parser("list", parents=[common], help="the run rows (all, or one item's)")
+    r.add_argument("num", nargs="?", type=int)
+    r.set_defaults(fn=cmd_run_list)
+
+    s = sub.add_parser("cost", parents=[common], help="item_cost / route_cost: $ and time per item or route")
+    s.add_argument("num", nargs="?", type=int, help="one item (default: all)")
+    s.add_argument("--by-route", action="store_true", help="group by route and phase (route_cost)")
+    s.set_defaults(fn=cmd_cost)
+
+    s = sub.add_parser("rate", parents=[common], help="the cost_rates table (quota percent -> dollars)")
+    ratesub = s.add_subparsers(dest="rate_cmd", required=True)
+    r = ratesub.add_parser("list", parents=[common])
+    r.set_defaults(fn=cmd_rate)
+    r = ratesub.add_parser("set", parents=[common])
+    r.add_argument("key")
+    r.add_argument("value")
+    r.add_argument("--note")
+    r.set_defaults(fn=cmd_rate)
+
+    s = sub.add_parser("migrate", parents=[common], help="upgrade a schema-2 master to schema 3 in place")
+    s.set_defaults(fn=cmd_migrate)
+
+    s = sub.add_parser("backfill-runs", parents=[common],
+                       help="rows from `pro …` segments and pi sessions (dry run unless --apply)")
+    s.add_argument("--apply", action="store_true", help="write the rows (idempotent: keyed by source)")
+    s.add_argument("--sessions", help="pi sessions dir (default ~/.pi/agent/sessions/*wowmidnight*)")
+    s.set_defaults(fn=cmd_backfill_runs)
 
     s = sub.add_parser("vocab", parents=[common],
                        help="the closed lifecycle/verified enums, record fields and table columns")

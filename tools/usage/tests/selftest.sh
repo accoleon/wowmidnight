@@ -129,8 +129,81 @@ run "$TOOL" mark 11 start
 run "$ROADMAP" --root "$R" record 11 --append-evidence "more" --no-usage --commit; exit_is "--no-usage record" 0 "$RC"
 run "$ROADMAP" --root "$R" show 11 --fields delivered
 absent "--no-usage skips delta" "pro 5h" "$OUT"
-[ -e "$WOW_STATE_DIR/usage-marks/11.json" ]; exit_is "--no-usage keeps mark" 0 "$?"
+if [ -e "$WOW_STATE_DIR/usage-marks/11.json" ]; then RC=0; else RC=1; fi; exit_is "--no-usage keeps mark" 0 "$RC"
 rm -f "$IN"
 run "$ROADMAP" --root "$R" record 11 --append-evidence "nodata" --commit; exit_is "record with mark but no data" 0 "$RC"
+
+# ---- item 423: usage delta --json, session-scoped usd, and the mark mirrored into item_runs
+# put_full <h5%> <wk%> <usd> <session_id> <model>: a status-line input with cost and session
+put_full() {
+    printf '{"session_id":"%s","model":{"id":"%s"},"cost":{"total_cost_usd":%s},"rate_limits":{"five_hour":{"used_percentage":%s,"resets_at":%s},"seven_day":{"used_percentage":%s,"resets_at":%s}}}' \
+        "$4" "$5" "$3" "$1" "$((NOW + 9060))" "$2" "$((NOW + DAY * 3))" >"$IN"
+}
+jget() { python3 -c 'import json,sys; d=json.load(sys.stdin)
+for k in sys.argv[1].split("."): d=d[k]
+print(d)' "$1"; }
+"$ROADMAP" --root "$R" add --num 12 --what "twelve" >/dev/null
+put_full 40 10 1.00 s1 claude-opus-5
+run "$TOOL" mark 12 start --route sonnet --model claude-sonnet-5-5; exit_is "mark with route and model" 0 "$RC"
+run "$TOOL" mark 12 show; contains "mark stores the route" '"route": "sonnet"' "$OUT"; contains "mark stores usd" '"usd": 1.0' "$OUT"
+run "$TOOL" mark 13 start --route gpt; exit_is "unknown route -> 2" 2 "$RC"
+put_full 41 10 1.50 s1 claude-opus-5
+run "$TOOL" handback 12
+put_full 43 11 1.80 s1 claude-opus-5
+run "$TOOL" delta 12 --json; exit_is "delta --json" 0 "$RC"
+J="$OUT"
+check "run h5 delta" "1.0" "$(printf '%s' "$J" | jget run.h5)"
+check "run usd delta (same session)" "0.5" "$(printf '%s' "$J" | jget run.usd)"
+check "after usd delta" "0.3" "$(printf '%s' "$J" | jget after.usd)"
+check "after wk delta" "1.0" "$(printf '%s' "$J" | jget after.wk)"
+check "total h5 delta" "3.0" "$(printf '%s' "$J" | jget total.h5)"
+check "route comes from the mark" "sonnet" "$(printf '%s' "$J" | jget route)"
+check "now_model is the status line's" "claude-opus-5" "$(printf '%s' "$J" | jget now_model)"
+run "$TOOL" delta 12; contains "text line unchanged" "pro 5h 40→43% wk 10→11% (run 5h 40→41% wk 10→10%, after 5h 41→43% wk 10→11%)" "$OUT"
+put_full 43 11 0.20 s2 claude-opus-5
+run "$TOOL" delta 12 --json
+check "usd is NULL when the session changed" "None" "$(printf '%s' "$OUT" | jget after.usd)"
+check "and says why" "session changed" "$(printf '%s' "$OUT" | jget after.note)"
+
+# roadmap record --commit writes both rows, keyed by the mark, and a repeat rewrites them in place
+put_full 43 11 1.80 s1 claude-opus-5
+run "$ROADMAP" --root "$R" record 12 --append-evidence "first" --commit; exit_is "record 12" 0 "$RC"
+run "$ROADMAP" --root "$R" run list 12 --json
+check "two rows: run + orchestration" "orchestration,run" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(",".join(sorted(r["phase"] for r in json.load(sys.stdin))))')"
+check "run row carries the route, model, usd, pct" "sonnet,claude-sonnet-5-5,0.5,0.0" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; r=[x for x in json.load(sys.stdin) if x["phase"]=="run"][0]; print(r["route"],r["model"],r["usd_api"],r["pro_wk_pct"],sep=",")')"
+check "orchestration row is main on the status-line model" "main,claude-opus-5,0.3,1.0" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; r=[x for x in json.load(sys.stdin) if x["phase"]=="orchestration"][0]; print(r["route"],r["model"],r["usd_api"],r["pro_wk_pct"],sep=",")')"
+check "source is keyed by the mark" "1" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(len({r["source"] for r in json.load(sys.stdin)}))')"
+put_full 45 12 2.30 s1 claude-opus-5
+run "$ROADMAP" --root "$R" record 12 --append-evidence "second" --commit; exit_is "record 12 again" 0 "$RC"
+run "$ROADMAP" --root "$R" run list 12 --json
+check "idempotent: still two rows" "2" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')"
+check "orchestration rewritten in place" "0.8,2.0" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; r=[x for x in json.load(sys.stdin) if x["phase"]=="orchestration"][0]; print(r["usd_api"],r["pro_wk_pct"],sep=",")')"
+put_full 45 12 0.10 s9 claude-opus-5
+run "$ROADMAP" --root "$R" record 12 --append-evidence "third" --commit; exit_is "record after a session change" 0 "$RC"
+run "$ROADMAP" --root "$R" run list 12 --json
+check "session change: usd NULL, noted, still two rows" "2,None,session changed" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; d=json.load(sys.stdin); r=[x for x in d if x["phase"]=="orchestration"][0]; print(len(d),r["usd_api"],r["note"],sep=",")')"
+run "$ROADMAP" --root "$R" cost 12; contains "cost for the item" "| 12 | 2 |" "$OUT"
+# a mark with no handback is one open run row
+"$ROADMAP" --root "$R" add --num 13 --what "thirteen" >/dev/null
+put_full 50 12 5.00 s1 claude-opus-5
+run "$TOOL" mark 13 start --route deepseek --model deepseek-flash
+put_full 51 12 5.25 s1 claude-opus-5
+run "$ROADMAP" --root "$R" record 13 --append-evidence "no handback" --commit; exit_is "record 13" 0 "$RC"
+run "$ROADMAP" --root "$R" run list 13 --json
+check "no handback: one open run row, deepseek usd left to the delegate row" "1,run,None,None" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(len(d),d[0]["phase"],d[0]["ended_at"],d[0]["usd_api"],sep=",")')"
+# pi_session_info backs both the backfill and delegate: first user text, tokens, timestamps
+SJ="$TMP/session.jsonl"
+printf '%s\n' '{"type":"session","timestamp":"2026-10-09T10:00:00.000Z"}' \
+    '{"type":"message","timestamp":"2026-10-09T10:00:05.000Z","message":{"role":"user","content":"hello item 5"}}' \
+    '{"type":"message","timestamp":"2026-10-09T10:10:00.000Z","message":{"role":"assistant","model":"m","usage":{"input":3,"output":4,"cost":{"total":0.5}}}}' >"$SJ"
+check "pi_session_info" "hello item 5|7|2026-10-09T10:00:00.000Z|2026-10-09T10:10:00.000Z" "$(python3 - "$TOOL" "$SJ" <<'PY'
+import sys
+from importlib.machinery import SourceFileLoader
+import importlib.util
+l = SourceFileLoader("u", sys.argv[1]); m = importlib.util.module_from_spec(importlib.util.spec_from_loader("u", l)); l.exec_module(m)
+i = m.pi_session_info(sys.argv[2])
+print(i["first_user"], i["tokens"], i["first_ts"], i["last_ts"], sep="|")
+PY
+)"
 
 finish usage
