@@ -25,7 +25,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 
-import { bashRefusal, bigDocHint, CHEAPER, oversizeBytes } from "./noise-rules.ts";
+import { bashRule, bigDocHint, oversizeBytes } from "./noise-rules.ts";
 
 export type HookInput = {
   tool_name?: string;
@@ -76,8 +76,8 @@ export function agentRunDecision(ti: Record<string, unknown>, root: string): Dec
     if (type.startsWith("wow_"))
       return {
         deny:
-          `run-guard: a ${type} run must name its roadmap item (\`item N\` or \`#N\` in the description) so ` +
-          `its cost lands on the item (user 2026-10-09). Mint one with \`tools/roadmap/roadmap add\` if none fits.`,
+          `run-guard: a ${type} run must name its roadmap item (\`item N\`/\`#N\` in the description); ` +
+          `\`tools/roadmap/roadmap add\` mints one.`,
       };
     return undefined;
   }
@@ -92,8 +92,7 @@ export function delegateRefusal(cmd: string): string | undefined {
   if (!/(?:^|[;&|(]|\bthen|\bdo)\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:\S*\/)?tools\/delegate\/delegate(?![\w./-])/.test(cmd)) return undefined;
   if (/\s(?:-h|--help)\b/.test(cmd) || /\s--item\s+\d+\b/.test(cmd)) return undefined;
   return (
-    "run-guard: `tools/delegate/delegate` needs `--item N` so the run (and its quota mark) lands on a roadmap " +
-    "item (user 2026-10-09). Mint one with `tools/roadmap/roadmap add` if none fits."
+    "run-guard: `tools/delegate/delegate` needs `--item N`; `tools/roadmap/roadmap add` mints one."
   );
 }
 
@@ -132,8 +131,8 @@ export function isolateWorktreeRefusal(cmd: string): string | undefined {
   if (/(?:^|[\s;&|`"'(])tools\/isolate\/isolate\b/.test(cmd)) return undefined;
 
   const why =
-    "worktree-guard: this worktree/branch is managed by `tools/isolate/isolate`. A bare git removal " +
-    "can delete unintegrated commits; use `tools/isolate/isolate remove <name>` (or `hold <name>`) instead.";
+    "worktree-guard: owned by `tools/isolate/isolate` (a bare git removal can drop unintegrated commits); " +
+    "use `tools/isolate/isolate remove <name>` or `hold <name>`.";
 
   // `git worktree remove` naming one of the two isolation layouts (relative or absolute).
   if (/\bgit\b[^|;&]*\bworktree\s+remove\b/.test(cmd) && /(?:\.claude|\.omp)\/worktrees\//.test(cmd)) {
@@ -169,8 +168,8 @@ export function decide(input: HookInput, root = repoRoot()): Decision {
 
   if (tool === "Bash") {
     const cmd = String(ti.command ?? "");
-    const why = bashRefusal(cmd);
-    if (why) return { deny: `noise-guard: ${why}. ${CHEAPER}` };
+    const rule = bashRule(cmd);
+    if (rule) return { deny: `noise-guard: ${rule.why}. Cheaper: ${rule.cheaper}.` };
     const wt = isolateWorktreeRefusal(cmd);
     if (wt) return { deny: wt };
     const dr = delegateRefusal(cmd);
@@ -199,8 +198,8 @@ export function decide(input: HookInput, root = repoRoot()): Decision {
     if (agent === SLICE_AGENT && !rel.startsWith("stacks/active/"))
       return {
         deny:
-          `subagent-guard (${agent}): a slice owns stacks/active/<slice>/ only; ${rel} is the shared ` +
-          `working copy (AGENTS.md safety contract #3). Report the needed change to the parent.`,
+          `subagent-guard (${agent}): a slice owns stacks/active/<slice>/ only (AGENTS.md #3); ` +
+          `report the ${rel} change to the parent.`,
       };
     return undefined;
   }
@@ -213,10 +212,8 @@ export function decide(input: HookInput, root = repoRoot()): Decision {
     if (size !== undefined)
       return {
         deny:
-          `noise-guard: ${Math.round(size / 1024)} KB. A whole-file read of a record this size spends ` +
-          `thousands of tokens on history. Read a range (offset/limit), grep for the fact you want, or ` +
-          `start at docs/history/README.md. A roadmap record's L<n>/D<n> pointer names the archive line ` +
-          `(tools/roadmap/roadmap show <#>).`,
+          `noise-guard: ${Math.round(size / 1024)} KB record. Read a range (offset/limit) or grep it; ` +
+          `a roadmap record's L<n>/D<n> pointer names the line, docs/history/README.md is the index.`,
       };
     let real = abs;
     try {

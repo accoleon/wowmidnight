@@ -126,17 +126,23 @@ function denoise(cmd: string): string {
   return cmd;
 }
 
-export const RULES: { test: (cmd: string) => boolean; why: string }[] = [
+/**
+ * Each rule carries its own `cheaper` route (item 385): the Claude Code adapter shows only that one,
+ * not the whole `CHEAPER` paragraph, so a refusal costs one sentence of context.
+ */
+export const RULES: { test: (cmd: string) => boolean; why: string; cheaper: string }[] = [
   {
     test: (c) =>
       /\b(?:grep|egrep|fgrep)\s+(?:-[a-zA-Z]*[rR][a-zA-Z]*\b)/.test(c) &&
       !/(?:^|\s)(?:client|data|logs|stacks|trinitycore|local_sql_fixes|tools|docs|dev-tools|src)\b/.test(c) &&
       !hasExplicitPathArg(c),
     why: "recursive grep from the repo root walks client/ (126 GB), data/ (30 GB) and logs/",
+    cheaper: "name a directory (`grep -rn <pat> trinitycore/src/server/game/Bots`, `docs/`, `.omp/skills`)",
   },
   {
     test: (c) => /\b(?:rg|ag)\s+(?:--hidden\s+)?(?:\.\s*)?$/.test(c) || /\brg\s+[^|]*\s\.\s*$/.test(c),
     why: "a recursive ripgrep over the repo root walks the game client and the extracted maps",
+    cheaper: "name a directory (`rg <pat> trinitycore/src/server/game/Bots`)",
   },
   {
     test: (c) =>
@@ -144,6 +150,7 @@ export const RULES: { test: (cmd: string) => boolean; why: string }[] = [
       /\bdocker\s+logs\s+-f/.test(c) ||
       (/\bdocker\s+logs\b/.test(c) && !/--since|--tail|--until/.test(c)),
     why: "streaming/unbounded server logs",
+    cheaper: "`tools/observe/observe <live|slice> logs --grep RE [--match count]`, or `--since`/`--tail N`",
   },
   {
     test: (c) =>
@@ -152,20 +159,26 @@ export const RULES: { test: (cmd: string) => boolean; why: string }[] = [
       // quotes the filename is not a read of the firehose.
       !/(?:>>?|<<)/.test(c),
     why: "DBErrors.log* is megabytes of repeating world-data validation noise",
+    cheaper: "`tools/observe/observe <live|slice> logs --grep RE --match count`, or `grep -c`",
   },
   {
     test: (c) => /\bfind\s+\/(?:\s|$)/.test(c),
     why: "find over /",
+    cheaper: "find under a named directory",
   },
 ];
 
 
-/** The `why` of the first rule the (rtk-unwrapped) command trips, or undefined. */
-export function bashRefusal(cmd: string): string | undefined {
+/** The first rule the (rtk-unwrapped) command trips, or undefined. */
+export function bashRule(cmd: string): (typeof RULES)[number] | undefined {
   if (!cmd) return undefined;
   const effective = denoise(cmd);
-  for (const rule of RULES) if (rule.test(effective)) return rule.why;
-  return undefined;
+  return RULES.find((rule) => rule.test(effective));
+}
+
+/** The `why` of the first rule the (rtk-unwrapped) command trips, or undefined. */
+export function bashRefusal(cmd: string): string | undefined {
+  return bashRule(cmd)?.why;
 }
 
 /** The cheaper-route sentence every refusal ends with (harness-neutral CLIs only). */
