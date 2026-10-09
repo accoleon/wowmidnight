@@ -205,6 +205,57 @@ run "$TOOL" handback 14
 run "$ROADMAP" --root "$R" record 14 --append-evidence "ds" --commit; exit_is "record 14" 0 "$RC"
 run "$ROADMAP" --root "$R" run list 14 --json
 check "deepseek: mark row timed, delegate row keeps \$ with no duration" "True,None,0.09,True" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; d=json.load(sys.stdin); m=[x for x in d if x["phase"]=="run" and x["source"].startswith("mark:")][0]; g=[x for x in d if x["source"].startswith("delegate:")][0]; print(m["duration_s"] is not None, g["duration_s"], g["usd_api"], "pi wall clock 300s" in g["note"], sep=",")')"
+# main-session work (user 2026-10-09): the prompt hook opens/switches/resumes main segments, SessionEnd closes
+export WOW_ROADMAP_ROOT="$R"
+"$ROADMAP" --root "$R" add --num 15 --what "fifteen" >/dev/null
+"$ROADMAP" --root "$R" add --num 16 --what "sixteen" >/dev/null
+"$ROADMAP" --root "$R" add --num 150 --what "one-fifty" >/dev/null
+hook() { printf '{"session_id":"s1","prompt":%s}' "$(python3 -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$1")" | "$TOOL" "$2"; }
+put_full 60 20 7.00 s1 claude-opus-5
+hook "nothing to see in 5h 9%" on-prompt
+if [ -e "$WOW_STATE_DIR/usage-marks/150.json" ]; then RC=1; else RC=0; fi; exit_is "a prompt naming no item marks nothing" 0 "$RC"
+hook "work on 150 please" on-prompt
+run "$TOOL" mark 150 show; contains "bare open item: main mark opened" '"route": "main"' "$OUT"
+hook "item 15 and item 16" on-prompt
+run "$TOOL" mark 15 show; exit_is "a prompt naming two items marks neither" 2 "$RC"
+put_full 62 20 7.50 s1 claude-opus-5
+hook "now #16" on-prompt
+run "$TOOL" delta 150 --json
+check "switch closes the old main segment" "1,True,2.0" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; d=json.load(sys.stdin); s=d["segments"]; print(len(s), s[0]["ended_at"] is not None, s[0]["h5"], sep=",")')"
+run "$TOOL" handback
+run "$TOOL" delta 16 --json
+check "a plain handback (SubagentStop) leaves a main segment open" "None" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(json.load(sys.stdin)["segments"][-1]["ended_at"])')"
+put_full 63 20 7.75 s1 claude-opus-5
+hook "back to 150" on-prompt
+run "$TOOL" delta 150 --json
+check "returning resumes: a second segment" "2" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["segments"]))')"
+hook "" on-session-end
+run "$TOOL" delta 150 --json
+check "SessionEnd closes the open segment" "False" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(json.load(sys.stdin)["segments"][-1]["ended_at"] is None)')"
+run "$ROADMAP" --root "$R" record 150 --append-evidence "main" --commit; exit_is "record 150" 0 "$RC"
+run "$ROADMAP" --root "$R" run list 150 --json
+check "one main run row per segment" "2,main,main" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(len(d), d[0]["route"], d[0]["agent"], sep=",")')"
+# the fallback: no mark, a transcript prompt naming the item, a history reading before it
+T0=$((NOW - 600))
+printf '{"ts":%s,"h5":50,"wk":20,"h5_resets_at":%s,"wk_resets_at":%s,"usd":1.0,"session_id":"s2","model":"claude-opus-5"}\n' \
+    "$((T0 - 60))" "$((NOW + 9060))" "$((NOW + DAY * 3))" >"$WOW_STATE_DIR/usage-history.jsonl"
+TR="$TMP/transcript.jsonl"
+python3 - "$TR" "$T0" <<'PY'
+import json, sys
+from datetime import datetime, timezone
+t = datetime.fromtimestamp(int(sys.argv[2]), timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+with open(sys.argv[1], "w") as f:
+    f.write(json.dumps({"type": "user", "timestamp": "2020-01-01T00:00:00.000Z", "message": {"content": "<command-name>/clear</command-name> 15"}}) + "\n")
+    f.write(json.dumps({"type": "user", "timestamp": t, "message": {"content": "finish item 15 today"}}) + "\n")
+PY
+run "$TOOL" mark 15 start --from-transcript --transcript "$TR"; contains "from-transcript opens at the prompt" "opened from the transcript" "$OUT"
+rm -f "$WOW_STATE_DIR/usage-marks/15.json"
+printf '{"session_id":"s2","transcript_path":"%s","model":{"id":"claude-opus-5"},"cost":{"total_cost_usd":1.4},"rate_limits":{"five_hour":{"used_percentage":53,"resets_at":%s},"seven_day":{"used_percentage":20,"resets_at":%s}}}' \
+    "$TR" "$((NOW + 9060))" "$((NOW + DAY * 3))" >"$IN"
+run "$ROADMAP" --root "$R" record 15 --append-evidence "fallback" --commit; exit_is "record 15" 0 "$RC"
+run "$ROADMAP" --root "$R" run list 15 --json
+check "record with no mark falls back to the transcript + history" "main,3.0" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; d=json.load(sys.stdin)[0]; print(d["route"], d["pro_5h_pct"], sep=",")')"
+unset WOW_ROADMAP_ROOT
 # pi_session_info backs both the backfill and delegate: first user text, tokens, timestamps
 SJ="$TMP/session.jsonl"
 printf '%s\n' '{"type":"session","timestamp":"2026-10-09T10:00:00.000Z"}' \

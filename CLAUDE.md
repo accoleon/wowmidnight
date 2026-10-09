@@ -39,8 +39,10 @@ The human is on Claude Pro: Claude tokens are the scarce resource, a full day of
   (`tooling`, `followup`, `slice` or a percent) and follow it. **Every delegated run names its item**
   (user 2026-10-09): `delegate --item N`, and `item N`/`#N` in an Agent call's description - the
   PreToolUse hook refuses a `delegate` without `--item` and a `wow_*` Agent call without an item. Both open
-  the item's mark themselves (`usage mark N start --if-absent --route/--model/--agent`); a manual
-  `usage mark <id> start --route main --agent main` is only for main-session-only work. The run's end is
+  the item's mark themselves (`usage mark N start --if-absent --route/--model/--agent`). Main-session-only
+  work is marked too: a prompt naming one open item (`item N`/`#N`/`work on N`/a bare open number) opens or
+  resumes its `main` segment and closes the session's other ones (UserPromptSubmit hook), SessionEnd
+  closes them, and `record --commit` with no mark rebuilds one from the transcript + quota history. The run's end is
   marked automatically (`usage handback`, from the `SubagentStop` hook and `delegate`), and every `roadmap record <id> --commit` rewrites the item's
   `pro 5h a→c% … (run …, after …) [mark …]` segment, so the orchestration after the run (review,
   integrate, promote) is counted too; the mark is consumed when the item goes delivered/closed.

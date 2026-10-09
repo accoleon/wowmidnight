@@ -36,6 +36,13 @@ split as data (`started_at`, `handback_at`, `now`; per phase `h5`, `wk`, `usd`, 
 is only a difference inside one `session_id` (else null, note `session changed`) and a quota window that reset
 is null. `--if-absent` keeps an open mark: `delegate --item N` and the PreToolUse hook (an Agent call naming
 `item N`/`#N`) open marks with it, so a delegated run is marked with no manual step (schema 4 adds `agent`).
+Main-session-only work needs no manual mark either (user 2026-10-09): `usage on-prompt` (UserPromptSubmit)
+opens/resumes a `--route main` mark's segment when a prompt names one open item and closes the session's
+other open main segments; `usage on-session-end` (SessionEnd) closes the session's; `handback --main
+[--session S]` does it by hand; a plain `handback` never touches a main mark. The status line appends each
+reading to `$STATE/usage-history.jsonl` (~1 week), and `mark <item> start --from-transcript [--transcript P]`
+(run by `roadmap record --commit` when no mark exists) opens the mark at the first transcript prompt naming
+the item, priced from that history.
 `roadmap record --commit` writes it into `item_runs` (`roadmap run list <item>`); the text line is
 unchanged. `usage.pi_session_info(path)` (cost, calls, model, tokens, first/last timestamps, first user text)
 backs `roadmap backfill-runs`.

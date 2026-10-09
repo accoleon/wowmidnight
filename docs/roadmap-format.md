@@ -169,7 +169,11 @@ migrate`) upgrades it in place — 2: the new tables, the seeded rates and the v
 **Capture.** `usage mark <id> start [--route R] [--model M] [--agent A] [--if-absent]` records who runs it, and
 is automatic for every delegated run: `delegate --item N` and the PreToolUse hook on an Agent call naming
 `item N`/`#N` open it with `--if-absent` (an open mark is kept), and the hook refuses a `delegate` without
-`--item` or a `wow_*` Agent call without an item (user 2026-10-09); `record --commit` mirrors the
+`--item` or a `wow_*` Agent call without an item (user 2026-10-09). Main-session-only work: a `main` mark
+holds segments - the UserPromptSubmit hook opens/resumes one when a prompt names exactly one open item and
+closes the session's other open segments, SessionEnd closes the session's, and `record --commit` with no
+mark opens one at the transcript's first prompt naming the item (priced from `usage-history.jsonl`, which
+the status line appends); each segment is a `run` row, route/agent `main`, source `mark:<start>#<i>`; `record --commit` mirrors the
 mark's `pro …` segment into a `run` row (mark → handback) and an `orchestration` row (handback → now, route
 `main`, agent `main`, the status line's model); with no handback yet there is one open `run` row. A deepseek mark's `usd_api`
 is left to the `delegate` row (the status line's cost is the orchestrator's, not the run's); when that cost grew by
