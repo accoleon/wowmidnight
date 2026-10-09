@@ -7,9 +7,16 @@ absent in an API-key session: the commands then say "unavailable" and exit 3.
 
   usage now [--json]                  5h / weekly percent, resets, reading age
   usage mark <item> start|show        snapshot to $STATE/usage-marks/<item>.json (local, uncommitted)
-  usage delta <item> [--consume]      "pro 5h 26→31% wk 8→9%"; --consume deletes the mark afterwards
+  usage handback [<item>]             add the run-ended snapshot to <item>'s mark (default: every open mark)
+  usage delta <item> [--consume]      "pro 5h 26→31% wk 8→9%"; after a handback the split is appended:
+                                      "pro 5h 26→33% wk 8→9% (run 5h 26→31% wk 8→9%, after 5h 31→33% wk 9→9%)";
+                                      --consume deletes the mark afterwards
   usage route <est%|name> [--json]    sonnet | deepseek | main-only, plus the reason
   usage pi <session.jsonl>            "delegate cost: $X, N calls, model M" from a pi session/event log
+
+`handback` is automatic: the SubagentStop hook (.claude/settings.json) and tools/delegate/delegate run
+`usage handback` when a run ends, so `run` = start..last run end and `after` = the orchestration that
+follows (review, integrate, promote, records). The reading is the status line's (<=30 s old).
 
 Exit: 0 ok, 2 usage/no mark, 3 quota data unavailable.
 """
@@ -103,6 +110,11 @@ def cmd_now(args):
     return EXIT_OK
 
 
+def snapshot(q):
+    return {"ts": int(time.time()), "h5": q["h5"], "wk": q["wk"],
+            "h5_resets_at": q["h5_resets_at"], "wk_resets_at": q["wk_resets_at"]}
+
+
 def cmd_mark(args):
     path = mark_path(args.item)
     if args.action == "show":
@@ -116,12 +128,52 @@ def cmd_mark(args):
     if q is None:
         return unavailable()
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    snap = {"ts": int(time.time()), "h5": q["h5"], "wk": q["wk"],
-            "h5_resets_at": q["h5_resets_at"], "wk_resets_at": q["wk_resets_at"]}
     with open(path, "w") as f:
-        json.dump(snap, f)
+        json.dump(snapshot(q), f)
     print(f"mark {args.item}: 5h {pct(q['h5'])}% wk {pct(q['wk'])}%")
     return EXIT_OK
+
+
+def cmd_handback(args):
+    """Record the run-ended snapshot on open marks; the latest run end wins. Hook-safe: no mark is exit 0."""
+    marks = os.path.join(state_dir(), "usage-marks")
+    if args.item:
+        paths = [mark_path(args.item)]
+        if not os.path.exists(paths[0]):
+            print(f"usage: no mark for {args.item}", file=sys.stderr)
+            return EXIT_USAGE
+    else:
+        try:
+            paths = sorted(os.path.join(marks, n) for n in os.listdir(marks) if n.endswith(".json"))
+        except OSError:
+            paths = []
+    if not paths:
+        return EXIT_OK
+    q = read_quota()
+    if q is None:
+        return unavailable()
+    for path in paths:
+        try:
+            with open(path) as f:
+                m = json.load(f)
+        except (OSError, ValueError):
+            continue
+        m["handback"] = snapshot(q)
+        with open(path, "w") as f:
+            json.dump(m, f)
+        print(f"handback {os.path.basename(path)[:-5]}: 5h {pct(q['h5'])}% wk {pct(q['wk'])}%")
+    return EXIT_OK
+
+
+def span(a, b):
+    """`5h a→b% wk c→d%` between two snapshots; a window that reset in between is named, never subtracted."""
+    parts = []
+    for key, label in (("h5", "5h"), ("wk", "wk")):
+        if a.get(f"{key}_resets_at") != b.get(f"{key}_resets_at"):
+            parts.append(f"{label} window reset during run")
+        else:
+            parts.append(f"{label} {pct(a[key])}→{pct(b[key])}%")
+    return " ".join(parts)
 
 
 def cmd_delta(args):
@@ -135,15 +187,10 @@ def cmd_delta(args):
     q = read_quota()
     if q is None:
         return unavailable()
-    if q["h5_resets_at"] != m.get("h5_resets_at"):
-        h5 = "5h window reset during run"
-    else:
-        h5 = f"5h {pct(m['h5'])}→{pct(q['h5'])}%"
-    if q["wk_resets_at"] != m.get("wk_resets_at"):
-        wk = "wk window reset during run"
-    else:
-        wk = f"wk {pct(m['wk'])}→{pct(q['wk'])}%"
-    print(f"pro {h5} {wk}")
+    line = f"pro {span(m, q)}"
+    if isinstance(m.get("handback"), dict):
+        line += f" (run {span(m, m['handback'])}, after {span(m['handback'], q)})"
+    print(line)
     if args.consume:
         try:
             os.remove(path)
@@ -233,6 +280,9 @@ def build_parser():
     s.add_argument("item")
     s.add_argument("action", choices=("start", "show"))
     s.set_defaults(fn=cmd_mark)
+    s = sub.add_parser("handback", help="snapshot the end of a run onto open marks (hooks call it)")
+    s.add_argument("item", nargs="?", help="one item's mark (default: every open mark)")
+    s.set_defaults(fn=cmd_handback)
     s = sub.add_parser("delta", help="usage since the mark")
     s.add_argument("item")
     s.add_argument("--consume", action="store_true", help="delete the mark after printing")

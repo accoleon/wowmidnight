@@ -73,7 +73,7 @@ import signal
 import sqlite3
 import subprocess
 import sys
-from datetime import date as _date
+from datetime import date as _date, datetime
 
 PROG = "roadmap"
 
@@ -816,6 +816,9 @@ def cmd_done(args):
     return EXIT_OK
 
 
+USAGE_FINAL_LIFECYCLES = ("delivered", "closed")   # a usage mark is consumed when the item reaches one
+
+
 def _usage_tool(*args):
     tool = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "usage", "usage")
     try:
@@ -824,18 +827,40 @@ def _usage_tool(*args):
         return None
 
 
-def usage_delta_line(item_id):
-    """`pro 5h a→b% wk c→d%` when `usage mark <id> start` left a mark; None otherwise. Never raises."""
+def _usage_mark_path(item_id):
+    return os.path.join(os.environ.get("WOW_STATE_DIR") or os.path.join(os.path.expanduser("~"), ".cache", "wowmidnight"),
+                        "usage-marks", f"{item_id}.json")
+
+
+def usage_delta_segment(item_id):
+    """(`pro 5h a→b% wk c→d% … [mark YYYY-MM-DDTHH:MM]`, tag) when `usage mark <id> start` left a mark;
+    (None, None) otherwise. The tag names the mark, so a later record rewrites this run's segment in
+    place instead of appending another. Never raises."""
+    try:
+        with open(_usage_mark_path(item_id)) as f:
+            ts = int(json.load(f)["ts"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None, None
     proc = _usage_tool("delta", str(item_id))
     if proc is None or proc.returncode != 0 or not proc.stdout.strip():
-        return None
-    return proc.stdout.strip().splitlines()[0]
+        return None, None
+    tag = "[mark " + datetime.fromtimestamp(ts).strftime("%Y-%m-%dT%H:%M") + "]"
+    return f"{proc.stdout.strip().splitlines()[0]} {tag}", tag
+
+
+def with_usage_segment(delivered, segment, tag):
+    """`delivered` with the segment carrying `tag` replaced by `segment`, or `segment` appended."""
+    parts = [p for p in str(delivered or "").strip().split("; ") if p] if str(delivered or "").strip() else []
+    for i, part in enumerate(parts):
+        if part.endswith(tag):
+            parts[i] = segment
+            return "; ".join(parts)
+    return "; ".join(parts + [segment])
 
 
 def usage_consume(item_id):
     try:
-        os.remove(os.path.join(os.environ.get("WOW_STATE_DIR") or os.path.join(os.path.expanduser("~"), ".cache", "wowmidnight"),
-                               "usage-marks", f"{item_id}.json"))
+        os.remove(_usage_mark_path(item_id))
     except OSError:
         pass
 
@@ -913,14 +938,15 @@ def cmd_record(args):
     if new_findings:
         die_usage("refusing a master with new findings:\n  - " + "\n  - ".join(new_findings))
 
+    # The Pro delta since `usage mark <id> start`, kept current: every record rewrites the mark's own
+    # segment, and the mark is consumed only when the item lands, so integrate/promote/close count too.
     usage_line = None
     if args.commit and not args.no_usage:
-        usage_line = usage_delta_line(rec["id"])   # fail-soft: None unless a start mark exists
+        usage_line, tag = usage_delta_segment(rec["id"])   # fail-soft: None unless a start mark exists
         if usage_line:
-            old = str(rec.get("delivered") or "").strip()
-            rec["delivered"] = f"{old}; {usage_line}" if old else usage_line
+            rec["delivered"] = with_usage_segment(rec.get("delivered"), usage_line, tag)
     save_master(_root, records)
-    if usage_line:
+    if usage_line and rec.get("lifecycle") in USAGE_FINAL_LIFECYCLES:
         usage_consume(rec["id"])
     summary = ", ".join(f"{f}={one_line(v, 40) if isinstance(v, str) else v}"
                         for f, v in changes.items())
@@ -1227,7 +1253,7 @@ def build_parser():
     s.add_argument("--commit", action="store_true",
                    help="commit roadmap/ (pathspec; no-op when unchanged)")
     s.add_argument("--no-usage", action="store_true",
-                   help="with --commit: do not append the `usage delta` line from a start mark")
+                   help="with --commit: leave the `usage delta` segment from a start mark untouched")
     s.set_defaults(fn=cmd_record)
 
     s = sub.add_parser("import", parents=[common],

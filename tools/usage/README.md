@@ -7,7 +7,8 @@ line's cache (`$WOW_STATE_DIR/statusline-input.json`, default `~/.cache/wowmidni
 |---|---|
 | `usage now [--json]` | 5h / weekly percent, resets, reading age (warns on stderr >120 s) |
 | `usage mark <item> start\|show` | snapshot to `$STATE/usage-marks/<item>.json` (local, not committed) |
-| `usage delta <item> [--consume]` | `pro 5h 26→31% wk 8→9%`, or "5h window reset during run" |
+| `usage handback [<item>]` | add the run-ended snapshot to the mark (default: every open mark; none = silent exit 0) |
+| `usage delta <item> [--consume]` | `pro 5h 26→31% wk 8→9%`, or "5h window reset during run"; after a handback `… (run 5h a→b% wk …, after 5h b→c% wk …)` |
 | `usage route <est%\|tooling\|followup\|slice>` | `sonnet` / `deepseek` / `main-only` + reason |
 | `usage pi <session.jsonl>` | `delegate cost: $X, N calls, model M` from a pi session or event log |
 
@@ -20,5 +21,9 @@ Weekly pace adjusts the fill line: ahead of the linear pace -> 50; 5h reset <60 
 Integrations: `roadmap record <id> --commit` appends the delta line (and deletes the mark) when a start
 mark exists (`--no-usage` opts out; fail-soft). `tools/delegate/delegate` prints
 `delegate cost: ...` from its own event stream (pi runs `--no-session`, so there is no session file).
+The handback is automatic: the `SubagentStop` hook in `.claude/settings.json` and `tools/delegate/delegate`
+run `usage handback` when a run ends, so the recorded delta splits the run (start..last run end) from the
+orchestration after it (review, integrate, promote, records). The last run end wins; the reading is the
+status line's, up to 30 s old.
 
 Test: `tools/usage/tests/selftest.sh`.

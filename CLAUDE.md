@@ -37,7 +37,10 @@ The human is on Claude Pro: Claude tokens are the scarce resource, a full day of
   judgement. Never fan out Explore/general-purpose agents for a search Grep/Glob answers directly.
 - **Route by quota** (provisional, user 2026-10-09): before delegating, run `tools/usage/usage route <est>`
   (`tooling`, `followup`, `slice` or a percent) and follow it; run `tools/usage/usage mark <id> start` when
-  a delegated run starts so `roadmap record <id> --commit` appends the `pro 5h a→b% wk c→d%` delta.
+  a delegated run starts. The run's end is marked automatically (`usage handback`, from the `SubagentStop`
+  hook and `delegate`), and every `roadmap record <id> --commit` rewrites the item's
+  `pro 5h a→c% … (run …, after …) [mark …]` segment, so the orchestration after the run (review,
+  integrate, promote) is counted too; the mark is consumed when the item goes delivered/closed.
 - **One slice at a time** unless the user asks for parallel work.
 - **Read narrow**: `roadmap show <id>` not `list`, `observe … --match count` before a log dump,
   `offset/limit` on the big docs, `--help`/`--ops` instead of reading `stack.sh`/`client.sh`/`dev-loop.sh`

@@ -17,6 +17,7 @@
  *
  * Exit: 0 the agent finished; 1 it failed, errored, timed out or was aborted; 2 usage.
  */
+import { spawnSync } from "node:child_process";
 import { createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -143,6 +144,10 @@ async function main(argv: string[]): Promise<number> {
   console.log(
     turns > 0 ? `\ndelegate cost: $${cost.toFixed(4)}, ${turns} calls, model ${useModel}` : "\ndelegate cost: unavailable",
   );
+  // `usage handback` marks the run's end on every open quota mark, so `roadmap record --commit` splits the
+  // Pro delta into the run and the orchestration after it. Fail-soft: no mark or no reading is no line.
+  const hb = spawnSync(join(ROOT, "tools/usage/usage"), ["handback"], { encoding: "utf8", timeout: 10_000 });
+  if (hb.status === 0 && hb.stdout?.trim()) console.log(`\n${hb.stdout.trim()}`);
   console.log(
     `\n[delegate: agent=${agentName} model=${useModel}:${useThinking} turns=${turns} tokens=${input}in/${output}out ` +
       `cost=$${cost.toFixed(4)} exit=${res.exitCode} log=${logPath}]`,

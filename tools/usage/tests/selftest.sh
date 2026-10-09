@@ -47,6 +47,21 @@ put_input 3 18000 9 $((DAY * 3))
 run "$TOOL" delta 77; contains "5h reset handled" "5h window reset during run" "$OUT"; absent "no negative delta" "→3%" "$OUT"
 run "$TOOL" delta 999; exit_is "delta without mark -> 2" 2 "$RC"
 
+# ---- handback: the run/after split (hooks run `usage handback` with no item)
+rm -rf "$WOW_STATE_DIR/usage-marks"
+run "$TOOL" handback; exit_is "handback with no marks -> 0" 0 "$RC"; check "handback with no marks is silent" "" "$OUT"
+put_input 30 9060 8 $((DAY * 3))
+run "$TOOL" mark 78 start
+put_input 31 9060 8 $((DAY * 3))
+run "$TOOL" handback; contains "handback names the item" "handback 78: 5h 31%" "$OUT"
+put_input 32 9060 9 $((DAY * 3))
+run "$TOOL" handback; exit_is "second handback" 0 "$RC"
+put_input 34 9060 9 $((DAY * 3))
+run "$TOOL" delta 78
+check "delta split" "pro 5h 30→34% wk 8→9% (run 5h 30→32% wk 8→9%, after 5h 32→34% wk 9→9%)" "$OUT"
+run "$TOOL" handback 999; exit_is "handback unknown item -> 2" 2 "$RC"
+rm -f "$WOW_STATE_DIR/usage-marks/78.json"
+
 # ---- route bands (on pace unless wk is changed)
 put_input 10 9000 50 $WK_HALF; route 20; check "30 <65 -> sonnet" "sonnet" "${OUT%%:*}"
 put_input 50 9000 50 $WK_HALF; route 20; check "70 in [65,80) -> deepseek" "deepseek" "${OUT%%:*}"
@@ -94,8 +109,19 @@ run "$TOOL" mark 10 start
 put_input 31 9060 9 $((DAY * 3))
 run "$ROADMAP" --root "$R" record 10 --append-evidence "did it" --commit; exit_is "record with mark" 0 "$RC"
 run "$ROADMAP" --root "$R" show 10 --fields delivered
-contains "evidence has delta" "did it; pro 5h 26→31% wk 8→9%" "$OUT"
-[ ! -e "$WOW_STATE_DIR/usage-marks/10.json" ]; exit_is "mark consumed" 0 "$?"
+contains "evidence has delta" "did it; pro 5h 26→31% wk 8→9% [mark " "$OUT"
+if [ -e "$WOW_STATE_DIR/usage-marks/10.json" ]; then RC=0; else RC=1; fi; exit_is "open item keeps the mark" 0 "$RC"
+run "$TOOL" handback
+put_input 33 9060 9 $((DAY * 3))
+run "$ROADMAP" --root "$R" record 10 --append-evidence "landed" --commit; exit_is "second record" 0 "$RC"
+run "$ROADMAP" --root "$R" show 10 --fields delivered
+contains "segment rewritten in place" "did it; pro 5h 26→33% wk 8→9% (run 5h 26→31% wk 8→9%, after 5h 31→33% wk 9→9%) [mark " "$OUT"
+check "one segment per mark" "1" "$(grep -o 'pro 5h' <<<"$OUT" | wc -l | tr -d ' ')"
+put_input 34 9060 9 $((DAY * 3))
+run "$ROADMAP" --root "$R" record 10 --lifecycle delivered --commit; exit_is "delivering record" 0 "$RC"
+run "$ROADMAP" --root "$R" show 10 --fields delivered
+contains "final segment" "pro 5h 26→34%" "$OUT"
+if [ -e "$WOW_STATE_DIR/usage-marks/10.json" ]; then RC=1; else RC=0; fi; exit_is "delivered consumes the mark" 0 "$RC"
 run "$ROADMAP" --root "$R" record 11 --append-evidence "plain" --commit; exit_is "record without mark" 0 "$RC"
 run "$ROADMAP" --root "$R" show 11 --fields delivered
 absent "no delta without mark" "pro 5h" "$OUT"
