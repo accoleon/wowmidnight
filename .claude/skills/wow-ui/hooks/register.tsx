@@ -38,21 +38,30 @@ export function argvFor(command: string, args: string): string[] {
   }
 }
 
-async function runToNotice($: EngineInterface, argv: string[]): Promise<void> {
-  const shown = `$ ${argv.join(' ')}`
-  let text: string
+
+/** The last output per command, drawn by the CommandOutput hook; the model only reads the stub. */
+const shown = new Map<string, string>()
+
+/** The CLI's markdown tables draw natively; anything else goes in a fence to keep its columns. */
+export function asMarkdown(argv: string[], body: string): string {
+  const hasTable = /^\s*\|.*\|\s*$/m.test(body)
+  return `\`$ ${argv.join(' ')}\`\n\n${hasTable ? body : '```\n' + body + '\n```'}`
+}
+
+async function run($: EngineInterface, command: string, argv: string[]): Promise<string> {
+  let body: string
   try {
     // The repo root, so the relative CLI paths hold wherever the session was started.
     const cwd = (await $.session.repo())?.root
     const res = await $.process.run(argv, { cwd, timeoutMs: 120_000 })
-    const body = [res.stdout, res.stderr].map((s: string) => s.trim()).filter(Boolean).join('\n')
-    const exit = res.exitCode !== 0 ? `\n[exit ${res.exitCode}]` : ''
-    text = `${shown}\n\n${body || '(no output)'}${exit}`
+    const out = [res.stdout, res.stderr].map((s: string) => s.trim()).filter(Boolean).join('\n')
+    body = `${out || '(no output)'}${res.exitCode !== 0 ? `\n[exit ${res.exitCode}]` : ''}`
   } catch (err) {
-    text = `${shown}\n\nfailed: ${err instanceof Error ? err.message : String(err)}`
+    body = `failed: ${err instanceof Error ? err.message : String(err)}`
   }
-  // `system`: a notice the model never reads (a `user` row, or the command's `text`, would be).
-  await $.session.append({ message: { type: 'system', content: [{ type: 'text', text }] } })
+  shown.set(command, asMarkdown(argv, body))
+  // What the model reads: one line. The row the person sees is drawn from `shown` below.
+  return `/${command}: output shown to the user only`
 }
 
 export const register: Register = on => {
@@ -76,16 +85,13 @@ export const register: Register = on => {
   })
 
   // Literal matchers, one per command, so the engine reads each as answering its own command.
-  on('command.run', { command: 'roadmap' }, async ($, e) => {
-    await runToNotice($, argvFor('roadmap', e.args))
-    return {}
-  })
-  on('command.run', { command: 'wstatus' }, async ($, e) => {
-    await runToNotice($, argvFor('wstatus', e.args))
-    return {}
-  })
-  on('command.run', { command: 'traps' }, async ($, e) => {
-    await runToNotice($, argvFor('traps', e.args))
-    return {}
-  })
+  for (const command of ['roadmap', 'wstatus', 'traps']) {
+    on('command.run', { command }, async ($, e) => ({ text: await run($, command, argvFor(command, e.args)) }))
+    on('ui.render', { component: 'CommandOutput', props: { command } }, async ($, e, next) => {
+      const text = shown.get(command)
+      if (!text) return next(e)
+      const { Markdown } = $.ui.resolve(e)
+      return <Markdown text={text} />
+    })
+  }
 }
