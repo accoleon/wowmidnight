@@ -165,9 +165,16 @@ def require_repo():
         die(f"no git clone at {SRC}")
 
 
+DETACHED = "detached"
+
+
 def current_branch():
+    """The checked-out branch, or DETACHED for a detached HEAD (never "")."""
     rc, out, _ = gitc("symbolic-ref", "-q", "--short", "HEAD", retcode=None, stderr=subprocess.DEVNULL)
-    return out.strip() if rc == 0 else ""
+    if rc == 0:
+        return out.strip()
+    # Detached (or an unborn HEAD): name it, so status/finish never print an empty branch.
+    return DETACHED
 
 
 def is_dirty():
@@ -341,14 +348,34 @@ def cmd_status(_args):
         info(f"branch '{BRANCH}' : does not exist -> ./work.sh start")
 
 
+def _first_line(text):
+    for line in text.splitlines():
+        if line.strip():
+            return line.strip()
+    return ""
+
+
+def _hygiene_unknown(reason):
+    """The one explicit line item 398 requires when the integration gate produced no report."""
+    reason = " ".join(str(reason).split())[:120] or "unknown failure"
+    print(f"slices   : unknown (guards integration failed: {reason})")
+    sys.exit(1)
+
+
 def cmd_hygiene(_args):
     require_repo()
-    # Fail-open, exactly the bash pipeline over a subshell: a guards module that cannot run prints
-    # nothing and hygiene still exits 0 (read-only).
+    # Fail closed (item 398): a gate that did not run is NOT "no slices". The old fail-open printed
+    # nothing and exited 0, which every consumer (hygiene-signal.ts, status.sh, session-sweep.sh and the
+    # omp hook) read as a clean set.
     try:
-        _rc, out, _err = guards_run("integration", "--root", str(ROOT), combine=False)
-    except WorkError:
-        return
+        rc, out, err = guards_run("integration", "--root", str(ROOT), combine=False)
+    except WorkError as exc:
+        _hygiene_unknown(str(exc))
+    if rc != 0:
+        first = _first_line(err)
+        _hygiene_unknown(f"rc={rc}: {first}" if first else f"rc={rc}")
+    if not re.search(r"(?m)^slices\s*:", out):
+        _hygiene_unknown("no slices line in the report")
     for line in out.splitlines():
         if _HYGIENE_RE.match(line):
             print(line)
@@ -581,12 +608,15 @@ def cmd_promote(args):
 
 def cmd_finish(_args):
     require_repo()
-    if current_branch() == BRANCH:
+    branch = current_branch()
+    if branch == BRANCH:
         require_clean()
         run_fg(_git(SRC, "checkout", "master"))
         log(f"Back on master (branch '{BRANCH}' kept)")
+    elif branch == DETACHED:
+        log("Already on detached HEAD")
     else:
-        log(f"Already on {current_branch()}")
+        log(f"Already on {branch}")
 
 
 def cmd_log(args):

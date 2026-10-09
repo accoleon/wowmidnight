@@ -10,6 +10,10 @@
  * scan did not actually produce (a failed spawn, a moved format - fail quiet, never guess).
  */
 export function hygieneSignal(text: string): string | null {
+  // The scan failed closed (item 398): `work.sh hygiene` says so on a single `slices : unknown (...)`
+  // line and exits nonzero. That is a signal a human must see, not a moved format - fail loud here.
+  const unknown = /^slices\s*:\s*unknown\b.*$/m.exec(text)?.[0];
+  if (unknown) return unknown;
   const slices = /^slices\s*:\s*\d+\s*\((\d+) ready, (\d+) stale, /.exec(text);
   if (!slices) return null;
   const ready = Number(slices[1]);
