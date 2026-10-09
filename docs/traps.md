@@ -103,7 +103,7 @@ step with no victim is silent. Its registry record is `bot-postcast-check`.
   run lists `client`, `data`, `logs`, `mysql`, `tdb`, `stacks/active`, `stacks/db-template`,
   `stacks/client-template`, plus `.omp/worktrees/` and `build/`). The *data* is safe in
   `/home/accoleon/wowmidnight-runtime/`; restore the names with `./tools/stack/runtime-relocate.sh
-  --check` (idempotent). The relocation did buy the speed: that dry run went from walking 285 GB to
+  --restore` (idempotent; `--check` only reports, it changes nothing). The relocation did buy the speed: that dry run went from walking 285 GB to
   **0.027 s**.
 
 ## Bot rotation ladders and the dungeon finder

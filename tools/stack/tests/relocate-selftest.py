@@ -72,6 +72,35 @@ class Relocate(unittest.TestCase):
         self.assertFalse((self.root / "tdb").exists())  # --check is read-only, as the bash was
         self.assertTrue((self.rr / "tdb").is_dir())
 
+    def test_restore(self):
+        run(self.root, "--apply", *self.args)
+        (self.root / "tdb").unlink()
+        (self.root / "stacks" / "active").unlink()
+        rc, out, _ = run(self.root, "--restore", *self.args)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("2 relinked, 6 already", out)
+        self.assertEqual(os.readlink(self.root / "tdb"), str(self.rr / "tdb"))
+        rc, out, _ = run(self.root, "--check", *self.args)
+        self.assertIn("All 8 relocated", out)
+        rc, out, _ = run(self.root, "--restore", *self.args)
+        self.assertEqual(rc, 0)
+        self.assertIn("0 relinked, 8 already", out)
+
+    def test_restore_conflict_and_missing_runtime(self):
+        run(self.root, "--apply", *self.args)
+        (self.root / "data").unlink()
+        (self.root / "data").mkdir()
+        (self.root / "data" / "keep").write_text("x")
+        (self.root / "logs").unlink()
+        shutil.rmtree(self.rr / "logs")
+        rc, out, err = run(self.root, "--restore", *self.args)
+        self.assertNotEqual(rc, 0)
+        self.assertIn("CONFLICT", out)
+        self.assertIn("not created", out)
+        self.assertTrue((self.root / "data" / "keep").is_file())
+        self.assertFalse((self.root / "logs").exists())
+        self.assertFalse((self.rr / "logs").exists())
+
     def test_exdev_fails_loudly_and_keeps_source(self):
         def boom(*a, **k):
             raise OSError(errno.EXDEV, "Invalid cross-device link")

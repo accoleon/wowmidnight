@@ -10,6 +10,8 @@ r"""runtime-relocate - move the runtime trees out of the checkout and behind sym
   ./tools/stack/runtime-relocate.sh --check [--runtime-root DIR]   # default: verify, change nothing
   ./tools/stack/runtime-relocate.sh --apply [--runtime-root DIR]   # move them out
   ./tools/stack/runtime-relocate.sh --undo  [--runtime-root DIR]   # move them back
+  ./tools/stack/runtime-relocate.sh --restore [--runtime-root DIR] # relink names a `git clean -xdf` deleted
+                                                                   # (no move, no copy, no helper container)
 
 Why: `client/`, `data/`, `mysql/`, `tdb/`, `logs/` and the stack directories under `stacks/` are
 ~285 GB. They are git-ignored, so a `cp -a` of the checkout and the harness's own `isolated: true`
@@ -216,6 +218,31 @@ class Relocator:
                 raise Die("%s resolves to %s, expected %s" % (src, real, dst))
         info("all %d names plus stacks/{%s} resolve into %s" % (len(NAMES), ",".join(STACK_NAMES), self.rr))
 
+    def restore(self):
+        """Relink a name that is gone (lexists False) when its runtime dir exists. Nothing is moved or
+        copied; a real file/dir or a link pointing elsewhere is a reported conflict (exit 1)."""
+        relinked = ok = bad = 0
+        log("Restoring missing runtime links in %s" % self.root)
+        for src, dst in self.targets():
+            if os.path.islink(src) and os.readlink(src) == dst:
+                info("%-28s already linked" % self.rel(src))
+                ok += 1
+            elif os.path.lexists(src):
+                what = "a link to " + os.readlink(src) if os.path.islink(src) else "a real file or directory"
+                info("%-28s CONFLICT: %s - left alone" % (self.rel(src), what))
+                bad += 1
+            elif not os.path.isdir(dst):
+                info("%-28s runtime dir %s is missing - not created" % (self.rel(src), dst))
+                bad += 1
+            else:
+                os.makedirs(os.path.dirname(src), exist_ok=True)
+                os.symlink(dst, src)
+                info("%-28s relinked -> %s" % (self.rel(src), dst))
+                relinked += 1
+        log("Done (%d relinked, %d already linked, %d need attention)." % (relinked, ok, bad))
+        if bad:
+            raise Die("%d name(s) could not be restored" % bad)
+
     def state(self):
         n = linked = 0
         for src, dst in self.targets():
@@ -260,6 +287,7 @@ def main(argv=None, root=None):
     ap.add_argument("--check", dest="mode", action="store_const", const="check")
     ap.add_argument("--apply", dest="mode", action="store_const", const="apply")
     ap.add_argument("--undo", dest="mode", action="store_const", const="undo")
+    ap.add_argument("--restore", dest="mode", action="store_const", const="restore")
     ap.add_argument("--runtime-root", metavar="DIR")
     ap.set_defaults(mode="check")
     try:
@@ -271,7 +299,7 @@ def main(argv=None, root=None):
             raise Die("%s is not the checkout" % root)
         r = Relocator(root, args.runtime_root or runtime_root_for(root))
         r.preflight()
-        {"apply": r.apply, "undo": r.undo, "check": r.state}[args.mode]()
+        {"apply": r.apply, "undo": r.undo, "restore": r.restore, "check": r.state}[args.mode]()
     except Die as e:
         print("runtime-relocate: %s" % e, file=sys.stderr)
         return 1
