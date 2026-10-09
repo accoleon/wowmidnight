@@ -20,6 +20,8 @@ import wowSql from "../wow_sql_migration.ts";
 import wowStatus from "../wow_status.ts";
 import wowTraps, { buildTrapsArgs } from "../wow_traps.ts";
 import wowClient, { discoverSurface } from "../wow_client.ts";
+import wowLive from "../wow_live.ts";
+import { subagentLiveRefusal, subagentName } from "../lib/subagent_guard.ts";
 
 type ExecResult = { code: number; stdout: string; stderr: string };
 type Call = { cmd: string; args: string[] };
@@ -331,6 +333,43 @@ async function buildExt(
   const t = await buildExt(wowStatus);
   await t.tool.execute("st1", { quick: true }, undefined, undefined, { cwd: CWD });
   check("wow_status quick -> status.sh --quick", eq(t.calls.at(-1), { cmd: "tools/status/status.sh", args: ["--quick"] }), JSON.stringify(t.calls.at(-1)));
+}
+
+// ---- subagent_guard + wow_live: the live console is the main session's ------------------------
+{
+  const saved = process.env.WOW_SUBAGENT;
+  delete process.env.WOW_SUBAGENT;
+  check("no marker -> the main session", subagentName() === undefined);
+  check("a non-live op is never refused", subagentLiveRefusal("report") === undefined);
+
+  process.env.WOW_SUBAGENT = "wow_slice";
+  check("the marker names the subagent", subagentName() === "wow_slice");
+  check("integrate is refused with the agent's name", String(subagentLiveRefusal("integrate")).includes("wow_slice"));
+  check("promote is refused", subagentLiveRefusal("promote") !== undefined);
+
+  const t = await buildExt(wowLive);
+  let refused = "";
+  try {
+    await t.tool.execute("l1", { op: "console", command: "server info" }, undefined, undefined, { cwd: CWD });
+  } catch (e) {
+    refused = (e as Error).message;
+  }
+  check("wow_live console is refused in a subagent", refused.includes("wow_slice") && t.calls.length === 0, refused);
+
+  // db is a read and stays open; it goes through docker exec with the warning stripped
+  const t2 = await buildExt(wowLive, () => ({ code: 0, stdout: "n\n", stderr: "" }));
+  await t2.tool.execute("l2", { op: "db", query: "SELECT 1;" }, undefined, undefined, { cwd: CWD });
+  check(
+    "wow_live db stays available and selects the schema",
+    eq(t2.calls.at(-1), {
+      cmd: "docker",
+      args: ["exec", "wowmidnight-db", "mysql", "-uroot", "-ptrinitycore", "-e", "USE `characters`; SELECT 1;"],
+    }),
+    JSON.stringify(t2.calls.at(-1)),
+  );
+
+  if (saved === undefined) delete process.env.WOW_SUBAGENT;
+  else process.env.WOW_SUBAGENT = saved;
 }
 
 console.log(failures ? `\n${failures} check(s) failed` : "\nall checks passed");
