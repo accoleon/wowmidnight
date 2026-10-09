@@ -2,6 +2,8 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { CustomToolFactory } from "@oh-my-pi/pi-coding-agent";
 
+import { boundedOut } from "../../../tools/lib/bounded-out.ts";
+
 /**
  * cli.ts - the ONE root resolution and result shape every `.omp/tools/wow_*.ts` shim uses.
  *
@@ -107,8 +109,9 @@ export function cliTool(spec: CliToolSpec): CustomToolFactory {
       async execute(_id: string, params: { args?: string[] }, _onUpdate: unknown, _ctx: unknown, signal?: AbortSignal) {
         const argv = [...(spec.prepend ?? []), ...(params.args ?? [])];
         const r = await runCli({ cwd: root, exec: pi.exec, zod: pi.zod }, spec.cli, argv, signal);
-        const shown =
-          r.output.length > 4000 ? `${r.output.slice(0, 4000)}\n…(truncated; full text in details.output)` : r.output;
+        // The bounded contract (roadmap item 384): the human text keeps the verdict, the first
+        // error and the tail; `details.output` stays the full, authoritative text.
+        const shown = r.output ? boundedOut(spec.cli, r.exitCode, r.output) : "";
         return {
           content: [{ type: "text", text: shown || `(no output; exit ${r.exitCode})` }],
           details: {

@@ -19,6 +19,7 @@ import coresConcern, { OPS as CORES_OPS } from "../../.omp/tools/lib/framework/w
 import integrationConcern, { OPS as INTEGRATION_OPS } from "../../.omp/tools/lib/framework/wow_integration.ts";
 import promotionConcern, { OPS as PROMOTION_OPS } from "../../.omp/tools/lib/framework/wow_promotion.ts";
 import pruneConcern, { OPS as PRUNE_OPS } from "../../.omp/tools/lib/framework/wow_prune_slices.ts";
+import { boundedOut } from "../lib/bounded-out.ts";
 
 const ROOT = new URL("../..", import.meta.url).pathname.replace(/\/$/, "");
 
@@ -62,9 +63,12 @@ async function main(argv: string[]): Promise<number> {
   const tool = c.tool(host);
   const res = await tool.execute("cli", params, undefined, undefined, undefined);
   const text = (res?.content ?? []).map((p: { text?: string }) => p.text ?? "").join("\n");
-  if (res?.error) console.error(res.error);
-  if (text) console.log(text);
-  return res?.isError || res?.error ? 1 : 0;
+  const code = res?.isError || res?.error ? 1 : 0;
+  // The bounded contract (roadmap item 384): verdict, first error + tail, full-output path when
+  // cut. stdout and stderr are merged into the human text so the model's Bash result stays small.
+  const merged = [text, res?.error].filter((p): p is string => Boolean(p)).join("\n");
+  if (merged) console.log(boundedOut(`framework ${concern} ${verb}`, code, merged).replace(/\n$/, ""));
+  return code;
 }
 
 if (import.meta.main) process.exit(await main(process.argv.slice(2)));

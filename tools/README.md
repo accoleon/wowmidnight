@@ -44,6 +44,12 @@ GNU `timeout` cap (also `137`, the `timeout -k` SIGKILL grace) - `observe exec` 
 probe report it. Exceptions: `status.sh` always exits `0` (a snapshot is an answer, and its per-probe
 lines carry the failures), and `stack.sh`/`client.sh` exit `1` on a usage error rather than `2`.
 
+**bounded model-facing output.** A verbose human result is rendered through `tools/lib/bounded-out.sh`
+(shell) or `tools/lib/bounded-out.ts` (bun): an `ok|fail <what> exit=N` verdict, the first error line(s)
+plus the last ~25 lines with an explicit `… N lines elided …` marker, and a `full output: <path>` line
+when anything was cut - so the model's view is small and the rest is one Read away. `--json` payloads
+are authoritative and never bounded.
+
 **root resolution.** Every CLI resolves the repo root from its own script path (or the git common
 dir), never from the cwd, so it runs from a nested directory, a slice worktree (`stacks/active/<n>/tree`)
 or the main checkout alike. `--root`/`$*_ROOT` override where a tool offers one; the resolved root is
