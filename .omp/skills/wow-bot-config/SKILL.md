@@ -1,6 +1,6 @@
 ---
 name: wow-bot-config
-description: The `Bot.*` worldserver options live in one file, `configs/bots.d/bots.conf` — read a key's own comment block with `wow_bot_config show <Key>` instead of a hand-kept table. Use when configuring or tuning the bot framework.
+description: The `Bot.*` worldserver options live in one file, `configs/bots.d/bots.conf` — read a key's own comment block with `tools/bot-config/wow-bot-config show <Key>` instead of a hand-kept table. Use when configuring or tuning the bot framework.
 ---
 
 ### Configuration (`Bot.*`) — the conf is the reference
@@ -8,14 +8,14 @@ description: The `Bot.*` worldserver options live in one file, `configs/bots.d/b
 **There is no table of keys in this skill.** All `Bot.*` options live in **`configs/bots.d/bots.conf`**
 (124 keys), and each key carries its own comment block there: what it does, its default, and the
 behaviour the value drives. Read it back per key with the one implementation,
-`tools/bot-config/wow-bot-config` (device `wow_bot_config`):
+`tools/bot-config/wow-bot-config`:
 
 | need | do |
 |---|---|
-| one option | `wow_bot_config show Bot.AutoLogin.Max` — the block + the value line (a key that shares a block, e.g. `Bot.Test.Class`, still returns it) |
-| where the code reads it | `wow_bot_config where Bot.Avoid.Hazards` — `grep -F` the literal key under `trinitycore/src` |
-| every key | `wow_bot_config list` · `list grep="Chrome"` |
-| a concept ("hazard", "travel", "dungeon") | `wow_bot_config search hazard` — key name *and* comment block |
+| one option | `tools/bot-config/wow-bot-config show Bot.AutoLogin.Max` — the block + the value line (a key that shares a block, e.g. `Bot.Test.Class`, still returns it) |
+| where the code reads it | `tools/bot-config/wow-bot-config where Bot.Avoid.Hazards` — `grep -F` the literal key under `trinitycore/src` |
+| every key | `tools/bot-config/wow-bot-config list` · `list \| grep Chrome` |
+| a concept ("hazard", "travel", "dungeon") | `tools/bot-config/wow-bot-config search hazard` — key name *and* comment block |
 
 ### The rules the conf cannot state
 
@@ -31,7 +31,7 @@ behaviour the value drives. Read it back per key with the one implementation,
 * **A `Bot.*` key the code reads but the conf omits floods `Missing name …` on EVERY read**, not once
   per boot (`ConfigMgr::GetOption` logs per call). Patch 0080 read four `Bot.Dungeon.*` keys on the
   per-bot tick and the live stack wrote **125 016** such lines in five minutes. Add the key with its
-  value to `configs/bots.d/bots.conf`; `wow_bot_config where <Key>` shows the reads.
+  value to `configs/bots.d/bots.conf`; `tools/bot-config/wow-bot-config where <Key>` shows the reads.
 * **A key the code does not read must not be in the conf** — it is a claim the framework does not honor.
 * `.reload config` re-reads the file; a key read per tick takes effect on the next tick.
 

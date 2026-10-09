@@ -134,7 +134,7 @@ slice worktrees  ──framework/work.sh integrate──▶  bots  ──framewo
                                     # is what the second `client.sh launch` used to cost)
 ./stack.sh new slice-bar --from slice/slice-foo        # base the NEW branch slice/slice-bar on an
                                     # existing one (a WIP tip).  `--branch B` *names* the branch and
-                                    # is not "base on B"; `wow_stack`'s `from=` is the base. An
+                                    # is not "base on B"; `--from` is the base. An
                                     # existing branch of that name with work not yet in `bots` is
                                     # REUSED (the leftover a reaped slice leaves) - `--fresh` to
                                     # refuse instead; a branch already in `bots` is recreated fresh.
@@ -175,7 +175,7 @@ client in that same call.
 Driving the pty console (the same idiom as the live stack, a different container) - as a bare shell line
 this holds for the whole `timeout`:
 `printf 'bots list\n' | timeout 20 script -qec "docker attach wow-slice-foo-worldserver" /dev/null`
-The `wow_stack` tool's `console` op instead watches the pty and returns as soon as the output goes quiet
+`tools/observe/observe <slice> console '<line>'` instead watches the pty and returns as soon as the output goes quiet
 (measured 2026-10-01: the 662 recorded calls held **10.0 s** each, the answer usually being there in
 under a second).
 
@@ -315,7 +315,7 @@ A `--with-client` slice therefore also runs its **bnetserver** (`COMPOSE_PROFILE
 and `stack.sh` writes all three values at creation (and after `--with-bnetserver` it re-reads the
 realm row into a restarted bnetserver). To point the client at the **live** stack instead,
 `./client.sh <slice> launch --portal 192.168.1.120` (the container reaches the host's published
-ports over the docker bridge; detail in `skill://wow-client-slice`).
+ports over the docker bridge; detail in the `wow-client-slice` skill).
 
 ### Two display modes: `sway` (default) and `wayland` (opt-in)
 
@@ -401,7 +401,7 @@ game is dropped back to `CLIENT_UID` by `client.sh launch` via `setpriv`, becaus
 belongs to that uid. The mechanism — the GPU/GBM requirement, the `client-inputd` seat, and why the
 compositor's virtual keyboard is the key path — is [`docs/client-input-isolation.md`](client-input-isolation.md)
 and [`docs/history/client-slice-design-2026-10-03.md`](history/client-slice-design-2026-10-03.md); the
-commands are in `skill://wow-client-slice`.
+commands are in the `wow-client-slice` skill.
 
 ##### Input
 
@@ -445,7 +445,7 @@ historical record in `docs/history/framework-log.md`, under *Moved out of docs/d
 ### Driving it: `./client.sh`
 
 The ops are **the script's own table** - `./client.sh --help` prints it and
-`skill://wow-client-slice` says how to use them - because a list copied into prose rots: the
+the `wow-client-slice` skill says how to use them - because a list copied into prose rots: the
 `wow_client` device used to carry a hand-written one, and at `bf9aab8` it named 15 ops while
 `client.sh` dispatched 18 (item 328's `click`/`move`/`button` were in no place the model reads).
 `CLIENT_OPS` is now the one source: `--help` prints it, `--ops` prints it as JSON with the
@@ -568,7 +568,7 @@ API surface. The crop has exactly one definition - `read-state.py`'s `BAR_BOX`, 
 imports for its `grim -g` - so the Lua encoder, the capture box and the decoder cannot drift apart.
 The bar also carries the **aiming** group (ids 25-30, item 347): the screen rect, `IsEnabled` and
 mouse focus of the frame `/wth ui` selected, which is how a driver aims a click at a protected
-control and knows in advance whether the click can do anything (`skill://wow-client-slice`).
+control and knows in advance whether the click can do anything (the `wow-client-slice` skill).
 
 Two properties the two halves must keep, both learned by a check failing:
 * **one cell = one screen pixel whatever the UI scale is** - the bar sets `ignoreParentScale` and a
@@ -603,7 +603,7 @@ tank/healer, so during a proposal `lfg_role_drawn` reads 3 while the server log 
 The client-side traps that the skill owns - empty `Logs/*.log` as readiness evidence, `docker exec`
 needing `-i`, the i386 loader, the non-relocatable prefix, the glibc floor, the launcher's consent
 prompt, `enter-world`, the `WINEDLLOVERRIDES`/`DXVK_ENABLE_NVAPI` pinning - are in
-`skill://wow-client-slice`. Two are not:
+the `wow-client-slice` skill. Two are not:
 
 * **Never pipe into `head`/`grep -q` under `pipefail`** in this container's own scripts: SIGPIPE
   turns the pipeline into 141 and that killed the entrypoint once.

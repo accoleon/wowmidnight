@@ -5,7 +5,7 @@ shows is printed from those records by `tools/roadmap/roadmap`.
 
 **The vocabulary is data, not prose.** `roadmap vocab` prints the closed `lifecycle`/`verified` sets, the
 record fields and the five-cell column sets per region; `roadmap vocab --json` is the same document, and the
-`wow_roadmap` device exposes it as `op=vocab`. The **command surface** (flags, output controls, exit codes)
+CLI prints it as `tools/roadmap/roadmap vocab`. The **command surface** (flags, output controls, exit codes)
 is `tools/roadmap/README.md` and `roadmap --help`. This file keeps what neither carries: the pointer scheme,
 the legacy-status mapping, and the gates.
 
@@ -13,7 +13,7 @@ the legacy-status mapping, and the gates.
 |---|---|
 | `roadmap/items.sqlite` | **the master** — a tool-only SQLite database (`items` content, `numbers`, `ordering`); the only artifact, and never hand-edited |
 | `tools/roadmap/roadmap` | the one implementation every other surface shells out to |
-| `wow_roadmap` (`.omp/tools/wow_roadmap.ts`) | the **model's** path: compact, token-priced (`list` defaults to `--brief`, `show <id>` pulls one record) |
+| `tools/roadmap/roadmap` from Bash | the **model's** path: compact, token-priced (`list` defaults to `--brief`, `show <id>` pulls one record) |
 | `/roadmap` (`.omp/extensions/roadmap.ts`) | the **human's** path: prints the tables into the transcript, and a `context` hook strips them from every provider request (zero model tokens) |
 
 The master is the only artifact and it is **tool-only**: the CLI's `list` / `search` / `show` / `ids` /

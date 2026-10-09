@@ -5,7 +5,7 @@
 // `docs/traps.md` is the narrative (verbatim history, edited only with a counted edit note); this is
 // its machine-readable companion: one record per trap, naming the guard that enforces it and the test
 // that proves the guard. Query it with the read surface, `tools/traps/traps` (`list`/`search`/`show`/
-// `vocab`) or the `wow_traps` device - `show <id>` returns one record plus its narrative section, so
+// `vocab`) - `show <id>` returns one record plus its narrative section, so
 // the 58 KB narrative is never read whole. The rules that make it worth having:
 //
 //   * `enforced` needs a guard *and* a test, and the test must be listed in the always-run
@@ -131,7 +131,7 @@ The narrative for each trap is in [\`traps.md\`](traps.md); this is which guard 
 test proves the guard (\`enforced\`), which has a guard but no test yet (\`guard\`), which has no in-repo
 signal to guard and stays prose (\`advisory\`), and which is kept only for the record (\`obsolete\`).
 
-Query it with \`tools/traps/traps list|search|show <id>|vocab\` (or the \`wow_traps\` device);
+Query it with \`tools/traps/traps list|search|show <id>|vocab\` (the human's zero-token view is \`/traps\`);
 \`show\` slices one record's narrative section out of \`traps.md\`, so the narrative is read on demand.
 
 ${records.length} records: ${Object.entries(counts).map(([k, v]) => `${v} ${k}`).join(", ")}.

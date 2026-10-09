@@ -16,7 +16,7 @@ cd /home/accoleon/wowmidnight
 
 # --- status / drift -------------------------------------------------------
 tools/status/status.sh  # the whole status set in one call (compose ps, work.sh status/check, the
-                        # live --version, stack.sh list/live, dev-loop --status) — the wow_status device
+                        # live --version, stack.sh list/live, dev-loop --status) — the human's /wstatus
 # the shipped artifact is framework/bots.bundle (thin, origin/master..bots, ~5.1 MB);
 # `framework/work.sh publish` regenerates it from the branch, and `framework/work.sh status` reports the bundle drift
 
@@ -122,7 +122,7 @@ Ports (remapped 2026-09-21 to coexist with the AzerothCore stack at
 worldserver, **8086** worldserver aux/metric, **3307** MySQL (3306 inside the compose network).
 AzerothCore keeps 3724/8085/3306/7878/8081/8082. Test account `test@test` / `test`, game acct `1#1`,
 GM level 3. Live config: `configs/bots.d/bots.conf` (the framework's `Bot.*` keys;
-`configs/worldserver.conf` for upstream's) — key lists in `skill://wow-bot-config`, and the dated
+`configs/worldserver.conf` for upstream's) — key lists in the `wow-bot-config` skill, and the dated
 snapshot of everything above in [`docs/history/agents-state-2026-09-30.md`](history/agents-state-2026-09-30.md).
 
 

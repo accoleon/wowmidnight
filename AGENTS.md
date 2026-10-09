@@ -3,7 +3,7 @@
 TrinityCore **master** (12.x / Midnight, live client build **12.1.0.69933**) on Docker Compose, plus a
 server-side **player-bot framework** built from the clone's committed `bots` branch and published as the
 thin git bundle `framework/bots.bundle` (distribution/recovery — a build never needs it; `bots` is the
-development branch — `skill://wow-packaging`).
+development branch — the `wow-packaging` skill).
 
 This file is the **contract and the map**: the rules no session may break, the layout, and where every
 detail lives. The long-form version it replaced is verbatim in
@@ -13,21 +13,21 @@ detail lives. The long-form version it replaced is verbatim in
 
 | need | read |
 |---|---|
-|open work + the decisions waiting on you|`roadmap list` (the `wow_roadmap` device) — the master is `roadmap/items.sqlite` (tool-only; `roadmap dump` is its JSONL)|
-| delivered items (same item numbers) | `roadmap search <re>` / `roadmap show <id>` |
+|open work + the decisions waiting on you|`tools/roadmap/roadmap list` (the human's zero-token view is `/roadmap`) — the master is `roadmap/items.sqlite` (tool-only; `roadmap dump` is its JSONL)|
+| delivered items (same item numbers) | `tools/roadmap/roadmap search <re>` / `show <id>` |
 |the roadmap master, its vocabulary and the one `roadmap` CLI|[`docs/roadmap-format.md`](docs/roadmap-format.md), `roadmap/items.sqlite` (tool-only), `tools/roadmap/`|
 | how a decision was reached — narrative, measurements, verbatim answers | [`docs/history/`](docs/history/) |
 | build/run/verify, GM console | [`docs/operations.md`](docs/operations.md) |
 | the root repo's evidence sets, and why the raw-window rule is the tree's only | [`docs/evidence/README.md`](docs/evidence/README.md) |
-| the decision-digest format (user preference) + its `ask_user_question` tool | [`docs/decision-digest.md`](docs/decision-digest.md) |
-|traps, by subsystem|`wow_traps` (`show <id>` = one trap + its section; `list`/`search`/`vocab`) over `tools/traps/registry.jsonl`; the narrative is [`docs/traps.md`](docs/traps.md), enforcement in [`docs/traps-index.md`](docs/traps-index.md), the guards run with `./check.sh`|
-|bot config (`Bot.*` options)|`wow_bot_config show <Key>` (the key's comment block + value) / `where <Key>` (C++ read sites), over `configs/bots.d/bots.conf` — the conf is the reference, not a table in a skill|
+| the decision-digest format (user preference), asked through AskUserQuestion | [`docs/decision-digest.md`](docs/decision-digest.md) |
+|traps, by subsystem|`tools/traps/traps` (`show <id>` = one trap + its section; `list`/`search`/`vocab`) over `tools/traps/registry.jsonl`; the narrative is [`docs/traps.md`](docs/traps.md), enforcement in [`docs/traps-index.md`](docs/traps-index.md), the guards run with `./check.sh`|
+|bot config (`Bot.*` options)|`tools/bot-config/wow-bot-config show <Key>` (the key's comment block + value) / `where <Key>` (C++ read sites), over `configs/bots.d/bots.conf` — the conf is the reference, not a table in a skill|
 | per-slice stacks + the `wow_slice` contract | [`docs/dev-stacks.md`](docs/dev-stacks.md) |
-| packaging: `bots` branch, bundle, `work.sh` | [`framework/README.md`](framework/README.md), `skill://wow-packaging` |
+| packaging: `bots` branch, bundle, `work.sh` | [`framework/README.md`](framework/README.md), the `wow-packaging` skill |
 | build tooling / Docker image | [`docs/build-tooling.md`](docs/build-tooling.md) |
 | client input isolation | [`docs/client-input-isolation.md`](docs/client-input-isolation.md) |
 
-Skills (`read skill://<name>`, files `.omp/skills/*/SKILL.md`): `wow-bot-framework`, `wow-bot-config`,
+Skills (the Skill tool; files `.omp/skills/*/SKILL.md`, linked from `.claude/skills/`): `wow-bot-framework`, `wow-bot-config`,
 `wow-bot-commands`, `wow-bot-goals-questing`, `wow-packaging`, `wow-self-updating`, `wow-sql-fixes`,
 `wow-history-issues`, `wow-client-slice`, `wow-rotation-dsl`, `wow-patch-review`, `wow-roadmap`.
 
@@ -40,7 +40,7 @@ gate** is a C++ change.
 ## Slice layout (2026-10-01 — read this before trusting any older recipe)
 
 An **active** slice stack lives at **`stacks/active/<name>/`** (`tree/`, `logs/`, `configs/`, `mysql/`);
-`./stack.sh new|list|rm` and the `wow_stack` tool address it by name. Templates stay
+`./stack.sh new|list|rm` and `tools/observe/observe` address it by name. Templates stay
 `stacks/db-template` / `stacks/client-template`, beside the curated evidence sets
 `stacks/evidence-archive-<date>/` (`20260930`, `20261008`). **A reaped stack keeps no log archive**: a slice's record is its
 **committed branch** plus the roadmap item's own evidence lines — never a log dump. An older recipe
@@ -118,7 +118,7 @@ killed once; `docs/traps.md`). `tools/stack/runtime-relocate.sh --check|--apply|
 
 ```bash
 tools/status/status.sh        # one call: compose ps, work.sh status/check, the live --version,
-                              # stack.sh list/live, dev-loop --status   (device: wow_status)
+                              # stack.sh list/live, dev-loop --status   (human view: /wstatus)
 ```
 It cannot tail a log; the info log is `logs/worldserver/Server.log` (`DBErrors.log` is capped — never
 cat it). Full set (build/deploy, DB, bot state, the quest-defect ledger, GM console):
@@ -126,15 +126,17 @@ cat it). Full set (build/deploy, DB, bot state, the quest-defect ledger, GM cons
 
 ## Work routing
 
-- **A task that needs a real server run is a slice job.** Hand it to the `wow_slice` agent (`task` with
-  `agent: "wow_slice"`); it owns the stack, worktree, build, run, commit and teardown. Spawn it with
-  **no `effort`** — the agent's default is `low`; pass `effort: "hi"` only when the brief is a
-  debugging task, because 76 of the 88 recorded spawns ran `high` purely because the caller asked and
-  thinking is ~32% of the context re-sent on every one of a slice's ~155 model calls. The main session
-  may *inspect* a slice (`./stack.sh logs`, `wow_stack op=logs|console|db`) but never stands one up,
+- **A task that needs a real server run is a slice job.** Hand it to the `wow_slice` agent through
+  `tools/delegate/delegate wow_slice "<brief>"` (pi on DeepSeek, Bash `run_in_background: true`; the
+  Claude `wow_slice` subagent is the fallback — `CLAUDE.md` *Cost routing*); it owns the stack,
+  worktree, build, run, commit and teardown. Keep the default `low` thinking; pass `--thinking high`
+  only when the brief is a debugging task, because 76 of the 88 recorded spawns ran `high` purely
+  because the caller asked and thinking is ~32% of the context re-sent on every one of a slice's ~155
+  model calls. The main session may *inspect* a slice (`./stack.sh logs`,
+  `tools/observe/observe <slice> logs|console|db`) but never stands one up,
   builds it or tears it down. Reap it when the task ends: `./stack.sh list` prints every stack's age
   and flags the stale ones, `./stack.sh rm --stale <hours>` sweeps them (a stack with bots online is
-  kept). A session-start hook (`.omp/hooks/pre/stack-reaper.ts`) sweeps older than **2 h** by itself —
+  kept). A session-start hook (`tools/hooks/session-sweep.sh`) sweeps older than **2 h** by itself —
   far outside the 50-minute slice cap, with the same bots-online guard — because the rule alone did not
   hold, and `stack.sh new` sweeps older than `STACK_STALE_HOURS` (3 h) before it creates, catching the
   leak a session-start hook cannot see (`--no-sweep` opts out). Leftovers are not free — each holds a
@@ -149,13 +151,12 @@ cat it). Full set (build/deploy, DB, bot state, the quest-defect ledger, GM cons
   it), and `prune` never touches it; only `--branches hold/<name>` replays it. `slice/*` branches that
   can neither be replayed nor pruned are the leak `work.sh hygiene` now surfaces.
 - **Ask the user with the decision digest**: every choice needing their call is a batched question
-  digest (10 per round, options with the tradeoff, recommended marked, answers recorded **verbatim**
-  immediately), never prose buried in a report — [`docs/decision-digest.md`](docs/decision-digest.md).
+  digest (10 per round — AskUserQuestion takes 4 per call, so three calls — options with the tradeoff,
+  recommended marked, answers recorded **verbatim** immediately), never prose buried in a report — [`docs/decision-digest.md`](docs/decision-digest.md).
 - **Always ask for clarifications, never assume** (user preference, 2026-10-08): when a task is
-  ambiguous or a choice exists, pose it in the digest **through the `ask_user_question` tool**
-  (installed from `npm:@juicesharp/rpiv-ask-user-question`; see
+  ambiguous or a choice exists, pose it in the digest **through AskUserQuestion** (see
   [`docs/decision-digest.md`](docs/decision-digest.md)) before acting; a guess that needs
   reversing is more expensive than the question.
-- **Reading order for a new task:** this contract → `roadmap list` for
+- **Reading order for a new task:** this contract → `tools/roadmap/roadmap list` for
   what is open → the skill for the subsystem → `docs/operations.md` / `docs/traps.md` when running or
   debugging.

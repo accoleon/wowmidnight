@@ -5,7 +5,7 @@ description: The review gate for the framework patch series — what to check be
 
 ### Reviewing a `slice/*` branch before it lands
 
-The repo has three gates — `wow_framework op=integration.check`, `op=promotion.check`, and the human —
+The repo has three gates — `tools/framework/framework integration check`, `promotion check`, and the human —
 and no *reader*. Measured 2026-10-01 over every recorded spawn (395): `reviewer` was used **4 times**
 and `security-reviewer` **0**, while 95 `wow_slice` agents committed C++ into `slice/*` branches that
 were replayed onto `bots` with only the 1-note advisor in between. This skill is the missing reader: a
@@ -33,13 +33,13 @@ a check needs a *running* server it is not a review question — that is a `wow_
    crash-loops on the missing column); a basename in **two mounted streams** (`sql/updates/<db>/master/`
    and `local_sql_fixes/<db>/`) aborts the whole update; an **edited already-applied file** re-applies at
    boot, so an edit must ship a new drop id in the same landing. Run the one implementation, do not
-   re-derive: `wow_sql_migration check --tree trinitycore --json` (exit 1 = findings).
+   re-derive: `tools/sql-migration/wow-sql-migration check --tree trinitycore --json` (exit 1 = findings).
 2. **A `Bot.*` key the code reads must be in the conf the worldserver mounts** — `configs/worldserver.conf`
    *and* the tree's `worldserver.conf.dist`, in the same commit. A key present but never read is also a
    defect. `ConfigMgr::GetValueDefault` WARNs per read of an unset key, which is how this shows up live
    (`Missing name …`), not as a crash.
 3. **Patch identity is immutable.** A patch id/number is never renumbered, reused or edited in place —
-   the fix is a **new** id. `framework/patch-map.tsv` is the frozen vocabulary; `wow_framework op=cores.status`
+   the fix is a **new** id. `framework/patch-map.tsv` is the frozen vocabulary; `tools/framework/framework cores status`
    and `framework/work.sh log` are the readable history.
 4. **Live-surface writes.** A slice owns `stacks/active/<name>/` and nothing else: a diff touching
    `configs/*.conf`, the live `trinitycore/` tree, an applied migration, or root-repo `tools/**`,

@@ -29,11 +29,11 @@ tools/roadmap/roadmap dump                    # the master as canonical JSONL (t
 tools/roadmap/roadmap import file.jsonl       # rebuild the master from canonical JSONL (migration/recovery)
 ```
 
-The omp device for the same CLI is `wow_roadmap` (`read xd://wow_roadmap`).
+The human's zero-token view of the same CLI is `/roadmap` (the `wow-ui` mod); the model calls the CLI.
 
 `/roadmap` in the composer is the **human's** view: the extension prints the same tables into the
 transcript and a `context` hook keeps them out of your context, so their output is not something you
-have seen. When the user says "act on item N", call `wow_roadmap` yourself — `show <id>` for the one
+have seen. When the user says "act on item N", call `tools/roadmap/roadmap` yourself — `show <id>` for the one
 record, `list`/`ids`/`search` when you need the index.
 
 **Reading is token-priced.** `list` prints the fixed five-column table; `--brief` drops `delivered so
@@ -41,7 +41,7 @@ far` and `--fields a,b,c` projects any column set (`--fields all` = the default;
 `--json` is a **compact projection** (`key`, `id`, `lifecycle`, `verified`, `rank`, `region`) — `--json
 --fields all` is the whole record — so a caller that only ranks and filters never carries the prose.
 `search <regex>` finds a delivered item too, `ids` is the cheapest complete index, and `check --quiet`
-keeps the exit code but drops the warning block. The `wow_roadmap` device defaults `list` to `--brief`.
+keeps the exit code but drops the warning block. Pass `--brief` to `list` for the four short columns.
 
 **Vocabulary (closed — never invent a status).** `lifecycle` ∈
 `open | partial | blocked | parked | deferred | delivered | closed | gap`; `verified` ∈ `yes | no | n/a` is
@@ -60,7 +60,7 @@ a separate axis. Region is derived: `deferred → deferred`, `open|partial|block
 | one item in full | `roadmap show <key>` |
 | **add an item** | `roadmap add --what "…" [--qualifier …] [--lifecycle open] …` — the ONE create verb; it allocates `key`/`num`/`id` from `next-id` and the region's next rank, and refuses a finding. Never hand-edit the master |
 | retire an item | `roadmap done <key> --evidence "verbatim excerpt"` — appends the delivery, runs `check` and reports findings. `--evidence` and a date are required; `--commit` stages only `roadmap/` and is skipped while findings exist |
-| edit an existing item | `roadmap record <key> --lifecycle <l> --rank N --note "…"` (the `wow_roadmap` tool's `record`) — sets only the named fields, refuses a change that would introduce a finding; `--commit` stages only `roadmap/` |
+| edit an existing item | `roadmap record <key> --lifecycle <l> --rank N --note "…"` — sets only the named fields, refuses a change that would introduce a finding; `--commit` stages only `roadmap/` |
 | before committing a roadmap change | `roadmap check` (exit 1 = fix it) |
 
 **Rules that bite.** `key` is the stable address; `id`/`num` may repeat across records. A terminal

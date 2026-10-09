@@ -93,7 +93,7 @@ so durability, enchant sockets, stats recalculation and the equipment update pac
 human.
 
 Config: `Bot.AutoGear.Enabled` / `MinQuality` / `SellReplaced` (`worldserver.conf.dist`; the `Bot.*`
-reference is `skill://wow-bot-config`). `SellSurplus` (patch 0062) sells what the *advisor* calls
+reference is the `wow-bot-config` skill). `SellSurplus` (patch 0062) sells what the *advisor* calls
 unwearable, keeping anything `Evaluate` marks an upgrade or a `FutureUpgrade` — a type-level or
 required-level gate, roadmap item 43 — and never quest/key/protected items (`ITEM_CLASS_QUEST` /
 `ITEM_CLASS_KEY` / `ITEM_FLAG_NO_USER_DESTROY`), heirlooms or containers; heirloom-quality items are

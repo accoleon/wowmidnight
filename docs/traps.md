@@ -18,7 +18,7 @@ the subsystem you are about to touch, and add one when you find a new class.
 > guard tests are the suite `./check.sh` runs (`tools/tests/`), so a rule whose guard is deleted
 > shows up as a red suite rather than as prose only a careful reader remembers.
 > **Query it instead of reading this whole file:** `tools/traps/traps list|search <re>|show <id>|vocab`
-> (the `wow_traps` device). `show <id>` returns one record plus the narrative section below that its
+> (`/traps` for the human). `show <id>` returns one record plus the narrative section below that its
 > `anchor` names, so a subsystem task reads one trap (~1 KB), not 58 KB.
 
 Extracted verbatim from the pre-compaction [`AGENTS.md`](../AGENTS.md) on 2026-09-30 (lines 447-711 of [`docs/history/agents-verbatim-2026-09-30.md`](history/agents-verbatim-2026-09-30.md)), as the on-demand
@@ -44,7 +44,7 @@ A **ninth** edit (2026-10-03) adds the archive pointer to the *slice ownership* 
 `compile_classcodex.py` mention, which retired to `docs/history/retired-rotation-compiler-2026-10-03/`
 the same day.
 A **tenth** edit (2026-10-03) adds the query-tool pointer to the enforcement note above: the registry is
-now readable through `tools/traps/traps` / the `wow_traps` device, so this narrative is read by section
+now readable through `tools/traps/traps`, so this narrative is read by section
 on demand rather than whole (no trap text changed).
 An **eleventh** edit (2026-10-04, item 328) restores the pointer to the *client-slice input* trap: the
 pointer capability and `/state/input.fifo` are back and the `click`/`move`/`button` ops work, because
@@ -230,7 +230,7 @@ step with no victim is silent. Its registry record is `bot-postcast-check`.
 
 ## Reading server state, logs and character rows
 
-- **`logs/worldserver/DBErrors.log` holds exactly one boot.** `Appender.DBErrors` is mode `w` with no backup flag (`configs/worldserver.conf:4131`), so `AppenderFile::OpenFile` calls `fopen(..., "w")` at every worldserver start and truncates it (`src/common/Logging/AppenderFile.cpp:61,115`) - a count taken from it is a count **for that boot**, not a cumulative one. A 10 MiB mid-run rotation renames the part written so far to `DBErrors.log.<stamp>` and reopens fresh (`AppenderFile.cpp:89-90`), so only a whole long run spans the rotations. And a `sql.sql` line is written to **this** file, not `Server.log` (`Logger.sql.sql=2,DBErrors SqlDetail`, `configs/worldserver.conf:4166`; the appender's level 5 keeps just its errors), so a `wow_stack op=logs what=worldserver` count of 0 for a `sql.sql` pattern is expected and proves only that `Server.log` does not carry it - when the question is "which dungeons are still locked out", the loader's own line in the newest boot is the authority.
+- **`logs/worldserver/DBErrors.log` holds exactly one boot.** `Appender.DBErrors` is mode `w` with no backup flag (`configs/worldserver.conf:4131`), so `AppenderFile::OpenFile` calls `fopen(..., "w")` at every worldserver start and truncates it (`src/common/Logging/AppenderFile.cpp:61,115`) - a count taken from it is a count **for that boot**, not a cumulative one. A 10 MiB mid-run rotation renames the part written so far to `DBErrors.log.<stamp>` and reopens fresh (`AppenderFile.cpp:89-90`), so only a whole long run spans the rotations. And a `sql.sql` line is written to **this** file, not `Server.log` (`Logger.sql.sql=2,DBErrors SqlDetail`, `configs/worldserver.conf:4166`; the appender's level 5 keeps just its errors), so a `tools/observe/observe <slice> logs --match count` of 0 for a `sql.sql` pattern is expected and proves only that `Server.log` does not carry it - when the question is "which dungeons are still locked out", the loader's own line in the newest boot is the authority.
 
 - **A `characters` row is a snapshot, not live state.** TrinityCore writes it at specific points: the
   periodic save (`Player::Update` → `SaveToDB()`, `Player.cpp:1035`; interval `PlayerSaveInterval`,
@@ -294,7 +294,7 @@ step with no victim is silent. Its registry record is `bot-postcast-check`.
   mounted stream** - the tree's `sql/updates/<db>/master/` or the custom `local_sql_fixes/<db>/`, never both:
   the updater scans both, orders them by filename and **aborts the whole update on a duplicate**, which exits
   the worldserver before it can log a line (`Could not update the World database`, then a crash-loop - 2026-09-29:
-  patch 0219's entrance migration written into both streams cost `RestartCount 13`). `wow_framework`'s
+  patch 0219's entrance migration written into both streams cost `RestartCount 13`). `tools/framework/framework`'s
   `promotion` op now cross-checks the two streams per database and refuses; write a slice's SQL in its own tree only. **An *edit* to
   an already-applied migration DOES re-run, and it is not a comment** (measured 2026-09-30, correcting this
   bullet's earlier claim): the updater compares the recorded hash and re-applies a file whose **content
@@ -336,7 +336,7 @@ step with no victim is silent. Its registry record is `bot-postcast-check`.
   older than the applied stream - `local_sql_fixes/{world,characters}/` is live surface for that
   reason (the two directories compose mounts as `sql/custom/<db>`; `auth`/`hotfixes` reach the updater only
   through the tree's `sql/updates/`), both workflow tools now refuse on an uncommitted change there, and a
-  slice's SQL belongs in its own tree's `sql/updates/<db>/master/` so it travels with the branch. Run `tools/sql-migration/wow-sql-migration check` (the `wow_sql_migration` omp tool) before committing: it flags duplicate names, non-newer ids, edited applied files, orphaned rows and rename collisions; `next` allocates a free, newer id (exit 3 past NN 99).
+  slice's SQL belongs in its own tree's `sql/updates/<db>/master/` so it travels with the branch. Run `tools/sql-migration/wow-sql-migration check` before committing: it flags duplicate names, non-newer ids, edited applied files, orphaned rows and rename collisions; `next` allocates a free, newer id (exit 3 past NN 99).
   - **A migration's *file name* must be unique across both mounted directories** - the updater throws, regardless of DB state, and the worldserver crash-loops. `UpdateFetcher::FillFileListRecursively` (`UpdateFetcher.cpp:83`) answers a name seen twice with `Duplicate filename "…" occurred. Because updates are ordered by their filenames, every name needs to be unique!` + `Could not update the World database`, and the container restarts forever. Both the tree's `sql/` (bind-mounted at `/home/circleci/project/sql` - for the live stack `./trinitycore/sql`, for a slice `${STACK_DIR}/tree/sql` since 2026-10-01) and `local_sql_fixes/` (`sql/custom/<db>`) feed the same scan, so **one migration must exist in exactly one of them**. 2026-09-29: the eight Khaz Algar entrances were committed by one writer as `trinitycore/sql/updates/world/master/2026_09_29_98_world_khaz_algar_lfg_entrances.sql` while another recovered the same bytes (md5 `0e5816481893017594095dfe5a4a30f7`) to `local_sql_fixes/world/2026_09_29_98_world_khaz_algar_lfg_entrances.sql`; the pair took the *live* stack down to a crash loop (13 restarts in the exercising slice). The tree copy is the one that applies and travels with the branch - `local_sql_fixes/{world,characters}/` is only for a fix no branch carries. A slice reads its own tree's `sql/` (since 2026-10-01) so it now sees a duplicate inside its tree - but not one in `local_sql_fixes/`, which is a shared read-only mount: check the name exists in neither directory before adding a file.
 
 ## Slice ownership, replays and worktree git
@@ -364,7 +364,7 @@ step with no victim is silent. Its registry record is `bot-postcast-check`.
   had dropped them (see the migration-id trap above). **A stale comment in an applied migration is a
   live edit**; the truth for it belongs here. (b) `slice/swapgate232` and
   `slice/taunt269` were branched from the pre-trim history; they were archived and their refs deleted,
-  because `wow_framework`'s `integration` op would otherwise have offered to replay the whole pre-trim framework onto
+  because `tools/framework/framework integration` would otherwise have offered to replay the whole pre-trim framework onto
   `bots`. Both the archive and a **`bots-backup`** branch holding the 312-commit pre-trim history were
   then dropped (user, 2026-09-30): the recovery path is *this repo's own history*, where the retired
   series is the parent commit of the packaging landing
@@ -427,7 +427,7 @@ step with no victim is silent. Its registry record is `bot-postcast-check`.
     printing `Loaded additional config file …` - which is exactly how the first version failed, with a
     `Missing name Bot.Enabled` flood and `Bot.Enabled` silently at its C++ default of 0 (no pool).
   Consequences to keep: `stack.sh new` copies `configs/.` wholesale (so a slice gets `bots.d/`) and
-  tunes the pool size in `bots.conf`; `wow_framework`'s `promotion` op's vocabulary and set-keys scan read both
+  tunes the pool size in `bots.conf`; `tools/framework/framework promotion`'s vocabulary and set-keys scan read both
   `worldserver.conf` and `bots.d/bots.conf` (point it at the wrong path and every framework key reads as
   unset - it refused a promote with `missing: 120` when this note's path was still `configs/bots.conf`).
 - **The framework's RBAC ids live in `src/server/game/Bots/BotRbac.h`, and "has the client got the
@@ -793,13 +793,13 @@ step with no victim is silent. Its registry record is `bot-postcast-check`.
 
 - **Recursive greps, `tail -f` and `cat DBErrors.log` are blocked by `.omp/hooks/pre/noise-guard.ts`**
   (they walk `client/` 126 GB, `data/` 30 GB, ~134 archived slice log dirs). Use an explicit
-  directory, `--since`/`--tail`, `./stack.sh logs`, or the `wow_stack` tool.
+  directory, `--since`/`--tail`, `./stack.sh logs`, or `tools/observe/observe`.
 - **Integrating a *named* branch that is already in `bots` corrupts the tree.** `framework/work.sh integrate
   <branch>` guards a branch with `git rev-list bots..<branch>`, and a cherry-picked branch's shas are
   never ancestors of `bots` — so the guard passes, the already-applied commits are picked again, the
   first empty pick stops the sequencer and `trinitycore/` is left with `CHERRY_PICK_HEAD` (verified in
   a scratch repo, 2026-09-29; `git cherry-pick --skip` recovers). Integrate only *ready* branches:
-  `wow_framework op=integration.report` classifies them, its default replays only those, and a named
+  `tools/framework/framework integration report` classifies them, its default replays only those, and a named
   already-integrated branch is now refused by name.
 
 ## Diagnosing a slice test with a human at the keyboard

@@ -30,7 +30,7 @@ file re-applies it** next restart; all fixes are idempotent.
 
 In a **slice**, `$` is the slice's own worktree (`stacks/active/<stack>/tree/sql`, mounted by
 `stacks/compose.slice.yml`), so a migration the slice authors in `tree/sql/updates/<db>/master/` is
-applied by that slice's own updater (`wow_stack op=build sqlOnly=true` — a restart, nothing is
+applied by that slice's own updater (`./dev-loop.sh --stack <slice> --sql` — a restart, nothing is
 copied). Fixed 2026-10-01: before it the slice mounted the **live** tree, so a slice's own SQL never
 applied and had to be hand-applied (`docs/traps.md`, `docs/history/slice-dev-speed-2026-10-01.md`).
 
@@ -82,7 +82,7 @@ publish` exports the branch as the thin bundle `framework/bots.bundle` for **dis
 does not call it, and `./update-trinitycore.sh` is not bundle-gated (it reports `bots` drift,
 `--rebase-bots` rebases); `--no-framework` = vanilla upstream. An in-place edit is
 `git -C trinitycore checkout bots` (then commit on the branch), not an applier script.
-`skill://wow-packaging`.
+the `wow-packaging` skill.
 
 ### Passenger mounts (vendor passengers)
 

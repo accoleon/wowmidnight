@@ -150,4 +150,4 @@ docker exec <slice>-client sh -c 'fuser -v /dev/input/event* 2>&1 || true'
 * A client that never gets a frame is a *renderer* problem (`GBM_BACKENDS_PATH`), not input - the
   requirement and its failure mode are in
   [`docs/history/client-slice-design-2026-10-03.md`](history/client-slice-design-2026-10-03.md) (moved
-  out of `dev-stacks.md` on 2026-10-03); the driving commands are `skill://wow-client-slice`.
+  out of `dev-stacks.md` on 2026-10-03); the driving commands are the `wow-client-slice` skill.

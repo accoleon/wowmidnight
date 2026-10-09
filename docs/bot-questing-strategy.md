@@ -406,4 +406,4 @@ spell priority lists into `characters.bot_rotation`, replayed by a server-side
 `BotRotationMgr`; a hand-authored `bot_rotation_condition` layer (not the client rule
 engine) gates on target, resource, target count and aura/HP thresholds. Warrior **Fury**
 ships first (`bot_rotation_spec` default; `.bots rotation <bot> <spec>` override). See
-`skill://wow-bot-config` and `docs/history/framework-log.md` (*Class ability rotations*).
+the `wow-bot-config` skill and `docs/history/framework-log.md` (*Class ability rotations*).

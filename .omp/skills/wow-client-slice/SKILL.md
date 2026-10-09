@@ -265,7 +265,7 @@ its own row there with the shot it was read from.
   `y=0`/`?` row raises instead of clicking the top edge).  Each file's `# reads:` header records where
   its numbers came from - keep it true, and report "recorded X, measured Y" rather than editing a
   table mid-slice (`tools/**` is not a slice's to write).
-* The `wow_client` device builds its op enum *and* this DSL's vocabulary from `./client.sh --ops`, so
+* `./client.sh --ops` is the one op list (the omp `wow_client` device and this DSL's vocabulary both read it), so
   a table edit is enough for the model to see it; `./check.sh` runs
   `tools/client-testing/tests/selftest.sh` (the toolbox's own selftests, the tables', and the
   op-table-vs-dispatch-arm contract).

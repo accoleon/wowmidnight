@@ -368,7 +368,7 @@ BOTS_REV=<sha not on bots> docker compose build worldserver   # builder refuses 
      ```
 
      The census per database went 9,480/203/988/537 → **0** `ARCHIVED` rows and `updates_include`
-     9 → **2** rows; `wow_sql_migration check` stayed `verdict: ok` with `pending=0`; and the files
+     9 → **2** rows; `wow-sql-migration check` stayed `verdict: ok` with `pending=0`; and the files
      under the seven archive include directories count **9,480/203/988/537** — exactly the row counts
      — so the DELETE removes the `sql/old` record and nothing else.
    - **The transition boot is still noisy** (arm B): the fetcher enumerates the include directories
@@ -396,7 +396,7 @@ BOTS_REV=<sha not on bots> docker compose build worldserver   # builder refuses 
      commit but not to the daemon). Measured after: the build context is **~1.3 GB** and the tree
      tracks **3,520** files (it was ~5.4 GB and ~24,000), an image built from `e05df5879dd9` has an
      `install/sql` layer of **2.05 MB** and the same 1.13 GB total, `tools/build/tests/selftest.sh`
-     passes end to end, and `wow_sql_migration check` reports `files == applied` per database (world
+     passes end to end, and `wow-sql-migration check` reports `files == applied` per database (world
      116/116, characters 51/51, auth 19/19, hotfixes 3/3) with no archived-drift notes left. Every
      deleted file stays in this repository's history (`git show <rev>:sql/old/…`), which is where the
      `docs/history` citations of those paths now resolve.

@@ -8,7 +8,7 @@ rebased on `master` `edabc454d0`), whose release authority is the clone's **comm
 `refs/heads/bots`**; `framework/work.sh publish` exports that branch as the thin bundle
 `framework/bots.bundle` for distribution/recovery only, so `trinitycore/` stays clean on `master` and
 `./update-trinitycore.sh` fast-forwards —
-`skill://wow-packaging`, `framework/README.md`,
+the `wow-packaging` skill, `framework/README.md`,
 `docs/dev-stacks.md`.
 
 **Slices (2026-09-28; archive policy 2026-10-01).** `stacks/active/<name>`; `./stack.sh rm <name>` keeps
@@ -71,7 +71,7 @@ the builder checks out the committed `bots` revision on a clean tree. The retire
 Upstream: <https://github.com/mod-playerbots/mod-playerbots> (an **AzerothCore** module; 1400+ files).
 Checked out locally at `third-party-cores/azerothcore-wotlk/modules/mod-playerbots/`, inside the
 fork's own tree (`third-party-cores/azerothcore-wotlk/`, branch `Playerbot`) - refresh both with
-`wow_framework op=cores.pull`:
+`tools/framework/framework cores pull`:
 
 - `src/Bot/Factory/RandomPlayerbotFactory.cpp`: accounts via `sAccountMgr->CreateAccount`, characters via
   `new Player(session)` + `player->Create(guid, characterInfo)` + `SaveToDB`, then
@@ -122,6 +122,6 @@ exists:
    tear down and retry a login that never produced a player (parking it after repeated failures) — then
    attaches a `BotAI` to every bot player in the world without one. `BotAI::UpdateAI()` runs via the
    normal `Player::Update()` → `Unit::AIUpdateTick()` path; the goal dictates behaviour (leveling goal:
-   a grouped bot follows its group leader — `skill://wow-bot-goals-questing`; no goal, e.g. max level → idle).
+   a grouped bot follows its group leader — the `wow-bot-goals-questing` skill; no goal, e.g. max level → idle).
 7. Every `BotAI::UpdateAI()` tick also calls `sBotRotationMgr->UpdateBot()` (patch 0013): keeps self buffs up out of combat and, in combat, casts the first usable spell from the
    selected spec's `bot_rotation` list whose `bot_rotation_condition` gates pass.

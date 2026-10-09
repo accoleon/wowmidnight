@@ -64,7 +64,7 @@ read `./client`, a **writable** btrfs reflink copy, because CascLib opens `.buil
 ```
 
 `update-client.sh` reflinks (`cp -a --reflink=always`) `Data/`, `_retail_/Interface/AddOns/`,
-`.build.info`, `_retail_/Wow.exe` + matching `_retail_/wow_loader.dll` (`skill://wow-history-issues`)
+`.build.info`, `_retail_/Wow.exe` + matching `_retail_/wow_loader.dll` (the `wow-history-issues` skill)
 and the root launcher/db files into `./client`; CoW keeps the unchanged 125 GB shared with the live
 client.
 
@@ -74,7 +74,7 @@ have is removed from the copy. Nothing is overlaid: `./client` carries no addon 
 this tree is the *user's* copy (the extraction source and the base a slice's client is cloned from).
 The test addon `WowTestHarness` is **per-slice** — `stack.sh install_client_addons` / `./client.sh
 <slice> addon install` copy `tools/client-testing/addons` into a *slice's* `Interface/AddOns`
-(`skill://wow-client-slice`), never into `./client`. `--check` reports the two addon counts and the
+(the `wow-client-slice` skill), never into `./client`. `--check` reports the two addon counts and the
 `+added -removed` delta an update would apply. Other `_retail_/` customisations (`Burralis Game
 Launcher.exe`, `login.txt`) stay untouched — `./client/_retail_/WTF/` in particular, so the
 account/saved-variables state survives a refresh. It prints `btrfs filesystem du` and a `filefrag`
