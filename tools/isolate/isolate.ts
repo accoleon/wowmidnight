@@ -226,6 +226,13 @@ function removeCommand(
 
   // Gate 2: unintegrated commits. --discard-unintegrated <tip> is the ONLY thing that clears it.
   let discardedCommits = 0;
+  if (target.branch === "(detached)" || git(["cherry", MAIN, target.branch], root).code !== 0) {
+    io.err(
+      `isolate remove: cannot verify integration of ${target.branch} against ${MAIN} (detached HEAD or no ${MAIN}) - ` +
+        "refusing; branch the work (`git -C <path> switch -c <name>`) or use `isolate hold`.",
+    );
+    return 1;
+  }
   const un = unintegratedCommits(target.branch, root);
   if (un.length > 0) {
     if (discardSha === undefined) {
