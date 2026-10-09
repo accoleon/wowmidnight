@@ -122,6 +122,7 @@ SH_FAST=(
     tools/status/tests/selftest.sh
     tools/tdb-port/tests/selftest.sh
     tools/traps/tests/selftest.sh
+    tools/usage/tests/selftest.sh
     tools/tests/arg-guard.sh
     tools/tests/tool-load-smoke.sh
     tools/tests/bounded-out.sh

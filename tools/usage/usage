@@ -1,0 +1,256 @@
+#!/usr/bin/env python3
+"""usage - meter the Claude Pro quota and route work (roadmap 400). Stdlib only.
+
+Source: the status line (tools/hooks/statusline.sh) writes Claude Code's session JSON to
+$WOW_STATE_DIR/statusline-input.json (default ~/.cache/wowmidnight) every <=30 s. `rate_limits` is
+absent in an API-key session: the commands then say "unavailable" and exit 3.
+
+  usage now [--json]                  5h / weekly percent, resets, reading age
+  usage mark <item> start|show        snapshot to $STATE/usage-marks/<item>.json (local, uncommitted)
+  usage delta <item> [--consume]      "pro 5h 26→31% wk 8→9%"; --consume deletes the mark afterwards
+  usage route <est%|name> [--json]    sonnet | deepseek | main-only, plus the reason
+  usage pi <session.jsonl>            "delegate cost: $X, N calls, model M" from a pi session/event log
+
+Exit: 0 ok, 2 usage/no mark, 3 quota data unavailable.
+"""
+import argparse
+import json
+import os
+import sys
+import time
+
+# ---- routing constants (PROVISIONAL, user 2026-10-09; tune after a week of `usage delta` data) ----
+FILL = 65            # projected 5h % below this -> sonnet may run it on Pro quota
+RESERVE = 80         # projected 5h % at/above this -> main-only (top 20% kept for the orchestrator)
+FILL_AHEAD = 50      # weekly use is ahead of the linear pace -> be stingier
+FILL_BEHIND = 75     # 5h window about to reset and weekly use is behind pace -> spend more
+PACE_SLACK = 5       # percentage points of slack around the linear weekly pace
+RESET_SOON_MIN = 60  # "5h window about to reset" threshold
+STALE_S = 120        # warn when the reading is older than this
+ESTIMATES = {        # named estimates, in percent of the 5h window
+    "tooling": 5,
+    "followup": 2,
+    "slice": 20,     # unmeasured guess
+}
+WEEK_S = 7 * 86400
+
+EXIT_OK, EXIT_USAGE, EXIT_UNAVAILABLE = 0, 2, 3
+
+
+def state_dir():
+    return os.environ.get("WOW_STATE_DIR") or os.path.join(os.path.expanduser("~"), ".cache", "wowmidnight")
+
+
+def input_path():
+    return os.path.join(state_dir(), "statusline-input.json")
+
+
+def mark_path(item):
+    return os.path.join(state_dir(), "usage-marks", f"{item}.json")
+
+
+def read_quota(now=None):
+    """-> dict(h5, wk, h5_resets_at, wk_resets_at, age_s) or None when unavailable."""
+    now = time.time() if now is None else now
+    try:
+        path = input_path()
+        with open(path) as f:
+            data = json.load(f)
+        age = max(0, now - os.path.getmtime(path))
+        rl = data["rate_limits"]
+        h5, wk = rl["five_hour"], rl["seven_day"]
+        return {"h5": float(h5["used_percentage"]), "wk": float(wk["used_percentage"]),
+                "h5_resets_at": int(h5["resets_at"]), "wk_resets_at": int(wk["resets_at"]),
+                "age_s": age}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def unavailable():
+    print("usage: unavailable (no rate_limits in " + input_path() + ")", file=sys.stderr)
+    return EXIT_UNAVAILABLE
+
+
+def pct(x):
+    return f"{x:.0f}"
+
+
+def dur(seconds):
+    s = max(0, int(seconds))
+    d, rem = divmod(s, 86400)
+    h, rem = divmod(rem, 3600)
+    m = rem // 60
+    if d:
+        return f"{d}d{h}h"
+    if h:
+        return f"{h}h{m:02d}m"
+    return f"{m}m"
+
+
+def cmd_now(args):
+    q = read_quota()
+    if q is None:
+        return unavailable()
+    now = time.time()
+    if q["age_s"] > STALE_S:
+        print(f"usage: warning: reading is {q['age_s']:.0f}s old (>{STALE_S}s); is the status line running?",
+              file=sys.stderr)
+    if args.json:
+        print(json.dumps({**q, "h5_resets_in_s": q["h5_resets_at"] - now, "wk_resets_in_s": q["wk_resets_at"] - now}))
+    else:
+        print(f"5h {pct(q['h5'])}% (resets {dur(q['h5_resets_at'] - now)}) · "
+              f"wk {pct(q['wk'])}% (resets {dur(q['wk_resets_at'] - now)}) · reading {q['age_s']:.0f}s old")
+    return EXIT_OK
+
+
+def cmd_mark(args):
+    path = mark_path(args.item)
+    if args.action == "show":
+        try:
+            print(open(path).read().strip())
+            return EXIT_OK
+        except OSError:
+            print(f"usage: no mark for {args.item}", file=sys.stderr)
+            return EXIT_USAGE
+    q = read_quota()
+    if q is None:
+        return unavailable()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    snap = {"ts": int(time.time()), "h5": q["h5"], "wk": q["wk"],
+            "h5_resets_at": q["h5_resets_at"], "wk_resets_at": q["wk_resets_at"]}
+    with open(path, "w") as f:
+        json.dump(snap, f)
+    print(f"mark {args.item}: 5h {pct(q['h5'])}% wk {pct(q['wk'])}%")
+    return EXIT_OK
+
+
+def cmd_delta(args):
+    path = mark_path(args.item)
+    try:
+        with open(path) as f:
+            m = json.load(f)
+    except (OSError, ValueError):
+        print(f"usage: no mark for {args.item}", file=sys.stderr)
+        return EXIT_USAGE
+    q = read_quota()
+    if q is None:
+        return unavailable()
+    if q["h5_resets_at"] != m.get("h5_resets_at"):
+        h5 = "5h window reset during run"
+    else:
+        h5 = f"5h {pct(m['h5'])}→{pct(q['h5'])}%"
+    if q["wk_resets_at"] != m.get("wk_resets_at"):
+        wk = "wk window reset during run"
+    else:
+        wk = f"wk {pct(m['wk'])}→{pct(q['wk'])}%"
+    print(f"pro {h5} {wk}")
+    if args.consume:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+    return EXIT_OK
+
+
+def decide(h5, wk, h5_resets_at, wk_resets_at, estimate, now):
+    """-> (route, reason). Pure function so the bands are testable."""
+    elapsed = 1 - (wk_resets_at - now) / WEEK_S
+    elapsed = min(1.0, max(0.0, elapsed))
+    pace = elapsed * 100
+    fill, why = FILL, ""
+    if wk > pace + PACE_SLACK:
+        fill, why = FILL_AHEAD, f" (wk {pct(wk)}% ahead of {pct(pace)}% pace: fill {FILL_AHEAD})"
+    elif (h5_resets_at - now) < RESET_SOON_MIN * 60 and wk < pace - PACE_SLACK:
+        fill, why = FILL_BEHIND, f" (5h resets soon, wk {pct(wk)}% behind {pct(pace)}% pace: fill {FILL_BEHIND})"
+    projected = h5 + estimate
+    if projected < fill:
+        route = "sonnet"
+    elif projected < RESERVE:
+        route = "deepseek"
+    else:
+        route = "main-only"
+    return route, f"projected 5h {pct(projected)}% (now {pct(h5)}% + est {estimate:g}%) vs fill {fill}/reserve {RESERVE}{why}"
+
+
+def parse_estimate(text):
+    if text in ESTIMATES:
+        return float(ESTIMATES[text])
+    try:
+        return float(text.rstrip("%"))
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"estimate must be a number or one of {', '.join(ESTIMATES)}")
+
+
+def cmd_route(args):
+    q = read_quota()
+    if q is None:
+        return unavailable()
+    route, reason = decide(q["h5"], q["wk"], q["h5_resets_at"], q["wk_resets_at"], args.estimate, time.time())
+    if args.json:
+        print(json.dumps({"route": route, "reason": reason, "estimate": args.estimate}))
+    else:
+        print(f"{route}: {reason}")
+    return EXIT_OK
+
+
+def pi_cost(path):
+    """-> (cost, calls, model) summed over lines carrying message.usage (pi session or event log)."""
+    cost, calls, model = 0.0, 0, ""
+    with open(path) as f:
+        for line in f:
+            try:
+                ev = json.loads(line)
+            except ValueError:
+                continue
+            msg = ev.get("message") if isinstance(ev, dict) else None
+            if not isinstance(msg, dict) or not isinstance(msg.get("usage"), dict):
+                continue
+            if ev.get("type") not in (None, "message", "message_end"):
+                continue
+            cost += float((msg["usage"].get("cost") or {}).get("total") or 0)
+            calls += 1
+            model = msg.get("model") or model
+    return cost, calls, model
+
+
+def cmd_pi(args):
+    try:
+        cost, calls, model = pi_cost(args.session)
+    except OSError:
+        print("delegate cost: unavailable")
+        return EXIT_UNAVAILABLE
+    print(f"delegate cost: ${cost:.4f}, {calls} calls, model {model or 'unknown'}")
+    return EXIT_OK
+
+
+def build_parser():
+    p = argparse.ArgumentParser(prog="usage", description="Claude Pro quota meter and router.")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("now", help="current 5h / weekly usage")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_now)
+    s = sub.add_parser("mark", help="snapshot usage at the start of a run")
+    s.add_argument("item")
+    s.add_argument("action", choices=("start", "show"))
+    s.set_defaults(fn=cmd_mark)
+    s = sub.add_parser("delta", help="usage since the mark")
+    s.add_argument("item")
+    s.add_argument("--consume", action="store_true", help="delete the mark after printing")
+    s.set_defaults(fn=cmd_delta)
+    s = sub.add_parser("route", help="sonnet | deepseek | main-only for an estimated 5h cost")
+    s.add_argument("estimate", type=parse_estimate, metavar="EST", help="percent, or " + "/".join(ESTIMATES))
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_route)
+    s = sub.add_parser("pi", help="cost of a pi session/event JSONL")
+    s.add_argument("session")
+    s.set_defaults(fn=cmd_pi)
+    return p
+
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
+    return args.fn(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

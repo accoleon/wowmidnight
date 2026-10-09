@@ -1,0 +1,24 @@
+# usage
+
+`tools/usage/usage` (stdlib Python, roadmap item 400) meters the Claude Pro quota from the status
+line's cache (`$WOW_STATE_DIR/statusline-input.json`, default `~/.cache/wowmidnight`) and routes work.
+
+| command | does |
+|---|---|
+| `usage now [--json]` | 5h / weekly percent, resets, reading age (warns on stderr >120 s) |
+| `usage mark <item> start\|show` | snapshot to `$STATE/usage-marks/<item>.json` (local, not committed) |
+| `usage delta <item> [--consume]` | `pro 5h 26→31% wk 8→9%`, or "5h window reset during run" |
+| `usage route <est%\|tooling\|followup\|slice>` | `sonnet` / `deepseek` / `main-only` + reason |
+| `usage pi <session.jsonl>` | `delegate cost: $X, N calls, model M` from a pi session or event log |
+
+No `rate_limits` in the input (API-key session) -> "unavailable", exit 3.
+
+The routing rule and its constants are provisional (top of the file): projected = 5h% + estimate;
+below 65 -> sonnet, below 80 -> deepseek, else main-only (the top 20% is the orchestrator's reserve).
+Weekly pace adjusts the fill line: ahead of the linear pace -> 50; 5h reset <60 min away and behind pace -> 75.
+
+Integrations: `roadmap record <id> --commit` appends the delta line (and deletes the mark) when a start
+mark exists (`--no-usage` opts out; fail-soft). `tools/delegate/delegate` prints
+`delegate cost: ...` from its own event stream (pi runs `--no-session`, so there is no session file).
+
+Test: `tools/usage/tests/selftest.sh`.
