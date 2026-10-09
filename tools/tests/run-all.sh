@@ -84,6 +84,7 @@ BUN_ALL=(
     .omp/hooks/tests/slice-hygiene.ts
     .omp/extensions/tests/roadmap.ts
     .pi/extensions/tests/roadmap.ts
+    .pi/extensions/tests/tools.ts
     tools/traps/tests/registry.mjs
 )
 # The fast tier: no docker, no runtime trees, ~1.8 s for the whole tier. The docker-free but
@@ -111,6 +112,7 @@ BUN_FAST=(
     .omp/hooks/tests/noise-guard.ts
     .omp/extensions/tests/roadmap.ts
     .pi/extensions/tests/roadmap.ts
+    .pi/extensions/tests/tools.ts
     tools/traps/tests/registry.mjs
 )
 
