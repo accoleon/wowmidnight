@@ -10,10 +10,6 @@ BotCombatMetrics::_runs  UNGUARDED - item 436/438   # EndRun, Register, UpdateRu
 
 # --- BotDungeonMgr
 BotDungeonMgr::_botRun  UNGUARDED - item 436/438   # EndRun, EnsureRun, LeaveRun
-BotDungeonMgr::_navHops  UNGUARDED - item 436/438   # ClearNavState, TryNavLinkCross, UpdateCross
-BotDungeonMgr::_navLinkCooldown  UNGUARDED - item 436/438   # ClearNavState, TryNavLinkCross
-BotDungeonMgr::_navProbeMs  UNGUARDED - item 436/438   # ClearNavState, TryNavLinkCross
-BotDungeonMgr::_navStall  UNGUARDED - item 436/438   # ClearNavState, UpdateStallProbe
 BotDungeonMgr::_runs  UNGUARDED - item 436/438   # EndRun, EnsureRun
 
 # --- BotGearMgr
@@ -21,8 +17,6 @@ BotGearMgr::_nextScanMs  UNGUARDED - item 436/438   # StopBot, UpdateBot
 BotGearMgr::_roleSets  UNGUARDED - item 436/438   # StopBot, UpdateBot
 
 # --- BotGuideMgr
-BotGuideMgr::_dungeonRouteIndex  UNGUARDED - item 436/438   # GetDungeonRoute
-BotGuideMgr::_lethalGuides  UNGUARDED - item 436/438   # ReloadLethalGuides
 
 # --- BotLfgMgr
 BotLfgMgr::_assignment  UNGUARDED - item 436/438   # ApplyFill, CheckStuckDungeonState, LeaveDungeonRun, PruneStaleAssignments, QueueParty, ReleaseResolvedFills, ReleaseUnheldQueueEntries, StopBot, UpdateBot
@@ -42,12 +36,7 @@ BotLfgMgr::_staleHumanDungeonSinceMs  UNGUARDED - item 436/438   # CheckStuckHum
 BotLfgMgr::_waitKeptLogged  UNGUARDED - item 436/438   # ReleaseUnheldQueueEntries
 
 # --- BotMgr
-BotMgr::_bagsEnsured  UNGUARDED - item 436/438   # LogoutBot, Update
-BotMgr::_botGoals  UNGUARDED - item 436/438   # LogoutBot, SetBotGoalByName
-BotMgr::_botProblems  UNGUARDED - item 436/438   # RecordQuestProblem
-BotMgr::_botRoutes  UNGUARDED - item 436/438   # LogoutBot, SaveBotRoute
 BotMgr::_botSessions  UNGUARDED - item 436/438   # LoginBot, LogoutBot
-BotMgr::_resurrectAnswered  UNGUARDED - item 436/438   # AcceptResurrectRequest
 
 # --- BotPoolMgr
 BotPoolMgr::_held  UNGUARDED - item 436/438   # SetBotEnabled, SetBotHeld
@@ -55,7 +44,6 @@ BotPoolMgr::_logins  UNGUARDED - item 436/438   # AttemptLogin, MarkBotLoginIssu
 BotPoolMgr::_roster  UNGUARDED - item 436/438   # RegisterBot, SetBotEnabled
 
 # --- BotQuestMgr
-BotQuestMgr::_states  UNGUARDED - item 436/438   # HoldsRouteInInstance, StopBot, UpdateBot
 
 # --- BotRotationMgr
 BotRotationMgr::_derivedSpells  guarded by caller: every writer below runs under BotRotationMgr::UpdateBot's _stateMutex lock_guard (item 435; verified call sites), which this per-function scan cannot see   # ResolveDerivedSpellId
@@ -82,9 +70,6 @@ BotSpecMgr::_nextCheckMs  UNGUARDED - item 436/438   # StopBot, UpdateBot
 BotTalentMgr::_checked  UNGUARDED - item 436/438   # StopBot, UpdateBot
 
 # --- BotTravelMgr
-BotTravelMgr::_measuredHops  UNGUARDED - item 436/438   # RecordTravelHop
-BotTravelMgr::_mountSpellByBot  UNGUARDED - item 436/438   # EnsureMountAbility, StopBot
-BotTravelMgr::_nextMountCheckMs  UNGUARDED - item 436/438   # EnsureMountAbility, StopBot
 
 # --- BotWedgeMgr
 BotWedgeMgr::_closed  UNGUARDED - item 436/438   # MarkWedgeFixed
