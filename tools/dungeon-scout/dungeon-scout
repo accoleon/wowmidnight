@@ -10,8 +10,10 @@ through `dev-tools/wowdb2`. Everything here is read-only.
 
 A creature "casts" only when it has a `smart_scripts` row with source_type 0, action_type 11 and
 entryorguid > 0 on a `creature_template` whose AIName is 'SmartAI'. `creature_template_spell`
-alone does not cast, and a C++-scripted caster is invisible to this tool: its casts live in the
-binary, not in the DB.
+alone does not cast. A creature with a non-empty `creature_template.ScriptName` is C++-scripted;
+the tool only *heuristics* its casts: it finds the script source that mentions the name, extracts
+the `SPELL_<NAME> = <id>` constants and applies the same kickable test. That is not proof the
+spell is ever cast, so those results get their own heading and column.
 
 A spell is kickable when it is timed (SpellCastTimes.Base > 0 via SpellMisc.CastingTimeIndex) or
 channelled (SpellMisc.Attributes2 & 0x44), and SpellCategories.PreventionType has bit 1 (SILENCE).
@@ -37,6 +39,13 @@ DB2_DIR = ROOT / "data" / "dbc" / "enUS"
 # Finder dungeons only: LFGDungeons.TypeID 1.
 FINDER_TYPE = 1
 
+# The C++ script tree, searched read-only to classify ScriptName casters. A ScriptName is registered
+# by identifier (`RegisterStormwindStockadesAI(boss_lord_overheat)`), not by a quoted string, so the
+# name is matched verbatim in the source text.
+TRINITYCORE = ROOT / "trinitycore"
+SCRIPTS_SUBDIR = "src/server/scripts"
+SPELL_CONST_RE = re.compile(r"\bSPELL_([A-Z0-9_]+)\s*=\s*(\d+)")
+
 # SQL exports, all SELECT-only, cached per run in a temp dir. The `%s` is a comma-joined map list:
 # the creature tables are ~540k rows repo-wide, but a finder-dungeon map set trims them ~10x.
 SQL = {
@@ -54,9 +63,12 @@ SQL = {
     "ctd": "SELECT Entry AS entry, DifficultyID AS difficulty, ContentTuningID AS content_tuning "
            "FROM creature_template_difficulty "
            "WHERE Entry IN (SELECT DISTINCT id FROM creature WHERE map IN (%s))",
-    "spawns": "SELECT c.map AS map, c.id AS entry, c.position_x AS x, c.position_y AS y, "
-              "c.position_z AS z, c.spawnDifficulties AS difficulties, ct.name AS name "
+    "spawns": "SELECT c.map AS map, c.id AS entry, c.guid AS guid, c.position_x AS x, "
+              "c.position_y AS y, c.position_z AS z, c.spawnDifficulties AS difficulties, "
+              "ct.name AS name, ct.ScriptName AS script_name, "
+              "(ge.guid IS NOT NULL) AS holiday "
               "FROM creature c JOIN creature_template ct ON ct.entry=c.id "
+              "LEFT JOIN game_event_creature ge ON ge.guid=c.guid "
               "WHERE c.map IN (%s)",
 }
 
@@ -102,6 +114,47 @@ def within_radius(origin, position, radius):
     return math.dist(origin, position) <= radius
 
 
+def extract_spell_constants(text):
+    """(NAME, id) for every `SPELL_<NAME> = <id>` literal, in source order.
+
+    Matches the `enum Spells` block a C++ script declares; the same name can appear in several
+    enums, so the caller decides which constants belong to the script.
+    """
+    return [(m.group(1), int(m.group(2))) for m in SPELL_CONST_RE.finditer(text)]
+
+
+def tuning_percent(mismatched, total):
+    """Mismatched spawns as a percent of total spawns (0.0 when the dungeon has none)."""
+    return 100.0 * mismatched / total if total else 0.0
+
+
+def audit_spawns(entry_holiday, difficulty, lo, hi, ctd, bands):
+    """Count non-holiday spawns, and those whose ContentTuning band sits outside [lo, hi].
+
+    `entry_holiday` yields (entry, holiday) for each spawn. Holiday spawns (a game_event_creature
+    guid) are dropped from both counts: one Love is in the Air NPC must not flag a whole dungeon.
+    Returns (total, mismatched, ct_counts, examples-by-entry).
+    """
+    total = mismatched = 0
+    ct_counts = defaultdict(int)
+    examples = {}
+    for entry, holiday in entry_holiday:
+        if holiday:
+            continue
+        total += 1
+        ct_id = ctd.get((entry, difficulty))
+        if not ct_id:
+            continue
+        band = bands.get(ct_id)
+        if band is None:
+            continue
+        if band[0] > hi or band[1] < lo:
+            mismatched += 1
+            ct_counts[ct_id] += 1
+            examples.setdefault(entry, ct_id)
+    return total, mismatched, ct_counts, examples
+
+
 def rank_finders(rows):
     """Nearest caster first; a dungeon with no caster arrives last, ties by dungeon id."""
     return sorted(rows, key=lambda r: (r["nearest_yd"] is None,
@@ -124,8 +177,29 @@ def open_db2():
     }.items()}
 
 
+# The current expansion's level cap (SharedDefines GetMaxLevelForExpansion, Midnight). Used only to
+# resolve a ContentTuning row whose MaxLevel is expansion-relative.
+EXPANSION_MAX = 90
+
+
 def content_tuning_bands(ct_db):
-    return {r.id: (r._value("MinLevel"), r._value("MaxLevel")) for r in ct_db.records}
+    """CT id -> (min, max) level band, with the core's MinLevel/MaxLevel type adjustment.
+
+    A MaxLevelType of MaxLevel (2) or PrevExpansionMaxLevel (3) makes MaxLevel relative to the
+    expansion cap (Core: DB2Stores contentTuningLevels), so its raw 0 means "unbounded", not
+    "level 0". Without this a scaling row's band reads [10..0] and every creature in the dungeon
+    becomes a false mismatch.
+    """
+    out = {}
+    for r in ct_db.records:
+        lo = r._value("MinLevel") + (1 if r._value("MinLevelType") == 1 else 0)
+        hi = r._value("MaxLevel")
+        if r._value("MaxLevelType") in (2, 3):
+            hi = EXPANSION_MAX
+        elif r._value("MaxLevelType") == 1:
+            hi += 1
+        out[r.id] = (lo, hi)
+    return out
 
 
 def spell_tables(db2):
@@ -222,6 +296,74 @@ def _spell_map(cspells_rows, cast_times, misc, prev):
     return out
 
 
+def _trinitycore():
+    if not (TRINITYCORE / "src" / "server").is_dir():
+        die("trinitycore scripts not found at %s" % (TRINITYCORE / SCRIPTS_SUBDIR))
+    return TRINITYCORE
+
+
+def script_spell_map(script_names, cast_times, misc, prev):
+    """script_name -> {"file": source, "spells": {spell: kind}} for its kickable constants.
+
+    One `git grep -l` with every name as a fixed pattern finds the candidate files; each file is
+    read once, its `SPELL_<NAME> = <id>` constants extracted, every name it mentions recorded (a
+    loader and its implementation both mention the name; the loader has no constants). A script
+    with no source, no constants or no kickable spell is absent. `file` names the files that
+    contributed kickable constants.
+    """
+    names = sorted({n for n in script_names if n})
+    if not names:
+        return {}
+    repo = _trinitycore()
+    args = ["git", "-C", str(repo), "grep", "-l", "--fixed-strings"]
+    for name in names:
+        args += ["-e", name]
+    args += ["--", SCRIPTS_SUBDIR]
+    proc = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if proc.returncode not in (0, 1):  # 1 is "no match", not a failure
+        tail = proc.stderr.decode("utf-8", "replace").strip().splitlines()
+        die("git grep for ScriptNames failed: %s" % (tail[-1] if tail else "no output"))
+    files = [ln for ln in proc.stdout.decode("utf-8", "replace").splitlines() if ln]
+    # Longest name first, so a name that is a prefix of another is not mistaken for the shorter one.
+    name_re = re.compile(r"\b(%s)\b" % "|".join(
+        re.escape(n) for n in sorted(names, key=len, reverse=True))) if names else None
+    spells_by_name = defaultdict(dict)
+    files_by_name = defaultdict(list)
+    for rel in files:
+        text = (repo / rel).read_text(encoding="utf-8", errors="replace")
+        consts = extract_spell_constants(text)
+        if not consts or name_re is None:
+            continue
+        matched = {m.group(1) for m in name_re.finditer(text)}
+        for name in matched:
+            hit = False
+            for _sym, sid in consts:
+                m = misc.get(sid)
+                if m is None:
+                    continue
+                kind = kickable_kind(m._value("CastingTimeIndex"), m._value("Attributes2"),
+                                     prev.get(sid, 0), cast_times)
+                if kind:
+                    spells_by_name[name][sid] = kind
+                    hit = True
+            if hit:
+                files_by_name[name].append(rel)
+    return {name: {"file": ", ".join(files_by_name[name]), "spells": spells_by_name[name]}
+            for name in names if spells_by_name[name]}
+
+
+def scripted_map(ctx):
+    """entry -> (script_name, {spell: kind}, source file) for kickable scripted creatures."""
+    out = {}
+    for spawns in ctx["spawns"].values():
+        for s in spawns:
+            name = s[7]
+            info = ctx["script_map"].get(name) if name else None
+            if info and s[0] not in out:
+                out[s[0]] = (name, info["spells"], info["file"])
+    return out
+
+
 def collect(target, need_cast):
     """Build the data both subcommands need. The SQL cache lives in a per-run temp dir."""
     db2 = open_db2()
@@ -241,21 +383,29 @@ def collect(target, need_cast):
         for row in parse_rows(export(target, "ctd", maps, cache_dir)):
             ctd[(int(row["entry"]), int(row["difficulty"]))] = int(row["content_tuning"])
 
-        spell_map, spell_names = {}, {}
+        spell_map, script_map, spell_names = {}, {}, {}
         if need_cast:
             cast_times, misc, prev, spell_names = spell_tables(db2)
             spell_map = _spell_map(parse_rows(export(target, "cspells", maps, cache_dir)),
                                    cast_times, misc, prev)
 
         spawns_by_map = defaultdict(list)
+        script_names = set()
         for row in parse_rows(export(target, "spawns", maps, cache_dir)):
+            script_name = row.get("script_name", "")
+            if script_name:
+                script_names.add(script_name)
             spawns_by_map[int(row["map"])].append(
                 (int(row["entry"]), float(row["x"]), float(row["y"]), float(row["z"]),
-                 row.get("difficulties", ""), row.get("name", "")))
+                 row.get("difficulties", ""), row.get("name", ""),
+                 row.get("guid", ""), script_name, row.get("holiday") == "1"))
+
+        if need_cast:
+            script_map = script_spell_map(script_names, cast_times, misc, prev)
 
         return {"finders": finders, "spawns": spawns_by_map, "ctd": ctd,
                 "bands": content_tuning_bands(db2["ct"]),
-                "spell_map": spell_map, "spell_names": spell_names}
+                "spell_map": spell_map, "script_map": script_map, "spell_names": spell_names}
 
 
 def dungeon_spawns(ctx, finder):
@@ -277,10 +427,11 @@ def spells_of(ctx, entry):
         yield sid, ctx["spell_names"].get(sid, "?"), ctx["spell_map"][entry][sid]
 
 
-def casters_row(ctx, finder, radius):
+def casters_row(ctx, finder, radius, scripted):
     dist, within = nearest_caster(ctx, finder, radius)
     spawns = dungeon_spawns(ctx, finder)
     casters = [s for s in spawns if s[0] in ctx["spell_map"]]
+    scripted_spawns = [s for s in spawns if s[0] in scripted]
     near = dist[0] if dist else None
     nearest = None
     if near:
@@ -289,24 +440,23 @@ def casters_row(ctx, finder, radius):
         nearest = {"entry": entry, "name": name, "spells": spells}
     return {"dungeon": finder["dungeon"], "name": finder["name"], "map": finder["map"],
             "band": "%d-%d" % (finder["lo"], finder["hi"]), "spawns": len(spawns),
-            "casters": len(casters), "caster_pct": round(100 * len(casters) / len(spawns)) if spawns else 0,
+            "casters": len(casters), "scripted": len(scripted_spawns),
+            "caster_pct": round(100 * len(casters) / len(spawns)) if spawns else 0,
             "within_radius": within, "nearest_yd": round(near[0], 1) if near else None,
             "nearest": nearest}
 
 
-def invalid_tuning(ctx, finder):
-    """Entries spawned here whose ContentTuning for this difficulty sits outside the LFG band."""
-    bad = defaultdict(set)
-    for entry, _x, _y, _z, _d, _n in dungeon_spawns(ctx, finder):
-        ct_id = ctx["ctd"].get((entry, finder["difficulty"]))
-        if not ct_id:
-            continue
-        band = ctx["bands"].get(ct_id)
-        if band is None:
-            continue
-        if band[0] > finder["hi"] or band[1] < finder["lo"]:
-            bad[entry].add(ct_id)
-    return bad
+def tuning_summary(ctx, finder):
+    """Spawn counts and mismatched ContentTuning ids for one finder (holiday spawns excluded)."""
+    spawns = dungeon_spawns(ctx, finder)
+    names = {}
+    for s in spawns:
+        names.setdefault(s[0], s[5])
+    total, mismatched, ct_counts, examples = audit_spawns(
+        ((s[0], s[8]) for s in spawns), finder["difficulty"], finder["lo"], finder["hi"],
+        ctx["ctd"], ctx["bands"])
+    return {"total": total, "mismatched": mismatched, "ct_counts": ct_counts,
+            "examples": {e: (names.get(e, "?"), ct) for e, ct in examples.items()}}
 
 
 # ---------------------------------------------------------------------------
@@ -329,19 +479,20 @@ def op_casters(target, radius, levels, dungeon_id, as_json):
     if levels:
         lo, hi = _parse_levels(levels)
         finders = [d for d in finders if d["lo"] <= hi and d["hi"] >= lo]
+    scripted = scripted_map(ctx)
     if dungeon_id is not None:
         finders = [d for d in finders if d["dungeon"] == dungeon_id]
         if not finders:
             die("no finder dungeon %d (is it TypeID 1 with a known entrance?)" % dungeon_id)
         f = finders[0]
-        _print_dungeon_cast(ctx, f, radius, as_json)
+        _print_dungeon_cast(ctx, f, radius, scripted, as_json)
         return
 
-    rows = rank_finders([casters_row(ctx, f, radius) for f in finders if dungeon_spawns(ctx, f)])
+    rows = rank_finders([casters_row(ctx, f, radius, scripted) for f in finders if dungeon_spawns(ctx, f)])
     if as_json:
         print(json.dumps(rows, indent=2, ensure_ascii=False))
         return
-    print("dungeon\tname\tmap\tband\tspawns\tcasters\tcaster%%\tcasters<=%gyd\tnearest_yd\tnearest caster [kickable spells]"
+    print("dungeon\tname\tmap\tband\tspawns\tcasters\tscripted\tcaster%%\tcasters<=%gyd\tnearest_yd\tnearest caster [kickable spells]"
           % radius)
     for r in rows:
         near = "-"
@@ -349,14 +500,44 @@ def op_casters(target, radius, levels, dungeon_id, as_json):
             spells = ", ".join(s["name"] for s in r["nearest"]["spells"])
             near = "%s [%s]" % (r["nearest"]["name"], spells)
         print("\t".join(str(v) for v in (
-            r["dungeon"], r["name"], r["map"], r["band"], r["spawns"], r["casters"], r["caster_pct"],
-            r["within_radius"], r["nearest_yd"] if r["nearest_yd"] is not None else "-", near)))
+            r["dungeon"], r["name"], r["map"], r["band"], r["spawns"], r["casters"], r["scripted"],
+            r["caster_pct"], r["within_radius"], r["nearest_yd"] if r["nearest_yd"] is not None else "-", near)))
 
 
-def _print_dungeon_cast(ctx, finder, radius, as_json):
+def _scripted_creatures(ctx, finder, scripted):
+    """[(source file, [creature])] for the dungeon's scripted kickable casters.
+
+    Not radius-limited: the heuristic classifies the whole dungeon, and a scripted boss often
+    sits far past --radius (Lord Overheat is 123 yd from the Stockade entrance), so a proximity
+    cut would hide exactly the creatures it is meant to surface.
+    """
+    files = {}
+    for entry, _x, _y, _z, _d, name, _g, _s, _h in dungeon_spawns(ctx, finder):
+        info = scripted.get(entry)
+        if not info:
+            continue
+        _script_name, spells, rel = info
+        rec = files.setdefault(rel, {}).setdefault(
+            entry, {"entry": entry, "name": name or "?", "spells": spells, "count": 0})
+        rec["count"] += 1
+    return [(rel, sorted(files[rel].values(), key=lambda c: (-c["count"], c["name"])))
+            for rel in sorted(files)]
+
+
+def _spells_json(spell_map, spell_names):
+    return [{"id": sid, "name": spell_names.get(sid, "?"), "cast": kind}
+            for sid, kind in sorted(spell_map.items())]
+
+
+def _spells_text(spell_map, spell_names):
+    return "; ".join("%d %s %s" % (sid, spell_names.get(sid, "?"), kind)
+                     for sid, kind in sorted(spell_map.items()))
+
+
+def _print_dungeon_cast(ctx, finder, radius, scripted, as_json):
     counts = defaultdict(int)
     names = {}
-    for entry, x, y, z, _d, name in dungeon_spawns(ctx, finder):
+    for entry, x, y, z, _d, name, _g, _s, _h in dungeon_spawns(ctx, finder):
         if entry in ctx["spell_map"] and within_radius(finder["pos"], (x, y, z), radius):
             counts[entry] += 1
             names[entry] = name
@@ -365,37 +546,60 @@ def _print_dungeon_cast(ctx, finder, radius, as_json):
         creatures.append({"entry": entry, "name": names.get(entry, "?"), "count": count,
                           "spells": [{"id": sid, "name": sn, "cast": kind}
                                      for sid, sn, kind in spells_of(ctx, entry)]})
+    scripted_groups = _scripted_creatures(ctx, finder, scripted)
     if as_json:
         print(json.dumps({"dungeon": finder["dungeon"], "name": finder["name"], "map": finder["map"],
-                          "radius": radius, "casters": creatures}, indent=2, ensure_ascii=False))
+                          "radius": radius, "casters": creatures,
+                          "scripted": [{"file": rel, "creatures": [
+                              {"entry": c["entry"], "name": c["name"], "count": c["count"],
+                               "spells": _spells_json(c["spells"], ctx["spell_names"])}
+                              for c in group]} for rel, group in scripted_groups]},
+                         indent=2, ensure_ascii=False))
         return
     total = sum(c["count"] for c in creatures)
-    print("%s (%d): %d kickable casters within %g yd" % (finder["name"], finder["dungeon"], total, radius))
+    print("%s (%d): %d SmartAI kickable casters within %g yd" % (
+        finder["name"], finder["dungeon"], total, radius))
     for c in creatures:
         spells = "; ".join("%d %s %s" % (s["id"], s["name"], s["cast"]) for s in c["spells"])
         print("%3dx %s (%d): %s" % (c["count"], c["name"], c["entry"], spells))
+    for rel, group in scripted_groups:
+        print("C++-scripted (heuristic: spell constants in %s, not proof they are cast)" % rel)
+        for c in group:
+            print("%3dx %s (%d): %s" % (c["count"], c["name"], c["entry"],
+                                        _spells_text(c["spells"], ctx["spell_names"])))
 
 
-def op_tuning(target, as_json):
+def op_tuning(target, min_pct, as_json):
     ctx = collect(target, need_cast=False)
     rows = []
     for f in ctx["finders"]:
         if not dungeon_spawns(ctx, f):
             continue
-        bad = invalid_tuning(ctx, f)
-        if not bad:
+        s = tuning_summary(ctx, f)
+        if not s["mismatched"]:
             continue
+        pct = tuning_percent(s["mismatched"], s["total"])
+        if pct < min_pct:
+            continue
+        top = sorted(s["ct_counts"].items(), key=lambda kv: (-kv[1], kv[0]))[:3]
+        examples = [{"entry": e, "name": n, "content_tuning": ct}
+                    for e, (n, ct) in sorted(s["examples"].items())[:3]]
         rows.append({"dungeon": f["dungeon"], "name": f["name"], "map": f["map"],
                      "band": "%d-%d" % (f["lo"], f["hi"]),
-                     "entries": [{"entry": e, "content_tuning": sorted(cs)} for e, cs in sorted(bad.items())]})
+                     "spawns": s["total"], "mismatched": s["mismatched"], "pct": round(pct, 1),
+                     "top_content_tuning": [{"content_tuning": ct, "spawns": n} for ct, n in top],
+                     "examples": examples})
+    rows.sort(key=lambda r: (-r["pct"], r["dungeon"]))
     if as_json:
         print(json.dumps(rows, indent=2, ensure_ascii=False))
         return
-    print("dungeon\tname\tband\tentries (entry: ContentTuning)")
+    print("dungeon\tname\tband\tmismatched/total\tpct\ttop ContentTuning\texamples")
     for r in rows:
-        entries = ", ".join("%d: %s" % (e["entry"], ",".join(map(str, e["content_tuning"])))
-                            for e in r["entries"])
-        print("%d\t%s\t%s\t%s" % (r["dungeon"], r["name"], r["band"], entries))
+        top = ", ".join("%d x%d" % (t["content_tuning"], t["spawns"]) for t in r["top_content_tuning"])
+        ex = ", ".join("%d %s (CT %d)" % (e["entry"], e["name"], e["content_tuning"])
+                       for e in r["examples"])
+        print("%d\t%s\t%s\t%d/%d\t%.1f%%\t%s\t%s" % (
+            r["dungeon"], r["name"], r["band"], r["mismatched"], r["spawns"], r["pct"], top, ex))
 
 
 def main():
@@ -413,8 +617,9 @@ def main():
 
         \b
         A caster is a SmartAI creature with a smart_scripts CAST action (source_type 0,
-        action_type 11, entryorguid > 0). creature_template_spell alone does NOT cast, and a
-        C++-scripted caster is invisible here - its casts are in the binary, not the DB.
+        action_type 11, entryorguid > 0). creature_template_spell alone does NOT cast. Creatures
+        with a non-empty creature_template.ScriptName are also checked heuristically: the script
+        source's SPELL_<NAME> constants are run through the same kickable test.
         """
 
     @cli.command()
@@ -433,10 +638,16 @@ def main():
     @cli.command()
     @click.option("--target", default="live", show_default=True,
                   help="observe target: a slice name or 'live'")
+    @click.option("--min-percent", "min_pct", type=click.IntRange(0, 100), default=50, show_default=True,
+                  help="show only dungeons with at least this percent of spawns mismatched")
     @click.option("--json", "as_json", is_flag=True, help="emit JSON")
-    def tuning(target, as_json):
-        """Finders whose spawned creatures are tuned outside the dungeon's LFG band."""
-        op_tuning(target, as_json)
+    def tuning(target, min_pct, as_json):
+        """Rank finders by the share of spawned creatures tuned outside the dungeon's LFG band.
+
+        Holiday spawns (game_event_creature) are excluded and each SPAWN counts, so one stray
+        event NPC cannot flag a whole dungeon. Rows are sorted by mismatched/total percent.
+        """
+        op_tuning(target, min_pct, as_json)
 
     try:
         cli()

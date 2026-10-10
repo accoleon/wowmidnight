@@ -79,5 +79,64 @@ class RadiusTest(unittest.TestCase):
         self.assertFalse(ds.within_radius((0.0, 0.0, 0.0), (3.0, 4.0, 0.0), 4.9))
 
 
+class SpellConstantsTest(unittest.TestCase):
+    def test_extracts_each_assignment_in_source_order(self):
+        text = ("enum Spells\n{\n"
+                "    SPELL_FIREBALL      = 12466, // starts 1-2 secs from pull\n"
+                "    SPELL_OVERHEAT      = 86633,\n"
+                "    SPELL_RAIN_OF_FIRE  = 86636\n"
+                "};\n")
+        self.assertEqual(ds.extract_spell_constants(text),
+                         [("FIREBALL", 12466), ("OVERHEAT", 86633), ("RAIN_OF_FIRE", 86636)])
+
+    def test_ignores_declarations_without_an_assignment(self):
+        text = "SPELL_X;\n#define SPELL_Y 5\nDoCast(SPELL_Z);\nSPELL_BARE = SPELL_X;\n"
+        self.assertEqual(ds.extract_spell_constants(text), [])
+
+    def test_empty_text(self):
+        self.assertEqual(ds.extract_spell_constants(""), [])
+
+
+class TuningPercentTest(unittest.TestCase):
+    def test_fraction_of_total(self):
+        self.assertAlmostEqual(ds.tuning_percent(1, 3), 100.0 / 3)
+
+    def test_zero_total_is_zero_not_a_division_error(self):
+        self.assertEqual(ds.tuning_percent(0, 0), 0.0)
+
+    def test_all_mismatched_is_one_hundred(self):
+        self.assertEqual(ds.tuning_percent(7, 7), 100.0)
+
+
+class AuditSpawnsTest(unittest.TestCase):
+    # (entry, difficulty) -> ContentTuningID; 1199 is a fixed level-35 band outside the 7-30 finder.
+    CTD = {(10, 1): 1199, (20, 1): 1199, (30, 1): 202}
+    BANDS = {1199: (35, 35), 202: (7, 30)}
+
+    def test_holiday_spawn_excluded_from_both_counts(self):
+        total, mism, cts, examples = ds.audit_spawns(
+            [(10, False), (20, True), (30, False)], 1, 7, 30, self.CTD, self.BANDS)
+        self.assertEqual(total, 2)
+        self.assertEqual(mism, 1)
+        self.assertEqual(dict(cts), {1199: 1})
+        self.assertEqual(examples, {10: 1199})
+
+    def test_every_spawn_counts_not_each_entry_once(self):
+        total, mism, cts, _examples = ds.audit_spawns(
+            [(10, False)] * 3, 1, 7, 30, self.CTD, self.BANDS)
+        self.assertEqual((total, mism), (3, 3))
+        self.assertEqual(dict(cts), {1199: 3})
+
+    def test_untuned_spawn_counts_in_the_denominator_only(self):
+        total, mism, _cts, _examples = ds.audit_spawns(
+            [(99, False)], 1, 7, 30, self.CTD, self.BANDS)
+        self.assertEqual((total, mism), (1, 0))
+
+    def test_in_band_spawn_is_not_mismatched(self):
+        total, mism, _cts, _examples = ds.audit_spawns(
+            [(30, False)], 1, 7, 30, self.CTD, self.BANDS)
+        self.assertEqual((total, mism), (1, 0))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
