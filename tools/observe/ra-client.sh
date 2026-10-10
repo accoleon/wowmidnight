@@ -7,7 +7,8 @@
 # /dev/tcp redirection (the image is `trinitycore/circle-ci:debian-13-runner`, Debian's bash). No
 # nc/socat/python is assumed.
 #
-# Environment (observe passes them through `docker exec -e`, so the password is never in an argv):
+# Variables (observe prepends them as shell assignments to this script on the exec's stdin pipe, so
+# the password is in neither the docker argv nor the container environment):
 #   WOW_RA_HOST   host to reach (default 127.0.0.1; the container-local RA listener)
 #   WOW_RA_PORT   the worldserver's Ra.Port
 #   WOW_RA_USER   an account with SecurityLevel >= Ra.MinLevel and RealmID -1
