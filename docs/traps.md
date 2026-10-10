@@ -130,7 +130,8 @@ old `^D`/detach-keys workaround is recorded as the shape that still halted a sli
   a reader walking a node container during a rebalance faults before any version check. The rule: per-bot state
   lives on the bot's own `BotAI` (one thread, no lock); a read-mostly cache is built at `Load()` or behind a
   `std::shared_mutex`; only truly cross-bot state (interrupt claims) takes a narrow mutex. Item 435's global
-  `recursive_mutex` in `BotRotationMgr` is the stopgap, not the pattern.
+  `recursive_mutex` in `BotRotationMgr` is the stopgap, not the pattern. Guarded since item 437: `tools/bot-race-guard/bot-race-guard` (in `./check.sh`) fails on a singleton container written
+  outside `Load*`/`Initialize*`/the constructor with no lock in scope; known debt is listed, reasoned, in `tools/bot-race-guard/allowlist.txt`.
 
 ## Measuring the bot's rotation from a live run
 
