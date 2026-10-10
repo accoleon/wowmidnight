@@ -15,10 +15,12 @@ import type { HookAPI } from "@oh-my-pi/pi-coding-agent/extensibility/hooks";
  * The threshold is deliberately *far* outside any live slice's lifetime: a `wow_slice` agent is hard
  * capped at 50 minutes (`task.maxRuntimeMs`), so a stack older than 2 h is by definition not a run in
  * flight. `stack.sh rm --stale` adds the second guard on top - a stack with bots online is reported
- * and kept, never destroyed - so the two together cannot kill work in progress.
+ * and kept, never destroyed, and a held stack (roadmap item 430) is skipped too, because the
+ * orchestrator owns that reap - so the two together cannot kill work in progress.
  *
- * It fails open and quiet: it speaks only when it actually reaped something, because a reaper that
- * blocks a session start, or that reports every time it does nothing, is worse than the leftovers.
+ * It fails open and quiet: it speaks only when the sweep actually reaped something or left a held
+ * stack awaiting review, because a reaper that blocks a session start, or that reports every time it
+ * does nothing, is worse than the leftovers.
  * The sweep is therefore detached (a `session_start` handler that awaited it could stall a session
  * for the full `TIMEOUT_MS`): the start returns at once and the report is delivered, from the
  * background, only if and when the sweep actually reaped something.
@@ -59,7 +61,11 @@ function sweepDetached(cwd: string, pi: HookAPI): void {
       const out = chunks.join("").trim();
       if (out.length === 0) return;
       const reaped = /reaped\s+(\d+)/.exec(out);
-      if (reaped === null || reaped[1] === "0") return;
+      const held = /held\s+(\d+)/.exec(out);
+      const reapedCount = reaped === null ? 0 : Number(reaped[1]);
+      const heldCount = held === null ? 0 : Number(held[1]);
+      // A held stack was skipped and awaits review (roadmap item 430): surface it too.
+      if (reapedCount === 0 && heldCount === 0) return;
       pi.logger?.info?.(`stack-reaper: ${out.replace(/\n+/g, " | ")}`);
       // Idle delivery appends without starting a turn; `display` renders it straight away.
       pi.sendMessage({ customType: "stack-reaper", content: out, display: true });

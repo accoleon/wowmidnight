@@ -5,7 +5,8 @@
 # `claude-sessionstart.sh` (a sweep can take minutes; a session start must not wait for it); the
 # NEXT session start shows the report. The omp hooks `stack-reaper.ts` / `slice-hygiene.ts` are the
 # same two steps for that harness, and their headers are the rationale (2 h = far past the 50-min
-# slice cap; `stack.sh rm --stale` keeps any stack with bots online).
+# slice cap; `stack.sh rm --stale` keeps any stack with bots online and skips a held one, reported
+# as pending review).
 #
 #   tools/hooks/session-sweep.sh          sweep and write the report
 #   WOW_STATE_DIR=<dir>                   where the report lives (default ~/.cache/wowmidnight)
@@ -25,6 +26,12 @@ report=()
 reaped=$(timeout -s KILL 180 ./stack.sh rm --stale 2 2>&1 || true)
 if [[ "$reaped" =~ reaped[[:space:]]+([1-9][0-9]*) ]]; then
   report+=("stack-reaper: ${reaped//$'\n'/ | }")
+fi
+# A held stack is the agent's hand-back awaiting review (roadmap item 430): the sweep left it alone,
+# so surface it instead of letting it read as "nothing happened".
+held=$(printf '%s' "$reaped" | grep -F 'held (awaiting review' | sed 's/^ *//' || true)
+if [ -n "$held" ]; then
+  report+=("stack-held: awaiting review (./stack.sh release <name> drops a hold):" "$held")
 fi
 
 hygiene=$(timeout -s KILL 120 ./framework/work.sh hygiene 2>&1 || true)

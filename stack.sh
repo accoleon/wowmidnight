@@ -66,6 +66,12 @@
 #                                          running worldserver is not its tree's HEAD - the seeded
 #                                          host build; trap slice-stale-seeded-build)
 #   ./stack.sh rev <name>                  the running worldserver's revision vs the tree's HEAD
+#   ./stack.sh hold  <name> [reason]       mark the stack 'awaiting review' (writes the timestamp +
+#                                          reason into <dir>/.hold): `rm --stale`, the session
+#                                          sweeps and `new`'s pre-sweep skip it and report it as
+#                                          held until the orchestrator reaps it with `rm <name>`
+#                                          or ./stack.sh release <name> drops the hold
+#   ./stack.sh release <name>              drop the hold (does not reap - the stack stays up)
 #   ./stack.sh rm    <name> [--keep-branch] [--keep-db] [--drop-branch] [--force]   tear down cleanly
 #                                          (an un-integrated branch is KEPT by default - the slice's
 #                                          work is the point; --drop-branch deletes it, losing it)
@@ -76,7 +82,8 @@
 #   ./stack.sh rm --stale <hours>          every stack whose `new` stamp is older than <hours> -
 #                                          what an agent the 50-minute cap killed leaves behind;
 #                                          a stack with bots online is reported and kept, and so is
-#                                          one whose worktree has uncommitted changes
+#                                          one whose worktree has uncommitted changes, and so is a
+#                                          held one (held (awaiting review); see `hold`)
 #   ./stack.sh rm -- <name>                a name beginning with '-'. Option parsing would read it
 #                                          as a flag, so `--` ends it and the rest is the name - the
 #                                          same form works for every command that takes a name.
@@ -109,7 +116,9 @@
 #   ./dev-loop.sh --stack slice-x          # build the slice's tree, deploy, restart
 #   ./stack.sh console slice-x             # drive it (printf 'bots list\n' | ...)
 #   ./stack.sh logs slice-x                # watch behaviour
-#   ./stack.sh rm slice-x                  # containers, datadir, worktree, branch
+#   ./stack.sh hold slice-x "item N: one line"   # hand back: stop + await the orchestrator's review
+#   ./stack.sh down slice-x                # stop containers without destroying the stack
+#   ./stack.sh rm slice-x                  # the orchestrator's reap, after review
 #
 set -euo pipefail
 
@@ -850,24 +859,25 @@ cmd_list() {
     # says whether a stack is somebody's running work or a leftover. 32% of the slices created on
     # 2026-09-29..10-01 were never reaped (37 of 117; 6 of them by agents the 50-minute cap killed),
     # and a leftover keeps 3 containers, its datadir and its builder alive.
-    local stale_hours="${STALE_HOURS:-6}" stale=()
-    printf '%-18s %-28s %-10s %-5s %-7s %s\n' SLICE BRANCH STATE BOTS AGE CLIENT
+    local stale_hours="${STALE_HOURS:-6}" stale=() held_stacks=()
+    printf '%-18s %-28s %-10s %-5s %-7s %-10s %s\n' SLICE BRANCH STATE BOTS AGE CLIENT HOLD
     for d in "${dirs[@]}"; do
         local n; n="$(basename "$d")"
         [ -f "$d/.env" ] || continue
-        local br state bots client created cs age
+        local br state bots client created cs age hold="-"
         br="$(git -C "$d/tree" rev-parse --abbrev-ref HEAD 2>/dev/null || echo -)"
         state="$(docker inspect -f '{{.State.Status}}' "wow-$n-worldserver" 2>/dev/null || echo stopped)"
         bots="$(online_bots "wow-$n-db" 2>/dev/null || echo -)"
         client="$(docker inspect -f '{{.State.Status}}' "wow-$n-client" 2>/dev/null || echo -)"
+        is_held "$n" && { hold="held"; held_stacks+=("$n"); }
         created="$(sed -n 's/.* at \([0-9T:+-]*\)\.$/\1/p' "$d/README.md" 2>/dev/null | tail -1)"
         age="-"
         if [ -n "$created" ] && cs="$(date -d "$created" +%s 2>/dev/null)"; then
             local age_h=$(( ( $(date +%s) - cs ) / 3600 ))
             age="${age_h}h"
-            [ "$age_h" -ge "$stale_hours" ] && stale+=("$n")
+            [ "$age_h" -ge "$stale_hours" ] && [ "$hold" = "-" ] && stale+=("$n")
         fi
-        printf '%-18s %-28s %-10s %-5s %-7s %s\n' "$n" "$br" "$state" "$bots" "$age" "$client"
+        printf '%-18s %-28s %-10s %-5s %-7s %-10s %s\n' "$n" "$br" "$state" "$bots" "$age" "$client" "$hold"
     done
     if [ -d "$DB_TEMPLATE/mysql" ]; then
         # The capture date is the one datum that says whether this template still describes the
@@ -899,6 +909,15 @@ cmd_list() {
     if [ "${#stale[@]}" -gt 0 ]; then
         info "older than ${stale_hours}h (yours? a reaped stack frees its containers, datadir and builder): ${stale[*]}"
         info "  reap them all: ./stack.sh rm --stale $stale_hours     (any one: ./stack.sh rm <name>)"
+    fi
+
+    # Held stacks are the hand-back awaiting the orchestrator's review (roadmap item 430): the sweeps
+    # skip them, so say which they are and both ways out.
+    if [ "${#held_stacks[@]}" -gt 0 ]; then
+        local h
+        for h in "${held_stacks[@]}"; do
+            info "held (awaiting review): $h - $(hold_reason "$h")   (release: ./stack.sh release $h, reap: ./stack.sh rm $h)"
+        done
     fi
 
     # A stack skeleton nobody owns is still consuming disk and possibly running containers; say so,
@@ -1161,16 +1180,23 @@ worktree_dirty() { # worktree_dirty <stack-dir>
 }
 
 # ---------------------------------------------------------------------------
+# The hold marker (roadmap item 430): `hold <name> [reason]` writes <dir>/.hold so the sweeps leave
+# the stack for the orchestrator to review. `release` drops the marker; an explicit `rm <name>` reaps
+# the stack and the marker with it.
+is_held()     { [ -f "$(stack_dir "$1")/.hold" ]; }
+hold_reason() { sed -n '2p' "$(stack_dir "$1")/.hold" 2>/dev/null; }
+
 # reap_stale_stacks <hours> [keep_branch] [keep_db] - the left-over sweep, shared by `rm --stale`
 # and `new` (which calls it before creating, so a stack leaked inside the session is gone before the
 # next slice needs the host). `new` writes the creation time into the stack's README, so this is the
 # same datum `list` prints. A stack with bots online is somebody's live run (the 50-minute agent cap
-# bounds how long that can be) - it is reported and skipped, never destroyed.
+# bounds how long that can be) - it is reported and skipped, never destroyed; a held stack is the
+# orchestrator's to review - skipped too (roadmap item 430).
 reap_stale_stacks() {
     local stale_h="$1"
     case "$stale_h" in ''|*[!0-9]*) die "stale sweep takes whole hours (got '$stale_h')" ;; esac
     shopt -s nullglob; local sdirs=("$ACTIVE"/*/); shopt -u nullglob
-    local d n created cs age_h reaped=0 kept=0 online
+    local d n created cs age_h reaped=0 kept=0 held=0 online
     for d in "${sdirs[@]}"; do
         n="$(basename "$d")"
         case "$n" in db-template|client-template|*-logs-[0-9]*) continue ;; esac
@@ -1180,6 +1206,10 @@ reap_stale_stacks() {
         cs="$(date -d "$created" +%s 2>/dev/null)" || continue
         age_h=$(( ( $(date +%s) - cs ) / 3600 ))
         [ "$age_h" -lt "$stale_h" ] && continue
+        if is_held "$n"; then
+            info "keeping '$n' held (awaiting review, ${age_h}h old): $(hold_reason "$n") - ./stack.sh release $n, or ./stack.sh rm $n to reap"
+            held=$(( held + 1 )); continue
+        fi
         online="$(online_bots "wow-$n-db" 2>/dev/null || echo 0)"
         if [ "${online:-0}" != "0" ]; then
             info "keeping '$n' (${age_h}h old, but $online bot(s) online) - ./stack.sh rm $n when the run is over"
@@ -1197,8 +1227,33 @@ reap_stale_stacks() {
         cmd_rm "${sargs[@]}"
         reaped=$(( reaped + 1 ))
     done
-    [ "$reaped" = 0 ] && [ "$kept" = 0 ] && return 0
-    info "stale sweep (${stale_h}h): reaped $reaped, kept $kept"
+    [ "$reaped" = 0 ] && [ "$kept" = 0 ] && [ "$held" = 0 ] && return 0
+    info "stale sweep (${stale_h}h): reaped $reaped, kept $kept, held $held"
+}
+
+# `hold`/`release` - the hand-back marker (roadmap item 430). A slice agent commits, runs
+# `./stack.sh hold <slice> "item N: <one line>"` and `./stack.sh down <slice>`, and leaves the stack
+# for the orchestrator, who reviews and reaps it with `./stack.sh rm <slice>`. The sweeps
+# (`rm --stale`, `new`'s pre-sweep, session-sweep.sh, the omp stack-reaper) skip a held stack.
+cmd_hold() {
+    local name="$1"; shift
+    local reason="${*:-awaiting orchestrator review}"
+    require_stack "$name"
+    local dir; dir="$(stack_dir "$name")"
+    { date -Is; printf '%s\n' "$reason"; } > "$dir/.hold"
+    info "held '$name' (awaiting review): $reason"
+    info "the sweeps skip it; ./stack.sh release $name drops the hold, ./stack.sh rm $name reaps it"
+}
+
+cmd_release() {
+    local name="$1"; require_stack "$name"
+    local dir; dir="$(stack_dir "$name")"
+    if [ -f "$dir/.hold" ]; then
+        rm -f "$dir/.hold"
+        info "released '$name' - the sweeps will reap it again once it is stale (or ./stack.sh rm $name)"
+    else
+        info "'$name' was not held"
+    fi
 }
 
 # ---------------------------------------------------------------------------
@@ -1343,6 +1398,8 @@ case "${1:-}" in
     up)       shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_up "${1:?usage: stack.sh up <name>}" ;;
     down)     shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_down "${1:?usage: stack.sh down <name>}" ;;
     rev)      shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_rev "${1:?usage: stack.sh rev <name>}" ;;
+    hold)     shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_hold "${1:?usage: stack.sh hold <name> [reason]}" "${@:2}" ;;
+    release)  shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_release "${1:?usage: stack.sh release <name>}" ;;
     client)   shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_client "$@" ;;
     rm)       shift; cmd_rm "$@" ;;
     ""|-h|--help|help) usage ;;

@@ -74,11 +74,14 @@ fix, then re-run the same command to prove the change.
    - Client data questions (items, spells, quest starts): `dev-tools/wowdb2/bin/wowdb2`, not a new reader.
 3. Commit inside the worktree - the slice's work is the deliverable:
    `git -C stacks/active/<slice>/tree add -A && git -C stacks/active/<slice>/tree commit -m "<why>"`
-4. Tear down with `./stack.sh rm <slice>` **unless the task says to keep the stack**, and do
-   it before your last turn: the runtime cap is a hard kill, and a killed agent leaves its containers,
-   its datadir and its builder running for whoever comes next. **No log archive is kept, so the commit
-   in step 3 is the only record** - write the evidence you want to survive into the commit (or the
-   roadmap item) *before* reaping.
+4. Hand the stack back when the work is done: commit first (step 3), then
+   `./stack.sh hold <slice> "item N: <one line>"` and `./stack.sh down <slice>` - the hold stops the
+   session sweeps reaping it while the orchestrator reviews. Run `./stack.sh rm <slice>` yourself
+   **only when the brief says "reap when done"**; otherwise the orchestrator reaps it after review.
+   Do this before your last turn: the runtime cap is a hard kill, and a killed agent leaves its
+   containers, its datadir and its builder running for whoever comes next. **No log archive is kept,
+   so the commit in step 3 is the only record** - write the evidence you want to survive into the
+   commit (or the roadmap item) *before* handing back.
 </loop>
 
 <evidence>
@@ -107,7 +110,7 @@ fix, then re-run the same command to prove the change.
   ## Summary
   What was done or found in the slice (2-4 sentences).
   ## Slice
-  The slice stack name and its final state (up, or torn down).
+  The slice stack name and its final state (up, held/stopped awaiting review, or torn down).
   ## Branch
   The slice branch and the commit sha in the worktree (empty when nothing was committed).
   ## Changes

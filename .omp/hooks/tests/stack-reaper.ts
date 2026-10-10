@@ -12,8 +12,9 @@ import hook from "../pre/stack-reaper.ts";
  *     bun run .omp/hooks/tests/stack-reaper.ts
  *
  * The hook is driven against a throwaway fixture root, because every rule it has is about that root:
- * the `stack.sh` guard (it must stay inert outside this repository), the report filter (it speaks only
- * when `stack.sh rm --stale` said `reaped N`, N > 0) and the detach (it must NOT await the sweep).
+ * the `stack.sh` guard (it must stay inert outside this repository), the report filter (it speaks when
+ * `stack.sh rm --stale` said `reaped N` with N > 0, or left a held stack, `held N` with N > 0) and the
+ * detach (it must NOT await the sweep).
  *
  * The fixture `stack.sh` sleeps before printing, which is what makes the detach observable: an
  * implementation that awaited the sweep would already hold the report when the handler returns, so
@@ -61,13 +62,17 @@ const waitFor = async (cond: () => boolean, ms = 5000) => {
   return cond();
 };
 
-/** A root holding a fake `stack.sh` that sleeps, prints `reaped N`, then marks itself done. */
-const fixture = (name: string, reaped: number) => {
+/** A root holding a fake `stack.sh` that sleeps, prints a sweep summary, then marks itself done. */
+const fixture = (name: string, reaped: number, held = 0) => {
   const dir = join(FIXTURES, name);
   mkdirSync(dir, { recursive: true });
+  const heldLine =
+    held > 0
+      ? `echo "keeping 'heldslice' held (awaiting review, 5h old): item N - release/rm"\n`
+      : "";
   writeFileSync(
     join(dir, "stack.sh"),
-    `#!/usr/bin/env bash\nsleep 0.3\necho "reaped ${reaped}"\ntouch .sweep-done\n`,
+    `#!/usr/bin/env bash\nsleep 0.3\n${heldLine}echo "stale sweep (2h): reaped ${reaped}, kept 0, held ${held}"\ntouch .sweep-done\n`,
   );
   chmodSync(join(dir, "stack.sh"), 0o755);
   return dir;
@@ -112,10 +117,24 @@ try {
       console.log("ok   reaped 2 -> exactly one displayed stack-reaper message");
     else bad("reaped 2 -> exactly one displayed stack-reaper message", JSON.stringify(messages));
   } else bad("reaped 2 -> exactly one displayed stack-reaper message", "no message within 5s");
+
+  // ---- 4. a held stack is skipped by the sweep, but reported as pending review (roadmap 430) -----
+  const heldRoot = fixture("held-one", 0, 1);
+  process.chdir(heldRoot);
+  messages.length = 0;
+  handler();
+  if (!(await waitFor(() => existsSync(join(heldRoot, ".sweep-done"))))) {
+    bad("held 1 -> pending-review message", "the fixture sweep never finished");
+  } else if (await waitFor(() => messages.length > 0)) {
+    const [m] = messages;
+    if (messages.length === 1 && m?.customType === "stack-reaper" && /held 1/.test(m?.content ?? "") && m?.display === true)
+      console.log("ok   held 1 -> exactly one displayed pending-review message");
+    else bad("held 1 -> exactly one displayed pending-review message", JSON.stringify(messages));
+  } else bad("held 1 -> exactly one displayed pending-review message", "no message within 5s");
 } finally {
   process.chdir(REPO);
   rmSync(FIXTURES, { recursive: true, force: true });
 }
 
-console.log(failures === 0 ? "OK stack-reaper: 3 cases" : `FAIL stack-reaper: ${failures} case(s) failed`);
+console.log(failures === 0 ? "OK stack-reaper: 4 cases" : `FAIL stack-reaper: ${failures} case(s) failed`);
 process.exit(failures === 0 ? 0 : 1);

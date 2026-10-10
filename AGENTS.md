@@ -71,7 +71,10 @@ live mysqld once; `docs/traps.md`). Relocation: `tools/stack/runtime-relocate.sh
    (`next` allocates, `check` validates; `--help` for the rest; the promote guard runs `check --json`).
 3. **Slice ownership.** A slice owns `stacks/active/<slice>/` only; it never writes the live
    `configs/*.conf`, the live `trinitycore/` tree, or root-repo `tools/**`, `dev-tools/**`, `.omp/**`.
-   Commit **before** `stack.sh rm` - the reap deletes the worktree and keeps no log archive.
+   It **commits before anything is torn down** and hands the stack back with
+   `./stack.sh hold <slice> "item N: <one line>"` + `./stack.sh down <slice>`; the orchestrator
+   reviews and reaps it with `./stack.sh rm <slice>`. A slice runs `./stack.sh rm` itself **only**
+   when its brief says "reap when done" - the reap deletes the worktree and keeps no log archive.
    Inside its worktree an evidence set is **TREE-relative** (`docs/evidence/<set>/`, not
    `trinitycore/docs/...`); a raw `*.log`/`*.png` goes to `stacks/evidence-archive-<date>/` with a
    `RAW-WINDOWS.md` row, never in the tree; no landing adds a top-level tree entry (traps
@@ -110,9 +113,11 @@ cat it). Full set (build/deploy, DB, bot state, the quest-defect ledger, GM cons
   worktree, build, run, commit and teardown. Keep the default `low` thinking; `--thinking high` only for a
   debugging brief. The main session may *inspect* a slice (`./stack.sh logs`,
   `tools/observe/observe <slice> logs|console|db`) but never stands one up, builds it or tears it down.
-  Reap it when the task ends: `./stack.sh list` flags stale stacks, `./stack.sh rm --stale <hours>` sweeps
-  them (bots online = kept); the session-start hook (2 h) and `stack.sh new` (3 h) sweep too. Leftovers
-  each hold a datadir and three containers.
+  The slice **holds** its stack (`./stack.sh hold <slice> "item N: <one line>"` + `down`) and hands
+  it back; the orchestrator reviews, then reaps with `./stack.sh rm <slice>`. `./stack.sh list` shows a
+  hold and flags stale stacks, `./stack.sh rm --stale <hours>` sweeps them (bots online = kept, held =
+  skipped); the session-start hook (2 h) and `stack.sh new` (3 h) sweep too. Leftovers each hold a
+  datadir and three containers.
 - **Root-repo tooling is not slice work** (`tools/**`, `dev-tools/**`, `docs/**`, `.omp/**`) — the main
   session owns it, and a slice cannot write it.
 - **A tooling landing is not done until the roadmap says so** (user, 2026-10-09: otherwise the roadmap

@@ -143,20 +143,27 @@ slice worktrees  ──framework/work.sh integrate──▶  bots  ──framewo
 ./stack.sh logs slice-foo           # tail stacks/active/slice-foo/logs/worldserver/Server.log
 ./stack.sh db slice-foo "SELECT ..." # mysql inside the stack
 ./stack.sh bots slice-foo           # online bots + their route cursors
+./stack.sh hold slice-foo "item N: <one line>"   # hand back: mark 'awaiting review' (stops the
+                                    # session sweeps reaping it; ./stack.sh release slice-foo drops it)
+./stack.sh down slice-foo           # stop the containers without destroying the stack
 ./stack.sh rm slice-foo             # tear down: containers, datadir, worktree; branch kept
-                                    # unless it is already an ancestor of bots (or `--drop-branch`)
+                                    # unless it is already an ancestor of bots (or `--drop-branch`).
+                                    # The orchestrator's reap; a slice runs it only on "reap when done"
 ./stack.sh rm --stale 6             # every stack whose `new` stamp is older than 6 h - the leftovers
-                                    # a 50-minute agent cap leaves; one with bots online is kept
+                                    # a 50-minute agent cap leaves; one with bots online or held is kept
 ```
 
 `new` also **sweeps before it creates**: stacks older than `STACK_STALE_HOURS` (3) are reaped first
-(same bots-online guard; `--no-sweep` opts out), so a stack leaked *inside* a session - the case the
-session-start reaper cannot see - is gone before the next slice needs the host.
+(same bots-online and hold guards; `--no-sweep` opts out), so a stack leaked *inside* a session - the
+case the session-start reaper cannot see - is gone before the next slice needs the host.
 
-`./stack.sh list` prints each stack's **age** (the `new` stamp in its README), flags the ones older than
-`STALE_HOURS` (6 by default) and names any orphaned `wow-<slice>-builder`, so a leftover is visible
-instead of silently holding a datadir, three containers and a builder - **32% of the slices created on
-2026-09-29..10-01 were never reaped** (37 of 117, six of them by agents the 50-minute cap killed).
+`./stack.sh list` prints each stack's **age** (the `new` stamp in its README), a **HOLD** column, flags
+the ones older than `STALE_HOURS` (6 by default) and names any orphaned `wow-<slice>-builder`, so a
+leftover is visible instead of silently holding a datadir, three containers and a builder - **32% of the
+slices created on 2026-09-29..10-01 were never reaped** (37 of 117, six of them by agents the
+50-minute cap killed). A **held** stack (`.hold` marker, written by `./stack.sh hold`) is listed as
+`held (awaiting review)` with its reason: the sweeps skip it, and only the orchestrator's
+`./stack.sh rm <name>` reaps it - `./stack.sh release <name>` drops the hold without reaping.
 
 `new` closes with the two lines a caller actually needs (`stack '<name>' is up - containers: …` and
 `next : edit <dir>/tree, …`) instead of a full `status` probe, and it checks the compiled guides before
@@ -207,8 +214,11 @@ under a second).
 4. **Verify, then record the evidence** in the roadmap item the way the live-stack work does
    (verbatim log lines + the exact command).
 5. **Commit in the worktree** (`git -C stacks/active/slice-<task>/tree add -A && git -C ... commit`) so the
-   slice exists as a branch, then **tear down**: `./stack.sh rm slice-<task>`. The branch survives
-   (it is not yet an ancestor of `bots`) and the datadir/worktree/containers are gone.
+   slice exists as a branch, then **hand the stack back**: `./stack.sh hold slice-<task> "item N: <one line>"`
+   and `./stack.sh down slice-<task>`. The hold marks it `awaiting review` and stops the session sweeps
+   reaping it; the orchestrator reviews, then reaps with `./stack.sh rm slice-<task>`. Run `rm` yourself
+   **only when the brief says "reap when done"**. The branch survives (it is not yet an ancestor of
+   `bots`) and the datadir/worktree/containers are gone on the reap.
 6. **Integration is serial** and belongs to one owner: `framework/work.sh integrate` replays every
    **Re-integrating a slice whose commit was already replayed cannot succeed, and looped
    forever if you keep retrying.** `integrate` replays every commit of the branch that is not an
