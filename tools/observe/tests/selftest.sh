@@ -7,7 +7,7 @@
 # the point of the cancellation cases is that the pty child (script runs the attach in its OWN
 # session) dies too.
 #
-#   console        -> `docker attach --detach-keys=ctrl-] wow-<slice>-worldserver` / live ->
+#   console        -> `docker attach --sig-proxy=false --detach-keys=ctrl-] wow-<slice>-worldserver` / live ->
 #                     `wowmidnight-worldserver` (never a closed stdin / ^D; item 431)
 #   --max-lines    -> caps cleaned stdout, `observe: truncated (N lines omitted)` on stderr, exit 0
 #   --max-bytes    -> same for bytes
@@ -88,12 +88,12 @@ run obs live console --wait 3 'hello'
 exit_is "live console exits 0" 0 "$RC"
 contains "live console answers" "ANSWER: pong" "$OUT"
 absent "live console drops the echoed line" "hello" "$OUT"
-contains "live maps to wowmidnight-worldserver" "ARGS:attach --detach-keys=ctrl-] wowmidnight-worldserver" "$(cat "$DOCKER_LOG")"
+contains "live maps to wowmidnight-worldserver" "ARGS:attach --sig-proxy=false --detach-keys=ctrl-] wowmidnight-worldserver" "$(cat "$DOCKER_LOG")"
 
 : >"$DOCKER_LOG"
 run obs testslice console --wait 3 'hello'
 exit_is "slice console exits 0" 0 "$RC"
-contains "slice maps to wow-testslice-worldserver" "ARGS:attach --detach-keys=ctrl-] wow-testslice-worldserver" "$(cat "$DOCKER_LOG")"
+contains "slice maps to wow-testslice-worldserver" "ARGS:attach --sig-proxy=false --detach-keys=ctrl-] wow-testslice-worldserver" "$(cat "$DOCKER_LOG")"
 
 # ------------------------------------------------------------------ --max-lines
 fake_docker <<'FAKE'

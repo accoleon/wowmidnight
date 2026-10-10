@@ -317,7 +317,7 @@ def op_console(prefix, line, wait, max_bytes, max_lines):
             # and then execs `script`, so proc.pid stays the session/group leader. The attach's
             # detach keys are explicit so a user's ~/.docker/config.json cannot change them.
             cmd = local["setsid"]["script", "-qec",
-                        f"docker attach --detach-keys={_DETACH_KEYS} {prefix}-worldserver", "/dev/null"]
+                        f"docker attach --sig-proxy=false --detach-keys={_DETACH_KEYS} {prefix}-worldserver", "/dev/null"]
             proc = cmd.popen(stdin=subprocess.PIPE, stdout=f, stderr=subprocess.STDOUT)
         _pipe_write(proc, line.encode("utf-8", "surrogateescape") + b"\n")
         prev, idle, t0 = -1, 0, int(time.time())

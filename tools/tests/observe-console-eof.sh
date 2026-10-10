@@ -91,7 +91,7 @@ run_case() { # target expected-container line
     run obs "$target" console --wait 6 "$line"
     exit_is "$target console exits 0" 0 "$RC"
     contains "$target answer is printed" "ANSWER: pong" "$OUT"
-    contains "$target maps to $container" "ARGS:attach --detach-keys=ctrl-] $container" "$(cat "$DOCKER_LOG")"
+    contains "$target maps to $container" "ARGS:attach --sig-proxy=false --detach-keys=ctrl-] $container" "$(cat "$DOCKER_LOG")"
     contains "$target wrote the command line" "$line" "$(cat "$DOCKER_STDIN" 2>/dev/null)"
     if byte_present "$DOCKER_STDIN" 1d; then
         printf 'PASS  %s detached with docker detach keys (0x1d)\n' "$target"
