@@ -121,6 +121,16 @@ old `^D`/detach-keys workaround is recorded as the shape that still halted a sli
   (The Stockade, LFG id 12) answers `Only 0/5 bots could be seated for the dungeon 12 queue: … 5 outside its era`.
   `.bots chromietime <bot> classic` is **refused** — no Chromie record's own era is classic; `cata` (record 5,
   mask `0x9`) is the timeline that covers it (2026-09-29).
+- **A bot-framework manager's container is shared by every map-update thread (items 435, 436, 2026-10-10).**
+  `sBotRotationMgr`/`sBotQuestMgr`/`sBotGuideMgr`/… are singletons, `BotAI::UpdateAI` runs on all
+  `MapUpdate.Threads`, and two bots on *different* maps tick at the same instant - so an unlocked
+  `std::map`/`set` write on the tick path (a lazy cache fill, a log-once set, `operator[]`) corrupts the tree:
+  `segfault at 20` in `_Rb_tree::_M_get_insert_hint_unique_pos`. Dormant for weeks while bots shared few maps; item
+  355's per-tick interrupt claim tables made it a ~3-minute live crash loop. **Optimistic locking does not apply** -
+  a reader walking a node container during a rebalance faults before any version check. The rule: per-bot state
+  lives on the bot's own `BotAI` (one thread, no lock); a read-mostly cache is built at `Load()` or behind a
+  `std::shared_mutex`; only truly cross-bot state (interrupt claims) takes a narrow mutex. Item 435's global
+  `recursive_mutex` in `BotRotationMgr` is the stopgap, not the pattern.
 
 ## Measuring the bot's rotation from a live run
 

@@ -8,7 +8,7 @@ signal to guard and stays prose (`advisory`), and which is kept only for the rec
 Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-token view is `/traps`);
 `show` slices one record's narrative section out of `traps.md`, so the narrative is read on demand.
 
-74 records: 15 guard, 5 obsolete, 31 advisory, 23 enforced.
+75 records: 15 guard, 5 obsolete, 32 advisory, 23 enforced.
 
 | trap | section | enforcement | guard | test |
 |---|---|---|---|---|
@@ -50,6 +50,7 @@ Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-
 | `symlink-copy-H` | Runtime trees, symlinks and relocation | guard | `stack.sh:copy_reflink` | — |
 | `tooling-not-slice-owned` | Slice ownership, replays and worktree git | guard | `.omp/tools/lib/subagent_guard.ts` | — |
 | `slice-own-tree-sql` | Slice SQL mounts and the updater | guard | `dev-loop.sh` | — |
+| `bot-mgr-shared-container-race` | Bot rotation ladders and the dungeon finder | advisory | — | — |
 | `dungeon-era-chromietime` | Bot rotation ladders and the dungeon finder | advisory | — | — |
 | `bot-sessions-packet-noise` | Bot sessions and packet noise | advisory | — | — |
 | `bots-saved-characters` | Bots as saved characters | advisory | — | — |
