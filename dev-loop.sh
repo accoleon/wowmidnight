@@ -699,14 +699,14 @@ migration_preflight() {
         applied="$(dbq "$dbc" "$db" -N \
                    -e 'SELECT name FROM updates ORDER BY name DESC' 2>/dev/null)" || continue
         [ -n "$applied" ] || continue
-        newest="$(printf '%s\n' "$applied" | head -1)"
+        newest="${applied%%$'\n'*}"  # no `| head -1`: it SIGPIPEs printf under pipefail (rc 141)
         newest_id="${newest:0:13}"
 
         for f in "$SRC/sql/updates/$db/master/"*; do
             [ -e "$f" ] || continue
             f="${f##*/}"
             id="${f:0:13}"
-            printf '%s\n' "$applied" | grep -Fqx "$f" && continue
+            grep -Fqx "$f" <<<"$applied" && continue  # here-string: `printf | grep -q` SIGPIPEs under pipefail
             # Not applied is normal (the updater applies it at startup) *unless*
             # the updater will treat it as archived and never look at it.
             if [ ! "$id" \> "$newest_id" ]; then
