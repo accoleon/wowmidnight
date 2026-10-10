@@ -3,17 +3,19 @@
 # selftest.sh - the `observe <live|SLICE> console` contract, offline (no docker, no network).
 #
 # `observe` derives its root from its own path, so the tool is copied into a scratch root and the
-# only docker it can reach is a fake on PATH. A real `script`/`setsid` runs, which is deliberate:
-# the point of the cancellation cases is that the pty child (script runs the attach in its OWN
-# session) dies too.
+# only docker it can reach is a fake on PATH. The console path now runs the RA client through
+# `docker exec`; the fake docker consumes the piped client script (so observe's stdin write cannot
+# SIGPIPE) and prints the canned answer, standing in for the in-container client.
 #
-#   console        -> `docker attach --sig-proxy=false --detach-keys=ctrl-] wow-<slice>-worldserver` / live ->
-#                     `wowmidnight-worldserver` (never a closed stdin / ^D; item 431)
+#   console        -> `docker exec -i -e WOW_RA_* wow-<slice>-worldserver bash -s` / live ->
+#                     `wowmidnight-worldserver`, never `attach` (the item-431 hazard); the client
+#                     script is piped on stdin; credentials come from WOW_RA_USER/WOW_RA_PASS
 #   --max-lines    -> caps cleaned stdout, `observe: truncated (N lines omitted)` on stderr, exit 0
 #   --max-bytes    -> same for bytes
-#   --wait         -> a never-exiting attach is killed by the deadline; no child survives
+#   --wait         -> a never-exiting docker exec is killed by the deadline (exit 124); no child survives
 #   SIGTERM        -> observe's own signal kills the child and removes the temp file
 #   --max-* bounds -> a bad value is a usage error (exit 2)
+#   no credentials -> a clear error (exit 2) naming env vars and the credential file
 #   exec           -> `docker exec -i wow-<slice>-worldserver ...`, no -t, stdin /dev/null; the
 #                     command's exit status (124 on timeout) and the same cleaned byte/line caps
 #   exec timeout   -> `timeout -k 2` bounds it, no fake docker survives, `--timeout` is 1..600 s
@@ -48,10 +50,15 @@ ROOT="$TMP/root"
 TMPF="$TMP/tmpfiles"
 mkdir -p "$BIN" "$ROOT/tools/observe" "$ROOT/tools/lib" "$ROOT/stacks/active/testslice" "$TMPF"
 cp "$SRC" "$ROOT/tools/observe/observe"
+# The RA client observe pipes into `docker exec ... bash -s` (item 431).
+cp "$REAL/tools/observe/ra-client.sh" "$ROOT/tools/observe/ra-client.sh"
 # observe imports the stdlib bounded-output port by path (roadmap 384).
 cp "$REAL/tools/lib/bounded_out.py" "$ROOT/tools/lib/bounded_out.py"
 export DOCKER_LOG="$TMP/docker-args.log"
 export CLAUDE_SCRATCHPAD="$TMP/scratch"
+# The fake RA credentials; a real run reads these from the environment or the credential file.
+export WOW_RA_USER="1#1"
+export WOW_RA_PASS="test"
 MARKER="bin-observe381-$$"
 
 # shellcheck source-path=SCRIPTDIR source=../../tests/harness.sh
@@ -78,26 +85,64 @@ fake_docker() { # read the fake docker script from stdin
 }
 
 # ------------------------------------------------------------------ argument mapping
+# The one-shot console runs the RA client through `docker exec ... bash -s` (item 431). The fake
+# docker records the argv, saves the piped client script, and prints the canned answer.
+export DOCKER_STDIN="$TMP/docker-stdin"
 : >"$DOCKER_LOG"
+: >"$DOCKER_STDIN"
 fake_docker <<'FAKE'
 #!/usr/bin/env bash
 printf 'ARGS:%s\n' "$*" >>"$DOCKER_LOG"
+cat >"$DOCKER_STDIN" 2>/dev/null || true
 printf 'ANSWER: pong\n'
 FAKE
+RA_ARGS="ARGS:exec -i"
 run obs live console --wait 3 'hello'
 exit_is "live console exits 0" 0 "$RC"
 contains "live console answers" "ANSWER: pong" "$OUT"
-absent "live console drops the echoed line" "hello" "$OUT"
-contains "live maps to wowmidnight-worldserver" "ARGS:attach --sig-proxy=false --detach-keys=ctrl-] wowmidnight-worldserver" "$(cat "$DOCKER_LOG")"
+contains "live maps to wowmidnight-worldserver" "$RA_ARGS wowmidnight-worldserver bash -s" "$(cat "$DOCKER_LOG")"
+absent "live console never attaches" "attach" "$(cat "$DOCKER_LOG")"
+contains "the RA client script is piped on stdin" '/dev/tcp' "$(cat "$DOCKER_STDIN")"
+contains "the RA user is piped on stdin" "WOW_RA_USER='1#1'" "$(cat "$DOCKER_STDIN")"
+contains "the RA command line is piped on stdin" "WOW_RA_LINE=hello" "$(cat "$DOCKER_STDIN")"
+contains "the RA client sends quit" 'quit' "$(cat "$DOCKER_STDIN")"
 
 : >"$DOCKER_LOG"
 run obs testslice console --wait 3 'hello'
 exit_is "slice console exits 0" 0 "$RC"
-contains "slice maps to wow-testslice-worldserver" "ARGS:attach --sig-proxy=false --detach-keys=ctrl-] wow-testslice-worldserver" "$(cat "$DOCKER_LOG")"
+contains "slice maps to wow-testslice-worldserver" "$RA_ARGS wow-testslice-worldserver bash -s" "$(cat "$DOCKER_LOG")"
+
+# ------------------------------------------------------------------ missing credentials
+run env -u WOW_RA_USER -u WOW_RA_PASS WOW_RA_CREDENTIALS="$TMP/no-such-credentials" \
+    PATH="$BIN:$PATH" "$ROOT/tools/observe/observe" live console 'hello'
+exit_is "console without credentials exits 2" 2 "$RC"
+contains "missing credentials name the env vars" "WOW_RA_USER" "$OUT"
+contains "missing credentials name the file" "ra-credentials" "$OUT"
+
+# ------------------------------------------------------------------ credentials from the file
+CREDHOME="$TMP/credhome"
+mkdir -p "$CREDHOME/wowmidnight"
+printf 'WOW_RA_USER=1#1\nWOW_RA_PASS=filesecret\n' >"$CREDHOME/wowmidnight/ra-credentials"
+run env -u WOW_RA_USER -u WOW_RA_PASS XDG_CONFIG_HOME="$CREDHOME" PATH="$BIN:$PATH" \
+    "$ROOT/tools/observe/observe" live console 'hello'
+exit_is "console reads credentials from the git-ignored file" 0 "$RC"
+contains "the file-credential run still answers" "ANSWER: pong" "$OUT"
+
+# ------------------------------------------------------------------ ra-credentials helper
+CRED2="$TMP/cred2"
+XDG_CONFIG_HOME="$CRED2" WOW_RA_USER='1#1' WOW_RA_PASS='s3cret' \
+    "$REAL/tools/observe/ra-credentials" set >"$TMP/cred.out" 2>&1
+check "ra-credentials set exits 0" 0 "$?"
+check "ra-credentials writes mode 600" "600" "$(stat -c '%a' "$CRED2/wowmidnight/ra-credentials")"
+contains "ra-credentials show names the file" "wowmidnight/ra-credentials" \
+    "$(XDG_CONFIG_HOME="$CRED2" "$REAL/tools/observe/ra-credentials" show)"
+absent "ra-credentials show never prints the password" "s3cret" \
+    "$(XDG_CONFIG_HOME="$CRED2" "$REAL/tools/observe/ra-credentials" show)"
 
 # ------------------------------------------------------------------ --max-lines
 fake_docker <<'FAKE'
 #!/usr/bin/env bash
+cat >/dev/null 2>/dev/null || true
 i=0
 while [ "$i" -lt 20 ]; do printf 'LINE%02d\n' "$i"; i=$((i + 1)); done
 FAKE
@@ -120,6 +165,7 @@ contains "the console full-output file keeps the whole output" "LINE19" "$(cat "
 # ------------------------------------------------------------------ --max-bytes
 fake_docker <<'FAKE'
 #!/usr/bin/env bash
+cat >/dev/null 2>/dev/null || true
 printf 'ABCDE\n'
 printf 'FGHIJ\n'
 printf 'KLMNO\n'
@@ -134,13 +180,15 @@ contains "byte cap notices on stderr" "observe: truncated (6 bytes omitted)" "$E
 # ------------------------------------------------------------------ --wait kills the pipeline
 fake_docker <<'FAKE'
 #!/usr/bin/env bash
+cat >/dev/null 2>/dev/null || true
 trap '' HUP TERM INT
 while true; do printf 'NOISE\n'; sleep 0.05; done
 FAKE
 start=$(date +%s)
 run timeout 20 "$OBS" live console --wait 2 'hello'
 elapsed=$(( $(date +%s) - start ))
-exit_is "a never-exiting attach is killed by --wait, exiting 0" 0 "$RC"
+exit_is "a never-exiting console is killed by --wait, exiting 124" 124 "$RC"
+contains "console timeout is reported on stderr" "observe: console timed out after 2s" "$OUT"
 if [ "$elapsed" -le 5 ]; then
     printf 'PASS  --wait deadline returns within wait+3s (%ss)\n' "$elapsed"
 else
@@ -148,13 +196,12 @@ else
     FAILED=1
 fi
 sleep 0.5
-if pgrep -f "$MARKER" >/dev/null 2>&1 || pgrep -f 'docker attach .*wowmidnight-worldserver' >/dev/null 2>&1; then
-    printf 'FAIL  no script/docker child survives the --wait kill\n' >&2
+if pgrep -f "$MARKER" >/dev/null 2>&1; then
+    printf 'FAIL  no fake docker child survives the --wait kill\n' >&2
     pgrep -af "$MARKER" >&2 || true
-    pgrep -af 'docker attach .*wowmidnight-worldserver' >&2 || true
     FAILED=1
 else
-    printf 'PASS  no script/docker child survives the --wait kill\n'
+    printf 'PASS  no fake docker child survives the --wait kill\n'
 fi
 
 # ------------------------------------------------------------------ SIGTERM cleans up
@@ -165,13 +212,12 @@ kill -TERM "$obspid" 2>/dev/null || true
 wait "$obspid" 2>/dev/null && sigrc=0 || sigrc=$?
 check "SIGTERM to observe exits 130" 130 "$sigrc"
 sleep 0.5
-if pgrep -f "$MARKER" >/dev/null 2>&1 || pgrep -f 'docker attach .*wowmidnight-worldserver' >/dev/null 2>&1; then
-    printf 'FAIL  SIGTERM leaves no script/docker child\n' >&2
+if pgrep -f "$MARKER" >/dev/null 2>&1; then
+    printf 'FAIL  SIGTERM leaves no fake docker child\n' >&2
     pgrep -af "$MARKER" >&2 || true
-    pgrep -af 'docker attach .*wowmidnight-worldserver' >&2 || true
     FAILED=1
 else
-    printf 'PASS  SIGTERM leaves no script/docker child\n'
+    printf 'PASS  SIGTERM leaves no fake docker child\n'
 fi
 # uv leaves one fixed-name uv-<hash>.lock per script in $TMPDIR (not per run, not ours to delete).
 check "SIGTERM removes the temp file" "" "$(find "$TMPF" -mindepth 1 ! -name 'uv-*.lock')"

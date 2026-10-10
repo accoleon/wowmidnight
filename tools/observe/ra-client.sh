@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+#
+# ra-client.sh - one Remote Access console line, run INSIDE the worldserver container.
+#
+# observe pipes this file into `docker exec -i <container> bash -s` (roadmap item 431); it is never
+# installed in the image, so it uses only what the runtime image already carries: bash and its
+# /dev/tcp redirection (the image is `trinitycore/circle-ci:debian-13-runner`, Debian's bash). No
+# nc/socat/python is assumed.
+#
+# Environment (observe passes them through `docker exec -e`, so the password is never in an argv):
+#   WOW_RA_HOST   host to reach (default 127.0.0.1; the container-local RA listener)
+#   WOW_RA_PORT   the worldserver's Ra.Port
+#   WOW_RA_USER   an account with SecurityLevel >= Ra.MinLevel and RealmID -1
+#   WOW_RA_PASS   its password
+#   WOW_RA_LINE   the console line to run (may be empty for a prompt round-trip)
+#   WOW_RA_TIMEOUT  per-read timeout in seconds (default 30)
+#
+# Protocol (trinitycore/src/server/worldserver/RemoteAccess/RASession.cpp):
+#   * the server waits up to 1 s for a telnet subnegotiation before it prompts, so we connect and
+#     READ first - writing immediately would be eaten as that negotiation;
+#   * "Authentication Required\r\n" then "Username: ", we send "<user>\r\n";
+#   * "Password: ", we send "<pass>\r\n";
+#   * on success the motd follows, then "TC>" (no newline); on failure "Authentication failed" and
+#     the socket closes;
+#   * after each line the next "TC>" is the prompt;
+#   * "quit" answers "Bye" and ends the session.
+#
+# stdout carries ONLY the command's answer; every diagnostic goes to stderr.
+set -uo pipefail
+
+host="${WOW_RA_HOST:-127.0.0.1}"
+port="${WOW_RA_PORT:?ra-client: WOW_RA_PORT is not set}"
+user="${WOW_RA_USER:?ra-client: WOW_RA_USER is not set}"
+pass="${WOW_RA_PASS:?ra-client: WOW_RA_PASS is not set}"
+line="${WOW_RA_LINE-}"
+read_timeout="${WOW_RA_TIMEOUT:-30}"
+
+# A pipe, not a tty: the RA session is a plain TCP socket. The connect itself sends nothing.
+exec 3<>"/dev/tcp/${host}/${port}" || {
+    printf 'ra-client: cannot connect to %s:%s\n' "$host" "$port" >&2
+    exit 3
+}
+
+RA_BUF=""
+# drain_until <marker>: read one character at a time (so a prompt's trailing space is not eaten by a
+# newline-delimited read) into RA_BUF until it ends with <marker>. Returns 1 on EOF.
+drain_until() {
+    local marker="$1" ch=""
+    RA_BUF=""
+    while :; do
+        if IFS= read -r -N1 -t "$read_timeout" -u 3 ch; then
+            RA_BUF+="$ch"
+            case "$RA_BUF" in
+                *"$marker") return 0 ;;
+            esac
+        elif [ -n "$ch" ]; then
+            RA_BUF+="$ch"            # a timeout with partial input: keep going
+        else
+            return 1
+        fi
+    done
+}
+
+drain_until "Username: " || { printf 'ra-client: no Username prompt: %s\n' "$RA_BUF" >&2; exit 4; }
+printf '%s\r\n' "$user" >&3
+drain_until "Password: " || { printf 'ra-client: no Password prompt: %s\n' "$RA_BUF" >&2; exit 4; }
+printf '%s\r\n' "$pass" >&3
+drain_until "TC>" || { printf 'ra-client: authentication failed or the server closed: %s\n' "$RA_BUF" >&2; exit 4; }
+
+printf '%s\r\n' "$line" >&3
+drain_until "TC>" || { printf 'ra-client: no prompt after the command: %s\n' "$RA_BUF" >&2; exit 4; }
+# Everything the server sent before the closing prompt is the answer.
+printf '%s' "${RA_BUF%TC>}"
+
+# End the session politely; a failure here does not change the command's result.
+printf 'quit\r\n' >&3
+drain_until "Bye" >/dev/null 2>&1 || true
+exec 3<&- 2>/dev/null || true
+exec 3>&- 2>/dev/null || true
+exit 0

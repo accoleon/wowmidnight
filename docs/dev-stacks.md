@@ -179,12 +179,13 @@ to be rebuilt should not pay the first boot, and a slice that needs a client sho
 call for it. `--launch` is explicit and requires `--with-client`; it always launches the slice's
 client in that same call.
 
-Driving the pty console (the same idiom as the live stack, a different container) - as a bare shell line
-this holds for the whole `timeout`:
-`printf 'bots list\n' | timeout 20 script -qec "docker attach wow-slice-foo-worldserver" /dev/null`
-`tools/observe/observe <slice> console '<line>'` instead watches the pty and returns as soon as the output goes quiet
-(measured 2026-10-01: the 662 recorded calls held **10.0 s** each, the answer usually being there in
-under a second).
+Driving the console (a slice or the live stack, a different container): `tools/observe/observe <slice>
+console '<line>'` sends one line through the worldserver's Remote Access listener (`docker exec -i`,
+a separate process, so the server's stdin is never touched) and returns when the prompt comes back
+(item 431). The credentials are `WOW_RA_USER`/`WOW_RA_PASS` or the git-ignored file
+`tools/observe/ra-credentials` writes; the old `printf 'bots list\n' | timeout 20 script -qec
+"docker attach wow-slice-foo-worldserver" /dev/null` idiom is gone - a closed pipe sent a ^D and
+halted the server. `./stack.sh console <slice>` with no line is the interactive attach.
 
 ## Subagent workflow (stand up → verify → tear down)
 

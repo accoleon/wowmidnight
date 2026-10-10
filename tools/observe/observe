@@ -13,6 +13,7 @@ escapes, CRs and invalid UTF-8, so user regexes stay POSIX ERE run by `grep -aE`
 
 import os
 import re
+import shlex
 import signal
 import subprocess
 import sys
@@ -133,56 +134,64 @@ def kill_tree(pid):
         pass
 
 
-# The console's pipeline also owns the pty's session/group: kill_tree the tree, then the group.
-def kill_group(pid):
-    kill_tree(pid)
+# One-shot console goes through the worldserver's Remote Access listener (`Ra.Enable = 1`,
+# `Ra.IP = "127.0.0.1"`, item 431), NOT through `docker attach`: an attach's stdin is the server's
+# own stdin, and CliRunnable stops the whole world on `else if (feof(stdin)) World::StopNow(...)`
+# (trinitycore/src/server/worldserver/CommandLine/CliRunnable.cpp:174-176) - `script` turned a
+# closed pipe into a ^D (0x04) and the old detach-keys dance still let a 0x1d (readline's
+# character-search) reach the server on some calls. A `docker exec` runs a NEW process with its own
+# stdin, so nothing observe does can reach the server's stdin. The client is tools/observe/ra-client.sh
+# (bash + /dev/tcp; the runtime image has no nc/socat), piped into `bash -s` inside the container.
+_RA_CLIENT = ROOT / "tools" / "observe" / "ra-client.sh"
+
+# The account is an existing GM account; the password is never in this file. Env wins, then a
+# git-ignored file outside the checkout. The GM account docs/operations.md names is `1#1` (level 3,
+# RealmID -1); Ra.MinLevel is 3.
+def _ra_credentials():
+    user = os.environ.get("WOW_RA_USER", "")
+    password = os.environ.get("WOW_RA_PASS", "")
+    if user or password:
+        if not (user and password):
+            die("set both WOW_RA_USER and WOW_RA_PASS, or neither")
+        return user, password
+    path = Path(os.environ.get("WOW_RA_CREDENTIALS")
+                or (Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+                    / "wowmidnight" / "ra-credentials"))
+    values = {}
     try:
-        os.killpg(pid, signal.SIGKILL)
+        text = path.read_text()
+    except OSError as e:
+        die("no RA credentials: set WOW_RA_USER/WOW_RA_PASS, or create " + str(path)
+            + " (WOW_RA_USER=..., WOW_RA_PASS=..., mode 600; tools/observe/ra-credentials set) ["
+            + (e.strerror or str(e)) + "]")
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        if key.strip() in ("WOW_RA_USER", "RA_USER"):
+            values["user"] = value.strip()
+        elif key.strip() in ("WOW_RA_PASS", "RA_PASS"):
+            values["pass"] = value
+    if not values.get("user") or not values.get("pass"):
+        die("RA credentials in " + str(path) + " need WOW_RA_USER and WOW_RA_PASS lines")
+    return values["user"], values["pass"]
+
+
+def _ra_port():
+    """The worldserver's Ra.Port (configs/worldserver.conf); 3443 when no config is at hand."""
+    override = os.environ.get("WOW_RA_PORT")
+    if override:
+        return int(override)
+    conf = ROOT / "configs" / "worldserver.conf"
+    try:
+        text = conf.read_text()
     except OSError:
-        pass
-
-
-# `docker attach` is the only channel into the worldserver's CLI: configs/worldserver.conf has
-# Ra.Enable = 0 and SOAP.Enabled = 0 (a slice copies it verbatim), so the telnet remote console and
-# SOAP are closed even though a GM account (game acct 1#1, level 3) exists. The attach's *stdin* is
-# the hazard: CliRunnable stops the whole world on `else if (feof(stdin)) World::StopNow(...)`
-# (trinitycore/src/server/worldserver/CommandLine/CliRunnable.cpp:174-176), `script` turns a closed
-# stdin into a ^D (0x04) on the pty, and docker carries that byte to the container's stdin. So the
-# write end is never closed while the attach lives: we send docker's own detach-keys sequence and
-# let the client detach with the container's stdin still open (item 431). ctrl-] is one 0x1d, not
-# the tty flow-control pair (^S/^Q), so the pty passes it through instead of eating it.
-_DETACH_KEYS = "ctrl-]"
-_DETACH_SEQ = b"\x1d"
-
-
-def _pipe_write(proc, data):
-    """Write to an attach's stdin; a client that already left is not an error."""
-    try:
-        proc.stdin.write(data)
-        proc.stdin.flush()
-    except (BrokenPipeError, OSError, ValueError):
-        pass
-
-
-def _quiesce(proc):
-    """End an attach WITHOUT an EOF on the worldserver's stdin.
-
-    Detach with docker's keys first (a closed pipe or a ^D would halt the server), give the client a
-    moment to leave, and only kill what ignored the keys. Our write end is closed *after* the child
-    is gone, when it can no longer reach the container.
-    """
-    _pipe_write(proc, _DETACH_SEQ)
-    try:
-        proc.wait(timeout=2)
-    except subprocess.TimeoutExpired:
-        pass
-    if proc.poll() is None:
-        kill_group(proc.pid)
-        proc.wait()
-    try:
-        proc.stdin.close()
-    except (BrokenPipeError, OSError, ValueError):
-        pass
+        return 3443
+    if re.search(r"^[ \t]*Ra\.Enable[ \t]*=[ \t]*0\b", text, re.M):
+        die("Ra.Enable = 0 in configs/worldserver.conf; the one-shot console needs the RA listener")
+    m = re.search(r"^[ \t]*Ra\.Port[ \t]*=[ \t]*(\d+)", text, re.M)
+    return int(m.group(1)) if m else 3443
 
 
 # top_level_alts <re> - one line per top-level `|` alternative (at most 10); a pattern with no
@@ -309,47 +318,51 @@ def cap_output(data, echoed, max_bytes, max_lines, what):
 
 
 def op_console(prefix, line, wait, max_bytes, max_lines):
+    user, password = _ra_credentials()
+    port = _ra_port()
+    # The RA client reads WOW_RA_* from the shell; prepend the assignments instead of passing them
+    # through `docker exec -e`, so the password is never in the docker CLI's argv OR environment -
+    # it travels only down the exec's stdin pipe (never the server's stdin).
+    env_lines = b"".join(
+        name.encode() + b"=" + shlex.quote(value).encode() + b"\n"
+        for name, value in (
+            ("WOW_RA_HOST", "127.0.0.1"),
+            ("WOW_RA_PORT", str(port)),
+            ("WOW_RA_USER", user),
+            ("WOW_RA_PASS", password),
+            ("WOW_RA_LINE", line),
+            ("WOW_RA_TIMEOUT", str(wait + 5)),
+        ))
+    payload = env_lines + _RA_CLIENT.read_bytes()
     fd, path = tempfile.mkstemp(prefix="observe-console.")
     proc = None
     try:
         with os.fdopen(fd, "wb") as f:
-            # No start_new_session=True: `setsid` itself creates the new session (and its group)
-            # and then execs `script`, so proc.pid stays the session/group leader. The attach's
-            # detach keys are explicit so a user's ~/.docker/config.json cannot change them.
-            cmd = local["setsid"]["script", "-qec",
-                        f"docker attach --sig-proxy=false --detach-keys={_DETACH_KEYS} {prefix}-worldserver", "/dev/null"]
+            # `docker exec -i` gives the client its OWN stdin (the piped script), so the server's
+            # stdin is never touched; `timeout -k 2` bounds the exchange like op_exec.
+            cmd = local["timeout"]["-k", "2", str(wait), "docker", "exec", "-i",
+                        f"{prefix}-worldserver", "bash", "-s"]
             proc = cmd.popen(stdin=subprocess.PIPE, stdout=f, stderr=subprocess.STDOUT)
-        _pipe_write(proc, line.encode("utf-8", "surrogateescape") + b"\n")
-        prev, idle, t0 = -1, 0, int(time.time())
-        while proc.poll() is None:
-            time.sleep(0.3)
-            if int(time.time()) - t0 >= wait:
-                break
             try:
-                cur = os.path.getsize(path)
-            except OSError:
-                cur = 0
-            if cur > 0:
-                idle = idle + 1 if cur == prev else 0
-                if idle >= 4:
-                    break
-            prev = cur
-        # Leave by detaching, not by closing stdin or killing the client outright (item 431).
-        _quiesce(proc)
+                proc.stdin.write(payload)
+                proc.stdin.close()
+            except (BrokenPipeError, OSError):
+                pass
+        rc = proc.wait()
         proc = None
         out, err = cap_output(clean(Path(path).read_bytes()),
                               line.encode("utf-8", "surrogateescape"), max_bytes, max_lines,
                               "observe-console")
         _write(out)
         _werr(err)
+        if rc in (124, 137) or rc < 0:
+            _werr(b"observe: console timed out after %ds\n" % wait)
+            sys.exit(124)
+        if rc != 0:
+            sys.exit(rc)
     finally:
         if proc is not None:
-            # A cancellation signal can land here; still detach before giving up, and never let a
-            # second signal stop `_unlink`.
-            try:
-                _quiesce(proc)
-            except BaseException:
-                kill_group(proc.pid)
+            kill_tree(proc.pid)
         _unlink(path)
 
 
@@ -651,13 +664,19 @@ def cli(ctx, target):
 
 @cli.command(context_settings={"ignore_unknown_options": True})
 @click.option("--wait", type=click.IntRange(1, 300), default=8, show_default=True,
-              help="watch the pty this many seconds (idle cutoff ~1.2 s)")
+              help="bound the remote-console exchange this many seconds")
 @click.option("--max-bytes", type=click.IntRange(1, 1048576), default=65536, show_default=True)
 @click.option("--max-lines", type=click.IntRange(1), default=500, show_default=True)
 @click.argument("line")
 @click.pass_obj
 def console(target, wait, max_bytes, max_lines, line):
-    """Send one console line to the target's worldserver and print the answer."""
+    """Send one console line to the target's worldserver and print the answer.
+
+    The line goes through the server's Remote Access listener over a `docker exec` (its own stdin),
+    so the worldserver's console stdin is never touched. Credentials: WOW_RA_USER/WOW_RA_PASS or the
+    git-ignored file tools/observe/ra-credentials writes. With no line, `./stack.sh console <name>`
+    still opens the interactive `docker attach` pty.
+    """
     install_stop_handlers()
     op_console(target.prefix, line, wait, max_bytes, max_lines)
 

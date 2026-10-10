@@ -41,11 +41,15 @@ the build directory and the worktree (user decision, 2026-10-01 — see `docs/de
 ./stack.sh rm slice-<task>              # containers + builder + datadir + worktree + build dir
 ```
 
-Driving the console of a slice stack:
+Driving the console of a slice stack (one line through the Remote Access listener; credentials in
+`tools/observe/ra-credentials` or `WOW_RA_USER`/`WOW_RA_PASS`):
 
 ```bash
-printf 'bots list\n' | timeout 20 script -qec "docker attach wow-slice-<task>-worldserver" /dev/null
+tools/observe/observe slice-<task> console 'bots list'
 ```
+
+The interactive attach (no line) is `./stack.sh console slice-<task>`; its stdin is the server's, so
+never close it (a closed pipe sends a ^D and the server stops - item 431).
 
 ## Rules of thumb
 

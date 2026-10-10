@@ -65,6 +65,13 @@ post-cast verification cost — the check exists only for a spell whose effect i
 missile-travel half needs an instant `Speed > 0` cast beyond the 300 ms slack, and a `cast <id> victim`
 step with no victim is silent. Its registry record is `bot-postcast-check`.
 
+A **fourteenth** edit (2026-10-10, item 431) **rewrites** the *reading server state* item on the console
+channel: it no longer says `docker attach` is the only path or that `Ra.Enable = 0`. The config now
+ships `Ra.Enable = 1` on `Ra.IP = "127.0.0.1"`, and one-shot console lines go through the Remote
+Access listener via `docker exec` (a separate process, so the server's stdin is never touched); the
+old `^D`/detach-keys workaround is recorded as the shape that still halted a slice. The interactive
+`./stack.sh console <name>` (no line) keeps `docker attach`.
+
 > Two references in this section deliberately keep the **retired** path *as an address*: the
 > `local_sql_fixes/cpp/patches/` name inside the quoted header of an *already-applied* migration
 > (editing it re-runs that migration — see the migration trap), and the
@@ -246,19 +253,23 @@ step with no victim is silent. Its registry record is `bot-postcast-check`.
   live coordinates; otherwise `tools/observe/observe live console saveall`) and read the row after
   that.
 
-- **Never let `docker attach`'s stdin close: `script` turns a closed pipe into a ^D (0x04) and the
-  worldserver stops on `feof(stdin)` (item 431).** `docker attach` is the only console channel —
-  `configs/worldserver.conf` has `Ra.Enable = 0` and `SOAP.Enabled = 0`, so the telnet remote console
-  and SOAP are closed even though a GM account (`1#1`, level 3) exists. The dangerous shape is a
-  pipeline that ends its input, e.g. `printf 'saveall\n' | script -qec "docker attach
-  wowmidnight-worldserver" /dev/null`: when the pipe closes, `script` writes the EOF character
-  `0x04` to the pty, `docker attach` carries it to the container's stdin, and CliRunnable halts the
-  whole server on `else if (feof(stdin)) World::StopNow(SHUTDOWN_EXIT_CODE)`
-  (`trinitycore/src/server/worldserver/CommandLine/CliRunnable.cpp:174-176`) — every such call
-  restarted the slice and truncated `Server.log` (item 355's one mid-session restart; item 431).
-  `tools/observe/observe <target> console` keeps the pipe open and detaches with docker's own keys
-  (`docker attach --detach-keys=ctrl-]`, then writes `0x1d`), never a close and never `^D`; a fake
-  docker asserts that in `tools/tests/observe-console-eof.sh` (trap
+- **Never let a console line reach the worldserver's stdin: `feof(stdin)` halts the whole server
+  (item 431).** `CliRunnable` stops the world on `else if (feof(stdin))
+  World::StopNow(SHUTDOWN_EXIT_CODE)` (`trinitycore/src/server/worldserver/CommandLine/CliRunnable.cpp:174-176`).
+  Every shape that gives the attach a *cli stdin* can hit it: `printf 'saveall\n' | script -qec "docker
+  attach wowmidnight-worldserver" /dev/null` turned the closed pipe into a `^D` (0x04) on the pty, and
+  the older detach-keys workaround (`docker attach --detach-keys=ctrl-]` then `0x1d`) still let a
+  `0x1d` reach the server as readline's character-search on a burst — halting the slice (item 355's
+  `RestartCount 2 -> 3`, 2026-10-10). The working channel is the worldserver's Remote Access listener:
+  `configs/worldserver.conf` now ships `Ra.Enable = 1` bound to `Ra.IP = "127.0.0.1"` (only reachable
+  from inside the container) and `tools/observe/observe <target> console "<line>"` runs
+  `tools/observe/ra-client.sh` through `docker exec -i <container> bash -s` — a **separate** process
+  whose stdin is the piped client script, so the server's stdin is never in the path. The account is
+  the existing GM account (`1#1`, level 3, `Ra.MinLevel = 3`); its password is never in the repo
+  (env `WOW_RA_USER`/`WOW_RA_PASS` or the git-ignored file `tools/observe/ra-credentials` writes). The
+  interactive `./stack.sh console <name>` (no line) still uses `docker attach` — keep `^D`/a closed
+  pipe away from it. A fake docker + fake RA server assert `exec` (never `attach`) and the
+  login/line/quit on the wire in `tools/tests/observe-console-eof.sh` (trap
   `observe-console-eof-stops-worldserver`).
 
 - **`stack.sh db` selects no database and answers in mysql's *human* form.**  `<name> "<sql>"` runs

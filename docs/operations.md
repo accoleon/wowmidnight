@@ -43,10 +43,19 @@ tools/log-retention/prune-logs.sh --dry-run                     # what would go
 tools/log-retention/prune-logs.sh                               # dedupe + keep the 20 newest per log
 tail -f logs/bnetserver/Bnet.log
 tail -f logs/extraction.log                                # the extractor's own log
-# worldserver console (needs the pty, and its stdin must stay OPEN: a closed pipe makes `script`
-# send ^D (0x04), and the server stops on CliRunnable's feof(stdin) - item 431. observe detaches
-# with docker's own keys and never closes the attach's stdin.)
-tools/observe/observe live console help
+# worldserver console. One-shot lines go through the Remote Access listener (item 431):
+# `observe` runs tools/observe/ra-client.sh with `docker exec -i` - a separate process whose own
+# stdin is the client script - so the worldserver's console stdin is never touched. `configs/
+# worldserver.conf` ships Ra.Enable = 1 on Ra.IP = "127.0.0.1" (reachable only inside the container).
+# One-time credentials: the password of the GM account 1#1 (level 3, the account docs name) is never
+# in the repo; put it in the git-ignored file with `tools/observe/ra-credentials set --user '1#1'`
+# (prompts, no echo) or export WOW_RA_USER/WOW_RA_PASS.
+tools/observe/observe live console ".server info"
+tools/observe/observe <slice> console ".bots list"
+# The interactive attach (no line) is the ONLY remaining user of docker attach; its stdin IS the
+# server's, so never close it / never pipe a `script` that ends (a closed pipe sends ^D (0x04) ->
+# feof(stdin) -> the server stops; CliRunnable.cpp:174-176).
+./stack.sh console <slice>
 
 # --- DB -------------------------------------------------------------------
 docker exec wowmidnight-db mysql -uroot -ptrinitycore -e "SELECT id, username, bnet_account_id FROM auth.account;"
@@ -64,7 +73,7 @@ docker exec wowmidnight-db mysql -uroot -ptrinitycore characters -e \
   "SELECT c.name, r.guide_key, r.step, r.goal FROM characters c JOIN character_bot_route r ON r.guid = c.guid;"
 docker exec wowmidnight-db mysql -uroot -ptrinitycore characters -e \
   "SELECT name, level, chromieTimeExpansionId FROM characters WHERE online = 1;"   # Chromie Time
-printf 'chromietime list\n' | timeout 20 script -qec "docker attach wowmidnight-worldserver" /dev/null
+tools/observe/observe live console "chromietime list"
 
 # --- data -----------------------------------------------------------------
 python3 tools/rotation-dsl/compile_dsl.py --check   # the DSL tree vs the rendered rows (item 267)
@@ -113,12 +122,16 @@ traps:
   `.lookup item Chasm Ooze` → `58204 - Chasm Ooze`). Handed an id it answers `No items found`, which
   reads exactly like "the item does not exist"; the id form is **`.lookup item id <id>`**. This is the
   cheap oracle for "does the server know this item".
-- **Never close the console attach's stdin**: `script` turns a closed pipe into a ^D (0x04) on the
-  pty, `docker attach` carries it to the container, and the worldserver stops on
-  `else if (feof(stdin)) World::StopNow(...)` (`CliRunnable.cpp:174-176`) - so the old
-  `printf … | script -qec "docker attach wowmidnight-worldserver"` shape restarted the server on
-  every call (item 431). `tools/observe/observe <target> console` supplies the pty **and** detaches
-  with docker's own keys (`--detach-keys=ctrl-]`), so its stdin is never closed and no `^D` is sent.
+- **Never let a console line reach the worldserver's stdin**: `CliRunnable` stops the server on
+  `else if (feof(stdin)) World::StopNow(...)` (`CliRunnable.cpp:174-176`), so `docker attach`'s stdin
+  (which IS the server's) can never be closed and a piped `script` that ends is fatal - `script`
+  turns the closed pipe into a ^D (0x04) on the pty. One-shot lines therefore do NOT use attach:
+  `tools/observe/observe <target> console "<line>"` runs tools/observe/ra-client.sh through
+  `docker exec -i <container> bash -s` (a separate process) and speaks the worldserver's Remote
+  Access listener (`Ra.Enable = 1`, `Ra.IP = "127.0.0.1"`, `Ra.Port = 3443`, item 431); credentials
+  come from `WOW_RA_USER`/`WOW_RA_PASS` or the git-ignored file `tools/observe/ra-credentials`
+  writes. Only the interactive `./stack.sh console <name>` (no line) still attaches - keep `^D` and
+  a closed pipe away from it.
 
 ## Ports and accounts (static)
 

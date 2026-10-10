@@ -53,9 +53,9 @@ SH_ALL=(
     # so the pty child actually dies; docker-free, ~13 s (it waits out the idle/watchdog deadlines),
     # so full tier only.
     tools/observe/tests/selftest.sh
-    # The item-431 guard: `observe console` must detach with docker's detach keys, never close the
-    # attached stdin / send ^D (which halts the worldserver across CliRunnable's feof). Fake docker,
-    # real script/setsid, docker-free, ~3 s, so full tier only.
+    # The item-431 guard: `observe console` must use the Remote Access listener through a `docker
+    # exec` (its own stdin), never `docker attach` (the server's stdin). Fake docker + fake RA
+    # server, loopback-only, ~1 s, so full tier only (it also runs in the fast tier below).
     tools/tests/observe-console-eof.sh
     tools/roadmap/tests/selftest.sh
     tools/sql-migration/tests/selftest.sh
@@ -136,8 +136,8 @@ SH_FAST=(
     tools/tdb-port/tests/selftest.sh
     tools/traps/tests/selftest.sh
     tools/usage/tests/selftest.sh
-    # Cheap (fake docker, no sleeps beyond the idle cutoff) so the 0x1d-vs-0x04 console guard runs
-    # in the commit-hook tier too (item 431).
+    # Cheap (fake docker + fake RA server, no real docker) so the console-never-touches-stdin guard
+    # runs in the commit-hook tier too (item 431).
     tools/tests/observe-console-eof.sh
     tools/tests/arg-guard.sh
     tools/tests/tool-load-smoke.sh
