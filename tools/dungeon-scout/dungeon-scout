@@ -19,6 +19,8 @@ A spell is kickable when it is timed (SpellCastTimes.Base > 0 via SpellMisc.Cast
 channelled (SpellMisc.Attributes2 & 0x44), and SpellCategories.PreventionType has bit 1 (SILENCE).
 Only DifficultyID 0 SpellMisc/SpellCategories rows are used.
 
+`tuning` is PROVISIONAL (item 429): it ignores ConditionalContentTuning redirects.
+
 `click` and `plumbum` are imported lazily so the pure kickable/ranking helpers can be exercised by
 the offline test (tools/tests/dungeon-scout.py) with only the standard library.
 """
@@ -646,6 +648,10 @@ def main():
 
         Holiday spawns (game_event_creature) are excluded and each SPAWN counts, so one stray
         event NPC cannot flag a whole dungeon. Rows are sorted by mismatched/total percent.
+
+        PROVISIONAL (item 429): the band test reads each creature's ContentTuningID as stored and
+        ignores ConditionalContentTuning redirects (e.g. 1185/1187 -> a 10-70 range on a player
+        conditional-flag bit), so a row here may scale correctly in game.
         """
         op_tuning(target, min_pct, as_json)
 
