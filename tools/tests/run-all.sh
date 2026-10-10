@@ -68,6 +68,11 @@ SH_ALL=(
     tools/status/tests/selftest.sh
     tools/tdb-port/tests/selftest.sh
     tools/traps/tests/selftest.sh
+    # The item-437 guard (trap bot-mgr-shared-container-race): no bot-framework manager singleton's
+    # std::map/set is written on the runtime path without a lock or a reasoned allowlist entry; the
+    # fixture test is offline (~0.2 s), the guard line scans the live Bots tree when it is present.
+    tools/tests/bot-race-guard.sh
+    "python3 tools/bot-race-guard/bot-race-guard --if-present"
     tools/tests/arg-guard.sh
     tools/tests/tool-load-smoke.sh
     # The bounded model-facing output contract (roadmap 384): same vectors for the shell and TS libs.
@@ -139,6 +144,11 @@ SH_FAST=(
     # Cheap (fake docker + fake RA server, no real docker) so the console-never-touches-stdin guard
     # runs in the commit-hook tier too (item 431).
     tools/tests/observe-console-eof.sh
+    # The item-437 guard (trap bot-mgr-shared-container-race): no bot-framework manager singleton's
+    # std::map/set is written on the runtime path without a lock or a reasoned allowlist entry; the
+    # fixture test is offline (~0.2 s), the guard line scans the live Bots tree when it is present.
+    tools/tests/bot-race-guard.sh
+    "python3 tools/bot-race-guard/bot-race-guard --if-present"
     tools/tests/arg-guard.sh
     tools/tests/tool-load-smoke.sh
     tools/tests/bounded-out.sh
