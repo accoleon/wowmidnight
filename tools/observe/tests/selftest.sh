@@ -7,7 +7,8 @@
 # the point of the cancellation cases is that the pty child (script runs the attach in its OWN
 # session) dies too.
 #
-#   console        -> `docker attach wow-<slice>-worldserver` / live -> `wowmidnight-worldserver`
+#   console        -> `docker attach --detach-keys=ctrl-] wow-<slice>-worldserver` / live ->
+#                     `wowmidnight-worldserver` (never a closed stdin / ^D; item 431)
 #   --max-lines    -> caps cleaned stdout, `observe: truncated (N lines omitted)` on stderr, exit 0
 #   --max-bytes    -> same for bytes
 #   --wait         -> a never-exiting attach is killed by the deadline; no child survives
@@ -87,12 +88,12 @@ run obs live console --wait 3 'hello'
 exit_is "live console exits 0" 0 "$RC"
 contains "live console answers" "ANSWER: pong" "$OUT"
 absent "live console drops the echoed line" "hello" "$OUT"
-contains "live maps to wowmidnight-worldserver" "ARGS:attach wowmidnight-worldserver" "$(cat "$DOCKER_LOG")"
+contains "live maps to wowmidnight-worldserver" "ARGS:attach --detach-keys=ctrl-] wowmidnight-worldserver" "$(cat "$DOCKER_LOG")"
 
 : >"$DOCKER_LOG"
 run obs testslice console --wait 3 'hello'
 exit_is "slice console exits 0" 0 "$RC"
-contains "slice maps to wow-testslice-worldserver" "ARGS:attach wow-testslice-worldserver" "$(cat "$DOCKER_LOG")"
+contains "slice maps to wow-testslice-worldserver" "ARGS:attach --detach-keys=ctrl-] wow-testslice-worldserver" "$(cat "$DOCKER_LOG")"
 
 # ------------------------------------------------------------------ --max-lines
 fake_docker <<'FAKE'
@@ -147,10 +148,10 @@ else
     FAILED=1
 fi
 sleep 0.5
-if pgrep -f "$MARKER" >/dev/null 2>&1 || pgrep -f 'docker attach wowmidnight-worldserver' >/dev/null 2>&1; then
+if pgrep -f "$MARKER" >/dev/null 2>&1 || pgrep -f 'docker attach .*wowmidnight-worldserver' >/dev/null 2>&1; then
     printf 'FAIL  no script/docker child survives the --wait kill\n' >&2
     pgrep -af "$MARKER" >&2 || true
-    pgrep -af 'docker attach wowmidnight-worldserver' >&2 || true
+    pgrep -af 'docker attach .*wowmidnight-worldserver' >&2 || true
     FAILED=1
 else
     printf 'PASS  no script/docker child survives the --wait kill\n'
@@ -164,10 +165,10 @@ kill -TERM "$obspid" 2>/dev/null || true
 wait "$obspid" 2>/dev/null && sigrc=0 || sigrc=$?
 check "SIGTERM to observe exits 130" 130 "$sigrc"
 sleep 0.5
-if pgrep -f "$MARKER" >/dev/null 2>&1 || pgrep -f 'docker attach wowmidnight-worldserver' >/dev/null 2>&1; then
+if pgrep -f "$MARKER" >/dev/null 2>&1 || pgrep -f 'docker attach .*wowmidnight-worldserver' >/dev/null 2>&1; then
     printf 'FAIL  SIGTERM leaves no script/docker child\n' >&2
     pgrep -af "$MARKER" >&2 || true
-    pgrep -af 'docker attach wowmidnight-worldserver' >&2 || true
+    pgrep -af 'docker attach .*wowmidnight-worldserver' >&2 || true
     FAILED=1
 else
     printf 'PASS  SIGTERM leaves no script/docker child\n'

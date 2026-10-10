@@ -142,6 +142,49 @@ def kill_group(pid):
         pass
 
 
+# `docker attach` is the only channel into the worldserver's CLI: configs/worldserver.conf has
+# Ra.Enable = 0 and SOAP.Enabled = 0 (a slice copies it verbatim), so the telnet remote console and
+# SOAP are closed even though a GM account (game acct 1#1, level 3) exists. The attach's *stdin* is
+# the hazard: CliRunnable stops the whole world on `else if (feof(stdin)) World::StopNow(...)`
+# (trinitycore/src/server/worldserver/CommandLine/CliRunnable.cpp:174-176), `script` turns a closed
+# stdin into a ^D (0x04) on the pty, and docker carries that byte to the container's stdin. So the
+# write end is never closed while the attach lives: we send docker's own detach-keys sequence and
+# let the client detach with the container's stdin still open (item 431). ctrl-] is one 0x1d, not
+# the tty flow-control pair (^S/^Q), so the pty passes it through instead of eating it.
+_DETACH_KEYS = "ctrl-]"
+_DETACH_SEQ = b"\x1d"
+
+
+def _pipe_write(proc, data):
+    """Write to an attach's stdin; a client that already left is not an error."""
+    try:
+        proc.stdin.write(data)
+        proc.stdin.flush()
+    except (BrokenPipeError, OSError, ValueError):
+        pass
+
+
+def _quiesce(proc):
+    """End an attach WITHOUT an EOF on the worldserver's stdin.
+
+    Detach with docker's keys first (a closed pipe or a ^D would halt the server), give the client a
+    moment to leave, and only kill what ignored the keys. Our write end is closed *after* the child
+    is gone, when it can no longer reach the container.
+    """
+    _pipe_write(proc, _DETACH_SEQ)
+    try:
+        proc.wait(timeout=2)
+    except subprocess.TimeoutExpired:
+        pass
+    if proc.poll() is None:
+        kill_group(proc.pid)
+        proc.wait()
+    try:
+        proc.stdin.close()
+    except (BrokenPipeError, OSError, ValueError):
+        pass
+
+
 # top_level_alts <re> - one line per top-level `|` alternative (at most 10); a pattern with no
 # top-level `|` (or more than 10 parts, or `|` inside parentheses) is printed whole. The ONE
 # splitter behind `--match count`, for host and container reads alike.
@@ -271,23 +314,16 @@ def op_console(prefix, line, wait, max_bytes, max_lines):
     try:
         with os.fdopen(fd, "wb") as f:
             # No start_new_session=True: `setsid` itself creates the new session (and its group)
-            # and then execs `script`, so proc.pid stays the session/group leader.
-            cmd = local["setsid"]["script", "-qec", f"docker attach {prefix}-worldserver", "/dev/null"]
+            # and then execs `script`, so proc.pid stays the session/group leader. The attach's
+            # detach keys are explicit so a user's ~/.docker/config.json cannot change them.
+            cmd = local["setsid"]["script", "-qec",
+                        f"docker attach --detach-keys={_DETACH_KEYS} {prefix}-worldserver", "/dev/null"]
             proc = cmd.popen(stdin=subprocess.PIPE, stdout=f, stderr=subprocess.STDOUT)
-        try:
-            proc.stdin.write(line.encode("utf-8", "surrogateescape") + b"\n")
-        except (BrokenPipeError, OSError):
-            pass
-        finally:
-            try:
-                proc.stdin.close()
-            except (BrokenPipeError, OSError):
-                pass
+        _pipe_write(proc, line.encode("utf-8", "surrogateescape") + b"\n")
         prev, idle, t0 = -1, 0, int(time.time())
         while proc.poll() is None:
             time.sleep(0.3)
             if int(time.time()) - t0 >= wait:
-                kill_group(proc.pid)
                 break
             try:
                 cur = os.path.getsize(path)
@@ -296,11 +332,10 @@ def op_console(prefix, line, wait, max_bytes, max_lines):
             if cur > 0:
                 idle = idle + 1 if cur == prev else 0
                 if idle >= 4:
-                    kill_group(proc.pid)
                     break
             prev = cur
-        proc.wait()
-        kill_group(proc.pid)
+        # Leave by detaching, not by closing stdin or killing the client outright (item 431).
+        _quiesce(proc)
         proc = None
         out, err = cap_output(clean(Path(path).read_bytes()),
                               line.encode("utf-8", "surrogateescape"), max_bytes, max_lines,
@@ -309,7 +344,12 @@ def op_console(prefix, line, wait, max_bytes, max_lines):
         _werr(err)
     finally:
         if proc is not None:
-            kill_group(proc.pid)
+            # A cancellation signal can land here; still detach before giving up, and never let a
+            # second signal stop `_unlink`.
+            try:
+                _quiesce(proc)
+            except BaseException:
+                kill_group(proc.pid)
         _unlink(path)
 
 

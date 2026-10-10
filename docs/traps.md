@@ -243,8 +243,23 @@ step with no victim is silent. Its registry record is `bot-postcast-check`.
   ledger's own `INSERT … ON DUPLICATE KEY UPDATE` is immediate). Prefer live evidence — the bot
   logger lines (`travelling by hearthstone`, `used quest item`, `credited gameobject objective`,
   `DiagStep` distances). For persistent state, flush first (`.bots save [<botname>]` also *reads* the
-  live coordinates; otherwise `printf 'saveall\n' | timeout 5 script -qec "docker attach
-  wowmidnight-worldserver" /dev/null`) and read the row after that.
+  live coordinates; otherwise `tools/observe/observe live console saveall`) and read the row after
+  that.
+
+- **Never let `docker attach`'s stdin close: `script` turns a closed pipe into a ^D (0x04) and the
+  worldserver stops on `feof(stdin)` (item 431).** `docker attach` is the only console channel —
+  `configs/worldserver.conf` has `Ra.Enable = 0` and `SOAP.Enabled = 0`, so the telnet remote console
+  and SOAP are closed even though a GM account (`1#1`, level 3) exists. The dangerous shape is a
+  pipeline that ends its input, e.g. `printf 'saveall\n' | script -qec "docker attach
+  wowmidnight-worldserver" /dev/null`: when the pipe closes, `script` writes the EOF character
+  `0x04` to the pty, `docker attach` carries it to the container's stdin, and CliRunnable halts the
+  whole server on `else if (feof(stdin)) World::StopNow(SHUTDOWN_EXIT_CODE)`
+  (`trinitycore/src/server/worldserver/CommandLine/CliRunnable.cpp:174-176`) — every such call
+  restarted the slice and truncated `Server.log` (item 355's one mid-session restart; item 431).
+  `tools/observe/observe <target> console` keeps the pipe open and detaches with docker's own keys
+  (`docker attach --detach-keys=ctrl-]`, then writes `0x1d`), never a close and never `^D`; a fake
+  docker asserts that in `tools/tests/observe-console-eof.sh` (trap
+  `observe-console-eof-stops-worldserver`).
 
 - **`stack.sh db` selects no database and answers in mysql's *human* form.**  `<name> "<sql>"` runs
   mysql with no default schema and without `-N -B`, so an unqualified table name dies with `ERROR 1046

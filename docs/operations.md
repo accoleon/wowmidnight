@@ -43,8 +43,10 @@ tools/log-retention/prune-logs.sh --dry-run                     # what would go
 tools/log-retention/prune-logs.sh                               # dedupe + keep the 20 newest per log
 tail -f logs/bnetserver/Bnet.log
 tail -f logs/extraction.log                                # the extractor's own log
-# worldserver console (needs the pty; a pipe alone is swallowed)
-printf 'help\n' | timeout 10 script -qec "docker attach wowmidnight-worldserver" /dev/null
+# worldserver console (needs the pty, and its stdin must stay OPEN: a closed pipe makes `script`
+# send ^D (0x04), and the server stops on CliRunnable's feof(stdin) - item 431. observe detaches
+# with docker's own keys and never closes the attach's stdin.)
+tools/observe/observe live console help
 
 # --- DB -------------------------------------------------------------------
 docker exec wowmidnight-db mysql -uroot -ptrinitycore -e "SELECT id, username, bnet_account_id FROM auth.account;"
@@ -111,9 +113,12 @@ traps:
   `.lookup item Chasm Ooze` → `58204 - Chasm Ooze`). Handed an id it answers `No items found`, which
   reads exactly like "the item does not exist"; the id form is **`.lookup item id <id>`**. This is the
   cheap oracle for "does the server know this item".
-- **The per-command `timeout` is load-bearing**: the attach does not detach on EOF, so several
-  commands in one pipe work, but a command that waits for input eats the rest. The `script -qec`
-  wrapper above supplies the pty the console needs.
+- **Never close the console attach's stdin**: `script` turns a closed pipe into a ^D (0x04) on the
+  pty, `docker attach` carries it to the container, and the worldserver stops on
+  `else if (feof(stdin)) World::StopNow(...)` (`CliRunnable.cpp:174-176`) - so the old
+  `printf … | script -qec "docker attach wowmidnight-worldserver"` shape restarted the server on
+  every call (item 431). `tools/observe/observe <target> console` supplies the pty **and** detaches
+  with docker's own keys (`--detach-keys=ctrl-]`), so its stdin is never closed and no `^D` is sent.
 
 ## Ports and accounts (static)
 

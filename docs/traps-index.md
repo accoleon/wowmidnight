@@ -8,7 +8,7 @@ signal to guard and stays prose (`advisory`), and which is kept only for the rec
 Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-token view is `/traps`);
 `show` slices one record's narrative section out of `traps.md`, so the narrative is read on demand.
 
-73 records: 15 guard, 5 obsolete, 31 advisory, 22 enforced.
+74 records: 15 guard, 5 obsolete, 31 advisory, 23 enforced.
 
 | trap | section | enforcement | guard | test |
 |---|---|---|---|---|
@@ -26,6 +26,7 @@ Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-
 | `scope-home-absolute-false-block` | Log-reading guardrails and work.sh integration | enforced | `tools/hooks/noise-rules.ts:expandHome` | `.omp/hooks/tests/noise-guard.ts` |
 | `streaming-logs` | Log-reading guardrails and work.sh integration | enforced | `tools/hooks/noise-rules.ts` | `.omp/hooks/tests/noise-guard.ts` |
 | `dberrors-log-noise` | Reading server state, logs and character rows | enforced | `tools/hooks/noise-rules.ts:DBErrors` | `.omp/hooks/tests/noise-guard.ts` |
+| `observe-console-eof-stops-worldserver` | Reading server state, logs and character rows | enforced | `tools/observe/observe:_quiesce` | `tools/tests/observe-console-eof.sh` |
 | `root-script-arg-guard` | Runtime trees, symlinks and relocation | enforced | `tools/tests/arg-guard.sh` | `tools/tests/arg-guard.sh` |
 | `slice-branch-before-rename` | Slice ownership, replays and worktree git | enforced | `framework/lib/guards.mjs:integrationGuards` | `framework/tests/guards-fixes.sh` |
 | `slice-worktree-git-C` | Slice ownership, replays and worktree git | enforced | `framework/lib/guards.mjs` | `framework/tests/guards-fixes.sh` |
