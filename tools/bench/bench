@@ -8,10 +8,11 @@ ignored and a malformed line is counted, never fatal.
   bench sessions [--dir D] [--json]    one row per main session
   bench session <id-prefix> [--json]   one session + its subagents as child rows
   bench delegate [--json]              finished delegate runs recorded in the roadmap item_runs table
+  bench commands [--dir D] [--top N] [--json]   top Bash programs by tool_result bytes
 
 Metrics (all defined in README.md): wall_s, assistant_calls, tool_calls, tool_errors, retries,
 start_context_tokens, result_bytes, input_uncached, cache_read, cache_hit_pct, output_tokens, models,
-top_tools. Default transcript dir: ~/.claude-personal/projects/-home-accoleon-wowmidnight/.
+top_tools, commands. Default transcript dir: ~/.claude-personal/projects/-home-accoleon-wowmidnight/.
 
 Exit: 0 ok, 2 usage or unknown session id.
 """
@@ -55,6 +56,95 @@ def content_bytes(content):
                 total += len(item.encode("utf-8", "replace"))
         return total
     return 0
+
+
+ENV_ASSIGN_RE = re.compile(r'''^[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+''')
+CD_RE = re.compile(r'''^cd\s+(?:"[^"]*"|'[^']*'|\S+?)\s*(?:&&|;|\n)\s*''')
+
+
+def bash_program(command):
+    """Program of a shell command line: strip leading `cd ... &&` / `cd ...;` and env assignments,
+    then the first whitespace-delimited token (e.g. `tools/observe/observe`, `git`, `./stack.sh`).
+    `cd /x && FOO=1 git status` -> `git`; a command with no program -> None."""
+    if not isinstance(command, str):
+        return None
+    text = command.strip()
+    while text:
+        match = ENV_ASSIGN_RE.match(text) or CD_RE.match(text)
+        if match is None:
+            break
+        text = text[match.end():].lstrip()
+    tokens = text.split()
+    return tokens[0] if tokens else None
+
+
+def all_transcript_files(directory):
+    """Every main-session *.jsonl plus each session's subagents/agent-*.jsonl, for `commands`."""
+    files = []
+    for name in session_files(directory):
+        files.append(os.path.join(directory, name))
+        sid = os.path.splitext(name)[0]
+        for agent in subagent_files(directory, sid):
+            files.append(os.path.join(directory, sid, "subagents", agent))
+    return files
+
+
+def aggregate_commands(directory, top):
+    """Per-Bash-program aggregation over main sessions and subagents: resolve each Bash tool_use to
+    its tool_result by `tool_use.id`, then count / sum / max the result bytes. Sorted total desc."""
+    commands = {}  # tool_use.id -> program
+    results = {}   # tool_use.id -> summed result bytes
+    seen_ids = set()
+    for path in all_transcript_files(directory):
+        with open(path, "r", encoding="utf-8", errors="replace") as fh:
+            for raw in fh:
+                raw = raw.strip()
+                if not raw:
+                    continue
+                try:
+                    line = json.loads(raw)
+                except (ValueError, TypeError):
+                    continue
+                if not isinstance(line, dict):
+                    continue
+                kind = line.get("type")
+                message = line.get("message") if isinstance(line.get("message"), dict) else {}
+                content = message.get("content")
+                if not isinstance(content, list):
+                    continue
+                if kind == "assistant":
+                    for block in content:
+                        if not isinstance(block, dict) or block.get("type") != "tool_use":
+                            continue
+                        if block.get("name") != "Bash":
+                            continue
+                        tuid = block.get("id")
+                        if not isinstance(tuid, str) or not tuid or tuid in seen_ids:
+                            continue
+                        seen_ids.add(tuid)
+                        inp = block.get("input")
+                        program = bash_program(inp.get("command") if isinstance(inp, dict) else None)
+                        if program:
+                            commands[tuid] = program
+                elif kind == "user":
+                    for block in content:
+                        if not isinstance(block, dict) or block.get("type") != "tool_result":
+                            continue
+                        tuid = block.get("tool_use_id")
+                        if isinstance(tuid, str) and tuid:
+                            results[tuid] = results.get(tuid, 0) + content_bytes(block.get("content"))
+
+    programs = {}
+    for tuid, program in commands.items():
+        stats = programs.setdefault(program, {"count": 0, "result_bytes": 0, "max_result_bytes": 0})
+        nbytes = results.get(tuid, 0)
+        stats["count"] += 1
+        stats["result_bytes"] += nbytes
+        stats["max_result_bytes"] = max(stats["max_result_bytes"], nbytes)
+    rows = [{"program": program, "count": stats["count"], "result_bytes": stats["result_bytes"],
+             "max_result_bytes": stats["max_result_bytes"]} for program, stats in programs.items()]
+    rows.sort(key=lambda row: (-row["result_bytes"], row["program"]))
+    return rows[:top] if top and top > 0 else []
 
 
 def parse_file(path):
@@ -275,6 +365,16 @@ def print_one(row, indent=""):
     print(f"{indent}malformed_lines:{row['malformed_lines']}")
 
 
+def print_commands(rows):
+    header = ("program", "count", "result_bytes", "max_result_bytes")
+    table = [(row["program"], str(row["count"]), str(row["result_bytes"]),
+              str(row["max_result_bytes"])) for row in rows]
+    widths = [max([len(header[i])] + [len(r[i]) for r in table]) for i in range(len(header))]
+    print("  ".join(header[i].ljust(widths[i]) for i in range(len(header))).rstrip())
+    for row in table:
+        print("  ".join(row[i].ljust(widths[i]) for i in range(len(header))).rstrip())
+
+
 def print_delegate(rows):
     header = ("item", "route", "model", "agent", "calls", "usd", "duration_s", "started_at")
     table = []
@@ -337,6 +437,11 @@ def main(argv):
     p_delegate = sub.add_parser("delegate", help="finished delegate runs (roadmap item_runs)")
     p_delegate.add_argument("--json", action="store_true")
 
+    p_commands = sub.add_parser("commands", help="top Bash programs by tool_result bytes")
+    p_commands.add_argument("--dir", default=DEFAULT_DIR)
+    p_commands.add_argument("--top", type=int, default=15)
+    p_commands.add_argument("--json", action="store_true")
+
     args = parser.parse_args(argv)
     if args.cmd == "sessions":
         rows = [parse_file(os.path.join(args.dir, name)) for name in session_files(args.dir)]
@@ -368,6 +473,14 @@ def main(argv):
                 label = sub_row["agent_type"] or sub_row["id"]
                 print(f"subagent {label}:")
                 print_one(sub_row, indent="  ")
+        return EXIT_OK
+    if args.cmd == "commands":
+        rows = aggregate_commands(args.dir, args.top)
+        if args.json:
+            json.dump({"commands": rows}, sys.stdout, indent=2)
+            sys.stdout.write("\n")
+        else:
+            print_commands(rows)
         return EXIT_OK
     if args.cmd == "delegate":
         runs = load_delegate_runs()

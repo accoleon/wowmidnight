@@ -10,6 +10,7 @@ baseline cost/context metrics item 387 asks for. It makes no model calls and nev
 | `bench sessions [--dir D] [--json]` | one row per main session (top-level `*.jsonl` in `D`) |
 | `bench session <id-prefix> [--dir D] [--json]` | one main session plus its `subagents/agent-*.jsonl` as child rows |
 | `bench delegate [--json]` | finished delegate runs from the roadmap `item_runs` table (`source` = `delegate:*`) |
+| `bench commands [--dir D] [--top N] [--json]` | top Bash programs by summed `tool_result` bytes (main sessions + subagents; default N=15) |
 
 Default `--dir` is `~/.claude-personal/projects/-home-accoleon-wowmidnight/`. Input shape: top-level
 `*.jsonl` are main sessions; `<sessionId>/subagents/agent-*.jsonl` (+ `.meta.json`) are subagent runs.
@@ -33,6 +34,7 @@ A line that is not valid JSON is counted in `malformed_lines` and skipped; unkno
 | `output_tokens` | sum of `output_tokens` |
 | `models` | distinct `message.model` values seen in the file |
 | `top_tools` | top 5 tool names by summed `result_bytes` (tool name resolved through its `tool_use.id`) |
+| `commands` | per-Bash-program `count`, `result_bytes`, `max_result_bytes` over main sessions + subagents; the program is taken from `input.command` (leading `cd … &&`/`cd …;` and `VAR=…` assignments stripped), result bytes resolved through `tool_use.id`, sorted total desc |
 | `malformed_lines` | JSON lines that failed to parse (never fatal) |
 
 ## Delegate data
