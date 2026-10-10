@@ -1,0 +1,448 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["plumbum>=2.0,<3", "click>=8.5,<9"]
+# ///
+"""dungeon-scout - rank a slice's finder dungeons by kickable casters, and audit their tuning.
+
+Reads the world DB through `tools/observe/observe <target> db` (SELECT only) and the client DB2
+through `dev-tools/wowdb2`. Everything here is read-only.
+
+A creature "casts" only when it has a `smart_scripts` row with source_type 0, action_type 11 and
+entryorguid > 0 on a `creature_template` whose AIName is 'SmartAI'. `creature_template_spell`
+alone does not cast, and a C++-scripted caster is invisible to this tool: its casts live in the
+binary, not in the DB.
+
+A spell is kickable when it is timed (SpellCastTimes.Base > 0 via SpellMisc.CastingTimeIndex) or
+channelled (SpellMisc.Attributes2 & 0x44), and SpellCategories.PreventionType has bit 1 (SILENCE).
+Only DifficultyID 0 SpellMisc/SpellCategories rows are used.
+
+`click` and `plumbum` are imported lazily so the pure kickable/ranking helpers can be exercised by
+the offline test (tools/tests/dungeon-scout.py) with only the standard library.
+"""
+
+import json
+import math
+import re
+import subprocess
+import sys
+import tempfile
+from collections import defaultdict
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+OBSERVE = ROOT / "tools" / "observe" / "observe"
+DB2_DIR = ROOT / "data" / "dbc" / "enUS"
+
+# Finder dungeons only: LFGDungeons.TypeID 1.
+FINDER_TYPE = 1
+
+# SQL exports, all SELECT-only, cached per run in a temp dir. The `%s` is a comma-joined map list:
+# the creature tables are ~540k rows repo-wide, but a finder-dungeon map set trims them ~10x.
+SQL = {
+    "lfg": "SELECT dungeonId AS dungeon, position_x AS x, position_y AS y, position_z AS z "
+           "FROM lfg_dungeon_template",
+    "entr": "SELECT w.MapID AS map, w.LocX AS x, w.LocY AS y, w.LocZ AS z, w.Comment AS name "
+            "FROM areatrigger_teleport a JOIN world_safe_locs w ON a.PortLocID=w.ID "
+            "WHERE w.MapID IN (%s)",
+    "cspells": "SELECT DISTINCT ss.entryorguid AS entry, ss.action_param1 AS spell "
+               "FROM smart_scripts ss "
+               "JOIN creature_template ct ON ct.entry=ss.entryorguid "
+               "JOIN creature c ON c.id=ss.entryorguid "
+               "WHERE ss.source_type=0 AND ss.action_type=11 AND ss.entryorguid>0 "
+               "AND ct.AIName='SmartAI' AND c.map IN (%s)",
+    "ctd": "SELECT Entry AS entry, DifficultyID AS difficulty, ContentTuningID AS content_tuning "
+           "FROM creature_template_difficulty "
+           "WHERE Entry IN (SELECT DISTINCT id FROM creature WHERE map IN (%s))",
+    "spawns": "SELECT c.map AS map, c.id AS entry, c.position_x AS x, c.position_y AS y, "
+              "c.position_z AS z, c.spawnDifficulties AS difficulties, ct.name AS name "
+              "FROM creature c JOIN creature_template ct ON ct.entry=c.id "
+              "WHERE c.map IN (%s)",
+}
+
+
+def die(reason):
+    sys.stderr.write("dungeon-scout: %s\n" % reason)
+    sys.exit(2)
+
+
+# ---------------------------------------------------------------------------
+# Pure helpers (stdlib only; the offline test imports these directly).
+# ---------------------------------------------------------------------------
+
+def parse_difficulties(value):
+    """The difficulty ids in a `creature.spawnDifficulties` literal ('1,2,8,23' -> {1,2,8,23}).
+
+    '0' is DIFFICULTY_NONE, not "all difficulties": the core stores the literal list and spawns
+    the creature only when the map's difficulty is in it (Map.cpp).
+    """
+    return {int(t) for t in re.split(r"[,\s]+", value.strip()) if t.isdigit()}
+
+
+def spawn_matches_difficulty(value, difficulty):
+    return difficulty in parse_difficulties(value)
+
+
+def kickable_kind(casting_time_index, attributes2, prevention_type, cast_times):
+    """'<ms>' / 'chan' when the spell can be interrupted, else None.
+
+    PreventionType bit 1 is SILENCE; 0x44 is the pair of channelled Attributes2 bits.
+    """
+    if not prevention_type & 1:
+        return None
+    if attributes2 & 0x44:
+        return "chan"
+    base = cast_times.get(casting_time_index, 0)
+    if base > 0:
+        return "%dms" % base
+    return None
+
+
+def within_radius(origin, position, radius):
+    return math.dist(origin, position) <= radius
+
+
+def rank_finders(rows):
+    """Nearest caster first; a dungeon with no caster arrives last, ties by dungeon id."""
+    return sorted(rows, key=lambda r: (r["nearest_yd"] is None,
+                                       r["nearest_yd"] if r["nearest_yd"] is not None else 0.0,
+                                       r["dungeon"]))
+
+
+# ---------------------------------------------------------------------------
+# Offline data: DB2
+# ---------------------------------------------------------------------------
+
+def open_db2():
+    sys.path.insert(0, str(ROOT / "dev-tools" / "wowdb2"))
+    from wowdb2.db2 import DB2  # noqa: E402  (path built just above)
+
+    d = str(DB2_DIR)
+    return {name: DB2.open(table, d) for name, table in {
+        "lfg": "LFGDungeons", "ct": "ContentTuning", "misc": "SpellMisc",
+        "cast": "SpellCastTimes", "prev": "SpellCategories", "spell": "SpellName",
+    }.items()}
+
+
+def content_tuning_bands(ct_db):
+    return {r.id: (r._value("MinLevel"), r._value("MaxLevel")) for r in ct_db.records}
+
+
+def spell_tables(db2):
+    """(cast_times, misc_by_spell, prev_by_spell, spell_names) for kickability checks."""
+    cast_times = {r.id: r._value("Base") for r in db2["cast"].records}
+    misc = {}
+    for r in db2["misc"].records:
+        if r._value("DifficultyID") == 0:
+            misc.setdefault(r.parent_id, r)
+    prev = {}
+    for r in db2["prev"].records:
+        if r._value("DifficultyID") == 0:
+            prev.setdefault(r.parent_id, r._value("PreventionType"))
+    # by_id, not records: SpellName's record-copy table resolves names records alone miss.
+    names = {sid: r._value("Name") for sid, r in db2["spell"].by_id.items()}
+    return cast_times, misc, prev, names
+
+
+# ---------------------------------------------------------------------------
+# World data: observe db exports
+# ---------------------------------------------------------------------------
+
+def _mysql_unescape(value):
+    return value.replace("\\t", "\t").replace("\\n", "\n").replace("\\0", "\0").replace("\\\\", "\\")
+
+
+def parse_rows(data):
+    """mysql batch output: a tab-separated header line, then tab-separated rows."""
+    text = data.decode("utf-8", "replace")
+    lines = text.split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    if not lines:
+        return []
+    header = lines[0].split("\t")
+    return [dict(zip(header, (_mysql_unescape(v) for v in line.split("\t")))) for line in lines[1:]]
+
+
+def export(target, name, maps, cache_dir):
+    """One cached SELECT. The temp file is per run, never in the repo."""
+    path = Path(cache_dir) / ("%s.tsv" % name)
+    if path.exists():
+        return path.read_bytes()
+    from plumbum import local  # lazy: keeps the pure helpers importable without deps
+
+    sql = SQL[name] % ",".join(str(m) for m in maps) if "%s" in SQL[name] else SQL[name]
+    cmd = local[str(OBSERVE)][str(target), "db", "--database", "world", sql]
+    proc = cmd.popen(stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    out, _ = proc.communicate()
+    out = out or b""
+    if proc.returncode != 0:
+        tail = out.decode("utf-8", "replace").strip().splitlines()
+        die("SQL export %s failed (exit %d): %s" % (name, proc.returncode, tail[-1] if tail else "no output"))
+    path.write_bytes(out)
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Context assembly
+# ---------------------------------------------------------------------------
+
+def finder_dungeons(db2, lfg_pos, entr):
+    bands = content_tuning_bands(db2["ct"])
+    out = []
+    for r in db2["lfg"].records:
+        if r._value("TypeID") != FINDER_TYPE:
+            continue
+        did, m = r.id, r._value("MapID")
+        pos = lfg_pos.get(did)
+        if pos is None:
+            pos = entr.get(m, (None,))[:3]
+        if not pos or pos[0] is None:
+            continue
+        lo, hi = bands.get(r._value("ContentTuningID"), (0, 0))
+        out.append({"dungeon": did, "name": r._value("Name"), "map": m,
+                    "difficulty": r._value("DifficultyID"), "lo": lo, "hi": hi, "pos": tuple(pos)})
+    return out
+
+
+def _spell_map(cspells_rows, cast_times, misc, prev):
+    """creature entry -> {spell id: '3ms'/'chan'} for every kickable cast action."""
+    out = defaultdict(dict)
+    for row in cspells_rows:
+        entry, spell = row.get("entry", ""), row.get("spell", "")
+        if not entry.lstrip("-").isdigit() or not spell.isdigit():
+            continue
+        m = misc.get(int(spell))
+        if m is None:
+            continue
+        kind = kickable_kind(m._value("CastingTimeIndex"), m._value("Attributes2"),
+                             prev.get(int(spell), 0), cast_times)
+        if kind:
+            out[int(entry)][int(spell)] = kind
+    return out
+
+
+def collect(target, need_cast):
+    """Build the data both subcommands need. The SQL cache lives in a per-run temp dir."""
+    db2 = open_db2()
+    with tempfile.TemporaryDirectory(prefix="dungeon-scout-") as cache_dir:
+        lfg_pos = {}
+        for row in parse_rows(export(target, "lfg", [], cache_dir)):
+            lfg_pos[int(row["dungeon"])] = (float(row["x"]), float(row["y"]), float(row["z"]))
+        maps = sorted({r._value("MapID") for r in db2["lfg"].records
+                       if r._value("TypeID") == FINDER_TYPE})
+
+        entr = {}
+        for row in parse_rows(export(target, "entr", maps, cache_dir)):
+            entr.setdefault(int(row["map"]), (float(row["x"]), float(row["y"]), float(row["z"]), row.get("name", "")))
+        finders = finder_dungeons(db2, lfg_pos, entr)
+
+        ctd = {}
+        for row in parse_rows(export(target, "ctd", maps, cache_dir)):
+            ctd[(int(row["entry"]), int(row["difficulty"]))] = int(row["content_tuning"])
+
+        spell_map, spell_names = {}, {}
+        if need_cast:
+            cast_times, misc, prev, spell_names = spell_tables(db2)
+            spell_map = _spell_map(parse_rows(export(target, "cspells", maps, cache_dir)),
+                                   cast_times, misc, prev)
+
+        spawns_by_map = defaultdict(list)
+        for row in parse_rows(export(target, "spawns", maps, cache_dir)):
+            spawns_by_map[int(row["map"])].append(
+                (int(row["entry"]), float(row["x"]), float(row["y"]), float(row["z"]),
+                 row.get("difficulties", ""), row.get("name", "")))
+
+        return {"finders": finders, "spawns": spawns_by_map, "ctd": ctd,
+                "bands": content_tuning_bands(db2["ct"]),
+                "spell_map": spell_map, "spell_names": spell_names}
+
+
+def dungeon_spawns(ctx, finder):
+    diff = finder["difficulty"]
+    return [s for s in ctx["spawns"].get(finder["map"], [])
+            if spawn_matches_difficulty(s[4], diff)]
+
+
+def nearest_caster(ctx, finder, radius):
+    pos = finder["pos"]
+    casters = [s for s in dungeon_spawns(ctx, finder) if s[0] in ctx["spell_map"]]
+    dist = sorted((math.dist(pos, s[1:4]), s) for s in casters)
+    within = sum(1 for d, _ in dist if d <= radius)
+    return dist, within
+
+
+def spells_of(ctx, entry):
+    for sid in sorted(ctx["spell_map"].get(entry, {})):
+        yield sid, ctx["spell_names"].get(sid, "?"), ctx["spell_map"][entry][sid]
+
+
+def casters_row(ctx, finder, radius):
+    dist, within = nearest_caster(ctx, finder, radius)
+    spawns = dungeon_spawns(ctx, finder)
+    casters = [s for s in spawns if s[0] in ctx["spell_map"]]
+    near = dist[0] if dist else None
+    nearest = None
+    if near:
+        entry, name = near[1][0], near[1][5] or "?"
+        spells = [{"id": sid, "name": sn, "cast": kind} for sid, sn, kind in spells_of(ctx, entry)]
+        nearest = {"entry": entry, "name": name, "spells": spells}
+    return {"dungeon": finder["dungeon"], "name": finder["name"], "map": finder["map"],
+            "band": "%d-%d" % (finder["lo"], finder["hi"]), "spawns": len(spawns),
+            "casters": len(casters), "caster_pct": round(100 * len(casters) / len(spawns)) if spawns else 0,
+            "within_radius": within, "nearest_yd": round(near[0], 1) if near else None,
+            "nearest": nearest}
+
+
+def invalid_tuning(ctx, finder):
+    """Entries spawned here whose ContentTuning for this difficulty sits outside the LFG band."""
+    bad = defaultdict(set)
+    for entry, _x, _y, _z, _d, _n in dungeon_spawns(ctx, finder):
+        ct_id = ctx["ctd"].get((entry, finder["difficulty"]))
+        if not ct_id:
+            continue
+        band = ctx["bands"].get(ct_id)
+        if band is None:
+            continue
+        if band[0] > finder["hi"] or band[1] < finder["lo"]:
+            bad[entry].add(ct_id)
+    return bad
+
+
+# ---------------------------------------------------------------------------
+# Subcommands
+# ---------------------------------------------------------------------------
+
+def _parse_levels(value):
+    m = re.fullmatch(r"(\d+)\s*-\s*(\d+)", value)
+    if not m:
+        die("bad --levels %r (want LO-HI, e.g. 10-30)" % value)
+    lo, hi = int(m.group(1)), int(m.group(2))
+    if lo > hi:
+        die("bad --levels: LO > HI")
+    return lo, hi
+
+
+def op_casters(target, radius, levels, dungeon_id, as_json):
+    ctx = collect(target, need_cast=True)
+    finders = ctx["finders"]
+    if levels:
+        lo, hi = _parse_levels(levels)
+        finders = [d for d in finders if d["lo"] <= hi and d["hi"] >= lo]
+    if dungeon_id is not None:
+        finders = [d for d in finders if d["dungeon"] == dungeon_id]
+        if not finders:
+            die("no finder dungeon %d (is it TypeID 1 with a known entrance?)" % dungeon_id)
+        f = finders[0]
+        _print_dungeon_cast(ctx, f, radius, as_json)
+        return
+
+    rows = rank_finders([casters_row(ctx, f, radius) for f in finders if dungeon_spawns(ctx, f)])
+    if as_json:
+        print(json.dumps(rows, indent=2, ensure_ascii=False))
+        return
+    print("dungeon\tname\tmap\tband\tspawns\tcasters\tcaster%%\tcasters<=%gyd\tnearest_yd\tnearest caster [kickable spells]"
+          % radius)
+    for r in rows:
+        near = "-"
+        if r["nearest"]:
+            spells = ", ".join(s["name"] for s in r["nearest"]["spells"])
+            near = "%s [%s]" % (r["nearest"]["name"], spells)
+        print("\t".join(str(v) for v in (
+            r["dungeon"], r["name"], r["map"], r["band"], r["spawns"], r["casters"], r["caster_pct"],
+            r["within_radius"], r["nearest_yd"] if r["nearest_yd"] is not None else "-", near)))
+
+
+def _print_dungeon_cast(ctx, finder, radius, as_json):
+    counts = defaultdict(int)
+    names = {}
+    for entry, x, y, z, _d, name in dungeon_spawns(ctx, finder):
+        if entry in ctx["spell_map"] and within_radius(finder["pos"], (x, y, z), radius):
+            counts[entry] += 1
+            names[entry] = name
+    creatures = []
+    for entry, count in sorted(counts.items(), key=lambda kv: (-kv[1], names.get(kv[0], ""))):
+        creatures.append({"entry": entry, "name": names.get(entry, "?"), "count": count,
+                          "spells": [{"id": sid, "name": sn, "cast": kind}
+                                     for sid, sn, kind in spells_of(ctx, entry)]})
+    if as_json:
+        print(json.dumps({"dungeon": finder["dungeon"], "name": finder["name"], "map": finder["map"],
+                          "radius": radius, "casters": creatures}, indent=2, ensure_ascii=False))
+        return
+    total = sum(c["count"] for c in creatures)
+    print("%s (%d): %d kickable casters within %g yd" % (finder["name"], finder["dungeon"], total, radius))
+    for c in creatures:
+        spells = "; ".join("%d %s %s" % (s["id"], s["name"], s["cast"]) for s in c["spells"])
+        print("%3dx %s (%d): %s" % (c["count"], c["name"], c["entry"], spells))
+
+
+def op_tuning(target, as_json):
+    ctx = collect(target, need_cast=False)
+    rows = []
+    for f in ctx["finders"]:
+        if not dungeon_spawns(ctx, f):
+            continue
+        bad = invalid_tuning(ctx, f)
+        if not bad:
+            continue
+        rows.append({"dungeon": f["dungeon"], "name": f["name"], "map": f["map"],
+                     "band": "%d-%d" % (f["lo"], f["hi"]),
+                     "entries": [{"entry": e, "content_tuning": sorted(cs)} for e, cs in sorted(bad.items())]})
+    if as_json:
+        print(json.dumps(rows, indent=2, ensure_ascii=False))
+        return
+    print("dungeon\tname\tband\tentries (entry: ContentTuning)")
+    for r in rows:
+        entries = ", ".join("%d: %s" % (e["entry"], ",".join(map(str, e["content_tuning"])))
+                            for e in r["entries"])
+        print("%d\t%s\t%s\t%s" % (r["dungeon"], r["name"], r["band"], entries))
+
+
+def main():
+    import click  # lazy: see the module docstring
+
+    # `| head` closing the pipe must not print Python's flush traceback: SIGPIPE kills the process
+    # silently instead (the stdout contract is the data bytes, not a BrokenPipeError notice).
+    import signal
+    if hasattr(signal, "SIGPIPE"):
+        signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+
+    @click.group(context_settings={"help_option_names": ["-h", "--help"]})
+    def cli():
+        """dungeon-scout - kickable-caster ranking and tuning audit for a slice's finders.
+
+        \b
+        A caster is a SmartAI creature with a smart_scripts CAST action (source_type 0,
+        action_type 11, entryorguid > 0). creature_template_spell alone does NOT cast, and a
+        C++-scripted caster is invisible here - its casts are in the binary, not the DB.
+        """
+
+    @cli.command()
+    @click.option("--target", default="live", show_default=True,
+                  help="observe target: a slice name or 'live'")
+    @click.option("--radius", type=click.FloatRange(1), default=80.0, show_default=True,
+                  help="caster radius around the dungeon entrance, yards")
+    @click.option("--levels", default=None, help="keep finder bands overlapping LO-HI, e.g. 10-30")
+    @click.option("--dungeon", "dungeon_id", type=int, default=None,
+                  help="one dungeon id: list the casters within --radius instead of the table")
+    @click.option("--json", "as_json", is_flag=True, help="emit JSON")
+    def casters(target, radius, levels, dungeon_id, as_json):
+        """Rank finder dungeons by nearest kickable caster, or drill into one."""
+        op_casters(target, radius, levels, dungeon_id, as_json)
+
+    @cli.command()
+    @click.option("--target", default="live", show_default=True,
+                  help="observe target: a slice name or 'live'")
+    @click.option("--json", "as_json", is_flag=True, help="emit JSON")
+    def tuning(target, as_json):
+        """Finders whose spawned creatures are tuned outside the dungeon's LFG band."""
+        op_tuning(target, as_json)
+
+    try:
+        cli()
+    except Exception as e:  # known runtime failures: DB2 data, observe/docker, SQL, bad input
+        die("%s: %s" % (type(e).__name__, e))
+
+
+if __name__ == "__main__":
+    main()
