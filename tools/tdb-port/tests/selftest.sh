@@ -22,6 +22,7 @@ check() { # check <label> <expr...>
 
 check "--help exits 0" "$tool" --help
 check "unknown verb fails" bash -c "! '$tool' frobnicate 2>/dev/null"
+check "plan/emit/check expose the delta flags" bash -c "'$tool' emit --help | grep -q only-entries-from-template-sql"
 check "emit --source rejects blank" bash -c "! '$tool' emit --map 1 --out /tmp/tp.sql --source '' 2>/dev/null"
 check "emit --source-ref rejects blank" bash -c "! '$tool' emit --map 1 --out /tmp/tp.sql --source-ref '   ' 2>/dev/null"
 
@@ -113,7 +114,7 @@ for label, pred, addon_pred in tp.CHECKS:
         pred.format(**consts)
     if addon_pred:
         addon_pred.format(**consts)
-tp.PLAN_SQL.format(map=1, mine_guid_min=1, entry_max=1, base=1, low_guid="", port_guid_min=1)
+tp.PLAN_SQL.format(map=1, mine_guid_min=1, entry_max=1, base=1, low_guid="", delta_filter="", port_guid_min=1)
 
 # 6. the guid scope: `hi` is the pilot's rule, `hi+low` adds the low-guid rows we do not already have
 p.low_guid = False
@@ -360,6 +361,33 @@ tp_ep2.mine, tp_ep2.live, tp_ep2.maps, tp_ep2.template_spawns = FakeDb("mine"), 
 tp_ep2.placed, tp_ep2.kept, tp_ep2.report, tp_ep2.refs = [7], [7], {}, {"creature": {7}}
 tp_ep2._plan_templates()
 eq("tpl nothing missing -> nothing ported", (tp_ep2.report["templates"]["entries_missing"], tp_ep2.tpl_entries), (0, []))
+
+# 10. delta pack (item 375): block picking, the template-file reader, the exact-block file check
+tpl_sql = ("DELETE FROM `creature_template` WHERE (`entry`) IN (('5'));\nINSERT INTO `creature_template`\n(`entry`)\nVALUES (5);\n"
+           "UPDATE `creature_template` SET `AIName` = 'SmartAI' WHERE `entry` IN (5);\n"
+           "DELETE FROM `smart_scripts` WHERE 1;\nINSERT INTO `smart_scripts`\n(`entryorguid`)\nVALUES (5);\n")
+eq("delta template tables, first-seen order", tp.template_sql_tables(tpl_sql), ["creature_template", "smart_scripts"])
+packs = "DELETE FROM `creature` WHERE `guid` BETWEEN 99000002 AND 99037263;\nDELETE FROM `creature` WHERE `guid` BETWEEN 99238286 AND 99274419;\n"
+blocks = tp.declared_creature_blocks(packs + "DELETE FROM `creature` WHERE `guid` BETWEEN 10 AND 20;\n")
+eq("delta declared blocks ignore the low guid range", blocks, [(99000002, 99037263), (99238286, 99274419)])
+eq("delta base above every declared block", tp.pick_delta_base(99274419, blocks), 99274420)
+eq("delta base above a live row beyond the files", tp.pick_delta_base(99300000, blocks), 99300001)
+eq("delta base never inside the custom space start", tp.pick_delta_base(0, []), tp.CUSTOM_GUID_MIN + 2)
+eq("delta overlap detected", tp.blocks_overlap(99037000, 99037300, blocks), [(99000002, 99037263)])
+eq("delta fresh block has no overlap", tp.blocks_overlap(99274420, 99274436, blocks), [])
+good = ("-- header\nDELETE FROM `creature` WHERE `guid` BETWEEN 100 AND 102;\n"
+        "DELETE FROM `creature_addon` WHERE `guid` BETWEEN 100 AND 102;\n-- map 1\n"
+        "INSERT INTO `creature`\n(`guid`)\nVALUES (100),(101),(102);\n"
+        "INSERT INTO `creature_addon`\n(`guid`)\nVALUES (101);\n")
+eq("delta file check passes the exact block", tp.check_delta_file(good, 100, 102), [])
+eq("delta file check rejects a wider DELETE", len(tp.check_delta_file(good.replace("AND 102;\nDELETE FROM `creature_addon`", "AND 103;\nDELETE FROM `creature_addon`"), 100, 102)), 1)
+eq("delta file check rejects another table", len(tp.check_delta_file(good + "DELETE FROM `creature_template` WHERE `guid` BETWEEN 100 AND 102;\n", 100, 102)), 1)
+eq("delta file check rejects a stray statement", len(tp.check_delta_file(good + "UPDATE creature SET id=1;\n", 100, 102)), 1)
+eq("delta file check needs a creature DELETE", tp.check_delta_file("-- x\n", 100, 102), ["no DELETE on creature"])
+eq("delta low-guid maps are the six hi+low packs", tp.DELTA_LOW_MAPS, (1642, 1643, 1220, 1116, 2222, 870))
+class A: pass
+a = A(); a.maps = "2444, 2601"; a.map = None
+eq("delta maps parse", tp.delta_maps(a), [2444, 2601])
 
 if failures:
     for f in failures:

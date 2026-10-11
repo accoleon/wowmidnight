@@ -278,7 +278,7 @@ CREATE TABLE _base AS
   FROM creature WHERE map = {map} AND (guid >= {mine_guid_min}{low_guid});
 -- 2. entry must exist in OUR creature_template (else the engine skips the spawn every boot)
 CREATE TABLE _k1 AS SELECT b.* FROM _base b
-  WHERE b.id <= {entry_max} AND EXISTS (SELECT 1 FROM _our_tpl t WHERE t.entry = b.id);
+  WHERE b.id <= {entry_max} AND EXISTS (SELECT 1 FROM _our_tpl t WHERE t.entry = b.id){delta_filter};
 -- 3. the map origin is an unset placeholder, not a spawn site
 CREATE TABLE _k2 AS SELECT k.* FROM _k1 k WHERE NOT (ABS(k.rx) < 2 AND ABS(k.ry) < 2);
 -- 4. already spawned by us there
@@ -395,7 +395,8 @@ CHECKS = [
 class Port:
     def __init__(self, mine: Db, live: Db, map_id: int, base: int | None, diagnostics: bool = False,
                  source: str = DEFAULT_SOURCE, source_ref: str = DEFAULT_SOURCE_REF,
-                 guid_scope: str = "hi"):
+                 guid_scope: str = "hi", delta: "DeltaSource | None" = None):
+        self.delta = delta
         self.mine, self.live, self.map = mine, live, map_id
         self.base = base
         self.source, self.source_ref = source, source_ref
@@ -436,6 +437,15 @@ class Port:
                                     f" WHERE CreatureDisplayID IN ({inlist})"))
         else:
             mine.load("id int unsigned NOT NULL PRIMARY KEY", "_our_model", "id", "")
+        if self.delta:      # the to-be-ported templates count as present for the normalisations
+            d = self.delta.db
+            mine.sql(f"REPLACE INTO _our_tpl (entry, unit_flags, RegenHealth)"
+                     f" SELECT entry, unit_flags, RegenHealth FROM `{d}`.creature_template;")
+            mine.sql(f"REPLACE INTO _our_equip (entry, id) SELECT CreatureID, ID"
+                     f" FROM `{d}`.creature_equip_template;")
+            if used_models:
+                mine.sql(f"INSERT IGNORE INTO _our_model (id) SELECT DISTINCT CreatureDisplayID"
+                         f" FROM `{d}`.creature_template_model WHERE CreatureDisplayID IN ({inlist});")
         mine.load("entry int unsigned NOT NULL, id tinyint unsigned NOT NULL,"
                   " PRIMARY KEY (entry, id)", "_our_equip", "entry, id",
                   self.live.sql("SELECT CreatureID, ID FROM creature_equip_template"
@@ -472,9 +482,13 @@ class Port:
             f"SELECT DISTINCT id FROM creature WHERE map = {self.map}"
             f" AND {self._scope_sql('creature')}"
             " ORDER BY id")]
+        # a delta also tests against the packs' own blocks (the live ones are the earlier port)
         self.load_reference(entries or ["0"])
         mine.sql(PLAN_SQL.format(map=self.map, mine_guid_min=MINE_GUID_MIN, entry_max=ENTRY_MAX,
-                                 base=self.base, port_guid_min=PORT_GUID_MIN,
+                                 base=self.base,
+                                 port_guid_min=PORT_GUID_MIN if not self.delta else 2 ** 63,
+                                 delta_filter="" if not self.delta else
+                                 f" AND b.id IN (SELECT entry FROM `{self.delta.db}`.creature_template)",
                                  low_guid="" if not self.low_guid else
                                  " OR NOT EXISTS (SELECT 1 FROM _our_pos s"
                                  " WHERE s.`guid` = creature.`guid` AND s.`id` = creature.`id`)"))
@@ -496,6 +510,18 @@ class Port:
             "rows_low_guid": mine.num(
                 f"SELECT COUNT(*) FROM _base WHERE guid < {MINE_GUID_MIN}"),
         })
+        if self.delta:
+            d = self.delta.db
+            self.report.update({
+                "delta_rows_off_list": mine.num(
+                    f"SELECT COUNT(*) FROM _base b WHERE b.id NOT IN (SELECT entry FROM `{d}`.creature_template)"),
+                # off the list but templated in our DB: spawned by the applied pack (or a hand spawn)
+                "delta_rows_already_templated": mine.num(
+                    f"SELECT COUNT(*) FROM _base b WHERE b.id NOT IN (SELECT entry FROM `{d}`.creature_template)"
+                    " AND EXISTS (SELECT 1 FROM _our_tpl t WHERE t.entry = b.id)"),
+                "delta_rows_entry_too_large": mine.num(
+                    f"SELECT COUNT(*) FROM _base b WHERE b.id > {ENTRY_MAX}"),
+            })
         return self.report
 
     # ---- staging + normalisation ----------------------------------------------------------------
@@ -574,7 +600,7 @@ INSERT INTO _port_a SELECT m.new_guid, {acols}
             findings = self.check()
             if findings:
                 raise SystemExit("refusing to emit: " + ", ".join(f"{k}={v}" for k, v in findings))
-        groups = split_dump(sh(self._dump_cmd()), {"_port_c": "creature", "_port_a": "creature_addon"})
+        groups = self.dump_groups()
         header = self.header(label)
         with open(out_path, "w") as fh:
             fh.write(header)
@@ -586,6 +612,9 @@ INSERT INTO _port_a SELECT m.new_guid, {acols}
         self.report["out"] = out_path
         self.report["bytes"] = os.path.getsize(out_path)
         return self.report
+
+    def dump_groups(self) -> dict[str, list[str]]:
+        return split_dump(sh(self._dump_cmd()), {"_port_c": "creature", "_port_a": "creature_addon"})
 
     def _dump_cmd(self) -> list[str]:
         return ["docker", "exec", "-i", "-e", "MYSQL_PWD=x", self.mine.container, "mysqldump",
@@ -620,25 +649,7 @@ INSERT INTO _port_a SELECT m.new_guid, {acols}
             "-- Normalised to our core's own load-time autofix (each value is what `ObjectMgr::LoadCreatures`",
             "-- itself writes when it repairs such a row, so the port adds no DBErrors lines):",
         ]
-        labels = [
-            ("spawnDifficulties", "`spawnDifficulties` -> '0'"),
-            ("phase", "`PhaseId`/`PhaseGroup` -> 0"),
-            ("movement", "`MovementType` 1 -> 0 where `wander_distance` = 0"),
-            ("wander", "`wander_distance` -> 0 where `MovementType` = 0"),
-            ("terrainSwapMap", "`terrainSwapMap` -> -1"),
-            ("modelid", "`modelid` -> 0 (display id absent from our store)"),
-            ("equipment_id", "`equipment_id` -> 0 (absent from our `creature_equip_template`)"),
-            ("curHealthPct", "`curHealthPct` -> NULL (our template sets `RegenHealth`)"),
-            ("unit_flags", "`unit_flags` masked with UNIT_FLAG_ALLOWED (0x%X)" % UNIT_FLAG_ALLOWED),
-            ("unit_flags2", "`unit_flags2` masked with UNIT_FLAG2_ALLOWED (0x%X)" % UNIT_FLAG2_ALLOWED),
-            ("unit_flags3", "`unit_flags3` masked with UNIT_FLAG3_ALLOWED (0x%X)" % UNIT_FLAG3_ALLOWED),
-            ("feign_death", "UNIT_FLAG2_FEIGN_DEATH cleared without IMMUNE_TO_PC|IMMUNE_TO_NPC"),
-            ("addon_mount", "`creature_addon.mount` -> 0 (display id absent from our store)"),
-            ("addon_stand_state", "`creature_addon.StandState` -> 0 (>= MAX_UNIT_STAND_STATE)"),
-            ("addon_anim_tier", "`creature_addon.AnimTier` -> 0 (>= AnimTier::Max)"),
-            ("addon_sheath_state", "`creature_addon.SheathState` -> 0 (>= MAX_SHEATH_STATE)"),
-        ]
-        for key, text in labels:
+        for key, text in NORM_LABELS:
             lines.append(f"--   * {n(key):>5}  {text}")
         lines += [
             "--",
@@ -659,6 +670,27 @@ INSERT INTO _port_a SELECT m.new_guid, {acols}
         return "\n".join(lines) + "\n"
 
 
+# (norm key, header text) - one list for the single-map and the delta header
+NORM_LABELS = [
+    ("spawnDifficulties", "`spawnDifficulties` -> '0'"),
+    ("phase", "`PhaseId`/`PhaseGroup` -> 0"),
+    ("movement", "`MovementType` 1 -> 0 where `wander_distance` = 0"),
+    ("wander", "`wander_distance` -> 0 where `MovementType` = 0"),
+    ("terrainSwapMap", "`terrainSwapMap` -> -1"),
+    ("modelid", "`modelid` -> 0 (display id absent from our store)"),
+    ("equipment_id", "`equipment_id` -> 0 (absent from our `creature_equip_template`)"),
+    ("curHealthPct", "`curHealthPct` -> NULL (our template sets `RegenHealth`)"),
+    ("unit_flags", "`unit_flags` masked with UNIT_FLAG_ALLOWED (0x%X)" % UNIT_FLAG_ALLOWED),
+    ("unit_flags2", "`unit_flags2` masked with UNIT_FLAG2_ALLOWED (0x%X)" % UNIT_FLAG2_ALLOWED),
+    ("unit_flags3", "`unit_flags3` masked with UNIT_FLAG3_ALLOWED (0x%X)" % UNIT_FLAG3_ALLOWED),
+    ("feign_death", "UNIT_FLAG2_FEIGN_DEATH cleared without IMMUNE_TO_PC|IMMUNE_TO_NPC"),
+    ("addon_mount", "`creature_addon.mount` -> 0 (display id absent from our store)"),
+    ("addon_stand_state", "`creature_addon.StandState` -> 0 (>= MAX_UNIT_STAND_STATE)"),
+    ("addon_anim_tier", "`creature_addon.AnimTier` -> 0 (>= AnimTier::Max)"),
+    ("addon_sheath_state", "`creature_addon.SheathState` -> 0 (>= MAX_SHEATH_STATE)"),
+]
+
+
 DUMP_INSERT_RE = re.compile(r"^INSERT INTO `([^`]+)` \((.*)\) VALUES (.*);$")
 
 
@@ -676,6 +708,265 @@ def split_dump(dump: str, table_map: dict[str, str] | None = None) -> dict[str, 
         table = (table_map or {}).get(table, table)
         out.setdefault(table, []).extend([f"INSERT INTO `{table}`", f"({cols})", f"VALUES {values};"])
     return out
+
+
+# ---------------------------------------------------------------- delta pack (item 375)
+#
+# The spawn packs already applied drop every mine row whose entry had no creature_template in our DB.
+# `entries emit --template-spawns mine` later ships templates for the portable part of those entries.
+# A DELTA pack is the spawn half re-run for exactly those entries: same pipeline, same filters and
+# normalisations, but (a) the template filter is the staged template file (those entries are not in
+# our DB yet when the slice emits) and (b) only rows whose entry is in that file are considered, so the
+# applied packs and their guids stay untouched; the delta takes a fresh block above every block that
+# exists in our DB or in local_sql_fixes/world.  Several maps share one file and one block range.
+
+# the maps whose applied pack used guid scope `hi+low` (item 335 decision 2026-10-08); 2444 and 2601
+# were the `hi` pilot.  A delta must use the scope its map's pack used, or it would add rows the pack
+# deliberately never had.
+DELTA_LOW_MAPS = (1642, 1643, 1220, 1116, 2222, 870)
+DELTA_SCRATCH_DB = "tdbport_delta"
+
+TEMPLATE_STMT_RE = re.compile(r"^(?:INSERT INTO|DELETE FROM|UPDATE) `(\w+)`", re.M)
+CREATURE_BLOCK_RE = re.compile(r"DELETE FROM `creature` WHERE `guid` BETWEEN (\d+) AND (\d+);")
+FILE_DELETE_RE = re.compile(r"^DELETE FROM `(\w+)` WHERE `guid` BETWEEN (\d+) AND (\d+);$")
+
+
+def template_sql_tables(text: str) -> list[str]:
+    """The tables a staged template file writes, in first-seen order."""
+    seen: list[str] = []
+    for t in TEMPLATE_STMT_RE.findall(text):
+        if t not in seen:
+            seen.append(t)
+    return seen
+
+
+def declared_creature_blocks(text: str) -> list[tuple[int, int]]:
+    """The `creature` guid blocks a migration file deletes+inserts (>= our custom space only)."""
+    return [(int(a), int(b)) for a, b in CREATURE_BLOCK_RE.findall(text) if int(b) >= CUSTOM_GUID_MIN]
+
+
+def pick_delta_base(live_max: int, blocks: list[tuple[int, int]]) -> int:
+    """The first guid above every live custom row and every block any migration file declares."""
+    top = max([live_max, CUSTOM_GUID_MIN + 1] + [b for _a, b in blocks])
+    return top + 1
+
+
+def blocks_overlap(first: int, last: int, blocks: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    return [(a, b) for a, b in blocks if a <= last and first <= b]
+
+
+def check_delta_file(text: str, first: int, last: int) -> list[str]:
+    """File-level assertions on an emitted delta: every DELETE is exactly the block (on `creature`
+    or `creature_addon`), there is a creature DELETE, and nothing but INSERTs for those two tables
+    follows.  Returns the problems (empty = pass)."""
+    problems: list[str] = []
+    deletes: list[str] = []
+    table = None
+    for line in text.split("\n"):
+        if not line or line.startswith("--"):
+            continue
+        m = FILE_DELETE_RE.match(line)
+        if m:
+            t, a, b = m.group(1), int(m.group(2)), int(m.group(3))
+            deletes.append(t)
+            if t not in ("creature", "creature_addon"):
+                problems.append(f"DELETE on {t}")
+            if (a, b) != (first, last):
+                problems.append(f"DELETE {t} range {a}..{b} is not the block {first}..{last}")
+            continue
+        if line.startswith("INSERT INTO `"):
+            table = line.split("`")[1]
+            if table not in ("creature", "creature_addon"):
+                problems.append(f"INSERT into {table}")
+            continue
+        if line.startswith("(`") or line.startswith("VALUES "):
+            continue
+        problems.append("unexpected statement: " + line[:60])
+    if "creature" not in deletes:
+        problems.append("no DELETE on creature")
+    return problems
+
+
+class DeltaSource:
+    """The staged template file, executed into a scratch database of the mine (tables cloned from the
+    mine's own schema) so the plan and the normalisations can read the to-be-ported templates."""
+
+    def __init__(self, mine: "Db", path: str):
+        self.path = path
+        self.db = DELTA_SCRATCH_DB
+        with open(path) as fh:
+            text = fh.read()
+        tables = sorted(set(template_sql_tables(text)) | {t for t, _e, _s in TEMPLATE_TABLES})
+        mine.sql(f"DROP DATABASE IF EXISTS `{self.db}`;\nCREATE DATABASE `{self.db}`;\n" + "\n".join(
+            f"CREATE TABLE `{self.db}`.`{t}` LIKE `world`.`{t}`;" for t in tables))
+        Db(mine.container, mine.user, mine.password, database=self.db).sql(text)
+        self.mine = mine
+        self.entries = sorted(int(r[0]) for r in mine.rows(f"SELECT entry FROM `{self.db}`.creature_template"))
+        if not self.entries:
+            raise SystemExit(f"{path}: no creature_template rows - not a template file")
+
+    def close(self) -> None:
+        self.mine.sql(f"DROP DATABASE IF EXISTS `{self.db}`;")
+
+
+def delta_maps(args) -> list[int]:
+    maps = [int(m) for m in (getattr(args, "maps", None) or "").split(",") if m.strip()]
+    if not maps and getattr(args, "map", None):
+        maps = [args.map]
+    if not maps:
+        raise SystemExit("needs --map or --maps")
+    return maps
+
+
+def local_sql_blocks() -> list[tuple[int, int]]:
+    """Every creature guid block the repo's own world migrations declare."""
+    root = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "local_sql_fixes", "world")
+    blocks: list[tuple[int, int]] = []
+    if os.path.isdir(root):
+        for name in sorted(os.listdir(root)):
+            if name.endswith(".sql"):
+                with open(os.path.join(root, name), errors="replace") as fh:
+                    blocks += declared_creature_blocks(fh.read())
+    return blocks
+
+
+def run_delta(args, mode: str) -> dict:
+    """plan | check | emit over every map; returns {'ports': [...], 'base', 'last', 'rows'}."""
+    maps = delta_maps(args)
+    mine, live = make_dbs(args)
+    blocks = local_sql_blocks()
+    live_max = live.num(f"SELECT IFNULL(MAX(guid),0) FROM creature WHERE guid >= {CUSTOM_GUID_MIN}")
+    base = args.base if args.base else pick_delta_base(live_max, blocks)
+    low_maps = ({int(m) for m in args.low_maps.split(",") if m.strip()}
+                if getattr(args, "low_maps", None) is not None else set(DELTA_LOW_MAPS))
+    delta = DeltaSource(mine, args.only_entries_from_template_sql)
+    try:
+        first, ports, groups = base, [], []
+        for m in maps:
+            p = Port(mine, live, m, base, args.diagnostics,
+                     getattr(args, "source", DEFAULT_SOURCE), getattr(args, "source_ref", DEFAULT_SOURCE_REF),
+                     guid_scope="hi+low" if m in low_maps else "hi", delta=delta)
+            p.plan()
+            if mode != "plan":
+                p.stage()
+                findings = p.check()
+                if findings:
+                    raise SystemExit(f"map {m}: refusing: " + ", ".join(f"{k}={v}" for k, v in findings))
+                if mode == "emit" and p.report["rows_ported"]:
+                    groups.append((m, p.dump_groups()))
+            ports.append(p)
+            base += p.report["rows_ported"]
+        last = base - 1
+        rows = base - first
+        clash = blocks_overlap(first, last, blocks) if rows else []
+        if clash:
+            raise SystemExit(f"block {first}..{last} overlaps declared block(s) {clash}")
+        if rows and live.num(f"SELECT COUNT(*) FROM creature WHERE guid BETWEEN {first} AND {last}"):
+            raise SystemExit(f"block {first}..{last} collides with rows in our creature table")
+        out = {"ports": ports, "first": first, "last": last, "rows": rows, "delta": delta,
+               "declared_blocks": len(blocks), "live_max": live_max, "groups": groups}
+        if mode == "emit":
+            if not rows:
+                raise SystemExit("the delta is empty - nothing to emit")
+            text = delta_text(args, out, maps)
+            problems = check_delta_file(text, first, last)
+            if problems:
+                raise SystemExit("refusing to emit: " + "; ".join(problems))
+            with open(args.out, "w") as fh:
+                fh.write(text)
+            out["bytes"] = os.path.getsize(args.out)
+        return out
+    finally:
+        delta.close()
+
+
+def delta_text(args, out: dict, maps: list[int]) -> str:
+    ports, delta, first, last = out["ports"], out["delta"], out["first"], out["last"]
+    tot = lambda k: sum(p.report.get(k, 0) for p in ports)
+    norm = lambda k: sum(p.report.get("normalised", {}).get(k, 0) for p in ports)
+    addons = tot("addon_rows")
+    label = args.label or f"maps {','.join(map(str, maps))}"
+    L = [
+        f"-- {label} DELTA spawn pack: the spawns of the entries whose creature template now ships",
+        "--",
+        f"-- Generated by tools/tdb-port (read tools/tdb-port/README.md). Source: {args.source}",
+        f"-- release `{args.source_ref}`, asset `LoreWalkerTDB.rar` -> `world.sql` (a \"TDB RetailCore\"",
+        "-- dump); analysed in docs/history/third-party-cores-coreretail6-trinitycore-findings.md.",
+        "--",
+        "-- WHAT THIS IS: the applied spawn packs dropped every mine row whose entry had no `creature_template`",
+        "-- row in our DB.  The entry-level migration (`tdb-port entries emit --template-spawns mine`) ships",
+        "-- templates for the portable ones; this file places exactly those entries' spawns.  The applied packs",
+        "-- and their guids are untouched: it must apply AFTER the template migration (a higher migration id).",
+        "--",
+        f"-- Template source: {os.path.basename(delta.path)} ({len(delta.entries)} entries).  Entry list:",
+    ]
+    ids = [str(e) for e in delta.entries]
+    for i in range(0, len(ids), 12):
+        L.append("--   " + ", ".join(ids[i:i + 12]))
+    L += ["--", "-- Derivation per map (regenerate with `tdb-port plan --maps ... --only-entries-from-template-sql FILE`):"]
+    for p in ports:
+        r = p.report
+        L += [
+            f"--   map {r['map']} (guid scope `{r['guid_scope']}`): {r['rows_base']} candidate mine rows",
+            f"--     MINUS {r['delta_rows_already_templated']} rows of entries our DB already had a template for"
+            " (the applied pack placed them)",
+            f"--     MINUS {r['delta_rows_off_list'] - r['delta_rows_already_templated']} rows of entries with no"
+            f" template to port (entry above 0x7FFFFF: {r['delta_rows_entry_too_large']}; no template in the mine:"
+            f" {r['delta_rows_off_list'] - r['delta_rows_already_templated'] - r['delta_rows_entry_too_large']})",
+            f"--     MINUS {r['drop_origin']} at the map origin, {r['drop_live_overlap']} already spawned by our DB,"
+            f" {r['drop_intra_dup']} intra-set duplicates",
+            f"--     => {r['rows_ported']} spawns, {r.get('addon_rows', 0)} `creature_addon` rows",
+        ]
+    L += [
+        f"--   => {tot('rows_ported')} spawns on {len(maps)} maps, plus {addons} `creature_addon` rows",
+        "--",
+        "-- Normalised to our core's own load-time autofix (the staged templates count as present; each",
+        "-- value is what `ObjectMgr::LoadCreatures` itself writes when it repairs such a row):",
+    ]
+    for key, text in NORM_LABELS:
+        L.append(f"--   * {norm(key):>5}  {text}")
+    L += [
+        "--",
+        f"-- Guid block: {first}..{last} (picked above the live maximum {out['live_max']} and the"
+        f" {out['declared_blocks']} blocks declared in local_sql_fixes/world; the maps in order:",
+        "--   " + ", ".join(f"{p.map}={p.base}..{p.base + p.report['rows_ported'] - 1}"
+                            for p in ports if p.report["rows_ported"]) + ").",
+        "-- The block is reserved to this file and the DELETEs below are exactly the block.",
+        "--",
+        "-- Deliberately NOT ported: smart_scripts, loot, vendor, quest starters (entry-level; they ship in the",
+        "--   template migration).",
+        "--",
+        f"DELETE FROM `creature` WHERE `guid` BETWEEN {first} AND {last};",
+    ]
+    if addons:
+        L.append(f"DELETE FROM `creature_addon` WHERE `guid` BETWEEN {first} AND {last};")
+    body = []
+    for m, g in out["groups"]:
+        body.append(f"-- map {m}")
+        body += g.get("creature", [])
+    adds = [x for _m, g in out["groups"] for x in g.get("creature_addon", [])]
+    if adds:
+        body.append("-- creature_addon")
+        body += adds
+    return "\n".join(L) + "\n" + "\n".join(body) + "\n"
+
+
+def print_delta_plan(out: dict, as_json: bool) -> None:
+    ports = out["ports"]
+    if as_json:
+        print(json.dumps({"first": out["first"], "last": out["last"], "rows": out["rows"],
+                          "template_entries": len(out["delta"].entries),
+                          "maps": [p.report for p in ports]}, indent=2, default=list))
+        return
+    print(f"delta over {len(out['delta'].entries)} template entries, guid block {out['first']}..{out['last']}"
+          f" ({out['rows']} spawns)")
+    for p in ports:
+        r = p.report
+        print(f"  map {r['map']} [{r['guid_scope']}]: {r['rows_base']} candidates -> {r['rows_ported']} spawns"
+              f" (block {r['base']}..{r['guid_last']}); off-list {r['delta_rows_off_list']}"
+              f" (already templated {r['delta_rows_already_templated']}), origin {r['drop_origin']},"
+              f" already spawned {r['drop_live_overlap']}, dupes {r['drop_intra_dup']}"
+              + (f", addons {r['addon_rows']}" if "addon_rows" in r else ""))
 
 
 # ---------------------------------------------------------------- entry-level port (item 335b)
@@ -2214,6 +2505,10 @@ def verb_mine(args) -> None:
 
 
 def verb_plan(args) -> None:
+    if args.only_entries_from_template_sql:
+        return print_delta_plan(run_delta(args, "plan"), args.json)
+    if not args.map:
+        raise SystemExit("plan needs --map (or --maps with --only-entries-from-template-sql)")
     mine, live = make_dbs(args)
     p = Port(mine, live, args.map, args.base, args.diagnostics, guid_scope=args.guid_scope)
     report = p.plan()
@@ -2227,6 +2522,16 @@ def verb_plan(args) -> None:
 
 
 def verb_emit(args) -> None:
+    if args.only_entries_from_template_sql:
+        out = run_delta(args, "emit")
+        print(f"wrote {args.out} ({out['bytes']} bytes): {out['rows']} delta spawns +"
+              f" {sum(p.report['addon_rows'] for p in out['ports'])} addons, guid block {out['first']}..{out['last']}")
+        for p in out["ports"]:
+            print(f"  map {p.map}: {p.report['rows_ported']} spawns, block {p.base}.."
+                  f"{p.base + p.report['rows_ported'] - 1}, checks {p.report['checks']['assertions']} ok")
+        return
+    if not args.map:
+        raise SystemExit("emit needs --map (or --maps with --only-entries-from-template-sql)")
     mine, live = make_dbs(args)
     p = Port(mine, live, args.map, args.base, args.diagnostics, args.source, args.source_ref,
              guid_scope=args.guid_scope)
@@ -2242,6 +2547,15 @@ def verb_emit(args) -> None:
 
 
 def verb_check(args) -> None:
+    if args.only_entries_from_template_sql:
+        out = run_delta(args, "check")     # raises on any finding
+        print(json.dumps({"first": out["first"], "last": out["last"], "rows": out["rows"], "findings": [],
+                          "maps": {p.map: {"rows_ported": p.report["rows_ported"],
+                                           "assertions": p.report["checks"]["assertions"]}
+                                   for p in out["ports"]}}, indent=2))
+        return
+    if not args.map:
+        raise SystemExit("check needs --map (or --maps with --only-entries-from-template-sql)")
     mine, live = make_dbs(args)
     p = Port(mine, live, args.map, args.base, args.diagnostics, guid_scope=args.guid_scope)
     p.plan()
@@ -2258,6 +2572,8 @@ def verb_check(args) -> None:
 
 def verb_verify(args) -> None:
     """Re-derive the plan and diff the staged rows against the pilot's frozen tables, when present."""
+    if not args.map:
+        raise SystemExit("verify needs --map")
     mine, live = make_dbs(args)
     p = Port(mine, live, args.map, args.base, args.diagnostics, guid_scope=args.guid_scope)
     p.plan()
@@ -2293,6 +2609,16 @@ def nonblank(value: str) -> str:
     return value
 
 
+def add_delta_args(s) -> None:
+    s.add_argument("--only-entries-from-template-sql", metavar="FILE",
+                   help="DELTA mode: place only the spawns of the entries FILE (the `entries emit"
+                        " --template-spawns mine` migration) creates a template for, treating those templates as"
+                        " present; a fresh guid block above every existing one; --maps takes several maps")
+    s.add_argument("--maps", help="delta mode: comma-separated map ids (one file, consecutive blocks)")
+    s.add_argument("--low-maps", help="delta mode: maps whose pack used guid scope hi+low (default: "
+                   + ",".join(map(str, DELTA_LOW_MAPS)) + "; every other map uses hi)")
+
+
 def main() -> None:
     global DIAG
     ap = argparse.ArgumentParser(prog="tdb-port", description=__doc__.split("\n")[0])
@@ -2309,7 +2635,8 @@ def main() -> None:
 
     for name, fn in (("plan", verb_plan), ("check", verb_check), ("verify", verb_verify)):
         s = sub.add_parser(name)
-        s.add_argument("--map", type=int, required=True, help="map id to port")
+        s.add_argument("--map", type=int, help="map id to port")
+        add_delta_args(s)
         s.add_argument("--base", type=int, help="first guid of the block (default: above our custom space)")
         s.add_argument("--guid-scope", choices=["hi", "hi+low"], default="hi",
                        help="hi: the mine's guid >= 1e8 rows only (the accepted pilot);"
@@ -2318,7 +2645,8 @@ def main() -> None:
         s.set_defaults(func=fn)
 
     e = sub.add_parser("emit")
-    e.add_argument("--map", type=int, required=True)
+    e.add_argument("--map", type=int)
+    add_delta_args(e)
     e.add_argument("--out", required=True, help="path of the .sql to write")
     e.add_argument("--base", type=int)
     e.add_argument("--guid-scope", choices=["hi", "hi+low"], default="hi",

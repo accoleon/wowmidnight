@@ -191,6 +191,41 @@ A spawn whose entry has no `creature_template` row is skipped by the engine (and
   `INSERT` re-inserts exactly the rows deleted), no child without a ported parent, every repair present in
   the staged row, and no content for a dropped template.
 
+## The delta pack (`--only-entries-from-template-sql`, item 375)
+
+The applied spawn packs dropped every mine row whose entry had no `creature_template` in our DB.  Once
+`entries emit --template-spawns mine` ships templates for the portable entries, those spawns must land too,
+**without touching the applied packs or their guids**.  `plan` / `check` / `emit` take
+`--only-entries-from-template-sql FILE` (the template migration) and `--maps A,B,...`:
+
+* the file is executed into a scratch database (`tdbport_delta`, dropped after) of the mine, cloned from the
+  mine's own schema; its `creature_template` entries are the **only** entries considered, and they count as
+  templated for the template filter and for every normalisation that reads a template (`curHealthPct`,
+  feign death, `equipment_id`, `modelid`).  Every other filter is unchanged (origin rows, entry+position
+  already spawned by us - including the applied packs - intra-set duplicates, entry above 0x7FFFFF).
+* **one file for all maps**: consecutive per-map blocks inside one range, `DELETE`s that name exactly that range
+  (`creature`, and `creature_addon` when there are addon rows), `creature_addon` rows included.
+* **fresh block**: base = 1 + max(live `creature` guid >= 99 000 000, every `creature` block any
+  `local_sql_fixes/world/*.sql` declares).  `--base` overrides it; the run refuses a block that overlaps a declared
+  block or any live row.  Plan the delta **before** applying it (a later plan sees its own spawns as "already spawned").
+* **guid scope per map**: `hi+low` for the six packs that used it (1642 1643 1220 1116 2222 870), `hi` for the pilot
+  maps (2444 2601); `--low-maps` overrides.  A delta must use its map's pack scope.
+* `check` runs the same 23 assertions per map plus the block checks; `emit` also asserts on the written text that
+  every `DELETE` is exactly the block and only `creature`/`creature_addon` are written.
+* the header records the template file, the entry list, per-map counts and excluded reasons (already templated, entry
+  above 0x7FFFFF, no template in the mine, origin, already spawned, dupes), the normalisation counts and the block.
+
+The full item-375 recipe (templates first, then the delta; **template migration id < delta migration id**):
+
+```bash
+M=1642,1643,1220,1116,2222,870,2444,2601
+tools/tdb-port/tdb-port entries emit --maps $M --template-spawns mine --out /tmp/templates.sql --label "Delta templates"
+tools/tdb-port/tdb-port plan --maps $M --only-entries-from-template-sql /tmp/templates.sql      # counts per map
+tools/tdb-port/tdb-port emit --maps $M --only-entries-from-template-sql /tmp/templates.sql \
+    --out /tmp/delta_spawns.sql --label "Delta"
+# install: sql-migration `next` twice -> templates.sql gets the lower id, delta_spawns.sql the higher one
+```
+
 ### `smart_scripts`: the core's load-time validator, ported (`--skip-smart-scripts` opts out)
 
 The first acceptance run (2026-10-08, `wow_slice`) booted the five-table package and falsified the
