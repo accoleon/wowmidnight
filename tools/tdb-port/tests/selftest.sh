@@ -281,7 +281,7 @@ TPL_DATA["creature_template"] = [
     trow(102, unit_class=0, speed_run=0, unit_flags=0x2002340 | 0x80000000, AIName="SmartAI",
          ScriptName="ghost_script", KillCredit1=556, KillCredit2=100, type=99),    # repairs
     trow(103),                                                        # every model row bad -> drop (no_model)
-    trow(104),                                                        # clean, children below
+    trow(104, npcflag=0x1000000 | 0x2),                               # spellclick flag, no spellclick row -> cleared
     trow(300000000),                                                  # above the 23-bit entry space
 ]
 TPL_DATA["creature_template_model"] = [
@@ -290,8 +290,10 @@ TPL_DATA["creature_template_model"] = [
     {"CreatureID": 104, "Idx": 0, "CreatureDisplayID": 11}, {"CreatureID": 104, "Idx": 1, "CreatureDisplayID": 88888},
 ]
 TPL_DATA["creature_template_difficulty"] = [
-    {"Entry": 100, "DifficultyID": 0, "HealthScalingExpansion": 99, "GoldMin": 5, "GoldMax": 1},
-    {"Entry": 100, "DifficultyID": 1, "HealthScalingExpansion": 0, "GoldMin": 0, "GoldMax": 0},
+    {"Entry": 100, "DifficultyID": 0, "HealthScalingExpansion": 99, "GoldMin": 5, "GoldMax": 1,
+     "LootID": 5555, "PickPocketLootID": 900104, "SkinLootID": 900210},        # all three name no loot row
+    {"Entry": 100, "DifficultyID": 1, "HealthScalingExpansion": 0, "GoldMin": 0, "GoldMax": 0,
+     "LootID": 100, "PickPocketLootID": 77, "SkinLootID": 78},                 # all exist (LootID: ported by this file)
     {"Entry": 101, "DifficultyID": 0, "HealthScalingExpansion": 0, "GoldMin": 0, "GoldMax": 0},
 ]
 TPL_DATA["creature_template_addon"] = [
@@ -314,7 +316,8 @@ tp_ep.kept = list(tp_ep.placed)
 tp_ep.report = {"kept_entries": len(tp_ep.kept)}
 tp_ep.refs = {"creature": {7, 555}, "faction": {35}, "display": {11}, "creature_type": {7}, "creature_family": set(),
               "vehicle": set(), "animkit": set(), "vignette": set(), "item_db2": {6}, "emote": {0}, "spell": {7, 8},
-              "gossip_menu": {1}, "script_names": {"real_script"}}
+              "gossip_menu": {1}, "script_names": {"real_script"},
+              "spellclick": {7}, "skin_loot": {78}, "pickpocket_loot": {77}, "creature_loot": {3}}
 tp_ep._load_template_refs = lambda: None
 tp_ep._plan_templates()
 t = tp_ep.report["templates"]
@@ -334,8 +337,20 @@ fx = tp_ep.tpl_repairs["creature_template"][("102",)]
 eq("tpl core repair values", (fx["unit_class"], fx["speed_run"], fx["unit_flags"], fx["AIName"], fx["ScriptName"],
                               fx["KillCredit1"], "KillCredit2" in fx, fx["type"]),
    ("1", "1.14286", str(0x2002340), "", "", "0", False, "7"))
-eq("tpl difficulty repairs", tp_ep.tpl_repairs["creature_template_difficulty"][("100", "0")],
+eq("tpl difficulty repairs", {k: v for k, v in tp_ep.tpl_repairs["creature_template_difficulty"][("100", "0")].items() if k in ("HealthScalingExpansion", "GoldMax")},
    {"HealthScalingExpansion": "0", "GoldMax": "5"})
+tp_ep.kept_keys = {"creature_loot_template": [("100", "0", "1")]}
+tp_ep._repair_template_loot_ids()
+eq("tpl spellclick flag cleared (other bits kept) on a template-new entry",
+   tp_ep.tpl_repairs["creature_template"][("104",)]["npcflag"], "2")
+eq("tpl spellclick repair counted", t["tables"]["creature_template"]["repaired"].get("spellclick_flag"), 1)
+eq("tpl skin / pickpocket / loot ids with no loot rows zeroed, existing ones kept",
+   tp_ep.tpl_repairs["creature_template_difficulty"][("100", "0")],
+   {"HealthScalingExpansion": "0", "GoldMax": "5", "PickPocketLootID": "0", "SkinLootID": "0", "LootID": "0"})
+eq("tpl loot repairs leave rows with loot alone", ("100", "1") in tp_ep.tpl_repairs["creature_template_difficulty"], False)
+eq("tpl loot repairs counted", {k: t["tables"]["creature_template_difficulty"]["repaired"][k]
+                                for k in ("LootID", "PickPocketLootID", "SkinLootID")},
+   {"LootID": 1, "PickPocketLootID": 1, "SkinLootID": 1})
 eq("tpl addon repairs", {k: v for k, v in tp_ep.tpl_repairs["creature_template_addon"][("104",)].items()},
    {"StandState": "0", "auras": "7 8"} | {"mount": "0"})
 eq("tpl gossip menu without a menu dropped", tp_ep.tpl_keys["creature_template_gossip"], [("104", "1")])

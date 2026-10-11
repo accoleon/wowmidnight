@@ -179,6 +179,14 @@ A spawn whose entry has no `creature_template` row is skipped by the engine (and
   `family`, `VehicleId`, `MovementType`, `RequiredExpansion`, `VignetteID`, the `flags_extra`/`unit_flags*`
   masks, `KillCredit1/2` naming no ported or existing creature, `HealthScalingExpansion`, `GoldMax`, addon
   mount/state/anim/emote/animkit/aura fields).  Counted as `repaired` in the plan.
+  Also repaired (counted as `spellclick_flag`, `PickPocketLootID`, `SkinLootID`, `LootID`; template-new rows
+  only, never an existing template): `UNIT_NPC_FLAG_SPELLCLICK` (`0x1000000`, `creature_template.npcflag`) with no
+  `npc_spellclick_spells` row of ours (`ObjectMgr::LoadNPCSpellClickSpells` clears it and logs) is cleared;
+  a `creature_template_difficulty` `PickPocketLootID` / `SkinLootID` naming no row of our
+  `pickpocketing_loot_template` / `skinning_loot_template` (`LoadLootTemplates_Pickpocketing/_Skinning`
+  `ReportNonExistingId`) and a `LootID` naming neither a `creature_loot_template` row of ours nor one this file
+  ports (`LoadLootTemplates_Creature`) is written as 0 (the step-6 `LootID = Entry` UPDATE still fills the last
+  for an entry whose loot is ported).  This file ports no spellclick / skinning / pickpocketing rows.
 * **Flags (user decision 3).** A template-new entry ships `AIName = ''` and `ScriptName = ''` when no compiled
   script of ours uses the name; the existing step-6 `UPDATE`s (which come after the template `INSERT`s) then set
   `AIName = 'SmartAI'`, `npcflag |= 2/128` and `LootID` for the entries whose content is ported, exactly as for

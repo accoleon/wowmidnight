@@ -1037,8 +1037,9 @@ TEMPLATE_VALIDATE = {
     "creature_template": ["faction", "KillCredit1", "KillCredit2", "unit_class", "dmgschool", "speed_walk",
                           "speed_run", "type", "family", "VehicleId", "MovementType", "RequiredExpansion",
                           "flags_extra", "unit_flags", "unit_flags2", "unit_flags3", "VignetteID",
-                          "AIName", "ScriptName"],
-    "creature_template_difficulty": ["HealthScalingExpansion", "GoldMin", "GoldMax"],
+                          "AIName", "ScriptName", "npcflag"],
+    "creature_template_difficulty": ["HealthScalingExpansion", "GoldMin", "GoldMax", "LootID", "PickPocketLootID",
+                                     "SkinLootID"],
     "creature_template_model": ["CreatureDisplayID"],
     "creature_template_addon": ["mount", "StandState", "AnimTier", "SheathState", "emote", "aiAnimKit",
                                 "movementAnimKit", "meleeAnimKit", "visibilityDistanceType", "auras"],
@@ -1058,6 +1059,7 @@ MAX_DB_MOTION_TYPE = 3
 MAX_SPELL_SCHOOL = 7
 MAX_CREATURE_SPELLS = 8
 CREATURE_TYPE_HUMANOID = 7
+UNIT_NPC_FLAG_SPELLCLICK = 0x01000000          # UnitDefines.h; ObjectMgr::LoadNPCSpellClickSpells clears it with no data
 CHASE_MOVEMENT_MAX = 3                        # CreatureChaseMovementType::Max / CreatureRandomMovementType::Max
 VISIBILITY_DISTANCE_MAX = 6                   # VisibilityDistanceType::Max
 SAI_STAGE = "_ent_sai"
@@ -1444,6 +1446,13 @@ class EntryPort:
                                  ("item_db2", "Item", "item")):
             refs[name] = _db2_ids(table) | self._hotfix_ids(hot)
         refs["gossip_menu"] = {int(r[0]) for r in self.live.rows("SELECT DISTINCT `MenuID` FROM `gossip_menu`")}
+        # the loot / spellclick ids the core checks for existence at load (LootMgr.cpp LoadLootTemplates_*,
+        # ObjectMgr::LoadNPCSpellClickSpells): ours; creature_loot_template also gets the rows this file ports
+        for name, table, col in (("spellclick", "npc_spellclick_spells", "npc_entry"),
+                                 ("skin_loot", "skinning_loot_template", "Entry"),
+                                 ("pickpocket_loot", "pickpocketing_loot_template", "Entry"),
+                                 ("creature_loot", "creature_loot_template", "Entry")):
+            refs[name] = {int(r[0]) for r in self.live.rows(f"SELECT DISTINCT `{col}` FROM `{table}`")}
         refs["script_names"] = {r[0] for r in self.live.rows(
             "SELECT DISTINCT `ScriptName` FROM `creature_template` WHERE `ScriptName` <> ''")}
 
@@ -1467,6 +1476,7 @@ class EntryPort:
         self.tpl_keys = {t: [] for t, _c, _s in TEMPLATE_TABLES}
         self.tpl_repairs: dict[str, dict[tuple, dict[str, str]]] = {t: {} for t, _c, _s in TEMPLATE_TABLES}
         self.tpl_entries: list[int] = []
+        self.tpl_diff_rows: dict[tuple, dict] = {}
         tables = {t: {"mine_rows": 0, "keys_to_add": 0, "dropped": {}, "repaired": {}} for t, _c, _s in TEMPLATE_TABLES}
         dropped_entries: dict[int, str] = {}
         report = {"mode": self.template_spawns, "entries_missing": len(cands), "entries_ported": 0,
@@ -1508,6 +1518,7 @@ class EntryPort:
                         tables[table]["repaired"][name] = tables[table]["repaired"].get(name, 0) + 1
                 if table == "creature_template_model":
                     models[int(row["CreatureID"])] = models.get(int(row["CreatureID"]), 0) + 1
+        self.tpl_diff_rows = child_rows["creature_template_difficulty"]
         for e in alive:
             if not models.get(e):
                 dropped_entries[e] = "no_model"               # CheckCreatureTemplate: Models.empty()
@@ -1550,6 +1561,24 @@ class EntryPort:
         self.report["kept_entries"] = len(self.kept)
         refs["creature"] = set(refs["creature"]) | ported         # SAI `action_creature` may name a new template
 
+    def _repair_template_loot_ids(self) -> None:
+        """A template-new difficulty row whose `LootID` names no `creature_loot_template` row (ours, or the rows this
+        file ports - run after `kept_keys` is final) is logged by `LoadLootTemplates_Creature`: write it as 0.  The
+        step-6 `LootID = Entry` UPDATE then still fills it for an entry whose loot is ported."""
+        if not getattr(self, "tpl_diff_rows", None):
+            return
+        have = set(self.refs["creature_loot"]) | {int(k[0]) for k in self.kept_keys["creature_loot_template"]}
+        table = "creature_template_difficulty"
+        counted = self.report["templates"]["tables"][table]["repaired"]
+        planned = set(self.tpl_keys[table])
+        for key, row in self.tpl_diff_rows.items():
+            if key not in planned:
+                continue
+            lid = int(self._n(row["LootID"]))
+            if lid and lid not in have:
+                self.tpl_repairs[table].setdefault(key, {})["LootID"] = "0"
+                counted["LootID"] = counted.get("LootID", 0) + 1
+
     def _tpl_template_fixes(self, row: dict, ported: set[int]) -> dict:
         """The engine's own repair of one creature_template row (`CheckCreatureTemplate`), written instead of logged."""
         refs, n = self.refs, self._n
@@ -1591,6 +1620,10 @@ class EntryPort:
                 put("KillCredit", col, 0)
         # AIName: only the flags step (SmartAI for entries whose smart_scripts are ported) sets it, so a template
         # never carries an AI the core might not register or a SmartAI with no script
+        # UNIT_NPC_FLAG_SPELLCLICK with no npc_spellclick_spells row: the core logs and clears the flag
+        # (this file ports no spellclick rows, so only ours count)
+        if int(n(row["npcflag"])) & UNIT_NPC_FLAG_SPELLCLICK and int(row["entry"]) not in refs["spellclick"]:
+            put("spellclick_flag", "npcflag", int(n(row["npcflag"])) & ~UNIT_NPC_FLAG_SPELLCLICK)
         if row["AIName"] not in ("", "NULL"):
             put("AIName_reset", "AIName", "")
         # ScriptName: the core logs a name no compiled script owns; ours are the names some template already uses
@@ -1616,6 +1649,11 @@ class EntryPort:
                 put("HealthScalingExpansion", "HealthScalingExpansion", 0)
             if n(row["GoldMin"]) > n(row["GoldMax"]):
                 put("GoldMax", "GoldMax", int(n(row["GoldMin"])))
+            # LootMgr: a PickPocketLootID / SkinLootID naming no row of that loot table is logged (nothing to drop)
+            if int(n(row["PickPocketLootID"])) and int(n(row["PickPocketLootID"])) not in refs["pickpocket_loot"]:
+                put("PickPocketLootID", "PickPocketLootID", 0)
+            if int(n(row["SkinLootID"])) and int(n(row["SkinLootID"])) not in refs["skin_loot"]:
+                put("SkinLootID", "SkinLootID", 0)
         elif table == "creature_template_model":
             if int(n(row["CreatureDisplayID"])) not in refs["display"]:
                 return "model_display_missing", {}           # LoadCreatureTemplateModels: CreatureDisplayInfo
@@ -1893,6 +1931,7 @@ class EntryPort:
             self.kept_keys[table] = kept
             self.kept_mine_keys[table] = kept_mine
             tables[table] = {"mine_rows": len(rows), "keys_we_lack": len(kept), "dropped": dropped}
+        self._repair_template_loot_ids()
         tables["creature_text"]["dropped"].update(self.text_drops)
         self.report["tables"] = tables
         self.report["smart_scripts"] = (self._skip_sai_report() if self.skip_sai
