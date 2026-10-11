@@ -3,7 +3,8 @@
 # statusline-refresh.sh - compute the status-line facts and cache them (the status line itself only
 # reads the cache: it redraws often and `docker exec` costs ~0.5 s). Facts: the live worldserver's rev
 # vs the `bots` tip (safety contract #1: image == live == branch tip), the active slice stacks, the
-# open roadmap items, and whether the last session sweep left something to act on.
+# open roadmap items, and whether the last session sweep left something to act on (`session-report`;
+# the sweep's informational lines go to `session-info` and never raise the flag).
 set -uo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
