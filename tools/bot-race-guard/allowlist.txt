@@ -43,24 +43,6 @@ BotPoolMgr::_held  UNGUARDED - item 436/438   # SetBotEnabled, SetBotHeld
 BotPoolMgr::_logins  UNGUARDED - item 436/438   # AttemptLogin, MarkBotLoginIssued, SetBotEnabled, WakeMember
 BotPoolMgr::_roster  UNGUARDED - item 436/438   # RegisterBot, SetBotEnabled
 
-# --- BotQuestMgr
-
-# --- BotRotationMgr
-BotRotationMgr::_derivedSpells  guarded by caller: every writer below runs under BotRotationMgr::UpdateBot's _stateMutex lock_guard (item 435; verified call sites), which this per-function scan cannot see   # ResolveDerivedSpellId
-BotRotationMgr::_healLog  guarded by caller: every writer below runs under BotRotationMgr::UpdateBot's _stateMutex lock_guard (item 435; verified call sites), which this per-function scan cannot see   # RunDslLadder
-BotRotationMgr::_interruptClaims  guarded by caller: every writer below runs under BotRotationMgr::UpdateBot's _stateMutex lock_guard (item 435; verified call sites), which this per-function scan cannot see   # ReleaseStaleInterruptClaims
-BotRotationMgr::_interruptInjected  guarded by caller: every writer below runs under BotRotationMgr::UpdateBot's _stateMutex lock_guard (item 435; verified call sites), which this per-function scan cannot see   # ReleaseStaleInterruptClaims
-BotRotationMgr::_interruptRank  guarded by caller: every writer below runs under BotRotationMgr::UpdateBot's _stateMutex lock_guard (item 435; verified call sites), which this per-function scan cannot see   # RefreshInterruptRanks
-BotRotationMgr::_lastSwapCastId  guarded by caller: every writer below runs under BotRotationMgr::UpdateBot's _stateMutex lock_guard (item 435; verified call sites), which this per-function scan cannot see   # TryHealSwap
-BotRotationMgr::_meleePosture  guarded by caller: every writer below runs under BotRotationMgr::UpdateBot's _stateMutex lock_guard (item 435; verified call sites), which this per-function scan cannot see   # TrackOutOfMelee
-BotRotationMgr::_nextSwapMs  guarded by caller: every writer below runs under BotRotationMgr::UpdateBot's _stateMutex lock_guard (item 435; verified call sites), which this per-function scan cannot see   # TryHealSwap
-BotRotationMgr::_observedMisses  guarded by caller: every writer below runs under BotRotationMgr::UpdateBot's _stateMutex lock_guard (item 435; verified call sites), which this per-function scan cannot see   # TakeObservedMiss
-BotRotationMgr::_pendingCasts  guarded by caller: every writer below runs under BotRotationMgr::UpdateBot's _stateMutex lock_guard (item 435; verified call sites), which this per-function scan cannot see   # QueueCastVerification, VerifyPendingCasts
-BotRotationMgr::_refusalLogged  guarded by caller: every writer below runs under BotRotationMgr::UpdateBot's _stateMutex lock_guard (item 435; verified call sites), which this per-function scan cannot see   # RunDslLadder
-BotRotationMgr::_resurrectSpells  guarded by caller: every writer below runs under BotRotationMgr::UpdateBot's _stateMutex lock_guard (item 435; verified call sites), which this per-function scan cannot see   # GetResurrectSpells
-BotRotationMgr::_skipLogLevel  guarded by caller: every writer below runs under BotRotationMgr::UpdateBot's _stateMutex lock_guard (item 435; verified call sites), which this per-function scan cannot see   # EnsureSpellsKnown
-BotRotationMgr::_skipLogged  guarded by caller: every writer below runs under BotRotationMgr::UpdateBot's _stateMutex lock_guard (item 435; verified call sites), which this per-function scan cannot see   # EnsureSpellsKnown, ResolveDerivedSpellId, TryHealSwap, TryResurrectPartyMember
-
 # --- BotSpecMgr
 BotSpecMgr::_bots  UNGUARDED - item 436/438   # NoteSpec
 BotSpecMgr::_counts  UNGUARDED - item 436/438   # NoteSpec
