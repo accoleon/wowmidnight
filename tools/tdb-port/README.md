@@ -186,7 +186,9 @@ plan report:
   whose creature has a `SPELL_EFFECT_KILL_CREDIT`/`KILL_CREDIT2` spell is **converted** to `SMART_ACTION_CAST`
   (spell = the lowest id whose kill-credit effect has `ImplicitTarget[0]` != `TARGET_UNIT_CASTER` and no
   caster-target kill-credit effect, `castFlags` = `SMARTCAST_TRIGGERED`, other params 0, event and target
-  untouched; `killcredit_converted`); no such spell drops the row (`killcredit_no_castable_spell`).  A
+  untouched; `killcredit_converted`); with no such spell the row is **kept unchanged** (`killcredit_kept_nag`, user 2026-10-10:
+  the core still runs it and gives the credit), so each logs one accepted `Kill Credit: There is a killcredit
+  spell` ERROR - the acceptance's 0 excludes exactly these.  A
   `SMART_ACTION_CAST` whose spell has a kill-credit effect with TargetA == `TARGET_UNIT_CASTER` is dropped
   (`killcredit_caster_target`, :1773 - only CAST has that check; SELF_CAST/INVOKER_CAST/CROSS_CAST do not),
   applied after the conversion so converted rows are checked too.

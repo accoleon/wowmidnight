@@ -1118,12 +1118,15 @@ class EntryPort:
             if ap[0] in self.fx_kill:
                 spell = pick_killcredit_spell(ap[0], self.fx_kill, self.fx_kill_caster)
                 if spell is None:
-                    return False, "killcredit_no_castable_spell"
-                row["action_type"] = "11"
-                for i, v in enumerate((spell, SMARTCAST_TRIGGERED, 0, 0, 0, 0, 0), 1):
-                    row[f"action_param{i}"] = str(v)
-                at, ap = 11, [spell, SMARTCAST_TRIGGERED, 0, 0, 0, 0, 0]
-                notes.append("killcredit_converted")
+                    # every killcredit spell of that creature targets the caster: the core still runs the
+                    # row and gives the credit, so keep it as a known nag (user, 2026-10-10)
+                    notes.append("killcredit_kept_nag")
+                else:
+                    row["action_type"] = "11"
+                    for i, v in enumerate((spell, SMARTCAST_TRIGGERED, 0, 0, 0, 0, 0), 1):
+                        row[f"action_param{i}"] = str(v)
+                    at, ap = 11, [spell, SMARTCAST_TRIGGERED, 0, 0, 0, 0, 0]
+                    notes.append("killcredit_converted")
         if at == 12 and ap[0] in self.fx_summon:
             return False, "summon_spell_exists"          # :1910 SummonCreatureSpellStore nag
         if at == 50 and ap[0] in self.fx_summon_go:
@@ -1377,7 +1380,7 @@ class EntryPort:
                                    if tuple(r[c] for c in ("entryorguid", "source_type", "id", "link"))
                                    in kept_set})
         counts = {n: sum(1 for k, ns in notes.items() if k in kept_set and n in ns)
-                  for n in ("killcredit_converted", "repeat_flag_added")}
+                  for n in ("killcredit_converted", "killcredit_kept_nag", "repeat_flag_added")}
         return {"mine_rows": len(rows), "keys_to_add": len(kept), "dropped": dropped,
                 "templates_to_flag_smartai": len(self.sai_entries), **counts}
 
@@ -1520,7 +1523,9 @@ class EntryPort:
             if missed:
                 findings.append(("sai_rewrite_not_applied", missed))
             left = sum(1 for r in staged.values() if int(r["action_type"]) == 33
-                       and int(r["action_param1"]) in self.fx_kill)
+                       and int(r["action_param1"]) in self.fx_kill
+                       and pick_killcredit_spell(int(r["action_param1"]), self.fx_kill,
+                                                 self.fx_kill_caster) is not None)
             if left:
                 findings.append(("sai_killcredit_left", left))
             left = sum(1 for r in staged.values() if int(r["action_type"]) == 11
@@ -1649,6 +1654,8 @@ class EntryPort:
                 "--     core rejects or nags about.  Rewrites instead of drops:",
                 f"--     {s.get('killcredit_converted', 0)} SMART_ACTION_CALL_KILLEDMONSTER rows whose creature has a",
                 "--     killcredit spell became SMART_ACTION_CAST (that spell, SMARTCAST_TRIGGERED);",
+                f"--     {s.get('killcredit_kept_nag', 0)} more were kept as-is (every killcredit spell targets the",
+                "--     caster; the core still gives the credit) - each logs one accepted 'Kill Credit' ERROR;",
                 f"--     {s.get('repeat_flag_added', 0)} rows got SMART_EVENT_FLAG_NOT_REPEATABLE (what the core ORs in",
                 "--     memory after its 'Missing Repeat flag' ERROR).",
             ]
@@ -1727,6 +1734,7 @@ def verb_entries(args) -> None:
           f" {s['templates_to_flag_smartai']} templates flagged SmartAI,"
           f" dropped {json.dumps(s['dropped'])}"
           f" killcredit_converted={s.get('killcredit_converted', 0)}"
+          f" killcredit_kept_nag={s.get('killcredit_kept_nag', 0)}"
           f" repeat_flag_added={s.get('repeat_flag_added', 0)}")
 
 

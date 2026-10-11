@@ -199,8 +199,9 @@ r = srow(event_type=4, action_type=33, action_param1=500, target_type=7)
 ok, why = ep._sai_ok(r)
 eq("killcredit converted", (ok, r["action_type"], r["action_param1"], r["action_param2"],
                             r["action_param3"], r["_notes"]), (True, "11", "20", "2", "0", ["killcredit_converted"]))
-eq("killcredit no castable spell", ep._sai_ok(srow(event_type=4, action_type=33, action_param1=600,
-                                                    target_type=7)), (False, "killcredit_no_castable_spell"))
+r = srow(event_type=4, action_type=33, action_param1=600, target_type=7)
+ok, why = ep._sai_ok(r)
+eq("killcredit no castable spell kept", (ok, r["action_type"], r["_notes"]), (True, "33", ["killcredit_kept_nag"]))
 eq("creature without killcredit spell stays", ep._sai_ok(srow(event_type=4, action_type=33,
                                                                action_param1=700))[1], "action_creature")
 eq("cast with caster-target killcredit", ep._sai_ok(srow(event_type=4, action_type=11, action_param1=10)),
