@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
 # session-sweep.sh - the session-start sweep, harness-neutral: reap stale slice stacks and scan the
-# slice branches, then write what a human must act on to the report file. Run DETACHED by
+# slice branches, prune rotated worldserver logs older than 5 days, then write what a human must act
+# on to the report file. Run DETACHED by
 # `claude-sessionstart.sh` (a sweep can take minutes; a session start must not wait for it); the
 # NEXT session start shows the report. The omp hooks `stack-reaper.ts` / `slice-hygiene.ts` are the
 # same two steps for that harness, and their headers are the rationale (2 h = far past the 50-min
@@ -39,6 +40,15 @@ signal=$(printf '%s' "$hygiene" | bun tools/hooks/hygiene-signal.ts 2>/dev/null 
 if [ -n "$signal" ]; then
   headline=$(printf '%s\n' "$hygiene" | grep -m1 '^slices *:' || true)
   report+=("slice-hygiene: $headline" "$signal" "(framework/work.sh hygiene is the whole line)")
+fi
+
+# Log retention (user, 2026-10-10): rotated worldserver logs older than 5 days go. Only the rotated
+# copies (`<name>.log.<timestamp>`) - an active `<name>.log` is never touched, however old. SqlDetail
+# alone rotates every ~12 min, ~2.5 GB per 5 days. `logs/` is a symlink into the runtime dir (item 318).
+logdir=$(readlink -f "$ROOT/logs/worldserver" 2>/dev/null || true)
+if [ -n "$logdir" ] && [ -d "$logdir" ]; then
+  pruned=$(find "$logdir" -maxdepth 1 -type f -name '*.log.*' -mtime +5 -print -delete 2>/dev/null | wc -l)
+  [ "$pruned" -eq 0 ] || report+=("log-retention: deleted $pruned rotated worldserver log(s) older than 5 days")
 fi
 
 tmp=$(mktemp "$STATE/report.XXXXXX")
