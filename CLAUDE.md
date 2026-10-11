@@ -23,20 +23,24 @@ active slices, open items). Do not re-run those for the human; fetch single reco
 
 The human is on Claude Pro: Claude tokens are the scarce resource, a full day of work is the goal.
 
-- **Delegate the mechanical work off Claude.** A slice run (stand up, build, observe, commit, reap) and a
-  well-specified source-only tooling change go to `tools/delegate/delegate <agent> "<brief>"` - pi on
+- **Route by quota left and burn rate** (user, 2026-10-10, replacing the deepseek-first default): before
+  every delegation or model choice, read `tools/usage/usage now` (5h % + reset, weekly % + reset) and
+  `tools/usage/usage route <est>` (`tooling`, `followup`, `slice` or a percent), and say the reading and
+  the choice in one line. **Default to a Claude subagent** (`wow_slice`, `wow_tooling`; sonnet when the
+  task needs judgement) whenever quota is left and the projected rate of use fits before the reset;
+  quota that resets unused is wasted. **Use deepseek only when** the projection (current % + the queued
+  work's estimate) would hit the 5h or weekly limit before it resets. Never fan out
+  Explore/general-purpose agents for a search Grep/Glob answers directly.
+- **The deepseek route** (the overflow valve): `tools/delegate/delegate <agent> "<brief>"` - pi on
   `deepseek/deepseek-flash` (~$0.001/turn, billed outside Claude). Run it with Bash
   `run_in_background: true` and `timeout` unset; you are notified when it ends and read only its
-  report. A tooling brief gets its own worktree first:
-  `git worktree add .claude/worktrees/<name> -b tooling/<name>` then `--cwd .claude/worktrees/<name>`.
-  `--thinking high` for a debugging brief; `--model` to pick another pi model.
-- **Write the brief so the cheap model cannot guess**: the goal, the files, the acceptance command and
-  its expected output, what not to touch. A vague brief costs a second run and a Claude review.
-- **Claude subagents are the fallback**, not the default: use one (`wow_slice` = sonnet,
-  `wow_tooling` = haiku) only when a delegate run failed twice or the task needs Claude-grade
-  judgement. Never fan out Explore/general-purpose agents for a search Grep/Glob answers directly.
-- **Route by quota** (provisional, user 2026-10-09): before delegating, run `tools/usage/usage route <est>`
-  (`tooling`, `followup`, `slice` or a percent) and follow it. **Every delegated run names its item**
+  report. `--thinking high` for a debugging brief; `--model` to pick another pi model.
+- **A tooling change gets its own worktree first**, for either route:
+  `git worktree add .claude/worktrees/<name> -b tooling/<name>` (then `--cwd` for delegate, or name the
+  path in the Agent brief).
+- **Write the brief so the executor cannot guess**: the goal, the files, the acceptance command and
+  its expected output, what not to touch. A vague brief costs a second run and a review.
+- **Every delegated run names its item**
   (user 2026-10-09): `delegate --item N`, and `item N`/`#N` in an Agent call's description - the
   PreToolUse hook refuses a `delegate` without `--item` and a `wow_*` Agent call without an item. Both open
   the item's mark themselves (`usage mark N start --if-absent --route/--model/--agent`). Main-session-only
