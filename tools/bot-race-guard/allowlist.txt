@@ -26,29 +26,29 @@ BotGearMgr::_roleSets  RACY: BotAI::UpdateAI -> BotGearMgr::UpdateBot (StopBot i
 # --- BotGuideMgr
 
 # --- BotLfgMgr
-BotLfgMgr::_assignment  RACY: BotAI::UpdateAI -> BotLfgMgr::UpdateBot -> UpdateHumanQueues/UpdateFinderJanitor/QueueParty -> ProcessGenerations   # ApplyFill, CheckStuckDungeonState, LeaveDungeonRun, PruneStaleAssignments, QueueParty, ReleaseResolvedFills, ReleaseUnheldQueueEntries, StopBot, UpdateBot
-BotLfgMgr::_botsToSendOut  RACY: BotAI::UpdateAI -> BotLfgMgr::UpdateBot -> UpdateHumanQueues/UpdateFinderJanitor/QueueParty -> ProcessGenerations   # CheckBotsSentOut, SendBotOutOfInstance
-BotLfgMgr::_fills  RACY: BotAI::UpdateAI -> BotLfgMgr::UpdateBot -> UpdateHumanQueues/UpdateFinderJanitor/QueueParty -> ProcessGenerations   # ApplyFill, ReleaseResolvedFills, UpdateHumanQueues
-BotLfgMgr::_generationGaveUp  RACY: BotAI::UpdateAI -> BotLfgMgr::UpdateBot -> UpdateHumanQueues/UpdateFinderJanitor/QueueParty -> ProcessGenerations   # AdvanceGeneration, ReleaseResolvedFills, StopBot
-BotLfgMgr::_heldBots  RACY: BotAI::UpdateAI -> BotLfgMgr::UpdateBot -> UpdateHumanQueues/UpdateFinderJanitor/QueueParty -> ProcessGenerations   # StopBot, SyncPoolHolds
-BotLfgMgr::_humanDungeonGroups  RACY: BotAI::UpdateAI -> BotLfgMgr::UpdateBot -> UpdateHumanQueues/UpdateFinderJanitor/QueueParty -> ProcessGenerations   # CheckHumanDungeonRuns
-BotLfgMgr::_noFillReasonLogged  RACY: BotAI::UpdateAI -> BotLfgMgr::UpdateBot -> UpdateHumanQueues/UpdateFinderJanitor/QueueParty -> ProcessGenerations   # FillPlayer, StopBot
-BotLfgMgr::_parkedBots  RACY: BotAI::UpdateAI -> BotLfgMgr::UpdateBot -> UpdateHumanQueues/UpdateFinderJanitor/QueueParty -> ProcessGenerations   # CheckBotsLeftInInstances
-BotLfgMgr::_refusedUntilMs  RACY: BotAI::UpdateAI -> BotLfgMgr::UpdateBot -> UpdateHumanQueues/UpdateFinderJanitor/QueueParty -> ProcessGenerations   # AdvanceGeneration, ApplyFill, QueueParty, StopBot
-BotLfgMgr::_resurrectedRuns  RACY: BotAI::UpdateAI -> BotLfgMgr::UpdateBot -> UpdateHumanQueues/UpdateFinderJanitor/QueueParty -> ProcessGenerations   # CheckResurrectedLfgRuns
-BotLfgMgr::_reuseTried  RACY: BotAI::UpdateAI -> BotLfgMgr::UpdateBot -> UpdateHumanQueues/UpdateFinderJanitor/QueueParty -> ProcessGenerations   # AdvanceGeneration, QueueGeneration, ReleaseResolvedFills, StopBot
-BotLfgMgr::_seenProposals  RACY: BotAI::UpdateAI -> BotLfgMgr::UpdateBot -> UpdateHumanQueues/UpdateFinderJanitor/QueueParty -> ProcessGenerations   # AnswerProposal, OnProposalReceived, StopBot
-BotLfgMgr::_staleDungeonSinceMs  RACY: BotAI::UpdateAI -> BotLfgMgr::UpdateBot -> UpdateHumanQueues/UpdateFinderJanitor/QueueParty -> ProcessGenerations   # CheckStuckDungeonState, LeaveDungeonRun, StopBot
-BotLfgMgr::_staleHumanDungeonSinceMs  RACY: BotAI::UpdateAI -> BotLfgMgr::UpdateBot -> UpdateHumanQueues/UpdateFinderJanitor/QueueParty -> ProcessGenerations   # CheckStuckHumanState
-BotLfgMgr::_waitKeptLogged  RACY: BotAI::UpdateAI -> BotLfgMgr::UpdateBot -> UpdateHumanQueues/UpdateFinderJanitor/QueueParty -> ProcessGenerations   # ReleaseUnheldQueueEntries
+BotLfgMgr::_assignment  RACY: BotAI::UpdateAI -> BotDungeonMgr::UpdateBot -> UpdateEnding/UpdateWipe/LeaveOnHumanLeash -> BotLfgMgr::LeaveDungeonRun (item 445)   # ApplyFill, CheckStuckDungeonState, LeaveDungeonRun, PruneStaleAssignments, QueueParty, ReleaseResolvedFills, ReleaseUnheldQueueEntries, StopBot, UpdateBot
+BotLfgMgr::_botsToSendOut  world-thread only: World::Update -> BotMgr::Update -> BotLfgMgr::WorldTick (item 444)   # CheckBotsSentOut, SendBotOutOfInstance
+BotLfgMgr::_fills  RACY: BotAI::UpdateAI -> BotDungeonMgr::UpdateBot -> UpdateEnding/UpdateWipe/LeaveOnHumanLeash -> BotLfgMgr::LeaveDungeonRun (item 445)   # ApplyFill, ReleaseResolvedFills, UpdateHumanQueues
+BotLfgMgr::_generationGaveUp  world-thread only: World::Update -> BotMgr::Update -> BotLfgMgr::WorldTick (item 444)   # AdvanceGeneration, ReleaseResolvedFills, StopBot
+BotLfgMgr::_heldBots  world-thread only: World::Update -> BotMgr::Update -> BotLfgMgr::WorldTick (item 444)   # StopBot, SyncPoolHolds
+BotLfgMgr::_humanDungeonGroups  world-thread only: World::Update -> BotMgr::Update -> BotLfgMgr::WorldTick (item 444)   # CheckHumanDungeonRuns
+BotLfgMgr::_noFillReasonLogged  world-thread only: World::Update -> BotMgr::Update -> BotLfgMgr::WorldTick (item 444)   # FillPlayer, StopBot
+BotLfgMgr::_parkedBots  world-thread only: World::Update -> BotMgr::Update -> BotLfgMgr::WorldTick (item 444)   # CheckBotsLeftInInstances
+BotLfgMgr::_refusedUntilMs  world-thread only: World::Update -> BotMgr::Update -> BotLfgMgr::WorldTick (item 444)   # AdvanceGeneration, ApplyFill, QueueParty, StopBot
+BotLfgMgr::_resurrectedRuns  world-thread only: World::Update -> BotMgr::Update -> BotLfgMgr::WorldTick (item 444)   # CheckResurrectedLfgRuns
+BotLfgMgr::_reuseTried  world-thread only: World::Update -> BotMgr::Update -> BotLfgMgr::WorldTick (item 444)   # AdvanceGeneration, QueueGeneration, ReleaseResolvedFills, StopBot
+BotLfgMgr::_seenProposals  world-thread only: World::Update -> BotMgr::Update -> BotLfgMgr::WorldTick (item 444)   # AnswerProposal, OnProposalReceived, StopBot
+BotLfgMgr::_staleDungeonSinceMs  RACY: BotAI::UpdateAI -> BotDungeonMgr::UpdateBot -> UpdateEnding/UpdateWipe/LeaveOnHumanLeash -> BotLfgMgr::LeaveDungeonRun (item 445)   # CheckStuckDungeonState, LeaveDungeonRun, StopBot
+BotLfgMgr::_staleHumanDungeonSinceMs  world-thread only: World::Update -> BotMgr::Update -> BotLfgMgr::WorldTick (item 444)   # CheckStuckHumanState
+BotLfgMgr::_waitKeptLogged  world-thread only: World::Update -> BotMgr::Update -> BotLfgMgr::WorldTick (item 444)   # ReleaseUnheldQueueEntries
 
 # --- BotMgr
-BotMgr::_botSessions  RACY: BotAI::UpdateAI -> BotLfgMgr::UpdateBot -> UpdateHumanQueues -> ProcessGenerations -> AdvanceGeneration -> BotMgr::LoginBot   # LoginBot, LogoutBot
+BotMgr::_botSessions  world-thread only: World::Update -> BotMgr::Update -> BotLfgMgr::WorldTick (item 444)   # LoginBot, LogoutBot
 
 # --- BotPoolMgr
-BotPoolMgr::_held  RACY: BotAI::UpdateAI -> BotLfgMgr::UpdateBot -> UpdateHumanQueues -> ProcessGenerations/SyncPoolHolds -> BotPoolMgr   # SetBotEnabled, SetBotHeld
-BotPoolMgr::_logins  RACY: BotAI::UpdateAI -> BotLfgMgr::UpdateBot -> UpdateHumanQueues -> ProcessGenerations/SyncPoolHolds -> BotPoolMgr   # AttemptLogin, MarkBotLoginIssued, SetBotEnabled, WakeMember
-BotPoolMgr::_roster  RACY: BotAI::UpdateAI -> BotLfgMgr::UpdateBot -> UpdateHumanQueues -> ProcessGenerations/SyncPoolHolds -> BotPoolMgr   # RegisterBot, SetBotEnabled
+BotPoolMgr::_held  world-thread only: World::Update -> BotMgr::Update -> BotLfgMgr::WorldTick (item 444)   # SetBotEnabled, SetBotHeld
+BotPoolMgr::_logins  world-thread only: World::Update -> BotMgr::Update -> BotLfgMgr::WorldTick (item 444)   # AttemptLogin, MarkBotLoginIssued, SetBotEnabled, WakeMember
+BotPoolMgr::_roster  world-thread only: World::Update -> BotMgr::Update -> BotLfgMgr::WorldTick (item 444)   # RegisterBot, SetBotEnabled
 
 # --- BotSpecMgr
 BotSpecMgr::_bots  RACY: BotAI::UpdateAI -> BotSpecMgr::UpdateBot -> SyncBot/AssignDamageSpec -> NoteSpec   # NoteSpec
@@ -63,4 +63,4 @@ BotTalentMgr::_checked  RACY: BotAI::UpdateAI -> BotTalentMgr::UpdateBot (StopBo
 # --- BotWedgeMgr
 BotWedgeMgr::_closed  world-thread only: chat command .bot wedge -> BotCommands -> MarkWedgeFixed   # MarkWedgeFixed
 BotWedgeMgr::_groups  world-thread only: World::Update -> BotMgr::Update -> BotWedgeMgr::Update   # Update
-BotWedgeMgr::_known  RACY: BotAI::UpdateAI -> BotLfgMgr::UpdateBot -> UpdateFinderJanitor -> CheckBotsLeftInInstances -> BotWedgeMgr::RecordStrandedMember   # RecordWedge
+BotWedgeMgr::_known  world-thread only: World::Update -> BotMgr::Update -> BotLfgMgr::WorldTick (item 444)   # RecordWedge
