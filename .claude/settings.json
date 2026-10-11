@@ -29,14 +29,16 @@
       "Bash(git status:*)",
       "Bash(git log:*)",
       "Bash(git diff:*)",
-      "Bash(git show:*)"
-    ],
-    "ask": [
+      "Bash(git show:*)",
       "Bash(./framework/work.sh integrate:*)",
+      "Bash(./framework/work.sh promote:*)",
       "Bash(tools/framework/framework integration integrate:*)",
       "Bash(tools/framework/framework promotion promote:*)",
+      "Bash(framework/work.sh integrate:*)",
+      "Bash(framework/work.sh promote:*)"
+    ],
+    "ask": [
       "Bash(tools/framework/framework prune prune:*)",
-      "Bash(./framework/work.sh promote:*)",
       "Bash(./framework/work.sh publish:*)",
       "Bash(./dev-loop.sh)",
       "Bash(docker compose:*)",
