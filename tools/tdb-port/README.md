@@ -141,7 +141,7 @@ the drop reasons *without writing anything*; `entries emit` refuses to write und
 `local_sql_fixes/` unless every assertion holds (block membership, no key both dropped and inserted,
 every inserted row counted, no `DELETE` outside the inserted key set).
 
-### `smart_scripts` is not in that list yet (`--skip-smart-scripts`)
+### `smart_scripts`: the core's load-time validator, ported (`--skip-smart-scripts` opts out)
 
 The first acceptance run (2026-10-08, `wow_slice`) booted the five-table package and falsified the
 "zero DBErrors" claim: 8 067 `SmartAIMgr` ERROR lines came from the mine's `smart_scripts` rows, which
@@ -162,13 +162,46 @@ core's own source:
   point (`link_dangling` 7 151, `link_orphan` 22), leaving 3 832 rows — and those rows were dead
   anyway, because `SmartScript::ProcessAction` logs and skips an unresolvable link at runtime.
 
-What remains is not a data fault but a *migration*: the core deliberately nags on rows it still
-executes (`SMART_ACTION_CALL_KILLEDMONSTER` whose target entry has a killcredit spell, 831 lines;
-`SPELL_EFFECT_KILL_CREDIT` with a target the effect can't use, 498) and rejects a long tail for
-reasons that need the DB2 stores and the `SMART_SCRIPT_TYPE_MASK` table.  Until a filter equivalent to
-`SmartAIMgr::IsEventValid` / `IsActionValid` / `IsTargetValid` exists, `entries` emits the four content
-tables **plus their template flags** and leaves the scripts (and `AIName`) alone — `--skip-smart-scripts`
-is the default stance for a landing, and the emitter says so in its own header.
+What remained was the core's other load-time rules, now ported (item 369).  `entries` emits
+`smart_scripts` **by default** (`--skip-smart-scripts` is the opt-in to leave them out); each row goes through
+`EntryPort._sai_ok`, a transcription of `SmartAIMgr::LoadSmartAIFromDB` / `IsTargetValid` / `IsEventValid` /
+`IsActionValid` (SmartScriptMgr.cpp:105-450, :556, :1219, :1630-2600), and the drops are named counters in the
+plan report:
+
+* **event/script gates** (`IsEventValid` :1219-1250): `event_type_mask` (`SmartAIEventMask[type] &
+  SmartAITypeMask[source_type]`, both tables copied from SmartScriptMgr.h:1506-1612 *by position* - the core
+  indexes by position and its rows 49/50 are swapped against the enum; timed actionlists, type 9, are exempt),
+  `event_type_invalid`, `action_type_invalid`, `event_phase_mask`, `event_flags_invalid`,
+  `deprecated_event_flags` (`SMART_EVENT_FLAGS_DEPRECATED`), `link_self`, `event_unused`,
+  `event_actionlist_waits`, `minmax_invalid` (`IsMinMaxValid`, max < min, per event's param pairs),
+  `event_spell`, `killedmonster_position_target` (:1951), `cast_wait_for_hit` (`SMARTCAST_WAIT_FOR_HIT` without
+  `ACTIONLIST_WAITS`, :1789/:1818/:1846), `action_emote`, `action_sound`, plus the earlier reference checks
+  (`action_spell`, `action_creature`, `action_text`, ...).
+* **helper-store nags** (`LoadHelperStores` :2650, the same `SpellEffect.db2` + `hotfixes.spell_effect` merge as
+  the spell set): `summon_spell_exists` (:1910), `summon_go_spell_exists` (:1985), `create_item_spell_exists`
+  (:2006) - the core logs these and still runs the row, so they are dropped.
+* **missing repeat** (:371-410) is *fixed*, not dropped: the core ORs `SMART_EVENT_FLAG_NOT_REPEATABLE` into the
+  row in memory and logs an ERROR, so the emitted row carries the flag (`repeat_flag_added`).
+* **kill credit** (user decisions, item 369): a `SMART_ACTION_CALL_KILLEDMONSTER` (:1941, the nag at :1946)
+  whose creature has a `SPELL_EFFECT_KILL_CREDIT`/`KILL_CREDIT2` spell is **converted** to `SMART_ACTION_CAST`
+  (spell = the lowest id whose kill-credit effect has `ImplicitTarget[0]` != `TARGET_UNIT_CASTER` and no
+  caster-target kill-credit effect, `castFlags` = `SMARTCAST_TRIGGERED`, other params 0, event and target
+  untouched; `killcredit_converted`); no such spell drops the row (`killcredit_no_castable_spell`).  A
+  `SMART_ACTION_CAST` whose spell has a kill-credit effect with TargetA == `TARGET_UNIT_CASTER` is dropped
+  (`killcredit_caster_target`, :1773 - only CAST has that check; SELF_CAST/INVOKER_CAST/CROSS_CAST do not),
+  applied after the conversion so converted rows are checked too.
+* **link graph** (`link_dangling` / `link_orphan`, above).
+* The "unused param" checks (`CheckUnused*Params`) only `WARN`, so they are not ported.
+
+Row rewrites (target guid remap, repeat flag, kill-credit -> cast) are one per-key column map
+(`EntryPort.sai_rewrite`, columns `SAI_REWRITE_COLS`); staging applies it and `check()` asserts every rewritten
+column reached `_ent_sai` and that no `CALL_KILLEDMONSTER`-with-killcredit or caster-target `CAST` survived.
+
+**Convergence loop** for rules not ported (or a core newer than this table): boot, then
+`tdb-port entries drop-keys-from-log LOG` (greps `SmartAIMgr ... Entry N SourceType S ... Event E` lines of a
+worldserver DBErrors/Server log, looks the event id up in the mine and prints every matching
+`entryorguid source_type id link`), feed the file back with `entries emit --drop-keys FILE` (dropped as
+`drop_keys`, before link pruning), repeat until the log has no `SmartAIMgr` ERROR line (2-3 boots).
 
 ## Verification of the tool itself
 

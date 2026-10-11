@@ -725,6 +725,8 @@ ENTRY_SELECT_COLS = {
                       "Language", "SoundPlayType", "TextRange"],
 }
 SAI_STAGE = "_ent_sai"
+# the smart_scripts columns a row rewrite may change (target guid remap, repeat flag, kill-credit -> cast)
+SAI_REWRITE_COLS = ("target_param1", "event_flags", "action_type") + tuple(f"action_param{i}" for i in range(1, 8))
 
 # SmartScriptMgr.cpp IsEventValid: action types with no case, or a case that only logs "Unused".
 SAI_UNUSED_ACTIONS = {15, 18, 19, 26, 58, 61, 75, 76, 77, 93, 94, 95, 96, 104, 105, 106, 119, 120,
@@ -734,6 +736,116 @@ SAI_INVOKER_EVENTS = {4, 5, 6, 8, 9, 10, 13, 15, 16, 17, 19, 20, 22, 24, 26, 27,
                       38, 42, 45, 46, 47, 48, 49, 50, 51, 53, 54, 62, 64, 65, 70, 72, 73, 74, 75, 78,
                       79, 80, 81, 82, 87, 88}
 SMART_TARGET_END = 31                      # IsTargetValid's switch ends here; above it is "not handled"
+
+# SmartScriptMgr.h:1523-1612 SmartAIEventMask[event_type][1], copied *by position* (the core indexes the
+# table by event type, and rows 49-50 are swapped against the enum there - QUEST_REWARDED before
+# QUEST_COMPLETION - so the table, not the enum, is the truth).  SMART_EVENT_END = 91 entries.
+SAI_EVENT_MASK = (
+    513, 2307, 1, 1, 1, 1, 1, 1, 3, 1, 1, 3,
+    1, 1, 1, 1, 1, 3, 1, 3, 3, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 3,
+    1, 3, 3, 1, 1, 128, 128, 128, 128, 256, 2052, 32,
+    32, 32, 32, 32, 3, 1, 1, 1, 1, 1, 1, 3,
+    2051, 2559, 3, 3, 3, 1, 3, 1, 3, 3, 2, 2,
+    1, 1, 1, 1, 1, 3, 1024, 1024, 1024, 1024, 3, 1,
+    1, 1, 1, 8, 2052, 1, 1,
+)
+SMART_EVENT_END = 91
+SMART_ACTION_END = 160
+SMART_SCRIPT_TYPE_TIMED_ACTIONLIST = 9
+
+
+def sai_type_mask(source_type: int) -> int:
+    """SmartAITypeMask[source_type][1] (SmartScriptMgr.h:1506): 1 << type, the two AREATRIGGER_ENTITY types share 2048."""
+    return 2048 if source_type == 12 else 1 << source_type
+
+
+SMART_EVENT_FLAGS_DEPRECATED = 0x002 | 0x004 | 0x008 | 0x010
+SMART_EVENT_FLAGS_ALL = 0x3FF               # NOT_REPEATABLE | DEPRECATED | WAITS | RESERVED_6 | DEBUG | DONT_RESET | WHILE_CHARMED
+SMART_EVENT_FLAG_NOT_REPEATABLE = 0x001
+SMART_EVENT_FLAG_ACTIONLIST_WAITS = 0x020
+SMART_EVENT_PHASE_ALL = 4095
+SMARTCAST_TRIGGERED = 0x02
+SMARTCAST_WAIT_FOR_HIT = 0x80
+SMART_TARGET_POSITION = 8
+TARGET_UNIT_CASTER = 1
+SPELL_EFFECT_CREATE_ITEM, SPELL_EFFECT_SUMMON, SPELL_EFFECT_SUMMON_OBJECT_WILD = 24, 28, 76
+SPELL_EFFECT_KILL_CREDIT, SPELL_EFFECT_KILL_CREDIT2 = 90, 134
+# SmartEvent unions: events SmartAIMgr::IsEventValid/LoadSmartAIFromDB min/max-checks, as (first, second)
+# 1-based event_param positions of each (min, max) pair.
+SAI_MINMAX_PAIRS = {
+    **{e: ((1, 2), (3, 4)) for e in (0, 1, 2, 3, 9, 32, 33, 53, 60)},   # minMaxRepeat events
+    8: ((3, 4),), 31: ((3, 4),),                    # spellHit cooldown
+    **{e: ((2, 3),) for e in (83, 84, 85, 89, 90)}, # spellCast cooldown
+    10: ((3, 4),), 26: ((3, 4),),                   # los cooldown
+    15: ((2, 3),), 16: ((3, 4),),                   # friendlyCC / missingBuff repeat
+    5: ((1, 2),), 13: ((1, 2),), 27: ((1, 2),), 28: ((1, 2),),   # kill / targetCasting / minMax
+    **{e: ((2, 3),) for e in (17, 35, 82, 19, 20, 22)},          # summoned / quest / emote cooldown
+    23: ((3, 4),), 24: ((3, 4),), 38: ((3, 4),), 74: ((3, 4),), 77: ((3, 4),),
+}
+# LoadSmartAIFromDB:371-410 "Missing Repeat flag": the (repeatMin, repeatMax) event_param positions.
+SAI_REPEAT_PAIRS = {**{e: (3, 4) for e in (0, 1, 2, 3, 9, 16, 23, 24, 60, 74)}, 13: (1, 2), 15: (2, 3)}
+# IsEventValid "Unused event_type" cases (the enum comments say UNUSED, DO NOT REUSE).
+SAI_UNUSED_EVENTS = {12, 14, 18, 30, 39, 66, 67}
+# IsEventValid events whose *params must name a spell* (IsSpellValid): missingBuff / aura / spellCast.
+SAI_EVENT_SPELL_REQUIRED = (16, 23, 24, 83, 84, 85, 89, 90)
+
+
+def parse_drop_keys(text: str) -> set[tuple[int, int, int, int]]:
+    """`--drop-keys FILE`: `entryorguid source_type id link` per line, `#` comments, whitespace-separated."""
+    keys = set()
+    for n, line in enumerate(text.splitlines(), 1):
+        line = line.split("#", 1)[0].strip()
+        if not line:
+            continue
+        parts = line.split()
+        if len(parts) != 4:
+            raise SystemExit(f"drop-keys line {n}: want 'entryorguid source_type id link', got {line!r}")
+        try:
+            keys.add(tuple(int(x) for x in parts))
+        except ValueError:
+            raise SystemExit(f"drop-keys line {n}: not four integers: {line!r}")
+    return keys
+
+
+# a SmartAIMgr ERROR names its row as `Entry N SourceType S[,] [Event E | ... Event E]` or
+# `EntryOrGuid N using event(E)`; the second form carries no source type.
+_LOG_SOURCED = re.compile(r"SmartAIMgr[^\n]*?Entry(?:OrGuid)? (-?\d+),? SourceType (\d+),?\s+(?:[^\n]*?\s)??Event (\d+)\b")
+_LOG_USING = re.compile(r"SmartAIMgr[^\n]*?EntryOrGuid (-?\d+) using event ?\((\d+)\)")
+
+
+def smart_log_rows(text: str) -> set[tuple[int, int | None, int]]:
+    """The (entryorguid, source_type or None, event id) of every SmartAIMgr row-naming log line."""
+    out: set[tuple[int, int | None, int]] = set()
+    for line in text.splitlines():
+        m = _LOG_SOURCED.search(line)
+        if m:
+            out.add((int(m.group(1)), int(m.group(2)), int(m.group(3))))
+            continue
+        m = _LOG_USING.search(line)
+        if m:
+            out.add((int(m.group(1)), None, int(m.group(2))))
+    return out
+
+
+def drop_keys_from_log(text: str, lookup) -> list[tuple[int, int, int, int]]:
+    """Log text -> drop-keys rows.  `lookup(entryorguid, source_type|None, id)` returns the mine's matching
+    (entryorguid, source_type, id, link) keys; an ambiguous event id yields every link."""
+    keys: set[tuple[int, int, int, int]] = set()
+    for eo, st, eid in smart_log_rows(text):
+        keys.update(tuple(int(x) for x in k) for k in lookup(eo, st, eid))
+    return sorted(keys)
+
+
+def pick_killcredit_spell(creature: int, kill_fx: dict[int, list[tuple[int, int]]],
+                          caster_target_spells: set[int]) -> int | None:
+    """Item 369 decision 1: the lowest spell id with a KILL_CREDIT(2) effect whose MiscValue is `creature`
+    and whose TargetA is not TARGET_UNIT_CASTER (and that has no other kill-credit effect with TargetA ==
+    CASTER, which `IsActionValid`'s CAST case would nag about).  None when every candidate is caster-target."""
+    for spell, target_a in sorted(kill_fx.get(creature, [])):
+        if target_a != TARGET_UNIT_CASTER and spell not in caster_target_spells:
+            return spell
+    return None
 
 
 def hotfix_ids(live: Db, table: str) -> set[int]:
@@ -767,9 +879,10 @@ class EntryPort:
     """Ports the entry-level tables for the entries one or more spawn ports placed."""
 
     def __init__(self, mine: Db, live: Db, maps: list[int], diagnostics: bool = False,
-                 skip_sai: bool = False):
+                 skip_sai: bool = False, drop_keys: set | None = None):
         self.mine, self.live, self.maps = mine, live, maps
         self.skip_sai = skip_sai
+        self.drop_keys: set[tuple[int, int, int, int]] = drop_keys or set()
         self.report: dict = {"maps": maps}
 
     # ---- the entry set --------------------------------------------------------------------------
@@ -830,6 +943,7 @@ class EntryPort:
         refs["text"] |= {(int(r[0]), int(r[1])) for r in mine.rows(
             f"SELECT `CreatureID`, `GroupID` FROM `creature_text` WHERE `CreatureID` IN ({inlist})")}
         refs["spell"] = _db2_ids("SpellEffect", "SpellID") | self._hotfix_ids("spell_effect")
+        self._load_spell_fx()
         # `ObjectMgr::LoadItemTemplates` (ObjectMgr.cpp:3358) builds the runtime item store from
         # `sItemSparseStore` and drops every id `sItemStore` does not also have, so an item id is
         # loadable only if *both* DB2 tables have it - `Item.db2` alone is not the store
@@ -871,6 +985,39 @@ class EntryPort:
             f" AND `guid` >= {PORT_GUID_MIN}")
         self.new_by_key = {(r[5], r[1], r[2], r[3], r[4]): int(r[0]) for r in rows}
 
+    def _load_spell_fx(self) -> None:
+        """SmartAIMgr::LoadHelperStores (SmartScriptMgr.cpp:2650) from the same two sources as `refs["spell"]`
+        (SpellEffect.db2, hotfixes.spell_effect over it by row id): the kill-credit, summon and create-item
+        stores the IsActionValid nags read, plus the per-spell TargetA of every kill-credit effect."""
+        rows: dict[int, tuple] = {}
+        repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        if os.path.join(repo, "dev-tools", "wowdb2") not in sys.path:
+            sys.path.insert(0, os.path.join(repo, "dev-tools", "wowdb2"))
+        import wowdb2                                              # noqa: PLC0415
+        for key, row in wowdb2.open_table("SpellEffect").by_id.items():
+            if key is not None:
+                rows[int(key)] = (int(row["SpellID"]), int(row["Effect"]), int(row["EffectMiscValue1"]),
+                                  int(row["EffectItemType"]), int(row["ImplicitTarget1"]))
+        for r in self.live.rows("SELECT `ID`, `SpellID`, `Effect`, `EffectMiscValue1`, `EffectItemType`,"
+                                " `ImplicitTarget1` FROM `hotfixes`.`spell_effect`"):
+            rows[int(r[0])] = tuple(int(x) for x in r[1:])
+        self.fx_kill: dict[int, list[tuple[int, int]]] = {}       # creature -> [(spell, TargetA)]
+        self.fx_kill_caster: set[int] = set()                      # spells with a caster-target kill-credit effect
+        self.fx_summon: dict[int, set] = {}
+        self.fx_summon_go: dict[int, set] = {}
+        self.fx_item: dict[int, set] = {}
+        for spell, effect, misc, item, target_a in rows.values():
+            if effect in (SPELL_EFFECT_KILL_CREDIT, SPELL_EFFECT_KILL_CREDIT2):
+                self.fx_kill.setdefault(misc & 0xFFFFFFFF, []).append((spell, target_a))
+                if target_a == TARGET_UNIT_CASTER:
+                    self.fx_kill_caster.add(spell)
+            elif effect == SPELL_EFFECT_SUMMON:
+                self.fx_summon.setdefault(misc & 0xFFFFFFFF, set()).add(spell)
+            elif effect == SPELL_EFFECT_SUMMON_OBJECT_WILD:
+                self.fx_summon_go.setdefault(misc & 0xFFFFFFFF, set()).add(spell)
+            elif effect == SPELL_EFFECT_CREATE_ITEM:
+                self.fx_item.setdefault(item & 0xFFFFFFFF, set()).add(spell)
+
     def _remap_guid(self, old_guid: int) -> int | None:
         return self._old_guid_map.get(old_guid)
 
@@ -901,14 +1048,35 @@ class EntryPort:
         return out
 
     def _sai_ok(self, row: dict) -> tuple[bool, str]:
+        """`SmartAIMgr::LoadSmartAIFromDB` / `IsTargetValid` / `IsEventValid` / `IsActionValid` (SmartScriptMgr.cpp
+        :105-450, :556, :1219, :1630+) for one row: (False, reason) for a row the core rejects or nags about.
+        The row dict is rewritten in place where the core would fix it in memory (repeat flag) or where
+        item 369 decision 1 converts it (CALL_KILLEDMONSTER -> CAST); `row["_notes"]` records which."""
         refs = self.refs
+        notes: list[str] = row.setdefault("_notes", [])
         st = int(row["source_type"])
         et = int(row["event_type"])
         at = int(row["action_type"])
         tt = int(row["target_type"])
+        flags = int(row["event_flags"] or 0)
         ep = self._ints(row, "event_param", 5)
         ap = self._ints(row, "action_param", 7)
         tp = self._ints(row, "target_param", 4)
+        # ---- IsEventValid's generic gates
+        if et >= SMART_EVENT_END:
+            return False, "event_type_invalid"
+        if st != SMART_SCRIPT_TYPE_TIMED_ACTIONLIST and not (SAI_EVENT_MASK[et] & sai_type_mask(st)):
+            return False, "event_type_mask"
+        if at <= 0 or at >= SMART_ACTION_END:
+            return False, "action_type_invalid"
+        if int(row["event_phase_mask"] or 0) > SMART_EVENT_PHASE_ALL:
+            return False, "event_phase_mask"
+        if flags > SMART_EVENT_FLAGS_ALL:
+            return False, "event_flags_invalid"
+        if flags & SMART_EVENT_FLAGS_DEPRECATED:
+            return False, "deprecated_event_flags"
+        if int(row["link"] or 0) and int(row["link"]) == int(row["id"]):
+            return False, "link_self"
         if at in SAI_UNUSED_ACTIONS:
             return False, "unused_action"
         if tt > SMART_TARGET_END:
@@ -916,6 +1084,19 @@ class EntryPort:
         if row.get("Difficulties") and not all(
                 int(t) in refs["difficulty"] for t in str(row["Difficulties"]).split(",") if t.strip()):
             return False, "difficulty"
+        # min/max pairs (IsMinMaxValid: max < min); a timed actionlist checks both pairs of every event
+        pairs = ((1, 2), (3, 4)) if st == SMART_SCRIPT_TYPE_TIMED_ACTIONLIST else SAI_MINMAX_PAIRS.get(et, ())
+        if any(ep[b - 1] < ep[a - 1] for a, b in pairs):
+            return False, "minmax_invalid"
+        if st != SMART_SCRIPT_TYPE_TIMED_ACTIONLIST:
+            if et in SAI_UNUSED_EVENTS:
+                return False, "event_unused"
+            if flags & SMART_EVENT_FLAG_ACTIONLIST_WAITS:
+                return False, "event_actionlist_waits"
+            if et in SAI_EVENT_SPELL_REQUIRED and ep[0] not in refs["spell"]:
+                return False, "event_spell"
+            if et == 13 and ep[2] and ep[2] not in refs["spell"]:
+                return False, "event_spell"
         # events that reference something
         if et in (19, 20) and ep[0] and ep[0] not in refs["quest"]:
             return False, "event_quest"
@@ -927,10 +1108,38 @@ class EntryPort:
             if ep[0] == 2 and ep[1] not in refs["area"]:
                 return False, "event_area"
         # actions that reference something
-        if at in (11, 85, 134, 86) and ap[0] not in refs["spell"]:
-            return False, "action_spell"
         if at in (33, 12, 36) and ap[0] not in refs["creature"]:
             return False, "action_creature"
+        if at == 33:
+            # CALL_KILLEDMONSTER (:1941): TargetType POSITION is rejected; a creature with a killcredit spell
+            # is nagged about (KillCreditSpellStore) - item 369 decision 1 turns it into a CAST of that spell.
+            if tt == SMART_TARGET_POSITION:
+                return False, "killedmonster_position_target"
+            if ap[0] in self.fx_kill:
+                spell = pick_killcredit_spell(ap[0], self.fx_kill, self.fx_kill_caster)
+                if spell is None:
+                    return False, "killcredit_no_castable_spell"
+                row["action_type"] = "11"
+                for i, v in enumerate((spell, SMARTCAST_TRIGGERED, 0, 0, 0, 0, 0), 1):
+                    row[f"action_param{i}"] = str(v)
+                at, ap = 11, [spell, SMARTCAST_TRIGGERED, 0, 0, 0, 0, 0]
+                notes.append("killcredit_converted")
+        if at == 12 and ap[0] in self.fx_summon:
+            return False, "summon_spell_exists"          # :1910 SummonCreatureSpellStore nag
+        if at == 50 and ap[0] in self.fx_summon_go:
+            return False, "summon_go_spell_exists"       # :1985 SummonGameObjectSpellStore nag
+        if at == 56 and ap[0] in self.fx_item:
+            return False, "create_item_spell_exists"     # :2006 CreateItemSpellStore nag
+        if at in (11, 85, 134, 86):
+            if ap[0] not in refs["spell"]:
+                return False, "action_spell"
+            # CAST / CROSS_CAST / SELF_CAST / INVOKER_CAST: SMARTCAST_WAIT_FOR_HIT needs ACTIONLIST_WAITS
+            if (ap[1] & SMARTCAST_WAIT_FOR_HIT) and not (flags & SMART_EVENT_FLAG_ACTIONLIST_WAITS):
+                return False, "cast_wait_for_hit"
+        # SMART_ACTION_CAST alone (:1773) nags when a kill-credit effect targets the caster (decision 2); the
+        # SELF_CAST / INVOKER_CAST / CROSS_CAST cases carry no such check.
+        if at == 11 and ap[0] in self.fx_kill_caster:
+            return False, "killcredit_caster_target"
         if at in (50, 70) and ap[0] not in refs["go"]:
             return False, "action_go"
         if at in (7, 6, 152) and ap[0] and ap[0] not in refs["quest"]:
@@ -945,6 +1154,14 @@ class EntryPort:
             return False, "action_faction"
         if at == 62 and ap[0] not in refs["map"]:
             return False, "action_map"
+        if at in (5, 17) and ap[0] not in refs["emote"]:
+            return False, "action_emote"
+        if at == 10 and (not any(ap[:6]) or any(e and e not in refs["emote"] for e in ap[:6])):
+            return False, "action_emote"
+        if at == 4 and ap[0] not in refs["sound"]:
+            return False, "action_sound"
+        if at == 115 and (not any(ap[:5]) or any(x and x not in refs["sound"] for x in ap[:5])):
+            return False, "action_sound"
         # targets that reference something
         if tt == 10:
             new = self._remap_guid(tp[0])
@@ -958,6 +1175,13 @@ class EntryPort:
             return False, "target_invoker"
         if tt == 18 and tp[0] == 0:
             return False, "target_player_distance"
+        # LoadSmartAIFromDB:371-410 "Missing Repeat flag": the core ORs NOT_REPEATABLE in memory and logs an
+        # ERROR; storing the flag is the same behaviour without the line.
+        pair = SAI_REPEAT_PAIRS.get(et)
+        if (pair and st != SMART_SCRIPT_TYPE_TIMED_ACTIONLIST and not ep[pair[0] - 1] and not ep[pair[1] - 1]
+                and not flags & SMART_EVENT_FLAG_NOT_REPEATABLE):
+            row["event_flags"] = str(flags | SMART_EVENT_FLAG_NOT_REPEATABLE)
+            notes.append("repeat_flag_added")
         return True, ""
 
     # ---- plan -----------------------------------------------------------------------------------
@@ -1122,35 +1346,46 @@ class EntryPort:
             f"SELECT {collist} FROM `smart_scripts` WHERE `source_type` = 9"
             f" AND `entryorguid` % 100 = 0 AND `entryorguid` / 100 IN ({inlist})")]
         dropped: dict[str, int] = {}
-        kept, rewrite = [], []
+        kept: list[tuple] = []
+        rewrite: dict[tuple, dict[str, str]] = {}
+        notes: dict[tuple, list[str]] = {}
         for row in rows:
             key = tuple(row[c] for c in ("entryorguid", "source_type", "id", "link"))
             if key in self.our_sai:
                 dropped["key_we_have"] = dropped.get("key_we_have", 0) + 1
                 continue
-            before = row["target_param1"]
+            if tuple(int(x) for x in key) in self.drop_keys:
+                dropped["drop_keys"] = dropped.get("drop_keys", 0) + 1
+                continue
+            before = {c: row[c] for c in SAI_REWRITE_COLS}
             ok, why = self._sai_ok(row)
             if not ok:
                 dropped[why] = dropped.get(why, 0) + 1
                 continue
             kept.append(key)
-            if row["target_param1"] != before:
-                rewrite.append((key, int(row["target_param1"])))
+            changed = {c: row[c] for c in SAI_REWRITE_COLS if row[c] != before[c]}
+            if changed:
+                rewrite[key] = changed
+            if row.get("_notes"):
+                notes[key] = row["_notes"]
         kept = self._prune_links(rows, kept, dropped)
         kept_set = set(kept)
         self.kept_keys["smart_scripts"] = kept
-        self.sai_rewrite = [rw for rw in rewrite if rw[0] in kept_set]
+        # {key: {column: new value}} for the kept rows the staging step must UPDATE; check() asserts it
+        self.sai_rewrite = {k: v for k, v in rewrite.items() if k in kept_set}
         self.sai_entries = sorted({int(r["entryorguid"]) for r in rows
                                    if tuple(r[c] for c in ("entryorguid", "source_type", "id", "link"))
                                    in kept_set})
+        counts = {n: sum(1 for k, ns in notes.items() if k in kept_set and n in ns)
+                  for n in ("killcredit_converted", "repeat_flag_added")}
         return {"mine_rows": len(rows), "keys_to_add": len(kept), "dropped": dropped,
-                "templates_to_flag_smartai": len(self.sai_entries)}
+                "templates_to_flag_smartai": len(self.sai_entries), **counts}
 
     def _skip_sai_report(self) -> dict:
         """`--skip-smart-scripts`: the four content tables only (§ the README's smart_scripts note)."""
         self.kept_keys["smart_scripts"] = []
         self.kept_mine_keys["smart_scripts"] = []
-        self.sai_rewrite = []
+        self.sai_rewrite = {}
         self.sai_entries = []
         return {"mine_rows": 0, "keys_to_add": 0, "dropped": {}, "templates_to_flag_smartai": 0,
                 "skipped": True}
@@ -1237,10 +1472,13 @@ class EntryPort:
                  " FROM `smart_scripts` s"
                  " JOIN `_ent_sai_tmp` k ON k.`entryorguid` = s.`entryorguid`"
                  " AND k.`source_type` = s.`source_type` AND k.`id` = s.`id` AND k.`link` = s.`link`;")
-        for (entryorguid, source_type, sid, link), new_guid in self.sai_rewrite:
-            mine.sql(f"UPDATE `_ent_sai` SET `target_param1` = {int(new_guid)}"
-                     f" WHERE `entryorguid` = {int(entryorguid)} AND `source_type` = {int(source_type)}"
-                     f" AND `id` = {int(sid)} AND `link` = {int(link)};")
+        statements = [
+            "UPDATE `_ent_sai` SET " + ", ".join(f"`{c}` = {int(v)}" for c, v in sorted(sets.items()))
+            + f" WHERE `entryorguid` = {int(k[0])} AND `source_type` = {int(k[1])}"
+              f" AND `id` = {int(k[2])} AND `link` = {int(k[3])};"
+            for k, sets in self.sai_rewrite.items()]
+        for chunk in self._chunks(statements, 200):
+            mine.sql("\n".join(chunk))
         for (cid, group, tid), sets in getattr(self, "text_rewrite", {}).items():
             assignments = ", ".join(f"`{c}` = {int(v)}" for c, v in sets.items())
             mine.sql(f"UPDATE `_ent_text` SET {assignments} WHERE `CreatureID` = {int(cid)}"
@@ -1270,6 +1508,25 @@ class EntryPort:
                 % (",".join(str(e) for e in self.kept) or "0"))
             if stray:
                 findings.append(("sai_entry_not_kept", stray))
+            # every per-key column rewrite (target guid remap, repeat flag, kill-credit -> cast) reached the
+            # staged rows, and no kill-credit nag survived into them
+            cols = SAI_REWRITE_COLS
+            staged = {tuple(int(x) for x in r[:4]): dict(zip(cols, r[4:])) for r in mine.rows(
+                "SELECT `entryorguid`, `source_type`, `id`, `link`, " + ", ".join(f"`{c}`" for c in cols)
+                + " FROM `_ent_sai`")}
+            missed = sum(1 for k, sets in self.sai_rewrite.items()
+                         if any(staged.get(tuple(int(x) for x in k), {}).get(c) != str(v)
+                                for c, v in sets.items()))
+            if missed:
+                findings.append(("sai_rewrite_not_applied", missed))
+            left = sum(1 for r in staged.values() if int(r["action_type"]) == 33
+                       and int(r["action_param1"]) in self.fx_kill)
+            if left:
+                findings.append(("sai_killcredit_left", left))
+            left = sum(1 for r in staged.values() if int(r["action_type"]) == 11
+                       and int(r["action_param1"]) in self.fx_kill_caster)
+            if left:
+                findings.append(("sai_killcredit_caster_left", left))
         return findings
 
     # ---- emission -------------------------------------------------------------------------------
@@ -1378,29 +1635,22 @@ class EntryPort:
         dropped = ", ".join(f"{k}={v}" for k, v in sorted(s["dropped"].items())) or "none"
         if s.get("skipped"):
             lines += [
-                "--   * `smart_scripts`: NOT PORTED (`--skip-smart-scripts`).  The mine's rows are"
-                " written for a",
-                "--     different validator and the first acceptance run measured 8 067 SmartAIMgr ERROR"
-                " lines",
-                "--     from them (link chains whose target is not a SMART_EVENT_LINK row, kill-credit /",
-                "--     summon / create-item nags, `SPELL_EFFECT_KILL_CREDIT` target faults, a waypoint"
-                " path",
-                "--     that does not exist, deprecated event flags and event types the script type does"
-                " not allow).",
-                "--     Porting them needs a filter equivalent to `SmartAIMgr::IsEventValid` /"
-                " `IsActionValid` /",
-                "--     `IsTargetValid`; until then the creature keeps its template and its content"
-                " tables and",
-                "--     its script is left to us.  `templates_to_flag_smartai` is therefore 0 and no",
-                "--     `AIName` is set.",
+                "--   * `smart_scripts`: NOT PORTED (`--skip-smart-scripts`, opt-in).  Without it the port",
+                "--     filters the mine's rows through the core's own load-time validator",
+                "--     (`SmartAIMgr::LoadSmartAIFromDB` / `IsEventValid` / `IsActionValid`); with the flag",
+                "--     `templates_to_flag_smartai` is 0 and no `AIName` is set.",
             ]
         else:
             lines += [
                 f"--   * `smart_scripts`: {s['mine_rows']} rows for the kept entries ->"
                 f" {s['keys_to_add']} inserted; dropped {dropped}.",
-                "--     Each drop is a row our core would reject at load (`SmartScriptMgr.cpp`"
-                " IsEventValid /",
-                "--     `SmartAIMgr::IsSpellValid`), so the port adds no DBErrors lines.",
+                "--     Filtered with the core's own load-time rules (`SmartScriptMgr.cpp` LoadSmartAIFromDB /",
+                "--     IsTargetValid / IsEventValid / IsActionValid / the link graph), so a dropped row is one the",
+                "--     core rejects or nags about.  Rewrites instead of drops:",
+                f"--     {s.get('killcredit_converted', 0)} SMART_ACTION_CALL_KILLEDMONSTER rows whose creature has a",
+                "--     killcredit spell became SMART_ACTION_CAST (that spell, SMARTCAST_TRIGGERED);",
+                f"--     {s.get('repeat_flag_added', 0)} rows got SMART_EVENT_FLAG_NOT_REPEATABLE (what the core ORs in",
+                "--     memory after its 'Missing Repeat flag' ERROR).",
             ]
         lines += [
             f"--   * template flags a creature needs before its new content loads without an ERROR line:",
@@ -1426,10 +1676,35 @@ def make_dbs(args) -> tuple[Db, Db]:
     return mine, live
 
 
+def verb_drop_keys_from_log(args) -> None:
+    """`entries drop-keys-from-log LOG`: SmartAIMgr ERROR lines -> `--drop-keys` rows (mine-resolved links)."""
+    if not args.log:
+        raise SystemExit("entries drop-keys-from-log needs a LOG path")
+    mine = Db(mine_container(args), "root", "x", database="world")
+
+    def lookup(eo: int, st: int | None, eid: int) -> list[tuple]:
+        where = f"`entryorguid` = {int(eo)} AND `id` = {int(eid)}"
+        if st is not None:
+            where += f" AND `source_type` = {int(st)}"
+        return [tuple(r) for r in mine.rows(
+            f"SELECT `entryorguid`, `source_type`, `id`, `link` FROM `smart_scripts` WHERE {where}")]
+
+    with open(args.log, errors="replace") as fh:
+        keys = drop_keys_from_log(fh.read(), lookup)
+    print("# entryorguid source_type id link  (from " + os.path.basename(args.log) + ")")
+    for k in keys:
+        print(" ".join(str(x) for x in k))
+
+
 def verb_entries(args) -> None:
+    if args.action == "drop-keys-from-log":
+        return verb_drop_keys_from_log(args)
+    if not args.maps:
+        raise SystemExit("entries plan|emit needs --maps")
     mine, live = make_dbs(args)
     maps = [int(m) for m in args.maps.split(",") if m.strip()]
-    ep = EntryPort(mine, live, maps, args.diagnostics, skip_sai=args.skip_smart_scripts)
+    ep = EntryPort(mine, live, maps, args.diagnostics, skip_sai=args.skip_smart_scripts,
+                   drop_keys=parse_drop_keys(open(args.drop_keys).read()) if args.drop_keys else None)
     if args.action == "emit":
         if not args.out:
             raise SystemExit("entries emit needs --out")
@@ -1450,7 +1725,9 @@ def verb_entries(args) -> None:
     s = report["smart_scripts"]
     print(f"  smart_scripts: {s['mine_rows']} rows -> {s['keys_to_add']} inserted,"
           f" {s['templates_to_flag_smartai']} templates flagged SmartAI,"
-          f" dropped {json.dumps(s['dropped'])}")
+          f" dropped {json.dumps(s['dropped'])}"
+          f" killcredit_converted={s.get('killcredit_converted', 0)}"
+          f" repeat_flag_added={s.get('repeat_flag_added', 0)}")
 
 
 def verb_mine(args) -> None:
@@ -1587,14 +1864,18 @@ def main() -> None:
     e.set_defaults(func=verb_emit)
 
     en = sub.add_parser("entries", help="port the entry-level tables for the entries a port placed")
-    en.add_argument("action", nargs="?", choices=["plan", "emit"], default="plan")
-    en.add_argument("--maps", required=True, help="comma-separated map ids, e.g. 2444,2601")
+    en.add_argument("action", nargs="?", choices=["plan", "emit", "drop-keys-from-log"], default="plan")
+    en.add_argument("log", nargs="?", help="drop-keys-from-log: a worldserver DBErrors/Server log to scan")
+    en.add_argument("--maps", help="comma-separated map ids, e.g. 2444,2601 (plan, emit)")
+    en.add_argument("--drop-keys", metavar="FILE",
+                    help="plan/emit: smart_scripts rows to drop, one `entryorguid source_type id link` per line"
+                         " ('#' comments); `drop-keys-from-log` writes this format")
     en.add_argument("--out", help="emit: path of the .sql to write")
     en.add_argument("--label", help="emit: human label for the header")
     en.add_argument("--json", action="store_true", help="plan: machine-readable report")
     en.add_argument("--skip-smart-scripts", action="store_true",
-                    help="emit the four content tables + the template flags only; the TDB's"
-                         " smart_scripts need the core's own validator before they load clean")
+                    help="opt-in: emit the four content tables + the template flags only (default: also"
+                         " the smart_scripts that pass the core's load-time validator)")
     en.set_defaults(func=verb_entries)
 
     args = ap.parse_args()

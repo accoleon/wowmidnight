@@ -134,6 +134,98 @@ eq("pilot block base", tp.PILOT_BASE, 99_000_002)
 eq("max chat msg type", tp.MAX_CHAT_MSG_TYPE, 0x45)
 eq("custom guid space", tp.CUSTOM_GUID_MIN, 99_000_000)
 
+# 8. item 369: the smart_scripts validator (pure; synthetic rows, no DB)
+ep = object.__new__(tp.EntryPort)
+ep.refs = {k: set() for k in ("quest", "spell", "creature", "go", "item", "text", "scene", "faction", "map",
+                              "area", "emote", "sound", "difficulty")}
+ep.refs["spell"] = {10, 20, 30}
+ep.refs["creature"] = {500, 600}
+ep.refs["emote"] = {0}
+ep.refs["sound"] = {0}
+ep.fx_kill = {500: [(10, 1), (20, 0), (30, 0)], 600: [(10, 1)]}
+ep.fx_kill_caster = {10}
+ep.fx_summon, ep.fx_summon_go, ep.fx_item = {}, {}, {}
+
+
+def srow(**kw):
+    row = {"entryorguid": "1", "source_type": "0", "id": "1", "link": "0", "Difficulties": "",
+           "event_type": "1", "event_phase_mask": "0", "event_chance": "100", "event_flags": "0",
+           "action_type": "49", "target_type": "1"}
+    for i in range(1, 6):
+        row[f"event_param{i}"] = "0"
+    for i in range(1, 8):
+        row[f"action_param{i}"] = "0"
+    for i in range(1, 5):
+        row[f"target_param{i}"] = "0"
+    row.update({k: str(v) for k, v in kw.items()})
+    return row
+
+
+eq("mask table is 91 events", len(tp.SAI_EVENT_MASK), tp.SMART_EVENT_END)
+eq("mask: AGGRO in a creature script", ep._sai_ok(srow(event_type=4, event_param1=0))[0], True)
+eq("mask: TRANSPORT_ADDPLAYER in a creature script", ep._sai_ok(srow(event_type=41)),
+   (False, "event_type_mask"))
+eq("mask: timed actionlist skips the mask", ep._sai_ok(srow(source_type=9, event_type=41))[0], True)
+eq("mask: quest event in a quest script", ep._sai_ok(srow(source_type=5, event_type=47))[0], True)
+eq("mask: gameobject-only event in a creature script", ep._sai_ok(srow(event_type=70)),
+   (False, "event_type_mask"))
+eq("deprecated event flag", ep._sai_ok(srow(event_type=4, event_flags=2)), (False, "deprecated_event_flags"))
+eq("minmax max<min", ep._sai_ok(srow(event_type=1, event_param1=5, event_param2=3)), (False, "minmax_invalid"))
+eq("wait for hit without WAITS", ep._sai_ok(srow(event_type=4, action_type=85, action_param1=20,
+                                                  action_param2=0x80)), (False, "cast_wait_for_hit"))
+eq("killedmonster with POSITION target", ep._sai_ok(srow(event_type=4, action_type=33, action_param1=600,
+                                                          target_type=8)),
+   (False, "killedmonster_position_target"))
+# repeat flag: UPDATE_OOC (1) with repeat 0/0 gets NOT_REPEATABLE; a timed actionlist and an existing flag do not
+r = srow(event_type=1, event_param1=1000, event_param2=1000)
+eq("repeat flag fix ok", ep._sai_ok(r)[0], True)
+eq("repeat flag fix value", r["event_flags"], "1")
+eq("repeat flag fix note", r["_notes"], ["repeat_flag_added"])
+r = srow(source_type=9, event_type=1, event_param1=1000, event_param2=1000)
+ep._sai_ok(r)
+eq("repeat flag not in a timed actionlist", r["event_flags"], "0")
+r = srow(event_type=1, event_flags=1)
+ep._sai_ok(r)
+eq("repeat flag already set", r.get("_notes"), [])
+r = srow(event_type=13, event_param3=0)         # VICTIM_CASTING: the pair is params 1,2
+ep._sai_ok(r)
+eq("repeat flag victim casting", r["event_flags"], "1")
+# kill-credit conversion: lowest spell with TargetA != CASTER (spell 10 is caster-target), else a drop
+eq("pick killcredit spell", tp.pick_killcredit_spell(500, ep.fx_kill, ep.fx_kill_caster), 20)
+eq("pick killcredit none castable", tp.pick_killcredit_spell(600, ep.fx_kill, ep.fx_kill_caster), None)
+eq("pick skips a spell with another caster effect",
+   tp.pick_killcredit_spell(7, {7: [(40, 0), (50, 0)]}, {40}), 50)
+r = srow(event_type=4, action_type=33, action_param1=500, target_type=7)
+ok, why = ep._sai_ok(r)
+eq("killcredit converted", (ok, r["action_type"], r["action_param1"], r["action_param2"],
+                            r["action_param3"], r["_notes"]), (True, "11", "20", "2", "0", ["killcredit_converted"]))
+eq("killcredit no castable spell", ep._sai_ok(srow(event_type=4, action_type=33, action_param1=600,
+                                                    target_type=7)), (False, "killcredit_no_castable_spell"))
+eq("creature without killcredit spell stays", ep._sai_ok(srow(event_type=4, action_type=33,
+                                                               action_param1=700))[1], "action_creature")
+eq("cast with caster-target killcredit", ep._sai_ok(srow(event_type=4, action_type=11, action_param1=10)),
+   (False, "killcredit_caster_target"))
+eq("self-cast of that spell is not nagged", ep._sai_ok(srow(event_type=4, action_type=85, action_param1=10))[0], True)
+# --drop-keys file + log parsing
+eq("drop-keys parse", tp.parse_drop_keys("# c\n\n1 0 5 0  # x\n -3\t9 2 1\n"), {(1, 0, 5, 0), (-3, 9, 2, 1)})
+try:
+    tp.parse_drop_keys("1 2 3")
+except SystemExit:
+    pass
+else:
+    failures.append("drop-keys accepted a 3-field line")
+log = (
+    "2026-10-10 SmartAIMgr: Entry 1234 SourceType 0 Event 7 Action 33 Kill Credit: There is a killcredit spell\n"
+    "SmartAIMgr::LoadSmartAIFromDB: Entry 55 SourceType 9, Event 2, Link Event 3 not found or invalid.\n"
+    "SmartAIMgr: EntryOrGuid 88 using event(4) has invalid action type (200), skipped.\n"
+    "Creature (Entry: 1) unrelated Event 9 line\n")
+eq("log rows", tp.smart_log_rows(log), {(1234, 0, 7), (55, 9, 2), (88, None, 4)})
+mine = [(1234, 0, 7, 0), (1234, 0, 7, 8), (55, 9, 2, 3), (88, 0, 4, 0), (88, 9, 4, 0)]
+eq("log -> drop keys (ambiguous links all emitted)",
+   tp.drop_keys_from_log(log, lambda eo, st, ev: [k for k in mine if k[0] == eo and k[2] == ev
+                                                  and (st is None or k[1] == st)]),
+   [(55, 9, 2, 3), (88, 0, 4, 0), (88, 9, 4, 0), (1234, 0, 7, 0), (1234, 0, 7, 8)])
+
 if failures:
     for f in failures:
         print("FAIL " + f)
